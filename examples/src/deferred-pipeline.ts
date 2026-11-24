@@ -4,6 +4,8 @@
  * @thumbnail https://mdn.alipayobjects.com/merchant_appfe/afts/img/A*L0SBTq6FnjAAAAAAAAAAAAAADiR2AQ/original
  */
 import {
+  AmbientLight,
+  AssetType,
   BackgroundMode,
   BasicRenderPipeline,
   Camera,
@@ -17,6 +19,7 @@ import {
   PointLight,
   PrimitiveMesh,
   ShadowType,
+  UnlitMaterial,
   Vector3,
   WebGLEngine
 } from "@galacean/engine";
@@ -26,6 +29,20 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const scene = engine.sceneManager.activeScene;
   const root = scene.createRootEntity("Root");
 
+  // The engine sizes its buffer from a ResizeObserver, which never fires while the tab is hidden,
+  // so the canvas would stay at the 300x150 default. Driving it from clientWidth also keeps the
+  // aspect ratio right when the demo is recorded headless.
+  const htmlCanvas = document.getElementById("canvas") as HTMLCanvasElement;
+  const fitCanvas = (): void => {
+    const width = htmlCanvas.clientWidth;
+    const height = htmlCanvas.clientHeight;
+    if (width > 0 && height > 0) {
+      engine.canvas.setResolution(Math.round(width * devicePixelRatio), Math.round(height * devicePixelRatio));
+    }
+  };
+  fitCanvas();
+  window.addEventListener("resize", fitCanvas);
+
   // Solid color background: uncovered pixels must keep the clear color, which is the
   // quickest way to see whether the lighting pass respects G-buffer coverage.
   scene.background.mode = BackgroundMode.SolidColor;
@@ -34,7 +51,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   // Camera
   const cameraEntity = root.createChild("Camera");
   const camera = cameraEntity.addComponent(Camera);
-  cameraEntity.transform.setPosition(0, 8, 26);
+  cameraEntity.transform.setPosition(0, 6, 18);
   cameraEntity.transform.lookAt(new Vector3(0, 2, 0));
   camera.farClipPlane = 200;
   // G-buffer MRT + MSAA costs a resolve per attachment and buys little on opaque-only content.
@@ -84,7 +101,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     material.metallic = i % 2 === 0 ? 0 : 1;
     material.roughness = 0.08 + i * 0.2;
     renderer.setMaterial(material);
-    entity.transform.setPosition(-8 + i * 4, 1.5, 0);
+    entity.transform.setPosition(-6 + i * 3, 1.5, 0);
     if (i === 0) {
       entity.layer = Layer.Layer1;
     }
@@ -113,6 +130,16 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   panelRenderer.setMaterial(panelMaterial);
   panelEntity.transform.setPosition(0, 2.5, -2);
   panelEntity.transform.rotate(0, 180, 0);
+
+  // Unlit sphere: proves that non-PBR materials still reach the deferred G-buffer. Without
+  // a GBuffer pass on UnlitMaterial this object would vanish when the pipeline is switched.
+  const unlitEntity = root.createChild("UnlitSphere");
+  const unlitRenderer = unlitEntity.addComponent(MeshRenderer);
+  unlitRenderer.mesh = PrimitiveMesh.createSphere(engine, 1, 24);
+  const unlitMaterial = new UnlitMaterial(engine);
+  unlitMaterial.baseColor = new Color(0.2, 1.0, 0.4, 1);
+  unlitRenderer.setMaterial(unlitMaterial);
+  unlitEntity.transform.setPosition(1.5, 1.5, 4);
 
   // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
   const applyPipeline = (deferred: boolean): void => {
@@ -149,6 +176,24 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     });
 
   engine.run();
+
+  // Specular IBL: the deferred lighting pass samples the same prefiltered probe as the forward
+  // path, so metals must not lose their reflections when the pipeline is switched.
+  engine.resourceManager
+    .load<AmbientLight>({
+      type: AssetType.AmbientLight,
+      url: "https://mdn.alipayobjects.com/oasis_be/afts/file/A*kY8wSIrDC2gAAAAAgBAAAAgAekp5AQ/ambient.ambLight"
+    })
+    .then((env) => {
+      // The raw probe is far too bright for this exposure, dim both lobes to keep the scene
+      // readable instead of washing it out to white.
+      env.diffuseIntensity = 0.25;
+      env.specularIntensity = 0.35;
+      scene.ambientLight = env;
+    })
+    .catch(() => {
+      // Offline: keep the default solid-color ambient light, the scene still renders.
+    });
 
   // Debug handle: `__demo.applyPipeline(false)` switches back to forward for A/B screenshots.
   (window as any).__demo = { engine, scene, camera, direct, point, applyPipeline };
