@@ -23,11 +23,18 @@ Shader "Pipeline/DeferredLighting" {
       #include "ShaderLibrary/Common/Transform.glsl"
       #include "ShaderLibrary/Lighting/Light.glsl"
 
+      // The fullscreen pass receives shadows on behalf of every G-buffer pixel, so the
+      // per-renderer macro is forced here instead of coming from a MeshRenderer.
+      // SCENE_SHADOW_TYPE must come from the scene, otherwise scene.castShadows would have no effect.
+      #define RENDERER_IS_RECEIVE_SHADOWS
+      #include "ShaderLibrary/Shadow/Shadow.glsl"
+
       // G-buffer inputs, see ShaderLibrary/PBR/GBufferPBR.glsl for the layout.
       sampler2D material_GBuffer0;
       sampler2D material_GBuffer1;
       sampler2D material_GBuffer2;
       sampler2D material_GBuffer3;
+      sampler2D material_GBuffer4;
 
       struct Attributes {
         vec4 POSITION_UV;
@@ -51,6 +58,12 @@ Shader "Pipeline/DeferredLighting" {
         n.x += n.x >= 0.0 ? -t : t;
         n.y += n.y >= 0.0 ? -t : t;
         return normalize(n);
+      }
+
+      // Rebuilds the two 16-bit halves of the layer mask written by GBufferPBR.glsl.
+      ivec2 decodeLayerMask(vec4 packed) {
+        ivec4 b = ivec4(floor(packed * 255.0 + 0.5));
+        return ivec2(b.r + b.g * 256, b.b + b.a * 256);
       }
 
       float distributionGGX(float NoH, float roughness) {
@@ -123,6 +136,7 @@ Shader "Pipeline/DeferredLighting" {
         vec4 gb1 = texture2D(material_GBuffer1, v.v_uv);
         vec4 gb2 = texture2D(material_GBuffer2, v.v_uv);
         vec4 gb3 = texture2D(material_GBuffer3, v.v_uv);
+        vec4 gb4 = texture2D(material_GBuffer4, v.v_uv);
 
         vec3 albedo = gb0.rgb;
         float ambientOcclusion = gb0.a;
@@ -135,6 +149,9 @@ Shader "Pipeline/DeferredLighting" {
         float metallic = gb1.w;
         vec3 emission = gb2.rgb;
         vec3 positionWS = gb3.xyz;
+        // The lighting pass has no renderer of its own, so Light.cullingMask has to be
+        // evaluated against the layer that the G-buffer pass recorded per pixel.
+        ivec2 rendererLayer = decodeLayerMask(gb4);
 
         vec3 viewDir = normalize(camera_Position - positionWS);
         vec3 f0 = mix(vec3(0.04), albedo, metallic);
@@ -149,42 +166,61 @@ Shader "Pipeline/DeferredLighting" {
         #endif
         vec3 color = emission + diffuseColor * irradiance * scene_EnvMapLight.diffuseIntensity * ambientOcclusion;
 
-        #ifdef SCENE_DIRECT_LIGHT_COUNT
-          for (int i = 0; i < SCENE_DIRECT_LIGHT_COUNT; i++) {
-            vec3 lightDir = normalize(-scene_DirectLightDirection[i]);
-            color += shadeLight(
-              albedo,
-              normal,
-              viewDir,
-              lightDir,
-              scene_DirectLightColor[i],
-              f0,
-              diffuseColor,
-              roughness
-            );
-          }
+        // Shadow attenuation for the sun light only, exactly like the forward path:
+        // ForwardPassPBR samples once and applies it to direct light index 0.
+        float shadowAttenuation = 1.0;
+        #ifdef NEED_CALCULATE_SHADOWS
+          vec3 shadowCoord = getShadowCoord(positionWS);
+          shadowAttenuation = sampleShadowMap(positionWS, shadowCoord);
         #endif
 
-        #ifdef SCENE_POINT_LIGHT_COUNT
-          for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
-            vec3 toLight = scene_PointLightPosition[i] - positionWS;
-            float distanceSquared = dot(toLight, toLight);
-            float range = scene_PointLightDistance[i];
-            // Same falloff as the forward path: clamp(1 - (d/range)^4). The forward shader has
-            // no inverse-square term, so using one here would make deferred visibly darker.
-            float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
-            if (rangeAttenuation > 0.0) {
-              vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
+        #ifdef SCENE_DIRECT_LIGHT_COUNT
+          for (int i = 0; i < SCENE_DIRECT_LIGHT_COUNT; i++) {
+            // No `continue` here: it triggers a flickering bug on Safari 16.1 in the forward shader.
+            if (!isRendererCulledByLight(rendererLayer, scene_DirectLightCullingMask[i])) {
+              vec3 lightDir = normalize(-scene_DirectLightDirection[i]);
+              vec3 lightColor = scene_DirectLightColor[i];
+              #ifdef NEED_CALCULATE_SHADOWS
+                if (i == 0) {
+                  lightColor *= shadowAttenuation;
+                }
+              #endif
               color += shadeLight(
                 albedo,
                 normal,
                 viewDir,
                 lightDir,
-                scene_PointLightColor[i] * rangeAttenuation,
+                lightColor,
                 f0,
                 diffuseColor,
                 roughness
               );
+            }
+          }
+        #endif
+
+        #ifdef SCENE_POINT_LIGHT_COUNT
+          for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
+            if (!isRendererCulledByLight(rendererLayer, scene_PointLightCullingMask[i])) {
+              vec3 toLight = scene_PointLightPosition[i] - positionWS;
+              float distanceSquared = dot(toLight, toLight);
+              float range = scene_PointLightDistance[i];
+              // Same falloff as the forward path: clamp(1 - (d/range)^4). The forward shader has
+              // no inverse-square term, so using one here would make deferred visibly darker.
+              float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
+              if (rangeAttenuation > 0.0) {
+                vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
+                color += shadeLight(
+                  albedo,
+                  normal,
+                  viewDir,
+                  lightDir,
+                  scene_PointLightColor[i] * rangeAttenuation,
+                  f0,
+                  diffuseColor,
+                  roughness
+                );
+              }
             }
           }
         #endif

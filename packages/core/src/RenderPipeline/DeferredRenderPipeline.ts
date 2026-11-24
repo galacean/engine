@@ -39,15 +39,17 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private static readonly _gBufferFormats: TextureFormat[] = [
     TextureFormat.R8G8B8A8, // albedo.rgb + ambient occlusion
     TextureFormat.R8G8B8A8, // octahedral normal.xy + roughness + metallic
-    TextureFormat.R8G8B8A8, // emissive.rgb
-    TextureFormat.R16G16B16A16 // world position
+    TextureFormat.R8G8B8A8, // emissive.rgb + coverage
+    TextureFormat.R16G16B16A16, // world position
+    TextureFormat.R8G8B8A8 // renderer layer mask, packed as 4 bytes
   ];
 
   private static _gBufferProperties: ShaderProperty[] = [
     ShaderProperty.getByName("material_GBuffer0"),
     ShaderProperty.getByName("material_GBuffer1"),
     ShaderProperty.getByName("material_GBuffer2"),
-    ShaderProperty.getByName("material_GBuffer3")
+    ShaderProperty.getByName("material_GBuffer3"),
+    ShaderProperty.getByName("material_GBuffer4")
   ];
 
   private static readonly _clearColor = new Color(0, 0, 0, 0);
