@@ -85,6 +85,16 @@ Shader "Pipeline/DeferredLighting" {
         return f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
       }
 
+      // Same DFG fit as PBR/BSDF.glsl's envDFGApprox, so metallic reflections match the
+      // forward path instead of being a second hand-tuned approximation.
+      vec2 envDFGApprox(float roughness, float dotNV) {
+        const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+        const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+        vec4 r = roughness * c0 + c1;
+        float a004 = min(r.x * r.x, exp2(-9.28 * dotNV)) * r.x + r.y;
+        return vec2(-1.04, 1.04) * a004 + r.zw;
+      }
+
       #ifdef SCENE_USE_SH
         // Same basis as PBR's getLightProbeIrradiance: the SH coefficients are pre-scaled on CPU.
         vec3 deferredIrradianceFromSH(vec3 sh[9], vec3 normal) {
@@ -157,14 +167,16 @@ Shader "Pipeline/DeferredLighting" {
         vec3 f0 = mix(vec3(0.04), albedo, metallic);
         vec3 diffuseColor = albedo * (1.0 - metallic);
 
-        // Ambient / IBL diffuse only. Specular IBL (prefiltered cube + DFG) still needs the
-        // forward path's environment probe, so deferred v1 does not claim it.
+        // Ambient / IBL diffuse: the scene ambient light, attenuated by the G-buffer AO.
+        // The 1/PI is the Lambert BRDF factor the forward path applies through
+        // BRDF_Diffuse_Lambert; without it the ambient term is PI times too bright.
         #ifdef SCENE_USE_SH
           vec3 irradiance = deferredIrradianceFromSH(scene_EnvSH, normal);
         #else
           vec3 irradiance = scene_EnvMapLight.diffuse;
         #endif
-        vec3 color = emission + diffuseColor * irradiance * scene_EnvMapLight.diffuseIntensity * ambientOcclusion;
+        vec3 color =
+          emission + diffuseColor * irradiance * (scene_EnvMapLight.diffuseIntensity * RECIPROCAL_PI) * ambientOcclusion;
 
         // Shadow attenuation for the sun light only, exactly like the forward path:
         // ForwardPassPBR samples once and applies it to direct light index 0.
@@ -222,6 +234,27 @@ Shader "Pipeline/DeferredLighting" {
                 );
               }
             }
+          }
+        #endif
+
+        // Specular IBL: prefiltered environment probe sampled at roughness-mapped LOD plus the
+        // DFG fit. Without this, metals in the deferred path had no reflection at all.
+        #ifdef SCENE_USE_SPECULAR_ENV
+          {
+            vec3 reflectVec = reflect(-viewDir, normal);
+            float lod = roughness * scene_EnvMapLight.mipMapLevel;
+            #ifdef HAS_TEX_LOD
+              vec4 envSample = textureCubeLodEXT(scene_EnvSpecularSampler, reflectVec, lod);
+            #else
+              vec4 envSample = textureCube(scene_EnvSpecularSampler, reflectVec, lod);
+            #endif
+            #ifdef ENGINE_NO_SRGB
+              envSample = sRGBToLinear(envSample);
+            #endif
+            vec3 radiance = envSample.rgb * scene_EnvMapLight.specularIntensity;
+            float NoV = saturate(dot(normal, viewDir));
+            vec2 dfg = envDFGApprox(roughness, NoV);
+            color += radiance * (f0 * dfg.x + dfg.y) * ambientOcclusion;
           }
         #endif
 
