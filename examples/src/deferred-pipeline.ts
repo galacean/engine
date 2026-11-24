@@ -13,6 +13,7 @@ import {
   Color,
   DeferredRenderPipeline,
   DirectLight,
+  Font,
   Layer,
   MeshRenderer,
   MSAASamples,
@@ -20,6 +21,7 @@ import {
   PointLight,
   PrimitiveMesh,
   ShadowType,
+  TextRenderer,
   UnlitMaterial,
   Vector3,
   WebGLEngine
@@ -154,6 +156,29 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   blinnMaterial.shininess = 40;
   blinnRenderer.setMaterial(blinnMaterial);
   blinnEntity.transform.setPosition(-1.6, 1.5, 4);
+
+  // SDF text A/B: the same string twice, one plain atlas and one distance field atlas with an
+  // outline. Scaled up, the plain glyphs show bilinear blur while the SDF ones keep a clean edge.
+  const font = Font.createFromOS(engine, "Arial")!;
+  const createLabel = (name: string, position: Vector3, sdf: boolean): TextRenderer => {
+    const entity = root.createChild(name);
+    const textRenderer = entity.addComponent(TextRenderer);
+    textRenderer.font = font;
+    textRenderer.fontSize = 64;
+    textRenderer.text = "伤害 9999";
+    textRenderer.color = new Color(1, 0.92, 0.3, 1);
+    textRenderer.sdf = sdf;
+    if (sdf) {
+      textRenderer.sdfOutlineColor = new Color(0.05, 0.02, 0.2, 1);
+      textRenderer.sdfOutlineWidth = 3;
+    }
+    // TextRenderer geometry is already normalized by Engine._pixelsPerUnit (100), so a 64 px
+    // glyph is 0.64 world units tall and the entity needs no extra scale.
+    entity.transform.setPosition(position.x, position.y, position.z);
+    return textRenderer;
+  };
+  createLabel("TextPlain", new Vector3(0, 5.0, 4), false);
+  createLabel("TextSDF", new Vector3(0, 3.4, 4), true);
 
   // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
   let deferredPipeline: DeferredRenderPipeline;
