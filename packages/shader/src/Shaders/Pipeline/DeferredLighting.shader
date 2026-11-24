@@ -81,8 +81,17 @@ Shader "Pipeline/DeferredLighting" {
         return 0.5 / max(gv + gl, 0.000001);
       }
 
-      vec3 fresnelSchlick(float VoH, vec3 f0) {
-        return f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
+      vec3 fresnelSchlick(float VoH, vec3 f0, float f90) {
+        return f0 + (vec3(f90) - f0) * pow(1.0 - VoH, 5.0);
+      }
+
+      // Same occlusion term as PBR/LightIndirectFunctions.glsl, applied to specular IBL only.
+      float evaluateSpecularOcclusion(float NoV, float ao, float roughness) {
+        #ifdef SCENE_USE_SPECULAR_ENV
+          return saturate(pow(NoV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao);
+        #else
+          return 1.0;
+        #endif
       }
 
       // Same DFG fit as PBR/BSDF.glsl's envDFGApprox, so metallic reflections match the
@@ -112,15 +121,20 @@ Shader "Pipeline/DeferredLighting" {
       #endif
 
       // Single light evaluation shared by every punctual light type.
+      // Factors follow ForwardPassPBR exactly: the forward light loop builds
+      // `irradiance = NoL * lightColor * PI` once, the diffuse lobe cancels that PI through
+      // BRDF_Diffuse_Lambert while the specular lobe keeps it, and both lobes are multiplied by
+      // the multi-scattering energy compensation of the material.
       vec3 shadeLight(
-        vec3 albedo,
         vec3 normal,
         vec3 viewDir,
         vec3 lightDir,
         vec3 lightColor,
         vec3 f0,
+        float specularF90,
         vec3 diffuseColor,
-        float roughness
+        float roughness,
+        vec3 energyCompensation
       ) {
         float NoL = saturate(dot(normal, lightDir));
         if (NoL <= 0.0) {
@@ -132,12 +146,13 @@ Shader "Pipeline/DeferredLighting" {
         float NoH = saturate(dot(normal, halfDir));
         float VoH = saturate(dot(viewDir, halfDir));
 
-        vec3 F = fresnelSchlick(VoH, f0);
+        vec3 F = fresnelSchlick(VoH, f0, specularF90);
         float D = distributionGGX(NoH, roughness);
         float V = visibilitySmith(NoV, NoL, roughness);
 
-        vec3 specular = D * V * F;
-        vec3 diffuse = diffuseColor * (1.0 - F);
+        vec3 specular = D * V * F * PI * energyCompensation;
+        // The forward diffuse lobe does not subtract F, so neither does this one.
+        vec3 diffuse = diffuseColor;
         return (diffuse + specular) * lightColor * NoL;
       }
 
@@ -164,16 +179,27 @@ Shader "Pipeline/DeferredLighting" {
         ivec2 rendererLayer = decodeLayerMask(gb4);
 
         vec3 viewDir = normalize(camera_Position - positionWS);
-        vec3 f0 = mix(vec3(0.04), albedo, metallic);
-        vec3 diffuseColor = albedo * (1.0 - metallic);
+        // Dielectric base for IOR 1.5 with the default white specularColor and specularIntensity 1,
+        // which is exactly what PBR/BSDF.glsl's initBSDFData derives on the forward path.
+        vec3 dielectricF0 = vec3(0.04);
+        float dielectricF90 = 1.0;
+        vec3 f0 = mix(dielectricF0, albedo, metallic);
+        float specularF90 = mix(dielectricF90, 1.0, metallic);
+        vec3 diffuseColor = albedo * (1.0 - metallic) * (1.0 - max(max(dielectricF0.r, dielectricF0.g), dielectricF0.b));
+
+        float NoV = saturate(dot(normal, viewDir));
+        vec2 dfg = envDFGApprox(roughness, NoV);
+        // Kulla & Conty multi-scattering compensation, same closed form as initBSDFData.
+        vec3 energyCompensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 0.000001) - 1.0);
 
         // Ambient / IBL diffuse: the scene ambient light, attenuated by the G-buffer AO.
         // The 1/PI is the Lambert BRDF factor the forward path applies through
         // BRDF_Diffuse_Lambert; without it the ambient term is PI times too bright.
+        // Without SH the forward path multiplies the flat color by PI before that 1/PI.
         #ifdef SCENE_USE_SH
           vec3 irradiance = deferredIrradianceFromSH(scene_EnvSH, normal);
         #else
-          vec3 irradiance = scene_EnvMapLight.diffuse;
+          vec3 irradiance = scene_EnvMapLight.diffuse * PI;
         #endif
         vec3 color =
           emission + diffuseColor * irradiance * (scene_EnvMapLight.diffuseIntensity * RECIPROCAL_PI) * ambientOcclusion;
@@ -198,14 +224,15 @@ Shader "Pipeline/DeferredLighting" {
                 }
               #endif
               color += shadeLight(
-                albedo,
                 normal,
                 viewDir,
                 lightDir,
                 lightColor,
                 f0,
+                specularF90,
                 diffuseColor,
-                roughness
+                roughness,
+                energyCompensation
               );
             }
           }
@@ -223,15 +250,46 @@ Shader "Pipeline/DeferredLighting" {
               if (rangeAttenuation > 0.0) {
                 vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
                 color += shadeLight(
-                  albedo,
                   normal,
                   viewDir,
                   lightDir,
                   scene_PointLightColor[i] * rangeAttenuation,
                   f0,
+                  specularF90,
                   diffuseColor,
-                  roughness
+                  roughness,
+                  energyCompensation
                 );
+              }
+            }
+          }
+        #endif
+
+        #ifdef SCENE_SPOT_LIGHT_COUNT
+          for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
+            if (!isRendererCulledByLight(rendererLayer, scene_SpotLightCullingMask[i])) {
+              vec3 toLight = scene_SpotLightPosition[i] - positionWS;
+              float distanceSquared = dot(toLight, toLight);
+              float range = scene_SpotLightDistance[i];
+              float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
+              if (rangeAttenuation > 0.0) {
+                vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
+                // Same cone test as the forward path: smoothstep between the penumbra and the cone edge.
+                float angleCos = dot(lightDir, -scene_SpotLightDirection[i]);
+                float spotEffect = smoothstep(scene_SpotLightPenumbraCos[i], scene_SpotLightAngleCos[i], angleCos);
+                if (spotEffect > 0.0) {
+                  color += shadeLight(
+                    normal,
+                    viewDir,
+                    lightDir,
+                    scene_SpotLightColor[i] * spotEffect * rangeAttenuation,
+                    f0,
+                    specularF90,
+                    diffuseColor,
+                    roughness,
+                    energyCompensation
+                  );
+                }
               }
             }
           }
@@ -252,9 +310,10 @@ Shader "Pipeline/DeferredLighting" {
               envSample = sRGBToLinear(envSample);
             #endif
             vec3 radiance = envSample.rgb * scene_EnvMapLight.specularIntensity;
-            float NoV = saturate(dot(normal, viewDir));
-            vec2 dfg = envDFGApprox(roughness, NoV);
-            color += radiance * (f0 * dfg.x + dfg.y) * ambientOcclusion;
+            // Specular occlusion follows the forward path: it darkens reflections in creases
+            // instead of letting AO only touch the diffuse term.
+            float specularAO = evaluateSpecularOcclusion(NoV, ambientOcclusion, roughness);
+            color += radiance * (f0 * dfg.x + specularF90 * dfg.y) * specularAO * energyCompensation;
           }
         #endif
 

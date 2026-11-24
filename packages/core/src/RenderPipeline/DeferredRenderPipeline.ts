@@ -23,7 +23,7 @@ import { GLCapabilityType, Logger } from "../base";
 /**
  * Deferred render pipeline.
  * @remarks
- * Opaque and alpha-test geometry is rendered once into a 4-attachment G-buffer, then resolved by a
+ * Opaque and alpha-test geometry is rendered once into a 5-attachment G-buffer, then resolved by a
  * single full-screen lighting pass. Everything that a G-buffer cannot express keeps using the
  * forward path: sky / background, transparent queue (2D, Spine, particles, text) and post-process,
  * so a deferred camera still shows the same UI and effects as a forward camera.
@@ -35,7 +35,8 @@ import { GLCapabilityType, Logger } from "../base";
  *   frame through the forward passes (`isSupported` reports false), instead of showing a black screen.
  * - One camera viewport per camera: the G-buffer is sized from `camera.pixelViewport`, so a camera
  *   that only covers part of the screen would need per-viewport UV remapping.
- * - Specular IBL and spot-light shadows are not evaluated here; they stay in the forward path.
+ * - Direct, point and spot lights, specular IBL and shadow maps are all evaluated in the lighting
+ *   pass; only spot-light shadows stay on the forward path.
  */
 export class DeferredRenderPipeline extends BasicRenderPipeline {
   private static readonly _lightingShaderName = "Pipeline/DeferredLighting";
