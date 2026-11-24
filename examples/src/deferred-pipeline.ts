@@ -8,6 +8,7 @@ import {
   AssetType,
   BackgroundMode,
   BasicRenderPipeline,
+  BlinnPhongMaterial,
   Camera,
   Color,
   DeferredRenderPipeline,
@@ -140,6 +141,19 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   unlitMaterial.baseColor = new Color(0.2, 1.0, 0.4, 1);
   unlitRenderer.setMaterial(unlitMaterial);
   unlitEntity.transform.setPosition(1.5, 1.5, 4);
+
+  // BlinnPhong sphere: same regression as the Unlit one. BlinnPhongMaterial only had
+  // ShadowCaster/DepthOnly/Forward, so it used to disappear under the deferred pipeline.
+  // Magenta base color so a full-frame scan can find it unambiguously.
+  const blinnEntity = root.createChild("BlinnSphere");
+  const blinnRenderer = blinnEntity.addComponent(MeshRenderer);
+  blinnRenderer.mesh = PrimitiveMesh.createSphere(engine, 1, 24);
+  const blinnMaterial = new BlinnPhongMaterial(engine);
+  blinnMaterial.baseColor = new Color(1.0, 0.15, 0.9, 1);
+  blinnMaterial.specularColor = new Color(1, 1, 1, 1);
+  blinnMaterial.shininess = 40;
+  blinnRenderer.setMaterial(blinnMaterial);
+  blinnEntity.transform.setPosition(-1.6, 1.5, 4);
 
   // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
   const applyPipeline = (deferred: boolean): void => {
