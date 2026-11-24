@@ -156,8 +156,17 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   blinnEntity.transform.setPosition(-1.6, 1.5, 4);
 
   // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
+  let deferredPipeline: DeferredRenderPipeline;
   const applyPipeline = (deferred: boolean): void => {
-    camera.renderPipeline = deferred ? new DeferredRenderPipeline(camera) : new BasicRenderPipeline(camera);
+    if (deferred) {
+      deferredPipeline = new DeferredRenderPipeline(camera);
+      camera.renderPipeline = deferredPipeline;
+      // Device capability gate: false means every frame is drawn forward while the pipeline stays
+      // installed, which is the graceful fallback instead of a black screen.
+      console.log("[deferred-support]", deferredPipeline.isSupported);
+    } else {
+      camera.renderPipeline = new BasicRenderPipeline(camera);
+    }
   };
   applyPipeline(true);
 
