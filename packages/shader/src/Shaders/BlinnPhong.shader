@@ -51,6 +51,36 @@ Shader "BlinnPhong" {
     UsePass "Pipeline/ShadowCaster/Default/ShadowCaster"
     UsePass "Pipeline/DepthOnly/Default/DepthOnly"
 
+    // Deferred path. Writes the raw Blinn-Phong surface into the shared G-buffer layout so a
+    // deferred pipeline can shade it; ambient is left to the lighting pass instead of being
+    // baked in, and the shininess exponent is mapped to a GGX roughness.
+    Pass "GBuffer" {
+      Tags { pipelineStage = "GBuffer" }
+
+      RenderQueueType renderQueueType;
+
+      DepthState = {
+        Enabled = true;
+        WriteEnabled = true;
+        CompareFunction = CompareFunction.LessEqual;
+      }
+
+      RasterState = {
+        CullMode = CullMode.Back;
+      }
+
+      BlendState = {
+        ColorWriteMask = ColorWriteMask.All;
+      }
+
+      RenderQueueType = renderQueueType;
+
+      VertexShader = BlinnPhongGBufferVertex;
+      FragmentShader = BlinnPhongGBufferFragment;
+
+      #include "ShaderLibrary/BlinnPhong/GBufferBlinnPhong.glsl"
+    }
+
     Pass "Forward Pass" {
       Tags { pipelineStage = "Forward" }
 

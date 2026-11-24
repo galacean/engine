@@ -2,6 +2,7 @@
 
 import type { IShaderSource } from "../Shaders";
 import BlinnPhong_ForwardPassBlinnPhong from "./BlinnPhong/ForwardPassBlinnPhong.glsl";
+import BlinnPhong_GBufferBlinnPhong from "./BlinnPhong/GBufferBlinnPhong.glsl";
 import BlinnPhong_MobileBlinnPhong from "./BlinnPhong/MobileBlinnPhong.glsl";
 import Blit_BlitVertex from "./Blit/BlitVertex.glsl";
 import Common_Attributes from "./Common/Attributes.glsl";
@@ -66,6 +67,7 @@ import Skin_Skin from "./Skin/Skin.glsl";
 // prettier-ignore
 export const shaderLibrary: IShaderSource[] = [
   { source: BlinnPhong_ForwardPassBlinnPhong, path: "ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl" },
+  { source: BlinnPhong_GBufferBlinnPhong, path: "ShaderLibrary/BlinnPhong/GBufferBlinnPhong.glsl" },
   { source: BlinnPhong_MobileBlinnPhong, path: "ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl" },
   { source: Blit_BlitVertex, path: "ShaderLibrary/Blit/BlitVertex.glsl" },
   { source: Common_Attributes, path: "ShaderLibrary/Common/Attributes.glsl" },

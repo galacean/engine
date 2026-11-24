@@ -1,6 +1,8 @@
 #ifndef GBUFFER_COMMON_INCLUDED
 #define GBUFFER_COMMON_INCLUDED
 
+#include "ShaderLibrary/Lighting/Light.glsl"
+
 // G-buffer layout shared by every material that can be drawn by a deferred pipeline:
 //   gb0: albedo.rgb + ambient occlusion (a)
 //   gb1: octahedral-encoded world normal (rg) + roughness (b) + metallic (a)
@@ -16,8 +18,8 @@ struct GBufferOutput {
   layout(location = 4) vec4 gb4;
 };
 
-// Declared locally instead of including Light.glsl: the G-buffer pass only needs the layer mask.
-ivec4 renderer_Layer;
+// `renderer_Layer` comes from Light.glsl above; both the forward and the G-buffer pass read
+// the same per-renderer uniform, the engine uploads it once per draw call.
 
 // Packs the two 16-bit halves of the layer mask into RGBA8 without losing a bit, so the
 // full-screen lighting pass can evaluate Light.cullingMask per pixel instead of per draw call.
