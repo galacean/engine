@@ -224,6 +224,11 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
     if (colorTextureCount > 1) {
       gl.drawBuffers(drawBuffers);
+    } else if (isWebGL2 && colorTextureCount === 0) {
+      // Depth-only FBO (shadow maps are built this way). WebGL2 keeps the default draw buffer
+      // pointing at COLOR_ATTACHMENT0, which has no image here, and the framebuffer is then
+      // incomplete — every draw into it is dropped without any JS error.
+      gl.drawBuffers([gl.NONE]);
     }
     this._oriDrawBuffers = drawBuffers;
 
