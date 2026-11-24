@@ -10,11 +10,13 @@ import {
   Color,
   DeferredRenderPipeline,
   DirectLight,
+  Layer,
   MeshRenderer,
   MSAASamples,
   PBRMaterial,
   PointLight,
   PrimitiveMesh,
+  ShadowType,
   Vector3,
   WebGLEngine
 } from "@galacean/engine";
@@ -32,7 +34,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   // Camera
   const cameraEntity = root.createChild("Camera");
   const camera = cameraEntity.addComponent(Camera);
-  cameraEntity.transform.setPosition(0, 6, 18);
+  cameraEntity.transform.setPosition(0, 8, 26);
   cameraEntity.transform.lookAt(new Vector3(0, 2, 0));
   camera.farClipPlane = 200;
   // G-buffer MRT + MSAA costs a resolve per attachment and buys little on opaque-only content.
@@ -42,12 +44,19 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const directEntity = root.createChild("DirectLight");
   const direct = directEntity.addComponent(DirectLight);
   direct.color = new Color(1, 0.97, 0.92, 1);
-  directEntity.transform.rotate(45, -60, 0);
+  directEntity.transform.rotate(-50, -30, 0);
+  // Cascaded shadow map for the sun. Only direct light index 0 carries shadows, in both pipelines.
+  direct.shadowType = ShadowType.SoftLow;
+  // 单级联 40 米覆盖 40x40 的地面，够 demo 用；多级联留给后面做级联验证。
+  scene.shadowDistance = 40;
+  scene.shadowCascades = 1;
 
   const pointEntity = root.createChild("PointLight");
   const point = pointEntity.addComponent(PointLight);
   point.color = new Color(1.0, 0.55, 0.2, 1);
   point.distance = 22;
+  // Layer0 only: Sphere0 lives on Layer1 and must not receive this light.
+  point.cullingMask = Layer.Layer0;
   pointEntity.transform.setPosition(7, 4, 5);
 
   // Ground
@@ -62,6 +71,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
 
   // Spheres: roughness / metallic sweep. If the octahedral normal or the half-float
   // world position were broken, these would shade wrong or look flat.
+  // Sphere 0 sits on Layer1 while the point light only affects Layer0: in a deferred pipeline
+  // that is a per-pixel test, because the lighting pass has no renderer of its own.
   const sphereMaterial = new PBRMaterial(engine);
   const sphereMesh = PrimitiveMesh.createSphere(engine, 1, 32);
   for (let i = 0; i < 5; i++) {
@@ -74,6 +85,9 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     material.roughness = 0.08 + i * 0.2;
     renderer.setMaterial(material);
     entity.transform.setPosition(-8 + i * 4, 1.5, 0);
+    if (i === 0) {
+      entity.layer = Layer.Layer1;
+    }
   }
 
   // Opaque box in front of a transparent panel: the panel must be occluded by the box.
@@ -106,18 +120,36 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   };
   applyPipeline(true);
 
-  const state = { deferred: true, pointLightDistance: point.distance };
+  const state = { deferred: true, shadows: scene.castShadows, pointLightDistance: point.distance };
   const gui = new GUI({ width: 260 });
   gui
     .add(state, "deferred")
     .name("Deferred pipeline")
     .onChange((value: boolean) => applyPipeline(value));
   gui
+    .add(state, "shadows")
+    .name("Sun shadows")
+    .onChange((value: boolean) => {
+      scene.castShadows = value;
+    });
+  gui
     .add(state, "pointLightDistance", 4, 40, 0.5)
     .name("Point light distance")
     .onChange((value: number) => {
       point.distance = value;
     });
+  // Per-pixel culling test: with "Layer0 only" the point light must skip Sphere0 (Layer1)
+  // while its neighbours stay lit. A per-draw-call culling would darken every sphere.
+  const maskState = { layer0Only: true };
+  gui
+    .add(maskState, "layer0Only")
+    .name("Point light: Layer0 only")
+    .onChange((value: boolean) => {
+      point.cullingMask = value ? Layer.Layer0 : Layer.Everything;
+    });
 
   engine.run();
+
+  // Debug handle: `__demo.applyPipeline(false)` switches back to forward for A/B screenshots.
+  (window as any).__demo = { engine, scene, camera, direct, point, applyPipeline };
 });
