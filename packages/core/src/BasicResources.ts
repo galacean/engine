@@ -115,6 +115,7 @@ export class BasicResources {
 
   readonly spriteDefaultMaterial: Material;
   readonly textDefaultMaterial: Material;
+  readonly textSDFDefaultMaterial: Material;
   readonly spriteMaskDefaultMaterial: Material;
 
   readonly meshMagentaMaterial: Material;
@@ -192,6 +193,7 @@ export class BasicResources {
 
     this.spriteDefaultMaterial = this._create2DMaterial(engine, Shader.find("2D/Sprite")!);
     this.textDefaultMaterial = this._create2DMaterial(engine, Shader.find("2D/Text")!);
+    this.textSDFDefaultMaterial = this._create2DMaterial(engine, Shader.find("2D/TextSDF")!);
     this.spriteMaskDefaultMaterial = this._createSpriteMaskMaterial(engine);
 
     this.meshMagentaMaterial = this._createMagentaMaterial(engine, "Unlit");
