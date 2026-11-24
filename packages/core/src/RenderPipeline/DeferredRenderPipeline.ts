@@ -18,7 +18,7 @@ import { Blitter } from "./Blitter";
 import { PipelineUtils } from "./PipelineUtils";
 import { RenderContext } from "./RenderContext";
 import { PipelineStage } from "./enums/PipelineStage";
-import { Logger } from "../base/Logger";
+import { GLCapabilityType, Logger } from "../base";
 
 /**
  * Deferred render pipeline.
@@ -29,7 +29,10 @@ import { Logger } from "../base/Logger";
  * so a deferred camera still shows the same UI and effects as a forward camera.
  *
  * Requirements and limits of this version:
- * - WebGL2 only. The position attachment is half float, and WebGL1 has no reliable float render target.
+ * - WebGL2 plus a renderable half-float color buffer container: the position attachment is 16F, so
+ *   `EXT_color_buffer_float` / `EXT_color_buffer_half_float` must be available and the device has to
+ *   expose at least 5 draw buffers. When any check fails the pipeline keeps working but draws every
+ *   frame through the forward passes (`isSupported` reports false), instead of showing a black screen.
  * - One camera viewport per camera: the G-buffer is sized from `camera.pixelViewport`, so a camera
  *   that only covers part of the screen would need per-viewport UV remapping.
  * - Specular IBL and spot-light shadows are not evaluated here; they stay in the forward path.
@@ -57,10 +60,22 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private _engine: Engine;
   private _lightingMaterial: Material | null = null;
   private _lightingShaderMissing = false;
+  private _supportChecked = false;
+  private _supported = false;
 
   constructor(camera: Camera) {
     super(camera);
     this._engine = camera.engine;
+  }
+
+  /**
+   * Whether the current device can actually run this deferred pipeline.
+   * @remarks
+   * A camera keeps this pipeline installed even when it reports `false`; every frame then falls
+   * back to the forward passes, so the visual result is the forward image rather than a black screen.
+   */
+  get isSupported(): boolean {
+    return this._checkSupport();
   }
 
   /**
@@ -148,14 +163,14 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   }
 
   /**
-   * 分配一帧用的 G-buffer，不满足条件（非 WebGL2、缺少光照 shader）时返回 null 让调用方退回前向。
+   * 分配一帧用的 G-buffer，设备能力不足或缺少光照 shader 时返回 null 让调用方退回前向。
    */
   private _prepareGBuffer(camera: Camera): RenderTarget | null {
-    const engine = this._engine;
-    if (!engine._hardwareRenderer.isWebGL2) {
+    if (!this._checkSupport()) {
       return null;
     }
 
+    const engine = this._engine;
     const target = engine._renderTargetPool.allocateMRT(
       camera.pixelViewport.width,
       camera.pixelViewport.height,
@@ -233,6 +248,43 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
       colorViewport,
       material
     );
+  }
+
+  /**
+   * 设备能力与 shader 可用性检查，结果缓存一次，失败原因只警告一次。
+   */
+  private _checkSupport(): boolean {
+    if (this._supportChecked) {
+      return this._supported;
+    }
+    this._supportChecked = true;
+
+    const rhi = this._engine._hardwareRenderer;
+    const attachmentCount = DeferredRenderPipeline._gBufferFormats.length;
+    let reason = "";
+
+    if (!rhi.isWebGL2) {
+      reason = "WebGL2 is required for an MRT G-buffer";
+    } else if (!rhi.canIUse(GLCapabilityType.colorBufferFloat) && !rhi.canIUse(GLCapabilityType.colorBufferHalfFloat)) {
+      // 世界坐标附件是 R16G16B16A16，WebGL2 下是 16F 纹理，必须能当颜色附件才可渲染。
+      reason = "the half-float world position attachment needs EXT_color_buffer_float or EXT_color_buffer_half_float";
+    } else {
+      const gl = rhi.gl;
+      const maxDrawBuffers: number = gl.getParameter(gl.MAX_DRAW_BUFFERS);
+      if (maxDrawBuffers < attachmentCount) {
+        reason = `the device exposes ${maxDrawBuffers} draw buffers, ${attachmentCount} are needed`;
+      } else if (!this._getLightingMaterial()) {
+        // _getLightingMaterial 自己已经打过警告，这里不再重复。
+        this._supported = false;
+        return false;
+      }
+    }
+
+    if (reason) {
+      Logger.warn(`DeferredRenderPipeline: falling back to the forward path, ${reason}.`);
+    }
+    this._supported = !reason;
+    return this._supported;
   }
 
   private _getLightingMaterial(): Material | null {
