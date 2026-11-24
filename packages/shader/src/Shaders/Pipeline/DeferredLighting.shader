@@ -1,0 +1,196 @@
+Shader "Pipeline/DeferredLighting" {
+  SubShader "Default" {
+    Pass "Default" {
+      Tags { pipelineStage = "Forward" }
+
+      DepthState = {
+        Enabled = false;
+        WriteEnabled = false;
+      }
+
+      RasterState = {
+        CullMode = CullMode.Off;
+      }
+
+      // 覆盖判定：G-buffer 里没被写到的像素（gb2.a 为 0）直接丢弃，
+      // 保留前面已经画好的背景 / 天空，不需要额外的模板或深度搬运。
+      // 用 discard 而不是 alpha 混合，是因为不透明材质在引擎里混合状态会被覆盖掉。
+
+      VertexShader = vert;
+      FragmentShader = frag;
+
+      #include "ShaderLibrary/Common/Common.glsl"
+      #include "ShaderLibrary/Common/Transform.glsl"
+      #include "ShaderLibrary/Lighting/Light.glsl"
+
+      // G-buffer inputs, see ShaderLibrary/PBR/GBufferPBR.glsl for the layout.
+      sampler2D material_GBuffer0;
+      sampler2D material_GBuffer1;
+      sampler2D material_GBuffer2;
+      sampler2D material_GBuffer3;
+
+      struct Attributes {
+        vec4 POSITION_UV;
+      };
+
+      struct Varyings {
+        vec2 v_uv;
+      };
+
+      Varyings vert(Attributes attr) {
+        Varyings v;
+        gl_Position = vec4(attr.POSITION_UV.xy, 0.0, 1.0);
+        v.v_uv = attr.POSITION_UV.zw;
+        return v;
+      }
+
+      vec3 decodeNormalOctahedral(vec2 encoded) {
+        vec2 e = encoded * 2.0 - 1.0;
+        vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+        float t = max(-n.z, 0.0);
+        n.x += n.x >= 0.0 ? -t : t;
+        n.y += n.y >= 0.0 ? -t : t;
+        return normalize(n);
+      }
+
+      float distributionGGX(float NoH, float roughness) {
+        float a = roughness * roughness;
+        float a2 = a * a;
+        float d = NoH * NoH * (a2 - 1.0) + 1.0;
+        return a2 / max(3.14159265 * d * d, 0.000001);
+      }
+
+      float visibilitySmith(float NoV, float NoL, float roughness) {
+        float a = roughness * roughness;
+        float a2 = a * a;
+        float gv = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+        float gl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+        return 0.5 / max(gv + gl, 0.000001);
+      }
+
+      vec3 fresnelSchlick(float VoH, vec3 f0) {
+        return f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
+      }
+
+      #ifdef SCENE_USE_SH
+        // Same basis as PBR's getLightProbeIrradiance: the SH coefficients are pre-scaled on CPU.
+        vec3 deferredIrradianceFromSH(vec3 sh[9], vec3 normal) {
+          vec3 result = sh[0] +
+            sh[1] * (normal.y) +
+            sh[2] * (normal.z) +
+            sh[3] * (normal.x) +
+            sh[4] * (normal.y * normal.x) +
+            sh[5] * (normal.y * normal.z) +
+            sh[6] * (3.0 * normal.z * normal.z - 1.0) +
+            sh[7] * (normal.z * normal.x) +
+            sh[8] * (normal.x * normal.x - normal.y * normal.y);
+          return max(result, vec3(0.0));
+        }
+      #endif
+
+      // Single light evaluation shared by every punctual light type.
+      vec3 shadeLight(
+        vec3 albedo,
+        vec3 normal,
+        vec3 viewDir,
+        vec3 lightDir,
+        vec3 lightColor,
+        vec3 f0,
+        vec3 diffuseColor,
+        float roughness
+      ) {
+        float NoL = saturate(dot(normal, lightDir));
+        if (NoL <= 0.0) {
+          return vec3(0.0);
+        }
+
+        vec3 halfDir = normalize(lightDir + viewDir);
+        float NoV = saturate(dot(normal, viewDir));
+        float NoH = saturate(dot(normal, halfDir));
+        float VoH = saturate(dot(viewDir, halfDir));
+
+        vec3 F = fresnelSchlick(VoH, f0);
+        float D = distributionGGX(NoH, roughness);
+        float V = visibilitySmith(NoV, NoL, roughness);
+
+        vec3 specular = D * V * F;
+        vec3 diffuse = diffuseColor * (1.0 - F);
+        return (diffuse + specular) * lightColor * NoL;
+      }
+
+      void frag(Varyings v) {
+        vec4 gb0 = texture2D(material_GBuffer0, v.v_uv);
+        vec4 gb1 = texture2D(material_GBuffer1, v.v_uv);
+        vec4 gb2 = texture2D(material_GBuffer2, v.v_uv);
+        vec4 gb3 = texture2D(material_GBuffer3, v.v_uv);
+
+        vec3 albedo = gb0.rgb;
+        float ambientOcclusion = gb0.a;
+        // Coverage: gb2.a is 1 only where the G-buffer actually rasterized geometry.
+        if (gb2.a <= 0.0) {
+          discard;
+        }
+        vec3 normal = decodeNormalOctahedral(gb1.xy);
+        float roughness = max(gb1.z, 0.045);
+        float metallic = gb1.w;
+        vec3 emission = gb2.rgb;
+        vec3 positionWS = gb3.xyz;
+
+        vec3 viewDir = normalize(camera_Position - positionWS);
+        vec3 f0 = mix(vec3(0.04), albedo, metallic);
+        vec3 diffuseColor = albedo * (1.0 - metallic);
+
+        // Ambient / IBL diffuse only. Specular IBL (prefiltered cube + DFG) still needs the
+        // forward path's environment probe, so deferred v1 does not claim it.
+        #ifdef SCENE_USE_SH
+          vec3 irradiance = deferredIrradianceFromSH(scene_EnvSH, normal);
+        #else
+          vec3 irradiance = scene_EnvMapLight.diffuse;
+        #endif
+        vec3 color = emission + diffuseColor * irradiance * scene_EnvMapLight.diffuseIntensity * ambientOcclusion;
+
+        #ifdef SCENE_DIRECT_LIGHT_COUNT
+          for (int i = 0; i < SCENE_DIRECT_LIGHT_COUNT; i++) {
+            vec3 lightDir = normalize(-scene_DirectLightDirection[i]);
+            color += shadeLight(
+              albedo,
+              normal,
+              viewDir,
+              lightDir,
+              scene_DirectLightColor[i],
+              f0,
+              diffuseColor,
+              roughness
+            );
+          }
+        #endif
+
+        #ifdef SCENE_POINT_LIGHT_COUNT
+          for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
+            vec3 toLight = scene_PointLightPosition[i] - positionWS;
+            float distanceSquared = dot(toLight, toLight);
+            float range = scene_PointLightDistance[i];
+            // Same falloff as the forward path: clamp(1 - (d/range)^4). The forward shader has
+            // no inverse-square term, so using one here would make deferred visibly darker.
+            float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
+            if (rangeAttenuation > 0.0) {
+              vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
+              color += shadeLight(
+                albedo,
+                normal,
+                viewDir,
+                lightDir,
+                scene_PointLightColor[i] * rangeAttenuation,
+                f0,
+                diffuseColor,
+                roughness
+              );
+            }
+          }
+        #endif
+
+        gl_FragColor = vec4(color, gb2.a);
+      }
+    }
+  }
+}

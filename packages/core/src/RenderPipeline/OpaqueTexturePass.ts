@@ -21,7 +21,7 @@ export class OpaqueTexturePass extends PipelinePass {
     super(engine);
   }
 
-  onConfig(camera: Camera, cameraColorTexture: Texture): void {
+  override onConfig(camera: Camera, cameraColorTexture: Texture): void {
     this._cameraColorTexture = cameraColorTexture;
 
     const downsampling = camera.opaqueTextureDownsampling;

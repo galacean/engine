@@ -33,7 +33,7 @@ export class FinalPass extends PipelinePass {
     this._antiAliasingMaterial = antiAliasingMaterial;
   }
 
-  onConfig(camera: Camera, inputRenderTarget: RenderTarget): void {
+  override onConfig(camera: Camera, inputRenderTarget: RenderTarget): void {
     this._inputRenderTarget = inputRenderTarget;
 
     if (camera.antiAliasing === AntiAliasing.FXAA) {
@@ -72,7 +72,7 @@ export class FinalPass extends PipelinePass {
     }
   }
 
-  release(): void {
+  override release(): void {
     const srgbRenderTarget = this._srgbRenderTarget;
     if (srgbRenderTarget) {
       this.engine._renderTargetPool.freeRenderTarget(srgbRenderTarget);

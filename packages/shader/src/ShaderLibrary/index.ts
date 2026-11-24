@@ -17,6 +17,7 @@ import Noise_NoiseSimplexGrad from "./Noise/NoiseSimplexGrad.glsl";
 import PBR_BSDF from "./PBR/BSDF.glsl";
 import PBR_ForwardPassPBR from "./PBR/ForwardPassPBR.glsl";
 import PBR_FragmentPBR from "./PBR/FragmentPBR.glsl";
+import PBR_GBufferPBR from "./PBR/GBufferPBR.glsl";
 import PBR_LightDirectPBR from "./PBR/LightDirectPBR.glsl";
 import PBR_LightIndirectFunctions from "./PBR/LightIndirectFunctions.glsl";
 import PBR_LightIndirectPBR from "./PBR/LightIndirectPBR.glsl";
@@ -79,6 +80,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: PBR_BSDF, path: "ShaderLibrary/PBR/BSDF.glsl" },
   { source: PBR_ForwardPassPBR, path: "ShaderLibrary/PBR/ForwardPassPBR.glsl" },
   { source: PBR_FragmentPBR, path: "ShaderLibrary/PBR/FragmentPBR.glsl" },
+  { source: PBR_GBufferPBR, path: "ShaderLibrary/PBR/GBufferPBR.glsl" },
   { source: PBR_LightDirectPBR, path: "ShaderLibrary/PBR/LightDirectPBR.glsl" },
   { source: PBR_LightIndirectFunctions, path: "ShaderLibrary/PBR/LightIndirectFunctions.glsl" },
   { source: PBR_LightIndirectPBR, path: "ShaderLibrary/PBR/LightIndirectPBR.glsl" },

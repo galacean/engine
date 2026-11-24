@@ -54,7 +54,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     this.isSupported = this.engine._hardwareRenderer.capability.isFragmentHighPrecision;
   }
 
-  onConfig(camera: Camera, depthRenderTarget: RenderTarget): void {
+  override onConfig(camera: Camera, depthRenderTarget: RenderTarget): void {
     const { engine } = this;
     const { width, height } = camera.pixelViewport;
 
@@ -158,7 +158,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);
   }
 
-  release(): void {
+  override release(): void {
     const pool = this.engine._renderTargetPool;
     if (this._saoRenderTarget) {
       pool.freeRenderTarget(this._saoRenderTarget);

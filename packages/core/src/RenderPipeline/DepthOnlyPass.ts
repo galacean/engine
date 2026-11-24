@@ -23,7 +23,7 @@ export class DepthOnlyPass extends PipelinePass {
     this.supportDepthTexture = engine._hardwareRenderer.canIUse(GLCapabilityType.depthTexture);
   }
 
-  onConfig(camera: Camera): void {
+  override onConfig(camera: Camera): void {
     const engine = this.engine;
     const { width, height } = camera.pixelViewport;
 
@@ -60,7 +60,7 @@ export class DepthOnlyPass extends PipelinePass {
     camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, this.renderTarget!.depthTexture);
   }
 
-  release(): void {
+  override release(): void {
     const renderTarget = this.renderTarget;
     if (renderTarget) {
       this.engine._renderTargetPool.freeRenderTarget(renderTarget);

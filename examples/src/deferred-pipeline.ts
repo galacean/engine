@@ -1,0 +1,123 @@
+/**
+ * @title Deferred Pipeline
+ * @category Render Pipeline
+ * @thumbnail https://mdn.alipayobjects.com/merchant_appfe/afts/img/A*L0SBTq6FnjAAAAAAAAAAAAAADiR2AQ/original
+ */
+import {
+  BackgroundMode,
+  BasicRenderPipeline,
+  Camera,
+  Color,
+  DeferredRenderPipeline,
+  DirectLight,
+  MeshRenderer,
+  MSAASamples,
+  PBRMaterial,
+  PointLight,
+  PrimitiveMesh,
+  Vector3,
+  WebGLEngine
+} from "@galacean/engine";
+import { GUI } from "dat.gui";
+
+WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
+  const scene = engine.sceneManager.activeScene;
+  const root = scene.createRootEntity("Root");
+
+  // Solid color background: uncovered pixels must keep the clear color, which is the
+  // quickest way to see whether the lighting pass respects G-buffer coverage.
+  scene.background.mode = BackgroundMode.SolidColor;
+  scene.background.solidColor = new Color(0.06, 0.07, 0.09, 1.0);
+
+  // Camera
+  const cameraEntity = root.createChild("Camera");
+  const camera = cameraEntity.addComponent(Camera);
+  cameraEntity.transform.setPosition(0, 6, 18);
+  cameraEntity.transform.lookAt(new Vector3(0, 2, 0));
+  camera.farClipPlane = 200;
+  // G-buffer MRT + MSAA costs a resolve per attachment and buys little on opaque-only content.
+  camera.msaaSamples = MSAASamples.None;
+
+  // Lights: one directional light for the overall shape, one point light for falloff.
+  const directEntity = root.createChild("DirectLight");
+  const direct = directEntity.addComponent(DirectLight);
+  direct.color = new Color(1, 0.97, 0.92, 1);
+  directEntity.transform.rotate(45, -60, 0);
+
+  const pointEntity = root.createChild("PointLight");
+  const point = pointEntity.addComponent(PointLight);
+  point.color = new Color(1.0, 0.55, 0.2, 1);
+  point.distance = 22;
+  pointEntity.transform.setPosition(7, 4, 5);
+
+  // Ground
+  const groundEntity = root.createChild("Ground");
+  const groundRenderer = groundEntity.addComponent(MeshRenderer);
+  groundRenderer.mesh = PrimitiveMesh.createPlane(engine, 40, 40, 20, 20);
+  const groundMaterial = new PBRMaterial(engine);
+  groundMaterial.baseColor = new Color(0.6, 0.62, 0.66, 1);
+  groundMaterial.metallic = 0;
+  groundMaterial.roughness = 0.85;
+  groundRenderer.setMaterial(groundMaterial);
+
+  // Spheres: roughness / metallic sweep. If the octahedral normal or the half-float
+  // world position were broken, these would shade wrong or look flat.
+  const sphereMaterial = new PBRMaterial(engine);
+  const sphereMesh = PrimitiveMesh.createSphere(engine, 1, 32);
+  for (let i = 0; i < 5; i++) {
+    const entity = root.createChild(`Sphere${i}`);
+    const renderer = entity.addComponent(MeshRenderer);
+    renderer.mesh = sphereMesh;
+    const material = sphereMaterial.clone();
+    material.baseColor = new Color(0.85, 0.35 + i * 0.1, 0.25, 1);
+    material.metallic = i % 2 === 0 ? 0 : 1;
+    material.roughness = 0.08 + i * 0.2;
+    renderer.setMaterial(material);
+    entity.transform.setPosition(-8 + i * 4, 1.5, 0);
+  }
+
+  // Opaque box in front of a transparent panel: the panel must be occluded by the box.
+  // That is what the DepthOnly refill into the color target buys us.
+  const boxEntity = root.createChild("Box");
+  const boxRenderer = boxEntity.addComponent(MeshRenderer);
+  boxRenderer.mesh = PrimitiveMesh.createCuboid(engine, 2, 2, 2);
+  const boxMaterial = new PBRMaterial(engine);
+  boxMaterial.baseColor = new Color(0.3, 0.5, 0.85, 1);
+  boxMaterial.metallic = 0.2;
+  boxMaterial.roughness = 0.4;
+  boxRenderer.setMaterial(boxMaterial);
+  boxEntity.transform.setPosition(0, 1, 6);
+
+  const panelEntity = root.createChild("TransparentPanel");
+  const panelRenderer = panelEntity.addComponent(MeshRenderer);
+  panelRenderer.mesh = PrimitiveMesh.createPlane(engine, 8, 5);
+  const panelMaterial = new PBRMaterial(engine);
+  panelMaterial.baseColor = new Color(1.0, 0.2, 0.2, 0.35);
+  panelMaterial.metallic = 0;
+  panelMaterial.roughness = 0.3;
+  panelMaterial.isTransparent = true;
+  panelRenderer.setMaterial(panelMaterial);
+  panelEntity.transform.setPosition(0, 2.5, -2);
+  panelEntity.transform.rotate(0, 180, 0);
+
+  // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
+  const applyPipeline = (deferred: boolean): void => {
+    camera.renderPipeline = deferred ? new DeferredRenderPipeline(camera) : new BasicRenderPipeline(camera);
+  };
+  applyPipeline(true);
+
+  const state = { deferred: true, pointLightDistance: point.distance };
+  const gui = new GUI({ width: 260 });
+  gui
+    .add(state, "deferred")
+    .name("Deferred pipeline")
+    .onChange((value: boolean) => applyPipeline(value));
+  gui
+    .add(state, "pointLightDistance", 4, 40, 0.5)
+    .name("Point light distance")
+    .onChange((value: number) => {
+      point.distance = value;
+    });
+
+  engine.run();
+});

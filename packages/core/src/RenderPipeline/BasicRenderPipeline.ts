@@ -1,4 +1,4 @@
-import { Vector2 } from "@galacean/engine-math";
+import { Vector2, Vector4 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { BackgroundMode } from "../enums/BackgroundMode";
@@ -26,10 +26,12 @@ import { Blitter } from "./Blitter";
 import { CullingResults } from "./CullingResults";
 import { DepthOnlyPass } from "./DepthOnlyPass";
 import { OpaqueTexturePass } from "./OpaqueTexturePass";
+import { PipelinePass } from "./PipelinePass";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
 import { PipelineStage } from "./enums/PipelineStage";
+import { PipelinePassOrder } from "./enums/PipelinePassOrder";
 /**
  * Basic render pipeline.
  */
@@ -40,7 +42,8 @@ export class BasicRenderPipeline {
   private _camera: Camera;
   private _lastCanvasSize = new Vector2();
 
-  private _internalColorTarget: RenderTarget | null = null;
+  /** 帧内颜色目标，后处理 / HDR / sRGB 转换时由基类持有；子类管线可直接复用或自行覆写。 */
+  protected _internalColorTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass;
@@ -49,6 +52,8 @@ export class BasicRenderPipeline {
   private _copyBackgroundTexture: Texture2D | null;
   private _canUseBlitFrameBuffer = false;
   private _shouldCopyBackgroundColor = false;
+  /** 外部注册的自定义 pass，按槽位在默认流程的对应阶段执行 */
+  private _customPasses: PipelinePass[] = [];
 
   /**
    * Create a basic render pipeline.
@@ -63,6 +68,13 @@ export class BasicRenderPipeline {
     this._saoPass = new ScalableAmbientObscurancePass(engine);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
     this._finalPass = new FinalPass(engine);
+
+    // 给内置 pass 标注默认槽位，便于和自定义 pass 按同一套顺序表管理
+    this._cascadedShadowCasterPass.renderOrder = PipelinePassOrder.ShadowCaster;
+    this._depthOnlyPass.renderOrder = PipelinePassOrder.DepthPrepass;
+    this._saoPass.renderOrder = PipelinePassOrder.AfterDepthPrepass;
+    this._opaqueTexturePass.renderOrder = PipelinePassOrder.AfterOpaque;
+    this._finalPass.renderOrder = PipelinePassOrder.FinalBlit;
   }
 
   /**
@@ -83,7 +95,60 @@ export class BasicRenderPipeline {
       this._copyBackgroundTexture = null;
     }
 
+    for (const pass of this._customPasses) {
+      pass.release?.();
+    }
+    this._customPasses.length = 0;
+
     this._camera = null!;
+  }
+
+  /**
+   * 注册一个自定义管线 pass，对标 URP 的 RendererFeature。
+   * @remarks
+   * 自定义 pass 不会替换默认流程，而是在 {@link PipelinePassOrder} 指定的槽位插入执行；
+   * 需要整条替换流程时改用 `camera.renderPipeline` 挂自定义管线。
+   * 同一个 pass 实例重复注册只会更新它的槽位，不会在列表里留两份。
+   * @param pass - 自定义 pass 实例
+   * @param order - 插入槽位，见 {@link PipelinePassOrder}
+   */
+  registerPass(pass: PipelinePass, order: PipelinePassOrder | number): void {
+    pass.renderOrder = order;
+    if (!this._customPasses.includes(pass)) {
+      this._customPasses.push(pass);
+    }
+  }
+
+  /**
+   * 注销之前注册的自定义 pass，立即从调度列表移除并归还它申请的帧资源。
+   * @param pass - 要移除的 pass 实例
+   * @returns 找到并移除返回 true；未注册过返回 false
+   */
+  unregisterPass(pass: PipelinePass): boolean {
+    const index = this._customPasses.indexOf(pass);
+    if (index < 0) {
+      return false;
+    }
+    this._customPasses.splice(index, 1);
+    pass.release?.();
+    return true;
+  }
+
+  /**
+   * 跑指定槽位上注册的全部自定义 pass：先 onConfig 再 onRender。
+   * @param context - 渲染上下文
+   * @param cullingResults - 本帧剔除结果
+   * @param order - 目标槽位
+   */
+  private _runCustomPasses(context: RenderContext, cullingResults: CullingResults, order: number): void {
+    for (let i = 0, n = this._customPasses.length; i < n; ++i) {
+      const pass = this._customPasses[i];
+      if (pass.renderOrder !== order) {
+        continue;
+      }
+      pass.onConfig?.(this._camera);
+      pass.onRender(context, cullingResults);
+    }
   }
 
   /**
@@ -130,6 +195,7 @@ export class BasicRenderPipeline {
     if (scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
     }
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.ShadowCaster);
 
     cullingResults.reset();
 
@@ -149,6 +215,7 @@ export class BasicRenderPipeline {
       depthOnlyPass.release();
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
     }
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.DepthPrepass);
 
     const pool = engine._renderTargetPool;
 
@@ -203,6 +270,7 @@ export class BasicRenderPipeline {
     } else {
       this._saoPass.release();
     }
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.AfterDepthPrepass);
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
@@ -215,9 +283,20 @@ export class BasicRenderPipeline {
       pool.freeTexture(this._copyBackgroundTexture);
       this._copyBackgroundTexture = null;
     }
+
+    // 归还自定义 pass 本帧申请的资源
+    for (let i = 0, n = this._customPasses.length; i < n; ++i) {
+      this._customPasses[i].release?.();
+    }
   }
 
-  private _drawRenderPass(
+  /**
+   * 默认绘制流程：设置渲染目标、清除、不透明/背景/不透明纹理/半透明、后处理、终态 blit。
+   * @remarks
+   * 开放为 protected：自定义管线可以整体覆写（完全不调 super 时，清除与 RT 切换要自己负责），
+   * 也可以只覆写下面三个队列方法做局部插入。各阶段已拆成私有方法，顺序与 {@link PipelinePassOrder} 槽位一一对应。
+   */
+  protected _drawRenderPass(
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
@@ -225,27 +304,88 @@ export class BasicRenderPipeline {
     mipLevel?: number
   ) {
     const cullingResults = this._cullingResults;
-    const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
+    const internalColorTarget = this._internalColorTarget;
 
+    // 阶段 1：选定颜色目标、校正投影、清屏并回填内部 RT 的背景
+    const { colorTarget, colorViewport } = this._setupTargetAndClear(
+      context,
+      camera,
+      finalClearFlags,
+      internalColorTarget,
+      cubeFace,
+      mipLevel
+    );
+
+    // 遮罩模板缓冲复位
+    const maskManager = camera.scene!._maskManager;
+    if (finalClearFlags & CameraClearFlags.Stencil) {
+      maskManager.hasStencilWritten = false;
+    }
+
+    // 阶段 2：不透明 + AlphaTest 队列
+    this._renderOpaqueQueue(context);
+    this._renderAlphaTestQueue(context);
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.Opaque);
+
+    // 阶段 3：天空盒 / 背景纹理
+    this._renderBackground(context, camera, finalClearFlags);
+
+    // 阶段 4：拷贝不透明纹理（供后处理 / 半透明采样）
+    this._renderOpaqueTexture(context, camera, colorTarget!, colorViewport, cubeFace, mipLevel);
+
+    // 阶段 5：半透明队列 + 遮罩模板清理
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.BeforeTransparent);
+    this._renderTransparentQueue(context);
+    maskManager.clearMask(context, PipelineStage.Forward);
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.AfterTransparent);
+
+    // 阶段 6：后处理
+    const { outputTarget, needFinalPass } = this._renderPostProcess(camera, internalColorTarget, colorTarget);
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.PostProcess);
+
+    // 阶段 7：FinalPass（sRGB 转换 / FXAA）
+    this._renderFinalPass(context, camera, outputTarget!, needFinalPass);
+    this._runCustomPasses(context, cullingResults, PipelinePassOrder.FinalBlit);
+
+    // 阶段 8：把结果 blit 到相机目标并生成 mipmap
     const { engine, renderTarget: cameraRenderTarget } = camera;
+    const blitSource = needFinalPass ? cameraRenderTarget : outputTarget;
+    if (blitSource !== cameraRenderTarget) {
+      Blitter.blitTexture(engine, <Texture2D>blitSource!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
+    }
+    cameraRenderTarget?._blitRenderTarget();
+    cameraRenderTarget?.generateMipmaps();
+  }
+
+  /**
+   * 阶段 1：根据是否启用内部 RT 选择颜色目标，校正投影翻转，清色，并把相机目标背景回填到内部 RT。
+   * @returns 本帧颜色目标与其视口
+   */
+  protected _setupTargetAndClear(
+    context: RenderContext,
+    camera: Camera,
+    finalClearFlags: CameraClearFlags,
+    internalColorTarget: RenderTarget | null,
+    cubeFace?: TextureCubeFace,
+    mipLevel?: number
+  ): { colorTarget: RenderTarget | null; colorViewport: Vector4 } {
+    const { engine } = camera;
     const scene = camera.scene!;
     const { background } = scene;
-
     const rhi = engine._hardwareRenderer;
-    const internalColorTarget = this._internalColorTarget;
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
     const needFlipProjection = !!internalColorTarget || (camera.renderTarget && cubeFace == undefined);
 
     if (context.flipProjection !== needFlipProjection) {
-      // Just add projection matrix update type is enough
-      cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.ProjectionMatrix);
+      // 只需标记投影矩阵需要更新
+      this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.ProjectionMatrix);
       context.applyVirtualCamera(camera._virtualCamera, needFlipProjection);
     }
 
     context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
 
-    // Clear color
+    // 清颜色
     if (finalClearFlags !== CameraClearFlags.None) {
       const premultiplyColor = Background._premultiplySolidColor;
       const { solidColor } = background;
@@ -255,7 +395,7 @@ export class BasicRenderPipeline {
     }
 
     if (internalColorTarget) {
-      // Force clear internal color target depth and stencil buffer, because it already missed due to post process, HDR, sRGB covert, etc.
+      // 内部 RT 缺失深度/模板缓冲（后处理、HDR、sRGB 转换等原因），强制补清
       const keepDSFlags = ~finalClearFlags & CameraClearFlags.DepthStencil;
       if (keepDSFlags) {
         rhi.clearRenderTarget(engine, keepDSFlags);
@@ -264,9 +404,8 @@ export class BasicRenderPipeline {
       const keepColorFlag = ~finalClearFlags & CameraClearFlags.Color;
       if (keepColorFlag) {
         if (this._shouldCopyBackgroundColor) {
-          // Copy RT's color buffer to grab texture
+          // 先把相机目标颜色缓冲拷到抓取纹理，再 blit 回内部 RT
           rhi.copyRenderTargetToSubTexture(camera.renderTarget, this._copyBackgroundTexture!, camera.viewport);
-          // Then blit grab texture to internal RT's color buffer
           Blitter.blitTexture(
             engine,
             this._copyBackgroundTexture!,
@@ -276,7 +415,7 @@ export class BasicRenderPipeline {
             camera.renderTarget ? undefined : engine._basicResources.blitScreenMaterial
           );
         } else {
-          // Only blit color buffer from back buffer
+          // 只能从后台缓冲 blit 颜色缓冲
           const ignoreFlags = CameraClearFlags.DepthStencil;
           rhi.blitInternalRTByBlitFrameBuffer(camera.renderTarget, internalColorTarget, ignoreFlags, camera.viewport);
         }
@@ -284,13 +423,14 @@ export class BasicRenderPipeline {
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     }
 
-    const maskManager = scene._maskManager;
-    if (finalClearFlags & CameraClearFlags.Stencil) {
-      maskManager.hasStencilWritten = false;
-    }
+    return { colorTarget, colorViewport };
+  }
 
-    opaqueQueue.render(context, PipelineStage.Forward);
-    alphaTestQueue.render(context, PipelineStage.Forward);
+  /**
+   * 阶段 3：按背景模式渲染天空盒或背景纹理。
+   */
+  protected _renderBackground(context: RenderContext, camera: Camera, finalClearFlags: CameraClearFlags): void {
+    const { background } = camera.scene!;
     if (finalClearFlags & CameraClearFlags.Color) {
       if (background.mode === BackgroundMode.Sky) {
         background.sky._render(context);
@@ -298,37 +438,51 @@ export class BasicRenderPipeline {
         this._drawBackgroundTexture(camera, background);
       }
     }
+  }
 
-    // Copy opaque texture
+  /**
+   * 阶段 4：把当前颜色目标拷贝成不透明纹理，供材质采样；未开启时清空对应纹理槽位。
+   */
+  protected _renderOpaqueTexture(
+    context: RenderContext,
+    camera: Camera,
+    colorTarget: RenderTarget,
+    colorViewport: Vector4,
+    cubeFace?: TextureCubeFace,
+    mipLevel?: number
+  ): void {
     if (camera.opaqueTextureEnabled) {
-      // Should blit to resolve the MSAA
-      colorTarget!._blitRenderTarget();
+      // 先 blit 一次以解析 MSAA
+      colorTarget._blitRenderTarget();
 
       const opaqueTexturePass = this._opaqueTexturePass;
-      opaqueTexturePass.onConfig(camera, colorTarget!.getColorTexture(0)!);
+      opaqueTexturePass.onConfig(camera, colorTarget.getColorTexture(0)!);
       opaqueTexturePass.onRender(context);
 
-      // Should revert to original render target
+      // 切回原渲染目标
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     }
+  }
 
-    transparentQueue.render(context, PipelineStage.Forward);
-    // Revert stencil buffer generated by mask
-    maskManager.clearMask(context, PipelineStage.Forward);
-
-    // Output render target of each stage
+  /**
+   * 阶段 6：执行后处理，返回输出目标与是否需要 FinalPass。
+   */
+  protected _renderPostProcess(
+    camera: Camera,
+    internalColorTarget: RenderTarget | null,
+    colorTarget: RenderTarget | null
+  ): { outputTarget: RenderTarget | null; needFinalPass: boolean } {
     let outputTarget: RenderTarget | null = null;
-
-    // Post process
     const needFinalPass = camera._needFinalPass();
-    const { postProcessManager } = scene;
+    const { postProcessManager } = camera.scene!;
+
     if (camera.enablePostProcess && postProcessManager._isValid()) {
       outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
       postProcessManager._render(camera, internalColorTarget!, outputTarget);
     } else {
-      // Maybe internalColorTarget or camera.renderTarget or null
+      // 可能是内部 RT、相机目标或 null
       outputTarget = colorTarget;
       if (internalColorTarget) {
         internalColorTarget._blitRenderTarget();
@@ -337,23 +491,47 @@ export class BasicRenderPipeline {
       postProcessManager._releaseOutputRenderTarget();
     }
 
-    // Final pass
+    return { outputTarget, needFinalPass };
+  }
+
+  /**
+   * 阶段 7：需要 FinalPass 时执行 sRGB 转换 / FXAA，否则释放其持有的临时 RT。
+   */
+  protected _renderFinalPass(
+    context: RenderContext,
+    camera: Camera,
+    outputTarget: RenderTarget,
+    needFinalPass: boolean
+  ): void {
     const finalPass = this._finalPass;
     if (needFinalPass) {
-      finalPass.onConfig(camera, outputTarget!);
+      finalPass.onConfig(camera, outputTarget);
       finalPass.onRender(context);
-      outputTarget = cameraRenderTarget;
     } else {
       finalPass.release();
     }
+  }
 
-    // If output target is not camera's render target(only enable HDR or opaqueTexture), we should blit it to camera's render target
-    if (outputTarget !== cameraRenderTarget) {
-      Blitter.blitTexture(engine, <Texture2D>outputTarget!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
-    }
+  /**
+   * 绘制不透明队列。覆写它可以把自定义 pass 插进不透明阶段
+   * （例如 2D 项目的 instanced sprite 批处理），需要默认行为时再调用 super。
+   */
+  protected _renderOpaqueQueue(context: RenderContext): void {
+    this._cullingResults.opaqueQueue.render(context, PipelineStage.Forward);
+  }
 
-    cameraRenderTarget?._blitRenderTarget();
-    cameraRenderTarget?.generateMipmaps();
+  /**
+   * 绘制 AlphaTest 队列。
+   */
+  protected _renderAlphaTestQueue(context: RenderContext): void {
+    this._cullingResults.alphaTestQueue.render(context, PipelineStage.Forward);
+  }
+
+  /**
+   * 绘制半透明队列。覆写它可以让自定义管线接管半透明阶段，例如按图集页顺序分组提交。
+   */
+  protected _renderTransparentQueue(context: RenderContext): void {
+    this._cullingResults.transparentQueue.render(context, PipelineStage.Forward);
   }
 
   /**
@@ -464,7 +642,14 @@ export class BasicRenderPipeline {
     rhi.drawPrimitive(mesh._primitive, mesh.subMesh, program);
   }
 
-  private _prepareRender(context: RenderContext): void {
+  /**
+   * 剔除与 renderer 准备：按相机的 cullingMask 与视锥过滤 renderer 和 canvas，
+   * 再让它们把绘制元素推进 _cullingResults 的三个队列。
+   * @remarks
+   * 开放为 protected，供继承 BasicRenderPipeline 的自定义管线复用，
+   * 避免自己重写一遍剔除逻辑（对标 Unity SRP 里 context.Cull 提供的公共剔除服务）。
+   */
+  protected _prepareRender(context: RenderContext): void {
     const camera = context.camera;
     const { engine, enableFrustumCulling, cullingMask, _frustum: frustum } = camera;
     const { _renderers: renderers, _canvases: canvases } = camera.scene!._componentsManager;

@@ -15,6 +15,8 @@ import {
   SkyProceduralSource,
   DepthOnlySource,
   ShadowCasterSource,
+  GBufferSource,
+  DeferredLightingSource,
   BlitSource,
   BlitScreenSource,
   ParticleSource,
@@ -52,6 +54,8 @@ export class ShaderPool {
       BlitScreenSource,
       ShadowCasterSource,
       DepthOnlySource,
+      GBufferSource,
+      DeferredLightingSource,
       // Material shaders
       PBRSource,
       BlinnPhongSource,
