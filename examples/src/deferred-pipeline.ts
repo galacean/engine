@@ -20,7 +20,9 @@ import {
   PBRMaterial,
   PointLight,
   PrimitiveMesh,
+  Shader,
   ShadowType,
+  SpotLight,
   TextRenderer,
   UnlitMaterial,
   Vector3,
@@ -78,6 +80,17 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   // Layer0 only: Sphere0 lives on Layer1 and must not receive this light.
   point.cullingMask = Layer.Layer0;
   pointEntity.transform.setPosition(7, 4, 5);
+
+  // Spot light aimed at the box from above: the deferred lighting pass has to evaluate the same
+  // cone/penumbra test as the forward path, this is the A/B target for that.
+  const spotEntity = root.createChild("SpotLight");
+  const spot = spotEntity.addComponent(SpotLight);
+  spot.color = new Color(0.35, 0.8, 1.0, 1);
+  spot.distance = 30;
+  spot.angle = Math.PI / 7;
+  spot.penumbra = Math.PI / 12;
+  spotEntity.transform.setPosition(-2, 10, 3);
+  spotEntity.transform.lookAt(new Vector3(0, 0, 5));
 
   // Ground
   const groundEntity = root.createChild("Ground");
