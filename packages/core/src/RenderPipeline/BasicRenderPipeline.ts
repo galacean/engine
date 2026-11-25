@@ -27,6 +27,8 @@ import { CullingResults } from "./CullingResults";
 import { DepthOnlyPass } from "./DepthOnlyPass";
 import { OpaqueTexturePass } from "./OpaqueTexturePass";
 import { PipelinePass } from "./PipelinePass";
+import { PipelineStep } from "./PipelineStep";
+import { RenderFrameContext } from "./RenderFrameContext";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
@@ -54,6 +56,8 @@ export class BasicRenderPipeline {
   private _shouldCopyBackgroundColor = false;
   /** 外部注册的自定义 pass，按槽位在默认流程的对应阶段执行 */
   private _customPasses: PipelinePass[] = [];
+  /** 本帧的步骤列表：内置步骤 + 继承者插入的步骤，按 order 排序执行 */
+  protected _steps: PipelineStep[] = [];
 
   /**
    * Create a basic render pipeline.
@@ -75,6 +79,8 @@ export class BasicRenderPipeline {
     this._saoPass.renderOrder = PipelinePassOrder.AfterDepthPrepass;
     this._opaqueTexturePass.renderOrder = PipelinePassOrder.AfterOpaque;
     this._finalPass.renderOrder = PipelinePassOrder.FinalBlit;
+
+    this._steps = this._createSteps();
   }
 
   /**
@@ -101,6 +107,48 @@ export class BasicRenderPipeline {
     this._customPasses.length = 0;
 
     this._camera = null!;
+  }
+
+  /**
+   * 本帧流程的步骤列表（按 order 排序）。
+   * @remarks
+   * 返回的是内部数组本身，便于调试时检查顺序与启停状态；要增删请走
+   * {@link insertStep} / {@link removeStep}，直接改写数组不会重新排序。
+   */
+  get steps(): readonly PipelineStep[] {
+    return this._steps;
+  }
+
+  /**
+   * 把一个步骤插进帧流程，按 `order` 落到对应槽位。
+   * @param step - 步骤对象；`order` 决定执行位置，同名步骤不会被自动替换
+   */
+  insertStep(step: PipelineStep): void {
+    this._steps.push(step);
+    this._sortSteps();
+  }
+
+  /**
+   * 按名字取一个步骤。
+   * @param name - 步骤名
+   */
+  getStep(name: string): PipelineStep | undefined {
+    return this._steps.find((step) => step.name === name);
+  }
+
+  /**
+   * 从帧流程里移除一个步骤。
+   * @param step - 步骤对象或步骤名
+   * @returns 移除成功返回 true；不存在返回 false
+   */
+  removeStep(step: PipelineStep | string): boolean {
+    const name = typeof step === "string" ? step : step.name;
+    const index = this._steps.findIndex((item) => item.name === name);
+    if (index < 0) {
+      return false;
+    }
+    this._steps.splice(index, 1);
+    return true;
   }
 
   /**
@@ -140,7 +188,7 @@ export class BasicRenderPipeline {
    * @param cullingResults - 本帧剔除结果
    * @param order - 目标槽位
    */
-  private _runCustomPasses(context: RenderContext, cullingResults: CullingResults, order: number): void {
+  protected _runCustomPasses(context: RenderContext, cullingResults: CullingResults, order: number): void {
     for (let i = 0, n = this._customPasses.length; i < n; ++i) {
       const pass = this._customPasses[i];
       if (pass.renderOrder !== order) {
@@ -291,10 +339,11 @@ export class BasicRenderPipeline {
   }
 
   /**
-   * 默认绘制流程：设置渲染目标、清除、不透明/背景/不透明纹理/半透明、后处理、终态 blit。
+   * 默认帧流程：按 {@link PipelineStep} 列表的顺序执行本帧的每个步骤。
    * @remarks
-   * 开放为 protected：自定义管线可以整体覆写（完全不调 super 时，清除与 RT 切换要自己负责），
-   * 也可以只覆写下面三个队列方法做局部插入。各阶段已拆成私有方法，顺序与 {@link PipelinePassOrder} 槽位一一对应。
+   * 步骤全部注册在 `_steps` 里（默认列表见 {@link _createSteps}），顺序、启停、插入点只有一处，
+   * 因此自定义管线只要重建这张列表就能换掉流程，不必覆写整个方法。
+   * 完全不调 super 而覆写本方法时，清除与渲染目标切换需要自己负责。
    */
   protected _drawRenderPass(
     context: RenderContext,
@@ -302,59 +351,156 @@ export class BasicRenderPipeline {
     finalClearFlags: CameraClearFlags,
     cubeFace?: TextureCubeFace,
     mipLevel?: number
-  ) {
-    const cullingResults = this._cullingResults;
-    const internalColorTarget = this._internalColorTarget;
+  ): void {
+    const frame = new RenderFrameContext(camera);
+    frame.finalClearFlags = finalClearFlags;
+    frame.cubeFace = cubeFace;
+    frame.mipLevel = mipLevel;
+    this._runSteps(context, frame);
+  }
 
-    // 阶段 1：选定颜色目标、校正投影、清屏并回填内部 RT 的背景
-    const { colorTarget, colorViewport } = this._setupTargetAndClear(
-      context,
-      camera,
-      finalClearFlags,
-      internalColorTarget,
-      cubeFace,
-      mipLevel
-    );
+  /**
+   * 构建默认帧流程的步骤列表。
+   * @remarks
+   * 返回普通数组而不是固定流程：继承者可以按 `name` 过滤掉内置步骤（例如延迟管线去掉
+   * `OpaqueQueue`），再插入自己的步骤，内置行为保持一致。
+   */
+  protected _createSteps(): PipelineStep[] {
+    return [
+      {
+        name: "SetupTarget",
+        order: PipelinePassOrder.SetupTarget,
+        enabled: true,
+        run: (context, frame) => {
+          const { colorTarget, colorViewport } = this._setupTargetAndClear(
+            context,
+            frame.camera,
+            frame.finalClearFlags,
+            this._internalColorTarget,
+            frame.cubeFace,
+            frame.mipLevel
+          );
+          frame.colorTarget = colorTarget;
+          frame.colorViewport = colorViewport;
 
-    // 遮罩模板缓冲复位
-    const maskManager = camera.scene!._maskManager;
-    if (finalClearFlags & CameraClearFlags.Stencil) {
-      maskManager.hasStencilWritten = false;
+          // 遮罩模板缓冲复位
+          const maskManager = frame.camera.scene!._maskManager;
+          if (frame.finalClearFlags & CameraClearFlags.Stencil) {
+            maskManager.hasStencilWritten = false;
+          }
+        }
+      },
+      {
+        name: "OpaqueQueue",
+        order: PipelinePassOrder.Opaque,
+        enabled: true,
+        run: (context) => {
+          this._renderOpaqueQueue(context);
+          this._renderAlphaTestQueue(context);
+          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.Opaque);
+        }
+      },
+      {
+        name: "Background",
+        order: PipelinePassOrder.Background,
+        enabled: true,
+        run: (context, frame) => {
+          this._renderBackground(context, frame.camera, frame.finalClearFlags);
+        }
+      },
+      {
+        name: "OpaqueTextureCopy",
+        order: PipelinePassOrder.AfterOpaque,
+        enabled: true,
+        run: (context, frame) => {
+          const { colorTarget, colorViewport } = frame;
+          if (colorTarget) {
+            this._renderOpaqueTexture(
+              context,
+              frame.camera,
+              colorTarget,
+              colorViewport,
+              frame.cubeFace,
+              frame.mipLevel
+            );
+          }
+          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.AfterOpaque);
+        }
+      },
+      {
+        name: "TransparentQueue",
+        order: PipelinePassOrder.Transparent,
+        enabled: true,
+        run: (context, frame) => {
+          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.BeforeTransparent);
+          this._renderTransparentQueue(context);
+          frame.camera.scene!._maskManager.clearMask(context, PipelineStage.Forward);
+          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.AfterTransparent);
+        }
+      },
+      {
+        name: "PostProcess",
+        order: PipelinePassOrder.PostProcess,
+        enabled: true,
+        run: (context, frame) => {
+          const { outputTarget, needFinalPass } = this._renderPostProcess(
+            frame.camera,
+            this._internalColorTarget,
+            frame.colorTarget
+          );
+          frame.outputTarget = outputTarget;
+          frame.needFinalPass = needFinalPass;
+          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.PostProcess);
+        }
+      },
+      {
+        name: "FinalBlit",
+        order: PipelinePassOrder.FinalBlit,
+        enabled: true,
+        run: (context, frame) => {
+          const { camera } = frame;
+          if (frame.outputTarget) {
+            this._renderFinalPass(context, camera, frame.outputTarget, frame.needFinalPass);
+          }
+          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.FinalBlit);
+
+          // 把结果 blit 到相机目标并生成 mipmap
+          const { engine, renderTarget: cameraRenderTarget } = camera;
+          const blitSource = frame.needFinalPass ? cameraRenderTarget : frame.outputTarget;
+          if (blitSource && blitSource !== cameraRenderTarget) {
+            Blitter.blitTexture(
+              engine,
+              <Texture2D>blitSource.getColorTexture(0),
+              cameraRenderTarget,
+              0,
+              camera.viewport
+            );
+          }
+          cameraRenderTarget?._blitRenderTarget();
+          cameraRenderTarget?.generateMipmaps();
+        }
+      }
+    ];
+  }
+
+  /**
+   * 按 order 排序本帧步骤列表，同 order 保持插入先后。
+   */
+  protected _sortSteps(): void {
+    this._steps.sort((a, b) => a.order - b.order);
+  }
+
+  /**
+   * 顺序执行当前启用的步骤。
+   */
+  protected _runSteps(context: RenderContext, frame: RenderFrameContext): void {
+    const steps = this._steps;
+    for (let i = 0, n = steps.length; i < n; ++i) {
+      const step = steps[i];
+      if (step.enabled) {
+        step.run(context, frame);
+      }
     }
-
-    // 阶段 2：不透明 + AlphaTest 队列
-    this._renderOpaqueQueue(context);
-    this._renderAlphaTestQueue(context);
-    this._runCustomPasses(context, cullingResults, PipelinePassOrder.Opaque);
-
-    // 阶段 3：天空盒 / 背景纹理
-    this._renderBackground(context, camera, finalClearFlags);
-
-    // 阶段 4：拷贝不透明纹理（供后处理 / 半透明采样）
-    this._renderOpaqueTexture(context, camera, colorTarget!, colorViewport, cubeFace, mipLevel);
-
-    // 阶段 5：半透明队列 + 遮罩模板清理
-    this._runCustomPasses(context, cullingResults, PipelinePassOrder.BeforeTransparent);
-    this._renderTransparentQueue(context);
-    maskManager.clearMask(context, PipelineStage.Forward);
-    this._runCustomPasses(context, cullingResults, PipelinePassOrder.AfterTransparent);
-
-    // 阶段 6：后处理
-    const { outputTarget, needFinalPass } = this._renderPostProcess(camera, internalColorTarget, colorTarget);
-    this._runCustomPasses(context, cullingResults, PipelinePassOrder.PostProcess);
-
-    // 阶段 7：FinalPass（sRGB 转换 / FXAA）
-    this._renderFinalPass(context, camera, outputTarget!, needFinalPass);
-    this._runCustomPasses(context, cullingResults, PipelinePassOrder.FinalBlit);
-
-    // 阶段 8：把结果 blit 到相机目标并生成 mipmap
-    const { engine, renderTarget: cameraRenderTarget } = camera;
-    const blitSource = needFinalPass ? cameraRenderTarget : outputTarget;
-    if (blitSource !== cameraRenderTarget) {
-      Blitter.blitTexture(engine, <Texture2D>blitSource!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
-    }
-    cameraRenderTarget?._blitRenderTarget();
-    cameraRenderTarget?.generateMipmaps();
   }
 
   /**

@@ -11,8 +11,16 @@ export enum PipelinePassOrder {
   DepthPrepass = 10,
   /** 深度预渲染之后、不透明之前（如 SAO 环境光遮蔽） */
   AfterDepthPrepass = 20,
+  /** 选定颜色目标、清屏、回填背景（帧流程的第一段） */
+  SetupTarget = 21,
   /** 不透明 + AlphaTest 队列 */
   Opaque = 30,
+  /** 延迟管线的深度补齐：把不透明深度写进颜色目标，供天空/半透明/软粒子做深度测试 */
+  GBufferDepthOnly = 32,
+  /** 天空盒 / 背景纹理 */
+  Background = 35,
+  /** 延迟光照（全屏 pass，读 G-buffer 输出光照结果） */
+  DeferredLighting = 38,
   /** 不透明之后、半透明之前（如不透明纹理拷贝） */
   AfterOpaque = 40,
   /** 半透明队列之前的自定义插入点 */

@@ -15,8 +15,10 @@ import {
 } from "../texture";
 import { BasicRenderPipeline } from "./BasicRenderPipeline";
 import { Blitter } from "./Blitter";
+import { PipelineStep } from "./PipelineStep";
 import { PipelineUtils } from "./PipelineUtils";
 import { RenderContext } from "./RenderContext";
+import { PipelinePassOrder } from "./enums/PipelinePassOrder";
 import { PipelineStage } from "./enums/PipelineStage";
 import { GLCapabilityType, Logger } from "../base";
 
@@ -91,76 +93,62 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   }
 
   /**
-   * Deferred frame: G-buffer for opaque geometry, full-screen lighting, then forward for the
-   * remaining stages (background, transparent, post-process, final blit).
+   * 延迟帧流程：把默认列表里的不透明队列换成 G-buffer，再插入深度补齐与全屏光照。
+   * @remarks
+   * 用步骤列表替换整段 `_drawRenderPass`：背景、不透明纹理、半透明、后处理、终态 blit
+   * 全部沿用基类的步骤，因此两条管线只有中间三段不同，其余行为天然一致。
    */
-  protected override _drawRenderPass(
-    context: RenderContext,
-    camera: Camera,
-    finalClearFlags: CameraClearFlags,
-    cubeFace?: TextureCubeFace,
-    mipLevel?: number
-  ): void {
-    const cullingResults = this._cullingResults;
-    const internalColorTarget = this._internalColorTarget;
+  protected override _createSteps(): PipelineStep[] {
+    const steps = super._createSteps().filter((step) => step.name !== "OpaqueQueue");
 
-    // 阶段 1：选定颜色目标、校正投影、清屏并回填内部 RT 的背景
-    const { colorTarget, colorViewport } = this._setupTargetAndClear(
-      context,
-      camera,
-      finalClearFlags,
-      internalColorTarget,
-      cubeFace,
-      mipLevel
+    steps.push(
+      {
+        name: "GBuffer",
+        order: PipelinePassOrder.Opaque,
+        enabled: true,
+        run: (context, frame) => {
+          const gBufferTarget = this._prepareGBuffer(frame.camera);
+          frame.gBufferTarget = gBufferTarget;
+          if (gBufferTarget) {
+            this._renderGBuffer(context, frame.camera, gBufferTarget);
+            this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.Opaque);
+          } else {
+            // 设备能力不足时整段退回前向，画面仍是可用的前向结果
+            this._renderOpaqueQueue(context);
+            this._renderAlphaTestQueue(context);
+          }
+        }
+      },
+      {
+        name: "GBufferDepthOnly",
+        order: PipelinePassOrder.GBufferDepthOnly,
+        enabled: true,
+        run: (context, frame) => {
+          // G-buffer 用的是自己的深度附件，颜色目标的深度还是要补齐：半透明、天空、软粒子
+          // 全都靠深度测试，否则墙后的粒子会穿透出来。
+          if (frame.gBufferTarget && frame.colorTarget) {
+            this._renderDepthOnly(context, frame.colorTarget, frame.colorViewport, frame.cubeFace, frame.mipLevel);
+          }
+        }
+      },
+      {
+        name: "DeferredLighting",
+        order: PipelinePassOrder.DeferredLighting,
+        enabled: true,
+        run: (context, frame) => {
+          const gBufferTarget = frame.gBufferTarget;
+          if (!gBufferTarget) {
+            return;
+          }
+          this._renderDeferredLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget);
+          frame.gBufferTarget = null;
+          this._engine._renderTargetPool.freeRenderTarget(gBufferTarget);
+        }
+      }
     );
 
-    const maskManager = camera.scene!._maskManager;
-    if (finalClearFlags & CameraClearFlags.Stencil) {
-      maskManager.hasStencilWritten = false;
-    }
-
-    // 阶段 2：G-buffer + 深度补齐；不满足条件时整段退回前向
-    const gBufferTarget = this._prepareGBuffer(camera);
-    if (gBufferTarget) {
-      this._renderGBuffer(context, camera, gBufferTarget);
-      // G-buffer 用的是自己的深度附件，颜色目标的深度还是要补齐：半透明、天空、软粒子
-      // 全都靠深度测试，否则墙后的粒子会穿透出来。
-      this._renderDepthOnly(context, colorTarget, colorViewport, cubeFace, mipLevel);
-    } else {
-      this._renderOpaqueQueue(context);
-      this._renderAlphaTestQueue(context);
-    }
-
-    // 阶段 3：天空盒 / 背景纹理（深度测试已生效，只填没被不透明几何覆盖的像素）
-    this._renderBackground(context, camera, finalClearFlags);
-
-    // 阶段 4：延迟光照，按 G-buffer 覆盖率与背景混合，完成后归还 G-buffer
-    if (gBufferTarget) {
-      this._renderDeferredLighting(camera, colorTarget, colorViewport, gBufferTarget);
-      this._engine._renderTargetPool.freeRenderTarget(gBufferTarget);
-    }
-
-    // 阶段 5：拷贝不透明纹理（供后处理 / 半透明采样）
-    this._renderOpaqueTexture(context, camera, colorTarget!, colorViewport, cubeFace, mipLevel);
-
-    // 阶段 6：半透明队列 + 遮罩模板清理
-    this._renderTransparentQueue(context);
-    maskManager.clearMask(context, PipelineStage.Forward);
-
-    // 阶段 7：后处理
-    const { outputTarget, needFinalPass } = this._renderPostProcess(camera, internalColorTarget, colorTarget);
-
-    // 阶段 8：FinalPass（sRGB 转换 / FXAA）
-    this._renderFinalPass(context, camera, outputTarget!, needFinalPass);
-
-    // 阶段 9：把结果 blit 到相机目标并生成 mipmap
-    const { engine, renderTarget: cameraRenderTarget } = camera;
-    const blitSource = needFinalPass ? cameraRenderTarget : outputTarget;
-    if (blitSource !== cameraRenderTarget) {
-      Blitter.blitTexture(engine, <Texture2D>blitSource!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
-    }
-    cameraRenderTarget?._blitRenderTarget();
-    cameraRenderTarget?.generateMipmaps();
+    steps.sort((a, b) => a.order - b.order);
+    return steps;
   }
 
   /**

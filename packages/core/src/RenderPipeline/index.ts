@@ -11,5 +11,7 @@ export { PipelineUtils } from "./PipelineUtils";
 export { RenderElement } from "./RenderElement";
 export { RenderQueue } from "./RenderQueue";
 export { PipelinePass } from "./PipelinePass";
+export type { PipelineStep } from "./PipelineStep";
+export { RenderFrameContext } from "./RenderFrameContext";
 export { PipelineStage } from "./enums/PipelineStage";
 export { PipelinePassOrder } from "./enums/PipelinePassOrder";
