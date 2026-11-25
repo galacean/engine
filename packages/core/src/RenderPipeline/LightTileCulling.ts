@@ -1,0 +1,268 @@
+import { Matrix, Vector2, Vector4 } from "@galacean/engine-math";
+import { Camera } from "../Camera";
+import { Engine } from "../Engine";
+import { DisorderedArray } from "../utils/DisorderedArray";
+import { PointLight } from "../lighting/PointLight";
+import { SpotLight } from "../lighting/SpotLight";
+import { Texture2D } from "../texture/Texture2D";
+import { TextureFilterMode } from "../texture/enums/TextureFilterMode";
+import { TextureFormat } from "../texture/enums/TextureFormat";
+import { TextureUsage } from "../texture/enums/TextureUsage";
+import { TextureWrapMode } from "../texture/enums/TextureWrapMode";
+
+/**
+ * 屏幕分块灯光剔除，Forward+ 的第一版（WebGL2 没有 compute 与 SSBO，只在 CPU 侧分块）。
+ * @remarks
+ * 每帧把点光与聚光的包围球投影成屏幕矩形，标记它覆盖到的 16×16 图块，生成一张逐图块的
+ * 灯位掩码纹理。延迟光照 pass 先查掩码再决定是否对某盏灯求值，被排除的像素省掉整个
+ * `shadeLight` 调用。
+ *
+ * 掩码布局：一个图块对应一个纹素，纹素的 r/g/b/a 四个通道各承载 8 盏灯，
+ * 第 c 个通道的第 b 位对应序号 `c * 8 + b` 的灯，序号先点光后聚光。灯数超过
+ * {@link LightTileCulling.MAX_LIGHTS} 时不生成掩码，管线退回原来的全灯循环。
+ */
+export class LightTileCulling {
+  /** 图块边长（像素）。 */
+  static readonly TILE_SIZE = 16;
+  /** 掩码能表达的灯数上限：4 个通道 × 8 位。 */
+  static readonly MAX_LIGHTS = 32;
+
+  private static readonly _viewProjection = new Matrix();
+
+  /**
+   * 最近一次 {@link update} 的统计，用于验证与埋点。
+   */
+  readonly stats = {
+    /** 图块总数 */
+    tiles: 0,
+    /** 参与分块的灯数 */
+    lights: 0,
+    /** 被置位的（图块, 灯）组合数量 */
+    bits: 0,
+    /** 每图块平均灯数 */
+    averageLightsPerTile: 0
+  };
+
+  private readonly _engine: Engine;
+  private _texture: Texture2D | null = null;
+  private _width = 0;
+  private _height = 0;
+  private _data = new Uint8Array(0);
+  private _tileBits = new Uint32Array(0);
+  private readonly _tileParams = new Vector4();
+  private readonly _tileOrigin = new Vector2();
+
+  constructor(engine: Engine) {
+    this._engine = engine;
+  }
+
+  /** 逐图块灯位掩码纹理；未生成过时为 `null`。 */
+  get texture(): Texture2D | null {
+    return this._texture;
+  }
+
+  /** `(tilesX, tilesY, tileSize, 2)`，对应 shader 的 `scene_LightTileParams`。 */
+  get tileParams(): Vector4 {
+    return this._tileParams;
+  }
+
+  /** 视口原点（像素），对应 shader 的 `scene_LightTileOrigin`。 */
+  get tileOrigin(): Vector2 {
+    return this._tileOrigin;
+  }
+
+  /**
+   * 重建本帧的掩码纹理。
+   * @returns 掩码可用返回 true；没有点光/聚光或灯数超限返回 false，调用方应关闭图块剔除
+   */
+  update(camera: Camera, pointLights: DisorderedArray<PointLight>, spotLights: DisorderedArray<SpotLight>): boolean {
+    const viewport = camera.pixelViewport;
+    const tileSize = LightTileCulling.TILE_SIZE;
+    const width = Math.max(1, Math.round(viewport.width));
+    const height = Math.max(1, Math.round(viewport.height));
+    const tilesX = Math.ceil(width / tileSize);
+    const tilesY = Math.ceil(height / tileSize);
+    const tiles = tilesX * tilesY;
+
+    const pointCount = pointLights.length;
+    const spotCount = spotLights.length;
+    const lightCount = pointCount + spotCount;
+
+    this.stats.tiles = tiles;
+    this.stats.lights = lightCount;
+    this.stats.bits = 0;
+    this.stats.averageLightsPerTile = 0;
+
+    if (lightCount === 0 || lightCount > LightTileCulling.MAX_LIGHTS) {
+      return false;
+    }
+
+    const tileBits = this._resize(tilesX, tilesY);
+    Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, LightTileCulling._viewProjection);
+    const m = LightTileCulling._viewProjection.elements;
+    const lights: Array<PointLight | SpotLight> = [];
+    for (let i = 0; i < pointCount; i++) {
+      lights.push(pointLights.get(i));
+    }
+    for (let i = 0; i < spotCount; i++) {
+      lights.push(spotLights.get(i));
+    }
+
+    for (let lightIndex = 0; lightIndex < lightCount; lightIndex++) {
+      const light = lights[lightIndex];
+      const range = light.distance;
+      if (range <= 0) {
+        continue;
+      }
+      const position = light.entity.transform.worldPosition;
+      const wx = position.x;
+      const wy = position.y;
+      const wz = position.z;
+
+      // 手算 clip 空间：Matrix 是列主序，w 分量决定球心是否在相机后方。
+      const cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
+      const cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
+      const cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
+
+      if (cw + range <= 0.001) {
+        // 整个包围球都在相机后方
+        continue;
+      }
+
+      // 包围球在 clip 空间的半宽：对矩阵行向量取模长再乘半径，得到最坏情况的保守扩张
+      const dw = range * Math.sqrt(m[3] * m[3] + m[7] * m[7] + m[11] * m[11]);
+      const dx = range * Math.sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]);
+      const dy = range * Math.sqrt(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]);
+      const wMin = cw - dw;
+
+      const bit = 1 << lightIndex;
+      let tileMinX = 0;
+      let tileMaxX = tilesX - 1;
+      let tileMinY = 0;
+      let tileMaxY = tilesY - 1;
+
+      if (wMin > 0.001) {
+        const wMax = Math.max(cw + dw, 0.001);
+        // 保守做法：对 (x, w) 的四个角各算一次再取极值，避免任何符号判断漏洞
+        const xLo = cx - dx;
+        const xHi = cx + dx;
+        const yLo = cy - dy;
+        const yHi = cy + dy;
+        const ndcMinX = Math.min(xLo / wMin, xLo / wMax);
+        const ndcMaxX = Math.max(xHi / wMin, xHi / wMax);
+        const ndcMinY = Math.min(yLo / wMin, yLo / wMax);
+        const ndcMaxY = Math.max(yHi / wMin, yHi / wMax);
+
+        if (ndcMaxX < -1 || ndcMinX > 1 || ndcMaxY < -1 || ndcMinY > 1) {
+          // 完全在视口外
+          continue;
+        }
+
+        if (ndcMaxX <= 1 && ndcMinX >= -1 && ndcMaxY <= 1 && ndcMinY >= -1) {
+          const minX = (ndcMinX * 0.5 + 0.5) * width;
+          const maxX = (ndcMaxX * 0.5 + 0.5) * width;
+          const minY = (ndcMinY * 0.5 + 0.5) * height;
+          const maxY = (ndcMaxY * 0.5 + 0.5) * height;
+
+          tileMinX = Math.max(0, Math.floor(minX / tileSize));
+          tileMaxX = Math.min(tilesX - 1, Math.floor(maxX / tileSize));
+          tileMinY = Math.max(0, Math.floor(minY / tileSize));
+          tileMaxY = Math.min(tilesY - 1, Math.floor(maxY / tileSize));
+
+          if (tileMaxX < tileMinX || tileMaxY < tileMinY) {
+            continue;
+          }
+        }
+      }
+
+      for (let ty = tileMinY; ty <= tileMaxY; ty++) {
+        const rowBase = ty * tilesX;
+        for (let tx = tileMinX; tx <= tileMaxX; tx++) {
+          tileBits[rowBase + tx] |= bit;
+        }
+      }
+    }
+
+    this._pack(tileBits, tilesX, tilesY);
+
+    this._tileParams.set(tilesX, tilesY, tileSize, 2);
+    this._tileOrigin.set(viewport.x, viewport.y);
+
+    let bits = 0;
+    for (let t = 0; t < tiles; t++) {
+      let word = tileBits[t];
+      while (word) {
+        word &= word - 1;
+        bits++;
+      }
+    }
+    this.stats.bits = bits;
+    this.stats.averageLightsPerTile = tiles ? bits / tiles : 0;
+
+    this._texture!.setPixelBuffer(this._data);
+    return true;
+  }
+
+  /** 释放掩码纹理。 */
+  destroy(): void {
+    this._texture?.destroy();
+    this._texture = null;
+  }
+
+  /**
+   * 在图块数量变化时重建位域与纹理。
+   * @returns 位域数组，长度 = 图块数（每图块 32 位）
+   */
+  private _resize(tilesX: number, tilesY: number): Uint32Array {
+    const tiles = tilesX * tilesY;
+    if (this._tileBits.length !== tiles) {
+      this._tileBits = new Uint32Array(tiles);
+    } else {
+      this._tileBits.fill(0);
+    }
+
+    const width = tilesX;
+    const height = tilesY;
+    if (!this._texture || this._width !== width || this._height !== height) {
+      this._texture?.destroy();
+      const texture = new Texture2D(
+        this._engine,
+        width,
+        height,
+        TextureFormat.R8G8B8A8,
+        false,
+        false,
+        TextureUsage.Dynamic
+      );
+      texture.filterMode = TextureFilterMode.Point;
+      texture.wrapModeU = TextureWrapMode.Clamp;
+      texture.wrapModeV = TextureWrapMode.Clamp;
+      texture.name = "LightTileMask";
+      this._texture = texture;
+      this._data = new Uint8Array(width * height * 4);
+    }
+
+    this._width = width;
+    this._height = height;
+    return this._tileBits;
+  }
+
+  /**
+   * 把位域摊进纹理：一个图块一个纹素，第 c 个字节通道承载序号 [8c, 8c+8) 的灯。
+   */
+  private _pack(tileBits: Uint32Array, tilesX: number, tilesY: number): void {
+    const data = this._data;
+    const width = this._width;
+    data.fill(0);
+    for (let ty = 0; ty < tilesY; ty++) {
+      for (let tx = 0; tx < tilesX; tx++) {
+        const word = tileBits[ty * tilesX + tx];
+        const offset = (ty * width + tx) * 4;
+        data[offset] = word & 0xff;
+        data[offset + 1] = (word >>> 8) & 0xff;
+        data[offset + 2] = (word >>> 16) & 0xff;
+        data[offset + 3] = (word >>> 24) & 0xff;
+      }
+    }
+  }
+}

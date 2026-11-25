@@ -36,6 +36,13 @@ Shader "Pipeline/DeferredLighting" {
       sampler2D material_GBuffer3;
       sampler2D material_GBuffer4;
 
+      // 逐图块灯位掩码（Forward+ 第一版）：每个图块占 2 个相邻纹素、共 8 个字节通道，
+      // 第 c 个通道的第 b 位代表序号 c*8+b 的灯，序号先点光后聚光。
+      // 声明放在宏外面，宏只控制使用处，避免「某宏配置下标识符不可用」的编译报错。
+      sampler2D scene_LightTileMask;
+      vec4 scene_LightTileParams;
+      vec2 scene_LightTileOrigin;
+
       struct Attributes {
         vec4 POSITION_UV;
       };
@@ -119,6 +126,35 @@ Shader "Pipeline/DeferredLighting" {
           return max(result, vec3(0.0));
         }
       #endif
+
+      #ifdef SCENE_LIGHT_TILE_CULLING
+        // 像素所在图块是否被这盏灯覆盖：一个图块一个纹素，r/g/b/a 各承载 8 盏灯。
+        bool isLightInTile(int lightIndex) {
+          vec2 tilePos = floor((gl_FragCoord.xy - scene_LightTileOrigin) / scene_LightTileParams.z);
+          vec2 uv = (tilePos + 0.5) / vec2(scene_LightTileParams.x, scene_LightTileParams.y);
+          vec4 texel = texture2D(scene_LightTileMask, uv);
+          int channel = lightIndex >> 3;
+          float packed = floor(
+            (
+              channel == 0 ? texel.r :
+              channel == 1 ? texel.g :
+              channel == 2 ? texel.b : texel.a
+            ) * 255.0 + 0.5
+          );
+          float shifted = floor(packed / pow(2.0, float(lightIndex & 7)));
+          return mod(shifted, 2.0) >= 1.0;
+        }
+      #endif
+
+      // 图层剔除 + 图块剔除，两者都通过才对该灯求值。
+      bool lightAffectsTile(int lightIndex, ivec2 rendererLayer, ivec2 cullingMask) {
+        #ifdef SCENE_LIGHT_TILE_CULLING
+          if (!isLightInTile(lightIndex)) {
+            return false;
+          }
+        #endif
+        return !isRendererCulledByLight(rendererLayer, cullingMask);
+      }
 
       // Single light evaluation shared by every punctual light type.
       // Factors follow ForwardPassPBR exactly: the forward light loop builds
@@ -240,7 +276,7 @@ Shader "Pipeline/DeferredLighting" {
 
         #ifdef SCENE_POINT_LIGHT_COUNT
           for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
-            if (!isRendererCulledByLight(rendererLayer, scene_PointLightCullingMask[i])) {
+            if (lightAffectsTile(i, rendererLayer, scene_PointLightCullingMask[i])) {
               vec3 toLight = scene_PointLightPosition[i] - positionWS;
               float distanceSquared = dot(toLight, toLight);
               float range = scene_PointLightDistance[i];
@@ -265,9 +301,15 @@ Shader "Pipeline/DeferredLighting" {
           }
         #endif
 
+        #ifdef SCENE_POINT_LIGHT_COUNT
+          const int pointLightBase = SCENE_POINT_LIGHT_COUNT;
+        #else
+          const int pointLightBase = 0;
+        #endif
+
         #ifdef SCENE_SPOT_LIGHT_COUNT
           for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
-            if (!isRendererCulledByLight(rendererLayer, scene_SpotLightCullingMask[i])) {
+            if (lightAffectsTile(pointLightBase + i, rendererLayer, scene_SpotLightCullingMask[i])) {
               vec3 toLight = scene_SpotLightPosition[i] - positionWS;
               float distanceSquared = dot(toLight, toLight);
               float range = scene_SpotLightDistance[i];

@@ -1,4 +1,4 @@
-import { Color, Vector4 } from "@galacean/engine-math";
+import { Color, Vector2, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
@@ -15,6 +15,7 @@ import {
 } from "../texture";
 import { BasicRenderPipeline } from "./BasicRenderPipeline";
 import { Blitter } from "./Blitter";
+import { LightTileCulling } from "./LightTileCulling";
 import { PipelineStep } from "./PipelineStep";
 import { PipelineUtils } from "./PipelineUtils";
 import { RenderContext } from "./RenderContext";
@@ -62,9 +63,13 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
 
   private static readonly _clearColor = new Color(0, 0, 0, 0);
 
+  private static readonly _tileMaskProperty = ShaderProperty.getByName("scene_LightTileMask");
+  private static readonly _tileParamsProperty = ShaderProperty.getByName("scene_LightTileParams");
+  private static readonly _tileOriginProperty = ShaderProperty.getByName("scene_LightTileOrigin");
+
   private static readonly _keepDeferred = (material: Material): boolean => !material.forwardOnly;
 
-  /** 过滤函数：只画 orwardOnly 材质，用于光照之后的前向补画 */
+  /** 过滤函数：只画 forwardOnly 材质，用于光照之后的前向补画 */
   private static readonly _keepForwardOnly = (material: Material): boolean => material.forwardOnly;
 
   private _engine: Engine;
@@ -72,10 +77,27 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private _lightingShaderMissing = false;
   private _supportChecked = false;
   private _supported = false;
+  private _tileCulling: LightTileCulling;
+
+  /**
+   * 是否启用逐图块灯光剔除（Forward+ 第一版）。
+   * @remarks
+   * 关闭后光照 pass 与开启前完全一致，用于 A/B 对比与性能基准；设备或灯数不满足条件时
+   * 也会自动关闭，不会改变画面。
+   */
+  tileCullingEnabled = true;
 
   constructor(camera: Camera, asset?: RenderPipelineAsset) {
     super(camera, asset);
     this._engine = camera.engine;
+    this._tileCulling = new LightTileCulling(camera.engine);
+  }
+
+  /**
+   * 逐图块灯光剔除的统计数据，包含图块总数、参与分块的灯数与每图块平均灯数。
+   */
+  get tileCullingStats(): LightTileCulling["stats"] {
+    return this._tileCulling.stats;
   }
 
   /**
@@ -96,6 +118,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
       this._lightingMaterial._addReferCount(-1);
       this._lightingMaterial = null;
     }
+    this._tileCulling.destroy();
     super.destroy();
   }
 
@@ -280,6 +303,24 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
     const properties = DeferredRenderPipeline._gBufferProperties;
     for (let i = 0; i < properties.length; i++) {
       shaderData.setTexture(properties[i], <Texture2D>gBufferTarget.getColorTexture(i));
+    }
+
+    // 逐图块灯位掩码：只在有点光/聚光且灯数不超过掩码容量时启用，
+    // 否则关掉宏走原来的全灯循环，保证画面与不剔除时完全一致。
+    const lightManager = camera.scene!._lightManager;
+    if (
+      this.tileCullingEnabled &&
+      this._tileCulling.update(camera, lightManager._pointLights, lightManager._spotLights)
+    ) {
+      const culling = this._tileCulling;
+      // 掩码的三个 uniform 走 scene 组：变量名是 scene_ 前缀，上传时与 SCENE_LIGHT_* 等场景数据同一块。
+      const sceneShaderData = camera.scene!.shaderData;
+      sceneShaderData.setTexture(DeferredRenderPipeline._tileMaskProperty, <Texture2D>culling.texture);
+      sceneShaderData.setVector4(DeferredRenderPipeline._tileParamsProperty, culling.tileParams);
+      sceneShaderData.setVector2(DeferredRenderPipeline._tileOriginProperty, culling.tileOrigin);
+      shaderData.enableMacro("SCENE_LIGHT_TILE_CULLING");
+    } else {
+      shaderData.disableMacro("SCENE_LIGHT_TILE_CULLING");
     }
 
     Blitter.blitTexture(

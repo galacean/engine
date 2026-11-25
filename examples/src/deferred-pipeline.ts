@@ -94,6 +94,20 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   spotEntity.transform.setPosition(-2, 10, 3);
   spotEntity.transform.lookAt(new Vector3(0, 0, 5));
 
+  // A ring of small point lights, each with a short range: most tiles are reached by one or two of
+  // them, which is what makes the per tile mask measurably cheaper than the full 13 light loop.
+  const ringLights: PointLight[] = [];
+  const ringLightCount = 10;
+  for (let i = 0; i < ringLightCount; i++) {
+    const angle = (i / ringLightCount) * Math.PI * 2;
+    const ringEntity = root.createChild("RingLight" + i);
+    const light = ringEntity.addComponent(PointLight);
+    light.color = new Color(0.4 + 0.6 * Math.abs(Math.sin(angle)), 0.3, 0.6 + 0.4 * Math.abs(Math.cos(angle)), 1);
+    light.distance = 3.2;
+    ringEntity.transform.setPosition(Math.cos(angle) * 11, 0.9, Math.sin(angle) * 8 + 2);
+    ringLights.push(light);
+  }
+
   // Ground
   const groundEntity = root.createChild("Ground");
   const groundRenderer = groundEntity.addComponent(MeshRenderer);
@@ -204,11 +218,14 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   let deferredEnabled = true;
   // Quality preset reused by both pipelines: MSAA, HDR, shadow distance and cascade count.
   let currentAsset = RenderPipelineAsset.medium();
+  // Forward+ first version: per 16x16 tile light mask built on the CPU, read by the lighting pass.
+  const tileCullingState = { enabled: true };
   const applyPipeline = (deferred: boolean): void => {
     deferredEnabled = deferred;
     const asset = currentAsset;
     if (deferred) {
       deferredPipeline = new DeferredRenderPipeline(camera, asset);
+      deferredPipeline.tileCullingEnabled = tileCullingState.enabled;
       camera.renderPipeline = deferredPipeline;
       // Device capability gate: false means every frame is drawn forward while the pipeline stays
       // installed, which is the graceful fallback instead of a black screen.
@@ -268,6 +285,20 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .name("Half viewport")
     .onChange((value: boolean) => {
       camera.viewport = value ? new Vector4(0, 0, 0.5, 1) : new Vector4(0, 0, 1, 1);
+    });
+  // With one point light and one spot light the mask rarely rejects anything, the toggle exists to
+  // A/B the lighting pass and read the tile statistics from the console.
+  gui
+    .add(tileCullingState, "enabled")
+    .name("Forward+ tile culling")
+    .onChange((value: boolean) => {
+      if (deferredEnabled) {
+        deferredPipeline.tileCullingEnabled = value;
+      }
+      setTimeout(() => {
+        const stats = deferredPipeline?.tileCullingStats;
+        console.log("[tile-culling]", value, stats);
+      }, 800);
     });
   // Per-pixel culling test: with "Layer0 only" the point light must skip Sphere0 (Layer1)
   // while its neighbours stay lit. A per-draw-call culling would darken every sphere.
