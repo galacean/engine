@@ -10,6 +10,7 @@ import {
   BasicRenderPipeline,
   BlinnPhongMaterial,
   Camera,
+  CameraClearFlags,
   Color,
   DeferredRenderPipeline,
   DirectLight,
@@ -63,6 +64,18 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   camera.farClipPlane = 200;
   // G-buffer MRT + MSAA costs a resolve per attachment and buys little on opaque-only content.
   camera.msaaSamples = MSAASamples.None;
+
+  // Overlay camera: a top-down "minimap" in the top-right quadrant of the same canvas.
+  // It clears depth only, so it composites onto the main camera's color buffer. Deferred
+  // lighting must stay inside this camera's viewport instead of covering the whole screen.
+  const miniEntity = root.createChild("MiniMapCamera");
+  const miniCam = miniEntity.addComponent(Camera);
+  miniEntity.transform.setPosition(0, 34, 0.02);
+  miniEntity.transform.lookAt(new Vector3(0, 0, 0));
+  miniCam.farClipPlane = 80;
+  miniCam.msaaSamples = MSAASamples.None;
+  miniCam.clearFlags = CameraClearFlags.Depth;
+  miniCam.viewport = new Vector4(0.66, 0.66, 0.32, 0.32);
 
   // Lights: one directional light for the overall shape, one point light for falloff.
   const directEntity = root.createChild("DirectLight");
