@@ -27,6 +27,7 @@ import {
   TextRenderer,
   UnlitMaterial,
   Vector3,
+  Vector4,
   WebGLEngine
 } from "@galacean/engine";
 import { GUI } from "dat.gui";
@@ -258,6 +259,15 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .name("Point light distance")
     .onChange((value: number) => {
       point.distance = value;
+    });
+  // Partial viewport: the G-buffer must be allocated and cleared at half size and the MVP offset
+  // must follow the viewport origin, otherwise the scene shows up stretched or shifted.
+  const viewportState = { half: false };
+  gui
+    .add(viewportState, "half")
+    .name("Half viewport")
+    .onChange((value: boolean) => {
+      camera.viewport = value ? new Vector4(0, 0, 0.5, 1) : new Vector4(0, 0, 1, 1);
     });
   // Per-pixel culling test: with "Layer0 only" the point light must skip Sphere0 (Layer1)
   // while its neighbours stay lit. A per-draw-call culling would darken every sphere.
