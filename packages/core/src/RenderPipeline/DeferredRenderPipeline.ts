@@ -19,6 +19,7 @@ import { PipelineStep } from "./PipelineStep";
 import { PipelineUtils } from "./PipelineUtils";
 import { RenderContext } from "./RenderContext";
 import { PipelinePassOrder } from "./enums/PipelinePassOrder";
+import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelineStage } from "./enums/PipelineStage";
 import { GLCapabilityType, Logger } from "../base";
 
@@ -66,8 +67,8 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private _supportChecked = false;
   private _supported = false;
 
-  constructor(camera: Camera) {
-    super(camera);
+  constructor(camera: Camera, asset?: RenderPipelineAsset) {
+    super(camera, asset);
     this._engine = camera.engine;
   }
 

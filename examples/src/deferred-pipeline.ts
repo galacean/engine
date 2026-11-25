@@ -20,6 +20,7 @@ import {
   PBRMaterial,
   PointLight,
   PrimitiveMesh,
+  RenderPipelineAsset,
   Shader,
   ShadowType,
   SpotLight,
@@ -195,16 +196,24 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
 
   // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
   let deferredPipeline: DeferredRenderPipeline;
+  let deferredEnabled = true;
+  // Quality preset reused by both pipelines: MSAA, HDR, shadow distance and cascade count.
+  let currentAsset = RenderPipelineAsset.medium();
   const applyPipeline = (deferred: boolean): void => {
+    deferredEnabled = deferred;
+    const asset = currentAsset;
     if (deferred) {
-      deferredPipeline = new DeferredRenderPipeline(camera);
+      deferredPipeline = new DeferredRenderPipeline(camera, asset);
       camera.renderPipeline = deferredPipeline;
       // Device capability gate: false means every frame is drawn forward while the pipeline stays
       // installed, which is the graceful fallback instead of a black screen.
       console.log("[deferred-support]", deferredPipeline.isSupported);
     } else {
-      camera.renderPipeline = new BasicRenderPipeline(camera);
+      camera.renderPipeline = new BasicRenderPipeline(camera, asset);
     }
+    console.log(
+      "[asset] msaa=" + asset.msaaSamples + " hdr=" + asset.enableHDR + " shadowDistance=" + scene.shadowDistance + " cascades=" + scene.shadowCascades
+    );
   };
   applyPipeline(true);
 
@@ -214,6 +223,15 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .add(state, "deferred")
     .name("Deferred pipeline")
     .onChange((value: boolean) => applyPipeline(value));
+  const qualityState = { preset: "medium" };
+  gui
+    .add(qualityState, "preset", ["low", "medium", "high"])
+    .name("Quality preset")
+    .onChange((value: "low" | "medium" | "high") => {
+      currentAsset = RenderPipelineAsset[value]();
+      applyPipeline(deferredEnabled);
+      state.shadows = scene.castShadows;
+    });
   gui
     .add(state, "shadows")
     .name("Sun shadows")

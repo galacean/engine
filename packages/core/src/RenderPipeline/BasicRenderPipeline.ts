@@ -29,6 +29,7 @@ import { OpaqueTexturePass } from "./OpaqueTexturePass";
 import { PipelinePass } from "./PipelinePass";
 import { PipelineStep } from "./PipelineStep";
 import { RenderFrameContext } from "./RenderFrameContext";
+import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
@@ -42,6 +43,7 @@ export class BasicRenderPipeline {
   _cullingResults: CullingResults;
 
   private _camera: Camera;
+  private _asset: RenderPipelineAsset;
   private _lastCanvasSize = new Vector2();
 
   /** 帧内颜色目标，后处理 / HDR / sRGB 转换时由基类持有；子类管线可直接复用或自行覆写。 */
@@ -62,9 +64,12 @@ export class BasicRenderPipeline {
   /**
    * Create a basic render pipeline.
    * @param camera - Camera
+   * @param asset - Quality settings applied when the pipeline is installed, defaults to a new asset
    */
-  constructor(camera: Camera) {
+  constructor(camera: Camera, asset?: RenderPipelineAsset) {
     this._camera = camera;
+    this._asset = asset ?? new RenderPipelineAsset();
+    this._asset.applyTo(camera.scene!, camera);
     const { engine } = camera;
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
@@ -107,6 +112,27 @@ export class BasicRenderPipeline {
     this._customPasses.length = 0;
 
     this._camera = null!;
+  }
+
+  /**
+   * Quality settings of this pipeline.
+   * @remarks
+   * Assigning a new asset applies it to the scene and the camera immediately and takes effect on
+   * the next frame, so a preset can be swapped at runtime without recreating the pipeline.
+   */
+  get asset(): RenderPipelineAsset {
+    return this._asset;
+  }
+
+  set asset(value: RenderPipelineAsset) {
+    if (this._asset === value) {
+      return;
+    }
+    this._asset = value;
+    const scene = this._camera?.scene;
+    if (scene) {
+      value.applyTo(scene, this._camera);
+    }
   }
 
   /**

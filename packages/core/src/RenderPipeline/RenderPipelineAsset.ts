@@ -1,0 +1,82 @@
+import { Camera } from "../Camera";
+import { Scene } from "../Scene";
+import { MSAASamples } from "../enums/MSAASamples";
+import { ShadowCascadesMode } from "../shadow/enum/ShadowCascadesMode";
+
+/**
+ * Quality settings handed to a render pipeline, the counterpart of URP's pipeline asset.
+ * @remarks
+ * The asset is plain data: a pipeline reads it once when it is installed (and again whenever
+ * {@link BasicRenderPipeline.asset} is reassigned), then writes the values into the scene and the
+ * camera. Keeping the preset in one object means the same numbers can be reused across cameras and
+ * swapped per quality level, instead of every call site setting the fields by hand.
+ *
+ * Values the current pipelines cannot honour yet are deliberately absent: render scale needs the
+ * internal color target and the G-buffer to be allocated at the same reduced size, and the G-buffer
+ * attachment formats are still fixed per pipeline (see `DeferredRenderPipeline`).
+ */
+export class RenderPipelineAsset {
+  /** Multi-sample anti-aliasing applied to the camera and to the internal color target. */
+  msaaSamples: MSAASamples = MSAASamples.None;
+
+  /** Whether the internal color target keeps HDR values (needed by the specular IBL and post-process). */
+  enableHDR = true;
+
+  /** Scene wide shadow switch. */
+  castShadows = true;
+
+  /** Shadow distance in world units. */
+  shadowDistance = 40;
+
+  /** Cascade count of the directional light shadow. */
+  shadowCascades = ShadowCascadesMode.NoCascades;
+
+  /**
+   * Write these values into the scene and the camera.
+   * @param scene - Scene the camera belongs to
+   * @param camera - Camera the pipeline is installed on
+   */
+  applyTo(scene: Scene, camera: Camera): void {
+    scene.castShadows = this.castShadows;
+    scene.shadowDistance = this.shadowDistance;
+    scene.shadowCascades = this.shadowCascades;
+    camera.msaaSamples = this.msaaSamples;
+    camera.enableHDR = this.enableHDR;
+  }
+
+  /**
+   * Preset without anti-aliasing and without HDR, for low-end targets.
+   */
+  static low(): RenderPipelineAsset {
+    const asset = new RenderPipelineAsset();
+    asset.msaaSamples = MSAASamples.None;
+    asset.enableHDR = false;
+    asset.shadowDistance = 20;
+    asset.shadowCascades = ShadowCascadesMode.NoCascades;
+    return asset;
+  }
+
+  /**
+   * Preset with 2x MSAA and a shorter shadow range, the middle ground for web targets.
+   */
+  static medium(): RenderPipelineAsset {
+    const asset = new RenderPipelineAsset();
+    asset.msaaSamples = MSAASamples.TwoX;
+    asset.enableHDR = true;
+    asset.shadowDistance = 30;
+    asset.shadowCascades = ShadowCascadesMode.TwoCascades;
+    return asset;
+  }
+
+  /**
+   * Preset with 4x MSAA and four cascades, for desktop targets.
+   */
+  static high(): RenderPipelineAsset {
+    const asset = new RenderPipelineAsset();
+    asset.msaaSamples = MSAASamples.FourX;
+    asset.enableHDR = true;
+    asset.shadowDistance = 50;
+    asset.shadowCascades = ShadowCascadesMode.FourCascades;
+    return asset;
+  }
+}
