@@ -7,6 +7,7 @@ import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { OverlapBatchSorter } from "./OverlapBatchSorter";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
+import { Material } from "../material/Material";
 import { RenderElement } from "./RenderElement";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 
@@ -104,10 +105,18 @@ export class RenderQueue {
     batcherManager.batch(this.elements, this.batchedElements);
   }
 
+  /**
+   * 绘制队列。
+   * @param context - 渲染上下文
+   * @param pipelineStageTagValue - 只绘制该 stage 的 pass
+   * @param maskType - 遮罩绘制模式
+   * @param filter - 返回 false 的元素跳过，用于延迟管线把 `forwardOnly` 材质踢出 G-buffer
+   */
   render(
     context: RenderContext,
     pipelineStageTagValue: string,
-    maskType: RenderQueueMaskType = RenderQueueMaskType.No
+    maskType: RenderQueueMaskType = RenderQueueMaskType.No,
+    filter?: (material: Material) => boolean
   ): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
@@ -137,6 +146,12 @@ export class RenderQueue {
         } else if (this.rendererUpdateFlag & ContextRendererUpdateFlag.ProjectionMatrix) {
           component._updateTransformShaderData(context, true);
         }
+      }
+
+      // 过滤只影响是否提交 draw call，不能提前跳过上面的变换刷新：
+      // 否则被过滤的元素整帧拿到的还是旧矩阵（延迟管线里 forwardOnly 材质会因此画在原点）
+      if (filter && !filter(material)) {
+        continue;
       }
 
       // Resolve mask render states

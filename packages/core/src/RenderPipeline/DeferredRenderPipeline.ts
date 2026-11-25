@@ -21,6 +21,7 @@ import { RenderContext } from "./RenderContext";
 import { PipelinePassOrder } from "./enums/PipelinePassOrder";
 import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelineStage } from "./enums/PipelineStage";
+import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 import { GLCapabilityType, Logger } from "../base";
 
 /**
@@ -60,6 +61,11 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   ];
 
   private static readonly _clearColor = new Color(0, 0, 0, 0);
+
+  private static readonly _keepDeferred = (material: Material): boolean => !material.forwardOnly;
+
+  /** 过滤函数：只画 orwardOnly 材质，用于光照之后的前向补画 */
+  private static readonly _keepForwardOnly = (material: Material): boolean => material.forwardOnly;
 
   private _engine: Engine;
   private _lightingMaterial: Material | null = null;
@@ -111,6 +117,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
           const gBufferTarget = this._prepareGBuffer(frame.camera);
           frame.gBufferTarget = gBufferTarget;
           if (gBufferTarget) {
+            frame.gBufferUsed = true;
             this._renderGBuffer(context, frame.camera, gBufferTarget);
             this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.Opaque);
           } else {
@@ -127,7 +134,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
         run: (context, frame) => {
           // G-buffer 用的是自己的深度附件，颜色目标的深度还是要补齐：半透明、天空、软粒子
           // 全都靠深度测试，否则墙后的粒子会穿透出来。
-          if (frame.gBufferTarget && frame.colorTarget) {
+          if (frame.gBufferTarget) {
             this._renderDepthOnly(context, frame.colorTarget, frame.colorViewport, frame.cubeFace, frame.mipLevel);
           }
         }
@@ -144,6 +151,31 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
           this._renderDeferredLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget);
           frame.gBufferTarget = null;
           this._engine._renderTargetPool.freeRenderTarget(gBufferTarget);
+        }
+      },
+      {
+        name: "ForwardOnly",
+        order: PipelinePassOrder.ForwardOnly,
+        enabled: true,
+        run: (context, frame) => {
+          // 只有延迟路径才需要补这一段：G-buffer 没写这些材质，前向路径本来就画过它们了
+          if (!frame.gBufferUsed) {
+            return;
+          }
+          context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
+          const cullingResults = this._cullingResults;
+          cullingResults.opaqueQueue.render(
+            context,
+            PipelineStage.Forward,
+            RenderQueueMaskType.No,
+            DeferredRenderPipeline._keepForwardOnly
+          );
+          cullingResults.alphaTestQueue.render(
+            context,
+            PipelineStage.Forward,
+            RenderQueueMaskType.No,
+            DeferredRenderPipeline._keepForwardOnly
+          );
         }
       }
     );
@@ -189,8 +221,18 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
     );
 
     const cullingResults = this._cullingResults;
-    cullingResults.opaqueQueue.render(context, PipelineStage.GBuffer);
-    cullingResults.alphaTestQueue.render(context, PipelineStage.GBuffer);
+    cullingResults.opaqueQueue.render(
+      context,
+      PipelineStage.GBuffer,
+      RenderQueueMaskType.No,
+      DeferredRenderPipeline._keepDeferred
+    );
+    cullingResults.alphaTestQueue.render(
+      context,
+      PipelineStage.GBuffer,
+      RenderQueueMaskType.No,
+      DeferredRenderPipeline._keepDeferred
+    );
   }
 
   /**
@@ -206,8 +248,18 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   ): void {
     context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     const cullingResults = this._cullingResults;
-    cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
-    cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
+    cullingResults.opaqueQueue.render(
+      context,
+      PipelineStage.DepthOnly,
+      RenderQueueMaskType.No,
+      DeferredRenderPipeline._keepDeferred
+    );
+    cullingResults.alphaTestQueue.render(
+      context,
+      PipelineStage.DepthOnly,
+      RenderQueueMaskType.No,
+      DeferredRenderPipeline._keepDeferred
+    );
   }
 
   /**

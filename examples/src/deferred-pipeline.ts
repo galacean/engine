@@ -171,6 +171,10 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   blinnRenderer.setMaterial(blinnMaterial);
   blinnEntity.transform.setPosition(-1.6, 1.5, 4);
 
+  // Material level escape hatch, the counterpart of URP's UniversalForwardOnly: with
+  // `forwardOnly` the deferred pipeline skips this material in the G-buffer and draws it forward
+  // after the lighting pass, so it keeps receiving scene lights without losing its own shading.
+
   // SDF text A/B: the same string twice, one plain atlas and one distance field atlas with an
   // outline. Scaled up, the plain glyphs show bilinear blur while the SDF ones keep a clean edge.
   const font = Font.createFromOS(engine, "Arial")!;
@@ -237,6 +241,17 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .name("Sun shadows")
     .onChange((value: boolean) => {
       scene.castShadows = value;
+    });
+  // The magenta BlinnPhong sphere is the escape-hatch probe: toggled on, the deferred pipeline
+  // skips it in the G-buffer and repaints it forward after the lighting pass, so it stays lit and
+  // correctly occluded by the box.
+  const forwardOnlyState = { enabled: false };
+  gui
+    .add(forwardOnlyState, "enabled")
+    .name("Blinn sphere: forward only")
+    .onChange((value: boolean) => {
+      blinnMaterial.forwardOnly = value;
+      applyPipeline(deferredEnabled);
     });
   gui
     .add(state, "pointLightDistance", 4, 40, 0.5)

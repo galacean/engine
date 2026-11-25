@@ -21,6 +21,8 @@ export enum PipelinePassOrder {
   Background = 35,
   /** 延迟光照（全屏 pass，读 G-buffer 输出光照结果） */
   DeferredLighting = 38,
+  /** 延迟光照之后补画 `forwardOnly` 材质的不透明几何 */
+  ForwardOnly = 39,
   /** 不透明之后、半透明之前（如不透明纹理拷贝） */
   AfterOpaque = 40,
   /** 半透明队列之前的自定义插入点 */

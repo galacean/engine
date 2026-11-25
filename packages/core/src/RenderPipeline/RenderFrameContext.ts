@@ -41,6 +41,14 @@ export class RenderFrameContext {
    */
   gBufferTarget: RenderTarget | null = null;
 
+  /**
+   * Whether this frame actually went through the G-buffer.
+   * @remarks
+   * Stays `false` when the device cannot run the deferred path and the pipeline fell back to the
+   * forward queues, which is what tells the forward-only step it has nothing left to do.
+   */
+  gBufferUsed = false;
+
   constructor(camera: Camera) {
     this.camera = camera;
   }

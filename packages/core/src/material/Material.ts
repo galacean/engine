@@ -12,6 +12,15 @@ export class Material extends ReferResource implements IClone {
   /** Name. */
   name: string;
 
+  /**
+   * 强制走前向着色，延迟管线不为该材质写 G-buffer。
+   * @remarks
+   * 等价 URP 的 `UniversalForwardOnly`：材质用了 G-buffer 放不下的数据（自定义光照模型、
+   * 依赖屏幕导数、需要逐像素读取自身贴图做高级效果）时打开，不透明几何仍按队列顺序绘制，
+   * 但改在延迟光照之后用前向着色，所以它依然能被场景灯光照亮，也能正确遮挡/被遮挡。
+   */
+  forwardOnly: boolean = false;
+
   /** @internal */
   _shader: Shader;
 
@@ -67,6 +76,7 @@ export class Material extends ReferResource implements IClone {
    */
   cloneTo(target: Material): void {
     target.shader = this.shader;
+    target.forwardOnly = this.forwardOnly;
     this.shaderData.cloneTo(target.shaderData);
   }
 
