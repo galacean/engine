@@ -5,6 +5,7 @@
  */
 import {
   AmbientLight,
+  Animator,
   AssetType,
   BackgroundMode,
   BasicRenderPipeline,
@@ -14,6 +15,7 @@ import {
   Color,
   DeferredRenderPipeline,
   DirectLight,
+  Entity,
   Font,
   Layer,
   MeshRenderer,
@@ -24,6 +26,7 @@ import {
   RenderPipelineAsset,
   Shader,
   ShadowType,
+  SkinnedMeshRenderer,
   SpotLight,
   TextRenderer,
   UnlitMaterial,
@@ -31,6 +34,7 @@ import {
   Vector4,
   WebGLEngine
 } from "@galacean/engine";
+import { GLTFResource } from "@galacean/engine-loader";
 import { GUI } from "dat.gui";
 
 WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
@@ -343,6 +347,42 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
       // Offline: keep the default solid-color ambient light, the scene still renders.
     });
 
+  // Skinned probe: a real skinned glTF (skeleton animation) placed in the deferred scene.
+  // The G-buffer pass must run the same skinning path as the forward pass, otherwise the
+  // character keeps the bind pose or disappears into the depth test.
+  engine.resourceManager
+    .load<GLTFResource>({
+      type: AssetType.GLTF,
+      url: "https://gw.alipayobjects.com/os/bmw-prod/f40ef8dd-4c94-41d4-8fac-c1d2301b6e47.glb"
+    })
+    .then((res) => {
+      const gltfRoot = res.instantiateSceneRoot();
+      root.addChild(gltfRoot);
+      // The asset is authored at an arbitrary unit scale: normalize it to ~2m tall so it
+      // sits next to the spheres instead of filling or missing the frame.
+      const skinned = gltfRoot.getComponentsIncludeChildren(SkinnedMeshRenderer, [])[0];
+      const bounds = skinned.bounds;
+      const height = bounds.max.y - bounds.min.y || 1;
+      const scale = 2.5 / height;
+      gltfRoot.transform.setScale(scale, scale, scale);
+      gltfRoot.transform.setPosition(-1.6, -bounds.min.y * scale, 8);
+      const animator = gltfRoot.getComponent(Animator);
+      if (animator && res.animations.length > 0) {
+        animator.play(res.animations[0].name);
+      }
+    })
+    .catch(() => {
+      // Offline: the demo still renders, the skin probe is just absent.
+    });
+
   // Debug handle: `__demo.applyPipeline(false)` switches back to forward for A/B screenshots.
   (window as any).__demo = { engine, scene, camera, direct, point, applyPipeline };
 });
+
+
+
+
+
+
+
+
