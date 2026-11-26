@@ -10,6 +10,7 @@ import {
   BackgroundMode,
   BasicRenderPipeline,
   BlinnPhongMaterial,
+  BloomEffect,
   Camera,
   CameraClearFlags,
   Color,
@@ -22,6 +23,7 @@ import {
   MSAASamples,
   PBRMaterial,
   PointLight,
+  PostProcess,
   PrimitiveMesh,
   RenderPipelineAsset,
   Shader,
@@ -29,6 +31,8 @@ import {
   SkinnedMeshRenderer,
   SpotLight,
   TextRenderer,
+  TonemappingEffect,
+  TonemappingMode,
   UnlitMaterial,
   Vector3,
   Vector4,
@@ -256,6 +260,18 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   };
   applyPipeline(true);
 
+  // Global post-process stack: a scene-level `PostProcess` component drives the pipeline's
+  // PostProcess step, so bloom and tonemapping run on the deferred lighting result (and on
+  // the forward result when the pipeline is switched) through the same code path.
+  const postProcess = scene.createRootEntity("PostProcess").addComponent(PostProcess);
+  const bloom = postProcess.addEffect(BloomEffect);
+  bloom.threshold.value = 0.85;
+  bloom.scatter.value = 0.68;
+  bloom.intensity.value = 0.45;
+  const tonemapping = postProcess.addEffect(TonemappingEffect);
+  tonemapping.mode.value = TonemappingMode.ACES;
+  camera.enablePostProcess = true;
+
   const state = { deferred: true, shadows: scene.castShadows, pointLightDistance: point.distance };
   const gui = new GUI({ width: 260 });
   gui
@@ -276,6 +292,21 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .name("Sun shadows")
     .onChange((value: boolean) => {
       scene.castShadows = value;
+    });
+  // Post-process A/B: turning it off drops the camera back to the plain pipeline output,
+  // which is the cheapest way to see what bloom + ACES actually change.
+  const postProcessState = { enabled: true, bloom: bloom.intensity.value };
+  gui
+    .add(postProcessState, "enabled")
+    .name("Post process")
+    .onChange((value: boolean) => {
+      camera.enablePostProcess = value;
+    });
+  gui
+    .add(postProcessState, "bloom", 0, 1)
+    .name("Bloom intensity")
+    .onChange((value: number) => {
+      bloom.intensity.value = value;
     });
   // The magenta BlinnPhong sphere is the escape-hatch probe: toggled on, the deferred pipeline
   // skips it in the G-buffer and repaints it forward after the lighting pass, so it stays lit and
@@ -378,11 +409,3 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   // Debug handle: `__demo.applyPipeline(false)` switches back to forward for A/B screenshots.
   (window as any).__demo = { engine, scene, camera, direct, point, applyPipeline };
 });
-
-
-
-
-
-
-
-
