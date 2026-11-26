@@ -293,6 +293,21 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .onChange((value: boolean) => {
       scene.castShadows = value;
     });
+  // Cascade probe: the sun shadow atlas is split 1/2/4 ways and the lighting pass picks the
+  // cascade by camera distance, so only a long shadow distance makes the split visible.
+  const cascadeState = { cascades: "1", distance: scene.shadowDistance };
+  gui
+    .add(cascadeState, "cascades", ["1", "2", "4"])
+    .name("Shadow cascades")
+    .onChange((value: string) => {
+      scene.shadowCascades = Number(value);
+    });
+  gui
+    .add(cascadeState, "distance", 10, 120)
+    .name("Shadow distance")
+    .onChange((value: number) => {
+      scene.shadowDistance = value;
+    });
   // Post-process A/B: turning it off drops the camera back to the plain pipeline output,
   // which is the cheapest way to see what bloom + ACES actually change.
   const postProcessState = { enabled: true, bloom: bloom.intensity.value };
