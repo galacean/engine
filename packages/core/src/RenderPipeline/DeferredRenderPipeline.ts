@@ -24,6 +24,7 @@ import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelineStage } from "./enums/PipelineStage";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 import { GLCapabilityType, Logger } from "../base";
+import { SpotShadowCasterPass } from "../shadow/SpotShadowCasterPass";
 
 /**
  * Deferred render pipeline.
@@ -66,6 +67,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private static readonly _tileMaskProperty = ShaderProperty.getByName("scene_LightTileMask");
   private static readonly _tileParamsProperty = ShaderProperty.getByName("scene_LightTileParams");
   private static readonly _tileOriginProperty = ShaderProperty.getByName("scene_LightTileOrigin");
+  private static readonly _spotShadowMapProperty = ShaderProperty.getByName("scene_SpotShadowMap");
 
   private static readonly _keepDeferred = (material: Material): boolean => !material.forwardOnly;
 
@@ -78,6 +80,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private _supportChecked = false;
   private _supported = false;
   private _tileCulling: LightTileCulling;
+  private _spotShadowCaster: SpotShadowCasterPass;
 
   /**
    * 是否启用逐图块灯光剔除（Forward+ 第一版）。
@@ -87,10 +90,20 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
    */
   tileCullingEnabled = true;
 
+  /**
+   * 是否给聚光灯投阴影。
+   * @remarks
+   * 只处理场景里第一盏 `shadowType` 不为 `None` 的聚光灯，用一张 1024 的深度图；
+   * 关闭后光照 shader 不采样这张图，画面回到只有太阳阴影的状态。
+   */
+  spotShadowsEnabled = true;
+
   constructor(camera: Camera, asset?: RenderPipelineAsset) {
     super(camera, asset);
     this._engine = camera.engine;
     this._tileCulling = new LightTileCulling(camera.engine);
+    const supportDepthTexture = camera.engine._hardwareRenderer.canIUse(GLCapabilityType.depthTexture);
+    this._spotShadowCaster = new SpotShadowCasterPass(supportDepthTexture);
   }
 
   /**
@@ -119,6 +132,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
       this._lightingMaterial = null;
     }
     this._tileCulling.destroy();
+    this._spotShadowCaster.destroy();
     super.destroy();
   }
 
@@ -132,6 +146,31 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
     const steps = super._createSteps().filter((step) => step.name !== "OpaqueQueue");
 
     steps.push(
+      {
+        name: "SpotShadowCaster",
+        order: PipelinePassOrder.SpotShadowCaster,
+        enabled: true,
+        run: (context, frame) => {
+          const camera = frame.camera;
+          const manager = camera.scene!._lightManager._spotLights;
+          const spotLights = manager._elements;
+          if (!this.spotShadowsEnabled || manager.length === 0) {
+            this._enableSpotShadowMacro(false, camera);
+            return;
+          }
+          const cast = this._spotShadowCaster.render(context, camera, spotLights);
+          this._enableSpotShadowMacro(cast, camera);
+          if (cast) {
+            // 阴影图用的是灯自己的虚拟相机，画完之后既要把主相机的虚拟相机装回去，
+            // 也要按主相机重新填一遍队列，否则后面的 G-buffer 拿到的是灯的淘汰结果。
+            context.applyVirtualCamera(camera._virtualCamera, false);
+            this._cullingResults.opaqueQueue.clear();
+            this._cullingResults.alphaTestQueue.clear();
+            this._cullingResults.transparentQueue.clear();
+            this._prepareRender(context);
+          }
+        }
+      },
       {
         name: "GBuffer",
         order: PipelinePassOrder.Opaque,
@@ -331,6 +370,25 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
       colorViewport,
       material
     );
+  }
+
+  /**
+   * 开关光照 shader 里的聚光灯阴影采样。
+   * @remarks
+   * 宏挂在光照材质上，与聚光灯阴影图是否真的生成本帧一致，避免采样到上一帧的图。
+   */
+  private _enableSpotShadowMacro(enabled: boolean, camera: Camera): void {
+    const material = this._getLightingMaterial();
+    if (!material) {
+      return;
+    }
+    if (enabled) {
+      material.shaderData.enableMacro("SCENE_SPOT_SHADOW");
+    } else {
+      material.shaderData.disableMacro("SCENE_SPOT_SHADOW");
+      // 关掉后不再采样，把深度图从场景数据上摘掉，避免绑着已释放的纹理。
+      camera.scene!.shaderData.setTexture(DeferredRenderPipeline._spotShadowMapProperty, null);
+    }
   }
 
   /**

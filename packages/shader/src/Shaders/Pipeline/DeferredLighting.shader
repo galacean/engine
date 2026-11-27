@@ -43,6 +43,14 @@ Shader "Pipeline/DeferredLighting" {
       vec4 scene_LightTileParams;
       vec2 scene_LightTileOrigin;
 
+      // 聚光灯阴影：一张从灯位出发的透视深度图，加上世界坐标到阴影 uv/深度的矩阵。
+      // 声明放宏外，宏只包使用处，避免「某宏配置下标识符不可用」。
+      // 深度图用普通 sampler2D 读回深度值后自己做比较：sampler2DShadow 的硬件比较路径
+      // 在这个 RHI 上和 depth texture 绑定不起来，会直接把上下文打崩。
+      sampler2D scene_SpotShadowMap;
+      mat4 scene_SpotShadowMatrix;
+      vec4 scene_SpotShadowParams;
+
       struct Attributes {
         vec4 POSITION_UV;
       };
@@ -320,11 +328,26 @@ Shader "Pipeline/DeferredLighting" {
                 float angleCos = dot(lightDir, -scene_SpotLightDirection[i]);
                 float spotEffect = smoothstep(scene_SpotLightPenumbraCos[i], scene_SpotLightAngleCos[i], angleCos);
                 if (spotEffect > 0.0) {
+                  float spotShadow = 1.0;
+                  #ifdef SCENE_SPOT_SHADOW
+                    // 只有被投影的那盏灯（params.x）采样阴影图，其余灯仍按无阴影计算。
+                    if (i == int(scene_SpotShadowParams.x)) {
+                      vec4 shadowCoord = scene_SpotShadowMatrix * vec4(positionWS, 1.0);
+                      if (shadowCoord.z > 0.0 && shadowCoord.z < 1.0 && shadowCoord.w > 0.0) {
+                        vec2 uv = shadowCoord.xy / shadowCoord.w;
+                        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+                          float depth = textureLod(scene_SpotShadowMap, uv, 0.0).r;
+                          spotShadow = (shadowCoord.z - scene_SpotShadowParams.z) > depth ? 0.0 : 1.0;
+                        }
+                      }
+                      spotShadow = mix(1.0, spotShadow, scene_SpotShadowParams.y);
+                    }
+                  #endif
                   color += shadeLight(
                     normal,
                     viewDir,
                     lightDir,
-                    scene_SpotLightColor[i] * spotEffect * rangeAttenuation,
+                    scene_SpotLightColor[i] * spotEffect * rangeAttenuation * spotShadow,
                     f0,
                     specularF90,
                     diffuseColor,

@@ -114,6 +114,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   spot.penumbra = Math.PI / 12;
   spotEntity.transform.setPosition(-2, 10, 3);
   spotEntity.transform.lookAt(new Vector3(0, 0, 5));
+  // Spot shadows: one depth map rendered from the cone, sampled by the deferred lighting pass.
+  spot.shadowType = ShadowType.SoftLow;
 
   // A ring of small point lights, each with a short range: most tiles are reached by one or two of
   // them, which is what makes the per tile mask measurably cheaper than the full 13 light loop.
@@ -241,12 +243,16 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   let currentAsset = RenderPipelineAsset.medium();
   // Forward+ first version: per 16x16 tile light mask built on the CPU, read by the lighting pass.
   const tileCullingState = { enabled: true };
+  // 聚光灯阴影默认关闭：栅格化这条链路目前会让 WebGL 上下文丢失，修好之前保持关闭，
+  // 勾选后可以复现问题。
+  const spotShadowState = { enabled: false };
   const applyPipeline = (deferred: boolean): void => {
     deferredEnabled = deferred;
     const asset = currentAsset;
     if (deferred) {
       deferredPipeline = new DeferredRenderPipeline(camera, asset);
       deferredPipeline.tileCullingEnabled = tileCullingState.enabled;
+      deferredPipeline.spotShadowsEnabled = spotShadowState.enabled;
       camera.renderPipeline = deferredPipeline;
       // Device capability gate: false means every frame is drawn forward while the pipeline stays
       // installed, which is the graceful fallback instead of a black screen.
@@ -362,6 +368,17 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
         const stats = deferredPipeline?.tileCullingStats;
         console.log("[tile-culling]", value, stats);
       }, 800);
+    });
+  // Spot shadow A/B: with shadows on the box must occlude the spot light and cast a cone-shaped
+  // shadow on the ground; with them off the cone floods through the box.
+  gui
+    .add(spotShadowState, "enabled")
+    .name("Spot shadows")
+    .onChange((value: boolean) => {
+      spot.shadowType = value ? ShadowType.SoftLow : ShadowType.None;
+      if (deferredEnabled) {
+        applyPipeline(true);
+      }
     });
   // Per-pixel culling test: with "Layer0 only" the point light must skip Sphere0 (Layer1)
   // while its neighbours stay lit. A per-draw-call culling would darken every sphere.

@@ -7,6 +7,8 @@
 export enum PipelinePassOrder {
   /** 阴影贴图生成（ShadowCasterPass） */
   ShadowCaster = 0,
+  /** 聚光灯阴影图生成（延迟管线，在 G-buffer 之前） */
+  SpotShadowCaster = 5,
   /** 深度预渲染（DepthOnlyPass，生成相机深度纹理） */
   DepthPrepass = 10,
   /** 深度预渲染之后、不透明之前（如 SAO 环境光遮蔽） */
