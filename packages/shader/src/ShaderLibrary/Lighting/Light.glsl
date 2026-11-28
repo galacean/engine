@@ -36,6 +36,12 @@ vec2 scene_LightTileOrigin;
     // 而 gl_FragCoord 在 vertex 阶段不可用，一旦被引用整份 vertex 编译就会失败。
     // 前向路径改用 Varyings.positionCS 反算，两条路径都能编译。
     bool isLightInTileForward(vec2 ndcPos, int lightIndex) {
+        // 灯数超过掩码容量时，只有前 scene_LightTileParams.w 盏进了掩码，
+        // 序号更大的灯直接当作「覆盖所有图块」，保证一盏灯都不会被误剔除。
+        if (lightIndex >= int(scene_LightTileParams.w)) {
+            return true;
+        }
+
         vec2 tilePos = floor(ndcPos * scene_LightTileParams.xy);
         vec2 tileUV = (tilePos + 0.5) / scene_LightTileParams.xy;
         vec4 texel = texture2D(scene_LightTileMask, tileUV);

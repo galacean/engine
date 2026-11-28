@@ -134,6 +134,10 @@ Shader "Pipeline/DeferredLighting" {
       #ifdef SCENE_LIGHT_TILE_CULLING
         // 像素所在图块是否被这盏灯覆盖：一个图块一个纹素，r/g/b/a 各承载 8 盏灯。
         bool isLightInTile(int lightIndex) {
+          // 超出掩码容量的灯没有位可用，按「覆盖所有图块」处理，不能误剔除。
+          if (lightIndex >= int(scene_LightTileParams.w)) {
+            return true;
+          }
           vec2 tilePos = floor((gl_FragCoord.xy - scene_LightTileOrigin) / scene_LightTileParams.z);
           vec2 uv = (tilePos + 0.5) / vec2(scene_LightTileParams.x, scene_LightTileParams.y);
           vec4 texel = texture2D(scene_LightTileMask, uv);

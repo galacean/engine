@@ -19,7 +19,8 @@ import { TextureWrapMode } from "../texture/enums/TextureWrapMode";
  *
  * 掩码布局：一个图块对应一个纹素，纹素的 r/g/b/a 四个通道各承载 8 盏灯，
  * 第 c 个通道的第 b 位对应序号 `c * 8 + b` 的灯，序号先点光后聚光。灯数超过
- * {@link LightTileCulling.MAX_LIGHTS} 时不生成掩码，管线退回原来的全灯循环。
+ * {@link LightTileCulling.MAX_LIGHTS} 时只对灯序列前 32 盏做剔除，其余灯由
+ * shader 按「覆盖所有图块」处理，画面不退步。
  */
 export class LightTileCulling {
   /** 图块边长（像素）。 */
@@ -35,8 +36,12 @@ export class LightTileCulling {
   readonly stats = {
     /** 图块总数 */
     tiles: 0,
-    /** 参与分块的灯数 */
+    /** 场景里的点光与聚光总数 */
     lights: 0,
+    /** 真正进入掩码、可按图块剔除的灯数（灯数超上限时等于上限） */
+    culledLights: 0,
+    /** 灯数超过掩码上限，只对前 culledLights 盏做了剔除 */
+    partial: false,
     /** 被置位的（图块, 灯）组合数量 */
     bits: 0,
     /** 每图块平均灯数 */
@@ -61,7 +66,7 @@ export class LightTileCulling {
     return this._texture;
   }
 
-  /** `(tilesX, tilesY, tileSize, 2)`，对应 shader 的 `scene_LightTileParams`。 */
+  /** `(tilesX, tilesY, tileSize, culledLights)`，对应 shader 的 `scene_LightTileParams`。 */
   get tileParams(): Vector4 {
     return this._tileParams;
   }
@@ -74,7 +79,7 @@ export class LightTileCulling {
   /**
    * 重建本帧的掩码纹理。
    * @param tileSize - 图块边长（像素），由调用方按步骤参数传入，缺省用 {@link LightTileCulling.TILE_SIZE}
-   * @returns 掩码可用返回 true；没有点光/聚光或灯数超限返回 false，调用方应关闭图块剔除
+   * @returns 掩码可用返回 true；没有点光/聚光返回 false，调用方应关闭图块剔除
    */
   update(
     camera: Camera,
@@ -92,13 +97,19 @@ export class LightTileCulling {
     const pointCount = pointLights.length;
     const spotCount = spotLights.length;
     const lightCount = pointCount + spotCount;
+    // 掩码 32 位能表达的只有灯序列的前 MAX_LIGHTS 盏。灯更多时不整体关掉剔除，
+    // 而是只对前 MAX_LIGHTS 盏做剔除，其余的灯在 shader 里始终参与（灯序号
+    // 超过 tileParams.w 的灯跳过图块判定），画面与不剔除时完全一致。
+    const culledCount = Math.min(lightCount, LightTileCulling.MAX_LIGHTS);
 
     this.stats.tiles = tiles;
     this.stats.lights = lightCount;
+    this.stats.culledLights = culledCount;
+    this.stats.partial = lightCount > culledCount;
     this.stats.bits = 0;
     this.stats.averageLightsPerTile = 0;
 
-    if (lightCount === 0 || lightCount > LightTileCulling.MAX_LIGHTS) {
+    if (lightCount === 0) {
       return false;
     }
 
@@ -106,14 +117,11 @@ export class LightTileCulling {
     Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, LightTileCulling._viewProjection);
     const m = LightTileCulling._viewProjection.elements;
     const lights: Array<PointLight | SpotLight> = [];
-    for (let i = 0; i < pointCount; i++) {
-      lights.push(pointLights.get(i));
-    }
-    for (let i = 0; i < spotCount; i++) {
-      lights.push(spotLights.get(i));
+    for (let i = 0; i < lightCount; i++) {
+      lights.push(i < pointCount ? pointLights.get(i) : spotLights.get(i - pointCount));
     }
 
-    for (let lightIndex = 0; lightIndex < lightCount; lightIndex++) {
+    for (let lightIndex = 0; lightIndex < culledCount; lightIndex++) {
       const light = lights[lightIndex];
       const range = light.distance;
       if (range <= 0) {
@@ -190,7 +198,8 @@ export class LightTileCulling {
 
     this._pack(tileBits, tilesX, tilesY);
 
-    this._tileParams.set(tilesX, tilesY, tileSize, 2);
+    // w 存「可被图块剔除的灯数」：shader 里灯序号 ≥ 它的灯跳过图块判定，始终参与。
+    this._tileParams.set(tilesX, tilesY, tileSize, culledCount);
     this._tileOrigin.set(viewport.x, viewport.y);
 
     let bits = 0;

@@ -382,7 +382,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
         this._tileCulling.update(camera, lightManager._pointLights, lightManager._spotLights, tileSize)
       )
     ) {
-      // 没有点光/聚光或灯数超出掩码容量：关掉宏回到全灯循环，画面与剔除前一致。
+      // 没有点光/聚光：关掉宏回到全灯循环，画面与不剔除时一致。
       macroTarget.disableMacro("SCENE_LIGHT_TILE_CULLING");
       return false;
     }
