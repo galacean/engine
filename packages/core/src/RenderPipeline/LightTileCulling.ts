@@ -73,11 +73,16 @@ export class LightTileCulling {
 
   /**
    * 重建本帧的掩码纹理。
+   * @param tileSize - 图块边长（像素），由调用方按步骤参数传入，缺省用 {@link LightTileCulling.TILE_SIZE}
    * @returns 掩码可用返回 true；没有点光/聚光或灯数超限返回 false，调用方应关闭图块剔除
    */
-  update(camera: Camera, pointLights: DisorderedArray<PointLight>, spotLights: DisorderedArray<SpotLight>): boolean {
+  update(
+    camera: Camera,
+    pointLights: DisorderedArray<PointLight>,
+    spotLights: DisorderedArray<SpotLight>,
+    tileSize: number = LightTileCulling.TILE_SIZE
+  ): boolean {
     const viewport = camera.pixelViewport;
-    const tileSize = LightTileCulling.TILE_SIZE;
     const width = Math.max(1, Math.round(viewport.width));
     const height = Math.max(1, Math.round(viewport.height));
     const tilesX = Math.ceil(width / tileSize);

@@ -244,6 +244,17 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   let currentAsset = RenderPipelineAsset.medium();
   // Forward+ first version: per 16x16 tile light mask built on the CPU, read by the lighting pass.
   const tileCullingState = { enabled: true };
+  // 图块尺寸是步骤参数（PipelineStep.params.tileSize），不是管线字段：换管线后要重新写回去。
+  let currentTileSize = 16;
+  const applyTileSize = (size: number): void => {
+    currentTileSize = size;
+    const pipeline = deferredPipeline ?? (camera.renderPipeline as ConfigurableRenderPipeline);
+    const step =
+      pipeline.getStep("ForwardPlusLightTiles") ?? pipeline.getStep("DeferredLighting");
+    if (step && step.params) {
+      step.params.tileSize = size;
+    }
+  };
   // 聚光灯阴影默认关闭：栅格化这条链路目前会让 WebGL 上下文丢失，修好之前保持关闭，
   // 勾选后可以复现问题。
   const spotShadowState = { enabled: false };
@@ -257,6 +268,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     pipeline.spotShadowsEnabled = spotShadowState.enabled;
     deferredPipeline = pipeline;
     camera.renderPipeline = pipeline;
+    applyTileSize(currentTileSize);
     console.log("[pipeline] preset=" + preset + " steps=" + pipeline.steps.map((step) => step.name).join("|"));
     if (preset === PipelinePreset.Deferred) {
       // Device capability gate: false means every frame is drawn forward while the pipeline stays
@@ -382,6 +394,15 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
         const stats = deferredPipeline?.tileCullingStats;
         console.log("[tile-culling]", value, stats);
       }, 800);
+    });
+  // 图块尺寸走步骤参数：改这里不改管线字段，Forward+ 与延迟两条路径都会跟着变。
+  const tileSizeState = { size: String(currentTileSize) };
+  gui
+    .add(tileSizeState, "size", ["16", "32"])
+    .name("Tile size")
+    .onChange((value: string) => {
+      applyTileSize(Number(value));
+      setTimeout(() => console.log("[tile-size]", Number(value), deferredPipeline?.tileCullingStats), 800);
     });
   // Spot shadow A/B: with shadows on the box must occlude the spot light and cast a cone-shaped
   // shadow on the ground; with them off the cone floods through the box.

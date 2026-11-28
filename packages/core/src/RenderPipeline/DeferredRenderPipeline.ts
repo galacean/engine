@@ -234,12 +234,22 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
         name: "DeferredLighting",
         order: PipelinePassOrder.DeferredLighting,
         enabled: true,
+        // 图块尺寸跟着步骤走：外部按步骤名改这个值就能换 tile 大小，不新增管线字段
+        params: { tileSize: LightTileCulling.TILE_SIZE },
         run: (context, frame) => {
           const gBufferTarget = frame.gBufferTarget;
           if (!gBufferTarget) {
             return;
           }
-          pipeline._renderDeferredLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget);
+          const tileSize =
+            (pipeline.getStep("DeferredLighting")!.params!.tileSize as number) ?? LightTileCulling.TILE_SIZE;
+          pipeline._renderDeferredLighting(
+            frame.camera,
+            frame.colorTarget,
+            frame.colorViewport,
+            gBufferTarget,
+            tileSize
+          );
           frame.gBufferTarget = null;
           pipeline._engine._renderTargetPool.freeRenderTarget(gBufferTarget);
         }
@@ -364,12 +374,12 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
    * 由 `Camera._globalShaderMacro` 带进每个 Renderer 的编译宏。
    * @returns 本帧是否启用图块剔除
    */
-  protected _updateTileCulling(camera: Camera, macroTarget: ShaderData): boolean {
+  protected _updateTileCulling(camera: Camera, macroTarget: ShaderData, tileSize: number): boolean {
     const lightManager = camera.scene!._lightManager;
     if (
       !(
         this.tileCullingEnabled &&
-        this._tileCulling.update(camera, lightManager._pointLights, lightManager._spotLights)
+        this._tileCulling.update(camera, lightManager._pointLights, lightManager._spotLights, tileSize)
       )
     ) {
       // 没有点光/聚光或灯数超出掩码容量：关掉宏回到全灯循环，画面与剔除前一致。
@@ -391,7 +401,8 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
     camera: Camera,
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
-    gBufferTarget: RenderTarget
+    gBufferTarget: RenderTarget,
+    tileSize: number = LightTileCulling.TILE_SIZE
   ): void {
     const material = this._getLightingMaterial();
     if (!material) {
@@ -406,7 +417,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
 
     // 逐图块灯位掩码：只在有点光/聚光且灯数不超过掩码容量时启用，
     // 否则关掉宏走原来的全灯循环，保证画面与不剔除时完全一致。
-    this._updateTileCulling(camera, shaderData);
+    this._updateTileCulling(camera, shaderData, tileSize);
 
     Blitter.blitTexture(
       camera.engine,

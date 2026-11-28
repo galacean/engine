@@ -29,6 +29,15 @@ export interface PipelineStep {
   enabled: boolean;
 
   /**
+   * Step 自己的参数。
+   * @remarks
+   * 这一步的目的：让「怎么跑」跟着步骤走，而不是散落在管线字段上。内置步骤把
+   * 自己的可调项（例如图块剔除的 tileSize）放在这里，外部按步骤名取到后改值即可，
+   * 不需要新增管线字段；自定义步骤也可以用它携带自己的配置。
+   */
+  params?: Record<string, unknown>;
+
+  /**
    * Run the step.
    * @param context - Render context (camera, virtual camera, render target)
    * @param frame - Frame state shared between steps

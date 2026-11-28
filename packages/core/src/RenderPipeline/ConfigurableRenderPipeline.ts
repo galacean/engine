@@ -1,6 +1,7 @@
 import { Camera } from "../Camera";
 import { BasicRenderPipeline } from "./BasicRenderPipeline";
 import { DeferredRenderPipeline } from "./DeferredRenderPipeline";
+import { LightTileCulling } from "./LightTileCulling";
 import { PipelineStep } from "./PipelineStep";
 import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelinePreset } from "./enums/PipelinePreset";
@@ -157,8 +158,12 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
       // 必须排在不透明队列之前，保证材质编译前宏已经打开
       order: PipelinePassOrder.Opaque - 1,
       enabled: true,
+      // 图块尺寸挂在步骤参数上，外部按步骤名改即可
+      params: { tileSize: LightTileCulling.TILE_SIZE },
       run: (context: RenderContext) => {
-        pipeline._updateTileCulling(context.camera, context.camera.shaderData);
+        const step = pipeline.getStep("ForwardPlusLightTiles")!;
+        const tileSize = (step.params!.tileSize as number) ?? LightTileCulling.TILE_SIZE;
+        pipeline._updateTileCulling(context.camera, context.camera.shaderData, tileSize);
       }
     });
     return steps;
