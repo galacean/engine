@@ -475,5 +475,13 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
 
   // Debug handle: `__demo.applyPipeline(0)` switches the flow without touching the GUI.
   // 0 = Forward, 1 = Forward+, 2 = Deferred, matching PipelinePreset.
-  (window as any).__demo = { engine, scene, camera, direct, point, applyPipeline };
+  (window as any).__demo = {
+    engine,
+    scene,
+    camera,
+    direct,
+    point,
+    applyPipeline,
+    materials: { ground: groundMaterial, sphere: sphereMaterial, box: boxMaterial, panel: panelMaterial, blinn: blinnMaterial }
+  };
 });

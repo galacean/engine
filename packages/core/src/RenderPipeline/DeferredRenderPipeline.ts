@@ -70,10 +70,33 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private static readonly _tileOriginProperty = ShaderProperty.getByName("scene_LightTileOrigin");
   private static readonly _spotShadowMapProperty = ShaderProperty.getByName("scene_SpotShadowMap");
 
-  private static readonly _keepDeferred = (material: Material): boolean => !material.forwardOnly;
+  private static readonly _keepDeferred = (material: Material): boolean =>
+    !material.forwardOnly && DeferredRenderPipeline._hasStagePass(material, PipelineStage.GBuffer);
 
   /** 过滤函数：只画 forwardOnly 材质，用于光照之后的前向补画 */
-  private static readonly _keepForwardOnly = (material: Material): boolean => material.forwardOnly;
+  private static readonly _keepForwardOnly = (material: Material): boolean =>
+    material.forwardOnly || !DeferredRenderPipeline._hasStagePass(material, PipelineStage.GBuffer);
+
+  /**
+   * 材质是否带某个 stage 的 pass。
+   * @remarks
+   * 「能不能进 G-buffer」不能只看 `forwardOnly` 开关：只带 Forward / DepthOnly 的
+   * 自定义 shader 没有 GBuffer pass，硬塞进 G-buffer 会什么都不写，于是在延迟路径里
+   * 整块消失。所以这里按 pass 实际存在与否判定，缺 GBuffer pass 的材质自动当前向处理，
+   * 由光照之后的补画接住，仍然受场景灯光照亮、也能正确遮挡。
+   */
+  private static _hasStagePass(material: Material, stage: PipelineStage): boolean {
+    const passes = material.shader?.subShaders?.[0]?.passes;
+    if (!passes) {
+      return false;
+    }
+    for (let i = 0, n = passes.length; i < n; i++) {
+      if (passes[i].getTagValue("pipelineStage") === stage) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   protected _engine: Engine;
   private _lightingMaterial: Material | null = null;
