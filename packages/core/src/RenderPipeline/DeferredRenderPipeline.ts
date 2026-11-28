@@ -93,10 +93,11 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   /**
    * 是否给聚光灯投阴影。
    * @remarks
-   * 只处理场景里第一盏 `shadowType` 不为 `None` 的聚光灯，用一张 1024 的深度图；
-   * 关闭后光照 shader 不采样这张图，画面回到只有太阳阴影的状态。
+   * 只处理场景里第一盏 `shadowType` 不为 `None` 的聚光灯，用一张 1024 的深度图。
+   * 该功能目前未闭合：开启后主相机画面只剩背景，根因未定位，因此默认关闭，
+   * 代码与开关保留，待定位后再打开。关闭后光照 shader 不采样这张图。
    */
-  spotShadowsEnabled = true;
+  spotShadowsEnabled = false;
 
   constructor(camera: Camera, asset?: RenderPipelineAsset) {
     super(camera, asset);
@@ -158,12 +159,22 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
             this._enableSpotShadowMacro(false, camera);
             return;
           }
+          // 阴影 pass 会把 context 的虚拟相机与 flipProjection 换成灯自己的值，
+          // 这里先把主相机的状态存下来，画完原样装回去。
+          const mainVirtualCamera = context.virtualCamera;
+          const mainFlipProjection = context.flipProjection;
           const cast = this._spotShadowCaster.render(context, camera, spotLights);
           this._enableSpotShadowMacro(cast, camera);
           if (cast) {
-            // 阴影图用的是灯自己的虚拟相机，画完之后既要把主相机的虚拟相机装回去，
-            // 也要按主相机重新填一遍队列，否则后面的 G-buffer 拿到的是灯的淘汰结果。
-            context.applyVirtualCamera(camera._virtualCamera, false);
+            // flipProjection 必须还原成主相机自己的值，不能用固定的 false：
+            // 管线在有内部颜色目标（MSAA / 后处理）时投影是翻转的，传错会让几何被画到画面之外。
+            context.applyVirtualCamera(mainVirtualCamera, mainFlipProjection);
+            // 阴影 pass 把渲染目标切到了灯的深度图，这里必须把主颜色目标与视口装回去，
+            // 否则后续步骤的绘制会继续落在 1024 的阴影图上，主画布就成了空白。
+            context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
+            const rhi = this._engine._hardwareRenderer;
+            rhi.viewport(0, 0, frame.colorViewport.z, frame.colorViewport.w);
+            // 收集阶段用的是灯的口径，按主相机重新填一遍队列，否则 G-buffer 拿到的是灯的淘汰结果。
             this._cullingResults.opaqueQueue.clear();
             this._cullingResults.alphaTestQueue.clear();
             this._cullingResults.transparentQueue.clear();

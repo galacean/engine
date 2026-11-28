@@ -60,7 +60,8 @@ export class SpotShadowCasterPass {
   private _depthTexture: Texture2D | null = null;
   private _supportDepthTexture: boolean;
   private _virtualCamera = new VirtualCamera();
-  private _matrixElements = new Float32Array(16);
+  /** bias × viewProjection，上传到 `mat4` uniform，所以必须是 `Matrix` 实例。 */
+  private _matrix = new Matrix();
   private _params = new Vector4(0, 0, 0, 0);
 
   /** Light index inside the spot light array, `-1` when no spot light casts shadows. */
@@ -208,7 +209,9 @@ export class SpotShadowCasterPass {
     const shaderData = camera.scene!.shaderData;
     const m = SpotShadowCasterPass._shadowMatrix.elements;
     const e = this._virtualCamera.viewProjectionMatrix.elements;
-    const out = this._matrixElements;
+    // 注意 uniform 声明的是 mat4，只能用 setMatrix 上传；setFloatArray 存的是 float 数组类型，
+    // 引擎会按 float[] 走 uniformMatrix4fv，运行时直接抛异常。
+    const out = this._matrix.elements;
     // shadow uv/depth = bias matrix * viewProjection, the same convention as the sun shadow.
     for (let c = 0; c < 4; c++) {
       for (let r = 0; r < 4; r++) {
@@ -224,7 +227,7 @@ export class SpotShadowCasterPass {
     // x: spot light index, y: shadow strength, z: depth bias, w: unused
     params.set(lightIndex, light.shadowStrength ?? 0.5, 0.002, 0);
     shaderData.setTexture(SpotShadowCasterPass._shadowMapProperty, this._depthTexture);
-    shaderData.setFloatArray(SpotShadowCasterPass._shadowMatrixProperty, out);
+    shaderData.setMatrix(SpotShadowCasterPass._shadowMatrixProperty, this._matrix);
     shaderData.setVector4(SpotShadowCasterPass._shadowParamsProperty, params);
   }
 
