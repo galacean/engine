@@ -144,7 +144,8 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
    * 全部沿用基类的步骤，因此两条管线只有中间三段不同，其余行为天然一致。
    */
   protected override _createSteps(): PipelineStep[] {
-    const steps = super._createSteps().filter((step) => step.name !== "OpaqueQueue");
+    // 前向那套步骤从静态工厂取，不再走 super：装配器将来也要能直接拼这份列表。
+    const steps = BasicRenderPipeline.createForwardSteps(this).filter((step) => step.name !== "OpaqueQueue");
 
     steps.push(
       {

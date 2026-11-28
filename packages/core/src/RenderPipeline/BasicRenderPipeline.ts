@@ -392,17 +392,30 @@ export class BasicRenderPipeline {
    * `OpaqueQueue`），再插入自己的步骤，内置行为保持一致。
    */
   protected _createSteps(): PipelineStep[] {
+    return BasicRenderPipeline.createForwardSteps(this);
+  }
+
+  /**
+   * 构建前向帧流程的步骤列表。
+   * @remarks
+   * 做成静态工厂而不是只留在 `_createSteps` 里：继承者原本只能靠 `super._createSteps()` 拿到这份
+   * 列表，装配器（`ConfigurableRenderPipeline`）需要在不改继承关系的前提下，按 preset 直接取用
+   * 某一份步骤组合，所以把「列表内容」和「谁在用它」拆开。每条步骤的行为与拆分前逐条一致，
+   * 只是把 `this` 换成了传进来的管线实例。
+   * @param pipeline - 步骤要操作的管线实例
+   */
+  protected static createForwardSteps(pipeline: BasicRenderPipeline): PipelineStep[] {
     return [
       {
         name: "SetupTarget",
         order: PipelinePassOrder.SetupTarget,
         enabled: true,
         run: (context, frame) => {
-          const { colorTarget, colorViewport } = this._setupTargetAndClear(
+          const { colorTarget, colorViewport } = pipeline._setupTargetAndClear(
             context,
             frame.camera,
             frame.finalClearFlags,
-            this._internalColorTarget,
+            pipeline._internalColorTarget,
             frame.cubeFace,
             frame.mipLevel
           );
@@ -421,9 +434,9 @@ export class BasicRenderPipeline {
         order: PipelinePassOrder.Opaque,
         enabled: true,
         run: (context) => {
-          this._renderOpaqueQueue(context);
-          this._renderAlphaTestQueue(context);
-          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.Opaque);
+          pipeline._renderOpaqueQueue(context);
+          pipeline._renderAlphaTestQueue(context);
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.Opaque);
         }
       },
       {
@@ -431,7 +444,7 @@ export class BasicRenderPipeline {
         order: PipelinePassOrder.Background,
         enabled: true,
         run: (context, frame) => {
-          this._renderBackground(context, frame.camera, frame.finalClearFlags);
+          pipeline._renderBackground(context, frame.camera, frame.finalClearFlags);
         }
       },
       {
@@ -441,7 +454,7 @@ export class BasicRenderPipeline {
         run: (context, frame) => {
           const { colorTarget, colorViewport } = frame;
           if (colorTarget) {
-            this._renderOpaqueTexture(
+            pipeline._renderOpaqueTexture(
               context,
               frame.camera,
               colorTarget,
@@ -450,7 +463,7 @@ export class BasicRenderPipeline {
               frame.mipLevel
             );
           }
-          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.AfterOpaque);
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.AfterOpaque);
         }
       },
       {
@@ -458,10 +471,10 @@ export class BasicRenderPipeline {
         order: PipelinePassOrder.Transparent,
         enabled: true,
         run: (context, frame) => {
-          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.BeforeTransparent);
-          this._renderTransparentQueue(context);
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.BeforeTransparent);
+          pipeline._renderTransparentQueue(context);
           frame.camera.scene!._maskManager.clearMask(context, PipelineStage.Forward);
-          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.AfterTransparent);
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.AfterTransparent);
         }
       },
       {
@@ -469,14 +482,14 @@ export class BasicRenderPipeline {
         order: PipelinePassOrder.PostProcess,
         enabled: true,
         run: (context, frame) => {
-          const { outputTarget, needFinalPass } = this._renderPostProcess(
+          const { outputTarget, needFinalPass } = pipeline._renderPostProcess(
             frame.camera,
-            this._internalColorTarget,
+            pipeline._internalColorTarget,
             frame.colorTarget
           );
           frame.outputTarget = outputTarget;
           frame.needFinalPass = needFinalPass;
-          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.PostProcess);
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.PostProcess);
         }
       },
       {
@@ -486,9 +499,9 @@ export class BasicRenderPipeline {
         run: (context, frame) => {
           const { camera } = frame;
           if (frame.outputTarget) {
-            this._renderFinalPass(context, camera, frame.outputTarget, frame.needFinalPass);
+            pipeline._renderFinalPass(context, camera, frame.outputTarget, frame.needFinalPass);
           }
-          this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.FinalBlit);
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.FinalBlit);
 
           // 把结果 blit 到相机目标并生成 mipmap
           const { engine, renderTarget: cameraRenderTarget } = camera;
