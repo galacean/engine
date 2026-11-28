@@ -1,5 +1,6 @@
 export { BasicRenderPipeline, RenderQueueFlags } from "./BasicRenderPipeline";
 export { DeferredRenderPipeline } from "./DeferredRenderPipeline";
+export { ConfigurableRenderPipeline } from "./ConfigurableRenderPipeline";
 export type { IRenderPipeline } from "./IRenderPipeline";
 export { VertexMergeBatcher } from "./VertexMergeBatcher";
 /** @internal */
@@ -17,3 +18,4 @@ export { RenderPipelineAsset } from "./RenderPipelineAsset";
 export { LightTileCulling } from "./LightTileCulling";
 export { PipelineStage } from "./enums/PipelineStage";
 export { PipelinePassOrder } from "./enums/PipelinePassOrder";
+export { PipelinePreset } from "./enums/PipelinePreset";

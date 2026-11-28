@@ -74,13 +74,13 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   /** 过滤函数：只画 forwardOnly 材质，用于光照之后的前向补画 */
   private static readonly _keepForwardOnly = (material: Material): boolean => material.forwardOnly;
 
-  private _engine: Engine;
+  protected _engine: Engine;
   private _lightingMaterial: Material | null = null;
   private _lightingShaderMissing = false;
   private _supportChecked = false;
   private _supported = false;
   private _tileCulling: LightTileCulling;
-  private _spotShadowCaster: SpotShadowCasterPass;
+  protected _spotShadowCaster: SpotShadowCasterPass;
 
   /**
    * 是否启用逐图块灯光剔除（Forward+ 第一版）。
@@ -144,8 +144,18 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
    * 全部沿用基类的步骤，因此两条管线只有中间三段不同，其余行为天然一致。
    */
   protected override _createSteps(): PipelineStep[] {
-    // 前向那套步骤从静态工厂取，不再走 super：装配器将来也要能直接拼这份列表。
-    const steps = BasicRenderPipeline.createForwardSteps(this).filter((step) => step.name !== "OpaqueQueue");
+    return DeferredRenderPipeline.createDeferredSteps(this);
+  }
+
+  /**
+   * 构建延迟帧流程的步骤列表：前向那套去掉不透明队列，再补 G-buffer、深度补齐、全屏光照与前向补画。
+   * @remarks
+   * 与 {@link BasicRenderPipeline.createForwardSteps} 对称，做成静态工厂，装配器按 preset 直接取，
+   * 不必通过 `super._createSteps()` 拿一份只能靠继承改写的列表。
+   * @param pipeline - 步骤要操作的延迟管线实例
+   */
+  protected static createDeferredSteps(pipeline: DeferredRenderPipeline): PipelineStep[] {
+    const steps = BasicRenderPipeline.createForwardSteps(pipeline).filter((step) => step.name !== "OpaqueQueue");
 
     steps.push(
       {
@@ -156,16 +166,16 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
           const camera = frame.camera;
           const manager = camera.scene!._lightManager._spotLights;
           const spotLights = manager._elements;
-          if (!this.spotShadowsEnabled || manager.length === 0) {
-            this._enableSpotShadowMacro(false, camera);
+          if (!pipeline.spotShadowsEnabled || manager.length === 0) {
+            pipeline._enableSpotShadowMacro(false, camera);
             return;
           }
           // 阴影 pass 会把 context 的虚拟相机与 flipProjection 换成灯自己的值，
           // 这里先把主相机的状态存下来，画完原样装回去。
           const mainVirtualCamera = context.virtualCamera;
           const mainFlipProjection = context.flipProjection;
-          const cast = this._spotShadowCaster.render(context, camera, spotLights);
-          this._enableSpotShadowMacro(cast, camera);
+          const cast = pipeline._spotShadowCaster.render(context, camera, spotLights);
+          pipeline._enableSpotShadowMacro(cast, camera);
           if (cast) {
             // flipProjection 必须还原成主相机自己的值，不能用固定的 false：
             // 管线在有内部颜色目标（MSAA / 后处理）时投影是翻转的，传错会让几何被画到画面之外。
@@ -173,13 +183,13 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
             // 阴影 pass 把渲染目标切到了灯的深度图，这里必须把主颜色目标与视口装回去，
             // 否则后续步骤的绘制会继续落在 1024 的阴影图上，主画布就成了空白。
             context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
-            const rhi = this._engine._hardwareRenderer;
+            const rhi = pipeline._engine._hardwareRenderer;
             rhi.viewport(0, 0, frame.colorViewport.z, frame.colorViewport.w);
             // 收集阶段用的是灯的口径，按主相机重新填一遍队列，否则 G-buffer 拿到的是灯的淘汰结果。
-            this._cullingResults.opaqueQueue.clear();
-            this._cullingResults.alphaTestQueue.clear();
-            this._cullingResults.transparentQueue.clear();
-            this._prepareRender(context);
+            pipeline._cullingResults.opaqueQueue.clear();
+            pipeline._cullingResults.alphaTestQueue.clear();
+            pipeline._cullingResults.transparentQueue.clear();
+            pipeline._prepareRender(context);
           }
         }
       },
@@ -188,16 +198,16 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
         order: PipelinePassOrder.Opaque,
         enabled: true,
         run: (context, frame) => {
-          const gBufferTarget = this._prepareGBuffer(frame.camera);
+          const gBufferTarget = pipeline._prepareGBuffer(frame.camera);
           frame.gBufferTarget = gBufferTarget;
           if (gBufferTarget) {
             frame.gBufferUsed = true;
-            this._renderGBuffer(context, frame.camera, gBufferTarget);
-            this._runCustomPasses(context, this._cullingResults, PipelinePassOrder.Opaque);
+            pipeline._renderGBuffer(context, frame.camera, gBufferTarget);
+            pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.Opaque);
           } else {
             // 设备能力不足时整段退回前向，画面仍是可用的前向结果
-            this._renderOpaqueQueue(context);
-            this._renderAlphaTestQueue(context);
+            pipeline._renderOpaqueQueue(context);
+            pipeline._renderAlphaTestQueue(context);
           }
         }
       },
@@ -209,7 +219,13 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
           // G-buffer 用的是自己的深度附件，颜色目标的深度还是要补齐：半透明、天空、软粒子
           // 全都靠深度测试，否则墙后的粒子会穿透出来。
           if (frame.gBufferTarget) {
-            this._renderDepthOnly(context, frame.colorTarget, frame.colorViewport, frame.cubeFace, frame.mipLevel);
+            pipeline._renderDepthOnly(
+              context,
+              frame.colorTarget,
+              frame.colorViewport,
+              frame.cubeFace,
+              frame.mipLevel
+            );
           }
         }
       },
@@ -222,9 +238,9 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
           if (!gBufferTarget) {
             return;
           }
-          this._renderDeferredLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget);
+          pipeline._renderDeferredLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget);
           frame.gBufferTarget = null;
-          this._engine._renderTargetPool.freeRenderTarget(gBufferTarget);
+          pipeline._engine._renderTargetPool.freeRenderTarget(gBufferTarget);
         }
       },
       {
@@ -237,7 +253,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
             return;
           }
           context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
-          const cullingResults = this._cullingResults;
+          const cullingResults = pipeline._cullingResults;
           cullingResults.opaqueQueue.render(
             context,
             PipelineStage.Forward,
@@ -261,7 +277,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   /**
    * 分配一帧用的 G-buffer，设备能力不足或缺少光照 shader 时返回 null 让调用方退回前向。
    */
-  private _prepareGBuffer(camera: Camera): RenderTarget | null {
+  protected _prepareGBuffer(camera: Camera): RenderTarget | null {
     if (!this._checkSupport()) {
       return null;
     }
@@ -286,7 +302,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
    * 绘制 G-buffer：清空所有附件后，让不透明与 AlphaTest 队列走 `GBuffer` stage
    * （材质里由 `UsePass "Pipeline/GBuffer/Default/GBuffer"` 提供对应 pass）。
    */
-  private _renderGBuffer(context: RenderContext, camera: Camera, gBufferTarget: RenderTarget): void {
+  protected _renderGBuffer(context: RenderContext, camera: Camera, gBufferTarget: RenderTarget): void {
     context.setRenderTarget(gBufferTarget, PipelineUtils.defaultViewport, 0);
     camera.engine._hardwareRenderer.clearRenderTarget(
       camera.engine,
@@ -313,7 +329,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
    * 把不透明几何的深度补进颜色目标：只跑 `DepthOnly` pass（ColorWriteMask 为 None），
    * 让天空、半透明与软粒子在延迟管线里也能正确做深度测试。
    */
-  private _renderDepthOnly(
+  protected _renderDepthOnly(
     context: RenderContext,
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
@@ -339,7 +355,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   /**
    * 全屏光照：把 G-buffer 的四个附件绑到光照材质，然后 blit 进颜色目标。
    */
-  private _renderDeferredLighting(
+  protected _renderDeferredLighting(
     camera: Camera,
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
@@ -389,7 +405,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
    * @remarks
    * 宏挂在光照材质上，与聚光灯阴影图是否真的生成本帧一致，避免采样到上一帧的图。
    */
-  private _enableSpotShadowMacro(enabled: boolean, camera: Camera): void {
+  protected _enableSpotShadowMacro(enabled: boolean, camera: Camera): void {
     const material = this._getLightingMaterial();
     if (!material) {
       return;

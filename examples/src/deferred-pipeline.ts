@@ -8,13 +8,12 @@ import {
   Animator,
   AssetType,
   BackgroundMode,
-  BasicRenderPipeline,
+  ConfigurableRenderPipeline,
   BlinnPhongMaterial,
   BloomEffect,
   Camera,
   CameraClearFlags,
   Color,
-  DeferredRenderPipeline,
   DirectLight,
   Entity,
   Font,
@@ -22,6 +21,7 @@ import {
   MeshRenderer,
   MSAASamples,
   PBRMaterial,
+  PipelinePreset,
   PointLight,
   PostProcess,
   PrimitiveMesh,
@@ -237,7 +237,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   createLabel("TextSDF", new Vector3(0, 3.4, 4), true);
 
   // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
-  let deferredPipeline: DeferredRenderPipeline;
+  let deferredPipeline: ConfigurableRenderPipeline;
   let deferredEnabled = true;
   // Quality preset reused by both pipelines: MSAA, HDR, shadow distance and cascade count.
   let currentAsset = RenderPipelineAsset.medium();
@@ -250,7 +250,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     deferredEnabled = deferred;
     const asset = currentAsset;
     if (deferred) {
-      deferredPipeline = new DeferredRenderPipeline(camera, asset);
+      deferredPipeline = new ConfigurableRenderPipeline(camera, asset, PipelinePreset.Deferred);
       deferredPipeline.tileCullingEnabled = tileCullingState.enabled;
       deferredPipeline.spotShadowsEnabled = spotShadowState.enabled;
       camera.renderPipeline = deferredPipeline;
@@ -258,7 +258,9 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
       // installed, which is the graceful fallback instead of a black screen.
       console.log("[deferred-support]", deferredPipeline.isSupported);
     } else {
-      camera.renderPipeline = new BasicRenderPipeline(camera, asset);
+      // 前向不再是另一套类，只是同一个装配器换了 preset
+      deferredPipeline = new ConfigurableRenderPipeline(camera, asset, PipelinePreset.Forward);
+      camera.renderPipeline = deferredPipeline;
     }
     console.log(
       "[asset] msaa=" + asset.msaaSamples + " hdr=" + asset.enableHDR + " shadowDistance=" + scene.shadowDistance + " cascades=" + scene.shadowCascades
