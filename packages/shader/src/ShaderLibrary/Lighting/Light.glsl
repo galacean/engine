@@ -22,6 +22,36 @@ bool isRendererCulledByLight(ivec2 rendererLayer, ivec2 lightCullingMask){
     #endif
 }
 
+// Forward+ 逐图块灯掩码。
+// 声明放在宏外面，宏只控制使用处：否则某些宏配置下会报「标识符不可用」。
+// 一个图块占一个纹素，r/g/b/a 各承载 8 盏灯，序号先点光后聚光，与 CPU 端
+// LightTileCulling 的编排一致。
+sampler2D scene_LightTileMask;
+vec4 scene_LightTileParams;
+vec2 scene_LightTileOrigin;
+
+#ifdef SCENE_LIGHT_TILE_CULLING
+    // ndcPos 是视口内归一化坐标（0 到 1，原点在左下）。
+    // 这里不用 gl_FragCoord：Light.glsl 同时进入 vertex 与 fragment 两份源码，
+    // 而 gl_FragCoord 在 vertex 阶段不可用，一旦被引用整份 vertex 编译就会失败。
+    // 前向路径改用 Varyings.positionCS 反算，两条路径都能编译。
+    bool isLightInTileForward(vec2 ndcPos, int lightIndex) {
+        vec2 tilePos = floor(ndcPos * scene_LightTileParams.xy);
+        vec2 tileUV = (tilePos + 0.5) / scene_LightTileParams.xy;
+        vec4 texel = texture2D(scene_LightTileMask, tileUV);
+
+        int channel = lightIndex >> 3;
+        float packed = channel == 0 ? texel.r : (channel == 1 ? texel.g : (channel == 2 ? texel.b : texel.a));
+        // 满 255 时 floor(x * 255 + 0.5) 会落到 255.0，刚好填满 8 位。
+        packed = floor(packed * 255.0 + 0.5);
+
+        int bitIndex = lightIndex & 7;
+        float slot = floor(packed / pow(2.0, float(bitIndex)));
+
+        return mod(slot, 2.0) >= 1.0;
+    }
+#endif
+
 // Directional light
 #ifdef SCENE_DIRECT_LIGHT_COUNT
 

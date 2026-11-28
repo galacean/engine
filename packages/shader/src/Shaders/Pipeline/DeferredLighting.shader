@@ -36,12 +36,8 @@ Shader "Pipeline/DeferredLighting" {
       sampler2D material_GBuffer3;
       sampler2D material_GBuffer4;
 
-      // 逐图块灯位掩码（Forward+ 第一版）：每个图块占 2 个相邻纹素、共 8 个字节通道，
-      // 第 c 个通道的第 b 位代表序号 c*8+b 的灯，序号先点光后聚光。
-      // 声明放在宏外面，宏只控制使用处，避免「某宏配置下标识符不可用」的编译报错。
-      sampler2D scene_LightTileMask;
-      vec4 scene_LightTileParams;
-      vec2 scene_LightTileOrigin;
+      // 逐图块灯位掩码的三个 uniform 现在统一由 ShaderLibrary/Lighting/Light.glsl 声明，
+      // 前向（Forward+）与延迟共用同一套绑定，这里不再重复声明，否则会报 Redefinition。
 
       // 聚光灯阴影：一张从灯位出发的透视深度图，加上世界坐标到阴影 uv/深度的矩阵。
       // 声明放宏外，宏只包使用处，避免「某宏配置下标识符不可用」。

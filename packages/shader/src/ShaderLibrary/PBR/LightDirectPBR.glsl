@@ -95,6 +95,11 @@ void surfaceShading(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfDat
 #endif
 
 void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, float shadowAttenuation, inout vec3 totalDiffuseColor, inout vec3 totalSpecularColor){
+    #ifdef SCENE_LIGHT_TILE_CULLING
+        // positionCS 是裁剪空间坐标：除以 w 得到 NDC，再压到 0 到 1 的视口坐标。
+        vec2 lightTileUV = varyings.positionCS.xy / varyings.positionCS.w * 0.5 + 0.5;
+    #endif
+
     #ifdef SCENE_DIRECT_LIGHT_COUNT
 
         for ( int i = 0; i < SCENE_DIRECT_LIGHT_COUNT; i ++ ) {
@@ -122,7 +127,12 @@ void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData
     #ifdef SCENE_POINT_LIGHT_COUNT
 
         for ( int i = 0; i < SCENE_POINT_LIGHT_COUNT; i ++ ) {
-            if(!isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i])){
+            // 图块剔除与图层剔除合成一个条件，仍然不写 continue，规避 safari 16.1 的闪屏问题。
+            bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i]);
+            #ifdef SCENE_LIGHT_TILE_CULLING
+                pointLightVisible = pointLightVisible && isLightInTileForward(lightTileUV, i);
+            #endif
+            if(pointLightVisible){
                 #ifdef GRAPHICS_API_WEBGL2
                     PointLight pointLight = getPointLight(i);
                 #else
@@ -140,7 +150,16 @@ void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData
     #ifdef SCENE_SPOT_LIGHT_COUNT
       
         for ( int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i ++ ) {
-            if(!isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i])){
+            // 掩码里的灯序号先点光后聚光，所以聚光要整体后移 SCENE_POINT_LIGHT_COUNT 位。
+            bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i]);
+            #ifdef SCENE_LIGHT_TILE_CULLING
+                #ifdef SCENE_POINT_LIGHT_COUNT
+                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, SCENE_POINT_LIGHT_COUNT + i);
+                #else
+                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, i);
+                #endif
+            #endif
+            if(spotLightVisible){
                 #ifdef GRAPHICS_API_WEBGL2
                     SpotLight spotLight = getSpotLight(i);
                 #else

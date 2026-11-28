@@ -42,7 +42,7 @@ export class BasicRenderPipeline {
   /** @internal */
   _cullingResults: CullingResults;
 
-  private _camera: Camera;
+  protected _camera: Camera;
   private _asset: RenderPipelineAsset;
   private _lastCanvasSize = new Vector2();
 

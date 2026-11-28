@@ -4,6 +4,8 @@ import { DeferredRenderPipeline } from "./DeferredRenderPipeline";
 import { PipelineStep } from "./PipelineStep";
 import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelinePreset } from "./enums/PipelinePreset";
+import { PipelinePassOrder } from "./enums/PipelinePassOrder";
+import { RenderContext } from "./RenderContext";
 
 /**
  * Render pipeline whose frame flow is selected by a preset instead of by class inheritance.
@@ -21,6 +23,9 @@ import { PipelinePreset } from "./enums/PipelinePreset";
  * rather than per-step data.
  */
 export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
+  /** 前向图块剔除的编译宏，开在相机级 shaderData 上 */
+  private static readonly _tileCullingMacro = "SCENE_LIGHT_TILE_CULLING";
+
   private _preset: PipelinePreset;
   /** 项目自己插入的步骤，切 preset 重建内置列表时要原样装回去 */
   private _customSteps: PipelineStep[] = [];
@@ -36,6 +41,12 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
     // 基类构造里已经按 undefined 的 preset 建过一次列表，这里按真实入参重建
     this._preset = preset ?? this.asset.preset ?? PipelinePreset.Deferred;
     this._steps = this._createSteps();
+
+    // 换管线是同一个相机上的对象替换，旧管线的相机级宏会留在 camera.shaderData 上，
+    // 非 Forward+ 的新管线必须先摘掉它，否则前向材质会带着过期的掩码继续剔除灯。
+    if (this._preset !== PipelinePreset.ForwardPlus) {
+      camera.shaderData.disableMacro(ConfigurableRenderPipeline._tileCullingMacro);
+    }
   }
 
   /**
@@ -68,6 +79,10 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
       return;
     }
     this._preset = value;
+    if (value !== PipelinePreset.ForwardPlus && this._camera) {
+      // 切离 Forward+ 时要摘掉相机级宏，否则前向材质会继续带着图块剔除编译。
+      this._camera.shaderData.disableMacro(ConfigurableRenderPipeline._tileCullingMacro);
+    }
     this._steps = this._createSteps();
     for (let i = 0, n = this._customSteps.length; i < n; ++i) {
       this._steps.push(this._customSteps[i]);
@@ -98,6 +113,16 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
   }
 
   /**
+   * Drop the camera-level tiled culling macro before the base class releases the camera.
+   */
+  override destroy(): void {
+    if (this._camera?.shaderData) {
+      this._camera.shaderData.disableMacro(ConfigurableRenderPipeline._tileCullingMacro);
+    }
+    super.destroy();
+  }
+
+  /**
    * Pick the built-in step list for the current preset, then drop the steps the asset disables.
    * @remarks
    * Runs once from the base constructor too, before `_preset` and `_customSteps` are assigned,
@@ -105,14 +130,37 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
    */
   protected override _createSteps(): PipelineStep[] {
     const source =
-      this._preset === PipelinePreset.Forward || this._preset === PipelinePreset.ForwardPlus
+      this._preset === PipelinePreset.Forward
         ? BasicRenderPipeline.createForwardSteps(this)
-        : DeferredRenderPipeline.createDeferredSteps(this);
+        : this._preset === PipelinePreset.ForwardPlus
+          ? ConfigurableRenderPipeline._createForwardPlusSteps(this)
+          : DeferredRenderPipeline.createDeferredSteps(this);
 
     const disabled = this.asset?.disabledSteps;
     if (!disabled || disabled.length === 0) {
       return source;
     }
     return source.filter((step) => disabled.indexOf(step.name) < 0);
+  }
+
+  /**
+   * 前向列表 + 一步图块灯剔除。
+   * @remarks
+   * 步骤只负责每帧重建掩码、绑 uniform、开关相机级宏；真正的「这盏灯是否覆盖本像素」
+   * 判断在 `LightDirectPBR.glsl` 的灯循环里（`SCENE_LIGHT_TILE_CULLING` 变体）。
+   * 灯数超掩码容量时 `_updateTileCulling` 会关掉宏，退回全灯循环，画面不变。
+   */
+  private static _createForwardPlusSteps(pipeline: ConfigurableRenderPipeline): PipelineStep[] {
+    const steps = BasicRenderPipeline.createForwardSteps(pipeline);
+    steps.push({
+      name: "ForwardPlusLightTiles",
+      // 必须排在不透明队列之前，保证材质编译前宏已经打开
+      order: PipelinePassOrder.Opaque - 1,
+      enabled: true,
+      run: (context: RenderContext) => {
+        pipeline._updateTileCulling(context.camera, context.camera.shaderData);
+      }
+    });
+    return steps;
   }
 }

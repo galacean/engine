@@ -5,6 +5,7 @@ import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { Material } from "../material";
 import { Shader } from "../shader/Shader";
 import { ShaderProperty } from "../shader/ShaderProperty";
+import { ShaderData } from "../shader/ShaderData";
 import {
   RenderTarget,
   Texture2D,
@@ -79,7 +80,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   private _lightingShaderMissing = false;
   private _supportChecked = false;
   private _supported = false;
-  private _tileCulling: LightTileCulling;
+  protected _tileCulling: LightTileCulling;
   protected _spotShadowCaster: SpotShadowCasterPass;
 
   /**
@@ -355,6 +356,37 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   /**
    * 全屏光照：把 G-buffer 的四个附件绑到光照材质，然后 blit 进颜色目标。
    */
+  /**
+   * 重建逐图块灯位掩码，把三个 `scene_LightTile*` uniform 绑到场景数据，并在
+   * `macroTarget` 上开关 `SCENE_LIGHT_TILE_CULLING`。
+   * @remarks
+   * 延迟路径把宏开在唯一的光照材质上；前向路径没有单一材质可挂，传 `camera.shaderData`，
+   * 由 `Camera._globalShaderMacro` 带进每个 Renderer 的编译宏。
+   * @returns 本帧是否启用图块剔除
+   */
+  protected _updateTileCulling(camera: Camera, macroTarget: ShaderData): boolean {
+    const lightManager = camera.scene!._lightManager;
+    if (
+      !(
+        this.tileCullingEnabled &&
+        this._tileCulling.update(camera, lightManager._pointLights, lightManager._spotLights)
+      )
+    ) {
+      // 没有点光/聚光或灯数超出掩码容量：关掉宏回到全灯循环，画面与剔除前一致。
+      macroTarget.disableMacro("SCENE_LIGHT_TILE_CULLING");
+      return false;
+    }
+
+    const culling = this._tileCulling;
+    // 掩码的三个 uniform 走 scene 组：变量名是 scene_ 前缀，上传时与 SCENE_LIGHT_* 等场景数据同一块。
+    const sceneShaderData = camera.scene!.shaderData;
+    sceneShaderData.setTexture(DeferredRenderPipeline._tileMaskProperty, <Texture2D>culling.texture);
+    sceneShaderData.setVector4(DeferredRenderPipeline._tileParamsProperty, culling.tileParams);
+    sceneShaderData.setVector2(DeferredRenderPipeline._tileOriginProperty, culling.tileOrigin);
+    macroTarget.enableMacro("SCENE_LIGHT_TILE_CULLING");
+    return true;
+  }
+
   protected _renderDeferredLighting(
     camera: Camera,
     colorTarget: RenderTarget | null,
@@ -374,21 +406,7 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
 
     // 逐图块灯位掩码：只在有点光/聚光且灯数不超过掩码容量时启用，
     // 否则关掉宏走原来的全灯循环，保证画面与不剔除时完全一致。
-    const lightManager = camera.scene!._lightManager;
-    if (
-      this.tileCullingEnabled &&
-      this._tileCulling.update(camera, lightManager._pointLights, lightManager._spotLights)
-    ) {
-      const culling = this._tileCulling;
-      // 掩码的三个 uniform 走 scene 组：变量名是 scene_ 前缀，上传时与 SCENE_LIGHT_* 等场景数据同一块。
-      const sceneShaderData = camera.scene!.shaderData;
-      sceneShaderData.setTexture(DeferredRenderPipeline._tileMaskProperty, <Texture2D>culling.texture);
-      sceneShaderData.setVector4(DeferredRenderPipeline._tileParamsProperty, culling.tileParams);
-      sceneShaderData.setVector2(DeferredRenderPipeline._tileOriginProperty, culling.tileOrigin);
-      shaderData.enableMacro("SCENE_LIGHT_TILE_CULLING");
-    } else {
-      shaderData.disableMacro("SCENE_LIGHT_TILE_CULLING");
-    }
+    this._updateTileCulling(camera, shaderData);
 
     Blitter.blitTexture(
       camera.engine,
