@@ -471,6 +471,9 @@ export class BasicRenderPipeline {
         order: PipelinePassOrder.Transparent,
         enabled: true,
         run: (context, frame) => {
+          // 透明队列固定走前向，这是管线的硬约定：透明材质不写 G-buffer、也不参与延迟光照，
+          // 所以粒子、Spine、半透明面板这类内容只需要 Forward pass，永远不必准备 GBuffer pass。
+          // 延迟路径复用的就是这个步骤，因此这里不需要任何分支。
           pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.BeforeTransparent);
           pipeline._renderTransparentQueue(context);
           frame.camera.scene!._maskManager.clearMask(context, PipelineStage.Forward);
