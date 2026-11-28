@@ -98,18 +98,21 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
   }
 
   /**
-   * Pick the built-in step list for the current preset.
+   * Pick the built-in step list for the current preset, then drop the steps the asset disables.
    * @remarks
-   * Runs once from the base constructor too, before `_preset` is assigned, hence the fallback.
+   * Runs once from the base constructor too, before `_preset` and `_customSteps` are assigned,
+   * hence the fallbacks.
    */
   protected override _createSteps(): PipelineStep[] {
-    switch (this._preset ?? PipelinePreset.Deferred) {
-      case PipelinePreset.Forward:
-      case PipelinePreset.ForwardPlus:
-        return BasicRenderPipeline.createForwardSteps(this);
-      case PipelinePreset.Deferred:
-      default:
-        return DeferredRenderPipeline.createDeferredSteps(this);
+    const source =
+      this._preset === PipelinePreset.Forward || this._preset === PipelinePreset.ForwardPlus
+        ? BasicRenderPipeline.createForwardSteps(this)
+        : DeferredRenderPipeline.createDeferredSteps(this);
+
+    const disabled = this.asset?.disabledSteps;
+    if (!disabled || disabled.length === 0) {
+      return source;
     }
+    return source.filter((step) => disabled.indexOf(step.name) < 0);
   }
 }

@@ -28,6 +28,15 @@ export class RenderPipelineAsset {
    */
   preset: PipelinePreset = PipelinePreset.Deferred;
 
+  /**
+   * Built-in steps to skip when the pipeline assembles its frame flow.
+   * @remarks
+   * Names are the ones in `steps`, e.g. `"OpaqueTextureCopy"` or `"PostProcess"`. A pipeline that
+   * does not own a step name ignores the entry, so the same asset can be shared between presets.
+   * Custom steps added through `insertStep` are not affected.
+   */
+  disabledSteps: string[] = [];
+
   /** Multi-sample anti-aliasing applied to the camera and to the internal color target. */
   msaaSamples: MSAASamples = MSAASamples.None;
 
