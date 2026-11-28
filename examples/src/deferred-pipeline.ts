@@ -236,9 +236,10 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   createLabel("TextPlain", new Vector3(0, 5.0, 4), false);
   createLabel("TextSDF", new Vector3(0, 3.4, 4), true);
 
-  // Pipeline switch: the setter destroys the old pipeline, so a new instance is required.
+  // Pipeline switch: the renderPipeline setter destroys the old pipeline, so a new instance is
+  // required. Which frame flow it installs comes from the preset, not from a different class.
   let deferredPipeline: ConfigurableRenderPipeline;
-  let deferredEnabled = true;
+  let currentPreset = PipelinePreset.Deferred;
   // Quality preset reused by both pipelines: MSAA, HDR, shadow distance and cascade count.
   let currentAsset = RenderPipelineAsset.medium();
   // Forward+ first version: per 16x16 tile light mask built on the CPU, read by the lighting pass.
@@ -246,27 +247,28 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   // 聚光灯阴影默认关闭：栅格化这条链路目前会让 WebGL 上下文丢失，修好之前保持关闭，
   // 勾选后可以复现问题。
   const spotShadowState = { enabled: false };
-  const applyPipeline = (deferred: boolean): void => {
-    deferredEnabled = deferred;
+  // 面板刷新钩子：通过控制台调 applyPipeline 时也要让下拉框显示当前路径
+  let syncGui: (() => void) | null = null;
+  const applyPipeline = (preset: PipelinePreset): void => {
+    currentPreset = preset;
     const asset = currentAsset;
-    if (deferred) {
-      deferredPipeline = new ConfigurableRenderPipeline(camera, asset, PipelinePreset.Deferred);
-      deferredPipeline.tileCullingEnabled = tileCullingState.enabled;
-      deferredPipeline.spotShadowsEnabled = spotShadowState.enabled;
-      camera.renderPipeline = deferredPipeline;
+    const pipeline = new ConfigurableRenderPipeline(camera, asset, preset);
+    pipeline.tileCullingEnabled = tileCullingState.enabled;
+    pipeline.spotShadowsEnabled = spotShadowState.enabled;
+    deferredPipeline = pipeline;
+    camera.renderPipeline = pipeline;
+    console.log("[pipeline] preset=" + preset + " steps=" + pipeline.steps.map((step) => step.name).join("|"));
+    if (preset === PipelinePreset.Deferred) {
       // Device capability gate: false means every frame is drawn forward while the pipeline stays
       // installed, which is the graceful fallback instead of a black screen.
-      console.log("[deferred-support]", deferredPipeline.isSupported);
-    } else {
-      // 前向不再是另一套类，只是同一个装配器换了 preset
-      deferredPipeline = new ConfigurableRenderPipeline(camera, asset, PipelinePreset.Forward);
-      camera.renderPipeline = deferredPipeline;
+      console.log("[deferred-support]", pipeline.isSupported);
     }
     console.log(
       "[asset] msaa=" + asset.msaaSamples + " hdr=" + asset.enableHDR + " shadowDistance=" + scene.shadowDistance + " cascades=" + scene.shadowCascades
     );
+    syncGui?.();
   };
-  applyPipeline(true);
+  applyPipeline(PipelinePreset.Deferred);
 
   // Global post-process stack: a scene-level `PostProcess` component drives the pipeline's
   // PostProcess step, so bloom and tonemapping run on the deferred lighting result (and on
@@ -280,19 +282,29 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   tonemapping.mode.value = TonemappingMode.ACES;
   camera.enablePostProcess = true;
 
-  const state = { deferred: true, shadows: scene.castShadows, pointLightDistance: point.distance };
+  const state = { pipeline: "Deferred", shadows: scene.castShadows, pointLightDistance: point.distance };
+  const presetByLabel: Record<string, PipelinePreset> = {
+    Forward: PipelinePreset.Forward,
+    "Forward+": PipelinePreset.ForwardPlus,
+    Deferred: PipelinePreset.Deferred
+  };
   const gui = new GUI({ width: 260 });
   gui
-    .add(state, "deferred")
-    .name("Deferred pipeline")
-    .onChange((value: boolean) => applyPipeline(value));
+    .add(state, "pipeline", ["Deferred", "Forward+", "Forward"])
+    .name("Rendering path")
+    .onChange((label: string) => applyPipeline(presetByLabel[label]));
+  const presetLabels: string[] = ["Forward", "Forward+", "Deferred"];
+  syncGui = (): void => {
+    state.pipeline = presetLabels[currentPreset];
+    gui.updateDisplay();
+  };
   const qualityState = { preset: "medium" };
   gui
     .add(qualityState, "preset", ["low", "medium", "high"])
     .name("Quality preset")
     .onChange((value: "low" | "medium" | "high") => {
       currentAsset = RenderPipelineAsset[value]();
-      applyPipeline(deferredEnabled);
+      applyPipeline(currentPreset);
       state.shadows = scene.castShadows;
     });
   gui
@@ -340,7 +352,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .name("Blinn sphere: forward only")
     .onChange((value: boolean) => {
       blinnMaterial.forwardOnly = value;
-      applyPipeline(deferredEnabled);
+      applyPipeline(currentPreset);
     });
   gui
     .add(state, "pointLightDistance", 4, 40, 0.5)
@@ -363,7 +375,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .add(tileCullingState, "enabled")
     .name("Forward+ tile culling")
     .onChange((value: boolean) => {
-      if (deferredEnabled) {
+      if (currentPreset !== PipelinePreset.Forward) {
         deferredPipeline.tileCullingEnabled = value;
       }
       setTimeout(() => {
@@ -378,8 +390,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .name("Spot shadows")
     .onChange((value: boolean) => {
       spot.shadowType = value ? ShadowType.SoftLow : ShadowType.None;
-      if (deferredEnabled) {
-        applyPipeline(true);
+      if (currentPreset !== PipelinePreset.Forward) {
+        applyPipeline(currentPreset);
       }
     });
   // Per-pixel culling test: with "Layer0 only" the point light must skip Sphere0 (Layer1)
@@ -440,6 +452,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
       // Offline: the demo still renders, the skin probe is just absent.
     });
 
-  // Debug handle: `__demo.applyPipeline(false)` switches back to forward for A/B screenshots.
+  // Debug handle: `__demo.applyPipeline(0)` switches the flow without touching the GUI.
+  // 0 = Forward, 1 = Forward+, 2 = Deferred, matching PipelinePreset.
   (window as any).__demo = { engine, scene, camera, direct, point, applyPipeline };
 });
