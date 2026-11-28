@@ -22,25 +22,42 @@ import { PipelinePreset } from "./enums/PipelinePreset";
  */
 export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
   private _preset: PipelinePreset;
+  /** 项目自己插入的步骤，切 preset 重建内置列表时要原样装回去 */
+  private _customSteps: PipelineStep[] = [];
 
   /**
    * Create a configurable render pipeline.
    * @param camera - Camera the pipeline is installed on
    * @param asset - Quality settings, defaults to a new asset
-   * @param preset - Initial frame flow, defaults to {@link PipelinePreset.Deferred}
+   * @param preset - Initial frame flow; when omitted, {@link RenderPipelineAsset.preset} is used
    */
-  constructor(camera: Camera, asset?: RenderPipelineAsset, preset: PipelinePreset = PipelinePreset.Deferred) {
+  constructor(camera: Camera, asset?: RenderPipelineAsset, preset?: PipelinePreset) {
     super(camera, asset);
     // 基类构造里已经按 undefined 的 preset 建过一次列表，这里按真实入参重建
-    this._preset = preset;
+    this._preset = preset ?? this.asset.preset ?? PipelinePreset.Deferred;
     this._steps = this._createSteps();
+  }
+
+  /**
+   * Swap the asset and let its {@link RenderPipelineAsset.preset} take over the frame flow.
+   */
+  override set asset(value: RenderPipelineAsset) {
+    super.asset = value;
+    if (value && value.preset !== this._preset) {
+      this.preset = value.preset;
+    }
+  }
+
+  override get asset(): RenderPipelineAsset {
+    return super.asset;
   }
 
   /**
    * Frame flow in use.
    * @remarks
-   * Assigning a different preset rebuilds the step list immediately; it does not recreate the
-   * pipeline, so passes, render targets and custom steps registered by the project are kept.
+   * Assigning a different preset rebuilds the built-in step list immediately and re-attaches the
+   * steps inserted by the project, so passes, render targets and custom steps are kept; the
+   * pipeline itself is not recreated.
    */
   get preset(): PipelinePreset {
     return this._preset;
@@ -52,6 +69,32 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
     }
     this._preset = value;
     this._steps = this._createSteps();
+    for (let i = 0, n = this._customSteps.length; i < n; ++i) {
+      this._steps.push(this._customSteps[i]);
+    }
+    this._sortSteps();
+  }
+
+  /**
+   * Insert a step and remember it, so a later preset switch can restore it.
+   * @param step - Step object; `order` decides where it runs
+   */
+  override insertStep(step: PipelineStep): void {
+    super.insertStep(step);
+    if (!this._customSteps.includes(step)) {
+      this._customSteps.push(step);
+    }
+  }
+
+  /**
+   * Remove a step and forget it, so a later preset switch does not bring it back.
+   * @param step - Step object or step name
+   * @returns `true` when a step was removed
+   */
+  override removeStep(step: PipelineStep | string): boolean {
+    const name = typeof step === "string" ? step : step.name;
+    this._customSteps = this._customSteps.filter((item) => item.name !== name);
+    return super.removeStep(step);
   }
 
   /**

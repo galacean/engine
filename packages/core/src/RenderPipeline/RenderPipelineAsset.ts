@@ -2,6 +2,7 @@ import { Camera } from "../Camera";
 import { Scene } from "../Scene";
 import { MSAASamples } from "../enums/MSAASamples";
 import { ShadowCascadesMode } from "../shadow/enum/ShadowCascadesMode";
+import { PipelinePreset } from "./enums/PipelinePreset";
 
 /**
  * Quality settings handed to a render pipeline, the counterpart of URP's pipeline asset.
@@ -11,11 +12,22 @@ import { ShadowCascadesMode } from "../shadow/enum/ShadowCascadesMode";
  * camera. Keeping the preset in one object means the same numbers can be reused across cameras and
  * swapped per quality level, instead of every call site setting the fields by hand.
  *
+ * {@link preset} is the one field that decides the frame flow rather than a number: a
+ * {@link ConfigurableRenderPipeline} installs the step list for it when the asset is assigned.
+ *
  * Values the current pipelines cannot honour yet are deliberately absent: render scale needs the
  * internal color target and the G-buffer to be allocated at the same reduced size, and the G-buffer
  * attachment formats are still fixed per pipeline (see `DeferredRenderPipeline`).
  */
 export class RenderPipelineAsset {
+  /**
+   * Frame flow this asset asks for.
+   * @remarks
+   * Only read by {@link ConfigurableRenderPipeline}; the two fixed pipelines ignore it and always
+   * install their own list.
+   */
+  preset: PipelinePreset = PipelinePreset.Deferred;
+
   /** Multi-sample anti-aliasing applied to the camera and to the internal color target. */
   msaaSamples: MSAASamples = MSAASamples.None;
 
