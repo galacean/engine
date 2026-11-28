@@ -54,8 +54,10 @@ void initBlinnPhongMaterial(vec2 uv, out vec4 ambient, out vec4 emission, out ve
 
 // Calculate Blinn-Phong lighting
 // shadowAttenuation: pre-computed shadow factor (1.0 = no shadow)
+// lightTileUV: 视口内归一化坐标（0 到 1，原点左下），只有开图块剔除时才被用到，
+// 由调用方从裁剪空间坐标反算后传进来，函数内部不碰 gl_FragCoord。
 void calculateBlinnPhongLighting(
-    vec3 N, vec3 V, vec3 worldPos,
+    vec3 N, vec3 V, vec3 worldPos, vec2 lightTileUV,
     float shadowAttenuation,
     inout vec4 diffuse, inout vec4 specular
 ) {
@@ -87,7 +89,12 @@ void calculateBlinnPhongLighting(
     #ifdef SCENE_POINT_LIGHT_COUNT
         PointLight pointLight;
         for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
-            if (!isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i])) {
+            // 图块剔除与图层剔除合成一个条件，与 PBR 前向一致。
+            bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i]);
+            #ifdef SCENE_LIGHT_TILE_CULLING
+                pointLightVisible = pointLightVisible && isLightInTileForward(lightTileUV, i);
+            #endif
+            if (pointLightVisible) {
                 pointLight.color = scene_PointLightColor[i];
                 pointLight.position = scene_PointLightPosition[i];
                 pointLight.distance = scene_PointLightDistance[i];
@@ -110,7 +117,16 @@ void calculateBlinnPhongLighting(
     #ifdef SCENE_SPOT_LIGHT_COUNT
         SpotLight spotLight;
         for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
-            if (!isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i])) {
+            // 掩码序号先点光后聚光，聚光整体后移 SCENE_POINT_LIGHT_COUNT 位。
+            bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i]);
+            #ifdef SCENE_LIGHT_TILE_CULLING
+                #ifdef SCENE_POINT_LIGHT_COUNT
+                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, SCENE_POINT_LIGHT_COUNT + i);
+                #else
+                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, i);
+                #endif
+            #endif
+            if (spotLightVisible) {
                 spotLight.color = scene_SpotLightColor[i];
                 spotLight.position = scene_SpotLightPosition[i];
                 spotLight.direction = scene_SpotLightDirection[i];

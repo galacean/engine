@@ -43,6 +43,9 @@ struct Varyings {
     #if defined(NEED_CALCULATE_SHADOWS) && (SCENE_SHADOW_CASCADED_COUNT == 1)
         vec3 v_shadowCoord;
     #endif
+
+    // 图块灯剔除要从裁剪空间坐标反算视口位置，所以和 PBR 一样把裁剪坐标带进 fragment。
+    vec4 positionCS;
 };
 
 
@@ -114,6 +117,7 @@ Varyings BlinnPhongVertex(Attributes attr) {
 
     // Clip position
     gl_Position = renderer_MVPMat * position;
+    v.positionCS = gl_Position;
 
     // Shadow
     #if defined(NEED_CALCULATE_SHADOWS) && (SCENE_SHADOW_CASCADED_COUNT == 1)
@@ -171,7 +175,12 @@ void BlinnPhongFragment(Varyings v) {
     #endif
 
     // Lighting
-    calculateBlinnPhongLighting(N, V, v.v_pos, shadowAttenuation, diffuse, specular);
+    #ifdef SCENE_LIGHT_TILE_CULLING
+        vec2 lightTileUV = v.positionCS.xy / v.positionCS.w * 0.5 + 0.5;
+    #else
+        vec2 lightTileUV = vec2(0.0);
+    #endif
+    calculateBlinnPhongLighting(N, V, v.v_pos, lightTileUV, shadowAttenuation, diffuse, specular);
 
     // Alpha cutoff
     #ifdef MATERIAL_IS_ALPHA_CUTOFF
