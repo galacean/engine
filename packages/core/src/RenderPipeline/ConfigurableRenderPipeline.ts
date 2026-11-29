@@ -19,9 +19,9 @@ import { RenderContext } from "./RenderContext";
  * Custom steps still go through {@link BasicRenderPipeline.insertStep}, so a project adds its own
  * work the same way regardless of the preset in use.
  *
- * Limits of this first version: `ForwardPlus` installs the forward list for now (the tiled light
- * culling lives inside the deferred lighting pass), and step parameters are still pipeline fields
- * rather than per-step data.
+ * Limits of this first version: `ForwardPlus` installs the forward list plus a
+ * `ForwardPlusLightTiles` step that rebuilds the per-tile light data right before the opaque queue,
+ * and step parameters live on the step itself (`PipelineStep.params`) instead of on pipeline fields.
  */
 export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
   /** 前向图块剔除的编译宏，开在相机级 shaderData 上 */

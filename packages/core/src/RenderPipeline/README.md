@@ -1,0 +1,106 @@
+# 可配置渲染管线（自研 URP 等价物）
+
+这个目录下的一套管线不是复刻 Unity URP，而是**参照 URP 结构做的自研通用管线**：一条管线、内置步骤可插拔、参数挂在步骤上。目标是同一个引擎里所有 3D 场景共用一套流程，靠 preset 和步骤开关适配不同画质档位。
+
+## 三个入口类
+
+| 类 | 职责 |
+| --- | --- |
+| `BasicRenderPipeline` | 前向流程，所有内置步骤在这里定义（`createForwardSteps`） |
+| `DeferredRenderPipeline` | 延迟流程，在前向列表基础上换成 G-buffer + 光照 + 前向补画（`createDeferredSteps`） |
+| `ConfigurableRenderPipeline` | 只负责「按 preset 选步骤列表」，本身不含渲染逻辑 |
+
+`PipelinePreset` 三个取值：`Forward = 0`、`ForwardPlus = 1`、`Deferred = 2`。`RenderPipelineAsset.preset` 决定装配哪一套，`asset.disabledSteps` 按步骤名剔除内置步骤。
+
+## 三套流程的步骤表
+
+前向（`Forward`，7 步）：
+
+| 步骤 | order | 作用 |
+| --- | --- | --- |
+| `SetupTarget` | 21 | 选定颜色目标、清屏、复位模板 |
+| `OpaqueQueue` | 30 | 不透明 + AlphaTest 队列 |
+| `Background` | 35 | 天空盒 / 背景纹理 |
+| `OpaqueTextureCopy` | 40 | 不透明纹理拷贝 |
+| `TransparentQueue` | 60 | 半透明队列（固定走 `Forward` stage） |
+| `PostProcess` | 80 | 后处理 |
+| `FinalBlit` | 90 | 终态 blit（sRGB / FXAA） |
+
+延迟（`Deferred`，11 步）= 前向去掉 `OpaqueQueue`，插入：
+
+| 步骤 | order | 作用 |
+| --- | --- | --- |
+| `SpotShadowCaster` | 5 | 聚光灯阴影图，默认关闭 |
+| `GBuffer` | 30 | 写 G-buffer；无 GBuffer pass 的材质在这里被排除 |
+| `GBufferDepthOnly` | 32 | 把不透明深度补进颜色目标，供天空 / 半透明 / 软粒子做深度测试 |
+| `DeferredLighting` | 38 | 全屏光照，`params.tileSize` 控制图块 |
+| `ForwardOnly` | 39 | 补画进不了 G-buffer 的材质 |
+
+Forward+（`ForwardPlus`，8 步）= 前向 + 一步：
+
+| 步骤 | order | 作用 |
+| --- | --- | --- |
+| `ForwardPlusLightTiles` | 29 | 每帧重建逐图块灯掩码、绑 uniform、在相机级 `shaderData` 上开关 `SCENE_LIGHT_TILE_CULLING` |
+
+`PipelinePassOrder` 是同一条步骤排序轴，自定义步骤选一个槽位就能插到对应阶段前后。
+
+## 步骤接口
+
+```ts
+interface PipelineStep {
+  name: string;
+  order: number;
+  enabled: boolean;
+  params?: Record<string, unknown>;
+  run(context: RenderContext, frame: RenderFrameContext): void;
+}
+```
+
+- 运行时改参数：`pipeline.getStep("DeferredLighting")!.params!.tileSize = 32`，下一帧生效。
+- 加步骤：`pipeline.insertStep(step)`，切 preset 时会自动装回去。
+- 删步骤：`pipeline.removeStep(name)`，或通过 `asset.disabledSteps` 在装配时过滤。
+- 切 preset：`pipeline.preset = PipelinePreset.ForwardPlus`，重建内置列表并重新挂上自定义步骤，不重建管线对象。
+
+## 材质契约
+
+这些约定是延迟路径能不能「不丢东西」的前提，改动时不要破坏：
+
+1. **能否进 G-buffer 按 pass 判定**，不是只看 `Material.forwardOnly`。材质首个子着色器里有 `pipelineStage = GBuffer` 的 pass 才进 G-buffer；没有的自定义 shader 自动当作前向材质，由 `ForwardOnly` 步骤补画。`forwardOnly = true` 仍然强制走前向。
+2. **透明固定前向**。粒子、Spine、半透明面板只要 `Forward` pass，永远不需要 GBuffer pass。
+3. **被排除的材质不会消失**。被排除出 G-buffer 的材质仍会写深度、仍被灯光照亮，因为它们走的是前向补画，而不是被跳过。
+4. **过滤不能提前 continue**。过滤只影响 draw call 提交，不能提前跳过变换刷新，否则被过滤的材质会画在原点（`RenderQueue.render` 里有注释约束）。
+
+G-buffer 当前是 5 张附件：`albedo + AO`、`法线(八面体) + 粗糙度 + 金属度`、`emissive + coverage`、`世界坐标`、`渲染层掩码`。
+
+## Forward+ 灯剔除
+
+CPU 侧把点光、聚光的包围球投影成屏幕矩形，打 16×16 图块：
+
+- **位掩码**：一张 `R8G8B8A8`，一图块一纹素，四通道各 8 位，最多表达 32 盏灯（`LightTileCulling.MAX_LIGHTS`）。shader 里 `isLightInTileForward` 查位决定这盏灯是否参与本像素。
+- **灯索引列表**（数据层已就绪，shader 尚未消费）：一个图块占 16 个连续纹素（`R8`，值 = 灯序号 + 1，0 为空槽），配一张 `R8` 计数纹理。槽位不够的图块记为溢出、回退位掩码。
+- **超容量**：灯数超过 32 时只对灯序列前 32 盏做剔除，其余灯视为覆盖所有图块，画面不退步（`stats.partial`）。
+
+统计可从 `camera.renderPipeline._tileCulling.stats` 读：`tiles`、`lights`、`culledLights`、`bits`、`averageLightsPerTile`、`maxLightsPerTile`、`overflowTiles`。
+
+## 已知限制
+
+- **灯数仍在编译期宏里**（`SCENE_POINT_LIGHT_COUNT`），灯数变化会触发材质重编译。真 clustered forward 需要先把灯数从宏里解脱出来，再让 shader 只遍历图块索引列表。
+- **G-buffer 附件格式固定**，`renderScale` 未实现：内部颜色目标与 G-buffer 必须同尺寸分配。
+- **聚光灯阴影默认关闭**：开启后主相机只剩背景，根因未定位，`DeferredRenderPipeline.spotShadowsEnabled = false` 冻结中。
+- **后处理首帧偶发全黑**：怀疑首帧与 `PostProcessManager` 内部 RT 分配时序有关，未定位。
+- **性能未测**：SwiftShader 上测不出有意义的数字，需要在真机 GPU 上按 `P3-13`（合批 / per-material CBUFFER）一起评估。
+- **明确不做**：Shader Graph、Decal、2D Renderer、XR 多视图、RenderGraph 资源别名、跨引擎通用。
+
+## 验证方式
+
+demo 在 `examples/src/deferred-pipeline.ts`，控制面板可切 `Rendering path`（Deferred / Forward+ / Forward）与 `Tile size`。运行时调试句柄：
+
+```ts
+__demo.applyPipeline(0 | 1 | 2);       // Forward / Forward+ / Deferred
+__demo.camera.renderPipeline.preset;
+__demo.camera.renderPipeline.steps;
+__demo.camera.renderPipeline._tileCulling.stats;
+__demo.materials.box.shader.subShaders[0].passes;   // 造缺 GBuffer pass 的材质
+```
+
+命令行验证走无头 Chrome + CDP（`--headless=new --remote-debugging-port=9333 --use-angle=swiftshader`），用 `Runtime.evaluate` 读状态、`Page.captureScreenshot` 存图，再用 `System.Drawing` 做像素均值 / 差分。注意页面加载后要轮询 `!!globalThis.__demo`，固定等待会读到未初始化状态。
