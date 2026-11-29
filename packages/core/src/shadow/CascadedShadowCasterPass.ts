@@ -4,7 +4,7 @@ import { PipelinePass } from "../RenderPipeline/PipelinePass";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "../RenderPipeline/RenderContext";
 import { RenderQueue } from "../RenderPipeline/RenderQueue";
-import { PipelineStage } from "../RenderPipeline/index";
+import { PipelineStage } from "../RenderPipeline/enums/PipelineStage";
 import { GLCapabilityType } from "../base/Constant";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DirectLight } from "../lighting";
@@ -394,3 +394,4 @@ export class CascadedShadowCasterPass extends PipelinePass {
     context.applyVirtualCamera(virtualCamera, true);
   }
 }
+

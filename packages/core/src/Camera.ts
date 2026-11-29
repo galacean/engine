@@ -4,7 +4,7 @@ import { Component } from "./Component";
 import { DependentMode, dependentComponents } from "./ComponentsDependencies";
 import { Entity } from "./Entity";
 import { Layer } from "./Layer";
-import { BasicRenderPipeline } from "./RenderPipeline/BasicRenderPipeline";
+import { ForwardRenderPipeline } from "./RenderPipeline/ForwardRenderPipeline";
 import type { IRenderPipeline } from "./RenderPipeline/IRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
@@ -452,7 +452,7 @@ export class Camera extends Component {
     this._isViewMatrixDirty = entity.registerWorldChangeFlag();
     this._isInvViewProjDirty = entity.registerWorldChangeFlag();
     this._frustumChangeFlag = entity.registerWorldChangeFlag();
-    this._renderPipeline = new BasicRenderPipeline(this);
+    this._renderPipeline = new ForwardRenderPipeline(this);
     this._addResourceReferCount(this.shaderData, 1);
     this._updatePixelViewport();
 
@@ -463,7 +463,7 @@ export class Camera extends Component {
   }
 
   /**
-   * 当前相机使用的渲染管线，默认是 BasicRenderPipeline。
+   * 当前相机使用的渲染管线，默认是 ForwardRenderPipeline（前向）。
    * @remarks
    * 参考 Unity SRP（Scriptable Render Pipeline）：整条管线可替换，剔除、排序、pass 顺序、
    * 后处理怎么串都由管线自己决定，相机只提供视图/投影矩阵与目标 RT。
@@ -481,7 +481,7 @@ export class Camera extends Component {
       return;
     }
     if (!pipeline) {
-      Logger.error("Camera.renderPipeline must not be null, use BasicRenderPipeline for default behaviour.");
+      Logger.error("Camera.renderPipeline must not be null, use ForwardRenderPipeline for default behaviour.");
       return;
     }
     this._renderPipeline?.destroy();
@@ -979,3 +979,5 @@ export class Camera extends Component {
     this._updateFlagManager?.dispatch(flag);
   }
 }
+
+

@@ -14,7 +14,7 @@ import {
   TextureFormat,
   TextureWrapMode
 } from "../texture";
-import { BasicRenderPipeline } from "./BasicRenderPipeline";
+import { ForwardRenderPipeline } from "./ForwardRenderPipeline";
 import { Blitter } from "./Blitter";
 import { LightTileCulling } from "./LightTileCulling";
 import { PipelineStep } from "./PipelineStep";
@@ -45,7 +45,7 @@ import { SpotShadowCasterPass } from "../shadow/SpotShadowCasterPass";
  * - Direct, point and spot lights, specular IBL and shadow maps are all evaluated in the lighting
  *   pass; only spot-light shadows stay on the forward path.
  */
-export class DeferredRenderPipeline extends BasicRenderPipeline {
+export class DeferredRenderPipeline extends ForwardRenderPipeline {
   private static readonly _lightingShaderName = "Pipeline/DeferredLighting";
   private static readonly _gBufferFormats: TextureFormat[] = [
     TextureFormat.R8G8B8A8, // albedo.rgb + ambient occlusion
@@ -174,12 +174,12 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
   /**
    * 构建延迟帧流程的步骤列表：前向那套去掉不透明队列，再补 G-buffer、深度补齐、全屏光照与前向补画。
    * @remarks
-   * 与 {@link BasicRenderPipeline.createForwardSteps} 对称，做成静态工厂，装配器按 preset 直接取，
+   * 与 {@link ForwardRenderPipeline.createForwardSteps} 对称，做成静态工厂，装配器按 preset 直接取，
    * 不必通过 `super._createSteps()` 拿一份只能靠继承改写的列表。
    * @param pipeline - 步骤要操作的延迟管线实例
    */
   protected static createDeferredSteps(pipeline: DeferredRenderPipeline): PipelineStep[] {
-    const steps = BasicRenderPipeline.createForwardSteps(pipeline).filter((step) => step.name !== "OpaqueQueue");
+    const steps = ForwardRenderPipeline.createForwardSteps(pipeline).filter((step) => step.name !== "OpaqueQueue");
 
     steps.push(
       {
@@ -526,3 +526,4 @@ export class DeferredRenderPipeline extends BasicRenderPipeline {
     return material;
   }
 }
+

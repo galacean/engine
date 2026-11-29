@@ -1,5 +1,5 @@
 import { Camera } from "../Camera";
-import { BasicRenderPipeline } from "./BasicRenderPipeline";
+import { ForwardRenderPipeline } from "./ForwardRenderPipeline";
 import { DeferredRenderPipeline } from "./DeferredRenderPipeline";
 import { LightTileCulling } from "./LightTileCulling";
 import { PipelineStep } from "./PipelineStep";
@@ -16,7 +16,7 @@ import { RenderContext } from "./RenderContext";
  * Swapping `preset` at runtime rebuilds the step list and takes effect on the next frame, which is
  * what makes a camera able to switch between forward and deferred without recreating the pipeline.
  *
- * Custom steps still go through {@link BasicRenderPipeline.insertStep}, so a project adds its own
+ * Custom steps still go through {@link ForwardRenderPipeline.insertStep}, so a project adds its own
  * work the same way regardless of the preset in use.
  *
  * Limits of this first version: `ForwardPlus` installs the forward list plus a
@@ -132,7 +132,7 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
   protected override _createSteps(): PipelineStep[] {
     const source =
       this._preset === PipelinePreset.Forward
-        ? BasicRenderPipeline.createForwardSteps(this)
+        ? ForwardRenderPipeline.createForwardSteps(this)
         : this._preset === PipelinePreset.ForwardPlus
           ? ConfigurableRenderPipeline._createForwardPlusSteps(this)
           : DeferredRenderPipeline.createDeferredSteps(this);
@@ -152,7 +152,7 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
    * 灯数超掩码容量时 `_updateTileCulling` 会关掉宏，退回全灯循环，画面不变。
    */
   private static _createForwardPlusSteps(pipeline: ConfigurableRenderPipeline): PipelineStep[] {
-    const steps = BasicRenderPipeline.createForwardSteps(pipeline);
+    const steps = ForwardRenderPipeline.createForwardSteps(pipeline);
     steps.push({
       name: "ForwardPlusLightTiles",
       // 必须排在不透明队列之前，保证材质编译前宏已经打开
@@ -169,3 +169,4 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
     return steps;
   }
 }
+

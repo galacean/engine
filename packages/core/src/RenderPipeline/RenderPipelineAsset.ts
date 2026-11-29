@@ -8,7 +8,7 @@ import { PipelinePreset } from "./enums/PipelinePreset";
  * Quality settings handed to a render pipeline, the counterpart of URP's pipeline asset.
  * @remarks
  * The asset is plain data: a pipeline reads it once when it is installed (and again whenever
- * {@link BasicRenderPipeline.asset} is reassigned), then writes the values into the scene and the
+ * {@link BaseRenderPipeline.asset} is reassigned), then writes the values into the scene and the
  * camera. Keeping the preset in one object means the same numbers can be reused across cameras and
  * swapped per quality level, instead of every call site setting the fields by hand.
  *
@@ -101,3 +101,4 @@ export class RenderPipelineAsset {
     return asset;
   }
 }
+

@@ -11,7 +11,7 @@ import type { PipelinePassOrder } from "./enums/PipelinePassOrder";
  * @remarks
  * 相机只负责提供视图/投影矩阵与目标 RT，「一帧怎么剔除、怎么排序、按什么顺序走哪些 pass、
  * 后处理怎么串」全部由管线决定，所以整条管线可以被替换。
- * 最小可用做法是继承 BasicRenderPipeline 再覆写 render：
+ * 最小可用做法是继承 ForwardRenderPipeline 再覆写 render：
  * 基类的 _prepareRender 已开放为 protected，可先复用它的剔除与 renderer 准备，
  * 再用自定义的 pass 顺序绘制 _cullingResults 中已经排好序的三个队列。
  * 管线申请的彩色/深度 RT 由管线自己负责，destroy 时必须归还 engine._renderTargetPool。
@@ -40,14 +40,14 @@ export interface IRenderPipeline {
   render(context: RenderContext, cubeFace?: TextureCubeFace, mipLevel?: number, ignoreClear?: CameraClearFlags): void;
 
   /**
-   * 注册自定义 pass（可选能力，BasicRenderPipeline 提供）。
+   * 注册自定义 pass（可选能力，ForwardRenderPipeline 提供）。
    * @param pass - 自定义 pass 实例
    * @param order - 插入槽位，见 {@link PipelinePassOrder}
    */
   registerPass?(pass: PipelinePass, order: PipelinePassOrder | number): void;
 
   /**
-   * 注销自定义 pass（可选能力，BasicRenderPipeline 提供）。
+   * 注销自定义 pass（可选能力，ForwardRenderPipeline 提供）。
    * @param pass - 要移除的 pass 实例
    * @returns 是否找到并移除
    */
@@ -58,3 +58,4 @@ export interface IRenderPipeline {
    */
   destroy(): void;
 }
+

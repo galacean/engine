@@ -3,7 +3,7 @@ import { Camera } from "../Camera";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "../RenderPipeline/RenderContext";
 import { RenderQueue } from "../RenderPipeline/RenderQueue";
-import { PipelineStage } from "../RenderPipeline/index";
+import { PipelineStage } from "../RenderPipeline/enums/PipelineStage";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { SpotLight } from "../lighting/SpotLight";
 import { ShaderProperty } from "../shader";
@@ -242,3 +242,4 @@ export class SpotShadowCasterPass {
     this._lightIndex = -1;
   }
 }
+
