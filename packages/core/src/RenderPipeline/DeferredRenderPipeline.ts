@@ -17,6 +17,7 @@ import {
 import { ForwardRenderPipeline } from "./ForwardRenderPipeline";
 import { Blitter } from "./Blitter";
 import { LightTileCulling } from "./LightTileCulling";
+import { TileCullingState } from "./TileCullingState";
 import { PipelineStep } from "./PipelineStep";
 import { PipelineUtils } from "./PipelineUtils";
 import { RenderContext } from "./RenderContext";
@@ -65,9 +66,6 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
 
   private static readonly _clearColor = new Color(0, 0, 0, 0);
 
-  private static readonly _tileMaskProperty = ShaderProperty.getByName("scene_LightTileMask");
-  private static readonly _tileParamsProperty = ShaderProperty.getByName("scene_LightTileParams");
-  private static readonly _tileOriginProperty = ShaderProperty.getByName("scene_LightTileOrigin");
   private static readonly _spotShadowMapProperty = ShaderProperty.getByName("scene_SpotShadowMap");
 
   private static readonly _keepDeferred = (material: Material): boolean =>
@@ -103,7 +101,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
   private _lightingShaderMissing = false;
   private _supportChecked = false;
   private _supported = false;
-  protected _tileCulling: LightTileCulling;
+  protected _tileCulling: TileCullingState;
   protected _spotShadowCaster: SpotShadowCasterPass;
 
   /**
@@ -112,7 +110,13 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
    * 关闭后光照 pass 与开启前完全一致，用于 A/B 对比与性能基准；设备或灯数不满足条件时
    * 也会自动关闭，不会改变画面。
    */
-  tileCullingEnabled = true;
+  get tileCullingEnabled(): boolean {
+    return this._tileCulling.enabled;
+  }
+
+  set tileCullingEnabled(value: boolean) {
+    this._tileCulling.enabled = value;
+  }
 
   /**
    * 是否给聚光灯投阴影。
@@ -126,7 +130,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
   constructor(camera: Camera, asset?: RenderPipelineAsset) {
     super(camera, asset);
     this._engine = camera.engine;
-    this._tileCulling = new LightTileCulling(camera.engine);
+    this._tileCulling = new TileCullingState(camera.engine);
     const supportDepthTexture = camera.engine._hardwareRenderer.canIUse(GLCapabilityType.depthTexture);
     this._spotShadowCaster = new SpotShadowCasterPass(supportDepthTexture);
   }
@@ -134,7 +138,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
   /**
    * 逐图块灯光剔除的统计数据，包含图块总数、参与分块的灯数与每图块平均灯数。
    */
-  get tileCullingStats(): LightTileCulling["stats"] {
+  get tileCullingStats(): TileCullingState["stats"] {
     return this._tileCulling.stats;
   }
 
@@ -398,26 +402,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
    * @returns 本帧是否启用图块剔除
    */
   protected _updateTileCulling(camera: Camera, macroTarget: ShaderData, tileSize: number): boolean {
-    const lightManager = camera.scene!._lightManager;
-    if (
-      !(
-        this.tileCullingEnabled &&
-        this._tileCulling.update(camera, lightManager._pointLights, lightManager._spotLights, tileSize)
-      )
-    ) {
-      // 没有点光/聚光：关掉宏回到全灯循环，画面与不剔除时一致。
-      macroTarget.disableMacro("SCENE_LIGHT_TILE_CULLING");
-      return false;
-    }
-
-    const culling = this._tileCulling;
-    // 掩码的三个 uniform 走 scene 组：变量名是 scene_ 前缀，上传时与 SCENE_LIGHT_* 等场景数据同一块。
-    const sceneShaderData = camera.scene!.shaderData;
-    sceneShaderData.setTexture(DeferredRenderPipeline._tileMaskProperty, <Texture2D>culling.texture);
-    sceneShaderData.setVector4(DeferredRenderPipeline._tileParamsProperty, culling.tileParams);
-    sceneShaderData.setVector2(DeferredRenderPipeline._tileOriginProperty, culling.tileOrigin);
-    macroTarget.enableMacro("SCENE_LIGHT_TILE_CULLING");
-    return true;
+    return this._tileCulling.update(camera, macroTarget, tileSize);
   }
 
   protected _renderDeferredLighting(
@@ -526,4 +511,5 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
     return material;
   }
 }
+
 

@@ -1,5 +1,6 @@
 export { BaseRenderPipeline, RenderQueueFlags } from "./BaseRenderPipeline";
 export { ForwardRenderPipeline } from "./ForwardRenderPipeline";
+export { ForwardPlusRenderPipeline } from "./ForwardPlusRenderPipeline";
 /** @deprecated 旧名，等同于 {@link ForwardRenderPipeline} */
 export { BasicRenderPipeline } from "./BasicRenderPipeline";
 export { DeferredRenderPipeline } from "./DeferredRenderPipeline";

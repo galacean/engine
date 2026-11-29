@@ -1,12 +1,12 @@
 import { Camera } from "../Camera";
 import { ForwardRenderPipeline } from "./ForwardRenderPipeline";
 import { DeferredRenderPipeline } from "./DeferredRenderPipeline";
-import { LightTileCulling } from "./LightTileCulling";
+import { ForwardPlusRenderPipeline } from "./ForwardPlusRenderPipeline";
 import { PipelineStep } from "./PipelineStep";
 import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelinePreset } from "./enums/PipelinePreset";
-import { PipelinePassOrder } from "./enums/PipelinePassOrder";
-import { RenderContext } from "./RenderContext";
+
+
 
 /**
  * Render pipeline whose frame flow is selected by a preset instead of by class inheritance.
@@ -134,7 +134,9 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
       this._preset === PipelinePreset.Forward
         ? ForwardRenderPipeline.createForwardSteps(this)
         : this._preset === PipelinePreset.ForwardPlus
-          ? ConfigurableRenderPipeline._createForwardPlusSteps(this)
+          ? ForwardPlusRenderPipeline.createForwardPlusSteps(this, (context, tileSize) => {
+              this._updateTileCulling(context.camera, context.camera.shaderData, tileSize);
+            })
           : DeferredRenderPipeline.createDeferredSteps(this);
 
     const disabled = this.asset?.disabledSteps;
@@ -142,31 +144,6 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
       return source;
     }
     return source.filter((step) => disabled.indexOf(step.name) < 0);
-  }
-
-  /**
-   * 前向列表 + 一步图块灯剔除。
-   * @remarks
-   * 步骤只负责每帧重建掩码、绑 uniform、开关相机级宏；真正的「这盏灯是否覆盖本像素」
-   * 判断在 `LightDirectPBR.glsl` 的灯循环里（`SCENE_LIGHT_TILE_CULLING` 变体）。
-   * 灯数超掩码容量时 `_updateTileCulling` 会关掉宏，退回全灯循环，画面不变。
-   */
-  private static _createForwardPlusSteps(pipeline: ConfigurableRenderPipeline): PipelineStep[] {
-    const steps = ForwardRenderPipeline.createForwardSteps(pipeline);
-    steps.push({
-      name: "ForwardPlusLightTiles",
-      // 必须排在不透明队列之前，保证材质编译前宏已经打开
-      order: PipelinePassOrder.Opaque - 1,
-      enabled: true,
-      // 图块尺寸挂在步骤参数上，外部按步骤名改即可
-      params: { tileSize: LightTileCulling.TILE_SIZE },
-      run: (context: RenderContext) => {
-        const step = pipeline.getStep("ForwardPlusLightTiles")!;
-        const tileSize = (step.params!.tileSize as number) ?? LightTileCulling.TILE_SIZE;
-        pipeline._updateTileCulling(context.camera, context.camera.shaderData, tileSize);
-      }
-    });
-    return steps;
   }
 }
 
