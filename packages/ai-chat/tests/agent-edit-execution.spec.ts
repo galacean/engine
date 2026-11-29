@@ -659,7 +659,10 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     ["parameter property", "class A { constructor(public x: number) {} }\nreturn new A(1).x;"],
     ["decorator", "function dec(target: unknown) {}\n@dec\nclass A {}\nreturn new A();"],
     ["angle-bracket assertion", "const x: unknown = 1;\nreturn <number>\n  x;"],
-    ["auto-accessor", "class A { accessor x: number = 1; }\nreturn new A().x;"]
+    ["auto-accessor", "class A { accessor x: number = 1; }\nreturn new A().x;"],
+    ["multiline generic arrow after return", "function make() {\n  return <\n    T,\n  >(x: T) => x;\n}\nreturn typeof make();"],
+    ["multiline async generic arrow", "const f = async <\n  T,\n>(x: T) => x;\nreturn await f(1);"],
+    ["multiline arrow return type before =>", "const f = (x: number):\n  number => x;\nreturn f(1);"]
   ])("rejects non-erasable TypeScript syntax (%s) with SCRIPT_UNSUPPORTED", (_label, source) => {
     const compiled = checker.compile(source, []);
     expect(compiled.error).toMatchObject({
@@ -668,5 +671,84 @@ describe("erasable TypeScript checking, stripping and execution", () => {
       location: { source: "execute.code", line: expect.any(Number) }
     });
     expect(compiled.executableSource).toBeUndefined();
+  });
+
+  it("executes single-line generic and typed-return arrows with exact runtime return values", async () => {
+    const genericArrow = await executeAgentEdit(
+      new JavaScriptAgentScriptRuntime(),
+      compileAdapter,
+      {
+        id: "ts-arrow-single",
+        source: "function make() {\n  return <T,>(x: T) => x;\n}\nreturn typeof make();",
+        signal: new AbortController().signal,
+        maxToolCalls: 10,
+        timeoutMs: 2_000,
+        toolBindings: []
+      },
+      []
+    );
+    expect(genericArrow).toMatchObject({ ok: true, output: "function", receipt: { status: "completed" } });
+
+    const returnTypedArrow = await executeAgentEdit(
+      new JavaScriptAgentScriptRuntime(),
+      compileAdapter,
+      {
+        id: "ts-arrow-ret",
+        source: "const f = (x: number): number => x + 1;\nreturn f(4);",
+        signal: new AbortController().signal,
+        maxToolCalls: 10,
+        timeoutMs: 2_000,
+        toolBindings: []
+      },
+      []
+    );
+    expect(returnTypedArrow).toMatchObject({ ok: true, output: 5, receipt: { status: "completed" } });
+  });
+
+  it("preserves legacy JS semantics, expando objects, recursive helpers, and JSDoc @type checks", async () => {
+    const runJs = (id: string, source: string) =>
+      executeAgentEdit(
+        new JavaScriptAgentScriptRuntime(),
+        compileAdapter,
+        {
+          id,
+          source,
+          signal: new AbortController().signal,
+          maxToolCalls: 10,
+          timeoutMs: 2_000,
+          toolBindings: []
+        },
+        []
+      );
+
+    // Ambiguous `< ... >` stays relational comparison in JS-first mode, returning false (not [0]).
+    expect(await runJs("js-ambiguous", "function cmp(c) {\n  return Array.of < Object > (c);\n}\nreturn cmp(0);")).toMatchObject({
+      ok: true,
+      output: false,
+      receipt: { status: "completed" }
+    });
+
+    // Plain JS expando object property assignment stays valid under checkJs.
+    expect(await runJs("js-expando", "const r = {}; r.count = 1; return r.count;")).toMatchObject({
+      ok: true,
+      output: 1,
+      receipt: { status: "completed" }
+    });
+
+    // Recursive untyped JS function keeps base noImplicitAny=false behavior (no TS7023).
+    expect(
+      await runJs("js-recursive", "function count(n) { return n ? 1 + count(n - 1) : 0; }\nreturn count(3);")
+    ).toMatchObject({
+      ok: true,
+      output: 3,
+      receipt: { status: "completed" }
+    });
+
+    // JSDoc @type annotations remain enforced in JS mode.
+    expect(await runJs("js-jsdoc", '/** @type {number} */\nconst count = "one"; return count;')).toMatchObject({
+      ok: false,
+      error: { code: "SCRIPT_CHECK_FAILED", message: expect.stringContaining("TS2322") },
+      receipt: { status: "rejected" }
+    });
   });
 });

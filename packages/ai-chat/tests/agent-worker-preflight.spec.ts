@@ -146,6 +146,20 @@ it("returns executableSource from checkAndCompile and catches unknown tools in T
     expect(
       tsChecker.preflight("const count: number = 1;\nawait tools.time.update({ count } as const);", ["time.update"])
     ).toBeUndefined();
+    for (const wrapped of [
+      "await (tools.time).update({});",
+      "await tools.time!.update({});",
+      "await (tools.time as typeof tools.time).update({});",
+      "await (tools.time satisfies typeof tools.time).update({});"
+    ]) {
+      expect(tsChecker.preflight(wrapped, ["time.update"]), wrapped).toBeUndefined();
+      const bad = wrapped.replace(".update(", ".missing(");
+      expect(tsChecker.preflight(bad, ["time.update"]), bad).toMatchObject({
+        code: "UNKNOWN_TOOL",
+        tool: "time.missing",
+        phase: "parse"
+      });
+    }
   } finally {
     tsChecker.dispose();
   }

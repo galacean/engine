@@ -2031,7 +2031,9 @@ export async function createHeadlessSeedWorldFixture(options: {
     getConfiguration: () => currentConfig,
     scriptRuntime: new JavaScriptAgentScriptRuntime(),
     scriptChecker: {
+      preflight: async (source, toolNames) => checker.preflight(source, toolNames),
       check: async (source, declarations) => checker.check(source, declarations),
+      checkAndCompile: async (source, declarations) => checker.compile(source, declarations),
       dispose: () => checker.dispose()
     },
     maxToolCallsPerScript: 128,

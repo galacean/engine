@@ -24,7 +24,8 @@ const systems = [
 const native = withNativeEditingKnowledge({ catalog: "", entries: [], modules: [] }).modules;
 // The original failed example, including its explicit union annotation.
 const loop = `
-const types: ("MasonrySystem" | "PlannedMasonrySystem" | "FarmingSystem")[] = ["MasonrySystem", "PlannedMasonrySystem", "FarmingSystem"];
+/** @type {("MasonrySystem" | "PlannedMasonrySystem" | "FarmingSystem")[]} */
+const types = ["MasonrySystem", "PlannedMasonrySystem", "FarmingSystem"];
 for (const type of types) { await editor.component.query({type}); }
 `;
 
@@ -78,9 +79,9 @@ describe.each([
           for (const system of results) {
             if (system.type === "FarmingSystem") {
               const diagnosis = await system.getDiagnostics();
-              const ok: true = diagnosis.ok;
+              /** @type {true} */ const ok = diagnosis.ok;
             } else if (system.type === "MasonrySystem") {
-              const enabled: boolean = (await system.read()).enabled;
+              /** @type {boolean} */ const enabled = (await system.read()).enabled;
             } else {
               const page = await system.listComponents({category: "building"});
               page.items[0].shape;
@@ -109,7 +110,7 @@ describe.each([
         'await planned.listComponents({category: "unknown"});',
         'await manual.getDiagnostics();',
         '(await planned.listComponents({category: "surface"})).items[0].shape;',
-        'const wrong: string = (await manual.read()).enabled;'
+        '/** @type {string} */ const wrong = (await manual.read()).enabled;'
       ]) expect(checker.check(queries + invalid, declarations)?.code, invalid).toBe("SCRIPT_CHECK_FAILED");
     }
   });
@@ -124,7 +125,8 @@ describe.each([
       `, declarations)?.code).toBe("SCRIPT_CHECK_FAILED");
       // A two-type query must not acquire FarmingSystem in its return union.
       expect(checker.check(`
-        const types: ("MasonrySystem" | "PlannedMasonrySystem")[] = ["MasonrySystem", "PlannedMasonrySystem"];
+        /** @type {("MasonrySystem" | "PlannedMasonrySystem")[]} */
+        const types = ["MasonrySystem", "PlannedMasonrySystem"];
         for (const type of types) {
           for (const system of (await editor.component.query({${scene}type})).items) {
             if (system.type === "MasonrySystem") await system.read();
@@ -142,7 +144,7 @@ describe.each([
       'for (const type of ["MasonrySystem", "FarmingSystem"]) await editor.component.query({type});',
       'await editor.component.query({type: "FarmingSystem", farmId: "wrong-selector"});',
       'await editor.component.query({type: "MasonrySystem", scene: 123});',
-      'const types: ("FarmingSystem" | "UnknownSystem")[] = []; for (const type of types) await editor.component.query({type});'
+      '/** @type {("FarmingSystem" | "UnknownSystem")[]} */ const types=[]; for (const type of types) await editor.component.query({type});'
     ]) expect(checker.check(source, declarations)?.code, source).toBe("SCRIPT_CHECK_FAILED");
   });
 });
@@ -168,7 +170,7 @@ it("does not infer a system proxy from an optional Scene type filter", () => {
     for (const declarations of [[...native, ...systems], [...systems, ...native]]) {
       for (const initializer of ['{scene:"Main.scene"}', '{scene:"Main.scene",type:undefined}', '{scene:"Main.scene",type:"FarmingSystem"}']) {
         const source = `
-          const query: {scene:string,type?:"FarmingSystem"} = ${initializer};
+          /** @type {{scene:string,type?:"FarmingSystem"}} */ const query = ${initializer};
           const { items: results } = await editor.component.query(query);
           for (const ref of results) await editor.component.read({scene:ref.scene,id:ref.id});
         `;
@@ -176,10 +178,63 @@ it("does not infer a system proxy from an optional Scene type filter", () => {
         expect(checker.check(source + 'await results[0].getDiagnostics();', declarations)?.code).toBe("SCRIPT_CHECK_FAILED");
       }
       expect(checker.check(`
-        const query: {scene:string,type:"FarmingSystem"} = {scene:"Main.scene",type:"FarmingSystem"};
+        /** @type {{scene:string,type:"FarmingSystem"}} */
+        const query = {scene:"Main.scene",type:"FarmingSystem"};
         const { items: results } = await editor.component.query(query);
         await results[0].getDiagnostics();
       `, declarations)).toBeUndefined();
     }
   } finally { checker.dispose(); }
+});
+
+it("also supports native TypeScript annotations for component queries without breaking JSDoc", () => {
+  const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+  const declarations = [...native, ...systems];
+  try {
+    expect(
+      checker.check(
+        `
+          const types: ("MasonrySystem" | "PlannedMasonrySystem" | "FarmingSystem")[] = [
+            "MasonrySystem",
+            "PlannedMasonrySystem",
+            "FarmingSystem"
+          ];
+          for (const type of types) {
+            const { items: results } = await editor.component.query({ type });
+            for (const system of results) {
+              if (system.type === "FarmingSystem") {
+                const ok: true = (await system.getDiagnostics()).ok;
+                void ok;
+              } else if (system.type === "MasonrySystem") {
+                const enabled: boolean = (await system.read()).enabled;
+                void enabled;
+              } else {
+                const page = await system.listComponents({ category: "building" });
+                void page.items[0].shape;
+              }
+            }
+          }
+        `,
+        declarations
+      )
+    ).toBeUndefined();
+    expect(
+      checker.check(
+        `
+          const query = { scene: "Main.scene", type: "FarmingSystem" } as const;
+          const { items: results } = await editor.component.query(query);
+          await results[0].getDiagnostics();
+        `,
+        declarations
+      )
+    ).toBeUndefined();
+    expect(
+      checker.check(
+        `const types: ("FarmingSystem" | "UnknownSystem")[] = []; for (const type of types) await editor.component.query({ type });`,
+        declarations
+      )?.code
+    ).toBe("SCRIPT_CHECK_FAILED");
+  } finally {
+    checker.dispose();
+  }
 });

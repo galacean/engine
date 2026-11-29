@@ -8,7 +8,8 @@ const environment = `declare const console: {
   warn(...values: unknown[]): void; error(...values: unknown[]): void; debug(...values: unknown[]): void;
 };`;
 
-const EXECUTE_FILE_NAME = "/execute.ts";
+const EXECUTE_JS_FILE = "/execute.js";
+const EXECUTE_TS_FILE = "/execute.ts";
 const WRAPPER_PREFIX = "(async function () {\n";
 const WRAPPER_SUFFIX = "\n});";
 const WRAPPER_LINE_OFFSET = 1;
@@ -16,6 +17,32 @@ const MAX_SCRIPT_BYTES = 32 * 1024;
 
 // Keep compiler diagnostics, but bound the additional type exploration on failures.
 const MAX_REPAIR_CONTEXTS = 3;
+
+const JS_COMPILER_OPTIONS: ts.CompilerOptions = {
+  allowJs: true,
+  checkJs: true,
+  noEmit: true,
+  target: ts.ScriptTarget.ES2023,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  strictNullChecks: true,
+  noImplicitAny: false,
+  skipLibCheck: true,
+  types: [],
+  noLib: true
+};
+
+const TS_COMPILER_OPTIONS: ts.CompilerOptions = {
+  noEmit: true,
+  target: ts.ScriptTarget.ES2023,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  strictNullChecks: true,
+  noImplicitAny: true,
+  skipLibCheck: true,
+  types: [],
+  noLib: true
+};
 
 const ERASED_MODIFIER_KINDS = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.PublicKeyword,
@@ -52,29 +79,23 @@ const PRIMITIVE_TYPE_FLAGS =
   ts.TypeFlags.Null |
   ts.TypeFlags.Never;
 
-/** In-memory erasable-TypeScript checker & type stripper. Owned by a dedicated Worker; never executes supplied code. */
+/** In-memory JS-first & erasable-TypeScript checker/stripper. Owned by a dedicated Worker; never executes supplied code. */
 export class AgentJavaScriptChecker {
   private files = new Map<string, { source: string; version: number }>();
   private projectVersion = 0;
-  private readonly service: ts.LanguageService;
+  private readonly jsService: ts.LanguageService;
+  private tsService?: ts.LanguageService;
 
   constructor(libraries: Readonly<Record<string, string>>) {
     for (const [name, source] of Object.entries(libraries)) this.files.set(name, { source, version: 0 });
     this.files.set("/environment.d.ts", { source: environment, version: 0 });
-    const options: ts.CompilerOptions = {
-      noEmit: true,
-      target: ts.ScriptTarget.ES2023,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      strictNullChecks: true,
-      noImplicitAny: true,
-      skipLibCheck: true,
-      types: [],
-      noLib: true
-    };
+    this.jsService = this.createLanguageService(JS_COMPILER_OPTIONS, EXECUTE_TS_FILE);
+  }
+
+  private createLanguageService(options: ts.CompilerOptions, excludedExecuteFile: string): ts.LanguageService {
     const host: ts.LanguageServiceHost = {
       getCompilationSettings: () => options,
-      getScriptFileNames: () => [...this.files.keys()],
+      getScriptFileNames: () => [...this.files.keys()].filter((name) => name !== excludedExecuteFile),
       getScriptVersion: (name) => String(this.files.get(name)?.version ?? 0),
       getProjectVersion: () => String(this.projectVersion),
       getScriptSnapshot: (name) => {
@@ -83,20 +104,24 @@ export class AgentJavaScriptChecker {
       },
       getCurrentDirectory: () => "/",
       getDefaultLibFileName: () => "/lib.es2023.d.ts",
-      fileExists: (name) => this.files.has(name),
-      readFile: (name) => this.files.get(name)?.source,
+      fileExists: (name) => name !== excludedExecuteFile && this.files.has(name),
+      readFile: (name) => (name === excludedExecuteFile ? undefined : this.files.get(name)?.source),
       directoryExists: () => true,
       useCaseSensitiveFileNames: () => true,
       getNewLine: () => "\n"
     };
-    this.service = ts.createLanguageService(host);
+    return ts.createLanguageService(host);
+  }
+
+  private getTypeScriptService(): ts.LanguageService {
+    return (this.tsService ??= this.createLanguageService(TS_COMPILER_OPTIONS, EXECUTE_JS_FILE));
   }
 
   /** Fast TypeScript-aware preflight that validates statically addressed `tools.*` references. */
   preflight(source: string, toolNames: readonly string[]): AgentScriptError | undefined {
     const checkedSource = `${WRAPPER_PREFIX}${source}${WRAPPER_SUFFIX}`;
     const sourceFile = ts.createSourceFile(
-      EXECUTE_FILE_NAME,
+      EXECUTE_TS_FILE,
       checkedSource,
       ts.ScriptTarget.ES2023,
       true,
@@ -134,6 +159,15 @@ export class AgentJavaScriptChecker {
           message: `Agent Script exceeds ${MAX_SCRIPT_BYTES} bytes`
         }
       };
+    // JS-first disambiguation: if acorn parses the input as valid ES2023 JS,
+    // check it under the exact checkJs configuration without type erasure so
+    // existing JS semantics (including JSDoc and ambiguous `< ... >` comparisons)
+    // never change. Only scripts containing TS-only syntax enter the TS path.
+    const jsSyntax = analyzeAgentScript(source);
+    if (jsSyntax.error?.code === "SCRIPT_UNSUPPORTED") return { error: { ...jsSyntax.error, phase: "check" } };
+    const useJavaScriptMode = !jsSyntax.error;
+    const executeFileName = useJavaScriptMode ? EXECUTE_JS_FILE : EXECUTE_TS_FILE;
+
     // Match the runtime's async execution context. Only the checker needs a
     // synthetic declaration; all public locations still refer to the input.
     const checkedSource = `${WRAPPER_PREFIX}${source}${WRAPPER_SUFFIX}`;
@@ -141,24 +175,30 @@ export class AgentJavaScriptChecker {
     for (const name of this.files.keys()) {
       if (name.startsWith("/api/") && !next.has(name)) this.files.delete(name);
     }
-    next.set(EXECUTE_FILE_NAME, checkedSource);
+    next.set(executeFileName, checkedSource);
     for (const [name, text] of next) {
       const old = this.files.get(name);
       if (old?.source !== text) this.files.set(name, { source: text, version: (old?.version ?? 0) + 1 });
     }
     this.projectVersion++;
-    const program = this.service.getProgram()!;
-    const sourceFile = program.getSourceFile(EXECUTE_FILE_NAME)!;
-    const unsupported = validateErasableTypeScriptAst(sourceFile);
-    if (unsupported) return { error: unsupported };
+
+    const service = useJavaScriptMode ? this.jsService : this.getTypeScriptService();
+    const program = service.getProgram()!;
+    const sourceFile = program.getSourceFile(executeFileName)!;
+    if (!useJavaScriptMode) {
+      const unsupported = validateErasableTypeScriptAst(sourceFile);
+      if (unsupported) return { error: unsupported };
+    }
     const diagnostics = [
-      ...this.service.getSyntacticDiagnostics(EXECUTE_FILE_NAME),
-      ...this.service.getSemanticDiagnostics(EXECUTE_FILE_NAME)
+      ...service.getSyntacticDiagnostics(executeFileName),
+      ...service.getSemanticDiagnostics(executeFileName)
     ].filter(
       (diagnostic) =>
-        diagnostic.category === ts.DiagnosticCategory.Error && !SUPPRESSED_IMPLICIT_ANY_CODES.has(diagnostic.code)
+        diagnostic.category === ts.DiagnosticCategory.Error &&
+        (useJavaScriptMode || !SUPPRESSED_IMPLICIT_ANY_CODES.has(diagnostic.code))
     );
     if (!diagnostics.length) {
+      if (useJavaScriptMode) return { executableSource: source };
       const erased = eraseTypeScriptSyntax(checkedSource, sourceFile);
       const executableSource = erased.slice(WRAPPER_PREFIX.length, erased.length - WRAPPER_SUFFIX.length);
       const syntax = analyzeAgentScript(executableSource);
@@ -185,7 +225,7 @@ export class AgentJavaScriptChecker {
           : {}),
         ...(position
           ? {
-              line: position.line + 1 - (diagnostic.file?.fileName === EXECUTE_FILE_NAME ? WRAPPER_LINE_OFFSET : 0),
+              line: position.line + 1 - (diagnostic.file?.fileName === executeFileName ? WRAPPER_LINE_OFFSET : 0),
               column: position.character + 1
             }
           : {})
@@ -204,6 +244,7 @@ export class AgentJavaScriptChecker {
         : {})
     }));
     const first = items[0]!;
+    const fallbackFile = executeFileName.replace(/^\//, "");
     return {
       error: {
         code: "SCRIPT_CHECK_FAILED",
@@ -211,7 +252,7 @@ export class AgentJavaScriptChecker {
         message: items
           .map(
             (item) =>
-              `${(item.file ?? "execute.ts").replace(/^\//, "")}(${item.line ?? "?"},${item.column ?? "?"}): error TS${item.code}: ${item.message}`
+              `${(item.file ?? fallbackFile).replace(/^\//, "")}(${item.line ?? "?"},${item.column ?? "?"}): error TS${item.code}: ${item.message}`
           )
           .join("\n"),
         location: first.line
@@ -227,24 +268,45 @@ export class AgentJavaScriptChecker {
   }
 
   dispose(): void {
-    this.service.dispose();
+    this.jsService.dispose();
+    this.tsService?.dispose();
+    this.tsService = undefined;
     this.files.clear();
   }
+}
+
+function isTransparentToolWrapper(
+  node: ts.Node
+): node is ts.ParenthesizedExpression | ts.NonNullExpression | ts.AsExpression | ts.SatisfiesExpression {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  );
 }
 
 function extractTypeScriptToolReferences(sourceFile: ts.SourceFile): readonly string[] {
   const references = new Set<string>();
   const toolPath = (node: ts.Expression): string[] | undefined => {
-    if (ts.isIdentifier(node)) return node.text === "tools" ? [] : undefined;
-    if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.name)) return undefined;
-    const parent = toolPath(node.expression);
-    return parent && [...parent, node.name.text];
+    let current: ts.Expression = node;
+    while (isTransparentToolWrapper(current)) current = current.expression;
+    if (ts.isIdentifier(current)) return current.text === "tools" ? [] : undefined;
+    if (!ts.isPropertyAccessExpression(current) || !ts.isIdentifier(current.name)) return undefined;
+    const parent = toolPath(current.expression);
+    return parent && [...parent, current.name.text];
+  };
+  const isContinuedPropertyAccess = (node: ts.PropertyAccessExpression): boolean => {
+    let current: ts.Node = node;
+    while (current.parent && isTransparentToolWrapper(current.parent) && current.parent.expression === current) {
+      current = current.parent;
+    }
+    return Boolean(
+      current.parent && ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current
+    );
   };
   const visit = (node: ts.Node) => {
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      !(ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node)
-    ) {
+    if (ts.isPropertyAccessExpression(node) && !isContinuedPropertyAccess(node)) {
       const path = toolPath(node);
       if (path?.length) references.add(path.join("."));
     }
@@ -313,6 +375,40 @@ function validateErasableTypeScriptAst(sourceFile: ts.SourceFile): AgentScriptEr
     if (ts.isAutoAccessorPropertyDeclaration(node)) {
       reject(node, "Agent Script only supports erasable TypeScript syntax; auto-accessor properties are not supported");
       return;
+    }
+    if (ts.isArrowFunction(node)) {
+      if (node.typeParameters) {
+        const openParen = node.getChildren(sourceFile).find((child) => child.kind === ts.SyntaxKind.OpenParenToken);
+        if (
+          openParen &&
+          /[\r\n]/.test(sourceFile.text.slice(node.getStart(sourceFile), openParen.getStart(sourceFile)))
+        ) {
+          reject(
+            node,
+            "Agent Script cannot safely erase multiline generic type parameters on an arrow function; keep `<T>` on the same line as `(` or use a function declaration"
+          );
+          return;
+        }
+      }
+      if (node.type) {
+        const closeParen = node
+          .getChildren(sourceFile)
+          .find(
+            (child) =>
+              child.kind === ts.SyntaxKind.CloseParenToken &&
+              child.end <= node.equalsGreaterThanToken.getStart(sourceFile)
+          );
+        if (
+          closeParen &&
+          /[\r\n]/.test(sourceFile.text.slice(closeParen.end, node.equalsGreaterThanToken.getStart(sourceFile)))
+        ) {
+          reject(
+            node,
+            "Agent Script cannot safely erase a multiline return type annotation before `=>`; keep the return type on the same line as `)` and `=>` or use a function declaration"
+          );
+          return;
+        }
+      }
     }
     if (
       ts.isParameter(node) &&
