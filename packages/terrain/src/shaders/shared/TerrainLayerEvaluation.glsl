@@ -122,7 +122,7 @@
       #define GROUND_TerrainLayerDiffuseTextures material_TerrainLayerDiffuseTextures
       #endif
     #endif
-    #if defined(MATERIAL_TERRAIN_LAYER_NORMAL_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS)
+    #if defined(MATERIAL_TERRAIN_LAYER_NORMAL_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS) && !defined(TERRAIN_PROJECT_GROUND_COLOR_ONLY)
       #ifdef TERRAIN_GROUND_RENDERER
       highp sampler2DArray renderer_TerrainLayerNormalTextures;
       #define GROUND_TerrainLayerNormalTextures renderer_TerrainLayerNormalTextures
@@ -131,7 +131,7 @@
       #define GROUND_TerrainLayerNormalTextures material_TerrainLayerNormalTextures
       #endif
     #endif
-    #if defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS)
+    #if defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS) && !defined(TERRAIN_PROJECT_GROUND_COLOR_ONLY)
       #ifdef TERRAIN_GROUND_RENDERER
       highp sampler2DArray renderer_TerrainLayerMaskTextures;
       #define GROUND_TerrainLayerMaskTextures renderer_TerrainLayerMaskTextures
@@ -259,7 +259,7 @@
 
       #if defined(MATERIAL_TERRAIN_LAYER_DIFFUSE_TEXTURES) || \
         defined(TERRAIN_PROJECT_SAMPLE_LAYER_NORMALS) || \
-        (defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS))
+        (defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS) && !defined(TERRAIN_PROJECT_GROUND_COLOR_ONLY))
       vec4 tiling = terrainProjectLayerMetadataAt(layerIndex, 0);
       vec2 sampleUv = (positionWS.xz + tiling.zw) / tiling.xy;
       vec2 sampleDdx = positionDx / tiling.xy;
@@ -305,7 +305,7 @@
         }
       #endif
 
-      #if defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS)
+      #if defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS) && !defined(TERRAIN_PROJECT_GROUND_COLOR_ONLY)
       vec4 mask = vec4(0.0, 1.0, 0.0, 0.0);
       if (layerStorage.w >= 0.0) {
       vec4 maskSample = textureGrad(
@@ -332,21 +332,23 @@
       #endif
 
       blend.albedo += diffuse.rgb * weight;
-      blend.tangentNormal += tangentNormal * weight;
-      #if defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS)
-      float hasMask = layerStorage.w >= 0.0 ? 1.0 : 0.0;
-      blend.metallic += mix(materialScalars.y, mask.r, hasMask) * weight;
-      blend.smoothness += mix(materialScalars.z, mask.a, hasMask) * weight;
-      blend.ambientOcclusion += mix(1.0, mask.g, hasMask) * weight;
-      #else
-      blend.metallic += materialScalars.y * weight;
-      blend.smoothness += materialScalars.z * weight;
-      blend.ambientOcclusion += weight;
-      #endif
-      blend.snowResponse += snowResponse * weight;
-      #ifdef TERRAIN_PROJECT_SAND_GLINTS
-        // Seed's sand layers carry the ripple normal. Untextured roads, soil and river beds do not.
-        if (layerStorage.z >= 0.0 && appearanceRole != 2.0) blend.sandWeight += weight;
+      #ifndef TERRAIN_PROJECT_GROUND_COLOR_ONLY
+        blend.tangentNormal += tangentNormal * weight;
+        #if defined(MATERIAL_TERRAIN_LAYER_MASK_TEXTURES) && !defined(TERRAIN_PROJECT_GRASS_ROOT_VARYINGS)
+        float hasMask = layerStorage.w >= 0.0 ? 1.0 : 0.0;
+        blend.metallic += mix(materialScalars.y, mask.r, hasMask) * weight;
+        blend.smoothness += mix(materialScalars.z, mask.a, hasMask) * weight;
+        blend.ambientOcclusion += mix(1.0, mask.g, hasMask) * weight;
+        #else
+        blend.metallic += materialScalars.y * weight;
+        blend.smoothness += materialScalars.z * weight;
+        blend.ambientOcclusion += weight;
+        #endif
+        blend.snowResponse += snowResponse * weight;
+        #ifdef TERRAIN_PROJECT_SAND_GLINTS
+          // Seed's sand layers carry the ripple normal. Untextured roads, soil and river beds do not.
+          if (layerStorage.z >= 0.0 && appearanceRole != 2.0) blend.sandWeight += weight;
+        #endif
       #endif
       blend.grassWeight += (appearanceRole == 1.0 ? weight : 0.0);
       #if defined(MATERIAL_TERRAIN_GRASS_SHADING) || defined(MATERIAL_TERRAIN_ROAD_PALETTE)
@@ -550,14 +552,16 @@
   }
   #endif
 
-  bool terrainProjectEvaluateLayerGroup(
+  bool terrainProjectEvaluateLayerGroupGrad(
     vec3 positionWS,
+    vec2 posDx,
+    vec2 posDy,
     int regionIndex,
     int alphamapIndex,
     out TerrainProjectLayerBlend blend
   ) {
     #if defined(MATERIAL_TERRAIN_UNTEXTURED_SINGLE_MAP) || defined(MATERIAL_TERRAIN_SINGLE_DIFFUSE_SINGLE_MAP)
-    blend = terrainProjectSimpleGroundSurface(positionWS, dFdx(positionWS.xz), dFdy(positionWS.xz));
+    blend = terrainProjectSimpleGroundSurface(positionWS, posDx, posDy);
     return true;
     #else
     blend.albedo = vec3(0.0);
@@ -579,29 +583,38 @@
     #else
     vec4 layerIndices = texelFetch(GROUND_TerrainAlphamapMetadata, ivec2(1, alphamapIndex), 0);
     #endif
-    vec2 posDx = dFdx(positionWS.xz);
-    vec2 posDy = dFdy(positionWS.xz);
     for (int channel = 0; channel < 4; channel++) {
       terrainProjectAccumulateLayer(blend, int(floor(layerIndices[channel] + 0.5)), weights[channel], positionWS, posDx, posDy);
     }
     if (blend.weight > 0.0) {
       float inverseWeight = 1.0 / blend.weight;
       blend.albedo *= inverseWeight;
-      // Match Unity Terrain's zero-vector guard before normalizing a weighted layer blend.
-      blend.tangentNormal.z += 1e-5;
-      blend.tangentNormal = normalize(blend.tangentNormal * inverseWeight);
-      blend.metallic *= inverseWeight;
-      blend.smoothness *= inverseWeight;
-      blend.ambientOcclusion *= inverseWeight;
-      blend.snowResponse *= inverseWeight;
       blend.grassWeight *= inverseWeight;
       blend.roadWeight *= inverseWeight;
-      #ifdef TERRAIN_PROJECT_SAND_GLINTS
-        blend.sandWeight *= inverseWeight;
+      #ifndef TERRAIN_PROJECT_GROUND_COLOR_ONLY
+        // Match Unity Terrain's zero-vector guard before normalizing a weighted layer blend.
+        blend.tangentNormal.z += 1e-5;
+        blend.tangentNormal = normalize(blend.tangentNormal * inverseWeight);
+        blend.metallic *= inverseWeight;
+        blend.smoothness *= inverseWeight;
+        blend.ambientOcclusion *= inverseWeight;
+        blend.snowResponse *= inverseWeight;
+        #ifdef TERRAIN_PROJECT_SAND_GLINTS
+          blend.sandWeight *= inverseWeight;
+        #endif
       #endif
     }
     return true;
     #endif
+  }
+
+  bool terrainProjectEvaluateLayerGroup(
+    vec3 positionWS,
+    int regionIndex,
+    int alphamapIndex,
+    out TerrainProjectLayerBlend blend
+  ) {
+    return terrainProjectEvaluateLayerGroupGrad(positionWS, dFdx(positionWS.xz), dFdy(positionWS.xz), regionIndex, alphamapIndex, blend);
   }
 
   #include "shared/GrassSurfaceField.glsl"
@@ -640,14 +653,14 @@
     return terrainProjectGroundColorGrad(blend, positionWS, vec2(0.0), vec2(0.0));
   }
 
-  TerrainProjectLayerBlend terrainProjectGroundSurface(vec3 positionWS) {
+  TerrainProjectLayerBlend terrainProjectGroundSurfaceGrad(vec3 positionWS, vec2 posDx, vec2 posDy) {
     #if defined(MATERIAL_TERRAIN_UNTEXTURED_SINGLE_MAP) || defined(MATERIAL_TERRAIN_SINGLE_DIFFUSE_SINGLE_MAP)
-      return terrainProjectSimpleGroundSurface(positionWS, dFdx(positionWS.xz), dFdy(positionWS.xz));
+      return terrainProjectSimpleGroundSurface(positionWS, posDx, posDy);
     #elif defined(MATERIAL_TERRAIN_SINGLE_ALPHAMAP)
       TerrainProjectLayerBlend result;
       int region, first, count;
       if (terrainProjectResolveLayerGroups(positionWS.xz, region, first, count) &&
-          terrainProjectEvaluateLayerGroup(positionWS, region, first, result)) {
+          terrainProjectEvaluateLayerGroupGrad(positionWS, posDx, posDy, region, first, result)) {
         return result;
       }
       #ifdef TERRAIN_PROJECT_SAND_GLINTS
@@ -670,32 +683,41 @@
       for (int i = 0; i < TERRAIN_PROJECT_MAX_ALPHAMAPS_PER_REGION; i++) {
         if (i >= count) break;
         TerrainProjectLayerBlend part;
-        if (terrainProjectEvaluateLayerGroup(positionWS, region, first + i, part)) {
+        if (terrainProjectEvaluateLayerGroupGrad(positionWS, posDx, posDy, region, first + i, part)) {
           result.albedo += part.albedo * part.weight;
-          result.tangentNormal += part.tangentNormal * part.weight;
-          result.metallic += part.metallic * part.weight;
-          result.smoothness += part.smoothness * part.weight;
-          result.ambientOcclusion += part.ambientOcclusion * part.weight;
-          result.snowResponse += part.snowResponse * part.weight;
-          #ifdef TERRAIN_PROJECT_SAND_GLINTS
-            result.sandWeight += part.sandWeight * part.weight;
-          #endif
           result.grassWeight += part.grassWeight * part.weight;
           result.roadWeight += part.roadWeight * part.weight;
+          #ifndef TERRAIN_PROJECT_GROUND_COLOR_ONLY
+            result.tangentNormal += part.tangentNormal * part.weight;
+            result.metallic += part.metallic * part.weight;
+            result.smoothness += part.smoothness * part.weight;
+            result.ambientOcclusion += part.ambientOcclusion * part.weight;
+            result.snowResponse += part.snowResponse * part.weight;
+            #ifdef TERRAIN_PROJECT_SAND_GLINTS
+              result.sandWeight += part.sandWeight * part.weight;
+            #endif
+          #endif
           result.weight += part.weight;
         }
       }
     }
     float inverse = 1.0 / max(result.weight, 0.00001);
-    #ifdef TERRAIN_PROJECT_SAND_GLINTS
-      result.sandWeight *= inverse;
-    #endif
-    result.albedo *= inverse; result.metallic *= inverse; result.smoothness *= inverse;
-    result.ambientOcclusion *= inverse; result.snowResponse *= inverse;
+    result.albedo *= inverse;
     result.grassWeight *= inverse; result.roadWeight *= inverse;
-    result.tangentNormal = normalize(result.tangentNormal + vec3(0.0, 0.0, 0.00001));
+    #ifndef TERRAIN_PROJECT_GROUND_COLOR_ONLY
+      #ifdef TERRAIN_PROJECT_SAND_GLINTS
+        result.sandWeight *= inverse;
+      #endif
+      result.metallic *= inverse; result.smoothness *= inverse;
+      result.ambientOcclusion *= inverse; result.snowResponse *= inverse;
+      result.tangentNormal = normalize(result.tangentNormal + vec3(0.0, 0.0, 0.00001));
+    #endif
     return result;
     #endif
+  }
+
+  TerrainProjectLayerBlend terrainProjectGroundSurface(vec3 positionWS) {
+    return terrainProjectGroundSurfaceGrad(positionWS, dFdx(positionWS.xz), dFdy(positionWS.xz));
   }
 
   #ifdef TERRAIN_PROJECT_GRASS_ROOT_VARYINGS

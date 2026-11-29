@@ -87,6 +87,7 @@ export class RockFormationView {
   private readonly rockEffects = new Map<Entity, AbortController>();
   private readonly retiringEntries = new Set<RockViewEntry>();
   private grassCoveragePreview = false;
+  private readonly rockTopCover: "grass" | "ground" | "none";
   private readonly grassTop: boolean;
   private readonly shoreStoneColor?: readonly [number, number, number];
   private readonly cliffBaseColor?: readonly [number, number, number];
@@ -106,7 +107,8 @@ export class RockFormationView {
   ) {
     const template = worldTemplate(plan.parameters.worldTemplate?.id);
     const art = template ? WORLD_TEMPLATE_ART[template.id] : undefined;
-    this.grassTop = (template?.rockTopCover ?? (template?.vegetation ? "ground" : "grass")) === "grass";
+    this.rockTopCover = template?.rockTopCover ?? (template?.vegetation ? "ground" : "grass");
+    this.grassTop = this.rockTopCover === "grass";
     this.shoreStoneColor = art?.shoreStone ? templateLinearColor(art.shoreStone) : undefined;
     this.cliffBaseColor = art?.stone ? templateLinearColor(art.stone) : undefined;
     this.stoneBoost = art?.stoneBoost ?? 1;
@@ -179,10 +181,10 @@ export class RockFormationView {
     if (!shared) {
       const material = createRockVariantMaterial(this.engine, asset, this.effectiveColorBlend(grass, this.colorBlend));
       try {
-        if (grass && this.grassTop) material.shaderData.enableMacro("MATERIAL_ROCK_TOP_GRASS");
-        if (grass && !this.grassTop && this.cliffBaseColor)
+        if (grass && this.rockTopCover === "grass") material.shaderData.enableMacro("MATERIAL_ROCK_TOP_GRASS");
+        if (grass && this.rockTopCover === "ground" && this.cliffBaseColor)
           material.shaderData.setVector2("material_TerrainCoverageSlope", new Vector2(0.7, 0.2));
-        const release = grass ? this.registerGrassAppearance?.(material) : undefined;
+        const release = grass && this.rockTopCover !== "none" ? this.registerGrassAppearance?.(material) : undefined;
         material.shaderData.setFloat("material_SurfaceCoveragePreview", Number(this.grassCoveragePreview));
         roles.set(grass, (shared = { material, release, users: 0 }));
       } catch (error) {

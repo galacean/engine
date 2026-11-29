@@ -766,8 +766,8 @@ export const WORLD_TEMPLATE_ART: Readonly<Record<string, WorldTemplateArtDirecti
         assetGroundY: forestOakRoot.plantingY,
         assetYawDegrees: -18,
         assetLeafMaterials: ["Flower_Clusters_512", "Flowers_512"],
-        assetLeafColor: "#ee3228",
-        assetLeafIntensity: 1.85,
+        assetLeafColor: "#f26a64",
+        assetLeafIntensity: 1.58,
         assetLeafTextureBlend: 0.08,
         assetMaterials: {
           Bark_512: { color: "#d89c72", intensity: 2.35 }

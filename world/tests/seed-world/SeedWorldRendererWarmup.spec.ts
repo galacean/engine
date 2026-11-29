@@ -441,6 +441,15 @@ describe("renderer warmup scope", () => {
           subShaders: [{ passes: [{ getTagValue: () => "Forward" }] }]
         },
         shaderData: { _macroCollection: new ShaderMacroCollection() }
+      },
+      {
+        destroyed: false,
+        shader: {
+          name: "Terrain/Surface",
+          destroyed: false,
+          subShaders: [{ passes: [{ getTagValue: () => "Forward" }] }]
+        },
+        shaderData: { _macroCollection: new ShaderMacroCollection() }
       }
     ]);
     const variants = collectSeedWorldRendererVariants(
@@ -474,7 +483,7 @@ describe("renderer warmup scope", () => {
     );
     const foliageWithLights = variants.filter(
       (v) =>
-        (v.shader === "Terrain/Vegetation" || v.shader === "Terrain/Grass") &&
+        (v.shader === "Terrain/Vegetation" || v.shader === "Terrain/Grass" || v.shader === "Terrain/Surface") &&
         v.macros.some((m) => m.n === "SCENE_POINT_LIGHT_COUNT")
     );
     expect(terrainForwardWithLights.length).toBeGreaterThan(0);

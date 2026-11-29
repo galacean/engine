@@ -334,7 +334,13 @@ export class SeedWorldTerrainRuntime {
           : varySeedWorldGrassPaletteBrightness(this._terrainMaterialState.grassTuning, brightness)
     });
     bindSeedWorldGrassTerrainMaterial(material, this.clipmap.renderMaterials[0]!);
-    if (material.shader.name === "Terrain/Surface") bindSurfaceTerrain(material, this.clipmap.renderMaterials[0]!);
+    // Grass-top rocks only sample GrassColorField; skip binding Terrain Splat maps/macros unless ground top cover is active.
+    if (
+      material.shader.name === "Terrain/Surface" &&
+      !material.shaderData.getMacros().some((m) => m.name === "MATERIAL_ROCK_TOP_GRASS")
+    ) {
+      bindSurfaceTerrain(material, this.clipmap.renderMaterials[0]!);
+    }
   }
 
   /** Untextured ground uses the built-in road colour; a base texture starts untinted. */

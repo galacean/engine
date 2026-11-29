@@ -2426,7 +2426,10 @@ function resolveDepthMode(
 function shaderConsumesPointLights(shaderName: string): boolean {
   if (shaderName === "PBR" || shaderName === "BlinnPhong") return true;
   if (
-    (shaderName.startsWith("Terrain/") && shaderName !== "Terrain/Vegetation" && shaderName !== "Terrain/Grass") ||
+    (shaderName.startsWith("Terrain/") &&
+      shaderName !== "Terrain/Vegetation" &&
+      shaderName !== "Terrain/Grass" &&
+      shaderName !== "Terrain/Surface") ||
     shaderName.startsWith("Farming/")
   ) {
     return true;

@@ -14,8 +14,8 @@ export interface WorldTemplate {
   rockSource?: keyof typeof rockVariants.pools | "authored";
   /** Overrides the source for small stones independently of the mountain source. */
   stoneSource?: WorldTemplate["rockSource"];
-  /** Source of the color on grass-bearing rock tops. */
-  rockTopCover?: "grass" | "ground";
+  /** Source of the color on grass-bearing rock tops. Omit or set "none" to keep the rock's own surface with zero top-color sampling. */
+  rockTopCover?: "grass" | "ground" | "none";
   /** Whether 3D grass blades are generated on top of rock formations. Defaults to true. */
   rockTopGrass?: boolean;
   terrain: { heightM: number; widthM: number; count: number; coverage: number };

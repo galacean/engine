@@ -18,7 +18,7 @@ const grass = JSON.parse(
 const grassForward = grass.subShaders[0].passes.find((pass) => pass.name === "Forward");
 
 describe("Terrain near/far production shader variants", () => {
-  it.each(["Terrain", "Surface", "Billboard"])("ships the engine point and spot falloff in %s", (name) => {
+  it.each(["Terrain", "Billboard"])("ships the engine point and spot falloff in %s", (name) => {
     const asset = JSON.parse(
       fs.readFileSync(
         new URL(`../../../packages/terrain/src/data/seed-world/public/Shader/${name}.shaderc`, import.meta.url),
@@ -65,6 +65,71 @@ describe("Terrain near/far production shader variants", () => {
     expect(fragSrc).not.toContain("scene_EnvSpecularSampler");
     expect(fragSrc).not.toContain("sampleProbeVolume");
     expect(fragSrc).not.toContain("material_Smoothness");
+  });
+
+  it("uses simplified lighting in Surface with macro-gated dry/rainy specular and zero-waste rock-top coverage", () => {
+    const asset = JSON.parse(
+      fs.readFileSync(
+        new URL("../../../packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc", import.meta.url),
+        "utf8"
+      )
+    );
+    const pass = asset.subShaders[0].passes.find((entry) => entry.name === "Forward");
+    const commonBase: [string, string][] = [
+      ["GRAPHICS_API_WEBGL2", ""],
+      ["RENDERER_HAS_UV", ""],
+      ["RENDERER_HAS_NORMAL", ""],
+      ["SCENE_DIRECT_LIGHT_COUNT", "1"],
+      ["SCENE_POINT_LIGHT_COUNT", "2"],
+      ["SCENE_SPOT_LIGHT_COUNT", "1"],
+      ["SCENE_USE_SH", ""],
+      ["SCENE_USE_SPECULAR_ENV", ""],
+      ["MATERIAL_HAS_BASETEXTURE", ""],
+      ["MATERIAL_HAS_NORMALTEXTURE", ""],
+      ["MATERIAL_HAS_METALLIC_SMOOTHNESS_TEXTURE", ""],
+      ["MATERIAL_ENABLE_COVERAGE", ""]
+    ];
+
+    // 1. Dry weather + grass-top rock: zero specular samplers/uniforms, zero point lights, zero Terrain Splat.
+    const dryGrassFrag = ShaderMacroProcessor.evaluate(
+      pass.fragmentShaderInstructions,
+      new Map([...commonBase, ["SCENE_SURFACE_CLIMATE_DRY", ""], ["MATERIAL_ROCK_TOP_GRASS", ""]])
+    );
+    expect(dryGrassFrag).toContain("evaluateGrassBaseColor");
+    expect(dryGrassFrag).not.toContain("scene_EnvSpecularSampler");
+    expect(dryGrassFrag).not.toContain("scene_PointLightColor");
+    expect(dryGrassFrag).not.toContain("scene_SpotLightColor");
+    expect(dryGrassFrag).not.toContain("material_Metallic");
+    expect(dryGrassFrag).not.toContain("material_Smoothness");
+    expect(dryGrassFrag).not.toContain("material_MetallicSmoothnessTexture");
+    expect(dryGrassFrag).not.toContain("material_CoverageMetallicSmoothnessTexture");
+    expect(dryGrassFrag).not.toContain("TerrainAlphamapAtlas");
+    expect(dryGrassFrag).not.toContain("TerrainLayerNormalTextures");
+    expect(dryGrassFrag).not.toContain("TerrainLayerMaskTextures");
+
+    // 2. Dry weather + ground-top rock: keeps ground color Splat but strips unused normal/mask arrays & specular.
+    const dryGroundFrag = ShaderMacroProcessor.evaluate(
+      pass.fragmentShaderInstructions,
+      new Map([
+        ...commonBase,
+        ["SCENE_SURFACE_CLIMATE_DRY", ""],
+        ["MATERIAL_TERRAIN_COLOR_COVERAGE", ""],
+        ["MATERIAL_TERRAIN_LAYER_DIFFUSE_TEXTURES", ""],
+        ["MATERIAL_TERRAIN_LAYER_NORMAL_TEXTURES", ""],
+        ["MATERIAL_TERRAIN_LAYER_MASK_TEXTURES", ""]
+      ])
+    );
+    expect(dryGroundFrag).toContain("terrainProjectGroundSurfaceGrad");
+    expect(dryGroundFrag).not.toContain("scene_EnvSpecularSampler");
+    expect(dryGroundFrag).not.toContain("TerrainLayerNormalTextures");
+    expect(dryGroundFrag).not.toContain("TerrainLayerMaskTextures");
+
+    // 3. Rainy weather: keeps lightweight wet specular and specular env sampler, still zero point/spot lights.
+    const rainyFrag = ShaderMacroProcessor.evaluate(pass.fragmentShaderInstructions, new Map(commonBase));
+    expect(rainyFrag).toContain("scene_EnvSpecularSampler");
+    expect(rainyFrag).toContain("terrainProjectWetDirectSpecular");
+    expect(rainyFrag).not.toContain("scene_PointLightColor");
+    expect(rainyFrag).not.toContain("scene_SpotLightColor");
   });
 
   it("keeps per-pixel baked slopes on distant sand without sampling the micro normal", () => {
