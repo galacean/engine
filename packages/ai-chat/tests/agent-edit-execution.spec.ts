@@ -651,7 +651,16 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     expect(result).toMatchObject({ ok: false, error: { location: { source: "execute.code", line, column: 28 } } });
   });
 
-  it("keeps evolving empty arrays, null-initialized variables and dynamic dictionary indexing valid in TypeScript mode", () => {
+  it.each(["tools", "assets"])("checks %s member access with ordinary JS and TS diagnostics", (name) => {
+    const modules = [{ id: "host.d.ts", source: `declare const ${name}: { read(): number };` }];
+    const indexed = `const alias = ${name}; return alias["missing"];`;
+    expect(checker.check(indexed, modules)).toBeUndefined();
+    expect(checker.check("type Marker = number;\n" + indexed, modules)?.details).toMatchObject({ diagnostics: [{ code: 7053 }] });
+    expect(checker.check(`return ${name}.missing;`, modules)?.details).toMatchObject({ diagnostics: [{ code: 2339 }] });
+    expect(checker.check(`function pick(${name}: { brush: number }) { return ${name}.brush; } return pick({ brush: 7 });`, modules)).toBeUndefined();
+  });
+
+  it("keeps legacy JavaScript inference for unannotated helpers and dynamic dictionaries", () => {
     const code = [
       "const results = [];",
       "const byType = {};",

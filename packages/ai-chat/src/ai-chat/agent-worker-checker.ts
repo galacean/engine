@@ -4,8 +4,6 @@ export interface AgentCheckRequest {
   id: number;
   source: string;
   declarations: readonly Pick<AgentApiDeclarationModule, "id" | "source">[];
-  /** Present only for reference preflight; type checking is a separate request. */
-  toolNames?: readonly string[];
 }
 export interface AgentScriptCheckResult {
   error?: AgentScriptError;
@@ -16,6 +14,7 @@ export interface AgentScriptCheckResult {
 }
 
 export interface AgentScriptChecker {
+  /** Optional application policy applied before the standard language-service check. */
   preflight?(source: string, toolNames: readonly string[], signal: AbortSignal): Promise<AgentScriptError | undefined>;
   check(
     source: string,
@@ -54,14 +53,6 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
     signal: AbortSignal
   ): Promise<AgentScriptCheckResult> {
     return this.request({ source, declarations }, signal);
-  }
-
-  async preflight(
-    source: string,
-    toolNames: readonly string[],
-    signal: AbortSignal
-  ): Promise<AgentScriptError | undefined> {
-    return (await this.request({ source, declarations: [], toolNames }, signal)).error;
   }
 
   private request(request: Omit<AgentCheckRequest, "id">, signal: AbortSignal): Promise<AgentScriptCheckResult> {
@@ -117,9 +108,4 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
     this.worker?.terminate();
     this.worker = undefined;
   }
-}
-
-/** Browser backend for an injected checker that supplies no reference check. */
-export function createReferenceChecker(): WorkerAgentScriptChecker {
-  return new WorkerAgentScriptChecker();
 }

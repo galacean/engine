@@ -1,4 +1,3 @@
-import { createReferenceChecker } from "#agent-reference-checker";
 import { MAX_READ_PAGE_BYTES } from "./agent-file-read";
 import { afterImageReclamation, ImageMemoryLimitError } from "./image-resources";
 import { isSnapshotPath } from "./agent-snapshots";
@@ -129,8 +128,6 @@ export class AgentLoop {
   #configuredTools: readonly AgentTool[];
   readonly #scriptRuntime: AgentScriptRuntime;
   readonly #scriptChecker: AgentScriptChecker;
-  readonly #fallbackReferenceChecker?: Pick<AgentScriptChecker, "dispose"> &
-    Required<Pick<AgentScriptChecker, "preflight">>;
   readonly #maxModelAttempts: number;
   readonly #maxScriptRepairs: number;
   readonly #maxToolFailureRounds: number;
@@ -148,7 +145,6 @@ export class AgentLoop {
   resetKnowledge(): void {
     if (this.running) throw new AgentBusyError();
     this.#scriptChecker.dispose?.();
-    this.#fallbackReferenceChecker?.dispose?.();
     this.#outputFiles.clear();
     this.#fileObservations.clear();
     this.#modelInputLimit = undefined;
@@ -163,7 +159,6 @@ export class AgentLoop {
     validateScriptApiCoverage(options.definition, this.#tools);
     this.#scriptRuntime = options.scriptRuntime ?? new WorkerAgentScriptRuntime();
     this.#scriptChecker = options.scriptChecker ?? new WorkerAgentScriptChecker();
-    if (!this.#scriptChecker.preflight) this.#fallbackReferenceChecker = createReferenceChecker();
     this.#maxModelAttempts = requirePositiveInteger(
       options.maxModelAttempts ?? DEFAULT_MAX_MODEL_ATTEMPTS,
       "maxModelAttempts"
@@ -219,7 +214,6 @@ export class AgentLoop {
   cancel(): void {
     this.#controller?.abort();
     this.#scriptChecker.dispose?.();
-    this.#fallbackReferenceChecker?.dispose?.();
   }
 
   beginConversationTurn(turn: number): void {
@@ -806,17 +800,17 @@ export class AgentLoop {
           const availableRegistry = new ToolRegistry(availableTools);
           const script = decisionResult.decision;
           executeSource = script.code;
-          const preflightFailure = await validateScriptApiReferences(
+          const preflightFailure = await this.#scriptChecker.preflight?.(
             script.code,
-            availableTools,
-            this.#fallbackReferenceChecker ?? this.#scriptChecker,
+            availableTools.map(({ name }) => name),
             controller.signal
           );
           throwIfAborted(controller.signal);
           let scriptResult: AgentScriptResult;
           if (preflightFailure) {
             scriptResult = {
-              ...preflightFailure,
+              ok: false,
+              error: preflightFailure,
               receipt: { executionId: `${taskId}:${stepNumber}`, status: "rejected" }
             };
           } else {
@@ -1862,17 +1856,6 @@ function modelToolResultFromScript(result: AgentScriptResult): ModelToolResult {
     ...(result.error.details !== undefined ? { details: structuredClone(result.error.details) } : {}),
     ...(result.error.execution ? { execution: structuredClone(result.error.execution) } : {})
   };
-}
-
-async function validateScriptApiReferences(
-  source: string,
-  tools: readonly AgentTool[],
-  checker: Pick<AgentScriptChecker, "preflight">,
-  signal: AbortSignal
-): Promise<AgentScriptResult | null> {
-  const names = tools.map(({ name }) => name);
-  const error = await checker.preflight!(source, names, signal);
-  return error ? { ok: false, error } : null;
 }
 
 function cloneStep(step: AgentStepRecord): AgentStepRecord {

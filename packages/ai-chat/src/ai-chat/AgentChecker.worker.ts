@@ -5,10 +5,6 @@ import type { AgentCheckRequest } from "./agent-worker-checker";
 const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
 globalThis.onmessage = ({ data }: MessageEvent<AgentCheckRequest>) => {
   try {
-    if (data.toolNames !== undefined) {
-      globalThis.postMessage({ id: data.id, error: checker.preflight(data.source, data.toolNames) });
-      return;
-    }
     const result = checker.compile(data.source, data.declarations);
     globalThis.postMessage({ id: data.id, ...result });
   } catch (error) {

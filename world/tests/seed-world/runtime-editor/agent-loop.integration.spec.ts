@@ -459,7 +459,7 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
     expect(result.result.output).toEqual({ success: true, x: 42 });
   });
 
-  it("preflights every static API reference before any Tool can partially execute", async () => {
+  it("rejects unknown declared members before any Tool executes", async () => {
     const mutate = vi.fn(() => ({ changed: true }));
     const inspect = vi.fn(() => ({ present: true }));
     const tools = [
@@ -489,9 +489,29 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
       ))
       .mockResolvedValueOnce(final());
 
+    const { AgentJavaScriptChecker } = await import("@galacean/engine-ai-chat/ai-chat/agent-script-checker");
+    const { agentTypecheckLibraries } = await import("@galacean/engine-ai-chat/script-checking/typecheck-libraries");
+    const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+    const definition = testDefinition(tools.map(({ name }) => name));
     const loop = createTestAgentLoop({
       tools,
-      definition: testDefinition(tools.map(({ name }) => name))
+      definition: {
+        ...definition,
+        scriptApi: {
+          ...definition.scriptApi,
+          modules: [{
+            id: "tools.d.ts",
+            imports: [],
+            toolNames: tools.map(({ name }) => name),
+            source: "declare const tools: { world: { mutate(input: {}): unknown; inspect(input: {}): unknown } };"
+          }],
+          entries: definition.scriptApi.entries.map((entry) => ({ ...entry, moduleId: "tools.d.ts" }))
+        }
+      },
+      scriptChecker: {
+        check: async (source, modules) => checker.check(source, modules),
+        dispose: () => checker.dispose()
+      }
     });
     const result = await loop.run("修改后检查", {});
 
@@ -500,16 +520,13 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
     expect(result.stageResults[1]).toMatchObject({
       ok: false,
       error: {
-        code: "UNKNOWN_TOOL",
-        phase: "parse",
-        tool: "world.unknown"
+        code: "SCRIPT_CHECK_FAILED",
+        phase: "check",
+        details: { diagnostics: [{ code: 2339 }] }
       }
     });
-    expect(result.stageResults[1]).toHaveProperty(
-      "error.message",
-      "Agent Script 引用了未注册的 API：world.unknown；脚本尚未执行"
-    );
     expect(result.stageResults[3]).toMatchObject({ ok: true, output: { present: true } });
+    loop.dispose();
   });
 
   it("keeps APISearch idempotent while retaining real lookup failures in the trajectory", async () => {

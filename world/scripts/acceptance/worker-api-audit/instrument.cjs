@@ -113,10 +113,6 @@ function instrument(body, file) {
     body += `\n{const original=WorkerAgentScriptChecker.prototype.checkAndCompile;WorkerAgentScriptChecker.prototype.checkAndCompile=function(...args){const t=performance.now();const result=original.apply(this,args);const sync=performance.now()-t;const phase=globalThis.__checksPhase;result.then(outcome=>globalThis.__checksWorkers?.push({phase,start:t,ms:performance.now()-t,sync,error:outcome?.error?.code,source:args[0],declarations:args[1].length}));return result;}}`;
   }
   if (file === "AgentChecker.worker.ts") {
-    body = body.replace(
-      "globalThis.postMessage({ id: data.id, error: checker.preflight(data.source, data.toolNames) });",
-      'const t=performance.now();const error=checker.preflight(data.source,data.toolNames);globalThis.postMessage({id:data.id,error,__checksWorker:{id:data.id,mode:"preflight",ms:performance.now()-t}});'
-    );
     const anchor =
       "const result = checker.compile(data.source, data.declarations);\n    globalThis.postMessage({ id: data.id, ...result });";
     if (!body.includes(anchor)) throw Error("worker anchor");

@@ -53,12 +53,6 @@ const PARAMETER_PROPERTY_MODIFIER_KINDS = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.OverrideKeyword
 ]);
 
-// Pure unannotated-binding & dynamic-index implicit-any diagnostics; suppressed
-// so plain JS helpers (`function f(x)`, `let x = null`, `const a = []`,
-// `const map = {}; map[k] = v`) keep JS ergonomics while `noImplicitAny: true`
-// activates TypeScript's control-flow evolving types.
-const SUPPRESSED_IMPLICIT_ANY_CODES = new Set<number>([7005, 7006, 7008, 7010, 7019, 7031, 7034, 7053]);
-
 const PRIMITIVE_TYPE_FLAGS =
   ts.TypeFlags.StringLike |
   ts.TypeFlags.NumberLike |
@@ -109,31 +103,6 @@ export class AgentJavaScriptChecker {
     return (this.tsService ??= this.createLanguageService(TS_COMPILER_OPTIONS, EXECUTE_JS_FILE));
   }
 
-  /** Resolve references in the same compiler project used to check the submitted body. */
-  preflight(source: string, toolNames: readonly string[]): AgentScriptError | undefined {
-    const isJS = analyzeAgentScript(source).error?.code !== "SCRIPT_SYNTAX_ERROR";
-    const { program, sourceFile } = this.executeProgram(source, isJS);
-    const checker = program.getTypeChecker();
-    const knownPaths = toolNames.map((name) => name.split("."));
-    const unknown = new Set<string>();
-    for (const path of extractTypeScriptToolReferences(sourceFile, checker)) {
-      // Only the path up to a registered function belongs to the host. Namespace
-      // values and JS properties of a function are both legal to reference.
-      const known = knownPaths.some((parts) => parts.slice(0, path.length).every((part, i) => part === path[i]));
-      if (!known) unknown.add(path.map((part) => (part.includes(".") ? JSON.stringify(part) : part)).join("."));
-    }
-    const names = [...unknown];
-    if (names.length) {
-      return {
-        code: "UNKNOWN_TOOL",
-        phase: "parse",
-        message: `Agent Script 引用了未注册的 API：${names.join(", ")}；脚本尚未执行`,
-        tool: names[0]
-      };
-    }
-    return undefined;
-  }
-
   check(
     source: string,
     declarations: readonly Pick<AgentApiDeclarationModule, "id" | "source">[]
@@ -168,8 +137,11 @@ export class AgentJavaScriptChecker {
       }
     }
     for (const [name, text] of next) this.updateFile(name, text);
-    const { service, program, sourceFile } = this.executeProgram(source, useJavaScriptMode);
-    const executeFileName = sourceFile.fileName;
+    const executeFileName = useJavaScriptMode ? EXECUTE_JS_FILE : EXECUTE_TS_FILE;
+    this.updateFile(executeFileName, WRAPPER_PREFIX + source + WRAPPER_SUFFIX);
+    const service = useJavaScriptMode ? this.jsService : this.getTypeScriptService();
+    const program = service.getProgram()!;
+    const sourceFile = program.getSourceFile(executeFileName)!;
     if (!useJavaScriptMode) {
       const unsupported = validateErasableTypeScriptAst(sourceFile);
       if (unsupported) return { error: unsupported };
@@ -177,11 +149,7 @@ export class AgentJavaScriptChecker {
     const diagnostics = [
       ...service.getSyntacticDiagnostics(executeFileName),
       ...service.getSemanticDiagnostics(executeFileName)
-    ].filter(
-      (diagnostic) =>
-        diagnostic.category === ts.DiagnosticCategory.Error &&
-        (useJavaScriptMode || !SUPPRESSED_IMPLICIT_ANY_CODES.has(diagnostic.code))
-    );
+    ].filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
     if (!diagnostics.length) {
       if (useJavaScriptMode) return { executableSource: source };
       return emitExecuteBody(program, sourceFile);
@@ -254,83 +222,12 @@ export class AgentJavaScriptChecker {
     this.projectVersion++;
   }
 
-  private executeProgram(source: string, useJavaScriptMode: boolean) {
-    const executeFileName = useJavaScriptMode ? EXECUTE_JS_FILE : EXECUTE_TS_FILE;
-    this.updateFile(executeFileName, WRAPPER_PREFIX + source + WRAPPER_SUFFIX);
-    const service = useJavaScriptMode ? this.jsService : this.getTypeScriptService();
-    const program = service.getProgram()!;
-    const sourceFile = program.getSourceFile(executeFileName)!;
-    return { service, program, sourceFile };
-  }
-
   dispose(): void {
     this.jsService.dispose();
     this.tsService?.dispose();
     this.tsService = undefined;
     this.files.clear();
   }
-}
-
-function isTransparentToolWrapper(
-  node: ts.Node
-): node is ts.ParenthesizedExpression | ts.NonNullExpression | ts.AsExpression | ts.SatisfiesExpression {
-  return (
-    ts.isParenthesizedExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node)
-  );
-}
-
-type MemberAccessNode = ts.PropertyAccessExpression | ts.ElementAccessExpression;
-
-function isMemberAccess(node: ts.Node): node is MemberAccessNode {
-  return ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
-}
-
-function memberSegment(node: MemberAccessNode): string | undefined {
-  if (ts.isPropertyAccessExpression(node)) {
-    return ts.isIdentifier(node.name) ? node.name.text : undefined;
-  }
-  let arg = node.argumentExpression;
-  while (isTransparentToolWrapper(arg)) arg = arg.expression;
-  return ts.isStringLiteralLike(arg) ? arg.text : undefined;
-}
-
-function extractTypeScriptToolReferences(sourceFile: ts.SourceFile, checker: ts.TypeChecker): string[][] {
-  const references: string[][] = [];
-  // Before API declarations are loaded, a free value named tools still denotes
-  // the parameter injected by the runtime. A local value has its own symbol.
-  const hostTools = checker.resolveName("tools", sourceFile, ts.SymbolFlags.Value, false);
-  const toolPath = (node: ts.Expression): string[] | undefined => {
-    let current: ts.Expression = node;
-    while (isTransparentToolWrapper(current)) current = current.expression;
-    if (ts.isIdentifier(current) && current.text === "tools") {
-      return checker.getSymbolAtLocation(current) === hostTools ? [] : undefined;
-    }
-    if (!isMemberAccess(current)) return undefined;
-    const segment = memberSegment(current);
-    if (segment === undefined) return undefined;
-    const parent = toolPath(current.expression);
-    return parent && [...parent, segment];
-  };
-  const isContinuedMemberAccess = (node: MemberAccessNode): boolean => {
-    let current: ts.Node = node;
-    while (current.parent && isTransparentToolWrapper(current.parent) && current.parent.expression === current) {
-      current = current.parent;
-    }
-    return Boolean(current.parent && isMemberAccess(current.parent) && current.parent.expression === current);
-  };
-  const visit = (node: ts.Node) => {
-    if (ts.isInterfaceDeclaration(node) || ts.isPartOfTypeNode(node)) return;
-    if (isMemberAccess(node) && !isContinuedMemberAccess(node)) {
-      const path = toolPath(node);
-      if (path?.length) references.push(path);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return references;
 }
 
 function nodeLocation(sourceFile: ts.SourceFile, node: ts.Node): AgentScriptError["location"] {
