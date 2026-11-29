@@ -79,9 +79,13 @@ const PRIMITIVE_TYPE_FLAGS =
   ts.TypeFlags.Null |
   ts.TypeFlags.Never;
 
+const LINE_TERMINATOR_RE = /[\r\n\u2028\u2029]/;
+const NON_LINE_TERMINATOR_RE = /[^\r\n\u2028\u2029]/g;
+
 /** In-memory JS-first & erasable-TypeScript checker/stripper. Owned by a dedicated Worker; never executes supplied code. */
 export class AgentJavaScriptChecker {
   private files = new Map<string, { source: string; version: number }>();
+  private nextFileVersion = 0;
   private projectVersion = 0;
   private readonly jsService: ts.LanguageService;
   private tsService?: ts.LanguageService;
@@ -178,7 +182,7 @@ export class AgentJavaScriptChecker {
     next.set(executeFileName, checkedSource);
     for (const [name, text] of next) {
       const old = this.files.get(name);
-      if (old?.source !== text) this.files.set(name, { source: text, version: (old?.version ?? 0) + 1 });
+      if (old?.source !== text) this.files.set(name, { source: text, version: ++this.nextFileVersion });
     }
     this.projectVersion++;
 
@@ -286,27 +290,42 @@ function isTransparentToolWrapper(
   );
 }
 
+type MemberAccessNode = ts.PropertyAccessExpression | ts.ElementAccessExpression;
+
+function isMemberAccess(node: ts.Node): node is MemberAccessNode {
+  return ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
+}
+
+function memberSegment(node: MemberAccessNode): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) {
+    return ts.isIdentifier(node.name) ? node.name.text : undefined;
+  }
+  let arg = node.argumentExpression;
+  while (isTransparentToolWrapper(arg)) arg = arg.expression;
+  return ts.isStringLiteralLike(arg) ? arg.text : undefined;
+}
+
 function extractTypeScriptToolReferences(sourceFile: ts.SourceFile): readonly string[] {
   const references = new Set<string>();
   const toolPath = (node: ts.Expression): string[] | undefined => {
     let current: ts.Expression = node;
     while (isTransparentToolWrapper(current)) current = current.expression;
     if (ts.isIdentifier(current)) return current.text === "tools" ? [] : undefined;
-    if (!ts.isPropertyAccessExpression(current) || !ts.isIdentifier(current.name)) return undefined;
+    if (!isMemberAccess(current)) return undefined;
+    const segment = memberSegment(current);
+    if (!segment) return undefined;
     const parent = toolPath(current.expression);
-    return parent && [...parent, current.name.text];
+    return parent && [...parent, segment];
   };
-  const isContinuedPropertyAccess = (node: ts.PropertyAccessExpression): boolean => {
+  const isContinuedMemberAccess = (node: MemberAccessNode): boolean => {
     let current: ts.Node = node;
     while (current.parent && isTransparentToolWrapper(current.parent) && current.parent.expression === current) {
       current = current.parent;
     }
-    return Boolean(
-      current.parent && ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current
-    );
+    return Boolean(current.parent && isMemberAccess(current.parent) && current.parent.expression === current);
   };
   const visit = (node: ts.Node) => {
-    if (ts.isPropertyAccessExpression(node) && !isContinuedPropertyAccess(node)) {
+    if (isMemberAccess(node) && !isContinuedMemberAccess(node)) {
       const path = toolPath(node);
       if (path?.length) references.add(path.join("."));
     }
@@ -381,7 +400,7 @@ function validateErasableTypeScriptAst(sourceFile: ts.SourceFile): AgentScriptEr
         const openParen = node.getChildren(sourceFile).find((child) => child.kind === ts.SyntaxKind.OpenParenToken);
         if (
           openParen &&
-          /[\r\n]/.test(sourceFile.text.slice(node.getStart(sourceFile), openParen.getStart(sourceFile)))
+          LINE_TERMINATOR_RE.test(sourceFile.text.slice(node.getStart(sourceFile), openParen.getStart(sourceFile)))
         ) {
           reject(
             node,
@@ -400,7 +419,9 @@ function validateErasableTypeScriptAst(sourceFile: ts.SourceFile): AgentScriptEr
           );
         if (
           closeParen &&
-          /[\r\n]/.test(sourceFile.text.slice(closeParen.end, node.equalsGreaterThanToken.getStart(sourceFile)))
+          LINE_TERMINATOR_RE.test(
+            sourceFile.text.slice(closeParen.end, node.equalsGreaterThanToken.getStart(sourceFile))
+          )
         ) {
           reject(
             node,
@@ -441,6 +462,12 @@ type ErasureSpan = {
  */
 function eraseTypeScriptSyntax(source: string, sourceFile: ts.SourceFile): string {
   const spans: ErasureSpan[] = [];
+  // Track end positions of statements / class fields that rely on ASI (no trailing ';').
+  // If an erasure span removes the trailing tokens of such a statement (e.g. `as T`,
+  // `satisfies T`, `!`, type args, or `: Type`), inserting `;` at the start of that
+  // trailing span preserves the exact statement boundary so a following `(`, `[`, `` ` ``
+  // or unary operator on the next line cannot merge into a call or expression.
+  const asiStatementEnds = new Set<number>();
   const erase = (start: number, end: number, semicolon = false) => {
     if (end > start) spans.push({ start, end, semicolon });
   };
@@ -502,6 +529,16 @@ function eraseTypeScriptSyntax(source: string, sourceFile: ts.SourceFile): strin
   };
 
   const visit = (node: ts.Node) => {
+    if (
+      (ts.isVariableStatement(node) ||
+        ts.isExpressionStatement(node) ||
+        ts.isReturnStatement(node) ||
+        ts.isThrowStatement(node) ||
+        ts.isPropertyDeclaration(node)) &&
+      source[node.end - 1] !== ";"
+    ) {
+      asiStatementEnds.add(node.end);
+    }
     if (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node) || ts.isIndexSignatureDeclaration(node)) {
       eraseNode(node, true);
       return;
@@ -610,9 +647,13 @@ function eraseTypeScriptSyntax(source: string, sourceFile: ts.SourceFile): strin
     const prev = merged.at(-1);
     if (!prev || span.start >= prev.end) {
       merged.push({ ...span });
-    } else if (span.end > prev.end) {
-      prev.end = span.end;
+    } else {
+      if (span.end > prev.end) prev.end = span.end;
+      if (span.semicolon) prev.semicolon = true;
     }
+  }
+  for (const span of merged) {
+    if (asiStatementEnds.has(span.end)) span.semicolon = true;
   }
 
   const out: string[] = [];
@@ -620,9 +661,12 @@ function eraseTypeScriptSyntax(source: string, sourceFile: ts.SourceFile): strin
   for (const span of merged) {
     if (span.start > cursor) out.push(source.slice(cursor, span.start));
     const slice = source.slice(span.start, span.end);
-    let blanked = slice.replace(/[^\r\n]/g, " ");
-    if (span.semicolon && blanked.length > 0 && blanked[0] !== "\r" && blanked[0] !== "\n") {
-      blanked = ";" + blanked.slice(1);
+    let blanked = slice.replace(NON_LINE_TERMINATOR_RE, " ");
+    if (span.semicolon) {
+      const firstNonTerminator = blanked.search(NON_LINE_TERMINATOR_RE);
+      if (firstNonTerminator !== -1) {
+        blanked = `${blanked.slice(0, firstNonTerminator)};${blanked.slice(firstNonTerminator + 1)}`;
+      }
     }
     out.push(blanked);
     cursor = span.end;

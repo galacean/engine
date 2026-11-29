@@ -662,7 +662,9 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     ["auto-accessor", "class A { accessor x: number = 1; }\nreturn new A().x;"],
     ["multiline generic arrow after return", "function make() {\n  return <\n    T,\n  >(x: T) => x;\n}\nreturn typeof make();"],
     ["multiline async generic arrow", "const f = async <\n  T,\n>(x: T) => x;\nreturn await f(1);"],
-    ["multiline arrow return type before =>", "const f = (x: number):\n  number => x;\nreturn f(1);"]
+    ["multiline arrow return type before =>", "const f = (x: number):\n  number => x;\nreturn f(1);"],
+    ["U+2028 generic arrow after return", "function make() { return <\u2028T,\u2028>(x: T) => x; }\nreturn typeof make();"],
+    ["U+2029 arrow return type before =>", "const f = (x: number):\u2029 number => x;\nreturn f(1);"]
   ])("rejects non-erasable TypeScript syntax (%s) with SCRIPT_UNSUPPORTED", (_label, source) => {
     const compiled = checker.compile(source, []);
     expect(compiled.error).toMatchObject({
@@ -750,5 +752,93 @@ describe("erasable TypeScript checking, stripping and execution", () => {
       error: { code: "SCRIPT_CHECK_FAILED", message: expect.stringContaining("TS2322") },
       receipt: { status: "rejected" }
     });
+  });
+
+  it("preserves ASI statement boundaries after erasing trailing as, satisfies, or type annotations", async () => {
+    const runTs = (id: string, source: string) =>
+      executeAgentEdit(
+        new JavaScriptAgentScriptRuntime(),
+        compileAdapter,
+        {
+          id,
+          source,
+          signal: new AbortController().signal,
+          maxToolCalls: 10,
+          timeoutMs: 2_000,
+          toolBindings: []
+        },
+        []
+      );
+
+    expect(
+      await runTs(
+        "asi-as-call",
+        "let calls = 0;\nconst f = () => ++calls;\nconst callback = f as typeof f\n(1);\nreturn calls;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-satisfies-call",
+        "let calls = 0;\nconst f = () => ++calls;\nconst callback = f satisfies typeof f\n(1);\nreturn calls;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-as-expr-stmt",
+        "let calls = 0;\nconst f = () => ++calls;\nf as typeof f\n(1);\nreturn calls;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-as-multiline-and-bracket",
+        "let calls = 0;\nconst f = () => ++calls;\nconst callback = f as\n  typeof f\n[0];\nreturn typeof callback === 'function' ? calls : -1;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-class-property",
+        "const key = 'other';\nconst f = { other: 99 };\nclass Box {\n  value = f as typeof f\n  [key] = 1\n}\nconst box = new Box();\nreturn [box.value.other, box.other];"
+      )
+    ).toMatchObject({ ok: true, output: [99, 1], receipt: { status: "completed" } });
+
+    // TypeScript itself parses `f!\\n(1)` as a single CallExpression `(f!)(1)`,
+    // so erased execution must match TS semantics (1 call when callable, rejected on arity mismatch).
+    expect(
+      await runTs(
+        "asi-nonnull-matches-ts-call",
+        "let calls = 0;\nconst f: ((x?: number) => number) | null = () => ++calls;\nconst callback = f!\n(1);\nreturn [calls, callback];"
+      )
+    ).toMatchObject({ ok: true, output: [1, 1], receipt: { status: "completed" } });
+  });
+
+  it("invalidates re-added API declarations across bidirectional JS and TS service switches", () => {
+    const isolated = new AgentJavaScriptChecker(agentTypecheckLibraries);
+    const oldDecl = [{ id: "tools/api.d.ts", source: "declare const api: { old(): number };" }];
+    const currentDecl = [{ id: "tools/api.d.ts", source: "declare const api: { current(): number };" }];
+    try {
+      // JS -> TS (removed) -> JS (re-added with same module id, new content)
+      expect(isolated.check("return api.old();", oldDecl)).toBeUndefined();
+      expect(isolated.check("const x: number = 1; return x;", [])).toBeUndefined();
+      expect(isolated.check("return api.current();", currentDecl)).toBeUndefined();
+      expect(isolated.check("return api.old();", currentDecl)).toMatchObject({
+        code: "SCRIPT_CHECK_FAILED",
+        message: expect.stringContaining("TS2339")
+      });
+
+      // TS -> JS (removed) -> TS (re-added with same module id, new content)
+      expect(isolated.check("const v: number = api.old(); return v;", oldDecl)).toBeUndefined();
+      expect(isolated.check("return 1;", [])).toBeUndefined();
+      expect(isolated.check("const v: number = api.current(); return v;", currentDecl)).toBeUndefined();
+      expect(isolated.check("const v: number = api.old(); return v;", currentDecl)).toMatchObject({
+        code: "SCRIPT_CHECK_FAILED",
+        message: expect.stringContaining("TS2339")
+      });
+    } finally {
+      isolated.dispose();
+    }
   });
 });

@@ -150,16 +150,22 @@ it("returns executableSource from checkAndCompile and catches unknown tools in T
       "await (tools.time).update({});",
       "await tools.time!.update({});",
       "await (tools.time as typeof tools.time).update({});",
-      "await (tools.time satisfies typeof tools.time).update({});"
+      "await (tools.time satisfies typeof tools.time).update({});",
+      'await tools.time["update"]({});',
+      "await tools.time[`update`]({});",
+      'await tools["time"]["update"]({});',
+      'await (tools.time as typeof tools.time)["update"]({});',
+      'await tools.time["update" as const]({});'
     ]) {
       expect(tsChecker.preflight(wrapped, ["time.update"]), wrapped).toBeUndefined();
-      const bad = wrapped.replace(".update(", ".missing(");
+      const bad = wrapped.replace("update", "missing");
       expect(tsChecker.preflight(bad, ["time.update"]), bad).toMatchObject({
         code: "UNKNOWN_TOOL",
         tool: "time.missing",
         phase: "parse"
       });
     }
+    expect(tsChecker.preflight('const key = "update"; await tools.time[key]({});', ["time.update"])).toBeUndefined();
   } finally {
     tsChecker.dispose();
   }
