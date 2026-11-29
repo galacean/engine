@@ -380,6 +380,8 @@ export type AgentScriptCall = {
   editorComponents?: readonly AgentEditorComponentBinding[];
   id: string;
   source: string;
+  /** Type-erased executable JavaScript with 1:1 line correspondence to source. */
+  executableSource?: string;
   toolBindings: readonly AgentScriptToolBinding[];
   signal: AbortSignal;
   maxToolCalls: number;

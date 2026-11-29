@@ -35,8 +35,15 @@ export async function executeAgentEdit(
     status
   });
   let checked: AgentScriptError | undefined;
+  let executableSource: string | undefined = call.executableSource;
   try {
-    checked = await checker.check(call.source, declarations, call.signal);
+    if (checker.checkAndCompile) {
+      const compiled = await checker.checkAndCompile(call.source, declarations, call.signal);
+      checked = compiled.error;
+      executableSource = compiled.executableSource ?? executableSource;
+    } else {
+      checked = await checker.check(call.source, declarations, call.signal);
+    }
   } catch (error) {
     checked = { code: "SCRIPT_CHECK_UNAVAILABLE", phase: "check", message: message(error) };
   }
@@ -187,6 +194,7 @@ export async function executeAgentEdit(
     result = await abortable(
       runtime.execute({
         ...call,
+        ...(executableSource !== undefined ? { executableSource } : {}),
         signal: controller.signal,
         toolBindings,
         onTrace: (value) => {

@@ -134,3 +134,27 @@ it("does not build an unused project namespace while requesting a model-only ans
     expect(paths).not.toHaveBeenCalled();
   } finally { agent.dispose(); }
 });
+
+it("returns executableSource from checkAndCompile and catches unknown tools in TypeScript preflight", async () => {
+  const { AgentJavaScriptChecker } = await import("../src/ai-chat/agent-script-checker");
+  const { agentTypecheckLibraries } = await import("../src/script-checking/typecheck-libraries");
+  const tsChecker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+  try {
+    expect(
+      tsChecker.preflight("const count: number = 1;\nawait tools.unknown.call({ count } as const);", ["time.update"])
+    ).toMatchObject({ code: "UNKNOWN_TOOL", tool: "unknown.call", phase: "parse" });
+    expect(
+      tsChecker.preflight("const count: number = 1;\nawait tools.time.update({ count } as const);", ["time.update"])
+    ).toBeUndefined();
+  } finally {
+    tsChecker.dispose();
+  }
+
+  const w = worker();
+  const workerChecker = new WorkerAgentScriptChecker(() => w as unknown as Worker);
+  const pending = workerChecker.checkAndCompile("const x: number = 1; return x;", [], new AbortController().signal);
+  const req = w.postMessage.mock.calls[0][0];
+  w.onmessage({ data: { id: req.id, executableSource: "const x         = 1; return x;" } });
+  expect(await pending).toEqual({ error: undefined, executableSource: "const x         = 1; return x;" });
+  workerChecker.dispose();
+});

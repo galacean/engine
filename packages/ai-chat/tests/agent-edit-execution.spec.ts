@@ -504,3 +504,169 @@ it("reports completion failures without erasing an accepted author edit",async()
  const t=harness('await tools.create({name:"cube"});');t.transaction.complete=()=>{throw Error("release failed");};
  const result=await t.run();expect(result).toMatchObject({ok:true,receipt:{status:"committed",runtimeErrors:["Edit resource cleanup failed: release failed"]}});expect(t.state.names).toEqual(["cube"]);
 });
+
+describe("erasable TypeScript checking, stripping and execution", () => {
+  const compileAdapter = {
+    check: async (source: string, modules: Parameters<typeof checker.check>[1]) => checker.check(source, modules),
+    checkAndCompile: async (source: string, modules: Parameters<typeof checker.compile>[1]) =>
+      checker.compile(source, modules)
+  };
+  const tsDeclarations = [
+    {
+      id: "ts-tools.d.ts",
+      imports: [],
+      source: `
+        type Anchor = { kind: "point"; x: number; y: number; z: number } | { kind: "viewer" };
+        type Target = { anchor: Anchor; placement: { snapTo: "ground" | "water" } };
+        type AssetRead = { path: string } & (
+          | { kind: "text"; content: string }
+          | { kind: "structured"; data: unknown }
+        );
+        declare const tools: {
+          readMat(input: { path: string }): Promise<AssetRead>;
+          place(input: { target: Target; coords: [number, number, number] }): Promise<{ ok: boolean; label: string }>;
+        };
+      `
+    }
+  ];
+
+  it("typechecks, erases and executes erasable TypeScript syntax end-to-end while keeping trace.source intact", async () => {
+    const source = [
+      'type ShaderEntry = { name: string; value: number };',
+      'interface MatPayload { shaderData: ShaderEntry[]; }',
+      'function firstOrThrow<T>(items: T[]): T {',
+      '  return items[0]!;',
+      '}',
+      'function format(x: number): string;',
+      'function format(x: string): string;',
+      'function format(x: number | string): string { return String(x); }',
+      'interface Labeler { label(): string; }',
+      'class PointHelper implements Labeler {',
+      '  declare ghost?: string;',
+      '  private readonly prefix: string;',
+      '  constructor(prefix: string) { this.prefix = prefix; }',
+      '  public label(this: PointHelper, suffix?: string): string { return `${this.prefix}:${suffix ?? "ok"}`; }',
+      '}',
+      'const mat = await tools.readMat({ path: "a.mat" });',
+      'if (mat.kind !== "structured") throw new Error("not structured");',
+      'const payload = mat.data as MatPayload;',
+      'const entry = firstOrThrow<ShaderEntry>(payload.shaderData);',
+      'const coords: [number, number, number] = [1, entry.value, 3];',
+      'const target = {',
+      '  anchor: { kind: "point", x: 1, y: 2, z: 3 },',
+      '  placement: { snapTo: "ground" }',
+      '} as const satisfies { anchor: { kind: "point"; x: number; y: number; z: number }; placement: { snapTo: "ground" } };',
+      'const res = await tools.place({ target, coords });',
+      'const helper = new PointHelper("p");',
+      'const angle = entry.value as number;',
+      'const rawCount = 1',
+      'type AsiGuard = { x: number }',
+      '(rawCount as number).toFixed(0);',
+      'return { label: `${res.label}:${helper.label(format(angle))}` };'
+    ].join("\n");
+    let capturedTrace: Parameters<NonNullable<AgentScriptCall["onTrace"]>>[0] | undefined;
+    const result = await executeAgentEdit(
+      new JavaScriptAgentScriptRuntime(),
+      compileAdapter,
+      {
+        id: "ts-e2e",
+        source,
+        signal: new AbortController().signal,
+        maxToolCalls: 10,
+        timeoutMs: 2_000,
+        onTrace: (t) => {
+          capturedTrace = t;
+        },
+        toolBindings: [
+          {
+            name: "readMat",
+            effect: "read",
+            invoke: async () => ({
+              ok: true,
+              value: { path: "a.mat", kind: "structured", data: { shaderData: [{ name: "u_depth", value: 7 }] } }
+            })
+          },
+          {
+            name: "place",
+            effect: "read",
+            invoke: async (input) => ({
+              ok: true,
+              value: { ok: true, label: JSON.stringify(input) }
+            })
+          }
+        ]
+      },
+      tsDeclarations
+    );
+    expect(result).toMatchObject({ ok: true, receipt: { status: "completed" } });
+    expect((result as { ok: true; output: { label: string } }).output.label).toContain('"snapTo":"ground"');
+    expect((result as { ok: true; output: { label: string } }).output.label).toContain("p:7");
+    expect(capturedTrace?.source).toBe(source);
+  });
+
+  it("preserves exact 1:1 runtime throw line numbers after multiline type declarations and assertions", async () => {
+    const source = [
+      "interface MultiLine {",
+      "  a: number;",
+      "  b: string;",
+      "}",
+      "const v: MultiLine = {",
+      "  a: 1,",
+      '  b: "x"',
+      "} as const;",
+      'throw new Error(`boom:${v.a}`);'
+    ].join("\n");
+    const result = await executeAgentEdit(
+      new JavaScriptAgentScriptRuntime(),
+      compileAdapter,
+      {
+        id: "ts-line",
+        source,
+        signal: new AbortController().signal,
+        maxToolCalls: 10,
+        timeoutMs: 2_000,
+        toolBindings: []
+      },
+      []
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "SCRIPT_RUNTIME_ERROR", location: { source: "execute.code", line: 9 } }
+    });
+  });
+
+  it("keeps evolving empty arrays, null-initialized variables and dynamic dictionary indexing valid in TypeScript mode", () => {
+    const code = [
+      "const results = [];",
+      "const byType = {};",
+      "let committed = null;",
+      'for (let i = 0; i < 2; i++) {',
+      '  committed = { id: i, kind: i === 0 ? "a" : "b" };',
+      '  byType[committed.kind] = (byType[committed.kind] || 0) + 1;',
+      '  results.push({ ok: true, id: committed.id });',
+      "}",
+      "function add(a, b) { return a + b; }",
+      "return { results, byType, sum: add(1, 2) };"
+    ].join("\n");
+    const compiled = checker.compile(code, []);
+    expect(compiled.error).toBeUndefined();
+    expect(compiled.executableSource).toBeDefined();
+  });
+
+  it.each([
+    ["enum", "enum Color { Red = 1 }\nreturn Color.Red;"],
+    ["namespace", "namespace Foo { export const x = 1; }\nreturn Foo.x;"],
+    ["parameter property", "class A { constructor(public x: number) {} }\nreturn new A(1).x;"],
+    ["decorator", "function dec(target: unknown) {}\n@dec\nclass A {}\nreturn new A();"],
+    ["angle-bracket assertion", "const x: unknown = 1;\nreturn <number>\n  x;"],
+    ["auto-accessor", "class A { accessor x: number = 1; }\nreturn new A().x;"]
+  ])("rejects non-erasable TypeScript syntax (%s) with SCRIPT_UNSUPPORTED", (_label, source) => {
+    const compiled = checker.compile(source, []);
+    expect(compiled.error).toMatchObject({
+      code: "SCRIPT_UNSUPPORTED",
+      phase: "check",
+      location: { source: "execute.code", line: expect.any(Number) }
+    });
+    expect(compiled.executableSource).toBeUndefined();
+  });
+});

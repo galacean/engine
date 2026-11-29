@@ -24,6 +24,7 @@ scope.onmessage = ({ data }) => {
     .execute({
       id: data.id,
       source: data.source,
+      ...(data.executableSource !== undefined ? { executableSource: data.executableSource } : {}),
       editorComponents: data.editorComponents,
       signal: new AbortController().signal,
       timeoutMs: data.timeoutMs,

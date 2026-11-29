@@ -106,8 +106,9 @@ async function executeScript(
   logs: string[],
   onLog?: (line: string, entry: AgentConsoleEntry) => void
 ): Promise<{ result: AgentScriptResult; errorStack?: string }> {
+  const runnableSource = call.executableSource ?? call.source;
   const sourceUrl = agentScriptSourceUrl(call.id);
-  const sourceLineCount = call.source.split(/\r?\n/).length;
+  const sourceLineCount = runnableSource.split(/\r?\n/).length;
   if (call.signal.aborted) {
     return { result: scriptFailure("SCRIPT_CANCELLED", "cancelled", "Agent Script cancelled") };
   }
@@ -117,7 +118,7 @@ async function executeScript(
       result: scriptFailure("SCRIPT_UNSUPPORTED", "parse", `Agent Script exceeds ${MAX_SCRIPT_BYTES} bytes`)
     };
   }
-  const syntax = analyzeAgentScript(call.source);
+  const syntax = analyzeAgentScript(runnableSource);
   if (syntax.error) return { result: { ok: false, error: syntax.error }, errorStack: syntax.errorStack };
 
   let fn: (...args: unknown[]) => Promise<unknown>;
@@ -127,7 +128,7 @@ async function executeScript(
       "console",
       "editor",
       ...HOST_BINDINGS,
-      `"use strict";\n${call.source}\n//# sourceURL=${sourceUrl}`
+      `"use strict";\n${runnableSource}\n//# sourceURL=${sourceUrl}`
     );
   } catch (error) {
     return {

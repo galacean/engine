@@ -24,8 +24,7 @@ const systems = [
 const native = withNativeEditingKnowledge({ catalog: "", entries: [], modules: [] }).modules;
 // The original failed example, including its explicit union annotation.
 const loop = `
-/** @type {("MasonrySystem" | "PlannedMasonrySystem" | "FarmingSystem")[]} */
-const types = ["MasonrySystem", "PlannedMasonrySystem", "FarmingSystem"];
+const types: ("MasonrySystem" | "PlannedMasonrySystem" | "FarmingSystem")[] = ["MasonrySystem", "PlannedMasonrySystem", "FarmingSystem"];
 for (const type of types) { await editor.component.query({type}); }
 `;
 
@@ -79,9 +78,9 @@ describe.each([
           for (const system of results) {
             if (system.type === "FarmingSystem") {
               const diagnosis = await system.getDiagnostics();
-              /** @type {true} */ const ok = diagnosis.ok;
+              const ok: true = diagnosis.ok;
             } else if (system.type === "MasonrySystem") {
-              /** @type {boolean} */ const enabled = (await system.read()).enabled;
+              const enabled: boolean = (await system.read()).enabled;
             } else {
               const page = await system.listComponents({category: "building"});
               page.items[0].shape;
@@ -110,7 +109,7 @@ describe.each([
         'await planned.listComponents({category: "unknown"});',
         'await manual.getDiagnostics();',
         '(await planned.listComponents({category: "surface"})).items[0].shape;',
-        '/** @type {string} */ const wrong = (await manual.read()).enabled;'
+        'const wrong: string = (await manual.read()).enabled;'
       ]) expect(checker.check(queries + invalid, declarations)?.code, invalid).toBe("SCRIPT_CHECK_FAILED");
     }
   });
@@ -125,8 +124,7 @@ describe.each([
       `, declarations)?.code).toBe("SCRIPT_CHECK_FAILED");
       // A two-type query must not acquire FarmingSystem in its return union.
       expect(checker.check(`
-        /** @type {("MasonrySystem" | "PlannedMasonrySystem")[]} */
-        const types = ["MasonrySystem", "PlannedMasonrySystem"];
+        const types: ("MasonrySystem" | "PlannedMasonrySystem")[] = ["MasonrySystem", "PlannedMasonrySystem"];
         for (const type of types) {
           for (const system of (await editor.component.query({${scene}type})).items) {
             if (system.type === "MasonrySystem") await system.read();
@@ -144,7 +142,7 @@ describe.each([
       'for (const type of ["MasonrySystem", "FarmingSystem"]) await editor.component.query({type});',
       'await editor.component.query({type: "FarmingSystem", farmId: "wrong-selector"});',
       'await editor.component.query({type: "MasonrySystem", scene: 123});',
-      '/** @type {("FarmingSystem" | "UnknownSystem")[]} */ const types=[]; for (const type of types) await editor.component.query({type});'
+      'const types: ("FarmingSystem" | "UnknownSystem")[] = []; for (const type of types) await editor.component.query({type});'
     ]) expect(checker.check(source, declarations)?.code, source).toBe("SCRIPT_CHECK_FAILED");
   });
 });
@@ -170,7 +168,7 @@ it("does not infer a system proxy from an optional Scene type filter", () => {
     for (const declarations of [[...native, ...systems], [...systems, ...native]]) {
       for (const initializer of ['{scene:"Main.scene"}', '{scene:"Main.scene",type:undefined}', '{scene:"Main.scene",type:"FarmingSystem"}']) {
         const source = `
-          /** @type {{scene:string,type?:"FarmingSystem"}} */ const query = ${initializer};
+          const query: {scene:string,type?:"FarmingSystem"} = ${initializer};
           const { items: results } = await editor.component.query(query);
           for (const ref of results) await editor.component.read({scene:ref.scene,id:ref.id});
         `;
@@ -178,8 +176,7 @@ it("does not infer a system proxy from an optional Scene type filter", () => {
         expect(checker.check(source + 'await results[0].getDiagnostics();', declarations)?.code).toBe("SCRIPT_CHECK_FAILED");
       }
       expect(checker.check(`
-        /** @type {{scene:string,type:"FarmingSystem"}} */
-        const query = {scene:"Main.scene",type:"FarmingSystem"};
+        const query: {scene:string,type:"FarmingSystem"} = {scene:"Main.scene",type:"FarmingSystem"};
         const { items: results } = await editor.component.query(query);
         await results[0].getDiagnostics();
       `, declarations)).toBeUndefined();

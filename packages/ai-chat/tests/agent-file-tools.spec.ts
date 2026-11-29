@@ -692,6 +692,37 @@ it("emits union narrowing hints for TS2339, destructuring availableProperties, a
     const refDiag = (refErr?.details as { diagnostics: Record<string, unknown>[] }).diagnostics[0];
     expect(refDiag.code).toBe(2339);
     expect(String(refDiag.hint)).toContain('!("$ref" in v)');
+
+    const unknownNarrowDeclarations = [
+      {
+        id: "declare/nested.d.ts",
+        source: `
+          type Anchor = { kind: "point"; x: number } | { kind: "viewer" };
+          type Target = { anchor: Anchor; placement: { snapTo: "ground" | "water" } };
+          declare const napi: {
+            readMat(): { kind: "structured"; data: unknown };
+            place(input: { target: Target }): void;
+          };
+        `
+      }
+    ];
+    const objErr = checker.check(
+      'const d = napi.readMat().data;\nif (d && typeof d === "object") console.log(d.shaderData);',
+      unknownNarrowDeclarations
+    );
+    expect(objErr?.code).toBe("SCRIPT_CHECK_FAILED");
+    const objDiag = (objErr?.details as { diagnostics: Record<string, unknown>[] }).diagnostics[0];
+    expect(objDiag.code).toBe(2339);
+    expect(String(objDiag.hint)).toContain("Record<string, any>");
+
+    const nestedErr = checker.check(
+      'const target = { anchor: { kind: "point", x: 1 }, placement: { snapTo: "ground" } };\nnapi.place({ target });',
+      unknownNarrowDeclarations
+    );
+    expect(nestedErr?.code).toBe("SCRIPT_CHECK_FAILED");
+    const nestedDiag = (nestedErr?.details as { diagnostics: Record<string, unknown>[] }).diagnostics[0];
+    expect(nestedDiag.code).toBe(2322);
+    expect(String(nestedDiag.hint)).toContain("as const");
   } finally {
     checker.dispose();
   }

@@ -1344,8 +1344,8 @@ it("preserves real checker diagnostics in the next model turn and permits repair
   const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
   try {
     for (const source of ["const x = unknownName;", " const x = ; ", " return unknownName; ",
-      '/** @type {{name: string}} */\nconst value = {name: 3}; return value;',
-      '\n/** @type {{name: string}} */\nconst value = {name: 3}; return value; ',
+      'const value: {name: string} = {name: 3}; return value;',
+      '\nconst value: {name: string} = {name: 3}; return value; ',
       ` ${Array.from({length: 15}, (_, i) => `missing${i};`).join(" ")} `]) {
       mockedRequest.mockReset();
       const expected = checker.check(source, [])!;
@@ -1361,11 +1361,11 @@ it("preserves real checker diagnostics in the next model turn and permits repair
         ...(expected.details ? { details: expected.details } : {}),
         ...(expected.location ? { location: expected.location } : {}) });
       if (expected.code === "SCRIPT_CHECK_FAILED") {
-        expect(toolResultsAt(1)[0].error).toMatch(/execute\.js\(\d+,\d+\): error TS\d+:/);
+        expect(toolResultsAt(1)[0].error).toMatch(/execute\.ts\(\d+,\d+\): error TS\d+:/);
       }
       if (source.includes("missing0")) expect(expected.details).toMatchObject({ totalDiagnostics: 15, truncated: true, diagnostics: expect.any(Array) });
-      if (source.includes("@type")) expect(expected.details).toMatchObject({ diagnostics: [expect.objectContaining({
-        relatedInformation: expect.arrayContaining([expect.objectContaining({ file: "/execute.js", line: expect.any(Number), column: expect.any(Number) })])
+      if (source.includes("{name: string}")) expect(expected.details).toMatchObject({ diagnostics: [expect.objectContaining({
+        relatedInformation: expect.arrayContaining([expect.objectContaining({ file: "/execute.ts", line: expect.any(Number), column: expect.any(Number) })])
       })] });
       const messages = mockedRequest.mock.calls[1][0].messages;
       const assistant = messages.find(message => message.role === "assistant" && message.toolCalls?.length);

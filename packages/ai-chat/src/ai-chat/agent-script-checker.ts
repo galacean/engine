@@ -1,16 +1,58 @@
 import { analyzeAgentScript } from "./agent-script-syntax";
 import * as ts from "typescript";
 import type { AgentApiDeclarationModule, AgentScriptError, AgentValue } from "./agent-types";
+import type { AgentScriptCheckResult } from "./agent-worker-checker";
 
 const environment = `declare const console: {
   log(...values: unknown[]): void; info(...values: unknown[]): void;
   warn(...values: unknown[]): void; error(...values: unknown[]): void; debug(...values: unknown[]): void;
 };`;
 
+const EXECUTE_FILE_NAME = "/execute.ts";
+const WRAPPER_PREFIX = "(async function () {\n";
+const WRAPPER_SUFFIX = "\n});";
+const WRAPPER_LINE_OFFSET = 1;
+const MAX_SCRIPT_BYTES = 32 * 1024;
+
 // Keep compiler diagnostics, but bound the additional type exploration on failures.
 const MAX_REPAIR_CONTEXTS = 3;
 
-/** In-memory JS checker. Owned by a dedicated Worker; never executes supplied code. */
+const ERASED_MODIFIER_KINDS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.PublicKeyword,
+  ts.SyntaxKind.PrivateKeyword,
+  ts.SyntaxKind.ProtectedKeyword,
+  ts.SyntaxKind.ReadonlyKeyword,
+  ts.SyntaxKind.OverrideKeyword,
+  ts.SyntaxKind.AbstractKeyword,
+  ts.SyntaxKind.DeclareKeyword
+]);
+
+const PARAMETER_PROPERTY_MODIFIER_KINDS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.PublicKeyword,
+  ts.SyntaxKind.PrivateKeyword,
+  ts.SyntaxKind.ProtectedKeyword,
+  ts.SyntaxKind.ReadonlyKeyword,
+  ts.SyntaxKind.OverrideKeyword
+]);
+
+// Pure unannotated-binding & dynamic-index implicit-any diagnostics; suppressed
+// so plain JS helpers (`function f(x)`, `let x = null`, `const a = []`,
+// `const map = {}; map[k] = v`) keep JS ergonomics while `noImplicitAny: true`
+// activates TypeScript's control-flow evolving types.
+const SUPPRESSED_IMPLICIT_ANY_CODES = new Set<number>([7005, 7006, 7008, 7010, 7019, 7031, 7034, 7053]);
+
+const PRIMITIVE_TYPE_FLAGS =
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.BigIntLike |
+  ts.TypeFlags.ESSymbolLike |
+  ts.TypeFlags.Void |
+  ts.TypeFlags.Undefined |
+  ts.TypeFlags.Null |
+  ts.TypeFlags.Never;
+
+/** In-memory erasable-TypeScript checker & type stripper. Owned by a dedicated Worker; never executes supplied code. */
 export class AgentJavaScriptChecker {
   private files = new Map<string, { source: string; version: number }>();
   private projectVersion = 0;
@@ -20,14 +62,12 @@ export class AgentJavaScriptChecker {
     for (const [name, source] of Object.entries(libraries)) this.files.set(name, { source, version: 0 });
     this.files.set("/environment.d.ts", { source: environment, version: 0 });
     const options: ts.CompilerOptions = {
-      allowJs: true,
-      checkJs: true,
       noEmit: true,
       target: ts.ScriptTarget.ES2023,
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,
       strictNullChecks: true,
-      noImplicitAny: false,
+      noImplicitAny: true,
       skipLibCheck: true,
       types: [],
       noLib: true
@@ -52,37 +92,79 @@ export class AgentJavaScriptChecker {
     this.service = ts.createLanguageService(host);
   }
 
+  /** Fast TypeScript-aware preflight that validates statically addressed `tools.*` references. */
+  preflight(source: string, toolNames: readonly string[]): AgentScriptError | undefined {
+    const checkedSource = `${WRAPPER_PREFIX}${source}${WRAPPER_SUFFIX}`;
+    const sourceFile = ts.createSourceFile(
+      EXECUTE_FILE_NAME,
+      checkedSource,
+      ts.ScriptTarget.ES2023,
+      true,
+      ts.ScriptKind.TS
+    );
+    const knownTools = new Set(toolNames);
+    const unknown = extractTypeScriptToolReferences(sourceFile).filter((name) => !knownTools.has(name));
+    if (unknown.length) {
+      return {
+        code: "UNKNOWN_TOOL",
+        phase: "parse",
+        message: `Agent Script 引用了未注册的 API：${unknown.join(", ")}；脚本尚未执行`,
+        tool: unknown[0]
+      };
+    }
+    return undefined;
+  }
+
   check(
     source: string,
     declarations: readonly Pick<AgentApiDeclarationModule, "id" | "source">[]
   ): AgentScriptError | undefined {
-    if (new TextEncoder().encode(source).byteLength > 32 * 1024)
+    return this.compile(source, declarations).error;
+  }
+
+  compile(
+    source: string,
+    declarations: readonly Pick<AgentApiDeclarationModule, "id" | "source">[]
+  ): AgentScriptCheckResult {
+    if (new TextEncoder().encode(source).byteLength > MAX_SCRIPT_BYTES)
       return {
-        code: "SCRIPT_UNSUPPORTED",
-        phase: "check",
-        message: "Agent Script exceeds 32768 bytes"
+        error: {
+          code: "SCRIPT_UNSUPPORTED",
+          phase: "check",
+          message: `Agent Script exceeds ${MAX_SCRIPT_BYTES} bytes`
+        }
       };
-    const syntax = analyzeAgentScript(source);
-    if (syntax.error?.code === "SCRIPT_UNSUPPORTED") return { ...syntax.error, phase: "check" };
     // Match the runtime's async execution context. Only the checker needs a
     // synthetic declaration; all public locations still refer to the input.
-    const lineOffset = 1;
-    const checkedSource = `(async function () {\n${source}\n});`;
+    const checkedSource = `${WRAPPER_PREFIX}${source}${WRAPPER_SUFFIX}`;
     const next = new Map(declarations.map((module) => [`/api/${module.id}`, module.source]));
     for (const name of this.files.keys()) {
       if (name.startsWith("/api/") && !next.has(name)) this.files.delete(name);
     }
-    next.set("/execute.js", checkedSource);
+    next.set(EXECUTE_FILE_NAME, checkedSource);
     for (const [name, text] of next) {
       const old = this.files.get(name);
       if (old?.source !== text) this.files.set(name, { source: text, version: (old?.version ?? 0) + 1 });
     }
     this.projectVersion++;
+    const program = this.service.getProgram()!;
+    const sourceFile = program.getSourceFile(EXECUTE_FILE_NAME)!;
+    const unsupported = validateErasableTypeScriptAst(sourceFile);
+    if (unsupported) return { error: unsupported };
     const diagnostics = [
-      ...this.service.getSyntacticDiagnostics("/execute.js"),
-      ...this.service.getSemanticDiagnostics("/execute.js")
-    ].filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
-    if (!diagnostics.length) return syntax.error ? { ...syntax.error, phase: "check" } : undefined;
+      ...this.service.getSyntacticDiagnostics(EXECUTE_FILE_NAME),
+      ...this.service.getSemanticDiagnostics(EXECUTE_FILE_NAME)
+    ].filter(
+      (diagnostic) =>
+        diagnostic.category === ts.DiagnosticCategory.Error && !SUPPRESSED_IMPLICIT_ANY_CODES.has(diagnostic.code)
+    );
+    if (!diagnostics.length) {
+      const erased = eraseTypeScriptSyntax(checkedSource, sourceFile);
+      const executableSource = erased.slice(WRAPPER_PREFIX.length, erased.length - WRAPPER_SUFFIX.length);
+      const syntax = analyzeAgentScript(executableSource);
+      if (syntax.error) return { error: { ...syntax.error, phase: "check" } };
+      return { executableSource };
+    }
     const describe = (diagnostic: ts.DiagnosticRelatedInformation) => {
       const position = diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
       const lineStarts = diagnostic.file?.getLineStarts();
@@ -103,13 +185,13 @@ export class AgentJavaScriptChecker {
           : {}),
         ...(position
           ? {
-              line: position.line + 1 - (diagnostic.file?.fileName === "/execute.js" ? lineOffset : 0),
+              line: position.line + 1 - (diagnostic.file?.fileName === EXECUTE_FILE_NAME ? WRAPPER_LINE_OFFSET : 0),
               column: position.character + 1
             }
           : {})
       };
     };
-    const typeChecker = this.service.getProgram()!.getTypeChecker();
+    const typeChecker = program.getTypeChecker();
     const items = diagnostics.slice(0, 12).map((diagnostic, index) => ({
       ...describe(diagnostic),
       ...(index < MAX_REPAIR_CONTEXTS ? repairContext(diagnostic, typeChecker) : {}),
@@ -123,21 +205,23 @@ export class AgentJavaScriptChecker {
     }));
     const first = items[0]!;
     return {
-      code: "SCRIPT_CHECK_FAILED",
-      phase: "check",
-      message: items
-        .map(
-          (item) =>
-            `${(item.file ?? "execute.js").replace(/^\//, "")}(${item.line ?? "?"},${item.column ?? "?"}): error TS${item.code}: ${item.message}`
-        )
-        .join("\n"),
-      location: first.line
-        ? { source: "execute.code", line: first.line, column: first.column! }
-        : { source: "execute.code" },
-      details: {
-        diagnostics: items,
-        totalDiagnostics: diagnostics.length,
-        truncated: diagnostics.length > items.length
+      error: {
+        code: "SCRIPT_CHECK_FAILED",
+        phase: "check",
+        message: items
+          .map(
+            (item) =>
+              `${(item.file ?? "execute.ts").replace(/^\//, "")}(${item.line ?? "?"},${item.column ?? "?"}): error TS${item.code}: ${item.message}`
+          )
+          .join("\n"),
+        location: first.line
+          ? { source: "execute.code", line: first.line, column: first.column! }
+          : { source: "execute.code" },
+        details: {
+          diagnostics: items,
+          totalDiagnostics: diagnostics.length,
+          truncated: diagnostics.length > items.length
+        }
       }
     };
   }
@@ -146,6 +230,309 @@ export class AgentJavaScriptChecker {
     this.service.dispose();
     this.files.clear();
   }
+}
+
+function extractTypeScriptToolReferences(sourceFile: ts.SourceFile): readonly string[] {
+  const references = new Set<string>();
+  const toolPath = (node: ts.Expression): string[] | undefined => {
+    if (ts.isIdentifier(node)) return node.text === "tools" ? [] : undefined;
+    if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.name)) return undefined;
+    const parent = toolPath(node.expression);
+    return parent && [...parent, node.name.text];
+  };
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      !(ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node)
+    ) {
+      const path = toolPath(node);
+      if (path?.length) references.add(path.join("."));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...references];
+}
+
+function nodeLocation(sourceFile: ts.SourceFile, node: ts.Node): AgentScriptError["location"] {
+  const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+  const line = position.line + 1 - WRAPPER_LINE_OFFSET;
+  return line >= 1 ? { source: "execute.code", line, column: position.character + 1 } : { source: "execute.code" };
+}
+
+function validateErasableTypeScriptAst(sourceFile: ts.SourceFile): AgentScriptError | undefined {
+  let error: AgentScriptError | undefined;
+  const reject = (node: ts.Node, message: string) => {
+    error ??= {
+      code: "SCRIPT_UNSUPPORTED",
+      phase: "check",
+      message,
+      location: nodeLocation(sourceFile, node)
+    };
+  };
+  const visit = (node: ts.Node) => {
+    if (error) return;
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      reject(node, "Agent Script cannot use dynamic import");
+      return;
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "eval") {
+      reject(node, "Agent Script cannot use eval");
+      return;
+    }
+    if (ts.isEnumDeclaration(node)) {
+      reject(
+        node,
+        "Agent Script only supports erasable TypeScript syntax; enum is not supported (use a const object with `as const` instead)"
+      );
+      return;
+    }
+    if (ts.isModuleDeclaration(node)) {
+      reject(node, "Agent Script only supports erasable TypeScript syntax; namespace/module is not supported");
+      return;
+    }
+    if (ts.isImportEqualsDeclaration(node)) {
+      reject(node, "Agent Script only supports erasable TypeScript syntax; import = is not supported");
+      return;
+    }
+    if (ts.isExportAssignment(node)) {
+      reject(node, "Agent Script only supports erasable TypeScript syntax; export = is not supported");
+      return;
+    }
+    if (ts.isDecorator(node)) {
+      reject(node, "Agent Script only supports erasable TypeScript syntax; decorators are not supported");
+      return;
+    }
+    if (ts.isTypeAssertionExpression(node)) {
+      reject(
+        node,
+        "Agent Script only supports erasable TypeScript syntax; angle-bracket type assertions (<Type>expr) are not supported (use `expr as Type` instead)"
+      );
+      return;
+    }
+    if (ts.isAutoAccessorPropertyDeclaration(node)) {
+      reject(node, "Agent Script only supports erasable TypeScript syntax; auto-accessor properties are not supported");
+      return;
+    }
+    if (
+      ts.isParameter(node) &&
+      ts.isConstructorDeclaration(node.parent) &&
+      ts.canHaveModifiers(node) &&
+      ts.getModifiers(node)?.some((modifier) => PARAMETER_PROPERTY_MODIFIER_KINDS.has(modifier.kind))
+    ) {
+      reject(
+        node,
+        "Agent Script only supports erasable TypeScript syntax; constructor parameter properties are not supported"
+      );
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return error;
+}
+
+type ErasureSpan = {
+  start: number;
+  end: number;
+  /** Place a leading semicolon when erasing whole statements/class elements to prevent ASI concatenation. */
+  semicolon?: boolean;
+};
+
+/**
+ * Strips erasable TypeScript syntax while preserving exact byte length and 1:1
+ * line/column coordinates for every remaining runtime token.
+ */
+function eraseTypeScriptSyntax(source: string, sourceFile: ts.SourceFile): string {
+  const spans: ErasureSpan[] = [];
+  const erase = (start: number, end: number, semicolon = false) => {
+    if (end > start) spans.push({ start, end, semicolon });
+  };
+  const eraseNode = (node: ts.Node, semicolon = false) => erase(node.getStart(sourceFile), node.end, semicolon);
+
+  const hasModifier = (node: ts.Node, kind: ts.SyntaxKind): boolean =>
+    ts.canHaveModifiers(node) && Boolean(ts.getModifiers(node)?.some((m) => m.kind === kind));
+
+  const eraseModifiers = (node: ts.Node) => {
+    if (!ts.canHaveModifiers(node)) return;
+    for (const modifier of ts.getModifiers(node) ?? []) {
+      if (ERASED_MODIFIER_KINDS.has(modifier.kind)) eraseNode(modifier);
+    }
+  };
+
+  const eraseColonType = (node: ts.Node, typeNode: ts.TypeNode | undefined) => {
+    if (!typeNode) return;
+    const typeStart = typeNode.getStart(sourceFile);
+    let colon: ts.Node | undefined;
+    for (const child of node.getChildren(sourceFile)) {
+      if (child.kind === ts.SyntaxKind.ColonToken && child.end <= typeStart) colon = child;
+    }
+    if (colon) erase(colon.getStart(sourceFile), typeNode.end);
+    else erase(typeStart, typeNode.end);
+  };
+
+  const eraseAngleList = (node: ts.Node, list: ts.NodeArray<ts.Node> | undefined) => {
+    if (!list) return;
+    const children = node.getChildren(sourceFile);
+    const listIndex = children.findIndex((child) => child.pos === list.pos && child.end === list.end);
+    if (listIndex === -1) return;
+    let lt: ts.Node | undefined;
+    for (let i = listIndex - 1; i >= 0; i--) {
+      if (children[i].kind === ts.SyntaxKind.LessThanToken) {
+        lt = children[i];
+        break;
+      }
+    }
+    let gt: ts.Node | undefined;
+    for (let i = listIndex + 1; i < children.length; i++) {
+      if (children[i].kind === ts.SyntaxKind.GreaterThanToken) {
+        gt = children[i];
+        break;
+      }
+    }
+    if (lt && gt) erase(lt.getStart(sourceFile), gt.end);
+  };
+
+  const eraseTrailingCommaInList = (parent: ts.Node, item: ts.Node) => {
+    for (const child of parent.getChildren(sourceFile)) {
+      if (child.kind !== ts.SyntaxKind.SyntaxList) continue;
+      const listChildren = child.getChildren(sourceFile);
+      const idx = listChildren.indexOf(item);
+      if (idx === -1) continue;
+      const next = listChildren[idx + 1];
+      if (next && next.kind === ts.SyntaxKind.CommaToken) eraseNode(next);
+      return;
+    }
+  };
+
+  const visit = (node: ts.Node) => {
+    if (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node) || ts.isIndexSignatureDeclaration(node)) {
+      eraseNode(node, true);
+      return;
+    }
+    if (
+      (ts.isVariableStatement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+      hasModifier(node, ts.SyntaxKind.DeclareKeyword)
+    ) {
+      eraseNode(node, true);
+      return;
+    }
+    if (
+      (ts.isFunctionDeclaration(node) ||
+        ts.isMethodDeclaration(node) ||
+        ts.isConstructorDeclaration(node) ||
+        ts.isGetAccessorDeclaration(node) ||
+        ts.isSetAccessorDeclaration(node)) &&
+      !node.body
+    ) {
+      eraseNode(node, true);
+      return;
+    }
+    if (ts.isPropertyDeclaration(node)) {
+      if (hasModifier(node, ts.SyntaxKind.DeclareKeyword) || hasModifier(node, ts.SyntaxKind.AbstractKeyword)) {
+        eraseNode(node, true);
+        return;
+      }
+      eraseModifiers(node);
+      if (node.questionToken) eraseNode(node.questionToken);
+      if (node.exclamationToken) eraseNode(node.exclamationToken);
+      eraseColonType(node, node.type);
+      if (ts.isComputedPropertyName(node.name)) visit(node.name);
+      if (node.initializer) visit(node.initializer);
+      return;
+    }
+    if (ts.isVariableDeclaration(node)) {
+      if (node.exclamationToken) eraseNode(node.exclamationToken);
+      eraseColonType(node, node.type);
+      visit(node.name);
+      if (node.initializer) visit(node.initializer);
+      return;
+    }
+    if (ts.isParameter(node)) {
+      if (ts.isIdentifier(node.name) && node.name.text === "this") {
+        eraseNode(node);
+        eraseTrailingCommaInList(node.parent, node);
+        return;
+      }
+      eraseModifiers(node);
+      if (node.questionToken) eraseNode(node.questionToken);
+      eraseColonType(node, node.type);
+      visit(node.name);
+      if (node.initializer) visit(node.initializer);
+      return;
+    }
+    if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node) ||
+      ts.isGetAccessorDeclaration(node) ||
+      ts.isSetAccessorDeclaration(node) ||
+      ts.isConstructorDeclaration(node)
+    ) {
+      eraseModifiers(node);
+      if (ts.isMethodDeclaration(node) && node.questionToken) eraseNode(node.questionToken);
+      if ("typeParameters" in node) eraseAngleList(node, node.typeParameters);
+      if ("type" in node) eraseColonType(node, node.type);
+      if ("name" in node && node.name && ts.isComputedPropertyName(node.name)) visit(node.name);
+      for (const param of node.parameters) visit(param);
+      if (node.body) visit(node.body);
+      return;
+    }
+    if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
+      eraseModifiers(node);
+      eraseAngleList(node, node.typeParameters);
+      for (const clause of node.heritageClauses ?? []) {
+        if (clause.token === ts.SyntaxKind.ImplementsKeyword) eraseNode(clause);
+        else visit(clause);
+      }
+      for (const member of node.members) visit(member);
+      return;
+    }
+    if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
+      erase(node.expression.end, node.end);
+      visit(node.expression);
+      return;
+    }
+    if (
+      ts.isCallExpression(node) ||
+      ts.isNewExpression(node) ||
+      ts.isTaggedTemplateExpression(node) ||
+      ts.isExpressionWithTypeArguments(node)
+    ) {
+      eraseAngleList(node, node.typeArguments);
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  if (!spans.length) return source;
+
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  const merged: ErasureSpan[] = [];
+  for (const span of spans) {
+    const prev = merged.at(-1);
+    if (!prev || span.start >= prev.end) {
+      merged.push({ ...span });
+    } else if (span.end > prev.end) {
+      prev.end = span.end;
+    }
+  }
+
+  const out: string[] = [];
+  let cursor = 0;
+  for (const span of merged) {
+    if (span.start > cursor) out.push(source.slice(cursor, span.start));
+    const slice = source.slice(span.start, span.end);
+    let blanked = slice.replace(/[^\r\n]/g, " ");
+    if (span.semicolon && blanked.length > 0 && blanked[0] !== "\r" && blanked[0] !== "\n") {
+      blanked = ";" + blanked.slice(1);
+    }
+    out.push(blanked);
+    cursor = span.end;
+  }
+  if (cursor < source.length) out.push(source.slice(cursor));
+  return out.join("");
 }
 
 /** Explain actual compiler evidence without weakening checks or inventing API names. */
@@ -210,7 +597,7 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
         let hasRefMember = false;
         let hasArrayMember = false;
         for (const member of receiverType.types) {
-          if (member.flags & (ts.TypeFlags.Primitive | ts.TypeFlags.Null | ts.TypeFlags.Undefined)) continue;
+          if (member.flags & PRIMITIVE_TYPE_FLAGS) continue;
           if (checker.isArrayType(member)) {
             hasArrayMember = true;
             continue;
@@ -255,6 +642,10 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
           hint
         };
       }
+      const isEmptyGenericObject =
+        properties.length === 0 &&
+        Boolean(receiverType.flags & (ts.TypeFlags.NonPrimitive | ts.TypeFlags.Object)) &&
+        !checker.isArrayType(receiverType);
       return {
         receiver: receiverNode.getText().slice(0, 300),
         receiverType: typeText(receiverType),
@@ -262,7 +653,12 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
           name: property.name,
           type: typeText(checker.getTypeOfSymbolAtLocation(property, receiverNode!))
         })),
-        totalProperties: properties.length
+        totalProperties: properties.length,
+        ...(isEmptyGenericObject
+          ? {
+              hint: 'Receiver is typed as a generic object without known properties (often after narrowing unknown). Narrow with property checks ("prop" in v) or assert its shape (e.g. v as Record<string, any> or a typed interface) before accessing properties.'
+            }
+          : {})
       };
     }
   }
@@ -309,7 +705,7 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
   }
   if (diagnostic.code === 18046)
     return {
-      hint: 'Value is typed as unknown. Narrow it first using typeof / Array.isArray / discriminant checks (e.g. kind === "structured" and typeof data === "object" && data !== null) before accessing properties.'
+      hint: 'Value is typed as unknown. Narrow it first (e.g. kind === "structured" && typeof data === "object" && data !== null) or assert its shape (e.g. data as Record<string, any> or a typed interface) before accessing properties.'
     };
   if ([18047, 18048, 18049, 2531, 2532, 2533].includes(diagnostic.code))
     return {
@@ -324,19 +720,51 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
   const literalType = checker.isArrayType(expected) ? (expected.getNumberIndexType() ?? expected) : expected;
   const isStringLiteralUnion = (type: ts.Type) =>
     type.isUnion() && type.types.every((member) => Boolean(member.flags & ts.TypeFlags.StringLiteral));
+  const isStringLiteralOrUnion = (type: ts.Type) =>
+    Boolean(type.flags & ts.TypeFlags.StringLiteral) || isStringLiteralUnion(type);
   const literalUnion = isStringLiteralUnion(literalType);
-  let widenedObjectLiteralProperty = false;
-  if (!literalUnion) {
-    for (const expectedProp of checker.getPropertiesOfType(expected)) {
+  const hasWidenedStringLiteralProperty = (
+    expectedType: ts.Type,
+    actualType: ts.Type,
+    depth = 0,
+    seen = new Set<string>(),
+    budget = { remaining: 64 }
+  ): boolean => {
+    if (depth > 4 || budget.remaining <= 0) return false;
+    budget.remaining--;
+    const exp = checker.getNonNullableType(expectedType);
+    const act = checker.getNonNullableType(actualType);
+    if (exp.isUnion()) {
+      return exp.types.some((member) => hasWidenedStringLiteralProperty(member, act, depth, seen, budget));
+    }
+    if (act.isUnion()) {
+      return act.types.some((member) => hasWidenedStringLiteralProperty(exp, member, depth, seen, budget));
+    }
+    if (checker.isArrayType(exp) && checker.isArrayType(act)) {
+      const expEl = exp.getNumberIndexType();
+      const actEl = act.getNumberIndexType();
+      return Boolean(expEl && actEl && hasWidenedStringLiteralProperty(expEl, actEl, depth + 1, seen, budget));
+    }
+    if (exp.flags & PRIMITIVE_TYPE_FLAGS || act.flags & PRIMITIVE_TYPE_FLAGS) return false;
+    const key = `${typeText(exp)}::${typeText(act)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    for (const expectedProp of checker.getPropertiesOfType(exp)) {
+      if (budget.remaining <= 0) return false;
+      const actualProp = checker.getPropertyOfType(act, expectedProp.name);
+      if (!actualProp) continue;
       const expectedPropType = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(expectedProp, value));
-      if (!isStringLiteralUnion(expectedPropType)) continue;
-      const actualProp = checker.getPropertyOfType(actual, expectedProp.name);
-      if (actualProp && checker.getTypeOfSymbolAtLocation(actualProp, value).flags & ts.TypeFlags.String) {
-        widenedObjectLiteralProperty = true;
-        break;
+      const actualPropType = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(actualProp, value));
+      if (isStringLiteralOrUnion(expectedPropType) && Boolean(actualPropType.flags & ts.TypeFlags.String)) {
+        return true;
+      }
+      if (hasWidenedStringLiteralProperty(expectedPropType, actualPropType, depth + 1, seen, budget)) {
+        return true;
       }
     }
-  }
+    return false;
+  };
+  const widenedObjectLiteralProperty = !literalUnion && hasWidenedStringLiteralProperty(expected, actual);
   const nonNullableExpected = checker.getNonNullableType(expected);
   const isTupleMismatch =
     checker.isTupleType(nonNullableExpected) && checker.isArrayType(actual) && !checker.isTupleType(actual);
@@ -344,7 +772,7 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
     !literalUnion &&
     !isTupleMismatch &&
     !checker.isArrayType(nonNullableExpected) &&
-    !(nonNullableExpected.flags & ts.TypeFlags.Primitive)
+    !(nonNullableExpected.flags & PRIMITIVE_TYPE_FLAGS)
       ? checker.getPropertiesOfType(nonNullableExpected)
       : [];
   return {
@@ -362,15 +790,15 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
       : {}),
     ...(isTupleMismatch
       ? {
-          hint: `Plain JS array variables widen to ${typeText(actual)}. Pass a fixed-length tuple literal matching ${typeText(nonNullableExpected)} directly inline, or annotate the variable with JSDoc /** @type {${typeText(nonNullableExpected)}} */.`
+          hint: `Array variables widen to ${typeText(actual)}. Pass a fixed-length tuple literal matching ${typeText(nonNullableExpected)} directly inline, add a type annotation (e.g. const v: ${typeText(nonNullableExpected)} = ...), or use \`as const\`.`
         }
       : literalUnion
         ? {
-            hint: "Use one of the declared string literals. If a loop variable was widened to string, annotate its source array with JSDoc using the declared literal union; do not cast to any."
+            hint: "Use one of the declared string literals. If a variable or array widened to string, annotate its type with the declared literal union or use `as const`."
           }
         : widenedObjectLiteralProperty
           ? {
-              hint: "String properties in plain JS variables widen to string and fail literal union checks. Reuse returned item.ref objects directly, inline the literal object in the API call, or annotate with JSDoc."
+              hint: "String properties in object variables widen to string and fail literal union checks. Reuse returned item.ref objects directly, inline the literal object in the API call, add a type annotation, or use `as const`."
             }
           : {})
   };

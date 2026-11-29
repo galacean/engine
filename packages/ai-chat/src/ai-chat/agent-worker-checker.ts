@@ -7,6 +7,12 @@ export interface AgentCheckRequest {
   /** Present only for reference preflight; type checking is a separate request. */
   toolNames?: readonly string[];
 }
+export interface AgentScriptCheckResult {
+  error?: AgentScriptError;
+  /** Type-erased JavaScript with preserved line numbers, returned when checking succeeded. */
+  executableSource?: string;
+}
+
 export interface AgentScriptChecker {
   preflight?(source: string, toolNames: readonly string[], signal: AbortSignal): Promise<AgentScriptError | undefined>;
   check(
@@ -14,6 +20,11 @@ export interface AgentScriptChecker {
     declarations: AgentCheckRequest["declarations"],
     signal: AbortSignal
   ): Promise<AgentScriptError | undefined>;
+  checkAndCompile?(
+    source: string,
+    declarations: AgentCheckRequest["declarations"],
+    signal: AbortSignal
+  ): Promise<AgentScriptCheckResult>;
   dispose?(): void;
 }
 
@@ -21,43 +32,55 @@ export interface AgentScriptChecker {
 export class WorkerAgentScriptChecker implements AgentScriptChecker {
   private worker?: Worker;
   private serial = 0;
-  private active?: (error: AgentScriptError) => void;
+  private active?: (result: AgentScriptCheckResult) => void;
   constructor(
     private readonly createWorker: () => Worker = () =>
       new Worker(new URL("./AgentChecker.worker.ts", import.meta.url), { type: "module" })
   ) {}
 
-  check(
+  async check(
     source: string,
     declarations: AgentCheckRequest["declarations"],
     signal: AbortSignal
   ): Promise<AgentScriptError | undefined> {
+    return (await this.checkAndCompile(source, declarations, signal)).error;
+  }
+
+  checkAndCompile(
+    source: string,
+    declarations: AgentCheckRequest["declarations"],
+    signal: AbortSignal
+  ): Promise<AgentScriptCheckResult> {
     return this.request({ source, declarations }, signal);
   }
 
-  preflight(source: string, toolNames: readonly string[], signal: AbortSignal): Promise<AgentScriptError | undefined> {
-    return this.request({ source, declarations: [], toolNames }, signal);
+  async preflight(
+    source: string,
+    toolNames: readonly string[],
+    signal: AbortSignal
+  ): Promise<AgentScriptError | undefined> {
+    return (await this.request({ source, declarations: [], toolNames }, signal)).error;
   }
 
-  private request(request: Omit<AgentCheckRequest, "id">, signal: AbortSignal): Promise<AgentScriptError | undefined> {
+  private request(request: Omit<AgentCheckRequest, "id">, signal: AbortSignal): Promise<AgentScriptCheckResult> {
     if (this.active) throw new Error("Agent checker already has an active request");
     return new Promise((resolve) => {
       const id = ++this.serial;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const finish = (error?: AgentScriptError) => {
+      const finish = (result: AgentScriptCheckResult) => {
         if (this.active !== finish) return;
         this.active = undefined;
         clearTimeout(timer);
         signal.removeEventListener("abort", cancel);
-        resolve(error);
+        resolve(result);
       };
       const cancel = () => {
         this.stopWorker();
-        finish({ code: "SCRIPT_CANCELLED", phase: "cancelled", message: "Agent Script check cancelled" });
+        finish({ error: { code: "SCRIPT_CANCELLED", phase: "cancelled", message: "Agent Script check cancelled" } });
       };
       const fail = (message: string) => {
         this.stopWorker();
-        finish({ code: "SCRIPT_CHECK_UNAVAILABLE", phase: "check", message });
+        finish({ error: { code: "SCRIPT_CHECK_UNAVAILABLE", phase: "check", message } });
       };
       this.active = finish;
       if (signal.aborted) {
@@ -68,8 +91,10 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
       timer = setTimeout(() => fail("Agent Script checker exceeded 30000ms"), 30_000);
       try {
         this.worker ??= this.createWorker();
-        this.worker.onmessage = ({ data }: MessageEvent<{ id: number; error?: AgentScriptError }>) => {
-          if (data.id === id) finish(data.error);
+        this.worker.onmessage = ({
+          data
+        }: MessageEvent<{ id: number; error?: AgentScriptError; executableSource?: string }>) => {
+          if (data.id === id) finish({ error: data.error, executableSource: data.executableSource });
         };
         this.worker.onerror = (event) => {
           event.preventDefault();
@@ -85,7 +110,7 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
 
   dispose(): void {
     this.stopWorker();
-    this.active?.({ code: "SCRIPT_CANCELLED", phase: "cancelled", message: "Agent checker disposed" });
+    this.active?.({ error: { code: "SCRIPT_CANCELLED", phase: "cancelled", message: "Agent checker disposed" } });
   }
   private stopWorker(): void {
     this.worker?.terminate();
