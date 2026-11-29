@@ -135,7 +135,7 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
         ? ForwardRenderPipeline.createForwardSteps(this)
         : this._preset === PipelinePreset.ForwardPlus
           ? ForwardPlusRenderPipeline.createForwardPlusSteps(this, (context, tileSize) => {
-              this._updateTileCulling(context.camera, context.camera.shaderData, tileSize);
+              this._features.updateTileCulling(context.camera, context.camera.shaderData, tileSize);
             })
           : DeferredRenderPipeline.createDeferredSteps(this);
 
@@ -146,4 +146,5 @@ export class ConfigurableRenderPipeline extends DeferredRenderPipeline {
     return source.filter((step) => disabled.indexOf(step.name) < 0);
   }
 }
+
 

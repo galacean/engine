@@ -4,6 +4,7 @@ export { ForwardPlusRenderPipeline } from "./ForwardPlusRenderPipeline";
 /** @deprecated 旧名，等同于 {@link ForwardRenderPipeline} */
 export { BasicRenderPipeline } from "./BasicRenderPipeline";
 export { DeferredRenderPipeline } from "./DeferredRenderPipeline";
+export { DeferredLightingFeatures } from "./DeferredLightingFeatures";
 export { ConfigurableRenderPipeline } from "./ConfigurableRenderPipeline";
 export type { IRenderPipeline } from "./IRenderPipeline";
 export { VertexMergeBatcher } from "./VertexMergeBatcher";
@@ -23,3 +24,4 @@ export { LightTileCulling } from "./LightTileCulling";
 export { PipelineStage } from "./enums/PipelineStage";
 export { PipelinePassOrder } from "./enums/PipelinePassOrder";
 export { PipelinePreset } from "./enums/PipelinePreset";
+
