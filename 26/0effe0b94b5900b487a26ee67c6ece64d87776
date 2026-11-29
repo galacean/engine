@@ -1,0 +1,61 @@
+packages/core/src/RenderPipeline/PrimitiveChunk.ts
+  s_ce91fe600f5989::t_1851d977fbd094 38-42,49-50,54,71,75
+packages/core/src/RenderPipeline/PrimitiveChunkManager.ts
+  s_ce91fe600f5989::t_1851d977fbd094 13-14,28-32
+packages/core/src/shader/ShaderPass.ts
+  s_ce91fe600f5989::t_a53518c572c9ad 162-164,167-168
+  s_ce91fe600f5989::t_b80f32dd359d82 165-166
+packages/core/src/2d/assembler/TiledSpriteAssembler.ts
+  s_ce91fe600f5989::t_1851d977fbd094 25,76,107-109,111-113,115-118,134,150-151,153-154,156-158,167,169
+packages/ui/src/component/advanced/Text.ts
+  s_ce91fe600f5989::t_1851d977fbd094 388-392,406,408,615
+packages/core/src/shader/enums/ConstantBufferBindingPoint.ts
+  s_ce91fe600f5989::t_1851d977fbd094 6-7
+packages/ui/src/component/UIClipScope.ts
+  s_ce91fe600f5989::t_a53518c572c9ad 152-169,233-243
+packages/core/src/RenderPipeline/VertexMergeBatcher.ts
+  s_ce91fe600f5989::t_1851d977fbd094 15-19,64-69
+packages/core/src/RenderPipeline/BatcherManager.ts
+  s_ce91fe600f5989::t_1851d977fbd094 31
+packages/ui/src/component/UIClipTable.ts
+  s_ce91fe600f5989::t_a53518c572c9ad 1-64
+packages/core/src/RenderPipeline/RenderElement.ts
+  s_ce91fe600f5989::t_1851d977fbd094 4,31-34,80,110-111,120
+packages/shader/src/Shaders/2D/UIDefault.shader
+  s_ce91fe600f5989::t_307d9961a09179 30
+  s_ce91fe600f5989::t_a53518c572c9ad 31-49,57-59,65-67,77-79,88-92
+packages/ui/src/component/UICanvas.ts
+  s_ce91fe600f5989::t_a53518c572c9ad 30,32,51-54,338-339,393-394,420,455-459
+  s_ce91fe600f5989::t_5622bc11377d52 8,392
+packages/core/src/2d/assembler/SimpleSpriteAssembler.ts
+  s_ce91fe600f5989::t_1851d977fbd094 57-58,74,78-83,90-91
+packages/core/src/shader/ShaderFactory.ts
+  s_ce91fe600f5989::t_1851d977fbd094 21-22
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_ce91fe600f5989::t_1851d977fbd094 18,100-101,149,198,245
+packages/core/src/2d/assembler/SlicedSpriteAssembler.ts
+  s_ce91fe600f5989::t_1851d977fbd094 111,114,131,135,146-147
+packages/ui/src/component/UIBatchSorter.ts
+  s_ce91fe600f5989::t_1851d977fbd094 85-86
+  s_ce91fe600f5989::t_12352e0f9c107e 87
+tests/src/ui/Text.test.ts
+  s_ce91fe600f5989::t_bb2d0b22dcb4c3 12-14
+tests/src/ui/UIClipTable.test.ts
+  s_ce91fe600f5989::t_e040654dfd6a2f 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "260effe0b94b5900b487a26ee67c6ece64d87776",
+  "prompts": {},
+  "sessions": {
+    "s_ce91fe600f5989": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226f7-34b9-7981-8d47-407aae82d38c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
