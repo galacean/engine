@@ -300,7 +300,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     "Forward+": PipelinePreset.ForwardPlus,
     Deferred: PipelinePreset.Deferred
   };
-  const gui = new GUI({ width: 260 });
+  const gui = new GUI({ width: 300 });
   gui
     .add(state, "pipeline", ["Deferred", "Forward+", "Forward"])
     .name("Rendering path")
@@ -404,6 +404,16 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
       applyTileSize(Number(value));
       setTimeout(() => console.log("[tile-size]", Number(value), deferredPipeline?.tileCullingStats), 800);
     });
+  // 只读读数：图块数、每图块平均灯数、单图块最多灯数、索引列表回退位掩码的图块数。
+  const tileReadout = { stats: "—" };
+  const statsController = gui.add(tileReadout, "stats").name("Tile stats").listen();
+  statsController.domElement.querySelector("input")?.setAttribute("readonly", "true");
+  setInterval(() => {
+    const stats = deferredPipeline?.tileCullingStats;
+    tileReadout.stats = stats
+      ? `${stats.tiles}t·avg${stats.averageLightsPerTile.toFixed(1)}·max${stats.maxLightsPerTile}·ov${stats.overflowTiles}`
+      : "—";
+  }, 500);
   // Spot shadow A/B: with shadows on the box must occlude the spot light and cast a cone-shaped
   // shadow on the ground; with them off the cone floods through the box.
   gui
