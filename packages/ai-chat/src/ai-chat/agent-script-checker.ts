@@ -1,4 +1,4 @@
-import { analyzeAgentScript } from "./agent-script-syntax";
+import { analyzeAgentScript, CHECK_WRAPPER_LINES } from "./agent-script-syntax";
 import * as ts from "typescript";
 import type { AgentApiDeclarationModule, AgentScriptError, AgentValue } from "./agent-types";
 import type { AgentScriptCheckResult } from "./agent-worker-checker";
@@ -12,7 +12,6 @@ const EXECUTE_JS_FILE = "/execute.js";
 const EXECUTE_TS_FILE = "/execute.ts";
 const WRAPPER_PREFIX = "(async function () {\n";
 const WRAPPER_SUFFIX = "\n});";
-const WRAPPER_LINE_OFFSET = 1;
 const MAX_SCRIPT_BYTES = 32 * 1024;
 
 // Keep compiler diagnostics, but bound the additional type exploration on failures.
@@ -33,7 +32,8 @@ const JS_COMPILER_OPTIONS: ts.CompilerOptions = {
 };
 
 const TS_COMPILER_OPTIONS: ts.CompilerOptions = {
-  noEmit: true,
+  sourceMap: true,
+  removeComments: true,
   target: ts.ScriptTarget.ES2023,
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -43,16 +43,6 @@ const TS_COMPILER_OPTIONS: ts.CompilerOptions = {
   types: [],
   noLib: true
 };
-
-const ERASED_MODIFIER_KINDS = new Set<ts.SyntaxKind>([
-  ts.SyntaxKind.PublicKeyword,
-  ts.SyntaxKind.PrivateKeyword,
-  ts.SyntaxKind.ProtectedKeyword,
-  ts.SyntaxKind.ReadonlyKeyword,
-  ts.SyntaxKind.OverrideKeyword,
-  ts.SyntaxKind.AbstractKeyword,
-  ts.SyntaxKind.DeclareKeyword
-]);
 
 const PARAMETER_PROPERTY_MODIFIER_KINDS = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.PublicKeyword,
@@ -79,10 +69,7 @@ const PRIMITIVE_TYPE_FLAGS =
   ts.TypeFlags.Null |
   ts.TypeFlags.Never;
 
-const LINE_TERMINATOR_RE = /[\r\n\u2028\u2029]/;
-const NON_LINE_TERMINATOR_RE = /[^\r\n\u2028\u2029]/g;
-
-/** In-memory JS-first & erasable-TypeScript checker/stripper. Owned by a dedicated Worker; never executes supplied code. */
+/** Checks JS or compiles TypeScript in the dedicated checker Worker. */
 export class AgentJavaScriptChecker {
   private files = new Map<string, { source: string; version: number }>();
   private nextFileVersion = 0;
@@ -124,12 +111,13 @@ export class AgentJavaScriptChecker {
   /** Fast TypeScript-aware preflight that validates statically addressed `tools.*` references. */
   preflight(source: string, toolNames: readonly string[]): AgentScriptError | undefined {
     const checkedSource = `${WRAPPER_PREFIX}${source}${WRAPPER_SUFFIX}`;
+    const isJS = analyzeAgentScript(source).error?.code !== "SCRIPT_SYNTAX_ERROR";
     const sourceFile = ts.createSourceFile(
-      EXECUTE_TS_FILE,
+      isJS ? EXECUTE_JS_FILE : EXECUTE_TS_FILE,
       checkedSource,
       ts.ScriptTarget.ES2023,
       true,
-      ts.ScriptKind.TS
+      isJS ? ts.ScriptKind.JS : ts.ScriptKind.TS
     );
     const knownTools = new Set(toolNames);
     const unknown = extractTypeScriptToolReferences(sourceFile).filter((name) => !knownTools.has(name));
@@ -203,11 +191,7 @@ export class AgentJavaScriptChecker {
     );
     if (!diagnostics.length) {
       if (useJavaScriptMode) return { executableSource: source };
-      const erased = eraseTypeScriptSyntax(checkedSource, sourceFile);
-      const executableSource = erased.slice(WRAPPER_PREFIX.length, erased.length - WRAPPER_SUFFIX.length);
-      const syntax = analyzeAgentScript(executableSource);
-      if (syntax.error) return { error: { ...syntax.error, phase: "check" } };
-      return { executableSource };
+      return emitExecuteBody(program, sourceFile);
     }
     const describe = (diagnostic: ts.DiagnosticRelatedInformation) => {
       const position = diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
@@ -229,7 +213,7 @@ export class AgentJavaScriptChecker {
           : {}),
         ...(position
           ? {
-              line: position.line + 1 - (diagnostic.file?.fileName === executeFileName ? WRAPPER_LINE_OFFSET : 0),
+              line: position.line + 1 - (diagnostic.file?.fileName === executeFileName ? CHECK_WRAPPER_LINES : 0),
               column: position.character + 1
             }
           : {})
@@ -337,7 +321,7 @@ function extractTypeScriptToolReferences(sourceFile: ts.SourceFile): readonly st
 
 function nodeLocation(sourceFile: ts.SourceFile, node: ts.Node): AgentScriptError["location"] {
   const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-  const line = position.line + 1 - WRAPPER_LINE_OFFSET;
+  const line = position.line + 1 - CHECK_WRAPPER_LINES;
   return line >= 1 ? { source: "execute.code", line, column: position.character + 1 } : { source: "execute.code" };
 }
 
@@ -395,42 +379,6 @@ function validateErasableTypeScriptAst(sourceFile: ts.SourceFile): AgentScriptEr
       reject(node, "Agent Script only supports erasable TypeScript syntax; auto-accessor properties are not supported");
       return;
     }
-    if (ts.isArrowFunction(node)) {
-      if (node.typeParameters) {
-        const openParen = node.getChildren(sourceFile).find((child) => child.kind === ts.SyntaxKind.OpenParenToken);
-        if (
-          openParen &&
-          LINE_TERMINATOR_RE.test(sourceFile.text.slice(node.getStart(sourceFile), openParen.getStart(sourceFile)))
-        ) {
-          reject(
-            node,
-            "Agent Script cannot safely erase multiline generic type parameters on an arrow function; keep `<T>` on the same line as `(` or use a function declaration"
-          );
-          return;
-        }
-      }
-      if (node.type) {
-        const closeParen = node
-          .getChildren(sourceFile)
-          .find(
-            (child) =>
-              child.kind === ts.SyntaxKind.CloseParenToken &&
-              child.end <= node.equalsGreaterThanToken.getStart(sourceFile)
-          );
-        if (
-          closeParen &&
-          LINE_TERMINATOR_RE.test(
-            sourceFile.text.slice(closeParen.end, node.equalsGreaterThanToken.getStart(sourceFile))
-          )
-        ) {
-          reject(
-            node,
-            "Agent Script cannot safely erase a multiline return type annotation before `=>`; keep the return type on the same line as `)` and `=>` or use a function declaration"
-          );
-          return;
-        }
-      }
-    }
     if (
       ts.isParameter(node) &&
       ts.isConstructorDeclaration(node.parent) &&
@@ -449,230 +397,53 @@ function validateErasableTypeScriptAst(sourceFile: ts.SourceFile): AgentScriptEr
   return error;
 }
 
-type ErasureSpan = {
-  start: number;
-  end: number;
-  /** Place a leading semicolon when erasing whole statements/class elements to prevent ASI concatenation. */
-  semicolon?: boolean;
-};
-
-/**
- * Strips erasable TypeScript syntax while preserving exact byte length and 1:1
- * line/column coordinates for every remaining runtime token.
- */
-function eraseTypeScriptSyntax(source: string, sourceFile: ts.SourceFile): string {
-  const spans: ErasureSpan[] = [];
-  // Track end positions of statements / class fields that rely on ASI (no trailing ';').
-  // If an erasure span removes the trailing tokens of such a statement (e.g. `as T`,
-  // `satisfies T`, `!`, type args, or `: Type`), inserting `;` at the start of that
-  // trailing span preserves the exact statement boundary so a following `(`, `[`, `` ` ``
-  // or unary operator on the next line cannot merge into a call or expression.
-  const asiStatementEnds = new Set<number>();
-  const erase = (start: number, end: number, semicolon = false) => {
-    if (end > start) spans.push({ start, end, semicolon });
-  };
-  const eraseNode = (node: ts.Node, semicolon = false) => erase(node.getStart(sourceFile), node.end, semicolon);
-
-  const hasModifier = (node: ts.Node, kind: ts.SyntaxKind): boolean =>
-    ts.canHaveModifiers(node) && Boolean(ts.getModifiers(node)?.some((m) => m.kind === kind));
-
-  const eraseModifiers = (node: ts.Node) => {
-    if (!ts.canHaveModifiers(node)) return;
-    for (const modifier of ts.getModifiers(node) ?? []) {
-      if (ERASED_MODIFIER_KINDS.has(modifier.kind)) eraseNode(modifier);
-    }
-  };
-
-  const eraseColonType = (node: ts.Node, typeNode: ts.TypeNode | undefined) => {
-    if (!typeNode) return;
-    const typeStart = typeNode.getStart(sourceFile);
-    let colon: ts.Node | undefined;
-    for (const child of node.getChildren(sourceFile)) {
-      if (child.kind === ts.SyntaxKind.ColonToken && child.end <= typeStart) colon = child;
-    }
-    if (colon) erase(colon.getStart(sourceFile), typeNode.end);
-    else erase(typeStart, typeNode.end);
-  };
-
-  const eraseAngleList = (node: ts.Node, list: ts.NodeArray<ts.Node> | undefined) => {
-    if (!list) return;
-    const children = node.getChildren(sourceFile);
-    const listIndex = children.findIndex((child) => child.pos === list.pos && child.end === list.end);
-    if (listIndex === -1) return;
-    let lt: ts.Node | undefined;
-    for (let i = listIndex - 1; i >= 0; i--) {
-      if (children[i].kind === ts.SyntaxKind.LessThanToken) {
-        lt = children[i];
-        break;
-      }
-    }
-    let gt: ts.Node | undefined;
-    for (let i = listIndex + 1; i < children.length; i++) {
-      if (children[i].kind === ts.SyntaxKind.GreaterThanToken) {
-        gt = children[i];
-        break;
-      }
-    }
-    if (lt && gt) erase(lt.getStart(sourceFile), gt.end);
-  };
-
-  const eraseTrailingCommaInList = (parent: ts.Node, item: ts.Node) => {
-    for (const child of parent.getChildren(sourceFile)) {
-      if (child.kind !== ts.SyntaxKind.SyntaxList) continue;
-      const listChildren = child.getChildren(sourceFile);
-      const idx = listChildren.indexOf(item);
-      if (idx === -1) continue;
-      const next = listChildren[idx + 1];
-      if (next && next.kind === ts.SyntaxKind.CommaToken) eraseNode(next);
-      return;
-    }
-  };
-
-  const visit = (node: ts.Node) => {
+/** Emit the checked tree, including TS statement boundaries, with original source ranges intact. */
+function emitExecuteBody(program: ts.Program, file: ts.SourceFile): AgentScriptCheckResult {
+  let unwrapped = false;
+  // Transform TypeScript in its checked async-function context. At print time the
+  // runtime supplies AsyncFunction, so only the compiler's JS body is needed.
+  const bodyOnly: ts.TransformerFactory<ts.SourceFile> = (context) => (source) => {
+    const [wrapper] = source.statements;
+    const expression = wrapper && ts.isExpressionStatement(wrapper) && wrapper.expression;
+    const fn = expression && ts.isParenthesizedExpression(expression) && expression.expression;
+    // The synthetic closing brace is followed by ");". Reject input outside that body.
     if (
-      (ts.isVariableStatement(node) ||
-        ts.isExpressionStatement(node) ||
-        ts.isReturnStatement(node) ||
-        ts.isThrowStatement(node) ||
-        ts.isPropertyDeclaration(node)) &&
-      source[node.end - 1] !== ";"
-    ) {
-      asiStatementEnds.add(node.end);
-    }
-    if (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node) || ts.isIndexSignatureDeclaration(node)) {
-      eraseNode(node, true);
-      return;
-    }
-    if (
-      (ts.isVariableStatement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
-      hasModifier(node, ts.SyntaxKind.DeclareKeyword)
-    ) {
-      eraseNode(node, true);
-      return;
-    }
-    if (
-      (ts.isFunctionDeclaration(node) ||
-        ts.isMethodDeclaration(node) ||
-        ts.isConstructorDeclaration(node) ||
-        ts.isGetAccessorDeclaration(node) ||
-        ts.isSetAccessorDeclaration(node)) &&
-      !node.body
-    ) {
-      eraseNode(node, true);
-      return;
-    }
-    if (ts.isPropertyDeclaration(node)) {
-      if (hasModifier(node, ts.SyntaxKind.DeclareKeyword) || hasModifier(node, ts.SyntaxKind.AbstractKeyword)) {
-        eraseNode(node, true);
-        return;
-      }
-      eraseModifiers(node);
-      if (node.questionToken) eraseNode(node.questionToken);
-      if (node.exclamationToken) eraseNode(node.exclamationToken);
-      eraseColonType(node, node.type);
-      if (ts.isComputedPropertyName(node.name)) visit(node.name);
-      if (node.initializer) visit(node.initializer);
-      return;
-    }
-    if (ts.isVariableDeclaration(node)) {
-      if (node.exclamationToken) eraseNode(node.exclamationToken);
-      eraseColonType(node, node.type);
-      visit(node.name);
-      if (node.initializer) visit(node.initializer);
-      return;
-    }
-    if (ts.isParameter(node)) {
-      if (ts.isIdentifier(node.name) && node.name.text === "this") {
-        eraseNode(node);
-        eraseTrailingCommaInList(node.parent, node);
-        return;
-      }
-      eraseModifiers(node);
-      if (node.questionToken) eraseNode(node.questionToken);
-      eraseColonType(node, node.type);
-      visit(node.name);
-      if (node.initializer) visit(node.initializer);
-      return;
-    }
-    if (
-      ts.isFunctionDeclaration(node) ||
-      ts.isFunctionExpression(node) ||
-      ts.isArrowFunction(node) ||
-      ts.isMethodDeclaration(node) ||
-      ts.isGetAccessorDeclaration(node) ||
-      ts.isSetAccessorDeclaration(node) ||
-      ts.isConstructorDeclaration(node)
-    ) {
-      eraseModifiers(node);
-      if (ts.isMethodDeclaration(node) && node.questionToken) eraseNode(node.questionToken);
-      if ("typeParameters" in node) eraseAngleList(node, node.typeParameters);
-      if ("type" in node) eraseColonType(node, node.type);
-      if ("name" in node && node.name && ts.isComputedPropertyName(node.name)) visit(node.name);
-      for (const param of node.parameters) visit(param);
-      if (node.body) visit(node.body);
-      return;
-    }
-    if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
-      eraseModifiers(node);
-      eraseAngleList(node, node.typeParameters);
-      for (const clause of node.heritageClauses ?? []) {
-        if (clause.token === ts.SyntaxKind.ImplementsKeyword) eraseNode(clause);
-        else visit(clause);
-      }
-      for (const member of node.members) visit(member);
-      return;
-    }
-    if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
-      erase(node.expression.end, node.end);
-      visit(node.expression);
-      return;
-    }
-    if (
-      ts.isCallExpression(node) ||
-      ts.isNewExpression(node) ||
-      ts.isTaggedTemplateExpression(node) ||
-      ts.isExpressionWithTypeArguments(node)
-    ) {
-      eraseAngleList(node, node.typeArguments);
-    }
-    ts.forEachChild(node, visit);
+      file.statements.length !== 1 ||
+      source.statements.length !== 1 ||
+      !fn ||
+      !ts.isFunctionExpression(fn) ||
+      fn.body.end !== file.end - 2
+    )
+      return source;
+    unwrapped = true;
+    return context.factory.updateSourceFile(source, fn.body.statements);
   };
-
-  visit(sourceFile);
-  if (!spans.length) return source;
-
-  spans.sort((a, b) => a.start - b.start || b.end - a.end);
-  const merged: ErasureSpan[] = [];
-  for (const span of spans) {
-    const prev = merged.at(-1);
-    if (!prev || span.start >= prev.end) {
-      merged.push({ ...span });
-    } else {
-      if (span.end > prev.end) prev.end = span.end;
-      if (span.semicolon) prev.semicolon = true;
-    }
+  let executableSource: string | undefined;
+  let executableSourceMap: string | undefined;
+  program.emit(
+    file,
+    (name, text) => {
+      if (name.endsWith(".js.map")) executableSourceMap = text;
+      if (name.endsWith(".js")) executableSource = text.replace(/\/\/# sourceMappingURL=[^\r\n]*\s*$/, "");
+    },
+    undefined,
+    false,
+    { after: [bodyOnly] }
+  );
+  if (!unwrapped) {
+    return { error: { code: "SCRIPT_SYNTAX_ERROR", phase: "check", message: "Expected an async function body" } };
   }
-  for (const span of merged) {
-    if (asiStatementEnds.has(span.end)) span.semicolon = true;
-  }
-
-  const out: string[] = [];
-  let cursor = 0;
-  for (const span of merged) {
-    if (span.start > cursor) out.push(source.slice(cursor, span.start));
-    const slice = source.slice(span.start, span.end);
-    let blanked = slice.replace(NON_LINE_TERMINATOR_RE, " ");
-    if (span.semicolon) {
-      const firstNonTerminator = blanked.search(NON_LINE_TERMINATOR_RE);
-      if (firstNonTerminator !== -1) {
-        blanked = `${blanked.slice(0, firstNonTerminator)};${blanked.slice(firstNonTerminator + 1)}`;
+  if (executableSource === undefined || executableSourceMap === undefined) {
+    return {
+      error: {
+        code: "SCRIPT_CHECK_UNAVAILABLE",
+        phase: "check",
+        message: "TypeScript did not emit the execute script and source map"
       }
-    }
-    out.push(blanked);
-    cursor = span.end;
+    };
   }
-  if (cursor < source.length) out.push(source.slice(cursor));
-  return out.join("");
+  const { error } = analyzeAgentScript(executableSource);
+  return error ? { error: { ...error, phase: "check" } } : { executableSource, executableSourceMap };
 }
 
 /** Explain actual compiler evidence without weakening checks or inventing API names. */

@@ -380,8 +380,9 @@ export type AgentScriptCall = {
   editorComponents?: readonly AgentEditorComponentBinding[];
   id: string;
   source: string;
-  /** Type-erased executable JavaScript with 1:1 line correspondence to source. */
+  /** JavaScript emitted by the checker, with its optional map to the checked function body. */
   executableSource?: string;
+  executableSourceMap?: string;
   toolBindings: readonly AgentScriptToolBinding[];
   signal: AbortSignal;
   maxToolCalls: number;

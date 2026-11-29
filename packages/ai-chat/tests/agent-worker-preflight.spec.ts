@@ -174,7 +174,11 @@ it("returns executableSource from checkAndCompile and catches unknown tools in T
   const workerChecker = new WorkerAgentScriptChecker(() => w as unknown as Worker);
   const pending = workerChecker.checkAndCompile("const x: number = 1; return x;", [], new AbortController().signal);
   const req = w.postMessage.mock.calls[0][0];
-  w.onmessage({ data: { id: req.id, executableSource: "const x         = 1; return x;" } });
-  expect(await pending).toEqual({ error: undefined, executableSource: "const x         = 1; return x;" });
+  const compiled = {
+    executableSource: "const x = 1;\nreturn x;",
+    executableSourceMap: '{"version":3,"sources":["execute.ts"],"names":[],"mappings":"AACA"}'
+  };
+  w.onmessage({ data: { id: req.id, ...compiled } });
+  expect(await pending).toEqual(compiled);
   workerChecker.dispose();
 });

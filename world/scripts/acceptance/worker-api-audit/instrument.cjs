@@ -104,11 +104,11 @@ function instrument(body, file) {
   if (file === "runtime-editor.ts")
     body += `\n{const original=RuntimeEditor.prototype.registerPreparation;RuntimeEditor.prototype.registerPreparation=function(fn,...options){const n=this.__checksPreparationIndex=(this.__checksPreparationIndex||0)+1;return original.call(this,async function(...args){const token=globalThis.__checksStart?.('Preparation.'+n+'.'+(fn.name||'anonymous'),true);try{return await fn.apply(this,args)}finally{globalThis.__checksEnd?.(token)}},...options)}}`;
   if (file === "agent-worker-checker.ts") {
-    const anchor = /if \(data.id === id\)\s*finish\(\{ error: data.error, executableSource: data.executableSource \}\);/;
+    const anchor = /if \(responseId === id\)\s*finish\(result\);/;
     if (!anchor.test(body)) throw Error("checker response anchor");
     body = body.replace(
       anchor,
-      `if(data.__checksWorker)globalThis.__checksWorkerResults?.push({...data.__checksWorker,phase:globalThis.__checksPhase});if (data.id === id) finish({ error: data.error, executableSource: data.executableSource });`
+      `if(data.__checksWorker)globalThis.__checksWorkerResults?.push({...data.__checksWorker,phase:globalThis.__checksPhase});if (responseId === id) finish(result);`
     );
     body += `\n{const original=WorkerAgentScriptChecker.prototype.checkAndCompile;WorkerAgentScriptChecker.prototype.checkAndCompile=function(...args){const t=performance.now();const result=original.apply(this,args);const sync=performance.now()-t;const phase=globalThis.__checksPhase;result.then(outcome=>globalThis.__checksWorkers?.push({phase,start:t,ms:performance.now()-t,sync,error:outcome?.error?.code,source:args[0],declarations:args[1].length}));return result;}}`;
   }
@@ -118,11 +118,11 @@ function instrument(body, file) {
       'const t=performance.now();const error=checker.preflight(data.source,data.toolNames);globalThis.postMessage({id:data.id,error,__checksWorker:{id:data.id,mode:"preflight",ms:performance.now()-t}});'
     );
     const anchor =
-      "const result = checker.compile(data.source, data.declarations);\n    globalThis.postMessage({ id: data.id, error: result.error, executableSource: result.executableSource });";
+      "const result = checker.compile(data.source, data.declarations);\n    globalThis.postMessage({ id: data.id, ...result });";
     if (!body.includes(anchor)) throw Error("worker anchor");
     body = body.replace(
       anchor,
-      `const __start=performance.now();const result=checker.compile(data.source,data.declarations);globalThis.postMessage({id:data.id,error:result.error,executableSource:result.executableSource,__checksWorker:{id:data.id,ms:performance.now()-__start}});`
+      `const __start=performance.now();const result=checker.compile(data.source,data.declarations);globalThis.postMessage({id:data.id,...result,__checksWorker:{id:data.id,ms:performance.now()-__start}});`
     );
   }
   if (file === "runtime-project-edit.ts")

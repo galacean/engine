@@ -15,7 +15,7 @@ import type {
   AgentScriptToolBinding,
   AgentScriptTrace
 } from "./agent-types";
-import type { AgentScriptChecker } from "./agent-worker-checker";
+import type { AgentScriptChecker, AgentScriptCheckResult } from "./agent-worker-checker";
 
 export interface AgentOpenedEdit {
   transaction: AgentEditTransaction;
@@ -35,12 +35,11 @@ export async function executeAgentEdit(
     status
   });
   let checked: AgentScriptError | undefined;
-  let executableSource: string | undefined = call.executableSource;
+  let compiled: AgentScriptCheckResult = {};
   try {
     if (checker.checkAndCompile) {
-      const compiled = await checker.checkAndCompile(call.source, declarations, call.signal);
+      compiled = await checker.checkAndCompile(call.source, declarations, call.signal);
       checked = compiled.error;
-      executableSource = compiled.executableSource ?? executableSource;
     } else {
       checked = await checker.check(call.source, declarations, call.signal);
     }
@@ -194,7 +193,9 @@ export async function executeAgentEdit(
     result = await abortable(
       runtime.execute({
         ...call,
-        ...(executableSource !== undefined ? { executableSource } : {}),
+        ...(compiled.executableSource !== undefined
+          ? { executableSource: compiled.executableSource, executableSourceMap: compiled.executableSourceMap }
+          : {}),
         signal: controller.signal,
         toolBindings,
         onTrace: (value) => {

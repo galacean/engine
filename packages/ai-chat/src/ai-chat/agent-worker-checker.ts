@@ -9,8 +9,9 @@ export interface AgentCheckRequest {
 }
 export interface AgentScriptCheckResult {
   error?: AgentScriptError;
-  /** Type-erased JavaScript with preserved line numbers, returned when checking succeeded. */
+  /** JavaScript to pass to AsyncFunction after a successful check. */
   executableSource?: string;
+  executableSourceMap?: string;
 }
 
 export interface AgentScriptChecker {
@@ -91,10 +92,9 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
       timer = setTimeout(() => fail("Agent Script checker exceeded 30000ms"), 30_000);
       try {
         this.worker ??= this.createWorker();
-        this.worker.onmessage = ({
-          data
-        }: MessageEvent<{ id: number; error?: AgentScriptError; executableSource?: string }>) => {
-          if (data.id === id) finish({ error: data.error, executableSource: data.executableSource });
+        this.worker.onmessage = ({ data }: MessageEvent<AgentScriptCheckResult & { id: number }>) => {
+          const { id: responseId, ...result } = data;
+          if (responseId === id) finish(result);
         };
         this.worker.onerror = (event) => {
           event.preventDefault();

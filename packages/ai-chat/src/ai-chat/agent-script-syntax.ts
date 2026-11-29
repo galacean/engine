@@ -1,6 +1,9 @@
 import { parse, type Node } from "acorn";
 import type { AgentScriptError } from "./agent-types";
 
+/** One line precedes the submitted body in the checker's synthetic async function. */
+export const CHECK_WRAPPER_LINES = 1;
+
 type SyntaxNode = Node & { [key: string]: any };
 
 /** The execute language contract, shared by preflight, checking and execution. */

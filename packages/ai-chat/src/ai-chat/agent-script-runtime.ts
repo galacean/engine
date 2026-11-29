@@ -1,5 +1,6 @@
 import { createAgentEditorFacade } from "./agent-editor-facade";
-import { analyzeAgentScript } from "./agent-script-syntax";
+import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
+import { analyzeAgentScript, CHECK_WRAPPER_LINES } from "./agent-script-syntax";
 import { AgentOutputTooLargeError, AgentValueError, toAgentScriptOutput, toAgentValue } from "./agent-values";
 import type {
   AgentConsoleEntry,
@@ -71,6 +72,20 @@ export class JavaScriptAgentScriptRuntime implements AgentScriptRuntime {
       entries.push(entry);
       this.onLog?.(line, entry);
     });
+    if (!execution.result.ok && call.executableSourceMap) {
+      const { error } = execution.result;
+      const location = error.location;
+      if (location && "line" in location) {
+        const original = originalPositionFor(new TraceMap(call.executableSourceMap), {
+          line: location.line,
+          column: location.column - 1
+        });
+        error.location =
+          original.line !== null && original.line > CHECK_WRAPPER_LINES
+            ? { ...location, line: original.line - CHECK_WRAPPER_LINES, column: original.column + 1 }
+            : EXECUTE_CODE_LOCATION;
+      }
+    }
     execution.result = { ...execution.result, console: entries };
     const trace = {
       callId: call.id,
@@ -108,7 +123,7 @@ async function executeScript(
 ): Promise<{ result: AgentScriptResult; errorStack?: string }> {
   const runnableSource = call.executableSource ?? call.source;
   const sourceUrl = agentScriptSourceUrl(call.id);
-  const sourceLineCount = runnableSource.split(/\r?\n/).length;
+  const sourceLineCount = runnableSource.split(/\r\n|[\n\r\u2028\u2029]/).length;
   if (call.signal.aborted) {
     return { result: scriptFailure("SCRIPT_CANCELLED", "cancelled", "Agent Script cancelled") };
   }

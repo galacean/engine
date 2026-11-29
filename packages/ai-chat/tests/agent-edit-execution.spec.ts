@@ -604,7 +604,7 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     expect(capturedTrace?.source).toBe(source);
   });
 
-  it("preserves exact 1:1 runtime throw line numbers after multiline type declarations and assertions", async () => {
+  it("maps a runtime throw to the submitted TypeScript line and column", async () => {
     const source = [
       "interface MultiLine {",
       "  a: number;",
@@ -614,7 +614,7 @@ describe("erasable TypeScript checking, stripping and execution", () => {
       "  a: 1,",
       '  b: "x"',
       "} as const;",
-      'throw new Error(`boom:${v.a}`);'
+      'const offset: number = 0;              throw new Error(`boom:${v.a}`);'
     ].join("\n");
     const result = await executeAgentEdit(
       new JavaScriptAgentScriptRuntime(),
@@ -631,7 +631,10 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     );
     expect(result).toMatchObject({
       ok: false,
-      error: { code: "SCRIPT_RUNTIME_ERROR", location: { source: "execute.code", line: 9 } }
+      error: {
+        code: "SCRIPT_RUNTIME_ERROR",
+        location: { source: "execute.code", line: 9, column: source.split("\n")[8].indexOf("new Error") + 1 }
+      }
     });
   });
 
@@ -659,12 +662,7 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     ["parameter property", "class A { constructor(public x: number) {} }\nreturn new A(1).x;"],
     ["decorator", "function dec(target: unknown) {}\n@dec\nclass A {}\nreturn new A();"],
     ["angle-bracket assertion", "const x: unknown = 1;\nreturn <number>\n  x;"],
-    ["auto-accessor", "class A { accessor x: number = 1; }\nreturn new A().x;"],
-    ["multiline generic arrow after return", "function make() {\n  return <\n    T,\n  >(x: T) => x;\n}\nreturn typeof make();"],
-    ["multiline async generic arrow", "const f = async <\n  T,\n>(x: T) => x;\nreturn await f(1);"],
-    ["multiline arrow return type before =>", "const f = (x: number):\n  number => x;\nreturn f(1);"],
-    ["U+2028 generic arrow after return", "function make() { return <\u2028T,\u2028>(x: T) => x; }\nreturn typeof make();"],
-    ["U+2029 arrow return type before =>", "const f = (x: number):\u2029 number => x;\nreturn f(1);"]
+    ["auto-accessor", "class A { accessor x: number = 1; }\nreturn new A().x;"]
   ])("rejects non-erasable TypeScript syntax (%s) with SCRIPT_UNSUPPORTED", (_label, source) => {
     const compiled = checker.compile(source, []);
     expect(compiled.error).toMatchObject({
@@ -675,13 +673,21 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     expect(compiled.executableSource).toBeUndefined();
   });
 
-  it("executes single-line generic and typed-return arrows with exact runtime return values", async () => {
-    const genericArrow = await executeAgentEdit(
+  it.each([
+    ["single-line generic arrow", "function make() {return <T,>(x: T) => x;} return typeof make();", "function"],
+    ["typed arrow", "const f = (x: number): number => x + 1; return f(4);", 5],
+    ["multiline generic arrow after return", "function make() {\n  return <\n    T,\n  >(x: T) => x;\n}\nreturn typeof make();", "function"],
+    ["multiline async generic arrow", "const f = async <\n  T,\n>(x: T) => x;\nreturn await f(1);", 1],
+    ["multiline arrow return type before =>", "const f = (x: number):\n  number => x;\nreturn f(1);", 1],
+    ["U+2028 generic arrow after return", "function make() { return <\u2028T,\u2028>(x: T) => x; }\nreturn typeof make();", "function"],
+    ["U+2029 arrow return type before =>", "const f = (x: number):\u2029 number => x;\nreturn f(1);", 1],
+  ] as const)("executes %s with TypeScript semantics", async (_name, source, expected) => {
+    const result = await executeAgentEdit(
       new JavaScriptAgentScriptRuntime(),
       compileAdapter,
       {
-        id: "ts-arrow-single",
-        source: "function make() {\n  return <T,>(x: T) => x;\n}\nreturn typeof make();",
+        id: "ts-arrow",
+        source,
         signal: new AbortController().signal,
         maxToolCalls: 10,
         timeoutMs: 2_000,
@@ -689,22 +695,7 @@ describe("erasable TypeScript checking, stripping and execution", () => {
       },
       []
     );
-    expect(genericArrow).toMatchObject({ ok: true, output: "function", receipt: { status: "completed" } });
-
-    const returnTypedArrow = await executeAgentEdit(
-      new JavaScriptAgentScriptRuntime(),
-      compileAdapter,
-      {
-        id: "ts-arrow-ret",
-        source: "const f = (x: number): number => x + 1;\nreturn f(4);",
-        signal: new AbortController().signal,
-        maxToolCalls: 10,
-        timeoutMs: 2_000,
-        toolBindings: []
-      },
-      []
-    );
-    expect(returnTypedArrow).toMatchObject({ ok: true, output: 5, receipt: { status: "completed" } });
+    expect(result).toMatchObject({ ok: true, output: expected, receipt: { status: "completed" } });
   });
 
   it("preserves legacy JS semantics, expando objects, recursive helpers, and JSDoc @type checks", async () => {

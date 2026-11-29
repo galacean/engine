@@ -10,7 +10,7 @@ globalThis.onmessage = ({ data }: MessageEvent<AgentCheckRequest>) => {
       return;
     }
     const result = checker.compile(data.source, data.declarations);
-    globalThis.postMessage({ id: data.id, error: result.error, executableSource: result.executableSource });
+    globalThis.postMessage({ id: data.id, ...result });
   } catch (error) {
     globalThis.postMessage({
       id: data.id,
