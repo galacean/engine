@@ -8,6 +8,12 @@
   "main": "./src/index.ts",
   "module": "./src/index.ts",
   "types": "./src/index.ts",
+  "imports": {
+    "#agent-reference-checker": {
+      "node": "./src/ai-chat/agent-script-preflight.ts",
+      "default": "./src/ai-chat/agent-worker-checker.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./*": "./src/*",

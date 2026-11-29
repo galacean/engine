@@ -1,18 +1,22 @@
-import { analyzeAgentScript } from "./agent-script-syntax";
+import { AgentJavaScriptChecker } from "./agent-script-checker";
 import type { AgentScriptError } from "./agent-types";
 
-/** Preserve preflight error priority; syntax/type errors are checked next. */
+/** Compatibility path for explicitly injected checkers without a reference hook. */
 export function validateAgentScriptReferences(
   source: string,
   toolNames: readonly string[]
 ): AgentScriptError | undefined {
-  const knownTools = new Set(toolNames);
-  const unknown = analyzeAgentScript(source).references.filter((name) => !knownTools.has(name));
-  if (unknown.length)
-    return {
-      code: "UNKNOWN_TOOL",
-      phase: "parse",
-      message: `Agent Script 引用了未注册的 API：${unknown.join(", ")}；脚本尚未执行`,
-      tool: unknown[0]
-    };
+  const checker = new AgentJavaScriptChecker({});
+  try {
+    return checker.preflight(source, toolNames);
+  } finally {
+    checker.dispose();
+  }
+}
+
+/** Injected Node runtimes have no browser Worker. */
+export function createReferenceChecker() {
+  return {
+    preflight: async (source: string, names: readonly string[]) => validateAgentScriptReferences(source, names)
+  };
 }

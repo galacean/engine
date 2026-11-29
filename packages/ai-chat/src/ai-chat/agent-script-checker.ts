@@ -109,25 +109,26 @@ export class AgentJavaScriptChecker {
     return (this.tsService ??= this.createLanguageService(TS_COMPILER_OPTIONS, EXECUTE_JS_FILE));
   }
 
-  /** Fast TypeScript-aware preflight that validates statically addressed `tools.*` references. */
+  /** Resolve references in the same compiler project used to check the submitted body. */
   preflight(source: string, toolNames: readonly string[]): AgentScriptError | undefined {
-    const checkedSource = `${WRAPPER_PREFIX}${source}${WRAPPER_SUFFIX}`;
     const isJS = analyzeAgentScript(source).error?.code !== "SCRIPT_SYNTAX_ERROR";
-    const sourceFile = ts.createSourceFile(
-      isJS ? EXECUTE_JS_FILE : EXECUTE_TS_FILE,
-      checkedSource,
-      ts.ScriptTarget.ES2023,
-      true,
-      isJS ? ts.ScriptKind.JS : ts.ScriptKind.TS
-    );
-    const knownTools = new Set(toolNames);
-    const unknown = extractTypeScriptToolReferences(sourceFile).filter((name) => !knownTools.has(name));
-    if (unknown.length) {
+    const { program, sourceFile } = this.executeProgram(source, isJS);
+    const checker = program.getTypeChecker();
+    const knownPaths = toolNames.map((name) => name.split("."));
+    const unknown = new Set<string>();
+    for (const path of extractTypeScriptToolReferences(sourceFile, checker)) {
+      // Only the path up to a registered function belongs to the host. Namespace
+      // values and JS properties of a function are both legal to reference.
+      const known = knownPaths.some((parts) => parts.slice(0, path.length).every((part, i) => part === path[i]));
+      if (!known) unknown.add(path.map((part) => (part.includes(".") ? JSON.stringify(part) : part)).join("."));
+    }
+    const names = [...unknown];
+    if (names.length) {
       return {
         code: "UNKNOWN_TOOL",
         phase: "parse",
-        message: `Agent Script 引用了未注册的 API：${unknown.join(", ")}；脚本尚未执行`,
-        tool: unknown[0]
+        message: `Agent Script 引用了未注册的 API：${names.join(", ")}；脚本尚未执行`,
+        tool: names[0]
       };
     }
     return undefined;
@@ -159,25 +160,16 @@ export class AgentJavaScriptChecker {
     const jsSyntax = analyzeAgentScript(source);
     if (jsSyntax.error?.code === "SCRIPT_UNSUPPORTED") return { error: { ...jsSyntax.error, phase: "check" } };
     const useJavaScriptMode = !jsSyntax.error;
-    const executeFileName = useJavaScriptMode ? EXECUTE_JS_FILE : EXECUTE_TS_FILE;
-
-    // Match the runtime's async execution context. Only the checker needs a
-    // synthetic declaration; all public locations still refer to the input.
-    const checkedSource = `${WRAPPER_PREFIX}${source}${WRAPPER_SUFFIX}`;
     const next = new Map(declarations.map((module) => [`/api/${module.id}`, module.source]));
     for (const name of this.files.keys()) {
-      if (name.startsWith("/api/") && !next.has(name)) this.files.delete(name);
+      if (name.startsWith("/api/") && !next.has(name)) {
+        this.files.delete(name);
+        this.projectVersion++;
+      }
     }
-    next.set(executeFileName, checkedSource);
-    for (const [name, text] of next) {
-      const old = this.files.get(name);
-      if (old?.source !== text) this.files.set(name, { source: text, version: ++this.nextFileVersion });
-    }
-    this.projectVersion++;
-
-    const service = useJavaScriptMode ? this.jsService : this.getTypeScriptService();
-    const program = service.getProgram()!;
-    const sourceFile = program.getSourceFile(executeFileName)!;
+    for (const [name, text] of next) this.updateFile(name, text);
+    const { service, program, sourceFile } = this.executeProgram(source, useJavaScriptMode);
+    const executeFileName = sourceFile.fileName;
     if (!useJavaScriptMode) {
       const unsupported = validateErasableTypeScriptAst(sourceFile);
       if (unsupported) return { error: unsupported };
@@ -256,6 +248,21 @@ export class AgentJavaScriptChecker {
     };
   }
 
+  private updateFile(name: string, source: string): void {
+    if (this.files.get(name)?.source === source) return;
+    this.files.set(name, { source, version: ++this.nextFileVersion });
+    this.projectVersion++;
+  }
+
+  private executeProgram(source: string, useJavaScriptMode: boolean) {
+    const executeFileName = useJavaScriptMode ? EXECUTE_JS_FILE : EXECUTE_TS_FILE;
+    this.updateFile(executeFileName, WRAPPER_PREFIX + source + WRAPPER_SUFFIX);
+    const service = useJavaScriptMode ? this.jsService : this.getTypeScriptService();
+    const program = service.getProgram()!;
+    const sourceFile = program.getSourceFile(executeFileName)!;
+    return { service, program, sourceFile };
+  }
+
   dispose(): void {
     this.jsService.dispose();
     this.tsService?.dispose();
@@ -290,15 +297,20 @@ function memberSegment(node: MemberAccessNode): string | undefined {
   return ts.isStringLiteralLike(arg) ? arg.text : undefined;
 }
 
-function extractTypeScriptToolReferences(sourceFile: ts.SourceFile): readonly string[] {
-  const references = new Set<string>();
+function extractTypeScriptToolReferences(sourceFile: ts.SourceFile, checker: ts.TypeChecker): string[][] {
+  const references: string[][] = [];
+  // Before API declarations are loaded, a free value named tools still denotes
+  // the parameter injected by the runtime. A local value has its own symbol.
+  const hostTools = checker.resolveName("tools", sourceFile, ts.SymbolFlags.Value, false);
   const toolPath = (node: ts.Expression): string[] | undefined => {
     let current: ts.Expression = node;
     while (isTransparentToolWrapper(current)) current = current.expression;
-    if (ts.isIdentifier(current)) return current.text === "tools" ? [] : undefined;
+    if (ts.isIdentifier(current) && current.text === "tools") {
+      return checker.getSymbolAtLocation(current) === hostTools ? [] : undefined;
+    }
     if (!isMemberAccess(current)) return undefined;
     const segment = memberSegment(current);
-    if (!segment) return undefined;
+    if (segment === undefined) return undefined;
     const parent = toolPath(current.expression);
     return parent && [...parent, segment];
   };
@@ -310,14 +322,15 @@ function extractTypeScriptToolReferences(sourceFile: ts.SourceFile): readonly st
     return Boolean(current.parent && isMemberAccess(current.parent) && current.parent.expression === current);
   };
   const visit = (node: ts.Node) => {
+    if (ts.isInterfaceDeclaration(node) || ts.isPartOfTypeNode(node)) return;
     if (isMemberAccess(node) && !isContinuedMemberAccess(node)) {
       const path = toolPath(node);
-      if (path?.length) references.add(path.join("."));
+      if (path?.length) references.push(path);
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return [...references];
+  return references;
 }
 
 function nodeLocation(sourceFile: ts.SourceFile, node: ts.Node): AgentScriptError["location"] {

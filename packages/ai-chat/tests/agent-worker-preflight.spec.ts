@@ -135,6 +135,37 @@ it("does not build an unused project namespace while requesting a model-only ans
   } finally { agent.dispose(); }
 });
 
+it("resolves the host tools binding in JS, TS and injected checker preflight", async () => {
+  const { AgentJavaScriptChecker } = await import("../src/ai-chat/agent-script-checker");
+  const checker = new AgentJavaScriptChecker({});
+  const names = ["time.update"];
+  const cases: [string, string?][] = [
+    ['function pick(tools) { return tools["brush"]; } return pick({ brush: 7 });'],
+    ['function nested({ bag: tools }) { return () => tools.brush; }'],
+    ['for (const tools of []) { tools.brush; } try {} catch (tools) { tools.brush; }'],
+    ['function read(x = tools.time.missing) { const tools = {}; }', "time.missing"],
+    ['{ const tools = {}; tools.brush; } tools.time["missing"]({});', "time.missing"],
+    ['const ns = tools.time; return tools.time.update.bind(null);'],
+    ['return tools["time.update"];', '"time.update"']
+  ];
+  try {
+    for (const declarations of [[], [{ id: "tools.d.ts", source: "declare const tools: { time: { update(): void } };" }]]) {
+      checker.compile("return 1;", declarations);
+      for (const [code, expected] of cases) {
+        for (const source of [code, "type Marker = number;\n" + code]) {
+          expect(checker.preflight(source, names)?.tool, source).toBe(expected);
+          expect(validateAgentScriptReferences(source, names)?.tool, source).toBe(expected);
+        }
+      }
+    }
+    expect(checker.preflight("type Info = { [tools.time.missing]: number }; return 0;", names)).toBeUndefined();
+    expect(checker.preflight("class C extends tools.time.missing {}", names)?.tool).toBe("time.missing");
+    expect(checker.preflight("type tools = {}; return tools.time.missing;", names)?.tool).toBe("time.missing");
+  } finally {
+    checker.dispose();
+  }
+});
+
 it("returns executableSource from checkAndCompile and catches unknown tools in TypeScript preflight", async () => {
   const { AgentJavaScriptChecker } = await import("../src/ai-chat/agent-script-checker");
   const { agentTypecheckLibraries } = await import("../src/script-checking/typecheck-libraries");

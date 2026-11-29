@@ -1,3 +1,4 @@
+import { createReferenceChecker } from "#agent-reference-checker";
 import { MAX_READ_PAGE_BYTES } from "./agent-file-read";
 import { afterImageReclamation, ImageMemoryLimitError } from "./image-resources";
 import { isSnapshotPath } from "./agent-snapshots";
@@ -29,7 +30,6 @@ import {
   parseAgentFinalMessage,
   parseAgentToolCall
 } from "./agent-protocol";
-import { validateAgentScriptReferences } from "./agent-script-preflight";
 import { WorkerAgentScriptRuntime } from "./agent-worker-runtime";
 import { WorkerAgentScriptChecker, type AgentScriptChecker } from "./agent-worker-checker";
 import { executeAgentEdit } from "./agent-edit-execution";
@@ -129,6 +129,8 @@ export class AgentLoop {
   #configuredTools: readonly AgentTool[];
   readonly #scriptRuntime: AgentScriptRuntime;
   readonly #scriptChecker: AgentScriptChecker;
+  readonly #fallbackReferenceChecker?: Pick<AgentScriptChecker, "dispose"> &
+    Required<Pick<AgentScriptChecker, "preflight">>;
   readonly #maxModelAttempts: number;
   readonly #maxScriptRepairs: number;
   readonly #maxToolFailureRounds: number;
@@ -146,6 +148,7 @@ export class AgentLoop {
   resetKnowledge(): void {
     if (this.running) throw new AgentBusyError();
     this.#scriptChecker.dispose?.();
+    this.#fallbackReferenceChecker?.dispose?.();
     this.#outputFiles.clear();
     this.#fileObservations.clear();
     this.#modelInputLimit = undefined;
@@ -160,6 +163,7 @@ export class AgentLoop {
     validateScriptApiCoverage(options.definition, this.#tools);
     this.#scriptRuntime = options.scriptRuntime ?? new WorkerAgentScriptRuntime();
     this.#scriptChecker = options.scriptChecker ?? new WorkerAgentScriptChecker();
+    if (!this.#scriptChecker.preflight) this.#fallbackReferenceChecker = createReferenceChecker();
     this.#maxModelAttempts = requirePositiveInteger(
       options.maxModelAttempts ?? DEFAULT_MAX_MODEL_ATTEMPTS,
       "maxModelAttempts"
@@ -215,6 +219,7 @@ export class AgentLoop {
   cancel(): void {
     this.#controller?.abort();
     this.#scriptChecker.dispose?.();
+    this.#fallbackReferenceChecker?.dispose?.();
   }
 
   beginConversationTurn(turn: number): void {
@@ -804,7 +809,7 @@ export class AgentLoop {
           const preflightFailure = await validateScriptApiReferences(
             script.code,
             availableTools,
-            this.#scriptChecker,
+            this.#fallbackReferenceChecker ?? this.#scriptChecker,
             controller.signal
           );
           throwIfAborted(controller.signal);
@@ -1862,15 +1867,11 @@ function modelToolResultFromScript(result: AgentScriptResult): ModelToolResult {
 async function validateScriptApiReferences(
   source: string,
   tools: readonly AgentTool[],
-  checker: AgentScriptChecker,
+  checker: Pick<AgentScriptChecker, "preflight">,
   signal: AbortSignal
 ): Promise<AgentScriptResult | null> {
   const names = tools.map(({ name }) => name);
-  // The browser checker shares its existing Worker with type checking. Custom
-  // checkers retain the same preflight contract without requiring a Worker.
-  const error = checker.preflight
-    ? await checker.preflight(source, names, signal)
-    : validateAgentScriptReferences(source, names);
+  const error = await checker.preflight!(source, names, signal);
   return error ? { ok: false, error } : null;
 }
 

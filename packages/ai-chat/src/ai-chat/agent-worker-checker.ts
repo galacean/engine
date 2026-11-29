@@ -118,3 +118,8 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
     this.worker = undefined;
   }
 }
+
+/** Browser backend for an injected checker that supplies no reference check. */
+export function createReferenceChecker(): WorkerAgentScriptChecker {
+  return new WorkerAgentScriptChecker();
+}
