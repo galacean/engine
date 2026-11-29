@@ -1,5 +1,4 @@
 import type { Vector4 } from "@galacean/engine-math";
-import { Matrix } from "@galacean/engine-math";
 import type { Camera } from "../../Camera";
 import type { Engine } from "../../Engine";
 import { EngineEventType } from "../../EngineEventType";
@@ -46,7 +45,7 @@ export class ScreenSpaceReflectionPass {
     this._material = material;
 
     this._resources = new SSRResourceManager(engine, this._history, () =>
-      SSRTraceExecutor.clearCameraBindings(this._boundCamera)
+      SSRTraceExecutor.clearCameraBindings(this._boundCamera, this.engine._basicResources.transparentBlackTexture2D)
     );
     this._pyramidBuilder = new SSRPyramidBuilder(engine, material, this._history, this._resources);
     this._traceExecutor = new SSRTraceExecutor(engine, material, this._history, this._resources);
@@ -55,17 +54,15 @@ export class ScreenSpaceReflectionPass {
   }
 
   /**
-   * Whether the configured SSR quality preset prefers high-precision normal/roughness storage.
-   */
-  get prefersHighPrecisionNormals(): boolean {
-    return this._frame.preset.useHighPrecisionFormats;
-  }
-
-  /**
    * Prepare state machine and return whether the shared `DepthNormals` prepass is needed this frame.
    */
   onPrepare(context: RenderContext, isSubView: boolean): boolean {
     const { camera } = context;
+    if (!camera.enableScreenSpaceReflection || !camera.scene!.screenSpaceReflection._isValid()) {
+      this.onDisable(camera);
+      return false;
+    }
+
     const { engine } = this;
 
     if (engine._isDeviceLost) {
@@ -104,7 +101,7 @@ export class ScreenSpaceReflectionPass {
     const caps = this._caps;
     const history = this._history;
     const preset = frame.preset;
-    SSRConfig.detectCapabilities(rhi, camera.enableHDR, preset.useHighPrecisionFormats, caps);
+    SSRConfig.detectCapabilities(rhi, camera.enableHDR, caps);
 
     const frameCount = engine.time.frameCount;
     const isDiscontinuous = history.isDiscontinuous(camera, frame, caps, frameCount, this._cutRequested);
@@ -119,7 +116,8 @@ export class ScreenSpaceReflectionPass {
     this._resources.ensurePersistentResources(caps, frame);
     if (!history.hasColorHistory || !history.hasHiZHistory) {
       this._state = SSRRuntimeState.WarmupColor;
-      SSRTraceExecutor.clearCameraBindings(camera);
+      SSRTraceExecutor.clearCameraBindings(camera, engine._basicResources.transparentBlackTexture2D);
+      this._traceExecutor.releaseFrameResources();
     } else if (!preset.useTemporal || !history.hasTemporalHistory) {
       this._state = SSRRuntimeState.FirstTrace;
     } else {
@@ -142,13 +140,22 @@ export class ScreenSpaceReflectionPass {
       return;
     }
 
+    const { camera } = context;
     const frame = this._frame;
     const history = this._history;
     frame.currentVPMat.copyFrom(context.viewProjectionMatrix);
     const e = context.viewMatrix.elements;
     frame.currentViewZRow.set(e[2], e[6], e[10], e[14]);
-    Matrix.invert(context.projectionMatrix, frame.invProjMat);
-    Matrix.invert(context.viewMatrix, frame.invViewMat);
+    frame.invProjMat.copyFrom(camera._getInverseProjectionMatrix());
+    if (context.flipProjection) {
+      // (flipY * P)^-1 = P^-1 * flipY, which negates column 1 (indices 4..7) in column-major layout.
+      const pe = frame.invProjMat.elements;
+      pe[4] = -pe[4];
+      pe[5] = -pe[5];
+      pe[6] = -pe[6];
+      pe[7] = -pe[7];
+    }
+    frame.invViewMat.copyFrom(camera._getInverseViewMatrix());
     this._traceExecutor.syncDepthEncodingMacro(this._caps);
 
     const fullDepthTex = fullDepthTarget!.depthTexture as Texture2D;
@@ -163,26 +170,6 @@ export class ScreenSpaceReflectionPass {
     }
     history.hasHiZHistory = true;
     history.hiZPingPongIndex = history.hiZPingPongIndex === 0 ? 1 : 0;
-  }
-
-  /**
-   * Enable Forward SSR sampling macros strictly for opaque and alpha-test draw queues.
-   */
-  beginForwardSampling(): void {
-    const state = this._state;
-    if (state === SSRRuntimeState.FirstTrace || state === SSRRuntimeState.ActiveSteady) {
-      this._traceExecutor.enableForwardMacros(this._caps, this._frame);
-    }
-  }
-
-  /**
-   * Disable Forward SSR sampling macros immediately after opaque and alpha-test draw queues.
-   */
-  endForwardSampling(): void {
-    const state = this._state;
-    if (state === SSRRuntimeState.FirstTrace || state === SSRRuntimeState.ActiveSteady) {
-      this._traceExecutor.disableForwardMacros();
-    }
   }
 
   /**
@@ -219,16 +206,20 @@ export class ScreenSpaceReflectionPass {
   }
 
   /**
-   * Unbind SSR camera textures at the end of the frame.
+   * Unbind SSR camera textures and release per-frame pooled targets at the end of the frame.
    */
   onFrameEnd(context: RenderContext): void {
     const state = this._state;
     if (state === SSRRuntimeState.FirstTrace || state === SSRRuntimeState.ActiveSteady) {
-      SSRTraceExecutor.clearCameraBindings(context.camera);
+      SSRTraceExecutor.clearCameraBindings(context.camera, this.engine._basicResources.transparentBlackTexture2D);
     }
+    this._traceExecutor.releaseFrameResources();
   }
 
   onDisable(camera: Camera): void {
+    // Always bind the transparent-black fallback even when already Disabled so cameras with
+    // `enableScreenSpaceReflection = false` sample `(0,0,0,0)` while `SCENE_ENABLE_SSR` is active.
+    SSRTraceExecutor.clearCameraBindings(camera, this.engine._basicResources.transparentBlackTexture2D);
     if (this._state === SSRRuntimeState.Disabled) {
       return;
     }
@@ -250,13 +241,15 @@ export class ScreenSpaceReflectionPass {
 
   private _skipFrame(camera: Camera): false {
     this._state = SSRRuntimeState.Skipped;
-    SSRTraceExecutor.clearCameraBindings(camera);
+    SSRTraceExecutor.clearCameraBindings(camera, this.engine._basicResources.transparentBlackTexture2D);
+    this._traceExecutor.releaseFrameResources();
     return false;
   }
 
   private _deactivate(state: SSRRuntimeState, camera: Camera | null): void {
     this._state = state;
-    SSRTraceExecutor.clearCameraBindings(camera);
+    SSRTraceExecutor.clearCameraBindings(camera, this.engine._basicResources.transparentBlackTexture2D);
+    this._traceExecutor.releaseFrameResources();
     this._resources.destroyPersistentResources();
   }
 

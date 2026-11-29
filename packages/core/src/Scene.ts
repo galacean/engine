@@ -64,7 +64,7 @@ export class Scene extends EngineObject {
   /**
    * Screen-space reflection settings.
    */
-  readonly screenSpaceReflection = new ScreenSpaceReflection();
+  readonly screenSpaceReflection = new ScreenSpaceReflection(this);
 
   /** @internal */
   _lightManager: LightManager = new LightManager();

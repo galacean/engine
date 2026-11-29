@@ -1,4 +1,4 @@
-import { Color, Matrix, Vector4 } from "@galacean/engine-math";
+import { Matrix, Vector4 } from "@galacean/engine-math";
 import { DepthPrepass } from "../../RenderPipeline/DepthPrepass";
 import type { IHardwareRenderer } from "../../renderingHardwareInterface";
 import { TextureFormat } from "../../texture";
@@ -23,12 +23,12 @@ export enum SSRShaderPass {
   HiZTrace,
   TemporalResolve,
   ColorPyramidPrefilter,
-  ColorPyramidDownsample
+  ColorPyramidDownsample,
+  BilateralUpsample
 }
 
 /** @internal */
 export const SSR_MAX_HIZ_MIP = 6;
-export const SSR_CLEAR_ZERO = new Color(0, 0, 0, 0);
 
 const MAX_COLOR_PYRAMID_MIP = 5;
 const MAX_COLOR_PYRAMID_MIP_FULL = 6;
@@ -46,7 +46,6 @@ export interface SSRQualityPreset {
   readonly useBilateral: boolean;
   readonly useHighVirtual: boolean;
   readonly useLinearTrace: boolean;
-  readonly useHighPrecisionFormats: boolean;
   readonly maxColorMipCap: number;
   readonly capLongEdge: boolean;
 }
@@ -60,7 +59,6 @@ export class SSRCapabilities {
   colorPyramidSRGB: boolean = false;
   usesPackedDepthRG8: boolean = false;
   usesPackedNormalOct8: boolean = false;
-  usesPackedHDRReinhard: boolean = false;
 }
 
 /** Settings, transforms and target sizes shared by the SSR stages of one camera. @internal */
@@ -89,7 +87,6 @@ const QUALITY_PRESETS: Readonly<Record<ScreenSpaceReflectionQuality, SSRQualityP
     useBilateral: false,
     useHighVirtual: false,
     useLinearTrace: true,
-    useHighPrecisionFormats: false,
     maxColorMipCap: MAX_COLOR_PYRAMID_MIP,
     capLongEdge: true
   },
@@ -101,7 +98,6 @@ const QUALITY_PRESETS: Readonly<Record<ScreenSpaceReflectionQuality, SSRQualityP
     useBilateral: false,
     useHighVirtual: false,
     useLinearTrace: true,
-    useHighPrecisionFormats: false,
     maxColorMipCap: MAX_COLOR_PYRAMID_MIP,
     capLongEdge: true
   },
@@ -113,7 +109,6 @@ const QUALITY_PRESETS: Readonly<Record<ScreenSpaceReflectionQuality, SSRQualityP
     useBilateral: true,
     useHighVirtual: true,
     useLinearTrace: false,
-    useHighPrecisionFormats: true,
     maxColorMipCap: MAX_COLOR_PYRAMID_MIP,
     capLongEdge: true
   },
@@ -125,7 +120,6 @@ const QUALITY_PRESETS: Readonly<Record<ScreenSpaceReflectionQuality, SSRQualityP
     useBilateral: false,
     useHighVirtual: true,
     useLinearTrace: false,
-    useHighPrecisionFormats: true,
     maxColorMipCap: MAX_COLOR_PYRAMID_MIP_FULL,
     capLongEdge: false
   }
@@ -139,12 +133,7 @@ export class SSRConfig {
   /**
    * Probe RHI render-target format support and write effective SSR precision formats into `out` in place.
    */
-  static detectCapabilities(
-    rhi: IHardwareRenderer,
-    isHDR: boolean,
-    useHighPrecisionFormats: boolean,
-    out: SSRCapabilities
-  ): void {
+  static detectCapabilities(rhi: IHardwareRenderer, isHDR: boolean, out: SSRCapabilities): void {
     out.usesPackedDepthRG8 = !rhi.supportsRenderTargetColorFormat(TextureFormat.R16_SFloat);
     out.depthColorFormat = !out.usesPackedDepthRG8
       ? TextureFormat.R16_SFloat
@@ -152,20 +141,17 @@ export class SSRConfig {
         ? TextureFormat.R8G8_UNorm
         : TextureFormat.R8G8B8A8_UNorm;
 
-    const normalRoughnessFormat = DepthPrepass.resolveNormalRoughnessFormat(rhi, useHighPrecisionFormats);
-    const useFloatNormal = normalRoughnessFormat === TextureFormat.R16G16B16A16_SFloat;
-    const supportsRGBA16F = useFloatNormal || rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat);
-    const useFloatColor = isHDR && useFloatNormal;
+    const normalRoughnessFormat = DepthPrepass.resolveNormalRoughnessFormat(rhi);
+    const supportsRGBA16F = normalRoughnessFormat === TextureFormat.R16G16B16A16_SFloat;
     out.normalRoughnessFormat = normalRoughnessFormat;
-    out.usesPackedNormalOct8 = !useFloatNormal;
-    out.ssrColorFormat = useFloatColor ? TextureFormat.R16G16B16A16_SFloat : TextureFormat.R8G8B8A8_UNorm;
-    out.usesPackedHDRReinhard = isHDR && !useFloatColor;
+    out.usesPackedNormalOct8 = !supportsRGBA16F;
+    out.ssrColorFormat = isHDR && supportsRGBA16F ? TextureFormat.R16G16B16A16_SFloat : TextureFormat.R8G8B8A8_UNorm;
 
     // Prefer compact linear color history when the hardware supports it.
     if (rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)) {
       out.colorPyramidFormat = TextureFormat.R11G11B10_UFloat;
       out.colorPyramidSRGB = false;
-    } else if ((isHDR || useHighPrecisionFormats) && supportsRGBA16F) {
+    } else if (isHDR && supportsRGBA16F) {
       out.colorPyramidFormat = TextureFormat.R16G16B16A16_SFloat;
       out.colorPyramidSRGB = false;
     } else {

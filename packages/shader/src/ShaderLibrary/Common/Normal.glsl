@@ -1,6 +1,28 @@
 #ifndef NORMAL_INCLUDED
 #define NORMAL_INCLUDED
 
+#define MIN_PERCEPTUAL_ROUGHNESS 0.045
+
+float getAARoughnessFactor(vec3 normal) {
+    // Kaplanyan 2016, "Stable specular highlights"
+    // Tokuyoshi 2017, "Error Reduction and Simplification for Shading Anti-Aliasing"
+    // Tokuyoshi and Kaplanyan 2019, "Improved Geometric Specular Antialiasing"
+    vec3 dxy = max( abs(dFdx(normal)), abs(dFdy(normal)) );
+    return max( max(dxy.x, dxy.y), dxy.z );
+}
+
+float getEffectiveRoughness(float roughness, vec3 normal) {
+    return max(MIN_PERCEPTUAL_ROUGHNESS, min(roughness + getAARoughnessFactor(normal), 1.0));
+}
+
+vec3 getWorldNormalFromVertex(vec3 normalWS, bool isFrontFacing) {
+    return normalize(normalWS) * (float(isFrontFacing) * 2.0 - 1.0);
+}
+
+vec3 getWorldNormalFromDerivatives(vec3 positionWS, bool isFrontFacing) {
+    vec3 normal = normalize(cross(dFdx(positionWS), dFdy(positionWS))) * camera_ProjectionParams.x;
+    return normal * (float(isFrontFacing) * 2.0 - 1.0);
+}
 
 vec3 getNormalByNormalTexture(mat3 tbn, sampler2D normalTexture, float normalIntensity, vec2 uv, bool isFrontFacing){
     vec3 normal = (texture2D(normalTexture, uv)).rgb;

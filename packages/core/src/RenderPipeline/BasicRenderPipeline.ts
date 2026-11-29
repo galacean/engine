@@ -134,20 +134,12 @@ export class BasicRenderPipeline {
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
     const ssrPass = this._ssrPass;
-    let activeSSRPass: ScreenSpaceReflectionPass | null = null;
-    let depthNormalsFormat: TextureFormat | null = null;
-    if (scene.screenSpaceReflection._isValid()) {
-      // Sub-views (cube faces or non-zero mip levels) skip SSR without wiping main-view history.
-      if (ssrPass.onPrepare(context, cubeFace !== undefined || (mipLevel ?? 0) > 0)) {
-        activeSSRPass = ssrPass;
-        depthNormalsFormat = DepthPrepass.resolveNormalRoughnessFormat(rhi, ssrPass.prefersHighPrecisionNormals);
-      }
-    } else {
-      ssrPass.onDisable(camera);
-    }
-    // Ambient occlusion and SSR both reuse the shared full-resolution depth prepass.
+    const activeSSRPass = ssrPass.onPrepare(context, cubeFace !== undefined || (mipLevel ?? 0) > 0) ? ssrPass : null;
+    const needDepthNormals = (camera.depthTextureMode & DepthTextureMode.DepthNormals) !== 0 || activeSSRPass !== null;
+    const depthNormalsFormat = DepthPrepass.syncNormalPackingMacro(camera, needDepthNormals);
+    // Ambient occlusion, SSR, and explicit depth modes all reuse the shared full-resolution depth prepass.
     const depthPassEnabled =
-      camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled || depthNormalsFormat !== null;
+      needDepthNormals || (camera.depthTextureMode & DepthTextureMode.PrePass) !== 0 || ambientOcclusionEnabled;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -182,7 +174,10 @@ export class BasicRenderPipeline {
     } else {
       depthPrepass.release();
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
-      camera.shaderData.setTexture(Camera._cameraDepthNormalsTextureProperty, null);
+      camera.shaderData.setTexture(
+        Camera._cameraDepthNormalsTextureProperty,
+        engine._basicResources.transparentBlackTexture2D
+      );
     }
 
     const pool = engine._renderTargetPool;
@@ -331,10 +326,8 @@ export class BasicRenderPipeline {
       maskManager.hasStencilWritten = false;
     }
 
-    ssrPass?.beginForwardSampling();
     opaqueQueue.render(context, PipelineStage.Forward);
     alphaTestQueue.render(context, PipelineStage.Forward);
-    ssrPass?.endForwardSampling();
     if (finalClearFlags & CameraClearFlags.Color) {
       if (background.mode === BackgroundMode.Sky) {
         background.sky._render(context);
@@ -377,6 +370,7 @@ export class BasicRenderPipeline {
 
     // Output render target of each stage
     let outputTarget: RenderTarget | null = null;
+    let cameraTargetResolved = colorTargetResolved && colorTarget === cameraRenderTarget;
 
     // Post process
     const needFinalPass = camera._needFinalPass();
@@ -384,6 +378,9 @@ export class BasicRenderPipeline {
     if (camera.enablePostProcess && postProcessManager._isValid()) {
       outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
       postProcessManager._render(camera, internalColorTarget!, outputTarget, colorTargetResolved);
+      if (outputTarget === cameraRenderTarget) {
+        cameraTargetResolved = false;
+      }
     } else {
       // Maybe internalColorTarget or camera.renderTarget or null
       outputTarget = colorTarget;
@@ -400,6 +397,7 @@ export class BasicRenderPipeline {
       finalPass.onConfig(camera, outputTarget!);
       finalPass.onRender(context);
       outputTarget = cameraRenderTarget;
+      cameraTargetResolved = false;
     } else {
       finalPass.release();
     }
@@ -407,9 +405,13 @@ export class BasicRenderPipeline {
     // If output target is not camera's render target(only enable HDR or opaqueTexture), we should blit it to camera's render target
     if (outputTarget !== cameraRenderTarget) {
       Blitter.blitTexture(engine, <Texture2D>outputTarget!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
+      cameraTargetResolved = false;
     }
 
-    cameraRenderTarget?._blitRenderTarget();
+    // Avoid a redundant MSAA resolve when SSR already resolved `cameraRenderTarget` and nothing drew into it since.
+    if (!cameraTargetResolved) {
+      cameraRenderTarget?._blitRenderTarget();
+    }
     cameraRenderTarget?.generateMipmaps();
   }
 

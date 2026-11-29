@@ -26,8 +26,9 @@ export class SSRHistoryState {
   lastIsHDR: boolean = false;
   lastUsesPackedDepth: boolean = false;
   lastUsesPackedNormal: boolean = false;
-  lastUsesPackedHDR: boolean = false;
   lastUseHighVirtual: boolean = false;
+  lastIntensity: number = -1;
+  lastMaxRoughness: number = -1;
 
   /** Active write slot index (`0 | 1`) for temporal reflection ping-pong buffers. */
   temporalPingPongIndex: 0 | 1 = 0;
@@ -76,7 +77,8 @@ export class SSRHistoryState {
       this.lastQuality !== frame.settings.quality ||
       this.lastUseHighVirtual !== frame.useHighVirtual ||
       this.lastUsesPackedNormal !== caps.usesPackedNormalOct8 ||
-      this.lastUsesPackedHDR !== caps.usesPackedHDRReinhard
+      this.lastIntensity !== frame.settings.intensity ||
+      this.lastMaxRoughness !== frame.settings.maxRoughness
     );
   }
 
@@ -100,8 +102,9 @@ export class SSRHistoryState {
     this.lastIsHDR = camera.enableHDR;
     this.lastUsesPackedDepth = caps.usesPackedDepthRG8;
     this.lastUsesPackedNormal = caps.usesPackedNormalOct8;
-    this.lastUsesPackedHDR = caps.usesPackedHDRReinhard;
     this.lastUseHighVirtual = frame.useHighVirtual;
+    this.lastIntensity = frame.settings.intensity;
+    this.lastMaxRoughness = frame.settings.maxRoughness;
   }
 
   /**

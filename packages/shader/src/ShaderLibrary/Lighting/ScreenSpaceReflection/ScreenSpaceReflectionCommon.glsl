@@ -56,8 +56,4 @@ ivec4 getSSRDepthFootprint(ivec2 coord, ivec2 srcSize, ivec2 dstSize) {
   return ivec4(first, last);
 }
 
-bool useSSRClearCoat(float clearCoat, float coatRoughness, float baseRoughness) {
-  return clearCoat > 0.1 && coatRoughness < baseRoughness;
-}
-
 #endif

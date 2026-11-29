@@ -63,18 +63,17 @@ export class SSRPyramidBuilder {
     const engine = this._engine;
     const material = this._material;
     const materialData = material.shaderData;
-    const macros = materialData._macroCollection;
 
     const sourceWidth = Math.trunc(fullDepthTex.width);
     const sourceHeight = Math.trunc(fullDepthTex.height);
     if (sourceWidth !== traceW || sourceHeight !== traceH) {
-      macros.enable(SSRPyramidBuilder._downsampleFullDepthMacro);
+      materialData.enableMacro(SSRPyramidBuilder._downsampleFullDepthMacro);
       this._sourceTexelSize.set(1 / sourceWidth, 1 / sourceHeight, sourceWidth, sourceHeight);
       this._destTexelSize.set(1 / traceW, 1 / traceH, traceW, traceH);
       materialData.setVector4(SSRPyramidBuilder._matSourceTexelSizeProp, this._sourceTexelSize);
       materialData.setVector4(SSRPyramidBuilder._matDestTexelSizeProp, this._destTexelSize);
     } else {
-      macros.disable(SSRPyramidBuilder._downsampleFullDepthMacro);
+      materialData.disableMacro(SSRPyramidBuilder._downsampleFullDepthMacro);
     }
 
     Blitter.blitTexture(
@@ -86,7 +85,7 @@ export class SSRPyramidBuilder {
       material,
       SSRShaderPass.BuildHiZMip0
     );
-    macros.disable(SSRPyramidBuilder._downsampleFullDepthMacro);
+    materialData.disableMacro(SSRPyramidBuilder._downsampleFullDepthMacro);
 
     if (!buildHiZMips) {
       return;
@@ -136,15 +135,14 @@ export class SSRPyramidBuilder {
     const engine = this._engine;
     const material = this._material;
     const materialData = material.shaderData;
-    const macros = materialData._macroCollection;
     const maxColorMip = Math.min(maxColorMipCap, Math.floor(Math.log2(Math.min(colorW, colorH))));
     this._history.maxColorMip = maxColorMip;
 
     // Render mip 0 directly into prevColorPyramidRT mip 0 (zero scratch0 allocation or mip 0 copy)
     if (isFullRes) {
-      macros.enable(SSRPyramidBuilder._colorPyramidFullResMacro);
+      materialData.enableMacro(SSRPyramidBuilder._colorPyramidFullResMacro);
     } else {
-      macros.disable(SSRPyramidBuilder._colorPyramidFullResMacro);
+      materialData.disableMacro(SSRPyramidBuilder._colorPyramidFullResMacro);
     }
     this._destTexelSize.set(1 / colorW, 1 / colorH, colorW, colorH);
     materialData.setVector4(SSRPyramidBuilder._matDestTexelSizeProp, this._destTexelSize);
@@ -170,7 +168,7 @@ export class SSRPyramidBuilder {
       this._sourceScaleOffset,
       0
     );
-    macros.disable(SSRPyramidBuilder._colorPyramidFullResMacro);
+    materialData.disableMacro(SSRPyramidBuilder._colorPyramidFullResMacro);
 
     if (maxColorMip <= 0) {
       return;
@@ -214,7 +212,6 @@ export class SSRPyramidBuilder {
     const pool = engine._renderTargetPool;
     const material = this._material;
     const materialData = material.shaderData;
-    const macros = materialData._macroCollection;
     const isHiZ = downsamplePass === SSRShaderPass.BuildHiZMipN;
     const mip1W = Math.max(1, baseW >> 1);
     const mip1H = Math.max(1, baseH >> 1);
@@ -252,12 +249,14 @@ export class SSRPyramidBuilder {
       }
       const enableKaris = !isHiZ && mip === 1;
       if (enableKaris) {
-        macros.enable(SSRPyramidBuilder._colorPyramidKarisDownsampleMacro);
+        materialData.enableMacro(SSRPyramidBuilder._colorPyramidKarisDownsampleMacro);
       }
 
       const vpW = dstW / mip1W;
       const vpH = dstH / mip1H;
-      this._subViewport.set(0, 0, vpW, vpH);
+      // Add a sub-pixel epsilon to the normalized viewport so IEEE-754 rounding (e.g. 49 * (1/49) = 0.9999999999999999)
+      // never truncates to 0 in WebGL integer viewport conversion, while keeping `copyScaleOffset` exact.
+      this._subViewport.set(0, 0, Math.min(1, (dstW + 1e-4) / mip1W), Math.min(1, (dstH + 1e-4) / mip1H));
       Blitter.blitTexture(
         engine,
         destTex,
@@ -270,7 +269,7 @@ export class SSRPyramidBuilder {
         0
       );
       if (enableKaris) {
-        macros.disable(SSRPyramidBuilder._colorPyramidKarisDownsampleMacro);
+        materialData.disableMacro(SSRPyramidBuilder._colorPyramidKarisDownsampleMacro);
       }
 
       this._copyScaleOffset.set(vpW, vpH, 0, 0);

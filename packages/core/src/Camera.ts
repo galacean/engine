@@ -58,6 +58,12 @@ export class Camera extends Component {
   enableFrustumCulling: boolean = true;
 
   /**
+   * Whether to enable screen-space reflections when `scene.screenSpaceReflection.enabled` is true.
+   * @defaultValue `true`
+   */
+  enableScreenSpaceReflection: boolean = true;
+
+  /**
    * Determining what to clear when rendering by a Camera.
    *
    * @defaultValue `CameraClearFlags.All`
@@ -78,6 +84,7 @@ export class Camera extends Component {
   /**
    * Depth texture mode.
    * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
+   * If `DepthTextureMode.DepthNormals` is used, both `camera_DepthTexture` and world-space normal/roughness (`camera_DepthNormalsTexture`) can be accessed in the shader.
    *
    * @defaultValue `DepthTextureMode.None`
    */
@@ -150,12 +157,14 @@ export class Camera extends Component {
   private _updateFlagManager: UpdateFlagManager;
   private _frustumChangeFlag: BoolUpdateFlag;
   private _isViewMatrixDirty: BoolUpdateFlag;
+  private _isInvViewMatDirty: BoolUpdateFlag;
   private _isInvViewProjDirty: BoolUpdateFlag;
   private _shaderData: ShaderData = new ShaderData(ShaderDataGroup.Camera);
   @ignoreClone
   private _depthBufferParams: Vector4 = new Vector4();
   private _viewport: Vector4 = new Vector4(0, 0, 1, 1);
   private _pixelViewport: Rect = new Rect(0, 0, 0, 0);
+  private _inverseViewMatrix: Matrix = new Matrix();
   private _inverseProjectionMatrix: Matrix = new Matrix();
   private _invViewProjMat: Matrix = new Matrix();
 
@@ -434,6 +443,7 @@ export class Camera extends Component {
     super(entity);
 
     this._isViewMatrixDirty = entity.registerWorldChangeFlag();
+    this._isInvViewMatDirty = entity.registerWorldChangeFlag();
     this._isInvViewProjDirty = entity.registerWorldChangeFlag();
     this._frustumChangeFlag = entity.registerWorldChangeFlag();
     this._renderPipeline = new BasicRenderPipeline(this);
@@ -699,6 +709,13 @@ export class Camera extends Component {
   }
 
   /**
+   * Invalidate temporal render history (such as screen-space reflections) after a camera cut, teleport, or scene discontinuity.
+   */
+  invalidateRenderHistory(): void {
+    this._renderPipeline._notifyHistoryInvalidated();
+  }
+
+  /**
    * @internal
    * @inheritdoc
    */
@@ -810,11 +827,32 @@ export class Camera extends Component {
 
   /**
    * @internal
-   * Notify the render pipeline that a camera cut or discontinuity occurred so temporal history resets cleanly.
-   * Kept internal until the public Camera API is approved by engine API review.
+   * The inverse of the effective view matrix (matches `viewMatrix`, ignoring entity scale and honoring custom view matrices).
    */
-  _invalidateRenderHistory(): void {
-    this._renderPipeline._notifyHistoryInvalidated();
+  _getInverseViewMatrix(): Matrix {
+    if (this._isInvViewMatDirty.flag) {
+      this._isInvViewMatDirty.flag = false;
+      if (this._isCustomViewMatrix) {
+        Matrix.invert(this.viewMatrix, this._inverseViewMatrix);
+      } else {
+        // Ignore scale, consistent with viewMatrix getter
+        const transform = this._entity.transform;
+        Matrix.rotationTranslation(transform.worldRotationQuaternion, transform.worldPosition, this._inverseViewMatrix);
+      }
+    }
+    return this._inverseViewMatrix;
+  }
+
+  /**
+   * @internal
+   * The inverse of the projection matrix.
+   */
+  _getInverseProjectionMatrix(): Matrix {
+    if (this._isInvProjMatDirty) {
+      this._isInvProjMatDirty = false;
+      Matrix.invert(this.projectionMatrix, this._inverseProjectionMatrix);
+    }
+    return this._inverseProjectionMatrix;
   }
 
   /**
@@ -825,6 +863,7 @@ export class Camera extends Component {
     super._onDestroy();
     this._renderPipeline?.destroy();
     this._isInvViewProjDirty.destroy();
+    this._isInvViewMatDirty.destroy();
     this._isViewMatrixDirty.destroy();
     this._addResourceReferCount(this.shaderData, -1);
     this._renderTarget && this._addResourceReferCount(this._renderTarget, -1);
@@ -839,8 +878,10 @@ export class Camera extends Component {
     this._shaderData = null!;
     this._frustumChangeFlag = null!;
     this._isViewMatrixDirty = null!;
+    this._isInvViewMatDirty = null!;
     this._isInvViewProjDirty = null!;
     this._viewport = null!;
+    this._inverseViewMatrix = null!;
     this._inverseProjectionMatrix = null!;
     this._invViewProjMat = null!;
   }
@@ -869,6 +910,7 @@ export class Camera extends Component {
 
   private _viewMatrixChange(): void {
     this._isViewMatrixDirty.flag = true;
+    this._isInvViewMatDirty.flag = true;
     this._isInvViewProjDirty.flag = true;
     this._frustumChangeFlag.flag = true;
   }
@@ -893,7 +935,7 @@ export class Camera extends Component {
     const shaderData = this.shaderData;
 
     const transform = this._entity.transform;
-    shaderData.setMatrix(Camera._inverseViewMatrixProperty, transform.worldMatrix);
+    shaderData.setMatrix(Camera._inverseViewMatrixProperty, this._getInverseViewMatrix());
     shaderData.setVector3(Camera._cameraPositionProperty, transform.worldPosition);
     shaderData.setVector3(Camera._cameraForwardProperty, transform.worldForward);
     shaderData.setVector3(Camera._cameraUpProperty, transform.worldUp);
@@ -918,28 +960,9 @@ export class Camera extends Component {
   private _getInvViewProjMat(): Matrix {
     if (this._isInvViewProjDirty.flag) {
       this._isInvViewProjDirty.flag = false;
-      const matrix = this._invViewProjMat;
-      if (this._isCustomViewMatrix) {
-        Matrix.invert(this.viewMatrix, matrix);
-      } else {
-        // Ignore scale, consistent with viewMatrix getter
-        const transform = this._entity.transform;
-        Matrix.rotationTranslation(transform.worldRotationQuaternion, transform.worldPosition, matrix);
-      }
-      matrix.multiply(this._getInverseProjectionMatrix());
+      Matrix.multiply(this._getInverseViewMatrix(), this._getInverseProjectionMatrix(), this._invViewProjMat);
     }
     return this._invViewProjMat;
-  }
-
-  /**
-   * The inverse of the projection matrix.
-   */
-  private _getInverseProjectionMatrix(): Readonly<Matrix> {
-    if (this._isInvProjMatDirty) {
-      this._isInvProjMatDirty = false;
-      Matrix.invert(this.projectionMatrix, this._inverseProjectionMatrix);
-    }
-    return this._inverseProjectionMatrix;
   }
 
   @ignoreClone

@@ -113,13 +113,13 @@ Shader "Lighting/ScreenSpaceReflection" {
       #include "ShaderLibrary/Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl"
 
       highp sampler2D material_SSRHiZTexture;
-      highp sampler2D material_SSRDepthTexture;
-      highp sampler2D material_SSRNormalRoughnessTexture;
+      highp sampler2D camera_DepthTexture;
+      highp sampler2D camera_DepthNormalsTexture;
       highp sampler2D material_SSRPrevColorPyramidTexture;
       highp sampler2D material_SSRPrevTraceDepthTexture;
 
       mat4 material_SSRInvProjMat;
-      mat4 material_SSRInvViewMat;
+      mat4 camera_ViewInvMat;
       mat4 material_SSRPrevVPMat;
       vec4 material_SSRPrevViewZRow;
 
@@ -128,6 +128,7 @@ Shader "Lighting/ScreenSpaceReflection" {
       vec4 material_SSRTraceSettings;     // x: maxDistance, y: thickness, z: maxRoughness, w: edgeFade
       float material_SSRMaxSteps;
       float material_SSRHiZMaxMip;
+      float material_SSRIntensity;
 
       struct SSRTraceOutput {
         layout(location = 0) vec4 reflection;
@@ -221,7 +222,7 @@ Shader "Lighting/ScreenSpaceReflection" {
         float farSentinel = getSSRFarSentinel(farClip);
         float nearClip = camera_ProjectionParams.y;
 
-        float rawStartDepth = texture2D(material_SSRDepthTexture, v.v_uv).r;
+        float rawStartDepth = texture2D(camera_DepthTexture, v.v_uv).r;
         if (rawStartDepth >= 1.0) {
           return output;
         }
@@ -232,7 +233,7 @@ Shader "Lighting/ScreenSpaceReflection" {
 
         vec3 worldNormal;
         float roughness;
-        if (!unpackDepthNormals(texture2D(material_SSRNormalRoughnessTexture, v.v_uv), worldNormal, roughness)) {
+        if (!unpackDepthNormals(texture2D(camera_DepthNormalsTexture, v.v_uv), worldNormal, roughness)) {
           return output;
         }
 
@@ -552,7 +553,7 @@ Shader "Lighting/ScreenSpaceReflection" {
           return output;
         }
 
-        vec3 hitPosWS = (material_SSRInvViewMat * vec4(hitPosVS, 1.0)).xyz;
+        vec3 hitPosWS = (camera_ViewInvMat * vec4(hitPosVS, 1.0)).xyz;
         vec4 prevClip = material_SSRPrevVPMat * vec4(hitPosWS, 1.0);
         if (prevClip.w <= EPSILON) {
           return output;
@@ -581,10 +582,12 @@ Shader "Lighting/ScreenSpaceReflection" {
         float hitRayZ = (q0 + qDelta * hitF) / max(invW0 + invWDelta * hitF, EPSILON);
         float hitDepthDelta = max(hitRayZ - hitSceneDepth, 0.0);
         float thicknessFade = 1.0 - smoothstep(hitEffThickness * 0.7, hitEffThickness, hitDepthDelta);
-        float confidence = screenFade * historyConfidence * distFade * thicknessFade;
-        if (confidence <= 0.001) {
+        float roughFade = 1.0 - smoothstep(maxRoughness * 0.85, maxRoughness, roughness);
+        float baseConfidence = screenFade * historyConfidence * distFade * thicknessFade * roughFade;
+        if (baseConfidence <= 0.001) {
           return output;
         }
+        float confidence = baseConfidence * material_SSRIntensity;
 
         // Distance-aware cone mip lookup into previous linear color pyramid
         float projScale = abs(camera_ProjMat[1][1]) * material_SSRColorPyramidInfo.y * 0.5;
@@ -600,12 +603,7 @@ Shader "Lighting/ScreenSpaceReflection" {
         radiance = max(radiance, vec3(0.0));
 
         vec3 premulRadiance = radiance * confidence;
-        #ifdef SSR_PACKED_HDR_REINHARD
-          vec3 encodedRadiance = min(premulRadiance / (vec3(1.0) + premulRadiance), vec3(253.0 / 255.0));
-          output.reflection = vec4(encodedRadiance, confidence);
-        #else
-          output.reflection = vec4(premulRadiance, confidence);
-        #endif
+        output.reflection = vec4(premulRadiance, confidence);
         #ifdef SSR_OUTPUT_HIT_DIST
           output.hitDist = encodeSSRDepth(hitDist, farClip);
         #endif
@@ -633,14 +631,14 @@ Shader "Lighting/ScreenSpaceReflection" {
 
       highp sampler2D material_SSRTraceRawTexture;
       highp sampler2D material_SSRPrevSSRTexture;
-      highp sampler2D material_SSRDepthTexture;
-      highp sampler2D material_SSRNormalRoughnessTexture;
+      highp sampler2D camera_DepthTexture;
+      highp sampler2D camera_DepthNormalsTexture;
       highp sampler2D material_SSRPrevReceiverDepthTexture;
 
       vec4 material_SSRTraceTexelSize;
       vec4 material_SSRTraceSettings;     // x: maxDistance, y: thickness, z: maxRoughness, w: edgeFade
       mat4 material_SSRInvProjMat;
-      mat4 material_SSRInvViewMat;
+      mat4 camera_ViewInvMat;
       mat4 material_SSRPrevVPMat;
       vec4 material_SSRPrevViewZRow;
       float material_SSRTemporalBlend;
@@ -657,7 +655,7 @@ Shader "Lighting/ScreenSpaceReflection" {
         float farSentinel = getSSRFarSentinel(farClip);
         vec2 uv = v.v_uv;
 
-        float rawCurrDepth = texture2D(material_SSRDepthTexture, uv).r;
+        float rawCurrDepth = texture2D(camera_DepthTexture, uv).r;
         if (rawCurrDepth >= 1.0) {
           gl_FragColor = vec4(0.0);
           return;
@@ -670,7 +668,7 @@ Shader "Lighting/ScreenSpaceReflection" {
 
         vec3 currNormal;
         float roughness;
-        vec4 currNRTexel = texture2D(material_SSRNormalRoughnessTexture, uv);
+        vec4 currNRTexel = texture2D(camera_DepthNormalsTexture, uv);
         bool hasCurrNR = unpackDepthNormals(currNRTexel, currNormal, roughness);
         if (!hasCurrNR || roughness >= material_SSRTraceSettings.z) {
           gl_FragColor = vec4(0.0);
@@ -680,7 +678,7 @@ Shader "Lighting/ScreenSpaceReflection" {
         vec4 currCenter = texture2D(material_SSRTraceRawTexture, uv);
 
         vec3 surfacePosVS = reconstructSSRViewPosition(uv, currRecvEyeDepth, material_SSRInvProjMat);
-        vec3 surfacePosWS = (material_SSRInvViewMat * vec4(surfacePosVS, 1.0)).xyz;
+        vec3 surfacePosWS = (camera_ViewInvMat * vec4(surfacePosVS, 1.0)).xyz;
 
         vec2 prevUV = vec2(0.0);
         float historyWeight = material_SSRTemporalBlend;
@@ -693,9 +691,9 @@ Shader "Lighting/ScreenSpaceReflection" {
 
           if (hasCurrNR && hitDist > 0.0 && hitDist < farSentinel) {
             #ifdef CAMERA_ORTHOGRAPHIC
-              vec3 rayDirWS = normalize(camera_Forward);
+              vec3 rayDirWS = normalize(-camera_ViewInvMat[2].xyz);
             #else
-              vec3 rayDirWS = normalize(surfacePosWS - camera_Position);
+              vec3 rayDirWS = normalize(surfacePosWS - camera_ViewInvMat[3].xyz);
             #endif
             vec3 virtualPosWS = surfacePosWS + rayDirWS * hitDist;
             float surfFactor = smoothstep(0.05, 0.35, roughness);
@@ -913,6 +911,101 @@ Shader "Lighting/ScreenSpaceReflection" {
           vec3 sum = cCenter * 4.0 + c0 + c1 + c2 + c3;
           gl_FragColor = vec4(max(sum * 0.125, vec3(0.0)), 1.0);
         #endif
+      }
+    }
+
+    Pass "BilateralUpsample" {
+      DepthState = {
+        Enabled = false;
+        WriteEnabled = false;
+      }
+
+      BlendState = {
+        Enabled = false;
+      }
+
+      VertexShader = vert;
+      FragmentShader = bilateralUpsampleFragment;
+
+      #include "ShaderLibrary/Blit/BlitVertex.glsl"
+      #include "ShaderLibrary/Common/Common.glsl"
+      #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
+
+      highp sampler2D renderer_BlitTexture;
+      highp sampler2D camera_DepthTexture;
+      highp sampler2D camera_DepthNormalsTexture;
+      vec4 material_SSRTraceTexelSize; // x: 1/traceW, y: 1/traceH, z: traceW, w: traceH
+      vec4 material_SSRTraceSettings;  // z: maxRoughness
+
+      void bilateralUpsampleFragment(Varyings v) {
+        vec2 uv = v.v_uv;
+        // Evaluate screen-space derivatives in uniform control flow before any early return, and clamp
+        // so silhouette discontinuities (e.g. foreground object vs sky/background) do not explode depthTolerance.
+        float rawDepth = texture2D(camera_DepthTexture, uv).r;
+        float fragEyeDepth = remapDepthBufferEyeDepth(rawDepth);
+        float depthSlope = min(fwidth(fragEyeDepth), fragEyeDepth * 0.05);
+
+        if (rawDepth >= 1.0) {
+          gl_FragColor = vec4(0.0);
+          return;
+        }
+
+        vec3 worldNormal;
+        float roughness;
+        float maxR = material_SSRTraceSettings.z;
+        if (!unpackDepthNormals(texture2D(camera_DepthNormalsTexture, uv), worldNormal, roughness) || roughness >= maxR) {
+          gl_FragColor = vec4(0.0);
+          return;
+        }
+
+        vec2 traceSize = material_SSRTraceTexelSize.zw;
+        vec2 invTraceSize = material_SSRTraceTexelSize.xy;
+        vec2 tracePos = uv * traceSize - vec2(0.5);
+        vec2 basePixel = floor(tracePos);
+        vec2 frac = tracePos - basePixel;
+        vec2 maxPixel = traceSize - vec2(1.0);
+        float depthTolerance = max(0.02, fragEyeDepth * 0.008) + depthSlope * 2.0;
+        float invTol = 1.0 / depthTolerance;
+
+        vec4 ssrAccum = vec4(0.0);
+        float weightSum = 0.0;
+        for (int y = 0; y < 2; ++y) {
+          float wy = y == 0 ? (1.0 - frac.y) : frac.y;
+          for (int x = 0; x < 2; ++x) {
+            float wx = x == 0 ? (1.0 - frac.x) : frac.x;
+            vec2 samplePixel = clamp(basePixel + vec2(float(x), float(y)), vec2(0.0), maxPixel);
+            vec2 sampleUV = (samplePixel + vec2(0.5)) * invTraceSize;
+            float rawTapDepth = texture2D(camera_DepthTexture, sampleUV).r;
+            if (rawTapDepth >= 1.0) {
+              continue;
+            }
+            float tapEyeDepth = remapDepthBufferEyeDepth(rawTapDepth);
+            float depthDiff = abs(fragEyeDepth - tapEyeDepth);
+            if (depthDiff > depthTolerance * 2.0) {
+              continue;
+            }
+            float depthRatio = depthDiff * invTol;
+            float depthWeight = exp(-2.0 * depthRatio * depthRatio);
+
+            vec3 tapNormal;
+            float tapRoughness;
+            if (!unpackDepthNormals(texture2D(camera_DepthNormalsTexture, sampleUV), tapNormal, tapRoughness) || tapRoughness >= maxR) {
+              continue;
+            }
+            float normalWeight = pow(saturate(dot(worldNormal, tapNormal)), 8.0);
+            float w = (wx * wy) * depthWeight * normalWeight;
+            if (w > 1e-4) {
+              ssrAccum += texture2D(renderer_BlitTexture, sampleUV) * w;
+              weightSum += w;
+            }
+          }
+        }
+
+        if (weightSum <= 1e-4) {
+          gl_FragColor = vec4(0.0);
+          return;
+        }
+        gl_FragColor = (ssrAccum / weightSum) * smoothstep(0.01, 0.1, weightSum);
       }
     }
 

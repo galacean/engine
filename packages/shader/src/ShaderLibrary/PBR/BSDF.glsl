@@ -1,9 +1,9 @@
 #ifndef BSDF_INCLUDED
 #define BSDF_INCLUDED
 
+#include "ShaderLibrary/Common/Normal.glsl"
 #include "ShaderLibrary/PBR/Refraction.glsl"
 
-#define MIN_PERCEPTUAL_ROUGHNESS 0.045
 #define MIN_ROUGHNESS            0.002025
 
 #ifdef MATERIAL_ENABLE_SHEEN
@@ -101,15 +101,6 @@ struct BSDFData{
     #endif
     
 };
-
-
-float getAARoughnessFactor(vec3 normal) {
-    // Kaplanyan 2016, "Stable specular highlights"
-    // Tokuyoshi 2017, "Error Reduction and Simplification for Shading Anti-Aliasing"
-    // Tokuyoshi and Kaplanyan 2019, "Improved Geometric Specular Antialiasing"
-        vec3 dxy = max( abs(dFdx(normal)), abs(dFdy(normal)) );
-        return max( max(dxy.x, dxy.y), dxy.z );
-}
 
 
 float F_Schlick(float f0, float f90, float dotLH) {
@@ -426,6 +417,19 @@ vec3 envBRDFApprox(vec3 f0, float f90, float roughness, float dotNV ) {
     }
 #endif
 
+#ifdef SCENE_ENABLE_SSR
+    highp sampler2D camera_SSRTexture;
+    vec3 evaluateScreenSpaceReflection(vec4 positionCS, vec3 envRadiance){
+        #if defined(MATERIAL_IS_TRANSPARENT) || defined(MATERIAL_ENABLE_TRANSMISSION)
+            return envRadiance;
+        #else
+            vec2 screenUV = clamp(positionCS.xy / positionCS.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+            vec4 ssr = texture2D(camera_SSRTexture, screenUV);
+            return envRadiance * (1.0 - ssr.a) + ssr.rgb;
+        #endif
+    }
+#endif
+
 void initBSDFData(SurfaceData surfaceData, out BSDFData bsdfData){
     vec3 albedoColor = surfaceData.albedoColor;
     float metallic = surfaceData.metallic;
@@ -441,7 +445,7 @@ void initBSDFData(SurfaceData surfaceData, out BSDFData bsdfData){
     // Simplify: albedoColor * mix((1.0 - max(max(dielectricF0.r,dielectricF0.g),dielectricF0.b)), 0.0, metallic);
     bsdfData.diffuseColor = albedoColor * (1.0-metallic) * (1.0 - max(max(dielectricF0.r,dielectricF0.g),dielectricF0.b));
     
-    bsdfData.roughness = max(MIN_PERCEPTUAL_ROUGHNESS, min(roughness + getAARoughnessFactor(surfaceData.normal), 1.0));
+    bsdfData.roughness = getEffectiveRoughness(roughness, surfaceData.normal);
 
     #ifdef MATERIAL_ENABLE_IRIDESCENCE
         float topIOR = 1.0;
@@ -469,12 +473,12 @@ void initBSDFData(SurfaceData surfaceData, out BSDFData bsdfData){
     #endif
 
     #ifdef MATERIAL_ENABLE_CLEAR_COAT
-        bsdfData.clearCoatRoughness = max(MIN_PERCEPTUAL_ROUGHNESS, min(surfaceData.clearCoatRoughness + getAARoughnessFactor(surfaceData.clearCoatNormal), 1.0));
+        bsdfData.clearCoatRoughness = getEffectiveRoughness(surfaceData.clearCoatRoughness, surfaceData.clearCoatNormal);
         bsdfData.clearCoatSpecularColor = vec3(0.04);
     #endif
 
     #ifdef MATERIAL_ENABLE_SHEEN
-        bsdfData.sheenRoughness = max(MIN_PERCEPTUAL_ROUGHNESS, min(surfaceData.sheenRoughness + getAARoughnessFactor(surfaceData.normal), 1.0));
+        bsdfData.sheenRoughness = getEffectiveRoughness(surfaceData.sheenRoughness, surfaceData.normal);
         bsdfData.approxIBLSheenDG = prefilteredSheenDFG(surfaceData.dotNV, bsdfData.sheenRoughness);
         bsdfData.sheenScaling = 1.0 - bsdfData.approxIBLSheenDG * max(max(surfaceData.sheenColor.r, surfaceData.sheenColor.g), surfaceData.sheenColor.b);
     #endif

@@ -1,15 +1,13 @@
 import { MathUtil } from "@galacean/engine-math";
+import type { Scene } from "../../Scene";
+import { ShaderMacro } from "../../shader/ShaderMacro";
 import { ScreenSpaceReflectionQuality } from "./ScreenSpaceReflectionQuality";
 
 /**
  * Screen-space reflection settings.
  */
 export class ScreenSpaceReflection {
-  /**
-   * Whether screen-space reflection is enabled.
-   * @defaultValue `false`
-   */
-  enabled = false;
+  private static readonly _enableMacro = ShaderMacro.getByName("SCENE_ENABLE_SSR");
 
   /**
    * Quality preset controlling trace resolution, tracing mode, ray-marching steps, temporal accumulation, and sampling reconstruction.
@@ -17,6 +15,8 @@ export class ScreenSpaceReflection {
    */
   quality = ScreenSpaceReflectionQuality.Medium;
 
+  private _scene: Scene;
+  private _enabled: boolean = false;
   private _intensity: number = 1.0;
   private _maxRoughness: number = 0.6;
   private _maxDistance: number = 25;
@@ -25,9 +25,24 @@ export class ScreenSpaceReflection {
   private _temporalBlend: number = 0.85;
 
   /**
+   * Whether screen-space reflection is enabled.
+   * @defaultValue `false`
+   */
+  get enabled(): boolean {
+    return this._enabled;
+  }
+
+  set enabled(value: boolean) {
+    if (this._enabled !== value) {
+      this._enabled = value;
+      this._toggleSSRMacro();
+    }
+  }
+
+  /**
    * Global intensity multiplier for screen-space reflections.
-   * Valid range: `[0, Infinity)`
-   * @remarks Setting this to `0` disables reflections; values greater than `1` boost brightness artistically.
+   * Valid range: `[0, 1]`
+   * @remarks Setting this to `0` disables reflections.
    * @defaultValue `1.0`
    */
   get intensity(): number {
@@ -35,7 +50,11 @@ export class ScreenSpaceReflection {
   }
 
   set intensity(value: number) {
-    this._intensity = Math.max(0, value);
+    const clamped = MathUtil.clamp(value, 0, 1);
+    if (this._intensity !== clamped) {
+      this._intensity = clamped;
+      this._toggleSSRMacro();
+    }
   }
 
   /**
@@ -49,7 +68,11 @@ export class ScreenSpaceReflection {
   }
 
   set maxRoughness(value: number) {
-    this._maxRoughness = MathUtil.clamp(value, 0, 1);
+    const clamped = MathUtil.clamp(value, 0, 1);
+    if (this._maxRoughness !== clamped) {
+      this._maxRoughness = clamped;
+      this._toggleSSRMacro();
+    }
   }
 
   /**
@@ -108,10 +131,22 @@ export class ScreenSpaceReflection {
     this._temporalBlend = MathUtil.clamp(value, 0, 0.95);
   }
 
+  constructor(scene: Scene) {
+    this._scene = scene;
+  }
+
   /**
    * @internal
    */
   _isValid(): boolean {
-    return this.enabled && this._intensity > 0 && this._maxRoughness > 0;
+    return this._enabled && this._intensity > 0 && this._maxRoughness > 0;
+  }
+
+  private _toggleSSRMacro(): void {
+    if (this._isValid()) {
+      this._scene.shaderData.enableMacro(ScreenSpaceReflection._enableMacro);
+    } else {
+      this._scene.shaderData.disableMacro(ScreenSpaceReflection._enableMacro);
+    }
   }
 }
