@@ -1,10 +1,11 @@
+import { WorldLayer } from "@galacean/engine-project/rendering/WorldLayer";
 import { createImmutableWaterSnapshot } from "@galacean/engine-water/water/authoring/identity/WaterImmutableSnapshot";
 import {
   createRiverWaterBodyAsset,
   createRiverWaterBodyAssetAsync
 } from "@galacean/engine-water/water/authoring/river/RiverWaterBodyAuthoring";
 import { createFarmlandsWaterResourceFactories } from "@galacean/engine-water/water/resources/river/FarmlandsWaterRuntimeResources";
-import { Layer, Vector3, type Camera, type Engine, type Entity, type MeshRenderer } from "@galacean/engine";
+import { Vector3, type Camera, type Engine, type Entity, type MeshRenderer } from "@galacean/engine";
 import {
   SeedWorldArrayPickBatch,
   type SeedWorldPickVisitor
@@ -182,14 +183,14 @@ export class PlanningWaterRuntime {
     this.system.camera = options.camera;
     this.system.configureRuntime(
       {
-        waterLayer: Layer.Layer30,
+        waterLayer: WorldLayer.Water,
         cacheEntryLimit: 24,
         cacheBudgetBytes: 128 * 1024 * 1024,
         maximumConcurrentBodyPreparations: 4,
         yieldBetweenBodyPreparationBatches: true,
         reflection: {
           cullingMask: options.camera.cullingMask,
-          waterLayerMask: Layer.Layer30
+          waterLayerMask: WorldLayer.Water
         }
       },
       options.environmentReflection,
@@ -651,9 +652,11 @@ export class PlanningWaterRuntime {
    * water body proves zero wet surface inside [minX, maxX] × [minZ, maxZ].
    */
   hasWaterInBounds(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
-    if (this.destroyed || !this.system.runtimeState.effectiveEnabled) return false;
+    if (this.destroyed) return false;
+    const runtimeState = this.system.runtimeState;
+    if (!runtimeState.effectiveEnabled) return runtimeState.requestedEnabled === true;
     const activeHost = this.system.activeRuntimeHost;
-    if (!activeHost) return false;
+    if (!activeHost) return true;
     const navRev = this.navigationWaterRevision;
     const sysRev = this.system.revision;
     if (
@@ -681,7 +684,14 @@ export class PlanningWaterRuntime {
         const b = field.metadata.bounds;
         fields.push({
           handle,
-          field,
+          field: field as {
+            maximumSurfaceHeightInBounds(bounds: {
+              minX: number;
+              minZ: number;
+              maxX: number;
+              maxZ: number;
+            }): number | null;
+          },
           minX: b.minX,
           minZ: b.minZ,
           maxX: b.maxX,
