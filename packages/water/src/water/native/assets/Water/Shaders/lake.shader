@@ -239,22 +239,11 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       }
 
       #ifdef SCENE_DIRECT_LIGHT_COUNT
-        struct WaterSurfaceDirectLight {
-          vec3 color;
-          vec3 direction;
-        };
         ivec2 scene_DirectLightCullingMask[SCENE_DIRECT_LIGHT_COUNT];
         vec3 scene_DirectLightColor[SCENE_DIRECT_LIGHT_COUNT];
         vec3 scene_DirectLightDirection[SCENE_DIRECT_LIGHT_COUNT];
-        #ifdef GRAPHICS_API_WEBGL2
-          WaterSurfaceDirectLight getWaterSurfaceDirectLight(int index) {
-            WaterSurfaceDirectLight light;
-            light.color = scene_DirectLightColor[index];
-            light.direction = scene_DirectLightDirection[index];
-            return light;
-          }
-        #endif
       #endif
+
       struct WaterSurfaceEnvironmentLight {
         vec3 diffuse;
         float mipMapLevel;
@@ -281,7 +270,9 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       float material_AppearanceV2DepthResponseEnabled;
       float material_AppearanceV2BoundaryAlphaEnabled;
       float material_AppearanceV2BoundaryMaterialEnabled;
+#ifdef MATERIAL_WATER_REFRACTION
       float material_AppearanceV2RefractionUvScale;
+#endif
 
       sampler2D material_AppearanceV2Detail0Texture;
       vec4 material_AppearanceV2Detail0Transform;
@@ -318,15 +309,12 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       vec4 material_WaterWorldToLocalPlanar;
       vec4 renderer_AtlasUvRect;
       vec4 material_LocalMapDecode;
-      vec4 material_ShallowColor;
-      vec4 material_DeepColor;
       float material_Alpha;
       float material_Clarity;
       float material_TimeScale;
       float material_WaveStrength;
       float material_ShoreDampingWidth;
       float material_SurfaceTimeOverride;
-      float material_RefractionEnabled;
       float material_CompositionMode;
       float material_WavesEnabled;
       float material_MicroNormalsEnabled;
@@ -336,9 +324,6 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       vec2 material_PresentationRevealRepeat;
 #endif
       float material_MaxVerticalDisplacement;
-      vec3 material_AbsorptionCoefficient;
-      vec3 material_ScatteringColor;
-      float material_ScatteringCoefficient;
       float material_MaximumSurfaceOpticalDistance;
       float material_IndexOfRefraction;
       float material_FresnelF0;
@@ -347,10 +332,13 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       float material_ReflectionIntensity;
       float material_ReflectionSource;
       float material_WaterScreenSpaceReflectionCompositeIntensity;
+#ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       samplerCube material_ReflectionCubeTexture;
+#endif
 #ifndef WATER_ENVIRONMENT_REFLECTION_UNIFORMS_INCLUDED
 #define WATER_ENVIRONMENT_REFLECTION_UNIFORMS_INCLUDED
 
+      #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       vec4 material_EnvironmentReflectionParameters;
       float material_EnvironmentFallbackIntensity;
       float material_EnvironmentReflectionMaximumMip;
@@ -370,7 +358,7 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       #endif
       float material_EnvironmentReflectionBlend;
       #endif
-      float material_EnvironmentReflectionAvailable;
+      #endif
       #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
       samplerCube material_LocalReflectionCubeTexture;
       float material_LocalEnvironmentReflectionAvailable;
@@ -478,13 +466,15 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
 #ifndef WATER_ENVIRONMENT_REFLECTION_INCLUDED
 #define WATER_ENVIRONMENT_REFLECTION_INCLUDED
 
+      #ifdef ENGINE_NO_SRGB
       vec3 waterEnvironmentSrgbToLinear(vec3 color) {
         vec3 low = color / 12.92;
         vec3 high = pow(max((color + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
         return mix(low, high, step(vec3(0.04045), color));
       }
+      #endif
 
-      #if defined(MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION) || defined(MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION)
+      #if (defined(MATERIAL_WATER_ENVIRONMENT_REFLECTION) && defined(MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION)) || defined(MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION)
       vec3 waterEnvironmentReflectionDirection(
         vec3 directionWS,
         vec3 positionWS,
@@ -519,6 +509,7 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       }
       #endif
 
+      #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       vec3 sampleWaterDistantEnvironmentReflection(vec3 directionWS, vec3 positionWS, float roughness) {
         #ifdef MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION
           vec3 originalDirectionWS = directionWS;
@@ -610,6 +601,7 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
         #endif
         return reflectedRadiance * max(material_EnvironmentFallbackIntensity, 0.0);
       }
+      #endif
 
       #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
       float waterLocalEnvironmentWeight(vec3 positionWS) {
@@ -850,71 +842,13 @@ float waterSurfaceResolvePerceptualRoughness(float perceptualRoughness) {
 float waterSurfaceSchlick(float f0, float f90, float dotLH) {
   float boundedF0 = clamp(f0, 0.0, 1.0);
   float boundedF90 = clamp(f90, 0.0, 1.0);
+  float oneMinusDot = 1.0 - clamp(dotLH, 0.0, 1.0);
+  float oneMinusDot2 = oneMinusDot * oneMinusDot;
   return boundedF0
     + (boundedF90 - boundedF0)
-      * pow(1.0 - clamp(dotLH, 0.0, 1.0), 5.0);
+      * (oneMinusDot2 * oneMinusDot2 * oneMinusDot);
 }
 
-float waterSurfaceGgxDistribution(float alpha, float dotNH) {
-  float minimumAlpha =
-    WATER_SURFACE_BRDF_MIN_PERCEPTUAL_ROUGHNESS
-    * WATER_SURFACE_BRDF_MIN_PERCEPTUAL_ROUGHNESS;
-  float resolvedAlpha = max(minimumAlpha, alpha);
-  float alphaSquared = resolvedAlpha * resolvedAlpha;
-  float boundedDotNH = clamp(dotNH, 0.0, 1.0);
-  float denominator =
-    boundedDotNH * boundedDotNH * (alphaSquared - 1.0) + 1.0;
-  return WATER_SURFACE_BRDF_RECIPROCAL_PI * alphaSquared
-    / max(
-      denominator * denominator,
-      WATER_SURFACE_BRDF_EPSILON
-    );
-}
-
-float waterSurfaceGgxSmithCorrelated(float alpha, float dotNL, float dotNV) {
-  float minimumAlpha =
-    WATER_SURFACE_BRDF_MIN_PERCEPTUAL_ROUGHNESS
-    * WATER_SURFACE_BRDF_MIN_PERCEPTUAL_ROUGHNESS;
-  float resolvedAlpha = max(minimumAlpha, alpha);
-  float alphaSquared = resolvedAlpha * resolvedAlpha;
-  float boundedDotNL = clamp(dotNL, 0.0, 1.0);
-  float boundedDotNV = clamp(dotNV, 0.0, 1.0);
-  float gv = boundedDotNL * sqrt(
-    alphaSquared
-      + (1.0 - alphaSquared) * boundedDotNV * boundedDotNV
-  );
-  float gl = boundedDotNV * sqrt(
-    alphaSquared
-      + (1.0 - alphaSquared) * boundedDotNL * boundedDotNL
-  );
-  return 0.5 / max(gv + gl, WATER_SURFACE_BRDF_EPSILON);
-}
-
-float waterSurfaceDirectSpecular(
-  float f0,
-  float perceptualRoughness,
-  float dotNV,
-  float dotNL,
-  float dotNH,
-  float dotLH
-) {
-  float resolvedRoughness =
-    waterSurfaceResolvePerceptualRoughness(perceptualRoughness);
-  float alpha = resolvedRoughness * resolvedRoughness;
-  float boundedDotNV = clamp(dotNV, 0.0, 1.0);
-  float boundedDotNL = clamp(dotNL, 0.0, 1.0);
-  float boundedDotNH = clamp(dotNH, 0.0, 1.0);
-  float boundedDotLH = clamp(dotLH, 0.0, 1.0);
-  float fresnel = waterSurfaceSchlick(f0, 1.0, boundedDotLH);
-  float distribution = waterSurfaceGgxDistribution(alpha, boundedDotNH);
-  float visibility =
-    waterSurfaceGgxSmithCorrelated(alpha, boundedDotNL, boundedDotNV);
-  return fresnel
-    * distribution
-    * visibility
-    * boundedDotNL
-    * WATER_SURFACE_BRDF_PI;
-}
 
 // Same split-sum DFG fit used by the engine PBR environment BRDF. Every
 // reflected-radiance source (distant IBL, Local Probe, or SSR) passes
@@ -976,41 +910,6 @@ float waterSurfaceLitDirectSpecular(
 #ifndef WATER_SURFACE_RAW_CONTRIBUTION_INCLUDED
 #define WATER_SURFACE_RAW_CONTRIBUTION_INCLUDED
 
-struct WaterSurfaceRawRefractionFactsV2 {
-  vec3 centeredSceneSample;
-  vec3 displacedSceneSample;
-  float displacedSampleValidity;
-  float depthWeight;
-  float shoreValidity;
-  float coverage;
-};
-
-struct WaterSurfaceRawReflectionFactsV2 {
-  vec3 analyticSample;
-  vec3 environmentSample;
-  float environmentValidity;
-  vec3 ssrPremultipliedSample;
-  float ssrValidity;
-};
-
-
-struct WaterSurfaceRawContributionPolicyV2 {
-  float primaryColorClosureModel;
-  float refractionEnabled;
-  float clarity;
-  float boundaryRefractionSuppression;
-  float reflectionSource;
-  float ssrCompositeIntensity;
-
-};
-
-struct WaterSurfaceResolvedRawContributionsV2 {
-  vec3 refractionSceneColor;
-  float refractionWeight;
-  vec3 reflectionRadiance;
-  float foamWeight;
-};
-
 void waterSurfaceSampleRawEnvironmentReflectionV2(
   vec3 directionWS,
   vec3 positionWS,
@@ -1020,14 +919,14 @@ void waterSurfaceSampleRawEnvironmentReflectionV2(
 ) {
   radiance = vec3(0.0);
   validity = 0.0;
-  if (material_EnvironmentReflectionAvailable > 0.5) {
+  #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
     radiance = sampleWaterDistantEnvironmentReflection(
       directionWS,
       positionWS,
       perceptualRoughness
     );
     validity = 1.0;
-  }
+  #endif
   #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
     if (material_LocalEnvironmentReflectionAvailable > 0.5) {
       float localWeight = waterLocalEnvironmentWeight(positionWS);
@@ -1037,12 +936,12 @@ void waterSurfaceSampleRawEnvironmentReflectionV2(
           positionWS,
           perceptualRoughness
         );
-        if (validity > 0.5) {
+        #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
           radiance = mix(radiance, localRadiance, localWeight);
-        } else {
+        #else
           radiance = localRadiance;
           validity = localWeight;
-        }
+        #endif
       }
     }
   #endif
@@ -1065,120 +964,37 @@ vec3 waterSurfaceResolveAnalyticReflectionFallbackV2(
 }
 
 
-WaterSurfaceResolvedRawContributionsV2 waterSurfaceResolveRawContributionsV2(
-  WaterSurfaceRawRefractionFactsV2 refraction,
-  WaterSurfaceRawReflectionFactsV2 reflection,
-  float foamWeight,
-  WaterSurfaceRawContributionPolicyV2 policy
+vec3 waterSurfaceResolveReflectionRadianceV2(
+  vec3 analyticSample,
+  vec3 environmentSample,
+  float environmentValidity
+  ,
+  vec3 ssrPremultipliedSample,
+  float ssrValidity,
+  float reflectionSource,
+  float ssrCompositeIntensity
 ) {
-  WaterSurfaceResolvedRawContributionsV2 resolved;
-  resolved.foamWeight = clamp(foamWeight, 0.0, 1.0);
-
-  float displacedValidity = clamp(
-    refraction.displacedSampleValidity
-      * step(0.5, policy.refractionEnabled),
-    0.0,
-    1.0
-  );
-  resolved.refractionSceneColor = mix(
-    refraction.centeredSceneSample,
-    refraction.displacedSceneSample,
-    displacedValidity
-  );
-  resolved.refractionWeight = clamp(
-    (1.0 - step(1.5, policy.primaryColorClosureModel))
-      * displacedValidity
-      * clamp(refraction.depthWeight, 0.0, 1.0)
-      * clamp(refraction.shoreValidity, 0.0, 1.0)
-      * clamp(refraction.coverage, 0.0, 1.0)
-      * clamp(policy.clarity, 0.0, 1.0)
-      * (1.0 - resolved.foamWeight * 0.94)
-      * (1.0 - clamp(policy.boundaryRefractionSuppression, 0.0, 1.0)),
-    0.0,
-    1.0
-  );
-
   vec3 environment = mix(
-    reflection.analyticSample,
-    reflection.environmentSample,
-    clamp(reflection.environmentValidity, 0.0, 1.0)
+    analyticSample,
+    environmentSample,
+    clamp(environmentValidity, 0.0, 1.0)
   );
-  resolved.reflectionRadiance = reflection.analyticSample;
-  #ifdef CAMERA_ENABLE_SSR
-    if (policy.reflectionSource > 2.5) {
-      float ssrScale = clamp(policy.ssrCompositeIntensity, 0.0, 1.0);
-      float ssrBlend = clamp(reflection.ssrValidity * ssrScale, 0.0, 1.0);
-      resolved.reflectionRadiance =
-        environment * (1.0 - ssrBlend)
-        + reflection.ssrPremultipliedSample * ssrScale;
-    } else if (policy.reflectionSource > 0.5) {
-      resolved.reflectionRadiance = environment;
-    }
-  #else
-    if (policy.reflectionSource > 0.5) {
-      resolved.reflectionRadiance = environment;
-    }
-  #endif
-  return resolved;
+    #ifdef CAMERA_ENABLE_SSR
+      if (reflectionSource > 2.5) {
+        float ssrScale = clamp(ssrCompositeIntensity, 0.0, 1.0);
+        float ssrBlend = clamp(ssrValidity * ssrScale, 0.0, 1.0);
+        return environment * (1.0 - ssrBlend) + ssrPremultipliedSample * ssrScale;
+      }
+    #endif
+    return reflectionSource > 0.5 ? environment : analyticSample;
 }
 
 #endif
 
 #ifndef WATER_SURFACE_CLOSURE_INCLUDED
 #define WATER_SURFACE_CLOSURE_INCLUDED
-vec3 waterSurfaceResolvePrimaryColor(
-  vec3 sceneColor,
-  vec3 surfaceColor,
-  vec3 depthColor,
-  float depthFactor,
-  vec3 diffuseLighting,
-  float closureModel
-) {
-  if (closureModel > 3.5) {
-    return mix(sceneColor, depthColor, clamp(depthFactor, 0.0, 1.0)) * max(diffuseLighting, vec3(0.0));
-  }
-  vec3 stylized = mix(
-    surfaceColor,
-    depthColor * max(diffuseLighting, vec3(0.0)),
-    clamp(depthFactor, 0.0, 1.0)
-  );
-  vec3 litScene = mix(
-    clamp(sceneColor, vec3(0.0), vec3(1.0)),
-    depthColor * max(diffuseLighting, vec3(0.0)),
-    clamp(depthFactor, 0.0, 1.0)
-  );
-    return closureModel > 1.5
-      ? litScene
-      : (closureModel > 0.5 ? stylized : surfaceColor);
-}
 
-vec3 waterSurfaceOpticalTransmittance(vec3 absorptionCoefficient, float opticalDepth) {
-  return exp(-max(absorptionCoefficient, vec3(0.0)) * max(opticalDepth, 0.0));
-}
 
-vec3 waterSurfaceOpticalScattering(
-  vec3 scatteringColor,
-  float scatteringCoefficient,
-  float opticalDepth
-) {
-  float weight = 1.0 - exp(-max(scatteringCoefficient, 0.0) * max(opticalDepth, 0.0));
-  return max(scatteringColor, vec3(0.0)) * weight;
-}
-
-vec3 waterSurfaceApplyOpticalVolume(
-  vec3 surfaceColor,
-  vec3 absorptionCoefficient,
-  vec3 scatteringColor,
-  float scatteringCoefficient,
-  float opticalDepth
-) {
-  return surfaceColor * waterSurfaceOpticalTransmittance(absorptionCoefficient, opticalDepth)
-    + waterSurfaceOpticalScattering(scatteringColor, scatteringCoefficient, opticalDepth);
-}
-
-vec4 waterSurfaceComposeFinal(vec3 color, float alpha, float precomposedReplace) {
-  return vec4(color, mix(clamp(alpha, 0.0, 1.0), 1.0, step(0.5, precomposedReplace)));
-}
 
 float waterSurfaceResolveAlphaV2(
   float baseAlpha,
@@ -1186,7 +1002,6 @@ float waterSurfaceResolveAlphaV2(
   float opticalDepth,
   float fresnel,
   float foamWeight,
-
   float coastalAlpha,
   float coastalAlphaWeight
 ) {
@@ -1200,17 +1015,10 @@ float waterSurfaceResolveAlphaV2(
 
 struct WaterSurfaceFinalClosureV2Input {
   vec3 primarySceneColor;
-  vec3 surfaceColor;
   vec3 depthColor;
   float depthFactor;
   vec3 diffuseLighting;
-  float primaryColorClosureModel;
-  vec3 absorptionCoefficient;
-  vec3 scatteringColor;
-  float scatteringCoefficient;
   float opticalDepth;
-  vec3 refractionColor;
-  float refractionWeight;
   vec3 reflectionRadiance;
   float fresnelF0;
   float perceptualRoughness;
@@ -1223,121 +1031,35 @@ struct WaterSurfaceFinalClosureV2Input {
   float foamWeight;
   float baseAlpha;
   float clarity;
-
-  float coastalAlpha;
   float coastalAlphaWeight;
+  float coastalAlpha;
   float coverage;
   vec3 compositionSceneColor;
-  float precomposedReplace;
 };
-
-struct WaterSurfaceResolvedLightingV2 {
-  vec3 diffuseRadiance;
-  vec3 directSpecularRadiance;
-};
-
-WaterSurfaceResolvedLightingV2 waterSurfaceCreateResolvedLightingV2(vec3 ambientDiffuseRadiance) {
-  WaterSurfaceResolvedLightingV2 lighting;
-  lighting.diffuseRadiance = max(ambientDiffuseRadiance, vec3(0.0));
-  lighting.directSpecularRadiance = vec3(0.0);
-  return lighting;
-}
-
-WaterSurfaceResolvedLightingV2 waterSurfaceAccumulateDirectLightingV2(
-  WaterSurfaceResolvedLightingV2 lighting,
-  vec3 lightRadiance,
-  float normalDotView,
-  float normalDotLight,
-  float normalDotHalf,
-  float lightDotHalf,
-  float fresnelF0,
-  float perceptualRoughness,
-  float primaryColorClosureModel,
-  float directSpecularEnabled
-) {
-  vec3 safeLightRadiance = max(lightRadiance, vec3(0.0));
-  float safeNormalDotLight = clamp(normalDotLight, 0.0, 1.0);
-  float resolvedDirectSpecular = 0.0;
-  float specGate = clamp(directSpecularEnabled, 0.0, 1.0);
-  if (specGate > 0.0) {
-    if (primaryColorClosureModel >= 1.5 && primaryColorClosureModel < 3.5) {
-      resolvedDirectSpecular = waterSurfaceLitDirectSpecular(
-        fresnelF0,
-        perceptualRoughness,
-        safeNormalDotLight,
-        normalDotHalf,
-        lightDotHalf
-      );
-    } else {
-      resolvedDirectSpecular = waterSurfaceDirectSpecular(
-        fresnelF0,
-        perceptualRoughness,
-        normalDotView,
-        safeNormalDotLight,
-        normalDotHalf,
-        lightDotHalf
-      );
-    }
-    resolvedDirectSpecular *= specGate;
-  }
-  lighting.diffuseRadiance += safeLightRadiance * safeNormalDotLight;
-  lighting.directSpecularRadiance += safeLightRadiance * resolvedDirectSpecular;
-  return lighting;
-}
 
 vec4 waterSurfaceEvaluateFinalClosureV2(
   WaterSurfaceFinalClosureV2Input closure,
   float foamColorWeight,
   float depthOpacity
 ) {
-  float fresnel = waterSurfaceSchlick(
-    closure.fresnelF0,
-    1.0,
-    closure.normalDotView
-  );
-  vec3 primaryColor = waterSurfaceResolvePrimaryColor(
-    closure.primarySceneColor,
-    closure.surfaceColor,
-    closure.depthColor,
-    closure.depthFactor,
-    closure.diffuseLighting,
-    closure.primaryColorClosureModel
-  );
-  vec3 baseColor = primaryColor;
-  float refractionMix = 0.0;
-  vec3 resolvedRefractionColor = closure.refractionColor;
-  if (closure.primaryColorClosureModel < 0.5) {
-    baseColor = waterSurfaceApplyOpticalVolume(
-      primaryColor,
-      closure.absorptionCoefficient,
-      closure.scatteringColor,
-      closure.scatteringCoefficient,
-      closure.opticalDepth
+  float safeDepthFactor = clamp(closure.depthFactor, 0.0, 1.0);
+  vec3 safeDiffuseLighting = max(closure.diffuseLighting, vec3(0.0));
+    vec3 color = mix(
+      clamp(closure.primarySceneColor, vec3(0.0), vec3(1.0)),
+      closure.depthColor * safeDiffuseLighting,
+      safeDepthFactor
     );
-    refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
-    if (refractionMix > 0.0) {
-      resolvedRefractionColor = waterSurfaceApplyOpticalVolume(
-        closure.refractionColor,
-        closure.absorptionCoefficient,
-        closure.scatteringColor,
-        closure.scatteringCoefficient,
-        closure.opticalDepth
-      );
-    }
-  } else if (closure.primaryColorClosureModel < 1.5) {
-    refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
-  }
-  vec3 color = refractionMix > 0.0
-    ? mix(baseColor, resolvedRefractionColor, refractionMix)
-    : baseColor;
-  vec3 boundaryContribution = closure.boundaryColor * max(closure.diffuseLighting, vec3(0.0));
-  float litSceneColorClosure = step(1.5, closure.primaryColorClosureModel);
-  color += boundaryContribution * litSceneColorClosure;
+
+  vec3 boundaryContribution = closure.boundaryColor * safeDiffuseLighting;
+    color += boundaryContribution;
+
+
   vec3 reflectionBrdfWeight = waterSurfaceEnvironmentSpecularWeight(
     closure.fresnelF0,
     closure.perceptualRoughness,
     closure.normalDotView
   );
+    float fresnel = waterSurfaceSchlick(closure.fresnelF0, 1.0, closure.normalDotView);
   color *= mix(
     1.0,
     1.0 - fresnel,
@@ -1347,22 +1069,25 @@ vec4 waterSurfaceEvaluateFinalClosureV2(
     * reflectionBrdfWeight
     * max(closure.reflectionIntensity, 0.0);
   color += closure.directSpecularRadiance;
-  color += boundaryContribution * (1.0 - litSceneColorClosure);
-  vec3 litFoamColor = closure.foamColor * max(closure.diffuseLighting, vec3(0.0));
+
+
+  vec3 litFoamColor = closure.foamColor * safeDiffuseLighting;
   color = mix(color, litFoamColor, clamp(foamColorWeight, 0.0, 1.0));
 
-  float alpha = waterSurfaceResolveAlphaV2(
-    closure.baseAlpha,
-    closure.clarity,
-    closure.opticalDepth,
-    fresnel,
-    closure.foamWeight,
-    closure.coastalAlpha,
-    closure.coastalAlphaWeight
-  ) * clamp(closure.coverage, 0.0, 1.0);
-  float replace = step(0.5, closure.precomposedReplace);
-    color = mix(color, mix(closure.compositionSceneColor, color, alpha), replace);
-  return waterSurfaceComposeFinal(color, alpha, replace);
+  float safeCoverage = clamp(closure.coverage, 0.0, 1.0);
+
+    float alpha = waterSurfaceResolveAlphaV2(
+      closure.baseAlpha,
+      closure.clarity,
+      closure.opticalDepth,
+      fresnel,
+      closure.foamWeight,
+      closure.coastalAlpha,
+      closure.coastalAlphaWeight
+    ) * safeCoverage;
+
+      color = mix(closure.compositionSceneColor, color, alpha);
+    return vec4(color, 1.0);
 }
 
 // Existing backends retain their opaque depth colors unless they supply depth opacity.
@@ -1426,30 +1151,20 @@ vec4 waterSurfaceOutputWithPick(vec4 color) {
         float normalDotView,
         float fresnelF0,
         float roughness,
-        float litSceneColorSpecular,
         out vec3 directDiffuseRadiance,
         out vec3 directSpecularRadiance
       ) {
-        WaterSurfaceResolvedLightingV2 resolvedLighting = waterSurfaceCreateResolvedLightingV2(vec3(0.0));
+        directDiffuseRadiance = vec3(0.0);
+        directSpecularRadiance = vec3(0.0);
         #ifdef SCENE_DIRECT_LIGHT_COUNT
           for (int lightIndex = 0; lightIndex < SCENE_DIRECT_LIGHT_COUNT; lightIndex++) {
             if (!waterSurfaceIsRendererCulledByLight(renderer_Layer.xy, scene_DirectLightCullingMask[lightIndex])) {
-              #ifdef GRAPHICS_API_WEBGL2
-                WaterSurfaceDirectLight directionalLight = getWaterSurfaceDirectLight(lightIndex);
-              #else
-                WaterSurfaceDirectLight directionalLight;
-                directionalLight.color = scene_DirectLightColor[lightIndex];
-                directionalLight.direction = scene_DirectLightDirection[lightIndex];
-              #endif
-              vec3 lightDirection = -directionalLight.direction;
+              vec3 lightDirection = -scene_DirectLightDirection[lightIndex];
               float lightDirectionLengthSquared = dot(lightDirection, lightDirection);
               if (lightDirectionLengthSquared > 0.000001) {
                 lightDirection *= inversesqrt(lightDirectionLengthSquared);
-                float lightAttenuation = 1.0;
-                if (lightIndex == 0) {
-                  lightAttenuation *= cloudShadowAttenuation;
-                }
-                vec3 lightRadiance = max(directionalLight.color, vec3(0.0)) * lightAttenuation;
+                float lightAttenuation = lightIndex == 0 ? cloudShadowAttenuation : 1.0;
+                vec3 lightRadiance = max(scene_DirectLightColor[lightIndex], vec3(0.0)) * lightAttenuation;
                 float normalDotLight = saturate(dot(normalWS, lightDirection));
                 vec3 halfDirection = waterSurfaceLightingSafeNormalize3(
                   viewDirection + lightDirection,
@@ -1457,24 +1172,19 @@ vec4 waterSurfaceOutputWithPick(vec4 color) {
                 );
                 float normalDotHalf = saturate(dot(normalWS, halfDirection));
                 float lightDotHalf = saturate(dot(lightDirection, halfDirection));
-                resolvedLighting = waterSurfaceAccumulateDirectLightingV2(
-                  resolvedLighting,
-                  lightRadiance,
-                  normalDotView,
-                  normalDotLight,
-                  normalDotHalf,
-                  lightDotHalf,
-                  fresnelF0,
-                  roughness,
-                  saturate(litSceneColorSpecular) * 2.0,
-                  1.0
-                );
+                  float resolvedDirectSpecular = waterSurfaceLitDirectSpecular(
+                    fresnelF0,
+                    roughness,
+                    normalDotLight,
+                    normalDotHalf,
+                    lightDotHalf
+                  );
+                directDiffuseRadiance += lightRadiance * normalDotLight;
+                directSpecularRadiance += lightRadiance * resolvedDirectSpecular;
               }
             }
           }
         #endif
-        directDiffuseRadiance = resolvedLighting.diffuseRadiance;
-        directSpecularRadiance = resolvedLighting.directSpecularRadiance;
       }
 
 #ifndef WATER_CONNECTION_FUNCTIONS
@@ -1962,7 +1672,6 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
           normalDotView,
           fresnelF0,
           effectiveSurfaceRoughness,
-          1.0,
           directDiffuseRadiance,
           directSpecularRadiance
         );
@@ -1984,7 +1693,7 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
 
         float clarity = saturate(material_Clarity);
         // Authored color is resolved only by the shared V2 Closure below.
-        vec3 waterColor = material_ShallowColor.rgb;
+        vec3 waterColor = vec3(0.0);
         vec3 centeredOpaqueColor = waterColor;
         bool centeredOpaqueSampled = false;
         vec3 displacedOpaqueColor = waterColor;
@@ -1993,7 +1702,15 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
         float refractionSampleValidity = 0.0;
         float refractionDepthWeight = 0.0;
         float refractionShoreWeight = 0.0;
-        float refractionFeatureWeight = step(0.5, material_RefractionEnabled) * 1.0;
+        float refractionEffectiveDepthTint = appearanceDepthTintFactor * material_AppearanceV2DepthResponseEnabled;
+#ifdef MATERIAL_WATER_CONNECTIONS
+        refractionEffectiveDepthTint *= connectionFacts.x;
+#endif
+        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999
+          && material_AppearanceV2BoundaryAlphaEnabled >= 0.9999
+          && appearanceCoastalAlpha >= 0.9999
+          && coverage >= 0.9999;
+#if defined(MATERIAL_WATER_REFRACTION) && 1 == 1
         vec2 refractionNormalDelta = appearanceNormalTS.xy;
         refractionDepthWeight = smoothstep(
           0.04,
@@ -2009,20 +1726,11 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
         float refractionDistanceFade = 1.0 - smoothstep(32.0, 64.0, cameraDistance);
 #endif
         float refractionGrazingFade = smoothstep(0.05, 0.20, normalDotView);
-        float refractionEffectiveDepthTint = appearanceDepthTintFactor * material_AppearanceV2DepthResponseEnabled;
-#ifdef MATERIAL_WATER_CONNECTIONS
-        refractionEffectiveDepthTint *= connectionFacts.x;
-#endif
         float refractionDepthTintFade = 1.0 - smoothstep(0.75, 0.92, refractionEffectiveDepthTint);
-        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999
-          && material_AppearanceV2BoundaryAlphaEnabled >= 0.9999
-          && appearanceCoastalAlpha >= 0.9999
-          && coverage >= 0.9999;
         float refractionLodWeight = refractionDistanceFade * refractionGrazingFade * refractionDepthTintFade;
         vec2 displacedScreenUv = screenUv
           + refractionNormalDelta
             * material_AppearanceV2RefractionUvScale
-            * refractionFeatureWeight
             * refractionLodWeight;
         float refractionScreenInterior = step(0.002, displacedScreenUv.x)
           * step(displacedScreenUv.x, 0.998)
@@ -2065,7 +1773,7 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
         float refractionUvDeltaSq = dot(refractionUvDelta, refractionUvDelta);
         if (skipOpaqueColorForFullTint) {
           centeredOpaqueSampled = true;
-        } else if (refractionSampleValidity > 0.9999 && refractionFeatureWeight > 0.5) {
+        } else if (refractionSampleValidity > 0.9999) {
           displacedOpaqueColor = texture2D(camera_OpaqueTexture, refractedScreenUv).rgb;
           centeredOpaqueColor = displacedOpaqueColor;
           // Reuse displacedOpaqueColor as centeredOpaqueColor when the offset is sub-texel (~<= 1px at 1080p)
@@ -2080,6 +1788,15 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
             ? texture2D(camera_OpaqueTexture, refractedScreenUv).rgb
             : centeredOpaqueColor;
         }
+#else
+        if (skipOpaqueColorForFullTint) {
+          centeredOpaqueSampled = true;
+        } else {
+          centeredOpaqueColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
+          centeredOpaqueSampled = true;
+          displacedOpaqueColor = centeredOpaqueColor;
+        }
+#endif
 
         vec3 rawAnalyticReflectionSample = vec3(0.0);
         vec3 rawEnvironmentReflectionSample = vec3(0.0);
@@ -2121,47 +1838,31 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
         }
         float reflectionIntensity = max(material_ReflectionIntensity, 0.0);
 
-        WaterSurfaceRawRefractionFactsV2 rawRefractionFacts;
-        rawRefractionFacts.centeredSceneSample = centeredOpaqueColor;
-        rawRefractionFacts.displacedSceneSample = displacedOpaqueColor;
-        rawRefractionFacts.displacedSampleValidity = refractionSampleValidity;
-        rawRefractionFacts.depthWeight = refractionDepthWeight;
-        rawRefractionFacts.shoreValidity = refractionShoreWeight;
-        rawRefractionFacts.coverage = coverage;
-        WaterSurfaceRawReflectionFactsV2 rawReflectionFacts;
-        rawReflectionFacts.analyticSample = rawAnalyticReflectionSample;
-        rawReflectionFacts.environmentSample = rawEnvironmentReflectionSample;
-        rawReflectionFacts.environmentValidity = rawEnvironmentReflectionValidity;
-        rawReflectionFacts.ssrPremultipliedSample = rawSsrReflectionPremultipliedSample;
-        rawReflectionFacts.ssrValidity = rawSsrReflectionValidity;
-        WaterSurfaceRawContributionPolicyV2 rawContributionPolicy;
-        rawContributionPolicy.primaryColorClosureModel = 2.0;
-        rawContributionPolicy.refractionEnabled = step(0.5, material_RefractionEnabled) * 1.0;
-        rawContributionPolicy.clarity = clarity;
-        rawContributionPolicy.boundaryRefractionSuppression = appearanceBoundaryRefractionSuppression;
-        rawContributionPolicy.reflectionSource = material_ReflectionSource;
-        rawContributionPolicy.ssrCompositeIntensity = material_WaterScreenSpaceReflectionCompositeIntensity;
-        WaterSurfaceResolvedRawContributionsV2 resolvedContributions = waterSurfaceResolveRawContributionsV2(
-          rawRefractionFacts,
-          rawReflectionFacts,
-          contactFoamMask,
-          rawContributionPolicy
+        float resolvedFoamWeight = clamp(contactFoamMask, 0.0, 1.0);
+#if defined(MATERIAL_WATER_REFRACTION) && 1 == 1
+        float displacedValidity = clamp(refractionSampleValidity, 0.0, 1.0);
+        vec3 resolvedRefractionSceneColor = mix(centeredOpaqueColor, displacedOpaqueColor, displacedValidity);
+#else
+        float displacedValidity = 0.0;
+        vec3 resolvedRefractionSceneColor = centeredOpaqueColor;
+#endif
+        vec3 resolvedReflectionRadiance = waterSurfaceResolveReflectionRadianceV2(
+          rawAnalyticReflectionSample,
+          rawEnvironmentReflectionSample,
+          rawEnvironmentReflectionValidity,
+          rawSsrReflectionPremultipliedSample,
+          rawSsrReflectionValidity,
+          material_ReflectionSource,
+          material_WaterScreenSpaceReflectionCompositeIntensity
         );
         WaterSurfaceFinalClosureV2Input closureInput;
-        closureInput.primarySceneColor = resolvedContributions.refractionSceneColor;
-        closureInput.surfaceColor = material_ShallowColor.rgb;
+        closureInput.primarySceneColor = resolvedRefractionSceneColor;
         closureInput.depthColor = appearanceDepthTintColor;
         closureInput.depthFactor = appearanceDepthTintFactor
           * material_AppearanceV2DepthResponseEnabled;
         closureInput.diffuseLighting = waterDiffuseLighting;
-        closureInput.primaryColorClosureModel = 2.0;
-        closureInput.absorptionCoefficient = material_AbsorptionCoefficient;
-        closureInput.scatteringColor = material_ScatteringColor;
-        closureInput.scatteringCoefficient = material_ScatteringCoefficient;
         closureInput.opticalDepth = opticalDepth;
-        closureInput.refractionColor = resolvedContributions.refractionSceneColor;
-        closureInput.refractionWeight = resolvedContributions.refractionWeight;
-        closureInput.reflectionRadiance = resolvedContributions.reflectionRadiance;
+        closureInput.reflectionRadiance = resolvedReflectionRadiance;
         closureInput.fresnelF0 = fresnelF0;
         closureInput.perceptualRoughness = effectiveSurfaceRoughness;
         closureInput.normalDotView = normalDotView;
@@ -2170,7 +1871,7 @@ float waterSurface_waveCrest = max(waveOffset, 0.0);
         closureInput.directSpecularRadiance = directSpecularRadiance;
         closureInput.boundaryColor = appearanceBoundaryColor;
         closureInput.foamColor = appearanceBoundaryColor / max(contactFoamMask, 0.0001);
-        closureInput.foamWeight = resolvedContributions.foamWeight;
+        closureInput.foamWeight = resolvedFoamWeight;
         closureInput.baseAlpha = material_Alpha;
         closureInput.clarity = clarity;
         #ifndef WATER_SURFACE_APPEARANCE_V2_COMPOSITION_0_INCLUDED
@@ -2180,10 +1881,8 @@ closureInput.coastalAlpha = appearanceCoastalAlpha;
 #endif
 
         closureInput.coverage = coverage;
-        closureInput.precomposedReplace = 1.0;
         if (
           !centeredOpaqueSampled &&
-          closureInput.precomposedReplace > 0.5 &&
           !(closureInput.coastalAlphaWeight >= 0.9999 &&
             closureInput.coastalAlpha >= 0.9999 &&
             closureInput.coverage >= 0.9999)
@@ -2201,6 +1900,7 @@ closureInput.coastalAlpha = appearanceCoastalAlpha;
         closureInput.perceptualRoughness = mix(0.1, closureInput.perceptualRoughness, connectionWeight);
 #endif
         vec4 resolvedWaterClosure = waterSurfaceEvaluateFinalClosureV2(closureInput, 0.0);
+
 
         // C and A are retained independently so framebuffer analysis can prove
         // whether the legacy transparent path applies the opaque background twice.
@@ -2301,10 +2001,9 @@ closureInput.coastalAlpha = appearanceCoastalAlpha;
       float material_AppearanceV2Detail1Enabled;
       float material_AppearanceV2DetailEnabled;
       float material_AppearanceV2DetailNormalStrength;
-      float material_AppearanceV2DepthResponseEnabled;
-      float material_AppearanceV2BoundaryAlphaEnabled;
-      float material_AppearanceV2BoundaryMaterialEnabled;
+#ifdef MATERIAL_WATER_REFRACTION
       float material_AppearanceV2RefractionUvScale;
+#endif
 
       sampler2D material_AppearanceV2Detail0Texture;
       vec4 material_AppearanceV2Detail0Transform;
@@ -2334,7 +2033,6 @@ closureInput.coastalAlpha = appearanceCoastalAlpha;
 
 
 
-      float material_AppearanceDirectSpecularEnabled;
 #endif
 
       vec4 material_LocalMapDecode;

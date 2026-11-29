@@ -1,13 +1,15 @@
 #ifndef WATER_ENVIRONMENT_REFLECTION_INCLUDED
 #define WATER_ENVIRONMENT_REFLECTION_INCLUDED
 
+      #ifdef ENGINE_NO_SRGB
       vec3 waterEnvironmentSrgbToLinear(vec3 color) {
         vec3 low = color / 12.92;
         vec3 high = pow(max((color + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
         return mix(low, high, step(vec3(0.04045), color));
       }
+      #endif
 
-      #if defined(MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION) || defined(MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION)
+      #if (defined(MATERIAL_WATER_ENVIRONMENT_REFLECTION) && defined(MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION)) || defined(MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION)
       vec3 waterEnvironmentReflectionDirection(
         vec3 directionWS,
         vec3 positionWS,
@@ -42,6 +44,7 @@
       }
       #endif
 
+      #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       vec3 sampleWaterDistantEnvironmentReflection(vec3 directionWS, vec3 positionWS, float roughness) {
         #ifdef MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION
           vec3 originalDirectionWS = directionWS;
@@ -133,6 +136,7 @@
         #endif
         return reflectedRadiance * max(material_EnvironmentFallbackIntensity, 0.0);
       }
+      #endif
 
       #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
       float waterLocalEnvironmentWeight(vec3 positionWS) {

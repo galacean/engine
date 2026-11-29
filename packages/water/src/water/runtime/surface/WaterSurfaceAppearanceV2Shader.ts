@@ -119,8 +119,16 @@ function uniformBoundaryTemplateData(
   };
 }
 
+export interface WaterSurfaceAppearanceV2UniformOptions {
+  readonly hasDepthResponseEnableUniform?: boolean;
+  readonly hasBoundaryAlphaEnableUniform?: boolean;
+  readonly hasBoundaryMaterialEnableUniform?: boolean;
+  readonly hasDirectSpecularEnableUniform?: boolean;
+}
+
 export function createWaterSurfaceAppearanceV2UniformDeclarations(
-  appearance: CompiledWaterSurfaceAppearanceV2
+  appearance: CompiledWaterSurfaceAppearanceV2,
+  options: Readonly<WaterSurfaceAppearanceV2UniformOptions> = {}
 ): string {
   const depth = appearance.depthResponse;
   return renderWaterShaderTemplate(waterSurfaceAppearanceV2UniformsShaderTemplate, {
@@ -130,6 +138,10 @@ export function createWaterSurfaceAppearanceV2UniformDeclarations(
     ),
     HAS_MACRO_NORMAL_STRENGTH: Number(appearance.macroNormalStrength !== undefined),
     HAS_DIRECTIONAL_HIGHLIGHT: Number(appearance.directionalHighlight !== undefined),
+    HAS_DEPTH_RESPONSE_ENABLE_UNIFORM: options.hasDepthResponseEnableUniform === false ? 0 : 1,
+    HAS_BOUNDARY_ALPHA_ENABLE_UNIFORM: options.hasBoundaryAlphaEnableUniform === false ? 0 : 1,
+    HAS_BOUNDARY_MATERIAL_ENABLE_UNIFORM: options.hasBoundaryMaterialEnableUniform === false ? 0 : 1,
+    HAS_DIRECT_SPECULAR_ENABLE_UNIFORM: options.hasDirectSpecularEnableUniform === false ? 0 : 1,
     DETAIL_LAYER_COUNT: appearance.detailLayers.length,
     DETAIL_0_USES_TEXTURE: Number(appearance.detailLayers[0]?.source === WaterSurfaceDetailSource.NormalTexture),
     DETAIL_1_USES_TEXTURE: Number(appearance.detailLayers[1]?.source === WaterSurfaceDetailSource.NormalTexture),
@@ -326,7 +338,8 @@ function boundaryEffectTemplateData(
   index: number,
   fields: Readonly<ResolvedWaterSurfaceFieldsV2>,
   skipMultiplyPatternOutsideBoundary: boolean,
-  boundedTime: boolean
+  boundedTime: boolean,
+  boundaryMaterialEnabledExpression: string
 ): Readonly<Record<string, string | number>> {
   const pattern = effect.pattern;
   const property = (name: WaterSurfaceAppearanceV2BoundaryProperty): string =>
@@ -356,7 +369,7 @@ function boundaryEffectTemplateData(
     PATTERN_OPACITY: property("patternOpacity"),
     USE_OBSTACLE_BEHIND_GATE: Number(effect.field === WaterFieldSemantic.ObstacleContact),
     EMIT_CONTACT_FOAM: Number(pattern !== undefined || effect.field === WaterFieldSemantic.ObstacleContact),
-    BOUNDARY_MATERIAL_ENABLED: WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.boundaryMaterialEnabled,
+    BOUNDARY_MATERIAL_ENABLED: boundaryMaterialEnabledExpression,
     OUTPUT_ALPHA: Number(effect.outputs.alpha !== undefined),
     BOUNDARY_ALPHA: property("alpha"),
     OUTPUT_COLOR: Number(effect.outputs.color !== undefined),
@@ -380,9 +393,17 @@ function renderBoundaryEffect(
   fields: Readonly<ResolvedWaterSurfaceFieldsV2>,
   skipMultiplyPatternOutsideBoundary: boolean,
   output: "all" | "roughness" | "surface",
-  boundedTime: boolean
+  boundedTime: boolean,
+  boundaryMaterialEnabledExpression: string
 ): string {
-  const data = boundaryEffectTemplateData(effect, index, fields, skipMultiplyPatternOutsideBoundary, boundedTime);
+  const data = boundaryEffectTemplateData(
+    effect,
+    index,
+    fields,
+    skipMultiplyPatternOutsideBoundary,
+    boundedTime,
+    boundaryMaterialEnabledExpression
+  );
   return renderWaterShaderTemplate(waterSurfaceAppearanceV2BoundaryEffectShaderTemplate, {
     ...data,
     INCLUDE_NAMESPACE: output === "roughness" ? "ROUGHNESS" : "BOUNDARY",
@@ -397,6 +418,7 @@ export interface WaterSurfaceBoundaryShaderOptions {
   readonly baseRoughnessExpression?: string;
   readonly skipMultiplyPatternOutsideBoundary?: boolean;
   readonly output?: "all" | "roughness" | "surface";
+  readonly boundaryMaterialEnabledExpression?: string;
 }
 
 export function createWaterSurfaceAppearanceV2BoundaryStatements(
@@ -408,7 +430,8 @@ export function createWaterSurfaceAppearanceV2BoundaryStatements(
     baseRoughnessExpression = "material_Roughness",
     skipMultiplyPatternOutsideBoundary = false,
     output = "all",
-    boundedTime = false
+    boundedTime = false,
+    boundaryMaterialEnabledExpression = WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.boundaryMaterialEnabled
   } = options;
   const hasAlpha = appearance.boundaryEffects.some((effect) => effect.outputs.alpha !== undefined);
   return renderWaterShaderTemplate(waterSurfaceAppearanceV2BoundaryEffectsShaderTemplate, {
@@ -420,7 +443,15 @@ export function createWaterSurfaceAppearanceV2BoundaryStatements(
       .map((effect, index) =>
         output === "roughness" && effect.outputs.roughness === undefined
           ? ""
-          : renderBoundaryEffect(effect, index, fields, skipMultiplyPatternOutsideBoundary, output, boundedTime)
+          : renderBoundaryEffect(
+              effect,
+              index,
+              fields,
+              skipMultiplyPatternOutsideBoundary,
+              output,
+              boundedTime,
+              boundaryMaterialEnabledExpression
+            )
       )
       .join("\n"),
     BASE_ROUGHNESS: baseRoughnessExpression

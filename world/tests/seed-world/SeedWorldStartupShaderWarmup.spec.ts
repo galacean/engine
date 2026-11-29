@@ -1947,7 +1947,7 @@ describe("animal presentation preparation", () => {
     }
   });
 
-  it("expands withSeedWorldIblBlendVariants with water secondary environment macro on water forward passes only", async () => {
+  it("expands withSeedWorldIblBlendVariants with water distant and secondary environment macros on water forward passes only", async () => {
     const { withSeedWorldIblBlendVariants } = await import(
       "@galacean/engine-world-planning/world/SeedWorldShaderVariantCoverage"
     );
@@ -1955,6 +1955,7 @@ describe("animal presentation preparation", () => {
       { shader: "pbr", si: 0, pi: 0, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
       { shader: "AIWorld/Ocean", si: 0, pi: 0, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
       { shader: "AIWorld/Ocean", si: 0, pi: 1, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
+      { shader: "AIWorld/OceanFar", si: 0, pi: 0, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
       {
         shader: "AIWorld/HeightfieldWaterSurfaceAppearanceV2ed93d4a81a01602dHybridHigh0",
         si: 0,
@@ -1972,27 +1973,48 @@ describe("animal presentation preparation", () => {
       );
 
     expect(hasVariant("pbr", 0, ["SCENE_USE_SPECULAR_ENV", "SCENE_USE_SPECULAR_ENV_BLEND"])).toBe(true);
+    // Staged water forward passes normalize to committed steady-state distant-IBL + secondary-IBL blend variants.
+    expect(
+      hasVariant("AIWorld/Ocean", 0, ["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_USE_SPECULAR_ENV"])
+    ).toBe(true);
     expect(
       hasVariant("AIWorld/Ocean", 0, [
+        "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
         "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION",
         "SCENE_USE_SPECULAR_ENV",
         "SCENE_USE_SPECULAR_ENV_BLEND"
+      ])
+    ).toBe(true);
+    expect(
+      hasVariant("AIWorld/OceanFar", 0, ["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_USE_SPECULAR_ENV"])
+    ).toBe(true);
+    expect(
+      hasVariant("AIWorld/HeightfieldWaterSurfaceAppearanceV2ed93d4a81a01602dHybridHigh0", 0, [
+        "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+        "SCENE_USE_SPECULAR_ENV"
       ])
     ).toBe(true);
     expect(
       hasVariant("AIWorld/HeightfieldWaterSurfaceAppearanceV2ed93d4a81a01602dHybridHigh0", 0, [
+        "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
         "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION",
         "SCENE_USE_SPECULAR_ENV",
         "SCENE_USE_SPECULAR_ENV_BLEND"
       ])
     ).toBe(true);
+    // Do not warm unreachable staged water forward variants missing MATERIAL_WATER_ENVIRONMENT_REFLECTION.
+    expect(hasVariant("AIWorld/Ocean", 0, ["SCENE_USE_SPECULAR_ENV"])).toBe(false);
     expect(hasVariant("AIWorld/Ocean", 1, ["SCENE_USE_SPECULAR_ENV", "SCENE_USE_SPECULAR_ENV_BLEND"])).toBe(true);
     expect(
       expanded.some(
         (entry) =>
           entry.shader === "AIWorld/Ocean" &&
           entry.pi === 1 &&
-          entry.macros.some((macro) => macro.n === "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION")
+          entry.macros.some(
+            (macro) =>
+              macro.n === "MATERIAL_WATER_ENVIRONMENT_REFLECTION" ||
+              macro.n === "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION"
+          )
       )
     ).toBe(false);
   });

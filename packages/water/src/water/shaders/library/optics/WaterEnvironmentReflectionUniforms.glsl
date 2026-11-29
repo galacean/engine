@@ -1,6 +1,7 @@
 #ifndef WATER_ENVIRONMENT_REFLECTION_UNIFORMS_INCLUDED
 #define WATER_ENVIRONMENT_REFLECTION_UNIFORMS_INCLUDED
 
+      #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       vec4 material_EnvironmentReflectionParameters;
       float material_EnvironmentFallbackIntensity;
       float material_EnvironmentReflectionMaximumMip;
@@ -20,7 +21,7 @@
       #endif
       float material_EnvironmentReflectionBlend;
       #endif
-      float material_EnvironmentReflectionAvailable;
+      #endif
       #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
       samplerCube material_LocalReflectionCubeTexture;
       float material_LocalEnvironmentReflectionAvailable;

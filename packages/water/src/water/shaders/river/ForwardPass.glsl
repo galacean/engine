@@ -16,8 +16,12 @@
       vec3 scene_SunlightDirection;
       highp sampler2D camera_DepthTexture;
       sampler2D camera_OpaqueTexture;
+#ifdef MATERIAL_RIVER_FLOW_NORMAL
       sampler2D material_SurfaceNormalTexture;
+#endif
+#ifdef MATERIAL_RIVER_FOAM
       sampler2D material_RiverFoamTexture;
+#endif
 #if {{VALUE_003_USE_LOCAL_MAP}}
       sampler2D material_LocalMapTexture;
       vec4 renderer_LocalMapBodyToUv;
@@ -26,7 +30,9 @@
       float renderer_LocalMapConfluence;
 #endif
 
+#if {{USE_BASE_COLOR}} == 1
       vec4 material_BaseColor;
+#endif
       vec4 material_FoamColor;
       float material_FlowSpeed;
       vec4 material_FlowNormalOffsets;
@@ -45,19 +51,24 @@
       float material_MacroDisplacementEnabled;
       float material_MicroSurfaceEnabled;
       float material_SurfaceTimeOverride;
-      float material_RefractionEnabled;
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0
       vec3 material_AbsorptionCoefficient;
       vec3 material_ScatteringColor;
       float material_ScatteringCoefficient;
+#endif
       float material_MaximumSurfaceOpticalDistance;
       float material_IndexOfRefraction;
       float material_FresnelF0;
+#ifdef MATERIAL_WATER_REFRACTION
       float material_RefractionStrength;
+#endif
       float material_Roughness;
       float material_ReflectionIntensity;
       float material_ReflectionSource;
       float material_WaterScreenSpaceReflectionCompositeIntensity;
+#ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       samplerCube material_ReflectionCubeTexture;
+#endif
 {{VALUE_004_WATER_ENVIRONMENT_REFLECTION_UNIFORM_DECLARATIONS}}
 {{SURFACE_APPEARANCE_UNIFORMS}}
       #include "ShaderLibrary/Lighting/VolumetricCloudShadow.glsl"
@@ -122,7 +133,8 @@
       }
 
       void frag(Varyings input) {
-        if (waterConnectionFacts(input.worldPosition.xz).w < 0.5) discard;
+        vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
+        if (connectionFacts.w < 0.5) discard;
         // Evaluate shore coverage from interpolated coordinates, independent of tessellation.
         float physicalShoreDistance = waterConnectionShore(input.worldPosition.xz, input.riverHalfWidth - abs(input.motionCoordinates.x));
         float shoreDamping = smoothstep(0.0, material_ShoreDampingWidth, physicalShoreDistance);
@@ -192,21 +204,24 @@
         float obstacleEdge = 1.0 - smoothstep(0.0, 0.5, abs(localSignedDistance));
         float obstacleEdgeFoam = obstacleEdge * obstacleRegionWeight * mix(0.25, 0.85, foamBreakup);
         // from raw Render Contract inputs by the shared Closure.
-        vec3 color = material_BaseColor.rgb;
-        vec3 macroNormalVS = normalize(mat3(camera_ViewMat) * input.macroNormalWS);
-        vec3 surfaceNormalVS = normalize(mat3(camera_ViewMat) * surfaceNormalWS);
-#if {{REFRACTION_NORMAL_SOURCE}} == 2
-        vec2 refractionNormalDelta = appearanceLayerNormal0.xy;
-#elif {{REFRACTION_NORMAL_SOURCE}} == 1
-        vec2 refractionNormalDelta = appearanceNormalTS.xy;
-#else
-        vec2 refractionNormalDelta = surfaceNormalVS.xy - macroNormalVS.xy;
-#endif
         float refractionDepthWeight = smoothstep(
           {{VALUE_163_GLSL_RIVER_SURFACE_SHADER_TUNING_REFRACTIONDEPTHSTART}},
           {{VALUE_164_GLSL_RIVER_SURFACE_SHADER_TUNING_REFRACTIONDEPTHEND}},
           opticalDepth
         );
+        float refractionSampleValidity = 0.0;
+        vec3 centeredSceneColor;
+        vec3 displacedSceneColor;
+#if defined(MATERIAL_WATER_REFRACTION) && {{REFRACTION_FEATURE_ENABLED}} == 1
+#if {{REFRACTION_NORMAL_SOURCE}} == 2
+        vec2 refractionNormalDelta = appearanceLayerNormal0.xy;
+#elif {{REFRACTION_NORMAL_SOURCE}} == 1
+        vec2 refractionNormalDelta = appearanceNormalTS.xy;
+#else
+        vec3 macroNormalVS = normalize(mat3(camera_ViewMat) * input.macroNormalWS);
+        vec3 surfaceNormalVS = normalize(mat3(camera_ViewMat) * surfaceNormalWS);
+        vec2 refractionNormalDelta = surfaceNormalVS.xy - macroNormalVS.xy;
+#endif
         vec2 displacedScreenUv = screenUv
           + refractionNormalDelta
             * {{VALUE_165_WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY_REFRACTIONUV}}
@@ -238,16 +253,32 @@
           abs(refractedSceneEyeDepth - sceneEyeDepth)
         );
         float refractedGeometryBehindSurface = smoothstep(0.03, 0.22, refractedOpticalDepth);
-        float refractionSampleValidity = refractionScreenInterior
+        refractionSampleValidity = refractionScreenInterior
 
 #if {{REFRACTION_SHIFTED_DEPTH}} == 0
           * refractionDepthContinuity
 #endif
           * refractedGeometryBehindSurface;
-        vec3 centeredSceneColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
-        vec3 displacedSceneColor = refractionSampleValidity > 0.001
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 3
+        if (refractionSampleValidity > 0.9999) {
+          displacedSceneColor = texture2D(camera_OpaqueTexture, refractedScreenUv).rgb;
+          centeredSceneColor = displacedSceneColor;
+        } else {
+          centeredSceneColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
+          displacedSceneColor = refractionSampleValidity > 0.001
+            ? texture2D(camera_OpaqueTexture, refractedScreenUv).rgb
+            : centeredSceneColor;
+        }
+#else
+        centeredSceneColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
+        displacedSceneColor = refractionSampleValidity > 0.001
           ? texture2D(camera_OpaqueTexture, refractedScreenUv).rgb
           : centeredSceneColor;
+#endif
+#else
+        centeredSceneColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
+        displacedSceneColor = centeredSceneColor;
+#endif
         // Boundary masks use centered fields: refraction suppression must not depend on
         // the optical path that it is about to select. Depth tint uses the selected path below.
         float centeredDepthBehind = smoothstep(0.03, 0.22, sampledOpticalDepth);
@@ -266,7 +297,7 @@
             surfaceNormalWS,
             effectiveSurfaceRoughness
           );
-          float connectionSsrValidity = clamp(waterConnectionFacts(input.worldPosition.xz).y, 0.0, 1.0);
+          float connectionSsrValidity = clamp(connectionFacts.y, 0.0, 1.0);
           rawSsrReflectionValidity = connectionSsrValidity * ssrRaw.a;
           rawSsrReflectionPremultipliedSample = ssrRaw.rgb * connectionSsrValidity;
           float ssrCompositeScale = clamp(material_WaterScreenSpaceReflectionCompositeIntensity, 0.0, 1.0);

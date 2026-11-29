@@ -12,7 +12,6 @@
           normalDotView,
           fresnelF0,
           effectiveSurfaceRoughness,
-          {{VALUE_001_LITSCENECOLORCLOSURE_1_0_0_0}},
           directDiffuseRadiance,
           directSpecularRadiance
         );

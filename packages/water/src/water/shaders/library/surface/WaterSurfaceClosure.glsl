@@ -1,89 +1,6 @@
 #ifndef WATER_SURFACE_CLOSURE_INCLUDED
 #define WATER_SURFACE_CLOSURE_INCLUDED
-vec3 waterSurfaceResolvePrimaryColor(
-  vec3 sceneColor,
-  vec3 surfaceColor,
-  vec3 depthColor,
-  float depthFactor,
-  vec3 diffuseLighting,
-  float closureModel
-) {
-  if (closureModel > 3.5) {
-    return mix(sceneColor, depthColor, clamp(depthFactor, 0.0, 1.0)) * max(diffuseLighting, vec3(0.0));
-  }
-  vec3 stylized = mix(
-    surfaceColor,
-    depthColor * max(diffuseLighting, vec3(0.0)),
-    clamp(depthFactor, 0.0, 1.0)
-  );
-  vec3 litScene = mix(
-    clamp(sceneColor, vec3(0.0), vec3(1.0)),
-    depthColor * max(diffuseLighting, vec3(0.0)),
-    clamp(depthFactor, 0.0, 1.0)
-  );
-  #if {{SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED}} == 1
-    vec3 sceneCompositeWater = mix(
-      surfaceColor,
-      depthColor,
-      clamp(depthFactor, 0.0, 1.0)
-    ) * max(diffuseLighting, vec3(0.0));
-    return closureModel > 2.5
-      ? sceneCompositeWater
-      : (closureModel > 1.5
-        ? litScene
-        : (closureModel > 0.5 ? stylized : surfaceColor));
-  #else
-    return closureModel > 1.5
-      ? litScene
-      : (closureModel > 0.5 ? stylized : surfaceColor);
-  #endif
-}
 
-vec3 waterSurfaceOpticalTransmittance(vec3 absorptionCoefficient, float opticalDepth) {
-  return exp(-max(absorptionCoefficient, vec3(0.0)) * max(opticalDepth, 0.0));
-}
-
-vec3 waterSurfaceOpticalScattering(
-  vec3 scatteringColor,
-  float scatteringCoefficient,
-  float opticalDepth
-) {
-  float weight = 1.0 - exp(-max(scatteringCoefficient, 0.0) * max(opticalDepth, 0.0));
-  return max(scatteringColor, vec3(0.0)) * weight;
-}
-
-vec3 waterSurfaceApplyOpticalVolume(
-  vec3 surfaceColor,
-  vec3 absorptionCoefficient,
-  vec3 scatteringColor,
-  float scatteringCoefficient,
-  float opticalDepth
-) {
-  return surfaceColor * waterSurfaceOpticalTransmittance(absorptionCoefficient, opticalDepth)
-    + waterSurfaceOpticalScattering(scatteringColor, scatteringCoefficient, opticalDepth);
-}
-
-vec4 waterSurfaceComposeFinal(vec3 color, float alpha, float precomposedReplace) {
-  return vec4(color, mix(clamp(alpha, 0.0, 1.0), 1.0, step(0.5, precomposedReplace)));
-}
-
-float waterSurfaceResolveAlphaV2(
-  float baseAlpha,
-  float clarity,
-  float opticalDepth,
-  float fresnel,
-  float foamWeight,
-
-  float coastalAlpha,
-  float coastalAlphaWeight
-) {
-  float absorptionAlpha = 1.0 - exp(-mix(0.48, 0.13, clamp(clarity, 0.0, 1.0)) * max(opticalDepth, 0.0));
-  float alpha = baseAlpha * mix(0.18, 0.94, absorptionAlpha);
-  alpha += clamp(fresnel, 0.0, 1.0) * (1.0 - alpha) * 0.48;
-  alpha += clamp(foamWeight, 0.0, 1.0) * 0.3;
-  alpha = mix(alpha, coastalAlpha, clamp(coastalAlphaWeight, 0.0, 1.0));
-  return clamp(alpha, 0.0, 1.0);
-}
 #if {{DIRECTIONAL_HIGHLIGHT_ENABLED}} == 1
 vec3 waterSurfaceAmplifyMacroNormalSlopes(vec3 macroNormalWS, float strength) {
   vec3 amplified = vec3(
@@ -131,22 +48,78 @@ vec3 waterSurfaceDirectionalHighlightV2(
 }
 #endif
 
+#if {{INCLUDE_FINAL_CLOSURE}} == 1
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
+vec3 waterSurfaceOpticalTransmittance(vec3 absorptionCoefficient, float opticalDepth) {
+  return exp(-max(absorptionCoefficient, vec3(0.0)) * max(opticalDepth, 0.0));
+}
+
+vec3 waterSurfaceOpticalScattering(
+  vec3 scatteringColor,
+  float scatteringCoefficient,
+  float opticalDepth
+) {
+  float weight = 1.0 - exp(-max(scatteringCoefficient, 0.0) * max(opticalDepth, 0.0));
+  return max(scatteringColor, vec3(0.0)) * weight;
+}
+
+vec3 waterSurfaceApplyOpticalVolume(
+  vec3 surfaceColor,
+  vec3 absorptionCoefficient,
+  vec3 scatteringColor,
+  float scatteringCoefficient,
+  float opticalDepth
+) {
+  return surfaceColor * waterSurfaceOpticalTransmittance(absorptionCoefficient, opticalDepth)
+    + waterSurfaceOpticalScattering(scatteringColor, scatteringCoefficient, opticalDepth);
+}
+#endif
+
+#if {{COASTAL_ALPHA_FULL_OVERRIDE}} == 0
+float waterSurfaceResolveAlphaV2(
+  float baseAlpha,
+  float clarity,
+  float opticalDepth,
+  float fresnel,
+  float foamWeight,
+  float coastalAlpha,
+  float coastalAlphaWeight
+) {
+  float absorptionAlpha = 1.0 - exp(-mix(0.48, 0.13, clamp(clarity, 0.0, 1.0)) * max(opticalDepth, 0.0));
+  float alpha = baseAlpha * mix(0.18, 0.94, absorptionAlpha);
+  alpha += clamp(fresnel, 0.0, 1.0) * (1.0 - alpha) * 0.48;
+  alpha += clamp(foamWeight, 0.0, 1.0) * 0.3;
+  alpha = mix(alpha, coastalAlpha, clamp(coastalAlphaWeight, 0.0, 1.0));
+  return clamp(alpha, 0.0, 1.0);
+}
+#endif
+
 struct WaterSurfaceFinalClosureV2Input {
 #if {{ADDITIONAL_TRANSMISSION_ENABLED}} == 1
   vec3 additionalTransmissionRadiance;
 #endif
   vec3 primarySceneColor;
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} != 2 && {{PRIMARY_COLOR_CLOSURE_MODEL}} != 4
   vec3 surfaceColor;
+#endif
   vec3 depthColor;
   float depthFactor;
   vec3 diffuseLighting;
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
   float primaryColorClosureModel;
+#endif
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
   vec3 absorptionCoefficient;
   vec3 scatteringColor;
   float scatteringCoefficient;
+#endif
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1 || {{COASTAL_ALPHA_FULL_OVERRIDE}} == 0
   float opticalDepth;
+#endif
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == 1 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
   vec3 refractionColor;
   float refractionWeight;
+#endif
   vec3 reflectionRadiance;
   float fresnelF0;
   float perceptualRoughness;
@@ -157,130 +130,144 @@ struct WaterSurfaceFinalClosureV2Input {
   vec3 boundaryColor;
   vec3 foamColor;
   float foamWeight;
+#if {{COASTAL_ALPHA_FULL_OVERRIDE}} == 0
   float baseAlpha;
   float clarity;
-
-  float coastalAlpha;
   float coastalAlphaWeight;
+#endif
+  float coastalAlpha;
   float coverage;
+#if ({{HAS_PRECOMPOSED_REPLACE}} == 1 || {{HAS_PRECOMPOSED_REPLACE}} == -1) && {{PRIMARY_COLOR_CLOSURE_MODEL}} != 3
   vec3 compositionSceneColor;
+#endif
+#if {{HAS_PRECOMPOSED_REPLACE}} == -1
   float precomposedReplace;
+#endif
 };
-
-struct WaterSurfaceResolvedLightingV2 {
-  vec3 diffuseRadiance;
-  vec3 directSpecularRadiance;
-};
-
-WaterSurfaceResolvedLightingV2 waterSurfaceCreateResolvedLightingV2(vec3 ambientDiffuseRadiance) {
-  WaterSurfaceResolvedLightingV2 lighting;
-  lighting.diffuseRadiance = max(ambientDiffuseRadiance, vec3(0.0));
-  lighting.directSpecularRadiance = vec3(0.0);
-  return lighting;
-}
-
-WaterSurfaceResolvedLightingV2 waterSurfaceAccumulateDirectLightingV2(
-  WaterSurfaceResolvedLightingV2 lighting,
-  vec3 lightRadiance,
-  float normalDotView,
-  float normalDotLight,
-  float normalDotHalf,
-  float lightDotHalf,
-  float fresnelF0,
-  float perceptualRoughness,
-  float primaryColorClosureModel,
-  float directSpecularEnabled
-) {
-  vec3 safeLightRadiance = max(lightRadiance, vec3(0.0));
-  float safeNormalDotLight = clamp(normalDotLight, 0.0, 1.0);
-  float resolvedDirectSpecular = 0.0;
-  float specGate = clamp(directSpecularEnabled, 0.0, 1.0);
-  if (specGate > 0.0) {
-    if (primaryColorClosureModel >= 1.5 && primaryColorClosureModel < 3.5) {
-      resolvedDirectSpecular = waterSurfaceLitDirectSpecular(
-        fresnelF0,
-        perceptualRoughness,
-        safeNormalDotLight,
-        normalDotHalf,
-        lightDotHalf
-      );
-    } else {
-      resolvedDirectSpecular = waterSurfaceDirectSpecular(
-        fresnelF0,
-        perceptualRoughness,
-        normalDotView,
-        safeNormalDotLight,
-        normalDotHalf,
-        lightDotHalf
-      );
-    }
-    resolvedDirectSpecular *= specGate;
-  }
-  lighting.diffuseRadiance += safeLightRadiance * safeNormalDotLight;
-  lighting.directSpecularRadiance += safeLightRadiance * resolvedDirectSpecular;
-  return lighting;
-}
 
 vec4 waterSurfaceEvaluateFinalClosureV2(
   WaterSurfaceFinalClosureV2Input closure,
   float foamColorWeight,
   float depthOpacity
 ) {
-  float fresnel = waterSurfaceSchlick(
-    closure.fresnelF0,
-    1.0,
-    closure.normalDotView
-  );
-  vec3 primaryColor = waterSurfaceResolvePrimaryColor(
-    closure.primarySceneColor,
-    closure.surfaceColor,
-    closure.depthColor,
-    closure.depthFactor,
-    closure.diffuseLighting,
-    closure.primaryColorClosureModel
-  );
-  vec3 baseColor = primaryColor;
-  float refractionMix = 0.0;
-  vec3 resolvedRefractionColor = closure.refractionColor;
-  if (closure.primaryColorClosureModel < 0.5) {
-    baseColor = waterSurfaceApplyOpticalVolume(
-      primaryColor,
+  float safeDepthFactor = clamp(closure.depthFactor, 0.0, 1.0);
+  vec3 safeDiffuseLighting = max(closure.diffuseLighting, vec3(0.0));
+  #if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 2
+    vec3 color = mix(
+      clamp(closure.primarySceneColor, vec3(0.0), vec3(1.0)),
+      closure.depthColor * safeDiffuseLighting,
+      safeDepthFactor
+    );
+  #elif {{PRIMARY_COLOR_CLOSURE_MODEL}} == 3
+    vec3 color = mix(
+      closure.surfaceColor,
+      closure.depthColor,
+      safeDepthFactor
+    ) * safeDiffuseLighting;
+  #elif {{PRIMARY_COLOR_CLOSURE_MODEL}} == 4
+    vec3 color = mix(
+      closure.primarySceneColor,
+      closure.depthColor,
+      safeDepthFactor
+    ) * safeDiffuseLighting;
+  #elif {{PRIMARY_COLOR_CLOSURE_MODEL}} == 1
+    vec3 baseColor = mix(
+      closure.surfaceColor,
+      closure.depthColor * safeDiffuseLighting,
+      safeDepthFactor
+    );
+    float refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
+    vec3 color = refractionMix > 0.0 ? mix(baseColor, closure.refractionColor, refractionMix) : baseColor;
+  #elif {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0
+    vec3 baseColor = waterSurfaceApplyOpticalVolume(
+      closure.surfaceColor,
       closure.absorptionCoefficient,
       closure.scatteringColor,
       closure.scatteringCoefficient,
       closure.opticalDepth
     );
-    refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
+    float refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
+    vec3 color = baseColor;
     if (refractionMix > 0.0) {
-      resolvedRefractionColor = waterSurfaceApplyOpticalVolume(
+      vec3 resolvedRefractionColor = waterSurfaceApplyOpticalVolume(
         closure.refractionColor,
         closure.absorptionCoefficient,
         closure.scatteringColor,
         closure.scatteringCoefficient,
         closure.opticalDepth
       );
+      color = mix(baseColor, resolvedRefractionColor, refractionMix);
     }
-  } else if (closure.primaryColorClosureModel < 1.5) {
-    refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
-  }
-  vec3 color = refractionMix > 0.0
-    ? mix(baseColor, resolvedRefractionColor, refractionMix)
-    : baseColor;
-  vec3 boundaryContribution = closure.boundaryColor * max(closure.diffuseLighting, vec3(0.0));
-  float litSceneColorClosure = step(1.5, closure.primaryColorClosureModel);
-  color += boundaryContribution * litSceneColorClosure;
+  #else
+    vec3 primaryColor;
+    if (closure.primaryColorClosureModel > 3.5) {
+      primaryColor = mix(closure.primarySceneColor, closure.depthColor, safeDepthFactor) * safeDiffuseLighting;
+    } else {
+      vec3 stylized = mix(closure.surfaceColor, closure.depthColor * safeDiffuseLighting, safeDepthFactor);
+      vec3 litScene = mix(clamp(closure.primarySceneColor, vec3(0.0), vec3(1.0)), closure.depthColor * safeDiffuseLighting, safeDepthFactor);
+      #if {{SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED}} == 1
+        vec3 sceneCompositeWater = mix(closure.surfaceColor, closure.depthColor, safeDepthFactor) * safeDiffuseLighting;
+        primaryColor = closure.primaryColorClosureModel > 2.5
+          ? sceneCompositeWater
+          : (closure.primaryColorClosureModel > 1.5
+            ? litScene
+            : (closure.primaryColorClosureModel > 0.5 ? stylized : closure.surfaceColor));
+      #else
+        primaryColor = closure.primaryColorClosureModel > 1.5
+          ? litScene
+          : (closure.primaryColorClosureModel > 0.5 ? stylized : closure.surfaceColor);
+      #endif
+    }
+    vec3 baseColor = primaryColor;
+    float refractionMix = 0.0;
+    vec3 resolvedRefractionColor = closure.refractionColor;
+    if (closure.primaryColorClosureModel < 0.5) {
+      baseColor = waterSurfaceApplyOpticalVolume(
+        primaryColor,
+        closure.absorptionCoefficient,
+        closure.scatteringColor,
+        closure.scatteringCoefficient,
+        closure.opticalDepth
+      );
+      refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
+      if (refractionMix > 0.0) {
+        resolvedRefractionColor = waterSurfaceApplyOpticalVolume(
+          closure.refractionColor,
+          closure.absorptionCoefficient,
+          closure.scatteringColor,
+          closure.scatteringCoefficient,
+          closure.opticalDepth
+        );
+      }
+    } else if (closure.primaryColorClosureModel < 1.5) {
+      refractionMix = clamp(closure.refractionWeight, 0.0, 1.0);
+    }
+    vec3 color = refractionMix > 0.0
+      ? mix(baseColor, resolvedRefractionColor, refractionMix)
+      : baseColor;
+  #endif
+
+  vec3 boundaryContribution = closure.boundaryColor * safeDiffuseLighting;
+  #if {{PRIMARY_COLOR_CLOSURE_MODEL}} >= 2
+    color += boundaryContribution;
+  #elif {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
+    float litSceneColorClosure = step(1.5, closure.primaryColorClosureModel);
+    color += boundaryContribution * litSceneColorClosure;
+  #endif
+
   #if {{ADDITIONAL_TRANSMISSION_ENABLED}} == 1
     color += closure.additionalTransmissionRadiance;
   #endif
+
   vec3 reflectionBrdfWeight = waterSurfaceEnvironmentSpecularWeight(
     closure.fresnelF0,
     closure.perceptualRoughness,
     closure.normalDotView
   );
   #if {{ROUGH_TRANSMISSION_ENABLED}} == 1
-    // Match the energy removed from a rough transmitted lobe to its integrated
-    // environment BRDF; smooth Schlick would blacken a rough grazing horizon.
     float transmissionFresnel = clamp(reflectionBrdfWeight.x, 0.0, 1.0);
+  #else
+    float fresnel = waterSurfaceSchlick(closure.fresnelF0, 1.0, closure.normalDotView);
   #endif
   color *= mix(
     1.0,
@@ -291,16 +278,31 @@ vec4 waterSurfaceEvaluateFinalClosureV2(
     * reflectionBrdfWeight
     * max(closure.reflectionIntensity, 0.0);
   color += closure.directSpecularRadiance;
-  color += boundaryContribution * (1.0 - litSceneColorClosure);
-  vec3 litFoamColor = closure.foamColor * max(closure.diffuseLighting, vec3(0.0));
+
+  #if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == 1
+    color += boundaryContribution;
+  #elif {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
+    color += boundaryContribution * (1.0 - litSceneColorClosure);
+  #endif
+
+  vec3 litFoamColor = closure.foamColor * safeDiffuseLighting;
   color = mix(color, litFoamColor, clamp(foamColorWeight, 0.0, 1.0));
-  #if {{SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED}} == 1
+
+  float safeCoverage = clamp(closure.coverage, 0.0, 1.0);
+  #if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 3
+    float sceneCompositeWeight = clamp(
+      closure.depthFactor * clamp(depthOpacity, 0.0, 1.0) + foamColorWeight,
+      0.0,
+      1.0
+    ) * safeCoverage;
+    color = mix(closure.primarySceneColor, color, sceneCompositeWeight);
+  #elif {{SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED}} == 1 && {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
     float sceneColorCompositeClosure = step(2.5, closure.primaryColorClosureModel) * (1.0 - step(3.5, closure.primaryColorClosureModel));
     float sceneCompositeWeight = clamp(
       closure.depthFactor * clamp(depthOpacity, 0.0, 1.0) + foamColorWeight,
       0.0,
       1.0
-    ) * clamp(closure.coverage, 0.0, 1.0);
+    ) * safeCoverage;
     color = mix(
       color,
       mix(closure.primarySceneColor, color, sceneCompositeWeight),
@@ -308,26 +310,41 @@ vec4 waterSurfaceEvaluateFinalClosureV2(
     );
   #endif
 
-  float alpha = waterSurfaceResolveAlphaV2(
-    closure.baseAlpha,
-    closure.clarity,
-    closure.opticalDepth,
-    fresnel,
-    closure.foamWeight,
-    closure.coastalAlpha,
-    closure.coastalAlphaWeight
-  ) * clamp(closure.coverage, 0.0, 1.0);
-  float replace = step(0.5, closure.precomposedReplace);
-  #if {{SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED}} == 1
-    color = mix(
-      color,
-      mix(closure.compositionSceneColor, color, alpha),
-      replace * (1.0 - sceneColorCompositeClosure)
-    );
+  #if {{COASTAL_ALPHA_FULL_OVERRIDE}} == 1
+    float alpha = clamp(closure.coastalAlpha, 0.0, 1.0) * safeCoverage;
   #else
-    color = mix(color, mix(closure.compositionSceneColor, color, alpha), replace);
+    #if {{ROUGH_TRANSMISSION_ENABLED}} == 1
+      float fresnel = waterSurfaceSchlick(closure.fresnelF0, 1.0, closure.normalDotView);
+    #endif
+    float alpha = waterSurfaceResolveAlphaV2(
+      closure.baseAlpha,
+      closure.clarity,
+      closure.opticalDepth,
+      fresnel,
+      closure.foamWeight,
+      closure.coastalAlpha,
+      closure.coastalAlphaWeight
+    ) * safeCoverage;
   #endif
-  return waterSurfaceComposeFinal(color, alpha, replace);
+
+  #if {{HAS_PRECOMPOSED_REPLACE}} == 1
+    #if {{PRIMARY_COLOR_CLOSURE_MODEL}} != 3
+      color = mix(closure.compositionSceneColor, color, alpha);
+    #endif
+    return vec4(color, 1.0);
+  #elif {{HAS_PRECOMPOSED_REPLACE}} == 0
+    return vec4(color, clamp(alpha, 0.0, 1.0));
+  #else
+    float replace = step(0.5, closure.precomposedReplace);
+    #if {{PRIMARY_COLOR_CLOSURE_MODEL}} != 3
+      #if {{SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED}} == 1 && {{PRIMARY_COLOR_CLOSURE_MODEL}} == -1
+        color = mix(color, mix(closure.compositionSceneColor, color, alpha), replace * (1.0 - sceneColorCompositeClosure));
+      #else
+        color = mix(color, mix(closure.compositionSceneColor, color, alpha), replace);
+      #endif
+    #endif
+    return vec4(color, mix(clamp(alpha, 0.0, 1.0), 1.0, replace));
+  #endif
 }
 
 // Existing backends retain their opaque depth colors unless they supply depth opacity.
@@ -338,6 +355,7 @@ vec4 waterSurfaceEvaluateFinalClosureV2(WaterSurfaceFinalClosureV2Input closure,
 vec4 waterSurfaceEvaluateFinalClosureV2(WaterSurfaceFinalClosureV2Input closure) {
   return waterSurfaceEvaluateFinalClosureV2(closure, closure.foamWeight);
 }
+#endif
 
 // Shared editor picking output; normal rendering retains the resolved optical closure.
 #ifdef RENDERER_WORLD_PICK

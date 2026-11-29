@@ -1,4 +1,20 @@
-        float refractionFeatureWeight = step(0.5, material_RefractionEnabled) * {{REFRACTION_FEATURE_ENABLED}};
+#if {{PRIMARY_COLOR_CLOSURE_IS_LIT_SCENE}}
+        float refractionEffectiveDepthTint = appearanceDepthTintFactor * material_AppearanceV2DepthResponseEnabled;
+#ifdef MATERIAL_WATER_CONNECTIONS
+        refractionEffectiveDepthTint *= connectionFacts.x;
+#endif
+#if {{IS_PRECOMPOSED_REPLACE}}
+        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999
+          && material_AppearanceV2BoundaryAlphaEnabled >= 0.9999
+          && appearanceCoastalAlpha >= 0.9999
+          && coverage >= 0.9999;
+#else
+        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999;
+#endif
+#else
+        bool skipOpaqueColorForFullTint = false;
+#endif
+#if defined(MATERIAL_WATER_REFRACTION) && {{REFRACTION_FEATURE_ENABLED}} == 1
 #if {{REFRACTION_NORMAL_SOURCE}} == 2
         vec2 refractionNormalDelta = appearanceLayerNormal0.xy;
 #elif {{REFRACTION_NORMAL_SOURCE}} == 1
@@ -32,28 +48,14 @@
 #endif
         float refractionGrazingFade = smoothstep(0.05, 0.20, normalDotView);
 #if {{PRIMARY_COLOR_CLOSURE_IS_LIT_SCENE}}
-        float refractionEffectiveDepthTint = appearanceDepthTintFactor * material_AppearanceV2DepthResponseEnabled;
-#ifdef MATERIAL_WATER_CONNECTIONS
-        refractionEffectiveDepthTint *= connectionFacts.x;
-#endif
         float refractionDepthTintFade = 1.0 - smoothstep(0.75, 0.92, refractionEffectiveDepthTint);
-#if {{IS_PRECOMPOSED_REPLACE}}
-        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999
-          && material_AppearanceV2BoundaryAlphaEnabled >= 0.9999
-          && appearanceCoastalAlpha >= 0.9999
-          && coverage >= 0.9999;
-#else
-        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999;
-#endif
 #else
         float refractionDepthTintFade = 1.0;
-        bool skipOpaqueColorForFullTint = false;
 #endif
         float refractionLodWeight = refractionDistanceFade * refractionGrazingFade * refractionDepthTintFade;
         vec2 displacedScreenUv = screenUv
           + refractionNormalDelta
             * {{REFRACTION_UV_SCALE_PROPERTY}}
-            * refractionFeatureWeight
             * refractionLodWeight;
         float refractionScreenInterior = step(0.002, displacedScreenUv.x)
           * step(displacedScreenUv.x, 0.998)
@@ -144,7 +146,7 @@
         float refractionUvDeltaSq = dot(refractionUvDelta, refractionUvDelta);
         if (skipOpaqueColorForFullTint) {
           centeredOpaqueSampled = true;
-        } else if (refractionSampleValidity > 0.9999 && refractionFeatureWeight > 0.5) {
+        } else if (refractionSampleValidity > 0.9999) {
           displacedOpaqueColor = texture2D(camera_OpaqueTexture, refractedScreenUv).rgb;
           centeredOpaqueColor = displacedOpaqueColor;
           // Reuse displacedOpaqueColor as centeredOpaqueColor when the offset is sub-texel (~<= 1px at 1080p)
@@ -159,3 +161,12 @@
             ? texture2D(camera_OpaqueTexture, refractedScreenUv).rgb
             : centeredOpaqueColor;
         }
+#else
+        if (skipOpaqueColorForFullTint) {
+          centeredOpaqueSampled = true;
+        } else {
+          centeredOpaqueColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
+          centeredOpaqueSampled = true;
+          displacedOpaqueColor = centeredOpaqueColor;
+        }
+#endif

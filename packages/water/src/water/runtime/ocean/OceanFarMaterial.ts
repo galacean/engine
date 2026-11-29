@@ -1,9 +1,8 @@
-import { type Engine, Material, type Shader } from "@galacean/engine-core";
+import { type Engine, Material, type Shader, ShaderMacro } from "@galacean/engine-core";
 import { Vector4 } from "@galacean/engine-math";
 import { OCEAN_RENDER_BUDGET } from "../../authoring/ocean/presets/OceanLook";
 import type { CompiledWaterRenderContractV1 } from "../../compiler/surface/CompiledWaterRenderContractTypes";
 import oceanFarForwardPassTemplate from "../../shaders/ocean/FarForwardPass.glsl?raw";
-import oceanSurfaceUniforms from "../../shaders/ocean/SurfaceUniforms.glsl?raw";
 import oceanFarShaderTemplate from "../../shaders/OceanFar.shader?raw";
 import { WATER_CONNECTION_SHADER } from "../connections/WaterConnectionBinding";
 import { createWaterMaterialVariant } from "../material/WaterMaterialVariant";
@@ -18,10 +17,7 @@ import {
   type WaterShaderModule
 } from "../material/WaterShaderModule";
 import { renderWaterShaderTemplate } from "../material/WaterShaderTemplate";
-import {
-  WATER_ENVIRONMENT_REFLECTION_SHADER_FUNCTIONS,
-  WATER_ENVIRONMENT_REFLECTION_UNIFORM_DECLARATIONS
-} from "../optics/WaterEnvironmentReflectionShader";
+import { WATER_ENVIRONMENT_REFLECTION_UNIFORM_DECLARATIONS } from "../optics/WaterEnvironmentReflectionShader";
 import type { WaterReflectionBinding } from "../optics/WaterReflectionService";
 import {
   applyWaterSurfaceOpticsBinding,
@@ -42,12 +38,8 @@ import { registerWaterSurfacePicking } from "../surface/WaterSurfacePicking";
 import { bindOceanFarFieldTuning, OCEAN_FAR_FIELD_SHADER_FUNCTIONS } from "./OceanFarFieldShader";
 import { createOceanTuningFromRenderContract, getCanonicalOceanRenderContract } from "./OceanRenderContract";
 import { createOceanRuntimeTuning, type OceanRuntimeTuning } from "./OceanRuntimeTuning";
-import {
-  createOceanSceneFogApplication,
-  createOceanSceneFogDeclarations,
-  OCEAN_SCENE_FOG_ENABLED_PROPERTY
-} from "./OceanSceneFogShader";
-import { createOceanAppearanceShaderSource, createOceanSurfaceShaderAssembly } from "./OceanSurfaceShaderAssembly";
+import { createOceanSceneFogApplication, createOceanSceneFogDeclarations } from "./OceanSceneFogShader";
+import { createOceanSurfaceShaderAssembly } from "./OceanSurfaceShaderAssembly";
 import {
   bindOceanNearshoreUniforms,
   bindOceanRenderContractUniforms,
@@ -56,6 +48,8 @@ import {
 
 export const OCEAN_FAR_SHADER_NAME = "AIWorld/OceanFar";
 export const OCEAN_FAR_SHADER_REQUIRED_BINDINGS = Object.freeze(["material_NearshoreTexture"]);
+const OCEAN_FAR_SCENE_FOG_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_SCENE_FOG");
+const OCEAN_FAR_SURFACE_UNIFORMS = `float material_IndexOfRefraction;\nfloat material_ReflectionIntensity;\nfloat material_Roughness;`;
 
 function glsl(value: number): string {
   if (!Number.isFinite(value)) throw new Error(`Ocean far-field GLSL constant '${value}' must be finite.`);
@@ -94,10 +88,7 @@ export function createOceanFarShaderSource(
         ? OCEAN_FAR_SHADER_NAME
         : `${OCEAN_FAR_SHADER_NAME}/${contract.variantKey}`,
     SHARED_RESOLVED_OUTPUT: createWaterSurfaceV2ResolvedOutputStatement("resolvedWaterClosure"),
-    SHARED_SURFACE_UNIFORMS: registerGeneratedWaterShaderModule(
-      "OceanFarSurfaceUniforms",
-      oceanSurfaceUniforms + "\n" + createOceanAppearanceShaderSource(contract)
-    ),
+    SHARED_SURFACE_UNIFORMS: registerGeneratedWaterShaderModule("OceanFarSurfaceUniforms", OCEAN_FAR_SURFACE_UNIFORMS),
     SHARED_SURFACE_FUNCTIONS: registerGeneratedWaterShaderModule(
       "OceanFarSurfaceFunctions",
       WATER_CONNECTION_SHADER + assembly.sharedFunctionSource
@@ -106,10 +97,7 @@ export function createOceanFarShaderSource(
       "OceanFarEnvironmentUniforms",
       WATER_ENVIRONMENT_REFLECTION_UNIFORM_DECLARATIONS
     ),
-    SHARED_ENVIRONMENT_FUNCTIONS: registerGeneratedWaterShaderModule(
-      "OceanFarEnvironmentFunctions",
-      WATER_ENVIRONMENT_REFLECTION_SHADER_FUNCTIONS
-    ),
+    SHARED_ENVIRONMENT_FUNCTIONS: "",
 
     VALUE_003_WATER_SURFACE_AMBIENT_LIGHTING_UNIFORM_DECLARATIONS: registerGeneratedWaterShaderModule(
       "OceanFarAmbientLightingUniforms",
@@ -129,9 +117,7 @@ export function createOceanFarShaderSource(
     ),
     VALUE_008_OCEAN_FAR_FIELD_SHADER_FUNCTIONS: registerGeneratedWaterShaderModule(
       "OceanFarField",
-      renderWaterShaderTemplate(OCEAN_FAR_FIELD_SHADER_FUNCTIONS, {
-        SHARED_FAR_GEOMETRY_BRIDGE: assembly.geometryBridgeSource
-      })
+      OCEAN_FAR_FIELD_SHADER_FUNCTIONS
     ),
     VALUE_009_GLSL_2_OCEAN_RENDER_BUDGET_FARFIELDMAXIMUMPROJECTIONERRO: glsl(
       2 * OCEAN_RENDER_BUDGET.farFieldMaximumProjectionErrorPixels
@@ -215,7 +201,8 @@ export function createOceanFarMaterial(
   };
   material.shaderData.setFloat("material_WaterLevel", config.waterLevel);
   material.shaderData.setVector4("material_OceanFarProjection", projectionParameters);
-  material.shaderData.setFloat(OCEAN_SCENE_FOG_ENABLED_PROPERTY, config.sceneFogEnabled ? 1 : 0);
+  if (config.sceneFogEnabled) material.shaderData.enableMacro(OCEAN_FAR_SCENE_FOG_MACRO);
+  else material.shaderData.disableMacro(OCEAN_FAR_SCENE_FOG_MACRO);
   bindOceanNearshoreUniforms(material.shaderData, config.nearshore);
   bindOceanFarFieldTuning(material.shaderData, tuning);
   applyWaterSurfaceOpticsBinding(material.shaderData, opticsBindingState, {
@@ -225,7 +212,7 @@ export function createOceanFarMaterial(
 
     reflection: config.reflection
   });
-  bindOceanRenderContractUniforms(material, contract);
+  bindOceanRenderContractUniforms(material, contract, { enableSurfaceFeatureMacros: false });
   applyWaterSurfaceReflectionBinding(material.shaderData, opticsBindingState, "high", config.reflection);
   return state;
 }

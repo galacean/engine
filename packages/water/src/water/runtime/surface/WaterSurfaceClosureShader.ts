@@ -13,19 +13,38 @@ export interface WaterSurfaceClosurePolicy {
   readonly integratedRoughTransmission?: boolean;
 }
 
+export interface WaterSurfaceClosureCodegenOptions {
+  readonly primaryColorClosure?: WaterSurfacePrimaryColorClosure;
+  readonly precomposedReplace?: boolean;
+  readonly coastalAlphaFullOverride?: boolean;
+  readonly includeFinalClosure?: boolean;
+}
+
 export function createWaterSurfaceClosureShaderFunctions(
   directionalHighlightEnabled: boolean = false,
   sceneColorCompositeDepthRampEnabled: boolean = false,
-  policy: Readonly<WaterSurfaceClosurePolicy> = {}
+  policy: Readonly<WaterSurfaceClosurePolicy> = {},
+  codegen: Readonly<WaterSurfaceClosureCodegenOptions> = {}
 ): string {
+  const primaryModel =
+    codegen.primaryColorClosure !== undefined
+      ? getWaterSurfacePrimaryColorClosureModelValue(codegen.primaryColorClosure)
+      : -1;
+  const precomposedReplace = codegen.precomposedReplace === undefined ? -1 : codegen.precomposedReplace ? 1 : 0;
   return (
-    (policy.additionalTransmissionRadiance ? waterSurfaceBoundedTranslucency + "\n" : "") +
+    (policy.additionalTransmissionRadiance && codegen.includeFinalClosure !== false
+      ? waterSurfaceBoundedTranslucency + "\n"
+      : "") +
     renderWaterShaderTemplate(waterSurfaceClosureShaderTemplate, {
       ADDITIONAL_TRANSMISSION_ENABLED: policy.additionalTransmissionRadiance ? 1 : 0,
       ROUGH_TRANSMISSION_ENABLED: policy.integratedRoughTransmission ? 1 : 0,
       TRANSMISSION_FRESNEL: policy.integratedRoughTransmission ? "transmissionFresnel" : "fresnel",
       DIRECTIONAL_HIGHLIGHT_ENABLED: directionalHighlightEnabled ? 1 : 0,
-      SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED: sceneColorCompositeDepthRampEnabled ? 1 : 0
+      SCENE_COLOR_COMPOSITE_DEPTH_RAMP_ENABLED: sceneColorCompositeDepthRampEnabled ? 1 : 0,
+      PRIMARY_COLOR_CLOSURE_MODEL: primaryModel,
+      HAS_PRECOMPOSED_REPLACE: precomposedReplace,
+      COASTAL_ALPHA_FULL_OVERRIDE: codegen.coastalAlphaFullOverride ? 1 : 0,
+      INCLUDE_FINAL_CLOSURE: codegen.includeFinalClosure === false ? 0 : 1
     })
   );
 }

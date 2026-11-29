@@ -104,6 +104,7 @@
         }
 #endif
 
+#if {{DETAIL_LAYER_COUNT}} > 0
         appearanceNormalTS = normalize(mix(vec3(0.0, 0.0, 1.0), appearanceNormalTS, material_AppearanceV2DetailNormalStrength));
         vec3 appearanceTangentWS = safeNormalize3(
           input.tangentWS - input.macroNormalWS * dot(input.tangentWS, input.macroNormalWS),
@@ -127,4 +128,5 @@
           ),
           input.macroNormalWS
         );
+#endif
 #endif

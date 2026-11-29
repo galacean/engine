@@ -1,44 +1,50 @@
-        WaterSurfaceRawRefractionFactsV2 rawRefractionFacts;
-        rawRefractionFacts.centeredSceneSample = centeredOpaqueColor;
-        rawRefractionFacts.displacedSceneSample = displacedOpaqueColor;
-        rawRefractionFacts.displacedSampleValidity = refractionSampleValidity;
-        rawRefractionFacts.depthWeight = refractionDepthWeight;
-        rawRefractionFacts.shoreValidity = refractionShoreWeight;
-        rawRefractionFacts.coverage = coverage;
-        WaterSurfaceRawReflectionFactsV2 rawReflectionFacts;
-        rawReflectionFacts.analyticSample = rawAnalyticReflectionSample;
-        rawReflectionFacts.environmentSample = rawEnvironmentReflectionSample;
-        rawReflectionFacts.environmentValidity = rawEnvironmentReflectionValidity;
-        rawReflectionFacts.ssrPremultipliedSample = rawSsrReflectionPremultipliedSample;
-        rawReflectionFacts.ssrValidity = rawSsrReflectionValidity;
-        WaterSurfaceRawContributionPolicyV2 rawContributionPolicy;
-        rawContributionPolicy.primaryColorClosureModel = {{VALUE_001_PRIMARYCOLORCLOSUREMODEL}};
-        rawContributionPolicy.refractionEnabled = step(0.5, material_RefractionEnabled) * {{VALUE_002_REFRACTIONENABLED}};
-        rawContributionPolicy.clarity = clarity;
-        rawContributionPolicy.boundaryRefractionSuppression = appearanceBoundaryRefractionSuppression;
-        rawContributionPolicy.reflectionSource = material_ReflectionSource;
-        rawContributionPolicy.ssrCompositeIntensity = material_WaterScreenSpaceReflectionCompositeIntensity;
-        WaterSurfaceResolvedRawContributionsV2 resolvedContributions = waterSurfaceResolveRawContributionsV2(
-          rawRefractionFacts,
-          rawReflectionFacts,
-          contactFoamMask,
-          rawContributionPolicy
+        float resolvedFoamWeight = clamp(contactFoamMask, 0.0, 1.0);
+#if defined(MATERIAL_WATER_REFRACTION) && {{REFRACTION_FEATURE_ENABLED}} == 1
+        float displacedValidity = clamp(refractionSampleValidity, 0.0, 1.0);
+        vec3 resolvedRefractionSceneColor = mix(centeredOpaqueColor, displacedOpaqueColor, displacedValidity);
+#else
+        float displacedValidity = 0.0;
+        vec3 resolvedRefractionSceneColor = centeredOpaqueColor;
+#endif
+        vec3 resolvedReflectionRadiance = waterSurfaceResolveReflectionRadianceV2(
+          rawAnalyticReflectionSample,
+          rawEnvironmentReflectionSample,
+          rawEnvironmentReflectionValidity,
+          rawSsrReflectionPremultipliedSample,
+          rawSsrReflectionValidity,
+          material_ReflectionSource,
+          material_WaterScreenSpaceReflectionCompositeIntensity
         );
         WaterSurfaceFinalClosureV2Input closureInput;
-        closureInput.primarySceneColor = resolvedContributions.refractionSceneColor;
+        closureInput.primarySceneColor = resolvedRefractionSceneColor;
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} != 2 && {{PRIMARY_COLOR_CLOSURE_MODEL}} != 4
         closureInput.surfaceColor = {{VALUE_003_SURFACECOLOR}};
+#endif
         closureInput.depthColor = appearanceDepthTintColor;
         closureInput.depthFactor = appearanceDepthTintFactor
           * {{VALUE_004_WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY_DEPTHRES}};
         closureInput.diffuseLighting = waterDiffuseLighting;
-        closureInput.primaryColorClosureModel = {{VALUE_005_PRIMARYCOLORCLOSUREMODEL}};
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0
         closureInput.absorptionCoefficient = material_AbsorptionCoefficient;
         closureInput.scatteringColor = material_ScatteringColor;
         closureInput.scatteringCoefficient = material_ScatteringCoefficient;
+#endif
         closureInput.opticalDepth = opticalDepth;
-        closureInput.refractionColor = resolvedContributions.refractionSceneColor;
-        closureInput.refractionWeight = resolvedContributions.refractionWeight;
-        closureInput.reflectionRadiance = resolvedContributions.reflectionRadiance;
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == 1
+        closureInput.refractionColor = resolvedRefractionSceneColor;
+        closureInput.refractionWeight = clamp(
+          displacedValidity
+            * clamp(refractionDepthWeight, 0.0, 1.0)
+            * clamp(refractionShoreWeight, 0.0, 1.0)
+            * clamp(coverage, 0.0, 1.0)
+            * clamp(clarity, 0.0, 1.0)
+            * (1.0 - resolvedFoamWeight * 0.94)
+            * (1.0 - clamp(appearanceBoundaryRefractionSuppression, 0.0, 1.0)),
+          0.0,
+          1.0
+        );
+#endif
+        closureInput.reflectionRadiance = resolvedReflectionRadiance;
         closureInput.fresnelF0 = fresnelF0;
         closureInput.perceptualRoughness = effectiveSurfaceRoughness;
         closureInput.normalDotView = normalDotView;
@@ -47,16 +53,14 @@
         closureInput.directSpecularRadiance = directSpecularRadiance;
         closureInput.boundaryColor = appearanceBoundaryColor;
         closureInput.foamColor = appearanceBoundaryColor / max(contactFoamMask, 0.0001);
-        closureInput.foamWeight = resolvedContributions.foamWeight;
+        closureInput.foamWeight = resolvedFoamWeight;
         closureInput.baseAlpha = material_Alpha;
         closureInput.clarity = clarity;
         {{VALUE_007_CREATEWATERSURFACEAPPEARANCEV2ALPHAINPUTASSIGNMENTS_}}
         closureInput.coverage = coverage;
-        closureInput.precomposedReplace = {{VALUE_008_COMPOSITION}};
-        #if {{USE_OPAQUE_TEXTURE}}
+        #if {{USE_OPAQUE_TEXTURE}} && {{IS_PRECOMPOSED_REPLACE}} == 1
         if (
           !centeredOpaqueSampled &&
-          closureInput.precomposedReplace > 0.5 &&
           !(closureInput.coastalAlphaWeight >= 0.9999 &&
             closureInput.coastalAlpha >= 0.9999 &&
             closureInput.coverage >= 0.9999)
@@ -65,7 +69,9 @@
           centeredOpaqueSampled = true;
         }
         #endif
+#if {{IS_PRECOMPOSED_REPLACE}} == 1 && {{PRIMARY_COLOR_CLOSURE_MODEL}} != 3
         closureInput.compositionSceneColor = centeredOpaqueColor;
+#endif
         #ifdef MATERIAL_WATER_CONNECTIONS
         // Both sides approach clear, flat water before their authored optical response resumes.
         float connectionWeight = connectionFacts.x;

@@ -351,7 +351,7 @@ function sceneColorRefractionV2(
       ? 1
       : 2;
   return renderWaterShaderTemplate(heightfieldSceneColorRefractionTemplate, {
-    REFRACTION_FEATURE_ENABLED: appearance.refraction.enabled ? "1.0" : "0.0",
+    REFRACTION_FEATURE_ENABLED: appearance.refraction.enabled ? 1 : 0,
     REFRACTION_NORMAL_SOURCE:
       appearance.refraction.normalSource === WaterRefractionNormalSourceV2.FirstDetailLayer
         ? 2
@@ -386,8 +386,10 @@ function contactFoamShaderFunctionsV2(appearance: CompiledWaterSurfaceAppearance
   ].join("");
 }
 
-function surfaceAppearanceLightingFunctions(): string {
-  return heightfieldSurfaceLightingFunctionsTemplate;
+function surfaceAppearanceLightingFunctions(litSceneColorClosure: boolean): string {
+  return renderWaterShaderTemplate(heightfieldSurfaceLightingFunctionsTemplate, {
+    DIRECT_SPECULAR_MODE: litSceneColorClosure ? 1 : 2
+  });
 }
 
 function sceneLightingUniformDeclarations(): string {
@@ -397,10 +399,8 @@ function sceneLightingUniformDeclarations(): string {
   });
 }
 
-function waterDiffuseLightingStatements(litSceneColorClosure: boolean): string {
-  return renderWaterShaderTemplate(heightfieldDiffuseLightingTemplate, {
-    VALUE_001_LITSCENECOLORCLOSURE_1_0_0_0: litSceneColorClosure ? "1.0" : "0.0"
-  });
+function waterDiffuseLightingStatements(): string {
+  return heightfieldDiffuseLightingTemplate;
 }
 
 function createHeightfieldV2FinalClosureStatements(
@@ -410,27 +410,23 @@ function createHeightfieldV2FinalClosureStatements(
   const litSceneColorClosure =
     appearance.primaryColorClosure === WaterSurfacePrimaryColorClosure.LitSceneColorDepthRamp ||
     appearance.primaryColorClosure === WaterSurfacePrimaryColorClosure.SceneColorCompositeDepthRamp;
-  const composition = appearance.composition === WaterSurfaceCompositionV2.PrecomposedReplace ? "1.0" : "0.0";
-  const primaryColorClosureModel = getWaterSurfacePrimaryColorClosureModelValue(appearance.primaryColorClosure).toFixed(
-    1
-  );
-  const refractionEnabled = appearance.refraction.enabled ? "1.0" : "0.0";
+  const isPrecomposedReplace = appearance.composition === WaterSurfaceCompositionV2.PrecomposedReplace;
+  const primaryColorClosureModel = getWaterSurfacePrimaryColorClosureModelValue(appearance.primaryColorClosure);
   const surfaceColor =
     appearance.depthResponse.model === WaterSurfaceDepthResponseModelV2.CompositeExponential
       ? `${getWaterSurfaceAppearanceV2DepthProperty("shallowColor")}.rgb`
       : "material_ShallowColor.rgb";
   return renderWaterShaderTemplate(heightfieldFinalClosureTemplate, {
     USE_OPAQUE_TEXTURE: useOpaqueTexture ? 1 : 0,
-    VALUE_001_PRIMARYCOLORCLOSUREMODEL: primaryColorClosureModel,
-    VALUE_002_REFRACTIONENABLED: refractionEnabled,
+    PRIMARY_COLOR_CLOSURE_MODEL: primaryColorClosureModel,
+    REFRACTION_FEATURE_ENABLED: appearance.refraction.enabled ? 1 : 0,
+    IS_PRECOMPOSED_REPLACE: isPrecomposedReplace ? 1 : 0,
     VALUE_003_SURFACECOLOR: surfaceColor,
     VALUE_004_WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY_DEPTHRES:
       WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.depthResponseEnabled,
-    VALUE_005_PRIMARYCOLORCLOSUREMODEL: primaryColorClosureModel,
     VALUE_006_LITSCENECOLORCLOSURE_1_0_0_0: litSceneColorClosure ? "1.0" : "0.0",
     VALUE_007_CREATEWATERSURFACEAPPEARANCEV2ALPHAINPUTASSIGNMENTS_:
       createWaterSurfaceAppearanceV2AlphaInputAssignments(appearance),
-    VALUE_008_COMPOSITION: composition,
     VALUE_009_CREATEWATERSURFACEV2EVALUATIONSTATEMENT_RESOLVEDWATE: createWaterSurfaceV2EvaluationStatement(
       "resolvedWaterClosure",
       "closureInput",
@@ -473,7 +469,12 @@ function ssrReceiverPass(
   waveCount: number,
   appearance: CompiledWaterSurfaceAppearanceV2
 ): string {
-  const appearanceUniforms = createWaterSurfaceAppearanceV2UniformDeclarations(appearance);
+  const appearanceUniforms = createWaterSurfaceAppearanceV2UniformDeclarations(appearance, {
+    hasDepthResponseEnableUniform: false,
+    hasBoundaryAlphaEnableUniform: false,
+    hasBoundaryMaterialEnableUniform: false,
+    hasDirectSpecularEnableUniform: false
+  });
   const surfaceReplacements: Readonly<Record<string, string | number>> = {
     VALUE_004_APPEARANCEUNIFORMS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrAppearanceUniforms",
@@ -594,6 +595,7 @@ export function createHeightfieldWaterShaderSource(
     ),
     USE_SCENE_DEPTH: useSceneDepth ? 1 : 0,
     USE_CAMERA_OPAQUE_TEXTURE: useSceneDepth || useOpaqueTexture ? 1 : 0,
+    PRIMARY_COLOR_CLOSURE_MODEL: getWaterSurfacePrimaryColorClosureModelValue(surfaceAppearanceV2.primaryColorClosure),
     VALUE_008_CREATEWATERSURFACEAPPEARANCEV2UNIFORMDECLARATIONS_SURFAC: registerGeneratedWaterShaderModule(
       "HeightfieldForwardAppearanceUniforms",
       createWaterSurfaceAppearanceV2UniformDeclarations(surfaceAppearanceV2)
@@ -648,7 +650,7 @@ export function createHeightfieldWaterShaderSource(
     ),
     VALUE_020_SURFACEAPPEARANCELIGHTINGFUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldForwardSurfaceLighting",
-      surfaceAppearanceLightingFunctions()
+      surfaceAppearanceLightingFunctions(litSceneColorClosure)
     ),
     HEIGHTFIELD_GEOMETRY_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldForwardGeometry",
@@ -716,7 +718,7 @@ export function createHeightfieldWaterShaderSource(
     ),
     VALUE_067_WATERDIFFUSELIGHTINGSTATEMENTS_LITSCENECOLORCLOSURE: registerGeneratedWaterShaderModule(
       "HeightfieldForwardDiffuseLighting",
-      waterDiffuseLightingStatements(litSceneColorClosure)
+      waterDiffuseLightingStatements()
     ),
     VALUE_068_SCENECOLORREFRACTIONV2_QUALITY_SURFACEAPPEARANCEV2_USESC: registerGeneratedWaterShaderModule(
       "HeightfieldForwardSceneColorRefraction",

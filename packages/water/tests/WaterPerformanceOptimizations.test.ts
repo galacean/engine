@@ -598,13 +598,23 @@ describe("Water P0 + P1 performance optimizations", () => {
       controller.root.isActive = true;
       expect(controller.hasCameraVisibleSurfaceChunk(allVisible)).toBe(true);
 
-      // P0 regression: looking away (e.g. straight up at sky) enters far-only without locking out detailed recovery.
+      // P0 regression: looking away (e.g. straight up at sky) enters far-only without locking out detailed recovery,
+      // and keeps MATERIAL_OCEAN_CAMERA_FEATURES stable across far-only <-> detailed transitions (0 coastal compile hitches).
+      const cameraFeaturesMacro = ShaderMacro.getByName("MATERIAL_OCEAN_CAMERA_FEATURES");
+      const nearMaterial = (controller as unknown as { _materialState: { material: Material } })._materialState.material;
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
       const noneVisible = { isVisible: () => false };
       expect(controller.hasCameraVisibleSurfaceChunk(noneVisible)).toBe(false);
       const geomInternal = (controller as unknown as { _geometry: { _presentationPath: string } })._geometry;
       expect(geomInternal._presentationPath).toBe("far-only");
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
       expect(controller.hasCameraVisibleSurfaceChunk(allVisible)).toBe(true);
       expect(geomInternal._presentationPath).toBe("detailed");
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
+      controller.setExternalCameraFeatureAvailability(false);
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(false);
+      controller.setExternalCameraFeatureAvailability(true);
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
     } finally {
       controller?.destroy();
       resource?.dispose();
@@ -815,7 +825,58 @@ describe("Water P0 + P1 performance optimizations", () => {
     expect(riverShaderSource).toContain("riverValueNoiseWithGrad");
     expect(riverShaderSource).toContain("riverMacroSurfaceWithGrad");
     expect(riverShaderSource).not.toContain("riverMacroHeight(");
-    expect(riverShaderSource).toContain("closure.primaryColorClosureModel < 0.5");
+    expect(riverShaderSource).not.toContain("closure.primaryColorClosureModel");
+
+    // PR #3304-inspired shader register & sampler slimming invariants across all shipped Water shaders
+    for (const [label, source] of [
+      ["lake.shader", lakeShaderSource],
+      ["LakeHeightfieldHighHybrid.shader", lakeAotShaderSource],
+      ["ocean.shader", oceanShaderSource],
+      ["OceanNearDetailed.shader", oceanNearAotShaderSource],
+      ["OceanFarGraded.shader", oceanFarAotShaderSource],
+      ["river.shader", riverShaderSource]
+    ] as const) {
+      expect(source, `${label}: zero raw-contribution structs`).not.toContain("WaterSurfaceRawRefractionFactsV2");
+      expect(source, `${label}: zero resolved raw-contribution struct`).not.toContain(
+        "WaterSurfaceResolvedRawContributionsV2"
+      );
+      expect(source, `${label}: zero resolved lighting struct`).not.toContain("WaterSurfaceResolvedLightingV2");
+      expect(source, `${label}: zero direct light struct`).not.toContain("WaterSurfaceDirectLight");
+      expect(source, `${label}: compile-time specialized closure model`).not.toContain(
+        "closure.primaryColorClosureModel"
+      );
+      expect(source, `${label}: no optical volume dead code on non-model-0`).not.toContain(
+        "waterSurfaceApplyOpticalVolume"
+      );
+      expect(source, `${label}: macro-gated environment reflection`).not.toContain(
+        "material_EnvironmentReflectionAvailable"
+      );
+      expect(source, `${label}: macro-gated refraction`).not.toContain("material_RefractionEnabled");
+      expect(source, `${label}: Schlick avoids pow(..., 5.0)`).not.toContain("pow(1.0 - clamp(dotLH");
+    }
+    expect(oceanFarAotShaderSource, "OceanFar: direct closure without FinalClosureV2Input").not.toContain(
+      "WaterSurfaceFinalClosureV2Input"
+    );
+    expect(oceanFarAotShaderSource, "OceanFar: macro-gated scene fog").not.toContain("material_OceanSceneFogEnabled");
+    expect(oceanNearAotShaderSource, "OceanNear: macro-gated camera features").not.toContain(
+      "material_CameraFeaturesAvailable"
+    );
+    expect(oceanNearAotShaderSource, "OceanNear: macro-gated ocean textures").not.toContain(
+      "material_OceanTextureEnabled"
+    );
+    expect(oceanNearAotShaderSource, "OceanNear: macro-gated ocean foam").not.toContain("material_OceanFoamEnabled");
+    expect(oceanNearAotShaderSource, "OceanNear: no dead optical volume uniforms").not.toContain(
+      "material_AbsorptionCoefficient"
+    );
+    expect(riverShaderSource, "river.shader: omits dead material_BaseColor").not.toContain("material_BaseColor");
+    const riverSsrPart = riverShaderSource.slice(riverShaderSource.indexOf('Pass "SSRReceiver"'));
+    const riverSsrVaryMatch = riverSsrPart.match(/struct Varyings \{([\s\S]*?)\};/);
+    expect(riverSsrVaryMatch, "river.shader: SSRReceiver Varyings").toBeTruthy();
+    const riverSsrFrag = riverSsrPart.slice(riverSsrPart.indexOf("frag(Varyings input)"));
+    const riverSsrUnused = [...riverSsrVaryMatch![1].matchAll(/(?:float|vec[234])\s+(\w+)\s*;/g)]
+      .map((m) => m[1])
+      .filter((field) => !new RegExp(`\\binput\\.${field}\\b`).test(riverSsrFrag));
+    expect(riverSsrUnused, "river.shader: zero unused SSRReceiver Varyings").toEqual([]);
 
     for (const [label, source] of [
       ["lake.shader", lakeShaderSource],
@@ -842,6 +903,9 @@ describe("Water P0 + P1 performance optimizations", () => {
       expect(forwardFrag, `${label}: connection-aware deep-tint opaque skip`).toContain("refractionEffectiveDepthTint *= connectionFacts.x");
 
       const ssrPart = source.slice(source.indexOf('Pass "SSRReceiver"'));
+      expect(ssrPart, `${label}: SSRReceiver omits unused boundaryMaterialEnabled`).not.toContain(
+        "material_AppearanceV2BoundaryMaterialEnabled"
+      );
       expect(ssrPart, `${label}: wave-0 SSRReceiver omits VS localMap fetch`).not.toContain(
         "texture2D(material_LocalMapTexture, attr.TEXCOORD_0)"
       );
@@ -869,7 +933,7 @@ describe("Water P0 + P1 performance optimizations", () => {
     ] as const) {
       expect(source, `${label}: remove centeredOpaquePosition`).not.toContain("centeredOpaquePosition");
       expect(source, `${label}: single reconstructOpaquePositionWS`).toContain("displacedDepthAvailable > 0.5");
-      expect(source, `${label}: on-demand centeredSceneColor`).toContain("if (refractionValidity > 0.9999 && material_RefractionEnabled > 0.5)");
+      expect(source, `${label}: on-demand centeredSceneColor`).toContain("if (refractionValidity > 0.9999)");
       expect(source, `${label}: zero-offset depth reuse`).toContain("dot(refractionOffset, refractionOffset) > 1e-10");
       expect(source, `${label}: deep opaque early-out`).toContain("bool deepOpaqueWater");
       expect(source, `${label}: deep optical density & conservative min depth gate`).toContain("float deepOpticalExponent");
@@ -1741,22 +1805,36 @@ describe("Water P0 + P1 performance optimizations", () => {
 
       const lakeWetWithSecondary = lakeForwardPass._getShaderProgram(
         engine,
-        makeMacros(["MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION", "MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"])
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"
+        ])
       );
-      const lakeDrySteady = lakeForwardPass._getShaderProgram(engine, makeMacros(["SCENE_SURFACE_CLIMATE_DRY"]));
+      const lakeDrySteady = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "MATERIAL_WATER_ENVIRONMENT_REFLECTION"])
+      );
+      const lakeDryNoEnv = lakeForwardPass._getShaderProgram(engine, makeMacros(["SCENE_SURFACE_CLIMATE_DRY"]));
       const lakeDrySsr = lakeForwardPass._getShaderProgram(
         engine,
-        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "CAMERA_ENABLE_SSR"])
+        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "MATERIAL_WATER_ENVIRONMENT_REFLECTION", "CAMERA_ENABLE_SSR"])
       );
       const lakeSsrReceiverDry = lakeSsrPass._getShaderProgram(engine, makeMacros(["SCENE_SURFACE_CLIMATE_DRY"]));
       const lakeCloudShadow = lakeForwardPass._getShaderProgram(
         engine,
-        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", ["SCENE_DIRECT_LIGHT_COUNT", "1"], "SCENE_VOLUMETRIC_CLOUD_SHADOW"])
+        makeMacros([
+          "SCENE_SURFACE_CLIMATE_DRY",
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          ["SCENE_DIRECT_LIGHT_COUNT", "1"],
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW"
+        ])
       );
       const lakeCloudShadowPick = lakeForwardPass._getShaderProgram(
         engine,
         makeMacros([
           "SCENE_SURFACE_CLIMATE_DRY",
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
           ["SCENE_DIRECT_LIGHT_COUNT", "1"],
           "SCENE_VOLUMETRIC_CLOUD_SHADOW",
           "RENDERER_WORLD_PICK"
@@ -1766,6 +1844,8 @@ describe("Water P0 + P1 performance optimizations", () => {
         engine,
         makeMacros([
           "SCENE_SURFACE_CLIMATE_DRY",
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_REFRACTION",
           ["SCENE_DIRECT_LIGHT_COUNT", "1"],
           "SCENE_VOLUMETRIC_CLOUD_SHADOW",
           "MATERIAL_WATER_CONNECTIONS",
@@ -1777,31 +1857,80 @@ describe("Water P0 + P1 performance optimizations", () => {
         engine,
         makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "MATERIAL_WATER_CONNECTIONS"])
       );
-      const riverSteady = riverForwardPass._getShaderProgram(engine, makeMacros([]));
+      const riverSteady = riverForwardPass._getShaderProgram(
+        engine,
+        makeMacros(["MATERIAL_WATER_ENVIRONMENT_REFLECTION"])
+      );
       const riverCloudShadow = riverForwardPass._getShaderProgram(
         engine,
-        makeMacros(["SCENE_VOLUMETRIC_CLOUD_SHADOW"])
+        makeMacros(["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_VOLUMETRIC_CLOUD_SHADOW"])
       );
       const riverCloudShadowPick = riverForwardPass._getShaderProgram(
         engine,
-        makeMacros(["SCENE_VOLUMETRIC_CLOUD_SHADOW", "RENDERER_WORLD_PICK"])
+        makeMacros(["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_VOLUMETRIC_CLOUD_SHADOW", "RENDERER_WORLD_PICK"])
       );
-      const oceanSteady = oceanForwardPass._getShaderProgram(engine, makeMacros([]));
+      const oceanMinimal = oceanForwardPass._getShaderProgram(engine, makeMacros([]));
+      const oceanSteady = oceanForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE"
+        ])
+      );
       const oceanCloudShadow = oceanForwardPass._getShaderProgram(
         engine,
-        makeMacros(["SCENE_VOLUMETRIC_CLOUD_SHADOW"])
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE",
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW"
+        ])
       );
       const oceanCloudShadowPick = oceanForwardPass._getShaderProgram(
         engine,
-        makeMacros(["SCENE_VOLUMETRIC_CLOUD_SHADOW", "RENDERER_WORLD_PICK"])
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE",
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW",
+          "RENDERER_WORLD_PICK"
+        ])
       );
       const oceanWithSecondary = oceanForwardPass._getShaderProgram(
         engine,
-        makeMacros(["MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION", "MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"])
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE",
+          "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"
+        ])
       );
 
       expect(lakeWetWithSecondary.isValid).toBe(true);
       expect(lakeDrySteady.isValid).toBe(true);
+      expect(lakeDryNoEnv.isValid).toBe(true);
       expect(lakeDrySsr.isValid).toBe(true);
       expect(lakeSsrReceiverDry.isValid).toBe(true);
       expect(lakeCloudShadow.isValid).toBe(true);
@@ -1811,6 +1940,7 @@ describe("Water P0 + P1 performance optimizations", () => {
       expect(riverSteady.isValid).toBe(true);
       expect(riverCloudShadow.isValid).toBe(true);
       expect(riverCloudShadowPick.isValid).toBe(true);
+      expect(oceanMinimal.isValid).toBe(true);
       expect(oceanSteady.isValid).toBe(true);
       expect(oceanCloudShadow.isValid).toBe(true);
       expect(oceanCloudShadowPick.isValid).toBe(true);
@@ -1834,11 +1964,15 @@ describe("Water P0 + P1 performance optimizations", () => {
       expect(totalTextureUnits(oceanCloudShadowPick)).toBeLessThan(totalTextureUnits(oceanCloudShadow));
 
       // Dry + no secondary cubemap saves 2 active fragment texture units on Lake (rain atlas + secondary cubemap),
+      // disabling distant environment reflection saves another sampler,
       // and stays well within WebGL2's 16 guaranteed fragment texture units even with the baked 128x128 Voronoi LUT.
       expect(lakeDrySteady.activeTextureCount).toBeLessThanOrEqual(14);
       expect(lakeWetWithSecondary.activeTextureCount - lakeDrySteady.activeTextureCount).toBe(2);
-      // No secondary cubemap saves 1 active fragment texture unit on Ocean.
+      expect(lakeDrySteady.activeTextureCount - lakeDryNoEnv.activeTextureCount).toBe(1);
+      // No secondary cubemap saves 1 active fragment texture unit on Ocean, and disabling optional
+      // Ocean textures/camera/environment features prunes all 8 optional fragment samplers at compile time.
       expect(oceanWithSecondary.activeTextureCount - oceanSteady.activeTextureCount).toBe(1);
+      expect(oceanSteady.activeTextureCount - oceanMinimal.activeTextureCount).toBe(8);
 
       // Verify applyWaterSurfaceReflectionBinding toggles the new macros cleanly.
       const mat = new Material(engine, lakeShader);
@@ -1869,6 +2003,9 @@ describe("Water P0 + P1 performance optimizations", () => {
             secondaryWeight: 0
           }
         });
+        expect(
+          mat.shaderData._macroCollection.isEnable(ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_REFLECTION"))
+        ).toBe(true);
         expect(
           mat.shaderData._macroCollection.isEnable(
             ShaderMacro.getByName("MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION")
@@ -1911,6 +2048,9 @@ describe("Water P0 + P1 performance optimizations", () => {
         ).toBe(true);
 
         applyWaterSurfaceReflectionBinding(mat.shaderData, state, "high", undefined);
+        expect(
+          mat.shaderData._macroCollection.isEnable(ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_REFLECTION"))
+        ).toBe(false);
         expect(
           mat.shaderData._macroCollection.isEnable(
             ShaderMacro.getByName("MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION")

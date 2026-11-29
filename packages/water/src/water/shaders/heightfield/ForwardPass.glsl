@@ -26,15 +26,15 @@
       vec4 material_WaterWorldToLocalPlanar;
       vec4 renderer_AtlasUvRect;
       vec4 material_LocalMapDecode;
+#if ({{PRIMARY_COLOR_CLOSURE_MODEL}} != 2 && {{PRIMARY_COLOR_CLOSURE_MODEL}} != 4) || !{{USE_CAMERA_OPAQUE_TEXTURE}}
       vec4 material_ShallowColor;
-      vec4 material_DeepColor;
+#endif
       float material_Alpha;
       float material_Clarity;
       float material_TimeScale;
       float material_WaveStrength;
       float material_ShoreDampingWidth;
       float material_SurfaceTimeOverride;
-      float material_RefractionEnabled;
       float material_CompositionMode;
       float material_WavesEnabled;
       float material_MicroNormalsEnabled;
@@ -44,9 +44,11 @@
       vec2 material_PresentationRevealRepeat;
 #endif
       float material_MaxVerticalDisplacement;
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0
       vec3 material_AbsorptionCoefficient;
       vec3 material_ScatteringColor;
       float material_ScatteringCoefficient;
+#endif
       float material_MaximumSurfaceOpticalDistance;
       float material_IndexOfRefraction;
       float material_FresnelF0;
@@ -55,7 +57,9 @@
       float material_ReflectionIntensity;
       float material_ReflectionSource;
       float material_WaterScreenSpaceReflectionCompositeIntensity;
+#ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       samplerCube material_ReflectionCubeTexture;
+#endif
 {{VALUE_009_REFLECTIONUNIFORMDECLARATIONS_QUALITY}}
 #if {{WAVE_COUNT}} > 0
       vec4 material_WaveA0;
@@ -266,7 +270,11 @@
 {{VALUE_069_CREATEWATERSURFACEAPPEARANCEV2DEPTHRESPONSESTATEMENTS_SU}}
         float clarity = saturate(material_Clarity);
         // Authored color is resolved only by the shared V2 Closure below.
+#if ({{PRIMARY_COLOR_CLOSURE_MODEL}} != 2 && {{PRIMARY_COLOR_CLOSURE_MODEL}} != 4) || !{{USE_CAMERA_OPAQUE_TEXTURE}}
         vec3 waterColor = material_ShallowColor.rgb;
+#else
+        vec3 waterColor = vec3(0.0);
+#endif
         vec3 centeredOpaqueColor = waterColor;
         bool centeredOpaqueSampled = false;
         vec3 displacedOpaqueColor = waterColor;

@@ -73,7 +73,12 @@ export function createOceanSurfaceShaderAssembly(
 export function createOceanAppearanceShaderSource(contract: CompiledWaterRenderContractV1): string {
   const appearance = contract.surfaceClosure.appearance;
   return (
-    createWaterSurfaceAppearanceV2UniformDeclarations(appearance) +
+    createWaterSurfaceAppearanceV2UniformDeclarations(appearance, {
+      hasDepthResponseEnableUniform: false,
+      hasBoundaryAlphaEnableUniform: false,
+      hasBoundaryMaterialEnableUniform: false,
+      hasDirectSpecularEnableUniform: false
+    }) +
     "\n" +
     createWaterSurfaceAppearanceV2ShaderFunctions(appearance)
   );
@@ -81,7 +86,8 @@ export function createOceanAppearanceShaderSource(contract: CompiledWaterRenderC
 export function createOceanBoundaryShaderSource(contract: CompiledWaterRenderContractV1): string {
   return createWaterSurfaceAppearanceV2BoundaryStatements(
     contract.surfaceClosure.appearance,
-    createOceanResolvedSurfaceFields()
+    createOceanResolvedSurfaceFields(),
+    { boundaryMaterialEnabledExpression: "1.0" }
   );
 }
 function createOceanResolvedSurfaceFields() {

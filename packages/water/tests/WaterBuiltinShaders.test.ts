@@ -137,7 +137,9 @@ it("culls precomposed shore pixels before shading in both shipped Lake programs"
       const gate =
         "boolprecomposedReplace=material_CompositionMode>0.5;if(precomposedReplace&&coverage<=0.001)discard;";
       expect(fragment).toContain(gate);
-      expect(fragment.indexOf("floatelapsedTime=surfaceTime();")).toBeGreaterThan(fragment.indexOf(gate));
+      expect(fragment.indexOf("vec3cameraToSurfaceDelta=camera_Position-input_.worldPosition;")).toBeGreaterThan(
+        fragment.indexOf(gate)
+      );
       expect(fragment.match(/coverage<=0\.001/g)).toHaveLength(1);
       expect(shader.compileVariant(engine, [])).toBe(true);
     }

@@ -2,23 +2,37 @@
       #include "ShaderLibrary/Common/Common.glsl"
       #include "ShaderLibrary/Common/Transform.glsl"
 
+#if defined(MATERIAL_OCEAN_CAMERA_FEATURES) || defined(CAMERA_ORTHOGRAPHIC)
       mat4 camera_ViewInvMat;
+#endif
       vec4 scene_ElapsedTime;
       vec4 scene_SunlightColor;
       vec3 scene_SunlightDirection;
+#ifdef MATERIAL_OCEAN_CAMERA_FEATURES
       highp sampler2D camera_DepthTexture;
       sampler2D camera_OpaqueTexture;
+#endif
+#ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       samplerCube material_ReflectionCubeTexture;
+#endif
 {{VALUE_002_WATER_ENVIRONMENT_REFLECTION_UNIFORM_DECLARATIONS}}
 {{SHARED_SURFACE_UNIFORMS}}
 {{VALUE_003_WATER_SURFACE_AMBIENT_LIGHTING_UNIFORM_DECLARATIONS}}
-      vec4 material_OceanTextureEnabled;
-      float material_OceanIntersectionTextureEnabled;
+#ifdef MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE
       sampler2D material_SmoothWavesTexture;
+#endif
+#ifdef MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE
       sampler2D material_RoughWavesTexture;
+#endif
+#ifdef MATERIAL_OCEAN_CAUSTICS_TEXTURE
       sampler2D material_CausticsTexture;
+#endif
+#if defined(MATERIAL_OCEAN_FOAM) && defined(MATERIAL_OCEAN_FOAM_TEXTURE)
       sampler2D material_FoamTexture;
+#endif
+#ifdef MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE
       sampler2D material_IntersectionNoiseTexture;
+#endif
       sampler2D material_NearshoreTexture;
       vec4 material_NearshoreWorldToUv;
       vec4 material_NearshoreDecode;
@@ -26,7 +40,6 @@
       vec2 material_NearshoreCellSize;
       float material_WaterLevel;
       float material_SurfaceTimeOverride;
-      float material_CameraFeaturesAvailable;
       float material_OceanBandlimitViewportHeight;
       vec2 material_OceanFarTransition;
       vec4 material_OceanWaveParameters;
@@ -38,15 +51,23 @@
       vec4 material_OceanHorizonColor;
       vec2 material_OceanFarReflectionFilter;
       float material_OceanReflectionNormalBlend;
+#if defined(MATERIAL_OCEAN_FOAM) && defined(MATERIAL_OCEAN_FOAM_TEXTURE)
       vec4 material_OceanSurfaceFoamParameters;
       vec4 material_OceanSurfaceFoamMapping;
+#endif
+#ifdef MATERIAL_OCEAN_FOAM
       vec4 material_OceanSurfaceFoamColor;
+      vec4 material_OceanIntersectionColor;
+#endif
+#ifdef MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE
       vec4 material_OceanIntersectionParameters;
       vec4 material_OceanIntersectionMotion;
-      vec4 material_OceanIntersectionColor;
       float material_OceanIntersectionRippleStrength;
+#endif
+#ifdef MATERIAL_OCEAN_CAUSTICS_TEXTURE
       vec4 material_OceanCausticsParameters;
       vec4 material_OceanCausticsMotion;
+#endif
       vec4 material_OceanTranslucencyParameters;
       float material_OceanTranslucencyCurvatureMask;
 {{VALUE_004_CREATEOCEANSCENEFOGDECLARATIONS}}
@@ -264,13 +285,13 @@
         float centeredEyeDepth = surfaceEyeDepth;
         float centeredDepthAvailable = 0.0;
         float centeredViewDepth = 0.0;
-        if (material_CameraFeaturesAvailable > 0.5) {
-          centeredDepthRaw = texture2D(camera_DepthTexture, screenUv).r;
-          centeredEyeDepth = remapDepthBufferEyeDepth(centeredDepthRaw);
-          centeredDepthAvailable = step(surfaceEyeDepth + 0.0001, centeredEyeDepth)
-            * step(centeredDepthRaw, 0.999999);
-          centeredViewDepth = max(centeredEyeDepth - surfaceEyeDepth, 0.0) * centeredDepthAvailable;
-        }
+#ifdef MATERIAL_OCEAN_CAMERA_FEATURES
+        centeredDepthRaw = texture2D(camera_DepthTexture, screenUv).r;
+        centeredEyeDepth = remapDepthBufferEyeDepth(centeredDepthRaw);
+        centeredDepthAvailable = step(surfaceEyeDepth + 0.0001, centeredEyeDepth)
+          * step(centeredDepthRaw, 0.999999);
+        centeredViewDepth = max(centeredEyeDepth - surfaceEyeDepth, 0.0) * centeredDepthAvailable;
+#endif
 
         detailNormal = safeNormalize3(
           mix(vec3(0.0, 1.0, 0.0), detailNormal, connectionFacts.x),
@@ -310,43 +331,50 @@
           : waterSurfaceDerivedSceneRayDepth(effectiveDeepDepth, waterSurface_macroNormalWS, fieldViewDirection);
         vec3 opaquePosition = input.worldPosition - vec3(0.0, effectiveDeepDepth, 0.0);
         float surfaceNormalDepth = effectiveDeepDepth;
+#ifdef MATERIAL_OCEAN_CAMERA_FEATURES
         if (!deepOpaqueWater) {
-          vec3 cameraForwardWS = safeNormalize3(
-            -camera_ViewInvMat[2].xyz,
-            safeNormalize3(input.worldPosition - camera_Position, vec3(0.0, 0.0, -1.0))
-          );
-          vec2 refractionOffset = physicalRefractionOffset(
-            screenUv,
-            cameraForwardWS,
-            detailNormal,
-            material_RefractionEnabled * material_RefractionStrength * material_AppearanceV2RefractionUvScale
-          ) / max(abs(input.clipPosition.w), 1.0);
-          vec2 requestedDisplacedUv = screenUv + refractionOffset;
-          float refractionScreenInterior = screenInterior(requestedDisplacedUv);
-          float requestedDisplacedDepthRaw = (refractionScreenInterior > 0.5 && dot(refractionOffset, refractionOffset) > 1e-10)
-            ? texture2D(camera_DepthTexture, requestedDisplacedUv).r
-            : centeredDepthRaw;
-          float requestedDisplacedEyeDepth = remapDepthBufferEyeDepth(requestedDisplacedDepthRaw);
-          refractionValidity = material_CameraFeaturesAvailable
-            * refractionScreenInterior
-            * step(surfaceEyeDepth + 0.0001, requestedDisplacedEyeDepth)
-            * step(requestedDisplacedDepthRaw, 0.999999);
-          refractionOffset *= refractionValidity;
-          vec2 displacedUv = screenUv + refractionOffset;
-          float displacedDepthRaw = mix(centeredDepthRaw, requestedDisplacedDepthRaw, refractionValidity);
-          float displacedEyeDepth = remapDepthBufferEyeDepth(displacedDepthRaw);
-          float displacedDepthAvailable = material_CameraFeaturesAvailable
-            * step(surfaceEyeDepth + 0.0001, displacedEyeDepth)
-            * step(displacedDepthRaw, 0.999999);
-          if (refractionValidity > 0.9999 && material_RefractionEnabled > 0.5) {
-            refractedSceneColor = texture2D(camera_OpaqueTexture, displacedUv).rgb;
-            centeredSceneColor = refractedSceneColor;
-          } else {
+          #ifdef MATERIAL_WATER_REFRACTION
+            vec3 cameraForwardWS = safeNormalize3(
+              -camera_ViewInvMat[2].xyz,
+              safeNormalize3(input.worldPosition - camera_Position, vec3(0.0, 0.0, -1.0))
+            );
+            vec2 refractionOffset = physicalRefractionOffset(
+              screenUv,
+              cameraForwardWS,
+              detailNormal,
+              material_RefractionStrength * material_AppearanceV2RefractionUvScale
+            ) / max(abs(input.clipPosition.w), 1.0);
+            vec2 requestedDisplacedUv = screenUv + refractionOffset;
+            float refractionScreenInterior = screenInterior(requestedDisplacedUv);
+            float requestedDisplacedDepthRaw = (refractionScreenInterior > 0.5 && dot(refractionOffset, refractionOffset) > 1e-10)
+              ? texture2D(camera_DepthTexture, requestedDisplacedUv).r
+              : centeredDepthRaw;
+            float requestedDisplacedEyeDepth = remapDepthBufferEyeDepth(requestedDisplacedDepthRaw);
+            refractionValidity = refractionScreenInterior
+              * step(surfaceEyeDepth + 0.0001, requestedDisplacedEyeDepth)
+              * step(requestedDisplacedDepthRaw, 0.999999);
+            refractionOffset *= refractionValidity;
+            vec2 displacedUv = screenUv + refractionOffset;
+            float displacedDepthRaw = mix(centeredDepthRaw, requestedDisplacedDepthRaw, refractionValidity);
+            float displacedEyeDepth = remapDepthBufferEyeDepth(displacedDepthRaw);
+            float displacedDepthAvailable = step(surfaceEyeDepth + 0.0001, displacedEyeDepth)
+              * step(displacedDepthRaw, 0.999999);
+            if (refractionValidity > 0.9999) {
+              refractedSceneColor = texture2D(camera_OpaqueTexture, displacedUv).rgb;
+              centeredSceneColor = refractedSceneColor;
+            } else {
+              centeredSceneColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
+              refractedSceneColor = refractionValidity > 0.001
+                ? texture2D(camera_OpaqueTexture, displacedUv).rgb
+                : centeredSceneColor;
+            }
+          #else
+            vec2 displacedUv = screenUv;
+            float displacedEyeDepth = centeredEyeDepth;
+            float displacedDepthAvailable = centeredDepthAvailable;
             centeredSceneColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
-            refractedSceneColor = refractionValidity > 0.001
-              ? texture2D(camera_OpaqueTexture, displacedUv).rgb
-              : centeredSceneColor;
-          }
+            refractedSceneColor = centeredSceneColor;
+          #endif
           float fallbackViewDepth = mix(verticalDepth, centeredViewDepth, centeredDepthAvailable);
           viewDepth = mix(
             fallbackViewDepth,
@@ -378,6 +406,7 @@
           float grazingCorrection = g32 * g32;
           surfaceNormalDepth = mix(sampledSurfaceNormalDepth, viewDepth, grazingCorrection);
         }
+#endif
 
         float centeredDepthBehind = smoothstep(0.03, 0.22, centeredViewDepth);
 {{SHARED_BOUNDARY_RESPONSE}}
@@ -387,18 +416,19 @@
         float waterFog = waterDensity * baseColor.a;
 
         vec2 offsetVector = clamp(vec2(input.waveOffsetY) + detailNormal.xz, vec2(0.0), vec2(1.0));
-        float verticalIntersectionGradient = deepOpaqueWater
-          ? 0.0
-          : (1.0 - clamp(exp(surfaceNormalDepth) / material_OceanIntersectionParameters.y, 0.0, 1.0));
-        float shoreIntersectionGradient = appearanceBoundaryMask0;
-        float intersectionGradient = max(verticalIntersectionGradient, shoreIntersectionGradient) * coverage;
-        float intersectionDistance = clamp(
-          intersectionGradient / material_OceanIntersectionParameters.z,
-          0.0,
-          1.0
-        );
         float intersection = 0.0;
-        if (material_OceanIntersectionParameters.x > 0.0 && material_OceanIntersectionTextureEnabled > 0.5) {
+#ifdef MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE
+        if (material_OceanIntersectionParameters.x > 0.0) {
+          float verticalIntersectionGradient = deepOpaqueWater
+            ? 0.0
+            : (1.0 - clamp(exp(surfaceNormalDepth) / material_OceanIntersectionParameters.y, 0.0, 1.0));
+          float shoreIntersectionGradient = appearanceBoundaryMask0;
+          float intersectionGradient = max(verticalIntersectionGradient, shoreIntersectionGradient) * coverage;
+          float intersectionDistance = clamp(
+            intersectionGradient / material_OceanIntersectionParameters.z,
+            0.0,
+            1.0
+          );
           if (intersectionDistance > 0.0) {
             vec2 intersectionTime = vec2(-elapsedTime) * material_OceanIntersectionMotion.x;
             vec2 intersectionUv = (
@@ -419,16 +449,14 @@
             intersection = coverage * material_OceanIntersectionParameters.x;
           }
         }
+#endif
 
         // Non-River Ocean keeps water.slope at zero; vertex alpha is absent on this generated mesh.
         // Smoothly fade surface foam before the far-field transition and skip both texture fetches once faded.
-        float foamDistanceFade = 1.0 - smoothstep(64.0, material_OceanFarTransition.x, pixelDistance);
         float surfaceFoam = 0.0;
-        if (
-          material_OceanTextureEnabled.w > 0.5
-          && material_OceanSurfaceFoamParameters.x > 0.0
-          && foamDistanceFade > 0.001
-        ) {
+#if defined(MATERIAL_OCEAN_FOAM) && defined(MATERIAL_OCEAN_FOAM_TEXTURE)
+        float foamDistanceFade = 1.0 - smoothstep(64.0, material_OceanFarTransition.x, pixelDistance);
+        if (material_OceanSurfaceFoamParameters.x > 0.0 && foamDistanceFade > 0.001) {
           float baseFoam = clamp(material_OceanSurfaceFoamParameters.y, 0.0, 1.0);
           float foamMask = clamp(1.0 - baseFoam, 0.0, 1.0);
           vec4 foamUv = packedUv(
@@ -448,6 +476,7 @@
           surfaceFoam = smoothstep(foamMask, foamMask + 1.0, foamTexture)
             * material_OceanSurfaceFoamColor.a * material_OceanSurfaceFoamParameters.x * foamDistanceFade;
         }
+#endif
         float flattening = clamp(max(intersection, surfaceFoam), 0.0, 1.0);
         detailNormal = safeNormalize3(mix(detailNormal, macroNormal, flattening), macroNormal);
 
@@ -470,11 +499,8 @@
           macroNormal
         );
         vec3 ambientDiffuse = waterSurfaceAmbientDiffuseRadiance(diffuseNormal);
-        WaterSurfaceResolvedLightingV2 lighting = waterSurfaceCreateResolvedLightingV2(ambientDiffuse);
-        lighting = waterSurfaceAccumulateDirectLightingV2(lighting, sunlightColor,
-          clamp(dot(diffuseNormal, viewDirection), 0.0, 1.0), max(dot(diffuseNormal, lightDirection), 0.0),
-          0.0, 0.0, 0.02, material_Roughness, 3.0, 0.0);
-        vec3 diffuseLighting = lighting.diffuseRadiance;
+        vec3 diffuseLighting = max(ambientDiffuse, vec3(0.0))
+          + max(sunlightColor, vec3(0.0)) * clamp(dot(diffuseNormal, lightDirection), 0.0, 1.0);
 
         vec3 reflectionNormal = safeNormalize3(mix(macroNormal, detailNormal, material_OceanReflectionNormalBlend), macroNormal);
         vec3 reflectionDirection = reflect(-viewDirection, reflectionNormal);
@@ -506,6 +532,8 @@
           material_AppearanceV2DirectionalHighlightStrength, material_AppearanceV2DirectionalHighlightSharp
         ) * nearScale;
         float edgeFade = clamp(surfaceNormalDepth / 0.187, 0.0, 1.0);
+        vec3 caustics = vec3(0.0);
+#ifdef MATERIAL_OCEAN_CAUSTICS_TEXTURE
         float causticsDepthFade = deepOpaqueWater ? 0.0 : (1.0 - smoothstep(4.0, 6.0, surfaceNormalDepth));
         float causticsDistanceFade = 1.0 - smoothstep(56.0, 96.0, pixelDistance);
         float causticsMask = clamp(
@@ -515,8 +543,7 @@
         ) * coverage * causticsDepthFade * causticsDistanceFade * nearScale;
         float mainLightIntensity = dot(unshadowedSunlightColor, vec3(0.3, 0.59, 0.11));
         float causticsWeight = causticsMask * material_OceanCausticsParameters.y
-          * mainLightIntensity * cloudShadowAttenuation * material_OceanCausticsParameters.x * material_OceanTextureEnabled.z;
-        vec3 caustics = vec3(0.0);
+          * mainLightIntensity * cloudShadowAttenuation * material_OceanCausticsParameters.x;
         if (causticsWeight > 0.005) {
           vec2 causticsTime = vec2(-elapsedTime) * material_OceanCausticsMotion.x;
           vec2 causticsBase = opaquePosition.xz
@@ -532,6 +559,7 @@
           caustics = min(causticsA, causticsB) * 2.0;
           caustics = mix(caustics.rrr, caustics, material_OceanCausticsParameters.z) * causticsWeight;
         }
+#endif
 
         vec3 translucencyRadiance = waterSurfaceBoundedTranslucency(
           material_AppearanceV2DepthShallowColor.rgb, sunlightColor, lightDirection, viewDirection,
@@ -540,43 +568,35 @@
           material_OceanTranslucencyParameters.w, material_OceanTranslucencyCurvatureMask,
           clamp(waterFog + edgeFade, 0.0, 1.0) * material_OceanTranslucencyParameters.x * nearScale
         );
-        WaterSurfaceRawRefractionFactsV2 rawRefractionFacts;
-        rawRefractionFacts.centeredSceneSample = centeredSceneColor;
-        rawRefractionFacts.displacedSceneSample = refractedSceneColor;
-        rawRefractionFacts.displacedSampleValidity = refractionValidity;
-        rawRefractionFacts.depthWeight = 1.0 - waterFog;
-        rawRefractionFacts.shoreValidity = edgeFade;
-        rawRefractionFacts.coverage = waterSurface_coverage;
-        WaterSurfaceRawReflectionFactsV2 rawReflectionFacts;
-        rawReflectionFacts.analyticSample = analyticReflection;
-        rawReflectionFacts.environmentSample = environmentReflection;
-        rawReflectionFacts.environmentValidity = environmentValidity;
-        rawReflectionFacts.ssrPremultipliedSample = vec3(0.0);
-        rawReflectionFacts.ssrValidity = 0.0;
-        WaterSurfaceRawFoamFactsV2 rawFoamFacts;
-        rawFoamFacts.surfaceSignal = surfaceFoam;
-        rawFoamFacts.shoreSignal = intersection;
-        rawFoamFacts.crestSignal = 0.0;
-        rawFoamFacts.currentSignal = 0.0;
-        rawFoamFacts.wakeSignal = 0.0;
-        rawFoamFacts.contactSignal = 0.0;
-        rawFoamFacts.localSignal = 0.0;
-        rawFoamFacts.motionScale = 1.0;
-        rawFoamFacts.enabled = material_OceanFoamEnabled;
-        WaterSurfaceRawContributionPolicyV2 rawContributionPolicy;
-        rawContributionPolicy.primaryColorClosureModel = 3.0;
-        rawContributionPolicy.refractionEnabled = material_RefractionEnabled;
-        rawContributionPolicy.clarity = 1.0;
-        rawContributionPolicy.boundaryRefractionSuppression = appearanceBoundaryRefractionSuppression;
-        rawContributionPolicy.reflectionSource = 1.0;
-        rawContributionPolicy.ssrCompositeIntensity = 0.0;
-        rawContributionPolicy.foamIntensity = material_OceanFoamIntensity;
-        WaterSurfaceResolvedRawContributionsV2 resolvedContributions = waterSurfaceResolveRawContributionsV2(rawRefractionFacts, rawReflectionFacts, waterSurfaceResolveRawFoamWeightV2(rawFoamFacts, rawContributionPolicy), rawContributionPolicy);
+#ifdef MATERIAL_WATER_REFRACTION
+        vec3 resolvedRefractionSceneColor = mix(
+          centeredSceneColor,
+          refractedSceneColor,
+          clamp(refractionValidity, 0.0, 1.0)
+        );
+#else
+        vec3 resolvedRefractionSceneColor = centeredSceneColor;
+#endif
+        vec3 resolvedReflectionRadiance = waterSurfaceResolveReflectionRadianceV2(
+          analyticReflection,
+          environmentReflection,
+          environmentValidity
+        );
+#ifdef MATERIAL_OCEAN_FOAM
+        float resolvedFoamWeight = waterSurfaceResolveRawFoamWeightV2(
+          max(surfaceFoam, intersection),
+          0.0,
+          0.0,
+          material_OceanFoamIntensity
+        );
+#else
+        float resolvedFoamWeight = 0.0;
+#endif
         vec3 farBaseColor = mix(material_OceanDeepColor.rgb, material_OceanHorizonColor.rgb, horizonFactor);
         float iorRatio = (material_IndexOfRefraction - 1.0) / (material_IndexOfRefraction + 1.0);
         WaterSurfaceFinalClosureV2Input closureInput;
         closureInput.additionalTransmissionRadiance = (caustics + translucencyRadiance) * connectionFacts.x;
-        closureInput.primarySceneColor = resolvedContributions.refractionSceneColor;
+        closureInput.primarySceneColor = resolvedRefractionSceneColor;
         closureInput.surfaceColor = mix(
           mix(material_AppearanceV2DepthShallowColor.rgb, material_OceanHorizonColor.rgb, horizonFactor),
           farBaseColor,
@@ -589,14 +609,7 @@
         );
         closureInput.depthFactor = mix(appearanceDepthTintFactor, 1.0, farFieldWeight);
         closureInput.diffuseLighting = diffuseLighting;
-        closureInput.primaryColorClosureModel = 3.0;
-        closureInput.absorptionCoefficient = material_AbsorptionCoefficient;
-        closureInput.scatteringColor = material_ScatteringColor;
-        closureInput.scatteringCoefficient = material_ScatteringCoefficient;
-        closureInput.opticalDepth = min(viewDepth, material_MaximumSurfaceOpticalDistance);
-        closureInput.refractionColor = resolvedContributions.refractionSceneColor;
-        closureInput.refractionWeight = resolvedContributions.refractionWeight * nearScale;
-        closureInput.reflectionRadiance = resolvedContributions.reflectionRadiance;
+        closureInput.reflectionRadiance = resolvedReflectionRadiance;
         closureInput.fresnelF0 = iorRatio * iorRatio;
         closureInput.perceptualRoughness = mix(effectiveSurfaceRoughness, material_Roughness, farFieldWeight);
         closureInput.normalDotView = reflectionNormalDotView;
@@ -604,21 +617,19 @@
         closureInput.reflectionIntensity = material_ReflectionIntensity;
         closureInput.directSpecularRadiance = sunReflection;
         closureInput.boundaryColor = appearanceBoundaryColor * nearScale;
+#ifdef MATERIAL_OCEAN_FOAM
         closureInput.foamColor = mix(material_OceanSurfaceFoamColor.rgb, material_OceanIntersectionColor.rgb, intersection);
-        closureInput.foamWeight = resolvedContributions.foamWeight * nearScale;
-        closureInput.baseAlpha = 1.0;
-        closureInput.clarity = 1.0;
+#else
+        closureInput.foamColor = vec3(1.0);
+#endif
+        closureInput.foamWeight = resolvedFoamWeight * nearScale;
         closureInput.coastalAlpha = mix(edgeFade * appearanceCoastalAlpha, 1.0, farFieldWeight);
-        closureInput.coastalAlphaWeight = 1.0;
         closureInput.coverage = mix(waterSurface_coverage, 1.0, farFieldWeight);
-        closureInput.compositionSceneColor = centeredSceneColor;
-        closureInput.precomposedReplace = 1.0;
         #ifdef MATERIAL_WATER_CONNECTIONS
         // Both sides approach clear, flat water before their authored optical response resumes,
         // and converge cleanly to the shared far closure across the far-field transition band.
         float connectionWeight = mix(connectionFacts.x, 1.0, farFieldWeight);
         closureInput.depthFactor *= connectionWeight;
-        closureInput.opticalDepth *= connectionWeight;
         closureInput.directSpecularRadiance *= connectionWeight;
         closureInput.perceptualRoughness = mix(0.1, closureInput.perceptualRoughness, connectionWeight);
 #endif

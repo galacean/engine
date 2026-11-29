@@ -9,14 +9,26 @@
 #if {{HAS_ANIMATED_VORONOI_PATTERN}} == 1
       sampler2D material_AppearanceV2VoronoiTexture;
 #endif
+#if {{DETAIL_LAYER_COUNT}} > 0
       float material_AppearanceV2Detail0Enabled;
+#if {{DETAIL_LAYER_COUNT}} > 1
       float material_AppearanceV2Detail1Enabled;
+#endif
       float material_AppearanceV2DetailEnabled;
       float material_AppearanceV2DetailNormalStrength;
+#endif
+#if {{HAS_DEPTH_RESPONSE_ENABLE_UNIFORM}} == 1
       float material_AppearanceV2DepthResponseEnabled;
+#endif
+#if {{HAS_BOUNDARY_ALPHA_ENABLE_UNIFORM}} == 1
       float material_AppearanceV2BoundaryAlphaEnabled;
+#endif
+#if {{HAS_BOUNDARY_MATERIAL_ENABLE_UNIFORM}} == 1
       float material_AppearanceV2BoundaryMaterialEnabled;
+#endif
+#ifdef MATERIAL_WATER_REFRACTION
       float material_AppearanceV2RefractionUvScale;
+#endif
 #if {{HAS_MACRO_NORMAL_STRENGTH}} == 1
       float material_AppearanceV2MacroNormalStrength;
 #endif
@@ -187,5 +199,7 @@
 #endif
 #endif
 
+#if {{HAS_DIRECT_SPECULAR_ENABLE_UNIFORM}} == 1
       float material_AppearanceDirectSpecularEnabled;
+#endif
 #endif

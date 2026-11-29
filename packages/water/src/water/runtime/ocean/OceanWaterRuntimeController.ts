@@ -210,7 +210,9 @@ export class OceanWaterRuntimeController {
         true
       );
       this._effectiveSceneFieldsRequired = this._cameraSceneFieldDemand.required;
-      this._cameraFeaturesAvailable = this._effectiveSceneFieldsRequired;
+      // Keep MATERIAL_OCEAN_CAMERA_FEATURES bound to external camera capability so far-only/inland
+      // warmup matches the coastal detailed shader variant; far-only already disables all Near chunks.
+      this._cameraFeaturesAvailable = this._externalCameraFeaturesAvailable;
       const nearshoreBinding = {
         texture: nearshoreTexture,
         worldToUv: atlas.worldToUv,
@@ -549,7 +551,9 @@ export class OceanWaterRuntimeController {
   }
 
   private _applyCameraFeatureAvailability(): void {
-    const available = this._externalCameraFeaturesAvailable && this._effectiveSceneFieldsRequired;
+    // Near chunks are inactive whenever _effectiveSceneFieldsRequired is false ("far-only"), so
+    // keeping MATERIAL_OCEAN_CAMERA_FEATURES tied to external capability avoids coastal compile hitches.
+    const available = this._externalCameraFeaturesAvailable;
     if (available === this._cameraFeaturesAvailable) return;
     this._cameraFeaturesAvailable = available;
     setOceanCameraFeaturesAvailable(this._materialState, available);
