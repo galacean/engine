@@ -27,6 +27,13 @@ export class LightTileCulling {
   static readonly TILE_SIZE = 16;
   /** 掩码能表达的灯数上限：4 个通道 × 8 位。 */
   static readonly MAX_LIGHTS = 32;
+  /**
+   * 灯索引列表里每个图块预留的槽位。
+   * @remarks
+   * 索引列表是 Forward+ 的下一步形态：shader 只要遍历这个图块自己的灯，不用把场景里
+   * 所有灯挨个判一遍。槽位填满时该图块回退到位掩码，所以不影响正确性。
+   */
+  static readonly LIST_SLOTS = 16;
 
   private static readonly _viewProjection = new Matrix();
 
@@ -45,7 +52,11 @@ export class LightTileCulling {
     /** 被置位的（图块, 灯）组合数量 */
     bits: 0,
     /** 每图块平均灯数 */
-    averageLightsPerTile: 0
+    averageLightsPerTile: 0,
+    /** 索引列表里单图块灯数最多的那一个 */
+    maxLightsPerTile: 0,
+    /** 灯数超过 {@link LightTileCulling.LIST_SLOTS} 而回退到位掩码的图块数 */
+    overflowTiles: 0
   };
 
   private readonly _engine: Engine;
@@ -54,6 +65,12 @@ export class LightTileCulling {
   private _height = 0;
   private _data = new Uint8Array(0);
   private _tileBits = new Uint32Array(0);
+  private _indicesTexture: Texture2D | null = null;
+  private _countTexture: Texture2D | null = null;
+  private _indicesWidth = 0;
+  private _indicesHeight = 0;
+  private _indicesData = new Uint8Array(0);
+  private _countData = new Uint8Array(0);
   private readonly _tileParams = new Vector4();
   private readonly _tileOrigin = new Vector2();
 
@@ -64,6 +81,20 @@ export class LightTileCulling {
   /** 逐图块灯位掩码纹理；未生成过时为 `null`。 */
   get texture(): Texture2D | null {
     return this._texture;
+  }
+
+  /**
+   * 逐图块灯索引列表纹理；未生成过时为 `null`。
+   * @remarks 一个图块占 {@link LightTileCulling.LIST_SLOTS} 个连续纹素，纹素值 = (灯序号 + 1) / 255，
+   * 0 表示空槽。索引列表目前只供验证与后续 shader 消费使用，渲染仍走位掩码。
+   */
+  get indicesTexture(): Texture2D | null {
+    return this._indicesTexture;
+  }
+
+  /** 逐图块灯数纹理，一个图块一个纹素，字节值即灯数（shader 侧读出来要乘 255）。 */
+  get countTexture(): Texture2D | null {
+    return this._countTexture;
   }
 
   /** `(tilesX, tilesY, tileSize, culledLights)`，对应 shader 的 `scene_LightTileParams`。 */
@@ -108,6 +139,8 @@ export class LightTileCulling {
     this.stats.partial = lightCount > culledCount;
     this.stats.bits = 0;
     this.stats.averageLightsPerTile = 0;
+    this.stats.maxLightsPerTile = 0;
+    this.stats.overflowTiles = 0;
 
     if (lightCount === 0) {
       return false;
@@ -197,6 +230,7 @@ export class LightTileCulling {
     }
 
     this._pack(tileBits, tilesX, tilesY);
+    this._packIndices(tileBits, tilesX, tilesY);
 
     // w 存「可被图块剔除的灯数」：shader 里灯序号 ≥ 它的灯跳过图块判定，始终参与。
     this._tileParams.set(tilesX, tilesY, tileSize, culledCount);
@@ -221,6 +255,10 @@ export class LightTileCulling {
   destroy(): void {
     this._texture?.destroy();
     this._texture = null;
+    this._indicesTexture?.destroy();
+    this._indicesTexture = null;
+    this._countTexture?.destroy();
+    this._countTexture = null;
   }
 
   /**
@@ -278,5 +316,86 @@ export class LightTileCulling {
         data[offset + 3] = (word >>> 24) & 0xff;
       }
     }
+  }
+
+  /**
+   * 把位掩码摊成灯索引列表：一个图块占 {@link LightTileCulling.LIST_SLOTS} 个连续纹素，
+   * 按灯序号升序填，空槽写 0。单图块灯数超过槽位数时记为溢出并回退到位掩码。
+   */
+  private _packIndices(tileBits: Uint32Array, tilesX: number, tilesY: number): void {
+    const slots = LightTileCulling.LIST_SLOTS;
+    this._resizeIndices(tilesX, tilesY);
+
+    const indices = this._indicesData;
+    const counts = this._countData;
+    indices.fill(0);
+    let maxLightsPerTile = 0;
+    let overflowTiles = 0;
+
+    for (let ty = 0; ty < tilesY; ty++) {
+      for (let tx = 0; tx < tilesX; tx++) {
+        const word = tileBits[ty * tilesX + tx];
+        const tileIndex = ty * tilesX + tx;
+        let count = 0;
+        let bits = word;
+        while (bits) {
+          // 取最低位，得到灯序号
+          const lowest = bits & -bits;
+          const lightIndex = 31 - Math.clz32(lowest);
+          if (count < slots) {
+            // 纹素值 = 灯序号 + 1，0 留给空槽
+            indices[ty * this._indicesWidth + tx * slots + count] = lightIndex + 1;
+            count++;
+          } else {
+            overflowTiles++;
+            // 溢出时计数写满槽位，shader 侧据此判定该图块要走位掩码
+            count = slots;
+            break;
+          }
+          bits ^= lowest;
+        }
+        counts[tileIndex] = count;
+        if (count > maxLightsPerTile) {
+          maxLightsPerTile = count;
+        }
+      }
+    }
+
+    this.stats.maxLightsPerTile = maxLightsPerTile;
+    this.stats.overflowTiles = overflowTiles;
+
+    this._indicesTexture!.setPixelBuffer(indices);
+    this._countTexture!.setPixelBuffer(counts);
+  }
+
+  /** 索引列表与计数纹理按图块规模重建，尺寸不变时复用。 */
+  private _resizeIndices(tilesX: number, tilesY: number): void {
+    const width = tilesX * LightTileCulling.LIST_SLOTS;
+    const height = tilesY;
+    if (this._indicesTexture && this._indicesWidth === width && this._indicesHeight === height) {
+      return;
+    }
+
+    this._indicesTexture?.destroy();
+    this._countTexture?.destroy();
+
+    const indices = new Texture2D(this._engine, width, height, TextureFormat.R8, false, false, TextureUsage.Dynamic);
+    indices.filterMode = TextureFilterMode.Point;
+    indices.wrapModeU = TextureWrapMode.Clamp;
+    indices.wrapModeV = TextureWrapMode.Clamp;
+    indices.name = "LightTileIndices";
+    this._indicesTexture = indices;
+    this._indicesData = new Uint8Array(width * height);
+
+    const counts = new Texture2D(this._engine, tilesX, height, TextureFormat.R8, false, false, TextureUsage.Dynamic);
+    counts.filterMode = TextureFilterMode.Point;
+    counts.wrapModeU = TextureWrapMode.Clamp;
+    counts.wrapModeV = TextureWrapMode.Clamp;
+    counts.name = "LightTileCounts";
+    this._countTexture = counts;
+    this._countData = new Uint8Array(tilesX * height);
+
+    this._indicesWidth = width;
+    this._indicesHeight = height;
   }
 }
