@@ -11,6 +11,7 @@ export interface AgentScriptCheckResult {
   error?: AgentScriptError;
   /** JavaScript to pass to AsyncFunction after a successful check. */
   executableSource?: string;
+  /** Maps emitted JavaScript directly to line and column in the submitted source. */
   executableSourceMap?: string;
 }
 

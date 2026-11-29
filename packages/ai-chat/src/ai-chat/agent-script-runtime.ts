@@ -1,6 +1,6 @@
 import { createAgentEditorFacade } from "./agent-editor-facade";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
-import { analyzeAgentScript, CHECK_WRAPPER_LINES } from "./agent-script-syntax";
+import { analyzeAgentScript } from "./agent-script-syntax";
 import { AgentOutputTooLargeError, AgentValueError, toAgentScriptOutput, toAgentValue } from "./agent-values";
 import type {
   AgentConsoleEntry,
@@ -72,7 +72,7 @@ export class JavaScriptAgentScriptRuntime implements AgentScriptRuntime {
       entries.push(entry);
       this.onLog?.(line, entry);
     });
-    if (!execution.result.ok && call.executableSourceMap) {
+    if (execution.result.ok === false && call.executableSourceMap) {
       const { error } = execution.result;
       const location = error.location;
       if (location && "line" in location) {
@@ -81,8 +81,8 @@ export class JavaScriptAgentScriptRuntime implements AgentScriptRuntime {
           column: location.column - 1
         });
         error.location =
-          original.line !== null && original.line > CHECK_WRAPPER_LINES
-            ? { ...location, line: original.line - CHECK_WRAPPER_LINES, column: original.column + 1 }
+          original.line !== null
+            ? { ...location, line: original.line, column: original.column + 1 }
             : EXECUTE_CODE_LOCATION;
       }
     }

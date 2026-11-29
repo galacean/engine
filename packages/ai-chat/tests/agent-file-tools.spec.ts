@@ -665,6 +665,10 @@ it("emits union narrowing hints for TS2339, destructuring availableProperties, a
     expect(String(tuple2dDiag.hint)).toContain("[number, number]");
     expect(String(tuple2dDiag.hint)).not.toContain("[number, number, number]");
 
+    expect(String(tuple2dDiag.hint)).not.toContain("as const");
+    expect(checker.check("const pt: [number, number] = [1, 2]; api.move2d(pt);", declarations)).toBeUndefined();
+    expect(checker.check("api.move2d([1, 2]);", declarations)).toBeUndefined();
+
     const unionDeclarations = [
       {
         id: "declare/union.d.ts",

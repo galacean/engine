@@ -638,6 +638,19 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     });
   });
 
+  it.each([1, 3])("uses a custom checker's submitted-source map for line %i", async (line) => {
+    const ts = await import("typescript");
+    const source = "\n".repeat(line - 1) + 'const n: number = 1; throw new Error("sample");';
+    const result = await executeAgentEdit(new JavaScriptAgentScriptRuntime(), {
+      ...checkerAdapter,
+      checkAndCompile: async (body) => {
+        const emitted = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2023, sourceMap: true } });
+        return { executableSource: emitted.outputText, executableSourceMap: emitted.sourceMapText };
+      }
+    }, { id: "custom-map", source, signal: new AbortController().signal, timeoutMs: 2000, maxToolCalls: 1, toolBindings: [] }, []);
+    expect(result).toMatchObject({ ok: false, error: { location: { source: "execute.code", line, column: 28 } } });
+  });
+
   it("keeps evolving empty arrays, null-initialized variables and dynamic dictionary indexing valid in TypeScript mode", () => {
     const code = [
       "const results = [];",

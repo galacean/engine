@@ -382,6 +382,7 @@ export type AgentScriptCall = {
   source: string;
   /** JavaScript emitted by the checker, with its optional map to the checked function body. */
   executableSource?: string;
+  /** Maps emitted JavaScript directly to line and column in the submitted source. */
   executableSourceMap?: string;
   toolBindings: readonly AgentScriptToolBinding[];
   signal: AbortSignal;

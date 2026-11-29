@@ -1,3 +1,4 @@
+import { decode, encode } from "@jridgewell/sourcemap-codec";
 import { analyzeAgentScript, CHECK_WRAPPER_LINES } from "./agent-script-syntax";
 import * as ts from "typescript";
 import type { AgentApiDeclarationModule, AgentScriptError, AgentValue } from "./agent-types";
@@ -423,7 +424,21 @@ function emitExecuteBody(program: ts.Program, file: ts.SourceFile): AgentScriptC
   program.emit(
     file,
     (name, text) => {
-      if (name.endsWith(".js.map")) executableSourceMap = text;
+      if (name.endsWith(".js.map")) {
+        // This compiler alone adds a wrapper. Publish a map to the submitted body.
+        const map = JSON.parse(text);
+        const lines = decode(map.mappings);
+        for (const segments of lines) {
+          for (const [i, segment] of segments.entries()) {
+            if (segment.length === 1) continue;
+            if (segment[2] < CHECK_WRAPPER_LINES) segments[i] = [segment[0]];
+            else segment[2] -= CHECK_WRAPPER_LINES;
+          }
+        }
+        map.mappings = encode(lines);
+        map.sources = ["execute.code"];
+        executableSourceMap = JSON.stringify(map);
+      }
       if (name.endsWith(".js")) executableSource = text.replace(/\/\/# sourceMappingURL=[^\r\n]*\s*$/, "");
     },
     undefined,
@@ -701,7 +716,7 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
       : {}),
     ...(isTupleMismatch
       ? {
-          hint: `Array variables widen to ${typeText(actual)}. Pass a fixed-length tuple literal matching ${typeText(nonNullableExpected)} directly inline, add a type annotation (e.g. const v: ${typeText(nonNullableExpected)} = ...), or use \`as const\`.`
+          hint: `Array variables widen to ${typeText(actual)}. Pass a fixed-length tuple literal matching ${typeText(nonNullableExpected)} directly inline or annotate the variable (e.g. const v: ${typeText(nonNullableExpected)} = ...).`
         }
       : literalUnion
         ? {
