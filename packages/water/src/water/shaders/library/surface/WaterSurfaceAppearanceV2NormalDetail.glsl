@@ -50,48 +50,58 @@
 #endif
 
 #if {{DETAIL_LAYER_COUNT}} > 1
-#if {{DETAIL_1_SPACE}} == 0
-        vec2 appearanceLayerCoordinate1 = baseWorldPosition.xz;
-#elif {{DETAIL_1_SPACE}} == 1
-        vec2 appearanceLayerCoordinate1 = input.objectPosition.xz;
-#elif {{DETAIL_1_SPACE}} == 2
-        vec2 appearanceLayerCoordinate1 = {{MESH_UV_COORDINATE}};
+#if {{USE_DETAIL_1_DISTANCE_FADE}}
+#ifdef CAMERA_ORTHOGRAPHIC
+        float appearanceLayer1DistanceWeight = 1.0;
 #else
-        vec2 appearanceLayerCoordinate1 = {{FLOW_ADVECTED_COORDINATE}};
+        float appearanceLayer1DistanceWeight = {{DETAIL_1_DISTANCE_WEIGHT}};
 #endif
-        vec2 appearanceLayerScaled1 = appearanceLayerCoordinate1 * {{DETAIL_1_TRANSFORM}}.xy;
-        vec2 appearanceLayerUv1 = vec2(
-          appearanceLayerScaled1.x * {{DETAIL_1_ROTATION}}.x - appearanceLayerScaled1.y * {{DETAIL_1_ROTATION}}.y,
-          appearanceLayerScaled1.x * {{DETAIL_1_ROTATION}}.y + appearanceLayerScaled1.y * {{DETAIL_1_ROTATION}}.x
-        ) + {{DETAIL_1_OFFSET}};
-        vec3 appearanceLayerNormal1 = vec3(0.0, 0.0, 1.0);
+        if ({{DETAIL_1_ENABLED}} > 0.5 && appearanceLayer1DistanceWeight > 0.001) {
+          float appearanceLayer1EffectiveStrength = {{DETAIL_1_STRENGTH}} * appearanceLayer1DistanceWeight;
+#else
         if ({{DETAIL_1_ENABLED}} > 0.5) {
-#if {{DETAIL_1_STRENGTH_MODE}} == 0
-        appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormal(
-          texture2D({{DETAIL_1_SAMPLER}}, appearanceLayerUv1),
-          {{DETAIL_1_STRENGTH}},
-          {{DETAIL_1_FLIP_GREEN}}
-        );
-#else
-        appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormalPreserveSourceZ(
-          texture2D({{DETAIL_1_SAMPLER}}, appearanceLayerUv1),
-          {{DETAIL_1_STRENGTH}},
-          {{DETAIL_1_FLIP_GREEN}}
-        );
+          float appearanceLayer1EffectiveStrength = {{DETAIL_1_STRENGTH}};
 #endif
-        }
+#if {{DETAIL_1_SPACE}} == 0
+          vec2 appearanceLayerCoordinate1 = baseWorldPosition.xz;
+#elif {{DETAIL_1_SPACE}} == 1
+          vec2 appearanceLayerCoordinate1 = input.objectPosition.xz;
+#elif {{DETAIL_1_SPACE}} == 2
+          vec2 appearanceLayerCoordinate1 = {{MESH_UV_COORDINATE}};
+#else
+          vec2 appearanceLayerCoordinate1 = {{FLOW_ADVECTED_COORDINATE}};
+#endif
+          vec2 appearanceLayerScaled1 = appearanceLayerCoordinate1 * {{DETAIL_1_TRANSFORM}}.xy;
+          vec2 appearanceLayerUv1 = vec2(
+            appearanceLayerScaled1.x * {{DETAIL_1_ROTATION}}.x - appearanceLayerScaled1.y * {{DETAIL_1_ROTATION}}.y,
+            appearanceLayerScaled1.x * {{DETAIL_1_ROTATION}}.y + appearanceLayerScaled1.y * {{DETAIL_1_ROTATION}}.x
+          ) + {{DETAIL_1_OFFSET}};
+#if {{DETAIL_1_STRENGTH_MODE}} == 0
+          vec3 appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormal(
+            texture2D({{DETAIL_1_SAMPLER}}, appearanceLayerUv1),
+            appearanceLayer1EffectiveStrength,
+            {{DETAIL_1_FLIP_GREEN}}
+          );
+#else
+          vec3 appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormalPreserveSourceZ(
+            texture2D({{DETAIL_1_SAMPLER}}, appearanceLayerUv1),
+            appearanceLayer1EffectiveStrength,
+            {{DETAIL_1_FLIP_GREEN}}
+          );
+#endif
 #if {{DETAIL_1_SPACE}} == 3
-        appearanceLayerNormal1 = mix(vec3(0.0, 0.0, 1.0), appearanceLayerNormal1, {{FLOW_ADVECTED_WEIGHT}});
+          appearanceLayerNormal1 = mix(vec3(0.0, 0.0, 1.0), appearanceLayerNormal1, {{FLOW_ADVECTED_WEIGHT}});
 #endif
 #if {{DETAIL_1_BLEND_MODE}} == 0
-        appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormals(appearanceNormalTS, appearanceLayerNormal1);
+          appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormals(appearanceNormalTS, appearanceLayerNormal1);
 #elif {{DETAIL_1_BLEND_MODE}} == 1
-        appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormalsPartialDerivative(appearanceNormalTS, appearanceLayerNormal1);
+          appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormalsPartialDerivative(appearanceNormalTS, appearanceLayerNormal1);
 #elif {{DETAIL_1_BLEND_MODE}} == 2
-        appearanceNormalTS = waterSurfaceAppearanceV2BlendReoriented(appearanceNormalTS, appearanceLayerNormal1);
+          appearanceNormalTS = waterSurfaceAppearanceV2BlendReoriented(appearanceNormalTS, appearanceLayerNormal1);
 #else
-        appearanceNormalTS = waterSurfaceAppearanceV2BlendAddSlope(appearanceNormalTS, appearanceLayerNormal1);
+          appearanceNormalTS = waterSurfaceAppearanceV2BlendAddSlope(appearanceNormalTS, appearanceLayerNormal1);
 #endif
+        }
 #endif
 
         appearanceNormalTS = normalize(mix(vec3(0.0, 0.0, 1.0), appearanceNormalTS, material_AppearanceV2DetailNormalStrength));

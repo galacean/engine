@@ -77,7 +77,23 @@ import { createWaterShaderModule, materializeWaterShaderModuleSource } from "../
 import { withScopedWaterShaderAssemblyRegistry } from "../src/water/runtime/material/WaterShaderLibrary";
 import { LAKE_COMPILED_SURFACE_APPEARANCE_V2 } from "../src/water/presets/lake/index";
 import { WaterSurfaceAppearanceCompiler } from "../src/water/compiler/surface/WaterSurfaceAppearanceCompiler";
-import { WaterBoundaryResponseV2, WaterPatternBoundaryCombineV2, WaterPatternModelV2, WaterPatternResponseV2, WaterSurfaceCompositionV2, WaterSurfaceDepthResponseModelV2, WaterSurfacePrimaryColorClosure, WaterRefractionValidationModeV2, WaterRefractionNormalSourceV2, WaterSurfaceAppearanceSchemaVersion } from "../src/water/authoring/surface/WaterSurfaceAppearanceTypes";
+import {
+  WaterBoundaryResponseV2,
+  WaterPatternBoundaryCombineV2,
+  WaterPatternModelV2,
+  WaterPatternResponseV2,
+  WaterSurfaceCompositionV2,
+  WaterSurfaceDepthResponseModelV2,
+  WaterSurfaceDetailBlend,
+  WaterSurfaceDetailSource,
+  WaterSurfaceDetailSpace,
+  WaterSurfaceNormalConvention,
+  WaterSurfaceNormalStrengthModeV2,
+  WaterSurfacePrimaryColorClosure,
+  WaterRefractionValidationModeV2,
+  WaterRefractionNormalSourceV2,
+  WaterSurfaceAppearanceSchemaVersion
+} from "../src/water/authoring/surface/WaterSurfaceAppearanceTypes";
 import { WaterFieldSemantic } from "../src/water/authoring/surface/WaterSurfaceFieldTypes";
 import { WaterQualityTier } from "../src/water/authoring/wave/enums/WaterQualityTier";
 import { WaterSurfaceDepthSource } from "../src/water/authoring/surface/enums/WaterSurfaceDepthSource";
@@ -810,13 +826,33 @@ describe("Water P0 + P1 performance optimizations", () => {
       expect(source, `${label}: rain ripple fast gate`).toContain("if (rainRate > 0.0001)");
       expect(source, `${label}: secondary rain ripple gate`).toContain("if (rainRippleSecondaryAmount > 0.0)");
       const forwardVert = source.slice(source.indexOf("Varyings vert("), source.indexOf("void frag(Varyings input)"));
+      const forwardFrag = source.slice(source.indexOf("void frag(Varyings input)"), source.indexOf('Pass "SSRReceiver"'));
       expect(forwardVert, `${label}: wave-0 Forward omits VS localMap fetch`).not.toContain(
         "texture2D(material_LocalMapTexture"
       );
+      expect(forwardFrag, `${label}: caches connectionFacts once`).toContain("vec4 connectionFacts = waterConnectionFacts(");
+      expect((forwardFrag.match(/waterConnectionFacts\(/g) ?? []).length, `${label}: single waterConnectionFacts call`).toBe(1);
+      expect((forwardFrag.match(/waterConnectionShore\(/g) ?? []).length, `${label}: single wave-0 waterConnectionShore call`).toBe(1);
+      expect(forwardFrag, `${label}: omits dead surfaceNormalDepth reconstruction`).not.toContain("waterSurfaceReconstructOpaquePositionWS(");
+      expect(forwardFrag, `${label}: omits dead view-space normal delta`).not.toContain("baseNormalVS");
+      expect(forwardFrag, `${label}: omits dead fragmentShoreDamping`).not.toContain("fragmentShoreDamping");
+      expect(forwardFrag, `${label}: omits dead flowDirection`).not.toContain("vec2 flowDirection =");
+      expect(forwardFrag, `${label}: far-distance single-layer detail normal fade`).toContain("appearanceLayer1DistanceWeight");
+      expect(forwardFrag, `${label}: smooth refraction LOD fade`).toContain("refractionLodWeight");
+      expect(forwardFrag, `${label}: connection-aware deep-tint opaque skip`).toContain("refractionEffectiveDepthTint *= connectionFacts.x");
+
       const ssrPart = source.slice(source.indexOf('Pass "SSRReceiver"'));
       expect(ssrPart, `${label}: wave-0 SSRReceiver omits VS localMap fetch`).not.toContain(
         "texture2D(material_LocalMapTexture, attr.TEXCOORD_0)"
       );
+      expect((ssrPart.match(/WATER_SURFACE_NORMAL_FUNCTIONS_INCLUDED/g) ?? []).length, `${label}: single SSR normal helper block`).toBe(2);
+      const ssrVaryMatch = ssrPart.match(/struct Varyings \{([\s\S]*?)\};/);
+      expect(ssrVaryMatch, `${label}: SSRReceiver Varyings`).toBeTruthy();
+      const ssrFrag = ssrPart.slice(ssrPart.indexOf("frag(Varyings input)"));
+      const ssrUnused = [...ssrVaryMatch![1].matchAll(/(?:float|vec[234])\s+(\w+)\s*;/g)]
+        .map((m) => m[1])
+        .filter((field) => !new RegExp(`\\binput\\.${field}\\b`).test(ssrFrag));
+      expect(ssrUnused, `${label}: zero unused SSRReceiver Varyings`).toEqual([]);
     }
 
     for (const [label, source] of [
@@ -1163,6 +1199,85 @@ describe("Water P0 + P1 performance optimizations", () => {
         } finally {
           shader.destroy();
         }
+      }
+
+      // GPU-compile non-default Heightfield feature paths (waves > 0, ObjectXz/FlowAdvected, SurfaceNormalDepth, ViewSpaceDelta, FullSceneDepth, AlphaBlend).
+      const customSpaceAppearance = compileAppearance({
+        schemaVersion: WaterSurfaceAppearanceSchemaVersion.V2,
+        id: "test-custom-hf-spaces",
+        primaryColorClosure: WaterSurfacePrimaryColorClosure.LitSceneColorDepthRamp,
+        detailLayers: [
+          {
+            id: "obj-layer",
+            source: WaterSurfaceDetailSource.NormalTexture,
+            textureAssetId: "test-normal",
+            textureContentHash: "0".repeat(64),
+            space: WaterSurfaceDetailSpace.ObjectXz,
+            scale: [0.1, 0.1],
+            velocity: [0.01, 0.01],
+            rotationDegrees: 0,
+            strength: 0.25,
+            normalConvention: WaterSurfaceNormalConvention.OpenGl,
+            strengthMode: WaterSurfaceNormalStrengthModeV2.PreserveSourceZ,
+            blend: WaterSurfaceDetailBlend.PartialDerivative
+          },
+          {
+            id: "flow-layer",
+            source: WaterSurfaceDetailSource.NormalTexture,
+            textureAssetId: "test-normal",
+            textureContentHash: "0".repeat(64),
+            space: WaterSurfaceDetailSpace.FlowAdvected,
+            scale: [0.1, 0.1],
+            velocity: [0.02, 0.02],
+            rotationDegrees: 0,
+            strength: 0.25,
+            normalConvention: WaterSurfaceNormalConvention.OpenGl,
+            strengthMode: WaterSurfaceNormalStrengthModeV2.PreserveSourceZ,
+            blend: WaterSurfaceDetailBlend.PartialDerivative
+          }
+        ],
+        depthResponse: {
+          model: WaterSurfaceDepthResponseModelV2.PowerRamp,
+          field: WaterFieldSemantic.SurfaceNormalDepth,
+          distanceMeters: 4,
+          exponent: 1,
+          color: [0.05, 0.25, 0.35, 1]
+        },
+        boundaryEffects: [],
+        refraction: {
+          enabled: true,
+          uvScale: 0.1,
+          normalSource: WaterRefractionNormalSourceV2.ViewSpaceDelta,
+          validation: WaterRefractionValidationModeV2.FullSceneDepth
+        },
+        composition: WaterSurfaceCompositionV2.AlphaBlend
+      });
+      const customSpaceSource = withScopedWaterShaderAssemblyRegistry(() =>
+        materializeWaterShaderModuleSource(
+          createWaterShaderModule(
+            "Test/HeightfieldCustomSpacesWaves",
+            createHeightfieldWaterShaderSource(
+              WaterQualityTier.High,
+              2,
+              customSpaceAppearance,
+              WaterSurfaceDepthSource.HybridOptionalSceneDepth
+            ),
+            {} as any,
+            []
+          )
+        )
+      );
+      expect(customSpaceSource).toContain("vec3 objectPosition;");
+      expect(customSpaceSource).toContain("vec3 baseNormalWS;");
+      expect(customSpaceSource).toContain("float waveOffset;");
+      expect(customSpaceSource).toContain("waterSurfaceReconstructOpaquePositionWS(");
+      expect(customSpaceSource).toContain("vec3 baseNormalVS =");
+      expect(customSpaceSource).toContain("vec2 flowDirection =");
+      const customSpaceShader = Shader.create(customSpaceSource)!;
+      try {
+        expect(customSpaceShader.compileVariant(engine, ["MATERIAL_WATER_CONNECTIONS"])).toBe(true);
+      } finally {
+        customSpaceShader.destroy();
       }
 
       // Clock update reuses state without mutating/allocating on repeated frames.
@@ -1647,6 +1762,21 @@ describe("Water P0 + P1 performance optimizations", () => {
           "RENDERER_WORLD_PICK"
         ])
       );
+      const lakeConnectedSsrOrtho = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "SCENE_SURFACE_CLIMATE_DRY",
+          ["SCENE_DIRECT_LIGHT_COUNT", "1"],
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW",
+          "MATERIAL_WATER_CONNECTIONS",
+          "CAMERA_ENABLE_SSR",
+          "CAMERA_ORTHOGRAPHIC"
+        ])
+      );
+      const lakeSsrConnected = lakeSsrPass._getShaderProgram(
+        engine,
+        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "MATERIAL_WATER_CONNECTIONS"])
+      );
       const riverSteady = riverForwardPass._getShaderProgram(engine, makeMacros([]));
       const riverCloudShadow = riverForwardPass._getShaderProgram(
         engine,
@@ -1676,6 +1806,8 @@ describe("Water P0 + P1 performance optimizations", () => {
       expect(lakeSsrReceiverDry.isValid).toBe(true);
       expect(lakeCloudShadow.isValid).toBe(true);
       expect(lakeCloudShadowPick.isValid).toBe(true);
+      expect(lakeConnectedSsrOrtho.isValid).toBe(true);
+      expect(lakeSsrConnected.isValid).toBe(true);
       expect(riverSteady.isValid).toBe(true);
       expect(riverCloudShadow.isValid).toBe(true);
       expect(riverCloudShadowPick.isValid).toBe(true);

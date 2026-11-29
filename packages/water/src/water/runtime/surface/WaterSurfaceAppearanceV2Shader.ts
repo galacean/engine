@@ -220,6 +220,7 @@ export function createWaterSurfaceAppearanceV2NormalStatements(
     flowAdvected?: string;
     flowAdvectedWeight?: string;
     meshUv?: string;
+    detail1DistanceWeight?: string;
     boundedTime?: boolean;
     maxDetailLayers?: number;
   }> = {}
@@ -231,6 +232,8 @@ export function createWaterSurfaceAppearanceV2NormalStatements(
   return renderWaterShaderTemplate(waterSurfaceAppearanceV2NormalDetailShaderTemplate, {
     DETAIL_LAYER_COUNT: detailLayerCount,
     MESH_UV_COORDINATE: coordinates.meshUv ?? "input.meshUv",
+    USE_DETAIL_1_DISTANCE_FADE: coordinates.detail1DistanceWeight ? 1 : 0,
+    DETAIL_1_DISTANCE_WEIGHT: coordinates.detail1DistanceWeight ?? "1.0",
     // Geometry may supply a continuous transported domain (e.g. River travel
     // time). HF local FlowAdvected remains unresolved S2: it still uses
     // surfaceTime mod4096, including its authored velocity.

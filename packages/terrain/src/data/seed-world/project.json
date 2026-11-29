@@ -232,7 +232,7 @@
     },
     {
       "virtualPath": "Shader/Water/lake-heightfield-high-hybrid-v2.shaderc",
-      "path": "public/Shader/Water/lake-heightfield-high-hybrid-v2.47a151e1df8613a9a7fffb1b66873ea1fd1eff6053dc17fac38d7ef86e847dd7.shaderc",
+      "path": "public/Shader/Water/lake-heightfield-high-hybrid-v2.c3c7418899c9b6a5242f5ae4a1a28c539b19f454ff8c7aab5b3674a816760301.shaderc",
       "type": "Shader",
       "dependencies": []
     },
@@ -250,7 +250,7 @@
     },
     {
       "virtualPath": "Shader/Water/WaterAotManifest.json",
-      "path": "public/Shader/Water/WaterAotManifest.bc82da4b96796ff63758108c1adfffa683a32bc32411de9dcfb8ab8b6658da23.json",
+      "path": "public/Shader/Water/WaterAotManifest.aa4d543770ab05197acb4e3569311f3da771b5399f604e3d8943de703cc911cb.json",
       "type": "JSON",
       "dependencies": [
         "Shader/Water/lake-heightfield-high-hybrid-v2.shaderc",

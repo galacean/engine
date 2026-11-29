@@ -68,10 +68,14 @@
         vec3 objectPosition;
 #endif
         vec3 macroNormalWS;
+#if {{SSR_WAVE_COUNT}} > 0
         vec3 baseNormalWS;
+#endif
         vec3 tangentWS;
         vec2 atlasUv;
+#if {{SSR_WAVE_COUNT}} > 0
         float waveOffset;
+#endif
       };
       struct HeightfieldSSRReceiverOutput {
         layout(location = 0) vec4 normalRoughness;
@@ -81,8 +85,7 @@
 {{VALUE_007_HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS}}
 
 {{VALUE_008_HEIGHTFIELD_WATER_RAIN_RIPPLE_SHADER_FUNCTIONS}}
-{{VALUE_009_CREATEWATERSURFACEAPPEARANCESHADERFUNCTIONS}}
-{{VALUE_010_CREATEWATERSURFACEAPPEARANCEV2SHADERFUNCTIONS_APPEARANCE}}
+{{SURFACE_NORMAL_FUNCTIONS}}
 {{HEIGHTFIELD_GEOMETRY_FUNCTIONS}}
 
       Varyings vert(Attributes attr) {
@@ -90,13 +93,13 @@
         vec4 baseWorldPosition = renderer_ModelMat * attr.POSITION;
         vec3 computedBaseNormalWS = normalize(mat3(renderer_ModelMat) * attr.NORMAL);
         vec3 computedBaseTangentWS = normalize(mat3(renderer_ModelMat) * attr.TANGENT.xyz);
+#if {{SSR_WAVE_COUNT}} > 0
         vec3 computedBaseBitangentWS = normalize(
           cross(computedBaseNormalWS, computedBaseTangentWS) * attr.TANGENT.w
         );
         float waveOffset = 0.0;
         float tangentSlope = 0.0;
         float bitangentSlope = 0.0;
-#if {{SSR_WAVE_COUNT}} > 0
         vec4 localMap = texture2D(material_LocalMapTexture, attr.TEXCOORD_0);
         vec2 flowXZ = (localMap.rg * 2.0 - 1.0) * material_LocalMapDecode.x;
         float signedDistance = (localMap.a * 2.0 - 1.0) * material_LocalMapDecode.z;
@@ -117,7 +120,6 @@
         );
 {{VALUE_029_WAVEAPPLYSTATEMENTS_WAVECOUNT}}
         waveOffset *= waterConnectionFacts(baseWorldPosition.xz).x;
-#endif
         vec3 computedMacroNormalWS = normalize(
           computedBaseNormalWS
             - computedBaseTangentWS * tangentSlope
@@ -126,19 +128,29 @@
         vec4 localPosition = attr.POSITION + vec4(attr.NORMAL * waveOffset, 0.0);
         gl_Position = renderer_MVPMat * localPosition;
         varyings.worldPosition = baseWorldPosition.xyz + computedBaseNormalWS * waveOffset;
+#else
+        vec3 computedMacroNormalWS = computedBaseNormalWS;
+        gl_Position = renderer_MVPMat * attr.POSITION;
+        varyings.worldPosition = baseWorldPosition.xyz;
+#endif
 #if {{USE_OBJECT_POSITION}}
         varyings.objectPosition = attr.POSITION.xyz;
 #endif
         varyings.macroNormalWS = computedMacroNormalWS;
+#if {{SSR_WAVE_COUNT}} > 0
         varyings.baseNormalWS = computedBaseNormalWS;
+#endif
         varyings.tangentWS = computedBaseTangentWS;
         varyings.atlasUv = attr.TEXCOORD_0;
+#if {{SSR_WAVE_COUNT}} > 0
         varyings.waveOffset = waveOffset;
+#endif
         return varyings;
       }
 
       HeightfieldSSRReceiverOutput frag(Varyings input) {
         if (material_ScreenSpaceReflectionIntensity <= 0.0) discard;
+        vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
         vec4 localMap = texture2D(material_LocalMapTexture, input.atlasUv);
         float signedDistance = (localMap.a * 2.0 - 1.0) * material_LocalMapDecode.z;
         signedDistance = waterConnectionShore(input.worldPosition.xz, signedDistance);
@@ -156,7 +168,7 @@
         #else
           float coverageHalfWidth = max(0.08, material_LocalMapDecode.z * (2.0 / 255.0));
         #endif
-        if (waterConnectionFacts(input.worldPosition.xz).w < 0.5) discard;
+        if (connectionFacts.w < 0.5) discard;
         if (smoothstep(-coverageHalfWidth, coverageHalfWidth, signedDistance) <= 0.001) discard;
 #ifdef MATERIAL_WATER_PRESENTATION_REVEAL
         float presentationBand = max(material_PresentationRevealBand, 0.0001);
@@ -183,6 +195,7 @@
         );
         if (presentationVisibility <= 0.001) discard;
 #endif
+#if {{USE_FLOW_ADVECTED_DETAIL}}
         float elapsedTime = surfaceTime();
         vec2 flowXZ = (localMap.rg * 2.0 - 1.0) * material_LocalMapDecode.x;
         float flowSpeed = length(flowXZ);
@@ -203,7 +216,12 @@
           ),
           stillWaterDirection
         );
+#endif
+#if {{SSR_WAVE_COUNT}} > 0
         vec3 baseWorldPosition = input.worldPosition - input.baseNormalWS * input.waveOffset;
+#else
+        vec3 baseWorldPosition = input.worldPosition;
+#endif
 {{SURFACE_NORMAL_STATEMENTS}}
         if (rainRippleSurfaceRoughness >= camera_SSRParams.y) discard;
         vec3 viewDirection = safeNormalize3(camera_Position - input.worldPosition, vec3(0.0, 1.0, 0.0));

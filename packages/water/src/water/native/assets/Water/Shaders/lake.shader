@@ -391,11 +391,9 @@ material_Water_renderState_blendMode("material_Water_renderState_blendMode", Enu
       };
       struct Varyings {
         vec3 worldPosition;
-        vec3 baseNormalWS;
         vec3 macroNormalWS;
         vec3 tangentWS;
         vec2 atlasUv;
-        float waveOffset;
         float surfaceEyeDepth;
 #if defined(SCENE_VOLUMETRIC_CLOUD_SHADOW) && !defined(RENDERER_WORLD_PICK)
         float cloudShadow;
@@ -764,32 +762,9 @@ float waterSurfaceDepthSampleValidity(float rawDepth, float sceneEyeDepth, float
     * (1.0 - step(0.999999, rawDepth));
 }
 
-vec3 waterSurfaceReconstructOpaquePositionWS(
-  vec3 surfacePositionWS,
-  vec3 cameraPositionWS,
-  mat4 cameraViewInverse,
-  float surfaceEyeDepth,
-  float sceneEyeDepth,
-  float orthographicProjection
-) {
-  float safeSurfaceEyeDepth = max(surfaceEyeDepth, 0.000001);
-  vec3 perspectivePosition = cameraPositionWS
-    + (surfacePositionWS - cameraPositionWS) * (sceneEyeDepth / safeSurfaceEyeDepth);
-  vec3 cameraForwardWS = normalize((cameraViewInverse * vec4(0.0, 0.0, -1.0, 0.0)).xyz);
-  vec3 orthographicPosition = surfacePositionWS
-    + cameraForwardWS * max(sceneEyeDepth - surfaceEyeDepth, 0.0);
-  return mix(perspectivePosition, orthographicPosition, clamp(orthographicProjection, 0.0, 1.0));
-}
 
 // Surface-normal depth uses the normalized physical macro normal; scrolling
 // detail normals never affect the appearance depth field.
-float waterSurfaceNormalDepth(
-  vec3 surfacePositionWS,
-  vec3 opaquePositionWS,
-  vec3 macroNormalWS
-) {
-  return abs(dot(surfacePositionWS - opaquePositionWS, normalize(macroNormalWS)));
-}
 
 float waterSurfaceDerivedSceneRayDepth(
   float verticalDepth,
@@ -1554,17 +1529,7 @@ float waterConnectionShore(vec2 p, float original) {
 #endif
   return result;
 }
-vec3 waterConnectionNormal(vec2 p, vec3 normal) {
-  return normalize(mix(vec3(0.0, 1.0, 0.0), normal, waterConnectionFacts(p).x));
-}
 #endif
-      vec3 waterWindVelocity() {
-        return mix(
-          scene_WindVelocity,
-          material_WindVelocity,
-          clamp(material_WindVelocityOverride, 0.0, 1.0)
-        );
-      }
 
       float surfaceTime() {
         float selected = material_SurfaceTimeOverride >= 0.0
@@ -1573,10 +1538,6 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         return mod(max(selected, 0.0), 4096.0);
       }
 
-      vec2 safeNormalize2(vec2 value, vec2 fallbackValue) {
-        float lengthSquared = dot(value, value);
-        return lengthSquared > 0.000001 ? value * inversesqrt(lengthSquared) : fallbackValue;
-      }
 
       vec3 safeNormalize3(vec3 value, vec3 fallbackValue) {
         float lengthSquared = dot(value, value);
@@ -1592,28 +1553,15 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         vec4 baseWorldPosition = renderer_ModelMat * attr.POSITION;
         vec3 computedBaseNormalWS = normalize(mat3(renderer_ModelMat) * attr.NORMAL);
         vec3 computedBaseTangentWS = normalize(mat3(renderer_ModelMat) * attr.TANGENT.xyz);
-        vec3 computedBaseBitangentWS = normalize(
-          cross(computedBaseNormalWS, computedBaseTangentWS) * attr.TANGENT.w
-        );
         vec2 computedAtlasUv = attr.TEXCOORD_0;
-        float waveOffset = 0.0;
-        float tangentSlope = 0.0;
-        float bitangentSlope = 0.0;
-        vec3 computedMacroNormalWS = normalize(
-          computedBaseNormalWS
-            - computedBaseTangentWS * tangentSlope
-            - computedBaseBitangentWS * bitangentSlope
-        );
-        vec3 displacedWorldPosition = baseWorldPosition.xyz + computedBaseNormalWS * waveOffset;
-        vec4 localPosition = attr.POSITION + vec4(attr.NORMAL * waveOffset, 0.0);
-        vec4 computedClipPosition = renderer_MVPMat * localPosition;
+        vec3 computedMacroNormalWS = computedBaseNormalWS;
+        vec3 displacedWorldPosition = baseWorldPosition.xyz;
+        vec4 computedClipPosition = renderer_MVPMat * attr.POSITION;
         gl_Position = computedClipPosition;
         output.worldPosition = displacedWorldPosition;
-        output.baseNormalWS = computedBaseNormalWS;
         output.macroNormalWS = computedMacroNormalWS;
         output.tangentWS = computedBaseTangentWS;
         output.atlasUv = computedAtlasUv;
-        output.waveOffset = waveOffset;
         output.surfaceEyeDepth = -(camera_ViewMat * vec4(displacedWorldPosition, 1.0)).z;
 #if defined(SCENE_VOLUMETRIC_CLOUD_SHADOW) && !defined(RENDERER_WORLD_PICK)
         output.cloudShadow = sampleVolumetricCloudShadow(displacedWorldPosition);
@@ -1623,7 +1571,8 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
       }
 
       void frag(Varyings input) {
-        if (waterConnectionFacts(input.worldPosition.xz).w < 0.5) discard;
+        vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
+        if (connectionFacts.w < 0.5) discard;
 
         vec4 localMap = texture2D(material_LocalMapTexture, input.atlasUv);
         vec2 flowXZ = (localMap.rg * 2.0 - 1.0) * material_LocalMapDecode.x;
@@ -1657,9 +1606,15 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         float coverage = smoothstep(-coverageHalfWidth, coverageHalfWidth, signedDistance);
         bool precomposedReplace = material_CompositionMode > 0.5;
         if (precomposedReplace && coverage <= 0.001) discard;
-        float elapsedTime = surfaceTime();
-        vec3 fieldViewDirection = safeNormalize3(camera_Position - input.worldPosition, input.macroNormalWS);
-        float sceneRayEyeScale = input.surfaceEyeDepth / max(length(camera_Position - input.worldPosition), 0.001);
+        vec3 baseNormalWS = input.macroNormalWS;
+        float waveOffset = 0.0;
+        vec3 baseWorldPosition = input.worldPosition;
+        vec3 cameraToSurfaceDelta = camera_Position - input.worldPosition;
+        float cameraDistance = length(cameraToSurfaceDelta);
+        vec3 fieldViewDirection = cameraDistance > 0.001
+          ? cameraToSurfaceDelta / cameraDistance
+          : input.macroNormalWS;
+        float sceneRayEyeScale = input.surfaceEyeDepth / max(cameraDistance, 0.001);
         float orthographicProjection = 0.0;
 #ifdef CAMERA_ORTHOGRAPHIC
         fieldViewDirection = safeNormalize3((camera_ViewInvMat * vec4(0.0, 0.0, -1.0, 0.0)).xyz, input.macroNormalWS);
@@ -1674,30 +1629,11 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         float sceneEyeDepth = mix(input.surfaceEyeDepth + fallbackSceneRayDepth * sceneRayEyeScale, sceneEyeDepthSample, centeredSceneDepthAvailable);
         float sceneDepthDelta = max(sceneEyeDepth - input.surfaceEyeDepth, 0.0);
         float sceneRayDepth = sceneDepthDelta / max(sceneRayEyeScale, 0.001);
-        vec3 opaquePositionWS = waterSurfaceReconstructOpaquePositionWS(input.worldPosition, camera_Position, camera_ViewInvMat, input.surfaceEyeDepth, sceneEyeDepth, orthographicProjection);
-        float exactSurfaceNormalDepth = waterSurfaceNormalDepth(input.worldPosition, opaquePositionWS, input.macroNormalWS);
-        float surfaceNormalDepth = mix(authoredDepth, exactSurfaceNormalDepth, centeredSceneDepthAvailable);
         float sampledOpticalDepth = sceneRayDepth;
         float opticalDepth = min(sampledOpticalDepth, authoredDepth);
         float centeredDepthBehind = centeredSceneDepthAvailable * step(0.000001, sceneDepthDelta);
 
         opticalDepth = min(opticalDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
-        float flowSpeed = length(flowXZ);
-        float flowWeight = smoothstep(
-          0.055,
-          0.756,
-          flowSpeed
-        );
-        float sceneWindSpeed = length(waterWindVelocity().xz);
-        vec2 stillWaterDirection = sceneWindSpeed > 0.0001
-          ? waterWindVelocity().xz / sceneWindSpeed
-          : vec2(-0.36, -0.9329523);
-        vec2 flowDirection = safeNormalize2(
-          mix(stillWaterDirection, safeNormalize2(flowXZ, stillWaterDirection), flowWeight * 0.88),
-          stillWaterDirection
-        );
-        vec3 baseWorldPosition = input.worldPosition - input.baseNormalWS * input.waveOffset;
-        signedDistance = waterConnectionShore(baseWorldPosition.xz, signedDistance);
         float heightfieldObstacleContact = opticalDepth;
 #ifndef WATER_SURFACE_GEOMETRY_BRIDGE_INCLUDED
 #define WATER_SURFACE_GEOMETRY_BRIDGE_INCLUDED
@@ -1712,7 +1648,7 @@ float waterSurface_coverage = coverage;
 float waterSurface_verticalDepth = authoredDepth;
 float waterSurface_horizontalShoreDistance = signedDistance;
 float waterSurface_obstacleContact = heightfieldObstacleContact;
-float waterSurface_waveCrest = max(input.waveOffset, 0.0);
+float waterSurface_waveCrest = max(waveOffset, 0.0);
 
 #endif
 
@@ -1737,21 +1673,26 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
         }
         appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormalsPartialDerivative(appearanceNormalTS, appearanceLayerNormal0);
 
-        vec2 appearanceLayerCoordinate1 = baseWorldPosition.xz;
-        vec2 appearanceLayerScaled1 = appearanceLayerCoordinate1 * material_AppearanceV2Detail1Transform.xy;
-        vec2 appearanceLayerUv1 = vec2(
-          appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.x - appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.y,
-          appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.y + appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.x
-        ) + material_AppearanceV2Detail1Transform.zw;
-        vec3 appearanceLayerNormal1 = vec3(0.0, 0.0, 1.0);
-        if (material_AppearanceV2Detail1Enabled > 0.5) {
-        appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormalPreserveSourceZ(
-          texture2D(material_AppearanceV2Detail1Texture, appearanceLayerUv1),
-          material_AppearanceV2Detail1Strength,
-          0.0
-        );
+#ifdef CAMERA_ORTHOGRAPHIC
+        float appearanceLayer1DistanceWeight = 1.0;
+#else
+        float appearanceLayer1DistanceWeight = 1.0 - smoothstep(45.0, 85.0, cameraDistance);
+#endif
+        if (material_AppearanceV2Detail1Enabled > 0.5 && appearanceLayer1DistanceWeight > 0.001) {
+          float appearanceLayer1EffectiveStrength = material_AppearanceV2Detail1Strength * appearanceLayer1DistanceWeight;
+          vec2 appearanceLayerCoordinate1 = baseWorldPosition.xz;
+          vec2 appearanceLayerScaled1 = appearanceLayerCoordinate1 * material_AppearanceV2Detail1Transform.xy;
+          vec2 appearanceLayerUv1 = vec2(
+            appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.x - appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.y,
+            appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.y + appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.x
+          ) + material_AppearanceV2Detail1Transform.zw;
+          vec3 appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormalPreserveSourceZ(
+            texture2D(material_AppearanceV2Detail1Texture, appearanceLayerUv1),
+            appearanceLayer1EffectiveStrength,
+            0.0
+          );
+          appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormalsPartialDerivative(appearanceNormalTS, appearanceLayerNormal1);
         }
-        appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormalsPartialDerivative(appearanceNormalTS, appearanceLayerNormal1);
 
         appearanceNormalTS = normalize(mix(vec3(0.0, 0.0, 1.0), appearanceNormalTS, material_AppearanceV2DetailNormalStrength));
         vec3 appearanceTangentWS = safeNormalize3(
@@ -1778,7 +1719,9 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
         );
 #endif
 
-        surfaceNormalWS = waterConnectionNormal(input.worldPosition.xz, surfaceNormalWS);
+#ifdef MATERIAL_WATER_CONNECTIONS
+        surfaceNormalWS = normalize(mix(vec3(0.0, 1.0, 0.0), surfaceNormalWS, connectionFacts.x));
+#endif
 #ifndef WATER_HEIGHTFIELD_RAIN_RIPPLE_LAYERED_STATEMENTS_INCLUDED
 #define WATER_HEIGHTFIELD_RAIN_RIPPLE_LAYERED_STATEMENTS_INCLUDED
 
@@ -1881,16 +1824,18 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
 #endif
 
 
-        vec3 viewDirection = safeNormalize3(camera_Position - input.worldPosition, input.baseNormalWS);
+        vec3 viewDirection = cameraDistance > 0.001
+          ? cameraToSurfaceDelta / cameraDistance
+          : baseNormalWS;
         float normalFacing = step(0.0, dot(surfaceNormalWS, viewDirection)) * 2.0 - 1.0;
         surfaceNormalWS *= normalFacing;
         float normalDotView = saturate(dot(surfaceNormalWS, viewDirection));
         // Water-owned normal depth projects to ray distance. Eye-Z remains a separate artistic field.
         float localBathymetryProjectionDenominator = 1.0;
 #ifdef CAMERA_ORTHOGRAPHIC
-        localBathymetryProjectionDenominator = abs((mat3(camera_ViewMat) * input.baseNormalWS).z);
+        localBathymetryProjectionDenominator = abs((mat3(camera_ViewMat) * baseNormalWS).z);
 #else
-        localBathymetryProjectionDenominator = abs(dot(viewDirection, input.baseNormalWS));
+        localBathymetryProjectionDenominator = abs(dot(viewDirection, baseNormalWS));
 #endif
         float localSceneRayDepth = min(authoredDepth / max(localBathymetryProjectionDenominator, 0.001), 1000000.0);
         float bodyBoundedSceneRayDepth = min(sceneRayDepth, localSceneRayDepth);
@@ -2025,6 +1970,18 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
         vec3 ambientDiffuse = waterSurfaceAppearanceAmbientIrradiance(surfaceNormalWS)
           / WATER_SURFACE_PI;
         vec3 waterDiffuseLighting = max(ambientDiffuse + directDiffuseRadiance, vec3(0.0));
+#ifndef WATER_SURFACE_APPEARANCE_V2_DEPTH_RESPONSE_INCLUDED
+#define WATER_SURFACE_APPEARANCE_V2_DEPTH_RESPONSE_INCLUDED
+        float appearanceDepthTintFactor = waterSurfaceAppearanceDepthTintFactor(
+          authoredDepth,
+          material_AppearanceV2DepthDistance,
+          material_AppearanceV2DepthExponent
+        );
+        vec3 appearanceDepthTintColor = material_AppearanceV2DepthColor.rgb;
+        appearanceDepthTintColor = appearanceDepthTintColor * (1.0 - appearanceBoundaryAlbedoWeight) + appearanceBoundaryAlbedo;
+        appearanceDepthTintFactor = clamp(appearanceDepthTintFactor + appearanceBoundaryAlbedoWeight, 0.0, 1.0);
+#endif
+
         float clarity = saturate(material_Clarity);
         // Authored color is resolved only by the shared V2 Closure below.
         vec3 waterColor = material_ShallowColor.rgb;
@@ -2037,24 +1994,36 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
         float refractionDepthWeight = 0.0;
         float refractionShoreWeight = 0.0;
         float refractionFeatureWeight = step(0.5, material_RefractionEnabled) * 1.0;
-        vec3 baseNormalVS = normalize(mat3(camera_ViewMat) * input.baseNormalWS);
-        vec3 surfaceNormalVS = normalize(mat3(camera_ViewMat) * surfaceNormalWS);
         vec2 refractionNormalDelta = appearanceNormalTS.xy;
         refractionDepthWeight = smoothstep(
           0.04,
           1.15,
           opticalDepth
         );
-        float fragmentShoreDamping = smoothstep(
-          0.0,
-          max(material_ShoreDampingWidth, 0.0001),
-          signedDistance
-        );
         refractionShoreWeight = 1.0;
+        // Smoothly taper refraction UV displacement at far distance, extreme grazing angles, and deep high-tint water
+        // so pixels beyond the visible refraction zone skip the shifted depth fetch and secondary opaque fetch.
+#ifdef CAMERA_ORTHOGRAPHIC
+        float refractionDistanceFade = 1.0;
+#else
+        float refractionDistanceFade = 1.0 - smoothstep(32.0, 64.0, cameraDistance);
+#endif
+        float refractionGrazingFade = smoothstep(0.05, 0.20, normalDotView);
+        float refractionEffectiveDepthTint = appearanceDepthTintFactor * material_AppearanceV2DepthResponseEnabled;
+#ifdef MATERIAL_WATER_CONNECTIONS
+        refractionEffectiveDepthTint *= connectionFacts.x;
+#endif
+        float refractionDepthTintFade = 1.0 - smoothstep(0.75, 0.92, refractionEffectiveDepthTint);
+        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999
+          && material_AppearanceV2BoundaryAlphaEnabled >= 0.9999
+          && appearanceCoastalAlpha >= 0.9999
+          && coverage >= 0.9999;
+        float refractionLodWeight = refractionDistanceFade * refractionGrazingFade * refractionDepthTintFade;
         vec2 displacedScreenUv = screenUv
           + refractionNormalDelta
             * material_AppearanceV2RefractionUvScale
-            * refractionFeatureWeight;
+            * refractionFeatureWeight
+            * refractionLodWeight;
         float refractionScreenInterior = step(0.002, displacedScreenUv.x)
           * step(displacedScreenUv.x, 0.998)
           * step(0.002, displacedScreenUv.y)
@@ -2093,31 +2062,24 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
           (1.0 - refractedSceneDepthAvailable) * localRefractedGeometryBehindSurface
         );
         refractionUvDelta = refractedScreenUv - screenUv;
-        if (refractionSampleValidity > 0.9999 && refractionFeatureWeight > 0.5) {
+        float refractionUvDeltaSq = dot(refractionUvDelta, refractionUvDelta);
+        if (skipOpaqueColorForFullTint) {
+          centeredOpaqueSampled = true;
+        } else if (refractionSampleValidity > 0.9999 && refractionFeatureWeight > 0.5) {
           displacedOpaqueColor = texture2D(camera_OpaqueTexture, refractedScreenUv).rgb;
           centeredOpaqueColor = displacedOpaqueColor;
-          if (dot(refractionUvDelta, refractionUvDelta) <= 1e-10) {
+          // Reuse displacedOpaqueColor as centeredOpaqueColor when the offset is sub-texel (~<= 1px at 1080p)
+          // to avoid a second camera_OpaqueTexture fetch along shallow shorelines.
+          if (refractionUvDeltaSq <= 1e-6) {
             centeredOpaqueSampled = true;
           }
         } else {
           centeredOpaqueColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
           centeredOpaqueSampled = true;
-          displacedOpaqueColor = refractionSampleValidity > 0.001
+          displacedOpaqueColor = refractionSampleValidity > 0.001 && refractionUvDeltaSq > 1e-10
             ? texture2D(camera_OpaqueTexture, refractedScreenUv).rgb
             : centeredOpaqueColor;
         }
-
-#ifndef WATER_SURFACE_APPEARANCE_V2_DEPTH_RESPONSE_INCLUDED
-#define WATER_SURFACE_APPEARANCE_V2_DEPTH_RESPONSE_INCLUDED
-        float appearanceDepthTintFactor = waterSurfaceAppearanceDepthTintFactor(
-          authoredDepth,
-          material_AppearanceV2DepthDistance,
-          material_AppearanceV2DepthExponent
-        );
-        vec3 appearanceDepthTintColor = material_AppearanceV2DepthColor.rgb;
-        appearanceDepthTintColor = appearanceDepthTintColor * (1.0 - appearanceBoundaryAlbedoWeight) + appearanceBoundaryAlbedo;
-        appearanceDepthTintFactor = clamp(appearanceDepthTintFactor + appearanceBoundaryAlbedoWeight, 0.0, 1.0);
-#endif
 
         vec3 rawAnalyticReflectionSample = vec3(0.0);
         vec3 rawEnvironmentReflectionSample = vec3(0.0);
@@ -2132,7 +2094,7 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
             surfaceNormalWS,
             rainRippleSurfaceRoughness
           );
-          float connectionSsrValidity = clamp(waterConnectionFacts(input.worldPosition.xz).y, 0.0, 1.0);
+          float connectionSsrValidity = clamp(connectionFacts.y, 0.0, 1.0);
           rawSsrReflectionValidity = connectionSsrValidity * ssrRaw.a;
           rawSsrReflectionPremultipliedSample = ssrRaw.rgb * connectionSsrValidity;
           float ssrCompositeScale = clamp(material_WaterScreenSpaceReflectionCompositeIntensity, 0.0, 1.0);
@@ -2142,7 +2104,7 @@ float waterSurface_waveCrest = max(input.waveOffset, 0.0);
         if (sampleEnvironmentReflection) {
           vec3 probeDirection = safeNormalize3(
             reflect(-viewDirection, surfaceNormalWS),
-            input.baseNormalWS
+            baseNormalWS
           );
           rawAnalyticReflectionSample = waterSurfaceResolveAnalyticReflectionFallbackV2(
             surfaceNormalWS.y,
@@ -2232,7 +2194,7 @@ closureInput.coastalAlpha = appearanceCoastalAlpha;
         closureInput.compositionSceneColor = centeredOpaqueColor;
         #ifdef MATERIAL_WATER_CONNECTIONS
         // Both sides approach clear, flat water before their authored optical response resumes.
-        float connectionWeight = waterConnectionFacts(input.worldPosition.xz).x;
+        float connectionWeight = connectionFacts.x;
         closureInput.depthFactor *= connectionWeight;
         closureInput.opticalDepth *= connectionWeight;
         closureInput.directSpecularRadiance *= connectionWeight;
@@ -2401,10 +2363,8 @@ closureInput.coastalAlpha = appearanceCoastalAlpha;
       struct Varyings {
         vec3 worldPosition;
         vec3 macroNormalWS;
-        vec3 baseNormalWS;
         vec3 tangentWS;
         vec2 atlasUv;
-        float waveOffset;
       };
       struct HeightfieldSSRReceiverOutput {
         layout(location = 0) vec4 normalRoughness;
@@ -2431,9 +2391,6 @@ closureInput.coastalAlpha = appearanceCoastalAlpha;
 #endif
 
 #endif
-
-#ifndef WATER_SURFACE_APPEARANCE_INCLUDED
-#define WATER_SURFACE_APPEARANCE_INCLUDED
 
 #ifndef WATER_SURFACE_NORMAL_FUNCTIONS_INCLUDED
 #define WATER_SURFACE_NORMAL_FUNCTIONS_INCLUDED
@@ -2473,15 +2430,6 @@ vec3 waterSurfaceAppearanceBlendTangentNormalsPartialDerivative(
   );
 }
 
-
-
-#endif
-
-
-#endif
-
-#ifndef WATER_SURFACE_APPEARANCE_V2_FUNCTIONS_INCLUDED
-#define WATER_SURFACE_APPEARANCE_V2_FUNCTIONS_INCLUDED
 
 
 #endif
@@ -2538,29 +2486,9 @@ float waterConnectionShore(vec2 p, float original) {
 #endif
   return result;
 }
-vec3 waterConnectionNormal(vec2 p, vec3 normal) {
-  return normalize(mix(vec3(0.0, 1.0, 0.0), normal, waterConnectionFacts(p).x));
-}
 #endif
-      vec3 waterWindVelocity() {
-        return mix(
-          scene_WindVelocity,
-          material_WindVelocity,
-          clamp(material_WindVelocityOverride, 0.0, 1.0)
-        );
-      }
 
-      float surfaceTime() {
-        float selected = material_SurfaceTimeOverride >= 0.0
-          ? material_SurfaceTimeOverride
-          : scene_ElapsedTime.x;
-        return mod(max(selected, 0.0), 4096.0);
-      }
 
-      vec2 safeNormalize2(vec2 value, vec2 fallbackValue) {
-        float lengthSquared = dot(value, value);
-        return lengthSquared > 0.000001 ? value * inversesqrt(lengthSquared) : fallbackValue;
-      }
 
       vec3 safeNormalize3(vec3 value, vec3 fallbackValue) {
         float lengthSquared = dot(value, value);
@@ -2576,30 +2504,18 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         vec4 baseWorldPosition = renderer_ModelMat * attr.POSITION;
         vec3 computedBaseNormalWS = normalize(mat3(renderer_ModelMat) * attr.NORMAL);
         vec3 computedBaseTangentWS = normalize(mat3(renderer_ModelMat) * attr.TANGENT.xyz);
-        vec3 computedBaseBitangentWS = normalize(
-          cross(computedBaseNormalWS, computedBaseTangentWS) * attr.TANGENT.w
-        );
-        float waveOffset = 0.0;
-        float tangentSlope = 0.0;
-        float bitangentSlope = 0.0;
-        vec3 computedMacroNormalWS = normalize(
-          computedBaseNormalWS
-            - computedBaseTangentWS * tangentSlope
-            - computedBaseBitangentWS * bitangentSlope
-        );
-        vec4 localPosition = attr.POSITION + vec4(attr.NORMAL * waveOffset, 0.0);
-        gl_Position = renderer_MVPMat * localPosition;
-        varyings.worldPosition = baseWorldPosition.xyz + computedBaseNormalWS * waveOffset;
+        vec3 computedMacroNormalWS = computedBaseNormalWS;
+        gl_Position = renderer_MVPMat * attr.POSITION;
+        varyings.worldPosition = baseWorldPosition.xyz;
         varyings.macroNormalWS = computedMacroNormalWS;
-        varyings.baseNormalWS = computedBaseNormalWS;
         varyings.tangentWS = computedBaseTangentWS;
         varyings.atlasUv = attr.TEXCOORD_0;
-        varyings.waveOffset = waveOffset;
         return varyings;
       }
 
       HeightfieldSSRReceiverOutput frag(Varyings input) {
         if (material_ScreenSpaceReflectionIntensity <= 0.0) discard;
+        vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
         vec4 localMap = texture2D(material_LocalMapTexture, input.atlasUv);
         float signedDistance = (localMap.a * 2.0 - 1.0) * material_LocalMapDecode.z;
         signedDistance = waterConnectionShore(input.worldPosition.xz, signedDistance);
@@ -2617,7 +2533,7 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         #else
           float coverageHalfWidth = max(0.08, material_LocalMapDecode.z * (2.0 / 255.0));
         #endif
-        if (waterConnectionFacts(input.worldPosition.xz).w < 0.5) discard;
+        if (connectionFacts.w < 0.5) discard;
         if (smoothstep(-coverageHalfWidth, coverageHalfWidth, signedDistance) <= 0.001) discard;
 #ifdef MATERIAL_WATER_PRESENTATION_REVEAL
         float presentationBand = max(material_PresentationRevealBand, 0.0001);
@@ -2644,27 +2560,7 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         );
         if (presentationVisibility <= 0.001) discard;
 #endif
-        float elapsedTime = surfaceTime();
-        vec2 flowXZ = (localMap.rg * 2.0 - 1.0) * material_LocalMapDecode.x;
-        float flowSpeed = length(flowXZ);
-        float flowWeight = smoothstep(
-          0.055,
-          0.756,
-          flowSpeed
-        );
-        float sceneWindSpeed = length(waterWindVelocity().xz);
-        vec2 stillWaterDirection = sceneWindSpeed > 0.0001
-          ? waterWindVelocity().xz / sceneWindSpeed
-          : vec2(-0.36, -0.9329523);
-        vec2 flowDirection = safeNormalize2(
-          mix(
-            stillWaterDirection,
-            safeNormalize2(flowXZ, stillWaterDirection),
-            flowWeight * 0.88
-          ),
-          stillWaterDirection
-        );
-        vec3 baseWorldPosition = input.worldPosition - input.baseNormalWS * input.waveOffset;
+        vec3 baseWorldPosition = input.worldPosition;
         vec3 surfaceNormalWS = safeNormalize3(input.macroNormalWS, input.macroNormalWS);
 #ifndef WATER_SURFACE_APPEARANCE_V2_NORMAL_DETAIL_INCLUDED
 #define WATER_SURFACE_APPEARANCE_V2_NORMAL_DETAIL_INCLUDED
@@ -2712,7 +2608,9 @@ vec3 waterConnectionNormal(vec2 p, vec3 normal) {
         );
 #endif
 
-        surfaceNormalWS = waterConnectionNormal(input.worldPosition.xz, surfaceNormalWS);
+#ifdef MATERIAL_WATER_CONNECTIONS
+        surfaceNormalWS = normalize(mix(vec3(0.0, 1.0, 0.0), surfaceNormalWS, connectionFacts.x));
+#endif
 
         // Half-resolution SSRReceiver skips fine rain-ripple micro-normal fetches;
         // apply only the conservative spatial-average storm roughness delta (~25% ripple coverage).

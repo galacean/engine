@@ -78,7 +78,10 @@ import type {
   WaterSurfaceAppearanceBindingReadback,
   WaterSurfaceAppearanceBindingV2
 } from "../surface/WaterSurfaceAppearanceRuntimeTypes";
-import { createWaterSurfaceAppearanceShaderFunctions } from "../surface/WaterSurfaceAppearanceShader";
+import {
+  createWaterSurfaceAppearanceShaderFunctions,
+  createWaterSurfaceNormalShaderFunctions
+} from "../surface/WaterSurfaceAppearanceShader";
 import {
   WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY,
   createWaterSurfaceAppearanceV2AlphaInputAssignments,
@@ -146,7 +149,7 @@ export const HEIGHTFIELD_WATER_SURFACE_GEOMETRY_ADAPTER = createWaterSurfaceGeom
     verticalDepth: createWaterShaderSymbol("float", "authoredDepth"),
     horizontalShoreDistance: createWaterShaderSymbol("float", "signedDistance"),
     obstacleContact: createWaterShaderSymbol("float", "heightfieldObstacleContact"),
-    waveCrest: createWaterShaderSymbol("float", "max(input.waveOffset, 0.0)")
+    waveCrest: createWaterShaderSymbol("float", "max(waveOffset, 0.0)")
   },
   requiredBindings: ["material_LocalMapTexture", "material_LocalMapDecode"]
 });
@@ -271,7 +274,11 @@ function surfaceNormalStatements(
       appearance,
       simplifiedForSsr
         ? { boundedTime: true, maxDetailLayers: 1, meshUv: "input.atlasUv" }
-        : { boundedTime: true, meshUv: "input.atlasUv" }
+        : {
+            boundedTime: true,
+            meshUv: "input.atlasUv",
+            detail1DistanceWeight: "1.0 - smoothstep(45.0, 85.0, cameraDistance)"
+          }
     ),
     CONNECTION_BEFORE_RAIN: Number(connectionBeforeRain),
     RAIN_NORMAL_STATEMENTS: simplifiedForSsr
@@ -310,13 +317,15 @@ function heightfieldOpticalDepthStatements(
   stage: 0 | 1,
   useSceneDepth: boolean,
   useLocalBathymetry: boolean,
-  declareLocalBathymetryScreenUv: boolean
+  declareLocalBathymetryScreenUv: boolean,
+  useSurfaceNormalDepth: boolean
 ): string {
   return renderWaterShaderTemplate(heightfieldOpticalDepthTemplate, {
     OPTICAL_DEPTH_STAGE: stage,
     DECLARE_LOCAL_BATHYMETRY_SCREEN_UV: declareLocalBathymetryScreenUv ? 1 : 0,
     USE_LOCAL_BATHYMETRY: useLocalBathymetry ? 1 : 0,
-    USE_SCENE_DEPTH: useSceneDepth ? 1 : 0
+    USE_SCENE_DEPTH: useSceneDepth ? 1 : 0,
+    USE_SURFACE_NORMAL_DEPTH: useSurfaceNormalDepth ? 1 : 0
   });
 }
 
@@ -351,6 +360,9 @@ function sceneColorRefractionV2(
           : 0,
     REFRACTION_VALIDATION_MODE: validationMode,
     USE_LOCAL_BATHYMETRY: useLocalBathymetry ? 1 : 0,
+    PRIMARY_COLOR_CLOSURE_IS_LIT_SCENE:
+      appearance.primaryColorClosure === WaterSurfacePrimaryColorClosure.LitSceneColorDepthRamp ? 1 : 0,
+    IS_PRECOMPOSED_REPLACE: appearance.composition === WaterSurfaceCompositionV2.PrecomposedReplace ? 1 : 0,
     REFRACTION_DEPTH_START: glsl(tuning.refractionDepthStart),
     REFRACTION_DEPTH_END: glsl(tuning.refractionDepthEnd),
     REFRACTION_DEPTH_TOLERANCE_MINIMUM: glsl(tuning.refractionDepthToleranceMinimum),
@@ -451,10 +463,6 @@ function surfaceAppearanceV2RequiresSceneDepth(appearance: CompiledWaterSurfaceA
   );
 }
 
-function surfaceAppearanceV2UsesOpaqueColor(appearance: CompiledWaterSurfaceAppearanceV2): boolean {
-  return getRequiredWaterSurfaceV2Semantics(appearance).has(WaterFieldSemantic.SceneColor);
-}
-
 /**
  * Transparent Water does not participate in the opaque SSR composite. Its
  * SSRReceiver pass publishes displaced normal/roughness and receiver depth;
@@ -473,6 +481,7 @@ function ssrReceiverPass(
     ),
     SSR_WAVE_COUNT: waveCount,
     USE_OBJECT_POSITION: appearance.detailLayers[0]?.space === WaterSurfaceDetailSpace.ObjectXz ? 1 : 0,
+    USE_FLOW_ADVECTED_DETAIL: appearance.detailLayers[0]?.space === WaterSurfaceDetailSpace.FlowAdvected ? 1 : 0,
     VALUE_007_HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrPlanarTransform",
       HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS
@@ -481,13 +490,9 @@ function ssrReceiverPass(
       "HeightfieldSsrRainRipple",
       HEIGHTFIELD_WATER_RAIN_RIPPLE_SHADER_FUNCTIONS
     ),
-    VALUE_009_CREATEWATERSURFACEAPPEARANCESHADERFUNCTIONS: registerGeneratedWaterShaderModule(
-      "HeightfieldSsrAppearance",
-      createWaterSurfaceAppearanceShaderFunctions()
-    ),
-    VALUE_010_CREATEWATERSURFACEAPPEARANCEV2SHADERFUNCTIONS_APPEARANCE: registerGeneratedWaterShaderModule(
-      "HeightfieldSsrAppearanceV2",
-      createWaterSurfaceAppearanceV2ShaderFunctions(appearance)
+    SURFACE_NORMAL_FUNCTIONS: registerGeneratedWaterShaderModule(
+      "HeightfieldSsrNormalFunctions",
+      createWaterSurfaceNormalShaderFunctions()
     ),
     HEIGHTFIELD_GEOMETRY_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrGeometry",
@@ -544,7 +549,12 @@ export function createHeightfieldWaterShaderSource(
     depthSource !== WaterSurfaceDepthSource.LocalBathymetry &&
     surfaceAppearanceV2RequiresSceneDepth(surfaceAppearanceV2);
   const useLocalBathymetry = depthSource !== WaterSurfaceDepthSource.SceneDepth;
-  const useOpaqueTexture = surfaceAppearanceV2UsesOpaqueColor(surfaceAppearanceV2);
+  const requiredSemantics = getRequiredWaterSurfaceV2Semantics(surfaceAppearanceV2);
+  const useOpaqueTexture = requiredSemantics.has(WaterFieldSemantic.SceneColor);
+  const useSurfaceNormalDepth = requiredSemantics.has(WaterFieldSemantic.SurfaceNormalDepth);
+  const useFlowAdvectedDetail = surfaceAppearanceV2.detailLayers.some(
+    (layer) => layer.space === WaterSurfaceDetailSpace.FlowAdvected
+  );
   const qualityName = quality[0].toUpperCase() + quality.slice(1);
   const depthSourceName =
     depthSource === WaterSurfaceDepthSource.LocalBathymetry
@@ -598,6 +608,7 @@ export function createHeightfieldWaterShaderSource(
     )
       ? 1
       : 0,
+    USE_FLOW_ADVECTED_DETAIL: useFlowAdvectedDetail ? 1 : 0,
     VALUE_012_HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldForwardPlanarTransform",
       HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS
@@ -669,7 +680,13 @@ export function createHeightfieldWaterShaderSource(
     ),
     VALUE_043_OPTICALDEPTHCALCULATION_USESCENEDEPTH_USECOMPOSITEDEPTHR: registerGeneratedWaterShaderModule(
       "HeightfieldForwardOpticalDepth",
-      heightfieldOpticalDepthStatements(0, useSceneDepth, useLocalBathymetry, !useSceneDepth && useOpaqueTexture)
+      heightfieldOpticalDepthStatements(
+        0,
+        useSceneDepth,
+        useLocalBathymetry,
+        !useSceneDepth && useOpaqueTexture,
+        useSurfaceNormalDepth
+      )
     ),
     VALUE_045_GLSL_HEIGHTFIELD_WATER_SURFACE_TUNING_MINIMUMFLOWSPEED: glsl(
       HEIGHTFIELD_WATER_SURFACE_TUNING.minimumFlowSpeed
@@ -690,7 +707,7 @@ export function createHeightfieldWaterShaderSource(
     ),
     VALUE_054_LOCALBATHYMETRYOPTICALDEPTHREFINEMENT_USELOCALBATHYMETRY: registerGeneratedWaterShaderModule(
       "HeightfieldForwardLocalBathymetryOpticalDepth",
-      heightfieldOpticalDepthStatements(1, useSceneDepth, useLocalBathymetry, false)
+      heightfieldOpticalDepthStatements(1, useSceneDepth, useLocalBathymetry, false, useSurfaceNormalDepth)
     ),
 
     VALUE_066_CREATEWATERSURFACEAPPEARANCEV2BOUNDARYSTATEMENTS_SURFACE: registerGeneratedWaterShaderModule(

@@ -11,7 +11,7 @@
             surfaceNormalWS,
             rainRippleSurfaceRoughness
           );
-          float connectionSsrValidity = clamp(waterConnectionFacts(input.worldPosition.xz).y, 0.0, 1.0);
+          float connectionSsrValidity = clamp(connectionFacts.y, 0.0, 1.0);
           rawSsrReflectionValidity = connectionSsrValidity * ssrRaw.a;
           rawSsrReflectionPremultipliedSample = ssrRaw.rgb * connectionSsrValidity;
           float ssrCompositeScale = clamp(material_WaterScreenSpaceReflectionCompositeIntensity, 0.0, 1.0);
@@ -21,7 +21,7 @@
         if (sampleEnvironmentReflection) {
           vec3 probeDirection = safeNormalize3(
             reflect(-viewDirection, surfaceNormalWS),
-            input.baseNormalWS
+            baseNormalWS
           );
           rawAnalyticReflectionSample = waterSurfaceResolveAnalyticReflectionFallbackV2(
             surfaceNormalWS.y,

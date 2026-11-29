@@ -68,7 +68,7 @@
         closureInput.compositionSceneColor = centeredOpaqueColor;
         #ifdef MATERIAL_WATER_CONNECTIONS
         // Both sides approach clear, flat water before their authored optical response resumes.
-        float connectionWeight = waterConnectionFacts(input.worldPosition.xz).x;
+        float connectionWeight = connectionFacts.x;
         closureInput.depthFactor *= connectionWeight;
         closureInput.opticalDepth *= connectionWeight;
         closureInput.directSpecularRadiance *= connectionWeight;

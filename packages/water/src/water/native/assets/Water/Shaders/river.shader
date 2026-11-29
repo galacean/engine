@@ -1861,21 +1861,21 @@ vec3 evaluateRiverFlowNormalWS(vec2 motion, float halfWidth, float localSpeed, v
         appearanceLayerNormal0 = mix(vec3(0.0, 0.0, 1.0), appearanceLayerNormal0, smoothstep(0.0, 0.05000000, input.localFlowSpeed));
         appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormals(appearanceNormalTS, appearanceLayerNormal0);
 
-        vec2 appearanceLayerCoordinate1 = baseWorldPosition.xz;
-        vec2 appearanceLayerScaled1 = appearanceLayerCoordinate1 * material_AppearanceV2Detail1Transform.xy;
-        vec2 appearanceLayerUv1 = vec2(
-          appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.x - appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.y,
-          appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.y + appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.x
-        ) + material_AppearanceV2Detail1Transform.zw;
-        vec3 appearanceLayerNormal1 = vec3(0.0, 0.0, 1.0);
         if (material_AppearanceV2Detail1Enabled > 0.5) {
-        appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormalPreserveSourceZ(
-          texture2D(material_AppearanceV2Detail1Texture, appearanceLayerUv1),
-          material_AppearanceV2Detail1Strength,
-          0.0
-        );
+          float appearanceLayer1EffectiveStrength = material_AppearanceV2Detail1Strength;
+          vec2 appearanceLayerCoordinate1 = baseWorldPosition.xz;
+          vec2 appearanceLayerScaled1 = appearanceLayerCoordinate1 * material_AppearanceV2Detail1Transform.xy;
+          vec2 appearanceLayerUv1 = vec2(
+            appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.x - appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.y,
+            appearanceLayerScaled1.x * material_AppearanceV2Detail1Rotation.y + appearanceLayerScaled1.y * material_AppearanceV2Detail1Rotation.x
+          ) + material_AppearanceV2Detail1Transform.zw;
+          vec3 appearanceLayerNormal1 = waterSurfaceAppearanceDecodeTangentNormalPreserveSourceZ(
+            texture2D(material_AppearanceV2Detail1Texture, appearanceLayerUv1),
+            appearanceLayer1EffectiveStrength,
+            0.0
+          );
+          appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormals(appearanceNormalTS, appearanceLayerNormal1);
         }
-        appearanceNormalTS = waterSurfaceAppearanceBlendTangentNormals(appearanceNormalTS, appearanceLayerNormal1);
 
         appearanceNormalTS = normalize(mix(vec3(0.0, 0.0, 1.0), appearanceNormalTS, material_AppearanceV2DetailNormalStrength));
         vec3 appearanceTangentWS = safeNormalize3(

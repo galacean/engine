@@ -1,6 +1,8 @@
 #if {{OPTICAL_DEPTH_STAGE}} == 0
-        vec3 fieldViewDirection = safeNormalize3(camera_Position - input.worldPosition, input.macroNormalWS);
-        float sceneRayEyeScale = input.surfaceEyeDepth / max(length(camera_Position - input.worldPosition), 0.001);
+        vec3 fieldViewDirection = cameraDistance > 0.001
+          ? cameraToSurfaceDelta / cameraDistance
+          : input.macroNormalWS;
+        float sceneRayEyeScale = input.surfaceEyeDepth / max(cameraDistance, 0.001);
         float orthographicProjection = 0.0;
 #ifdef CAMERA_ORTHOGRAPHIC
         fieldViewDirection = safeNormalize3((camera_ViewInvMat * vec4(0.0, 0.0, -1.0, 0.0)).xyz, input.macroNormalWS);
@@ -16,9 +18,11 @@
         float sceneEyeDepth = mix(input.surfaceEyeDepth + fallbackSceneRayDepth * sceneRayEyeScale, sceneEyeDepthSample, centeredSceneDepthAvailable);
         float sceneDepthDelta = max(sceneEyeDepth - input.surfaceEyeDepth, 0.0);
         float sceneRayDepth = sceneDepthDelta / max(sceneRayEyeScale, 0.001);
+#if {{USE_SURFACE_NORMAL_DEPTH}}
         vec3 opaquePositionWS = waterSurfaceReconstructOpaquePositionWS(input.worldPosition, camera_Position, camera_ViewInvMat, input.surfaceEyeDepth, sceneEyeDepth, orthographicProjection);
         float exactSurfaceNormalDepth = waterSurfaceNormalDepth(input.worldPosition, opaquePositionWS, input.macroNormalWS);
         float surfaceNormalDepth = mix(authoredDepth, exactSurfaceNormalDepth, centeredSceneDepthAvailable);
+#endif
         float sampledOpticalDepth = sceneRayDepth;
         float opticalDepth = min(sampledOpticalDepth, authoredDepth);
         float centeredDepthBehind = centeredSceneDepthAvailable * step(0.000001, sceneDepthDelta);
@@ -28,7 +32,9 @@
 #endif
         float sceneRayDepth = fallbackSceneRayDepth;
         float sceneDepthDelta = sceneRayDepth * sceneRayEyeScale;
+#if {{USE_SURFACE_NORMAL_DEPTH}}
         float surfaceNormalDepth = authoredDepth;
+#endif
         float opticalDepth = authoredDepth;
         float centeredDepthBehind = step(0.000001, authoredDepth);
 #endif
@@ -37,9 +43,9 @@
         // Water-owned normal depth projects to ray distance. Eye-Z remains a separate artistic field.
         float localBathymetryProjectionDenominator = 1.0;
 #ifdef CAMERA_ORTHOGRAPHIC
-        localBathymetryProjectionDenominator = abs((mat3(camera_ViewMat) * input.baseNormalWS).z);
+        localBathymetryProjectionDenominator = abs((mat3(camera_ViewMat) * baseNormalWS).z);
 #else
-        localBathymetryProjectionDenominator = abs(dot(viewDirection, input.baseNormalWS));
+        localBathymetryProjectionDenominator = abs(dot(viewDirection, baseNormalWS));
 #endif
         float localSceneRayDepth = min(authoredDepth / max(localBathymetryProjectionDenominator, 0.001), 1000000.0);
 #if {{USE_SCENE_DEPTH}}

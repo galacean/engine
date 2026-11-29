@@ -98,11 +98,15 @@
 #if {{USE_OBJECT_POSITION}}
         vec3 objectPosition;
 #endif
+#if {{WAVE_COUNT}} > 0
         vec3 baseNormalWS;
+#endif
         vec3 macroNormalWS;
         vec3 tangentWS;
         vec2 atlasUv;
+#if {{WAVE_COUNT}} > 0
         float waveOffset;
+#endif
         float surfaceEyeDepth;
 #if defined(SCENE_VOLUMETRIC_CLOUD_SHADOW) && !defined(RENDERER_WORLD_PICK)
         float cloudShadow;
@@ -128,14 +132,14 @@
         vec4 baseWorldPosition = renderer_ModelMat * attr.POSITION;
         vec3 computedBaseNormalWS = normalize(mat3(renderer_ModelMat) * attr.NORMAL);
         vec3 computedBaseTangentWS = normalize(mat3(renderer_ModelMat) * attr.TANGENT.xyz);
+        vec2 computedAtlasUv = attr.TEXCOORD_0;
+#if {{WAVE_COUNT}} > 0
         vec3 computedBaseBitangentWS = normalize(
           cross(computedBaseNormalWS, computedBaseTangentWS) * attr.TANGENT.w
         );
-        vec2 computedAtlasUv = attr.TEXCOORD_0;
         float waveOffset = 0.0;
         float tangentSlope = 0.0;
         float bitangentSlope = 0.0;
-#if {{WAVE_COUNT}} > 0
         vec4 localMap = texture2D(material_LocalMapTexture, computedAtlasUv);
         vec2 flowXZ = (localMap.rg * 2.0 - 1.0) * material_LocalMapDecode.x;
 {{VALUE_035_USELOCALBATHYMETRY_FLOAT_AUTHOREDDEPTH_WATERSPATIALFIELD}}
@@ -156,7 +160,6 @@
         );
 {{VALUE_041_WAVEAPPLYSTATEMENTS_WAVECOUNT}}
         waveOffset *= waterConnectionFacts(baseWorldPosition.xz).x;
-#endif
         vec3 computedMacroNormalWS = normalize(
           computedBaseNormalWS
             - computedBaseTangentWS * tangentSlope
@@ -165,16 +168,25 @@
         vec3 displacedWorldPosition = baseWorldPosition.xyz + computedBaseNormalWS * waveOffset;
         vec4 localPosition = attr.POSITION + vec4(attr.NORMAL * waveOffset, 0.0);
         vec4 computedClipPosition = renderer_MVPMat * localPosition;
+#else
+        vec3 computedMacroNormalWS = computedBaseNormalWS;
+        vec3 displacedWorldPosition = baseWorldPosition.xyz;
+        vec4 computedClipPosition = renderer_MVPMat * attr.POSITION;
+#endif
         gl_Position = computedClipPosition;
         output.worldPosition = displacedWorldPosition;
 #if {{USE_OBJECT_POSITION}}
         output.objectPosition = attr.POSITION.xyz;
 #endif
+#if {{WAVE_COUNT}} > 0
         output.baseNormalWS = computedBaseNormalWS;
+#endif
         output.macroNormalWS = computedMacroNormalWS;
         output.tangentWS = computedBaseTangentWS;
         output.atlasUv = computedAtlasUv;
+#if {{WAVE_COUNT}} > 0
         output.waveOffset = waveOffset;
+#endif
         output.surfaceEyeDepth = -(camera_ViewMat * vec4(displacedWorldPosition, 1.0)).z;
 #if defined(SCENE_VOLUMETRIC_CLOUD_SHADOW) && !defined(RENDERER_WORLD_PICK)
         output.cloudShadow = sampleVolumetricCloudShadow(displacedWorldPosition);
@@ -184,7 +196,8 @@
       }
 
       void frag(Varyings input) {
-        if (waterConnectionFacts(input.worldPosition.xz).w < 0.5) discard;
+        vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
+        if (connectionFacts.w < 0.5) discard;
 
         vec4 localMap = texture2D(material_LocalMapTexture, input.atlasUv);
         vec2 flowXZ = (localMap.rg * 2.0 - 1.0) * material_LocalMapDecode.x;
@@ -204,9 +217,21 @@
         float coverage = smoothstep(-coverageHalfWidth, coverageHalfWidth, signedDistance);
         bool precomposedReplace = material_CompositionMode > {{VALUE_092_HEIGHTFIELDWATERCOMPOSITIONMODE_ALPHABLEND_0_5}};
         if (precomposedReplace && coverage <= 0.001) discard;
-        float elapsedTime = surfaceTime();
+#if {{WAVE_COUNT}} > 0
+        vec3 baseNormalWS = input.baseNormalWS;
+        float waveOffset = input.waveOffset;
+        vec3 baseWorldPosition = input.worldPosition - baseNormalWS * waveOffset;
+#else
+        vec3 baseNormalWS = input.macroNormalWS;
+        float waveOffset = 0.0;
+        vec3 baseWorldPosition = input.worldPosition;
+#endif
+        vec3 cameraToSurfaceDelta = camera_Position - input.worldPosition;
+        float cameraDistance = length(cameraToSurfaceDelta);
 {{VALUE_043_OPTICALDEPTHCALCULATION_USESCENEDEPTH_USECOMPOSITEDEPTHR}}
         opticalDepth = min(opticalDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
+#if {{USE_FLOW_ADVECTED_DETAIL}}
+        float elapsedTime = surfaceTime();
         float flowSpeed = length(flowXZ);
         float flowWeight = smoothstep(
           {{VALUE_045_GLSL_HEIGHTFIELD_WATER_SURFACE_TUNING_MINIMUMFLOWSPEED}},
@@ -221,12 +246,16 @@
           mix(stillWaterDirection, safeNormalize2(flowXZ, stillWaterDirection), flowWeight * {{VALUE_047_GLSL_HEIGHTFIELD_WATER_SURFACE_TUNING_FLOWINGDIRECTIONWE}}),
           stillWaterDirection
         );
-        vec3 baseWorldPosition = input.worldPosition - input.baseNormalWS * input.waveOffset;
+#endif
+#if {{WAVE_COUNT}} > 0
         signedDistance = waterConnectionShore(baseWorldPosition.xz, signedDistance);
+#endif
         float heightfieldObstacleContact = opticalDepth;
 {{VALUE_048_SHAREDSURFACEASSEMBLY_GEOMETRYBRIDGESOURCE}}
 {{SURFACE_NORMAL_STATEMENTS}}
-        vec3 viewDirection = safeNormalize3(camera_Position - input.worldPosition, input.baseNormalWS);
+        vec3 viewDirection = cameraDistance > 0.001
+          ? cameraToSurfaceDelta / cameraDistance
+          : baseNormalWS;
         float normalFacing = step(0.0, dot(surfaceNormalWS, viewDirection)) * 2.0 - 1.0;
         surfaceNormalWS *= normalFacing;
         float normalDotView = saturate(dot(surfaceNormalWS, viewDirection));
@@ -234,6 +263,7 @@
         float fresnelF0 = clamp(material_FresnelF0, 0.0, 1.0);
 {{VALUE_066_CREATEWATERSURFACEAPPEARANCEV2BOUNDARYSTATEMENTS_SURFACE}}
 {{VALUE_067_WATERDIFFUSELIGHTINGSTATEMENTS_LITSCENECOLORCLOSURE}}
+{{VALUE_069_CREATEWATERSURFACEAPPEARANCEV2DEPTHRESPONSESTATEMENTS_SU}}
         float clarity = saturate(material_Clarity);
         // Authored color is resolved only by the shared V2 Closure below.
         vec3 waterColor = material_ShallowColor.rgb;
@@ -246,7 +276,6 @@
         float refractionDepthWeight = 0.0;
         float refractionShoreWeight = 0.0;
 {{VALUE_068_SCENECOLORREFRACTIONV2_QUALITY_SURFACEAPPEARANCEV2_USESC}}
-{{VALUE_069_CREATEWATERSURFACEAPPEARANCEV2DEPTHRESPONSESTATEMENTS_SU}}
 {{VALUE_070_SURFACEREFLECTIONSTATEMENTS_QUALITY}}
 {{VALUE_071_CREATEHEIGHTFIELDV2FINALCLOSURESTATEMENTS_SURFACEAPPEARA}}
 
