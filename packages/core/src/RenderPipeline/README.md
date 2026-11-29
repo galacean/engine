@@ -2,13 +2,21 @@
 
 这个目录下的一套管线不是复刻 Unity URP，而是**参照 URP 结构做的自研通用管线**：一条管线、内置步骤可插拔、参数挂在步骤上。目标是同一个引擎里所有 3D 场景共用一套流程，靠 preset 和步骤开关适配不同画质档位。
 
-## 三个入口类
+## 类结构
+
+四层：一个抽象基类、三条并列的具体管线、一个装配器。
 
 | 类 | 职责 |
 | --- | --- |
-| `BasicRenderPipeline` | 前向流程，所有内置步骤在这里定义（`createForwardSteps`） |
-| `DeferredRenderPipeline` | 延迟流程，在前向列表基础上换成 G-buffer + 光照 + 前向补画（`createDeferredSteps`） |
-| `ConfigurableRenderPipeline` | 只负责「按 preset 选步骤列表」，本身不含渲染逻辑 |
+| `BaseRenderPipeline`（abstract） | 抽象基类，定义帧模板、队列、pass、步骤接口与 `createForwardSteps` 这张前向步骤表；不实现延迟或 Forward+ 的任何逻辑 |
+| `ForwardRenderPipeline` | 纯前向具体管线（前向七步） |
+| `ForwardPlusRenderPipeline` | 前向七步 + 一步图块灯剔除，自持 `TileCullingState` |
+| `DeferredRenderPipeline` | 延迟流程，自持 `DeferredLightingFeatures`（G-buffer、全屏光照材质、能力检查、聚光灯阴影） |
+| `ModularRenderPipeline` | 装配器：按 preset 取上面三张步骤表拼装，继承 `BaseRenderPipeline` 而非任何具体管线 |
+
+`ConfigurableRenderPipeline`、`BasicRenderPipeline` 是旧名别名（分别指向 `ModularRenderPipeline`、`ForwardRenderPipeline`），保留只为兼容既有调用。
+
+延迟能力被抽成 `DeferredLightingFeatures` 后，`DeferredRenderPipeline` 与 `ModularRenderPipeline` 共用同一份实现：步骤表通过 `DeferredStepsHost` 接口取宿主能力（`features`、`spotShadowsEnabled`、`cullingResults`、`prepareRender` 等），工厂函数不再绑定某条继承链。
 
 `PipelinePreset` 三个取值：`Forward = 0`、`ForwardPlus = 1`、`Deferred = 2`。`RenderPipelineAsset.preset` 决定装配哪一套，`asset.disabledSteps` 按步骤名剔除内置步骤。
 

@@ -6,8 +6,11 @@ import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { LightTileCulling } from "./LightTileCulling";
 import { ForwardRenderPipeline } from "./ForwardRenderPipeline";
 import { DeferredLightingFeatures } from "./DeferredLightingFeatures";
+import { DeferredStepsHost } from "./DeferredStepsHost";
+import type { CullingResults } from "./CullingResults";
 import { PipelineStage } from "./enums/PipelineStage";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
+import { RenderContext } from "./RenderContext";
 
 /**
  * Deferred render pipeline.
@@ -23,7 +26,7 @@ import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
  * 已知限制保持在 {@link DeferredLightingFeatures}：需要 WebGL2 与半浮点可渲染附件，单相机整视口，
  * 聚光灯阴影仍走前向且当前默认关闭。
  */
-export class DeferredRenderPipeline extends ForwardRenderPipeline {
+export class DeferredRenderPipeline extends ForwardRenderPipeline implements DeferredStepsHost {
   protected _engine: Engine;
   protected _features: DeferredLightingFeatures;
 
@@ -45,6 +48,32 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
     super(camera, asset);
     this._engine = camera.engine;
     this._features = new DeferredLightingFeatures(camera.engine);
+  }
+
+  /** 引擎实例 */
+  get engine(): Engine {
+    return this._engine;
+  }
+
+  /** 本帧的收集结果 */
+  get cullingResults(): CullingResults {
+    return this._cullingResults;
+  }
+
+  prepareRender(context: RenderContext): void {
+    this._prepareRender(context);
+  }
+
+  renderOpaqueQueue(context: RenderContext): void {
+    this._renderOpaqueQueue(context);
+  }
+
+  renderAlphaTestQueue(context: RenderContext): void {
+    this._renderAlphaTestQueue(context);
+  }
+
+  runCustomPasses(context: RenderContext, order: number): void {
+    this._runCustomPasses(context, this._cullingResults, order);
   }
 
   /**
@@ -100,7 +129,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
    * 全部沿用基类的步骤，因此两条管线只有中间三段不同，其余行为天然一致。
    */
   protected override _createSteps(): PipelineStep[] {
-    return DeferredRenderPipeline.createDeferredSteps(this);
+    return DeferredRenderPipeline.createDeferredSteps(this, ForwardRenderPipeline.createForwardSteps(this));
   }
 
   /**
@@ -110,9 +139,8 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
    * 不必通过 `super._createSteps()` 拿一份只能靠继承改写的列表。
    * @param pipeline - 步骤要操作的延迟管线实例
    */
-  protected static createDeferredSteps(pipeline: DeferredRenderPipeline): PipelineStep[] {
-    const steps = ForwardRenderPipeline.createForwardSteps(pipeline).filter((step) => step.name !== "OpaqueQueue");
-    const features = pipeline._features;
+  static createDeferredSteps(host: DeferredStepsHost, forwardSteps: PipelineStep[]): PipelineStep[] {
+    const steps = forwardSteps.filter((step) => step.name !== "OpaqueQueue");
 
     steps.push(
       {
@@ -123,16 +151,16 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
           const camera = frame.camera;
           const manager = camera.scene!._lightManager._spotLights;
           const spotLights = manager._elements;
-          if (!pipeline.spotShadowsEnabled || manager.length === 0) {
-            features.enableSpotShadowMacro(false, camera);
+          if (!host.spotShadowsEnabled || manager.length === 0) {
+            host.features.enableSpotShadowMacro(false, camera);
             return;
           }
           // 阴影 pass 会把 context 的虚拟相机与 flipProjection 换成灯自己的值，
           // 这里先把主相机的状态存下来，画完原样装回去。
           const mainVirtualCamera = context.virtualCamera;
           const mainFlipProjection = context.flipProjection;
-          const cast = features.spotShadowCaster.render(context, camera, spotLights);
-          features.enableSpotShadowMacro(cast, camera);
+          const cast = host.features.spotShadowCaster.render(context, camera, spotLights);
+          host.features.enableSpotShadowMacro(cast, camera);
           if (cast) {
             // flipProjection 必须还原成主相机自己的值，不能用固定的 false：
             // 管线在有内部颜色目标（MSAA / 后处理）时投影是翻转的，传错会让几何被画到画面之外。
@@ -140,13 +168,13 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
             // 阴影 pass 把渲染目标切到了灯的深度图，这里必须把主颜色目标与视口装回去，
             // 否则后续步骤的绘制会继续落在 1024 的阴影图上，主画布就成了空白。
             context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
-            const rhi = pipeline._engine._hardwareRenderer;
+            const rhi = host.engine._hardwareRenderer;
             rhi.viewport(0, 0, frame.colorViewport.z, frame.colorViewport.w);
             // 收集阶段用的是灯的口径，按主相机重新填一遍队列，否则 G-buffer 拿到的是灯的淘汰结果。
-            pipeline._cullingResults.opaqueQueue.clear();
-            pipeline._cullingResults.alphaTestQueue.clear();
-            pipeline._cullingResults.transparentQueue.clear();
-            pipeline._prepareRender(context);
+            host.cullingResults.opaqueQueue.clear();
+            host.cullingResults.alphaTestQueue.clear();
+            host.cullingResults.transparentQueue.clear();
+            host.prepareRender(context);
           }
         }
       },
@@ -155,16 +183,16 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
         order: PipelinePassOrder.Opaque,
         enabled: true,
         run: (context, frame) => {
-          const gBufferTarget = features.prepareGBuffer(frame.camera);
+          const gBufferTarget = host.features.prepareGBuffer(frame.camera);
           frame.gBufferTarget = gBufferTarget;
           if (gBufferTarget) {
             frame.gBufferUsed = true;
-            features.renderGBuffer(context, frame.camera, gBufferTarget, pipeline._cullingResults);
-            pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.Opaque);
+            host.features.renderGBuffer(context, frame.camera, gBufferTarget, host.cullingResults);
+            host.runCustomPasses(context, PipelinePassOrder.Opaque);
           } else {
             // 设备能力不足时整段退回前向，画面仍是可用的前向结果
-            pipeline._renderOpaqueQueue(context);
-            pipeline._renderAlphaTestQueue(context);
+            host.renderOpaqueQueue(context);
+            host.renderAlphaTestQueue(context);
           }
         }
       },
@@ -176,11 +204,11 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
           // G-buffer 用的是自己的深度附件，颜色目标的深度还是要补齐：半透明、天空、软粒子
           // 全都靠深度测试，否则墙后的粒子会穿透出来。
           if (frame.gBufferTarget) {
-            features.renderDepthOnly(
+            host.features.renderDepthOnly(
               context,
               frame.colorTarget,
               frame.colorViewport,
-              pipeline._cullingResults,
+              host.cullingResults,
               frame.cubeFace,
               frame.mipLevel
             );
@@ -199,10 +227,10 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
             return;
           }
           const tileSize =
-            (pipeline.getStep("DeferredLighting")!.params!.tileSize as number) ?? LightTileCulling.TILE_SIZE;
-          features.renderLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget, tileSize);
+            (host.getStep("DeferredLighting")!.params!.tileSize as number) ?? LightTileCulling.TILE_SIZE;
+          host.features.renderLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget, tileSize);
           frame.gBufferTarget = null;
-          pipeline._engine._renderTargetPool.freeRenderTarget(gBufferTarget);
+          host.engine._renderTargetPool.freeRenderTarget(gBufferTarget);
         }
       },
       {
@@ -215,7 +243,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
             return;
           }
           context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
-          const cullingResults = pipeline._cullingResults;
+          const cullingResults = host.cullingResults;
           cullingResults.opaqueQueue.render(
             context,
             PipelineStage.Forward,
@@ -236,3 +264,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline {
     return steps;
   }
 }
+
+
+
+
