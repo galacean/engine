@@ -965,11 +965,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     }
   }
 
-  /** @internal Whether this body can be skipped before capturing the step's poses. */
-  _hasSettledKinematicPose(): boolean {
-    return this._isKinematic && this._poseSynced && this._dirtyIndex === -1;
-  }
-
   /**
    * @internal
    * Write the simulated pose back to the Entity.

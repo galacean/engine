@@ -887,7 +887,11 @@ export class PhysicsScene {
       this._bodyOrderDirty && this._sortBodies();
       const count = bodies.length;
       let first = 0;
-      while (first < count && bodies[first]._hasSettledKinematicPose()) first++;
+      while (first < count) {
+        const body = bodies[first];
+        if (!body.isKinematic || !body._poseSynced || body._dirtyIndex !== -1) break;
+        first++;
+      }
       if (first < count) {
         const position = PhysicsScene._tempPosition;
         const rotation = PhysicsScene._tempRotation;
@@ -899,7 +903,7 @@ export class PhysicsScene {
           const bodyOffset = offset + j * 8;
           const dirty = body._dirtyIndex !== -1;
           const sleeping = values[bodyOffset + 7] !== 0;
-          if (!dirty && body._poseSynced && (sleeping || body._hasSettledKinematicPose())) continue;
+          if (!dirty && body._poseSynced && (sleeping || body.isKinematic)) continue;
           body._writeBack(position, rotation, values, bodyOffset, dirty, sleeping);
           if (values.length === 0) values = poses.values;
         }
