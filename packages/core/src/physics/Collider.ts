@@ -35,6 +35,8 @@ import { Rigidbody } from "./Rigidbody";
 export class Collider extends Component {
   private static _idGenerator = 0;
   private static readonly _shearToleranceSquared = 1e-8;
+  private static readonly _defaultContactOffset = 0.02;
+  private static readonly _identityRotation = new Quaternion();
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _tempScale = new Vector3();
@@ -106,7 +108,7 @@ export class Collider extends Component {
   private _nativeWorldRotation: Quaternion;
 
   private _center = new Vector3();
-  private _contactOffset = 0.02;
+  private _contactOffset = Collider._defaultContactOffset;
   private _material: PhysicsMaterial | null = null;
 
   /**
@@ -286,7 +288,7 @@ export class Collider extends Component {
     if (!this.entity._isActiveInScene && this._findRigidbody() !== this._attachedBody) return;
     if (poseOnly) {
       const body = this._attachedBody;
-      body ? this._syncShapePose(this._native!, body, false) : this._syncStaticActor(transform);
+      body ? this._syncShapePose(this._native!, body) : this._syncStaticActor(transform);
       return;
     }
 
@@ -325,7 +327,7 @@ export class Collider extends Component {
     const attachedActor = this._nativeActor;
     const actor = body ? (attachedActor ?? body._getNativeActor()) : this._syncStaticActor(transform);
     const replaced = shape !== previousShape;
-    this._syncShapePose(shape, body, replaced);
+    this._syncShapePose(shape, body);
     if (!attachedActor) {
       actor.addShape(shape);
       body ? body._attachCollider(this) : scene.physics._nativePhysicsScene.addActor(actor);
@@ -450,9 +452,11 @@ export class Collider extends Component {
    * Apply the fields shared by every Collider to a newly created native shape.
    */
   protected _initializeNativeShape<T extends IPhysicsShape>(shape: T): T {
-    shape.setContactOffset(this._contactOffset);
-    this._isTrigger && shape.setIsTrigger(true);
-    shape.setCollisionLayer(this._collisionLayerIndex);
+    this._nativePosition.set(0, 0, 0);
+    this._nativeRotation?.set(0, 0, 0, 1);
+    if (this._contactOffset !== Collider._defaultContactOffset) shape.setContactOffset(this._contactOffset);
+    if (this._isTrigger) shape.setIsTrigger(true);
+    if (this._collisionLayerIndex !== 0) shape.setCollisionLayer(this._collisionLayerIndex);
     return shape;
   }
 
@@ -564,7 +568,7 @@ export class Collider extends Component {
     return actor;
   }
 
-  private _syncShapePose(shape: IPhysicsShape, body: Rigidbody | null, force: boolean): void {
+  private _syncShapePose(shape: IPhysicsShape, body: Rigidbody | null): void {
     const entity = this.entity;
     const actorEntity = body?.entity ?? entity;
     const position = Collider._tempPosition.copyFrom(this._center);
@@ -580,9 +584,8 @@ export class Collider extends Component {
     }
 
     const nativePosition = this._nativePosition;
-    const nativeRotation = this._nativeRotation;
+    const nativeRotation = this._nativeRotation ?? Collider._identityRotation;
     if (
-      force ||
       PhysicsUtils.differsF32(position, nativePosition) ||
       PhysicsUtils.rotationDiffersF32(rotation, nativeRotation)
     ) {

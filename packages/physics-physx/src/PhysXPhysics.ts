@@ -34,6 +34,8 @@ export class PhysXPhysics implements IPhysics {
   _physX: any;
   /** @internal PhysX physics object */
   _pxPhysics: any;
+  /** @internal Default simulation and query flags shared by shapes. */
+  _shapeFlags: any;
   /** @internal PhysX cooking object for mesh colliders */
   _pxCooking: any;
   /** @internal PhysX cooking params */
@@ -71,6 +73,7 @@ export class PhysXPhysics implements IPhysics {
    * Destroy PhysXPhysics.
    */
   destroy(): void {
+    this._shapeFlags.delete();
     this._pxCooking.release();
     this._pxCookingParams.delete();
     this._physX.PxCloseExtensions();
@@ -236,6 +239,7 @@ export class PhysXPhysics implements IPhysics {
     this._physX = physX;
     this._pxFoundation = pxFoundation;
     this._pxPhysics = pxPhysics;
+    this._shapeFlags = new physX.PxShapeFlags(3); // Simulation and scene queries.
     this._pxCooking = pxCooking;
     this._pxCookingParams = cookingParams;
     this._defaultErrorCallback = defaultErrorCallback;

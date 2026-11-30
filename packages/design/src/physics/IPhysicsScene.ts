@@ -101,9 +101,9 @@ export interface IPhysicsScene {
    * @param direction - The normalized world-space ray direction
    * @param distance - The maximum query distance
    * @param layerMask - The collision layers to include
-   * @returns Zero or one hit record.
+   * @returns The borrowed hit record, or undefined on a miss.
    */
-  raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): Readonly<Float64Array>;
+  raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined;
 
   /**
    * Casts a ray and reports all hits with a positive distance, in unspecified order.
@@ -111,9 +111,9 @@ export interface IPhysicsScene {
    * @param direction - The normalized world-space ray direction
    * @param distance - The maximum query distance
    * @param layerMask - The collision layers to include
-   * @returns The hit records.
+   * @returns Borrowed hit records, or undefined on a miss.
    */
-  raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): Readonly<Float64Array>;
+  raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined;
 
   /**
    * Sweeps a box and reports the nearest hit with a positive distance.
@@ -123,7 +123,7 @@ export interface IPhysicsScene {
    * @param direction - The normalized world-space sweep direction
    * @param distance - The maximum sweep distance
    * @param layerMask - The collision layers to include
-   * @returns Zero or one hit record.
+   * @returns The borrowed hit record, or undefined on a miss.
    */
   boxCast(
     center: Vector3,
@@ -132,7 +132,7 @@ export interface IPhysicsScene {
     direction: Vector3,
     distance: number,
     layerMask: number
-  ): Readonly<Float64Array>;
+  ): PhysicsQueryResult | undefined;
 
   /**
    * Sweeps a sphere and reports the nearest hit with a positive distance.
@@ -141,7 +141,7 @@ export interface IPhysicsScene {
    * @param direction - The normalized world-space sweep direction
    * @param distance - The maximum sweep distance
    * @param layerMask - The collision layers to include
-   * @returns Zero or one hit record.
+   * @returns The borrowed hit record, or undefined on a miss.
    */
   sphereCast(
     center: Vector3,
@@ -149,7 +149,7 @@ export interface IPhysicsScene {
     direction: Vector3,
     distance: number,
     layerMask: number
-  ): Readonly<Float64Array>;
+  ): PhysicsQueryResult | undefined;
 
   /**
    * Sweeps a capsule and reports the nearest hit with a positive distance.
@@ -160,7 +160,7 @@ export interface IPhysicsScene {
    * @param direction - The normalized world-space sweep direction
    * @param distance - The maximum sweep distance
    * @param layerMask - The collision layers to include
-   * @returns Zero or one hit record.
+   * @returns The borrowed hit record, or undefined on a miss.
    */
   capsuleCast(
     center: Vector3,
@@ -170,7 +170,7 @@ export interface IPhysicsScene {
     direction: Vector3,
     distance: number,
     layerMask: number
-  ): Readonly<Float64Array>;
+  ): PhysicsQueryResult | undefined;
 
   /**
    * Finds query shapes overlapping a box, in unspecified order.
@@ -178,18 +178,23 @@ export interface IPhysicsScene {
    * @param orientation - The world-space box rotation
    * @param halfExtents - The half size along each box axis
    * @param layerMask - The collision layers to include
-   * @returns Borrowed shape IDs; consume them before the next physics operation
+   * @returns Borrowed shape IDs, or undefined when none overlap.
    */
-  overlapBoxAll(center: Vector3, orientation: Quaternion, halfExtents: Vector3, layerMask: number): ArrayLike<number>;
+  overlapBoxAll(
+    center: Vector3,
+    orientation: Quaternion,
+    halfExtents: Vector3,
+    layerMask: number
+  ): PhysicsQueryResult | undefined;
 
   /**
    * Finds query shapes overlapping a sphere, in unspecified order.
    * @param center - The world-space sphere center
    * @param radius - The sphere radius
    * @param layerMask - The collision layers to include
-   * @returns Borrowed shape IDs; consume them before the next physics operation
+   * @returns Borrowed shape IDs, or undefined when none overlap.
    */
-  overlapSphereAll(center: Vector3, radius: number, layerMask: number): ArrayLike<number>;
+  overlapSphereAll(center: Vector3, radius: number, layerMask: number): PhysicsQueryResult | undefined;
 
   /**
    * Finds query shapes overlapping a capsule, in unspecified order.
@@ -198,7 +203,7 @@ export interface IPhysicsScene {
    * @param halfHeight - Strictly positive half cylindrical height between the capsule's hemisphere centers; degenerate spheres use {@link overlapSphereAll}
    * @param orientation - World-space rotation of the capsule, whose local long axis is Y
    * @param layerMask - The collision layers to include
-   * @returns Borrowed shape IDs; consume them before the next physics operation
+   * @returns Borrowed shape IDs, or undefined when none overlap.
    */
   overlapCapsuleAll(
     center: Vector3,
@@ -206,7 +211,7 @@ export interface IPhysicsScene {
     halfHeight: number,
     orientation: Quaternion,
     layerMask: number
-  ): ArrayLike<number>;
+  ): PhysicsQueryResult | undefined;
 
   /**
    * Release retired events and trim internal object pools during a GC cycle.
@@ -224,6 +229,16 @@ export interface IPhysicsScene {
 
   /** @internal Capture completed poses from the first required writeback slot. */
   _readBodyPoses(first: number): Readonly<PhysicsBodyPoses>;
+}
+
+/** @internal A borrowed range of numeric query results, valid until the next physics operation. */
+export interface PhysicsQueryResult {
+  /** The current backing memory, including any WASM growth. */
+  readonly values: ArrayLike<number>;
+  /** The index of the first value. */
+  readonly offset: number;
+  /** The number of values in the range. */
+  readonly length: number;
 }
 
 /** @internal Positions, rotations and sleep flags in eight Float32 lanes per Rigidbody. */

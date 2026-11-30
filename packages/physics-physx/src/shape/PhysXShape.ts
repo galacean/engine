@@ -88,23 +88,21 @@ export abstract class PhysXShape implements IPhysicsShape {
     this._pxShape.setLocalPose(pose);
   }
 
-  protected _initialize(physXPhysics: PhysXPhysics, material: PhysXPhysicsMaterial, id: number): void {
-    const { _physX: physX, _pxPhysics: physics } = physXPhysics;
-    const shapeFlags = new physX.PxShapeFlags(ShapeFlag.SCENE_QUERY_SHAPE | ShapeFlag.SIMULATION_SHAPE);
-    const shape = physics.createShape(this._pxGeometry, material._pxMaterial, true, shapeFlags);
-    shapeFlags.delete();
+  protected _initialize(
+    physXPhysics: PhysXPhysics,
+    material: PhysXPhysicsMaterial,
+    id: number,
+    axis?: Quaternion | null
+  ): void {
+    const shape = physXPhysics._pxPhysics.createShape(
+      this._pxGeometry,
+      material._pxMaterial,
+      true,
+      physXPhysics._shapeFlags
+    );
     this._id = id;
     this._pxShape = shape;
     shape.setUUID(id);
+    if (axis) this._setLocalPose(Vector3._zero, axis);
   }
-}
-
-/**
- * Flags which affect the behavior of Shapes.
- */
-const enum ShapeFlag {
-  /** The shape will partake in collision in the physical simulation. */
-  SIMULATION_SHAPE = 1 << 0,
-  /** The shape will partake in scene queries (ray casts, overlap tests, sweeps, ...). */
-  SCENE_QUERY_SHAPE = 1 << 1
 }

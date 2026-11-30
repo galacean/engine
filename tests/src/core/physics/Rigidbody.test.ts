@@ -191,6 +191,8 @@ describe("Rigidbody", function () {
     expect(center.x).toBeCloseTo(2);
     body.applyForceAtPosition(new Vector3(0, 1, 0), center, ForceMode.Impulse);
     physics._update(physics.fixedTimeStep);
+    expect(transform.worldPosition.x).toBe(0);
+    expect(body.getWorldCenterOfMass(center).x).toBeCloseTo(4);
     expect(body.angularVelocity.z).toBeCloseTo(0);
   });
 

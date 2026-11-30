@@ -3,7 +3,8 @@ import { IPhysicsMaterial } from "../IPhysicsMaterial";
 
 /**
  * A native shape that can be attached to a rigid actor.
- * @remarks Set the shape's local pose before attaching it. New shapes participate in simulation and scene queries by default.
+ * @remarks New shapes start at identity in collider space with a contact offset of 0.02 and collision layer 0.
+ * They participate in simulation and queries by default.
  */
 export interface IPhysicsShape {
   /**

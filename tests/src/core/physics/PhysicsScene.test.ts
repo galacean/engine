@@ -260,6 +260,50 @@ describe("Physics Test", () => {
       }
     });
 
+    it("keeps later trigger receivers when the first Stay handler changes their ownership", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity();
+      const step = () => physicsScene._update(physicsScene.fixedTimeStep);
+      const createOverlap = (x: number) => {
+        const sensor = root.createChild();
+        sensor.transform.setPosition(x, 0, 0);
+        const trigger = sensor.addComponent(BoxCollider);
+        trigger.isTrigger = true;
+        const probe = root.createChild();
+        probe.transform.setPosition(x, 0, 0);
+        probe.addComponent(Rigidbody).isKinematic = true;
+        return { trigger, other: probe.addComponent(BoxCollider) };
+      };
+
+      createOverlap(0);
+      step();
+      const driver = createOverlap(10).trigger;
+      step();
+      const later = createOverlap(20);
+      const newOwner = root.createChild();
+      const body = newOwner.addComponent(Rigidbody);
+      body.isKinematic = true;
+      step();
+
+      driver.entity.addComponent(
+        class extends Script {
+          override onTriggerStay(): void {
+            newOwner.addChild(later.trigger.entity);
+            physicsScene.raycast(new Ray(new Vector3(20, 0, -5), new Vector3(0, 0, 1)));
+          }
+        }
+      );
+      const stay = vi.fn();
+      later.trigger.entity.addComponent(
+        class extends Script {
+          onTriggerStay = stay;
+        }
+      );
+
+      step();
+      expect(later.trigger.attachedRigidbody).toBe(body);
+      expect(stay).toHaveBeenCalledExactlyOnceWith(later.other, later.trigger);
+    });
+
     it("compacts scripts after a trigger callback disables itself and throws", () => {
       const clock = vi.spyOn(performance, "now");
       const start = performance.now();
@@ -706,9 +750,14 @@ describe("Physics Test", () => {
       expect(results.every((result) => result.distance > 0)).to.eq(true);
 
       const nativeScene = (physicsScene as any)._nativePhysicsScene as IPhysicsScene;
-      const nativeHits = nativeScene.raycastAll(ray.origin, ray.direction, Number.MAX_VALUE, Layer.Everything);
-      expect(nativeHits).to.have.length(18);
-      expect([nativeHits[0], nativeHits[9]]).to.have.members([nearShape._id, farShape._id]);
+      const { values, offset, length } = nativeScene.raycastAll(
+        ray.origin,
+        ray.direction,
+        Number.MAX_VALUE,
+        Layer.Everything
+      )!;
+      expect(length).toBe(18);
+      expect([values[offset], values[offset + 9]]).to.have.members([nearShape._id, farShape._id]);
 
       const previousHits = results.slice();
       const previousDistances = previousHits.map((hit) => hit.distance);
@@ -1205,6 +1254,24 @@ describe("Physics Test", () => {
       root.destroy();
     });
 
+    it("retains usable native joint factories after removing the unbound factory", () => {
+      const backend = physicsBackend;
+      const physics = backend._pxPhysics;
+      const position = new Vector3();
+      const rotation = new Quaternion();
+      const actor = physics.createRigidDynamic({ translation: position, rotation });
+      try {
+        expect(physics.createPrismaticJoint).toBeUndefined();
+        for (const name of ["createFixedJoint", "createRevoluteJoint", "createDistanceJoint", "createD6Joint"]) {
+          const joint = physics[name](actor, position, rotation, null, position, rotation);
+          expect(joint).not.toBeNull();
+          joint.release();
+        }
+      } finally {
+        actor.release();
+      }
+    });
+
     it("native hit buffers preserve all bits of shape IDs", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const native = (scene.physics as any)._nativePhysicsScene as IPhysicsScene;
@@ -1222,10 +1289,20 @@ describe("Physics Test", () => {
       nativeActor.addShape(nativeShape);
       nativeShape.setCollisionLayer(0);
       native.addActor(nativeActor);
-      const hits = native.raycastAll(new Vector3(-3, 3, 0), new Vector3(1, 0, 0), 100, Layer.Everything);
-      expect(hits).to.have.length(9);
-      expect(hits[0]).to.eq(id);
-      expect(Array.from(native.overlapSphereAll(new Vector3(0, 3, 0), 1, Layer.Everything))).to.deep.equal([id]);
+      const origin = new Vector3(-3, 3, 0);
+      const direction = new Vector3(1, 0, 0);
+      const hits = native.raycastAll(origin, direction, 100, Layer.Everything)!;
+      expect(hits.length).toBe(9);
+      expect(hits.values).toBe(backend._physX.HEAPF64);
+      expect(hits.values[hits.offset]).toBe(id);
+      expect(native.raycastAll(origin, direction, 100, Layer.Everything)).toBe(hits);
+      expect(native.raycast(origin, direction, 1, Layer.Everything)).toBeUndefined();
+
+      const ids = native.overlapSphereAll(new Vector3(0, 3, 0), 1, Layer.Everything)!;
+      expect(ids.length).toBe(1);
+      expect(ids.values).toBe(backend._physX.HEAPU32);
+      expect(ids.values[ids.offset]).toBe(id);
+      expect(native.overlapSphereAll(new Vector3(0, 30, 0), 1, Layer.Everything)).toBeUndefined();
       native.removeActor(nativeActor);
       nativeActor.removeShape(nativeShape);
       nativeShape.destroy();
@@ -1260,9 +1337,11 @@ describe("Physics Test", () => {
         const innerOrigin = new Vector3(0, 4, 0);
 
         const read = (origin: Vector3): number[][] => {
-          const hits = nativeScene.raycastAll(origin, direction, 10, Layer.Everything);
+          const { values, offset, length } = nativeScene.raycastAll(origin, direction, 10, Layer.Everything)!;
           const records: number[][] = [];
-          for (let i = 0; i < hits.length; i += 9) records.push(Array.from(hits.slice(i, i + 9)));
+          for (let i = offset; i < offset + length; i += 9) {
+            records.push(Array.from({ length: 9 }, (_, lane) => values[i + lane]));
+          }
           return records.sort((a, b) => a[0] - b[0]);
         };
         const outer = read(outerOrigin);
@@ -1275,8 +1354,21 @@ describe("Physics Test", () => {
           [3.5, 0, 0, -1, 0, 0],
           [5.5, 0, 0, -1, 0, 0]
         ]);
-        nativeScene.gc({});
-        expect(read(outerOrigin)).to.deep.equal(outer);
+        const hits = nativeScene.raycastAll(outerOrigin, direction, 10, Layer.Everything)!;
+        const wasm = physicsBackend._physX;
+        const buffer = wasm.HEAPF64.buffer;
+        const allocation = wasm._malloc(buffer.byteLength);
+        try {
+          expect(allocation).toBeGreaterThan(0);
+          expect(wasm.HEAPF64.buffer === buffer).toBe(false);
+          expect(hits.values).toBe(wasm.HEAPF64);
+          expect(hits.length).toBe(27);
+          expect([1, 2, 3]).toContain(hits.values[hits.offset]);
+          nativeScene.gc({});
+          expect(read(outerOrigin)).to.deep.equal(outer);
+        } finally {
+          wasm._free(allocation);
+        }
       } finally {
         for (const { actor, shape } of bodies) {
           nativeScene.removeActor(actor);

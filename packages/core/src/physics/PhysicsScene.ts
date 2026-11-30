@@ -1,10 +1,18 @@
-import { IDynamicActor, IPhysicsEvents, IPhysicsScene, PhysicsEventState } from "@galacean/engine-design";
+import {
+  IDynamicActor,
+  IPhysicsEvents,
+  IPhysicsScene,
+  ITriggerEvent,
+  PhysicsEventState,
+  PhysicsQueryResult
+} from "@galacean/engine-design";
 import { MathUtil, Ray, Vector3, Quaternion } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
 import { Utils } from "../Utils";
+import type { DisorderedArray } from "../utils/DisorderedArray";
 import { Collider } from "./Collider";
 import { Collision } from "./Collision";
 import { HitResult } from "./HitResult";
@@ -40,14 +48,15 @@ export class PhysicsScene {
     events: readonly { shape0Id: number; shape1Id: number }[],
     count: number,
     out: (Rigidbody | Collider)[],
-    offset: number
+    offset: number,
+    first = 0
   ): void {
     const physicalObjectsMap = Engine._physicalObjectsMap;
-    for (let i = 0; i < count; i++) {
+    for (let i = first; i < count; i++) {
       const event = events[i];
       const collider0 = physicalObjectsMap[event.shape0Id];
       const collider1 = physicalObjectsMap[event.shape1Id];
-      const base = offset + i * 4;
+      const base = offset + (i - first) * 4;
       out[base] = collider0;
       out[base + 1] = collider0._attachedBody ?? collider0;
       out[base + 2] = collider1;
@@ -55,14 +64,55 @@ export class PhysicsScene {
     }
   }
 
+  private static _oldTriggerReceiver(
+    current: Rigidbody | Collider,
+    previous: unknown
+  ): Rigidbody | Collider | undefined {
+    const old = previous as Rigidbody | Collider | undefined;
+    return old && old !== current && old.entity !== current.entity ? old : undefined;
+  }
+
+  private static _firstTriggerStayScript(scripts: DisorderedArray<Script>): number {
+    const elements = scripts._elements;
+    const count = scripts.length;
+    let first = 0;
+    while (first < count && elements[first]?.onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
+    return first;
+  }
+
+  private static _skipSilentTriggerStays(events: readonly ITriggerEvent[]): number {
+    const objects = Engine._physicalObjectsMap;
+    for (let i = 0, count = events.length; i < count; i++) {
+      const event = events[i];
+      if (event.state !== PhysicsEventState.Stay) return i;
+      const collider0 = objects[event.shape0Id];
+      const collider1 = objects[event.shape1Id];
+      const current0 = collider0._attachedBody ?? collider0;
+      const current1 = collider1._attachedBody ?? collider1;
+      const scripts0 = current0.entity._scripts;
+      const scripts1 = current1.entity._scripts;
+      if (
+        PhysicsScene._oldTriggerReceiver(current0, event._receiver0) ||
+        PhysicsScene._oldTriggerReceiver(current1, event._receiver1) ||
+        PhysicsScene._firstTriggerStayScript(scripts0) !== scripts0.length ||
+        PhysicsScene._firstTriggerStayScript(scripts1) !== scripts1.length
+      ) {
+        return i;
+      }
+      event._receiver0 = current0;
+      event._receiver1 = current1;
+    }
+    return events.length;
+  }
+
   private static _dispatchTrigger(
     state: PhysicsEventState,
     current: Rigidbody | Collider,
-    previous: Rigidbody | Collider | undefined,
+    previous: unknown,
     self: Collider,
     other: Collider
   ): void {
-    const oldReceiver = previous && previous !== current && previous.entity !== current.entity ? previous : undefined;
+    const oldReceiver = PhysicsScene._oldTriggerReceiver(current, previous);
     if (state === PhysicsEventState.Stay && oldReceiver) {
       PhysicsScene._dispatchScripts(PhysicsEventState.Exit, oldReceiver, self, other);
       PhysicsScene._dispatchScripts(PhysicsEventState.Enter, current, self, other);
@@ -83,11 +133,7 @@ export class PhysicsScene {
     const scripts = receiver.entity._scripts;
     const count = scripts.length;
     const elements = scripts._elements;
-    let first = 0;
-    if (!collision && state === PhysicsEventState.Stay) {
-      const defaultStay = PhysicsScene._defaultTriggerStay;
-      while (first < count && elements[first]?.onTriggerStay === defaultStay) first++;
-    }
+    const first = !collision && state === PhysicsEventState.Stay ? PhysicsScene._firstTriggerStayScript(scripts) : 0;
     if (first === count) return;
     scripts._startLoop();
     try {
@@ -134,14 +180,16 @@ export class PhysicsScene {
     }
   }
 
-  private static _collectColliders(ids: ArrayLike<number> | undefined, out?: Collider[]): Collider[] {
-    const physicalObjectsMap = Engine._physicalObjectsMap;
-    const count = ids?.length ?? 0;
+  private static _collectColliders(ids: PhysicsQueryResult | undefined, out?: Collider[]): Collider[] {
     const result = out ?? [];
-    for (let i = 0; i < count; i++) {
-      result[i] = physicalObjectsMap[ids![i]];
+    if (ids) {
+      const { values, offset, length } = ids;
+      const objects = Engine._physicalObjectsMap;
+      for (let i = 0; i < length; i++) result[i] = objects[values[offset + i]];
+      result.length = length;
+    } else {
+      result.length = 0;
     }
-    result.length = count;
     return result;
   }
 
@@ -198,7 +246,7 @@ export class PhysicsScene {
   }
 
   private static _writeHitResult(
-    hits: Readonly<Float64Array>,
+    hits: ArrayLike<number>,
     offset: number,
     outHitResult: HitResult,
     collider = Engine._physicalObjectsMap[hits[offset]]
@@ -218,9 +266,9 @@ export class PhysicsScene {
     outHitResult.normal.set(nx, ny, nz);
   }
 
-  private static _finishCast(hits: Readonly<Float64Array> | undefined, outHitResult?: HitResult): boolean {
-    if (hits?.length) {
-      if (outHitResult) PhysicsScene._writeHitResult(hits, 0, outHitResult);
+  private static _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
+    if (hits) {
+      if (outHitResult) PhysicsScene._writeHitResult(hits.values, hits.offset, outHitResult);
       return true;
     }
     if (outHitResult) PhysicsScene._clearHitResult(outHitResult);
@@ -425,7 +473,7 @@ export class PhysicsScene {
     const normalizedDirection = distance > 0 ? this._syncCastDirection(ray.direction) : null;
     if (normalizedDirection) {
       const hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
-      const count = hits.length;
+      const count = hits?.length ?? 0;
       if (count > 9) {
         // Writing an output vector can run another query or destroy a collider.
         const snapshots = (this._raycastSnapshots ??= []);
@@ -434,7 +482,8 @@ export class PhysicsScene {
           snapshot.values = new Float64Array(Math.max(count, snapshot.values.length * 2));
         }
         const { values, colliders } = snapshot;
-        values.set(hits);
+        const { values: heap, offset } = hits!;
+        for (let i = 0; i < count; i++) values[i] = heap[offset + i];
         const objects = Engine._physicalObjectsMap;
         for (let i = 0, j = 0; i < count; i += 9, j++) colliders[j] = objects[values[i]];
         for (let i = 0; i < count; i += 9) {
@@ -443,9 +492,9 @@ export class PhysicsScene {
         }
         colliders.length = 0;
         snapshots.push(snapshot);
-      } else if (count) {
+      } else if (hits) {
         const hit = (outHitResults[hitCount++] ||= pool.pop() ?? new HitResult());
-        PhysicsScene._writeHitResult(hits, 0, hit);
+        PhysicsScene._writeHitResult(hits.values, hits.offset, hit);
       }
     }
     const length = outHitResults.length;
@@ -729,7 +778,7 @@ export class PhysicsScene {
     layerMask: Layer = Layer.Everything,
     colliders?: Collider[]
   ): Collider[] {
-    let ids: ArrayLike<number> | undefined;
+    let ids: PhysicsQueryResult | undefined;
     if (PhysicsScene._isValidBoxExtents(halfExtents)) {
       this._syncColliders(false);
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
@@ -751,7 +800,7 @@ export class PhysicsScene {
     layerMask: Layer = Layer.Everything,
     colliders?: Collider[]
   ): Collider[] {
-    let ids: ArrayLike<number> | undefined;
+    let ids: PhysicsQueryResult | undefined;
     if (PhysicsUtils.isValidPositiveFloat32(radius)) {
       this._syncColliders(false);
       ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
@@ -778,7 +827,7 @@ export class PhysicsScene {
     colliders?: Collider[]
   ): Collider[] {
     const halfCylinderHeight = PhysicsScene._capsuleHalfHeight(radius, height);
-    let ids: ArrayLike<number> | undefined;
+    let ids: PhysicsQueryResult | undefined;
     if (!Number.isNaN(halfCylinderHeight)) {
       this._syncColliders(false);
       ids = PhysicsUtils.isValidPositiveFloat32(halfCylinderHeight)
@@ -1017,13 +1066,14 @@ export class PhysicsScene {
   private _dispatchEvents(events: IPhysicsEvents): void {
     const { contactEvents, contactEventCount, triggerEvents } = events;
     const triggerCount = triggerEvents.length;
-    const triggerOffset = contactEventCount * 4;
-    if (!contactEventCount && !triggerCount) return;
+    const firstTrigger = contactEventCount ? 0 : PhysicsScene._skipSilentTriggerStays(triggerEvents);
+    if (!contactEventCount && firstTrigger === triggerCount) return;
 
-    // Callbacks can change the colliders and receivers of later events.
+    const triggerOffset = contactEventCount * 4;
+    // Once user callbacks can run, later events need their original colliders and receivers.
     const receivers = PhysicsScene._dispatchReceivers.pop() ?? [];
     PhysicsScene._snapshotReceivers(contactEvents, contactEventCount, receivers, 0);
-    PhysicsScene._snapshotReceivers(triggerEvents, triggerCount, receivers, triggerOffset);
+    PhysicsScene._snapshotReceivers(triggerEvents, triggerCount, receivers, triggerOffset, firstTrigger);
 
     if (contactEventCount > 0) {
       const collision = (this._collision ||= new Collision());
@@ -1047,23 +1097,23 @@ export class PhysicsScene {
       }
     }
 
-    for (let i = 0; i < triggerCount; i++) {
+    for (let i = firstTrigger; i < triggerCount; i++) {
       const event = triggerEvents[i];
-      const base = triggerOffset + i * 4;
+      const base = triggerOffset + (i - firstTrigger) * 4;
       const collider0 = <Collider>receivers[base];
       const current0 = receivers[base + 1];
       const collider1 = <Collider>receivers[base + 2];
       const current1 = receivers[base + 3];
       const state = event.state;
-      const previous0 = event._receiver0 as Rigidbody | Collider | undefined;
-      const previous1 = event._receiver1 as Rigidbody | Collider | undefined;
+      const previous0 = event._receiver0;
+      const previous1 = event._receiver1;
       event._receiver0 = state === PhysicsEventState.Exit ? undefined : current0;
       event._receiver1 = state === PhysicsEventState.Exit ? undefined : current1;
       PhysicsScene._dispatchTrigger(state, current0, previous0, collider0, collider1);
       PhysicsScene._dispatchTrigger(state, current1, previous1, collider1, collider0);
     }
 
-    const totalSlots = triggerOffset + triggerCount * 4;
+    const totalSlots = triggerOffset + (triggerCount - firstTrigger) * 4;
     for (let i = 0; i < totalSlots; i++) {
       receivers[i] = null!;
     }

@@ -25,6 +25,7 @@ export { ForceMode, RigidbodyConstraints } from "@galacean/engine-design";
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
+  private static readonly _defaultInertiaRotation = Object.freeze(new Quaternion()) as Quaternion;
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _tempCenter = new Vector3();
@@ -104,7 +105,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   @ignoreClone
   private _inertiaTensor = new Vector3(1, 1, 1);
   @ignoreClone
-  private _inertiaTensorRotation = new Quaternion();
+  private _inertiaTensorRotation = Rigidbody._defaultInertiaRotation;
   private _maxLinearVelocity = 1e16;
   private _maxAngularVelocity = 100;
   private _maxDepenetrationVelocity = 10;
@@ -506,7 +507,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     this._setLinearVelocity = this._setLinearVelocity.bind(this);
     this._setAngularVelocity = this._setAngularVelocity.bind(this);
     this._handleCenterOfMassChanged = this._handleCenterOfMassChanged.bind(this);
-    Object.freeze(this._inertiaTensorRotation);
     this._handleInertiaTensorChanged = this._handleInertiaTensorChanged.bind(this);
     this._onTransformChanged = this._onTransformChanged.bind(this);
 
@@ -1135,8 +1135,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   private _storeInertiaTensorRotation(x: number, y: number, z: number, w: number): void {
     const current = this._inertiaTensorRotation;
     if (current.x !== x || current.y !== y || current.z !== z || current.w !== w) {
-      this._inertiaTensorRotation = new Quaternion(x, y, z, w);
-      Object.freeze(this._inertiaTensorRotation);
+      this._inertiaTensorRotation = Object.freeze(new Quaternion(x, y, z, w)) as Quaternion;
     }
   }
 

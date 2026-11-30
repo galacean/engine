@@ -11,7 +11,8 @@ import {
   ISpringJoint,
   ITriggerEvent,
   PhysicsBodyPoses,
-  PhysicsEventState
+  PhysicsEventState,
+  PhysicsQueryResult
 } from "@galacean/engine-design";
 import { PhysXCharacterController } from "./PhysXCharacterController";
 import { PhysXActor } from "./PhysXActor";
@@ -100,6 +101,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     delete(): void;
   } | null = null;
   private readonly _bodyPoses: PhysicsBodyPoses;
+  private readonly _queryResult: QueryResult;
   private _physXSimulationCallbackInstance: any;
 
   private _contactFloatOffset = 0;
@@ -130,6 +132,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._physXPhysics = physXPhysics;
 
     const physX = physXPhysics._physX;
+    this._queryResult = new QueryResult(physX);
     this._bodyPoses = {
       get values(): Float32Array {
         return physX.HEAPF32;
@@ -319,15 +322,19 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * {@inheritDoc IPhysicsScene.raycast }
    */
-  raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): Readonly<Float64Array> {
-    return this._pxSceneQueries.raycast(origin, direction, Math.min(distance, 3.4e38), layerMask, true, null, false);
+  raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.raycast(origin, direction, Math.min(distance, 3.4e38), layerMask, true, null, false)
+    );
   }
 
   /**
    * {@inheritDoc IPhysicsScene.raycastAll }
    */
-  raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): Readonly<Float64Array> {
-    return this._pxSceneQueries.raycastAll(origin, direction, Math.min(distance, 3.4e38), layerMask, true, null, false);
+  raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.raycastAll(origin, direction, Math.min(distance, 3.4e38), layerMask, true, null, false)
+    );
   }
 
   /**
@@ -340,7 +347,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     direction: Vector3,
     distance: number,
     layerMask: number
-  ): Readonly<Float64Array> {
+  ): PhysicsQueryResult | undefined {
     return this._sweepSingle(
       this._getBoxGeometry(halfExtents),
       PhysXPhysicsScene._queryPose(center, orientation),
@@ -359,7 +366,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     direction: Vector3,
     distance: number,
     layerMask: number
-  ): Readonly<Float64Array> {
+  ): PhysicsQueryResult | undefined {
     return this._sweepSingle(
       this._getSphereGeometry(radius),
       PhysXPhysicsScene._queryPose(center),
@@ -380,7 +387,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     direction: Vector3,
     distance: number,
     layerMask: number
-  ): Readonly<Float64Array> {
+  ): PhysicsQueryResult | undefined {
     return this._sweepSingle(
       this._getCapsuleGeometry(radius, halfHeight),
       PhysXPhysicsScene._queryPose(center, orientation, PhysXShape._yAxis),
@@ -393,27 +400,24 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * {@inheritDoc IPhysicsScene.overlapBoxAll }
    */
-  overlapBoxAll(center: Vector3, orientation: Quaternion, halfExtents: Vector3, layerMask: number): Uint32Array {
-    return this._pxSceneQueries.overlap(
+  overlapBoxAll(
+    center: Vector3,
+    orientation: Quaternion,
+    halfExtents: Vector3,
+    layerMask: number
+  ): PhysicsQueryResult | undefined {
+    return this._overlap(
       this._getBoxGeometry(halfExtents),
       PhysXPhysicsScene._queryPose(center, orientation),
-      layerMask,
-      true,
-      null
+      layerMask
     );
   }
 
   /**
    * {@inheritDoc IPhysicsScene.overlapSphereAll }
    */
-  overlapSphereAll(center: Vector3, radius: number, layerMask: number): Uint32Array {
-    return this._pxSceneQueries.overlap(
-      this._getSphereGeometry(radius),
-      PhysXPhysicsScene._queryPose(center),
-      layerMask,
-      true,
-      null
-    );
+  overlapSphereAll(center: Vector3, radius: number, layerMask: number): PhysicsQueryResult | undefined {
+    return this._overlap(this._getSphereGeometry(radius), PhysXPhysicsScene._queryPose(center), layerMask);
   }
 
   /**
@@ -425,13 +429,11 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     halfHeight: number,
     orientation: Quaternion,
     layerMask: number
-  ): Uint32Array {
-    return this._pxSceneQueries.overlap(
+  ): PhysicsQueryResult | undefined {
+    return this._overlap(
       this._getCapsuleGeometry(radius, halfHeight),
       PhysXPhysicsScene._queryPose(center, orientation, PhysXShape._yAxis),
-      layerMask,
-      true,
-      null
+      layerMask
     );
   }
 
@@ -551,18 +553,36 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     direction: Vector3,
     distance: number,
     layerMask: number
-  ): Readonly<Float64Array> {
-    return this._pxSceneQueries.sweep(
-      geometry,
-      pose,
-      direction,
-      Math.min(distance, 3.4e38),
-      layerMask,
-      true,
-      null,
-      false,
-      false
+  ): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.sweep(
+        geometry,
+        pose,
+        direction,
+        Math.min(distance, 3.4e38),
+        layerMask,
+        true,
+        null,
+        false,
+        false
+      )
     );
+  }
+
+  private _overlap(
+    geometry: any,
+    pose: { translation: Vector3; rotation: Quaternion },
+    layerMask: number
+  ): PhysicsQueryResult | undefined {
+    return this._readQuery(this._pxSceneQueries.overlap(geometry, pose, layerMask, true, null), true);
+  }
+
+  private _readQuery(header: number, overlap = false): PhysicsQueryResult | undefined {
+    if (!header) return;
+    const result = this._queryResult;
+    result._header = header >>> 2;
+    result._overlap = overlap;
+    return result;
   }
 
   private _hasActiveTrigger(id: number): boolean {
@@ -696,6 +716,25 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     if (pending.size === 0) return;
     pending.forEach(PhysXPhysicsScene._flushPendingReplacedSet, this);
     pending.clear();
+  }
+}
+
+class QueryResult implements PhysicsQueryResult {
+  _header: number;
+  _overlap: boolean;
+
+  constructor(private readonly _physX: any) {}
+
+  get values(): Float64Array | Uint32Array {
+    return this._overlap ? this._physX.HEAPU32 : this._physX.HEAPF64;
+  }
+
+  get offset(): number {
+    return this._physX.HEAPU32[this._header];
+  }
+
+  get length(): number {
+    return this._physX.HEAPU32[this._header + 1];
   }
 }
 

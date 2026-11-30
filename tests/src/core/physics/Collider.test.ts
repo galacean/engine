@@ -410,6 +410,17 @@ describe("Collider", () => {
     }
   );
 
+  it("queries a new capsule along its default Y axis before the first physics step", () => {
+    const capsule = root.addComponent(CapsuleCollider);
+    capsule.radius = 0.25;
+    capsule.height = 4;
+    const ray = new Ray(new Vector3(-3, 1, 0), new Vector3(1, 0, 0));
+    const hit = new HitResult();
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.collider).toBe(capsule);
+    expect(hit.distance).toBeCloseTo(2.75);
+  });
+
   it("rejects invalid CapsuleCollider directions before queueing geometry sync", () => {
     const capsule = root.createChild("invalid-dir-capsule").addComponent(CapsuleCollider);
     const box = root.createChild("healthy-box").addComponent(BoxCollider);
@@ -435,6 +446,7 @@ describe("Collider", () => {
     expect(physics.raycast(ray, hit)).toBe(true);
     expect(hit.collider).toBe(plane);
     expect(hit.distance).toBeCloseTo(5);
+    expectPoint(hit.normal, 0, 1, 0);
     plane.center = new Vector3(0, 2, 0);
     expect(physics.raycast(ray, hit)).toBe(true);
     expect(hit.distance).toBeCloseTo(3);
