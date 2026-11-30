@@ -5,9 +5,10 @@ import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
-import { BloomDownScaleMode, BloomEffect, SunLensFlareEffect, TonemappingEffect } from "./effects";
+import { BloomDownScaleMode, BloomEffect, LensFlareEffect, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
+import { ScreenSpaceLensFlareRenderer } from "./ScreenSpaceLensFlareRenderer";
 import { SunLensFlareRenderer } from "./SunLensFlareRenderer";
 
 export class PostProcessUberPass extends PostProcessPass {
@@ -18,7 +19,9 @@ export class PostProcessUberPass extends PostProcessPass {
   // Bloom
   private _bloomMaterial: Material;
   private _mipRT: RenderTarget[] = [];
+
   private _sunLensFlareRenderer: SunLensFlareRenderer | null = null;
+  private _screenSpaceLensFlareRenderer: ScreenSpaceLensFlareRenderer | null = null;
 
   constructor(engine: Engine) {
     super(engine);
@@ -42,6 +45,7 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
+    uberShaderData.setVector4(LensFlareEffect._screenSpaceComposite, new Vector4());
   }
 
   /** @inheritdoc */
@@ -52,10 +56,16 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
+    const flareBlend = postProcessManager.getBlendEffect(LensFlareEffect);
     const sunLensFlareVisible = camera
       ? camera._renderPipeline._sunLensFlare?.screen.visible
-      : postProcessManager.getBlendEffect(SunLensFlareEffect)?.isValid();
-    return bloomBlend?.isValid() || tonemappingBlend?.isValid() || !!sunLensFlareVisible;
+      : flareBlend?._hasSunFlare();
+    return (
+      bloomBlend?.isValid() ||
+      tonemappingBlend?.isValid() ||
+      !!sunLensFlareVisible ||
+      !!flareBlend?._hasScreenSpaceFlare()
+    );
   }
 
   /**
@@ -66,7 +76,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const uberShaderData = this._uberMaterial.shaderData;
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    const sunLensFlareBlend = postProcessManager.getBlendEffect(SunLensFlareEffect);
+    const flareBlend = postProcessManager.getBlendEffect(LensFlareEffect);
     const flareState = camera._renderPipeline._sunLensFlare;
 
     if (bloomBlend?.isValid()) {
@@ -86,38 +96,47 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     const pool = this.engine._renderTargetPool;
-    let flareTarget: RenderTarget | null = null;
-    uberShaderData.disableMacro(SunLensFlareEffect._enableMacro);
+    let sunFlareTarget: RenderTarget | null = null;
+    let screenSpaceFlareTarget: RenderTarget | null = null;
+    uberShaderData.disableMacro(LensFlareEffect._sunMacro);
+    uberShaderData.disableMacro(LensFlareEffect._screenSpaceMacro);
     try {
-      if (sunLensFlareBlend && flareState?.screen.visible) {
-        // Keep flare energy and sampling independent of the bloom pyramid.
-        const { width, height } = camera.pixelViewport;
-        flareTarget = pool.allocateRenderTarget(
-          Math.max(1, width >> 2),
-          Math.max(1, height >> 2),
-          camera._getInternalColorTextureFormat(),
-          null,
-          false,
-          false,
-          !camera._isInternalFormatHDR(),
-          1,
-          TextureWrapMode.Clamp,
-          TextureFilterMode.Bilinear
-        );
-
+      if (flareBlend && flareState?.screen.visible) {
+        sunFlareTarget = this._allocateFlareTarget(srcTexture, srcTexture.width >> 2, srcTexture.height >> 2);
         const renderer = (this._sunLensFlareRenderer ??= new SunLensFlareRenderer(this.engine));
-        if (renderer.render(sunLensFlareBlend, flareState, flareTarget)) {
-          uberShaderData.setTexture(SunLensFlareEffect._textureProperty, flareTarget.getColorTexture(0));
-          uberShaderData.enableMacro(SunLensFlareEffect._enableMacro);
+        if (renderer.render(flareBlend, flareState, sunFlareTarget)) {
+          uberShaderData.setTexture(LensFlareEffect._sunTexture, sunFlareTarget.getColorTexture(0));
+          uberShaderData.enableMacro(LensFlareEffect._sunMacro);
         }
+      }
+
+      if (flareBlend?._hasScreenSpaceFlare()) {
+        screenSpaceFlareTarget = this._allocateFlareTarget(
+          srcTexture,
+          Math.ceil(srcTexture.width / 4),
+          Math.ceil(srcTexture.height / 4)
+        );
+        const renderer = (this._screenSpaceLensFlareRenderer ??= new ScreenSpaceLensFlareRenderer(this.engine));
+        const strength = renderer.render(flareBlend, srcTexture, screenSpaceFlareTarget);
+        ScreenSpaceLensFlareRenderer.setColorParams(
+          uberShaderData.getVector4(LensFlareEffect._screenSpaceComposite),
+          strength,
+          destTarget?.getColorTexture(0)?.format
+        );
+        uberShaderData.setTexture(LensFlareEffect._screenSpaceTexture, screenSpaceFlareTarget.getColorTexture(0));
+        uberShaderData.enableMacro(LensFlareEffect._screenSpaceMacro);
       }
 
       const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
       Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
     } finally {
-      if (flareTarget) {
-        uberShaderData.setTexture(SunLensFlareEffect._textureProperty, null);
-        pool.freeRenderTarget(flareTarget);
+      if (sunFlareTarget) {
+        uberShaderData.setTexture(LensFlareEffect._sunTexture, null);
+        pool.freeRenderTarget(sunFlareTarget);
+      }
+      if (screenSpaceFlareTarget) {
+        uberShaderData.setTexture(LensFlareEffect._screenSpaceTexture, null);
+        pool.freeRenderTarget(screenSpaceFlareTarget);
       }
     }
   }
@@ -131,8 +150,25 @@ export class PostProcessUberPass extends PostProcessPass {
     this._releaseBloomRenderTargets(0);
     this._sunLensFlareRenderer?.destroy();
     this._sunLensFlareRenderer = null;
+    this._screenSpaceLensFlareRenderer?.destroy();
+    this._screenSpaceLensFlareRenderer = null;
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
+  }
+
+  private _allocateFlareTarget(source: Texture2D, width: number, height: number): RenderTarget {
+    return this.engine._renderTargetPool.allocateRenderTarget(
+      Math.max(1, width),
+      Math.max(1, height),
+      source.format,
+      null,
+      false,
+      false,
+      source.isSRGBColorSpace,
+      1,
+      TextureWrapMode.Clamp,
+      TextureFilterMode.Bilinear
+    );
   }
 
   private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {

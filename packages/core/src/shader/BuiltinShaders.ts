@@ -23,6 +23,7 @@ export interface BuiltinShaders {
   readonly uber: Shader;
   readonly sunLensFlare: Shader;
   readonly sunLensFlareVisibility: Shader;
+  readonly screenSpaceLensFlare: Shader;
   readonly finalSRGB: Shader;
   readonly finalAntiAliasing: Shader;
   readonly bloom: Shader;

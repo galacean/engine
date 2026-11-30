@@ -18,9 +18,17 @@ mediump sampler2D renderer_BlitTexture;
 #ifdef ENABLE_EFFECT_SUN_LENS_FLARE
 	mediump sampler2D material_SunLensFlareTexture;
 #endif
+#ifdef ENABLE_EFFECT_SCREEN_SPACE_LENS_FLARE
+	highp sampler2D material_ScreenSpaceLensFlareTexture;
+	highp vec4 material_ScreenSpaceLensFlareComposite; // x: intensity, yzw: finite RGB limits of the output
+#endif
 
 void frag(Varyings v) {
-	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#ifdef ENABLE_EFFECT_SCREEN_SPACE_LENS_FLARE
+		highp vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#else
+		mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#endif
 
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
@@ -43,6 +51,9 @@ void frag(Varyings v) {
 	#ifdef ENABLE_EFFECT_SUN_LENS_FLARE
 		color.rgb += texture2D(material_SunLensFlareTexture, v.v_uv).rgb;
 	#endif
+	#ifdef ENABLE_EFFECT_SCREEN_SPACE_LENS_FLARE
+		color.rgb += material_ScreenSpaceLensFlareComposite.x * texture2D(material_ScreenSpaceLensFlareTexture, v.v_uv).rgb;
+	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING
 		#if TONEMAPPING_MODE == 0
@@ -52,6 +63,10 @@ void frag(Varyings v) {
     	#endif
 
     	color.rgb = clamp(color.rgb, vec3(0), vec3(1));
+	#endif
+
+	#ifdef ENABLE_EFFECT_SCREEN_SPACE_LENS_FLARE
+		color.rgb = min(color.rgb, material_ScreenSpaceLensFlareComposite.yzw);
 	#endif
 
     gl_FragColor = color;

@@ -45,9 +45,14 @@ vec4 material_SunLensFlareParams1;
 // rgb: linear flare tint, a: animation time in seconds
 vec4 material_SunLensFlareTint;
 
-vec2 toSunLensFlareDepthUv(vec2 screenUv, vec4 depthRect) {
-	vec2 clampedScreen = clamp(screenUv, vec2(0.002), vec2(0.998));
-	return clamp(clampedScreen * depthRect.xy + depthRect.zw, vec2(0.002), vec2(0.998));
+// Return the visible weight and total weight for an in-bounds tap.
+vec2 sampleSunLensFlareDepthTap(vec2 screenUv, float skyThreshold, vec4 depthRect) {
+	if (all(greaterThanEqual(screenUv, vec2(0.0))) && all(lessThanEqual(screenUv, vec2(1.0)))) {
+		vec2 depthUv = screenUv * depthRect.xy + depthRect.zw;
+		highp float depth = textureLod(renderer_SunLensFlareDepthTexture, depthUv, 0.0).r;
+		return vec2(step(skyThreshold, depth), 1.0);
+	}
+	return vec2(0.0);
 }
 
 // 9-tap solar disk visibility executed on 1 single vertex in Transform Feedback (RASTERIZER_DISCARD, zero FBO pass).
@@ -55,31 +60,17 @@ float sampleSunLensFlareVisibilityTf(vec2 sunUv, float aspectRatio, float radius
 	vec2 r = vec2(radiusY / max(aspectRatio, 0.0001), radiusY);
 	vec2 d = r * 0.70710678;
 
-	float vis = 0.0;
-	highp float depth;
+	vec2 weights = sampleSunLensFlareDepthTap(sunUv, skyThreshold, depthRect) * 2.0;
+	weights += sampleSunLensFlareDepthTap(sunUv + vec2(r.x, 0.0), skyThreshold, depthRect);
+	weights += sampleSunLensFlareDepthTap(sunUv - vec2(r.x, 0.0), skyThreshold, depthRect);
+	weights += sampleSunLensFlareDepthTap(sunUv + vec2(0.0, r.y), skyThreshold, depthRect);
+	weights += sampleSunLensFlareDepthTap(sunUv - vec2(0.0, r.y), skyThreshold, depthRect);
+	weights += sampleSunLensFlareDepthTap(sunUv + d, skyThreshold, depthRect);
+	weights += sampleSunLensFlareDepthTap(sunUv - d, skyThreshold, depthRect);
+	weights += sampleSunLensFlareDepthTap(sunUv + vec2(d.x, -d.y), skyThreshold, depthRect);
+	weights += sampleSunLensFlareDepthTap(sunUv + vec2(-d.x, d.y), skyThreshold, depthRect);
 
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv, depthRect), 0.0).r;
-	vis += step(skyThreshold, depth) * 2.0;
-
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv + vec2(r.x, 0.0), depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv - vec2(r.x, 0.0), depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv + vec2(0.0, r.y), depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv - vec2(0.0, r.y), depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv + d, depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv - d, depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv + vec2(d.x, -d.y), depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-	depth = textureLod(renderer_SunLensFlareDepthTexture, toSunLensFlareDepthUv(sunUv + vec2(-d.x, d.y), depthRect), 0.0).r;
-	vis += step(skyThreshold, depth);
-
-	return vis * 0.1;
+	return weights.y > 0.0 ? weights.x / weights.y : 1.0;
 }
 
 // Pass 0: 1-vertex Transform Feedback temporal visibility update (no FBO, no CPU readback).

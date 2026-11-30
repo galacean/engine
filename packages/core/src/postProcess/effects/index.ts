@@ -1,3 +1,3 @@
 export { BloomDownScaleMode, BloomEffect } from "./BloomEffect";
-export { SunLensFlareEffect } from "./SunLensFlareEffect";
+export { LensFlareEffect } from "./LensFlareEffect";
 export { TonemappingEffect, TonemappingMode } from "./TonemappingEffect";

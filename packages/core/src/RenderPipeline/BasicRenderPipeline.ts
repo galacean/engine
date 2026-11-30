@@ -10,7 +10,7 @@ import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy"
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass, PostProcessUberPass } from "../postProcess";
 import { SunLensFlareCameraState } from "../postProcess/SunLensFlareRenderer";
-import { SunLensFlareEffect } from "../postProcess/effects/SunLensFlareEffect";
+import { LensFlareEffect } from "../postProcess/effects/LensFlareEffect";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
@@ -114,20 +114,23 @@ export class BasicRenderPipeline {
     const depthOnlyPass = this._depthOnlyPass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
-    const flareEffect = camera.enablePostProcess ? postProcessManager.getBlendEffect(SunLensFlareEffect) : null;
+    const flareEffect = camera.enablePostProcess ? postProcessManager.getBlendEffect(LensFlareEffect) : null;
     let flare = this._sunLensFlare;
     if (
-      flareEffect?.isValid() &&
+      flareEffect?._hasSunFlare() &&
       engine._getActivePostProcessPasses().some((pass) => pass instanceof PostProcessUberPass)
     ) {
       flare ??= this._sunLensFlare = new SunLensFlareCameraState();
-      SunLensFlareEffect._resolveScreenState(camera, scene, flareEffect, flare.screen);
+      flare.prepare(camera, flareEffect);
     } else if (flare) {
       flare.screen.visible = false;
     }
     const postProcessEnabled = camera.enablePostProcess && postProcessManager._isValid(camera);
     const independentCanvasEnabled = camera._isIndependentCanvasEnabled(postProcessEnabled);
-    const flareDepth = postProcessEnabled && flare?.screen.visible && flareEffect?.depthOcclusion.value ? flare : null;
+    const flareDepth =
+      postProcessEnabled && flareEffect?.sunDepthOcclusion.value && flare?.occlusionDiskIntersectsViewport()
+        ? flare
+        : null;
     flare?.releaseDepth();
     if (!flareDepth) {
       flare?.history?.invalidate();
