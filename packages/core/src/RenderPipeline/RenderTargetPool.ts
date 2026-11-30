@@ -13,6 +13,25 @@ export class RenderTargetPool {
     this._engine = engine;
   }
 
+  /** Allocate a single color attachment matching the source color format and sampling parameters. */
+  allocateColorTargetLike(source: RenderTarget, depthFormat: TextureFormat | null, samples: number): RenderTarget {
+    const color = source.getColorTexture(0)!;
+    const target = this.allocateRenderTarget(
+      source.width,
+      source.height,
+      color.format,
+      depthFormat,
+      false,
+      false,
+      color.isSRGBColorSpace,
+      samples,
+      color.wrapModeU,
+      color.filterMode
+    );
+    target.getColorTexture(0)!.wrapModeV = color.wrapModeV;
+    return target;
+  }
+
   allocateRenderTarget(
     width: number,
     height: number,

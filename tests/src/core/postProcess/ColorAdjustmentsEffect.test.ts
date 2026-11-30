@@ -1,4 +1,6 @@
 import {
+  BlendMode,
+  Blitter,
   BloomDownScaleMode,
   BloomEffect,
   Camera,
@@ -7,7 +9,11 @@ import {
   Matrix,
   MeshRenderer,
   MSAASamples,
+  ParticleMaterial,
+  ParticleRenderer,
   PostProcess,
+  PostProcessPass,
+  PostProcessPassEvent,
   PrimitiveMesh,
   RenderTarget,
   Scene,
@@ -40,6 +46,99 @@ function applyWhiteBalanceReference(rgb: [number, number, number], wb: Vector3):
     -0.210182 * l + 1.1582 * m + 0.000324281 * s,
     -0.041812 * l - 0.118169 * m + 1.06867 * s
   ];
+}
+
+function createFloatGradingScene(engine: WebGLEngine) {
+  const scene = new Scene(engine);
+  engine.sceneManager.activeScene = scene;
+
+  const cameraEntity = scene.createRootEntity("Camera");
+  const camera = cameraEntity.addComponent(Camera);
+  camera.enableHDR = true;
+  camera.isAlphaOutputRequired = true;
+  camera.enablePostProcess = true;
+  camera.msaaSamples = MSAASamples.None;
+  cameraEntity.transform.setPosition(0, 0, 10);
+  cameraEntity.transform.lookAt(new Vector3(0, 0, 0));
+
+  const colorTex = new Texture2D(engine, SIZE, SIZE, TextureFormat.R32G32B32A32_SFloat, false, false);
+  const rt = new RenderTarget(engine, SIZE, SIZE, colorTex, TextureFormat.Depth24, 1);
+  camera.renderTarget = rt;
+
+  const post = scene.createRootEntity("Post").addComponent(PostProcess);
+  post.isGlobal = true;
+  const grading = post.addEffect(ColorAdjustmentsEffect)!;
+  const pixels = new Float32Array(SIZE * SIZE * 4);
+  const readCenterFloat = (): [number, number, number, number] => {
+    const cx = SIZE >> 1;
+    const cy = SIZE >> 1;
+    const idx = (cy * SIZE + cx) * 4;
+    return [pixels[idx], pixels[idx + 1], pixels[idx + 2], pixels[idx + 3]];
+  };
+  const renderCenter = () => {
+    engine.update();
+    colorTex.getPixelBuffer(0, 0, SIZE, SIZE, 0, pixels);
+    return readCenterFloat();
+  };
+  return { scene, camera, post, grading, rt, colorTex, pixels, readCenterFloat, renderCenter };
+}
+
+function createParticleGradingScene(engine: WebGLEngine) {
+  const fixture = createFloatGradingScene(engine);
+  const { scene, rt, renderCenter } = fixture;
+  const particle = scene.createRootEntity("Particle").addComponent(ParticleRenderer);
+  const material = new ParticleMaterial(engine);
+  material.blendMode = BlendMode.Additive;
+  material.baseColor.set(0.36, 0.16, 0.6, 0.5);
+  particle.setMaterial(material);
+  const { generator } = particle;
+  generator.emission.rateOverTime.constant = 0;
+  generator.emission.shape = null;
+  generator.main.startSpeed.constant = 0;
+  generator.main.startLifetime.constant = 60;
+  generator.main.startSize.constant = 2;
+  generator.emit(1);
+
+  const measureLight = (alpha: number) => {
+    scene.background.solidColor.a = alpha;
+    material.baseColor.a = 0;
+    const background = renderCenter();
+    material.baseColor.a = 0.5;
+    const lit = renderCenter();
+    expect(lit[3]).toBeCloseTo(background[3], 3);
+    return lit.slice(0, 3).map((value, i) => value - background[i]);
+  };
+  const verifyAlphaRamp = () => {
+    const opaque = measureLight(1);
+    for (const alpha of [0.5, 0.1, 0.01, 0]) {
+      const light = measureLight(alpha);
+      for (let i = 0; i < 3; i++) expect(light[i]).toBeCloseTo(opaque[i], 3);
+    }
+    return opaque;
+  };
+  return {
+    ...fixture,
+    material,
+    verifyAlphaRamp,
+    destroy() {
+      scene.destroy();
+      material.destroy();
+      rt.destroy(true);
+    }
+  };
+}
+
+function addTranslucentScreen(scene: Scene) {
+  const { engine } = scene;
+  const screen = scene.createRootEntity("Translucent screen");
+  const screenRenderer = screen.addComponent(MeshRenderer);
+  screenRenderer.mesh = PrimitiveMesh.createPlane(engine, 8, 8);
+  screen.transform.setRotation(90, 0, 0);
+  const surface = new UnlitMaterial(engine);
+  surface.isTransparent = true;
+  surface.baseColor.set(0.18, 0.18, 0.18, 0.5);
+  screenRenderer.setMaterial(surface);
+  return { screen, screenRenderer, surface };
 }
 
 describe("ColorAdjustmentsEffect", () => {
@@ -234,35 +333,123 @@ describe("ColorAdjustmentsEffect", () => {
     scene.destroy();
   });
 
+  it("keeps additive particle light independent of a solid background's coverage", () => {
+    const { scene, grading, verifyAlphaRamp, destroy } = createParticleGradingScene(engine);
+    try {
+      scene.background.solidColor.set(0, 0, 0, 1);
+      grading.contrast.value = 25;
+      const light = verifyAlphaRamp();
+      expect(light[0]).toBeCloseTo(0.18, 3);
+      expect(light[2]).toBeGreaterThan(light[0]);
+      expect(light[1]).toBeLessThan(light[0]);
+      grading.contrast.value = -50;
+      expect(verifyAlphaRamp()[0]).toBeGreaterThan(0);
+
+      scene.background.solidColor.set(0.125, 0.0625, 0.25, 1);
+      verifyAlphaRamp();
+    } finally {
+      destroy();
+    }
+  });
+
+  it("preserves the visibility and bloom of particles interleaved with transparent surfaces", () => {
+    const { scene, post, grading, material, renderCenter, verifyAlphaRamp, destroy } =
+      createParticleGradingScene(engine);
+    const { screen, screenRenderer, surface } = addTranslucentScreen(scene);
+    try {
+      scene.background.solidColor.set(0, 0, 0, 1);
+      grading.contrast.value = 100;
+      material.baseColor.a = 0;
+      scene.background.solidColor.a = 0;
+      const surfaceOnly = renderCenter();
+      expect(surfaceOnly[0]).toBeCloseTo(0.09, 3);
+      expect(surfaceOnly[3]).toBeCloseTo(0.5, 3);
+
+      grading.contrast.value = 25;
+      screenRenderer.priority = -1;
+      const inFront = verifyAlphaRamp();
+      screenRenderer.priority = 1;
+      const behind = verifyAlphaRamp();
+      expect(behind[0]).toBeGreaterThan(0);
+      expect(behind[0]).toBeLessThan(inFront[0]);
+
+      const bloom = post.addEffect(BloomEffect)!;
+      bloom.threshold.value = 0.05;
+      bloom.intensity.value = 1;
+      expect(verifyAlphaRamp()[0]).toBeGreaterThan(behind[0]);
+      bloom.enabled = false;
+
+      // Opaque geometry at the edge of the viewport precedes an additive-only transparent queue.
+      surface.isTransparent = false;
+      screen.transform.setPosition(5, 0, 0);
+      expect(verifyAlphaRamp()[0]).toBeCloseTo(0.18, 3);
+
+      expect(engine._hardwareRenderer.gl.getError()).toBe(WebGL2RenderingContext.NO_ERROR);
+    } finally {
+      destroy();
+      surface.destroy();
+    }
+  });
+
+  it("preserves additive particle light through multisampled surface coverage", () => {
+    const { scene, camera, grading, destroy } = createParticleGradingScene(engine);
+    const { screenRenderer, surface } = addTranslucentScreen(scene);
+    scene.background.solidColor.set(0, 0, 0, 1);
+    screenRenderer.priority = 1;
+    grading.contrast.value = 25;
+    const msColor = new Texture2D(engine, SIZE, SIZE, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const msTarget = new RenderTarget(engine, SIZE, SIZE, msColor, TextureFormat.Depth24Stencil8, MSAASamples.FourX);
+    try {
+      camera.renderTarget = msTarget;
+      expect(msTarget.antiAliasing).toBeGreaterThan(1);
+      surface.baseColor.set(0, 0, 0, 0.5);
+      const bytes = new Uint8Array(SIZE * SIZE * 4);
+      const readMSAA = (alpha: number) => {
+        scene.background.solidColor.a = alpha;
+        engine.update();
+        msColor.getPixelBuffer(0, 0, SIZE, SIZE, 0, bytes);
+        return readCenterPixel(bytes);
+      };
+      const opaqueMSAA = readMSAA(1);
+      expect(opaqueMSAA[0]).toBeGreaterThan(0);
+      expect(readMSAA(0)).toEqual(opaqueMSAA);
+      expect(engine._hardwareRenderer.gl.getError()).toBe(WebGL2RenderingContext.NO_ERROR);
+    } finally {
+      camera.renderTarget = null;
+      msTarget.destroy(true);
+      destroy();
+      surface.destroy();
+    }
+  });
+
+  it("grades the composited output of custom passes before Uber", () => {
+    const { scene, grading, verifyAlphaRamp, destroy } = createParticleGradingScene(engine);
+    scene.background.solidColor.set(0, 0, 0, 1);
+    grading.contrast.value = 25;
+    // Two preceding passes can ping-pong the image back to the original forward texture.
+    // The texture now contains a finished composite, even when its identity matches.
+    class CopyPass extends PostProcessPass {
+      onRender(camera: Camera, source: Texture2D, target: RenderTarget | null): void {
+        Blitter.blitTexture(camera.engine, source, target);
+      }
+    }
+    const copies = [new CopyPass(engine), new CopyPass(engine)];
+    try {
+      for (const copy of copies) {
+        copy.event = PostProcessPassEvent.BeforeUber;
+        engine.addPostProcessPass(copy);
+      }
+      expect(verifyAlphaRamp()[0]).toBeCloseTo(0.18, 3);
+    } finally {
+      for (const copy of copies) copy.destroy();
+      destroy();
+    }
+  });
+
   it("preserves premultiplied alpha, zero-alpha bloom, and high-EV HDR precision in a float RT", () => {
-    const scene = new Scene(engine);
-    engine.sceneManager.activeScene = scene;
+    const { scene, post, grading, rt, colorTex, pixels, readCenterFloat } = createFloatGradingScene(engine);
 
-    const cameraEntity = scene.createRootEntity("Camera");
-    const camera = cameraEntity.addComponent(Camera);
-    camera.enableHDR = true;
-    camera.isAlphaOutputRequired = true;
-    camera.enablePostProcess = true;
-    camera.msaaSamples = MSAASamples.None;
-    cameraEntity.transform.setPosition(0, 0, 10);
-    cameraEntity.transform.lookAt(new Vector3(0, 0, 0));
-
-    const colorTex = new Texture2D(engine, SIZE, SIZE, TextureFormat.R32G32B32A32_SFloat, false, false);
-    const rt = new RenderTarget(engine, SIZE, SIZE, colorTex, TextureFormat.Depth24, 1);
-    camera.renderTarget = rt;
-
-    const post = scene.createRootEntity("Post").addComponent(PostProcess);
-    post.isGlobal = true;
-    const grading = post.addEffect(ColorAdjustmentsEffect)!;
-    const pixels = new Float32Array(SIZE * SIZE * 4);
-    const readCenterFloat = (): [number, number, number, number] => {
-      const cx = SIZE >> 1;
-      const cy = SIZE >> 1;
-      const idx = (cy * SIZE + cx) * 4;
-      return [pixels[idx], pixels[idx + 1], pixels[idx + 2], pixels[idx + 3]];
-    };
-
-    // 1. Opaque 18% middle gray at +100 contrast remains ~0.18 (within fp16 internal HDR precision)
+    // 1. Opaque 18% middle gray at +100 contrast remains ~0.18
     scene.background.solidColor = new Color(0.18, 0.18, 0.18, 1);
     grading.contrast.value = 100;
     engine.update();
@@ -271,15 +458,11 @@ describe("ColorAdjustmentsEffect", () => {
     expect(opaqueMid[0]).toBeCloseTo(0.18, 2);
     expect(opaqueMid[3]).toBeCloseTo(1, 3);
 
-    // 2. Semi-transparent (alpha = 0.5) 18% middle gray at +100 contrast remains ~0.09 (not ~0.043)
     scene.background.solidColor = new Color(0.18, 0.18, 0.18, 0.5);
-    grading.contrast.value = 100;
     engine.update();
     colorTex.getPixelBuffer(0, 0, SIZE, SIZE, 0, pixels);
     const semiMid = readCenterFloat();
-    expect(semiMid[0]).toBeCloseTo(0.09, 2);
-    expect(semiMid[1]).toBeCloseTo(0.09, 2);
-    expect(semiMid[2]).toBeCloseTo(0.09, 2);
+    expect(semiMid[0]).toBeCloseTo(opaqueMid[0] * 0.5, 3);
     expect(semiMid[3]).toBeCloseTo(0.5, 3);
 
     // 3. Fully transparent black (0, 0, 0, 0) at -100 contrast stays (0, 0, 0, 0) (not lifted to 0.18)
@@ -293,7 +476,7 @@ describe("ColorAdjustmentsEffect", () => {
     expect(zeroAlpha[2]).toBeCloseTo(0, 4);
     expect(zeroAlpha[3]).toBeCloseTo(0, 4);
 
-    // 4. Additive Bloom in zero-alpha regions is preserved under -100 and +100 contrast
+    // 4. Additive Bloom in zero-alpha regions is preserved smoothly under negative and positive contrast
     const brightEntity = scene.createRootEntity("BrightCube");
     const brightRenderer = brightEntity.addComponent(MeshRenderer);
     brightRenderer.mesh = PrimitiveMesh.createCuboid(engine, 2, 2, 2);
@@ -306,7 +489,7 @@ describe("ColorAdjustmentsEffect", () => {
     bloom.threshold.value = 0.8;
     bloom.intensity.value = 1.0;
 
-    for (const contrastValue of [-100, 100]) {
+    for (const contrastValue of [-100, -50, 100]) {
       grading.contrast.value = contrastValue;
       engine.update();
       colorTex.getPixelBuffer(0, 0, SIZE, SIZE, 0, pixels);

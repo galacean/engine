@@ -17,6 +17,12 @@ export class ColorAdjustmentsEffect extends PostProcessEffect {
   static _whiteBalanceMatrixProperty: ShaderProperty = ShaderProperty.getByName("material_WhiteBalanceMatrix");
   /** @internal */
   static _adjustmentsProperty: ShaderProperty = ShaderProperty.getByName("material_ColorAdjustments");
+  /** @internal */
+  static _surfaceProperty = ShaderProperty.getByName("material_GradingSurface");
+  /** @internal */
+  static _surfaceBloomProperty = ShaderProperty.getByName("material_GradingSurfaceBloom");
+  /** @internal */
+  static _backdropProperty = ShaderProperty.getByName("material_GradingBackdrop");
 
   /** Exposure compensation in EV stops. */
   postExposure = new PostProcessEffectFloatParameter(0, -10, 10);
@@ -24,7 +30,12 @@ export class ColorAdjustmentsEffect extends PostProcessEffect {
   temperature = new PostProcessEffectFloatParameter(0, -100, 100);
   /** White-balance green/magenta tint in the artist-facing range [-100, 100]. */
   tint = new PostProcessEffectFloatParameter(0, -100, 100);
-  /** Contrast in ARRI LogC space around middle gray in the artist-facing range [-100, 100]. */
+  /**
+   * Contrast in ARRI LogC space around middle gray in the artist-facing range [-100, 100].
+   * @remarks On transparent output, surface colors follow their coverage and additive light preserves destination alpha.
+   * Mixed surface and additive draws can require an extra color target when contrast is active.
+   * Images loaded from a previous camera or produced by an earlier post pass are graded as a composite over black.
+   */
   contrast = new PostProcessEffectFloatParameter(0, -100, 100);
   /** Luminance-preserving saturation in the artist-facing range [-100, 100]. */
   saturation = new PostProcessEffectFloatParameter(0, -100, 100);

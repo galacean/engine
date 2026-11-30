@@ -1,4 +1,4 @@
-import { Vector2 } from "@galacean/engine-math";
+import { Color, Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
@@ -8,7 +8,7 @@ import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
-import { FinalPass } from "../postProcess";
+import { BloomEffect, ColorAdjustmentsEffect, FinalPass, PostProcessUberPass } from "../postProcess";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
@@ -30,6 +30,8 @@ import { OpaqueTexturePass } from "./OpaqueTexturePass";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
+import { ForwardColor } from "./RenderQueue";
+import type { RenderTargetPool } from "./RenderTargetPool";
 import { PipelineStage } from "./enums/PipelineStage";
 /**
  * Basic render pipeline.
@@ -42,6 +44,8 @@ export class BasicRenderPipeline {
   private _lastCanvasSize = new Vector2();
 
   private _internalColorTarget: RenderTarget | null = null;
+  private _surfaceColorTarget: RenderTarget | null = null;
+  private _gradingSurface: Texture2D | Color | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass;
@@ -71,9 +75,16 @@ export class BasicRenderPipeline {
    */
   destroy(): void {
     this._cullingResults.destroy();
+    this._releaseFrameTargets(this._camera.engine._renderTargetPool);
+    this._camera = null!;
+  }
 
-    const pool = this._camera.engine._renderTargetPool;
-
+  private _releaseFrameTargets(pool: RenderTargetPool): void {
+    if (this._surfaceColorTarget) {
+      pool.freeRenderTarget(this._surfaceColorTarget);
+      this._surfaceColorTarget = null;
+    }
+    this._gradingSurface = null;
     if (this._internalColorTarget) {
       pool.freeRenderTarget(this._internalColorTarget);
       this._internalColorTarget = null;
@@ -83,8 +94,6 @@ export class BasicRenderPipeline {
       pool.freeTexture(this._copyBackgroundTexture);
       this._copyBackgroundTexture = null;
     }
-
-    this._camera = null!;
   }
 
   /**
@@ -199,35 +208,37 @@ export class BasicRenderPipeline {
       this._saoPass.release();
     }
 
-    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
-
-    // Return the per-frame leases so the next camera with matching shape can reuse them
-    if (this._internalColorTarget) {
-      pool.freeRenderTarget(this._internalColorTarget);
-      this._internalColorTarget = null;
-    }
-    if (this._copyBackgroundTexture) {
-      pool.freeTexture(this._copyBackgroundTexture);
-      this._copyBackgroundTexture = null;
+    try {
+      this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+    } finally {
+      this._releaseFrameTargets(pool);
     }
   }
 
-  private _drawRenderPass(
+  /** @internal Surface RGB before additive lighting, when the input still comes from the forward render. */
+  _getGradingSurface(source: Texture2D): Texture2D | Color | null {
+    if (source !== this._internalColorTarget?.getColorTexture(0)) return null;
+    return this._gradingSurface;
+  }
+
+  private _drawSceneColor(
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
-    cubeFace?: TextureCubeFace,
-    mipLevel?: number
+    cubeFace: TextureCubeFace | undefined,
+    mipLevel: number | undefined,
+    internalColorTarget: RenderTarget | null,
+    capture = SurfaceCapture.None
   ) {
+    const surfaceOnly = capture === SurfaceCapture.RenderSurfaces;
     const cullingResults = this._cullingResults;
     const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
 
-    const { engine, renderTarget: cameraRenderTarget } = camera;
+    const { engine } = camera;
     const scene = camera.scene!;
     const { background } = scene;
 
     const rhi = engine._hardwareRenderer;
-    const internalColorTarget = this._internalColorTarget;
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
     const needFlipProjection = !!internalColorTarget || (camera.renderTarget && cubeFace == undefined);
@@ -284,8 +295,8 @@ export class BasicRenderPipeline {
       maskManager.hasStencilWritten = false;
     }
 
-    opaqueQueue.render(context, PipelineStage.Forward);
-    alphaTestQueue.render(context, PipelineStage.Forward);
+    opaqueQueue.render(context, PipelineStage.Forward, undefined, surfaceOnly);
+    alphaTestQueue.render(context, PipelineStage.Forward, undefined, surfaceOnly);
     if (finalClearFlags & CameraClearFlags.Color) {
       if (background.mode === BackgroundMode.Sky) {
         background.sky._render(context);
@@ -309,16 +320,121 @@ export class BasicRenderPipeline {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     }
 
-    transparentQueue.render(context, PipelineStage.Forward);
+    if (capture === SurfaceCapture.CopyColor || capture === SurfaceCapture.CopyAndRenderTransparent) {
+      const surface = this._surfaceColorTarget!;
+      const includeTransparent = capture === SurfaceCapture.CopyAndRenderTransparent;
+      let ignore = CameraClearFlags.DepthStencil;
+      if (includeTransparent) {
+        // Both copies start with the same opaque visibility and stencil. Rebuild transient sprite masks on each.
+        maskManager.clearMask(context, PipelineStage.Forward);
+        const depth = surface._depthFormat;
+        if (depth !== null) {
+          if (depth !== TextureFormat.Stencil) ignore &= ~CameraClearFlags.Depth;
+          if (
+            depth === TextureFormat.Stencil ||
+            depth === TextureFormat.DepthStencil ||
+            depth === TextureFormat.Depth24Stencil8 ||
+            depth === TextureFormat.Depth32Stencil8
+          ) {
+            ignore &= ~CameraClearFlags.Stencil;
+          }
+        }
+      } else {
+        colorTarget!._blitRenderTarget();
+      }
+      rhi.blitInternalRTByBlitFrameBuffer(colorTarget, surface, ignore, PipelineUtils.defaultViewport);
+      if (includeTransparent) {
+        const hadStencil = maskManager.hasStencilWritten;
+        context.setRenderTarget(surface, colorViewport, mipLevel, cubeFace);
+        transparentQueue.render(context, PipelineStage.Forward, undefined, true);
+        maskManager.clearMask(context, PipelineStage.Forward);
+        maskManager.hasStencilWritten = hadStencil;
+      }
+      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
+    }
+    transparentQueue.render(context, PipelineStage.Forward, undefined, surfaceOnly);
     // Revert stencil buffer generated by mask
     maskManager.clearMask(context, PipelineStage.Forward);
+  }
+
+  private _prepareGradingSurface(
+    context: RenderContext,
+    camera: Camera,
+    finalClearFlags: CameraClearFlags,
+    cubeFace?: TextureCubeFace,
+    mipLevel?: number
+  ): SurfaceCapture {
+    const { engine } = camera;
+    const internalColorTarget = this._internalColorTarget;
+    const { postProcessManager, background } = camera.scene!;
+    const grading = camera.enablePostProcess && postProcessManager.getBlendEffect(ColorAdjustmentsEffect);
+    if (
+      !grading ||
+      !grading.enabled ||
+      grading.contrast.value === 0 ||
+      !internalColorTarget ||
+      !(finalClearFlags & CameraClearFlags.Color) ||
+      !(engine._getActivePostProcessPasses()[0] instanceof PostProcessUberPass)
+    ) {
+      return SurfaceCapture.None;
+    }
+    const color = internalColorTarget.getColorTexture(0) as Texture2D;
+    this._gradingSurface = color;
+    if (color.format === TextureFormat.R11G11B10_UFloat) return SurfaceCapture.None;
+    const { opaqueQueue, alphaTestQueue, transparentQueue } = this._cullingResults;
+    const early =
+      opaqueQueue._getForwardColor(PipelineStage.Forward) | alphaTestQueue._getForwardColor(PipelineStage.Forward);
+    const transparent = transparentQueue._getForwardColor(PipelineStage.Forward);
+    if (!((early | transparent) & ForwardColor.Additive)) return SurfaceCapture.None;
+
+    const clear = background.solidColor;
+    if (
+      early === ForwardColor.None &&
+      transparent === ForwardColor.Additive &&
+      background.mode === BackgroundMode.SolidColor &&
+      (!postProcessManager.getBlendEffect(BloomEffect)?.isValid() || (clear.r === 0 && clear.g === 0 && clear.b === 0))
+    ) {
+      // A constant surface needs no texture. Zero radiance also produces zero bloom at every mip.
+      this._gradingSurface = clear;
+      return SurfaceCapture.None;
+    }
+    const copyOnly = !(early & ForwardColor.Additive) && transparent === ForwardColor.Additive;
+    const surface = engine._renderTargetPool.allocateColorTargetLike(
+      internalColorTarget,
+      copyOnly ? null : internalColorTarget._depthFormat,
+      copyOnly ? 1 : internalColorTarget.antiAliasing
+    );
+    this._surfaceColorTarget = surface;
+    this._gradingSurface = surface.getColorTexture(0) as Texture2D;
+    if (copyOnly) return SurfaceCapture.CopyColor;
+    if (!(early & ForwardColor.Additive) && internalColorTarget.antiAliasing === 1) {
+      return SurfaceCapture.CopyAndRenderTransparent;
+    }
+    // MSAA visibility is per sample. Reuse the culled draws to reproduce it when a depth/stencil blit cannot.
+    this._drawSceneColor(context, camera, finalClearFlags, cubeFace, mipLevel, surface, SurfaceCapture.RenderSurfaces);
+    surface._blitRenderTarget();
+    return SurfaceCapture.None;
+  }
+
+  private _drawRenderPass(
+    context: RenderContext,
+    camera: Camera,
+    finalClearFlags: CameraClearFlags,
+    cubeFace?: TextureCubeFace,
+    mipLevel?: number
+  ) {
+    const { engine, renderTarget: cameraRenderTarget } = camera;
+    const internalColorTarget = this._internalColorTarget;
+    const colorTarget = internalColorTarget || cameraRenderTarget;
+    const { postProcessManager } = camera.scene!;
+    const capture = this._prepareGradingSurface(context, camera, finalClearFlags, cubeFace, mipLevel);
+    this._drawSceneColor(context, camera, finalClearFlags, cubeFace, mipLevel, internalColorTarget, capture);
 
     // Output render target of each stage
     let outputTarget: RenderTarget | null = null;
 
     // Post process
     const needFinalPass = camera._needFinalPass();
-    const { postProcessManager } = scene;
     if (camera.enablePostProcess && postProcessManager._isValid()) {
       outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
       postProcessManager._render(camera, internalColorTarget!, outputTarget);
@@ -508,4 +624,11 @@ export enum RenderQueueFlags {
   AlphaTest = 0x2,
   Transparent = 0x4,
   All = 0x7
+}
+
+enum SurfaceCapture {
+  None,
+  CopyColor,
+  CopyAndRenderTransparent,
+  RenderSurfaces
 }
