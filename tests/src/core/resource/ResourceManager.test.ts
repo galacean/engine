@@ -128,17 +128,17 @@ describe("ResourceManager", () => {
   describe("load asset", () => {
     it("loads concurrent uncached requests independently", async () => {
       const resourceManager = engine.resourceManager;
-      const url = "Assets/concurrent-primitive.mesh";
+      const url = "Assets/concurrent.scene";
       const resolves: ((value?: any) => void)[] = [];
       const cachePool = (resourceManager as any)._assetUrlPool;
       cachePool[url] = { instanceId: 987654329 };
       const loaderSpy = vi
-        .spyOn(ResourceManager._loaders[AssetType.PrimitiveMesh], "load")
+        .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
         .mockImplementation(() => new AssetPromise((resolve) => resolves.push(resolve)) as any);
 
       try {
-        const firstPromise = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url });
-        const secondPromise = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url });
+        const firstPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
+        const secondPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
 
         expect(loaderSpy).toHaveBeenCalledTimes(2);
 
@@ -158,11 +158,11 @@ describe("ResourceManager", () => {
 
     it("cancels every pending uncached request for a URL", async () => {
       const resourceManager = engine.resourceManager;
-      const url = "Assets/cancel-primitive.mesh";
+      const url = "Assets/cancel.scene";
       const resolves: ((value?: any) => void)[] = [];
       const cancelSpies = [vi.fn(), vi.fn(), vi.fn()];
       let loadIndex = 0;
-      const loaderSpy = vi.spyOn(ResourceManager._loaders[AssetType.PrimitiveMesh], "load").mockImplementation(
+      const loaderSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load").mockImplementation(
         () =>
           new AssetPromise((resolve, _reject, _setComplete, _setDetail, onCancel) => {
             resolves.push(resolve);
@@ -171,12 +171,12 @@ describe("ResourceManager", () => {
       );
 
       try {
-        const firstPromise = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url });
-        const secondPromise = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url });
+        const firstPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
+        const secondPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
         resolves[0]({ instanceId: 987654328 });
         await expect(firstPromise).resolves.toEqual({ instanceId: 987654328 });
 
-        const thirdPromise = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url });
+        const thirdPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
         resourceManager.cancelNotLoaded(url);
 
         expect(cancelSpies[0]).not.toHaveBeenCalled();
@@ -196,14 +196,14 @@ describe("ResourceManager", () => {
       let resolveUncached!: (value?: any) => void;
       let resolveCached!: (value?: any) => void;
       const uncachedSpy = vi
-        .spyOn(ResourceManager._loaders[AssetType.PrimitiveMesh], "load")
+        .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
         .mockImplementation(() => new AssetPromise((resolve) => (resolveUncached = resolve)) as any);
       const cachedSpy = vi
         .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
         .mockImplementation(() => new AssetPromise((resolve) => (resolveCached = resolve)) as any);
 
       try {
-        const uncachedPromise = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url });
+        const uncachedPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
         const firstCachedPromise = resourceManager.load<any>({ type: AssetType.JSON, url });
         const secondCachedPromise = resourceManager.load<any>({ type: AssetType.JSON, url });
 
@@ -231,11 +231,11 @@ describe("ResourceManager", () => {
     it("cancels both cached and uncached pending requests by URL and globally", async () => {
       const resourceManager = new ResourceManager(engine);
       const sharedUrl = "Assets/cancel-mixed-shared.json";
-      const otherUrl = "Assets/cancel-mixed-other.mesh";
+      const otherUrl = "Assets/cancel-mixed-other.scene";
       const uncachedSharedCancel = vi.fn();
       const cachedSharedCancel = vi.fn();
       const uncachedOtherCancel = vi.fn();
-      const uncachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.PrimitiveMesh], "load").mockImplementation(
+      const uncachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load").mockImplementation(
         (item) =>
           new AssetPromise((_resolve, _reject, _setComplete, _setDetail, onCancel) => {
             onCancel(item.url === sharedUrl ? uncachedSharedCancel : uncachedOtherCancel);
@@ -249,9 +249,9 @@ describe("ResourceManager", () => {
       );
 
       try {
-        const uncachedShared = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url: sharedUrl });
+        const uncachedShared = resourceManager.load<any>({ type: AssetType.Scene, url: sharedUrl });
         const cachedShared = resourceManager.load<any>({ type: AssetType.JSON, url: sharedUrl });
-        const uncachedOther = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url: otherUrl });
+        const uncachedOther = resourceManager.load<any>({ type: AssetType.Scene, url: otherUrl });
 
         resourceManager.cancelNotLoaded(sharedUrl);
         expect(uncachedSharedCancel).toHaveBeenCalledOnce();
