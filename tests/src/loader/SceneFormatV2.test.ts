@@ -694,6 +694,11 @@ describe("SceneParser v2 entity tree", () => {
                   intensity: { value: 1.25 }
                 }
               }
+            },
+            {
+              method: "addEffect",
+              args: [{ $class: "ColorGradingEffect" }],
+              result: { props: { postExposure: { value: 1.5 }, tint: { value: -20 } } }
             }
           ]
         } as any
@@ -713,38 +718,11 @@ describe("SceneParser v2 entity tree", () => {
     expect(effect).to.be.instanceOf(BloomEffect);
     expect(effect.threshold.value).to.equal(0.85);
     expect(effect.intensity.value).to.equal(1.25);
-  });
-
-  it("loads the ColorGradingEffect and its settings", async () => {
-    const data = createSceneData(
-      [{ name: "Grading", components: [0] }],
-      [
-        {
-          type: "PostProcess",
-          calls: [
-            {
-              method: "addEffect",
-              args: [{ $class: "ColorGradingEffect" }],
-              result: { props: { postExposure: { value: 1.5 }, tint: { value: -20 } } }
-            }
-          ]
-        }
-      ],
-      [0]
-    );
-
-    const scene = new Scene(engine);
-    try {
-      const parser = new SceneParser(data, new ParserContext(engine, ParserType.Scene, scene), scene);
-      parser.start();
-      await parser.promise;
-      const grading = scene.rootEntities[0].getComponent(PostProcess).getEffect(ColorGradingEffect)!;
-      expect(grading.postExposure.value).to.equal(1.5);
-      expect(grading.tint.value).to.equal(-20);
-      expect(Loader.getClassName(grading.constructor)).to.equal("ColorGradingEffect");
-    } finally {
-      scene.destroy();
-    }
+    const grading = postProcess.getEffect(ColorGradingEffect)!;
+    expect(grading.postExposure.value).to.equal(1.5);
+    expect(grading.tint.value).to.equal(-20);
+    expect(Loader.getClassName(grading.constructor)).to.equal("ColorGradingEffect");
+    scene.destroy();
   });
 
   it("should throw a clear error when component type is not registered", async () => {
