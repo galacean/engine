@@ -71,6 +71,10 @@ export class BasicRenderPipeline {
    */
   destroy(): void {
     this._cullingResults.destroy();
+    this._depthOnlyPass.release();
+    this._saoPass.destroy();
+    this._opaqueTexturePass.release();
+    this._finalPass.destroy();
 
     const pool = this._camera.engine._renderTargetPool;
 
@@ -306,6 +310,7 @@ export class BasicRenderPipeline {
       // Should revert to original render target
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
+      this._opaqueTexturePass.release();
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     }
 

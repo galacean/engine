@@ -80,4 +80,12 @@ export class FinalPass extends PipelinePass {
     }
     this._inputRenderTarget = null;
   }
+
+  destroy(): void {
+    this.release();
+    this._sRGBmaterial._addReferCount(-1);
+    this._sRGBmaterial.destroy();
+    this._antiAliasingMaterial._addReferCount(-1);
+    this._antiAliasingMaterial.destroy();
+  }
 }

@@ -166,6 +166,12 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     this._depthRenderTarget = null;
   }
 
+  destroy(): void {
+    this.release();
+    this._material._addReferCount(-1);
+    this._material.destroy();
+  }
+
   private _updateBlurKernel(blurShaderData: ShaderData, quality: AmbientOcclusionQuality): void {
     if (quality === this._quality) {
       return;

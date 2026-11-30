@@ -1,8 +1,11 @@
 import {
+  AudioClip,
+  AudioSource,
   BloomEffect,
   Camera,
   Engine,
   Entity,
+  Matrix,
   MeshRenderer,
   ParticleMaterial,
   ParticleRenderer,
@@ -11,6 +14,8 @@ import {
   PrefabResource,
   PrimitiveMesh,
   Script,
+  Skin,
+  SkinnedMeshRenderer,
   Sprite,
   SpriteRenderer,
   Texture2D,
@@ -559,5 +564,118 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
 
     engine.resourceManager.gc();
     expect(prefab.destroyed).toBe(true);
+  });
+
+  it("manages SkinnedMeshRenderer jointTexture via shaderData without isGCIgnored and destroys replaced textures", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    const scene = engine.sceneManager.activeScene!;
+    const camEntity = scene.createRootEntity("camera");
+    camEntity.transform.setPosition(0, 0, 5);
+    camEntity.addComponent(Camera);
+
+    const root = scene.createRootEntity("skinned");
+    const bone0 = root.createChild("bone0");
+    const bone1 = root.createChild("bone1");
+    const bone2 = root.createChild("bone2");
+
+    const smr = root.addComponent(SkinnedMeshRenderer);
+    smr.mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    smr.setMaterial(new UnlitMaterial(engine));
+    (smr as any)._maxVertexUniformVectors = 52; // remainUniformJointCount = Math.ceil((52 - 48) / 4) = 1
+
+    const skin = new Skin("TestSkin");
+    skin.rootBone = bone0;
+    skin.bones = [bone0, bone1];
+    skin.inverseBindMatrices = [new Matrix(), new Matrix()];
+    smr.skin = skin;
+
+    engine.update();
+    const firstJointTexture: Texture2D = (smr as any)._jointTexture;
+    expect(firstJointTexture).toBeTruthy();
+    expect(firstJointTexture.isGCIgnored).toBe(false);
+    expect(firstJointTexture.refCount).toBe(1);
+
+    // Active jointTexture survives gc() via smr.shaderData
+    engine.resourceManager.gc();
+    expect(firstJointTexture.destroyed).toBe(false);
+
+    // Growing bone count replaces and immediately destroys the old jointTexture
+    skin.bones = [bone0, bone1, bone2];
+    skin.inverseBindMatrices = [new Matrix(), new Matrix(), new Matrix()];
+    engine.update();
+    const secondJointTexture: Texture2D = (smr as any)._jointTexture;
+    expect(secondJointTexture).not.toBe(firstJointTexture);
+    expect(firstJointTexture.destroyed).toBe(true);
+    expect(secondJointTexture.refCount).toBe(1);
+
+    // Falling back within uniform budget unbinds and immediately destroys jointTexture
+    skin.bones = [bone0];
+    skin.inverseBindMatrices = [new Matrix()];
+    engine.update();
+    expect(secondJointTexture.destroyed).toBe(true);
+    expect((smr as any)._jointTexture).toBeNull();
+  });
+
+  it("skips AudioSource.clip refCount on prefab templates so a single gc() collects prefab and clip", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    const clip = new AudioClip(engine, "template-clip");
+    const prefab = new PrefabResource(engine, "audio-prefab");
+    prefab._addDependenceAsset(clip);
+    const templateRoot = new Entity(engine, "template-root");
+    (templateRoot as any)._markAsTemplate(prefab);
+    prefab._root = templateRoot;
+    templateRoot.addComponent(AudioSource).clip = clip;
+
+    expect(clip.refCount).toBe(0);
+
+    const instance = prefab.instantiate();
+    expect(clip.refCount).toBe(1);
+    instance.destroy();
+    expect(clip.refCount).toBe(0);
+
+    engine.resourceManager.gc();
+    expect(prefab.destroyed).toBe(true);
+    expect(clip.destroyed).toBe(true);
+  });
+
+  it("destroys Camera FinalPass and ScalableAmbientObscurancePass materials on Camera destroy without shader refCount leaks", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    const shaders = Engine._builtinShaders;
+    const baseFinalSRGBRef = shaders.finalSRGB._getReferCount();
+    const baseFinalAARef = shaders.finalAntiAliasing._getReferCount();
+    const baseSAORef = shaders.scalableAmbientOcclusion._getReferCount();
+
+    const scene = engine.sceneManager.activeScene!;
+    const cameraEntity = scene.createRootEntity("temp-camera");
+    const camera = cameraEntity.addComponent(Camera);
+    const pipeline = (camera as any)._renderPipeline;
+    const finalSRGBMat = pipeline._finalPass._sRGBmaterial;
+    const finalAAMat = pipeline._finalPass._antiAliasingMaterial;
+    const saoMat = pipeline._saoPass._material;
+
+    expect(shaders.finalSRGB._getReferCount()).toBe(baseFinalSRGBRef + 1);
+    expect(shaders.finalAntiAliasing._getReferCount()).toBe(baseFinalAARef + 1);
+    expect(shaders.scalableAmbientOcclusion._getReferCount()).toBe(baseSAORef + 1);
+
+    cameraEntity.destroy();
+
+    expect(finalSRGBMat.destroyed).toBe(true);
+    expect(finalAAMat.destroyed).toBe(true);
+    expect(saoMat.destroyed).toBe(true);
+    expect(shaders.finalSRGB._getReferCount()).toBe(baseFinalSRGBRef);
+    expect(shaders.finalAntiAliasing._getReferCount()).toBe(baseFinalAARef);
+    expect(shaders.scalableAmbientOcclusion._getReferCount()).toBe(baseSAORef);
   });
 });
