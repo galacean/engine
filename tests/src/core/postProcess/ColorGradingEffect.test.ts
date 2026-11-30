@@ -5,7 +5,8 @@ import {
   BloomEffect,
   Camera,
   Color,
-  ColorAdjustmentsEffect,
+  ColorGradingEffect,
+  Layer,
   Matrix,
   MeshRenderer,
   MSAASamples,
@@ -25,6 +26,10 @@ import {
   Vector3,
   WebGLEngine
 } from "@galacean/engine";
+import {
+  computeWhiteBalanceGains,
+  computeWhiteBalanceMatrix
+} from "@galacean/engine-core/src/postProcess/WhiteBalance";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const SIZE = 64;
@@ -67,7 +72,7 @@ function createFloatGradingScene(engine: WebGLEngine) {
 
   const post = scene.createRootEntity("Post").addComponent(PostProcess);
   post.isGlobal = true;
-  const grading = post.addEffect(ColorAdjustmentsEffect)!;
+  const grading = post.addEffect(ColorGradingEffect)!;
   const pixels = new Float32Array(SIZE * SIZE * 4);
   const readCenterFloat = (): [number, number, number, number] => {
     const cx = SIZE >> 1;
@@ -141,7 +146,7 @@ function addTranslucentScreen(scene: Scene) {
   return { screen, screenRenderer, surface };
 }
 
-describe("ColorAdjustmentsEffect", () => {
+describe("ColorGradingEffect", () => {
   let engine: WebGLEngine;
 
   beforeAll(async () => {
@@ -155,8 +160,8 @@ describe("ColorAdjustmentsEffect", () => {
     engine.destroy();
   });
 
-  it("exposes expected defaults, active-state gating, clamping, and white-balance matrix parity", () => {
-    const effect = new ColorAdjustmentsEffect();
+  it("exposes the parameter defaults, clamps slider values, and skips neutral grading", () => {
+    const effect = new ColorGradingEffect();
     // All-zero defaults are a no-op so mobile skips extra post-process work
     expect(effect.isValid()).toBe(false);
     expect(effect.postExposure.value).toBe(0);
@@ -178,17 +183,19 @@ describe("ColorAdjustmentsEffect", () => {
     effect.saturation.value = -200;
     expect(effect.saturation.value).toBe(-100);
     expect(effect.isValid()).toBe(true);
+  });
 
-    const neutral = ColorAdjustmentsEffect._computeWhiteBalance(0, 0, new Vector3());
+  it("precomputes a white-balance matrix matching per-channel LMS adaptation", () => {
+    const neutral = computeWhiteBalanceGains(0, 0, new Vector3());
     expect(neutral.x).toBeCloseTo(1, 3);
     expect(neutral.y).toBeCloseTo(1, 3);
     expect(neutral.z).toBeCloseTo(1, 3);
 
-    const identityMat = ColorAdjustmentsEffect._computeWhiteBalanceMatrix(0, 0, new Matrix());
+    const identityMat = computeWhiteBalanceMatrix(0, 0, new Matrix());
     expect(Array.from(identityMat.elements)).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
-    const warm = ColorAdjustmentsEffect._computeWhiteBalance(60, 0, new Vector3());
-    const cool = ColorAdjustmentsEffect._computeWhiteBalance(-60, 0, new Vector3());
+    const warm = computeWhiteBalanceGains(60, 0, new Vector3());
+    const cool = computeWhiteBalanceGains(-60, 0, new Vector3());
     expect(warm.x).toBeGreaterThan(warm.z);
     expect(cool.z).toBeGreaterThan(cool.x);
 
@@ -199,8 +206,8 @@ describe("ColorAdjustmentsEffect", () => {
       [-55, 40],
       [0, 50]
     ] as const) {
-      const wb = ColorAdjustmentsEffect._computeWhiteBalance(temp, tint, new Vector3());
-      const mat = ColorAdjustmentsEffect._computeWhiteBalanceMatrix(temp, tint, new Matrix());
+      const wb = computeWhiteBalanceGains(temp, tint, new Vector3());
+      const mat = computeWhiteBalanceMatrix(temp, tint, new Matrix());
       const e = mat.elements;
       const matResult: [number, number, number] = [
         e[0] * sample[0] + e[4] * sample[1] + e[8] * sample[2],
@@ -230,7 +237,7 @@ describe("ColorAdjustmentsEffect", () => {
 
     const post = scene.createRootEntity("Post").addComponent(PostProcess);
     post.isGlobal = true;
-    const grading = post.addEffect(ColorAdjustmentsEffect)!;
+    const grading = post.addEffect(ColorGradingEffect)!;
     const pixels = new Uint8Array(SIZE * SIZE * 4);
 
     // Baseline with default (inactive) grading
@@ -333,6 +340,42 @@ describe("ColorAdjustmentsEffect", () => {
     scene.destroy();
   });
 
+  it("uses the camera's blended slider values to grade the image", () => {
+    const { scene, camera, grading, renderCenter, rt } = createFloatGradingScene(engine);
+    try {
+      scene.background.solidColor.set(0.24, 0.15, 0.08, 1);
+      camera.postProcessMask = Layer.Layer0;
+      grading.postExposure.value = 1;
+      grading.temperature.value = 40;
+      grading.tint.value = -20;
+      grading.contrast.value = 25;
+      grading.saturation.value = -30;
+      const expectedBlend = renderCenter();
+
+      const overlay = scene.createRootEntity("White balance and exposure").addComponent(PostProcess);
+      overlay.layer = Layer.Layer1;
+      overlay.priority = 1;
+      const overrides = overlay.addEffect(ColorGradingEffect)!;
+      overrides.postExposure.value = grading.postExposure.value;
+      overrides.temperature.value = grading.temperature.value;
+      overrides.tint.enabled = false;
+      overrides.contrast.enabled = false;
+      overrides.saturation.enabled = false;
+
+      grading.postExposure.value = -1;
+      grading.temperature.value = -40;
+      const base = renderCenter();
+      expect(base[0]).toBeLessThan(expectedBlend[0]);
+      camera.postProcessMask = Layer.Layer0 | Layer.Layer1;
+      expect(renderCenter()).toEqual(expectedBlend);
+      camera.postProcessMask = Layer.Layer0;
+      expect(renderCenter()).toEqual(base);
+    } finally {
+      scene.destroy();
+      rt.destroy(true);
+    }
+  });
+
   it("keeps additive particle light independent of a solid background's coverage", () => {
     const { scene, grading, verifyAlphaRamp, destroy } = createParticleGradingScene(engine);
     try {
@@ -356,6 +399,8 @@ describe("ColorAdjustmentsEffect", () => {
     const { scene, post, grading, material, renderCenter, verifyAlphaRamp, destroy } =
       createParticleGradingScene(engine);
     const { screen, screenRenderer, surface } = addTranslucentScreen(scene);
+    const dirt = new Texture2D(engine, 1, 1, TextureFormat.R8G8B8A8_UNorm, false, false);
+    dirt.setPixelBuffer(new Uint8Array([255, 255, 255, 255]));
     try {
       scene.background.solidColor.set(0, 0, 0, 1);
       grading.contrast.value = 100;
@@ -377,6 +422,13 @@ describe("ColorAdjustmentsEffect", () => {
       bloom.threshold.value = 0.05;
       bloom.intensity.value = 1;
       expect(verifyAlphaRamp()[0]).toBeGreaterThan(behind[0]);
+      bloom.highQualityFiltering.value = true;
+      const filtered = verifyAlphaRamp()[0];
+      bloom.dirtTexture.value = dirt;
+      bloom.dirtIntensity.value = 1;
+      expect(verifyAlphaRamp()[0]).toBeGreaterThan(filtered);
+      bloom.dirtTexture.value = null;
+      expect(verifyAlphaRamp()[0]).toBeCloseTo(filtered, 3);
       bloom.enabled = false;
 
       // Opaque geometry at the edge of the viewport precedes an additive-only transparent queue.
@@ -388,6 +440,7 @@ describe("ColorAdjustmentsEffect", () => {
     } finally {
       destroy();
       surface.destroy();
+      dirt.destroy();
     }
   });
 

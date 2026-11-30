@@ -8,7 +8,7 @@ import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
-import { BloomEffect, ColorAdjustmentsEffect, FinalPass, PostProcessUberPass } from "../postProcess";
+import { BloomEffect, ColorGradingEffect, FinalPass, PostProcessUberPass } from "../postProcess";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
@@ -367,7 +367,7 @@ export class BasicRenderPipeline {
     const { engine } = camera;
     const internalColorTarget = this._internalColorTarget;
     const { postProcessManager, background } = camera.scene!;
-    const grading = camera.enablePostProcess && postProcessManager.getBlendEffect(ColorAdjustmentsEffect);
+    const grading = camera.enablePostProcess && postProcessManager.getBlendEffect(ColorGradingEffect);
     if (
       !grading ||
       !grading.enabled ||

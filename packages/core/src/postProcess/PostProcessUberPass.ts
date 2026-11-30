@@ -4,13 +4,22 @@ import { Engine } from "../Engine";
 import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
+import { ShaderMacro, ShaderProperty } from "../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
-import { BloomDownScaleMode, BloomEffect, ColorAdjustmentsEffect, TonemappingEffect } from "./effects";
+import { BloomDownScaleMode, BloomEffect, ColorGradingEffect, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
+import { computeWhiteBalanceMatrix } from "./WhiteBalance";
 
 export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
+
+  private static readonly _colorGradingMacro = ShaderMacro.getByName("ENABLE_EFFECT_COLOR_GRADING");
+  private static readonly _colorGradingParams = ShaderProperty.getByName("material_ColorGradingParams");
+  private static readonly _whiteBalanceMatrixProp = ShaderProperty.getByName("material_WhiteBalanceMatrix");
+  private static readonly _gradingSurfaceProp = ShaderProperty.getByName("material_GradingSurface");
+  private static readonly _gradingSurfaceBloomProp = ShaderProperty.getByName("material_GradingSurfaceBloom");
+  private static readonly _gradingBackdropProp = ShaderProperty.getByName("material_GradingBackdrop");
 
   private _uberMaterial: Material;
 
@@ -41,9 +50,9 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
-    uberShaderData.setMatrix(ColorAdjustmentsEffect._whiteBalanceMatrixProperty, new Matrix());
-    uberShaderData.setColor(ColorAdjustmentsEffect._backdropProperty, new Color());
-    uberShaderData.setVector4(ColorAdjustmentsEffect._adjustmentsProperty, new Vector4(1, 1, 1, 0));
+    uberShaderData.setMatrix(PostProcessUberPass._whiteBalanceMatrixProp, new Matrix());
+    uberShaderData.setColor(PostProcessUberPass._gradingBackdropProp, new Color());
+    uberShaderData.setVector4(PostProcessUberPass._colorGradingParams, new Vector4(1, 1, 1, 0));
   }
 
   /** @inheritdoc */
@@ -54,8 +63,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    const colorAdjustmentsBlend = postProcessManager.getBlendEffect(ColorAdjustmentsEffect);
-    return bloomBlend?.isValid() || tonemappingBlend?.isValid() || colorAdjustmentsBlend?.isValid();
+    const colorGradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
+    return bloomBlend?.isValid() || tonemappingBlend?.isValid() || colorGradingBlend?.isValid();
   }
 
   /**
@@ -66,9 +75,9 @@ export class PostProcessUberPass extends PostProcessPass {
     const uberShaderData = this._uberMaterial.shaderData;
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    const colorAdjustmentsBlend = postProcessManager.getBlendEffect(ColorAdjustmentsEffect);
+    const colorGradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
 
-    const surface = this._setupColorAdjustments(colorAdjustmentsBlend, camera, srcTexture);
+    const surface = this._setupColorGrading(colorGradingBlend, camera, srcTexture);
     try {
       if (bloomBlend?.isValid()) {
         this._setupBloom(bloomBlend, camera, srcTexture, surface);
@@ -89,8 +98,8 @@ export class PostProcessUberPass extends PostProcessPass {
       Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
     } finally {
       if (surface) {
-        uberShaderData.setTexture(ColorAdjustmentsEffect._surfaceProperty, null);
-        uberShaderData.setTexture(ColorAdjustmentsEffect._surfaceBloomProperty, null);
+        uberShaderData.setTexture(PostProcessUberPass._gradingSurfaceProp, null);
+        uberShaderData.setTexture(PostProcessUberPass._gradingSurfaceBloomProp, null);
       }
       if (this._surfaceBloomMip) {
         camera.engine._renderTargetPool.freeRenderTarget(this._surfaceBloomMip);
@@ -111,40 +120,40 @@ export class PostProcessUberPass extends PostProcessPass {
     this._bloomMaterial.destroy();
   }
 
-  private _setupColorAdjustments(
-    effect: ColorAdjustmentsEffect | undefined,
+  private _setupColorGrading(
+    blend: ColorGradingEffect | undefined,
     camera: Camera,
     source: Texture2D
   ): Texture2D | null {
     const data = this._uberMaterial.shaderData;
     data.disableMacro("GRADING_SURFACE");
-    if (!effect?.isValid()) {
-      data.disableMacro(ColorAdjustmentsEffect._enableMacro);
+    if (!blend?.isValid()) {
+      data.disableMacro(PostProcessUberPass._colorGradingMacro);
       return null;
     }
-    data.enableMacro(ColorAdjustmentsEffect._enableMacro);
-    ColorAdjustmentsEffect._computeWhiteBalanceMatrix(
-      effect.temperature.value,
-      effect.tint.value,
-      data.getMatrix(ColorAdjustmentsEffect._whiteBalanceMatrixProperty)
-    );
-    data
-      .getVector4(ColorAdjustmentsEffect._adjustmentsProperty)
-      .set(
-        Math.pow(2, effect.postExposure.value),
-        1 + effect.contrast.value / 100,
-        1 + effect.saturation.value / 100,
-        0
-      );
-    if (effect.contrast.value === 0) return null;
+    data.enableMacro(PostProcessUberPass._colorGradingMacro);
 
+    const { postExposure, temperature, tint, contrast, saturation } = blend;
+    const gradingParams = data.getVector4(PostProcessUberPass._colorGradingParams);
+    gradingParams.set(2 ** postExposure.value, 1 + contrast.value / 100, 1 + saturation.value / 100, 0);
+    computeWhiteBalanceMatrix(
+      temperature.value,
+      tint.value,
+      data.getMatrix(PostProcessUberPass._whiteBalanceMatrixProp)
+    );
+
+    return contrast.value === 0 ? null : this._setupGradingSurface(camera, source);
+  }
+
+  private _setupGradingSurface(camera: Camera, source: Texture2D): Texture2D | null {
+    const data = this._uberMaterial.shaderData;
     const firstPass = camera.engine._getActivePostProcessPasses()[0];
     const surface = firstPass === this ? camera._renderPipeline._getGradingSurface(source) : null;
     if (surface === source) return null; // All forward color was written by surfaces.
-    const backdrop = data.getColor(ColorAdjustmentsEffect._backdropProperty);
+    const backdrop = data.getColor(PostProcessUberPass._gradingBackdropProp);
     if (surface instanceof Texture2D) {
       data.enableMacro("GRADING_SURFACE", "1");
-      data.setTexture(ColorAdjustmentsEffect._surfaceProperty, surface);
+      data.setTexture(PostProcessUberPass._gradingSurfaceProp, surface);
       backdrop.copyFrom(camera.scene!.background.solidColor);
       return surface;
     }
@@ -248,7 +257,7 @@ export class PostProcessUberPass extends PostProcessPass {
       const surfaceMip = engine._renderTargetPool.allocateColorTargetLike(mip0, null, 1);
       this._surfaceBloomMip = surfaceMip;
       this._renderBloomPyramid(surface, surfaceMip);
-      uberShaderData.setTexture(ColorAdjustmentsEffect._surfaceBloomProperty, surfaceMip.getColorTexture(0));
+      uberShaderData.setTexture(PostProcessUberPass._gradingSurfaceBloomProp, surfaceMip.getColorTexture(0));
     }
 
     // Setup bloom on uber
