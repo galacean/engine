@@ -200,22 +200,7 @@ describe("ResourceManager", () => {
           { virtualPath: url, path: remote, type: AssetType.Scene, subpackageName: "levels" }
         ]);
         const ready: (() => void)[] = [];
-        const start = manager["_loadMainAsset"].bind(manager);
-        manager["_loadSubpackageAndMainAsset"] = (loader, item, key, subpackage) => {
-          if (!subpackage) return start(loader, item, key);
-          let canceled = false;
-          const pending = new AssetPromise<any>((resolve, reject, _complete, _detail, onCancel) => {
-            onCancel(() => {
-              canceled = true;
-            });
-            ready.push(() => {
-              if (!canceled) start(loader, item, key).then(resolve, reject);
-            });
-          });
-          // Existing mini-game adapters write the subpackage wait to the shared URL slot.
-          manager["_loadingPromises"][key] = pending;
-          return pending;
-        };
+        manager["_loadSubpackage"] = (_name, onReady) => ready.push(onReady);
         return { manager, ready };
       }
 
@@ -232,7 +217,6 @@ describe("ResourceManager", () => {
           ready.forEach((resume) => resume());
           expect(await results).toEqual(Array(2).fill({ status: "rejected", reason: "canceled" }));
           expect(load).not.toHaveBeenCalled();
-          expect(manager["_loadingPromises"][remote]).toBeUndefined();
         } finally {
           load.mockRestore();
         }
@@ -260,12 +244,81 @@ describe("ResourceManager", () => {
           expect(await follower).toBe(json);
           expect(loadJSON).toHaveBeenCalledTimes(1);
           expect(loadScene).toHaveBeenCalledTimes(2);
-          expect(manager["_loadingPromises"][remote]).toBeUndefined();
         } finally {
           loadJSON.mockRestore();
           loadScene.mockRestore();
         }
       });
+    });
+
+    it.each([true, false])(
+      "forwards progress and cancellation after a subpackage becomes ready (synchronous: %s)",
+      async (sync) => {
+        const manager = new ResourceManager(engine);
+        const url = "textures/level.png";
+        manager.registerVirtualResources([
+          { virtualPath: url, path: url, type: AssetType.Texture, subpackageName: "levels" }
+        ]);
+        let ready: () => void;
+        manager["_loadSubpackage"] = (_name, onReady) => {
+          ready = onReady;
+          if (sync) ready();
+        };
+        let progress: (loaded: number, total: number) => void;
+        const cancel = vi.fn();
+        const fresh = { instanceId: 107 };
+        const loader = vi
+          .spyOn(ResourceManager._loaders[AssetType.Texture], "load")
+          .mockReturnValueOnce(
+            new AssetPromise((_resolve, _reject, complete, _detail, onCancel) => {
+              progress = complete;
+              onCancel(cancel);
+            })
+          )
+          .mockReturnValueOnce(AssetPromise.resolve(fresh));
+        try {
+          const observed = vi.fn();
+          const first = manager.load(url).onProgress(observed);
+          if (!sync) ready();
+          progress(1, 2);
+          expect(observed).toHaveBeenCalledWith(1, 2);
+          const retry = first.catch(() => {
+            const next = manager.load(url);
+            if (!sync) ready();
+            return next;
+          });
+          first.cancel();
+          expect(cancel).toHaveBeenCalledOnce();
+          expect(await retry).toBe(fresh);
+          expect(await manager.load(url)).toBe(fresh);
+          expect(loader).toHaveBeenCalledTimes(2);
+        } finally {
+          loader.mockRestore();
+        }
+      }
+    );
+
+    it("rejects when the loader throws from an asynchronous subpackage callback", async () => {
+      const manager = new ResourceManager(engine);
+      const url = "textures/invalid.png";
+      manager.registerVirtualResources([
+        { virtualPath: url, path: url, type: AssetType.Texture, subpackageName: "levels" }
+      ]);
+      let ready: () => void;
+      manager["_loadSubpackage"] = (_name, onReady) => {
+        ready = onReady;
+      };
+      const error = new Error("invalid texture");
+      const loader = vi.spyOn(ResourceManager._loaders[AssetType.Texture], "load").mockImplementation(() => {
+        throw error;
+      });
+      try {
+        const pending = manager.load(url);
+        ready();
+        await expect(pending).rejects.toBe(error);
+      } finally {
+        loader.mockRestore();
+      }
     });
 
     it("isolates concurrent cached and uncached loaders sharing the same URL", async () => {

@@ -43,8 +43,6 @@ export class ResourceManager {
   baseUrl: string | null = null;
 
   private readonly _pendingLoads = new Map<string, PendingLoads>();
-  // Older mini-game adapters write their subpackage waits here. Only _pendingLoads determines sharing.
-  private readonly _loadingPromises: Record<string, AssetPromise<any>> = Object.create(null);
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -374,7 +372,7 @@ export class ResourceManager {
 
     let main = shared ? this._pendingLoads.get(remoteAssetBaseURL)?.shared : undefined;
     if (!main) {
-      main = this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, virtualResourceEntry?.subpackageName);
+      main = this._loadMainAsset(loader, item, virtualResourceEntry?.subpackageName);
       this._trackLoad(
         remoteAssetBaseURL,
         main,
@@ -405,18 +403,35 @@ export class ResourceManager {
     return this._trackLoad(url, sub, shared);
   }
 
-  // Mini-game adapters override this hook and call _loadMainAsset when the subpackage is ready.
-  private _loadSubpackageAndMainAsset<T>(
-    loader: Loader<T>,
-    item: LoadItem,
-    remoteAssetBaseURL: string,
-    subpackageName: string | undefined
-  ): AssetPromise<T> {
-    return this._loadMainAsset(loader, item, remoteAssetBaseURL);
+  private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, subpackageName?: string): AssetPromise<T> {
+    if (!subpackageName) return loader.load(item, this);
+
+    return new AssetPromise<T>((resolve, reject, complete, detail, onCancel) => {
+      let canceled = false;
+      let asset: AssetPromise<T>;
+      onCancel(() => {
+        canceled = true;
+        asset?.cancel();
+      });
+      this._loadSubpackage(
+        subpackageName,
+        () => {
+          if (canceled) return;
+          try {
+            asset = loader.load(item, this);
+            asset.onProgress(complete, detail).then(resolve, reject);
+          } catch (error) {
+            reject(error);
+          }
+        },
+        reject
+      );
+    });
   }
 
-  private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, remoteAssetBaseURL: string): AssetPromise<T> {
-    return loader.load(item, this);
+  // Mini-game adapters override this hook. Web assets are already addressable.
+  private _loadSubpackage(_name: string, onReady: () => void, _onError: (error: Error) => void): void {
+    onReady();
   }
 
   private _trackLoad<T>(
@@ -437,8 +452,7 @@ export class ResourceManager {
       group.requests.delete(promise);
       if (group.shared === promise) group.shared = undefined;
       if (!group.requests.size) this._pendingLoads.delete(url);
-      this._releaseSubAssetPromiseCallback(url);
-      if (this._loadingPromises[url] === promise) delete this._loadingPromises[url];
+      if (!group.shared) delete this._subAssetPromiseCallbacks[url];
     };
     promise.then((asset) => {
       const current = this._pendingLoads.get(url) === group;
@@ -560,10 +574,6 @@ export class ResourceManager {
       result.push(key);
     });
     return result;
-  }
-
-  private _releaseSubAssetPromiseCallback(assetBaseURL: string): void {
-    if (!this._pendingLoads.get(assetBaseURL)?.shared) delete this._subAssetPromiseCallbacks[assetBaseURL];
   }
 
   // Virtual resource mapping
