@@ -13,6 +13,8 @@ export type AgentWorkerRequest =
       type: "execute";
       id: string;
       source: string;
+      executableSource?: string;
+      executableSourceMap?: string;
       editorComponents?: readonly AgentEditorComponentBinding[];
       tools: Pick<AgentScriptToolBinding, "name" | "effect">[];
       maxToolCalls: number;

@@ -186,3 +186,55 @@ it("does not infer a system proxy from an optional Scene type filter", () => {
     }
   } finally { checker.dispose(); }
 });
+
+it("also supports native TypeScript annotations for component queries without breaking JSDoc", () => {
+  const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+  const declarations = [...native, ...systems];
+  try {
+    expect(
+      checker.check(
+        `
+          const types: ("MasonrySystem" | "PlannedMasonrySystem" | "FarmingSystem")[] = [
+            "MasonrySystem",
+            "PlannedMasonrySystem",
+            "FarmingSystem"
+          ];
+          for (const type of types) {
+            const { items: results } = await editor.component.query({ type });
+            for (const system of results) {
+              if (system.type === "FarmingSystem") {
+                const ok: true = (await system.getDiagnostics()).ok;
+                void ok;
+              } else if (system.type === "MasonrySystem") {
+                const enabled: boolean = (await system.read()).enabled;
+                void enabled;
+              } else {
+                const page = await system.listComponents({ category: "building" });
+                void page.items[0].shape;
+              }
+            }
+          }
+        `,
+        declarations
+      )
+    ).toBeUndefined();
+    expect(
+      checker.check(
+        `
+          const query = { scene: "Main.scene", type: "FarmingSystem" } as const;
+          const { items: results } = await editor.component.query(query);
+          await results[0].getDiagnostics();
+        `,
+        declarations
+      )
+    ).toBeUndefined();
+    expect(
+      checker.check(
+        `const types: ("FarmingSystem" | "UnknownSystem")[] = []; for (const type of types) await editor.component.query({ type });`,
+        declarations
+      )?.code
+    ).toBe("SCRIPT_CHECK_FAILED");
+  } finally {
+    checker.dispose();
+  }
+});
