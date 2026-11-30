@@ -7,7 +7,7 @@ import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapM
 import type { LensFlareEffect } from "./effects/LensFlareEffect";
 
 /** Extracts highlights and generates flare at low resolution from the composited camera color. @internal */
-export class ScreenSpaceLensFlareRenderer {
+export class LensFlareRenderer {
   private static readonly _maxFloat32 = (2 - 2 ** -23) * 2 ** 127;
   private static readonly _colorParams = ShaderProperty.getByName("material_ScreenSpaceLensFlareColorParams");
   private static readonly _weights = ShaderProperty.getByName("material_ScreenSpaceLensFlareWeights");
@@ -21,10 +21,10 @@ export class ScreenSpaceLensFlareRenderer {
   constructor(private readonly _engine: Engine) {
     const material = (this._material = new Material(_engine, Engine._builtinShaders.screenSpaceLensFlare));
     material.isGCIgnored = true;
-    material.shaderData.setVector4(ScreenSpaceLensFlareRenderer._colorParams, new Vector4());
-    material.shaderData.setVector3(ScreenSpaceLensFlareRenderer._weights, new Vector3());
-    material.shaderData.setVector4(ScreenSpaceLensFlareRenderer._shape, new Vector4());
-    material.shaderData.setVector2(ScreenSpaceLensFlareRenderer._halo, new Vector2());
+    material.shaderData.setVector4(LensFlareRenderer._colorParams, new Vector4());
+    material.shaderData.setVector3(LensFlareRenderer._weights, new Vector3());
+    material.shaderData.setVector4(LensFlareRenderer._shape, new Vector4());
+    material.shaderData.setVector2(LensFlareRenderer._halo, new Vector2());
   }
 
   static setColorParams(out: Vector4, value: number, format?: TextureFormat): void {
@@ -38,7 +38,7 @@ export class ScreenSpaceLensFlareRenderer {
         format === TextureFormat.R16G16B16A16_SFloat ||
         format === TextureFormat.R16G16_SFloat ||
         format === TextureFormat.R16_SFloat;
-      const max = halfFloat ? (2 - 2 ** -10) * 2 ** 15 : ScreenSpaceLensFlareRenderer._maxFloat32;
+      const max = halfFloat ? (2 - 2 ** -10) * 2 ** 15 : LensFlareRenderer._maxFloat32;
       out.set(value, max, max, max);
     }
   }
@@ -71,19 +71,19 @@ export class ScreenSpaceLensFlareRenderer {
     const streaks = effect._streakWeight;
     const total = ghosts + halo + streaks;
     // Keep the mix within the source range and apply the overall gain in Uber.
-    data.getVector3(ScreenSpaceLensFlareRenderer._weights).set(ghosts / total, halo / total, streaks / total);
+    data.getVector3(LensFlareRenderer._weights).set(ghosts / total, halo / total, streaks / total);
     const aspect = source.width / source.height;
     data
-      .getVector4(ScreenSpaceLensFlareRenderer._shape)
+      .getVector4(LensFlareRenderer._shape)
       .set(aspect, effect.ghostSpacing.value || 1, effect.chromaticAberration.value, effect.starburstIntensity.value);
-    data.getVector2(ScreenSpaceLensFlareRenderer._halo).set(effect.haloRadius.value, effect.haloThickness.value);
-    const colorParams = data.getVector4(ScreenSpaceLensFlareRenderer._colorParams);
-    ScreenSpaceLensFlareRenderer.setColorParams(colorParams, effect.threshold.value, source.format);
+    data.getVector2(LensFlareRenderer._halo).set(effect.haloRadius.value, effect.haloThickness.value);
+    const colorParams = data.getVector4(LensFlareRenderer._colorParams);
+    LensFlareRenderer.setColorParams(colorParams, effect.threshold.value, source.format);
     // A half-threshold knee is dark below half the threshold. Preserve that range for very high values.
     colorParams.x = Math.min(
       colorParams.x,
       2 * Math.max(colorParams.y, colorParams.z, colorParams.w),
-      ScreenSpaceLensFlareRenderer._maxFloat32
+      LensFlareRenderer._maxFloat32
     );
 
     const pool = engine._renderTargetPool;
@@ -107,19 +107,19 @@ export class ScreenSpaceLensFlareRenderer {
         let input = highlightTexture;
         let output = streakTarget;
         for (let i = 0; i < passes; i++) {
-          data.setFloat(ScreenSpaceLensFlareRenderer._streakStep, step);
+          data.setFloat(LensFlareRenderer._streakStep, step);
           Blitter.blitTexture(engine, input, output, 0, undefined, material, 1);
           input = output.getColorTexture(0) as Texture2D;
           output = output === streakTarget ? working : streakTarget;
           step *= 5;
         }
-        data.setTexture(ScreenSpaceLensFlareRenderer._streakTexture, input);
+        data.setTexture(LensFlareRenderer._streakTexture, input);
         synthesized = output;
       }
       Blitter.blitTexture(engine, highlightTexture, synthesized, 0, undefined, material, 2);
       Blitter.blitTexture(engine, synthesized.getColorTexture(0) as Texture2D, target, 0, undefined, material, 3);
     } finally {
-      data.setTexture(ScreenSpaceLensFlareRenderer._streakTexture, null);
+      data.setTexture(LensFlareRenderer._streakTexture, null);
       pool.freeRenderTarget(highlights);
       if (working) {
         pool.freeRenderTarget(working);
