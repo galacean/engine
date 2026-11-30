@@ -166,6 +166,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
       console.error("PhysXMeshShape: could not allocate vertex data.");
       return 0;
     }
+    // Read HEAPF32 after _malloc because allocation can grow WASM memory and detach prior views.
     const heap: Float32Array = physX.HEAPF32;
     let i = 0;
     for (let offset = ptr / Float32Array.BYTES_PER_ELEMENT; i < length; i++, offset += 3) {
@@ -194,6 +195,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
       console.error("PhysXMeshShape: could not allocate index data.");
       return 0;
     }
+    // Read HEAP* after _malloc because allocation can grow WASM memory and detach prior views.
     const heap = isU32 ? physX.HEAPU32 : physX.HEAPU16;
     heap.set(indices, ptr / bytesPerIndex);
     return ptr;

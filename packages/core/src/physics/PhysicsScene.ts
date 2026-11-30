@@ -255,7 +255,7 @@ export class PhysicsScene {
     collider: Collider,
     outHitResult: HitResult
   ): void {
-    // A caller's output vector can trigger another query when written.
+    // Read all scalars before writing output vectors; listeners can run another query or grow WASM memory.
     const distance = hits[offset];
     const px = hits[offset + 1];
     const py = hits[offset + 2];
@@ -488,7 +488,7 @@ export class PhysicsScene {
           const hit = (outHitResults[0] ||= pool.pop() ?? new HitResult());
           PhysicsScene._writeHitResult(heap, offset + 1, objects[heap[offset]], hit);
         } else {
-          // Writing an output vector can run another query or destroy a collider.
+          // Writing an output vector can run another query, grow WASM memory, or destroy a collider.
           const snapshots = (this._raycastSnapshots ??= []);
           const size = hitCount * 7;
           const snapshot = snapshots.pop() ?? { values: new Float64Array(size), colliders: [] };
@@ -905,6 +905,7 @@ export class PhysicsScene {
           const sleeping = values[bodyOffset + 7] !== 0;
           if (!dirty && body._poseSynced && (sleeping || body.isKinematic)) continue;
           body._writeBack(position, rotation, values, bodyOffset, dirty, sleeping);
+          // Transform listeners during writeback can grow WASM memory and detach the cached HEAPF32 view.
           if (values.length === 0) values = poses.values;
         }
       }

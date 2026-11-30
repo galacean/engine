@@ -106,6 +106,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._physXPhysics = physXPhysics;
 
     const physX = physXPhysics._physX;
+    // Resolve HEAP* views through getters so WASM memory growth never leaves stale detached views.
     this._castResult = {
       get values(): Float64Array {
         return physX.HEAPF64;
@@ -723,6 +724,7 @@ class ContactEvent implements IContactEvent {
   getContact(index: number, out: IContactPoint): void {
     const data: Float32Array = this._physX.HEAPF32;
     const offset = this._floatOffset + index * 10;
+    // Read all scalars before mutating output vectors; listeners can grow WASM memory and detach HEAPF32.
     const px = data[offset];
     const py = data[offset + 1];
     const pz = data[offset + 2];
