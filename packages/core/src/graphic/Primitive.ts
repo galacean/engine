@@ -128,6 +128,22 @@ export class Primitive extends GraphicsResource {
     }
   }
 
+  setVertexBufferBindingsLength(length: number): void {
+    const vertexBufferBindings = this.vertexBufferBindings;
+    const oldLength = vertexBufferBindings.length;
+    if (oldLength === length) {
+      return;
+    }
+    const referCount = this._getReferCount();
+    if (referCount > 0) {
+      for (let i = length; i < oldLength; i++) {
+        vertexBufferBindings[i]?.buffer._addReferCount(-referCount);
+      }
+    }
+    vertexBufferBindings.length = length;
+    this._bufferStructChanged = true;
+  }
+
   setIndexBufferBinding(binding: IndexBufferBinding | null): void {
     const lastBinding = this.indexBufferBinding;
     const referCount = this._getReferCount();

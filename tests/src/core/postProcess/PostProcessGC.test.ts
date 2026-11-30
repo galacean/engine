@@ -2,8 +2,14 @@ import {
   BloomEffect,
   Camera,
   Engine,
+  Entity,
   MeshRenderer,
+  ParticleMaterial,
+  ParticleRenderer,
+  ParticleRenderMode,
   PostProcess,
+  PrefabResource,
+  PrimitiveMesh,
   Texture2D,
   TonemappingEffect,
   TonemappingMode,
@@ -165,11 +171,15 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const primitive = (trail as any)._primitive;
     const initialBuffer = (trail as any)._vertexBuffer;
 
+    expect(primitive.isGCIgnored).toBe(false);
+    expect(primitive.refCount).toBe(1);
+    expect(initialBuffer.isGCIgnored).toBe(false);
+    expect(initialBuffer.refCount).toBe(1);
+
     engine.update();
     engine.resourceManager.gc();
     expect(primitive.destroyed).toBe(false);
     expect(initialBuffer.destroyed).toBe(false);
-    expect(initialBuffer.isGCIgnored).toBe(false);
     expect(() => engine!.update()).not.toThrow();
 
     // Multiple resizes must immediately destroy superseded vertex buffers
@@ -177,14 +187,17 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const secondBuffer = (trail as any)._vertexBuffer;
     expect(secondBuffer).not.toBe(initialBuffer);
     expect(initialBuffer.destroyed).toBe(true);
+    expect(initialBuffer.refCount).toBe(0);
     expect(secondBuffer.destroyed).toBe(false);
     expect(secondBuffer.isGCIgnored).toBe(false);
+    expect(secondBuffer.refCount).toBe(1);
 
     (trail as any)._resizeBuffer(128);
     const thirdBuffer = (trail as any)._vertexBuffer;
     expect(thirdBuffer).not.toBe(secondBuffer);
     expect(secondBuffer.destroyed).toBe(true);
     expect(thirdBuffer.destroyed).toBe(false);
+    expect(thirdBuffer.refCount).toBe(1);
 
     engine.resourceManager.gc();
     expect(primitive.destroyed).toBe(false);
@@ -193,6 +206,259 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     trailEntity.destroy();
     engine.update();
     expect(primitive.destroyed).toBe(true);
+    expect(primitive.refCount).toBe(0);
     expect(thirdBuffer.destroyed).toBe(true);
+    expect(thirdBuffer.refCount).toBe(0);
+  });
+
+  it("manages ParticleRenderer primitive, instance buffer, and Mesh mode bindings without isGCIgnored or leaks", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    const scene = engine.sceneManager.activeScene!;
+    const cameraEntity = scene.createRootEntity("camera");
+    cameraEntity.addComponent(Camera);
+
+    const particleEntity = scene.createRootEntity("particle");
+    const particle = particleEntity.addComponent(ParticleRenderer);
+    particle.setMaterial(new ParticleMaterial(engine));
+    const generator = particle.generator as any;
+
+    const primitive = generator._primitive;
+    const firstInstanceBuffer = generator._instanceVertexBufferBinding.buffer;
+
+    expect(primitive.isGCIgnored).toBe(false);
+    expect(primitive.refCount).toBe(1);
+    expect(firstInstanceBuffer.isGCIgnored).toBe(false);
+    expect(firstInstanceBuffer.refCount).toBe(2);
+
+    // Must survive gc() in Billboard mode and keep rendering cleanly
+    engine.update();
+    engine.resourceManager.gc();
+    expect(primitive.destroyed).toBe(false);
+    expect(firstInstanceBuffer.destroyed).toBe(false);
+    expect(() => engine!.update()).not.toThrow();
+
+    // Resizing instance buffer must destroy superseded buffer immediately
+    generator._resizeInstanceBuffer(256);
+    const secondInstanceBuffer = generator._instanceVertexBufferBinding.buffer;
+    expect(secondInstanceBuffer).not.toBe(firstInstanceBuffer);
+    expect(firstInstanceBuffer.destroyed).toBe(true);
+    expect(firstInstanceBuffer.refCount).toBe(0);
+    expect(secondInstanceBuffer.destroyed).toBe(false);
+    expect(secondInstanceBuffer.isGCIgnored).toBe(false);
+    expect(secondInstanceBuffer.refCount).toBe(2);
+
+    // Switching to Mesh mode and detaching mesh must leave zero refCount leaks on mesh buffers
+    const meshA = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    const meshAVB = meshA.vertexBufferBindings[0]!.buffer;
+    const meshAIB = (meshA as any)._primitive.indexBufferBinding.buffer;
+    particle.renderMode = ParticleRenderMode.Mesh;
+    particle.mesh = meshA;
+    expect(meshA.refCount).toBe(1);
+    expect(meshAVB.refCount).toBe(2);
+    expect(meshAIB.refCount).toBe(2);
+
+    // Clearing mesh empties primitive bindings; instanceBuffer stays alive via generator ownership
+    particle.mesh = null!;
+    expect(meshA.refCount).toBe(0);
+    expect(meshAVB.refCount).toBe(0);
+    expect(meshAIB.refCount).toBe(0);
+    expect(secondInstanceBuffer.refCount).toBe(1);
+
+    engine.resourceManager.gc();
+    expect(meshA.destroyed).toBe(true);
+    expect(meshAVB.destroyed).toBe(true);
+    expect(meshAIB.destroyed).toBe(true);
+    expect(primitive.destroyed).toBe(false);
+    expect(secondInstanceBuffer.destroyed).toBe(false);
+
+    // Rebinding another mesh and destroying the entity releases all owned and borrowed buffers
+    const meshB = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    const meshBVB = meshB.vertexBufferBindings[0]!.buffer;
+    const meshBIB = (meshB as any)._primitive.indexBufferBinding.buffer;
+    particle.mesh = meshB;
+    expect(() => engine!.update()).not.toThrow();
+
+    particleEntity.destroy();
+    engine.update();
+    expect(primitive.destroyed).toBe(true);
+    expect(secondInstanceBuffer.destroyed).toBe(true);
+    expect(meshB.refCount).toBe(0);
+    expect(meshBVB.refCount).toBe(0);
+    expect(meshBIB.refCount).toBe(0);
+
+    engine.resourceManager.gc();
+    expect(meshB.destroyed).toBe(true);
+    expect(meshBVB.destroyed).toBe(true);
+    expect(meshBIB.destroyed).toBe(true);
+  });
+
+  it("manages TransformFeedbackPrimitive and ParticleSubEmitterSpawnState via superResource/refCount across gc() and resize", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    const scene = engine.sceneManager.activeScene!;
+    const cameraEntity = scene.createRootEntity("camera");
+    cameraEntity.addComponent(Camera);
+
+    const particleEntity = scene.createRootEntity("particle-tf");
+    const particle = particleEntity.addComponent(ParticleRenderer);
+    particle.setMaterial(new ParticleMaterial(engine));
+    const generator = particle.generator as any;
+
+    // Enable Transform Feedback via noise module
+    generator.noise.enabled = true;
+    engine.update();
+
+    const tfPrimitive = generator._feedbackSimulator._simulator._primitive;
+    const tfObject = tfPrimitive._transformFeedback;
+    const tfBufferA = tfPrimitive._bindingA.buffer;
+    const tfBufferB = tfPrimitive._bindingB.buffer;
+
+    expect(tfPrimitive.isGCIgnored).toBe(false);
+    expect(tfPrimitive.refCount).toBe(1);
+    expect(tfObject.isGCIgnored).toBe(false);
+    expect(tfBufferA.isGCIgnored).toBe(false);
+    expect(tfBufferB.isGCIgnored).toBe(false);
+
+    // Survives gc() and ping-pong frames without error
+    engine.resourceManager.gc();
+    expect(tfPrimitive.destroyed).toBe(false);
+    expect(tfObject.destroyed).toBe(false);
+    expect(tfBufferA.destroyed).toBe(false);
+    expect(tfBufferB.destroyed).toBe(false);
+    expect(() => engine!.update()).not.toThrow();
+    expect(() => engine!.update()).not.toThrow();
+
+    // Resizing must destroy old feedback buffers cleanly (including the one bound to generator._primitive)
+    generator._resizeInstanceBuffer(256);
+    expect(tfBufferA.destroyed).toBe(true);
+    expect(tfBufferB.destroyed).toBe(true);
+    const resizedBufferA = tfPrimitive._bindingA.buffer;
+    const resizedBufferB = tfPrimitive._bindingB.buffer;
+    expect(resizedBufferA.destroyed).toBe(false);
+    expect(resizedBufferB.destroyed).toBe(false);
+    expect(resizedBufferA.isGCIgnored).toBe(false);
+    expect(resizedBufferB.isGCIgnored).toBe(false);
+
+    // Disabling Transform Feedback must unbind before destroying the simulator and all GPU resources
+    generator.noise.enabled = false;
+    expect(tfPrimitive.destroyed).toBe(true);
+    expect(tfObject.destroyed).toBe(true);
+    expect(resizedBufferA.destroyed).toBe(true);
+    expect(resizedBufferB.destroyed).toBe(true);
+
+    // Sub-emitter spawn state (non-feedback path has both simulation and render buffers)
+    generator._ensureSubEmitterSpawnState();
+    const spawnState = generator._subEmitterSpawnState;
+    const spawnPrimitive = spawnState._primitive;
+    const spawnTF = spawnState._transformFeedback;
+    const firstSimBuffer = spawnState._simulationBinding.buffer;
+    const firstRenderBuffer = spawnState._renderBinding.buffer;
+
+    expect(spawnPrimitive.isGCIgnored).toBe(false);
+    expect(spawnTF.isGCIgnored).toBe(false);
+    expect(firstSimBuffer.isGCIgnored).toBe(false);
+    expect(firstRenderBuffer.isGCIgnored).toBe(false);
+
+    engine.resourceManager.gc();
+    expect(spawnPrimitive.destroyed).toBe(false);
+    expect(spawnTF.destroyed).toBe(false);
+    expect(firstSimBuffer.destroyed).toBe(false);
+    expect(firstRenderBuffer.destroyed).toBe(false);
+
+    // Resizing destroys superseded spawn-state buffers cleanly
+    generator._resizeInstanceBuffer(384);
+    expect(firstSimBuffer.destroyed).toBe(true);
+    expect(firstRenderBuffer.destroyed).toBe(true);
+    const secondSimBuffer = spawnState._simulationBinding.buffer;
+    const secondRenderBuffer = spawnState._renderBinding.buffer;
+    expect(secondSimBuffer.destroyed).toBe(false);
+    expect(secondRenderBuffer.destroyed).toBe(false);
+
+    // Releasing spawn state unbinds from generator._primitive before destroying
+    generator._releaseSubEmitterSpawnStateIfUnused();
+    expect(spawnPrimitive.destroyed).toBe(true);
+    expect(spawnTF.destroyed).toBe(true);
+    expect(secondSimBuffer.destroyed).toBe(true);
+    expect(secondRenderBuffer.destroyed).toBe(true);
+  });
+
+  it("associates template-entity TrailRenderer and ParticleRenderer resources to templateResource and collects them in a single gc()", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    // Create mesh BEFORE PrefabResource so mesh appears earlier in _referResourcePool during gc()
+    const mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    const meshVB = mesh.vertexBufferBindings[0]!.buffer;
+    const meshIB = (mesh as any)._primitive.indexBufferBinding.buffer;
+
+    const prefab = new PrefabResource(engine, "test-prefab");
+    prefab._addDependenceAsset(mesh);
+
+    const templateRoot = new Entity(engine, "template-root");
+    (templateRoot as any)._markAsTemplate(prefab);
+    prefab._root = templateRoot;
+
+    const trail = templateRoot.addComponent(TrailRenderer);
+    const particle = templateRoot.addComponent(ParticleRenderer);
+    particle.renderMode = ParticleRenderMode.Mesh;
+    particle.mesh = mesh;
+    particle.generator.noise.enabled = true;
+
+    const trailPrimitive = (trail as any)._primitive;
+    const trailVB = (trail as any)._vertexBuffer;
+    const particleGenerator = particle.generator as any;
+    const particlePrimitive = particleGenerator._primitive;
+    const particleInstanceVB = particleGenerator._instanceVertexBufferBinding.buffer;
+    const tfPrimitive = particleGenerator._feedbackSimulator._simulator._primitive;
+    const tfBufferA = tfPrimitive._bindingA.buffer;
+    const tfBufferB = tfPrimitive._bindingB.buffer;
+
+    // Template components must not elevate refCount on owned resources or borrowed mesh buffers
+    expect(trailPrimitive.refCount).toBe(0);
+    expect(trailVB.refCount).toBe(0);
+    expect(particlePrimitive.refCount).toBe(0);
+    expect(particleInstanceVB.refCount).toBe(0);
+    expect(mesh.refCount).toBe(0);
+    expect(meshVB.refCount).toBe(0);
+    expect(meshIB.refCount).toBe(0);
+
+    // While prefab is retained, gc() must keep all template GPU resources and mesh alive
+    prefab.isGCIgnored = true;
+    engine.resourceManager.gc();
+    expect(prefab.destroyed).toBe(false);
+    expect(mesh.destroyed).toBe(false);
+    expect(meshVB.destroyed).toBe(false);
+    expect(meshIB.destroyed).toBe(false);
+    expect(trailPrimitive.destroyed).toBe(false);
+    expect(trailVB.destroyed).toBe(false);
+    expect(particlePrimitive.destroyed).toBe(false);
+    expect(particleInstanceVB.destroyed).toBe(false);
+    expect(tfPrimitive.destroyed).toBe(false);
+    expect(tfBufferA.destroyed).toBe(false);
+    expect(tfBufferB.destroyed).toBe(false);
+
+    // Once prefab is released, a single gc() pass collects prefab, mesh, and all internal GPU resources
+    prefab.isGCIgnored = false;
+    engine.resourceManager.gc();
+    expect(prefab.destroyed).toBe(true);
+    expect(mesh.destroyed).toBe(true);
+    expect(meshVB.destroyed).toBe(true);
+    expect(meshIB.destroyed).toBe(true);
+    expect(trailPrimitive.destroyed).toBe(true);
+    expect(trailVB.destroyed).toBe(true);
+    expect(particlePrimitive.destroyed).toBe(true);
+    expect(particleInstanceVB.destroyed).toBe(true);
+    expect(tfPrimitive.destroyed).toBe(true);
+    expect(tfBufferA.destroyed).toBe(true);
+    expect(tfBufferB.destroyed).toBe(true);
   });
 });

@@ -39,6 +39,7 @@ export class TransformFeedbackSimulator {
     feedbackVaryings: string[]
   ) {
     this._primitive = new TransformFeedbackPrimitive(engine, byteStride, vertexCount);
+    this._primitive._addReferCount(1);
     this._shaderPass = shaderPass;
     this._feedbackVaryings = feedbackVaryings;
   }
@@ -102,6 +103,7 @@ export class TransformFeedbackSimulator {
   }
 
   destroy(): void {
+    this._primitive._addReferCount(-1);
     this._primitive.destroy();
   }
 }

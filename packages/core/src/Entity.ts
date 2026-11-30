@@ -130,10 +130,11 @@ export class Entity extends EngineObject {
   /** @internal */
   _isTemplate: boolean = false;
   /** @internal */
+  _templateResource: ReferResource;
+  /** @internal */
   _updateFlagManager: UpdateFlagManager = new UpdateFlagManager();
 
   private _transform: Transform;
-  private _templateResource: ReferResource;
   private _parent: Entity | null = null;
   private _activeChangedComponents: Component[] | null | undefined;
   private _modifyFlagManager: UpdateFlagManager;
@@ -526,16 +527,16 @@ export class Entity extends EngineObject {
   protected override _onDestroy(): void {
     super._onDestroy();
 
-    if (this._templateResource) {
-      this._isTemplate || this._templateResource._addReferCount(-1);
-      this._templateResource = null!;
-    }
-
     const components = this._components;
     for (let i = components.length - 1; i >= 0; i--) {
       components[i].destroy();
     }
     this._components.length = 0;
+
+    if (this._templateResource) {
+      this._isTemplate || this._templateResource._addReferCount(-1);
+      this._templateResource = null!;
+    }
 
     const children = this._children;
     while (children.length > 0) {

@@ -39,11 +39,10 @@ export class TransformFeedbackPrimitive extends GraphicsResource {
     super(engine);
     this._byteStride = byteStride;
     this._transformFeedback = new TransformFeedback(engine);
-    this._transformFeedback.isGCIgnored = true;
+    this._transformFeedback._associationSuperResource(this);
     this._platformPrimitive = engine._hardwareRenderer.createPlatformTransformFeedbackPrimitive();
     this._bindingA = this._createBinding(vertexCount);
     this._bindingB = this._createBinding(vertexCount);
-    this.isGCIgnored = true;
   }
 
   /**
@@ -70,6 +69,8 @@ export class TransformFeedbackPrimitive extends GraphicsResource {
         mapping.count * stride
       );
     }
+    oldBindingA.buffer._disassociationSuperResource(this);
+    oldBindingB.buffer._disassociationSuperResource(this);
     oldBindingA.buffer.destroy();
     oldBindingB.buffer.destroy();
   }
@@ -143,7 +144,7 @@ export class TransformFeedbackPrimitive extends GraphicsResource {
       BufferUsage.Dynamic,
       false
     );
-    buffer.isGCIgnored = true;
+    buffer._associationSuperResource(this);
     return new VertexBufferBinding(buffer, this._byteStride);
   }
 

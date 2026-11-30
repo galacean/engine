@@ -321,8 +321,11 @@ export class TrailRenderer extends Renderer {
 
   protected override _onDestroy(): void {
     super._onDestroy();
-    this._vertexBuffer?.destroy();
-    this._primitive?.destroy();
+    this._releaseOwnedResource(this._primitive);
+    this._primitive.destroy();
+    this._vertexBuffer.destroy();
+    this._primitive = null!;
+    this._vertexBuffer = null!;
   }
 
   private _updateAndGetPlayTime(): number {
@@ -337,7 +340,7 @@ export class TrailRenderer extends Renderer {
 
   private _initGeometry(): void {
     const primitive = new Primitive(this.engine);
-    primitive.isGCIgnored = true;
+    this._retainOwnedResource(primitive);
     this._primitive = primitive;
     // Vertex layout (9 floats = 36 bytes):
     // a_PositionBirthTime: xyz = position, w = birthTime (offset 0)
@@ -390,13 +393,13 @@ export class TrailRenderer extends Renderer {
       this._bufferResized = true;
     }
 
-    this._vertexBuffer?.destroy();
-
+    const lastVertexBuffer = this._vertexBuffer;
     this._vertexBuffer = newVertexBuffer;
     this._vertices = newVertices;
     this._currentPointCapacity = newCapacity;
 
     this._primitive.setVertexBufferBinding(0, new VertexBufferBinding(newVertexBuffer, TrailRenderer.VERTEX_STRIDE));
+    lastVertexBuffer?.destroy();
   }
 
   private _retireActivePoints(currentTime: number, frameCount: number): void {
