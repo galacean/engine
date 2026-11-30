@@ -1,7 +1,7 @@
 import { IReferable } from "../asset/IReferable";
 import { DataObject } from "../base/DataObject";
 import { ignoreClone } from "../clone/CloneDecorators";
-import { PostProcessEffectParameter } from "./PostProcessEffectParameter";
+import { PostProcessEffectParameter, PostProcessEffectTextureParameter } from "./PostProcessEffectParameter";
 
 /**
  * The base class for post process effect.
@@ -11,9 +11,7 @@ export class PostProcessEffect extends DataObject implements IReferable {
   @ignoreClone
   private _refCount = 0;
   @ignoreClone
-  private _parameters: PostProcessEffectParameter<any>[] = [];
-  @ignoreClone
-  private _parameterInitialized = false;
+  private _parameterNames?: string[];
 
   /**
    * Indicates whether the post process effect is enabled.
@@ -42,18 +40,17 @@ export class PostProcessEffect extends DataObject implements IReferable {
   /**
    * @internal
    */
-  _getReferCount(): number {
-    return this._refCount;
-  }
-
-  /**
-   * @internal
-   */
   _addReferCount(value: number): void {
+    const trackTextureSlots = this._refCount === 0 && value > 0;
     this._refCount += value;
-    const parameters = this._getParameters();
-    for (let i = 0, n = parameters.length; i < n; i++) {
-      parameters[i]._addReferCount(value);
+    const names = this._getParameterNames();
+    for (let i = 0, n = names.length; i < n; i++) {
+      const name = names[i];
+      const parameter: PostProcessEffectParameter<unknown> = this[name];
+      if (trackTextureSlots && parameter instanceof PostProcessEffectTextureParameter) {
+        this._trackTextureSlot(name, parameter);
+      }
+      parameter._addReferCount(value);
     }
   }
 
@@ -61,33 +58,46 @@ export class PostProcessEffect extends DataObject implements IReferable {
    * @internal
    */
   _lerp(to: PostProcessEffect, factor: number): void {
-    const parameters = this._getParameters();
-    const toParameters = to._getParameters();
-
-    for (let i = 0, n = parameters.length; i < n; i++) {
-      const toParameter = toParameters[i];
-      if (toParameter.enabled) {
-        parameters[i]._lerp(toParameter.value, factor);
+    const names = this._getParameterNames();
+    for (let i = 0, n = names.length; i < n; i++) {
+      const name = names[i];
+      const parameter: PostProcessEffectParameter<unknown> = to[name];
+      if (parameter.enabled) {
+        this[name]._lerp(parameter.value, factor);
       }
     }
   }
 
-  /**
-   * Get all parameters of the post process effect.
-   * @remarks
-   * Only get the parameters that are initialized in the constructor.
-   * It will don't take effect if you add a new parameter after the post process effect is created, such as `effect.** = new PostProcessEffectParameter(1)`
-   */
-  private _getParameters(): PostProcessEffectParameter<any>[] {
-    if (!this._parameterInitialized) {
-      this._parameterInitialized = true;
-      for (const key in this) {
-        const value = this[key];
-        if (value instanceof PostProcessEffectParameter) {
-          this._parameters.push(value);
+  private _getParameterNames(): string[] {
+    if (!this._parameterNames) {
+      const names: string[] = [];
+      for (const name in this) {
+        if (this[name] instanceof PostProcessEffectParameter) {
+          names.push(name);
         }
       }
+      this._parameterNames = names;
     }
-    return this._parameters;
+    return this._parameterNames;
+  }
+
+  private _trackTextureSlot(name: string, parameter: PostProcessEffectTextureParameter): void {
+    if (Object.getOwnPropertyDescriptor(this, name)?.get) return;
+
+    // Keep the public field writable and transfer ownership when its parameter is replaced
+    Object.defineProperty(this, name, {
+      configurable: true,
+      enumerable: true,
+      get: () => parameter,
+      set: (next: PostProcessEffectTextureParameter) => {
+        if (parameter === next) return;
+        const count = this._refCount;
+        if (count > 0) {
+          parameter._addReferCount(-count);
+          next._addReferCount(count);
+        }
+        parameter = next;
+      }
+    });
   }
 }

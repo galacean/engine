@@ -157,27 +157,18 @@ export class Component extends EngineObject {
    * @internal
    */
   _retainOwnedResource(resource: ReferResource): void {
-    if (this._entity._isTemplate) {
-      resource._associationSuperResource(this._entity._templateResource);
+    const owner = this._entity._templateOwner;
+    if (owner) {
+      resource._associationSuperResource(owner);
     } else {
       resource._addReferCount(1);
     }
   }
 
-  /**
-   * @internal
-   */
-  _destroyOwnedResource(resource: ReferResource): void {
-    if (this._entity._isTemplate) {
-      resource._disassociationSuperResource(this._entity._templateResource);
-    } else {
-      resource._addReferCount(-1);
-    }
-    resource.destroy();
-  }
-
   protected _addResourceReferCount(resource: IReferable, count: number): void {
-    this._entity._isTemplate || resource._addReferCount(count);
+    if (!this._entity._templateOwner) {
+      resource._addReferCount(count);
+    }
   }
 
   /**

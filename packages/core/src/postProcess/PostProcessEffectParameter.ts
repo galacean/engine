@@ -1,6 +1,7 @@
 import { Color, MathUtil, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { DataObject } from "../base/DataObject";
 import { ignoreClone } from "../clone/CloneDecorators";
+import type { ICloneHook } from "../clone/ICloneHook";
 import { Texture } from "../texture";
 
 /**
@@ -106,7 +107,13 @@ export class PostProcessEffectBoolParameter extends PostProcessEffectParameter<b
 /**
  * Represents a texture parameter of a post process effect.
  */
-export class PostProcessEffectTextureParameter extends PostProcessEffectParameter<Texture | null> {
+export class PostProcessEffectTextureParameter
+  extends PostProcessEffectParameter<Texture | null>
+  implements ICloneHook<PostProcessEffectTextureParameter>
+{
+  @ignoreClone
+  protected declare _value: Texture | null;
+
   @ignoreClone
   private _refCount = 0;
 
@@ -140,6 +147,13 @@ export class PostProcessEffectTextureParameter extends PostProcessEffectParamete
   override _addReferCount(value: number): void {
     this._refCount += value;
     this._value?._addReferCount(value);
+  }
+
+  /**
+   * @internal
+   */
+  _onClone(target: PostProcessEffectTextureParameter): void {
+    target.value = this.value;
   }
 }
 

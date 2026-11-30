@@ -321,7 +321,7 @@ export class TrailRenderer extends Renderer {
 
   protected override _onDestroy(): void {
     super._onDestroy();
-    this._destroyOwnedResource(this._primitive);
+    this._primitive.destroy(true);
     this._vertexBuffer.destroy();
     this._primitive = null!;
     this._vertexBuffer = null!;

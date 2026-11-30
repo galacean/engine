@@ -34,8 +34,6 @@ export class FinalPass extends PipelinePass {
   }
 
   onConfig(camera: Camera, inputRenderTarget: RenderTarget): void {
-    this._inputRenderTarget = inputRenderTarget;
-
     if (camera.antiAliasing === AntiAliasing.FXAA) {
       const { pixelViewport } = camera;
       this._srgbRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
@@ -52,7 +50,10 @@ export class FinalPass extends PipelinePass {
         TextureWrapMode.Clamp,
         TextureFilterMode.Bilinear
       );
+    } else {
+      this.release();
     }
+    this._inputRenderTarget = inputRenderTarget;
   }
 
   override onRender(context: RenderContext): void {
@@ -73,19 +74,14 @@ export class FinalPass extends PipelinePass {
   }
 
   release(): void {
-    const srgbRenderTarget = this._srgbRenderTarget;
-    if (srgbRenderTarget) {
-      this.engine._renderTargetPool.freeRenderTarget(srgbRenderTarget);
-      this._srgbRenderTarget = null;
-    }
+    this.engine._renderTargetPool.freeRenderTarget(this._srgbRenderTarget);
+    this._srgbRenderTarget = null;
     this._inputRenderTarget = null;
   }
 
   destroy(): void {
     this.release();
-    this._sRGBmaterial._addReferCount(-1);
-    this._sRGBmaterial.destroy();
-    this._antiAliasingMaterial._addReferCount(-1);
-    this._antiAliasingMaterial.destroy();
+    this._sRGBmaterial.destroy(true);
+    this._antiAliasingMaterial.destroy(true);
   }
 }

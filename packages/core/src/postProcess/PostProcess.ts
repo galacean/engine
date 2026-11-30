@@ -1,4 +1,6 @@
 import { Logger } from "../base";
+import { ignoreClone } from "../clone/CloneDecorators";
+import { CloneUtil } from "../clone/CloneUtil";
 import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
 import { Layer } from "../Layer";
@@ -19,6 +21,7 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
   blendDistance = 0;
 
   /** @internal */
+  @ignoreClone
   _effects: PostProcessEffect[] = [];
 
   private _priority = 0;
@@ -134,11 +137,11 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
   /**
    * @internal
    */
-  _onClone(target: PostProcess): void {
-    const effects = target._effects;
-    for (let i = 0, n = effects.length; i < n; i++) {
-      target._addResourceReferCount(effects[i], 1);
-    }
+  _onClone(target: PostProcess, cloneMap: Map<object, object>): void {
+    const effects = CloneUtil._cloneFieldValue(this._effects, undefined, cloneMap);
+    target._addEffectReferCounts(-1);
+    target._effects = effects;
+    target._addEffectReferCounts(1);
   }
 
   /**
@@ -147,10 +150,14 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
    */
   override _onDestroy(): void {
     super._onDestroy();
+    this._addEffectReferCounts(-1);
+    this._effects.length = 0;
+  }
+
+  private _addEffectReferCounts(count: number): void {
     const effects = this._effects;
     for (let i = 0, n = effects.length; i < n; i++) {
-      this._addResourceReferCount(effects[i], -1);
+      this._addResourceReferCount(effects[i], count);
     }
-    effects.length = 0;
   }
 }

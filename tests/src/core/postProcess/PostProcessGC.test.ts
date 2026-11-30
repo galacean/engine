@@ -1,8 +1,10 @@
 import {
+  AntiAliasing,
   AudioClip,
   AudioSource,
   BloomEffect,
   Camera,
+  DirectLight,
   Engine,
   Entity,
   Matrix,
@@ -11,9 +13,13 @@ import {
   ParticleRenderer,
   ParticleRenderMode,
   PostProcess,
+  PostProcessEffectFloatParameter,
+  PostProcessEffectTextureParameter,
   PrefabResource,
   PrimitiveMesh,
   Script,
+  ShadowResolution,
+  ShadowType,
   Skin,
   SkinnedMeshRenderer,
   Sprite,
@@ -107,6 +113,77 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     engine = null;
     expect(uberMat.destroyed).toBe(true);
     expect(bloomMat.destroyed).toBe(true);
+  });
+
+  it("transfers texture ownership when a writable effect parameter is replaced", async () => {
+    engine = await WebGLEngine.create({ canvas: new OffscreenCanvas(64, 64) });
+    const scene = engine.sceneManager.activeScene!;
+    const camera = scene.createRootEntity().addComponent(Camera);
+    camera.enablePostProcess = true;
+    const process = scene.createRootEntity().addComponent(PostProcess);
+    const bloom = process.addEffect(BloomEffect)!;
+    const first = new Texture2D(engine, 4, 4);
+    const second = new Texture2D(engine, 4, 4);
+    const secondParameter = new PostProcessEffectTextureParameter(second);
+
+    bloom.dirtTexture.value = first;
+    bloom.dirtTexture = secondParameter;
+    bloom.intensity = new PostProcessEffectFloatParameter(1);
+    expect(bloom.dirtTexture).toBe(secondParameter);
+    expect([first.refCount, second.refCount]).toEqual([0, 1]);
+
+    engine.resourceManager.gc();
+    expect(first.destroyed).toBe(true);
+    expect(second.destroyed).toBe(false);
+    engine.update();
+    const blend = scene.postProcessManager.getBlendEffect(BloomEffect);
+    expect(blend.dirtTexture.value).toBe(second);
+    expect(blend.intensity.value).toBe(1);
+
+    const third = new Texture2D(engine, 4, 4);
+    bloom.dirtTexture = new PostProcessEffectTextureParameter(third);
+    expect([second.refCount, third.refCount]).toEqual([0, 1]);
+    engine.update();
+    expect(blend.dirtTexture.value).toBe(third);
+
+    process.removeEffect(BloomEffect);
+    engine.resourceManager.gc();
+    expect([second.destroyed, third.destroyed]).toEqual([true, true]);
+  });
+
+  it("balances constructor effect references when a subclass also keeps the effect in a field", async () => {
+    const engine = await HeadlessEngine.create();
+    try {
+      const presetTexture = new Texture2D(engine, 4, 4);
+      const sourceTexture = new Texture2D(engine, 4, 4);
+
+      class CustomPostProcess extends PostProcess {
+        readonly bloom = this.addEffect(BloomEffect)!;
+
+        constructor(entity: Entity) {
+          super(entity);
+          this.bloom.dirtTexture.value = presetTexture;
+        }
+      }
+
+      const entity = new Entity(engine);
+      const source = entity.addComponent(CustomPostProcess);
+      source.bloom.dirtTexture.value = sourceTexture;
+      const clone = entity.clone();
+      const target = clone.getComponent(CustomPostProcess)!;
+
+      expect(target.bloom).toBe(target.getEffect(BloomEffect));
+      expect(target.bloom).not.toBe(source.bloom);
+      expect(target.bloom.dirtTexture.value).toBe(sourceTexture);
+      expect([presetTexture.refCount, sourceTexture.refCount]).toEqual([0, 2]);
+      clone.destroy();
+      entity.destroy();
+      expect([presetTexture.refCount, sourceTexture.refCount]).toEqual([0, 0]);
+      engine.resourceManager.gc();
+      expect([presetTexture.destroyed, sourceTexture.destroyed]).toEqual([true, true]);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it("keeps Uber Pass material alive for Tonemapping after ResourceManager.gc()", async () => {
@@ -644,6 +721,55 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     engine.resourceManager.gc();
     expect(prefab.destroyed).toBe(true);
     expect(clip.destroyed).toBe(true);
+  });
+
+  it("returns camera pass targets when features turn off, shadow resolution changes, or the camera is destroyed", async () => {
+    engine = await WebGLEngine.create({ canvas: new OffscreenCanvas(64, 64) });
+    const scene = engine.sceneManager.activeScene!;
+    const camera = scene.createRootEntity().addComponent(Camera);
+    const light = scene.createRootEntity().addComponent(DirectLight);
+    const pipeline = (camera as any)._renderPipeline;
+
+    light.shadowType = ShadowType.Hard;
+    scene.shadowResolution = ShadowResolution.Low;
+    scene.ambientOcclusion.enabled = true;
+    camera.opaqueTextureEnabled = true;
+    camera.antiAliasing = AntiAliasing.FXAA;
+    engine.update();
+
+    const opaqueTarget = pipeline._opaqueTexturePass._renderTarget;
+    const aoTarget = pipeline._saoPass._saoRenderTarget;
+    const aoBlurTarget = pipeline._saoPass._blurRenderTarget;
+    const fxaaTarget = pipeline._finalPass._srgbRenderTarget;
+    const shadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
+
+    scene.shadowResolution = ShadowResolution.Medium;
+    scene.ambientOcclusion.enabled = false;
+    camera.opaqueTextureEnabled = false;
+    camera.antiAliasing = AntiAliasing.None;
+    engine.update();
+
+    const resizedShadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
+    expect(resizedShadowTarget).not.toBe(shadowTarget);
+    expect(camera.shaderData.getTexture((Camera as any)._cameraAOTextureProperty)).toBeNull();
+    engine.resourceManager.gc();
+    expect([opaqueTarget, aoTarget, aoBlurTarget, fxaaTarget, shadowTarget].every((target) => target.destroyed)).toBe(
+      true
+    );
+    expect(resizedShadowTarget.destroyed).toBe(false);
+
+    light.shadowType = ShadowType.None;
+    engine.update();
+    engine.resourceManager.gc();
+    expect(resizedShadowTarget.destroyed).toBe(true);
+
+    light.shadowType = ShadowType.Hard;
+    engine.update();
+    const lastShadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
+    expect(lastShadowTarget.destroyed).toBe(false);
+    camera.destroy();
+    engine.resourceManager.gc();
+    expect(lastShadowTarget.destroyed).toBe(true);
   });
 
   it("destroys Camera FinalPass and ScalableAmbientObscurancePass materials on Camera destroy without shader refCount leaks", async () => {

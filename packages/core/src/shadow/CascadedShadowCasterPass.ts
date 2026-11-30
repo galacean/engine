@@ -54,7 +54,6 @@ export class CascadedShadowCasterPass extends PipelinePass {
   private _shadowMatrices = new Float32Array((CascadedShadowCasterPass._maxCascades + 1) * 16);
   // intensity, null, fadeScale, fadeBias
   private _shadowInfos = new Vector4();
-  private _depthTexture: Texture2D;
   private _renderTarget: RenderTarget | null;
   private _viewportOffsets: Vector2[] = [new Vector2(), new Vector2(), new Vector2(), new Vector2()];
 
@@ -73,6 +72,19 @@ export class CascadedShadowCasterPass extends PipelinePass {
     this._updateShadowSettings();
     this._renderDirectShadowMap(context, light);
     this._updateReceiversShaderData(light);
+  }
+
+  release(): void {
+    const target = this._renderTarget;
+    if (target) {
+      const shaderData = this._camera.scene?.shaderData;
+      const property = CascadedShadowCasterPass._shadowMapsProperty;
+      if (shaderData && shaderData.getTexture(property) === target.depthTexture) {
+        shaderData.setTexture(property, null);
+      }
+      this.engine._renderTargetPool.freeRenderTarget(target);
+      this._renderTarget = null;
+    }
   }
 
   private _renderDirectShadowMap(context: RenderContext, light: DirectLight): void {
@@ -120,7 +132,6 @@ export class CascadedShadowCasterPass extends PipelinePass {
     shadowTexture.depthCompareFunction = TextureDepthCompareFunction.Less;
 
     this._renderTarget = renderTarget;
-    this._depthTexture = shadowTexture;
 
     // @todo: shouldn't set viewport and scissor in activeRenderTarget
     context.setRenderTarget(renderTarget, CascadedShadowCasterPass._viewport, 0);
@@ -239,7 +250,7 @@ export class CascadedShadowCasterPass extends PipelinePass {
     const shaderData = scene.shaderData;
     shaderData.setFloatArray(CascadedShadowCasterPass._shadowMatricesProperty, this._shadowMatrices);
     shaderData.setVector4(CascadedShadowCasterPass._shadowInfosProperty, this._shadowInfos);
-    shaderData.setTexture(CascadedShadowCasterPass._shadowMapsProperty, this._depthTexture);
+    shaderData.setTexture(CascadedShadowCasterPass._shadowMapsProperty, this._renderTarget!.depthTexture);
     shaderData.setFloatArray(CascadedShadowCasterPass._shadowSplitSpheresProperty, this._splitBoundSpheres);
     shaderData.setVector4(CascadedShadowCasterPass._shadowMapSize, this._shadowMapSize);
   }
@@ -314,8 +325,6 @@ export class CascadedShadowCasterPass extends PipelinePass {
           shadowCascades == ShadowCascadesMode.TwoCascades ? shadowTileResolution : shadowTileResolution * 2;
         this._shadowMapSize.set(1.0 / width, 1.0 / height, width, height);
       }
-
-      this._renderTarget = null;
 
       const viewportOffset = this._viewportOffsets;
       const shadowTileResolution = this._shadowTileResolution;

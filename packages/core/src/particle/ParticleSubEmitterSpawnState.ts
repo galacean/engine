@@ -76,9 +76,8 @@ export class ParticleSubEmitterSpawnState {
     this._simulationBinding = this._createSpawnStateBinding(particleCapacity);
     if (this._renderBinding) {
       const oldRenderBuffer = this._renderBinding.buffer;
-      oldRenderBuffer._addReferCount(-1);
-      oldRenderBuffer.destroy();
       this._renderBinding = this._createSpawnStateBinding(particleCapacity);
+      oldRenderBuffer.destroy(true);
     }
     const stride = ParticleBufferUtils.subEmitterSpawnStateVertexStride;
     const simulationBuffer = this._simulationBinding.buffer;
@@ -91,8 +90,7 @@ export class ParticleSubEmitterSpawnState {
         mapping.count * stride
       );
     }
-    oldSimulationBuffer._addReferCount(-1);
-    oldSimulationBuffer.destroy();
+    oldSimulationBuffer.destroy(true);
   }
 
   copyActiveRangeForRendering(firstActiveIndex: number, firstFreeIndex: number): void {
@@ -171,18 +169,10 @@ export class ParticleSubEmitterSpawnState {
   }
 
   destroy(): void {
-    this._primitive._addReferCount(-1);
-    this._primitive.destroy();
-    this._transformFeedback._addReferCount(-1);
-    this._transformFeedback.destroy();
-    const simulationBuffer = this._simulationBinding.buffer;
-    simulationBuffer._addReferCount(-1);
-    simulationBuffer.destroy();
-    const renderBuffer = this._renderBinding?.buffer;
-    if (renderBuffer) {
-      renderBuffer._addReferCount(-1);
-      renderBuffer.destroy();
-    }
+    this._primitive.destroy(true);
+    this._transformFeedback.destroy(true);
+    this._simulationBinding.buffer.destroy(true);
+    this._renderBinding?.buffer.destroy(true);
   }
 
   private _createSpawnStateBinding(particleCapacity: number): VertexBufferBinding {

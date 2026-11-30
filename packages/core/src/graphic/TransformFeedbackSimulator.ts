@@ -103,7 +103,6 @@ export class TransformFeedbackSimulator {
   }
 
   destroy(): void {
-    this._primitive._addReferCount(-1);
-    this._primitive.destroy();
+    this._primitive.destroy(true);
   }
 }
