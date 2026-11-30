@@ -41,9 +41,9 @@ export class PostProcessEffect extends DataObject implements IReferable {
    * @internal
    */
   _addReferCount(value: number): void {
+    const names = this._getParameterNames();
     const trackTextureSlots = this._refCount === 0 && value > 0;
     this._refCount += value;
-    const names = this._getParameterNames();
     for (let i = 0, n = names.length; i < n; i++) {
       const name = names[i];
       const parameter: PostProcessEffectParameter<unknown> = this[name];
@@ -82,17 +82,17 @@ export class PostProcessEffect extends DataObject implements IReferable {
   }
 
   private _trackTextureSlot(name: string, parameter: PostProcessEffectTextureParameter): void {
-    if (Object.getOwnPropertyDescriptor(this, name)?.get) return;
+    const descriptor = Object.getOwnPropertyDescriptor(this, name);
+    if (!descriptor?.configurable || !descriptor.writable) return;
 
-    // Keep the public field writable and transfer ownership when its parameter is replaced
+    // Transfer the texture reference when the writable parameter is replaced
     Object.defineProperty(this, name, {
       configurable: true,
-      enumerable: true,
+      enumerable: descriptor.enumerable,
       get: () => parameter,
       set: (next: PostProcessEffectTextureParameter) => {
-        if (parameter === next) return;
         const count = this._refCount;
-        if (count > 0) {
+        if (parameter !== next && count > 0) {
           parameter._addReferCount(-count);
           next._addReferCount(count);
         }

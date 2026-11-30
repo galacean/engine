@@ -13,10 +13,12 @@ import {
   ParticleRenderer,
   ParticleRenderMode,
   PostProcess,
+  PostProcessEffect,
   PostProcessEffectFloatParameter,
   PostProcessEffectTextureParameter,
   PrefabResource,
   PrimitiveMesh,
+  Scene,
   Script,
   ShadowResolution,
   ShadowType,
@@ -33,7 +35,7 @@ import {
   WebGLEngine
 } from "@galacean/engine";
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 describe("Internal ReferResource ResourceManager.gc() ownership regression", () => {
   let engine: WebGLEngine | null = null;
@@ -126,6 +128,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const second = new Texture2D(engine, 4, 4);
     const secondParameter = new PostProcessEffectTextureParameter(second);
 
+    expect(structuredClone(bloom)).toHaveProperty("dirtTexture");
     bloom.dirtTexture.value = first;
     bloom.dirtTexture = secondParameter;
     bloom.intensity = new PostProcessEffectFloatParameter(1);
@@ -149,6 +152,59 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     process.removeEffect(BloomEffect);
     engine.resourceManager.gc();
     expect([second.destroyed, third.destroyed]).toEqual([true, true]);
+  });
+
+  it("retains and releases all texture parameters when an effect has a non-configurable field", async () => {
+    const engine = await HeadlessEngine.create();
+    try {
+      const first = new Texture2D(engine, 4, 4);
+      const second = new Texture2D(engine, 4, 4);
+      class CustomEffect extends PostProcessEffect {
+        texture = new PostProcessEffectTextureParameter(first);
+        readonly fixed = new PostProcessEffectTextureParameter(second);
+
+        constructor() {
+          super();
+          Object.defineProperty(this, "fixed", { configurable: false, writable: false });
+        }
+      }
+
+      const post = new Entity(engine).addComponent(PostProcess);
+      const effect = post.addEffect(CustomEffect)!;
+      expect(Object.getOwnPropertyDescriptor(effect, "fixed")).toMatchObject({ configurable: false, writable: false });
+      expect([first.refCount, second.refCount]).toEqual([1, 1]);
+      post.destroy();
+      engine.resourceManager.gc();
+      expect([first.destroyed, second.destroyed]).toEqual([true, true]);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it("refreshes Bloom before a manual camera render", async () => {
+    engine = await WebGLEngine.create({ canvas: new OffscreenCanvas(64, 64) });
+    const scene = engine.sceneManager.activeScene!;
+    const camera = scene.createRootEntity().addComponent(Camera);
+    camera.enablePostProcess = true;
+    const post = scene.createRootEntity().addComponent(PostProcess);
+    const bloom = post.addEffect(BloomEffect)!;
+    const texture = new Texture2D(engine, 4, 4);
+    bloom.intensity.value = 1;
+    bloom.dirtIntensity.value = 1;
+    bloom.dirtTexture.value = texture;
+    const renderUberPass = vi.spyOn(engine.postProcessPasses[0], "onRender");
+
+    camera.render();
+    expect(renderUberPass).toHaveBeenCalledTimes(1);
+    expect(scene.postProcessManager.getBlendEffect(BloomEffect).dirtTexture.value).toBe(texture);
+
+    post.removeEffect(BloomEffect);
+    engine.resourceManager.gc();
+    expect(texture.destroyed).toBe(true);
+    renderUberPass.mockClear();
+    camera.render();
+    expect(renderUberPass).not.toHaveBeenCalled();
+    expect(scene.postProcessManager.getBlendEffect(BloomEffect).dirtTexture.value).toBeNull();
   });
 
   it("balances constructor effect references when a subclass also keeps the effect in a field", async () => {
@@ -449,7 +505,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(meshBIB.destroyed).toBe(true);
   });
 
-  it("manages TransformFeedbackPrimitive and ParticleSubEmitterSpawnState via superResource/refCount across gc() and resize", async () => {
+  it("preserves feedback and sub-emitter buffers across gc() and releases them on resize or stop", async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -473,12 +529,6 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const tfBufferA = tfPrimitive._bindingA.buffer;
     const tfBufferB = tfPrimitive._bindingB.buffer;
 
-    expect(tfPrimitive.isGCIgnored).toBe(false);
-    expect(tfPrimitive.refCount).toBe(1);
-    expect(tfObject.isGCIgnored).toBe(false);
-    expect(tfBufferA.isGCIgnored).toBe(false);
-    expect(tfBufferB.isGCIgnored).toBe(false);
-
     // Survives gc() and ping-pong frames without error
     engine.resourceManager.gc();
     expect(tfPrimitive.destroyed).toBe(false);
@@ -496,9 +546,6 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const resizedBufferB = tfPrimitive._bindingB.buffer;
     expect(resizedBufferA.destroyed).toBe(false);
     expect(resizedBufferB.destroyed).toBe(false);
-    expect(resizedBufferA.isGCIgnored).toBe(false);
-    expect(resizedBufferB.isGCIgnored).toBe(false);
-
     // Disabling Transform Feedback must unbind before destroying the simulator and all GPU resources
     generator.noise.enabled = false;
     expect(tfPrimitive.destroyed).toBe(true);
@@ -513,11 +560,6 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const spawnTF = spawnState._transformFeedback;
     const firstSimBuffer = spawnState._simulationBinding.buffer;
     const firstRenderBuffer = spawnState._renderBinding.buffer;
-
-    expect(spawnPrimitive.isGCIgnored).toBe(false);
-    expect(spawnTF.isGCIgnored).toBe(false);
-    expect(firstSimBuffer.isGCIgnored).toBe(false);
-    expect(firstRenderBuffer.isGCIgnored).toBe(false);
 
     engine.resourceManager.gc();
     expect(spawnPrimitive.destroyed).toBe(false);
@@ -770,6 +812,38 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     camera.destroy();
     engine.resourceManager.gc();
     expect(lastShadowTarget.destroyed).toBe(true);
+  });
+
+  it("clears the shadow map binding when a camera changes scenes or is destroyed after detaching", async () => {
+    engine = await WebGLEngine.create({ canvas: new OffscreenCanvas(64, 64) });
+    const first = engine.sceneManager.activeScene!;
+    const second = new Scene(engine);
+    engine.sceneManager.addScene(second);
+    first.shadowResolution = ShadowResolution.Low;
+    second.shadowResolution = ShadowResolution.Medium;
+    first.createRootEntity().addComponent(DirectLight).shadowType = ShadowType.Hard;
+    second.createRootEntity().addComponent(DirectLight).shadowType = ShadowType.Hard;
+    const entity = first.createRootEntity();
+    entity.addComponent(Camera);
+
+    engine.update();
+    const property = "scene_ShadowMap";
+    const firstMap = first.shaderData.getTexture(property)!;
+    expect(firstMap).toBeTruthy();
+
+    first.removeRootEntity(entity);
+    second.addRootEntity(entity);
+    engine.update();
+    const secondMap = second.shaderData.getTexture(property)!;
+    expect(secondMap).toBeTruthy();
+    expect(secondMap).not.toBe(firstMap);
+    expect(first.shaderData.getTexture(property)).toBeNull();
+
+    second.removeRootEntity(entity);
+    entity.destroy();
+    expect(second.shaderData.getTexture(property)).toBeNull();
+    engine.resourceManager.gc();
+    expect([firstMap.destroyed, secondMap.destroyed]).toEqual([true, true]);
   });
 
   it("destroys Camera FinalPass and ScalableAmbientObscurancePass materials on Camera destroy without shader refCount leaks", async () => {

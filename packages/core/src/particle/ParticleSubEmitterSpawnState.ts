@@ -63,9 +63,9 @@ export class ParticleSubEmitterSpawnState {
     }
     // Source offsets vary per batch, so a cached VAO would retain stale attribute pointers
     primitive.enableVAO = false;
-    primitive._addReferCount(1);
+    primitive.isGCIgnored = true;
     this._transformFeedback = new TransformFeedback(engine);
-    this._transformFeedback._addReferCount(1);
+    this._transformFeedback.isGCIgnored = true;
     this._simulationBinding = this._createSpawnStateBinding(particleCapacity);
     this._renderBinding = needsRenderBinding ? this._createSpawnStateBinding(particleCapacity) : null;
   }
@@ -75,9 +75,8 @@ export class ParticleSubEmitterSpawnState {
     const oldSimulationBuffer = this._simulationBinding.buffer;
     this._simulationBinding = this._createSpawnStateBinding(particleCapacity);
     if (this._renderBinding) {
-      const oldRenderBuffer = this._renderBinding.buffer;
+      this._renderBinding.buffer.destroy();
       this._renderBinding = this._createSpawnStateBinding(particleCapacity);
-      oldRenderBuffer.destroy(true);
     }
     const stride = ParticleBufferUtils.subEmitterSpawnStateVertexStride;
     const simulationBuffer = this._simulationBinding.buffer;
@@ -90,7 +89,7 @@ export class ParticleSubEmitterSpawnState {
         mapping.count * stride
       );
     }
-    oldSimulationBuffer.destroy(true);
+    oldSimulationBuffer.destroy();
   }
 
   copyActiveRangeForRendering(firstActiveIndex: number, firstFreeIndex: number): void {
@@ -165,14 +164,14 @@ export class ParticleSubEmitterSpawnState {
     this._transformFeedback.unbind();
     this._primitive.engine._hardwareRenderer.disableRasterizerDiscard();
     this._activeGatherProgram = null;
-    this._primitive.clearVertexBufferBindings();
+    this._primitive.vertexBufferBindings.length = 0;
   }
 
   destroy(): void {
-    this._primitive.destroy(true);
-    this._transformFeedback.destroy(true);
-    this._simulationBinding.buffer.destroy(true);
-    this._renderBinding?.buffer.destroy(true);
+    this._simulationBinding.buffer.destroy();
+    this._renderBinding?.buffer.destroy();
+    this._primitive.destroy();
+    this._transformFeedback.destroy();
   }
 
   private _createSpawnStateBinding(particleCapacity: number): VertexBufferBinding {
@@ -183,7 +182,7 @@ export class ParticleSubEmitterSpawnState {
       BufferUsage.Dynamic,
       false
     );
-    buffer._addReferCount(1);
+    buffer.isGCIgnored = true;
     return new VertexBufferBinding(buffer, ParticleBufferUtils.subEmitterSpawnStateVertexStride);
   }
 

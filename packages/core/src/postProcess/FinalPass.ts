@@ -22,15 +22,10 @@ export class FinalPass extends PipelinePass {
   constructor(engine: Engine, sRGBShader: Shader, antiAliasingShader: Shader) {
     super(engine);
 
-    // SRGB Material
-    const sRGBmaterial = new Material(engine, sRGBShader);
-    sRGBmaterial._addReferCount(1);
-    this._sRGBmaterial = sRGBmaterial;
-
-    // FXAA Material
-    const antiAliasingMaterial = new Material(engine, antiAliasingShader);
-    antiAliasingMaterial._addReferCount(1);
-    this._antiAliasingMaterial = antiAliasingMaterial;
+    this._sRGBmaterial = new Material(engine, sRGBShader);
+    this._sRGBmaterial._addReferCount(1);
+    this._antiAliasingMaterial = new Material(engine, antiAliasingShader);
+    this._antiAliasingMaterial._addReferCount(1);
   }
 
   onConfig(camera: Camera, inputRenderTarget: RenderTarget): void {
@@ -64,12 +59,11 @@ export class FinalPass extends PipelinePass {
 
     // Should convert to sRGB when FXAA is enabled or camera's render target is not set
     const sourceTexture = <Texture2D>this._inputRenderTarget!.getColorTexture();
+    const sRGBTarget = enableFXAA ? this._srgbRenderTarget : renderTarget;
+    Blitter.blitTexture(engine, sourceTexture, sRGBTarget, 0, enableFXAA ? undefined : viewport, this._sRGBmaterial);
     if (enableFXAA) {
-      Blitter.blitTexture(engine, sourceTexture, this._srgbRenderTarget, 0, undefined, this._sRGBmaterial);
-      const sRGBTexture = <Texture2D>this._srgbRenderTarget!.getColorTexture();
+      const sRGBTexture = <Texture2D>sRGBTarget!.getColorTexture();
       Blitter.blitTexture(engine, sRGBTexture, renderTarget, 0, viewport, this._antiAliasingMaterial);
-    } else {
-      Blitter.blitTexture(engine, sourceTexture, renderTarget, 0, viewport, this._sRGBmaterial);
     }
   }
 

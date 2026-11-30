@@ -67,7 +67,9 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   protected _onEntityCreated(_entity: Entity): void {}
 
   protected _instantiateNestedResource(resource: PrefabResource | GLTFResource): Entity {
-    return resource instanceof PrefabResource ? resource.instantiate() : resource.instantiateSceneRoot();
+    const entity = resource instanceof PrefabResource ? resource.instantiate() : resource.instantiateSceneRoot();
+    this._onEntityCreated(entity);
+    return entity;
   }
 
   // ---------------------------------------------------------------------------
