@@ -167,18 +167,17 @@ export class Primitive extends GraphicsResource {
     this._bufferStructChanged = false;
   }
 
-  override _addReferCount(value: number): void {
-    super._addReferCount(value);
+  override _rebuild(): void {
+    this._engine._hardwareRenderer.createPlatformPrimitive(this);
+    this._isContentLost = false;
+  }
+
+  protected override _onAddReferCount(value: number): void {
     const vertexBufferBindings = this.vertexBufferBindings;
     for (let i = 0, n = vertexBufferBindings.length; i < n; i++) {
       vertexBufferBindings[i]?.buffer._addReferCount(value);
     }
     this.indexBufferBinding?._buffer._addReferCount(value);
-  }
-
-  override _rebuild(): void {
-    this._engine._hardwareRenderer.createPlatformPrimitive(this);
-    this._isContentLost = false;
   }
 
   protected override _onDestroy(): void {

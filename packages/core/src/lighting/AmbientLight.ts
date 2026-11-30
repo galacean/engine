@@ -169,16 +169,15 @@ export class AmbientLight extends ReferResource {
     this._clearSpecularTexture(scene.shaderData);
   }
 
+  constructor(engine: Engine) {
+    super(engine);
+  }
+
   /**
    * @internal
    */
-  override _addReferCount(value: number): void {
-    super._addReferCount(value);
+  protected override _onAddReferCount(value: number): void {
     this._specularTexture?._addReferCount(value);
-  }
-
-  constructor(engine: Engine) {
-    super(engine);
   }
 
   /**

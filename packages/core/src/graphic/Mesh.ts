@@ -169,8 +169,7 @@ export abstract class Mesh extends ReferResource {
   /**
    * @internal
    */
-  override _addReferCount(value: number): void {
-    super._addReferCount(value);
+  protected override _onAddReferCount(value: number): void {
     this._primitive._addReferCount(value);
   }
 

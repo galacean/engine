@@ -10,6 +10,8 @@ import {
   PostProcess,
   PrefabResource,
   PrimitiveMesh,
+  Sprite,
+  SpriteRenderer,
   Texture2D,
   TonemappingEffect,
   TonemappingMode,
@@ -147,11 +149,51 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(texture.refCount).toBe(0);
     expect(shader._getReferCount()).toBe(shaderBaseRef);
 
-    // Destroying the renderer afterward must not double-decrement
+    // Destroying the renderer afterward must not double-decrement or drive refCount negative
     entity.destroy();
     engine.update();
+    expect(material.refCount).toBe(0);
     expect(texture.refCount).toBe(0);
     expect(shader._getReferCount()).toBe(shaderBaseRef);
+
+    // Same contract holds for Sprite and Mesh via ReferResource._addReferCount template-method guard
+    const spriteEntity = scene.createRootEntity("sprite");
+    const spriteRenderer = spriteEntity.addComponent(SpriteRenderer);
+    const spriteTex = new Texture2D(engine, 4, 4);
+    const sprite = new Sprite(engine, spriteTex);
+    spriteRenderer.sprite = sprite;
+    expect(sprite.refCount).toBe(1);
+    expect(spriteTex.refCount).toBe(2);
+
+    sprite.destroy(true);
+    expect(sprite.destroyed).toBe(true);
+    expect(sprite.refCount).toBe(0);
+    expect(spriteTex.refCount).toBe(0);
+
+    spriteEntity.destroy();
+    engine.update();
+    expect(sprite.refCount).toBe(0);
+    expect(spriteTex.refCount).toBe(0);
+
+    const meshEntity = scene.createRootEntity("mesh-force-destroy");
+    const meshRenderer = meshEntity.addComponent(MeshRenderer);
+    const mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    const meshVB = mesh.vertexBufferBindings[0]!.buffer;
+    meshRenderer.mesh = mesh;
+    expect(mesh.refCount).toBe(1);
+    expect(meshVB.refCount).toBe(1);
+
+    mesh.destroy(true);
+    expect(mesh.destroyed).toBe(true);
+    expect(mesh.refCount).toBe(0);
+    expect(meshVB.refCount).toBe(0);
+
+    // Reassigning mesh on MeshRenderer after force-destroy must not drive refCount negative
+    meshRenderer.mesh = null!;
+    expect(mesh.refCount).toBe(0);
+    expect(meshVB.refCount).toBe(0);
+    meshEntity.destroy();
+    engine.update();
   });
 
   it("keeps TrailRenderer internal primitive/buffer alive across gc(), destroys old buffers on resize, and releases on destroy", async () => {

@@ -168,9 +168,6 @@ export class Component extends EngineObject {
    * @internal
    */
   _releaseOwnedResource(resource: ReferResource): void {
-    if (resource.destroyed) {
-      return;
-    }
     if (this._entity._isTemplate) {
       const templateResource = this._entity._templateResource;
       if (templateResource) {
