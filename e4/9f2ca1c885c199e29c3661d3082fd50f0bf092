@@ -1,0 +1,57 @@
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_b9162282104791 15-17,20
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_37eef55fbb5d4e 410,412-413,415
+  s_c8cebd5c74180d::t_de4dd9491d7a51 362,367,392,398,402,411,511-512,517-522,525,528,532-536,648,651,663,708
+  s_c8cebd5c74180d::t_f08d81fe6bd2e9 494-496
+  s_c8cebd5c74180d::t_0e744ccc5832fb 18,34,486-492,497-510,513-516,523-524,526-527,529-531,537-542
+  s_c8cebd5c74180d::t_8981acb02b3d4b 558,607
+  s_c8cebd5c74180d::t_81763231cc3e40 86,240-245,248-249,255-256,262,268,270,277,279,285,291,293,299,309,311,649,654,659,666,685,713,717
+  s_c8cebd5c74180d::t_950885566b6416 38-47,84,112,125,357-361,363-366,368-391,393-397,399-401,403-409,414,438,449,465,468,470,543,546-548,553-557,559-562,564-566,568-589,598-606,608-609,615-617,619-637,639-644,672,697-701,714-715,718-722
+  s_c8cebd5c74180d::t_4a553f7d99a81c 416-417,544-545
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_c8cebd5c74180d::t_b9162282104791 1,11,75-76,86-87,202,204-212,215,219-220,225,230,287-288,312,321
+packages/shader/src/ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl
+  s_c8cebd5c74180d::t_b9162282104791 8-9,13
+docs/en/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_53985e0c43caad 83-93
+packages/shader/src/ShaderLibrary/PostProcess/Tonemapping/ACES/RRT.glsl
+  s_c8cebd5c74180d::t_b9162282104791 16
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_b9162282104791 5-6,8-15,21-28
+  s_c8cebd5c74180d::t_f4f15345ceca96 29-30
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_7783f1a9e27567 13,20-33,39,48,50
+  s_c8cebd5c74180d::t_b9162282104791 12,14-19,34,42
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_de4dd9491d7a51 117-119,128
+  s_c8cebd5c74180d::t_b9162282104791 1,4-5,52,54,65-66,78-85,87-92,94-95,109,113,116,126-127,129-132,136,223,229,243,250-270
+packages/shader/src/ShaderLibrary/PostProcess/Tonemapping/ACES/ColorTransform.glsl
+  s_c8cebd5c74180d::t_b9162282104791 51,53-54,58,74-77,80
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_c8cebd5c74180d::t_b9162282104791 4,53,197,203
+docs/zh/graphics/postProcess/customPostProcess.mdx
+  s_c8cebd5c74180d::t_53985e0c43caad 18-20,24-27,30,55
+docs/en/graphics/postProcess/customPostProcess.mdx
+  s_c8cebd5c74180d::t_53985e0c43caad 18-20,24-27,30,55
+docs/zh/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_53985e0c43caad 83-93
+packages/shader/src/ShaderLibrary/PostProcess/Filtering.glsl
+  s_c8cebd5c74180d::t_b9162282104791 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e49f2ca1c885c199e29c3661d3082fd50f0bf092",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
