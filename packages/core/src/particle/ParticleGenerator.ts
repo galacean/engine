@@ -500,6 +500,7 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     const { _particleBufferUtils: particleUtils } = renderer.engine;
 
     primitive.clearVertexElements();
+    primitive.clearVertexBufferBindings();
     vertexBufferBindings.length = 0;
 
     if (renderer.renderMode === ParticleRenderMode.Mesh) {
@@ -545,7 +546,6 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
       } else {
         renderer.shaderData.disableMacro(MeshRenderer._enableVertexColorMacro);
         primitive.setIndexBufferBinding(null);
-        primitive.setVertexBufferBindingsLength(0);
         return;
       }
     } else {
@@ -589,7 +589,6 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     }
 
     primitive.setVertexBufferBindings(vertexBufferBindings);
-    primitive.setVertexBufferBindingsLength(vertexBufferBindings.length);
     vertexBufferBindings.length = 0;
   }
 

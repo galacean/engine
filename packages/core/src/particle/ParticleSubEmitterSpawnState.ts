@@ -167,7 +167,7 @@ export class ParticleSubEmitterSpawnState {
     this._transformFeedback.unbind();
     this._primitive.engine._hardwareRenderer.disableRasterizerDiscard();
     this._activeGatherProgram = null;
-    this._primitive.setVertexBufferBindingsLength(0);
+    this._primitive.clearVertexBufferBindings();
   }
 
   destroy(): void {
