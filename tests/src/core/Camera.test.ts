@@ -397,6 +397,52 @@ describe("camera test", function () {
     );
   });
 
+  it("inverse view matrix ignores entity scale and respects custom viewMatrix", () => {
+    const testEntity = rootEntity.createChild("invViewCam");
+    const testCam = testEntity.addComponent(Camera);
+    const expectedInv = new Matrix();
+    const expectMatClose = (actual: Readonly<Matrix>, expected: Matrix) => {
+      for (let i = 0; i < 16; i++) {
+        expect(actual.elements[i]).toBeCloseTo(expected.elements[i], 4);
+      }
+    };
+
+    try {
+      // 1. Non-unit entity scale must be ignored, matching Camera.viewMatrix
+      testEntity.transform.setPosition(1, 2, 5);
+      testEntity.transform.setRotation(10, -20, 5);
+      testEntity.transform.setScale(2, 3, 4);
+      testCam.render();
+
+      Matrix.invert(testCam.viewMatrix, expectedInv);
+      expectMatClose(testCam._getInverseViewMatrix(), expectedInv);
+      expectMatClose(testCam.shaderData.getMatrix("camera_ViewInvMat")!, expectedInv);
+      // Confirm it does NOT equal entity.transform.worldMatrix (which carries scale 2,3,4)
+      expect(
+        Math.abs(testCam._getInverseViewMatrix().elements[0] - testEntity.transform.worldMatrix.elements[0])
+      ).toBeGreaterThan(0.5);
+
+      // 2. Custom viewMatrix must be inverted directly
+      const customView = new Matrix(2, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1, 0, 3, -4, -7, 1);
+      testCam.viewMatrix = customView;
+      testCam.render();
+
+      Matrix.invert(customView, expectedInv);
+      expectMatClose(testCam._getInverseViewMatrix(), expectedInv);
+      expectMatClose(testCam.shaderData.getMatrix("camera_ViewInvMat")!, expectedInv);
+
+      // 3. resetViewMatrix() restores unscaled entity inverse view matrix
+      testCam.resetViewMatrix();
+      testCam.render();
+
+      Matrix.invert(testCam.viewMatrix, expectedInv);
+      expectMatClose(testCam._getInverseViewMatrix(), expectedInv);
+      expectMatClose(testCam.shaderData.getMatrix("camera_ViewInvMat")!, expectedInv);
+    } finally {
+      testEntity.destroy();
+    }
+  });
+
   it("Custom projection matrix", () => {
     const customProjectionMatrix = new Matrix(0.1, 0.2, 0.3, 0, 0, 0, 1, 0, 1, 0, 0.5, 0, 0, 0, 0, 1);
     camera.projectionMatrix = customProjectionMatrix;

@@ -1243,7 +1243,8 @@ void frag(Varyings input) { gl_FragColor = readColor(input); }`;
       "Sky/Skybox.shader",
       "Sky/BackgroundTexture.shader",
       "Sky/SkyProcedural.shader",
-      "Lighting/ScalableAmbientOcclusion.shader"
+      "Lighting/ScalableAmbientOcclusion.shader",
+      "Lighting/ScreenSpaceReflection.shader"
     ];
 
     it.each(builtInShaders)("%s links", async (fileName) => {

@@ -52,7 +52,7 @@ export class RenderQueue {
     pipelineStageTagValue: string,
     maskType: RenderQueueMaskType = RenderQueueMaskType.No
   ): void {
-    this._renderInternal(context, pipelineStageTagValue, maskType, null, null, true);
+    this._renderInternal(context, pipelineStageTagValue, maskType, null, null);
   }
 
   /**
@@ -66,23 +66,15 @@ export class RenderQueue {
     primaryStage: string,
     overrideStates: RenderStateElementMap
   ): void {
-    this._renderInternal(context, fallbackStage, RenderQueueMaskType.No, primaryStage, overrideStates, false);
+    this._renderInternal(context, fallbackStage, RenderQueueMaskType.No, primaryStage, overrideStates);
   }
-
-  clear(): void {
-    this.elements.length = 0;
-    this.batchedElements.length = 0;
-  }
-
-  destroy(): void {}
 
   private _renderInternal(
     context: RenderContext,
     pipelineStageTagValue: string,
     maskType: RenderQueueMaskType,
     primaryStage: string | null,
-    overrideStates: RenderStateElementMap | null,
-    clearUpdateFlag: boolean
+    overrideStates: RenderStateElementMap | null
   ): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
@@ -285,8 +277,16 @@ export class RenderQueue {
       }
     }
 
-    if (clearUpdateFlag) {
+    // Stage fallback precedes the primary stage render, which updates remaining elements and clears the flag.
+    if (primaryStage === null) {
       this.rendererUpdateFlag = ContextRendererUpdateFlag.None;
     }
   }
+
+  clear(): void {
+    this.elements.length = 0;
+    this.batchedElements.length = 0;
+  }
+
+  destroy(): void {}
 }

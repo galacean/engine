@@ -1,7 +1,7 @@
 import { MathUtil } from "@galacean/engine-math";
 import type { Scene } from "../../Scene";
 import { ShaderMacro } from "../../shader/ShaderMacro";
-import { ScreenSpaceReflectionQuality } from "./ScreenSpaceReflectionQuality";
+import { ScreenSpaceReflectionQuality } from "../enums/ScreenSpaceReflectionQuality";
 
 /**
  * Screen-space reflection settings.
@@ -13,16 +13,15 @@ export class ScreenSpaceReflection {
    * Quality preset controlling trace resolution, tracing mode, ray-marching steps, temporal accumulation, and sampling reconstruction.
    * @defaultValue `ScreenSpaceReflectionQuality.Medium`
    */
-  quality = ScreenSpaceReflectionQuality.Medium;
+  quality: ScreenSpaceReflectionQuality = ScreenSpaceReflectionQuality.Medium;
 
-  private _scene: Scene;
+  private readonly _scene: Scene;
   private _enabled: boolean = false;
   private _intensity: number = 1.0;
-  private _maxRoughness: number = 0.6;
+  private _maxRoughness: number = 0.5;
   private _maxDistance: number = 25;
   private _thickness: number = 0.15;
   private _edgeFade: number = 0.1;
-  private _temporalBlend: number = 0.85;
 
   /**
    * Whether screen-space reflection is enabled.
@@ -61,7 +60,7 @@ export class ScreenSpaceReflection {
    * Maximum material roughness eligible to receive screen-space reflections.
    * Valid range: `[0, 1]`
    * @remarks Surfaces at or above this roughness receive no reflections; setting this to `0` disables reflections.
-   * @defaultValue `0.6`
+   * @defaultValue `0.5`
    */
   get maxRoughness(): number {
     return this._maxRoughness;
@@ -115,20 +114,6 @@ export class ScreenSpaceReflection {
 
   set edgeFade(value: number) {
     this._edgeFade = MathUtil.clamp(value, 0, 0.5);
-  }
-
-  /**
-   * Maximum temporal history weight when temporal accumulation is enabled (`Medium`, `High`, and `VeryHigh` presets).
-   * Valid range: `[0, 0.95]`
-   * @remarks Higher values improve stability with slower response to motion; ignored on `Low`.
-   * @defaultValue `0.85`
-   */
-  get temporalBlend(): number {
-    return this._temporalBlend;
-  }
-
-  set temporalBlend(value: number) {
-    this._temporalBlend = MathUtil.clamp(value, 0, 0.95);
   }
 
   constructor(scene: Scene) {

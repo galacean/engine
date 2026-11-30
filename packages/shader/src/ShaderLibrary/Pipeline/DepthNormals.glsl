@@ -1,8 +1,15 @@
 #ifndef DEPTH_NORMALS_INCLUDED
 #define DEPTH_NORMALS_INCLUDED
 
-#if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL) && defined(RENDERER_HAS_TANGENT) && defined(MATERIAL_HAS_NORMALTEXTURE)
-  #define NEED_VERTEX_TANGENT
+#if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
+  #define NEED_VERTEX_NORMAL
+  #if defined(RENDERER_HAS_TANGENT) && defined(MATERIAL_HAS_NORMALTEXTURE)
+    #define NEED_VERTEX_TANGENT
+  #endif
+#endif
+
+#if !defined(NEED_VERTEX_NORMAL) || (defined(MATERIAL_HAS_NORMALTEXTURE) && !defined(NEED_VERTEX_TANGENT))
+  #define NEED_POSITION_WS
 #endif
 
 #include "ShaderLibrary/Common/Common.glsl"
@@ -12,20 +19,26 @@
 #include "ShaderLibrary/Skin/Skin.glsl"
 #include "ShaderLibrary/Skin/BlendShape.glsl"
 #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
-#include "ShaderLibrary/PBR/VertexPBR.glsl"
 
-vec4 material_BaseColor;
-float material_AlphaCutoff;
-#ifdef MATERIAL_HAS_BASETEXTURE
-  sampler2D material_BaseTexture;
+#ifdef MATERIAL_NEED_TILING_OFFSET
+  vec4 material_TilingOffset;
 #endif
 
-float material_NormalIntensity;
+#ifdef MATERIAL_IS_ALPHA_CUTOFF
+  vec4 material_BaseColor;
+  float material_AlphaCutoff;
+  #ifdef MATERIAL_HAS_BASETEXTURE
+    sampler2D material_BaseTexture;
+  #endif
+#endif
+
 #ifdef MATERIAL_HAS_NORMALTEXTURE
+  float material_NormalIntensity;
   sampler2D material_NormalTexture;
 #endif
 
 #ifdef DEPTH_NORMALS_PBR
+  #include "ShaderLibrary/PBR/Roughness.glsl"
   float material_Roughness;
   #ifdef MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE
     sampler2D material_RoughnessMetallicTexture;
@@ -34,11 +47,13 @@ float material_NormalIntensity;
 
 struct Varyings {
   vec2 uv;
-  #ifdef RENDERER_ENABLE_VERTEXCOLOR
+  #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
     float vertexAlpha;
   #endif
-  vec3 positionWS;
-  #if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
+  #ifdef NEED_POSITION_WS
+    vec3 positionWS;
+  #endif
+  #ifdef NEED_VERTEX_NORMAL
     vec3 normalWS;
     #ifdef NEED_VERTEX_TANGENT
       vec3 tangentWS;
@@ -49,23 +64,68 @@ struct Varyings {
 
 Varyings depthNormalsVertex(Attributes attributes) {
   Varyings varyings;
-  VertexInputs inputs = getVertexInputs(attributes);
-  varyings.uv = getUV0(attributes);
-  varyings.positionWS = inputs.positionWS;
+  vec4 position = vec4(attributes.POSITION, 1.0);
 
-  #if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
-    varyings.normalWS = inputs.normalWS;
-    #ifdef NEED_VERTEX_TANGENT
-      varyings.tangentWS = inputs.tangentWS;
-      varyings.bitangentWS = inputs.bitangentWS;
+  #ifdef RENDERER_HAS_NORMAL
+    vec3 normal = attributes.NORMAL;
+    #ifdef RENDERER_HAS_TANGENT
+      vec4 tangent = attributes.TANGENT;
     #endif
   #endif
 
-  #ifdef RENDERER_ENABLE_VERTEXCOLOR
+  #ifdef RENDERER_HAS_BLENDSHAPE
+    calculateBlendShape(attributes, position
+      #ifdef RENDERER_HAS_NORMAL
+        , normal
+        #ifdef RENDERER_HAS_TANGENT
+          , tangent
+        #endif
+      #endif
+    );
+  #endif
+
+  #ifdef RENDERER_HAS_SKIN
+    mat4 skinMatrix = getSkinMatrix(attributes);
+    position = skinMatrix * position;
+    #ifdef NEED_VERTEX_NORMAL
+      mat3 skinNormalMatrix = inverse(mat3(skinMatrix));
+      normal = normal * skinNormalMatrix;
+      #ifdef NEED_VERTEX_TANGENT
+        tangent.xyz = tangent.xyz * skinNormalMatrix;
+      #endif
+    #endif
+  #endif
+
+  #ifdef NEED_VERTEX_NORMAL
+    mat3 normalMat = mat3(renderer_NormalMat);
+    varyings.normalWS = normalize(normalMat * normal);
+    #ifdef NEED_VERTEX_TANGENT
+      vec3 tangentWS = normalize(normalMat * tangent.xyz);
+      varyings.tangentWS = tangentWS;
+      varyings.bitangentWS = cross(varyings.normalWS, tangentWS) * tangent.w;
+    #endif
+  #endif
+
+  #ifdef NEED_POSITION_WS
+    vec4 positionWS = renderer_ModelMat * position;
+    varyings.positionWS = positionWS.xyz / positionWS.w;
+  #endif
+
+  #ifdef RENDERER_HAS_UV
+    vec2 uv = attributes.TEXCOORD_0;
+  #else
+    vec2 uv = vec2(0.0);
+  #endif
+  #ifdef MATERIAL_NEED_TILING_OFFSET
+    uv = uv * material_TilingOffset.xy + material_TilingOffset.zw;
+  #endif
+  varyings.uv = uv;
+
+  #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
     varyings.vertexAlpha = attributes.COLOR_0.a;
   #endif
 
-  gl_Position = renderer_MVPMat * inputs.positionOS;
+  gl_Position = renderer_MVPMat * position;
   return varyings;
 }
 
@@ -86,7 +146,7 @@ void depthNormalsFragment(Varyings varyings) {
   #endif
 
   bool frontFacing = gl_FrontFacing;
-  #if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
+  #ifdef NEED_VERTEX_NORMAL
     vec3 surfaceNormal = getWorldNormalFromVertex(varyings.normalWS, frontFacing);
   #else
     vec3 surfaceNormal = getWorldNormalFromDerivatives(varyings.positionWS, frontFacing);

@@ -1,4 +1,12 @@
-import { RenderTarget, Texture2D, TextureFormat } from "@galacean/engine-core";
+import {
+  CameraClearFlags,
+  RenderBufferDepthFormat,
+  RenderTarget,
+  Texture2D,
+  TextureFilterMode,
+  TextureFormat
+} from "@galacean/engine-core";
+import { Color, Vector4 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { describe, beforeAll, expect, it } from "vitest";
 
@@ -39,6 +47,43 @@ describe("GLRenderTarget", () => {
       }).not.toThrow();
 
       renderTarget.destroy();
+    });
+
+    it("should bind non-square mip levels independently and support RenderBufferDepthFormat.Depth", () => {
+      const rhi = engine._hardwareRenderer;
+      const mipTex = new Texture2D(engine, 8, 2, TextureFormat.R8G8B8A8_UNorm, true, false);
+      mipTex.filterMode = TextureFilterMode.Point;
+      const mipRT = new RenderTarget(engine, 8, 2, mipTex, null, 1);
+      mipRT.autoGenerateMipmaps = false;
+
+      const clearColors = [new Color(1, 0, 0, 1), new Color(0, 1, 0, 1), new Color(0, 0, 1, 1), new Color(1, 1, 0, 1)];
+      for (let m = 0; m < 4; m++) {
+        rhi.activeRenderTarget(mipRT, new Vector4(0, 0, 1, 1), true, m);
+        rhi.clearRenderTarget(engine, CameraClearFlags.Color, clearColors[m]);
+      }
+      for (let m = 0; m < 4; m++) {
+        const mw = Math.max(1, 8 >> m);
+        const mh = Math.max(1, 2 >> m);
+        const buf = new Uint8Array(mw * mh * 4);
+        mipTex.getPixelBuffer(0, 0, mw, mh, m, buf);
+        expect([buf[0], buf[1], buf[2]]).toEqual([
+          clearColors[m].r * 255,
+          clearColors[m].g * 255,
+          clearColors[m].b * 255
+        ]);
+      }
+
+      const rboTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
+      const rboRT = new RenderTarget(engine, 16, 16, rboTex, RenderBufferDepthFormat.Depth, 1);
+      rhi.activeRenderTarget(rboRT, new Vector4(0, 0, 1, 1), true);
+      rhi.clearRenderTarget(engine, CameraClearFlags.All, new Color(0, 1, 1, 1));
+      rhi.activeRenderTarget(null, new Vector4(0, 0, 1, 1), false);
+
+      expect(rhi.gl.getError()).toBe(rhi.gl.NO_ERROR);
+      rboRT.destroy(true);
+      rboTex.destroy(true);
+      mipRT.destroy(true);
+      mipTex.destroy(true);
     });
   });
 });

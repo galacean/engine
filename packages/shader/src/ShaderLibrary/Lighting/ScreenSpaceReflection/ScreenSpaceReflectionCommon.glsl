@@ -1,9 +1,12 @@
 #ifndef SCREEN_SPACE_REFLECTION_COMMON_INCLUDED
 #define SCREEN_SPACE_REFLECTION_COMMON_INCLUDED
 
-#include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
+#include "ShaderLibrary/Common/Common.glsl"
 
-// Positive linear eyeDepth (metres). 0.0 denotes empty background when cleared to (0,0,0,0).
+// Clamp below R16_SFloat max finite value (65504) to prevent Inf.
+#define SSR_MAX_R16F_DEPTH 65000.0
+
+// Positive linear eyeDepth or hitDist (metres). 0.0 denotes cleared/miss; HiZ background uses farClip.
 vec4 encodeSSRDepth(float eyeDepth, float farClip) {
   #ifdef SSR_PACKED_DEPTH_RG8
     if (eyeDepth <= 0.0) {
@@ -15,7 +18,7 @@ vec4 encodeSSRDepth(float eyeDepth, float farClip) {
     float lo = encoded - hi * 256.0;
     return vec4(hi / 255.0, lo / 255.0, 0.0, 1.0);
   #else
-    return vec4(clamp(eyeDepth, 0.0, 65000.0), 0.0, 0.0, 1.0);
+    return vec4(clamp(eyeDepth, 0.0, SSR_MAX_R16F_DEPTH), 0.0, 0.0, 1.0);
   #endif
 }
 
@@ -33,7 +36,7 @@ float getSSRFarSentinel(float farClip) {
   #ifdef SSR_PACKED_DEPTH_RG8
     return farClip * 0.999;
   #else
-    return min(farClip, 65000.0) * 0.999;
+    return min(farClip, SSR_MAX_R16F_DEPTH) * 0.999;
   #endif
 }
 
@@ -44,8 +47,7 @@ vec3 reconstructSSRViewPosition(vec2 uv, float eyeDepth, mat4 invProjMat) {
     return vec3(viewPoint.xy / max(viewPoint.w, EPSILON), -eyeDepth);
   #else
     vec4 rayPoint = invProjMat * vec4(ndc, 0.0, 1.0);
-    vec3 rayDir = rayPoint.xyz / max(rayPoint.w, EPSILON);
-    return rayDir * (eyeDepth / max(-rayDir.z, EPSILON));
+    return rayPoint.xyz * (eyeDepth / max(-rayPoint.z, EPSILON));
   #endif
 }
 

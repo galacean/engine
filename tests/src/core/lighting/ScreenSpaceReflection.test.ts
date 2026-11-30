@@ -3,7 +3,6 @@ import {
   Blitter,
   BloomEffect,
   Camera,
-  CameraClearFlags,
   Color,
   DepthTextureMode,
   DiffuseMode,
@@ -11,14 +10,10 @@ import {
   Entity,
   Material,
   MeshRenderer,
-  MeshTopology,
-  ModelMesh,
   MSAASamples,
   PBRMaterial,
   PostProcess,
   PrimitiveMesh,
-  RenderBufferDepthFormat,
-  RenderFace,
   RenderTarget,
   Scene,
   ScreenSpaceReflection,
@@ -33,7 +28,6 @@ import {
   TextureWrapMode,
   TonemappingEffect,
   UnlitMaterial,
-  Vector2,
   Vector3,
   Vector4,
   WebGLEngine
@@ -61,12 +55,14 @@ const SSRState = {
   ContextLost: "context-lost"
 } as const;
 
-function sceneSSR(scene: Scene): ScreenSpaceReflection {
-  return scene.screenSpaceReflection;
-}
-
 function getSSRPass(cam: Camera): any {
   return (cam._renderPipeline as any)._ssrPass ?? null;
+}
+
+function getSSRPassIndex(ssrPass: any, passName: string): number {
+  const index = (ssrPass._material.shader.subShaders[0] as any).passes.findIndex((p: any) => p.name === passName);
+  expect(index).toBeGreaterThanOrEqual(0);
+  return index;
 }
 
 function mockPackedFormats(engine: WebGLEngine) {
@@ -107,27 +103,29 @@ function assertUnboundAtFrameEnd(cam: Camera): void {
 function getActiveSSROutputTexture(ssrPass: any): Texture2D {
   if (ssrPass._frame.preset.useTemporal) {
     const writtenIdx = ssrPass._history.temporalPingPongIndex === 0 ? 1 : 0;
-    return ssrPass._resources.ssrPingPongTex[writtenIdx]!;
+    return ssrPass._resources.ssrPingPongRT[writtenIdx]!.getColorTexture(0) as Texture2D;
   }
-  return ssrPass._resources.traceRawTex!;
+  return ssrPass._resources.traceOutRT!.getColorTexture(0) as Texture2D;
 }
 
 function getSSRRetainedBytes(ssrPass: any): number {
   if (!ssrPass) return 0;
   const res = ssrPass._resources;
-  const textures: Array<Texture2D | null | undefined> = [
-    res.traceRawTex,
-    res.hitDistTex,
-    res.prevNormalRoughnessTex,
-    res.prevColorPyramidTex,
-    res.hiZTex[0],
-    res.hiZTex[1],
-    res.ssrPingPongTex[0],
-    res.ssrPingPongTex[1]
+  const rts: Array<RenderTarget | null | undefined> = [
+    res.traceOutRT,
+    res.prevNormalRoughnessRT,
+    res.prevColorPyramidRT,
+    res.hiZRT[0],
+    res.hiZRT[1],
+    res.ssrPingPongRT[0],
+    res.ssrPingPongRT[1]
   ];
   let total = 0;
-  for (const tex of textures) {
-    if (tex) total += tex._memorySize;
+  for (const rt of rts) {
+    if (!rt) continue;
+    for (let i = 0; i < rt.colorTextureCount; i++) {
+      total += rt.getColorTexture(i)!._memorySize;
+    }
   }
   return total;
 }
@@ -149,12 +147,11 @@ async function createTestEngine(
     ...(withShaderCompiler ? { shaderCompiler: new ShaderCompiler() } : {}),
     graphicDeviceOptions: {
       alpha: false,
-      antialias: true,
       stencil: true,
       preserveDrawingBuffer: true
     }
   });
-  const scene = engine.sceneManager.activeScene;
+  const scene = engine.sceneManager.activeScene!;
   scene.background.mode = BackgroundMode.SolidColor;
   scene.background.solidColor.set(0, 0, 0, 1);
   scene.ambientLight.diffuseMode = DiffuseMode.SolidColor;
@@ -250,8 +247,7 @@ function sampleRegionRGB(tex: Texture2D, x0Ratio: number, y0Ratio: number, x1Rat
     maxR,
     maxG,
     maxB,
-    zeroBlackPixels,
-    pixels
+    zeroBlackPixels
   };
 }
 
@@ -268,33 +264,6 @@ function createSolidRGBA8Tex(engine: WebGLEngine, r: number, g: number, b: numbe
   tex.wrapModeU = TextureWrapMode.Clamp;
   tex.wrapModeV = TextureWrapMode.Clamp;
   return tex;
-}
-
-function createQuadWithVertexColorAlpha(
-  engine: WebGLEngine,
-  width: number,
-  height: number,
-  r: number,
-  g: number,
-  b: number,
-  a: number
-): ModelMesh {
-  const hw = width * 0.5;
-  const hh = height * 0.5;
-  const mesh = new ModelMesh(engine);
-  mesh.setPositions([
-    new Vector3(-hw, -hh, 0),
-    new Vector3(hw, -hh, 0),
-    new Vector3(hw, hh, 0),
-    new Vector3(-hw, hh, 0)
-  ]);
-  mesh.setNormals([new Vector3(0, 0, 1), new Vector3(0, 0, 1), new Vector3(0, 0, 1), new Vector3(0, 0, 1)]);
-  mesh.setUVs([new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1)]);
-  mesh.setColors([new Color(r, g, b, a), new Color(r, g, b, a), new Color(r, g, b, a), new Color(r, g, b, a)]);
-  mesh.setIndices(new Uint16Array([0, 1, 2, 0, 2, 3]));
-  mesh.addSubMesh(0, 6, MeshTopology.Triangles);
-  mesh.uploadData(false);
-  return mesh;
 }
 
 function encodeHalfFloat(val: number): number {
@@ -332,11 +301,18 @@ function readSSRDepthBuffer(tex: Texture2D, packedRG8: boolean, farClip: number,
   return result;
 }
 
-describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
+describe("ScreenSpaceReflection", () => {
   const createdEngines: Engine[] = [];
+  const createdShaders: Shader[] = [];
 
   afterEach(() => {
     vi.restoreAllMocks();
+    while (createdShaders.length > 0) {
+      const shader = createdShaders.pop()!;
+      if (!shader.destroyed) {
+        shader.destroy(true);
+      }
+    }
     while (createdEngines.length > 0) {
       const eng = createdEngines.pop()!;
       if (!eng.destroyed) {
@@ -355,20 +331,16 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     expect(ssr.enabled).toBe(false);
     expect(ssr.quality).toBe(ScreenSpaceReflectionQuality.Medium);
     expect(ssr.intensity).toBe(1.0);
-    expect(ssr.maxRoughness).toBe(0.6);
+    expect(ssr.maxRoughness).toBe(0.5);
     expect(ssr.maxDistance).toBe(25);
     expect(ssr.thickness).toBe(0.15);
     expect(ssr.edgeFade).toBe(0.1);
-    expect(ssr.temporalBlend).toBe(0.85);
     expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
 
     ssr.intensity = -2;
     expect(ssr.intensity).toBe(0);
     ssr.intensity = 1.25;
     expect(ssr.intensity).toBe(1);
-    ssr.intensity = Number.NaN;
-    expect(ssr.intensity).toBeNaN();
-    ssr.intensity = 1;
     ssr.maxRoughness = 3;
     expect(ssr.maxRoughness).toBe(1);
     ssr.maxDistance = 0.001;
@@ -379,8 +351,6 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     expect(ssr.thickness).toBe(0.005);
     ssr.edgeFade = 2;
     expect(ssr.edgeFade).toBe(0.5);
-    ssr.temporalBlend = 2;
-    expect(ssr.temporalBlend).toBe(0.95);
     ssr.quality = ScreenSpaceReflectionQuality.High;
     expect(ssr.quality).toBe(ScreenSpaceReflectionQuality.High);
 
@@ -428,7 +398,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     engine.update();
     engine._renderTargetPool.gc();
     const baselineTexMem = engine.renderingStatistics.textureMemory;
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
 
@@ -442,8 +412,8 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     engine.update();
     expect(ssrPass._state).toBe(SSRState.FirstTrace);
     expect(isSSRActiveForCamera(cam)).toBe(true);
-    expect(ssrPass._resources.hiZTex[0]!.width).toBe(100);
-    expect(ssrPass._resources.hiZTex[0]!.height).toBe(50);
+    expect(ssrPass._resources.hiZRT[0]!.width).toBe(100);
+    expect(ssrPass._resources.hiZRT[0]!.height).toBe(50);
 
     engine.update();
     expect(ssrPass._state).toBe(SSRState.ActiveSteady);
@@ -464,7 +434,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     expect(ssrPass._state).toBe(SSRState.WarmupColor);
     stepFrames(engine, 2);
     expect(ssrPass._state).toBe(SSRState.ActiveSteady);
-    expect(ssrPass._resources.hiZTex[0]!.mipmapCount).toBeGreaterThan(1);
+    expect(ssrPass._resources.hiZRT[0]!.getColorTexture(0)!.mipmapCount).toBeGreaterThan(1);
     assertUnboundAtFrameEnd(cam);
 
     // Changing intensity or maxRoughness invalidates temporal history only (no WarmupColor re-entry)
@@ -487,9 +457,9 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     ssr.quality = ScreenSpaceReflectionQuality.Low;
     stepFrames(engine, 2);
     expect(ssrPass._state).toBe(SSRState.FirstTrace);
-    expect(ssrPass._resources.hiZTex[0]!.width).toBe(50);
-    expect(ssrPass._resources.hiZTex[0]!.height).toBe(25);
-    expect(ssrPass._resources.hiZTex[0]!.mipmapCount).toBe(1);
+    expect(ssrPass._resources.hiZRT[0]!.width).toBe(50);
+    expect(ssrPass._resources.hiZRT[0]!.height).toBe(25);
+    expect(ssrPass._resources.hiZRT[0]!.getColorTexture(0)!.mipmapCount).toBe(1);
     expect(getSSRRetainedBytes(ssrPass)).toBeLessThan(mediumBytes);
 
     // Non-2D render targets & replacementShader skip SSR safely while keeping history
@@ -537,7 +507,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     engine._onDeviceLost();
     expect(ssrPass._state).toBe(SSRState.ContextLost);
     expect(getSSRRetainedBytes(ssrPass)).toBe(0);
-    expect(ssrPass._resources.hiZTex[0]).toBeNull();
+    expect(ssrPass._resources.hiZRT[0]).toBeNull();
     engine.update();
     expect(ssrPass._state).toBe(SSRState.ContextLost);
 
@@ -569,7 +539,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     floorMat.roughness = 0.05;
     addPlane(engine, root, "floor", [0, 0, 0], 8, 8, floorMat);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.High;
     stepFrames(engine, 3);
@@ -583,7 +553,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     assertUnboundAtFrameEnd(camB);
 
     // ResourceManager.gc() preserves active isGCIgnored SSR buffers
-    const activePyrTex = ssrPassA._resources.prevColorPyramidTex! as Texture2D;
+    const activePyrTex = ssrPassA._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
     engine.resourceManager.gc();
     expect(activePyrTex.destroyed).toBe(false);
 
@@ -597,9 +567,9 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
 
     // Destroying camA mid-frame or post-frame cleans up textures without negative refCount
     const writtenIdx = ssrPassA._history.temporalPingPongIndex === 0 ? 1 : 0;
-    const ssrTex = ssrPassA._resources.ssrPingPongTex[writtenIdx]! as Texture2D;
-    const hiZTex = ssrPassA._resources.hiZTex[0]! as Texture2D;
-    const prevNRTex = ssrPassA._resources.prevNormalRoughnessTex! as Texture2D;
+    const ssrTex = ssrPassA._resources.ssrPingPongRT[writtenIdx]!.getColorTexture(0) as Texture2D;
+    const hiZTex = ssrPassA._resources.hiZRT[0]!.getColorTexture(0) as Texture2D;
+    const prevNRTex = ssrPassA._resources.prevNormalRoughnessRT!.getColorTexture(0) as Texture2D;
     camA.shaderData.setTexture("camera_SSRTexture", ssrTex);
 
     camA.destroy();
@@ -626,7 +596,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     floorMat.roughness = 0.05;
     addPlane(engine, root, "floor", [0, 0, 0], 6, 6, floorMat);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     const ssrPass = getSSRPass(cam);
 
@@ -679,11 +649,11 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     addPlane(engine, root, "water", [0, 0.3, 0], 4, 4, transMat);
 
     const pp = root.createChild("pp").addComponent(PostProcess);
-    pp.addEffect(BloomEffect).enabled = true;
-    pp.addEffect(TonemappingEffect).enabled = true;
+    pp.addEffect(BloomEffect)!.enabled = true;
+    pp.addEffect(TonemappingEffect)!.enabled = true;
 
     const blitSpy = vi.spyOn(gl, "blitFramebuffer");
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     const measureSteadyResolves = (ssrOn: boolean): number => {
       ssr.enabled = ssrOn;
       stepFrames(engine, 3);
@@ -734,7 +704,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     wallMat.emissiveColor = new Color(4.0, 0, 0, 1);
     addBox(engine, root, "redWall", [0, 1.85, -1.8], [3.2, 2.0, 0.4], wallMat);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = false;
     stepFrames(engine, 3);
     const offFloor = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
@@ -806,9 +776,13 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     floorMat.anisotropy = 0;
     cam.isOrthographic = true;
     cam.orthographicSize = 2.5;
+    ssr.enabled = false;
+    stepFrames(engine, 2);
+    const orthoOff = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
+    ssr.enabled = true;
     stepFrames(engine, 3);
     const orthoFloor = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
-    expect(orthoFloor.zeroBlackPixels).toBeLessThan(orthoFloor.count);
+    expect(orthoFloor.maxR).toBeGreaterThan(orthoOff.maxR + 30);
 
     // Near-plane straddling + sky-only buffer zeroing
     cam.isOrthographic = false;
@@ -866,7 +840,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     pillarMat.emissiveColor = new Color(4.0, 0, 0, 1);
     addBox(engine, root, "tallPillar", [-0.6, 1.8, -2.2], [1.0, 3.6, 1.0], pillarMat);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = false;
     stepFrames(engine, 2);
     const offPixels = new Uint8Array(W * H * 4);
@@ -1020,12 +994,13 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
         }
       }
     }`);
+    createdShaders.push(customRecvShader);
 
     const mat = new Material(engine, customRecvShader);
     const farMR = addBox(engine, root, "farRecv", [0, 0, -2], [10, 10, 0.1], mat).getComponent(MeshRenderer)!;
     const nearMR = addBox(engine, root, "nearRecv", [0, 0, 2], [2.2, 2.2, 0.1], mat).getComponent(MeshRenderer)!;
 
-    // Unlit + alphaCutoff + instanced edge occluder
+    // Unlit + alphaCutoff + automatically GPU-instanced edge occluder (shared mesh + material)
     const unlitMat = new UnlitMaterial(engine);
     const unlitEnt = addBox(engine, root, "unlitOcc", [0, 0, 0], [1, 1, 0.2], unlitMat);
     const alphaMat = new PBRMaterial(engine);
@@ -1035,7 +1010,6 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     const alphaEnt = addBox(engine, root, "alphaOcc", [0, 0, 1], [1, 1, 0.2], alphaMat);
 
     const instMat = new PBRMaterial(engine);
-    instMat.enableInstancing = true;
     instMat.roughness = 1.0;
     const sharedBox = PrimitiveMesh.createCuboid(engine, 1.0, 1.0, 0.2);
     for (const [name, x] of [
@@ -1049,21 +1023,23 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
       mr.setMaterial(instMat);
     }
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     scene.ambientOcclusion.enabled = true;
     const ssrPass = getSSRPass(cam);
+    const instanceUploadSpy = vi.spyOn(engine._batcherManager.instanceBuffer, "upload");
 
     const readDepth = (): Float32Array => {
       stepFrames(engine, 3);
-      const depthTex = ssrPass._resources.hiZTex[1 - ssrPass._history.hiZPingPongIndex]!;
+      const depthTex = ssrPass._resources.hiZRT[1 - ssrPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
       return readSSRDepthBuffer(depthTex, ssrPass._caps.usesPackedDepthRG8, cam.farClipPlane);
     };
 
     farMR.priority = 1;
     nearMR.priority = 0;
     const d1 = readDepth();
+    expect(instanceUploadSpy).toHaveBeenCalled();
     farMR.priority = 0;
     nearMR.priority = 1;
     const d2 = readDepth();
@@ -1078,9 +1054,9 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     unlitEnt.isActive = false;
     nearMR.entity.isActive = false;
     const dFar = readDepth();
-    const hiZW = ssrPass._resources.hiZTex[0]!.width;
+    const hiZW = ssrPass._resources.hiZRT[0]!.width;
     const cx = Math.floor(hiZW * 0.5);
-    const cy = Math.floor(ssrPass._resources.hiZTex[0]!.height * 0.5);
+    const cy = Math.floor(ssrPass._resources.hiZRT[0]!.height * 0.5);
     expect(dFar[cy * hiZW + cx]).toBeCloseTo(6.9, 1);
     expect(dFar[cy * hiZW + Math.floor(hiZW * 0.25)]).toBeCloseTo(7.95, 1);
 
@@ -1094,7 +1070,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     addPlane(engine, root, "farFloor", [0, 0, -3000], 4000, 8000, farFloorMat);
     stepFrames(engine, 3);
     const farDepths = readSSRDepthBuffer(
-      ssrPass._resources.hiZTex[1 - ssrPass._history.hiZPingPongIndex]!,
+      ssrPass._resources.hiZRT[1 - ssrPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D,
       ssrPass._caps.usesPackedDepthRG8,
       cam.farClipPlane
     );
@@ -1147,7 +1123,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     );
 
     // Semi-transparent water over glossy floor preserves underlying reflection while opaque matte overlay cuts it off
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     stepFrames(engine, 3);
@@ -1202,7 +1178,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     zEnt.transform.setRotation(90, 0, 0);
     stepFrames(engine, 3);
     const dPass = getSSRPass(dCam);
-    const dTex = dPass._resources.hiZTex[1 - dPass._history.hiZPingPongIndex]!;
+    const dTex = dPass._resources.hiZRT[1 - dPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
     const depths = readSSRDepthBuffer(dTex, dPass._caps.usesPackedDepthRG8, dCam.farClipPlane);
     expect(depths[Math.floor(dTex.height / 2) * dTex.width + Math.floor(dTex.width / 2)]).toBeCloseTo(6.0, 1);
 
@@ -1210,7 +1186,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     zeroAlphaMat.ior = 1.5;
     zeroAlphaMat.transmission = 0.8;
     stepFrames(engine, 3);
-    const dTex2 = dPass._resources.hiZTex[1 - dPass._history.hiZPingPongIndex]!;
+    const dTex2 = dPass._resources.hiZRT[1 - dPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
     const depths2 = readSSRDepthBuffer(dTex2, dPass._caps.usesPackedDepthRG8, dCam.farClipPlane);
     expect(depths2[Math.floor(dTex2.height / 2) * dTex2.width + Math.floor(dTex2.width / 2)]).toBeCloseTo(4.0, 1);
     expect(drainGlErrors(gl)).toEqual([]);
@@ -1278,6 +1254,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
         }
       }
     }`);
+    createdShaders.push(customSSRShader);
 
     const wallMat = new PBRMaterial(engine);
     wallMat.roughness = 1.0;
@@ -1288,14 +1265,15 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     floorMat.shaderData.setFloat("material_Roughness", 0.03);
     addPlane(engine, root, "customFloor", [0, 0, -0.8], 10, 10, floorMat);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     stepFrames(engine, 3);
     expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(80);
 
-    // High tier executes full-res BilateralUpsample (passIndex = 7) into pooled RT and frees it in onFrameEnd
+    // High tier executes full-res BilateralUpsample into pooled RT and frees it in onFrameEnd
     const ssrPass = getSSRPass(cam);
+    const bilateralPassIndex = getSSRPassIndex(ssrPass, "BilateralUpsample");
     const pool = engine._renderTargetPool;
     const allocSpy = vi.spyOn(pool, "allocateRenderTarget");
     const freeSpy = vi.spyOn(pool, "freeRenderTarget");
@@ -1306,7 +1284,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(80);
 
     const upsampleBlits = blitSpy.mock.calls.filter(
-      (call) => call[5] === ssrPass._material && call[6] === 7
+      (call) => call[5] === ssrPass._material && call[6] === bilateralPassIndex
     );
     expect(upsampleBlits.length).toBeGreaterThanOrEqual(2);
     const upsampleTarget = upsampleBlits[upsampleBlits.length - 1][2] as RenderTarget;
@@ -1325,11 +1303,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     expect(roughFloor.avgB).toBeGreaterThan(40);
     expect(drainGlErrors(gl)).toEqual([]);
 
-    blitSpy.mockRestore();
-    allocSpy.mockRestore();
-    freeSpy.mockRestore();
     floorMat.destroy(true);
-    customSSRShader.destroy(true);
     rt.destroy(true);
     tex.destroy(true);
   });
@@ -1359,7 +1333,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     wallMat.emissiveColor = new Color(12.0, 0, 0, 1);
     const wall = addBox(engine, root, "hdrWideWall", [0, 1.85, -1.8], [8.0, 2.0, 0.4], wallMat);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     cam.enableHDR = true;
@@ -1393,12 +1367,13 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
         }
       }
     }`);
+    createdShaders.push(nanShader);
     const nanMat = new Material(engine, nanShader);
     nanMat.shaderData.setFloat("material_NegInput", -1.0);
     wall.isActive = false;
     const nanWall = addBox(engine, root, "nanWall", [0, 1.85, -1.8], [3.2, 2.0, 0.4], nanMat);
     stepFrames(engine, 3);
-    const pyrTex = ssrPass._resources.prevColorPyramidTex! as Texture2D;
+    const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
     const isByte = pyrTex.format === TextureFormat.R8G8B8A8_UNorm;
     const pyrBuf = isByte
       ? new Uint8Array(pyrTex.width * pyrTex.height * 4)
@@ -1452,7 +1427,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     )!;
     const pbrCompileSpy = vi.spyOn(pbrForwardPass as any, "_compileShaderProgram");
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     const pass = getSSRPass(cam);
     const passes = (pass._material.shader.subShaders[0] as any).passes as any[];
     const compileSpies = new Map<string, ReturnType<typeof vi.spyOn>>();
@@ -1481,7 +1456,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
       ssr.quality = q;
       stepFrames(engine, 3);
       const matMacros = pass._material.shaderData._macroCollection;
-      expect(matMacros.isEnable(ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8"))).toBe(false);
+      expect(matMacros.isEnable(ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8"))).toBe(pass._caps.usesPackedDepthRG8);
       assertUnboundAtFrameEnd(cam);
     }
     expect(pbrCompileSpy).not.toHaveBeenCalled();
@@ -1503,8 +1478,6 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     expect(sampleRegionRGB(tex, 0.25, 0.65, 0.42, 0.85).maxG).toBeGreaterThan(60);
     expect(drainGlErrors(gl)).toEqual([]);
 
-    pbrCompileSpy.mockRestore();
-    for (const spy of compileSpies.values()) spy.mockRestore();
     rt.destroy(true);
     tex.destroy(true);
   });
@@ -1525,7 +1498,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     mat.roughness = 0.05;
     addBox(engine, root, "receiver", [0, 0, -3], [4, 4, 1], mat);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
 
@@ -1543,7 +1516,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
       const pass = getSSRPass(camera);
       expect(isSSRActiveForCamera(camera)).toBe(true);
       expect(pass._frame.maxHiZMip).toBe(lastMip);
-      const depth = pass._resources.hiZTex[1 - pass._history.hiZPingPongIndex];
+      const depth = pass._resources.hiZRT[1 - pass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
       for (let mip = 0; mip <= lastMip; mip++) {
         for (const v of readSSRDepthBuffer(depth, pass._caps.usesPackedDepthRG8, camera.farClipPlane, mip)) {
           expect(v).toBeCloseTo(2.5, 1);
@@ -1577,6 +1550,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     stepFrames(engine, 2);
     const ssrPass = getSSRPass(camera);
     const material = ssrPass._material;
+    const hiZMipNPassIndex = getSSRPassIndex(ssrPass, "BuildHiZMipN");
     const packed = ssrPass._caps.usesPackedDepthRG8;
     const format = ssrPass._caps.depthColorFormat;
 
@@ -1607,7 +1581,8 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
       );
       material.shaderData.setVector4("material_SSRDestTexelSize", new Vector4(1 / dstW, 1, dstW, 1));
       engine._renderContext.camera = camera;
-      Blitter.blitTexture(engine, srcTex, dstRT, 0, new Vector4(0, 0, 1, 1), material, 1, undefined, 0);
+      Blitter.blitTexture(engine, srcTex, dstRT, 0, new Vector4(0, 0, 1, 1), material, hiZMipNPassIndex, undefined, 0);
+      engine._renderContext.camera = null!;
       const out = readSSRDepthBuffer(dstTex, packed, 100);
       dstRT.destroy(true);
       dstTex.destroy(true);
@@ -1639,7 +1614,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     addBox(engine, root, "topBar", [0, 1.95, 2], [20, 0.35, 0.2], redOcc);
     stepFrames(engine, 2);
     const nPass = getSSRPass(nCam);
-    const nHiZ = nPass._resources.hiZTex[1 - nPass._history.hiZPingPongIndex]!;
+    const nHiZ = nPass._resources.hiZRT[1 - nPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
     const nBuf = readSSRDepthBuffer(nHiZ, nPass._caps.usesPackedDepthRG8, nCam.farClipPlane);
     expect(Math.min(...Array.from(nBuf))).toBeLessThan(10);
     expect(drainGlErrors(gl)).toEqual([]);
@@ -1662,17 +1637,16 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     quadMat.roughness = 0.05;
     quadMat.baseColor = new Color(0, 0, 1, 1);
     quadMat.emissiveColor = new Color(0.2, 0.5, 0.9, 1);
-    const mr = root.createChild("quad").addComponent(MeshRenderer);
-    mr.mesh = createQuadWithVertexColorAlpha(engine, 12, 12, 1, 1, 1, 1);
-    mr.setMaterial(quadMat);
+    const quadEnt = addPlane(engine, root, "quad", [0, 0, 0], 12, 12, quadMat);
+    quadEnt.transform.setRotation(90, 0, 0);
 
-    const ssr = sceneSSR(scene);
+    const ssr = scene.screenSpaceReflection;
     ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     engine.update();
 
     const ssrPass = getSSRPass(cam);
-    const pyrTex = ssrPass._resources.prevColorPyramidTex! as Texture2D;
+    const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
     const genSpy = vi.spyOn(pyrTex, "generateMipmaps");
     const mipSupport = vi.spyOn(engine._hardwareRenderer, "supportsGenerateMipmaps");
 
@@ -1695,11 +1669,11 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     // Software fallback on VeryHigh and when hardware lacks generateMipmaps
     ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
     stepFrames(engine, 2);
-    assertMipBlue(ssrPass._resources.prevColorPyramidTex! as Texture2D);
+    assertMipBlue(ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D);
 
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     stepFrames(engine, 1);
-    const medPyrTex = ssrPass._resources.prevColorPyramidTex! as Texture2D;
+    const medPyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
     const fallbackSpy = vi.spyOn(medPyrTex, "generateMipmaps");
     mipSupport.mockReturnValue(false);
     stepFrames(engine, 2);
@@ -1707,19 +1681,19 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     assertMipBlue(medPyrTex);
     mipSupport.mockRestore();
 
-    // Non-VeryHigh long edge capped at 960px on 4K RT while VeryHigh remains uncapped
-    const { rt: rt4k, tex: tex4k } = createReadbackRT(engine, 3840, 2160);
-    cam.renderTarget = rt4k;
+    // Non-VeryHigh long edge capped at 960px when half-res exceeds 960px (2048x1024 -> 1024 > 960), while VeryHigh stays uncapped
+    const { rt: rtLarge, tex: texLarge } = createReadbackRT(engine, 2048, 1024);
+    cam.renderTarget = rtLarge;
     ssr.quality = ScreenSpaceReflectionQuality.High;
     stepFrames(engine, 2);
-    expect(ssrPass._resources.hiZTex[0]!.width).toBe(960);
-    expect(ssrPass._resources.prevColorPyramidTex?.width).toBe(960);
+    expect(ssrPass._resources.hiZRT[0]!.width).toBe(960);
+    expect(ssrPass._resources.prevColorPyramidRT?.width).toBe(960);
     ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
     engine.update();
-    expect(ssrPass._resources.hiZTex[0]!.width).toBe(3840);
-    expect(ssrPass._resources.prevColorPyramidTex?.width).toBe(3840);
-    rt4k.destroy(true);
-    tex4k.destroy(true);
+    expect(ssrPass._resources.hiZRT[0]!.width).toBe(2048);
+    expect(ssrPass._resources.prevColorPyramidRT?.width).toBe(2048);
+    rtLarge.destroy(true);
+    texLarge.destroy(true);
 
     // Odd-width 101x64 split-screen isolation + external mipmap=true RT mip0 prefilter check
     const oddTex = new Texture2D(engine, 101, 64, TextureFormat.R8G8B8A8_UNorm, true, false);
@@ -1729,7 +1703,7 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     cam.viewport = new Vector4(0, 0, 0.5, 1);
     cam.priority = 1;
     scene.background.solidColor.set(0, 0, 1, 1);
-    mr.entity.destroy();
+    quadEnt.destroy();
 
     const camRight = root.createChild("camRight").addComponent(Camera);
     camRight.renderTarget = oddRT;
@@ -1746,10 +1720,11 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     camRight.entity.transform.lookAt(new Vector3(0, 0, 0));
 
     stepFrames(engine, 2);
-    const pyrOdd = ssrPass._resources.prevColorPyramidTex!;
+    const pyrOdd = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
     const { rt: readRT, tex: readTex } = createReadbackRT(engine, pyrOdd.width, pyrOdd.height);
     engine._renderContext.camera = cam;
     Blitter.blitTexture(engine, pyrOdd, readRT);
+    engine._renderContext.camera = null!;
     const pyrPixels = new Uint8Array(pyrOdd.width * pyrOdd.height * 4);
     readTex.getPixelBuffer(0, 0, pyrOdd.width, pyrOdd.height, 0, pyrPixels);
     let maxR = 0;
@@ -1766,197 +1741,5 @@ describe("ScreenSpaceReflection (DepthNormals prepass)", () => {
     readTex.destroy(true);
     oddRT.destroy(true);
     oddTex.destroy(true);
-  });
-
-  it("preserves discarded pixels, explicit destMipLevel, and MRT attachments in Blitter and GLRenderTarget", async () => {
-    const { engine, scene, gl } = await createTestEngine(64, 64, true);
-    createdEngines.push(engine);
-
-    const cam = scene.createRootEntity("cam").addComponent(Camera);
-    engine.update();
-    engine._renderContext.camera = cam;
-
-    // 1. Non-square GLRenderTarget mip switching + RBO depth
-    const mipTex = new Texture2D(engine, 8, 2, TextureFormat.R8G8B8A8_UNorm, true, false);
-    mipTex.filterMode = TextureFilterMode.Point;
-    const mipRT = new RenderTarget(engine, 8, 2, mipTex, null, 1);
-    mipRT.autoGenerateMipmaps = false;
-    const rhi = engine._hardwareRenderer;
-    const clearColors = [new Color(1, 0, 0, 1), new Color(0, 1, 0, 1), new Color(0, 0, 1, 1), new Color(1, 1, 0, 1)];
-    for (let m = 0; m < 4; m++) {
-      rhi.activeRenderTarget(mipRT, new Vector4(0, 0, 1, 1), true, m);
-      rhi.clearRenderTarget(engine, CameraClearFlags.Color, clearColors[m]);
-    }
-    for (let m = 0; m < 4; m++) {
-      const mw = Math.max(1, 8 >> m);
-      const mh = Math.max(1, 2 >> m);
-      const buf = new Uint8Array(mw * mh * 4);
-      mipTex.getPixelBuffer(0, 0, mw, mh, m, buf);
-      expect([buf[0], buf[1], buf[2]]).toEqual([
-        clearColors[m].r * 255,
-        clearColors[m].g * 255,
-        clearColors[m].b * 255
-      ]);
-    }
-    const rboTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
-    const rboRT = new RenderTarget(engine, 16, 16, rboTex, RenderBufferDepthFormat.Depth, 1);
-    rhi.activeRenderTarget(rboRT, new Vector4(0, 0, 1, 1), true);
-    rhi.clearRenderTarget(engine, CameraClearFlags.All, new Color(0, 1, 1, 1));
-
-    // 2. Blitter.blitTexture discard preservation + destMipLevel + MRT
-    const discardTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
-    const discardRT = new RenderTarget(engine, 16, 16, discardTex, null);
-    const mrtTex0 = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, true, false);
-    const mrtTex1 = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, true, false);
-    const mrtRT = new RenderTarget(engine, 16, 16, [mrtTex0, mrtTex1], null);
-    mrtRT.autoGenerateMipmaps = false;
-
-    const blitShader = Shader.create(`Shader "Test/SSRBlitDiscardAndMRT" {
-      SubShader "Default" {
-        Pass "Discard" {
-          DepthState = { Enabled = false; WriteEnabled = false; }
-          BlendState = { Enabled = false; }
-          VertexShader = vert; FragmentShader = dFrag;
-          #include "ShaderLibrary/Blit/BlitVertex.glsl"
-          void dFrag(Varyings v) { if (v.v_uv.x < 0.5) discard; gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }
-        }
-        Pass "MRT" {
-          DepthState = { Enabled = false; WriteEnabled = false; }
-          VertexShader = vert; FragmentShader = mFrag;
-          #include "ShaderLibrary/Blit/BlitVertex.glsl"
-          struct Out { layout(location = 0) vec4 c0; layout(location = 1) vec4 c1; };
-          Out mFrag(Varyings v) { Out o; o.c0 = vec4(1, 0, 0, 1); o.c1 = vec4(0, 1, 0, 1); return o; }
-        }
-      }
-    }`);
-    const blitMat = new Material(engine, blitShader);
-    const srcTex = createSolidRGBA8Tex(engine, 255, 0, 0, 255);
-    rhi.activeRenderTarget(discardRT, new Vector4(0, 0, 1, 1), true, 0);
-    rhi.clearRenderTarget(engine, CameraClearFlags.Color, new Color(0, 0, 1, 1));
-    Blitter.blitTexture(engine, srcTex, discardRT, 0, undefined, blitMat, 0);
-    rhi.activeRenderTarget(mrtRT, new Vector4(0, 0, 1, 1), true, 0);
-    rhi.clearRenderTarget(engine, CameraClearFlags.Color, new Color(0, 0, 1, 1));
-    Blitter.blitTexture(engine, srcTex, mrtRT, 0, undefined, blitMat, 1, undefined, 1);
-    rhi.activeRenderTarget(null, new Vector4(0, 0, 1, 1), false, 0);
-    engine._renderContext.camera = null!;
-
-    const discardPx = new Uint8Array(16 * 16 * 4);
-    const px0 = new Uint8Array(16 * 16 * 4);
-    const mip1Buf0 = new Uint8Array(8 * 8 * 4);
-    const mip1Buf1 = new Uint8Array(8 * 8 * 4);
-    discardTex.getPixelBuffer(0, 0, 16, 16, 0, discardPx);
-    mrtTex0.getPixelBuffer(0, 0, 16, 16, 0, px0);
-    mrtTex0.getPixelBuffer(0, 0, 8, 8, 1, mip1Buf0);
-    mrtTex1.getPixelBuffer(0, 0, 8, 8, 1, mip1Buf1);
-    expect([discardPx[(8 * 16 + 4) * 4], discardPx[(8 * 16 + 4) * 4 + 2]]).toEqual([0, 255]);
-    expect([discardPx[(8 * 16 + 12) * 4], discardPx[(8 * 16 + 12) * 4 + 1]]).toEqual([0, 255]);
-    expect([px0[0], px0[1], px0[2]]).toEqual([0, 0, 255]);
-    expect(mip1Buf0[0]).toBe(255);
-    expect(mip1Buf1[1]).toBe(255);
-    expect(drainGlErrors(gl)).toEqual([]);
-
-    blitMat.destroy();
-    blitShader.destroy(true);
-    srcTex.destroy(true);
-    discardRT.destroy(true);
-    discardTex.destroy(true);
-    mrtRT.destroy(true);
-    mrtTex0.destroy(true);
-    mrtTex1.destroy(true);
-    rboRT.destroy(true);
-    rboTex.destroy(true);
-    mipRT.destroy(true);
-    mipTex.destroy(true);
-  });
-
-  it("keeps DepthOnly prepass consistent with DepthNormals for alphaCutoff and double-sided built-in materials", async () => {
-    const { engine, scene, gl } = await createTestEngine(160, 120, true);
-    createdEngines.push(engine);
-
-    const root = scene.createRootEntity("root");
-    const camEnt = root.createChild("cam");
-    camEnt.transform.setPosition(0, 0, 6);
-    camEnt.transform.lookAt(new Vector3(0, 0, 0));
-    const cam = camEnt.addComponent(Camera);
-    cam.nearClipPlane = 2;
-    cam.farClipPlane = 10;
-    cam.depthTextureMode = DepthTextureMode.PrePass;
-
-    // Left: alphaCutoff material whose baseColor.a (0.2) < alphaCutoff (0.5) must be discarded in both modes.
-    const alphaMat = new PBRMaterial(engine);
-    alphaMat.alphaCutoff = 0.5;
-    alphaMat.baseColor = new Color(1, 1, 1, 0.2);
-    addBox(engine, root, "alphaDiscarded", [-1.5, 0, 1], [1.4, 2.0, 0.2], alphaMat);
-
-    // Right: back-facing plane (-90 deg X rotation, normal -Z) toggles between RenderFace.Front (culled) and Double (kept).
-    const doubleMat = new PBRMaterial(engine);
-    doubleMat.renderFace = RenderFace.Front;
-    const backPlane = addPlane(engine, root, "doubleSidedBackFace", [1.5, 0, 1], 1.4, 2.0, doubleMat);
-    backPlane.transform.setRotation(-90, 0, 0);
-
-    const depthReadShader = Shader.create(`Shader "Test/ReadDepthR8" {
-      SubShader "Default" {
-        Pass "Forward" {
-          DepthState = { Enabled = false; WriteEnabled = false; }
-          VertexShader = vert; FragmentShader = frag;
-          #include "ShaderLibrary/Blit/BlitVertex.glsl"
-          highp sampler2D renderer_BlitTexture;
-          void frag(Varyings v) {
-            float d = texture2D(renderer_BlitTexture, v.v_uv).r;
-            gl_FragColor = vec4(d, d, d, 1.0);
-          }
-        }
-      }
-    }`);
-    const depthReadMat = new Material(engine, depthReadShader);
-    const tex = new Texture2D(engine, 160, 120, TextureFormat.R8G8B8A8_UNorm, false, false);
-    const rt = new RenderTarget(engine, 160, 120, tex, null, 1);
-
-    const readPrepassDepth = () => {
-      stepFrames(engine, 1);
-      const depthTex = cam.shaderData.getTexture("camera_DepthTexture") as Texture2D;
-      engine._renderContext.camera = cam;
-      Blitter.blitTexture(engine, depthTex, rt, 0, undefined, depthReadMat, 0);
-      engine._renderContext.camera = null!;
-      return {
-        left: sampleRegionRGB(tex, 0.16, 0.35, 0.3, 0.65),
-        right: sampleRegionRGB(tex, 0.7, 0.35, 0.84, 0.65)
-      };
-    };
-
-    // 1. SSR off (DepthOnly): alpha discarded + back-face Front culled -> both cleared at 255
-    sceneSSR(scene).enabled = false;
-    const depthOnlyCulled = readPrepassDepth();
-    expect(depthOnlyCulled.left.avgR).toBe(255);
-    expect(depthOnlyCulled.right.avgR).toBe(255);
-
-    // 2. Keep alphaCutoff (>= 0.5) and RenderFace.Double -> both write identical depth in DepthOnly & DepthNormals
-    alphaMat.baseColor = new Color(1, 1, 1, 0.8);
-    doubleMat.renderFace = RenderFace.Double;
-    const depthOnlyVisible = readPrepassDepth();
-    expect(depthOnlyVisible.left.avgR).toBeLessThan(220);
-    expect(depthOnlyVisible.right.avgR).toBeLessThan(220);
-
-    sceneSSR(scene).enabled = true;
-    const depthNormalsVisible = readPrepassDepth();
-    expect(depthNormalsVisible.left.avgR).toBeLessThan(220);
-    expect(depthNormalsVisible.right.avgR).toBeLessThan(220);
-    expect(Math.abs(depthOnlyVisible.left.avgR - depthNormalsVisible.left.avgR)).toBeLessThanOrEqual(1);
-    expect(Math.abs(depthOnlyVisible.right.avgR - depthNormalsVisible.right.avgR)).toBeLessThanOrEqual(1);
-
-    // 3. Re-test discarded/culled under SSR on (DepthNormals)
-    alphaMat.baseColor = new Color(1, 1, 1, 0.2);
-    doubleMat.renderFace = RenderFace.Front;
-    const depthNormalsCulled = readPrepassDepth();
-    expect(depthNormalsCulled.left.avgR).toBe(255);
-    expect(depthNormalsCulled.right.avgR).toBe(255);
-    expect(drainGlErrors(gl)).toEqual([]);
-
-    rt.destroy(true);
-    tex.destroy(true);
-    depthReadMat.destroy();
-    depthReadShader.destroy(true);
-    alphaMat.destroy();
-    doubleMat.destroy();
   });
 });

@@ -1,10 +1,8 @@
 #ifndef BSDF_INCLUDED
 #define BSDF_INCLUDED
 
-#include "ShaderLibrary/Common/Normal.glsl"
+#include "ShaderLibrary/PBR/Roughness.glsl"
 #include "ShaderLibrary/PBR/Refraction.glsl"
-
-#define MIN_ROUGHNESS            0.002025
 
 #ifdef MATERIAL_ENABLE_SHEEN
     sampler2D scene_PrefilteredDFG;
@@ -423,7 +421,7 @@ vec3 envBRDFApprox(vec3 f0, float f90, float roughness, float dotNV ) {
         #if defined(MATERIAL_IS_TRANSPARENT) || defined(MATERIAL_ENABLE_TRANSMISSION)
             return envRadiance;
         #else
-            vec2 screenUV = clamp(positionCS.xy / positionCS.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+            vec2 screenUV = positionCS.xy / positionCS.w * 0.5 + 0.5;
             vec4 ssr = texture2D(camera_SSRTexture, screenUV);
             return envRadiance * (1.0 - ssr.a) + ssr.rgb;
         #endif

@@ -18,131 +18,106 @@ import { SSRTraceExecutor } from "./SSRTraceExecutor";
  * Screen-space reflection pass driven by the shared `DepthNormals` prepass.
  */
 export class ScreenSpaceReflectionPass {
-  readonly engine: Engine;
-
+  private readonly _engine: Engine;
+  private readonly _camera: Camera;
   private readonly _material: Material;
-  private readonly _history = new SSRHistoryState();
-  private readonly _caps = new SSRCapabilities();
-  private readonly _frame = new SSRFrameConfig();
   private readonly _resources: SSRResourceManager;
   private readonly _pyramidBuilder: SSRPyramidBuilder;
   private readonly _traceExecutor: SSRTraceExecutor;
 
-  private _boundCamera: Camera | null = null;
+  private readonly _history = new SSRHistoryState();
+  private readonly _caps = new SSRCapabilities();
+  private readonly _frame = new SSRFrameConfig();
   private _state: SSRRuntimeState = SSRRuntimeState.Disabled;
-  private _cutRequested: boolean = false;
 
   private readonly _onDeviceLost = (): void => {
-    this._enterContextLostState(this._boundCamera);
+    this._deactivate(SSRRuntimeState.ContextLost);
   };
 
-  constructor(engine: Engine, shader: Shader) {
-    this.engine = engine;
+  constructor(camera: Camera, shader: Shader) {
+    const engine = camera.engine;
+    this._engine = engine;
+    this._camera = camera;
 
     const material = new Material(engine, shader);
     material._addReferCount(1);
     material.isGCIgnored = true;
     this._material = material;
 
-    this._resources = new SSRResourceManager(engine, this._history, () =>
-      SSRTraceExecutor.clearCameraBindings(this._boundCamera, this.engine._basicResources.transparentBlackTexture2D)
-    );
+    this._resources = new SSRResourceManager(engine, this._history, () => {
+      this._bindFallbackTexture();
+      this._traceExecutor.clearMaterialBindings();
+    });
     this._pyramidBuilder = new SSRPyramidBuilder(engine, material, this._history, this._resources);
     this._traceExecutor = new SSRTraceExecutor(engine, material, this._history, this._resources);
 
+    // Pre-bind fallback once so disabled cameras avoid per-frame `setTexture` under `SCENE_ENABLE_SSR`.
+    this._bindFallbackTexture();
     engine.on(EngineEventType.DeviceLost, this._onDeviceLost);
   }
 
   /**
-   * Prepare state machine and return whether the shared `DepthNormals` prepass is needed this frame.
+   * Evaluate SSR eligibility, resolve per-frame config/resources, and advance the runtime state machine.
+   * @param context - Current camera render context
+   * @param isSubView - Whether this render targets a sub-view (cubemap face or non-zero mip level)
+   * @returns `true` if SSR is active this frame and requires the shared `DepthNormals` prepass; `false` otherwise
    */
   onPrepare(context: RenderContext, isSubView: boolean): boolean {
-    const { camera } = context;
-    if (!camera.enableScreenSpaceReflection || !camera.scene!.screenSpaceReflection._isValid()) {
-      this.onDisable(camera);
+    const camera = this._camera;
+    const settings = camera.scene!.screenSpaceReflection;
+    if (!camera.enableScreenSpaceReflection || !settings._isValid()) {
+      this.onDisable();
+      return false;
+    }
+    if (this._engine._isDeviceLost) {
       return false;
     }
 
-    const { engine } = this;
-
-    if (engine._isDeviceLost) {
-      if (this._state !== SSRRuntimeState.ContextLost) {
-        this._enterContextLostState(camera);
-      }
-      return false;
-    }
-
-    if (isSubView) {
-      // Sub-views (CubeProbe faces / non-zero mipLevel) skip SSR without wiping main-view history.
-      return this._skipFrame(camera);
-    }
-
+    // Skip without wiping main-view history for sub-views, replacement shaders, or non-2D render targets.
     const customRT = camera.renderTarget;
-    if (customRT && !(customRT.getColorTexture(0) instanceof Texture2D)) {
-      return this._skipFrame(camera);
+    if (isSubView || context.replacementShader || (customRT && !(customRT.getColorTexture(0) instanceof Texture2D))) {
+      return this._skipFrame();
     }
-
-    if (context.replacementShader) {
-      return this._skipFrame(camera);
-    }
-
-    this._boundCamera = camera;
-    const frame = this._frame;
-    frame.settings = camera.scene!.screenSpaceReflection;
     const { width, height } = camera.pixelViewport;
     if (width <= 0 || height <= 0) {
       this._history.invalidateAll();
-      return this._skipFrame(camera);
+      return this._skipFrame();
     }
 
-    const rhi = engine._hardwareRenderer;
-    SSRConfig.applyQualityPreset(width, height, rhi.capability.maxDrawBuffers, frame);
-
+    const engine = this._engine;
+    const frame = this._frame;
     const caps = this._caps;
     const history = this._history;
-    const preset = frame.preset;
-    SSRConfig.detectCapabilities(rhi, camera.enableHDR, caps);
-
-    const frameCount = engine.time.frameCount;
-    const isDiscontinuous = history.isDiscontinuous(camera, frame, caps, frameCount, this._cutRequested);
-    this._cutRequested = false;
-
-    if (isDiscontinuous) {
-      history.invalidateAll();
-    } else if (history.isTemporalInvalidated(frame, caps)) {
-      history.hasTemporalHistory = false;
-    }
-
+    const isHDR = camera._isInternalFormatHDR();
+    frame.isHDR = isHDR;
+    SSRConfig.applyQualityPreset(width, height, settings, frame);
+    SSRConfig.detectCapabilities(engine._hardwareRenderer, isHDR, caps);
+    history.validate(camera, frame, engine.time.frameCount);
     this._resources.ensurePersistentResources(caps, frame);
+
     if (!history.hasColorHistory || !history.hasHiZHistory) {
       this._state = SSRRuntimeState.WarmupColor;
-      SSRTraceExecutor.clearCameraBindings(camera, engine._basicResources.transparentBlackTexture2D);
-      this._traceExecutor.releaseFrameResources();
-    } else if (!preset.useTemporal || !history.hasTemporalHistory) {
-      this._state = SSRRuntimeState.FirstTrace;
+      this._bindFallbackTexture();
     } else {
-      this._state = SSRRuntimeState.ActiveSteady;
+      this._state =
+        !frame.preset.useTemporal || !history.hasTemporalHistory
+          ? SSRRuntimeState.FirstTrace
+          : SSRRuntimeState.ActiveSteady;
     }
-
     return true;
   }
 
   /**
-   * Build Hi-Z depth pyramid and execute SSR ray trace before Forward shading.
+   * Snapshot frame transforms, build Hi-Z depth, run SSR trace/temporal/upsample, and flip ping-pong indices.
+   * @param context - Current camera render context (with `DepthPrepass` projection already applied)
+   * @param fullDepthTarget - Shared full-resolution `DepthNormals` render target produced by `DepthPrepass`
    */
-  onPreForward(context: RenderContext, fullDepthTarget: RenderTarget | null): void {
+  onPreForward(context: RenderContext, fullDepthTarget: RenderTarget): void {
     const state = this._state;
-    if (
-      state === SSRRuntimeState.Disabled ||
-      state === SSRRuntimeState.Skipped ||
-      state === SSRRuntimeState.ContextLost
-    ) {
-      return;
-    }
-
-    const { camera } = context;
+    const camera = this._camera;
     const frame = this._frame;
     const history = this._history;
+
     frame.currentVPMat.copyFrom(context.viewProjectionMatrix);
     const e = context.viewMatrix.elements;
     frame.currentViewZRow.set(e[2], e[6], e[10], e[14]);
@@ -155,106 +130,91 @@ export class ScreenSpaceReflectionPass {
       pe[6] = -pe[6];
       pe[7] = -pe[7];
     }
-    frame.invViewMat.copyFrom(camera._getInverseViewMatrix());
-    this._traceExecutor.syncDepthEncodingMacro(this._caps);
+    if (frame.preset.useHighVirtual) {
+      // Only High/VeryHigh virtual-image reprojection reads previous inverse view matrix.
+      frame.invViewMat.copyFrom(camera._getInverseViewMatrix());
+    }
 
-    const fullDepthTex = fullDepthTarget!.depthTexture as Texture2D;
-    const fullNormalRoughnessTex = fullDepthTarget!.getColorTexture(0) as Texture2D;
+    const fullDepthTex = fullDepthTarget.depthTexture as Texture2D;
     const isWarmup = state === SSRRuntimeState.WarmupColor;
 
+    // WarmupColor still populates Hi-Z mip 0 for next frame's disocclusion check.
     this._pyramidBuilder.prepareDepthAndHiZ(fullDepthTex, frame, this._caps, !isWarmup);
-    if (isWarmup) {
-      this._traceExecutor.clearMaterialEncodingMacros();
-    } else {
-      this._traceExecutor.executeFrame(context, state, fullDepthTex, fullNormalRoughnessTex, this._caps, frame);
+    if (!isWarmup) {
+      const fullNormalRoughnessTex = fullDepthTarget.getColorTexture(0) as Texture2D;
+      this._traceExecutor.executeFrame(context, state, fullNormalRoughnessTex, this._caps, frame);
+      if (frame.preset.useTemporal) {
+        history.temporalPingPongIndex = history.temporalPingPongIndex === 0 ? 1 : 0;
+      }
     }
     history.hasHiZHistory = true;
     history.hiZPingPongIndex = history.hiZPingPongIndex === 0 ? 1 : 0;
   }
 
   /**
-   * Capture prefiltered color pyramid after transparent rendering.
+   * Capture prefiltered linear color pyramid after transparent rendering and commit frame history.
+   * @param resolvedColorTarget - Resolved scene color render target with a `Texture2D` color attachment
+   * @param colorViewport - Normalized viewport rectangle of this camera within `resolvedColorTarget`
    */
-  onPostTransparent(
-    context: RenderContext,
-    resolvedColorTarget: RenderTarget | null,
-    colorViewport: Vector4,
-    mipLevel: number = 0,
-    flipY: boolean = true
-  ): void {
-    const state = this._state;
-    if (
-      state === SSRRuntimeState.Disabled ||
-      state === SSRRuntimeState.Skipped ||
-      state === SSRRuntimeState.ContextLost
-    ) {
-      return;
-    }
-
-    const { camera } = context;
-    const history = this._history;
-    const frame = this._frame;
-
-    const srcColorTex = resolvedColorTarget!.getColorTexture(0) as Texture2D;
-    this._pyramidBuilder.buildColorPyramid(srcColorTex, this._caps, frame, colorViewport, mipLevel, flipY);
-
-    history.commitFrame(camera, frame, this._caps, this.engine.time.frameCount);
-
-    if (frame.preset.useTemporal && (state === SSRRuntimeState.FirstTrace || state === SSRRuntimeState.ActiveSteady)) {
-      history.temporalPingPongIndex = history.temporalPingPongIndex === 0 ? 1 : 0;
-    }
+  onPostTransparent(resolvedColorTarget: RenderTarget, colorViewport: Vector4): void {
+    const srcColorTex = resolvedColorTarget.getColorTexture(0) as Texture2D;
+    this._pyramidBuilder.buildColorPyramid(srcColorTex, this._caps, this._frame, colorViewport);
+    this._history.commitFrame(this._camera, this._frame, this._engine.time.frameCount);
   }
 
   /**
-   * Unbind SSR camera textures and release per-frame pooled targets at the end of the frame.
+   * Restore the fallback `camera_SSRTexture` binding before freeing per-frame pooled targets.
    */
-  onFrameEnd(context: RenderContext): void {
-    const state = this._state;
-    if (state === SSRRuntimeState.FirstTrace || state === SSRRuntimeState.ActiveSteady) {
-      SSRTraceExecutor.clearCameraBindings(context.camera, this.engine._basicResources.transparentBlackTexture2D);
+  onFrameEnd(): void {
+    if (this._state === SSRRuntimeState.WarmupColor) {
+      return;
     }
+    this._bindFallbackTexture();
     this._traceExecutor.releaseFrameResources();
   }
 
-  onDisable(camera: Camera): void {
-    // Always bind the transparent-black fallback even when already Disabled so cameras with
-    // `enableScreenSpaceReflection = false` sample `(0,0,0,0)` while `SCENE_ENABLE_SSR` is active.
-    SSRTraceExecutor.clearCameraBindings(camera, this.engine._basicResources.transparentBlackTexture2D);
-    if (this._state === SSRRuntimeState.Disabled) {
-      return;
-    }
-    this._deactivate(SSRRuntimeState.Disabled, camera);
-  }
-
+  /**
+   * Invalidate all cross-frame SSR history after a camera cut, teleport, or scene discontinuity.
+   */
   onHistoryInvalidated(): void {
-    this._cutRequested = true;
     this._history.invalidateAll();
   }
 
-  onDestroy(camera: Camera): void {
-    this.engine.off(EngineEventType.DeviceLost, this._onDeviceLost);
-    this._deactivate(SSRRuntimeState.Disabled, camera);
-    this._boundCamera = null;
+  /**
+   * Disable SSR for this camera, release persistent resources, and restore the fallback texture.
+   */
+  onDisable(): void {
+    if (this._state === SSRRuntimeState.Disabled) {
+      return;
+    }
+    this._deactivate(SSRRuntimeState.Disabled);
+  }
+
+  /**
+   * Unregister listeners and destroy all GPU resources owned by this pass.
+   */
+  onDestroy(): void {
+    this._engine.off(EngineEventType.DeviceLost, this._onDeviceLost);
+    this._deactivate(SSRRuntimeState.Disabled);
     this._material._addReferCount(-1);
     this._material.destroy(true);
   }
 
-  private _skipFrame(camera: Camera): false {
+  private _skipFrame(): false {
     this._state = SSRRuntimeState.Skipped;
-    SSRTraceExecutor.clearCameraBindings(camera, this.engine._basicResources.transparentBlackTexture2D);
-    this._traceExecutor.releaseFrameResources();
+    this._bindFallbackTexture();
     return false;
   }
 
-  private _deactivate(state: SSRRuntimeState, camera: Camera | null): void {
+  private _deactivate(state: SSRRuntimeState): void {
     this._state = state;
-    SSRTraceExecutor.clearCameraBindings(camera, this.engine._basicResources.transparentBlackTexture2D);
+    this._bindFallbackTexture();
     this._traceExecutor.releaseFrameResources();
+    this._traceExecutor.clearMaterialBindings();
     this._resources.destroyPersistentResources();
   }
 
-  private _enterContextLostState(camera: Camera | null): void {
-    this._history.invalidateAll();
-    this._deactivate(SSRRuntimeState.ContextLost, camera);
+  private _bindFallbackTexture(): void {
+    SSRTraceExecutor.clearCameraBindings(this._camera, this._engine._basicResources.transparentBlackTexture2D);
   }
 }

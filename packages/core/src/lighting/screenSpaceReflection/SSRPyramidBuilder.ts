@@ -5,11 +5,11 @@ import { PipelineUtils } from "../../RenderPipeline/PipelineUtils";
 import type { Material } from "../../material/Material";
 import { ShaderMacro, ShaderProperty } from "../../shader";
 import type { RenderTarget, Texture2D } from "../../texture";
-import { TextureFilterMode, TextureFormat, TextureWrapMode } from "../../texture";
+import { TextureFilterMode, TextureWrapMode } from "../../texture";
 import type { SSRHistoryState } from "./SSRHistoryState";
 import type { SSRResourceManager } from "./SSRResourceManager";
 import type { SSRCapabilities, SSRFrameConfig } from "./SSRConfig";
-import { SSR_MAX_HIZ_MIP, SSRShaderPass } from "./SSRConfig";
+import { SSR_PACKED_DEPTH_MACRO, SSRShaderPass } from "./SSRConfig";
 
 /**
  * Builds SSR Hi-Z depth pyramids and linear prefiltered color pyramids, unifying
@@ -25,17 +25,15 @@ export class SSRPyramidBuilder {
     "SSR_COLOR_PYRAMID_KARIS_DOWNSAMPLE"
   );
 
-  // Pre-allocated scratch vectors reused across pyramid stages
-  private readonly _sourceTexelSize = new Vector4();
-  private readonly _destTexelSize = new Vector4();
-  private readonly _sourceScaleOffset = new Vector4(1, 1, 0, 0);
-  private readonly _subViewport = new Vector4(0, 0, 1, 1);
-  private readonly _copyScaleOffset = new Vector4(1, 1, 0, 0);
-
   private readonly _engine: Engine;
   private readonly _material: Material;
   private readonly _history: SSRHistoryState;
   private readonly _resources: SSRResourceManager;
+
+  private readonly _sourceTexelSize = new Vector4();
+  private readonly _destTexelSize = new Vector4();
+  private readonly _scaleOffset = new Vector4();
+  private readonly _subViewport = new Vector4();
 
   constructor(engine: Engine, material: Material, history: SSRHistoryState, resources: SSRResourceManager) {
     this._engine = engine;
@@ -53,61 +51,48 @@ export class SSRPyramidBuilder {
     caps: SSRCapabilities,
     buildHiZMips: boolean
   ): void {
-    const history = this._history;
-    const resources = this._resources;
     const { traceWidth: traceW, traceHeight: traceH } = frame;
-    const currHiZIdx = history.hiZPingPongIndex;
-    const currHiZTex = resources.hiZTex[currHiZIdx]!;
-    const currHiZColorRT = resources.hiZColorRT[currHiZIdx]!;
-
+    const currHiZRT = this._resources.hiZRT[this._history.hiZPingPongIndex]!;
     const engine = this._engine;
     const material = this._material;
     const materialData = material.shaderData;
 
-    const sourceWidth = Math.trunc(fullDepthTex.width);
-    const sourceHeight = Math.trunc(fullDepthTex.height);
-    if (sourceWidth !== traceW || sourceHeight !== traceH) {
+    const sourceWidth = fullDepthTex.width;
+    const sourceHeight = fullDepthTex.height;
+    const needDownsample = sourceWidth !== traceW || sourceHeight !== traceH;
+    if (needDownsample) {
       materialData.enableMacro(SSRPyramidBuilder._downsampleFullDepthMacro);
       this._sourceTexelSize.set(1 / sourceWidth, 1 / sourceHeight, sourceWidth, sourceHeight);
       this._destTexelSize.set(1 / traceW, 1 / traceH, traceW, traceH);
       materialData.setVector4(SSRPyramidBuilder._matSourceTexelSizeProp, this._sourceTexelSize);
       materialData.setVector4(SSRPyramidBuilder._matDestTexelSizeProp, this._destTexelSize);
-    } else {
-      materialData.disableMacro(SSRPyramidBuilder._downsampleFullDepthMacro);
     }
 
+    const packedDepth = caps.usesPackedDepthRG8;
+    if (packedDepth) {
+      materialData.enableMacro(SSR_PACKED_DEPTH_MACRO);
+    }
     Blitter.blitTexture(
       engine,
       fullDepthTex,
-      currHiZColorRT,
+      currHiZRT,
       0,
       PipelineUtils.defaultViewport,
       material,
       SSRShaderPass.BuildHiZMip0
     );
-    materialData.disableMacro(SSRPyramidBuilder._downsampleFullDepthMacro);
+    if (packedDepth) {
+      materialData.disableMacro(SSR_PACKED_DEPTH_MACRO);
+    }
+    if (needDownsample) {
+      materialData.disableMacro(SSRPyramidBuilder._downsampleFullDepthMacro);
+    }
 
-    if (!buildHiZMips) {
+    if (!buildHiZMips || frame.maxHiZMip <= 0) {
       return;
     }
 
-    const maxHiZMip = frame.preset.useLinearTrace
-      ? 0
-      : Math.min(SSR_MAX_HIZ_MIP, Math.floor(Math.log2(Math.min(traceW, traceH))));
-    frame.maxHiZMip = maxHiZMip;
-    if (maxHiZMip > 0) {
-      this._buildMipChainWithScratch(
-        currHiZTex,
-        currHiZColorRT,
-        traceW,
-        traceH,
-        maxHiZMip,
-        caps.depthColorFormat,
-        false,
-        TextureFilterMode.Point,
-        SSRShaderPass.BuildHiZMipN
-      );
-    }
+    this._buildMipChainWithScratch(currHiZRT, frame.maxHiZMip, SSRShaderPass.BuildHiZMipN, packedDepth);
   }
 
   /**
@@ -118,57 +103,48 @@ export class SSRPyramidBuilder {
     srcColorTex: Texture2D,
     caps: SSRCapabilities,
     frame: SSRFrameConfig,
-    sourceViewport: Vector4,
-    mipLevel: number,
-    flipY: boolean
+    sourceViewport: Vector4
   ): void {
-    const resources = this._resources;
-    const prevColorPyramidRT = resources.prevColorPyramidRT!;
-    const prevColorPyramidTex = resources.prevColorPyramidTex!;
-    const {
-      preset: { maxColorMipCap },
-      colorWidth: colorW,
-      colorHeight: colorH,
-      isFullResColorPyramid: isFullRes
-    } = frame;
+    const prevColorPyramidRT = this._resources.prevColorPyramidRT!;
+    const prevColorPyramidTex = prevColorPyramidRT.getColorTexture(0) as Texture2D;
+    const { colorWidth: colorW, colorHeight: colorH, maxColorMip, isFullResColorPyramid: isFullRes } = frame;
     const { colorPyramidFormat: colorFormat, colorPyramidSRGB: colorSRGB } = caps;
     const engine = this._engine;
     const material = this._material;
     const materialData = material.shaderData;
-    const maxColorMip = Math.min(maxColorMipCap, Math.floor(Math.log2(Math.min(colorW, colorH))));
-    this._history.maxColorMip = maxColorMip;
 
-    // Render mip 0 directly into prevColorPyramidRT mip 0 (zero scratch0 allocation or mip 0 copy)
     if (isFullRes) {
       materialData.enableMacro(SSRPyramidBuilder._colorPyramidFullResMacro);
     } else {
-      materialData.disableMacro(SSRPyramidBuilder._colorPyramidFullResMacro);
+      this._destTexelSize.set(1 / colorW, 1 / colorH, colorW, colorH);
+      materialData.setVector4(SSRPyramidBuilder._matDestTexelSizeProp, this._destTexelSize);
     }
-    this._destTexelSize.set(1 / colorW, 1 / colorH, colorW, colorH);
-    materialData.setVector4(SSRPyramidBuilder._matDestTexelSizeProp, this._destTexelSize);
-    // Match the integer source viewport at the selected mip.
-    const rtW = Math.max(1, srcColorTex.width >> mipLevel);
-    const rtH = Math.max(1, srcColorTex.height >> mipLevel);
-    const px = Math.max(0, Math.trunc(sourceViewport.x * rtW));
-    const py = Math.max(
-      0,
-      flipY ? Math.trunc(sourceViewport.y * rtH) : Math.trunc(rtH - sourceViewport.y * rtH - sourceViewport.w * rtH)
-    );
-    const pw = Math.max(0, Math.min(rtW - px, Math.trunc(sourceViewport.z * rtW)));
-    const ph = Math.max(0, Math.min(rtH - py, Math.trunc(sourceViewport.w * rtH)));
-    this._sourceScaleOffset.set(pw / rtW, ph / rtH, px / rtW, py / rtH);
+    let scaleOffset: Vector4 | undefined;
+    if (sourceViewport !== PipelineUtils.defaultViewport) {
+      // Quantize to integer pixels to match WebGL `gl.viewport` truncation and avoid split-screen cross-viewport bleed.
+      const rtW = srcColorTex.width;
+      const rtH = srcColorTex.height;
+      const px = Math.max(0, Math.trunc(sourceViewport.x * rtW));
+      const py = Math.max(0, Math.trunc(sourceViewport.y * rtH));
+      const pw = Math.max(0, Math.min(rtW - px, Math.trunc(sourceViewport.z * rtW)));
+      const ph = Math.max(0, Math.min(rtH - py, Math.trunc(sourceViewport.w * rtH)));
+      this._scaleOffset.set(pw / rtW, ph / rtH, px / rtW, py / rtH);
+      scaleOffset = this._scaleOffset;
+    }
     Blitter.blitTexture(
       engine,
       srcColorTex,
       prevColorPyramidRT,
-      mipLevel,
+      0,
       PipelineUtils.defaultViewport,
       material,
       SSRShaderPass.ColorPyramidPrefilter,
-      this._sourceScaleOffset,
+      scaleOffset,
       0
     );
-    materialData.disableMacro(SSRPyramidBuilder._colorPyramidFullResMacro);
+    if (isFullRes) {
+      materialData.disableMacro(SSRPyramidBuilder._colorPyramidFullResMacro);
+    }
 
     if (maxColorMip <= 0) {
       return;
@@ -180,34 +156,22 @@ export class SSRPyramidBuilder {
       return;
     }
 
-    this._buildMipChainWithScratch(
-      prevColorPyramidTex,
-      prevColorPyramidRT,
-      colorW,
-      colorH,
-      maxColorMip,
-      colorFormat,
-      colorSRGB,
-      TextureFilterMode.Bilinear,
-      SSRShaderPass.ColorPyramidDownsample
-    );
+    this._buildMipChainWithScratch(prevColorPyramidRT, maxColorMip, SSRShaderPass.ColorPyramidDownsample);
   }
 
   /**
-   * Build `1..maxMip` into `destTex` / `destRT` using a single pooled mip-1 scratch RT:
+   * Build `1..maxMip` into `destRT` using a single pooled mip-1 scratch RT:
    * render `mip N` into sub-viewport `[0, 0, dstW / mip1W, dstH / mip1H]` and copy that rectangle to `destRT` mip `N`.
    */
   private _buildMipChainWithScratch(
-    destTex: Texture2D,
     destRT: RenderTarget,
-    baseW: number,
-    baseH: number,
     maxMip: number,
-    format: TextureFormat,
-    isSRGB: boolean,
-    filterMode: TextureFilterMode,
-    downsamplePass: SSRShaderPass
+    downsamplePass: SSRShaderPass,
+    packedDepth: boolean = false
   ): void {
+    const destTex = destRT.getColorTexture(0) as Texture2D;
+    const baseW = destTex.width;
+    const baseH = destTex.height;
     const engine = this._engine;
     const pool = engine._renderTargetPool;
     const material = this._material;
@@ -219,22 +183,17 @@ export class SSRPyramidBuilder {
     const scratchRT = pool.allocateRenderTarget(
       mip1W,
       mip1H,
-      format,
+      destTex.format,
       null,
       false,
       false,
-      isSRGB,
+      destTex.isSRGBColorSpace,
       1,
       TextureWrapMode.Clamp,
-      filterMode
+      isHiZ ? TextureFilterMode.Point : TextureFilterMode.Bilinear
     );
     const scratchTex = scratchRT.getColorTexture(0) as Texture2D;
     scratchRT.autoGenerateMipmaps = false;
-
-    const prevDestFilter = destTex.filterMode;
-    if (isHiZ) {
-      destTex.filterMode = filterMode;
-    }
 
     let srcW = baseW;
     let srcH = baseH;
@@ -251,11 +210,14 @@ export class SSRPyramidBuilder {
       if (enableKaris) {
         materialData.enableMacro(SSRPyramidBuilder._colorPyramidKarisDownsampleMacro);
       }
+      if (packedDepth) {
+        materialData.enableMacro(SSR_PACKED_DEPTH_MACRO);
+      }
 
       const vpW = dstW / mip1W;
       const vpH = dstH / mip1H;
       // Add a sub-pixel epsilon to the normalized viewport so IEEE-754 rounding (e.g. 49 * (1/49) = 0.9999999999999999)
-      // never truncates to 0 in WebGL integer viewport conversion, while keeping `copyScaleOffset` exact.
+      // never truncates to 0 in WebGL integer viewport conversion, while keeping `_scaleOffset` exact.
       this._subViewport.set(0, 0, Math.min(1, (dstW + 1e-4) / mip1W), Math.min(1, (dstH + 1e-4) / mip1H));
       Blitter.blitTexture(
         engine,
@@ -268,11 +230,15 @@ export class SSRPyramidBuilder {
         undefined,
         0
       );
+      if (packedDepth) {
+        // Disable before CopyTexture so RG8 devices do not compile a duplicate CopyTexture variant.
+        materialData.disableMacro(SSR_PACKED_DEPTH_MACRO);
+      }
       if (enableKaris) {
         materialData.disableMacro(SSRPyramidBuilder._colorPyramidKarisDownsampleMacro);
       }
 
-      this._copyScaleOffset.set(vpW, vpH, 0, 0);
+      this._scaleOffset.set(vpW, vpH, 0, 0);
       Blitter.blitTexture(
         engine,
         scratchTex,
@@ -281,7 +247,7 @@ export class SSRPyramidBuilder {
         PipelineUtils.defaultViewport,
         material,
         SSRShaderPass.CopyTexture,
-        this._copyScaleOffset,
+        this._scaleOffset,
         mip
       );
 
@@ -289,9 +255,6 @@ export class SSRPyramidBuilder {
       srcH = dstH;
     }
 
-    if (isHiZ) {
-      destTex.filterMode = prevDestFilter;
-    }
     pool.freeRenderTarget(scratchRT);
   }
 }

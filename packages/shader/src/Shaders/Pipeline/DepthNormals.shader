@@ -6,16 +6,6 @@ Shader "Pipeline/DepthNormals" {
       RenderQueueType material_DepthOnlyRenderQueue;
       CullMode rasterStateCullMode;
 
-      DepthState = {
-        Enabled = true;
-        WriteEnabled = true;
-        CompareFunction = CompareFunction.LessEqual;
-      }
-
-      BlendState = {
-        Enabled = false;
-      }
-
       RasterState = {
         CullMode = rasterStateCullMode;
       }
@@ -33,16 +23,6 @@ Shader "Pipeline/DepthNormals" {
 
       RenderQueueType material_DepthOnlyRenderQueue;
       CullMode rasterStateCullMode;
-
-      DepthState = {
-        Enabled = true;
-        WriteEnabled = true;
-        CompareFunction = CompareFunction.LessEqual;
-      }
-
-      BlendState = {
-        Enabled = false;
-      }
 
       RasterState = {
         CullMode = rasterStateCullMode;

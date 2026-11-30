@@ -1,7 +1,6 @@
 import { Color } from "@galacean/engine-math";
 import { RenderStateElementMap } from "../BasicResources";
 import { Camera } from "../Camera";
-import { PipelinePass } from "../RenderPipeline/PipelinePass";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { IHardwareRenderer } from "../renderingHardwareInterface";
 import { ShaderMacro } from "../shader";
@@ -11,6 +10,7 @@ import { RenderStateElementKey } from "../shader/enums/RenderStateElementKey";
 import { TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import { RenderTarget } from "../texture/RenderTarget";
 import { CullingResults } from "./CullingResults";
+import { PipelinePass } from "./PipelinePass";
 import { PipelineUtils } from "./PipelineUtils";
 import { RenderContext } from "./RenderContext";
 import { PipelineStage } from "./enums/PipelineStage";
@@ -20,9 +20,8 @@ import { PipelineStage } from "./enums/PipelineStage";
  * Shared prepass producing `DepthOnly` or `DepthNormals` attachments.
  */
 export class DepthPrepass extends PipelinePass {
-  /** @internal */
-  static readonly _packedNormalMacro = ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8");
-  private static readonly _clearColorDepth = new Color(0, 0, 0, 0);
+  private static readonly _packedNormalMacro = ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8");
+  private static readonly _clearColor = new Color(0, 0, 0, 0);
   private static readonly _depthOnlyFallbackStates: RenderStateElementMap = <RenderStateElementMap>{
     [RenderStateElementKey.BlendStateColorWriteMask0]: ColorWriteMask.None
   };
@@ -37,10 +36,11 @@ export class DepthPrepass extends PipelinePass {
   }
 
   /**
-   * Resolve the active `DepthNormals` format and keep `CAMERA_DEPTH_NORMALS_PACKED_OCT8` synced on `camera.shaderData`.
+   * Sync `CAMERA_DEPTH_NORMALS_PACKED_OCT8` on `camera.shaderData` from hardware capability
+   * and return the resolved `DepthNormals` color format.
    */
-  static syncNormalPackingMacro(camera: Camera, needDepthNormals: boolean): TextureFormat | null {
-    const format = needDepthNormals ? DepthPrepass.resolveNormalRoughnessFormat(camera.engine._hardwareRenderer) : null;
+  static syncNormalPackingMacro(camera: Camera): TextureFormat {
+    const format = DepthPrepass.resolveNormalRoughnessFormat(camera.engine._hardwareRenderer);
     const packNormals = format === TextureFormat.R8G8B8A8_UNorm;
     const cameraShaderData = camera.shaderData;
     const packedNormalMacro = DepthPrepass._packedNormalMacro;
@@ -50,8 +50,7 @@ export class DepthPrepass extends PipelinePass {
       } else {
         cameraShaderData.disableMacro(packedNormalMacro);
       }
-      // Re-union camera global macros before culling/prepass so DepthNormals, SSR, and Forward/PostProcess
-      // consumers all observe the same single-source packing macro on `camera.shaderData`.
+      // Refresh `camera._globalShaderMacro` before culling so prepass, SSR, and Forward/PostProcess share the same macro state.
       ShaderMacroCollection.unionCollection(
         camera.scene!.shaderData._macroCollection,
         cameraShaderData._macroCollection,
@@ -61,14 +60,21 @@ export class DepthPrepass extends PipelinePass {
     return format;
   }
 
+  /**
+   * Bind safe fallback textures for `camera_DepthTexture` and `camera_DepthNormalsTexture`.
+   */
+  static clearCameraBindings(camera: Camera): void {
+    const basicResources = camera.engine._basicResources;
+    const cameraShaderData = camera.shaderData;
+    cameraShaderData.setTexture(Camera._cameraDepthTextureProperty, basicResources.whiteTexture2D);
+    cameraShaderData.setTexture(Camera._cameraDepthNormalsTextureProperty, basicResources.transparentBlackTexture2D);
+  }
+
   renderTarget: RenderTarget | null = null;
-  private _normalRoughnessFormat: TextureFormat | null = null;
 
-  onConfig(camera: Camera, normalRoughnessFormat: TextureFormat | null = null): void {
+  onConfig(camera: Camera, normalRoughnessFormat: TextureFormat | null): void {
     const { width, height } = camera.pixelViewport;
-    this._normalRoughnessFormat = normalRoughnessFormat;
-
-    const renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
+    this.renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       this.engine,
       this.renderTarget,
       width,
@@ -82,26 +88,30 @@ export class DepthPrepass extends PipelinePass {
       TextureWrapMode.Clamp,
       TextureFilterMode.Point
     );
-
-    this.renderTarget = renderTarget;
   }
 
   override onRender(context: RenderContext, cullingResults: CullingResults): void {
-    const { engine, renderTarget, _normalRoughnessFormat: normalFormat } = this;
+    const { engine, renderTarget } = this;
     const camera = context.camera;
-    const hasNormals = normalFormat !== null;
+    const cameraShaderData = camera.shaderData;
+    const normalTexture = renderTarget!.getColorTexture(0);
+    const hasNormals = normalTexture !== null;
+
+    // Reset to fallback textures before binding the FBO to prevent WebGL feedback loops
+    // when custom prepass shaders declare camera depth or normal samplers.
+    DepthPrepass.clearCameraBindings(camera);
 
     context.setRenderTarget(renderTarget, PipelineUtils.defaultViewport, 0);
     engine._hardwareRenderer.clearRenderTarget(
       engine,
       hasNormals ? CameraClearFlags.ColorDepth : CameraClearFlags.Depth,
-      hasNormals ? DepthPrepass._clearColorDepth : null
+      hasNormals ? DepthPrepass._clearColor : null
     );
     engine._renderCount++;
 
     if (hasNormals) {
-      // Stage 1: draw DepthOnly-only shaders with color writes disabled so hardware depth is populated
-      // while the DepthNormals color attachment keeps its cleared (0, 0, 0, 0) sentinel.
+      // Stage 1: render DepthOnly-only shaders with color writes disabled to populate depth
+      // while preserving the cleared (0, 0, 0, 0) normal sentinel.
       const fallbackStates = DepthPrepass._depthOnlyFallbackStates;
       cullingResults.opaqueQueue._renderStageFallback(
         context,
@@ -119,24 +129,23 @@ export class DepthPrepass extends PipelinePass {
       // Stage 2: draw DepthNormals passes after fallback depth so front fallback occluders reject background normals.
       cullingResults.opaqueQueue.render(context, PipelineStage.DepthNormals);
       cullingResults.alphaTestQueue.render(context, PipelineStage.DepthNormals);
+      cameraShaderData.setTexture(Camera._cameraDepthNormalsTextureProperty, normalTexture);
     } else {
       cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
       cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
     }
 
-    camera.shaderData.setTexture(
-      Camera._cameraDepthNormalsTextureProperty,
-      hasNormals ? renderTarget!.getColorTexture(0) : engine._basicResources.transparentBlackTexture2D
-    );
-    camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget!.depthTexture);
+    cameraShaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget!.depthTexture);
   }
 
-  release(): void {
-    this._normalRoughnessFormat = null;
+  release(camera?: Camera): void {
     const renderTarget = this.renderTarget;
     if (renderTarget) {
       this.engine._renderTargetPool.freeRenderTarget(renderTarget);
       this.renderTarget = null;
+      if (camera) {
+        DepthPrepass.clearCameraBindings(camera);
+      }
     }
   }
 }

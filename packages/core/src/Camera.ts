@@ -829,7 +829,7 @@ export class Camera extends Component {
    * @internal
    * The inverse of the effective view matrix (matches `viewMatrix`, ignoring entity scale and honoring custom view matrices).
    */
-  _getInverseViewMatrix(): Matrix {
+  _getInverseViewMatrix(): Readonly<Matrix> {
     if (this._isInvViewMatDirty.flag) {
       this._isInvViewMatDirty.flag = false;
       if (this._isCustomViewMatrix) {
@@ -847,7 +847,7 @@ export class Camera extends Component {
    * @internal
    * The inverse of the projection matrix.
    */
-  _getInverseProjectionMatrix(): Matrix {
+  _getInverseProjectionMatrix(): Readonly<Matrix> {
     if (this._isInvProjMatDirty) {
       this._isInvProjMatDirty = false;
       Matrix.invert(this.projectionMatrix, this._inverseProjectionMatrix);

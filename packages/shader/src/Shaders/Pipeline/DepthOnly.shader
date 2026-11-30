@@ -21,7 +21,9 @@ Shader "Pipeline/DepthOnly" {
       #include "ShaderLibrary/Skin/BlendShape.glsl"
 
       #ifdef MATERIAL_IS_ALPHA_CUTOFF
-        vec4 material_TilingOffset;
+        #ifdef MATERIAL_NEED_TILING_OFFSET
+          vec4 material_TilingOffset;
+        #endif
         vec4 material_BaseColor;
         float material_AlphaCutoff;
         #ifdef MATERIAL_HAS_BASETEXTURE
@@ -42,14 +44,13 @@ Shader "Pipeline/DepthOnly" {
         Varyings v;
         vec4 position = vec4(attr.POSITION, 1.0);
 
-        #ifdef RENDERER_HAS_NORMAL
-          vec3 normal = vec3(attr.NORMAL);
-          #ifdef RENDERER_HAS_TANGENT
-            vec4 tangent = vec4(attr.TANGENT);
-          #endif
-        #endif
-
         #ifdef RENDERER_HAS_BLENDSHAPE
+          #ifdef RENDERER_HAS_NORMAL
+            vec3 normal = vec3(0.0);
+            #ifdef RENDERER_HAS_TANGENT
+              vec4 tangent = vec4(0.0);
+            #endif
+          #endif
           calculateBlendShape(attr, position
             #ifdef RENDERER_HAS_NORMAL
               , normal
@@ -79,7 +80,7 @@ Shader "Pipeline/DepthOnly" {
           #endif
         #endif
 
-        gl_Position = camera_VPMat * renderer_ModelMat * position;
+        gl_Position = renderer_MVPMat * position;
         return v;
       }
 

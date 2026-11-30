@@ -18,8 +18,7 @@ export class NullGraphicDevice implements IHardwareRenderer {
   readonly capability = {
     maxTextureSize: 0,
     maxAntiAliasing: 1,
-    maxVertexUniformVectors: 0,
-    maxDrawBuffers: 4
+    maxVertexUniformVectors: 0
   };
   _currentBindShaderProgram = null;
   _enableGlobalDepthBias = false;

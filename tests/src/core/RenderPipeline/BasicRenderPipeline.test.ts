@@ -1,22 +1,26 @@
 import {
   Blitter,
   Camera,
+  CameraClearFlags,
+  Color,
   DepthTextureMode,
   Entity,
   Material,
-  Matrix,
+  MeshRenderer,
   PBRMaterial,
   PrimitiveMesh,
-  MeshRenderer,
+  RenderFace,
   RenderTarget,
-  ScreenSpaceReflectionQuality,
+  Scene,
   Shader,
   ShaderMacro,
+  ShaderProperty,
   Texture2D,
   TextureCubeFace,
   TextureFormat,
   UnlitMaterial,
   Vector3,
+  Vector4,
   WebGLEngine
 } from "@galacean/engine";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
@@ -44,8 +48,19 @@ function sampleRegionAvgR(tex: Texture2D, x0Ratio: number, y0Ratio: number, x1Ra
   return count > 0 ? sumR / count : 0;
 }
 
-describe("BasicRenderPipeline direct SSR & SAO integration", () => {
+function addReflectiveFloor(engine: WebGLEngine, root: Entity, name = "floor"): MeshRenderer {
+  const mat = new PBRMaterial(engine);
+  mat.roughness = 0.05;
+  const entity = root.createChild(name);
+  const mr = entity.addComponent(MeshRenderer);
+  mr.mesh = PrimitiveMesh.createPlane(engine, 6, 6);
+  mr.setMaterial(mat);
+  return mr;
+}
+
+describe("BasicRenderPipeline", () => {
   let engine: WebGLEngine;
+  let scene: Scene;
   let root: Entity;
   let camera: Camera;
 
@@ -54,7 +69,8 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     canvas.width = 128;
     canvas.height = 128;
     engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
-    root = engine.sceneManager.activeScene.createRootEntity();
+    scene = engine.sceneManager.activeScene!;
+    root = scene.createRootEntity();
     const camEntity = root.createChild("cam");
     camEntity.transform.setPosition(0, 1.5, 4);
     camEntity.transform.lookAt(new Vector3(0, 0, 0));
@@ -68,36 +84,28 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     }
   });
 
-  it("eagerly creates _ssrPass without GPU allocations when disabled, shares DepthPrepass in DepthNormals mode for SSR + SAO, and cleans up on disable", () => {
-    const scene = engine.sceneManager.activeScene;
+  it("shares DepthPrepass across SSR and SAO, falls back to DepthOnly when SSR disables, and releases targets when both disable", () => {
     const pipeline = camera._renderPipeline as any;
     const depthSpy = vi.spyOn(pipeline._depthPrepass, "onRender");
 
     camera.depthTextureMode = DepthTextureMode.None;
     scene.ambientOcclusion.enabled = false;
 
-    // Baseline: eager _ssrPass stays Disabled with no DepthOnly prepass when SSR is off
+    // Baseline: DepthPrepass is skipped when SSR, SAO, and DepthTextureMode are all off
     engine.update();
     expect(depthSpy).not.toHaveBeenCalled();
-    expect(pipeline._ssrPass).not.toBeNull();
-    expect(pipeline._ssrPass._state).toBe("disabled");
+    expect(pipeline._depthPrepass.renderTarget).toBeNull();
 
-    // Enabling SSR forces the shared DepthPrepass in DepthNormals mode (both color NormalRoughness and Depth)
-    const floorMat = new PBRMaterial(engine);
-    floorMat.roughness = 0.05;
-    const floorEnt = root.createChild("floor");
-    const floorMR = floorEnt.addComponent(MeshRenderer);
-    floorMR.mesh = PrimitiveMesh.createPlane(engine, 6, 6);
-    floorMR.setMaterial(floorMat);
-
+    // Enabling SSR activates shared DepthPrepass in DepthNormals mode (NormalRoughness color + Depth)
+    addReflectiveFloor(engine, root);
     scene.screenSpaceReflection.enabled = true;
     engine.update();
-    expect(pipeline._ssrPass._state).not.toBe("disabled");
     expect(depthSpy).toHaveBeenCalledTimes(1);
-    expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).not.toBeUndefined();
+    expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).not.toBeNull();
     expect(pipeline._depthPrepass.renderTarget?.depthTexture).not.toBeNull();
+    expect(pipeline._internalColorTarget).toBeNull();
 
-    // Enabling SAO alongside SSR still executes only one shared DepthPrepass per frame
+    // Enabling SAO alongside SSR still runs only one shared DepthPrepass per frame
     depthSpy.mockClear();
     scene.ambientOcclusion.enabled = true;
     engine.update();
@@ -106,212 +114,193 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     expect(saoPass._saoRenderTarget).not.toBeNull();
     expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
 
-    // Disabling SSR while SAO remains active reverts DepthPrepass back to depth-only (no color attachment)
+    // Disabling SSR while SAO remains active reverts DepthPrepass back to DepthOnly (no color attachment)
     depthSpy.mockClear();
     scene.screenSpaceReflection.enabled = false;
     engine.update();
     expect(depthSpy).toHaveBeenCalledTimes(1);
-    expect(pipeline._ssrPass._state).toBe("disabled");
     expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).toBeNull();
 
+    // Disabling SAO releases both DepthPrepass and SAO targets
     depthSpy.mockClear();
     scene.ambientOcclusion.enabled = false;
     engine.update();
     expect(depthSpy).not.toHaveBeenCalled();
+    expect(pipeline._depthPrepass.renderTarget).toBeNull();
     expect(saoPass._saoRenderTarget).toBeNull();
     expect(saoPass._blurRenderTarget).toBeNull();
   });
 
-  it("cleans up transient SSR macros and bindings at frame-end, and destroys SSR on camera destroy", () => {
-    const scene = engine.sceneManager.activeScene;
-    const pipeline = camera._renderPipeline as any;
-
-    const floorMat = new PBRMaterial(engine);
-    floorMat.roughness = 0.05;
-    const floorEnt = root.createChild("floor");
-    const floorMR = floorEnt.addComponent(MeshRenderer);
-    floorMR.mesh = PrimitiveMesh.createPlane(engine, 6, 6);
-    floorMR.setMaterial(floorMat);
-
-    scene.screenSpaceReflection.enabled = true;
-    scene.screenSpaceReflection.quality = ScreenSpaceReflectionQuality.Medium;
-    engine.update();
-    engine.update();
-    const ssrPass = pipeline._ssrPass;
-    expect(ssrPass._history.hasColorHistory).toBe(true);
-    expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe((engine as any)._basicResources.transparentBlackTexture2D);
-    expect(scene.shaderData._macroCollection.isEnable(ShaderMacro.getByName("SCENE_ENABLE_SSR"))).toBe(true);
-    expect(engine._macroCollection.isEnable(ShaderMacro.getByName("SCENE_ENABLE_SSR"))).toBe(false);
-    expect(engine._macroCollection.isEnable(ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8"))).toBe(false);
-    expect(pipeline._internalColorTarget).toBeNull();
-
-    const ssrMaterial = ssrPass._material;
-    expect(ssrMaterial.destroyed).toBe(false);
-    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
-    camera.destroy();
-    expect(ssrMaterial.destroyed).toBe(true);
-    expect(pipeline._depthPrepass.renderTarget).toBeNull();
-    expect(pipeline._ssrPass).toBeNull();
-  });
-
-  it("restores Blitter flipProjection and clears source texture binding after blit", () => {
+  it("restores Blitter flipProjection and clears source texture binding after offscreen blit", () => {
     const pipeline = camera._renderPipeline as any;
     const context = engine._renderContext;
 
-    camera.depthTextureMode = DepthTextureMode.None;
     const srcTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
     const dstTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
     const dstRT = new RenderTarget(engine, 16, 16, dstTex, null);
 
-    // Trigger Blitter offscreen blit inside SSR preparation path via camera render
-    const ssrPass = pipeline._ssrPass;
-    const prepareSpy = vi.spyOn(ssrPass, "onPreForward").mockImplementation(() => {
-      Blitter.blitTexture(engine, srcTex, dstRT);
-    });
-    const scene = engine.sceneManager.activeScene;
-    scene.screenSpaceReflection.enabled = true;
-    engine.update();
-    expect(camera.shaderData.getVector4("camera_ProjectionParams").x).toBe(-1);
-    camera.isOrthographic = true;
-    engine.update();
-    expect(camera.shaderData.getVector4("camera_ProjectionParams").x).toBe(-1);
-    camera.isOrthographic = false;
-    prepareSpy.mockRestore();
-    scene.screenSpaceReflection.enabled = false;
-
+    // 1. Direct check: offscreen blit with flipProjection=false restores false and unbinds source texture
     context.camera = camera;
     context.flipProjection = false;
     Blitter.blitTexture(engine, srcTex, dstRT);
     expect(context.flipProjection).toBe(false);
     expect((Blitter as any)._rendererShaderData.getTexture("renderer_BlitTexture")).toBeNull();
     context.camera = null!;
+
+    // 2. Pipeline check: an offscreen blit while flipProjection=false (depthPassEnabled=false) must restore false
+    // so _drawRenderPass still detects mismatch against needFlipProjection=true and updates camera_ProjectionParams.x to -1.
+    camera.depthTextureMode = DepthTextureMode.None;
+    camera.enableHDR = true;
+    const origRelease = pipeline._saoPass.release.bind(pipeline._saoPass);
+    vi.spyOn(pipeline._saoPass, "release").mockImplementation(() => {
+      origRelease();
+      Blitter.blitTexture(engine, srcTex, dstRT);
+    });
+    engine.update();
+    expect(camera.shaderData.getVector4("camera_ProjectionParams").x).toBe(-1);
+
     dstRT.destroy(true);
     dstTex.destroy(true);
     srcTex.destroy(true);
   });
 
-  it("propagates SCENE_ENABLE_SSR via scene.shaderData to PBR Forward without polluting engine._macroCollection", () => {
-    const scene = engine.sceneManager.activeScene;
-    const sceneEnableSSRMacro = ShaderMacro.getByName("SCENE_ENABLE_SSR");
-    const alphaCutoffMacro = ShaderMacro.getByName("MATERIAL_IS_ALPHA_CUTOFF");
+  it("preserves discarded pixels, explicit destMipLevel, and MRT attachments in Blitter.blitTexture", () => {
+    const rhi = engine._hardwareRenderer;
+    engine.update();
 
-    const opaqueMat = new PBRMaterial(engine);
-    opaqueMat.roughness = 0.05;
-    const opaqueEnt = root.createChild("opaqueFloor");
-    const opaqueMR = opaqueEnt.addComponent(MeshRenderer);
-    opaqueMR.mesh = PrimitiveMesh.createPlane(engine, 6, 6);
-    opaqueMR.setMaterial(opaqueMat);
+    const discardTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const discardRT = new RenderTarget(engine, 16, 16, discardTex, null);
+    const mrtTex0 = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, true, false);
+    const mrtTex1 = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, true, false);
+    const mrtRT = new RenderTarget(engine, 16, 16, [mrtTex0, mrtTex1], null);
+    mrtRT.autoGenerateMipmaps = false;
 
-    const alphaTestMat = new PBRMaterial(engine);
-    alphaTestMat.alphaCutoff = 0.5;
-    alphaTestMat.roughness = 0.1;
-    const alphaEnt = root.createChild("alphaTestBox");
-    alphaEnt.transform.setPosition(1, 0.5, 0);
-    const alphaMR = alphaEnt.addComponent(MeshRenderer);
-    alphaMR.mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
-    alphaMR.setMaterial(alphaTestMat);
-
-    scene.screenSpaceReflection.enabled = true;
-    scene.screenSpaceReflection.quality = ScreenSpaceReflectionQuality.High;
-
-    const pbrForwardPass = Shader.find("PBR")!.subShaders[0].passes.find(
-      (p) => p.getTagValue("pipelineStage") === "Forward"
-    )!;
-    const origPBR = pbrForwardPass._getShaderProgram.bind(pbrForwardPass);
-    let opaqueSSR = false;
-    let alphaTestSSR = false;
-
-    vi.spyOn(pbrForwardPass, "_getShaderProgram").mockImplementation((eng, macros) => {
-      if (macros.isEnable(sceneEnableSSRMacro)) {
-        if (macros.isEnable(alphaCutoffMacro)) {
-          alphaTestSSR = true;
-        } else {
-          opaqueSSR = true;
+    const blitShader = Shader.create(`Shader "Test/PipelineBlitDiscardAndMRT" {
+      SubShader "Default" {
+        Pass "Discard" {
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          BlendState = { Enabled = false; }
+          VertexShader = vert; FragmentShader = dFrag;
+          #include "ShaderLibrary/Blit/BlitVertex.glsl"
+          void dFrag(Varyings v) { if (v.v_uv.x < 0.5) discard; gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }
+        }
+        Pass "MRT" {
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          VertexShader = vert; FragmentShader = mFrag;
+          #include "ShaderLibrary/Blit/BlitVertex.glsl"
+          struct Out { layout(location = 0) vec4 c0; layout(location = 1) vec4 c1; };
+          Out mFrag(Varyings v) { Out o; o.c0 = vec4(1, 0, 0, 1); o.c1 = vec4(0, 1, 0, 1); return o; }
         }
       }
-      return origPBR(eng, macros);
-    });
+    }`);
+    const blitMat = new Material(engine, blitShader);
+    const srcTex = new Texture2D(engine, 2, 2, TextureFormat.R8G8B8A8_UNorm, false, false);
+    srcTex.setPixelBuffer(new Uint8Array([255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]));
 
-    engine.update();
-    engine.update();
+    try {
+      engine._renderContext.camera = camera;
+      rhi.activeRenderTarget(discardRT, new Vector4(0, 0, 1, 1), true, 0);
+      rhi.clearRenderTarget(engine, CameraClearFlags.Color, new Color(0, 0, 1, 1));
+      Blitter.blitTexture(engine, srcTex, discardRT, 0, undefined, blitMat, 0);
 
-    expect(opaqueSSR).toBe(true);
-    expect(alphaTestSSR).toBe(true);
-    expect(scene.shaderData._macroCollection.isEnable(sceneEnableSSRMacro)).toBe(true);
-    expect(engine._macroCollection.isEnable(sceneEnableSSRMacro)).toBe(false);
-    expect(engine._macroCollection.isEnable(ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8"))).toBe(false);
+      rhi.activeRenderTarget(mrtRT, new Vector4(0, 0, 1, 1), true, 0);
+      rhi.clearRenderTarget(engine, CameraClearFlags.Color, new Color(0, 0, 1, 1));
+      Blitter.blitTexture(engine, srcTex, mrtRT, 0, undefined, blitMat, 1, undefined, 1);
+      rhi.activeRenderTarget(null, new Vector4(0, 0, 1, 1), false, 0);
+      engine._renderContext.camera = null!;
+
+      const discardPx = new Uint8Array(16 * 16 * 4);
+      const px0 = new Uint8Array(16 * 16 * 4);
+      const mip1Buf0 = new Uint8Array(8 * 8 * 4);
+      const mip1Buf1 = new Uint8Array(8 * 8 * 4);
+      discardTex.getPixelBuffer(0, 0, 16, 16, 0, discardPx);
+      mrtTex0.getPixelBuffer(0, 0, 16, 16, 0, px0);
+      mrtTex0.getPixelBuffer(0, 0, 8, 8, 1, mip1Buf0);
+      mrtTex1.getPixelBuffer(0, 0, 8, 8, 1, mip1Buf1);
+
+      expect([discardPx[(8 * 16 + 4) * 4], discardPx[(8 * 16 + 4) * 4 + 2]]).toEqual([0, 255]);
+      expect([discardPx[(8 * 16 + 12) * 4], discardPx[(8 * 16 + 12) * 4 + 1]]).toEqual([0, 255]);
+      expect([px0[0], px0[1], px0[2]]).toEqual([0, 0, 255]);
+      expect(mip1Buf0[0]).toBe(255);
+      expect(mip1Buf1[1]).toBe(255);
+    } finally {
+      engine._renderContext.camera = null!;
+      blitMat.destroy();
+      blitShader.destroy(true);
+      srcTex.destroy(true);
+      discardRT.destroy(true);
+      discardTex.destroy(true);
+      mrtRT.destroy(true);
+      mrtTex0.destroy(true);
+      mrtTex1.destroy(true);
+    }
   });
 
-  it("skips SSR pre-forward, resolve blit, post-transparent, and frame-end hooks when onPrepare returns false", () => {
-    const scene = engine.sceneManager.activeScene;
-    const pipeline = camera._renderPipeline as any;
-    const ssrPass = pipeline._ssrPass;
+  it("resolves custom MSAA camera.renderTarget once per frame when SSR is active or skipped", () => {
     const fallbackTex = (engine as any)._basicResources.transparentBlackTexture2D;
 
-    const colorTex = new Texture2D(engine, 64, 64, TextureFormat.R8G8B8A8_UNorm, false, false);
-    const customRT = new RenderTarget(engine, 64, 64, colorTex, TextureFormat.Depth24Stencil8);
-    const unlitMat = new UnlitMaterial(engine);
-    camera.renderTarget = customRT;
+    const msaaTex = new Texture2D(engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, false, true);
+    const msaaRT = new RenderTarget(engine, 128, 128, msaaTex, TextureFormat.Depth24Stencil8, 4);
+    camera.renderTarget = msaaRT;
+    camera.enableHDR = false;
+    camera.enablePostProcess = false;
+    camera.opaqueTextureEnabled = false;
+
+    addReflectiveFloor(engine, root, "msaaFloor");
     scene.screenSpaceReflection.enabled = true;
 
-    const resolveSpy = vi.spyOn(customRT, "_blitRenderTarget");
-    const preForwardSpy = vi.spyOn(ssrPass, "onPreForward");
-    const postTransparentSpy = vi.spyOn(ssrPass, "onPostTransparent");
-    const frameEndSpy = vi.spyOn(ssrPass, "onFrameEnd");
+    // Warm up 1 frame so SSR transitions to active trace
+    engine.update();
 
+    // 1. Active SSR rendering directly into custom MSAA target must resolve only once
+    const resolveSpy = vi.spyOn(msaaRT, "_blitRenderTarget");
+    engine.update();
+    expect(resolveSpy).toHaveBeenCalledTimes(1);
+
+    // 2. Skipped SSR via replacementShader binds fallback and still resolves only once
+    resolveSpy.mockClear();
+    const unlitMat = new UnlitMaterial(engine);
     camera.setReplacementShader(unlitMat.shader);
     engine.update();
-    expect(ssrPass._state).toBe("skipped");
     expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
-    // Only the end-of-pass cameraRenderTarget resolve runs; skipped SSR must not resolve early before post-transparent.
     expect(resolveSpy).toHaveBeenCalledTimes(1);
-    expect(preForwardSpy).not.toHaveBeenCalled();
-    expect(postTransparentSpy).not.toHaveBeenCalled();
-    expect(frameEndSpy).not.toHaveBeenCalled();
 
+    // 3. Skipped SSR via cubeFace render binds fallback and still resolves only once
     resolveSpy.mockClear();
     camera.resetReplacementShader();
     camera.render(TextureCubeFace.PositiveX);
-    expect(ssrPass._state).toBe("skipped");
     expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
     expect(resolveSpy).toHaveBeenCalledTimes(1);
-    expect(preForwardSpy).not.toHaveBeenCalled();
-    expect(postTransparentSpy).not.toHaveBeenCalled();
-    expect(frameEndSpy).not.toHaveBeenCalled();
 
+    camera.renderTarget = null;
     unlitMat.destroy();
-    customRT.destroy(true);
-    colorTex.destroy(true);
+    msaaRT.destroy(true);
+    msaaTex.destroy(true);
   });
 
-  it("activates DepthNormals prepass standalone via DepthTextureMode.DepthNormals without SSR enabled", () => {
-    const scene = engine.sceneManager.activeScene;
+  it("supports standalone DepthTextureMode.DepthNormals and keeps packed-normal macro stable across mode toggles", () => {
     const pipeline = camera._renderPipeline as any;
     const rhi = engine._hardwareRenderer;
     const expectedFormat = rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)
       ? TextureFormat.R16G16B16A16_SFloat
       : TextureFormat.R8G8B8A8_UNorm;
+    const fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
+    const packedNormalMacro = ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8");
 
     const meshEnt = root.createChild("pbrBox");
     const mr = meshEnt.addComponent(MeshRenderer);
     mr.mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
     mr.setMaterial(new PBRMaterial(engine));
 
-    scene.screenSpaceReflection.enabled = false;
-    scene.ambientOcclusion.enabled = false;
+    // Standalone DepthNormals without SSR or SAO
     camera.depthTextureMode = DepthTextureMode.DepthNormals;
-
     engine.update();
-    expect(pipeline._ssrPass._state).toBe("disabled");
     const depthRT = pipeline._depthPrepass.renderTarget;
     expect(depthRT).not.toBeNull();
     expect(depthRT.getColorTexture(0)).not.toBeNull();
     expect(depthRT.getColorTexture(0).format).toBe(expectedFormat);
     expect(camera.shaderData.getTexture("camera_DepthTexture")).toBe(depthRT.depthTexture);
     expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(depthRT.getColorTexture(0));
-
-    const fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
-    const packedNormalMacro = ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8");
 
     // Bitmask combination PrePass | DepthNormals continues to produce DepthNormals
     camera.depthTextureMode = DepthTextureMode.PrePass | DepthTextureMode.DepthNormals;
@@ -321,8 +310,8 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
       pipeline._depthPrepass.renderTarget.getColorTexture(0)
     );
 
-    // On hardware without RGBA16F RT support, CAMERA_DEPTH_NORMALS_PACKED_OCT8 lives solely on camera.shaderData
-    // (and camera._globalShaderMacro) so Forward/PostProcess consumers unpack OCT8 consistently without touching engine._macroCollection.
+    // Without RGBA16F RT support, CAMERA_DEPTH_NORMALS_PACKED_OCT8 stays on camera shaderData/macro
+    // and remains stable when switching to PrePass to avoid shader recompilation.
     const origSupportsFormat = rhi.supportsRenderTargetColorFormat.bind(rhi);
     const noFloatSpy = vi
       .spyOn(rhi, "supportsRenderTargetColorFormat")
@@ -333,11 +322,18 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
       expect(camera.shaderData._macroCollection.isEnable(packedNormalMacro)).toBe(true);
       expect(camera._globalShaderMacro.isEnable(packedNormalMacro)).toBe(true);
       expect(engine._macroCollection.isEnable(packedNormalMacro)).toBe(false);
+
+      camera.depthTextureMode = DepthTextureMode.PrePass;
+      engine.update();
+      expect(pipeline._depthPrepass.renderTarget.getColorTexture(0)).toBeNull();
+      expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackNormalsTex);
+      expect(camera.shaderData._macroCollection.isEnable(packedNormalMacro)).toBe(true);
+      expect(camera._globalShaderMacro.isEnable(packedNormalMacro)).toBe(true);
     } finally {
       noFloatSpy.mockRestore();
     }
 
-    // Switching to PrePass drops the color attachment, disables packed-normal macro, and binds transparent-black sentinel
+    // Restoring RGBA16F RT support disables packed-normal macro; PrePass keeps depth + transparent-black sentinel
     camera.depthTextureMode = DepthTextureMode.PrePass;
     engine.update();
     expect(pipeline._depthPrepass.renderTarget.getColorTexture(0)).toBeNull();
@@ -345,17 +341,71 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackNormalsTex);
     expect(camera.shaderData._macroCollection.isEnable(packedNormalMacro)).toBe(false);
     expect(camera._globalShaderMacro.isEnable(packedNormalMacro)).toBe(false);
+  });
 
-    // Switching back to None releases the prepass RT and resets depth/normal bindings to safe sentinels
+  it("unbinds prepass textures during DepthPrepass draw and releases resources on disable, None, and destroy", () => {
+    const pipeline = camera._renderPipeline as any;
+    const whiteTex = (engine as any)._basicResources.whiteTexture2D;
+    const fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
+    const depthProp = ShaderProperty.getByName("camera_DepthTexture");
+    const normalsProp = ShaderProperty.getByName("camera_DepthNormalsTexture");
+
+    const meshEnt = root.createChild("pbrBox");
+    const mr = meshEnt.addComponent(MeshRenderer);
+    mr.mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    mr.setMaterial(new PBRMaterial(engine));
+
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    engine.update();
+
+    // 1. Prepass unbinds previous-frame attachments before rendering queues to prevent WebGL feedback loops
+    const opaqueQueue = pipeline._cullingResults.opaqueQueue;
+    const origQueueRender = opaqueQueue.render.bind(opaqueQueue);
+    let depthDuringPrepass: unknown = null;
+    let normalsDuringPrepass: unknown = null;
+    const queueRenderSpy = vi.spyOn(opaqueQueue, "render").mockImplementation((...args: any[]) => {
+      if (args[1] === "DepthNormals") {
+        depthDuringPrepass = camera.shaderData.getTexture("camera_DepthTexture");
+        normalsDuringPrepass = camera.shaderData.getTexture("camera_DepthNormalsTexture");
+      }
+      return origQueueRender(...args);
+    });
+    engine.update();
+    queueRenderSpy.mockRestore();
+    expect(depthDuringPrepass).toBe(whiteTex);
+    expect(normalsDuringPrepass).toBe(fallbackNormalsTex);
+
+    // 2. Disabling camera releases DepthPrepass RT and restores safe fallback bindings
+    camera.enabled = false;
+    expect(pipeline._depthPrepass.renderTarget).toBeNull();
+    expect(camera.shaderData.getTexture("camera_DepthTexture")).toBe(whiteTex);
+    expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackNormalsTex);
+    camera.enabled = true;
+    engine.update();
+    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
+
+    // 3. Switching to None releases RT and steady-state disabled frames do not rewrite depth/normal bindings
     camera.depthTextureMode = DepthTextureMode.None;
     engine.update();
     expect(pipeline._depthPrepass.renderTarget).toBeNull();
-    expect(camera.shaderData.getTexture("camera_DepthTexture")).toBe((engine as any)._basicResources.whiteTexture2D);
+    expect(camera.shaderData.getTexture("camera_DepthTexture")).toBe(whiteTex);
     expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackNormalsTex);
+
+    const setTexSpy = vi.spyOn(camera.shaderData, "setTexture");
+    engine.update();
+    const depthWrites = setTexSpy.mock.calls.filter(([prop]) => prop === depthProp || prop === normalsProp);
+    expect(depthWrites.length).toBe(0);
+
+    // 4. Camera.destroy() releases active DepthPrepass RT and destroys SSR pass
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    engine.update();
+    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
+    camera.destroy();
+    expect(pipeline._depthPrepass.renderTarget).toBeNull();
+    expect(pipeline._ssrPass).toBeNull();
   });
 
-  it("renders DepthOnly-only custom shaders in Stage 1 fallback during DepthNormals mode for both front-occluding and back-occluded depth/normals plus SAO", () => {
-    const scene = engine.sceneManager.activeScene;
+  it("renders DepthOnly-only custom shaders in Stage 1 fallback during DepthNormals mode", () => {
     camera.entity.transform.setPosition(0, 0, 6);
     camera.entity.transform.lookAt(new Vector3(0, 0, 0));
     camera.nearClipPlane = 1;
@@ -434,7 +484,6 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
       return { centerDepth, outerDepth, centerNormalValid, outerNormalValid };
     };
 
-    // Large wall behind, smaller box in center; swap materials to test both occlusion orders
     const backEnt = root.createChild("backWall");
     backEnt.transform.setPosition(0, 0, -1);
     const backMR = backEnt.addComponent(MeshRenderer);
@@ -451,17 +500,8 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     const frontCustom = readPrepassBuffers();
     expect(frontCustom.centerDepth).toBeLessThan(frontCustom.outerDepth - 5);
     expect(frontCustom.outerDepth).toBeLessThan(250);
-    // Center covered by front DepthOnly-only mesh preserves cleared (0,0,0,0) sentinel; outer PBR writes normal
     expect(frontCustom.centerNormalValid).toBe(0);
     expect(frontCustom.outerNormalValid).toBe(255);
-
-    // SAO enabled alongside DepthNormals preserves custom occluder depth and produces AO texture
-    scene.ambientOcclusion.enabled = true;
-    const withSAO = readPrepassBuffers();
-    expect(withSAO.centerDepth).toBeLessThan(withSAO.outerDepth - 5);
-    expect(withSAO.centerNormalValid).toBe(0);
-    expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
-    scene.ambientOcclusion.enabled = false;
 
     // Case 2: Front PBR box occludes background custom DepthOnly-only wall
     backMR.setMaterial(customMat);
@@ -469,7 +509,6 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     const frontPBR = readPrepassBuffers();
     expect(frontPBR.centerDepth).toBeLessThan(frontPBR.outerDepth - 5);
     expect(frontPBR.outerDepth).toBeLessThan(250);
-    // Front PBR overwrites both depth and normal in center; outer background custom mesh keeps (0,0,0,0) normal
     expect(frontPBR.centerNormalValid).toBe(255);
     expect(frontPBR.outerNormalValid).toBe(0);
 
@@ -492,28 +531,17 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
 
     readRT.destroy(true);
     readTex.destroy(true);
-    readDepthMat.destroy();
-    readNormalMat.destroy();
-    customMat.destroy();
-    pbrMat.destroy();
     readDepthShader.destroy(true);
     readNormalValidShader.destroy(true);
     depthOnlyCustomShader.destroy(true);
   });
 
-  it("isolates Camera.enableScreenSpaceReflection = false per camera, releases persistent RTs, and binds transparentBlackTexture2D", () => {
-    const scene = engine.sceneManager.activeScene;
+  it("isolates Camera.enableScreenSpaceReflection = false per camera and releases SSR resources on opt-out", () => {
     const mainPipeline = camera._renderPipeline as any;
     const fallbackTex = (engine as any)._basicResources.transparentBlackTexture2D;
 
-    const floorMat = new PBRMaterial(engine);
-    floorMat.roughness = 0.05;
-    const floorEnt = root.createChild("floor");
-    const floorMR = floorEnt.addComponent(MeshRenderer);
-    floorMR.mesh = PrimitiveMesh.createPlane(engine, 6, 6);
-    floorMR.setMaterial(floorMat);
+    addReflectiveFloor(engine, root);
 
-    // Secondary camera starts with SSR opted out
     const uiCamEnt = root.createChild("uiCam");
     uiCamEnt.transform.setPosition(0, 1.5, 4);
     uiCamEnt.transform.lookAt(new Vector3(0, 0, 0));
@@ -530,31 +558,23 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     engine.update();
 
     expect(scene.shaderData._macroCollection.isEnable(ShaderMacro.getByName("SCENE_ENABLE_SSR"))).toBe(true);
-    expect(mainPipeline._ssrPass._state).not.toBe("disabled");
-    expect(mainPipeline._ssrPass._resources.prevColorPyramidTex).not.toBeNull();
-    expect(uiPipeline._ssrPass._state).toBe("disabled");
-    expect(uiPipeline._ssrPass._resources.prevColorPyramidTex).toBeNull();
+    expect(mainPipeline._ssrPass._resources.prevColorPyramidRT).not.toBeNull();
+    expect(uiPipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
     expect(uiPipeline._depthPrepass.renderTarget).toBeNull();
     expect(uiCam.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
 
-    // Disabling SSR on main camera skips SSR, releases persistent RTs, and binds transparentBlackTexture2D
+    // Disabling SSR on main camera releases persistent SSR & DepthPrepass RTs while keeping scene macro intact
     camera.enableScreenSpaceReflection = false;
     engine.update();
 
-    expect(mainPipeline._ssrPass._state).toBe("disabled");
-    expect(mainPipeline._ssrPass._resources.prevColorPyramidTex).toBeNull();
-    expect(mainPipeline._ssrPass._resources.traceRawTex).toBeNull();
-    expect(mainPipeline._ssrPass._resources.hiZTex[0]).toBeNull();
+    expect(mainPipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
     expect(mainPipeline._depthPrepass.renderTarget).toBeNull();
     expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
-    // Scene-level macro remains enabled because scene.screenSpaceReflection.enabled is still true
     expect(scene.shaderData._macroCollection.isEnable(ShaderMacro.getByName("SCENE_ENABLE_SSR"))).toBe(true);
-
-    floorMat.destroy();
   });
 
   it("updates transforms for Forward-only opaque objects when DepthPrepass or DepthNormals is enabled", () => {
-    engine.sceneManager.activeScene.background.solidColor.set(0, 0, 0, 1);
+    scene.background.solidColor.set(0, 0, 0, 1);
     const forwardOnlyShader = Shader.create(`Shader "Test/ForwardOnlyOpaque" {
       SubShader "Default" {
         Pass "Forward" {
@@ -612,81 +632,97 @@ describe("BasicRenderPipeline direct SSR & SAO integration", () => {
     camera.renderTarget = null;
     rt.destroy(true);
     colorTex.destroy(true);
-    mat.destroy();
     forwardOnlyShader.destroy(true);
   });
 
-  it("computes camera_ViewInvMat and _getInverseViewMatrix from effective viewMatrix for scaled and custom cameras", () => {
-    const expectedInv = new Matrix();
-    const expectMatClose = (actual: Matrix, expected: Matrix) => {
-      for (let i = 0; i < 16; i++) {
-        expect(actual.elements[i]).toBeCloseTo(expected.elements[i], 4);
+  it("keeps DepthOnly prepass consistent with DepthNormals for alphaCutoff and double-sided built-in materials", () => {
+    camera.entity.transform.setPosition(0, 0, 6);
+    camera.entity.transform.lookAt(new Vector3(0, 0, 0));
+    camera.nearClipPlane = 2;
+    camera.farClipPlane = 10;
+
+    // Left: alphaCutoff material whose baseColor.a (0.2) < alphaCutoff (0.5) must be discarded in both modes.
+    const alphaMat = new PBRMaterial(engine);
+    alphaMat.alphaCutoff = 0.5;
+    alphaMat.baseColor = new Color(1, 1, 1, 0.2);
+    const alphaEnt = root.createChild("alphaDiscarded");
+    alphaEnt.transform.setPosition(-1.5, 0, 1);
+    const alphaMR = alphaEnt.addComponent(MeshRenderer);
+    alphaMR.mesh = PrimitiveMesh.createCuboid(engine, 1.4, 2.0, 0.2);
+    alphaMR.setMaterial(alphaMat);
+
+    // Right: back-facing plane (-90 deg X rotation, normal -Z) toggles between RenderFace.Front (culled) and Double (kept).
+    const doubleMat = new PBRMaterial(engine);
+    doubleMat.renderFace = RenderFace.Front;
+    const backPlane = root.createChild("doubleSidedBackFace");
+    backPlane.transform.setPosition(1.5, 0, 1);
+    backPlane.transform.setRotation(-90, 0, 0);
+    const backMR = backPlane.addComponent(MeshRenderer);
+    backMR.mesh = PrimitiveMesh.createPlane(engine, 1.4, 2.0);
+    backMR.setMaterial(doubleMat);
+
+    const depthReadShader = Shader.create(`Shader "Test/PipelineReadDepthR8" {
+      SubShader "Default" {
+        Pass "Forward" {
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          VertexShader = vert; FragmentShader = frag;
+          #include "ShaderLibrary/Blit/BlitVertex.glsl"
+          highp sampler2D renderer_BlitTexture;
+          void frag(Varyings v) {
+            float d = texture2D(renderer_BlitTexture, v.v_uv).r;
+            gl_FragColor = vec4(d, d, d, 1.0);
+          }
+        }
       }
+    }`);
+    const depthReadMat = new Material(engine, depthReadShader);
+    const tex = new Texture2D(engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const rt = new RenderTarget(engine, 128, 128, tex, null, 1);
+
+    const readPrepassDepth = () => {
+      engine.update();
+      const depthTex = camera.shaderData.getTexture("camera_DepthTexture") as Texture2D;
+      engine._renderContext.camera = camera;
+      Blitter.blitTexture(engine, depthTex, rt, 0, undefined, depthReadMat, 0);
+      engine._renderContext.camera = null!;
+      return {
+        left: sampleRegionAvgR(tex, 0.16, 0.35, 0.3, 0.65),
+        right: sampleRegionAvgR(tex, 0.7, 0.35, 0.84, 0.65)
+      };
     };
 
-    // 1. Non-unit entity scale must be ignored, matching Camera.viewMatrix
-    camera.entity.transform.setPosition(1, 2, 5);
-    camera.entity.transform.setRotation(10, -20, 5);
-    camera.entity.transform.setScale(2, 3, 4);
-    engine.update();
+    try {
+      // 1. DepthOnly (PrePass): alpha discarded + back-face Front culled -> both cleared at 255
+      camera.depthTextureMode = DepthTextureMode.PrePass;
+      const depthOnlyCulled = readPrepassDepth();
+      expect(depthOnlyCulled.left).toBe(255);
+      expect(depthOnlyCulled.right).toBe(255);
 
-    Matrix.invert(camera.viewMatrix, expectedInv);
-    expectMatClose(camera._getInverseViewMatrix(), expectedInv);
-    expectMatClose(camera.shaderData.getMatrix("camera_ViewInvMat")!, expectedInv);
-    // Confirm it does NOT equal entity.transform.worldMatrix (which carries scale 2,3,4)
-    expect(Math.abs(camera._getInverseViewMatrix().elements[0] - camera.entity.transform.worldMatrix.elements[0])).toBeGreaterThan(0.5);
+      // 2. Keep alphaCutoff (>= 0.5) and RenderFace.Double -> both write identical depth in PrePass & DepthNormals
+      alphaMat.baseColor = new Color(1, 1, 1, 0.8);
+      doubleMat.renderFace = RenderFace.Double;
+      const depthOnlyVisible = readPrepassDepth();
+      expect(depthOnlyVisible.left).toBeLessThan(220);
+      expect(depthOnlyVisible.right).toBeLessThan(220);
 
-    // 2. Custom viewMatrix must be inverted directly
-    const customView = new Matrix(
-      2, 0, 0, 0,
-      0, 0.5, 0, 0,
-      0, 0, 1, 0,
-      3, -4, -7, 1
-    );
-    camera.viewMatrix = customView;
-    engine.update();
+      camera.depthTextureMode = DepthTextureMode.DepthNormals;
+      const depthNormalsVisible = readPrepassDepth();
+      expect(depthNormalsVisible.left).toBeLessThan(220);
+      expect(depthNormalsVisible.right).toBeLessThan(220);
+      expect(Math.abs(depthOnlyVisible.left - depthNormalsVisible.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(depthOnlyVisible.right - depthNormalsVisible.right)).toBeLessThanOrEqual(1);
 
-    Matrix.invert(customView, expectedInv);
-    expectMatClose(camera._getInverseViewMatrix(), expectedInv);
-    expectMatClose(camera.shaderData.getMatrix("camera_ViewInvMat")!, expectedInv);
-
-    // 3. resetViewMatrix() restores unscaled entity inverse view matrix
-    camera.resetViewMatrix();
-    engine.update();
-
-    Matrix.invert(camera.viewMatrix, expectedInv);
-    expectMatClose(camera._getInverseViewMatrix(), expectedInv);
-    expectMatClose(camera.shaderData.getMatrix("camera_ViewInvMat")!, expectedInv);
-  });
-
-  it("resolves custom MSAA camera.renderTarget only once per frame when SSR renders directly into it", () => {
-    const scene = engine.sceneManager.activeScene;
-    const msaaTex = new Texture2D(engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, false, true);
-    const msaaRT = new RenderTarget(engine, 128, 128, msaaTex, TextureFormat.Depth24Stencil8, 4);
-    camera.renderTarget = msaaRT;
-    camera.enableHDR = false;
-    camera.enablePostProcess = false;
-    camera.opaqueTextureEnabled = false;
-
-    const floorMat = new PBRMaterial(engine);
-    floorMat.roughness = 0.05;
-    const floorEnt = root.createChild("msaaFloor");
-    const floorMR = floorEnt.addComponent(MeshRenderer);
-    floorMR.mesh = PrimitiveMesh.createPlane(engine, 6, 6);
-    floorMR.setMaterial(floorMat);
-
-    scene.screenSpaceReflection.enabled = true;
-    // Warm up 1 frame
-    engine.update();
-
-    const blitSpy = vi.spyOn(msaaRT, "_blitRenderTarget");
-    engine.update();
-    expect(blitSpy).toHaveBeenCalledTimes(1);
-
-    blitSpy.mockRestore();
-    camera.renderTarget = null;
-    msaaRT.destroy(true);
-    msaaTex.destroy(true);
-    floorMat.destroy();
+      // 3. Re-test discarded/culled under DepthNormals
+      alphaMat.baseColor = new Color(1, 1, 1, 0.2);
+      doubleMat.renderFace = RenderFace.Front;
+      const depthNormalsCulled = readPrepassDepth();
+      expect(depthNormalsCulled.left).toBe(255);
+      expect(depthNormalsCulled.right).toBe(255);
+    } finally {
+      rt.destroy(true);
+      tex.destroy(true);
+      depthReadMat.destroy();
+      depthReadShader.destroy(true);
+    }
   });
 });

@@ -1,7 +1,9 @@
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import type { Camera } from "../../Camera";
-import type { SSRCapabilities, SSRFrameConfig } from "./SSRConfig";
-import type { ScreenSpaceReflectionQuality } from "./ScreenSpaceReflectionQuality";
+import type { SSRFrameConfig } from "./SSRConfig";
+
+// Discard cached history after long unrendered gaps (e.g. paused/disabled camera) where the scene likely changed.
+const MAX_HISTORY_FRAME_GAP = 30;
 
 /**
  * Tracks cross-frame SSR temporal / Hi-Z / color-pyramid history validity,
@@ -9,102 +11,74 @@ import type { ScreenSpaceReflectionQuality } from "./ScreenSpaceReflectionQualit
  * @internal
  */
 export class SSRHistoryState {
-  // Temporal, Hi-Z, and color-pyramid history readiness flags
   hasTemporalHistory: boolean = false;
   hasHiZHistory: boolean = false;
   hasColorHistory: boolean = false;
-
-  // Frame parameters used to detect cuts, resizes, or quality/packing switches
-  lastFrameCount: number = -1;
-  lastTraceWidth: number = 0;
-  lastTraceHeight: number = 0;
-  lastColorWidth: number = 0;
-  lastColorHeight: number = 0;
-  lastIsOrthographic: boolean = false;
-  lastFarClip: number = 0;
-  lastQuality: ScreenSpaceReflectionQuality | null = null;
-  lastIsHDR: boolean = false;
-  lastUsesPackedDepth: boolean = false;
-  lastUsesPackedNormal: boolean = false;
-  lastUseHighVirtual: boolean = false;
-  lastIntensity: number = -1;
-  lastMaxRoughness: number = -1;
 
   /** Active write slot index (`0 | 1`) for temporal reflection ping-pong buffers. */
   temporalPingPongIndex: 0 | 1 = 0;
   /** Active write slot index (`0 | 1`) for cross-frame Hi-Z depth ping-pong buffers. */
   hiZPingPongIndex: 0 | 1 = 0;
 
-  // Previous-frame reprojection transforms
   readonly prevVPMat = new Matrix();
   readonly prevInvProjMat = new Matrix();
   readonly prevInvViewMat = new Matrix();
   /** Previous-frame view matrix Z row `(m2, m6, m10, m14)` used for fast view-space depth reprojection. */
   readonly prevViewZRow = new Vector4();
 
-  // Previous-frame color pyramid history
-  maxColorMip: number = 0;
+  private _lastFrameCount: number = -1;
+  private _lastIsOrthographic: boolean = false;
+  private _lastFarClip: number = 0;
+  private _lastIsHDR: boolean = false;
+  private _lastIntensity: number = -1;
+  private _lastMaxRoughness: number = -1;
 
   /**
-   * Check whether camera, resolution, projection, or format changes invalidate all cross-frame SSR history.
+   * Validate cross-frame history continuity and invalidate either all history or temporal reflection history only.
+   * Size, quality-tier, and format invalidations are handled by `SSRResourceManager.ensurePersistentResources`.
    */
-  isDiscontinuous(
-    camera: Camera,
-    frame: SSRFrameConfig,
-    caps: SSRCapabilities,
-    frameCount: number,
-    cutRequested: boolean
-  ): boolean {
-    return (
-      cutRequested ||
-      (this.lastFrameCount !== -1 && (frameCount < this.lastFrameCount || frameCount - this.lastFrameCount > 30)) ||
-      this.lastTraceWidth !== frame.traceWidth ||
-      this.lastTraceHeight !== frame.traceHeight ||
-      this.lastColorWidth !== frame.colorWidth ||
-      this.lastColorHeight !== frame.colorHeight ||
-      this.lastIsOrthographic !== camera.isOrthographic ||
-      (caps.usesPackedDepthRG8 && this.lastFarClip !== camera.farClipPlane) ||
-      this.lastIsHDR !== camera.enableHDR ||
-      this.lastUsesPackedDepth !== caps.usesPackedDepthRG8
-    );
-  }
+  validate(camera: Camera, frame: SSRFrameConfig, frameCount: number): void {
+    if (this._lastFrameCount === -1) {
+      return;
+    }
 
-  /**
-   * Check whether quality, virtual-reprojection, or packing changes invalidate only temporal reflection history.
-   */
-  isTemporalInvalidated(frame: SSRFrameConfig, caps: SSRCapabilities): boolean {
-    return (
-      this.lastQuality !== frame.settings.quality ||
-      this.lastUseHighVirtual !== frame.useHighVirtual ||
-      this.lastUsesPackedNormal !== caps.usesPackedNormalOct8 ||
-      this.lastIntensity !== frame.settings.intensity ||
-      this.lastMaxRoughness !== frame.settings.maxRoughness
-    );
+    const isDiscontinuous =
+      frameCount < this._lastFrameCount ||
+      frameCount - this._lastFrameCount > MAX_HISTORY_FRAME_GAP ||
+      this._lastIsOrthographic !== camera.isOrthographic ||
+      this._lastFarClip !== camera.farClipPlane ||
+      this._lastIsHDR !== frame.isHDR;
+
+    if (isDiscontinuous) {
+      this.invalidateAll();
+      return;
+    }
+
+    const { settings } = frame;
+    if (this._lastIntensity !== settings.intensity || this._lastMaxRoughness !== settings.maxRoughness) {
+      this.hasTemporalHistory = false;
+    }
   }
 
   /**
    * Commit current-frame matrices and configuration metadata after color pyramid capture.
    */
-  commitFrame(camera: Camera, frame: SSRFrameConfig, caps: SSRCapabilities, frameCount: number): void {
+  commitFrame(camera: Camera, frame: SSRFrameConfig, frameCount: number): void {
+    const { settings } = frame;
     this.prevVPMat.copyFrom(frame.currentVPMat);
-    this.prevInvProjMat.copyFrom(frame.invProjMat);
-    this.prevInvViewMat.copyFrom(frame.invViewMat);
+    if (frame.preset.useHighVirtual) {
+      // Only High/VeryHigh virtual-image temporal reprojection reads previous inverse view/projection matrices.
+      this.prevInvProjMat.copyFrom(frame.invProjMat);
+      this.prevInvViewMat.copyFrom(frame.invViewMat);
+    }
     this.prevViewZRow.copyFrom(frame.currentViewZRow);
     this.hasColorHistory = true;
-    this.lastFrameCount = frameCount;
-    this.lastTraceWidth = frame.traceWidth;
-    this.lastTraceHeight = frame.traceHeight;
-    this.lastColorWidth = frame.colorWidth;
-    this.lastColorHeight = frame.colorHeight;
-    this.lastIsOrthographic = camera.isOrthographic;
-    this.lastFarClip = camera.farClipPlane;
-    this.lastQuality = frame.settings.quality;
-    this.lastIsHDR = camera.enableHDR;
-    this.lastUsesPackedDepth = caps.usesPackedDepthRG8;
-    this.lastUsesPackedNormal = caps.usesPackedNormalOct8;
-    this.lastUseHighVirtual = frame.useHighVirtual;
-    this.lastIntensity = frame.settings.intensity;
-    this.lastMaxRoughness = frame.settings.maxRoughness;
+    this._lastFrameCount = frameCount;
+    this._lastIsOrthographic = camera.isOrthographic;
+    this._lastFarClip = camera.farClipPlane;
+    this._lastIsHDR = frame.isHDR;
+    this._lastIntensity = settings.intensity;
+    this._lastMaxRoughness = settings.maxRoughness;
   }
 
   /**
@@ -112,11 +86,10 @@ export class SSRHistoryState {
    */
   invalidateAll(): void {
     this.hasColorHistory = false;
-    this.maxColorMip = 0;
     this.hasTemporalHistory = false;
     this.hasHiZHistory = false;
     this.temporalPingPongIndex = 0;
     this.hiZPingPongIndex = 0;
-    this.lastFrameCount = -1;
+    this._lastFrameCount = -1;
   }
 }

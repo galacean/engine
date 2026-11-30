@@ -1,11 +1,15 @@
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import { DepthPrepass } from "../../RenderPipeline/DepthPrepass";
 import type { IHardwareRenderer } from "../../renderingHardwareInterface";
+import { ShaderMacro } from "../../shader";
 import { TextureFormat } from "../../texture";
 import type { ScreenSpaceReflection } from "./ScreenSpaceReflection";
-import { ScreenSpaceReflectionQuality } from "./ScreenSpaceReflectionQuality";
+import { ScreenSpaceReflectionQuality } from "../enums/ScreenSpaceReflectionQuality";
 
-/** @internal Runtime lifecycle state of the per-camera SSR state machine. */
+/**
+ * Runtime lifecycle state of the per-camera SSR state machine.
+ * @internal
+ */
 export enum SSRRuntimeState {
   Disabled = "disabled",
   Skipped = "skipped",
@@ -15,7 +19,10 @@ export enum SSRRuntimeState {
   ContextLost = "context-lost"
 }
 
-/** @internal Pass order in ScreenSpaceReflection.shader. */
+/**
+ * Pass order in ScreenSpaceReflection.shader.
+ * @internal
+ */
 export enum SSRShaderPass {
   BuildHiZMip0,
   BuildHiZMipN,
@@ -27,9 +34,13 @@ export enum SSRShaderPass {
   BilateralUpsample
 }
 
-/** @internal */
-export const SSR_MAX_HIZ_MIP = 6;
+/**
+ * Shared macro enabling RG8-packed linear eye depth encoding/decoding across Hi-Z, trace, and temporal passes.
+ * @internal
+ */
+export const SSR_PACKED_DEPTH_MACRO = ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8");
 
+const MAX_HIZ_MIP = 6;
 const MAX_COLOR_PYRAMID_MIP = 5;
 const MAX_COLOR_PYRAMID_MIP_FULL = 6;
 const MAX_NON_VERY_HIGH_LONG_EDGE = 960;
@@ -48,34 +59,6 @@ export interface SSRQualityPreset {
   readonly useLinearTrace: boolean;
   readonly maxColorMipCap: number;
   readonly capLongEdge: boolean;
-}
-
-/** GPU formats and encodings selected for this camera. @internal */
-export class SSRCapabilities {
-  depthColorFormat: TextureFormat = TextureFormat.R16_SFloat;
-  normalRoughnessFormat: TextureFormat = TextureFormat.R16G16B16A16_SFloat;
-  ssrColorFormat: TextureFormat = TextureFormat.R16G16B16A16_SFloat;
-  colorPyramidFormat: TextureFormat = TextureFormat.R11G11B10_UFloat;
-  colorPyramidSRGB: boolean = false;
-  usesPackedDepthRG8: boolean = false;
-  usesPackedNormalOct8: boolean = false;
-}
-
-/** Settings, transforms and target sizes shared by the SSR stages of one camera. @internal */
-export class SSRFrameConfig {
-  settings!: ScreenSpaceReflection;
-  readonly invProjMat = new Matrix();
-  readonly invViewMat = new Matrix();
-  readonly currentVPMat = new Matrix();
-  readonly currentViewZRow = new Vector4();
-  preset: SSRQualityPreset = QUALITY_PRESETS[ScreenSpaceReflectionQuality.Medium];
-  traceWidth: number = 0;
-  traceHeight: number = 0;
-  colorWidth: number = 0;
-  colorHeight: number = 0;
-  maxHiZMip: number = 0;
-  useHighVirtual: boolean = false;
-  isFullResColorPyramid: boolean = false;
 }
 
 const QUALITY_PRESETS: Readonly<Record<ScreenSpaceReflectionQuality, SSRQualityPreset>> = {
@@ -126,6 +109,41 @@ const QUALITY_PRESETS: Readonly<Record<ScreenSpaceReflectionQuality, SSRQualityP
 };
 
 /**
+ * GPU formats and encodings selected for this camera.
+ * @internal
+ */
+export class SSRCapabilities {
+  depthColorFormat: TextureFormat = TextureFormat.R16_SFloat;
+  normalRoughnessFormat: TextureFormat = TextureFormat.R16G16B16A16_SFloat;
+  ssrColorFormat: TextureFormat = TextureFormat.R16G16B16A16_SFloat;
+  colorPyramidFormat: TextureFormat = TextureFormat.R11G11B10_UFloat;
+  colorPyramidSRGB: boolean = false;
+  usesPackedDepthRG8: boolean = false;
+  usesPackedNormalOct8: boolean = false;
+}
+
+/**
+ * Settings, transforms and target sizes shared by the SSR stages of one camera.
+ * @internal
+ */
+export class SSRFrameConfig {
+  settings!: ScreenSpaceReflection;
+  readonly invProjMat = new Matrix();
+  readonly invViewMat = new Matrix();
+  readonly currentVPMat = new Matrix();
+  readonly currentViewZRow = new Vector4();
+  preset: SSRQualityPreset = QUALITY_PRESETS[ScreenSpaceReflectionQuality.Medium];
+  traceWidth: number = 0;
+  traceHeight: number = 0;
+  colorWidth: number = 0;
+  colorHeight: number = 0;
+  maxHiZMip: number = 0;
+  maxColorMip: number = 0;
+  isHDR: boolean = false;
+  isFullResColorPyramid: boolean = false;
+}
+
+/**
  * SSR pipeline preset resolution, hardware format capability probing, and per-frame configuration helpers.
  * @internal
  */
@@ -135,11 +153,7 @@ export class SSRConfig {
    */
   static detectCapabilities(rhi: IHardwareRenderer, isHDR: boolean, out: SSRCapabilities): void {
     out.usesPackedDepthRG8 = !rhi.supportsRenderTargetColorFormat(TextureFormat.R16_SFloat);
-    out.depthColorFormat = !out.usesPackedDepthRG8
-      ? TextureFormat.R16_SFloat
-      : rhi.supportsRenderTargetColorFormat(TextureFormat.R8G8_UNorm)
-        ? TextureFormat.R8G8_UNorm
-        : TextureFormat.R8G8B8A8_UNorm;
+    out.depthColorFormat = out.usesPackedDepthRG8 ? TextureFormat.R8G8_UNorm : TextureFormat.R16_SFloat;
 
     const normalRoughnessFormat = DepthPrepass.resolveNormalRoughnessFormat(rhi);
     const supportsRGBA16F = normalRoughnessFormat === TextureFormat.R16G16B16A16_SFloat;
@@ -147,7 +161,8 @@ export class SSRConfig {
     out.usesPackedNormalOct8 = !supportsRGBA16F;
     out.ssrColorFormat = isHDR && supportsRGBA16F ? TextureFormat.R16G16B16A16_SFloat : TextureFormat.R8G8B8A8_UNorm;
 
-    // Prefer compact linear color history when the hardware supports it.
+    // Intentionally prefer R11G11B10_UFloat even in LDR when supported: avoids sRGB conversion overhead
+    // and guarantees linear hardware mipmap filtering on non-VeryHigh tiers at the same 32 bpp.
     if (rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)) {
       out.colorPyramidFormat = TextureFormat.R11G11B10_UFloat;
       out.colorPyramidSRGB = false;
@@ -161,10 +176,11 @@ export class SSRConfig {
   }
 
   /**
-   * Populate resolved trace/color dimensions and preset reference in `frame` in place.
+   * Populate resolved trace/color dimensions, settings, and preset reference in `frame` in place.
    */
-  static applyQualityPreset(vpW: number, vpH: number, maxDrawBuffers: number, frame: SSRFrameConfig): void {
-    const preset = QUALITY_PRESETS[frame.settings.quality];
+  static applyQualityPreset(vpW: number, vpH: number, settings: ScreenSpaceReflection, frame: SSRFrameConfig): void {
+    const preset = QUALITY_PRESETS[settings.quality];
+    frame.settings = settings;
     let scale = preset.traceScale;
     let colorScale = preset.colorScale;
     if (preset.capLongEdge) {
@@ -173,12 +189,19 @@ export class SSRConfig {
       scale = Math.max(0.25, Math.min(scale, maxCappedScale));
       colorScale = Math.max(0.25, Math.min(colorScale, maxCappedScale));
     }
+    const traceWidth = Math.max(1, Math.floor(vpW * scale));
+    const traceHeight = Math.max(1, Math.floor(vpH * scale));
+    const colorWidth = Math.max(1, Math.floor(vpW * colorScale));
+    const colorHeight = Math.max(1, Math.floor(vpH * colorScale));
     frame.preset = preset;
-    frame.traceWidth = Math.max(1, Math.floor(vpW * scale));
-    frame.traceHeight = Math.max(1, Math.floor(vpH * scale));
-    frame.colorWidth = Math.max(1, Math.floor(vpW * colorScale));
-    frame.colorHeight = Math.max(1, Math.floor(vpH * colorScale));
-    frame.useHighVirtual = preset.useHighVirtual && preset.useTemporal && maxDrawBuffers >= 2;
+    frame.traceWidth = traceWidth;
+    frame.traceHeight = traceHeight;
+    frame.colorWidth = colorWidth;
+    frame.colorHeight = colorHeight;
+    frame.maxHiZMip = preset.useLinearTrace
+      ? 0
+      : Math.min(MAX_HIZ_MIP, Math.floor(Math.log2(Math.min(traceWidth, traceHeight))));
+    frame.maxColorMip = Math.min(preset.maxColorMipCap, Math.floor(Math.log2(Math.min(colorWidth, colorHeight))));
     frame.isFullResColorPyramid = colorScale >= 1.0;
   }
 }

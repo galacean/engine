@@ -12,7 +12,11 @@ import Common_Transform from "./Common/Transform.glsl";
 import Lighting_AmbientOcclusion_BilateralBlur from "./Lighting/AmbientOcclusion/BilateralBlur.glsl";
 import Lighting_AmbientOcclusion_ScalableAmbientOcclusion from "./Lighting/AmbientOcclusion/ScalableAmbientOcclusion.glsl";
 import Lighting_Light from "./Lighting/Light.glsl";
-import Lighting_ScreenSpaceReflection_BuildHiZMip0 from "./Lighting/ScreenSpaceReflection/BuildHiZMip0.glsl";
+import Lighting_ScreenSpaceReflection_SSRBilateralUpsample from "./Lighting/ScreenSpaceReflection/SSRBilateralUpsample.glsl";
+import Lighting_ScreenSpaceReflection_SSRColorPyramid from "./Lighting/ScreenSpaceReflection/SSRColorPyramid.glsl";
+import Lighting_ScreenSpaceReflection_SSRHiZPyramid from "./Lighting/ScreenSpaceReflection/SSRHiZPyramid.glsl";
+import Lighting_ScreenSpaceReflection_SSRTemporalResolve from "./Lighting/ScreenSpaceReflection/SSRTemporalResolve.glsl";
+import Lighting_ScreenSpaceReflection_SSRTrace from "./Lighting/ScreenSpaceReflection/SSRTrace.glsl";
 import Lighting_ScreenSpaceReflection_ScreenSpaceReflectionCommon from "./Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl";
 import Noise_NoiseCommon from "./Noise/NoiseCommon.glsl";
 import Noise_NoiseSimplexGrad from "./Noise/NoiseSimplexGrad.glsl";
@@ -24,6 +28,7 @@ import PBR_LightIndirectFunctions from "./PBR/LightIndirectFunctions.glsl";
 import PBR_LightIndirectPBR from "./PBR/LightIndirectPBR.glsl";
 import PBR_ReflectionLobe from "./PBR/ReflectionLobe.glsl";
 import PBR_Refraction from "./PBR/Refraction.glsl";
+import PBR_Roughness from "./PBR/Roughness.glsl";
 import PBR_VaryingsPBR from "./PBR/VaryingsPBR.glsl";
 import PBR_VertexPBR from "./PBR/VertexPBR.glsl";
 import Particle_Billboard_HorizontalBillboard from "./Particle/Billboard/HorizontalBillboard.glsl";
@@ -77,7 +82,11 @@ export const shaderLibrary: IShaderSource[] = [
   { source: Lighting_AmbientOcclusion_BilateralBlur, path: "ShaderLibrary/Lighting/AmbientOcclusion/BilateralBlur.glsl" },
   { source: Lighting_AmbientOcclusion_ScalableAmbientOcclusion, path: "ShaderLibrary/Lighting/AmbientOcclusion/ScalableAmbientOcclusion.glsl" },
   { source: Lighting_Light, path: "ShaderLibrary/Lighting/Light.glsl" },
-  { source: Lighting_ScreenSpaceReflection_BuildHiZMip0, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/BuildHiZMip0.glsl" },
+  { source: Lighting_ScreenSpaceReflection_SSRBilateralUpsample, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRBilateralUpsample.glsl" },
+  { source: Lighting_ScreenSpaceReflection_SSRColorPyramid, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRColorPyramid.glsl" },
+  { source: Lighting_ScreenSpaceReflection_SSRHiZPyramid, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRHiZPyramid.glsl" },
+  { source: Lighting_ScreenSpaceReflection_SSRTemporalResolve, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRTemporalResolve.glsl" },
+  { source: Lighting_ScreenSpaceReflection_SSRTrace, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRTrace.glsl" },
   { source: Lighting_ScreenSpaceReflection_ScreenSpaceReflectionCommon, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl" },
   { source: Noise_NoiseCommon, path: "ShaderLibrary/Noise/NoiseCommon.glsl" },
   { source: Noise_NoiseSimplexGrad, path: "ShaderLibrary/Noise/NoiseSimplexGrad.glsl" },
@@ -89,6 +98,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: PBR_LightIndirectPBR, path: "ShaderLibrary/PBR/LightIndirectPBR.glsl" },
   { source: PBR_ReflectionLobe, path: "ShaderLibrary/PBR/ReflectionLobe.glsl" },
   { source: PBR_Refraction, path: "ShaderLibrary/PBR/Refraction.glsl" },
+  { source: PBR_Roughness, path: "ShaderLibrary/PBR/Roughness.glsl" },
   { source: PBR_VaryingsPBR, path: "ShaderLibrary/PBR/VaryingsPBR.glsl" },
   { source: PBR_VertexPBR, path: "ShaderLibrary/PBR/VertexPBR.glsl" },
   { source: Particle_Billboard_HorizontalBillboard, path: "ShaderLibrary/Particle/Billboard/HorizontalBillboard.glsl" },

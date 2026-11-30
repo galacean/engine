@@ -1,3 +1,6 @@
+/**
+ * Pipeline stage.
+ */
 export enum PipelineStage {
   /** DepthOnly stage. */
   DepthOnly = "DepthOnly",
