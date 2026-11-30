@@ -14,8 +14,8 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     return MathUtil.clamp(angle, -max, max);
   }
 
-  private _anchor: Vector3;
-  private _connectedAnchor: Vector3;
+  private _anchor = Vector3._zero;
+  private _connectedAnchor = Vector3._zero;
   private readonly _axisRotationQuaternion = new Quaternion();
   private readonly _connectedAxisRotationQuaternion = new Quaternion();
 

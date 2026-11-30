@@ -349,13 +349,16 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   protected _syncNative(): void {
     const nativeJoint = this._nativeJoint!;
-    this._syncAnchor(nativeJoint, this._bodyInfo, true);
+    const body = this._bodyInfo;
+    const connected = this._connectedBodyInfo;
+    body.actualAnchor.set(0, 0, 0);
+    this._syncAnchor(nativeJoint, body);
     this._syncConnectedFrame(nativeJoint);
-    nativeJoint.setConnectedMassScale(this._connectedBodyInfo.massScale);
-    nativeJoint.setConnectedInertiaScale(this._connectedBodyInfo.inertiaScale);
-    nativeJoint.setMassScale(this._bodyInfo.massScale);
-    nativeJoint.setInertiaScale(this._bodyInfo.inertiaScale);
-    nativeJoint.setBreakForce(this._force, this._torque);
+    if (connected.massScale !== 1) nativeJoint.setConnectedMassScale(connected.massScale);
+    if (connected.inertiaScale !== 1) nativeJoint.setConnectedInertiaScale(connected.inertiaScale);
+    if (body.massScale !== 1) nativeJoint.setMassScale(body.massScale);
+    if (body.inertiaScale !== 1) nativeJoint.setInertiaScale(body.inertiaScale);
+    if (this._force !== Infinity || this._torque !== Infinity) nativeJoint.setBreakForce(this._force, this._torque);
   }
 
   protected _wakeBodies(onlyIfSleeping = false): void {

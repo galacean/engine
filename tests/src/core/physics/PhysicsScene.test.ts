@@ -436,14 +436,15 @@ describe("Physics Test", () => {
       }
     });
 
-    it("stops contact events at the native callback boundary", () => {
+    it("stops collecting native contact events when the last consumer is disabled", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const physicsScene = scene.physics;
       const root = scene.createRootEntity("contact-boundary");
       const entity1 = root.createChild("dynamic-1");
       const entity2 = root.createChild("dynamic-2");
       const script = entity1.addComponent(CollisionConsumerScript);
-      const bufferContactEvent = vi.spyOn((physicsScene as any)._nativePhysicsScene, "_bufferContactEvent");
+      const nativeEvents = (physicsScene as any)._nativePhysicsScene._pxSceneEvents;
+      const readEvents = vi.spyOn(nativeEvents, "read");
       const gravity = physicsScene.gravity.clone();
 
       try {
@@ -451,23 +452,25 @@ describe("Physics Test", () => {
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(bufferContactEvent).toHaveBeenCalled();
+        expect(readEvents.mock.results.some((result) => result.value > 0)).toBe(true);
 
+        readEvents.mockClear();
         script.enabled = false;
-        const enabledCallCount = bufferContactEvent.mock.calls.length;
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(bufferContactEvent).toHaveBeenCalledTimes(enabledCallCount);
+        expect(readEvents).toHaveBeenCalled();
+        expect(readEvents.mock.results.every((result) => result.value === 0)).toBe(true);
 
+        readEvents.mockClear();
         script.enabled = true;
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(bufferContactEvent.mock.calls.length).toBeGreaterThan(enabledCallCount);
+        expect(readEvents.mock.results.some((result) => result.value > 0)).toBe(true);
       } finally {
         physicsScene.gravity = gravity;
-        bufferContactEvent.mockRestore();
+        readEvents.mockRestore();
         root.destroy();
       }
     });

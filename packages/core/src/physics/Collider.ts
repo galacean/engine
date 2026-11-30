@@ -238,19 +238,10 @@ export class Collider extends Component {
    */
   _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
     // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
-    if (!this._nativeActor || this._attachedBody?._index === -1) {
-      return -1;
-    }
-
-    const res = this._native!.pointDistance(point);
-    const distance = res.w;
-    if (distance < 0) {
-      return -1;
-    }
-    if (outClosestPoint) {
-      distance > 0 ? outClosestPoint.set(res.x, res.y, res.z) : outClosestPoint.copyFrom(point);
-    }
-    return Math.sqrt(distance);
+    if (!this._nativeActor || this._attachedBody?._index === -1) return -1;
+    const distance = this._native!.pointDistance(point, outClosestPoint);
+    if (distance === 0) outClosestPoint?.copyFrom(point);
+    return distance > 0 ? Math.sqrt(distance) : distance;
   }
 
   /**

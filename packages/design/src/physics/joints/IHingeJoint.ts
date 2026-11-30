@@ -3,6 +3,7 @@ import { IJoint } from "./IJoint";
 
 /**
  * A joint that allows rotation around one axis.
+ * @remarks The initial axis is local +X, and the drive and limits are disabled.
  */
 export interface IHingeJoint extends IJoint {
   /**

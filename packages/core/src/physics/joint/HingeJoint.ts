@@ -172,9 +172,9 @@ export class HingeJoint extends Joint {
   protected override _syncNative(): void {
     super._syncNative();
     const nativeJoint = this._nativeJoint!;
-    nativeJoint.setAxis(this._axis);
-    this._bindMotor(nativeJoint);
-    this._bindLimits(nativeJoint);
+    if (this._axis !== HingeJoint._defaultAxis) nativeJoint.setAxis(this._axis);
+    if (this._jointMotor) this._bindMotor(nativeJoint);
+    if (this._limits) this._bindLimits(nativeJoint);
   }
 
   // Runtime Prefab calls use this method name.

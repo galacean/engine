@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, Vector4 } from "@galacean/engine";
+import { Quaternion, Vector3 } from "@galacean/engine";
 import { IPhysicsShape } from "@galacean/engine-design";
 import { PhysXPhysics } from "../PhysXPhysics";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
@@ -10,7 +10,6 @@ export abstract class PhysXShape implements IPhysicsShape {
   /** @internal */
   static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
 
-  private static _tempVector4 = new Vector4();
   private static readonly _pose = {
     translation: new Vector3(),
     rotation: new Quaternion()
@@ -22,6 +21,7 @@ export abstract class PhysXShape implements IPhysicsShape {
   _id: number;
 
   protected _pxGeometry: any;
+  private _physX: any;
 
   /**
    * {@inheritDoc IPhysicsShape.setLocalPose }
@@ -63,12 +63,14 @@ export abstract class PhysXShape implements IPhysicsShape {
   /**
    * {@inheritDoc IPhysicsShape.pointDistance }
    */
-  pointDistance(point: Vector3): Vector4 {
-    const info = this._pxGeometry.pointDistance(this._pxShape.getGlobalPose(), point);
-    const closestPoint = info.closestPoint;
-    const res = PhysXShape._tempVector4;
-    res.set(closestPoint.x, closestPoint.y, closestPoint.z, info.distance);
-    return res;
+  pointDistance(point: Vector3, out?: Vector3): number {
+    const address = this._pxShape.pointDistance(point);
+    if (!address) return -1;
+    const heap: Float32Array = this._physX.HEAPF32;
+    const offset = address >>> 2;
+    const distance = heap[offset + 3];
+    if (distance > 0 && out) out.set(heap[offset], heap[offset + 1], heap[offset + 2]);
+    return distance;
   }
 
   /**
@@ -100,6 +102,7 @@ export abstract class PhysXShape implements IPhysicsShape {
       true,
       physXPhysics._shapeFlags
     );
+    this._physX = physXPhysics._physX;
     this._id = id;
     this._pxShape = shape;
     shape.setUUID(id);

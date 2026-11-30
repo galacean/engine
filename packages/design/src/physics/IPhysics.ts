@@ -23,6 +23,10 @@ export interface IPhysics {
 
   /**
    * Create a dynamic rigid actor.
+   * @remarks Fresh actors enter a scene awake. They start dynamic with CCD and constraints disabled, gravity enabled,
+   * zero velocities and linear damping, angular damping of 0.05, unit mass and inertia, and an identity mass frame.
+   * The speed limits are 1e16 linear and 100 angular, the sleep threshold is 0.005, and solver iterations are (4, 1).
+   * The caller sets the initial depenetration limit.
    * @param position - The global position
    * @param rotation - The global rotation
    */

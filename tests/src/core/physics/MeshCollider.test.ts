@@ -493,7 +493,9 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
         mesh
       );
       try {
-        expect(shape?.pointDistance(new Vector3(2, 0, 0)).w).toBeCloseTo(1);
+        const closest = new Vector3();
+        expect(shape?.pointDistance(new Vector3(3, 0, 0), closest)).toBeCloseTo(4);
+        expect(closest.x).toBeCloseTo(1);
         expect(otherCook).toHaveBeenCalledOnce();
         expect(cook).toHaveBeenCalledOnce();
       } finally {

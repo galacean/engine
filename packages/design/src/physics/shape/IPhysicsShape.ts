@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, Vector4 } from "@galacean/engine-math";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { IPhysicsMaterial } from "../IPhysicsMaterial";
 
 /**
@@ -41,10 +41,11 @@ export interface IPhysicsShape {
   /**
    * Query the closest point on the shape.
    * @param point - The point in world space
-   * @returns A borrowed vector whose `w` is the squared distance, zero for an interior or surface point, or -1 when unavailable.
-   * For a positive distance, `x`, `y`, and `z` give the closest point in world space. Copy the result before retaining it.
+   * @param out - Receives the world-space closest point for a positive distance only
+   * @returns The squared distance, zero inside or on the surface, or -1 when unavailable
    */
-  pointDistance(point: Vector3): Vector4;
+  pointDistance(point: Vector3, out?: Vector3): number;
+
   /**
    * Release the native physics shape.
    */

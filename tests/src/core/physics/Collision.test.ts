@@ -17,6 +17,7 @@ import { describe, beforeAll, afterAll, beforeEach, expect, it } from "vitest";
 describe("Collision", function () {
   let rootEntity: Entity;
   let engine: Engine;
+  let backend: ReturnType<typeof createPhysics>;
 
   function addBox(cubeSize: Vector3, type: typeof Rigidbody | null, pos: Vector3) {
     const boxEntity = rootEntity.createChild("BoxEntity");
@@ -39,7 +40,8 @@ describe("Collision", function () {
   }
 
   beforeAll(async function () {
-    engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: createPhysics() });
+    backend = createPhysics();
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: backend });
 
     rootEntity = engine.sceneManager.activeScene.createRootEntity("root");
   });
@@ -55,7 +57,7 @@ describe("Collision", function () {
   });
 
   it.each([false, true])(
-    "keeps borrowed contacts intact while another scene advances (contacts: %s)",
+    "keeps borrowed contacts intact across other scenes and heap growth (contacts: %s)",
     (hasContacts) => {
       const outerScene = engine.sceneManager.activeScene;
       const innerScene = new Scene(engine);
@@ -94,6 +96,14 @@ describe("Collision", function () {
             }));
 
             innerScene.physics._update(innerScene.physics.fixedTimeStep);
+            if (hasContacts) {
+              const wasm = backend._physX;
+              const buffer = wasm.HEAPF32.buffer;
+              const allocation = wasm._malloc(buffer.byteLength);
+              if (allocation) wasm._free(allocation);
+              expect(allocation).toBeGreaterThan(0);
+              expect(wasm.HEAPF32.buffer === buffer).toBe(false);
+            }
             expect(count).toBeGreaterThan(0);
             expect(collision.contactCount).toBe(count);
             expect(collision.collider).toBe(staticBox);

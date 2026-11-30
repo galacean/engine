@@ -3,6 +3,8 @@ import { IPhysicsActor } from "../IPhysicsActor";
 
 /**
  * Common configuration for native joints.
+ * @remarks New joints have identity local frames, unit inverse mass and inertia scales,
+ * and unlimited break force and torque.
  */
 export interface IJoint {
   /**

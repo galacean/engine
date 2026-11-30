@@ -73,8 +73,9 @@ export class PhysicsScene {
   }
 
   private static _firstTriggerStayScript(scripts: DisorderedArray<Script>): number {
-    const elements = scripts._elements;
     const count = scripts.length;
+    if (count === 0) return 0;
+    const elements = scripts._elements;
     let first = 0;
     while (first < count && elements[first]?.onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
     return first;
@@ -99,8 +100,8 @@ export class PhysicsScene {
       ) {
         return i;
       }
-      event._receiver0 = current0;
-      event._receiver1 = current1;
+      if (event._receiver0 !== current0) event._receiver0 = current0;
+      if (event._receiver1 !== current1) event._receiver1 = current1;
     }
     return events.length;
   }
@@ -180,7 +181,10 @@ export class PhysicsScene {
     }
   }
 
-  private static _collectColliders(ids: PhysicsQueryResult | undefined, out?: Collider[]): Collider[] {
+  private static _collectColliders(
+    ids: PhysicsQueryResult<ArrayLike<number>> | undefined,
+    out?: Collider[]
+  ): Collider[] {
     const result = out ?? [];
     if (ids) {
       const { values, offset, length } = ids;
@@ -246,19 +250,19 @@ export class PhysicsScene {
   }
 
   private static _writeHitResult(
-    hits: ArrayLike<number>,
+    hits: Readonly<Float64Array>,
     offset: number,
-    outHitResult: HitResult,
-    collider = Engine._physicalObjectsMap[hits[offset]]
+    collider: Collider,
+    outHitResult: HitResult
   ): void {
-    const distance = hits[offset + 1];
     // A caller's output vector can trigger another query when written.
-    const px = hits[offset + 2];
-    const py = hits[offset + 3];
-    const pz = hits[offset + 4];
-    const nx = hits[offset + 5];
-    const ny = hits[offset + 6];
-    const nz = hits[offset + 7];
+    const distance = hits[offset];
+    const px = hits[offset + 1];
+    const py = hits[offset + 2];
+    const pz = hits[offset + 3];
+    const nx = hits[offset + 4];
+    const ny = hits[offset + 5];
+    const nz = hits[offset + 6];
     outHitResult.entity = collider.entity;
     outHitResult.collider = collider;
     outHitResult.distance = distance;
@@ -268,7 +272,10 @@ export class PhysicsScene {
 
   private static _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
     if (hits) {
-      if (outHitResult) PhysicsScene._writeHitResult(hits.values, hits.offset, outHitResult);
+      if (outHitResult) {
+        const { values, offset } = hits;
+        PhysicsScene._writeHitResult(values, offset + 1, Engine._physicalObjectsMap[values[offset]], outHitResult);
+      }
       return true;
     }
     if (outHitResult) PhysicsScene._clearHitResult(outHitResult);
@@ -473,28 +480,39 @@ export class PhysicsScene {
     const normalizedDirection = distance > 0 ? this._syncCastDirection(ray.direction) : null;
     if (normalizedDirection) {
       const hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
-      const count = hits?.length ?? 0;
-      if (count > 9) {
-        // Writing an output vector can run another query or destroy a collider.
-        const snapshots = (this._raycastSnapshots ??= []);
-        const snapshot = snapshots.pop() ?? { values: new Float64Array(count), colliders: [] };
-        if (snapshot.values.length < count) {
-          snapshot.values = new Float64Array(Math.max(count, snapshot.values.length * 2));
-        }
-        const { values, colliders } = snapshot;
-        const { values: heap, offset } = hits!;
-        for (let i = 0; i < count; i++) values[i] = heap[offset + i];
+      if (hits) {
+        const { values: heap, offset, length } = hits;
         const objects = Engine._physicalObjectsMap;
-        for (let i = 0, j = 0; i < count; i += 9, j++) colliders[j] = objects[values[i]];
-        for (let i = 0; i < count; i += 9) {
-          const hit = (outHitResults[hitCount] ||= pool.pop() ?? new HitResult());
-          PhysicsScene._writeHitResult(values, i, hit, colliders[hitCount++]);
+        hitCount = length / 9;
+        if (hitCount === 1) {
+          const hit = (outHitResults[0] ||= pool.pop() ?? new HitResult());
+          PhysicsScene._writeHitResult(heap, offset + 1, objects[heap[offset]], hit);
+        } else {
+          // Writing an output vector can run another query or destroy a collider.
+          const snapshots = (this._raycastSnapshots ??= []);
+          const size = hitCount * 7;
+          const snapshot = snapshots.pop() ?? { values: new Float64Array(size), colliders: [] };
+          if (snapshot.values.length < size) {
+            snapshot.values = new Float64Array(Math.max(size, snapshot.values.length * 2));
+          }
+          const { values, colliders } = snapshot;
+          for (let i = 0, src = offset, dst = 0; i < hitCount; i++, src += 9, dst += 7) {
+            colliders[i] = objects[heap[src]];
+            values[dst] = heap[src + 1];
+            values[dst + 1] = heap[src + 2];
+            values[dst + 2] = heap[src + 3];
+            values[dst + 3] = heap[src + 4];
+            values[dst + 4] = heap[src + 5];
+            values[dst + 5] = heap[src + 6];
+            values[dst + 6] = heap[src + 7];
+          }
+          for (let i = 0, dst = 0; i < hitCount; i++, dst += 7) {
+            const hit = (outHitResults[i] ||= pool.pop() ?? new HitResult());
+            PhysicsScene._writeHitResult(values, dst, colliders[i], hit);
+          }
+          colliders.length = 0;
+          snapshots.push(snapshot);
         }
-        colliders.length = 0;
-        snapshots.push(snapshot);
-      } else if (hits) {
-        const hit = (outHitResults[hitCount++] ||= pool.pop() ?? new HitResult());
-        PhysicsScene._writeHitResult(hits.values, hits.offset, hit);
       }
     }
     const length = outHitResults.length;
@@ -778,7 +796,7 @@ export class PhysicsScene {
     layerMask: Layer = Layer.Everything,
     colliders?: Collider[]
   ): Collider[] {
-    let ids: PhysicsQueryResult | undefined;
+    let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsScene._isValidBoxExtents(halfExtents)) {
       this._syncColliders(false);
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
@@ -800,7 +818,7 @@ export class PhysicsScene {
     layerMask: Layer = Layer.Everything,
     colliders?: Collider[]
   ): Collider[] {
-    let ids: PhysicsQueryResult | undefined;
+    let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidPositiveFloat32(radius)) {
       this._syncColliders(false);
       ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
@@ -827,7 +845,7 @@ export class PhysicsScene {
     colliders?: Collider[]
   ): Collider[] {
     const halfCylinderHeight = PhysicsScene._capsuleHalfHeight(radius, height);
-    let ids: PhysicsQueryResult | undefined;
+    let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (!Number.isNaN(halfCylinderHeight)) {
       this._syncColliders(false);
       ids = PhysicsUtils.isValidPositiveFloat32(halfCylinderHeight)

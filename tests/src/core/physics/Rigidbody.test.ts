@@ -1385,6 +1385,51 @@ describe("Rigidbody", function () {
     expect(formatValue(box.transform.position.x)).eq(1);
   });
 
+  it("clones simulated velocities that have not been read", () => {
+    const source = rootEntity.createChild();
+    source.addComponent(BoxCollider);
+    const body = source.addComponent(Rigidbody);
+    body.useGravity = false;
+    body.applyForce(new Vector3(2, 0, 0), ForceMode.Impulse);
+    body.applyTorque(new Vector3(0, 0, 1), ForceMode.Impulse);
+    const physics = engine.sceneManager.activeScene.physics;
+    physics._update(physics.fixedTimeStep);
+
+    const clone = source.clone();
+    try {
+      const clonedBody = clone.getComponent(Rigidbody)!;
+      expect(clonedBody.linearVelocity.x).toBeCloseTo(2, 5);
+      expect(clonedBody.angularVelocity.z).toBeGreaterThan(1);
+      expect(Vector3.equals(clonedBody.linearVelocity, body.linearVelocity)).toBe(true);
+      expect(Vector3.equals(clonedBody.angularVelocity, body.angularVelocity)).toBe(true);
+    } finally {
+      clone.destroy();
+    }
+  });
+
+  it.each([true, false])(
+    "keeps untouched manual mass defaults after clone and activation (manual COM: %s)",
+    (manualCenter) => {
+      const entity = new Entity(engine);
+      const box = entity.addComponent(BoxCollider);
+      box.center.set(3, 0, 0);
+      const body = entity.addComponent(Rigidbody);
+      if (manualCenter) body.automaticCenterOfMass = false;
+      else body.automaticInertiaTensor = false;
+
+      const clone = entity.clone();
+      entity.destroy();
+      rootEntity.addChild(clone);
+      const clonedBody = clone.getComponent(Rigidbody)!;
+      const center = clonedBody.getWorldCenterOfMass(new Vector3());
+
+      expect(clonedBody.automaticCenterOfMass).toBe(!manualCenter);
+      expect(clonedBody.automaticInertiaTensor).toBe(manualCenter);
+      expect(center.x).toBeCloseTo(manualCenter ? 0 : 3, 5);
+      if (!manualCenter) expect(Vector3.equals(clonedBody.inertiaTensor, new Vector3(1, 1, 1))).toBe(true);
+    }
+  );
+
   it("stores velocities before scene entry and clones the current simulated velocities independently", () => {
     const source = new Entity(engine, "velocity source");
     source.addComponent(BoxCollider);

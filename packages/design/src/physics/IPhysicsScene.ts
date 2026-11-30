@@ -185,7 +185,7 @@ export interface IPhysicsScene {
     orientation: Quaternion,
     halfExtents: Vector3,
     layerMask: number
-  ): PhysicsQueryResult | undefined;
+  ): PhysicsQueryResult<ArrayLike<number>> | undefined;
 
   /**
    * Finds query shapes overlapping a sphere, in unspecified order.
@@ -194,7 +194,11 @@ export interface IPhysicsScene {
    * @param layerMask - The collision layers to include
    * @returns Borrowed shape IDs, or undefined when none overlap.
    */
-  overlapSphereAll(center: Vector3, radius: number, layerMask: number): PhysicsQueryResult | undefined;
+  overlapSphereAll(
+    center: Vector3,
+    radius: number,
+    layerMask: number
+  ): PhysicsQueryResult<ArrayLike<number>> | undefined;
 
   /**
    * Finds query shapes overlapping a capsule, in unspecified order.
@@ -211,7 +215,7 @@ export interface IPhysicsScene {
     halfHeight: number,
     orientation: Quaternion,
     layerMask: number
-  ): PhysicsQueryResult | undefined;
+  ): PhysicsQueryResult<ArrayLike<number>> | undefined;
 
   /**
    * Release retired events and trim internal object pools during a GC cycle.
@@ -232,9 +236,9 @@ export interface IPhysicsScene {
 }
 
 /** @internal A borrowed range of numeric query results, valid until the next physics operation. */
-export interface PhysicsQueryResult {
+export interface PhysicsQueryResult<T extends ArrayLike<number> = Readonly<Float64Array>> {
   /** The current backing memory, including any WASM growth. */
-  readonly values: ArrayLike<number>;
+  readonly values: T;
   /** The index of the first value. */
   readonly offset: number;
   /** The number of values in the range. */
