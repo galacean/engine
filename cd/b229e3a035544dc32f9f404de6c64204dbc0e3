@@ -1,0 +1,52 @@
+packages/physics-physx/src/PhysXActor.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 49
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 262-271,281-290,306-324,338-350,366-383,396-410,418-421,434-447
+packages/core/src/physics/Rigidbody.ts
+  s_3754ebc6b108f2::t_bc33f75a51482f 81,83,977-984
+packages/physics-physx/src/PhysXDynamicActor.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 15-23,52,67,205,212-218,225,232-242
+packages/physics-physx/src/PhysXStaticActor.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 12-20
+packages/core/src/physics/CharacterController.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 150
+packages/physics-physx/src/PhysXCharacterController.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 113-118
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 13,64,82-87
+tests/src/core/physics/PhysicsScene.test.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 1265
+packages/core/src/physics/PhysicsScene.ts
+  s_3754ebc6b108f2::t_bc33f75a51482f 896,898-901,903-904
+  s_3754ebc6b108f2::t_0ac6f69d38dfba 902
+  s_3754ebc6b108f2::t_11cb65a6931cb6 310,511-513
+packages/design/src/physics/ICharacterController.ts
+  s_3754ebc6b108f2::t_658974ef8a388b 41,44
+tests/src/core/physics/Rigidbody.test.ts
+  s_3754ebc6b108f2::t_3354cc3b92031c 2705-2726,2728-2730
+  s_3754ebc6b108f2::t_0c7773c7d9a584 2727
+packages/physics-physx/libs/physx.release.js
+  s_3754ebc6b108f2::t_0e9cd6aca5be2c 1
+packages/physics-physx/libs/physx.release.mjs
+  s_3754ebc6b108f2::t_57caf89af7906c 1
+packages/physics-physx/libs/physx.release.simd.js
+  s_3754ebc6b108f2::t_fcb020225413b7 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_3754ebc6b108f2::t_a58e675cdb1203 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cdb229e3a035544dc32f9f404de6c64204dbc0e3",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
