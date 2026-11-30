@@ -110,8 +110,12 @@ export class PhysXCharacterController implements ICharacterController {
   /**
    * {@inheritDoc ICharacterController.move }
    */
-  move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
-    return this._pxController.move(disp, minDist, elapsedTime, false);
+  move(disp: Vector3, minDist: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag {
+    const offset = this._pxController.move(disp.x, disp.y, disp.z, minDist, elapsedTime) >>> 3;
+    const heap: Float64Array = this._physX.HEAPF64;
+    const flags = heap[offset];
+    outPosition.set(heap[offset + 1], heap[offset + 2], heap[offset + 3]);
+    return flags;
   }
 
   /**
@@ -124,13 +128,6 @@ export class PhysXCharacterController implements ICharacterController {
     const actor = controller.getActor();
     actor.setGlobalPose(actor.getKinematicTarget(), true);
     actor.delete();
-  }
-
-  /**
-   * {@inheritDoc ICharacterController.getPosition }
-   */
-  getPosition(position: Vector3): void {
-    position.copyFrom(this._pxController.getPosition());
   }
 
   /**

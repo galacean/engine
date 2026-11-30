@@ -38,21 +38,16 @@ export interface ICharacterController {
    * @param disp - World-space displacement
    * @param minDist - The remaining distance threshold for stopping the move
    * @param elapsedTime - Time in seconds since the last call
+   * @param outPosition - Receives the updated world-space capsule center
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if clear
    */
-  move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag;
+  move(disp: Vector3, minDist: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag;
 
   /**
    * Place the capsule center at a world-space position.
    * @param position - The capsule center
    */
   setPosition(position: Vector3): void;
-
-  /**
-   * Write the world-space capsule center.
-   * @param position - Receives the capsule center
-   */
-  getPosition(position: Vector3): void;
 
   /**
    * Set the non-walkable mode.

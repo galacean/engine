@@ -7,11 +7,6 @@ import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
  * PhysX rigid actor with a set of attached shapes.
  */
 export abstract class PhysXActor implements IPhysicsActor {
-  private static _tempTransform: {
-    translation: Vector3;
-    rotation: Quaternion;
-  } = { translation: new Vector3(), rotation: new Quaternion() };
-
   /** @internal  */
   _scene: PhysXPhysicsScene | null = null;
   /** @internal */
@@ -51,7 +46,7 @@ export abstract class PhysXActor implements IPhysicsActor {
    * {@inheritDoc IPhysicsActor.setWorldTransform }
    */
   setWorldTransform(position: Vector3, rotation: Quaternion): void {
-    this._pxActor.setGlobalPose(this._transform(position, rotation), true);
+    this._pxActor.setWorldPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
   }
 
   /**
@@ -68,14 +63,5 @@ export abstract class PhysXActor implements IPhysicsActor {
    */
   destroy(): void {
     this._pxActor.release();
-  }
-
-  protected _transform(pos: Vector3, rot: Quaternion): { translation: Vector3; rotation: Quaternion } {
-    const transform = PhysXActor._tempTransform;
-    // Keep entity-owned vectors out of the shared pose to avoid retaining their change callbacks.
-    transform.translation.copyFrom(pos);
-    transform.rotation.set(0, 0, 0, 1);
-    Quaternion.normalize(rot, transform.rotation);
-    return transform;
   }
 }

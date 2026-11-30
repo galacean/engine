@@ -78,8 +78,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /** @internal Index in the physics scene's enabled bodies. */
   @ignoreClone
   _index = -1;
+  /** @internal Whether the published pose can be reused once simulation settles. */
   @ignoreClone
-  private _poseSynced = false;
+  _poseSynced = false;
   @ignoreClone
   private _registeredScene: Scene | null = null;
   @ignoreClone
@@ -973,11 +974,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @internal
    * Write the simulated pose back to the Entity.
    */
-  _writeBack(position: Vector3, rotation: Quaternion, poses: Float32Array, offset: number): void {
-    const dirty = this._dirtyIndex !== -1;
-    const sleeping = poses[offset + 7] !== 0;
-    if (!dirty && this._poseSynced && (this._isKinematic || sleeping)) return;
-
+  _writeBack(
+    position: Vector3,
+    rotation: Quaternion,
+    poses: Float32Array,
+    offset: number,
+    dirty: boolean,
+    sleeping: boolean
+  ): void {
     position.set(poses[offset], poses[offset + 1], poses[offset + 2]);
     rotation.set(poses[offset + 3], poses[offset + 4], poses[offset + 5], poses[offset + 6]);
     if (dirty) {

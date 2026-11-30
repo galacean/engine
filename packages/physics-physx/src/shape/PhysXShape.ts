@@ -10,10 +10,7 @@ export abstract class PhysXShape implements IPhysicsShape {
   /** @internal */
   static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
 
-  private static readonly _pose = {
-    translation: new Vector3(),
-    rotation: new Quaternion()
-  };
+  private static readonly _tempRotation = new Quaternion();
 
   /** @internal */
   _pxShape: any;
@@ -64,7 +61,7 @@ export abstract class PhysXShape implements IPhysicsShape {
    * {@inheritDoc IPhysicsShape.pointDistance }
    */
   pointDistance(point: Vector3, out?: Vector3): number {
-    const address = this._pxShape.pointDistance(point);
+    const address = this._pxShape.pointDistance(point.x, point.y, point.z);
     if (!address) return -1;
     const heap: Float32Array = this._physX.HEAPF32;
     const offset = address >>> 2;
@@ -82,12 +79,12 @@ export abstract class PhysXShape implements IPhysicsShape {
   }
 
   protected _setLocalPose(position: Vector3, rotation: Quaternion, axis?: Quaternion | null): void {
-    const pose = PhysXShape._pose;
-    const nativeRotation = pose.rotation;
-    pose.translation.copyFrom(position);
-    axis ? Quaternion.multiply(rotation, axis, nativeRotation) : nativeRotation.copyFrom(rotation);
-    nativeRotation.normalize();
-    this._pxShape.setLocalPose(pose);
+    if (axis) {
+      const composed = PhysXShape._tempRotation;
+      Quaternion.multiply(rotation, axis, composed);
+      rotation = composed;
+    }
+    this._pxShape.setLocalPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
   }
 
   protected _initialize(

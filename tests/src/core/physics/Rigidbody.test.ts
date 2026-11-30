@@ -2702,6 +2702,32 @@ describe("Rigidbody", function () {
     expect(child.transform.worldPosition.x).toBeCloseTo(0, 4);
   });
 
+  it("uses the current sleeping pose after the body mass frame changes", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const parent = rootEntity.createChild("kinematic-parent");
+    const driver = parent.addComponent(Rigidbody);
+    driver.isKinematic = true;
+    const child = parent.createChild("sleeping-child");
+    child.transform.position.x = 9;
+    child.addComponent(BoxCollider);
+    const sleeping = child.addComponent(Rigidbody);
+    sleeping.useGravity = false;
+    sleeping.sleep();
+    physics._update(physics.fixedTimeStep);
+    expect(child.transform.worldPosition.x).toBe(9);
+
+    // The Float32 body-to-mass transforms lose the 9-unit offset at this scale without waking the body.
+    sleeping.centerOfMass.x = 1e9;
+    const nativePosition = new Vector3();
+    sleeping._getNativeActor().getWorldTransform(nativePosition, new Quaternion());
+    driver.move(new Vector3(20, 0, 0));
+    physics._update(physics.fixedTimeStep);
+
+    expect(parent.transform.worldPosition.x).toBe(20);
+    expect(child.transform.worldPosition.x).toBe(nativePosition.x);
+    expect(sleeping.isSleeping()).toBe(true);
+  });
+
   it("writes nested sleeping poses when WASM memory grows during parent Transform publication", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const parent = rootEntity.createChild("kinematic-parent");

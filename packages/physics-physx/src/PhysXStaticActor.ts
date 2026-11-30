@@ -9,6 +9,14 @@ import { PhysXPhysics } from "./PhysXPhysics";
 export class PhysXStaticActor extends PhysXActor implements IStaticActor {
   constructor(physXPhysics: PhysXPhysics, position: Vector3, rotation: Quaternion) {
     super();
-    this._pxActor = physXPhysics._pxPhysics.createRigidStatic(this._transform(position, rotation));
+    this._pxActor = physXPhysics._pxPhysics.createRigidStatic(
+      position.x,
+      position.y,
+      position.z,
+      rotation.x,
+      rotation.y,
+      rotation.z,
+      rotation.w
+    );
   }
 }

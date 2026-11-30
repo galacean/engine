@@ -307,7 +307,7 @@ export class PhysicsScene {
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
-  private _raycastSnapshots?: { values: Float64Array; colliders: Collider[] }[];
+  private _raycastSnapshots?: { values: Float64Array; colliders: (Collider | undefined)[] }[];
 
   /**
    * The gravity of physics scene.
@@ -508,9 +508,10 @@ export class PhysicsScene {
           }
           for (let i = 0, dst = 0; i < hitCount; i++, dst += 7) {
             const hit = (outHitResults[i] ||= pool.pop() ?? new HitResult());
-            PhysicsScene._writeHitResult(values, dst, colliders[i], hit);
+            const collider = colliders[i]!;
+            colliders[i] = undefined;
+            PhysicsScene._writeHitResult(values, dst, collider, hit);
           }
-          colliders.length = 0;
           snapshots.push(snapshot);
         }
       }
@@ -892,8 +893,15 @@ export class PhysicsScene {
         const rotation = PhysicsScene._tempRotation;
         const poses = nativePhysicsScene._readBodyPoses(first);
         const offset = poses.offset;
+        let values = poses.values;
         for (let j = first; j < count; j++) {
-          bodies[j]._writeBack(position, rotation, poses.values, offset + j * 8);
+          const body = bodies[j];
+          const bodyOffset = offset + j * 8;
+          const dirty = body._dirtyIndex !== -1;
+          const sleeping = values[bodyOffset + 7] !== 0;
+          if (!dirty && body._poseSynced && (sleeping || body._hasSettledKinematicPose())) continue;
+          body._writeBack(position, rotation, values, bodyOffset, dirty, sleeping);
+          if (values.length === 0) values = poses.values;
         }
       }
       this._dispatchEvents(nativePhysicsScene.updateEvents());

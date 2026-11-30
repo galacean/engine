@@ -1262,7 +1262,7 @@ describe("Physics Test", () => {
       const physics = backend._pxPhysics;
       const position = new Vector3();
       const rotation = new Quaternion();
-      const actor = physics.createRigidDynamic({ translation: position, rotation });
+      const actor = physics.createRigidDynamic(0, 0, 0, 0, 0, 0, 1);
       try {
         expect(physics.createPrismaticJoint).toBeUndefined();
         for (const name of ["createFixedJoint", "createRevoluteJoint", "createDistanceJoint", "createD6Joint"]) {

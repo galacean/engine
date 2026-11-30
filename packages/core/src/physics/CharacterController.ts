@@ -146,9 +146,8 @@ export class CharacterController extends Collider {
     this._registeredScene?.physics._syncColliders(false);
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
-    const flags = controller.move(disp, minDist, elapsedTime);
     const position = CharacterController._tempMovePosition;
-    controller.getPosition(position);
+    const flags = controller.move(disp, minDist, elapsedTime, position);
     position.subtract(this._syncedCenter);
     const transform = this.entity.transform;
     const worldPosition = transform.worldPosition;
