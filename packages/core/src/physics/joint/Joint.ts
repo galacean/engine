@@ -10,8 +10,7 @@ import { Collider } from "../Collider";
 import { DynamicCollider } from "../DynamicCollider";
 
 /**
- * A base class providing common functionality for joints.
- * The joint's own body is the {@link DynamicCollider} on the same entity.
+ * Base class for physics joints that constrain this entity's {@link DynamicCollider} to another collider or world space.
  * @decorator `@dependentComponents(DynamicCollider, DependentMode.AutoAdd)`
  */
 @dependentComponents(DynamicCollider, DependentMode.AutoAdd)
@@ -29,7 +28,8 @@ export abstract class Joint extends Component {
   private _automaticConnectedAnchor = true;
 
   /**
-   * The connected collider.
+   * The collider connected to this joint, or `null` to connect to world space.
+   * @defaultValue `null`
    */
   get connectedCollider(): Collider | null {
     return this._connectedColliderInfo.collider;
@@ -52,7 +52,8 @@ export abstract class Joint extends Component {
   }
 
   /**
-   * The anchor position.
+   * The anchor position in the local space of this joint's entity.
+   * @defaultValue `new Vector3(0, 0, 0)`
    */
   get anchor(): Vector3 {
     return this._colliderInfo.anchor;
@@ -68,9 +69,8 @@ export abstract class Joint extends Component {
   }
 
   /**
-   * The connected anchor position.
-   * @remarks If connectedCollider is set, this anchor is relative offset, or the anchor is world position.
-   * The connectedAnchor is automatically calculated, if you want to set it manually, please set automaticConnectedAnchor to false
+   * The connected anchor position in the local space of {@link connectedCollider}, or in world space when {@link connectedCollider} is `null`.
+   * @remarks Automatically updated while {@link automaticConnectedAnchor} is `true`; set {@link automaticConnectedAnchor} to `false` before editing manually.
    */
   get connectedAnchor(): Vector3 {
     return this._connectedColliderInfo.anchor;
@@ -84,7 +84,8 @@ export abstract class Joint extends Component {
   }
 
   /**
-   * Whether or not to calculate the connectedAnchor automatically, if true, the connectedAnchor will be calculated automatically to match the global position of the anchor property.
+   * Whether to automatically compute {@link connectedAnchor} to match the world position of {@link anchor}.
+   * @defaultValue `true`
    */
   get automaticConnectedAnchor(): boolean {
     return this._automaticConnectedAnchor;
@@ -96,7 +97,8 @@ export abstract class Joint extends Component {
   }
 
   /**
-   *  The scale to apply to the mass of collider 0 for resolving this constraint.
+   * The mass scale applied to {@link connectedCollider} when resolving this constraint.
+   * @defaultValue `1`
    */
   get connectedMassScale(): number {
     return this._connectedColliderInfo.massScale;
@@ -110,7 +112,8 @@ export abstract class Joint extends Component {
   }
 
   /**
-   * The scale to apply to the mass of collider 1 for resolving this constraint.
+   * The mass scale applied to this joint's {@link DynamicCollider} when resolving this constraint.
+   * @defaultValue `1`
    */
   get massScale(): number {
     return this._colliderInfo.massScale;
@@ -124,7 +127,8 @@ export abstract class Joint extends Component {
   }
 
   /**
-   * The scale to apply to the inertia of collider0 for resolving this constraint.
+   * The inertia scale applied to {@link connectedCollider} when resolving this constraint.
+   * @defaultValue `1`
    */
   get connectedInertiaScale(): number {
     return this._connectedColliderInfo.inertiaScale;
@@ -138,7 +142,8 @@ export abstract class Joint extends Component {
   }
 
   /**
-   * The scale to apply to the inertia of collider1 for resolving this constraint.
+   * The inertia scale applied to this joint's {@link DynamicCollider} when resolving this constraint.
+   * @defaultValue `1`
    */
   get inertiaScale(): number {
     return this._colliderInfo.inertiaScale;
@@ -153,6 +158,7 @@ export abstract class Joint extends Component {
 
   /**
    * The maximum force the joint can apply before breaking.
+   * @defaultValue `Infinity`
    */
   get breakForce(): number {
     return this._force;
@@ -167,6 +173,7 @@ export abstract class Joint extends Component {
 
   /**
    * The maximum torque the joint can apply before breaking.
+   * @defaultValue `Infinity`
    */
   get breakTorque(): number {
     return this._torque;
@@ -197,8 +204,7 @@ export abstract class Joint extends Component {
    * @internal
    */
   override _onEnableInScene(): void {
-    // A joint's own body must be the dependent DynamicCollider. Looking up the base Collider can pick a
-    // StaticCollider or CharacterController that was added earlier, and neither can act as the joint's rigid body.
+    // Resolve the dependent DynamicCollider explicitly; base Collider lookup may hit StaticCollider or CharacterController
     const dynamicCollider = this.entity.getComponent(DynamicCollider)!;
     this._colliderInfo.collider = dynamicCollider;
     this._createJoint(dynamicCollider);
