@@ -1,7 +1,7 @@
 import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
 import { BasicResources, RenderStateElementMap } from "../BasicResources";
 import { Utils } from "../Utils";
-import { ColorWriteMask, RenderQueueType, RenderStateElementKey, Shader } from "../shader";
+import { RenderQueueType, Shader } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { BatcherManager } from "./BatcherManager";
@@ -10,21 +10,10 @@ import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 
-/** @internal Color contributions written by the forward draws in a queue. */
-export enum ForwardColor {
-  None = 0,
-  Surface = 1,
-  Additive = 2
-}
-
 /**
  * @internal
  */
 export class RenderQueue {
-  private static _noColorWrites = {
-    [RenderStateElementKey.BlendStateColorWriteMask0]: ColorWriteMask.None
-  } as RenderStateElementMap;
-
   static compareForOpaque(a: RenderElement, b: RenderElement): number {
     return (
       a.priority - b.priority ||
@@ -58,38 +47,10 @@ export class RenderQueue {
     batcherManager.batch(this.elements, this.batchedElements);
   }
 
-  /** @internal Inspect the resolved blend state, including per-renderer particle blend factors. */
-  _getForwardColor(pipelineStage: string): ForwardColor {
-    let result = ForwardColor.None;
-    for (const element of this.batchedElements) {
-      const materialData = element.material.shaderData;
-      for (const pass of element.subShader.passes) {
-        const state = pass._renderState;
-        const dataMap = pass._renderStateDataMap;
-        if (
-          pass.getTagValue(RenderContext.pipelineStageKey) === pipelineStage &&
-          state._getRenderQueueByShaderData(dataMap, materialData) === this.renderQueueType
-        ) {
-          const blend = state.blendState;
-          blend._applyShaderDataValue(dataMap, materialData, element.shaderData);
-          if (
-            blend.targetBlendState.colorWriteMask &
-            (ColorWriteMask.Red | ColorWriteMask.Green | ColorWriteMask.Blue)
-          ) {
-            result |= blend.targetBlendState._addsLightWithoutCoverage() ? ForwardColor.Additive : ForwardColor.Surface;
-          }
-        }
-      }
-      if (result === (ForwardColor.Surface | ForwardColor.Additive)) break;
-    }
-    return result;
-  }
-
   render(
     context: RenderContext,
     pipelineStageTagValue: string,
-    maskType: RenderQueueMaskType = RenderQueueMaskType.No,
-    surfaceOnly = false
+    maskType: RenderQueueMaskType = RenderQueueMaskType.No
   ): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
@@ -233,21 +194,13 @@ export class RenderQueue {
         }
         program.uploadMultiGroupUniforms(sceneData, cameraData, rendererData, materialData, renderElementShaderData);
 
-        let passStates = customStates;
-        if (surfaceOnly) {
-          const blend = renderState.blendState;
-          blend._applyShaderDataValue(shaderPass._renderStateDataMap, materialData, renderElementShaderData);
-          if (blend.targetBlendState._addsLightWithoutCoverage()) {
-            // Preserve the draw's depth and stencil effects on later surfaces.
-            passStates = customStates ? { ...customStates, ...RenderQueue._noColorWrites } : RenderQueue._noColorWrites;
-          }
-        }
+        // Apply render state
         renderState._applyStates(
           engine,
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          passStates,
+          customStates,
           renderElementShaderData
         );
 

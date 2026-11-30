@@ -23,18 +23,4 @@ export class RenderTargetBlendState extends DataObject {
   destinationAlphaBlendFactor: BlendFactor = BlendFactor.Zero;
   /** color mask. */
   colorWriteMask: ColorWriteMask = ColorWriteMask.All;
-
-  /** @internal Whether this draw adds light while preserving the destination coverage. */
-  _addsLightWithoutCoverage(): boolean {
-    return (
-      this.enabled &&
-      this.colorBlendOperation === BlendOperation.Add &&
-      this.destinationColorBlendFactor === BlendFactor.One &&
-      this.sourceColorBlendFactor !== BlendFactor.Zero &&
-      (!(this.colorWriteMask & ColorWriteMask.Alpha) ||
-        (this.alphaBlendOperation === BlendOperation.Add &&
-          this.sourceAlphaBlendFactor === BlendFactor.Zero &&
-          this.destinationAlphaBlendFactor === BlendFactor.One))
-    );
-  }
 }

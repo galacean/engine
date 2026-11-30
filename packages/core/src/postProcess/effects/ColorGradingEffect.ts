@@ -12,13 +12,12 @@ export class ColorGradingEffect extends PostProcessEffect {
   /** White-balance green/magenta tint in the artist-facing range [-100, 100]. */
   tint = new PostProcessEffectFloatParameter(0, -100, 100);
   /**
-   * Contrast in ARRI LogC space around middle gray in the artist-facing range [-100, 100].
-   * @remarks On transparent output, surface colors follow their coverage and additive light preserves destination alpha.
-   * Mixed surface and additive draws can require an extra color target when contrast is active.
-   * Images loaded from a previous camera or produced by an earlier post pass are graded as a composite over black.
+   * Logarithmic contrast around 18% gray in the range [-100, 100].
+   * @remarks Transparent pixels are graded over the camera's solid clear color, or over black when
+   * there is no solid color clear. Grading preserves the input alpha.
    */
   contrast = new PostProcessEffectFloatParameter(0, -100, 100);
-  /** Luminance-preserving saturation in the artist-facing range [-100, 100]. */
+  /** Scales color differences from Rec. 709 luminance gray in the range [-100, 100]. */
   saturation = new PostProcessEffectFloatParameter(0, -100, 100);
 
   /** @inheritdoc */

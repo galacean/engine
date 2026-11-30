@@ -1,6 +1,8 @@
-import { Color, MathUtil, Matrix, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { BackgroundMode } from "../enums/BackgroundMode";
+import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
@@ -17,8 +19,6 @@ export class PostProcessUberPass extends PostProcessPass {
   private static readonly _colorGradingMacro = ShaderMacro.getByName("ENABLE_EFFECT_COLOR_GRADING");
   private static readonly _colorGradingParams = ShaderProperty.getByName("material_ColorGradingParams");
   private static readonly _whiteBalanceMatrixProp = ShaderProperty.getByName("material_WhiteBalanceMatrix");
-  private static readonly _gradingSurfaceProp = ShaderProperty.getByName("material_GradingSurface");
-  private static readonly _gradingSurfaceBloomProp = ShaderProperty.getByName("material_GradingSurfaceBloom");
   private static readonly _gradingBackdropProp = ShaderProperty.getByName("material_GradingBackdrop");
 
   private _uberMaterial: Material;
@@ -26,7 +26,6 @@ export class PostProcessUberPass extends PostProcessPass {
   // Bloom
   private _bloomMaterial: Material;
   private _mipRT: RenderTarget[] = [];
-  private _surfaceBloomMip: RenderTarget | null = null;
 
   constructor(engine: Engine) {
     super(engine);
@@ -50,9 +49,9 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
+    uberShaderData.setVector3(PostProcessUberPass._colorGradingParams, new Vector3());
     uberShaderData.setMatrix(PostProcessUberPass._whiteBalanceMatrixProp, new Matrix());
-    uberShaderData.setColor(PostProcessUberPass._gradingBackdropProp, new Color());
-    uberShaderData.setVector4(PostProcessUberPass._colorGradingParams, new Vector4(1, 1, 1, 0));
+    uberShaderData.setVector3(PostProcessUberPass._gradingBackdropProp, new Vector3());
   }
 
   /** @inheritdoc */
@@ -63,8 +62,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    const colorGradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
-    return bloomBlend?.isValid() || tonemappingBlend?.isValid() || colorGradingBlend?.isValid();
+    const gradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
+    return bloomBlend?.isValid() || gradingBlend?.isValid() || tonemappingBlend?.isValid();
   }
 
   /**
@@ -75,37 +74,25 @@ export class PostProcessUberPass extends PostProcessPass {
     const uberShaderData = this._uberMaterial.shaderData;
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    const colorGradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
 
-    const surface = this._setupColorGrading(colorGradingBlend, camera, srcTexture);
-    try {
-      if (bloomBlend?.isValid()) {
-        this._setupBloom(bloomBlend, camera, srcTexture, surface);
-        uberShaderData.enableMacro(BloomEffect._enableMacro);
-      } else {
-        uberShaderData.disableMacro(BloomEffect._enableMacro);
-        uberShaderData.setTexture(BloomEffect._bloomTextureProp, null);
-        this._releaseBloomRenderTargets(0);
-      }
-
-      if (tonemappingBlend?.isValid()) {
-        uberShaderData.enableMacro("TONEMAPPING_MODE", tonemappingBlend.mode.value.toString());
-        uberShaderData.enableMacro(TonemappingEffect._enableMacro);
-      } else {
-        uberShaderData.disableMacro(TonemappingEffect._enableMacro);
-      }
-      const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
-      Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
-    } finally {
-      if (surface) {
-        uberShaderData.setTexture(PostProcessUberPass._gradingSurfaceProp, null);
-        uberShaderData.setTexture(PostProcessUberPass._gradingSurfaceBloomProp, null);
-      }
-      if (this._surfaceBloomMip) {
-        camera.engine._renderTargetPool.freeRenderTarget(this._surfaceBloomMip);
-        this._surfaceBloomMip = null;
-      }
+    if (bloomBlend?.isValid()) {
+      this._setupBloom(bloomBlend, camera, srcTexture);
+      uberShaderData.enableMacro(BloomEffect._enableMacro);
+    } else {
+      uberShaderData.disableMacro(BloomEffect._enableMacro);
+      uberShaderData.setTexture(BloomEffect._bloomTextureProp, null);
+      this._releaseBloomRenderTargets(0);
     }
+
+    this._setupColorGrading(postProcessManager.getBlendEffect(ColorGradingEffect), camera);
+    if (tonemappingBlend?.isValid()) {
+      uberShaderData.enableMacro("TONEMAPPING_MODE", tonemappingBlend.mode.value.toString());
+      uberShaderData.enableMacro(TonemappingEffect._enableMacro);
+    } else {
+      uberShaderData.disableMacro(TonemappingEffect._enableMacro);
+    }
+    const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
+    Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
   }
 
   /**
@@ -115,56 +102,38 @@ export class PostProcessUberPass extends PostProcessPass {
   override _onDestroy() {
     super._onDestroy();
     this._releaseBloomRenderTargets(0);
-    if (this._surfaceBloomMip) this.engine._renderTargetPool.freeRenderTarget(this._surfaceBloomMip);
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
   }
 
-  private _setupColorGrading(
-    blend: ColorGradingEffect | undefined,
-    camera: Camera,
-    source: Texture2D
-  ): Texture2D | null {
+  private _setupColorGrading(blend: ColorGradingEffect | undefined, camera: Camera): void {
     const data = this._uberMaterial.shaderData;
-    data.disableMacro("GRADING_SURFACE");
     if (!blend?.isValid()) {
       data.disableMacro(PostProcessUberPass._colorGradingMacro);
-      return null;
+      return;
     }
     data.enableMacro(PostProcessUberPass._colorGradingMacro);
-
-    const { postExposure, temperature, tint, contrast, saturation } = blend;
-    const gradingParams = data.getVector4(PostProcessUberPass._colorGradingParams);
-    gradingParams.set(2 ** postExposure.value, 1 + contrast.value / 100, 1 + saturation.value / 100, 0);
+    const { postExposure, contrast, saturation, temperature, tint } = blend;
+    data
+      .getVector3(PostProcessUberPass._colorGradingParams)
+      .set(2 ** postExposure.value, 1 + contrast.value / 100, 1 + saturation.value / 100);
     computeWhiteBalanceMatrix(
       temperature.value,
       tint.value,
       data.getMatrix(PostProcessUberPass._whiteBalanceMatrixProp)
     );
 
-    return contrast.value === 0 ? null : this._setupGradingSurface(camera, source);
-  }
-
-  private _setupGradingSurface(camera: Camera, source: Texture2D): Texture2D | null {
-    const data = this._uberMaterial.shaderData;
-    const firstPass = camera.engine._getActivePostProcessPasses()[0];
-    const surface = firstPass === this ? camera._renderPipeline._getGradingSurface(source) : null;
-    if (surface === source) return null; // All forward color was written by surfaces.
-    const backdrop = data.getColor(PostProcessUberPass._gradingBackdropProp);
-    if (surface instanceof Texture2D) {
-      data.enableMacro("GRADING_SURFACE", "1");
-      data.setTexture(PostProcessUberPass._gradingSurfaceProp, surface);
-      backdrop.copyFrom(camera.scene!.background.solidColor);
-      return surface;
+    const backdrop = data.getVector3(PostProcessUberPass._gradingBackdropProp);
+    const background = camera.scene!.background;
+    if (background.mode === BackgroundMode.SolidColor && camera.clearFlags & CameraClearFlags.Color) {
+      const { r, g, b } = background.solidColor;
+      backdrop.set(r, g, b);
+    } else {
+      backdrop.set(0, 0, 0);
     }
-    // A solid clear is a known backdrop. After a custom pass or a framebuffer load, grade the composite over black.
-    data.enableMacro("GRADING_SURFACE", "0");
-    if (surface) backdrop.copyFrom(surface);
-    else backdrop.set(0, 0, 0, 0);
-    return null;
   }
 
-  private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D, surface: Texture2D | null) {
+  private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {
     const engine = camera.engine;
     const bloomMaterial = this._bloomMaterial;
     const bloomShaderData = bloomMaterial.shaderData;
@@ -250,14 +219,33 @@ export class PostProcessUberPass extends PostProcessPass {
       this._releaseBloomRenderTargets(mipCount);
     }
 
-    const mip0 = mipRT[0];
-    this._renderBloomPyramid(srcTexture, mip0);
-    if (surface) {
-      // Both images reuse the working mips. Only their finished first levels are needed by Uber.
-      const surfaceMip = engine._renderTargetPool.allocateColorTargetLike(mip0, null, 1);
-      this._surfaceBloomMip = surfaceMip;
-      this._renderBloomPyramid(surface, surfaceMip);
-      uberShaderData.setTexture(PostProcessUberPass._gradingSurfaceBloomProp, surfaceMip.getColorTexture(0));
+    // Prefilter
+    Blitter.blitTexture(engine, srcTexture, mipRT[0], undefined, undefined, bloomMaterial, 0);
+
+    // Progressive single-pass 5x5 9-tap downsample pyramid (Castaño 2013)
+    for (let i = 1; i < mipCount; i++) {
+      Blitter.blitTexture(
+        engine,
+        <Texture2D>mipRT[i - 1].getColorTexture(0),
+        mipRT[i],
+        undefined,
+        undefined,
+        bloomMaterial,
+        1
+      );
+    }
+
+    // Progressive in-place upsample (4-tap 3x3 tent by default, bicubic with HQ filtering)
+    for (let i = mipCount - 2; i >= 0; i--) {
+      Blitter.blitTexture(
+        engine,
+        <Texture2D>mipRT[i + 1].getColorTexture(0),
+        mipRT[i],
+        undefined,
+        undefined,
+        bloomMaterial,
+        2
+      );
     }
 
     // Setup bloom on uber
@@ -273,46 +261,12 @@ export class PostProcessUberPass extends PostProcessPass {
         dirtTilingOffset.set(1, 1, 0, 0);
       }
     }
+    const mip0 = mipRT[0];
     uberShaderData.setTexture(BloomEffect._bloomTextureProp, mip0.getColorTexture(0));
     if (highQualityFiltering.value) {
       uberShaderData
         .getVector4(BloomEffect._bloomTexelSizeProp)
         .set(1 / mip0.width, 1 / mip0.height, mip0.width, mip0.height);
-    }
-  }
-
-  private _renderBloomPyramid(srcTexture: Texture2D, firstMip: RenderTarget): void {
-    const engine = this.engine;
-    const bloomMaterial = this._bloomMaterial;
-    const mipRT = this._mipRT;
-    const mipCount = mipRT.length;
-    // Prefilter
-    Blitter.blitTexture(engine, srcTexture, firstMip, undefined, undefined, bloomMaterial, 0);
-
-    // Progressive single-pass 5x5 9-tap downsample pyramid (Castaño 2013)
-    for (let i = 1; i < mipCount; i++) {
-      Blitter.blitTexture(
-        engine,
-        <Texture2D>(i === 1 ? firstMip : mipRT[i - 1]).getColorTexture(0),
-        mipRT[i],
-        undefined,
-        undefined,
-        bloomMaterial,
-        1
-      );
-    }
-
-    // Progressive in-place upsample (4-tap 3x3 tent by default, bicubic with HQ filtering)
-    for (let i = mipCount - 2; i >= 0; i--) {
-      Blitter.blitTexture(
-        engine,
-        <Texture2D>mipRT[i + 1].getColorTexture(0),
-        i === 0 ? firstMip : mipRT[i],
-        undefined,
-        undefined,
-        bloomMaterial,
-        2
-      );
     }
   }
 
