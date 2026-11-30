@@ -1,0 +1,16 @@
+packages/core/src/asset/ResourceManager.ts
+  h_bd4dd7d663e619 45-46,159-160,162,164,167,330,363-372,374,385,403,424-430,434-435,439,481,485,487,493-500,504-512
+tests/src/core/resource/ResourceManager.test.ts
+  h_bd4dd7d663e619 185-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7680c97bd197727c62e14618fe161422c591677",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
