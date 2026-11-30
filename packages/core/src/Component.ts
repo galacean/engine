@@ -167,15 +167,13 @@ export class Component extends EngineObject {
   /**
    * @internal
    */
-  _releaseOwnedResource(resource: ReferResource): void {
+  _destroyOwnedResource(resource: ReferResource): void {
     if (this._entity._isTemplate) {
-      const templateResource = this._entity._templateResource;
-      if (templateResource) {
-        resource._disassociationSuperResource(templateResource);
-      }
+      resource._disassociationSuperResource(this._entity._templateResource);
     } else {
       resource._addReferCount(-1);
     }
+    resource.destroy();
   }
 
   protected _addResourceReferCount(resource: IReferable, count: number): void {

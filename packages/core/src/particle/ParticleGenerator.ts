@@ -723,11 +723,8 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
    */
   _destroy(): void {
     const renderer = this._renderer;
-    renderer._releaseOwnedResource(this._primitive);
-    this._primitive.destroy();
-    const instanceBuffer = this._instanceVertexBufferBinding.buffer;
-    renderer._releaseOwnedResource(instanceBuffer);
-    instanceBuffer.destroy();
+    renderer._destroyOwnedResource(this._primitive);
+    renderer._destroyOwnedResource(this._instanceVertexBufferBinding.buffer);
     this.emission._destroy();
     this._feedbackSimulator?.destroy();
     this._subEmitterSpawnState?.destroy();
@@ -890,9 +887,7 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
       }
     }
     if (lastInstanceBinding) {
-      const lastInstanceBuffer = lastInstanceBinding.buffer;
-      this._renderer._releaseOwnedResource(lastInstanceBuffer);
-      lastInstanceBuffer.destroy();
+      this._renderer._destroyOwnedResource(lastInstanceBinding.buffer);
     }
 
     this._instanceVertices = instanceVertices;
