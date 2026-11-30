@@ -15,9 +15,6 @@ mediump sampler2D renderer_BlitTexture;
 	vec4 material_BloomDirtTilingOffset;
 	vec4 material_BloomIntensityParams;
 #endif
-#ifdef ENABLE_EFFECT_SUN_LENS_FLARE
-	mediump sampler2D material_SunLensFlareTexture;
-#endif
 #ifdef ENABLE_EFFECT_SCREEN_SPACE_LENS_FLARE
 	highp sampler2D material_ScreenSpaceLensFlareTexture;
 	highp vec4 material_ScreenSpaceLensFlareComposite; // x: intensity, yzw: finite RGB limits of the output
@@ -48,9 +45,6 @@ void frag(Varyings v) {
     	#endif
 	#endif
 
-	#ifdef ENABLE_EFFECT_SUN_LENS_FLARE
-		color.rgb += texture2D(material_SunLensFlareTexture, v.v_uv).rgb;
-	#endif
 	#ifdef ENABLE_EFFECT_SCREEN_SPACE_LENS_FLARE
 		color.rgb += material_ScreenSpaceLensFlareComposite.x * texture2D(material_ScreenSpaceLensFlareTexture, v.v_uv).rgb;
 	#endif

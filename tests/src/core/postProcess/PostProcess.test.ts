@@ -378,7 +378,6 @@ describe("PostProcess", () => {
       const bloom1 = pp1.addEffect(BloomEffect);
       const bloom2 = pp2.addEffect(BloomEffect);
       const flare = pp2.addEffect(LensFlareEffect);
-      flare.sunIntensity.value = 2;
       flare.screenSpaceIntensity.value = 1;
       const intensity2 = 10;
 
@@ -404,7 +403,6 @@ describe("PostProcess", () => {
       cameraEntity.transform.position.set(radius / 2, 0, 0);
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(intensity2);
-      expect(flareBlend.sunIntensity.value).to.equal(flare.sunIntensity.value);
       expect(flareBlend.screenSpaceIntensity.value).to.equal(flare.screenSpaceIntensity.value);
 
       // Edge
@@ -416,14 +414,12 @@ describe("PostProcess", () => {
       cameraEntity.transform.position.set(radius + pp2.blendDistance / 2, 0, 0);
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(intensity2 / 2);
-      expect(flareBlend.sunIntensity.value).to.equal(flare.sunIntensity.value / 2);
       expect(flareBlend.screenSpaceIntensity.value).to.equal(flare.screenSpaceIntensity.value / 2);
 
       // Outside over blend distance
       cameraEntity.transform.position.set(radius + pp2.blendDistance, 0, 0);
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(0);
-      expect(flareBlend.sunIntensity.value).to.equal(0);
       expect(flareBlend.screenSpaceIntensity.value).to.equal(0);
 
       // Blend with local and global

@@ -21,8 +21,6 @@ export interface BuiltinShaders {
   readonly particle: Shader;
   readonly particleFeedback: Shader;
   readonly uber: Shader;
-  readonly sunLensFlare: Shader;
-  readonly sunLensFlareVisibility: Shader;
   readonly screenSpaceLensFlare: Shader;
   readonly finalSRGB: Shader;
   readonly finalAntiAliasing: Shader;

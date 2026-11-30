@@ -49,13 +49,7 @@ void frag(Varyings v) {
     color = min(color, HALF_MAX);
 
     // Thresholding
-    mediump float brightness = max3(color);
-    float threshold = material_BloomParams.x;
-    float thresholdKnee = material_BloomParams.y;
-    mediump float softness = clamp(brightness - threshold + thresholdKnee, 0.0, 2.0 * thresholdKnee);
-    softness = (softness * softness) / (4.0 * thresholdKnee + 1e-4);
-    mediump float multiplier = max(brightness - threshold, softness) / max(brightness, 1e-4);
-    color *= multiplier;
+    color *= softKneeScale(max3(color), material_BloomParams.x, material_BloomParams.y);
 
     // Clamp colors to positive once in prefilter. Encode can have a sqrt, and sqrt(-x) == NaN. Up/Downsample passes would then spread the NaN.
     color = max(color, 0.0);

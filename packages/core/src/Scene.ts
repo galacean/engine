@@ -463,18 +463,6 @@ export class Scene extends EngineObject {
   }
 
   /**
-   * Resolve the active sun from the current scene state.
-   * @internal
-   */
-  _getSunlight(): DirectLight | null {
-    const sun = this._sun;
-    if (sun) {
-      return sun.enabled && !sun.destroyed && sun.entity.isActiveInHierarchy ? sun : null;
-    }
-    return this._lightManager._getMaxBrightestSunlight();
-  }
-
-  /**
    * @internal
    */
   _updateRendering(deltaTime: number): void {
@@ -541,5 +529,17 @@ export class Scene extends EngineObject {
   private _computeExponentialFogParams(density: number) {
     this._fogParams.z = density / Math.LN2;
     this._fogParams.w = density / Math.sqrt(Math.LN2);
+  }
+
+  private _getSunlight(): DirectLight | null {
+    let sunlight: DirectLight | null = null;
+
+    if (this._sun) {
+      sunlight = this._sun.enabled ? this._sun : null;
+    } else {
+      sunlight = this._lightManager._getMaxBrightestSunlight();
+    }
+
+    return sunlight;
   }
 }

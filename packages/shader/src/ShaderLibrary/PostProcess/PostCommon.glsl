@@ -9,6 +9,13 @@
 float min3(vec3 val) { return min(min(val.x, val.y), val.z); }
 float max3(vec3 val) { return max(max(val.x, val.y), val.z); }
 
+float softKneeScale(float brightness, float threshold, float knee) {
+    float excess = brightness - threshold;
+    float softness = clamp(excess + knee, 0.0, 2.0 * knee);
+    softness *= softness / (4.0 * knee + 1e-4);
+    return max(excess, softness) / max(brightness, 1e-4);
+}
+
 const float INVERT_LOG10 = 0.43429448190325176;
 
 float log10(float x){

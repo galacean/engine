@@ -8,9 +8,7 @@ import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
-import { FinalPass, PostProcessUberPass } from "../postProcess";
-import { SunLensFlareCameraState } from "../postProcess/SunLensFlareRenderer";
-import { LensFlareEffect } from "../postProcess/effects/LensFlareEffect";
+import { FinalPass } from "../postProcess";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
@@ -39,9 +37,6 @@ import { PipelineStage } from "./enums/PipelineStage";
 export class BasicRenderPipeline {
   /** @internal */
   _cullingResults: CullingResults;
-
-  /** @internal */
-  _sunLensFlare: SunLensFlareCameraState | null = null;
 
   private _camera: Camera;
   private _lastCanvasSize = new Vector2();
@@ -89,8 +84,6 @@ export class BasicRenderPipeline {
       this._copyBackgroundTexture = null;
     }
 
-    this._sunLensFlare?.destroy();
-    this._sunLensFlare = null;
     this._camera = null!;
   }
 
@@ -107,34 +100,12 @@ export class BasicRenderPipeline {
     const camera = this._camera;
     const { engine, renderTarget } = camera;
     const scene = camera.scene!;
-    const { postProcessManager } = scene;
+    const independentCanvasEnabled = camera._isIndependentCanvasEnabled();
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
-
-    const flareEffect = camera.enablePostProcess ? postProcessManager.getBlendEffect(LensFlareEffect) : null;
-    let flare = this._sunLensFlare;
-    if (
-      flareEffect?._hasSunFlare() &&
-      engine._getActivePostProcessPasses().some((pass) => pass instanceof PostProcessUberPass)
-    ) {
-      flare ??= this._sunLensFlare = new SunLensFlareCameraState();
-      flare.prepare(camera, flareEffect);
-    } else if (flare) {
-      flare.screen.visible = false;
-    }
-    const postProcessEnabled = camera.enablePostProcess && postProcessManager._isValid(camera);
-    const independentCanvasEnabled = camera._isIndependentCanvasEnabled(postProcessEnabled);
-    const flareDepth =
-      postProcessEnabled && flareEffect?.sunDepthOcclusion.value && flare?.occlusionDiskIntersectsViewport()
-        ? flare
-        : null;
-    flare?.releaseDepth();
-    if (!flareDepth) {
-      flare?.history?.invalidate();
-    }
 
     // Ambient occlusion enable will force enable depth prepass
     const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
@@ -169,9 +140,6 @@ export class BasicRenderPipeline {
     if (depthPassEnabled) {
       depthOnlyPass.onConfig(camera);
       depthOnlyPass.onRender(context, cullingResults);
-      if (flareDepth) {
-        flareDepth.depthTexture = depthOnlyPass.renderTarget!.depthTexture;
-      }
     } else {
       depthOnlyPass.release();
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
@@ -231,20 +199,16 @@ export class BasicRenderPipeline {
       this._saoPass.release();
     }
 
-    const flareDepthCapture = !depthPassEnabled && cubeFace === undefined && (mipLevel ?? 0) === 0 ? flareDepth : null;
-    try {
-      this._drawRenderPass(context, camera, finalClearFlags, postProcessEnabled, flareDepthCapture, cubeFace, mipLevel);
-    } finally {
-      // Return the per-frame leases so the next camera with matching shape can reuse them.
-      if (this._internalColorTarget) {
-        pool.freeRenderTarget(this._internalColorTarget);
-        this._internalColorTarget = null;
-      }
-      if (this._copyBackgroundTexture) {
-        pool.freeTexture(this._copyBackgroundTexture);
-        this._copyBackgroundTexture = null;
-      }
-      flare?.releaseDepth();
+    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+
+    // Return the per-frame leases so the next camera with matching shape can reuse them
+    if (this._internalColorTarget) {
+      pool.freeRenderTarget(this._internalColorTarget);
+      this._internalColorTarget = null;
+    }
+    if (this._copyBackgroundTexture) {
+      pool.freeTexture(this._copyBackgroundTexture);
+      this._copyBackgroundTexture = null;
     }
   }
 
@@ -252,8 +216,6 @@ export class BasicRenderPipeline {
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
-    postProcessEnabled: boolean,
-    flareDepthCapture: SunLensFlareCameraState | null,
     cubeFace?: TextureCubeFace,
     mipLevel?: number
   ) {
@@ -324,9 +286,6 @@ export class BasicRenderPipeline {
 
     opaqueQueue.render(context, PipelineStage.Forward);
     alphaTestQueue.render(context, PipelineStage.Forward);
-    if (internalColorTarget && flareDepthCapture?.captureDepth(internalColorTarget)) {
-      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
-    }
     if (finalClearFlags & CameraClearFlags.Color) {
       if (background.mode === BackgroundMode.Sky) {
         background.sky._render(context);
@@ -360,7 +319,7 @@ export class BasicRenderPipeline {
     // Post process
     const needFinalPass = camera._needFinalPass();
     const { postProcessManager } = scene;
-    if (postProcessEnabled) {
+    if (camera.enablePostProcess && postProcessManager._isValid()) {
       outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
       postProcessManager._render(camera, internalColorTarget!, outputTarget);
     } else {

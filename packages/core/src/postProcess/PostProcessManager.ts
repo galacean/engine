@@ -44,12 +44,12 @@ export class PostProcessManager {
    * @internal
    * Whether has any valid post process pass.
    */
-  _isValid(camera?: Camera): boolean {
+  _isValid(): boolean {
     const scene = this.scene;
     const engine = scene.engine;
 
     const activePasses = engine._getActivePostProcessPasses();
-    return activePasses.some((pass) => pass.isValid(this, camera));
+    return activePasses.some((pass) => pass.isValid(scene.postProcessManager));
   }
 
   /**

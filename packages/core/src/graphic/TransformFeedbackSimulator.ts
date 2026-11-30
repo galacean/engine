@@ -76,9 +76,9 @@ export class TransformFeedbackSimulator {
 
     program.bind();
     program.regroupUniformBlocks();
-    program.uploadAll(program.rendererUniformBlock, shaderData);
-    program.uploadAll(program.otherUniformBlock, shaderData);
-    program.uploadAll(program.multiGroupUniformBlock, shaderData);
+    program.uploadUniforms(program.rendererUniformBlock, shaderData);
+    program.uploadUniforms(program.otherUniformBlock, shaderData);
+    program.uploadUniforms(program.multiGroupUniformBlock, shaderData);
 
     this._primitive.beginDraw(program, feedbackElements, inputBindings, inputElements);
     return true;
