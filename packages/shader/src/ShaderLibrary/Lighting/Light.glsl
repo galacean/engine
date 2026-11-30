@@ -3,14 +3,18 @@
 
 
 ivec4 renderer_Layer;
+
+// 运行时灯数：(点光数, 聚光数, 0, 0)。灯数据仍走 uniform 数组，数组长度由固定的
+// SCENE_POINT_LIGHT_COUNT / SCENE_SPOT_LIGHT_COUNT 决定，循环读到这里的计数就 break，
+// 因此增删灯只改 uniform、不触发材质重编译。
+vec4 scene_LightCounts;
 #ifndef GRAPHICS_API_WEBGL2
     bool isBitSet(float value, float mask, float bitIndex){
         return mod(floor(value / pow(2.0, bitIndex)), 2.0) == 1.0 && mod(floor(mask / pow(2.0, bitIndex)), 2.0) == 1.0;
     }
 #endif
 
-bool isRendererCulledByLight(ivec2 rendererLayer, ivec2 lightCullingMask){
-    #ifdef GRAPHICS_API_WEBGL2
+bool isRendererCulledByLight(ivec2 rendererLayer, ivec2 lightCullingMask){    #ifdef GRAPHICS_API_WEBGL2
     return !((rendererLayer.x & lightCullingMask.x) != 0 || (rendererLayer.y & lightCullingMask.y) != 0);
     #else
     for (int i = 0; i < 16; i++) {

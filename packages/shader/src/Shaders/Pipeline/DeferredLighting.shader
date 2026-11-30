@@ -284,6 +284,10 @@ Shader "Pipeline/DeferredLighting" {
 
         #ifdef SCENE_POINT_LIGHT_COUNT
           for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
+            // 数组按固定容量开宏，真实灯数由 scene_LightCounts 提供。
+            if (i >= int(scene_LightCounts.x)) {
+              break;
+            }
             if (lightAffectsTile(i, rendererLayer, scene_PointLightCullingMask[i])) {
               vec3 toLight = scene_PointLightPosition[i] - positionWS;
               float distanceSquared = dot(toLight, toLight);
@@ -317,6 +321,9 @@ Shader "Pipeline/DeferredLighting" {
 
         #ifdef SCENE_SPOT_LIGHT_COUNT
           for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
+            if (i >= int(scene_LightCounts.y)) {
+              break;
+            }
             if (lightAffectsTile(pointLightBase + i, rendererLayer, scene_SpotLightCullingMask[i])) {
               vec3 toLight = scene_SpotLightPosition[i] - positionWS;
               float distanceSquared = dot(toLight, toLight);

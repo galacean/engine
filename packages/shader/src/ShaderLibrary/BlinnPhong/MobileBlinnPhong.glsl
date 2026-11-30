@@ -89,6 +89,10 @@ void calculateBlinnPhongLighting(
     #ifdef SCENE_POINT_LIGHT_COUNT
         PointLight pointLight;
         for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
+            // 数组按固定容量开宏，真实灯数由 scene_LightCounts 提供。
+            if (i >= int(scene_LightCounts.x)) {
+                break;
+            }
             // 图块剔除与图层剔除合成一个条件，与 PBR 前向一致。
             bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i]);
             #ifdef SCENE_LIGHT_TILE_CULLING
@@ -117,6 +121,9 @@ void calculateBlinnPhongLighting(
     #ifdef SCENE_SPOT_LIGHT_COUNT
         SpotLight spotLight;
         for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
+            if (i >= int(scene_LightCounts.y)) {
+                break;
+            }
             // 掩码序号先点光后聚光，聚光整体后移 SCENE_POINT_LIGHT_COUNT 位。
             bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i]);
             #ifdef SCENE_LIGHT_TILE_CULLING

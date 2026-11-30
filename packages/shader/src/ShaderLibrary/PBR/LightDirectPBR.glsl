@@ -127,6 +127,10 @@ void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData
     #ifdef SCENE_POINT_LIGHT_COUNT
 
         for ( int i = 0; i < SCENE_POINT_LIGHT_COUNT; i ++ ) {
+            // 数组按固定容量开宏，真实灯数由 scene_LightCounts 提供，超出就退出。
+            if ( i >= int(scene_LightCounts.x) ) {
+                break;
+            }
             // 图块剔除与图层剔除合成一个条件，仍然不写 continue，规避 safari 16.1 的闪屏问题。
             bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i]);
             #ifdef SCENE_LIGHT_TILE_CULLING
@@ -150,6 +154,9 @@ void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData
     #ifdef SCENE_SPOT_LIGHT_COUNT
       
         for ( int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i ++ ) {
+            if ( i >= int(scene_LightCounts.y) ) {
+                break;
+            }
             // 掩码里的灯序号先点光后聚光，所以聚光要整体后移 SCENE_POINT_LIGHT_COUNT 位。
             bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i]);
             #ifdef SCENE_LIGHT_TILE_CULLING
