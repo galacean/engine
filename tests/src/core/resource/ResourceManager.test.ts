@@ -190,6 +190,82 @@ describe("ResourceManager", () => {
       }
     });
 
+    describe("uncached requests waiting for a mini-game subpackage", () => {
+      const url = "Scenes/level.scene";
+      const remote = "levels/level.scene";
+
+      function setup() {
+        const manager = new ResourceManager(engine);
+        manager.registerVirtualResources([
+          { virtualPath: url, path: remote, type: AssetType.Scene, subpackageName: "levels" }
+        ]);
+        const ready: (() => void)[] = [];
+        const start = manager["_loadMainAsset"].bind(manager);
+        manager["_loadSubpackageAndMainAsset"] = (loader, item, key, subpackage) => {
+          if (!subpackage) return start(loader, item, key);
+          let canceled = false;
+          const pending = new AssetPromise<any>((resolve, reject, _complete, _detail, onCancel) => {
+            onCancel(() => {
+              canceled = true;
+            });
+            ready.push(() => {
+              if (!canceled) start(loader, item, key).then(resolve, reject);
+            });
+          });
+          // Existing mini-game adapters write the subpackage wait to the shared URL slot.
+          manager["_loadingPromises"][key] = pending;
+          return pending;
+        };
+        return { manager, ready };
+      }
+
+      it.each(["url", "all"])("cancels both waits before the asset starts (%s)", async (mode) => {
+        const { manager, ready } = setup();
+        const load = vi
+          .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
+          .mockReturnValue(AssetPromise.resolve({}));
+        try {
+          const results = Promise.allSettled([manager.load(url), manager.load(url)]);
+          expect(ready).toHaveLength(2);
+          if (mode === "url") manager.cancelNotLoaded(url);
+          else manager.cancelNotLoaded();
+          ready.forEach((resume) => resume());
+          expect(await results).toEqual(Array(2).fill({ status: "rejected", reason: "canceled" }));
+          expect(load).not.toHaveBeenCalled();
+        } finally {
+          load.mockRestore();
+        }
+      });
+
+      it("keeps an uncached subpackage wait out of the shared URL slot", async () => {
+        const { manager, ready } = setup();
+        const scene = { instanceId: 101 };
+        const json = { instanceId: 102 };
+        const loadScene = vi
+          .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
+          .mockReturnValue(AssetPromise.resolve(scene));
+        const loadJSON = vi
+          .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
+          .mockReturnValue(AssetPromise.resolve(json));
+        try {
+          const wait = manager.load(url);
+          const cached = manager.load({ url: remote, type: AssetType.JSON });
+          const secondWait = manager.load(url);
+          const follower = manager.load({ url: remote, type: AssetType.JSON });
+          ready.forEach((resume) => resume());
+          expect(await wait).toBe(scene);
+          expect(await secondWait).toBe(scene);
+          expect(await cached).toBe(json);
+          expect(await follower).toBe(json);
+          expect(loadJSON).toHaveBeenCalledTimes(1);
+          expect(loadScene).toHaveBeenCalledTimes(2);
+        } finally {
+          loadJSON.mockRestore();
+          loadScene.mockRestore();
+        }
+      });
+    });
+
     it("isolates concurrent cached and uncached loaders sharing the same URL", async () => {
       const resourceManager = engine.resourceManager;
       const url = "Assets/shared-cached-uncached.json";

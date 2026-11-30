@@ -365,7 +365,18 @@ export class ResourceManager {
 
     // Uncached path
     if (!loader.useCache) {
+      const loadingPromises = this._loadingPromises;
+      const shared = loadingPromises[remoteAssetBaseURL];
       const mainPromise = this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
+      // Older mini-game adapters put their subpackage wait in the shared URL slot.
+      if (loadingPromises[remoteAssetBaseURL] === mainPromise) {
+        if (shared) {
+          loadingPromises[remoteAssetBaseURL] = shared;
+        } else {
+          delete loadingPromises[remoteAssetBaseURL];
+        }
+      }
+      this._trackUncachedLoadingPromise(remoteAssetBaseURL, mainPromise);
       return queryPath
         ? this._createUncachedSubAssetPromise<T>(this._getRemoteAssetURL(remoteAssetBaseURL, paths), paths, mainPromise)
         : mainPromise;
@@ -423,7 +434,6 @@ export class ResourceManager {
   private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, remoteAssetBaseURL: string): AssetPromise<T> {
     const promise = loader.load(item, this);
     if (!loader.useCache) {
-      this._trackUncachedLoadingPromise(remoteAssetBaseURL, promise);
       return promise;
     }
 
