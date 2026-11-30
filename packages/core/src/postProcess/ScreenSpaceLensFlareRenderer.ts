@@ -66,7 +66,7 @@ export class ScreenSpaceLensFlareRenderer {
     const engine = this._engine;
     const material = this._material;
     const data = material.shaderData;
-    const ghosts = effect.screenSpaceGhostIntensity.value;
+    const ghosts = effect.ghostIntensity.value;
     const halo = effect._haloWeight;
     const streaks = effect._streakWeight;
     const total = ghosts + halo + streaks;
@@ -75,17 +75,10 @@ export class ScreenSpaceLensFlareRenderer {
     const aspect = source.width / source.height;
     data
       .getVector4(ScreenSpaceLensFlareRenderer._shape)
-      .set(
-        aspect,
-        effect.screenSpaceGhostSpacing.value || 1,
-        effect.screenSpaceChromaticAberration.value,
-        effect.screenSpaceStarburstIntensity.value
-      );
-    data
-      .getVector2(ScreenSpaceLensFlareRenderer._halo)
-      .set(effect.screenSpaceHaloRadius.value, effect.screenSpaceHaloThickness.value);
+      .set(aspect, effect.ghostSpacing.value || 1, effect.chromaticAberration.value, effect.starburstIntensity.value);
+    data.getVector2(ScreenSpaceLensFlareRenderer._halo).set(effect.haloRadius.value, effect.haloThickness.value);
     const colorParams = data.getVector4(ScreenSpaceLensFlareRenderer._colorParams);
-    ScreenSpaceLensFlareRenderer.setColorParams(colorParams, effect.screenSpaceThreshold.value, source.format);
+    ScreenSpaceLensFlareRenderer.setColorParams(colorParams, effect.threshold.value, source.format);
     // A half-threshold knee is dark below half the threshold. Preserve that range for very high values.
     colorParams.x = Math.min(
       colorParams.x,
@@ -105,7 +98,7 @@ export class ScreenSpaceLensFlareRenderer {
       working = this.allocateTarget(source, width, height);
       let synthesized = working;
       if (streaks > 0) {
-        const radius = Math.min(effect.screenSpaceStreakLength.value / aspect, 1);
+        const radius = Math.min(effect.streakLength.value / aspect, 1);
         // A five-tap pass extends the support by twice its stride. Growing strides by five
         // lets the previous pass cover the next stride, with no gaps between the taps.
         const passes = Math.ceil(Math.log1p(2 * radius * width) / Math.log(5));
@@ -136,7 +129,7 @@ export class ScreenSpaceLensFlareRenderer {
       }
     }
 
-    return effect.screenSpaceIntensity.value * total;
+    return effect.intensity.value * total;
   }
 
   destroy(): void {

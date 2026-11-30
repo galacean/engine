@@ -70,10 +70,10 @@ describe("LensFlareEffect", () => {
     useTarget(width, height);
     postProcess = scene.createRootEntity("Post-process").addComponent(PostProcess);
     flare = postProcess.addEffect(LensFlareEffect);
-    flare.screenSpaceChromaticAberration.value = 0;
-    flare.screenSpaceHaloIntensity.value = 0;
-    flare.screenSpaceStarburstIntensity.value = 0;
-    flare.screenSpaceStreakIntensity.value = 0;
+    flare.chromaticAberration.value = 0;
+    flare.haloIntensity.value = 0;
+    flare.starburstIntensity.value = 0;
+    flare.streakIntensity.value = 0;
   });
 
   afterEach(() => {
@@ -89,7 +89,7 @@ describe("LensFlareEffect", () => {
 
     engine.update();
     expect(sample(0.75, 0.75)).toEqual([0, 0, 0, 255]);
-    flare.screenSpaceIntensity.value = 0.5;
+    flare.intensity.value = 0.5;
     engine.update();
     const red = sample(0.75, 0.75);
     const blue = sample(0.25, 0.65);
@@ -109,11 +109,11 @@ describe("LensFlareEffect", () => {
 
   it("keeps the normalized streak width at different render resolutions", () => {
     createPatch(0.25, 0.25, new Color(4, 0, 0, 1), 5, 6);
-    flare.screenSpaceIntensity.value = 1;
-    flare.screenSpaceGhostIntensity.value = 0;
-    flare.screenSpaceStreakIntensity.value = 1;
+    flare.intensity.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
     const radius = 0.16;
-    flare.screenSpaceStreakLength.value = radius;
+    flare.streakLength.value = radius;
     for (const scale of [1, 3]) {
       useTarget(width * scale, height * scale);
       engine.update();
@@ -128,7 +128,7 @@ describe("LensFlareEffect", () => {
 
   it("keeps screen-space ghosts independent of Bloom threshold, resolution, and filtering", () => {
     createPatch(0.25, 0.25, new Color(3, 0.6, 0.2, 1));
-    flare.screenSpaceIntensity.value = 0.3;
+    flare.intensity.value = 0.3;
     engine.update();
     const baseline = sample(0.75, 0.75);
     expect(baseline[0]).toBeGreaterThan(15);
@@ -152,7 +152,7 @@ describe("LensFlareEffect", () => {
 
   it("feathers ghost samples across the projected viewport edge", () => {
     createPatch(0.03, 0.5, new Color(4, 0, 0, 1), 5, 32);
-    flare.screenSpaceIntensity.value = 1;
+    flare.intensity.value = 1;
     engine.update();
     // The second ghost maps the left edge of the color buffer to u = 0.75.
     const inner = sample(0.71, 0.5)[0];
@@ -164,14 +164,14 @@ describe("LensFlareEffect", () => {
 
   it("separates red and blue edges of a neutral ghost", () => {
     createPatch(0.25, 0.25, new Color(4, 4, 4, 1));
-    flare.screenSpaceIntensity.value = 0.55;
+    flare.intensity.value = 0.55;
     engine.update();
     const left = 0.75 - 5 / width;
     const right = 0.75 + 5 / width;
     const neutral = sample(left, 0.75);
     expect(Math.abs(neutral[0] - neutral[2])).toBeLessThanOrEqual(2);
 
-    flare.screenSpaceChromaticAberration.value = 0.05;
+    flare.chromaticAberration.value = 0.05;
     engine.update();
     const redEdge = sample(left, 0.75);
     const blueEdge = sample(right, 0.75);
@@ -182,10 +182,10 @@ describe("LensFlareEffect", () => {
 
   it("renders an aspect-correct halo around a centered highlight", () => {
     createPatch(0.5, 0.5, new Color(4, 0, 0, 1), 5, 12);
-    flare.screenSpaceIntensity.value = 1;
-    flare.screenSpaceGhostIntensity.value = 0;
-    flare.screenSpaceHaloIntensity.value = 1;
-    const radius = flare.screenSpaceHaloRadius.value;
+    flare.intensity.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.haloIntensity.value = 1;
+    const radius = flare.haloRadius.value;
     engine.update();
     expect(sample(0.5 + radius / camera.aspectRatio, 0.5)[0]).toBeGreaterThan(20);
     expect(sample(0.5, 0.5 + radius)[0]).toBeGreaterThan(20);
@@ -194,8 +194,8 @@ describe("LensFlareEffect", () => {
 
   it("modulates flare brightness along the starburst rays", () => {
     scene.background.solidColor.set(0.65, 0, 0, 1);
-    flare.screenSpaceThreshold.value = 0;
-    flare.screenSpaceIntensity.value = 0.45;
+    flare.threshold.value = 0;
+    flare.intensity.value = 0.45;
     const radius = 0.28;
     const rayU = 0.5 + radius / camera.aspectRatio;
     const betweenU = 0.5 + (radius * Math.cos(Math.PI / 8)) / camera.aspectRatio;
@@ -203,7 +203,7 @@ describe("LensFlareEffect", () => {
     engine.update();
     const ray = sample(rayU, 0.5)[0];
     const between = sample(betweenU, betweenV)[0];
-    flare.screenSpaceStarburstIntensity.value = 1;
+    flare.starburstIntensity.value = 1;
     engine.update();
     const rayDim = ray - sample(rayU, 0.5)[0];
     const betweenDim = between - sample(betweenU, betweenV)[0];
@@ -213,10 +213,10 @@ describe("LensFlareEffect", () => {
   it("gives highlights a soft knee and limits the effect of isolated HDR spikes", () => {
     function flareDelta(brightness: number): number {
       scene.background.solidColor.set(brightness, 0, 0, 1);
-      flare.screenSpaceIntensity.value = 0;
+      flare.intensity.value = 0;
       engine.update();
       const baseline = sample(0.5, 0.5)[0];
-      flare.screenSpaceIntensity.value = 1;
+      flare.intensity.value = 1;
       engine.update();
       return sample(0.5, 0.5)[0] - baseline;
     }
@@ -252,9 +252,9 @@ describe("LensFlareEffect", () => {
     const blueMax = (2 - 2 ** -bits) * 2 ** 15;
     const blue = blueMax - 2 ** (15 - bits);
     scene.background.solidColor.set(0, 0, blue, 1);
-    flare.screenSpaceThreshold.value = 0;
-    flare.screenSpaceIntensity.value = 4;
-    flare.screenSpaceStreakIntensity.value = 1;
+    flare.threshold.value = 0;
+    flare.intensity.value = 4;
+    flare.streakIntensity.value = 1;
 
     engine.update();
     const result = new Float32Array(4);
@@ -262,7 +262,7 @@ describe("LensFlareEffect", () => {
     expect(result[2]).toBe(blueMax);
     expect(result.every(Number.isFinite)).toBe(true);
 
-    flare.screenSpaceThreshold.value = Number.POSITIVE_INFINITY;
+    flare.threshold.value = Number.POSITIVE_INFINITY;
     engine.update();
     texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
     expect(result[2]).toBe(blue);
