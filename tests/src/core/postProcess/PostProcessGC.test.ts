@@ -169,6 +169,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     engine.resourceManager.gc();
     expect(primitive.destroyed).toBe(false);
     expect(initialBuffer.destroyed).toBe(false);
+    expect(initialBuffer.isGCIgnored).toBe(false);
     expect(() => engine!.update()).not.toThrow();
 
     // Multiple resizes must immediately destroy superseded vertex buffers
@@ -177,6 +178,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(secondBuffer).not.toBe(initialBuffer);
     expect(initialBuffer.destroyed).toBe(true);
     expect(secondBuffer.destroyed).toBe(false);
+    expect(secondBuffer.isGCIgnored).toBe(false);
 
     (trail as any)._resizeBuffer(128);
     const thirdBuffer = (trail as any)._vertexBuffer;

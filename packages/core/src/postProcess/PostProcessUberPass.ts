@@ -79,6 +79,8 @@ export class PostProcessUberPass extends PostProcessPass {
     }
     const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
     Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
+    // Clear transient user texture so _uberMaterial (isGCIgnored) never pins dirtTexture across gc()
+    uberShaderData.setTexture(BloomEffect._dirtTextureProp, null);
   }
 
   /**

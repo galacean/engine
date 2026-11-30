@@ -370,7 +370,6 @@ export class TrailRenderer extends Renderer {
       BufferUsage.Dynamic,
       false
     );
-    newVertexBuffer.isGCIgnored = true;
     const newVertices = new Float32Array(pointCount * pointFloatStride);
 
     // Migrate existing vertex data
