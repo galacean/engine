@@ -528,14 +528,16 @@ export class Entity extends EngineObject {
     super._onDestroy();
 
     const components = this._components;
-    for (let i = components.length - 1; i >= 0; i--) {
-      components[i].destroy();
-    }
-    this._components.length = 0;
-
-    if (this._templateResource) {
-      this._isTemplate || this._templateResource._addReferCount(-1);
-      this._templateResource = null!;
+    try {
+      for (let i = components.length - 1; i >= 0; i--) {
+        components[i].destroy();
+      }
+    } finally {
+      this._components.length = 0;
+      if (this._templateResource) {
+        this._isTemplate || this._templateResource._addReferCount(-1);
+        this._templateResource = null!;
+      }
     }
 
     const children = this._children;

@@ -1,6 +1,8 @@
 import { DataObject } from "../base/DataObject";
+import { ignoreClone } from "../clone/CloneDecorators";
 import { Color, MathUtil, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { Texture } from "../texture";
+import type { PostProcess } from "./PostProcess";
 
 /**
  * Represents a parameter of a post process effect.
@@ -101,12 +103,55 @@ export class PostProcessEffectBoolParameter extends PostProcessEffectParameter<b
  * Represents a texture parameter of a post process effect.
  */
 export class PostProcessEffectTextureParameter extends PostProcessEffectParameter<Texture | null> {
+  @ignoreClone
+  private _postProcess: PostProcess | null = null;
+
+  override get value(): Texture | null {
+    return this._value;
+  }
+
+  override set value(value: Texture | null) {
+    const lastValue = this._value;
+    if (lastValue !== value) {
+      const postProcess = this._postProcess;
+      if (postProcess) {
+        if (lastValue) {
+          postProcess._addTextureReferCount(lastValue, -1);
+        }
+        if (value) {
+          postProcess._addTextureReferCount(value, 1);
+        }
+      }
+      this._value = value;
+    }
+  }
+
   /**
    * Create a new texture parameter.
    * @param value - The default texture of the parameter
    */
   constructor(value: Texture | null) {
     super(value, false);
+  }
+
+  /**
+   * @internal
+   */
+  _setPostProcess(postProcess: PostProcess | null): void {
+    const lastPostProcess = this._postProcess;
+    if (lastPostProcess === postProcess) {
+      return;
+    }
+    const value = this._value;
+    if (value) {
+      if (lastPostProcess) {
+        lastPostProcess._addTextureReferCount(value, -1);
+      }
+      if (postProcess) {
+        postProcess._addTextureReferCount(value, 1);
+      }
+    }
+    this._postProcess = postProcess;
   }
 }
 

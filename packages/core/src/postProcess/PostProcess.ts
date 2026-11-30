@@ -1,12 +1,14 @@
 import { Logger } from "../base";
+import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
 import { Layer } from "../Layer";
+import type { Texture } from "../texture";
 import { PostProcessEffect } from "./PostProcessEffect";
 
 /**
  * Post Process component can be used for global or local post-processing.
  */
-export class PostProcess extends Component {
+export class PostProcess extends Component implements ICloneHook<PostProcess> {
   /**
    * The layer to which the PostProcess belongs.
    */
@@ -90,6 +92,7 @@ export class PostProcess extends Component {
     }
 
     const effect = new type() as InstanceType<T>;
+    effect._setPostProcess(this);
     this._effects.push(effect);
     return effect;
   }
@@ -106,10 +109,18 @@ export class PostProcess extends Component {
     for (let i = 0; i < length; i++) {
       const effect = effects[i] as InstanceType<T>;
       if (effect instanceof type) {
+        effect._setPostProcess(null);
         effects.splice(i, 1);
         return effect;
       }
     }
+  }
+
+  /**
+   * @internal
+   */
+  _addTextureReferCount(texture: Texture, count: number): void {
+    this._addResourceReferCount(texture, count);
   }
 
   /**
@@ -130,10 +141,24 @@ export class PostProcess extends Component {
 
   /**
    * @internal
+   */
+  _onClone(target: PostProcess): void {
+    const effects = target._effects;
+    for (let i = 0, n = effects.length; i < n; i++) {
+      effects[i]._setPostProcess(target);
+    }
+  }
+
+  /**
+   * @internal
    * @inheritdoc
    */
   override _onDestroy(): void {
     super._onDestroy();
-    this._effects.length = 0;
+    const effects = this._effects;
+    for (let i = 0, n = effects.length; i < n; i++) {
+      effects[i]._setPostProcess(null);
+    }
+    effects.length = 0;
   }
 }

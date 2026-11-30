@@ -231,12 +231,13 @@ describe("PostProcess", () => {
     cloneBloom.intensity.value = 3;
     expect(bloomEffect.intensity.value).to.equal(1.5);
 
-    // Texture parameter shares the same texture reference without touching its refCount.
+    // Texture parameter shares the same texture reference and retains refCount independently on the clone.
     expect(cloneBloom.dirtTexture).to.not.equal(bloomEffect.dirtTexture);
     expect(cloneBloom.dirtTexture.value).to.equal(dirtTexture);
-    expect(dirtTexture.refCount).to.equal(refCount);
+    expect(dirtTexture.refCount).to.equal(refCount + 1);
 
     cloneEntity.destroy();
+    expect(dirtTexture.refCount).to.equal(refCount);
   });
 
   it("Post Process", () => {

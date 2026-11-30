@@ -10,6 +10,7 @@ import {
   PostProcess,
   PrefabResource,
   PrimitiveMesh,
+  Script,
   Sprite,
   SpriteRenderer,
   Texture2D,
@@ -51,13 +52,19 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     bloom.dirtIntensity.value = 1;
     const dirtTexture = new Texture2D(engine, 4, 4);
     bloom.dirtTexture.value = dirtTexture;
+    expect(dirtTexture.refCount).toBe(1);
 
+    // Active Bloom dirtTexture must stay alive across gc() and continue rendering cleanly
     expect(() => engine!.update()).not.toThrow();
-    expect(dirtTexture.refCount).toBe(0);
+    expect(dirtTexture.refCount).toBe(1);
+    engine.resourceManager.gc();
+    expect(dirtTexture.destroyed).toBe(false);
+    expect(() => engine!.update()).not.toThrow();
 
     // Detach dirtTexture and run gc(): PostProcessUberPass must not pin dirtTexture,
     // while keeping its own internal materials alive across gc().
     bloom.dirtTexture.value = null;
+    expect(dirtTexture.refCount).toBe(0);
     engine.resourceManager.gc();
 
     expect(() => engine!.update()).not.toThrow();
@@ -65,6 +72,17 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(uberPass._uberMaterial.destroyed).toBe(false);
     expect(uberPass._bloomMaterial.destroyed).toBe(false);
     expect(dirtTexture.destroyed).toBe(true);
+
+    // Destroying the PostProcess entity must also release texture references cleanly
+    const secondDirtTexture = new Texture2D(engine, 4, 4);
+    bloom.dirtTexture.value = secondDirtTexture;
+    expect(secondDirtTexture.refCount).toBe(1);
+    expect(() => engine!.update()).not.toThrow();
+    postEntity.destroy();
+    engine.update();
+    expect(secondDirtTexture.refCount).toBe(0);
+    engine.resourceManager.gc();
+    expect(secondDirtTexture.destroyed).toBe(true);
 
     // Ensure materials are properly released when the engine is destroyed
     const uberMat = uberPass._uberMaterial;
@@ -502,5 +520,75 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(tfPrimitive.destroyed).toBe(true);
     expect(tfBufferA.destroyed).toBe(true);
     expect(tfBufferB.destroyed).toBe(true);
+  });
+
+  it("releases ParticleRenderer resources cleanly when a nested prefab root is marked as template after instantiation", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    const innerPrefab = new PrefabResource(engine, "nested-inner");
+    const innerRoot = new Entity(engine, "inner-root");
+    (innerRoot as any)._markAsTemplate(innerPrefab);
+    innerPrefab._root = innerRoot;
+    innerRoot.addComponent(ParticleRenderer);
+
+    // Mirrors HierarchyParser._loadPrefabInstance: instantiate inner prefab first (non-template),
+    // then mark the instantiated root as a template of the outer prefab.
+    const outerPrefab = new PrefabResource(engine, "nested-outer");
+    const nestedInstanceRoot = innerPrefab.instantiate();
+    const nestedParticle = nestedInstanceRoot.getComponent(ParticleRenderer)!;
+    const nestedGenerator = nestedParticle.generator as any;
+    const nestedPrimitive = nestedGenerator._primitive;
+    const nestedInstanceVB = nestedGenerator._instanceVertexBufferBinding.buffer;
+    expect(nestedPrimitive.refCount).toBe(1);
+    expect(nestedInstanceVB.refCount).toBe(2);
+
+    (nestedInstanceRoot as any)._markAsTemplate(outerPrefab);
+    outerPrefab._root = nestedInstanceRoot;
+
+    // Resizing after template marking acquires a new buffer via superResource while releasing old refCount buffer
+    nestedGenerator._resizeInstanceBuffer(256);
+    expect(nestedInstanceVB.destroyed).toBe(true);
+    const resizedInstanceVB = nestedGenerator._instanceVertexBufferBinding.buffer;
+    expect(resizedInstanceVB.destroyed).toBe(false);
+
+    // Destroying outerPrefab must release both ownership modes cleanly with zero leaks
+    outerPrefab.destroy();
+    expect(nestedPrimitive.destroyed).toBe(true);
+    expect(nestedPrimitive.refCount).toBe(0);
+    expect(resizedInstanceVB.destroyed).toBe(true);
+    expect(resizedInstanceVB.refCount).toBe(0);
+
+    innerPrefab.destroy();
+  });
+
+  it("releases prefab templateResource refCount even if a component's onDestroy throws", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas });
+
+    class ThrowingScript extends Script {
+      override onDestroy(): void {
+        throw new Error("boom in onDestroy");
+      }
+    }
+
+    const prefab = new PrefabResource(engine, "throwing-clone-prefab");
+    const templateRoot = new Entity(engine, "template-root");
+    (templateRoot as any)._markAsTemplate(prefab);
+    prefab._root = templateRoot;
+
+    const clone = prefab.instantiate();
+    clone.addComponent(ThrowingScript);
+    expect(prefab.refCount).toBe(1);
+
+    expect(() => clone.destroy()).toThrow("boom in onDestroy");
+    expect(prefab.refCount).toBe(0);
+
+    engine.resourceManager.gc();
+    expect(prefab.destroyed).toBe(true);
   });
 });

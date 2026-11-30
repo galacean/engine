@@ -1,12 +1,16 @@
 import { DataObject } from "../base/DataObject";
-import { PostProcessEffectParameter } from "./PostProcessEffectParameter";
+import { ignoreClone } from "../clone/CloneDecorators";
+import type { PostProcess } from "./PostProcess";
+import { PostProcessEffectParameter, PostProcessEffectTextureParameter } from "./PostProcessEffectParameter";
 
 /**
  * The base class for post process effect.
  */
 export class PostProcessEffect extends DataObject {
   private _enabled = true;
+  @ignoreClone
   private _parameters: PostProcessEffectParameter<any>[] = [];
+  @ignoreClone
   private _parameterInitialized = false;
 
   /**
@@ -31,6 +35,19 @@ export class PostProcessEffect extends DataObject {
    */
   isValid(): boolean {
     return this._enabled;
+  }
+
+  /**
+   * @internal
+   */
+  _setPostProcess(postProcess: PostProcess | null): void {
+    const parameters = this._getParameters();
+    for (let i = 0, n = parameters.length; i < n; i++) {
+      const parameter = parameters[i];
+      if (parameter instanceof PostProcessEffectTextureParameter) {
+        parameter._setPostProcess(postProcess);
+      }
+    }
   }
 
   /**
