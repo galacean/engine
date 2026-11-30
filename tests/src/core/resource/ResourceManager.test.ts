@@ -270,6 +270,43 @@ describe("ResourceManager", () => {
       }
     });
 
+    it("forwards progress and cascades cancellation for uncached sub-asset requests", async () => {
+      const resourceManager = new ResourceManager(engine);
+      const subUrl = "Assets/sub-uncached.scene?q=rootEntities[0]";
+      const resolves: ((value?: any) => void)[] = [];
+      const setCompletes: ((loaded: number, total: number) => void)[] = [];
+      const cancelSpies = [vi.fn(), vi.fn()];
+      let loadIndex = 0;
+      const loaderSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load").mockImplementation(
+        () =>
+          new AssetPromise((resolve, _reject, setComplete, _setDetail, onCancel) => {
+            resolves.push(resolve);
+            setCompletes.push(setComplete);
+            onCancel(cancelSpies[loadIndex++]);
+          }) as any
+      );
+
+      try {
+        const progressSpy = vi.fn();
+        const firstSub = resourceManager.load<any>({ type: AssetType.Scene, url: subUrl }).onProgress(progressSpy);
+        setCompletes[0](1, 2);
+        expect(progressSpy).toHaveBeenCalledWith(1, 2);
+
+        const child = { name: "hero" };
+        resolves[0]({ rootEntities: [child] });
+        await expect(firstSub).resolves.toBe(child);
+
+        const secondSub = resourceManager.load<any>({ type: AssetType.Scene, url: subUrl });
+        resourceManager.cancelNotLoaded(subUrl);
+        expect(cancelSpies[0]).not.toHaveBeenCalled();
+        expect(cancelSpies[1]).toHaveBeenCalledOnce();
+        await expect(secondSub).rejects.toBe("canceled");
+      } finally {
+        resourceManager.cancelNotLoaded();
+        loaderSpy.mockRestore();
+      }
+    });
+
     it("resolves a relative baseUrl once at the request boundary", async () => {
       const resourceManager = engine.resourceManager;
       const requestSpy = vi

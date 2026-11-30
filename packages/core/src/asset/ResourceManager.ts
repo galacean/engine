@@ -365,10 +365,9 @@ export class ResourceManager {
 
     if (!loader.useCache) {
       const mainPromise = this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
-      if (!queryPath) return mainPromise;
-      const subPromise = mainPromise.then((resource) => this._getResolveResource(resource, paths) as T);
-      this._trackUncachedLoadingPromise(this._getRemoteAssetURL(remoteAssetBaseURL, paths), subPromise);
-      return subPromise;
+      return queryPath
+        ? this._createUncachedSubAssetPromise<T>(this._getRemoteAssetURL(remoteAssetBaseURL, paths), paths, mainPromise)
+        : mainPromise;
     }
 
     // Check cache
@@ -404,7 +403,7 @@ export class ResourceManager {
         loadingPromises[remoteAssetBaseURL] ||
         this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
 
-      return this._createSubAssetPromiseCallback<T>(remoteAssetBaseURL, remoteAssetURL, queryPath, mainPromise);
+      return this._createSubAssetPromiseCallback<T>(remoteAssetBaseURL, remoteAssetURL, queryPath, paths, mainPromise);
     }
 
     return this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
@@ -449,6 +448,7 @@ export class ResourceManager {
     remoteAssetBaseURL: string,
     remoteAssetURL: string,
     assetSubPath: string,
+    paths: string[],
     mainPromise: AssetPromise<unknown>
   ): AssetPromise<T> {
     const loadingPromises = this._loadingPromises;
@@ -461,22 +461,14 @@ export class ResourceManager {
     }
 
     // Pending
-    const promise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
+    // A loader may finish the main asset before its eager sub-asset notification reaches this callback.
+    // Always resolve from the completed main asset as the authoritative fallback so callback cleanup cannot
+    // strand a sub-asset request.
+    const promise = this._createSubAssetPromise<T>(mainPromise, paths, false, (resolve, reject) => {
       (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {})[assetSubPath] = {
         resolve,
         reject
       };
-
-      // A loader may finish the main asset before its eager sub-asset notification reaches this callback.
-      // Always resolve from the completed main asset as the authoritative fallback so callback cleanup cannot
-      // strand a sub-asset request.
-      mainPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then((resource) => {
-        try {
-          resolve(this._getResolveResource(resource, this._parseQueryPath(assetSubPath)) as T);
-        } catch (error) {
-          reject(error);
-        }
-      }, reject);
     });
 
     loadingPromises[remoteAssetURL] = promise;
@@ -489,6 +481,38 @@ export class ResourceManager {
     );
 
     return promise;
+  }
+
+  private _createUncachedSubAssetPromise<T>(
+    remoteAssetURL: string,
+    paths: string[],
+    mainPromise: AssetPromise<unknown>
+  ): AssetPromise<T> {
+    const promise = this._createSubAssetPromise<T>(mainPromise, paths, true);
+    this._trackUncachedLoadingPromise(remoteAssetURL, promise);
+    return promise;
+  }
+
+  private _createSubAssetPromise<T>(
+    mainPromise: AssetPromise<unknown>,
+    paths: string[],
+    cascadeCancel: boolean,
+    onPending?: (resolve: (value: T) => void, reject: (reason: unknown) => void) => void
+  ): AssetPromise<T> {
+    return new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
+      onPending?.(resolve, reject);
+      if (cascadeCancel) {
+        onCancel(() => mainPromise.cancel());
+      }
+
+      mainPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then((resource) => {
+        try {
+          resolve(this._getResolveResource(resource, paths) as T);
+        } catch (error) {
+          reject(error);
+        }
+      }, reject);
+    });
   }
 
   private _cancelLoadingByKey(key: string): void {
