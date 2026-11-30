@@ -99,7 +99,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
   private _taskDetailProgress: Record<string, TaskCompleteProgress>;
   private _onTaskCompleteCallbacks: TaskCompleteCallback[] | undefined = [];
   private _onTaskDetailCallbacks: TaskDetailCallback[] | undefined = [];
-  private _onCancelHandler: () => void;
+  private _onCancelHandler?: () => void;
   private _reject: (reason: any) => void;
 
   /**
@@ -116,6 +116,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
         if (this._state === PromiseState.Pending) {
           resolve(value);
           this._state = PromiseState.Fulfilled;
+          this._onCancelHandler = undefined;
           this._onTaskCompleteCallbacks = undefined;
           this._onTaskDetailCallbacks = undefined;
         }
@@ -124,6 +125,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
         if (this._state === PromiseState.Pending) {
           reject(reason);
           this._state = PromiseState.Rejected;
+          this._onCancelHandler = undefined;
           this._onTaskCompleteCallbacks = undefined;
           this._onTaskDetailCallbacks = undefined;
         }
@@ -167,6 +169,18 @@ export class AssetPromise<T> implements PromiseLike<T> {
     onTaskComplete?: (loaded: number, total: number) => void,
     onTaskDetail?: (identifier: string, loaded: number, total: number) => void
   ): AssetPromise<T> {
+    this._replayProgress(onTaskComplete, onTaskDetail);
+
+    if (this._state === PromiseState.Pending) {
+      onTaskComplete && this._onTaskCompleteCallbacks!.push(onTaskComplete);
+      onTaskDetail && this._onTaskDetailCallbacks!.push(onTaskDetail);
+    }
+
+    return this;
+  }
+
+  /** @internal */
+  _replayProgress(onTaskComplete?: TaskCompleteCallback, onTaskDetail?: TaskDetailCallback): void {
     const completeProgress = this._taskCompleteProgress;
     const detailProgress = this._taskDetailProgress;
     if (completeProgress) {
@@ -179,13 +193,6 @@ export class AssetPromise<T> implements PromiseLike<T> {
         onTaskDetail?.(url, loaded, total);
       }
     }
-
-    if (this._state === PromiseState.Pending) {
-      onTaskComplete && this._onTaskCompleteCallbacks!.push(onTaskComplete);
-      onTaskDetail && this._onTaskDetailCallbacks!.push(onTaskDetail);
-    }
-
-    return this;
   }
 
   then<TResult1 = T, TResult2 = never>(
@@ -238,7 +245,11 @@ export class AssetPromise<T> implements PromiseLike<T> {
     }
     this._state = PromiseState.Canceled;
     this._reject("canceled");
-    this._onCancelHandler && this._onCancelHandler();
+    const onCancel = this._onCancelHandler;
+    this._onCancelHandler = undefined;
+    this._onTaskCompleteCallbacks = undefined;
+    this._onTaskDetailCallbacks = undefined;
+    onCancel?.call(this);
     return this;
   }
 }

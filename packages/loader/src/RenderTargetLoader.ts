@@ -17,6 +17,7 @@ class RenderTargetLoader extends Loader<RenderTarget> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<RenderTarget> {
     const { engine } = resourceManager;
     const remoteAssetBaseURL = resourceManager._getRemoteUrl(item.url!);
+    const notify = resourceManager._getSubAssetNotifier(remoteAssetBaseURL);
     return resourceManager
       ._requestByRemoteUrl<IRenderTargetData>(remoteAssetBaseURL, {
         ...item,
@@ -46,7 +47,7 @@ class RenderTargetLoader extends Loader<RenderTarget> {
 
         // Notify pending sub-asset requests for colorTextures
         for (let i = 0, n = colorTextures.length; i < n; i++) {
-          resourceManager._onSubAssetSuccess(remoteAssetBaseURL, `colorTextures[${i}]`, colorTextures[i]);
+          notify(`colorTextures[${i}]`, colorTextures[i]);
         }
 
         return rt;
