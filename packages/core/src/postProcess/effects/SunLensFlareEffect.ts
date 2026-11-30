@@ -54,8 +54,8 @@ export class SunLensFlareEffect extends PostProcessEffect {
   /** @internal */
   static _tfParams1Property: ShaderProperty = ShaderProperty.getByName("renderer_SunLensFlareVisibilityParams1");
 
-  /** Overall linear HDR intensity multiplier. Zero disables rendering. */
-  intensity = new PostProcessEffectFloatParameter(0.85, 0, 4);
+  /** Overall linear HDR intensity multiplier. Defaults to zero for local volume blending. */
+  intensity = new PostProcessEffectFloatParameter(0, 0, 4);
   /** Multiplier for the sun core glow and starburst frills. */
   glareIntensity = new PostProcessEffectFloatParameter(0.75, 0, 4);
   /** Multiplier for the circular, pinpoint, and hexagonal optical-axis ghosts. */
@@ -111,7 +111,7 @@ export class SunLensFlareEffect extends PostProcessEffect {
       const invLen = -1 / Math.sqrt(overrideLenSq);
       dirToSun.set(overrideDir.x * invLen, overrideDir.y * invLen, overrideDir.z * invLen);
     } else {
-      const sunlight = scene._lightManager._sunlight ?? scene.sun;
+      const sunlight = scene._getSunlight();
       if (!sunlight) {
         return out;
       }

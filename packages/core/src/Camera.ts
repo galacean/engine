@@ -718,9 +718,11 @@ export class Camera extends Component {
    * @internal
    * Whether independent canvas is enabled.
    */
-  _isIndependentCanvasEnabled(): boolean {
+  _isIndependentCanvasEnabled(
+    postProcessEnabled = this.enablePostProcess && this.scene!.postProcessManager._isValid()
+  ): boolean {
     // Uber pass need internal RT
-    if (this.enablePostProcess && this.scene!.postProcessManager._isValid()) {
+    if (postProcessEnabled) {
       return true;
     }
 

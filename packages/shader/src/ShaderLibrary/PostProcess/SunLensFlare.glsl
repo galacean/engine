@@ -42,7 +42,7 @@ vec4 renderer_SunLensFlareVisibilityParams1;
 vec4 material_SunLensFlareParams0;
 // x: glareIntensity, y: ghostIntensity, z: ghostSpread, w: ghostChromaticity
 vec4 material_SunLensFlareParams1;
-// rgb: linear tint (pre-compensated when composited directly into Bloom _mipRT[0]), a: animation time (seconds)
+// rgb: linear flare tint, a: animation time in seconds
 vec4 material_SunLensFlareTint;
 
 vec2 toSunLensFlareDepthUv(vec2 screenUv, vec4 depthRect) {

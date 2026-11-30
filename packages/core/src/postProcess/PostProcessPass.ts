@@ -58,8 +58,9 @@ export abstract class PostProcessPass extends EngineObject {
    * @remarks
    * This method can be overridden to control the pass's real validity.
    * @param postProcessManager - The post process manager
+   * @param camera - The camera with prepared post process state for the current render, if available
    */
-  isValid(postProcessManager: PostProcessManager): boolean {
+  isValid(postProcessManager: PostProcessManager, camera?: Camera): boolean {
     return this._isActive;
   }
 

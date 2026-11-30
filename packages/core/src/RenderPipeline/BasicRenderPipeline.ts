@@ -1,4 +1,4 @@
-import { MathUtil, Vector2, Vector4 } from "@galacean/engine-math";
+import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
@@ -8,9 +8,9 @@ import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
-import { FinalPass } from "../postProcess";
-import type { SunLensFlareHistory } from "../postProcess/SunLensFlareRenderer";
-import { SunLensFlareEffect, type SunLensFlareScreenState } from "../postProcess/effects/SunLensFlareEffect";
+import { FinalPass, PostProcessUberPass } from "../postProcess";
+import { SunLensFlareCameraState } from "../postProcess/SunLensFlareRenderer";
+import { SunLensFlareEffect } from "../postProcess/effects/SunLensFlareEffect";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
@@ -19,7 +19,6 @@ import { CascadedShadowCasterPass } from "../shadow/CascadedShadowCasterPass";
 import { ShadowType } from "../shadow/enum/ShadowType";
 import {
   RenderTarget,
-  Texture,
   Texture2D,
   TextureCubeFace,
   TextureFilterMode,
@@ -42,19 +41,7 @@ export class BasicRenderPipeline {
   _cullingResults: CullingResults;
 
   /** @internal */
-  readonly _sunLensFlareScreenState: SunLensFlareScreenState = {
-    visible: false,
-    sunU: 0.5,
-    sunV: 0.5,
-    effectiveIntensity: 0,
-    aspectRatio: 1
-  };
-  /** @internal */
-  readonly _sunLensFlareDepthRect = new Vector4(1, 1, 0, 0);
-  /** @internal */
-  _sunLensFlareDepthTexture: Texture | null = null;
-  /** @internal */
-  _sunLensFlareHistory: SunLensFlareHistory | null = null;
+  _sunLensFlare: SunLensFlareCameraState | null = null;
 
   private _camera: Camera;
   private _lastCanvasSize = new Vector2();
@@ -67,7 +54,6 @@ export class BasicRenderPipeline {
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
   private _shouldCopyBackgroundColor = false;
-  private _sunLensFlareDepthTarget: RenderTarget | null = null;
 
   /**
    * Create a basic render pipeline.
@@ -103,8 +89,8 @@ export class BasicRenderPipeline {
       this._copyBackgroundTexture = null;
     }
 
-    this._sunLensFlareHistory?.destroy();
-    this._sunLensFlareHistory = null;
+    this._sunLensFlare?.destroy();
+    this._sunLensFlare = null;
     this._camera = null!;
   }
 
@@ -121,24 +107,30 @@ export class BasicRenderPipeline {
     const camera = this._camera;
     const { engine, renderTarget } = camera;
     const scene = camera.scene!;
-    const independentCanvasEnabled = camera._isIndependentCanvasEnabled();
+    const { postProcessManager } = scene;
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
-    const sunLensFlare = camera.enablePostProcess ? scene.postProcessManager.getBlendEffect(SunLensFlareEffect) : null;
-    const sunState = this._sunLensFlareScreenState;
-    sunState.visible = false;
-    if (sunLensFlare) {
-      SunLensFlareEffect._resolveScreenState(camera, scene, sunLensFlare, sunState);
+    const flareEffect = camera.enablePostProcess ? postProcessManager.getBlendEffect(SunLensFlareEffect) : null;
+    let flare = this._sunLensFlare;
+    if (
+      flareEffect?.isValid() &&
+      engine._getActivePostProcessPasses().some((pass) => pass instanceof PostProcessUberPass)
+    ) {
+      flare ??= this._sunLensFlare = new SunLensFlareCameraState();
+      SunLensFlareEffect._resolveScreenState(camera, scene, flareEffect, flare.screen);
+    } else if (flare) {
+      flare.screen.visible = false;
     }
-    const flareNeedsDepth = !!(sunState.visible && sunLensFlare?.depthOcclusion.value);
-    this._sunLensFlareDepthTexture = null;
-    this._sunLensFlareDepthRect.set(1, 1, 0, 0);
-    if (!flareNeedsDepth) {
-      this._sunLensFlareHistory?.invalidate();
+    const postProcessEnabled = camera.enablePostProcess && postProcessManager._isValid(camera);
+    const independentCanvasEnabled = camera._isIndependentCanvasEnabled(postProcessEnabled);
+    const flareDepth = postProcessEnabled && flare?.screen.visible && flareEffect?.depthOcclusion.value ? flare : null;
+    flare?.releaseDepth();
+    if (!flareDepth) {
+      flare?.history?.invalidate();
     }
 
     // Ambient occlusion enable will force enable depth prepass
@@ -174,8 +166,8 @@ export class BasicRenderPipeline {
     if (depthPassEnabled) {
       depthOnlyPass.onConfig(camera);
       depthOnlyPass.onRender(context, cullingResults);
-      if (flareNeedsDepth) {
-        this._sunLensFlareDepthTexture = depthOnlyPass.renderTarget!.depthTexture;
+      if (flareDepth) {
+        flareDepth.depthTexture = depthOnlyPass.renderTarget!.depthTexture;
       }
     } else {
       depthOnlyPass.release();
@@ -236,9 +228,9 @@ export class BasicRenderPipeline {
       this._saoPass.release();
     }
 
-    const captureFlareDepth = flareNeedsDepth && !depthPassEnabled && cubeFace === undefined && (mipLevel ?? 0) === 0;
+    const flareDepthCapture = !depthPassEnabled && cubeFace === undefined && (mipLevel ?? 0) === 0 ? flareDepth : null;
     try {
-      this._drawRenderPass(context, camera, finalClearFlags, captureFlareDepth, cubeFace, mipLevel);
+      this._drawRenderPass(context, camera, finalClearFlags, postProcessEnabled, flareDepthCapture, cubeFace, mipLevel);
     } finally {
       // Return the per-frame leases so the next camera with matching shape can reuse them.
       if (this._internalColorTarget) {
@@ -249,11 +241,7 @@ export class BasicRenderPipeline {
         pool.freeTexture(this._copyBackgroundTexture);
         this._copyBackgroundTexture = null;
       }
-      if (this._sunLensFlareDepthTarget) {
-        pool.freeRenderTarget(this._sunLensFlareDepthTarget);
-        this._sunLensFlareDepthTarget = null;
-      }
-      this._sunLensFlareDepthTexture = null;
+      flare?.releaseDepth();
     }
   }
 
@@ -261,7 +249,8 @@ export class BasicRenderPipeline {
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
-    captureFlareDepth: boolean,
+    postProcessEnabled: boolean,
+    flareDepthCapture: SunLensFlareCameraState | null,
     cubeFace?: TextureCubeFace,
     mipLevel?: number
   ) {
@@ -332,12 +321,8 @@ export class BasicRenderPipeline {
 
     opaqueQueue.render(context, PipelineStage.Forward);
     alphaTestQueue.render(context, PipelineStage.Forward);
-    if (captureFlareDepth && internalColorTarget) {
-      const depthFormat = internalColorTarget._depthFormat;
-      if (depthFormat !== null && depthFormat !== TextureFormat.Stencil) {
-        this._captureSunLensFlareDepth(internalColorTarget, depthFormat);
-        context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
-      }
+    if (internalColorTarget && flareDepthCapture?.captureDepth(internalColorTarget)) {
+      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     }
     if (finalClearFlags & CameraClearFlags.Color) {
       if (background.mode === BackgroundMode.Sky) {
@@ -372,7 +357,7 @@ export class BasicRenderPipeline {
     // Post process
     const needFinalPass = camera._needFinalPass();
     const { postProcessManager } = scene;
-    if (camera.enablePostProcess && postProcessManager._isValid()) {
+    if (postProcessEnabled) {
       outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
       postProcessManager._render(camera, internalColorTarget!, outputTarget);
     } else {
@@ -402,40 +387,6 @@ export class BasicRenderPipeline {
 
     cameraRenderTarget?._blitRenderTarget();
     cameraRenderTarget?.generateMipmaps();
-  }
-
-  private _captureSunLensFlareDepth(source: RenderTarget, depthFormat: TextureFormat): void {
-    const engine = source.engine;
-    const { sunU, sunV, aspectRatio } = this._sunLensFlareScreenState;
-    const sourceWidth = Math.floor(source.width);
-    const sourceHeight = Math.floor(source.height);
-    const patchSize = 64;
-    const radiusY = SunLensFlareEffect._occlusionRadius;
-    // The kernel must fit in the patch. WebGL2 also requires identical rectangles to resolve MSAA depth.
-    const needsFullSize =
-      source.antiAliasing > 1 ||
-      Math.ceil((radiusY * sourceWidth) / aspectRatio) >= patchSize / 2 ||
-      Math.ceil(radiusY * sourceHeight) >= patchSize / 2;
-    const width = needsFullSize ? sourceWidth : Math.min(patchSize, sourceWidth);
-    const height = needsFullSize ? sourceHeight : Math.min(patchSize, sourceHeight);
-    const x = MathUtil.clamp(Math.floor(sunU * sourceWidth) - (width >> 1), 0, sourceWidth - width);
-    const y = MathUtil.clamp(Math.floor(sunV * sourceHeight) - (height >> 1), 0, sourceHeight - height);
-    const target = (this._sunLensFlareDepthTarget = engine._renderTargetPool.allocateRenderTarget(
-      width,
-      height,
-      null,
-      depthFormat,
-      true,
-      false,
-      false,
-      1,
-      TextureWrapMode.Clamp,
-      TextureFilterMode.Point
-    ));
-    engine._hardwareRenderer.blitRenderTargetDepth(source, target, x, y);
-    this._sunLensFlareDepthTexture = target.depthTexture;
-    // Projection into the internal target is flipped, so camera UV and framebuffer rows share an origin.
-    this._sunLensFlareDepthRect.set(sourceWidth / width, sourceHeight / height, -x / width, -y / height);
   }
 
   /**

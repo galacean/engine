@@ -1,4 +1,5 @@
 import {
+  BloomDownScaleMode,
   BloomEffect,
   Camera,
   DepthTextureMode,
@@ -6,6 +7,7 @@ import {
   Layer,
   MeshRenderer,
   PostProcess,
+  PostProcessUberPass,
   PrimitiveMesh,
   RenderTarget,
   Scene,
@@ -59,7 +61,7 @@ describe("SunLensFlareEffect", () => {
   }
 
   function sampleGlare(camera: Camera): number {
-    const { sunU, sunV } = camera._renderPipeline._sunLensFlareScreenState;
+    const { sunU, sunV } = camera._renderPipeline._sunLensFlare!.screen;
     return sample(camera, sunU, sunV)[0];
   }
 
@@ -77,6 +79,7 @@ describe("SunLensFlareEffect", () => {
     postProcess = scene.createRootEntity("Post-process").addComponent(PostProcess);
     postProcess.isGlobal = true;
     flare = postProcess.addEffect(SunLensFlareEffect);
+    flare.intensity.value = 0.85;
     flare.temporalSmoothing.value = 0;
   });
 
@@ -89,7 +92,7 @@ describe("SunLensFlareEffect", () => {
     flare.depthOcclusion.value = false;
     const draw = vi.spyOn(gl, "drawElementsInstanced");
     engine.update();
-    const { sunU, sunV } = camera._renderPipeline._sunLensFlareScreenState;
+    const { sunU, sunV } = camera._renderPipeline._sunLensFlare!.screen;
     expect(sunU).toBeLessThan(0.5);
     expect(sunV).toBeLessThan(0.5);
     expect(sampleGlare(camera)).toBeGreaterThan(80);
@@ -110,9 +113,76 @@ describe("SunLensFlareEffect", () => {
     // The override points away from the sun and takes precedence over the scene light.
     flare.sunDirectionOverride.value.copyFrom(sunDirection);
     engine.update();
-    expect(camera._renderPipeline._sunLensFlareScreenState.visible).toBe(false);
+    expect(camera._renderPipeline._sunLensFlare!.screen.visible).toBe(false);
     expect(sample(camera, 0.5, 0.5)[0]).toBe(0);
     expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it.each([
+    { state: "disabled", deactivate: (sun: DirectLight) => (sun.enabled = false) },
+    { state: "inactive", deactivate: (sun: DirectLight) => (sun.entity.isActive = false) },
+    { state: "destroyed", deactivate: (sun: DirectLight) => sun.destroy() }
+  ])("skips the $state explicit sun on frame updates", ({ deactivate }) => {
+    const sun = scene.sun!;
+    const alternative = scene.createRootEntity("Other light").addComponent(DirectLight);
+    alternative.entity.transform.rotation.copyFrom(sun.entity.transform.rotation);
+
+    engine.update();
+    const screenState = camera._renderPipeline._sunLensFlare!.screen;
+    const { sunU, sunV } = screenState;
+    expect(sample(camera, sunU, sunV)[0]).toBeGreaterThan(80);
+
+    deactivate(sun);
+    engine.update();
+    expect(screenState.visible).toBe(false);
+    expect(sample(camera, sunU, sunV)[0]).toBe(0);
+
+    scene.sun = null;
+    engine.update();
+    expect(sampleGlare(camera)).toBeGreaterThan(80);
+  });
+
+  it("resolves fresh sun state when rendering a camera directly", () => {
+    const sun = scene.sun!;
+    scene.postProcessManager._update(camera);
+    camera.render();
+    expect(sampleGlare(camera)).toBeGreaterThan(80);
+
+    engine.update();
+    const screenState = camera._renderPipeline._sunLensFlare!.screen;
+    const { sunU, sunV } = screenState;
+    sun.enabled = false;
+    camera.render();
+    expect(screenState.visible).toBe(false);
+    expect(sample(camera, sunU, sunV)[0]).toBe(0);
+
+    sun.enabled = true;
+    camera.render();
+    expect(sampleGlare(camera)).toBeGreaterThan(80);
+  });
+
+  it("keeps the direct color path when the only effect has no visible flare", () => {
+    camera.isOrthographic = true;
+    const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
+    engine.update();
+    expect(allocate).not.toHaveBeenCalled();
+
+    camera.isOrthographic = false;
+    engine.update();
+    expect(sampleGlare(camera)).toBeGreaterThan(80);
+  });
+
+  it("captures depth only while the Uber pass is active", () => {
+    camera.renderTarget = null;
+    const blitDepth = vi.spyOn(engine._hardwareRenderer, "blitRenderTargetDepth");
+    const uberPass = engine.postProcessPasses[0];
+    uberPass.isActive = false;
+    engine.update();
+    expect(blitDepth).not.toHaveBeenCalled();
+
+    uberPass.isActive = true;
+    engine.update();
+    expect(blitDepth).toHaveBeenCalledOnce();
   });
 
   it("samples a 64×64 forward depth region and reuses an existing depth prepass", () => {
@@ -173,7 +243,7 @@ describe("SunLensFlareEffect", () => {
     expect(sampleGlare(camera)).toBeLessThan(4);
     expect(sampleGlare(other)).toBeGreaterThan(80);
 
-    const history = camera._renderPipeline._sunLensFlareHistory!;
+    const history = camera._renderPipeline._sunLensFlare!.history!;
     const destroy = vi.spyOn(history.simulator, "destroy");
     camera.destroy();
     expect(destroy).toHaveBeenCalledOnce();
@@ -199,27 +269,93 @@ describe("SunLensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("draws directly into HDR Bloom mip 0 and uses the standalone target when lens dirt is active", () => {
+  it("keeps the HDR flare at quarter resolution across Bloom settings", () => {
     camera.enableHDR = true;
     expect(camera._isInternalFormatHDR()).toBe(true);
     flare.depthOcclusion.value = false;
+    vi.spyOn(engine.time, "elapsedTime", "get").mockReturnValue(0);
+
+    const viewports: number[][] = [];
+    const draw = gl.drawElementsInstanced.bind(gl);
+    vi.spyOn(gl, "drawElementsInstanced").mockImplementation((mode, count, type, offset, instances) => {
+      if (instances === 34) {
+        viewports.push(Array.from(gl.getParameter(gl.VIEWPORT)));
+      }
+      draw(mode, count, type, offset, instances);
+    });
+    const texture = camera.renderTarget!.getColorTexture(0) as Texture2D;
+    const expected = new Uint8Array(width * height * 4);
+    const actual = new Uint8Array(expected.length);
+
+    engine.update();
+    expect(sampleGlare(camera)).toBeGreaterThan(80);
+    texture.getPixelBuffer(expected);
+
+    // The black scene has zero bloom energy, so every channel in the final image should match.
     const bloom = postProcess.addEffect(BloomEffect);
     bloom.maxIterations.value = 1;
     bloom.intensity.value = 0.7;
     bloom.tint.value.set(0.3, 0.6, 1, 1);
-
-    const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
-    const hasStandaloneTarget = () => allocate.mock.calls.some(([w, h]) => w === width / 4 && h === height / 4);
-    engine.update();
-    expect(hasStandaloneTarget()).toBe(false);
-    expect(sampleGlare(camera)).toBeGreaterThan(80);
-
+    for (const downScale of [BloomDownScaleMode.Half, BloomDownScaleMode.Quarter]) {
+      bloom.downScale.value = downScale;
+      for (const highQuality of [false, true]) {
+        bloom.highQualityFiltering.value = highQuality;
+        engine.update();
+        texture.getPixelBuffer(actual);
+        const changedChannels = actual.reduce((count, value, index) => count + Number(value !== expected[index]), 0);
+        expect.soft(changedChannels, `Bloom ${BloomDownScaleMode[downScale]}, HQ=${highQuality}`).toBe(0);
+      }
+    }
     bloom.dirtTexture.value = engine._basicResources.whiteTexture2D;
     bloom.dirtIntensity.value = 1;
-    allocate.mockClear();
     engine.update();
-    expect(hasStandaloneTarget()).toBe(true);
-    expect(sampleGlare(camera)).toBeGreaterThan(80);
+    texture.getPixelBuffer(actual);
+    expect(actual.every((value, index) => value === expected[index])).toBe(true);
+
+    expect(viewports.map(([, , w, h]) => [w, h])).toEqual(Array.from({ length: 6 }, () => [width / 4, height / 4]));
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("keeps bright packed HDR Bloom texels finite and independent of the flare", ({ skip }) => {
+    if (!engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)) {
+      skip();
+    }
+
+    camera.enableHDR = true;
+    camera.isAlphaOutputRequired = true;
+    flare.depthOcclusion.value = false;
+    flare.intensity.value = 4;
+    flare.glareIntensity.value = 4;
+    flare.ghostIntensity.value = 0;
+
+    // B10 has five fraction bits. Leave exactly one representable step of headroom below its largest finite value.
+    const blueStep = 2 ** (15 - 5);
+    const blueMax = (2 - 2 ** -5) * 2 ** 15;
+    scene.background.solidColor.set(0, 0, blueMax - blueStep, 1);
+
+    const bloom = postProcess.addEffect(BloomEffect);
+    bloom.threshold.value = 0;
+    bloom.maxIterations.value = 1;
+    bloom.intensity.value = 0.06;
+    bloom.tint.value.set(1, 1, 0.06, 1);
+
+    const uberPass = engine.postProcessPasses[0] as PostProcessUberPass;
+    flare.enabled = false;
+    engine.update();
+    const mip = uberPass["_mipRT"][0].getColorTexture(0) as Texture2D;
+    expect(mip.format).toBe(TextureFormat.R11G11B10_UFloat);
+    const expected = new Float32Array(mip.width * mip.height * 4);
+    const actual = new Float32Array(expected.length);
+    mip.getPixelBuffer(expected);
+    expect(expected[2]).toBeCloseTo(blueMax - blueStep);
+
+    flare.enabled = true;
+    engine.update();
+    mip.getPixelBuffer(actual);
+    const peakBlue = actual.reduce((peak, value, index) => (index % 4 === 2 ? Math.max(peak, value) : peak), 0);
+    expect(peakBlue).toBe(expected[2]);
+    expect(actual.every(Number.isFinite)).toBe(true);
+    expect(actual.every((value, index) => value === expected[index])).toBe(true);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 });

@@ -1,5 +1,4 @@
-import { Color, Vector4 } from "@galacean/engine-math";
-import type { Camera } from "../Camera";
+import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { Buffer } from "../graphic/Buffer";
@@ -19,9 +18,8 @@ import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { ShaderData } from "../shader/ShaderData";
 import type { ShaderPass } from "../shader/ShaderPass";
 import { ShaderDataGroup } from "../shader/enums/ShaderDataGroup";
-import type { RenderTarget } from "../texture";
-import type { BloomEffect } from "./effects/BloomEffect";
-import { SunLensFlareEffect } from "./effects/SunLensFlareEffect";
+import { TextureFilterMode, TextureFormat, TextureWrapMode, type RenderTarget, type Texture } from "../texture";
+import { SunLensFlareEffect, type SunLensFlareScreenState } from "./effects/SunLensFlareEffect";
 
 // Authored optical-axis positions, aperture sizes, and coating hues from the original effect.
 const ghostTable: ReadonlyArray<
@@ -43,8 +41,80 @@ const instanceCount = 1 + ghostTable.length * 3;
 const clearColor = new Color(0, 0, 0, 0);
 const skyDepthThreshold = 0.999998;
 
-/** Per-camera visibility and VAOs for the two Transform Feedback buffers. @internal */
-export class SunLensFlareHistory {
+/** Per-camera projection, depth source and temporal history for the lens flare. @internal */
+export class SunLensFlareCameraState {
+  readonly screen: SunLensFlareScreenState = {
+    visible: false,
+    sunU: 0.5,
+    sunV: 0.5,
+    effectiveIntensity: 0,
+    aspectRatio: 1
+  };
+  readonly depthRect = new Vector4(1, 1, 0, 0);
+  depthTexture: Texture | null = null;
+  history: SunLensFlareHistory | null = null;
+
+  private _depthTarget: RenderTarget | null = null;
+
+  captureDepth(source: RenderTarget): boolean {
+    const depthFormat = source._depthFormat;
+    if (depthFormat === null || depthFormat === TextureFormat.Stencil) {
+      return false;
+    }
+
+    const engine = source.engine;
+    const { sunU, sunV, aspectRatio } = this.screen;
+    const sourceWidth = Math.floor(source.width);
+    const sourceHeight = Math.floor(source.height);
+    const patchSize = 64;
+    const radiusY = SunLensFlareEffect._occlusionRadius;
+    // The kernel must fit in the patch. WebGL2 also requires identical rectangles to resolve MSAA depth.
+    const needsFullSize =
+      source.antiAliasing > 1 ||
+      Math.ceil((radiusY * sourceWidth) / aspectRatio) >= patchSize / 2 ||
+      Math.ceil(radiusY * sourceHeight) >= patchSize / 2;
+    const width = needsFullSize ? sourceWidth : Math.min(patchSize, sourceWidth);
+    const height = needsFullSize ? sourceHeight : Math.min(patchSize, sourceHeight);
+    const x = MathUtil.clamp(Math.floor(sunU * sourceWidth) - (width >> 1), 0, sourceWidth - width);
+    const y = MathUtil.clamp(Math.floor(sunV * sourceHeight) - (height >> 1), 0, sourceHeight - height);
+    const target = (this._depthTarget = engine._renderTargetPool.allocateRenderTarget(
+      width,
+      height,
+      null,
+      depthFormat,
+      true,
+      false,
+      false,
+      1,
+      TextureWrapMode.Clamp,
+      TextureFilterMode.Point
+    ));
+    engine._hardwareRenderer.blitRenderTargetDepth(source, target, x, y);
+    this.depthTexture = target.depthTexture;
+    // Projection into the internal target is flipped, so camera UV and framebuffer rows share an origin.
+    this.depthRect.set(sourceWidth / width, sourceHeight / height, -x / width, -y / height);
+    return true;
+  }
+
+  releaseDepth(): void {
+    const target = this._depthTarget;
+    if (target) {
+      target.engine._renderTargetPool.freeRenderTarget(target);
+      this._depthTarget = null;
+    }
+    this.depthTexture = null;
+    this.depthRect.set(1, 1, 0, 0);
+  }
+
+  destroy(): void {
+    this.releaseDepth();
+    this.history?.destroy();
+    this.history = null;
+  }
+}
+
+/** Visibility and VAOs for the two Transform Feedback buffers. */
+class SunLensFlareHistory {
   readonly simulator: TransformFeedbackSimulator;
   readonly primitives = new Map<VertexBufferBinding, Primitive>();
   lastElapsedTime = -1;
@@ -133,7 +203,7 @@ export class SunLensFlareRenderer {
     this._unoccludedPrimitive = this._createPrimitive(this._fullVisibility);
   }
 
-  render(camera: Camera, effect: SunLensFlareEffect, target: RenderTarget, bloom?: BloomEffect): boolean {
+  render(effect: SunLensFlareEffect, cameraState: SunLensFlareCameraState, target: RenderTarget): boolean {
     const engine = this._engine;
     const data = this._material.shaderData;
     const pass = this._quadPass;
@@ -147,8 +217,8 @@ export class SunLensFlareRenderer {
         buffer.setData(buffer.data!);
       }
     }
-    const primitive = this._getVisibilityPrimitive(camera, effect);
-    const state = camera._renderPipeline._sunLensFlareScreenState;
+    const primitive = this._getVisibilityPrimitive(cameraState, effect);
+    const state = cameraState.screen;
     data
       .getVector4(SunLensFlareEffect._params0Property)
       .set(state.sunU, state.sunV, state.effectiveIntensity, state.aspectRatio);
@@ -162,23 +232,13 @@ export class SunLensFlareRenderer {
       );
 
     const { r, g, b } = effect.tint.value;
-    const tint = data.getVector4(SunLensFlareEffect._tintProperty);
-    const time = engine.time.elapsedTime;
-    if (bloom) {
-      const strength = bloom.intensity.value;
-      const bloomTint = bloom.tint.value;
-      tint.set(r / (strength * bloomTint.r), g / (strength * bloomTint.g), b / (strength * bloomTint.b), time);
-    } else {
-      tint.set(r, g, b, time);
-    }
+    data.getVector4(SunLensFlareEffect._tintProperty).set(r, g, b, engine.time.elapsedTime);
 
     const context = engine._renderContext;
     const rhi = engine._hardwareRenderer;
     context.flipProjection = true;
     context.setRenderTarget(target, PipelineUtils.defaultViewport, 0);
-    if (!bloom) {
-      rhi.clearRenderTarget(engine, CameraClearFlags.Color, clearColor);
-    }
+    rhi.clearRenderTarget(engine, CameraClearFlags.Color, clearColor);
 
     program.bind();
     program.regroupUniformBlocks();
@@ -198,17 +258,16 @@ export class SunLensFlareRenderer {
     this._material.destroy();
   }
 
-  private _getVisibilityPrimitive(camera: Camera, effect: SunLensFlareEffect): Primitive {
-    const pipeline = camera._renderPipeline;
-    const depthTexture = pipeline._sunLensFlareDepthTexture;
+  private _getVisibilityPrimitive(cameraState: SunLensFlareCameraState, effect: SunLensFlareEffect): Primitive {
+    const depthTexture = cameraState.depthTexture;
     if (!depthTexture) {
-      pipeline._sunLensFlareHistory?.invalidate();
+      cameraState.history?.invalidate();
       return this._unoccludedPrimitive;
     }
 
     const engine = this._engine;
-    const state = pipeline._sunLensFlareScreenState;
-    const history = (pipeline._sunLensFlareHistory ??= new SunLensFlareHistory(engine, this._visibilityPass));
+    const state = cameraState.screen;
+    const history = (cameraState.history ??= new SunLensFlareHistory(engine, this._visibilityPass));
     const simulator = history.simulator;
     const elapsedTime = engine.time.elapsedTime;
     const deltaTime =
@@ -225,7 +284,7 @@ export class SunLensFlareRenderer {
     const blend = reset || timeConstant <= 0 ? 1 : -Math.expm1(-Math.min(deltaTime, 0.1) / timeConstant);
     const data = this._visibilityData;
     data.setTexture(SunLensFlareEffect._tfDepthTextureProperty, depthTexture);
-    data.getVector4(SunLensFlareEffect._tfDepthRectProperty).copyFrom(pipeline._sunLensFlareDepthRect);
+    data.getVector4(SunLensFlareEffect._tfDepthRectProperty).copyFrom(cameraState.depthRect);
     data
       .getVector4(SunLensFlareEffect._tfParams0Property)
       .set(state.sunU, state.sunV, state.aspectRatio, SunLensFlareEffect._occlusionRadius);
