@@ -66,9 +66,9 @@ export class BloomEffect extends PostProcessEffect {
   maxIterations = new PostProcessEffectFloatParameter(6, 1, 8, false);
 
   /**
-   * Specifies a Texture to add smudges or dust to the bloom effect.
+   * The lens dirt texture parameter. Set its `value` to change the texture.
    */
-  dirtTexture = new PostProcessEffectTextureParameter(null);
+  readonly dirtTexture = new PostProcessEffectTextureParameter(null);
 
   /**
    * Set the level of brightness to filter out pixels under this level.

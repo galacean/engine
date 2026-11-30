@@ -128,6 +128,14 @@ export class Primitive extends GraphicsResource {
     }
   }
 
+  clearVertexBufferBindings(): void {
+    const bindings = this.vertexBufferBindings;
+    for (let i = 0, n = bindings.length; i < n; i++) {
+      this.setVertexBufferBinding(i, null);
+    }
+    bindings.length = 0;
+  }
+
   setIndexBufferBinding(binding: IndexBufferBinding | null): void {
     const lastBinding = this.indexBufferBinding;
     const referCount = this._getReferCount();
@@ -151,18 +159,17 @@ export class Primitive extends GraphicsResource {
     this._bufferStructChanged = false;
   }
 
-  override _addReferCount(value: number): void {
-    super._addReferCount(value);
+  override _rebuild(): void {
+    this._engine._hardwareRenderer.createPlatformPrimitive(this);
+    this._isContentLost = false;
+  }
+
+  protected override _onAddReferCount(value: number): void {
     const vertexBufferBindings = this.vertexBufferBindings;
     for (let i = 0, n = vertexBufferBindings.length; i < n; i++) {
       vertexBufferBindings[i]?.buffer._addReferCount(value);
     }
     this.indexBufferBinding?._buffer._addReferCount(value);
-  }
-
-  override _rebuild(): void {
-    this._engine._hardwareRenderer.createPlatformPrimitive(this);
-    this._isContentLost = false;
   }
 
   protected override _onDestroy(): void {

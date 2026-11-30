@@ -220,6 +220,9 @@ describe("PostProcess", () => {
     expect(cloneBloom.intensity.value).to.equal(1.5);
     expect(cloneBloom.threshold.value).to.equal(0.9);
     expect(cloneBloom.maxIterations.value).to.equal(4);
+    expect(cloneBloom.maxIterations.min).to.equal(1);
+    expect(cloneBloom.maxIterations.max).to.equal(8);
+    expect(cloneBloom.downScale.enumType).to.deep.equal(BloomDownScaleMode);
     expect(cloneBloom.highQualityFiltering.value).to.true;
     expect(cloneBloom.enabled).to.false;
     expect(cloneBloom.tint.value).to.include(new Color(0.5, 0.25, 0.1, 1));
@@ -231,12 +234,13 @@ describe("PostProcess", () => {
     cloneBloom.intensity.value = 3;
     expect(bloomEffect.intensity.value).to.equal(1.5);
 
-    // Texture parameter shares the same texture reference without touching its refCount.
+    // Texture parameter shares the same texture reference and retains refCount independently on the clone.
     expect(cloneBloom.dirtTexture).to.not.equal(bloomEffect.dirtTexture);
     expect(cloneBloom.dirtTexture.value).to.equal(dirtTexture);
-    expect(dirtTexture.refCount).to.equal(refCount);
+    expect(dirtTexture.refCount).to.equal(refCount + 1);
 
     cloneEntity.destroy();
+    expect(dirtTexture.refCount).to.equal(refCount);
   });
 
   it("Post Process", () => {
