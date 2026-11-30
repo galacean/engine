@@ -43,7 +43,6 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
-    uberShaderData.setVector4(LensFlareEffect._compositeParams, new Vector4());
   }
 
   /** @inheritdoc */
@@ -92,11 +91,7 @@ export class PostProcessUberPass extends PostProcessPass {
         const renderer = (this._lensFlareRenderer ??= new LensFlareRenderer(this.engine));
         flareTarget = renderer.allocateTarget(srcTexture);
         const strength = renderer.render(flareBlend, srcTexture, flareTarget);
-        LensFlareRenderer.setColorParams(
-          uberShaderData.getVector4(LensFlareEffect._compositeParams),
-          strength,
-          destTarget?.getColorTexture(0)?.format
-        );
+        uberShaderData.setFloat(LensFlareEffect._intensityProp, strength);
         uberShaderData.setTexture(LensFlareEffect._textureProp, flareTarget.getColorTexture(0));
         uberShaderData.enableMacro(LensFlareEffect._enableMacro);
       }

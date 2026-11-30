@@ -14,10 +14,10 @@ Shader "PostProcess/LensFlare" {
 
       highp sampler2D renderer_BlitTexture;
       vec4 renderer_texelSize;
-      vec4 material_LensFlareColorParams;
+      highp float material_LensFlareThreshold;
 
       vec4 weightedHighlight(vec2 uv, float threshold, float knee, float reference) {
-        vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, vec3(0.0), material_LensFlareColorParams.yzw);
+        vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, 0.0, HDR_SAFE_MAX);
         float brightness = max3(color);
         // Inverse-brightness weighting lets neighboring samples suppress isolated HDR spikes.
         float weight = 1.0 / (1.0 + brightness * reference);
@@ -28,14 +28,15 @@ Shader "PostProcess/LensFlare" {
         // Four bilinear taps cover the quarter-resolution footprint. Threshold each tap
         // before downsampling to keep small lights that would disappear in the average.
         vec2 t = renderer_texelSize.xy;
-        float threshold = material_LensFlareColorParams.x;
+        // Above twice the limit the soft knee cannot admit any highlight.
+        float threshold = min(material_LensFlareThreshold, 2.0 * HDR_SAFE_MAX);
         float knee = 0.5 * threshold;
         float reference = 1.0 / max(1.0, threshold);
         vec4 sum = weightedHighlight(v.v_uv + vec2(-t.x, -t.y), threshold, knee, reference);
         sum += weightedHighlight(v.v_uv + vec2(t.x, -t.y), threshold, knee, reference);
         sum += weightedHighlight(v.v_uv + vec2(-t.x, t.y), threshold, knee, reference);
         sum += weightedHighlight(v.v_uv + vec2(t.x, t.y), threshold, knee, reference);
-        gl_FragColor = vec4(min(sum.rgb / max(sum.a, 1e-8), material_LensFlareColorParams.yzw), 0.0);
+        gl_FragColor = vec4(min(sum.rgb / max(sum.a, 1e-8), vec3(HDR_SAFE_MAX)), 0.0);
       }
     }
 
@@ -79,7 +80,6 @@ Shader "PostProcess/LensFlare" {
 
       highp sampler2D renderer_BlitTexture;
       highp sampler2D material_LensFlareStreakTexture;
-      vec4 material_LensFlareColorParams;
       vec3 material_LensFlareWeights;
       vec4 material_LensFlareShape; // aspect, ghost spacing, chromatic aberration, starburst intensity
       vec2 material_LensFlareHalo; // radius, half thickness in screen-height units
@@ -150,7 +150,7 @@ Shader "PostProcess/LensFlare" {
           vec3 streak = texture2D(material_LensFlareStreakTexture, v.v_uv).rgb;
           color += weights.z * streak * viewportFeather(v.v_uv);
         }
-        gl_FragColor = vec4(min(color, material_LensFlareColorParams.yzw), 0.0);
+        gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }
 

@@ -17,7 +17,7 @@ mediump sampler2D renderer_BlitTexture;
 #endif
 #ifdef ENABLE_EFFECT_LENS_FLARE
 	highp sampler2D material_LensFlareTexture;
-	highp vec4 material_LensFlareComposite; // x: intensity, yzw: finite RGB limits of the output
+	highp float material_LensFlareIntensity;
 #endif
 
 void frag(Varyings v) {
@@ -46,7 +46,7 @@ void frag(Varyings v) {
 	#endif
 
 	#ifdef ENABLE_EFFECT_LENS_FLARE
-		color.rgb += material_LensFlareComposite.x * texture2D(material_LensFlareTexture, v.v_uv).rgb;
+		color.rgb += material_LensFlareIntensity * texture2D(material_LensFlareTexture, v.v_uv).rgb;
 	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING
@@ -57,10 +57,8 @@ void frag(Varyings v) {
     	#endif
 
     	color.rgb = clamp(color.rgb, vec3(0), vec3(1));
-	#endif
-
-	#ifdef ENABLE_EFFECT_LENS_FLARE
-		color.rgb = min(color.rgb, material_LensFlareComposite.yzw);
+	#elif defined(ENABLE_EFFECT_LENS_FLARE)
+		color.rgb = min(color.rgb, vec3(HDR_SAFE_MAX));
 	#endif
 
     gl_FragColor = color;

@@ -3,13 +3,12 @@ import { Engine } from "../Engine";
 import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { ShaderProperty } from "../shader";
-import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
+import { RenderTarget, Texture2D, TextureFilterMode, TextureWrapMode } from "../texture";
 import type { LensFlareEffect } from "./effects/LensFlareEffect";
 
 /** Extracts highlights and generates flare at low resolution from the composited camera color. @internal */
 export class LensFlareRenderer {
-  private static readonly _maxFloat32 = (2 - 2 ** -23) * 2 ** 127;
-  private static readonly _colorParams = ShaderProperty.getByName("material_LensFlareColorParams");
+  private static readonly _threshold = ShaderProperty.getByName("material_LensFlareThreshold");
   private static readonly _weights = ShaderProperty.getByName("material_LensFlareWeights");
   private static readonly _shape = ShaderProperty.getByName("material_LensFlareShape");
   private static readonly _halo = ShaderProperty.getByName("material_LensFlareHalo");
@@ -21,26 +20,9 @@ export class LensFlareRenderer {
   constructor(private readonly _engine: Engine) {
     const material = (this._material = new Material(_engine, Engine._builtinShaders.lensFlare));
     material.isGCIgnored = true;
-    material.shaderData.setVector4(LensFlareRenderer._colorParams, new Vector4());
     material.shaderData.setVector3(LensFlareRenderer._weights, new Vector3());
     material.shaderData.setVector4(LensFlareRenderer._shape, new Vector4());
     material.shaderData.setVector2(LensFlareRenderer._halo, new Vector2());
-  }
-
-  static setColorParams(out: Vector4, value: number, format?: TextureFormat): void {
-    if (format === TextureFormat.R11G11B10_UFloat) {
-      // The packed unsigned float has five exponent bits and six or five fraction bits.
-      const rgMax = (2 - 2 ** -6) * 2 ** 15;
-      const bMax = (2 - 2 ** -5) * 2 ** 15;
-      out.set(value, rgMax, rgMax, bMax);
-    } else {
-      const halfFloat =
-        format === TextureFormat.R16G16B16A16_SFloat ||
-        format === TextureFormat.R16G16_SFloat ||
-        format === TextureFormat.R16_SFloat;
-      const max = halfFloat ? (2 - 2 ** -10) * 2 ** 15 : LensFlareRenderer._maxFloat32;
-      out.set(value, max, max, max);
-    }
   }
 
   allocateTarget(
@@ -77,14 +59,7 @@ export class LensFlareRenderer {
       .getVector4(LensFlareRenderer._shape)
       .set(aspect, effect.ghostSpacing.value || 1, effect.chromaticAberration.value, effect.starburstIntensity.value);
     data.getVector2(LensFlareRenderer._halo).set(effect.haloRadius.value, effect.haloThickness.value);
-    const colorParams = data.getVector4(LensFlareRenderer._colorParams);
-    LensFlareRenderer.setColorParams(colorParams, effect.threshold.value, source.format);
-    // A half-threshold knee is dark below half the threshold. Preserve that range for very high values.
-    colorParams.x = Math.min(
-      colorParams.x,
-      2 * Math.max(colorParams.y, colorParams.z, colorParams.w),
-      LensFlareRenderer._maxFloat32
-    );
+    data.setFloat(LensFlareRenderer._threshold, effect.threshold.value);
 
     const pool = engine._renderTargetPool;
     const { width, height } = target;

@@ -9,7 +9,7 @@ export class LensFlareEffect extends PostProcessEffect {
   /** @internal */
   static readonly _textureProp = ShaderProperty.getByName("material_LensFlareTexture");
   /** @internal */
-  static readonly _compositeParams = ShaderProperty.getByName("material_LensFlareComposite");
+  static readonly _intensityProp = ShaderProperty.getByName("material_LensFlareIntensity");
 
   /** Overall intensity of the screen-space flare. */
   intensity = new PostProcessEffectFloatParameter(0, 0, 4);
@@ -39,7 +39,7 @@ export class LensFlareEffect extends PostProcessEffect {
     return (
       this.enabled &&
       this.intensity.value > 0 &&
-      this.threshold.value >= 0 &&
+      Number.isFinite(this.threshold.value) &&
       this.ghostIntensity.value + this._haloWeight + this._streakWeight > 0
     );
   }

@@ -242,13 +242,14 @@ describe("LensFlareEffect", () => {
   it.each([
     [TextureFormat.R11G11B10_UFloat, 5],
     [TextureFormat.R16G16B16A16_SFloat, 10]
-  ])("keeps HDR compositing finite at the destination format limit %s", (format, bits) => {
+  ])("keeps HDR compositing finite with a shared limit for format %s", (format, bits) => {
     if (!engine._hardwareRenderer.supportsRenderTargetColorFormat(format)) {
       return;
     }
     const texture = new Texture2D(engine, width, height, format, false, false);
     camera.renderTarget = new RenderTarget(engine, width, height, texture);
     camera.isAlphaOutputRequired = format === TextureFormat.R16G16B16A16_SFloat;
+    const sharedLimit = (2 - 2 ** -5) * 2 ** 15;
     const blueMax = (2 - 2 ** -bits) * 2 ** 15;
     const blue = blueMax - 2 ** (15 - bits);
     scene.background.solidColor.set(0, 0, blue, 1);
@@ -259,8 +260,13 @@ describe("LensFlareEffect", () => {
     engine.update();
     const result = new Float32Array(4);
     texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
-    expect(result[2]).toBe(blueMax);
+    expect(result[2]).toBe(sharedLimit);
     expect(result.every(Number.isFinite)).toBe(true);
+
+    flare.threshold.value = Number.MAX_VALUE;
+    engine.update();
+    texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
+    expect(result[2]).toBe(Math.min(blue, sharedLimit));
 
     flare.threshold.value = Number.POSITIVE_INFINITY;
     engine.update();
