@@ -363,6 +363,7 @@ export class ResourceManager {
 
     const subpackageName = virtualResourceEntry?.subpackageName;
 
+    // Uncached path
     if (!loader.useCache) {
       const mainPromise = this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
       return queryPath
@@ -370,7 +371,7 @@ export class ResourceManager {
         : mainPromise;
     }
 
-    // Check cache
+    // Cached path
     const cacheObject = this._assetUrlPool[remoteAssetBaseURL];
     if (cacheObject) {
       return new AssetPromise((resolve) => {
