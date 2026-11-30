@@ -8,7 +8,7 @@ import {
   Animator,
   AssetType,
   BackgroundMode,
-  ConfigurableRenderPipeline,
+  ModularRenderPipeline,
   BlinnPhongMaterial,
   BloomEffect,
   Camera,
@@ -238,7 +238,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
 
   // Pipeline switch: the renderPipeline setter destroys the old pipeline, so a new instance is
   // required. Which frame flow it installs comes from the preset, not from a different class.
-  let deferredPipeline: ConfigurableRenderPipeline;
+  let deferredPipeline: ModularRenderPipeline;
   let currentPreset = PipelinePreset.Deferred;
   // Quality preset reused by both pipelines: MSAA, HDR, shadow distance and cascade count.
   let currentAsset = RenderPipelineAsset.medium();
@@ -248,7 +248,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   let currentTileSize = 16;
   const applyTileSize = (size: number): void => {
     currentTileSize = size;
-    const pipeline = deferredPipeline ?? (camera.renderPipeline as ConfigurableRenderPipeline);
+    const pipeline = deferredPipeline ?? (camera.renderPipeline as ModularRenderPipeline);
     const step =
       pipeline.getStep("ForwardPlusLightTiles") ?? pipeline.getStep("DeferredLighting");
     if (step && step.params) {
@@ -260,10 +260,12 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const spotShadowState = { enabled: false };
   // 面板刷新钩子：通过控制台调 applyPipeline 时也要让下拉框显示当前路径
   let syncGui: (() => void) | null = null;
+  // 图块相关的三个控件只在前向+ 与延迟路径下有意义，切到纯前向时隐藏
+  let updateTileControls: ((preset: PipelinePreset) => void) | null = null;
   const applyPipeline = (preset: PipelinePreset): void => {
     currentPreset = preset;
     const asset = currentAsset;
-    const pipeline = new ConfigurableRenderPipeline(camera, asset, preset);
+    const pipeline = new ModularRenderPipeline(camera, asset, preset);
     pipeline.tileCullingEnabled = tileCullingState.enabled;
     pipeline.spotShadowsEnabled = spotShadowState.enabled;
     deferredPipeline = pipeline;
@@ -309,6 +311,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   syncGui = (): void => {
     state.pipeline = presetLabels[currentPreset];
     gui.updateDisplay();
+    updateTileControls?.(currentPreset);
   };
   const qualityState = { preset: "medium" };
   gui
@@ -383,9 +386,9 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     });
   // With one point light and one spot light the mask rarely rejects anything, the toggle exists to
   // A/B the lighting pass and read the tile statistics from the console.
-  gui
+  const cullingController = gui
     .add(tileCullingState, "enabled")
-    .name("Forward+ tile culling")
+    .name("Tile culling")
     .onChange((value: boolean) => {
       if (currentPreset !== PipelinePreset.Forward) {
         deferredPipeline.tileCullingEnabled = value;
@@ -397,7 +400,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     });
   // 图块尺寸走步骤参数：改这里不改管线字段，Forward+ 与延迟两条路径都会跟着变。
   const tileSizeState = { size: String(currentTileSize) };
-  gui
+  const sizeController = gui
     .add(tileSizeState, "size", ["16", "32"])
     .name("Tile size")
     .onChange((value: string) => {
@@ -408,6 +411,23 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const tileReadout = { stats: "—" };
   const statsController = gui.add(tileReadout, "stats").name("Tile stats").listen();
   statsController.domElement.querySelector("input")?.setAttribute("readonly", "true");
+  // 纯前向没有图块剔除，三项控件直接隐藏，避免面板出现「看着能调其实不生效」的项
+  const tileControllers = [cullingController, sizeController, statsController];
+  updateTileControls = (preset: PipelinePreset): void => {
+    const visible = preset !== PipelinePreset.Forward;
+    for (const controller of tileControllers) {
+      // dat.gui 的行元素是私有字段 __li，没有跨版本的公开 DOM 句柄
+      const row = (controller as unknown as { __li: HTMLElement }).__li;
+      if (row) {
+        row.style.display = visible ? "" : "none";
+      }
+    }
+    if (!visible) {
+      tileReadout.stats = "—";
+      gui.updateDisplay();
+    }
+  };
+  updateTileControls(currentPreset);
   setInterval(() => {
     const stats = deferredPipeline?.tileCullingStats;
     tileReadout.stats = stats
@@ -495,3 +515,4 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     materials: { ground: groundMaterial, sphere: sphereMaterial, box: boxMaterial, panel: panelMaterial, blinn: blinnMaterial }
   };
 });
+

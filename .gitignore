@@ -48,3 +48,5 @@ CLAUDE.md
 # For bison generated files used by ShaderLab
 *.tab.c
 *.output
+examples/vite-3200.log
+examples/vite-3200.err.log
