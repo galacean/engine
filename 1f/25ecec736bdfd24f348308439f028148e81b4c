@@ -1,0 +1,65 @@
+packages/core/src/postProcess/SunLensFlareRenderer.ts
+  s_1ed1c5e2854986::t_14171ff1a12e68 135-143,145-147
+  s_1ed1c5e2854986::t_023ba4d6210b33 320
+  s_1ed1c5e2854986::t_58ab0dd42acf81 1-2,21,24,45-51,55-56,69-134,144,159,234-241,262-264,266-268,303,323,325-328,331-332,358,372,383-384,386-388,400
+packages/shader/src/Shaders/PostProcess/ScreenSpaceLensFlare.shader
+  s_1ed1c5e2854986::t_c36497da3b83e8 1-94
+tests/src/core/postProcess/PostProcess.test.ts
+  s_1ed1c5e2854986::t_0f9e1b92fe75bf 21,380-382,390,407-408,419-420,426-427
+packages/core/src/postProcess/ScreenSpaceLensFlareRenderer.ts
+  s_1ed1c5e2854986::t_5aa6cfbd0cf752 46
+  s_1ed1c5e2854986::t_567b50c8f68fef 1-45,47-80
+packages/core/src/shader/BuiltinShaders.ts
+  s_1ed1c5e2854986::t_567b50c8f68fef 26
+packages/core/src/postProcess/effects/index.ts
+  s_1ed1c5e2854986::t_81184f61823fd5 2
+packages/shader/src/ShaderLibrary/PostProcess/SunLensFlare.glsl
+  s_1ed1c5e2854986::t_14171ff1a12e68 48-55,63-73
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_1ed1c5e2854986::t_c36497da3b83e8 21-24,27-31,54-56,68-70
+  s_c8cebd5c74180d::t_f99de6fa6aff4f 71
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_396d64e5d2f7e7 5,437-448,451-455,457-594
+  s_1ed1c5e2854986::t_0f9e1b92fe75bf 9,27,32,58-76,101-103,112,121,238-292,299,350,401-404,595-597
+  s_1ed1c5e2854986::t_5aa6cfbd0cf752 449-450,456
+packages/galacean/src/ShaderPool.ts
+  s_1ed1c5e2854986::t_567b50c8f68fef 25,68
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_81184f61823fd5 1,11-12,14,16,18,20,22,24-25,27-29,31-39,41-42,44-53,57,60-61,65,67-71,73
+  s_1ed1c5e2854986::t_5aa6cfbd0cf752 72
+  s_1ed1c5e2854986::t_023ba4d6210b33 62-64
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_023ba4d6210b33 64-67
+  s_1ed1c5e2854986::t_567b50c8f68fef 8,11,22,24,48,59,62-63,68,79,99-102,104-105,107-109,113-129,133-139,153-154,159-171
+  s_1ed1c5e2854986::t_94448665a5373f 172-173
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_1ed1c5e2854986::t_14171ff1a12e68 130
+  s_1ed1c5e2854986::t_fb691f0bcd3da2 132-133
+  s_1ed1c5e2854986::t_81184f61823fd5 13,117,120,124,131
+packages/shader/src/Shaders/index.ts
+  s_1ed1c5e2854986::t_508df23ad94ed0 21,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1f25ecec736bdfd24f348308439f028148e81b4c",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
