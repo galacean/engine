@@ -42,7 +42,8 @@ export class ResourceManager {
   /** Base url for loading assets. */
   baseUrl: string | null = null;
 
-  private _loadingPromises: Record<string, AssetPromise<any>[]> = {};
+  private _loadingPromises: Record<string, AssetPromise<any>> = {};
+  private _uncachedLoadingPromises = new Map<AssetPromise<any>, string>();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -155,14 +156,15 @@ export class ResourceManager {
 
   cancelNotLoaded(url?: string | string[]): void {
     if (!url) {
-      Utils.objectValues(this._loadingPromises).forEach((promises) => {
-        promises.forEach((promise) => promise.cancel());
+      Utils.objectValues(this._loadingPromises).forEach((promise) => {
+        promise.cancel();
       });
+      Array.from(this._uncachedLoadingPromises.keys()).forEach((promise) => promise.cancel());
     } else if (typeof url === "string") {
-      this._loadingPromises[this._getLoadingKey(url)]?.forEach((promise) => promise.cancel());
+      this._cancelLoadingByKey(this._getLoadingKey(url));
     } else {
       for (let i = 0, n = url.length; i < n; i++) {
-        this._loadingPromises[this._getLoadingKey(url[i])]?.forEach((promise) => promise.cancel());
+        this._cancelLoadingByKey(this._getLoadingKey(url[i]));
       }
     }
   }
@@ -325,6 +327,7 @@ export class ResourceManager {
     this._graphicResourcePool = null!;
     this._contentRestorerPool = null!;
     this._loadingPromises = null!;
+    this._uncachedLoadingPromises = null!;
   }
 
   private _resolveLoadItemOptions(assetInfo: LoadItem, virtualResourceEntry?: VirtualResource): void {
@@ -357,8 +360,18 @@ export class ResourceManager {
       throw `loader not found: ${item.type}`;
     }
 
+    const subpackageName = virtualResourceEntry?.subpackageName;
+
+    if (!loader.useCache) {
+      const mainPromise = this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
+      if (!queryPath) return mainPromise;
+      const subPromise = mainPromise.then((resource) => this._getResolveResource(resource, paths) as T);
+      this._trackUncachedLoadingPromise(this._getRemoteAssetURL(remoteAssetBaseURL, paths), subPromise);
+      return subPromise;
+    }
+
     // Check cache
-    const cacheObject = loader.useCache && this._assetUrlPool[remoteAssetBaseURL];
+    const cacheObject = this._assetUrlPool[remoteAssetBaseURL];
     if (cacheObject) {
       return new AssetPromise((resolve) => {
         resolve(this._getResolveResource(cacheObject, paths) as T);
@@ -369,7 +382,7 @@ export class ResourceManager {
 
     // Check is loading
     const loadingPromises = this._loadingPromises;
-    const loadingPromise = loader.useCache && loadingPromises[remoteAssetURL]?.[0];
+    const loadingPromise = loadingPromises[remoteAssetURL];
     if (loadingPromise) {
       return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
         loadingPromise
@@ -383,13 +396,11 @@ export class ResourceManager {
       });
     }
 
-    const subpackageName = virtualResourceEntry?.subpackageName;
-
     // Check sub asset
     if (queryPath) {
       // Check whether load main asset
       const mainPromise =
-        (loader.useCache && loadingPromises[remoteAssetBaseURL]?.[0]) ||
+        loadingPromises[remoteAssetBaseURL] ||
         this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
 
       return this._createSubAssetPromiseCallback<T>(remoteAssetBaseURL, remoteAssetURL, queryPath, mainPromise);
@@ -409,20 +420,23 @@ export class ResourceManager {
   }
 
   private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, remoteAssetBaseURL: string): AssetPromise<T> {
-    const loadingPromises = this._loadingPromises;
     const promise = loader.load(item, this);
-    (loadingPromises[remoteAssetBaseURL] ||= []).push(promise);
+    if (!loader.useCache) {
+      this._trackUncachedLoadingPromise(remoteAssetBaseURL, promise);
+      return promise;
+    }
+
+    const loadingPromises = this._loadingPromises;
+    loadingPromises[remoteAssetBaseURL] = promise;
 
     promise.then(
       (resource: T) => {
-        if (loader.useCache) {
-          this._addAsset(remoteAssetBaseURL, resource as EngineObject);
-        }
-        this._removeLoadingPromise(loadingPromises, remoteAssetBaseURL, promise);
+        this._addAsset(remoteAssetBaseURL, resource as EngineObject);
+        delete loadingPromises[remoteAssetBaseURL];
         this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
       },
       () => {
-        this._removeLoadingPromise(loadingPromises, remoteAssetBaseURL, promise);
+        delete loadingPromises[remoteAssetBaseURL];
         this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
       }
     );
@@ -464,31 +478,36 @@ export class ResourceManager {
       }, reject);
     });
 
-    (loadingPromises[remoteAssetURL] ||= []).push(promise);
+    loadingPromises[remoteAssetURL] = promise;
 
     promise.then(
       () => {
-        this._removeLoadingPromise(loadingPromises, remoteAssetURL, promise);
+        delete loadingPromises[remoteAssetURL];
       },
-      () => this._removeLoadingPromise(loadingPromises, remoteAssetURL, promise)
+      () => delete loadingPromises[remoteAssetURL]
     );
 
     return promise;
   }
 
-  private _removeLoadingPromise(
-    loadingPromises: Record<string, AssetPromise<any>[]>,
-    url: string,
-    promise: AssetPromise<any>
-  ): void {
-    const promises = loadingPromises[url];
-    const index = promises?.indexOf(promise) ?? -1;
-    if (index !== -1) {
-      promises.splice(index, 1);
-      if (promises.length === 0) {
-        delete loadingPromises[url];
-      }
+  private _cancelLoadingByKey(key: string): void {
+    this._loadingPromises[key]?.cancel();
+    const toCancel: AssetPromise<any>[] = [];
+    this._uncachedLoadingPromises.forEach((url, promise) => {
+      if (url === key) toCancel.push(promise);
+    });
+    for (let i = 0, n = toCancel.length; i < n; i++) {
+      toCancel[i].cancel();
     }
+  }
+
+  private _trackUncachedLoadingPromise(url: string, promise: AssetPromise<any>): void {
+    const uncachedPromises = this._uncachedLoadingPromises;
+    uncachedPromises.set(promise, url);
+    const remove = () => {
+      uncachedPromises.delete(promise);
+    };
+    promise.then(remove, remove);
   }
 
   private _gc(forceDestroy: boolean): void {

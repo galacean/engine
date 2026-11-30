@@ -182,6 +182,86 @@ describe("ResourceManager", () => {
       }
     });
 
+    it("isolates concurrent cached and uncached loaders sharing the same URL", async () => {
+      const resourceManager = engine.resourceManager;
+      const url = "Assets/shared-cached-uncached.json";
+      let resolveUncached!: (value?: any) => void;
+      let resolveCached!: (value?: any) => void;
+      const uncachedSpy = vi
+        .spyOn(ResourceManager._loaders[AssetType.PrimitiveMesh], "load")
+        .mockImplementation(() => new AssetPromise((resolve) => (resolveUncached = resolve)) as any);
+      const cachedSpy = vi
+        .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
+        .mockImplementation(() => new AssetPromise((resolve) => (resolveCached = resolve)) as any);
+
+      try {
+        const uncachedPromise = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url });
+        const firstCachedPromise = resourceManager.load<any>({ type: AssetType.JSON, url });
+        const secondCachedPromise = resourceManager.load<any>({ type: AssetType.JSON, url });
+
+        expect(uncachedSpy).toHaveBeenCalledTimes(1);
+        expect(cachedSpy).toHaveBeenCalledTimes(1);
+
+        const uncachedResource = { instanceId: 987654330 };
+        const cachedResource = { instanceId: 987654331 };
+        resolveUncached(uncachedResource);
+        await expect(uncachedPromise).resolves.toBe(uncachedResource);
+
+        resolveCached(cachedResource);
+        await expect(firstCachedPromise).resolves.toBe(cachedResource);
+        await expect(secondCachedPromise).resolves.toBe(cachedResource);
+        expect(resourceManager.getFromCache(url)).toBe(cachedResource);
+      } finally {
+        delete (resourceManager as any)._assetUrlPool[url];
+        delete (resourceManager as any)._assetPool[987654331];
+        resourceManager.cancelNotLoaded(url);
+        uncachedSpy.mockRestore();
+        cachedSpy.mockRestore();
+      }
+    });
+
+    it("cancels both cached and uncached pending requests by URL and globally", async () => {
+      const resourceManager = new ResourceManager(engine);
+      const sharedUrl = "Assets/cancel-mixed-shared.json";
+      const otherUrl = "Assets/cancel-mixed-other.mesh";
+      const uncachedSharedCancel = vi.fn();
+      const cachedSharedCancel = vi.fn();
+      const uncachedOtherCancel = vi.fn();
+      const uncachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.PrimitiveMesh], "load").mockImplementation(
+        (item) =>
+          new AssetPromise((_resolve, _reject, _setComplete, _setDetail, onCancel) => {
+            onCancel(item.url === sharedUrl ? uncachedSharedCancel : uncachedOtherCancel);
+          }) as any
+      );
+      const cachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.JSON], "load").mockImplementation(
+        () =>
+          new AssetPromise((_resolve, _reject, _setComplete, _setDetail, onCancel) => {
+            onCancel(cachedSharedCancel);
+          }) as any
+      );
+
+      try {
+        const uncachedShared = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url: sharedUrl });
+        const cachedShared = resourceManager.load<any>({ type: AssetType.JSON, url: sharedUrl });
+        const uncachedOther = resourceManager.load<any>({ type: AssetType.PrimitiveMesh, url: otherUrl });
+
+        resourceManager.cancelNotLoaded(sharedUrl);
+        expect(uncachedSharedCancel).toHaveBeenCalledOnce();
+        expect(cachedSharedCancel).toHaveBeenCalledOnce();
+        expect(uncachedOtherCancel).not.toHaveBeenCalled();
+        await expect(uncachedShared).rejects.toBe("canceled");
+        await expect(cachedShared).rejects.toBe("canceled");
+
+        resourceManager.cancelNotLoaded();
+        expect(uncachedOtherCancel).toHaveBeenCalledOnce();
+        await expect(uncachedOther).rejects.toBe("canceled");
+      } finally {
+        resourceManager.cancelNotLoaded();
+        uncachedSpy.mockRestore();
+        cachedSpy.mockRestore();
+      }
+    });
+
     it("resolves a relative baseUrl once at the request boundary", async () => {
       const resourceManager = engine.resourceManager;
       const requestSpy = vi
