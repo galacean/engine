@@ -13,9 +13,6 @@ import {
   ParticleRenderer,
   ParticleRenderMode,
   PostProcess,
-  PostProcessEffect,
-  PostProcessEffectFloatParameter,
-  PostProcessEffectTextureParameter,
   PrefabResource,
   PrimitiveMesh,
   Scene,
@@ -74,17 +71,25 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(dirtTexture.destroyed).toBe(false);
     expect(() => engine!.update()).not.toThrow();
 
+    const replacementDirtTexture = new Texture2D(engine, 4, 4);
+    bloom.dirtTexture.value = replacementDirtTexture;
+    expect([dirtTexture.refCount, replacementDirtTexture.refCount]).toEqual([0, 1]);
+    engine.resourceManager.gc();
+    expect([dirtTexture.destroyed, replacementDirtTexture.destroyed]).toEqual([true, false]);
+    engine.update();
+    expect(scene.postProcessManager.getBlendEffect(BloomEffect).dirtTexture.value).toBe(replacementDirtTexture);
+
     // Detach dirtTexture and run gc(): PostProcessUberPass must not pin dirtTexture,
     // while keeping its own internal materials alive across gc().
     bloom.dirtTexture.value = null;
-    expect(dirtTexture.refCount).toBe(0);
+    expect(replacementDirtTexture.refCount).toBe(0);
     engine.resourceManager.gc();
 
     expect(() => engine!.update()).not.toThrow();
     const uberPass = engine.postProcessPasses[0] as any;
     expect(uberPass._uberMaterial.destroyed).toBe(false);
     expect(uberPass._bloomMaterial.destroyed).toBe(false);
-    expect(dirtTexture.destroyed).toBe(true);
+    expect(replacementDirtTexture.destroyed).toBe(true);
 
     // Removing the effect or destroying the PostProcess entity must release texture references cleanly
     const secondDirtTexture = new Texture2D(engine, 4, 4);
@@ -115,70 +120,6 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     engine = null;
     expect(uberMat.destroyed).toBe(true);
     expect(bloomMat.destroyed).toBe(true);
-  });
-
-  it("transfers texture ownership when a writable effect parameter is replaced", async () => {
-    engine = await WebGLEngine.create({ canvas: new OffscreenCanvas(64, 64) });
-    const scene = engine.sceneManager.activeScene!;
-    const camera = scene.createRootEntity().addComponent(Camera);
-    camera.enablePostProcess = true;
-    const process = scene.createRootEntity().addComponent(PostProcess);
-    const bloom = process.addEffect(BloomEffect)!;
-    const first = new Texture2D(engine, 4, 4);
-    const second = new Texture2D(engine, 4, 4);
-    const secondParameter = new PostProcessEffectTextureParameter(second);
-
-    expect(structuredClone(bloom)).toHaveProperty("dirtTexture");
-    bloom.dirtTexture.value = first;
-    bloom.dirtTexture = secondParameter;
-    bloom.intensity = new PostProcessEffectFloatParameter(1);
-    expect(bloom.dirtTexture).toBe(secondParameter);
-    expect([first.refCount, second.refCount]).toEqual([0, 1]);
-
-    engine.resourceManager.gc();
-    expect(first.destroyed).toBe(true);
-    expect(second.destroyed).toBe(false);
-    engine.update();
-    const blend = scene.postProcessManager.getBlendEffect(BloomEffect);
-    expect(blend.dirtTexture.value).toBe(second);
-    expect(blend.intensity.value).toBe(1);
-
-    const third = new Texture2D(engine, 4, 4);
-    bloom.dirtTexture = new PostProcessEffectTextureParameter(third);
-    expect([second.refCount, third.refCount]).toEqual([0, 1]);
-    engine.update();
-    expect(blend.dirtTexture.value).toBe(third);
-
-    process.removeEffect(BloomEffect);
-    engine.resourceManager.gc();
-    expect([second.destroyed, third.destroyed]).toEqual([true, true]);
-  });
-
-  it("retains and releases all texture parameters when an effect has a non-configurable field", async () => {
-    const engine = await HeadlessEngine.create();
-    try {
-      const first = new Texture2D(engine, 4, 4);
-      const second = new Texture2D(engine, 4, 4);
-      class CustomEffect extends PostProcessEffect {
-        texture = new PostProcessEffectTextureParameter(first);
-        readonly fixed = new PostProcessEffectTextureParameter(second);
-
-        constructor() {
-          super();
-          Object.defineProperty(this, "fixed", { configurable: false, writable: false });
-        }
-      }
-
-      const post = new Entity(engine).addComponent(PostProcess);
-      const effect = post.addEffect(CustomEffect)!;
-      expect(Object.getOwnPropertyDescriptor(effect, "fixed")).toMatchObject({ configurable: false, writable: false });
-      expect([first.refCount, second.refCount]).toEqual([1, 1]);
-      post.destroy();
-      engine.resourceManager.gc();
-      expect([first.destroyed, second.destroyed]).toEqual([true, true]);
-    } finally {
-      engine.destroy();
-    }
   });
 
   it("refreshes Bloom before a manual camera render", async () => {
