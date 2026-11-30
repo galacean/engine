@@ -163,6 +163,15 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  /** Copies or resolves the source depth region into a matching single-sample depth attachment. */
+  blitDepthTo(destination: GLRenderTarget, x: number, y: number): void {
+    const gl = this._gl;
+    const { width, height } = destination._target;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer ?? this._frameBuffer);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, destination._frameBuffer);
+    gl.blitFramebuffer(x, y, x + width, y + height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+  }
+
   /**
    * Destroy render target.
    */

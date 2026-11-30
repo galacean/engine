@@ -81,6 +81,7 @@ export class NullGraphicDevice implements IHardwareRenderer {
   clearRenderTarget(): void {}
   drawPrimitive(): void {}
   blitInternalRTByBlitFrameBuffer(): void {}
+  blitRenderTargetDepth(): void {}
   copyRenderTargetToSubTexture(): never {
     throw new Error("Framebuffer copies require a graphics device.");
   }

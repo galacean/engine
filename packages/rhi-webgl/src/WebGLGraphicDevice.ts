@@ -493,6 +493,11 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
   }
 
+  blitRenderTargetDepth(source: RenderTarget, destination: RenderTarget, sourceX: number, sourceY: number): void {
+    const sourceTarget = source._platformRenderTarget as GLRenderTarget;
+    sourceTarget.blitDepthTo(destination._platformRenderTarget as GLRenderTarget, sourceX, sourceY);
+  }
+
   copyRenderTargetToSubTexture(srcRT: RenderTarget | null, grabTexture: Texture2D, viewport: Vector4) {
     const gl = this._gl;
     const bufferWidth = this.getMainFrameBufferWidth();

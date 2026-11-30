@@ -15,6 +15,9 @@ mediump sampler2D renderer_BlitTexture;
 	vec4 material_BloomDirtTilingOffset;
 	vec4 material_BloomIntensityParams;
 #endif
+#ifdef ENABLE_EFFECT_SUN_LENS_FLARE
+	mediump sampler2D material_SunLensFlareTexture;
+#endif
 
 void frag(Varyings v) {
 	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
@@ -35,6 +38,10 @@ void frag(Varyings v) {
     	  // Additive bloom (artist friendly)
     	  color.rgb += dirt * bloom;
     	#endif
+	#endif
+
+	#ifdef ENABLE_EFFECT_SUN_LENS_FLARE
+		color.rgb += texture2D(material_SunLensFlareTexture, v.v_uv).rgb;
 	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING

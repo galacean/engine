@@ -74,6 +74,8 @@ export interface IHardwareRenderer {
     flags: CameraClearFlags,
     viewport: Vector4
   ): void;
+  /** Copy depth into a single-sample target from an integer framebuffer origin. @internal */
+  blitRenderTargetDepth(source: RenderTarget, destination: RenderTarget, sourceX: number, sourceY: number): void;
   copyRenderTargetToSubTexture(source: RenderTarget | null, texture: Texture2D, viewport: Vector4): void;
   viewport(x: number, y: number, width: number, height: number): void;
   scissor(x: number, y: number, width: number, height: number): void;

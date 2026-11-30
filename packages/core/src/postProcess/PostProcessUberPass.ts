@@ -5,9 +5,10 @@ import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
-import { BloomDownScaleMode, BloomEffect, TonemappingEffect } from "./effects";
+import { BloomDownScaleMode, BloomEffect, SunLensFlareEffect, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
+import { SunLensFlareRenderer } from "./SunLensFlareRenderer";
 
 export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
@@ -17,6 +18,7 @@ export class PostProcessUberPass extends PostProcessPass {
   // Bloom
   private _bloomMaterial: Material;
   private _mipRT: RenderTarget[] = [];
+  private _sunLensFlareRenderer: SunLensFlareRenderer | null = null;
 
   constructor(engine: Engine) {
     super(engine);
@@ -50,7 +52,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    return bloomBlend?.isValid() || tonemappingBlend?.isValid();
+    const sunLensFlareBlend = postProcessManager.getBlendEffect(SunLensFlareEffect);
+    return bloomBlend?.isValid() || tonemappingBlend?.isValid() || sunLensFlareBlend?.isValid();
   }
 
   /**
@@ -61,8 +64,10 @@ export class PostProcessUberPass extends PostProcessPass {
     const uberShaderData = this._uberMaterial.shaderData;
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
+    const sunLensFlareBlend = postProcessManager.getBlendEffect(SunLensFlareEffect);
+    const bloomEnabled = bloomBlend?.isValid();
 
-    if (bloomBlend?.isValid()) {
+    if (bloomEnabled) {
       this._setupBloom(bloomBlend, camera, srcTexture);
       uberShaderData.enableMacro(BloomEffect._enableMacro);
     } else {
@@ -77,8 +82,54 @@ export class PostProcessUberPass extends PostProcessPass {
     } else {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
-    const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
-    Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
+
+    const pool = this.engine._renderTargetPool;
+    let standaloneFlareTarget: RenderTarget | null = null;
+    uberShaderData.disableMacro(SunLensFlareEffect._enableMacro);
+    try {
+      if (sunLensFlareBlend && camera._renderPipeline._sunLensFlareScreenState.visible) {
+        // Bloom dirt would also modulate the flare. Very low bloom gains would require an excessive HDR write.
+        const bloomTint = bloomBlend?.tint.value;
+        const reuseBloom =
+          bloomEnabled &&
+          bloomTint &&
+          camera._isInternalFormatHDR() &&
+          !bloomBlend.dirtTexture.value &&
+          bloomBlend.intensity.value > 0.05 &&
+          Math.min(bloomTint.r, bloomTint.g, bloomTint.b) > 0.05;
+        if (!reuseBloom) {
+          const { width, height } = camera.pixelViewport;
+          standaloneFlareTarget = pool.allocateRenderTarget(
+            Math.max(1, width >> 2),
+            Math.max(1, height >> 2),
+            camera._getInternalColorTextureFormat(),
+            null,
+            false,
+            false,
+            !camera._isInternalFormatHDR(),
+            1,
+            TextureWrapMode.Clamp,
+            TextureFilterMode.Bilinear
+          );
+        }
+
+        const renderer = (this._sunLensFlareRenderer ??= new SunLensFlareRenderer(this.engine));
+        const target = standaloneFlareTarget ?? this._mipRT[0];
+        const rendered = renderer.render(camera, sunLensFlareBlend, target, reuseBloom ? bloomBlend : undefined);
+        if (rendered && standaloneFlareTarget) {
+          uberShaderData.setTexture(SunLensFlareEffect._textureProperty, standaloneFlareTarget.getColorTexture(0));
+          uberShaderData.enableMacro(SunLensFlareEffect._enableMacro);
+        }
+      }
+
+      const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
+      Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
+    } finally {
+      if (standaloneFlareTarget) {
+        uberShaderData.setTexture(SunLensFlareEffect._textureProperty, null);
+        pool.freeRenderTarget(standaloneFlareTarget);
+      }
+    }
   }
 
   /**
@@ -88,6 +139,8 @@ export class PostProcessUberPass extends PostProcessPass {
   override _onDestroy() {
     super._onDestroy();
     this._releaseBloomRenderTargets(0);
+    this._sunLensFlareRenderer?.destroy();
+    this._sunLensFlareRenderer = null;
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
   }
