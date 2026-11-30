@@ -162,7 +162,7 @@ export function buildAgentToolDefinitions(definition: AgentApplicationDefinition
         "",
         "【输入与调用范围】",
         "code 是异步 TypeScript（可擦除语法）或 JavaScript 正文。直接使用 await、console.log 和 return，无需入口函数。声明函数不会自动调用。",
-        "支持类型注解、as、as const、satisfies、非空断言与 type/interface，执行前自动擦除类型；不支持 enum、namespace、装饰器、参数属性与尖括号类型断言。动态汇总对象可标注 Record<string, any>；优先按返回值的判别字段窄化类型，避免用 as any 绕过 API 参数检查。",
+        "支持类型注解、as、as const、satisfies、非空断言与 type/interface，执行前自动擦除类型；不支持 enum、namespace、装饰器、参数属性与尖括号类型断言。优先按返回值的判别字段窄化类型。",
         "通过已注册声明中的 tools.* 或 editor.* 调用 API。异步查询和代理方法必须 await。Editor 代理提供身份和声明的方法，不是 Engine 实例。",
         "execute 代码与游戏中的 Script 资产是不同的执行环境。接口入口见 skills，声明正文用外层 read/glob/grep 读取。execute 不提供文件工具。",
         "",

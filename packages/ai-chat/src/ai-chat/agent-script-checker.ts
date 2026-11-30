@@ -492,7 +492,7 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
         totalProperties: properties.length,
         ...(isEmptyGenericObject
           ? {
-              hint: 'Receiver is typed as a generic object without known properties (often after narrowing unknown). Narrow with property checks ("prop" in v) or assert its shape (e.g. v as Record<string, any> or a typed interface) before accessing properties.'
+              hint: 'Check that the property exists (e.g. "prop" in v) or assert the known shape.'
             }
           : {})
       };
@@ -541,7 +541,7 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
   }
   if (diagnostic.code === 18046)
     return {
-      hint: 'Value is typed as unknown. Narrow it first (e.g. kind === "structured" && typeof data === "object" && data !== null) or assert its shape (e.g. data as Record<string, any> or a typed interface) before accessing properties.'
+      hint: "Narrow the unknown value or assert its known shape before accessing properties."
     };
   if ([18047, 18048, 18049, 2531, 2532, 2533].includes(diagnostic.code))
     return {
@@ -556,51 +556,19 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
   const literalType = checker.isArrayType(expected) ? (expected.getNumberIndexType() ?? expected) : expected;
   const isStringLiteralUnion = (type: ts.Type) =>
     type.isUnion() && type.types.every((member) => Boolean(member.flags & ts.TypeFlags.StringLiteral));
-  const isStringLiteralOrUnion = (type: ts.Type) =>
-    Boolean(type.flags & ts.TypeFlags.StringLiteral) || isStringLiteralUnion(type);
   const literalUnion = isStringLiteralUnion(literalType);
-  const hasWidenedStringLiteralProperty = (
-    expectedType: ts.Type,
-    actualType: ts.Type,
-    depth = 0,
-    seen = new Set<string>(),
-    budget = { remaining: 64 }
-  ): boolean => {
-    if (depth > 4 || budget.remaining <= 0) return false;
-    budget.remaining--;
-    const exp = checker.getNonNullableType(expectedType);
-    const act = checker.getNonNullableType(actualType);
-    if (exp.isUnion()) {
-      return exp.types.some((member) => hasWidenedStringLiteralProperty(member, act, depth, seen, budget));
-    }
-    if (act.isUnion()) {
-      return act.types.some((member) => hasWidenedStringLiteralProperty(exp, member, depth, seen, budget));
-    }
-    if (checker.isArrayType(exp) && checker.isArrayType(act)) {
-      const expEl = exp.getNumberIndexType();
-      const actEl = act.getNumberIndexType();
-      return Boolean(expEl && actEl && hasWidenedStringLiteralProperty(expEl, actEl, depth + 1, seen, budget));
-    }
-    if (exp.flags & PRIMITIVE_TYPE_FLAGS || act.flags & PRIMITIVE_TYPE_FLAGS) return false;
-    const key = `${typeText(exp)}::${typeText(act)}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    for (const expectedProp of checker.getPropertiesOfType(exp)) {
-      if (budget.remaining <= 0) return false;
-      const actualProp = checker.getPropertyOfType(act, expectedProp.name);
-      if (!actualProp) continue;
+  let widenedObjectLiteralProperty = false;
+  if (!literalUnion) {
+    for (const expectedProp of checker.getPropertiesOfType(expected)) {
       const expectedPropType = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(expectedProp, value));
-      const actualPropType = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(actualProp, value));
-      if (isStringLiteralOrUnion(expectedPropType) && Boolean(actualPropType.flags & ts.TypeFlags.String)) {
-        return true;
-      }
-      if (hasWidenedStringLiteralProperty(expectedPropType, actualPropType, depth + 1, seen, budget)) {
-        return true;
+      if (!isStringLiteralUnion(expectedPropType)) continue;
+      const actualProp = checker.getPropertyOfType(actual, expectedProp.name);
+      if (actualProp && checker.getTypeOfSymbolAtLocation(actualProp, value).flags & ts.TypeFlags.String) {
+        widenedObjectLiteralProperty = true;
+        break;
       }
     }
-    return false;
-  };
-  const widenedObjectLiteralProperty = !literalUnion && hasWidenedStringLiteralProperty(expected, actual);
+  }
   const nonNullableExpected = checker.getNonNullableType(expected);
   const isTupleMismatch =
     checker.isTupleType(nonNullableExpected) && checker.isArrayType(actual) && !checker.isTupleType(actual);

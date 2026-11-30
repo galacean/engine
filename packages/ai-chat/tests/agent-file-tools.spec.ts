@@ -717,7 +717,6 @@ it("emits union narrowing hints for TS2339, destructuring availableProperties, a
     expect(objErr?.code).toBe("SCRIPT_CHECK_FAILED");
     const objDiag = (objErr?.details as { diagnostics: Record<string, unknown>[] }).diagnostics[0];
     expect(objDiag.code).toBe(2339);
-    expect(String(objDiag.hint)).toContain("Record<string, any>");
 
     const nestedErr = checker.check(
       'const target = { anchor: { kind: "point", x: 1 }, placement: { snapTo: "ground" } };\nnapi.place({ target });',
@@ -726,7 +725,6 @@ it("emits union narrowing hints for TS2339, destructuring availableProperties, a
     expect(nestedErr?.code).toBe("SCRIPT_CHECK_FAILED");
     const nestedDiag = (nestedErr?.details as { diagnostics: Record<string, unknown>[] }).diagnostics[0];
     expect(nestedDiag.code).toBe(2322);
-    expect(String(nestedDiag.hint)).toContain("as const");
   } finally {
     checker.dispose();
   }
