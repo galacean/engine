@@ -2,6 +2,7 @@ import { IClone } from "@galacean/engine-design";
 import { ContentRestorer, Engine, EngineObject, Logger, Utils } from "..";
 import type { Shader } from "../shader/Shader";
 import { AssetPromise } from "./AssetPromise";
+import { CachedAssetLoad } from "./CachedAssetLoad";
 import { GraphicsResource } from "./GraphicsResource";
 import { Loader } from "./Loader";
 import { LoadItem } from "./LoadItem";
@@ -43,6 +44,8 @@ export class ResourceManager {
   baseUrl: string | null = null;
 
   private _loadingPromises: Record<string, AssetPromise<any>> = {};
+
+  private readonly _cachedLoads = new Map<string, CachedAssetLoad>();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -155,14 +158,23 @@ export class ResourceManager {
 
   cancelNotLoaded(url?: string | string[]): void {
     if (!url) {
-      Utils.objectValues(this._loadingPromises).forEach((promise) => {
-        promise.cancel();
-      });
-    } else if (typeof url === "string") {
-      this._loadingPromises[this._getLoadingKey(url)]?.cancel();
+      const cached = Array.from(this._cachedLoads.values());
+      const other = Object.keys(this._loadingPromises)
+        .filter((key) => !this._cachedLoads.has(key))
+        .map((key) => this._loadingPromises[key]);
+      cached.forEach((load) => load.cancel());
+      other.forEach((promise) => promise.cancel());
     } else {
-      for (let i = 0, n = url.length; i < n; i++) {
-        this._loadingPromises[this._getLoadingKey(url[i])]?.cancel();
+      for (const path of typeof url === "string" ? [url] : url) {
+        const { assetBaseURL, queryPath } = this._parseURL(path);
+        const base = this._getRemoteUrl(assetBaseURL);
+        const key = queryPath ? this._getRemoteAssetURL(base, this._parseQueryPath(queryPath)) : base;
+        const load = this._cachedLoads.get(base);
+        if (load) {
+          load.cancel(queryPath ? key : undefined);
+        } else {
+          this._loadingPromises[key]?.cancel();
+        }
       }
     }
   }
@@ -213,6 +225,11 @@ export class ResourceManager {
    * @internal
    */
   _onSubAssetSuccess<T>(remoteAssetBaseURL: string, assetSubPath: string, value: T): void {
+    const load = this._cachedLoads.get(remoteAssetBaseURL);
+    if (load) {
+      load.publish(this._getRemoteAssetURL(remoteAssetBaseURL, this._parseQueryPath(assetSubPath)), value);
+      return;
+    }
     const subAssetPromiseCallbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
     const subPromiseCallback = subAssetPromiseCallbacks[assetSubPath];
     if (subPromiseCallback) {
@@ -222,6 +239,18 @@ export class ResourceManager {
         resolvedValue: value
       };
     }
+  }
+
+  /** @internal */
+  _getSubAssetNotifier(base: string): (path: string, value: unknown) => void {
+    const load = this._cachedLoads.get(base);
+    return load
+      ? (path, value) => {
+          if (this._cachedLoads.get(base) === load) {
+            load.publish(this._getRemoteAssetURL(base, this._parseQueryPath(path)), value);
+          }
+        }
+      : (path, value) => this._onSubAssetSuccess(base, path, value);
   }
 
   /**
@@ -361,8 +390,16 @@ export class ResourceManager {
 
     const remoteAssetURL = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
 
-    // Check is loading
+    const loader = <Loader<T>>ResourceManager._loaders[item.type!];
+    const subpackageName = virtualResourceEntry?.subpackageName;
     const loadingPromises = this._loadingPromises;
+    const pending = this._cachedLoads.get(remoteAssetBaseURL);
+    if (pending || (loader?.useCache && !loadingPromises[remoteAssetBaseURL])) {
+      const load = pending ?? this._startCachedLoad(loader, item, remoteAssetBaseURL, subpackageName);
+      return load.subscribe(queryPath ? remoteAssetURL : undefined, (asset) => this._getResolveResource(asset, paths));
+    }
+
+    // Check is loading
     const loadingPromise = loadingPromises[remoteAssetURL];
     if (loadingPromise) {
       return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
@@ -377,13 +414,9 @@ export class ResourceManager {
       });
     }
 
-    // Check loader
-    const loader = <Loader<T>>ResourceManager._loaders[item.type!];
     if (!loader) {
       throw `loader not found: ${item.type}`;
     }
-
-    const subpackageName = virtualResourceEntry?.subpackageName;
 
     // Check sub asset
     if (queryPath) {
@@ -395,6 +428,28 @@ export class ResourceManager {
     }
 
     return this._trackMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
+  }
+
+  private _startCachedLoad<T>(
+    loader: Loader<T>,
+    item: LoadItem,
+    url: string,
+    subpackageName: string | undefined
+  ): CachedAssetLoad {
+    const load = new CachedAssetLoad(() => {
+      if (this._cachedLoads.get(url) === load) {
+        this._cachedLoads.delete(url);
+        delete this._loadingPromises[url];
+      }
+    });
+    this._cachedLoads.set(url, load);
+    try {
+      load.start(this._trackMainAsset(loader, item, url, subpackageName));
+    } catch (error) {
+      load.cancel();
+      throw error;
+    }
+    return load;
   }
 
   /**
@@ -417,11 +472,11 @@ export class ResourceManager {
     const release = () => {
       if (loadingPromises[remoteAssetBaseURL] === promise) {
         delete loadingPromises[remoteAssetBaseURL];
+        this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
       }
-      this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
     };
     promise.then((resource: T) => {
-      if (loader.useCache) {
+      if (loader.useCache && loadingPromises[remoteAssetBaseURL] === promise) {
         this._addAsset(remoteAssetBaseURL, resource as EngineObject);
       }
       release();
@@ -520,14 +575,6 @@ export class ResourceManager {
       }
     }
     return subResource;
-  }
-
-  private _getLoadingKey(url: string): string {
-    const { assetBaseURL, queryPath } = this._parseURL(url);
-    const remoteAssetBaseURL = this._getRemoteUrl(assetBaseURL);
-    return queryPath
-      ? this._getRemoteAssetURL(remoteAssetBaseURL, this._parseQueryPath(queryPath))
-      : remoteAssetBaseURL;
   }
 
   private _getRemoteAssetURL(remoteAssetBaseURL: string, paths: string[]): string {
