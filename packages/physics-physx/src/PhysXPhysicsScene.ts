@@ -101,8 +101,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private readonly _castResult: QueryBuffer<Float64Array>;
   private readonly _overlapResult: QueryBuffer<Uint32Array>;
   private readonly _pxSceneEvents: {
-    clear(): void;
-    read(): number;
+    step(scene: any, elapsedTime: number): number;
     releaseMemory(): void;
     delete(): void;
   };
@@ -230,11 +229,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   update(elapsedTime: number): void {
     this._physicsEvents.contactEventCount = 0;
     this._syncShapeChanges();
-    this._pxSceneEvents.clear();
-    const scene = this._pxScene;
-    scene.simulate(elapsedTime, true);
-    scene.fetchResults(true);
-    this._readEvents();
+    const header = this._pxSceneEvents.step(this._pxScene, elapsedTime) >>> 2;
+    if (header) this._readEvents(header);
     this._flushReplacedContactExits();
   }
 
@@ -555,9 +551,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     return result;
   }
 
-  private _readEvents(): void {
-    const header = this._pxSceneEvents.read() >>> 2;
-    if (!header) return;
+  private _readEvents(header: number): void {
     const heap: Uint32Array = this._physXPhysics._physX.HEAPU32;
     const start = heap[header];
     const end = start + heap[header + 1];

@@ -444,7 +444,7 @@ describe("Physics Test", () => {
       const entity2 = root.createChild("dynamic-2");
       const script = entity1.addComponent(CollisionConsumerScript);
       const nativeEvents = (physicsScene as any)._nativePhysicsScene._pxSceneEvents;
-      const readEvents = vi.spyOn(nativeEvents, "read");
+      const stepEvents = vi.spyOn(nativeEvents, "step");
       const gravity = physicsScene.gravity.clone();
 
       try {
@@ -452,25 +452,25 @@ describe("Physics Test", () => {
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(readEvents.mock.results.some((result) => result.value > 0)).toBe(true);
+        expect(stepEvents.mock.results.some((result) => result.value > 0)).toBe(true);
 
-        readEvents.mockClear();
+        stepEvents.mockClear();
         script.enabled = false;
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(readEvents).toHaveBeenCalled();
-        expect(readEvents.mock.results.every((result) => result.value === 0)).toBe(true);
+        expect(stepEvents).toHaveBeenCalled();
+        expect(stepEvents.mock.results.every((result) => result.value === 0)).toBe(true);
 
-        readEvents.mockClear();
+        stepEvents.mockClear();
         script.enabled = true;
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(readEvents.mock.results.some((result) => result.value > 0)).toBe(true);
+        expect(stepEvents.mock.results.some((result) => result.value > 0)).toBe(true);
       } finally {
         physicsScene.gravity = gravity;
-        readEvents.mockRestore();
+        stepEvents.mockRestore();
         root.destroy();
       }
     });
