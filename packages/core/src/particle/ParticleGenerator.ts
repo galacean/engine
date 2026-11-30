@@ -760,19 +760,17 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
   }
 
   private _resizeInstanceBuffer(newParticleCount: number): void {
-    const vertexBufferBindings = this._primitive.vertexBufferBindings;
+    const primitive = this._primitive;
+    const vertexBufferBindings = primitive.vertexBufferBindings;
+    const hasBindings = vertexBufferBindings.length > 0;
     const lastInstanceBinding = this._instanceVertexBufferBinding;
-    const instanceBindingIndex = lastInstanceBinding
-      ? vertexBufferBindings.indexOf(lastInstanceBinding)
-      : vertexBufferBindings.length > 0
-        ? vertexBufferBindings.length
-        : -1;
-    const subEmitterSpawnState = this._subEmitterSpawnState;
-    const subEmitterBindingIndex = subEmitterSpawnState
-      ? vertexBufferBindings.indexOf(subEmitterSpawnState.renderBinding)
+    const instanceBindingIndex = hasBindings
+      ? lastInstanceBinding
+        ? vertexBufferBindings.indexOf(lastInstanceBinding)
+        : vertexBufferBindings.length
       : -1;
-    const useFeedback = this._feedbackSimulator !== null;
-    const feedbackBindingIndex = useFeedback && vertexBufferBindings.length > 0 ? vertexBufferBindings.length - 1 : -1;
+    const subEmitterSpawnState = this._subEmitterSpawnState;
+    const feedbackSimulator = this._feedbackSimulator;
 
     const stride = ParticleBufferUtils.instanceVertexStride;
     const oldParticleCount = this._currentParticleCount;
@@ -791,7 +789,8 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     const lastInstanceVertices = this._instanceVertices;
 
     const instanceVertices = new Float32Array(newByteLength / 4);
-    const runtimeMappings: ElementRangeMapping[] | undefined = useFeedback || subEmitterSpawnState ? [] : undefined;
+    const runtimeMappings: ElementRangeMapping[] | undefined =
+      feedbackSimulator || subEmitterSpawnState ? [] : undefined;
 
     if (lastInstanceVertices) {
       const firstFreeElement = this._firstFreeElement;
@@ -863,35 +862,32 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
         this._firstFreeElement = migrateCount;
       }
 
-      if (runtimeMappings && this._feedbackSimulator?.trajectoryEnabled) {
+      if (runtimeMappings && feedbackSimulator?.trajectoryEnabled) {
         this.subEmitters._remapBirthStates(newParticleCount, runtimeMappings);
       }
       this._instanceBufferResized = true;
     }
     if (runtimeMappings) {
-      if (useFeedback) {
-        if (feedbackBindingIndex >= 0) {
-          this._primitive.setVertexBufferBinding(feedbackBindingIndex, null);
+      if (hasBindings) {
+        if (subEmitterSpawnState) {
+          primitive.setVertexBufferBinding(instanceBindingIndex + 1, null);
         }
-        this._feedbackSimulator!.resize(newParticleCount, runtimeMappings);
-        if (feedbackBindingIndex >= 0) {
-          this._primitive.setVertexBufferBinding(feedbackBindingIndex, this._feedbackSimulator!.readBinding);
-        }
-      }
-      if (subEmitterSpawnState) {
-        if (subEmitterBindingIndex >= 0) {
-          this._primitive.setVertexBufferBinding(subEmitterBindingIndex, null);
-        }
-        subEmitterSpawnState.resize(newParticleCount, runtimeMappings);
-        if (subEmitterBindingIndex >= 0) {
-          this._primitive.setVertexBufferBinding(subEmitterBindingIndex, subEmitterSpawnState.renderBinding);
+        if (feedbackSimulator) {
+          primitive.setVertexBufferBinding(vertexBufferBindings.length - 1, null);
         }
       }
+      feedbackSimulator?.resize(newParticleCount, runtimeMappings);
+      subEmitterSpawnState?.resize(newParticleCount, runtimeMappings);
     }
 
-    // Update instance buffer binding
-    if (instanceBindingIndex >= 0) {
-      this._primitive.setVertexBufferBinding(instanceBindingIndex, vertexBufferBinding);
+    if (hasBindings) {
+      primitive.setVertexBufferBinding(instanceBindingIndex, vertexBufferBinding);
+      if (subEmitterSpawnState) {
+        primitive.setVertexBufferBinding(instanceBindingIndex + 1, subEmitterSpawnState.renderBinding);
+      }
+      if (feedbackSimulator) {
+        primitive.setVertexBufferBinding(vertexBufferBindings.length - 1, feedbackSimulator.readBinding);
+      }
     }
     if (lastInstanceBinding) {
       const lastInstanceBuffer = lastInstanceBinding.buffer;
