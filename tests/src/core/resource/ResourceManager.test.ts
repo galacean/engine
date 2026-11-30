@@ -232,12 +232,13 @@ describe("ResourceManager", () => {
           ready.forEach((resume) => resume());
           expect(await results).toEqual(Array(2).fill({ status: "rejected", reason: "canceled" }));
           expect(load).not.toHaveBeenCalled();
+          expect(manager["_loadingPromises"][remote]).toBeUndefined();
         } finally {
           load.mockRestore();
         }
       });
 
-      it("keeps an uncached subpackage wait out of the shared URL slot", async () => {
+      it("shares only the cached request when a subpackage uses the same URL", async () => {
         const { manager, ready } = setup();
         const scene = { instanceId: 101 };
         const json = { instanceId: 102 };
@@ -259,6 +260,7 @@ describe("ResourceManager", () => {
           expect(await follower).toBe(json);
           expect(loadJSON).toHaveBeenCalledTimes(1);
           expect(loadScene).toHaveBeenCalledTimes(2);
+          expect(manager["_loadingPromises"][remote]).toBeUndefined();
         } finally {
           loadJSON.mockRestore();
           loadScene.mockRestore();

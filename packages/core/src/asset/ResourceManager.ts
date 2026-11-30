@@ -42,8 +42,9 @@ export class ResourceManager {
   /** Base url for loading assets. */
   baseUrl: string | null = null;
 
-  private _loadingPromises: Record<string, AssetPromise<any>> = {};
-  private _uncachedLoadingPromises = new Map<AssetPromise<any>, string>();
+  private readonly _pendingLoads = new Map<string, PendingLoads>();
+  // Older mini-game adapters write their subpackage waits here. Only _pendingLoads determines sharing.
+  private readonly _loadingPromises: Record<string, AssetPromise<any>> = Object.create(null);
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -155,18 +156,15 @@ export class ResourceManager {
   cancelNotLoaded(urls: string[]): void;
 
   cancelNotLoaded(url?: string | string[]): void {
-    if (!url) {
-      Utils.objectValues(this._loadingPromises).forEach((promise) => {
-        promise.cancel();
-      });
-      Array.from(this._uncachedLoadingPromises.keys()).forEach((promise) => promise.cancel());
-    } else if (typeof url === "string") {
-      this._cancelLoadingByKey(this._getLoadingKey(url));
-    } else {
-      for (let i = 0, n = url.length; i < n; i++) {
-        this._cancelLoadingByKey(this._getLoadingKey(url[i]));
-      }
+    const groups = url
+      ? (Array.isArray(url) ? url : [url]).map((path) => this._pendingLoads.get(this._getLoadingKey(path)))
+      : this._pendingLoads.values();
+    // Cancel only requests present when this call began, including when a cancel handler starts a retry.
+    const requests = new Set<AssetPromise<any>>();
+    for (const group of groups) {
+      group?.requests.forEach((promise) => requests.add(promise));
     }
+    requests.forEach((promise) => promise.cancel());
   }
 
   /**
@@ -326,8 +324,7 @@ export class ResourceManager {
     this._referResourcePool = null!;
     this._graphicResourcePool = null!;
     this._contentRestorerPool = null!;
-    this._loadingPromises = null!;
-    this._uncachedLoadingPromises = null!;
+    this._pendingLoads.clear();
     this._virtualPathResourceMap = null!;
   }
 
@@ -361,67 +358,54 @@ export class ResourceManager {
       throw `loader not found: ${item.type}`;
     }
 
-    const subpackageName = virtualResourceEntry?.subpackageName;
+    const shared = loader.useCache;
+    const url = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
+    if (shared) {
+      const cached = this._assetUrlPool[remoteAssetBaseURL];
+      if (cached) return new AssetPromise((resolve) => resolve(this._getResolveResource(cached, paths)));
 
-    // Uncached path
-    if (!loader.useCache) {
-      const loadingPromises = this._loadingPromises;
-      const shared = loadingPromises[remoteAssetBaseURL];
-      const mainPromise = this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
-      // Older mini-game adapters put their subpackage wait in the shared URL slot.
-      if (loadingPromises[remoteAssetBaseURL] === mainPromise) {
-        if (shared) {
-          loadingPromises[remoteAssetBaseURL] = shared;
-        } else {
-          delete loadingPromises[remoteAssetBaseURL];
-        }
+      const pending = this._pendingLoads.get(url)?.shared;
+      if (pending) {
+        return new AssetPromise((resolve, reject, complete, detail) => {
+          pending.onProgress(complete, detail).then(resolve, reject);
+        });
       }
-      this._trackUncachedLoadingPromise(remoteAssetBaseURL, mainPromise);
-      return queryPath
-        ? this._createUncachedSubAssetPromise<T>(this._getRemoteAssetURL(remoteAssetBaseURL, paths), paths, mainPromise)
-        : mainPromise;
     }
 
-    // Cached path
-    const cacheObject = this._assetUrlPool[remoteAssetBaseURL];
-    if (cacheObject) {
-      return new AssetPromise((resolve) => {
-        resolve(this._getResolveResource(cacheObject, paths) as T);
-      });
+    let main = shared ? this._pendingLoads.get(remoteAssetBaseURL)?.shared : undefined;
+    if (!main) {
+      main = this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, virtualResourceEntry?.subpackageName);
+      this._trackLoad(
+        remoteAssetBaseURL,
+        main,
+        shared,
+        shared ? (asset) => this._addAsset(remoteAssetBaseURL, asset) : undefined
+      );
     }
+    if (!queryPath) return main;
 
-    const remoteAssetURL = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
+    const callbacks = shared ? (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {}) : undefined;
+    const ready = callbacks?.[queryPath];
+    if (ready && "resolvedValue" in ready) return AssetPromise.resolve(ready.resolvedValue);
 
-    // Check is loading
-    const loadingPromises = this._loadingPromises;
-    const loadingPromise = loadingPromises[remoteAssetURL];
-    if (loadingPromise) {
-      return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-        loadingPromise
-          .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
-          .then((resource: EngineObject) => {
-            resolve(resource as T);
-          })
-          .catch((error: Error) => {
-            reject(error);
-          });
-      });
-    }
-
-    // Check sub asset
-    if (queryPath) {
-      // Check whether load main asset
-      const mainPromise =
-        loadingPromises[remoteAssetBaseURL] ||
-        this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
-
-      return this._createSubAssetPromiseCallback<T>(remoteAssetBaseURL, remoteAssetURL, queryPath, paths, mainPromise);
-    }
-
-    return this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
+    const sub = new AssetPromise<T>((resolve, reject, complete, detail, onCancel) => {
+      if (callbacks) {
+        callbacks[queryPath] = { resolve, reject };
+      } else {
+        onCancel(() => main.cancel());
+      }
+      main.onProgress(complete, detail).then((asset) => {
+        try {
+          resolve(this._getResolveResource(asset, paths));
+        } catch (error) {
+          reject(error);
+        }
+      }, reject);
+    });
+    return this._trackLoad(url, sub, shared);
   }
 
-  // For adapter mini-game platform
+  // Mini-game adapters override this hook and call _loadMainAsset when the subpackage is ready.
   private _loadSubpackageAndMainAsset<T>(
     loader: Loader<T>,
     item: LoadItem,
@@ -432,118 +416,36 @@ export class ResourceManager {
   }
 
   private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, remoteAssetBaseURL: string): AssetPromise<T> {
-    const promise = loader.load(item, this);
-    if (!loader.useCache) {
-      return promise;
-    }
-
-    const loadingPromises = this._loadingPromises;
-    loadingPromises[remoteAssetBaseURL] = promise;
-
-    promise.then(
-      (resource: T) => {
-        this._addAsset(remoteAssetBaseURL, resource as EngineObject);
-        delete loadingPromises[remoteAssetBaseURL];
-        this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
-      },
-      () => {
-        delete loadingPromises[remoteAssetBaseURL];
-        this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
-      }
-    );
-
-    return promise;
+    return loader.load(item, this);
   }
 
-  private _createSubAssetPromiseCallback<T>(
-    remoteAssetBaseURL: string,
-    remoteAssetURL: string,
-    assetSubPath: string,
-    paths: string[],
-    mainPromise: AssetPromise<unknown>
+  private _trackLoad<T>(
+    url: string,
+    promise: AssetPromise<T>,
+    shared: boolean,
+    onLoaded?: (asset: T) => void
   ): AssetPromise<T> {
-    const loadingPromises = this._loadingPromises;
-    const subPromiseCallback = this._subAssetPromiseCallbacks[remoteAssetBaseURL]?.[assetSubPath];
-    const resolvedValue = subPromiseCallback?.resolvedValue;
-
-    // Already resolved
-    if (resolvedValue) {
-      return AssetPromise.resolve(resolvedValue);
+    let group = this._pendingLoads.get(url);
+    if (!group) {
+      group = { requests: new Set() };
+      this._pendingLoads.set(url, group);
     }
+    group.requests.add(promise);
+    if (shared) group.shared = promise;
 
-    // Pending
-    // A loader may finish the main asset before its eager sub-asset notification reaches this callback.
-    // Always resolve from the completed main asset as the authoritative fallback so callback cleanup cannot
-    // strand a sub-asset request.
-    const promise = this._createSubAssetPromise<T>(mainPromise, paths, false, (resolve, reject) => {
-      (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {})[assetSubPath] = {
-        resolve,
-        reject
-      };
-    });
-
-    loadingPromises[remoteAssetURL] = promise;
-
-    promise.then(
-      () => {
-        delete loadingPromises[remoteAssetURL];
-      },
-      () => delete loadingPromises[remoteAssetURL]
-    );
-
-    return promise;
-  }
-
-  private _createUncachedSubAssetPromise<T>(
-    remoteAssetURL: string,
-    paths: string[],
-    mainPromise: AssetPromise<unknown>
-  ): AssetPromise<T> {
-    const promise = this._createSubAssetPromise<T>(mainPromise, paths, true);
-    this._trackUncachedLoadingPromise(remoteAssetURL, promise);
-    return promise;
-  }
-
-  private _createSubAssetPromise<T>(
-    mainPromise: AssetPromise<unknown>,
-    paths: string[],
-    cascadeCancel: boolean,
-    onPending?: (resolve: (value: T) => void, reject: (reason: unknown) => void) => void
-  ): AssetPromise<T> {
-    return new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
-      onPending?.(resolve, reject);
-      if (cascadeCancel) {
-        onCancel(() => mainPromise.cancel());
-      }
-
-      mainPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then((resource) => {
-        try {
-          resolve(this._getResolveResource(resource, paths) as T);
-        } catch (error) {
-          reject(error);
-        }
-      }, reject);
-    });
-  }
-
-  private _cancelLoadingByKey(key: string): void {
-    this._loadingPromises[key]?.cancel();
-    const toCancel: AssetPromise<any>[] = [];
-    this._uncachedLoadingPromises.forEach((url, promise) => {
-      if (url === key) toCancel.push(promise);
-    });
-    for (let i = 0, n = toCancel.length; i < n; i++) {
-      toCancel[i].cancel();
-    }
-  }
-
-  private _trackUncachedLoadingPromise(url: string, promise: AssetPromise<any>): void {
-    const uncachedPromises = this._uncachedLoadingPromises;
-    uncachedPromises.set(promise, url);
-    const remove = () => {
-      uncachedPromises.delete(promise);
+    const release = () => {
+      group.requests.delete(promise);
+      if (group.shared === promise) group.shared = undefined;
+      if (!group.requests.size) this._pendingLoads.delete(url);
+      this._releaseSubAssetPromiseCallback(url);
+      if (this._loadingPromises[url] === promise) delete this._loadingPromises[url];
     };
-    promise.then(remove, remove);
+    promise.then((asset) => {
+      const current = this._pendingLoads.get(url) === group;
+      release();
+      if (current) onLoaded?.(asset);
+    }, release);
+    return promise;
   }
 
   private _gc(forceDestroy: boolean): void {
@@ -661,7 +563,7 @@ export class ResourceManager {
   }
 
   private _releaseSubAssetPromiseCallback(assetBaseURL: string): void {
-    delete this._subAssetPromiseCallbacks[assetBaseURL];
+    if (!this._pendingLoads.get(assetBaseURL)?.shared) delete this._subAssetPromiseCallbacks[assetBaseURL];
   }
 
   // Virtual resource mapping
@@ -771,6 +673,11 @@ export interface VirtualResource {
   subpackageName?: string;
   params?: Record<string, any>;
 }
+interface PendingLoads {
+  requests: Set<AssetPromise<any>>;
+  shared?: AssetPromise<any>;
+}
+
 type SubAssetPromiseCallbacks<T> = Record<
   // main asset url, ie. "https://***.glb"
   string,
