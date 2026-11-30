@@ -5,11 +5,11 @@ import { PostProcessEffectFloatParameter } from "../PostProcessEffectParameter";
 /** Screen-space lens flare generated from bright pixels in the composited camera color. */
 export class LensFlareEffect extends PostProcessEffect {
   /** @internal */
-  static readonly _screenSpaceMacro = ShaderMacro.getByName("ENABLE_EFFECT_SCREEN_SPACE_LENS_FLARE");
+  static readonly _enableMacro = ShaderMacro.getByName("ENABLE_EFFECT_LENS_FLARE");
   /** @internal */
-  static readonly _screenSpaceTexture = ShaderProperty.getByName("material_ScreenSpaceLensFlareTexture");
+  static readonly _textureProp = ShaderProperty.getByName("material_LensFlareTexture");
   /** @internal */
-  static readonly _screenSpaceComposite = ShaderProperty.getByName("material_ScreenSpaceLensFlareComposite");
+  static readonly _compositeParams = ShaderProperty.getByName("material_LensFlareComposite");
 
   /** Overall intensity of the screen-space flare. */
   intensity = new PostProcessEffectFloatParameter(0, 0, 4);

@@ -1,4 +1,4 @@
-Shader "PostProcess/ScreenSpaceLensFlare" {
+Shader "PostProcess/LensFlare" {
   SubShader "Default" {
     Pass "Extract Highlights" {
       DepthState = {
@@ -14,10 +14,10 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
 
       highp sampler2D renderer_BlitTexture;
       vec4 renderer_texelSize;
-      vec4 material_ScreenSpaceLensFlareColorParams;
+      vec4 material_LensFlareColorParams;
 
       vec4 weightedHighlight(vec2 uv, float threshold, float knee, float reference) {
-        vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, vec3(0.0), material_ScreenSpaceLensFlareColorParams.yzw);
+        vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, vec3(0.0), material_LensFlareColorParams.yzw);
         float brightness = max3(color);
         // Inverse-brightness weighting lets neighboring samples suppress isolated HDR spikes.
         float weight = 1.0 / (1.0 + brightness * reference);
@@ -28,14 +28,14 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
         // Four bilinear taps cover the quarter-resolution footprint. Threshold each tap
         // before downsampling to keep small lights that would disappear in the average.
         vec2 t = renderer_texelSize.xy;
-        float threshold = material_ScreenSpaceLensFlareColorParams.x;
+        float threshold = material_LensFlareColorParams.x;
         float knee = 0.5 * threshold;
         float reference = 1.0 / max(1.0, threshold);
         vec4 sum = weightedHighlight(v.v_uv + vec2(-t.x, -t.y), threshold, knee, reference);
         sum += weightedHighlight(v.v_uv + vec2(t.x, -t.y), threshold, knee, reference);
         sum += weightedHighlight(v.v_uv + vec2(-t.x, t.y), threshold, knee, reference);
         sum += weightedHighlight(v.v_uv + vec2(t.x, t.y), threshold, knee, reference);
-        gl_FragColor = vec4(min(sum.rgb / max(sum.a, 1e-8), material_ScreenSpaceLensFlareColorParams.yzw), 0.0);
+        gl_FragColor = vec4(min(sum.rgb / max(sum.a, 1e-8), material_LensFlareColorParams.yzw), 0.0);
       }
     }
 
@@ -51,10 +51,10 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
 
       highp sampler2D renderer_BlitTexture;
-      float material_ScreenSpaceLensFlareStreakStep;
+      float material_LensFlareStreakStep;
 
       void frag(Varyings v) {
-        vec2 stepUV = vec2(material_ScreenSpaceLensFlareStreakStep, 0.0);
+        vec2 stepUV = vec2(material_LensFlareStreakStep, 0.0);
         // Normalized five-tap tent. The CPU increases the stride for each pass.
         vec3 color = texture2D(renderer_BlitTexture, v.v_uv).rgb * (3.0 / 9.0);
         color += texture2D(renderer_BlitTexture, v.v_uv - stepUV).rgb * (2.0 / 9.0);
@@ -78,11 +78,11 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
       highp sampler2D renderer_BlitTexture;
-      highp sampler2D material_ScreenSpaceLensFlareStreakTexture;
-      vec4 material_ScreenSpaceLensFlareColorParams;
-      vec3 material_ScreenSpaceLensFlareWeights;
-      vec4 material_ScreenSpaceLensFlareShape; // aspect, ghost spacing, chromatic aberration, starburst intensity
-      vec2 material_ScreenSpaceLensFlareHalo; // radius, half thickness in screen-height units
+      highp sampler2D material_LensFlareStreakTexture;
+      vec4 material_LensFlareColorParams;
+      vec3 material_LensFlareWeights;
+      vec4 material_LensFlareShape; // aspect, ghost spacing, chromatic aberration, starburst intensity
+      vec2 material_LensFlareHalo; // radius, half thickness in screen-height units
 
       float viewportFeather(vec2 uv) {
         vec2 radial = abs(2.0 * uv - 1.0);
@@ -93,7 +93,7 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
       }
 
       vec3 sampleHighlights(vec2 uv, float aspect) {
-        float dispersion = material_ScreenSpaceLensFlareShape.z;
+        float dispersion = material_LensFlareShape.z;
         vec3 color = texture2D(renderer_BlitTexture, uv).rgb * viewportFeather(uv);
         if (dispersion > 0.0) {
           vec2 radial = uv - 0.5;
@@ -108,7 +108,7 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
 
       vec3 ghosts(vec2 uv, float aspect) {
         vec2 reflected = 0.5 - uv;
-        float spacing = material_ScreenSpaceLensFlareShape.y;
+        float spacing = material_LensFlareShape.y;
         vec3 color = sampleHighlights(0.5 + reflected, aspect) * (1.0 / 3.0);
         color += sampleHighlights(0.5 + (1.0 + spacing) * reflected, aspect) * (1.0 / 3.0);
         color += sampleHighlights(0.5 + (1.0 + 2.0 * spacing) * reflected, aspect) * (1.0 / 3.0);
@@ -124,20 +124,20 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
       }
 
       void frag(Varyings v) {
-        vec3 weights = material_ScreenSpaceLensFlareWeights;
-        float aspect = material_ScreenSpaceLensFlareShape.x;
+        vec3 weights = material_LensFlareWeights;
+        float aspect = material_LensFlareShape.x;
         vec3 color = vec3(0.0);
         if (weights.x > 0.0) {
           color += weights.x * ghosts(v.v_uv, aspect);
         }
 
-        float starburstIntensity = material_ScreenSpaceLensFlareShape.w;
+        float starburstIntensity = material_LensFlareShape.w;
         if (weights.y > 0.0 || starburstIntensity > 0.0) {
           vec2 radial = (v.v_uv - 0.5) * vec2(aspect, 1.0);
           float radius = length(radial);
           vec2 direction = radial / max(radius, EPSILON);
           if (weights.y > 0.0) {
-            vec2 halo = material_ScreenSpaceLensFlareHalo;
+            vec2 halo = material_LensFlareHalo;
             float ring = 1.0 - smoothstep(0.0, halo.y, abs(radius - halo.x));
             vec2 haloUV = v.v_uv - direction * halo.x / vec2(aspect, 1.0);
             color += weights.y * ring * sampleHighlights(haloUV, aspect);
@@ -147,10 +147,10 @@ Shader "PostProcess/ScreenSpaceLensFlare" {
           }
         }
         if (weights.z > 0.0) {
-          vec3 streak = texture2D(material_ScreenSpaceLensFlareStreakTexture, v.v_uv).rgb;
+          vec3 streak = texture2D(material_LensFlareStreakTexture, v.v_uv).rgb;
           color += weights.z * streak * viewportFeather(v.v_uv);
         }
-        gl_FragColor = vec4(min(color, material_ScreenSpaceLensFlareColorParams.yzw), 0.0);
+        gl_FragColor = vec4(min(color, material_LensFlareColorParams.yzw), 0.0);
       }
     }
 

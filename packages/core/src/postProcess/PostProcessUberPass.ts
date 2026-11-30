@@ -43,7 +43,7 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
-    uberShaderData.setVector4(LensFlareEffect._screenSpaceComposite, new Vector4());
+    uberShaderData.setVector4(LensFlareEffect._compositeParams, new Vector4());
   }
 
   /** @inheritdoc */
@@ -86,26 +86,26 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const pool = this.engine._renderTargetPool;
     let flareTarget: RenderTarget | null = null;
-    uberShaderData.disableMacro(LensFlareEffect._screenSpaceMacro);
+    uberShaderData.disableMacro(LensFlareEffect._enableMacro);
     try {
       if (flareBlend?.isValid()) {
         const renderer = (this._lensFlareRenderer ??= new LensFlareRenderer(this.engine));
         flareTarget = renderer.allocateTarget(srcTexture);
         const strength = renderer.render(flareBlend, srcTexture, flareTarget);
         LensFlareRenderer.setColorParams(
-          uberShaderData.getVector4(LensFlareEffect._screenSpaceComposite),
+          uberShaderData.getVector4(LensFlareEffect._compositeParams),
           strength,
           destTarget?.getColorTexture(0)?.format
         );
-        uberShaderData.setTexture(LensFlareEffect._screenSpaceTexture, flareTarget.getColorTexture(0));
-        uberShaderData.enableMacro(LensFlareEffect._screenSpaceMacro);
+        uberShaderData.setTexture(LensFlareEffect._textureProp, flareTarget.getColorTexture(0));
+        uberShaderData.enableMacro(LensFlareEffect._enableMacro);
       }
 
       const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
       Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
     } finally {
       if (flareTarget) {
-        uberShaderData.setTexture(LensFlareEffect._screenSpaceTexture, null);
+        uberShaderData.setTexture(LensFlareEffect._textureProp, null);
         pool.freeRenderTarget(flareTarget);
       }
     }

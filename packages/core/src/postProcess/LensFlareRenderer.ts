@@ -9,17 +9,17 @@ import type { LensFlareEffect } from "./effects/LensFlareEffect";
 /** Extracts highlights and generates flare at low resolution from the composited camera color. @internal */
 export class LensFlareRenderer {
   private static readonly _maxFloat32 = (2 - 2 ** -23) * 2 ** 127;
-  private static readonly _colorParams = ShaderProperty.getByName("material_ScreenSpaceLensFlareColorParams");
-  private static readonly _weights = ShaderProperty.getByName("material_ScreenSpaceLensFlareWeights");
-  private static readonly _shape = ShaderProperty.getByName("material_ScreenSpaceLensFlareShape");
-  private static readonly _halo = ShaderProperty.getByName("material_ScreenSpaceLensFlareHalo");
-  private static readonly _streakStep = ShaderProperty.getByName("material_ScreenSpaceLensFlareStreakStep");
-  private static readonly _streakTexture = ShaderProperty.getByName("material_ScreenSpaceLensFlareStreakTexture");
+  private static readonly _colorParams = ShaderProperty.getByName("material_LensFlareColorParams");
+  private static readonly _weights = ShaderProperty.getByName("material_LensFlareWeights");
+  private static readonly _shape = ShaderProperty.getByName("material_LensFlareShape");
+  private static readonly _halo = ShaderProperty.getByName("material_LensFlareHalo");
+  private static readonly _streakStep = ShaderProperty.getByName("material_LensFlareStreakStep");
+  private static readonly _streakTexture = ShaderProperty.getByName("material_LensFlareStreakTexture");
 
   private readonly _material: Material;
 
   constructor(private readonly _engine: Engine) {
-    const material = (this._material = new Material(_engine, Engine._builtinShaders.screenSpaceLensFlare));
+    const material = (this._material = new Material(_engine, Engine._builtinShaders.lensFlare));
     material.isGCIgnored = true;
     material.shaderData.setVector4(LensFlareRenderer._colorParams, new Vector4());
     material.shaderData.setVector3(LensFlareRenderer._weights, new Vector3());
