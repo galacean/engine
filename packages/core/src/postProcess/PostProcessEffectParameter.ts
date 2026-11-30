@@ -1,8 +1,7 @@
+import { Color, MathUtil, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { DataObject } from "../base/DataObject";
 import { ignoreClone } from "../clone/CloneDecorators";
-import { Color, MathUtil, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { Texture } from "../texture";
-import type { PostProcess } from "./PostProcess";
 
 /**
  * Represents a parameter of a post process effect.
@@ -43,6 +42,11 @@ export abstract class PostProcessEffectParameter<T> extends DataObject {
       this.value = to;
     }
   }
+
+  /**
+   * @internal
+   */
+  _addReferCount(value: number): void {}
 }
 
 /**
@@ -104,7 +108,7 @@ export class PostProcessEffectBoolParameter extends PostProcessEffectParameter<b
  */
 export class PostProcessEffectTextureParameter extends PostProcessEffectParameter<Texture | null> {
   @ignoreClone
-  private _postProcess: PostProcess | null = null;
+  private _refCount = 0;
 
   override get value(): Texture | null {
     return this._value;
@@ -113,14 +117,10 @@ export class PostProcessEffectTextureParameter extends PostProcessEffectParamete
   override set value(value: Texture | null) {
     const lastValue = this._value;
     if (lastValue !== value) {
-      const postProcess = this._postProcess;
-      if (postProcess) {
-        if (lastValue) {
-          postProcess._addTextureReferCount(lastValue, -1);
-        }
-        if (value) {
-          postProcess._addTextureReferCount(value, 1);
-        }
+      const refCount = this._refCount;
+      if (refCount > 0) {
+        lastValue?._addReferCount(-refCount);
+        value?._addReferCount(refCount);
       }
       this._value = value;
     }
@@ -137,21 +137,9 @@ export class PostProcessEffectTextureParameter extends PostProcessEffectParamete
   /**
    * @internal
    */
-  _setPostProcess(postProcess: PostProcess | null): void {
-    const lastPostProcess = this._postProcess;
-    if (lastPostProcess === postProcess) {
-      return;
-    }
-    const value = this._value;
-    if (value) {
-      if (lastPostProcess) {
-        lastPostProcess._addTextureReferCount(value, -1);
-      }
-      if (postProcess) {
-        postProcess._addTextureReferCount(value, 1);
-      }
-    }
-    this._postProcess = postProcess;
+  override _addReferCount(value: number): void {
+    this._refCount += value;
+    this._value?._addReferCount(value);
   }
 }
 

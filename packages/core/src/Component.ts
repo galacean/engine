@@ -25,9 +25,6 @@ export class Component extends EngineObject {
 
   private _enabled: boolean = true;
 
-  @ignoreClone
-  private _ownedResources: Map<ReferResource, ReferResource | null> | null = null;
-
   /**
    * Indicates whether the component is enabled.
    */
@@ -160,27 +157,22 @@ export class Component extends EngineObject {
    * @internal
    */
   _retainOwnedResource(resource: ReferResource): void {
-    const owner = this._entity._isTemplate ? this._entity._templateResource : null;
-    if (owner) {
-      resource._associationSuperResource(owner);
+    if (this._entity._isTemplate) {
+      resource._associationSuperResource(this._entity._templateResource);
     } else {
       resource._addReferCount(1);
     }
-    (this._ownedResources ||= new Map()).set(resource, owner);
   }
 
   /**
    * @internal
    */
   _releaseOwnedResource(resource: ReferResource): void {
-    const ownedResources = this._ownedResources;
-    if (!ownedResources || !ownedResources.has(resource)) {
-      return;
-    }
-    const owner = ownedResources.get(resource);
-    ownedResources.delete(resource);
-    if (owner) {
-      resource._disassociationSuperResource(owner);
+    if (this._entity._isTemplate) {
+      const templateResource = this._entity._templateResource;
+      if (templateResource) {
+        resource._disassociationSuperResource(templateResource);
+      }
     } else {
       resource._addReferCount(-1);
     }

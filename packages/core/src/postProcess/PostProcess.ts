@@ -2,7 +2,6 @@ import { Logger } from "../base";
 import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
 import { Layer } from "../Layer";
-import type { Texture } from "../texture";
 import { PostProcessEffect } from "./PostProcessEffect";
 
 /**
@@ -92,7 +91,7 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
     }
 
     const effect = new type() as InstanceType<T>;
-    effect._setPostProcess(this);
+    this._addResourceReferCount(effect, 1);
     this._effects.push(effect);
     return effect;
   }
@@ -109,18 +108,11 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
     for (let i = 0; i < length; i++) {
       const effect = effects[i] as InstanceType<T>;
       if (effect instanceof type) {
-        effect._setPostProcess(null);
+        this._addResourceReferCount(effect, -1);
         effects.splice(i, 1);
         return effect;
       }
     }
-  }
-
-  /**
-   * @internal
-   */
-  _addTextureReferCount(texture: Texture, count: number): void {
-    this._addResourceReferCount(texture, count);
   }
 
   /**
@@ -145,7 +137,7 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
   _onClone(target: PostProcess): void {
     const effects = target._effects;
     for (let i = 0, n = effects.length; i < n; i++) {
-      effects[i]._setPostProcess(target);
+      target._addResourceReferCount(effects[i], 1);
     }
   }
 
@@ -157,7 +149,7 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
     super._onDestroy();
     const effects = this._effects;
     for (let i = 0, n = effects.length; i < n; i++) {
-      effects[i]._setPostProcess(null);
+      this._addResourceReferCount(effects[i], -1);
     }
     effects.length = 0;
   }

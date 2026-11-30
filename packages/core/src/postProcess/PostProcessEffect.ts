@@ -1,13 +1,15 @@
+import { IReferable } from "../asset/IReferable";
 import { DataObject } from "../base/DataObject";
 import { ignoreClone } from "../clone/CloneDecorators";
-import type { PostProcess } from "./PostProcess";
-import { PostProcessEffectParameter, PostProcessEffectTextureParameter } from "./PostProcessEffectParameter";
+import { PostProcessEffectParameter } from "./PostProcessEffectParameter";
 
 /**
  * The base class for post process effect.
  */
-export class PostProcessEffect extends DataObject {
+export class PostProcessEffect extends DataObject implements IReferable {
   private _enabled = true;
+  @ignoreClone
+  private _refCount = 0;
   @ignoreClone
   private _parameters: PostProcessEffectParameter<any>[] = [];
   @ignoreClone
@@ -40,13 +42,18 @@ export class PostProcessEffect extends DataObject {
   /**
    * @internal
    */
-  _setPostProcess(postProcess: PostProcess | null): void {
+  _getReferCount(): number {
+    return this._refCount;
+  }
+
+  /**
+   * @internal
+   */
+  _addReferCount(value: number): void {
+    this._refCount += value;
     const parameters = this._getParameters();
     for (let i = 0, n = parameters.length; i < n; i++) {
-      const parameter = parameters[i];
-      if (parameter instanceof PostProcessEffectTextureParameter) {
-        parameter._setPostProcess(postProcess);
-      }
+      parameters[i]._addReferCount(value);
     }
   }
 

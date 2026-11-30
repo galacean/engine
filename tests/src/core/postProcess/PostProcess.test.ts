@@ -220,6 +220,9 @@ describe("PostProcess", () => {
     expect(cloneBloom.intensity.value).to.equal(1.5);
     expect(cloneBloom.threshold.value).to.equal(0.9);
     expect(cloneBloom.maxIterations.value).to.equal(4);
+    expect(cloneBloom.maxIterations.min).to.equal(1);
+    expect(cloneBloom.maxIterations.max).to.equal(8);
+    expect(cloneBloom.downScale.enumType).to.deep.equal(BloomDownScaleMode);
     expect(cloneBloom.highQualityFiltering.value).to.true;
     expect(cloneBloom.enabled).to.false;
     expect(cloneBloom.tint.value).to.include(new Color(0.5, 0.25, 0.1, 1));
