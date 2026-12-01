@@ -48,10 +48,10 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const volume = scene.createRootEntity().addComponent(PostProcess);
   const grading = volume.addEffect(ColorGradingEffect)!;
   grading.postExposure.value = 0.5;
-  grading.temperature.value = 45;
-  grading.tint.value = 25;
-  grading.contrast.value = 25;
-  grading.saturation.value = -45;
+  grading.temperature.value = 0.45;
+  grading.tint.value = 0.25;
+  grading.contrast.value = 1.25;
+  grading.saturation.value = 0.55;
 
   updateForE2E(engine);
   initScreenshot(engine, cameras, 512, 128);

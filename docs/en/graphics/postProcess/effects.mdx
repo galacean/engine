@@ -80,15 +80,15 @@ The Bloom effect adds a halo-like quality to images.
 
 [API](/apis/core/#ColorGradingEffect)
 
-Color grading runs after Bloom composition and before Tonemapping. The camera blends the active global and local volumes, then the Uber pass applies their settings. All five sliders default to `0`. Grading is skipped when all five are neutral.
+Color grading runs after Bloom composition and before Tonemapping. The camera blends the active global and local volumes, then the Uber pass applies their settings. It skips grading when all five blended values equal their defaults.
 
-| Property | Range | Effect |
-| --- | --- | --- |
-| `postExposure` | −10 to +10 EV | Each additional stop doubles linear RGB. Bloom has already applied its brightness threshold. |
-| `temperature` | −100 to +100 | Negative values cool the image and positive values warm it. |
-| `tint` | −100 to +100 | Negative values shift the white balance toward green and positive values toward magenta. |
-| `contrast` | −100 to +100 | Scales logarithmic contrast around 18% gray. At −100, every opaque color becomes middle gray. |
-| `saturation` | −100 to +100 | At −100 the image is Rec. 709 luminance gray. Positive values increase color differences from gray and clip negative channels to zero. |
+| Property | Range | Default | Effect |
+| --- | --- | --- | --- |
+| `postExposure` | −10 to +10 EV | 0 | Each additional stop doubles linear RGB. Bloom has already applied its brightness threshold. |
+| `temperature` | −1 to +1 | 0 | Negative values cool the image and positive values warm it. |
+| `tint` | −1 to +1 | 0 | Negative values shift the white balance toward green and positive values toward magenta. |
+| `contrast` | 0 to 2 | 1 | Multiplies logarithmic contrast around 18% gray. At 0, every opaque color becomes middle gray. |
+| `saturation` | 0 to 2 | 1 | At 0, the image becomes Rec. 709 luminance gray. Values above 1 increase color differences from gray and clip negative channels to zero. |
 
 Transparent output keeps its input alpha. Grading treats the scene RGB and Bloom as one image over the camera's solid clear color, using black when the camera has no solid color clear. An additive particle can contribute RGB even where alpha is zero. Changing a bright background's alpha can also change the light entering the upstream Bloom threshold.
 

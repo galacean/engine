@@ -116,7 +116,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const { postExposure, contrast, saturation, temperature, tint } = blend;
     data
       .getVector3(PostProcessUberPass._colorGradingParams)
-      .set(2 ** postExposure.value, 1 + contrast.value / 100, 1 + saturation.value / 100);
+      .set(2 ** postExposure.value, contrast.value, saturation.value);
     computeWhiteBalanceMatrix(
       temperature.value,
       tint.value,

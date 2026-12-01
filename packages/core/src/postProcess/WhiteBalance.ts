@@ -9,12 +9,10 @@ const balance = new Vector3();
 
 /** @internal Computes the LMS gains that adapt the selected white point to D65. */
 export function computeWhiteBalanceGains(temperature: number, tint: number, out: Vector3): Vector3 {
-  // Temperature moves the white point along the daylight locus. Tint offsets its y chromaticity.
-  const temperatureShift = temperature / 60;
-  const tintShift = tint / 60;
-  const x = D65_X - temperatureShift * (temperatureShift < 0 ? 0.1 : 0.05);
+  // Filament's normalized temperature offsets follow the daylight locus on either side of D65.
+  const x = D65_X - temperature * (temperature < 0 ? 0.0214 : 0.066);
   const daylightY = 2.87 * x - 3 * x * x - 0.27509507;
-  ciexyToLms(x, daylightY + tintShift * 0.05, out);
+  ciexyToLms(x, daylightY + tint * 0.066, out);
   Vector3.divide(d65Lms, out, out);
   return out;
 }
@@ -40,7 +38,6 @@ export function computeWhiteBalanceMatrix(temperature: number, tint: number, out
 }
 
 function ciexyToLms(x: number, y: number, out: Vector3): Vector3 {
-  y = Math.max(y, 1e-5);
   // XYZ is normalized to unit luminance (Y = 1).
   const X = x / y;
   const Z = (1 - x - y) / y;

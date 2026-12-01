@@ -3,22 +3,20 @@ import { PostProcessEffectFloatParameter } from "../PostProcessEffectParameter";
 
 /**
  * Grades the image after bloom and before tonemapping using post-exposure, white balance, contrast, and saturation.
+ * @remarks Transparent pixels are graded over the camera's solid clear color, or over black when
+ * there is no solid color clear. Grading preserves the input alpha.
  */
 export class ColorGradingEffect extends PostProcessEffect {
-  /** Exposure compensation in EV stops. */
+  /** Exposure compensation in EV stops from -10 to 10. Defaults to 0. */
   postExposure = new PostProcessEffectFloatParameter(0, -10, 10);
-  /** White-balance temperature in the artist-facing range [-100, 100]. */
-  temperature = new PostProcessEffectFloatParameter(0, -100, 100);
-  /** White-balance green/magenta tint in the artist-facing range [-100, 100]. */
-  tint = new PostProcessEffectFloatParameter(0, -100, 100);
-  /**
-   * Logarithmic contrast around 18% gray in the range [-100, 100].
-   * @remarks Transparent pixels are graded over the camera's solid clear color, or over black when
-   * there is no solid color clear. Grading preserves the input alpha.
-   */
-  contrast = new PostProcessEffectFloatParameter(0, -100, 100);
-  /** Scales color differences from Rec. 709 luminance gray in the range [-100, 100]. */
-  saturation = new PostProcessEffectFloatParameter(0, -100, 100);
+  /** White-balance offset from cool (-1) to warm (1). Defaults to 0. */
+  temperature = new PostProcessEffectFloatParameter(0, -1, 1);
+  /** White-balance offset from green (-1) to magenta (1). Defaults to 0. */
+  tint = new PostProcessEffectFloatParameter(0, -1, 1);
+  /** Logarithmic contrast multiplier around 18% gray, from 0 to 2. Defaults to 1. */
+  contrast = new PostProcessEffectFloatParameter(1, 0, 2);
+  /** Multiplier for color differences from Rec. 709 luminance gray, from 0 to 2. Defaults to 1. */
+  saturation = new PostProcessEffectFloatParameter(1, 0, 2);
 
   /** @inheritdoc */
   override isValid(): boolean {
@@ -27,8 +25,8 @@ export class ColorGradingEffect extends PostProcessEffect {
       (this.postExposure.value !== 0 ||
         this.temperature.value !== 0 ||
         this.tint.value !== 0 ||
-        this.contrast.value !== 0 ||
-        this.saturation.value !== 0)
+        this.contrast.value !== 1 ||
+        this.saturation.value !== 1)
     );
   }
 }
