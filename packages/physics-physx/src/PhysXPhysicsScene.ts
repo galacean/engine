@@ -25,42 +25,6 @@ import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
  * Simulates actors and runs scene queries through PhysX.
  */
 export class PhysXPhysicsScene implements IPhysicsScene {
-  private static _applyShapeChange(this: PhysXPhysicsScene, change: ShapeChange, id: number): void {
-    if (change === ShapeChange.Removed) {
-      delete this._eventMap[id];
-      return;
-    }
-    const neighbors = this._activeContacts.get(id);
-    if (!neighbors) return;
-    this._iterShapeId = id;
-    neighbors.forEach(PhysXPhysicsScene._queuePendingReplacedContact, this);
-  }
-
-  private static _removeContactNeighbor(this: PhysXPhysicsScene, otherId: number): void {
-    this._deleteContactNeighbor(this._activeContacts, otherId, this._iterShapeId);
-  }
-
-  private static _queuePendingReplacedContact(this: PhysXPhysicsScene, otherId: number): void {
-    const id = this._iterShapeId;
-    const small = id < otherId ? id : otherId;
-    const big = id < otherId ? otherId : id;
-    const pending = this._pendingReplacedContacts;
-    (pending.get(small) ?? this._acquireContactSet(pending, small)).add(big);
-  }
-
-  private static _flushPendingReplacedSet(this: PhysXPhysicsScene, set: Set<number>, small: number): void {
-    this._iterShapeId = small;
-    set.forEach(PhysXPhysicsScene._flushPendingReplacedPair, this);
-    set.clear();
-    this._contactSetPool.push(set);
-  }
-
-  private static _flushPendingReplacedPair(this: PhysXPhysicsScene, big: number): void {
-    const small = this._iterShapeId;
-    this._removeActiveContact(small, big);
-    this._bufferContactEvent(small, big, 0, 0, PhysicsEventState.Exit);
-  }
-
   private _pxControllerManager: any = null;
 
   private _physXPhysics: PhysXPhysics;
@@ -79,7 +43,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     releaseMemory(): void;
     delete(): void;
   };
-  private _iterShapeId = 0;
 
   private _activeTriggers: TriggerEvent[] = [];
   private readonly _physicsEvents = {
@@ -614,7 +577,18 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       }
       i++;
     }
-    changes.forEach(PhysXPhysicsScene._applyShapeChange, this);
+    const pending = this._pendingReplacedContacts;
+    changes.forEach((change, id) => {
+      if (change === ShapeChange.Removed) {
+        delete this._eventMap[id];
+        return;
+      }
+      this._activeContacts.get(id)?.forEach((otherId) => {
+        const small = id < otherId ? id : otherId;
+        const big = id < otherId ? otherId : id;
+        (pending.get(small) ?? this._acquireContactSet(pending, small)).add(big);
+      });
+    });
     changes.clear();
   }
 
@@ -675,11 +649,13 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   private _clearContactsForShape(id: number): void {
-    const neighbors = this._activeContacts.get(id);
+    const contacts = this._activeContacts;
+    const neighbors = contacts.get(id);
     if (!neighbors) return;
-    this._activeContacts.delete(id);
-    this._iterShapeId = id;
-    neighbors.forEach(PhysXPhysicsScene._removeContactNeighbor, this);
+    contacts.delete(id);
+    neighbors.forEach((otherId) => {
+      this._deleteContactNeighbor(contacts, otherId, id);
+    });
     neighbors.clear();
     this._contactSetPool.push(neighbors);
   }
@@ -695,7 +671,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private _flushReplacedContactExits(): void {
     const pending = this._pendingReplacedContacts;
     if (pending.size === 0) return;
-    pending.forEach(PhysXPhysicsScene._flushPendingReplacedSet, this);
+    pending.forEach((neighbors, small) => {
+      neighbors.forEach((big) => {
+        this._removeActiveContact(small, big);
+        this._bufferContactEvent(small, big, 0, 0, PhysicsEventState.Exit);
+      });
+      neighbors.clear();
+      this._contactSetPool.push(neighbors);
+    });
     pending.clear();
   }
 }
