@@ -4,7 +4,6 @@ import { Engine } from "../Engine";
 import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
-import { ShaderProperty } from "../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureUtils, TextureWrapMode } from "../texture";
 import { BloomDownScaleMode, BloomEffect, LensFlareEffect, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
@@ -12,13 +11,6 @@ import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
 
 export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
-
-  private static readonly _lensFlareThresholdProp = ShaderProperty.getByName("material_LensFlareThreshold");
-  private static readonly _lensFlareWeightsProp = ShaderProperty.getByName("material_LensFlareWeights");
-  private static readonly _lensFlareShapeProp = ShaderProperty.getByName("material_LensFlareShape");
-  private static readonly _lensFlareHaloProp = ShaderProperty.getByName("material_LensFlareHalo");
-  private static readonly _lensFlareStreakStepProp = ShaderProperty.getByName("material_LensFlareStreakStep");
-  private static readonly _lensFlareStreakTextureProp = ShaderProperty.getByName("material_LensFlareStreakTexture");
 
   private _uberMaterial: Material;
 
@@ -275,9 +267,9 @@ export class PostProcessUberPass extends PostProcessPass {
       flareMaterial = this._lensFlareMaterial = new Material(engine, Engine._builtinShaders.lensFlare);
       flareMaterial.isGCIgnored = true;
       const shaderData = flareMaterial.shaderData;
-      shaderData.setVector3(PostProcessUberPass._lensFlareWeightsProp, new Vector3());
-      shaderData.setVector4(PostProcessUberPass._lensFlareShapeProp, new Vector4());
-      shaderData.setVector2(PostProcessUberPass._lensFlareHaloProp, new Vector2());
+      shaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
+      shaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
+      shaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
     }
 
     const flareShaderData = flareMaterial.shaderData;
@@ -286,12 +278,10 @@ export class PostProcessUberPass extends PostProcessPass {
     const streaks = flareBlend._streakWeight;
     const total = ghosts + halo + streaks;
     // Keep the mix within the source range and apply the overall gain in Uber.
-    flareShaderData
-      .getVector3(PostProcessUberPass._lensFlareWeightsProp)
-      .set(ghosts / total, halo / total, streaks / total);
+    flareShaderData.getVector3(LensFlareEffect._weightsProp).set(ghosts / total, halo / total, streaks / total);
     const aspect = srcTexture.width / srcTexture.height;
     flareShaderData
-      .getVector4(PostProcessUberPass._lensFlareShapeProp)
+      .getVector4(LensFlareEffect._shapeProp)
       .set(
         aspect,
         flareBlend.ghostSpacing.value || 1,
@@ -299,9 +289,9 @@ export class PostProcessUberPass extends PostProcessPass {
         flareBlend.starburstIntensity.value
       );
     flareShaderData
-      .getVector2(PostProcessUberPass._lensFlareHaloProp)
+      .getVector2(LensFlareEffect._haloProp)
       .set(flareBlend.haloRadius.value, flareBlend.haloThickness.value);
-    flareShaderData.setFloat(PostProcessUberPass._lensFlareThresholdProp, flareBlend.threshold.value);
+    flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
 
     const pool = engine._renderTargetPool;
     const width = Math.max(1, Math.ceil(srcTexture.width / 4));
@@ -332,19 +322,19 @@ export class PostProcessUberPass extends PostProcessPass {
       let input = highlightTexture;
       let output = streakTarget;
       for (let i = 0; i < passes; i++) {
-        flareShaderData.setFloat(PostProcessUberPass._lensFlareStreakStepProp, step);
+        flareShaderData.setFloat(LensFlareEffect._streakStepProp, step);
         Blitter.blitTexture(engine, input, output, 0, undefined, flareMaterial, 1);
         input = output.getColorTexture(0) as Texture2D;
         output = output === streakTarget ? working : streakTarget;
         step *= 5;
       }
-      flareShaderData.setTexture(PostProcessUberPass._lensFlareStreakTextureProp, input);
+      flareShaderData.setTexture(LensFlareEffect._streakTextureProp, input);
       synthesized = output;
     }
     Blitter.blitTexture(engine, highlightTexture, synthesized, 0, undefined, flareMaterial, 2);
     Blitter.blitTexture(engine, synthesized.getColorTexture(0) as Texture2D, target, 0, undefined, flareMaterial, 3);
 
-    flareShaderData.setTexture(PostProcessUberPass._lensFlareStreakTextureProp, null);
+    flareShaderData.setTexture(LensFlareEffect._streakTextureProp, null);
     pool.freeRenderTarget(highlights);
     pool.freeRenderTarget(working);
     if (streakTarget) {
