@@ -14,7 +14,6 @@ import {
   Vector3,
   Vector4
 } from "@galacean/engine-math";
-import { IReferable } from "../asset/IReferable";
 import { ReferResource } from "../asset/ReferResource";
 import { TypedArray } from "../base/Constant";
 import { Logger } from "../base/Logger";
@@ -66,20 +65,30 @@ export class CloneUtil {
   /**
    * @internal
    */
-  static _transferSlotOwnership(cloned: any, source: any, preset: any): void {
+  static _transferSlotOwnership(
+    cloned: unknown,
+    source: unknown,
+    preset: unknown,
+    templateOwner: ReferResource | null
+  ): void {
+    if (templateOwner) {
+      if (cloned instanceof ReferResource) {
+        cloned._associationSuperResource(templateOwner);
+      }
+      return;
+    }
     if (cloned === preset) return;
     if (preset instanceof ReferResource) {
-      const presetRefCount = (<{ refCount?: number }>preset).refCount;
-      presetRefCount !== undefined &&
-        presetRefCount <= 0 &&
+      if (preset.refCount <= 0) {
         Logger.error(
           `CloneUtil: the clone's preset ${preset.constructor.name} holds no owned reference; ` +
             `a constructor presetting a ref-counted resource must acquire it (assign via its setter or an explicit +1).`
         );
-      (<IReferable>preset)._addReferCount(-1);
+      }
+      preset._addReferCount(-1);
     }
     if (cloned === source && cloned instanceof ReferResource) {
-      (<IReferable>cloned)._addReferCount(1);
+      cloned._addReferCount(1);
     }
   }
 

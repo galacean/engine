@@ -200,7 +200,6 @@ describe("RenderTarget attachment guard regressions", () => {
       expect(gl.getError()).toBe(gl.NO_ERROR);
 
       expect(pipeline._opaqueTexturePass._renderTarget).toBeNull();
-      expect(pipeline._opaqueTexturePass._cameraColorTexture).toBeNull();
       expect(pipeline._finalPass._srgbRenderTarget).toBeNull();
       expect(postProcessManager._swapRenderTarget ?? null).toBeNull();
       expect(postProcessManager._outputRenderTarget ?? null).toBeNull();

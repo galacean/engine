@@ -31,15 +31,10 @@ export class FinalPass extends PipelinePass {
   constructor(engine: Engine, sRGBShader: Shader, antiAliasingShader: Shader) {
     super(engine);
 
-    // SRGB Material
-    const sRGBmaterial = new Material(engine, sRGBShader);
-    sRGBmaterial._addReferCount(1);
-    this._sRGBmaterial = sRGBmaterial;
-
-    // FXAA Material
-    const antiAliasingMaterial = new Material(engine, antiAliasingShader);
-    antiAliasingMaterial._addReferCount(1);
-    this._antiAliasingMaterial = antiAliasingMaterial;
+    this._sRGBmaterial = new Material(engine, sRGBShader);
+    this._sRGBmaterial._addReferCount(1);
+    this._antiAliasingMaterial = new Material(engine, antiAliasingShader);
+    this._antiAliasingMaterial._addReferCount(1);
   }
 
   onConfig(
@@ -50,10 +45,6 @@ export class FinalPass extends PipelinePass {
     mipLevel: number = 0,
     cubeFace?: TextureCubeFace
   ): void {
-    this._inputRenderTarget = inputRenderTarget;
-    this._destMipLevel = mipLevel;
-    this._destCubeFace = cubeFace;
-
     if (camera.antiAliasing === AntiAliasing.FXAA) {
       this._srgbRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
         this.engine,
@@ -69,7 +60,12 @@ export class FinalPass extends PipelinePass {
         TextureWrapMode.Clamp,
         TextureFilterMode.Bilinear
       );
+    } else {
+      this.release();
     }
+    this._inputRenderTarget = inputRenderTarget;
+    this._destMipLevel = mipLevel;
+    this._destCubeFace = cubeFace;
   }
 
   override onRender(context: RenderContext): void {
@@ -112,13 +108,16 @@ export class FinalPass extends PipelinePass {
   }
 
   release(): void {
-    const srgbRenderTarget = this._srgbRenderTarget;
-    if (srgbRenderTarget) {
-      this.engine._renderTargetPool.freeRenderTarget(srgbRenderTarget);
-      this._srgbRenderTarget = null;
-    }
+    this.engine._renderTargetPool.freeRenderTarget(this._srgbRenderTarget);
+    this._srgbRenderTarget = null;
     this._inputRenderTarget = null;
     this._destMipLevel = 0;
     this._destCubeFace = undefined;
+  }
+
+  destroy(): void {
+    this.release();
+    this._sRGBmaterial.destroy(true);
+    this._antiAliasingMaterial.destroy(true);
   }
 }

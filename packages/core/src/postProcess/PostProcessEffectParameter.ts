@@ -1,5 +1,7 @@
-import { DataObject } from "../base/DataObject";
 import { Color, MathUtil, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
+import { DataObject } from "../base/DataObject";
+import { ignoreClone } from "../clone/CloneDecorators";
+import type { ICloneHook } from "../clone/ICloneHook";
 import { Texture } from "../texture";
 
 /**
@@ -41,6 +43,11 @@ export abstract class PostProcessEffectParameter<T> extends DataObject {
       this.value = to;
     }
   }
+
+  /**
+   * @internal
+   */
+  _addReferCount(value: number): void {}
 }
 
 /**
@@ -100,13 +107,53 @@ export class PostProcessEffectBoolParameter extends PostProcessEffectParameter<b
 /**
  * Represents a texture parameter of a post process effect.
  */
-export class PostProcessEffectTextureParameter extends PostProcessEffectParameter<Texture | null> {
+export class PostProcessEffectTextureParameter
+  extends PostProcessEffectParameter<Texture | null>
+  implements ICloneHook<PostProcessEffectTextureParameter>
+{
+  @ignoreClone
+  protected declare _value: Texture | null;
+
+  @ignoreClone
+  private _refCount = 0;
+
+  override get value(): Texture | null {
+    return this._value;
+  }
+
+  override set value(value: Texture | null) {
+    const lastValue = this._value;
+    if (lastValue !== value) {
+      const refCount = this._refCount;
+      if (refCount > 0) {
+        lastValue?._addReferCount(-refCount);
+        value?._addReferCount(refCount);
+      }
+      this._value = value;
+    }
+  }
+
   /**
    * Create a new texture parameter.
    * @param value - The default texture of the parameter
    */
   constructor(value: Texture | null) {
     super(value, false);
+  }
+
+  /**
+   * @internal
+   */
+  override _addReferCount(value: number): void {
+    this._refCount += value;
+    this._value?._addReferCount(value);
+  }
+
+  /**
+   * @internal
+   */
+  _onClone(target: PostProcessEffectTextureParameter): void {
+    target.value = this.value;
   }
 }
 

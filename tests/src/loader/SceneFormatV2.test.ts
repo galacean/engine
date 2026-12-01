@@ -1,5 +1,6 @@
 import "@galacean/engine-loader";
 import {
+  AssetPromise,
   BackgroundTextureFillMode,
   BackgroundMode,
   Camera,
@@ -18,6 +19,7 @@ import {
   ShadowResolution,
   Transform
 } from "@galacean/engine-core";
+import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
 import type { SceneFile } from "../../../packages/loader/src/schema/SceneSchema";
 import { applySceneData } from "../../../packages/loader/src/SceneLoader";
 import {
@@ -545,6 +547,38 @@ describe("SceneParser v2 entity tree", () => {
     expect(scene.rootEntities[1].name).to.equal("Root2");
     expect(scene.rootEntities[0].childCount).to.equal(1);
     expect(scene.rootEntities[0].children[0].name).to.equal("Child");
+  });
+
+  it("notifies the parser when a nested prefab entity is created", async () => {
+    const data = createSceneData(
+      [{ name: "Root" }, { instance: { asset: 0 } }],
+      [],
+      [0, 1],
+      [{ url: "nested.prefab" }]
+    );
+    const scene = new Scene(engine);
+    const prefab = new PrefabResource(engine, "nested.prefab");
+    prefab._root = new Entity(engine, "Nested");
+    const load = vi
+      .spyOn(engine.resourceManager, "getResourceByRef")
+      .mockReturnValueOnce(new AssetPromise((resolve) => resolve(prefab)));
+    const created: string[] = [];
+    class ObservingSceneParser extends SceneParser {
+      protected override _onEntityCreated(entity: Entity): void {
+        created.push(entity.name);
+      }
+    }
+
+    try {
+      const parser = new ObservingSceneParser(data, new ParserContext(engine, ParserType.Scene, scene), scene);
+      parser.start();
+      await parser.promise;
+      expect(created).to.deep.equal(["Root", "Nested"]);
+    } finally {
+      load.mockRestore();
+      scene.destroy();
+      prefab.destroy();
+    }
   });
 
   it("should apply entity transforms from Vec3Tuple", async () => {
