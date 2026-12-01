@@ -1,4 +1,5 @@
 import {
+  Blitter,
   BloomDownScaleMode,
   BloomEffect,
   Camera,
@@ -135,6 +136,8 @@ describe("LensFlareEffect", () => {
     expect(flare.resolution.value).toBe(LensFlareResolution.Quarter);
     const sourceWidth = width + 1;
     const sourceHeight = height + 1;
+    const halfWidth = Math.ceil(sourceWidth / 2);
+    const halfHeight = Math.ceil(sourceHeight / 2);
     useTarget(sourceWidth, sourceHeight);
     flare.intensity.value = 1;
     flare.streakIntensity.value = 1;
@@ -142,12 +145,12 @@ describe("LensFlareEffect", () => {
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
     const free = vi.spyOn(pool, "freeRenderTarget");
-    const pooledTargets = new Map<LensFlareResolution, Set<RenderTarget>>();
+    const pooledTargets = new Set<RenderTarget>();
     const modes = [
       { resolution: LensFlareResolution.Quarter, downScale: 4 },
       { resolution: LensFlareResolution.Half, downScale: 2 }
     ];
-    for (const { resolution, downScale } of [...modes, ...modes]) {
+    for (const [frame, { resolution, downScale }] of [...modes, ...modes].entries()) {
       flare.resolution.value = resolution;
       allocate.mockClear();
       free.mockClear();
@@ -157,36 +160,49 @@ describe("LensFlareEffect", () => {
       const targetHeight = Math.ceil(sourceHeight / downScale);
       const targets = allocate.mock.results
         .map(({ value }) => value as RenderTarget)
-        .filter((target) => target.width === targetWidth && target.height === targetHeight);
-      expect(targets).toHaveLength(3);
-      for (const target of targets) {
-        expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
+        .filter(
+          ({ width, height }) =>
+            (width === targetWidth && height === targetHeight) || (width === halfWidth && height === halfHeight)
+        );
+      expect(targets.map(({ width, height }) => [width, height])).toEqual([
+        [halfWidth, halfHeight],
+        [targetWidth, targetHeight],
+        [targetWidth, targetHeight],
+        [targetWidth, targetHeight]
+      ]);
+      for (const target of new Set(targets)) {
+        expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(
+          targets.filter((borrowed) => borrowed === target).length
+        );
       }
-      const previousTargets = pooledTargets.get(resolution);
-      if (previousTargets) {
-        expect(targets.every((target) => previousTargets.has(target))).toBe(true);
+      if (frame >= modes.length) {
+        expect(targets.every((target) => pooledTargets.has(target))).toBe(true);
       } else {
-        pooledTargets.set(resolution, new Set(targets));
+        targets.forEach((target) => pooledTargets.add(target));
       }
       expect(gl.getError()).toBe(gl.NO_ERROR);
     }
   });
 
-  it("extracts a single-pixel highlight at Half resolution", () => {
-    const patchU = 0.25 + 0.5 / width;
-    const patchV = 0.25 + 0.5 / height;
-    createPatch(patchU, patchV, new Color(1, 0, 0, 1), 5, 1);
-    flare.intensity.value = 4;
-    flare.threshold.value = 0.75;
+  it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
+    "applies the threshold after filtering a single-pixel highlight (%s)",
+    (resolution) => {
+      const patchU = 0.25 + 0.5 / width;
+      const patchV = 0.25 + 0.5 / height;
+      createPatch(patchU, patchV, new Color(1, 0, 0, 1), 5, 1);
+      flare.intensity.value = 4;
+      flare.resolution.value = resolution;
+      flare.threshold.value = 0.75;
 
-    engine.update();
-    expect(sample(1 - patchU, 1 - patchV)[0]).toBe(0);
+      engine.update();
+      expect(sample(1 - patchU, 1 - patchV)[0]).toBe(0);
 
-    flare.resolution.value = LensFlareResolution.Half;
-    engine.update();
-    expect(sample(1 - patchU, 1 - patchV)[0]).toBeGreaterThan(0);
-    expect(gl.getError()).toBe(gl.NO_ERROR);
-  });
+      flare.threshold.value = 0;
+      engine.update();
+      expect(sample(1 - patchU, 1 - patchV)[0]).toBeGreaterThan(0);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  );
 
   it("keeps the normalized streak width at different render resolutions", () => {
     createPatch(0.25, 0.25, new Color(4, 0, 0, 1), 5, 6);
@@ -271,12 +287,23 @@ describe("LensFlareEffect", () => {
     bloom.maxIterations.value = 1;
     bloom.dirtTexture.value = engine._basicResources.whiteTexture2D;
     bloom.dirtIntensity.value = 0.5;
+    const blit = vi.spyOn(Blitter, "blitTexture");
+    const findPass = (passName: string) =>
+      blit.mock.calls.find(
+        ([, , , , , material, passIndex]) => material?.shader.subShaders[0].passes[passIndex ?? 0].name === passName
+      )!;
+
     for (const downScale of [BloomDownScaleMode.Half, BloomDownScaleMode.Quarter]) {
       bloom.downScale.value = downScale;
       for (const highQuality of [false, true]) {
         bloom.highQualityFiltering.value = highQuality;
         bloom.threshold.value = highQuality ? 2 : 0;
+        blit.mockClear();
         engine.update();
+        const [, source, halfTarget] = findPass("Karis Downsample");
+        const halfColor = halfTarget!.getColorTexture(0);
+        expect(findPass("Extract Highlights")[1]).toBe(halfColor);
+        expect(findPass("Bloom Prefilter")[1]).toBe(downScale === BloomDownScaleMode.Half ? halfColor : source);
         expect(sample(0.75, 0.75)).toEqual(baseline);
       }
     }
@@ -390,6 +417,7 @@ describe("LensFlareEffect", () => {
     const patchU = 0.25 + 0.5 / width;
     const patchV = 0.25 + 0.5 / height;
     const material = createPatch(patchU, patchV, new Color(32, 0, 0, 1), 5, 1);
+    flare.threshold.value = 0;
     engine.update();
     const modest = sample(1 - patchU, 1 - patchV)[0];
     material.baseColor.r = 4096;
@@ -399,6 +427,18 @@ describe("LensFlareEffect", () => {
     // A bright tap is normalized against its three dark neighbors before synthesis.
     expect(firefly).toBeLessThan(255 / 9);
     expect(firefly).toBeLessThanOrEqual(modest * 2);
+
+    flare.threshold.value = 1;
+    const patch = scene.findEntityByName("Color patch")!;
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        const u = patchU + x / width;
+        const v = patchV + y / height;
+        camera.viewportToWorldPoint(new Vector3(u, v, 5), patch.transform.position);
+        engine.update();
+        expect(sample(1 - u, 1 - v)[0]).toBe(0);
+      }
+    }
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 

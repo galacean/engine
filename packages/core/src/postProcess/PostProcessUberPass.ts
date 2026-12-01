@@ -75,9 +75,12 @@ export class PostProcessUberPass extends PostProcessPass {
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
     const flareBlend = postProcessManager.getBlendEffect(LensFlareEffect);
+    const pool = this.engine._renderTargetPool;
+    const halfColorTarget = flareBlend?.isValid() ? this._downsampleCameraColor(srcTexture) : null;
+    const halfColor = halfColorTarget?.getColorTexture(0) as Texture2D | undefined;
 
     if (bloomBlend?.isValid()) {
-      this._setupBloom(bloomBlend, camera, srcTexture);
+      this._setupBloom(bloomBlend, camera, srcTexture, halfColor);
       uberShaderData.enableMacro(BloomEffect._enableMacro);
     } else {
       uberShaderData.disableMacro(BloomEffect._enableMacro);
@@ -93,8 +96,10 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     let flareTarget: RenderTarget | null = null;
-    if (flareBlend?.isValid()) {
-      flareTarget = this._setupLensFlare(flareBlend, srcTexture);
+    if (halfColorTarget) {
+      flareTarget = this._extractLensFlareHighlights(flareBlend, halfColor!);
+      pool.freeRenderTarget(halfColorTarget);
+      this._setupLensFlare(flareBlend, srcTexture.width / srcTexture.height, flareTarget);
       uberShaderData.enableMacro(LensFlareEffect._enableMacro);
     }
 
@@ -105,7 +110,7 @@ export class PostProcessUberPass extends PostProcessPass {
     if (flareTarget) {
       uberShaderData.disableMacro(LensFlareEffect._enableMacro);
       uberShaderData.setTexture(LensFlareEffect._textureProp, null);
-      this.engine._renderTargetPool.freeRenderTarget(flareTarget);
+      pool.freeRenderTarget(flareTarget);
     }
   }
 
@@ -121,7 +126,7 @@ export class PostProcessUberPass extends PostProcessPass {
     this._lensFlareMaterial.destroy();
   }
 
-  private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {
+  private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D, halfColor?: Texture2D) {
     const engine = camera.engine;
     const bloomMaterial = this._bloomMaterial;
     const bloomShaderData = bloomMaterial.shaderData;
@@ -141,11 +146,16 @@ export class PostProcessUberPass extends PostProcessPass {
 
     // Update shaderData
     const downRes = downScale.value === BloomDownScaleMode.Half ? 1 : 2;
+    const pixelViewport = camera.pixelViewport;
+    const tw = Math.max(1, pixelViewport.width >> downRes);
+    const th = Math.max(1, pixelViewport.height >> downRes);
+    const prefilterSource =
+      downRes === 1 && halfColor?.width === tw && halfColor.height === th ? halfColor : srcTexture;
     const thresholdLinear = threshold.value;
     const thresholdKnee = thresholdLinear * 0.5; // Hardcoded soft knee
     const bloomParams = bloomShaderData.getVector4(BloomEffect._bloomParams);
     const scatterLerp = MathUtil.lerp(0.05, 0.95, scatter.value);
-    bloomParams.set(thresholdLinear, thresholdKnee, scatterLerp, downRes);
+    bloomParams.set(thresholdLinear, thresholdKnee, scatterLerp, prefilterSource === srcTexture ? downRes : 0);
     const bloomIntensityParams = uberShaderData.getVector4(BloomEffect._bloomIntensityParams);
     bloomIntensityParams.x = intensity.value;
     bloomIntensityParams.y = dirtIntensity.value;
@@ -166,9 +176,6 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     // Determine the iteration count
-    const pixelViewport = camera.pixelViewport;
-    const tw = Math.max(1, pixelViewport.width >> downRes);
-    const th = Math.max(1, pixelViewport.height >> downRes);
     const maxSize = Math.max(tw, th);
     const iterations = Math.floor(Math.log2(maxSize) - 1);
     const maxMipCount = Math.max(1, Math.round(maxIterations.value) || 6);
@@ -208,7 +215,7 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     // Prefilter
-    Blitter.blitTexture(engine, srcTexture, mipRT[0], undefined, undefined, bloomMaterial, 0);
+    Blitter.blitTexture(engine, prefilterSource, mipRT[0], undefined, undefined, bloomMaterial, 0);
 
     // Progressive single-pass 5x5 9-tap downsample pyramid (Castaño 2013)
     for (let i = 1; i < mipCount; i++) {
@@ -270,7 +277,37 @@ export class PostProcessUberPass extends PostProcessPass {
     mipRT.length = fromIndex;
   }
 
-  private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): RenderTarget {
+  private _downsampleCameraColor(source: Texture2D): RenderTarget {
+    const halfColor = this._allocateColorTarget(
+      Math.ceil(source.width * 0.5),
+      Math.ceil(source.height * 0.5),
+      source.format,
+      source.isSRGBColorSpace
+    );
+    Blitter.blitTexture(this.engine, source, halfColor, 0, undefined, this._lensFlareMaterial, 4);
+    return halfColor;
+  }
+
+  private _extractLensFlareHighlights(flareBlend: LensFlareEffect, source: Texture2D): RenderTarget {
+    const engine = this.engine;
+    const { shaderData } = this._lensFlareMaterial;
+    const half = flareBlend.resolution.value === LensFlareResolution.Half;
+    const downScale = half ? 1 : 2;
+    const width = Math.ceil(source.width / downScale);
+    const height = Math.ceil(source.height / downScale);
+    const sourceFormat = source.format;
+    const format =
+      TextureUtils.isHDRFormat(sourceFormat) &&
+      engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
+        ? TextureFormat.R11G11B10_UFloat
+        : sourceFormat;
+    const highlights = this._allocateColorTarget(width, height, format, source.isSRGBColorSpace);
+    shaderData.getVector2(LensFlareEffect._extractParamsProp).set(flareBlend.threshold.value, half ? 0 : 0.5);
+    Blitter.blitTexture(engine, source, highlights, 0, undefined, this._lensFlareMaterial, 0);
+    return highlights;
+  }
+
+  private _setupLensFlare(flareBlend: LensFlareEffect, aspect: number, highlights: RenderTarget): void {
     const engine = this.engine;
     const flareMaterial = this._lensFlareMaterial;
     const flareShaderData = flareMaterial.shaderData;
@@ -280,7 +317,6 @@ export class PostProcessUberPass extends PostProcessPass {
     const total = ghosts + halo + streaks;
     // Keep the mix within the source range and apply the overall gain in Uber.
     flareShaderData.getVector3(LensFlareEffect._weightsProp).set(ghosts / total, halo / total, streaks / total);
-    const aspect = srcTexture.width / srcTexture.height;
     flareShaderData
       .getVector4(LensFlareEffect._shapeProp)
       .set(
@@ -292,32 +328,18 @@ export class PostProcessUberPass extends PostProcessPass {
     flareShaderData
       .getVector2(LensFlareEffect._haloProp)
       .set(flareBlend.haloRadius.value, flareBlend.haloThickness.value);
-    const downScale = flareBlend.resolution.value === LensFlareResolution.Half ? 2 : 4;
-    flareShaderData.getVector2(LensFlareEffect._extractParamsProp).set(flareBlend.threshold.value, downScale * 0.25);
-
     const pool = engine._renderTargetPool;
-    const width = Math.max(1, Math.ceil(srcTexture.width / downScale));
-    const height = Math.max(1, Math.ceil(srcTexture.height / downScale));
-    const sourceFormat = srcTexture.format;
-    // The flare contributes only RGB, so use the packed HDR format when available.
-    const format =
-      TextureUtils.isHDRFormat(sourceFormat) &&
-      engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
-        ? TextureFormat.R11G11B10_UFloat
-        : sourceFormat;
-    const isSRGB = srcTexture.isSRGBColorSpace;
-    const highlights = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
-    Blitter.blitTexture(engine, srcTexture, highlights, 0, undefined, flareMaterial, 0);
-
+    const { width, height } = highlights;
     const highlightTexture = highlights.getColorTexture(0) as Texture2D;
-    const working = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
+    const { format, isSRGBColorSpace } = highlightTexture;
+    const working = this._allocateColorTarget(width, height, format, isSRGBColorSpace);
     let combinedFlareTarget = working;
     let streakTarget: RenderTarget | null = null;
     if (streaks > 0) {
       let remainingRadiusInPixels = Math.min(flareBlend.streakLength.value / aspect, 1) * width;
       // The five taps are two three-tap box filters. Tripling the stride preserves the tent profile.
       let strideInPixels = 1;
-      streakTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
+      streakTarget = this._allocateColorTarget(width, height, format, isSRGBColorSpace);
       let input = highlightTexture;
       let output = streakTarget;
       do {
@@ -345,15 +367,9 @@ export class PostProcessUberPass extends PostProcessPass {
     const uberShaderData = this._uberMaterial.shaderData;
     uberShaderData.setFloat(LensFlareEffect._intensityProp, flareBlend.intensity.value * total);
     uberShaderData.setTexture(LensFlareEffect._textureProp, highlightTexture);
-    return highlights;
   }
 
-  private _allocateLensFlareRenderTarget(
-    width: number,
-    height: number,
-    format: TextureFormat,
-    isSRGB: boolean
-  ): RenderTarget {
+  private _allocateColorTarget(width: number, height: number, format: TextureFormat, isSRGB: boolean): RenderTarget {
     return this.engine._renderTargetPool.allocateRenderTarget(
       width,
       height,

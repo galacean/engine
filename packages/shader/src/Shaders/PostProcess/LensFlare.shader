@@ -16,26 +16,27 @@ Shader "PostProcess/LensFlare" {
       vec4 renderer_texelSize;
       highp vec2 material_LensFlareExtractParams; // threshold, tap scale
 
-      vec4 weightedHighlight(vec2 uv, float threshold, float knee, float reference) {
-        vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, 0.0, HDR_SAFE_MAX);
-        float brightness = max3(color);
-        // Inverse-brightness weighting lets neighboring samples suppress isolated HDR spikes.
-        float weight = 1.0 / (1.0 + brightness * reference);
-        return vec4(color * (weight * softKneeScale(brightness, threshold, knee)), weight);
+      mediump vec3 sampleHighlight(vec2 uv, float threshold, float knee) {
+        mediump vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, 0.0, HDR_SAFE_MAX);
+        return color * softKneeScale(max3(color), threshold, knee);
       }
 
       void frag(Varyings v) {
-        // Threshold each tap before downsampling to keep small lights that would disappear in the average.
-        vec2 t = renderer_texelSize.xy * material_LensFlareExtractParams.y;
         // Above twice the limit the soft knee cannot admit any highlight.
         float threshold = min(material_LensFlareExtractParams.x, 2.0 * HDR_SAFE_MAX);
         float knee = 0.5 * threshold;
-        float reference = 1.0 / max(1.0, threshold);
-        vec4 sum = weightedHighlight(v.v_uv + vec2(-t.x, -t.y), threshold, knee, reference);
-        sum += weightedHighlight(v.v_uv + vec2(t.x, -t.y), threshold, knee, reference);
-        sum += weightedHighlight(v.v_uv + vec2(-t.x, t.y), threshold, knee, reference);
-        sum += weightedHighlight(v.v_uv + vec2(t.x, t.y), threshold, knee, reference);
-        gl_FragColor = vec4(min(sum.rgb / max(sum.a, 1e-8), vec3(HDR_SAFE_MAX)), 0.0);
+        float tapScale = material_LensFlareExtractParams.y;
+        mediump vec3 color;
+        if (tapScale > 0.0) {
+          vec2 t = renderer_texelSize.xy * tapScale;
+          color = sampleHighlight(v.v_uv + vec2(-t.x, -t.y), threshold, knee) * 0.25;
+          color += sampleHighlight(v.v_uv + vec2(t.x, -t.y), threshold, knee) * 0.25;
+          color += sampleHighlight(v.v_uv + vec2(-t.x, t.y), threshold, knee) * 0.25;
+          color += sampleHighlight(v.v_uv + vec2(t.x, t.y), threshold, knee) * 0.25;
+        } else {
+          color = sampleHighlight(v.v_uv, threshold, knee);
+        }
+        gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }
 
@@ -196,6 +197,26 @@ Shader "PostProcess/LensFlare" {
         color += texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, t.y)).rgb * 0.25;
         color += texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, t.y)).rgb * 0.25;
         gl_FragColor = vec4(color, 0.0);
+      }
+    }
+
+    Pass "Karis Downsample" {
+      DepthState = {
+        Enabled = false;
+        WriteEnabled = false;
+      }
+
+      VertexShader = vert;
+      FragmentShader = frag;
+
+      #include "ShaderLibrary/Blit/BlitVertex.glsl"
+      #include "ShaderLibrary/PostProcess/PostCommon.glsl"
+
+      mediump sampler2D renderer_BlitTexture;
+      vec4 renderer_texelSize;
+
+      void frag(Varyings v) {
+        gl_FragColor = vec4(sampleKarisDownsample(renderer_BlitTexture, v.v_uv, renderer_texelSize.xy), 0.0);
       }
     }
   }
