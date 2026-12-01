@@ -122,8 +122,10 @@ describe("ColorGradingEffect", () => {
   });
 
   it("adapts the selected white point to neutral RGB at each white-balance extreme", () => {
+    // CIE daylight x at a source temperature of 4 kilokelvins.
+    const x4000K = 0.244063 + 0.09911 / 4 + 2.9678 / 4 ** 2 - 4.607 / 4 ** 3;
     for (const [temperature, x] of [
-      [-1, 0.31271 + 0.0214],
+      [-1, x4000K],
       [1, 0.31271 - 0.066]
     ]) {
       for (const tint of [-1, 1]) {
@@ -265,6 +267,9 @@ describe("Uber color grading", () => {
     expectChannels(cool, whiteBalance(0.25, 0.25, 0.25, -1, 0).map(Color.linearToSRGBSpace), 2);
     expect(warm[0]).toBeGreaterThan(warm[2]);
     expect(cool[2]).toBeGreaterThan(cool[0]);
+    const warmRedToBlue = Color.sRGBToLinearSpace(warm[0]) / Color.sRGBToLinearSpace(warm[2]);
+    const coolBlueToRed = Color.sRGBToLinearSpace(cool[2]) / Color.sRGBToLinearSpace(cool[0]);
+    expect(coolBlueToRed / warmRedToBlue).toBeCloseTo(1, 1);
     grading.temperature.value = 0;
     scene.background.solidColor.set(rgb[0], rgb[1], rgb[2], 1);
     for (const contrast of [0, 1.8]) {

@@ -4,13 +4,13 @@ import { Matrix, Vector3 } from "@galacean/engine-math";
 const LINEAR_TO_LMS = [0.390405, 0.549941, 0.00892632, 0.0708416, 0.963172, 0.00135775, 0.0231082, 0.128021, 0.936245];
 const LMS_TO_LINEAR = [2.85847, -1.62879, -0.024891, -0.210182, 1.1582, 0.000324281, -0.041812, -0.118169, 1.06867];
 const D65_X = 0.31271;
+const DAYLIGHT_4000K_X_OFFSET = 0.382343625 - D65_X;
 const d65Lms = ciexyToLms(D65_X, 0.32902, new Vector3());
 const balance = new Vector3();
 
 /** @internal Computes the LMS gains that adapt the selected white point to D65. */
 export function computeWhiteBalanceGains(temperature: number, tint: number, out: Vector3): Vector3 {
-  // Filament's normalized temperature offsets follow the daylight locus on either side of D65.
-  const x = D65_X - temperature * (temperature < 0 ? 0.0214 : 0.066);
+  const x = D65_X - temperature * (temperature < 0 ? DAYLIGHT_4000K_X_OFFSET : 0.066);
   const daylightY = 2.87 * x - 3 * x * x - 0.27509507;
   ciexyToLms(x, daylightY + tint * 0.066, out);
   Vector3.divide(d65Lms, out, out);
