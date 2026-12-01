@@ -182,20 +182,14 @@ export class HingeJoint extends Joint {
     const axis = PhysicsUtils.normalizeDirection(this._axis, value, "HingeJoint axis");
     if (axis !== this._axis) {
       this._axis = axis;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setAxis(axis);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setAxis, axis);
     }
   }
 
-  @ignoreClone
   private _onMotorChanged(): void {
     this._syncAndWake(this._syncMotor);
   }
 
-  @ignoreClone
   private _onLimitsChanged(): void {
     this._syncAndWake(this._syncLimits);
   }

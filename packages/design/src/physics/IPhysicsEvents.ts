@@ -2,9 +2,9 @@ import { ICollision } from "./ICollision";
 
 /** The phase of a buffered collision or trigger event. */
 export enum PhysicsEventState {
-  Enter,
-  Stay,
-  Exit
+  Enter = 0,
+  Stay = 1,
+  Exit = 2
 }
 
 /**
