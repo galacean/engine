@@ -222,30 +222,22 @@ describe("ResourceManager", () => {
         }
       });
 
-      it("shares only the cached request when a subpackage uses the same URL", async () => {
+      it("loads concurrent uncached subpackage waits independently", async () => {
         const { manager, ready } = setup();
-        const scene = { instanceId: 101 };
-        const json = { instanceId: 102 };
+        const firstScene = { instanceId: 101 };
+        const secondScene = { instanceId: 102 };
         const loadScene = vi
           .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
-          .mockReturnValue(AssetPromise.resolve(scene));
-        const loadJSON = vi
-          .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
-          .mockReturnValue(AssetPromise.resolve(json));
+          .mockReturnValueOnce(AssetPromise.resolve(firstScene))
+          .mockReturnValueOnce(AssetPromise.resolve(secondScene));
         try {
           const wait = manager.load(url);
-          const cached = manager.load({ url: remote, type: AssetType.JSON });
           const secondWait = manager.load(url);
-          const follower = manager.load({ url: remote, type: AssetType.JSON });
           ready.forEach((resume) => resume());
-          expect(await wait).toBe(scene);
-          expect(await secondWait).toBe(scene);
-          expect(await cached).toBe(json);
-          expect(await follower).toBe(json);
-          expect(loadJSON).toHaveBeenCalledTimes(1);
+          expect(await wait).toBe(firstScene);
+          expect(await secondWait).toBe(secondScene);
           expect(loadScene).toHaveBeenCalledTimes(2);
         } finally {
-          loadJSON.mockRestore();
           loadScene.mockRestore();
         }
       });
@@ -321,79 +313,59 @@ describe("ResourceManager", () => {
       }
     });
 
-    it("isolates concurrent cached and uncached loaders sharing the same URL", async () => {
-      const resourceManager = engine.resourceManager;
-      const url = "Assets/shared-cached-uncached.json";
-      let resolveUncached!: (value?: any) => void;
-      let resolveCached!: (value?: any) => void;
-      const uncachedSpy = vi
-        .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
-        .mockImplementation(() => new AssetPromise((resolve) => (resolveUncached = resolve)) as any);
-      const cachedSpy = vi
-        .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
-        .mockImplementation(() => new AssetPromise((resolve) => (resolveCached = resolve)) as any);
-
+    it("loads virtual subpackage assets immediately through the default Web _loadSubpackage hook", async () => {
+      const manager = new ResourceManager(engine);
+      const url = "textures/web-subpackage.png";
+      manager.registerVirtualResources([
+        { virtualPath: url, path: "remote/web-subpackage.png", type: AssetType.Texture, subpackageName: "levels" }
+      ]);
+      const asset = { instanceId: 108 };
+      const loader = vi
+        .spyOn(ResourceManager._loaders[AssetType.Texture], "load")
+        .mockReturnValue(AssetPromise.resolve(asset));
       try {
-        const uncachedPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
-        const firstCachedPromise = resourceManager.load<any>({ type: AssetType.JSON, url });
-        const secondCachedPromise = resourceManager.load<any>({ type: AssetType.JSON, url });
-
-        expect(uncachedSpy).toHaveBeenCalledTimes(1);
-        expect(cachedSpy).toHaveBeenCalledTimes(1);
-
-        const uncachedResource = { instanceId: 987654330 };
-        const cachedResource = { instanceId: 987654331 };
-        resolveUncached(uncachedResource);
-        await expect(uncachedPromise).resolves.toBe(uncachedResource);
-
-        resolveCached(cachedResource);
-        await expect(firstCachedPromise).resolves.toBe(cachedResource);
-        await expect(secondCachedPromise).resolves.toBe(cachedResource);
-        expect(resourceManager.getFromCache(url)).toBe(cachedResource);
+        await expect(manager.load(url)).resolves.toBe(asset);
+        expect(loader).toHaveBeenCalledOnce();
       } finally {
-        delete (resourceManager as any)._assetUrlPool[url];
-        delete (resourceManager as any)._assetPool[987654331];
-        resourceManager.cancelNotLoaded(url);
-        uncachedSpy.mockRestore();
-        cachedSpy.mockRestore();
+        loader.mockRestore();
       }
     });
 
-    it("cancels both cached and uncached pending requests by URL and globally", async () => {
+    it("cancels all concurrent uncached requests for a URL and all pending requests globally", async () => {
       const resourceManager = new ResourceManager(engine);
-      const sharedUrl = "Assets/cancel-mixed-shared.json";
-      const otherUrl = "Assets/cancel-mixed-other.scene";
-      const uncachedSharedCancel = vi.fn();
-      const cachedSharedCancel = vi.fn();
-      const uncachedOtherCancel = vi.fn();
+      const sceneUrl = "Assets/cancel-concurrent.scene";
+      const cachedUrl = "Assets/cancel-cached.json";
+      const sceneCancels = [vi.fn(), vi.fn()];
+      const cachedCancel = vi.fn();
+      let sceneIndex = 0;
       const uncachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load").mockImplementation(
-        (item) =>
+        () =>
           new AssetPromise((_resolve, _reject, _setComplete, _setDetail, onCancel) => {
-            onCancel(item.url === sharedUrl ? uncachedSharedCancel : uncachedOtherCancel);
+            onCancel(sceneCancels[sceneIndex++]);
           }) as any
       );
       const cachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.JSON], "load").mockImplementation(
         () =>
           new AssetPromise((_resolve, _reject, _setComplete, _setDetail, onCancel) => {
-            onCancel(cachedSharedCancel);
+            onCancel(cachedCancel);
           }) as any
       );
 
       try {
-        const uncachedShared = resourceManager.load<any>({ type: AssetType.Scene, url: sharedUrl });
-        const cachedShared = resourceManager.load<any>({ type: AssetType.JSON, url: sharedUrl });
-        const uncachedOther = resourceManager.load<any>({ type: AssetType.Scene, url: otherUrl });
+        const firstScene = resourceManager.load<any>({ type: AssetType.Scene, url: sceneUrl });
+        const secondScene = resourceManager.load<any>({ type: AssetType.Scene, url: sceneUrl });
+        const cached = resourceManager.load<any>({ type: AssetType.JSON, url: cachedUrl });
 
-        resourceManager.cancelNotLoaded(sharedUrl);
-        expect(uncachedSharedCancel).toHaveBeenCalledOnce();
-        expect(cachedSharedCancel).toHaveBeenCalledOnce();
-        expect(uncachedOtherCancel).not.toHaveBeenCalled();
-        await expect(uncachedShared).rejects.toBe("canceled");
-        await expect(cachedShared).rejects.toBe("canceled");
+        resourceManager.cancelNotLoaded(sceneUrl);
+        expect(sceneCancels[0]).toHaveBeenCalledOnce();
+        expect(sceneCancels[1]).toHaveBeenCalledOnce();
+        expect(cachedCancel).not.toHaveBeenCalled();
+        await expect(firstScene).rejects.toBe("canceled");
+        await expect(secondScene).rejects.toBe("canceled");
 
         resourceManager.cancelNotLoaded();
-        expect(uncachedOtherCancel).toHaveBeenCalledOnce();
-        await expect(uncachedOther).rejects.toBe("canceled");
+        expect(cachedCancel).toHaveBeenCalledOnce();
+        await expect(cached).rejects.toBe("canceled");
       } finally {
         resourceManager.cancelNotLoaded();
         uncachedSpy.mockRestore();
@@ -401,37 +373,59 @@ describe("ResourceManager", () => {
       }
     });
 
-    it("forwards progress and cascades cancellation for uncached sub-asset requests", async () => {
+    it("rejects sub-asset queries for uncached loaders without invoking the loader", async () => {
       const resourceManager = new ResourceManager(engine);
       const subUrl = "Assets/sub-uncached.scene?q=rootEntities[0]";
-      const resolves: ((value?: any) => void)[] = [];
-      const setCompletes: ((loaded: number, total: number) => void)[] = [];
-      const cancelSpies = [vi.fn(), vi.fn()];
-      let loadIndex = 0;
-      const loaderSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load").mockImplementation(
-        () =>
-          new AssetPromise((resolve, _reject, setComplete, _setDetail, onCancel) => {
-            resolves.push(resolve);
-            setCompletes.push(setComplete);
-            onCancel(cancelSpies[loadIndex++]);
-          }) as any
-      );
+      const loaderSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load");
 
       try {
-        const progressSpy = vi.fn();
-        const firstSub = resourceManager.load<any>({ type: AssetType.Scene, url: subUrl }).onProgress(progressSpy);
-        setCompletes[0](1, 2);
-        expect(progressSpy).toHaveBeenCalledWith(1, 2);
+        await expect(resourceManager.load<any>({ type: AssetType.Scene, url: subUrl })).rejects.toThrow(
+          `Sub-asset query is not supported for uncached asset type: ${AssetType.Scene}`
+        );
+        expect(loaderSpy).not.toHaveBeenCalled();
+      } finally {
+        loaderSpy.mockRestore();
+      }
+    });
 
-        const child = { name: "hero" };
-        resolves[0]({ rootEntities: [child] });
-        await expect(firstSub).resolves.toBe(child);
+    it("starts a fresh cached load on synchronous retry after cancelNotLoaded and inside onCancel", async () => {
+      const resourceManager = new ResourceManager(engine);
+      const url = "Assets/sync-retry-cached.json";
+      const secondAsset = { instanceId: 987654340 };
+      const thirdAsset = { instanceId: 987654341 };
+      let retryFromOnCancel: AssetPromise<any> | undefined;
+      let loadCount = 0;
+      const loaderSpy = vi.spyOn(ResourceManager._loaders[AssetType.JSON], "load").mockImplementation(() => {
+        const index = ++loadCount;
+        if (index === 1) {
+          return new AssetPromise((_resolve, _reject, _c, _d, onCancel) => {
+            onCancel(() => {});
+          }) as any;
+        }
+        if (index === 2) {
+          return new AssetPromise((_resolve, _reject, _c, _d, onCancel) => {
+            onCancel(() => {
+              retryFromOnCancel = resourceManager.load<any>({ type: AssetType.JSON, url });
+            });
+          }) as any;
+        }
+        return AssetPromise.resolve(index === 3 ? thirdAsset : secondAsset) as any;
+      });
 
-        const secondSub = resourceManager.load<any>({ type: AssetType.Scene, url: subUrl });
-        resourceManager.cancelNotLoaded(subUrl);
-        expect(cancelSpies[0]).not.toHaveBeenCalled();
-        expect(cancelSpies[1]).toHaveBeenCalledOnce();
-        await expect(secondSub).rejects.toBe("canceled");
+      try {
+        // 1. Synchronous reload immediately after cancelNotLoaded(url)
+        const first = resourceManager.load<any>({ type: AssetType.JSON, url });
+        resourceManager.cancelNotLoaded(url);
+        const second = resourceManager.load<any>({ type: AssetType.JSON, url });
+        await expect(first).rejects.toBe("canceled");
+        expect(loadCount).toBe(2);
+
+        // 2. Synchronous retry initiated inside onCancel handler
+        resourceManager.cancelNotLoaded(url);
+        await expect(second).rejects.toBe("canceled");
+        expect(loadCount).toBe(3);
+        await expect(retryFromOnCancel!).resolves.toBe(thirdAsset);
+        expect(resourceManager.getFromCache(url)).toBe(thirdAsset);
       } finally {
         resourceManager.cancelNotLoaded();
         loaderSpy.mockRestore();

@@ -100,6 +100,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
   private _onTaskCompleteCallbacks: TaskCompleteCallback[] | undefined = [];
   private _onTaskDetailCallbacks: TaskDetailCallback[] | undefined = [];
   private _onCancelHandler: () => void;
+  private _onFailHandler: (() => void) | undefined;
   private _reject: (reason: any) => void;
 
   /**
@@ -118,6 +119,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
           this._state = PromiseState.Fulfilled;
           this._onTaskCompleteCallbacks = undefined;
           this._onTaskDetailCallbacks = undefined;
+          this._onFailHandler = undefined;
         }
       };
       const onReject = (reason) => {
@@ -126,6 +128,9 @@ export class AssetPromise<T> implements PromiseLike<T> {
           this._state = PromiseState.Rejected;
           this._onTaskCompleteCallbacks = undefined;
           this._onTaskDetailCallbacks = undefined;
+          const onFail = this._onFailHandler;
+          this._onFailHandler = undefined;
+          onFail?.();
         }
       };
       const onCancel = (callback) => {
@@ -238,8 +243,22 @@ export class AssetPromise<T> implements PromiseLike<T> {
     }
     this._state = PromiseState.Canceled;
     this._reject("canceled");
+    const onFail = this._onFailHandler;
+    this._onFailHandler = undefined;
+    onFail?.();
     this._onCancelHandler && this._onCancelHandler();
     return this;
+  }
+
+  /**
+   * @internal
+   */
+  _onFail(callback: () => void): void {
+    if (this._state === PromiseState.Rejected || this._state === PromiseState.Canceled) {
+      callback();
+    } else if (this._state === PromiseState.Pending) {
+      this._onFailHandler = callback;
+    }
   }
 }
 

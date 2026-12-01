@@ -42,7 +42,7 @@ export class ResourceManager {
   /** Base url for loading assets. */
   baseUrl: string | null = null;
 
-  private readonly _pendingLoads = new Map<string, PendingLoads>();
+  private readonly _pendingLoads = new Map<string, Set<AssetPromise<any>>>();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -160,7 +160,7 @@ export class ResourceManager {
     // Cancel only requests present when this call began, including when a cancel handler starts a retry.
     const requests = new Set<AssetPromise<any>>();
     for (const group of groups) {
-      group?.requests.forEach((promise) => requests.add(promise));
+      group?.forEach((promise) => requests.add(promise));
     }
     requests.forEach((promise) => promise.cancel());
   }
@@ -225,9 +225,13 @@ export class ResourceManager {
   /**
    * @internal
    */
-  _addAsset(path: string, asset: EngineObject): void {
-    this._assetPool[asset.instanceId] = path;
-    this._assetUrlPool[path] = asset;
+  _addAsset(path: string, asset: EngineObject, useCache: boolean = true): void {
+    if (asset instanceof EngineObject) {
+      this._assetPool[asset.instanceId] = path;
+    }
+    if (useCache) {
+      this._assetUrlPool[path] = asset;
+    }
   }
 
   /**
@@ -238,7 +242,9 @@ export class ResourceManager {
     const path = this._assetPool[id];
     if (path) {
       delete this._assetPool[id];
-      delete this._assetUrlPool[path];
+      if (this._assetUrlPool[path] === asset) {
+        delete this._assetUrlPool[path];
+      }
     }
   }
 
@@ -357,41 +363,43 @@ export class ResourceManager {
     }
 
     const shared = loader.useCache;
+    if (!shared && queryPath) {
+      return new AssetPromise((_, reject) => {
+        reject(new Error(`Sub-asset query is not supported for uncached asset type: ${item.type}`));
+      });
+    }
     const url = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
+    let main: AssetPromise<any> | undefined;
     if (shared) {
       const cached = this._assetUrlPool[remoteAssetBaseURL];
       if (cached) return new AssetPromise((resolve) => resolve(this._getResolveResource(cached, paths)));
 
-      const pending = this._pendingLoads.get(url)?.shared;
+      const pending = this._pendingLoads.get(url)?.values().next().value;
       if (pending) {
         return new AssetPromise((resolve, reject, complete, detail) => {
           pending.onProgress(complete, detail).then(resolve, reject);
         });
       }
+
+      if (queryPath) {
+        main = this._pendingLoads.get(remoteAssetBaseURL)?.values().next().value;
+      }
     }
 
-    let main = shared ? this._pendingLoads.get(remoteAssetBaseURL)?.shared : undefined;
     if (!main) {
       main = this._loadMainAsset(loader, item, virtualResourceEntry?.subpackageName);
-      this._trackLoad(
-        remoteAssetBaseURL,
-        main,
-        shared,
-        shared ? (asset) => this._addAsset(remoteAssetBaseURL, asset) : undefined
-      );
+      this._trackLoad(remoteAssetBaseURL, main, (asset) => {
+        this._addAsset(remoteAssetBaseURL, asset, shared);
+      });
     }
     if (!queryPath) return main;
 
-    const callbacks = shared ? (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {}) : undefined;
-    const ready = callbacks?.[queryPath];
+    const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
+    const ready = callbacks[queryPath];
     if (ready && "resolvedValue" in ready) return AssetPromise.resolve(ready.resolvedValue);
 
-    const sub = new AssetPromise<T>((resolve, reject, complete, detail, onCancel) => {
-      if (callbacks) {
-        callbacks[queryPath] = { resolve, reject };
-      } else {
-        onCancel(() => main.cancel());
-      }
+    const sub = new AssetPromise<T>((resolve, reject, complete, detail) => {
+      callbacks[queryPath] = { resolve, reject };
       main.onProgress(complete, detail).then((asset) => {
         try {
           resolve(this._getResolveResource(asset, paths));
@@ -400,7 +408,7 @@ export class ResourceManager {
         }
       }, reject);
     });
-    return this._trackLoad(url, sub, shared);
+    return this._trackLoad(url, sub);
   }
 
   private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, subpackageName?: string): AssetPromise<T> {
@@ -434,28 +442,27 @@ export class ResourceManager {
     onReady();
   }
 
-  private _trackLoad<T>(
-    url: string,
-    promise: AssetPromise<T>,
-    shared: boolean,
-    onLoaded?: (asset: T) => void
-  ): AssetPromise<T> {
-    let group = this._pendingLoads.get(url);
-    if (!group) {
-      group = { requests: new Set() };
-      this._pendingLoads.set(url, group);
+  private _trackLoad<T>(url: string, promise: AssetPromise<T>, onLoaded?: (asset: T) => void): AssetPromise<T> {
+    let requests = this._pendingLoads.get(url);
+    if (!requests) {
+      requests = new Set();
+      this._pendingLoads.set(url, requests);
     }
-    group.requests.add(promise);
-    if (shared) group.shared = promise;
+    requests.add(promise);
 
+    let released = false;
     const release = () => {
-      group.requests.delete(promise);
-      if (group.shared === promise) group.shared = undefined;
-      if (!group.requests.size) this._pendingLoads.delete(url);
-      if (!group.shared) delete this._subAssetPromiseCallbacks[url];
+      if (released) return;
+      released = true;
+      requests.delete(promise);
+      if (!requests.size && this._pendingLoads.get(url) === requests) {
+        this._pendingLoads.delete(url);
+        delete this._subAssetPromiseCallbacks[url];
+      }
     };
+    promise._onFail(release);
     promise.then((asset) => {
-      const current = this._pendingLoads.get(url) === group;
+      const current = this._pendingLoads.get(url) === requests;
       release();
       if (current) onLoaded?.(asset);
     }, release);
@@ -683,11 +690,6 @@ export interface VirtualResource {
   subpackageName?: string;
   params?: Record<string, any>;
 }
-interface PendingLoads {
-  requests: Set<AssetPromise<any>>;
-  shared?: AssetPromise<any>;
-}
-
 type SubAssetPromiseCallbacks<T> = Record<
   // main asset url, ie. "https://***.glb"
   string,

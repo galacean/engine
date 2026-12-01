@@ -162,23 +162,41 @@ export function applySceneData(
 class SceneLoader extends Loader<Scene> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<Scene> {
     const { engine } = resourceManager;
-    return new AssetPromise((resolve, reject, setTaskCompleteProgress) => {
-      resourceManager
-        ._request<SceneFile>(item.url!, { ...item, type: "json" })
+    return new AssetPromise((resolve, reject, setTaskCompleteProgress, _setTaskDetailProgress, onCancel) => {
+      let canceled = false;
+      let scene: Scene | undefined;
+      const requestPromise = resourceManager._request<SceneFile>(item.url!, { ...item, type: "json" });
+      onCancel(() => {
+        canceled = true;
+        requestPromise.cancel();
+      });
+      requestPromise
         .then((data: SceneFile) => {
-          const scene = new Scene(engine, data.scene.name ?? "");
+          if (canceled) return;
+          scene = new Scene(engine, data.scene.name ?? "");
           const context = new ParserContext(engine, ParserType.Scene, scene);
           const parser = new SceneParser(data, context, scene);
           parser._collectDependentAssets(data);
           context._setTaskCompleteProgress = setTaskCompleteProgress;
           parser.start();
           return parser.promise.then(() => {
-            return applySceneData(scene, data.scene, resourceManager, data.refs).then(() => {
-              resolve(scene);
+            if (canceled) {
+              scene!.destroy();
+              return;
+            }
+            return applySceneData(scene!, data.scene, resourceManager, data.refs).then(() => {
+              if (canceled) {
+                scene!.destroy();
+                return;
+              }
+              resolve(scene!);
             });
           });
         })
-        .catch(reject);
+        .catch((error) => {
+          scene?.destroy();
+          reject(error);
+        });
     });
   }
 }
