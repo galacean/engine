@@ -12,9 +12,10 @@ import { IProject } from "./resource-deserialize";
 @resourceLoader(AssetType.Project, ["project"], false)
 class ProjectLoader extends Loader<void> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<void> {
-    const { engine } = resourceManager;
-    return new AssetPromise((resolve, reject, onTaskCompleteProgress, _onTaskDetailProgress, onCancel) => {
+    const { sceneManager } = resourceManager.engine;
+    return new AssetPromise<void>((resolve, reject, complete, detail, onCancel) => {
       let canceled = false;
+      let loadedScene: Scene | undefined;
       let scenePromise: AssetPromise<Scene> | undefined;
       const requestPromise = resourceManager._request<IProject>(item.url!, { ...item, type: "json" });
       onCancel(() => {
@@ -22,16 +23,28 @@ class ProjectLoader extends Loader<void> {
         requestPromise.cancel();
         scenePromise?.cancel();
       });
+
       requestPromise
-        .then((data) => {
+        .onProgress(undefined, detail)
+        .then(async (data) => {
           if (canceled) return;
-          engine.resourceManager.registerVirtualResources(data.files);
-          scenePromise = engine.sceneManager.loadScene(data.scene);
-          return scenePromise.onProgress(onTaskCompleteProgress).then(() => {
-            if (!canceled) resolve();
-          });
+          resourceManager.registerVirtualResources(data.files);
+          scenePromise = resourceManager.load<Scene>({ url: data.scene, type: AssetType.Scene });
+          const scene = await scenePromise.onProgress(complete, detail);
+          if (canceled) {
+            scene.destroy();
+            return;
+          }
+          loadedScene = scene;
+          sceneManager.scenes[0]?.destroy();
+          sceneManager.addScene(0, scene);
+          loadedScene = undefined;
+          resolve();
         })
-        .catch(reject);
+        .catch((error) => {
+          loadedScene?.destroy();
+          reject(error);
+        });
     });
   }
 }

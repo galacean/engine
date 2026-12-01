@@ -1,5 +1,5 @@
 import "@galacean/engine-loader";
-import { AssetPromise, AssetType, BackgroundMode, Scene, Script } from "@galacean/engine-core";
+import { AssetPromise, AssetType, BackgroundMode, Scene, Script, Texture2D } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import type { SceneFile } from "../../../packages/loader/src/schema/SceneSchema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -183,14 +183,20 @@ describe("SceneManager.loadScene", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(engine.sceneManager._allCreatedScenes.length).toBe(beforeCount + 1);
       expect(depResolves.length).toBeGreaterThanOrEqual(2);
+      const stagedScene = engine.sceneManager._allCreatedScenes[beforeCount];
+      const setTexture = vi.spyOn(stagedScene.background, "texture", "set");
 
       pending.cancel();
       await expect(pending).rejects.toBe("canceled");
+      setTexture.mockClear();
 
-      depResolves.forEach((resolve) => resolve(null));
+      const texture = new Texture2D(engine, 1, 1);
+      depResolves.forEach((resolve) => resolve(texture));
       await new Promise((resolve) => setTimeout(resolve, 0));
       engine.resourceManager.gc();
 
+      expect(stagedScene.destroyed).toBe(true);
+      expect(setTexture).not.toHaveBeenCalled();
       expect(engine.sceneManager._allCreatedScenes.length).toBe(beforeCount);
     } finally {
       request.mockRestore();
@@ -303,6 +309,68 @@ describe("SceneManager.loadScene", () => {
       expect(sceneManager.scenes).toEqual([fresh]);
     } finally {
       request.mockRestore();
+    }
+  });
+
+  it("finishes loadScene when the old scene cancels the request during destruction", async () => {
+    const { sceneManager, resourceManager } = engine;
+    let pending: AssetPromise<Scene>;
+    const onDestroy = vi.fn(() => {
+      pending.cancel();
+      resourceManager.cancelNotLoaded();
+    });
+    class CancelOnDestroy extends Script {
+      override onDestroy(): void {
+        onDestroy();
+      }
+    }
+    sceneManager.scenes[0].createRootEntity("cancel on destruction").addComponent(CancelOnDestroy);
+    const request = vi.spyOn(resourceManager, "_request").mockReturnValue(AssetPromise.resolve(sceneFile));
+    try {
+      pending = sceneManager.loadScene("reentrant.scene");
+      const scene = await pending;
+      expect(onDestroy).toHaveBeenCalledOnce();
+      expect(sceneManager.scenes).toEqual([scene]);
+      expect(scene.destroyed).toBe(false);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("rejects a Project load when the old scene's onDisable throws", async () => {
+    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const { sceneManager, resourceManager } = localEngine;
+    const previous = sceneManager.scenes[0];
+    const error = new Error("old scene could not be disabled");
+    const onDisable = vi.fn().mockImplementationOnce(() => {
+      throw error;
+    });
+    class ThrowOnDisable extends Script {
+      override onDisable(): void {
+        onDisable();
+      }
+    }
+    const root = previous.createRootEntity();
+    root.addComponent(ThrowOnDisable);
+    const request = vi
+      .spyOn(resourceManager, "_request")
+      .mockImplementation(
+        (url) => AssetPromise.resolve(url === "throw.scene" ? sceneFile : { files: [], scene: "throw.scene" }) as any
+      );
+    try {
+      const pending = resourceManager.load("throw.project");
+      await expect(pending).rejects.toBe(error);
+      expect(onDisable).toHaveBeenCalledOnce();
+      expect(sceneManager.scenes).toEqual([]);
+      expect(sceneManager._allCreatedScenes.map((scene) => scene.instanceId)).toEqual([previous.instanceId]);
+    } finally {
+      request.mockRestore();
+      // Finish the teardown interrupted by the fixture’s throwing callback.
+      if (previous.destroyed && sceneManager._allCreatedScenes.includes(previous)) {
+        root["_activeChangedComponents"] = null;
+        previous["_onDestroy"]();
+      }
+      localEngine.destroy();
     }
   });
 });

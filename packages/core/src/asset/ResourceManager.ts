@@ -1,7 +1,7 @@
 import { IClone } from "@galacean/engine-design";
 import { ContentRestorer, Engine, EngineObject, Logger, Utils } from "..";
 import type { Shader } from "../shader/Shader";
-import { AssetPromise } from "./AssetPromise";
+import { AssetPromise, PromiseState } from "./AssetPromise";
 import { GraphicsResource } from "./GraphicsResource";
 import { Loader } from "./Loader";
 import { LoadItem } from "./LoadItem";
@@ -42,7 +42,13 @@ export class ResourceManager {
   /** Base url for loading assets. */
   baseUrl: string | null = null;
 
-  private readonly _pendingLoads = new Map<string, Set<AssetPromise<any>>>();
+  private readonly _loadingPromises = new Map<
+    string,
+    {
+      promises: Set<AssetPromise<any>>;
+      shared?: AssetPromise<any>;
+    }
+  >();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -154,15 +160,15 @@ export class ResourceManager {
   cancelNotLoaded(urls: string[]): void;
 
   cancelNotLoaded(url?: string | string[]): void {
-    const groups = url
-      ? (Array.isArray(url) ? url : [url]).map((path) => this._pendingLoads.get(this._getLoadingKey(path)))
-      : this._pendingLoads.values();
+    const entries = url
+      ? (Array.isArray(url) ? url : [url]).map((path) => this._loadingPromises.get(this._getLoadingKey(path)))
+      : this._loadingPromises.values();
     // Cancel only requests present when this call began, including when a cancel handler starts a retry.
-    const requests = new Set<AssetPromise<any>>();
-    for (const group of groups) {
-      group?.forEach((promise) => requests.add(promise));
+    const promises = new Set<AssetPromise<any>>();
+    for (const entry of entries) {
+      entry?.promises.forEach((promise) => promises.add(promise));
     }
-    requests.forEach((promise) => promise.cancel());
+    promises.forEach((promise) => promise.cancel());
   }
 
   /**
@@ -242,9 +248,7 @@ export class ResourceManager {
     const path = this._assetPool[id];
     if (path) {
       delete this._assetPool[id];
-      if (this._assetUrlPool[path] === asset) {
-        delete this._assetUrlPool[path];
-      }
+      delete this._assetUrlPool[path];
     }
   }
 
@@ -328,7 +332,7 @@ export class ResourceManager {
     this._referResourcePool = null!;
     this._graphicResourcePool = null!;
     this._contentRestorerPool = null!;
-    this._pendingLoads.clear();
+    this._loadingPromises.clear();
     this._virtualPathResourceMap = null!;
   }
 
@@ -369,27 +373,29 @@ export class ResourceManager {
       });
     }
     const url = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
-    let main: AssetPromise<any> | undefined;
+    let main: AssetPromise<T> | undefined;
     if (shared) {
       const cached = this._assetUrlPool[remoteAssetBaseURL];
       if (cached) return new AssetPromise((resolve) => resolve(this._getResolveResource(cached, paths)));
 
-      const pending = this._pendingLoads.get(url)?.values().next().value;
-      if (pending) {
+      const pending = this._loadingPromises.get(url)?.shared;
+      if (pending && pending._state !== PromiseState.Rejected && pending._state !== PromiseState.Canceled) {
         return new AssetPromise((resolve, reject, complete, detail) => {
           pending.onProgress(complete, detail).then(resolve, reject);
         });
       }
 
-      if (queryPath) {
-        main = this._pendingLoads.get(remoteAssetBaseURL)?.values().next().value;
+      main = this._loadingPromises.get(remoteAssetBaseURL)?.shared;
+      if (main && (main._state === PromiseState.Rejected || main._state === PromiseState.Canceled)) {
+        delete this._subAssetPromiseCallbacks[remoteAssetBaseURL];
+        main = undefined;
       }
     }
 
     if (!main) {
       main = this._loadMainAsset(loader, item, virtualResourceEntry?.subpackageName);
-      this._trackLoad(remoteAssetBaseURL, main, (asset) => {
-        this._addAsset(remoteAssetBaseURL, asset, shared);
+      this._trackLoad(remoteAssetBaseURL, main, shared, (asset) => {
+        this._addAsset(remoteAssetBaseURL, asset as EngineObject, shared);
       });
     }
     if (!queryPath) return main;
@@ -400,15 +406,12 @@ export class ResourceManager {
 
     const sub = new AssetPromise<T>((resolve, reject, complete, detail) => {
       callbacks[queryPath] = { resolve, reject };
-      main.onProgress(complete, detail).then((asset) => {
-        try {
-          resolve(this._getResolveResource(asset, paths));
-        } catch (error) {
-          reject(error);
-        }
-      }, reject);
+      main
+        .onProgress(complete, detail)
+        .then((asset) => this._getResolveResource(asset, paths))
+        .then(resolve, reject);
     });
-    return this._trackLoad(url, sub);
+    return this._trackLoad(url, sub, true);
   }
 
   private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, subpackageName?: string): AssetPromise<T> {
@@ -416,7 +419,7 @@ export class ResourceManager {
 
     return new AssetPromise<T>((resolve, reject, complete, detail, onCancel) => {
       let canceled = false;
-      let asset: AssetPromise<T>;
+      let asset: AssetPromise<T> | undefined;
       onCancel(() => {
         canceled = true;
         asset?.cancel();
@@ -425,12 +428,8 @@ export class ResourceManager {
         subpackageName,
         () => {
           if (canceled) return;
-          try {
-            asset = loader.load(item, this);
-            asset.onProgress(complete, detail).then(resolve, reject);
-          } catch (error) {
-            reject(error);
-          }
+          asset = loader.load(item, this);
+          asset.onProgress(complete, detail).then(resolve, reject);
         },
         reject
       );
@@ -442,29 +441,35 @@ export class ResourceManager {
     onReady();
   }
 
-  private _trackLoad<T>(url: string, promise: AssetPromise<T>, onLoaded?: (asset: T) => void): AssetPromise<T> {
-    let requests = this._pendingLoads.get(url);
-    if (!requests) {
-      requests = new Set();
-      this._pendingLoads.set(url, requests);
+  private _trackLoad<T>(
+    url: string,
+    promise: AssetPromise<T>,
+    shared: boolean,
+    onLoaded?: (asset: T) => void
+  ): AssetPromise<T> {
+    let entry = this._loadingPromises.get(url);
+    if (!entry) {
+      entry = { promises: new Set() };
+      this._loadingPromises.set(url, entry);
     }
-    requests.add(promise);
+    entry.promises.add(promise);
+    if (shared) entry.shared = promise;
 
-    let released = false;
     const release = () => {
-      if (released) return;
-      released = true;
-      requests.delete(promise);
-      if (!requests.size && this._pendingLoads.get(url) === requests) {
-        this._pendingLoads.delete(url);
+      entry.promises.delete(promise);
+      if (shared && entry.shared === promise) {
+        entry.shared = undefined;
         delete this._subAssetPromiseCallbacks[url];
       }
+      if (!entry.promises.size && this._loadingPromises.get(url) === entry) {
+        this._loadingPromises.delete(url);
+      }
     };
-    promise._onFail(release);
     promise.then((asset) => {
-      const current = this._pendingLoads.get(url) === requests;
+      if (this._loadingPromises.get(url) === entry && (!shared || entry.shared === promise)) {
+        onLoaded?.(asset);
+      }
       release();
-      if (current) onLoaded?.(asset);
     }, release);
     return promise;
   }

@@ -28,6 +28,27 @@ describe("Asset Promise test", function () {
     }
   });
 
+  it("settles rejections, releases cancellation, and replays progress", async () => {
+    const error = new Error("reject failure");
+    const abort = vi.fn();
+    const complete = vi.fn();
+    const detail = vi.fn();
+    const promise = new AssetPromise((_resolve, reject, setComplete, setDetail, onCancel) => {
+      onCancel(abort);
+      setComplete(1, 2);
+      setDetail("mesh", 3, 4);
+      reject(error);
+    });
+
+    expect(promise._state).toBe("rejected");
+    expect(promise.cancel()).toBeUndefined();
+    expect(abort).not.toHaveBeenCalled();
+    promise.onProgress(complete, detail);
+    expect(complete).toHaveBeenCalledWith(1, 2);
+    expect(detail).toHaveBeenCalledWith("mesh", 3, 4);
+    await expect(promise).rejects.toBe(error);
+  });
+
   it("then", async () => {
     const assetPromise = new AssetPromise<number>((resolve) => {
       resolve(1);
