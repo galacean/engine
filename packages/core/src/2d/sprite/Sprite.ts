@@ -266,8 +266,7 @@ export class Sprite extends ReferResource {
   /**
    * @internal
    */
-  override _addReferCount(value: number): void {
-    super._addReferCount(value);
+  protected override _onAddReferCount(value: number): void {
     this._atlas?._addReferCount(value);
     this._texture?._addReferCount(value);
   }

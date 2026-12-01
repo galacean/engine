@@ -624,6 +624,9 @@ export class Camera extends Component {
   render(cubeFace?: TextureCubeFace, mipLevel: number = 0): void {
     const engine = this._engine;
     if (!engine._hardwareRenderer.supportsRendering) return;
+    const scene = this.scene!;
+    scene.postProcessManager._update(this);
+
     const context = engine._renderContext;
     const virtualCamera = this._virtualCamera;
 
@@ -650,7 +653,7 @@ export class Camera extends Component {
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(
-      this.scene!.shaderData._macroCollection,
+      scene.shaderData._macroCollection,
       this.shaderData._macroCollection,
       this._globalShaderMacro
     );

@@ -141,11 +141,11 @@ export class DepthPrepass extends PipelinePass {
   release(camera?: Camera): void {
     const renderTarget = this.renderTarget;
     if (renderTarget) {
-      this.engine._renderTargetPool.freeRenderTarget(renderTarget);
-      this.renderTarget = null;
       if (camera) {
         DepthPrepass.clearCameraBindings(camera);
       }
+      this.engine._renderTargetPool.freeRenderTarget(renderTarget);
+      this.renderTarget = null;
     }
   }
 }

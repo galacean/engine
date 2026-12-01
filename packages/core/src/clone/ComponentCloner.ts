@@ -13,6 +13,7 @@ export class ComponentCloner {
    */
   static cloneComponent(source: Component, target: Component, cloneMap: Map<object, object>): void {
     const fieldModes = (<any>source)[fieldCloneModesKey];
+    const templateOwner = target._entity._templateOwner;
     const keys = Object.keys(source);
     for (let i = 0, n = keys.length; i < n; i++) {
       const k = keys[i];
@@ -21,7 +22,7 @@ export class ComponentCloner {
       const sourceValue = source[k];
       const preset = target[k];
       const cloned = (target[k] = CloneUtil._cloneFieldValue(sourceValue, preset, cloneMap, fieldMode));
-      CloneUtil._transferSlotOwnership(cloned, sourceValue, preset);
+      CloneUtil._transferSlotOwnership(cloned, sourceValue, preset, templateOwner);
     }
     (<Partial<ICloneHook<Component>>>(source as unknown))._onClone?.(target, cloneMap);
   }
