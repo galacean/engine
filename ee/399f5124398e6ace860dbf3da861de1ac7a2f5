@@ -1,0 +1,20 @@
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_a2ad20ef916558 21,37-41,44,47-49
+  s_1ed1c5e2854986::t_cf0bc5a109b336 120,274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ee399f5124398e6ace860dbf3da861de1ac7a2f5",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

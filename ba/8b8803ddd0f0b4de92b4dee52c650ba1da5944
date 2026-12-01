@@ -1,0 +1,54 @@
+packages/terrain/src/data/seed-world/project.json
+  h_a3c79ce84ffdc2 235,241,247,253
+packages/terrain/src/data/seed-world/public/Shader/Water/WaterAotManifest.4b47ef7efcc4326ebcd29731abfcb0b9314270c9cae70570b014367b9b6d8dc1.json
+  h_a3c79ce84ffdc2 23,32-36,75,84-85,87-88,122,131-132,134-135,164
+packages/terrain/src/data/seed-world/public/Shader/Water/lake-heightfield-high-hybrid-v2.9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Water/ocean-far-graded.c6ded5ea6998baa57bc6b18072b0e7b3a4aa7d8338c354a4f29829833490558f.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/source/Shader/Water/LakeHeightfieldHighHybrid.shader
+  h_a3c79ce84ffdc2 1327-1332,1542,1546-1548,1553-1555,1560,1809,1812-1814
+packages/water/src/water/native/assets/Water/Shaders/builtin/lake.json
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/builtin/ocean.json
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/builtin/river.json
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/builtin/sources.json
+  h_a3c79ce84ffdc2 2-3
+packages/water/src/water/native/assets/Water/Shaders/lake-heightfield-high-hybrid-v2.shaderc
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/lake.shader
+  h_a3c79ce84ffdc2 1309-1314,1524,1528-1530,1535-1537,1542,1791,1794-1796
+packages/water/src/water/native/assets/Water/Shaders/ocean-near-detailed.shaderc
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/river.shader
+  h_a3c79ce84ffdc2 1484-1489,1897,1900-1902
+packages/water/src/water/native/assets/conversion.json
+  h_a3c79ce84ffdc2 275,277-278,282,284-285
+packages/water/src/water/runtime/heightfield/HeightfieldWaterMaterialFactory.ts
+  h_a3c79ce84ffdc2 347-348,355-356,652,750-751,769
+packages/water/src/water/shaders/heightfield/ForwardPass.glsl
+  h_a3c79ce84ffdc2 247-252,292,294,315,317,319-327,331
+packages/water/src/water/shaders/heightfield/HeightfieldOpticalDepth.glsl
+  h_a3c79ce84ffdc2 26,29,46-50,58,64,71
+packages/water/src/water/shaders/heightfield/SurfaceReflection.glsl
+  h_a3c79ce84ffdc2 10,13-15
+packages/water/src/water/shaders/river/ForwardPass.glsl
+  h_a3c79ce84ffdc2 136-141,301,304-306
+packages/water/tests/WaterPerformanceOptimizations.test.ts
+  h_a3c79ce84ffdc2 817-825,829-843
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ba8b8803ddd0f0b4de92b4dee52c650ba1da5944",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

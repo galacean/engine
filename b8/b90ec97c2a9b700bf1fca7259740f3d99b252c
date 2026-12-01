@@ -1,0 +1,41 @@
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_242b76f83a59cd 6-7,10,12-19,28-29
+docs/zh/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_35374e30bb2f20 83-91
+packages/core/src/postProcess/WhiteBalance.ts
+  s_c8cebd5c74180d::t_242b76f83a59cd 12-13,15
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_7c80c65f1a01a8 252-256,272-276
+  s_c8cebd5c74180d::t_d00ce46efa55ed 258,260,262,266-267,290,292,307-308,315-316,321,343,345,353-354,356,411,438,442,471,474,478,484,491,509-510,513,523
+  s_c8cebd5c74180d::t_01253b947df9c0 41,43,60-66,68-70,75-76,79-83,86,89-90,95,98-99,104,113-115,123-124,129-141
+  s_c8cebd5c74180d::t_84b25e470b0f8f 71-74,125-128
+  s_c8cebd5c74180d::t_ded6cd4410ee38 239,244,264-265
+  s_c8cebd5c74180d::t_7f85a004f3173b 142,249-251,257,270-271,277
+  s_c8cebd5c74180d::t_989a46bf15ad4c 143
+tests/src/loader/SceneFormatV2.test.ts
+  s_c8cebd5c74180d::t_d00ce46efa55ed 701,723-725
+e2e/case/postProcess-colorGrading.ts
+  s_c8cebd5c74180d::t_242b76f83a59cd 51-54
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_84b25e470b0f8f 119
+docs/en/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_35374e30bb2f20 83,85-91,125
+e2e/fixtures/originImage/PostProcess_postProcess-colorGrading.jpg
+  s_c8cebd5c74180d::t_2322a05e2977eb 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b8b90ec97c2a9b700bf1fca7259740f3d99b252c",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
