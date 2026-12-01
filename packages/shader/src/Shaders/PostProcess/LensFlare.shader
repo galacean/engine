@@ -56,7 +56,6 @@ Shader "PostProcess/LensFlare" {
 
       void frag(Varyings v) {
         vec2 stepUV = vec2(material_LensFlareStreakStep, 0.0);
-        // Normalized five-tap tent. The CPU increases the stride for each pass.
         vec3 color = texture2D(renderer_BlitTexture, v.v_uv).rgb * (3.0 / 9.0);
         color += texture2D(renderer_BlitTexture, v.v_uv - stepUV).rgb * (2.0 / 9.0);
         color += texture2D(renderer_BlitTexture, v.v_uv + stepUV).rgb * (2.0 / 9.0);
@@ -86,7 +85,6 @@ Shader "PostProcess/LensFlare" {
 
       float viewportFeather(vec2 uv) {
         vec2 radial = abs(2.0 * uv - 1.0);
-        // Fade to zero along each ray in the last 15% before it reaches the viewport edge.
         float boundary = max(radial.x, radial.y);
         float edge = 1.0 - smoothstep(0.85, 1.0, boundary);
         return edge * (1.0 - smoothstep(0.75, sqrt(2.0), length(radial)));

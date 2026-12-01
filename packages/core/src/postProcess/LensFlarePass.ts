@@ -6,7 +6,7 @@ import { ShaderData, ShaderProperty } from "../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureUtils, TextureWrapMode } from "../texture";
 import { LensFlareEffect } from "./effects/LensFlareEffect";
 
-/** Extracts highlights and generates flare at low resolution from the composited camera color. @internal */
+/** @internal */
 export class LensFlarePass {
   private static readonly _threshold = ShaderProperty.getByName("material_LensFlareThreshold");
   private static readonly _weights = ShaderProperty.getByName("material_LensFlareWeights");
