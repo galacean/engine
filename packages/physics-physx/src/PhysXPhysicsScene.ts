@@ -127,6 +127,22 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     }
   }
 
+  /** {@inheritDoc IPhysicsScene.removeCollider} */
+  removeCollider(id: number): void {
+    // Detaching queues a shape change only when there are trigger pairs to retire.
+    if (!this._shapeChanges.delete(id)) return;
+    const active = this._activeTriggers;
+    for (let i = active.length - 1; i >= 0; i--) {
+      const event = active[i];
+      if (event.shape0Id === id || event.shape1Id === id) {
+        event._receiver0 = null;
+        event._receiver1 = undefined;
+        this._retireTrigger(event, i);
+      }
+    }
+    delete this._eventMap[id];
+  }
+
   /**
    * {@inheritDoc IPhysicsScene.createCharacterController }
    */
@@ -406,16 +422,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * {@inheritDoc IPhysicsScene.gc }
    */
-  gc(liveColliders: Readonly<Record<number, unknown>>): void {
-    const active = this._activeTriggers;
-    for (let i = 0; i < active.length; ) {
-      const event = active[i];
-      if (liveColliders[event.shape0Id] && liveColliders[event.shape1Id]) {
-        i++;
-      } else {
-        this._retireTrigger(event, i);
-      }
-    }
+  gc(): void {
     this._triggerEventPool.length = 0;
     const events = this._physicsEvents;
     events.contactEvents.length = events.triggerEvents.length = events.contactEventCount = 0;
@@ -527,6 +534,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       return;
     }
     const event = this._triggerEventPool.pop() ?? new TriggerEvent();
+    event._receiver0 = undefined;
     event.shape0Id = small;
     event.shape1Id = big;
     event._pendingState = PhysicsEventState.Enter;

@@ -33,6 +33,12 @@ export interface IPhysicsScene {
   removeActor(actor: IPhysicsActor): void;
 
   /**
+   * End a collider's trigger pairs silently after it detaches and unregisters from this scene.
+   * @param id - The collider ID
+   */
+  removeCollider(id: number): void;
+
+  /**
    * Create a character controller attached to this scene.
    * @param options - Initial settings consumed synchronously.
    * @returns The attached controller, or null if creation fails.
@@ -219,9 +225,8 @@ export interface IPhysicsScene {
 
   /**
    * Release retired events and trim internal object pools during a GC cycle.
-   * @param liveColliders - The Core registry keyed by collider ID.
    */
-  gc(liveColliders: Readonly<Record<number, unknown>>): void;
+  gc(): void;
 
   /**
    * Destroy the physics scene.

@@ -674,7 +674,8 @@ describe("Collider", () => {
       flushB();
       sceneA.addRootEntity(probe);
       update();
-      // Step the source first so its deferred trigger cleanup runs before the destination's.
+      expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(2);
+      expect(recorder.onTriggerExit).not.toHaveBeenCalled();
       updateB();
       update(2);
 
