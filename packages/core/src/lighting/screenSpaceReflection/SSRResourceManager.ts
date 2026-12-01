@@ -36,7 +36,14 @@ export class SSRResourceManager {
       colorHeight: colorH,
       preset: { useTemporal, useLinearTrace, useHighVirtual }
     } = frame;
-    const { depthColorFormat, normalRoughnessFormat, ssrColorFormat, colorPyramidFormat, colorPyramidSRGB } = caps;
+    const {
+      depthColorFormat,
+      normalRoughnessFormat,
+      ssrColorFormat,
+      ssrColorSRGB,
+      colorPyramidFormat,
+      colorPyramidSRGB
+    } = caps;
     const colorMipmap = Math.max(colorW, colorH) > 1;
     const hiZMipmap = !useLinearTrace && Math.max(traceW, traceH) > 1;
 
@@ -50,9 +57,9 @@ export class SSRResourceManager {
     );
     const traceChanged =
       !SSRResourceManager._matchRT(this.hiZRT[0], traceW, traceH, depthColorFormat, hiZMipmap) ||
-      !SSRResourceManager._matchRT(this.traceOutRT, traceW, traceH, ssrColorFormat) ||
+      !SSRResourceManager._matchRT(this.traceOutRT, traceW, traceH, ssrColorFormat, false, ssrColorSRGB) ||
       (useTemporal
-        ? !SSRResourceManager._matchRT(this.ssrPingPongRT[0], traceW, traceH, ssrColorFormat)
+        ? !SSRResourceManager._matchRT(this.ssrPingPongRT[0], traceW, traceH, ssrColorFormat, false, ssrColorSRGB)
         : this.ssrPingPongRT[0] !== null) ||
       (useHighVirtual
         ? !SSRResourceManager._matchRT(this.prevNormalRoughnessRT, traceW, traceH, normalRoughnessFormat)
@@ -91,12 +98,26 @@ export class SSRResourceManager {
 
         this.ssrPingPongRT[i] = SSRResourceManager._destroyRT(this.ssrPingPongRT[i]);
         if (useTemporal) {
-          this.ssrPingPongRT[i] = this._createSingleRT(traceW, traceH, ssrColorFormat, TextureFilterMode.Bilinear);
+          this.ssrPingPongRT[i] = this._createSingleRT(
+            traceW,
+            traceH,
+            ssrColorFormat,
+            TextureFilterMode.Bilinear,
+            false,
+            ssrColorSRGB
+          );
         }
       }
 
       SSRResourceManager._destroyRT(this.traceOutRT);
-      const traceRaw = this._createTexture(traceW, traceH, ssrColorFormat, TextureFilterMode.Bilinear);
+      const traceRaw = this._createTexture(
+        traceW,
+        traceH,
+        ssrColorFormat,
+        TextureFilterMode.Bilinear,
+        false,
+        ssrColorSRGB
+      );
       this.traceOutRT = this._wrapRT(
         traceW,
         traceH,

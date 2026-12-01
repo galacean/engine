@@ -302,7 +302,7 @@ export class SSRTraceExecutor {
       null,
       false,
       false,
-      false,
+      srcSSRTex.isSRGBColorSpace,
       1,
       TextureWrapMode.Clamp,
       TextureFilterMode.Bilinear

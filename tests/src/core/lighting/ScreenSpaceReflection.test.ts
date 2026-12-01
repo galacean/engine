@@ -514,8 +514,8 @@ describe("ScreenSpaceReflection", () => {
     const restored = new Promise<void>((resolve) => engine.once(EngineEventType.DeviceRestored, () => resolve()));
     // @ts-ignore
     engine._onDeviceRestored();
-    stepFrames(engine, 3);
     await restored;
+    stepFrames(engine, 3);
     expect(ssrPass._state).toBe(SSRState.ActiveSteady);
     expect(drainGlErrors(gl)).toEqual([]);
   });
@@ -643,8 +643,8 @@ describe("ScreenSpaceReflection", () => {
     addPlane(engine, root, "floor", [0, 0, 0], 8, 8, floorMat);
 
     const transMat = new PBRMaterial(engine);
-    transMat.isTransparent = true;
-    transMat.baseColor = new Color(0.4, 0.7, 0.9, 0.5);
+    transMat.transmission = 0.8;
+    transMat.baseColor = new Color(0.4, 0.7, 0.9, 1.0);
     transMat.roughness = 0.08;
     addPlane(engine, root, "water", [0, 0.3, 0], 4, 4, transMat);
 
@@ -1049,15 +1049,19 @@ describe("ScreenSpaceReflection", () => {
     }
     expect(maxDiff).toBeLessThan(0.05);
 
-    // Removing alphaOcc and unlitOcc leaves instCenter (~6.90m) at center and farRecv (~7.95m) off-center
-    alphaEnt.isActive = false;
-    unlitEnt.isActive = false;
-    nearMR.entity.isActive = false;
-    const dFar = readDepth();
+    // Peel nearRecv -> alphaOcc (~4.9m) -> unlitOcc (~5.9m) -> instCenter (~6.9m) and farRecv (~7.95m)
     const hiZW = ssrPass._resources.hiZRT[0]!.width;
     const cx = Math.floor(hiZW * 0.5);
     const cy = Math.floor(ssrPass._resources.hiZRT[0]!.height * 0.5);
-    expect(dFar[cy * hiZW + cx]).toBeCloseTo(6.9, 1);
+    const centerIdx = cy * hiZW + cx;
+
+    nearMR.entity.isActive = false;
+    expect(readDepth()[centerIdx]).toBeCloseTo(4.9, 1);
+    alphaEnt.isActive = false;
+    expect(readDepth()[centerIdx]).toBeCloseTo(5.9, 1);
+    unlitEnt.isActive = false;
+    const dFar = readDepth();
+    expect(dFar[centerIdx]).toBeCloseTo(6.9, 1);
     expect(dFar[cy * hiZW + Math.floor(hiZW * 0.25)]).toBeCloseTo(7.95, 1);
 
     // Large-scene far depth (farClip=10000, z=-6000) is not treated as sky
@@ -1290,6 +1294,7 @@ describe("ScreenSpaceReflection", () => {
     const upsampleTarget = upsampleBlits[upsampleBlits.length - 1][2] as RenderTarget;
     expect(upsampleTarget.width).toBe(160);
     expect(upsampleTarget.height).toBe(120);
+    expect(upsampleTarget.getColorTexture(0)!.isSRGBColorSpace).toBe(true);
     expect(allocSpy).toHaveBeenCalled();
     expect(freeSpy).toHaveBeenCalledWith(upsampleTarget);
     expect(ssrPass._traceExecutor._upsampleRT).toBeNull();
@@ -1371,7 +1376,7 @@ describe("ScreenSpaceReflection", () => {
     packedMock.mockRestore();
     depthMock.mockRestore();
 
-    // 2. HDR NaN sanitization in ColorPyramidPrefilter under High
+    // 2. HDR NaN / Inf / negative sanitization in ColorPyramidPrefilter under High
     ssr.quality = ScreenSpaceReflectionQuality.High;
     const nanShader = Shader.create(`Shader "Test/HDRNanEmitter" {
       SubShader "Default" {
@@ -1381,28 +1386,30 @@ describe("ScreenSpaceReflection", () => {
           #include "ShaderLibrary/Common/Common.glsl"
           #include "ShaderLibrary/Common/Transform.glsl"
           #include "ShaderLibrary/Common/Attributes.glsl"
-          float material_NegInput;
+          float material_Zero;
           void vert(Attributes attr) { gl_Position = renderer_MVPMat * vec4(attr.POSITION, 1.0); }
-          void frag() { float n = sqrt(material_NegInput); gl_FragColor = vec4(n, n, n, 1.0); }
+          void frag() { gl_FragColor = vec4(0.0 / material_Zero, 1.0 / material_Zero, -5.0, 1.0); }
         }
       }
     }`);
     createdShaders.push(nanShader);
     const nanMat = new Material(engine, nanShader);
-    nanMat.shaderData.setFloat("material_NegInput", -1.0);
+    nanMat.shaderData.setFloat("material_Zero", 0.0);
     wall.isActive = false;
     const nanWall = addBox(engine, root, "nanWall", [0, 1.85, -1.8], [3.2, 2.0, 0.4], nanMat);
     stepFrames(engine, 3);
     const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
-    const isByte = pyrTex.format === TextureFormat.R8G8B8A8_UNorm;
-    const pyrBuf = isByte
-      ? new Uint8Array(pyrTex.width * pyrTex.height * 4)
-      : new Float32Array(pyrTex.width * pyrTex.height * 4);
-    pyrTex.getPixelBuffer(0, 0, pyrTex.width, pyrTex.height, 0, pyrBuf);
-    for (let i = 0; i < pyrBuf.length; i += 4) {
-      expect(Number.isFinite(pyrBuf[i])).toBe(true);
-      expect(Number.isFinite(pyrBuf[i + 1])).toBe(true);
-      expect(Number.isFinite(pyrBuf[i + 2])).toBe(true);
+    if (pyrTex.format !== TextureFormat.R8G8B8A8_UNorm) {
+      const pyrBuf = new Float32Array(pyrTex.width * pyrTex.height * 4);
+      pyrTex.getPixelBuffer(0, 0, pyrTex.width, pyrTex.height, 0, pyrBuf);
+      for (let i = 0; i < pyrBuf.length; i += 4) {
+        for (let c = 0; c < 3; c++) {
+          const v = pyrBuf[i + c];
+          expect(Number.isFinite(v)).toBe(true);
+          expect(v).toBeGreaterThanOrEqual(0);
+          expect(v).toBeLessThanOrEqual(64512);
+        }
+      }
     }
 
     // 3. farClip=100000 sky background does not falsely match scene reflection
@@ -1600,9 +1607,11 @@ describe("ScreenSpaceReflection", () => {
         new Vector4(1 / srcValues.length, 1, srcValues.length, 1)
       );
       material.shaderData.setVector4("material_SSRDestTexelSize", new Vector4(1 / dstW, 1, dstW, 1));
+      if (packed) material.shaderData.enableMacro("SSR_PACKED_DEPTH_RG8");
       engine._renderContext.camera = camera;
       Blitter.blitTexture(engine, srcTex, dstRT, 0, new Vector4(0, 0, 1, 1), material, hiZMipNPassIndex, undefined, 0);
       engine._renderContext.camera = null!;
+      if (packed) material.shaderData.disableMacro("SSR_PACKED_DEPTH_RG8");
       const out = readSSRDepthBuffer(dstTex, packed, 100);
       dstRT.destroy(true);
       dstTex.destroy(true);
@@ -1789,7 +1798,7 @@ describe("ScreenSpaceReflection", () => {
     sheenMat.sheenRoughness = 0.8;
     const sphereEnt = root.createChild("sheenSphere");
     const sphereRenderer = sphereEnt.addComponent(MeshRenderer);
-    sphereRenderer.mesh = PrimitiveMesh.createSphere(engine, 1.0, 24);
+    sphereRenderer.mesh = PrimitiveMesh.createSphere(engine, 1.0);
     sphereRenderer.setMaterial(sheenMat);
 
     const ssr = scene.screenSpaceReflection;
@@ -1854,7 +1863,6 @@ describe("ScreenSpaceReflection", () => {
       const hdrRT = new RenderTarget(engine, 160, 160, hdrTex, TextureFormat.Depth24, 1);
       cam.viewport = new Vector4(0, 0, 1, 1);
       cam.renderTarget = hdrRT;
-      cam.isAlphaOutputRequired = true;
       cam.enableHDR = false;
       cam.enableScreenSpaceReflection = true;
       ssr.quality = ScreenSpaceReflectionQuality.Medium;
@@ -1929,6 +1937,90 @@ describe("ScreenSpaceReflection", () => {
     expect(sampleRegionRGB(tex, 0.55, 0.65, 0.85, 0.9).maxR).toBeGreaterThan(30);
 
     expect(drainGlErrors(gl)).toEqual([]);
+    rt.destroy(true);
+    tex.destroy(true);
+  });
+
+  it("uses SRGB8_ALPHA8 for LDR SSR buffers, preserves dark-tone detail, and converges temporal updates without quantization stall", async () => {
+    const { engine, scene, gl } = await createTestEngine(128, 128);
+    createdEngines.push(engine);
+
+    const root = scene.createRootEntity("root");
+    const camEnt = root.createChild("cam");
+    const cam = camEnt.addComponent(Camera);
+    cam.entity.transform.setPosition(0, 1.2, 2.8);
+    cam.entity.transform.lookAt(new Vector3(0, 0.2, -1.0));
+    cam.farClipPlane = 50;
+    const { rt, tex } = createReadbackRT(engine, 128, 128);
+    cam.renderTarget = rt;
+    cam.enableHDR = false;
+
+    const floorMat = new PBRMaterial(engine);
+    floorMat.baseColor = new Color(1, 1, 1, 1);
+    floorMat.metallic = 1.0;
+    floorMat.roughness = 0.02;
+    addPlane(engine, root, "floor", [0, 0, -0.8], 10, 10, floorMat);
+
+    const wallMat = new PBRMaterial(engine);
+    wallMat.roughness = 1.0;
+    // Linear 0.0016 rounds to 0/255 on linear RGBA8 (crushed to pure black), but encodes cleanly to ~5/255 on SRGB8_ALPHA8.
+    wallMat.emissiveColor = new Color(0.0016, 0, 0, 1);
+    addBox(engine, root, "darkWall", [0, 1.6, -1.8], [6.0, 2.0, 0.4], wallMat);
+
+    const ssr = scene.screenSpaceReflection;
+    ssr.enabled = true;
+    ssr.quality = ScreenSpaceReflectionQuality.High;
+    stepFrames(engine, 5);
+
+    const ssrPass = getSSRPass(cam);
+    expect(ssrPass._resources.traceOutRT!.getColorTexture(0)!.isSRGBColorSpace).toBe(true);
+    expect(ssrPass._resources.traceOutRT!.getColorTexture(1)!.isSRGBColorSpace).toBe(false);
+    expect(ssrPass._resources.ssrPingPongRT[0]!.getColorTexture(0)!.isSRGBColorSpace).toBe(true);
+
+    // 1. Dark-tone black-crush guard: linear 0.0016 stays visible (>= 4/255) through High trace, temporal, and upsample
+    expect(sampleRegionRGB(tex, 0.3, 0.65, 0.7, 0.92).maxR).toBeGreaterThanOrEqual(4);
+
+    // 2. Temporal quantization-stall guard: 16x16 checkerboard keeps 3x3 stddev > 0 so prevColor runs `mix(curr, prev, 0.85)`
+    const checkerSize = 16;
+    const checkerTex = new Texture2D(engine, checkerSize, checkerSize, TextureFormat.R8G8B8A8_UNorm, false, false);
+    checkerTex.filterMode = TextureFilterMode.Point;
+    const checkerPixels = new Uint8Array(checkerSize * checkerSize * 4);
+    for (let y = 0; y < checkerSize; y++) {
+      for (let x = 0; x < checkerSize; x++) {
+        const idx = (y * checkerSize + x) * 4;
+        checkerPixels[idx] = (x + y) % 2 === 0 ? 255 : 0;
+        checkerPixels[idx + 3] = 255;
+      }
+    }
+    checkerTex.setPixelBuffer(checkerPixels);
+    wallMat.emissiveTexture = checkerTex;
+    wallMat.emissiveColor = new Color(0.008, 0, 0, 1);
+    stepFrames(engine, 12);
+    const darkStartR = sampleRegionRGB(tex, 0.3, 0.68, 0.7, 0.9).maxR;
+    expect(darkStartR).toBeGreaterThan(12);
+
+    // Linear delta +0.010 (* 0.15 = 0.0015 < 0.5/255) stalls on linear RGBA8, but blends gradually and converges on SRGB8_ALPHA8.
+    wallMat.emissiveColor = new Color(0.018, 0, 0, 1);
+    // Frame +1 captures new wall into color pyramid; Frame +2 executes first temporal blend against history.
+    stepFrames(engine, 2);
+    const afterFirstBlendR = sampleRegionRGB(tex, 0.3, 0.68, 0.7, 0.9).maxR;
+    stepFrames(engine, 25);
+    const darkEndR = sampleRegionRGB(tex, 0.3, 0.68, 0.7, 0.9).maxR;
+    expect(afterFirstBlendR).toBeLessThan(darkEndR - 3);
+    expect(darkEndR).toBeGreaterThan(darkStartR + 8);
+
+    // 3. Switching to HDR rebuilds SSR color targets back to linear RGBA16F
+    if (engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
+      cam.enableHDR = true;
+      stepFrames(engine, 2);
+      const hdrTraceColor = ssrPass._resources.traceOutRT!.getColorTexture(0)!;
+      expect(hdrTraceColor.format).toBe(TextureFormat.R16G16B16A16_SFloat);
+      expect(hdrTraceColor.isSRGBColorSpace).toBe(false);
+      expect(ssrPass._resources.ssrPingPongRT[0]!.getColorTexture(0)!.isSRGBColorSpace).toBe(false);
+    }
+
+    expect(drainGlErrors(gl)).toEqual([]);
+    checkerTex.destroy(true);
     rt.destroy(true);
     tex.destroy(true);
   });

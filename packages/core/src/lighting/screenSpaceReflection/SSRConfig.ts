@@ -116,6 +116,7 @@ export class SSRCapabilities {
   depthColorFormat: TextureFormat = TextureFormat.R16_SFloat;
   normalRoughnessFormat: TextureFormat = TextureFormat.R16G16B16A16_SFloat;
   ssrColorFormat: TextureFormat = TextureFormat.R16G16B16A16_SFloat;
+  ssrColorSRGB: boolean = false;
   colorPyramidFormat: TextureFormat = TextureFormat.R11G11B10_UFloat;
   colorPyramidSRGB: boolean = false;
   usesPackedDepthRG8: boolean = false;
@@ -158,6 +159,7 @@ export class SSRConfig {
     const supportsRGBA16F = normalRoughnessFormat === TextureFormat.R16G16B16A16_SFloat;
     out.normalRoughnessFormat = normalRoughnessFormat;
     out.ssrColorFormat = isHDR && supportsRGBA16F ? TextureFormat.R16G16B16A16_SFloat : TextureFormat.R8G8B8A8_UNorm;
+    out.ssrColorSRGB = out.ssrColorFormat === TextureFormat.R8G8B8A8_UNorm;
 
     // Intentionally prefer R11G11B10_UFloat even in LDR when supported: avoids sRGB conversion overhead
     // and guarantees linear hardware mipmap filtering on non-VeryHigh tiers at the same 32 bpp.
