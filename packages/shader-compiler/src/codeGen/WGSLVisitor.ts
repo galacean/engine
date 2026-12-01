@@ -2180,6 +2180,10 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         };
       }
     }
+    if ((node.macroName === "saturate" || node.macroName === "FxaaSat") && argNodes.length === 1) {
+      const arg = this._emitNode(argNodes[0]);
+      return { code: `${node.macroName}(${arg.code})`, type: arg.type };
+    }
     if (node.macroName === "INVERSE_MAT" && argNodes.length === 1) {
       const arg = this._emitNode(argNodes[0]);
       const n = (matrixDims(arg.type)?.cols ?? 4) as 2 | 3 | 4;

@@ -26,13 +26,13 @@ void surfaceShading(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfDat
 
     vec3 diffuseColor = vec3(0);
     vec3 specularColor = vec3(0);
-    float dotNL = saturate( dot( surfaceData.normal, incidentDirection ) );
-    vec3 irradiance = dotNL * lightColor * PI;
+    mediump float dotNL = saturate( dot( surfaceData.normal, incidentDirection ) );
+    mediump vec3 irradiance = dotNL * lightColor * PI;
 
     // ClearCoat Lobe
-    float attenuation = FUNCTION_CLEAR_COAT_LOBE(varyings, surfaceData, bsdfData, incidentDirection, lightColor, specularColor);
+    mediump float attenuation = FUNCTION_CLEAR_COAT_LOBE(varyings, surfaceData, bsdfData, incidentDirection, lightColor, specularColor);
 
-    vec3 attenuationIrradiance = attenuation * irradiance;
+    mediump vec3 attenuationIrradiance = attenuation * irradiance;
     // Diffuse Lobe
     FUNCTION_DIFFUSE_LOBE(varyings, surfaceData, bsdfData, attenuationIrradiance, diffuseColor);
     // Specular Lobe

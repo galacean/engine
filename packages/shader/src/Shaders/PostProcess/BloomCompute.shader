@@ -58,15 +58,16 @@ ComputeShader "PostProcess/BloomCompute" {
       color = mix(vec3(0.0), color, lessThanEqual(abs(color), vec3(65504.0)));
       color = clamp(color * material_PostExposure, vec3(0.0), vec3(65504.0));
 
-      float brightness = max(max(color.r, color.g), color.b);
-      float threshold = material_BloomParams.x;
-      float thresholdKnee = material_BloomParams.y;
-      float softness = clamp(brightness - threshold + thresholdKnee, 0.0, 2.0 * thresholdKnee);
+      mediump vec3 bloomColor = color;
+      mediump float brightness = max(max(bloomColor.r, bloomColor.g), bloomColor.b);
+      mediump float threshold = material_BloomParams.x;
+      mediump float thresholdKnee = material_BloomParams.y;
+      mediump float softness = clamp(brightness - threshold + thresholdKnee, 0.0, 2.0 * thresholdKnee);
       softness = (softness * softness) / (4.0 * thresholdKnee + 1e-4);
-      float multiplier = max(brightness - threshold, softness) / max(brightness, 1e-4);
-      color *= multiplier;
+      mediump float multiplier = max(brightness - threshold, softness) / max(brightness, 1e-4);
+      bloomColor *= multiplier;
 
-      imageStore(renderer_BloomOutput, ivec2(gid), vec4(color, 0.0));
+      imageStore(renderer_BloomOutput, ivec2(gid), vec4(bloomColor, 0.0));
     }
   }
 
@@ -110,7 +111,7 @@ ComputeShader "PostProcess/BloomCompute" {
       float v1 = base.y + o1.y;
       float v2 = base.y + o2.y;
 
-      vec3 color = textureLod(renderer_BlitTexture, vec2(u0, v0), 0.0).rgb * (w0.x * w0.y);
+      mediump vec3 color = textureLod(renderer_BlitTexture, vec2(u0, v0), 0.0).rgb * (w0.x * w0.y);
       color += textureLod(renderer_BlitTexture, vec2(u1, v0), 0.0).rgb * (w1 * w0.y);
       color += textureLod(renderer_BlitTexture, vec2(u2, v0), 0.0).rgb * (w2.x * w0.y);
 
@@ -149,7 +150,7 @@ ComputeShader "PostProcess/BloomCompute" {
       return 0.16666667 + x * (-0.5 + x * (0.5 - x * 0.16666667));
     }
 
-    vec3 sampleLowMipBicubic(vec2 coord, vec4 texSize) {
+    mediump vec3 sampleLowMipBicubic(vec2 coord, vec4 texSize) {
       vec2 xy = coord * texSize.zw + 0.5;
       vec2 ic = floor(xy);
       vec2 fc = fract(xy);
@@ -164,10 +165,10 @@ ComputeShader "PostProcess/BloomCompute" {
       vec2 o0 = -1.0 + mr / w0;
       vec2 o1 = 1.0 + l / w1;
 
-      vec3 c00 = textureLod(renderer_BlitTexture, (ic + vec2(o0.x, o0.y) - 0.5) * texSize.xy, 0.0).rgb;
-      vec3 c10 = textureLod(renderer_BlitTexture, (ic + vec2(o1.x, o0.y) - 0.5) * texSize.xy, 0.0).rgb;
-      vec3 c01 = textureLod(renderer_BlitTexture, (ic + vec2(o0.x, o1.y) - 0.5) * texSize.xy, 0.0).rgb;
-      vec3 c11 = textureLod(renderer_BlitTexture, (ic + vec2(o1.x, o1.y) - 0.5) * texSize.xy, 0.0).rgb;
+      mediump vec3 c00 = textureLod(renderer_BlitTexture, (ic + vec2(o0.x, o0.y) - 0.5) * texSize.xy, 0.0).rgb;
+      mediump vec3 c10 = textureLod(renderer_BlitTexture, (ic + vec2(o1.x, o0.y) - 0.5) * texSize.xy, 0.0).rgb;
+      mediump vec3 c01 = textureLod(renderer_BlitTexture, (ic + vec2(o0.x, o1.y) - 0.5) * texSize.xy, 0.0).rgb;
+      mediump vec3 c11 = textureLod(renderer_BlitTexture, (ic + vec2(o1.x, o1.y) - 0.5) * texSize.xy, 0.0).rgb;
 
       return w0.y * (w0.x * c00 + w1.x * c10) + w1.y * (w0.x * c01 + w1.x * c11);
     }
@@ -183,17 +184,17 @@ ComputeShader "PostProcess/BloomCompute" {
       vec2 uv = (vec2(gid) + 0.5) * renderer_DstTexelSize.xy;
 
       #ifdef BLOOM_HQ
-        vec3 lowMip = sampleLowMipBicubic(uv, renderer_SrcTexelSize);
+        mediump vec3 lowMip = sampleLowMipBicubic(uv, renderer_SrcTexelSize);
       #else
         vec2 halfTexel = renderer_SrcTexelSize.xy * 0.5;
-        vec3 lowMip = textureLod(renderer_BlitTexture, uv + vec2(-halfTexel.x, -halfTexel.y), 0.0).rgb * 0.25;
+        mediump vec3 lowMip = textureLod(renderer_BlitTexture, uv + vec2(-halfTexel.x, -halfTexel.y), 0.0).rgb * 0.25;
         lowMip += textureLod(renderer_BlitTexture, uv + vec2( halfTexel.x, -halfTexel.y), 0.0).rgb * 0.25;
         lowMip += textureLod(renderer_BlitTexture, uv + vec2(-halfTexel.x,  halfTexel.y), 0.0).rgb * 0.25;
         lowMip += textureLod(renderer_BlitTexture, uv + vec2( halfTexel.x,  halfTexel.y), 0.0).rgb * 0.25;
       #endif
 
-      vec3 highMip = textureLod(renderer_BloomHighMip, uv, 0.0).rgb;
-      vec3 color = mix(highMip, lowMip, material_BloomParams.z);
+      mediump vec3 highMip = textureLod(renderer_BloomHighMip, uv, 0.0).rgb;
+      mediump vec3 color = mix(highMip, lowMip, material_BloomParams.z);
 
       imageStore(renderer_BloomOutput, ivec2(gid), vec4(color, 0.0));
     }

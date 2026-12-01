@@ -512,7 +512,7 @@ export class ShaderPass extends ShaderPart {
       }
     }
     if (!wgslVS || !wgslFS) {
-      if (canUseBaked && baked) return this._createBakedProgram(engine, baked);
+      if (canUseBaked && baked) return this._createBakedProgram(engine, baked, !!device.supportsShaderF16);
       throw new Error(`WebGPU shader pass '${this.name}' is missing WGSL instructions; recompile from ShaderLab.`);
     }
 
@@ -538,17 +538,13 @@ export class ShaderPass extends ShaderPart {
     const fragmentWGSL = ShaderMacroProcessor.evaluate(wgslFS, macroMap);
 
     const enableF16 = !!device.supportsShaderF16;
-    if (
-      canUseBaked &&
-      baked &&
-      !(enableF16 && (baked.vertex.includes("gs_f16") || baked.fragment.includes("gs_f16")))
-    ) {
+    if (canUseBaked && baked) {
       const [defaultV, defaultF] = (this._defaultWebGPUStages ??= [
         evaluateDefaultStage(wgslVS),
         evaluateDefaultStage(wgslFS)
       ]);
       if (defaultV.source === vertexWGSL && defaultF.source === fragmentWGSL) {
-        return this._createBakedProgram(engine, baked);
+        return this._createBakedProgram(engine, baked, enableF16);
       }
     }
 
@@ -633,10 +629,10 @@ export class ShaderPass extends ShaderPart {
     return program;
   }
 
-  private _createBakedProgram(engine: Engine, baked: IWebGPUShaderProgram): ShaderProgram {
+  private _createBakedProgram(engine: Engine, baked: IWebGPUShaderProgram, enableF16 = false): ShaderProgram {
     return new ShaderProgram(engine, {
-      vertexSource: baked.vertex,
-      fragmentSource: baked.fragment,
+      vertexSource: enableF16 ? enableBakedF16(baked.vertex) : baked.vertex,
+      fragmentSource: enableF16 ? enableBakedF16(baked.fragment) : baked.fragment,
       vertexEntryPoint: baked.vertexEntryPoint,
       fragmentEntryPoint: baked.fragmentEntryPoint,
       reflection: baked.reflection
@@ -833,4 +829,11 @@ export class ShaderPass extends ShaderPart {
       looseUniforms
     };
   }
+}
+
+function enableBakedF16(wgsl: string): string {
+  const marker = "alias gs_f16 = f32;\n";
+  const idx = wgsl.indexOf(marker);
+  if (idx < 0) return wgsl;
+  return `enable f16;\n${wgsl.slice(0, idx)}alias gs_f16 = f16;\n${wgsl.slice(idx + marker.length)}`;
 }

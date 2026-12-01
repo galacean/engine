@@ -33,7 +33,7 @@
                 float x = directionWS.x;
                 float y = directionWS.y;
                 float z = directionWS.z;
-                vec3 radiance = scene_FogSkySH[0] * 0.282095;
+                mediump vec3 radiance = scene_FogSkySH[0] * 0.282095;
                 radiance += scene_FogSkySH[1] * (-0.488603 * y);
                 radiance += scene_FogSkySH[2] * (0.488603 * z);
                 radiance += scene_FogSkySH[3] * (-0.488603 * x);
@@ -78,12 +78,12 @@
     }
 
     vec4 fog(vec4 color, vec3 positionVS){
-        float fogIntensity = getSceneFogVisibility(positionVS);
+        mediump float fogIntensity = getSceneFogVisibility(positionVS);
 
         #ifdef SCENE_FOG_DIRECTIONAL_SKY
-            vec3 fogRadiance = getFogSkyRadiance(positionVS);
+            mediump vec3 fogRadiance = getFogSkyRadiance(positionVS);
         #else
-            vec3 fogRadiance = scene_FogColor.rgb;
+            mediump vec3 fogRadiance = scene_FogColor.rgb;
         #endif
         color.rgb = mix(fogRadiance, color.rgb, fogIntensity);
 

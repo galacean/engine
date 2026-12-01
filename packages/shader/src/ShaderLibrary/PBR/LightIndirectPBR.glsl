@@ -53,7 +53,7 @@
 
 // sh need be pre-scaled in CPU.
 vec3 getLightProbeIrradiance(vec3 sh[9], vec3 normal){
-      vec3 result = sh[0] +
+      mediump vec3 result = sh[0] +
 
             sh[1] * (normal.y) +
             sh[2] * (normal.z) +
@@ -99,12 +99,12 @@ vec4 sampleProbeVolumeTexture(
 #endif
 
 vec3 evaluateProbeL1(vec4 shR, vec4 shG, vec4 shB, vec3 normalWS){
-    vec3 l0 = max(vec3(shR.x, shG.x, shB.x), vec3(0.0));
-    vec3 l1Y = vec3(shR.y, shG.y, shB.y);
-    vec3 l1Z = vec3(shR.z, shG.z, shB.z);
-    vec3 l1X = vec3(shR.w, shG.w, shB.w);
-    vec3 l1Length = sqrt(l1X * l1X + l1Y * l1Y + l1Z * l1Z);
-    vec3 l1Scale = min(vec3(1.0), l0 / max(l1Length, vec3(1e-4)));
+    mediump vec3 l0 = max(vec3(shR.x, shG.x, shB.x), vec3(0.0));
+    mediump vec3 l1Y = vec3(shR.y, shG.y, shB.y);
+    mediump vec3 l1Z = vec3(shR.z, shG.z, shB.z);
+    mediump vec3 l1X = vec3(shR.w, shG.w, shB.w);
+    mediump vec3 l1Length = sqrt(l1X * l1X + l1Y * l1Y + l1Z * l1Z);
+    mediump vec3 l1Scale = min(vec3(1.0), l0 / max(l1Length, vec3(1e-4)));
     return max(l0 + l1Y * l1Scale * normalWS.y + l1Z * l1Scale * normalWS.z + l1X * l1Scale * normalWS.x, vec3(0.0));
 }
 
@@ -219,11 +219,11 @@ bool sampleProbeVolume(vec3 positionWS, vec3 normalWS, vec3 viewDirWS, out vec3 
 
 void evaluateDiffuseIBL(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, inout vec3 diffuseColor){
     #ifdef SCENE_USE_PROBE_VOLUME
-        vec3 irradiance = getGlobalDiffuseIrradiance(surfaceData.normal);
+        mediump vec3 irradiance = getGlobalDiffuseIrradiance(surfaceData.normal);
     #elif defined(SCENE_USE_SH)
-        vec3 irradiance = getGlobalDiffuseIrradiance(surfaceData.normal);
+        mediump vec3 irradiance = getGlobalDiffuseIrradiance(surfaceData.normal);
     #else
-        vec3 irradiance = scene_EnvMapLight.diffuse * PI;
+        mediump vec3 irradiance = scene_EnvMapLight.diffuse * PI;
     #endif
     irradiance *= scene_EnvMapLight.diffuseIntensity;
 
@@ -249,10 +249,10 @@ void evaluateDiffuseIBL(Varyings varyings, SurfaceData surfaceData, BSDFData bsd
 }
 
 float evaluateClearCoatIBL(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, inout vec3 specularColor){
-    float radianceAttenuation = 1.0;
+    mediump float radianceAttenuation = 1.0;
 
     #ifdef MATERIAL_ENABLE_CLEAR_COAT
-        vec3 clearCoatRadiance = getLightProbeRadiance(surfaceData, surfaceData.clearCoatNormal, bsdfData.clearCoatRoughness);
+        mediump vec3 clearCoatRadiance = getLightProbeRadiance(surfaceData, surfaceData.clearCoatNormal, bsdfData.clearCoatRoughness);
         #ifdef CAMERA_ENABLE_SSR
             float ssrFragEyeDepth = remapDepthBufferEyeDepth(gl_FragCoord.z);
             #if (defined(CAMERA_SSR_BILATERAL_SAMPLE) || defined(CAMERA_SSR_VERIFY_RECEIVER_DEPTH)) && defined(HAS_DERIVATIVES)
@@ -279,7 +279,7 @@ float evaluateClearCoatIBL(Varyings varyings, SurfaceData surfaceData, BSDFData 
 }
 
 void evaluateSpecularIBL(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, float radianceAttenuation, inout vec3 outSpecularColor){
-    vec3 radiance = getLightProbeRadiance(surfaceData, surfaceData.normal, bsdfData.roughness);
+    mediump vec3 radiance = getLightProbeRadiance(surfaceData, surfaceData.normal, bsdfData.roughness);
     #ifdef CAMERA_ENABLE_SSR
         float ssrFragEyeDepth = remapDepthBufferEyeDepth(gl_FragCoord.z);
         #if (defined(CAMERA_SSR_BILATERAL_SAMPLE) || defined(CAMERA_SSR_VERIFY_RECEIVER_DEPTH)) && defined(HAS_DERIVATIVES)

@@ -25,11 +25,11 @@ vec3 getLightProbeRadiance(SurfaceData surfaceData, vec3 normal, float roughness
 
         float specularMIPLevel = getSpecularMIPLevel(roughness, int(scene_EnvMapLight.mipMapLevel) );
 
-        vec4 envMapColor = textureLod( scene_EnvSpecularSampler, reflectVec, specularMIPLevel );
+        mediump vec4 envMapColor = textureLod( scene_EnvSpecularSampler, reflectVec, specularMIPLevel );
 
         #ifdef SCENE_USE_SPECULAR_ENV_BLEND
             float specularMIPLevel2 = getSpecularMIPLevel(roughness, int(scene_EnvMapLight.mipMapLevel2));
-            vec4 envMapColor2 = textureCubeLodEXT(scene_EnvSpecularSampler2, reflectVec, specularMIPLevel2);
+            mediump vec4 envMapColor2 = textureCubeLodEXT(scene_EnvSpecularSampler2, reflectVec, specularMIPLevel2);
             envMapColor = mix(envMapColor, envMapColor2, scene_EnvMapLight.specularTextureBlend);
         #endif
         return envMapColor.rgb * scene_EnvMapLight.specularIntensity;
@@ -38,7 +38,7 @@ vec3 getLightProbeRadiance(SurfaceData surfaceData, vec3 normal, float roughness
 }
 
 float evaluateSpecularOcclusion(float dotNV, float diffuseAO, float roughness){
-    float specularAOFactor = 1.0;
+    mediump float specularAOFactor = 1.0;
         #if (defined(MATERIAL_HAS_OCCLUSION_TEXTURE) || defined(SCENE_ENABLE_AMBIENT_OCCLUSION)) && defined(SCENE_USE_SPECULAR_ENV)
             specularAOFactor = saturate( pow(dotNV + diffuseAO, exp2( - 16.0 * roughness - 1.0 ) ) - 1.0 + diffuseAO );
         #endif

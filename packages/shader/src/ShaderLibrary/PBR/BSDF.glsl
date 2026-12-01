@@ -123,7 +123,7 @@ vec3 F_Schlick(vec3 f0, float f90, float dotLH ) {
 
 	// Optimized variant (presented by Epic at SIGGRAPH '13)
 	// https://cdn2.unrealengine.com/Resources/files/2013SiggraphPresentationsNotes-26915738.pdf
-	float fresnel = exp2( ( -5.55473 * dotLH - 6.98316 ) * dotLH );
+	mediump float fresnel = exp2( ( -5.55473 * dotLH - 6.98316 ) * dotLH );
 
 	return (f90 - f0 ) * fresnel + f0;
 
@@ -363,10 +363,10 @@ vec3 BRDF_Diffuse_Lambert(vec3 diffuseColor) {
 
 // Returns raw DFG approximation coefficients (split-sum LUT approximation)
 vec2 envDFGApprox(float roughness, float dotNV) {
-    const vec4 c0 = vec4( - 1, - 0.0275, - 0.572, 0.022 );
-    const vec4 c1 = vec4( 1, 0.0425, 1.04, - 0.04 );
-    vec4 r = roughness * c0 + c1;
-    float a004 = min( r.x * r.x, exp2( - 9.28 * dotNV ) ) * r.x + r.y;
+    const mediump vec4 c0 = vec4( - 1, - 0.0275, - 0.572, 0.022 );
+    const mediump vec4 c1 = vec4( 1, 0.0425, 1.04, - 0.04 );
+    mediump vec4 r = roughness * c0 + c1;
+    mediump float a004 = min( r.x * r.x, exp2( - 9.28 * dotNV ) ) * r.x + r.y;
     return vec2( -1.04, 1.04 ) * a004 + r.zw;
 }
 
@@ -427,13 +427,13 @@ vec3 envBRDFApprox(vec3 f0, float f90, float roughness, float dotNV ) {
 #endif
 
 void initBSDFData(SurfaceData surfaceData, out BSDFData bsdfData){
-    vec3 albedoColor = surfaceData.albedoColor;
-    float metallic = surfaceData.metallic;
-    float roughness = surfaceData.roughness;
+    mediump vec3 albedoColor = surfaceData.albedoColor;
+    mediump float metallic = surfaceData.metallic;
+    mediump float roughness = surfaceData.roughness;
 
-    vec3 dielectricBaseF0 = vec3(pow2( (surfaceData.IOR - 1.0) / (surfaceData.IOR  + 1.0) ));
-    vec3 dielectricF0 = min(dielectricBaseF0 * surfaceData.specularColor , vec3(1.0)) * surfaceData.specularIntensity;
-    float dielectricF90 = surfaceData.specularIntensity;  
+    mediump vec3 dielectricBaseF0 = vec3(pow2( (surfaceData.IOR - 1.0) / (surfaceData.IOR  + 1.0) ));
+    mediump vec3 dielectricF0 = min(dielectricBaseF0 * surfaceData.specularColor , vec3(1.0)) * surfaceData.specularIntensity;
+    mediump float dielectricF90 = surfaceData.specularIntensity;  
 
     bsdfData.specularF0 = mix(dielectricF0, albedoColor, metallic);
     bsdfData.specularF90 = mix(dielectricF90, 1.0, metallic);
@@ -457,14 +457,14 @@ void initBSDFData(SurfaceData surfaceData, out BSDFData bsdfData){
     // Environment BRDF and multi-scattering energy compensation
     // Ref: Kulla & Conty 2017, "Revisiting Physically Based Shading at Imageworks"
     // Ref: Lagarde & Golubev 2018, simplified multiplier approach
-    vec2 dfg = envDFGApprox(bsdfData.roughness, surfaceData.dotNV);
+    mediump vec2 dfg = envDFGApprox(bsdfData.roughness, surfaceData.dotNV);
     bsdfData.envSpecularDFG = bsdfData.resolvedSpecularF0 * dfg.x + bsdfData.specularF90 * dfg.y;
     bsdfData.energyCompensation = 1.0 + bsdfData.resolvedSpecularF0 * (1.0 / max(dfg.x + dfg.y, EPSILON) - 1.0);
 
     bsdfData.diffuseAO = surfaceData.ambientOcclusion;
 
     #ifdef SCENE_ENABLE_AMBIENT_OCCLUSION
-        float ambientAO = evaluateAmbientOcclusion(cameraTextureUV(surfaceData.positionCS));
+        mediump float ambientAO = evaluateAmbientOcclusion(cameraTextureUV(surfaceData.positionCS));
         bsdfData.diffuseAO = min(bsdfData.diffuseAO, ambientAO);
     #endif
 

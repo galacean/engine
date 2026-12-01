@@ -129,10 +129,10 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
     vec2 uv = v.uv;
 
     // common
-    vec4 baseColor = material_BaseColor;
-    float metallic = material_Metal;
-    float roughness = material_Roughness;
-    vec3 emissiveRadiance = material_EmissiveColor;
+    mediump vec4 baseColor = material_BaseColor;
+    mediump float metallic = material_Metal;
+    mediump float roughness = material_Roughness;
+    mediump vec3 emissiveRadiance = material_EmissiveColor;
 
     #ifdef MATERIAL_HAS_BASETEXTURE
         baseColor *= texture2D(material_BaseTexture, uv);
@@ -150,7 +150,7 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
     #endif
 
     #ifdef MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE
-        vec4 metalRoughMapColor = texture2D( material_RoughnessMetallicTexture, uv );
+        mediump vec4 metalRoughMapColor = texture2D( material_RoughnessMetallicTexture, uv );
         roughness *= metalRoughMapColor.g;
         metallic *= metalRoughMapColor.b;
     #endif
@@ -282,7 +282,7 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
     #endif
 
     #ifdef MATERIAL_ENABLE_SHEEN
-        vec3 sheenColor = material_SheenColor;
+        mediump vec3 sheenColor = material_SheenColor;
         #ifdef MATERIAL_HAS_SHEEN_TEXTURE
             sheenColor *= texture2D(material_SheenTexture, uv).rgb;
         #endif

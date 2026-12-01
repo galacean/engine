@@ -108,7 +108,7 @@ void PBRFragment(Varyings varyings) {
   vec3 totalSpecularColor = vec3(0, 0, 0);
 
   // Get shadow attenuation
-  float shadowAttenuation = 1.0;
+  mediump float shadowAttenuation = 1.0;
   #if defined(SCENE_DIRECT_LIGHT_COUNT) && defined(NEED_CALCULATE_SHADOWS)
     #if SCENE_SHADOW_CASCADED_COUNT == 1
       vec3 shadowCoord = varyings.shadowCoord;
