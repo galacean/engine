@@ -22,7 +22,13 @@ self.onmessage = async ({ data: mode }: MessageEvent<PhysXRuntimeMode>) => {
     body.destroy();
     scene.destroy();
     physics.destroy();
-    self.postMessage({ before, after, y: position.y });
+
+    await physics.initialize();
+    const nextScene = physics.createPhysicsScene();
+    const afterRestart = nextScene.getColliderLayerCollision(0, 31);
+    nextScene.destroy();
+    physics.destroy();
+    self.postMessage({ before, after, afterRestart, y: position.y });
   } catch (error) {
     self.postMessage({ error: String(error) });
   }

@@ -93,12 +93,7 @@ export abstract class PhysXShape implements IPhysicsShape {
     id: number,
     axis?: Quaternion | null
   ): void {
-    const shape = physXPhysics._pxPhysics.createShape(
-      this._pxGeometry,
-      material._pxMaterial,
-      true,
-      physXPhysics._shapeFlags
-    );
+    const shape = physXPhysics._pxPhysics.createExclusiveShape(this._pxGeometry, material._pxMaterial);
     this._physX = physXPhysics._physX;
     this._id = id;
     this._pxShape = shape;

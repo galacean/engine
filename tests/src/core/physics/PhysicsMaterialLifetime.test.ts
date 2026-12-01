@@ -76,7 +76,7 @@ describe("PhysicsMaterial lifetime", () => {
     }
   });
 
-  it("creates a new native default after the previous backend is destroyed", async () => {
+  it.each(["new backend", "same backend"])("recreates the default material after restart with the %s", async (mode) => {
     const firstPhysics = createPhysics();
     const createFirst = vi.spyOn(firstPhysics, "createPhysicsMaterial");
     const first = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: firstPhysics });
@@ -84,7 +84,8 @@ describe("PhysicsMaterial lifetime", () => {
     first.destroy();
     firstPhysics.destroy();
 
-    const secondPhysics = createPhysics();
+    const secondPhysics = mode === "same backend" ? firstPhysics : createPhysics();
+    createFirst.mockClear();
     const createSecond = vi.spyOn(secondPhysics, "createPhysicsMaterial");
     let second: Engine;
     try {

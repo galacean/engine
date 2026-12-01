@@ -126,12 +126,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     indices: Uint8Array | Uint16Array | Uint32Array | null,
     variant: number
   ): any | null {
-    const {
-      _physX: physX,
-      _pxPhysics: physics,
-      _pxCooking: cooking,
-      _pxCookingParams: cookingParams
-    } = this._physXPhysics;
+    const { _physX: physX, _pxPhysics: physics, _pxCooking: cooking } = this._physXPhysics;
 
     const verticesPtr = this._allocatePositions(positions);
     if (!verticesPtr) return null;
@@ -145,8 +140,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
       const isU32 = indices instanceof Uint32Array;
       indicesPtr = this._allocateIndices(indices!, isU32);
       if (indicesPtr) {
-        physX.setCookingMeshPreprocessParams(cookingParams, variant);
-        cooking.setParams(cookingParams);
+        cooking.setMeshPreprocessFlags(variant);
         pxMesh = cooking.createTriMesh(verticesPtr, positions.length, indicesPtr, indices!.length / 3, !isU32, physics);
         !pxMesh && console.error("PhysXMeshShape: Failed to create triangle mesh. The input geometry may be invalid.");
       }

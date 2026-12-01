@@ -7,7 +7,6 @@ import {
 } from "@galacean/engine-design";
 import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
 import { Logger } from "../base";
-import { BasicResources } from "../BasicResources";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
@@ -482,7 +481,7 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    return this._material?._nativeMaterial ?? BasicResources.physicsDefaultMaterial;
+    return this._material?._nativeMaterial ?? Engine._nativePhysics._defaultMaterial!;
   }
 
   protected _getGeometryScale(lossyScale: Vector3, worldMatrix: Matrix): Vector3 {
