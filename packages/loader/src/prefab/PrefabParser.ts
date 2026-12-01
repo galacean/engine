@@ -1,4 +1,5 @@
 import { Engine, Entity } from "@galacean/engine-core";
+import type { GLTFResource } from "../gltf/GLTFResource";
 import type { HierarchyFile } from "../schema/HierarchySchema";
 import type { PrefabFile } from "../schema/PrefabSchema";
 import { HierarchyParser } from "../resource-deserialize/resources/parser/HierarchyParser";
@@ -28,8 +29,14 @@ export class PrefabParser extends HierarchyParser<PrefabResource, ParserContext>
   }
 
   protected override _onEntityCreated(entity: Entity): void {
-    // @ts-ignore
-    entity._markAsTemplate(this.context.resource);
+    entity._markAsTemplate(this.prefabResource);
+  }
+
+  protected override _instantiateNestedResource(resource: PrefabResource | GLTFResource): Entity {
+    const owner = this.prefabResource;
+    owner._addDependenceAsset(resource);
+    const root = resource instanceof PrefabResource ? resource._root : resource._defaultSceneRoot;
+    return root._clone(owner);
   }
 
   protected override _getRootIndices(): number[] {

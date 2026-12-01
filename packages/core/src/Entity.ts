@@ -20,9 +20,6 @@ import { DisorderedArray } from "./utils/DisorderedArray";
  * Entity, be used as components container.
  */
 export class Entity extends EngineObject {
-  /** @internal */
-  static _tempComponentConstructors: ComponentConstructor[] = [];
-
   private static _isTransformType(type: ComponentConstructor): boolean {
     return type === Transform || type.prototype instanceof Transform;
   }
@@ -127,13 +124,17 @@ export class Entity extends EngineObject {
   _isActive: boolean = true;
   /** @internal */
   _siblingIndex: number = -1;
-  /** @internal */
-  _isTemplate: boolean = false;
+  /**
+   * The resource that owns this node when it is part of a template.
+   * @internal
+   */
+  _templateOwner: ReferResource | null = null;
   /** @internal */
   _updateFlagManager: UpdateFlagManager = new UpdateFlagManager();
 
   private _transform: Transform;
-  private _templateResource: ReferResource;
+  // Source asset retained by live clones of this node
+  private _templateResource: ReferResource | null = null;
   private _parent: Entity | null = null;
   private _activeChangedComponents: Component[] | null | undefined;
   private _modifyFlagManager: UpdateFlagManager;
@@ -459,10 +460,7 @@ export class Entity extends EngineObject {
    * @returns A detached clone that must be added to a parent Entity or Scene to update and render
    */
   clone(): Entity {
-    const cloneMap = new Map<object, object>();
-    const cloneEntity = this._createCloneEntity(cloneMap);
-    this._parseCloneEntity(this, cloneEntity, cloneMap);
-    return cloneEntity;
+    return this._clone();
   }
 
   /**
@@ -476,36 +474,59 @@ export class Entity extends EngineObject {
   /**
    * @internal
    */
-  _markAsTemplate(templateResource: ReferResource): void {
-    this._isTemplate = true;
-    this._templateResource = templateResource;
+  _markAsTemplate(owner: ReferResource, source: ReferResource | null = owner): void {
+    this._templateOwner = owner;
+    this._templateResource = source;
   }
 
-  private _createCloneEntity(cloneMap: Map<object, object>): Entity {
-    const componentConstructors = Entity._tempComponentConstructors;
-    const components = this._components;
-    componentConstructors.length = components.length;
-    for (let i = 0, n = components.length; i < n; i++) {
-      componentConstructors[i] = components[i].constructor as ComponentConstructor;
+  /**
+   * @internal
+   * Set the template owner before constructing components. Descendants keep their original instance source.
+   */
+  _clone(templateOwner?: ReferResource): Entity {
+    const cloneMap = new Map<object, object>();
+    const cloneEntity = this._createCloneEntity(cloneMap, templateOwner, templateOwner ?? this._templateResource);
+    this._parseCloneEntity(this, cloneEntity, cloneMap);
+    return cloneEntity;
+  }
+
+  private _createCloneEntity(
+    cloneMap: Map<object, object>,
+    templateOwner?: ReferResource,
+    sourceResource = this._templateResource
+  ): Entity {
+    const transformType = this._transform.constructor as ComponentConstructor;
+    // Construct a custom Transform after marking a template, just like its other components
+    const cloneEntity = new Entity(this.engine, this.name, templateOwner ? Transform : transformType);
+    if (templateOwner) {
+      cloneEntity._markAsTemplate(templateOwner, sourceResource);
+      if (transformType !== Transform) {
+        cloneEntity.addComponent(transformType);
+      }
     }
-    const cloneEntity = new Entity(this.engine, this.name, ...componentConstructors);
-    componentConstructors.length = 0;
+
+    const components = this._components;
+    const componentCount = components.length;
+    for (let i = 1; i < componentCount; i++) {
+      cloneEntity.addComponent(components[i].constructor as ComponentConstructor);
+    }
+
+    if (!templateOwner) {
+      cloneEntity._templateResource = sourceResource;
+      sourceResource?._addReferCount(1);
+    }
+
     cloneMap.set(this, cloneEntity);
     const targetComponents = cloneEntity._components;
-    for (let i = 0, n = components.length; i < n; i++) {
+    for (let i = 0; i < componentCount; i++) {
       cloneMap.set(components[i], targetComponents[i]);
-    }
-    const templateResource = this._templateResource;
-    if (templateResource) {
-      cloneEntity._templateResource = templateResource;
-      templateResource._addReferCount(1);
     }
 
     cloneEntity.layer = this.layer;
     cloneEntity._isActive = this._isActive;
     const srcChildren = this._children;
     for (let i = 0, n = srcChildren.length; i < n; i++) {
-      cloneEntity.addChild(srcChildren[i]._createCloneEntity(cloneMap));
+      cloneEntity.addChild(srcChildren[i]._createCloneEntity(cloneMap, templateOwner));
     }
     return cloneEntity;
   }
@@ -526,16 +547,17 @@ export class Entity extends EngineObject {
   protected override _onDestroy(): void {
     super._onDestroy();
 
-    if (this._templateResource) {
-      this._isTemplate || this._templateResource._addReferCount(-1);
-      this._templateResource = null!;
+    if (!this._templateOwner) {
+      this._templateResource?._addReferCount(-1);
     }
+    this._templateResource = null;
 
     const components = this._components;
     for (let i = components.length - 1; i >= 0; i--) {
       components[i].destroy();
     }
     this._components.length = 0;
+    this._templateOwner = null;
 
     const children = this._children;
     while (children.length > 0) {
