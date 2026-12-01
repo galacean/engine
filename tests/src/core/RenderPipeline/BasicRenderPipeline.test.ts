@@ -725,4 +725,51 @@ describe("BasicRenderPipeline", () => {
       depthReadShader.destroy(true);
     }
   });
+
+  it("resets stale cloned depth/normal texture bindings on render while preserving user shaderData", () => {
+    const whiteTex = (engine as any)._basicResources.whiteTexture2D;
+    const fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
+    const depthProp = ShaderProperty.getByName("camera_DepthTexture");
+    const normalsProp = ShaderProperty.getByName("camera_DepthNormalsTexture");
+
+    const box = root.createChild("box");
+    const mr = box.addComponent(MeshRenderer);
+    mr.mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    mr.setMaterial(new PBRMaterial(engine));
+
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    camera.shaderData.setFloat("u_customKeep", 42);
+    engine.update();
+    const sourceDepthTex = camera.shaderData.getTexture(depthProp);
+    const sourceNormalsTex = camera.shaderData.getTexture(normalsProp);
+    expect(sourceDepthTex).not.toBe(whiteTex);
+    expect(sourceNormalsTex).not.toBe(fallbackNormalsTex);
+
+    // Clone while source camera holds active prepass textures, then disable source and GC before cloned camera renders
+    const clonedEntity = camera.entity.clone();
+    root.addChild(clonedEntity);
+    const clonedCamera = clonedEntity.getComponent(Camera)!;
+    clonedCamera.depthTextureMode = DepthTextureMode.None;
+
+    camera.enabled = false;
+    engine.resourceManager.gc();
+    expect(sourceDepthTex.destroyed).toBe(true);
+    expect(sourceNormalsTex.destroyed).toBe(true);
+
+    // First render resets stale/destroyed inherited prepass bindings to safe fallbacks and keeps user properties
+    engine.update();
+    expect(clonedCamera.shaderData.getFloat("u_customKeep")).toBe(42);
+    expect(clonedCamera.shaderData.getTexture(depthProp)).toBe(whiteTex);
+    expect(clonedCamera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
+    expect(clonedCamera.shaderData.getTexture(depthProp).destroyed).toBe(false);
+    expect(clonedCamera.shaderData.getTexture(normalsProp).destroyed).toBe(false);
+
+    // Steady-state disabled frames perform zero additional depth/normal setTexture writes
+    const setTexSpy = vi.spyOn(clonedCamera.shaderData, "setTexture");
+    engine.update();
+    const depthWrites = setTexSpy.mock.calls.filter(([prop]) => prop === depthProp || prop === normalsProp);
+    expect(depthWrites.length).toBe(0);
+
+    clonedEntity.destroy();
+  });
 });

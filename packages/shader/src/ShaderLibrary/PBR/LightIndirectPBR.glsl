@@ -68,7 +68,12 @@ void evaluateSpecularIBL(Varyings varyings, SurfaceData surfaceData, BSDFData bs
         radiance = evaluateScreenSpaceReflection(surfaceData.positionCS, radiance);
     #endif
 
-    float specularAO = evaluateSpecularOcclusion(surfaceData.dotNV, bsdfData.diffuseAO, bsdfData.roughness);
+    // Apply specular AO for SSR base specular even without an env map, without altering ClearCoat/Sheen when opted out.
+    #if (defined(MATERIAL_HAS_OCCLUSION_TEXTURE) || defined(SCENE_ENABLE_AMBIENT_OCCLUSION)) && defined(SCENE_ENABLE_SSR) && !defined(SCENE_USE_SPECULAR_ENV)
+        float specularAO = computeSpecularOcclusion(surfaceData.dotNV, bsdfData.diffuseAO, bsdfData.roughness);
+    #else
+        float specularAO = evaluateSpecularOcclusion(surfaceData.dotNV, bsdfData.diffuseAO, bsdfData.roughness);
+    #endif
     outSpecularColor += specularAO * radianceAttenuation * radiance * envBRDFApprox(bsdfData.resolvedSpecularF0, bsdfData.specularF90 , bsdfData.roughness, surfaceData.dotNV) * bsdfData.energyCompensation;
 }
 

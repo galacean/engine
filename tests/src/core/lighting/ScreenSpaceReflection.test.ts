@@ -1342,11 +1342,31 @@ describe("ScreenSpaceReflection", () => {
     // 1. Packed RG8/OCT8 + Depth24 fallback without RGBA16F
     const depthMock = mockDepthOnly(engine);
     const packedMock = mockPackedFormats(engine);
-    stepFrames(engine, 3);
     const ssrPass = getSSRPass(cam);
+    const packedDepthMacro = ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8");
+    const packedNormalMacro = ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8");
+    const hiZTracePassIndex = getSSRPassIndex(ssrPass, "HiZTrace");
+    const copyPassIndex = getSSRPassIndex(ssrPass, "CopyTexture");
+    let packedMacroDuringTrace: boolean | null = null;
+    let packedMacroDuringCopy: boolean | null = null;
+    const origBlit = Blitter.blitTexture.bind(Blitter);
+    const blitSpy = vi.spyOn(Blitter, "blitTexture").mockImplementation((...args: any[]) => {
+      if (args[5] === ssrPass._material) {
+        const isPacked = ssrPass._material.shaderData._macroCollection.isEnable(packedDepthMacro);
+        if (args[6] === hiZTracePassIndex) packedMacroDuringTrace = isPacked;
+        if (args[6] === copyPassIndex) packedMacroDuringCopy = isPacked;
+      }
+      return origBlit(...args);
+    });
+    stepFrames(engine, 3);
+    blitSpy.mockRestore();
     expect(ssrPass._caps.usesPackedDepthRG8).toBe(true);
-    expect(ssrPass._caps.usesPackedNormalOct8).toBe(true);
+    expect(ssrPass._caps.normalRoughnessFormat).toBe(TextureFormat.R8G8B8A8_UNorm);
+    expect(cam.shaderData._macroCollection.isEnable(packedNormalMacro)).toBe(true);
     expect(ssrPass._caps.ssrColorFormat).toBe(TextureFormat.R8G8B8A8_UNorm);
+    expect(packedMacroDuringTrace).toBe(true);
+    expect(packedMacroDuringCopy).toBe(false);
+    expect(ssrPass._material.shaderData._macroCollection.isEnable(packedDepthMacro)).toBe(false);
     expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(60);
     packedMock.mockRestore();
     depthMock.mockRestore();
@@ -1456,7 +1476,7 @@ describe("ScreenSpaceReflection", () => {
       ssr.quality = q;
       stepFrames(engine, 3);
       const matMacros = pass._material.shaderData._macroCollection;
-      expect(matMacros.isEnable(ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8"))).toBe(pass._caps.usesPackedDepthRG8);
+      expect(matMacros.isEnable(ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8"))).toBe(false);
       assertUnboundAtFrameEnd(cam);
     }
     expect(pbrCompileSpy).not.toHaveBeenCalled();
@@ -1741,5 +1761,175 @@ describe("ScreenSpaceReflection", () => {
     readTex.destroy(true);
     oddRT.destroy(true);
     oddTex.destroy(true);
+  });
+
+  it("preserves opted-out Sheen specular, supports direct HDR RT, releases on zero-viewport opt-out, and avoids Blitter splice GC", async () => {
+    const { engine, scene, gl } = await createTestEngine(160, 160);
+    createdEngines.push(engine);
+
+    const root = scene.createRootEntity("root");
+    const camEnt = root.createChild("cam");
+    const cam = camEnt.addComponent(Camera);
+    cam.entity.transform.setPosition(0, 0, 3);
+    cam.entity.transform.lookAt(new Vector3(0, 0, 0));
+    cam.farClipPlane = 50;
+
+    // 1. F04: Scene SSR toggle must not crush Sheen specular on opted-out camera when no specular env map is bound
+    const { rt: sheenRT, tex: sheenTex } = createReadbackRT(engine, 64, 64);
+    cam.renderTarget = sheenRT;
+    cam.enableScreenSpaceReflection = false;
+
+    const blackAO = new Texture2D(engine, 1, 1, TextureFormat.R8G8B8A8_UNorm, false, false);
+    blackAO.setPixelBuffer(new Uint8Array([0, 0, 0, 255]));
+    const sheenMat = new PBRMaterial(engine);
+    sheenMat.baseColor = new Color(0, 0, 0, 1);
+    sheenMat.roughness = 1.0;
+    sheenMat.occlusionTexture = blackAO;
+    sheenMat.sheenColor = new Color(1, 1, 1, 1);
+    sheenMat.sheenRoughness = 0.8;
+    const sphereEnt = root.createChild("sheenSphere");
+    const sphereRenderer = sphereEnt.addComponent(MeshRenderer);
+    sphereRenderer.mesh = PrimitiveMesh.createSphere(engine, 1.0, 24);
+    sphereRenderer.setMaterial(sheenMat);
+
+    const ssr = scene.screenSpaceReflection;
+    ssr.enabled = false;
+    engine.update();
+    const sheenOff = sampleRegionRGB(sheenTex, 0, 0, 1, 1).maxR;
+    expect(sheenOff).toBeGreaterThan(20);
+
+    ssr.enabled = true;
+    engine.update();
+    expect(sampleRegionRGB(sheenTex, 0, 0, 1, 1).maxR).toBe(sheenOff);
+
+    ssr.enabled = false;
+    engine.update();
+    expect(sampleRegionRGB(sheenTex, 0, 0, 1, 1).maxR).toBe(sheenOff);
+
+    sphereEnt.destroy();
+    sheenRT.destroy(true);
+    sheenTex.destroy(true);
+    blackAO.destroy(true);
+
+    // 2. F09 + F08: Steady-state High SSR performs 0 `_batchSharedFields.splice` allocations,
+    //    and zero-width viewport opt-out releases persistent SSR RTs immediately.
+    const { rt: ssrRT, tex: ssrTex } = createReadbackRT(engine, 128, 128);
+    cam.renderTarget = ssrRT;
+    cam.entity.transform.setPosition(0, 1.2, 2.8);
+    cam.entity.transform.lookAt(new Vector3(0, 0.2, -1.0));
+    const mirrorMat = new PBRMaterial(engine);
+    mirrorMat.baseColor = new Color(1, 1, 1, 1);
+    mirrorMat.metallic = 1.0;
+    mirrorMat.roughness = 0.02;
+    addPlane(engine, root, "floor", [0, 0, -0.8], 10, 10, mirrorMat);
+    const wallMat = new PBRMaterial(engine);
+    wallMat.roughness = 1.0;
+    wallMat.emissiveColor = new Color(8.0, 0, 0, 1);
+    addBox(engine, root, "hdrWall", [0, 1.6, -1.8], [6.0, 2.0, 0.4], wallMat);
+
+    cam.enableScreenSpaceReflection = true;
+    ssr.enabled = true;
+    ssr.quality = ScreenSpaceReflectionQuality.High;
+    stepFrames(engine, 4);
+    const ssrPass = getSSRPass(cam);
+    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
+
+    const blitterFields = (Blitter as any)._rendererShaderData._batchSharedFields as number[];
+    const spliceSpy = vi.spyOn(blitterFields, "splice");
+    engine.update();
+    expect(spliceSpy).not.toHaveBeenCalled();
+    spliceSpy.mockRestore();
+
+    const traceOutRT = ssrPass._resources.traceOutRT as RenderTarget;
+    expect(traceOutRT.destroyed).toBe(false);
+    cam.viewport = new Vector4(0, 0, 0, 1);
+    cam.enableScreenSpaceReflection = false;
+    expect(traceOutRT.destroyed).toBe(true);
+    expect(ssrPass._state).toBe(SSRState.Disabled);
+    expect(getSSRRetainedBytes(ssrPass)).toBe(0);
+
+    // 3. F06: Direct external RGBA16F renderTarget with enableHDR=false preserves HDR reflection (> 1)
+    if (engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
+      const hdrTex = new Texture2D(engine, 160, 160, TextureFormat.R16G16B16A16_SFloat, false, false);
+      const hdrRT = new RenderTarget(engine, 160, 160, hdrTex, TextureFormat.Depth24, 1);
+      cam.viewport = new Vector4(0, 0, 1, 1);
+      cam.renderTarget = hdrRT;
+      cam.isAlphaOutputRequired = true;
+      cam.enableHDR = false;
+      cam.enableScreenSpaceReflection = true;
+      ssr.quality = ScreenSpaceReflectionQuality.Medium;
+      stepFrames(engine, 3);
+      expect(ssrPass._caps.ssrColorFormat).toBe(TextureFormat.R16G16B16A16_SFloat);
+
+      const pixels = new Float32Array(160 * 160 * 4);
+      hdrTex.getPixelBuffer(0, 0, 160, 160, 0, pixels);
+      let floorMaxR = 0;
+      for (let y = Math.floor(160 * 0.65); y < Math.floor(160 * 0.95); y++) {
+        for (let x = Math.floor(160 * 0.25); x < Math.floor(160 * 0.75); x++) {
+          const r = pixels[(y * 160 + x) * 4];
+          if (r > floorMaxR) floorMaxR = r;
+        }
+      }
+      expect(floorMaxR).toBeGreaterThan(2.0);
+      cam.renderTarget = null;
+      hdrRT.destroy(true);
+      hdrTex.destroy(true);
+    }
+
+    expect(drainGlErrors(gl)).toEqual([]);
+    ssrRT.destroy(true);
+    ssrTex.destroy(true);
+  });
+
+  it("prevents roughness-boundary reflection bleed in High bilateral upsample without double-attenuating uniform fade", async () => {
+    const { engine, scene, gl } = await createTestEngine(160, 160);
+    createdEngines.push(engine);
+
+    const root = scene.createRootEntity("root");
+    const camEnt = root.createChild("cam");
+    const cam = camEnt.addComponent(Camera);
+    cam.entity.transform.setPosition(0, 1.4, 3.0);
+    cam.entity.transform.lookAt(new Vector3(0, 0.2, -1.0));
+    cam.farClipPlane = 50;
+    const { rt, tex } = createReadbackRT(engine, 160, 160);
+    cam.renderTarget = rt;
+
+    const smoothMat = new PBRMaterial(engine);
+    smoothMat.baseColor = new Color(1, 1, 1, 1);
+    smoothMat.metallic = 1.0;
+    smoothMat.roughness = 0.03;
+
+    const roughEdgeMat = new PBRMaterial(engine);
+    roughEdgeMat.baseColor = new Color(1, 1, 1, 1);
+    roughEdgeMat.metallic = 1.0;
+    roughEdgeMat.roughness = 0.499;
+
+    // Coplanar same-normal metal floors meeting at x = 0.03
+    addPlane(engine, root, "leftSmooth", [-2.47, 0, -0.8], 5.0, 10.0, smoothMat);
+    addPlane(engine, root, "rightRoughEdge", [2.53, 0, -0.8], 5.0, 10.0, roughEdgeMat);
+
+    const wallMat = new PBRMaterial(engine);
+    wallMat.roughness = 1.0;
+    wallMat.emissiveColor = new Color(4.0, 0, 0, 1);
+    addBox(engine, root, "redWall", [0, 1.6, -1.8], [8.0, 2.0, 0.4], wallMat);
+
+    const ssr = scene.screenSpaceReflection;
+    ssr.enabled = true;
+    ssr.quality = ScreenSpaceReflectionQuality.High;
+    ssr.maxRoughness = 0.5;
+    stepFrames(engine, 4);
+
+    // Left smooth side reflects brightly while right near-threshold (0.499) surface stays clean right from pixel 82 across the seam
+    expect(sampleRegionRGB(tex, 0.2, 0.65, 0.45, 0.9).maxR).toBeGreaterThan(150);
+    expect(sampleRegionRGB(tex, 0.5125, 0.65, 0.85, 0.9).maxR).toBeLessThanOrEqual(3);
+
+    // Uniform surface inside the roughness fade zone [0.425, 0.5] still retains visible reflection
+    roughEdgeMat.roughness = 0.44;
+    stepFrames(engine, 4);
+    expect(sampleRegionRGB(tex, 0.55, 0.65, 0.85, 0.9).maxR).toBeGreaterThan(30);
+
+    expect(drainGlErrors(gl)).toEqual([]);
+    rt.destroy(true);
+    tex.destroy(true);
   });
 });

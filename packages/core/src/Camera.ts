@@ -58,12 +58,6 @@ export class Camera extends Component {
   enableFrustumCulling: boolean = true;
 
   /**
-   * Whether to enable screen-space reflections when `scene.screenSpaceReflection.enabled` is true.
-   * @defaultValue `true`
-   */
-  enableScreenSpaceReflection: boolean = true;
-
-  /**
    * Determining what to clear when rendering by a Camera.
    *
    * @defaultValue `CameraClearFlags.All`
@@ -149,6 +143,7 @@ export class Camera extends Component {
   private _isInvProjMatDirty: boolean = true;
   private _customAspectRatio: number | undefined = undefined;
   private _opaqueTextureEnabled: boolean = false;
+  private _enableScreenSpaceReflection: boolean = true;
   private _enableHDR = false;
   private _enablePostProcess = false;
   private _msaaSamples = MSAASamples.FourX;
@@ -402,6 +397,23 @@ export class Camera extends Component {
   set enablePostProcess(value: boolean) {
     if (this._enablePostProcess !== value) {
       this._enablePostProcess = value;
+    }
+  }
+
+  /**
+   * Whether to enable screen-space reflections when `scene.screenSpaceReflection.enabled` is true.
+   * @defaultValue `true`
+   */
+  get enableScreenSpaceReflection(): boolean {
+    return this._enableScreenSpaceReflection;
+  }
+
+  set enableScreenSpaceReflection(value: boolean) {
+    if (this._enableScreenSpaceReflection !== value) {
+      this._enableScreenSpaceReflection = value;
+      if (!value) {
+        this._renderPipeline._onSSRDisabled();
+      }
     }
   }
 

@@ -760,7 +760,12 @@ export class ShaderData extends DataObject implements IReferable, IClone, IClone
       const fields = this._batchSharedFields;
       if (fields.length > 0) {
         const index = fields.indexOf(id);
-        index !== -1 && fields.splice(index, 1);
+        if (index !== -1) {
+          for (let i = index, n = fields.length - 1; i < n; i++) {
+            fields[i] = fields[i + 1];
+          }
+          fields.length--;
+        }
       }
       propertyValueMap[id] = null;
     }
@@ -787,9 +792,18 @@ export class ShaderData extends DataObject implements IReferable, IClone, IClone
           hi = mid;
         }
       }
-      fields.splice(lo, 0, id);
+      for (let i = fields.length; i > lo; i--) {
+        fields[i] = fields[i - 1];
+      }
+      fields[lo] = id;
     } else {
-      fields.splice(fields.indexOf(id), 1);
+      const index = fields.indexOf(id);
+      if (index !== -1) {
+        for (let i = index, n = fields.length - 1; i < n; i++) {
+          fields[i] = fields[i + 1];
+        }
+        fields.length--;
+      }
     }
   }
 }

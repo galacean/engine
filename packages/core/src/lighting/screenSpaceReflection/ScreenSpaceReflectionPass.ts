@@ -60,9 +60,10 @@ export class ScreenSpaceReflectionPass {
    * Evaluate SSR eligibility, resolve per-frame config/resources, and advance the runtime state machine.
    * @param context - Current camera render context
    * @param isSubView - Whether this render targets a sub-view (cubemap face or non-zero mip level)
+   * @param independentCanvasEnabled - Whether this frame renders into an internal color target rather than directly to `camera.renderTarget`
    * @returns `true` if SSR is active this frame and requires the shared `DepthNormals` prepass; `false` otherwise
    */
-  onPrepare(context: RenderContext, isSubView: boolean): boolean {
+  onPrepare(context: RenderContext, isSubView: boolean, independentCanvasEnabled: boolean): boolean {
     const camera = this._camera;
     const settings = camera.scene!.screenSpaceReflection;
     if (!camera.enableScreenSpaceReflection || !settings._isValid()) {
@@ -88,7 +89,7 @@ export class ScreenSpaceReflectionPass {
     const frame = this._frame;
     const caps = this._caps;
     const history = this._history;
-    const isHDR = camera._isInternalFormatHDR();
+    const isHDR = independentCanvasEnabled ? camera._isInternalFormatHDR() : camera._isTargetFormatHDR();
     frame.isHDR = isHDR;
     SSRConfig.applyQualityPreset(width, height, settings, frame);
     SSRConfig.detectCapabilities(engine._hardwareRenderer, isHDR, caps);

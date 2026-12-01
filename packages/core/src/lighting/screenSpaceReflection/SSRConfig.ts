@@ -119,7 +119,6 @@ export class SSRCapabilities {
   colorPyramidFormat: TextureFormat = TextureFormat.R11G11B10_UFloat;
   colorPyramidSRGB: boolean = false;
   usesPackedDepthRG8: boolean = false;
-  usesPackedNormalOct8: boolean = false;
 }
 
 /**
@@ -158,7 +157,6 @@ export class SSRConfig {
     const normalRoughnessFormat = DepthPrepass.resolveNormalRoughnessFormat(rhi);
     const supportsRGBA16F = normalRoughnessFormat === TextureFormat.R16G16B16A16_SFloat;
     out.normalRoughnessFormat = normalRoughnessFormat;
-    out.usesPackedNormalOct8 = !supportsRGBA16F;
     out.ssrColorFormat = isHDR && supportsRGBA16F ? TextureFormat.R16G16B16A16_SFloat : TextureFormat.R8G8B8A8_UNorm;
 
     // Intentionally prefer R11G11B10_UFloat even in LDR when supported: avoids sRGB conversion overhead

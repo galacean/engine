@@ -73,11 +73,30 @@ describe("GLRenderTarget", () => {
         ]);
       }
 
-      const rboTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
+      const rboTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, true, false);
+      rboTex.filterMode = TextureFilterMode.Point;
       const rboRT = new RenderTarget(engine, 16, 16, rboTex, RenderBufferDepthFormat.Depth, 1);
-      rhi.activeRenderTarget(rboRT, new Vector4(0, 0, 1, 1), true);
-      rhi.clearRenderTarget(engine, CameraClearFlags.All, new Color(0, 1, 1, 1));
+      rboRT.autoGenerateMipmaps = false;
+      const rboColors = [new Color(0, 1, 1, 1), new Color(1, 0, 1, 1), new Color(1, 1, 0, 1)];
+      for (let m = 0; m < 3; m++) {
+        rhi.activeRenderTarget(rboRT, new Vector4(0, 0, 1, 1), true, m);
+        expect(rhi.gl.checkFramebufferStatus(rhi.gl.FRAMEBUFFER)).toBe(rhi.gl.FRAMEBUFFER_COMPLETE);
+        rhi.clearRenderTarget(engine, CameraClearFlags.All, rboColors[m]);
+      }
+      // Switch back to mip 0 to verify depth RBO resizes back cleanly
+      rhi.activeRenderTarget(rboRT, new Vector4(0, 0, 1, 1), true, 0);
+      expect(rhi.gl.checkFramebufferStatus(rhi.gl.FRAMEBUFFER)).toBe(rhi.gl.FRAMEBUFFER_COMPLETE);
       rhi.activeRenderTarget(null, new Vector4(0, 0, 1, 1), false);
+      for (let m = 0; m < 3; m++) {
+        const mw = 16 >> m;
+        const buf = new Uint8Array(mw * mw * 4);
+        rboTex.getPixelBuffer(0, 0, mw, mw, m, buf);
+        expect([buf[0], buf[1], buf[2]]).toEqual([
+          rboColors[m].r * 255,
+          rboColors[m].g * 255,
+          rboColors[m].b * 255
+        ]);
+      }
 
       expect(rhi.gl.getError()).toBe(rhi.gl.NO_ERROR);
       rboRT.destroy(true);

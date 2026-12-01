@@ -104,6 +104,14 @@ export class BasicRenderPipeline {
 
   /**
    * @internal
+   * Release SSR persistent resources immediately when SSR is opted out on this camera.
+   */
+  _onSSRDisabled(): void {
+    this._ssrPass.onDisable();
+  }
+
+  /**
+   * @internal
    * Invalidate SSR temporal history after a camera cut or discontinuity.
    */
   _notifyHistoryInvalidated(): void {
@@ -131,7 +139,13 @@ export class BasicRenderPipeline {
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
     const ssrPass = this._ssrPass;
-    const activeSSRPass = ssrPass.onPrepare(context, cubeFace !== undefined || (mipLevel ?? 0) > 0) ? ssrPass : null;
+    const activeSSRPass = ssrPass.onPrepare(
+      context,
+      cubeFace !== undefined || (mipLevel ?? 0) > 0,
+      independentCanvasEnabled
+    )
+      ? ssrPass
+      : null;
     const needDepthNormals = (camera.depthTextureMode & DepthTextureMode.DepthNormals) !== 0 || activeSSRPass !== null;
     const normalFormat = DepthPrepass.syncNormalPackingMacro(camera);
     // Ambient occlusion, SSR, and explicit depth modes all reuse the shared full-resolution depth prepass.

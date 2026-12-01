@@ -58,4 +58,8 @@ ivec4 getSSRDepthFootprint(ivec2 coord, ivec2 srcSize, ivec2 dstSize) {
   return ivec4(first, last);
 }
 
+float computeSSRRoughFade(float roughness, float maxRoughness) {
+  return 1.0 - smoothstep(maxRoughness * 0.85, maxRoughness, roughness);
+}
+
 #endif

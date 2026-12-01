@@ -477,7 +477,7 @@ SSRTraceOutput hiZTraceFragment(Varyings v) {
   float hitRayZ = evalSSRRayZ(ray, hit.f);
   float hitDepthDelta = max(hitRayZ - hit.sceneDepth, 0.0);
   float thicknessFade = 1.0 - smoothstep(hit.effThickness * 0.7, hit.effThickness, hitDepthDelta);
-  float roughFade = 1.0 - smoothstep(maxRoughness * 0.85, maxRoughness, roughness);
+  float roughFade = computeSSRRoughFade(roughness, maxRoughness);
   float baseConfidence = screenFade * historyConfidence * distFade * thicknessFade * roughFade;
   if (baseConfidence <= 0.001) {
     return result;

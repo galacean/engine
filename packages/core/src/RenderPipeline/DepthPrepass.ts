@@ -61,13 +61,19 @@ export class DepthPrepass extends PipelinePass {
   }
 
   /**
-   * Bind safe fallback textures for `camera_DepthTexture` and `camera_DepthNormalsTexture`.
+   * Bind safe fallback textures for `camera_DepthTexture` and `camera_DepthNormalsTexture` when not already bound.
    */
   static clearCameraBindings(camera: Camera): void {
     const basicResources = camera.engine._basicResources;
     const cameraShaderData = camera.shaderData;
-    cameraShaderData.setTexture(Camera._cameraDepthTextureProperty, basicResources.whiteTexture2D);
-    cameraShaderData.setTexture(Camera._cameraDepthNormalsTextureProperty, basicResources.transparentBlackTexture2D);
+    const whiteTexture = basicResources.whiteTexture2D;
+    const fallbackNormalsTexture = basicResources.transparentBlackTexture2D;
+    if (cameraShaderData.getTexture(Camera._cameraDepthTextureProperty) !== whiteTexture) {
+      cameraShaderData.setTexture(Camera._cameraDepthTextureProperty, whiteTexture);
+    }
+    if (cameraShaderData.getTexture(Camera._cameraDepthNormalsTextureProperty) !== fallbackNormalsTexture) {
+      cameraShaderData.setTexture(Camera._cameraDepthNormalsTextureProperty, fallbackNormalsTexture);
+    }
   }
 
   renderTarget: RenderTarget | null = null;
@@ -139,11 +145,11 @@ export class DepthPrepass extends PipelinePass {
   }
 
   release(camera?: Camera): void {
+    if (camera) {
+      DepthPrepass.clearCameraBindings(camera);
+    }
     const renderTarget = this.renderTarget;
     if (renderTarget) {
-      if (camera) {
-        DepthPrepass.clearCameraBindings(camera);
-      }
       this.engine._renderTargetPool.freeRenderTarget(renderTarget);
       this.renderTarget = null;
     }

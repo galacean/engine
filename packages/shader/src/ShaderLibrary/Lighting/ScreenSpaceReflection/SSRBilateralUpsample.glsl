@@ -1,6 +1,7 @@
 #ifndef SSR_BILATERAL_UPSAMPLE_INCLUDED
 #define SSR_BILATERAL_UPSAMPLE_INCLUDED
 
+#include "ShaderLibrary/Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl"
 #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
 
 highp sampler2D renderer_BlitTexture;
@@ -29,6 +30,11 @@ void bilateralUpsampleFragment(Varyings v) {
     gl_FragColor = vec4(0.0);
     return;
   }
+  float centerRoughFade = computeSSRRoughFade(roughness, maxR);
+  if (centerRoughFade <= 1e-4) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
 
   vec2 traceSize = material_SSRTraceTexelSize.zw;
   vec2 invTraceSize = material_SSRTraceTexelSize.xy;
@@ -38,6 +44,7 @@ void bilateralUpsampleFragment(Varyings v) {
   vec2 maxPixel = traceSize - vec2(1.0);
   float depthTolerance = max(0.02, fragEyeDepth * 0.008) + depthSlope * 2.0;
   float invTol = 1.0 / depthTolerance;
+  float invRoughTol = 1.0 / max(0.05, maxR * 0.15);
 
   vec4 ssrAccum = vec4(0.0);
   float weightSum = 0.0;
@@ -64,13 +71,21 @@ void bilateralUpsampleFragment(Varyings v) {
       if (!unpackDepthNormals(texture2D(camera_DepthNormalsTexture, sampleUV), tapNormal, tapRoughness) || tapRoughness >= maxR) {
         continue;
       }
+      float tapRoughFade = computeSSRRoughFade(tapRoughness, maxR);
+      if (tapRoughFade <= 1e-4) {
+        continue;
+      }
       float nDot = saturate(dot(worldNormal, tapNormal));
       float n2 = nDot * nDot;
       float n4 = n2 * n2;
       float normalWeight = n4 * n4;
-      float w = (wx * wy) * depthWeight * normalWeight;
+      float roughRatio = abs(roughness - tapRoughness) * invRoughTol;
+      float roughWeight = exp(-2.0 * roughRatio * roughRatio);
+      float w = (wx * wy) * depthWeight * normalWeight * roughWeight;
       if (w > 1e-4) {
-        ssrAccum += texture2D(renderer_BlitTexture, sampleUV) * w;
+        // Rescale premultiplied RGBA down to the center surface's roughness fade without double-attenuating uniform materials.
+        float fadeScale = min(1.0, centerRoughFade / tapRoughFade);
+        ssrAccum += texture2D(renderer_BlitTexture, sampleUV) * (fadeScale * w);
         weightSum += w;
       }
     }
