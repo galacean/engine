@@ -19,7 +19,9 @@ Shader "Terrain/Surface" {
       FragmentShader = SurfaceFragment;
 
       #define TERRAIN_PROJECT_FORWARD_PASS
-      #ifndef RENDERER_WORLD_PICK
+      #define TERRAIN_PROJECT_SURFACE_SHADER
+      #define TERRAIN_PROJECT_WET_SPECULAR
+      #if !defined(RENDERER_WORLD_PICK) && defined(SCENE_VOLUMETRIC_CLOUD_SHADOW)
         #define TERRAIN_PROJECT_VERTEX_CLOUD_SHADOW
       #endif
       #if defined(RENDERER_HAS_NORMAL) && defined(RENDERER_HAS_TANGENT) && \
@@ -89,19 +91,14 @@ Shader "Terrain/Surface" {
           float cloudShadow;
         #endif
         vec4 positionCS;
-        #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX)
-          vec3 probeIrradiance;
-          float probeWeight;
-        #endif
         #if defined(NEED_CALCULATE_SHADOWS) && (SCENE_SHADOW_CASCADED_COUNT == 1)
           vec3 shadowCoord;
         #endif
       };
 
-      #include "ShaderLibrary/PBR/BSDF.glsl"
+      #include "shared/FoliageLighting.glsl"
       #include "surface/SurfaceEvaluation.glsl"
       #include "shared/LodDither.glsl"
-      #include "shared/Lighting.glsl"
       #include "shared/EntranceWave.glsl"
 
       Varyings SurfaceVertex(Attributes attributes) {
@@ -236,17 +233,6 @@ Shader "Terrain/Surface" {
           varyings.positionCS = renderer_MVPMat * positionOS;
         #endif
 
-        #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX)
-          vec3 probeIrradiance;
-          bool hasProbe = sampleProbeVolume(
-            varyings.positionWS,
-            varyings.normalWS,
-            normalize(camera_Position - varyings.positionWS),
-            probeIrradiance
-          );
-          varyings.probeIrradiance = probeIrradiance;
-          varyings.probeWeight = hasProbe ? 1.0 : 0.0;
-        #endif
         #if defined(NEED_CALCULATE_SHADOWS) && (SCENE_SHADOW_CASCADED_COUNT == 1)
           varyings.shadowCoord = getShadowCoord(varyings.positionWS);
         #endif
