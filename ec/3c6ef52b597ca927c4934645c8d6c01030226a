@@ -1,0 +1,19 @@
+packages/shader-compiler/src/codeGen/GLESVisitor.ts
+  s_d5da8c666c9067::t_a1354717ee4785 37-38,84,118,135-138,140-149,251,362-366,402-403,412-413,425-426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ec3c6ef52b597ca927c4934645c8d6c01030226a",
+  "prompts": {},
+  "sessions": {
+    "s_d5da8c666c9067": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21229-2698-7642-9db8-6417cc7a2560",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@antgroup.com>"
+    }
+  }
+}
