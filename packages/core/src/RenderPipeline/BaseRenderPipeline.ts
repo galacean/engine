@@ -665,7 +665,9 @@ export abstract class BaseRenderPipeline {
     const needFinalPass = camera._needFinalPass();
     const { postProcessManager } = camera.scene!;
 
-    if (camera.enablePostProcess && postProcessManager._isValid()) {
+    // 内部颜色目标还没建出来时不能进后处理链：
+    // 首帧 RT 尚未分配就把 null 当源图去采样，会得到整帧全黑。
+    if (camera.enablePostProcess && internalColorTarget && postProcessManager._isValid()) {
       outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
       postProcessManager._render(camera, internalColorTarget!, outputTarget);
     } else {
