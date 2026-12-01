@@ -822,6 +822,27 @@ describe("Rigidbody", function () {
     expect(entity.transform.worldPosition.y < 5).toBe(cancel);
   });
 
+  it("preserves initial sleep when mass properties are read before the first step", () => {
+    useFixedTimeStep();
+    const entity = new Entity(engine);
+    entity.transform.position.y = 5;
+    const body = entity.addComponent(Rigidbody);
+    const box = entity.addComponent(BoxCollider);
+    body.sleep();
+    rootEntity.addChild(entity);
+
+    box.size.set(2, 2, 2);
+    box.center.x = 3;
+    body.mass = 3;
+    expect(body.centerOfMass.x).toBeCloseTo(3);
+    expect(body.inertiaTensor.x).toBeCloseTo(2);
+    expect(body.isSleeping()).toBe(false);
+
+    engine.update();
+    expect(body.isSleeping()).toBe(true);
+    expect(entity.transform.worldPosition.y).toBe(5);
+  });
+
   it("honors sleep requested in onAwake before a child collider enters the scene", () => {
     const entity = new Entity(engine, "compound sleep on awake");
     entity.transform.position.y = 5;

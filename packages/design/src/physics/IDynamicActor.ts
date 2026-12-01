@@ -4,15 +4,9 @@ import { IPhysicsActor } from "./IPhysicsActor";
 
 /**
  * Native dynamic rigid actor.
+ * @remarks Setting its world transform immediately also updates any pending kinematic target.
  */
 export interface IDynamicActor extends IPhysicsActor {
-  /**
-   * Set the actor pose immediately and update any pending kinematic target to match.
-   * @param position - The world-space position
-   * @param rotation - The world-space rotation
-   */
-  setWorldTransform(position: Vector3, rotation: Quaternion): void;
-
   /**
    * Sets the linear damping coefficient.
    * @param value - Linear damping coefficient

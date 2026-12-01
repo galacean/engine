@@ -505,13 +505,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const first = heap[i + 1];
       const second = heap[i + 2];
       if (type < SceneEventType.TriggerBegin) {
-        const state =
-          type === SceneEventType.ContactBegin
-            ? PhysicsEventState.Enter
-            : type === SceneEventType.ContactEnd
-              ? PhysicsEventState.Exit
-              : PhysicsEventState.Stay;
-        this._bufferContactEvent(first, second, heap[i + 3], contacts + heap[i + 4], state);
+        this._bufferContactEvent(first, second, heap[i + 3], contacts + heap[i + 4], type);
       } else if (type === SceneEventType.TriggerBegin) {
         this._beginTrigger(first, second);
       } else if (type === SceneEventType.TriggerEnd) {
@@ -652,12 +646,9 @@ class ContactEvent implements IContactEvent {
 
 type QueryBuffer<T extends Float64Array | Uint32Array> = PhysicsQueryResult<T> & { offset: number; length: number };
 
-// Mirrors the contact and trigger tags in PxSceneEvents.
+// PxSceneEvents uses the PhysicsEventState values (0–2) for contacts, followed by the trigger tags.
 const enum SceneEventType {
-  ContactBegin,
-  ContactPersist,
-  ContactEnd,
-  TriggerBegin,
+  TriggerBegin = 3,
   TriggerEnd
 }
 
