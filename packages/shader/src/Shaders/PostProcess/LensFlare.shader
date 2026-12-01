@@ -151,7 +151,7 @@ Shader "PostProcess/LensFlare" {
         }
 
         float starburstIntensity = material_LensFlareShape.w;
-        if (weights.y > 0.0 || starburstIntensity > 0.0) {
+        if (weights.y > 0.0 || (weights.x > 0.0 && starburstIntensity > 0.0)) {
           vec2 radial = (v.v_uv - 0.5) * vec2(aspect, 1.0);
           float radius = length(radial);
           vec2 direction = radial / max(radius, EPSILON);
