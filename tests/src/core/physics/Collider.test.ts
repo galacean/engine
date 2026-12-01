@@ -1024,6 +1024,70 @@ describe("Collider", () => {
       expect(hit.distance).toBeCloseTo(7, 4);
     });
 
+    it("reconciles solid contact Exit and Stay when CapsuleCollider transitions to a sphere", () => {
+      // Case 1: shrinking into a sphere separates the tip contact and must emit onCollisionExit once.
+      const capsuleEntity = root.createChild("capsule-shrink-separate");
+      const capsule = capsuleEntity.addComponent(CapsuleCollider);
+      capsule.radius = 0.5;
+      capsule.height = 4;
+      const recorder = capsuleEntity.addComponent(CollisionRecorder);
+
+      const probe = root.createChild("tip-probe");
+      probe.transform.setPosition(0, 2.4, 0);
+      probe.addComponent(BoxCollider).size.set(1, 1, 1);
+      const probeBody = probe.addComponent(Rigidbody);
+      probeBody.useGravity = false;
+      probeBody.linearVelocity.set(0, -0.5, 0);
+
+      update(2);
+      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+      expect(recorder.onCollisionExit).not.toHaveBeenCalled();
+
+      capsule.height = 1;
+      update(1);
+      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+      expect(recorder.onCollisionExit).toHaveBeenCalledOnce();
+
+      // Case 2: shrinking into a sphere while staying in side contact must emit Stay, not duplicate Enter.
+      recorder.onCollisionEnter.mockClear();
+      recorder.onCollisionStay.mockClear();
+      recorder.onCollisionExit.mockClear();
+      capsule.height = 4;
+      probe.destroy();
+
+      const sideProbe = root.createChild("side-probe");
+      sideProbe.transform.setPosition(0.95, 0, 0);
+      sideProbe.addComponent(BoxCollider).size.set(1, 1, 1);
+      const sideBody = sideProbe.addComponent(Rigidbody);
+      sideBody.useGravity = false;
+      sideBody.linearVelocity.set(-0.2, 0, 0);
+
+      update(1);
+      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+
+      capsule.height = 1;
+      sideBody.linearVelocity.set(-0.2, 0, 0);
+      update(1);
+      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+      expect(recorder.onCollisionStay).toHaveBeenCalled();
+      expect(recorder.onCollisionExit).not.toHaveBeenCalled();
+
+      sideProbe.transform.setPosition(5, 0, 0);
+      update(1);
+      expect(recorder.onCollisionExit).toHaveBeenCalledOnce();
+
+      // Case 3: destroying the contacting probe in the same frame as replaceShape must not throw or fire spurious Exit.
+      recorder.onCollisionExit.mockClear();
+      capsule.height = 4;
+      sideProbe.transform.setPosition(0.95, 0, 0);
+      sideBody.linearVelocity.set(-0.2, 0, 0);
+      update(1);
+      capsule.height = 1;
+      sideProbe.destroy();
+      expect(() => update(1)).not.toThrow();
+      expect(recorder.onCollisionExit).not.toHaveBeenCalled();
+    });
+
     it("supports dynamic Rigidbodies crouching to a sphere and keeps active triggers across capsule-sphere transitions", () => {
       physics.gravity.set(0, -9.81, 0);
       const ground = root.createChild("ground");
