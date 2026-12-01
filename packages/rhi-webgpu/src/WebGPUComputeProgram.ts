@@ -1,10 +1,7 @@
 import {
   Buffer,
-  BufferBindFlag,
-  BufferUsage,
   Engine,
   IPlatformComputeProgram,
-  SetDataOptions,
   ShaderData,
   ShaderProperty,
   Std140FieldWriter,
@@ -18,9 +15,13 @@ import type {
   IWebGPUShaderTexture,
   IWebGPUShaderUniformBlock
 } from "@galacean/engine-design";
-import { WebGPUBuffer } from "./WebGPUBuffer";
+import type { WebGPUBuffer } from "./WebGPUBuffer";
 import type { WebGPUGraphicDevice } from "./WebGPUGraphicDevice";
 import type { WebGPUTexture } from "./WebGPUTexture";
+
+const COMPUTE_FRAMES_IN_FLIGHT = 3;
+const INITIAL_UBO_RING_SLOTS = 16;
+const MAX_BIND_GROUP_CACHE = 32;
 
 interface ComputeUniformField {
   readonly propertyId: number;
@@ -33,7 +34,16 @@ interface ComputeUniformBlockSlot {
   readonly layout: IWebGPUShaderUniformBlock;
   readonly staging: Uint32Array;
   readonly fields: ComputeUniformField[];
-  readonly buffer: WebGPUBuffer;
+  readonly stride: number;
+  readonly rings: GPUBuffer[];
+  ringSlots: number;
+  submission: number;
+  cursor: number;
+}
+
+interface ComputeBindGroupCacheEntry {
+  readonly resources: unknown[];
+  readonly bindGroup: GPUBindGroup;
 }
 
 interface ComputeStorageBufferSlot {
@@ -70,6 +80,9 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
   private readonly _storageBuffers: ComputeStorageBufferSlot[] = [];
   private readonly _textures: ComputeTextureSlot[] = [];
   private readonly _storageTextures: ComputeStorageTextureSlot[] = [];
+  private readonly _bindGroupCache: ComputeBindGroupCacheEntry[] = [];
+  private readonly _dynamicOffsets: Uint32Array;
+  private readonly _resourceScratch: unknown[] = [];
 
   constructor(
     private readonly _graphicDevice: WebGPUGraphicDevice,
@@ -83,12 +96,13 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
 
     const entries: GPUBindGroupLayoutEntry[] = [];
     const vis = GPUShaderStage.COMPUTE;
+    const uboAlignment = _graphicDevice.uniformBufferOffsetAlignment;
 
     for (const layout of this.reflection.uniformBlocks) {
       entries.push({
         binding: layout.binding,
         visibility: vis,
-        buffer: { type: "uniform", minBindingSize: layout.byteLength }
+        buffer: { type: "uniform", hasDynamicOffset: true, minBindingSize: layout.byteLength }
       });
       const raw = new ArrayBuffer(layout.byteLength);
       const floats = new Float32Array(raw);
@@ -103,14 +117,29 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
           offset: m.offset / 4
         };
       });
-      const buffer = new WebGPUBuffer(
-        _graphicDevice,
-        BufferBindFlag.ConstantBuffer,
-        layout.byteLength,
-        BufferUsage.Dynamic
-      );
-      this._uniformBlocks.push({ layout, staging, fields, buffer });
+      const stride = Math.ceil(layout.byteLength / uboAlignment) * uboAlignment;
+      const rings: GPUBuffer[] = [];
+      for (let r = 0; r < COMPUTE_FRAMES_IN_FLIGHT; r++) {
+        rings.push(
+          device.createBuffer({
+            label: "Galacean compute uniform ring",
+            size: stride * INITIAL_UBO_RING_SLOTS,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+          })
+        );
+      }
+      this._uniformBlocks.push({
+        layout,
+        staging,
+        fields,
+        stride,
+        rings,
+        ringSlots: INITIAL_UBO_RING_SLOTS,
+        submission: -1,
+        cursor: 0
+      });
     }
+    this._dynamicOffsets = new Uint32Array(this._uniformBlocks.length);
 
     for (const layout of this.reflection.storageBuffers) {
       entries.push({
@@ -183,11 +212,34 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
       throw new Error("Cannot dispatch a destroyed WebGPUComputeProgram.");
     }
     const values = shaderData._propertyValueMap;
-    const entries: GPUBindGroupEntry[] = [];
+    const device = this._graphicDevice.device;
+    const serial = this._graphicDevice.submissionSerial;
+    const ringIndex = serial % COMPUTE_FRAMES_IN_FLIGHT;
+    const key = this._resourceScratch;
+    key.length = 0;
 
-    // 1. Pack & bind uniform blocks
+    // 1. Pack & upload uniform blocks into 3-frame isolated dynamic-offset rings
     for (let i = 0; i < this._uniformBlocks.length; i++) {
       const slot = this._uniformBlocks[i];
+      if (slot.submission !== serial) {
+        slot.submission = serial;
+        slot.cursor = 0;
+      }
+      if (slot.cursor >= slot.ringSlots) {
+        slot.ringSlots *= 2;
+      }
+      let ringBuffer = slot.rings[ringIndex];
+      const requiredBytes = slot.ringSlots * slot.stride;
+      if (ringBuffer.size < requiredBytes) {
+        this._graphicDevice._retireBuffer(ringBuffer);
+        ringBuffer = device.createBuffer({
+          label: "Galacean compute uniform ring",
+          size: requiredBytes,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+        });
+        slot.rings[ringIndex] = ringBuffer;
+        this._bindGroupCache.length = 0;
+      }
       slot.staging.fill(0);
       for (let j = 0; j < slot.fields.length; j++) {
         const f = slot.fields[j];
@@ -196,15 +248,14 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
           f.writer.write(f.view, f.offset, value);
         }
       }
-      slot.buffer.setData(slot.layout.byteLength, slot.staging, 0, 0, undefined, SetDataOptions.Discard);
-      slot.buffer._markUsed(0, slot.layout.byteLength);
-      entries.push({
-        binding: slot.layout.binding,
-        resource: { buffer: slot.buffer._gpuBuffer, offset: 0, size: slot.layout.byteLength }
-      });
+      const offset = slot.cursor * slot.stride;
+      slot.cursor++;
+      device.queue.writeBuffer(ringBuffer, offset, slot.staging);
+      this._dynamicOffsets[i] = offset;
+      key.push(ringBuffer);
     }
 
-    // 2. Bind storage buffers (SSBOs)
+    // 2. Resolve storage buffers (SSBOs)
     for (let i = 0; i < this._storageBuffers.length; i++) {
       const slot = this._storageBuffers[i];
       const buffer = values[slot.propertyId] as Buffer | undefined;
@@ -218,13 +269,10 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
         platform._markShaderWrite();
       }
       platform._markUsed();
-      entries.push({
-        binding: slot.layout.binding,
-        resource: { buffer: platform._gpuBuffer }
-      });
+      key.push(platform._gpuBuffer);
     }
 
-    // 3. Bind sampled textures & samplers
+    // 3. Resolve sampled textures & samplers
     for (let i = 0; i < this._textures.length; i++) {
       const slot = this._textures[i];
       const { layout } = slot;
@@ -238,15 +286,15 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
       const resolved = tex && !tex.destroyed ? tex : slot.fallback;
       const platformTex = resolved._platformTexture as WebGPUTexture | undefined;
       const view = platformTex?.sampleView(layout.sampleType) ?? this._graphicDevice._fallbackView(layout);
-      entries.push({ binding: layout.textureBinding, resource: view });
+      key.push(view);
       if (layout.samplerBinding !== undefined) {
         const samplerType = layout.samplerType ?? "filtering";
         const sampler = platformTex?.getSampler(samplerType) ?? this._graphicDevice._fallbackSampler(samplerType);
-        entries.push({ binding: layout.samplerBinding, resource: sampler });
+        key.push(sampler);
       }
     }
 
-    // 4. Bind storage textures (`image2D`)
+    // 4. Resolve storage textures (`image2D`)
     for (let i = 0; i < this._storageTextures.length; i++) {
       const slot = this._storageTextures[i];
       const tex = values[slot.propertyId] as Texture | undefined;
@@ -259,29 +307,91 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
       if (slot.layout.access !== "read-only") {
         platformTex._invalidatePixels();
       }
-      entries.push({ binding: slot.layout.binding, resource: platformTex.storageView() });
+      key.push(platformTex.storageView());
     }
 
-    const bindGroup = this._graphicDevice.device.createBindGroup({
-      layout: this._bindGroupLayout,
-      entries
-    });
+    // 5. Lookup or create cached GPUBindGroup (0 per-dispatch allocations in steady state)
+    let bindGroup: GPUBindGroup | undefined;
+    const cache = this._bindGroupCache;
+    const keyLen = key.length;
+    for (let c = 0; c < cache.length; c++) {
+      const res = cache[c].resources;
+      let match = true;
+      for (let k = 0; k < keyLen; k++) {
+        if (res[k] !== key[k]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) {
+        bindGroup = cache[c].bindGroup;
+        break;
+      }
+    }
+    if (!bindGroup) {
+      const entries: GPUBindGroupEntry[] = [];
+      let idx = 0;
+      for (let i = 0; i < this._uniformBlocks.length; i++) {
+        const slot = this._uniformBlocks[i];
+        entries.push({
+          binding: slot.layout.binding,
+          resource: { buffer: key[idx++] as GPUBuffer, offset: 0, size: slot.layout.byteLength }
+        });
+      }
+      for (let i = 0; i < this._storageBuffers.length; i++) {
+        entries.push({
+          binding: this._storageBuffers[i].layout.binding,
+          resource: { buffer: key[idx++] as GPUBuffer }
+        });
+      }
+      for (let i = 0; i < this._textures.length; i++) {
+        const layout = this._textures[i].layout;
+        entries.push({ binding: layout.textureBinding, resource: key[idx++] as GPUTextureView });
+        if (layout.samplerBinding !== undefined) {
+          entries.push({ binding: layout.samplerBinding, resource: key[idx++] as GPUSampler });
+        }
+      }
+      for (let i = 0; i < this._storageTextures.length; i++) {
+        entries.push({
+          binding: this._storageTextures[i].layout.binding,
+          resource: key[idx++] as GPUTextureView
+        });
+      }
+      bindGroup = device.createBindGroup({
+        layout: this._bindGroupLayout,
+        entries
+      });
+      if (cache.length >= MAX_BIND_GROUP_CACHE) {
+        cache.shift();
+      }
+      cache.push({ resources: key.slice(), bindGroup });
+    }
+
+    // Consecutive ComputeShader.dispatch() calls automatically share one native GPUComputePassEncoder;
+    // the device closes it when switching to a RenderPass, encoder Copy, or flush().
     const pass = this._graphicDevice._beginComputePass();
     pass.setPipeline(this._pipeline);
-    pass.setBindGroup(0, bindGroup);
+    if (this._dynamicOffsets.length > 0) {
+      pass.setBindGroup(0, bindGroup, this._dynamicOffsets, 0, this._dynamicOffsets.length);
+    } else {
+      pass.setBindGroup(0, bindGroup);
+    }
     pass.dispatchWorkgroups(workgroupCountX, workgroupCountY, workgroupCountZ);
-    this._graphicDevice._endComputePass();
   }
 
   destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
     for (const slot of this._uniformBlocks) {
-      slot.buffer.destroy();
+      for (const ring of slot.rings) {
+        this._graphicDevice._retireBuffer(ring);
+      }
+      slot.rings.length = 0;
     }
     this._uniformBlocks.length = 0;
     this._storageBuffers.length = 0;
     this._textures.length = 0;
     this._storageTextures.length = 0;
+    this._bindGroupCache.length = 0;
   }
 }

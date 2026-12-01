@@ -20,7 +20,15 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
   private readonly _target: RenderTarget;
   private _multisampledColors: GPUTexture[] = [];
   private _ownedDepth?: GPUTexture;
-  private readonly _transients = new Map<number, { colors: GPUTexture[]; depth?: GPUTexture }>();
+  private readonly _transients = new Map<
+    number,
+    { colors: GPUTexture[]; colorViews: GPUTextureView[]; depth?: GPUTexture; depthView?: GPUTextureView }
+  >();
+  private _multisampledColorViews: GPUTextureView[] = [];
+  private _ownedDepthView?: GPUTextureView;
+  private readonly _resolveViewCache = new Map<number, GPUTextureView[]>();
+  private readonly _depthViewCache = new Map<number, GPUTextureView>();
+  private _cachedColorFormats?: readonly GPUTextureFormat[];
   private _mipLevel = 0;
   private _faceIndex?: TextureCubeFace;
 
@@ -53,6 +61,7 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
                 usage: GPUTextureUsage.RENDER_ATTACHMENT
               })
             );
+      const colorViews = colors.map((tex) => tex.createView());
       const format = this.depthStencilFormat;
       const attachment =
         format && (typeof depth === "number" || samples > 1)
@@ -61,14 +70,19 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
               size,
               sampleCount: samples,
               format,
-              usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+              usage:
+                GPUTextureUsage.RENDER_ATTACHMENT |
+                GPUTextureUsage.TEXTURE_BINDING |
+                (samples === 1 ? GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST : 0)
             })
           : undefined;
-      set = { colors, depth: attachment };
+      set = { colors, colorViews, depth: attachment, depthView: attachment?.createView() };
       this._transients.set(key, set);
     }
     this._multisampledColors = set.colors;
+    this._multisampledColorViews = set.colorViews;
     this._ownedDepth = set.depth;
+    this._ownedDepthView = set.depthView;
   }
 
   _invalidatePixels(): void {
@@ -127,13 +141,18 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
       if (set.depth) this._device._retireTexture(set.depth);
     }
     this._transients.clear();
+    this._resolveViewCache.clear();
+    this._depthViewCache.clear();
+    this._multisampledColorViews = [];
+    this._ownedDepthView = undefined;
+    this._cachedColorFormats = undefined;
   }
 
   /** @internal */
   get colorFormats(): readonly GPUTextureFormat[] {
-    return this._target.colorTextures.map(
+    return (this._cachedColorFormats ??= this._target.colorTextures.map(
       (texture) => ((texture as TextureInternal)._platformTexture as WebGPUTexture)._format
-    );
+    ));
   }
 
   /** @internal */
@@ -164,11 +183,21 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
     const clearColorAttachment = (clearFlags & CameraClearFlags.Color) !== 0;
     const clearDepth = (clearFlags & CameraClearFlags.Depth) !== 0;
     const clearStencil = (clearFlags & CameraClearFlags.Stencil) !== 0;
-    const colorAttachments: GPURenderPassColorAttachment[] = target.colorTextures.map((texture, index) => {
-      const platformTexture = (texture as TextureInternal)._platformTexture as WebGPUTexture;
-      const resolveTarget = platformTexture._gpuTexture.createView(this._viewDescriptor(texture));
-      return {
-        view: sampleCount > 1 ? this._multisampledColors[index].createView() : resolveTarget,
+    const viewKey = this._mipLevel * 6 + (this._faceIndex ?? 0);
+    let resolveViews = this._resolveViewCache.get(viewKey);
+    if (!resolveViews || resolveViews.length !== target.colorTextures.length) {
+      resolveViews = target.colorTextures.map((texture) =>
+        ((texture as TextureInternal)._platformTexture as WebGPUTexture)._gpuTexture.createView(
+          this._viewDescriptor(texture)
+        )
+      );
+      this._resolveViewCache.set(viewKey, resolveViews);
+    }
+    const colorAttachments: GPURenderPassColorAttachment[] = new Array(resolveViews.length);
+    for (let index = 0; index < resolveViews.length; index++) {
+      const resolveTarget = resolveViews[index];
+      colorAttachments[index] = {
+        view: sampleCount > 1 ? this._multisampledColorViews[index] : resolveTarget,
         resolveTarget: sampleCount > 1 ? resolveTarget : undefined,
         clearValue: clearColorAttachment
           ? {
@@ -181,17 +210,22 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
         loadOp: clearColorAttachment ? "clear" : "load",
         storeOp: "store"
       };
-    });
+    }
 
     const targetInternal = target as RenderTargetInternal;
     const depth = targetInternal._depth;
     let depthStencilAttachment: GPURenderPassDepthStencilAttachment | undefined;
     if (depth !== null) {
-      const view =
-        this._ownedDepth?.createView() ??
-        ((depth as TextureInternal)._platformTexture as WebGPUTexture)._gpuTexture.createView(
-          this._viewDescriptor(depth as Texture)
-        );
+      let view = this._ownedDepthView;
+      if (!view) {
+        view = this._depthViewCache.get(viewKey);
+        if (!view) {
+          view = ((depth as TextureInternal)._platformTexture as WebGPUTexture)._gpuTexture.createView(
+            this._viewDescriptor(depth as Texture)
+          );
+          this._depthViewCache.set(viewKey, view);
+        }
+      }
       const depthFormat = targetInternal._depthFormat;
       const hasStencil =
         depthFormat === TextureFormat.Stencil ||

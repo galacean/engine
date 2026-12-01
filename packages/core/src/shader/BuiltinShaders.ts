@@ -74,6 +74,7 @@ export interface BuiltinShaderSources {
   RealtimeIBLProjectSHComputeSource?: IPrecompiledComputeShader;
   ParticleSimulationComputeSource?: IPrecompiledComputeShader;
   ParticleSubEmitterGatherComputeSource?: IPrecompiledComputeShader;
+  BloomComputeSource?: IPrecompiledComputeShader;
 }
 
 /** @internal Creates a catalog, resolving common passes before material shaders. */
@@ -87,6 +88,7 @@ export function createBuiltinShaders(sources: BuiltinShaderSources): BuiltinShad
   registerCompute(sources.RealtimeIBLProjectSHComputeSource);
   registerCompute(sources.ParticleSimulationComputeSource);
   registerCompute(sources.ParticleSubEmitterGatherComputeSource);
+  registerCompute(sources.BloomComputeSource);
   const create = (source: IPrecompiledShader): Shader =>
     (byName[source.name] = Shader._createFromPrecompiled(source, byName));
   // Material shaders resolve UsePass references during creation

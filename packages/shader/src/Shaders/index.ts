@@ -26,6 +26,7 @@ import Pipeline_SSRContributionDepth from "./Pipeline/SSRContributionDepth.shade
 import Pipeline_SSRReceiver from "./Pipeline/SSRReceiver.shader";
 import Pipeline_ShadowCaster from "./Pipeline/ShadowCaster.shader";
 import PostProcess_Bloom from "./PostProcess/Bloom.shader";
+import PostProcess_BloomCompute from "./PostProcess/BloomCompute.shader";
 import PostProcess_FinalAntiAliasing from "./PostProcess/FinalAntiAliasing.shader";
 import PostProcess_FinalSRGB from "./PostProcess/FinalSRGB.shader";
 import PostProcess_SunLensFlare from "./PostProcess/SunLensFlare.shader";
@@ -75,6 +76,7 @@ export const shaders: IShaderSource[] = [
   { source: Pipeline_SSRReceiver, path: "Shaders/Pipeline/SSRReceiver.shader" },
   { source: Pipeline_ShadowCaster, path: "Shaders/Pipeline/ShadowCaster.shader" },
   { source: PostProcess_Bloom, path: "Shaders/PostProcess/Bloom.shader" },
+  { source: PostProcess_BloomCompute, path: "Shaders/PostProcess/BloomCompute.shader" },
   { source: PostProcess_FinalAntiAliasing, path: "Shaders/PostProcess/FinalAntiAliasing.shader" },
   { source: PostProcess_FinalSRGB, path: "Shaders/PostProcess/FinalSRGB.shader" },
   { source: PostProcess_SunLensFlare, path: "Shaders/PostProcess/SunLensFlare.shader" },

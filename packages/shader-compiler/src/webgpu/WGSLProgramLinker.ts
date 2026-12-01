@@ -129,6 +129,119 @@ interface Std140Shape {
 const NUMERIC_TYPE = /^(?:(?:[iub]?vec)[234]|mat[234](?:x[234])?|bool|float|int|uint)$/;
 const NON_NATURAL_STD140_TYPE = /^(?:bool|bvec[234]|mat2(?:x2)?|mat[34]x2)$/;
 const SUB16_ARRAY_ELEM = /^(?:float|int|uint|bool|[iub]?vec2)$/;
+const DIRECT_SUB16_ARRAY_MAP: Record<string, { vec4Type: string; swizzle: string }> = {
+  float: { vec4Type: "vec4<f32>", swizzle: ".x" },
+  int: { vec4Type: "vec4<i32>", swizzle: ".x" },
+  uint: { vec4Type: "vec4<u32>", swizzle: ".x" },
+  vec2: { vec4Type: "vec4<f32>", swizzle: ".xy" },
+  ivec2: { vec4Type: "vec4<i32>", swizzle: ".xy" },
+  uvec2: { vec4Type: "vec4<u32>", swizzle: ".xy" }
+};
+
+function wgslFieldLayout(glslType: string): { align: number; size: number } | undefined {
+  switch (glslType) {
+    case "float":
+    case "int":
+    case "uint":
+      return { align: 4, size: 4 };
+    case "vec2":
+    case "ivec2":
+    case "uvec2":
+      return { align: 8, size: 8 };
+    case "vec3":
+    case "ivec3":
+    case "uvec3":
+      return { align: 16, size: 12 };
+    case "vec4":
+    case "ivec4":
+    case "uvec4":
+      return { align: 16, size: 16 };
+    case "mat3":
+    case "mat3x3":
+      return { align: 16, size: 48 };
+    case "mat4":
+    case "mat4x4":
+      return { align: 16, size: 64 };
+    default:
+      return undefined;
+  }
+}
+
+function stripPrivateDecl(source: string, ident: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/[^\n]*/g, "")
+    .replace(new RegExp(`^[ \\t]*var<private>\\s+${ident}\\s*:[^;]+;[ \\t]*\\n?`, "gm"), "");
+}
+
+/** True when every non-declaration reference to `ident` is a direct `ident[...]` indexed read. */
+function isOnlyIndexedAccess(source: string, ident: string): boolean {
+  const body = stripPrivateDecl(source, ident);
+  const re = new RegExp(`\\b${ident}\\b`, "g");
+  for (let m = re.exec(body); m; m = re.exec(body)) {
+    const prev = m.index > 0 ? body[m.index - 1] : "";
+    if (prev === ".") continue;
+    let i = m.index + ident.length;
+    while (i < body.length && (body[i] === " " || body[i] === "\t" || body[i] === "\n")) i++;
+    if (body[i] !== "[") return false;
+  }
+  return true;
+}
+
+/** True when every non-declaration reference to `ident` is a direct `ident.field` member access. */
+function isOnlyMemberAccess(source: string, ident: string): boolean {
+  const body = stripPrivateDecl(source, ident);
+  const re = new RegExp(`\\b${ident}\\b`, "g");
+  for (let m = re.exec(body); m; m = re.exec(body)) {
+    const prev = m.index > 0 ? body[m.index - 1] : "";
+    if (prev === ".") continue;
+    let i = m.index + ident.length;
+    while (i < body.length && (body[i] === " " || body[i] === "\t")) i++;
+    if (body[i] !== ".") return false;
+  }
+  return true;
+}
+
+/** Replace balanced `ident[expr]` occurrences with `${replacementBase}[expr]${suffix}`. */
+function replaceIndexedIdent(source: string, ident: string, replacementBase: string, suffix: string): string {
+  const re = new RegExp(`\\b${ident}\\b`, "g");
+  let out = "";
+  let cursor = 0;
+  while (cursor < source.length) {
+    re.lastIndex = cursor;
+    const m = re.exec(source);
+    if (!m) {
+      out += source.slice(cursor);
+      break;
+    }
+    if (m.index > 0 && source[m.index - 1] === ".") {
+      out += source.slice(cursor, m.index + ident.length);
+      cursor = m.index + ident.length;
+      continue;
+    }
+    let open = m.index + ident.length;
+    while (open < source.length && (source[open] === " " || source[open] === "\t" || source[open] === "\n")) open++;
+    if (source[open] !== "[") {
+      out += source.slice(cursor, m.index + ident.length);
+      cursor = m.index + ident.length;
+      continue;
+    }
+    let depth = 1;
+    let close = open + 1;
+    for (; close < source.length && depth > 0; close++) {
+      if (source[close] === "[") depth++;
+      else if (source[close] === "]") depth--;
+    }
+    if (depth !== 0) {
+      out += source.slice(cursor);
+      break;
+    }
+    const inner = replaceIndexedIdent(source.slice(open + 1, close - 1), ident, replacementBase, suffix);
+    out += source.slice(cursor, m.index) + `${replacementBase}[${inner}]${suffix}`;
+    cursor = close;
+  }
+  return out;
+}
 
 const roundUp = (offset: number, alignment: number): number => Math.ceil(offset / alignment) * alignment;
 
@@ -703,6 +816,7 @@ export class WGSLProgramLinker {
     const stagePrologues: [string[], string[]] = [[], []];
     const stageExtraDecls: [string[], string[]] = [[], []];
     const stageReplacements: [Array<[RegExp, string]>, Array<[RegExp, string]>] = [[], []];
+    const stageTransforms: [Array<(src: string) => string>, Array<(src: string) => string>] = [[], []];
     const stageRemovedPrivateVars: [Set<string>, Set<string>] = [new Set(), new Set()];
     const stageRemovedSamplerVars: [Set<string>, Set<string>] = [new Set(), new Set()];
 
@@ -1093,12 +1207,15 @@ export class WGSLProgramLinker {
     }
 
     // Collect remaining loose uniforms across both stages
+    type DirectKind = "natural" | "sub16Array" | "boolScalar" | "flatStruct" | "unpacked";
     interface MergedUniform {
       name: string;
       glslType: string;
       arrayLength: number;
       shape: Std140Shape;
       isNatural: boolean;
+      directKind: DirectKind;
+      flatFields?: Array<{ name: string; glslType: string }>;
       perStage: Array<{ stageIdx: number; varName: string }>;
     }
     const mergedMap = new Map<string, MergedUniform>();
@@ -1127,8 +1244,65 @@ export class WGSLProgramLinker {
           arrayLength: u.arrayLength,
           shape,
           isNatural: natural,
+          directKind: natural ? "natural" : "unpacked",
           perStage: [{ stageIdx: s, varName: u.varName }]
         });
+      }
+    }
+
+    // Upgrade non-natural uniforms that have exact std140 direct layouts to zero-copy `var<uniform>` access
+    // so fragment/vertex threads avoid allocating `var<private>` copies and spilling GPU registers.
+    for (const item of mergedMap.values()) {
+      if (item.isNatural) continue;
+      if (item.glslType === "bool" && item.arrayLength === 0 && !allStructs.has(item.glslType)) {
+        item.isNatural = true;
+        item.directKind = "boolScalar";
+        continue;
+      }
+      if (item.arrayLength > 0 && !allStructs.has(item.glslType) && DIRECT_SUB16_ARRAY_MAP[item.glslType]) {
+        const allIndexed = item.perStage.every((p) => isOnlyIndexedAccess(stages[p.stageIdx].source, p.varName));
+        if (allIndexed) {
+          item.isNatural = true;
+          item.directKind = "sub16Array";
+          continue;
+        }
+      }
+      if (item.arrayLength === 0 && allStructs.has(item.glslType)) {
+        const prefix = `${item.name}.`;
+        let wOff = 0;
+        let ok = item.shape.members.length > 0;
+        const flatFields: Array<{ name: string; glslType: string }> = [];
+        for (const m of item.shape.members) {
+          if (!m.name.startsWith(prefix) || m.arrayLength > 0) {
+            ok = false;
+            break;
+          }
+          const field = m.name.slice(prefix.length);
+          if (field.includes(".") || field.includes("[")) {
+            ok = false;
+            break;
+          }
+          const lay = wgslFieldLayout(m.type);
+          if (!lay) {
+            ok = false;
+            break;
+          }
+          wOff = roundUp(wOff, lay.align);
+          if (wOff !== m.offset) {
+            ok = false;
+            break;
+          }
+          wOff += lay.size;
+          flatFields.push({ name: field, glslType: m.type });
+        }
+        if (ok && wOff <= item.shape.size) {
+          const allMember = item.perStage.every((p) => isOnlyMemberAccess(stages[p.stageIdx].source, p.varName));
+          if (allMember) {
+            item.isNatural = true;
+            item.directKind = "flatStruct";
+            item.flatFields = flatFields;
+          }
+        }
       }
     }
 
@@ -1180,13 +1354,31 @@ export class WGSLProgramLinker {
       reflection.uniformBlocks.push(reflected);
 
       if (page.natural) {
+        const helperStructs: string[] = [];
         const fields = page.items.map((item) => {
+          const fname = safeFieldName(item.name);
+          if (item.directKind === "boolScalar") {
+            return `  ${fname}: u32,`;
+          }
+          if (item.directKind === "sub16Array") {
+            const mapped = DIRECT_SUB16_ARRAY_MAP[item.glslType]!;
+            return `  @align(16) ${fname}: array<${mapped.vec4Type}, ${item.arrayLength}>,`;
+          }
+          if (item.directKind === "flatStruct") {
+            const uStructName = `${bindingName}_${fname}_U`;
+            const sFields = item.flatFields!.map(
+              (f) => `  ${safeFieldName(f.name)}: ${glslTypeToWGSL({ base: f.glslType })},`
+            );
+            helperStructs.push(`struct ${uStructName} {\n${sFields.join("\n")}\n}`);
+            return `  @align(16) @size(${item.shape.size}) ${fname}: ${uStructName},`;
+          }
           const wgslT = glslTypeToWGSL(
             item.arrayLength ? { base: item.glslType, arraySize: String(item.arrayLength) } : { base: item.glslType }
           );
-          return `  ${safeFieldName(item.name)}: ${wgslT},`;
+          return `  ${fname}: ${wgslT},`;
         });
         const decl =
+          (helperStructs.length ? `${helperStructs.join("\n")}\n` : "") +
           `struct ${bindingName}_Block {\n${fields.join("\n")}\n}\n` +
           `@group(2) @binding(${binding}) var<uniform> ${bindingName}: ${bindingName}_Block;`;
         for (let s = 0; s < 2; s++) {
@@ -1196,10 +1388,15 @@ export class WGSLProgramLinker {
             const p = item.perStage.find((x) => x.stageIdx === s);
             if (!p) continue;
             stageRemovedPrivateVars[s].add(p.varName);
-            stageReplacements[s].push([
-              new RegExp(`\\b${p.varName}\\b`, "g"),
-              `${bindingName}.${safeFieldName(item.name)}`
-            ]);
+            const target = `${bindingName}.${safeFieldName(item.name)}`;
+            if (item.directKind === "boolScalar") {
+              stageReplacements[s].push([new RegExp(`\\b${p.varName}\\b`, "g"), `(${target} != 0u)`]);
+            } else if (item.directKind === "sub16Array") {
+              const swizzle = DIRECT_SUB16_ARRAY_MAP[item.glslType]!.swizzle;
+              stageTransforms[s].push((src) => replaceIndexedIdent(src, p.varName, target, swizzle));
+            } else {
+              stageReplacements[s].push([new RegExp(`\\b${p.varName}\\b`, "g"), target]);
+            }
           }
         }
       } else {
@@ -1525,6 +1722,9 @@ export class WGSLProgramLinker {
       // Apply targeted replacements (UBO bindings, direct uniform accesses, sampler bindings)
       for (const [pattern, replacement] of stageReplacements[stageIdx]) {
         src = src.replace(pattern, replacement);
+      }
+      for (const transform of stageTransforms[stageIdx]) {
+        src = transform(src);
       }
       // Replace entry placeholder with synthesized @vertex / @fragment entry
       if (/\/\*@gs_entry_begin\*\/[\s\S]*?\/\*@gs_entry_end\*\//.test(src)) {

@@ -20,10 +20,12 @@ import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RHIBackend, RenderPassDescriptor, RenderPassLoadAction } from "../renderingHardwareInterface";
 import { ShaderDataGroup } from "../shader/enums/ShaderDataGroup";
+import { ComputeShader } from "../shader/ComputeShader";
 import { Shader } from "../shader/Shader";
 import { ShaderData } from "../shader/ShaderData";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import type { ShaderPass } from "../shader/ShaderPass";
+import { ShaderProperty } from "../shader/ShaderProperty";
 import { RenderTarget, Texture, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import {
   BloomDownScaleMode,
@@ -61,6 +63,13 @@ const SUN_LENS_FLARE_DOT_RADIUS = 1 / Math.sqrt(160.0);
 const SUN_LENS_FLARE_CLEAR_COLOR = new Color(0, 0, 0, 1);
 const SUN_LENS_FLARE_FULL_DEPTH_RECT = new Vector4(1, 1, 0, 0);
 
+const BLOOM_COMPUTE_SHADER_NAME = "PostProcess/BloomCompute";
+const BLOOM_BLIT_TEXTURE_PROP = ShaderProperty.getByName("renderer_BlitTexture");
+const BLOOM_HIGH_MIP_PROP = ShaderProperty.getByName("renderer_BloomHighMip");
+const BLOOM_OUTPUT_PROP = ShaderProperty.getByName("renderer_BloomOutput");
+const BLOOM_SRC_TEXEL_SIZE_PROP = ShaderProperty.getByName("renderer_SrcTexelSize");
+const BLOOM_DST_TEXEL_SIZE_PROP = ShaderProperty.getByName("renderer_DstTexelSize");
+
 export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
 
@@ -72,6 +81,12 @@ export class PostProcessUberPass extends PostProcessPass {
   private _bloomMaterial: Material;
   private _mipRT: RenderTarget[] = [];
   private _bloomMipCount = 0;
+  private _bloomComputeShader: ComputeShader | null = null;
+  private _bloomComputeData: ShaderData | null = null;
+  private _bloomSrcTexelSize = new Vector4();
+  private _bloomDstTexelSize = new Vector4();
+  private _bloomDownTextures: Texture2D[] = [];
+  private _bloomUpTextures: Texture2D[] = [];
 
   // Sun lens flare (Engine-shared static 34-quad geometry; per-camera TF history & VAOs live on BasicRenderPipeline)
   private _sunLensFlareMaterial: Material | null = null;
@@ -304,6 +319,12 @@ export class PostProcessUberPass extends PostProcessPass {
     this._releaseVolumetricLightRenderTargets();
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
+    this._bloomComputeShader?.destroy();
+    this._bloomComputeShader = null;
+    if (this._bloomComputeData) {
+      this._bloomComputeData._addReferCount(-1);
+      this._bloomComputeData = null;
+    }
     this._sunLensFlareMaterial?.destroy();
     this._sunLensFlareMaterial = null;
     this._sunLensFlareVisibilityPass = null;
@@ -978,13 +999,52 @@ export class PostProcessUberPass extends PostProcessPass {
 
     // Allocate mip pyramid (single RT per level; upsample blends in-place)
     const isHDR = camera._isInternalFormatHDR();
+    const rhi = engine._hardwareRenderer;
+    const mipRT = this._mipRT;
+
+    // Standard ComputeShader Bloom fast-path on compute-capable backends (single coalesced ComputePass)
+    const precompiledBloomCompute = rhi.supportsCompute
+      ? engine._builtinShaders.computeByName[BLOOM_COMPUTE_SHADER_NAME]
+      : undefined;
+    if (precompiledBloomCompute && rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
+      mipRT[0] = PipelineUtils.recreateRenderTargetIfNeeded(
+        engine,
+        mipRT[0],
+        tw,
+        th,
+        TextureFormat.R16G16B16A16_SFloat,
+        null,
+        false,
+        false,
+        false,
+        1,
+        TextureWrapMode.Clamp,
+        TextureFilterMode.Bilinear
+      );
+      if (mipRT.length > 1) {
+        this._releaseBloomRenderTargets(1);
+      }
+      const mip0Tex = <Texture2D>mipRT[0].getColorTexture(0);
+      this._dispatchBloomCompute(
+        engine,
+        precompiledBloomCompute,
+        srcTexture,
+        mip0Tex,
+        bloomParams,
+        exposureMultiplier,
+        mipCount,
+        highQualityFiltering.value
+      );
+      this._applyBloomToUber(uberShaderData, camera, mipRT[0], mip0Tex, dirtTexture.value, highQualityFiltering.value);
+      return;
+    }
+
     // Bloom only composites RGB, so prefer R11G11B10_UFloat even when scene HDR needs alpha
     const bloomColorFormat =
-      isHDR && engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
+      isHDR && rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
         ? TextureFormat.R11G11B10_UFloat
         : camera._getInternalColorTextureFormat();
     const isSRGB = !isHDR;
-    const mipRT = this._mipRT;
     let mipWidth = tw;
     let mipHeight = th;
     for (let i = 0; i < mipCount; i++) {
@@ -1039,9 +1099,28 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     // Setup bloom on uber
-    if (dirtTexture.value) {
+    const mip0 = mipRT[0];
+    this._applyBloomToUber(
+      uberShaderData,
+      camera,
+      mip0,
+      <Texture2D>mip0.getColorTexture(0),
+      dirtTexture.value,
+      highQualityFiltering.value
+    );
+  }
+
+  private _applyBloomToUber(
+    uberShaderData: ShaderData,
+    camera: Camera,
+    mip0: RenderTarget,
+    mip0Tex: Texture2D,
+    dirtTex: Texture | null,
+    highQuality: boolean
+  ): void {
+    if (dirtTex) {
       const dirtTilingOffset = uberShaderData.getVector4(BloomEffect._dirtTilingOffsetProp);
-      const dirtRatio = dirtTexture.value.width / dirtTexture.value.height;
+      const dirtRatio = dirtTex.width / dirtTex.height;
       const screenRatio = camera.aspectRatio;
       if (dirtRatio > screenRatio) {
         dirtTilingOffset.set(screenRatio / dirtRatio, 1, (1 - dirtTilingOffset.x) * 0.5, 0);
@@ -1051,13 +1130,138 @@ export class PostProcessUberPass extends PostProcessPass {
         dirtTilingOffset.set(1, 1, 0, 0);
       }
     }
-    const mip0 = mipRT[0];
-    uberShaderData.setTexture(BloomEffect._bloomTextureProp, mip0.getColorTexture(0));
-    if (highQualityFiltering.value) {
+    uberShaderData.setTexture(BloomEffect._bloomTextureProp, mip0Tex);
+    if (highQuality) {
       uberShaderData
         .getVector4(BloomEffect._bloomTexelSizeProp)
         .set(1 / mip0.width, 1 / mip0.height, mip0.width, mip0.height);
     }
+  }
+
+  private _ensureBloomComputeTexture(
+    engine: Engine,
+    list: Texture2D[],
+    index: number,
+    width: number,
+    height: number
+  ): Texture2D {
+    let tex = list[index];
+    if (tex && !tex.destroyed && tex.width === width && tex.height === height) {
+      return tex;
+    }
+    tex?.destroy();
+    tex = new Texture2D(engine, width, height, TextureFormat.R16G16B16A16_SFloat, false);
+    tex.wrapModeU = TextureWrapMode.Clamp;
+    tex.wrapModeV = TextureWrapMode.Clamp;
+    tex.filterMode = TextureFilterMode.Bilinear;
+    tex.isGCIgnored = true;
+    list[index] = tex;
+    return tex;
+  }
+
+  private _dispatchBloomCompute(
+    engine: Engine,
+    precompiled: NonNullable<Engine["_builtinShaders"]["computeByName"][string]>,
+    srcTexture: Texture2D,
+    outputTexture: Texture2D,
+    bloomParams: Vector4,
+    exposureMultiplier: number,
+    mipCount: number,
+    highQuality: boolean
+  ): void {
+    let cs = this._bloomComputeShader;
+    if (!cs || cs.destroyed) {
+      cs = ComputeShader.createFromPrecompiled(precompiled, engine);
+      this._bloomComputeShader = cs;
+    }
+    let data = this._bloomComputeData;
+    if (!data) {
+      data = new ShaderData(ShaderDataGroup.Material);
+      data._addReferCount(1);
+      data.setVector4(BLOOM_SRC_TEXEL_SIZE_PROP, this._bloomSrcTexelSize);
+      data.setVector4(BLOOM_DST_TEXEL_SIZE_PROP, this._bloomDstTexelSize);
+      this._bloomComputeData = data;
+    }
+    data.setVector4(BloomEffect._bloomParams, bloomParams);
+    data.setFloat(ColorAdjustmentsEffect._postExposureProperty, exposureMultiplier);
+    if (highQuality) {
+      data.enableMacro(BloomEffect._hqMacro);
+    } else {
+      data.disableMacro(BloomEffect._hqMacro);
+    }
+
+    const downList = this._bloomDownTextures;
+    const upList = this._bloomUpTextures;
+    let mw = outputTexture.width;
+    let mh = outputTexture.height;
+
+    if (mipCount <= 1) {
+      this._releaseBloomComputeTextures(0);
+      this._bloomSrcTexelSize.set(1 / srcTexture.width, 1 / srcTexture.height, srcTexture.width, srcTexture.height);
+      this._bloomDstTexelSize.set(1 / mw, 1 / mh, mw, mh);
+      data.setTexture(BLOOM_BLIT_TEXTURE_PROP, srcTexture);
+      data.setTexture(BLOOM_OUTPUT_PROP, outputTexture);
+      cs.dispatch("Prefilter", (mw + 7) >> 3, (mh + 7) >> 3, 1, data);
+      return;
+    }
+
+    // Ensure intermediate mip pyramid textures (down[0..mipCount-1], up[0..mipCount-2] where up[0] is outputTexture)
+    for (let i = 0; i < mipCount; i++) {
+      this._ensureBloomComputeTexture(engine, downList, i, mw, mh);
+      if (i > 0 && i < mipCount - 1) {
+        this._ensureBloomComputeTexture(engine, upList, i, mw, mh);
+      }
+      mw = Math.max(1, mw >> 1);
+      mh = Math.max(1, mh >> 1);
+    }
+    this._releaseBloomComputeTextures(mipCount);
+
+    // 1. Prefilter: srcTexture -> down[0]
+    const down0 = downList[0];
+    this._bloomSrcTexelSize.set(1 / srcTexture.width, 1 / srcTexture.height, srcTexture.width, srcTexture.height);
+    this._bloomDstTexelSize.set(1 / down0.width, 1 / down0.height, down0.width, down0.height);
+    data.setTexture(BLOOM_BLIT_TEXTURE_PROP, srcTexture);
+    data.setTexture(BLOOM_OUTPUT_PROP, down0);
+    cs.dispatch("Prefilter", (down0.width + 7) >> 3, (down0.height + 7) >> 3, 1, data);
+
+    // 2. Downsample: down[i - 1] -> down[i]
+    for (let i = 1; i < mipCount; i++) {
+      const src = downList[i - 1];
+      const dst = downList[i];
+      this._bloomSrcTexelSize.set(1 / src.width, 1 / src.height, src.width, src.height);
+      this._bloomDstTexelSize.set(1 / dst.width, 1 / dst.height, dst.width, dst.height);
+      data.setTexture(BLOOM_BLIT_TEXTURE_PROP, src);
+      data.setTexture(BLOOM_OUTPUT_PROP, dst);
+      cs.dispatch("Downsample", (dst.width + 7) >> 3, (dst.height + 7) >> 3, 1, data);
+    }
+
+    // 3. Upsample: lowMip + down[i] -> up[i] (final i === 0 writes directly into outputTexture / mipRT[0])
+    let lowMip = downList[mipCount - 1];
+    for (let i = mipCount - 2; i >= 0; i--) {
+      const highMip = downList[i];
+      const dst = i === 0 ? outputTexture : upList[i];
+      this._bloomSrcTexelSize.set(1 / lowMip.width, 1 / lowMip.height, lowMip.width, lowMip.height);
+      this._bloomDstTexelSize.set(1 / dst.width, 1 / dst.height, dst.width, dst.height);
+      data.setTexture(BLOOM_BLIT_TEXTURE_PROP, lowMip);
+      data.setTexture(BLOOM_HIGH_MIP_PROP, highMip);
+      data.setTexture(BLOOM_OUTPUT_PROP, dst);
+      cs.dispatch("Upsample", (dst.width + 7) >> 3, (dst.height + 7) >> 3, 1, data);
+      lowMip = dst;
+    }
+  }
+
+  private _releaseBloomComputeTextures(keepMipCount: number): void {
+    const downList = this._bloomDownTextures;
+    for (let i = keepMipCount; i < downList.length; i++) {
+      downList[i]?.destroy();
+    }
+    downList.length = Math.min(downList.length, keepMipCount);
+    const upKeep = Math.max(0, keepMipCount - 1);
+    const upList = this._bloomUpTextures;
+    for (let i = upKeep; i < upList.length; i++) {
+      upList[i]?.destroy();
+    }
+    upList.length = Math.min(upList.length, upKeep);
   }
 
   private _releaseBloomRenderTargets(fromIndex = 0): void {
@@ -1072,6 +1276,7 @@ export class PostProcessUberPass extends PostProcessPass {
     mipRT.length = fromIndex;
     if (fromIndex === 0) {
       this._bloomMipCount = 0;
+      this._releaseBloomComputeTextures(0);
     }
   }
 }

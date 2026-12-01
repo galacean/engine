@@ -33,6 +33,8 @@ interface Chunk {
 interface History {
   draws: number;
   chunks: Chunk[];
+  cooldown: number;
+  rebuilt: boolean;
 }
 
 /** Replays unchanged native draw streams. Dynamic viewport, scissor, blend and stencil reference remain pass commands. */
@@ -67,11 +69,19 @@ export class WebGPUDrawBundles implements RenderDrawCommands {
     }
     let history = histories.get(key);
     if (!history) {
-      history = { draws: 0, chunks: [] };
+      history = { draws: 0, chunks: [], cooldown: 0, rebuilt: false };
       histories.set(key, history);
     }
     this._history = history;
-    this._enabled = force || history.draws >= 32;
+    history.rebuilt = false;
+    if (force) {
+      this._enabled = true;
+    } else if (history.cooldown > 0) {
+      history.cooldown--;
+      this._enabled = false;
+    } else {
+      this._enabled = history.draws >= 32;
+    }
     this._nativePass = pass;
     this._descriptor = this._enabled
       ? { colorFormats: colors, depthStencilFormat: depth, sampleCount: samples }
@@ -116,7 +126,14 @@ export class WebGPUDrawBundles implements RenderDrawCommands {
     if (!this._history) return;
     this.flush();
     this._history.draws = this._draws;
-    if (this._enabled) this._history.chunks.length = this._chunkIndex;
+    if (this._enabled) {
+      this._history.chunks.length = this._chunkIndex;
+      // If dynamic UBO offsets or draw states forced a rebuild this frame, back off so we don't
+      // thrash GPURenderBundle / MTLIndirectCommandBuffer reconstruction every single frame.
+      if (this._history.rebuilt) {
+        this._history.cooldown = 60;
+      }
+    }
     this._history = this._chunk = this._nativePass = undefined;
     this._enabled = false;
   }
@@ -219,6 +236,9 @@ export class WebGPUDrawBundles implements RenderDrawCommands {
 
   private _recordPrefix(): void {
     if (this._encoder) return;
+    if (this._history && this._chunk!.native) {
+      this._history.rebuilt = true;
+    }
     const encoder = (this._encoder = this._device.createRenderBundleEncoder(this._descriptor!));
     const records = this._chunk!.records;
     for (let i = 0; i < this._cursor; i++) this._encode(encoder, records[i]);

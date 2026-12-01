@@ -1,6 +1,9 @@
 import { BufferBindFlag, BufferUsage, IPlatformBuffer, SetDataOptions } from "@galacean/engine-core";
 import type { WebGPUGraphicDevice } from "./WebGPUGraphicDevice";
 
+/** Number of in-flight GPU submissions kept physically isolated before a backing GPUBuffer is reused. */
+const FRAMES_IN_FLIGHT = 3;
+
 export class WebGPUBuffer implements IPlatformBuffer {
   readonly supportsSynchronousReadback = false;
   readonly byteLength: number;
@@ -46,22 +49,32 @@ export class WebGPUBuffer implements IPlatformBuffer {
       type === BufferBindFlag.ConstantBuffer
         ? GPUBufferUsage.UNIFORM
         : type === BufferBindFlag.IndexBuffer
-          ? GPUBufferUsage.INDEX
+          ? GPUBufferUsage.INDEX | GPUBufferUsage.STORAGE
           : GPUBufferUsage.VERTEX | GPUBufferUsage.STORAGE | GPUBufferUsage.UNIFORM;
-    this._usage = binding | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+    this._usage = binding | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
     this._gpuBuffer = this._allocate();
     if (data) this.setData(size, data);
   }
 
   bind(): void {}
 
-  restartUniformArena(): void {
-    // Previous draws in this encoder retain their physical buffer. Untouched
-    // bytes in the new cycle cannot be observed and do not need a GPU clear.
-    if (this._serial === this._device.submissionSerial) {
+  restartUniformArena(onlyIfPriorInFlight = false): boolean {
+    // Previous draws in this encoder or recent in-flight submissions retain their physical buffer.
+    // Untouched bytes in the new cycle cannot be observed and do not need a GPU clear.
+    const serial = this._device.submissionSerial;
+    const inFlight = this._serial >= 0 && serial - this._serial < FRAMES_IN_FLIGHT;
+    if (onlyIfPriorInFlight) {
+      if (!inFlight || this._serial === serial) return false;
       this._rotateBacking();
       this._serial = -1;
+      return true;
     }
+    if (inFlight) {
+      this._rotateBacking();
+      this._serial = -1;
+      return true;
+    }
+    return false;
   }
 
   writeUniformArrayRange(offset: number, data: Uint32Array, zeroStart: number, zeroEnd: number): void {
@@ -125,6 +138,10 @@ export class WebGPUBuffer implements IPlatformBuffer {
       throw new RangeError("Instance records exceed the uniform binding size.");
     }
     if (this._instanceSubmission !== serial) {
+      if (this._instanceSubmission >= 0 && serial - this._instanceSubmission < FRAMES_IN_FLIGHT) {
+        this._rotateBacking();
+        this._serial = -1;
+      }
       this._instanceSubmission = serial;
       this._instanceOffset = 0;
     } else if (this._instanceOffset + bindingSize > this.byteLength) {
@@ -180,9 +197,12 @@ export class WebGPUBuffer implements IPlatformBuffer {
     const length = Math.ceil(end / 4) * 4 - aligned;
     let initialized = true;
     let orderedWrite = false;
+    const serial = this._device.submissionSerial;
+    const sameSubmission = this._serial === serial;
+    const priorInFlight = !sameSubmission && this._serial >= 0 && serial - this._serial < FRAMES_IN_FLIGHT;
     if (
-      this._serial === this._device.submissionSerial &&
-      (discard || (this._usedStart < aligned + length && aligned < this._usedEnd))
+      (sameSubmission && (discard || (this._usedStart < aligned + length && aligned < this._usedEnd))) ||
+      (priorInFlight && (discard || (offset === 0 && end === this.byteLength)))
     ) {
       if (discard || (offset === 0 && end === this.byteLength)) {
         initialized = this._rotateBacking();
@@ -316,13 +336,13 @@ export class WebGPUBuffer implements IPlatformBuffer {
     }
   }
 
-  /** After submission, queue writes to a previous backing are ordered after all commands that consumed it. */
+  /** Rotate to a physical backing that is no longer referenced by any in-flight GPU submission. */
   private _rotateBacking(): boolean {
     const spares = (this._spares ??= []);
     const submission = this._device.submissionSerial;
     for (let i = 0; i < spares.length; i++) {
       const spare = spares[i];
-      if (spare.submission === submission) continue;
+      if (submission - spare.submission < FRAMES_IN_FLIGHT) continue;
       const previous = this._gpuBuffer;
       this._gpuBuffer = spare.buffer;
       spare.buffer = previous;

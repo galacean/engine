@@ -64,7 +64,7 @@ export class FinalPass extends PipelinePass {
     const enableFXAA = camera.antiAliasing === AntiAliasing.FXAA;
     const isFullViewport = viewport.x === 0 && viewport.y === 0 && viewport.z === 1 && viewport.w === 1;
     const finalLoadAction =
-      renderTarget && renderTarget.colorTextureCount === 1 && isFullViewport
+      (!renderTarget || renderTarget.colorTextureCount === 1) && isFullViewport
         ? RenderPassLoadAction.DontCare
         : RenderPassLoadAction.Load;
 
@@ -74,6 +74,7 @@ export class FinalPass extends PipelinePass {
       const srgbTarget = this._srgbRenderTarget!;
       passDescriptor.reset(srgbTarget);
       passDescriptor.colorLoadAction = RenderPassLoadAction.DontCare;
+      passDescriptor.useDepthStencil = false;
       context.beginRenderPass(passDescriptor);
       Blitter.draw(engine, sourceTexture, 0, this._sRGBmaterial, 0);
       context.endRenderPass();
@@ -81,12 +82,14 @@ export class FinalPass extends PipelinePass {
       const sRGBTexture = <Texture2D>srgbTarget.getColorTexture();
       passDescriptor.reset(renderTarget, viewport);
       passDescriptor.colorLoadAction = finalLoadAction;
+      passDescriptor.useDepthStencil = false;
       context.beginRenderPass(passDescriptor);
       Blitter.draw(engine, sRGBTexture, 0, this._antiAliasingMaterial, 0);
       context.endRenderPass();
     } else {
       passDescriptor.reset(renderTarget, viewport);
       passDescriptor.colorLoadAction = finalLoadAction;
+      passDescriptor.useDepthStencil = false;
       context.beginRenderPass(passDescriptor);
       Blitter.draw(engine, sourceTexture, 0, this._sRGBmaterial, 0);
       context.endRenderPass();

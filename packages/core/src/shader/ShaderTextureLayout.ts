@@ -97,7 +97,12 @@ export class ShaderTextureLayout {
     const textures = this._textureIdentities;
     const formats = this._arrayFormats;
     if (textures) map = map.specialize("texture classes");
-    for (const slot of this._slots) {
+    const slots = this._slots;
+    const slotCount = slots.length;
+    if (slotCount === 0) return map;
+    const float32Filterable = this._float32Filterable;
+    for (let i = 0; i < slotCount; ++i) {
+      const slot = slots[i];
       const { layout, property } = slot;
       const value = ShaderData._findValue(
         property._uniqueId,
@@ -111,15 +116,18 @@ export class ShaderTextureLayout {
       const supplied =
         layout.arrayIndex === undefined ? (value as Texture) : (value as Texture[] | undefined)?.[layout.arrayIndex];
       const texture = supplied && !supplied.destroyed ? supplied : slot.fallback;
-      const format = texture?.format;
-      slot.unfilterable =
-        layout.sampleType === "float" &&
-        !!texture &&
-        (texture._isDepthTexture ||
-          (!this._float32Filterable &&
-            (format === TextureFormat.R32_SFloat ||
-              format === TextureFormat.R32G32_SFloat ||
-              format === TextureFormat.R32G32B32A32_SFloat)));
+      if (float32Filterable) {
+        slot.unfilterable = layout.sampleType === "float" && !!texture && texture._isDepthTexture;
+      } else {
+        const format = texture?.format;
+        slot.unfilterable =
+          layout.sampleType === "float" &&
+          !!texture &&
+          (texture._isDepthTexture ||
+            format === TextureFormat.R32_SFloat ||
+            format === TextureFormat.R32G32_SFloat ||
+            format === TextureFormat.R32G32B32A32_SFloat);
+      }
       if (slot.unfilterable) map = map.specialize(slot.name);
       if (identities && layout.samplerType && layout.samplerBinding !== undefined) {
         const sampler = this._device.getTextureSamplerKey!(
@@ -130,6 +138,7 @@ export class ShaderTextureLayout {
         map = map.specialize(slot.samplerClass);
       }
       if (textures && formats) {
+        const format = texture?.format;
         slot.textureClass = equivalenceClass(texture, textures);
         const key = texture && this._device.getTextureArrayKey?.(texture);
         slot.arrayClass = key === undefined ? -1 : equivalenceClass(key, formats);

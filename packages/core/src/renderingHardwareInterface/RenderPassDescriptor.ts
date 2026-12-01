@@ -43,6 +43,8 @@ export class RenderPassDescriptor {
   clearStencil: number = 0;
   /** Optional debug label for GPU profilers and render pass inspection. */
   label?: string = undefined;
+  /** Whether the default backbuffer pass attaches a depth-stencil buffer (`false` for full-screen color-only blits). */
+  useDepthStencil: boolean = true;
 
   /**
    * Reset target binding and all attachment actions to safe defaults (`Load` / `Store`) without allocating.
@@ -82,6 +84,7 @@ export class RenderPassDescriptor {
     this.stencilStoreAction = RenderPassStoreAction.Store;
     this.clearStencil = 0;
     this.label = undefined;
+    this.useDepthStencil = true;
     return this;
   }
 }

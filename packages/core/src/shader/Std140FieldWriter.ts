@@ -3,10 +3,20 @@ import type { ShaderPropertyValueType } from "./ShaderData";
 
 type WordView = Float32Array | Int32Array;
 
+const enum WriterKind {
+  Scalar = 0,
+  Vec2 = 1,
+  Vec3 = 2,
+  Vec4 = 3,
+  Mat4 = 4,
+  General = 5
+}
+
 /** Packs tightly stored ShaderData values using compiler-supplied std140 byte strides. */
 export class Std140FieldWriter {
   private static readonly _components = [0, 0, 0, 0];
   readonly useIntView: boolean;
+  private readonly _kind: WriterKind;
   private readonly _arrayCount: number;
   private readonly _arrayStride: number;
   private readonly _columns: number;
@@ -31,21 +41,117 @@ export class Std140FieldWriter {
       (!matrix || this._matrixStride === this._rows) && (!arrayLength || this._arrayStride === components)
         ? components * this._arrayCount
         : 0;
+    if (this._arrayStride === 0 && this._columns === 1) {
+      this._kind =
+        this._rows === 1
+          ? WriterKind.Scalar
+          : this._rows === 2
+            ? WriterKind.Vec2
+            : this._rows === 3
+              ? WriterKind.Vec3
+              : WriterKind.Vec4;
+    } else if (!arrayLength && this._contiguousLength === 16) {
+      this._kind = WriterKind.Mat4;
+    } else {
+      this._kind = WriterKind.General;
+    }
   }
 
   write(view: WordView, offset: number, value: ShaderPropertyValueType | undefined): void {
+    const kind = this._kind;
+    if (kind === WriterKind.Scalar) {
+      if (typeof value === "number") {
+        view[offset] = value;
+        return;
+      }
+      if (value == null) {
+        view[offset] = 0;
+        return;
+      }
+    } else if (kind === WriterKind.Vec4) {
+      if (value == null) {
+        view[offset] = 0;
+        view[offset + 1] = 0;
+        view[offset + 2] = 0;
+        view[offset + 3] = 0;
+        return;
+      }
+      const v = value as Vector4 & Color;
+      if (v.x !== undefined) {
+        view[offset] = v.x;
+        view[offset + 1] = v.y;
+        view[offset + 2] = v.z ?? 0;
+        view[offset + 3] = v.w ?? 0;
+        return;
+      }
+      if (v.r !== undefined) {
+        view[offset] = v.r;
+        view[offset + 1] = v.g;
+        view[offset + 2] = v.b;
+        view[offset + 3] = v.a;
+        return;
+      }
+    } else if (kind === WriterKind.Vec3) {
+      if (value == null) {
+        view[offset] = 0;
+        view[offset + 1] = 0;
+        view[offset + 2] = 0;
+        return;
+      }
+      const v = value as Vector4 & Color;
+      if (v.x !== undefined) {
+        view[offset] = v.x;
+        view[offset + 1] = v.y;
+        view[offset + 2] = v.z ?? 0;
+        return;
+      }
+      if (v.r !== undefined) {
+        view[offset] = v.r;
+        view[offset + 1] = v.g;
+        view[offset + 2] = v.b;
+        return;
+      }
+    } else if (kind === WriterKind.Vec2) {
+      if (value == null) {
+        view[offset] = 0;
+        view[offset + 1] = 0;
+        return;
+      }
+      const v = value as Vector4;
+      if (v.x !== undefined) {
+        view[offset] = v.x;
+        view[offset + 1] = v.y;
+        return;
+      }
+    } else if (kind === WriterKind.Mat4) {
+      if (value != null) {
+        const src = (value as Matrix).elements;
+        if (src && src.length === 16) {
+          view.set(src, offset);
+          return;
+        }
+      } else {
+        view.fill(0, offset, offset + 16);
+        return;
+      }
+    }
+
     if (typeof value === "number") {
       this._writeVector(view, offset, value, 0, 0, 0);
-    } else if (value && "x" in value) {
+    } else if (value && (value as Vector4).x !== undefined) {
       const v = value as Vector4;
       this._writeVector(view, offset, v.x, v.y, v.z ?? 0, v.w ?? 0);
-    } else if (value && "r" in value) {
+    } else if (value && (value as Color).r !== undefined) {
       const color = value as Color;
       this._writeVector(view, offset, color.r, color.g, color.b, color.a);
     } else {
       // Matrix.elements and ShaderData arrays contain tightly packed column-major values.
       const source =
-        value && "elements" in value ? (value as Matrix).elements : ArrayBuffer.isView(value) ? value : null;
+        value && (value as Matrix).elements !== undefined
+          ? (value as Matrix).elements
+          : ArrayBuffer.isView(value)
+            ? (value as Float32Array | Int32Array | Uint32Array)
+            : null;
       this._writeArray(view, offset, source);
     }
   }

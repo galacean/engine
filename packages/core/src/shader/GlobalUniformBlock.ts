@@ -69,10 +69,10 @@ export class GlobalUniformBlock {
     this._staging = new Uint32Array(data);
     this._previous = new Uint32Array(size / 4);
     // A compact per-draw block can contain both transform matrices and material values.
-    this._cacheRendererValues = layout.name === "Auto" && size <= 256;
+    this._cacheRendererValues = layout.name === "Auto" && size <= 1024;
     if (this._cacheRendererValues) this._rendererKey = RendererUniformKey.create(layout);
-    // Retain at most 1 KiB of extra packed values for small automatically grouped blocks.
-    if (layout.name === "Auto" && size <= 128) {
+    // Retain up to 8 KiB of extra packed values for automatically grouped material blocks to avoid redundant uploads.
+    if (layout.name === "Auto" && size <= 1024) {
       this._materialRanges = Array.from({ length: 8 }, () => ({ words: new Uint32Array(size / 4), offset: -1 }));
     }
     this._group =
@@ -216,15 +216,20 @@ export class GlobalUniformBlock {
     let next = last < 0 ? 0 : last + this._stride;
     const wrap = next >= buffer.byteLength;
     let discard = wrap;
+    const platform = buffer._platformBuffer;
+    let rotated = false;
     if (wrap) {
       next = 0;
-      const platform = buffer._platformBuffer;
       if (platform.restartUniformArena) {
-        platform.restartUniformArena();
+        platform.restartUniformArena(false);
         discard = false;
+        rotated = true;
       }
+    } else if (platform.restartUniformArena?.(true)) {
+      next = 0;
+      rotated = true;
     }
-    if ((wrap || contentLost) && ranges) {
+    if ((wrap || rotated || contentLost) && ranges) {
       // All offsets refer to the old store, even when its contents match the current values.
       for (let i = 0; i < ranges.length; ++i) ranges[i].offset = -1;
       this._nextMaterialRange = 0;

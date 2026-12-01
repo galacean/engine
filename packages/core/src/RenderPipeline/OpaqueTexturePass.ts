@@ -39,9 +39,14 @@ export class OpaqueTexturePass extends PipelinePass {
     const isHDR = camera._isInternalFormatHDR();
     const isSRGB = !isHDR;
     const colorFormat =
-      isHDR && rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
-        ? TextureFormat.R11G11B10_UFloat
-        : camera._getInternalColorTextureFormat();
+      isHDR &&
+      requireMipmaps &&
+      rhi.supportsCompute &&
+      rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)
+        ? TextureFormat.R16G16B16A16_SFloat
+        : isHDR && rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
+          ? TextureFormat.R11G11B10_UFloat
+          : camera._getInternalColorTextureFormat();
     const canHardwareMip =
       requireMipmaps && Math.max(targetW, targetH) > 1 && rhi.supportsGenerateMipmaps(colorFormat, isSRGB);
 

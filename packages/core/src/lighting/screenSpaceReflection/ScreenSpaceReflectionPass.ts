@@ -1637,7 +1637,12 @@ export class ScreenSpaceReflectionPass extends PipelinePass {
       this._usesPackedHDRReinhard = isHDR;
     }
 
-    if (rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)) {
+    if (rhi.supportsCompute && rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
+      // Storage-capable HDR format enables single-ComputePass workgroup mipmap generation on WebGPU
+      // instead of 9 separate raster RenderPasses.
+      this._colorPyramidFormat = TextureFormat.R16G16B16A16_SFloat;
+      this._colorPyramidSRGB = false;
+    } else if (rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)) {
       this._colorPyramidFormat = TextureFormat.R11G11B10_UFloat;
       this._colorPyramidSRGB = false;
     } else if (rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {

@@ -116,6 +116,9 @@ describe("large packed uniform arrays", () => {
     try {
       // Two aligned slots per native backing. Five pending draws force two rotations before submission.
       for (const length of [311, 21, 43, 21, 43]) visit(length);
+      // Advance past the 3-frame in-flight isolation window so prior physical pages are safe to reclaim.
+      submit();
+      submit();
       submit();
       // Revisit two native pages with known zero tails. Shrinking an old 311-joint slot must zero all its stale entries.
       const costs = [visit(21, element), visit(43), visit(21), visit(21), visit(43)];

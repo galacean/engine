@@ -269,8 +269,10 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
   private _pendingClearFlags = CameraClearFlags.None;
   private _colorStore = RenderPassStoreAction.Store;
   private _depthStore = RenderPassStoreAction.Store;
+  private _useMainDepthStencil = true;
   private _pendingClearColor = new Color();
   private _mainDepthTexture?: GPUTexture;
+  private _mainDepthView?: GPUTextureView;
   private _externalTarget?: WebGPUProjectionTarget;
   private _renderState: AppliedRenderState;
   private readonly _mipmapGenerator: WebGPUMipmapGenerator;
@@ -757,6 +759,8 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     this.endRenderPass();
     this._colorStore = RenderPassStoreAction.Store;
     this._depthStore = RenderPassStoreAction.Store;
+    this._useMainDepthStencil = true;
+    this._attachments = undefined;
     this._renderPassLabel = renderTarget ? "offscreen-render" : "main-render";
     this._bindTargetAndViewport(renderTarget, viewport, mipLevel, faceIndex);
   }
@@ -766,6 +770,11 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     const { renderTarget, viewport, mipLevel, faceIndex } = descriptor;
     this._colorStore = descriptor.colorStoreAction;
     this._depthStore = descriptor.depthStoreAction;
+    const nextUseDepth = renderTarget ? true : descriptor.useDepthStencil !== false;
+    if (this._useMainDepthStencil !== nextUseDepth) {
+      this._useMainDepthStencil = nextUseDepth;
+      this._attachments = undefined;
+    }
     this._renderPassLabel = descriptor.label ?? (renderTarget ? "offscreen-render" : "main-render");
     const fullViewport = viewport.x === 0 && viewport.y === 0 && viewport.z === 1 && viewport.w === 1;
     if (
@@ -958,9 +967,9 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
       this.device.queue.submit([this._commandEncoder.finish()]);
       this._gpuTimingProfiler.readAfterSubmit(timingReadback);
       this._commandEncoder = undefined;
+      this.submissionSerial++;
+      this._uploadOffset = 0;
     }
-    this.submissionSerial++;
-    this._uploadOffset = 0;
     if (this._retiredResources.length > 0) {
       const retired = this._retiredResources;
       this._retiredResources = [];
@@ -997,6 +1006,7 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
         // A fresh device has no upload page until its first ordered write.
         this._uploadPage = undefined;
         this._mainDepthTexture = undefined;
+        this._mainDepthView = undefined;
         this._externalTarget = undefined;
         this._attachments = undefined;
         this._renderPass = this._computePass = this._commandEncoder = undefined;
@@ -1097,7 +1107,9 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     }
     const external = this._externalTarget;
     const color = external?.viewDescriptor.format ?? external?.color.format ?? this.canvasFormat;
-    const depthStencilFormat = external?.depthStencil?.format ?? this._surfaceDepthFormat;
+    const depthStencilFormat = this._useMainDepthStencil
+      ? (external?.depthStencil?.format ?? this._surfaceDepthFormat)
+      : undefined;
     const sampleCount = external?.color.sampleCount ?? 1;
     return (this._attachments = {
       colorFormats: [color],
@@ -1449,7 +1461,7 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
 
   private _createMainRenderPassDescriptor(): GPURenderPassDescriptor {
     const external = this._externalTarget;
-    const format = external?.depthStencil?.format ?? this._surfaceDepthFormat;
+    const format = this._useMainDepthStencil ? (external?.depthStencil?.format ?? this._surfaceDepthFormat) : undefined;
     const hasDepth = format?.startsWith("depth"),
       hasStencil = format?.includes("stencil");
     if (format && !external?.depthStencil) this._ensureMainDepthTexture();
@@ -1481,13 +1493,15 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
       ],
       depthStencilAttachment: format
         ? {
-            view: (external?.depthStencil ?? this._mainDepthTexture)!.createView({
-              dimension: "2d",
-              baseArrayLayer: external?.viewDescriptor.baseArrayLayer,
-              baseMipLevel: external?.viewDescriptor.baseMipLevel,
-              arrayLayerCount: 1,
-              mipLevelCount: 1
-            }),
+            view: external?.depthStencil
+              ? external.depthStencil.createView({
+                  dimension: "2d",
+                  baseArrayLayer: external.viewDescriptor.baseArrayLayer,
+                  baseMipLevel: external.viewDescriptor.baseMipLevel,
+                  arrayLayerCount: 1,
+                  mipLevelCount: 1
+                })
+              : this._mainDepthView!,
             depthClearValue: clearDepth && hasDepth ? 1 : undefined,
             depthLoadOp: hasDepth ? (clearDepth ? "clear" : "load") : undefined,
             depthStoreOp: hasDepth ? "store" : undefined,
@@ -1524,6 +1538,11 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
       mipLevelCount: mips,
       format: this._surfaceDepthFormat!,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+    });
+    this._mainDepthView = this._mainDepthTexture.createView({
+      dimension: "2d",
+      arrayLayerCount: 1,
+      mipLevelCount: 1
     });
   }
 

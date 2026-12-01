@@ -20,9 +20,14 @@ export interface IPlatformBuffer {
   /** Revision of the actual contents, including writes outside the uniform arena. */
   readonly uniformContentRevision?: number;
 
-  /** Begin a new cycle in a private sequential uniform arena. Its owner invalidates
-   * every prior range and overwrites each new range before it can be bound. */
-  restartUniformArena?(): void;
+  /**
+   * Begin a new cycle in a private sequential uniform arena. Its owner invalidates
+   * every prior range and overwrites each new range before it can be bound.
+   * When `onlyIfPriorInFlight` is true, rotates only if a previous in-flight GPU submission
+   * referenced the current physical backing (preventing cross-frame Write-After-Read stalls).
+   * Returns `true` when the backing rotated and prior offsets must be invalidated.
+   */
+  restartUniformArena?(onlyIfPriorInFlight?: boolean): boolean;
 
   readonly supportsSynchronousReadback?: boolean;
   /** Changes when a GPU shader writes the buffer without supplying CPU data. */
