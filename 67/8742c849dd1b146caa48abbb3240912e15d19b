@@ -1,0 +1,26 @@
+tests/src/core/postProcess/PostProcess.test.ts
+  s_1ed1c5e2854986::t_df6baccff8c89d 323-332
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_df6baccff8c89d 111-133
+  s_1ed1c5e2854986::t_51522edb4901ab 461-468
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_1ed1c5e2854986::t_768060ee8b082f 86-87
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_768060ee8b082f 35-37,43,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "678742c849dd1b146caa48abbb3240912e15d19b",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
