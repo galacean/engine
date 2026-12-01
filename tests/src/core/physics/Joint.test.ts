@@ -36,6 +36,36 @@ describe("Joint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -9.81, 0);
   });
 
+  it.each([
+    { scale: new Vector3(0, 2, 4), expected: new Vector3(0, 2, 2) },
+    { scale: new Vector3(0, 0, 4), expected: new Vector3(0, 0, 2) },
+    { scale: new Vector3(0, 0, 0), expected: new Vector3() }
+  ])("projects the connected anchor onto the axes preserved by scale $scale", ({ scale, expected }) => {
+    const target = rootEntity.createChild();
+    target.transform.setPosition(4, 2, 1);
+    target.transform.scale = scale;
+    const body = rootEntity.createChild();
+    body.transform.setPosition(7, 6, 9);
+    body.addComponent(DynamicCollider);
+    const joint = body.addComponent(FixedJoint);
+    joint.connectedCollider = target.addComponent(StaticCollider);
+    expect(Vector3.distance(joint.connectedAnchor, expected)).toBeLessThan(1e-5);
+  });
+
+  it("keeps an unreachable offset out of a rotated child's local anchor", () => {
+    const parent = rootEntity.createChild();
+    parent.transform.setScale(0, 1, 1);
+    parent.transform.setRotation(0, 0, 30);
+    const target = parent.createChild();
+    target.transform.setRotation(0, 0, -30);
+    const body = rootEntity.createChild();
+    body.transform.setPosition(Math.sqrt(3) / 2, 0.5, 0);
+    body.addComponent(DynamicCollider);
+    const joint = body.addComponent(FixedJoint);
+    joint.connectedCollider = target.addComponent(StaticCollider);
+    expect(joint.connectedAnchor.length()).toBeLessThan(1e-5);
+  });
+
   it("connected to null", function () {
     const box = addBox(new Vector3(1, 1, 1), DynamicCollider, new Vector3(0, 0, 0));
 

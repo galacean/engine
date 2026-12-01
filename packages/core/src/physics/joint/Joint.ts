@@ -1,6 +1,6 @@
 import { DataObject } from "../../base/DataObject";
 import { IJoint } from "@galacean/engine-design";
-import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { Component } from "../../Component";
 import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
 import { Entity } from "../../Entity";
@@ -8,6 +8,7 @@ import { TransformModifyFlags } from "../../Transform";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { Collider } from "../Collider";
 import { DynamicCollider } from "../DynamicCollider";
+import { JointAnchorFrame } from "./JointAnchorFrame";
 
 /**
  * A base class providing common functionality for joints.
@@ -17,7 +18,6 @@ import { DynamicCollider } from "../DynamicCollider";
 export abstract class Joint extends Component {
   private static _tempVector3 = new Vector3();
   private static _tempQuat = new Quaternion();
-  private static _tempMatrix = new Matrix();
 
   protected _colliderInfo = new JointColliderInfo();
   protected _connectedColliderInfo = new JointColliderInfo();
@@ -240,10 +240,10 @@ export abstract class Joint extends Component {
     connectedAnchor._onValueChanged = null;
     if (connectedCollider) {
       const tempVector3 = Joint._tempVector3;
-      const tempMatrix = Joint._tempMatrix;
       Vector3.transformCoordinate(colliderInfo.anchor, this.entity.transform.worldMatrix, tempVector3);
-      Matrix.invert(connectedCollider.entity.transform.worldMatrix, tempMatrix);
-      Vector3.transformCoordinate(tempVector3, tempMatrix, connectedAnchor);
+      const target = connectedCollider.entity;
+      tempVector3.subtract(target.transform.worldPosition);
+      JointAnchorFrame.worldOffsetToLocal(target, tempVector3, connectedAnchor);
     } else {
       Vector3.transformCoordinate(colliderInfo.anchor, this.entity.transform.worldMatrix, connectedActualAnchor);
       connectedAnchor.copyFrom(connectedActualAnchor);
