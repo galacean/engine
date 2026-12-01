@@ -1,0 +1,64 @@
+packages/core/src/physics/Collider.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 241
+  s_3754ebc6b108f2::t_0b1f9528ce9f00 242-244
+packages/core/src/physics/joint/HingeJoint.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 175-177
+packages/design/src/physics/joints/IJoint.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 6-7
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_3754ebc6b108f2::t_09d28ccbb0bac0 84,101-108,136-149,158-159,233,237,292-293,302-303,375,386,399,423-424,440,533-534,542-543,546-549,551-554,558-608,655,660,728-729,743,746,748-761,765-773
+  s_3754ebc6b108f2::t_4280b8f95f07c0 774-775
+tests/src/core/physics/MeshCollider.test.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 496-498
+packages/design/src/physics/IPhysics.ts
+  s_3754ebc6b108f2::t_67b0893c648cbe 26-29
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 1,24,66-73,105
+packages/core/src/physics/PhysicsScene.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 77-78,103-104,253,255-256,259-265,275-278,483-484,486-514,799,821,848
+  s_3754ebc6b108f2::t_cba73ba5c04a76 184-187
+packages/physics-physx/libs/physx.release.simd.js
+  s_3754ebc6b108f2::t_112ecf4f8c2c83 1
+tests/src/core/physics/Collision.test.ts
+  s_3754ebc6b108f2::t_cba73ba5c04a76 20,43-44,60,99-106
+tests/src/core/physics/PhysicsScene.test.ts
+  s_3754ebc6b108f2::t_cba73ba5c04a76 439,446-447,473
+  s_3754ebc6b108f2::t_0a283553548d02 455,457,462-463,465,470
+packages/design/src/physics/IPhysicsScene.ts
+  s_3754ebc6b108f2::t_09d28ccbb0bac0 188,218,239,241
+  s_3754ebc6b108f2::t_cba73ba5c04a76 197-201
+packages/design/src/physics/shape/IPhysicsShape.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 1,44-45,47-48
+packages/physics-physx/libs/physx.release.js
+  s_3754ebc6b108f2::t_112ecf4f8c2c83 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_3754ebc6b108f2::t_112ecf4f8c2c83 1
+packages/core/src/physics/joint/Joint.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 352-355,357-361
+packages/design/src/physics/joints/IHingeJoint.ts
+  s_3754ebc6b108f2::t_31ab14ef0613d5 6
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  s_3754ebc6b108f2::t_cba73ba5c04a76 17-18
+packages/core/src/physics/Rigidbody.ts
+  s_3754ebc6b108f2::t_67b0893c648cbe 49-52,103,105,108,110,162,165-168,170,174-175,182,185-188,190,194-195,242,246,282,286,457-460,549-550,790-795,797,819,826-827,871-880,882-893,895-900,1039-1040,1057-1060,1124-1144,1151-1155,1160-1164,1248-1249,1251,1256-1257,1259
+packages/physics-physx/libs/physx.release.mjs
+  s_3754ebc6b108f2::t_112ecf4f8c2c83 1
+tests/src/core/physics/Rigidbody.test.ts
+  s_3754ebc6b108f2::t_cba73ba5c04a76 1388-1432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a8e7d062e4dc89d7822c68859b247b975bc7035e",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

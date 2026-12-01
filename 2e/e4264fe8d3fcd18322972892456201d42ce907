@@ -1,0 +1,34 @@
+packages/ai-chat/package.json
+  s_ee46a773c677b1::t_7e0d0bf363939e 68
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  s_ee46a773c677b1::t_3e4c286b409a33 641-653
+packages/ai-chat/src/ai-chat/agent-worker-checker.ts
+  s_ee46a773c677b1::t_643b8f378a2f41 14
+packages/ai-chat/src/ai-chat/agent-types.ts
+  s_ee46a773c677b1::t_643b8f378a2f41 385
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  s_ee46a773c677b1::t_643b8f378a2f41 1,427-441,719
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  s_ee46a773c677b1::t_3e4c286b409a33 668-671
+packages/ai-chat/src/ai-chat/agent-script-runtime.ts
+  s_ee46a773c677b1::t_643b8f378a2f41 75,84-85
+  s_ee46a773c677b1::t_7c1ac95715785c 3
+pnpm-lock.yaml
+  s_ee46a773c677b1::t_0ec325c992f183 222-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2ee4264fe8d3fcd18322972892456201d42ce907",
+  "prompts": {},
+  "sessions": {
+    "s_ee46a773c677b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22615-0075-72f3-a977-ac8cfb5aaeac",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

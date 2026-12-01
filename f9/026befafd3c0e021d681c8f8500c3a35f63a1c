@@ -1,0 +1,30 @@
+packages/core/src/Component.ts
+  h_bd4dd7d663e619 2,156-183
+packages/core/src/Entity.ts
+  h_bd4dd7d663e619 133-134,536-540
+packages/core/src/graphic/Primitive.ts
+  h_bd4dd7d663e619 131-146
+packages/core/src/graphic/TransformFeedbackPrimitive.ts
+  h_bd4dd7d663e619 42,72-73,147
+packages/core/src/graphic/TransformFeedbackSimulator.ts
+  h_bd4dd7d663e619 42,106
+packages/core/src/particle/ParticleGenerator.ts
+  h_bd4dd7d663e619 200,548,592,664,692,726-727,729-731,759,775-776,788,874-876,878-880,883-885,887-889,897-900,1487
+packages/core/src/particle/ParticleSubEmitterSpawnState.ts
+  h_bd4dd7d663e619 66,68,78-80,94,170,174,176,178-185,196
+packages/core/src/trail/TrailRenderer.ts
+  h_bd4dd7d663e619 324-328,343,396,402
+tests/src/core/postProcess/PostProcessGC.test.ts
+  h_bd4dd7d663e619 5,7-9,11-12,174-178,190,193,200,209,211-462
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f9026befafd3c0e021d681c8f8500c3a35f63a1c",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
