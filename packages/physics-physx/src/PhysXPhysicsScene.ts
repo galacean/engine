@@ -577,19 +577,23 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       }
       i++;
     }
-    const pending = this._pendingReplacedContacts;
-    changes.forEach((change, id) => {
-      if (change === ShapeChange.Removed) {
-        delete this._eventMap[id];
-        return;
-      }
-      this._activeContacts.get(id)?.forEach((otherId) => {
-        const small = id < otherId ? id : otherId;
-        const big = id < otherId ? otherId : id;
-        (pending.get(small) ?? this._acquireContactSet(pending, small)).add(big);
-      });
-    });
+    changes.forEach(this._applyShapeChange, this);
     changes.clear();
+  }
+
+  private _applyShapeChange(change: ShapeChange, id: number): void {
+    if (change === ShapeChange.Removed) {
+      delete this._eventMap[id];
+      return;
+    }
+    const neighbors = this._activeContacts.get(id);
+    if (!neighbors) return;
+    const pending = this._pendingReplacedContacts;
+    for (const otherId of neighbors) {
+      const small = id < otherId ? id : otherId;
+      const big = id < otherId ? otherId : id;
+      (pending.get(small) ?? this._acquireContactSet(pending, small)).add(big);
+    }
   }
 
   private _retireTrigger(event: TriggerEvent, index: number): void {
