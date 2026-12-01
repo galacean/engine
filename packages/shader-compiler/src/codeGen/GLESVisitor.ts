@@ -132,21 +132,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
 
     const outerGlobalMacroDeclarations = coreInfo.outerGlobalMacroDeclarations;
     const { io } = coreInfo;
-    if (io.varyingList.length) {
-      const candidates = new Set<string>();
-      for (const prop of io.varyingList) {
-        candidates.add(prop.ident.lexeme);
-      }
-      shaderData.symbolTable.forEach((symbol) => {
-        if (!candidates.size) return;
-        if (candidates.delete(symbol.ident)) {
-          this._varyingConflicts.add(symbol.ident);
-        }
-        if (candidates.size && symbol instanceof FnSymbol) {
-          this._collectLocalVaryingConflicts(symbol, candidates);
-        }
-      });
-    }
+    this._collectVaryingConflicts(shaderData.symbolTable, io.varyingList);
     context.attributeStructs.push(...io.attributeStructs);
     context.attributeList.push(...io.attributeList);
     context.varyingStructs.push(...io.varyingStructs);
@@ -397,42 +383,26 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
       : name;
   }
 
-  private _collectLocalVaryingConflicts(fn: FnSymbol, candidates: Set<string>): void {
-    for (const variable of fn.localVariables) {
-      if (candidates.delete(variable.ident)) {
-        this._varyingConflicts.add(variable.ident);
-        if (!candidates.size) return;
-      }
-    }
-    const parameters = fn.astNode.protoType.parameterList;
-    if (!parameters) return;
-    for (const parameter of parameters) {
-      if (parameter.ident) {
-        const name = parameter.ident.lexeme;
-        if (candidates.delete(name)) {
-          this._varyingConflicts.add(name);
-          if (!candidates.size) return;
-        }
-      } else if (parameter.astNode instanceof ASTNode.MacroParamBlock) {
-        this._collectMacroParamConflicts(parameter.astNode, candidates);
-        if (!candidates.size) return;
-      }
-    }
-  }
+  private _collectVaryingConflicts(symbolTable: ShaderData["symbolTable"], varyingList: readonly StructProp[]): void {
+    if (!varyingList.length) return;
+    const candidates = new Set(varyingList.map((prop) => prop.ident.lexeme));
+    const mark = (name: string): boolean => {
+      if (candidates.delete(name)) this._varyingConflicts.add(name);
+      return !candidates.size;
+    };
+    const visitParam = (node?: TreeNode): boolean =>
+      !!node &&
+      (node instanceof ASTNode.ParameterDeclaration
+        ? !!node.ident && mark(node.ident.lexeme)
+        : node.children.some((child) => child instanceof TreeNode && visitParam(child)));
 
-  private _collectMacroParamConflicts(node: TreeNode, candidates: Set<string>): void {
-    if (node instanceof ASTNode.ParameterDeclaration) {
-      if (node.ident && candidates.delete(node.ident.lexeme)) {
-        this._varyingConflicts.add(node.ident.lexeme);
-      }
-      return;
-    }
-    for (const child of node.children) {
-      if (child instanceof TreeNode) {
-        this._collectMacroParamConflicts(child, candidates);
-        if (!candidates.size) return;
-      }
-    }
+    symbolTable.forEach((symbol) => {
+      if (!candidates.size || mark(symbol.ident) || !(symbol instanceof FnSymbol)) return;
+      if (symbol.localVariables.some((variable) => mark(variable.ident))) return;
+      symbol.astNode.protoType.parameterList?.some((parameter) =>
+        parameter.ident ? mark(parameter.ident.lexeme) : visitParam(parameter.astNode)
+      );
+    });
   }
 
   private _collectEscapedDeclarations(node: TreeNode): void {
