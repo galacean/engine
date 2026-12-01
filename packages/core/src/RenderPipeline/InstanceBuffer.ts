@@ -33,6 +33,7 @@ export class InstanceBuffer {
   private _data: ArrayBuffer;
   private _floatView: Float32Array;
   private _intView: Int32Array;
+  private _uintView: Uint32Array;
   private _requiredBytes: number = 0;
   private _pool: Buffer[] = [];
   private _poolLastFrame: number[] = [];
@@ -54,6 +55,7 @@ export class InstanceBuffer {
       this._data = new ArrayBuffer(totalBytes);
       this._floatView = new Float32Array(this._data);
       this._intView = new Int32Array(this._data);
+      this._uintView = new Uint32Array(this._data);
       // Provide a correctly sized buffer immediately without disturbing the age order of the ring.
       if (this._pool.length === 0) {
         const initial = this._createSlotBuffer(totalBytes);
@@ -136,6 +138,16 @@ export class InstanceBuffer {
 
     // Drivers validate the size of the entire declared array, even for a short final segment.
     const activeWords = headerBytes / 4 + count * elementsPerInstance;
+    const rhi = this._engine._hardwareRenderer;
+    if (rhi.bindTransientUniformBlock) {
+      rhi.bindTransientUniformBlock(
+        ConstantBufferBindingPoint.RendererInstance,
+        this._uintView,
+        activeWords,
+        this._rangeBytes
+      );
+      return;
+    }
     const platform = this.buffer._platformBuffer;
     let offset = 0;
     let boundPlatform = platform;
@@ -147,12 +159,7 @@ export class InstanceBuffer {
       this.buffer.setData(floatView, 0, 0, activeWords, options);
       boundPlatform = this.buffer._platformBuffer;
     }
-    this._engine._hardwareRenderer.bindUniformBufferRange(
-      ConstantBufferBindingPoint.RendererInstance,
-      boundPlatform,
-      offset,
-      this._rangeBytes
-    );
+    rhi.bindUniformBufferRange(ConstantBufferBindingPoint.RendererInstance, boundPlatform, offset, this._rangeBytes);
   }
 
   destroy(): void {
@@ -167,6 +174,7 @@ export class InstanceBuffer {
     this._data = null!;
     this._floatView = null!;
     this._intView = null!;
+    this._uintView = null!;
   }
 
   private _createSlotBuffer(byteLength: number): Buffer {

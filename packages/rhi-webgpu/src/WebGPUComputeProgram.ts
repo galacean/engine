@@ -19,8 +19,6 @@ import type { WebGPUBuffer } from "./WebGPUBuffer";
 import type { WebGPUGraphicDevice } from "./WebGPUGraphicDevice";
 import type { WebGPUTexture } from "./WebGPUTexture";
 
-const COMPUTE_FRAMES_IN_FLIGHT = 3;
-const INITIAL_UBO_RING_SLOTS = 16;
 const MAX_BIND_GROUP_CACHE = 32;
 
 interface ComputeUniformField {
@@ -34,11 +32,6 @@ interface ComputeUniformBlockSlot {
   readonly layout: IWebGPUShaderUniformBlock;
   readonly staging: Uint32Array;
   readonly fields: ComputeUniformField[];
-  readonly stride: number;
-  readonly rings: GPUBuffer[];
-  ringSlots: number;
-  submission: number;
-  cursor: number;
 }
 
 interface ComputeBindGroupCacheEntry {
@@ -96,7 +89,6 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
 
     const entries: GPUBindGroupLayoutEntry[] = [];
     const vis = GPUShaderStage.COMPUTE;
-    const uboAlignment = _graphicDevice.uniformBufferOffsetAlignment;
 
     for (const layout of this.reflection.uniformBlocks) {
       entries.push({
@@ -117,26 +109,10 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
           offset: m.offset / 4
         };
       });
-      const stride = Math.ceil(layout.byteLength / uboAlignment) * uboAlignment;
-      const rings: GPUBuffer[] = [];
-      for (let r = 0; r < COMPUTE_FRAMES_IN_FLIGHT; r++) {
-        rings.push(
-          device.createBuffer({
-            label: "Galacean compute uniform ring",
-            size: stride * INITIAL_UBO_RING_SLOTS,
-            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-          })
-        );
-      }
       this._uniformBlocks.push({
         layout,
         staging,
-        fields,
-        stride,
-        rings,
-        ringSlots: INITIAL_UBO_RING_SLOTS,
-        submission: -1,
-        cursor: 0
+        fields
       });
     }
     this._dynamicOffsets = new Uint32Array(this._uniformBlocks.length);
@@ -214,32 +190,14 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
     const values = shaderData._propertyValueMap;
     const device = this._graphicDevice.device;
     const serial = this._graphicDevice.submissionSerial;
-    const ringIndex = serial % COMPUTE_FRAMES_IN_FLIGHT;
+    const uboAlignment = this._graphicDevice.uniformBufferOffsetAlignment;
+    const uniformRing = this._graphicDevice._uniformRing;
     const key = this._resourceScratch;
     key.length = 0;
 
-    // 1. Pack & upload uniform blocks into 3-frame isolated dynamic-offset rings
+    // 1. Pack & stage uniform blocks into the frame-coalesced 3-frame isolated uniform ring
     for (let i = 0; i < this._uniformBlocks.length; i++) {
       const slot = this._uniformBlocks[i];
-      if (slot.submission !== serial) {
-        slot.submission = serial;
-        slot.cursor = 0;
-      }
-      if (slot.cursor >= slot.ringSlots) {
-        slot.ringSlots *= 2;
-      }
-      let ringBuffer = slot.rings[ringIndex];
-      const requiredBytes = slot.ringSlots * slot.stride;
-      if (ringBuffer.size < requiredBytes) {
-        this._graphicDevice._retireBuffer(ringBuffer);
-        ringBuffer = device.createBuffer({
-          label: "Galacean compute uniform ring",
-          size: requiredBytes,
-          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-        });
-        slot.rings[ringIndex] = ringBuffer;
-        this._bindGroupCache.length = 0;
-      }
       slot.staging.fill(0);
       for (let j = 0; j < slot.fields.length; j++) {
         const f = slot.fields[j];
@@ -248,11 +206,9 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
           f.writer.write(f.view, f.offset, value);
         }
       }
-      const offset = slot.cursor * slot.stride;
-      slot.cursor++;
-      device.queue.writeBuffer(ringBuffer, offset, slot.staging);
+      const { gpuBuffer, offset } = uniformRing.writeWords(slot.staging, serial, uboAlignment);
       this._dynamicOffsets[i] = offset;
-      key.push(ringBuffer);
+      key.push(gpuBuffer);
     }
 
     // 2. Resolve storage buffers (SSBOs)
@@ -382,12 +338,6 @@ export class WebGPUComputeProgram implements IPlatformComputeProgram {
   destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
-    for (const slot of this._uniformBlocks) {
-      for (const ring of slot.rings) {
-        this._graphicDevice._retireBuffer(ring);
-      }
-      slot.rings.length = 0;
-    }
     this._uniformBlocks.length = 0;
     this._storageBuffers.length = 0;
     this._textures.length = 0;

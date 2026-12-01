@@ -43,6 +43,7 @@ import { WebGPUMipmapGenerator } from "./WebGPUMipmapGenerator";
 import { WebGPUPrimitive } from "./WebGPUPrimitive";
 import { WebGPURenderTarget } from "./WebGPURenderTarget";
 import { WebGPUShaderProgram } from "./WebGPUShaderProgram";
+import { WebGPUUniformRing } from "./WebGPUUniformRing";
 import { WebGPUTexture2D } from "./WebGPUTexture2D";
 import { WebGPUTexture2DArray } from "./WebGPUTexture2DArray";
 import { WebGPUTextureCube } from "./WebGPUTextureCube";
@@ -241,11 +242,22 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
   /** Maximum uniform-buffer binding size in bytes. */
   readonly maxUniformBlockSize: number;
   submissionSerial = 0;
+  /** Highest submission serial confirmed completed by the GPU queue. */
+  completedSubmissionSerial = -1;
+
+  /** True while a prior GPU submission may still be reading buffers from `serial`. */
+  isSubmissionInFlight(serial: number): boolean {
+    if (serial < 0 || serial <= this.completedSubmissionSerial) return false;
+    return this.submissionSerial - serial < 3;
+  }
   private readonly _ops: WebGPUAttachmentOps;
   private readonly _bundles: WebGPUDrawBundles;
   private readonly _vertexLayoutIds = new Map<string, number>();
   private readonly _computePipelines = new Map<string, GPUComputePipeline>();
   private readonly _copyBytesParams = new Uint32Array(4);
+  private readonly _submitBuffers: GPUCommandBuffer[] = [];
+  private readonly _groupOffset0 = new Int32Array(4).fill(-1);
+  private readonly _groupOffsetCount = new Uint8Array(4);
   private readonly _deviceOptions: WebGPUGraphicDeviceOptions;
   private _lost = false;
   private _forcedLoss = false;
@@ -281,7 +293,9 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
   private readonly _mipmapGenerator: WebGPUMipmapGenerator;
   private readonly _gpuTimingProfiler: WebGPUTimingProfiler;
   private readonly _defaultVertexBuffer: GPUBuffer;
-  readonly uniformRanges: { buffer: WebGPUBuffer; offset: number; size: number }[] = [];
+  readonly uniformRanges: { buffer?: WebGPUBuffer; gpuBuffer: GPUBuffer; offset: number; size: number }[] = [];
+  /** @internal */
+  readonly _uniformRing: WebGPUUniformRing;
   private _uploadPage?: GPUBuffer;
   private _uploadOffset = 0;
   private _retiredResources: (GPUBuffer | GPUTexture)[] = [];
@@ -369,8 +383,9 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     };
     this.maxUniformBlockSize = device.limits.maxUniformBufferBindingSize;
     this._ops = new WebGPUAttachmentOps(this);
+    this._uniformRing = new WebGPUUniformRing(this);
     this._bundles = new WebGPUDrawBundles(device);
-    this._deferredPass = new WebGPUDeferredPass(device);
+    this._deferredPass = new WebGPUDeferredPass();
     this._deviceOptions = options;
     this.renderer = adapter.info?.description || adapter.info?.device || "WebGPU";
     context.configure({
@@ -471,13 +486,19 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
       if (required !== undefined && required > adapter.limits[key])
         throw new Error(`Requested ${key}=${required}, adapter limit is ${adapter.limits[key]}.`);
     }
+    const requiredLimits: Record<string, GPUSize64> = {
+      maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage,
+      maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage,
+      maxVertexBuffers: adapter.limits.maxVertexBuffers,
+      maxVertexAttributes: adapter.limits.maxVertexAttributes
+    };
+    if (adapter.limits.maxInterStageShaderVariables > 16) {
+      requiredLimits.maxInterStageShaderVariables = adapter.limits.maxInterStageShaderVariables;
+    }
     return adapter.requestDevice({
       requiredFeatures: Array.from(requestedFeatures),
       requiredLimits: {
-        maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage,
-        maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage,
-        maxVertexBuffers: adapter.limits.maxVertexBuffers,
-        maxVertexAttributes: adapter.limits.maxVertexAttributes,
+        ...requiredLimits,
         ...options.requiredLimits
       }
     });
@@ -572,9 +593,56 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     const range = this.uniformRanges[binding];
     if (range) {
       range.buffer = buffer;
+      range.gpuBuffer = buffer._gpuBuffer;
       range.offset = offset;
       range.size = size;
-    } else this.uniformRanges[binding] = { buffer, offset, size };
+    } else this.uniformRanges[binding] = { buffer, gpuBuffer: buffer._gpuBuffer, offset, size };
+  }
+
+  get transientUniformEpoch(): number {
+    return this._uniformRing.getEpoch(this.submissionSerial);
+  }
+
+  bindTransientUniformBlock(
+    binding: number,
+    data: Uint32Array,
+    activeWords?: number,
+    bindingByteLength?: number
+  ): number {
+    const { gpuBuffer, offset } = this._uniformRing.writeWords(
+      data,
+      this.submissionSerial,
+      this.uniformBufferOffsetAlignment,
+      activeWords,
+      bindingByteLength
+    );
+    const size = bindingByteLength ?? data.byteLength;
+    const range = this.uniformRanges[binding];
+    if (range) {
+      range.buffer = undefined;
+      range.gpuBuffer = gpuBuffer;
+      range.offset = offset;
+      range.size = size;
+    } else {
+      this.uniformRanges[binding] = { gpuBuffer, offset, size };
+    }
+    return offset;
+  }
+
+  rebindTransientUniformRange(binding: number, offset: number, size: number, epoch: number): boolean {
+    if (epoch !== this._uniformRing.getEpoch(this.submissionSerial)) return false;
+    const gpuBuffer = this._uniformRing.getActiveBuffer(this.submissionSerial);
+    if (!gpuBuffer) return false;
+    const range = this.uniformRanges[binding];
+    if (range) {
+      range.buffer = undefined;
+      range.gpuBuffer = gpuBuffer;
+      range.offset = offset;
+      range.size = size;
+    } else {
+      this.uniformRanges[binding] = { gpuBuffer, offset, size };
+    }
+    return true;
   }
 
   enableRasterizerDiscard(): never {
@@ -780,30 +848,46 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     }
     this._renderPassLabel = descriptor.label ?? (renderTarget ? "offscreen-render" : "main-render");
     const fullViewport = viewport.x === 0 && viewport.y === 0 && viewport.z === 1 && viewport.w === 1;
-    if (
-      descriptor.colorLoadAction === RenderPassLoadAction.Clear ||
-      (fullViewport && descriptor.colorLoadAction === RenderPassLoadAction.DontCare)
-    ) {
-      this._pendingClearFlags |= CameraClearFlags.Color;
+    let partialClearFlags = CameraClearFlags.None;
+    if (fullViewport) {
+      if (
+        descriptor.colorLoadAction === RenderPassLoadAction.Clear ||
+        descriptor.colorLoadAction === RenderPassLoadAction.DontCare
+      ) {
+        this._pendingClearFlags |= CameraClearFlags.Color;
+        if (descriptor.colorLoadAction === RenderPassLoadAction.Clear) {
+          this._pendingClearColor.copyFrom(descriptor.clearColor);
+        } else {
+          this._pendingClearColor.set(0, 0, 0, 0);
+        }
+      }
+      if (
+        descriptor.depthLoadAction === RenderPassLoadAction.Clear ||
+        descriptor.depthLoadAction === RenderPassLoadAction.DontCare
+      ) {
+        this._pendingClearFlags |= CameraClearFlags.Depth;
+      }
+      if (
+        descriptor.stencilLoadAction === RenderPassLoadAction.Clear ||
+        descriptor.stencilLoadAction === RenderPassLoadAction.DontCare
+      ) {
+        this._pendingClearFlags |= CameraClearFlags.Stencil;
+      }
+    } else {
       if (descriptor.colorLoadAction === RenderPassLoadAction.Clear) {
-        this._pendingClearColor.copyFrom(descriptor.clearColor);
-      } else {
-        this._pendingClearColor.set(0, 0, 0, 0);
+        partialClearFlags |= CameraClearFlags.Color;
+      }
+      if (descriptor.depthLoadAction === RenderPassLoadAction.Clear) {
+        partialClearFlags |= CameraClearFlags.Depth;
+      }
+      if (descriptor.stencilLoadAction === RenderPassLoadAction.Clear) {
+        partialClearFlags |= CameraClearFlags.Stencil;
       }
     }
-    if (
-      descriptor.depthLoadAction === RenderPassLoadAction.Clear ||
-      (fullViewport && descriptor.depthLoadAction === RenderPassLoadAction.DontCare)
-    ) {
-      this._pendingClearFlags |= CameraClearFlags.Depth;
-    }
-    if (
-      descriptor.stencilLoadAction === RenderPassLoadAction.Clear ||
-      (fullViewport && descriptor.stencilLoadAction === RenderPassLoadAction.DontCare)
-    ) {
-      this._pendingClearFlags |= CameraClearFlags.Stencil;
-    }
     this._bindTargetAndViewport(renderTarget, viewport, mipLevel, faceIndex);
+    if (partialClearFlags !== CameraClearFlags.None) {
+      this.clearRenderTarget(undefined as unknown as Engine, partialClearFlags, descriptor.clearColor);
+    }
   }
 
   private _bindTargetAndViewport(
@@ -966,12 +1050,22 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     }
     this._endCurrentPass();
     if (this._commandEncoder) {
+      this._uniformRing.flush();
+      const submittedSerial = this.submissionSerial;
       const timingReadback = this._gpuTimingProfiler.resolve(this._commandEncoder);
-      this.device.queue.submit([this._commandEncoder.finish()]);
+      this._submitBuffers[0] = this._commandEncoder.finish();
+      this.device.queue.submit(this._submitBuffers);
+      this._submitBuffers.length = 0;
       this._gpuTimingProfiler.readAfterSubmit(timingReadback);
       this._commandEncoder = undefined;
       this.submissionSerial++;
       this._uploadOffset = 0;
+      const markDone = () => {
+        if (submittedSerial > this.completedSubmissionSerial) {
+          this.completedSubmissionSerial = submittedSerial;
+        }
+      };
+      this.device.queue.onSubmittedWorkDone().then(markDone, markDone);
     }
     if (this._retiredResources.length > 0) {
       const retired = this._retiredResources;
@@ -1016,6 +1110,7 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
         this._currentRenderTarget = this._currentBindShaderProgram = null;
         this._resetRenderPassState();
         this._ops.deviceOwner = this;
+        this._uniformRing.deviceOwner = this;
         this.init(new WebCanvas(this._canvas), lost, restored);
         restored();
       })
@@ -1042,6 +1137,7 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
       this._computePipelines.clear();
       this._vertexLayoutIds.clear();
       this._ops.destroy();
+      this._uniformRing.destroy();
       this._gpuTimingProfiler.destroy();
       this._mainDepthTexture?.destroy();
       this._defaultVertexBuffer.destroy();
@@ -1147,11 +1243,7 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
       (this._colorStore === RenderPassStoreAction.Resolve && target.sampleCount > 1) ||
       (this._depthStore === RenderPassStoreAction.Discard && !!target.depthStencilFormat);
     if (deferred) {
-      this._deferredPass.begin(descriptor, {
-        colorFormats: target.colorFormats,
-        depthStencilFormat: target.depthStencilFormat,
-        sampleCount: target.sampleCount
-      });
+      this._deferredPass.begin(descriptor);
       this._renderPass = this._deferredPass;
     } else this._renderPass = this._commandEncoder.beginRenderPass(descriptor);
     this._bundles.begin(
@@ -1161,7 +1253,7 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
       target.colorFormats,
       target.depthStencilFormat,
       target.sampleCount,
-      deferred
+      false
     );
     this._resetRenderPassState();
     this._pendingClearFlags = CameraClearFlags.None;
@@ -1371,20 +1463,41 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     group: GPUBindGroup,
     offsets: Uint32Array
   ): void {
+    const len = offsets.length;
     // WebKit/Metal needs the uniform ranges as well as the sampled views recorded for each
     // bundled draw. Otherwise some instances use another draw's transform during camera motion.
     if (pass !== this._renderPass) {
-      if (offsets.length) pass.setBindGroup(index, group, offsets, 0, offsets.length);
+      if (len) pass.setBindGroup(index, group, offsets, 0, len);
       else pass.setBindGroup(index, group);
       return;
     }
+    const prevGroup = this._appliedGroups[index];
+    if (len === 0) {
+      if (prevGroup !== group || this._groupOffsetCount[index] !== 0) {
+        this._appliedGroups[index] = group;
+        this._groupOffsetCount[index] = 0;
+        this._groupOffset0[index] = -1;
+        pass.setBindGroup(index, group);
+      }
+      return;
+    }
+    if (len === 1) {
+      const o0 = offsets[0];
+      if (prevGroup !== group || this._groupOffsetCount[index] !== 1 || this._groupOffset0[index] !== o0) {
+        this._appliedGroups[index] = group;
+        this._groupOffsetCount[index] = 1;
+        this._groupOffset0[index] = o0;
+        pass.setBindGroup(index, group, offsets, 0, 1);
+      }
+      return;
+    }
     let cached = this._groupOffsets[index];
-    let changed = this._appliedGroups[index] !== group;
-    if (!cached || cached.length < offsets.length) {
-      this._groupOffsets[index] = cached = new Uint32Array(offsets.length);
+    let changed = prevGroup !== group || this._groupOffsetCount[index] !== len;
+    if (!cached || cached.length < len) {
+      this._groupOffsets[index] = cached = new Uint32Array(len);
       changed = true;
     }
-    for (let i = 0; i < offsets.length; i++) {
+    for (let i = 0; i < len; i++) {
       if (cached[i] !== offsets[i]) {
         cached[i] = offsets[i];
         changed = true;
@@ -1392,8 +1505,9 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
     }
     if (changed) {
       this._appliedGroups[index] = group;
-      if (offsets.length) pass.setBindGroup(index, group, offsets, 0, offsets.length);
-      else pass.setBindGroup(index, group);
+      this._groupOffsetCount[index] = len;
+      this._groupOffset0[index] = offsets[0];
+      pass.setBindGroup(index, group, offsets, 0, len);
     }
   }
 
@@ -1580,6 +1694,8 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
 
   private _resetDrawBindings(): void {
     this._appliedGroups.length = this._vertexBuffers.length = 0;
+    this._groupOffset0.fill(-1);
+    this._groupOffsetCount.fill(0);
     this._indexBuffer = undefined;
     this._appliedRenderPipeline = undefined;
   }

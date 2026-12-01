@@ -43,7 +43,8 @@ export class GlobalUniformBlock {
   private _nextMaterialRange = 0;
   private _rendererRanges?: RendererUniformCache;
   private readonly _stride: number;
-  private readonly _buffer: Buffer;
+  private readonly _buffer?: Buffer;
+  private _ringEpoch = -1;
   private readonly _largeMatrixArray?: {
     field: UniformBlockField;
     end: number;
@@ -94,12 +95,9 @@ export class GlobalUniformBlock {
     });
     const alignment = rhi.uniformBufferOffsetAlignment;
     this._stride = Math.ceil(size / alignment) * alignment;
-    const slots = Math.max(2, Math.floor(16384 / this._stride));
-    this._buffer = new Buffer(_engine, BufferBindFlag.ConstantBuffer, this._stride * slots, BufferUsage.Dynamic);
-    this._buffer.isGCIgnored = true;
-    if (layout.name === "Auto" && this._buffer._platformBuffer.writeUniformArrayRange) {
-      // A short packed mat4[] owns a known-zero suffix. Other fields may follow it in the same block.
-      let largest = 0;
+    let largeArrayIndex = -1;
+    let largest = 0;
+    if (layout.name === "Auto") {
       for (let i = 0; i < layout.members.length; i++) {
         const member = layout.members[i];
         if (
@@ -110,9 +108,20 @@ export class GlobalUniformBlock {
           member.arrayLength > largest
         ) {
           largest = member.arrayLength;
-          const field = this._fields[i];
-          this._largeMatrixArray = { field, end: field.offset + largest * 16 };
+          largeArrayIndex = i;
         }
+      }
+    }
+    const useTransientRing =
+      largeArrayIndex < 0 && !!rhi.bindTransientUniformBlock && !!rhi.rebindTransientUniformRange;
+    if (!useTransientRing) {
+      const slots = Math.max(2, Math.floor(16384 / this._stride));
+      this._buffer = new Buffer(_engine, BufferBindFlag.ConstantBuffer, this._stride * slots, BufferUsage.Dynamic);
+      this._buffer.isGCIgnored = true;
+      if (largeArrayIndex >= 0 && this._buffer._platformBuffer.writeUniformArrayRange) {
+        // A short packed mat4[] owns a known-zero suffix. Other fields may follow it in the same block.
+        const field = this._fields[largeArrayIndex];
+        this._largeMatrixArray = { field, end: field.offset + largest * 16 };
       }
     }
   }
@@ -183,12 +192,51 @@ export class GlobalUniformBlock {
     if (--this._references === 0) {
       this._engine._globalUniformBlocks!.delete(this._key);
       this._rendererRanges?.destroy();
-      this._buffer.destroy();
+      this._buffer?.destroy();
     }
   }
 
   private _bindRange(materialOnly: boolean, zeroStart: number): void {
     const { _buffer: buffer, _staging: staging, _materialRanges: ranges, _offset: last } = this;
+    if (!buffer) {
+      const rhi = this._engine._hardwareRenderer;
+      const currentEpoch = rhi.transientUniformEpoch!;
+      if (this._ringEpoch === currentEpoch && last >= 0) {
+        if (this._matches(this._previous)) {
+          if (rhi.rebindTransientUniformRange!(this._binding, last, staging.byteLength, currentEpoch)) return;
+        }
+        if (materialOnly && ranges) {
+          for (let i = 0; i < ranges.length; ++i) {
+            const range = ranges[i];
+            if (range.offset < 0) break;
+            if (this._matches(range.words)) {
+              if (rhi.rebindTransientUniformRange!(this._binding, range.offset, staging.byteLength, currentEpoch)) {
+                return;
+              }
+            }
+          }
+        }
+      } else if (ranges) {
+        for (let i = 0; i < ranges.length; ++i) ranges[i].offset = -1;
+        this._nextMaterialRange = 0;
+      }
+      const next = rhi.bindTransientUniformBlock!(this._binding, staging);
+      const nextEpoch = rhi.transientUniformEpoch!;
+      if (nextEpoch !== this._ringEpoch && ranges) {
+        for (let i = 0; i < ranges.length; ++i) ranges[i].offset = -1;
+        this._nextMaterialRange = 0;
+      }
+      this._ringEpoch = nextEpoch;
+      this._previous.set(staging);
+      this._offset = next;
+      if (materialOnly && ranges) {
+        const range = ranges[this._nextMaterialRange];
+        range.words.set(staging);
+        range.offset = next;
+        this._nextMaterialRange = (this._nextMaterialRange + 1) % ranges.length;
+      }
+      return;
+    }
     const contentLost = buffer.isContentLost;
     const array = this._largeMatrixArray;
     if (

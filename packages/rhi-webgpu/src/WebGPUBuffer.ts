@@ -1,9 +1,6 @@
 import { BufferBindFlag, BufferUsage, IPlatformBuffer, SetDataOptions } from "@galacean/engine-core";
 import type { WebGPUGraphicDevice } from "./WebGPUGraphicDevice";
 
-/** Number of in-flight GPU submissions kept physically isolated before a backing GPUBuffer is reused. */
-const FRAMES_IN_FLIGHT = 3;
-
 export class WebGPUBuffer implements IPlatformBuffer {
   readonly supportsSynchronousReadback = false;
   readonly byteLength: number;
@@ -61,10 +58,9 @@ export class WebGPUBuffer implements IPlatformBuffer {
   restartUniformArena(onlyIfPriorInFlight = false): boolean {
     // Previous draws in this encoder or recent in-flight submissions retain their physical buffer.
     // Untouched bytes in the new cycle cannot be observed and do not need a GPU clear.
-    const serial = this._device.submissionSerial;
-    const inFlight = this._serial >= 0 && serial - this._serial < FRAMES_IN_FLIGHT;
+    const inFlight = this._isInFlight(this._serial);
     if (onlyIfPriorInFlight) {
-      if (!inFlight || this._serial === serial) return false;
+      if (!inFlight || this._serial === this._device.submissionSerial) return false;
       this._rotateBacking();
       this._serial = -1;
       return true;
@@ -138,7 +134,7 @@ export class WebGPUBuffer implements IPlatformBuffer {
       throw new RangeError("Instance records exceed the uniform binding size.");
     }
     if (this._instanceSubmission !== serial) {
-      if (this._instanceSubmission >= 0 && serial - this._instanceSubmission < FRAMES_IN_FLIGHT) {
+      if (this._isInFlight(this._instanceSubmission)) {
         this._rotateBacking();
         this._serial = -1;
       }
@@ -199,7 +195,7 @@ export class WebGPUBuffer implements IPlatformBuffer {
     let orderedWrite = false;
     const serial = this._device.submissionSerial;
     const sameSubmission = this._serial === serial;
-    const priorInFlight = !sameSubmission && this._serial >= 0 && serial - this._serial < FRAMES_IN_FLIGHT;
+    const priorInFlight = !sameSubmission && this._isInFlight(this._serial);
     if (
       (sameSubmission && (discard || (this._usedStart < aligned + length && aligned < this._usedEnd))) ||
       (priorInFlight && (discard || (offset === 0 && end === this.byteLength)))
@@ -272,8 +268,12 @@ export class WebGPUBuffer implements IPlatformBuffer {
       });
       this._device._getCommandEncoder().copyBufferToBuffer(this._gpuBuffer, start, staging, 0, size);
       this._device.flush();
+      const flushedSerial = this._device.submissionSerial - 1;
       resolve(
         staging.mapAsync(GPUMapMode.READ).then(() => {
+          if (flushedSerial > this._device.completedSubmissionSerial) {
+            this._device.completedSubmissionSerial = flushedSerial;
+          }
           destination.set(new Uint8Array(staging.getMappedRange(), offset - start, destination.length));
         })
       );
@@ -342,7 +342,7 @@ export class WebGPUBuffer implements IPlatformBuffer {
     const submission = this._device.submissionSerial;
     for (let i = 0; i < spares.length; i++) {
       const spare = spares[i];
-      if (submission - spare.submission < FRAMES_IN_FLIGHT) continue;
+      if (this._isInFlight(spare.submission)) continue;
       const previous = this._gpuBuffer;
       this._gpuBuffer = spare.buffer;
       spare.buffer = previous;
@@ -357,6 +357,12 @@ export class WebGPUBuffer implements IPlatformBuffer {
     }
     this._gpuBuffer = this._allocate();
     return false;
+  }
+
+  private _isInFlight(serial: number): boolean {
+    return this._device.isSubmissionInFlight
+      ? this._device.isSubmissionInFlight(serial)
+      : serial >= 0 && this._device.submissionSerial - serial < 3;
   }
 
   private _allocate(): GPUBuffer {

@@ -41,6 +41,12 @@ interface History {
 export class WebGPUDrawBundles implements RenderDrawCommands {
   private readonly _histories = new WeakMap<object, Map<string, History>>();
   private readonly _submit: GPURenderBundle[] = [];
+  private readonly _singleOffset = new Uint32Array(1);
+  private readonly _bundleDesc: {
+    colorFormats: readonly GPUTextureFormat[];
+    depthStencilFormat: GPUTextureFormat | undefined;
+    sampleCount: number;
+  } = { colorFormats: [], depthStencilFormat: undefined, sampleCount: 1 };
   private _history?: History;
   private _nativePass?: { executeBundles(bundles: GPURenderBundle[]): void };
   private _descriptor?: GPURenderBundleEncoderDescriptor;
@@ -83,9 +89,14 @@ export class WebGPUDrawBundles implements RenderDrawCommands {
       this._enabled = history.draws >= 32;
     }
     this._nativePass = pass;
-    this._descriptor = this._enabled
-      ? { colorFormats: colors, depthStencilFormat: depth, sampleCount: samples }
-      : undefined;
+    if (this._enabled) {
+      this._bundleDesc.colorFormats = colors;
+      this._bundleDesc.depthStencilFormat = depth;
+      this._bundleDesc.sampleCount = samples;
+      this._descriptor = this._bundleDesc;
+    } else {
+      this._descriptor = undefined;
+    }
     this._chunkIndex = this._draws = 0;
   }
 
@@ -257,8 +268,10 @@ export class WebGPUDrawBundles implements RenderDrawCommands {
         return;
       case Op.Group:
         if (!r.b) encoder.setBindGroup(r.a, r.resource as GPUBindGroup);
-        else if (r.b === 1) encoder.setBindGroup(r.a, r.resource as GPUBindGroup, [r.c]);
-        else encoder.setBindGroup(r.a, r.resource as GPUBindGroup, r.offsets!, 0, r.b);
+        else if (r.b === 1) {
+          this._singleOffset[0] = r.c;
+          encoder.setBindGroup(r.a, r.resource as GPUBindGroup, this._singleOffset, 0, 1);
+        } else encoder.setBindGroup(r.a, r.resource as GPUBindGroup, r.offsets!, 0, r.b);
         return;
       case Op.Draw:
         encoder.draw(r.a, r.b, r.c, r.d);

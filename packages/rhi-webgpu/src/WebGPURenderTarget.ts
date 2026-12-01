@@ -28,6 +28,14 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
   private _ownedDepthView?: GPUTextureView;
   private readonly _resolveViewCache = new Map<number, GPUTextureView[]>();
   private readonly _depthViewCache = new Map<number, GPUTextureView>();
+  private readonly _colorAttachments: GPURenderPassColorAttachment[] = [];
+  private readonly _clearValues: { r: number; g: number; b: number; a: number }[] = [];
+  private readonly _depthAttachment: GPURenderPassDepthStencilAttachment = {
+    view: undefined as unknown as GPUTextureView
+  };
+  private readonly _passDescriptor: GPURenderPassDescriptor = {
+    colorAttachments: this._colorAttachments
+  };
   private _cachedColorFormats?: readonly GPUTextureFormat[];
   private _mipLevel = 0;
   private _faceIndex?: TextureCubeFace;
@@ -193,23 +201,36 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
       );
       this._resolveViewCache.set(viewKey, resolveViews);
     }
-    const colorAttachments: GPURenderPassColorAttachment[] = new Array(resolveViews.length);
+    const colorAttachments = this._colorAttachments;
+    colorAttachments.length = resolveViews.length;
     for (let index = 0; index < resolveViews.length; index++) {
       const resolveTarget = resolveViews[index];
-      colorAttachments[index] = {
-        view: sampleCount > 1 ? this._multisampledColorViews[index] : resolveTarget,
-        resolveTarget: sampleCount > 1 ? resolveTarget : undefined,
-        clearValue: clearColorAttachment
-          ? {
-              r: clearColor?.r ?? 0,
-              g: clearColor?.g ?? 0,
-              b: clearColor?.b ?? 0,
-              a: clearColor?.a ?? 0
-            }
-          : undefined,
-        loadOp: clearColorAttachment ? "clear" : "load",
-        storeOp: "store"
-      };
+      let clearDict: { r: number; g: number; b: number; a: number } | undefined;
+      if (clearColorAttachment) {
+        clearDict = this._clearValues[index];
+        if (!clearDict) {
+          clearDict = { r: 0, g: 0, b: 0, a: 0 };
+          this._clearValues[index] = clearDict;
+        }
+        clearDict.r = clearColor?.r ?? 0;
+        clearDict.g = clearColor?.g ?? 0;
+        clearDict.b = clearColor?.b ?? 0;
+        clearDict.a = clearColor?.a ?? 0;
+      }
+      let att = colorAttachments[index];
+      if (!att) {
+        att = {
+          view: sampleCount > 1 ? this._multisampledColorViews[index] : resolveTarget,
+          loadOp: "load",
+          storeOp: "store"
+        };
+        colorAttachments[index] = att;
+      }
+      att.view = sampleCount > 1 ? this._multisampledColorViews[index] : resolveTarget;
+      att.resolveTarget = sampleCount > 1 ? resolveTarget : undefined;
+      att.clearValue = clearDict;
+      att.loadOp = clearColorAttachment ? "clear" : "load";
+      att.storeOp = "store";
     }
 
     const targetInternal = target as RenderTargetInternal;
@@ -232,18 +253,22 @@ export class WebGPURenderTarget implements IPlatformRenderTarget {
         depthFormat === TextureFormat.DepthStencil ||
         depthFormat === TextureFormat.Depth24Stencil8 ||
         depthFormat === TextureFormat.Depth32Stencil8;
-      depthStencilAttachment = {
-        view,
-        depthClearValue: clearDepth && depthFormat !== TextureFormat.Stencil ? 1 : undefined,
-        depthLoadOp: depthFormat === TextureFormat.Stencil ? undefined : clearDepth ? "clear" : "load",
-        depthStoreOp: depthFormat === TextureFormat.Stencil ? undefined : "store",
-        stencilClearValue: clearStencil ? 0 : undefined,
-        stencilLoadOp: hasStencil ? (clearStencil ? "clear" : "load") : undefined,
-        stencilStoreOp: hasStencil ? "store" : undefined
-      };
+      const dAtt = this._depthAttachment;
+      dAtt.view = view;
+      dAtt.depthClearValue = clearDepth && depthFormat !== TextureFormat.Stencil ? 1 : undefined;
+      dAtt.depthLoadOp = depthFormat === TextureFormat.Stencil ? undefined : clearDepth ? "clear" : "load";
+      dAtt.depthStoreOp = depthFormat === TextureFormat.Stencil ? undefined : "store";
+      dAtt.stencilClearValue = clearStencil ? 0 : undefined;
+      dAtt.stencilLoadOp = hasStencil ? (clearStencil ? "clear" : "load") : undefined;
+      dAtt.stencilStoreOp = hasStencil ? "store" : undefined;
+      depthStencilAttachment = dAtt;
     }
 
-    return { colorAttachments, depthStencilAttachment };
+    const desc = this._passDescriptor;
+    desc.depthStencilAttachment = depthStencilAttachment;
+    desc.timestampWrites = undefined;
+    desc.label = undefined;
+    return desc;
   }
 
   private _viewDescriptor(texture: Texture): GPUTextureViewDescriptor {

@@ -138,6 +138,17 @@ export interface IHardwareRenderer {
     data?: ArrayBufferView,
     discard?: boolean
   ): void;
+  /** Monotonic epoch for the backend's coalesced per-frame transient uniform staging ring. */
+  readonly transientUniformEpoch?: number;
+  /** Upload a transient uniform block into the backend's per-frame staging ring and bind it, returning the aligned byte offset. */
+  bindTransientUniformBlock?(
+    bindingPoint: number,
+    data: Uint32Array,
+    activeWords?: number,
+    bindingByteLength?: number
+  ): number;
+  /** Re-bind a previously uploaded transient uniform slice from the active frame's staging ring. */
+  rebindTransientUniformRange?(bindingPoint: number, byteOffset: number, byteSize: number, epoch: number): boolean;
   enableRasterizerDiscard(): void;
   disableRasterizerDiscard(): void;
   invalidateShaderProgramState(): void;

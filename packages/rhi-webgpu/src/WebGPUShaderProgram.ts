@@ -61,6 +61,11 @@ interface StorageTextureBinding {
   layout: IWebGPUShaderStorageTexture;
   value?: Texture;
 }
+interface RecentBindGroup {
+  resources: (GPUBuffer | GPUTextureView | GPUSampler)[];
+  bufferOffsets: number[];
+  group: GPUBindGroup;
+}
 interface GroupBindings {
   views: ViewBinding[];
   index: number;
@@ -72,9 +77,12 @@ interface GroupBindings {
   storageTextures: StorageTextureBinding[];
   offsets: Uint32Array;
   entries: GPUBindGroupEntry[];
+  bufferBindings: GPUBufferBinding[];
+  resources: (GPUBuffer | GPUTextureView | GPUSampler | undefined)[];
+  bufferOffsets: number[];
   cached?: GPUBindGroup;
   byBuffer?: WeakMap<GPUBuffer, GPUBindGroup>;
-  recent?: { entries: GPUBindGroupEntry[]; group: GPUBindGroup }[];
+  recent?: RecentBindGroup[];
 }
 
 /** Device modules and bind group layouts for one selected shader variant. */
@@ -283,16 +291,56 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
         !textures.length &&
         !storageBuffers.length &&
         !storageTextures.length;
+      const viewList = Array.from(views.values());
+      const samplerList = Array.from(samplers.values());
+      const totalEntries =
+        blocks.length + viewList.length + samplerList.length + storageBuffers.length + storageTextures.length;
+      const groupEntries: GPUBindGroupEntry[] = new Array(totalEntries);
+      const bufferBindings: GPUBufferBinding[] = new Array(blocks.length + storageBuffers.length);
+      let ei = 0;
+      let bi = 0;
+      for (let j = 0; j < blocks.length; j++) {
+        const bb: GPUBufferBinding = {
+          buffer: undefined as unknown as GPUBuffer,
+          offset: 0,
+          size: blocks[j].layout.byteLength
+        };
+        bufferBindings[bi++] = bb;
+        groupEntries[ei++] = { binding: blocks[j].layout.binding, resource: bb };
+      }
+      for (let j = 0; j < viewList.length; j++) {
+        groupEntries[ei++] = {
+          binding: viewList[j].layout.textureBinding,
+          resource: undefined as unknown as GPUTextureView
+        };
+      }
+      for (let j = 0; j < samplerList.length; j++) {
+        groupEntries[ei++] = { binding: samplerList[j].binding, resource: undefined as unknown as GPUSampler };
+      }
+      for (let j = 0; j < storageBuffers.length; j++) {
+        const bb: GPUBufferBinding = { buffer: undefined as unknown as GPUBuffer };
+        bufferBindings[bi++] = bb;
+        groupEntries[ei++] = { binding: storageBuffers[j].layout.binding, resource: bb };
+      }
+      for (let j = 0; j < storageTextures.length; j++) {
+        groupEntries[ei++] = {
+          binding: storageTextures[j].layout.binding,
+          resource: undefined as unknown as GPUTextureView
+        };
+      }
       this._groups.push({
         blocks,
         textures,
         storageBuffers,
         storageTextures,
-        views: Array.from(views.values()),
+        views: viewList,
         index: group,
-        samplers: Array.from(samplers.values()),
+        samplers: samplerList,
         offsets: new Uint32Array(dynamicCount),
-        entries: [],
+        entries: groupEntries,
+        bufferBindings,
+        resources: new Array(totalEntries),
+        bufferOffsets: new Array(blocks.length).fill(0),
         byBuffer: singleDynamic ? new WeakMap() : undefined,
         recent: singleDynamic ? undefined : []
       });
@@ -377,8 +425,8 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
         const range = this._graphicDevice.uniformRanges[point];
         if (!range || range.size < layout.byteLength)
           throw new Error("Missing uniform buffer range for " + layout.bindingName);
-        range.buffer._markUsed(range.offset, layout.byteLength);
-        const buffer = range.buffer._gpuBuffer;
+        if (range.buffer) range.buffer._markUsed(range.offset, layout.byteLength);
+        const buffer = range.gpuBuffer;
         let native = group.lastBuffer === buffer ? group.cached : group.byBuffer.get(buffer);
         if (!native) {
           native = this._graphicDevice.device.createBindGroup({
@@ -395,24 +443,32 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
       }
       let dirty = !group.cached,
         i = 0,
+        bi = 0,
         d = 0;
+      const gEntries = group.entries;
+      const gBuffers = group.bufferBindings;
+      const gResources = group.resources;
+      const gBufOffsets = group.bufferOffsets;
+      const uniformRanges = this._graphicDevice.uniformRanges;
       for (let j = 0; j < group.blocks.length; j++) {
         const { layout, point, dynamic } = group.blocks[j];
-        const range = this._graphicDevice.uniformRanges[point];
+        const range = uniformRanges[point];
         if (!range || range.size < layout.byteLength)
           throw new Error("Missing uniform buffer range for " + layout.bindingName);
-        range.buffer._markUsed(range.offset, layout.byteLength);
+        if (range.buffer) range.buffer._markUsed(range.offset, layout.byteLength);
         const offset = dynamic ? 0 : range.offset;
         if (dynamic) group.offsets[d++] = range.offset;
-        const entry = group.entries[i++];
-        const previous = entry?.resource as GPUBufferBinding;
-        if (!previous || previous.buffer !== range.buffer._gpuBuffer || previous.offset !== offset) {
-          group.entries[i - 1] = {
-            binding: layout.binding,
-            resource: { buffer: range.buffer._gpuBuffer, offset, size: layout.byteLength }
-          };
+        const gpuBuf = range.gpuBuffer;
+        if (gResources[i] !== gpuBuf || gBufOffsets[j] !== offset) {
+          const bb = gBuffers[bi];
+          bb.buffer = gpuBuf;
+          bb.offset = offset;
+          gResources[i] = gpuBuf;
+          gBufOffsets[j] = offset;
           dirty = true;
         }
+        i++;
+        bi++;
       }
       for (let j = 0; j < group.views.length; j++) {
         const item = group.views[j],
@@ -425,8 +481,9 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
               throw new Error("Aliased WebGPU texture bindings require identical texture resources.");
             }
         }
-        if (group.entries[i]?.resource !== view) {
-          group.entries[i] = { binding: layout.textureBinding, resource: view };
+        if (gResources[i] !== view) {
+          gEntries[i].resource = view;
+          gResources[i] = view;
           dirty = true;
         }
         i++;
@@ -439,18 +496,21 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
         const sampler =
           first?.getSampler(type, slots[0].layout.arrayMipOffset, slots[0].layout.arrayMipCount) ??
           this._graphicDevice._fallbackSampler(type);
-        for (let j = 1; j < slots.length; j++) {
-          const texture = slots[j].value?._platformTexture as WebGPUTexture | undefined;
-          const candidate =
-            texture?.getSampler(type, slots[j].layout.arrayMipOffset, slots[j].layout.arrayMipCount) ??
-            this._graphicDevice._fallbackSampler(type);
-          if (candidate !== sampler)
-            throw new Error(
-              "Shared WebGPU sampler binding " + shared.binding + " requires matching texture sampling state."
-            );
+        if (slots.length > 1) {
+          for (let k = 1; k < slots.length; k++) {
+            const texture = slots[k].value?._platformTexture as WebGPUTexture | undefined;
+            const candidate =
+              texture?.getSampler(type, slots[k].layout.arrayMipOffset, slots[k].layout.arrayMipCount) ??
+              this._graphicDevice._fallbackSampler(type);
+            if (candidate !== sampler)
+              throw new Error(
+                "Shared WebGPU sampler binding " + shared.binding + " requires matching texture sampling state."
+              );
+          }
         }
-        if (group.entries[i]?.resource !== sampler) {
-          group.entries[i] = { binding: shared.binding, resource: sampler };
+        if (gResources[i] !== sampler) {
+          gEntries[i].resource = sampler;
+          gResources[i] = sampler;
           dirty = true;
         }
         i++;
@@ -465,12 +525,14 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
         }
         if (slot.layout.access === "read_write") platform._markShaderWrite();
         platform._markUsed();
-        const prev = group.entries[i]?.resource as GPUBufferBinding | undefined;
-        if (!prev || prev.buffer !== platform._gpuBuffer) {
-          group.entries[i] = { binding: slot.layout.binding, resource: { buffer: platform._gpuBuffer } };
+        const gpuBuf = platform._gpuBuffer;
+        if (gResources[i] !== gpuBuf) {
+          gBuffers[bi].buffer = gpuBuf;
+          gResources[i] = gpuBuf;
           dirty = true;
         }
         i++;
+        bi++;
       }
       for (let j = 0; j < group.storageTextures.length; j++) {
         const slot = group.storageTextures[j];
@@ -482,8 +544,9 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
         }
         if (slot.layout.access !== "read-only") platform._invalidatePixels();
         const view = platform.storageView();
-        if (group.entries[i]?.resource !== view) {
-          group.entries[i] = { binding: slot.layout.binding, resource: view };
+        if (gResources[i] !== view) {
+          gEntries[i].resource = view;
+          gResources[i] = view;
           dirty = true;
         }
         i++;
@@ -495,23 +558,39 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
 
   private _resolveGroup(index: number, group: GroupBindings): GPUBindGroup {
     const recent = group.recent;
+    const resources = group.resources;
+    const bufOffsets = group.bufferOffsets;
+    const resLen = resources.length;
+    const offLen = bufOffsets.length;
     if (recent) {
       for (let i = recent.length - 1; i >= 0; i--) {
         const entry = recent[i];
+        const er = entry.resources;
         let same = true;
-        for (let j = 0; j < entry.entries.length; j++) {
-          const a = entry.entries[j].resource,
-            b = group.entries[j].resource;
-          if (a === b) continue;
-          if (a && b && typeof a === "object" && typeof b === "object" && "buffer" in a && "buffer" in b) {
-            const previous = a as GPUBufferBinding,
-              current = b as GPUBufferBinding;
-            if (previous.buffer === current.buffer && previous.offset === current.offset) continue;
+        for (let j = 0; j < resLen; j++) {
+          if (er[j] !== resources[j]) {
+            same = false;
+            break;
           }
-          same = false;
-          break;
         }
-        if (same) return entry.group;
+        if (same && offLen > 0) {
+          const eo = entry.bufferOffsets;
+          for (let j = 0; j < offLen; j++) {
+            if (eo[j] !== bufOffsets[j]) {
+              same = false;
+              break;
+            }
+          }
+        }
+        if (same) {
+          // Promote hit to MRU slot so repeated draws match on the first check.
+          const last = recent.length - 1;
+          if (i !== last) {
+            recent[i] = recent[last];
+            recent[last] = entry;
+          }
+          return entry.group;
+        }
       }
     }
     const native = this._graphicDevice.device.createBindGroup({
@@ -520,7 +599,11 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
     });
     if (recent) {
       if (recent.length === 64) recent.shift();
-      recent.push({ entries: group.entries.slice(), group: native });
+      recent.push({
+        resources: resources.slice() as (GPUBuffer | GPUTextureView | GPUSampler)[],
+        bufferOffsets: bufOffsets.slice(),
+        group: native
+      });
     }
     return native;
   }
@@ -588,7 +671,8 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
     const bias = raster.depthBias,
       slope = raster.slopeScaledDepthBias;
     const states = this._states;
-    for (let i = states.length - 1; i >= 0; i--) {
+    const last = states.length - 1;
+    for (let i = last; i >= 0; i--) {
       const s = states[i];
       if (
         s.primitive === primitive &&
@@ -600,8 +684,13 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
         s.slope === slope &&
         s.target === target.key &&
         s.vertex === vertex.key
-      )
+      ) {
+        if (i !== last) {
+          states[i] = states[last];
+          states[last] = s;
+        }
         return s.pipeline;
+      }
     }
     const { key, descriptor } = this._pipelineDescriptor(mesh, sub, vertex, target, driver._getRenderState());
     let pipeline = this._pipelines.get(key);
@@ -805,58 +894,66 @@ export class WebGPUShaderProgram implements IPlatformShaderProgram {
     };
   }
 
+  private static readonly _BLEND_FACTORS: readonly GPUBlendFactor[] = [
+    "zero",
+    "one",
+    "src",
+    "one-minus-src",
+    "dst",
+    "one-minus-dst",
+    "src-alpha",
+    "one-minus-src-alpha",
+    "dst-alpha",
+    "one-minus-dst-alpha",
+    "src-alpha-saturated",
+    "constant",
+    "one-minus-constant"
+  ];
+
+  private static readonly _BLEND_OPERATIONS: readonly GPUBlendOperation[] = [
+    "add",
+    "subtract",
+    "reverse-subtract",
+    "min",
+    "max"
+  ];
+
+  private static readonly _COMPARE_FUNCTIONS: readonly GPUCompareFunction[] = [
+    "never",
+    "less",
+    "equal",
+    "less-equal",
+    "greater",
+    "not-equal",
+    "greater-equal",
+    "always"
+  ];
+
+  private static readonly _STENCIL_OPERATIONS: readonly GPUStencilOperation[] = [
+    "keep",
+    "zero",
+    "replace",
+    "increment-clamp",
+    "decrement-clamp",
+    "invert",
+    "increment-wrap",
+    "decrement-wrap"
+  ];
+
   private static _blendFactor(factor: BlendFactor): GPUBlendFactor {
-    return (
-      [
-        "zero",
-        "one",
-        "src",
-        "one-minus-src",
-        "dst",
-        "one-minus-dst",
-        "src-alpha",
-        "one-minus-src-alpha",
-        "dst-alpha",
-        "one-minus-dst-alpha",
-        "src-alpha-saturated",
-        "constant",
-        "one-minus-constant"
-      ] as GPUBlendFactor[]
-    )[factor];
+    return this._BLEND_FACTORS[factor];
   }
 
   private static _blendOperation(operation: BlendOperation): GPUBlendOperation {
-    return (["add", "subtract", "reverse-subtract", "min", "max"] as GPUBlendOperation[])[operation];
+    return this._BLEND_OPERATIONS[operation];
   }
 
   private static _compareFunction(compare: CompareFunction): GPUCompareFunction {
-    return (
-      [
-        "never",
-        "less",
-        "equal",
-        "less-equal",
-        "greater",
-        "not-equal",
-        "greater-equal",
-        "always"
-      ] as GPUCompareFunction[]
-    )[compare];
+    return this._COMPARE_FUNCTIONS[compare];
   }
 
   private static _stencilOperation(operation: StencilOperation): GPUStencilOperation {
-    return (
-      [
-        "keep",
-        "zero",
-        "replace",
-        "increment-clamp",
-        "decrement-clamp",
-        "invert",
-        "increment-wrap",
-        "decrement-wrap"
-      ] as GPUStencilOperation[]
-    )[operation];
+    return this._STENCIL_OPERATIONS[operation];
   }
 
   private static _cullMode(mode: CullMode): GPUCullMode {

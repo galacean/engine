@@ -30,11 +30,11 @@ it.skipIf(!navigator.gpu)("reuses uniform arena pages without clearing or copyin
         records[0] = draw + 1;
         data.setFloatArray("scene_ArenaRecords", records);
         program.bindUniformBlocks(data, data);
-        const { buffer, offset, size } = rhi.uniformRanges[1];
+        const { buffer, gpuBuffer, offset, size } = rhi.uniformRanges[1];
         // Record a consumer of this draw's exact physical range. Later queue writes
         // must preserve it until the command buffer is actually submitted.
-        buffer._markUsed(offset, size);
-        rhi._getCommandEncoder().copyBufferToBuffer(buffer._gpuBuffer, offset, read, draw * 4, 4);
+        buffer?._markUsed(offset, size);
+        rhi._getCommandEncoder().copyBufferToBuffer(gpuBuffer, offset, read, draw * 4, 4);
       }
       rhi.flush();
     }

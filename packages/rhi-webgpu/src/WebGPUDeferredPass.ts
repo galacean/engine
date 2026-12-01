@@ -8,155 +8,231 @@ export interface WebGPURenderCommands extends RenderDrawCommands {
   setBlendConstant(value: GPUColorDict): void;
 }
 
-const enum State {
-  Viewport = 1,
-  Scissor = 2,
-  Stencil = 4,
-  Blend = 8
-}
-interface Span {
-  flags: number;
-  viewport: number[];
-  scissor: number[];
-  stencil: number;
-  blend: GPUColorDict;
-  bundles: GPURenderBundle[];
+const enum DeferredOp {
+  Pipeline,
+  Group,
+  Vertex,
+  Index,
+  Draw,
+  Indexed,
+  Bundles,
+  Viewport,
+  Scissor,
+  Stencil,
+  Blend
 }
 
-/** A pass with a final discard action may still be split by an upload or compute dispatch.
- * Retain native bundles until that boundary tells us whether the tile data must be stored. */
+interface DeferredCommand {
+  op: DeferredOp;
+  resource: GPURenderPipeline | GPUBindGroup | GPUBuffer | undefined;
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+  offsets?: Uint32Array;
+  bundles?: GPURenderBundle[];
+}
+
+/**
+ * A pass with a final discard or resolve action may still be split by an upload or compute dispatch.
+ * Record commands into a reusable flat command list until `end()` knows whether tile data must be stored,
+ * avoiding per-frame throwaway `GPURenderBundle` / `MTLIndirectCommandBuffer` compilation on dynamic passes.
+ */
 export class WebGPUDeferredPass implements WebGPURenderCommands {
-  private readonly _spans: Span[] = [];
-  private _spanCount = 0;
-  private _descriptor: GPURenderPassDescriptor;
-  private _layout: GPURenderBundleEncoderDescriptor;
-  private _direct?: GPURenderBundleEncoder;
+  private readonly _commands: DeferredCommand[] = [];
+  private readonly _singleOffset = new Uint32Array(1);
+  private readonly _blendColor: GPUColorDict = { r: 0, g: 0, b: 0, a: 0 };
+  private _count = 0;
+  private _descriptor!: GPURenderPassDescriptor;
 
-  constructor(private readonly _device: GPUDevice) {}
-
-  begin(descriptor: GPURenderPassDescriptor, layout: GPURenderBundleEncoderDescriptor): void {
+  begin(descriptor: GPURenderPassDescriptor): void {
     this._descriptor = descriptor;
-    this._layout = layout;
-    this._spanCount = 0;
-    this._nextSpan();
+    this._count = 0;
   }
 
   end(encoder: GPUCommandEncoder, discardColor: boolean, discardDepth: boolean, resolveColor: boolean): void {
-    this._finishDirect();
     const descriptor = this._descriptor;
-    if (discardColor)
+    if (discardColor) {
       for (const color of descriptor.colorAttachments) {
         if (!color) continue;
         color.storeOp = "discard";
         if (!resolveColor) color.resolveTarget = undefined;
       }
+    }
     const depth = descriptor.depthStencilAttachment;
     if (discardDepth && depth) {
       if (depth.depthStoreOp) depth.depthStoreOp = "discard";
       if (depth.stencilStoreOp) depth.stencilStoreOp = "discard";
     }
     const pass = encoder.beginRenderPass(descriptor);
-    for (let i = 0; i < this._spanCount; i++) {
-      const span = this._spans[i],
-        flags = span.flags;
-      if (flags & State.Viewport) {
-        const v = span.viewport;
-        pass.setViewport(v[0], v[1], v[2], v[3], v[4], v[5]);
+    const commands = this._commands;
+    const count = this._count;
+    for (let i = 0; i < count; i++) {
+      const cmd = commands[i];
+      switch (cmd.op) {
+        case DeferredOp.Pipeline:
+          pass.setPipeline(cmd.resource as GPURenderPipeline);
+          break;
+        case DeferredOp.Group: {
+          const len = cmd.b;
+          if (len === 0) {
+            pass.setBindGroup(cmd.a, cmd.resource as GPUBindGroup);
+          } else if (len === 1) {
+            this._singleOffset[0] = cmd.c;
+            pass.setBindGroup(cmd.a, cmd.resource as GPUBindGroup, this._singleOffset, 0, 1);
+          } else {
+            pass.setBindGroup(cmd.a, cmd.resource as GPUBindGroup, cmd.offsets!, 0, len);
+          }
+          break;
+        }
+        case DeferredOp.Vertex:
+          pass.setVertexBuffer(cmd.a, cmd.resource as GPUBuffer);
+          break;
+        case DeferredOp.Index:
+          pass.setIndexBuffer(cmd.resource as GPUBuffer, cmd.a === 0 ? "uint16" : "uint32");
+          break;
+        case DeferredOp.Draw:
+          pass.draw(cmd.a, cmd.b, cmd.c, cmd.d);
+          break;
+        case DeferredOp.Indexed:
+          pass.drawIndexed(cmd.a, cmd.b, cmd.c, cmd.d, cmd.e);
+          break;
+        case DeferredOp.Bundles:
+          pass.executeBundles(cmd.bundles!);
+          cmd.bundles!.length = 0;
+          break;
+        case DeferredOp.Viewport:
+          pass.setViewport(cmd.a, cmd.b, cmd.c, cmd.d, cmd.e, cmd.f);
+          break;
+        case DeferredOp.Scissor:
+          pass.setScissorRect(cmd.a, cmd.b, cmd.c, cmd.d);
+          break;
+        case DeferredOp.Stencil:
+          pass.setStencilReference(cmd.a);
+          break;
+        case DeferredOp.Blend:
+          this._blendColor.r = cmd.a;
+          this._blendColor.g = cmd.b;
+          this._blendColor.b = cmd.c;
+          this._blendColor.a = cmd.d;
+          pass.setBlendConstant(this._blendColor);
+          break;
       }
-      if (flags & State.Scissor) {
-        const r = span.scissor;
-        pass.setScissorRect(r[0], r[1], r[2], r[3]);
-      }
-      if (flags & State.Stencil) pass.setStencilReference(span.stencil);
-      if (flags & State.Blend) pass.setBlendConstant(span.blend);
-      if (span.bundles.length) pass.executeBundles(span.bundles);
-      span.bundles.length = 0;
+      cmd.resource = undefined;
     }
+    this._count = 0;
     pass.end();
   }
 
   executeBundles(bundles: GPURenderBundle[]): void {
-    this._finishDirect();
-    const destination = this._spans[this._spanCount - 1].bundles;
-    for (let i = 0; i < bundles.length; i++) destination.push(bundles[i]);
+    if (!bundles.length) return;
+    const cmd = this._alloc(DeferredOp.Bundles);
+    const dst = (cmd.bundles ??= []);
+    dst.length = 0;
+    for (let i = 0; i < bundles.length; i++) dst.push(bundles[i]);
   }
+
   setViewport(x: number, y: number, width: number, height: number, min: number, max: number): void {
-    const span = this._state(State.Viewport),
-      v = span.viewport;
-    v[0] = x;
-    v[1] = y;
-    v[2] = width;
-    v[3] = height;
-    v[4] = min;
-    v[5] = max;
+    const cmd = this._alloc(DeferredOp.Viewport);
+    cmd.a = x;
+    cmd.b = y;
+    cmd.c = width;
+    cmd.d = height;
+    cmd.e = min;
+    cmd.f = max;
   }
+
   setScissorRect(x: number, y: number, width: number, height: number): void {
-    const span = this._state(State.Scissor),
-      r = span.scissor;
-    r[0] = x;
-    r[1] = y;
-    r[2] = width;
-    r[3] = height;
+    const cmd = this._alloc(DeferredOp.Scissor);
+    cmd.a = x;
+    cmd.b = y;
+    cmd.c = width;
+    cmd.d = height;
   }
+
   setStencilReference(value: number): void {
-    this._state(State.Stencil).stencil = value;
+    this._alloc(DeferredOp.Stencil).a = value;
   }
+
   setBlendConstant(value: GPUColorDict): void {
-    const blend = this._state(State.Blend).blend;
-    blend.r = value.r;
-    blend.g = value.g;
-    blend.b = value.b;
-    blend.a = value.a;
+    const cmd = this._alloc(DeferredOp.Blend);
+    cmd.a = value.r;
+    cmd.b = value.g;
+    cmd.c = value.b;
+    cmd.d = value.a;
   }
 
-  // Scissored clears can issue a short private bundle outside the ordinary mesh draw stream.
   setPipeline(pipeline: GPURenderPipeline): void {
-    this._encoder().setPipeline(pipeline);
-  }
-  setBindGroup(index: number, group: GPUBindGroup, offsets?: Uint32Array, start = 0, length = 0): void {
-    const encoder = this._encoder();
-    if (offsets) encoder.setBindGroup(index, group, offsets, start, length);
-    else encoder.setBindGroup(index, group);
-  }
-  setVertexBuffer(slot: number, buffer: GPUBuffer): void {
-    this._encoder().setVertexBuffer(slot, buffer);
-  }
-  setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat): void {
-    this._encoder().setIndexBuffer(buffer, format);
-  }
-  draw(count: number, instances?: number, start?: number, firstInstance?: number): void {
-    this._encoder().draw(count, instances, start, firstInstance);
-  }
-  drawIndexed(count: number, instances?: number, start?: number, baseVertex?: number, firstInstance?: number): void {
-    this._encoder().drawIndexed(count, instances, start, baseVertex, firstInstance);
+    this._alloc(DeferredOp.Pipeline).resource = pipeline;
   }
 
-  private _encoder(): GPURenderBundleEncoder {
-    return (this._direct ??= this._device.createRenderBundleEncoder(this._layout));
+  setBindGroup(index: number, group: GPUBindGroup, offsets?: Uint32Array, start = 0, length = 0): void {
+    const cmd = this._alloc(DeferredOp.Group);
+    cmd.resource = group;
+    cmd.a = index;
+    cmd.b = length;
+    if (length === 1) {
+      cmd.c = offsets![start];
+    } else if (length > 1) {
+      let dst = cmd.offsets;
+      if (!dst || dst.length < length) {
+        dst = cmd.offsets = new Uint32Array(length);
+      }
+      for (let i = 0; i < length; i++) {
+        dst[i] = offsets![start + i];
+      }
+    }
   }
-  private _finishDirect(): void {
-    if (!this._direct) return;
-    this._spans[this._spanCount - 1].bundles.push(this._direct.finish());
-    this._direct = undefined;
+
+  setVertexBuffer(slot: number, buffer: GPUBuffer): void {
+    const cmd = this._alloc(DeferredOp.Vertex);
+    cmd.resource = buffer;
+    cmd.a = slot;
   }
-  private _state(flag: State): Span {
-    this._finishDirect();
-    let span = this._spans[this._spanCount - 1];
-    if (span.bundles.length) span = this._nextSpan();
-    span.flags |= flag;
-    return span;
+
+  setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat): void {
+    const cmd = this._alloc(DeferredOp.Index);
+    cmd.resource = buffer;
+    cmd.a = format === "uint16" ? 0 : 1;
   }
-  private _nextSpan(): Span {
-    const i = this._spanCount++;
-    const span = (this._spans[i] ??= {
-      flags: 0,
-      viewport: [],
-      scissor: [],
-      stencil: 0,
-      blend: { r: 0, g: 0, b: 0, a: 0 },
-      bundles: []
-    });
-    span.flags = 0;
-    return span;
+
+  draw(count: number, instances = 1, start = 0, firstInstance = 0): void {
+    const cmd = this._alloc(DeferredOp.Draw);
+    cmd.a = count;
+    cmd.b = instances;
+    cmd.c = start;
+    cmd.d = firstInstance;
+  }
+
+  drawIndexed(count: number, instances = 1, start = 0, baseVertex = 0, firstInstance = 0): void {
+    const cmd = this._alloc(DeferredOp.Indexed);
+    cmd.a = count;
+    cmd.b = instances;
+    cmd.c = start;
+    cmd.d = baseVertex;
+    cmd.e = firstInstance;
+  }
+
+  private _alloc(op: DeferredOp): DeferredCommand {
+    const index = this._count++;
+    let cmd = this._commands[index];
+    if (!cmd) {
+      cmd = this._commands[index] = {
+        op,
+        resource: undefined,
+        a: 0,
+        b: 0,
+        c: 0,
+        d: 0,
+        e: 0,
+        f: 0
+      };
+    } else {
+      cmd.op = op;
+      cmd.resource = undefined;
+    }
+    return cmd;
   }
 }

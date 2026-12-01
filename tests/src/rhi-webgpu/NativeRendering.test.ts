@@ -297,18 +297,19 @@ describe.skipIf(!navigator.gpu)("Native WebGPU rendering", () => {
       const state = new RenderState();
       state.rasterState.cullMode = CullMode.Off;
       rhi.applyRenderState(state, state, false);
-      rhi.activeRenderTarget(
-        target,
-        new Vector4(0, 0, 1, 1),
-        false,
-        0,
-        undefined,
-        RenderPassLoadAction.Load,
-        RenderPassStoreAction.Resolve,
-        RenderPassLoadAction.Load,
-        RenderPassStoreAction.DontCare,
-        "native store split"
-      );
+      rhi.beginRenderPass({
+        renderTarget: target,
+        viewport: new Vector4(0, 0, 1, 1),
+        mipLevel: 0,
+        colorLoadAction: RenderPassLoadAction.Load,
+        colorStoreAction: RenderPassStoreAction.Resolve,
+        depthLoadAction: RenderPassLoadAction.Load,
+        depthStoreAction: RenderPassStoreAction.Discard,
+        stencilLoadAction: RenderPassLoadAction.Load,
+        stencilStoreAction: RenderPassStoreAction.Discard,
+        clearColor: new Color(0, 0, 1, 1),
+        label: "native store split"
+      });
       rhi.clearRenderTarget(engine, CameraClearFlags.All, new Color(0, 0, 1, 1));
       rhi.viewport(0, 0, 2, 2);
       rhi.drawPrimitive(mesh._primitive, sub, program);
