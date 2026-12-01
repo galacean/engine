@@ -1,0 +1,28 @@
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/seed-world-headless-fixture.ts
+  h_ddbf152d31b140 596,1144-1153,1321-1324
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  h_ddbf152d31b140 384-395,1345,1466-1469
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_ddbf152d31b140 37-38
+packages/ai-chat/src/ai-chat/agent-types.ts
+  h_ddbf152d31b140 414
+packages/ai-chat/src/ai-chat/context-compaction.ts
+  h_ddbf152d31b140 247-249,258-265
+packages/ai-chat/tests/context-compaction-loop.spec.ts
+  h_ddbf152d31b140 426-504
+packages/ai-chat/tests/context-compaction.spec.ts
+  h_ddbf152d31b140 310-322
+packages/water/src/skills/water/SKILL.md
+  h_ddbf152d31b140 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e17bdb2a6a80ccf1485bdee1b70ee2252ee89d91",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
