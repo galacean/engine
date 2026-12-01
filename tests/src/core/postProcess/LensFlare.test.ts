@@ -4,6 +4,7 @@ import {
   Camera,
   Color,
   LensFlareEffect,
+  LensFlareResolution,
   MeshRenderer,
   PostProcess,
   PrimitiveMesh,
@@ -104,6 +105,63 @@ describe("LensFlareEffect", () => {
     expect(sample(0.25, 0.65)).toEqual(blue);
     expect(copies.mock.calls.some((call) => (call[8] & gl.DEPTH_BUFFER_BIT) !== 0)).toBe(false);
     expect(feedback).not.toHaveBeenCalled();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("reuses the correct temporary targets when switching flare resolution between frames", () => {
+    expect(flare.resolution.value).toBe(LensFlareResolution.Quarter);
+    const sourceWidth = width + 1;
+    const sourceHeight = height + 1;
+    useTarget(sourceWidth, sourceHeight);
+    flare.intensity.value = 1;
+    flare.streakIntensity.value = 1;
+
+    const pool = engine._renderTargetPool;
+    const allocate = vi.spyOn(pool, "allocateRenderTarget");
+    const free = vi.spyOn(pool, "freeRenderTarget");
+    const pooledTargets = new Map<LensFlareResolution, Set<RenderTarget>>();
+    const modes = [
+      { resolution: LensFlareResolution.Quarter, downScale: 4 },
+      { resolution: LensFlareResolution.Half, downScale: 2 }
+    ];
+    for (const { resolution, downScale } of [...modes, ...modes]) {
+      flare.resolution.value = resolution;
+      allocate.mockClear();
+      free.mockClear();
+      engine.update();
+
+      const targetWidth = Math.ceil(sourceWidth / downScale);
+      const targetHeight = Math.ceil(sourceHeight / downScale);
+      const targets = allocate.mock.results
+        .map(({ value }) => value as RenderTarget)
+        .filter((target) => target.width === targetWidth && target.height === targetHeight);
+      expect(targets).toHaveLength(3);
+      for (const target of targets) {
+        expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
+      }
+      const previousTargets = pooledTargets.get(resolution);
+      if (previousTargets) {
+        expect(targets.every((target) => previousTargets.has(target))).toBe(true);
+      } else {
+        pooledTargets.set(resolution, new Set(targets));
+      }
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  });
+
+  it("extracts a single-pixel highlight at Half resolution", () => {
+    const patchU = 0.25 + 0.5 / width;
+    const patchV = 0.25 + 0.5 / height;
+    createPatch(patchU, patchV, new Color(1, 0, 0, 1), 5, 1);
+    flare.intensity.value = 4;
+    flare.threshold.value = 0.75;
+
+    engine.update();
+    expect(sample(1 - patchU, 1 - patchV)[0]).toBe(0);
+
+    flare.resolution.value = LensFlareResolution.Half;
+    engine.update();
+    expect(sample(1 - patchU, 1 - patchV)[0]).toBeGreaterThan(0);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 

@@ -5,7 +5,7 @@ import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureUtils, TextureWrapMode } from "../texture";
-import { BloomDownScaleMode, BloomEffect, LensFlareEffect, TonemappingEffect } from "./effects";
+import { BloomDownScaleMode, BloomEffect, LensFlareEffect, LensFlareResolution, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
 
@@ -44,6 +44,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const lensFlareShaderData = lensFlareMaterial.shaderData;
     const uberShaderData = uberMaterial.shaderData;
     bloomShaderData.setVector4(BloomEffect._bloomParams, new Vector4());
+    lensFlareShaderData.setVector2(LensFlareEffect._extractParamsProp, new Vector2());
     lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
     lensFlareShaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
     lensFlareShaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
@@ -291,11 +292,12 @@ export class PostProcessUberPass extends PostProcessPass {
     flareShaderData
       .getVector2(LensFlareEffect._haloProp)
       .set(flareBlend.haloRadius.value, flareBlend.haloThickness.value);
-    flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
+    const downScale = flareBlend.resolution.value === LensFlareResolution.Half ? 2 : 4;
+    flareShaderData.getVector2(LensFlareEffect._extractParamsProp).set(flareBlend.threshold.value, downScale * 0.25);
 
     const pool = engine._renderTargetPool;
-    const width = Math.max(1, Math.ceil(srcTexture.width / 4));
-    const height = Math.max(1, Math.ceil(srcTexture.height / 4));
+    const width = Math.max(1, Math.ceil(srcTexture.width / downScale));
+    const height = Math.max(1, Math.ceil(srcTexture.height / downScale));
     const sourceFormat = srcTexture.format;
     // The flare contributes only RGB, so use the packed HDR format when available.
     const format =

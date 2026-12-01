@@ -1,12 +1,18 @@
 import { ShaderMacro, ShaderProperty } from "../../shader";
 import { PostProcessEffect } from "../PostProcessEffect";
-import { PostProcessEffectFloatParameter } from "../PostProcessEffectParameter";
+import { PostProcessEffectEnumParameter, PostProcessEffectFloatParameter } from "../PostProcessEffectParameter";
+
+/** Resolution of the lens flare relative to the source texture. */
+export enum LensFlareResolution {
+  Half,
+  Quarter
+}
 
 /** Screen-space lens flare generated from bright pixels in the composited camera color. */
 export class LensFlareEffect extends PostProcessEffect {
   // LensFlare shader properties
   /** @internal */
-  static readonly _thresholdProp = ShaderProperty.getByName("material_LensFlareThreshold");
+  static readonly _extractParamsProp = ShaderProperty.getByName("material_LensFlareExtractParams");
   /** @internal */
   static readonly _weightsProp = ShaderProperty.getByName("material_LensFlareWeights");
   /** @internal */
@@ -28,6 +34,8 @@ export class LensFlareEffect extends PostProcessEffect {
 
   /** Overall intensity of the screen-space flare. */
   intensity = new PostProcessEffectFloatParameter(0, 0, 4);
+  /** Resolution of the lens flare render targets. */
+  resolution = new PostProcessEffectEnumParameter(LensFlareResolution, LensFlareResolution.Quarter);
   /** Linear brightness threshold with a soft knee. Use a value below one for LDR cameras. */
   threshold = new PostProcessEffectFloatParameter(1, 0);
   /** Contribution of the mirrored ghosts. */

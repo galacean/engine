@@ -14,7 +14,7 @@ Shader "PostProcess/LensFlare" {
 
       mediump sampler2D renderer_BlitTexture;
       vec4 renderer_texelSize;
-      highp float material_LensFlareThreshold;
+      highp vec2 material_LensFlareExtractParams; // threshold, tap scale
 
       vec4 weightedHighlight(vec2 uv, float threshold, float knee, float reference) {
         vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, 0.0, HDR_SAFE_MAX);
@@ -25,11 +25,10 @@ Shader "PostProcess/LensFlare" {
       }
 
       void frag(Varyings v) {
-        // Four bilinear taps cover the quarter-resolution footprint. Threshold each tap
-        // before downsampling to keep small lights that would disappear in the average.
-        vec2 t = renderer_texelSize.xy;
+        // Threshold each tap before downsampling to keep small lights that would disappear in the average.
+        vec2 t = renderer_texelSize.xy * material_LensFlareExtractParams.y;
         // Above twice the limit the soft knee cannot admit any highlight.
-        float threshold = min(material_LensFlareThreshold, 2.0 * HDR_SAFE_MAX);
+        float threshold = min(material_LensFlareExtractParams.x, 2.0 * HDR_SAFE_MAX);
         float knee = 0.5 * threshold;
         float reference = 1.0 / max(1.0, threshold);
         vec4 sum = weightedHighlight(v.v_uv + vec2(-t.x, -t.y), threshold, knee, reference);
@@ -137,8 +136,10 @@ Shader "PostProcess/LensFlare" {
           if (weights.y > 0.0) {
             vec2 halo = material_LensFlareHalo;
             float ring = 1.0 - smoothstep(0.0, halo.y, abs(radius - halo.x));
-            vec2 haloUV = v.v_uv - direction * halo.x / vec2(aspect, 1.0);
-            color += weights.y * ring * sampleHighlights(haloUV, aspect);
+            if (ring > 0.0) {
+              vec2 haloUV = v.v_uv - direction * halo.x / vec2(aspect, 1.0);
+              color += weights.y * ring * sampleHighlights(haloUV, aspect);
+            }
           }
           if (starburstIntensity > 0.0) {
             color *= starburst(direction, radius, starburstIntensity);
