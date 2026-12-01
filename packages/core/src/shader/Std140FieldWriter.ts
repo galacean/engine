@@ -175,26 +175,94 @@ export class Std140FieldWriter {
   private _writeArray(view: WordView, offset: number, source: ArrayLike<number> | null): void {
     const length = this._contiguousLength;
     const count = source?.length ?? 0;
-    if (source && count === length && length > 0) {
-      view.set(source, offset);
+    if (length > 0) {
+      if (source) {
+        if (count === length) {
+          view.set(source, offset);
+          return;
+        }
+        if (count < length) {
+          if (ArrayBuffer.isView(source)) {
+            view.set(source as unknown as ArrayLike<number>, offset);
+          } else {
+            for (let i = 0; i < count; ++i) view[offset + i] = source[i] ?? 0;
+          }
+          view.fill(0, offset + count, offset + length);
+          return;
+        }
+        // count > length: copy exact prefix via native TypedArray.subarray when available.
+        if (ArrayBuffer.isView(source)) {
+          view.set((source as Float32Array | Int32Array | Uint32Array).subarray(0, length), offset);
+        } else {
+          for (let i = 0; i < length; ++i) view[offset + i] = source[i] ?? 0;
+        }
+        return;
+      }
+      view.fill(0, offset, offset + length);
       return;
     }
-    if (count < length) {
-      // Keep numeric conversion and forward copy order for short inputs. A contiguous
-      // field owns every word in the tail, even when the preceding draw used more values.
-      if (source) {
-        for (let i = 0; i < count; ++i) view[offset + i] = source[i] ?? 0;
+    const arrayCount = this._arrayCount;
+    const arrayStride = this._arrayStride;
+    const columns = this._columns;
+    const rows = this._rows;
+    if (columns === 1) {
+      if (!source) {
+        for (let e = 0; e < arrayCount; ++e) {
+          const base = offset + e * arrayStride;
+          for (let r = 0; r < rows; ++r) view[base + r] = 0;
+        }
+        return;
       }
-      view.fill(0, offset + count, offset + length);
+      if (rows === 3) {
+        let index = 0;
+        for (let e = 0; e < arrayCount; ++e) {
+          const base = offset + e * arrayStride;
+          view[base] = index < count ? source[index++] : 0;
+          view[base + 1] = index < count ? source[index++] : 0;
+          view[base + 2] = index < count ? source[index++] : 0;
+        }
+        return;
+      }
+      if (rows === 2) {
+        let index = 0;
+        for (let e = 0; e < arrayCount; ++e) {
+          const base = offset + e * arrayStride;
+          view[base] = index < count ? source[index++] : 0;
+          view[base + 1] = index < count ? source[index++] : 0;
+        }
+        return;
+      }
+      if (rows === 1) {
+        for (let e = 0; e < arrayCount; ++e) {
+          view[offset + e * arrayStride] = e < count ? source[e] : 0;
+        }
+        return;
+      }
+    }
+    const matrixStride = this._matrixStride;
+    if (columns === 3 && rows === 3 && matrixStride === 4 && source && count >= arrayCount * 9) {
+      let index = 0;
+      for (let e = 0; e < arrayCount; ++e) {
+        const base = offset + e * arrayStride;
+        view[base] = source[index++];
+        view[base + 1] = source[index++];
+        view[base + 2] = source[index++];
+        view[base + 4] = source[index++];
+        view[base + 5] = source[index++];
+        view[base + 6] = source[index++];
+        view[base + 8] = source[index++];
+        view[base + 9] = source[index++];
+        view[base + 10] = source[index++];
+      }
       return;
     }
     let index = 0;
-    for (let element = 0; element < this._arrayCount; ++element) {
-      const base = offset + element * this._arrayStride;
-      for (let col = 0; col < this._columns; ++col) {
-        const column = base + col * this._matrixStride;
-        for (let row = 0; row < this._rows; ++row) {
-          view[column + row] = source?.[index++] ?? 0;
+    for (let element = 0; element < arrayCount; ++element) {
+      const base = offset + element * arrayStride;
+      for (let col = 0; col < columns; ++col) {
+        const column = base + col * matrixStride;
+        for (let row = 0; row < rows; ++row) {
+          view[column + row] = source && index < count ? source[index++] : 0;
         }
       }
     }
