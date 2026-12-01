@@ -202,7 +202,7 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
    * {@inheritDoc IDynamicActor.addForce }
    */
   addForce(force: Vector3, mode: ForceMode): void {
-    this._pxActor.addForce(force.x, force.y, force.z, this._physXPhysics._physX.PxForceMode.values[mode]);
+    this._pxActor.addForce(force.x, force.y, force.z, mode);
   }
 
   /**
@@ -222,7 +222,7 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
    * {@inheritDoc IDynamicActor.addTorque }
    */
   addTorque(torque: Vector3, mode: ForceMode): void {
-    this._pxActor.addTorque(torque.x, torque.y, torque.z, this._physXPhysics._physX.PxForceMode.values[mode]);
+    this._pxActor.addTorque(torque.x, torque.y, torque.z, mode);
   }
 
   /**
