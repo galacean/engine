@@ -1,0 +1,94 @@
+packages/core/src/2d/sprite/Sprite.ts
+  h_a3c79ce84ffdc2 269
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 627-629,656
+packages/core/src/Component.ts
+  h_a3c79ce84ffdc2 2,156-167,169-171
+packages/core/src/Entity.ts
+  h_a3c79ce84ffdc2 127-131,136-137,463,477-490,493-507,509-516,518,521,529,550-551,553,560
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 79-83,85,88-89,91,102,155-156,225,227,239-247,338,344
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  h_a3c79ce84ffdc2 147-148
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  h_a3c79ce84ffdc2 3,15-16,18-19,41-42,45-47
+packages/core/src/RenderPipeline/PipelinePass.ts
+  h_a3c79ce84ffdc2 8,12,14,16
+packages/core/src/RenderPipeline/RenderTargetPool.ts
+  h_a3c79ce84ffdc2 122,127
+packages/core/src/asset/ReferResource.ts
+  h_a3c79ce84ffdc2 87-89,91,120-124,132,134-135
+packages/core/src/audio/AudioSource.ts
+  h_a3c79ce84ffdc2 45-46
+packages/core/src/clone/CloneUtil.ts
+  h_a3c79ce84ffdc2 68-79,82,87-88,91
+packages/core/src/clone/ComponentCloner.ts
+  h_a3c79ce84ffdc2 16,25
+packages/core/src/graphic/Mesh.ts
+  h_a3c79ce84ffdc2 172
+packages/core/src/graphic/Primitive.ts
+  h_a3c79ce84ffdc2 131-138,162-167
+packages/core/src/lighting/AmbientLight.ts
+  h_a3c79ce84ffdc2 172-175,179
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  h_a3c79ce84ffdc2 17,51,53-55,132,149,152,154-162
+packages/core/src/material/Material.ts
+  h_a3c79ce84ffdc2 77-81,85
+packages/core/src/mesh/SkinnedMeshRenderer.ts
+  h_a3c79ce84ffdc2 185-187,195-198,203,205
+packages/core/src/particle/ParticleGenerator.ts
+  h_a3c79ce84ffdc2 200,503,663,691,725-726,754,759-760,764,766,778,785-786,858,864-866,868-869,873-880,882,1468
+packages/core/src/physics/joint/FixedJoint.ts
+  h_a3c79ce84ffdc2 2,9-10
+packages/core/src/physics/joint/HingeJoint.ts
+  h_a3c79ce84ffdc2 4,157-158
+packages/core/src/physics/joint/Joint.ts
+  h_a3c79ce84ffdc2 13-14,31-32,55-56,72-73,87-88,100-101,115-116,130-131,145-146,161,176,207-210,223
+packages/core/src/physics/joint/SpringJoint.ts
+  h_a3c79ce84ffdc2 3,86-87
+packages/core/src/postProcess/FinalPass.ts
+  h_a3c79ce84ffdc2 25-28,48-49,51,62-63,65,71-72,75-80
+packages/core/src/postProcess/PostProcess.ts
+  h_a3c79ce84ffdc2 2-4,12,24,97,114,137-146,153,156-162
+packages/core/src/postProcess/PostProcessEffect.ts
+  h_a3c79ce84ffdc2 1,3,8,10,12-13,42-46,51,53-69,72,74
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  h_a3c79ce84ffdc2 2-4,46-50,110-135,143-157
+packages/core/src/postProcess/PostProcessUberPass.ts
+  h_a3c79ce84ffdc2 82-83
+packages/core/src/postProcess/effects/BloomEffect.ts
+  h_a3c79ce84ffdc2 69,71
+packages/core/src/shadow/CascadedShadowCasterPass.ts
+  h_a3c79ce84ffdc2 10,58,72-76,82-95,259-260
+packages/core/src/trail/TrailRenderer.ts
+  h_a3c79ce84ffdc2 324-327,342,395,401
+packages/loader/src/prefab/PrefabParser.ts
+  h_a3c79ce84ffdc2 2,32-39
+packages/loader/src/prefab/PrefabResource.ts
+  h_a3c79ce84ffdc2 32
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  h_a3c79ce84ffdc2 69-74,284
+packages/shader/src/ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl
+  h_a3c79ce84ffdc2 48-49
+tests/src/core/physics/JointSelfCollider.test.ts
+  h_a3c79ce84ffdc2 1-140
+tests/src/core/postProcess/PostProcess.test.ts
+  h_a3c79ce84ffdc2 223-225,237,240,243,958-1050
+tests/src/core/postProcess/PostProcessGC.test.ts
+  h_a3c79ce84ffdc2 1-822
+tests/src/loader/PrefabResource.test.ts
+  h_a3c79ce84ffdc2 3-15,188-260,304,318
+tests/src/loader/SceneFormatV2.test.ts
+  h_a3c79ce84ffdc2 3,22,552-583
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "03f3df5a76e31890574d9056737f0b44c97d7c82",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

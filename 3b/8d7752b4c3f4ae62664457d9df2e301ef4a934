@@ -1,0 +1,35 @@
+packages/core/src/Renderer.ts
+  s_d0a15703daaec2::t_03f9aa1944fc0e 56
+packages/core/src/2d/sprite/SpriteMask.ts
+  s_d0a15703daaec2::t_03f9aa1944fc0e 3,7,10,12-13,15,20,22,24,26-27,29-30,35-40,48-51,64,87,99-166,172-176,189,193-223,234-249,256-296,303-307,311,317,320-328,331-332,334-336,338,343-349,353-357,360,362-373
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_d0a15703daaec2::t_84788a2a6d7916 5,236,243-244,264-266
+  s_d0a15703daaec2::t_eae82a1fe13199 174-175,235,237-242,267
+packages/ui/src/component/UIRenderer.ts
+  s_d0a15703daaec2::t_84788a2a6d7916 20,265
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_d0a15703daaec2::t_84788a2a6d7916 67,122
+tests/src/ui/UIMaskHierarchy.test.ts
+  s_d0a15703daaec2::t_277958b0f97c80 329-378
+packages/ui/src/component/mask/MaskPlane.ts
+  s_d0a15703daaec2::t_84788a2a6d7916 24-33,36-60,118,120-124,126-129,131
+  s_d0a15703daaec2::t_1c7ffc10b6025c 34-35
+tests/src/core/SpriteMask.test.ts
+  s_d0a15703daaec2::t_03f9aa1944fc0e 1,225-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3b8d7752b4c3f4ae62664457d9df2e301ef4a934",
+  "prompts": {},
+  "sessions": {
+    "s_d0a15703daaec2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22729-3af4-7bc3-b689-f4881bcf0edd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

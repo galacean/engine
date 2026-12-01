@@ -1,0 +1,83 @@
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  s_122791c5ac432e::t_60a98eb4687595 21-22
+  s_2f6fe904c002e3::t_975f671f762560 170
+  s_2f6fe904c002e3::t_7714cf8f47f930 168-169
+packages/core/src/lighting/screenSpaceReflection/SSRTraceExecutor.ts
+  s_2f6fe904c002e3::t_5bd8f3f24ef567 105,108
+  s_bbbd013f83dc11::t_3e96190ff417e6 109
+  s_122791c5ac432e::t_7f29e44f986905 106
+  s_369b744b6e0a4a::t_15d6193e7460b2 110,112-115,146,148,173,196,202
+  s_2f6fe904c002e3::t_1da959430baff8 104
+  s_369b744b6e0a4a::t_8c1e0d33cf1c2b 116-118
+  s_369b744b6e0a4a::t_9eed2ada271d7e 145
+  s_369b744b6e0a4a::t_c43d98c018caa4 170-172
+packages/core/src/lighting/screenSpaceReflection/SSRResourceManager.ts
+  s_8cb6b63ef57c23::t_dcbdedede90aa9 80
+  s_2f6fe904c002e3::t_be4f5b8ffbb9c9 99-100
+  s_cf94ff55e7108d::t_624697beb72720 47-54,81
+  s_cf94ff55e7108d::t_cd14cf13e43c5b 44-46
+  s_cf94ff55e7108d::t_9631a55f28975d 55-57
+  s_cf94ff55e7108d::t_47e38b4cf0dc62 82-84
+  s_2f6fe904c002e3::t_208ce17d180ec8 98
+packages/core/src/lighting/screenSpaceReflection/SSRPyramidBuilder.ts
+  s_2f6fe904c002e3::t_81256a0cdd8ecf 86-89,91
+  s_2f6fe904c002e3::t_9ca918e458cf53 95
+  s_369b744b6e0a4a::t_15d6193e7460b2 84
+  s_2f6fe904c002e3::t_31e40b3c4905ed 85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "24c484a2ddd068108cb9c0ed9d533958994aa52c",
+  "prompts": {},
+  "sessions": {
+    "s_122791c5ac432e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21afe-9600-73b2-8c0b-ef90f35348af",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_2f6fe904c002e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216ba-e901-7c62-b178-dfd0f67d14d8",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_369b744b6e0a4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b2d-6e03-71e1-81a4-f4c150ff94db",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_8cb6b63ef57c23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b33-38fd-7dd1-9225-c44a97a9eaf5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_bbbd013f83dc11": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b16-2bba-7f70-a59c-7315fd780e71",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_cf94ff55e7108d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b0c-43ed-7a51-b9b8-6b025e64b09a",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
