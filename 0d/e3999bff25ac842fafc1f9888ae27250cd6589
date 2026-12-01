@@ -1,0 +1,32 @@
+packages/core/src/shader/ShaderPass.ts
+  h_171a11afaf879a 515,541,547,632,634-635,833-839
+packages/shader-compiler/src/codeGen/WGSLVisitor.ts
+  h_171a11afaf879a 2183-2186
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 36,81,84,86
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  h_171a11afaf879a 126,366-369,430-432,434-436,460,467
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  h_171a11afaf879a 111
+packages/shader/src/ShaderLibrary/PBR/FragmentPBR.glsl
+  h_171a11afaf879a 132-135,153,285
+packages/shader/src/ShaderLibrary/PBR/LightDirectPBR.glsl
+  h_171a11afaf879a 29-30,33,35
+packages/shader/src/ShaderLibrary/PBR/LightIndirectFunctions.glsl
+  h_171a11afaf879a 28,32,41
+packages/shader/src/ShaderLibrary/PBR/LightIndirectPBR.glsl
+  h_171a11afaf879a 56,102-107,222,224,226,252,255,282
+packages/shader/src/Shaders/PostProcess/BloomCompute.shader
+  h_171a11afaf879a 61-65,67-68,70,114,153,168-171,187,190,196-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0de3999bff25ac842fafc1f9888ae27250cd6589",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
