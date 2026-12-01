@@ -34,24 +34,24 @@ export class PostProcessUberPass extends PostProcessPass {
     bloomMaterial.isGCIgnored = true;
     this._bloomMaterial = bloomMaterial;
 
-    // Lens Flare Material
-    const lensFlareMaterial = new Material(engine, Engine._builtinShaders.lensFlare);
-    lensFlareMaterial.isGCIgnored = true;
-    this._lensFlareMaterial = lensFlareMaterial;
-
     // ShaderData initialization
     const bloomShaderData = bloomMaterial.shaderData;
-    const lensFlareShaderData = lensFlareMaterial.shaderData;
     const uberShaderData = uberMaterial.shaderData;
     bloomShaderData.setVector4(BloomEffect._bloomParams, new Vector4());
-    lensFlareShaderData.setVector2(LensFlareEffect._extractParamsProp, new Vector2());
-    lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
-    lensFlareShaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
-    lensFlareShaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
     uberShaderData.setVector4(BloomEffect._bloomTexelSizeProp, new Vector4());
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
+
+    // Lens Flare Material
+    const lensFlareMaterial = new Material(engine, Engine._builtinShaders.lensFlare);
+    lensFlareMaterial.isGCIgnored = true;
+    this._lensFlareMaterial = lensFlareMaterial;
+    const lensFlareShaderData = lensFlareMaterial.shaderData;
+    lensFlareShaderData.setVector2(LensFlareEffect._extractParamsProp, new Vector2());
+    lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
+    lensFlareShaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
+    lensFlareShaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
   }
 
   /** @inheritdoc */
