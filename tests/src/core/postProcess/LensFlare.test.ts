@@ -108,6 +108,29 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it("restores lens flare after an infinite threshold", () => {
+    createPatch(0.25, 0.25, new Color(4, 0, 0, 1));
+    flare.intensity.value = 1;
+    const threshold = flare.threshold.value;
+    engine.update();
+    const visible = sample(0.75, 0.75);
+    expect(visible[0]).toBeGreaterThan(0);
+
+    flare.threshold.value = Number.POSITIVE_INFINITY;
+    engine.update();
+    const blend = scene.postProcessManager.getBlendEffect(LensFlareEffect);
+    const suppressedThreshold = blend.threshold.value;
+    expect(blend.isValid()).toBe(false);
+    expect(sample(0.75, 0.75)[0]).toBe(0);
+
+    flare.threshold.value = threshold;
+    engine.update();
+    expect(blend.threshold.value).toBe(threshold);
+    expect(sample(0.75, 0.75)).toEqual(visible);
+    expect(suppressedThreshold).toBe(flare.threshold.max);
+    expect(Number.isFinite(suppressedThreshold)).toBe(true);
+  });
+
   it("reuses the correct temporary targets when switching flare resolution between frames", () => {
     expect(flare.resolution.value).toBe(LensFlareResolution.Quarter);
     const sourceWidth = width + 1;
@@ -435,15 +458,14 @@ describe("LensFlareEffect", () => {
     expect(result[3]).toBe(alpha);
     expect(result.every(Number.isFinite)).toBe(true);
 
-    flare.threshold.value = Number.MAX_VALUE;
-    engine.update();
-    texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
-    expect(result[2]).toBe(Math.min(blue, sharedLimit));
-
-    flare.threshold.value = Number.POSITIVE_INFINITY;
-    engine.update();
-    texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
-    expect(result[2]).toBe(blue);
+    for (const threshold of [Number.MAX_VALUE, Number.POSITIVE_INFINITY]) {
+      flare.threshold.value = threshold;
+      expect(flare.threshold.value).toBe(2 * sharedLimit);
+      engine.update();
+      texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
+      expect(result[2]).toBe(blue);
+      expect(result[3]).toBe(alpha);
+    }
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 });

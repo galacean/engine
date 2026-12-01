@@ -320,6 +320,16 @@ describe("PostProcess", () => {
     }
   });
 
+  it.each([
+    { from: 1, to: Number.POSITIVE_INFINITY, factor: 0, expected: 1 },
+    { from: Number.POSITIVE_INFINITY, to: 1, factor: 1, expected: 1 },
+    { from: Number.NaN, to: 1, factor: 1.5, expected: 1 }
+  ])("uses the float blend endpoint at factor $factor", ({ from, to, factor, expected }) => {
+    const parameter = new PostProcessEffectFloatParameter(from);
+    parameter._lerp(to, factor);
+    expect(parameter.value).toBe(expected);
+  });
+
   it("Global mode", () => {
     const ppManager = scene.postProcessManager;
     const pp1 = postEntity.addComponent(PostProcess);

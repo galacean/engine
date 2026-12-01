@@ -32,12 +32,15 @@ export class LensFlareEffect extends PostProcessEffect {
   /** @internal */
   static readonly _intensityProp = ShaderProperty.getByName("material_LensFlareIntensity");
 
+  // The soft knee starts at half the threshold. PostCommon.glsl caps brightness at HDR_SAFE_MAX (64512).
+  private static readonly _maxThreshold = 2 * 64512;
+
   /** Overall intensity of the screen-space flare. */
   intensity = new PostProcessEffectFloatParameter(0, 0, 4);
   /** Resolution of the lens flare render targets. */
   resolution = new PostProcessEffectEnumParameter(LensFlareResolution, LensFlareResolution.Quarter);
   /** Linear brightness threshold with a soft knee. Use a value below one for LDR cameras. */
-  threshold = new PostProcessEffectFloatParameter(1, 0);
+  threshold = new PostProcessEffectFloatParameter(1, 0, LensFlareEffect._maxThreshold);
   /** Contribution of the mirrored ghosts. */
   ghostIntensity = new PostProcessEffectFloatParameter(1, 0, 1);
   /** Separation of the mirrored ghosts along the optical axis. */
@@ -62,7 +65,7 @@ export class LensFlareEffect extends PostProcessEffect {
     return (
       this.enabled &&
       this.intensity.value > 0 &&
-      Number.isFinite(this.threshold.value) &&
+      this.threshold.value < LensFlareEffect._maxThreshold &&
       this.ghostIntensity.value + this._haloWeight + this._streakWeight > 0
     );
   }
