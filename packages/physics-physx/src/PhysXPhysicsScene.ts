@@ -671,15 +671,17 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private _flushReplacedContactExits(): void {
     const pending = this._pendingReplacedContacts;
     if (pending.size === 0) return;
-    pending.forEach((neighbors, small) => {
-      neighbors.forEach((big) => {
-        this._removeActiveContact(small, big);
-        this._bufferContactEvent(small, big, 0, 0, PhysicsEventState.Exit);
-      });
-      neighbors.clear();
-      this._contactSetPool.push(neighbors);
-    });
+    pending.forEach(this._flushContactExitsForShape, this);
     pending.clear();
+  }
+
+  private _flushContactExitsForShape(neighbors: Set<number>, small: number): void {
+    for (const big of neighbors) {
+      this._removeActiveContact(small, big);
+      this._bufferContactEvent(small, big, 0, 0, PhysicsEventState.Exit);
+    }
+    neighbors.clear();
+    this._contactSetPool.push(neighbors);
   }
 }
 
