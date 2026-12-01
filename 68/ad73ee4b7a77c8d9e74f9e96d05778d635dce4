@@ -1,0 +1,56 @@
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_c8cebd5c74180d::t_a1aee3bc7b0158 24-26
+  s_c8cebd5c74180d::t_0c3da8b07cbf4e 75-78
+  s_c8cebd5c74180d::t_6ebfdeb0074931 4,13-19,27,61-74,79-87,91-92,236-244,250
+tests/src/core/postProcess/ColorAdjustmentsEffect.test.ts
+  s_c8cebd5c74180d::t_64bb4c9c477fd6 2,452,465,479,492
+  s_c8cebd5c74180d::t_43e1a0e232bcaa 86-119,123-143,336-338,350-353,355,358-360,386-392,394-399,402,416-423,425-428,445
+  s_c8cebd5c74180d::t_63a97c3d3d8a43 12-13,51-82,84-85,447-451
+  s_c8cebd5c74180d::t_efb2f3f696c3ae 3,15-16,83,400-401,429-444,446
+  s_c8cebd5c74180d::t_8971e9620d02ab 120-122,339-349,356-357,361-385,403-415
+packages/core/src/shader/state/RenderTargetBlendState.ts
+  s_c8cebd5c74180d::t_6ebfdeb0074931 26-39
+packages/core/src/RenderPipeline/RenderTargetPool.ts
+  s_c8cebd5c74180d::t_5506f4bf5a0faa 16-18,30,33-34
+  s_c8cebd5c74180d::t_47fda71802117d 20-29
+  s_c8cebd5c74180d::t_efb2f3f696c3ae 19,31-32
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_c8cebd5c74180d::t_1fc4918e735887 83-87
+  s_c8cebd5c74180d::t_09dce9c78c2854 231,233,323-332,339-344,346-352,366,379-384,387-390,397-402,406-416,430,628-633
+  s_c8cebd5c74180d::t_b56da74e4913c4 33,47,211-213,218,220,222-224,228-230,237,298-299,353-355,358-359,361-365,368,370
+  s_c8cebd5c74180d::t_5585bb507286d3 1,11,48,219,221,360,367,369,417-429
+  s_c8cebd5c74180d::t_d050d91ba75e16 34,78-80,82,214
+  s_c8cebd5c74180d::t_47fda71802117d 333-338,345,371-378,385-386,391-396,403-405,431
+  s_c8cebd5c74180d::t_61c6322bcff161 634
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_1badfe16ce2795 30,33,77,87
+  s_c8cebd5c74180d::t_5585bb507286d3 31-32,84-85,88-91
+  s_c8cebd5c74180d::t_49045406e340b6 9,17-24,29,34-42,44-53,59,61,64,66-67,71-75,78-79,81,83,86,92-94,99
+packages/core/src/postProcess/effects/ColorAdjustmentsEffect.ts
+  s_c8cebd5c74180d::t_d050d91ba75e16 36
+  s_c8cebd5c74180d::t_5585bb507286d3 24-25
+  s_c8cebd5c74180d::t_efb2f3f696c3ae 33,35,37-38
+  s_c8cebd5c74180d::t_f62d0a6e7c62ba 34
+  s_c8cebd5c74180d::t_b24664a822a267 20-23
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_b24664a822a267 20,80,109
+  s_c8cebd5c74180d::t_47fda71802117d 114-118,127-129,131-138
+  s_c8cebd5c74180d::t_5585bb507286d3 45
+  s_c8cebd5c74180d::t_dda35dc6dbc727 71-79,82-98,119-126,130,139-158,244-279,281,287,301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "68ad73ee4b7a77c8d9e74f9e96d05778d635dce4",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

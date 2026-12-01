@@ -1,0 +1,49 @@
+packages/core/src/postProcess/SunLensFlareRenderer.ts
+  s_1ed1c5e2854986::t_8676446555d192 206,235,241
+  s_1ed1c5e2854986::t_bfafd81b9f4f52 1,21-22,44-117,220-221,261-262,264,269-270,287
+packages/core/src/postProcess/effects/SunLensFlareEffect.ts
+  s_1ed1c5e2854986::t_42bc7e770bb24e 58
+  s_1ed1c5e2854986::t_50b8c9eeeaba63 114
+  s_1ed1c5e2854986::t_60030f9a9e989a 57
+tests/src/core/postProcess/SunLensFlare.test.ts
+  s_1ed1c5e2854986::t_dbf37a3d0a00e5 2,10,272,276-294,299-313,316-318,324-343,345-350,352,354,357-358
+  s_1ed1c5e2854986::t_ec2ed97d9483fe 315,355-356
+  s_1ed1c5e2854986::t_a9552de4b03c37 319-323
+  s_1ed1c5e2854986::t_44eaeb1d76c308 121-130,132-151,153-163
+  s_1ed1c5e2854986::t_d05763754d22c1 164-187
+  s_1ed1c5e2854986::t_60030f9a9e989a 64,82,95,116,131,152,246
+tests/src/core/postProcess/PostProcess.test.ts
+  s_1ed1c5e2854986::t_d05763754d22c1 21,380-381,389,406,417,423
+packages/core/src/Scene.ts
+  s_1ed1c5e2854986::t_50b8c9eeeaba63 466-476
+  s_1ed1c5e2854986::t_7566a4c5c54be4 465
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_1ed1c5e2854986::t_834803bd738713 1,11-13,44,92-93,110,117-126,128-133,169-170,231,233,244,252-253,324-325,360
+packages/core/src/postProcess/PostProcessManager.ts
+  s_1ed1c5e2854986::t_42bc7e770bb24e 47,52
+packages/shader/src/ShaderLibrary/PostProcess/SunLensFlare.glsl
+  s_1ed1c5e2854986::t_8676446555d192 45
+packages/core/src/postProcess/PostProcessPass.ts
+  s_1ed1c5e2854986::t_42bc7e770bb24e 61,63
+packages/core/src/Camera.ts
+  s_1ed1c5e2854986::t_42bc7e770bb24e 721-723,725
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_42bc7e770bb24e 48,55-58,70,92
+  s_1ed1c5e2854986::t_8676446555d192 72,89,93-106,109-110,118,120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e8daae341153b75209da8457870f61ef5d91b5bc",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

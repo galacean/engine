@@ -1,0 +1,19 @@
+packages/core/src/physics/joint/Joint.ts
+  s_7bd9d7d02a56ca::t_6bbdfe93374182 13,31-32,55-56,72-73,87-88,100-101,115-116,130-131,145-146,161,176,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4037f88391db650a88fc33b5d25bf58c38a38814",
+  "prompts": {},
+  "sessions": {
+    "s_7bd9d7d02a56ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20822-347f-74c3-8fea-1bcdd39d7148",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

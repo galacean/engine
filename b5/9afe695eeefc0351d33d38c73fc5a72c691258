@@ -1,0 +1,19 @@
+packages/core/src/asset/ResourceManager.ts
+  s_5aefc7bb726cf6::t_2392d5cd875519 368-369,371-379
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b59afe695eeefc0351d33d38c73fc5a72c691258",
+  "prompts": {},
+  "sessions": {
+    "s_5aefc7bb726cf6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c0f-3edd-7e32-95ea-24caa36bcc7c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
