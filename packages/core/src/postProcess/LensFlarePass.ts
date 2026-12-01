@@ -56,44 +56,39 @@ export class LensFlarePass {
     const isSRGB = source.isSRGBColorSpace;
     const target = (this._outputTarget = this._allocateTarget(width, height, format, isSRGB));
     const highlights = this._allocateTarget(width, height, format, isSRGB);
-    let working: RenderTarget | null = null;
-    let streakTarget: RenderTarget | null = null;
-    try {
-      Blitter.blitTexture(engine, source, highlights, 0, undefined, material, 0);
+    Blitter.blitTexture(engine, source, highlights, 0, undefined, material, 0);
 
-      const highlightTexture = highlights.getColorTexture(0) as Texture2D;
-      working = this._allocateTarget(width, height, format, isSRGB);
-      let synthesized = working;
-      if (streaks > 0) {
-        const radius = Math.min(effect.streakLength.value / aspect, 1);
-        // A five-tap pass extends the support by twice its stride. Growing strides by five
-        // lets the previous pass cover the next stride, with no gaps between the taps.
-        const passes = Math.ceil(Math.log1p(2 * radius * width) / Math.log(5));
-        let step = (2 * radius) / (5 ** passes - 1);
-        streakTarget = this._allocateTarget(width, height, format, isSRGB);
-        let input = highlightTexture;
-        let output = streakTarget;
-        for (let i = 0; i < passes; i++) {
-          data.setFloat(LensFlarePass._streakStep, step);
-          Blitter.blitTexture(engine, input, output, 0, undefined, material, 1);
-          input = output.getColorTexture(0) as Texture2D;
-          output = output === streakTarget ? working : streakTarget;
-          step *= 5;
-        }
-        data.setTexture(LensFlarePass._streakTexture, input);
-        synthesized = output;
+    const highlightTexture = highlights.getColorTexture(0) as Texture2D;
+    const working = this._allocateTarget(width, height, format, isSRGB);
+    let synthesized = working;
+    let streakTarget: RenderTarget | null = null;
+    if (streaks > 0) {
+      const radius = Math.min(effect.streakLength.value / aspect, 1);
+      // A five-tap pass extends the support by twice its stride. Growing strides by five
+      // lets the previous pass cover the next stride, with no gaps between the taps.
+      const passes = Math.ceil(Math.log1p(2 * radius * width) / Math.log(5));
+      let step = (2 * radius) / (5 ** passes - 1);
+      streakTarget = this._allocateTarget(width, height, format, isSRGB);
+      let input = highlightTexture;
+      let output = streakTarget;
+      for (let i = 0; i < passes; i++) {
+        data.setFloat(LensFlarePass._streakStep, step);
+        Blitter.blitTexture(engine, input, output, 0, undefined, material, 1);
+        input = output.getColorTexture(0) as Texture2D;
+        output = output === streakTarget ? working : streakTarget;
+        step *= 5;
       }
-      Blitter.blitTexture(engine, highlightTexture, synthesized, 0, undefined, material, 2);
-      Blitter.blitTexture(engine, synthesized.getColorTexture(0) as Texture2D, target, 0, undefined, material, 3);
-    } finally {
-      data.setTexture(LensFlarePass._streakTexture, null);
-      pool.freeRenderTarget(highlights);
-      if (working) {
-        pool.freeRenderTarget(working);
-      }
-      if (streakTarget) {
-        pool.freeRenderTarget(streakTarget);
-      }
+      data.setTexture(LensFlarePass._streakTexture, input);
+      synthesized = output;
+    }
+    Blitter.blitTexture(engine, highlightTexture, synthesized, 0, undefined, material, 2);
+    Blitter.blitTexture(engine, synthesized.getColorTexture(0) as Texture2D, target, 0, undefined, material, 3);
+
+    data.setTexture(LensFlarePass._streakTexture, null);
+    pool.freeRenderTarget(highlights);
+    pool.freeRenderTarget(working);
+    if (streakTarget) {
+      pool.freeRenderTarget(streakTarget);
     }
 
     uberShaderData.setFloat(LensFlareEffect._intensityProp, effect.intensity.value * total);

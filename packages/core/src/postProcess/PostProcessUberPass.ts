@@ -84,17 +84,14 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     let flarePass: LensFlarePass | null = null;
-    try {
-      if (flareBlend?.isValid()) {
-        flarePass = this._lensFlarePass ??= new LensFlarePass(this.engine);
-        flarePass.onRender(flareBlend, srcTexture, uberShaderData);
-      }
-
-      const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
-      Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
-    } finally {
-      flarePass?.release(uberShaderData);
+    if (flareBlend?.isValid()) {
+      flarePass = this._lensFlarePass ??= new LensFlarePass(this.engine);
+      flarePass.onRender(flareBlend, srcTexture, uberShaderData);
     }
+
+    const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
+    Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
+    flarePass?.release(uberShaderData);
   }
 
   /**
