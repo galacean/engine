@@ -219,6 +219,12 @@ importers:
       '@galacean/engine-project':
         specifier: workspace:*
         version: link:../project
+      '@jridgewell/sourcemap-codec':
+        specifier: 1.5.5
+        version: 1.5.5
+      '@jridgewell/trace-mapping':
+        specifier: 0.3.31
+        version: 0.3.31
       acorn:
         specifier: 8.17.0
         version: 8.17.0

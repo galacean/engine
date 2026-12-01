@@ -1,10 +1,12 @@
 #ifndef TERRAIN_PROJECT_TERRAIN_EVALUATION_INCLUDED
 #define TERRAIN_PROJECT_TERRAIN_EVALUATION_INCLUDED
 
-#if !defined(MATERIAL_TERRAIN_FAR) && !defined(SCENE_SURFACE_CLIMATE_DRY)
-  #define TERRAIN_PROJECT_SURFACE_RAIN_NORMALS
+#if !defined(SCENE_SURFACE_CLIMATE_DRY) || defined(TERRAIN_PROJECT_WATER_LAYER)
+  #if !defined(MATERIAL_TERRAIN_FAR) && !defined(SCENE_SURFACE_CLIMATE_DRY)
+    #define TERRAIN_PROJECT_SURFACE_RAIN_NORMALS
+  #endif
+  #include "shared/SurfaceClimate.glsl"
 #endif
-#include "shared/SurfaceClimate.glsl"
 #include "shared/TerrainSurfaceData.glsl"
 #include "shared/TerrainGroundBlend.glsl"
 
@@ -26,6 +28,7 @@ const float TERRAIN_PROJECT_MIN_ADDITIVE_GROUP_WEIGHT = 0.005;
   }
 #endif
 
+#ifndef SCENE_SURFACE_CLIMATE_DRY
 // Fold distant wet sheen into the substrate's existing BRDF. The roughness floor
 // keeps the highlight broad enough for coarse geometry without ripple normals.
 void terrainProjectApplyFarWetSheen(inout SurfaceData surfaceData, vec3 geometryNormal, float visibility) {
@@ -37,6 +40,7 @@ void terrainProjectApplyFarWetSheen(inout SurfaceData surfaceData, vec3 geometry
   surfaceData.roughness = mix(surfaceData.roughness, min(surfaceData.roughness, roughness), coverage);
   surfaceData.specularIntensity *= mix(1.0, max(scene_TerrainWaterCoverageParams.z, 0.0), coverage);
 }
+#endif
 
 void terrainProjectApplyTerrainClimate(
   inout SurfaceData surfaceData,

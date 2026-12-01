@@ -29,7 +29,6 @@ import {
   parseAgentFinalMessage,
   parseAgentToolCall
 } from "./agent-protocol";
-import { validateAgentScriptReferences } from "./agent-script-preflight";
 import { WorkerAgentScriptRuntime } from "./agent-worker-runtime";
 import { WorkerAgentScriptChecker, type AgentScriptChecker } from "./agent-worker-checker";
 import { executeAgentEdit } from "./agent-edit-execution";
@@ -801,17 +800,17 @@ export class AgentLoop {
           const availableRegistry = new ToolRegistry(availableTools);
           const script = decisionResult.decision;
           executeSource = script.code;
-          const preflightFailure = await validateScriptApiReferences(
+          const preflightFailure = await this.#scriptChecker.preflight?.(
             script.code,
-            availableTools,
-            this.#scriptChecker,
+            availableTools.map(({ name }) => name),
             controller.signal
           );
           throwIfAborted(controller.signal);
           let scriptResult: AgentScriptResult;
           if (preflightFailure) {
             scriptResult = {
-              ...preflightFailure,
+              ok: false,
+              error: preflightFailure,
               receipt: { executionId: `${taskId}:${stepNumber}`, status: "rejected" }
             };
           } else {
@@ -1857,21 +1856,6 @@ function modelToolResultFromScript(result: AgentScriptResult): ModelToolResult {
     ...(result.error.details !== undefined ? { details: structuredClone(result.error.details) } : {}),
     ...(result.error.execution ? { execution: structuredClone(result.error.execution) } : {})
   };
-}
-
-async function validateScriptApiReferences(
-  source: string,
-  tools: readonly AgentTool[],
-  checker: AgentScriptChecker,
-  signal: AbortSignal
-): Promise<AgentScriptResult | null> {
-  const names = tools.map(({ name }) => name);
-  // The browser checker shares its existing Worker with type checking. Custom
-  // checkers retain the same preflight contract without requiring a Worker.
-  const error = checker.preflight
-    ? await checker.preflight(source, names, signal)
-    : validateAgentScriptReferences(source, names);
-  return error ? { ok: false, error } : null;
 }
 
 function cloneStep(step: AgentStepRecord): AgentStepRecord {

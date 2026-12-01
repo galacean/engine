@@ -153,6 +153,8 @@ export class WorkerAgentScriptRuntime implements AgentScriptRuntime {
           type: "execute",
           id: call.id,
           source: call.source,
+          executableSource: call.executableSource,
+          executableSourceMap: call.executableSourceMap,
           editorComponents: call.editorComponents,
           tools: call.toolBindings.map(({ name, effect }) => ({ name, effect })),
           maxToolCalls: call.maxToolCalls,

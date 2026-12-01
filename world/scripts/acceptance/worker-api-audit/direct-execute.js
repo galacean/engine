@@ -8,8 +8,6 @@
       try { return await action(); }
       finally { globalThis.__auditStages.push({ name, start, ms: performance.now() - start }); }
     };
-    const preflight = await stage('preflight', () => validateScriptApiReferences(source, tools, this.#scriptChecker, signal));
-    if (preflight) return preflight;
     const files = await stage('project-files', () => createAgentProjectFiles(this.#definition.scriptApi, this.#definition.projectFiles ?? []));
     const declarations = await stage('declarations', () => projectDeclarationModules(files, this.#definition.scriptApi.modules));
     const bind = (selected, owner) => selected.map(tool => ({

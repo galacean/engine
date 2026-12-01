@@ -89,9 +89,8 @@ const FAR_HORIZON_SHADER = `Shader "${FAR_HORIZON_SHADER_NAME}" {
         vec4 positionCS;
       };
 
-      #include "ShaderLibrary/PBR/BSDF.glsl"
+      #include "shared/FoliageLighting.glsl"
       #include "shared/TerrainSurfaceData.glsl"
-      #include "shared/Lighting.glsl"
 
       VertexShader = vert;
       FragmentShader = frag;

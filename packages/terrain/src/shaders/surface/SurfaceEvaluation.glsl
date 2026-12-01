@@ -8,8 +8,8 @@
 #endif
 #ifndef SCENE_SURFACE_CLIMATE_DRY
   #define TERRAIN_PROJECT_SURFACE_RAIN_NORMALS
+  #include "shared/SurfaceClimate.glsl"
 #endif
-#include "shared/SurfaceClimate.glsl"
 #ifdef MATERIAL_ENABLE_COVERAGE
   #include "surface/SurfaceCoverage.glsl"
 #endif
@@ -17,12 +17,13 @@
 #if defined(MATERIAL_WORLD_BASE) || defined(MATERIAL_WORLD_NORMAL)
   #include "surface/SurfaceProjection.glsl"
 #endif
-#ifdef MATERIAL_TERRAIN_COLOR_COVERAGE
+#ifdef MATERIAL_ROCK_TOP_GRASS
+  #include "shared/GrassColorField.glsl"
+#elif defined(MATERIAL_TERRAIN_COLOR_COVERAGE)
   #define TERRAIN_PROJECT_GROUND_COLOR_ONLY
   #include "shared/TerrainLayerEvaluation.glsl"
-  #ifdef MATERIAL_ROCK_TOP_GRASS
-    #include "shared/GrassColorField.glsl"
-  #endif
+#endif
+#if defined(MATERIAL_TERRAIN_COLOR_COVERAGE) || defined(MATERIAL_ROCK_TOP_GRASS)
   vec2 material_TerrainCoverageSlope;
   float material_TerrainCoverageInvert;
   float material_NormalTerrainRegionOnly;
@@ -34,11 +35,15 @@ float material_Tiling;
 #ifdef MATERIAL_HAS_UV_SCALE
 vec2 material_UvScale;
 #endif
-float material_Metallic;
-float material_Smoothness;
-float material_SmoothnessSource;
+#ifndef SCENE_SURFACE_CLIMATE_DRY
+  float material_Metallic;
+  float material_Smoothness;
+  float material_SmoothnessSource;
+#endif
 float material_NormalScale;
-float material_OcclusionStrength;
+#ifdef MATERIAL_HAS_OCCLUSION_TEXTURE
+  float material_OcclusionStrength;
+#endif
 #ifdef MATERIAL_PROCEDURAL_TREE_TRUNK_VERTICAL_GRADIENT
 vec4 material_TrunkVerticalGradientBottomColor;
 float material_TrunkVerticalGradientBottomStrength;
@@ -53,7 +58,7 @@ sampler2D material_BaseTexture;
 #ifdef MATERIAL_HAS_NORMALTEXTURE
 sampler2D material_NormalTexture;
 #endif
-#ifdef MATERIAL_HAS_METALLIC_SMOOTHNESS_TEXTURE
+#if defined(MATERIAL_HAS_METALLIC_SMOOTHNESS_TEXTURE) && !defined(SCENE_SURFACE_CLIMATE_DRY)
 sampler2D material_MetallicSmoothnessTexture;
 #endif
 #ifdef MATERIAL_HAS_OCCLUSION_TEXTURE
@@ -89,12 +94,17 @@ SurfaceData evaluateSurfaceMaterial(Varyings varyings, bool isFrontFacing) {
   #endif
   vec3 albedoColor = material_BaseColor.rgb * baseTexture.rgb;
 
-  float metallic = material_Metallic;
-  float smoothness = material_Smoothness;
-  #ifdef MATERIAL_HAS_METALLIC_SMOOTHNESS_TEXTURE
-    vec4 metallicSmoothness = texture2D(material_MetallicSmoothnessTexture, materialUv);
-    metallic *= metallicSmoothness.r;
-    smoothness *= material_SmoothnessSource > 0.5 ? baseTexture.a : metallicSmoothness.a;
+  #ifndef SCENE_SURFACE_CLIMATE_DRY
+    float metallic = material_Metallic;
+    float smoothness = material_Smoothness;
+    #ifdef MATERIAL_HAS_METALLIC_SMOOTHNESS_TEXTURE
+      vec4 metallicSmoothness = texture2D(material_MetallicSmoothnessTexture, materialUv);
+      metallic *= metallicSmoothness.r;
+      smoothness *= material_SmoothnessSource > 0.5 ? baseTexture.a : metallicSmoothness.a;
+    #endif
+  #else
+    float metallic = 0.0;
+    float smoothness = 0.0;
   #endif
 
   float ambientOcclusion = 1.0;
@@ -146,20 +156,26 @@ SurfaceData evaluateSurfaceMaterial(Varyings varyings, bool isFrontFacing) {
     smoothness = coverage.smoothness;
     shadingNormal = coverage.normalWS;
   #endif
-  #ifdef MATERIAL_TERRAIN_COLOR_COVERAGE
+  #if defined(MATERIAL_TERRAIN_COLOR_COVERAGE) || defined(MATERIAL_ROCK_TOP_GRASS)
     float terrainCoverage = smoothstep(material_TerrainCoverageSlope.x,
       material_TerrainCoverageSlope.x + max(material_TerrainCoverageSlope.y, 0.001), geometryNormal.y);
     terrainCoverage = mix(terrainCoverage, 1.0 - terrainCoverage, material_TerrainCoverageInvert);
     shadingNormal = normalize(mix(geometryNormal, shadingNormal,
       mix(1.0, terrainCoverage, material_NormalTerrainRegionOnly) *
       mix(1.0, 1.0 - terrainCoverage, material_NormalBaseRegionOnly)));
-    vec2 terrainGroundPosDx = dFdx(varyings.positionWS.xz);
-    vec2 terrainGroundPosDy = dFdy(varyings.positionWS.xz);
+    #ifndef MATERIAL_ROCK_TOP_GRASS
+      vec2 terrainGroundPosDx = dFdx(varyings.positionWS.xz);
+      vec2 terrainGroundPosDy = dFdy(varyings.positionWS.xz);
+    #endif
     if (terrainCoverage > 0.001) {
       #ifdef MATERIAL_ROCK_TOP_GRASS
         albedoColor = mix(albedoColor, evaluateGrassBaseColor(varyings.positionWS.xz), terrainCoverage);
       #else
-        TerrainProjectLayerBlend ground = terrainProjectGroundSurface(varyings.positionWS);
+        TerrainProjectLayerBlend ground = terrainProjectGroundSurfaceGrad(
+          varyings.positionWS,
+          terrainGroundPosDx,
+          terrainGroundPosDy
+        );
         albedoColor = mix(albedoColor, terrainProjectGroundColorGrad(ground, varyings.positionWS, terrainGroundPosDx, terrainGroundPosDy),
           terrainCoverage * clamp(ground.weight, 0.0, 1.0));
       #endif

@@ -504,3 +504,354 @@ it("reports completion failures without erasing an accepted author edit",async()
  const t=harness('await tools.create({name:"cube"});');t.transaction.complete=()=>{throw Error("release failed");};
  const result=await t.run();expect(result).toMatchObject({ok:true,receipt:{status:"committed",runtimeErrors:["Edit resource cleanup failed: release failed"]}});expect(t.state.names).toEqual(["cube"]);
 });
+
+describe("erasable TypeScript checking, stripping and execution", () => {
+  const compileAdapter = {
+    check: async (source: string, modules: Parameters<typeof checker.check>[1]) => checker.check(source, modules),
+    checkAndCompile: async (source: string, modules: Parameters<typeof checker.compile>[1]) =>
+      checker.compile(source, modules)
+  };
+  const tsDeclarations = [
+    {
+      id: "ts-tools.d.ts",
+      imports: [],
+      source: `
+        type Anchor = { kind: "point"; x: number; y: number; z: number } | { kind: "viewer" };
+        type Target = { anchor: Anchor; placement: { snapTo: "ground" | "water" } };
+        type AssetRead = { path: string } & (
+          | { kind: "text"; content: string }
+          | { kind: "structured"; data: unknown }
+        );
+        declare const tools: {
+          readMat(input: { path: string }): Promise<AssetRead>;
+          place(input: { target: Target; coords: [number, number, number] }): Promise<{ ok: boolean; label: string }>;
+        };
+      `
+    }
+  ];
+
+  it("typechecks, erases and executes erasable TypeScript syntax end-to-end while keeping trace.source intact", async () => {
+    const source = [
+      'type ShaderEntry = { name: string; value: number };',
+      'interface MatPayload { shaderData: ShaderEntry[]; }',
+      'function firstOrThrow<T>(items: T[]): T {',
+      '  return items[0]!;',
+      '}',
+      'function format(x: number): string;',
+      'function format(x: string): string;',
+      'function format(x: number | string): string { return String(x); }',
+      'interface Labeler { label(): string; }',
+      'class PointHelper implements Labeler {',
+      '  declare ghost?: string;',
+      '  private readonly prefix: string;',
+      '  constructor(prefix: string) { this.prefix = prefix; }',
+      '  public label(this: PointHelper, suffix?: string): string { return `${this.prefix}:${suffix ?? "ok"}`; }',
+      '}',
+      'const mat = await tools.readMat({ path: "a.mat" });',
+      'if (mat.kind !== "structured") throw new Error("not structured");',
+      'const payload = mat.data as MatPayload;',
+      'const entry = firstOrThrow<ShaderEntry>(payload.shaderData);',
+      'const coords: [number, number, number] = [1, entry.value, 3];',
+      'const target = {',
+      '  anchor: { kind: "point", x: 1, y: 2, z: 3 },',
+      '  placement: { snapTo: "ground" }',
+      '} as const satisfies { anchor: { kind: "point"; x: number; y: number; z: number }; placement: { snapTo: "ground" } };',
+      'const res = await tools.place({ target, coords });',
+      'const helper = new PointHelper("p");',
+      'const angle = entry.value as number;',
+      'const rawCount = 1',
+      'type AsiGuard = { x: number }',
+      '(rawCount as number).toFixed(0);',
+      'return { label: `${res.label}:${helper.label(format(angle))}` };'
+    ].join("\n");
+    let capturedTrace: Parameters<NonNullable<AgentScriptCall["onTrace"]>>[0] | undefined;
+    const result = await executeAgentEdit(
+      new JavaScriptAgentScriptRuntime(),
+      compileAdapter,
+      {
+        id: "ts-e2e",
+        source,
+        signal: new AbortController().signal,
+        maxToolCalls: 10,
+        timeoutMs: 2_000,
+        onTrace: (t) => {
+          capturedTrace = t;
+        },
+        toolBindings: [
+          {
+            name: "readMat",
+            effect: "read",
+            invoke: async () => ({
+              ok: true,
+              value: { path: "a.mat", kind: "structured", data: { shaderData: [{ name: "u_depth", value: 7 }] } }
+            })
+          },
+          {
+            name: "place",
+            effect: "read",
+            invoke: async (input) => ({
+              ok: true,
+              value: { ok: true, label: JSON.stringify(input) }
+            })
+          }
+        ]
+      },
+      tsDeclarations
+    );
+    expect(result).toMatchObject({ ok: true, receipt: { status: "completed" } });
+    expect((result as { ok: true; output: { label: string } }).output.label).toContain('"snapTo":"ground"');
+    expect((result as { ok: true; output: { label: string } }).output.label).toContain("p:7");
+    expect(capturedTrace?.source).toBe(source);
+  });
+
+  it("maps a runtime throw to the submitted TypeScript line and column", async () => {
+    const source = [
+      "interface MultiLine {",
+      "  a: number;",
+      "  b: string;",
+      "}",
+      "const v: MultiLine = {",
+      "  a: 1,",
+      '  b: "x"',
+      "} as const;",
+      'const offset: number = 0;              throw new Error(`boom:${v.a}`);'
+    ].join("\n");
+    const result = await executeAgentEdit(
+      new JavaScriptAgentScriptRuntime(),
+      compileAdapter,
+      {
+        id: "ts-line",
+        source,
+        signal: new AbortController().signal,
+        maxToolCalls: 10,
+        timeoutMs: 2_000,
+        toolBindings: []
+      },
+      []
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "SCRIPT_RUNTIME_ERROR",
+        location: { source: "execute.code", line: 9, column: source.split("\n")[8].indexOf("new Error") + 1 }
+      }
+    });
+  });
+
+  it.each([1, 3])("uses a custom checker's submitted-source map for line %i", async (line) => {
+    const ts = await import("typescript");
+    const source = "\n".repeat(line - 1) + 'const n: number = 1; throw new Error("sample");';
+    const result = await executeAgentEdit(new JavaScriptAgentScriptRuntime(), {
+      ...checkerAdapter,
+      checkAndCompile: async (body) => {
+        const emitted = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2023, sourceMap: true } });
+        return { executableSource: emitted.outputText, executableSourceMap: emitted.sourceMapText };
+      }
+    }, { id: "custom-map", source, signal: new AbortController().signal, timeoutMs: 2000, maxToolCalls: 1, toolBindings: [] }, []);
+    expect(result).toMatchObject({ ok: false, error: { location: { source: "execute.code", line, column: 28 } } });
+  });
+
+  it.each(["tools", "assets"])("checks %s member access with ordinary JS and TS diagnostics", (name) => {
+    const modules = [{ id: "host.d.ts", source: `declare const ${name}: { read(): number };` }];
+    const indexed = `const alias = ${name}; return alias["missing"];`;
+    expect(checker.check(indexed, modules)).toBeUndefined();
+    expect(checker.check("type Marker = number;\n" + indexed, modules)?.details).toMatchObject({ diagnostics: [{ code: 7053 }] });
+    expect(checker.check(`return ${name}.missing;`, modules)?.details).toMatchObject({ diagnostics: [{ code: 2339 }] });
+    expect(checker.check(`function pick(${name}: { brush: number }) { return ${name}.brush; } return pick({ brush: 7 });`, modules)).toBeUndefined();
+  });
+
+  it("keeps legacy JavaScript inference for unannotated helpers and dynamic dictionaries", () => {
+    const code = [
+      "const results = [];",
+      "const byType = {};",
+      "let committed = null;",
+      'for (let i = 0; i < 2; i++) {',
+      '  committed = { id: i, kind: i === 0 ? "a" : "b" };',
+      '  byType[committed.kind] = (byType[committed.kind] || 0) + 1;',
+      '  results.push({ ok: true, id: committed.id });',
+      "}",
+      "function add(a, b) { return a + b; }",
+      "return { results, byType, sum: add(1, 2) };"
+    ].join("\n");
+    const compiled = checker.compile(code, []);
+    expect(compiled.error).toBeUndefined();
+    expect(compiled.executableSource).toBeDefined();
+  });
+
+  it.each([
+    ["enum", "enum Color { Red = 1 }\nreturn Color.Red;"],
+    ["namespace", "namespace Foo { export const x = 1; }\nreturn Foo.x;"],
+    ["parameter property", "class A { constructor(public x: number) {} }\nreturn new A(1).x;"],
+    ["decorator", "function dec(target: unknown) {}\n@dec\nclass A {}\nreturn new A();"],
+    ["angle-bracket assertion", "const x: unknown = 1;\nreturn <number>\n  x;"],
+    ["auto-accessor", "class A { accessor x: number = 1; }\nreturn new A().x;"]
+  ])("rejects non-erasable TypeScript syntax (%s) with SCRIPT_UNSUPPORTED", (_label, source) => {
+    const compiled = checker.compile(source, []);
+    expect(compiled.error).toMatchObject({
+      code: "SCRIPT_UNSUPPORTED",
+      phase: "check",
+      location: { source: "execute.code", line: expect.any(Number) }
+    });
+    expect(compiled.executableSource).toBeUndefined();
+  });
+
+  it.each([
+    ["single-line generic arrow", "function make() {return <T,>(x: T) => x;} return typeof make();", "function"],
+    ["typed arrow", "const f = (x: number): number => x + 1; return f(4);", 5],
+    ["multiline generic arrow after return", "function make() {\n  return <\n    T,\n  >(x: T) => x;\n}\nreturn typeof make();", "function"],
+    ["multiline async generic arrow", "const f = async <\n  T,\n>(x: T) => x;\nreturn await f(1);", 1],
+    ["multiline arrow return type before =>", "const f = (x: number):\n  number => x;\nreturn f(1);", 1],
+    ["U+2028 generic arrow after return", "function make() { return <\u2028T,\u2028>(x: T) => x; }\nreturn typeof make();", "function"],
+    ["U+2029 arrow return type before =>", "const f = (x: number):\u2029 number => x;\nreturn f(1);", 1],
+  ] as const)("executes %s with TypeScript semantics", async (_name, source, expected) => {
+    const result = await executeAgentEdit(
+      new JavaScriptAgentScriptRuntime(),
+      compileAdapter,
+      {
+        id: "ts-arrow",
+        source,
+        signal: new AbortController().signal,
+        maxToolCalls: 10,
+        timeoutMs: 2_000,
+        toolBindings: []
+      },
+      []
+    );
+    expect(result).toMatchObject({ ok: true, output: expected, receipt: { status: "completed" } });
+  });
+
+  it("preserves legacy JS semantics, expando objects, recursive helpers, and JSDoc @type checks", async () => {
+    const runJs = (id: string, source: string) =>
+      executeAgentEdit(
+        new JavaScriptAgentScriptRuntime(),
+        compileAdapter,
+        {
+          id,
+          source,
+          signal: new AbortController().signal,
+          maxToolCalls: 10,
+          timeoutMs: 2_000,
+          toolBindings: []
+        },
+        []
+      );
+
+    // Ambiguous `< ... >` stays relational comparison in JS-first mode, returning false (not [0]).
+    expect(await runJs("js-ambiguous", "function cmp(c) {\n  return Array.of < Object > (c);\n}\nreturn cmp(0);")).toMatchObject({
+      ok: true,
+      output: false,
+      receipt: { status: "completed" }
+    });
+
+    // Plain JS expando object property assignment stays valid under checkJs.
+    expect(await runJs("js-expando", "const r = {}; r.count = 1; return r.count;")).toMatchObject({
+      ok: true,
+      output: 1,
+      receipt: { status: "completed" }
+    });
+
+    // Recursive untyped JS function keeps base noImplicitAny=false behavior (no TS7023).
+    expect(
+      await runJs("js-recursive", "function count(n) { return n ? 1 + count(n - 1) : 0; }\nreturn count(3);")
+    ).toMatchObject({
+      ok: true,
+      output: 3,
+      receipt: { status: "completed" }
+    });
+
+    // JSDoc @type annotations remain enforced in JS mode.
+    expect(await runJs("js-jsdoc", '/** @type {number} */\nconst count = "one"; return count;')).toMatchObject({
+      ok: false,
+      error: { code: "SCRIPT_CHECK_FAILED", message: expect.stringContaining("TS2322") },
+      receipt: { status: "rejected" }
+    });
+  });
+
+  it("preserves ASI statement boundaries after erasing trailing as, satisfies, or type annotations", async () => {
+    const runTs = (id: string, source: string) =>
+      executeAgentEdit(
+        new JavaScriptAgentScriptRuntime(),
+        compileAdapter,
+        {
+          id,
+          source,
+          signal: new AbortController().signal,
+          maxToolCalls: 10,
+          timeoutMs: 2_000,
+          toolBindings: []
+        },
+        []
+      );
+
+    expect(
+      await runTs(
+        "asi-as-call",
+        "let calls = 0;\nconst f = () => ++calls;\nconst callback = f as typeof f\n(1);\nreturn calls;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-satisfies-call",
+        "let calls = 0;\nconst f = () => ++calls;\nconst callback = f satisfies typeof f\n(1);\nreturn calls;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-as-expr-stmt",
+        "let calls = 0;\nconst f = () => ++calls;\nf as typeof f\n(1);\nreturn calls;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-as-multiline-and-bracket",
+        "let calls = 0;\nconst f = () => ++calls;\nconst callback = f as\n  typeof f\n[0];\nreturn typeof callback === 'function' ? calls : -1;"
+      )
+    ).toMatchObject({ ok: true, output: 0, receipt: { status: "completed" } });
+
+    expect(
+      await runTs(
+        "asi-class-property",
+        "const key = 'other';\nconst f = { other: 99 };\nclass Box {\n  value = f as typeof f\n  [key] = 1\n}\nconst box = new Box();\nreturn [box.value.other, box.other];"
+      )
+    ).toMatchObject({ ok: true, output: [99, 1], receipt: { status: "completed" } });
+
+    // TypeScript itself parses `f!\\n(1)` as a single CallExpression `(f!)(1)`,
+    // so erased execution must match TS semantics (1 call when callable, rejected on arity mismatch).
+    expect(
+      await runTs(
+        "asi-nonnull-matches-ts-call",
+        "let calls = 0;\nconst f: ((x?: number) => number) | null = () => ++calls;\nconst callback = f!\n(1);\nreturn [calls, callback];"
+      )
+    ).toMatchObject({ ok: true, output: [1, 1], receipt: { status: "completed" } });
+  });
+
+  it("invalidates re-added API declarations across bidirectional JS and TS service switches", () => {
+    const isolated = new AgentJavaScriptChecker(agentTypecheckLibraries);
+    const oldDecl = [{ id: "tools/api.d.ts", source: "declare const api: { old(): number };" }];
+    const currentDecl = [{ id: "tools/api.d.ts", source: "declare const api: { current(): number };" }];
+    try {
+      // JS -> TS (removed) -> JS (re-added with same module id, new content)
+      expect(isolated.check("return api.old();", oldDecl)).toBeUndefined();
+      expect(isolated.check("const x: number = 1; return x;", [])).toBeUndefined();
+      expect(isolated.check("return api.current();", currentDecl)).toBeUndefined();
+      expect(isolated.check("return api.old();", currentDecl)).toMatchObject({
+        code: "SCRIPT_CHECK_FAILED",
+        message: expect.stringContaining("TS2339")
+      });
+
+      // TS -> JS (removed) -> TS (re-added with same module id, new content)
+      expect(isolated.check("const v: number = api.old(); return v;", oldDecl)).toBeUndefined();
+      expect(isolated.check("return 1;", [])).toBeUndefined();
+      expect(isolated.check("const v: number = api.current(); return v;", currentDecl)).toBeUndefined();
+      expect(isolated.check("const v: number = api.old(); return v;", currentDecl)).toMatchObject({
+        code: "SCRIPT_CHECK_FAILED",
+        message: expect.stringContaining("TS2339")
+      });
+    } finally {
+      isolated.dispose();
+    }
+  });
+});

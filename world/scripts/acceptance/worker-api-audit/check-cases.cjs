@@ -8,7 +8,7 @@ const apiReq = Module.createRequire(root + "/packages/ai-chat/package.json");
 const { outputFiles } = req("esbuild").buildSync({
   stdin: {
     contents:
-      'export {AgentJavaScriptChecker} from "./agent-script-checker";export {validateAgentScriptReferences} from "./agent-script-preflight";',
+      'export {AgentJavaScriptChecker} from "./agent-script-checker";',
     resolveDir: root + "/packages/ai-chat/src/ai-chat",
     loader: "ts"
   },
@@ -34,11 +34,7 @@ for (const job of cases)
   for (const field of ["source", "verify", "waitUntil"]) {
     if (!job[field]) continue;
     const source = job[field].replaceAll("__RUNTIME_ROOT__", String(inventory.runtimeRoot));
-    const error =
-      compiled.exports.validateAgentScriptReferences(
-        source,
-        inventory.tools.map((x) => x.name)
-      ) ?? checker.check(source, inventory.modules);
+    const error = checker.check(source, inventory.modules);
     checked++;
     if (error) {
       failures++;
