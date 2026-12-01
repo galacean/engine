@@ -75,8 +75,30 @@ describe("ColorGradingEffect", () => {
     }
   });
 
-  it("folds LMS adaptation into one matrix with an exact neutral identity", () => {
-    expect(computeWhiteBalanceMatrix(0, 0, new Matrix()).elements).toEqual(new Matrix().elements);
+  it("blends exposure in EV and inherits a disabled tint override", () => {
+    const local = new ColorGradingEffect();
+    local.postExposure.value = 2;
+    local.tint.value = 60;
+    local.tint.enabled = false;
+    for (const weight of [0, 0.25, 0.5, 1]) {
+      const blended = new ColorGradingEffect();
+      blended.postExposure.value = -2;
+      blended.tint.value = -20;
+      blended._lerp(local, weight);
+      expect(blended.postExposure.value).toBe(-2 + 4 * weight);
+      expect(blended.tint.value).toBe(-20);
+    }
+  });
+
+  it("restores a reused white-balance matrix to identity when the controls return to neutral", () => {
+    const matrix = computeWhiteBalanceMatrix(45, -25, new Matrix());
+    const identity = new Matrix();
+    expect(matrix.elements).not.toEqual(identity.elements);
+    computeWhiteBalanceMatrix(0, 0, matrix);
+    expect(matrix.elements).toEqual(identity.elements);
+  });
+
+  it("folds LMS adaptation into one matrix", () => {
     for (const [temperature, tint] of [
       [60, -25],
       [-55, 40],
