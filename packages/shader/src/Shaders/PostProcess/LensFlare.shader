@@ -64,7 +64,9 @@ Shader "PostProcess/LensFlare" {
       }
     }
 
-    Pass "Synthesize Flare" {
+    // See John Chapman's Screen Space Lens Flare (2017) for the ghost and halo sampling technique.
+    // https://john-chapman.github.io/2017/11/05/pseudo-lens-flare.html
+    Pass "Lens Flare" {
       DepthState = {
         Enabled = false;
         WriteEnabled = false;
@@ -153,7 +155,7 @@ Shader "PostProcess/LensFlare" {
       }
     }
 
-    Pass "Soften Flare" {
+    Pass "Soft Lens Flare" {
       DepthState = {
         Enabled = false;
         WriteEnabled = false;
