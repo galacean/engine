@@ -304,13 +304,12 @@ export class PostProcessUberPass extends PostProcessPass {
         ? TextureFormat.R11G11B10_UFloat
         : sourceFormat;
     const isSRGB = srcTexture.isSRGBColorSpace;
-    const target = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
     const highlights = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
     Blitter.blitTexture(engine, srcTexture, highlights, 0, undefined, flareMaterial, 0);
 
     const highlightTexture = highlights.getColorTexture(0) as Texture2D;
     const working = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
-    let synthesized = working;
+    let combinedFlareTarget = working;
     let streakTarget: RenderTarget | null = null;
     if (streaks > 0) {
       const radius = Math.min(flareBlend.streakLength.value / aspect, 1);
@@ -329,13 +328,13 @@ export class PostProcessUberPass extends PostProcessPass {
         step *= 5;
       }
       flareShaderData.setTexture(LensFlareEffect._streakTextureProp, input);
-      synthesized = output;
+      combinedFlareTarget = output;
     }
-    Blitter.blitTexture(engine, highlightTexture, synthesized, 0, undefined, flareMaterial, 2);
-    Blitter.blitTexture(engine, synthesized.getColorTexture(0) as Texture2D, target, 0, undefined, flareMaterial, 3);
-
+    Blitter.blitTexture(engine, highlightTexture, combinedFlareTarget, 0, undefined, flareMaterial, 2);
     flareShaderData.setTexture(LensFlareEffect._streakTextureProp, null);
-    pool.freeRenderTarget(highlights);
+    const combinedFlareTexture = combinedFlareTarget.getColorTexture(0) as Texture2D;
+    Blitter.blitTexture(engine, combinedFlareTexture, highlights, 0, undefined, flareMaterial, 3);
+
     pool.freeRenderTarget(working);
     if (streakTarget) {
       pool.freeRenderTarget(streakTarget);
@@ -343,8 +342,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const uberShaderData = this._uberMaterial.shaderData;
     uberShaderData.setFloat(LensFlareEffect._intensityProp, flareBlend.intensity.value * total);
-    uberShaderData.setTexture(LensFlareEffect._textureProp, target.getColorTexture(0));
-    return target;
+    uberShaderData.setTexture(LensFlareEffect._textureProp, highlightTexture);
+    return highlights;
   }
 
   private _allocateLensFlareRenderTarget(

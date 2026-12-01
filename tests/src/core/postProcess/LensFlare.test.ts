@@ -267,19 +267,27 @@ describe("LensFlareEffect", () => {
     scene.background.solidColor.set(0, 0, blue / alpha, alpha);
     flare.threshold.value = 0;
     flare.intensity.value = 4;
-    flare.streakIntensity.value = 1;
 
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
     const free = vi.spyOn(pool, "freeRenderTarget");
-    engine.update();
-    const flareTargets = allocate.mock.results
-      .map(({ value }) => value as RenderTarget)
-      .filter((target) => target.width === Math.ceil(width / 4) && target.height === Math.ceil(height / 4));
-    expect(flareTargets.length).toBeGreaterThan(0);
-    for (const target of flareTargets) {
-      expect(target.getColorTexture(0)!.format).toBe(flareFormat);
-      expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
+    for (const [streakIntensity, targetCount] of [
+      [0, 2],
+      [1, 3]
+    ]) {
+      flare.streakIntensity.value = streakIntensity;
+      allocate.mockClear();
+      free.mockClear();
+      engine.update();
+
+      const flareTargets = allocate.mock.results
+        .map(({ value }) => value as RenderTarget)
+        .filter((target) => target.width === Math.ceil(width / 4) && target.height === Math.ceil(height / 4));
+      expect(flareTargets).toHaveLength(targetCount);
+      for (const target of flareTargets) {
+        expect(target.getColorTexture(0)!.format).toBe(flareFormat);
+        expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
+      }
     }
     const result = new Float32Array(4);
     texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
