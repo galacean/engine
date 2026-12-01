@@ -16,6 +16,13 @@ Shader "PostProcess/LensFlare" {
       vec4 renderer_texelSize;
       highp vec2 material_LensFlareExtractParams; // threshold, tap scale
 
+      float softKneeScale(float brightness, float threshold, float knee) {
+        float excess = brightness - threshold;
+        float softness = clamp(excess + knee, 0.0, 2.0 * knee);
+        softness *= softness / (4.0 * knee + 1e-4);
+        return max(excess, softness) / max(brightness, 1e-4);
+      }
+
       mediump vec3 sampleHighlight(vec2 uv, float threshold, float knee) {
         mediump vec3 color = clamp(texture2D(renderer_BlitTexture, uv).rgb, 0.0, HDR_SAFE_MAX);
         return color * softKneeScale(max3(color), threshold, knee);
@@ -215,8 +222,24 @@ Shader "PostProcess/LensFlare" {
       mediump sampler2D renderer_BlitTexture;
       vec4 renderer_texelSize;
 
+      // Inverse-brightness weighting from Brian Karis's Tone Mapping notes.
+      // https://graphicrants.blogspot.com/2013/12/tone-mapping.html
+      highp vec4 karisWeightedSample(mediump vec3 color) {
+        color = max(mix(vec3(0.0), color, lessThanEqual(abs(color), vec3(HALF_MAX))), vec3(0.0));
+        highp float brightness = max3(color);
+        highp float weight = 1.0 / (1.0 + brightness);
+        return vec4(color * weight, weight);
+      }
+
       void frag(Varyings v) {
-        gl_FragColor = vec4(sampleKarisDownsample(renderer_BlitTexture, v.v_uv, renderer_texelSize.xy), 0.0);
+        // At 2x, the bilinear taps give a [1, 3, 3, 1] kernel along each axis.
+        vec2 t = renderer_texelSize.xy * 0.75;
+        highp vec4 sum = karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, -t.y)).rgb);
+        sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, -t.y)).rgb);
+        sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, t.y)).rgb);
+        sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, t.y)).rgb);
+        mediump vec3 color = min(sum.rgb / sum.a, vec3(HALF_MAX));
+        gl_FragColor = vec4(color, 0.0);
       }
     }
   }

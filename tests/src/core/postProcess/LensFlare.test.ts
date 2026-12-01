@@ -303,7 +303,7 @@ describe("LensFlareEffect", () => {
         const [, source, halfTarget] = findPass("Karis Downsample");
         const halfColor = halfTarget!.getColorTexture(0);
         expect(findPass("Extract Highlights")[1]).toBe(halfColor);
-        expect(findPass("Bloom Prefilter")[1]).toBe(downScale === BloomDownScaleMode.Half ? halfColor : source);
+        expect(findPass("Bloom Prefilter")[1]).toBe(source);
         expect(sample(0.75, 0.75)).toEqual(baseline);
       }
     }

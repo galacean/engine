@@ -29,7 +29,7 @@ export class BloomEffect extends PostProcessEffect {
   /** @internal */
   static _dirtMacro: ShaderMacro = ShaderMacro.getByName("BLOOM_DIRT");
   /** @internal */
-  static _bloomParams = ShaderProperty.getByName("material_BloomParams"); // x: threshold (linear), y: threshold knee, z: scatter, w: prefilter downscale exponent
+  static _bloomParams = ShaderProperty.getByName("material_BloomParams"); // x: threshold (linear), y: threshold knee, z: scatter, w: prefilter step scale
 
   // Uber shader properties
   /** @internal */
@@ -48,7 +48,7 @@ export class BloomEffect extends PostProcessEffect {
   static _dirtTilingOffsetProp = ShaderProperty.getByName("material_BloomDirtTilingOffset");
 
   /**
-   * Controls higher-quality upsampling and higher-quality prefiltering in Quarter mode.
+   * Controls whether to use higher-quality filtering for the bloom prefilter and upsampling passes.
    * @remarks This is slightly more expensive but helps getting smoother visuals.
    */
   highQualityFiltering = new PostProcessEffectBoolParameter(false);
