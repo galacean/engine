@@ -18,7 +18,7 @@ const grass = JSON.parse(
 const grassForward = grass.subShaders[0].passes.find((pass) => pass.name === "Forward");
 
 describe("Terrain near/far production shader variants", () => {
-  it.each(["Terrain", "Billboard"])("ships the engine point and spot falloff in %s", (name) => {
+  it.each(["Terrain"])("ships the engine point and spot falloff in %s", (name) => {
     const asset = JSON.parse(
       fs.readFileSync(
         new URL(`../../../packages/terrain/src/data/seed-world/public/Shader/${name}.shaderc`, import.meta.url),

@@ -48,7 +48,7 @@ struct Varyings {
   #ifdef TERRAIN_PROJECT_VERTEX_CLOUD_SHADOW
     float cloudShadow;
   #endif
-  #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX)
+  #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX) && !defined(MATERIAL_TERRAIN_FAR)
     vec3 probeIrradiance;
     float probeWeight;
   #endif
@@ -57,11 +57,17 @@ struct Varyings {
   #endif
 };
 
-#include "ShaderLibrary/PBR/BSDF.glsl"
+#ifdef MATERIAL_TERRAIN_FAR
+  #include "shared/FoliageLighting.glsl"
+#else
+  #include "ShaderLibrary/PBR/BSDF.glsl"
+#endif
 #include "ShaderLibrary/Common/Fog.glsl"
 #include "terrain/TerrainHeight.glsl"
 #include "terrain/TerrainEvaluation.glsl"
-#include "shared/Lighting.glsl"
+#ifndef MATERIAL_TERRAIN_FAR
+  #include "shared/Lighting.glsl"
+#endif
 #include "shared/EntranceWave.glsl"
 #ifdef TERRAIN_PROJECT_SAND_GLINTS
   #include "terrain/TerrainSandGlints.glsl"
@@ -96,7 +102,7 @@ Varyings TerrainVertex(Attributes attributes) {
   #ifdef TERRAIN_PROJECT_VERTEX_CLOUD_SHADOW
     varyings.cloudShadow = clipmapVertex.valid < 0.999 ? 1.0 : sampleVolumetricCloudShadow(varyings.positionWS);
   #endif
-  #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX)
+  #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX) && !defined(MATERIAL_TERRAIN_FAR)
     vec3 probeIrradiance;
     bool hasProbe = sampleProbeVolume(
       varyings.positionWS,

@@ -108,8 +108,8 @@ struct TerrainProjectLightingResult {
 #endif
 
 // Simplified 9-band Spherical Harmonics diffuse irradiance (pre-scaled on CPU).
-vec3 getLightProbeIrradiance(vec3 sh[9], vec3 normal) {
-  vec3 result = sh[0] +
+mediump vec3 getLightProbeIrradiance(vec3 sh[9], mediump vec3 normal) {
+  mediump vec3 result = sh[0] +
     sh[1] * normal.y +
     sh[2] * normal.z +
     sh[3] * normal.x +
@@ -121,7 +121,7 @@ vec3 getLightProbeIrradiance(vec3 sh[9], vec3 normal) {
   return max(result, vec3(0.0));
 }
 
-vec3 getGlobalDiffuseIrradiance(vec3 normalWS) {
+mediump vec3 getGlobalDiffuseIrradiance(mediump vec3 normalWS) {
   #ifdef SCENE_USE_SH
     #ifdef SCENE_USE_REALTIME_SH
       return getRealtimeLightProbeIrradiance(normalWS);
@@ -136,27 +136,27 @@ vec3 getGlobalDiffuseIrradiance(vec3 normalWS) {
 #ifdef MATERIAL_ENABLE_TRANSLUCENCY
 // Single-pass dual 9-band SH evaluation for both +normalWS (front diffuse) and -normalWS
 // (back translucency): L0+L2 terms are even functions of normal, L1 terms are odd.
-void getGlobalDiffuseIrradianceDual(vec3 normalWS, out vec3 frontIrradiance, out vec3 backIrradiance) {
+void getGlobalDiffuseIrradianceDual(mediump vec3 normalWS, out mediump vec3 frontIrradiance, out mediump vec3 backIrradiance) {
   #ifdef SCENE_USE_SH
     #ifdef SCENE_USE_REALTIME_SH
-      vec3 evenTerms = scene_RealtimeEnvSH[0].xyz +
+      mediump vec3 evenTerms = scene_RealtimeEnvSH[0].xyz +
         scene_RealtimeEnvSH[4].xyz * (normalWS.y * normalWS.x) +
         scene_RealtimeEnvSH[5].xyz * (normalWS.y * normalWS.z) +
         scene_RealtimeEnvSH[6].xyz * (3.0 * normalWS.z * normalWS.z - 1.0) +
         scene_RealtimeEnvSH[7].xyz * (normalWS.z * normalWS.x) +
         scene_RealtimeEnvSH[8].xyz * (normalWS.x * normalWS.x - normalWS.y * normalWS.y);
-      vec3 oddTerms =
+      mediump vec3 oddTerms =
         scene_RealtimeEnvSH[1].xyz * normalWS.y +
         scene_RealtimeEnvSH[2].xyz * normalWS.z +
         scene_RealtimeEnvSH[3].xyz * normalWS.x;
     #else
-      vec3 evenTerms = scene_EnvSH[0] +
+      mediump vec3 evenTerms = scene_EnvSH[0] +
         scene_EnvSH[4] * (normalWS.y * normalWS.x) +
         scene_EnvSH[5] * (normalWS.y * normalWS.z) +
         scene_EnvSH[6] * (3.0 * normalWS.z * normalWS.z - 1.0) +
         scene_EnvSH[7] * (normalWS.z * normalWS.x) +
         scene_EnvSH[8] * (normalWS.x * normalWS.x - normalWS.y * normalWS.y);
-      vec3 oddTerms =
+      mediump vec3 oddTerms =
         scene_EnvSH[1] * normalWS.y +
         scene_EnvSH[2] * normalWS.z +
         scene_EnvSH[3] * normalWS.x;
@@ -164,7 +164,7 @@ void getGlobalDiffuseIrradianceDual(vec3 normalWS, out vec3 frontIrradiance, out
     frontIrradiance = max(evenTerms + oddTerms, vec3(0.0));
     backIrradiance = max(evenTerms - oddTerms, vec3(0.0));
   #else
-    vec3 fallbackIrradiance = scene_EnvMapLight.diffuse * PI;
+    mediump vec3 fallbackIrradiance = scene_EnvMapLight.diffuse * PI;
     frontIrradiance = fallbackIrradiance;
     backIrradiance = fallbackIrradiance;
   #endif
@@ -430,6 +430,20 @@ vec3 terrainProjectFinalLighting(TerrainProjectLightingResult result) {
   #else
     return result.directDiffuse + result.environmentDiffuse;
   #endif
+}
+
+void terrainProjectAccumulateLighting(
+  inout TerrainProjectLightingResult total,
+  TerrainProjectLightingResult contribution,
+  float weight
+) {
+  total.directDiffuse += contribution.directDiffuse * weight;
+  total.environmentDiffuse += contribution.environmentDiffuse * weight;
+  #if defined(TERRAIN_PROJECT_WET_SPECULAR) && !defined(SCENE_SURFACE_CLIMATE_DRY)
+    total.directSpecular += contribution.directSpecular * weight;
+    total.environmentSpecular += contribution.environmentSpecular * weight;
+  #endif
+  total.shadowAttenuation = contribution.shadowAttenuation;
 }
 
 #endif

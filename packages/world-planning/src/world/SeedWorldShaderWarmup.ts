@@ -2429,7 +2429,8 @@ function shaderConsumesPointLights(shaderName: string): boolean {
     (shaderName.startsWith("Terrain/") &&
       shaderName !== "Terrain/Vegetation" &&
       shaderName !== "Terrain/Grass" &&
-      shaderName !== "Terrain/Surface") ||
+      shaderName !== "Terrain/Surface" &&
+      shaderName !== "Terrain/Billboard") ||
     shaderName.startsWith("Farming/")
   ) {
     return true;

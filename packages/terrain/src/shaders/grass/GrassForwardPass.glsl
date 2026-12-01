@@ -107,10 +107,14 @@ struct Varyings {
 #include "shared/GrassColorField.glsl"
 #undef GRASS_COLOR_FIELD_RENDERER_SOURCE
 #include "shared/GrassDistanceFade.glsl"
-#include "shared/SurfaceClimate.glsl"
+#ifndef SCENE_SURFACE_CLIMATE_DRY
+  #include "shared/SurfaceClimate.glsl"
+#endif
 
 vec4 material_GrassGroundColor;
-vec4 material_GrassSurfaceSnowResponse;
+#ifndef SCENE_SURFACE_CLIMATE_DRY
+  vec4 material_GrassSurfaceSnowResponse;
+#endif
 vec4 renderer_GrassRoadColor;
 #ifdef RENDERER_GRASS_LOD_DEBUG
 vec4 renderer_GrassLodDebugColor;
@@ -393,7 +397,11 @@ Varyings GrassVertex(Attributes attributes) {
     output.rockGround = terrainProjectRockGrassGround(rockDescriptor.x, output.grassColor);
     vec3 rockNormal = terrainProjectAttachedReliefNormal(output.rootPositionWS,
       output.terrainNormalWS, rockDescriptor.x);
-    float contactSnowResponse = material_GrassSurfaceSnowResponse.x;
+    #ifndef SCENE_SURFACE_CLIMATE_DRY
+      float contactSnowResponse = material_GrassSurfaceSnowResponse.x;
+    #else
+      float contactSnowResponse = 0.0;
+    #endif
     terrainProjectBlendRockContact(output.rootPositionWS,
       terrainProjectRockGroundClearance(output.rootPositionWS), output.rockGround,
       rockNormal, contactSnowResponse);
@@ -409,13 +417,21 @@ Varyings GrassVertex(Attributes attributes) {
   int carrierNormalMode = 2;
   #ifdef TERRAIN_PROJECT_GRASS_ROOT_VARYINGS
     reliefWeight = terrainProjectSurfaceReliefWeight(output.rootPositionWS);
-    if (dot(scene_SurfaceClimate, scene_SurfaceClimate) <= 0.0) {
+    #ifdef SCENE_SURFACE_CLIMATE_DRY
       if (reliefWeight >= 0.9999) {
         carrierNormalMode = 0;
       } else if (terrainProjectSurfaceReliefEnabled()) {
         carrierNormalMode = 1;
       }
-    }
+    #else
+      if (dot(scene_SurfaceClimate, scene_SurfaceClimate) <= 0.0) {
+        if (reliefWeight >= 0.9999) {
+          carrierNormalMode = 0;
+        } else if (terrainProjectSurfaceReliefEnabled()) {
+          carrierNormalMode = 1;
+        }
+      }
+    #endif
   #endif
 
   vec4 worldPosition = renderer_ModelMat * vec4(positionOS, 1.0);
@@ -503,11 +519,13 @@ void GrassFragment(Varyings input) {
       0.0,
       1.0
     );
-    terrainProjectApplySurfaceClimate(
-      surfaceData,
-      shadingNormal,
-      vec3(1.0, 0.0, material_GrassSurfaceSnowResponse.x)
-    );
+    #ifndef SCENE_SURFACE_CLIMATE_DRY
+      terrainProjectApplySurfaceClimate(
+        surfaceData,
+        shadingNormal,
+        vec3(1.0, 0.0, material_GrassSurfaceSnowResponse.x)
+      );
+    #endif
     #ifdef TERRAIN_PROJECT_GROUND_SHADOW_PCF
       float shadowAttenuation = sampleTerrainProjectGroundShadow(input, shadowPositionDx, shadowPositionDy);
     #else
@@ -693,43 +711,45 @@ void GrassFragment(Varyings input) {
   #ifdef RENDERER_ROCK_GRASS_GROUND
     surfaceData.roughness = mix(input.rockGround.a, 1.0, bladeAppearanceWeight);
   #endif
-  float groundSnowResponse = dot(
-    surfaceWeights,
-    material_GrassSurfaceSnowResponse.xyz
-  );
-  #ifdef RENDERER_ROCK_GRASS_GROUND
-    groundSnowResponse = input.rockGroundNormal.w;
-  #endif
-  #ifdef TERRAIN_PROJECT_GRASS_TERRAIN_SURFACE
-    #ifdef TERRAIN_PROJECT_GRASS_ROOT_VARYINGS
-      groundSnowResponse = input.rootGroundBase.a;
-    #else
-      groundSnowResponse = ground.snowResponse;
+  #ifndef SCENE_SURFACE_CLIMATE_DRY
+    float groundSnowResponse = dot(
+      surfaceWeights,
+      material_GrassSurfaceSnowResponse.xyz
+    );
+    #ifdef RENDERER_ROCK_GRASS_GROUND
+      groundSnowResponse = input.rockGroundNormal.w;
     #endif
+    #ifdef TERRAIN_PROJECT_GRASS_TERRAIN_SURFACE
+      #ifdef TERRAIN_PROJECT_GRASS_ROOT_VARYINGS
+        groundSnowResponse = input.rootGroundBase.a;
+      #else
+        groundSnowResponse = ground.snowResponse;
+      #endif
+    #endif
+    #ifdef RENDERER_GRASS_ROCK_APPEARANCE
+      groundSnowResponse = mix(groundSnowResponse, input.rockAppearanceNormalSnow.w, input.rockAppearance.a);
+    #endif
+    if (dot(scene_SurfaceClimate, scene_SurfaceClimate) > 0.0) {
+      float snowResponse = mix(
+        groundSnowResponse,
+        material_GrassSurfaceSnowResponse.w,
+        bladeAppearanceWeight
+      );
+      vec3 climateNormal = normalize(mix(
+        input.terrainNormalWS,
+        windFieldNormal,
+        bladeAppearanceWeight
+      ));
+      // Rain and retained puddles keep porous wetness uniform over the blade. Terrain owns the
+      // horizontal standing-water interface; the shared root band retains the same substrate
+      // colour, roughness, normal and snow response as the Terrain below it.
+      terrainProjectApplySurfaceClimate(
+        surfaceData,
+        climateNormal,
+        vec3(1.0, 0.0, snowResponse)
+      );
+    }
   #endif
-  #ifdef RENDERER_GRASS_ROCK_APPEARANCE
-    groundSnowResponse = mix(groundSnowResponse, input.rockAppearanceNormalSnow.w, input.rockAppearance.a);
-  #endif
-  if (dot(scene_SurfaceClimate, scene_SurfaceClimate) > 0.0) {
-    float snowResponse = mix(
-      groundSnowResponse,
-      material_GrassSurfaceSnowResponse.w,
-      bladeAppearanceWeight
-    );
-    vec3 climateNormal = normalize(mix(
-      input.terrainNormalWS,
-      windFieldNormal,
-      bladeAppearanceWeight
-    ));
-    // Rain and retained puddles keep porous wetness uniform over the blade. Terrain owns the
-    // horizontal standing-water interface; the shared root band retains the same substrate
-    // colour, roughness, normal and snow response as the Terrain below it.
-    terrainProjectApplySurfaceClimate(
-      surfaceData,
-      climateNormal,
-      vec3(1.0, 0.0, snowResponse)
-    );
-  }
   #ifdef TERRAIN_PROJECT_GROUND_SHADOW_PCF
     float shadowAttenuation = sampleTerrainProjectGroundShadow(input, shadowPositionDx, shadowPositionDy);
   #else
