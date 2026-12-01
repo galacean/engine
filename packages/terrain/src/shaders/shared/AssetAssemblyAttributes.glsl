@@ -63,8 +63,10 @@ struct Attributes {
     vec4 ASSEMBLY_POSITION;
     vec4 ASSEMBLY_ROTATION;
     vec4 ASSEMBLY_SCALE;
-    #ifndef RENDERER_ASSET_ASSEMBLY_COMPACT_INSTANCE
-      // rgb: material tint, w: signed LOD dither coverage. Never store discrete tree style data in w.
+    #if !defined(RENDERER_ASSET_ASSEMBLY_COMPACT_INSTANCE) && (!defined(RENDERER_PROCEDURAL_TREE_GPU_VARIATION) || defined(RENDERER_PROCEDURAL_TREE_GPU_BRANCH_VARIATION) || defined(RENDERER_PROCEDURAL_TREE_VARIATION_CATALOG))
+      // GPU-varied leaves already carry tint, pigment and fade in ASSEMBLY_TREE_LEAF_COLOR.
+      // Declaring both colors pushes framed foliage past WebGL's 16 vertex inputs.
+      // Catalog instances still use this lane for bark UV scale and generation reveal.
       vec4 ASSEMBLY_COLOR;
     #endif
     #if defined(RENDERER_PROCEDURAL_TREE_GPU_VARIATION) && !defined(RENDERER_PROCEDURAL_TREE_VARIATION_CATALOG)
