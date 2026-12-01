@@ -21,7 +21,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _frameBuffer: WebGLFramebuffer | null = null;
   private _MSAAFrameBuffer: WebGLFramebuffer | null;
   private _depthRenderBuffer: WebGLRenderbuffer | null = null;
-  private _depthRenderBufferInternalFormat: GLenum = 0;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] | null = null;
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null = null;
   private _oriDrawBuffers: GLenum[] | null = null;
@@ -122,14 +121,13 @@ export class GLRenderTarget implements IPlatformRenderTarget {
           mipLevel
         );
       }
-    } else if (mipChanged && this._depthRenderBuffer) {
-      gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
-      gl.renderbufferStorage(
-        gl.RENDERBUFFER,
-        this._depthRenderBufferInternalFormat,
-        Math.max(1, target.width >> mipLevel),
-        Math.max(1, target.height >> mipLevel)
-      );
+    } else {
+      if (mipChanged) {
+        // @ts-ignore
+        const { internalFormat } = GLTexture._getRenderBufferDepthFormatDetail(target._depth, gl);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, target.width >> mipLevel, target.height >> mipLevel);
+      }
     }
 
     this._curMipLevel = mipLevel;
@@ -200,7 +198,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
     this._frameBuffer = null;
     this._depthRenderBuffer = null;
-    this._depthRenderBufferInternalFormat = 0;
     this._MSAAFrameBuffer = null;
     this._MSAADepthRenderBuffer = null;
     this._oriDrawBuffers = null;
@@ -261,7 +258,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       } else if (this._antiAliasing <= 1) {
         const { internalFormat, attachment } = GLTexture._getRenderBufferDepthFormatDetail(_depth, gl);
         this._depthRenderBuffer = this._createRenderBuffer(internalFormat, attachment!);
-        this._depthRenderBufferInternalFormat = internalFormat;
       }
     }
 

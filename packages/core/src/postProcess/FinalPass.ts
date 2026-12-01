@@ -7,14 +7,7 @@ import { PipelinePass } from "../RenderPipeline/PipelinePass";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderContext } from "../RenderPipeline/RenderContext";
 import { Shader } from "../shader";
-import {
-  RenderTarget,
-  Texture2D,
-  TextureCubeFace,
-  TextureFilterMode,
-  TextureFormat,
-  TextureWrapMode
-} from "../texture";
+import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 
 /**
  * @internal
@@ -23,8 +16,6 @@ import {
 export class FinalPass extends PipelinePass {
   private _inputRenderTarget: RenderTarget | null;
   private _srgbRenderTarget: RenderTarget | null;
-  private _destMipLevel: number = 0;
-  private _destCubeFace: TextureCubeFace | undefined = undefined;
   private _antiAliasingMaterial: Material;
   private _sRGBmaterial: Material;
 
@@ -37,20 +28,14 @@ export class FinalPass extends PipelinePass {
     this._antiAliasingMaterial._addReferCount(1);
   }
 
-  onConfig(
-    camera: Camera,
-    inputRenderTarget: RenderTarget,
-    width: number = camera.pixelViewport.width,
-    height: number = camera.pixelViewport.height,
-    mipLevel: number = 0,
-    cubeFace?: TextureCubeFace
-  ): void {
+  onConfig(camera: Camera, inputRenderTarget: RenderTarget): void {
     if (camera.antiAliasing === AntiAliasing.FXAA) {
+      const { pixelViewport } = camera;
       this._srgbRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
         this.engine,
         this._srgbRenderTarget,
-        width,
-        height,
+        pixelViewport.width,
+        pixelViewport.height,
         TextureFormat.R8G8B8A8_UNorm, // FXAA need color range [0, 1], so we use R8G8B8A8_UNorm and ignore camera target HDR format
         null,
         false,
@@ -64,8 +49,6 @@ export class FinalPass extends PipelinePass {
       this.release();
     }
     this._inputRenderTarget = inputRenderTarget;
-    this._destMipLevel = mipLevel;
-    this._destCubeFace = cubeFace;
   }
 
   override onRender(context: RenderContext): void {
@@ -76,34 +59,11 @@ export class FinalPass extends PipelinePass {
 
     // Should convert to sRGB when FXAA is enabled or camera's render target is not set
     const sourceTexture = <Texture2D>this._inputRenderTarget!.getColorTexture();
+    const sRGBTarget = enableFXAA ? this._srgbRenderTarget : renderTarget;
+    Blitter.blitTexture(engine, sourceTexture, sRGBTarget, 0, enableFXAA ? undefined : viewport, this._sRGBmaterial);
     if (enableFXAA) {
-      Blitter.blitTexture(engine, sourceTexture, this._srgbRenderTarget, 0, undefined, this._sRGBmaterial);
-      const sRGBTexture = <Texture2D>this._srgbRenderTarget!.getColorTexture();
-      Blitter.blitTexture(
-        engine,
-        sRGBTexture,
-        renderTarget,
-        0,
-        viewport,
-        this._antiAliasingMaterial,
-        0,
-        undefined,
-        this._destMipLevel,
-        this._destCubeFace
-      );
-    } else {
-      Blitter.blitTexture(
-        engine,
-        sourceTexture,
-        renderTarget,
-        0,
-        viewport,
-        this._sRGBmaterial,
-        0,
-        undefined,
-        this._destMipLevel,
-        this._destCubeFace
-      );
+      const sRGBTexture = <Texture2D>sRGBTarget!.getColorTexture();
+      Blitter.blitTexture(engine, sRGBTexture, renderTarget, 0, viewport, this._antiAliasingMaterial);
     }
   }
 
@@ -111,8 +71,6 @@ export class FinalPass extends PipelinePass {
     this.engine._renderTargetPool.freeRenderTarget(this._srgbRenderTarget);
     this._srgbRenderTarget = null;
     this._inputRenderTarget = null;
-    this._destMipLevel = 0;
-    this._destCubeFace = undefined;
   }
 
   destroy(): void {

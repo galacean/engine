@@ -139,8 +139,9 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     // Determine the iteration count
-    const tw = Math.max(1, srcTexture.width >> downRes);
-    const th = Math.max(1, srcTexture.height >> downRes);
+    const pixelViewport = camera.pixelViewport;
+    const tw = Math.max(1, pixelViewport.width >> downRes);
+    const th = Math.max(1, pixelViewport.height >> downRes);
     const maxSize = Math.max(tw, th);
     const iterations = Math.floor(Math.log2(maxSize) - 1);
     const maxMipCount = Math.max(1, Math.round(maxIterations.value) || 6);

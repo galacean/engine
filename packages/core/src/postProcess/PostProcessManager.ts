@@ -169,13 +169,7 @@ export class PostProcessManager {
   /**
    * @internal
    */
-  _render(
-    camera: Camera,
-    srcRenderTarget: RenderTarget,
-    destRenderTarget: RenderTarget | null,
-    width: number = camera.pixelViewport.width,
-    height: number = camera.pixelViewport.height
-  ): void {
+  _render(camera: Camera, srcRenderTarget: RenderTarget, destRenderTarget: RenderTarget | null): void {
     const engine = this.scene.engine;
     this._srcRenderTarget = srcRenderTarget;
     this._destRenderTarget = destRenderTarget;
@@ -185,7 +179,7 @@ export class PostProcessManager {
 
     const activePasses = engine._getActivePostProcessPasses();
     this._remainActivePassCount = activePasses.length;
-    this._initSwapRenderTarget(camera, width, height);
+    this._initSwapRenderTarget(camera);
 
     for (let i = 0, n = activePasses.length; i < n; i++) {
       const pass = activePasses[i];
@@ -220,16 +214,13 @@ export class PostProcessManager {
   /**
    * @internal
    */
-  _getOutputRenderTarget(
-    camera: Camera,
-    width: number = camera.pixelViewport.width,
-    height: number = camera.pixelViewport.height
-  ): RenderTarget {
+  _getOutputRenderTarget(camera: Camera): RenderTarget {
+    const { pixelViewport } = camera;
     this._outputRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       camera.engine,
       this._outputRenderTarget,
-      width,
-      height,
+      pixelViewport.width,
+      pixelViewport.height,
       camera._getTargetColorTextureFormat(),
       null,
       false,
@@ -267,13 +258,14 @@ export class PostProcessManager {
     });
   }
 
-  private _initSwapRenderTarget(camera: Camera, width: number, height: number): void {
+  private _initSwapRenderTarget(camera: Camera): void {
     if (this._remainActivePassCount > 1) {
+      const viewport = camera.pixelViewport;
       const swapRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
         this.scene.engine,
         this._swapRenderTarget,
-        width,
-        height,
+        viewport.width,
+        viewport.height,
         camera._getInternalColorTextureFormat(),
         TextureFormat.Depth24Stencil8,
         false,

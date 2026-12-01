@@ -145,10 +145,6 @@ export class BasicRenderPipeline {
     }
 
     const pool = engine._renderTargetPool;
-    const targetMipLevel = mipLevel ?? 0;
-    const viewport = camera.pixelViewport;
-    const targetWidth = targetMipLevel > 0 ? Math.max(1, viewport.width >> targetMipLevel) : viewport.width;
-    const targetHeight = targetMipLevel > 0 ? Math.max(1, viewport.height >> targetMipLevel) : viewport.height;
 
     // Check if need to create internal color texture or grab texture
     if (independentCanvasEnabled) {
@@ -164,9 +160,10 @@ export class BasicRenderPipeline {
       } else {
         depthFormat = null;
       }
+      const viewport = camera.pixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
-        targetWidth,
-        targetHeight,
+        viewport.width,
+        viewport.height,
         camera._getInternalColorTextureFormat(),
         depthFormat,
         false,
@@ -180,8 +177,8 @@ export class BasicRenderPipeline {
       if (this._shouldCopyBackgroundColor) {
         const colorTexture = camera.renderTarget?.getColorTexture(0);
         this._copyBackgroundTexture = pool.allocateTexture(
-          targetWidth,
-          targetHeight,
+          viewport.width,
+          viewport.height,
           colorTexture?.format ?? TextureFormat.R8G8B8A8_UNorm,
           false,
           colorTexture?.isSRGBColorSpace ?? false,
@@ -200,7 +197,7 @@ export class BasicRenderPipeline {
       saoPass.release(camera);
     }
 
-    this._drawRenderPass(context, camera, finalClearFlags, targetWidth, targetHeight, cubeFace, targetMipLevel);
+    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
@@ -218,10 +215,8 @@ export class BasicRenderPipeline {
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
-    targetWidth: number,
-    targetHeight: number,
     cubeFace?: TextureCubeFace,
-    mipLevel: number = 0
+    mipLevel?: number
   ) {
     const cullingResults = this._cullingResults;
     const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
@@ -235,9 +230,7 @@ export class BasicRenderPipeline {
     const internalColorTarget = this._internalColorTarget;
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
-    const colorMipLevel = internalColorTarget ? 0 : mipLevel;
-    const colorCubeFace = internalColorTarget ? undefined : cubeFace;
-    const needFlipProjection = Boolean(camera.renderTarget ? cubeFace == undefined : internalColorTarget);
+    const needFlipProjection = !!internalColorTarget || (camera.renderTarget && cubeFace == undefined);
 
     if (context.flipProjection !== needFlipProjection) {
       // Just add projection matrix update type is enough
@@ -245,7 +238,7 @@ export class BasicRenderPipeline {
       context.applyVirtualCamera(camera._virtualCamera, needFlipProjection);
     }
 
-    context.setRenderTarget(colorTarget, colorViewport, colorMipLevel, colorCubeFace);
+    context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
 
     // Clear color/depth/stencil (mask off Color when rendering to a depth-only RenderTarget)
     const passClearFlags = isDepthOnlyTarget ? finalClearFlags & ~CameraClearFlags.Color : finalClearFlags;
@@ -284,7 +277,7 @@ export class BasicRenderPipeline {
           rhi.blitInternalRTByBlitFrameBuffer(camera.renderTarget, internalColorTarget, ignoreFlags, camera.viewport);
         }
       }
-      context.setRenderTarget(colorTarget, colorViewport, colorMipLevel, colorCubeFace);
+      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     }
 
     const maskManager = scene._maskManager;
@@ -307,16 +300,10 @@ export class BasicRenderPipeline {
       // Should blit to resolve the MSAA
       colorTarget!._blitRenderTarget();
 
-      this._opaqueTexturePass.onRender(
-        context,
-        <Texture2D>colorTarget!.getColorTexture(0),
-        targetWidth,
-        targetHeight,
-        colorMipLevel
-      );
+      this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
 
       // Should revert to original render target
-      context.setRenderTarget(colorTarget, colorViewport, colorMipLevel, colorCubeFace);
+      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
       this._opaqueTexturePass.release();
@@ -331,14 +318,10 @@ export class BasicRenderPipeline {
 
     // Post process
     const needFinalPass = camera._needFinalPass();
-    const needBlitToSubresource = Boolean(cameraRenderTarget && (mipLevel > 0 || cubeFace != undefined));
     const { postProcessManager } = scene;
     if (!isDepthOnlyTarget && camera.enablePostProcess && postProcessManager._isValid()) {
-      outputTarget =
-        needFinalPass || needBlitToSubresource
-          ? postProcessManager._getOutputRenderTarget(camera, targetWidth, targetHeight)
-          : camera.renderTarget;
-      postProcessManager._render(camera, internalColorTarget!, outputTarget, targetWidth, targetHeight);
+      outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
+      postProcessManager._render(camera, internalColorTarget!, outputTarget);
     } else {
       // Maybe internalColorTarget or camera.renderTarget or null
       outputTarget = colorTarget;
@@ -352,7 +335,7 @@ export class BasicRenderPipeline {
     // Final pass
     const finalPass = this._finalPass;
     if (needFinalPass) {
-      finalPass.onConfig(camera, outputTarget!, targetWidth, targetHeight, mipLevel, cubeFace);
+      finalPass.onConfig(camera, outputTarget!);
       finalPass.onRender(context);
       outputTarget = cameraRenderTarget;
     } else {
@@ -361,18 +344,7 @@ export class BasicRenderPipeline {
 
     // If output target is not camera's render target(only enable HDR or opaqueTexture), we should blit it to camera's render target
     if (!isDepthOnlyTarget && outputTarget !== cameraRenderTarget) {
-      Blitter.blitTexture(
-        engine,
-        <Texture2D>outputTarget!.getColorTexture(0),
-        cameraRenderTarget,
-        0,
-        camera.viewport,
-        null,
-        0,
-        undefined,
-        mipLevel,
-        cubeFace
-      );
+      Blitter.blitTexture(engine, <Texture2D>outputTarget!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
     }
 
     cameraRenderTarget?._blitRenderTarget();

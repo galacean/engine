@@ -408,12 +408,11 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     if (renderTarget) {
       renderTarget._isContentLost = false;
 
-      const level = mipLevel ?? 0;
       const platformRenderTarget = renderTarget._platformRenderTarget as GLRenderTarget;
-      platformRenderTarget.activeRenderTarget(level, faceIndex);
+      platformRenderTarget.activeRenderTarget(mipLevel!, faceIndex);
 
-      bufferWidth = Math.max(1, renderTarget.width >> level);
-      bufferHeight = Math.max(1, renderTarget.height >> level);
+      bufferWidth = renderTarget.width >> mipLevel!;
+      bufferHeight = renderTarget.height >> mipLevel!;
     } else {
       const gl = this._gl;
       gl.bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
