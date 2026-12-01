@@ -537,7 +537,12 @@ export class ShaderPass extends ShaderPart {
     const vertexWGSL = ShaderMacroProcessor.evaluate(wgslVS, macroMap);
     const fragmentWGSL = ShaderMacroProcessor.evaluate(wgslFS, macroMap);
 
-    if (canUseBaked && baked) {
+    const enableF16 = !!device.supportsShaderF16;
+    if (
+      canUseBaked &&
+      baked &&
+      !(enableF16 && (baked.vertex.includes("gs_f16") || baked.fragment.includes("gs_f16")))
+    ) {
       const [defaultV, defaultF] = (this._defaultWebGPUStages ??= [
         evaluateDefaultStage(wgslVS),
         evaluateDefaultStage(wgslFS)
@@ -561,7 +566,8 @@ export class ShaderPass extends ShaderPart {
               : undefined
           }
         : undefined,
-      feedbackVaryings
+      feedbackVaryings,
+      enableF16
     ]);
     const cachedPre = map.getBySource(preKey);
     if (cachedPre) return cachedPre;
@@ -583,7 +589,8 @@ export class ShaderPass extends ShaderPart {
       maxTexturesPerStage: device.maxSampledTexturesPerShaderStage,
       maxSamplersPerStage: device.maxSamplersPerShaderStage,
       maxUniformBlockBytes: device.maxUniformBlockSize,
-      computeFeedback: !!feedbackVaryings?.length
+      computeFeedback: !!feedbackVaryings?.length,
+      enableF16
     });
     if (compiled.instanceOverflow && isGPUInstance) {
       compiled = compiler.compileWebGPUVariant(vertexWGSL, fragmentWGSL, {
@@ -595,7 +602,8 @@ export class ShaderPass extends ShaderPart {
         maxTexturesPerStage: device.maxSampledTexturesPerShaderStage,
         maxSamplersPerStage: device.maxSamplersPerShaderStage,
         maxUniformBlockBytes: device.maxUniformBlockSize,
-        computeFeedback: !!feedbackVaryings?.length
+        computeFeedback: !!feedbackVaryings?.length,
+        enableF16
       });
     }
 

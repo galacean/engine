@@ -114,6 +114,8 @@ export interface IWebGPUComputeOptions {
   resolveConstant?: (name: string) => number | undefined;
   maxUniformBlockBytes?: number;
   unfilterableTextures?: ReadonlySet<string>;
+  /** Emit WGSL `enable f16;` and bind `gs_f16 = f16` when the GPU supports `shader-f16`. */
+  enableF16?: boolean;
 }
 
 /** Device-consumable program. Both modules and the layout describe exactly one variant. */
@@ -147,6 +149,8 @@ export interface IWebGPUShaderOptions {
   textureArrayKeys?: Readonly<Record<string, string>>;
   textureExtents?: Readonly<Record<string, { width: number; height: number; mipCount: number; format: string }>>;
   maxUniformBlockBytes?: number;
+  /** Emit WGSL `enable f16;` and bind `gs_f16 = f16` when the GPU supports `shader-f16`. */
+  enableF16?: boolean;
 }
 
 export interface IWebGPUShaderCompiler {

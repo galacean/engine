@@ -446,6 +446,7 @@ namespace ASTNodes {
     typeSpecifier: TypeSpecifier;
     arraySpecifier?: ArraySpecifier;
     isConst: boolean;
+    precision?: "lowp" | "mediump" | "highp";
     /** Canonical information for the first declarator in a declaration list. */
     declarator: VariableDeclaratorInfo;
 
@@ -453,6 +454,7 @@ namespace ASTNodes {
       this.typeSpecifier = undefined;
       this.arraySpecifier = undefined;
       this.isConst = false;
+      this.precision = undefined;
       this.declarator = undefined;
     }
 
@@ -467,6 +469,7 @@ namespace ASTNodes {
       const id = children[1] as BaseToken;
       const isConst = fullyType.isConst;
       this.isConst = isConst;
+      this.precision = fullyType.precision;
 
       let symbolType: SymbolType;
       let initializer: Initializer | undefined;
@@ -475,7 +478,8 @@ namespace ASTNodes {
           fullyType.type,
           typeSpecifier.lexeme,
           this.arraySpecifier,
-          typeSpecifier.structDeclarations
+          typeSpecifier.structDeclarations,
+          fullyType.precision
         );
         initializer = children[3] as Initializer;
       } else {
@@ -486,7 +490,8 @@ namespace ASTNodes {
           fullyType.type,
           typeSpecifier.lexeme,
           this.arraySpecifier,
-          typeSpecifier.structDeclarations
+          typeSpecifier.structDeclarations,
+          fullyType.precision
         );
         initializer = children[4] as Initializer;
       }
@@ -512,6 +517,8 @@ namespace ASTNodes {
     isConst: boolean;
     /** Whether the declaration is `shared` workgroup memory (compute-only). */
     isShared: boolean;
+    /** Explicit precision qualifier (`lowp` | `mediump` | `highp`), if declared. */
+    precision?: "lowp" | "mediump" | "highp";
     /** Storage access qualifier for storage textures/buffers. */
     storageAccess?: "read-only" | "write-only" | "read-write";
 
@@ -520,6 +527,7 @@ namespace ASTNodes {
       const qual = children.length === 2 ? (children[0] as TreeNode) : undefined;
       this.isConst = !!qual && ParserUtils.hasQualifier(qual, Keyword.CONST);
       this.isShared = !!qual && ParserUtils.hasQualifier(qual, Keyword.SHARED);
+      this.precision = ParserUtils.getPrecisionQualifier(qual);
       this.storageAccess = qual
         ? ParserUtils.hasQualifier(qual, Keyword.READONLY)
           ? "read-only"
@@ -762,12 +770,13 @@ namespace ASTNodes {
       const children = this.children;
       const childrenLength = children.length;
       if (childrenLength === 1) {
-        const { typeSpecifier, arraySpecifier, isConst } = children[0] as SingleDeclaration;
+        const { typeSpecifier, arraySpecifier, isConst, precision } = children[0] as SingleDeclaration;
         this.typeInfo = new SymbolType(
           typeSpecifier.type,
           typeSpecifier.lexeme,
           arraySpecifier,
-          typeSpecifier.structDeclarations
+          typeSpecifier.structDeclarations,
+          precision
         );
         this.isConst = isConst;
       } else {
@@ -783,7 +792,8 @@ namespace ASTNodes {
           this.typeInfo.type,
           this.typeInfo.typeLexeme,
           undefined,
-          this.typeInfo.structDeclarations
+          this.typeInfo.structDeclarations,
+          this.typeInfo.precision
         );
         sm = sa.assignSourceScope(new VarSymbol(id.lexeme, typeInfo, false, this, this.isConst), id.location);
         this.declarator = {
@@ -803,7 +813,8 @@ namespace ASTNodes {
           this.typeInfo.type,
           this.typeInfo.typeLexeme,
           undefined,
-          this.typeInfo.structDeclarations
+          this.typeInfo.structDeclarations,
+          this.typeInfo.precision
         );
         const arraySpecifier = this.children[3] as ArraySpecifier;
         typeInfo.arraySpecifier = arraySpecifier;
@@ -1015,7 +1026,11 @@ namespace ASTNodes {
         if (ParserUtils.hasQualifier(qualifier, Keyword.INOUT)) this.direction = "inout";
         else if (ParserUtils.hasQualifier(qualifier, Keyword.OUT)) this.direction = "out";
         this.isConst = ParserUtils.hasQualifier(qualifier, Keyword.CONST);
+        const precision = ParserUtils.getPrecisionQualifier(qualifier);
         parameterDeclarator = children[1];
+        if (precision && parameterDeclarator.typeInfo) {
+          parameterDeclarator.typeInfo.precision = precision;
+        }
       }
 
       if (parameterDeclarator) {
@@ -2165,7 +2180,8 @@ namespace ASTNodes {
         type.type,
         type.typeSpecifier.lexeme,
         arraySpecifier,
-        type.typeSpecifier.structDeclarations
+        type.typeSpecifier.structDeclarations,
+        type.precision
       );
       const sm = sa.assignSourceScope(
         new VarSymbol(

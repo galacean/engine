@@ -293,10 +293,13 @@ export class ComputeShader {
     data: ShaderData,
     unfilterableTextures?: Set<string>
   ): IWebGPUComputeProgram {
+    const rhi = this._engine._hardwareRenderer;
+    const enableF16 = !!rhi.supportsShaderF16;
     const instructions = kernel.source.wgslComputeInstructions;
     if (
       kernel.source.wgsl &&
       !unfilterableTextures &&
+      !(enableF16 && kernel.source.wgsl.compute.includes("gs_f16")) &&
       (!instructions || (instructions.length === 1 && typeof instructions[0] === "string"))
     ) {
       return kernel.source.wgsl;
@@ -316,7 +319,6 @@ export class ComputeShader {
       macros.set(m.name, m.value ?? "");
     }
     const evaluated = ShaderMacroProcessor.evaluate(instructions, macros);
-    const rhi = this._engine._hardwareRenderer;
     const resolveConstant = (name: string): number | undefined => {
       const fromMacro = macros.get(name);
       if (fromMacro !== undefined && /^-?\d+$/.test(fromMacro.trim())) return Number(fromMacro.trim());
@@ -327,7 +329,8 @@ export class ComputeShader {
       workgroupSize: kernel.source.workgroupSize,
       resolveConstant,
       maxUniformBlockBytes: rhi.maxUniformBlockSize,
-      unfilterableTextures
+      unfilterableTextures,
+      enableF16
     });
   }
 }

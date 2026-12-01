@@ -124,6 +124,9 @@ export class WebGPUGraphicDevice implements IHardwareRenderer {
   }
   readonly supportsCompute = true;
   readonly supportsTransformFeedback = false;
+  get supportsShaderF16(): boolean {
+    return this.device.features.has("shader-f16");
+  }
   private readonly _defaults = new Map<string, GPUTextureView>();
   private readonly _samplers = new Map<string, GPUSampler>();
   _fallbackView(layout: IWebGPUShaderTexture): GPUTextureView {

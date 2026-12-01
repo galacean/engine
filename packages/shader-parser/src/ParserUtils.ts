@@ -378,6 +378,14 @@ export class ParserUtils {
     return false;
   }
 
+  static getPrecisionQualifier(node?: TreeNode): "lowp" | "mediump" | "highp" | undefined {
+    if (!node) return undefined;
+    if (ParserUtils.hasQualifier(node, Keyword.LOWP)) return "lowp";
+    if (ParserUtils.hasQualifier(node, Keyword.MEDIUMP)) return "mediump";
+    if (ParserUtils.hasQualifier(node, Keyword.HIGHP)) return "highp";
+    return undefined;
+  }
+
   /**
    * Whether an expression is a compile-time constant per GLSL ES §4.3.3. Covers numeric literals,
    * bare identifiers whose symbol is `const`, `#define`d names, built-in function calls whose

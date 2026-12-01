@@ -29,6 +29,8 @@ export interface IHardwareRenderer {
   storeExternalProjectionDepth?(source: RenderTarget, viewport: Vector4): void;
   readonly supportsCompute: boolean;
   readonly supportsTransformFeedback: boolean;
+  /** Whether the active graphics device supports 16-bit floating-point shader arithmetic (`shader-f16`). */
+  readonly supportsShaderF16?: boolean;
   readonly backend: RHIBackend;
   readonly maxUniformBlockSize: number;
   readonly maxUniformBufferBindings: number;

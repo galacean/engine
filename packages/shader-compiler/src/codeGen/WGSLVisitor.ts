@@ -43,6 +43,7 @@ import { ShaderInstructionEncoder } from "../ShaderInstructionEncoder";
 import {
   ATOMIC_BUILTINS,
   BARRIER_BUILTINS,
+  baseTypeKey,
   formatFloatLiteral,
   formatUintLiteral,
   galaceanTypeToBase,
@@ -52,6 +53,7 @@ import {
   IMAGE_BUILTINS,
   inferBinaryType,
   inferBuiltinReturnType,
+  isFloatFamilyBase,
   isImageType,
   isIntegerType,
   isSamplerType,
@@ -67,15 +69,20 @@ import {
   scalarFamily,
   TEXTURE_BUILTINS,
   typeKey,
+  unifyFloatPrecision,
   vectorSize,
   WGSL_RESERVED,
+  withHalf,
+  WT_ABSTRACT_FLOAT,
   WT_BOOL,
   WT_FLOAT,
   WT_INT,
   WT_IVEC2,
+  WT_IVEC4,
   WT_UINT,
   WT_UNKNOWN,
   WT_UVEC3,
+  WT_UVEC4,
   WT_VEC2,
   WT_VEC3,
   WT_VEC4,
@@ -255,19 +262,27 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     return glslTypeToWGSL(t, this._structNameMap);
   }
 
-  private _typeFromSymbolType(typeInfo?: {
-    type: any;
-    typeLexeme: string;
-    arraySpecifier?: ASTNode.ArraySpecifier;
-    structDeclarations?: readonly ASTNode.StructSpecifier[];
-  }): WGSLTypeDesc {
+  private _typeFromSymbolType(
+    typeInfo?: {
+      type: any;
+      typeLexeme: string;
+      arraySpecifier?: ASTNode.ArraySpecifier;
+      structDeclarations?: readonly ASTNode.StructSpecifier[];
+      precision?: "lowp" | "mediump" | "highp";
+    },
+    allowHalf = false
+  ): WGSLTypeDesc {
     if (!typeInfo) return WT_UNKNOWN;
     let base = galaceanTypeToBase(typeInfo.type);
     if (base === "unknown" && typeInfo.typeLexeme) {
       base = this._typeMacroAliases.get(typeInfo.typeLexeme) ?? typeInfo.typeLexeme;
     }
     const arraySize = typeInfo.arraySpecifier ? this._arrayExtentString(typeInfo.arraySpecifier) : undefined;
-    return arraySize !== undefined ? { base, arraySize } : { base };
+    const half =
+      allowHalf && (typeInfo.precision === "mediump" || typeInfo.precision === "lowp") && isFloatFamilyBase(base);
+    const out: WGSLTypeDesc = arraySize !== undefined ? { base, arraySize } : { base };
+    if (half) out.half = true;
+    return out;
   }
 
   private _arrayExtentString(spec: ASTNode.ArraySpecifier): string {
@@ -759,7 +774,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       for (const fn of list) {
         const key = (fn.astNode.protoType.parameterList ?? [])
           .filter((p) => p.typeInfo)
-          .map((p) => typeKey(this._typeFromSymbolType(p.typeInfo)))
+          .map((p) => baseTypeKey(this._typeFromSymbolType(p.typeInfo)))
           .join(",");
         sigKeys.add(key);
       }
@@ -773,19 +788,23 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
 
       for (const fn of list) {
         const proto = fn.astNode.protoType;
-        const returnType = this._typeFromSymbolType({
-          type: proto.returnType.type,
-          typeLexeme: proto.returnType.typeSpecifier.lexeme,
-          arraySpecifier: proto.returnType.typeSpecifier.arraySpecifier,
-          structDeclarations: proto.returnType.typeSpecifier.structDeclarations
-        });
+        const returnType = this._typeFromSymbolType(
+          {
+            type: proto.returnType.type,
+            typeLexeme: proto.returnType.typeSpecifier.lexeme,
+            arraySpecifier: proto.returnType.typeSpecifier.arraySpecifier,
+            structDeclarations: proto.returnType.typeSpecifier.structDeclarations,
+            precision: proto.returnType.precision
+          },
+          true
+        );
 
         const paramList = proto.parameterList ?? [];
         const mutatedParams = this._findMutatedParamNames(fn.astNode.statements);
         const params: WGSLFnInfo["params"] = [];
         const addParamDecl = (decl: ASTNode.ParameterDeclaration) => {
           if (!decl.ident || !decl.typeInfo) return;
-          const pType = this._typeFromSymbolType(decl.typeInfo);
+          const pType = this._typeFromSymbolType(decl.typeInfo, true);
           const dir = decl.direction ?? "in";
           const isSamp = isSamplerType(pType.base);
           const pWgsl = this._safeWGSLIdent(decl.ident.lexeme, "param");
@@ -813,7 +832,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
             continue;
           }
           if (!p.ident || !p.typeInfo) continue;
-          const pType = this._typeFromSymbolType(p.typeInfo);
+          const pType = this._typeFromSymbolType(p.typeInfo, true);
           const dir = p.direction ?? (p.astNode instanceof ASTNode.ParameterDeclaration ? p.astNode.direction : "in");
           const isSamp = isSamplerType(pType.base);
           const pWgsl = this._safeWGSLIdent(p.ident.lexeme, "param");
@@ -831,7 +850,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         if (name === "main" && entryNames.has("main")) {
           wgslName = this.context.names.allocate("entry-main", "gs_entry_main");
         } else if (needsMangle) {
-          const suffix = params.map((p) => typeKey(p.type).replace(/[^A-Za-z0-9_]/g, "_")).join("_") || "void";
+          const suffix = params.map((p) => baseTypeKey(p.type).replace(/[^A-Za-z0-9_]/g, "_")).join("_") || "void";
           wgslName = `${this._safeWGSLIdent(name, "fn")}__${suffix}`;
         } else {
           wgslName = this._safeWGSLIdent(name, "fn");
@@ -1492,10 +1511,11 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     }
 
     // Module-scope const or static global variable with initializer
+    const gType = this._typeFromSymbolType(typeInfo, true);
     const wgslName = this._safeWGSLIdent(identifier.lexeme, "gvar");
-    const wgslT = this._wgslType(t);
+    const wgslT = this._wgslType(gType);
     if (initializer) {
-      const initCode = this._emitInitializer(initializer, t);
+      const initCode = this._emitInitializer(initializer, gType);
       if (isConst && this._isSimpleConstExpr(initializer)) {
         return `const ${wgslName}: ${wgslT} = ${initCode};`;
       }
@@ -1535,7 +1555,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       decl?: ASTNode.ParameterDeclaration
     ): string => {
       const pInfo = info?.params.find((x) => x.name === ident.lexeme);
-      const t = pInfo?.type ?? this._typeFromSymbolType(typeInfo);
+      const t = pInfo?.type ?? this._typeFromSymbolType(typeInfo, true);
       const dir = pInfo?.direction ?? direction;
       const isSamp = isSamplerType(t.base);
       const pWgsl = pInfo?.wgslName ?? this._safeWGSLIdent(ident.lexeme, "param");
@@ -1610,11 +1630,15 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
 
     const retType =
       info?.returnType ??
-      this._typeFromSymbolType({
-        type: fnNode.protoType.returnType.type,
-        typeLexeme: fnNode.protoType.returnType.typeSpecifier.lexeme,
-        arraySpecifier: fnNode.protoType.returnType.typeSpecifier.arraySpecifier
-      });
+      this._typeFromSymbolType(
+        {
+          type: fnNode.protoType.returnType.type,
+          typeLexeme: fnNode.protoType.returnType.typeSpecifier.lexeme,
+          arraySpecifier: fnNode.protoType.returnType.typeSpecifier.arraySpecifier,
+          precision: fnNode.protoType.returnType.precision
+        },
+        true
+      );
     const fnName = info?.wgslName ?? this._safeWGSLIdent(fnNode.protoType.ident.lexeme, "fn");
     const retSuffix = retType.base !== "void" ? ` -> ${this._wgslType(retType)}` : "";
 
@@ -1761,7 +1785,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
   }
 
   private _emitLocalDeclarator(d: ASTNode.VariableDeclaratorInfo): string {
-    const t = this._typeFromSymbolType(d.typeInfo);
+    const t = this._typeFromSymbolType(d.typeInfo, true);
     const wgslName = this._safeWGSLIdent(d.identifier.lexeme, "lvar");
     if (d.symbol) {
       this._localVarNames.set(d.symbol, { wgslName, type: t });
@@ -1982,7 +2006,10 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     const ft = cond.children[0] as ASTNode.FullySpecifiedType;
     const id = cond.children[1] as BaseToken;
     const init = cond.children[3] as ASTNode.Initializer;
-    const t = this._typeFromSymbolType({ type: ft.type, typeLexeme: ft.typeSpecifier.lexeme });
+    const t = this._typeFromSymbolType(
+      { type: ft.type, typeLexeme: ft.typeSpecifier.lexeme, precision: ft.precision },
+      true
+    );
     const name = this._safeWGSLIdent(id.lexeme, "cond");
     this._hoistQueue.push(`  var ${name}: ${this._wgslType(t)} = ${this._emitInitializer(init, t)};`);
     return t.base === "bool" ? name : `(${name} != ${this._zeroLiteral(t)})`;
@@ -2235,7 +2262,12 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       const tok = n.children[0];
       if (tok instanceof BaseToken) {
         if (tok.type === ETokenType.FLOAT_CONSTANT) {
-          return { code: formatFloatLiteral(tok.lexeme), type: WT_FLOAT };
+          const code = formatFloatLiteral(tok.lexeme);
+          const num = Number(code);
+          if (!code.endsWith("f") && Number.isFinite(num) && Math.abs(num) <= 65504.0) {
+            return { code, type: WT_ABSTRACT_FLOAT };
+          }
+          return { code: code.endsWith("f") ? code : `${code}f`, type: WT_FLOAT };
         }
         if (tok.type === ETokenType.INT_CONSTANT) {
           if (tok.lexeme.endsWith("u") || tok.lexeme.endsWith("U")) {
@@ -2488,8 +2520,8 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         return { code: loose, type: this._typeFromSymbolType(sym.dataType) };
       }
       // 5. Global static/const or IO struct var
-      const t = this._typeFromSymbolType(sym.dataType);
       const isIO = !!this.context.getStructVarRole([sym]);
+      const t = this._typeFromSymbolType(sym.dataType, !isIO && !sym.isUniform);
       const wgslName = this._safeWGSLIdent(sym.ident, isIO ? "var" : sym.isGlobalVariable ? "gvar" : "lvar");
       return { code: wgslName, type: t };
     }
@@ -2642,7 +2674,10 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         if (vectorSize(obj.type) > 0 && isValidSwizzle(prop.lexeme)) {
           const fam = scalarFamily(obj.type) ?? "float";
           const swiz = normalizeSwizzle(prop.lexeme);
-          return { code: `${obj.code}.${swiz}`, type: makeVectorType(fam, swiz.length) };
+          return {
+            code: `${obj.code}.${swiz}`,
+            type: makeVectorType(fam, swiz.length, obj.type.half, obj.type.abstract)
+          };
         }
         return { code: `${obj.code}.${this._safeFieldName(prop.lexeme)}`, type: this._inferType(node) };
       }
@@ -2668,11 +2703,14 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       }
       let elemType: WGSLTypeDesc = WT_UNKNOWN;
       if (obj.type.arraySize !== undefined) {
-        elemType = { base: obj.type.base };
+        elemType = obj.type.half ? { base: obj.type.base, half: true } : { base: obj.type.base };
       } else {
         const m = matrixDims(obj.type);
-        if (m) elemType = makeVectorType("float", m.rows);
-        else if (vectorSize(obj.type) > 0) elemType = { base: scalarFamily(obj.type) ?? "float" };
+        if (m) elemType = makeVectorType("float", m.rows, obj.type.half, obj.type.abstract);
+        else if (vectorSize(obj.type) > 0) {
+          const fam = scalarFamily(obj.type) ?? "float";
+          elemType = makeVectorType(fam, 1, obj.type.half, obj.type.abstract);
+        }
       }
       return { code: `${obj.code}[${idx.code}]`, type: elemType };
     }
@@ -2700,7 +2738,25 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     return { code: `(${op}${inner.code})`, type: inner.type };
   }
 
-  private _emitBinaryOp(op: string, left: EmittedExpr, right: EmittedExpr, rightNode?: TreeNode): EmittedExpr {
+  private _unifyBinaryFloatOperands(left: EmittedExpr, right: EmittedExpr): [EmittedExpr, EmittedExpr] {
+    if (!isFloatFamilyBase(left.type.base) || !isFloatFamilyBase(right.type.base)) {
+      return [left, right];
+    }
+    const prec = unifyFloatPrecision([left.type, right.type]);
+    if (!prec.half && !prec.abstract) {
+      const l = left.type.half
+        ? { code: this._coerceExpr(left, withHalf(left.type, false)), type: withHalf(left.type, false) }
+        : left;
+      const r = right.type.half
+        ? { code: this._coerceExpr(right, withHalf(right.type, false)), type: withHalf(right.type, false) }
+        : right;
+      return [l, r];
+    }
+    return [left, right];
+  }
+
+  private _emitBinaryOp(op: string, rawLeft: EmittedExpr, rawRight: EmittedExpr, rightNode?: TreeNode): EmittedExpr {
+    const [left, right] = this._unifyBinaryFloatOperands(rawLeft, rawRight);
     if (op === "^^") {
       return { code: `((${left.code}) != (${right.code}))`, type: WT_BOOL };
     }
@@ -2719,14 +2775,17 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       }
       if (left.type.arraySize && /^\d+$/.test(left.type.arraySize)) {
         const count = Number(left.type.arraySize);
-        const elemType: WGSLTypeDesc = { base: left.type.base };
+        const elemType: WGSLTypeDesc = left.type.half ? { base: left.type.base, half: true } : { base: left.type.base };
+        const rightElemType: WGSLTypeDesc = right.type.half
+          ? { base: right.type.base, half: true }
+          : { base: right.type.base };
         const cmp = Array.from(
           { length: count },
           (_, i) =>
             this._emitBinaryOp(
               "==",
               { code: `(${left.code})[${i}]`, type: elemType },
-              { code: `(${right.code})[${i}]`, type: elemType }
+              { code: `(${right.code})[${i}]`, type: rightElemType }
             ).code
         ).join(" && ");
         return { code: op === "==" ? `(${cmp})` : `!(${cmp})`, type: WT_BOOL };
@@ -2760,7 +2819,8 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       return { code: `((${left.code}) ${op} (${this._coerceShiftRhs(right, left.type, rightNode)}))`, type: left.type };
     }
     if (op === "/" && matrixDims(left.type) && isScalarType(right.type)) {
-      return { code: `((${left.code}) * (1.0 / (${right.code})))`, type: left.type };
+      const resType = inferBinaryType(op, left.type, right.type);
+      return { code: `((${left.code}) * (1.0 / (${right.code})))`, type: resType };
     }
     const resType = inferBinaryType(op, left.type, right.type);
     return { code: `((${left.code}) ${op} (${right.code}))`, type: resType };
@@ -2770,14 +2830,19 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     const cond = this._emitNode(condNode);
     const thenType = this._inferType(thenNode);
     const elseType = this._inferType(elseNode);
-    const resType = thenType.base !== "unknown" ? thenType : elseType;
+    const baseRes = thenType.base !== "unknown" ? thenType : elseType;
     const canSelect =
-      (isScalarType(resType) || vectorSize(resType) > 0) &&
+      (isScalarType(baseRes) || vectorSize(baseRes) > 0) &&
       !this._hasSideEffects(thenNode) &&
       !this._hasSideEffects(elseNode);
     if (canSelect) {
       const tVal = this._emitNode(thenNode);
       const eVal = this._emitNode(elseNode);
+      const actualBase = tVal.type.base !== "unknown" ? tVal.type : eVal.type;
+      const prec = isFloatFamilyBase(actualBase.base) ? unifyFloatPrecision([tVal.type, eVal.type]) : {};
+      const resType: WGSLTypeDesc = isFloatFamilyBase(actualBase.base)
+        ? { base: actualBase.base, ...prec }
+        : actualBase;
       const tCode = this._coerceExpr(tVal, resType);
       const eCode = this._coerceExpr(eVal, resType);
       return { code: `select(${eCode}, ${tCode}, ${cond.code})`, type: resType };
@@ -2791,7 +2856,14 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     const eVal = this._emitNode(elseNode);
     const eHoists = this._hoistQueue;
     this._hoistQueue = saved;
-    const finalType = tVal.type.base !== "unknown" ? tVal.type : eVal.type;
+    const actualBase = tVal.type.base !== "unknown" ? tVal.type : eVal.type;
+    const prec = isFloatFamilyBase(actualBase.base) ? unifyFloatPrecision([tVal.type, eVal.type]) : {};
+    const finalType: WGSLTypeDesc =
+      isFloatFamilyBase(actualBase.base) && prec.half
+        ? { base: actualBase.base, arraySize: actualBase.arraySize, half: true }
+        : actualBase.arraySize !== undefined
+          ? { base: actualBase.base, arraySize: actualBase.arraySize }
+          : { base: actualBase.base };
     this._hoistQueue.push(
       `  var ${tmp}: ${this._wgslType(finalType)};\n` +
         `  if (${cond.code}) {\n${[...tHoists, `    ${tmp} = ${this._coerceExpr(tVal, finalType)};`].join("\n")}\n  } else {\n${[...eHoists, `    ${tmp} = ${this._coerceExpr(eVal, finalType)};`].join("\n")}\n  }`
@@ -2816,7 +2888,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       if (vectorSize(objType) > 0) {
         const swiz = normalizeSwizzle(lhsNode.children[2].lexeme);
         const fam = scalarFamily(objType) ?? "float";
-        const swizType = makeVectorType(fam, swiz.length);
+        const swizType = makeVectorType(fam, swiz.length, objType.half);
         const base = this._emitLValue(lhsNode.children[0] as TreeNode);
         const rhs = this._emitNode(rhsNode);
         let valCode: string;
@@ -2824,7 +2896,8 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
           valCode = this._broadcastToMatch(rhs, swizType);
         } else {
           const binOp = op.slice(0, -1);
-          valCode = this._emitBinaryOp(binOp, { code: `${base}.${swiz}`, type: swizType }, rhs, rhsNode).code;
+          const binRes = this._emitBinaryOp(binOp, { code: `${base}.${swiz}`, type: swizType }, rhs, rhsNode);
+          valCode = this._coerceExpr(binRes, swizType);
         }
         const tmp = this._freshTemp("gs_swz");
         const lines = [`  let ${tmp}: ${this._wgslType(swizType)} = ${valCode};`];
@@ -2849,7 +2922,14 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       return `  ${lhs} ${op} ${this._broadcastToMatch(rhs, lhsType)};`;
     }
     if (op === "/=" && matrixDims(lhsType) && isScalarType(rhs.type)) {
-      return `  ${lhs} = (${lhs}) * (1.0 / (${rhs.code}));`;
+      const scalarTarget: WGSLTypeDesc = lhsType.half ? { base: "float", half: true } : WT_FLOAT;
+      return `  ${lhs} = (${lhs}) * (1.0 / (${this._coerceExpr(rhs, scalarTarget)}));`;
+    }
+    if ((vectorSize(lhsType) > 0 || matrixDims(lhsType)) && isScalarType(rhs.type)) {
+      const fam = scalarFamily(lhsType) ?? "float";
+      const scalarTarget: WGSLTypeDesc =
+        lhsType.half && fam === "float" ? { base: "float", half: true } : { base: fam };
+      return `  ${lhs} ${op} ${this._coerceExpr(rhs, scalarTarget)};`;
     }
     return `  ${lhs} ${op} ${this._coerceExpr(rhs, lhsType)};`;
   }
@@ -2985,6 +3065,9 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       const wScalar = glslBaseToWGSL(target);
       if (!args.length) return { code: `${wScalar}(0)`, type: targetType };
       const a0 = args[0];
+      if (target === "float" && a0.type.abstract && isScalarType(a0.type)) {
+        return { code: a0.code, type: WT_ABSTRACT_FLOAT };
+      }
       if (vectorSize(a0.type) > 0) return { code: `${wScalar}((${a0.code}).x)`, type: targetType };
       if (matrixDims(a0.type)) return { code: `${wScalar}((${a0.code})[0][0])`, type: targetType };
       return { code: `${wScalar}(${a0.code})`, type: targetType };
@@ -2992,29 +3075,36 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
 
     const targetVecN = vectorSize(targetType);
     if (targetVecN > 0) {
-      const wVec = glslBaseToWGSL(target);
       const targetFam = scalarFamily(targetType)!;
-      const wScalar = glslBaseToWGSL(targetFam);
-      if (!args.length) return { code: `${wVec}()`, type: targetType };
+      const allFloatArgs =
+        targetFam === "float" && args.length > 0 && args.every((a) => isFloatFamilyBase(a.type.base));
+      const prec = allFloatArgs ? unifyFloatPrecision(args.map((a) => a.type)) : {};
+      const resType: WGSLTypeDesc = targetFam === "float" ? { base: target, ...prec } : targetType;
+      const isAbstractVec = targetFam === "float" && !!prec.abstract;
+      const wVec = isAbstractVec ? `vec${targetVecN}` : glslBaseToWGSL(target, undefined, !!prec.half);
+      const wScalar = targetFam === "float" && prec.half ? "gs_f16" : glslBaseToWGSL(targetFam);
+      if (!args.length) return { code: `${glslBaseToWGSL(target)}()`, type: targetType };
       if (args.length === 1) {
         const a0 = args[0];
         const srcN = vectorSize(a0.type);
         if (srcN > targetVecN) {
-          return { code: `${wVec}((${a0.code}).${"xyzw".slice(0, targetVecN)})`, type: targetType };
+          return { code: `${wVec}((${a0.code}).${"xyzw".slice(0, targetVecN)})`, type: resType };
         }
         if (srcN === targetVecN) {
-          return scalarFamily(a0.type) === targetFam
-            ? { code: a0.code, type: targetType }
-            : { code: `${wVec}(${a0.code})`, type: targetType };
+          if (scalarFamily(a0.type) === targetFam && !!a0.type.half === !!resType.half) {
+            return { code: a0.code, type: resType };
+          }
+          return { code: `${wVec}(${a0.code})`, type: resType };
         }
         if (isScalarType(a0.type)) {
-          return {
-            code: `${wVec}(${scalarFamily(a0.type) === targetFam ? a0.code : `${wScalar}(${a0.code})`})`,
-            type: targetType
-          };
+          if (scalarFamily(a0.type) === targetFam) {
+            const inner = !resType.half && !resType.abstract && a0.type.half ? `f32(${a0.code})` : a0.code;
+            return { code: `${wVec}(${inner})`, type: resType };
+          }
+          return { code: `${wVec}(${wScalar}(${a0.code}))`, type: resType };
         }
         if (a0.type.base === "unknown") {
-          return { code: `${wVec}(${a0.code})`, type: targetType };
+          return { code: `${wVec}(${a0.code})`, type: resType };
         }
       }
       const converted = args.map((a) => {
@@ -3023,35 +3113,46 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
           const an = vectorSize(a.type);
           return an > 0 ? `vec${an}<${wScalar}>(${a.code})` : `${wScalar}(${a.code})`;
         }
+        if (targetFam === "float" && !resType.half && !resType.abstract && a.type.half) {
+          const an = vectorSize(a.type);
+          return an > 0 ? `vec${an}<f32>(${a.code})` : `f32(${a.code})`;
+        }
         return a.code;
       });
-      return { code: `${wVec}(${converted.join(", ")})`, type: targetType };
+      return { code: `${wVec}(${converted.join(", ")})`, type: resType };
     }
 
     const dims = matrixDims(targetType)!;
-    const wMat = glslBaseToWGSL(target);
-    if (!args.length) return { code: `${wMat}()`, type: targetType };
+    const allFloatArgs = args.length > 0 && args.every((a) => isFloatFamilyBase(a.type.base));
+    const prec = allFloatArgs ? unifyFloatPrecision(args.map((a) => a.type)) : {};
+    const resType: WGSLTypeDesc = { base: target, ...prec };
+    const wMatF32 = glslBaseToWGSL(target);
+    if (!args.length) return { code: `${wMatF32}()`, type: targetType };
     if (args.length === 1) {
       const a0 = args[0];
       const srcMat = matrixDims(a0.type);
       if (srcMat) {
-        if (srcMat.cols === dims.cols && srcMat.rows === dims.rows) return { code: a0.code, type: targetType };
+        if (srcMat.cols === dims.cols && srcMat.rows === dims.rows) return { code: a0.code, type: a0.type };
+        const coercedMat = a0.type.half ? this._coerceExpr(a0, withHalf(a0.type, false)) : a0.code;
         return {
-          code: `${this._ensureMatFromMatHelper(dims.cols, dims.rows, srcMat.cols, srcMat.rows)}(${a0.code})`,
+          code: `${this._ensureMatFromMatHelper(dims.cols, dims.rows, srcMat.cols, srcMat.rows)}(${coercedMat})`,
           type: targetType
         };
       }
       const trimmed = a0.code.trim();
       if (/^(?:0(?:\.0+)?f?|f32\(0(?:\.0+)?f?\))$/.test(trimmed)) {
-        return { code: `${wMat}()`, type: targetType };
+        return { code: `${wMatF32}()`, type: targetType };
       }
       if (/^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?f?$/.test(trimmed)) {
         const sLit = trimmed.endsWith("f") || trimmed.includes(".") || /[eE]/.test(trimmed) ? trimmed : `${trimmed}.0`;
+        const isAbsLit = a0.type.abstract && !sLit.endsWith("f");
         const colExprs = Array.from({ length: dims.cols }, (_, c) => {
           const elems = Array.from({ length: dims.rows }, (_, r) => (c === r ? sLit : "0.0")).join(", ");
-          return `vec${dims.rows}<f32>(${elems})`;
+          return isAbsLit ? `vec${dims.rows}(${elems})` : `vec${dims.rows}<f32>(${elems})`;
         }).join(", ");
-        return { code: `${wMat}(${colExprs})`, type: targetType };
+        return isAbsLit
+          ? { code: `mat${dims.cols}x${dims.rows}(${colExprs})`, type: { base: target, abstract: true } }
+          : { code: `${wMatF32}(${colExprs})`, type: targetType };
       }
       return { code: `${this._ensureMatDiagHelper(dims.cols, dims.rows)}(f32(${a0.code}))`, type: targetType };
     }
@@ -3059,7 +3160,20 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     const allColVecs = args.length === dims.cols && args.every((a) => vectorSize(a.type) === dims.rows);
     const allScalars = args.length === dims.cols * dims.rows && args.every((a) => isScalarType(a.type));
     if (allColVecs || allScalars) {
-      return { code: `${wMat}(${args.map((a) => a.code).join(", ")})`, type: targetType };
+      if (prec.abstract) {
+        return { code: `mat${dims.cols}x${dims.rows}(${args.map((a) => a.code).join(", ")})`, type: resType };
+      }
+      const wMat = glslBaseToWGSL(target, undefined, !!prec.half);
+      const coercedArgs = args.map((a) => {
+        if (!prec.half && a.type.half) return this._coerceExpr(a, withHalf(a.type, false));
+        if (scalarFamily(a.type) !== "float") {
+          const n = vectorSize(a.type);
+          const wS = prec.half ? "gs_f16" : "f32";
+          return n > 0 ? `vec${n}<${wS}>(${a.code})` : `${wS}(${a.code})`;
+        }
+        return a.code;
+      });
+      return { code: `${wMat}(${coercedArgs.join(", ")})`, type: prec.half ? resType : targetType };
     }
     const lanes: string[] = [];
     for (const a of args) {
@@ -3072,7 +3186,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         lanes.push(`f32(${a.code})`);
       }
     }
-    return { code: `${wMat}(${lanes.slice(0, dims.cols * dims.rows).join(", ")})`, type: targetType };
+    return { code: `${wMatF32}(${lanes.slice(0, dims.cols * dims.rows).join(", ")})`, type: targetType };
   }
 
   private _emitUserFunctionCall(
@@ -3088,12 +3202,13 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       sig =
         overloads.find(
           (o) =>
-            o.params.length === argNodes.length && o.params.every((p, i) => typeKey(p.type) === typeKey(argTypes[i]))
+            o.params.length === argNodes.length &&
+            o.params.every((p, i) => baseTypeKey(p.type) === baseTypeKey(argTypes[i]))
         ) ??
         overloads.find(
           (o) =>
             o.params.length === argNodes.length &&
-            o.params.every((p, i) => argTypes[i].base === "unknown" || typeKey(p.type) === typeKey(argTypes[i]))
+            o.params.every((p, i) => argTypes[i].base === "unknown" || baseTypeKey(p.type) === baseTypeKey(argTypes[i]))
         );
     }
     if (!sig && node?.fnSymbol instanceof FnSymbol) {
@@ -3184,22 +3299,33 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         argNode.children[2].lexeme.length >= 2 &&
         vectorSize(this._inferType(argNode.children[0] as TreeNode)) > 0
       ) {
-        const base = this._emitLValue(argNode.children[0] as TreeNode);
+        const baseNode = argNode.children[0] as TreeNode;
+        const baseType = this._inferType(baseNode);
+        const base = this._emitLValue(baseNode);
         const swiz = normalizeSwizzle(argNode.children[2].lexeme);
+        const swizType = makeVectorType(scalarFamily(baseType) ?? "float", swiz.length, baseType.half);
+        const elemType = makeVectorType(scalarFamily(baseType) ?? "float", 1, baseType.half);
+        const tmpElemType = makeVectorType(scalarFamily(p.type) ?? "float", 1, p.type.half);
         this._hoistQueue.push(
-          p.direction === "inout" ? `  var ${tmp}: ${wType} = ${base}.${swiz};` : `  var ${tmp}: ${wType};`
+          p.direction === "inout"
+            ? `  var ${tmp}: ${wType} = ${this._coerceExpr({ code: `${base}.${swiz}`, type: swizType }, p.type)};`
+            : `  var ${tmp}: ${wType};`
         );
         callArgSegs.push({ text: `&${tmp}` });
         for (let k = 0; k < swiz.length; k++) {
-          writebacks.push(`  ${base}.${swiz[k]} = ${tmp}.${"xyzw"[k]};`);
+          const lane = `${tmp}.${"xyzw"[k]}`;
+          writebacks.push(`  ${base}.${swiz[k]} = ${this._coerceExpr({ code: lane, type: tmpElemType }, elemType)};`);
         }
       } else {
         const target = this._emitLValue(argNode);
+        const targetType = this._inferType(argNode);
         this._hoistQueue.push(
-          p.direction === "inout" ? `  var ${tmp}: ${wType} = ${target};` : `  var ${tmp}: ${wType};`
+          p.direction === "inout"
+            ? `  var ${tmp}: ${wType} = ${this._coerceExpr({ code: target, type: targetType }, p.type)};`
+            : `  var ${tmp}: ${wType};`
         );
         callArgSegs.push({ text: `&${tmp}` });
-        writebacks.push(`  ${target} = ${tmp};`);
+        writebacks.push(`  ${target} = ${this._coerceExpr({ code: tmp, type: p.type }, targetType)};`);
       }
     }
 
@@ -3215,8 +3341,21 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     return { code: retTmp, type: sig.returnType };
   }
 
+  private _toF32(expr: EmittedExpr): EmittedExpr {
+    if (!expr.type.half) return expr;
+    const f32Type = withHalf(expr.type, false);
+    return { code: this._coerceExpr(expr, f32Type), type: f32Type };
+  }
+
+  private _unifyFloatArgs(args: EmittedExpr[]): EmittedExpr[] {
+    const prec = unifyFloatPrecision(args.map((a) => a.type));
+    if (prec.half || prec.abstract) return args;
+    return args.map((a) => (a.type.half ? this._toF32(a) : a));
+  }
+
   private _emitStandardBuiltin(name: string, argNodes: TreeNode[]): EmittedExpr {
-    const args = argNodes.map((a) => this._emitNode(a));
+    const rawArgs = argNodes.map((a) => this._emitNode(a));
+    const args = this._unifyFloatArgs(rawArgs);
     const retType = inferBuiltinReturnType(
       name,
       args.map((a) => a.type)
@@ -3229,13 +3368,19 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         return args.length === 2
           ? { code: `atan2(${args[0].code}, ${args[1].code})`, type: retType }
           : { code: `atan(${args[0].code})`, type: retType };
-      case "dFdx":
-        return { code: `dpdx(${args[0].code})`, type: retType };
-      case "dFdy":
+      case "dFdx": {
+        const a0 = this._toF32(rawArgs[0]);
+        return { code: `dpdx(${a0.code})`, type: a0.type };
+      }
+      case "dFdy": {
         // WebGPU framebuffer Y points downward vs GLSL upward — negate dFdy to preserve GLSL derivative orientation
-        return { code: `(-dpdy(${args[0].code}))`, type: retType };
-      case "fwidth":
-        return { code: `fwidth(${args[0].code})`, type: retType };
+        const a0 = this._toF32(rawArgs[0]);
+        return { code: `(-dpdy(${a0.code}))`, type: a0.type };
+      }
+      case "fwidth": {
+        const a0 = this._toF32(rawArgs[0]);
+        return { code: `fwidth(${a0.code})`, type: a0.type };
+      }
       case "roundEven":
         return { code: `round(${args[0].code})`, type: retType };
       case "faceforward":
@@ -3243,52 +3388,82 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       case "mod": {
         const x = args[0];
         const yArg = args[1];
-        const modType = x.type.base !== "unknown" ? x.type : yArg.type.base !== "unknown" ? yArg.type : WT_FLOAT;
+        const baseMod = x.type.base !== "unknown" ? x.type : yArg.type.base !== "unknown" ? yArg.type : WT_FLOAT;
+        const modType = withHalf(baseMod, !!unifyFloatPrecision([x.type, yArg.type]).half);
         const xCode =
           vectorSize(modType) > 0 && x.type.base === "unknown"
-            ? `${glslBaseToWGSL(modType.base)}(${x.code})`
+            ? `${glslBaseToWGSL(modType.base, undefined, !!modType.half)}(${x.code})`
             : this._broadcastToMatch(x, modType);
         const yCode =
           vectorSize(modType) > 0 && yArg.type.base === "unknown"
-            ? `${glslBaseToWGSL(modType.base)}(${yArg.code})`
+            ? `${glslBaseToWGSL(modType.base, undefined, !!modType.half)}(${yArg.code})`
             : this._broadcastToMatch(yArg, modType);
         return { code: `${this._ensureModHelper(modType)}(${xCode}, ${yCode})`, type: modType };
       }
       case "min":
       case "max": {
-        const target = vectorSize(args[0].type) >= vectorSize(args[1].type) ? args[0].type : args[1].type;
+        const shapeTarget = vectorSize(args[0].type) >= vectorSize(args[1].type) ? args[0].type : args[1].type;
+        const prec = isFloatFamilyBase(shapeTarget.base) ? unifyFloatPrecision([args[0].type, args[1].type]) : {};
+        const target: WGSLTypeDesc = isFloatFamilyBase(shapeTarget.base)
+          ? { base: shapeTarget.base, ...prec }
+          : shapeTarget;
         return {
           code: `${name}(${this._broadcastToMatch(args[0], target)}, ${this._broadcastToMatch(args[1], target)})`,
           type: target
         };
       }
       case "clamp": {
-        const target = args[0].type;
+        const prec = isFloatFamilyBase(args[0].type.base) ? unifyFloatPrecision(args.map((a) => a.type)) : {};
+        const target: WGSLTypeDesc = isFloatFamilyBase(args[0].type.base)
+          ? { base: args[0].type.base, ...prec }
+          : args[0].type;
         return {
-          code: `clamp(${args[0].code}, ${this._broadcastToMatch(args[1], target)}, ${this._broadcastToMatch(args[2], target)})`,
+          code: `clamp(${this._coerceExpr(args[0], target)}, ${this._broadcastToMatch(args[1], target)}, ${this._broadcastToMatch(args[2], target)})`,
           type: target
         };
       }
       case "step": {
-        const target = args[1].type;
-        return { code: `step(${this._broadcastToMatch(args[0], target)}, ${args[1].code})`, type: target };
+        const prec = unifyFloatPrecision([args[0].type, args[1].type]);
+        const target: WGSLTypeDesc = { base: args[1].type.base, ...prec };
+        return {
+          code: `step(${this._broadcastToMatch(args[0], target)}, ${this._coerceExpr(args[1], target)})`,
+          type: target
+        };
       }
       case "smoothstep": {
-        const target = args[2].type;
+        const prec = unifyFloatPrecision(args.map((a) => a.type));
+        const target: WGSLTypeDesc = { base: args[2].type.base, ...prec };
         return {
-          code: `smoothstep(${this._broadcastToMatch(args[0], target)}, ${this._broadcastToMatch(args[1], target)}, ${args[2].code})`,
+          code: `smoothstep(${this._broadcastToMatch(args[0], target)}, ${this._broadcastToMatch(args[1], target)}, ${this._coerceExpr(args[2], target)})`,
           type: target
         };
       }
       case "pow": {
-        const target = args[0].type;
-        return { code: `pow(${args[0].code}, ${this._broadcastToMatch(args[1], target)})`, type: target };
+        const prec = unifyFloatPrecision([args[0].type, args[1].type]);
+        const target: WGSLTypeDesc = { base: args[0].type.base, ...prec };
+        return {
+          code: `pow(${this._coerceExpr(args[0], target)}, ${this._broadcastToMatch(args[1], target)})`,
+          type: target
+        };
       }
-      case "mix":
-        if (scalarFamily(args[2].type) === "bool") {
-          return { code: `select(${args[0].code}, ${args[1].code}, ${args[2].code})`, type: args[0].type };
+      case "mix": {
+        if (scalarFamily(rawArgs[2].type) === "bool") {
+          const [x, y] = this._unifyFloatArgs([rawArgs[0], rawArgs[1]]);
+          const prec = isFloatFamilyBase(x.type.base) ? unifyFloatPrecision([x.type, y.type]) : {};
+          const target: WGSLTypeDesc = isFloatFamilyBase(x.type.base) ? { base: x.type.base, ...prec } : x.type;
+          return {
+            code: `select(${this._coerceExpr(x, target)}, ${this._coerceExpr(y, target)}, ${rawArgs[2].code})`,
+            type: target
+          };
         }
-        return { code: `mix(${args[0].code}, ${args[1].code}, ${args[2].code})`, type: args[0].type };
+        const prec = unifyFloatPrecision(args.map((a) => a.type));
+        const target: WGSLTypeDesc = { base: args[0].type.base, ...prec };
+        const aTarget: WGSLTypeDesc = isScalarType(args[2].type) ? { base: "float", ...prec } : target;
+        return {
+          code: `mix(${this._coerceExpr(args[0], target)}, ${this._coerceExpr(args[1], target)}, ${this._coerceExpr(args[2], aTarget)})`,
+          type: target
+        };
+      }
       case "lessThan":
         return { code: `((${args[0].code}) < (${args[1].code}))`, type: retType };
       case "lessThanEqual":
@@ -3306,44 +3481,52 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       case "isnan":
         return { code: `((${args[0].code}) != (${args[0].code}))`, type: retType };
       case "isinf": {
-        const a0 = args[0];
+        const a0 = this._toF32(rawArgs[0]);
         const infBound =
           vectorSize(a0.type) > 0 ? `vec${vectorSize(a0.type)}<f32>(0x1.fffffep+127f)` : `0x1.fffffep+127f`;
         return { code: `(abs(${a0.code}) > ${infBound})`, type: retType };
       }
       case "floatBitsToUint":
-      case "floatBitsToInt":
+      case "floatBitsToInt": {
+        const a0 = this._toF32(rawArgs[0]);
+        return { code: `bitcast<${glslBaseToWGSL(retType.base)}>(${a0.code})`, type: retType };
+      }
       case "uintBitsToFloat":
       case "intBitsToFloat":
-        return { code: `bitcast<${glslBaseToWGSL(retType.base)}>(${args[0].code})`, type: retType };
+        return { code: `bitcast<${glslBaseToWGSL(retType.base)}>(${rawArgs[0].code})`, type: retType };
       case "packSnorm2x16":
-        return { code: `pack2x16snorm(${args[0].code})`, type: WT_UINT };
+        return { code: `pack2x16snorm(${this._toF32(rawArgs[0]).code})`, type: WT_UINT };
       case "unpackSnorm2x16":
-        return { code: `unpack2x16snorm(${args[0].code})`, type: WT_VEC2 };
+        return { code: `unpack2x16snorm(${rawArgs[0].code})`, type: WT_VEC2 };
       case "packUnorm2x16":
-        return { code: `pack2x16unorm(${args[0].code})`, type: WT_UINT };
+        return { code: `pack2x16unorm(${this._toF32(rawArgs[0]).code})`, type: WT_UINT };
       case "unpackUnorm2x16":
-        return { code: `unpack2x16unorm(${args[0].code})`, type: WT_VEC2 };
+        return { code: `unpack2x16unorm(${rawArgs[0].code})`, type: WT_VEC2 };
       case "packHalf2x16":
-        return { code: `pack2x16float(${args[0].code})`, type: WT_UINT };
+        return { code: `pack2x16float(${this._toF32(rawArgs[0]).code})`, type: WT_UINT };
       case "unpackHalf2x16":
-        return { code: `unpack2x16float(${args[0].code})`, type: WT_VEC2 };
+        return { code: `unpack2x16float(${rawArgs[0].code})`, type: WT_VEC2 };
       case "inverse": {
-        const n = (matrixDims(args[0].type)?.cols ?? 4) as 2 | 3 | 4;
-        return { code: `${this._ensureInverseHelper(n)}(${args[0].code})`, type: args[0].type };
+        const a0 = this._toF32(rawArgs[0]);
+        const n = (matrixDims(a0.type)?.cols ?? 4) as 2 | 3 | 4;
+        return { code: `${this._ensureInverseHelper(n)}(${a0.code})`, type: a0.type };
       }
       case "matrixCompMult": {
-        const dims = matrixDims(args[0].type)!;
+        const a0 = this._toF32(rawArgs[0]);
+        const a1 = this._toF32(rawArgs[1]);
+        const dims = matrixDims(a0.type)!;
         return {
-          code: `${this._ensureMatrixCompMultHelper(dims.cols, dims.rows)}(${args[0].code}, ${args[1].code})`,
-          type: args[0].type
+          code: `${this._ensureMatrixCompMultHelper(dims.cols, dims.rows)}(${a0.code}, ${a1.code})`,
+          type: a0.type
         };
       }
       case "outerProduct": {
-        const r = vectorSize(args[0].type);
-        const c = vectorSize(args[1].type);
+        const a0 = this._toF32(rawArgs[0]);
+        const a1 = this._toF32(rawArgs[1]);
+        const r = vectorSize(a0.type);
+        const c = vectorSize(a1.type);
         return {
-          code: `${this._ensureOuterProductHelper(r, c)}(${args[0].code}, ${args[1].code})`,
+          code: `${this._ensureOuterProductHelper(r, c)}(${a0.code}, ${a1.code})`,
           type: makeMatrixType(c, r)
         };
       }
@@ -3371,7 +3554,7 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         : isUint
           ? { base: "uvec4" }
           : WT_VEC4;
-    const rest = argNodes.slice(1).map((a) => this._emitNode(a));
+    const rest = argNodes.slice(1).map((a) => this._toF32(this._emitNode(a)));
 
     if (fn === "textureSize") {
       const lod = rest[0] ? `, ${rest[0].code}` : "";
@@ -3519,7 +3702,8 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     const coord = this._emitNode(argNodes[1]);
     if (callee === "imageStore") {
       const val = this._emitNode(argNodes[2]);
-      return { code: `textureStore(${img.code}, ${coord.code}, ${val.code})`, type: WT_VOID };
+      const expected = img.type.base === "iimage2D" ? WT_IVEC4 : img.type.base === "uimage2D" ? WT_UVEC4 : WT_VEC4;
+      return { code: `textureStore(${img.code}, ${coord.code}, ${this._coerceExpr(val, expected)})`, type: WT_VOID };
     }
     const retType: WGSLTypeDesc =
       img.type.base === "iimage2D" ? { base: "ivec4" } : img.type.base === "uimage2D" ? { base: "uvec4" } : WT_VEC4;
@@ -3596,7 +3780,9 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       };
       collect(init.children[1]);
       if (targetType.arraySize !== undefined) {
-        const elemType: WGSLTypeDesc = { base: targetType.base };
+        const elemType: WGSLTypeDesc = targetType.half
+          ? { base: targetType.base, half: true }
+          : { base: targetType.base };
         return `${this._wgslType(targetType)}(${elems.map((e) => this._emitInitializer(e, elemType)).join(", ")})`;
       }
       const sAst = this._structDeclMap.get(targetType.base);
@@ -3610,13 +3796,32 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
       }
       const m = matrixDims(targetType);
       if (m) {
-        const colType = makeVectorType("float", m.rows);
+        const colType = makeVectorType("float", m.rows, targetType.half);
         return `${this._wgslType(targetType)}(${elems.map((e) => this._emitInitializer(e, colType)).join(", ")})`;
       }
       const vn = vectorSize(targetType);
       if (vn > 0) {
-        const elemType: WGSLTypeDesc = { base: scalarFamily(targetType) ?? "float" };
+        const elemType = makeVectorType(scalarFamily(targetType) ?? "float", 1, targetType.half);
         return `${this._wgslType(targetType)}(${elems.map((e) => this._emitInitializer(e, elemType)).join(", ")})`;
+      }
+    }
+    // GLSL array constructor initializer for half-precision arrays: `const mediump float a[6] = float[6](...);`
+    if (targetType.arraySize !== undefined && targetType.half) {
+      const unwrapped = this._unwrapSingle(init.children[0] as TreeNode);
+      if (unwrapped instanceof ASTNode.FunctionCallGeneric) {
+        const fnIdent = unwrapped.children[0] as ASTNode.FunctionIdentifier;
+        const typeSpec = fnIdent.children[0] as ASTNode.TypeSpecifier;
+        if (typeSpec.arraySpecifier) {
+          const argNodes: TreeNode[] = [];
+          if (unwrapped.children.length === 4 && unwrapped.children[2] instanceof ASTNode.FunctionCallParameterList) {
+            for (const p of unwrapped.children[2].paramNodes) {
+              if (p instanceof TreeNode) argNodes.push(p);
+            }
+          }
+          const elemType: WGSLTypeDesc = { base: targetType.base, half: true };
+          const args = argNodes.map((a) => this._coerceExpr(this._emitNode(a), elemType));
+          return `${this._wgslType(targetType)}(${args.join(", ")})`;
+        }
       }
     }
     const res = this._emitNode(init.children[0] as TreeNode);
@@ -3627,16 +3832,36 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
     const tn = vectorSize(target);
     if (tn > 0 && isScalarType(expr.type)) {
       const fam = scalarFamily(target) ?? "float";
-      return `vec${tn}<${glslBaseToWGSL(fam)}>(${expr.code})`;
+      const scalarTarget: WGSLTypeDesc = fam === "float" && target.half ? { base: "float", half: true } : { base: fam };
+      const inner = this._coerceExpr(expr, scalarTarget);
+      return `${glslBaseToWGSL(target.base, undefined, !!target.half)}(${inner})`;
     }
-    return expr.code;
+    return this._coerceExpr(expr, target);
   }
 
   private _coerceExpr(expr: EmittedExpr, expected?: WGSLTypeDesc): string {
     if (!expected || expected.base === "unknown" || expected.base === "void") return expr.code;
     if (typeKey(expr.type) === typeKey(expected)) return expr.code;
-    if (isScalarType(expected) && isScalarType(expr.type) && expr.type.base !== expected.base) {
-      return `${glslBaseToWGSL(expected.base)}(${expr.code})`;
+    if (expr.type.abstract && isFloatFamilyBase(expected.base)) {
+      const sameShape =
+        (isScalarType(expected) && isScalarType(expr.type)) ||
+        (vectorSize(expected) > 0 && vectorSize(expected) === vectorSize(expr.type)) ||
+        (!!matrixDims(expected) &&
+          matrixDims(expected)!.cols === matrixDims(expr.type)?.cols &&
+          matrixDims(expected)!.rows === matrixDims(expr.type)?.rows);
+      if (sameShape) return expr.code;
+    }
+    if (isScalarType(expected) && isScalarType(expr.type)) {
+      return `${glslBaseToWGSL(expected.base, undefined, !!expected.half)}(${expr.code})`;
+    }
+    const en = vectorSize(expected);
+    if (en > 0 && vectorSize(expr.type) === en) {
+      return `${glslBaseToWGSL(expected.base, undefined, !!expected.half)}(${expr.code})`;
+    }
+    const em = matrixDims(expected);
+    const sm = matrixDims(expr.type);
+    if (em && sm && em.cols === sm.cols && em.rows === sm.rows) {
+      return `${glslBaseToWGSL(expected.base, undefined, !!expected.half)}(${expr.code})`;
     }
     return expr.code;
   }
@@ -3675,7 +3900,17 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
         if (subst) return this._inferType(subst);
       }
       const sym = n.resolvedValueSymbols()[0];
-      if (sym instanceof VarSymbol) return this._typeFromSymbolType(sym.dataType);
+      if (sym instanceof VarSymbol) {
+        const local = this._localVarNames.get(sym);
+        if (local) return local.type;
+        const allowHalf =
+          !this._uboMemberToBlock.has(sym) &&
+          !this._ssboMemberToBlock.has(sym) &&
+          !this._sharedVarBySym.has(sym) &&
+          !sym.isUniform &&
+          !this.context.getStructVarRole([sym]);
+        return this._typeFromSymbolType(sym.dataType, allowHalf);
+      }
       if (child instanceof BaseToken) {
         const ssboByName = this._ssboMemberByName.get(child.lexeme);
         if (ssboByName) return ssboByName.type;
@@ -3722,15 +3957,15 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
           if (found) return this._typeFromSymbolType(found.typeInfo);
         }
         if (vectorSize(ot) > 0 && isValidSwizzle(n.children[2].lexeme)) {
-          return makeVectorType(scalarFamily(ot) ?? "float", n.children[2].lexeme.length);
+          return makeVectorType(scalarFamily(ot) ?? "float", n.children[2].lexeme.length, ot.half, ot.abstract);
         }
       }
       if (n.children.length === 4) {
         const ot = this._inferType(n.children[0] as TreeNode);
-        if (ot.arraySize !== undefined) return { base: ot.base };
+        if (ot.arraySize !== undefined) return ot.half ? { base: ot.base, half: true } : { base: ot.base };
         const m = matrixDims(ot);
-        if (m) return makeVectorType("float", m.rows);
-        if (vectorSize(ot) > 0) return { base: scalarFamily(ot) ?? "float" };
+        if (m) return makeVectorType("float", m.rows, ot.half, ot.abstract);
+        if (vectorSize(ot) > 0) return makeVectorType(scalarFamily(ot) ?? "float", 1, ot.half, ot.abstract);
       }
     }
     if (n instanceof ASTNode.FunctionCallGeneric) {
@@ -3964,8 +4199,8 @@ export class WGSLVisitor extends CodeGenVisitor implements ShaderBackend, IPoolE
 
   private _ensureModHelper(type: WGSLTypeDesc): string {
     const safeType = type.base === "unknown" ? WT_FLOAT : type;
-    const wType = glslBaseToWGSL(safeType.base);
-    const key = `gs_mod_${safeType.base}`;
+    const wType = glslBaseToWGSL(safeType.base, undefined, !!safeType.half);
+    const key = `gs_mod_${typeKey(safeType)}`;
     if (!this._helpers.has(key)) {
       this._helpers.set(key, `fn ${key}(x: ${wType}, y: ${wType}) -> ${wType} {\n  return x - y * floor(x / y);\n}`);
     }

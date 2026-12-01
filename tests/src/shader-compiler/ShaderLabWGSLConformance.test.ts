@@ -1,7 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { createWebGPUShaderCompilerSync } from "@galacean/engine-shader-compiler/webgpu";
+import { compileWebGPUShaderPass, createWebGPUShaderCompilerSync } from "@galacean/engine-shader-compiler/webgpu";
 import { type IWebGPUShaderProgram } from "@galacean/engine-design";
+import {
+  BlinnPhongSource,
+  BloomSource,
+  FinalAntiAliasingSource,
+  FinalSRGBSource,
+  PBRSource,
+  ScalableAmbientOcclusionSource,
+  UberSource,
+  VolumetricLightSource
+} from "@galacean/engine-shader/webgpu";
 import { ShaderLanguage, ShaderMacroProcessor } from "@galacean/engine-webgpu";
 
 /**
@@ -1136,6 +1146,202 @@ describe.skipIf(!navigator.gpu)("ShaderLab dev/2.0 WGSL conformance", () => {
       expect(Math.abs(gpuPx[1] - 120)).toBeLessThanOrEqual(1);
       expect(Math.abs(gpuPx[2] - 100)).toBeLessThanOrEqual(1);
       expect(gpuPx[3]).toBe(255);
+    });
+  });
+
+  describe("shader-f16 precision lowering", () => {
+    const webgpuCompiler = createWebGPUShaderCompilerSync();
+
+    async function validateOnDevice(targetDevice: GPUDevice, program: IWebGPUShaderProgram, label: string) {
+      for (const [stage, code] of [
+        ["vertex", program.vertex],
+        ["fragment", program.fragment]
+      ] as const) {
+        const mod = targetDevice.createShaderModule({ label: `${label}-${stage}`, code });
+        const info = await mod.getCompilationInfo();
+        const errors = info.messages.filter((m) => m.type === "error");
+        if (errors.length > 0) {
+          const formatted = errors.map((e) => `L${e.lineNum}:${e.linePos} ${e.message}`).join("\n");
+          throw new Error(`WGSL ${label} ${stage} compilation failed:\n${formatted}\n---\n${code}`);
+        }
+      }
+    }
+
+    it("compiles and executes mediump/lowp constructs cleanly with enableF16=true and enableF16=false", async () => {
+      const source = `
+        ${fullscreenVert}
+        const mediump mat3 M_HALF = mat3(
+          vec3(0.5, 0.0, 0.0),
+          vec3(0.0, 0.5, 0.0),
+          vec3(0.0, 0.0, 0.5)
+        );
+        mediump vec3 helperHalf(mediump vec3 c, inout mediump float scale, out mediump vec2 extra) {
+          const mediump float LUT[4] = float[4](0.25, 0.5, 0.75, 1.0);
+          mediump vec3 m = M_HALF * c;
+          m *= 2.0;
+          scale = clamp(scale + LUT[1], 0.0, 1.0);
+          extra = vec2(LUT[0], LUT[2]);
+          return mix(m, vec3(1.0), 0.0);
+        }
+        void frag() {
+          mediump vec3 baseColor = vec3(0.4, 0.6, 0.8);
+          float highpScale = 0.25;
+          vec2 highpExtra;
+          mediump vec3 c = helperHalf(baseColor, highpScale, highpExtra);
+          // Mixed mediump + highp operations & f32-only builtins (dFdx, packHalf2x16, isinf)
+          float deriv = abs(dFdx(c.x)) + abs(dFdy(c.y)) + fwidth(c.z);
+          uint packed = packHalf2x16(c.xy);
+          bool infCheck = isinf(c.x);
+          lowp float modVal = mod(c.z, 1.0);
+          mediump vec3 outRgb = c * highpScale + vec3(highpExtra.x, 0.0, modVal * 0.0) + vec3(deriv * 0.0 + float(packed == 0u) * 0.0 + float(infCheck) * 0.0);
+          gl_FragColor = vec4(outRgb, 1.0);
+        }
+      `;
+      const pass = compiler._parseShaderPass(source, "vert", "frag", ShaderLanguage.WGSL)!;
+      expect(pass.wgslFragmentInstructions).toBeDefined();
+
+      // 1. Fallback path (enableF16: false) on device without shader-f16
+      const progF32 = compileWebGPUShaderPass(webgpuCompiler, pass, new Map(), { enableF16: false });
+      expect(progF32.fragment).not.toContain("enable f16;");
+      expect(progF32.fragment).toContain("alias gs_f16 = f32;");
+      await validateOnDevice(device, progF32, "f16-fallback");
+
+      // 2. Native f16 path (enableF16: true) when adapter supports shader-f16
+      const adapter = await navigator.gpu.requestAdapter();
+      if (adapter?.features.has("shader-f16")) {
+        const f16Device = await adapter.requestDevice({ requiredFeatures: ["shader-f16"] });
+        try {
+          const progF16 = compileWebGPUShaderPass(webgpuCompiler, pass, new Map(), { enableF16: true });
+          expect(progF16.fragment).toContain("enable f16;");
+          expect(progF16.fragment).toContain("alias gs_f16 = f16;");
+          await validateOnDevice(f16Device, progF16, "f16-native");
+
+          // Execute both pipelines and verify matching output:
+          // baseColor=(0.4,0.6,0.8), highpScale becomes 0.75, highpExtra.x=0.25 -> (0.55, 0.45, 0.60)
+          const runOn = async (dev: GPUDevice, prog: IWebGPUShaderProgram) => {
+            const pipeline = dev.createRenderPipeline({
+              layout: "auto",
+              vertex: { module: dev.createShaderModule({ code: prog.vertex }), entryPoint: "main" },
+              fragment: {
+                module: dev.createShaderModule({ code: prog.fragment }),
+                entryPoint: "main",
+                targets: [{ format: "rgba8unorm" }]
+              }
+            });
+            const tex = dev.createTexture({
+              size: [1, 1],
+              format: "rgba8unorm",
+              usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+            });
+            const rb = dev.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+            const enc = dev.createCommandEncoder();
+            const rp = enc.beginRenderPass({
+              colorAttachments: [{ view: tex.createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" }]
+            });
+            rp.setPipeline(pipeline);
+            rp.draw(3);
+            rp.end();
+            enc.copyTextureToBuffer({ texture: tex }, { buffer: rb, bytesPerRow: 256 }, [1, 1]);
+            dev.queue.submit([enc.finish()]);
+            await rb.mapAsync(GPUMapMode.READ);
+            const px = new Uint8Array(rb.getMappedRange(0, 4)).slice();
+            rb.unmap();
+            tex.destroy();
+            rb.destroy();
+            return px;
+          };
+
+          const pxF32 = await runOn(device, progF32);
+          const pxF16 = await runOn(f16Device, progF16);
+          expect(Math.abs(pxF16[0] - Math.round(0.55 * 255))).toBeLessThanOrEqual(2);
+          expect(Math.abs(pxF16[1] - Math.round(0.45 * 255))).toBeLessThanOrEqual(2);
+          expect(Math.abs(pxF16[2] - Math.round(0.6 * 255))).toBeLessThanOrEqual(2);
+          expect(pxF16[3]).toBe(255);
+          for (let c = 0; c < 4; c++) {
+            expect(Math.abs(pxF16[c] - pxF32[c])).toBeLessThanOrEqual(2);
+          }
+        } finally {
+          f16Device.destroy();
+        }
+      }
+    });
+
+    it("validates all built-in mediump shaders under both enableF16=true and enableF16=false", async () => {
+      const adapter = await navigator.gpu.requestAdapter();
+      const f16Device = adapter?.features.has("shader-f16")
+        ? await adapter.requestDevice({ requiredFeatures: ["shader-f16"] })
+        : null;
+      try {
+        const cases: Array<{ name: string; shader: typeof UberSource; passIndex?: number; macros: [string, string][] }> = [
+          {
+            name: "Uber-ACES-Bloom",
+            shader: UberSource,
+            macros: [
+              ["BLOOM", ""],
+              ["BLOOM_HQ", ""],
+              ["BLOOM_DIRT", ""],
+              ["TONEMAPPING_ACES", ""]
+            ]
+          },
+          { name: "Bloom-Prefilter", shader: BloomSource, passIndex: 0, macros: [["BLOOM_HQ", ""]] },
+          { name: "Bloom-Downsample", shader: BloomSource, passIndex: 1, macros: [] },
+          { name: "Bloom-Upsample", shader: BloomSource, passIndex: 2, macros: [["BLOOM_HQ", ""]] },
+          {
+            name: "PBR-Shadow4",
+            shader: PBRSource,
+            passIndex: 2,
+            macros: [
+              ["SCENE_SHADOW_TYPE", "2"],
+              ["RENDERER_IS_RECEIVE_SHADOWS", ""],
+              ["SCENE_SHADOW_CASCADED_COUNT", "4"],
+              ["SCENE_DIRECT_LIGHT_COUNT", "1"],
+              ["SCENE_USE_SH", ""]
+            ]
+          },
+          {
+            name: "BlinnPhong-Shadow4",
+            shader: BlinnPhongSource,
+            passIndex: 2,
+            macros: [
+              ["SCENE_SHADOW_TYPE", "2"],
+              ["RENDERER_IS_RECEIVE_SHADOWS", ""],
+              ["SCENE_SHADOW_CASCADED_COUNT", "4"],
+              ["SCENE_DIRECT_LIGHT_COUNT", "1"]
+            ]
+          },
+          { name: "SAO", shader: ScalableAmbientOcclusionSource, passIndex: 0, macros: [] },
+          { name: "SAO-Blur", shader: ScalableAmbientOcclusionSource, passIndex: 1, macros: [] },
+          { name: "FinalAA", shader: FinalAntiAliasingSource, macros: [] },
+          { name: "FinalSRGB", shader: FinalSRGBSource, macros: [] },
+          {
+            name: "VolumetricLight",
+            shader: VolumetricLightSource,
+            passIndex: 3,
+            macros: [
+              ["SCENE_SHADOW_TYPE", "2"],
+              ["RENDERER_IS_RECEIVE_SHADOWS", ""],
+              ["SCENE_SHADOW_CASCADED_COUNT", "4"]
+            ]
+          }
+        ];
+
+        for (const c of cases) {
+          const pass = c.shader.subShaders[0].passes[c.passIndex ?? 0];
+          const features = new Map(c.macros);
+          const progF32 = compileWebGPUShaderPass(webgpuCompiler, pass, features, { enableF16: false });
+          expect(progF32.fragment).not.toContain("enable f16;");
+          await validateOnDevice(device, progF32, `${c.name}-f32`);
+
+          if (f16Device) {
+            const progF16 = compileWebGPUShaderPass(webgpuCompiler, pass, features, { enableF16: true });
+            expect(progF16.fragment).toContain("enable f16;");
+            expect(progF16.fragment).toContain("alias gs_f16 = f16;");
+            await validateOnDevice(f16Device, progF16, `${c.name}-f16`);
+          }
+        }
+      } finally {
+        f16Device?.destroy();
+      }
     });
   });
 });

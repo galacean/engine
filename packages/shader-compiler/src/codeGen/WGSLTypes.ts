@@ -6,6 +6,10 @@ export interface WGSLTypeDesc {
   base: string;
   /** Optional array extent expression string (undefined = scalar/non-array, "" = unsized `[]`). */
   arraySize?: string;
+  /** True when this float/vec/mat type is `mediump`/`lowp` (emits `gs_f16`, aliased to `f16` or `f32` at link time). */
+  half?: boolean;
+  /** True when this float/vec/mat expression is WGSL abstract-float (implicitly converts to `f16` and `f32`). */
+  abstract?: boolean;
 }
 
 export const WT_VOID: WGSLTypeDesc = { base: "void" };
@@ -13,6 +17,7 @@ export const WT_BOOL: WGSLTypeDesc = { base: "bool" };
 export const WT_INT: WGSLTypeDesc = { base: "int" };
 export const WT_UINT: WGSLTypeDesc = { base: "uint" };
 export const WT_FLOAT: WGSLTypeDesc = { base: "float" };
+export const WT_ABSTRACT_FLOAT: WGSLTypeDesc = { base: "float", abstract: true };
 export const WT_VEC2: WGSLTypeDesc = { base: "vec2" };
 export const WT_VEC3: WGSLTypeDesc = { base: "vec3" };
 export const WT_VEC4: WGSLTypeDesc = { base: "vec4" };
@@ -55,7 +60,7 @@ export const WGSL_RESERVED = new Set(
     "textureSampleBaseClampToEdge textureStore select bitcast dpdx dpdy dpdxCoarse dpdxFine dpdyCoarse dpdyFine fwidth " +
     "workgroupBarrier storageBarrier textureBarrier atomicLoad atomicStore atomicAdd atomicSub atomicMin atomicMax " +
     "atomicAnd atomicOr atomicXor atomicExchange atomicCompareExchangeWeak " +
-    "main"
+    "main gs_f16"
   ).split(/\s+/)
 );
 
@@ -253,14 +258,55 @@ export function matrixDims(t: WGSLTypeDesc): { cols: number; rows: number } | nu
   return { cols, rows };
 }
 
-export function makeVectorType(family: "float" | "int" | "uint" | "bool", size: number): WGSLTypeDesc {
-  if (size === 1) return { base: family };
-  const prefix = family === "float" ? "" : family === "int" ? "i" : family === "uint" ? "u" : "b";
-  return { base: `${prefix}vec${size}` };
+export function isFloatFamilyBase(base: string): boolean {
+  return /^(?:float|vec[234]|mat[234](?:x[234])?)$/.test(base);
 }
 
-export function makeMatrixType(cols: number, rows: number): WGSLTypeDesc {
-  return { base: cols === rows ? `mat${cols}` : `mat${cols}x${rows}` };
+export function withHalf(t: WGSLTypeDesc, half: boolean): WGSLTypeDesc {
+  const isHalf = half && isFloatFamilyBase(t.base);
+  const out: WGSLTypeDesc = t.arraySize !== undefined ? { base: t.base, arraySize: t.arraySize } : { base: t.base };
+  if (isHalf) out.half = true;
+  return out;
+}
+
+export function unifyFloatPrecision(types: readonly WGSLTypeDesc[]): { half?: true; abstract?: true } {
+  let hasHalf = false;
+  let hasAbstract = false;
+  for (let i = 0; i < types.length; i++) {
+    const t = types[i];
+    if (!isFloatFamilyBase(t.base)) continue;
+    if (!t.half && !t.abstract) return {};
+    if (t.half) hasHalf = true;
+    else if (t.abstract) hasAbstract = true;
+  }
+  if (hasHalf) return { half: true };
+  if (hasAbstract) return { abstract: true };
+  return {};
+}
+
+export function makeVectorType(
+  family: "float" | "int" | "uint" | "bool",
+  size: number,
+  half?: boolean,
+  isAbstract?: boolean
+): WGSLTypeDesc {
+  const base =
+    size === 1
+      ? family
+      : `${family === "float" ? "" : family === "int" ? "i" : family === "uint" ? "u" : "b"}vec${size}`;
+  const out: WGSLTypeDesc = { base };
+  if (family === "float") {
+    if (half) out.half = true;
+    else if (isAbstract) out.abstract = true;
+  }
+  return out;
+}
+
+export function makeMatrixType(cols: number, rows: number, half?: boolean, isAbstract?: boolean): WGSLTypeDesc {
+  const out: WGSLTypeDesc = { base: cols === rows ? `mat${cols}` : `mat${cols}x${rows}` };
+  if (half) out.half = true;
+  else if (isAbstract) out.abstract = true;
+  return out;
 }
 
 export function isSamplerType(base: string): boolean {
@@ -308,7 +354,8 @@ export function samplerToWGSLSampler(samplerBase: string): string {
   return samplerBase.endsWith("Shadow") ? "sampler_comparison" : "sampler";
 }
 
-export function glslBaseToWGSL(base: string, structNameMap?: ReadonlyMap<string, string>): string {
+export function glslBaseToWGSL(base: string, structNameMap?: ReadonlyMap<string, string>, half = false): string {
+  const ft = half ? "gs_f16" : "f32";
   switch (base) {
     case "void":
       return "void";
@@ -319,13 +366,13 @@ export function glslBaseToWGSL(base: string, structNameMap?: ReadonlyMap<string,
     case "uint":
       return "u32";
     case "float":
-      return "f32";
+      return ft;
     case "vec2":
-      return "vec2<f32>";
+      return `vec2<${ft}>`;
     case "vec3":
-      return "vec3<f32>";
+      return `vec3<${ft}>`;
     case "vec4":
-      return "vec4<f32>";
+      return `vec4<${ft}>`;
     case "ivec2":
       return "vec2<i32>";
     case "ivec3":
@@ -346,25 +393,25 @@ export function glslBaseToWGSL(base: string, structNameMap?: ReadonlyMap<string,
       return "vec4<bool>";
     case "mat2":
     case "mat2x2":
-      return "mat2x2<f32>";
+      return `mat2x2<${ft}>`;
     case "mat3":
     case "mat3x3":
-      return "mat3x3<f32>";
+      return `mat3x3<${ft}>`;
     case "mat4":
     case "mat4x4":
-      return "mat4x4<f32>";
+      return `mat4x4<${ft}>`;
     case "mat2x3":
-      return "mat2x3<f32>";
+      return `mat2x3<${ft}>`;
     case "mat2x4":
-      return "mat2x4<f32>";
+      return `mat2x4<${ft}>`;
     case "mat3x2":
-      return "mat3x2<f32>";
+      return `mat3x2<${ft}>`;
     case "mat3x4":
-      return "mat3x4<f32>";
+      return `mat3x4<${ft}>`;
     case "mat4x2":
-      return "mat4x2<f32>";
+      return `mat4x2<${ft}>`;
     case "mat4x3":
-      return "mat4x3<f32>";
+      return `mat4x3<${ft}>`;
     case "atomic_uint":
       return "atomic<u32>";
     case "atomic_int":
@@ -375,16 +422,23 @@ export function glslBaseToWGSL(base: string, structNameMap?: ReadonlyMap<string,
 }
 
 export function glslTypeToWGSL(type: WGSLTypeDesc, structNameMap?: ReadonlyMap<string, string>): string {
-  const elem = glslBaseToWGSL(type.base, structNameMap);
+  const elem = glslBaseToWGSL(type.base, structNameMap, !!type.half);
   if (type.arraySize !== undefined) {
     return type.arraySize ? `array<${elem}, ${type.arraySize}>` : `array<${elem}>`;
   }
   return elem;
 }
 
-export function typeKey(t: WGSLTypeDesc): string {
+/** Precision-independent GLSL type key for overload detection & mangling. */
+export function baseTypeKey(t: WGSLTypeDesc): string {
   const b = t.base === "mat2x2" ? "mat2" : t.base === "mat3x3" ? "mat3" : t.base === "mat4x4" ? "mat4" : t.base;
   return t.arraySize !== undefined ? `${b}[${t.arraySize}]` : b;
+}
+
+/** Precision-sensitive WGSL type key for coercion checks. */
+export function typeKey(t: WGSLTypeDesc): string {
+  const k = baseTypeKey(t);
+  return t.half ? `h_${k}` : k;
 }
 
 export function isValidSwizzle(s: string): boolean {
@@ -439,26 +493,39 @@ export function inferBinaryType(op: string, left: WGSLTypeDesc, right: WGSLTypeD
     return WT_BOOL;
   }
   if (op === "<<" || op === ">>") return left;
+  const applyFloatPrec = (t: WGSLTypeDesc): WGSLTypeDesc => {
+    if (!isFloatFamilyBase(t.base)) return t;
+    const prec = unifyFloatPrecision([left, right]);
+    const out: WGSLTypeDesc = t.arraySize !== undefined ? { base: t.base, arraySize: t.arraySize } : { base: t.base };
+    if (prec.half) out.half = true;
+    else if (prec.abstract) out.abstract = true;
+    return out;
+  };
   if (left.base === "unknown") return right;
   if (right.base === "unknown") return left;
   const ls = isScalarType(left);
   const rs = isScalarType(right);
-  if (ls && !rs) return right;
-  if (!ls && rs) return left;
+  if (ls && !rs) return applyFloatPrec(right);
+  if (!ls && rs) return applyFloatPrec(left);
   const lm = matrixDims(left);
   const rm = matrixDims(right);
   const lv = vectorSize(left);
   const rv = vectorSize(right);
   if (op === "*") {
-    if (lm && rm) return makeMatrixType(rm.cols, lm.rows);
-    if (lm && rv) return makeVectorType("float", lm.rows);
-    if (lv && rm) return makeVectorType("float", rm.cols);
+    const prec = unifyFloatPrecision([left, right]);
+    if (lm && rm) return makeMatrixType(rm.cols, lm.rows, prec.half, prec.abstract);
+    if (lm && rv) return makeVectorType("float", lm.rows, prec.half, prec.abstract);
+    if (lv && rm) return makeVectorType("float", rm.cols, prec.half, prec.abstract);
   }
-  return left;
+  return applyFloatPrec(left);
 }
 
 export function inferBuiltinReturnType(name: string, argTypes: WGSLTypeDesc[]): WGSLTypeDesc {
   if (/^(?:float|int|uint|bool|[iub]?vec[234]|mat[234](?:x[234])?)$/.test(name)) {
+    if (isFloatFamilyBase(name) && argTypes.length > 0 && argTypes.every((a) => isFloatFamilyBase(a.base))) {
+      const prec = unifyFloatPrecision(argTypes);
+      return { base: name, ...prec };
+    }
     return { base: name };
   }
   if (isSamplerType(name)) {
@@ -466,14 +533,20 @@ export function inferBuiltinReturnType(name: string, argTypes: WGSLTypeDesc[]): 
   }
   const a0 = argTypes[0] ?? WT_UNKNOWN;
   const a1 = argTypes[1] ?? WT_UNKNOWN;
+  const floatPrec = unifyFloatPrecision(argTypes);
+  const withPrec = (t: WGSLTypeDesc): WGSLTypeDesc => (isFloatFamilyBase(t.base) ? { base: t.base, ...floatPrec } : t);
   switch (name) {
+    case "dFdx":
+    case "dFdy":
+    case "fwidth":
+      return { base: a0.base };
     case "length":
     case "distance":
     case "dot":
     case "determinant":
-      return WT_FLOAT;
+      return { base: "float", ...floatPrec };
     case "cross":
-      return WT_VEC3;
+      return { base: "vec3", ...floatPrec };
     case "any":
     case "all":
       return WT_BOOL;
@@ -515,7 +588,7 @@ export function inferBuiltinReturnType(name: string, argTypes: WGSLTypeDesc[]): 
       return WT_VEC2;
     case "transpose": {
       const m = matrixDims(a0);
-      return m ? makeMatrixType(m.rows, m.cols) : a0;
+      return m ? makeMatrixType(m.rows, m.cols, a0.half, a0.abstract) : a0;
     }
     case "outerProduct": {
       const r = vectorSize(a0);
@@ -523,9 +596,12 @@ export function inferBuiltinReturnType(name: string, argTypes: WGSLTypeDesc[]): 
       return r && c ? makeMatrixType(c, r) : WT_UNKNOWN;
     }
     case "step":
-      return a1;
+      return withPrec(a1);
     case "smoothstep":
-      return argTypes[2] ?? a0;
+      return withPrec(argTypes[2] ?? a0);
+    case "inverse":
+    case "matrixCompMult":
+      return { base: a0.base };
     case "textureSize": {
       if (a0.base.includes("3D") || a0.base.includes("Array")) return WT_IVEC3;
       return WT_IVEC2;
@@ -561,6 +637,6 @@ export function inferBuiltinReturnType(name: string, argTypes: WGSLTypeDesc[]): 
       return WT_VEC4;
     }
     default:
-      return a0;
+      return withPrec(a0);
   }
 }

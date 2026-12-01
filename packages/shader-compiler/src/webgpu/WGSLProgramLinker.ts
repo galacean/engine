@@ -800,6 +800,17 @@ function collectOpaqueSamplerPaths(
  * - Synthesizes `@vertex fn main(...) -> VertexOutput` and `@fragment fn main(...) -> FragmentOutput`
  * - Runs `removeUnusedSamplers`, `fitTextureBindings`, and `poolSamplerBindings`
  */
+function applyF16Directive(wgsl: string, enableF16?: boolean): string {
+  if (!/\bgs_f16\b/.test(wgsl)) return wgsl;
+  const aliasDecl = enableF16 ? "alias gs_f16 = f16;\n" : "alias gs_f16 = f32;\n";
+  const enableDecl = enableF16 ? "enable f16;\n" : "";
+  const diagMatch = /^((?:diagnostic\([^)]*\);\s*\n)+)/.exec(wgsl);
+  if (diagMatch) {
+    return `${enableDecl}${diagMatch[1]}${aliasDecl}${wgsl.slice(diagMatch[1].length)}`;
+  }
+  return `${enableDecl}${aliasDecl}${wgsl}`;
+}
+
 export class WGSLProgramLinker {
   link(vertexWGSL: string, fragmentWGSL: string, options: IWebGPUShaderOptions = {}): IWebGPUShaderProgram {
     const stages = [parseStage(vertexWGSL, options.resolveConstant), parseStage(fragmentWGSL, options.resolveConstant)];
@@ -1788,8 +1799,8 @@ export class WGSLProgramLinker {
     }
 
     return {
-      vertex: modules[0],
-      fragment: modules[1],
+      vertex: applyF16Directive(modules[0], options.enableF16),
+      fragment: applyF16Directive(modules[1], options.enableF16),
       vertexEntryPoint: "main",
       fragmentEntryPoint: "main",
       reflection,
@@ -2138,7 +2149,7 @@ export class WGSLProgramLinker {
     }
 
     return {
-      compute: cleaned.source,
+      compute: applyF16Directive(cleaned.source, options.enableF16),
       entryPoint: "main",
       reflection
     };
