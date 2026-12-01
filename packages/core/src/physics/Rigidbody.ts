@@ -530,7 +530,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     }
     const scene = this._registeredScene;
     if (!scene) return false;
-    scene.physics._syncColliders(false);
+    scene.physics._syncColliders();
     const mass = this._nativeActor!.setDensity(density, this._automaticCenterOfMass, this._automaticInertiaTensor);
     if (mass === 0) return false;
     this._mass = mass;
