@@ -52,14 +52,9 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   };
 
   private _triggerEventPool: TriggerEvent[] = [];
-  private _contactSetPool: Set<number>[] = [];
   // Store each scene-local pair under its two collider IDs in ascending order.
   private _eventMap: Record<number, Record<number, TriggerEvent | undefined>> = Object.create(null);
   private _shapeChanges = new Map<number, ShapeChange>();
-  // Active solid contact adjacency by collider ID while contact events are enabled.
-  private _activeContacts = new Map<number, Set<number>>();
-  // Canonical (small -> Set<big>) pairs from replaced shapes awaiting re-contact or synthetic exit.
-  private _pendingReplacedContacts = new Map<number, Set<number>>();
 
   /**
    * Creates a PhysX scene with buffered collision and trigger events.
@@ -169,16 +164,12 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._syncShapeChanges();
     const header = this._pxSceneEvents.step(this._pxScene, elapsedTime) >>> 2;
     if (header) this._readEvents(header);
-    this._flushReplacedContactExits();
   }
 
   /**
    * {@inheritDoc IPhysicsScene.setContactEventEnabled }
    */
   setContactEventEnabled(enabled: boolean): void {
-    if (!enabled) {
-      this._activeContacts.clear();
-    }
     this._pxScene.setContactEventEnabled(enabled);
   }
 
@@ -426,7 +417,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       }
     }
     this._triggerEventPool.length = 0;
-    this._contactSetPool.length = 0;
     const events = this._physicsEvents;
     events.contactEvents.length = events.triggerEvents.length = events.contactEventCount = 0;
     this._pxSceneEvents.releaseMemory();
@@ -471,7 +461,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    * If the same collider ID returns before the step, rediscovered pairs continue and the others emit exits.
    */
   _removeShape(id: number): void {
-    this._clearContactsForShape(id);
     if (this._hasActiveTrigger(id)) {
       this._shapeChanges.set(id, ShapeChange.Removed);
     } else {
@@ -480,9 +469,9 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     }
   }
 
-  /** @internal Reconcile active trigger and contact pairs across a same-actor shape replacement. */
+  /** @internal Reconcile active trigger pairs across a same-actor shape replacement. */
   _replaceShape(id: number): void {
-    if (this._activeContacts.has(id) || this._hasActiveTrigger(id)) {
+    if (this._hasActiveTrigger(id)) {
       this._shapeChanges.set(id, ShapeChange.Reconciled);
     }
   }
@@ -509,17 +498,12 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const first = heap[i + 1];
       const second = heap[i + 2];
       if (type < SceneEventType.TriggerBegin) {
-        let state = PhysicsEventState.Stay;
-        // Reconcile replaced PxShapes: a rediscovered ContactBegin stays Stay,
-        // and a native ContactEnd drops the pending entry to avoid a duplicate synthetic Exit.
-        if (type === SceneEventType.ContactEnd) {
-          this._removeActiveContact(first, second);
-          this._consumePendingReplacedContact(first, second);
-          state = PhysicsEventState.Exit;
-        } else if (type !== SceneEventType.ContactBegin || !this._consumePendingReplacedContact(first, second)) {
-          this._addActiveContact(first, second);
-          if (type === SceneEventType.ContactBegin) state = PhysicsEventState.Enter;
-        }
+        const state =
+          type === SceneEventType.ContactBegin
+            ? PhysicsEventState.Enter
+            : type === SceneEventType.ContactEnd
+              ? PhysicsEventState.Exit
+              : PhysicsEventState.Stay;
         this._bufferContactEvent(first, second, heap[i + 3], contacts + heap[i + 4], state);
       } else if (type === SceneEventType.TriggerBegin) {
         this._beginTrigger(first, second);
@@ -586,15 +570,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private _applyShapeChange(change: ShapeChange, id: number): void {
     if (change === ShapeChange.Removed) {
       delete this._eventMap[id];
-      return;
-    }
-    const otherShapeIds = this._activeContacts.get(id);
-    if (!otherShapeIds) return;
-    const pending = this._pendingReplacedContacts;
-    for (const otherId of otherShapeIds) {
-      const small = id < otherId ? id : otherId;
-      const big = id < otherId ? otherId : id;
-      (pending.get(small) ?? this._acquireContactSet(pending, small)).add(big);
     }
   }
 
@@ -622,74 +597,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     event.state = state;
     event.contactCount = count;
     event._floatOffset = offset;
-  }
-
-  private _acquireContactSet(contacts: Map<number, Set<number>>, id: number): Set<number> {
-    const otherShapeIds = this._contactSetPool.pop() ?? new Set<number>();
-    contacts.set(id, otherShapeIds);
-    return otherShapeIds;
-  }
-
-  private _deleteContactForShape(contacts: Map<number, Set<number>>, shapeId: number, otherShapeId: number): boolean {
-    const otherShapeIds = contacts.get(shapeId);
-    if (!otherShapeIds?.delete(otherShapeId)) return false;
-    if (otherShapeIds.size === 0) {
-      contacts.delete(shapeId);
-      this._contactSetPool.push(otherShapeIds);
-    }
-    return true;
-  }
-
-  private _addActiveContact(a: number, b: number): void {
-    const contacts = this._activeContacts;
-    const otherShapeIds = contacts.get(a);
-    if (otherShapeIds?.has(b)) return;
-    (otherShapeIds ?? this._acquireContactSet(contacts, a)).add(b);
-    (contacts.get(b) ?? this._acquireContactSet(contacts, b)).add(a);
-  }
-
-  private _removeActiveContact(a: number, b: number): void {
-    const contacts = this._activeContacts;
-    this._deleteContactForShape(contacts, a, b);
-    this._deleteContactForShape(contacts, b, a);
-  }
-
-  private _clearContactsForShape(id: number): void {
-    const contacts = this._activeContacts;
-    const otherShapeIds = contacts.get(id);
-    if (!otherShapeIds) return;
-    contacts.delete(id);
-    otherShapeIds.forEach((otherId) => {
-      this._deleteContactForShape(contacts, otherId, id);
-    });
-    otherShapeIds.clear();
-    this._contactSetPool.push(otherShapeIds);
-  }
-
-  // Mark a pre-replacement contact pair as reconciled in this step; returns true if it was still pending.
-  private _consumePendingReplacedContact(a: number, b: number): boolean {
-    const pending = this._pendingReplacedContacts;
-    if (pending.size === 0) return false;
-    const small = a < b ? a : b;
-    const big = a < b ? b : a;
-    return this._deleteContactForShape(pending, small, big);
-  }
-
-  // Emit synthetic Exit for replaced-shape pairs PhysX did not report as re-contacted or ended this step.
-  private _flushReplacedContactExits(): void {
-    const pending = this._pendingReplacedContacts;
-    if (pending.size === 0) return;
-    pending.forEach(this._flushContactExitsForShape, this);
-    pending.clear();
-  }
-
-  private _flushContactExitsForShape(otherShapeIds: Set<number>, small: number): void {
-    for (const big of otherShapeIds) {
-      this._removeActiveContact(small, big);
-      this._bufferContactEvent(small, big, 0, 0, PhysicsEventState.Exit);
-    }
-    otherShapeIds.clear();
-    this._contactSetPool.push(otherShapeIds);
   }
 }
 
