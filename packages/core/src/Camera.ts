@@ -19,6 +19,7 @@ import { MSAASamples } from "./enums/MSAASamples";
 import { ReplacementFailureStrategy } from "./enums/ReplacementFailureStrategy";
 import { Shader } from "./shader/Shader";
 import { ShaderData } from "./shader/ShaderData";
+import { ShaderMacro } from "./shader/ShaderMacro";
 import { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 import { ShaderProperty } from "./shader/ShaderProperty";
 import { ShaderTagKey } from "./shader/ShaderTagKey";
@@ -53,6 +54,7 @@ export class Camera extends Component {
   private static _cameraForwardProperty = ShaderProperty.getByName("camera_Forward");
   private static _cameraUpProperty = ShaderProperty.getByName("camera_Up");
   private static _cameraDepthBufferParamsProperty = ShaderProperty.getByName("camera_DepthBufferParams");
+  private static _enableSSRMacro = ShaderMacro.getByName("CAMERA_ENABLE_SSR");
 
   /** Whether to enable frustum culling, it is enabled by default. */
   enableFrustumCulling: boolean = true;
@@ -143,7 +145,7 @@ export class Camera extends Component {
   private _isInvProjMatDirty: boolean = true;
   private _customAspectRatio: number | undefined = undefined;
   private _opaqueTextureEnabled: boolean = false;
-  private _enableScreenSpaceReflection: boolean = true;
+  private _enableScreenSpaceReflection: boolean = false;
   private _enableHDR = false;
   private _enablePostProcess = false;
   private _msaaSamples = MSAASamples.FourX;
@@ -401,8 +403,8 @@ export class Camera extends Component {
   }
 
   /**
-   * Whether to enable screen-space reflections when `scene.screenSpaceReflection.enabled` is true.
-   * @defaultValue `true`
+   * Whether to enable screen-space reflections.
+   * @defaultValue `false`
    */
   get enableScreenSpaceReflection(): boolean {
     return this._enableScreenSpaceReflection;
@@ -411,7 +413,10 @@ export class Camera extends Component {
   set enableScreenSpaceReflection(value: boolean) {
     if (this._enableScreenSpaceReflection !== value) {
       this._enableScreenSpaceReflection = value;
-      if (!value) {
+      if (value) {
+        this.shaderData.enableMacro(Camera._enableSSRMacro);
+      } else {
+        this.shaderData.disableMacro(Camera._enableSSRMacro);
         this._renderPipeline._onSSRDisabled();
       }
     }

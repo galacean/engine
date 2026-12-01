@@ -51,7 +51,7 @@ export class ScreenSpaceReflectionPass {
     this._pyramidBuilder = new SSRPyramidBuilder(engine, material, this._history, this._resources);
     this._traceExecutor = new SSRTraceExecutor(engine, material, this._history, this._resources);
 
-    // Pre-bind fallback once so disabled cameras avoid per-frame `setTexture` under `SCENE_ENABLE_SSR`.
+    // Pre-bind fallback once so cameras with `CAMERA_ENABLE_SSR` sample `(0,0,0,0)` on warmup/skip/zero-param frames.
     this._bindFallbackTexture();
     engine.on(EngineEventType.DeviceLost, this._onDeviceLost);
   }

@@ -298,9 +298,8 @@ SSRTraceOutput hiZTraceFragment(Varyings v) {
     float prevLinearF = f;
     float prevLinearDiff = -1.0;
 
-    // Stage 1: Conservative Hi-Z traversal. If the ray is repeatedly trapped behind a
-    // foreground occluder (e.g. thin foreground tree branches dilating coarse min-depth tiles),
-    // break out and finish with remaining budget in Stage 2 without branch divergence here.
+    // Stage 1: Conservative Hi-Z traversal. If the ray is blocked behind foreground geometry
+    // across 3 consecutive mip-0 cells, break out and finish with remaining budget in Stage 2.
     for (int i = 0; i < 64; ++i) {
       if (i >= maxSteps || f >= 1.0) {
         break;
@@ -333,6 +332,7 @@ SSRTraceOutput hiZTraceFragment(Varyings v) {
 
       if (cellMinDepth >= farSentinel || rayMaxZ < cellMinDepth) {
         f = fNext;
+        fgBlockCount = 0;
         prevLinearF = f;
         prevLinearDiff = min(rayMaxZ - cellMinDepth, -EPSILON);
         if (mip < maxMip) {
@@ -349,17 +349,7 @@ SSRTraceOutput hiZTraceFragment(Varyings v) {
           }
         }
       } else if (mip > 0) {
-        float fgTol = max(ray.thicknessFloor, cellMinDepth * 0.02);
-        if (rayMinZ > cellMinDepth + fgTol) {
-          fgBlockCount++;
-          if (fgBlockCount >= 3) {
-            float mip0Z = decodeSSRDepth(textureLod(material_SSRHiZTexture, uv, 0.0), farClip);
-            prevLinearF = f;
-            prevLinearDiff = rayZ0 - mip0Z;
-            escapeToLinear = true;
-            break;
-          }
-        } else if (rayZ0 < cellMinDepth && rayZ1 >= cellMinDepth) {
+        if (rayZ0 < cellMinDepth && rayZ1 >= cellMinDepth) {
           float denom = ray.qDelta - cellMinDepth * ray.invWDelta;
           if (abs(denom) > 1e-7) {
             float fPlane = (cellMinDepth * ray.invW0 - ray.q0) / denom;

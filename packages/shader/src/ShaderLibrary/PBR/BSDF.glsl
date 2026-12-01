@@ -415,7 +415,7 @@ vec3 envBRDFApprox(vec3 f0, float f90, float roughness, float dotNV ) {
     }
 #endif
 
-#ifdef SCENE_ENABLE_SSR
+#ifdef CAMERA_ENABLE_SSR
     highp sampler2D camera_SSRTexture;
     vec3 evaluateScreenSpaceReflection(vec4 positionCS, vec3 envRadiance){
         #if defined(MATERIAL_IS_TRANSPARENT) || defined(MATERIAL_ENABLE_TRANSMISSION)

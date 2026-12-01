@@ -95,7 +95,7 @@ function assertUnboundAtFrameEnd(cam: Camera): void {
     expect(ssrPass._traceExecutor._upsampleRT).toBeNull();
   }
   const engineMacros = cam.engine._macroCollection;
-  for (const macroName of ["SCENE_ENABLE_SSR", "SSR_PACKED_DEPTH_RG8", "CAMERA_DEPTH_NORMALS_PACKED_OCT8"]) {
+  for (const macroName of ["CAMERA_ENABLE_SSR", "SSR_PACKED_DEPTH_RG8", "CAMERA_DEPTH_NORMALS_PACKED_OCT8"]) {
     expect(engineMacros.isEnable(ShaderMacro.getByName(macroName))).toBe(false);
   }
 }
@@ -321,20 +321,23 @@ describe("ScreenSpaceReflection", () => {
     }
   });
 
-  it("enforces Scene screenSpaceReflection defaults, clamping, and SCENE_ENABLE_SSR macro lifecycle", async () => {
+  it("enforces Scene screenSpaceReflection defaults, clamping, and Camera.enableScreenSpaceReflection / CAMERA_ENABLE_SSR lifecycle", async () => {
     const { engine, scene } = await createTestEngine();
     createdEngines.push(engine);
 
+    const cam = scene.createRootEntity("cam").addComponent(Camera);
     const ssr = scene.screenSpaceReflection;
-    const enableMacro = ShaderMacro.getByName("SCENE_ENABLE_SSR");
+    const enableMacro = ShaderMacro.getByName("CAMERA_ENABLE_SSR");
     expect(ssr).toBeInstanceOf(ScreenSpaceReflection);
-    expect(ssr.enabled).toBe(false);
+    expect("enabled" in ssr).toBe(false);
     expect(ssr.quality).toBe(ScreenSpaceReflectionQuality.Medium);
     expect(ssr.intensity).toBe(1.0);
     expect(ssr.maxRoughness).toBe(0.5);
     expect(ssr.maxDistance).toBe(25);
     expect(ssr.thickness).toBe(0.15);
     expect(ssr.edgeFade).toBe(0.1);
+    expect(cam.enableScreenSpaceReflection).toBe(false);
+    expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
 
     ssr.intensity = -2;
@@ -354,31 +357,26 @@ describe("ScreenSpaceReflection", () => {
     ssr.quality = ScreenSpaceReflectionQuality.High;
     expect(ssr.quality).toBe(ScreenSpaceReflectionQuality.High);
 
-    ssr.enabled = true;
-    expect(ssr._isValid()).toBe(true);
-    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
+    cam.enableScreenSpaceReflection = true;
+    expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
+    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(engine._macroCollection.isEnable(enableMacro)).toBe(false);
 
-    ssr.enabled = false;
-    expect(ssr._isValid()).toBe(false);
-    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
-
-    ssr.enabled = true;
+    // Zeroing intensity or maxRoughness invalidates SSR execution without toggling CAMERA_ENABLE_SSR
     ssr.intensity = 0;
     expect(ssr._isValid()).toBe(false);
-    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
-
+    expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
     ssr.intensity = 0.5;
     expect(ssr._isValid()).toBe(true);
-    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
 
     ssr.maxRoughness = 0;
     expect(ssr._isValid()).toBe(false);
-    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
-
+    expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
     ssr.maxRoughness = 0.6;
     expect(ssr._isValid()).toBe(true);
-    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
+
+    cam.enableScreenSpaceReflection = false;
+    expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
   });
 
   it("progresses state machine across Warmup/FirstTrace/ActiveSteady, Cut, Quality switches, Skipped paths, and DeviceLost", async () => {
@@ -399,7 +397,7 @@ describe("ScreenSpaceReflection", () => {
     engine._renderTargetPool.gc();
     const baselineTexMem = engine.renderingStatistics.textureMemory;
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
 
     // WarmupColor -> FirstTrace -> ActiveSteady
@@ -490,7 +488,7 @@ describe("ScreenSpaceReflection", () => {
     depthOnlyRT.destroy(true);
 
     // Disabled reclaims GPU memory cleanly
-    ssr.enabled = false;
+    cam.enableScreenSpaceReflection = false;
     engine.update();
     expect(ssrPass._state).toBe(SSRState.Disabled);
     expect(getSSRRetainedBytes(ssrPass)).toBe(0);
@@ -499,7 +497,7 @@ describe("ScreenSpaceReflection", () => {
 
     // DeviceLost -> ContextLost -> DeviceRestored
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     stepFrames(engine, 3);
     expect(ssrPass._state).toBe(SSRState.ActiveSteady);
 
@@ -540,7 +538,8 @@ describe("ScreenSpaceReflection", () => {
     addPlane(engine, root, "floor", [0, 0, 0], 8, 8, floorMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    camA.enableScreenSpaceReflection = true;
+    camB.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.High;
     stepFrames(engine, 3);
 
@@ -597,7 +596,7 @@ describe("ScreenSpaceReflection", () => {
     addPlane(engine, root, "floor", [0, 0, 0], 6, 6, floorMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     const ssrPass = getSSRPass(cam);
 
     ssr.quality = ScreenSpaceReflectionQuality.Low;
@@ -653,9 +652,8 @@ describe("ScreenSpaceReflection", () => {
     pp.addEffect(TonemappingEffect)!.enabled = true;
 
     const blitSpy = vi.spyOn(gl, "blitFramebuffer");
-    const ssr = scene.screenSpaceReflection;
     const measureSteadyResolves = (ssrOn: boolean): number => {
-      ssr.enabled = ssrOn;
+      cam.enableScreenSpaceReflection = ssrOn;
       stepFrames(engine, 3);
       blitSpy.mockClear();
       engine.update();
@@ -705,12 +703,12 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "redWall", [0, 1.85, -1.8], [3.2, 2.0, 0.4], wallMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = false;
+    cam.enableScreenSpaceReflection = false;
     stepFrames(engine, 3);
     const offFloor = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
 
     // Quality sweep: Medium (LDR), High (HDR), VeryHigh (HDR)
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     for (const quality of [
       ScreenSpaceReflectionQuality.Medium,
       ScreenSpaceReflectionQuality.High,
@@ -776,10 +774,10 @@ describe("ScreenSpaceReflection", () => {
     floorMat.anisotropy = 0;
     cam.isOrthographic = true;
     cam.orthographicSize = 2.5;
-    ssr.enabled = false;
+    cam.enableScreenSpaceReflection = false;
     stepFrames(engine, 2);
     const orthoOff = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     stepFrames(engine, 3);
     const orthoFloor = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
     expect(orthoFloor.maxR).toBeGreaterThan(orthoOff.maxR + 30);
@@ -841,12 +839,12 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "tallPillar", [-0.6, 1.8, -2.2], [1.0, 3.6, 1.0], pillarMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = false;
+    cam.enableScreenSpaceReflection = false;
     stepFrames(engine, 2);
     const offPixels = new Uint8Array(W * H * 4);
     tex.getPixelBuffer(0, 0, W, H, 0, offPixels);
 
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
     stepFrames(engine, 5);
     const frameAPixels = new Uint8Array(W * H * 4);
@@ -895,6 +893,7 @@ describe("ScreenSpaceReflection", () => {
     escapeCam.entity.transform.lookAt(new Vector3(0, 0.4, -18));
     escapeCam.fieldOfView = 50;
     escapeCam.renderTarget = rt;
+    escapeCam.enableScreenSpaceReflection = true;
 
     const lakeMat = new PBRMaterial(engine);
     lakeMat.baseColor = new Color(0.5, 0.5, 0.5, 1);
@@ -944,6 +943,7 @@ describe("ScreenSpaceReflection", () => {
     shortCam.entity.transform.setPosition(0, 0.9, 1.8);
     shortCam.entity.transform.lookAt(new Vector3(0, 0.1, -0.5));
     shortCam.renderTarget = rt;
+    shortCam.enableScreenSpaceReflection = true;
     addPlane(engine, root, "shortFloor", [0, 0, -0.4], 4, 4, lakeMat);
     const shortWallMat = new PBRMaterial(engine);
     shortWallMat.roughness = 1.0;
@@ -1024,7 +1024,7 @@ describe("ScreenSpaceReflection", () => {
     }
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     scene.ambientOcclusion.enabled = true;
     const ssrPass = getSSRPass(cam);
@@ -1128,7 +1128,7 @@ describe("ScreenSpaceReflection", () => {
 
     // Semi-transparent water over glossy floor preserves underlying reflection while opaque matte overlay cuts it off
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     stepFrames(engine, 3);
 
@@ -1152,16 +1152,28 @@ describe("ScreenSpaceReflection", () => {
     stepFrames(engine, 3);
     expect(sampleRegionRGB(tex, 0.62, 0.72, 0.8, 0.92).maxG).toBeLessThan(20);
 
-    // PBRMaterial with transmission > 0 (isTransparent = false) skips SSR in Forward shading
+    // Smooth transmissive glass (isTransparent = false) over matte surface must not leak glass SSR onto background
     cam.opaqueTextureEnabled = true;
+    const glassOverlayMat = new PBRMaterial(engine);
+    glassOverlayMat.baseColor = new Color(1, 1, 1, 1);
+    glassOverlayMat.roughness = 0.02;
+    glassOverlayMat.ior = 1.5;
+    glassOverlayMat.transmission = 0.8;
+    expect(glassOverlayMat.isTransparent).toBe(false);
+    const glassOverlay = addPlane(engine, root, "glassOverlay", [1.8, 0.2, 0.0], 3.2, 6.0, glassOverlayMat);
+    stepFrames(engine, 3);
+    expect(sampleRegionRGB(tex, 0.62, 0.72, 0.8, 0.92).maxG).toBeLessThan(20);
+    glassOverlay.destroy();
+
+    // PBRMaterial with transmission > 0 (isTransparent = false) skips SSR in Forward shading
     floorMat.metallic = 0.0;
     floorMat.ior = 1.8;
     floorMat.transmission = 0.8;
     expect(floorMat.isTransparent).toBe(false);
-    ssr.enabled = false;
+    cam.enableScreenSpaceReflection = false;
     stepFrames(engine, 2);
     const transOff = sampleRegionRGB(tex, 0.25, 0.65, 0.42, 0.85);
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     stepFrames(engine, 3);
     const transOn = sampleRegionRGB(tex, 0.25, 0.65, 0.42, 0.85);
     expect(Math.abs(transOn.avgG - transOff.avgG)).toBeLessThanOrEqual(1);
@@ -1169,11 +1181,12 @@ describe("ScreenSpaceReflection", () => {
     floorMat.metallic = 1.0;
     cam.opaqueTextureEnabled = false;
 
-    // Zero-alpha alphaCutoff & Transmission depth inclusion check
+    // Zero-alpha alphaCutoff & Transmission exclusion from DepthPrepass (restored when transmission resets to 0)
     root.clearChildren();
     const dCam = root.createChild("dCam").addComponent(Camera);
     dCam.entity.transform.setPosition(0, 0, 6);
     dCam.entity.transform.lookAt(new Vector3(0, 0, 0));
+    dCam.enableScreenSpaceReflection = true;
     addPlane(engine, root, "rear", [0, 0, 0], 8, 8, floorMat).transform.setRotation(90, 0, 0);
     const zeroAlphaMat = new PBRMaterial(engine);
     zeroAlphaMat.alphaCutoff = 0.5;
@@ -1182,24 +1195,34 @@ describe("ScreenSpaceReflection", () => {
     zEnt.transform.setRotation(90, 0, 0);
     stepFrames(engine, 3);
     const dPass = getSSRPass(dCam);
-    const dTex = dPass._resources.hiZRT[1 - dPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
-    const depths = readSSRDepthBuffer(dTex, dPass._caps.usesPackedDepthRG8, dCam.farClipPlane);
-    expect(depths[Math.floor(dTex.height / 2) * dTex.width + Math.floor(dTex.width / 2)]).toBeCloseTo(6.0, 1);
+    const readCenterDepth = (): number => {
+      const t = dPass._resources.hiZRT[1 - dPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
+      const d = readSSRDepthBuffer(t, dPass._caps.usesPackedDepthRG8, dCam.farClipPlane);
+      return d[Math.floor(t.height / 2) * t.width + Math.floor(t.width / 2)];
+    };
+    expect(readCenterDepth()).toBeCloseTo(6.0, 1);
 
     zeroAlphaMat.alphaCutoff = 0;
     zeroAlphaMat.ior = 1.5;
     zeroAlphaMat.transmission = 0.8;
+    // Exercise PBRMaterial isTransparent & alphaCutoff overrides while transmission > 0
+    zeroAlphaMat.isTransparent = true;
+    zeroAlphaMat.isTransparent = false;
+    zeroAlphaMat.alphaCutoff = 0.5;
+    zeroAlphaMat.alphaCutoff = 0;
     stepFrames(engine, 3);
-    const dTex2 = dPass._resources.hiZRT[1 - dPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
-    const depths2 = readSSRDepthBuffer(dTex2, dPass._caps.usesPackedDepthRG8, dCam.farClipPlane);
-    expect(depths2[Math.floor(dTex2.height / 2) * dTex2.width + Math.floor(dTex2.width / 2)]).toBeCloseTo(4.0, 1);
+    expect(readCenterDepth()).toBeCloseTo(6.0, 1);
+
+    zeroAlphaMat.transmission = 0;
+    stepFrames(engine, 3);
+    expect(readCenterDepth()).toBeCloseTo(4.0, 1);
     expect(drainGlErrors(gl)).toEqual([]);
 
     rt.destroy(true);
     tex.destroy(true);
   });
 
-  it("runs full-res pooled BilateralUpsample on High and supports direct camera_SSRTexture sampling under SCENE_ENABLE_SSR", async () => {
+  it("runs full-res pooled BilateralUpsample on High and supports direct camera_SSRTexture sampling under CAMERA_ENABLE_SSR", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120, true);
     createdEngines.push(engine);
 
@@ -1235,7 +1258,7 @@ describe("ScreenSpaceReflection", () => {
           #include "ShaderLibrary/Common/Common.glsl"
           #include "ShaderLibrary/Common/Transform.glsl"
           #include "ShaderLibrary/Common/Attributes.glsl"
-          #ifdef SCENE_ENABLE_SSR
+          #ifdef CAMERA_ENABLE_SSR
             sampler2D camera_SSRTexture;
           #endif
           struct Varyings { vec4 positionCS; };
@@ -1248,7 +1271,7 @@ describe("ScreenSpaceReflection", () => {
           void fFrag(Varyings v) {
             vec3 env = vec3(0.0, 0.0, 0.25);
             vec3 color = env;
-            #ifdef SCENE_ENABLE_SSR
+            #ifdef CAMERA_ENABLE_SSR
               vec2 screenUV = clamp(v.positionCS.xy / v.positionCS.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
               vec4 ssr = texture2D(camera_SSRTexture, screenUV);
               color = env * (1.0 - ssr.a) + ssr.rgb;
@@ -1270,7 +1293,7 @@ describe("ScreenSpaceReflection", () => {
     addPlane(engine, root, "customFloor", [0, 0, -0.8], 10, 10, floorMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     stepFrames(engine, 3);
     expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(80);
@@ -1339,7 +1362,7 @@ describe("ScreenSpaceReflection", () => {
     const wall = addBox(engine, root, "hdrWideWall", [0, 1.85, -1.8], [8.0, 2.0, 0.4], wallMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     cam.enableHDR = true;
     ssr.edgeFade = 0.45;
@@ -1427,7 +1450,7 @@ describe("ScreenSpaceReflection", () => {
     tex.destroy(true);
   });
 
-  it("eliminates first-two-frame PBR double compilation via SCENE_ENABLE_SSR + 1x1 transparentBlack fallback and keeps SSR pass variants minimal", async () => {
+  it("eliminates first-two-frame PBR double compilation via CAMERA_ENABLE_SSR + 1x1 transparentBlack fallback and keeps SSR pass variants minimal", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120);
     createdEngines.push(engine);
 
@@ -1463,8 +1486,8 @@ describe("ScreenSpaceReflection", () => {
     }
 
     // Enabling SSR compiles PBR Forward ONCE on WarmupColor (with 1x1 transparentBlack fallback);
-    // FirstTrace, ActiveSteady, and all quality preset switches trigger 0 additional PBR compilations.
-    ssr.enabled = true;
+    // FirstTrace, ActiveSteady, quality switches, and intensity/maxRoughness=0 trigger 0 additional PBR compilations.
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     engine.update();
     expect(pass._state).toBe(SSRState.WarmupColor);
@@ -1486,6 +1509,18 @@ describe("ScreenSpaceReflection", () => {
       expect(matMacros.isEnable(ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8"))).toBe(false);
       assertUnboundAtFrameEnd(cam);
     }
+
+    // Zeroing intensity or maxRoughness skips SSR and binds fallback without recompiling PBR
+    ssr.intensity = 0;
+    engine.update();
+    expect(pass._state).toBe(SSRState.Disabled);
+    expect(cam.shaderData.getTexture("camera_SSRTexture")).toBe(engine._basicResources.transparentBlackTexture2D);
+    ssr.intensity = 1.0;
+    ssr.maxRoughness = 0;
+    engine.update();
+    expect(pass._state).toBe(SSRState.Disabled);
+    ssr.maxRoughness = 0.5;
+    stepFrames(engine, 3);
     expect(pbrCompileSpy).not.toHaveBeenCalled();
 
     // Minimal variants per SSR helper pass
@@ -1526,7 +1561,7 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "receiver", [0, 0, -3], [4, 4, 1], mat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    camera.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
 
     // 1. Rectangular & short-edge mip completeness
@@ -1637,6 +1672,7 @@ describe("ScreenSpaceReflection", () => {
     nCam.fieldOfView = 75;
     nCam.renderTarget = narrowRT;
     nCam.viewport.w = 7.75 / 8;
+    nCam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Low;
     const redOcc = new PBRMaterial(engine);
     redOcc.emissiveColor = new Color(1, 0, 0, 1);
@@ -1670,7 +1706,7 @@ describe("ScreenSpaceReflection", () => {
     quadEnt.transform.setRotation(90, 0, 0);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.Medium;
     engine.update();
 
@@ -1783,7 +1819,7 @@ describe("ScreenSpaceReflection", () => {
     cam.entity.transform.lookAt(new Vector3(0, 0, 0));
     cam.farClipPlane = 50;
 
-    // 1. F04: Scene SSR toggle must not crush Sheen specular on opted-out camera when no specular env map is bound
+    // 1. F04: Enabling SSR must not crush Sheen specular when no specular env map is bound
     const { rt: sheenRT, tex: sheenTex } = createReadbackRT(engine, 64, 64);
     cam.renderTarget = sheenRT;
     cam.enableScreenSpaceReflection = false;
@@ -1802,16 +1838,15 @@ describe("ScreenSpaceReflection", () => {
     sphereRenderer.setMaterial(sheenMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = false;
     engine.update();
     const sheenOff = sampleRegionRGB(sheenTex, 0, 0, 1, 1).maxR;
     expect(sheenOff).toBeGreaterThan(20);
 
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     engine.update();
     expect(sampleRegionRGB(sheenTex, 0, 0, 1, 1).maxR).toBe(sheenOff);
 
-    ssr.enabled = false;
+    cam.enableScreenSpaceReflection = false;
     engine.update();
     expect(sampleRegionRGB(sheenTex, 0, 0, 1, 1).maxR).toBe(sheenOff);
 
@@ -1837,7 +1872,6 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "hdrWall", [0, 1.6, -1.8], [6.0, 2.0, 0.4], wallMat);
 
     cam.enableScreenSpaceReflection = true;
-    ssr.enabled = true;
     ssr.quality = ScreenSpaceReflectionQuality.High;
     stepFrames(engine, 4);
     const ssrPass = getSSRPass(cam);
@@ -1922,7 +1956,7 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "redWall", [0, 1.6, -1.8], [8.0, 2.0, 0.4], wallMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.High;
     ssr.maxRoughness = 0.5;
     stepFrames(engine, 4);
@@ -1968,7 +2002,7 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "darkWall", [0, 1.6, -1.8], [6.0, 2.0, 0.4], wallMat);
 
     const ssr = scene.screenSpaceReflection;
-    ssr.enabled = true;
+    cam.enableScreenSpaceReflection = true;
     ssr.quality = ScreenSpaceReflectionQuality.High;
     stepFrames(engine, 5);
 

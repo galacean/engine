@@ -98,7 +98,7 @@ describe("BasicRenderPipeline", () => {
 
     // Enabling SSR activates shared DepthPrepass in DepthNormals mode (NormalRoughness color + Depth)
     addReflectiveFloor(engine, root);
-    scene.screenSpaceReflection.enabled = true;
+    camera.enableScreenSpaceReflection = true;
     engine.update();
     expect(depthSpy).toHaveBeenCalledTimes(1);
     expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).not.toBeNull();
@@ -116,7 +116,7 @@ describe("BasicRenderPipeline", () => {
 
     // Disabling SSR while SAO remains active reverts DepthPrepass back to DepthOnly (no color attachment)
     depthSpy.mockClear();
-    scene.screenSpaceReflection.enabled = false;
+    camera.enableScreenSpaceReflection = false;
     engine.update();
     expect(depthSpy).toHaveBeenCalledTimes(1);
     expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).toBeNull();
@@ -247,7 +247,7 @@ describe("BasicRenderPipeline", () => {
     camera.opaqueTextureEnabled = false;
 
     addReflectiveFloor(engine, root, "msaaFloor");
-    scene.screenSpaceReflection.enabled = true;
+    camera.enableScreenSpaceReflection = true;
 
     // Warm up 1 frame so SSR transitions to active trace
     engine.update();
@@ -536,9 +536,10 @@ describe("BasicRenderPipeline", () => {
     depthOnlyCustomShader.destroy(true);
   });
 
-  it("isolates Camera.enableScreenSpaceReflection = false per camera and releases SSR resources on opt-out", () => {
+  it("isolates Camera.enableScreenSpaceReflection and CAMERA_ENABLE_SSR per camera and releases resources on disable", () => {
     const mainPipeline = camera._renderPipeline as any;
     const fallbackTex = (engine as any)._basicResources.transparentBlackTexture2D;
+    const enableMacro = ShaderMacro.getByName("CAMERA_ENABLE_SSR");
 
     addReflectiveFloor(engine, root);
 
@@ -547,30 +548,33 @@ describe("BasicRenderPipeline", () => {
     uiCamEnt.transform.lookAt(new Vector3(0, 0, 0));
     const uiCam = uiCamEnt.addComponent(Camera);
     uiCam.priority = 1;
-    uiCam.enableScreenSpaceReflection = false;
     const uiPipeline = uiCam._renderPipeline as any;
 
-    expect(camera.enableScreenSpaceReflection).toBe(true);
-    scene.screenSpaceReflection.enabled = true;
+    // SSR defaults to off on every camera
+    expect(camera.enableScreenSpaceReflection).toBe(false);
+    expect(uiCam.enableScreenSpaceReflection).toBe(false);
 
-    // Warm up main camera for 2 frames so persistent SSR resources are allocated
+    // Enabling SSR on main camera activates CAMERA_ENABLE_SSR only on main camera
+    camera.enableScreenSpaceReflection = true;
     engine.update();
     engine.update();
 
-    expect(scene.shaderData._macroCollection.isEnable(ShaderMacro.getByName("SCENE_ENABLE_SSR"))).toBe(true);
+    expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
+    expect(uiCam.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
+    expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(mainPipeline._ssrPass._resources.prevColorPyramidRT).not.toBeNull();
     expect(uiPipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
     expect(uiPipeline._depthPrepass.renderTarget).toBeNull();
     expect(uiCam.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
 
-    // Disabling SSR on main camera releases persistent SSR & DepthPrepass RTs while keeping scene macro intact
+    // Disabling SSR on main camera clears CAMERA_ENABLE_SSR and releases persistent SSR & DepthPrepass RTs
     camera.enableScreenSpaceReflection = false;
     engine.update();
 
+    expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(mainPipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
     expect(mainPipeline._depthPrepass.renderTarget).toBeNull();
     expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
-    expect(scene.shaderData._macroCollection.isEnable(ShaderMacro.getByName("SCENE_ENABLE_SSR"))).toBe(true);
   });
 
   it("updates transforms for Forward-only opaque objects when DepthPrepass or DepthNormals is enabled", () => {

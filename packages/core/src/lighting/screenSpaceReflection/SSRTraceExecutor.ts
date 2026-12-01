@@ -174,7 +174,7 @@ export class SSRTraceExecutor {
   }
 
   /**
-   * Bind the fallback SSR texture on `camera.shaderData` so `SCENE_ENABLE_SSR` samples `(0,0,0,0)` cleanly.
+   * Bind the fallback SSR texture on `camera.shaderData` so `CAMERA_ENABLE_SSR` samples `(0,0,0,0)` cleanly.
    */
   static clearCameraBindings(camera: Camera, fallbackTex: Texture2D): void {
     camera.shaderData.setTexture(SSRTraceExecutor._cameraSSRTextureProp, fallbackTex);
