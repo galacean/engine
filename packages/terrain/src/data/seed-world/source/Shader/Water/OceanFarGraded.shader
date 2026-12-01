@@ -57,7 +57,6 @@ Shader "AIWorld/OceanFar" {
       #endif
       #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
       samplerCube material_LocalReflectionCubeTexture;
-      float material_LocalEnvironmentReflectionAvailable;
       vec4 material_LocalEnvironmentReflectionParameters;
       float material_LocalEnvironmentReflectionMaximumMip;
       vec4 material_LocalEnvironmentReflectionProbePosition;
@@ -308,21 +307,19 @@ void waterSurfaceSampleRawEnvironmentReflectionV2(
     validity = 1.0;
   #endif
   #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
-    if (material_LocalEnvironmentReflectionAvailable > 0.5) {
-      float localWeight = waterLocalEnvironmentWeight(positionWS);
-      if (localWeight > 0.0) {
-        vec3 localRadiance = sampleWaterLocalEnvironmentReflection(
-          directionWS,
-          positionWS,
-          perceptualRoughness
-        );
-        #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
-          radiance = mix(radiance, localRadiance, localWeight);
-        #else
-          radiance = localRadiance;
-          validity = localWeight;
-        #endif
-      }
+    mediump float localWeight = waterLocalEnvironmentWeight(positionWS);
+    if (localWeight > 0.0) {
+      mediump vec3 localRadiance = sampleWaterLocalEnvironmentReflection(
+        directionWS,
+        positionWS,
+        perceptualRoughness
+      );
+      #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
+        radiance = mix(radiance, localRadiance, localWeight);
+      #else
+        radiance = localRadiance;
+        validity = localWeight;
+      #endif
     }
   #endif
 }

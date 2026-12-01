@@ -7,23 +7,37 @@
       vec2 material_AppearanceV2CausticsParallax;
 #endif
 #if {{HAS_ANIMATED_VORONOI_PATTERN}} == 1
+#if {{USE_MACRO_FEATURE_SWITCHES}} == 1 && {{ANIMATED_VORONOI_BOUNDARY_MATERIAL_ONLY}} == 1
+#ifndef MATERIAL_WATER_DISABLE_BOUNDARY_MATERIAL
       sampler2D material_AppearanceV2VoronoiTexture;
 #endif
+#else
+      sampler2D material_AppearanceV2VoronoiTexture;
+#endif
+#endif
 #if {{DETAIL_LAYER_COUNT}} > 0
+#if {{USE_MACRO_FEATURE_SWITCHES}} == 0
       float material_AppearanceV2Detail0Enabled;
 #if {{DETAIL_LAYER_COUNT}} > 1
       float material_AppearanceV2Detail1Enabled;
 #endif
       float material_AppearanceV2DetailEnabled;
+#endif
+#if {{USE_MACRO_FEATURE_SWITCHES}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS)
       float material_AppearanceV2DetailNormalStrength;
 #endif
-#if {{HAS_DEPTH_RESPONSE_ENABLE_UNIFORM}} == 1
+#else
+      float material_AppearanceV2DetailNormalStrength;
+#endif
+#endif
+#if {{HAS_DEPTH_RESPONSE_ENABLE_UNIFORM}} == 1 && {{USE_MACRO_FEATURE_SWITCHES}} == 0
       float material_AppearanceV2DepthResponseEnabled;
 #endif
-#if {{HAS_BOUNDARY_ALPHA_ENABLE_UNIFORM}} == 1
+#if {{HAS_BOUNDARY_ALPHA_ENABLE_UNIFORM}} == 1 && {{USE_MACRO_FEATURE_SWITCHES}} == 0
       float material_AppearanceV2BoundaryAlphaEnabled;
 #endif
-#if {{HAS_BOUNDARY_MATERIAL_ENABLE_UNIFORM}} == 1
+#if {{HAS_BOUNDARY_MATERIAL_ENABLE_UNIFORM}} == 1 && {{USE_MACRO_FEATURE_SWITCHES}} == 0
       float material_AppearanceV2BoundaryMaterialEnabled;
 #endif
 #ifdef MATERIAL_WATER_REFRACTION
@@ -40,6 +54,8 @@
 #endif
 
 #if {{DETAIL_LAYER_COUNT}} > 0
+#if {{USE_MACRO_FEATURE_SWITCHES}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS) && !defined(MATERIAL_WATER_DISABLE_DETAIL_0)
 #if {{DETAIL_0_USES_TEXTURE}} == 1
       sampler2D material_AppearanceV2Detail0Texture;
 #endif
@@ -47,13 +63,33 @@
       vec2 material_AppearanceV2Detail0Rotation;
       float material_AppearanceV2Detail0Strength;
 #endif
+#else
+#if {{DETAIL_0_USES_TEXTURE}} == 1
+      sampler2D material_AppearanceV2Detail0Texture;
+#endif
+      vec4 material_AppearanceV2Detail0Transform;
+      vec2 material_AppearanceV2Detail0Rotation;
+      float material_AppearanceV2Detail0Strength;
+#endif
+#endif
 #if {{DETAIL_LAYER_COUNT}} > 1
+#if {{USE_MACRO_FEATURE_SWITCHES}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS) && !defined(MATERIAL_WATER_DISABLE_DETAIL_1)
 #if {{DETAIL_1_USES_TEXTURE}} == 1
       sampler2D material_AppearanceV2Detail1Texture;
 #endif
       vec4 material_AppearanceV2Detail1Transform;
       vec2 material_AppearanceV2Detail1Rotation;
       float material_AppearanceV2Detail1Strength;
+#endif
+#else
+#if {{DETAIL_1_USES_TEXTURE}} == 1
+      sampler2D material_AppearanceV2Detail1Texture;
+#endif
+      vec4 material_AppearanceV2Detail1Transform;
+      vec2 material_AppearanceV2Detail1Rotation;
+      float material_AppearanceV2Detail1Strength;
+#endif
 #endif
 
 #if {{DEPTH_RESPONSE_MODEL}} == 3 || {{DEPTH_RESPONSE_MODEL}} == 4 || {{DEPTH_RESPONSE_MODEL}} == 5
@@ -199,7 +235,7 @@
 #endif
 #endif
 
-#if {{HAS_DIRECT_SPECULAR_ENABLE_UNIFORM}} == 1
+#if {{HAS_DIRECT_SPECULAR_ENABLE_UNIFORM}} == 1 && {{USE_MACRO_FEATURE_SWITCHES}} == 0
       float material_AppearanceDirectSpecularEnabled;
 #endif
 #endif

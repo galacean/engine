@@ -1,4 +1,4 @@
-        vec3 surfaceNormalWS = safeNormalize3(input.macroNormalWS, input.macroNormalWS);
+        mediump vec3 surfaceNormalWS = safeNormalize3(input.macroNormalWS, input.macroNormalWS);
 {{APPEARANCE_NORMAL_STATEMENTS}}
 #if {{CONNECTION_BEFORE_RAIN}}
 #ifdef MATERIAL_WATER_CONNECTIONS

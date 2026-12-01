@@ -62,6 +62,8 @@ export function assembleWaterSurfaceShader(
       : primaryClosure !== undefined
         ? 2
         : -1;
+  const hasBoundaryAlphaOutput =
+    appearance?.boundaryEffects.some((effect) => effect.outputs.alpha !== undefined) ?? false;
   const codegen: WaterSurfaceClosureCodegenOptions = {
     primaryColorClosure: primaryClosure,
     precomposedReplace: isOcean
@@ -70,6 +72,7 @@ export function assembleWaterSurfaceShader(
         ? appearance.composition === WaterSurfaceCompositionV2.PrecomposedReplace
         : undefined,
     coastalAlphaFullOverride: isOcean,
+    useMacroCoastalAlphaOverride: adapter.id === "heightfield" && hasBoundaryAlphaOutput,
     includeFinalClosure: !isOceanFar
   };
   return Object.freeze({

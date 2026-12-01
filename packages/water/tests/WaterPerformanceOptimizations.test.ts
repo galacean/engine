@@ -883,11 +883,24 @@ describe("Water P0 + P1 performance optimizations", () => {
       ["LakeHeightfieldHighHybrid.shader", lakeAotShaderSource]
     ] as const) {
       expect(source, `${label}: deferred centeredOpaqueColor`).toContain("centeredOpaqueSampled");
-      expect(source, `${label}: coastalAlphaWeight deep-water skip`).toContain("closureInput.coastalAlphaWeight >= 0.9999");
+      expect(source, `${label}: coastalAlpha deep-water skip`).toContain("closureInput.coastalAlpha >= 0.9999");
+      expect(source, `${label}: zero residual runtime float switches`).not.toMatch(
+        /material_(?:AppearanceV2Detail[01]?Enabled|AppearanceV2DepthResponseEnabled|AppearanceV2BoundaryAlphaEnabled|AppearanceV2BoundaryMaterialEnabled|AppearanceDirectSpecularEnabled|WavesEnabled|MicroNormalsEnabled|CompositionMode|LocalEnvironmentReflectionAvailable)/
+      );
+      expect(source, `${label}: zero dead GeometryBridge aliases`).not.toContain("waterSurface_");
+      expect((source.match(/evaluateWaterAnimatedVoronoiF1\(/g) ?? []).length, `${label}: single Voronoi call site`).toBe(2);
+      expect(source, `${label}: negative-exponent Voronoi pow stays highp`).not.toContain(
+        "mediump float appearanceBoundaryPatternResponse1 = pow("
+      );
+      expect(source, `${label}: centeredOpaque reuse guarded by sub-texel delta`).toContain(
+        "if (refractionUvDeltaSq <= 1e-6)"
+      );
       expect(source, `${label}: rain ripple fast gate`).toContain("if (rainRate > 0.0001)");
       expect(source, `${label}: secondary rain ripple gate`).toContain("if (rainRippleSecondaryAmount > 0.0)");
       const forwardVert = source.slice(source.indexOf("Varyings vert("), source.indexOf("void frag(Varyings input)"));
       const forwardFrag = source.slice(source.indexOf("void frag(Varyings input)"), source.indexOf('Pass "SSRReceiver"'));
+      expect(forwardVert, `${label}: vertex-hoisted Detail0/1 UVs`).toContain("output.appearanceDetailUv");
+      expect(forwardFrag, `${label}: consumes precomputed Detail0/1 UVs`).toContain("input.appearanceDetailUv");
       expect(forwardVert, `${label}: wave-0 Forward omits VS localMap fetch`).not.toContain(
         "texture2D(material_LocalMapTexture"
       );

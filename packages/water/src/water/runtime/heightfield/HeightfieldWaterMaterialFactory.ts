@@ -156,6 +156,25 @@ export const HEIGHTFIELD_WATER_SURFACE_GEOMETRY_ADAPTER = createWaterSurfaceGeom
 
 const IDENTITY_WATER_WORLD_TO_LOCAL_PLANAR = new Vector4(1, 0, 0, 0);
 const PRESENTATION_REVEAL_MACRO = ShaderMacro.getByName("MATERIAL_WATER_PRESENTATION_REVEAL");
+const DISABLE_DETAIL_0_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_DETAIL_0");
+const DISABLE_DETAIL_1_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_DETAIL_1");
+const DISABLE_DETAIL_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_DETAIL");
+const DISABLE_DEPTH_RESPONSE_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_DEPTH_RESPONSE");
+const DISABLE_BOUNDARY_ALPHA_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_BOUNDARY_ALPHA");
+const DISABLE_BOUNDARY_MATERIAL_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_BOUNDARY_MATERIAL");
+const DISABLE_DIRECT_SPECULAR_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_DIRECT_SPECULAR");
+const DISABLE_MICRO_NORMALS_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_MICRO_NORMALS");
+const DISABLE_WAVES_MACRO = ShaderMacro.getByName("MATERIAL_WATER_DISABLE_WAVES");
+const ALPHA_BLEND_MACRO = ShaderMacro.getByName("MATERIAL_WATER_ALPHA_BLEND");
+const PRECOMPOSED_REPLACE_MACRO = ShaderMacro.getByName("MATERIAL_WATER_PRECOMPOSED_REPLACE");
+
+const DETAIL_DISABLE_MACROS = [DISABLE_DETAIL_0_MACRO, DISABLE_DETAIL_1_MACRO] as const;
+const materialDefaultComposition = new WeakMap<Material, HeightfieldWaterCompositionMode>();
+
+function setShaderDataMacro(shaderData: Material["shaderData"], macro: ShaderMacro, enabled: boolean): void {
+  if (enabled) shaderData.enableMacro(macro);
+  else shaderData.disableMacro(macro);
+}
 
 interface NullableTextureShaderData {
   setTexture(propertyName: string, value: Texture | null): void;
@@ -219,26 +238,11 @@ function applyHeightfieldWaterSurfaceAppearanceFeatureFlags(state: HeightfieldWa
   const flags = state.surfaceAppearanceFeatureFlags;
   const shaderData = state.material.shaderData;
   const v2Active = active && readback.schemaVersion === WaterSurfaceAppearanceSchemaVersion.V2;
-  shaderData.setFloat(
-    WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.detailEnabled,
-    v2Active && flags.externalNormal ? 1 : 0
-  );
-  shaderData.setFloat(
-    WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.depthResponseEnabled,
-    v2Active && flags.depthTint ? 1 : 0
-  );
-  shaderData.setFloat(
-    WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.boundaryAlphaEnabled,
-    v2Active && flags.coastalAlpha ? 1 : 0
-  );
-  shaderData.setFloat(
-    WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.boundaryMaterialEnabled,
-    v2Active && flags.contactFoam ? 1 : 0
-  );
-  shaderData.setFloat(
-    HEIGHTFIELD_WATER_SHADER_PROPERTY.appearanceDirectSpecularEnabled,
-    active && flags.directSpecular ? 1 : 0
-  );
+  setShaderDataMacro(shaderData, DISABLE_DETAIL_MACRO, !(v2Active && flags.externalNormal));
+  setShaderDataMacro(shaderData, DISABLE_DEPTH_RESPONSE_MACRO, !(v2Active && flags.depthTint));
+  setShaderDataMacro(shaderData, DISABLE_BOUNDARY_ALPHA_MACRO, !(v2Active && flags.coastalAlpha));
+  setShaderDataMacro(shaderData, DISABLE_BOUNDARY_MATERIAL_MACRO, !(v2Active && flags.contactFoam));
+  setShaderDataMacro(shaderData, DISABLE_DIRECT_SPECULAR_MACRO, !(active && flags.directSpecular));
 }
 
 function glsl(value: number): string {
@@ -250,12 +254,12 @@ const HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS = heightfieldPlanarTra
 const HEIGHTFIELD_SSR_RAIN_ROUGHNESS_STATEMENTS = `
         // Half-resolution SSRReceiver skips fine rain-ripple micro-normal fetches;
         // apply only the conservative spatial-average storm roughness delta (~25% ripple coverage).
-#ifdef SCENE_SURFACE_CLIMATE_DRY
-        float rainRippleSurfaceRoughness = clamp(material_Roughness, 0.0, 1.0);
+#if defined(SCENE_SURFACE_CLIMATE_DRY) || defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS)
+        mediump float rainRippleSurfaceRoughness = clamp(material_Roughness, 0.0, 1.0);
 #else
-        float rainRate = clamp(scene_WeatherState.x, 0.0, 1.0) * material_MicroNormalsEnabled;
-        float rainRippleStormAmount = smoothstep(0.68, 1.0, rainRate);
-        float rainRippleSurfaceRoughness = clamp(
+        mediump float rainRate = clamp(scene_WeatherState.x, 0.0, 1.0);
+        mediump float rainRippleStormAmount = smoothstep(0.68, 1.0, rainRate);
+        mediump float rainRippleSurfaceRoughness = clamp(
           material_Roughness + rainRippleStormAmount * 0.02,
           material_Roughness,
           1.0
@@ -267,17 +271,37 @@ function surfaceNormalStatements(
   quality: WaterQualityTier,
   appearance: CompiledWaterSurfaceAppearanceV2,
   connectionBeforeRain: boolean,
-  simplifiedForSsr = false
+  simplifiedForSsr = false,
+  waveCount = 0
 ): string {
+  const useVertexDetail0Uv = appearance.detailLayers[0]?.space === WaterSurfaceDetailSpace.WorldXz;
+  const useVertexDetail1Uv = !simplifiedForSsr && appearance.detailLayers[1]?.space === WaterSurfaceDetailSpace.WorldXz;
+  const precomputedDetail0Uv = useVertexDetail0Uv
+    ? useVertexDetail1Uv
+      ? "input.appearanceDetailUv.xy"
+      : "input.appearanceDetailUv0"
+    : undefined;
+  const precomputedDetail1Uv = useVertexDetail0Uv && useVertexDetail1Uv ? "input.appearanceDetailUv.zw" : undefined;
   return renderWaterShaderTemplate(heightfieldSurfaceNormalTemplate, {
     APPEARANCE_NORMAL_STATEMENTS: createWaterSurfaceAppearanceV2NormalStatements(
       appearance,
       simplifiedForSsr
-        ? { boundedTime: true, maxDetailLayers: 1, meshUv: "input.atlasUv" }
+        ? {
+            boundedTime: true,
+            maxDetailLayers: 1,
+            meshUv: "input.atlasUv",
+            useMacroFeatureSwitches: true,
+            precomputedDetail0Uv,
+            orthonormalTbn: waveCount === 0
+          }
         : {
             boundedTime: true,
             meshUv: "input.atlasUv",
-            detail1DistanceWeight: "1.0 - smoothstep(45.0, 85.0, cameraDistance)"
+            detail1DistanceWeight: "1.0 - smoothstep(25.0, 55.0, cameraDistance)",
+            useMacroFeatureSwitches: true,
+            precomputedDetail0Uv,
+            precomputedDetail1Uv,
+            orthonormalTbn: waveCount === 0
           }
     ),
     CONNECTION_BEFORE_RAIN: Number(connectionBeforeRain),
@@ -296,10 +320,12 @@ function localMapDecodeStatements(useLocalBathymetry: boolean, fragmentStage: bo
   });
 }
 
-function heightfieldGeometryFunctions(): string {
+function heightfieldGeometryFunctions(waveCount: number, includeWindAndTime = true): string {
   return (
     WATER_CONNECTION_SHADER +
     renderWaterShaderTemplate(heightfieldGeometryTemplate, {
+      INCLUDE_WIND_AND_TIME: includeWindAndTime ? 1 : 0,
+      WAVE_COUNT: waveCount,
       TIME_PERIOD_SECONDS: HEIGHTFIELD_WATER_TIME_PERIOD_SECONDS.toFixed(1)
     })
   );
@@ -351,6 +377,7 @@ function sceneColorRefractionV2(
       ? 1
       : 2;
   return renderWaterShaderTemplate(heightfieldSceneColorRefractionTemplate, {
+    PRIMARY_COLOR_CLOSURE_MODEL: getWaterSurfacePrimaryColorClosureModelValue(appearance.primaryColorClosure),
     REFRACTION_FEATURE_ENABLED: appearance.refraction.enabled ? 1 : 0,
     REFRACTION_NORMAL_SOURCE:
       appearance.refraction.normalSource === WaterRefractionNormalSourceV2.FirstDetailLayer
@@ -378,11 +405,27 @@ function contactFoamShaderFunctionsV2(appearance: CompiledWaterSurfaceAppearance
         Math.max(maximum, effect.pattern?.model === model ? effect.pattern.octaves.count : 0) as 0 | 1 | 2 | 3,
       0
     );
+  const boundaryMaterialOnlyFor = (model: WaterPatternModelV2): boolean =>
+    appearance.boundaryEffects
+      .filter((effect) => effect.pattern?.model === model)
+      .every((effect) => effect.outputs.alpha === undefined);
+  const wrapIfBoundaryMaterialOnly = (model: WaterPatternModelV2, source: string): string =>
+    boundaryMaterialOnlyFor(model) ? `#ifndef MATERIAL_WATER_DISABLE_BOUNDARY_MATERIAL\n${source}\n#endif` : source;
   const deterministicOctaves = maximumOctavesFor(WaterPatternModelV2.Voronoi);
   const animatedOctaves = maximumOctavesFor(WaterPatternModelV2.AnimatedVoronoiF1);
   return [
-    deterministicOctaves === 0 ? "" : createWaterContactFoamShaderFunctions(deterministicOctaves),
-    animatedOctaves === 0 ? "" : createWaterAnimatedVoronoiF1ShaderFunctions(animatedOctaves)
+    deterministicOctaves === 0
+      ? ""
+      : wrapIfBoundaryMaterialOnly(
+          WaterPatternModelV2.Voronoi,
+          createWaterContactFoamShaderFunctions(deterministicOctaves)
+        ),
+    animatedOctaves === 0
+      ? ""
+      : wrapIfBoundaryMaterialOnly(
+          WaterPatternModelV2.AnimatedVoronoiF1,
+          createWaterAnimatedVoronoiF1ShaderFunctions(animatedOctaves)
+        )
   ].join("");
 }
 
@@ -416,21 +459,24 @@ function createHeightfieldV2FinalClosureStatements(
     appearance.depthResponse.model === WaterSurfaceDepthResponseModelV2.CompositeExponential
       ? `${getWaterSurfaceAppearanceV2DepthProperty("shallowColor")}.rgb`
       : "material_ShallowColor.rgb";
+  const hasBoundaryAlphaOutput = appearance.boundaryEffects.some((effect) => effect.outputs.alpha !== undefined);
   return renderWaterShaderTemplate(heightfieldFinalClosureTemplate, {
     USE_OPAQUE_TEXTURE: useOpaqueTexture ? 1 : 0,
     PRIMARY_COLOR_CLOSURE_MODEL: primaryColorClosureModel,
     REFRACTION_FEATURE_ENABLED: appearance.refraction.enabled ? 1 : 0,
     IS_PRECOMPOSED_REPLACE: isPrecomposedReplace ? 1 : 0,
+    USE_MACRO_COASTAL_ALPHA_OVERRIDE: hasBoundaryAlphaOutput ? 1 : 0,
+    LIT_SCENE_COLOR_CLOSURE: litSceneColorClosure ? 1 : 0,
     VALUE_003_SURFACECOLOR: surfaceColor,
-    VALUE_004_WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY_DEPTHRES:
-      WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.depthResponseEnabled,
     VALUE_006_LITSCENECOLORCLOSURE_1_0_0_0: litSceneColorClosure ? "1.0" : "0.0",
     VALUE_007_CREATEWATERSURFACEAPPEARANCEV2ALPHAINPUTASSIGNMENTS_:
       createWaterSurfaceAppearanceV2AlphaInputAssignments(appearance),
     VALUE_009_CREATEWATERSURFACEV2EVALUATIONSTATEMENT_RESOLVEDWATE: createWaterSurfaceV2EvaluationStatement(
       "resolvedWaterClosure",
       "closureInput",
-      litSceneColorClosure ? "0.0" : undefined
+      litSceneColorClosure ? "0.0" : undefined,
+      undefined,
+      false
     )
   });
 }
@@ -473,8 +519,11 @@ function ssrReceiverPass(
     hasDepthResponseEnableUniform: false,
     hasBoundaryAlphaEnableUniform: false,
     hasBoundaryMaterialEnableUniform: false,
-    hasDirectSpecularEnableUniform: false
+    hasDirectSpecularEnableUniform: false,
+    useMacroFeatureSwitches: true
   });
+  const useFlowAdvected = appearance.detailLayers[0]?.space === WaterSurfaceDetailSpace.FlowAdvected;
+  const useVertexDetail0Uv = appearance.detailLayers[0]?.space === WaterSurfaceDetailSpace.WorldXz;
   const surfaceReplacements: Readonly<Record<string, string | number>> = {
     VALUE_004_APPEARANCEUNIFORMS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrAppearanceUniforms",
@@ -482,14 +531,11 @@ function ssrReceiverPass(
     ),
     SSR_WAVE_COUNT: waveCount,
     USE_OBJECT_POSITION: appearance.detailLayers[0]?.space === WaterSurfaceDetailSpace.ObjectXz ? 1 : 0,
-    USE_FLOW_ADVECTED_DETAIL: appearance.detailLayers[0]?.space === WaterSurfaceDetailSpace.FlowAdvected ? 1 : 0,
+    USE_FLOW_ADVECTED_DETAIL: useFlowAdvected ? 1 : 0,
+    USE_VERTEX_DETAIL_0_UV: useVertexDetail0Uv ? 1 : 0,
     VALUE_007_HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrPlanarTransform",
       HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS
-    ),
-    VALUE_008_HEIGHTFIELD_WATER_RAIN_RIPPLE_SHADER_FUNCTIONS: registerGeneratedWaterShaderModule(
-      "HeightfieldSsrRainRipple",
-      HEIGHTFIELD_WATER_RAIN_RIPPLE_SHADER_FUNCTIONS
     ),
     SURFACE_NORMAL_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrNormalFunctions",
@@ -497,7 +543,7 @@ function ssrReceiverPass(
     ),
     HEIGHTFIELD_GEOMETRY_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrGeometry",
-      heightfieldGeometryFunctions()
+      heightfieldGeometryFunctions(waveCount, waveCount > 0 || useFlowAdvected)
     ),
     VALUE_024_GLSL_HEIGHTFIELD_WATER_SURFACE_TUNING_MINIMUMFLOWSPEED: glsl(
       HEIGHTFIELD_WATER_SURFACE_TUNING.minimumFlowSpeed
@@ -526,7 +572,7 @@ function ssrReceiverPass(
     ),
     SURFACE_NORMAL_STATEMENTS: registerGeneratedWaterShaderModule(
       "HeightfieldSsrSurfaceNormal",
-      surfaceNormalStatements(quality, appearance, true, true)
+      surfaceNormalStatements(quality, appearance, true, true, waveCount)
     )
   };
   const modularPassSource = renderWaterShaderTemplate(heightfieldSSRReceiverTemplate, surfaceReplacements);
@@ -584,6 +630,13 @@ export function createHeightfieldWaterShaderSource(
     flow: "flowXZ",
     sceneColor: "centeredOpaqueColor"
   });
+  const isPrecomposedReplace = surfaceAppearanceV2.composition === WaterSurfaceCompositionV2.PrecomposedReplace;
+  const usesShoreDampingWidth =
+    (useSceneDepth || useOpaqueTexture) &&
+    surfaceAppearanceV2.refraction.enabled &&
+    (!useSceneDepth || surfaceAppearanceV2.refraction.validation !== WaterRefractionValidationModeV2.ShiftedSceneDepth);
+  const useVertexDetail0Uv = surfaceAppearanceV2.detailLayers[0]?.space === WaterSurfaceDetailSpace.WorldXz;
+  const useVertexDetail1Uv = surfaceAppearanceV2.detailLayers[1]?.space === WaterSurfaceDetailSpace.WorldXz;
   const shaderTemplateReplacements: Readonly<Record<string, string | number>> = {
     VALUE_001_SURFACEAPPEARANCENAME: surfaceAppearanceName,
     VALUE_002_DEPTHSOURCENAME: depthSourceName,
@@ -596,9 +649,13 @@ export function createHeightfieldWaterShaderSource(
     USE_SCENE_DEPTH: useSceneDepth ? 1 : 0,
     USE_CAMERA_OPAQUE_TEXTURE: useSceneDepth || useOpaqueTexture ? 1 : 0,
     PRIMARY_COLOR_CLOSURE_MODEL: getWaterSurfacePrimaryColorClosureModelValue(surfaceAppearanceV2.primaryColorClosure),
+    IS_PRECOMPOSED_REPLACE: isPrecomposedReplace ? 1 : 0,
+    USES_SHORE_DAMPING_WIDTH: usesShoreDampingWidth ? 1 : 0,
+    USE_VERTEX_DETAIL_0_UV: useVertexDetail0Uv ? 1 : 0,
+    USE_VERTEX_DETAIL_1_UV: useVertexDetail1Uv ? 1 : 0,
     VALUE_008_CREATEWATERSURFACEAPPEARANCEV2UNIFORMDECLARATIONS_SURFAC: registerGeneratedWaterShaderModule(
       "HeightfieldForwardAppearanceUniforms",
-      createWaterSurfaceAppearanceV2UniformDeclarations(surfaceAppearanceV2)
+      createWaterSurfaceAppearanceV2UniformDeclarations(surfaceAppearanceV2, { useMacroFeatureSwitches: true })
     ),
     VALUE_009_REFLECTIONUNIFORMDECLARATIONS_QUALITY: registerGeneratedWaterShaderModule(
       "HeightfieldForwardEnvironmentReflectionUniforms",
@@ -654,7 +711,7 @@ export function createHeightfieldWaterShaderSource(
     ),
     HEIGHTFIELD_GEOMETRY_FUNCTIONS: registerGeneratedWaterShaderModule(
       "HeightfieldForwardGeometry",
-      heightfieldGeometryFunctions()
+      heightfieldGeometryFunctions(waveCount, true)
     ),
     VALUE_035_USELOCALBATHYMETRY_FLOAT_AUTHOREDDEPTH_WATERSPATIALFIELD: registerGeneratedWaterShaderModule(
       "HeightfieldForwardLocalMapVertexDecode",
@@ -699,13 +756,9 @@ export function createHeightfieldWaterShaderSource(
     VALUE_047_GLSL_HEIGHTFIELD_WATER_SURFACE_TUNING_FLOWINGDIRECTIONWE: glsl(
       HEIGHTFIELD_WATER_SURFACE_TUNING.flowingDirectionWeight
     ),
-    VALUE_048_SHAREDSURFACEASSEMBLY_GEOMETRYBRIDGESOURCE: registerGeneratedWaterShaderModule(
-      "HeightfieldForwardGeometryBridge",
-      sharedSurfaceAssembly.geometryBridgeSource
-    ),
     SURFACE_NORMAL_STATEMENTS: registerGeneratedWaterShaderModule(
       "HeightfieldSurfaceNormal",
-      surfaceNormalStatements(quality, surfaceAppearanceV2, true)
+      surfaceNormalStatements(quality, surfaceAppearanceV2, true, false, waveCount)
     ),
     VALUE_054_LOCALBATHYMETRYOPTICALDEPTHREFINEMENT_USELOCALBATHYMETRY: registerGeneratedWaterShaderModule(
       "HeightfieldForwardLocalBathymetryOpticalDepth",
@@ -714,7 +767,10 @@ export function createHeightfieldWaterShaderSource(
 
     VALUE_066_CREATEWATERSURFACEAPPEARANCEV2BOUNDARYSTATEMENTS_SURFACE: registerGeneratedWaterShaderModule(
       "HeightfieldForwardAppearanceBoundaries",
-      createWaterSurfaceAppearanceV2BoundaryStatements(surfaceAppearanceV2, resolvedFields, { boundedTime: true })
+      createWaterSurfaceAppearanceV2BoundaryStatements(surfaceAppearanceV2, resolvedFields, {
+        boundedTime: true,
+        useMacroFeatureSwitches: true
+      })
     ),
     VALUE_067_WATERDIFFUSELIGHTINGSTATEMENTS_LITSCENECOLORCLOSURE: registerGeneratedWaterShaderModule(
       "HeightfieldForwardDiffuseLighting",
@@ -737,7 +793,6 @@ export function createHeightfieldWaterShaderSource(
       createHeightfieldV2FinalClosureStatements(surfaceAppearanceV2, useOpaqueTexture)
     ),
 
-    VALUE_092_HEIGHTFIELDWATERCOMPOSITIONMODE_ALPHABLEND_0_5: HeightfieldWaterCompositionMode.AlphaBlend + 0.5,
     VALUE_093_CREATEWATERSURFACEV2RESOLVEDOUTPUTSTATEMENT_VEC4_FRAGMEN: registerGeneratedWaterShaderModule(
       "HeightfieldForwardResolvedOutput",
       createWaterSurfaceV2ResolvedOutputStatement("vec4(fragmentColor, fragmentAlpha)")
@@ -994,7 +1049,7 @@ function bindHeightfieldWaterSurfaceAppearanceV2(
       getWaterSurfaceAppearanceV2DetailProperty(index, "texture"),
       textureBinding?.texture ?? null
     );
-    shaderData.setFloat(getWaterSurfaceAppearanceV2DetailProperty(index, "enabled"), textureBinding ? 1 : 0);
+    setShaderDataMacro(shaderData, DETAIL_DISABLE_MACROS[index], !!layer && !textureBinding);
     if (!layer) continue;
     shaderData.setVector4(
       getWaterSurfaceAppearanceV2DetailProperty(index, "transform"),
@@ -1038,12 +1093,12 @@ function bindHeightfieldWaterSurfaceAppearanceV2(
     }
   });
   shaderData.setFloat(WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.refractionUvScale, appearance.refraction.uvScale);
-  setHeightfieldWaterCompositionMode(
-    state,
+  const defaultComposition =
     appearance.composition === WaterSurfaceCompositionV2.PrecomposedReplace
       ? HeightfieldWaterCompositionMode.PrecomposedReplace
-      : HeightfieldWaterCompositionMode.AlphaBlend
-  );
+      : HeightfieldWaterCompositionMode.AlphaBlend;
+  materialDefaultComposition.set(state.material, defaultComposition);
+  setHeightfieldWaterCompositionMode(state, defaultComposition);
 }
 
 export function setHeightfieldWaterSurfaceAppearanceBinding(
@@ -1114,7 +1169,19 @@ export function setHeightfieldWaterCompositionMode(
   mode: HeightfieldWaterCompositionMode
 ): void {
   const shaderData = state.material.shaderData;
-  shaderData.setFloat(HEIGHTFIELD_WATER_SHADER_PROPERTY.compositionMode, mode);
+  const defaultMode = materialDefaultComposition.get(state.material) ?? mode;
+  setShaderDataMacro(
+    shaderData,
+    ALPHA_BLEND_MACRO,
+    defaultMode === HeightfieldWaterCompositionMode.PrecomposedReplace &&
+      mode === HeightfieldWaterCompositionMode.AlphaBlend
+  );
+  setShaderDataMacro(
+    shaderData,
+    PRECOMPOSED_REPLACE_MACRO,
+    defaultMode === HeightfieldWaterCompositionMode.AlphaBlend &&
+      mode === HeightfieldWaterCompositionMode.PrecomposedReplace
+  );
   shaderData.setInt(
     HEIGHTFIELD_WATER_SHADER_PROPERTY.blendEnabled,
     mode === HeightfieldWaterCompositionMode.AlphaBlend ? 1 : 0
@@ -1129,8 +1196,9 @@ export function setHeightfieldWaterFeatureFlags(
   state: HeightfieldWaterMaterialState,
   flags: HeightfieldWaterFeatureFlags
 ): void {
-  state.material.shaderData.setFloat(HEIGHTFIELD_WATER_SHADER_PROPERTY.wavesEnabled, flags.waves ? 1 : 0);
-  state.material.shaderData.setFloat(HEIGHTFIELD_WATER_SHADER_PROPERTY.microNormalsEnabled, flags.microNormals ? 1 : 0);
+  const shaderData = state.material.shaderData;
+  setShaderDataMacro(shaderData, DISABLE_WAVES_MACRO, state.waveSet.shaderWaveCount > 0 && !flags.waves);
+  setShaderDataMacro(shaderData, DISABLE_MICRO_NORMALS_MACRO, !flags.microNormals);
 }
 
 /**

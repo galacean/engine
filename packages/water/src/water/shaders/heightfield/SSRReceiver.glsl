@@ -3,23 +3,30 @@
       #include "ShaderLibrary/Common/Transform.glsl"
       #include "ShaderLibrary/Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl"
 
+#if {{SSR_WAVE_COUNT}} > 0 || {{USE_FLOW_ADVECTED_DETAIL}} == 1
       vec4 scene_ElapsedTime;
       vec3 scene_WindVelocity;
       vec3 material_WindVelocity;
       float material_WindVelocityOverride;
+#endif
       sampler2D material_LocalMapTexture;
 {{VALUE_004_APPEARANCEUNIFORMS}}
       vec4 material_LocalMapDecode;
+#if {{SSR_WAVE_COUNT}} > 0 || {{USE_FLOW_ADVECTED_DETAIL}} == 1
       vec4 material_WaterWorldToLocalPlanar;
       float material_TimeScale;
-      float material_WaveStrength;
-      float material_WavesEnabled;
-      float material_ShoreDampingWidth;
       float material_SurfaceTimeOverride;
-      float material_MicroNormalsEnabled;
+#endif
+#if {{SSR_WAVE_COUNT}} > 0
+      float material_WaveStrength;
+      float material_ShoreDampingWidth;
+#endif
       float material_Roughness;
       float material_ScreenSpaceReflectionIntensity;
       vec4 camera_SSRParams;
+#if !defined(SCENE_SURFACE_CLIMATE_DRY) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS)
+      vec4 scene_WeatherState;
+#endif
 #ifdef MATERIAL_WATER_PRESENTATION_REVEAL
       float material_PresentationRevealProgress;
       float material_PresentationRevealBand;
@@ -73,6 +80,11 @@
 #endif
         vec3 tangentWS;
         vec2 atlasUv;
+#if {{USE_VERTEX_DETAIL_0_UV}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS) && !defined(MATERIAL_WATER_DISABLE_DETAIL_0)
+        vec2 appearanceDetailUv0;
+#endif
+#endif
 #if {{SSR_WAVE_COUNT}} > 0
         float waveOffset;
 #endif
@@ -82,9 +94,10 @@
         layout(location = 1) vec4 receiverDepth;
       };
 
+#if {{SSR_WAVE_COUNT}} > 0 || {{USE_FLOW_ADVECTED_DETAIL}} == 1
 {{VALUE_007_HEIGHTFIELD_WATER_PLANAR_TRANSFORM_SHADER_FUNCTIONS}}
+#endif
 
-{{VALUE_008_HEIGHTFIELD_WATER_RAIN_RIPPLE_SHADER_FUNCTIONS}}
 {{SURFACE_NORMAL_FUNCTIONS}}
 {{HEIGHTFIELD_GEOMETRY_FUNCTIONS}}
 
@@ -130,6 +143,9 @@
         varyings.worldPosition = baseWorldPosition.xyz + computedBaseNormalWS * waveOffset;
 #else
         vec3 computedMacroNormalWS = computedBaseNormalWS;
+        computedBaseTangentWS = normalize(
+          computedBaseTangentWS - computedBaseNormalWS * dot(computedBaseTangentWS, computedBaseNormalWS)
+        );
         gl_Position = renderer_MVPMat * attr.POSITION;
         varyings.worldPosition = baseWorldPosition.xyz;
 #endif
@@ -142,6 +158,15 @@
 #endif
         varyings.tangentWS = computedBaseTangentWS;
         varyings.atlasUv = attr.TEXCOORD_0;
+#if {{USE_VERTEX_DETAIL_0_UV}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS) && !defined(MATERIAL_WATER_DISABLE_DETAIL_0)
+        vec2 detail0Scaled = baseWorldPosition.xz * material_AppearanceV2Detail0Transform.xy;
+        varyings.appearanceDetailUv0 = vec2(
+          detail0Scaled.x * material_AppearanceV2Detail0Rotation.x - detail0Scaled.y * material_AppearanceV2Detail0Rotation.y,
+          detail0Scaled.x * material_AppearanceV2Detail0Rotation.y + detail0Scaled.y * material_AppearanceV2Detail0Rotation.x
+        ) + material_AppearanceV2Detail0Transform.zw;
+#endif
+#endif
 #if {{SSR_WAVE_COUNT}} > 0
         varyings.waveOffset = waveOffset;
 #endif
@@ -224,7 +249,7 @@
 #endif
 {{SURFACE_NORMAL_STATEMENTS}}
         if (rainRippleSurfaceRoughness >= camera_SSRParams.y) discard;
-        vec3 viewDirection = safeNormalize3(camera_Position - input.worldPosition, vec3(0.0, 1.0, 0.0));
+        mediump vec3 viewDirection = safeNormalize3(camera_Position - input.worldPosition, vec3(0.0, 1.0, 0.0));
         surfaceNormalWS *= step(0.0, dot(surfaceNormalWS, viewDirection)) * 2.0 - 1.0;
         HeightfieldSSRReceiverOutput ssrOutput;
         ssrOutput.normalRoughness = packSSRNormalRoughness(surfaceNormalWS, rainRippleSurfaceRoughness);

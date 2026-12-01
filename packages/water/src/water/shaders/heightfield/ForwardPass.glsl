@@ -32,18 +32,21 @@
       float material_Alpha;
       float material_Clarity;
       float material_TimeScale;
+#if {{WAVE_COUNT}} > 0
       float material_WaveStrength;
+#endif
+#if {{WAVE_COUNT}} > 0 || {{USES_SHORE_DAMPING_WIDTH}} == 1
       float material_ShoreDampingWidth;
+#endif
       float material_SurfaceTimeOverride;
-      float material_CompositionMode;
-      float material_WavesEnabled;
-      float material_MicroNormalsEnabled;
 #ifdef MATERIAL_WATER_PRESENTATION_REVEAL
       float material_PresentationRevealProgress;
       float material_PresentationRevealBand;
       vec2 material_PresentationRevealRepeat;
 #endif
+#if {{WAVE_COUNT}} > 0
       float material_MaxVerticalDisplacement;
+#endif
 #if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0
       vec3 material_AbsorptionCoefficient;
       vec3 material_ScatteringColor;
@@ -108,6 +111,15 @@
         vec3 macroNormalWS;
         vec3 tangentWS;
         vec2 atlasUv;
+#if {{USE_VERTEX_DETAIL_0_UV}} == 1 && {{USE_VERTEX_DETAIL_1_UV}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS)
+        vec4 appearanceDetailUv;
+#endif
+#elif {{USE_VERTEX_DETAIL_0_UV}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS) && !defined(MATERIAL_WATER_DISABLE_DETAIL_0)
+        vec2 appearanceDetailUv0;
+#endif
+#endif
 #if {{WAVE_COUNT}} > 0
         float waveOffset;
 #endif
@@ -174,6 +186,9 @@
         vec4 computedClipPosition = renderer_MVPMat * localPosition;
 #else
         vec3 computedMacroNormalWS = computedBaseNormalWS;
+        computedBaseTangentWS = normalize(
+          computedBaseTangentWS - computedBaseNormalWS * dot(computedBaseTangentWS, computedBaseNormalWS)
+        );
         vec3 displacedWorldPosition = baseWorldPosition.xyz;
         vec4 computedClipPosition = renderer_MVPMat * attr.POSITION;
 #endif
@@ -188,6 +203,35 @@
         output.macroNormalWS = computedMacroNormalWS;
         output.tangentWS = computedBaseTangentWS;
         output.atlasUv = computedAtlasUv;
+#if {{USE_VERTEX_DETAIL_0_UV}} == 1 && {{USE_VERTEX_DETAIL_1_UV}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS)
+        vec2 detail0Uv = vec2(0.0);
+#ifndef MATERIAL_WATER_DISABLE_DETAIL_0
+        vec2 detail0Scaled = baseWorldPosition.xz * material_AppearanceV2Detail0Transform.xy;
+        detail0Uv = vec2(
+          detail0Scaled.x * material_AppearanceV2Detail0Rotation.x - detail0Scaled.y * material_AppearanceV2Detail0Rotation.y,
+          detail0Scaled.x * material_AppearanceV2Detail0Rotation.y + detail0Scaled.y * material_AppearanceV2Detail0Rotation.x
+        ) + material_AppearanceV2Detail0Transform.zw;
+#endif
+        vec2 detail1Uv = vec2(0.0);
+#ifndef MATERIAL_WATER_DISABLE_DETAIL_1
+        vec2 detail1Scaled = baseWorldPosition.xz * material_AppearanceV2Detail1Transform.xy;
+        detail1Uv = vec2(
+          detail1Scaled.x * material_AppearanceV2Detail1Rotation.x - detail1Scaled.y * material_AppearanceV2Detail1Rotation.y,
+          detail1Scaled.x * material_AppearanceV2Detail1Rotation.y + detail1Scaled.y * material_AppearanceV2Detail1Rotation.x
+        ) + material_AppearanceV2Detail1Transform.zw;
+#endif
+        output.appearanceDetailUv = vec4(detail0Uv, detail1Uv);
+#endif
+#elif {{USE_VERTEX_DETAIL_0_UV}} == 1
+#if !defined(MATERIAL_WATER_DISABLE_DETAIL) && !defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS) && !defined(MATERIAL_WATER_DISABLE_DETAIL_0)
+        vec2 detail0Scaled = baseWorldPosition.xz * material_AppearanceV2Detail0Transform.xy;
+        output.appearanceDetailUv0 = vec2(
+          detail0Scaled.x * material_AppearanceV2Detail0Rotation.x - detail0Scaled.y * material_AppearanceV2Detail0Rotation.y,
+          detail0Scaled.x * material_AppearanceV2Detail0Rotation.y + detail0Scaled.y * material_AppearanceV2Detail0Rotation.x
+        ) + material_AppearanceV2Detail0Transform.zw;
+#endif
+#endif
 #if {{WAVE_COUNT}} > 0
         output.waveOffset = waveOffset;
 #endif
@@ -218,16 +262,22 @@
             material_LocalMapDecode.z * (2.0 / 255.0)
           )
         );
-        float coverage = smoothstep(-coverageHalfWidth, coverageHalfWidth, signedDistance);
-        bool precomposedReplace = material_CompositionMode > {{VALUE_092_HEIGHTFIELDWATERCOMPOSITIONMODE_ALPHABLEND_0_5}};
-        if (precomposedReplace && coverage <= 0.001) discard;
+        mediump float coverage = smoothstep(-coverageHalfWidth, coverageHalfWidth, signedDistance);
+#if {{IS_PRECOMPOSED_REPLACE}} == 1
+#ifndef MATERIAL_WATER_ALPHA_BLEND
+        if (coverage <= 0.001) discard;
+#endif
+#else
+#ifdef MATERIAL_WATER_PRECOMPOSED_REPLACE
+        if (coverage <= 0.001) discard;
+#endif
+#endif
 #if {{WAVE_COUNT}} > 0
-        vec3 baseNormalWS = input.baseNormalWS;
+        mediump vec3 baseNormalWS = input.baseNormalWS;
         float waveOffset = input.waveOffset;
         vec3 baseWorldPosition = input.worldPosition - baseNormalWS * waveOffset;
 #else
-        vec3 baseNormalWS = input.macroNormalWS;
-        float waveOffset = 0.0;
+        mediump vec3 baseNormalWS = input.macroNormalWS;
         vec3 baseWorldPosition = input.worldPosition;
 #endif
         vec3 cameraToSurfaceDelta = camera_Position - input.worldPosition;
@@ -255,44 +305,41 @@
         signedDistance = waterConnectionShore(baseWorldPosition.xz, signedDistance);
 #endif
         float heightfieldObstacleContact = opticalDepth;
-{{VALUE_048_SHAREDSURFACEASSEMBLY_GEOMETRYBRIDGESOURCE}}
 {{SURFACE_NORMAL_STATEMENTS}}
-        vec3 viewDirection = cameraDistance > 0.001
+        mediump vec3 viewDirection = cameraDistance > 0.001
           ? cameraToSurfaceDelta / cameraDistance
           : baseNormalWS;
-        float normalFacing = step(0.0, dot(surfaceNormalWS, viewDirection)) * 2.0 - 1.0;
+        mediump float normalFacing = step(0.0, dot(surfaceNormalWS, viewDirection)) * 2.0 - 1.0;
         surfaceNormalWS *= normalFacing;
-        float normalDotView = saturate(dot(surfaceNormalWS, viewDirection));
+        mediump float normalDotView = saturate(dot(surfaceNormalWS, viewDirection));
 {{VALUE_054_LOCALBATHYMETRYOPTICALDEPTHREFINEMENT_USELOCALBATHYMETRY}}
-        float fresnelF0 = clamp(material_FresnelF0, 0.0, 1.0);
+        mediump float fresnelF0 = clamp(material_FresnelF0, 0.0, 1.0);
 {{VALUE_066_CREATEWATERSURFACEAPPEARANCEV2BOUNDARYSTATEMENTS_SURFACE}}
 {{VALUE_067_WATERDIFFUSELIGHTINGSTATEMENTS_LITSCENECOLORCLOSURE}}
 {{VALUE_069_CREATEWATERSURFACEAPPEARANCEV2DEPTHRESPONSESTATEMENTS_SU}}
-        float clarity = saturate(material_Clarity);
+        mediump float clarity = saturate(material_Clarity);
         // Authored color is resolved only by the shared V2 Closure below.
 #if ({{PRIMARY_COLOR_CLOSURE_MODEL}} != 2 && {{PRIMARY_COLOR_CLOSURE_MODEL}} != 4) || !{{USE_CAMERA_OPAQUE_TEXTURE}}
-        vec3 waterColor = material_ShallowColor.rgb;
+        mediump vec3 waterColor = material_ShallowColor.rgb;
 #else
-        vec3 waterColor = vec3(0.0);
+        mediump vec3 waterColor = vec3(0.0);
 #endif
-        vec3 centeredOpaqueColor = waterColor;
+        mediump vec3 centeredOpaqueColor = waterColor;
         bool centeredOpaqueSampled = false;
-        vec3 displacedOpaqueColor = waterColor;
-        vec2 refractionUvDelta = vec2(0.0);
-        float refractionDepthContinuity = 1.0;
-        float refractionSampleValidity = 0.0;
-        float refractionDepthWeight = 0.0;
-        float refractionShoreWeight = 0.0;
+        mediump vec3 displacedOpaqueColor = waterColor;
+        mediump float refractionSampleValidity = 0.0;
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == 1
+        mediump float refractionDepthWeight = 0.0;
+        mediump float refractionShoreWeight = 0.0;
+#endif
 {{VALUE_068_SCENECOLORREFRACTIONV2_QUALITY_SURFACEAPPEARANCEV2_USESC}}
 {{VALUE_070_SURFACEREFLECTIONSTATEMENTS_QUALITY}}
 {{VALUE_071_CREATEHEIGHTFIELDV2FINALCLOSURESTATEMENTS_SURFACEAPPEARA}}
 
         // C and A are retained independently so framebuffer analysis can prove
         // whether the legacy transparent path applies the opaque background twice.
-        vec3 shaderCompositedColor = resolvedWaterClosure.rgb;
-        float surfaceAlpha = resolvedWaterClosure.a;
-        vec3 fragmentColor = shaderCompositedColor;
-        float fragmentAlpha = surfaceAlpha;
+        mediump vec3 fragmentColor = resolvedWaterClosure.rgb;
+        mediump float fragmentAlpha = resolvedWaterClosure.a;
 #ifdef MATERIAL_WATER_PRESENTATION_REVEAL
         float presentationBand = max(material_PresentationRevealBand, 0.0001);
         vec2 presentationTileUv = fract(input.atlasUv * max(material_PresentationRevealRepeat, vec2(1.0)));
@@ -330,10 +377,16 @@
         fragmentColor = mix(fragmentColor, presentationCrestColor, presentationCrest * 0.72);
         fragmentAlpha *= presentationVisibility;
 #endif
-        if (precomposedReplace) {
-          // Precomposed-replace writes complete C. Blend is disabled by the
-          // matching material render-state binding, so B is not consumed again.
-          fragmentAlpha = 1.0;
-        }
+#if {{IS_PRECOMPOSED_REPLACE}} == 1
+#ifndef MATERIAL_WATER_ALPHA_BLEND
+        // Precomposed-replace writes complete C. Blend is disabled by the
+        // matching material render-state binding, so B is not consumed again.
+        fragmentAlpha = 1.0;
+#endif
+#else
+#ifdef MATERIAL_WATER_PRECOMPOSED_REPLACE
+        fragmentAlpha = 1.0;
+#endif
+#endif
         {{VALUE_093_CREATEWATERSURFACEV2RESOLVEDOUTPUTSTATEMENT_VEC4_FRAGMEN}}
       }

@@ -24,7 +24,6 @@
       #endif
       #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
       samplerCube material_LocalReflectionCubeTexture;
-      float material_LocalEnvironmentReflectionAvailable;
       vec4 material_LocalEnvironmentReflectionParameters;
       float material_LocalEnvironmentReflectionMaximumMip;
       vec4 material_LocalEnvironmentReflectionProbePosition;

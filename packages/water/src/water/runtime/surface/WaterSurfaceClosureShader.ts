@@ -17,6 +17,7 @@ export interface WaterSurfaceClosureCodegenOptions {
   readonly primaryColorClosure?: WaterSurfacePrimaryColorClosure;
   readonly precomposedReplace?: boolean;
   readonly coastalAlphaFullOverride?: boolean;
+  readonly useMacroCoastalAlphaOverride?: boolean;
   readonly includeFinalClosure?: boolean;
 }
 
@@ -44,6 +45,7 @@ export function createWaterSurfaceClosureShaderFunctions(
       PRIMARY_COLOR_CLOSURE_MODEL: primaryModel,
       HAS_PRECOMPOSED_REPLACE: precomposedReplace,
       COASTAL_ALPHA_FULL_OVERRIDE: codegen.coastalAlphaFullOverride ? 1 : 0,
+      USE_MACRO_COASTAL_ALPHA_OVERRIDE: codegen.useMacroCoastalAlphaOverride ? 1 : 0,
       INCLUDE_FINAL_CLOSURE: codegen.includeFinalClosure === false ? 0 : 1
     })
   );
@@ -54,7 +56,8 @@ export function createWaterSurfaceV2EvaluationStatement(
   outputExpression: string,
   inputExpression: string,
   foamColorWeightExpression?: string,
-  depthOpacityExpression?: string
+  depthOpacityExpression?: string,
+  declareOutput = true
 ): string {
   if (
     outputExpression.trim().length === 0 ||
@@ -75,7 +78,7 @@ export function createWaterSurfaceV2EvaluationStatement(
           ? [foamColorWeightExpression]
           : [])
     ],
-    "vec4"
+    declareOutput ? "vec4" : undefined
   );
 }
 

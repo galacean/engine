@@ -501,10 +501,6 @@ export function applyWaterSurfaceReflectionBinding(
     WATER_OPTICS_SHADER_PROPERTY.localReflectionCubeTexture,
     readback.localProbeTexture ?? null
   );
-  shaderData.setFloat(
-    WATER_OPTICS_SHADER_PROPERTY.localEnvironmentReflectionAvailable,
-    readback.localEnvironmentAvailable ? 1 : 0
-  );
   shaderData.setFloat(WATER_OPTICS_SHADER_PROPERTY.environmentFallbackIntensity, readback.environmentFallbackIntensity);
   shaderData.setFloat(WATER_OPTICS_SHADER_PROPERTY.environmentReflectionBlend, readback.secondaryEnvironmentWeight);
   const inverseRotationRadians = (-readback.environmentRotationDegrees * Math.PI) / 180;

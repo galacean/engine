@@ -1,29 +1,50 @@
+        {
 #if {{PRIMARY_COLOR_CLOSURE_IS_LIT_SCENE}}
-        float refractionEffectiveDepthTint = appearanceDepthTintFactor * material_AppearanceV2DepthResponseEnabled;
+#ifdef MATERIAL_WATER_DISABLE_DEPTH_RESPONSE
+        mediump float refractionEffectiveDepthTint = 0.0;
+#else
+        mediump float refractionEffectiveDepthTint = appearanceDepthTintFactor;
+#endif
 #ifdef MATERIAL_WATER_CONNECTIONS
         refractionEffectiveDepthTint *= connectionFacts.x;
 #endif
 #if {{IS_PRECOMPOSED_REPLACE}}
+#ifdef MATERIAL_WATER_ALPHA_BLEND
+        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999;
+#elif defined(MATERIAL_WATER_DISABLE_BOUNDARY_ALPHA)
+        bool skipOpaqueColorForFullTint = false;
+#else
         bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999
-          && material_AppearanceV2BoundaryAlphaEnabled >= 0.9999
           && appearanceCoastalAlpha >= 0.9999
           && coverage >= 0.9999;
+#endif
+#else
+#ifdef MATERIAL_WATER_PRECOMPOSED_REPLACE
+#ifdef MATERIAL_WATER_DISABLE_BOUNDARY_ALPHA
+        bool skipOpaqueColorForFullTint = false;
+#else
+        bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999
+          && appearanceCoastalAlpha >= 0.9999
+          && coverage >= 0.9999;
+#endif
 #else
         bool skipOpaqueColorForFullTint = refractionEffectiveDepthTint >= 0.9999;
+#endif
 #endif
 #else
         bool skipOpaqueColorForFullTint = false;
 #endif
 #if defined(MATERIAL_WATER_REFRACTION) && {{REFRACTION_FEATURE_ENABLED}} == 1
 #if {{REFRACTION_NORMAL_SOURCE}} == 2
-        vec2 refractionNormalDelta = appearanceLayerNormal0.xy;
+        mediump vec2 refractionNormalDelta = appearanceLayerNormal0.xy;
 #elif {{REFRACTION_NORMAL_SOURCE}} == 1
-        vec2 refractionNormalDelta = appearanceNormalTS.xy;
+        mediump vec2 refractionNormalDelta = appearanceNormalTS.xy;
 #else
-        vec3 baseNormalVS = normalize(mat3(camera_ViewMat) * baseNormalWS);
-        vec3 surfaceNormalVS = normalize(mat3(camera_ViewMat) * surfaceNormalWS);
-        vec2 refractionNormalDelta = surfaceNormalVS.xy - baseNormalVS.xy;
+        mediump vec3 baseNormalVS = normalize(mat3(camera_ViewMat) * baseNormalWS);
+        mediump vec3 surfaceNormalVS = normalize(mat3(camera_ViewMat) * surfaceNormalWS);
+        mediump vec2 refractionNormalDelta = surfaceNormalVS.xy - baseNormalVS.xy;
 #endif
+#if {{PRIMARY_COLOR_CLOSURE_MODEL}} == 0 || {{PRIMARY_COLOR_CLOSURE_MODEL}} == 1
         refractionDepthWeight = smoothstep(
           {{REFRACTION_DEPTH_START}},
           {{REFRACTION_DEPTH_END}},
@@ -32,27 +53,38 @@
 #if {{REFRACTION_VALIDATION_MODE}} == 1
         refractionShoreWeight = 1.0;
 #else
-        float fragmentShoreDamping = smoothstep(
+        mediump float fragmentShoreDamping = smoothstep(
           0.0,
           max(material_ShoreDampingWidth, 0.0001),
           signedDistance
         );
         refractionShoreWeight = smoothstep(0.12, 0.72, fragmentShoreDamping);
 #endif
-        // Smoothly taper refraction UV displacement at far distance, extreme grazing angles, and deep high-tint water
-        // so pixels beyond the visible refraction zone skip the shifted depth fetch and secondary opaque fetch.
+#elif {{REFRACTION_VALIDATION_MODE}} != 1
+        mediump float fragmentShoreDamping = smoothstep(
+          0.0,
+          max(material_ShoreDampingWidth, 0.0001),
+          signedDistance
+        );
+        mediump float refractionShoreWeight = smoothstep(0.12, 0.72, fragmentShoreDamping);
+#endif
+        // Smoothly taper refraction UV displacement at far distance, extreme grazing angles,
+        // deep high-tint water, and ultra-shallow shoreline (< 8cm) so pixels outside the visible
+        // refraction zone skip shifted depth and secondary opaque fetches without shoreline seams.
 #ifdef CAMERA_ORTHOGRAPHIC
-        float refractionDistanceFade = 1.0;
+        mediump float refractionDistanceFade = 1.0;
 #else
-        float refractionDistanceFade = 1.0 - smoothstep(32.0, 64.0, cameraDistance);
+        mediump float refractionDistanceFade = 1.0 - smoothstep(32.0, 64.0, cameraDistance);
 #endif
-        float refractionGrazingFade = smoothstep(0.05, 0.20, normalDotView);
+        mediump float refractionGrazingFade = smoothstep(0.05, 0.20, normalDotView);
 #if {{PRIMARY_COLOR_CLOSURE_IS_LIT_SCENE}}
-        float refractionDepthTintFade = 1.0 - smoothstep(0.75, 0.92, refractionEffectiveDepthTint);
+        mediump float refractionDepthTintFade = 1.0 - smoothstep(0.75, 0.92, refractionEffectiveDepthTint);
+        mediump float refractionShallowFade = smoothstep(0.0, 0.08, opticalDepth);
 #else
-        float refractionDepthTintFade = 1.0;
+        mediump float refractionDepthTintFade = 1.0;
+        mediump float refractionShallowFade = 1.0;
 #endif
-        float refractionLodWeight = refractionDistanceFade * refractionGrazingFade * refractionDepthTintFade;
+        mediump float refractionLodWeight = refractionDistanceFade * refractionGrazingFade * refractionDepthTintFade * refractionShallowFade;
         vec2 displacedScreenUv = screenUv
           + refractionNormalDelta
             * {{REFRACTION_UV_SCALE_PROPERTY}}
@@ -85,13 +117,11 @@
         float refractedOpticalDepth = max(refractedSceneEyeDepth - input.surfaceEyeDepth, 0.0);
 #endif
 #if {{REFRACTION_VALIDATION_MODE}} == 0
-        refractionDepthContinuity = 1.0;
         refractionSampleValidity = refractionScreenInterior
           * coverage
           * refractionShoreWeight
           * step(0.001, authoredDepth);
 #elif {{REFRACTION_VALIDATION_MODE}} == 1
-        refractionDepthContinuity = 1.0;
         // Source-faithful shifted-depth validation: the displaced sample is
         // accepted only while its geometry remains behind the water surface.
         float refractedGeometryBehindSurface = step(
@@ -117,7 +147,7 @@
           refractionDepthTolerance * 3.0 + 0.2,
           abs(refractedSceneEyeDepth - sceneEyeDepth)
         );
-        refractionDepthContinuity = mix(
+        float refractionDepthContinuity = mix(
           1.0,
           sampledRefractionDepthContinuity,
           refractedSceneDepthAvailable
@@ -142,15 +172,15 @@
           refractionDepthContinuity
         );
 #endif
-        refractionUvDelta = refractedScreenUv - screenUv;
+        vec2 refractionUvDelta = refractedScreenUv - screenUv;
         float refractionUvDeltaSq = dot(refractionUvDelta, refractionUvDelta);
         if (skipOpaqueColorForFullTint) {
           centeredOpaqueSampled = true;
         } else if (refractionSampleValidity > 0.9999) {
           displacedOpaqueColor = texture2D(camera_OpaqueTexture, refractedScreenUv).rgb;
           centeredOpaqueColor = displacedOpaqueColor;
-          // Reuse displacedOpaqueColor as centeredOpaqueColor when the offset is sub-texel (~<= 1px at 1080p)
-          // to avoid a second camera_OpaqueTexture fetch along shallow shorelines.
+          // Reuse displacedOpaqueColor as centeredOpaqueColor when offset is sub-texel (~<= 1px at 1080p),
+          // including ultra-shallow shoreline (< 8cm) where refractionShallowFade tapers offset to zero.
           if (refractionUvDeltaSq <= 1e-6) {
             centeredOpaqueSampled = true;
           }
@@ -170,3 +200,4 @@
           displacedOpaqueColor = centeredOpaqueColor;
         }
 #endif
+        }

@@ -124,6 +124,7 @@ export interface WaterSurfaceAppearanceV2UniformOptions {
   readonly hasBoundaryAlphaEnableUniform?: boolean;
   readonly hasBoundaryMaterialEnableUniform?: boolean;
   readonly hasDirectSpecularEnableUniform?: boolean;
+  readonly useMacroFeatureSwitches?: boolean;
 }
 
 export function createWaterSurfaceAppearanceV2UniformDeclarations(
@@ -131,10 +132,15 @@ export function createWaterSurfaceAppearanceV2UniformDeclarations(
   options: Readonly<WaterSurfaceAppearanceV2UniformOptions> = {}
 ): string {
   const depth = appearance.depthResponse;
+  const animatedVoronoiEffects = appearance.boundaryEffects.filter(
+    (effect) => effect.pattern?.model === WaterPatternModelV2.AnimatedVoronoiF1
+  );
   return renderWaterShaderTemplate(waterSurfaceAppearanceV2UniformsShaderTemplate, {
+    USE_MACRO_FEATURE_SWITCHES: options.useMacroFeatureSwitches ? 1 : 0,
     HAS_CAUSTICS: Number(!!appearance.caustics),
-    HAS_ANIMATED_VORONOI_PATTERN: Number(
-      appearance.boundaryEffects.some((effect) => effect.pattern?.model === WaterPatternModelV2.AnimatedVoronoiF1)
+    HAS_ANIMATED_VORONOI_PATTERN: Number(animatedVoronoiEffects.length > 0),
+    ANIMATED_VORONOI_BOUNDARY_MATERIAL_ONLY: Number(
+      animatedVoronoiEffects.length > 0 && animatedVoronoiEffects.every((effect) => effect.outputs.alpha === undefined)
     ),
     HAS_MACRO_NORMAL_STRENGTH: Number(appearance.macroNormalStrength !== undefined),
     HAS_DIRECTIONAL_HIGHLIGHT: Number(appearance.directionalHighlight !== undefined),
@@ -235,6 +241,10 @@ export function createWaterSurfaceAppearanceV2NormalStatements(
     detail1DistanceWeight?: string;
     boundedTime?: boolean;
     maxDetailLayers?: number;
+    useMacroFeatureSwitches?: boolean;
+    precomputedDetail0Uv?: string;
+    precomputedDetail1Uv?: string;
+    orthonormalTbn?: boolean;
   }> = {}
 ): string {
   const detailLayerCount =
@@ -243,6 +253,12 @@ export function createWaterSurfaceAppearanceV2NormalStatements(
       : appearance.detailLayers.length;
   return renderWaterShaderTemplate(waterSurfaceAppearanceV2NormalDetailShaderTemplate, {
     DETAIL_LAYER_COUNT: detailLayerCount,
+    USE_MACRO_FEATURE_SWITCHES: coordinates.useMacroFeatureSwitches ? 1 : 0,
+    USE_PRECOMPUTED_DETAIL_0_UV: coordinates.precomputedDetail0Uv ? 1 : 0,
+    PRECOMPUTED_DETAIL_0_UV: coordinates.precomputedDetail0Uv ?? "vec2(0.0)",
+    USE_PRECOMPUTED_DETAIL_1_UV: coordinates.precomputedDetail1Uv ? 1 : 0,
+    PRECOMPUTED_DETAIL_1_UV: coordinates.precomputedDetail1Uv ?? "vec2(0.0)",
+    ORTHONORMAL_TBN: coordinates.orthonormalTbn ? 1 : 0,
     MESH_UV_COORDINATE: coordinates.meshUv ?? "input.meshUv",
     USE_DETAIL_1_DISTANCE_FADE: coordinates.detail1DistanceWeight ? 1 : 0,
     DETAIL_1_DISTANCE_WEIGHT: coordinates.detail1DistanceWeight ?? "1.0",
@@ -394,7 +410,8 @@ function renderBoundaryEffect(
   skipMultiplyPatternOutsideBoundary: boolean,
   output: "all" | "roughness" | "surface",
   boundedTime: boolean,
-  boundaryMaterialEnabledExpression: string
+  boundaryMaterialEnabledExpression: string,
+  useMacroFeatureSwitches: boolean
 ): string {
   const data = boundaryEffectTemplateData(
     effect,
@@ -404,12 +421,17 @@ function renderBoundaryEffect(
     boundedTime,
     boundaryMaterialEnabledExpression
   );
-  return renderWaterShaderTemplate(waterSurfaceAppearanceV2BoundaryEffectShaderTemplate, {
+  const rendered = renderWaterShaderTemplate(waterSurfaceAppearanceV2BoundaryEffectShaderTemplate, {
     ...data,
+    USE_MACRO_FEATURE_SWITCHES: useMacroFeatureSwitches ? 1 : 0,
     INCLUDE_NAMESPACE: output === "roughness" ? "ROUGHNESS" : "BOUNDARY",
     OUTPUT_ROUGHNESS: output === "surface" ? 0 : data.OUTPUT_ROUGHNESS,
     ...(output === "roughness" ? { EMIT_CONTACT_FOAM: 0, OUTPUT_ALPHA: 0, OUTPUT_COLOR: 0, OUTPUT_REFRACTION: 0 } : {})
   });
+  if (useMacroFeatureSwitches && effect.outputs.alpha === undefined) {
+    return `#ifndef MATERIAL_WATER_DISABLE_BOUNDARY_MATERIAL\n${rendered}\n#endif`;
+  }
+  return rendered;
 }
 
 export interface WaterSurfaceBoundaryShaderOptions {
@@ -419,6 +441,7 @@ export interface WaterSurfaceBoundaryShaderOptions {
   readonly skipMultiplyPatternOutsideBoundary?: boolean;
   readonly output?: "all" | "roughness" | "surface";
   readonly boundaryMaterialEnabledExpression?: string;
+  readonly useMacroFeatureSwitches?: boolean;
 }
 
 export function createWaterSurfaceAppearanceV2BoundaryStatements(
@@ -431,7 +454,8 @@ export function createWaterSurfaceAppearanceV2BoundaryStatements(
     skipMultiplyPatternOutsideBoundary = false,
     output = "all",
     boundedTime = false,
-    boundaryMaterialEnabledExpression = WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.boundaryMaterialEnabled
+    boundaryMaterialEnabledExpression = WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.boundaryMaterialEnabled,
+    useMacroFeatureSwitches = false
   } = options;
   const hasAlpha = appearance.boundaryEffects.some((effect) => effect.outputs.alpha !== undefined);
   return renderWaterShaderTemplate(waterSurfaceAppearanceV2BoundaryEffectsShaderTemplate, {
@@ -450,7 +474,8 @@ export function createWaterSurfaceAppearanceV2BoundaryStatements(
               skipMultiplyPatternOutsideBoundary,
               output,
               boundedTime,
-              boundaryMaterialEnabledExpression
+              boundaryMaterialEnabledExpression,
+              useMacroFeatureSwitches
             )
       )
       .join("\n"),
