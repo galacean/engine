@@ -34,13 +34,15 @@
 
 ```js
 const scene = "<project.json 的 scene 字段>";
-const { anchor } = await tools.spatial.resolve({
-  anchor: { kind: "viewer" },
-  relation: { kind: "front" },
-  placement: { snapTo: "terrain", avoidWater: true }
+const { items: [resolved] } = await tools.spatial.resolve({
+  targets: [{
+    anchor: { kind: "viewer" },
+    relation: { kind: "front" },
+    placement: { snapTo: "terrain", avoidWater: true }
+  }]
 });
-if (anchor.kind !== "position") throw new Error("没有解析到建筑位置");
-const { x, z } = anchor;
+if (!resolved || resolved.anchor.kind !== "position") throw new Error("没有解析到建筑位置");
+const { x, z } = resolved.anchor;
 
 const generated = await tools.building.generate({
   generator: "European.buildHouses",
@@ -69,11 +71,16 @@ return await editor.entity.create({ scene, name: "小房子", prefab: asset.path
 
 ```js
 const roots = await tools.runtime.entity.children({ limit: 100 });
-for (const item of roots.items) {
-  if (!item.entity) continue;
-  const found = await tools.runtime.component.query({ entityId: item.entity.entityId, type: "BuildingManager" });
-  if (!found.items.length) continue;
-  return (await tools.runtime.component.read({ componentId: found.items[0].componentId, fields: ["buildStatus"] })).values;
+const entityIds = roots.items.map((item) => item.entity?.entityId).filter((id): id is number => id !== undefined);
+if (entityIds.length) {
+  const { items: queried } = await tools.runtime.component.query({ entityIds, type: "BuildingManager" });
+  const manager = queried.flatMap((entry) => entry.components)[0];
+  if (manager) {
+    const { items: [read] } = await tools.runtime.component.read({
+      items: [{ componentId: manager.componentId, fields: ["buildStatus"] }]
+    });
+    return read?.values;
+  }
 }
 ```
 

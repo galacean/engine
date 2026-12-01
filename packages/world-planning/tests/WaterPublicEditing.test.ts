@@ -79,14 +79,14 @@ it("uses the real checked Worker for public Source edits and generated Water rea
     const result = await run(`
       const scene=${JSON.stringify(current.project.projectPackage.project.scene)};
       const existing=(await editor.component.query({scene,type:"WaterBodyComponent"})).items[0];
-      const original=await editor.component.read({scene,id:existing.id});
+      const { items: [original] } = await editor.component.read({scene,ids:[existing.id]});
       const entity=await editor.entity.create({scene,name:"Worker Water"});
       const added=await editor.component.add({scene,entityId:entity.id,type:"WaterBodyComponent",props:original.props});
-      const record=await editor.component.read({scene,id:added.id});
+      const { items: [record] } = await editor.component.read({scene,ids:[added.id]});
       const input=record.props?.authoring;
       if(!input || typeof input!=="object" || Array.isArray(input)) throw Error("Missing authoring");
       await editor.component.update({scene,id:added.id,props:{authoring:{...input,priority:0,visible:false}}});
-      const updated=await editor.component.read({scene,id:added.id});
+      const { items: [updated] } = await editor.component.read({scene,ids:[added.id]});
       return {id:added.id,authoring:updated.props?.authoring};
     `);
     expect(result.ok, JSON.stringify(result)).toBe(true);
@@ -100,13 +100,13 @@ it("uses the real checked Worker for public Source edits and generated Water rea
     const verified = await run(`const target=${targetInput};
       const capabilities=await tools.water.capabilities({target});
       const verified=await tools.water.verify({target});
-      const sample=await tools.water.sample({target,x:4,z:4});
-      const drops=await tools.water.sampleDrops({target,x:4,y:0,z:4});
+      const sample=await tools.water.sample({target,positions:[{x:4,z:4}]});
+      const drops=await tools.water.sampleDrops({target,positions:[{x:4,y:0,z:4}]});
       const diagnostics=await tools.water.diagnostics({target});
       return {capabilities,verified,sample,drops,diagnostics};`);
     expect(verified.ok, JSON.stringify(verified)).toBe(true);
     const before = current.project.publicationRevision;
-    const rejected = await run(`const target=${targetInput}; const record=await editor.component.read(target);
+    const rejected = await run(`const target=${targetInput}; const { items: [record] } = await editor.component.read({scene:target.scene,ids:[target.id]});
       const input=record.props?.authoring;
       if(!input || typeof input!=="object" || Array.isArray(input)) throw Error("Missing authoring");
       await editor.component.update({...target,props:{authoring:{...input,priority:Infinity}}});`);

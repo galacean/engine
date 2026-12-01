@@ -193,9 +193,9 @@ it.each(["indexed", "custom"] as const)("public reference tools inspect %s confi
       const transaction = editor.beginEdit("query-" + i, signal);
       try {
         const info = transaction.tools!.find(tool => tool.name === "asset.info")!;
-        await expect(info.execute(info.parseInput({ path: "Pine.glb" }), { signal })).resolves.toMatchObject({path:"Pine.glb",type:"GLTF",name:"Pine.glb",summary:""});
+        await expect(info.execute(info.parseInput({ paths: ["Pine.glb"] }), { signal })).resolves.toMatchObject({ items: [{ path: "Pine.glb", type: "GLTF", name: "Pine.glb", summary: "" }] });
         const tool = transaction.tools!.find(tool => tool.name === "asset.references")!;
-        await expect(tool.execute(tool.parseInput({ path: "Pine.glb" }), { signal })).resolves.toEqual({ references: ["Forest.json"] });
+        await expect(tool.execute(tool.parseInput({ paths: ["Pine.glb"] }), { signal })).resolves.toEqual({ items: [{ path: "Pine.glb", references: ["Forest.json"] }] });
         expect(transaction.hasChanges()).toBe(false);
       } finally { await transaction.discard(); }
     }
@@ -208,7 +208,7 @@ it.each(["indexed", "custom"] as const)("public reference tools inspect %s confi
       const transaction = editor.beginEdit("read-config", signal);
       try {
         const tool = transaction.tools!.find(tool => tool.name === "asset.read")!;
-        await expect(tool.execute(tool.parseInput({ path: "Forest.json" }), { signal })).resolves.toMatchObject({ kind: "structured", data: JSON.parse(config) });
+        await expect(tool.execute(tool.parseInput({ paths: ["Forest.json"] }), { signal })).resolves.toMatchObject({ items: [{ kind: "structured", data: JSON.parse(config) }] });
         expect(fetcher).toHaveBeenCalledTimes(1);
         expect(session.projectPackage.contents["Forest.ts"]).toBeUndefined();
       } finally { await transaction.discard(); }

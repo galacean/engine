@@ -105,7 +105,9 @@ describe("SeedWorldAgentApplication final architecture", () => {
       };
       expect(query.items.map((a) => a.ref.id).sort()).toEqual([...ids].sort());
       const ref = query.items.find((a) => a.ref.id === flowerId)!.ref;
-      const inspect = (await execute("vegetation.inspect", { ref })) as ReturnType<typeof app.inspectWorld>;
+      const { items: [inspect] } = (await execute("vegetation.inspect", { refs: [ref] })) as {
+        items: ReturnType<typeof app.inspectWorld>[];
+      };
       expect(inspect.ref.kind).toBe("flower-field");
       expect(inspect.properties).toMatchObject({
         distribution: "clump",
@@ -197,7 +199,7 @@ describe("SeedWorldAgentApplication final architecture", () => {
     };
     const ref = items[0].ref;
     const inspect = async (ref: (typeof items)[number]["ref"]) =>
-      ((await execute("vegetation.inspect", { ref })) as any).properties.colorOverride;
+      ((await execute("vegetation.inspect", { refs: [ref] })) as any).items[0].properties.colorOverride;
     const patch = { colorOverride: { foliageColorRgb: [128, 0, 255], barkColorRgb: [0, 0, 0] } };
     expect(await execute("vegetation.update", { ref, patch, executionMode: "preview" })).toMatchObject({
       status: "preview",
@@ -1499,8 +1501,8 @@ describe("SeedWorldAgentApplication final architecture", () => {
       setCamera({ mode: "roam", position: [20, 12, 4], forward: [1, 0, 0] });
       const live = viewer.parseOutput(await viewer.execute(viewer.parseInput({}), { signal }));
       expect(live).toMatchObject({ source: "published", position: [20, 12, 4], forward: [1, 0, 0] });
-      expect(await resolve.execute(resolve.parseInput(viewerOffset(5)), { signal })).toMatchObject({
-        anchor: { kind: "position", x: 2, z: 9 }
+      expect(await resolve.execute(resolve.parseInput({ targets: [viewerOffset(5)] }), { signal })).toMatchObject({
+        items: [{ anchor: { kind: "position", x: 2, z: 9 } }]
       });
       expect(edit.hasChanges()).toBe(false);
     } finally { await edit.discard(); release(); }
@@ -2008,7 +2010,7 @@ it("queries the published native vegetation catalog and re-resolves it after sce
   const detail = application.inspectWorld(ref);
   expect(detail.properties.proceduralAssetId).toBe("native-birch");
   const inspect = createSeedWorldTools(application).find((tool) => tool.name === "vegetation.inspect")!;
-  expect(inspect.parseOutput(detail)).toMatchObject({ properties: { planningEntityId: ref.id } });
+  expect(inspect.parseOutput({ items: [detail] })).toMatchObject({ items: [{ properties: { planningEntityId: ref.id } }] });
   published = [];
   expect(application.selectWorld({ kinds: ["tree"] }).matchedCount).toBe(0);
   expect(() => application.inspectWorld(ref)).toThrow("no longer exists");
@@ -2157,9 +2159,9 @@ it("enforces domain/kind isolation on terrain.delete and vegetation.delete refs 
   });
   const shrubInspect = createSeedWorldTools(shrubApp).find((tool) => tool.name === "vegetation.inspect")!;
   const inspectedShrub = shrubInspect.parseOutput(
-    await shrubInspect.execute(shrubInspect.parseInput({ ref: shrubRef }), { signal })
+    await shrubInspect.execute(shrubInspect.parseInput({ refs: [shrubRef] }), { signal })
   ) as any;
-  expect(inspectedShrub.properties).toMatchObject({
+  expect(inspectedShrub.items[0].properties).toMatchObject({
     proceduralAssetId: "灌木01",
     planningEntityId: "shrub-1"
   });

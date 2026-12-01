@@ -57,9 +57,7 @@ export function createNativeWaterAgentPackage(
         try {
           const args = input as {
             target?: { scene: string; id: string };
-            x?: number;
-            y?: number;
-            z?: number;
+            positions?: ReadonlyArray<{ x: number; y?: number; z: number }>;
             expectedRevision?: number;
           };
           const system = port.system();
@@ -108,12 +106,24 @@ export function createNativeWaterAgentPackage(
               break;
             }
             case "water.sample":
-              result = system.sample(args.x!, args.z!, body?.waterId);
+              result = {
+                revision: system.revision,
+                items: (args.positions ?? []).map(({ x, z }) => {
+                  const { revision: _revision, ...sample } = system.sample(x, z, body?.waterId);
+                  return { position: { x, z }, ...sample };
+                })
+              };
               break;
             case "water.sampleDrops":
               if (body && !body.configuration)
                 throw new Error("MISSING_DEPENDENCY: Water has no published configuration.");
-              result = system.sampleDrops(args.x!, args.y!, args.z!, body?.waterId);
+              result = {
+                revision: system.revision,
+                items: (args.positions ?? []).map(({ x, y, z }) => ({
+                  position: { x, y: y!, z },
+                  drops: system.sampleDrops(x, y!, z, body?.waterId).drops
+                }))
+              };
               break;
             case "water.diagnostics":
               result = {

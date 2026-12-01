@@ -260,7 +260,7 @@ describe("Seed World final API contracts", () => {
       placement: { snapTo: "none", collision: "allow" }
     };
 
-    expect(resolve.parseOutput(resolvedTarget)).toEqual(resolvedTarget);
+    expect(resolve.parseOutput({ items: [resolvedTarget] })).toEqual({ items: [resolvedTarget] });
     expect(() => resolve.parseOutput({ resolvedTarget })).toThrow();
   });
 
@@ -287,12 +287,12 @@ describe("Seed World final API contracts", () => {
     expect(() => query.parseInput({ kinds: ["tree"], sort: "newest" })).toThrow();
     expect(() =>
       inspect.parseInput({
-        ref: { id: "tree-1", domain: "vegetation", kind: "tree", source: "natural", revision: 4 }
+        refs: [{ id: "tree-1", domain: "vegetation", kind: "tree", source: "natural", revision: 4 }]
       })
     ).toThrow();
     expect(() =>
       inspect.parseInput({
-        ref: { id: "hill-1", domain: "terrain", kind: "hill", source: "authored" }
+        refs: [{ id: "hill-1", domain: "terrain", kind: "hill", source: "authored" }]
       })
     ).toThrow();
     expect(() => query.parseInput({ types: ["object"], kinds: ["tree"] })).toThrow();
@@ -352,21 +352,25 @@ describe("Seed World final API contracts", () => {
       })
     ).toThrow();
     const parsedTree = inspect.parseOutput({
-        type: "tree",
-        ref: { id: "tree-1", domain: "vegetation", kind: "tree", source: "natural" },
-        position: [1, 2, 3],
-        properties: {
-          species: "birch",
-          footprintMetres: [1, 1],
-          headingDegrees: 0,
-          scale: [1, 1, 1]
-        },
-        relations: {}
-      }) as { ref: Record<string, unknown> };
-    expect(parsedTree).toMatchObject({
+      items: [
+        {
+          type: "tree",
+          ref: { id: "tree-1", domain: "vegetation", kind: "tree", source: "natural" },
+          position: [1, 2, 3],
+          properties: {
+            species: "birch",
+            footprintMetres: [1, 1],
+            headingDegrees: 0,
+            scale: [1, 1, 1]
+          },
+          relations: {}
+        }
+      ]
+    }) as { items: Array<{ ref: Record<string, unknown> }> };
+    expect(parsedTree.items[0]).toMatchObject({
       ref: { id: "tree-1", domain: "vegetation", kind: "tree", source: "natural" }
     });
-    expect(parsedTree.ref).not.toHaveProperty("revision");
+    expect(parsedTree.items[0].ref).not.toHaveProperty("revision");
     expect(() =>
       inspect.parseOutput({
         worldRevision: 4,
@@ -385,17 +389,21 @@ describe("Seed World final API contracts", () => {
     ).toThrow();
     expect(() =>
       terrainInspect.parseOutput({
-        type: "hill",
-        ref: { id: "hill-1", domain: "terrain", kind: "hill", source: "authored" },
-        position: [1, 2, 3],
-        properties: {
-          pedestalLiftMetres: 4,
-          influenceMajorRadiusMetres: 80,
-          peakReliefMetres: 12,
-          bodyMajorRadiusMetres: 40,
-          headingDegrees: 0
-        },
-        relations: {}
+        items: [
+          {
+            type: "hill",
+            ref: { id: "hill-1", domain: "terrain", kind: "hill", source: "authored" },
+            position: [1, 2, 3],
+            properties: {
+              pedestalLiftMetres: 4,
+              influenceMajorRadiusMetres: 80,
+              peakReliefMetres: 12,
+              bodyMajorRadiusMetres: 40,
+              headingDegrees: 0
+            },
+            relations: {}
+          }
+        ]
       })
     ).not.toThrow();
     expect(() =>
@@ -425,8 +433,8 @@ describe("Seed World final API contracts", () => {
     ).toThrow();
     expect(inspect).not.toHaveProperty("requiredSymbols");
     expect(
-      inspect.parseInput({ ref: { id: "tree-1", domain: "vegetation", kind: "tree", source: "natural" } })
-    ).toEqual({ ref: { id: "tree-1", domain: "vegetation", kind: "tree", source: "natural" } });
+      inspect.parseInput({ refs: [{ id: "tree-1", domain: "vegetation", kind: "tree", source: "natural" }] })
+    ).toEqual({ refs: [{ id: "tree-1", domain: "vegetation", kind: "tree", source: "natural" }] });
   });
 
   it("keeps query reference domains consistent with every catalog kind and source", () => {
@@ -606,7 +614,7 @@ describe("Seed World final API contracts", () => {
     expect(sourceForEntry("vegetation.create")).not.toContain('kind: "cluster"');
     const vegInspectSource = sourceForEntry("vegetation.inspect");
     expect(vegInspectSource).toContain("inspect<T extends VegetationAssetKind & keyof AssetDetailsByType>");
-    expect(vegInspectSource).toContain("Promise<AssetDetailsByType[T]>");
+    expect(vegInspectSource).toContain("Promise<{ items: Array<AssetDetailsByType[T]> }>");
     expect(vegInspectSource).not.toContain("TreeAsset");
     expect(vegInspectSource).not.toContain("LakeAsset");
     expect(vegInspectSource).not.toContain("JsonObject");
@@ -704,6 +712,6 @@ it("accepts base terrain identity consistently in query and inspection",()=>{
  const tools=createSeedWorldTools(application), ref={id:"planning:terrain",domain:"terrain",kind:"terrain",source:"natural"};
  const item={type:"terrain",ref};
  expect(()=>tools.find(t=>t.name==="terrain.query")!.parseOutput({selectionId:"s",matchedCount:1,offset:0,items:[item]})).not.toThrow();
- expect(()=>tools.find(t=>t.name==="terrain.inspect")!.parseOutput({...item,properties:{planningElementId:"world"}})).not.toThrow();
+ expect(()=>tools.find(t=>t.name==="terrain.inspect")!.parseOutput({items:[{...item,properties:{planningElementId:"world"}}]})).not.toThrow();
  expect(()=>tools.find(t=>t.name==="terrain.query")!.parseOutput({selectionId:"s",matchedCount:1,offset:0,items:[{...item,type:"invented"}]})).toThrow();
 });

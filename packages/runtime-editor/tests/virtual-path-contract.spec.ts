@@ -17,11 +17,11 @@ it("uses the exact listed path for editing, references, compilation and undo wit
  expect((await call("asset.list",{search:"b.mesh",type:"PrimitiveMesh"}) as { items: unknown[] }).items).toEqual([{path:"Shapes/B.mesh",type:"PrimitiveMesh"}]);
  const files=new VirtualProjectFiles([runtimeProjectFiles(()=>draft.preview())]);
  const path=(await files.listDirectory({path:"Shapes"})).entries.find(e=>e.path.endsWith(".mesh"))!.path;
- expect(await call("asset.read",{path})).toEqual({path,type:"PrimitiveMesh",kind:"structured",data:JSON.parse(files.read(path))});
+ expect(await call("asset.read",{paths:[path]})).toEqual({items:[{path,type:"PrimitiveMesh",kind:"structured",data:JSON.parse(files.read(path))}]});
  await call("asset.update",{path,content:'{"type":"cuboid","cuboidWidth":9}'});
  const entity=await call("entity.create",{scene:"main.scene",name:"cube"}) as {id:string};
  await call("component.add",{scene:"main.scene",entityId:entity.id,type:"MeshRenderer",props:{mesh:{$ref:path}}});
- expect(await call("asset.references",{path})).toEqual({references:["main.scene"]});
+ expect(await call("asset.references",{paths:[path]})).toEqual({items:[{path,references:["main.scene"]}]});
  await expect(call("asset.delete",{path})).rejects.toThrow("referenced");
  const undo=draft.captureUndo(before),saved=draft.finish();validateRuntimeProject(saved);
  expect(saved.project.files.every(file=>!Object.hasOwn(file,"id"))).toBe(true);

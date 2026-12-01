@@ -36,7 +36,14 @@ it("exposes only validated read operations with finite world coordinates and sou
   ]);
   expect(WATER_QUERY_CONTRACTS.every((item) => item.effect === "read")).toBe(true);
   const sample = WATER_QUERY_CONTRACTS.find((item) => item.name === "water.sample")!;
-  expect(sample.input.safeParse({ x: Infinity, z: 0 }).success).toBe(false);
-  expect(sample.input.safeParse({ x: 0, z: 0, target: { scene: "Main.scene", id: "source-body" } }).success).toBe(true);
-  expect(sample.input.safeParse({ x: 0, z: 0, id: "runtime-id" }).success).toBe(false);
+  expect(sample.input.safeParse({ positions: [{ x: Infinity, z: 0 }] }).success).toBe(false);
+  expect(sample.input.safeParse({ positions: [] }).success).toBe(false);
+  expect(
+    sample.input.safeParse({
+      positions: [{ x: 0, z: 0 }, { x: 4, z: 4 }],
+      target: { scene: "Main.scene", id: "source-body" }
+    }).success
+  ).toBe(true);
+  expect(sample.input.safeParse({ positions: [{ x: 0, z: 0 }], id: "runtime-id" }).success).toBe(false);
+  expect(sample.input.safeParse({ x: 0, z: 0 }).success).toBe(false);
 });

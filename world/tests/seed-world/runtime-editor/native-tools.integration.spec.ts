@@ -39,7 +39,7 @@ it("protects imported script assets until their callers remove the import", asyn
     const tool = tools.find(tool => tool.name === name)!;
     return tool.execute(tool.parseInput(input), { signal: new AbortController().signal });
   };
-  await expect(call("asset.references", { path: "Scripts/rate.ts" })).resolves.toEqual({ references: ["Scripts/main.ts"] });
+  await expect(call("asset.references", { paths: ["Scripts/rate.ts"] })).resolves.toEqual({ items: [{ path: "Scripts/rate.ts", references: ["Scripts/main.ts"] }] });
   await expect(call("asset.delete", { path: "Scripts/rate.ts" })).rejects.toThrow("referenced by: Scripts/main.ts");
   await call("asset.update", { path: "Scripts/main.ts", content: "export const result = 90;" });
   await call("asset.delete", { path: "Scripts/rate.ts" });
@@ -50,8 +50,8 @@ it("returns typed text and rejects assets without a registered reader", async ()
   const draft = new RuntimeProjectEdit(fixture(), nativeAssetFormats(() => ({})));
   const read = nativeProjectTools(() => draft, async () => {}).find(tool => tool.name === "asset.read")!;
   const context = { signal: new AbortController().signal };
-  await expect(read.execute({ path: "Scripts/rate.ts" }, context)).resolves.toEqual({ path: "Scripts/rate.ts", type: "script", kind: "text", content: "export const speed = 90;" });
-  await expect(read.execute({ path: "mesh.bin" }, context)).rejects.toThrow("Asset inspection unsupported for type 'Buffer'");
+  await expect(read.execute({ paths: ["Scripts/rate.ts"] }, context)).resolves.toEqual({ items: [{ path: "Scripts/rate.ts", type: "script", kind: "text", content: "export const speed = 90;" }] });
+  await expect(read.execute({ paths: ["mesh.bin"] }, context)).rejects.toThrow("Asset inspection unsupported for type 'Buffer'");
 });
 
 it("inspects water shader manifests and ordinary JSON candidate references", async () => {
@@ -86,7 +86,7 @@ it("component queries observe same-execute creation and deletion without marking
   expect(await editor.component.query({scene: "main.scene", type: "DirectLight"})).toEqual({
     items: [{scene: "main.scene", entityId: entity.id, id: component.id, type: "DirectLight"}]
   });
-  expect(await editor.component.read({scene: "main.scene", id: component.id})).toMatchObject({props: {shadowStrength: 0.2}});
+  expect(await editor.component.read({scene: "main.scene", ids: [component.id]})).toMatchObject({items: [{props: {shadowStrength: 0.2}}]});
   expect(edits).toBe(2);
   expect(tools.find(item => item.name === "component.query")!.effect).toBe("read");
   await editor.component.remove({scene: "main.scene", id: component.id});

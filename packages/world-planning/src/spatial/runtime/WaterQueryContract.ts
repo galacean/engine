@@ -75,26 +75,51 @@ export const WATER_QUERY_CONTRACTS = [
   ),
   contract(
     "water.sample",
-    "采样已发布水面、水深、床面、流速和岸距；保留 actual/proxy/unsupported。Ocean 返回基准面，不含可视波峰。",
-    optionalTarget.extend({ x: z.number().finite(), z: z.number().finite() }),
+    "批量采样已发布水体的物理场数据，保留 actual/proxy/unsupported。仅返回水面高程、水深、床面高程、岸距和流速数值，不返回水下实体或场景物体。Ocean 返回基准面，不含可视波峰。",
+    optionalTarget.extend({
+      positions: z
+        .array(z.strictObject({ x: z.number().finite(), z: z.number().finite() }))
+        .min(1)
+        .max(64)
+        .describe("要采样的世界水平坐标列表，最多 64 个。")
+    }),
     z.object({
-      water: z.boolean(),
       revision: z.number(),
-      status: z.enum(["unresolved", "resolved"]),
-      id: z.string().optional(),
-      surfaceElevationMetres: z.number().optional(),
-      surfaceModel: z.string().optional(),
-      depth: scalar.optional(),
-      bed: scalar.optional(),
-      shoreDistance: scalar.optional(),
-      velocity: z.object({ value: z.array(z.number()).optional(), quality }).optional()
+      items: z.array(
+        z.object({
+          position: z.object({ x: z.number(), z: z.number() }),
+          water: z.boolean(),
+          status: z.enum(["unresolved", "resolved"]),
+          id: z.string().optional(),
+          surfaceElevationMetres: z.number().optional(),
+          surfaceModel: z.string().optional(),
+          depth: scalar.optional(),
+          bed: scalar.optional(),
+          shoreDistance: scalar.optional(),
+          velocity: z.object({ value: z.array(z.number()).optional(), quality }).optional()
+        })
+      )
     })
   ),
   contract(
     "water.sampleDrops",
-    "查询已发布河流的跌水表面；水帘不是普通湿区。",
-    optionalTarget.extend({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }),
-    z.object({ revision: z.number(), drops: z.array(z.record(z.string(), z.unknown())) })
+    "批量查询已发布河流在指定三维坐标处的跌水表面；水帘不是普通湿区，不返回水下实体或场景物体。",
+    optionalTarget.extend({
+      positions: z
+        .array(z.strictObject({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }))
+        .min(1)
+        .max(32)
+        .describe("要查询的世界三维坐标列表，最多 32 个。")
+    }),
+    z.object({
+      revision: z.number(),
+      items: z.array(
+        z.object({
+          position: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+          drops: z.array(z.record(z.string(), z.unknown()))
+        })
+      )
+    })
   ),
   contract(
     "water.diagnostics",

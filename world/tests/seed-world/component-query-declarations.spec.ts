@@ -37,14 +37,14 @@ it("composes actual world and runtime identity outputs with the typed editor inp
     expect(checker.check(`
       // pick is a native visual tool; its numeric runtime identity is passed into execute.
       const hit = {ref:{entityId:1,componentId:2}};
-      const entity = (await tools.runtime.entity.inspect({entityId:hit.ref.entityId})).entity;
+      const entity = (await tools.runtime.entity.inspect({entityIds:[hit.ref.entityId]})).items[0]?.entity;
       if (!entity) return;
-      const result = await tools.runtime.component.query({entityId:entity.entityId});
-      for (const component of result.items) {
-        await tools.runtime.component.read({componentId:component.componentId,fields:[]});
+      const result = await tools.runtime.component.query({entityIds:[entity.entityId]});
+      for (const component of result.items[0]?.components ?? []) {
+        await tools.runtime.component.read({items:[{componentId:component.componentId,fields:[]}]});
         if (component.authoring) {
           const { items: sources } = await editor.component.query(component.authoring.componentQuery);
-          for (const source of sources) await editor.component.read({scene:source.scene,id:source.id});
+          if (sources.length) await editor.component.read({scene:sources[0].scene,ids:sources.map(s=>s.id)});
         }
       }
     `, declarations)).toBeUndefined();
@@ -156,7 +156,8 @@ it("keeps unregistered and unfiltered Scene queries as source identities", () =>
       const source = `
         const { items: all } = await editor.component.query({scene: "Main.scene"});
         const { items: meshes } = await editor.component.query({scene: "Main.scene", type: "MeshRenderer"});
-        for (const ref of [...all, ...meshes]) await editor.component.read({scene:ref.scene, id:ref.id});
+        const combined = [...all, ...meshes];
+        if (combined.length) await editor.component.read({scene:combined[0].scene, ids:combined.map(ref=>ref.id)});
       `;
       expect(checker.check(source, declarations)).toBeUndefined();
       expect(checker.check(source + 'await meshes[0].getDiagnostics();', declarations)?.code).toBe("SCRIPT_CHECK_FAILED");
@@ -172,7 +173,7 @@ it("does not infer a system proxy from an optional Scene type filter", () => {
         const source = `
           /** @type {{scene:string,type?:"FarmingSystem"}} */ const query = ${initializer};
           const { items: results } = await editor.component.query(query);
-          for (const ref of results) await editor.component.read({scene:ref.scene,id:ref.id});
+          if (results.length) await editor.component.read({scene:results[0].scene,ids:results.map(ref=>ref.id)});
         `;
         expect(checker.check(source, declarations)).toBeUndefined();
         expect(checker.check(source + 'await results[0].getDiagnostics();', declarations)?.code).toBe("SCRIPT_CHECK_FAILED");

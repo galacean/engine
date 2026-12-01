@@ -73,39 +73,45 @@ export const SEED_WORLD_ANIMAL_CONTRACTS = [
     domain: "animals",
     effect: "read",
     description:
-      "读取一个真实动物当前可用的语义技能和目标查询参数，不加载资源。只选择返回的 skillId 与 target.query；动画列表、权重和状态切换由动物系统管理。available=false 时以 reason 判断 disabled、not_found 或 not_ready 等实际限制。",
-    inputDescription: "id 来自 animals.query。",
+      "批量读取 1 到 32 个真实动物当前可用的语义技能和目标查询参数，按输入顺序返回 items，不加载资源。只选择返回的 skillId 与 target.query；动画列表、权重和状态切换由动物系统管理。available=false 时以 reason 判断 disabled、not_found 或 not_ready 等实际限制。",
+    inputDescription: "ids 为来自 animals.query 的 1 到 32 个真实动物 id。",
     outputDescription:
-      "技能名称、是否持续/自主背景、是否必须指定目标，以及宿主支持的目标查询与参数类型；不包含动画片段。",
-    input: z.strictObject({ id: identity }),
+      "items 按输入顺序返回每个动物的技能名称、是否持续/自主背景、是否必须指定目标，以及宿主支持的目标查询与参数类型；不包含动画片段。",
+    input: z.strictObject({
+      ids: z.array(identity).min(1).max(32).describe("来自 animals.query 的 1 到 32 个真实动物 id。")
+    }),
     output: z.object({
-      id: identity,
-      available: z.boolean(),
-      reason: text.optional(),
-      skills: z.array(
+      items: z.array(
         z.object({
-          skillId: identity,
-          label: text,
-          repeat: z.boolean(),
-          background: z.boolean(),
-          requiresTarget: z.boolean()
-        })
-      ),
-      targets: z.array(
-        z.object({
-          query: identity,
-          label: text,
-          description: text,
-          parameters: z
-            .array(
-              z.object({
-                name: identity,
-                type: z.enum(["string", "number", "boolean"]),
-                required: z.boolean(),
-                description: text
-              })
-            )
-            .optional()
+          id: identity,
+          available: z.boolean(),
+          reason: text.optional(),
+          skills: z.array(
+            z.object({
+              skillId: identity,
+              label: text,
+              repeat: z.boolean(),
+              background: z.boolean(),
+              requiresTarget: z.boolean()
+            })
+          ),
+          targets: z.array(
+            z.object({
+              query: identity,
+              label: text,
+              description: text,
+              parameters: z
+                .array(
+                  z.object({
+                    name: identity,
+                    type: z.enum(["string", "number", "boolean"]),
+                    required: z.boolean(),
+                    description: text
+                  })
+                )
+                .optional()
+            })
+          )
         })
       )
     })
@@ -128,12 +134,18 @@ export const SEED_WORLD_ANIMAL_CONTRACTS = [
     domain: "animals",
     effect: "read",
     description:
-      "只读查询该动物 requestId 的最新语义指令状态，不重新执行指令、不加载资源。not_found 表示该身份或回执当前不存在，不能推断执行成功；系统关闭或实例重建后旧回执可能不可用。",
-    inputDescription: "沿用原命令的 id 和 requestId；重试查询不产生新的行为。",
+      "只读批量查询 1 到 32 项动物 requestId 的最新语义指令状态，按输入顺序返回 items，不重新执行指令、不加载资源。not_found 表示该身份或回执当前不存在，不能推断执行成功；系统关闭或实例重建后旧回执可能不可用。",
+    inputDescription: "items 中每项沿用原命令的 id 和 requestId；重试查询不产生新的行为。",
     outputDescription:
-      "accepted、running、completed、cancelled、failed、rejected 或 not_found 及原因；completed 才代表该指令目标完成，自主背景切换完成不意味着动物静止。",
-    input: z.strictObject({ id: identity, requestId: identity }),
-    output: receipt
+      "items 按输入顺序返回每项的 accepted、running、completed、cancelled、failed、rejected 或 not_found 及原因；completed 才代表该指令目标完成，自主背景切换完成不意味着动物静止。",
+    input: z.strictObject({
+      items: z
+        .array(z.strictObject({ id: identity, requestId: identity }))
+        .min(1)
+        .max(32)
+        .describe("要查询的 1 到 32 项动物 id 和 requestId。")
+    }),
+    output: z.object({ items: z.array(receipt) })
   }),
   defineSeedWorldApiContract({
     name: "animals.catalog",
@@ -273,9 +285,14 @@ export function createSeedWorldAnimalTools(service?: SeedWorldAnimalService, rel
       }
     }),
     defineSeedWorldTool(describe, {
-      execute: (input, { signal }) => {
+      execute: async (input, { signal }) => {
         signal.throwIfAborted();
-        return service.describe(input);
+        const items = [];
+        for (const id of input.ids) {
+          signal.throwIfAborted();
+          items.push(await service.describe({ id }));
+        }
+        return { items };
       }
     }),
     {
@@ -291,9 +308,14 @@ export function createSeedWorldAnimalTools(service?: SeedWorldAnimalService, rel
       }
     },
     defineSeedWorldTool(readReceipt, {
-      execute: (input, { signal }) => {
+      execute: async (input, { signal }) => {
         signal.throwIfAborted();
-        return service.receipt(input);
+        const items = [];
+        for (const item of input.items) {
+          signal.throwIfAborted();
+          items.push(await service.receipt(item));
+        }
+        return { items };
       }
     }),
     defineSeedWorldTool(catalog, {

@@ -26,7 +26,7 @@ declare global {
             alive: boolean;
             observedAt: "live";
             entity: ({
-              /** 运行时实体 ID；直接用于 entity.inspect、entity.children 和 component.query 的 entityId 参数。 */
+              /** 运行时实体 ID；直接用于 entity.inspect、entity.children 和 component.query 的 entityIds/entityId 参数。 */
               entityId: number;
               name: string;
               parentId: number | null;

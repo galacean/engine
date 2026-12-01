@@ -7,7 +7,7 @@ declare global {
     interface WaterApi {
       /**
        * 调用入口：await tools.water.sample(input)
-       * 采样已发布水面、水深、床面、流速和岸距；保留 actual/proxy/unsupported。Ocean 返回基准面，不含可视波峰。
+       * 批量采样已发布水体的物理场数据，保留 actual/proxy/unsupported。仅返回水面高程、水深、床面高程、岸距和流速数值，不返回水下实体或场景物体。Ocean 返回基准面，不含可视波峰。
        * @param input - target 使用 editor.component.query 返回的 scene 和 id；坐标为世界米制。省略 target 查询整个场景。
        * @returns 只读当前发布事实，不提交编辑、不证明保存完成；错误会拒绝调用。sample.id 是运行时身份，不能作为 Source target。
        */
@@ -18,31 +18,40 @@ declare global {
           /** 最少 1 个字符。 */
           id: string;
         };
-        x: number;
-        z: number;
+        /** 要采样的世界水平坐标列表，最多 64 个。 元素数量：1 到 64。 */
+        positions: Array<{
+            x: number;
+            z: number;
+          }>;
       }): Promise<{
-        water: boolean;
         revision: number;
-        status: "unresolved" | "resolved";
-        id?: string;
-        surfaceElevationMetres?: number;
-        surfaceModel?: string;
-        depth?: {
-          value?: number;
-          quality: "actual" | "proxy" | "unsupported";
-        };
-        bed?: {
-          value?: number;
-          quality: "actual" | "proxy" | "unsupported";
-        };
-        shoreDistance?: {
-          value?: number;
-          quality: "actual" | "proxy" | "unsupported";
-        };
-        velocity?: {
-          value?: Array<number>;
-          quality: "actual" | "proxy" | "unsupported";
-        };
+        items: Array<{
+            position: {
+              x: number;
+              z: number;
+            };
+            water: boolean;
+            status: "unresolved" | "resolved";
+            id?: string;
+            surfaceElevationMetres?: number;
+            surfaceModel?: string;
+            depth?: {
+              value?: number;
+              quality: "actual" | "proxy" | "unsupported";
+            };
+            bed?: {
+              value?: number;
+              quality: "actual" | "proxy" | "unsupported";
+            };
+            shoreDistance?: {
+              value?: number;
+              quality: "actual" | "proxy" | "unsupported";
+            };
+            velocity?: {
+              value?: Array<number>;
+              quality: "actual" | "proxy" | "unsupported";
+            };
+          }>;
       }>;
     }
   }

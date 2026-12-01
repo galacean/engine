@@ -10,15 +10,14 @@ it("info reads only metadata, while read explicitly requires loaded content and 
   pack.documents={"Image.png.meta":'{"summary":"Test image","usage":"Billboard"}'};
   const draft=new RuntimeProjectEdit(pack,nativeAssetFormats(()=>({})));
   const edit=vi.fn(),analyze=vi.fn();
-  const call=(name:string,path:string)=>executeNativeProjectTool(name,{path},draft,analyze,edit,new AbortController().signal);
-  expect(await call("asset.info","Image.png")).toEqual({path:"Image.png",name:"Image.png",type:"Texture",summary:"Test image",usage:"Billboard"});
+  const call=(name:string,...paths:string[])=>executeNativeProjectTool(name,{paths},draft,analyze,edit,new AbortController().signal);
+  expect(await call("asset.info","Image.png")).toEqual({items:[{path:"Image.png",name:"Image.png",type:"Texture",summary:"Test image",usage:"Billboard"}]});
   expect(draft.preview().contents["Image.png"]).toBeUndefined();
   await expect(call("asset.read","Image.png")).rejects.toThrow(/Load asset/);
   draft.provideContents({"Image.png":new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=","base64"))});
-  expect(await call("asset.read","Image.png")).toMatchObject({kind:"image",format:"PNG",width:1,height:1});
-  expect(await call("asset.read","Main.scene")).toMatchObject({kind:"structured",data:{entities:[]}});
+  expect(await call("asset.read","Image.png","Main.scene")).toMatchObject({items:[{kind:"image",format:"PNG",width:1,height:1},{kind:"structured",data:{entities:[]}}]});
   draft.create({virtualPath:"Script.ts",path:"Script.ts",type:"script"},"export default class Test {}");
-  expect(await call("asset.read","Script.ts")).toMatchObject({kind:"text",content:"export default class Test {}"});
+  expect(await call("asset.read","Script.ts")).toMatchObject({items:[{kind:"text",content:"export default class Test {}"}]});
   expect(edit).not.toHaveBeenCalled();expect(analyze).not.toHaveBeenCalled();
 });
 it("computes transformed static model-local bounds and marks missing geometry information",()=>{

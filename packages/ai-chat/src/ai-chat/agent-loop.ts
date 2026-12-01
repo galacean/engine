@@ -353,6 +353,7 @@ export class AgentLoop {
     let consecutiveInvalidBatches = 0;
     let taskToolCalls = 0;
     let taskBudgetExceeded = false;
+    let lowToolCallBudgetWarned = false;
     let previousSuccessfulScriptSignature: string | undefined;
     let consecutiveNoProgressScripts = 0;
     let hasCommittedMutation = false;
@@ -1085,6 +1086,27 @@ export class AgentLoop {
               });
             }
           }
+        }
+        const remainingToolCalls = this.#maxToolCallsPerTask - taskToolCalls;
+        const lowToolCallBudgetThreshold = Math.min(32, Math.max(1, Math.floor(this.#maxToolCallsPerTask * 0.2)));
+        if (
+          !lowToolCallBudgetWarned &&
+          !taskBudgetExceeded &&
+          taskToolCalls > 0 &&
+          remainingToolCalls >= 0 &&
+          remainingToolCalls <= lowToolCallBudgetThreshold &&
+          calls.every((call) => call.decision.type !== "final")
+        ) {
+          lowToolCallBudgetWarned = true;
+          appendTranscript({
+            role: "user",
+            content: formatSystemInjection(
+              "loop_guidance",
+              remainingToolCalls > 0
+                ? `本次任务的接口调用额度剩余 ${remainingToolCalls} 次。请优先完成尚未提交的主操作，或直接汇总当前结果并结束。`
+                : "本次任务的接口调用额度已用尽（剩余 0 次）。不要继续调用接口，请直接汇总当前结果并结束。"
+            )
+          });
         }
         // All calls in this batch came from one model response. The model has not
         // seen their results yet, so they represent at most one repair attempt.
