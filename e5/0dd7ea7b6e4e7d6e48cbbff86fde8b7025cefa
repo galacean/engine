@@ -1,0 +1,35 @@
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_784b8db84768e4 80,96-97,108,124,148,169-171,211,273,283,295-301,303-324,326,333,361,364-369
+packages/core/src/postProcess/effects/BloomEffect.ts
+  s_1ed1c5e2854986::t_1d7f1261842995 32,51
+packages/shader/src/ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl
+  s_1ed1c5e2854986::t_1d7f1261842995 11-36,43-46
+  s_1ed1c5e2854986::t_056a0a2b356f79 52-58
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_784b8db84768e4 225-233,235-242
+  s_1ed1c5e2854986::t_056a0a2b356f79 19-25
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_784b8db84768e4 306
+e2e/fixtures/originImage/PostProcess_postProcess-HDR-bloom-ACES.jpg
+  s_1ed1c5e2854986::t_89f118633ceed9 2-3
+e2e/fixtures/originImage/PostProcess_postProcess-HDR-bloom-neutral.jpg
+  s_1ed1c5e2854986::t_c0f343c1cddef7 2-3
+e2e/fixtures/originImage/PostProcess_postProcess-LDR-bloom-neutral.jpg
+  s_1ed1c5e2854986::t_ec91f8ca649286 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e50dd7ea7b6e4e7d6e48cbbff86fde8b7025cefa",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
