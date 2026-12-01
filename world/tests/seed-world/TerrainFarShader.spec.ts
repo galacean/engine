@@ -446,8 +446,11 @@ describe("Terrain near/far production shader variants", () => {
       expect(vs, `${label} vs must not declare hoisted cloudShadow`).not.toContain("cloudShadow");
 
       // Packed user varyings stay <= 4 vec4 VPC slots / 13 floats (positionCS is dead-stripped in matte FS)
+      const sourceNameByGenerated = new Map(
+        Object.entries(grassForward.vertexOutputNames ?? {}).map(([src, gen]) => [gen, src])
+      );
       const outDecls = [...vs.matchAll(/\bout\s+(float|vec[234])\s+(\w+)\s*;/g)]
-        .map((m) => ({ type: m[1], name: m[2], floats: widthForType(m[1]) }))
+        .map((m) => ({ type: m[1], name: sourceNameByGenerated.get(m[2]) ?? m[2], floats: widthForType(m[1]) }))
         .filter((d) => d.name !== "positionCS");
       const totalFloats = outDecls.reduce((sum, d) => sum + d.floats, 0);
       expect(outDecls.map((d) => `${d.type} ${d.name}`), `${label} packed VS varyings`).toEqual([
