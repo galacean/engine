@@ -1,4 +1,4 @@
-import { ForceMode, IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
+import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine";
 import { PhysXActor } from "./PhysXActor";
 import { PhysXPhysics } from "./PhysXPhysics";
@@ -134,16 +134,6 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
     return out.copyFrom(this._pxActor.getCMassLocalPose().rotation);
   }
 
-  /** {@inheritDoc IDynamicActor.setDensity } */
-  setDensity(density: number, automaticCenterOfMass: boolean, automaticInertiaTensor: boolean): number {
-    return this._pxActor.setDensity(density, automaticCenterOfMass, automaticInertiaTensor);
-  }
-
-  /** {@inheritDoc IDynamicActor.setMaxLinearVelocity} */
-  setMaxLinearVelocity(value: number): void {
-    this._pxActor.setMaxLinearVelocity(value);
-  }
-
   /** {@inheritDoc IDynamicActor.setMaxAngularVelocity} */
   setMaxAngularVelocity(value: number): void {
     this._pxActor.setMaxAngularVelocity(value);
@@ -166,8 +156,8 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   /**
    * {@inheritDoc IDynamicActor.setSolverIterations }
    */
-  setSolverIterations(positionIterations: number, velocityIterations: number): void {
-    this._pxActor.setSolverIterationCounts(positionIterations, velocityIterations);
+  setSolverIterations(positionIterations: number): void {
+    this._pxActor.setSolverIterationCounts(positionIterations, 1);
   }
 
   /**
@@ -201,28 +191,23 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   /**
    * {@inheritDoc IDynamicActor.addForce }
    */
-  addForce(force: Vector3, mode: ForceMode): void {
-    this._pxActor.addForce(force.x, force.y, force.z, mode);
+  addForce(force: Vector3): void {
+    this._pxActor.addForce(force.x, force.y, force.z, 0);
   }
 
   /**
    * {@inheritDoc IDynamicActor.addForceAtPosition }
    */
-  addForceAtPosition(force: Vector3, position: Vector3, impulse: boolean): void {
+  addForceAtPosition(force: Vector3, position: Vector3): void {
     const { x, y, z } = position;
-    const actor = this._pxActor;
-    if (impulse) {
-      actor.addImpulseAtPos(force.x, force.y, force.z, x, y, z);
-    } else {
-      actor.addForceAtPos(force.x, force.y, force.z, x, y, z);
-    }
+    this._pxActor.addForceAtPos(force.x, force.y, force.z, x, y, z);
   }
 
   /**
    * {@inheritDoc IDynamicActor.addTorque }
    */
-  addTorque(torque: Vector3, mode: ForceMode): void {
-    this._pxActor.addTorque(torque.x, torque.y, torque.z, mode);
+  addTorque(torque: Vector3): void {
+    this._pxActor.addTorque(torque.x, torque.y, torque.z, 0);
   }
 
   /**

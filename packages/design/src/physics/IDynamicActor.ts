@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { ForceMode, RigidbodyConstraints } from "./enums/index";
+import { RigidbodyConstraints } from "./enums/index";
 import { IPhysicsActor } from "./IPhysicsActor";
 
 /**
@@ -90,12 +90,6 @@ export interface IDynamicActor extends IPhysicsActor {
   /** Writes the rotation of the inertia frame relative to the actor. */
   getInertiaTensorRotation(out: Quaternion): Quaternion;
 
-  /** Applies mass derived from solid volume. Returns the new mass or zero when no properties were changed. */
-  setDensity(density: number, automaticCenterOfMass: boolean, automaticInertiaTensor: boolean): number;
-
-  /** Sets the actor's maximum linear speed in world units per second before solving. */
-  setMaxLinearVelocity(value: number): void;
-
   /**
    * Sets the actor's maximum angular velocity in radians per second.
    * @param value - Max allowable angular velocity for actor
@@ -115,11 +109,10 @@ export interface IDynamicActor extends IPhysicsActor {
   setSleepThreshold(value: number): void;
 
   /**
-   * Sets the solver iteration counts for the body.
+   * Sets the number of solver position iterations for the body.
    * @param positionIterations - Number of position iterations
-   * @param velocityIterations - Number of velocity iterations
    */
-  setSolverIterations(positionIterations: number, velocityIterations: number): void;
+  setSolverIterations(positionIterations: number): void;
 
   /**
    * Whether the actor is affected by gravity.
@@ -141,25 +134,22 @@ export interface IDynamicActor extends IPhysicsActor {
 
   /**
    * Applies a world-space force at the center of mass.
-   * @param force - Value in the units of the selected mode
-   * @param mode - The force application mode
+   * @param force - World-space force
    */
-  addForce(force: Vector3, mode: ForceMode): void;
+  addForce(force: Vector3): void;
 
   /**
-   * Applies a world-space force or impulse at a world-space position.
-   * @param force - World-space force or impulse vector
+   * Applies a world-space force at a world-space position.
+   * @param force - World-space force vector
    * @param position - The world-space position where the force is applied
-   * @param impulse - Whether to apply an impulse instead of a force
    */
-  addForceAtPosition(force: Vector3, position: Vector3, impulse: boolean): void;
+  addForceAtPosition(force: Vector3, position: Vector3): void;
 
   /**
    * Applies a world-space torque to the dynamic actor.
-   * @param torque - Value in the units of the selected mode
-   * @param mode - The force application mode
+   * @param torque - World-space torque
    */
-  addTorque(torque: Vector3, mode: ForceMode): void;
+  addTorque(torque: Vector3): void;
 
   /**
    * Set a world-space target pose for the next simulation step.
