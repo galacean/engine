@@ -143,7 +143,7 @@ export class CharacterController extends Collider {
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if inactive or no collision is reported.
    */
   move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
-    this._registeredScene?.physics._syncColliders(false);
+    this._registeredScene?.physics._syncColliders();
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
     const position = CharacterController._tempMovePosition;
