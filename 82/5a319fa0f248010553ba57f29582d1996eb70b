@@ -1,0 +1,19 @@
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_2180d985f4e67c::t_cde9d9a879e6fd 633-635,637,653-654,663,675
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "825a319fa0f248010553ba57f29582d1996eb70b",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
