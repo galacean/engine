@@ -21,11 +21,7 @@ mediump sampler2D renderer_BlitTexture;
 #endif
 
 void frag(Varyings v) {
-	#ifdef ENABLE_EFFECT_LENS_FLARE
-		highp vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
-	#else
-		mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
-	#endif
+	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
 
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
@@ -46,7 +42,8 @@ void frag(Varyings v) {
 	#endif
 
 	#ifdef ENABLE_EFFECT_LENS_FLARE
-		color.rgb += material_LensFlareIntensity * texture2D(material_LensFlareTexture, v.v_uv).rgb;
+		mediump vec3 flare = texture2D(material_LensFlareTexture, v.v_uv).rgb;
+		color.rgb = min(color.rgb + flare * material_LensFlareIntensity, vec3(HDR_SAFE_MAX));
 	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING
@@ -57,8 +54,6 @@ void frag(Varyings v) {
     	#endif
 
     	color.rgb = clamp(color.rgb, vec3(0), vec3(1));
-	#elif defined(ENABLE_EFFECT_LENS_FLARE)
-		color.rgb = min(color.rgb, vec3(HDR_SAFE_MAX));
 	#endif
 
     gl_FragColor = color;
