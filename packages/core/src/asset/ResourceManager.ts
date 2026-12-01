@@ -42,13 +42,7 @@ export class ResourceManager {
   /** Base url for loading assets. */
   baseUrl: string | null = null;
 
-  private readonly _loadingPromises = new Map<
-    string,
-    {
-      promises: Set<AssetPromise<any>>;
-      shared?: AssetPromise<any>;
-    }
-  >();
+  private readonly _loadingPromises = new Map<string, Set<AssetPromise<any>>>();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -160,13 +154,13 @@ export class ResourceManager {
   cancelNotLoaded(urls: string[]): void;
 
   cancelNotLoaded(url?: string | string[]): void {
-    const entries = url
+    const loadingSets = url
       ? (Array.isArray(url) ? url : [url]).map((path) => this._loadingPromises.get(this._getLoadingKey(path)))
       : this._loadingPromises.values();
     // Cancel only requests present when this call began, including when a cancel handler starts a retry.
     const promises = new Set<AssetPromise<any>>();
-    for (const entry of entries) {
-      entry?.promises.forEach((promise) => promises.add(promise));
+    for (const loadingSet of loadingSets) {
+      loadingSet?.forEach((promise) => promises.add(promise));
     }
     promises.forEach((promise) => promise.cancel());
   }
@@ -366,52 +360,51 @@ export class ResourceManager {
       throw `loader not found: ${item.type}`;
     }
 
-    const shared = loader.useCache;
-    if (!shared && queryPath) {
+    const useCache = loader.useCache;
+    if (!useCache && queryPath) {
       return new AssetPromise((_, reject) => {
         reject(new Error(`Sub-asset query is not supported for uncached asset type: ${item.type}`));
       });
     }
     const url = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
-    let main: AssetPromise<T> | undefined;
-    if (shared) {
+    let mainPromise: AssetPromise<T> | undefined;
+    if (useCache) {
       const cached = this._assetUrlPool[remoteAssetBaseURL];
       if (cached) return new AssetPromise((resolve) => resolve(this._getResolveResource(cached, paths)));
 
-      const pending = this._loadingPromises.get(url)?.shared;
-      if (pending && pending._state !== PromiseState.Rejected && pending._state !== PromiseState.Canceled) {
+      const loadingPromise = this._getLoadingPromise<T>(url);
+      if (loadingPromise) {
         return new AssetPromise((resolve, reject, complete, detail) => {
-          pending.onProgress(complete, detail).then(resolve, reject);
+          loadingPromise.onProgress(complete, detail).then(resolve, reject);
         });
       }
 
-      main = this._loadingPromises.get(remoteAssetBaseURL)?.shared;
-      if (main && (main._state === PromiseState.Rejected || main._state === PromiseState.Canceled)) {
+      mainPromise = this._getLoadingPromise<T>(remoteAssetBaseURL);
+      if (!mainPromise && this._loadingPromises.has(remoteAssetBaseURL)) {
         delete this._subAssetPromiseCallbacks[remoteAssetBaseURL];
-        main = undefined;
       }
     }
 
-    if (!main) {
-      main = this._loadMainAsset(loader, item, virtualResourceEntry?.subpackageName);
-      this._trackLoad(remoteAssetBaseURL, main, shared, (asset) => {
-        this._addAsset(remoteAssetBaseURL, asset as EngineObject, shared);
+    if (!mainPromise) {
+      mainPromise = this._loadMainAsset(loader, item, virtualResourceEntry?.subpackageName);
+      this._addLoadingPromise(remoteAssetBaseURL, mainPromise, (asset) => {
+        this._addAsset(remoteAssetBaseURL, asset as EngineObject, useCache);
       });
     }
-    if (!queryPath) return main;
+    if (!queryPath) return mainPromise;
 
     const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
     const ready = callbacks[queryPath];
     if (ready && "resolvedValue" in ready) return AssetPromise.resolve(ready.resolvedValue);
 
-    const sub = new AssetPromise<T>((resolve, reject, complete, detail) => {
+    const subPromise = new AssetPromise<T>((resolve, reject, complete, detail) => {
       callbacks[queryPath] = { resolve, reject };
-      main
+      mainPromise
         .onProgress(complete, detail)
         .then((asset) => this._getResolveResource(asset, paths))
         .then(resolve, reject);
     });
-    return this._trackLoad(url, sub, true);
+    return this._addLoadingPromise(url, subPromise);
   }
 
   private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, subpackageName?: string): AssetPromise<T> {
@@ -441,32 +434,33 @@ export class ResourceManager {
     onReady();
   }
 
-  private _trackLoad<T>(
-    url: string,
-    promise: AssetPromise<T>,
-    shared: boolean,
-    onLoaded?: (asset: T) => void
-  ): AssetPromise<T> {
-    let entry = this._loadingPromises.get(url);
-    if (!entry) {
-      entry = { promises: new Set() };
-      this._loadingPromises.set(url, entry);
+  private _getLoadingPromise<T>(url: string): AssetPromise<T> | undefined {
+    const promises = this._loadingPromises.get(url);
+    if (!promises) return undefined;
+    for (const promise of promises) {
+      if (promise._state !== PromiseState.Rejected && promise._state !== PromiseState.Canceled) {
+        return promise;
+      }
     }
-    entry.promises.add(promise);
-    if (shared) entry.shared = promise;
+  }
+
+  private _addLoadingPromise<T>(url: string, promise: AssetPromise<T>, onLoaded?: (asset: T) => void): AssetPromise<T> {
+    let promises = this._loadingPromises.get(url);
+    if (!promises) {
+      promises = new Set();
+      this._loadingPromises.set(url, promises);
+    }
+    promises.add(promise);
 
     const release = () => {
-      entry.promises.delete(promise);
-      if (shared && entry.shared === promise) {
-        entry.shared = undefined;
-        delete this._subAssetPromiseCallbacks[url];
-      }
-      if (!entry.promises.size && this._loadingPromises.get(url) === entry) {
+      promises.delete(promise);
+      if (!promises.size && this._loadingPromises.get(url) === promises) {
         this._loadingPromises.delete(url);
+        delete this._subAssetPromiseCallbacks[url];
       }
     };
     promise.then((asset) => {
-      if (this._loadingPromises.get(url) === entry && (!shared || entry.shared === promise)) {
+      if (this._loadingPromises.get(url) === promises) {
         onLoaded?.(asset);
       }
       release();
