@@ -41,14 +41,13 @@ async function main(): Promise<void> {
   const turntable = scene.createRootEntity("Helmet and camera");
   turntable.addChild(helmet.instantiateSceneRoot());
   const cameraNode = turntable.createChild("Camera");
-  cameraNode.transform.setPosition(-2.05, -0.37, 2.85);
-  cameraNode.transform.lookAt(new Vector3(0.12, 0.04, 0));
+  cameraNode.transform.setPosition(-2.18, 0.02, 3.54);
+  cameraNode.transform.lookAt(new Vector3(-1.05, 0.08, 0));
   const camera = cameraNode.addComponent(Camera);
   camera.fieldOfView = 39;
   camera.enableHDR = true;
   camera.enablePostProcess = true;
-  // Face the brightest part of the cubemap from an off-axis, three-quarter angle.
-  turntable.transform.setRotation(0, -20, 0);
+  turntable.transform.setRotation(0, -23, 0);
 
   const sunNode = scene.createRootEntity("Sun");
   sunNode.transform.setPosition(0.587, 0.057, -0.808);
@@ -66,14 +65,17 @@ async function main(): Promise<void> {
 
   const postProcess = scene.createRootEntity("Post Process").addComponent(PostProcess);
   const flare = postProcess.addEffect(LensFlareEffect);
-  flare.intensity.value = new URLSearchParams(window.location.search).get("flare") === "off" ? 0 : 0.46;
-  flare.threshold.value = 2.7;
-  flare.ghostIntensity.value = 0.3;
-  flare.chromaticAberration.value = 0.009;
-  flare.haloIntensity.value = 0.32;
-  flare.haloRadius.value = 0.38;
-  flare.streakIntensity.value = 0.48;
-  flare.streakLength.value = 0.16;
+  flare.intensity.value = new URLSearchParams(window.location.search).get("flare") === "off" ? 0 : 0.66;
+  flare.threshold.value = 1.65;
+  flare.ghostIntensity.value = 0.06;
+  flare.ghostSpacing.value = 0.85;
+  flare.chromaticAberration.value = 0.04;
+  flare.haloIntensity.value = 1;
+  flare.haloRadius.value = 0.47;
+  flare.haloThickness.value = 0.22;
+  flare.starburstIntensity.value = 0.18;
+  flare.streakIntensity.value = 0.09;
+  flare.streakLength.value = 0.17;
   postProcess.addEffect(TonemappingEffect).mode.value = TonemappingMode.ACES;
 
   updateForE2E(engine);
