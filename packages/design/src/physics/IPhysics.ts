@@ -93,7 +93,7 @@ export interface IPhysics {
    * @param material - The material of this shape
    * @param cookingFlags - Cooking flags
    * @param scale - The absolute world scale applied to the cooked mesh
-   * @param source - Identity and revision of the submitted vertices and indices
+   * @param source - Mesh data source used to look up reusable cooked geometry
    * @returns The shape, or null if mesh cooking or shape creation fails
    */
   createMeshShape(

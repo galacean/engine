@@ -2,8 +2,16 @@ import { Vector3 } from "@galacean/engine-math";
 import { MeshColliderCookingFlag } from "../enums/MeshColliderCookingFlag";
 import { IPhysicsShape } from "./IPhysicsShape";
 
-/** @internal The identity and geometry revision of the source of the mesh data. */
+/**
+ * Identifies a mesh data source for cooked mesh reuse.
+ * Pass the same source object to shapes that share the data.
+ * @internal
+ */
 export interface IPhysicsMeshSource {
+  /**
+   * Returns the revision of the submitted geometry. Advance it when the included data changes.
+   * @param includeIndices - Whether to track triangle indices as well as vertex positions
+   */
   _getGeometryVersion(includeIndices: boolean): number;
 }
 
@@ -17,7 +25,7 @@ export interface IMeshShape extends IPhysicsShape {
    * @param indices - Triangle indices, or null for a convex mesh
    * @param cookingFlags - Cooking flags
    * @param scale - Absolute world scale
-   * @param source - Identity and revision of the submitted vertices and indices
+   * @param source - Mesh data source used to look up reusable cooked geometry
    * @returns Whether cooking succeeded. A cooking failure preserves the previous geometry.
    */
   setMeshData(
