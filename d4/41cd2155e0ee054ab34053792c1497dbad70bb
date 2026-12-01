@@ -1,0 +1,40 @@
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 146,403-419
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 105-112,142-148
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  h_a3c79ce84ffdc2 64,69-76,148-150
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  h_a3c79ce84ffdc2 63,66,92
+packages/core/src/shader/ShaderData.ts
+  h_a3c79ce84ffdc2 763-768,795-798,800-806
+packages/shader/src/ShaderLibrary/Lighting/ScreenSpaceReflection/SSRBilateralUpsample.glsl
+  h_a3c79ce84ffdc2 4,33-37,47,74-77,82-84,86-88
+packages/shader/src/ShaderLibrary/Lighting/ScreenSpaceReflection/SSRTrace.glsl
+  h_a3c79ce84ffdc2 480
+packages/shader/src/ShaderLibrary/Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl
+  h_a3c79ce84ffdc2 61-64
+packages/shader/src/ShaderLibrary/PBR/LightIndirectFunctions.glsl
+  h_a3c79ce84ffdc2 36-39,42-43
+packages/shader/src/ShaderLibrary/PBR/LightIndirectPBR.glsl
+  h_a3c79ce84ffdc2 71-76
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 728-774
+tests/src/core/lighting/ScreenSpaceReflection.test.ts
+  h_a3c79ce84ffdc2 1346-1362,1364-1365,1367-1369,1479,1765-1934
+tests/src/core/resource/ResourceManager.test.ts
+  h_a3c79ce84ffdc2 82-91
+tests/src/rhi-webgl/GLRenderTarget.test.ts
+  h_a3c79ce84ffdc2 76-77,79-88,90-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d441cd2155e0ee054ab34053792c1497dbad70bb",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

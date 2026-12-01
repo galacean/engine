@@ -1,0 +1,36 @@
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_0bc9b1a968e72a::t_274486babde81c 21,82,84,90-103,106-118,120-125,128-130,233
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_0bc9b1a968e72a::t_274486babde81c 388,396,398-399
+  s_0bc9b1a968e72a::t_7e29f844cea1c7 319,411-412,417,419,601-614
+  s_0bc9b1a968e72a::t_66436020f02756 413-416
+  s_0bc9b1a968e72a::t_02744cfd70a54d 615-616
+tests/src/rhi-webgl/GLRenderTarget.test.ts
+  s_0bc9b1a968e72a::t_28ced5bdf73b19 141-162,190
+  s_0bc9b1a968e72a::t_f73bb448233e24 1-8,95-99,102-106,170-174,176-180,183-185
+  s_0bc9b1a968e72a::t_8416fcbca1a746 9,11,15,23-24,56-94,100-101,107-112,138-140,163-169,175,181-182,186-189
+  s_0bc9b1a968e72a::t_9755f9da155a9e 19,113-137
+packages/core/src/RenderPipeline/Blitter.ts
+  s_0bc9b1a968e72a::t_59ae689883a143 28
+  s_0bc9b1a968e72a::t_274486babde81c 32,37,47-48,57-58,61,103
+  s_0bc9b1a968e72a::t_7e29f844cea1c7 27
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_0bc9b1a968e72a::t_9eaf3e101884ca 11
+  s_0bc9b1a968e72a::t_8416fcbca1a746 1-10,12-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6be2596b1e494cb67b0675868498e80bcf26ba2b",
+  "prompts": {},
+  "sessions": {
+    "s_0bc9b1a968e72a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fac-37b0-7422-8f66-6654b0c01654",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
