@@ -814,8 +814,31 @@ describe("Water P0 + P1 performance optimizations", () => {
       expect(source, `${label}: no procedural 3-octave Voronoi hash`).not.toContain("waterAnimatedVoronoiF1Hash");
       expect(source, `${label}: no procedural 9-cell candidate search`).not.toContain("waterAnimatedVoronoiF1Candidate");
       expect(source, `${label}: zero-offset depth reuse`).toContain("refractionDepthDeltaUv");
-      expect(source, `${label}: full-SSR cubemap skip`).toContain("sampleScreenSpaceReflectionRaw");
+      expect(source, `${label}: uniform-control-flow SSR depth slope before discard`).toContain(
+        "sampleScreenSpaceReflectionRawWithDepth("
+      );
+      const fragStart = source.indexOf("void frag(Varyings input)");
+      const fragBody = source.slice(fragStart);
+      const slopeIdx = fragBody.indexOf("float ssrDepthSlope = fwidth(input.surfaceEyeDepth);");
+      const firstDiscardIdx = fragBody.indexOf("discard;");
+      expect(slopeIdx, `${label}: pre-discard ssrDepthSlope`).toBeGreaterThan(-1);
+      expect(firstDiscardIdx, `${label}: discard exists`).toBeGreaterThan(slopeIdx);
       expect(source, `${label}: full-SSR validity gate`).toContain("ssrCompositeScale < 0.9999");
+    }
+
+    for (const [label, source] of [
+      ["lake.shader", lakeShaderSource],
+      ["LakeHeightfieldHighHybrid.shader", lakeAotShaderSource]
+    ] as const) {
+      expect(source, `${label}: flat lake reuses Stage 0 fallbackSceneRayDepth`).toContain(
+        "float localSceneRayDepth = fallbackSceneRayDepth;"
+      );
+      expect(source, `${label}: flat lake omits duplicate localBathymetryProjectionDenominator`).not.toContain(
+        "localBathymetryProjectionDenominator"
+      );
+      expect(source, `${label}: scene-depth lake omits dead heightfieldObstacleContact`).not.toContain(
+        "heightfieldObstacleContact"
+      );
     }
 
     expect(riverShaderSource).toContain("Bool blendEnabled;");

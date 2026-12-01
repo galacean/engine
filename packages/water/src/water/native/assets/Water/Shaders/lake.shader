@@ -1306,6 +1306,12 @@ float waterConnectionShore(vec2 p, float original) {
       }
 
       void frag(Varyings input) {
+#if defined(CAMERA_ENABLE_SSR) && (defined(CAMERA_SSR_BILATERAL_SAMPLE) || defined(CAMERA_SSR_VERIFY_RECEIVER_DEPTH)) && defined(HAS_DERIVATIVES)
+        // Compute SSR depth slope before shoreline/connection discards to stay in uniform control flow.
+        float ssrDepthSlope = fwidth(input.surfaceEyeDepth);
+#elif defined(CAMERA_ENABLE_SSR)
+        float ssrDepthSlope = 0.0;
+#endif
         vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
         if (connectionFacts.w < 0.5) discard;
 
@@ -1364,12 +1370,8 @@ float waterConnectionShore(vec2 p, float original) {
         float sceneEyeDepth = mix(input.surfaceEyeDepth + fallbackSceneRayDepth * sceneRayEyeScale, sceneEyeDepthSample, centeredSceneDepthAvailable);
         float sceneDepthDelta = max(sceneEyeDepth - input.surfaceEyeDepth, 0.0);
         float sceneRayDepth = sceneDepthDelta / max(sceneRayEyeScale, 0.001);
-        float sampledOpticalDepth = sceneRayDepth;
-        float opticalDepth = min(sampledOpticalDepth, authoredDepth);
         float centeredDepthBehind = centeredSceneDepthAvailable * step(0.000001, sceneDepthDelta);
 
-        opticalDepth = min(opticalDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
-        float heightfieldObstacleContact = opticalDepth;
         mediump vec3 surfaceNormalWS = safeNormalize3(input.macroNormalWS, input.macroNormalWS);
 #ifndef WATER_SURFACE_APPEARANCE_V2_NORMAL_DETAIL_INCLUDED
 #define WATER_SURFACE_APPEARANCE_V2_NORMAL_DETAIL_INCLUDED
@@ -1519,25 +1521,25 @@ float waterConnectionShore(vec2 p, float original) {
 #endif
 
 
+#ifdef CAMERA_ORTHOGRAPHIC
         mediump vec3 viewDirection = cameraDistance > 0.001
           ? cameraToSurfaceDelta / cameraDistance
           : baseNormalWS;
+#else
+        mediump vec3 viewDirection = fieldViewDirection;
+#endif
         mediump float normalFacing = step(0.0, dot(surfaceNormalWS, viewDirection)) * 2.0 - 1.0;
         surfaceNormalWS *= normalFacing;
         mediump float normalDotView = saturate(dot(surfaceNormalWS, viewDirection));
         // Water-owned normal depth projects to ray distance. Eye-Z remains a separate artistic field.
-        float localBathymetryProjectionDenominator = 1.0;
-#ifdef CAMERA_ORTHOGRAPHIC
-        localBathymetryProjectionDenominator = abs((mat3(camera_ViewMat) * baseNormalWS).z);
-#else
-        localBathymetryProjectionDenominator = abs(dot(viewDirection, baseNormalWS));
-#endif
-        float localSceneRayDepth = min(authoredDepth / max(localBathymetryProjectionDenominator, 0.001), 1000000.0);
+        // Flat heightfield shares baseNormalWS == input.macroNormalWS and viewDirection == fieldViewDirection,
+        // so Stage 0's fallbackSceneRayDepth is mathematically identical to localSceneRayDepth.
+        float localSceneRayDepth = fallbackSceneRayDepth;
         float bodyBoundedSceneRayDepth = min(sceneRayDepth, localSceneRayDepth);
         sceneRayDepth = mix(localSceneRayDepth, bodyBoundedSceneRayDepth, centeredSceneDepthAvailable);
         sceneDepthDelta = sceneRayDepth * sceneRayEyeScale;
         centeredDepthBehind = max(centeredDepthBehind, (1.0 - centeredSceneDepthAvailable) * step(0.000001, authoredDepth));
-        opticalDepth = min(sceneRayDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
+        float opticalDepth = min(sceneRayDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
 
         mediump float fresnelF0 = clamp(material_FresnelF0, 0.0, 1.0);
 #ifndef WATER_SURFACE_APPEARANCE_V2_BOUNDARY_EFFECTS_INCLUDED
@@ -1786,10 +1788,12 @@ float waterConnectionShore(vec2 p, float original) {
           bool sampleEnvironmentReflection = true;
           #ifdef CAMERA_ENABLE_SSR
           if (material_ReflectionSource > 2.5) {
-            mediump vec4 ssrRaw = sampleScreenSpaceReflectionRaw(
+            mediump vec4 ssrRaw = sampleScreenSpaceReflectionRawWithDepth(
               input.clipPosition,
               surfaceNormalWS,
-              rainRippleSurfaceRoughness
+              rainRippleSurfaceRoughness,
+              input.surfaceEyeDepth,
+              ssrDepthSlope
             );
             mediump float connectionSsrValidity = clamp(connectionFacts.y, 0.0, 1.0);
             rawSsrReflectionValidity = connectionSsrValidity * ssrRaw.a;

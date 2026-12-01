@@ -344,14 +344,16 @@ function heightfieldOpticalDepthStatements(
   useSceneDepth: boolean,
   useLocalBathymetry: boolean,
   declareLocalBathymetryScreenUv: boolean,
-  useSurfaceNormalDepth: boolean
+  useSurfaceNormalDepth: boolean,
+  waveCount: number
 ): string {
   return renderWaterShaderTemplate(heightfieldOpticalDepthTemplate, {
     OPTICAL_DEPTH_STAGE: stage,
     DECLARE_LOCAL_BATHYMETRY_SCREEN_UV: declareLocalBathymetryScreenUv ? 1 : 0,
     USE_LOCAL_BATHYMETRY: useLocalBathymetry ? 1 : 0,
     USE_SCENE_DEPTH: useSceneDepth ? 1 : 0,
-    USE_SURFACE_NORMAL_DEPTH: useSurfaceNormalDepth ? 1 : 0
+    USE_SURFACE_NORMAL_DEPTH: useSurfaceNormalDepth ? 1 : 0,
+    WAVE_COUNT: waveCount
   });
 }
 
@@ -647,6 +649,7 @@ export function createHeightfieldWaterShaderSource(
       sceneLightingUniformDeclarations()
     ),
     USE_SCENE_DEPTH: useSceneDepth ? 1 : 0,
+    USE_LOCAL_BATHYMETRY: useLocalBathymetry ? 1 : 0,
     USE_CAMERA_OPAQUE_TEXTURE: useSceneDepth || useOpaqueTexture ? 1 : 0,
     PRIMARY_COLOR_CLOSURE_MODEL: getWaterSurfacePrimaryColorClosureModelValue(surfaceAppearanceV2.primaryColorClosure),
     IS_PRECOMPOSED_REPLACE: isPrecomposedReplace ? 1 : 0,
@@ -744,7 +747,8 @@ export function createHeightfieldWaterShaderSource(
         useSceneDepth,
         useLocalBathymetry,
         !useSceneDepth && useOpaqueTexture,
-        useSurfaceNormalDepth
+        useSurfaceNormalDepth,
+        waveCount
       )
     ),
     VALUE_045_GLSL_HEIGHTFIELD_WATER_SURFACE_TUNING_MINIMUMFLOWSPEED: glsl(
@@ -762,7 +766,7 @@ export function createHeightfieldWaterShaderSource(
     ),
     VALUE_054_LOCALBATHYMETRYOPTICALDEPTHREFINEMENT_USELOCALBATHYMETRY: registerGeneratedWaterShaderModule(
       "HeightfieldForwardLocalBathymetryOpticalDepth",
-      heightfieldOpticalDepthStatements(1, useSceneDepth, useLocalBathymetry, false, useSurfaceNormalDepth)
+      heightfieldOpticalDepthStatements(1, useSceneDepth, useLocalBathymetry, false, useSurfaceNormalDepth, waveCount)
     ),
 
     VALUE_066_CREATEWATERSURFACEAPPEARANCEV2BOUNDARYSTATEMENTS_SURFACE: registerGeneratedWaterShaderModule(

@@ -7,10 +7,12 @@
           bool sampleEnvironmentReflection = true;
           #ifdef CAMERA_ENABLE_SSR
           if (material_ReflectionSource > 2.5) {
-            mediump vec4 ssrRaw = sampleScreenSpaceReflectionRaw(
+            mediump vec4 ssrRaw = sampleScreenSpaceReflectionRawWithDepth(
               input.clipPosition,
               surfaceNormalWS,
-              rainRippleSurfaceRoughness
+              rainRippleSurfaceRoughness,
+              input.surfaceEyeDepth,
+              ssrDepthSlope
             );
             mediump float connectionSsrValidity = clamp(connectionFacts.y, 0.0, 1.0);
             rawSsrReflectionValidity = connectionSsrValidity * ssrRaw.a;

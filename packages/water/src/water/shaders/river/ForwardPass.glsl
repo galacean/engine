@@ -133,6 +133,12 @@
       }
 
       void frag(Varyings input) {
+#if defined(CAMERA_ENABLE_SSR) && (defined(CAMERA_SSR_BILATERAL_SAMPLE) || defined(CAMERA_SSR_VERIFY_RECEIVER_DEPTH)) && defined(HAS_DERIVATIVES)
+        // Compute SSR depth slope before connection discards to stay in uniform control flow.
+        float ssrDepthSlope = fwidth(input.surfaceEyeDepth);
+#elif defined(CAMERA_ENABLE_SSR)
+        float ssrDepthSlope = 0.0;
+#endif
         vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
         if (connectionFacts.w < 0.5) discard;
         // Evaluate shore coverage from interpolated coordinates, independent of tessellation.
@@ -292,10 +298,12 @@
         bool sampleEnvironmentReflection = true;
         #ifdef CAMERA_ENABLE_SSR
         if (material_ReflectionSource > 2.5) {
-          vec4 ssrRaw = sampleScreenSpaceReflectionRaw(
+          vec4 ssrRaw = sampleScreenSpaceReflectionRawWithDepth(
             input.clipPosition,
             surfaceNormalWS,
-            effectiveSurfaceRoughness
+            effectiveSurfaceRoughness,
+            input.surfaceEyeDepth,
+            ssrDepthSlope
           );
           float connectionSsrValidity = clamp(connectionFacts.y, 0.0, 1.0);
           rawSsrReflectionValidity = connectionSsrValidity * ssrRaw.a;

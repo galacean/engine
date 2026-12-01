@@ -23,8 +23,10 @@
         float exactSurfaceNormalDepth = waterSurfaceNormalDepth(input.worldPosition, opaquePositionWS, input.macroNormalWS);
         float surfaceNormalDepth = mix(authoredDepth, exactSurfaceNormalDepth, centeredSceneDepthAvailable);
 #endif
+#if !{{USE_LOCAL_BATHYMETRY}}
         float sampledOpticalDepth = sceneRayDepth;
         float opticalDepth = min(sampledOpticalDepth, authoredDepth);
+#endif
         float centeredDepthBehind = centeredSceneDepthAvailable * step(0.000001, sceneDepthDelta);
 #else
 #if {{DECLARE_LOCAL_BATHYMETRY_SCREEN_UV}}
@@ -41,6 +43,11 @@
 #else
 #if {{USE_LOCAL_BATHYMETRY}}
         // Water-owned normal depth projects to ray distance. Eye-Z remains a separate artistic field.
+#if {{WAVE_COUNT}} == 0
+        // Flat heightfield shares baseNormalWS == input.macroNormalWS and viewDirection == fieldViewDirection,
+        // so Stage 0's fallbackSceneRayDepth is mathematically identical to localSceneRayDepth.
+        float localSceneRayDepth = fallbackSceneRayDepth;
+#else
         float localBathymetryProjectionDenominator = 1.0;
 #ifdef CAMERA_ORTHOGRAPHIC
         localBathymetryProjectionDenominator = abs((mat3(camera_ViewMat) * baseNormalWS).z);
@@ -48,15 +55,17 @@
         localBathymetryProjectionDenominator = abs(dot(viewDirection, baseNormalWS));
 #endif
         float localSceneRayDepth = min(authoredDepth / max(localBathymetryProjectionDenominator, 0.001), 1000000.0);
+#endif
 #if {{USE_SCENE_DEPTH}}
         float bodyBoundedSceneRayDepth = min(sceneRayDepth, localSceneRayDepth);
         sceneRayDepth = mix(localSceneRayDepth, bodyBoundedSceneRayDepth, centeredSceneDepthAvailable);
         sceneDepthDelta = sceneRayDepth * sceneRayEyeScale;
         centeredDepthBehind = max(centeredDepthBehind, (1.0 - centeredSceneDepthAvailable) * step(0.000001, authoredDepth));
+        float opticalDepth = min(sceneRayDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
 #else
         sceneRayDepth = localSceneRayDepth;
         sceneDepthDelta = sceneRayDepth * sceneRayEyeScale;
-#endif
         opticalDepth = min(sceneRayDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
+#endif
 #endif
 #endif

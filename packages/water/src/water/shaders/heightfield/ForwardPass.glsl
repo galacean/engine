@@ -244,6 +244,12 @@
       }
 
       void frag(Varyings input) {
+#if defined(CAMERA_ENABLE_SSR) && (defined(CAMERA_SSR_BILATERAL_SAMPLE) || defined(CAMERA_SSR_VERIFY_RECEIVER_DEPTH)) && defined(HAS_DERIVATIVES)
+        // Compute SSR depth slope before shoreline/connection discards to stay in uniform control flow.
+        float ssrDepthSlope = fwidth(input.surfaceEyeDepth);
+#elif defined(CAMERA_ENABLE_SSR)
+        float ssrDepthSlope = 0.0;
+#endif
         vec4 connectionFacts = waterConnectionFacts(input.worldPosition.xz);
         if (connectionFacts.w < 0.5) discard;
 
@@ -283,7 +289,9 @@
         vec3 cameraToSurfaceDelta = camera_Position - input.worldPosition;
         float cameraDistance = length(cameraToSurfaceDelta);
 {{VALUE_043_OPTICALDEPTHCALCULATION_USESCENEDEPTH_USECOMPOSITEDEPTHR}}
+#if !({{USE_SCENE_DEPTH}} && {{USE_LOCAL_BATHYMETRY}})
         opticalDepth = min(opticalDepth, max(material_MaximumSurfaceOpticalDistance, 0.0));
+#endif
 #if {{USE_FLOW_ADVECTED_DETAIL}}
         float elapsedTime = surfaceTime();
         float flowSpeed = length(flowXZ);
@@ -304,11 +312,23 @@
 #if {{WAVE_COUNT}} > 0
         signedDistance = waterConnectionShore(baseWorldPosition.xz, signedDistance);
 #endif
+#if !{{USE_SCENE_DEPTH}}
         float heightfieldObstacleContact = opticalDepth;
+#endif
 {{SURFACE_NORMAL_STATEMENTS}}
+#if {{WAVE_COUNT}} == 0
+#ifdef CAMERA_ORTHOGRAPHIC
         mediump vec3 viewDirection = cameraDistance > 0.001
           ? cameraToSurfaceDelta / cameraDistance
           : baseNormalWS;
+#else
+        mediump vec3 viewDirection = fieldViewDirection;
+#endif
+#else
+        mediump vec3 viewDirection = cameraDistance > 0.001
+          ? cameraToSurfaceDelta / cameraDistance
+          : baseNormalWS;
+#endif
         mediump float normalFacing = step(0.0, dot(surfaceNormalWS, viewDirection)) * 2.0 - 1.0;
         surfaceNormalWS *= normalFacing;
         mediump float normalDotView = saturate(dot(surfaceNormalWS, viewDirection));
