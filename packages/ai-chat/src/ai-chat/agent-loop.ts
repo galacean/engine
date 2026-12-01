@@ -381,7 +381,18 @@ export class AgentLoop {
       });
     } else {
       if (sessionOwnedTranscript) {
-        transcript.completeTurn(control?.previousTurnFallbackMessage);
+        const hadPriorTurn = transcript.activeLength > 0;
+        const previousTurnFallback = control?.previousTurnFallbackMessage;
+        transcript.completeTurn(previousTurnFallback ? `[任务已终止]\n${previousTurnFallback}` : undefined);
+        if (hadPriorTurn && previousTurnFallback) {
+          appendTranscript({
+            role: "user",
+            content: formatSystemInjection(
+              "task_terminated",
+              "上一轮任务已终止，不再自动续做。以下用户输入开启了新的独立任务；除非用户在本次输入中明确要求继续或引用上一轮，否则不要续做上一轮未完成的步骤。"
+            )
+          });
+        }
       } else if (conversationHistory.length > 0) {
         appendTranscript({
           role: "user",
@@ -1331,6 +1342,7 @@ export class AgentLoop {
       const attempt: AgentModelAttempt = {
         attempt: attemptNumber,
         rawContent: result.content,
+        ...(result.reasoningContent !== undefined ? { reasoningLength: result.reasoningContent.length } : {}),
         error: null,
         finishReason: result.finishReason,
         toolCalls: structuredClone(result.toolCalls),
@@ -1451,7 +1463,10 @@ export class AgentLoop {
         ) {
           throw new AgentDecisionError(attempts);
         }
-        retriedEmptyOutput ||= emptyOutput;
+        if (emptyOutput) {
+          retriedEmptyOutput = true;
+          input.transcript.stripReasoningContent();
+        }
         onRecovery({
           sequence: ++protocolSequence,
           phase: "retry_wait",
