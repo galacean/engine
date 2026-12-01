@@ -83,7 +83,8 @@ export class Script extends Component {
   onTriggerEnter(other: Collider, self: Collider): void {}
 
   /**
-   * Called when a trigger overlap ends.
+   * Called when a trigger overlap ends. Disabling or removing a collider ends its pairs silently.
+   * An overlap detected after the collider rejoins the scene starts with a new Enter.
    * @param other - The collider on the other side of the overlap
    * @param self - The receiving collider on this entity or owned by its Rigidbody
    */

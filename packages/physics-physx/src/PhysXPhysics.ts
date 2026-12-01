@@ -7,7 +7,6 @@ import {
   IMeshShape,
   IPhysics,
   IPhysicsMaterialProperties,
-  IPhysicsMeshSource,
   IPhysicsScene,
   IPlaneShape,
   ISphereShape,
@@ -21,7 +20,7 @@ import { PhysXStaticActor } from "./PhysXStaticActor";
 import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
 import { PhysXBoxShape } from "./shape/PhysXBoxShape";
 import { PhysXCapsuleShape } from "./shape/PhysXCapsuleShape";
-import { PhysXMeshShape, type PhysXMeshCookCache } from "./shape/PhysXMeshShape";
+import { PhysXMeshShape } from "./shape/PhysXMeshShape";
 import { PhysXPlaneShape } from "./shape/PhysXPlaneShape";
 import { PhysXSphereShape } from "./shape/PhysXSphereShape";
 
@@ -30,29 +29,23 @@ import { PhysXSphereShape } from "./shape/PhysXSphereShape";
  */
 
 export class PhysXPhysics implements IPhysics {
+  /** @internal */
+  _defaultMaterial?: PhysXPhysicsMaterial;
   /** @internal PhysX wasm object */
   _physX: any;
   /** @internal PhysX physics object */
   _pxPhysics: any;
-  /** @internal Default simulation and query flags shared by shapes. */
-  _shapeFlags: any;
   /** @internal PhysX cooking object for mesh colliders */
   _pxCooking: any;
-  /** @internal PhysX cooking params */
-  _pxCookingParams: any;
-  /** @internal Cooked geometry held by this backend's mesh shapes. */
-  readonly _meshCookCache: PhysXMeshCookCache = new WeakMap();
 
   private _initializePromise: Promise<void> | null = null;
-  private _pxFoundation: any;
-  private _defaultErrorCallback: any;
-  private _allocator: any;
+  private _runtime: { delete(): void } | null = null;
 
   /**
    * Creates a PhysX backend.
    * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported.
    * @param runtimeUrls - Overrides the packaged loaders. Use a module with a default factory in module Workers
-   * and Node.js. Each override locates its own WebAssembly binary.
+   * and Node.js. Each override must load a matching PhysX build that exports `createPhysicsRuntime`.
    */
   constructor(
     private readonly _runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto,
@@ -70,17 +63,16 @@ export class PhysXPhysics implements IPhysics {
   }
 
   /**
-   * Destroy PhysXPhysics.
+   * Releases the runtime after its scenes and objects have been destroyed. Call initialize() to start it again.
    */
   destroy(): void {
-    this._shapeFlags.delete();
-    this._pxCooking.release();
-    this._pxCookingParams.delete();
-    this._physX.PxCloseExtensions();
-    this._pxPhysics.release();
-    this._pxFoundation.release();
-    this._defaultErrorCallback.delete();
-    this._allocator.delete();
+    this._runtime!.delete();
+    this._runtime = null;
+    this._defaultMaterial = undefined;
+    this._pxCooking = null;
+    this._pxPhysics = null;
+    this._physX = null;
+    this._initializePromise = null;
   }
 
   /**
@@ -155,20 +147,9 @@ export class PhysXPhysics implements IPhysics {
     isConvex: boolean,
     material: PhysXPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3,
-    source: IPhysicsMeshSource
+    scale: Vector3
   ): IMeshShape | null {
-    const shape = new PhysXMeshShape(
-      this,
-      uniqueID,
-      positions,
-      indices,
-      isConvex,
-      material,
-      cookingFlags,
-      scale,
-      source
-    );
+    const shape = new PhysXMeshShape(this, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
     return shape._pxShape ? shape : null;
   }
 
@@ -213,37 +194,13 @@ export class PhysXPhysics implements IPhysics {
       });
     }
     if (typeof create !== "function") throw new Error(`No PhysX factory was exported by ${scriptUrl}.`);
-    this._init(await create(locateFile ? { locateFile } : undefined), simd);
-  }
-
-  private _init(physX: any, simd: boolean): void {
-    const version = physX.PX_PHYSICS_VERSION;
-    const defaultErrorCallback = new physX.PxDefaultErrorCallback();
-    const allocator = new physX.PxDefaultAllocator();
-    const pxFoundation = physX.PxCreateFoundation(version, allocator, defaultErrorCallback);
-    const tolerancesScale = new physX.PxTolerancesScale();
-    const pxPhysics = physX.PxCreatePhysics(version, pxFoundation, tolerancesScale, false, null);
-
-    physX.PxInitExtensions(pxPhysics, null);
-
-    // Initialize cooking for mesh colliders
-    const cookingParams = new physX.PxCookingParams(tolerancesScale);
-    // PxPhysics and PxCookingParams copy the scale
-    tolerancesScale.delete();
-    physX.setCookingMeshPreprocessParams(cookingParams, 1); // eWELD_VERTICES
-    cookingParams.meshWeldTolerance = 0.001;
-    // BVH34 midphase requires SSE2; SIMD WASM provides SSE2 via WASM SIMD
-    simd && physX.setCookingMidphaseType(cookingParams, 1); // eBVH34
-    const pxCooking = physX.PxCreateCooking(version, pxFoundation, cookingParams);
-
+    const physX = await create(locateFile ? { locateFile } : undefined);
+    const runtime = physX.createPhysicsRuntime();
+    if (!runtime) throw new Error("Failed to initialize the PhysX runtime.");
+    this._runtime = runtime;
     this._physX = physX;
-    this._pxFoundation = pxFoundation;
-    this._pxPhysics = pxPhysics;
-    this._shapeFlags = new physX.PxShapeFlags(3); // Simulation and scene queries.
-    this._pxCooking = pxCooking;
-    this._pxCookingParams = cookingParams;
-    this._defaultErrorCallback = defaultErrorCallback;
-    this._allocator = allocator;
+    this._pxPhysics = runtime.getPhysics();
+    this._pxCooking = runtime.getCooking();
   }
 }
 

@@ -37,17 +37,14 @@ export class BoxCollider extends Collider {
 
   protected override _syncGeometry(shape: IBoxShape | null, scale: Vector3): IBoxShape | null {
     const size = this._size;
-    const x = size.x * scale.x * 0.5;
-    const y = size.y * scale.y * 0.5;
-    const z = size.z * scale.z * 0.5;
-    if (
-      !PhysicsUtils.isValidPositiveFloat32(x) ||
-      !PhysicsUtils.isValidPositiveFloat32(y) ||
-      !PhysicsUtils.isValidPositiveFloat32(z)
-    ) {
+    const extents = BoxCollider._tempHalfExtents.set(
+      size.x * scale.x * 0.5,
+      size.y * scale.y * 0.5,
+      size.z * scale.z * 0.5
+    );
+    if (!PhysicsUtils.isValidBoxExtents(extents)) {
       return null;
     }
-    const extents = BoxCollider._tempHalfExtents.set(x, y, z);
     if (!shape) {
       return Engine._nativePhysics.createBoxShape(this._id, extents, this._getNativeMaterial());
     }

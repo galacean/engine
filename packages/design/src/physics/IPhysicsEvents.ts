@@ -2,9 +2,9 @@ import { ICollision } from "./ICollision";
 
 /** The phase of a buffered collision or trigger event. */
 export enum PhysicsEventState {
-  Enter,
-  Stay,
-  Exit
+  Enter = 0,
+  Stay = 1,
+  Exit = 2
 }
 
 /**
@@ -23,7 +23,7 @@ export interface ITriggerEvent {
   readonly shape1Id: number;
   readonly state: PhysicsEventState;
 
-  /** @internal Previous dispatch receiver for shape0Id. Cleared when the pair retires. */
+  /** @internal Previous dispatch receiver for shape0Id, or null if unregistration retired this buffered pair. */
   _receiver0?: unknown;
   /** @internal Previous dispatch receiver for shape1Id. Cleared when the pair retires. */
   _receiver1?: unknown;

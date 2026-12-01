@@ -1,4 +1,3 @@
-import { IPhysicsMaterial } from "@galacean/engine-design";
 import { SpriteMaskInteraction } from "./2d";
 import { Engine } from "./Engine";
 import { RenderQueueMaskType } from "./RenderPipeline/enums/RenderQueueMaskType";
@@ -12,13 +11,11 @@ import { VertexElementFormat } from "./graphic/enums/VertexElementFormat";
 import { BaseMaterial, BlinnPhongMaterial, Material } from "./material";
 import { PrefilteredDFG } from "./material/utils/PrefilteredDFG";
 import { ModelMesh } from "./mesh";
-import { PhysicsMaterial } from "./physics/PhysicsMaterial";
 import { Shader } from "./shader/Shader";
 import type { BuiltinShaders } from "./shader/BuiltinShaders";
 import { ColorWriteMask } from "./shader/enums/ColorWriteMask";
 import { CompareFunction } from "./shader/enums/CompareFunction";
 import { CullMode } from "./shader/enums/CullMode";
-import { RenderQueueType } from "./shader/enums/RenderQueueType";
 import { RenderStateElementKey } from "./shader/enums/RenderStateElementKey";
 import { StencilOperation } from "./shader/enums/StencilOperation";
 import { Texture, Texture2D, TextureCube, TextureCubeFace } from "./texture";
@@ -30,21 +27,10 @@ import { Color } from "@galacean/engine-math";
  * @internal
  */
 export class BasicResources {
-  // The default material belongs to the shared native physics backend.
-  static physicsDefaultMaterial: IPhysicsMaterial;
   private static _maskReadInsideRenderStates: RenderStateElementMap | null = null;
   private static _maskReadOutsideRenderStates: RenderStateElementMap | null = null;
   private static _maskWriteIncrementRenderStates: RenderStateElementMap | null = null;
   private static _maskWriteDecrementRenderStates: RenderStateElementMap | null = null;
-
-  /**
-   * @internal
-   */
-  static _initializePhysics(): void {
-    BasicResources.physicsDefaultMaterial = Engine._nativePhysics.createPhysicsMaterial(
-      PhysicsMaterial._defaultProperties
-    );
-  }
 
   static getMaskInteractionRenderStates(maskInteraction: SpriteMaskInteraction): RenderStateElementMap {
     const visibleInsideMask = maskInteraction === SpriteMaskInteraction.VisibleInsideMask;

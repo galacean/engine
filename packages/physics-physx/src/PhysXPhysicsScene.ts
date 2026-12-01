@@ -132,6 +132,22 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     }
   }
 
+  /** {@inheritDoc IPhysicsScene.removeCollider} */
+  removeCollider(id: number): void {
+    // Detaching queues a shape change only when there are trigger pairs to retire.
+    if (!this._shapeChanges.delete(id)) return;
+    const active = this._activeTriggers;
+    for (let i = active.length - 1; i >= 0; i--) {
+      const event = active[i];
+      if (event.shape0Id === id || event.shape1Id === id) {
+        event._receiver0 = null;
+        event._receiver1 = undefined;
+        this._retireTrigger(event, i);
+      }
+    }
+    delete this._eventMap[id];
+  }
+
   /**
    * {@inheritDoc IPhysicsScene.createCharacterController }
    */
@@ -415,16 +431,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * {@inheritDoc IPhysicsScene.gc }
    */
-  gc(liveColliders: Readonly<Record<number, unknown>>): void {
-    const active = this._activeTriggers;
-    for (let i = 0; i < active.length; ) {
-      const event = active[i];
-      if (liveColliders[event.shape0Id] && liveColliders[event.shape1Id]) {
-        i++;
-      } else {
-        this._retireTrigger(event, i);
-      }
-    }
+  gc(): void {
     this._triggerEventPool.length = 0;
     this._contactSetPool.length = 0;
     const events = this._physicsEvents;
@@ -509,16 +516,15 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const first = heap[i + 1];
       const second = heap[i + 2];
       if (type < SceneEventType.TriggerBegin) {
-        let state = PhysicsEventState.Stay;
-        // Reconcile replaced PxShapes: a rediscovered ContactBegin stays Stay,
-        // and a native ContactEnd drops the pending entry to avoid a duplicate synthetic Exit.
-        if (type === SceneEventType.ContactEnd) {
+        let state: PhysicsEventState = type;
+        if (state === PhysicsEventState.Exit) {
           this._removeActiveContact(first, second);
           this._consumePendingReplacedContact(first, second);
-          state = PhysicsEventState.Exit;
-        } else if (type !== SceneEventType.ContactBegin || !this._consumePendingReplacedContact(first, second)) {
+        } else if (state === PhysicsEventState.Enter && this._consumePendingReplacedContact(first, second)) {
+          // A replacement shape can begin contact while its colliders are still touching.
+          state = PhysicsEventState.Stay;
+        } else {
           this._addActiveContact(first, second);
-          if (type === SceneEventType.ContactBegin) state = PhysicsEventState.Enter;
         }
         this._bufferContactEvent(first, second, heap[i + 3], contacts + heap[i + 4], state);
       } else if (type === SceneEventType.TriggerBegin) {
@@ -543,6 +549,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       return;
     }
     const event = this._triggerEventPool.pop() ?? new TriggerEvent();
+    event._receiver0 = undefined;
     event.shape0Id = small;
     event.shape1Id = big;
     event._pendingState = PhysicsEventState.Enter;
@@ -737,12 +744,9 @@ class ContactEvent implements IContactEvent {
 
 type QueryBuffer<T extends Float64Array | Uint32Array> = PhysicsQueryResult<T> & { offset: number; length: number };
 
-// Mirrors the contact and trigger tags in PxSceneEvents.
+// PxSceneEvents uses the PhysicsEventState values (0–2) for contacts, followed by the trigger tags.
 const enum SceneEventType {
-  ContactBegin,
-  ContactPersist,
-  ContactEnd,
-  TriggerBegin,
+  TriggerBegin = 3,
   TriggerEnd
 }
 

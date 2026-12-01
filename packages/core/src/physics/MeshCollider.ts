@@ -245,7 +245,7 @@ export class MeshCollider extends Collider {
     }
     const flags = this._cookingFlags;
     if (shape && this._nativeConvex === convex) {
-      return shape.setMeshData(positions, indices, flags, scale, mesh) ? shape : null;
+      return shape.setMeshData(positions, indices, flags, scale) ? shape : null;
     }
     const replacement = Engine._nativePhysics.createMeshShape(
       this._id,
@@ -254,8 +254,7 @@ export class MeshCollider extends Collider {
       convex,
       this._getNativeMaterial(),
       flags,
-      scale,
-      mesh
+      scale
     );
     if (!replacement) return null;
     return this._initializeNativeShape(replacement);

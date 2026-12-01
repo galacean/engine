@@ -1367,7 +1367,7 @@ describe("Physics Test", () => {
           expect(hits.values).toBe(wasm.HEAPF64);
           expect(hits.length).toBe(27);
           expect([1, 2, 3]).toContain(hits.values[hits.offset]);
-          nativeScene.gc({});
+          nativeScene.gc();
           expect(read(outerOrigin)).to.deep.equal(outer);
         } finally {
           wasm._free(allocation);
@@ -3174,7 +3174,7 @@ describe("Physics Test", () => {
       }
     });
 
-    it("prunes silently retired trigger pairs while keeping active pairs and drains dispatch receiver pool on gc", () => {
+    it("retires trigger pairs on unregister, restarts them on re-enable and trims pools on gc", () => {
       enginePhysX.resourceManager.gc();
       const root = enginePhysX.sceneManager.activeScene.createRootEntity("trigger-prune-and-pool");
       root.transform.setPosition(0, 1800, 0);
@@ -3224,7 +3224,7 @@ describe("Physics Test", () => {
       expect(exits).toHaveLength(0);
       expect(stays).toEqual([persistent]);
       expect(receiverPool).toHaveLength(1);
-      expect(receiverPool[0]._receiver0).toBeUndefined();
+      expect(receiverPool[0]._receiver0).toBeNull();
       expect(receiverPool[0]._receiver1).toBeUndefined();
 
       // Re-enabling must emit a fresh Enter using the retired pair slot.
@@ -3239,9 +3239,7 @@ describe("Physics Test", () => {
       transient.enabled = false;
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(receiverPool).toHaveLength(2);
-      expect(receiverPool.every((entry) => entry._receiver0 === undefined && entry._receiver1 === undefined)).toBe(
-        true
-      );
+      expect(receiverPool.every((entry) => entry._receiver0 === null && entry._receiver1 === undefined)).toBe(true);
 
       enginePhysX.resourceManager.gc();
       expect(dispatchPool).toHaveLength(0);
@@ -3250,11 +3248,14 @@ describe("Physics Test", () => {
       transient.enabled = true;
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(native._activeTriggers).toHaveLength(1);
+      enters.length = 0;
       transient.enabled = false;
-      enginePhysX.resourceManager.gc();
-      expect(native._activeTriggers).toHaveLength(1);
+      expect(native._activeTriggers).toHaveLength(0);
+      transient.enabled = true;
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(enters).toEqual([transient]);
+      expect(exits).toHaveLength(0);
       transient.destroy();
-      enginePhysX.resourceManager.gc();
       expect(native._activeTriggers).toHaveLength(0);
     });
 

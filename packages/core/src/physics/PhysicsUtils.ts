@@ -1,16 +1,26 @@
 import { Matrix, Quaternion, Vector3, type Vector3Like } from "@galacean/engine-math";
 import type { Entity } from "../Entity";
 import type { Layer } from "../Layer";
+import { JointAnchorFrame } from "./joint/JointAnchorFrame";
 
 /**
  * @internal
  */
 export class PhysicsUtils {
-  private static readonly _columns = [new Vector3(), new Vector3(), new Vector3()];
-  private static readonly _cofactors = [new Vector3(), new Vector3(), new Vector3()];
-  private static readonly _localCofactors = new Float64Array(12);
   private static readonly _trsMatrix = new Matrix();
   private static readonly _frameRotation = new Quaternion();
+
+  static differsExact(a: Vector3, b: Vector3): boolean {
+    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
+  }
+
+  static isFiniteVectorF32(value: Vector3): boolean {
+    return (
+      Number.isFinite(Math.fround(value.x)) &&
+      Number.isFinite(Math.fround(value.y)) &&
+      Number.isFinite(Math.fround(value.z))
+    );
+  }
 
   /** Compare positions submitted directly as native Float32 vectors. */
   static differsF32(a: Vector3, b: Vector3): boolean {
@@ -38,6 +48,14 @@ export class PhysicsUtils {
   static isValidPositiveFloat32(value: number): boolean {
     const f = Math.fround(value);
     return f >= 1.17549435e-38 && Number.isFinite(f);
+  }
+
+  static isValidBoxExtents(halfExtents: Vector3): boolean {
+    return (
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.x) &&
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
+    );
   }
 
   /** Validate that a scalar parameter is finite and clamp negative values to 0. */
@@ -92,36 +110,7 @@ export class PhysicsUtils {
     const transform = entity.transform;
     Quaternion.normalize(transform.worldRotationQuaternion, PhysicsUtils._frameRotation);
     Vector3.transformByQuat(offset, PhysicsUtils._frameRotation, out);
-    const columns = PhysicsUtils._columns;
-    const cofactors = PhysicsUtils._cofactors;
-    const det = PhysicsUtils._readAnchorFrame(entity);
-    const a = columns[0],
-      b = columns[1],
-      c = columns[2];
-    const bc = cofactors[0],
-      ca = cofactors[1],
-      ab = cofactors[2];
-    if (det !== 0) {
-      out.set(Vector3.dot(out, bc) / det, Vector3.dot(out, ca) / det, Vector3.dot(out, ab) / det);
-      return;
-    }
-    const squaredArea = bc.lengthSquared() + ca.lengthSquared() + ab.lengthSquared();
-    if (squaredArea > 0) {
-      // For a plane, combine all column pairs to obtain the shortest local anchor for the projected world point.
-      Vector3.cross(out, a, a);
-      Vector3.cross(out, b, b);
-      Vector3.cross(out, c, c);
-      out.set(
-        (Vector3.dot(b, ab) - Vector3.dot(c, ca)) / squaredArea,
-        (Vector3.dot(c, bc) - Vector3.dot(a, ab)) / squaredArea,
-        (Vector3.dot(a, ca) - Vector3.dot(b, bc)) / squaredArea
-      );
-    } else {
-      // On a line the pseudoinverse is the transpose divided by the sum of squared column lengths.
-      const squaredLength = a.lengthSquared() + b.lengthSquared() + c.lengthSquared();
-      const weight = squaredLength > 0 ? 1 / squaredLength : 0;
-      out.set(Vector3.dot(a, out) * weight, Vector3.dot(b, out) * weight, Vector3.dot(c, out) * weight);
-    }
+    JointAnchorFrame.worldOffsetToLocal(entity, out, out);
   }
 
   /** Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set. */
@@ -164,84 +153,6 @@ export class PhysicsUtils {
       }
     }
     return true;
-  }
-
-  private static _readAnchorFrame(entity: Entity): number {
-    const columns = PhysicsUtils._columns;
-    const cofactors = PhysicsUtils._cofactors;
-    let node: Entity | null = entity;
-    while (node && node.transform.localMatrix.determinant() !== 0) node = node.parent;
-    const world = entity.transform.worldMatrix.elements;
-    if (!node) {
-      for (let i = 0; i < 3; i++) columns[i].copyFromArray(world, i * 4);
-      for (let i = 0; i < 3; i++) Vector3.cross(columns[(i + 1) % 3], columns[(i + 2) % 3], cofactors[i]);
-      return Vector3.dot(columns[0], cofactors[0]);
-    }
-
-    // A collapsed layer has already lost a dimension. A rounded world matrix can falsely regain it.
-    // Propagate directions and oriented areas separately: cof(A B) = cof(A) cof(B), even for singular A or B.
-    for (let i = 0; i < 3; i++) {
-      columns[i].set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0);
-      cofactors[i].copyFrom(columns[i]);
-    }
-    const firstCollapsed = node;
-    const localCofactors = PhysicsUtils._localCofactors;
-    for (; node; node = node.parent) {
-      const matrix = node.transform.localMatrix;
-      const e = matrix.elements;
-      const projectedAgain = node !== firstCollapsed && matrix.determinant() === 0;
-      for (let i = 0; i < 3; i++) {
-        const j = ((i + 1) % 3) * 4,
-          k = ((i + 2) % 3) * 4;
-        localCofactors[4 * i] = e[j + 1] * e[k + 2] - e[j + 2] * e[k + 1];
-        localCofactors[4 * i + 1] = e[j + 2] * e[k] - e[j] * e[k + 2];
-        localCofactors[4 * i + 2] = e[j] * e[k + 1] - e[j + 1] * e[k];
-      }
-      PhysicsUtils._transformBasis(columns, e, projectedAgain);
-      PhysicsUtils._transformBasis(cofactors, localCofactors, projectedAgain);
-    }
-    // Use the same Float32 world columns as the forward map, restricted to the surviving plane or line.
-    let axis = PhysicsUtils._longest(cofactors);
-    const plane = axis.lengthSquared() > 0;
-    if (!plane) axis = PhysicsUtils._longest(columns);
-    const length = axis.length();
-    if (length > 0) {
-      const x = axis.x / length,
-        y = axis.y / length,
-        z = axis.z / length;
-      for (let i = 0; i < 3; i++) {
-        const v = columns[i].copyFromArray(world, i * 4);
-        const dot = v.x * x + v.y * y + v.z * z;
-        if (plane) v.set(v.x - dot * x, v.y - dot * y, v.z - dot * z);
-        else v.set(dot * x, dot * y, dot * z);
-      }
-      if (plane) {
-        for (let i = 0; i < 3; i++) Vector3.cross(columns[(i + 1) % 3], columns[(i + 2) % 3], cofactors[i]);
-      }
-    }
-    return 0;
-  }
-
-  private static _longest(basis: Vector3[]): Vector3 {
-    let longest = basis[0];
-    for (let i = 1; i < 3; i++) if (basis[i].lengthSquared() > longest.lengthSquared()) longest = basis[i];
-    return longest;
-  }
-
-  private static _transformBasis(basis: Vector3[], e: Float32Array | Float64Array, projectedAgain: boolean): void {
-    // Successive projections can annihilate a direction or an entire plane. Discard only roundoff at that step.
-    let roundoff = 0;
-    if (projectedAgain) {
-      for (let i = 0; i < 12; i += 4) roundoff += e[i] * e[i] + e[i + 1] * e[i + 1] + e[i + 2] * e[i + 2];
-      roundoff *= (8 * Number.EPSILON) ** 2;
-    }
-    for (let i = 0; i < 3; i++) {
-      const v = basis[i];
-      const { x, y, z } = v;
-      const tolerance = roundoff * v.lengthSquared();
-      v.set(e[0] * x + e[4] * y + e[8] * z, e[1] * x + e[5] * y + e[9] * z, e[2] * x + e[6] * y + e[10] * z);
-      if (projectedAgain && v.lengthSquared() <= tolerance) v.set(0, 0, 0);
-    }
   }
 
   private static _componentDiffersF32(a: number, b: number): boolean {

@@ -4,12 +4,15 @@ import { IDynamicActor } from "./IDynamicActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 import { IPhysicsScene } from "./IPhysicsScene";
 import { IStaticActor } from "./IStaticActor";
-import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsMeshSource, IPlaneShape, ISphereShape } from "./shape";
+import { IBoxShape, ICapsuleShape, IMeshShape, IPlaneShape, ISphereShape } from "./shape";
 
 /**
  * Creates and configures objects for the physics backend.
  */
 export interface IPhysics {
+  /** @internal Shared collider material set by the engine. Clear it when the native runtime is destroyed. */
+  _defaultMaterial?: IPhysicsMaterial;
+
   /**
    * Initialize physics.
    * @returns A promise that will resolve when the physics is initialized
@@ -93,7 +96,6 @@ export interface IPhysics {
    * @param material - The material of this shape
    * @param cookingFlags - Cooking flags
    * @param scale - The absolute world scale applied to the cooked mesh
-   * @param source - Mesh data source used to look up reusable cooked geometry
    * @returns The shape, or null if mesh cooking or shape creation fails
    */
   createMeshShape(
@@ -103,8 +105,7 @@ export interface IPhysics {
     isConvex: boolean,
     material: IPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3,
-    source: IPhysicsMeshSource
+    scale: Vector3
   ): IMeshShape | null;
 
   /**

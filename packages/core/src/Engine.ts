@@ -19,6 +19,7 @@ import { EngineObject, EventDispatcher, Logger, Time } from "./base";
 import { InputManager } from "./input";
 import { ParticleBufferUtils } from "./particle/ParticleBufferUtils";
 import { Collider } from "./physics/Collider";
+import { PhysicsMaterial } from "./physics/PhysicsMaterial";
 import { PostProcessPass } from "./postProcess/PostProcessPass";
 import { PostProcessUberPass } from "./postProcess/PostProcessUberPass";
 import { Shader } from "./shader/Shader";
@@ -639,8 +640,8 @@ export class Engine extends EventDispatcher {
               );
             }
             Engine._nativePhysics = physics;
-            BasicResources._initializePhysics();
           }
+          physics._defaultMaterial ??= physics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
           this._physicsInitialized = true;
           return this;
         })

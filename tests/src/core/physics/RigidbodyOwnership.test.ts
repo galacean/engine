@@ -748,41 +748,62 @@ describe("Rigidbody ownership", () => {
       expect(childRecorder.exits).toHaveLength(0);
     });
 
-    it("delivers buffered TriggerEnter to step-start body when onCollisionEnter disables overlapping child collider", () => {
-      const zone = root.createChild("zone").addComponent(BoxCollider);
-      zone.size.set(2, 2, 2);
-      zone.isTrigger = true;
+    it.each(["enter", "transfer", "interrupted transfer"])(
+      "delivers the correct trigger callbacks after a contact callback (%s)",
+      (scenario) => {
+        const zone = root.createChild("zone").addComponent(BoxCollider);
+        zone.size.set(2, 2, 2);
+        zone.isTrigger = true;
 
-      const obstacle = root.createChild("obstacle");
-      obstacle.transform.setPosition(10, 0, 0);
-      obstacle.addComponent(BoxCollider);
-      addBody(obstacle, false, false);
-
-      const entityA = root.createChild("bodyA");
-      addBody(entityA, true, false);
-      const bodyBox = entityA.addComponent(BoxCollider);
-      bodyBox.center.set(10, 0, 0);
-      const recorderA = entityA.addComponent(TriggerRecorder);
-
-      const child = entityA.createChild("probe");
-      const probeCollider = child.addComponent(SphereCollider);
-      const probeRecorder = child.addComponent(TriggerRecorder);
-      let collisions = 0;
-      entityA.addComponent(
-        class extends Script {
-          override onCollisionEnter(): void {
-            collisions++;
-            probeCollider.enabled = false;
-          }
+        const child = root.createChild("probe");
+        const probeCollider = child.addComponent(SphereCollider);
+        const probeRecorder = child.addComponent(TriggerRecorder);
+        let oldRecorder: TriggerRecorder;
+        if (scenario !== "enter") {
+          const oldBody = root.createChild("oldBody");
+          oldBody.addChild(child);
+          addBody(oldBody, true, false);
+          oldRecorder = oldBody.addComponent(TriggerRecorder);
+          update(1);
+          expect(oldRecorder.enters).toEqual([[zone, probeCollider]]);
         }
-      );
 
-      update(1);
-      expect(collisions).toBe(1);
-      expect(recorderA.enters).toEqual([[zone, probeCollider]]);
-      expect(probeRecorder.enters).toHaveLength(0);
-      expect(probeRecorder.exits).toHaveLength(0);
-    });
+        const obstacle = root.createChild("obstacle");
+        obstacle.transform.setPosition(10, 0, 0);
+        obstacle.addComponent(BoxCollider);
+        addBody(obstacle, false, false);
+
+        const entityA = root.createChild("bodyA");
+        addBody(entityA, true, false);
+        const bodyBox = entityA.addComponent(BoxCollider);
+        bodyBox.center.set(10, 0, 0);
+        const recorderA = entityA.addComponent(TriggerRecorder);
+
+        entityA.addChild(child);
+        let collisions = 0;
+        entityA.addComponent(
+          class extends Script {
+            override onCollisionEnter(): void {
+              collisions++;
+              if (scenario === "interrupted transfer") throw new Error("interrupted contact");
+              probeCollider.enabled = false;
+            }
+          }
+        );
+
+        if (scenario === "interrupted transfer") {
+          expect(() => update(1)).toThrow("interrupted contact");
+          expect(oldRecorder!.exits).toHaveLength(0);
+          expect(recorderA.enters).toHaveLength(0);
+        }
+        update(1);
+        expect(collisions).toBe(1);
+        expect(recorderA.enters).toEqual([[zone, probeCollider]]);
+        expect(probeRecorder.enters).toHaveLength(0);
+        expect(probeRecorder.exits).toHaveLength(0);
+        if (scenario !== "enter") expect(oldRecorder!.exits).toEqual([[zone, probeCollider]]);
+      }
+    );
 
     it.each([false, true])(
       "keeps step-start trigger ownership when onCollisionEnter reparents child to distant body (query=%s)",

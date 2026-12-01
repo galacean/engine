@@ -7,7 +7,6 @@ import {
 } from "@galacean/engine-design";
 import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
 import { Logger } from "../base";
-import { BasicResources } from "../BasicResources";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
@@ -223,7 +222,7 @@ export class Collider extends Component {
    * @returns Distance in world units, 0 for a point inside or on the Collider, or -1 if the shape is unavailable.
    */
   getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
-    this._registeredScene?.physics._syncColliders(false);
+    this._registeredScene?.physics._syncColliders();
     const distance = this._getVolumeDistance(point, outClosestPoint);
     distance < 0 && console.warn("The collider is not in simulation.");
     return distance;
@@ -353,7 +352,6 @@ export class Collider extends Component {
    * @internal
    * Queue a full sync for collider edits, or just the pose for an attached shape on a rigid transform change.
    */
-  @ignoreClone
   _markDirty(transformFlags?: TransformModifyFlags): void {
     if (transformFlags === undefined || transformFlags & TransformModifyFlags.WorldScale) {
       this._poseOnlyDirty = false;
@@ -435,8 +433,7 @@ export class Collider extends Component {
   }
 
   protected _scaleChanged(scale: Vector3): boolean {
-    const nativeScale = this._nativeScale;
-    return scale.x !== nativeScale.x || scale.y !== nativeScale.y || scale.z !== nativeScale.z;
+    return PhysicsUtils.differsExact(scale, this._nativeScale);
   }
 
   /**
@@ -482,7 +479,7 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    return this._material?._nativeMaterial ?? BasicResources.physicsDefaultMaterial;
+    return this._material?._nativeMaterial ?? Engine._nativePhysics._defaultMaterial!;
   }
 
   protected _getGeometryScale(lossyScale: Vector3, worldMatrix: Matrix): Vector3 {

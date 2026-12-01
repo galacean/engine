@@ -11,7 +11,6 @@ import { Engine } from "../Engine";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
-import { Utils } from "../Utils";
 import type { DisorderedArray } from "../utils/DisorderedArray";
 import { Collider } from "./Collider";
 import { Collision } from "./Collision";
@@ -45,23 +44,17 @@ export class PhysicsScene {
     element._entityScriptsIndex = index;
   };
   private static _snapshotReceivers(
-    events: readonly { shape0Id: number; shape1Id: number }[],
-    count: number,
+    event: { shape0Id: number; shape1Id: number },
     out: (Rigidbody | Collider)[],
-    offset: number,
-    first = 0
+    offset: number
   ): void {
-    const physicalObjectsMap = Engine._physicalObjectsMap;
-    for (let i = first; i < count; i++) {
-      const event = events[i];
-      const collider0 = physicalObjectsMap[event.shape0Id];
-      const collider1 = physicalObjectsMap[event.shape1Id];
-      const base = offset + (i - first) * 4;
-      out[base] = collider0;
-      out[base + 1] = collider0._attachedBody ?? collider0;
-      out[base + 2] = collider1;
-      out[base + 3] = collider1._attachedBody ?? collider1;
-    }
+    const objects = Engine._physicalObjectsMap;
+    const collider0 = objects[event.shape0Id];
+    const collider1 = objects[event.shape1Id];
+    out[offset] = collider0;
+    out[offset + 1] = collider0._attachedBody ?? collider0;
+    out[offset + 2] = collider1;
+    out[offset + 3] = collider1._attachedBody ?? collider1;
   }
 
   private static _oldTriggerReceiver(
@@ -109,16 +102,15 @@ export class PhysicsScene {
   private static _dispatchTrigger(
     state: PhysicsEventState,
     current: Rigidbody | Collider,
-    previous: unknown,
+    previous: Rigidbody | Collider,
     self: Collider,
     other: Collider
   ): void {
-    const oldReceiver = PhysicsScene._oldTriggerReceiver(current, previous);
-    if (state === PhysicsEventState.Stay && oldReceiver) {
-      PhysicsScene._dispatchScripts(PhysicsEventState.Exit, oldReceiver, self, other);
+    if (state === PhysicsEventState.Stay && previous !== current) {
+      PhysicsScene._dispatchScripts(PhysicsEventState.Exit, previous, self, other);
       PhysicsScene._dispatchScripts(PhysicsEventState.Enter, current, self, other);
     } else {
-      const receiver = state === PhysicsEventState.Exit ? (oldReceiver ?? current) : current;
+      const receiver = state === PhysicsEventState.Exit ? previous : current;
       PhysicsScene._dispatchScripts(state, receiver, self, other);
     }
   }
@@ -163,21 +155,18 @@ export class PhysicsScene {
   }
 
   private static _addDirty<T extends { _dirtyIndex: number }>(list: T[], item: T): void {
-    if (item._dirtyIndex === -1) {
-      item._dirtyIndex = list.length;
-      list.push(item);
-    }
+    if (item._dirtyIndex === -1) item._dirtyIndex = list.push(item) - 1;
   }
 
-  private static _removeDirty<T extends { _dirtyIndex: number }>(list: T[], item: T): void {
-    const index = item._dirtyIndex;
+  private static _removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
+    const index = item[key];
     if (index !== -1) {
       const last = list.pop()!;
       if (last !== item) {
         list[index] = last;
-        last._dirtyIndex = index;
+        last[key] = index;
       }
-      item._dirtyIndex = -1;
+      item[key] = -1;
     }
   }
 
@@ -195,14 +184,6 @@ export class PhysicsScene {
       result.length = 0;
     }
     return result;
-  }
-
-  private static _isValidBoxExtents(halfExtents: Vector3): boolean {
-    return (
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.x) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
-    );
   }
 
   private static _capsuleHalfHeight(radius: number, height: number): number {
@@ -301,8 +282,7 @@ export class PhysicsScene {
   private _bodyOrderDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
-  private _massDirtyBodies: Rigidbody[] = [];
-  private _pendingSleeps?: Rigidbody[];
+  private _pendingBodyUpdates: Rigidbody[] = [];
   private _collision: Collision;
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
@@ -338,8 +318,7 @@ export class PhysicsScene {
     this._scene = scene;
 
     if (scene.engine._physicsInitialized) {
-      this._setGravity = this._setGravity.bind(this);
-      this._gravity._onValueChanged = this._setGravity;
+      this._gravity._onValueChanged = () => this._nativePhysicsScene.setGravity(this._gravity);
       this._nativePhysicsScene = Engine._nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
@@ -616,7 +595,7 @@ export class PhysicsScene {
     parsed.orientation = PhysicsScene._identityQuaternion;
 
     const normalizedDirection =
-      distance > 0 && PhysicsScene._isValidBoxExtents(halfExtents) ? this._syncCastDirection(direction) : null;
+      distance > 0 && PhysicsUtils.isValidBoxExtents(halfExtents) ? this._syncCastDirection(direction) : null;
     const hits = normalizedDirection
       ? this._nativePhysicsScene.boxCast(center, orientation, halfExtents, normalizedDirection, distance, mask)
       : undefined;
@@ -798,8 +777,8 @@ export class PhysicsScene {
     colliders?: Collider[]
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
-    if (PhysicsScene._isValidBoxExtents(halfExtents)) {
-      this._syncColliders(false);
+    if (PhysicsUtils.isValidBoxExtents(halfExtents)) {
+      this._syncColliders();
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
     }
     return PhysicsScene._collectColliders(ids, colliders);
@@ -821,7 +800,7 @@ export class PhysicsScene {
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidPositiveFloat32(radius)) {
-      this._syncColliders(false);
+      this._syncColliders();
       ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
     }
     return PhysicsScene._collectColliders(ids, colliders);
@@ -848,7 +827,7 @@ export class PhysicsScene {
     const halfCylinderHeight = PhysicsScene._capsuleHalfHeight(radius, height);
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (!Number.isNaN(halfCylinderHeight)) {
-      this._syncColliders(false);
+      this._syncColliders();
       ids = PhysicsUtils.isValidPositiveFloat32(halfCylinderHeight)
         ? this._nativePhysicsScene.overlapCapsuleAll(center, radius, halfCylinderHeight, orientation, layerMask)
         : this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
@@ -876,12 +855,11 @@ export class PhysicsScene {
       componentsManager.callScriptOnPhysicsUpdate();
       if (!scene.isActive) return;
       this._syncColliders();
-      const pendingSleeps = this._pendingSleeps;
-      if (pendingSleeps?.length) {
-        for (let j = 0, n = pendingSleeps.length; j < n; j++) {
-          pendingSleeps[j]._applyScheduledSleep();
-        }
-        pendingSleeps.length = 0;
+      const pendingBodies = this._pendingBodyUpdates;
+      while (pendingBodies.length) {
+        const body = pendingBodies.pop()!;
+        body._pendingUpdateIndex = -1;
+        body._prepareSimulation();
       }
       nativePhysicsScene.update(fixedTimeStep);
       this._bodyOrderDirty && this._sortBodies();
@@ -904,7 +882,9 @@ export class PhysicsScene {
           const dirty = body._dirtyIndex !== -1;
           const sleeping = values[bodyOffset + 7] !== 0;
           if (!dirty && body._poseSynced && (sleeping || body.isKinematic)) continue;
-          body._writeBack(position, rotation, values, bodyOffset, dirty, sleeping);
+          position.copyFromArray(values, bodyOffset);
+          rotation.copyFromArray(values, bodyOffset + 3);
+          body._writeBack(position, rotation, dirty, sleeping);
           // Transform listeners during writeback can grow WASM memory and detach the cached HEAPF32 view.
           if (values.length === 0) values = poses.values;
         }
@@ -916,9 +896,9 @@ export class PhysicsScene {
   /**
    * @internal
    * Apply pending component changes to the native scene: Rigidbody poses first, then Collider ownership and poses
-   * relative to them, and optionally the mass properties that depend on the attached Colliders.
+   * relative to them.
    */
-  _syncColliders(syncMass = true): void {
+  _syncColliders(): void {
     const dirtyBodies = this._dirtyBodies;
     while (dirtyBodies.length) {
       const body = dirtyBodies.pop()!;
@@ -931,22 +911,15 @@ export class PhysicsScene {
       collider._dirtyIndex = -1;
       collider._sync();
     }
-    if (syncMass) {
-      const massDirtyBodies = this._massDirtyBodies;
-      while (massDirtyBodies.length) {
-        const body = massDirtyBodies.pop()!;
-        body._massDirtyIndex = -1;
-        body._updateMass();
-      }
-    }
   }
 
   /**
    * @internal
    */
   _removeCollider(collider: Collider): void {
-    PhysicsScene._removeDirty(this._dirtyColliders, collider);
+    PhysicsScene._removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
     collider._detach(this);
+    this._nativePhysicsScene?.removeCollider(collider._id);
   }
 
   /**
@@ -961,10 +934,7 @@ export class PhysicsScene {
    */
   _addRigidbody(body: Rigidbody, actor: IDynamicActor): void {
     this._nativePhysicsScene.addActor(actor);
-    const bodies = this._bodies;
-    body._index = bodies.length;
-    this._nativePhysicsScene._setBodyPoseActor(body._index, actor);
-    bodies.push(body);
+    this._setBodySlot(this._bodies.length, body, actor);
     if (body.entity._children.length > 0) {
       this._bodyOrderDirty = true;
     }
@@ -975,23 +945,12 @@ export class PhysicsScene {
    * @internal
    */
   _removeRigidbody(body: Rigidbody): void {
-    PhysicsScene._removeDirty(this._dirtyBodies, body);
-    const massIndex = body._massDirtyIndex;
-    if (massIndex !== -1) {
-      const massDirtyBodies = this._massDirtyBodies;
-      const last = massDirtyBodies.pop()!;
-      if (last !== body) {
-        massDirtyBodies[massIndex] = last;
-        last._massDirtyIndex = massIndex;
-      }
-      body._massDirtyIndex = -1;
-    }
+    PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    PhysicsScene._removeIndexed(this._pendingBodyUpdates, body, "_pendingUpdateIndex");
     const bodies = this._bodies;
     const last = bodies.pop()!;
     if (last !== body) {
-      bodies[body._index] = last;
-      last._index = body._index;
-      this._nativePhysicsScene._setBodyPoseActor(last._index, last._getNativeActor());
+      this._setBodySlot(body._index, last);
       this._checkBodyOrder(last);
     }
     this._nativePhysicsScene._setBodyPoseActor(bodies.length, null);
@@ -1025,19 +984,8 @@ export class PhysicsScene {
   /**
    * @internal
    */
-  _queueMassUpdate(body: Rigidbody): void {
-    const massDirtyBodies = this._massDirtyBodies;
-    body._massDirtyIndex = massDirtyBodies.length;
-    massDirtyBodies.push(body);
-  }
-
-  /** @internal Schedules or cancels sleep after registration and Collider synchronization. */
-  _scheduleSleep(body: Rigidbody, scheduled: boolean): void {
-    if (scheduled) {
-      (this._pendingSleeps ||= []).push(body);
-    } else if (this._pendingSleeps) {
-      Utils.removeFromArray(this._pendingSleeps, body);
-    }
+  _queueBodyUpdate(body: Rigidbody): void {
+    body._pendingUpdateIndex = this._pendingBodyUpdates.push(body) - 1;
   }
 
   /** @internal */
@@ -1054,7 +1002,7 @@ export class PhysicsScene {
   _gc(): void {
     PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
     this._raycastSnapshots = undefined;
-    this._nativePhysicsScene?.gc(Engine._physicalObjectsMap);
+    this._nativePhysicsScene?.gc();
   }
 
   /**
@@ -1063,10 +1011,15 @@ export class PhysicsScene {
   _destroy(): void {
     this._gravity._onValueChanged = null;
     PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
-    this._pendingSleeps = undefined;
     this._raycastSnapshots = undefined;
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
+  }
+
+  private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {
+    this._bodies[index] = body;
+    body._index = index;
+    this._nativePhysicsScene._setBodyPoseActor(index, actor);
   }
 
   private _sortBodies(): void {
@@ -1082,12 +1035,8 @@ export class PhysicsScene {
           const index = ancestor._index;
           if (index === -1) continue;
           if (index < i) break;
-          bodies[i] = ancestor;
-          bodies[index] = body;
-          body._index = index;
-          ancestor._index = i;
-          this._nativePhysicsScene._setBodyPoseActor(index, body._getNativeActor());
-          this._nativePhysicsScene._setBodyPoseActor(i, ancestor._getNativeActor());
+          this._setBodySlot(index, body);
+          this._setBodySlot(i, ancestor);
           body = ancestor;
         }
       }
@@ -1103,8 +1052,19 @@ export class PhysicsScene {
     const triggerOffset = contactEventCount * 4;
     // Once user callbacks can run, later events need their original colliders and receivers.
     const receivers = PhysicsScene._dispatchReceivers.pop() ?? [];
-    PhysicsScene._snapshotReceivers(contactEvents, contactEventCount, receivers, 0);
-    PhysicsScene._snapshotReceivers(triggerEvents, triggerCount, receivers, triggerOffset, firstTrigger);
+    for (let i = 0; i < contactEventCount; i++) {
+      PhysicsScene._snapshotReceivers(contactEvents[i], receivers, i * 4);
+    }
+    for (let i = firstTrigger; i < triggerCount; i++) {
+      const event = triggerEvents[i];
+      const base = triggerOffset + (i - firstTrigger) * 6;
+      PhysicsScene._snapshotReceivers(event, receivers, base);
+      // Unregistering during a callback can retire a later pair in this batch.
+      const current0 = receivers[base + 1];
+      const current1 = receivers[base + 3];
+      receivers[base + 4] = PhysicsScene._oldTriggerReceiver(current0, event._receiver0) ?? current0;
+      receivers[base + 5] = PhysicsScene._oldTriggerReceiver(current1, event._receiver1) ?? current1;
+    }
 
     if (contactEventCount > 0) {
       const collision = (this._collision ||= new Collision());
@@ -1130,21 +1090,22 @@ export class PhysicsScene {
 
     for (let i = firstTrigger; i < triggerCount; i++) {
       const event = triggerEvents[i];
-      const base = triggerOffset + (i - firstTrigger) * 4;
+      const base = triggerOffset + (i - firstTrigger) * 6;
       const collider0 = <Collider>receivers[base];
       const current0 = receivers[base + 1];
       const collider1 = <Collider>receivers[base + 2];
       const current1 = receivers[base + 3];
       const state = event.state;
-      const previous0 = event._receiver0;
-      const previous1 = event._receiver1;
-      event._receiver0 = state === PhysicsEventState.Exit ? undefined : current0;
-      event._receiver1 = state === PhysicsEventState.Exit ? undefined : current1;
-      PhysicsScene._dispatchTrigger(state, current0, previous0, collider0, collider1);
-      PhysicsScene._dispatchTrigger(state, current1, previous1, collider1, collider0);
+      // Commit only when dispatch reaches this pair. A callback may have retired it or thrown earlier.
+      if (event._receiver0 !== null) {
+        event._receiver0 = state === PhysicsEventState.Exit ? undefined : current0;
+        event._receiver1 = state === PhysicsEventState.Exit ? undefined : current1;
+      }
+      PhysicsScene._dispatchTrigger(state, current0, receivers[base + 4], collider0, collider1);
+      PhysicsScene._dispatchTrigger(state, current1, receivers[base + 5], collider1, collider0);
     }
 
-    const totalSlots = triggerOffset + (triggerCount - firstTrigger) * 4;
+    const totalSlots = triggerOffset + (triggerCount - firstTrigger) * 6;
     for (let i = 0; i < totalSlots; i++) {
       receivers[i] = null!;
     }
@@ -1154,11 +1115,7 @@ export class PhysicsScene {
   private _syncCastDirection(direction: Vector3): Vector3 | null {
     const out = PhysicsScene._tempDirection;
     if (!Vector3.normalize(direction, out)) return null;
-    this._syncColliders(false);
+    this._syncColliders();
     return out;
-  }
-
-  private _setGravity(): void {
-    this._nativePhysicsScene.setGravity(this._gravity);
   }
 }

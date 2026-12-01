@@ -143,7 +143,7 @@ export class CharacterController extends Collider {
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if inactive or no collision is reported.
    */
   move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
-    this._registeredScene?.physics._syncColliders(false);
+    this._registeredScene?.physics._syncColliders();
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
     const position = CharacterController._tempMovePosition;
@@ -151,7 +151,7 @@ export class CharacterController extends Collider {
     position.subtract(this._syncedCenter);
     const transform = this.entity.transform;
     const worldPosition = transform.worldPosition;
-    if (position.x !== worldPosition.x || position.y !== worldPosition.y || position.z !== worldPosition.z) {
+    if (PhysicsUtils.differsExact(position, worldPosition)) {
       transform.worldPosition = position;
       // Cache the published position so the next sync does not teleport over a rounding difference.
       this._nativePosition.copyFrom(transform.worldPosition);
@@ -178,43 +178,27 @@ export class CharacterController extends Collider {
     const lossyScale = transform.lossyWorldScale;
     const position = transform.worldPosition;
     const controller = this._controller;
-    const colliderCenter = this.center;
-    const cx = colliderCenter.x;
-    const cy = colliderCenter.y;
-    const cz = colliderCenter.z;
-    let centerX = 0;
-    let centerY = 0;
-    let centerZ = 0;
-    if (cx !== 0 || cy !== 0 || cz !== 0) {
-      const e = worldMatrix.elements;
-      centerX = cx * e[0] + cy * e[4] + cz * e[8];
-      centerY = cx * e[1] + cy * e[5] + cz * e[9];
-      centerZ = cx * e[2] + cy * e[6] + cz * e[10];
+    const capsulePosition = CharacterController._tempSyncPosition;
+    let center = this.center;
+    if (center.x !== 0 || center.y !== 0 || center.z !== 0) {
+      Vector3.transformNormal(center, worldMatrix, capsulePosition);
+      center = capsulePosition;
     }
-    const syncedCenter = this._syncedCenter;
-    const nativePosition = this._nativePosition;
     const poseChanged =
       !controller ||
-      centerX !== syncedCenter.x ||
-      centerY !== syncedCenter.y ||
-      centerZ !== syncedCenter.z ||
-      position.x !== nativePosition.x ||
-      position.y !== nativePosition.y ||
-      position.z !== nativePosition.z;
+      PhysicsUtils.differsExact(center, this._syncedCenter) ||
+      PhysicsUtils.differsExact(position, this._nativePosition);
+    const { x: centerX, y: centerY, z: centerZ } = center;
     const capsuleX = position.x + centerX;
     const capsuleY = position.y + centerY;
     const capsuleZ = position.z + centerZ;
     if (poseChanged) {
-      if (
-        !Number.isFinite(Math.fround(capsuleX)) ||
-        !Number.isFinite(Math.fround(capsuleY)) ||
-        !Number.isFinite(Math.fround(capsuleZ))
-      ) {
+      if (!PhysicsUtils.isFiniteVectorF32(capsulePosition.set(capsuleX, capsuleY, capsuleZ))) {
         this._detach();
         return;
       }
-      syncedCenter.set(centerX, centerY, centerZ);
-      nativePosition.copyFrom(position);
+      this._syncedCenter.set(centerX, centerY, centerZ);
+      this._nativePosition.copyFrom(position);
     }
 
     const absScale = this._getGeometryScale(lossyScale, worldMatrix);
@@ -241,13 +225,13 @@ export class CharacterController extends Collider {
           nonWalkableMode: this._nonWalkableMode,
           upDirection: this._upDirection,
           slopeLimit: this._slopeLimit,
-          position: CharacterController._tempSyncPosition.set(capsuleX, capsuleY, capsuleZ)
+          position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
         });
         return;
       }
       controller.setCapsule(radius, halfHeight, stepOffset);
     }
-    if (poseChanged) controller.setPosition(CharacterController._tempSyncPosition.set(capsuleX, capsuleY, capsuleZ));
+    if (poseChanged) controller.setPosition(capsulePosition.set(capsuleX, capsuleY, capsuleZ));
   }
 
   /**
