@@ -16,7 +16,7 @@ mediump sampler2D renderer_BlitTexture;
 	vec4 material_BloomIntensityParams;
 #endif
 #ifdef ENABLE_EFFECT_LENS_FLARE
-	highp sampler2D material_LensFlareTexture;
+	mediump sampler2D material_LensFlareTexture;
 	highp float material_LensFlareIntensity;
 #endif
 

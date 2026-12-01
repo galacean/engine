@@ -12,7 +12,7 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
-      highp sampler2D renderer_BlitTexture;
+      mediump sampler2D renderer_BlitTexture;
       vec4 renderer_texelSize;
       highp float material_LensFlareThreshold;
 
@@ -51,12 +51,12 @@ Shader "PostProcess/LensFlare" {
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
 
-      highp sampler2D renderer_BlitTexture;
+      mediump sampler2D renderer_BlitTexture;
       float material_LensFlareStreakStep;
 
       void frag(Varyings v) {
         vec2 stepUV = vec2(material_LensFlareStreakStep, 0.0);
-        vec3 color = texture2D(renderer_BlitTexture, v.v_uv).rgb * (3.0 / 9.0);
+        mediump vec3 color = texture2D(renderer_BlitTexture, v.v_uv).rgb * (3.0 / 9.0);
         color += texture2D(renderer_BlitTexture, v.v_uv - stepUV).rgb * (2.0 / 9.0);
         color += texture2D(renderer_BlitTexture, v.v_uv + stepUV).rgb * (2.0 / 9.0);
         color += texture2D(renderer_BlitTexture, v.v_uv - 2.0 * stepUV).rgb * (1.0 / 9.0);
@@ -77,8 +77,8 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
-      highp sampler2D renderer_BlitTexture;
-      highp sampler2D material_LensFlareStreakTexture;
+      mediump sampler2D renderer_BlitTexture;
+      mediump sampler2D material_LensFlareStreakTexture;
       vec3 material_LensFlareWeights;
       vec4 material_LensFlareShape; // aspect, ghost spacing, chromatic aberration, starburst intensity
       vec2 material_LensFlareHalo; // radius, half thickness in screen-height units
@@ -163,13 +163,13 @@ Shader "PostProcess/LensFlare" {
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
 
-      highp sampler2D renderer_BlitTexture;
+      mediump sampler2D renderer_BlitTexture;
       vec4 renderer_texelSize;
 
       void frag(Varyings v) {
         // Four bilinear taps implement a separable 3x3 tent at quarter resolution.
         vec2 t = renderer_texelSize.xy * 0.5;
-        vec3 color = texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, -t.y)).rgb * 0.25;
+        mediump vec3 color = texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, -t.y)).rgb * 0.25;
         color += texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, -t.y)).rgb * 0.25;
         color += texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, t.y)).rgb * 0.25;
         color += texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, t.y)).rgb * 0.25;
