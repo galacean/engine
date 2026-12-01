@@ -48,7 +48,6 @@ export class PostProcessUberPass extends PostProcessPass {
     lensFlareMaterial.isGCIgnored = true;
     this._lensFlareMaterial = lensFlareMaterial;
     const lensFlareShaderData = lensFlareMaterial.shaderData;
-    lensFlareShaderData.setVector2(LensFlareEffect._extractParamsProp, new Vector2());
     lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
     lensFlareShaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
     lensFlareShaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
@@ -293,35 +292,41 @@ export class PostProcessUberPass extends PostProcessPass {
       .getVector2(LensFlareEffect._haloProp)
       .set(flareBlend.haloRadius.value, flareBlend.haloThickness.value);
 
-    const halfResolution = flareBlend.resolution.value === LensFlareResolution.Half;
-    const downScale = halfResolution ? 2 : 4;
-    flareShaderData
-      .getVector2(LensFlareEffect._extractParamsProp)
-      .set(flareBlend.threshold.value, halfResolution ? 0 : 0.5);
+    flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
 
     const pool = engine._renderTargetPool;
     const sourceFormat = srcTexture.format;
     const isSRGB = srcTexture.isSRGBColorSpace;
-    const halfColor = this._allocateLensFlareRenderTarget(
-      Math.ceil(srcTexture.width / 2),
-      Math.ceil(srcTexture.height / 2),
-      sourceFormat,
-      isSRGB
-    );
-    Blitter.blitTexture(engine, srcTexture, halfColor, 0, undefined, flareMaterial, 4);
-
-    const width = Math.ceil(srcTexture.width / downScale);
-    const height = Math.ceil(srcTexture.height / downScale);
     // The flare contributes only RGB, so use the packed HDR format when available.
     const format =
       TextureUtils.isHDRFormat(sourceFormat) &&
       engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
         ? TextureFormat.R11G11B10_UFloat
         : sourceFormat;
-    const highlights = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
-    Blitter.blitTexture(engine, halfColor.getColorTexture(0) as Texture2D, highlights, 0, undefined, flareMaterial, 0);
-    pool.freeRenderTarget(halfColor);
+    const halfWidth = Math.ceil(srcTexture.width / 2);
+    const halfHeight = Math.ceil(srcTexture.height / 2);
+    const halfHighlights = this._allocateLensFlareRenderTarget(halfWidth, halfHeight, format, isSRGB);
+    Blitter.blitTexture(engine, srcTexture, halfHighlights, 0, undefined, flareMaterial, 0);
 
+    let highlights = halfHighlights;
+    if (flareBlend.resolution.value !== LensFlareResolution.Half) {
+      highlights = this._allocateLensFlareRenderTarget(
+        Math.ceil(halfWidth / 2),
+        Math.ceil(halfHeight / 2),
+        format,
+        isSRGB
+      );
+      const halfTexture = halfHighlights.getColorTexture(0) as Texture2D;
+      if (halfWidth % 2 === 0 && halfHeight % 2 === 0) {
+        Blitter.blitTexture(engine, halfTexture, highlights);
+      } else {
+        // Keep the four-tap footprint when 2x2 blocks do not align at odd sizes.
+        Blitter.blitTexture(engine, halfTexture, highlights, 0, undefined, flareMaterial, 3);
+      }
+      pool.freeRenderTarget(halfHighlights);
+    }
+
+    const { width, height } = highlights;
     const highlightTexture = highlights.getColorTexture(0) as Texture2D;
     const working = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
     let combinedFlareTarget = working;

@@ -12,7 +12,7 @@ export enum LensFlareResolution {
 export class LensFlareEffect extends PostProcessEffect {
   // LensFlare shader properties
   /** @internal */
-  static readonly _extractParamsProp = ShaderProperty.getByName("material_LensFlareExtractParams");
+  static readonly _thresholdProp = ShaderProperty.getByName("material_LensFlareThreshold");
   /** @internal */
   static readonly _weightsProp = ShaderProperty.getByName("material_LensFlareWeights");
   /** @internal */
