@@ -630,11 +630,11 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     return neighbors;
   }
 
-  private _deleteContactNeighbor(contacts: Map<number, Set<number>>, id: number, other: number): boolean {
-    const neighbors = contacts.get(id);
-    if (!neighbors?.delete(other)) return false;
+  private _deleteContactForShape(contacts: Map<number, Set<number>>, shapeId: number, otherShapeId: number): boolean {
+    const neighbors = contacts.get(shapeId);
+    if (!neighbors?.delete(otherShapeId)) return false;
     if (neighbors.size === 0) {
-      contacts.delete(id);
+      contacts.delete(shapeId);
       this._contactSetPool.push(neighbors);
     }
     return true;
@@ -650,8 +650,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
   private _removeActiveContact(a: number, b: number): void {
     const contacts = this._activeContacts;
-    this._deleteContactNeighbor(contacts, a, b);
-    this._deleteContactNeighbor(contacts, b, a);
+    this._deleteContactForShape(contacts, a, b);
+    this._deleteContactForShape(contacts, b, a);
   }
 
   private _clearContactsForShape(id: number): void {
@@ -660,7 +660,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     if (!neighbors) return;
     contacts.delete(id);
     neighbors.forEach((otherId) => {
-      this._deleteContactNeighbor(contacts, otherId, id);
+      this._deleteContactForShape(contacts, otherId, id);
     });
     neighbors.clear();
     this._contactSetPool.push(neighbors);
@@ -672,7 +672,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     if (pending.size === 0) return false;
     const small = a < b ? a : b;
     const big = a < b ? b : a;
-    return this._deleteContactNeighbor(pending, small, big);
+    return this._deleteContactForShape(pending, small, big);
   }
 
   // Emit synthetic Exit for replaced-shape pairs PhysX did not report as re-contacted or ended this step.
