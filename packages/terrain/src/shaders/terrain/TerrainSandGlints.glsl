@@ -65,6 +65,11 @@ void terrainProjectApplySandGrains(inout TerrainProjectLightingResult lighting, 
     float grain = terrainProjectResolvedGrain(positionWS.xz * cellsPerMetre, reflectionSlope, width, footprint);
     highlight = mix(highlight, grain, resolved);
   }
-  lighting.directSpecular += scene_DirectLightColor[0] * material_TerrainSandGlintColor *
-    (highlight * strength * dotNL * shadowAttenuation);
+  #ifdef SCENE_SURFACE_CLIMATE_DRY
+    lighting.directDiffuse += scene_DirectLightColor[0] * material_TerrainSandGlintColor *
+      (highlight * strength * dotNL * shadowAttenuation);
+  #else
+    lighting.directSpecular += scene_DirectLightColor[0] * material_TerrainSandGlintColor *
+      (highlight * strength * dotNL * shadowAttenuation);
+  #endif
 }
