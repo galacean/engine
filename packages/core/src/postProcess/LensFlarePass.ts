@@ -26,7 +26,6 @@ export class LensFlarePass {
     material.shaderData.setVector2(LensFlarePass._halo, new Vector2());
   }
 
-  /** Generates the flare texture for the Uber blit. Release the output after compositing. */
   onRender(effect: LensFlareEffect, source: Texture2D, uberShaderData: ShaderData): void {
     const engine = this._engine;
     const material = this._material;
