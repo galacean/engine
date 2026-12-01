@@ -1,5 +1,6 @@
 import type { PreprocessorConditionalArm } from "../preprocessor/PreprocessorCondition";
 import type { BaseToken } from "../common/BaseToken";
+import { isBranchReachable } from "../common/BranchAnalysis";
 import type { PreprocessorExpressionParseResult } from "@galacean/engine-design";
 import { ShaderPosition } from "../common/ShaderPosition";
 import { ShaderRange } from "../common/ShaderRange";
@@ -7,10 +8,11 @@ import { GSError, GSErrorName } from "../GSError";
 import type { MacroDefineList } from "../Preprocessor";
 import { Preprocessor, type ChunkOutputCache, type IncludeMap } from "../Preprocessor";
 import { ShaderCompilerUtils } from "../ShaderCompilerUtils";
-import { ShaderClueIR, type ShaderSourceMapSegment } from "../ir";
+import { ShaderClueIR, type ShaderCoreInfo, type ShaderSourceMapSegment } from "../ir";
 import type { ShaderTargetParser } from "./ShaderTargetParser";
 import type { ParserObjectPool } from "../ParserObjectPool";
 import { ParserSemanticValidation } from "./ParserSemanticValidation";
+import type { StructProp } from "./types";
 
 const EMPTY_ERRORS: readonly Error[] = Object.freeze([]);
 const EMPTY_PREPROCESSOR_EXPRESSIONS: ReadonlyMap<string, never> = new Map<string, never>();
@@ -26,12 +28,57 @@ export interface ParsedShaderPassData {
   readonly expandedSource: string;
   /** Mapping from expanded offsets to original Shader and ShaderChunk sources. */
   readonly sourceMap: readonly ShaderSourceMapSegment[];
-  /** Preprocessor, syntax, and parser-semantic errors. */
+  /** Errors found while parsing and validating the pass. */
   readonly errors: readonly Error[];
   /** Complete preprocessor expression trees keyed by normalized directive text. */
   readonly preprocessorExpressions: ReadonlyMap<string, PreprocessorExpressionParseResult>;
-  /** Preprocessor, syntax, and parser-proven semantic errors that prevent backend generation. */
+  /** Errors that prevent backend generation. */
   readonly blockingErrors: readonly Error[];
+}
+
+/**
+ * Validates standalone invariant targets against the pass's stage outputs.
+ * @param parsed - Parsed shader pass.
+ * @param coreInfo - Stage interfaces derived from the same pass.
+ * @returns Pass data with any invalid targets recorded as blocking errors.
+ * @internal
+ */
+export function validateInvariantTargets(
+  parsed: ParsedShaderPassData,
+  coreInfo: ShaderCoreInfo | undefined
+): ParsedShaderPassData {
+  const { ir } = parsed;
+  if (!coreInfo || !ir?.shaderData.globalQualifierDeclarations.length) return parsed;
+  const { varyingList, mrtList } = coreInfo.io;
+  const errors: GSError[] = [];
+  for (const declaration of ir.shaderData.globalQualifierDeclarations) {
+    if (!isBranchReachable(declaration._branch)) continue;
+    for (const { identifier, builtin } of declaration.targets) {
+      const matches = (prop: StructProp) => prop.ident.lexeme === identifier.lexeme;
+      const isOutput = builtin ? builtin.semantic !== undefined : varyingList.some(matches) || mrtList.some(matches);
+      if (!isOutput) {
+        errors.push(
+          ShaderCompilerUtils.createGSError(
+            `'${identifier.lexeme}' is not a shader output.`,
+            GSErrorName.CompilationError,
+            ir.source,
+            identifier.location,
+            "SyntaxError"
+          )
+        );
+      }
+    }
+  }
+  return errors.length ? appendBlockingErrors(parsed, errors) : parsed;
+}
+
+function appendBlockingErrors(parsed: ParsedShaderPassData, errors: readonly GSError[]): ParsedShaderPassData {
+  const mapped = errors.map((error) => mapExpandedShaderError(error, parsed.expandedSource, parsed.sourceMap));
+  return Object.freeze({
+    ...parsed,
+    errors: Object.freeze([...parsed.errors, ...mapped]),
+    blockingErrors: Object.freeze([...parsed.blockingErrors, ...mapped])
+  });
 }
 
 /**
@@ -216,38 +263,30 @@ export function parseShaderPassWith(
           parserBlockingErrors.map((error) => mapExpandedShaderError(error, expandedSource, frozenSourceMap))
         );
   const ir = program ? Object.freeze(new ShaderClueIR(program, expandedSource, frozenSourceMap)) : null;
-  if (ir) {
-    const semanticIssues = ParserSemanticValidation.collect(ir.program);
-    if (semanticIssues.length) {
-      const semanticErrors = semanticIssues.map((issue) =>
-        mapExpandedShaderError(
-          ShaderCompilerUtils.createGSError(
-            issue.message,
-            GSErrorName.CompilationError,
-            expandedSource,
-            issue.location,
-            issue.code
-          ),
-          expandedSource,
-          frozenSourceMap
-        )
-      );
-      return Object.freeze({
-        ir,
-        expandedSource,
-        sourceMap: frozenSourceMap,
-        preprocessorExpressions: lexer.preprocessorExpressions,
-        errors: Object.freeze([...errors, ...semanticErrors]),
-        blockingErrors: Object.freeze([...blockingErrors, ...semanticErrors])
-      });
-    }
-  }
-  return Object.freeze({
+  const parsed = {
     ir,
     expandedSource,
     sourceMap: frozenSourceMap,
     preprocessorExpressions: lexer.preprocessorExpressions,
     errors,
     blockingErrors
-  });
+  };
+  if (ir) {
+    const semanticIssues = ParserSemanticValidation.collect(ir.program);
+    if (semanticIssues.length) {
+      return appendBlockingErrors(
+        parsed,
+        semanticIssues.map((issue) =>
+          ShaderCompilerUtils.createGSError(
+            issue.message,
+            GSErrorName.CompilationError,
+            expandedSource,
+            issue.location,
+            issue.code
+          )
+        )
+      );
+    }
+  }
+  return Object.freeze(parsed);
 }

@@ -144,26 +144,27 @@ const productionAndRules: [GrammarSymbol[], TranslationRule | undefined][] = [
     ASTNode.GlobalMacroBranch
   ),
 
+  ...GrammarUtils.createProductionWithOptions(NoneTerminal.qualifier_targets, [
+    [ETokenType.ID],
+    [NoneTerminal.qualifier_targets, ETokenType.COMMA, ETokenType.ID]
+  ]),
+
   ...GrammarUtils.createProductionWithOptions(
     NoneTerminal.qualifier_declaration,
-    [[NoneTerminal.type_qualifier, ETokenType.ID, ETokenType.SEMICOLON]],
+    [[NoneTerminal.type_qualifier, NoneTerminal.qualifier_targets, ETokenType.SEMICOLON]],
     ASTNode.QualifierDeclaration
   ),
 
+  ...GrammarUtils.createProductionWithOptions(NoneTerminal.variable_declarator, [
+    [ETokenType.ID],
+    [ETokenType.ID, NoneTerminal.array_specifier],
+    [ETokenType.ID, ETokenType.EQUAL, NoneTerminal.initializer],
+    [ETokenType.ID, NoneTerminal.array_specifier, ETokenType.EQUAL, NoneTerminal.initializer]
+  ]),
+
   ...GrammarUtils.createProductionWithOptions(
     NoneTerminal.variable_declaration,
-    [
-      [NoneTerminal.fully_specified_type, ETokenType.ID],
-      [NoneTerminal.fully_specified_type, ETokenType.ID, NoneTerminal.array_specifier],
-      [NoneTerminal.fully_specified_type, ETokenType.ID, ETokenType.EQUAL, NoneTerminal.initializer],
-      [
-        NoneTerminal.fully_specified_type,
-        ETokenType.ID,
-        NoneTerminal.array_specifier,
-        ETokenType.EQUAL,
-        NoneTerminal.initializer
-      ]
-    ],
+    [[NoneTerminal.fully_specified_type, NoneTerminal.variable_declarator]],
     ASTNode.VariableDeclaration
   ),
 
@@ -171,23 +172,7 @@ const productionAndRules: [GrammarSymbol[], TranslationRule | undefined][] = [
     NoneTerminal.variable_declaration_list,
     [
       [NoneTerminal.variable_declaration],
-      [NoneTerminal.variable_declaration_list, ETokenType.COMMA, ETokenType.ID],
-      [NoneTerminal.variable_declaration_list, ETokenType.COMMA, ETokenType.ID, NoneTerminal.array_specifier],
-      [
-        NoneTerminal.variable_declaration_list,
-        ETokenType.COMMA,
-        ETokenType.ID,
-        ETokenType.EQUAL,
-        NoneTerminal.initializer
-      ],
-      [
-        NoneTerminal.variable_declaration_list,
-        ETokenType.COMMA,
-        ETokenType.ID,
-        NoneTerminal.array_specifier,
-        ETokenType.EQUAL,
-        NoneTerminal.initializer
-      ]
+      [NoneTerminal.variable_declaration_list, ETokenType.COMMA, NoneTerminal.variable_declarator]
     ],
     ASTNode.VariableDeclarationList
   ),
@@ -421,34 +406,9 @@ const productionAndRules: [GrammarSymbol[], TranslationRule | undefined][] = [
     NoneTerminal.array_specifier,
     [
       [ETokenType.LEFT_BRACKET, ETokenType.RIGHT_BRACKET],
-      [ETokenType.LEFT_BRACKET, NoneTerminal.integer_constant_expression, ETokenType.RIGHT_BRACKET]
+      [ETokenType.LEFT_BRACKET, NoneTerminal.conditional_expression, ETokenType.RIGHT_BRACKET]
     ],
     ASTNode.ArraySpecifier
-  ),
-
-  ...GrammarUtils.createProductionWithOptions(
-    NoneTerminal.integer_constant_expression_operator,
-    [[ETokenType.PLUS], [ETokenType.DASH], [ETokenType.STAR], [ETokenType.SLASH], [ETokenType.PERCENT]],
-    ASTNode.IntegerConstantExpressionOperator
-  ),
-
-  ...GrammarUtils.createProductionWithOptions(
-    NoneTerminal.integer_constant_expression,
-    [
-      [NoneTerminal.variable_identifier],
-      [ETokenType.INT_CONSTANT],
-      [
-        NoneTerminal.integer_constant_expression,
-        NoneTerminal.integer_constant_expression_operator,
-        ETokenType.INT_CONSTANT
-      ],
-      [
-        NoneTerminal.integer_constant_expression,
-        NoneTerminal.integer_constant_expression_operator,
-        NoneTerminal.variable_identifier
-      ]
-    ],
-    ASTNode.IntegerConstantExpression
   ),
 
   ...GrammarUtils.createAnalyzerProductionWithOptions(

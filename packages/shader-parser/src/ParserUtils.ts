@@ -1,10 +1,10 @@
-import { ETokenType, GalaceanDataType } from "./common";
+import { ETokenType, GalaceanDataType, TypeAny } from "./common";
 import { BaseToken as Token } from "./common/BaseToken";
 import { ASTNode, TreeNode } from "./parser/AST";
 import { BuiltinFunction } from "./parser/builtin";
 import { GrammarSymbol, NoneTerminal } from "./parser/GrammarSymbol";
 import { Keyword } from "./common/enums/Keyword";
-import { VarSymbol } from "./parser/symbolTable";
+import { FnSymbol, VarSymbol } from "./parser/symbolTable";
 import { TypeSystem } from "./parser/TypeSystem";
 
 export class ParserUtils {
@@ -185,6 +185,59 @@ export class ParserUtils {
     }
   }
 
+  /** Known array length, null for an array of unknown length, or undefined for other values. */
+  static arrayValueSize(node: TreeNode): number | null | undefined {
+    const { children } = node;
+    if (node instanceof ASTNode.VariableIdentifier) {
+      return node.isArray ? (node.arraySize ?? null) : undefined;
+    }
+    if (node instanceof ASTNode.FunctionCallGeneric) {
+      const identifier = children[0] as ASTNode.FunctionIdentifier;
+      const specifier = (identifier.children[0] as ASTNode.TypeSpecifier).arraySpecifier;
+      if (specifier) {
+        const args = children[2];
+        return (
+          specifier.size ??
+          (specifier.children.length === 2 &&
+          args instanceof ASTNode.FunctionCallParameterList &&
+          !args.paramSig.includes(TypeAny)
+            ? args.paramNodes.length
+            : null)
+        );
+      }
+      const result =
+        node.fnSymbols === undefined && node.fnSymbol instanceof FnSymbol
+          ? node.fnSymbol.dataType?.arraySpecifier
+          : undefined;
+      return result ? (result.size ?? null) : undefined;
+    }
+    if (node instanceof ASTNode.PostfixExpression && children.length === 3 && children[2] instanceof Token) {
+      const name = children[2].lexeme;
+      let size: number | null | undefined;
+      for (const owner of node.resolvedMemberOwners) {
+        const specifier = owner.propList.find((prop) => prop.ident.lexeme === name)?.typeInfo.arraySpecifier;
+        if (!specifier) return;
+        size = size === undefined || size === specifier.size ? (specifier.size ?? null) : null;
+      }
+      return size;
+    }
+    if (node instanceof ASTNode.ConditionalExpression && children.length === 5) {
+      const whenTrue = this.arrayValueSize(children[2] as TreeNode);
+      const whenFalse = this.arrayValueSize(children[4] as TreeNode);
+      if (whenTrue !== undefined && whenFalse !== undefined) return whenTrue === whenFalse ? whenTrue : null;
+      return;
+    }
+    const value =
+      children.length === 1
+        ? children[0]
+        : node instanceof ASTNode.PrimaryExpression
+          ? children[1]
+          : node instanceof ASTNode.Expression || node instanceof ASTNode.AssignmentExpression
+            ? children[2]
+            : undefined;
+    return value instanceof TreeNode ? this.arrayValueSize(value) : undefined;
+  }
+
   /**
    * Evaluates a constant integral expression when its exact value is known from the parsed AST.
    * Macro-backed or otherwise variant-dependent expressions return `undefined` so callers can
@@ -194,10 +247,10 @@ export class ParserUtils {
    * @internal
    */
   static constIntegerValue(node: TreeNode): number | undefined {
-    return ParserUtils._constIntegerValue(node, new Set());
+    return ParserUtils._constIntegerValue(node);
   }
 
-  private static _constIntegerValue(node: TreeNode, resolving: Set<VarSymbol>): number | undefined {
+  private static _constIntegerValue(node: TreeNode, resolving?: Set<VarSymbol>): number | undefined {
     if (node instanceof ASTNode.PrimaryExpression) {
       if (node.children.length === 3) {
         const inner = node.children[1];
@@ -205,7 +258,8 @@ export class ParserUtils {
       }
       const leaf = node.children[0];
       if (leaf instanceof Token && leaf.type === ETokenType.INT_CONSTANT) {
-        const value = Number(leaf.lexeme.replace(/[uU]$/, ""));
+        const digits = leaf.lexeme.replace(/[uU]$/, "");
+        const value = Number(/^0[0-9]/.test(digits) ? "0o" + digits.slice(1) : digits);
         return Number.isSafeInteger(value) ? ParserUtils._normalizeInteger(value, node.type) : undefined;
       }
     }
@@ -217,6 +271,7 @@ export class ParserUtils {
       const symbols = ident.resolvedSymbols();
       if (!symbols.length) return;
       let resolvedValue: number | undefined;
+      resolving ??= new Set();
       for (const symbol of symbols) {
         if (!(symbol instanceof VarSymbol) || !symbol.isConst || resolving.has(symbol)) return;
         const initializer = ParserUtils._constInitializer(symbol);
@@ -232,7 +287,7 @@ export class ParserUtils {
 
     if (node instanceof ASTNode.FunctionCallGeneric) {
       const fn = node.children[0] as ASTNode.FunctionIdentifier;
-      if (fn.ident !== "int" && fn.ident !== "uint") return;
+      if (fn.ident !== Keyword.INT && fn.ident !== Keyword.UINT) return;
       const params = node.children[2];
       if (!(params instanceof ASTNode.FunctionCallParameterList) || params.paramNodes.length !== 1) return;
       const value = ParserUtils._constIntegerValue(params.paramNodes[0], resolving);
@@ -284,7 +339,7 @@ export class ParserUtils {
           value = left - right;
           break;
         case "*":
-          value = left * right;
+          value = Math.imul(left, right);
           break;
         case "/":
           if (right === 0) return;
@@ -376,22 +431,6 @@ export class ParserUtils {
       }
     }
     return false;
-  }
-
-  /** Whether a `type_qualifier` consists solely of a single `invariant` token. */
-  static isInvariantOnlyQualifier(node: TreeNode): boolean {
-    let count = 0;
-    const visit = (current: TreeNode): boolean => {
-      for (const child of current.children) {
-        if (child instanceof Token) {
-          if (child.type !== Keyword.INVARIANT || ++count > 1) return false;
-        } else if (child instanceof TreeNode && !visit(child)) {
-          return false;
-        }
-      }
-      return true;
-    };
-    return visit(node) && count === 1;
   }
 
   /**

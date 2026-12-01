@@ -3,7 +3,7 @@ import type { IPoolElement } from "@galacean/engine-core";
 import { BaseToken } from "@galacean/engine-shader-parser/internal";
 import { EShaderStage } from "@galacean/engine-shader-parser/internal";
 import { Keyword } from "@galacean/engine-shader-parser/internal";
-import { ASTNode, ParserUtils, TreeNode } from "@galacean/engine-shader-parser/internal";
+import { ASTNode, TreeNode } from "@galacean/engine-shader-parser/internal";
 import { NodeChild } from "@galacean/engine-shader-parser/internal";
 import { ShaderData } from "@galacean/engine-shader-parser/internal";
 import { ESymbolType } from "@galacean/engine-shader-parser/internal";
@@ -19,6 +19,7 @@ import { ShaderStructRole } from "@galacean/engine-shader-parser/internal";
 import type {
   BranchSignature,
   StructProp,
+  ShaderBuiltinSemantic,
   ShaderClueIR,
   ShaderCoreInfo,
   ShaderEntryPointInfo,
@@ -105,16 +106,42 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
       out.push({ text: precision.codeGen(this), index: precision.location.start.index });
     }
     for (const qualifier of data.globalQualifierDeclarations) {
-      const text = this._emitQualifierDeclaration(qualifier);
-      if (text) out.push({ text, index: qualifier.location.start.index });
+      const text = this.getCachedCode(qualifier);
+      if (!qualifier.isInMacroBranch && text) out.push({ text, index: qualifier.location.start.index });
     }
   }
 
-  private _emitQualifierDeclaration(node: ASTNode.QualifierDeclaration): string {
-    if (this.context.stage !== EShaderStage.VERTEX) return "";
-    const qualifier = node.children[0] as ASTNode.TypeQualifier;
-    if (!ParserUtils.isInvariantOnlyQualifier(qualifier)) return "";
-    return node.codeGen(this);
+  protected abstract invariantBuiltinOutputs(semantic: ShaderBuiltinSemantic, name: string): readonly string[];
+
+  private _prepareInvariantDeclarations(data: ShaderData): void {
+    if (!data.globalQualifierDeclarations.length) return;
+
+    const { stage, varyingList, mrtList } = this.context;
+    const vertex = stage === EShaderStage.VERTEX;
+    const outputs = vertex ? varyingList : mrtList;
+    for (const declaration of data.globalQualifierDeclarations) {
+      const names = new Set<string>();
+      for (const { identifier, builtin } of declaration.targets) {
+        if (builtin) {
+          if (builtin.scope === stage && builtin.semantic !== undefined) {
+            for (const name of this.invariantBuiltinOutputs(builtin.semantic, builtin.lexeme)) names.add(name);
+          }
+          continue;
+        }
+
+        const prop = outputs.find((member) => member.ident.lexeme === identifier.lexeme);
+        if (prop) {
+          if (vertex) {
+            this.context.referenceVarying(prop.ident);
+            names.add(this.interfaceName(prop, ShaderStructRole.Varying));
+          } else {
+            this.context.referenceMRTProp(prop.ident);
+            names.add(this.mrtOutput(prop));
+          }
+        }
+      }
+      this.cache(declaration, Array.from(names, (name) => "invariant " + name + ";").join("\n"));
+    }
   }
 
   /**
@@ -273,6 +300,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
 
     this._referenceInterfaceDependencies([...context.attributeStructs, ...context.varyingStructs]);
     this._initializeGlobalInputs();
+    this._prepareInvariantDeclarations(data);
     this._getGlobalSymbol(globalCodeArray);
     this._getCustomStruct(context.attributeStructs, globalCodeArray);
     this._getCustomStruct(context.varyingStructs, globalCodeArray);
@@ -310,6 +338,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
 
     this._referenceInterfaceDependencies([...context.varyingStructs, ...context.mrtStructs]);
     this._initializeGlobalInputs();
+    this._prepareInvariantDeclarations(data);
     this._getGlobalSymbol(globalCodeArray);
     this._getCustomStruct(context.varyingStructs, globalCodeArray);
     this._getCustomStruct(context.mrtStructs, globalCodeArray);
@@ -1126,7 +1155,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
           index: child.location.start.index
         });
       } else if (child instanceof ASTNode.QualifierDeclaration) {
-        const text = this._emitQualifierDeclaration(child);
+        const text = this.getCachedCode(child);
         if (text) {
           out.push({
             text,
@@ -1166,20 +1195,15 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
           });
         }
       } else if (child instanceof ASTNode.VariableDeclarationList) {
-        const variableDeclarations = child.variableDeclarations;
-        for (let i = 0; i < variableDeclarations.length; i++) {
-          const variableDeclaration = variableDeclarations[i];
-          if (this.context._referencedGlobalMacroASTs.indexOf(variableDeclaration) !== -1) {
-            out.push({
-              text: this._declaration(
-                this._forwardVariableIndices.has(variableDeclaration)
-                  ? ""
-                  : `${this.getCachedCode(variableDeclaration) ?? ""};`,
-                variableDeclaration
-              ),
-              index: variableDeclaration.location.start.index
-            });
-          }
+        const declaration = child.declaration;
+        if (this.context._referencedGlobalMacroASTs.indexOf(declaration) !== -1) {
+          out.push({
+            text: this._declaration(
+              this._forwardVariableIndices.has(declaration) ? "" : `${this.getCachedCode(declaration) ?? ""};`,
+              declaration
+            ),
+            index: declaration.location.start.index
+          });
         }
       }
 

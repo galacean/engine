@@ -203,22 +203,28 @@ global_macro_branch:
 
 
 qualifier_declaration:
-    type_qualifier id ';'
+    type_qualifier qualifier_targets ';'
+    ;
+
+qualifier_targets:
+    id
+    | qualifier_targets ',' id
+    ;
+
+variable_declarator:
+    id
+    | id array_specifier
+    | id '=' initializer
+    | id array_specifier '=' initializer
     ;
 
 variable_declaration:
-    fully_specified_type id
-    | fully_specified_type id array_specifier
-    | fully_specified_type id '=' initializer
-    | fully_specified_type id array_specifier '=' initializer
+    fully_specified_type variable_declarator
     ;
 
 variable_declaration_list:
     variable_declaration
-    | variable_declaration_list ',' id
-    | variable_declaration_list ',' id array_specifier
-    | variable_declaration_list ',' id '=' initializer
-    | variable_declaration_list ',' id array_specifier '=' initializer
+    | variable_declaration_list ',' variable_declarator
     ;
 
 variable_declaration_statement:
@@ -337,7 +343,7 @@ struct_declarator:
 
 array_specifier:
     '[' ']'
-    | '[' integer_constant_expression ']'
+    | '[' conditional_expression ']'
     ;
 
 type_specifier:
@@ -379,21 +385,6 @@ interpolation_qualifier:
 
 invariant_qualifier:
     INVARIANT
-    ;
-
-integer_constant_expression_operator:
-    '+'
-    | '-'
-    | '*'
-    | '/'
-    | '%'
-    ;
-
-integer_constant_expression:
-    variable_identifier
-    | INT_CONSTANT
-    | integer_constant_expression integer_constant_expression_operator INT_CONSTANT
-    | integer_constant_expression integer_constant_expression_operator variable_identifier
     ;
 
 conditional_expression:

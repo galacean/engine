@@ -106,6 +106,22 @@ const GLOBAL_ARRAY_VARIANTS = [
     macroSets: [[]]
   },
   {
+    name: "unsigned constructor size and constant array length",
+    source: `Shader "GlobalDeclarations/IntegralSize" {
+      SubShader "Default" { Pass "Forward" {
+        VertexShader = vert; FragmentShader = frag;
+        const float palette[1 + 1] = float[2u](0.0, 1.0);
+        const float wrapped[0xffffffffu * 0xffffffffu] = float[1](1.0);
+        float[1] readPalette() { return float[1](palette[1]); }
+        void vert() { gl_Position = vec4(0.0); }
+        void frag() {
+          gl_FragColor = vec4(float[1](readPalette()[0])[0] + wrapped[0] + float[2u](0.0, 1.0)[0]);
+        }
+      } }
+    }`,
+    macroSets: [[]]
+  },
+  {
     name: "macro-guarded initialized global array",
     source: `Shader "GlobalDeclarations/MacroArray" {
       SubShader "Default" {
@@ -113,12 +129,12 @@ const GLOBAL_ARRAY_VARIANTS = [
           VertexShader = vert;
           FragmentShader = frag;
           #ifdef USE_PALETTE
-            const vec3 palette[2] = vec3[2](vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0));
+            const vec3 palette[2] = vec3[2](vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)), accent[1] = vec3[1](palette[0]);
           #endif
           void vert() { gl_Position = vec4(0.0); }
           void frag() {
             #ifdef USE_PALETTE
-              gl_FragColor = vec4(palette[1], 1.0);
+              gl_FragColor = vec4(palette[1] + accent[0], 1.0);
             #else
               gl_FragColor = vec4(1.0);
             #endif
@@ -156,6 +172,45 @@ const INVARIANT_VARIANTS = [
     macroSets: [[]]
   },
   {
+    name: "comma-separated invariants on vertex and fragment outputs",
+    source: `Shader "GlobalDeclarations/InvariantStages" {
+      SubShader "Default" { Pass "Forward" {
+        VertexShader = vert; FragmentShader = frag;
+        invariant gl_Position, gl_PointSize, gl_FragDepth, gl_FragColor;
+        void vert() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0; }
+        void frag() { gl_FragDepth = 0.5; gl_FragColor = vec4(1.0); }
+      } }
+    }`,
+    macroSets: [[]]
+  },
+  {
+    name: "invariant gl_FragData uses the same outputs as indexed writes",
+    source: `Shader "GlobalDeclarations/InvariantFragmentData" {
+      SubShader "Default" { Pass "Forward" {
+        VertexShader = vert; FragmentShader = frag;
+        invariant gl_FragData;
+        void vert() { gl_Position = vec4(0.0); }
+        void frag() { gl_FragData[0] = vec4(1.0); gl_FragData[1] = vec4(0.5); }
+      } }
+    }`,
+    macroSets: [[]]
+  },
+  {
+    name: "conditional invariant retains an otherwise unused vertex output",
+    source: `Shader "GlobalDeclarations/InvariantVarying" {
+      SubShader "Default" { Pass "Forward" {
+        VertexShader = vert; FragmentShader = frag;
+        struct Varyings { float color; };
+        #ifdef STABLE_COLOR
+          invariant color;
+        #endif
+        Varyings vert() { Varyings o; o.color = 1.0; gl_Position = vec4(0.0); return o; }
+        void frag(Varyings input) { gl_FragColor = vec4(1.0); }
+      } }
+    }`,
+    macroSets: [[], ["STABLE_COLOR"]]
+  },
+  {
     name: "macro-guarded invariant gl_Position",
     source: `Shader "GlobalDeclarations/MacroInvariant" {
       SubShader "Default" {
@@ -164,6 +219,9 @@ const INVARIANT_VARIANTS = [
           FragmentShader = frag;
           #ifdef USE_INVARIANT
             invariant gl_Position;
+          #endif
+          #if 0
+            invariant missing;
           #endif
           void vert() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
           void frag() { gl_FragColor = vec4(1.0); }
@@ -277,6 +335,77 @@ describe("global initialized arrays and invariant declarations", () => {
       } }
     }`);
     expect(outOfBounds.diagnostics.map((d) => d.code)).toContain(DiagnosticType.IndexOutOfBounds);
+  });
+
+  it.each([
+    {
+      declarations: "const float a[1] = float[1](float[2](0.0, 1.0));",
+      code: DiagnosticType.ConstructorArgType,
+      error: /requires elements of type/
+    },
+    {
+      declarations:
+        "struct Element { float values[2]; }; const Element e = Element(float[2](0.0, 1.0)); const float a[1] = float[1](e.values);",
+      code: DiagnosticType.ConstructorArgType,
+      error: /requires elements of type/
+    },
+    {
+      declarations: "const float a[1] = float[1](0.0), b[1] = float[2](0.0, 1.0);",
+      code: DiagnosticType.AssignTypeMismatch,
+      error: /Initializer for 'b' must match the declared array type/
+    },
+    {
+      declarations: "const float a[1 + 1] = float[int(010u) / 4](0.0);",
+      code: DiagnosticType.ConstructorArgCount,
+      error: /requires 2 elements but received 1/
+    }
+  ])("validates array shape before WebGL compilation: $declarations", ({ declarations, code, error }) => {
+    const source = `Shader "GlobalDeclarations/InvalidArrayShape" {
+      SubShader "Default" { Pass "Forward" {
+        VertexShader = vert; FragmentShader = frag;
+        ${declarations}
+        void vert() { gl_Position = vec4(0.0); }
+        void frag() { gl_FragColor = vec4(a[0]); }
+      } }
+    }`;
+    expect(ShaderAnalyzer.analyze(source).diagnostics.map((diagnostic) => diagnostic.code)).toContain(code);
+    expect(() => new ShaderPrecompiler().precompile(source)).toThrow(error);
+  });
+
+  it("rejects an array-valued constructor argument returned by a function", () => {
+    const source = `Shader "GlobalDeclarations/FunctionArrayElement" {
+      SubShader "Default" { Pass "Forward" {
+        VertexShader = vert; FragmentShader = frag;
+        float[1] readPalette() { return float[1](1.0); }
+        void vert() { gl_Position = vec4(0.0); }
+        void frag() { gl_FragColor = vec4(float[1](readPalette())[0]); }
+      } }
+    }`;
+    expect(ShaderAnalyzer.analyze(source).diagnostics.map((d) => d.code)).toContain(DiagnosticType.ConstructorArgType);
+    expect(() => new ShaderPrecompiler().precompile(source)).toThrow(/requires elements of type/);
+  });
+
+  it.each(["missing", "uniformColor", "gl_FragCoord"])("rejects a non-output invariant target: %s", (target) => {
+    const source = `Shader "GlobalDeclarations/InvalidInvariantTarget" {
+      SubShader "Default" { Pass "Forward" {
+        VertexShader = vert; FragmentShader = frag;
+        vec4 uniformColor;
+        invariant ${target};
+        void vert() { gl_Position = vec4(0.0); }
+        void frag() { gl_FragColor = uniformColor; }
+      } }
+    }`;
+    const message = `'${target}' is not a shader output.`;
+    const analysis = ShaderAnalyzer.analyze(source);
+    expect(analysis.diagnostics.map((d) => d.message)).toContain(message);
+    expect(() => new ShaderPrecompiler().precompile(source)).toThrow(message);
+
+    const compiler = new ShaderCompiler();
+    expect(compiler.generate(analysis.passes[0], ShaderLanguage.GLSLES300)).toBeUndefined();
+    const pass = compiler._parseShaderSource(source).subShaders[0].passes[0];
+    expect(
+      compiler._parseShaderPass(pass.contents, pass.vertexEntry, pass.fragmentEntry, ShaderLanguage.GLSLES300)
+    ).toBeUndefined();
   });
 
   it("rejects non-invariant standalone qualifier declarations", () => {

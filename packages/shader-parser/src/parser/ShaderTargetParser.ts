@@ -232,7 +232,9 @@ export class ShaderTargetParser {
         }
       }
     } catch (error) {
-      if (!(error instanceof GSError) || error.name !== GSErrorName.ScannerError) throw error;
+      if (!(error instanceof GSError) || (error.name !== GSErrorName.ScannerError && error.code !== "SyntaxError")) {
+        throw error;
+      }
       this.semanticAnalyzer.errors.push(error);
       this.blockingErrors.push(error);
       return null;

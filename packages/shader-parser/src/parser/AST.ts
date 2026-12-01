@@ -536,7 +536,6 @@ namespace ASTNodes {
   export class TypeSpecifier extends TreeNode {
     type: GalaceanDataType;
     lexeme: string;
-    arraySize?: number;
     isCustom: boolean;
     /** Exact custom-struct declarations visible at this type occurrence. @internal */
     structDeclarations: readonly StructSpecifier[];
@@ -544,7 +543,6 @@ namespace ASTNodes {
     structDependencies: readonly StructSpecifier[];
 
     override init(): void {
-      this.arraySize = undefined;
       this.structDeclarations = EMPTY_STRUCT_DECLARATIONS;
       this.structDependencies = EMPTY_STRUCT_DECLARATIONS;
     }
@@ -557,7 +555,6 @@ namespace ASTNodes {
       const firstChild = children[0] as TypeSpecifierNonArray;
       this.type = firstChild.type;
       this.lexeme = firstChild.lexeme;
-      this.arraySize = (children?.[1] as ArraySpecifier)?.size;
       this.isCustom = typeof this.type === "string";
       if (this.isCustom) {
         const lookup = sa.lookupSymbol;
@@ -595,73 +592,23 @@ namespace ASTNodes {
     }
 
     override semanticAnalyze(sa: SemanticAnalyzer): void {
-      const integerConstantExpr = this.children[1];
-      if (!(integerConstantExpr instanceof IntegerConstantExpression)) return; // `[ ]` — unsized
-      this.size = integerConstantExpr.value;
-      // A non-literal size must be a constant. Only a single bare `variable_identifier` is checked, and
-      // only when it resolves to a known non-const var. Unknown identifiers may be runtime macros.
-      const exprChildren = integerConstantExpr.children;
-      if (this.size === undefined && exprChildren.length === 1 && exprChildren[0] instanceof VariableIdentifier) {
-        const bare = exprChildren[0].children[0];
-        if (bare instanceof BaseToken && !sa.macroDefineList[bare.lexeme]) {
-          const lookup = sa.lookupSymbol;
-          lookup.set(bare.lexeme, ESymbolType.VAR);
-          const symbols = sa.symbolTableStack.lookupAll(lookup, true, sa.arraySymbolScratch, this._branch);
-          if (!symbols.length) return;
-          const firstIsConst = (symbols[0] as VarSymbol).isConst;
-          const divergent = symbols.some((symbol) => (symbol as VarSymbol).isConst !== firstIsConst);
-          if (divergent) {
-            sa.reportBranchAmbiguity(exprChildren[0].location, bare.lexeme, "const-qualification", bare.lexeme);
-          } else if (!firstIsConst) {
-            sa.reportNonConstArraySize(exprChildren[0].location);
-          }
-        }
-      }
-    }
-  }
+      const expression = this.children[1];
+      if (!(expression instanceof TreeNode)) return;
+      this.size = ParserUtils.constIntegerValue(expression);
+      if (this.size !== undefined) return;
 
-  @ASTNodeDecorator(NoneTerminal.integer_constant_expression_operator)
-  export class IntegerConstantExpressionOperator extends TreeNode {
-    compute?: (a: number, b: number) => number;
-    lexeme: string;
+      const identifier = ParserUtils.unwrapBareIdentifier(expression, { allowParens: true });
+      const bare = identifier?.children[0];
+      if (!(bare instanceof BaseToken) || sa.macroDefineList[bare.lexeme]) return;
 
-    override semanticAnalyze(sa: SemanticAnalyzer): void {
-      const operator = this.children[0] as BaseToken;
-      this.lexeme = operator.lexeme;
-      switch (operator.type) {
-        case ETokenType.PLUS:
-          this.compute = (a, b) => a + b;
-          break;
-        case ETokenType.DASH:
-          this.compute = (a, b) => a - b;
-          break;
-        case ETokenType.STAR:
-          this.compute = (a, b) => a * b;
-          break;
-        case ETokenType.SLASH:
-          this.compute = (a, b) => a / b;
-          break;
-        case ETokenType.PERCENT:
-          this.compute = (a, b) => a % b;
-          break;
-      }
-    }
-  }
-
-  @ASTNodeDecorator(NoneTerminal.integer_constant_expression)
-  export class IntegerConstantExpression extends TreeNode {
-    value?: number;
-
-    override init(): void {
-      this.value = undefined;
-    }
-
-    override semanticAnalyze(sa: SemanticAnalyzer): void {
-      if (this.children.length === 1) {
-        const child = this.children[0];
-        if (child instanceof BaseToken) {
-          this.value = Number(child.lexeme);
-        }
+      const symbols = identifier.resolvedSymbols();
+      if (!symbols.length || !(symbols[0] instanceof VarSymbol)) return;
+      const firstIsConst = (symbols[0] as VarSymbol).isConst;
+      const divergent = symbols.some((symbol) => (symbol as VarSymbol).isConst !== firstIsConst);
+      if (divergent) {
+        sa.reportBranchAmbiguity(bare.location, bare.lexeme, "const-qualification", bare.lexeme);
+      } else if (!firstIsConst) {
+        sa.reportNonConstArraySize(bare.location);
       }
     }
   }
@@ -1265,10 +1212,29 @@ namespace ASTNodes {
 
   @ASTNodeDecorator(NoneTerminal.qualifier_declaration)
   export class QualifierDeclaration extends TreeNode {
+    readonly targets: { identifier: BaseToken; builtin?: BuiltinVariable }[] = [];
+    isInMacroBranch: boolean;
+
+    override init(): void {
+      this.targets.length = 0;
+    }
+
     override semanticAnalyze(sa: SemanticAnalyzer): void {
-      if (!sa.symbolTableStack.isInMacroBranch) {
-        sa.shaderData.globalQualifierDeclarations.push(this);
+      const qualifier = this.children[0] as TypeQualifier;
+      if (qualifier.children.length !== 1 || !ParserUtils.hasQualifier(qualifier, Keyword.INVARIANT)) {
+        sa.syntaxError("Standalone qualifier declaration only supports 'invariant'.", qualifier.location);
       }
+
+      let list = this.children[1] as TreeNode;
+      while (true) {
+        const identifier = list.children[list.children.length - 1] as BaseToken;
+        this.targets.push({ identifier, builtin: BuiltinVariable.getVar(identifier.lexeme) });
+        if (list.children.length === 1) break;
+        list = list.children[0] as TreeNode;
+      }
+      this.targets.reverse();
+      this.isInMacroBranch = sa.symbolTableStack.isInMacroBranch;
+      sa.shaderData.globalQualifierDeclarations.push(this);
     }
   }
 
@@ -1331,7 +1297,7 @@ namespace ASTNodes {
         } else {
           switch ((<BaseToken>id).type) {
             case ETokenType.INT_CONSTANT:
-              this._type = Keyword.INT;
+              this._type = /[uU]$/.test((id as BaseToken).lexeme) ? Keyword.UINT : Keyword.INT;
               break;
             case ETokenType.FLOAT_CONSTANT:
               this.type = Keyword.FLOAT;
@@ -1828,30 +1794,16 @@ namespace ASTNodes {
 
   @ASTNodeDecorator(NoneTerminal.variable_declaration)
   export class VariableDeclaration extends TreeNode {
-    type: FullySpecifiedType;
-    isStatic: boolean;
     /** Canonical information for this shader-global declarator. */
     declarator: VariableDeclaratorInfo;
 
-    override init(): void {
-      this.isStatic = false;
-      this.declarator = undefined;
-    }
-
     override semanticAnalyze(sa: SemanticAnalyzer): void {
-      const children = this.children;
-      const type = children[0] as FullySpecifiedType;
-      const ident = children[1] as BaseToken;
-      this.type = type;
-      // A global variable without an initializer is Galacean's implicit uniform (bound at runtime
-      // by the material system). With an initializer, `this.isStatic` becomes true — it's a
-      // compile-time value, not a uniform. `const`-qualified is a separate read-only path.
-      const hasInitializer = children.length === 4 || children.length === 5;
-      // Preserve array-ness from either the declarator (`T arr[N]`) or the type specifier (`T[N] arr`).
-      const arraySpecifier =
-        (children.length === 3 || children.length === 5 ? (children[2] as ArraySpecifier) : undefined) ??
-        type.typeSpecifier.arraySpecifier;
-      const initializer = hasInitializer ? (children[children.length - 1] as Initializer) : undefined;
+      const [type, declarator] = this.children as [FullySpecifiedType, TreeNode];
+      const ident = declarator.children[0] as BaseToken;
+      const specifier = declarator.children[1];
+      const declaredArray = specifier instanceof ArraySpecifier ? specifier : undefined;
+      const arraySpecifier = declaredArray ?? type.typeSpecifier.arraySpecifier;
+      const initializer = declarator.children[declaredArray ? 3 : 2] as Initializer | undefined;
       const typeInfo = new SymbolType(
         type.type,
         type.typeSpecifier.lexeme,
@@ -1859,7 +1811,7 @@ namespace ASTNodes {
         type.typeSpecifier.structDeclarations
       );
       const sm = sa.assignSourceScope(
-        new VarSymbol(ident.lexeme, typeInfo, true, this, type.isConst, !hasInitializer && !type.isConst),
+        new VarSymbol(ident.lexeme, typeInfo, true, this, type.isConst, !initializer && !type.isConst),
         ident.location
       );
       this.declarator = {
@@ -1873,14 +1825,10 @@ namespace ASTNodes {
 
       const insertResult = sa.symbolTableStack.insert(sm, ident.branch);
       sa.reportRedefinition(ident.location, sm, insertResult);
-
-      if (hasInitializer) {
-        this.isStatic = true;
-      }
     }
 
     override codeGen(visitor: ICodeGenVisitor): string {
-      if (this.isStatic) {
+      if (this.declarator.initializer) {
         return super.codeGen(visitor);
       } else {
         return visitor.cache(this, visitor.visitGlobalVariableDeclaration(this));
@@ -1890,43 +1838,18 @@ namespace ASTNodes {
 
   @ASTNodeDecorator(NoneTerminal.variable_declaration_list)
   export class VariableDeclarationList extends TreeNode {
-    type: FullySpecifiedType;
-    variableDeclarations: VariableDeclaration[] = [];
-
-    override init(): void {
-      this.variableDeclarations.length = 0;
-    }
+    declaration: VariableDeclaration;
 
     override semanticAnalyze(sa: SemanticAnalyzer): void {
-      const { children } = this;
-      const length = children.length;
-      const child = children[0] as VariableDeclaration | VariableDeclarationList;
-      const type = child.type;
-      this.type = type;
-
-      if (child instanceof VariableDeclaration) {
-        this.variableDeclarations.push(child);
+      const first = this.children[0] as VariableDeclaration | VariableDeclarationList;
+      if (first instanceof VariableDeclaration) {
+        this.declaration = first;
       } else {
-        this.variableDeclarations.push(...child.variableDeclarations);
-
-        const ident = children[2] as BaseToken;
-
-        const newVariable = sa.objectPool ? sa.objectPool.createNode(VariableDeclaration) : new VariableDeclaration();
-        if (length === 3) {
-          // variable_declaration_list ',' id
-          newVariable.set(ident.location, [type, ident]);
-        } else if (length === 4) {
-          // variable_declaration_list ',' id array_specifier
-          newVariable.set(ident.location, [type, ident, children[3] as ArraySpecifier]);
-        } else if (length === 5) {
-          // variable_declaration_list ',' id '=' initializer
-          newVariable.set(ident.location, [type, ident, children[3], children[4]]);
-        } else {
-          // variable_declaration_list ',' id array_specifier '=' initializer
-          newVariable.set(ident.location, [type, ident, children[3], children[4], children[5]]);
-        }
-        newVariable.semanticAnalyze(sa);
-        this.variableDeclarations.push(newVariable);
+        const declarator = this.children[2] as TreeNode;
+        const variable = sa.objectPool ? sa.objectPool.createNode(VariableDeclaration) : new VariableDeclaration();
+        variable.set(declarator.location, [first.declaration.children[0], declarator]);
+        variable.semanticAnalyze(sa);
+        this.declaration = variable;
       }
     }
   }
