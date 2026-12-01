@@ -28,8 +28,7 @@ export class ResourceManager {
     }
   }
 
-  /** @internal */
-  static _getTypeByUrl(url: string): string {
+  private static _getTypeByUrl(url: string): string {
     const path = url.split("?")[0];
     return this._extTypeMapping[path.substring(path.lastIndexOf(".") + 1).toLowerCase()];
   }

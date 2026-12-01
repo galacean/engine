@@ -37,14 +37,6 @@ export class ParserContext {
   _setTaskCompleteProgress: (loaded: number, total: number) => void;
 
   /** @internal */
-  _isUncachedRef(ref: { url: string }): boolean {
-    if (!ref.url) return false;
-    const mapped = this.resourceManager._virtualPathResourceMap[ref.url];
-    const type = mapped?.type ?? ResourceManager._getTypeByUrl(mapped?.path ?? ref.url);
-    return ResourceManager._loaders[type]?.useCache === false;
-  }
-
-  /** @internal */
   _addDependentAsset(promise: AssetPromise<any>): void {
     ++this._total;
     const onDone = () => {
