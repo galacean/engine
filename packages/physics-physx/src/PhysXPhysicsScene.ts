@@ -588,10 +588,10 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       delete this._eventMap[id];
       return;
     }
-    const neighbors = this._activeContacts.get(id);
-    if (!neighbors) return;
+    const otherShapeIds = this._activeContacts.get(id);
+    if (!otherShapeIds) return;
     const pending = this._pendingReplacedContacts;
-    for (const otherId of neighbors) {
+    for (const otherId of otherShapeIds) {
       const small = id < otherId ? id : otherId;
       const big = id < otherId ? otherId : id;
       (pending.get(small) ?? this._acquireContactSet(pending, small)).add(big);
@@ -625,26 +625,26 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   private _acquireContactSet(contacts: Map<number, Set<number>>, id: number): Set<number> {
-    const neighbors = this._contactSetPool.pop() ?? new Set<number>();
-    contacts.set(id, neighbors);
-    return neighbors;
+    const otherShapeIds = this._contactSetPool.pop() ?? new Set<number>();
+    contacts.set(id, otherShapeIds);
+    return otherShapeIds;
   }
 
   private _deleteContactForShape(contacts: Map<number, Set<number>>, shapeId: number, otherShapeId: number): boolean {
-    const neighbors = contacts.get(shapeId);
-    if (!neighbors?.delete(otherShapeId)) return false;
-    if (neighbors.size === 0) {
+    const otherShapeIds = contacts.get(shapeId);
+    if (!otherShapeIds?.delete(otherShapeId)) return false;
+    if (otherShapeIds.size === 0) {
       contacts.delete(shapeId);
-      this._contactSetPool.push(neighbors);
+      this._contactSetPool.push(otherShapeIds);
     }
     return true;
   }
 
   private _addActiveContact(a: number, b: number): void {
     const contacts = this._activeContacts;
-    const neighbors = contacts.get(a);
-    if (neighbors?.has(b)) return;
-    (neighbors ?? this._acquireContactSet(contacts, a)).add(b);
+    const otherShapeIds = contacts.get(a);
+    if (otherShapeIds?.has(b)) return;
+    (otherShapeIds ?? this._acquireContactSet(contacts, a)).add(b);
     (contacts.get(b) ?? this._acquireContactSet(contacts, b)).add(a);
   }
 
@@ -656,14 +656,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
   private _clearContactsForShape(id: number): void {
     const contacts = this._activeContacts;
-    const neighbors = contacts.get(id);
-    if (!neighbors) return;
+    const otherShapeIds = contacts.get(id);
+    if (!otherShapeIds) return;
     contacts.delete(id);
-    neighbors.forEach((otherId) => {
+    otherShapeIds.forEach((otherId) => {
       this._deleteContactForShape(contacts, otherId, id);
     });
-    neighbors.clear();
-    this._contactSetPool.push(neighbors);
+    otherShapeIds.clear();
+    this._contactSetPool.push(otherShapeIds);
   }
 
   // Mark a pre-replacement contact pair as reconciled in this step; returns true if it was still pending.
@@ -683,13 +683,13 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     pending.clear();
   }
 
-  private _flushContactExitsForShape(neighbors: Set<number>, small: number): void {
-    for (const big of neighbors) {
+  private _flushContactExitsForShape(otherShapeIds: Set<number>, small: number): void {
+    for (const big of otherShapeIds) {
       this._removeActiveContact(small, big);
       this._bufferContactEvent(small, big, 0, 0, PhysicsEventState.Exit);
     }
-    neighbors.clear();
-    this._contactSetPool.push(neighbors);
+    otherShapeIds.clear();
+    this._contactSetPool.push(otherShapeIds);
   }
 }
 
