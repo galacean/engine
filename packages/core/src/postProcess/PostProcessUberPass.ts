@@ -18,7 +18,7 @@ export class PostProcessUberPass extends PostProcessPass {
   private _bloomMaterial: Material;
   private _mipRT: RenderTarget[] = [];
 
-  private _lensFlareMaterial: Material | null = null;
+  private _lensFlareMaterial: Material;
 
   constructor(engine: Engine) {
     super(engine);
@@ -34,10 +34,19 @@ export class PostProcessUberPass extends PostProcessPass {
     bloomMaterial.isGCIgnored = true;
     this._bloomMaterial = bloomMaterial;
 
+    // Lens Flare Material
+    const lensFlareMaterial = new Material(engine, Engine._builtinShaders.lensFlare);
+    lensFlareMaterial.isGCIgnored = true;
+    this._lensFlareMaterial = lensFlareMaterial;
+
     // ShaderData initialization
     const bloomShaderData = bloomMaterial.shaderData;
+    const lensFlareShaderData = lensFlareMaterial.shaderData;
     const uberShaderData = uberMaterial.shaderData;
     bloomShaderData.setVector4(BloomEffect._bloomParams, new Vector4());
+    lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
+    lensFlareShaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
+    lensFlareShaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
     uberShaderData.setVector4(BloomEffect._bloomTexelSizeProp, new Vector4());
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
@@ -108,7 +117,7 @@ export class PostProcessUberPass extends PostProcessPass {
     this._releaseBloomRenderTargets(0);
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
-    this._lensFlareMaterial?.destroy();
+    this._lensFlareMaterial.destroy();
   }
 
   private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {
@@ -262,16 +271,7 @@ export class PostProcessUberPass extends PostProcessPass {
 
   private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): RenderTarget {
     const engine = this.engine;
-    let flareMaterial = this._lensFlareMaterial;
-    if (!flareMaterial) {
-      flareMaterial = this._lensFlareMaterial = new Material(engine, Engine._builtinShaders.lensFlare);
-      flareMaterial.isGCIgnored = true;
-      const shaderData = flareMaterial.shaderData;
-      shaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
-      shaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
-      shaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
-    }
-
+    const flareMaterial = this._lensFlareMaterial;
     const flareShaderData = flareMaterial.shaderData;
     const ghosts = flareBlend.ghostIntensity.value;
     const halo = flareBlend._haloWeight;
