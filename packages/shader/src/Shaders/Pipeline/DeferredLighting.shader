@@ -343,7 +343,9 @@ Shader "Pipeline/DeferredLighting" {
                       if (shadowCoord.z > 0.0 && shadowCoord.z < 1.0 && shadowCoord.w > 0.0) {
                         vec2 uv = shadowCoord.xy / shadowCoord.w;
                         if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-                          float depth = textureLod(scene_SpotShadowMap, uv, 0.0).r;
+                        // 这里只能用 texture2D：本 shader 是 GLSL ES 1.00 风格（全文用 texture2D），
+                        // textureLod 在 ES 1.00 的片元着色器里不存在，开了这个宏会直接编译失败。
+                        float depth = texture2D(scene_SpotShadowMap, uv).r;
                           spotShadow = (shadowCoord.z - scene_SpotShadowParams.z) > depth ? 0.0 : 1.0;
                         }
                       }

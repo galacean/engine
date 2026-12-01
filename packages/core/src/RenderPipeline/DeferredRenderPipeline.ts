@@ -167,14 +167,20 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline implements Def
             context.applyVirtualCamera(mainVirtualCamera, mainFlipProjection);
             // 阴影 pass 把渲染目标切到了灯的深度图，这里必须把主颜色目标与视口装回去，
             // 否则后续步骤的绘制会继续落在 1024 的阴影图上，主画布就成了空白。
+            // 注意：`frame.colorViewport` 是全屏哨兵（0,0,1,1），只能交给 setRenderTarget 换算，
+            // 不能直接喂 rhi.viewport，否则会被当成 1×1 像素的视口。
             context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
-            const rhi = host.engine._hardwareRenderer;
-            rhi.viewport(0, 0, frame.colorViewport.z, frame.colorViewport.w);
             // 收集阶段用的是灯的口径，按主相机重新填一遍队列，否则 G-buffer 拿到的是灯的淘汰结果。
             host.cullingResults.opaqueQueue.clear();
             host.cullingResults.alphaTestQueue.clear();
             host.cullingResults.transparentQueue.clear();
             host.prepareRender(context);
+            // 只填 elements 还不够：真正的绘制列表是 batchedElements（合批产物）。
+            // 主渲染流程里这步由管线在 _prepareRender 之后调 sortBatch + uploadBuffer 完成，
+            // 这里重填队列后必须自己补上，否则 G-buffer 拿到空列表，整屏只剩背景。
+            const batcherManager = context.camera.engine._batcherManager;
+            host.cullingResults.sortBatch(batcherManager);
+            batcherManager.uploadBuffer();
           }
         }
       },

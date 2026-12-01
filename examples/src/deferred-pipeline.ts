@@ -436,15 +436,17 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   }, 500);
   // Spot shadow A/B: with shadows on the box must occlude the spot light and cast a cone-shaped
   // shadow on the ground; with them off the cone floods through the box.
+  const setSpotShadows = (value: boolean): void => {
+    spotShadowState.enabled = value;
+    spot.shadowType = value ? ShadowType.SoftLow : ShadowType.None;
+    if (currentPreset !== PipelinePreset.Forward) {
+      applyPipeline(currentPreset);
+    }
+  };
   gui
     .add(spotShadowState, "enabled")
     .name("Spot shadows")
-    .onChange((value: boolean) => {
-      spot.shadowType = value ? ShadowType.SoftLow : ShadowType.None;
-      if (currentPreset !== PipelinePreset.Forward) {
-        applyPipeline(currentPreset);
-      }
-    });
+    .onChange((value: boolean) => setSpotShadows(value));
   // Per-pixel culling test: with "Layer0 only" the point light must skip Sphere0 (Layer1)
   // while its neighbours stay lit. A per-draw-call culling would darken every sphere.
   const maskState = { layer0Only: true };
@@ -512,6 +514,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     direct,
     point,
     applyPipeline,
+    setSpotShadows,
+    spotShadowState,
     materials: { ground: groundMaterial, sphere: sphereMaterial, box: boxMaterial, panel: panelMaterial, blinn: blinnMaterial }
   };
 });
