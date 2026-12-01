@@ -1,0 +1,30 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 163,165-166,180-181,200,219,233,241,280,303,306,323-324,338,347
+packages/core/src/RenderPipeline/Blitter.ts
+  h_171a11afaf879a 9,44,56
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  h_171a11afaf879a 18,23,28-29,41
+packages/core/src/postProcess/FinalPass.ts
+  h_171a11afaf879a 10,31,33,37-38,62-63,65-66
+packages/core/src/postProcess/PostProcessManager.ts
+  h_171a11afaf879a 172,182,217-218,222-223,261,263,267-268
+packages/core/src/postProcess/PostProcessUberPass.ts
+  h_171a11afaf879a 142-144
+packages/rhi-webgl/src/GLRenderTarget.ts
+  h_171a11afaf879a 124-130
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 412,414-415
+tests/src/rhi-webgl/RenderTargetAttachmentGuards.test.ts
+  h_171a11afaf879a 21,134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cb33afe9df527db1082c12606880fdb618ac76f4",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
