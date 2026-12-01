@@ -34,12 +34,8 @@ import { ShaderInstructionEncoder } from "../ShaderInstructionEncoder";
  * @internal
  */
 export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBackend, IPoolElement {
-  /** Names of pass-scope declarations, which stage-interface globals must not redeclare. */
-  private readonly _globalNames = new Set<string>();
-  /** Varying member names shadowed by function-local variables or parameters (avoids driver bugs such as Maleoon 910). */
-  private readonly _localVaryingConflicts = new Set<string>();
-  /** Reusable candidate set bounded by `coreInfo.io.varyingList` while scanning function symbols. */
-  private readonly _varyingCandidates = new Set<string>();
+  /** Varying member names colliding with pass-scope declarations, function locals, or parameters. */
+  private readonly _varyingConflicts = new Set<string>();
   /** Interface type and variable tokens whose source names GLSL ES rejects. */
   private readonly _escapedDeclarations = new Map<BaseToken, string>();
   private _vertexOutputNames?: Record<string, string>;
@@ -85,9 +81,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
   dispose(): void {
     this.context.reset();
     this.context.names.reset();
-    this._globalNames.clear();
-    this._localVaryingConflicts.clear();
-    this._varyingCandidates.clear();
+    this._varyingConflicts.clear();
     this._escapedDeclarations.clear();
     this._vertexOutputNames = undefined;
     this.reset();
@@ -121,9 +115,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
   generate(ir: ShaderClueIR, coreInfo: ShaderCoreInfo): IShaderInfo {
     this.context.reset();
     this.context.names.reset();
-    this._globalNames.clear();
-    this._localVaryingConflicts.clear();
-    this._varyingCandidates.clear();
+    this._varyingConflicts.clear();
     this._escapedDeclarations.clear();
     this._vertexOutputNames = undefined;
     this.reset();
@@ -140,17 +132,21 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
 
     const outerGlobalMacroDeclarations = coreInfo.outerGlobalMacroDeclarations;
     const { io } = coreInfo;
-    const varyingCandidates = this._varyingCandidates;
-    for (const prop of io.varyingList) {
-      varyingCandidates.add(prop.ident.lexeme);
-    }
-    shaderData.symbolTable.forEach((symbol) => {
-      this._globalNames.add(symbol.ident);
-      if (varyingCandidates.size && symbol instanceof FnSymbol) {
-        this._collectLocalVaryingConflicts(symbol, varyingCandidates);
+    if (io.varyingList.length) {
+      const candidates = new Set<string>();
+      for (const prop of io.varyingList) {
+        candidates.add(prop.ident.lexeme);
       }
-    });
-    varyingCandidates.clear();
+      shaderData.symbolTable.forEach((symbol) => {
+        if (!candidates.size) return;
+        if (candidates.delete(symbol.ident)) {
+          this._varyingConflicts.add(symbol.ident);
+        }
+        if (candidates.size && symbol instanceof FnSymbol) {
+          this._collectLocalVaryingConflicts(symbol, candidates);
+        }
+      });
+    }
     context.attributeStructs.push(...io.attributeStructs);
     context.attributeList.push(...io.attributeList);
     context.varyingStructs.push(...io.varyingStructs);
@@ -252,9 +248,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
       context.onReferenceGlobal = undefined;
       context.onReferenceStructProps = undefined;
       this._fragmentVaryingProps.clear();
-      this._globalNames.clear();
-      this._localVaryingConflicts.clear();
-      this._varyingCandidates.clear();
+      this._varyingConflicts.clear();
       this._escapedDeclarations.clear();
       this._vertexOutputNames = undefined;
       context.reset();
@@ -365,14 +359,11 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
     const isOutput = role === ShaderStructRole.Mrt;
     const sameName = (item: StructProp) => item.ident.lexeme === name;
     const conflicts =
-      this._globalNames.has(name) ||
-      // Vertex attributes, fragment outputs, and function-local/parameter names must not collide with
-      // generated varying globals (some mobile GLSL ES drivers such as Maleoon 910 reject local shadowing
-      // of a global `out` varying with a different type).
-      (!isOutput &&
-        (this._localVaryingConflicts.has(name) ||
-          context.attributeList.some(sameName) ||
-          context.mrtList.some(sameName)));
+      // Pass-scope symbols, vertex attributes, fragment outputs, and function-local/parameter names must not
+      // collide with generated varying globals (some mobile GLSL ES drivers such as Maleoon 910 reject local
+      // shadowing of a global `out` varying with a different type).
+      !isOutput &&
+      (this._varyingConflicts.has(name) || context.attributeList.some(sameName) || context.mrtList.some(sameName));
     const key = `${isOutput ? "output" : "varying"}:${name}`;
     const generated = isUnsafeGLSLIdentifier(name)
       ? context.names.sourceName(key, name)
@@ -408,10 +399,8 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
 
   private _collectLocalVaryingConflicts(fn: FnSymbol, candidates: Set<string>): void {
     for (const variable of fn.localVariables) {
-      const name = variable.ident;
-      if (candidates.has(name)) {
-        this._localVaryingConflicts.add(name);
-        candidates.delete(name);
+      if (candidates.delete(variable.ident)) {
+        this._varyingConflicts.add(variable.ident);
         if (!candidates.size) return;
       }
     }
@@ -420,9 +409,8 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
     for (const parameter of parameters) {
       if (parameter.ident) {
         const name = parameter.ident.lexeme;
-        if (candidates.has(name)) {
-          this._localVaryingConflicts.add(name);
-          candidates.delete(name);
+        if (candidates.delete(name)) {
+          this._varyingConflicts.add(name);
           if (!candidates.size) return;
         }
       } else if (parameter.astNode instanceof ASTNode.MacroParamBlock) {
@@ -434,12 +422,8 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
 
   private _collectMacroParamConflicts(node: TreeNode, candidates: Set<string>): void {
     if (node instanceof ASTNode.ParameterDeclaration) {
-      if (node.ident) {
-        const name = node.ident.lexeme;
-        if (candidates.has(name)) {
-          this._localVaryingConflicts.add(name);
-          candidates.delete(name);
-        }
+      if (node.ident && candidates.delete(node.ident.lexeme)) {
+        this._varyingConflicts.add(node.ident.lexeme);
       }
       return;
     }
