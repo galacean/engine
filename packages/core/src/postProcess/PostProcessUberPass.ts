@@ -6,7 +6,7 @@ import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import { BloomDownScaleMode, BloomEffect, LensFlareEffect, TonemappingEffect } from "./effects";
-import { LensFlareRenderer } from "./LensFlareRenderer";
+import { LensFlarePass } from "./LensFlarePass";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
 
@@ -19,7 +19,7 @@ export class PostProcessUberPass extends PostProcessPass {
   private _bloomMaterial: Material;
   private _mipRT: RenderTarget[] = [];
 
-  private _lensFlareRenderer: LensFlareRenderer | null = null;
+  private _lensFlarePass: LensFlarePass | null = null;
 
   constructor(engine: Engine) {
     super(engine);
@@ -83,26 +83,17 @@ export class PostProcessUberPass extends PostProcessPass {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
 
-    const pool = this.engine._renderTargetPool;
-    let flareTarget: RenderTarget | null = null;
-    uberShaderData.disableMacro(LensFlareEffect._enableMacro);
+    let flarePass: LensFlarePass | null = null;
     try {
       if (flareBlend?.isValid()) {
-        const renderer = (this._lensFlareRenderer ??= new LensFlareRenderer(this.engine));
-        flareTarget = renderer.allocateTarget(srcTexture);
-        const strength = renderer.render(flareBlend, srcTexture, flareTarget);
-        uberShaderData.setFloat(LensFlareEffect._intensityProp, strength);
-        uberShaderData.setTexture(LensFlareEffect._textureProp, flareTarget.getColorTexture(0));
-        uberShaderData.enableMacro(LensFlareEffect._enableMacro);
+        flarePass = this._lensFlarePass ??= new LensFlarePass(this.engine);
+        flarePass.onRender(flareBlend, srcTexture, uberShaderData);
       }
 
       const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
       Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
     } finally {
-      if (flareTarget) {
-        uberShaderData.setTexture(LensFlareEffect._textureProp, null);
-        pool.freeRenderTarget(flareTarget);
-      }
+      flarePass?.release(uberShaderData);
     }
   }
 
@@ -113,8 +104,8 @@ export class PostProcessUberPass extends PostProcessPass {
   override _onDestroy() {
     super._onDestroy();
     this._releaseBloomRenderTargets(0);
-    this._lensFlareRenderer?.destroy();
-    this._lensFlareRenderer = null;
+    this._lensFlarePass?.destroy();
+    this._lensFlarePass = null;
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
   }

@@ -240,27 +240,51 @@ describe("LensFlareEffect", () => {
   });
 
   it.each([
-    [TextureFormat.R11G11B10_UFloat, 5],
-    [TextureFormat.R16G16B16A16_SFloat, 10]
-  ])("keeps HDR compositing finite with a shared limit for format %s", (format, bits) => {
-    if (!engine._hardwareRenderer.supportsRenderTargetColorFormat(format)) {
+    { format: TextureFormat.R11G11B10_UFloat, bits: 5, allowPackedHDR: true },
+    { format: TextureFormat.R16G16B16A16_SFloat, bits: 10, allowPackedHDR: true },
+    { format: TextureFormat.R16G16B16A16_SFloat, bits: 10, allowPackedHDR: false }
+  ])("keeps HDR output finite ($format, packed allowed: $allowPackedHDR)", ({ format, bits, allowPackedHDR }) => {
+    const rhi = engine._hardwareRenderer;
+    if (!rhi.supportsRenderTargetColorFormat(format)) {
       return;
     }
+    const packedFormat = TextureFormat.R11G11B10_UFloat;
+    if (!allowPackedHDR) {
+      const supportsFormat = rhi.supportsRenderTargetColorFormat.bind(rhi);
+      vi.spyOn(rhi, "supportsRenderTargetColorFormat").mockImplementation(
+        (candidate) => candidate !== packedFormat && supportsFormat(candidate)
+      );
+    }
+    const flareFormat = rhi.supportsRenderTargetColorFormat(packedFormat) ? packedFormat : format;
     const texture = new Texture2D(engine, width, height, format, false, false);
     camera.renderTarget = new RenderTarget(engine, width, height, texture);
     camera.isAlphaOutputRequired = format === TextureFormat.R16G16B16A16_SFloat;
     const sharedLimit = (2 - 2 ** -5) * 2 ** 15;
     const blueMax = (2 - 2 ** -bits) * 2 ** 15;
     const blue = blueMax - 2 ** (15 - bits);
-    scene.background.solidColor.set(0, 0, blue, 1);
+    const alpha = camera.isAlphaOutputRequired ? 0.5 : 1;
+    // The render pipeline premultiplies the clear color before writing it to the target.
+    scene.background.solidColor.set(0, 0, blue / alpha, alpha);
     flare.threshold.value = 0;
     flare.intensity.value = 4;
     flare.streakIntensity.value = 1;
 
+    const pool = engine._renderTargetPool;
+    const allocate = vi.spyOn(pool, "allocateRenderTarget");
+    const free = vi.spyOn(pool, "freeRenderTarget");
     engine.update();
+    const flareTargets = allocate.mock.results
+      .map(({ value }) => value as RenderTarget)
+      .filter((target) => target.width === Math.ceil(width / 4) && target.height === Math.ceil(height / 4));
+    expect(flareTargets.length).toBeGreaterThan(0);
+    for (const target of flareTargets) {
+      expect(target.getColorTexture(0)!.format).toBe(flareFormat);
+      expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
+    }
     const result = new Float32Array(4);
     texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
     expect(result[2]).toBe(sharedLimit);
+    expect(result[3]).toBe(alpha);
     expect(result.every(Number.isFinite)).toBe(true);
 
     flare.threshold.value = Number.MAX_VALUE;
