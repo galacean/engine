@@ -15,7 +15,7 @@ import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
  * @internal
  * Scalable Ambient Obscurance render pass.
  */
-export class ScalableAmbientObscurancePass extends PipelinePass {
+export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
   private static _invRadiusSquaredProp = ShaderProperty.getByName("material_invRadiusSquared");
   private static _intensityProp = ShaderProperty.getByName("material_intensity");
   private static _projectionScaleRadiusProp = ShaderProperty.getByName("material_projectionScaleRadius");
@@ -32,7 +32,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
   private readonly _material: Material;
 
   private _saoRenderTarget?: RenderTarget | null;
-  private _depthRenderTarget: RenderTarget | null;
   private _blurRenderTarget: RenderTarget | null;
 
   private _aoSpiralSampleCount: number;
@@ -50,12 +49,11 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     this._material = material;
   }
 
-  onConfig(camera: Camera, depthRenderTarget: RenderTarget): void {
+  override onRender(context: RenderContext, depthRenderTarget: RenderTarget): void {
     const { engine } = this;
-    const { width, height } = camera.pixelViewport;
-
-    this._depthRenderTarget = depthRenderTarget;
-
+    const { camera } = context;
+    const { pixelViewport } = camera;
+    const { width, height } = pixelViewport;
     const format = TextureFormat.R8G8B8_UNorm;
 
     this._saoRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
@@ -86,12 +84,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
       TextureWrapMode.Clamp,
       TextureFilterMode.Bilinear
     );
-  }
 
-  override onRender(context: RenderContext): void {
-    const { engine } = this;
-    const { camera } = context;
-    const { viewport, pixelViewport } = camera;
     const scene = camera.scene!;
     const { ambientOcclusion } = scene;
     const { shaderData } = this._material;
@@ -138,7 +131,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     const blurTarget = this._blurRenderTarget!;
 
     // Draw ambient occlusion texture
-    const sourceTexture = <Texture2D>this._depthRenderTarget!.depthTexture;
+    const sourceTexture = <Texture2D>depthRenderTarget.depthTexture;
     passDescriptor.reset(saoTarget);
     passDescriptor.colorLoadAction = RenderPassLoadAction.DontCare;
     context.beginRenderPass(passDescriptor);
@@ -167,17 +160,20 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);
   }
 
-  release(): void {
+  release(camera: Camera): void {
     const pool = this.engine._renderTargetPool;
     if (this._saoRenderTarget) {
-      pool.freeRenderTarget(this._saoRenderTarget);
-      this._saoRenderTarget = null;
+      camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
     }
-    if (this._blurRenderTarget) {
-      pool.freeRenderTarget(this._blurRenderTarget);
-      this._blurRenderTarget = null;
-    }
-    this._depthRenderTarget = null;
+    pool.freeRenderTarget(this._saoRenderTarget);
+    pool.freeRenderTarget(this._blurRenderTarget);
+    this._saoRenderTarget = null;
+    this._blurRenderTarget = null;
+  }
+
+  destroy(camera: Camera): void {
+    this.release(camera);
+    this._material.destroy(true);
   }
 
   private _updateBlurKernel(blurShaderData: ShaderData, quality: AmbientOcclusionQuality): void {

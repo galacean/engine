@@ -15,11 +15,12 @@ import { PipelineStage } from "./enums/PipelineStage";
 export class DepthOnlyPass extends PipelinePass {
   renderTarget: RenderTarget | null;
 
-  onConfig(camera: Camera): void {
+  override onRender(context: RenderContext, cullingResults: CullingResults): void {
+    const { engine } = this;
+    const { camera } = context;
     const { width, height } = camera.pixelViewport;
-
     const renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
-      this.engine,
+      engine,
       this.renderTarget,
       width,
       height,
@@ -34,12 +35,7 @@ export class DepthOnlyPass extends PipelinePass {
     );
 
     this.renderTarget = renderTarget;
-  }
 
-  override onRender(context: RenderContext, cullingResults: CullingResults): void {
-    const engine = this.engine;
-    const renderTarget = this.renderTarget;
-    const camera = context.camera;
     const passDescriptor = this._passDescriptor.reset(renderTarget, PipelineUtils.defaultViewport);
     passDescriptor.depthLoadAction = RenderPassLoadAction.Clear;
     passDescriptor.depthStoreAction = RenderPassStoreAction.Store;
@@ -51,14 +47,11 @@ export class DepthOnlyPass extends PipelinePass {
 
     context.endRenderPass();
 
-    camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, this.renderTarget!.depthTexture);
+    camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget.depthTexture);
   }
 
   release(): void {
-    const renderTarget = this.renderTarget;
-    if (renderTarget) {
-      this.engine._renderTargetPool.freeRenderTarget(renderTarget);
-      this.renderTarget = null;
-    }
+    this.engine._renderTargetPool.freeRenderTarget(this.renderTarget);
+    this.renderTarget = null;
   }
 }

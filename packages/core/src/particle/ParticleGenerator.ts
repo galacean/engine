@@ -197,6 +197,7 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     this._bounds = new ParticleBounds(this);
 
     this._primitive = new Primitive(renderer.engine);
+    renderer._retainOwnedResource(this._primitive);
     this._reorganizeGeometryBuffers();
     this._resizeInstanceBuffer(ParticleGenerator._particleIncreaseCount);
 
@@ -499,6 +500,7 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     const { _particleBufferUtils: particleUtils } = renderer.engine;
 
     primitive.clearVertexElements();
+    primitive.clearVertexBufferBindings();
     vertexBufferBindings.length = 0;
 
     if (renderer.renderMode === ParticleRenderMode.Mesh) {
@@ -544,7 +546,6 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
       } else {
         renderer.shaderData.disableMacro(MeshRenderer._enableVertexColorMacro);
         primitive.setIndexBufferBinding(null);
-        primitive.vertexBufferBindings.length = 0;
         return;
       }
     } else {
@@ -587,7 +588,6 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
       vertexBufferBindings.push(this._feedbackSimulator.readBinding);
     }
 
-    primitive.vertexBufferBindings.length = vertexBufferBindings.length;
     primitive.setVertexBufferBindings(vertexBufferBindings);
     vertexBufferBindings.length = 0;
   }
@@ -660,7 +660,7 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
 
     this._clearActiveParticles();
 
-    this._feedbackSimulator?.destroy();
+    const oldFeedbackSimulator = this._feedbackSimulator;
     this._feedbackSimulator = useFeedback
       ? new ParticleTransformFeedbackSimulator(
           engine,
@@ -688,6 +688,7 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     } else {
       this._reorganizeGeometryBuffers();
     }
+    oldFeedbackSimulator?.destroy();
   }
 
   /**
@@ -721,8 +722,8 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
    * @internal
    */
   _destroy(): void {
-    this._instanceVertexBufferBinding.buffer.destroy();
-    this._primitive.destroy();
+    this._primitive.destroy(true);
+    this._instanceVertexBufferBinding.buffer.destroy(true);
     this.emission._destroy();
     this._feedbackSimulator?.destroy();
     this._subEmitterSpawnState?.destroy();
@@ -750,23 +751,19 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     // Feedback is always the final render binding when render geometry exists
     const vertexBufferBindings = this._primitive.vertexBufferBindings;
     if (vertexBufferBindings.length > 0) {
-      vertexBufferBindings[vertexBufferBindings.length - 1] = this._feedbackSimulator!.readBinding;
+      this._primitive.setVertexBufferBinding(vertexBufferBindings.length - 1, this._feedbackSimulator!.readBinding);
     }
   }
 
   private _resizeInstanceBuffer(newParticleCount: number): void {
-    const vertexBufferBindings = this._primitive.vertexBufferBindings;
+    const primitive = this._primitive;
+    const vertexBufferBindings = primitive.vertexBufferBindings;
     const lastInstanceBinding = this._instanceVertexBufferBinding;
     const instanceBindingIndex = lastInstanceBinding
       ? vertexBufferBindings.indexOf(lastInstanceBinding)
-      : vertexBufferBindings.length > 0
-        ? vertexBufferBindings.length
-        : -1;
+      : vertexBufferBindings.length || -1;
     const subEmitterSpawnState = this._subEmitterSpawnState;
-    const subEmitterBindingIndex = subEmitterSpawnState
-      ? vertexBufferBindings.indexOf(subEmitterSpawnState.renderBinding)
-      : -1;
-    lastInstanceBinding?.buffer.destroy();
+    const feedbackSimulator = this._feedbackSimulator;
 
     const stride = ParticleBufferUtils.instanceVertexStride;
     const oldParticleCount = this._currentParticleCount;
@@ -778,15 +775,15 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
       BufferUsage.Dynamic,
       false
     );
-    vertexInstanceBuffer.isGCIgnored = true;
+    this._renderer._retainOwnedResource(vertexInstanceBuffer);
 
     const vertexBufferBinding = new VertexBufferBinding(vertexInstanceBuffer, stride);
 
     const lastInstanceVertices = this._instanceVertices;
-    const useFeedback = this._feedbackSimulator !== null;
 
     const instanceVertices = new Float32Array(newByteLength / 4);
-    const runtimeMappings: ElementRangeMapping[] | undefined = useFeedback || subEmitterSpawnState ? [] : undefined;
+    const runtimeMappings: ElementRangeMapping[] | undefined =
+      feedbackSimulator || subEmitterSpawnState ? [] : undefined;
 
     if (lastInstanceVertices) {
       const firstFreeElement = this._firstFreeElement;
@@ -858,34 +855,35 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
         this._firstFreeElement = migrateCount;
       }
 
-      if (runtimeMappings && this._feedbackSimulator?.trajectoryEnabled) {
+      if (runtimeMappings && feedbackSimulator?.trajectoryEnabled) {
         this.subEmitters._remapBirthStates(newParticleCount, runtimeMappings);
       }
       this._instanceBufferResized = true;
     }
     if (runtimeMappings) {
-      if (useFeedback) {
-        this._feedbackSimulator!.resize(newParticleCount, runtimeMappings);
+      // The spawn state and feedback inputs follow the instance binding
+      for (let i = instanceBindingIndex + 1, end = vertexBufferBindings.length; i < end; i++) {
+        primitive.setVertexBufferBinding(i, null);
       }
-      if (subEmitterSpawnState) {
-        subEmitterSpawnState.resize(newParticleCount, runtimeMappings);
-      }
+      feedbackSimulator?.resize(newParticleCount, runtimeMappings);
+      subEmitterSpawnState?.resize(newParticleCount, runtimeMappings);
     }
 
-    // Update instance buffer binding
     if (instanceBindingIndex >= 0) {
-      this._primitive.setVertexBufferBinding(instanceBindingIndex, vertexBufferBinding);
+      let bindingIndex = instanceBindingIndex;
+      primitive.setVertexBufferBinding(bindingIndex++, vertexBufferBinding);
+      if (subEmitterSpawnState) {
+        primitive.setVertexBufferBinding(bindingIndex++, subEmitterSpawnState.renderBinding);
+      }
+      if (feedbackSimulator) {
+        primitive.setVertexBufferBinding(bindingIndex, feedbackSimulator.readBinding);
+      }
     }
-    if (subEmitterBindingIndex >= 0) {
-      this._primitive.setVertexBufferBinding(subEmitterBindingIndex, subEmitterSpawnState!.renderBinding);
-    }
+    lastInstanceBinding?.buffer.destroy(true);
 
     this._instanceVertices = instanceVertices;
     this._instanceVertexBufferBinding = vertexBufferBinding;
     this._currentParticleCount = newParticleCount;
-    if (useFeedback && vertexBufferBindings.length > 0) {
-      this._primitive.setVertexBufferBinding(vertexBufferBindings.length - 1, this._feedbackSimulator!.readBinding);
-    }
   }
 
   private static _copyParticleRange(
@@ -1464,10 +1462,10 @@ export class ParticleGenerator extends DataObject implements ICloneHook<Particle
     }
 
     this._renderer.shaderData.disableMacro(ParticleGenerator._hasSubEmitterSpawnedParticlesMacro);
-    state.destroy();
     this._subEmitterSpawnState = null;
     this.inheritVelocity._updateShaderData(this._renderer.shaderData, false);
     this._reorganizeGeometryBuffers();
+    state.destroy();
   }
 
   private _ensureSubEmitterSpawnState(): void {

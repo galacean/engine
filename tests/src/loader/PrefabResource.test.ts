@@ -1,7 +1,20 @@
-import { expect, beforeAll, afterAll, describe, it } from "vitest";
+import { expect, beforeAll, afterAll, describe, it, vi } from "vitest";
 import { WebGLEngine } from "@galacean/engine";
-import { Loader, MeshRenderer, Script } from "@galacean/engine-core";
+import {
+  AssetPromise,
+  AssetType,
+  AudioClip,
+  AudioSource,
+  Entity,
+  Loader,
+  MeshRenderer,
+  ParticleRenderer,
+  Script,
+  TrailRenderer
+} from "@galacean/engine-core";
+import { HeadlessEngine } from "@galacean/engine-rhi-null";
 import { PrefabParser } from "../../../packages/loader/src/prefab/PrefabParser";
+import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
 import type { PrefabFile } from "../../../packages/loader/src/schema/PrefabSchema";
 
 let engine: WebGLEngine;
@@ -54,9 +67,63 @@ describe("PrefabResource refCount", () => {
       root: 0
     } as any;
 
+    const referPool = (engine.resourceManager as any)._referResourcePool;
+    const beforeCount = Object.keys(referPool).length;
     expect(() => PrefabParser.parse(engine, "invalid.prefab", prefabData)).toThrow(
       'Unsupported prefab format version "1.0". Expected "2.0".'
     );
+    expect(Object.keys(referPool).length).toBe(beforeCount);
+  });
+
+  it("should hide in-flight PrefabResource from findResourcesByType and protect it from gc", async () => {
+    const nestedPrefab = await PrefabParser.parse(engine, "in-flight-nested.prefab", {
+      version: "2.0",
+      refs: [],
+      entities: [{ name: "nestedRoot" }],
+      components: [],
+      root: 0
+    });
+
+    let resolveNested!: (res: PrefabResource) => void;
+    const refSpy = vi
+      .spyOn(engine.resourceManager, "getResourceByRef")
+      .mockImplementationOnce(
+        () =>
+          new AssetPromise<PrefabResource>((resolve) => {
+            resolveNested = resolve;
+          }) as any
+      );
+
+    try {
+      const outerPromise = PrefabParser.parse(engine, "in-flight-outer.prefab", {
+        version: "2.0",
+        refs: [{ url: "in-flight-nested.prefab", type: "prefab" }],
+        entities: [{ name: "outerRoot", children: [1] }, { instance: { asset: 0 } }],
+        components: [],
+        root: 0
+      } as any);
+
+      // In-flight PrefabResource must stay invisible to findResourcesByType and survive concurrent gc()
+      expect(engine.resourceManager.findResourcesByType(PrefabResource).some((r) => r.url === "in-flight-outer.prefab")).toBe(
+        false
+      );
+      nestedPrefab.isGCIgnored = true;
+      engine.resourceManager.gc();
+      expect(engine.resourceManager.findResourcesByType(PrefabResource).some((r) => r.url === "in-flight-outer.prefab")).toBe(
+        false
+      );
+
+      resolveNested(nestedPrefab);
+      const outerPrefab = await outerPromise;
+      expect(outerPrefab.destroyed).toBe(false);
+      expect(engine.resourceManager.findResourcesByType(PrefabResource)).toContain(outerPrefab);
+
+      outerPrefab.destroy();
+    } finally {
+      refSpy.mockRestore();
+      nestedPrefab.isGCIgnored = false;
+      nestedPrefab.destroy();
+    }
   });
 
   it("should increase and decrease with instantiated entities", async () => {
@@ -118,6 +185,79 @@ describe("PrefabResource refCount", () => {
     expect(prefab.refCount).toBe(0);
   });
 
+  it("owns nested template GPU resources without pinning the source prefab", async () => {
+    const engine = await HeadlessEngine.create();
+    const manager = engine.resourceManager;
+    const clip = new AudioClip(engine, "nested-clip");
+    manager._objectPool["shared.wav"] = clip;
+    const createURL = (file: PrefabFile) =>
+      URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+    const innerURL = createURL({
+      version: "2.0",
+      refs: [{ url: "shared.wav" }],
+      entities: [
+        { name: "Emitter", components: [0], children: [1] },
+        { name: "Trail", components: [1, 2] }
+      ],
+      components: [
+        { type: "ParticleRenderer" },
+        { type: "TrailRenderer" },
+        { type: "AudioSource", props: { clip: { $ref: 0 } } }
+      ],
+      root: 0
+    });
+    const outerURL = createURL({
+      version: "2.0",
+      refs: [{ url: "inner.prefab" }],
+      entities: [{ instance: { asset: 0 } }],
+      components: [],
+      root: 0
+    });
+
+    try {
+      manager.registerVirtualResources([
+        { virtualPath: "inner.prefab", path: innerURL, type: AssetType.Prefab },
+        { virtualPath: "outer.prefab", path: outerURL, type: AssetType.Prefab }
+      ]);
+      const [inner, outer] = await manager.load<[PrefabResource, PrefabResource]>(["inner.prefab", "outer.prefab"]);
+
+      function getGeometry(root: Entity) {
+        const generator = root.getComponent(ParticleRenderer)!.generator as any;
+        const trail = root.children[0].getComponent(TrailRenderer) as any;
+        return [
+          generator._primitive,
+          generator._instanceVertexBufferBinding.buffer,
+          trail._primitive,
+          trail._vertexBuffer
+        ];
+      }
+
+      const templateResources = getGeometry(outer._root);
+      expect([inner.refCount, outer.refCount, clip.refCount]).toEqual([0, 0, 0]);
+      expect(templateResources.map((resource) => resource.refCount)).toEqual([0, 0, 0, 0]);
+      outer.isGCIgnored = true;
+      manager.gc();
+      expect([inner.destroyed, clip.destroyed]).toEqual([false, false]);
+      outer.isGCIgnored = false;
+
+      const instance = outer.instantiate();
+      expect(instance.children[0].getComponent(AudioSource)!.clip).toBe(clip);
+      expect([inner.refCount, outer.refCount, clip.refCount]).toEqual([1, 1, 1]);
+      manager.gc();
+      expect(templateResources.every((resource) => !resource.destroyed)).toBe(true);
+      expect(getGeometry(instance).every((resource) => !resource.destroyed)).toBe(true);
+
+      instance.destroy();
+      manager.gc();
+      expect([inner.destroyed, outer.destroyed, clip.destroyed]).toEqual([true, true, true]);
+      expect(templateResources.every((resource) => resource.destroyed)).toBe(true);
+    } finally {
+      URL.revokeObjectURL(innerURL);
+      URL.revokeObjectURL(outerURL);
+      engine.destroy();
+    }
+  });
+
   it("should count instances when prefab root comes from a nested prefab instance", async () => {
     const nestedPrefabData: PrefabFile = {
       version: "2.0",
@@ -161,7 +301,7 @@ describe("PrefabResource refCount", () => {
 });
 
 describe("$ref null guard in Prefab mode", () => {
-  it("should not add null to dependence assets when $ref resolves to null", async () => {
+  it("leaves the component usable when a prefab asset reference resolves to null", async () => {
     const prefabData: PrefabFile = {
       version: "2.0",
       refs: [{ url: "missing-asset.png" }],
@@ -171,14 +311,11 @@ describe("$ref null guard in Prefab mode", () => {
     };
 
     const prefab = await PrefabParser.parse(engine, "test.prefab", prefabData);
-    // @ts-ignore — access private field for verification
-    expect(prefab._dependenceAssets.size).toBe(0);
-
-    // Verify the component property was actually resolved to null (not skipped)
     const root = prefab.instantiate();
     const script = root.getComponent(DiceScript);
     expect(script.skinMesh).toBeNull();
     root.destroy();
+    expect(prefab.destroy()).toBe(true);
   });
 });
 
@@ -192,9 +329,12 @@ describe("Prefab instance overrides", () => {
       root: 0
     } as any;
 
+    const referPool = (engine.resourceManager as any)._referResourcePool;
+    const beforeCount = Object.keys(referPool).length;
     await expect(PrefabParser.parse(engine, "invalid-ref.prefab", prefabData)).rejects.toThrow(
       "HierarchyParser: invalid ref index 0 for instance.asset"
     );
+    expect(Object.keys(referPool).length).toBe(beforeCount);
   });
 
   it("should apply entityProps overrides to nested prefab entities", async () => {

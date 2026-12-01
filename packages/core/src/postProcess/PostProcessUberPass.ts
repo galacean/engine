@@ -26,10 +26,12 @@ export class PostProcessUberPass extends PostProcessPass {
 
     // Uber Material
     const uberMaterial = new Material(engine, Engine._builtinShaders.uber);
+    uberMaterial.isGCIgnored = true;
     this._uberMaterial = uberMaterial;
 
     // Bloom Material
     const bloomMaterial = new Material(engine, Engine._builtinShaders.bloom);
+    bloomMaterial.isGCIgnored = true;
     this._bloomMaterial = bloomMaterial;
 
     // ShaderData initialization
@@ -89,6 +91,8 @@ export class PostProcessUberPass extends PostProcessPass {
     context.beginRenderPass(passDescriptor);
     Blitter.draw(engine, srcTexture, 0, this._uberMaterial);
     context.endRenderPass();
+    // Clear transient user texture so _uberMaterial (isGCIgnored) never pins dirtTexture across gc()
+    uberShaderData.setTexture(BloomEffect._dirtTextureProp, null);
   }
 
   /**

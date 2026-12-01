@@ -73,19 +73,16 @@ export class BasicRenderPipeline {
    */
   destroy(): void {
     this._cullingResults.destroy();
+    this._cascadedShadowCasterPass.release();
+    const shaderData = this._camera.shaderData;
+    shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
+    shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    this._depthOnlyPass.release();
+    this._saoPass.destroy(this._camera);
+    this._opaqueTexturePass.release();
+    this._finalPass.destroy();
 
-    const pool = this._camera.engine._renderTargetPool;
-
-    if (this._internalColorTarget) {
-      pool.freeRenderTarget(this._internalColorTarget);
-      this._internalColorTarget = null;
-    }
-
-    if (this._copyBackgroundTexture) {
-      pool.freeTexture(this._copyBackgroundTexture);
-      this._copyBackgroundTexture = null;
-    }
-
+    this._releaseFrameTargets();
     this._camera = null!;
   }
 
@@ -126,6 +123,8 @@ export class BasicRenderPipeline {
 
     if (scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
+    } else {
+      this._cascadedShadowCasterPass.release();
     }
 
     cullingResults.reset();
@@ -140,11 +139,10 @@ export class BasicRenderPipeline {
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthOnlyPass.onConfig(camera);
       depthOnlyPass.onRender(context, cullingResults);
     } else {
-      depthOnlyPass.release();
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
+      depthOnlyPass.release();
     }
 
     const pool = engine._renderTargetPool;
@@ -195,23 +193,23 @@ export class BasicRenderPipeline {
     // Before opaque pass so materials can sample ambient occlusion in BRDF
     const saoPass = this._saoPass;
     if (ambientOcclusionEnabled) {
-      saoPass.onConfig(camera, this._depthOnlyPass.renderTarget!);
-      saoPass.onRender(context);
+      saoPass.onRender(context, depthOnlyPass.renderTarget!);
     } else {
-      this._saoPass.release();
+      saoPass.release(camera);
     }
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
-    if (this._internalColorTarget) {
-      pool.freeRenderTarget(this._internalColorTarget);
-      this._internalColorTarget = null;
-    }
-    if (this._copyBackgroundTexture) {
-      pool.freeTexture(this._copyBackgroundTexture);
-      this._copyBackgroundTexture = null;
-    }
+    this._releaseFrameTargets();
+  }
+
+  private _releaseFrameTargets(): void {
+    const pool = this._camera.engine._renderTargetPool;
+    pool.freeRenderTarget(this._internalColorTarget);
+    pool.freeTexture(this._copyBackgroundTexture);
+    this._internalColorTarget = null;
+    this._copyBackgroundTexture = null;
   }
 
   private _drawRenderPass(
@@ -330,9 +328,7 @@ export class BasicRenderPipeline {
       // End opaque pass (resolves MSAA while preserving samples + depth/stencil for transparent pass)
       context.endRenderPass();
 
-      const opaqueTexturePass = this._opaqueTexturePass;
-      opaqueTexturePass.onConfig(camera, colorTarget!.getColorTexture(0)!);
-      opaqueTexturePass.onRender(context);
+      this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
 
       // Resume on original render target for transparent pass
       context.flipProjection = needFlipProjection;
@@ -343,6 +339,7 @@ export class BasicRenderPipeline {
       context.beginRenderPass(passDescriptor);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+      this._opaqueTexturePass.release();
     }
 
     transparentQueue.render(context, PipelineStage.Forward);

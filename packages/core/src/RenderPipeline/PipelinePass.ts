@@ -6,15 +6,15 @@ import { RenderPassDescriptor } from "../renderingHardwareInterface";
 /**
  * PipelinePass is a base class for all pipeline passes.
  */
-export abstract class PipelinePass {
+export abstract class PipelinePass<T = CullingResults> {
   protected _passDescriptor = new RenderPassDescriptor();
 
   constructor(public readonly engine: Engine) {}
 
   /**
-   * Called before rendering a camera, override this method to configure the camera If you need to configure the camera clear flag or render target.
+   * Render this pass for a camera.
    * @param context - Rendering context
-   * @param cullingResults - Culling results
+   * @param input - Render input of this pass
    */
-  abstract onRender(context: RenderContext, cullingResults: CullingResults): void;
+  abstract onRender(context: RenderContext, input: T): void;
 }

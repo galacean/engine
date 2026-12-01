@@ -23,20 +23,13 @@ export class FinalPass extends PipelinePass {
   constructor(engine: Engine, sRGBShader: Shader, antiAliasingShader: Shader) {
     super(engine);
 
-    // SRGB Material
-    const sRGBmaterial = new Material(engine, sRGBShader);
-    sRGBmaterial._addReferCount(1);
-    this._sRGBmaterial = sRGBmaterial;
-
-    // FXAA Material
-    const antiAliasingMaterial = new Material(engine, antiAliasingShader);
-    antiAliasingMaterial._addReferCount(1);
-    this._antiAliasingMaterial = antiAliasingMaterial;
+    this._sRGBmaterial = new Material(engine, sRGBShader);
+    this._sRGBmaterial._addReferCount(1);
+    this._antiAliasingMaterial = new Material(engine, antiAliasingShader);
+    this._antiAliasingMaterial._addReferCount(1);
   }
 
   onConfig(camera: Camera, inputRenderTarget: RenderTarget): void {
-    this._inputRenderTarget = inputRenderTarget;
-
     if (camera.antiAliasing === AntiAliasing.FXAA) {
       const { pixelViewport } = camera;
       this._srgbRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
@@ -53,7 +46,10 @@ export class FinalPass extends PipelinePass {
         TextureWrapMode.Clamp,
         TextureFilterMode.Bilinear
       );
+    } else {
+      this.release();
     }
+    this._inputRenderTarget = inputRenderTarget;
   }
 
   override onRender(context: RenderContext): void {
@@ -93,11 +89,14 @@ export class FinalPass extends PipelinePass {
   }
 
   release(): void {
-    const srgbRenderTarget = this._srgbRenderTarget;
-    if (srgbRenderTarget) {
-      this.engine._renderTargetPool.freeRenderTarget(srgbRenderTarget);
-      this._srgbRenderTarget = null;
-    }
+    this.engine._renderTargetPool.freeRenderTarget(this._srgbRenderTarget);
+    this._srgbRenderTarget = null;
     this._inputRenderTarget = null;
+  }
+
+  destroy(): void {
+    this.release();
+    this._sRGBmaterial.destroy(true);
+    this._antiAliasingMaterial.destroy(true);
   }
 }
