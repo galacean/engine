@@ -114,7 +114,11 @@ export class ReflectionParser {
       } catch (error) {
         return Promise.reject(error);
       }
-      return context.resourceManager.getResourceByRef(refItem).then((resource) => {
+      const promise = context.resourceManager.getResourceByRef(refItem);
+      if (context._isUncachedRef(refItem)) {
+        context._addDependentAsset(promise);
+      }
+      return promise.then((resource) => {
         if (resource && context.type === ParserType.Prefab) {
           // @ts-ignore
           context.resource._addDependenceAsset(resource);

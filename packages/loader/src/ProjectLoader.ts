@@ -37,13 +37,17 @@ class ProjectLoader extends Loader<void> {
           }
           loadedScene = scene;
           sceneManager.scenes[0]?.destroy();
-          sceneManager.addScene(0, scene);
           loadedScene = undefined;
+          if (canceled) {
+            scene.destroy();
+            return;
+          }
+          sceneManager.addScene(0, scene);
           resolve();
         })
         .catch((error) => {
-          loadedScene?.destroy();
           reject(error);
+          loadedScene?.destroy();
         });
     });
   }

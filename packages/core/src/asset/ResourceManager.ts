@@ -28,7 +28,8 @@ export class ResourceManager {
     }
   }
 
-  private static _getTypeByUrl(url: string): string {
+  /** @internal */
+  static _getTypeByUrl(url: string): string {
     const path = url.split("?")[0];
     return this._extTypeMapping[path.substring(path.lastIndexOf(".") + 1).toLowerCase()];
   }
@@ -417,15 +418,15 @@ export class ResourceManager {
         canceled = true;
         asset?.cancel();
       });
-      this._loadSubpackage(
-        subpackageName,
-        () => {
+      new Promise<void>((ready, fail) => {
+        this._loadSubpackage(subpackageName, ready, fail);
+      })
+        .then(() => {
           if (canceled) return;
           asset = loader.load(item, this);
           asset.onProgress(complete, detail).then(resolve, reject);
-        },
-        reject
-      );
+        })
+        .catch(reject);
     });
   }
 

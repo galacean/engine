@@ -301,6 +301,7 @@ describe("ResourceManager", () => {
           const observed = vi.fn();
           const first = manager.load(url).onProgress(observed);
           if (!sync) ready();
+          await Promise.resolve();
           progress(1, 2);
           expect(observed).toHaveBeenCalledWith(1, 2);
           const retry = first.catch(() => {
@@ -313,6 +314,34 @@ describe("ResourceManager", () => {
           expect(await retry).toBe(fresh);
           expect(await manager.load(url)).toBe(fresh);
           expect(loader).toHaveBeenCalledTimes(2);
+        } finally {
+          loader.mockRestore();
+        }
+      }
+    );
+
+    it.each([true, false])(
+      "rejects and cleans up tracking when a loader throws synchronously after subpackage ready (synchronous: %s)",
+      async (sync) => {
+        const manager = new ResourceManager(engine);
+        const url = "textures/sync-throw.png";
+        manager.registerVirtualResources([
+          { virtualPath: url, path: url, type: AssetType.Texture, subpackageName: "levels" }
+        ]);
+        let ready: () => void;
+        manager["_loadSubpackage"] = (_name, onReady) => {
+          ready = onReady;
+          if (sync) ready();
+        };
+        const error = new Error("invalid subpackage item");
+        const loader = vi.spyOn(ResourceManager._loaders[AssetType.Texture], "load").mockImplementation(() => {
+          throw error;
+        });
+        try {
+          const pending = manager.load(url);
+          if (!sync) ready();
+          await expect(pending).rejects.toBe(error);
+          expect((manager as any)._loadingPromises.size).toBe(0);
         } finally {
           loader.mockRestore();
         }

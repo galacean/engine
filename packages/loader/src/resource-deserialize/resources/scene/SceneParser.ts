@@ -21,7 +21,10 @@ export class SceneParser extends HierarchyParser<Scene, ParserContext> {
     const resourceManager = context.resourceManager;
     const refs = data.refs;
     for (let i = 0, n = refs.length; i < n; i++) {
-      context._addDependentAsset(resourceManager.getResourceByRef(refs[i]));
+      const ref = refs[i];
+      if (!context._isUncachedRef(ref)) {
+        context._addDependentAsset(resourceManager.getResourceByRef(ref));
+      }
     }
   }
 

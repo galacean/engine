@@ -1,5 +1,5 @@
 import "@galacean/engine-loader";
-import { AssetPromise, AssetType, BackgroundMode, Scene, Script, Texture2D } from "@galacean/engine-core";
+import { AssetPromise, AssetType, BackgroundMode, Loader, Scene, Script, Texture2D } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import type { SceneFile } from "../../../packages/loader/src/schema/SceneSchema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -370,6 +370,115 @@ describe("SceneManager.loadScene", () => {
         root["_activeChangedComponents"] = null;
         previous["_onDestroy"]();
       }
+      localEngine.destroy();
+    }
+  });
+
+  it("rejects a Project load and releases tracking when the new scene's onEnable throws", async () => {
+    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const { sceneManager, resourceManager } = localEngine;
+    const error = new Error("new scene onEnable failed");
+    class ThrowOnEnable extends Script {
+      override onEnable(): void {
+        throw error;
+      }
+    }
+    Loader.registerClass("TestThrowOnEnable", ThrowOnEnable);
+    const throwingScene: SceneFile = {
+      ...sceneFile,
+      entities: [{ name: "root", components: [0] }],
+      components: [{ type: "TestThrowOnEnable" }]
+    };
+    const request = vi
+      .spyOn(resourceManager, "_request")
+      .mockImplementation(
+        (url) =>
+          AssetPromise.resolve(
+            url === "enable-throw.scene" ? throwingScene : { files: [], scene: "enable-throw.scene" }
+          ) as any
+      );
+    try {
+      const pending = resourceManager.load("enable-throw.project");
+      await expect(pending).rejects.toBe(error);
+      expect((resourceManager as any)._loadingPromises.size).toBe(0);
+    } finally {
+      request.mockRestore();
+      // Finish teardown for the entity whose onEnable threw mid-activation.
+      sceneManager._allCreatedScenes.forEach((scene) => {
+        scene.rootEntities.forEach((entity) => {
+          entity["_activeChangedComponents"] = null;
+        });
+      });
+      localEngine.destroy();
+    }
+  });
+
+  it("does not activate the new scene when the old scene cancels Project load in onDestroy", async () => {
+    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const { sceneManager, resourceManager } = localEngine;
+    const projectUrl = "cancel-on-destroy.project";
+    const onDestroy = vi.fn(() => {
+      resourceManager.cancelNotLoaded(projectUrl);
+    });
+    class CancelProjectOnDestroy extends Script {
+      override onDestroy(): void {
+        onDestroy();
+      }
+    }
+    sceneManager.scenes[0].createRootEntity().addComponent(CancelProjectOnDestroy);
+    const request = vi
+      .spyOn(resourceManager, "_request")
+      .mockImplementation(
+        (url) =>
+          AssetPromise.resolve(
+            url === "cancel-on-destroy.scene" ? sceneFile : { files: [], scene: "cancel-on-destroy.scene" }
+          ) as any
+      );
+    try {
+      const pending = resourceManager.load(projectUrl);
+      await expect(pending).rejects.toBe("canceled");
+      expect(onDestroy).toHaveBeenCalledOnce();
+      expect(sceneManager.scenes).toEqual([]);
+      expect(sceneManager._allCreatedScenes).toEqual([]);
+    } finally {
+      request.mockRestore();
+      localEngine.destroy();
+    }
+  });
+
+  it("loads a referenced child .scene once without leaking a preloaded Scene", async () => {
+    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const { sceneManager, resourceManager } = localEngine;
+    class PortalScript extends Script {
+      destination: Scene | null = null;
+    }
+    Loader.registerClass("TestPortalScript", PortalScript);
+    resourceManager.registerVirtualResources([
+      { virtualPath: "destination.scene", path: "destination.scene", type: AssetType.Scene }
+    ]);
+    const portalScene: SceneFile = {
+      ...sceneFile,
+      refs: [{ url: "destination.scene" }],
+      entities: [{ name: "portal", components: [0] }],
+      components: [{ type: "TestPortalScript", props: { destination: { $ref: 0 } } }]
+    };
+    const request = vi
+      .spyOn(resourceManager, "_request")
+      .mockImplementation((url) => AssetPromise.resolve(url === "portal.scene" ? portalScene : sceneFile) as any);
+    try {
+      const loaded = await sceneManager.loadScene("portal.scene");
+      const portal = loaded.rootEntities[0].getComponent(PortalScript)!;
+      expect(portal.destination).toBeInstanceOf(Scene);
+      expect(portal.destination!.destroyed).toBe(false);
+      expect(request.mock.calls.filter(([url]) => url === "destination.scene")).toHaveLength(1);
+      expect(sceneManager._allCreatedScenes).toEqual([loaded, portal.destination]);
+
+      portal.destination!.destroy();
+      loaded.destroy();
+      resourceManager.gc();
+      expect(sceneManager._allCreatedScenes).toEqual([]);
+    } finally {
+      request.mockRestore();
       localEngine.destroy();
     }
   });
