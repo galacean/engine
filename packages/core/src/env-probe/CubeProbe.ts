@@ -27,15 +27,18 @@ export class CubeProbe extends Probe {
     super.onBeginRender(camera);
     this._storeCamera(camera);
 
-    // Render 6 faces
-    for (let faceIndex = 0; faceIndex < 6; faceIndex++) {
-      // Change camera parameters
-      this._setCamera(faceIndex, camera);
-      camera.render(TextureCubeFace.PositiveX + faceIndex);
+    const enableAmbientOcclusion = camera.enableAmbientOcclusion;
+    if (enableAmbientOcclusion) camera.enableAmbientOcclusion = false;
+    try {
+      for (let faceIndex = 0; faceIndex < 6; faceIndex++) {
+        this._setCamera(faceIndex, camera);
+        camera.render(TextureCubeFace.PositiveX + faceIndex);
+      }
+    } finally {
+      if (enableAmbientOcclusion) camera.enableAmbientOcclusion = true;
+      this._restoreCamera(camera);
+      super._reset();
     }
-
-    this._restoreCamera(camera);
-    super._reset();
   }
 
   /**

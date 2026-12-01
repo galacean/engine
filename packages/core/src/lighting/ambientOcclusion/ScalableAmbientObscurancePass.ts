@@ -146,11 +146,9 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);
   }
 
-  release(camera: Camera): void {
+  release(camera: Camera, fallbackTexture: Texture2D | null = null): void {
     const pool = this.engine._renderTargetPool;
-    if (this._saoRenderTarget) {
-      camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
-    }
+    camera.shaderData.setTexture(Camera._cameraAOTextureProperty, fallbackTexture);
     pool.freeRenderTarget(this._saoRenderTarget);
     pool.freeRenderTarget(this._blurRenderTarget);
     this._saoRenderTarget = null;

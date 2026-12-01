@@ -415,7 +415,7 @@ vec3 envBRDFApprox(vec3 f0, float f90, float roughness, float dotNV ) {
     }
 #endif
 
-#ifdef SCENE_ENABLE_AMBIENT_OCCLUSION
+#ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION
     sampler2D camera_AOTexture;
     float evaluateAmbientOcclusion(vec2 uv){
         #ifdef MATERIAL_IS_TRANSPARENT
@@ -463,7 +463,7 @@ void initBSDFData(SurfaceData surfaceData, out BSDFData bsdfData){
 
     bsdfData.diffuseAO = surfaceData.ambientOcclusion;
 
-    #ifdef SCENE_ENABLE_AMBIENT_OCCLUSION
+    #ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION
         float ambientAO = evaluateAmbientOcclusion((surfaceData.positionCS.xy / surfaceData.positionCS.w) * 0.5 + 0.5);
         bsdfData.diffuseAO = min(bsdfData.diffuseAO, ambientAO);
     #endif

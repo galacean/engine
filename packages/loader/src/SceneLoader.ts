@@ -2,6 +2,7 @@ import {
   AssetPromise,
   AssetType,
   BackgroundMode,
+  Camera,
   DiffuseMode,
   EngineObject,
   Loader,
@@ -143,8 +144,6 @@ export function applySceneData(
   const ambientOcclusion = sceneData.ambientOcclusion;
   if (ambientOcclusion) {
     const sceneAO = scene.ambientOcclusion;
-    if (ambientOcclusion.enabledAmbientOcclusion != undefined)
-      sceneAO.enabled = ambientOcclusion.enabledAmbientOcclusion;
     if (ambientOcclusion.quality != undefined) sceneAO.quality = ambientOcclusion.quality;
     if (ambientOcclusion.intensity != undefined) sceneAO.intensity = ambientOcclusion.intensity;
     if (ambientOcclusion.radius != undefined) sceneAO.radius = ambientOcclusion.radius;
@@ -153,6 +152,17 @@ export function applySceneData(
     if (ambientOcclusion.bilateralThreshold != undefined)
       sceneAO.bilateralThreshold = ambientOcclusion.bilateralThreshold;
     if (ambientOcclusion.minHorizonAngle != undefined) sceneAO.minHorizonAngle = ambientOcclusion.minHorizonAngle;
+
+    if (ambientOcclusion.enabledAmbientOcclusion === true) {
+      const cameras: Camera[] = [];
+      for (const root of scene.rootEntities) {
+        for (const camera of root.getComponentsIncludeChildren(Camera, cameras)) {
+          if (camera._enableAmbientOcclusion === undefined) {
+            camera.enableAmbientOcclusion = true;
+          }
+        }
+      }
+    }
   }
 
   return Promise.all(promises).then(() => {});

@@ -102,10 +102,11 @@ export class BasicRenderPipeline {
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
-    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
+    const ambientOcclusionEnabled = camera.enableAmbientOcclusion;
+    const renderAmbientOcclusion = ambientOcclusionEnabled && scene.ambientOcclusion.intensity > 0;
 
-    // Ambient occlusion enable will force enable depth prepass
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
+    // SAO needs depth before the forward pass.
+    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || renderAmbientOcclusion;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -190,10 +191,11 @@ export class BasicRenderPipeline {
     // Scalable ambient obscurance pass
     // Before opaque pass so materials can sample ambient occlusion in BRDF
     const saoPass = this._saoPass;
-    if (ambientOcclusionEnabled) {
+    if (renderAmbientOcclusion) {
       saoPass.onRender(context, depthOnlyPass.renderTarget!);
     } else {
-      saoPass.release(camera);
+      // A neutral texture keeps the enabled camera's shader variant stable at zero intensity.
+      saoPass.release(camera, ambientOcclusionEnabled ? engine._basicResources.whiteTexture2D : null);
     }
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
