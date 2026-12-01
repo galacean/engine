@@ -1205,7 +1205,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   private _getSyncedActor(changes = MassChanges.Mass | MassChanges.Geometry): IDynamicActor | null {
     const scene = this._registeredScene ?? (this.entity._isActiveInScene ? this.scene : null);
-    scene?.physics._syncColliders(false);
+    scene?.physics._syncColliders();
     if (this._massChanges & changes && this._nativeActor) {
       this._updateMass();
     }

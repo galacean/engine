@@ -792,7 +792,7 @@ export class PhysicsScene {
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsScene._isValidBoxExtents(halfExtents)) {
-      this._syncColliders(false);
+      this._syncColliders();
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
     }
     return PhysicsScene._collectColliders(ids, colliders);
@@ -814,7 +814,7 @@ export class PhysicsScene {
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidPositiveFloat32(radius)) {
-      this._syncColliders(false);
+      this._syncColliders();
       ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
     }
     return PhysicsScene._collectColliders(ids, colliders);
@@ -841,7 +841,7 @@ export class PhysicsScene {
     const halfCylinderHeight = PhysicsScene._capsuleHalfHeight(radius, height);
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (!Number.isNaN(halfCylinderHeight)) {
-      this._syncColliders(false);
+      this._syncColliders();
       ids = PhysicsUtils.isValidPositiveFloat32(halfCylinderHeight)
         ? this._nativePhysicsScene.overlapCapsuleAll(center, radius, halfCylinderHeight, orientation, layerMask)
         : this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
@@ -869,6 +869,12 @@ export class PhysicsScene {
       componentsManager.callScriptOnPhysicsUpdate();
       if (!scene.isActive) return;
       this._syncColliders();
+      const massDirtyBodies = this._massDirtyBodies;
+      while (massDirtyBodies.length) {
+        const body = massDirtyBodies.pop()!;
+        body._massDirtyIndex = -1;
+        body._updateMass();
+      }
       const pendingSleeps = this._pendingSleeps;
       if (pendingSleeps?.length) {
         for (let j = 0, n = pendingSleeps.length; j < n; j++) {
@@ -909,9 +915,9 @@ export class PhysicsScene {
   /**
    * @internal
    * Apply pending component changes to the native scene: Rigidbody poses first, then Collider ownership and poses
-   * relative to them, and optionally the mass properties that depend on the attached Colliders.
+   * relative to them.
    */
-  _syncColliders(syncMass = true): void {
+  _syncColliders(): void {
     const dirtyBodies = this._dirtyBodies;
     while (dirtyBodies.length) {
       const body = dirtyBodies.pop()!;
@@ -923,14 +929,6 @@ export class PhysicsScene {
       const collider = dirtyColliders.pop()!;
       collider._dirtyIndex = -1;
       collider._sync();
-    }
-    if (syncMass) {
-      const massDirtyBodies = this._massDirtyBodies;
-      while (massDirtyBodies.length) {
-        const body = massDirtyBodies.pop()!;
-        body._massDirtyIndex = -1;
-        body._updateMass();
-      }
     }
   }
 
@@ -1160,7 +1158,7 @@ export class PhysicsScene {
   private _syncCastDirection(direction: Vector3): Vector3 | null {
     const out = PhysicsScene._tempDirection;
     if (!Vector3.normalize(direction, out)) return null;
-    this._syncColliders(false);
+    this._syncColliders();
     return out;
   }
 
