@@ -24,14 +24,17 @@ export class Blitter {
 
   /**
    * Blit texture to destination render target using a triangle.
+   * @remarks Sampling a texture attached to the draw framebuffer can cause a feedback loop even across mip levels.
+   * Use an intermediate texture to downsample from one mip to the next within the same texture.
    * @param engine - Engine
    * @param source - Source texture
    * @param destination - Destination render target
-   * @param mipLevel - Mip level to blit
+   * @param mipLevel - Source mip level to sample
    * @param viewport - Viewport
    * @param material - The material to use when blit
    * @param passIndex - Pass index to use of the provided material
    * @param sourceScaleOffset - Source scale and offset
+   * @param destMipLevel - Destination mip level to render into
    */
   static blitTexture(
     engine: Engine,
@@ -41,7 +44,8 @@ export class Blitter {
     viewport: Vector4 = PipelineUtils.defaultViewport,
     material: Material | null = null,
     passIndex = 0,
-    sourceScaleOffset?: Vector4
+    sourceScaleOffset?: Vector4,
+    destMipLevel: number = 0
   ): void {
     const basicResources = engine._basicResources;
     const blitMesh = destination ? basicResources.flipYBlitMesh : basicResources.blitMesh;
@@ -50,10 +54,11 @@ export class Blitter {
     const context = engine._renderContext;
     const camera = context.camera;
 
-    // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
+    // Use the destination's winding for the draw, then restore the flip that matches the camera matrices.
+    const previousFlipProjection = context.flipProjection;
     context.flipProjection = !!destination;
 
-    context.setRenderTarget(destination, viewport, 0);
+    context.setRenderTarget(destination, viewport, destMipLevel);
 
     const rendererShaderData = Blitter._rendererShaderData;
 
@@ -95,6 +100,7 @@ export class Blitter {
     renderState._applyStates(engine, false, pass._renderStateDataMap, blitMaterial.shaderData);
 
     rhi.drawPrimitive(blitMesh._primitive, blitMesh.subMesh, program);
+    context.flipProjection = previousFlipProjection;
     rendererShaderData.setTexture(Blitter._blitTextureProperty, null);
   }
 }

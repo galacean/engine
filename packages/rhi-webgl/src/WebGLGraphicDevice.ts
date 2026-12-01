@@ -316,23 +316,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   scissor(x: number, y: number, width: number, height: number): void {
-    const { _gl: gl, _lastScissor: lastScissor } = this;
-    if (x !== lastScissor.x || y !== lastScissor.y || width !== lastScissor.z || height !== lastScissor.w) {
-      const { _webCanvas: webCanvas } = this;
-      if (x === 0 && y === 0 && width === webCanvas.width && height === webCanvas.height) {
-        if (this._scissorEnable) {
-          gl.disable(gl.SCISSOR_TEST);
-          this._scissorEnable = false;
-        }
-      } else {
-        if (!this._scissorEnable) {
-          gl.enable(gl.SCISSOR_TEST);
-          this._scissorEnable = true;
-        }
-        gl.scissor(x, y, width, height);
-      }
-      lastScissor.set(x, y, width, height);
-    }
+    this._setScissor(x, y, width, height, true);
   }
 
   colorMask(r: boolean, g: boolean, b: boolean, a: boolean): void {
@@ -401,7 +385,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     renderTarget: RenderTarget | null,
     viewport: Vector4,
     isFlipProjection: boolean,
-    mipLevel?: number,
+    mipLevel: number = 0,
     faceIndex?: TextureCubeFace
   ) {
     let bufferWidth: number, bufferHeight: number;
@@ -409,10 +393,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       renderTarget._isContentLost = false;
 
       const platformRenderTarget = renderTarget._platformRenderTarget as GLRenderTarget;
-      platformRenderTarget.activeRenderTarget(mipLevel!, faceIndex);
+      platformRenderTarget.activeRenderTarget(mipLevel, faceIndex);
 
-      bufferWidth = renderTarget.width >> mipLevel!;
-      bufferHeight = renderTarget.height >> mipLevel!;
+      bufferWidth = Math.max(1, renderTarget.width >> mipLevel);
+      bufferHeight = Math.max(1, renderTarget.height >> mipLevel);
     } else {
       const gl = this._gl;
       gl.bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
@@ -424,8 +408,15 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const height = bufferHeight * viewport.w;
     const x = viewport.x * bufferWidth;
     const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
+    // MSAA draws use full-size renderbuffers even when resolving to a smaller mip.
+    const coversDrawBuffer =
+      x === 0 &&
+      y === 0 &&
+      width === bufferWidth &&
+      height === bufferHeight &&
+      (!renderTarget || mipLevel === 0 || renderTarget.antiAliasing <= 1);
     this.viewport(x, y, width, height);
-    this.scissor(x, y, width, height);
+    this._setScissor(x, y, width, height, !coversDrawBuffer);
   }
 
   blitInternalRTByBlitFrameBuffer(
@@ -605,6 +596,22 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const webCanvas = this._webCanvas;
     webCanvas.removeEventListener("webglcontextlost", this._onWebGLContextLost, false);
     webCanvas.removeEventListener("webglcontextrestored", this._onWebGLContextRestored, false);
+  }
+
+  private _setScissor(x: number, y: number, width: number, height: number, enabled: boolean): void {
+    const { _gl: gl, _lastScissor: lastScissor } = this;
+    if (enabled !== this._scissorEnable) {
+      if (enabled) {
+        gl.enable(gl.SCISSOR_TEST);
+      } else {
+        gl.disable(gl.SCISSOR_TEST);
+      }
+      this._scissorEnable = enabled;
+    }
+    if (x !== lastScissor.x || y !== lastScissor.y || width !== lastScissor.z || height !== lastScissor.w) {
+      gl.scissor(x, y, width, height);
+      lastScissor.set(x, y, width, height);
+    }
   }
 
   private _onContextCreationError(event: WebGLContextEvent) {
