@@ -1,0 +1,61 @@
+tests/src/core/resource/ResourceManager.test.ts
+  s_bbe07d5af2ffcf::t_7dff001026e3ac 80,99-100,137-138,140-141,148-149,382-386,388-389,400-417,420,422,424,426,428-432
+  s_66eb09622d44ec::t_e8b338c000dc5d 81-84,88-98
+  s_66eb09622d44ec::t_880b933cc0271e 85-87
+  s_bbe07d5af2ffcf::t_abfb40c7abfc84 134-136
+  s_bbe07d5af2ffcf::t_0f7846866a439c 139
+  s_bbe07d5af2ffcf::t_028019e4105200 145-147
+  s_bbe07d5af2ffcf::t_5dd2c63257148d 150-152
+tests/src/core/AssetPromise.test.ts
+  s_66eb09622d44ec::t_e8b338c000dc5d 31-51
+tests/src/core/SceneManagerLoadScene.test.ts
+  s_bbe07d5af2ffcf::t_7dff001026e3ac 2
+  s_66eb09622d44ec::t_880b933cc0271e 363-367
+  s_66eb09622d44ec::t_ede45a81a2179b 186-187,191,193-194,198-199,314-338,340-345,352-362,368,370-374
+  s_66eb09622d44ec::t_8d48bda228d741 339,346-351,369
+  s_66eb09622d44ec::t_a558d0f1f51343 375
+packages/core/src/asset/AssetPromise.ts
+  s_66eb09622d44ec::t_75313a7d647c57 103
+  s_66eb09622d44ec::t_8c1276ee56baae 117,122,231-235,239,243
+  s_66eb09622d44ec::t_e0d409e54b283b 240-242
+  s_66eb09622d44ec::t_a7e2d4de9ad542 244-245
+packages/core/src/asset/ResourceManager.ts
+  s_bbe07d5af2ffcf::t_362a413e8d2557 376,388,390,397,431,444,446,450,453
+  s_66eb09622d44ec::t_379e0c067a757d 381,389,391,398
+  s_bbe07d5af2ffcf::t_0981467d4b29fa 410-412,414,422,445,451-452
+  s_66eb09622d44ec::t_c67d50476f35c0 382
+  s_bbe07d5af2ffcf::t_ad8a2ccb3b0819 409
+  s_bbe07d5af2ffcf::t_1a5e82e8cd75c1 432
+  s_bbe07d5af2ffcf::t_11594c605a3208 447-449
+packages/loader/src/resource-deserialize/resources/parser/ParserContext.ts
+  s_bbe07d5af2ffcf::t_0981467d4b29fa 42,44-46
+packages/loader/src/SceneLoader.ts
+  s_66eb09622d44ec::t_1332c0fc094c89 169,173-174,177-179
+packages/loader/src/ProjectLoader.ts
+  s_bbe07d5af2ffcf::t_0981467d4b29fa 15,40,44-45
+  s_66eb09622d44ec::t_e86c8dfddb3b4a 16,18,26,28-29,31-39,41-42,46-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bc67ce70bda6a1bf46b2ed13c314e4922947f731",
+  "prompts": {},
+  "sessions": {
+    "s_66eb09622d44ec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231dd-44ae-7040-a494-280524399259",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_bbe07d5af2ffcf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23206-ad65-7ce0-a6d8-cdb308288be7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
