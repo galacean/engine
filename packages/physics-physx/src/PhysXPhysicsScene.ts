@@ -510,6 +510,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const second = heap[i + 2];
       if (type < SceneEventType.TriggerBegin) {
         let state = PhysicsEventState.Stay;
+        // Reconcile replaced PxShapes: a rediscovered ContactBegin stays Stay,
+        // and a native ContactEnd drops the pending entry to avoid a duplicate synthetic Exit.
         if (type === SceneEventType.ContactEnd) {
           this._removeActiveContact(first, second);
           this._consumePendingReplacedContact(first, second);
@@ -664,6 +666,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._contactSetPool.push(neighbors);
   }
 
+  // Mark a pre-replacement contact pair as reconciled in this step; returns true if it was still pending.
   private _consumePendingReplacedContact(a: number, b: number): boolean {
     const pending = this._pendingReplacedContacts;
     if (pending.size === 0) return false;
@@ -672,6 +675,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     return this._deleteContactNeighbor(pending, small, big);
   }
 
+  // Emit synthetic Exit for replaced-shape pairs PhysX did not report as re-contacted or ended this step.
   private _flushReplacedContactExits(): void {
     const pending = this._pendingReplacedContacts;
     if (pending.size === 0) return;
