@@ -19,6 +19,10 @@ export class PostProcessUberPass extends PostProcessPass {
   private _mipRT: RenderTarget[] = [];
 
   private _lensFlareMaterial: Material;
+  private _lensFlareHalfTarget: RenderTarget | null = null;
+  private _lensFlareQuarterTarget: RenderTarget | null = null;
+  private _lensFlareWorkingTarget: RenderTarget | null = null;
+  private _lensFlareStreakTarget: RenderTarget | null = null;
 
   constructor(engine: Engine) {
     super(engine);
@@ -91,21 +95,17 @@ export class PostProcessUberPass extends PostProcessPass {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
 
-    let flareTarget: RenderTarget | null = null;
     if (flareBlend?.isValid()) {
-      flareTarget = this._setupLensFlare(flareBlend, srcTexture);
+      this._setupLensFlare(flareBlend, srcTexture);
       uberShaderData.enableMacro(LensFlareEffect._enableMacro);
+    } else {
+      this._releaseLensFlareRenderTargets();
     }
 
     const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
     Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
     // Clear transient user texture so _uberMaterial (isGCIgnored) never pins dirtTexture across gc()
     uberShaderData.setTexture(BloomEffect._dirtTextureProp, null);
-    if (flareTarget) {
-      uberShaderData.disableMacro(LensFlareEffect._enableMacro);
-      uberShaderData.setTexture(LensFlareEffect._textureProp, null);
-      this.engine._renderTargetPool.freeRenderTarget(flareTarget);
-    }
   }
 
   /**
@@ -115,6 +115,7 @@ export class PostProcessUberPass extends PostProcessPass {
   override _onDestroy() {
     super._onDestroy();
     this._releaseBloomRenderTargets(0);
+    this._releaseLensFlareRenderTargets();
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
     this._lensFlareMaterial.destroy();
@@ -269,7 +270,7 @@ export class PostProcessUberPass extends PostProcessPass {
     mipRT.length = fromIndex;
   }
 
-  private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): RenderTarget {
+  private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): void {
     const engine = this.engine;
     const flareMaterial = this._lensFlareMaterial;
     const flareShaderData = flareMaterial.shaderData;
@@ -305,17 +306,26 @@ export class PostProcessUberPass extends PostProcessPass {
         : sourceFormat;
     const halfWidth = Math.ceil(srcTexture.width / 2);
     const halfHeight = Math.ceil(srcTexture.height / 2);
-    const halfHighlights = this._allocateLensFlareRenderTarget(halfWidth, halfHeight, format, isSRGB);
+    const halfHighlights = this._recreateLensFlareRenderTarget(
+      this._lensFlareHalfTarget,
+      halfWidth,
+      halfHeight,
+      format,
+      isSRGB
+    );
+    this._lensFlareHalfTarget = halfHighlights;
     Blitter.blitTexture(engine, srcTexture, halfHighlights, 0, undefined, flareMaterial, 0);
 
     let highlights = halfHighlights;
     if (flareBlend.resolution.value !== LensFlareResolution.Half) {
-      highlights = this._allocateLensFlareRenderTarget(
+      highlights = this._recreateLensFlareRenderTarget(
+        this._lensFlareQuarterTarget,
         Math.ceil(halfWidth / 2),
         Math.ceil(halfHeight / 2),
         format,
         isSRGB
       );
+      this._lensFlareQuarterTarget = highlights;
       const halfTexture = halfHighlights.getColorTexture(0) as Texture2D;
       if (halfWidth % 2 === 0 && halfHeight % 2 === 0) {
         Blitter.blitTexture(engine, halfTexture, highlights);
@@ -323,19 +333,28 @@ export class PostProcessUberPass extends PostProcessPass {
         // Keep the four-tap footprint when 2x2 blocks do not align at odd sizes.
         Blitter.blitTexture(engine, halfTexture, highlights, 0, undefined, flareMaterial, 3);
       }
-      pool.freeRenderTarget(halfHighlights);
+    } else if (this._lensFlareQuarterTarget) {
+      pool.freeRenderTarget(this._lensFlareQuarterTarget);
+      this._lensFlareQuarterTarget = null;
     }
 
     const { width, height } = highlights;
     const highlightTexture = highlights.getColorTexture(0) as Texture2D;
-    const working = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
+    const working = this._recreateLensFlareRenderTarget(this._lensFlareWorkingTarget, width, height, format, isSRGB);
+    this._lensFlareWorkingTarget = working;
     let combinedFlareTarget = working;
-    let streakTarget: RenderTarget | null = null;
     if (streaks > 0) {
       let remainingRadiusInPixels = Math.min(flareBlend.streakLength.value / aspect, 1) * width;
       // The five taps are two three-tap box filters. Tripling the stride preserves the tent profile.
       let strideInPixels = 1;
-      streakTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
+      const streakTarget = this._recreateLensFlareRenderTarget(
+        this._lensFlareStreakTarget,
+        width,
+        height,
+        format,
+        isSRGB
+      );
+      this._lensFlareStreakTarget = streakTarget;
       let input = highlightTexture;
       let output = streakTarget;
       do {
@@ -349,30 +368,51 @@ export class PostProcessUberPass extends PostProcessPass {
       } while (remainingRadiusInPixels > 0);
       flareShaderData.setTexture(LensFlareEffect._streakTextureProp, input);
       combinedFlareTarget = output;
+    } else if (this._lensFlareStreakTarget) {
+      flareShaderData.setTexture(LensFlareEffect._streakTextureProp, null);
+      pool.freeRenderTarget(this._lensFlareStreakTarget);
+      this._lensFlareStreakTarget = null;
     }
     Blitter.blitTexture(engine, highlightTexture, combinedFlareTarget, 0, undefined, flareMaterial, 2);
-    flareShaderData.setTexture(LensFlareEffect._streakTextureProp, null);
     const combinedFlareTexture = combinedFlareTarget.getColorTexture(0) as Texture2D;
     Blitter.blitTexture(engine, combinedFlareTexture, highlights, 0, undefined, flareMaterial, 3);
-
-    pool.freeRenderTarget(working);
-    if (streakTarget) {
-      pool.freeRenderTarget(streakTarget);
-    }
 
     const uberShaderData = this._uberMaterial.shaderData;
     uberShaderData.setFloat(LensFlareEffect._intensityProp, flareBlend.intensity.value * total);
     uberShaderData.setTexture(LensFlareEffect._textureProp, highlightTexture);
-    return highlights;
   }
 
-  private _allocateLensFlareRenderTarget(
+  private _releaseLensFlareRenderTargets(): void {
+    if (!this._lensFlareHalfTarget) {
+      return;
+    }
+
+    const uberShaderData = this._uberMaterial.shaderData;
+    uberShaderData.disableMacro(LensFlareEffect._enableMacro);
+    uberShaderData.setTexture(LensFlareEffect._textureProp, null);
+    this._lensFlareMaterial.shaderData.setTexture(LensFlareEffect._streakTextureProp, null);
+
+    const pool = this.engine._renderTargetPool;
+    pool.freeRenderTarget(this._lensFlareHalfTarget);
+    pool.freeRenderTarget(this._lensFlareQuarterTarget);
+    pool.freeRenderTarget(this._lensFlareWorkingTarget);
+    pool.freeRenderTarget(this._lensFlareStreakTarget);
+    this._lensFlareHalfTarget = null;
+    this._lensFlareQuarterTarget = null;
+    this._lensFlareWorkingTarget = null;
+    this._lensFlareStreakTarget = null;
+  }
+
+  private _recreateLensFlareRenderTarget(
+    current: RenderTarget | null,
     width: number,
     height: number,
     format: TextureFormat,
     isSRGB: boolean
   ): RenderTarget {
-    return this.engine._renderTargetPool.allocateRenderTarget(
+    return PipelineUtils.recreateRenderTargetIfNeeded(
+      this.engine,
+      current,
       width,
       height,
       format,
