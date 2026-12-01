@@ -60,6 +60,18 @@
     "owner": "farming"
   },
   {
+    "entry": "demos/forest-benchmark/index.html",
+    "title": "Procedural forest benchmark",
+    "mode": "static",
+    "owner": "vegetation"
+  },
+  {
+    "entry": "demos/tree-billboard/index.html",
+    "title": "Single-tree billboard benchmark",
+    "mode": "static",
+    "owner": "vegetation"
+  },
+  {
     "entry": "demos/free-control-pitch-repro/index.html",
     "title": "FreeControl 山谷 Pitch 最小复现",
     "mode": "static",

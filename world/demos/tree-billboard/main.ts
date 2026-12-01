@@ -1,0 +1,386 @@
+import {
+  Camera,
+  DirectLight,
+  MeshRenderer,
+  PBRMaterial,
+  PrimitiveMesh,
+  RenderTarget,
+  ShadowCascadesMode,
+  ShadowResolution,
+  ShadowType,
+  Texture2D,
+  TextureFormat,
+  Vector3,
+  WebGLEngine
+} from "@galacean/engine";
+import { ShaderCompiler } from "@galacean/engine-shader-compiler";
+import { initializeAssetAssemblySurfaceMaterialState } from "@galacean/engine-world-planning/integrations/vegetation/TreeAssemblyGrasslandsLighting";
+import "@galacean/engine-world-planning/runtime/script-registry";
+import { benchmark, makeTimer, percentile, type Mode, type Pose } from "./Benchmark";
+import { billboardTextureMemory, createBillboard, viewIndex } from "./Billboard";
+import { createOctahedral, type CaptureDisplay } from "./Octahedral";
+import { OCTAHEDRAL_VIEWS } from "./OctahedralViews";
+import { loadTree, species } from "./Tree";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("tree");
+const form = $<HTMLFieldSetElement>("controls");
+const modeInput = $<HTMLSelectElement>("mode");
+const tileInput = $<HTMLSelectElement>("tile");
+const shadows = $<HTMLInputElement>("shadows");
+const status = $("status");
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+async function start() {
+  const params = new URLSearchParams(location.search);
+  if (["128", "256", "512"].includes(params.get("tile") ?? "")) tileInput.value = params.get("tile")!;
+  const engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
+  engine.canvas.setAutoResolution(1 / devicePixelRatio);
+  const gl = canvas.getContext("webgl2");
+  if (!gl) throw new Error("This benchmark requires WebGL 2.");
+  const time = makeTimer(gl);
+  const scene = engine.sceneManager.activeScene!;
+  const owner = scene.createRootEntity("Single-tree billboard lab");
+  const camera = owner.createChild("Camera").addComponent(Camera);
+  camera.fieldOfView = 52;
+  camera.farClipPlane = 500;
+  scene.shadowDistance = camera.farClipPlane;
+  scene.shadowCascades = ShadowCascadesMode.FourCascades;
+  scene.shadowResolution = ShadowResolution.High;
+  scene.background.solidColor.set(0.71, 0.84, 0.9, 1);
+  scene.ambientLight.diffuseSolidColor.set(0.73, 0.81, 0.85, 1);
+  scene.ambientLight.diffuseIntensity = 0.65;
+  initializeAssetAssemblySurfaceMaterialState(scene);
+  const sun = owner.createChild("Sun");
+  sun.transform.setRotation(-49, -30, 0);
+  const light = sun.addComponent(DirectLight);
+  light.shadowType = ShadowType.SoftLow;
+  light.shadowStrength = 0.75;
+  scene.sun = light;
+  const ground = owner.createChild("Ground").addComponent(MeshRenderer);
+  ground.mesh = PrimitiveMesh.createPlane(engine, 2 * camera.farClipPlane, 2 * camera.farClipPlane);
+  const earth = new PBRMaterial(engine);
+  earth.baseColor.set(0.36, 0.42, 0.29, 1);
+  earth.roughness = 1;
+  ground.setMaterial(earth);
+  ground.castShadows = false;
+  ground.receiveShadows = true;
+  function setPreviewEnvironment(visible: boolean) {
+    ground.enabled = visible;
+    const cast = visible && shadows.checked;
+    scene.castShadows = cast;
+  }
+  const startLoad = performance.now();
+  const tree = await loadTree(owner, camera);
+  const sourceLoadMs = performance.now() - startLoad;
+  const target = new Vector3(0, tree.height / 2, 0);
+  const cards = createBillboard(engine, owner, camera, tree.size, target.y, light.reverseDirection);
+  const floatCapture = !!gl.getExtension("EXT_color_buffer_float");
+  const octahedral = createOctahedral(engine, owner, camera, tree.size, target.y, light.reverseDirection, floatCapture);
+  const displayInput = $<HTMLSelectElement>("display");
+  const blending = $<HTMLInputElement>("blending");
+  const depthCorrection = $<HTMLInputElement>("depth-correction");
+  let capturing = false;
+  let current: Mode = "empty";
+  function select(mode: Mode) {
+    current = mode;
+    tree.select(mode === "auto" || mode === "detail" || mode === "low" ? mode : undefined);
+    cards.show(mode === "billboard");
+    octahedral.show(mode === "octahedral");
+  }
+  function pose({ angle, distance, elevation }: Pose) {
+    const az = (angle * Math.PI) / 180,
+      el = (elevation * Math.PI) / 180;
+    const radius = distance * Math.cos(el);
+    camera.entity.transform.setPosition(
+      Math.sin(az) * radius,
+      target.y + distance * Math.sin(el),
+      Math.cos(az) * radius
+    );
+    camera.entity.transform.lookAt(target);
+    octahedral.update();
+  }
+  function draw() {
+    tree.update();
+    if (!capturing && displayInput.value !== "appearance" && ["auto", "detail", "low"].includes(current)) {
+      octahedral.drawMeshDiagnostic(() => engine.update());
+    } else {
+      engine.update();
+    }
+  }
+  function bake(tile: number, viewCpuMs?: number[]) {
+    const previous = current;
+    const hadGround = ground.enabled;
+    capturing = true;
+    try {
+      setPreviewEnvironment(false);
+      select("detail");
+      cards.bake(
+        tile,
+        viewCpuMs
+          ? () => {
+              const start = performance.now();
+              draw();
+              viewCpuMs.push(performance.now() - start);
+            }
+          : draw
+      );
+      octahedral.bake(tile, () => {
+        const start = performance.now();
+        draw();
+        viewCpuMs?.push(performance.now() - start);
+      });
+    } finally {
+      capturing = false;
+      setPreviewEnvironment(hadGround);
+      select(previous);
+    }
+  }
+  function show(mode: Mode, angle: number, distance: number, elevation = 0) {
+    select(mode);
+    pose({ angle, distance, elevation });
+    draw();
+    return tree.level();
+  }
+  function refresh() {
+    const mode = modeInput.value as Mode;
+    blending.disabled = depthCorrection.disabled = mode !== "octahedral";
+    cards.setDisplay({ appearance: 0, normals: 1, depth: 2 }[displayInput.value as CaptureDisplay]);
+    octahedral.setOptions(displayInput.value as CaptureDisplay, blending.checked, depthCorrection.checked);
+    setPreviewEnvironment(displayInput.value === "appearance");
+    const angle = Number($<HTMLInputElement>("angle").value);
+    const distance = Number($<HTMLInputElement>("distance").value);
+    const elevationInput = $<HTMLInputElement>("elevation");
+    // Keep even the lowest user-selectable viewpoint above the shadow receiver.
+    elevationInput.min = String(Math.max(-15, Math.ceil((Math.asin((0.25 - target.y) / distance) * 180) / Math.PI)));
+    const elevation = Number(elevationInput.value);
+    const level = show(mode, angle, distance, elevation);
+    $("heading").textContent = angle + "°";
+    $("metres").textContent = distance + " m";
+    $("tilt").textContent = elevation + "°";
+    $("view-info").textContent =
+      mode === "octahedral"
+        ? octahedral
+            .views()
+            .filter((v) => v[2] > 0.001)
+            .map(([x, y, weight]) => `(${x}, ${y}) ${Math.round(weight * 100)}%`)
+            .join(" · ")
+        : mode === "billboard"
+          ? `Capture ${viewIndex(angle) * 45}° · one quad`
+          : level === null
+            ? "Mesh culled"
+            : `Mesh LOD ${level}`;
+  }
+  // Initialize scene light data without drawing the tree or compiling its capture shader.
+  setPreviewEnvironment(false);
+  engine.update();
+  const sourceFirstDraw = params.get("source") === "drawn" ? await time(() => show("detail", 0, 35)) : null;
+  status.textContent = `Capturing ${OCTAHEDRAL_VIEWS} hemisphere views and eight comparison views…`;
+  const initialTile = Number(tileInput.value);
+  const viewCpuMs: number[] = [];
+  const firstBake = { tile: initialTile, ...(await time(() => bake(initialTile, viewCpuMs))), viewCpuMs };
+  const debug = gl.getExtension("WEBGL_debug_renderer_info");
+  const metadata = {
+    species,
+    treeHeight: tree.height,
+    treeSize: tree.size,
+    thresholds: tree.thresholds,
+    sourceLoadMs,
+    sourceFirstDraw,
+    firstBake,
+    octahedralViews: OCTAHEDRAL_VIEWS,
+    projection: "hemioctahedral",
+    normalDepthFormat: floatCapture ? "RGBA16F" : "RGBA8",
+    get atlasMemory() {
+      return atlasMemory();
+    },
+    renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    userAgent: navigator.userAgent,
+    get shadows() {
+      return shadows.checked;
+    },
+    wind: false,
+    fieldOfView: camera.fieldOfView
+  };
+  let busy = false;
+  const contactSheet = $<HTMLDetailsElement>("captures");
+  const atlasKind = $<HTMLSelectElement>("atlas-kind");
+  function previewAtlas() {
+    if (contactSheet.open && !busy) {
+      const atlas = $<HTMLCanvasElement>("atlas");
+      if (atlasKind.value === "billboard") cards.previewAtlas(atlas);
+      else octahedral.previewAtlas(atlas, atlasKind.value as CaptureDisplay);
+    }
+  }
+  contactSheet.ontoggle = previewAtlas;
+  atlasKind.onchange = previewAtlas;
+  let previousResult: Awaited<ReturnType<typeof run>> | undefined;
+  async function run() {
+    const displayTile = Number(tileInput.value);
+    const previousDisplay = displayInput.value;
+    displayInput.value = "appearance";
+    cards.setDisplay(0);
+    octahedral.setOptions("appearance", blending.checked, depthCorrection.checked);
+    const color = new Texture2D(engine, canvas.width, canvas.height, TextureFormat.R8G8B8A8_UNorm, false, true);
+    const direct = new RenderTarget(engine, canvas.width, canvas.height, color, TextureFormat.Depth16);
+    direct.autoGenerateMipmaps = false;
+    try {
+      setPreviewEnvironment(false);
+      const result = await benchmark(
+        {
+          gl: gl!,
+          draw,
+          select,
+          pose,
+          bake,
+          level: tree.level,
+          target(target) {
+            camera.renderTarget = target === "treePass" ? direct : null;
+            setPreviewEnvironment(target === "screen");
+          }
+        },
+        (s) => {
+          status.textContent = s;
+        },
+        displayTile,
+        Number(params.get("order")) === 1 ? 1 : Number(params.get("order")) === 2 ? 2 : 0
+      );
+      return {
+        ...metadata,
+        blendViews: blending.checked,
+        depthCorrection: depthCorrection.checked,
+        width: canvas.width,
+        height: canvas.height,
+        passes: {
+          screen: { ground: true, shadowCascades: shadows.checked ? scene.shadowCascades : 0 },
+          treePass: { ground: false, shadowCascades: 0 },
+          capture: { ground: false, shadowCascades: 0 }
+        },
+        ...result
+      };
+    } finally {
+      camera.renderTarget = null;
+      direct.destroy();
+      color.destroy();
+      displayInput.value = previousDisplay;
+      refresh();
+    }
+  }
+  async function lock(work: () => Promise<void>) {
+    if (busy) return;
+    form.disabled = busy = true;
+    try {
+      await work();
+    } catch (e) {
+      status.textContent = errorText(e);
+      console.error(e);
+    } finally {
+      form.disabled = busy = false;
+      previewAtlas();
+      refresh();
+    }
+  }
+  function displayBake(tile: number, timing: Awaited<ReturnType<typeof time>>) {
+    const gpu = timing.gpuMs === null ? "GPU timer unavailable" : timing.gpuMs.toFixed(1) + " ms GPU";
+    status.textContent = `${OCTAHEDRAL_VIEWS} hemisphere + 8 comparison views at ${tile} px · ${timing.cpuMs.toFixed(1)} ms CPU · ${gpu}`;
+    const memory = atlasMemory();
+    const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
+    $("texture-memory").textContent =
+      `Impostor textures: ${mib(memory.totalBytes)} MiB including mipmaps ` +
+      `(${mib(memory.colorBytes)} color + ${mib(memory.normalDepthBytes)} normals/depth + ${mib(memory.leafBytes)} leaf weight). ` +
+      `${memory.width} × ${memory.height} per atlas · ${memory.colorFormat} + ${memory.normalDepthFormat} + ${memory.leafFormat}. ` +
+      `Lit eight-view billboard adds ${mib(memory.comparisonBytes)} MiB (colour + normals/shading + leaf weight). ` +
+      `Atlas total in this preview: ${mib(memory.previewTotalBytes)} MiB.`;
+  }
+  function atlasMemory() {
+    const memory = octahedral.textureMemory();
+    const { tile } = memory;
+    const comparisonBytes = billboardTextureMemory(tile).totalBytes;
+    return { ...memory, comparisonBytes, previewTotalBytes: memory.totalBytes + comparisonBytes };
+  }
+  const rebake = () =>
+    lock(async () => {
+      const tile = Number(tileInput.value);
+      displayBake(tile, await time(() => bake(tile)));
+    });
+  $("rebake").onclick = rebake;
+  tileInput.onchange = rebake;
+  for (const id of ["angle", "distance", "elevation", "mode", "shadows", "display", "blending", "depth-correction"])
+    $(id).oninput = refresh;
+  const timingPass = $<HTMLSelectElement>("timing-pass");
+  function showOrbitTimings() {
+    if (!previousResult) return;
+    const body = $<HTMLTableSectionElement>("orbits");
+    body.replaceChildren();
+    for (const distance of [35, 60, 120, 350]) {
+      const row = body.insertRow();
+      row.insertCell().textContent = distance + " m";
+      for (const mode of ["auto", "billboard", "octahedral"]) {
+        const samples = previousResult.batches.filter(
+          (b) => b.target === timingPass.value && b.distance === distance && b.mode === mode && b.gpuMs !== null
+        );
+        const ms = percentile(samples.map((b) => b.gpuMs! / b.framesPerBatch));
+        row.insertCell().textContent = ms?.toFixed(3) ?? "—";
+      }
+    }
+  }
+  timingPass.onchange = showOrbitTimings;
+  $("run").onclick = () =>
+    lock(async () => {
+      const result = (previousResult = await run());
+      const bakeBody = $<HTMLTableSectionElement>("bakes");
+      bakeBody.replaceChildren();
+      for (const tile of [128, 256, 512]) {
+        const row = bakeBody.insertRow();
+        const samples = result.captures.filter((c) => c.tile === tile);
+        row.insertCell().textContent = tile + " px";
+        row.insertCell().textContent = percentile(samples.map((c) => c.cpuMs))!.toFixed(2);
+        row.insertCell().textContent =
+          percentile(samples.flatMap((c) => (c.gpuMs === null ? [] : [c.gpuMs])))?.toFixed(2) ?? "—";
+        row.insertCell().textContent = (
+          (octahedral.memoryBytes(tile) + billboardTextureMemory(tile).totalBytes) /
+          (1024 * 1024)
+        ).toFixed(2);
+      }
+      timingPass.options[0].text = result.shadows ? "Preview · shadows on" : "Preview · shadows off";
+      showOrbitTimings();
+      $("results").hidden = false;
+      status.textContent = "Benchmark complete.";
+    });
+  $("export").onclick = () => {
+    if (!previousResult) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(previousResult, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "single-tree-billboard.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  // The capture harness uses the same mode switches and camera passes as the interactive page.
+  Object.assign(window, {
+    treeBillboardLab: {
+      metadata,
+      show,
+      run,
+      bake,
+      refresh,
+      views: octahedral.views,
+      snapshot(mode: Mode, angle: number, distance: number, elevation = 0) {
+        show(mode, angle, distance, elevation);
+        return canvas.toDataURL("image/png");
+      }
+    }
+  });
+  form.disabled = false;
+  displayBake(initialTile, firstBake);
+  refresh();
+  canvas.dataset.state = "ready";
+  new ResizeObserver(() => {
+    if (!busy) refresh();
+  }).observe(canvas);
+}
+start().catch((e) => {
+  status.textContent = errorText(e);
+  canvas.dataset.state = "error";
+  console.error(e);
+});

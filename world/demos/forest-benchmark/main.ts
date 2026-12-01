@@ -1,0 +1,344 @@
+import {
+  Camera,
+  DirectLight,
+  MeshRenderer,
+  PBRMaterial,
+  PrimitiveMesh,
+  Script,
+  ShadowCascadesMode,
+  ShadowResolution,
+  ShadowType,
+  Vector3,
+  WebGLEngine
+} from "@galacean/engine";
+import { ShaderCompiler } from "@galacean/engine-shader-compiler";
+import { TerrainWindRuntime } from "@galacean/engine-terrain/terrain/project/TerrainWindRuntime";
+
+import { TERRAIN_DEFAULT_SHADOW_CASCADE_TUNING } from "@galacean/engine-world-planning/integrations/terrain/lighting/TerrainLightingRuntime";
+import { initializeAssetAssemblySurfaceMaterialState } from "@galacean/engine-world-planning/integrations/vegetation/TreeAssemblyGrasslandsLighting";
+import "@galacean/engine-world-planning/runtime/script-registry";
+import { ATLAS_TILE, OCTAHEDRAL_TILE, createForest, modeLabels, type ForestMode } from "./Forest";
+import { OCTAHEDRAL_VIEWS } from "../tree-billboard/OctahedralViews";
+import { parseForestSeed, FOREST_SIZE } from "./ForestLayout";
+import { measureForestOrbits } from "./OrbitBenchmark";
+
+const mode = document.querySelector<HTMLSelectElement>("#mode")!;
+const meshLod = document.querySelector<HTMLSelectElement>("#mesh-lod")!;
+const selectedMode = (): ForestMode => (mode.value === "mesh" ? meshLod.value : mode.value) as ForestMode;
+const heading = document.querySelector<HTMLInputElement>("#heading")!;
+const sunHeading = document.querySelector<HTMLInputElement>("#sun-heading")!;
+const canvas = document.querySelector<HTMLCanvasElement>("#forest")!;
+const form = document.querySelector<HTMLFieldSetElement>("#controls")!;
+const count = document.querySelector<HTMLSelectElement>("#count")!;
+const cascades = document.querySelector<HTMLSelectElement>("#cascades")!;
+const windControl = document.querySelector<HTMLInputElement>("#wind")!;
+const distance = document.querySelector<HTMLInputElement>("#distance")!;
+const status = document.querySelector<HTMLElement>("#status")!;
+const results = document.querySelector<HTMLElement>("#results")!;
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+class ForestUpdate extends Script {
+  updateForest!: () => void;
+  override onLateUpdate() {
+    this.updateForest();
+  }
+}
+
+async function start() {
+  const params = new URLSearchParams(location.search);
+  const seedInput = document.querySelector<HTMLInputElement>("#seed")!;
+  const seedForm = document.querySelector<HTMLFormElement>("#seed-form")!;
+  seedForm.onsubmit = (event) => {
+    event.preventDefault();
+    try {
+      const next = parseForestSeed(seedInput.value);
+      const url = new URL(location.href);
+      url.searchParams.set("seed", String(next));
+      url.searchParams.set("cascades", cascades.value);
+      url.searchParams.set("trees", count.value);
+      url.searchParams.set("mode", selectedMode());
+      location.assign(url.href);
+    } catch (error) {
+      status.textContent = message(error);
+    }
+  };
+  const seed = parseForestSeed(params.get("seed"));
+  seedInput.value = String(seed);
+  for (const [input, key] of [
+    [count, "trees"],
+    [cascades, "cascades"]
+  ] as const) {
+    if (Array.from(input.options).some((option) => option.value === params.get(key))) input.value = params.get(key)!;
+  }
+  const initialMode = params.get("mode");
+  if (["auto", "detail", "low"].includes(initialMode ?? "")) {
+    mode.value = "mesh";
+    meshLod.value = initialMode!;
+  } else if (initialMode && Array.from(mode.options).some((option) => option.value === initialMode)) {
+    mode.value = initialMode;
+  }
+  const engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
+  engine.canvas.setAutoResolution(1 / window.devicePixelRatio);
+  const gl = canvas.getContext("webgl2");
+  if (!gl) throw new Error("The forest benchmark needs WebGL 2.");
+  const scene = engine.sceneManager.activeScene!;
+  const root = scene.createRootEntity("Forest lab");
+  const camera = root.createChild("Camera").addComponent(Camera);
+  camera.fieldOfView = 52;
+  camera.farClipPlane = 500;
+  scene.background.solidColor.set(0.71, 0.84, 0.9, 1);
+  scene.ambientLight.diffuseSolidColor.set(0.73, 0.81, 0.85, 1);
+  scene.ambientLight.diffuseIntensity = 0.65;
+  initializeAssetAssemblySurfaceMaterialState(scene);
+  const sunEntity = root.createChild("Sun");
+  sunEntity.transform.setRotation(-49, -30, 0);
+  const sun = sunEntity.addComponent(DirectLight);
+  sun.shadowType = ShadowType.SoftLow;
+  sun.shadowStrength = 1;
+  scene.sun = sun;
+  scene.shadowDistance = 450;
+  scene.shadowTwoCascadeSplits = 1 / (1 + TERRAIN_DEFAULT_SHADOW_CASCADE_TUNING.distribution);
+  scene.shadowResolution = ShadowResolution.Medium;
+  scene.shadowFadeBorder = 0.2;
+  const ground = root.createChild("Clearing").addComponent(MeshRenderer);
+  ground.mesh = PrimitiveMesh.createPlane(engine, 1200, 1200);
+  const earth = new PBRMaterial(engine);
+  earth.baseColor.set(0.26, 0.36, 0.2, 1);
+  earth.roughness = 1;
+  ground.setMaterial(earth);
+  ground.castShadows = false;
+  ground.receiveShadows = true;
+  const wind = root.createChild("Wind").addComponent(TerrainWindRuntime);
+  wind.entity.transform.setRotation(0, 52, 0);
+  wind.initialize({ speedMps: 5, seed });
+  const windBridge = wind.attachSceneBridge({ x: 0, y: 1, z: 0 });
+  // The clearing has uniform exposure. Use the production wind field and tree response passes.
+  wind.setGpuExposureProvider({
+    getRevision: () => 0,
+    render: () => windBridge.localFieldExposureTexture,
+    getPreviousTexture: () => windBridge.previousLocalFieldExposureTexture
+  });
+  wind.setGpuRenderCamera(camera);
+  ground.enabled = false;
+  scene.castShadows = false;
+  wind.setRenderingActive(false);
+  engine.update();
+  const forest = await createForest(root, camera, seed, !!gl.getExtension("EXT_color_buffer_float"), gl);
+  ground.enabled = true;
+  root.addComponent(ForestUpdate).updateForest = () => forest.update();
+  const target = new Vector3(forest.layout.center.x, 7, forest.layout.center.z);
+  function pose(radius: number, degrees: number) {
+    const azimuth = (degrees * Math.PI) / 180;
+    camera.entity.transform.setPosition(
+      target.x + radius * Math.sin(azimuth),
+      5,
+      target.z + radius * Math.cos(azimuth)
+    );
+    camera.entity.transform.lookAt(target);
+  }
+  function setShadows() {
+    scene.castShadows = cascades.value !== "0";
+    scene.shadowCascades = (Number(cascades.value) || 1) as ShadowCascadesMode;
+  }
+  function preview() {
+    setShadows();
+    sunEntity.transform.setRotation(-49, Number(sunHeading.value), 0);
+    document.querySelector("#sun-degrees")!.textContent = sunHeading.value + "°";
+    wind.setRenderingActive(windControl.checked);
+    const current = selectedMode();
+    forest.select(current, Number(count.value));
+    document.querySelector<HTMLElement>("#mesh-lod-control")!.hidden = mode.value !== "mesh";
+    const descriptions = {
+      billboard: `One camera-facing card. Eight ${ATLAS_TILE} px horizontal views per species, with live lighting, canopy shading and scene shadows.`,
+      octahedral: `One card blending three of ${OCTAHEDRAL_VIEWS} hemisphere views at ${OCTAHEDRAL_TILE} px. Live lighting, canopy shading and scene shadows; no rebake when the sun moves.`,
+      mesh: "Existing production meshes and LOD thresholds, including branch and leaf variation."
+    };
+    const bytes = forest.textures(current).reduce((sum, texture) => sum + texture.bytes, 0);
+    document.querySelector("#representation-note")!.textContent =
+      descriptions[mode.value as keyof typeof descriptions] + ` ${(bytes / 1048576).toFixed(2)} MiB tree textures.`;
+    pose(Number(distance.value), Number(heading.value));
+    document.querySelector("#metres")!.textContent = distance.value + " m";
+    document.querySelector("#degrees")!.textContent = heading.value + "°";
+    engine.update();
+    if (windControl.checked) engine.resume();
+    else engine.pause();
+  }
+  preview();
+  form.disabled = false;
+  const viewInfo = document.querySelector("#view-info")!;
+  function showViewInfo() {
+    viewInfo.textContent = `Seed ${seed} · ${canvas.width} × ${canvas.height}`;
+  }
+  let busy = false;
+  const observer = new ResizeObserver(() => {
+    if (!busy) {
+      engine.update();
+      showViewInfo();
+    }
+  });
+  observer.observe(canvas);
+  status.textContent = `Ready · ${forest.atlasSources.length} species share their bakes · layout ${forest.layout.fingerprint}`;
+  canvas.dataset.state = "ready";
+  form.oninput = () => {
+    preview();
+    showViewInfo();
+  };
+  const draw = () => engine.update();
+  async function measure() {
+    const width = canvas.width,
+      height = canvas.height;
+    let hidden = document.hidden;
+    const visibility = () => {
+      if (document.hidden) hidden = true;
+    };
+    document.addEventListener("visibilitychange", visibility);
+    const debug = gl!.getExtension("WEBGL_debug_renderer_info");
+    const settings = {
+      seed,
+      treeCount: FOREST_SIZE,
+      speciesCounts: forest.layout.speciesCounts,
+      modelCounts: forest.layout.modelCounts,
+      appearanceCounts: forest.layout.appearanceCounts,
+      layoutFingerprint: forest.layout.fingerprint,
+      center: forest.layout.center,
+      width,
+      height,
+      cameraEyeHeight: 5,
+      targetHeight: target.y,
+      fovDegrees: camera.fieldOfView,
+      wind: false,
+      shadowCascades: Number(cascades.value),
+      sunHeadingDegrees: Number(sunHeading.value),
+      shadowDistanceMetres: scene.shadowDistance,
+      shadowCasters:
+        "Lowest source mesh for all mesh LOD modes; sun-facing billboard or depth-corrected three-view octahedral impostor for captured modes.",
+      captures: {
+        billboard: {
+          tilePx: ATLAS_TILE,
+          viewsPerSpecies: 8,
+          lighting: "Live shared foliage lighting with baked normals, canopy visibility and scene-shadow reception"
+        },
+        octahedral: {
+          tilePx: OCTAHEDRAL_TILE,
+          viewsPerSpecies: OCTAHEDRAL_VIEWS,
+          blending: true,
+          lighting: "Live shared foliage lighting with baked normals, canopy visibility and scene-shadow reception",
+          depthCorrection: true
+        },
+        speciesCount: forest.atlasSources.length,
+        sharing: "One representative shape per species, with per-instance size, yaw, bark and foliage colours."
+      },
+      atlasSources: forest.atlasSources,
+      renderer: debug ? gl!.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl!.getParameter(gl!.RENDERER),
+      userAgent: navigator.userAgent
+    };
+    try {
+      const result = await measureForestOrbits(
+        {
+          gl: gl!,
+          cascades: settings.shadowCascades,
+          shadows: (enabled) => {
+            scene.castShadows = enabled;
+          },
+          select: (m) => forest.select(m, FOREST_SIZE),
+          pose,
+          draw,
+          treeTextures: (m) => forest.textures(m),
+          textureMemory: () => engine.renderingStatistics.textureMemory,
+          visibleCount: forest.visibleCount,
+          check() {
+            if (hidden || canvas.width !== width || canvas.height !== height)
+              throw new Error("Keep the benchmark visible and its canvas at the same size, then restart.");
+            if (gl!.isContextLost()) throw new Error("WebGL context lost during the benchmark.");
+          }
+        },
+        (s) => {
+          status.textContent = s;
+        }
+      );
+      return { settings, layout: forest.layout, ...result };
+    } finally {
+      document.removeEventListener("visibilitychange", visibility);
+    }
+  }
+  let last: Awaited<ReturnType<typeof measure>> | undefined;
+  const fixed = (n: number | null, digits = 1) => (n === null ? "—" : n.toFixed(digits));
+  function table(id: string, rows: string[][]) {
+    const body = document.querySelector(id)!;
+    body.replaceChildren(
+      ...rows.map((values) => {
+        const row = document.createElement("tr");
+        for (const value of values) row.insertCell().textContent = value;
+        return row;
+      })
+    );
+  }
+  async function run() {
+    if (busy) throw new Error("Benchmark already running.");
+    busy = form.disabled = true;
+    seedForm.querySelector("fieldset")!.disabled = true;
+    canvas.dataset.state = "running";
+    results.hidden = true;
+    engine.pause();
+    try {
+      setShadows();
+      wind.setRenderingActive(false);
+      last = await measure();
+      table(
+        "#timings",
+        last.rows.map((r) => [
+          String(r.radius),
+          modeLabels[r.mode],
+          fixed(r.fps),
+          fixed(r.onePercentLowFps),
+          fixed(r.cpuDrawP50Ms, 2),
+          fixed(r.gpuDrawP50Ms, 2),
+          fixed(r.gpuDrawP95Ms, 2)
+        ])
+      );
+      table(
+        "#draws",
+        last.rows.map((r) => [
+          String(r.radius),
+          modeLabels[r.mode],
+          fixed(r.visibleTrees, 0),
+          fixed(r.drawCalls, 1),
+          Math.round(r.triangles).toLocaleString(),
+          fixed(r.treeTextureBytes / 1048576, 2),
+          fixed(r.residentTextureBytes / 1048576, 2)
+        ])
+      );
+      results.hidden = false;
+      canvas.dataset.state = "complete";
+      status.textContent = last.rows.every((r) => r.gpuSampleCount > 0)
+        ? "Benchmark complete."
+        : "Benchmark complete. GPU timing unavailable for some cases.";
+      return last;
+    } catch (error) {
+      canvas.dataset.state = "error";
+      status.textContent = message(error);
+      throw error;
+    } finally {
+      form.disabled = busy = false;
+      seedForm.querySelector("fieldset")!.disabled = false;
+      preview();
+    }
+  }
+  document.querySelector("#run")!.addEventListener("click", () => run().catch(console.error));
+  document.querySelector("#export")!.addEventListener("click", () => {
+    if (!last) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(last, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `forest-orbits-${seed}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  Object.assign(window, { forestOrbitLab: { run, layout: forest.layout } });
+}
+
+start().catch((error) => {
+  canvas.dataset.state = "error";
+  status.textContent = message(error);
+  console.error(error);
+});

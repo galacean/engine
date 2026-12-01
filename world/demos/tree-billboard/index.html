@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../forest-benchmark/style.css" />
+    <style>
+      header a {
+        color: #245d3b;
+        font-size: 13px;
+      }
+      fieldset {
+        margin-top: 20px;
+      }
+      #view-info {
+        pointer-events: none;
+      }
+      #atlas {
+        width: 100%;
+        height: auto;
+        margin-top: 8px;
+        background: #dbecf3;
+      }
+      summary {
+        cursor: pointer;
+      }
+      aside output {
+        font-variant-numeric: tabular-nums;
+      }
+      .view {
+        background: #d2dfe1;
+      }
+      button.secondary {
+        margin-top: 4px;
+      }
+      #results p,
+      #texture-memory,
+      #capture-coverage {
+        font-size: 13px;
+      }
+    </style>
+    <title>Single-tree billboard lab</title>
+  </head>
+  <body>
+    <main>
+      <section class="view">
+        <canvas id="tree" aria-label="Production birch rendering"></canvas><output id="view-info"></output>
+      </section>
+      <aside>
+        <header>
+          <a href="../forest-benchmark/index.html">← Forest benchmark</a>
+          <h1>Single-tree billboard</h1>
+          <p>SM_BirchTree_02 · mesh and impostor comparison</p>
+        </header>
+        <fieldset id="controls" disabled>
+          <label
+            >Representation
+            <select id="mode">
+              <option value="octahedral" selected>Octahedral impostor</option>
+              <option value="billboard">Billboard</option>
+              <option value="auto">Production mesh LOD</option>
+              <option value="detail">Highest mesh LOD</option>
+              <option value="low">Lowest mesh LOD</option>
+            </select></label
+          >
+          <label
+            >Capture per view
+            <select id="tile">
+              <option selected value="128">128 × 128</option>
+              <option value="256">256 × 256</option>
+              <option value="512">512 × 512</option>
+            </select></label
+          >
+          <label
+            >Display
+            <select id="display">
+              <option value="appearance">Lit appearance</option>
+              <option value="normals">Surface normals</option>
+              <option value="depth">Surface depth</option>
+            </select>
+          </label>
+          <label>Blend neighboring views <input id="blending" type="checkbox" checked /></label>
+          <label>Depth correction <input id="depth-correction" type="checkbox" checked /></label>
+          <label for="angle">Heading <output id="heading"></output></label
+          ><input id="angle" type="range" min="0" max="360" step="0.5" value="45" />
+          <label for="distance">Distance <output id="metres"></output></label
+          ><input id="distance" type="range" min="20" max="400" step="1" value="60" />
+          <label for="elevation">Camera elevation <output id="tilt"></output></label
+          ><input id="elevation" type="range" min="-15" max="89" step="1" value="12" />
+          <label>Cast shadows <input id="shadows" type="checkbox" checked /></label>
+          <button id="rebake" class="secondary">Rebake captures</button>
+          <button id="run">Run benchmark</button>
+        </fieldset>
+        <p id="status" role="status">Loading the production birch…</p>
+        <p id="texture-memory"></p>
+        <p id="capture-coverage">Upper hemisphere captures. Views from below the tree center use horizon captures.</p>
+        <details id="captures">
+          <summary>Inspect captured maps</summary>
+          <label
+            >Capture map
+            <select id="atlas-kind">
+              <option value="appearance">Hemisphere base colour</option>
+              <option value="normals">Hemisphere normals</option>
+              <option value="depth">Hemisphere depth</option>
+              <option value="billboard">Billboard base colour</option>
+            </select>
+          </label>
+          <canvas id="atlas" aria-label="Captured views of the production mesh"></canvas>
+        </details>
+        <section id="results" hidden>
+          <h2>Runtime bake</h2>
+          <p>
+            Median time for 49 hemisphere captures and eight comparison captures. Estimated atlas memory includes color,
+            normals, depth, mipmaps and the eight-view comparison atlas. Source textures and temporary render targets
+            are excluded.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>View</th>
+                <th>CPU</th>
+                <th>GPU</th>
+                <th>MiB</th>
+              </tr>
+            </thead>
+            <tbody id="bakes"></tbody>
+          </table>
+          <h2>Single-tree orbit</h2>
+          <label
+            >GPU time (median ms)
+            <select id="timing-pass">
+              <option value="screen">Preview</option>
+              <option value="treePass">Tree color only</option>
+            </select>
+          </label>
+          <table>
+            <thead>
+              <tr>
+                <th>Range</th>
+                <th>Mesh</th>
+                <th>Billboard</th>
+                <th>Octahedral</th>
+              </tr>
+            </thead>
+            <tbody id="orbits"></tbody>
+          </table>
+          <button id="export" class="secondary">Download timings</button>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
