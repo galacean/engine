@@ -100,26 +100,30 @@ Shader "PostProcess/LensFlare" {
         return edge * (1.0 - smoothstep(0.75, sqrt(2.0), length(radial)));
       }
 
-      vec3 sampleHighlights(vec2 uv, float aspect) {
+      vec3 sampleHighlights(vec2 uv) {
+        return texture2D(renderer_BlitTexture, uv).rgb * viewportFeather(uv);
+      }
+
+      vec3 sampleDispersedHighlights(vec2 uv, vec2 offset) {
+        return vec3(sampleHighlights(uv + offset).r, sampleHighlights(uv).g, sampleHighlights(uv - offset).b);
+      }
+
+      vec3 sampleGhostHighlights(vec2 uv, float aspect) {
         float dispersion = material_LensFlareShape.z;
-        vec3 color = texture2D(renderer_BlitTexture, uv).rgb * viewportFeather(uv);
         if (dispersion > 0.0) {
           vec2 radial = uv - 0.5;
           vec2 offset = radial * (dispersion / max(0.5, length(radial * vec2(aspect, 1.0))));
-          vec2 redUV = uv + offset;
-          vec2 blueUV = uv - offset;
-          color.r = texture2D(renderer_BlitTexture, redUV).r * viewportFeather(redUV);
-          color.b = texture2D(renderer_BlitTexture, blueUV).b * viewportFeather(blueUV);
+          return sampleDispersedHighlights(uv, offset);
         }
-        return color;
+        return sampleHighlights(uv);
       }
 
       vec3 ghosts(vec2 uv, float aspect) {
         vec2 reflected = 0.5 - uv;
         float spacing = material_LensFlareShape.y;
-        vec3 color = sampleHighlights(0.5 + reflected, aspect) * (1.0 / 3.0);
-        color += sampleHighlights(0.5 + (1.0 + spacing) * reflected, aspect) * (1.0 / 3.0);
-        color += sampleHighlights(0.5 + (1.0 + 2.0 * spacing) * reflected, aspect) * (1.0 / 3.0);
+        vec3 color = sampleGhostHighlights(0.5 + reflected, aspect) * (1.0 / 3.0);
+        color += sampleGhostHighlights(0.5 + (1.0 + spacing) * reflected, aspect) * (1.0 / 3.0);
+        color += sampleGhostHighlights(0.5 + (1.0 + 2.0 * spacing) * reflected, aspect) * (1.0 / 3.0);
         return color;
       }
 
@@ -148,8 +152,14 @@ Shader "PostProcess/LensFlare" {
             vec2 halo = material_LensFlareHalo;
             float ring = 1.0 - smoothstep(0.0, halo.y, abs(radius - halo.x));
             if (ring > 0.0) {
-              vec2 haloUV = v.v_uv - direction * halo.x / vec2(aspect, 1.0);
-              color += weights.y * ring * sampleHighlights(haloUV, aspect);
+              // The output ray keeps the channel offsets continuous across the ring.
+              vec2 haloDirection = direction / vec2(aspect, 1.0);
+              vec2 haloUV = v.v_uv - haloDirection * halo.x;
+              float dispersion = material_LensFlareShape.z;
+              vec3 highlights = dispersion > 0.0
+                ? sampleDispersedHighlights(haloUV, haloDirection * dispersion)
+                : sampleHighlights(haloUV);
+              color += weights.y * ring * highlights;
             }
           }
           if (starburstIntensity > 0.0) {

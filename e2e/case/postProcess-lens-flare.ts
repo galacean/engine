@@ -117,7 +117,7 @@ function setupLensFlareScene(scene: Scene, helmet: GLTFResource, ambientLight: A
   flare.threshold.value = 1.65;
   flare.ghostIntensity.value = 0.06;
   flare.ghostSpacing.value = 0.85;
-  flare.chromaticAberration.value = 0.04;
+  flare.chromaticAberration.value = 0.009;
   flare.haloIntensity.value = 1;
   flare.haloRadius.value = 0.47;
   flare.haloThickness.value = 0.22;

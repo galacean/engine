@@ -302,6 +302,36 @@ describe("LensFlareEffect", () => {
     expect(sample(0.5, 0.5 + radius * 0.5)[0]).toBe(0);
   });
 
+  it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
+    "separates the halo color channels radially (%s)",
+    (resolution) => {
+      createPatch(0.5, 0.5, new Color(4, 4, 4, 1), 5, 4);
+      flare.intensity.value = 1;
+      flare.resolution.value = resolution;
+      flare.ghostIntensity.value = 0;
+      flare.haloIntensity.value = 1;
+      flare.chromaticAberration.value = 0.05;
+      engine.update();
+
+      const radius = flare.haloRadius.value;
+      const dispersion = flare.chromaticAberration.value;
+      const innerRadius = radius - dispersion;
+      const outerRadius = radius + dispersion;
+      for (const [x, y] of [
+        [1 / camera.aspectRatio, 0],
+        [0, 1]
+      ]) {
+        const inner = sample(0.5 + innerRadius * x, 0.5 + innerRadius * y);
+        const middle = sample(0.5 + radius * x, 0.5 + radius * y);
+        const outer = sample(0.5 + outerRadius * x, 0.5 + outerRadius * y);
+        expect(inner[0]).toBeGreaterThan(inner[2]);
+        expect(middle[1]).toBeGreaterThan(Math.max(middle[0], middle[2]));
+        expect(outer[2]).toBeGreaterThan(outer[0]);
+      }
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  );
+
   it("modulates flare brightness along the starburst rays", () => {
     scene.background.solidColor.set(0.65, 0, 0, 1);
     flare.threshold.value = 0;
