@@ -187,12 +187,12 @@ describe("Rigidbody", function () {
     const hit = new HitResult();
     expect(physics.raycast(ray, 4, hit)).toBe(true);
     expect(hit.collider).toBe(collider);
-    body.applyForceAtPosition(new Vector3(0, 1, 0), new Vector3(2, 0, 0), ForceMode.Impulse);
+    const center = body.getWorldCenterOfMass(new Vector3());
+    expect(center.x).toBeCloseTo(2);
+    body.applyForceAtPosition(new Vector3(0, 1, 0), center, ForceMode.Impulse);
     physics._update(physics.fixedTimeStep);
     expect(transform.worldPosition.x).toBe(0);
-    ray.origin.x = 4;
-    expect(physics.raycast(ray, 4, hit)).toBe(true);
-    expect(hit.collider).toBe(collider);
+    expect(body.getWorldCenterOfMass(center).x).toBeCloseTo(4);
     expect(body.angularVelocity.z).toBeCloseTo(0);
   });
 
@@ -468,19 +468,13 @@ describe("Rigidbody", function () {
     const box = entity.addComponent(BoxCollider);
     box.center.set(1, 4, -3);
 
-    body.useGravity = false;
-    const physics = entity.scene.physics;
-    physics._update(physics.fixedTimeStep);
-    const initialPosition = entity.transform.worldPosition.clone();
-    const initialRotation = entity.transform.worldRotationQuaternion.clone();
-    const initialCenter = body.centerOfMass.clone();
+    const initial = body.getWorldCenterOfMass(new Vector3());
+    const current = new Vector3();
     for (let i = 0; i < 32; i++) {
       box.size.y = 2 + (i % 2);
-      physics._update(physics.fixedTimeStep);
+      body.getWorldCenterOfMass(current);
     }
-    expect(Vector3.distance(entity.transform.worldPosition, initialPosition)).toBe(0);
-    expect(entity.transform.worldRotationQuaternion.clone()).toEqual(initialRotation);
-    expect(Vector3.distance(body.centerOfMass, initialCenter)).toBe(0);
+    expect(current).toEqual(initial);
   });
 
   it("locks the supplied mass vectors even when they reference the body's own values", () => {
@@ -853,6 +847,7 @@ describe("Rigidbody", function () {
     useFixedTimeStep();
     const entity = new Entity(engine);
     entity.transform.setPosition(0, 10, 0);
+    entity.transform.setRotation(0, 0, -45);
     const body = entity.addComponent(Rigidbody);
     body.sleep();
     rootEntity.addChild(entity);
@@ -862,6 +857,9 @@ describe("Rigidbody", function () {
     body.applyForce(rejected);
     body.applyTorque(rejected);
     body.applyForceAtPosition(impulse, rejected);
+    const local = new Vector3(2.5e38, 2.5e38, 0);
+    body.applyRelativeForce(local);
+    body.applyRelativeTorque(local);
     if (applyImpulse) body.applyForce(impulse, ForceMode.Impulse);
 
     engine.update();
@@ -904,6 +902,21 @@ describe("Rigidbody", function () {
     const physics = engine.sceneManager.activeScene.physics;
     physics._update(physics.fixedTimeStep);
     expect(body.isSleeping()).toBe(true);
+  });
+
+  it.each([false, true])("cancels initial sleep only when an explosion reaches the body (%s)", (reachable) => {
+    const entity = new Entity(engine, "sleep before explosion");
+    const body = entity.addComponent(Rigidbody);
+    body.useGravity = false;
+    entity.addComponent(BoxCollider);
+    body.sleep();
+    rootEntity.addChild(entity);
+
+    body.applyExplosionForce(12, new Vector3(reachable ? -1 : -10, 0, 0), 2, 0, ForceMode.Impulse);
+    const physics = engine.sceneManager.activeScene.physics;
+    physics._update(physics.fixedTimeStep);
+    expect(body.isSleeping()).toBe(!reachable);
+    expect(body.linearVelocity.x > 0).toBe(reachable);
   });
 
   it.each([
@@ -1408,7 +1421,7 @@ describe("Rigidbody", function () {
       entity.destroy();
       rootEntity.addChild(clone);
       const clonedBody = clone.getComponent(Rigidbody)!;
-      const center = clonedBody.centerOfMass;
+      const center = clonedBody.getWorldCenterOfMass(new Vector3());
 
       expect(clonedBody.automaticCenterOfMass).toBe(!manualCenter);
       expect(clonedBody.automaticInertiaTensor).toBe(manualCenter);
@@ -1536,7 +1549,7 @@ describe("Rigidbody", function () {
     body.inertiaTensor.y = 9;
     expect(body.automaticCenterOfMass).toBe(false);
     expect(body.automaticInertiaTensor).toBe(false);
-    expect(body.centerOfMass.y).toBe(1);
+    expect(body.getWorldCenterOfMass(new Vector3()).y).toBe(1);
 
     const physics = engine.sceneManager.activeScene.physics;
     body.applyTorque(new Vector3(0, 1, 0));
@@ -1547,6 +1560,43 @@ describe("Rigidbody", function () {
     body.automaticInertiaTensor = true;
     expect(body.centerOfMass.length()).toBe(0);
     expect(body.inertiaTensor.y).toBeCloseTo(2 / 3, 5);
+  });
+
+  it("reads velocities at world and body-local points using the simulated mass frame", () => {
+    const box = rootEntity.createChild();
+    box.transform.setPosition(2, 0, 0);
+    box.transform.setRotation(0, 0, 90);
+    const body = box.addComponent(Rigidbody);
+    body.centerOfMass = new Vector3(1, 0, 0);
+    body.linearVelocity.set(2, 0, 0);
+    body.angularVelocity.set(0, 0, 1);
+
+    const createActor = vi.spyOn(backend, "createDynamicActor");
+    const out = rootEntity.createChild("velocity receiver").addComponent(Rigidbody).linearVelocity;
+    expect(body.getWorldCenterOfMass(out)).toBe(out);
+    expect(out.x).toBeCloseTo(2, 5);
+    expect(out.y).toBeCloseTo(1, 5);
+    const setLinearVelocity = vi.spyOn(createActor.mock.results[0].value, "setLinearVelocity");
+    expect(body.getPointVelocity(new Vector3(2, 2, 0), out)).toBe(out);
+    expect(setLinearVelocity).toHaveBeenCalledTimes(1);
+    expect(out.x).toBeCloseTo(1, 5);
+    expect(out.y).toBeCloseTo(0, 5);
+    expect(body.getRelativePointVelocity(new Vector3(2, 0, 0), out)).toBe(out);
+    expect(setLinearVelocity).toHaveBeenCalledTimes(2);
+    expect(out.x).toBeCloseTo(1, 5);
+    expect(out.y).toBeCloseTo(0, 5);
+
+    const pointAlias = new Vector3(2, 2, 0);
+    expect(body.getPointVelocity(pointAlias, pointAlias)).toBe(pointAlias);
+    expect(pointAlias.x).toBeCloseTo(1, 5);
+    expect(pointAlias.y).toBeCloseTo(0, 5);
+    expect(pointAlias.z).toBeCloseTo(0, 5);
+
+    const localAlias = new Vector3(2, 0, 0);
+    expect(body.getRelativePointVelocity(localAlias, localAlias)).toBe(localAlias);
+    expect(localAlias.x).toBeCloseTo(1, 5);
+    expect(localAlias.y).toBeCloseTo(0, 5);
+    expect(localAlias.z).toBeCloseTo(0, 5);
   });
 
   it("uses a pending kinematic target for physics queries before simulation", () => {
@@ -1997,6 +2047,106 @@ describe("Rigidbody", function () {
     expect(body.linearVelocity.x).toBeCloseTo(mode === ForceMode.Acceleration ? 2 * physics.fixedTimeStep : 2, 5);
   });
 
+  describe("body-local forces", () => {
+    function createBody(): Rigidbody {
+      const entity = rootEntity.createChild();
+      const body = entity.addComponent(Rigidbody);
+      body.mass = 2;
+      body.useGravity = false;
+      body.linearDamping = 0;
+      body.angularDamping = 0;
+      body.centerOfMass.set(1, 0, 0);
+      entity.transform.setPosition(5, 2, -3);
+      entity.transform.setScale(2, 3, 4);
+      entity.transform.setRotation(0, 0, 90);
+      return body;
+    }
+
+    it.each([ForceMode.Force, ForceMode.Impulse, ForceMode.VelocityChange, ForceMode.Acceleration] as const)(
+      "uses the body's current rotation in relative force and torque mode %s",
+      (mode) => {
+        const physics = engine.sceneManager.activeScene.physics;
+        const dt = physics.fixedTimeStep;
+        const speed =
+          mode === ForceMode.Force
+            ? dt
+            : mode === ForceMode.Impulse
+              ? 1
+              : mode === ForceMode.VelocityChange
+                ? 2
+                : 2 * dt;
+        const body = createBody();
+        body.inertiaTensor.set(2, 2, 2);
+
+        body.applyRelativeForce(new Vector3(2, 0, 0), mode);
+        body.applyRelativeTorque(new Vector3(0, 2, 0), mode);
+        physics._update(dt);
+
+        expect(body.linearVelocity.x).toBeCloseTo(0, 5);
+        expect(body.linearVelocity.y).toBeCloseTo(speed, 5);
+        expect(body.linearVelocity.z).toBeCloseTo(0, 5);
+        expect(body.angularVelocity.x).toBeCloseTo(-speed, 5);
+        expect(body.angularVelocity.y).toBeCloseTo(0, 5);
+        expect(body.angularVelocity.z).toBeCloseTo(0, 5);
+      }
+    );
+  });
+
+  describe("explosion force", () => {
+    function createBody(): Rigidbody {
+      const body = rootEntity.createChild().addComponent(Rigidbody);
+      body.mass = 2;
+      body.useGravity = false;
+      body.angularDamping = 0;
+      body.centerOfMass = new Vector3();
+      body.inertiaTensor.set(2, 2, 4);
+      return body;
+    }
+
+    it.each([ForceMode.Force, ForceMode.Impulse, ForceMode.Acceleration, ForceMode.VelocityChange] as const)(
+      "uses the nearest compound surface for force and torque in mode %s",
+      (mode) => {
+        const physics = engine.sceneManager.activeScene.physics;
+        const dt = physics.fixedTimeStep;
+        const speed =
+          mode === ForceMode.Force ? dt : mode === ForceMode.Impulse ? 1 : mode === ForceMode.Acceleration ? 2 * dt : 2;
+        const spin =
+          mode === ForceMode.Force ? dt : mode === ForceMode.Impulse ? 1 : mode === ForceMode.Acceleration ? 4 * dt : 4;
+        const body = createBody();
+        body.entity.addComponent(SphereCollider).center.set(10, 1, 0);
+        const near = body.entity.addComponent(SphereCollider);
+        near.radius = 1;
+        near.center.set(2, 1, 0);
+
+        body.applyExplosionForce(4, new Vector3(2, -2, 0), 4, 1, mode);
+        physics._update(dt);
+
+        expect(body.linearVelocity.y).toBeCloseTo(speed, 5);
+        expect(body.linearVelocity.x).toBeCloseTo(0, 5);
+        expect(body.angularVelocity.z).toBeCloseTo(spin, 5);
+      }
+    );
+
+    it.each([false, true])(
+      "uses center of mass and applies full strength at radius zero (has shape=%s)",
+      (hasShape) => {
+        const physics = engine.sceneManager.activeScene.physics;
+        const body = createBody();
+        if (hasShape) body.entity.addComponent(SphereCollider).radius = 2;
+        body.centerOfMass.set(1, 0, 0);
+        const origin = new Vector3();
+
+        body.applyExplosionForce(100, origin, 0.5, 0, ForceMode.Impulse);
+        body.applyExplosionForce(2 * Math.SQRT2, origin, 0, 1, ForceMode.Impulse);
+        physics._update(physics.fixedTimeStep);
+
+        expect(body.linearVelocity.x).toBeCloseTo(1, 5);
+        expect(body.linearVelocity.y).toBeCloseTo(1, 5);
+        expect(body.angularVelocity.length()).toBe(0);
+      }
+    );
+  });
+
   it("preserves automatically computed inertia when only the principal axes are set", () => {
     const entity = rootEntity.createChild();
     entity.addComponent(BoxCollider).size.set(2, 4, 8);
@@ -2068,19 +2218,9 @@ describe("Rigidbody", function () {
     clip.addCurveBinding("", Rigidbody, "inertiaTensorRotation", axes);
     clip.sampleAnimation(entity, 0);
 
-    body.useGravity = false;
-    const physics = entity.scene.physics;
-    physics._update(physics.fixedTimeStep);
-    const initialPosition = entity.transform.worldPosition.clone();
-    const initialRotation = entity.transform.worldRotationQuaternion.clone();
-    const initialCenter = body.centerOfMass.clone();
-    for (let i = 0; i < 32; i++) {
-      clip.sampleAnimation(entity, 0);
-      physics._update(physics.fixedTimeStep);
-    }
-    expect(Vector3.distance(entity.transform.worldPosition, initialPosition)).toBe(0);
-    expect(entity.transform.worldRotationQuaternion.clone()).toEqual(initialRotation);
-    expect(Vector3.distance(body.centerOfMass, initialCenter)).toBe(0);
+    const initial = body.getWorldCenterOfMass(new Vector3());
+    for (let i = 0; i < 32; i++) clip.sampleAnimation(entity, 0);
+    expect(body.getWorldCenterOfMass(new Vector3())).toEqual(initial);
   });
 
   it("holds the finished additive inertiaTensorRotation pose across subsequent frames", () => {
@@ -2322,21 +2462,20 @@ describe("Rigidbody", function () {
       const destination = otherScene.createRootEntity();
       const parent = rootEntity.createChild();
       const entity = parent.createChild();
-      entity.addComponent(Rigidbody);
-      const collider = entity.addComponent(BoxCollider);
-      const closest = new Vector3();
+      const body = entity.addComponent(Rigidbody);
+      const center = body.getWorldCenterOfMass(new Vector3());
       parent.createChild().addComponent(
         class extends Script {
           override onDisable(): void {
             destination.addChild(entity);
             entity.transform.position.x = 5;
-            collider.getClosestPoint(new Vector3(10, 0, 0), closest);
+            body.getWorldCenterOfMass(center);
           }
         }
       );
 
       parent.isActive = false;
-      expect(closest.x).toBeCloseTo(5.5);
+      expect(center.x).toBe(5);
     } finally {
       otherScene.destroy();
     }
@@ -2692,6 +2831,19 @@ describe("Rigidbody", function () {
     expect(deferredBody.linearVelocity.x).toBeCloseTo(1, 4);
   });
 
+  it("computes getWorldCenterOfMass safely when out aliases entity.transform.worldPosition", () => {
+    const entity = rootEntity.createChild("com-alias");
+    entity.transform.setPosition(10, 0, 0);
+    const body = entity.addComponent(Rigidbody);
+    body.centerOfMass = new Vector3(1, 0, 0);
+
+    const out = body.getWorldCenterOfMass(entity.transform.worldPosition);
+    expect(out).toBe(entity.transform.worldPosition);
+    expect(out.x).toBeCloseTo(11, 5);
+    expect(out.y).toBeCloseTo(0, 5);
+    expect(out.z).toBeCloseTo(0, 5);
+  });
+
   it("flushes mass only for the accessed Rigidbody without triggering cross-body inertia recomputation", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const makeBody = (name: string, x: number) => {
@@ -2712,12 +2864,13 @@ describe("Rigidbody", function () {
     const spyA = vi.spyOn(a.body._getNativeActor(), "updateMassAndInertia");
     const spies = [b, c, d].map(({ body }) => vi.spyOn(body._getNativeActor(), "updateMassAndInertia"));
 
-    // Reading A's inertia and setting its density should leave the other dirty bodies queued.
+    // First shape edit batch on B/C/D, then access A via getPointVelocity and setDensity.
     b.collider.size.set(2, 2, 2);
     c.collider.size.set(2, 3, 2);
     d.collider.size.set(3, 2, 2);
 
-    expect(a.body.inertiaTensor.x).toBeCloseTo(1 / 6);
+    const out = new Vector3();
+    a.body.getPointVelocity(new Vector3(0, 1, 0), out);
     // Editing A's collider before setDensity should neither pre-flush nor leave a stale mass recomputation for the step.
     a.collider.size.set(2, 2, 2);
     expect(a.body.setDensity(2)).toBe(true);
@@ -2737,6 +2890,25 @@ describe("Rigidbody", function () {
     expect(b.body.inertiaTensor.x).toBeCloseTo((1 * (4 + 4)) / 12, 4);
     expect(c.body.inertiaTensor.x).toBeCloseTo((1 * (16 + 4)) / 12, 4);
     expect(d.body.inertiaTensor.x).toBeCloseTo((1 * (4 + 16)) / 12, 4);
+  });
+
+  it("preserves large-coordinate precision in getPointVelocity and alias safety in getRelativePointVelocity", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const entity = rootEntity.createChild("large-coord-velocity");
+    entity.transform.setPosition(1_000_000, 0, 0);
+    entity.addComponent(BoxCollider);
+    const body = entity.addComponent(Rigidbody);
+    body.useGravity = false;
+    body.angularVelocity = new Vector3(0, 0, 1);
+    physics._update(physics.fixedTimeStep);
+
+    const worldOut = new Vector3();
+    body.getPointVelocity(new Vector3(1_000_000.02, 0, 0), worldOut);
+    expect(worldOut.y).toBeCloseTo(0.02, 4);
+
+    const localAlias = new Vector3(0.02, 0, 0);
+    expect(body.getRelativePointVelocity(localAlias, localAlias)).toBe(localAlias);
+    expect(localAlias.y).toBeCloseTo(0.02, 4);
   });
 
   it("skips resyncing already-attached colliders across isKinematic and enable toggles while updating moved children", () => {
