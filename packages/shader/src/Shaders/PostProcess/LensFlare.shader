@@ -39,6 +39,8 @@ Shader "PostProcess/LensFlare" {
       }
     }
 
+    // See Chris Oat's Real-Time 3D Scene Post-processing (2003) for Kawase's light streak filter.
+    // https://chrisoat.com/papers/Oat-ScenePostprocessing.pdf#page=23
     Pass "Streak Blur" {
       DepthState = {
         Enabled = false;
@@ -51,15 +53,22 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
 
       mediump sampler2D renderer_BlitTexture;
+      vec4 renderer_texelSize;
       float material_LensFlareStreakStep;
+
+      mediump vec3 sampleStreak(vec2 uv) {
+        // Blend with a virtual black texel beyond each horizontal edge.
+        mediump float coverage = clamp(min(uv.x, 1.0 - uv.x) * renderer_texelSize.z + 0.5, 0.0, 1.0);
+        return texture2D(renderer_BlitTexture, uv).rgb * coverage;
+      }
 
       void frag(Varyings v) {
         vec2 stepUV = vec2(material_LensFlareStreakStep, 0.0);
         mediump vec3 color = texture2D(renderer_BlitTexture, v.v_uv).rgb * (3.0 / 9.0);
-        color += texture2D(renderer_BlitTexture, v.v_uv - stepUV).rgb * (2.0 / 9.0);
-        color += texture2D(renderer_BlitTexture, v.v_uv + stepUV).rgb * (2.0 / 9.0);
-        color += texture2D(renderer_BlitTexture, v.v_uv - 2.0 * stepUV).rgb * (1.0 / 9.0);
-        color += texture2D(renderer_BlitTexture, v.v_uv + 2.0 * stepUV).rgb * (1.0 / 9.0);
+        color += sampleStreak(v.v_uv - stepUV) * (2.0 / 9.0);
+        color += sampleStreak(v.v_uv + stepUV) * (2.0 / 9.0);
+        color += sampleStreak(v.v_uv - 2.0 * stepUV) * (1.0 / 9.0);
+        color += sampleStreak(v.v_uv + 2.0 * stepUV) * (1.0 / 9.0);
         gl_FragColor = vec4(color, 0.0);
       }
     }

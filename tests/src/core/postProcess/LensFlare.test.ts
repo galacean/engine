@@ -184,6 +184,58 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it("keeps the streak profile from brightening away from a small highlight", () => {
+    const scale = 4;
+    const downScale = 4;
+    const texel = downScale / (width * scale);
+    const center = 0.5 + 0.5 * texel;
+    useTarget(width * scale, height * scale);
+    createPatch(center, 0.5, new Color(4, 0, 0, 1), 5, downScale / scale);
+    flare.intensity.value = 4;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
+    flare.streakLength.value = 0.17;
+    engine.update();
+
+    const radius = (flare.streakLength.value * height) / width;
+    let previous = sample(center + 2 * texel, 0.5)[0];
+    expect(previous).toBeGreaterThan(0);
+    for (let distance = 3 * texel; distance <= radius; distance += texel) {
+      const value = sample(center + distance, 0.5)[0];
+      expect(value).toBeLessThanOrEqual(previous + 1);
+      previous = value;
+    }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("does not amplify streaks from highlights touching either horizontal edge", () => {
+    const scale = 4;
+    const downScale = 4;
+    const texel = downScale / (width * scale);
+    const center = 0.5 + 0.5 * texel;
+    const left = 0.5 * texel;
+    const right = 1 - 0.5 * texel;
+    useTarget(width * scale, height * scale);
+    for (const u of [left, center, right]) {
+      createPatch(u, 0.5, new Color(4, 0, 0, 1), 5, downScale / scale);
+    }
+    flare.intensity.value = 4;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
+    flare.streakLength.value = 0.17;
+    engine.update();
+
+    const radius = (flare.streakLength.value * height) / width;
+    const distance = Math.round((0.5 * radius) / texel) * texel;
+    const middleRight = sample(center + distance, 0.5)[0];
+    const middleLeft = sample(center - distance, 0.5)[0];
+    expect(middleRight).toBeGreaterThan(0);
+    expect(middleLeft).toBeGreaterThan(0);
+    expect(sample(left + distance, 0.5)[0]).toBeLessThanOrEqual(middleRight);
+    expect(sample(right - distance, 0.5)[0]).toBeLessThanOrEqual(middleLeft);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("keeps screen-space ghosts independent of Bloom threshold, resolution, and filtering", () => {
     createPatch(0.25, 0.25, new Color(3, 0.6, 0.2, 1));
     flare.intensity.value = 0.3;

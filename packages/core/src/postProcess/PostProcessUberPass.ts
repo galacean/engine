@@ -314,21 +314,21 @@ export class PostProcessUberPass extends PostProcessPass {
     let combinedFlareTarget = working;
     let streakTarget: RenderTarget | null = null;
     if (streaks > 0) {
-      const radius = Math.min(flareBlend.streakLength.value / aspect, 1);
-      // A five-tap pass extends the support by twice its stride. Growing strides by five
-      // lets the previous pass cover the next stride, with no gaps between the taps.
-      const passes = Math.ceil(Math.log1p(2 * radius * width) / Math.log(5));
-      let step = (2 * radius) / (5 ** passes - 1);
+      let remainingRadiusInPixels = Math.min(flareBlend.streakLength.value / aspect, 1) * width;
+      // The five taps are two three-tap box filters. Tripling the stride preserves the tent profile.
+      let strideInPixels = 1;
       streakTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
       let input = highlightTexture;
       let output = streakTarget;
-      for (let i = 0; i < passes; i++) {
-        flareShaderData.setFloat(LensFlareEffect._streakStepProp, step);
+      do {
+        const passRadiusInPixels = Math.min(2 * strideInPixels, remainingRadiusInPixels);
+        flareShaderData.setFloat(LensFlareEffect._streakStepProp, passRadiusInPixels / (2 * width));
         Blitter.blitTexture(engine, input, output, 0, undefined, flareMaterial, 1);
         input = output.getColorTexture(0) as Texture2D;
         output = output === streakTarget ? working : streakTarget;
-        step *= 5;
-      }
+        remainingRadiusInPixels -= passRadiusInPixels;
+        strideInPixels *= 3;
+      } while (remainingRadiusInPixels > 0);
       flareShaderData.setTexture(LensFlareEffect._streakTextureProp, input);
       combinedFlareTarget = output;
     }
