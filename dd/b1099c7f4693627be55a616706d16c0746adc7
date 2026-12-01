@@ -1,0 +1,38 @@
+packages/core/src/RenderPipeline/InstanceBuffer.ts
+  h_171a11afaf879a 36,58,141-150,162,177
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  h_171a11afaf879a 141-151
+packages/core/src/shader/GlobalUniformBlock.ts
+  h_171a11afaf879a 46-47,98-100,111,115-126,195,201-239
+packages/rhi-webgpu/src/WebGPUBuffer.ts
+  h_171a11afaf879a 61,63,137,198,271,274-276,345,362-367
+packages/rhi-webgpu/src/WebGPUComputeProgram.ts
+  h_171a11afaf879a 115,193-194,198,209,211
+packages/rhi-webgpu/src/WebGPUDeferredPass.ts
+  h_171a11afaf879a 11-22,24-35,38-42,44-48,50,52,57,63,70-121,123,125,130-134,136,138-144,146,148-152,154,156,158,160-164,168,170,172-186,188,190-192,194,196-198,201-206,208-215,217-236
+packages/rhi-webgpu/src/WebGPUDrawBundles.ts
+  h_171a11afaf879a 44-49,92-99,271-274
+packages/rhi-webgpu/src/WebGPUGraphicDevice.ts
+  h_171a11afaf879a 46,245-252,258-260,296-298,386,388,489-497,501,596-623,626-645,851-876,878-884,888-890,1053-1054,1056-1058,1063-1068,1113,1140,1246,1256,1466,1470,1474-1493,1495-1497,1500,1508-1510,1697-1698
+packages/rhi-webgpu/src/WebGPURenderTarget.ts
+  h_171a11afaf879a 31-38,204-205,208-233,256-264,267-271
+packages/rhi-webgpu/src/WebGPUShaderProgram.ts
+  h_171a11afaf879a 64-68,80-82,85,294-330,336,338,340-343,428-429,446,448-452,455,458,461-467,470-471,484-486,499-509,511-513,528-531,535,547-549,561-564,568,570-582,585-593,602-606,674-675,687-691,693,897-942,944,948,952,956
+packages/rhi-webgpu/src/WebGPUUniformRing.ts
+  h_171a11afaf879a 1-181
+tests/src/rhi-webgpu/NativeRendering.test.ts
+  h_171a11afaf879a 300-312
+tests/src/rhi-webgpu/UniformArena.test.ts
+  h_171a11afaf879a 33,36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ddb1099c7f4693627be55a616706d16c0746adc7",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+packages/core/src/shader/Std140FieldWriter.ts
+  h_171a11afaf879a 178-201,204-255,260-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1a9a1fe93f008225b315de44bb7eea0360874eec",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
