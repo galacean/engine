@@ -50,3 +50,5 @@ CLAUDE.md
 *.output
 examples/vite-3200.log
 examples/vite-3200.err.log
+
+examples/verify-deferred/
