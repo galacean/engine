@@ -679,10 +679,11 @@ export class Transform extends Component implements ICloneHook<Transform> {
     this._dirtyFlag &= ~type;
   }
 
-  protected _worldAssociatedChange(type: number): void {
+  /** Position and rotation edits carry their originating Transform through descendant notifications. */
+  protected _worldAssociatedChange(type: number, source?: Transform): void {
     const dispatchFlags = type & ~this._dirtyFlag;
     this._dirtyFlag |= type;
-    this._entity._updateFlagManager.dispatch(dispatchFlags);
+    this._entity._updateFlagManager.dispatch(dispatchFlags, source);
   }
 
   protected _getParentTransform(): Transform | null {
@@ -709,7 +710,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
   protected _onPositionChanged(): void {
     const scaleFlags = this._setLocalMatrixDirty();
     if (scaleFlags) {
-      this._updateAllWorldFlag(TransformModifyFlags.WmWp | scaleFlags);
+      this._updateAllWorldFlag(TransformModifyFlags.WmWp | scaleFlags, this);
     } else {
       this._updateWorldPositionFlag();
     }
@@ -753,7 +754,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
    */
   private _updateWorldRotationFlag(): void {
     if (this._setLocalMatrixDirty()) {
-      this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
+      this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus, this);
       return;
     }
     const parent = this._getParentTransform();
@@ -828,12 +829,12 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * Update all world transform property dirty flag, the principle is the same as above.
    * @param flags - Dirty flag
    */
-  private _updateAllWorldFlag(flags: TransformModifyFlags): void {
+  private _updateAllWorldFlag(flags: TransformModifyFlags, source?: Transform): void {
     if (!this._isContainDirtyFlags(flags)) {
-      this._worldAssociatedChange(flags);
+      this._worldAssociatedChange(flags, source);
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateAllWorldFlag(flags);
+        children[i].transform?._updateAllWorldFlag(flags, source);
       }
     }
   }
