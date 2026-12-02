@@ -1,0 +1,23 @@
+packages/core/src/asset/ResourceManager.ts
+  s_bbe07d5af2ffcf::t_0981467d4b29fa 363,370,389
+  s_bbe07d5af2ffcf::t_2d95817851766a 364
+  s_bbe07d5af2ffcf::t_eee44ec1a46444 371
+  s_bbe07d5af2ffcf::t_568731e56b18c2 388
+  s_bbe07d5af2ffcf::t_8e94b0b300389d 390-391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6fe00ee4a6fe70f5184898c745b56aa803788a3c",
+  "prompts": {},
+  "sessions": {
+    "s_bbe07d5af2ffcf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23206-ad65-7ce0-a6d8-cdb308288be7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
