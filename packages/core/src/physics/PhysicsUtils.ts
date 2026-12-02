@@ -111,21 +111,23 @@ export class PhysicsUtils {
     Vector3.transformByQuat(out, rotation, out);
   }
 
-  /** Recover the shortest local offset whose reachable world position is closest to the actor offset. */
-  static unscaleFromActorFrame(entity: Entity, offset: Vector3, out: Vector3): void {
+  /** Recover a local offset for automatic joint capture. A nonzero offset requires an invertible transform. */
+  static tryUnscaleFromActorFrame(entity: Entity, offset: Vector3): boolean {
     if (offset.x === 0 && offset.y === 0 && offset.z === 0) {
-      out.set(0, 0, 0);
-      return;
+      return true;
     }
+    const determinant = JointAnchorFrame.getDeterminant(entity);
+    if (determinant === 0) return false;
     const scale = PhysicsUtils._getDiagonalScale(entity);
     if (scale) {
-      out.set(scale.x ? offset.x / scale.x : 0, scale.y ? offset.y / scale.y : 0, scale.z ? offset.z / scale.z : 0);
-      return;
+      offset.divide(scale);
+    } else {
+      const transform = entity.transform;
+      Quaternion.normalize(transform.worldRotationQuaternion, PhysicsUtils._frameRotation);
+      Vector3.transformByQuat(offset, PhysicsUtils._frameRotation, offset);
+      JointAnchorFrame.worldOffsetToLocal(entity, offset, determinant);
     }
-    const transform = entity.transform;
-    Quaternion.normalize(transform.worldRotationQuaternion, PhysicsUtils._frameRotation);
-    Vector3.transformByQuat(offset, PhysicsUtils._frameRotation, out);
-    JointAnchorFrame.worldOffsetToLocal(entity, out, out);
+    return true;
   }
 
   /** Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set. */
