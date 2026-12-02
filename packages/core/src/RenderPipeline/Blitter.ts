@@ -24,9 +24,12 @@ export class Blitter {
 
   /**
    * Blit texture to destination render target using a triangle.
-   * @remarks Supports same-texture cross-mip blits on immutable textures (`usage !== TextureUsage.Dynamic`)
+   * @remarks Supports same-texture cross-mip blits on single-sample immutable textures (`usage !== TextureUsage.Dynamic`)
    * when `mipLevel !== destMipLevel`, temporarily restricting the texture's mip sampling range to `[mipLevel, mipLevel]`
    * and exposing `renderer_BlitMipLevel = 0` (relative to `TEXTURE_BASE_LEVEL`).
+   * For multisampled render targets (`effective antiAliasing > 1`), draws write into an independent multisample
+   * renderbuffer rather than the color texture directly; callers must explicitly resolve (`_blitRenderTarget()`)
+   * before sampling the newly written mip level.
    * @param engine - Engine
    * @param source - Source texture
    * @param destination - Destination render target
@@ -48,8 +51,13 @@ export class Blitter {
     sourceScaleOffset?: Vector4,
     destMipLevel: number = 0
   ): void {
+    if (!Number.isInteger(destMipLevel) || destMipLevel < 0) {
+      throw new RangeError(`Blitter.blitTexture destMipLevel must be a non-negative integer, got ${destMipLevel}.`);
+    }
+
+    const rhi = engine._hardwareRenderer;
     let isSameTexture = false;
-    if (destination) {
+    if (destination && Math.min(destination.antiAliasing, rhi.capability.maxAntiAliasing) <= 1) {
       for (let i = 0, n = destination.colorTextureCount; i < n; i++) {
         if (destination.getColorTexture(i) === source) {
           isSameTexture = true;
@@ -62,6 +70,16 @@ export class Blitter {
     }
 
     if (isSameTexture) {
+      if (
+        !Number.isInteger(mipLevel) ||
+        mipLevel < 0 ||
+        mipLevel >= source.mipmapCount ||
+        destMipLevel >= source.mipmapCount
+      ) {
+        throw new RangeError(
+          `Blitter.blitTexture mip level out of range: mipLevel=${mipLevel}, destMipLevel=${destMipLevel}, mipmapCount=${source.mipmapCount}.`
+        );
+      }
       if (mipLevel === destMipLevel) {
         throw new Error(
           `Blitter.blitTexture cannot sample and render to the same mip level (${mipLevel}) of the same texture.`
@@ -72,19 +90,14 @@ export class Blitter {
           "Blitter.blitTexture cross-mip feedback isolation requires an immutable texture (usage !== TextureUsage.Dynamic)."
         );
       }
-      if (mipLevel < 0 || mipLevel >= source.mipmapCount || destMipLevel < 0 || destMipLevel >= source.mipmapCount) {
-        throw new Error(
-          `Blitter.blitTexture mip level out of range: mipLevel=${mipLevel}, destMipLevel=${destMipLevel}, mipmapCount=${source.mipmapCount}.`
-        );
-      }
     }
 
     const basicResources = engine._basicResources;
     const blitMesh = destination ? basicResources.flipYBlitMesh : basicResources.blitMesh;
     const blitMaterial = material || basicResources.blitMaterial;
-    const rhi = engine._hardwareRenderer;
     const context = engine._renderContext;
     const camera = context.camera;
+    const pass = blitMaterial.shader.subShaders[0].passes[passIndex];
 
     // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
     const previousFlipProjection = context.flipProjection;
@@ -92,7 +105,6 @@ export class Blitter {
 
     context.setRenderTarget(destination, viewport, destMipLevel);
 
-    const pass = blitMaterial.shader.subShaders[0].passes[passIndex];
     const compileMacros = Shader._compileMacros;
 
     ShaderMacroCollection.unionCollection(
@@ -105,10 +117,6 @@ export class Blitter {
 
     const program = pass._getShaderProgram(engine, compileMacros);
 
-    if (isSameTexture) {
-      source._platformTexture.setMipLevelRange(mipLevel, mipLevel);
-    }
-
     const rendererShaderData = Blitter._rendererShaderData;
     const sourceWidth = Math.max(1, source.width >> mipLevel);
     const sourceHeight = Math.max(1, source.height >> mipLevel);
@@ -118,6 +126,10 @@ export class Blitter {
     Blitter._texelSize.set(1 / sourceWidth, 1 / sourceHeight, sourceWidth, sourceHeight);
     rendererShaderData.setVector4(Blitter._blitTexelSizeProperty, Blitter._texelSize);
     rendererShaderData.setVector4(Blitter._sourceScaleOffsetProperty, sourceScaleOffset ?? Blitter._defaultScaleOffset);
+
+    if (isSameTexture) {
+      source._platformTexture.setMipLevelRange(mipLevel, mipLevel);
+    }
 
     program.bind();
     program.regroupUniformBlocks();
@@ -136,13 +148,13 @@ export class Blitter {
 
     const renderState = pass._renderState;
     renderState._applyStates(engine, false, pass._renderStateDataMap, blitMaterial.shaderData);
+    context.flipProjection = previousFlipProjection;
 
     rhi.drawPrimitive(blitMesh._primitive, blitMesh.subMesh, program);
 
     if (isSameTexture) {
       source._platformTexture.setMipLevelRange(0, source.mipmapCount - 1);
     }
-    context.flipProjection = previousFlipProjection;
     rendererShaderData.setTexture(Blitter._blitTextureProperty, null);
   }
 }

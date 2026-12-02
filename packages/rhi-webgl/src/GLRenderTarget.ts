@@ -4,7 +4,8 @@ import {
   Texture,
   TextureCube,
   TextureCubeFace,
-  TextureFormat
+  TextureFormat,
+  TextureUtils
 } from "@galacean/engine-core";
 import { GLTexture } from "./GLTexture";
 import { WebGLGraphicDevice } from "./WebGLGraphicDevice";
@@ -86,6 +87,13 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    * @param faceIndex - Cube texture face
    */
   activeRenderTarget(mipLevel: number = 0, faceIndex: TextureCubeFace = TextureCubeFace.PositiveX): void {
+    if (!Number.isInteger(mipLevel) || mipLevel < 0) {
+      throw new RangeError(`RenderTarget mipLevel must be a non-negative integer, got ${mipLevel}.`);
+    }
+    if (this._isCube && (!Number.isInteger(faceIndex) || faceIndex < 0 || faceIndex >= 6)) {
+      throw new RangeError(`RenderTarget cube faceIndex must be an integer in [0, 5], got ${faceIndex}.`);
+    }
+
     const gl = this._gl;
     const slot = this._isCube ? mipLevel * 6 + faceIndex : mipLevel;
     let frameBuffer = this._mipFrameBuffers[slot];
@@ -241,6 +249,11 @@ export class GLRenderTarget implements IPlatformRenderTarget {
             mipHeight
           );
           this._mipDepthRenderBuffers[mipLevel] = depthRenderBuffer;
+          if (mipLevel > 0) {
+            this._target._addDepthRenderBufferMemory(
+              TextureUtils.getMipLevelByteCount(this._target._depthFormat!, mipWidth, mipHeight)
+            );
+          }
           gl.bindRenderbuffer(gl.RENDERBUFFER, null);
         } else {
           gl.framebufferRenderbuffer(

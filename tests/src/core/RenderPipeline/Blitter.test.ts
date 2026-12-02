@@ -153,7 +153,7 @@ describe("Blitter", () => {
     tex.wrapModeV = TextureWrapMode.Clamp;
     tex.setPixelBuffer(makeQuadrantData(size), 0);
 
-    const rt = new RenderTarget(engine, size, size, tex);
+    const rt = new RenderTarget(engine, size, size, tex, null);
     drainGLErrors(gl);
 
     for (let dstMip = 1; dstMip < tex.mipmapCount; dstMip++) {
@@ -184,7 +184,7 @@ describe("Blitter", () => {
 
     // Verify subsequent cross-texture sampling across distinct mip levels still works normally.
     const probeTex = new Texture2D(engine, 2, 2, TextureFormat.R8G8B8A8_UNorm, false, false);
-    const probeRT = new RenderTarget(engine, 2, 2, probeTex);
+    const probeRT = new RenderTarget(engine, 2, 2, probeTex, null);
     Blitter.blitTexture(engine, tex, probeRT, 4, undefined, null, 0, undefined, 0);
     expect(drainGLErrors(gl)).toEqual([]);
     const probePx = readSinglePixel(probeTex, 0, 0, 0);
@@ -215,7 +215,7 @@ describe("Blitter", () => {
     tex.setPixelBuffer(fillSolid(size, size, [10, 10, 10, 255]), 0);
     tex.setPixelBuffer(fillSolid(1, 1, [40, 20, 10, 255]), 4);
 
-    const rt = new RenderTarget(engine, size, size, tex);
+    const rt = new RenderTarget(engine, size, size, tex, null);
     drainGLErrors(gl);
 
     for (let dstMip = tex.mipmapCount - 2; dstMip >= 0; dstMip--) {
@@ -241,7 +241,7 @@ describe("Blitter", () => {
     tex.wrapModeV = TextureWrapMode.Clamp;
     tex.setPixelBuffer(fillSolid(12, 6, [60, 120, 180, 255]), 0);
 
-    const rt = new RenderTarget(engine, 12, 6, tex);
+    const rt = new RenderTarget(engine, 12, 6, tex, null);
     drainGLErrors(gl);
 
     // mip 0: 12x6, mip 1: 6x3, mip 2: 3x1, mip 3: 1x1 (height would be 0 without Math.max(1, ...))
@@ -272,7 +272,7 @@ describe("Blitter", () => {
     const dstTex = new Texture2D(engine, 8, 8, TextureFormat.R8G8B8A8_UNorm, true, false);
     dstTex.setPixelBuffer(fillSolid(8, 8, [0, 0, 0, 0]), 0);
     dstTex.setPixelBuffer(fillSolid(4, 4, [0, 0, 0, 0]), 1);
-    const dstRT = new RenderTarget(engine, 8, 8, dstTex);
+    const dstRT = new RenderTarget(engine, 8, 8, dstTex, null);
 
     engine._renderContext.flipProjection = false;
     Blitter.blitTexture(engine, srcTex, dstRT, 1, undefined, null, 0, undefined, 0);
@@ -289,23 +289,56 @@ describe("Blitter", () => {
     srcTex.destroy();
   });
 
+  it("allows same-mip blit into a 4x MSAA render target writing to an independent color renderbuffer", () => {
+    const tex = new Texture2D(engine, 8, 8, TextureFormat.R8G8B8A8_UNorm, true, false, TextureUsage.Static);
+    tex.filterMode = TextureFilterMode.Point;
+    tex.setPixelBuffer(fillSolid(8, 8, [255, 0, 0, 255]), 0);
+
+    const msaaRT = new RenderTarget(engine, 8, 8, tex, null, 4);
+    const glRT = (msaaRT as any)._platformRenderTarget;
+
+    // Clear the 4x MSAA color renderbuffer to green before blitting the red texture into it.
+    glRT.activeRenderTarget(0);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 1, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    drainGLErrors(gl);
+    Blitter.blitTexture(engine, tex, msaaRT);
+    expect(drainGLErrors(gl)).toEqual([]);
+
+    // Explicit resolve copies the blitted red MSAA pixels back into tex mip 0.
+    msaaRT._blitRenderTarget();
+    expect(drainGLErrors(gl)).toEqual([]);
+    expect(Array.from(readSinglePixel(tex, 0, 0, 0))).toEqual([255, 0, 0, 255]);
+
+    msaaRT.destroy();
+    tex.destroy();
+  });
+
   it("rejects invalid same-texture mip blits before mutating texture parameters", () => {
     const staticTex = new Texture2D(engine, 8, 8, TextureFormat.R8G8B8A8_UNorm, true, false, TextureUsage.Static);
-    const staticRT = new RenderTarget(engine, 8, 8, staticTex);
+    const staticRT = new RenderTarget(engine, 8, 8, staticTex, null);
 
-    // Same mip level
+    // Same mip level on single-sample render target
     expect(() => Blitter.blitTexture(engine, staticTex, staticRT, 0, undefined, null, 0, undefined, 0)).toThrow(
       /same mip level/
     );
 
-    // Out-of-range mip level
+    // Non-integer and out-of-range mip levels
+    expect(() => Blitter.blitTexture(engine, staticTex, staticRT, 1.5, undefined, null, 0, undefined, 1)).toThrow(
+      RangeError
+    );
+    expect(() => Blitter.blitTexture(engine, staticTex, staticRT, 0, undefined, null, 0, undefined, 1.5)).toThrow(
+      RangeError
+    );
     expect(() => Blitter.blitTexture(engine, staticTex, staticRT, 0, undefined, null, 0, undefined, 10)).toThrow(
-      /out of range/
+      RangeError
     );
 
     // Dynamic (mutable texImage2D) texture
     const dynamicTex = new Texture2D(engine, 8, 8, TextureFormat.R8G8B8A8_UNorm, true, false, TextureUsage.Dynamic);
-    const dynamicRT = new RenderTarget(engine, 8, 8, dynamicTex);
+    const dynamicRT = new RenderTarget(engine, 8, 8, dynamicTex, null);
     expect(() => Blitter.blitTexture(engine, dynamicTex, dynamicRT, 0, undefined, null, 0, undefined, 1)).toThrow(
       /immutable texture/
     );
