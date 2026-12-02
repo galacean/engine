@@ -5,6 +5,7 @@ import { Engine } from "./Engine";
 import { Entity } from "./Entity";
 import { MaskManager } from "./RenderPipeline/MaskManager";
 import { SceneManager } from "./SceneManager";
+import { TransformChangeBatch } from "./TransformChangeBatch";
 import { EngineObject, Logger } from "./base";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
 import { FogMode } from "./enums/FogMode";
@@ -73,6 +74,8 @@ export class Scene extends EngineObject {
   _sceneManager: SceneManager | null;
   /** @internal */
   _rootEntities: Entity[] = [];
+  /** @internal */
+  readonly _transformChangeBatch = new TransformChangeBatch();
 
   private _background: Background = new Background(this._engine);
   private _shaderData: ShaderData = new ShaderData(ShaderDataGroup.Scene);

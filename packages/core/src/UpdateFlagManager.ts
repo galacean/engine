@@ -12,6 +12,7 @@ export class UpdateFlagManager {
   _updateFlags: UpdateFlag[] = [];
 
   private _listeners: ((type?: number, param?: unknown) => void)[] = [];
+  private _invalidationListeners?: ((type?: number) => void)[];
 
   /**
    * Create a UpdateFlag.
@@ -51,12 +52,19 @@ export class UpdateFlagManager {
     this._listeners.push(listener);
   }
 
+  /** Register cache invalidation that must run before observers can read the changed state. */
+  addInvalidationListener(listener: (type?: number) => void): void {
+    (this._invalidationListeners ||= []).push(listener);
+  }
+
   /**
    * Remove a listener.
    * @param listener - The listener
    */
   removeListener(listener: (type?: number, param?: unknown) => void): void {
-    Utils.removeFromArray(this._listeners, listener);
+    if (!Utils.removeFromArray(this._listeners, listener) && this._invalidationListeners) {
+      Utils.removeFromArray(this._invalidationListeners, listener);
+    }
   }
 
   /**
@@ -65,13 +73,25 @@ export class UpdateFlagManager {
    * @param param - Event param
    */
   dispatch(type?: number, param?: unknown): void {
-    this.version++;
+    if (this._invalidate(type, param)) this._dispatchListeners(type, param);
+  }
 
+  /** @internal Invalidate immediately and report whether any observers need notification. */
+  _invalidate(type?: number, param?: unknown): boolean {
+    this.version++;
     const updateFlags = this._updateFlags;
     for (let i = updateFlags.length - 1; i >= 0; i--) {
       updateFlags[i].dispatch(type, param);
     }
+    const invalidators = this._invalidationListeners;
+    if (invalidators) {
+      for (let i = invalidators.length - 1; i >= 0; i--) invalidators[i](type);
+    }
+    return this._listeners.length !== 0;
+  }
 
+  /** @internal */
+  _dispatchListeners(type?: number, param?: unknown): void {
     const listeners = this._listeners;
     for (let i = listeners.length - 1; i >= 0; i--) {
       listeners[i](type, param);
