@@ -20,6 +20,8 @@ WORLD_DEMO=forest-benchmark pnpm --dir world dev
 
 Open `/world/demos/forest-benchmark/index.html?seed=1729&mode=billboard&trees=1024`. `mode` also accepts `octahedral`, `auto`, `detail` and `low`; `cascades` accepts `0`, `1`, `2` and `4`. The seed field regenerates a deterministic forest and is also overridable with `?seed=`. Camera height lets you inspect the top capture from above; benchmarks retain a fixed 5 m eye height. The single-tree link exposes elevation, normals/depth and the capture atlas.
 
+Both previews render on every browser animation frame, including when wind is off. During captures and benchmarks, those operations control drawing; continuous preview rendering resumes afterward.
+
 **Octahedral grid** offers 4 × 4, 5 × 5, 6 × 6, 7 × 7, 8 × 8 and 9 × 9 in both demos. Changing it rebakes only the octahedral captures, releases the old textures, updates memory/export metadata and keeps the seed, camera and per-view pixel resolution. `?octahedralGrid=4` through `9` shares the chosen grid in the URL. The grid specifies a half-grid capture budget: **4 → 8, 5 → 13, 6 → 18, 7 → 25, 8 → 32, 9 → 41 images** (`ceil(N² / 2)`). Alternating lattice points cover only the upper hemisphere and are packed into an `N × ceil(N / 2)` rectangular atlas. Odd grids have a few unused cells at the end of the last atlas row; those cells are neither captured nor sampled. Odd grids contain a zenith capture; even grids interpolate it and two omitted horizon corners from neighboring captures. Pixels per view remain independent: 128 in the forest, or the single-tree resolution control.
 
 For measured results, use a production build, keep other GPU workloads closed, and run:

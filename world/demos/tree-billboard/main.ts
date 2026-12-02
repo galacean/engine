@@ -221,6 +221,7 @@ async function start() {
     fieldOfView: camera.fieldOfView
   };
   let busy = false;
+  let benchmarking = false;
   const contactSheet = $<HTMLDetailsElement>("captures");
   const atlasKind = $<HTMLSelectElement>("atlas-kind");
   function previewAtlas() {
@@ -234,6 +235,7 @@ async function start() {
   atlasKind.onchange = previewAtlas;
   let previousResult: Awaited<ReturnType<typeof run>> | undefined;
   async function run() {
+    if (benchmarking) throw new Error("Benchmark already running.");
     const displayTile = Number(tileInput.value);
     const previousDisplay = displayInput.value;
     displayInput.value = "appearance";
@@ -242,6 +244,7 @@ async function start() {
     const color = new Texture2D(engine, canvas.width, canvas.height, TextureFormat.R8G8B8A8_UNorm, false, true);
     const direct = new RenderTarget(engine, canvas.width, canvas.height, color, TextureFormat.Depth16);
     direct.autoGenerateMipmaps = false;
+    benchmarking = true;
     try {
       setPreviewEnvironment(false);
       const result = await benchmark(
@@ -281,6 +284,7 @@ async function start() {
       direct.destroy();
       color.destroy();
       displayInput.value = previousDisplay;
+      benchmarking = false;
       refresh();
     }
   }
@@ -406,6 +410,12 @@ async function start() {
   displayBake(initialTile, firstBake);
   refresh();
   canvas.dataset.state = "ready";
+  function renderFrame() {
+    // Captures and benchmarks issue their own draws while the preview is busy.
+    if (!busy && !benchmarking) draw();
+    requestAnimationFrame(renderFrame);
+  }
+  requestAnimationFrame(renderFrame);
   new ResizeObserver(() => {
     if (!busy) refresh();
   }).observe(canvas);

@@ -180,8 +180,7 @@ async function start() {
     document.querySelector("#metres")!.textContent = distance.value + " m";
     document.querySelector("#degrees")!.textContent = heading.value + "°";
     engine.update();
-    if (windControl.checked) engine.resume();
-    else engine.pause();
+    engine.resume();
   }
   preview();
   form.disabled = false;
