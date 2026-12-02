@@ -38,7 +38,7 @@ export abstract class PhysXActor implements IPhysicsActor {
   replaceShape(previousShape: PhysXShape, newShape: PhysXShape): void {
     this._pxActor.attachShape(newShape._pxShape);
     this._pxActor.detachShape(previousShape._pxShape, true);
-    // Keep trigger overlaps and active contacts tied to this collider ID across shape replacement.
+    // Keep trigger overlaps tied to this collider ID across shape replacement.
     this._scene?._replaceShape(newShape._id);
   }
 

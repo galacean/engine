@@ -7,9 +7,7 @@ import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
  * Abstract base class for PhysX shapes.
  */
 export abstract class PhysXShape implements IPhysicsShape {
-  /** @internal */
-  static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
-
+  protected static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
   private static readonly _tempRotation = new Quaternion();
 
   /** @internal */
@@ -29,7 +27,6 @@ export abstract class PhysXShape implements IPhysicsShape {
 
   /**
    * {@inheritDoc IPhysicsShape.setContactOffset }
-   * @default 0.02f * PxTolerancesScale::length
    */
   setContactOffset(offset: number): void {
     // PhysX requires the contact offset to be greater than the zero rest offset.

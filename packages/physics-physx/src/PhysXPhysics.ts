@@ -38,6 +38,8 @@ export class PhysXPhysics implements IPhysics {
   /** @internal PhysX cooking object for mesh colliders */
   _pxCooking: any;
 
+  private readonly _runtimeMode: PhysXRuntimeMode;
+  private readonly _runtimeUrls?: PhysXRuntimeUrls;
   private _initializePromise: Promise<void> | null = null;
   private _runtime: { delete(): void } | null = null;
 
@@ -47,10 +49,10 @@ export class PhysXPhysics implements IPhysics {
    * @param runtimeUrls - Overrides the packaged loaders. Use a module with a default factory in module Workers
    * and Node.js. Each override must load a matching PhysX build that exports `createPhysicsRuntime`.
    */
-  constructor(
-    private readonly _runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto,
-    private readonly _runtimeUrls?: PhysXRuntimeUrls
-  ) {}
+  constructor(runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto, runtimeUrls?: PhysXRuntimeUrls) {
+    this._runtimeMode = runtimeMode;
+    this._runtimeUrls = runtimeUrls;
+  }
 
   /**
    * Loads the selected PhysX runtime and initializes the backend.

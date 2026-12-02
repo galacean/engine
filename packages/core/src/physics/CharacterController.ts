@@ -1,6 +1,7 @@
 import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterController } from "@galacean/engine-design";
 import { MathUtil, Vector3, type Vector3Like } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
+import type { ICloneHook } from "../clone/ICloneHook";
 import { Entity } from "../Entity";
 import { Collider } from "./Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
@@ -12,7 +13,7 @@ import { Rigidbody } from "./Rigidbody";
  * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
  * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
-export class CharacterController extends Collider {
+export class CharacterController extends Collider implements ICloneHook<CharacterController> {
   // A Transform hook can sync another controller while publishing a moved position.
   private static readonly _tempMovePosition = new Vector3();
   private static readonly _tempSyncPosition = new Vector3();
@@ -133,6 +134,7 @@ export class CharacterController extends Collider {
     }
   }
 
+  /** @internal */
   constructor(entity: Entity) {
     super(entity);
     this._observeUpDirection();

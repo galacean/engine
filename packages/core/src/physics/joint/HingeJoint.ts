@@ -137,11 +137,18 @@ export class HingeJoint extends Joint {
     }
   }
 
+  /** @internal */
   constructor(entity: Entity) {
     super(entity);
     this._observeAxis();
     this._onMotorChanged = this._onMotorChanged.bind(this);
     this._onLimitsChanged = this._onLimitsChanged.bind(this);
+  }
+
+  /** @internal */
+  override _onClone(target: HingeJoint, cloneMap: ReadonlyMap<object, object>): void {
+    super._onClone(target, cloneMap);
+    target._observeAxis();
   }
 
   protected override _destroyNativeJoint(): void {
@@ -153,12 +160,6 @@ export class HingeJoint extends Joint {
       this._velocity = nativeJoint.getVelocity();
     }
     super._destroyNativeJoint();
-  }
-
-  /** @internal */
-  override _onClone(target: HingeJoint, cloneMap: ReadonlyMap<object, object>): void {
-    super._onClone(target, cloneMap);
-    target._observeAxis();
   }
 
   protected override _onDestroy(): void {

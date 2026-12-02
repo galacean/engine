@@ -209,6 +209,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
   }
 
+  /** @internal */
   constructor(entity: Entity) {
     super(entity);
     this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged.bind(this);
