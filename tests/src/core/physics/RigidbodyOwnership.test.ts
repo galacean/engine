@@ -100,20 +100,11 @@ describe("Rigidbody ownership", () => {
   }
 
   function updateFrame(count = 1): void {
-    const stepMs = physics.fixedTimeStep * 1000 + 0.001;
-    let now = performance.now();
-    (engine as any)._time._lastSystemTime = now / 1000;
-    const spy = vi.spyOn(performance, "now").mockImplementation(() => {
-      now += stepMs;
-      return now;
-    });
+    const deltaTime = vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(physics.fixedTimeStep);
     try {
-      for (let i = 0; i < count; i++) {
-        engine.update();
-      }
+      for (let i = 0; i < count; i++) engine.update();
     } finally {
-      spy.mockRestore();
-      (engine as any)._time._lastSystemTime = performance.now() / 1000;
+      deltaTime.mockRestore();
     }
   }
 
@@ -287,19 +278,13 @@ describe("Rigidbody ownership", () => {
       expect(bodyEntity.transform.worldPosition.y).toBeLessThan(1000);
     });
 
-    it("transfers a registered collider to a Rigidbody added in the disabled state", () => {
-      class DisabledRigidbody extends Rigidbody {
-        constructor(entity: Entity) {
-          super(entity);
-          this.enabled = false;
-        }
-      }
-
+    it("transfers a registered collider to a Rigidbody disabled before the next synchronization", () => {
       const entity = root.createChild("body");
       const box = entity.addComponent(BoxCollider);
       expect(hits(0, 1000, 0)).toEqual(names([box]));
 
-      const body = entity.addComponent(DisabledRigidbody);
+      const body = entity.addComponent(Rigidbody);
+      body.enabled = false;
       expect(box.attachedRigidbody).toBe(body);
       expect(hits(0, 1000, 0)).toEqual([]);
 
@@ -924,7 +909,7 @@ describe("Rigidbody ownership", () => {
 
     it("routes compound Stay/Exit, nested Rigidbody contacts, and inner-body destroy transfer", () => {
       const groundEntity = root.createChild("ground");
-      const ground = groundEntity.addComponent(BoxCollider);
+      groundEntity.addComponent(BoxCollider);
 
       const outerEntity = root.createChild("outer");
       outerEntity.transform.setPosition(0, 0.75, 0);
@@ -1145,7 +1130,7 @@ describe("Rigidbody ownership", () => {
           }
         }
       );
-      return { zoneEntity, zone };
+      return zoneEntity;
     };
 
     const createLog = (entity: Entity) => {
@@ -1191,7 +1176,7 @@ describe("Rigidbody ownership", () => {
     targetBody2.isKinematic = true;
     target2.addComponent(BoxCollider);
     const log2 = createLog(target2);
-    const { zoneEntity: zone2 } = createZone(case2, () => {
+    const zone2 = createZone(case2, () => {
       if (!targetBody2.pendingDestroy) targetBody2.destroy();
     });
 
