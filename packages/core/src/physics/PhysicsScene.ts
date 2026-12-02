@@ -99,61 +99,6 @@ export class PhysicsScene {
     return events.length;
   }
 
-  private static _dispatchTrigger(
-    state: PhysicsEventState,
-    current: Rigidbody | Collider,
-    previous: Rigidbody | Collider,
-    self: Collider,
-    other: Collider
-  ): void {
-    if (state === PhysicsEventState.Stay && previous !== current) {
-      PhysicsScene._dispatchScripts(PhysicsEventState.Exit, previous, self, other);
-      PhysicsScene._dispatchScripts(PhysicsEventState.Enter, current, self, other);
-    } else {
-      const receiver = state === PhysicsEventState.Exit ? previous : current;
-      PhysicsScene._dispatchScripts(state, receiver, self, other);
-    }
-  }
-
-  private static _dispatchScripts(
-    state: PhysicsEventState,
-    receiver: Rigidbody | Collider,
-    self: Collider,
-    other: Collider,
-    collision?: Collision
-  ): void {
-    if (receiver.destroyed) return;
-    const scripts = receiver.entity._scripts;
-    const count = scripts.length;
-    const elements = scripts._elements;
-    const first = !collision && state === PhysicsEventState.Stay ? PhysicsScene._firstTriggerStayScript(scripts) : 0;
-    if (first === count) return;
-    scripts._startLoop();
-    try {
-      if (collision) {
-        for (let i = 0; i < count; i++) {
-          const script = elements[i];
-          if (!script) continue;
-          collision.collider = other;
-          collision.selfCollider = self;
-          if (state === PhysicsEventState.Stay) script.onCollisionStay(collision);
-          else if (state === PhysicsEventState.Enter) script.onCollisionEnter(collision);
-          else script.onCollisionExit(collision);
-        }
-      } else {
-        for (let i = first; i < count; i++) {
-          const script = elements[i];
-          if (!script) continue;
-          if (state === PhysicsEventState.Stay) script.onTriggerStay(other, self);
-          else if (state === PhysicsEventState.Enter) script.onTriggerEnter(other, self);
-          else script.onTriggerExit(other, self);
-        }
-      }
-    } finally {
-      scripts._endLoop(PhysicsScene._scriptIndexSetter);
-    }
-  }
-
   private static _addDirty<T extends { _dirtyIndex: number }>(list: T[], item: T): void {
     if (item._dirtyIndex === -1) item._dirtyIndex = list.push(item) - 1;
   }
@@ -1080,8 +1025,8 @@ export class PhysicsScene {
           const receiver1 = receivers[base + 3];
           collision._nativeCollision = event;
           const state = event.state;
-          PhysicsScene._dispatchScripts(state, receiver0, collider0, collider1, collision);
-          PhysicsScene._dispatchScripts(state, receiver1, collider1, collider0, collision);
+          this._dispatchScripts(state, receiver0, collider0, collider1, collision);
+          this._dispatchScripts(state, receiver1, collider1, collider0, collision);
         }
       } finally {
         collision._nativeCollision = null!;
@@ -1103,8 +1048,8 @@ export class PhysicsScene {
         event._previousReceiver0 = current0;
         event._previousReceiver1 = current1;
       }
-      PhysicsScene._dispatchTrigger(state, current0, receivers[base + 4], collider0, collider1);
-      PhysicsScene._dispatchTrigger(state, current1, receivers[base + 5], collider1, collider0);
+      this._dispatchTrigger(state, current0, receivers[base + 4], collider0, collider1);
+      this._dispatchTrigger(state, current1, receivers[base + 5], collider1, collider0);
     }
 
     const totalSlots = triggerOffset + (triggerCount - firstTrigger) * 6;
@@ -1112,6 +1057,59 @@ export class PhysicsScene {
       receivers[i] = null!;
     }
     PhysicsScene._dispatchReceivers.push(receivers);
+  }
+
+  private _dispatchTrigger(
+    state: PhysicsEventState,
+    current: Rigidbody | Collider,
+    previous: Rigidbody | Collider,
+    self: Collider,
+    other: Collider
+  ): void {
+    if (state === PhysicsEventState.Stay && previous !== current) {
+      this._dispatchScripts(PhysicsEventState.Exit, previous, self, other);
+      this._dispatchScripts(PhysicsEventState.Enter, current, self, other);
+    } else {
+      const receiver = state === PhysicsEventState.Exit ? previous : current;
+      this._dispatchScripts(state, receiver, self, other);
+    }
+  }
+
+  private _dispatchScripts(
+    state: PhysicsEventState,
+    receiver: Rigidbody | Collider,
+    self: Collider,
+    other: Collider,
+    collision?: Collision
+  ): void {
+    if (receiver.destroyed) return;
+    const entity = receiver.entity;
+    const scripts = entity._scripts;
+    const count = scripts.length;
+    const elements = scripts._elements;
+    const first = !collision && state === PhysicsEventState.Stay ? PhysicsScene._firstTriggerStayScript(scripts) : 0;
+    if (first === count) return;
+    scripts._startLoop();
+    try {
+      // A previous callback can deactivate this scene or move the receiver to another scene.
+      for (let i = first; i < count && entity._isActiveInHierarchy && entity._scene === this._scene; i++) {
+        const script = elements[i];
+        if (!script) continue;
+        if (collision) {
+          collision.collider = other;
+          collision.selfCollider = self;
+          if (state === PhysicsEventState.Stay) script.onCollisionStay(collision);
+          else if (state === PhysicsEventState.Enter) script.onCollisionEnter(collision);
+          else script.onCollisionExit(collision);
+        } else {
+          if (state === PhysicsEventState.Stay) script.onTriggerStay(other, self);
+          else if (state === PhysicsEventState.Enter) script.onTriggerEnter(other, self);
+          else script.onTriggerExit(other, self);
+        }
+      }
+    } finally {
+      scripts._endLoop(PhysicsScene._scriptIndexSetter);
+    }
   }
 
   private _syncCastDirection(direction: Vector3): Vector3 | null {

@@ -260,6 +260,94 @@ describe("Physics Test", () => {
       }
     });
 
+    it.each(["trigger", "collision"])("stops %s callbacks when the first listener deactivates the scene", (kind) => {
+      const scene = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(scene);
+      const start = performance.now();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(start);
+      scene.physics.fixedTimeStep = 1 / 64;
+      const enter = vi.fn(() => {
+        scene.isActive = false;
+      });
+      const disable = vi.fn();
+      class Listener extends Script {
+        onTriggerEnter = enter;
+        onCollisionEnter = enter;
+        onDisable = disable;
+      }
+      try {
+        enginePhysX.update();
+        for (const x of [0, 5]) {
+          const body = scene.createRootEntity();
+          body.transform.setPosition(x, 0, 0);
+          body.addComponent(Rigidbody).useGravity = false;
+          body.addComponent(BoxCollider);
+          const zone = scene.createRootEntity();
+          zone.transform.setPosition(x, 0, 0);
+          zone.addComponent(BoxCollider).isTrigger = kind === "trigger";
+          for (const entity of [body, zone]) {
+            entity.addComponent(Listener);
+            entity.addComponent(Listener);
+          }
+        }
+
+        clock.mockReturnValue(start + 1000 / 64);
+        enginePhysX.update();
+        expect(disable).toHaveBeenCalledTimes(8);
+        expect(enter).toHaveBeenCalledTimes(1);
+      } finally {
+        scene.destroy();
+        clock.mockRestore();
+      }
+    });
+
+    it("delivers the trigger to its new owner without sending the old owner an exit in another scene", () => {
+      const source = enginePhysX.sceneManager.activeScene;
+      const destination = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(destination);
+      const start = performance.now();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(start);
+      source.physics.fixedTimeStep = 1 / 64;
+      try {
+        enginePhysX.update();
+        const zone = source.createRootEntity().addComponent(BoxCollider);
+        zone.isTrigger = true;
+        const oldOwner = source.createRootEntity();
+        oldOwner.addComponent(Rigidbody).isKinematic = true;
+        const oldEnter = vi.fn();
+        const oldExit = vi.fn();
+        oldOwner.addComponent(
+          class extends Script {
+            onTriggerEnter = oldEnter;
+            onTriggerExit = oldExit;
+          }
+        );
+        const child = oldOwner.createChild();
+        const collider = child.addComponent(BoxCollider);
+        const newOwner = source.createRootEntity();
+        newOwner.addComponent(Rigidbody).isKinematic = true;
+        const newEnter = vi.fn();
+        newOwner.addComponent(
+          class extends Script {
+            onTriggerEnter = newEnter;
+          }
+        );
+
+        clock.mockReturnValue(start + 1000 / 64);
+        enginePhysX.update();
+        expect(oldEnter).toHaveBeenCalledExactlyOnceWith(zone, collider);
+        newOwner.addChild(child);
+        destination.addRootEntity(oldOwner);
+        clock.mockReturnValue(start + 2000 / 64);
+        enginePhysX.update();
+        expect(oldExit.mock.calls.length).toBe(0);
+        expect(newEnter).toHaveBeenCalledExactlyOnceWith(zone, collider);
+      } finally {
+        destination.destroy();
+        clock.mockRestore();
+      }
+    });
+
     it("keeps later trigger receivers when the first Stay handler changes their ownership", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity();
       const step = () => physicsScene._update(physicsScene.fixedTimeStep);

@@ -39,6 +39,8 @@ When two colliders collide or trigger overlaps occur, callback functions in [scr
 - Trigger callbacks receive `(other, self)`: the other Collider and the receiving Collider (`self`, which may live on a child Entity of this Rigidbody).
 - Collision callbacks receive a [Collision](/apis/core/#Collision): `collision.collider` is the other Collider and `collision.selfCollider` is the receiving Collider (identifying the exact child Collider in a compound body). `getContacts()` returns contact points whose normals and impulses point from the other Collider toward the receiver. The Collision data is only valid during the callback; copy what you need to keep.
 
+Each callback is delivered to a receiver that is still active in the physics scene that produced the event. If an earlier callback deactivates that scene or moves the receiver to another scene, its remaining callbacks are skipped.
+
 ### Collider Event Callbacks
 | Event Name | Trigger Timing |
 | --- | --- |
