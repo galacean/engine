@@ -28,7 +28,7 @@ import {
 } from "../../../packages/loader/src/resource-deserialize/resources/parser/ParserContext";
 import { ReflectionParser } from "../../../packages/loader/src/resource-deserialize/resources/parser/ReflectionParser";
 import { SceneParser } from "../../../packages/loader/src/resource-deserialize/resources/scene/SceneParser";
-import { WebGLEngine } from "@galacean/engine";
+import { AssetType, BoundingBox, Vector3, WebGLEngine } from "@galacean/engine";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 Loader.registerClass("Transform", Transform);
@@ -539,6 +539,83 @@ describe("SceneParser v2 entity tree", () => {
     expect(() => new SceneParser(data, context, scene)).toThrow(
       'Unsupported scene format version "undefined". Expected "2.0".'
     );
+  });
+
+  it("loads partial updates to frozen class instances and nested snapshots", async () => {
+    class ViewSettings {
+      #opacity = 1;
+      set opacity(value: number) {
+        this.#opacity = value;
+      }
+      renderStyle(): number {
+        return this.#opacity;
+      }
+    }
+    class ThemeView {
+      opacity = 1;
+      tint = "blue";
+      renderStyle(): string {
+        return this.tint + this.opacity;
+      }
+    }
+    const theme = Object.freeze({ view: new ThemeView() });
+    class Point {
+      constructor(
+        readonly x: number,
+        readonly y: number
+      ) {}
+      sum(): number {
+        return this.x + this.y;
+      }
+    }
+    class FrozenSettingsScript extends Script {
+      options = Object.freeze(new ViewSettings());
+      bounds = Object.freeze(new BoundingBox(new Vector3(1, 2, 3), new Vector3(10, 20, 30)));
+      theme = theme;
+      private _point = Object.freeze(new Point(1, 2));
+      get point(): Point {
+        return this._point;
+      }
+      set point(value: Point) {
+        this._point = Object.freeze(new Point(value.x, value.y));
+      }
+    }
+    Loader.registerClass("FrozenSettingsScript", FrozenSettingsScript);
+    const data = createSceneData(
+      [
+        { name: "widget", components: [0] },
+        { name: "sibling", components: [1] }
+      ],
+      [
+        {
+          type: "FrozenSettingsScript",
+          props: {
+            options: { opacity: 0.25 },
+            point: { x: 4 },
+            bounds: { min: { x: 4 } },
+            theme: { view: { opacity: 0.5 } }
+          },
+          calls: [{ target: ["options"], method: "renderStyle" }]
+        },
+        { type: "FrozenSettingsScript" }
+      ],
+      [0, 1]
+    );
+    const url = "data:application/json," + encodeURIComponent(JSON.stringify(data));
+    const scene = await engine.resourceManager.load<Scene>({ url, type: AssetType.Scene });
+    try {
+      const script = scene.rootEntities[0].getComponent(FrozenSettingsScript);
+      expect(script.options.renderStyle()).toBe(0.25);
+      expect(script.point.sum()).toBe(6);
+      expect(Object.isFrozen(script.point)).toBe(true);
+      expect(script.bounds.min).toBeInstanceOf(Vector3);
+      expect(script.bounds.min).toMatchObject({ x: 4, y: 2, z: 3 });
+      expect(script.theme.view.renderStyle()).toBe("blue0.5");
+      expect(scene.rootEntities[1].getComponent(FrozenSettingsScript).theme.view).toBe(theme.view);
+      expect(theme.view.renderStyle()).toBe("blue1");
+    } finally {
+      scene.destroy();
+    }
   });
 
   it("should build single-root entity tree from flat array", async () => {
