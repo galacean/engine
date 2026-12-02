@@ -698,7 +698,7 @@ describe("SceneParser v2 entity tree", () => {
             {
               method: "addEffect",
               args: [{ $class: "ColorGradingEffect" }],
-              result: { props: { postExposure: { value: 1.5 }, tint: { value: -0.2 }, saturation: { value: 0 } } }
+              result: { props: { contrast: { value: 1.5 }, tint: { value: -0.2 }, saturation: { value: 0 } } }
             }
           ]
         } as any
@@ -719,9 +719,9 @@ describe("SceneParser v2 entity tree", () => {
     expect(effect.threshold.value).to.equal(0.85);
     expect(effect.intensity.value).to.equal(1.25);
     const grading = postProcess.getEffect(ColorGradingEffect)!;
-    expect(grading.postExposure.value).to.equal(1.5);
+    expect(grading.temperature.value).to.equal(0);
     expect(grading.tint.value).to.equal(-0.2);
-    expect(grading.contrast.value).to.equal(1);
+    expect(grading.contrast.value).to.equal(1.5);
     expect(grading.saturation.value).to.equal(0);
     expect(Loader.getClassName(grading.constructor)).to.equal("ColorGradingEffect");
     scene.destroy();

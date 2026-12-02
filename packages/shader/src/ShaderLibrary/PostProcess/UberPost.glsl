@@ -4,11 +4,33 @@
 #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 #ifdef ENABLE_EFFECT_COLOR_GRADING
 	#include "ShaderLibrary/PostProcess/ColorGrading.glsl"
+	highp sampler2D renderer_BlitTexture;
+	#define UberRGB highp vec3
+	#define UberRGBA highp vec4
+#else
+	mediump sampler2D renderer_BlitTexture;
+	#define UberRGB mediump vec3
+	#define UberRGBA mediump vec4
 #endif
 #include "ShaderLibrary/PostProcess/Tonemapping/NeutralTonemapping.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl"
 
-highp sampler2D renderer_BlitTexture;
+struct UberVaryings {
+	vec2 v_uv;
+	#ifdef ENABLE_EFFECT_COLOR_GRADING
+		flat vec3 v_gradedBackdrop;
+	#endif
+};
+
+UberVaryings uberVert(Attributes attr) {
+	UberVaryings v;
+	v.v_uv = vert(attr).v_uv;
+	#ifdef ENABLE_EFFECT_COLOR_GRADING
+		v.v_gradedBackdrop = gradeRGB(material_GradingBackdrop);
+	#endif
+	return v;
+}
+
 #ifdef ENABLE_EFFECT_BLOOM
 	#include "ShaderLibrary/PostProcess/Filtering.glsl"
 	mediump sampler2D material_BloomTexture;
@@ -18,28 +40,31 @@ highp sampler2D renderer_BlitTexture;
 	vec4 material_BloomDirtTilingOffset;
 	vec4 material_BloomIntensityParams;
 
-	highp vec3 getBloom(vec2 uv) {
+	UberRGB applyBloom(UberRGB color, vec2 uv) {
 		#ifdef BLOOM_HQ
-			highp vec3 bloom = sampleTexture2DBicubic(material_BloomTexture, uv, material_BloomTexelSize).rgb;
+			UberRGB bloom = sampleTexture2DBicubic(material_BloomTexture, uv, material_BloomTexelSize).rgb;
 		#else
-			highp vec3 bloom = texture2D(material_BloomTexture, uv).rgb;
+			UberRGB bloom = texture2D(material_BloomTexture, uv).rgb;
 		#endif
-		highp vec3 tint = material_BloomTint.rgb;
+		bloom *= material_BloomIntensityParams.x;
+		color += bloom * material_BloomTint.rgb;
 		#ifdef BLOOM_DIRT
 			vec2 dirtUV = uv * material_BloomDirtTilingOffset.xy + material_BloomDirtTilingOffset.zw;
-			tint += texture2D(material_BloomDirtTexture, dirtUV).rgb * material_BloomIntensityParams.y;
+			UberRGB dirt = texture2D(material_BloomDirtTexture, dirtUV).rgb;
+			dirt *= material_BloomIntensityParams.y;
+			color += dirt * bloom;
 		#endif
-		return bloom * material_BloomIntensityParams.x * tint;
+		return color;
 	}
 #endif
 
-void frag(Varyings v) {
-	highp vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+void frag(UberVaryings v) {
+	UberRGBA color = texture2D(renderer_BlitTexture, v.v_uv);
 	#ifdef ENABLE_EFFECT_BLOOM
-		color.rgb += getBloom(v.v_uv);
+		color.rgb = applyBloom(color.rgb, v.v_uv);
 	#endif
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		color.rgb = applyColorGrading(color.rgb, color.a);
+		color.rgb = applyColorGrading(color.rgb, color.a, v.v_gradedBackdrop);
 	#endif
 	#ifdef ENABLE_EFFECT_TONEMAPPING
 		#if TONEMAPPING_MODE == 0

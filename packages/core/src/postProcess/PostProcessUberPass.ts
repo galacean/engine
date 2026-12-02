@@ -1,4 +1,4 @@
-import { Color, MathUtil, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Matrix, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { BackgroundMode } from "../enums/BackgroundMode";
@@ -43,7 +43,7 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
-    uberShaderData.setVector3(ColorGradingEffect._colorGradingParams, new Vector3());
+    uberShaderData.setVector2(ColorGradingEffect._colorGradingParams, new Vector2());
     uberShaderData.setMatrix(ColorGradingEffect._whiteBalanceMatrixProp, new Matrix());
     uberShaderData.setVector3(ColorGradingEffect._gradingBackdropProp, new Vector3());
   }
@@ -107,10 +107,8 @@ export class PostProcessUberPass extends PostProcessPass {
       return;
     }
     data.enableMacro(ColorGradingEffect._enableMacro);
-    const { postExposure, contrast, saturation, temperature, tint } = blend;
-    data
-      .getVector3(ColorGradingEffect._colorGradingParams)
-      .set(2 ** postExposure.value, contrast.value, saturation.value);
+    const { contrast, saturation, temperature, tint } = blend;
+    data.getVector2(ColorGradingEffect._colorGradingParams).set(contrast.value, saturation.value);
     computeWhiteBalanceMatrix(
       temperature.value,
       tint.value,

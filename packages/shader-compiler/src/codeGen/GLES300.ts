@@ -50,7 +50,7 @@ export class GLES300Visitor extends GLESVisitor {
 
   override getVaryingProp(prop: StructProp): string {
     const qualifier = this.context.stage === EShaderStage.FRAGMENT ? "in" : "out";
-    return `${qualifier} ${prop.typeInfo.typeLexeme} ${this.interfaceName(prop, ShaderStructRole.Varying)};`;
+    return `${prop.isFlat ? "flat " : ""}${qualifier} ${prop.typeInfo.typeLexeme} ${this.interfaceName(prop, ShaderStructRole.Varying)};`;
   }
 
   override getMRTProp(prop: StructProp): string {

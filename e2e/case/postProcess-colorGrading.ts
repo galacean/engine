@@ -47,7 +47,6 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   });
   const volume = scene.createRootEntity().addComponent(PostProcess);
   const grading = volume.addEffect(ColorGradingEffect)!;
-  grading.postExposure.value = 0.5;
   grading.temperature.value = 0.45;
   grading.tint.value = 0.25;
   grading.contrast.value = 1.25;

@@ -80,11 +80,10 @@ The Bloom effect adds a halo-like quality to images.
 
 [API](/apis/core/#ColorGradingEffect)
 
-Color grading runs after Bloom composition and before Tonemapping. The camera blends the active global and local volumes, then the Uber pass applies their settings. It skips grading when all five blended values equal their defaults.
+Color grading runs after Bloom composition and before Tonemapping. The camera blends the active global and local volumes, then the Uber pass applies their settings. It skips grading when all blended values equal their defaults.
 
 | Property | Range | Default | Effect |
 | --- | --- | --- | --- |
-| `postExposure` | −10 to +10 EV | 0 | Each additional stop doubles linear RGB. Bloom has already applied its brightness threshold. |
 | `temperature` | −1 to +1 | 0 | Negative values cool the image and positive values warm it. |
 | `tint` | −1 to +1 | 0 | Negative values shift the white balance toward green and positive values toward magenta. |
 | `contrast` | 0 to 2 | 1 | Multiplies logarithmic contrast around 18% gray. At 0, every opaque color becomes middle gray. |

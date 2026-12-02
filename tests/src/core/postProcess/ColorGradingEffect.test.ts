@@ -5,6 +5,7 @@ import {
   Camera,
   Color,
   ColorGradingEffect,
+  Engine,
   Layer,
   Matrix,
   MeshRenderer,
@@ -58,7 +59,6 @@ function whiteBalance(r: number, g: number, b: number, temperature: number, tint
 
 describe("ColorGradingEffect", () => {
   it.each([
-    ["postExposure", -10, 0, 10],
     ["temperature", -1, 0, 1],
     ["tint", -1, 0, 1],
     ["contrast", 0, 1, 2],
@@ -83,18 +83,18 @@ describe("ColorGradingEffect", () => {
     expect(effect.isValid()).toBe(false);
   });
 
-  it("blends exposure in EV and saturation as a multiplier while inheriting a disabled tint override", () => {
+  it("blends temperature and saturation while inheriting a disabled tint override", () => {
     const local = new ColorGradingEffect();
-    local.postExposure.value = 2;
+    local.temperature.value = 1;
     local.saturation.value = 0;
     local.tint.value = 0.6;
     local.tint.enabled = false;
     for (const weight of [0, 0.25, 0.5, 1]) {
       const blended = new ColorGradingEffect();
-      blended.postExposure.value = -2;
+      blended.temperature.value = -1;
       blended.tint.value = -0.2;
       blended._lerp(local, weight);
-      expect(blended.postExposure.value).toBe(-2 + 4 * weight);
+      expect(blended.temperature.value).toBe(-1 + 2 * weight);
       expect(blended.saturation.value).toBe(1 - weight);
       expect(blended.tint.value).toBe(-0.2);
     }
@@ -234,20 +234,35 @@ describe("Uber color grading", () => {
     expect(error).toBe(WebGL2RenderingContext.NO_ERROR);
   });
 
-  it("grades exposure, saturation, temperature and log contrast on an sRGB target", () => {
+  it.each([
+    [false, "mediump"],
+    [true, "highp"]
+  ] as const)("compiles the Uber precision and backdrop varying with grading enabled = %s", (enabled, precision) => {
+    const sources = vi.spyOn(engine._hardwareRenderer.gl, "shaderSource");
+    const macros = ["ENABLE_EFFECT_BLOOM", "BLOOM_DIRT"];
+    if (enabled) macros.push("ENABLE_EFFECT_COLOR_GRADING");
+    expect(Engine._builtinShaders.uber.compileVariant(engine, macros)).toBe(true);
+    const [vertex, fragment] = sources.mock.calls.map(([, source]) => source);
+    for (const declaration of ["sampler2D renderer_BlitTexture", "vec4 color", "vec3 bloom", "vec3 dirt"]) {
+      expect(fragment).toContain(`${precision} ${declaration}`);
+    }
+    const gradeBackdrop = /gradeRGB\s*\(\s*material_GradingBackdrop\s*\)/;
+    expect(fragment).not.toMatch(gradeBackdrop);
+    if (enabled) {
+      expect(vertex).toMatch(gradeBackdrop);
+      expect(vertex).toContain("flat out vec3 v_gradedBackdrop");
+      expect(fragment).toContain("flat in vec3 v_gradedBackdrop");
+    } else {
+      expect(vertex + fragment).not.toContain("v_gradedBackdrop");
+    }
+  });
+
+  it("grades saturation, temperature and log contrast on an sRGB target", () => {
     setOutput(camera, TextureFormat.R8G8B8A8_UNorm, MSAASamples.None, true);
     const rgb = [0.04, 0.18, 0.4];
     scene.background.solidColor.set(rgb[0], rgb[1], rgb[2], 1);
     expectChannels(render(), rgb.map(Color.linearToSRGBSpace), 2);
     expect(scene.postProcessManager._isValid()).toBe(false);
-    grading.postExposure.value = 1;
-    expectChannels(
-      render(),
-      rgb.map((v) => Color.linearToSRGBSpace(2 * v)),
-      2
-    );
-    expect(scene.postProcessManager._isValid()).toBe(true);
-    grading.postExposure.value = 0;
     const gray = 0.2126729 * rgb[0] + 0.7151522 * rgb[1] + 0.072175 * rgb[2];
     for (const saturation of [0, 2]) {
       grading.saturation.value = saturation;
@@ -257,6 +272,7 @@ describe("Uber color grading", () => {
         2
       );
     }
+    expect(scene.postProcessManager._isValid()).toBe(true);
     grading.saturation.value = 1;
     scene.background.solidColor.set(0.25, 0.25, 0.25, 1);
     grading.temperature.value = 1;
@@ -293,9 +309,9 @@ describe("Uber color grading", () => {
     second.priority = 1;
     const overrides = overlay.addEffect(ColorGradingEffect)!;
     overrides.tint.value = -0.6;
-    overrides.postExposure.enabled = false;
+    overrides.temperature.enabled = false;
     grading.tint.value = 0.6;
-    grading.postExposure.value = -1;
+    grading.temperature.value = -0.25;
     camera.postProcessMask = Layer.Layer0;
     second.postProcessMask = Layer.Layer0 | Layer.Layer1;
     addBloom(10, overlay); // Exercise shared Uber state even when the second camera's grading is disabled.
@@ -305,25 +321,29 @@ describe("Uber color grading", () => {
       engine.update();
       expect(uber.mock.calls.map(([view]) => view.entity.name)).toEqual([first.entity.name, last.entity.name]);
     };
-    const expected = (tint: number, ev: number) => whiteBalance(0.25, 0.25, 0.25, 0, tint).map((v) => v * 2 ** ev);
+    const expected = (temperature: number, tint: number) => {
+      const alpha = scene.background.solidColor.a;
+      return [...whiteBalance(0.25, 0.25, 0.25, temperature, tint).map((v) => v * alpha), alpha];
+    };
     checkOrder(camera, second);
     const magenta = readCenter();
     const green = readCenter(second);
-    expectChannels(magenta, [...expected(0.6, -1), 1]);
-    expectChannels(green, [...expected(-0.6, -1), 1]);
+    expectChannels(magenta, expected(-0.25, 0.6));
+    expectChannels(green, expected(-0.25, -0.6));
     expect(magenta[0]).toBeGreaterThan(magenta[1]);
     expect(green[1]).toBeGreaterThan(green[0]);
     camera.priority = second.priority + 1;
-    overrides.postExposure.enabled = true;
-    overrides.postExposure.value = 1;
+    scene.background.solidColor.a = 0.5;
+    overrides.temperature.enabled = true;
+    overrides.temperature.value = 0.25;
     checkOrder(second, camera);
-    expectChannels(readCenter(), expected(0.6, -1));
-    expectChannels(readCenter(second), expected(-0.6, 1));
+    expectChannels(readCenter(), expected(-0.25, 0.6));
+    expectChannels(readCenter(second), expected(0.25, -0.6));
     overrides.enabled = false;
     second.postProcessMask = Layer.Layer1;
     checkOrder(second, camera);
-    expectChannels(readCenter(second), [0.25, 0.25, 0.25, 1]);
-    expectChannels(readCenter(), expected(0.6, -1));
+    expectChannels(readCenter(second), [0.125, 0.125, 0.125, 0.5]);
+    expectChannels(readCenter(), expected(-0.25, 0.6));
   });
 
   it("keeps additive particle light independent of clear alpha through occlusion and Bloom", () => {
@@ -473,15 +493,24 @@ describe("Uber color grading", () => {
     engine.addPostProcessPass(copy);
     const copied = vi.spyOn(copy, "onRender");
     expect(render()).toEqual(input);
+    grading.temperature.value = -0.5;
+    grading.tint.value = 0.25;
     grading.contrast.value = 1.5;
-    const uncovered = 1 - input[3];
-    const expected = [backdrop.r, backdrop.g, backdrop.b].map(
-      (bg, i) => contrastAt(input[i] + uncovered * bg, 1.5) - uncovered * contrastAt(bg, 1.5)
-    );
-    expectChannels(render(), [...expected, input[3]]);
+    grading.saturation.value = 0.7;
+    const actual = render();
     replace.isActive = false;
-    expect(render()[2]).toBeCloseTo(contrastAt(backdrop.b, 1.5), 3);
-    expect(copied).toHaveBeenCalledTimes(3);
+    const gradedBackdrop = render();
+    const uncovered = 1 - input[3];
+    backdrop.set(
+      input[0] + uncovered * backdrop.r,
+      input[1] + uncovered * backdrop.g,
+      input[2] + uncovered * backdrop.b,
+      1
+    );
+    const gradedComposite = render();
+    const expected = gradedComposite.slice(0, 3).map((v, i) => Math.max(0, v - uncovered * gradedBackdrop[i]));
+    expectChannels(actual, [...expected, input[3]]);
+    expect(copied).toHaveBeenCalledTimes(4);
   });
 
   it("preserves clear coverage and grades zero-alpha Bloom after its brightness threshold", () => {
@@ -511,22 +540,35 @@ describe("Uber color grading", () => {
       return peak;
     };
     expect(halo()).toBe(0);
-    for (const contrast of [0.5, 2]) {
-      grading.contrast.value = contrast;
-      expect(halo()).toBeGreaterThan(0.05);
-    }
     grading.contrast.value = 1;
     const neutral = halo();
-    grading.postExposure.value = 1;
-    expect(halo()).toBeCloseTo(2 * neutral, 2);
+    expect(neutral).toBeGreaterThan(0);
+    for (const contrast of [0.5, 2]) {
+      grading.contrast.value = contrast;
+      const expected = contrastAt(neutral, contrast) - contrastAt(0, contrast);
+      expect(halo() / expected).toBeCloseTo(1, 2);
+    }
   });
 
-  it("keeps +10 EV HDR radiance finite through ACES", () => {
+  it("preserves the unlit channels of a blue additive particle over a transparent HDR clear", () => {
     setOutput(camera);
-    scene.background.solidColor.set(100, 80, 60, 1);
-    grading.postExposure.value = 10;
+    scene.background.solidColor.set(128, 256, 512, 0);
+    grading.contrast.value = 2;
+    addParticle().baseColor.set(0, 0, 0.5, 0.5);
+    const [red, green, blue, alpha] = render();
+    expect([red, green, alpha]).toEqual([0, 0, 0]);
+    expect(blue).toBeGreaterThan(0);
+  });
+
+  it("keeps high-contrast HDR highlights finite through ACES", () => {
+    setOutput(camera);
+    scene.background.solidColor.set(256, 200, 160, 1);
+    grading.contrast.value = 2;
     grading.temperature.value = 0.25;
     expect(render()[0]).toBeGreaterThan(65504);
+    scene.background.solidColor.a = 0;
+    expect(render()).toEqual([0, 0, 0, 0]);
+    scene.background.solidColor.a = 1;
     post.addEffect(TonemappingEffect)!.mode.value = TonemappingMode.ACES;
     const mapped = render();
     for (const v of mapped.slice(0, 3)) {
