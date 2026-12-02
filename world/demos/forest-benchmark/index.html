@@ -60,6 +60,17 @@
               <option value="mesh">Existing mesh LODs</option>
             </select></label
           >
+          <label
+            >Octahedral grid
+            <select id="octahedral-grid">
+              <option value="4">4 × 4 · 16 views</option>
+              <option value="5">5 × 5 · 25 views</option>
+              <option value="6">6 × 6 · 36 views</option>
+              <option value="7" selected>7 × 7 · 49 views</option>
+              <option value="8">8 × 8 · 64 views</option>
+              <option value="9">9 × 9 · 81 views</option>
+            </select>
+          </label>
           <label id="mesh-lod-control" hidden
             >Mesh LOD
             <select id="mesh-lod">
@@ -68,6 +79,7 @@
               <option value="low">Lowest mesh LOD</option>
             </select></label
           >
+          <p id="octahedral-info" class="description"></p>
           <p id="representation-note" class="description"></p>
           <label>Preview wind <input id="wind" type="checkbox" /></label>
           <label for="distance">Orbit radius <output id="metres">60 m</output></label>
@@ -122,10 +134,10 @@
           </div>
           <p class="description">
             1% low uses the mean of the slowest 1% of frames. Draw totals include the ground and shadow passes. Both
-            captured representations share one bake per species. Billboards draw eight vertical cards and one horizontal
-            card; octahedral impostors blend three of 49 hemisphere views with normals, depth correction and cast
-            shadows. Each tree supplies its own size, rotation and colours. Shared bakes approximate the species shape;
-            mesh LODs retain each generated branch and leaf variation.
+            captured representations share one bake per species. Billboards draw one camera-facing card using eight side
+            captures and one top capture; octahedral impostors blend three views from the selected hemisphere grid with
+            normals, depth correction and cast shadows. Each tree supplies its own size, rotation and colours. Shared
+            bakes approximate the species shape; mesh LODs retain each generated branch and leaf variation.
           </p>
           <button id="export" class="secondary">Download JSON</button>
         </section>

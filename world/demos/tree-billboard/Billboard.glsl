@@ -10,7 +10,6 @@
 struct Attributes {
   vec3 POSITION;
   vec2 TEXCOORD_0;
-  vec2 TEXCOORD_1; // Fixed capture index for this card.
   #ifdef BILLBOARD_FOREST
     vec4 ASSEMBLY_POSITION;
     vec4 ASSEMBLY_ROTATION;
@@ -24,6 +23,8 @@ struct Varyings {
   vec2 tile;
   vec3 positionWS;
   vec4 positionCS;
+  vec3 capturePlaneWS;
+  vec3 captureDepthWS;
   float sourceY;
   #ifdef BILLBOARD_FOREST
     vec2 yaw;
@@ -61,6 +62,19 @@ vec3 billboardWorldNormal(vec3 normal, Varyings v) {
   return normalize(normal);
 }
 
+float billboardView(vec3 direction) {
+  float angle = atan(direction.x, direction.z);
+  float frame = mod(floor(angle * (4.0 / 3.141592653589793) + 0.5) + 8.0, 8.0);
+  float heading = frame * (3.141592653589793 / 4.0);
+  float sideScore = dot(direction.xz, vec2(sin(heading), cos(heading)));
+  return direction.y > sideScore ? 8.0 : frame;
+}
+
+vec3 billboardRotate(vec3 value, vec2 yaw) {
+  return vec3(yaw.y * value.x + yaw.x * value.z, value.y,
+    -yaw.x * value.x + yaw.y * value.z);
+}
+
 Varyings vert(Attributes a) {
   Varyings v;
   vec3 center = material_Center;
@@ -76,23 +90,41 @@ Varyings vert(Attributes a) {
     v.bark = a.ASSEMBLY_TREE_VARIATION.xyz;
     v.foliage = a.ASSEMBLY_COLOR.rgb;
   #endif
-  vec3 offset = a.POSITION * scale;
-  offset = vec3(yaw.y * offset.x + yaw.x * offset.z, offset.y,
-    -yaw.x * offset.x + yaw.y * offset.z);
-  float frame = a.TEXCOORD_1.x;
+  #ifdef BILLBOARD_SHADOW
+    vec3 towardViewer = material_Sun;
+    vec3 facing = normalize(material_Sun);
+  #else
+    vec3 towardViewer = camera_Position - center;
+    // Follow the viewport plane, including pitch.
+    vec3 facing = normalize(-camera_Forward);
+  #endif
+  vec3 localDirection = billboardRotate(towardViewer, vec2(-yaw.x, yaw.y)) / scale;
+  float frame = billboardView(localDirection);
+  float heading = frame * (3.141592653589793 / 4.0);
+  bool top = frame > 7.5;
+  vec3 captureRight = top ? vec3(-1.0, 0.0, 0.0) : vec3(cos(heading), 0.0, -sin(heading));
+  vec3 captureUp = top ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+  vec3 captureOffset = billboardRotate((captureRight * a.POSITION.x + captureUp * a.POSITION.y) * scale, yaw);
+  // Flatten this view into the viewport plane. Projecting the original axes keeps
+  // the root aligned with the ground and preserves top-view yaw and foreshortening.
+  vec3 offset = captureOffset - facing * dot(captureOffset, facing);
   v.tile = vec2(mod(frame, material_Atlas.x), floor(frame / material_Atlas.x));
   v.uv = a.TEXCOORD_0;
-  v.sourceY = a.POSITION.y + material_CaptureCenterY;
+  v.sourceY = (top ? 0.0 : a.POSITION.y) + material_CaptureCenterY;
+  vec3 captureNormal = cross(captureRight, captureUp);
+  v.capturePlaneWS = center + captureOffset;
+  v.captureDepthWS = billboardRotate(captureNormal * scale, yaw);
   v.positionWS = center + offset;
-  #ifdef BILLBOARD_SHADOW
-    v.positionWS += material_Sun * scene_ShadowBias.x;
-  #endif
   v.positionCS = camera_VPMat * vec4(v.positionWS, 1.0);
   gl_Position = v.positionCS;
   #if defined(NEED_CALCULATE_SHADOWS) && SCENE_SHADOW_CASCADED_COUNT == 1
     v.shadowCoord = getShadowCoord(v.positionWS);
   #endif
   return v;
+}
+
+vec3 billboardSurfacePosition(Varyings v, float depth) {
+  return v.capturePlaneWS + v.captureDepthWS * ((depth - 0.5) * material_Atlas.w);
 }
 
 void frag(Varyings v) {
@@ -103,10 +135,20 @@ void frag(Varyings v) {
   vec2 uv = (v.tile + clamp(v.uv, vec2(border), vec2(1.0 - border))) / material_Atlas.xy;
   vec4 color = textureLod(material_ColorAtlas, uv, lod);
   if (color.a < 0.4) discard;
+  vec4 packed = textureLod(material_NormalDataAtlas, uv, lod);
+  vec4 data = packed / color.a;
+  // Use the captured surface for lighting and shadows, not the rotating quad's plane.
+  v.positionWS = billboardSurfacePosition(v, data.a);
+  #ifdef BILLBOARD_SHADOW
+    v.positionWS += material_Sun * scene_ShadowBias.x;
+  #endif
+  v.positionCS = camera_VPMat * vec4(v.positionWS, 1.0);
+  gl_FragDepthEXT = clamp(v.positionCS.z / v.positionCS.w * 0.5 + 0.5, 0.0, 1.0);
   #ifndef BILLBOARD_SHADOW
-    vec4 data = textureLod(material_NormalDataAtlas, uv, lod);
-    vec2 weights = impostorSurfaceWeights(data, textureLod(material_LeafAtlas, uv, lod).r, color.a);
-    data /= color.a;
+    #if defined(NEED_CALCULATE_SHADOWS) && SCENE_SHADOW_CASCADED_COUNT == 1
+      v.shadowCoord = getShadowCoord(v.positionWS);
+    #endif
+    vec2 weights = impostorSurfaceWeights(packed, textureLod(material_LeafAtlas, uv, lod).r, color.a);
     vec3 normal = billboardWorldNormal(impostorDecodeNormal(data.rg), v);
     float visibility = weights.x;
     float leaf = weights.y;
@@ -114,7 +156,9 @@ void frag(Varyings v) {
     #ifdef BILLBOARD_FOREST
       albedo *= mix(v.bark, v.foliage, leaf);
     #endif
-    vec3 rgb = lightImpostor(v, albedo, normal, visibility, leaf, v.sourceY);
+    float sourceY = v.sourceY;
+    if (v.tile.y * material_Atlas.x + v.tile.x > 7.5) sourceY += (data.a - 0.5) * material_Atlas.w;
+    vec3 rgb = lightImpostor(v, albedo, normal, visibility, leaf, sourceY);
     if (material_Display > 1.5) rgb = vec3(data.a);
     else if (material_Display > 0.5) rgb = normal * 0.5 + 0.5;
     gl_FragColor = vec4(rgb, 1.0);

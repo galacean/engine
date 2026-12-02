@@ -20,7 +20,7 @@ import { benchmark, makeTimer, percentile, type Mode, type Pose } from "./Benchm
 import { billboardTextureMemory, createBillboard } from "./Billboard";
 import { createOctahedral, type CaptureDisplay } from "./Octahedral";
 import { BILLBOARD_VIEWS } from "./BillboardViews";
-import { OCTAHEDRAL_VIEWS } from "./OctahedralViews";
+import { OCTAHEDRAL_AXIS, octahedralGridSize } from "./OctahedralViews";
 import { loadTree, species } from "./Tree";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,12 +28,14 @@ const canvas = $<HTMLCanvasElement>("tree");
 const form = $<HTMLFieldSetElement>("controls");
 const modeInput = $<HTMLSelectElement>("mode");
 const tileInput = $<HTMLSelectElement>("tile");
+const gridInput = $<HTMLSelectElement>("octahedral-grid");
 const shadows = $<HTMLInputElement>("shadows");
 const status = $("status");
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 async function start() {
   const params = new URLSearchParams(location.search);
+  gridInput.value = String(octahedralGridSize(Number(params.get("octahedralGrid") ?? OCTAHEDRAL_AXIS)));
   if (["128", "256", "512"].includes(params.get("tile") ?? "")) tileInput.value = params.get("tile")!;
   const engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
   engine.canvas.setAutoResolution(1 / devicePixelRatio);
@@ -109,28 +111,33 @@ async function start() {
       engine.update();
     }
   }
-  function bake(tile: number, viewCpuMs?: number[]) {
+  function bake(tile: number, viewCpuMs?: number[], octahedralOnly = false) {
     const previous = current;
     const hadGround = ground.enabled;
     capturing = true;
     try {
       setPreviewEnvironment(false);
       select("detail");
-      cards.bake(
+      if (!octahedralOnly)
+        cards.bake(
+          tile,
+          viewCpuMs
+            ? () => {
+                const start = performance.now();
+                draw();
+                viewCpuMs.push(performance.now() - start);
+              }
+            : draw
+        );
+      octahedral.bake(
         tile,
-        viewCpuMs
-          ? () => {
-              const start = performance.now();
-              draw();
-              viewCpuMs.push(performance.now() - start);
-            }
-          : draw
+        () => {
+          const start = performance.now();
+          draw();
+          viewCpuMs?.push(performance.now() - start);
+        },
+        Number(gridInput.value)
       );
-      octahedral.bake(tile, () => {
-        const start = performance.now();
-        draw();
-        viewCpuMs?.push(performance.now() - start);
-      });
     } finally {
       capturing = false;
       setPreviewEnvironment(hadGround);
@@ -167,7 +174,7 @@ async function start() {
             .map(([x, y, weight]) => `(${x}, ${y}) ${Math.round(weight * 100)}%`)
             .join(" · ")
         : mode === "billboard"
-          ? "8 vertical + 1 horizontal card · 18 triangles"
+          ? "1 camera-facing card · 9 captured views · 2 triangles"
           : level === null
             ? "Mesh culled"
             : `Mesh LOD ${level}`;
@@ -176,10 +183,15 @@ async function start() {
   setPreviewEnvironment(false);
   engine.update();
   const sourceFirstDraw = params.get("source") === "drawn" ? await time(() => show("detail", 0, 35)) : null;
-  status.textContent = `Capturing ${OCTAHEDRAL_VIEWS} hemisphere views and nine billboard views…`;
+  status.textContent = `Capturing ${Number(gridInput.value) ** 2} hemisphere views and nine billboard views…`;
   const initialTile = Number(tileInput.value);
   const viewCpuMs: number[] = [];
-  const firstBake = { tile: initialTile, ...(await time(() => bake(initialTile, viewCpuMs))), viewCpuMs };
+  const firstBake = {
+    gridSize: Number(gridInput.value),
+    tile: initialTile,
+    ...(await time(() => bake(initialTile, viewCpuMs))),
+    viewCpuMs
+  };
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
   const metadata = {
     species,
@@ -189,7 +201,12 @@ async function start() {
     sourceLoadMs,
     sourceFirstDraw,
     firstBake,
-    octahedralViews: OCTAHEDRAL_VIEWS,
+    get octahedralGridSize() {
+      return octahedral.textureMemory().gridSize;
+    },
+    get octahedralViews() {
+      return octahedral.textureMemory().views;
+    },
     projection: "hemioctahedral",
     normalDepthFormat: floatCapture ? "RGBA16F" : "RGBA8",
     get atlasMemory() {
@@ -277,20 +294,21 @@ async function start() {
       console.error(e);
     } finally {
       form.disabled = busy = false;
+      gridInput.value = String(octahedral.textureMemory().gridSize);
       previewAtlas();
       refresh();
     }
   }
-  function displayBake(tile: number, timing: Awaited<ReturnType<typeof time>>) {
+  function displayBake(tile: number, timing: Awaited<ReturnType<typeof time>>, octahedralOnly = false) {
     const gpu = timing.gpuMs === null ? "GPU timer unavailable" : timing.gpuMs.toFixed(1) + " ms GPU";
-    status.textContent = `${OCTAHEDRAL_VIEWS} hemisphere + ${BILLBOARD_VIEWS} billboard views at ${tile} px · ${timing.cpuMs.toFixed(1)} ms CPU · ${gpu}`;
+    status.textContent = `${octahedral.textureMemory().views} hemisphere${octahedralOnly ? "" : ` + ${BILLBOARD_VIEWS} billboard`} views at ${tile} px · ${timing.cpuMs.toFixed(1)} ms CPU · ${gpu}`;
     const memory = atlasMemory();
     const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
     $("texture-memory").textContent =
       `Impostor textures: ${mib(memory.totalBytes)} MiB including mipmaps ` +
       `(${mib(memory.colorBytes)} color + ${mib(memory.normalDepthBytes)} normals/depth + ${mib(memory.leafBytes)} leaf weight). ` +
       `${memory.width} × ${memory.height} per atlas · ${memory.colorFormat} + ${memory.normalDepthFormat} + ${memory.leafFormat}. ` +
-      `Lit nine-card billboard adds ${mib(memory.comparisonBytes)} MiB (colour + normals/shading + leaf weight). ` +
+      `Lit camera-facing billboard adds ${mib(memory.comparisonBytes)} MiB (colour + normals/shading + leaf weight). ` +
       `Atlas total in this preview: ${mib(memory.previewTotalBytes)} MiB.`;
   }
   function atlasMemory() {
@@ -306,6 +324,18 @@ async function start() {
     });
   $("rebake").onclick = rebake;
   tileInput.onchange = rebake;
+  gridInput.onchange = () =>
+    lock(async () => {
+      status.textContent = `Rebaking ${gridInput.value} × ${gridInput.value} hemisphere views…`;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const tile = Number(tileInput.value);
+      displayBake(tile, await time(() => bake(tile, undefined, true)), true);
+      previousResult = undefined;
+      $("results").hidden = true;
+      const url = new URL(location.href);
+      url.searchParams.set("octahedralGrid", gridInput.value);
+      history.replaceState(null, "", url);
+    });
   for (const id of ["angle", "distance", "elevation", "mode", "shadows", "display", "blending", "depth-correction"])
     $(id).oninput = refresh;
   const timingPass = $<HTMLSelectElement>("timing-pass");

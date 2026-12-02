@@ -44,7 +44,7 @@ import {
 import { bakeTreeAtlas, bindBillboardAtlas, billboardTextureMemory } from "../tree-billboard/Billboard";
 import { createOctahedral } from "../tree-billboard/Octahedral";
 import { BILLBOARD_VIEWS } from "../tree-billboard/BillboardViews";
-import { OCTAHEDRAL_VIEWS } from "../tree-billboard/OctahedralViews";
+import { OCTAHEDRAL_AXIS, octahedralGridSize } from "../tree-billboard/OctahedralViews";
 import { createForestCard } from "./ForestCards";
 
 export const ATLAS_TILE = 256;
@@ -246,8 +246,10 @@ export async function createForest(
   camera: Camera,
   seed: number,
   floatCapture: boolean,
-  gl: WebGL2RenderingContext
+  gl: WebGL2RenderingContext,
+  gridSize = OCTAHEDRAL_AXIS
 ) {
+  gridSize = octahedralGridSize(gridSize);
   const scene = owner.scene!;
   const layout = generateLayout(seed);
   const trees = await loadBenchmarkTrees(owner, camera, Object.keys(layout.modelCounts));
@@ -324,10 +326,14 @@ export async function createForest(
       true
     );
     const octahedralBake = await time(() =>
-      impostor.bake(OCTAHEDRAL_TILE, () => {
-        pool.update(Infinity);
-        camera.render();
-      })
+      impostor.bake(
+        OCTAHEDRAL_TILE,
+        () => {
+          pool.update(Infinity);
+          camera.render();
+        },
+        gridSize
+      )
     );
     return {
       tree,
@@ -371,15 +377,17 @@ export async function createForest(
     activeCount = 0;
   return {
     layout,
-    atlasSources: Array.from(
-      speciesCards,
-      ([speciesGroup, { tree, atlas, impostor, billboardBake, octahedralBake }]) => ({
+    get gridSize() {
+      return gridSize;
+    },
+    get atlasSources() {
+      return Array.from(speciesCards, ([speciesGroup, { tree, atlas, impostor, billboardBake, octahedralBake }]) => ({
         speciesGroup,
         sourceModel: tree.id,
         billboard: {
           bake: billboardBake,
           views: BILLBOARD_VIEWS,
-          cards: BILLBOARD_VIEWS,
+          cards: 1,
           ...billboardTextureMemory(ATLAS_TILE),
           textures: [atlas.color, atlas.normalData, atlas.leaf].map((texture) => ({
             id: texture.instanceId,
@@ -388,12 +396,59 @@ export async function createForest(
         },
         octahedral: {
           bake: octahedralBake,
-          views: OCTAHEDRAL_VIEWS,
           ...impostor.textureMemory(),
           textures: impostor.textures().map((texture) => ({ id: texture.instanceId, bytes: texture._memorySize }))
         }
-      })
-    ),
+      }));
+    },
+    async rebakeOctahedral(nextGrid: number) {
+      nextGrid = octahedralGridSize(nextGrid);
+      if (nextGrid === gridSize) return;
+      pool.removeCell("forest");
+      const changed: Array<Awaited<ReturnType<typeof captureSpecies>>> = [];
+      async function capture(card: Awaited<ReturnType<typeof captureSpecies>>, axis: number) {
+        pool.setCell("capture", [
+          record(card.tree, [{ ...card.tree.levels[0], screenRelativeTransitionHeight: 0 }], {
+            i: 0,
+            appearance: 0,
+            x: 0,
+            z: 0,
+            yaw: 0,
+            height: 1,
+            width: 1,
+            gain: 1
+          })
+        ]);
+        pool.update(Infinity);
+        return time(() =>
+          card.impostor.bake(
+            OCTAHEDRAL_TILE,
+            () => {
+              pool.update(Infinity);
+              camera.render();
+            },
+            axis
+          )
+        );
+      }
+      try {
+        for (const card of speciesCards.values()) {
+          card.octahedralBake = await capture(card, nextGrid);
+          changed.push(card);
+        }
+        gridSize = nextGrid;
+      } catch (error) {
+        // Restore all species to the previous grid if a later capture fails.
+        for (const card of changed) card.octahedralBake = await capture(card, gridSize);
+        throw error;
+      } finally {
+        pool.removeCell("capture");
+        const cached = cache.get("octahedral");
+        if (cached) cached.textures = treeTextures(cached.records);
+        if (activeCount) pool.setCell("forest", cache.get(active)!.records.slice(0, activeCount));
+        pool.update(Infinity, true, scene.shadowDistance + 30);
+      }
+    },
     select(mode: ForestMode, count: number) {
       if (active === mode && activeCount === count) return;
       let value = cache.get(mode);

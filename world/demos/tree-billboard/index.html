@@ -65,6 +65,17 @@
             </select></label
           >
           <label
+            >Octahedral grid
+            <select id="octahedral-grid">
+              <option value="4">4 × 4 · 16 views</option>
+              <option value="5">5 × 5 · 25 views</option>
+              <option value="6">6 × 6 · 36 views</option>
+              <option value="7" selected>7 × 7 · 49 views</option>
+              <option value="8">8 × 8 · 64 views</option>
+              <option value="9">9 × 9 · 81 views</option>
+            </select>
+          </label>
+          <label
             >Capture per view
             <select id="tile">
               <option selected value="128">128 × 128</option>
@@ -111,9 +122,9 @@
         <section id="results" hidden>
           <h2>Runtime bake</h2>
           <p>
-            Median time for 49 hemisphere captures and nine billboard captures. Estimated atlas memory includes color,
-            normals, depth, mipmaps and the nine-view billboard atlas. Source textures and temporary render targets are
-            excluded.
+            Median time for the selected hemisphere grid and nine billboard captures. Estimated atlas memory includes
+            color, normals, depth, mipmaps and the nine-view billboard atlas. Source textures and temporary render
+            targets are excluded.
           </p>
           <table>
             <thead>

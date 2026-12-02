@@ -9,30 +9,11 @@ export function billboardDirection(view: number): BillboardDirection {
   return [Math.sin(angle), 0, Math.cos(angle)];
 }
 
-/** Eight upright faces (opposing faces share a plane) and one upward-facing card. */
-export function billboardCardGeometry(side: number) {
-  const positions: [number, number, number][] = [];
-  const uvs: [number, number][] = [];
-  const frames: number[] = [];
-  const indices: number[] = [];
-  const corners = [
-    [0, 1],
-    [1, 1],
-    [1, 0],
-    [0, 0]
-  ] as const;
-  for (let frame = 0; frame < BILLBOARD_VIEWS; frame++) {
-    const [nx, , nz] = billboardDirection(frame);
-    for (const [u, v] of corners) {
-      const x = (u - 0.5) * side;
-      const y = (0.5 - v) * side;
-      // Top capture uses +Z as camera up: screen right is -X.
-      positions.push(frame === BILLBOARD_VERTICAL_VIEWS ? [-x, 0, y] : [nz * x, y, -nx * x]);
-      uvs.push([u, v]);
-      frames.push(frame);
-    }
-    const offset = frame * 4;
-    indices.push(...[0, 1, 2, 0, 2, 3].map((index) => index + offset));
-  }
-  return { positions, uvs, frames, indices };
+/** Nearest of eight horizon views and zenith; below the tree uses a horizon view. */
+export function billboardView([x, y, z]: BillboardDirection): number {
+  const side =
+    (Math.round((Math.atan2(x, z) * BILLBOARD_VERTICAL_VIEWS) / (Math.PI * 2)) + BILLBOARD_VERTICAL_VIEWS) %
+    BILLBOARD_VERTICAL_VIEWS;
+  const [nx, , nz] = billboardDirection(side);
+  return y > x * nx + z * nz ? BILLBOARD_VERTICAL_VIEWS : side;
 }

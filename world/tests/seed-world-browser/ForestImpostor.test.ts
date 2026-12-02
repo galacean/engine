@@ -6,7 +6,9 @@ import packedData from "../../demos/tree-billboard/ImpostorData.glsl?raw";
 import lighting from "../../demos/tree-billboard/TreeLighting.glsl?raw";
 import billboard from "../../demos/tree-billboard/Billboard.glsl?raw";
 import source from "../../demos/tree-billboard/Octahedral.glsl?raw";
-import { neighboringViews, type Direction } from "../../demos/tree-billboard/OctahedralViews";
+import { neighboringViews, OCTAHEDRAL_GRID_SIZES, type Direction } from "../../demos/tree-billboard/OctahedralViews";
+
+import { billboardView } from "../../demos/tree-billboard/BillboardViews";
 
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const includes = {
@@ -24,106 +26,109 @@ const includes = {
   "TreeLab/Lighting.glsl": lighting
 };
 
-it.each([false, true])("selects shared hemisphere views per transformed tree (shadow=%s)", (shadow) => {
-  const compiler = new ShaderCompiler();
-  compiler._setIncludeMap(includes);
-  const generated = compiler._parseShaderPass(source, "vert", "frag", ShaderLanguage.GLSLES300)!;
-  expect(generated).toBeDefined();
-  const macros = new Map([
-    ["GRAPHICS_API_WEBGL2", ""],
-    ["OCTAHEDRAL_FOREST", ""]
-  ]);
-  if (shadow) macros.set("OCTAHEDRAL_SHADOW", "");
-  const vertex = ShaderMacroProcessor.evaluate(generated.vertexShaderInstructions!, macros);
-  const fragment = ShaderMacroProcessor.evaluate(generated.fragmentShaderInstructions!, macros);
-  const outputs = [...vertex.matchAll(/\bout\s+vec3\s+(\w+)\s*;/g)].map((m) => m[1]);
-  const frames = [0, 1, 2].map((i) => outputs.find((name) => name.endsWith(`view${i}`))!);
-  expect(frames.every(Boolean), vertex).toBe(true);
-  const gl = document.createElement("canvas").getContext("webgl2")!;
-  const program = gl.createProgram()!;
-  try {
-    for (const [type, code] of [
-      [gl.VERTEX_SHADER, vertex],
-      [gl.FRAGMENT_SHADER, fragment]
-    ]) {
-      const shader = gl.createShader(type as number)!;
-      gl.shaderSource(shader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + code);
-      gl.compileShader(shader);
-      expect(gl.getShaderParameter(shader, gl.COMPILE_STATUS), gl.getShaderInfoLog(shader) ?? "").toBe(true);
-      gl.attachShader(program, shader);
-      gl.deleteShader(shader);
-    }
-    gl.transformFeedbackVaryings(program, ["gl_Position", ...frames], gl.INTERLEAVED_ATTRIBS);
-    gl.linkProgram(program);
-    expect(gl.getProgramParameter(program, gl.LINK_STATUS), gl.getProgramInfoLog(program) ?? "").toBe(true);
-    expect(gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES)).toBeLessThanOrEqual(16);
-    gl.useProgram(program);
-    const uniform = (name: string) => gl.getUniformLocation(program, name);
-    const attribute = (name: string, x: number, y: number, z: number, w = 1) => {
-      const index = gl.getAttribLocation(program, name);
-      if (index >= 0) gl.vertexAttrib4f(index, x, y, z, w);
-    };
-    gl.bindVertexArray(gl.createVertexArray());
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0]), gl.STATIC_DRAW);
-    const position = gl.getAttribLocation(program, "POSITION");
-    gl.enableVertexAttribArray(position);
-    gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
-    gl.uniformMatrix4fv(uniform("camera_VPMat"), false, identity);
-    gl.uniform4f(uniform("material_Atlas"), 7, 128, 20, 1);
-    const result = gl.createBuffer();
-    gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, result);
-    gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 13 * 4, gl.STREAM_READ);
-    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, result);
-    gl.enable(gl.RASTERIZER_DISCARD);
-    const center = [23, 7, -41];
-    const scale = [0.7, 1.3, 0.7];
-    attribute("ASSEMBLY_POSITION", ...(center as [number, number, number]));
-    attribute("ASSEMBLY_SCALE", ...(scale as [number, number, number]));
-    for (const yaw of [0, 0.9, 3, 5.2]) {
-      attribute("ASSEMBLY_ROTATION", 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
-      for (const elevation of [-0.2, 0, 0.4, 1.3]) {
-        for (const heading of [0, 0.7, 1.57, 3.14, 4.7, 6.283]) {
-          const world = [
-            Math.sin(heading) * Math.cos(elevation),
-            Math.sin(elevation),
-            Math.cos(heading) * Math.cos(elevation)
-          ];
-          gl.uniform3f(
-            uniform("camera_Position"),
-            ...(world.map((v, i) => center[i] + v * 60) as [number, number, number])
-          );
-          gl.uniform3f(uniform("material_Sun"), ...(world as [number, number, number]));
-          const local: Direction = [
-            (Math.cos(yaw) * world[0] - Math.sin(yaw) * world[2]) / scale[0],
-            world[1] / scale[1],
-            (Math.sin(yaw) * world[0] + Math.cos(yaw) * world[2]) / scale[2]
-          ];
-          gl.beginTransformFeedback(gl.POINTS);
-          gl.drawArrays(gl.POINTS, 0, 1);
-          gl.endTransformFeedback();
-          const values = new Float32Array(13);
-          gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, values);
-          center.forEach((value, i) => expect(values[i]).toBeCloseTo(value, 4));
-          const actual = new Map<number, number>();
-          for (let i = 4; i < 13; i += 3) {
-            const key = Math.round(values[i + 1]) * 7 + Math.round(values[i]);
-            actual.set(key, (actual.get(key) ?? 0) + values[i + 2]);
-          }
-          const expected = new Map<number, number>();
-          for (const [x, y, weight] of neighboringViews(local))
-            expected.set(y * 7 + x, (expected.get(y * 7 + x) ?? 0) + weight);
-          for (const key of new Set([...actual.keys(), ...expected.keys()])) {
-            expect(actual.get(key) ?? 0).toBeCloseTo(expected.get(key) ?? 0, 4);
+it.each(OCTAHEDRAL_GRID_SIZES.flatMap((axis) => [false, true].map((shadow) => ({ axis, shadow }))))(
+  "selects $axis-wide hemisphere views per transformed tree (shadow=$shadow)",
+  ({ axis, shadow }) => {
+    const compiler = new ShaderCompiler();
+    compiler._setIncludeMap(includes);
+    const generated = compiler._parseShaderPass(source, "vert", "frag", ShaderLanguage.GLSLES300)!;
+    expect(generated).toBeDefined();
+    const macros = new Map([
+      ["GRAPHICS_API_WEBGL2", ""],
+      ["OCTAHEDRAL_FOREST", ""]
+    ]);
+    if (shadow) macros.set("OCTAHEDRAL_SHADOW", "");
+    const vertex = ShaderMacroProcessor.evaluate(generated.vertexShaderInstructions!, macros);
+    const fragment = ShaderMacroProcessor.evaluate(generated.fragmentShaderInstructions!, macros);
+    const outputs = [...vertex.matchAll(/\bout\s+vec3\s+(\w+)\s*;/g)].map((m) => m[1]);
+    const frames = [0, 1, 2].map((i) => outputs.find((name) => name.endsWith(`view${i}`))!);
+    expect(frames.every(Boolean), vertex).toBe(true);
+    const gl = document.createElement("canvas").getContext("webgl2")!;
+    const program = gl.createProgram()!;
+    try {
+      for (const [type, code] of [
+        [gl.VERTEX_SHADER, vertex],
+        [gl.FRAGMENT_SHADER, fragment]
+      ]) {
+        const shader = gl.createShader(type as number)!;
+        gl.shaderSource(shader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + code);
+        gl.compileShader(shader);
+        expect(gl.getShaderParameter(shader, gl.COMPILE_STATUS), gl.getShaderInfoLog(shader) ?? "").toBe(true);
+        gl.attachShader(program, shader);
+        gl.deleteShader(shader);
+      }
+      gl.transformFeedbackVaryings(program, ["gl_Position", ...frames], gl.INTERLEAVED_ATTRIBS);
+      gl.linkProgram(program);
+      expect(gl.getProgramParameter(program, gl.LINK_STATUS), gl.getProgramInfoLog(program) ?? "").toBe(true);
+      expect(gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES)).toBeLessThanOrEqual(16);
+      gl.useProgram(program);
+      const uniform = (name: string) => gl.getUniformLocation(program, name);
+      const attribute = (name: string, x: number, y: number, z: number, w = 1) => {
+        const index = gl.getAttribLocation(program, name);
+        if (index >= 0) gl.vertexAttrib4f(index, x, y, z, w);
+      };
+      gl.bindVertexArray(gl.createVertexArray());
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0]), gl.STATIC_DRAW);
+      const position = gl.getAttribLocation(program, "POSITION");
+      gl.enableVertexAttribArray(position);
+      gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
+      gl.uniformMatrix4fv(uniform("camera_VPMat"), false, identity);
+      gl.uniform4f(uniform("material_Atlas"), axis, 128, 20, 1);
+      const result = gl.createBuffer();
+      gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, result);
+      gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 13 * 4, gl.STREAM_READ);
+      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, result);
+      gl.enable(gl.RASTERIZER_DISCARD);
+      const center = [23, 7, -41];
+      const scale = [0.7, 1.3, 0.7];
+      attribute("ASSEMBLY_POSITION", ...(center as [number, number, number]));
+      attribute("ASSEMBLY_SCALE", ...(scale as [number, number, number]));
+      for (const yaw of [0, 0.9, 3, 5.2]) {
+        attribute("ASSEMBLY_ROTATION", 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
+        for (const elevation of [-0.2, 0, 0.4, 1.3]) {
+          for (const heading of [0, 0.7, 1.57, 3.14, 4.7, 6.283]) {
+            const world = [
+              Math.sin(heading) * Math.cos(elevation),
+              Math.sin(elevation),
+              Math.cos(heading) * Math.cos(elevation)
+            ];
+            gl.uniform3f(
+              uniform("camera_Position"),
+              ...(world.map((v, i) => center[i] + v * 60) as [number, number, number])
+            );
+            gl.uniform3f(uniform("material_Sun"), ...(world as [number, number, number]));
+            const local: Direction = [
+              (Math.cos(yaw) * world[0] - Math.sin(yaw) * world[2]) / scale[0],
+              world[1] / scale[1],
+              (Math.sin(yaw) * world[0] + Math.cos(yaw) * world[2]) / scale[2]
+            ];
+            gl.beginTransformFeedback(gl.POINTS);
+            gl.drawArrays(gl.POINTS, 0, 1);
+            gl.endTransformFeedback();
+            const values = new Float32Array(13);
+            gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, values);
+            center.forEach((value, i) => expect(values[i]).toBeCloseTo(value, 4));
+            const actual = new Map<number, number>();
+            for (let i = 4; i < 13; i += 3) {
+              const key = Math.round(values[i + 1]) * axis + Math.round(values[i]);
+              actual.set(key, (actual.get(key) ?? 0) + values[i + 2]);
+            }
+            const expected = new Map<number, number>();
+            for (const [x, y, weight] of neighboringViews(local, axis))
+              expected.set(y * axis + x, (expected.get(y * axis + x) ?? 0) + weight);
+            for (const key of new Set([...actual.keys(), ...expected.keys()])) {
+              expect(actual.get(key) ?? 0).toBeCloseTo(expected.get(key) ?? 0, 4);
+            }
           }
         }
       }
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    } finally {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
     }
-    expect(gl.getError()).toBe(gl.NO_ERROR);
-  } finally {
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
-});
+);
 
 function pixelProgram(macros: Map<string, string>, probeSource: string, shaderSource = source) {
   const compiler = new ShaderCompiler();
@@ -300,7 +305,7 @@ it("retains normal precision with RGBA8 surface data", () => {
 });
 
 it.each([false, true].flatMap((instanced) => [false, true].map((shadow) => ({ instanced, shadow }))))(
-  "keeps all nine billboard faces fixed to the tree (instanced=$instanced, shadow=$shadow)",
+  "faces the viewport or sun with one card and selects one of nine captures (instanced=$instanced, shadow=$shadow)",
   ({ instanced, shadow }) => {
     const compiler = new ShaderCompiler();
     compiler._setIncludeMap(includes);
@@ -341,7 +346,7 @@ it.each([false, true].flatMap((instanced) => [false, true].map((shadow) => ({ in
       };
       gl.bindVertexArray(gl.createVertexArray());
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([2, 3, -4]), gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-2, -3, 0, 2, -3, 0, 2, 3, 0, -2, 3, 0]), gl.STATIC_DRAW);
       const position = gl.getAttribLocation(program, "POSITION");
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
@@ -349,7 +354,7 @@ it.each([false, true].flatMap((instanced) => [false, true].map((shadow) => ({ in
       gl.uniform4f(uniform("material_Atlas"), 3, 3, 256, 20);
       const result = gl.createBuffer();
       gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, result);
-      gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 6 * 4, gl.STREAM_READ);
+      gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 24 * 4, gl.STREAM_READ);
       gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, result);
       gl.enable(gl.RASTERIZER_DISCARD);
       const center = [23, 7, -41];
@@ -359,31 +364,66 @@ it.each([false, true].flatMap((instanced) => [false, true].map((shadow) => ({ in
       attribute("ASSEMBLY_SCALE", ...(scale as [number, number, number]));
       for (const yaw of instanced ? [0, 0.9, 3, 5.2] : [0]) {
         attribute("ASSEMBLY_ROTATION", 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
-        const [x, y, z] = [2 * scale[0], 3 * scale[1], -4 * scale[2]];
-        const expected = [
-          center[0] + Math.cos(yaw) * x + Math.sin(yaw) * z,
-          center[1] + y,
-          center[2] - Math.sin(yaw) * x + Math.cos(yaw) * z
-        ];
-        for (let frame = 0; frame < 9; frame++) {
-          attribute("TEXCOORD_1", frame, 0, 0);
-          // Changing the viewer and sun must never rotate the geometry or select another face.
-          for (const [cx, cy, cz] of [
-            [0, 0, 60],
-            [60, 0, 0],
-            [0, 60, 0],
-            [-40, -20, -40]
-          ]) {
-            gl.uniform3f(uniform("camera_Position"), center[0] + cx, center[1] + cy, center[2] + cz);
-            gl.uniform3f(uniform("material_Sun"), cx / 60, cy / 60, cz / 60);
+        for (const viewer of [
+          [0, 0, 60],
+          [60, 0, 0],
+          [0, 60, 0],
+          [-40, -20, -40]
+        ]) {
+          const sun = [0.35, 0.8, 0.2];
+          gl.uniform3f(uniform("camera_Position"), center[0] + viewer[0], center[1] + viewer[1], center[2] + viewer[2]);
+          gl.uniform3f(uniform("material_Sun"), ...(sun as [number, number, number]));
+          // Pan without moving the eye: geometry must follow the viewport, frame selection the eye.
+          for (const pan of [0, 0.4]) {
+            const facing = shadow ? sun : [viewer[0] + 60 * pan, viewer[1] + 20 * pan, viewer[2]];
+            const length = Math.hypot(...facing);
+            const normal = facing.map((v) => v / length);
+            gl.uniform3f(uniform("camera_Forward"), -normal[0], -normal[1], -normal[2]);
+            const lookup = shadow ? sun : viewer;
+            const frame = billboardView([
+              (Math.cos(yaw) * lookup[0] - Math.sin(yaw) * lookup[2]) / scale[0],
+              lookup[1] / scale[1],
+              (Math.sin(yaw) * lookup[0] + Math.cos(yaw) * lookup[2]) / scale[2]
+            ]);
             gl.beginTransformFeedback(gl.POINTS);
-            gl.drawArrays(gl.POINTS, 0, 1);
+            gl.drawArrays(gl.POINTS, 0, 4);
             gl.endTransformFeedback();
-            const values = new Float32Array(6);
+            const values = new Float32Array(24);
             gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, values);
-            expected.forEach((value, i) => expect(values[i]).toBeCloseTo(value, 4));
-            expect(values[4]).toBeCloseTo(frame % 3, 4);
-            expect(values[5]).toBeCloseTo(Math.floor(frame / 3), 4);
+            const vertices = Array.from({ length: 4 }, (_, i) => Array.from(values.slice(i * 6, i * 6 + 3)));
+            for (let i = 0; i < 4; i++) {
+              expect(vertices[i].reduce((dot, v, axis) => dot + (v - center[axis]) * normal[axis], 0)).toBeCloseTo(
+                0,
+                4
+              );
+              expect(values[i * 6 + 4]).toBeCloseTo(frame % 3, 4);
+              expect(values[i * 6 + 5]).toBeCloseTo(Math.floor(frame / 3), 4);
+            }
+            for (let axis = 0; axis < 3; axis++)
+              expect(vertices.reduce((sum, p) => sum + p[axis], 0) / 4).toBeCloseTo(center[axis], 4);
+            const heading = (frame * Math.PI) / 4;
+            const captureAxes =
+              frame === 8
+                ? [
+                    [-1, 0, 0],
+                    [0, 0, 1]
+                  ]
+                : [
+                    [Math.cos(heading), 0, -Math.sin(heading)],
+                    [0, 1, 0]
+                  ];
+            for (const [axis, captured] of captureAxes.entries()) {
+              const scaled = captured.map((v, i) => v * scale[i]);
+              const world = [
+                Math.cos(yaw) * scaled[0] + Math.sin(yaw) * scaled[2],
+                scaled[1],
+                -Math.sin(yaw) * scaled[0] + Math.cos(yaw) * scaled[2]
+              ];
+              const depth = world.reduce((sum, v, i) => sum + v * normal[i], 0);
+              const projected = world.map((v, i) => v - normal[i] * depth);
+              const edge = vertices[axis + 1].map((v, i) => v - vertices[axis][i]);
+              edge.forEach((value, i) => expect(value).toBeCloseTo(projected[i] * (axis ? 6 : 4), 4));
+            }
           }
         }
       }
@@ -417,6 +457,30 @@ it("filters canopy visibility independently of leaf weight and empty coverage", 
           expect(pixel[0]).toBeCloseTo(visibility * (1 - leaf) + leaf, 2);
           expect(pixel[1]).toBeCloseTo(leaf, 2);
         }
+  } finally {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+});
+
+it("reconstructs billboard shadow receivers from captured depth instead of the flat card", () => {
+  const { gl, uniform, sample } = pixelProgram(
+    new Map([["GRAPHICS_API_WEBGL2", ""]]),
+    `
+    uniform float probeDepth;
+    void main() {
+      Varyings v;
+      v.capturePlaneWS=vec3(0.5); v.captureDepthWS=vec3(0.2,0.4,0.6);
+      output_color=vec4(billboardSurfacePosition(v,probeDepth),1);
+    }`,
+    billboard
+  );
+  try {
+    gl.uniform4f(uniform("material_Atlas"), 3, 3, 256, 1);
+    for (const depth of [0.1, 0.5, 0.9]) {
+      gl.uniform1f(uniform("probeDepth"), depth);
+      const pixel = sample();
+      [0.2, 0.4, 0.6].forEach((direction, i) => expect(pixel[i]).toBeCloseTo(0.5 + direction * (depth - 0.5), 2));
+    }
   } finally {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
   }

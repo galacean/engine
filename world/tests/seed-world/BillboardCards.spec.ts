@@ -3,38 +3,36 @@ import {
   BILLBOARD_ATLAS_AXIS,
   BILLBOARD_VERTICAL_VIEWS,
   BILLBOARD_VIEWS,
-  billboardCardGeometry,
-  billboardDirection
+  billboardDirection,
+  billboardView
 } from "../../demos/tree-billboard/BillboardViews";
 
-it("submits eight outward upright faces and one upward horizontal face", () => {
-  const { positions, frames, indices } = billboardCardGeometry(12);
-  expect(positions).toHaveLength(36);
-  expect(indices).toHaveLength(54);
-  expect(new Set(frames).size).toBe(BILLBOARD_VIEWS);
-  expect(BILLBOARD_ATLAS_AXIS ** 2).toBe(BILLBOARD_VIEWS);
-  for (let face = 0; face < BILLBOARD_VIEWS; face++) {
-    const expectedNormal = billboardDirection(face);
-    expect(expectedNormal[1]).toBe(face === BILLBOARD_VERTICAL_VIEWS ? 1 : 0);
-    for (let triangle = 0; triangle < 2; triangle++) {
-      const [a, b, c] = indices.slice(face * 6 + triangle * 3, face * 6 + triangle * 3 + 3).map((i) => {
-        expect(frames[i]).toBe(face);
-        return positions[i];
-      });
-      const u = b.map((v, axis) => v - a[axis]);
-      const v = c.map((n, axis) => n - a[axis]);
-      const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-      normal.forEach((n, axis) => expect(n / Math.hypot(...normal)).toBeCloseTo(expectedNormal[axis], 12));
-    }
+it("stores eight unique side views and one top view in a 3 × 3 atlas", () => {
+  const directions = Array.from({ length: BILLBOARD_VIEWS }, (_, view) => billboardDirection(view));
+  expect(directions).toHaveLength(9);
+  expect(BILLBOARD_ATLAS_AXIS ** 2).toBe(9);
+  expect(new Set(directions.map((d) => d.join(","))).size).toBe(9);
+  for (const [view, direction] of directions.entries()) {
+    expect(Math.hypot(...direction)).toBeCloseTo(1, 12);
+    expect(billboardView(direction)).toBe(view);
   }
+  expect(directions[BILLBOARD_VERTICAL_VIEWS]).toEqual([0, 1, 0]);
 });
 
-it("maps the top capture's screen-right -X and screen-up +Z without a mirrored canopy", () => {
-  const { positions, uvs } = billboardCardGeometry(12);
-  positions.slice(32).forEach(([x, y, z], index) => {
-    const [u, v] = uvs[32 + index];
-    expect(x).toBe((0.5 - u) * 12);
-    expect(y).toBe(0);
-    expect(z).toBe((0.5 - v) * 12);
-  });
+it("selects the nearest capture around the yaw seam, above and below the tree", () => {
+  for (let degrees = -360; degrees <= 360; degrees += 7) {
+    for (let elevation = -30; elevation <= 90; elevation += 10) {
+      const azimuth = (degrees * Math.PI) / 180,
+        tilt = (elevation * Math.PI) / 180;
+      const direction = [
+        Math.sin(azimuth) * Math.cos(tilt),
+        Math.sin(tilt),
+        Math.cos(azimuth) * Math.cos(tilt)
+      ] as const;
+      const scores = Array.from({ length: BILLBOARD_VIEWS }, (_, view) =>
+        billboardDirection(view).reduce((sum, v, i) => sum + v * direction[i], 0)
+      );
+      expect(scores[billboardView(direction)]).toBeCloseTo(Math.max(...scores), 12);
+    }
+  }
 });

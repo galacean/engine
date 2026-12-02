@@ -1,4 +1,4 @@
-import { makeBillboardMesh } from "./CardMesh";
+import { makeCardMesh } from "./CardMesh";
 import { BILLBOARD_ATLAS_AXIS, BILLBOARD_VERTICAL_VIEWS, BILLBOARD_VIEWS, billboardDirection } from "./BillboardViews";
 import {
   Camera,
@@ -81,7 +81,7 @@ export function bindBillboardAtlas(material: Material, atlas: BillboardAtlas, si
   material.shaderData.setVector4("material_Atlas", new Vector4(columns, rows, atlas.tile, side));
 }
 
-/** Eight upright captures plus a top capture, shared by the fixed nine-card mesh. */
+/** Eight upright captures plus a top capture, selected by a single camera-facing card. */
 export function bakeTreeAtlas(
   engine: Engine,
   owner: Entity,
@@ -173,7 +173,7 @@ export function createBillboard(
   const entity = owner.createChild("Lit billboard");
   entity.transform.setPosition(0, centerY, 0);
   const renderer = entity.addComponent(MeshRenderer);
-  renderer.mesh = makeBillboardMesh(engine, side);
+  renderer.mesh = makeCardMesh(engine, side);
   renderer.castShadows = renderer.receiveShadows = true;
   const material = createBillboardMaterial(engine, centerY, towardSun);
   renderer.setMaterial(material);

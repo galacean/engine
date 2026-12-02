@@ -80,10 +80,11 @@ try {
           (atlas) =>
             atlas.speciesGroup === group &&
             atlas.billboard.views === 9 &&
-            atlas.billboard.cards === 9 &&
+            atlas.billboard.cards === 1 &&
             atlas.billboard.textures.length === 3 &&
             atlas.billboard.textures.reduce((sum, texture) => sum + texture.bytes, 0) === atlas.billboard.totalBytes &&
-            atlas.octahedral.views === 49 &&
+            atlas.octahedral.gridSize === Number(url.searchParams.get("octahedralGrid") ?? 7) &&
+            atlas.octahedral.views === atlas.octahedral.gridSize ** 2 &&
             atlas.octahedral.textures.length === 3 &&
             atlas.octahedral.textures.reduce((sum, texture) => sum + texture.bytes, 0) === atlas.octahedral.totalBytes
         )
@@ -117,9 +118,9 @@ try {
       if (!item.textures.length) throw Error("Missing tree texture accounting.");
       if (
         item.mode === "billboard" &&
-        item.profile.some((p) => p.triangles !== p.instances * 18 + 3 || p.shadowTriangles % 18 !== 0)
+        item.profile.some((p) => p.triangles !== p.instances * 2 + 3 || p.shadowTriangles % 2 !== 0)
       )
-        throw Error("Expected 18 submitted billboard triangles per tree, plus the ground and final blit.");
+        throw Error("Expected 2 submitted billboard triangles per tree, plus the ground and final blit.");
       if (item.mode === "billboard" || item.mode === "octahedral") {
         const used = new Set(item.textures.map((texture) => texture.id));
         const expected = item.mode === "billboard" ? atlasIds : impostorIds;
