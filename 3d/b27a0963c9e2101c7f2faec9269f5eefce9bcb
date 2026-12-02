@@ -1,0 +1,30 @@
+packages/core/src/asset/ResourceManager.ts
+  s_7a74d1fb5855d2::t_6ed6a97fb3ad1e 4,443
+tests/src/core/resource/ResourceManager.test.ts
+  s_7a74d1fb5855d2::t_2bfadce0adec5b 88-93
+  s_7a74d1fb5855d2::t_316ef4e4b1d24f 81-87,94-125
+tests/src/core/AssetPromise.test.ts
+  s_7a74d1fb5855d2::t_316ef4e4b1d24f 31,40,88-93,95-99
+packages/core/src/asset/AssetPromise.ts
+  s_7a74d1fb5855d2::t_6ed6a97fb3ad1e 105-108,121,123-124,145-149,176-177,228-231,241,243,245,263
+  s_7a74d1fb5855d2::t_789f1da8d22e6e 96,244
+  s_7a74d1fb5855d2::t_333352d4d00f7f 120
+  s_7a74d1fb5855d2::t_94a6a42c24652b 127,130-134,137-142,187,198,234-240
+  s_7a74d1fb5855d2::t_47705fc09b0f7e 109,242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3db27a0963c9e2101c7f2faec9269f5eefce9bcb",
+  "prompts": {},
+  "sessions": {
+    "s_7a74d1fb5855d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-533e-7613-913e-974bdc15adc6",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/core/src/Camera.ts
+  h_171a11afaf879a 8-12,679-696
+packages/core/src/RenderPipeline/index.ts
+  h_171a11afaf879a 12-13
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 27,35,54-55,58-60,82-83,85-94,108-127,132-146,148-150,154,156-159,195-196,213,309-311,374-375,377-380,395-399,401-404,409-410,430-431,449-450,602-615,617-619,621-625,627-630,642,644-653
+  h_171a11afaf879a 56-57,128-131,147,151-153,155,312-314,376,400,616,620,626,631-641,643
+packages/core/src/RenderPipeline/enums/RenderPassEvent.ts
+  h_171a11afaf879a 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1ff4aa8e973f008c40f33960c867e72a19520ce6",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
