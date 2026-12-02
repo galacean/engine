@@ -1,5 +1,5 @@
-import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
-import { MathUtil, Quaternion, Vector3 } from "@galacean/engine-math";
+import { ForceMode, IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
+import { MathUtil, Quaternion, type QuaternionLike, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
@@ -14,7 +14,7 @@ import { Collider } from "./Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
 import type { Joint } from "./joint/Joint";
 
-export { RigidbodyConstraints } from "@galacean/engine-design";
+export { ForceMode, RigidbodyConstraints } from "@galacean/engine-design";
 
 /**
  * Simulates the motion of an Entity and its compound collision shape.
@@ -25,8 +25,13 @@ export { RigidbodyConstraints } from "@galacean/engine-design";
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
-  private static readonly _defaultInertiaRotation = new Quaternion();
+  private static readonly _defaultInertiaRotation = Object.freeze(new Quaternion()) as Quaternion;
+  private static readonly _tempPosition = new Vector3();
+  private static readonly _tempRotation = new Quaternion();
+  private static readonly _tempCenter = new Vector3();
   private static readonly _tempVec0 = new Vector3();
+  private static readonly _tempVec1 = new Vector3();
+  private static readonly _tempVec2 = new Vector3();
   private static _writingBackTransform: Transform | null = null;
 
   private static _validateNonNegativeFloat32(value: number, name: string): void {
@@ -43,6 +48,17 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   private static _hasNonZeroComponents(value: Vector3 | undefined): value is Vector3 {
     return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
+  }
+
+  private static _getWorldCenterOfMass(actor: IDynamicActor, out: Vector3): Vector3 {
+    const position = Rigidbody._tempPosition;
+    const rotation = Rigidbody._tempRotation;
+    const center = Rigidbody._tempCenter;
+    actor.getWorldTransform(position, rotation);
+    actor.getCenterOfMass(center);
+    Vector3.transformByQuat(center, rotation, center);
+    Vector3.add(center, position, out);
+    return out;
   }
 
   /** @internal */
@@ -86,10 +102,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   @ignoreClone
   private _inertiaTensor?: Vector3;
   @ignoreClone
-  private _inertiaTensorRotation?: Quaternion;
+  private _inertiaTensorRotation = Rigidbody._defaultInertiaRotation;
+  private _maxLinearVelocity = 1e16;
   private _maxAngularVelocity = 100;
   private _maxDepenetrationVelocity = 10;
   private _solverIterations = 4;
+  private _solverVelocityIterations = 1;
   private _useGravity = true;
   private _isKinematic = false;
   private _constraints: RigidbodyConstraints = 0;
@@ -257,6 +275,41 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   /**
+   * A read-only snapshot of the inertia tensor's principal-axis rotation relative to the body.
+   * @remarks Assign a complete rotation to normalize and disable {@link automaticInertiaTensor}.
+   * @throws When the rotation is not finite or has zero length.
+   */
+  get inertiaTensorRotation(): Readonly<QuaternionLike> {
+    if (this._automaticInertiaTensor) {
+      const actor = this._getSyncedActor();
+      actor && this._readInertiaTensorRotation(actor);
+    }
+    return this._inertiaTensorRotation;
+  }
+
+  set inertiaTensorRotation(value: Readonly<QuaternionLike>) {
+    this._setInertiaTensorRotation(value);
+  }
+
+  /**
+   * Maximum linear speed in world units per second before solving.
+   * @defaultValue 1e16
+   * @remarks The speed can temporarily exceed the limit as a result of contact or joint solving.
+   * @throws When assigned a negative limit or one whose square exceeds Float32 range.
+   */
+  get maxLinearVelocity(): number {
+    return this._maxLinearVelocity;
+  }
+
+  set maxLinearVelocity(value: number) {
+    Rigidbody._validateSpeedLimit(value);
+    if (this._maxLinearVelocity !== value) {
+      this._maxLinearVelocity = value;
+      this._nativeActor?.setMaxLinearVelocity(value);
+    }
+  }
+
+  /**
    * Maximum angular speed in radians per second before solving.
    * @remarks The speed can temporarily exceed the limit as a result of contact or joint solving.
    * @throws When assigned a negative limit or one whose square exceeds Float32 range.
@@ -321,7 +374,27 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     value = MathUtil.clamp(Math.round(value), 1, 255);
     if (this._solverIterations !== value) {
       this._solverIterations = value;
-      this._nativeActor?.setSolverIterations(value);
+      this._nativeActor?.setSolverIterations(value, this._solverVelocityIterations);
+    }
+  }
+
+  /**
+   * The number of solver velocity iterations, clamped to an integer from 1 to 255.
+   * @defaultValue 1
+   * @throws When the value is not finite.
+   */
+  get solverVelocityIterations(): number {
+    return this._solverVelocityIterations;
+  }
+
+  set solverVelocityIterations(value: number) {
+    if (!Number.isFinite(value)) {
+      throw new Error("Rigidbody solverVelocityIterations must be finite.");
+    }
+    value = MathUtil.clamp(Math.round(value), 1, 255);
+    if (this._solverVelocityIterations !== value) {
+      this._solverVelocityIterations = value;
+      this._nativeActor?.setSolverIterations(this._solverIterations, value);
     }
   }
 
@@ -431,31 +504,200 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   /**
-   * Applies a world-space force at the center of mass.
-   * @param force - World-space force.
+   * Sets mass from the volume of the currently attached solid Colliders.
+   * @param density - Mass per cubic world unit. Must be a positive normal Float32.
+   * @returns Whether the registered body produced valid mass properties and accepted the mass.
+   * @remarks Recomputes automatic mass properties and preserves manual center of mass and inertia.
+   * Missing or unsupported volume leaves mass unchanged. Later geometry edits keep the resulting mass.
+   * @throws When density is not a positive normal Float32.
    */
-  applyForce(force: Vector3): void {
-    // The current mass properties convert the force, so pending Collider changes are applied first
-    this._getForceActor(force)?.addForce(force);
+  setDensity(density: number): boolean {
+    if (!PhysicsUtils.isValidPositiveFloat32(density)) {
+      throw new RangeError("Rigidbody density must be a positive, normal, finite Float32.");
+    }
+    const scene = this._registeredScene;
+    if (!scene) return false;
+    scene.physics._syncColliders();
+    const mass = this._nativeActor!.setDensity(density, this._automaticCenterOfMass, this._automaticInertiaTensor);
+    if (mass === 0) return false;
+    this._mass = mass;
+    this._massChanges = MassChanges.None;
+    return true;
   }
 
   /**
-   * Applies a world-space force at a world-space position.
-   * @param force - World-space force.
-   * @param position - Point in world space where the force is applied.
+   * Writes the world-space position of the center of mass to `out`.
+   * @remarks Uses the simulated pose while registered in a physics scene and the Entity pose otherwise.
+   * @returns The output vector.
    */
-  applyForceAtPosition(force: Vector3, position: Vector3): void {
+  getWorldCenterOfMass(out: Vector3): Vector3 {
+    if (this._registeredScene) return Rigidbody._getWorldCenterOfMass(this._getSyncedActor()!, out);
+    const transform = this.entity.transform;
+    const center = Rigidbody._tempCenter;
+    if (this._automaticCenterOfMass) this._readComputedCenterOfMass();
+    Vector3.transformByQuat(this._centerOfMass ?? Vector3._zero, transform.worldRotationQuaternion, center);
+    Vector3.add(center, transform.worldPosition, out);
+    return out;
+  }
+
+  /**
+   * Writes the simulated world-space velocity at a world-space point.
+   * @param point - Point in world space.
+   * @param out - Receives the velocity, or zero before the body has a physics actor.
+   * @returns The output vector.
+   */
+  getPointVelocity(point: Vector3, out: Vector3): Vector3 {
+    return this._computePointVelocity(point, out, false);
+  }
+
+  /**
+   * Writes the simulated world-space velocity at a point in the unscaled local frame of the body.
+   * @param point - Point in the body's local frame.
+   * @param out - Receives the velocity, or zero before the body has a physics actor.
+   * @returns The output vector.
+   */
+  getRelativePointVelocity(point: Vector3, out: Vector3): Vector3 {
+    return this._computePointVelocity(point, out, true);
+  }
+
+  /**
+   * Applies a world-space force at the center of mass.
+   * @param force - Value in the units of the selected mode.
+   * @param mode - How the value changes velocity.
+   */
+  applyForce(force: Vector3, mode: ForceMode = ForceMode.Force): void {
+    // The current mass properties convert the force, so pending Collider changes are applied first
+    this._getForceActor(force)?.addForce(force, mode);
+  }
+
+  /**
+   * Applies a world-space force or impulse at a world-space position.
+   * @param force - World-space vector in the units of the selected mode.
+   * @param position - Point in world space where the force is applied.
+   * @param mode - Force or impulse. Defaults to `ForceMode.Force`.
+   * @throws When the mode is neither force nor impulse.
+   */
+  applyForceAtPosition(
+    force: Vector3,
+    position: Vector3,
+    mode: ForceMode.Force | ForceMode.Impulse = ForceMode.Force
+  ): void {
+    if (mode !== ForceMode.Force && mode !== ForceMode.Impulse) {
+      throw new RangeError("applyForceAtPosition requires ForceMode.Force or ForceMode.Impulse.");
+    }
     if (PhysicsUtils.isFiniteVectorF32(position)) {
-      this._getForceActor(force)?.addForceAtPosition(force, position);
+      this._getForceActor(force)?.addForceAtPosition(force, position, mode === ForceMode.Impulse);
     }
   }
 
   /**
    * Applies a world-space torque.
-   * @param torque - World-space torque.
+   * @param torque - Value in the units of the selected mode.
+   * @param mode - How the value changes angular velocity.
    */
-  applyTorque(torque: Vector3): void {
-    this._getForceActor(torque)?.addTorque(torque);
+  applyTorque(torque: Vector3, mode: ForceMode = ForceMode.Force): void {
+    this._getForceActor(torque)?.addTorque(torque, mode);
+  }
+
+  /**
+   * Applies a force along the body's local axes at its center of mass.
+   * @param force - Body-local vector in the units of the selected mode.
+   * @param mode - How the value changes velocity. Defaults to `ForceMode.Force`.
+   */
+  applyRelativeForce(force: Vector3, mode: ForceMode = ForceMode.Force): void {
+    const worldForce = Rigidbody._tempVec0;
+    this._getForceActor(force, worldForce)?.addForce(worldForce, mode);
+  }
+
+  /**
+   * Applies a torque around the body's local axes.
+   * @param torque - Body-local vector in the units of the selected mode.
+   * @param mode - How the value changes angular velocity. Defaults to `ForceMode.Force`.
+   */
+  applyRelativeTorque(torque: Vector3, mode: ForceMode = ForceMode.Force): void {
+    const worldTorque = Rigidbody._tempVec0;
+    this._getForceActor(torque, worldTorque)?.addTorque(worldTorque, mode);
+  }
+
+  /**
+   * Applies a radial force and the resulting torque to an active dynamic body.
+   * @param strength - Value at the explosion origin in the units of the selected mode.
+   * @param origin - Explosion center in world space.
+   * @param radius - Nonnegative radius in world units. Strength falls off linearly to zero at the radius.
+   * A radius of zero applies the full strength at any distance.
+   * @param upwardOffset - Lowers the apparent origin along world Y for the direction calculation, in world units.
+   * @param mode - How the force and torque change the body's velocity. Defaults to `ForceMode.Force`.
+   * @remarks Uses the closest Collider surface. If the origin is inside a Collider or no volume is available,
+   * the force is applied at the center of mass.
+   */
+  applyExplosionForce(
+    strength: number,
+    origin: Vector3,
+    radius: number,
+    upwardOffset = 0,
+    mode: ForceMode = ForceMode.Force
+  ): void {
+    if (
+      this._index === -1 ||
+      this._isKinematic ||
+      !Number.isFinite(strength) ||
+      !Number.isFinite(radius) ||
+      radius < 0 ||
+      !Number.isFinite(upwardOffset) ||
+      !Number.isFinite(origin.x) ||
+      !Number.isFinite(origin.y) ||
+      !Number.isFinite(origin.z)
+    ) {
+      return;
+    }
+    const actor = this._getSyncedActor()!;
+
+    const center = Rigidbody._getWorldCenterOfMass(actor, Rigidbody._tempCenter);
+    const surface = Rigidbody._tempVec0;
+    const force = Rigidbody._tempVec1;
+    const torque = Rigidbody._tempVec2;
+
+    let pointX = center.x;
+    let pointY = center.y;
+    let pointZ = center.z;
+    let closest = Number.MAX_VALUE;
+    const colliders = this._attachedColliders;
+    for (let i = 0, n = colliders.length; i < n; i++) {
+      const distance = colliders[i]._getVolumeDistance(origin, surface);
+      if (distance === 0) {
+        pointX = center.x;
+        pointY = center.y;
+        pointZ = center.z;
+        break;
+      }
+      if (distance > 0 && distance < closest) {
+        closest = distance;
+        pointX = surface.x;
+        pointY = surface.y;
+        pointZ = surface.z;
+      }
+    }
+
+    const x = pointX - origin.x;
+    const y = pointY - origin.y;
+    const z = pointZ - origin.z;
+    const xzSquared = x * x + z * z;
+    const falloff = radius === 0 ? 1 : 1 - Math.sqrt(xzSquared + y * y) / radius;
+    if (falloff <= 0) return;
+
+    const raisedY = y + upwardOffset;
+    const length = Math.sqrt(xzSquared + raisedY * raisedY);
+    if (length === 0) return;
+
+    const scale = (strength * falloff) / length;
+    force.set(x * scale, raisedY * scale, z * scale);
+    surface.set(pointX - center.x, pointY - center.y, pointZ - center.z);
+    Vector3.cross(surface, force, torque);
+    if (!PhysicsUtils.isFiniteVectorF32(force) || !PhysicsUtils.isFiniteVectorF32(torque)) return;
+
+    this._sleepPending = false;
+    actor.addForce(force, mode);
+    actor.addTorque(torque, mode);
   }
 
   /**
@@ -541,7 +783,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (!this._automaticCenterOfMass && this._centerOfMass) target.centerOfMass = this._centerOfMass;
     if (!this._automaticInertiaTensor) {
       if (this._inertiaTensor) target.inertiaTensor = this._inertiaTensor;
-      target._inertiaTensorRotation = this._inertiaTensorRotation?.clone();
+      target.inertiaTensorRotation = this._inertiaTensorRotation;
     }
     target._sleepPending = this._sleepPending;
   }
@@ -626,14 +868,20 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       const mass = this._mass === 1 ? undefined : this._mass;
       const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
       const inertia = this._automaticInertiaTensor ? undefined : this._inertiaTensor;
-      const inertiaRotation = this._automaticInertiaTensor ? undefined : this._inertiaTensorRotation;
+      const inertiaRotation =
+        this._automaticInertiaTensor || this._inertiaTensorRotation === Rigidbody._defaultInertiaRotation
+          ? undefined
+          : this._inertiaTensorRotation;
       if (mass !== undefined || center || inertia || inertiaRotation) {
         actor.setMassProperties(mass, center, inertia, inertiaRotation);
       }
+      if (this._maxLinearVelocity !== 1e16) actor.setMaxLinearVelocity(this._maxLinearVelocity);
       if (this._maxAngularVelocity !== 100) actor.setMaxAngularVelocity(this._maxAngularVelocity);
       actor.setMaxDepenetrationVelocity(this._maxDepenetrationVelocity);
       if (this._sleepThreshold !== 5e-3) actor.setSleepThreshold(this._sleepThreshold);
-      if (this._solverIterations !== 4) actor.setSolverIterations(this._solverIterations);
+      if (this._solverIterations !== 4 || this._solverVelocityIterations !== 1) {
+        actor.setSolverIterations(this._solverIterations, this._solverVelocityIterations);
+      }
       if (!this._useGravity) actor.setUseGravity(false);
       if (this._constraints !== 0) actor.setConstraints(this._constraints);
     }
@@ -769,7 +1017,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
           mass,
           autoCom ? null : (this._centerOfMass ?? Vector3._zero),
           autoInertia ? null : (this._inertiaTensor ?? Vector3._one),
-          autoInertia ? null : (this._inertiaTensorRotation ?? Rigidbody._defaultInertiaRotation)
+          autoInertia ? null : this._inertiaTensorRotation
         );
         return;
       }
@@ -890,7 +1138,40 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   private _readInertiaTensorRotation(actor: IDynamicActor): void {
-    actor.getInertiaTensorRotation((this._inertiaTensorRotation ??= new Quaternion()));
+    const rotation = Rigidbody._tempRotation;
+    actor.getInertiaTensorRotation(rotation);
+    this._storeInertiaTensorRotation(rotation.x, rotation.y, rotation.z, rotation.w);
+  }
+
+  private _storeInertiaTensorRotation(x: number, y: number, z: number, w: number): void {
+    const current = this._inertiaTensorRotation;
+    if (current.x !== x || current.y !== y || current.z !== z || current.w !== w) {
+      this._inertiaTensorRotation = Object.freeze(new Quaternion(x, y, z, w)) as Quaternion;
+    }
+  }
+
+  private _computePointVelocity(point: Vector3, out: Vector3, relative: boolean): Vector3 {
+    const actor = this._getSyncedActor();
+    if (!actor) return out.set(0, 0, 0);
+    const center = Rigidbody._tempCenter;
+    const linearVelocity = Rigidbody._tempVec0;
+    const angularVelocity = Rigidbody._tempVec1;
+    const offset = Rigidbody._tempVec2;
+    if (relative) {
+      const rotation = Rigidbody._tempRotation;
+      actor.getWorldTransform(Rigidbody._tempPosition, rotation);
+      actor.getCenterOfMass(center);
+      Vector3.subtract(point, center, offset);
+      Vector3.transformByQuat(offset, rotation, offset);
+    } else {
+      Rigidbody._getWorldCenterOfMass(actor, center);
+      Vector3.subtract(point, center, offset);
+    }
+    actor.getLinearVelocity(linearVelocity);
+    actor.getAngularVelocity(angularVelocity);
+    Vector3.cross(angularVelocity, offset, offset);
+    Vector3.add(offset, linearVelocity, out);
+    return out;
   }
 
   /**
@@ -905,9 +1186,15 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     return this._nativeActor;
   }
 
-  private _getForceActor(vector: Vector3): IDynamicActor | null {
+  private _getForceActor(vector: Vector3, world?: Vector3): IDynamicActor | null {
     if (this._index === -1 || this._isKinematic) return null;
     const actor = this._getSyncedActor()!;
+    if (world) {
+      const rotation = Rigidbody._tempRotation;
+      actor.getWorldTransform(Rigidbody._tempPosition, rotation);
+      Vector3.transformByQuat(vector, rotation, world);
+      vector = world;
+    }
     if (!PhysicsUtils.isFiniteVectorF32(vector)) return null;
     this._sleepPending = false;
     return actor;
@@ -951,6 +1238,25 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     }
     this._automaticInertiaTensor = false;
     this._nativeActor?.setMassProperties(undefined, undefined, this._inertiaTensor);
+  }
+
+  // Runtime Prefab calls use this method name.
+  private _setInertiaTensorRotation(value: Readonly<QuaternionLike>): void {
+    const { x, y, z, w } = value;
+    const length = Math.hypot(x, y, z, w);
+    if (!Number.isFinite(length) || length === 0) {
+      throw new Error("Rigidbody inertia rotation must be nonzero and finite.");
+    }
+    const automatic = this._automaticInertiaTensor;
+    const actor = automatic ? this._getSyncedActor() : this._nativeActor;
+    if (automatic && actor) this._readInertiaTensor(actor);
+    this._automaticInertiaTensor = false;
+    const previous = this._inertiaTensorRotation;
+    this._storeInertiaTensorRotation(x / length, y / length, z / length, w / length);
+    const rotation = this._inertiaTensorRotation;
+    if (actor && (automatic || rotation !== previous)) {
+      actor.setMassProperties(undefined, undefined, undefined, rotation);
+    }
   }
 }
 

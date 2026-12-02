@@ -15,6 +15,7 @@ export {
   CapsuleColliderDirection,
   ControllerCollisionFlag,
   ControllerNonWalkableMode,
+  ForceMode,
   MeshColliderCookingFlag,
   PhysicsMaterialCombineMode,
   RigidbodyConstraints
