@@ -41,6 +41,7 @@ class OverrideCallScript extends Script {
 
 class ReferenceScript extends Script {
   target: ReferenceScript = null;
+  overrideTarget: ReferenceScript = null;
 }
 
 class FrozenSnapshotScript extends Script {
@@ -569,11 +570,16 @@ describe("Prefab instance overrides", () => {
       // @ts-ignore
       engine.resourceManager._objectPool[url] = nested;
       const ref = (entity: number) => ({ $component: { entity: [entity], type: "ReferenceScript", index: 1 } });
+      const selector = { type: "ReferenceScript", index: 1 };
       const instance = (component: number) => ({
         instance: {
           asset: 0,
           overrides: {
             addedComponents: [{ target: [], component }],
+            componentProps: [
+              { path: [], selector, props: { overrideTarget: ref(component) } },
+              { path: [], selector, props: { overrideTarget: ref(component === 1 ? 2 : 1) } }
+            ],
             ...(removeOriginal
               ? { removedComponents: [{ path: [], selectors: [{ type: "ReferenceScript", index: 0 }] }] }
               : {})
@@ -600,6 +606,8 @@ describe("Prefab instance overrides", () => {
           expect(root.getComponent(ReferenceScript).target).toBe(second);
           expect(first.target).toBe(second);
           expect(second.target).toBe(first);
+          expect(first.overrideTarget).toBe(second);
+          expect(second.overrideTarget).toBe(first);
         } finally {
           root.destroy();
         }
@@ -1070,8 +1078,9 @@ describe("Cross-prefab $component ref", () => {
 });
 
 describe("Frozen snapshot properties", () => {
-  it("should apply partial overrides and full replacements to frozen snapshot properties", async () => {
+  it("applies asynchronous partial overrides in declaration order and preserves frozen snapshots", async () => {
     const baseKey = "frozen-snapshot-base.prefab";
+    const numberKey = "frozen-snapshot-direction.json";
     const basePrefabData: PrefabFile = {
       version: "2.0",
       refs: [],
@@ -1079,13 +1088,19 @@ describe("Frozen snapshot properties", () => {
       components: [{ type: "FrozenSnapshotScript" }],
       root: 0
     };
-    const basePrefab = await PrefabParser.parse(engine, baseKey, basePrefabData);
-    // @ts-ignore
-    engine.resourceManager._objectPool[baseKey] = basePrefab;
+    engine.resourceManager.registerVirtualResources([
+      {
+        virtualPath: baseKey,
+        path: "data:application/json," + encodeURIComponent(JSON.stringify(basePrefabData)),
+        type: AssetType.Prefab
+      },
+      { virtualPath: numberKey, path: "data:application/json,1", type: AssetType.JSON }
+    ]);
+    const basePrefab = await engine.resourceManager.load<PrefabResource>(baseKey);
 
     const wrapperPrefabData: PrefabFile = {
       version: "2.0",
-      refs: [{ url: baseKey }],
+      refs: [{ url: baseKey }, { url: numberKey, key: "data" }],
       entities: [
         { name: "wrapper", children: [1, 2, 3] },
         { instance: { asset: 0 } },
@@ -1097,7 +1112,7 @@ describe("Frozen snapshot properties", () => {
                 {
                   path: [],
                   selector: { type: "FrozenSnapshotScript", index: 0 },
-                  props: { direction: { x: 1 }, plain: { y: 9 } }
+                  props: { direction: { x: { $ref: 1 } }, plain: { y: 9 } }
                 },
                 {
                   path: [],
@@ -1130,7 +1145,10 @@ describe("Frozen snapshot properties", () => {
     let wrapper: ReturnType<typeof basePrefab.instantiate> | null = null;
     let freshBase: ReturnType<typeof basePrefab.instantiate> | null = null;
     try {
-      const wrapperPrefab = await PrefabParser.parse(engine, "frozen-snapshot-wrapper.prefab", wrapperPrefabData);
+      const wrapperPrefab = await engine.resourceManager.load<PrefabResource>({
+        url: "data:application/json," + encodeURIComponent(JSON.stringify(wrapperPrefabData)),
+        type: AssetType.Prefab
+      });
       wrapper = wrapperPrefab.instantiate();
       freshBase = basePrefab.instantiate();
 
@@ -1156,8 +1174,7 @@ describe("Frozen snapshot properties", () => {
     } finally {
       wrapper?.destroy();
       freshBase?.destroy();
-      // @ts-ignore
-      delete engine.resourceManager._objectPool[baseKey];
+      engine.resourceManager.unregisterVirtualResources([baseKey, numberKey]);
     }
   });
 });
