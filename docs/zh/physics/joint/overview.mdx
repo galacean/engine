@@ -77,6 +77,10 @@ fixedJoint.automaticConnectedAnchor = false;
 joint.connectedAnchor.setValue(0, 0, 0);
 ```
 
+自动计算非零偏移的连接锚点时，连接端及其祖先的变换必须可逆。零偏移在任何缩放下都有效。已捕获的局部锚点会随之后的缩放变化，缩放经过零也可以。
+
+显式设置连接目标或要求重新捕获时，如果遇到不可逆变换，调用会抛出异常，保留原有连接。组件激活时遇到同一情况，引擎会报告错误并跳过该关节，其他组件继续激活。恢复缩放后可再次设置 `automaticConnectedAnchor = true` 重试，也可以将其设为 `false` 并手动指定 `connectedAnchor`。
+
 ### 通用属性配置
 
 所有类型的关节都支持以下设置：

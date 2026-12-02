@@ -29,6 +29,7 @@ export abstract class Joint extends Component {
 
   /**
    * The collider connected to this joint, or `null` to connect to world space.
+   * @throws When automatic capture of a nonzero offset requires an inverse of a singular connected transform.
    * @defaultValue `null`
    */
   get connectedCollider(): Collider | null {
@@ -38,16 +39,12 @@ export abstract class Joint extends Component {
   set connectedCollider(value: Collider) {
     const preCollider = this._connectedColliderInfo.collider;
     if (preCollider !== value) {
+      if (this._automaticConnectedAnchor)
+        JointAnchorFrame.requireCapture(this._tryCaptureConnectedAnchor(value, this.anchor));
       preCollider?.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
       value?.entity._updateFlagManager.addListener(this._onConnectedTransformChanged);
       this._connectedColliderInfo.collider = value;
-      this._nativeJoint?.setConnectedCollider(value?._nativeCollider);
-      this._updateRotation();
-      if (this._automaticConnectedAnchor) {
-        this._calculateConnectedAnchor();
-      } else {
-        this._updateActualAnchor(AnchorOwner.Connected);
-      }
+      this._bindConnectedCollider();
     }
   }
 
@@ -62,9 +59,10 @@ export abstract class Joint extends Component {
   set anchor(value: Vector3) {
     const anchor = this._colliderInfo.anchor;
     if (value !== anchor) {
+      if (this._automaticConnectedAnchor)
+        JointAnchorFrame.requireCapture(this._tryCaptureConnectedAnchor(this.connectedCollider, value));
       anchor.copyFrom(value);
-      this._updateActualAnchor(AnchorOwner.Self);
-      this._automaticConnectedAnchor && this._calculateConnectedAnchor();
+      if (this._automaticConnectedAnchor) this._applyCapturedAnchor();
     }
   }
 
@@ -85,6 +83,8 @@ export abstract class Joint extends Component {
 
   /**
    * Whether to automatically compute {@link connectedAnchor} to match the world position of {@link anchor}.
+   * @remarks A failed automatic capture during activation reports an error and leaves this joint inactive.
+   * @throws When a nonzero automatic offset requires an inverse of a singular connected transform.
    * @defaultValue `true`
    */
   get automaticConnectedAnchor(): boolean {
@@ -92,8 +92,9 @@ export abstract class Joint extends Component {
   }
 
   set automaticConnectedAnchor(value: boolean) {
+    if (value) JointAnchorFrame.requireCapture(this._tryCaptureConnectedAnchor(this.connectedCollider, this.anchor));
     this._automaticConnectedAnchor = value;
-    value && this._calculateConnectedAnchor();
+    this._applyCapturedAnchor();
   }
 
   /**
@@ -188,15 +189,12 @@ export abstract class Joint extends Component {
 
   constructor(entity: Entity) {
     super(entity);
-    //@ts-ignore
-    this._colliderInfo.anchor._onValueChanged = this._updateActualAnchor.bind(this, AnchorOwner.Self);
+    this._colliderInfo.anchor._onValueChanged = this._updateSelfAnchor.bind(this);
     this._handleConnectedAnchorChanged = this._handleConnectedAnchorChanged.bind(this);
-    //@ts-ignore
-    this._connectedColliderInfo.anchor._onValueChanged = this._handleConnectedAnchorChanged.bind(this);
+    this._connectedColliderInfo.anchor._onValueChanged = this._handleConnectedAnchorChanged;
 
     this._onSelfTransformChanged = this._onSelfTransformChanged.bind(this);
     this._onConnectedTransformChanged = this._onConnectedTransformChanged.bind(this);
-    // @ts-ignore
     entity._updateFlagManager.addListener(this._onSelfTransformChanged);
   }
 
@@ -207,16 +205,18 @@ export abstract class Joint extends Component {
     // Resolve the dependent DynamicCollider explicitly; base Collider lookup may hit StaticCollider or CharacterController
     const dynamicCollider = this.entity.getComponent(DynamicCollider)!;
     this._colliderInfo.collider = dynamicCollider;
-    this._createJoint(dynamicCollider);
-    this._syncNative();
-    this._updateRotation();
+    if (this._automaticConnectedAnchor && !this._tryCaptureConnectedAnchor(this.connectedCollider, this.anchor)) {
+      console.error(`${JointAnchorFrame.singularTransformError} Skipping joint on "${this.entity.name}".`);
+      return;
+    }
+    this._bindConnectedCollider();
   }
 
   /**
    * @internal
    */
   override _onDisableInScene(): void {
-    this._nativeJoint!.destroy();
+    this._nativeJoint?.destroy();
     this._nativeJoint = null;
   }
 
@@ -225,12 +225,8 @@ export abstract class Joint extends Component {
   protected _syncNative(): void {
     if (this._nativeJoint) {
       this._nativeJoint.setConnectedCollider(this._connectedColliderInfo.collider?._nativeCollider || null);
-      this._updateActualAnchor(AnchorOwner.Self);
-      if (this._automaticConnectedAnchor) {
-        this._calculateConnectedAnchor();
-      } else {
-        this._updateActualAnchor(AnchorOwner.Connected);
-      }
+      this._updateSelfAnchor();
+      this._updateConnectedAnchor();
       this._nativeJoint.setConnectedMassScale(this._connectedColliderInfo.massScale);
       this._nativeJoint.setConnectedInertiaScale(this._connectedColliderInfo.inertiaScale);
       this._nativeJoint.setMassScale(this._colliderInfo.massScale);
@@ -240,28 +236,38 @@ export abstract class Joint extends Component {
     }
   }
 
-  private _calculateConnectedAnchor(): void {
-    const colliderInfo = this._colliderInfo;
-    const connectedColliderInfo = this._connectedColliderInfo;
-    const connectedAnchor = connectedColliderInfo.anchor;
-    const connectedActualAnchor = connectedColliderInfo.actualAnchor;
-    const connectedCollider = connectedColliderInfo.collider;
-
-    // @ts-ignore
-    connectedAnchor._onValueChanged = null;
-    if (connectedCollider) {
-      const tempVector3 = Joint._tempVector3;
-      Vector3.transformCoordinate(colliderInfo.anchor, this.entity.transform.worldMatrix, tempVector3);
-      const target = connectedCollider.entity;
-      tempVector3.subtract(target.transform.worldPosition);
-      JointAnchorFrame.worldOffsetToLocal(target, tempVector3, connectedAnchor);
+  private _bindConnectedCollider(): void {
+    if (!this._nativeJoint && this._phasedActiveInScene) {
+      this._createJoint(<DynamicCollider>this._colliderInfo.collider);
+      this._syncNative();
     } else {
-      Vector3.transformCoordinate(colliderInfo.anchor, this.entity.transform.worldMatrix, connectedActualAnchor);
-      connectedAnchor.copyFrom(connectedActualAnchor);
+      this._nativeJoint?.setConnectedCollider(this.connectedCollider?._nativeCollider);
+      this._updateConnectedAnchor();
     }
-    // @ts-ignore
-    connectedAnchor._onValueChanged = this._handleConnectedAnchorChanged;
-    this._updateActualAnchor(AnchorOwner.Connected);
+    this._updateRotation();
+  }
+
+  private _applyCapturedAnchor(): void {
+    if (!this._nativeJoint && this._phasedActiveInScene) this._bindConnectedCollider();
+    else if (this._automaticConnectedAnchor) this._updateConnectedAnchor();
+  }
+
+  private _tryCaptureConnectedAnchor(collider: Collider | null, selfAnchor: Vector3): boolean {
+    const point = Joint._tempVector3;
+    Vector3.transformCoordinate(selfAnchor, this.entity.transform.worldMatrix, point);
+    if (collider) {
+      point.subtract(collider.entity.transform.worldPosition);
+      if (point.x !== 0 || point.y !== 0 || point.z !== 0) {
+        const determinant = JointAnchorFrame.getDeterminant(collider.entity);
+        if (determinant === 0) return false;
+        JointAnchorFrame.worldOffsetToLocal(collider.entity, point, determinant);
+      }
+    }
+    const anchor = this._connectedColliderInfo.anchor;
+    anchor._onValueChanged = null;
+    anchor.copyFrom(point);
+    anchor._onValueChanged = this._handleConnectedAnchorChanged;
+    return true;
   }
 
   @ignoreClone
@@ -269,21 +275,21 @@ export abstract class Joint extends Component {
     if (this._automaticConnectedAnchor) {
       console.warn("Cannot set connectedAnchor when automaticConnectedAnchor is true.");
     } else {
-      this._updateActualAnchor(AnchorOwner.Connected);
+      this._updateConnectedAnchor();
     }
   }
 
   @ignoreClone
   private _onSelfTransformChanged(type: TransformModifyFlags): void {
     if (type & TransformModifyFlags.WorldScale) {
-      this._updateActualAnchor(AnchorOwner.Self);
+      this._updateSelfAnchor();
     }
   }
 
   @ignoreClone
   private _onConnectedTransformChanged(type: TransformModifyFlags): void {
     if (type & TransformModifyFlags.WorldScale) {
-      this._updateActualAnchor(AnchorOwner.Connected);
+      this._updateConnectedAnchor();
     }
   }
 
@@ -298,34 +304,21 @@ export abstract class Joint extends Component {
     this._nativeJoint?.setRotation(quat);
   }
 
-  private _updateActualAnchor(flag: AnchorOwner): void {
-    if (flag & AnchorOwner.Self) {
-      const worldScale = this.entity.transform.lossyWorldScale;
-      const selfColliderInfo = this._colliderInfo;
-      Vector3.multiply(selfColliderInfo.anchor, worldScale, selfColliderInfo.actualAnchor);
-      this._nativeJoint?.setAnchor(selfColliderInfo.actualAnchor);
-    }
-    if (flag & AnchorOwner.Connected) {
-      const connectedColliderInfo = this._connectedColliderInfo;
-      const connectedCollider = connectedColliderInfo.collider;
-      if (connectedCollider) {
-        const worldScale = connectedCollider.entity.transform.lossyWorldScale;
-        Vector3.multiply(connectedColliderInfo.anchor, worldScale, connectedColliderInfo.actualAnchor);
-      } else {
-        connectedColliderInfo.actualAnchor.copyFrom(connectedColliderInfo.anchor);
-      }
-      this._nativeJoint?.setConnectedAnchor(connectedColliderInfo.actualAnchor);
-    }
+  private _updateSelfAnchor(): void {
+    const self = this._colliderInfo;
+    Vector3.multiply(self.anchor, this.entity.transform.lossyWorldScale, self.actualAnchor);
+    this._nativeJoint?.setAnchor(self.actualAnchor);
   }
-}
 
-/**
- * @internal
- */
-enum AnchorOwner {
-  Self = 0x1,
-  Connected = 0x2,
-  Both = 0x3
+  private _updateConnectedAnchor(): void {
+    const connected = this._connectedColliderInfo;
+    if (connected.collider) {
+      Vector3.multiply(connected.anchor, connected.collider.entity.transform.lossyWorldScale, connected.actualAnchor);
+    } else {
+      connected.actualAnchor.copyFrom(connected.anchor);
+    }
+    this._nativeJoint?.setConnectedAnchor(connected.actualAnchor);
+  }
 }
 
 /**

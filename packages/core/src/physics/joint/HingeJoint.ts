@@ -149,8 +149,10 @@ export class HingeJoint extends Joint {
    */
   override _onDisableInScene(): void {
     const nativeJoint = <IHingeJoint>this._nativeJoint;
-    this._angle = nativeJoint.getAngle();
-    this._velocity = nativeJoint.getVelocity();
+    if (nativeJoint) {
+      this._angle = nativeJoint.getAngle();
+      this._velocity = nativeJoint.getVelocity();
+    }
     super._onDisableInScene();
   }
 

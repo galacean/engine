@@ -73,6 +73,10 @@ joint.anchor.setValue(0, 1, 0);
 joint.connectedAnchor.setValue(0, 0, 0);
 ```
 
+Automatic capture of a nonzero offset requires an invertible connected transform, including its ancestors. A zero offset is valid at any scale. An already captured local anchor follows later scale changes, including through zero.
+
+If setting the target or explicitly requesting capture encounters a singular transform, the call throws and preserves the previous connection. During activation the engine logs the error and skips that joint; other components continue to activate. To recover, restore the scale and set `automaticConnectedAnchor = true` again, or set it to `false` and specify `connectedAnchor` manually.
+
 ### Common Property Configuration
 
 All joint types support the following settings:

@@ -1,8 +1,17 @@
 import { createPhysics } from "../../utils/physics";
-import { FixedJoint, Entity, DynamicCollider, StaticCollider, BoxColliderShape, Engine } from "@galacean/engine-core";
+import {
+  FixedJoint,
+  HingeJoint,
+  Entity,
+  DynamicCollider,
+  StaticCollider,
+  Script,
+  BoxColliderShape,
+  Engine
+} from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { Vector3 } from "@galacean/engine-math";
-import { vi, describe, beforeAll, beforeEach, expect, it } from "vitest";
+import { vi, describe, beforeAll, beforeEach, afterEach, expect, it } from "vitest";
 
 describe("Joint", function () {
   let rootEntity: Entity;
@@ -36,34 +45,124 @@ describe("Joint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -9.81, 0);
   });
 
-  it.each([
-    { scale: new Vector3(0, 2, 4), expected: new Vector3(0, 2, 2) },
-    { scale: new Vector3(0, 0, 4), expected: new Vector3(0, 0, 2) },
-    { scale: new Vector3(0, 0, 0), expected: new Vector3() }
-  ])("projects the connected anchor onto the axes preserved by scale $scale", ({ scale, expected }) => {
-    const target = rootEntity.createChild();
-    target.transform.setPosition(4, 2, 1);
-    target.transform.scale = scale;
-    const body = rootEntity.createChild();
-    body.transform.setPosition(7, 6, 9);
-    body.addComponent(DynamicCollider);
-    const joint = body.addComponent(FixedJoint);
-    joint.connectedCollider = target.addComponent(StaticCollider);
-    expect(Vector3.distance(joint.connectedAnchor, expected)).toBeLessThan(1e-5);
+  afterEach(() => vi.restoreAllMocks());
+
+  it("preserves the live connection on a failed rebind and allows a manual retry", () => {
+    const owner = rootEntity.createChild();
+    owner.transform.setPosition(1, 2, 0);
+    const original = rootEntity.createChild().addComponent(DynamicCollider);
+    original.isKinematic = true;
+    const joint = owner.addComponent(FixedJoint);
+    joint.connectedCollider = original;
+
+    const parent = rootEntity.createChild();
+    parent.transform.setRotation(0, 0, 30);
+    parent.transform.setScale(0, 1, 1);
+    const middle = parent.createChild();
+    middle.transform.setRotation(0, 0, 35);
+    const target = middle.createChild();
+    target.transform.setRotation(0, 0, -35);
+    const flat = target.addComponent(DynamicCollider);
+    flat.isKinematic = true;
+    expect(() => (joint.connectedCollider = flat)).toThrow(/invertible connected Transform/);
+    expect(joint.connectedCollider).toBe(original);
+    expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 2, z: 0 });
+    original.entity.transform.setPosition(3, 0, 0);
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(owner.transform.worldPosition.x).toBeCloseTo(4, 3);
+
+    joint.automaticConnectedAnchor = false;
+    joint.connectedAnchor.set(0, 0, 0);
+    joint.connectedCollider = flat;
+    expect(() => (joint.automaticConnectedAnchor = true)).toThrow(/invertible connected Transform/);
+    expect(joint.automaticConnectedAnchor).toBe(false);
+    expect(joint.connectedAnchor).toMatchObject({ x: 0, y: 0, z: 0 });
+    joint.connectedAnchor.z = 2;
+    parent.transform.setPosition(8, 0, 0);
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(owner.transform.worldPosition.x).toBeCloseTo(8, 3);
+    expect(owner.transform.worldPosition.z).toBeCloseTo(2, 3);
   });
 
-  it("keeps an unreachable offset out of a rotated child's local anchor", () => {
-    const parent = rootEntity.createChild();
-    parent.transform.setScale(0, 1, 1);
-    parent.transform.setRotation(0, 0, 30);
-    const target = parent.createChild();
-    target.transform.setRotation(0, 0, -30);
-    const body = rootEntity.createChild();
-    body.transform.setPosition(Math.sqrt(3) / 2, 0.5, 0);
-    body.addComponent(DynamicCollider);
-    const joint = body.addComponent(FixedJoint);
-    joint.connectedCollider = target.addComponent(StaticCollider);
-    expect(joint.connectedAnchor.length()).toBeLessThan(1e-5);
+  it("accepts coincident anchors under zero scale and keeps captured anchors through scale changes", () => {
+    const target = rootEntity.createChild();
+    const body = target.addComponent(DynamicCollider);
+    body.isKinematic = true;
+    target.transform.setScale(0, 0, 0);
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(FixedJoint);
+    joint.connectedCollider = body;
+    expect(joint.connectedAnchor).toMatchObject({ x: 0, y: 0, z: 0 });
+
+    target.transform.setScale(-1e-7, 1, 1);
+    owner.transform.setPosition(-4e-7, 0, 0);
+    joint.automaticConnectedAnchor = true;
+    expect(joint.connectedAnchor.x).toBeCloseTo(4, 4);
+    target.transform.setScale(0, 1, 1);
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(joint.connectedAnchor.x).toBeCloseTo(4, 4);
+    target.transform.setScale(2, 1, 1);
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(owner.transform.worldPosition.x).toBeCloseTo(8, 3);
+  });
+
+  it("continues entity activation and teardown after skipping a singular joint", () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    const owner = rootEntity.createChild();
+    owner.transform.setPosition(0, 3, 0);
+    const target = rootEntity.createChild();
+    const body = target.addComponent(DynamicCollider);
+    body.isKinematic = true;
+    const joint = owner.addComponent(FixedJoint);
+    joint.connectedCollider = body;
+    owner.isActive = false;
+    let enabled = false;
+    owner.addComponent(
+      class extends Script {
+        override onEnable(): void {
+          enabled = true;
+        }
+      }
+    );
+    target.transform.setScale(0, 1, 1);
+    owner.isActive = true;
+    expect(enabled).toBe(true);
+    expect(joint.automaticConnectedAnchor).toBe(true);
+    expect(() => (joint.automaticConnectedAnchor = true)).toThrow(/invertible connected Transform/);
+    target.transform.setPosition(5, 0, 0);
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(owner.transform.worldPosition.x).toBeCloseTo(0, 3);
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/invertible connected Transform/));
+    owner.isActive = false;
+    owner.isActive = true;
+    expect(report).toHaveBeenCalledTimes(2);
+    target.transform.setScale(1, 1, 1);
+    joint.automaticConnectedAnchor = true;
+    target.transform.setPosition(7, 0, 0);
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(owner.transform.worldPosition.x).toBeCloseTo(2, 3);
+    owner.isActive = false;
+    owner.destroy();
+    expect(owner.destroyed).toBe(true);
+  });
+
+  it("recovers from a singular capture during joint activation", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const owner = rootEntity.createChild();
+    owner.transform.setPosition(0, 3, 0);
+    const target = rootEntity.createChild();
+    const body = target.addComponent(DynamicCollider);
+    body.isKinematic = true;
+    const joint = owner.addComponent(HingeJoint);
+    joint.connectedCollider = body;
+    joint.enabled = false;
+    target.transform.setScale(0, 1, 1);
+    // The target point is reachable, but its local coordinates are not unique.
+    joint.enabled = true;
+    joint.automaticConnectedAnchor = false;
+    joint.connectedAnchor.set(0, 1, 0);
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(owner.transform.worldPosition.y).toBeCloseTo(1, 3);
   });
 
   it("connected to null", function () {
