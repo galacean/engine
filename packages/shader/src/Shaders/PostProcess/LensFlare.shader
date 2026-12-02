@@ -10,6 +10,30 @@ Shader "PostProcess/LensFlare" {
     const float HALO_RADIUS = 0.34;
     const float HALO_HALF_THICKNESS = HALO_RADIUS / 4.0;
 
+    // Normalized symmetric Gaussian weights for sigma = 1.8.
+    const mediump float STREAK_DOWNSAMPLE_CENTER_WEIGHT = 0.224174;
+    const mediump vec4 STREAK_DOWNSAMPLE_WEIGHTS = vec4(0.192116, 0.120921, 0.055898, 0.018978);
+    // Normalized exp(-2.7 * t) * cos(0.5 * PI * t)^1.3 weights with t = tap / 11.
+    const mediump float STREAK_CENTER_WEIGHT = 0.163187;
+    const mediump vec4 STREAK_WEIGHTS_1_TO_4 = vec4(0.125982, 0.094654, 0.069090, 0.048831);
+    const mediump vec4 STREAK_WEIGHTS_5_TO_8 = vec4(0.033234, 0.021582, 0.013160, 0.007310);
+    const mediump vec2 STREAK_WEIGHTS_9_TO_10 = vec2(0.003452, 0.001112);
+    const mediump float STREAK_CORE_MIX = 0.08;
+
+    mediump sampler2D renderer_BlitTexture;
+    vec4 renderer_texelSize;
+    vec2 material_LensFlareStreakStep; // horizontal stride, vertical offset in UV
+
+    mediump vec3 sampleStreak(vec2 uv, mediump float weight) {
+      // Blend with a virtual black texel beyond each horizontal edge.
+      mediump float coverage = clamp(min(uv.x, 1.0 - uv.x) * renderer_texelSize.z + 0.5, 0.0, 1.0);
+      return texture2D(renderer_BlitTexture, uv).rgb * (coverage * weight);
+    }
+
+    mediump vec3 sampleStreakPair(vec2 uv, vec2 offset, mediump float weight) {
+      return sampleStreak(uv - offset, weight) + sampleStreak(uv + offset, weight);
+    }
+
     Pass "Karis Downsample" {
       DepthState = {
         Enabled = false;
@@ -22,8 +46,6 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
-      mediump sampler2D renderer_BlitTexture;
-      vec4 renderer_texelSize;
       highp float material_LensFlareThreshold;
 
       // Inverse-brightness weighting from Brian Karis's Tone Mapping notes.
@@ -56,8 +78,32 @@ Shader "PostProcess/LensFlare" {
       }
     }
 
-    // See Chris Oat's Real-Time 3D Scene Post-processing (2003) for Kawase's light streak filter.
-    // https://chrisoat.com/papers/Oat-ScenePostprocessing.pdf#page=23
+    Pass "Streak Downsample" {
+      DepthState = {
+        Enabled = false;
+        WriteEnabled = false;
+      }
+
+      VertexShader = vert;
+      FragmentShader = frag;
+
+      #include "ShaderLibrary/Blit/BlitVertex.glsl"
+      #include "ShaderLibrary/PostProcess/PostCommon.glsl"
+
+      void frag(Varyings v) {
+        vec2 center = v.v_uv + vec2(0.0, material_LensFlareStreakStep.y);
+        vec2 stepUV = vec2(material_LensFlareStreakStep.x, 0.0);
+        mediump vec3 color = sampleStreak(center, STREAK_DOWNSAMPLE_CENTER_WEIGHT);
+        color += sampleStreakPair(center, stepUV, STREAK_DOWNSAMPLE_WEIGHTS.x);
+        color += sampleStreakPair(center, 2.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.y);
+        color += sampleStreakPair(center, 3.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.z);
+        color += sampleStreakPair(center, 4.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.w);
+        gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
+      }
+    }
+
+    // Windowed exponential streak filter proposed in #3307.
+    // https://github.com/galacean/engine/pull/3307#issuecomment-7336528026
     Pass "Streak Blur" {
       DepthState = {
         Enabled = false;
@@ -68,25 +114,23 @@ Shader "PostProcess/LensFlare" {
       FragmentShader = frag;
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
-
-      mediump sampler2D renderer_BlitTexture;
-      vec4 renderer_texelSize;
-      float material_LensFlareStreakStep;
-
-      mediump vec3 sampleStreak(vec2 uv) {
-        // Blend with a virtual black texel beyond each horizontal edge.
-        mediump float coverage = clamp(min(uv.x, 1.0 - uv.x) * renderer_texelSize.z + 0.5, 0.0, 1.0);
-        return texture2D(renderer_BlitTexture, uv).rgb * coverage;
-      }
+      #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
       void frag(Varyings v) {
-        vec2 stepUV = vec2(material_LensFlareStreakStep, 0.0);
-        mediump vec3 color = texture2D(renderer_BlitTexture, v.v_uv).rgb * (3.0 / 9.0);
-        color += sampleStreak(v.v_uv - stepUV) * (2.0 / 9.0);
-        color += sampleStreak(v.v_uv + stepUV) * (2.0 / 9.0);
-        color += sampleStreak(v.v_uv - 2.0 * stepUV) * (1.0 / 9.0);
-        color += sampleStreak(v.v_uv + 2.0 * stepUV) * (1.0 / 9.0);
-        gl_FragColor = vec4(color, 0.0);
+        vec2 center = v.v_uv + vec2(0.0, material_LensFlareStreakStep.y);
+        vec2 stepUV = vec2(material_LensFlareStreakStep.x, 0.0);
+        mediump vec3 color = sampleStreak(center, STREAK_CENTER_WEIGHT);
+        color += sampleStreakPair(center, stepUV, STREAK_WEIGHTS_1_TO_4.x);
+        color += sampleStreakPair(center, 2.0 * stepUV, STREAK_WEIGHTS_1_TO_4.y);
+        color += sampleStreakPair(center, 3.0 * stepUV, STREAK_WEIGHTS_1_TO_4.z);
+        color += sampleStreakPair(center, 4.0 * stepUV, STREAK_WEIGHTS_1_TO_4.w);
+        color += sampleStreakPair(center, 5.0 * stepUV, STREAK_WEIGHTS_5_TO_8.x);
+        color += sampleStreakPair(center, 6.0 * stepUV, STREAK_WEIGHTS_5_TO_8.y);
+        color += sampleStreakPair(center, 7.0 * stepUV, STREAK_WEIGHTS_5_TO_8.z);
+        color += sampleStreakPair(center, 8.0 * stepUV, STREAK_WEIGHTS_5_TO_8.w);
+        color += sampleStreakPair(center, 9.0 * stepUV, STREAK_WEIGHTS_9_TO_10.x);
+        color += sampleStreakPair(center, 10.0 * stepUV, STREAK_WEIGHTS_9_TO_10.y);
+        gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }
 
@@ -104,7 +148,6 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
-      mediump sampler2D renderer_BlitTexture;
       mediump sampler2D material_LensFlareStreakTexture;
       vec3 material_LensFlareWeights;
       vec2 material_LensFlareShape; // aspect, chromatic aberration
@@ -172,8 +215,9 @@ Shader "PostProcess/LensFlare" {
           }
         }
         if (weights.z > 0.0) {
-          vec3 streak = texture2D(material_LensFlareStreakTexture, v.v_uv).rgb;
-          color += weights.z * streak * viewportFeather(v.v_uv);
+          mediump vec3 streak = texture2D(material_LensFlareStreakTexture, v.v_uv).rgb;
+          mediump vec3 core = texture2D(renderer_BlitTexture, v.v_uv).rgb;
+          color += weights.z * mix(streak, core, STREAK_CORE_MIX) * viewportFeather(v.v_uv);
         }
         gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
@@ -189,9 +233,6 @@ Shader "PostProcess/LensFlare" {
       FragmentShader = frag;
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
-
-      mediump sampler2D renderer_BlitTexture;
-      vec4 renderer_texelSize;
 
       void frag(Varyings v) {
         // Four bilinear taps implement a separable 3x3 tent.

@@ -318,6 +318,30 @@ describe("LensFlareEffect", () => {
     expect(targets.map((target) => target.destroyed)).toEqual([true, true, true, true]);
   });
 
+  it("returns both temporary streak targets when a downsample blit is interrupted", () => {
+    useTarget(width + 1, 960);
+    flare.intensity.value = 1;
+    flare.streakWeight.value = 1;
+    flare.streakLength.value = flare.streakLength.max;
+
+    const targets: RenderTarget[] = [];
+    const blitTexture = Blitter.blitTexture;
+    vi.spyOn(Blitter, "blitTexture").mockImplementation((...args) => {
+      const [, , target, , , material, passIndex] = args;
+      if (material?.shader.subShaders[0].passes[passIndex ?? 0].name === "Streak Downsample") {
+        targets.push(target!);
+        if (targets.length === 2) {
+          throw new Error("Interrupted streak downsample");
+        }
+      }
+      blitTexture(...args);
+    });
+
+    expect(() => camera.render()).toThrow("Interrupted streak downsample");
+    engine._renderTargetPool.gc();
+    expect(targets.map((target) => target.destroyed)).toEqual([true, true]);
+  });
+
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
     "applies the threshold after filtering a single-pixel highlight (%s)",
     (resolution) => {
@@ -351,15 +375,60 @@ describe("LensFlareEffect", () => {
       .filter((target) => target.width <= width / 2 && target.height <= height / 2);
     expect(flareTargets).toHaveLength(3);
     expect(
-      blit.mock.calls.some(
-        ([, , , , , material, passIndex]) =>
-          material?.shader.subShaders[0].passes[passIndex ?? 0].name === "Streak Blur"
+      blit.mock.calls.some(([, , , , , material, passIndex]) =>
+        material?.shader.subShaders[0].passes[passIndex ?? 0].name?.startsWith("Streak ")
       )
     ).toBe(false);
     flare.ghostWeight.value = 0;
     expect(flare.isValid()).toBe(false);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
+
+  it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
+    "bounds streak sampling and returns narrow targets in an odd tall viewport (%s)",
+    (resolution) => {
+      const sourceWidth = width + 1;
+      const sourceHeight = 960;
+      useTarget(sourceWidth, sourceHeight);
+      flare.resolution.value = resolution;
+      flare.intensity.value = 1;
+      flare.ghostWeight.value = 0;
+      flare.streakWeight.value = 1;
+      flare.streakLength.value = flare.streakLength.max;
+
+      const pool = engine._renderTargetPool;
+      const free = vi.spyOn(pool, "freeRenderTarget");
+      const targets: RenderTarget[] = [];
+      const blitTexture = Blitter.blitTexture;
+      let stepInTexels = 0;
+      vi.spyOn(Blitter, "blitTexture").mockImplementation((...args) => {
+        const [, input, target, , , material, passIndex] = args;
+        const passName = material?.shader.subShaders[0].passes[passIndex ?? 0].name;
+        if (passName?.startsWith("Streak ")) {
+          targets.push(target!);
+        }
+        if (passName === "Streak Blur") {
+          const step = material!.shaderData.getVector2(LensFlareEffect._streakStepProp);
+          stepInTexels = step.x * input.width;
+        }
+        blitTexture(...args);
+      });
+
+      engine.update();
+      expect(targets.length).toBeGreaterThan(2);
+      expect(stepInTexels).toBeGreaterThan(0);
+      expect(stepInTexels).toBeLessThanOrEqual(1.1);
+      for (const target of targets) {
+        expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
+      }
+
+      flare.streakLength.value = 0;
+      engine.update();
+      pool.gc();
+      expect(targets.every((target) => target.destroyed)).toBe(true);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  );
 
   it("keeps the normalized streak width at different render resolutions", () => {
     createPatch(0.25, 0.25, new Color(4, 0, 0, 1), 5, 6);
@@ -415,6 +484,7 @@ describe("LensFlareEffect", () => {
     for (const u of [left, center, right]) {
       createPatch(u, 0.5, new Color(4, 0, 0, 1), 5, downScale / scale);
     }
+    flare.threshold.value = 0;
     flare.intensity.value = 4;
     flare.ghostWeight.value = 0;
     flare.streakWeight.value = 1;
@@ -676,6 +746,7 @@ describe("LensFlareEffect", () => {
     flare.threshold.value = 0;
     flare.intensity.value = 4;
     flare.streakWeight.value = 1;
+    flare.streakLength.value = flare.streakLength.max;
 
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
@@ -687,7 +758,7 @@ describe("LensFlareEffect", () => {
       const flareTargets = allocate.mock.results
         .map(({ value }) => value as RenderTarget)
         .filter((target) => target.width <= width / 2 && target.height <= height / 2);
-      expect(flareTargets).toHaveLength(resolution === LensFlareResolution.Half ? 3 : 4);
+      expect(flareTargets).toHaveLength(4);
       for (const target of flareTargets) {
         expect(target.getColorTexture(0)!.format).toBe(flareFormat);
       }

@@ -9,6 +9,17 @@ import { BloomDownScaleMode, BloomEffect, LensFlareEffect, LensFlareResolution, 
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
 
+const enum LensFlarePass {
+  KarisDownsample,
+  StreakDownsample,
+  StreakBlur,
+  LensFlare,
+  SoftLensFlare
+}
+
+const STREAK_TAP_RADIUS = 10;
+const MAX_STREAK_STEP_IN_TEXELS = 1.1;
+
 export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
 
@@ -54,6 +65,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const lensFlareShaderData = lensFlareMaterial.shaderData;
     lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
     lensFlareShaderData.setVector2(LensFlareEffect._shapeProp, new Vector2());
+    lensFlareShaderData.setVector2(LensFlareEffect._streakStepProp, new Vector2());
   }
 
   /** @inheritdoc */
@@ -300,7 +312,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const halfHeight = Math.ceil(srcTexture.height / 2);
     const halfHighlights = this._allocateLensFlareRenderTarget(halfWidth, halfHeight, format, isSRGB);
     this._lensFlareHalfTarget = halfHighlights;
-    Blitter.blitTexture(engine, srcTexture, halfHighlights, 0, undefined, flareMaterial, 0);
+    Blitter.blitTexture(engine, srcTexture, halfHighlights, 0, undefined, flareMaterial, LensFlarePass.KarisDownsample);
 
     let highlights = halfHighlights;
     if (flareBlend.resolution.value !== LensFlareResolution.Half) {
@@ -316,7 +328,7 @@ export class PostProcessUberPass extends PostProcessPass {
         Blitter.blitTexture(engine, halfTexture, highlights);
       } else {
         // Keep the four-tap footprint when 2x2 blocks do not align at odd sizes.
-        Blitter.blitTexture(engine, halfTexture, highlights, 0, undefined, flareMaterial, 3);
+        Blitter.blitTexture(engine, halfTexture, highlights, 0, undefined, flareMaterial, LensFlarePass.SoftLensFlare);
       }
       pool.freeRenderTarget(halfHighlights);
       this._lensFlareHalfTarget = null;
@@ -326,30 +338,61 @@ export class PostProcessUberPass extends PostProcessPass {
     const highlightTexture = highlights.getColorTexture(0) as Texture2D;
     const working = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
     this._lensFlareWorkingTarget = working;
-    let combinedFlareTarget = working;
     if (streaks > 0) {
-      let remainingRadiusInPixels = Math.min(flareBlend.streakLength.value / aspect, 1) * width;
-      // The five taps are two three-tap box filters. Tripling the stride preserves the tent profile.
-      let strideInPixels = 1;
-      const streakTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
-      this._lensFlareStreakTarget = streakTarget;
-      let input = highlightTexture;
-      let output = streakTarget;
-      do {
-        const passRadiusInPixels = Math.min(2 * strideInPixels, remainingRadiusInPixels);
-        flareShaderData.setFloat(LensFlareEffect._streakStepProp, passRadiusInPixels / (2 * width));
-        Blitter.blitTexture(engine, input, output, 0, undefined, flareMaterial, 1);
-        input = output.getColorTexture(0) as Texture2D;
-        output = output === streakTarget ? working : streakTarget;
-        remainingRadiusInPixels -= passRadiusInPixels;
-        strideInPixels *= 3;
-      } while (remainingRadiusInPixels > 0);
-      flareShaderData.setTexture(LensFlareEffect._streakTextureProp, input);
-      combinedFlareTarget = output;
+      const blurStep = Math.min(flareBlend.streakLength.value / aspect, 1) / STREAK_TAP_RADIUS;
+      const streakStep = flareShaderData.getVector2(LensFlareEffect._streakStepProp);
+      const halfTexelY = 0.5 / height;
+      let streakInput = highlightTexture;
+      let inputTarget: RenderTarget | null = null;
+      let downsampleTarget: RenderTarget | null = null;
+      let downsampleCount = 0;
+
+      try {
+        while (blurStep * streakInput.width > MAX_STREAK_STEP_IN_TEXELS) {
+          const halfWidth = Math.ceil(streakInput.width / 2);
+          const targetWidth =
+            blurStep * halfWidth > MAX_STREAK_STEP_IN_TEXELS ? Math.ceil(streakInput.width / 4) : halfWidth;
+          downsampleTarget = this._allocateLensFlareRenderTarget(targetWidth, height, format, isSRGB);
+          // Opposite half-texel shifts across the first two passes apply a centered vertical tent.
+          const offsetY = downsampleCount === 0 ? halfTexelY : downsampleCount === 1 ? -halfTexelY : 0;
+          streakStep.set(0.25 / targetWidth, offsetY);
+          Blitter.blitTexture(
+            engine,
+            streakInput,
+            downsampleTarget,
+            0,
+            undefined,
+            flareMaterial,
+            LensFlarePass.StreakDownsample
+          );
+          pool.freeRenderTarget(inputTarget);
+          inputTarget = downsampleTarget;
+          downsampleTarget = null;
+          streakInput = inputTarget.getColorTexture(0) as Texture2D;
+          downsampleCount++;
+        }
+
+        const streakTarget = this._allocateLensFlareRenderTarget(streakInput.width, height, format, isSRGB);
+        this._lensFlareStreakTarget = streakTarget;
+        streakStep.set(blurStep, downsampleCount === 1 ? -halfTexelY : 0);
+        Blitter.blitTexture(engine, streakInput, streakTarget, 0, undefined, flareMaterial, LensFlarePass.StreakBlur);
+        flareShaderData.setTexture(LensFlareEffect._streakTextureProp, streakTarget.getColorTexture(0));
+      } finally {
+        pool.freeRenderTarget(downsampleTarget);
+        pool.freeRenderTarget(inputTarget);
+      }
     }
-    Blitter.blitTexture(engine, highlightTexture, combinedFlareTarget, 0, undefined, flareMaterial, 2);
-    const combinedFlareTexture = combinedFlareTarget.getColorTexture(0) as Texture2D;
-    Blitter.blitTexture(engine, combinedFlareTexture, highlights, 0, undefined, flareMaterial, 3);
+    Blitter.blitTexture(engine, highlightTexture, working, 0, undefined, flareMaterial, LensFlarePass.LensFlare);
+    const combinedFlareTexture = working.getColorTexture(0) as Texture2D;
+    Blitter.blitTexture(
+      engine,
+      combinedFlareTexture,
+      highlights,
+      0,
+      undefined,
+      flareMaterial,
+      LensFlarePass.SoftLensFlare
+    );
 
     const uberShaderData = this._uberMaterial.shaderData;
     uberShaderData.setFloat(LensFlareEffect._intensityProp, flareBlend.intensity.value * total);
