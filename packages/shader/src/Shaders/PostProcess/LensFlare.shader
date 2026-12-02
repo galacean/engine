@@ -33,8 +33,8 @@ Shader "PostProcess/LensFlare" {
       }
 
       void frag(Varyings v) {
-        // At 2x, the bilinear taps give a [1, 3, 3, 1] kernel along each axis.
-        vec2 t = renderer_texelSize.xy * 0.75;
+        // Separate the bilinear footprints so an isolated hot texel cannot fill every tap.
+        vec2 t = renderer_texelSize.xy;
         highp vec4 sum = karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, -t.y)).rgb);
         sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, -t.y)).rgb);
         sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, t.y)).rgb);

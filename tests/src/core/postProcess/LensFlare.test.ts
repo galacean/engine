@@ -494,6 +494,29 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it("suppresses a moving single-pixel HDR spike in an odd-sized viewport", () => {
+    const targetWidth = width + 1;
+    const targetHeight = height + 1;
+    useTarget(targetWidth, targetHeight);
+    const startX = 70;
+    const v = 50.5 / targetHeight;
+    createPatch((startX + 0.5) / targetWidth, v, new Color(4096, 0, 0, 1), 5, 1);
+    const patch = scene.findEntityByName("Color patch")!;
+    flare.resolution.value = LensFlareResolution.Quarter;
+    flare.intensity.value = 1;
+    flare.threshold.value = 1;
+
+    const ghosts = [startX, startX + 1].map((x) => {
+      const u = (x + 0.5) / targetWidth;
+      camera.viewportToWorldPoint(new Vector3(u, v, 5), patch.transform.position);
+      engine.update();
+      expect(sample(u, v)[0]).toBe(255);
+      return sample(1 - u, 1 - v)[0];
+    });
+    expect(ghosts).toEqual([0, 0]);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it.each([
     { format: TextureFormat.R11G11B10_UFloat, bits: 5, allowPackedHDR: true },
     { format: TextureFormat.R16G16B16A16_SFloat, bits: 10, allowPackedHDR: true },
