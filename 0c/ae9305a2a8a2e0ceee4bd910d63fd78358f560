@@ -1,0 +1,23 @@
+tests/src/loader/SceneFormatV2.test.ts
+  s_2180d985f4e67c::t_1f44b462a634ab 169-182,187-193
+  s_2180d985f4e67c::t_c1b7c26713d141 183-186
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_2180d985f4e67c::t_c7d4a1e72b84a3 24,27,30,33-36
+  s_2180d985f4e67c::t_c1b7c26713d141 25-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0cae9305a2a8a2e0ceee4bd910d63fd78358f560",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

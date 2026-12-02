@@ -1,0 +1,26 @@
+packages/core/src/asset/ResourceManager.ts
+  h_ddbf152d31b140 31-32,421-424,428-429
+packages/loader/src/ProjectLoader.ts
+  h_ddbf152d31b140 41-45,50
+packages/loader/src/resource-deserialize/resources/parser/ParserContext.ts
+  h_ddbf152d31b140 39-46
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  h_ddbf152d31b140 117-121
+packages/loader/src/resource-deserialize/resources/scene/SceneParser.ts
+  h_ddbf152d31b140 24-27
+tests/src/core/SceneManagerLoadScene.test.ts
+  h_ddbf152d31b140 2,376-484
+tests/src/core/resource/ResourceManager.test.ts
+  h_ddbf152d31b140 304,323-350
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d68658f0e7f9bf3e5f1c0e75b73e527d45b12492",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
