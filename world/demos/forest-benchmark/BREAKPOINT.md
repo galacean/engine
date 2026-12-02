@@ -1,5 +1,7 @@
 # Octahedral versus mesh crossover — 2026-12-02
 
+> Historical octahedral measurements: this run used 49 captures for 7 × 7. The current half-grid implementation captures 25 at that setting. See [the half-grid benchmark](BENCHMARK-HEMISPHERE.md); these timings and crossover distances do not establish current half-grid performance.
+
 The first sampled radius where octahedral impostors won in **all three independent runs** was **120 m versus highest mesh, 200 m versus automatic mesh LOD, and 280 m versus lowest mesh**. These are orbit radii from this 1,024-tree forest’s centre, not per-tree LOD distances. No production LOD thresholds were changed.
 
 | Comparison | Last mixed result | First consistent win | GPU-time reduction at that radius, across three runs |

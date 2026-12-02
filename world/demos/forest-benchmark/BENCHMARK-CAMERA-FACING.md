@@ -1,5 +1,7 @@
 # Camera-facing billboard forest benchmark — 2026-12-02
 
+> Historical octahedral measurements: this run used 49 captures for 7 × 7. The current half-grid implementation captures 25 at that setting. See [the half-grid benchmark](BENCHMARK-HEMISPHERE.md); these timings and crossover distances do not establish current half-grid performance.
+
 Apple M3 Pro, Chrome 158 / ANGLE Metal; 960 × 720 canvas, DPR 1. Seed 1729, layout `a221cbb7`: 1,024 trees, two species, four models and 16 appearances. Two shadow cascades, 450 m shadow distance, wind off. The octahedral grid is 7 × 7; billboard is **one camera-facing quad using nine captured views**, with a light-facing shadow quad and captured surface depth.
 
 Three interleaved full 360° orbits per representation at 20, 60 and 300 m from the forest centre: 540 paced frames and 108 separate GPU profile headings per case. These are forest-centre radii, not distances to individual trees.

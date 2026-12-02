@@ -41,7 +41,7 @@ struct Capture { vec4 color; vec3 normal; float visibility; float leaf; float ra
 sampler2D material_ColorAtlas;
 sampler2D material_LeafAtlas;
 sampler2D material_NormalDepthAtlas;
-vec4 material_Atlas; // Grid width, tile resolution, capture size, depth correction.
+vec4 material_Atlas; // Logical grid width (half captured), tile pixels, capture size, depth correction.
 float material_Display;
 float material_CaptureCenterY;
 vec3 material_Sun;
@@ -70,33 +70,56 @@ vec3 material_Sun;
       -v.yaw.x * value.x + v.yaw.y * value.z);
   }
 
-  // Same hemisphere mapping and face diagonals as neighboringViews(). Select
+  bool isCaptureView(vec2 grid) {
+    return all(greaterThanEqual(grid, vec2(0.0))) && all(lessThan(grid, vec2(material_Atlas.x)));
+  }
+
+  // Same half-density hemisphere lattice as neighboringViews(). Select
   // per instance, so translated, rotated and scaled trees share one species bake.
   void neighboringViews(vec3 direction, out vec3 a, out vec3 b, out vec3 c) {
     float length = abs(direction.x) + max(direction.y, 0.0) + abs(direction.z);
     vec2 encoded = length > 0.0 ? vec2(direction.x - direction.z, direction.x + direction.z) / length : vec2(0.0);
     vec2 grid = (encoded * 0.5 + 0.5) * (material_Atlas.x - 1.0);
-    vec2 cell = min(vec2(material_Atlas.x - 2.0), floor(grid));
-    vec2 f = grid - cell;
-    float middle = (material_Atlas.x - 1.0) * 0.5;
-    if ((cell.x < middle) != (cell.y < middle)) {
-      if (f.x + f.y <= 1.0) {
-        a = vec3(cell, 1.0 - f.x - f.y);
-        b = vec3(cell + vec2(1.0, 0.0), f.x);
-        c = vec3(cell + vec2(0.0, 1.0), f.y);
+    float limit = floor((material_Atlas.x - 1.0) * 0.5);
+    vec2 rotated = vec2((grid.x + grid.y) * 0.5, clamp((grid.y - grid.x) * 0.5, -limit, limit));
+    float cellY = clamp(floor(rotated.y), -limit, limit - 1.0);
+    float edge = max(cellY, -cellY - 1.0);
+    float cellX = clamp(floor(rotated.x), edge, material_Atlas.x - 2.0 - edge);
+    vec2 cell = vec2(cellX, cellY);
+    vec2 f = rotated - cell;
+    vec2 p = vec2(cell.x - cell.y, cell.x + cell.y);
+    vec2 q = p + vec2(1.0, 1.0);
+    vec2 r = p + vec2(-1.0, 1.0);
+    vec2 s = p + vec2(0.0, 2.0);
+    bool lower = !isCaptureView(s);
+    bool upper = !isCaptureView(p);
+    bool left = !isCaptureView(q);
+    bool right = !isCaptureView(r);
+    if (!lower && !upper && !left && !right) {
+      if ((cell.x < (material_Atlas.x - 1.0) * 0.5) == (cell.y < 0.0)) {
+        lower = f.x + f.y <= 1.0;
+        upper = !lower;
       } else {
-        a = vec3(cell + vec2(1.0), f.x + f.y - 1.0);
-        b = vec3(cell + vec2(0.0, 1.0), 1.0 - f.x);
-        c = vec3(cell + vec2(1.0, 0.0), 1.0 - f.y);
+        right = f.x >= f.y;
+        left = !right;
       }
-    } else if (f.x >= f.y) {
-      a = vec3(cell, 1.0 - f.x);
-      b = vec3(cell + vec2(1.0, 0.0), f.x - f.y);
-      c = vec3(cell + vec2(1.0), f.y);
+    }
+    if (upper) {
+      a = vec3(q, 1.0 - f.y);
+      b = vec3(r, 1.0 - f.x);
+      c = vec3(s, f.x + f.y - 1.0);
+    } else if (lower) {
+      a = vec3(p, 1.0 - f.x - f.y);
+      b = vec3(q, f.x);
+      c = vec3(r, f.y);
+    } else if (left) {
+      a = vec3(p, 1.0 - f.y);
+      b = vec3(r, f.y - f.x);
+      c = vec3(s, f.x);
     } else {
-      a = vec3(cell, 1.0 - f.y);
-      b = vec3(cell + vec2(1.0), f.x);
-      c = vec3(cell + vec2(0.0, 1.0), f.y - f.x);
+      a = vec3(p, 1.0 - f.x);
+      b = vec3(q, f.x - f.y);
+      c = vec3(s, f.y);
     }
   }
 #else
@@ -172,11 +195,22 @@ vec2 captureUV(vec3 point, vec3 right, vec3 up) {
 
 vec2 atlasUV(vec2 uv, vec2 tile, float lod) {
   float border = exp2(lod) * 0.5 / material_Atlas.y;
-  return (tile + clamp(uv, vec2(border), vec2(1.0 - border))) / material_Atlas.x;
+  float index = floor((tile.y * material_Atlas.x + tile.x) * 0.5);
+  vec2 packed = vec2(mod(index, material_Atlas.x), floor(index / material_Atlas.x));
+  vec2 dimensions = vec2(material_Atlas.x, ceil(material_Atlas.x * 0.5));
+  return (packed + clamp(uv, vec2(border), vec2(1.0 - border))) / dimensions;
 }
 
 Capture sampleCapture(vec3 frame, vec3 point, vec3 ray, vec3 referencePoint) {
   Capture result;
+  result.color = vec4(0.0);
+  result.normal = vec3(0.0);
+  result.visibility = 0.0;
+  result.leaf = 0.0;
+  result.rayDistance = 0.0;
+  // At zenith an unused horizon view can be parallel to the ray. Do not let
+  // its zero contribution carry a divide-by-zero into the blended result.
+  if (frame.z <= 0.0) return result;
   vec3 normal = octahedralDirection(frame.xy);
   vec3 right = captureRight(normal);
   vec3 up = cross(normal, right);

@@ -6,7 +6,15 @@ import packedData from "../../demos/tree-billboard/ImpostorData.glsl?raw";
 import lighting from "../../demos/tree-billboard/TreeLighting.glsl?raw";
 import billboard from "../../demos/tree-billboard/Billboard.glsl?raw";
 import source from "../../demos/tree-billboard/Octahedral.glsl?raw";
-import { neighboringViews, OCTAHEDRAL_GRID_SIZES, type Direction } from "../../demos/tree-billboard/OctahedralViews";
+import {
+  captureDirection,
+  captureTile,
+  isCaptureView,
+  neighboringViews,
+  octahedralLayout,
+  OCTAHEDRAL_GRID_SIZES,
+  type Direction
+} from "../../demos/tree-billboard/OctahedralViews";
 
 import { billboardView } from "../../demos/tree-billboard/BillboardViews";
 
@@ -111,6 +119,7 @@ it.each(OCTAHEDRAL_GRID_SIZES.flatMap((axis) => [false, true].map((shadow) => ({
             center.forEach((value, i) => expect(values[i]).toBeCloseTo(value, 4));
             const actual = new Map<number, number>();
             for (let i = 4; i < 13; i += 3) {
+              expect(isCaptureView(Math.round(values[i]), Math.round(values[i + 1]), axis)).toBe(true);
               const key = Math.round(values[i + 1]) * axis + Math.round(values[i]);
               actual.set(key, (actual.get(key) ?? 0) + values[i + 2]);
             }
@@ -174,6 +183,73 @@ function pixelProgram(macros: Map<string, string>, probeSource: string, shaderSo
     }
   };
 }
+
+it.each(OCTAHEDRAL_GRID_SIZES)("samples the packed half-grid atlas and capture directions for %i × %i", (axis) => {
+  const { gl, uniform, sample } = pixelProgram(
+    new Map([["GRAPHICS_API_WEBGL2", ""]]),
+    `
+    uniform vec3 probe;
+    void main() {
+      if (probe.z > 0.5) output_color = vec4(octahedralDirection(probe.xy) * 0.5 + 0.5, 1.0);
+      else output_color = textureLod(material_ColorAtlas, atlasUV(vec2(0.5), probe.xy, 0.0), 0.0);
+    }`
+  );
+  try {
+    const { columns, rows } = octahedralLayout(axis);
+    const pixels = new Uint8Array(columns * rows * 4);
+    for (let y = 0; y < axis; y++) {
+      for (let x = 0; x < axis; x++) {
+        if (!isCaptureView(x, y, axis)) continue;
+        const [column, row] = captureTile(x, y, axis);
+        const index = row * columns + column;
+        pixels.set([index + 1, x * 20, y * 20, 255], index * 4);
+      }
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, columns, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.uniform1i(uniform("material_ColorAtlas"), 0);
+    gl.uniform4f(uniform("material_Atlas"), axis, 1, 20, 1);
+    for (let y = 0; y < axis; y++) {
+      for (let x = 0; x < axis; x++) {
+        if (!isCaptureView(x, y, axis)) continue;
+        gl.uniform3f(uniform("probe"), x, y, 0);
+        const [column, row] = captureTile(x, y, axis);
+        expect(sample().map((v) => Math.round(v * 255))).toEqual([row * columns + column + 1, x * 20, y * 20, 255]);
+        gl.uniform3f(uniform("probe"), x, y, 1);
+        const actual = sample();
+        captureDirection(x, y, axis).forEach((v, i) => expect(actual[i]).toBeCloseTo(v * 0.5 + 0.5, 2));
+      }
+    }
+  } finally {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+});
+
+it("keeps zero-weight horizon captures finite at a straight-down view", () => {
+  const { gl, uniform, sample } = pixelProgram(
+    new Map([["GRAPHICS_API_WEBGL2", ""]]),
+    `
+    void main() {
+      Capture c = sampleCapture(vec3(1.0, 3.0, 0.0), vec3(0.0), vec3(0.0, -1.0, 0.0), vec3(0.0));
+      bool finite = !any(isnan(c.color)) && !any(isnan(c.normal)) && !isnan(c.rayDistance) && !isinf(c.rayDistance);
+      output_color = finite ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+    }`
+  );
+  try {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    gl.uniform4f(uniform("material_Atlas"), 4, 1, 20, 1);
+    expect(sample()).toEqual([0, 1, 0, 1]);
+  } finally {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+});
 
 it.each(["octahedral", "billboard"].flatMap((kind) => [0, 1, 2, 4].map((cascades) => ({ kind, cascades }))))(
   "$kind relights normals and retains canopy/scene shadows with $cascades cascades",

@@ -84,7 +84,9 @@ try {
             atlas.billboard.textures.length === 3 &&
             atlas.billboard.textures.reduce((sum, texture) => sum + texture.bytes, 0) === atlas.billboard.totalBytes &&
             atlas.octahedral.gridSize === Number(url.searchParams.get("octahedralGrid") ?? 7) &&
-            atlas.octahedral.views === atlas.octahedral.gridSize ** 2 &&
+            atlas.octahedral.views === Math.ceil(atlas.octahedral.gridSize ** 2 / 2) &&
+            atlas.octahedral.width === atlas.octahedral.tile * atlas.octahedral.gridSize &&
+            atlas.octahedral.height === atlas.octahedral.tile * Math.ceil(atlas.octahedral.gridSize / 2) &&
             atlas.octahedral.textures.length === 3 &&
             atlas.octahedral.textures.reduce((sum, texture) => sum + texture.bytes, 0) === atlas.octahedral.totalBytes
         )

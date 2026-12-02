@@ -19,7 +19,7 @@ import { initializeAssetAssemblySurfaceMaterialState } from "@galacean/engine-wo
 import "@galacean/engine-world-planning/runtime/script-registry";
 import { ATLAS_TILE, OCTAHEDRAL_TILE, createForest, modeLabels, type ForestMode } from "./Forest";
 import { BILLBOARD_VIEWS } from "../tree-billboard/BillboardViews";
-import { OCTAHEDRAL_AXIS, octahedralGridSize } from "../tree-billboard/OctahedralViews";
+import { OCTAHEDRAL_AXIS, octahedralGridSize, octahedralLayout } from "../tree-billboard/OctahedralViews";
 import { parseForestSeed, FOREST_SIZE } from "./ForestLayout";
 import { benchmarkRoute, measureForestOrbits } from "./OrbitBenchmark";
 
@@ -165,12 +165,12 @@ async function start() {
     document.querySelector<HTMLElement>("#mesh-lod-control")!.hidden = mode.value !== "mesh";
     const descriptions = {
       billboard: `One camera-facing card selecting from eight side captures and one top capture. Nine ${ATLAS_TILE} px captures per species, with live lighting, canopy shading and scene shadows.`,
-      octahedral: `One card blending three of ${forest.gridSize ** 2} hemisphere views at ${OCTAHEDRAL_TILE} px. Live lighting, canopy shading and scene shadows; no rebake when the sun moves.`,
+      octahedral: `One card blending three of ${octahedralLayout(forest.gridSize).views} hemisphere views at ${OCTAHEDRAL_TILE} px. Live lighting, canopy shading and scene shadows; no rebake when the sun moves.`,
       mesh: "Existing production meshes and LOD thresholds, including branch and leaf variation."
     };
     const octahedralBytes = forest.atlasSources.reduce((sum, source) => sum + source.octahedral.totalBytes, 0);
     document.querySelector("#octahedral-info")!.textContent =
-      `${forest.gridSize} × ${forest.gridSize} upper hemisphere · ${forest.gridSize ** 2} views per species · ` +
+      `${forest.gridSize} × ${forest.gridSize} / half · upper hemisphere · ${octahedralLayout(forest.gridSize).views} views per species · ` +
       `${OCTAHEDRAL_TILE} px per view · ${(octahedralBytes / 1048576).toFixed(2)} MiB across ${forest.atlasSources.length} species.`;
     const bytes = forest.textures(current).reduce((sum, texture) => sum + texture.bytes, 0);
     document.querySelector("#representation-note")!.textContent =
@@ -244,7 +244,7 @@ async function start() {
         octahedral: {
           tilePx: OCTAHEDRAL_TILE,
           gridSize: forest.gridSize,
-          viewsPerSpecies: forest.gridSize ** 2,
+          viewsPerSpecies: octahedralLayout(forest.gridSize).views,
           blending: true,
           lighting: "Live shared foliage lighting with baked normals, canopy visibility and scene-shadow reception",
           depthCorrection: true
@@ -291,7 +291,7 @@ async function start() {
     busy = form.disabled = true;
     seedForm.querySelector("fieldset")!.disabled = true;
     canvas.dataset.state = "rebaking";
-    status.textContent = `Rebaking ${grid.value} × ${grid.value} hemisphere views for each species…`;
+    status.textContent = `Rebaking ${octahedralLayout(Number(grid.value)).views} hemisphere views for each species…`;
     engine.pause();
     wind.setRenderingActive(false);
     ground.enabled = scene.castShadows = false;

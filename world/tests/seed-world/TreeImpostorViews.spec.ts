@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   captureDirection,
+  captureTile,
+  isCaptureView,
   neighboringViews,
   OCTAHEDRAL_GRID_SIZES,
   octahedralGridSize,
+  octahedralLayout,
   type Direction
 } from "../../demos/tree-billboard/OctahedralViews";
 import { mipmappedTextureBytes } from "../../demos/tree-billboard/TextureMemory";
@@ -14,16 +17,35 @@ function direction(heading: number, elevation: number): Direction {
   return [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
 }
 
-describe.each(OCTAHEDRAL_GRID_SIZES)("%i-wide hemispherical tree captures", (axis) => {
-  it("spends every atlas cell on a unique upper-hemisphere view", () => {
+describe.each([
+  [4, 8],
+  [5, 13],
+  [6, 18],
+  [7, 25],
+  [8, 32],
+  [9, 41]
+])("%i-wide hemisphere with %i captured images", (axis, count) => {
+  it("captures the requested half-grid budget with no lower-hemisphere or duplicate views", () => {
     const captures: Direction[] = [];
+    const tiles: number[] = [];
+    const { columns, rows, views } = octahedralLayout(axis);
     for (let y = 0; y < axis; y++) {
-      for (let x = 0; x < axis; x++) captures.push(captureDirection(x, y, axis));
+      for (let x = 0; x < axis; x++) {
+        if (!isCaptureView(x, y, axis)) continue;
+        captures.push(captureDirection(x, y, axis));
+        const [column, row] = captureTile(x, y, axis);
+        expect(column).toBeLessThan(columns);
+        expect(row).toBeLessThan(rows);
+        tiles.push(row * columns + column);
+      }
     }
-    expect(captures).toHaveLength(axis * axis);
+    expect(captures).toHaveLength(count);
+    expect(views).toBe(count);
+    expect(tiles).toEqual(Array.from({ length: count }, (_, i) => i));
+    expect(columns * rows).toBeLessThan(axis * axis);
     expect(captures.every((d) => d[1] >= 0 && Math.abs(Math.hypot(...d) - 1) < 1e-12)).toBe(true);
-    expect(new Set(captures.map((d) => d.map((v) => v.toFixed(9)).join(","))).size).toBe(axis * axis);
-    expect(captures.filter((d) => d[1] === 0)).toHaveLength(4 * (axis - 1));
+    expect(new Set(captures.map((d) => d.map((v) => v.toFixed(9)).join(","))).size).toBe(count);
+    expect(captures.filter((d) => d[1] === 0)).toHaveLength(2 * (axis - 1));
     if (axis % 2) expect(captureDirection((axis - 1) / 2, (axis - 1) / 2, axis)).toEqual([0, 1, 0]);
     else expect(captures.every((d) => d[1] < 1)).toBe(true);
   });
@@ -37,7 +59,7 @@ describe.each(OCTAHEDRAL_GRID_SIZES)("%i-wide hemispherical tree captures", (axi
         let total = 0;
         const projected = [0, 0, 0];
         for (const [x, y, weight] of frames) {
-          if (x < 0 || y < 0 || x >= axis || y >= axis || weight < -1e-12) {
+          if (!isCaptureView(x, y, axis) || weight < -1e-12) {
             throw new Error(`Invalid view at ${heading}, ${elevation}`);
           }
           total += weight;
@@ -47,11 +69,12 @@ describe.each(OCTAHEDRAL_GRID_SIZES)("%i-wide hemispherical tree captures", (axi
         }
         const length = Math.hypot(...projected);
         const expectedL1 = expected.reduce((sum, v) => sum + Math.abs(v), 0);
+        const horizonLimit = (2 * Math.floor((axis - 1) / 2)) / (axis - 1);
         maximumError = Math.max(
           maximumError,
           Math.abs(total - 1),
-          Math.abs(projected[0] - projected[2] - (expected[0] - expected[2]) / expectedL1),
-          Math.abs(projected[0] + projected[2] - (expected[0] + expected[2]) / expectedL1)
+          Math.abs(projected[0] - expected[0] / expectedL1),
+          Math.abs(projected[2] - Math.max(-horizonLimit, Math.min(horizonLimit, expected[2] / expectedL1)))
         );
         // Odd grids include the zenith and every face crease. Even grids interpolate across them.
         if (axis % 2)

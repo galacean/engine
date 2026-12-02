@@ -16,8 +16,11 @@ import {
 import { makeCardMesh } from "./CardMesh";
 import {
   captureDirection,
+  captureTile,
+  isCaptureView,
   neighboringViews,
   octahedralGridSize,
+  octahedralLayout,
   OCTAHEDRAL_AXIS,
   type ViewWeight
 } from "./OctahedralViews";
@@ -114,7 +117,8 @@ export function createOctahedral(
   }
 
   function texture(tile: number, axis: number, format: TextureFormat, srgb: boolean) {
-    const result = new Texture2D(engine, tile * axis, tile * axis, format, true, srgb);
+    const { columns, rows } = octahedralLayout(axis);
+    const result = new Texture2D(engine, tile * columns, tile * rows, format, true, srgb);
     result.filterMode = TextureFilterMode.Trilinear;
     result.wrapModeU = result.wrapModeV = TextureWrapMode.Clamp;
     return result;
@@ -122,16 +126,20 @@ export function createOctahedral(
 
   function textureMemory(tile = atlasSettings.y) {
     const gridSize = atlasSettings.x;
-    const width = tile * gridSize;
-    const colorBytes = mipmappedTextureBytes(width, width, 4);
-    const normalDepthBytes = mipmappedTextureBytes(width, width, floatCapture ? 8 : 4);
-    const leafBytes = mipmappedTextureBytes(width, width, 1);
+    const { columns, rows, views } = octahedralLayout(gridSize);
+    const width = tile * columns;
+    const height = tile * rows;
+    const colorBytes = mipmappedTextureBytes(width, height, 4);
+    const normalDepthBytes = mipmappedTextureBytes(width, height, floatCapture ? 8 : 4);
+    const leafBytes = mipmappedTextureBytes(width, height, 1);
     return {
       tile,
       gridSize,
-      views: gridSize * gridSize,
+      views,
+      columns,
+      rows,
       width,
-      height: width,
+      height,
       colorFormat: "RGBA8",
       normalDepthFormat: floatCapture ? "RGBA16F" : "RGBA8",
       normalDepthChannels: "RG octahedral normal; B canopy visibility; A depth",
@@ -180,6 +188,7 @@ export function createOctahedral(
     },
     bake(tile: number, draw: () => void, grid = atlasSettings.x) {
       const axis = octahedralGridSize(grid);
+      const { columns, rows } = octahedralLayout(axis);
       const limit = engine._hardwareRenderer.capability.maxTextureSize;
       if (tile * axis > limit)
         throw new RangeError(`${tile * axis} px atlas exceeds this device's ${limit} px texture limit.`);
@@ -218,8 +227,10 @@ export function createOctahedral(
         camera.shaderData.setFloat("camera_CaptureDisplay", 0);
         for (let y = 0; y < axis; y++) {
           for (let x = 0; x < axis; x++) {
+            if (!isCaptureView(x, y, axis)) continue;
             const direction = new Vector3(...captureDirection(x, y, axis));
-            camera.viewport.set(x / axis, y / axis, 1 / axis, 1 / axis);
+            const [column, row] = captureTile(x, y, axis);
+            camera.viewport.set(column / columns, row / rows, 1 / columns, 1 / rows);
             camera.entity.transform.setPosition(
               direction.x * side * 2,
               centerY + direction.y * side * 2,

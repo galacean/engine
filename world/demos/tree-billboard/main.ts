@@ -20,7 +20,7 @@ import { benchmark, makeTimer, percentile, type Mode, type Pose } from "./Benchm
 import { billboardTextureMemory, createBillboard } from "./Billboard";
 import { createOctahedral, type CaptureDisplay } from "./Octahedral";
 import { BILLBOARD_VIEWS } from "./BillboardViews";
-import { OCTAHEDRAL_AXIS, octahedralGridSize } from "./OctahedralViews";
+import { OCTAHEDRAL_AXIS, octahedralGridSize, octahedralLayout } from "./OctahedralViews";
 import { loadTree, species } from "./Tree";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -183,7 +183,7 @@ async function start() {
   setPreviewEnvironment(false);
   engine.update();
   const sourceFirstDraw = params.get("source") === "drawn" ? await time(() => show("detail", 0, 35)) : null;
-  status.textContent = `Capturing ${Number(gridInput.value) ** 2} hemisphere views and nine billboard views…`;
+  status.textContent = `Capturing ${octahedralLayout(Number(gridInput.value)).views} hemisphere views and nine billboard views…`;
   const initialTile = Number(tileInput.value);
   const viewCpuMs: number[] = [];
   const firstBake = {
@@ -326,7 +326,7 @@ async function start() {
   tileInput.onchange = rebake;
   gridInput.onchange = () =>
     lock(async () => {
-      status.textContent = `Rebaking ${gridInput.value} × ${gridInput.value} hemisphere views…`;
+      status.textContent = `Rebaking ${octahedralLayout(Number(gridInput.value)).views} hemisphere views…`;
       await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
       const tile = Number(tileInput.value);
       displayBake(tile, await time(() => bake(tile, undefined, true)), true);
