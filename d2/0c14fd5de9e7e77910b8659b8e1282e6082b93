@@ -1,0 +1,14 @@
+packages/core/src/RenderPipeline/Blitter.ts
+  h_c385727b10f40c 70-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d20c14fd5de9e7e77910b8659b8e1282e6082b93",
+  "prompts": {},
+  "humans": {
+    "h_c385727b10f40c": {
+      "author": "shensi.zxd <shensi.zxd@antgroup.com>"
+    }
+  }
+}
