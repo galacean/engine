@@ -70,10 +70,12 @@ export interface IHardwareRenderer {
   /**
    * Begin a render pass with the given target binding and attachment load/store actions.
    * @param descriptor - Render pass descriptor
+   * @internal
    */
   beginRenderPass(descriptor: RenderPassDescriptor): void;
   /**
    * End the active render pass, applying declared MSAA resolve and attachment discard actions.
+   * @internal
    */
   endRenderPass(): void;
   clearRenderTarget(engine: Engine, flags: CameraClearFlags, color?: Color | null): void;

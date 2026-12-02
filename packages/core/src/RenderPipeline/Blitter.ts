@@ -67,16 +67,22 @@ export class Blitter {
 
     const passDescriptor = Blitter._passDescriptor.reset(destination, viewport, !!destination, 0);
     passDescriptor.colorLoadAction = resolvedLoadAction;
-    context.beginRenderPass(passDescriptor);
-    Blitter.draw(engine, source, mipLevel, blitMaterial, passIndex, sourceScaleOffset);
-    context.endRenderPass();
+    try {
+      context.beginRenderPass(passDescriptor);
+      Blitter.draw(engine, source, mipLevel, blitMaterial, passIndex, sourceScaleOffset);
+      context.endRenderPass();
+    } finally {
+      passDescriptor.renderTarget = null;
+    }
   }
 
   /**
-   * Draw a full-screen blit triangle within the currently active render pass.
+   * Draw a full-screen blit triangle within an active render pass opened via internal `RenderContext.beginRenderPass`.
    * @remarks
-   * Callers must already be inside an active render pass (between `beginRenderPass` and `endRenderPass`).
-   * For standalone full-screen blits (such as custom `PostProcessPass`), prefer {@link Blitter.blitTexture}.
+   * Callers must already be inside an active pass opened via `RenderContext.beginRenderPass` (which synchronizes
+   * `flipProjection`, output sRGB macro, and write masks). Direct device-level `beginRenderPass` calls do not set
+   * these core pipeline states. For standalone full-screen blits (such as custom `PostProcessPass`), use
+   * {@link Blitter.blitTexture}.
    * @param engine - Engine
    * @param source - Source texture
    * @param mipLevel - Source texture mip level to sample
@@ -110,38 +116,25 @@ export class Blitter {
 
     const compileMacros = Shader._compileMacros;
 
-    if (camera) {
-      ShaderMacroCollection.unionCollection(
-        camera._globalShaderMacro,
-        blitMaterial.shaderData._macroCollection,
-        compileMacros
-      );
-      ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
-    } else {
-      ShaderMacroCollection.unionCollection(
-        blitMaterial.shaderData._macroCollection,
-        engine._macroCollection,
-        compileMacros
-      );
-    }
+    ShaderMacroCollection.unionCollection(
+      camera._globalShaderMacro,
+      blitMaterial.shaderData._macroCollection,
+      compileMacros
+    );
+
+    ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
 
     const program = pass._getShaderProgram(engine, compileMacros);
-    const sceneShaderData = camera?.scene?.shaderData;
-    const cameraShaderData = camera?.shaderData;
 
     program.bind();
     program.regroupUniformBlocks();
-    if (sceneShaderData) {
-      program.uploadAll(program.sceneUniformBlock, sceneShaderData);
-    }
-    if (cameraShaderData) {
-      program.uploadAll(program.cameraUniformBlock, cameraShaderData);
-    }
+    program.uploadAll(program.sceneUniformBlock, camera.scene!.shaderData);
+    program.uploadAll(program.cameraUniformBlock, camera.shaderData);
     program.uploadAll(program.rendererUniformBlock, rendererShaderData);
     program.uploadAll(program.materialUniformBlock, blitMaterial.shaderData);
     program.uploadMultiGroupUniforms(
-      sceneShaderData,
-      cameraShaderData,
+      camera.scene!.shaderData,
+      camera.shaderData,
       rendererShaderData,
       blitMaterial.shaderData,
       undefined

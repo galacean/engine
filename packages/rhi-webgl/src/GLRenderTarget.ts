@@ -19,6 +19,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   _hasDepth: boolean = false;
   /** @internal */
   _hasStencil: boolean = false;
+  /** @internal */
+  _hasIntegerColorAttachment: boolean = false;
 
   private _rhi: WebGLGraphicDevice;
   private _gl: WebGL2RenderingContext;
@@ -57,6 +59,9 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       }
       if (isSRGBColorSpace && format === TextureFormat.R8G8B8_UNorm) {
         throw new Error(`If you want to use sRGB color space, only R8G8B8A8_UNorm format is supported in RenderTarget`);
+      }
+      if (format === TextureFormat.R32G32B32A32_UInt) {
+        this._hasIntegerColorAttachment = true;
       }
     }
 
@@ -161,7 +166,18 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    * Render passes with declared store actions use `_resolveRenderTarget` via `endRenderPass()`.
    */
   blitRenderTarget(): void {
-    this._resolveRenderTarget(this._target.colorTextureCount > 0, false, !!this._target.depthTexture, false, false);
+    this._resolveRenderTarget(
+      this._target.colorTextureCount > 0,
+      false,
+      !!this._target.depthTexture,
+      false,
+      false,
+      0,
+      0,
+      this._target.width,
+      this._target.height,
+      false
+    );
   }
 
   /** @internal */
@@ -170,14 +186,19 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     discardMSAAColor: boolean,
     resolveDepth: boolean,
     discardDepth: boolean,
-    discardStencil: boolean
+    discardStencil: boolean,
+    x0: number = 0,
+    y0: number = 0,
+    x1: number = this._target.width,
+    y1: number = this._target.height,
+    disableScissor: boolean = true
   ): void {
     if (!this._MSAAFrameBuffer) return;
 
     const gl = this._gl;
     const rhi = this._rhi;
     const target = this._target;
-    const { colorTextureCount, width, height } = target;
+    const { colorTextureCount } = target;
     resolveColor = resolveColor && colorTextureCount > 0;
     resolveDepth = resolveDepth && !!target.depthTexture;
 
@@ -191,7 +212,9 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
-    rhi._disableScissorTest();
+    if (disableScissor) {
+      rhi._disableScissorTest();
+    }
 
     if (resolveColor) {
       for (let textureIndex = 0; textureIndex < colorTextureCount; textureIndex++) {
@@ -202,12 +225,12 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
         gl.readBuffer(attachment);
         gl.drawBuffers(this._blitDrawBuffers!);
-        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, mask, gl.NEAREST);
+        gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, mask, gl.NEAREST);
 
         this._blitDrawBuffers![textureIndex] = gl.NONE;
       }
     } else if (resolveDepth) {
-      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     }
 
     const postDiscardColor = discardMSAAColor && resolveColor;

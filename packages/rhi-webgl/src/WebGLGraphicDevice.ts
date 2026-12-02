@@ -126,6 +126,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _scissorEnable: boolean = false;
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
+  private _activePassX0: number = 0;
+  private _activePassY0: number = 0;
+  private _activePassX1: number = 0;
+  private _activePassY1: number = 0;
   private _fboColor0Attachment: GLenum[];
   private _fboDepthAttachment: GLenum[];
   private _fboStencilAttachment: GLenum[];
@@ -392,6 +396,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
     if (clearFlags & CameraClearFlags.Depth) {
       clearFlag |= gl.DEPTH_BUFFER_BIT;
+      if (this._lastClearDepth !== 1) {
+        gl.clearDepth(1);
+        this._lastClearDepth = 1;
+      }
       if (depthState.writeEnabled !== true) {
         gl.depthMask(true);
         depthState.writeEnabled = true;
@@ -399,6 +407,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
     if (clearFlags & CameraClearFlags.Stencil) {
       clearFlag |= gl.STENCIL_BUFFER_BIT;
+      if (this._lastClearStencil !== 0) {
+        gl.clearStencil(0);
+        this._lastClearStencil = 0;
+      }
       if (stencilState.writeMask !== 0xff) {
         gl.stencilMask(0xff);
         stencilState.writeMask = 0xff;
@@ -455,7 +467,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     // stalls that gl.invalidateFramebuffer on load can trigger.
     // On non-Apple GLES backends (e.g. Qualcomm Adreno, Huawei Maleoon, ARM Mali), gl.invalidateFramebuffer avoids
     // driver clear slow paths (such as Adreno 650 R11F_G11F_B10F lacking hardware fast-clear) while still skipping DRAM tile loads.
-    const preferClear = this._preferClearForLoadDontCare;
+    const preferClear =
+      this._preferClearForLoadDontCare &&
+      !(renderTarget && (renderTarget._platformRenderTarget as GLRenderTarget)._hasIntegerColorAttachment);
     const clearColor =
       descriptor.colorLoadAction === RenderPassLoadAction.Clear ||
       (preferClear && descriptor.colorLoadAction === RenderPassLoadAction.DontCare);
@@ -518,14 +532,23 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         (colorStore === RenderPassStoreAction.Resolve || colorStore === RenderPassStoreAction.StoreAndResolve);
       const resolveDepth =
         !!target.depthTexture &&
-        (depthStore === RenderPassStoreAction.Resolve ||
-          depthStore === RenderPassStoreAction.StoreAndResolve ||
-          resolveColor);
+        (depthStore === RenderPassStoreAction.Resolve || depthStore === RenderPassStoreAction.StoreAndResolve);
       if (resolveColor || resolveDepth) {
         const glRT = target._platformRenderTarget as GLRenderTarget;
         const discardMSAAColor = discardColor || colorStore === RenderPassStoreAction.Resolve;
         const discardMSAADepth = discardDepth || depthStore === RenderPassStoreAction.Resolve;
-        glRT._resolveRenderTarget(resolveColor, discardMSAAColor, resolveDepth, discardMSAADepth, discardStencil);
+        glRT._resolveRenderTarget(
+          resolveColor,
+          discardMSAAColor,
+          resolveDepth,
+          discardMSAADepth,
+          discardStencil,
+          this._activePassX0,
+          this._activePassY0,
+          this._activePassX1,
+          this._activePassY1,
+          true
+        );
         return;
       }
     }
@@ -567,6 +590,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const height = bufferHeight * viewport.w;
     const x = viewport.x * bufferWidth;
     const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
+    this._activePassX0 = Math.max(0, Math.round(x));
+    this._activePassY0 = Math.max(0, Math.round(y));
+    this._activePassX1 = Math.min(bufferWidth, Math.round(x + width));
+    this._activePassY1 = Math.min(bufferHeight, Math.round(y + height));
     this.viewport(x, y, width, height);
     this.scissor(x, y, width, height);
   }
@@ -633,8 +660,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : srcHeight - viewport.y * srcHeight - blitHeight;
     const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
 
-    // gl.blitFramebuffer is clipped by GL_SCISSOR_TEST; ensure stale scissor state from a previous pass does not crop the copy.
-    this._disableScissorTest();
     gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
   }
 
@@ -759,7 +784,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       !this._supportsInvalidateFramebuffer ||
       platform === Platform.IPhone ||
       platform === Platform.IPad ||
-      platform === Platform.Mac;
+      platform === Platform.Mac ||
+      rendererStr.includes("Apple") ||
+      rendererStr.includes("Metal");
     this.maxUniformBlockSize = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE);
   }
 
@@ -784,6 +811,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._inRenderPass = false;
     this._activeTargetWidth = 0;
     this._activeTargetHeight = 0;
+    this._activePassX0 = 0;
+    this._activePassY0 = 0;
+    this._activePassX1 = 0;
+    this._activePassY1 = 0;
     this._activeColorStoreAction = RenderPassStoreAction.Store;
     this._activeDepthStoreAction = RenderPassStoreAction.Store;
     this._activeStencilStoreAction = RenderPassStoreAction.Store;
