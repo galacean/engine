@@ -15,44 +15,44 @@ const prefab = {
 add(
   "asset.create",
   `return await editor.asset.create({path:"Audit/Template.prefab",type:"Prefab",content:${JSON.stringify(JSON.stringify(prefab))}});`,
-  'const r=await editor.asset.read({path:"Audit/Template.prefab"});return {path:r.path,kind:r.kind};'
+  'const {items:[r]}=await editor.asset.read({paths:["Audit/Template.prefab"]});return {path:r.path,kind:r.kind};'
 );
 const modified = { ...prefab, entities: [{ ...prefab.entities[0], name: "Audit Template Updated" }] };
 add(
   "asset.update",
   `return await editor.asset.update({path:"Audit/Template.prefab",content:${JSON.stringify(JSON.stringify(modified))}});`,
-  'const r=await editor.asset.read({path:"Audit/Template.prefab"});if(!JSON.stringify(r).includes("Audit Template Updated"))throw Error("Update missing");return {path:r.path};'
+  'const {items:[r]}=await editor.asset.read({paths:["Audit/Template.prefab"]});if(!JSON.stringify(r).includes("Audit Template Updated"))throw Error("Update missing");return {path:r.path};'
 );
 add(
   "entity.create",
   'return await editor.entity.create({scene,name:"Audit Native",prefab:"Audit/Template.prefab",position:[500,100,500]});',
-  find + "return await editor.entity.read({scene,id:e.id});"
+  find + "return await editor.entity.read({scene,ids:[e.id]});"
 );
 add(
   "entity.update",
   find + "return await editor.entity.update({scene,id:e.id,patch:{position:[501,100,500]}});",
   find +
-    'const r=await editor.entity.read({scene,id:e.id});if(r.position?.[0]!==501)throw Error("Position not updated");return r;'
+    'const {items:[r]}=await editor.entity.read({scene,ids:[e.id]});if(r.position?.[0]!==501)throw Error("Position not updated");return r;'
 );
 add(
   "entity.revert",
   find + 'return await editor.entity.revert({scene,id:e.id,keys:["position"]});',
   find +
-    'const r=await editor.entity.read({scene,id:e.id});if(r.position?.[0]===501)throw Error("Position still overridden");return r;'
+    'const {items:[r]}=await editor.entity.read({scene,ids:[e.id]});if(r.position?.[0]===501)throw Error("Position still overridden");return r;'
 );
 add(
   "component.update",
   find +
     'const c=(await editor.component.query({scene,entityId:e.id,type:"PointLight"})).items[0];return await editor.component.update({scene,id:c.id,props:{intensity:0.25}});',
   find +
-    'const c=(await editor.component.query({scene,entityId:e.id,type:"PointLight"})).items[0];const r=await editor.component.read({scene,id:c.id});if(r.props?.intensity!==0.25)throw Error("Component update missing");return r;'
+    'const c=(await editor.component.query({scene,entityId:e.id,type:"PointLight"})).items[0];const {items:[r]}=await editor.component.read({scene,ids:[c.id]});if(r.props?.intensity!==0.25)throw Error("Component update missing");return r;'
 );
 add(
   "component.revert",
   find +
     'const c=(await editor.component.query({scene,entityId:e.id,type:"PointLight"})).items[0];return await editor.component.revert({scene,id:c.id,keys:["intensity"]});',
   find +
-    'const c=(await editor.component.query({scene,entityId:e.id,type:"PointLight"})).items[0];const r=await editor.component.read({scene,id:c.id});if(r.props?.intensity!==0)throw Error("Component revert missing");return r;'
+    'const c=(await editor.component.query({scene,entityId:e.id,type:"PointLight"})).items[0];const {items:[r]}=await editor.component.read({scene,ids:[c.id]});if(r.props?.intensity!==0)throw Error("Component revert missing");return r;'
 );
 add(
   "entity.reparent",
@@ -76,7 +76,7 @@ add(
 );
 add(
   "history.read",
-  'const q=await editor.history.query({limit:1});if(!q.items.length)throw Error("No history");return await editor.history.read({transactionId:q.items[0].transactionId});'
+  'const q=await editor.history.query({limit:1});if(!q.items.length)throw Error("No history");return await editor.history.read({transactionIds:[q.items[0].transactionId]});'
 );
 add(
   "history.undo",
@@ -106,7 +106,7 @@ cases.push({
   source:
     'return await editor.asset.import({source:"/oss/assets/model/prop/furniture-desk/desk.glb",path:"Audit/Desk.glb"});',
   verify:
-    'const r=await editor.asset.read({path:"Audit/Desk.glb"});if(r.kind!=="model"||!r.nodes.length)throw Error("Imported model missing");return {kind:r.kind,nodes:r.nodes.length};'
+    'const {items:[r]}=await editor.asset.read({paths:["Audit/Desk.glb"]});if(r.kind!=="model"||!r.nodes.length)throw Error("Imported model missing");return {kind:r.kind,nodes:r.nodes.length};'
 });
 module.exports = cases;
 if (require.main === module) process.stdout.write(JSON.stringify(cases, null, 2));

@@ -502,3 +502,60 @@ it("marks terminated previous turns with [任务已终止] and task_terminated b
   ).length;
   expect(thirdTerminatedCount).toBe(1);
 });
+
+it("injects low tool-call budget loop_guidance at most once per task", async () => {
+  const { defineTool } = await import("../src/ai-chat/agent-types");
+  const z = await import("zod");
+  const ping = defineTool({
+    name: "demo.ping",
+    effect: "read",
+    input: z.strictObject({}),
+    output: z.object({ ok: z.boolean() }),
+    execute: () => ({ ok: true })
+  });
+  const execCall = (id: string, code: string): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: [{ id, type: "function", function: { name: "execute", arguments: JSON.stringify({ code }) } }]
+  });
+  const defWithPing = {
+    ...definition,
+    toolNames: ["demo.ping"],
+    scriptApi: {
+      catalog: "API",
+      entries: [],
+      modules: [
+        {
+          id: "tools/demo.ping.d.ts",
+          source: "declare global { namespace AgentTools { interface DemoApi { ping(input: {}): Promise<{ ok: boolean }>; } interface SeedWorldAgentScriptTools { readonly demo: DemoApi; } } const tools: AgentTools.SeedWorldAgentScriptTools; } export {};",
+          imports: [],
+          toolNames: ["demo.ping"]
+        }
+      ]
+    }
+  };
+  // maxToolCallsPerTask = 5 => threshold = max(1, floor(5 * 0.2)) = 1 remaining.
+  // Round 1 uses 4 calls (remaining = 1 -> emits guidance once).
+  // Round 2 uses 1 call (remaining = 0 -> must NOT emit a second guidance).
+  request.mockResolvedValueOnce(
+    execCall("e1", "for (let i = 0; i < 4; i++) await tools.demo.ping({});")
+  );
+  request.mockResolvedValueOnce(
+    execCall("e2", "await tools.demo.ping({});")
+  );
+  request.mockResolvedValueOnce(final());
+
+  const loop = createTestAgentLoop({ tools: [ping], definition: defWithPing, maxToolCallsPerTask: 5 });
+  await loop.run("check budget guidance", {});
+
+  const round2Messages = request.mock.calls[1][0].messages as { role: string; content: string }[];
+  const round3Messages = request.mock.calls[2][0].messages as { role: string; content: string }[];
+  const guidanceInRound2 = round2Messages.filter(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes("接口调用额度剩余 1 次")
+  );
+  const guidanceInRound3 = round3Messages.filter(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes("接口调用额度")
+  );
+  expect(guidanceInRound2).toHaveLength(1);
+  expect(guidanceInRound3).toHaveLength(1);
+});

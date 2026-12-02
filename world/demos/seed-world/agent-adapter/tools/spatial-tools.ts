@@ -240,10 +240,15 @@ export const spatialCheckContract = defineSeedWorldApiContract({
 
 export const spatialResolveContract = defineSeedWorldApiContract({
   name: "spatial.resolve", effect: "read", domain: "spatial",
-  description: "将相对空间描述解析成可直接传给其他 API 的确定 Target。",
-  inputDescription: "包含锚点、关系和放置规则的 Target。",
-  outputDescription: "可直接作为后续地景或导航 API target 参数的 Target；不要再包裹、拆解或改写。",
-  input: spatialTargetSchema, output: spatialTargetSchema
+  description: "批量将相对空间描述解析成可直接传给其他 API 的确定 Target。",
+  inputDescription: "1 到 16 个包含锚点、关系和放置规则的 Target。",
+  outputDescription: "按输入顺序返回 items，每项均可直接作为后续地景或导航 API 的 target 参数；不要再包裹、拆解或改写。",
+  input: z.strictObject({
+    targets: z.array(spatialTargetSchema).min(1).max(16).describe("要解析的 1 到 16 个空间目标。")
+  }),
+  output: z.strictObject({
+    items: z.array(spatialTargetSchema)
+  })
 });
 
 export const spatialViewerContract = defineSeedWorldApiContract({
@@ -296,7 +301,7 @@ export function createSeedWorldSpatialTools(application: SeedWorldAgentApplicati
       execute: (input) => application.checkSpatial(input)
     }),
     defineSeedWorldTool(spatialResolveContract, {
-      execute: (target) => application.resolveSpatialTarget(target)
+      execute: ({ targets }) => ({ items: targets.map((target) => application.resolveSpatialTarget(target)) })
     }),
     defineSeedWorldTool(spatialViewerContract, {
       execute: () => application.readViewer()

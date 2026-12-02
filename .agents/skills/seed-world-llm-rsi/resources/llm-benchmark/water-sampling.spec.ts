@@ -12,7 +12,7 @@ it("samples the restored lake using its current runtime water ID", async () => {
     const bodyId = () => (editor.projection.resolveComponent(identity) as WaterBodyComponent).waterId;
     const sample = fixture.configuration.tools.find((tool) => tool.name === "water.sample")!;
     const sampleLakeCenter = (targeted: boolean) =>
-      sample.execute(sample.parseInput({ x: 4, z: 4, ...(targeted ? { target } : {}) }), { signal });
+      sample.execute(sample.parseInput({ positions: [{ x: 4, z: 4 }], ...(targeted ? { target } : {}) }), { signal });
 
     const spatialSearch = fixture.configuration.tools.find((tool) => tool.name === "spatial.search")!;
     const waterSearch = (water: boolean, constraints = {}) =>
@@ -24,7 +24,15 @@ it("samples the restored lake using its current runtime water ID", async () => {
       spatialCheck.execute(spatialCheck.parseInput({ positions: [{ x: 4, z: 4 }] }), { signal });
 
     const initialWaterId = bodyId();
-    expect(await sampleLakeCenter(true)).toMatchObject({ water: true, id: initialWaterId });
+    expect(await sampleLakeCenter(true)).toMatchObject({ items: [{ water: true, id: initialWaterId }] });
+    expect(
+      await sample.execute(sample.parseInput({ positions: [{ x: 4, z: 4 }, { x: 200, z: 200 }] }), { signal })
+    ).toMatchObject({
+      items: [
+        { position: { x: 4, z: 4 }, water: true, id: initialWaterId },
+        { position: { x: 200, z: 200 }, water: false }
+      ]
+    });
     expect(await waterSearch(true)).toMatchObject({ status: "matched", items: [{ surface: { water: true } }] });
     expect(await waterSearch(true, { minimumElevationMetres: 30 })).toMatchObject({ status: "no_match", items: [] });
 
@@ -39,20 +47,20 @@ it("samples the restored lake using its current runtime water ID", async () => {
     }
 
     await applyEdit("disable-lake", "component.update", { ...target, props: { enabled: false } });
-    expect(await sampleLakeCenter(false)).toMatchObject({ water: false });
+    expect(await sampleLakeCenter(false)).toMatchObject({ items: [{ water: false }] });
     expect(await checkLakeCenter()).toMatchObject({ items: [{ surface: { water: false } }] });
     expect(await waterSearch(true)).toMatchObject({ status: "no_match", items: [] });
     await applyEdit("undo-disable-lake", "history.undo", { transactionIds: ["disable-lake"] });
 
     await applyEdit("remove-lake", "component.remove", target);
-    expect(await sampleLakeCenter(false)).toMatchObject({ water: false });
+    expect(await sampleLakeCenter(false)).toMatchObject({ items: [{ water: false }] });
     expect(await checkLakeCenter()).toMatchObject({ items: [{ surface: { water: false } }] });
     expect(await waterSearch(true)).toMatchObject({ status: "no_match", items: [] });
     await applyEdit("undo-remove-lake", "history.undo", { transactionIds: ["remove-lake"] });
     const restoredWaterId = bodyId();
     expect(restoredWaterId).not.toBe(initialWaterId);
-    expect(await sampleLakeCenter(true)).toMatchObject({ water: true, id: restoredWaterId });
-    expect(await sampleLakeCenter(false)).toMatchObject({ water: true, id: restoredWaterId });
+    expect(await sampleLakeCenter(true)).toMatchObject({ items: [{ water: true, id: restoredWaterId }] });
+    expect(await sampleLakeCenter(false)).toMatchObject({ items: [{ water: true, id: restoredWaterId }] });
     expect(await checkLakeCenter()).toMatchObject({ items: [{ surface: { water: true } }] });
     expect(await waterSearch(true)).toMatchObject({ status: "matched", items: [{ surface: { water: true } }] });
     expect(await waterSearch(false)).toMatchObject({ status: "matched", items: [{ surface: { water: false } }] });

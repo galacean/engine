@@ -29,15 +29,15 @@ it("checks native edit calls and rejects a wrong argument before execution", () 
   try {
     expect(checker.check(`
       await editor.asset.import({ source: 'remote/Kit', path: 'Props/Kit' });
-      const incoming = await editor.asset.references({ path: 'Props/Kit/Leaf.png' });
-      if (incoming.references.length === 0) await editor.asset.delete({ path: 'Props/Kit/Leaf.png' });
+      const incoming = await editor.asset.references({ paths: ['Props/Kit/Leaf.png'] });
+      if (incoming.items[0].references.length === 0) await editor.asset.delete({ path: 'Props/Kit/Leaf.png' });
       const mesh = await editor.asset.create({ path: 'Cube.mesh', type: 'PrimitiveMesh', content: '{}' });
       const entity = await editor.entity.create({ scene: 'scene', name: 'Cube', position: [1, 2, 3] });
       await editor.entity.create({scene: 'scene', name: 'Linked', prefab: 'Unit.prefab'});
       await editor.entity.reparent({scene:'scene', id:entity.id, parentEntityId:null, preserveWorld:true});
       await editor.entity.revert({scene:'scene', id:entity.id, keys:['position']});
       const { items: refs } = await editor.component.query({scene: "scene", type: "MeshRenderer"});
-      if (refs.length) await editor.component.read({scene: refs[0].scene, id: refs[0].id});
+      if (refs.length) await editor.component.read({scene: refs[0].scene, ids: refs.map((ref) => ref.id)});
       if (refs.length) await editor.component.revert({scene: refs[0].scene, id: refs[0].id, keys: ['enabled']});
       await editor.component.add({ scene: 'scene', entityId: entity.id, type: 'MeshRenderer', props: { mesh: { $ref: mesh.path } } });
       console.log("editor ready");
@@ -62,7 +62,7 @@ it("keeps registered component methods typed alongside generic Scene queries", (
         const { items: [farm] } = await editor.component.query({scene:"Main.scene",type:"FarmingSystem"});
         if (farm) await farm.list();
         const { items: all } = await editor.component.query({scene:"Main.scene"});
-        for (const ref of all) await editor.component.read({scene:ref.scene,id:ref.id});
+        if (all.length) await editor.component.read({scene:all[0].scene,ids:all.map((ref) => ref.id)});
         return all;
       `, declarations)).toBeUndefined();
       expect(checker.check('const { items: [farm] } = await editor.component.query({type:"FarmingSystem"});await farm.list({wrong:true});', declarations)?.code).toBe("SCRIPT_CHECK_FAILED");

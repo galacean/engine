@@ -16,7 +16,7 @@ Scene 作者分组、灯光节点和层级从这里进入：宿主环境已声�
 - name 按子串过滤，区分大小写。
 - parentEntityId 为 null 时选择根节点。
 - 按 nextCursor 继续时，过滤条件不变。结果变化后，旧 cursor 会被拒绝。
-- 完整属性、子节点和组件 ID 用 `editor.entity.read({scene,id})` 读取。
+- 完整属性、子节点和组件 ID 用 `editor.entity.read({scene,ids:[...]})` 批量读取（返回 `{items}`）。
 
 展开的成员只用于读取，不能替代 Scene 文档。
 

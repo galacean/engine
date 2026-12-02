@@ -7,7 +7,7 @@ declare global {
     interface WaterApi {
       /**
        * 调用入口：await tools.water.sampleDrops(input)
-       * 查询已发布河流的跌水表面；水帘不是普通湿区。
+       * 批量查询已发布河流在指定三维坐标处的跌水表面；水帘不是普通湿区，不返回水下实体或场景物体。
        * @param input - target 使用 editor.component.query 返回的 scene 和 id；坐标为世界米制。省略 target 查询整个场景。
        * @returns 只读当前发布事实，不提交编辑、不证明保存完成；错误会拒绝调用。sample.id 是运行时身份，不能作为 Source target。
        */
@@ -18,13 +18,23 @@ declare global {
           /** 最少 1 个字符。 */
           id: string;
         };
-        x: number;
-        y: number;
-        z: number;
+        /** 要查询的世界三维坐标列表，最多 32 个。 元素数量：1 到 32。 */
+        positions: Array<{
+            x: number;
+            y: number;
+            z: number;
+          }>;
       }): Promise<{
         revision: number;
-        drops: Array<{
-            [key: string]: unknown;
+        items: Array<{
+            position: {
+              x: number;
+              y: number;
+              z: number;
+            };
+            drops: Array<{
+                [key: string]: unknown;
+              }>;
           }>;
       }>;
     }

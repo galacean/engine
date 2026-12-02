@@ -9,13 +9,13 @@ declare global {
     interface VegetationApi {
       /**
        * 调用入口：await tools.vegetation.inspect(input)
-       * 读取一个稳定植被资产引用的详细状态、proceduralAssetId 与属性（含可选 treeRecipeId/treeShape）。
-       * @param input - 来自 vegetation.query 或 vegetation.create/update 的 Ref；类型专属字段见 skills/vegetation/references/asset-types.md。
-       * @returns 直接返回与 ref.kind 对应的具体植被资产，类型专属字段位于 result.properties；不存在 item 包装层。
+       * 批量读取 1 到 32 个稳定植被资产引用的详细状态、proceduralAssetId 与属性（含可选 treeRecipeId/treeShape），按输入顺序返回 items。
+       * @param input - refs 为来自 vegetation.query 或 vegetation.create/update 的 1 到 32 个 Ref；类型专属字段见 skills/vegetation/references/asset-types.md。
+       * @returns items 按输入顺序返回与各 ref.kind 对应的具体植被资产，类型专属字段位于每项的 properties。
        */
       inspect<T extends VegetationAssetKind & keyof AssetDetailsByType>(
-        input: { ref: Ref & { kind: T } }
-      ): Promise<AssetDetailsByType[T]>;
+        input: { refs: Array<Ref & { kind: T }> }
+      ): Promise<{ items: Array<AssetDetailsByType[T]> }>;
     }
   }
 }

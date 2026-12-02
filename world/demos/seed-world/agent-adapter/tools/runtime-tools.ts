@@ -12,7 +12,16 @@ export const SEED_WORLD_RUNTIME_CONTRACTS = [inspect, children, query, read] as 
 export function createSeedWorldRuntimeTools(application: SeedWorldAgentApplication) {
   return [
     defineSeedWorldTool(inspect, {
-      execute: (input) => application.requireRuntimeInspection().inspectEntity(input.entityId)
+      execute: (input) => {
+        const runtime = application.requireRuntimeInspection();
+        return {
+          observedAt: "live" as const,
+          items: input.entityIds.map((entityId) => {
+            const { status, alive, entity } = runtime.inspectEntity(entityId);
+            return { entityId, status, alive, entity };
+          })
+        };
+      }
     }),
     defineSeedWorldTool(children, {
       execute: (input) =>
@@ -21,11 +30,27 @@ export function createSeedWorldRuntimeTools(application: SeedWorldAgentApplicati
           .children(input.entityId, input.offset, input.limit)
     }),
     defineSeedWorldTool(query, {
-      execute: (input) =>
-        application.requireRuntimeInspection().queryComponents(input.entityId, input.type)
+      execute: (input) => {
+        const runtime = application.requireRuntimeInspection();
+        return {
+          observedAt: "live" as const,
+          items: input.entityIds.map((entityId) => {
+            const { status, alive, items } = runtime.queryComponents(entityId, input.type);
+            return { entityId, status, alive, components: items };
+          })
+        };
+      }
     }),
     defineSeedWorldTool(read, {
-      execute: (input) => application.requireRuntimeInspection().readComponent(input.componentId, input.fields)
+      execute: (input) => {
+        const runtime = application.requireRuntimeInspection();
+        return {
+          items: input.items.map(({ componentId, fields }) => {
+            const { status, component, values } = runtime.readComponent(componentId, fields);
+            return { componentId, status, component, values };
+          })
+        };
+      }
     })
   ];
 }

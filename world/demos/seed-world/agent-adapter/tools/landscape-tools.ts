@@ -577,7 +577,14 @@ const vegetationSelectors = createDomainSelectorSchema(vegetationInspectKindSche
 
 export const terrainQueryInputSchema = terrainSelectors.queryInput;
 export const terrainInspectInputSchema = z.strictObject({
-  ref: terrainStrictRefSchema.describe("terrain.query 或 terrain.create 返回的稳定地形/岩石资产引用")
+  refs: z
+    .array(terrainStrictRefSchema)
+    .min(1)
+    .max(32)
+    .describe("1 到 32 个来自 terrain.query 或 terrain.create 的稳定地形/岩石资产引用")
+});
+export const terrainInspectResultSchema = z.strictObject({
+  items: z.array(terrainInspectAssetSchema)
 });
 export const terrainDeleteInputSchema = createDomainDeleteInputSchema(
   terrainStrictRefSchema,
@@ -587,7 +594,14 @@ export const terrainDeleteInputSchema = createDomainDeleteInputSchema(
 
 export const vegetationQueryInputSchema = vegetationSelectors.queryInput;
 export const vegetationInspectInputSchema = z.strictObject({
-  ref: vegetationStrictRefSchema.describe("vegetation.query 或 vegetation.create 返回的稳定植被资产引用")
+  refs: z
+    .array(vegetationStrictRefSchema)
+    .min(1)
+    .max(32)
+    .describe("1 到 32 个来自 vegetation.query 或 vegetation.create 的稳定植被资产引用")
+});
+export const vegetationInspectResultSchema = z.strictObject({
+  items: z.array(vegetationInspectAssetSchema)
 });
 export const vegetationDeleteInputSchema = createDomainDeleteInputSchema(
   vegetationStrictRefSchema,
@@ -611,11 +625,11 @@ export const terrainInspectContract = defineSeedWorldApiContract({
   name: "terrain.inspect",
   domain: "terrain",
   effect: "read",
-  description: "读取一个稳定地形或岩石资产引用的详细状态和属性。",
-  inputDescription: "来自 terrain.query 或 terrain.create/update 的 Ref；类型专属字段见 skills/terrain/references/asset-types.md。",
-  outputDescription: "直接返回与 ref.kind 对应的具体地形或岩石资产，类型专属字段位于 result.properties；不存在 item 包装层。",
+  description: "批量读取 1 到 32 个稳定地形或岩石资产引用的详细状态和属性，按输入顺序返回 items。",
+  inputDescription: "refs 为来自 terrain.query 或 terrain.create/update 的 1 到 32 个 Ref；类型专属字段见 skills/terrain/references/asset-types.md。",
+  outputDescription: "items 按输入顺序返回与各 ref.kind 对应的具体地形或岩石资产，类型专属字段位于每项的 properties。",
   input: terrainInspectInputSchema,
-  output: terrainInspectAssetSchema
+  output: terrainInspectResultSchema
 });
 
 export const terrainDeleteContract = defineSeedWorldApiContract({
@@ -644,11 +658,11 @@ export const vegetationInspectContract = defineSeedWorldApiContract({
   name: "vegetation.inspect",
   domain: "vegetation",
   effect: "read",
-  description: "读取一个稳定植被资产引用的详细状态、proceduralAssetId 与属性（含可选 treeRecipeId/treeShape）。",
-  inputDescription: "来自 vegetation.query 或 vegetation.create/update 的 Ref；类型专属字段见 skills/vegetation/references/asset-types.md。",
-  outputDescription: "直接返回与 ref.kind 对应的具体植被资产，类型专属字段位于 result.properties；不存在 item 包装层。",
+  description: "批量读取 1 到 32 个稳定植被资产引用的详细状态、proceduralAssetId 与属性（含可选 treeRecipeId/treeShape），按输入顺序返回 items。",
+  inputDescription: "refs 为来自 vegetation.query 或 vegetation.create/update 的 1 到 32 个 Ref；类型专属字段见 skills/vegetation/references/asset-types.md。",
+  outputDescription: "items 按输入顺序返回与各 ref.kind 对应的具体植被资产，类型专属字段位于每项的 properties。",
   input: vegetationInspectInputSchema,
-  output: vegetationInspectAssetSchema
+  output: vegetationInspectResultSchema
 });
 
 export const vegetationDeleteContract = defineSeedWorldApiContract({
@@ -703,7 +717,7 @@ export function createSeedWorldLandscapeTools(application: SeedWorldAgentApplica
         } as SeedWorldQueryInput)
     }),
     defineSeedWorldTool(terrainInspectContract, {
-      execute: ({ ref }) => application.inspectWorld(ref)
+      execute: ({ refs }) => ({ items: refs.map((ref) => application.inspectWorld(ref)) })
     }),
     defineSeedWorldTool(terrainPatchApplyContract, {
       execute: (input, { signal }) => application.applyTerrainPatch(input, signal)
@@ -739,7 +753,7 @@ export function createSeedWorldLandscapeTools(application: SeedWorldAgentApplica
         } as SeedWorldQueryInput)
     }),
     defineSeedWorldTool(vegetationInspectContract, {
-      execute: ({ ref }) => application.inspectWorld(ref)
+      execute: ({ refs }) => ({ items: refs.map((ref) => application.inspectWorld(ref)) })
     }),
     defineSeedWorldTool(vegetationCreateContract, {
       execute: (input, { signal }) => application.createVegetation(input, signal)

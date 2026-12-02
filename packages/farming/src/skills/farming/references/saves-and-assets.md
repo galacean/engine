@@ -10,7 +10,7 @@ FarmingSystem 的 Scene 属性 `catalog`、`rules`、`state` 都是资产引用�
 - 规则资产包含土壤、环境和动作参数。
 - state 是系统独立管理的存档。
 
-先用通用的 `editor.component.read({scene,id})` 查看当前引用，再 read 对应的虚拟路径。用 `editor.asset.references({path})` 查询引用者。还被组件或目录引用的资产不能删除。
+先用通用的 `editor.component.read({scene,ids:[id]})` 查看当前引用，再 `editor.asset.read({paths:[...]})` 读取对应的虚拟路径。用 `editor.asset.references({paths:[path]})` 查询引用者。还被组件或目录引用的资产不能删除。
 
 默认资产是 `World/Farming/Catalog.farming`、`World/Farming/Rules.farming`、`World/Farming.json`。这些只是预置值，实际使用以组件读回的引用为准。共享的目录和规则不用为每个农场复制一份。游戏状态只通过系统业务命令保存。普通 Scene 编辑不会覆盖最新存档。
 

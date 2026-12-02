@@ -189,10 +189,10 @@ export function mountNativeWaterPanel(
     }
   };
   const read = async (edit: Edit) => {
-    const record = (await call(edit, "component.read", { scene, id: select.value })) as {
-      props: { authoring: WaterSourceAuthoring };
+    const response = (await call(edit, "component.read", { scene, ids: [select.value] })) as {
+      items: Array<{ props: { authoring: WaterSourceAuthoring } }>;
     };
-    return record.props.authoring;
+    return response.items[0].props.authoring;
   };
   const update = (edit: Edit, authoring: WaterSourceAuthoring, props = {}) =>
     call(edit, "component.update", {
@@ -206,8 +206,10 @@ export function mountNativeWaterPanel(
     mutate(async (edit) => {
       const input = await read(edit),
         path = input.material.$ref;
-      const response = (await call(edit, "asset.read", { path })) as { kind: "structured"; data: WaterMaterialFile };
-      const next = await transform(response.data, edit, path);
+      const response = (await call(edit, "asset.read", { paths: [path] })) as {
+        items: Array<{ kind: "structured"; data: WaterMaterialFile }>;
+      };
+      const next = await transform(response.items[0].data, edit, path);
       if (scope.value === "shared") await call(edit, "asset.update", { path, content: JSON.stringify(next) });
       else {
         const target = `Water/Materials/${crypto.randomUUID()}.mat`;

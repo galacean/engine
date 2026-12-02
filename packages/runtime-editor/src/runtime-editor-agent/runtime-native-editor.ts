@@ -69,8 +69,12 @@ export class RuntimeNativeEditor {
       execute: (input: unknown) => {
         if (tool.name === "history.query")
           return this.project.history.page(input as Parameters<RuntimeProjectSession["history"]["page"]>[0]);
-        if (tool.name === "history.read")
-          return Promise.resolve(this.project.history.read((input as { transactionId: string }).transactionId));
+        if (tool.name === "history.read") {
+          const { transactionIds } = input as { transactionIds: string[] };
+          return Promise.resolve({
+            items: transactionIds.map((transactionId) => this.project.history.read(transactionId))
+          });
+        }
         if (tool.name === "history.undo" || tool.name === "history.redo") {
           const transactionIds = (input as { transactionIds: string[] }).transactionIds;
           return edit
@@ -90,7 +94,11 @@ export class RuntimeNativeEditor {
             );
           },
           tool.name.startsWith("asset."),
-          tool.name === "asset.read" || tool.name === "asset.update" ? [(input as { path: string }).path] : []
+          tool.name === "asset.read"
+            ? (input as { paths: string[] }).paths
+            : tool.name === "asset.update"
+              ? [(input as { path: string }).path]
+              : []
         );
       }
     }));

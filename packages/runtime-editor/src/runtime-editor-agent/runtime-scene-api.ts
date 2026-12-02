@@ -42,10 +42,13 @@ export const runtimeSceneApi = {
   }),
   "entity.read": method({
     description:
-      "Reads one complete authored Entity record by ID, including children and component IDs. Scene is a virtual path; supports linked Prefab members.",
+      "Reads complete authored Entity records for 1 to 64 IDs in order, including children and component IDs. Scene is a virtual path; supports linked Prefab members.",
     effect: "read",
-    input: z.object({ scene: id, id }).strict(),
-    execute: (context, input) => context.scene(input.scene).readEntity(input.id)
+    input: z.object({ scene: id, ids: z.array(id).min(1).max(64) }).strict(),
+    execute: (context, input) => {
+      const scene = context.scene(input.scene);
+      return { items: input.ids.map((entityId) => scene.readEntity(entityId)) };
+    }
   }),
   "entity.create": method({
     description:
@@ -111,10 +114,13 @@ export const runtimeSceneApi = {
   }),
   "component.read": method({
     description:
-      "Reads current draft properties under props, including earlier edits. Live component methods observe the active runtime instead.",
+      "Reads current draft properties under props for 1 to 64 component IDs in order, including earlier edits. Live component methods observe the active runtime instead.",
     effect: "read",
-    input: z.object({ scene: id, id }).strict(),
-    execute: (context, input) => context.scene(input.scene).readComponent(input.id)
+    input: z.object({ scene: id, ids: z.array(id).min(1).max(64) }).strict(),
+    execute: (context, input) => {
+      const scene = context.scene(input.scene);
+      return { items: input.ids.map((componentId) => scene.readComponent(componentId)) };
+    }
   }),
   "component.add": method({
     description:

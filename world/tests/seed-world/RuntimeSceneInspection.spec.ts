@@ -84,19 +84,20 @@ it("dispatches generic inspection through the execute tool boundary without Engi
   } as unknown as SeedWorldAgentApplication;
   const tools = createSeedWorldRuntimeTools(application);
   const query = tools.find((tool) => tool.name === "runtime.component.query")!;
-  const input = query.parseInput({ entityId: target.entityId, type: "Behavior" });
+  const input = query.parseInput({ entityIds: [target.entityId], type: "Behavior" });
   const result = query.parseOutput(await query.execute(input, { signal: new AbortController().signal }));
   expect(structuredClone(result)).toMatchObject({
     observedAt: "live",
-    items: [{ componentId: target.componentId, type: "Behavior" }]
+    items: [{ entityId: target.entityId, components: [{ componentId: target.componentId, type: "Behavior" }] }]
   });
   const runtime = new JavaScriptAgentScriptRuntime();
   const output = await runtime.execute({
     id: "inspect",
     source: `
-      const entity = await tools.runtime.entity.inspect({entityId:${JSON.stringify(target.entityId)}});
-      const result = await tools.runtime.component.query({entityId:entity.entity.entityId, type:"Behavior"});
-      return await tools.runtime.component.read({componentId:result.items[0].componentId,fields:["speed"]});
+      const { items: [entity] } = await tools.runtime.entity.inspect({entityIds:[${JSON.stringify(target.entityId)}]});
+      const { items: [result] } = await tools.runtime.component.query({entityIds:[entity.entity.entityId], type:"Behavior"});
+      const { items: [read] } = await tools.runtime.component.read({items:[{componentId:result.components[0].componentId,fields:["speed"]}]});
+      return read;
     `,
     signal: new AbortController().signal,
     timeoutMs: 5000,
@@ -120,19 +121,20 @@ it("rejects legacy IDs, ambiguous parameters, wrong identity kinds and destroyed
   const inspect = tools.find(tool => tool.name === "runtime.entity.inspect")!;
   const read = tools.find(tool => tool.name === "runtime.component.read")!;
   const run = async (tool: typeof inspect, input: unknown) => tool.parseOutput(await tool.execute(tool.parseInput(input), {signal: new AbortController().signal}));
-  expect(await run(inspect, {entityId:target.entityId})).toMatchObject({status:"found",alive:true});
-  expect(await run(read, {componentId:target.componentId, fields:["speed"]})).toMatchObject({status:"found",values:{speed:2}});
-  for (const input of [{id:target.entityId}, {id:target.entityId, entityId:target.entityId}, {componentId:target.componentId}, {entityId:"authored-root"}, {}]) {
+  expect(await run(inspect, {entityIds:[target.entityId]})).toMatchObject({items:[{entityId:target.entityId,status:"found",alive:true}]});
+  expect(await run(read, {items:[{componentId:target.componentId, fields:["speed"]}]})).toMatchObject({items:[{componentId:target.componentId,status:"found",values:{speed:2}}]});
+  for (const input of [{id:target.entityId}, {entityId:target.entityId}, {entityIds:[]}, {componentId:target.componentId}, {entityIds:["authored-root"]}, {}]) {
     expect(() => inspect.parseInput(input)).toThrow();
   }
   expect(() => read.parseInput({id:target.componentId, fields:[]})).toThrow();
-  expect(() => read.parseInput({id:target.componentId, componentId:target.componentId, fields:[]})).toThrow();
+  expect(() => read.parseInput({componentId:target.componentId, fields:[]})).toThrow();
+  expect(() => read.parseInput({items:[]})).toThrow();
   expect(() => read.parseInput({entityId:target.entityId, fields:[]})).toThrow();
-  expect(await run(inspect, {entityId:target.componentId})).toMatchObject({status:"unavailable",alive:false});
-  expect(await run(read, {componentId:target.entityId,fields:[]})).toMatchObject({status:"unavailable",component:null});
+  expect(await run(inspect, {entityIds:[target.componentId]})).toMatchObject({items:[{status:"unavailable",alive:false}]});
+  expect(await run(read, {items:[{componentId:target.entityId,fields:[]}]})).toMatchObject({items:[{status:"unavailable",component:null}]});
   (f.child as any)._pendingDestroy = true;
-  expect(await run(inspect, {entityId:target.entityId})).toMatchObject({status:"unavailable",alive:false});
-  expect(await run(read, {componentId:target.componentId,fields:[]})).toMatchObject({status:"unavailable",component:null});
+  expect(await run(inspect, {entityIds:[target.entityId]})).toMatchObject({items:[{status:"unavailable",alive:false}]});
+  expect(await run(read, {items:[{componentId:target.componentId,fields:[]}]})).toMatchObject({items:[{status:"unavailable",component:null}]});
 });
 
 it("returns an exact author component selector only when the projection owns a mapping", () => {

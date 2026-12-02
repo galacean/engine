@@ -22,7 +22,7 @@ description: 挖河、创建或编辑湖泊与河流，以及查询海洋、水�
 ```js
 const { items: matches } = await editor.component.query({scene, type:"WaterBodyComponent"});
 const target = {scene, id:matches[0].id};
-const record = await editor.component.read(target);
+const { items: [record] } = await editor.component.read({scene, ids:[target.id]});
 const authoring = record.props?.authoring;
 if (!authoring || typeof authoring !== "object" || Array.isArray(authoring)) throw Error("没有作者配置");
 await editor.component.update({...target, props:{authoring:{...authoring, visible:false}}});
@@ -38,7 +38,7 @@ await editor.component.update({...target, props:{authoring:{...authoring, visibl
 
 - 一份原生 `.mat` 定义外观，纹理使用原生引用；不创建私有 Look 或 Quality 资产。Quality 是组件的类型化值，修改不应改变 shape、terrain 或 Material。
 - 用 `tools.water.capabilities({target:{scene,id}})` 获取当前材质路径、公开参数和纹理槽。根据字段语义匹配用户要求的效果：材质提供独立浅水/深水颜色字段（如 `DepthShallowColor` / `DepthDeepColor`）时直接修改对应字段；若材质采用单色深度着色模型（如 `Water/Lake.v1` 只暴露 `material_AppearanceV2DepthColor` 与光学散射/吸收参数，不含独立浅水色字段），则直接按共享范围克隆或修改对应的深度/散射颜色参数，并在回复中说明该调整作用于整体水体深度色调过渡。目标字段明确后，可在一次 `execute` 中读取材质、写入修改，并按共享范围更新组件的材质引用。
-- 通过 `asset.read` 读取 `.mat`，检查 `kind === "structured"` 后使用返回的 `data`；只修改目标 shaderData entry 并保留其 type。参数值使用原生类型；纹理值是 `{url:资产虚拟路径}` 或 `null`。湖/河/海分别有 2/3/5 个公开纹理槽。
+- 通过 `editor.asset.read({paths:[materialPath]})` 批量读取 `.mat`（结果在 `items[0]`），检查 `kind === "structured"` 后使用返回的 `data`；只修改目标 shaderData entry 并保留其 type。参数值使用原生类型；纹理值是 `{url:资产虚拟路径}` 或 `null`。湖/河/海分别有 2/3/5 个公开纹理槽。
 - 共享修改：`asset.update` 原材质。实例独立修改：`asset.create` 复制完整材质，再在同一次 execute 中修改目标组件的 `authoring.material.{$ref}`。调用前明确共享范围；不修改其他引用相同纹理的槽或共享 Texture 的采样设置。
 - `0`、`false`、空纹理是明确值，不可用 truthy 判断丢弃。资源引用、色彩空间和能力由真实准备阶段校验。
 

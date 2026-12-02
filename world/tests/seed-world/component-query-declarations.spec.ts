@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentJavaScriptChecker } from "@galacean/engine-ai-chat/ai-chat/agent-script-checker.ts";
 import { agentTypecheckLibraries } from "@galacean/engine-ai-chat/script-checking/typecheck-libraries.ts";
@@ -37,14 +38,14 @@ it("composes actual world and runtime identity outputs with the typed editor inp
     expect(checker.check(`
       // pick is a native visual tool; its numeric runtime identity is passed into execute.
       const hit = {ref:{entityId:1,componentId:2}};
-      const entity = (await tools.runtime.entity.inspect({entityId:hit.ref.entityId})).entity;
+      const entity = (await tools.runtime.entity.inspect({entityIds:[hit.ref.entityId]})).items[0]?.entity;
       if (!entity) return;
-      const result = await tools.runtime.component.query({entityId:entity.entityId});
-      for (const component of result.items) {
-        await tools.runtime.component.read({componentId:component.componentId,fields:[]});
+      const result = await tools.runtime.component.query({entityIds:[entity.entityId]});
+      for (const component of result.items[0]?.components ?? []) {
+        await tools.runtime.component.read({items:[{componentId:component.componentId,fields:[]}]});
         if (component.authoring) {
           const { items: sources } = await editor.component.query(component.authoring.componentQuery);
-          for (const source of sources) await editor.component.read({scene:source.scene,id:source.id});
+          if (sources.length) await editor.component.read({scene:sources[0].scene,ids:sources.map(s=>s.id)});
         }
       }
     `, declarations)).toBeUndefined();
@@ -156,7 +157,8 @@ it("keeps unregistered and unfiltered Scene queries as source identities", () =>
       const source = `
         const { items: all } = await editor.component.query({scene: "Main.scene"});
         const { items: meshes } = await editor.component.query({scene: "Main.scene", type: "MeshRenderer"});
-        for (const ref of [...all, ...meshes]) await editor.component.read({scene:ref.scene, id:ref.id});
+        const combined = [...all, ...meshes];
+        if (combined.length) await editor.component.read({scene:combined[0].scene, ids:combined.map(ref=>ref.id)});
       `;
       expect(checker.check(source, declarations)).toBeUndefined();
       expect(checker.check(source + 'await meshes[0].getDiagnostics();', declarations)?.code).toBe("SCRIPT_CHECK_FAILED");
@@ -172,7 +174,7 @@ it("does not infer a system proxy from an optional Scene type filter", () => {
         const source = `
           /** @type {{scene:string,type?:"FarmingSystem"}} */ const query = ${initializer};
           const { items: results } = await editor.component.query(query);
-          for (const ref of results) await editor.component.read({scene:ref.scene,id:ref.id});
+          if (results.length) await editor.component.read({scene:results[0].scene,ids:results.map(ref=>ref.id)});
         `;
         expect(checker.check(source, declarations)).toBeUndefined();
         expect(checker.check(source + 'await results[0].getDiagnostics();', declarations)?.code).toBe("SCRIPT_CHECK_FAILED");
@@ -234,6 +236,42 @@ it("also supports native TypeScript annotations for component queries without br
         declarations
       )?.code
     ).toBe("SCRIPT_CHECK_FAILED");
+  } finally {
+    checker.dispose();
+  }
+});
+
+it("typechecks all worker-api-audit acceptance scripts against current Seed World declarations", () => {
+  const req = createRequire(import.meta.url);
+  const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+  const world = SEED_WORLD_API_DECLARATION_MODULES.map((module) => ({ ...module, id: "declare/world/" + module.id }));
+  const declarations = [...native, ...systems, ...world];
+  try {
+    const suiteFiles = [
+      "../../scripts/acceptance/worker-api-audit/cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/native-cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/water-cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/world-cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/farming-cases.cjs"
+    ];
+    let checked = 0;
+    const failures: string[] = [];
+    for (const suiteFile of suiteFiles) {
+      const mod = req(suiteFile);
+      const list = Array.isArray(mod) ? mod : (mod.cases ?? []);
+      expect(list.length, suiteFile).toBeGreaterThan(0);
+      for (const job of list) {
+        for (const field of ["source", "verify", "waitUntil"] as const) {
+          if (!job?.[field]) continue;
+          checked += 1;
+          const source = String(job[field]).replaceAll("__RUNTIME_ROOT__", "1");
+          const error = checker.check(source, declarations);
+          if (error) failures.push(`${suiteFile}#${job.id}.${field}: ${error.message}`);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+    expect(failures).toEqual([]);
   } finally {
     checker.dispose();
   }

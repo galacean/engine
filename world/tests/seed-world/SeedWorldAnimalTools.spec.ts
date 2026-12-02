@@ -42,10 +42,24 @@ describe("Seed World animal Agent boundary", () => {
   it("reports disabled facts without issuing commands or disguising unavailable operations as accepted", async () => {
     const { service, call } = harness();
     expect(await call("query", {})).toEqual({ enabled: false, items: [], matchedCount: 0, offset: 0, pageSummary:{scope:"returned-page",returnedCount:0,loadedCount:0,renderActiveCount:0} });
-    expect(await call("describe", { id })).toMatchObject({ available: false, reason: "disabled" });
-    expect(await call("receipt", { id, requestId: request.requestId })).toMatchObject({
-      status: "not_found",
-      reason: "disabled"
+    expect(await call("describe", { ids: [id, "animal:fox:1"] })).toMatchObject({
+      items: [
+        { id, available: false, reason: "disabled" },
+        { id: "animal:fox:1", available: false, reason: "disabled" }
+      ]
+    });
+    expect(
+      await call("receipt", {
+        items: [
+          { id, requestId: request.requestId },
+          { id: "animal:fox:1", requestId: "req-2" }
+        ]
+      })
+    ).toMatchObject({
+      items: [
+        { id, requestId: request.requestId, status: "not_found", reason: "disabled" },
+        { id: "animal:fox:1", requestId: "req-2", status: "not_found", reason: "disabled" }
+      ]
     });
     expect(service.command).not.toHaveBeenCalled();
     expect(await call("command", request)).toMatchObject({ status: "rejected", reason: "disabled" });
@@ -135,9 +149,9 @@ describe("Seed World animal Agent boundary", () => {
     abort.abort();
     const inputs = [
       {},
-      { id },
+      { ids: [id] },
       request,
-      { id, requestId: request.requestId },
+      { items: [{ id, requestId: request.requestId }] },
       {},
       { requestId: "spawn-1", typeId: "dog-01" },
       { id, requestId: "delete-1" },
