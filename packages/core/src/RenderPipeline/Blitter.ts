@@ -67,13 +67,10 @@ export class Blitter {
 
     const passDescriptor = Blitter._passDescriptor.reset(destination, viewport, !!destination, 0);
     passDescriptor.colorLoadAction = resolvedLoadAction;
-    try {
-      context.beginRenderPass(passDescriptor);
-      Blitter.draw(engine, source, mipLevel, blitMaterial, passIndex, sourceScaleOffset);
-      context.endRenderPass();
-    } finally {
-      passDescriptor.renderTarget = null;
-    }
+    context.beginRenderPass(passDescriptor);
+    passDescriptor.renderTarget = null;
+    Blitter.draw(engine, source, mipLevel, blitMaterial, passIndex, sourceScaleOffset);
+    context.endRenderPass();
   }
 
   /**
