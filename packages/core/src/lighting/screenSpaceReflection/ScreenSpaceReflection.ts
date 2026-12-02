@@ -1,15 +1,15 @@
 import { MathUtil } from "@galacean/engine-math";
-import { ScreenSpaceReflectionQuality } from "../enums/ScreenSpaceReflectionQuality";
+import { ScreenSpaceReflectionResolution } from "../enums/ScreenSpaceReflectionResolution";
 
 /**
  * Scene-wide screen-space reflection settings shared by cameras with `Camera.enableScreenSpaceReflection` enabled.
  */
 export class ScreenSpaceReflection {
   /**
-   * Quality preset controlling trace resolution, tracing mode, ray-marching steps, temporal accumulation, and sampling reconstruction.
-   * @defaultValue `ScreenSpaceReflectionQuality.Medium`
+   * Resolution scale for screen-space reflection tracing and color history.
+   * @defaultValue `ScreenSpaceReflectionResolution.Half`
    */
-  quality: ScreenSpaceReflectionQuality = ScreenSpaceReflectionQuality.Medium;
+  resolution: ScreenSpaceReflectionResolution = ScreenSpaceReflectionResolution.Half;
 
   private _intensity: number = 1.0;
   private _maxRoughness: number = 0.5;

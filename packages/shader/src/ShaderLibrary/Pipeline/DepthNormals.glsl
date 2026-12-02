@@ -12,6 +12,10 @@
   #define NEED_POSITION_WS
 #endif
 
+#if (defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(MATERIAL_HAS_BASETEXTURE)) || defined(MATERIAL_HAS_NORMALTEXTURE) || (defined(DEPTH_NORMALS_PBR) && defined(MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE))
+  #define NEED_UV
+#endif
+
 #include "ShaderLibrary/Common/Common.glsl"
 #include "ShaderLibrary/Common/Normal.glsl"
 #include "ShaderLibrary/Common/Transform.glsl"
@@ -20,7 +24,7 @@
 #include "ShaderLibrary/Skin/BlendShape.glsl"
 #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
 
-#ifdef MATERIAL_NEED_TILING_OFFSET
+#if defined(NEED_UV) && defined(MATERIAL_NEED_TILING_OFFSET)
   vec4 material_TilingOffset;
 #endif
 
@@ -39,6 +43,7 @@
 
 #ifdef DEPTH_NORMALS_PBR
   #include "ShaderLibrary/PBR/Roughness.glsl"
+  float camera_DepthNormalsRoughness;
   float material_Roughness;
   #ifdef MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE
     sampler2D material_RoughnessMetallicTexture;
@@ -46,7 +51,9 @@
 #endif
 
 struct Varyings {
-  vec2 uv;
+  #ifdef NEED_UV
+    vec2 uv;
+  #endif
   #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
     float vertexAlpha;
   #endif
@@ -111,15 +118,17 @@ Varyings depthNormalsVertex(Attributes attributes) {
     varyings.positionWS = positionWS.xyz / positionWS.w;
   #endif
 
-  #ifdef RENDERER_HAS_UV
-    vec2 uv = attributes.TEXCOORD_0;
-  #else
-    vec2 uv = vec2(0.0);
+  #ifdef NEED_UV
+    #ifdef RENDERER_HAS_UV
+      vec2 uv = attributes.TEXCOORD_0;
+    #else
+      vec2 uv = vec2(0.0);
+    #endif
+    #ifdef MATERIAL_NEED_TILING_OFFSET
+      uv = uv * material_TilingOffset.xy + material_TilingOffset.zw;
+    #endif
+    varyings.uv = uv;
   #endif
-  #ifdef MATERIAL_NEED_TILING_OFFSET
-    uv = uv * material_TilingOffset.xy + material_TilingOffset.zw;
-  #endif
-  varyings.uv = uv;
 
   #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
     varyings.vertexAlpha = attributes.COLOR_0.a;
@@ -130,7 +139,9 @@ Varyings depthNormalsVertex(Attributes attributes) {
 }
 
 void depthNormalsFragment(Varyings varyings) {
-  vec2 uv = varyings.uv;
+  #ifdef NEED_UV
+    vec2 uv = varyings.uv;
+  #endif
 
   #ifdef MATERIAL_IS_ALPHA_CUTOFF
     float alpha = material_BaseColor.a;
@@ -162,11 +173,15 @@ void depthNormalsFragment(Varyings varyings) {
   #endif
 
   #ifdef DEPTH_NORMALS_PBR
-    float roughness = material_Roughness;
-    #ifdef MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE
-      roughness *= texture2D(material_RoughnessMetallicTexture, uv).g;
-    #endif
-    gl_FragColor = packDepthNormals(surfaceNormal, getEffectiveRoughness(roughness, surfaceNormal));
+    float roughness = 1.0;
+    if (camera_DepthNormalsRoughness > 0.5) {
+      roughness = material_Roughness;
+      #ifdef MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE
+        roughness *= texture2D(material_RoughnessMetallicTexture, uv).g;
+      #endif
+      roughness = getEffectiveRoughness(roughness, surfaceNormal);
+    }
+    gl_FragColor = packDepthNormals(surfaceNormal, roughness);
   #else
     gl_FragColor = packDepthNormals(surfaceNormal, 1.0);
   #endif

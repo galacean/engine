@@ -15,7 +15,7 @@ import { SSRTraceExecutor } from "./SSRTraceExecutor";
 
 /**
  * @internal
- * Screen-space reflection pass driven by the shared `DepthNormals` prepass.
+ * Single-track 3-pass screen-space reflection pass consuming the shared `DepthNormalsRoughness` prepass.
  */
 export class ScreenSpaceReflectionPass {
   private readonly _engine: Engine;
@@ -31,7 +31,9 @@ export class ScreenSpaceReflectionPass {
   private _state: SSRRuntimeState = SSRRuntimeState.Disabled;
 
   private readonly _onDeviceLost = (): void => {
-    this._deactivate(SSRRuntimeState.ContextLost);
+    if (this._state !== SSRRuntimeState.Disabled) {
+      this._deactivate(SSRRuntimeState.ContextLost);
+    }
   };
 
   constructor(camera: Camera, shader: Shader) {
@@ -45,13 +47,12 @@ export class ScreenSpaceReflectionPass {
     this._material = material;
 
     this._resources = new SSRResourceManager(engine, this._history, () => {
-      this._bindFallbackTexture();
       this._traceExecutor.clearMaterialBindings();
     });
     this._pyramidBuilder = new SSRPyramidBuilder(engine, material, this._history, this._resources);
     this._traceExecutor = new SSRTraceExecutor(engine, material, this._history, this._resources);
 
-    // Pre-bind fallback once so cameras with `CAMERA_ENABLE_SSR` sample `(0,0,0,0)` on warmup/skip/zero-param frames.
+    // Pre-bind fallback once so cameras with `CAMERA_ENABLE_SSR` sample `(0,0,0,0)` on warmup/skip frames.
     this._bindFallbackTexture();
     engine.on(EngineEventType.DeviceLost, this._onDeviceLost);
   }
@@ -61,16 +62,35 @@ export class ScreenSpaceReflectionPass {
    * @param context - Current camera render context
    * @param isSubView - Whether this render targets a sub-view (cubemap face or non-zero mip level)
    * @param independentCanvasEnabled - Whether this frame renders into an internal color target rather than directly to `camera.renderTarget`
-   * @returns `true` if SSR is active this frame and requires the shared `DepthNormals` prepass; `false` otherwise
+   * @param hasDepthNormalsRoughness - Whether the shared `DepthPrepass` is producing `RGBA16F` normals + PBR roughness this frame
+   * @returns `true` if SSR is active this frame (`WarmupColor` or `Active`); `false` otherwise
    */
-  onPrepare(context: RenderContext, isSubView: boolean, independentCanvasEnabled: boolean): boolean {
+  onPrepare(
+    context: RenderContext,
+    isSubView: boolean,
+    independentCanvasEnabled: boolean,
+    hasDepthNormalsRoughness: boolean
+  ): boolean {
     const camera = this._camera;
-    const settings = camera.scene!.screenSpaceReflection;
-    if (!camera.enableScreenSpaceReflection || !settings._isValid()) {
+    if (!camera.enableScreenSpaceReflection) {
       this.onDisable();
       return false;
     }
     if (this._engine._isDeviceLost) {
+      return false;
+    }
+
+    // Missing DepthNormalsRoughness prerequisite or zeroed parameters silently enter Skipped
+    // while releasing persistent buffers, invalidating history, and keeping CAMERA_ENABLE_SSR stable.
+    const settings = camera.scene!.screenSpaceReflection;
+    if (!hasDepthNormalsRoughness || !settings._isValid()) {
+      if (
+        this._state !== SSRRuntimeState.Skipped ||
+        this._resources.prevColorPyramidRT !== null ||
+        this._resources.linearDepthRT[0] !== null
+      ) {
+        this._deactivate(SSRRuntimeState.Skipped);
+      }
       return false;
     }
 
@@ -91,80 +111,55 @@ export class ScreenSpaceReflectionPass {
     const history = this._history;
     const isHDR = independentCanvasEnabled ? camera._isInternalFormatHDR() : camera._isTargetFormatHDR();
     frame.isHDR = isHDR;
-    SSRConfig.applyQualityPreset(width, height, settings, frame);
+    SSRConfig.applyResolution(width, height, settings, frame);
     SSRConfig.detectCapabilities(engine._hardwareRenderer, isHDR, caps);
     history.validate(camera, frame, engine.time.frameCount);
     this._resources.ensurePersistentResources(caps, frame);
 
-    if (!history.hasColorHistory || !history.hasHiZHistory) {
+    if (!history.hasHistory) {
       this._state = SSRRuntimeState.WarmupColor;
       this._bindFallbackTexture();
     } else {
-      this._state =
-        !frame.preset.useTemporal || !history.hasTemporalHistory
-          ? SSRRuntimeState.FirstTrace
-          : SSRRuntimeState.ActiveSteady;
+      this._state = SSRRuntimeState.Active;
     }
     return true;
   }
 
   /**
-   * Snapshot frame transforms, build Hi-Z depth, run SSR trace/temporal/upsample, and flip ping-pong indices.
+   * Snapshot frame transforms, build single-level linear depth, run SSR ray trace, and flip ping-pong slot.
    * @param context - Current camera render context (with `DepthPrepass` projection already applied)
    * @param fullDepthTarget - Shared full-resolution `DepthNormals` render target produced by `DepthPrepass`
    */
   onPreForward(context: RenderContext, fullDepthTarget: RenderTarget): void {
-    const state = this._state;
-    const camera = this._camera;
     const frame = this._frame;
     const history = this._history;
 
     frame.currentVPMat.copyFrom(context.viewProjectionMatrix);
     const e = context.viewMatrix.elements;
     frame.currentViewZRow.set(e[2], e[6], e[10], e[14]);
-    frame.invProjMat.copyFrom(camera._getInverseProjectionMatrix());
-    if (context.flipProjection) {
-      // (flipY * P)^-1 = P^-1 * flipY, which negates column 1 (indices 4..7) in column-major layout.
-      const pe = frame.invProjMat.elements;
-      pe[4] = -pe[4];
-      pe[5] = -pe[5];
-      pe[6] = -pe[6];
-      pe[7] = -pe[7];
-    }
-    if (frame.preset.useHighVirtual) {
-      // Only High/VeryHigh virtual-image reprojection reads previous inverse view matrix.
-      frame.invViewMat.copyFrom(camera._getInverseViewMatrix());
-    }
 
     const fullDepthTex = fullDepthTarget.depthTexture as Texture2D;
-    const isWarmup = state === SSRRuntimeState.WarmupColor;
-
-    // WarmupColor still populates Hi-Z mip 0 for next frame's disocclusion check.
-    this._pyramidBuilder.prepareDepthAndHiZ(fullDepthTex, frame, this._caps, !isWarmup);
-    if (!isWarmup) {
-      const fullNormalRoughnessTex = fullDepthTarget.getColorTexture(0) as Texture2D;
-      this._traceExecutor.executeFrame(context, state, fullNormalRoughnessTex, this._caps, frame);
-      if (frame.preset.useTemporal) {
-        history.temporalPingPongIndex = history.temporalPingPongIndex === 0 ? 1 : 0;
-      }
+    // WarmupColor still populates linearDepthRT[curr] for next frame's disocclusion check.
+    this._pyramidBuilder.buildLinearDepth(fullDepthTex, frame, this._caps);
+    if (this._state !== SSRRuntimeState.WarmupColor) {
+      this._traceExecutor.executeFrame(context, this._caps, frame);
     }
-    history.hasHiZHistory = true;
-    history.hiZPingPongIndex = history.hiZPingPongIndex === 0 ? 1 : 0;
+    history.linearDepthPingPongIndex = history.linearDepthPingPongIndex === 0 ? 1 : 0;
   }
 
   /**
-   * Capture prefiltered linear color pyramid after transparent rendering and commit frame history.
+   * Capture prefiltered linear color history after transparent rendering and commit frame history.
    * @param resolvedColorTarget - Resolved scene color render target with a `Texture2D` color attachment
    * @param colorViewport - Normalized viewport rectangle of this camera within `resolvedColorTarget`
    */
   onPostTransparent(resolvedColorTarget: RenderTarget, colorViewport: Vector4): void {
     const srcColorTex = resolvedColorTarget.getColorTexture(0) as Texture2D;
-    this._pyramidBuilder.buildColorPyramid(srcColorTex, this._caps, this._frame, colorViewport);
+    this._pyramidBuilder.buildColorPyramid(srcColorTex, this._frame, colorViewport);
     this._history.commitFrame(this._camera, this._frame, this._engine.time.frameCount);
   }
 
   /**
-   * Restore the fallback `camera_SSRTexture` binding before freeing per-frame pooled targets.
+   * Restore the fallback `camera_SSRTexture` binding before freeing the per-frame pooled trace target.
    */
   onFrameEnd(): void {
     if (this._state === SSRRuntimeState.WarmupColor) {
@@ -196,7 +191,7 @@ export class ScreenSpaceReflectionPass {
    */
   onDestroy(): void {
     this._engine.off(EngineEventType.DeviceLost, this._onDeviceLost);
-    this._deactivate(SSRRuntimeState.Disabled);
+    this._deactivate(SSRRuntimeState.Disabled, null);
     this._material._addReferCount(-1);
     this._material.destroy(true);
   }
@@ -207,9 +202,12 @@ export class ScreenSpaceReflectionPass {
     return false;
   }
 
-  private _deactivate(state: SSRRuntimeState): void {
+  private _deactivate(
+    state: SSRRuntimeState,
+    cameraBinding: Texture2D | null = this._engine._basicResources.transparentBlackTexture2D
+  ): void {
     this._state = state;
-    this._bindFallbackTexture();
+    SSRTraceExecutor.clearCameraBindings(this._camera, cameraBinding);
     this._traceExecutor.releaseFrameResources();
     this._traceExecutor.clearMaterialBindings();
     this._resources.destroyPersistentResources();

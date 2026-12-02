@@ -138,19 +138,26 @@ export class BasicRenderPipeline {
     const depthPrepass = this._depthPrepass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
-    const ssrPass = this._ssrPass;
-    const activeSSRPass = ssrPass.onPrepare(
-      context,
-      cubeFace !== undefined || (mipLevel ?? 0) > 0,
-      independentCanvasEnabled
-    )
-      ? ssrPass
-      : null;
-    const needDepthNormals = (camera.depthTextureMode & DepthTextureMode.DepthNormals) !== 0 || activeSSRPass !== null;
-    const normalFormat = DepthPrepass.syncNormalPackingMacro(camera);
-    // Ambient occlusion, SSR, and explicit depth modes all reuse the shared full-resolution depth prepass.
+    const depthTextureMode = camera.depthTextureMode;
+    const wantRoughness = (depthTextureMode & DepthTextureMode.DepthNormalsRoughness) !== 0;
+    const wantDepthNormals = wantRoughness || (depthTextureMode & DepthTextureMode.DepthNormals) !== 0;
+    const needDepthNormals = wantDepthNormals && rhi.supportsRenderTargetColorFormat(DepthPrepass.normalTextureFormat);
+    const needDepthNormalsRoughness = wantRoughness && needDepthNormals;
+    // Ambient occlusion and explicit depth modes reuse the shared full-resolution depth prepass.
     const depthPassEnabled =
-      needDepthNormals || (camera.depthTextureMode & DepthTextureMode.PrePass) !== 0 || ambientOcclusionEnabled;
+      wantDepthNormals || (depthTextureMode & DepthTextureMode.PrePass) !== 0 || ambientOcclusionEnabled;
+
+    const ssrPass = this._ssrPass;
+    const activeSSRPass =
+      camera.enableScreenSpaceReflection &&
+      ssrPass.onPrepare(
+        context,
+        cubeFace !== undefined || (mipLevel ?? 0) > 0,
+        independentCanvasEnabled,
+        needDepthNormalsRoughness
+      )
+        ? ssrPass
+        : null;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -182,8 +189,7 @@ export class BasicRenderPipeline {
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthPrepass.onConfig(camera, needDepthNormals ? normalFormat : null);
-      depthPrepass.onRender(context, cullingResults);
+      depthPrepass.onRender(context, cullingResults, needDepthNormals, needDepthNormalsRoughness);
     } else {
       depthPrepass.release(camera);
     }
@@ -241,7 +247,7 @@ export class BasicRenderPipeline {
       saoPass.release(camera);
     }
 
-    // Build depth/Hi-Z pyramids and execute SSR ray trace before Forward shaders sample reflections.
+    // Build linear depth and execute SSR ray trace before Forward shaders sample reflections.
     activeSSRPass?.onPreForward(context, depthPrepass.renderTarget!);
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel, activeSSRPass);

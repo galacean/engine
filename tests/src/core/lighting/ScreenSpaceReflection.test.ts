@@ -8,6 +8,7 @@ import {
   DiffuseMode,
   Engine,
   Entity,
+  Logger,
   Material,
   MeshRenderer,
   MSAASamples,
@@ -17,13 +18,12 @@ import {
   RenderTarget,
   Scene,
   ScreenSpaceReflection,
-  ScreenSpaceReflectionQuality,
+  ScreenSpaceReflectionResolution,
   Shader,
   ShaderMacro,
   Texture2D,
   TextureCube,
   TextureCubeFace,
-  TextureFilterMode,
   TextureFormat,
   TextureWrapMode,
   TonemappingEffect,
@@ -50,8 +50,7 @@ const SSRState = {
   Disabled: "disabled",
   Skipped: "skipped",
   WarmupColor: "warmup-color",
-  FirstTrace: "first-trace",
-  ActiveSteady: "active-steady",
+  Active: "active",
   ContextLost: "context-lost"
 } as const;
 
@@ -65,13 +64,19 @@ function getSSRPassIndex(ssrPass: any, passName: string): number {
   return index;
 }
 
-function mockPackedFormats(engine: WebGLEngine) {
+function mockPackedDepthRG8(engine: WebGLEngine) {
   const rhi = engine._hardwareRenderer;
   const supportsFormat = rhi.supportsRenderTargetColorFormat.bind(rhi);
   return vi.spyOn(rhi, "supportsRenderTargetColorFormat").mockImplementation((format) => {
-    return (
-      format !== TextureFormat.R16_SFloat && format !== TextureFormat.R16G16B16A16_SFloat && supportsFormat(format)
-    );
+    return format !== TextureFormat.R16_SFloat && supportsFormat(format);
+  });
+}
+
+function mockUnsupportedRGBA16F(engine: WebGLEngine) {
+  const rhi = engine._hardwareRenderer;
+  const supportsFormat = rhi.supportsRenderTargetColorFormat.bind(rhi);
+  return vi.spyOn(rhi, "supportsRenderTargetColorFormat").mockImplementation((format) => {
+    return format !== TextureFormat.R16G16B16A16_SFloat && supportsFormat(format);
   });
 }
 
@@ -85,40 +90,47 @@ function mockDepthOnly(engine: WebGLEngine) {
 
 function isSSRActiveForCamera(cam: Camera): boolean {
   const ssrPass = getSSRPass(cam);
-  return Boolean(ssrPass && (ssrPass._state === SSRState.FirstTrace || ssrPass._state === SSRState.ActiveSteady));
+  return Boolean(ssrPass && ssrPass._state === SSRState.Active);
 }
 
 function assertUnboundAtFrameEnd(cam: Camera): void {
   expect(cam.shaderData.getTexture("camera_SSRTexture")).toBe(cam.engine._basicResources.transparentBlackTexture2D);
   const ssrPass = getSSRPass(cam);
   if (ssrPass) {
-    expect(ssrPass._traceExecutor._upsampleRT).toBeNull();
+    expect(ssrPass._traceExecutor._traceOutRT).toBeNull();
   }
   const engineMacros = cam.engine._macroCollection;
-  for (const macroName of ["CAMERA_ENABLE_SSR", "SSR_PACKED_DEPTH_RG8", "CAMERA_DEPTH_NORMALS_PACKED_OCT8"]) {
+  for (const macroName of ["CAMERA_ENABLE_SSR", "SSR_PACKED_DEPTH_RG8"]) {
     expect(engineMacros.isEnable(ShaderMacro.getByName(macroName))).toBe(false);
   }
 }
 
-function getActiveSSROutputTexture(ssrPass: any): Texture2D {
-  if (ssrPass._frame.preset.useTemporal) {
-    const writtenIdx = ssrPass._history.temporalPingPongIndex === 0 ? 1 : 0;
-    return ssrPass._resources.ssrPingPongRT[writtenIdx]!.getColorTexture(0) as Texture2D;
+function captureTraceOutRT(ssrPass: any, engine: WebGLEngine, inspect: (traceOutRT: RenderTarget) => void): void {
+  const origFrameEnd = ssrPass.onFrameEnd.bind(ssrPass);
+  let captured = false;
+  const spy = vi.spyOn(ssrPass, "onFrameEnd").mockImplementation(() => {
+    const rt = ssrPass._traceExecutor._traceOutRT as RenderTarget | null;
+    if (rt) {
+      captured = true;
+      inspect(rt);
+    }
+    origFrameEnd();
+  });
+  try {
+    engine.update();
+  } finally {
+    spy.mockRestore();
   }
-  return ssrPass._resources.traceOutRT!.getColorTexture(0) as Texture2D;
+  expect(captured).toBe(true);
 }
 
 function getSSRRetainedBytes(ssrPass: any): number {
   if (!ssrPass) return 0;
   const res = ssrPass._resources;
   const rts: Array<RenderTarget | null | undefined> = [
-    res.traceOutRT,
-    res.prevNormalRoughnessRT,
     res.prevColorPyramidRT,
-    res.hiZRT[0],
-    res.hiZRT[1],
-    res.ssrPingPongRT[0],
-    res.ssrPingPongRT[1]
+    res.linearDepthRT[0],
+    res.linearDepthRT[1]
   ];
   let total = 0;
   for (const rt of rts) {
@@ -266,25 +278,14 @@ function createSolidRGBA8Tex(engine: WebGLEngine, r: number, g: number, b: numbe
   return tex;
 }
 
-function encodeHalfFloat(val: number): number {
-  if (val === 0) return 0;
-  const sign = val < 0 ? 1 : 0;
-  const abs = Math.abs(val);
-  const exp = Math.floor(Math.log2(abs));
-  const frac = abs / Math.pow(2, exp) - 1;
-  const biasedExp = Math.max(0, Math.min(31, exp + 15));
-  const mant = Math.round(frac * 1024) & 0x3ff;
-  return (sign << 15) | (biasedExp << 10) | mant;
-}
-
-function readSSRDepthBuffer(tex: Texture2D, packedRG8: boolean, farClip: number, mipLevel = 0): Float32Array {
-  const w = Math.max(1, tex.width >> mipLevel);
-  const h = Math.max(1, tex.height >> mipLevel);
+function readSSRDepthBuffer(tex: Texture2D, packedRG8: boolean, farClip: number): Float32Array {
+  const w = tex.width;
+  const h = tex.height;
   const result = new Float32Array(w * h);
   if (packedRG8) {
     const channels = tex.format === TextureFormat.R8G8_UNorm ? 2 : 4;
     const raw = new Uint8Array(w * h * channels);
-    tex.getPixelBuffer(0, 0, w, h, mipLevel, raw);
+    tex.getPixelBuffer(0, 0, w, h, 0, raw);
     for (let i = 0; i < w * h; i++) {
       const hi = raw[i * channels];
       const lo = raw[i * channels + 1];
@@ -293,7 +294,7 @@ function readSSRDepthBuffer(tex: Texture2D, packedRG8: boolean, farClip: number,
     }
   } else {
     const raw = new Float32Array(w * h * 4);
-    tex.getPixelBuffer(0, 0, w, h, mipLevel, raw);
+    tex.getPixelBuffer(0, 0, w, h, 0, raw);
     for (let i = 0; i < w * h; i++) {
       result[i] = raw[i * 4];
     }
@@ -321,7 +322,7 @@ describe("ScreenSpaceReflection", () => {
     }
   });
 
-  it("enforces Scene screenSpaceReflection defaults, clamping, and Camera.enableScreenSpaceReflection / CAMERA_ENABLE_SSR lifecycle", async () => {
+  it("enforces Scene screenSpaceReflection defaults, clamping, and independent Camera.enableScreenSpaceReflection / CAMERA_ENABLE_SSR lifecycle", async () => {
     const { engine, scene } = await createTestEngine();
     createdEngines.push(engine);
 
@@ -330,13 +331,17 @@ describe("ScreenSpaceReflection", () => {
     const enableMacro = ShaderMacro.getByName("CAMERA_ENABLE_SSR");
     expect(ssr).toBeInstanceOf(ScreenSpaceReflection);
     expect("enabled" in ssr).toBe(false);
-    expect(ssr.quality).toBe(ScreenSpaceReflectionQuality.Medium);
+    expect("quality" in ssr).toBe(false);
+    expect(ScreenSpaceReflectionResolution.Half).toBe(0);
+    expect(ScreenSpaceReflectionResolution.Full).toBe(1);
+    expect(ssr.resolution).toBe(ScreenSpaceReflectionResolution.Half);
     expect(ssr.intensity).toBe(1.0);
     expect(ssr.maxRoughness).toBe(0.5);
     expect(ssr.maxDistance).toBe(25);
     expect(ssr.thickness).toBe(0.15);
     expect(ssr.edgeFade).toBe(0.1);
     expect(cam.enableScreenSpaceReflection).toBe(false);
+    expect(cam.depthTextureMode).toBe(DepthTextureMode.None);
     expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
 
@@ -344,6 +349,8 @@ describe("ScreenSpaceReflection", () => {
     expect(ssr.intensity).toBe(0);
     ssr.intensity = 1.25;
     expect(ssr.intensity).toBe(1);
+    ssr.maxRoughness = -0.5;
+    expect(ssr.maxRoughness).toBe(0);
     ssr.maxRoughness = 3;
     expect(ssr.maxRoughness).toBe(1);
     ssr.maxDistance = 0.001;
@@ -352,12 +359,16 @@ describe("ScreenSpaceReflection", () => {
     expect(ssr.maxDistance).toBe(1000);
     ssr.thickness = 0;
     expect(ssr.thickness).toBe(0.005);
+    ssr.edgeFade = -0.5;
+    expect(ssr.edgeFade).toBe(0);
     ssr.edgeFade = 2;
     expect(ssr.edgeFade).toBe(0.5);
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    expect(ssr.quality).toBe(ScreenSpaceReflectionQuality.High);
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
+    expect(ssr.resolution).toBe(ScreenSpaceReflectionResolution.Full);
 
+    // Enabling SSR keeps camera.depthTextureMode untouched
     cam.enableScreenSpaceReflection = true;
+    expect(cam.depthTextureMode).toBe(DepthTextureMode.None);
     expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
     expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(engine._macroCollection.isEnable(enableMacro)).toBe(false);
@@ -379,7 +390,7 @@ describe("ScreenSpaceReflection", () => {
     expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
   });
 
-  it("progresses state machine across Warmup/FirstTrace/ActiveSteady, Cut, Quality switches, Skipped paths, and DeviceLost", async () => {
+  it("decouples enableScreenSpaceReflection from depthTextureMode, progresses WarmupColor -> Active, handles Skipped paths, resolution switches, and DeviceLost", async () => {
     const { engine, scene, gl } = await createTestEngine(200, 100);
     createdEngines.push(engine);
 
@@ -388,6 +399,7 @@ describe("ScreenSpaceReflection", () => {
     camEnt.transform.setPosition(0, 1.5, 4);
     camEnt.transform.lookAt(new Vector3(0, 0, 0));
     const cam = camEnt.addComponent(Camera);
+    const enableMacro = ShaderMacro.getByName("CAMERA_ENABLE_SSR");
 
     const floorMat = new PBRMaterial(engine);
     floorMat.roughness = 0.05;
@@ -397,75 +409,128 @@ describe("ScreenSpaceReflection", () => {
     engine._renderTargetPool.gc();
     const baselineTexMem = engine.renderingStatistics.textureMemory;
     const ssr = scene.screenSpaceReflection;
-    cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
-
-    // WarmupColor -> FirstTrace -> ActiveSteady
-    engine.update();
     const ssrPass = getSSRPass(cam);
+    const warnSpy = vi.spyOn(Logger, "warn");
+
+    // 1. Enabling SSR without DepthNormalsRoughness (None, PrePass, DepthNormals) silently enters Skipped:
+    //    does NOT mutate depthTextureMode, keeps CAMERA_ENABLE_SSR macro stable, logs NO warning,
+    //    binds 1x1 transparent black, and allocates NO persistent SSR textures.
+    cam.enableScreenSpaceReflection = true;
+    for (const mode of [DepthTextureMode.None, DepthTextureMode.PrePass, DepthTextureMode.DepthNormals]) {
+      cam.depthTextureMode = mode;
+      engine.update();
+      expect(cam.depthTextureMode).toBe(mode);
+      expect(ssrPass._state).toBe(SSRState.Skipped);
+      expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
+      expect(getSSRRetainedBytes(ssrPass)).toBe(0);
+      expect(ssrPass._resources.prevColorPyramidRT).toBeNull();
+      expect(ssrPass._resources.linearDepthRT[0]).toBeNull();
+      assertUnboundAtFrameEnd(cam);
+    }
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    // 2. Enabling DepthNormalsRoughness progresses Skipped -> WarmupColor -> Active (Half = 0.5x)
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
+    engine.update();
     expect(ssrPass._state).toBe(SSRState.WarmupColor);
     expect(isSSRActiveForCamera(cam)).toBe(false);
     assertUnboundAtFrameEnd(cam);
 
     engine.update();
-    expect(ssrPass._state).toBe(SSRState.FirstTrace);
+    expect(ssrPass._state).toBe(SSRState.Active);
     expect(isSSRActiveForCamera(cam)).toBe(true);
-    expect(ssrPass._resources.hiZRT[0]!.width).toBe(100);
-    expect(ssrPass._resources.hiZRT[0]!.height).toBe(50);
+    expect(ssrPass._frame.maxSteps).toBe(16);
+    expect(ssrPass._resources.linearDepthRT[0]!.width).toBe(100);
+    expect(ssrPass._resources.linearDepthRT[0]!.height).toBe(50);
+    expect(ssrPass._resources.linearDepthRT[0]!.getColorTexture(0)!.mipmapCount).toBe(1);
+    expect(ssrPass._resources.prevColorPyramidRT!.width).toBe(100);
+    expect(ssrPass._resources.prevColorPyramidRT!.height).toBe(50);
+    expect(ssrPass._resources.prevColorPyramidRT!.getColorTexture(0)!.mipmapCount).toBeGreaterThan(1);
+    const halfBytes = getSSRRetainedBytes(ssrPass);
+    expect(halfBytes).toBeGreaterThan(0);
+    assertUnboundAtFrameEnd(cam);
 
+    // 3. Turning off DepthNormalsRoughness from Active immediately releases persistent textures and invalidates history
+    warnSpy.mockClear();
+    cam.depthTextureMode = DepthTextureMode.DepthNormals;
     engine.update();
-    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
-    const mediumBytes = getSSRRetainedBytes(ssrPass);
-    expect(mediumBytes).toBeGreaterThan(0);
+    expect(ssrPass._state).toBe(SSRState.Skipped);
+    expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
+    expect(getSSRRetainedBytes(ssrPass)).toBe(0);
+    expect(ssrPass._resources.prevColorPyramidRT).toBeNull();
+    expect(ssrPass._resources.linearDepthRT[0]).toBeNull();
+    expect(ssrPass._history.hasHistory).toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
+    assertUnboundAtFrameEnd(cam);
 
-    // Camera cut resets history back to WarmupColor
+    // Re-enabling DepthNormalsRoughness cleanly re-enters WarmupColor -> Active
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.WarmupColor);
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Active);
+
+    // 4. Camera cut resets history back to WarmupColor
     cam.invalidateRenderHistory();
     engine.update();
     expect(ssrPass._state).toBe(SSRState.WarmupColor);
     assertUnboundAtFrameEnd(cam);
-    stepFrames(engine, 2);
-    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Active);
 
-    // Medium -> High (Hi-Z + pooled BilateralUpsample) -> Low (0.25x, non-temporal)
-    ssr.quality = ScreenSpaceReflectionQuality.High;
+    // 5. Resolution switch Half -> Full (1.0x, 24 steps) -> Half resets to WarmupColor -> Active
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
     engine.update();
     expect(ssrPass._state).toBe(SSRState.WarmupColor);
-    stepFrames(engine, 2);
-    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
-    expect(ssrPass._resources.hiZRT[0]!.getColorTexture(0)!.mipmapCount).toBeGreaterThan(1);
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Active);
+    expect(ssrPass._frame.maxSteps).toBe(24);
+    expect(ssrPass._resources.linearDepthRT[0]!.width).toBe(200);
+    expect(ssrPass._resources.linearDepthRT[0]!.height).toBe(100);
+    expect(ssrPass._resources.linearDepthRT[0]!.getColorTexture(0)!.mipmapCount).toBe(1);
+    expect(ssrPass._resources.prevColorPyramidRT!.width).toBe(200);
+    expect(ssrPass._resources.prevColorPyramidRT!.height).toBe(100);
+    expect(getSSRRetainedBytes(ssrPass)).toBeGreaterThan(halfBytes);
     assertUnboundAtFrameEnd(cam);
 
-    // Changing intensity or maxRoughness invalidates temporal history only (no WarmupColor re-entry)
-    ssr.intensity = 0.5;
-    engine.update();
-    expect(ssrPass._state).toBe(SSRState.FirstTrace);
-    expect(ssrPass._history.hasColorHistory).toBe(true);
-    expect(ssrPass._history.hasHiZHistory).toBe(true);
-    engine.update();
-    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
-
-    ssr.maxRoughness = 0.4;
-    engine.update();
-    expect(ssrPass._state).toBe(SSRState.FirstTrace);
-    expect(ssrPass._history.hasColorHistory).toBe(true);
-    expect(ssrPass._history.hasHiZHistory).toBe(true);
-    ssr.intensity = 1.0;
-    ssr.maxRoughness = 0.6;
-
-    ssr.quality = ScreenSpaceReflectionQuality.Low;
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
     stepFrames(engine, 2);
-    expect(ssrPass._state).toBe(SSRState.FirstTrace);
-    expect(ssrPass._resources.hiZRT[0]!.width).toBe(50);
-    expect(ssrPass._resources.hiZRT[0]!.height).toBe(25);
-    expect(ssrPass._resources.hiZRT[0]!.getColorTexture(0)!.mipmapCount).toBe(1);
-    expect(getSSRRetainedBytes(ssrPass)).toBeLessThan(mediumBytes);
+    expect(ssrPass._state).toBe(SSRState.Active);
+    expect(ssrPass._resources.linearDepthRT[0]!.width).toBe(100);
+    expect(ssrPass._resources.linearDepthRT[0]!.height).toBe(50);
 
-    // Non-2D render targets & replacementShader skip SSR safely while keeping history
+    // 6. Zeroing intensity or maxRoughness enters Skipped silently, releases persistent RTs, and invalidates history
+    warnSpy.mockClear();
+    ssr.intensity = 0;
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Skipped);
+    expect(getSSRRetainedBytes(ssrPass)).toBe(0);
+    expect(ssrPass._history.hasHistory).toBe(false);
+    expect(cam.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
+    ssr.intensity = 1.0;
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.WarmupColor);
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Active);
+
+    ssr.maxRoughness = 0;
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Skipped);
+    expect(getSSRRetainedBytes(ssrPass)).toBe(0);
+    expect(ssrPass._history.hasHistory).toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
+    ssr.maxRoughness = 0.5;
+    stepFrames(engine, 2);
+    expect(ssrPass._state).toBe(SSRState.Active);
+
+    // 7. Non-2D render targets, sub-views, and replacementShader skip a single frame while preserving history & persistent RTs
     const skipUnlitMat = new UnlitMaterial(engine);
     cam.setReplacementShader(skipUnlitMat.shader);
     engine.update();
     expect(ssrPass._state).toBe(SSRState.Skipped);
     expect(getSSRRetainedBytes(ssrPass)).toBeGreaterThan(0);
+    expect(ssrPass._history.hasHistory).toBe(true);
+    assertUnboundAtFrameEnd(cam);
     cam.resetReplacementShader();
     skipUnlitMat.destroy();
 
@@ -473,6 +538,8 @@ describe("ScreenSpaceReflection", () => {
     cam.renderTarget = depthOnlyRT;
     engine.update();
     expect(ssrPass._state).toBe(SSRState.Skipped);
+    expect(getSSRRetainedBytes(ssrPass)).toBeGreaterThan(0);
+
     const cubeTex = new TextureCube(engine, 64, TextureFormat.R8G8B8A8_UNorm, false, false);
     const cubeRT = new RenderTarget(engine, 64, 64, cubeTex, TextureFormat.Depth24Stencil8, 1);
     cam.renderTarget = cubeRT;
@@ -482,30 +549,36 @@ describe("ScreenSpaceReflection", () => {
     (cam._renderPipeline as any).render(engine._renderContext, TextureCubeFace.PositiveX);
     engine._renderContext.camera = null!;
     expect(ssrPass._state).toBe(SSRState.Skipped);
+    expect(ssrPass._history.hasHistory).toBe(true);
     cam.renderTarget = null;
     cubeRT.destroy(true);
     cubeTex.destroy(true);
     depthOnlyRT.destroy(true);
 
-    // Disabled reclaims GPU memory cleanly
+    // Resuming normal view returns straight to Active without WarmupColor re-entry
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Active);
+
+    // 8. Disabling SSR + DepthPrepass reclaims GPU memory cleanly
     cam.enableScreenSpaceReflection = false;
+    cam.depthTextureMode = DepthTextureMode.None;
     engine.update();
     expect(ssrPass._state).toBe(SSRState.Disabled);
     expect(getSSRRetainedBytes(ssrPass)).toBe(0);
     engine._renderTargetPool.gc();
     expect(engine.renderingStatistics.textureMemory).toBe(baselineTexMem);
 
-    // DeviceLost -> ContextLost -> DeviceRestored
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
+    // 9. DeviceLost -> ContextLost -> DeviceRestored
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
     cam.enableScreenSpaceReflection = true;
-    stepFrames(engine, 3);
-    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
+    stepFrames(engine, 2);
+    expect(ssrPass._state).toBe(SSRState.Active);
 
     // @ts-ignore simulate engine device loss & restore
     engine._onDeviceLost();
     expect(ssrPass._state).toBe(SSRState.ContextLost);
     expect(getSSRRetainedBytes(ssrPass)).toBe(0);
-    expect(ssrPass._resources.hiZRT[0]).toBeNull();
+    expect(ssrPass._resources.linearDepthRT[0]).toBeNull();
     engine.update();
     expect(ssrPass._state).toBe(SSRState.ContextLost);
 
@@ -513,12 +586,12 @@ describe("ScreenSpaceReflection", () => {
     // @ts-ignore
     engine._onDeviceRestored();
     await restored;
-    stepFrames(engine, 3);
-    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
+    stepFrames(engine, 2);
+    expect(ssrPass._state).toBe(SSRState.Active);
     expect(drainGlErrors(gl)).toEqual([]);
   });
 
-  it("isolates multi-camera state and reclaims GPU textures, bindings, and macros on disable, GC, and Camera.destroy()", async () => {
+  it("isolates multi-camera state and reclaims GPU textures, bindings, and DeviceLost listeners on disable, GC, and Camera.destroy()", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120);
     createdEngines.push(engine);
 
@@ -537,24 +610,27 @@ describe("ScreenSpaceReflection", () => {
     floorMat.roughness = 0.05;
     addPlane(engine, root, "floor", [0, 0, 0], 8, 8, floorMat);
 
-    const ssr = scene.screenSpaceReflection;
+    camA.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
+    camB.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
     camA.enableScreenSpaceReflection = true;
     camB.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 3);
+    scene.screenSpaceReflection.resolution = ScreenSpaceReflectionResolution.Half;
+    stepFrames(engine, 2);
 
     const ssrPassA = getSSRPass(camA);
     const ssrPassB = getSSRPass(camB);
     expect(ssrPassA).not.toBe(ssrPassB);
-    expect(ssrPassA._state).toBe(SSRState.ActiveSteady);
-    expect(ssrPassB._state).toBe(SSRState.ActiveSteady);
+    expect(ssrPassA._state).toBe(SSRState.Active);
+    expect(ssrPassB._state).toBe(SSRState.Active);
     assertUnboundAtFrameEnd(camA);
     assertUnboundAtFrameEnd(camB);
 
     // ResourceManager.gc() preserves active isGCIgnored SSR buffers
     const activePyrTex = ssrPassA._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+    const activeDepthTex0 = ssrPassA._resources.linearDepthRT[0]!.getColorTexture(0) as Texture2D;
     engine.resourceManager.gc();
     expect(activePyrTex.destroyed).toBe(false);
+    expect(activeDepthTex0.destroyed).toBe(false);
 
     // Disabling camB immediately reclaims its persistent textures without touching camA
     camEntB.isActive = false;
@@ -562,26 +638,29 @@ describe("ScreenSpaceReflection", () => {
     expect(getSSRRetainedBytes(ssrPassB)).toBe(0);
     expect(camB.shaderData.getTexture("camera_SSRTexture")).toBe(engine._basicResources.transparentBlackTexture2D);
     engine.update();
-    expect(ssrPassA._state).toBe(SSRState.ActiveSteady);
+    expect(ssrPassA._state).toBe(SSRState.Active);
 
-    // Destroying camA mid-frame or post-frame cleans up textures without negative refCount
-    const writtenIdx = ssrPassA._history.temporalPingPongIndex === 0 ? 1 : 0;
-    const ssrTex = ssrPassA._resources.ssrPingPongRT[writtenIdx]!.getColorTexture(0) as Texture2D;
-    const hiZTex = ssrPassA._resources.hiZRT[0]!.getColorTexture(0) as Texture2D;
-    const prevNRTex = ssrPassA._resources.prevNormalRoughnessRT!.getColorTexture(0) as Texture2D;
-    camA.shaderData.setTexture("camera_SSRTexture", ssrTex);
+    // Destroying camA cleans up all 3 persistent RTs and their textures with zero refCount
+    const pyrTex = ssrPassA._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+    const linearDepthTex0 = ssrPassA._resources.linearDepthRT[0]!.getColorTexture(0) as Texture2D;
+    const linearDepthTex1 = ssrPassA._resources.linearDepthRT[1]!.getColorTexture(0) as Texture2D;
+    camA.shaderData.setTexture("camera_SSRTexture", pyrTex);
 
     camA.destroy();
-    expect(ssrTex.destroyed).toBe(true);
-    expect(hiZTex.destroyed).toBe(true);
-    expect(prevNRTex.destroyed).toBe(true);
-    expect(ssrTex._getReferCount()).toBe(0);
-    expect(hiZTex._getReferCount()).toBe(0);
-    expect(prevNRTex._getReferCount()).toBe(0);
+    expect(pyrTex.destroyed).toBe(true);
+    expect(linearDepthTex0.destroyed).toBe(true);
+    expect(linearDepthTex1.destroyed).toBe(true);
+    expect(pyrTex._getReferCount()).toBe(0);
+    expect(linearDepthTex0._getReferCount()).toBe(0);
+    expect(linearDepthTex1._getReferCount()).toBe(0);
+    // Destroyed camera must have unregistered its DeviceLost listener and disabled cameras stay Disabled
+    // @ts-ignore simulate engine device loss after camera destroy
+    expect(() => engine._onDeviceLost()).not.toThrow();
+    expect(ssrPassB._state).toBe(SSRState.Disabled);
     expect(drainGlErrors(gl)).toEqual([]);
   });
 
-  it("scales VRAM monotonically across presets and performs zero Texture2D/RenderTarget allocations at steady state", async () => {
+  it("executes 3-pass flow with uncapped Half/Full resolutions, pooled traceOutRT, and zero steady-state allocations", async () => {
     const { engine, scene, gl } = await createTestEngine(1280, 720);
     createdEngines.push(engine);
 
@@ -596,27 +675,88 @@ describe("ScreenSpaceReflection", () => {
     addPlane(engine, root, "floor", [0, 0, 0], 6, 6, floorMat);
 
     const ssr = scene.screenSpaceReflection;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
     cam.enableScreenSpaceReflection = true;
     const ssrPass = getSSRPass(cam);
 
-    ssr.quality = ScreenSpaceReflectionQuality.Low;
+    // 1. Uncapped exact resolutions on large landscape (2048x1024) and portrait (1080x1920) targets
+    for (const [fullW, fullH, halfW, halfH] of [
+      [2048, 1024, 1024, 512],
+      [1080, 1920, 540, 960]
+    ]) {
+      const { rt, tex } = createReadbackRT(engine, fullW, fullH);
+      cam.renderTarget = rt;
+
+      ssr.resolution = ScreenSpaceReflectionResolution.Half;
+      engine.update();
+      captureTraceOutRT(ssrPass, engine, (traceOutRT) => {
+        expect(traceOutRT.width).toBe(halfW);
+        expect(traceOutRT.height).toBe(halfH);
+      });
+      expect(ssrPass._resources.linearDepthRT[0]!.width).toBe(halfW);
+      expect(ssrPass._resources.linearDepthRT[0]!.height).toBe(halfH);
+      expect(ssrPass._resources.linearDepthRT[0]!.getColorTexture(0)!.mipmapCount).toBe(1);
+      expect(ssrPass._resources.prevColorPyramidRT!.width).toBe(halfW);
+      expect(ssrPass._resources.prevColorPyramidRT!.height).toBe(halfH);
+
+      ssr.resolution = ScreenSpaceReflectionResolution.Full;
+      engine.update();
+      captureTraceOutRT(ssrPass, engine, (traceOutRT) => {
+        expect(traceOutRT.width).toBe(fullW);
+        expect(traceOutRT.height).toBe(fullH);
+      });
+      expect(ssrPass._resources.linearDepthRT[0]!.width).toBe(fullW);
+      expect(ssrPass._resources.linearDepthRT[0]!.height).toBe(fullH);
+      expect(ssrPass._resources.linearDepthRT[0]!.getColorTexture(0)!.mipmapCount).toBe(1);
+      expect(ssrPass._resources.prevColorPyramidRT!.width).toBe(fullW);
+      expect(ssrPass._resources.prevColorPyramidRT!.height).toBe(fullH);
+
+      cam.renderTarget = null;
+      rt.destroy(true);
+      tex.destroy(true);
+    }
+
+    // 2. Monotonic VRAM scaling on 1280x720 (Half < Full)
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
     stepFrames(engine, 2);
-    const lowBytes = getSSRRetainedBytes(ssrPass);
+    const halfBytes = getSSRRetainedBytes(ssrPass);
 
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
-    stepFrames(engine, 3);
-    const medBytes = getSSRRetainedBytes(ssrPass);
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
+    stepFrames(engine, 2);
+    const fullBytes = getSSRRetainedBytes(ssrPass);
 
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 3);
-    const highBytes = getSSRRetainedBytes(ssrPass);
+    expect(halfBytes).toBeGreaterThan(0);
+    expect(halfBytes).toBeLessThan(fullBytes);
 
-    expect(lowBytes).toBeGreaterThan(0);
-    expect(lowBytes).toBeLessThan(medBytes);
-    expect(medBytes).toBeLessThan(highBytes);
-    expect(highBytes).toBeLessThan(48 * 1024 * 1024);
+    // 3. Exact 3-pass execution (BuildLinearDepth, Trace, CaptureColor), hardware generateMipmaps(),
+    //    and pooled traceOutRT lease/return
+    const buildPassIdx = getSSRPassIndex(ssrPass, "BuildLinearDepth");
+    const tracePassIdx = getSSRPassIndex(ssrPass, "Trace");
+    const capturePassIdx = getSSRPassIndex(ssrPass, "CaptureColor");
+    const pool = engine._renderTargetPool;
+    const allocSpy = vi.spyOn(pool, "allocateRenderTarget");
+    const freeSpy = vi.spyOn(pool, "freeRenderTarget");
+    const blitSpy = vi.spyOn(Blitter, "blitTexture");
+    const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+    const genMipSpy = vi.spyOn(pyrTex, "generateMipmaps");
 
-    // Steady-state frames must reuse persistent allocations cleanly
+    engine.update();
+    const ssrBlits = blitSpy.mock.calls.filter((call) => call[5] === ssrPass._material);
+    expect(ssrBlits.map((call) => call[6])).toEqual([buildPassIdx, tracePassIdx, capturePassIdx]);
+    const traceTarget = ssrBlits[1][2] as RenderTarget;
+    expect(traceTarget.width).toBe(1280);
+    expect(traceTarget.height).toBe(720);
+    expect(allocSpy).toHaveBeenCalled();
+    expect(freeSpy).toHaveBeenCalledWith(traceTarget);
+    expect(genMipSpy).toHaveBeenCalledTimes(1);
+    assertUnboundAtFrameEnd(cam);
+
+    blitSpy.mockRestore();
+    allocSpy.mockRestore();
+    freeSpy.mockRestore();
+    genMipSpy.mockRestore();
+
+    // 4. Steady-state frames perform zero GPU Texture2D/RenderTarget allocations
     const rhi = engine._hardwareRenderer;
     const texCreateSpy = vi.spyOn(rhi, "createPlatformTexture2D");
     const rtCreateSpy = vi.spyOn(rhi, "createPlatformRenderTarget");
@@ -636,6 +776,7 @@ describe("ScreenSpaceReflection", () => {
     camEnt.transform.lookAt(new Vector3(0, 0, 0));
     const cam = camEnt.addComponent(Camera);
     cam.msaaSamples = MSAASamples.FourX;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const floorMat = new PBRMaterial(engine);
     floorMat.roughness = 0.08;
@@ -654,7 +795,10 @@ describe("ScreenSpaceReflection", () => {
     const blitSpy = vi.spyOn(gl, "blitFramebuffer");
     const measureSteadyResolves = (ssrOn: boolean): number => {
       cam.enableScreenSpaceReflection = ssrOn;
-      stepFrames(engine, 3);
+      stepFrames(engine, 2);
+      if (ssrOn) {
+        expect(isSSRActiveForCamera(cam)).toBe(true);
+      }
       blitSpy.mockClear();
       engine.update();
       return blitSpy.mock.calls.length;
@@ -675,7 +819,7 @@ describe("ScreenSpaceReflection", () => {
     expect(drainGlErrors(gl)).toEqual([]);
   });
 
-  it("renders physically aligned floor reflections across presets, LDR/HDR, intensity, Orthographic, and near-plane geometry", async () => {
+  it("renders physically aligned floor reflections across Half/Full, LDR/HDR, intensity, roughness fade, Orthographic, and near-plane geometry", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120);
     createdEngines.push(engine);
 
@@ -686,6 +830,7 @@ describe("ScreenSpaceReflection", () => {
     const cam = camEnt.addComponent(Camera);
     cam.nearClipPlane = 0.2;
     cam.farClipPlane = 50;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const { rt, tex } = createReadbackRT(engine, 160, 120);
     cam.renderTarget = rt;
@@ -703,32 +848,34 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "redWall", [0, 1.85, -1.8], [3.2, 2.0, 0.4], wallMat);
 
     const ssr = scene.screenSpaceReflection;
+    const ssrPass = getSSRPass(cam);
     cam.enableScreenSpaceReflection = false;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const offFloor = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
 
-    // Quality sweep: Medium (LDR), High (HDR), VeryHigh (HDR)
+    // Resolution & LDR/HDR sweep: Half (LDR & HDR) and Full (LDR & HDR)
     cam.enableScreenSpaceReflection = true;
-    for (const quality of [
-      ScreenSpaceReflectionQuality.Medium,
-      ScreenSpaceReflectionQuality.High,
-      ScreenSpaceReflectionQuality.VeryHigh
-    ]) {
-      ssr.quality = quality;
-      cam.enableHDR = quality !== ScreenSpaceReflectionQuality.Medium;
-      stepFrames(engine, 3);
+    for (const [resolution, enableHDR] of [
+      [ScreenSpaceReflectionResolution.Half, false],
+      [ScreenSpaceReflectionResolution.Half, true],
+      [ScreenSpaceReflectionResolution.Full, false],
+      [ScreenSpaceReflectionResolution.Full, true]
+    ] as const) {
+      ssr.resolution = resolution;
+      cam.enableHDR = enableHDR;
+      stepFrames(engine, 2);
       const refl = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
       expect(refl.maxR).toBeGreaterThan(offFloor.maxR + 60);
     }
 
     // Global intensity scales reflection in [0, 1] and 0 disables reflections cleanly
     cam.enableHDR = false;
-    ssr.quality = ScreenSpaceReflectionQuality.High;
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
     ssr.intensity = 1.0;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const fullIntensity = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
     ssr.intensity = 0.25;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const quarterIntensity = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
     expect(quarterIntensity.avgR).toBeLessThan(fullIntensity.avgR * 0.75);
     expect(quarterIntensity.maxR).toBeGreaterThan(offFloor.maxR + 10);
@@ -742,31 +889,43 @@ describe("ScreenSpaceReflection", () => {
       cam.enableHDR = true;
       wallMat.emissiveColor = new Color(2000, 0, 0, 1);
       ssr.intensity = 0.0005;
-      stepFrames(engine, 3);
-      const ssrOutTex = getActiveSSROutputTexture(getSSRPass(cam));
-      const { rt: tinyRT, tex: tinyTex } = createReadbackRT(engine, ssrOutTex.width, ssrOutTex.height);
-      engine._renderContext.camera = cam;
-      Blitter.blitTexture(engine, ssrOutTex, tinyRT);
-      engine._renderContext.camera = null!;
-      expect(sampleRegionRGB(tinyTex, 0.25, 0.5, 0.75, 0.9).maxR).toBeGreaterThan(20);
-      tinyRT.destroy(true);
-      tinyTex.destroy(true);
+      engine.update(); // WarmupColor
+      captureTraceOutRT(ssrPass, engine, (traceOutRT) => {
+        const ssrOutTex = traceOutRT.getColorTexture(0) as Texture2D;
+        const { rt: tinyRT, tex: tinyTex } = createReadbackRT(engine, ssrOutTex.width, ssrOutTex.height);
+        const prevCam = engine._renderContext.camera;
+        engine._renderContext.camera = cam;
+        Blitter.blitTexture(engine, ssrOutTex, tinyRT);
+        engine._renderContext.camera = prevCam;
+        expect(sampleRegionRGB(tinyTex, 0.25, 0.5, 0.75, 0.9).maxR).toBeGreaterThan(20);
+        tinyRT.destroy(true);
+        tinyTex.destroy(true);
+      });
       wallMat.emissiveColor = new Color(4.0, 0, 0, 1);
       cam.enableHDR = false;
     }
     ssr.intensity = 1.0;
 
-    // ClearCoat & Anisotropy no longer override DepthNormals (base surface normal/roughness drives SSR)
+    // Roughness fade zone [0.425, 0.5] retains visible reflection while >= maxRoughness cuts off cleanly
+    ssr.maxRoughness = 0.5;
+    floorMat.roughness = 0.44;
+    stepFrames(engine, 2);
+    expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(offFloor.maxR + 20);
+    floorMat.roughness = 0.55;
+    stepFrames(engine, 2);
+    expect(Math.abs(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).avgR - offFloor.avgR)).toBeLessThan(3);
+
+    // ClearCoat & Anisotropy do not override DepthNormals (base surface normal/roughness drives SSR)
     floorMat.roughness = 0.85;
     floorMat.clearCoat = 1.0;
     floorMat.clearCoatRoughness = 0.03;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(Math.abs(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).avgR - offFloor.avgR)).toBeLessThan(3);
 
     floorMat.roughness = 0.03;
     floorMat.clearCoatRoughness = 0.85;
     floorMat.anisotropy = 1.0;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(offFloor.maxR + 30);
 
     // Orthographic mode
@@ -778,38 +937,59 @@ describe("ScreenSpaceReflection", () => {
     stepFrames(engine, 2);
     const orthoOff = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
     cam.enableScreenSpaceReflection = true;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const orthoFloor = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
     expect(orthoFloor.maxR).toBeGreaterThan(orthoOff.maxR + 30);
 
     // Near-plane straddling + sky-only buffer zeroing
     cam.isOrthographic = false;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
     camEnt.transform.setPosition(0, 0.5, 2.5);
     camEnt.transform.lookAt(new Vector3(0, 0.35, -1.2));
     cam.nearClipPlane = 0.5;
     floorEnt.transform.setPosition(0, 0, 1.5);
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(sampleRegionRGB(tex, 0.35, 0.72, 0.65, 0.96).maxR).toBeGreaterThan(60);
+
+    // Camera-facing reflection (reflDirVS.z > 0): near-plane traceDistance clamp must not trigger distFade against ssr.maxDistance
+    floorEnt.transform.setPosition(0, 0, 0);
+    floorEnt.transform.setRotation(90, 0, 0);
+    floorMat.baseColor = new Color(1, 1, 1, 1);
+    floorMat.metallic = 1.0;
+    floorMat.roughness = 0.02;
+    const fgBox = addBox(engine, root, "fgNearBox", [-0.38, 0, 3.85], [0.3, 1.0, 0.1], wallMat);
+    camEnt.transform.setPosition(0, 0, 5);
+    camEnt.transform.lookAt(new Vector3(0, 0, 0));
+    cam.nearClipPlane = 1.0;
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
+    ssr.maxDistance = 25;
+    cam.enableScreenSpaceReflection = false;
+    stepFrames(engine, 2);
+    expect(sampleRegionRGB(tex, 0.42, 0.35, 0.5, 0.65).maxR).toBeLessThan(10);
+    cam.enableScreenSpaceReflection = true;
+    stepFrames(engine, 2);
+    expect(sampleRegionRGB(tex, 0.42, 0.35, 0.5, 0.65).maxR).toBeGreaterThan(100);
+    fgBox.destroy();
 
     camEnt.transform.setPosition(0, 4.0, 20.0);
     camEnt.transform.lookAt(new Vector3(0, 4.0, 30.0));
-    stepFrames(engine, 2);
-    const outTex = getActiveSSROutputTexture(getSSRPass(cam));
-    const emptyBuf =
-      outTex.format === TextureFormat.R8G8B8A8_UNorm
-        ? new Uint8Array(outTex.width * outTex.height * 4)
-        : new Float32Array(outTex.width * outTex.height * 4);
-    outTex.getPixelBuffer(0, 0, outTex.width, outTex.height, 0, emptyBuf);
-    expect(emptyBuf.every((v) => v === 0)).toBe(true);
+    engine.update();
+    captureTraceOutRT(ssrPass, engine, (traceOutRT) => {
+      const outTex = traceOutRT.getColorTexture(0) as Texture2D;
+      const emptyBuf =
+        outTex.format === TextureFormat.R8G8B8A8_UNorm
+          ? new Uint8Array(outTex.width * outTex.height * 4)
+          : new Float32Array(outTex.width * outTex.height * 4);
+      outTex.getPixelBuffer(0, 0, outTex.width, outTex.height, 0, emptyBuf);
+      expect(emptyBuf.every((v) => v === 0)).toBe(true);
+    });
     expect(drainGlErrors(gl)).toEqual([]);
 
     rt.destroy(true);
     tex.destroy(true);
   });
 
-  it("maintains hole-free diagonal reflections under VeryHigh, recovers background behind thin occluders, and handles short-ray linear contact", async () => {
-    // 1. High-res diagonal pillar continuity under VeryHigh
+  it("maintains hole-free static-jitter-free diagonal reflections under Full and handles short-ray contact under Half", async () => {
     const W = 512;
     const H = 384;
     const { engine, scene, gl } = await createTestEngine(W, H);
@@ -823,6 +1003,7 @@ describe("ScreenSpaceReflection", () => {
     cam.nearClipPlane = 0.2;
     cam.farClipPlane = 50;
     cam.enableHDR = true;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const { rt, tex } = createReadbackRT(engine, W, H);
     cam.renderTarget = rt;
@@ -844,19 +1025,19 @@ describe("ScreenSpaceReflection", () => {
     const offPixels = new Uint8Array(W * H * 4);
     tex.getPixelBuffer(0, 0, W, H, 0, offPixels);
 
+    // 1. Diagonal pillar continuity and pixel-identical static stability under Full
     cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
-    stepFrames(engine, 5);
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
+    stepFrames(engine, 3);
     const frameAPixels = new Uint8Array(W * H * 4);
     tex.getPixelBuffer(0, 0, W, H, 0, frameAPixels);
-    stepFrames(engine, 4);
+    stepFrames(engine, 2);
     const frameBPixels = new Uint8Array(W * H * 4);
     tex.getPixelBuffer(0, 0, W, H, 0, frameBPixels);
 
     let reflectedRowsWithZeroGaps = 0;
     let totalReflectedRows = 0;
     let diffSum = 0;
-    let diffCount = 0;
     for (let y = 0; y < H; y++) {
       let firstRedX = -1;
       let lastRedX = -1;
@@ -865,7 +1046,6 @@ describe("ScreenSpaceReflection", () => {
         const idx = (y * W + x) * 4;
         if (offPixels[idx] > 10) continue;
         diffSum += Math.abs(frameAPixels[idx] - frameBPixels[idx]);
-        diffCount++;
         if (frameAPixels[idx] > 80) {
           if (firstRedX === -1) firstRedX = x;
           lastRedX = x;
@@ -884,73 +1064,28 @@ describe("ScreenSpaceReflection", () => {
     }
     expect(totalReflectedRows).toBeGreaterThan(80);
     expect(reflectedRowsWithZeroGaps).toBe(totalReflectedRows);
-    expect(diffSum / Math.max(diffCount, 1)).toBeLessThan(1.5);
+    expect(diffSum).toBe(0);
 
-    // 2. Thin foreground branch lattice escape (High Hi-Z) + mid-ground preservation
-    root.clearChildren();
-    const escapeCam = root.createChild("cam2").addComponent(Camera);
-    escapeCam.entity.transform.setPosition(0, 2.2, 2);
-    escapeCam.entity.transform.lookAt(new Vector3(0, 0.4, -18));
-    escapeCam.fieldOfView = 50;
-    escapeCam.renderTarget = rt;
-    escapeCam.enableScreenSpaceReflection = true;
-
-    const lakeMat = new PBRMaterial(engine);
-    lakeMat.baseColor = new Color(0.5, 0.5, 0.5, 1);
-    lakeMat.metallic = 0.85;
-    lakeMat.roughness = 0.02;
-    addPlane(engine, root, "lake", [0, 0, -13], 30, 24, lakeMat);
-
-    const cliffMat = new UnlitMaterial(engine);
-    cliffMat.baseColor = new Color(0, 1, 0, 1);
-    addBox(engine, root, "cliff", [0, 7, -17], [30, 16, 0.5], cliffMat);
-
-    const twigMat = new UnlitMaterial(engine);
-    twigMat.baseColor = new Color(0.06, 0.04, 0.02, 1);
-    for (let i = 0; i < 6; i++) {
-      addBox(engine, root, `twig_${i}`, [0, 1.4 + i * 0.5, -1.5], [16, 0.03, 0.03], twigMat);
-    }
-    const midBoxMat = new UnlitMaterial(engine);
-    midBoxMat.baseColor = new Color(1, 0, 0, 1);
-    addBox(engine, root, "midBox", [-2.2, 0.8, -8], [1.6, 1.8, 0.8], midBoxMat);
-
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 4);
-    const px = new Uint8Array(W * H * 4);
-    tex.getPixelBuffer(0, 0, W, H, 0, px);
-    let behindHits = 0;
-    let behindTotal = 0;
-    let redHits = 0;
-    for (let y = Math.floor(H * 0.58); y < Math.floor(H * 0.72); y++) {
-      for (let x = Math.floor(W * 0.4); x < Math.floor(W * 0.75); x++) {
-        const idx = (y * W + x) * 4;
-        behindTotal++;
-        if (px[idx + 1] > 140) behindHits++;
-      }
-    }
-    for (let y = Math.floor(H * 0.5); y < Math.floor(H * 0.9); y++) {
-      for (let x = 0; x < Math.floor(W * 0.45); x++) {
-        const idx = (y * W + x) * 4;
-        if (px[idx] > 140 && px[idx + 1] < 60) redHits++;
-      }
-    }
-    expect(behindHits / behindTotal).toBeGreaterThan(0.55);
-    expect(redHits).toBeGreaterThan(200);
-
-    // 3. Linear short-ray first-step contact reflection
+    // 2. Linear short-ray contact reflection under Half
     root.clearChildren();
     const shortCam = root.createChild("shortCam").addComponent(Camera);
     shortCam.entity.transform.setPosition(0, 0.9, 1.8);
     shortCam.entity.transform.lookAt(new Vector3(0, 0.1, -0.5));
     shortCam.renderTarget = rt;
+    shortCam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
     shortCam.enableScreenSpaceReflection = true;
+
+    const lakeMat = new PBRMaterial(engine);
+    lakeMat.baseColor = new Color(0.5, 0.5, 0.5, 1);
+    lakeMat.metallic = 0.85;
+    lakeMat.roughness = 0.02;
     addPlane(engine, root, "shortFloor", [0, 0, -0.4], 4, 4, lakeMat);
     const shortWallMat = new PBRMaterial(engine);
     shortWallMat.roughness = 1.0;
     shortWallMat.emissiveColor = new Color(4, 0, 0, 1);
     addBox(engine, root, "shortRed", [0, 0.45, -0.65], [1.4, 0.9, 0.25], shortWallMat);
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
-    stepFrames(engine, 3);
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
+    stepFrames(engine, 2);
     expect(sampleRegionRGB(tex, 0.35, 0.62, 0.65, 0.88).maxR).toBeGreaterThan(80);
     expect(drainGlErrors(gl)).toEqual([]);
 
@@ -967,7 +1102,7 @@ describe("ScreenSpaceReflection", () => {
     camEnt.transform.setPosition(0, 0, 6);
     camEnt.transform.lookAt(new Vector3(0, 0, 0));
     const cam = camEnt.addComponent(Camera);
-    cam.depthTextureMode = DepthTextureMode.PrePass;
+    cam.depthTextureMode = DepthTextureMode.PrePass | DepthTextureMode.DepthNormalsRoughness;
 
     const customRecvShader = Shader.create(`Shader "Test/CustomDepthNormalsOrder" {
       SubShader "Default" {
@@ -1023,16 +1158,17 @@ describe("ScreenSpaceReflection", () => {
       mr.setMaterial(instMat);
     }
 
-    const ssr = scene.screenSpaceReflection;
     cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
+    scene.screenSpaceReflection.resolution = ScreenSpaceReflectionResolution.Half;
     scene.ambientOcclusion.enabled = true;
     const ssrPass = getSSRPass(cam);
     const instanceUploadSpy = vi.spyOn(engine._batcherManager.instanceBuffer, "upload");
 
     const readDepth = (): Float32Array => {
-      stepFrames(engine, 3);
-      const depthTex = ssrPass._resources.hiZRT[1 - ssrPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
+      stepFrames(engine, 2);
+      const depthTex = ssrPass._resources.linearDepthRT[1 - ssrPass._history.linearDepthPingPongIndex]!.getColorTexture(
+        0
+      ) as Texture2D;
       return readSSRDepthBuffer(depthTex, ssrPass._caps.usesPackedDepthRG8, cam.farClipPlane);
     };
 
@@ -1050,10 +1186,10 @@ describe("ScreenSpaceReflection", () => {
     expect(maxDiff).toBeLessThan(0.05);
 
     // Peel nearRecv -> alphaOcc (~4.9m) -> unlitOcc (~5.9m) -> instCenter (~6.9m) and farRecv (~7.95m)
-    const hiZW = ssrPass._resources.hiZRT[0]!.width;
-    const cx = Math.floor(hiZW * 0.5);
-    const cy = Math.floor(ssrPass._resources.hiZRT[0]!.height * 0.5);
-    const centerIdx = cy * hiZW + cx;
+    const depthW = ssrPass._resources.linearDepthRT[0]!.width;
+    const cx = Math.floor(depthW * 0.5);
+    const cy = Math.floor(ssrPass._resources.linearDepthRT[0]!.height * 0.5);
+    const centerIdx = cy * depthW + cx;
 
     nearMR.entity.isActive = false;
     expect(readDepth()[centerIdx]).toBeCloseTo(4.9, 1);
@@ -1062,7 +1198,7 @@ describe("ScreenSpaceReflection", () => {
     unlitEnt.isActive = false;
     const dFar = readDepth();
     expect(dFar[centerIdx]).toBeCloseTo(6.9, 1);
-    expect(dFar[cy * hiZW + Math.floor(hiZW * 0.25)]).toBeCloseTo(7.95, 1);
+    expect(dFar[cy * depthW + Math.floor(depthW * 0.25)]).toBeCloseTo(7.95, 1);
 
     // Large-scene far depth (farClip=10000, z=-6000) is not treated as sky
     root.clearChildren();
@@ -1072,9 +1208,9 @@ describe("ScreenSpaceReflection", () => {
     const farFloorMat = new PBRMaterial(engine);
     farFloorMat.roughness = 0.02;
     addPlane(engine, root, "farFloor", [0, 0, -3000], 4000, 8000, farFloorMat);
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const farDepths = readSSRDepthBuffer(
-      ssrPass._resources.hiZRT[1 - ssrPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D,
+      ssrPass._resources.linearDepthRT[1 - ssrPass._history.linearDepthPingPongIndex]!.getColorTexture(0) as Texture2D,
       ssrPass._caps.usesPackedDepthRG8,
       cam.farClipPlane
     );
@@ -1101,6 +1237,7 @@ describe("ScreenSpaceReflection", () => {
     camEnt.transform.lookAt(new Vector3(0, 0.2, -1.2));
     const cam = camEnt.addComponent(Camera);
     cam.renderTarget = rt;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const beaconMat = new UnlitMaterial(engine);
     beaconMat.baseColor = new Color(0, 4, 0, 1);
@@ -1126,22 +1263,21 @@ describe("ScreenSpaceReflection", () => {
       opaqueCoverGlassMat
     );
 
-    // Semi-transparent water over glossy floor preserves underlying reflection while opaque matte overlay cuts it off
-    const ssr = scene.screenSpaceReflection;
     cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
-    stepFrames(engine, 3);
+    scene.screenSpaceReflection.resolution = ScreenSpaceReflectionResolution.Half;
+    stepFrames(engine, 2);
 
     expect(sampleRegionRGB(tex, 0.25, 0.65, 0.42, 0.85).maxG).toBeGreaterThan(60);
     expect(sampleRegionRGB(tex, 0.6, 0.65, 0.8, 0.85).maxG).toBeLessThan(20);
 
+    // Semi-transparent water over glossy floor preserves underlying reflection while opaque matte overlay cuts it off
     opaqueCoverGlass.destroy();
     const waterMat = new PBRMaterial(engine);
     waterMat.isTransparent = true;
     waterMat.baseColor = new Color(0.02, 0.05, 0.08, 0.25);
     waterMat.roughness = 0.58;
     const water = addPlane(engine, root, "water", [1.8, 0.3, 0.0], 3.2, 6.0, waterMat);
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(sampleRegionRGB(tex, 0.62, 0.72, 0.8, 0.92).maxG).toBeGreaterThan(40);
 
     water.destroy();
@@ -1149,7 +1285,7 @@ describe("ScreenSpaceReflection", () => {
     matteMat.baseColor = new Color(0.02, 0.05, 0.08, 1.0);
     matteMat.roughness = 0.95;
     addPlane(engine, root, "matteCover", [1.8, 0.05, 0.0], 3.2, 6.0, matteMat);
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(sampleRegionRGB(tex, 0.62, 0.72, 0.8, 0.92).maxG).toBeLessThan(20);
 
     // Smooth transmissive glass (isTransparent = false) over matte surface must not leak glass SSR onto background
@@ -1161,7 +1297,7 @@ describe("ScreenSpaceReflection", () => {
     glassOverlayMat.transmission = 0.8;
     expect(glassOverlayMat.isTransparent).toBe(false);
     const glassOverlay = addPlane(engine, root, "glassOverlay", [1.8, 0.2, 0.0], 3.2, 6.0, glassOverlayMat);
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(sampleRegionRGB(tex, 0.62, 0.72, 0.8, 0.92).maxG).toBeLessThan(20);
     glassOverlay.destroy();
 
@@ -1174,7 +1310,7 @@ describe("ScreenSpaceReflection", () => {
     stepFrames(engine, 2);
     const transOff = sampleRegionRGB(tex, 0.25, 0.65, 0.42, 0.85);
     cam.enableScreenSpaceReflection = true;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const transOn = sampleRegionRGB(tex, 0.25, 0.65, 0.42, 0.85);
     expect(Math.abs(transOn.avgG - transOff.avgG)).toBeLessThanOrEqual(1);
     floorMat.transmission = 0;
@@ -1186,6 +1322,7 @@ describe("ScreenSpaceReflection", () => {
     const dCam = root.createChild("dCam").addComponent(Camera);
     dCam.entity.transform.setPosition(0, 0, 6);
     dCam.entity.transform.lookAt(new Vector3(0, 0, 0));
+    dCam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
     dCam.enableScreenSpaceReflection = true;
     addPlane(engine, root, "rear", [0, 0, 0], 8, 8, floorMat).transform.setRotation(90, 0, 0);
     const zeroAlphaMat = new PBRMaterial(engine);
@@ -1193,10 +1330,12 @@ describe("ScreenSpaceReflection", () => {
     zeroAlphaMat.baseTexture = createSolidRGBA8Tex(engine, 255, 0, 0, 0);
     const zEnt = addPlane(engine, root, "zeroAlpha", [0, 0, 2], 4, 4, zeroAlphaMat);
     zEnt.transform.setRotation(90, 0, 0);
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const dPass = getSSRPass(dCam);
     const readCenterDepth = (): number => {
-      const t = dPass._resources.hiZRT[1 - dPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
+      const t = dPass._resources.linearDepthRT[1 - dPass._history.linearDepthPingPongIndex]!.getColorTexture(
+        0
+      ) as Texture2D;
       const d = readSSRDepthBuffer(t, dPass._caps.usesPackedDepthRG8, dCam.farClipPlane);
       return d[Math.floor(t.height / 2) * t.width + Math.floor(t.width / 2)];
     };
@@ -1210,11 +1349,11 @@ describe("ScreenSpaceReflection", () => {
     zeroAlphaMat.isTransparent = false;
     zeroAlphaMat.alphaCutoff = 0.5;
     zeroAlphaMat.alphaCutoff = 0;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(readCenterDepth()).toBeCloseTo(6.0, 1);
 
     zeroAlphaMat.transmission = 0;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(readCenterDepth()).toBeCloseTo(4.0, 1);
     expect(drainGlErrors(gl)).toEqual([]);
 
@@ -1222,7 +1361,7 @@ describe("ScreenSpaceReflection", () => {
     tex.destroy(true);
   });
 
-  it("runs full-res pooled BilateralUpsample on High and supports direct camera_SSRTexture sampling under CAMERA_ENABLE_SSR", async () => {
+  it("supports direct camera_SSRTexture sampling under CAMERA_ENABLE_SSR across Half, Full, and rough cutoff", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120, true);
     createdEngines.push(engine);
 
@@ -1233,6 +1372,7 @@ describe("ScreenSpaceReflection", () => {
     const cam = camEnt.addComponent(Camera);
     cam.nearClipPlane = 0.2;
     cam.farClipPlane = 50;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const { rt, tex } = createReadbackRT(engine, 160, 120);
     cam.renderTarget = rt;
@@ -1294,38 +1434,17 @@ describe("ScreenSpaceReflection", () => {
 
     const ssr = scene.screenSpaceReflection;
     cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
-    stepFrames(engine, 3);
-    expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(80);
 
-    // High tier executes full-res BilateralUpsample into pooled RT and frees it in onFrameEnd
-    const ssrPass = getSSRPass(cam);
-    const bilateralPassIndex = getSSRPassIndex(ssrPass, "BilateralUpsample");
-    const pool = engine._renderTargetPool;
-    const allocSpy = vi.spyOn(pool, "allocateRenderTarget");
-    const freeSpy = vi.spyOn(pool, "freeRenderTarget");
-    const blitSpy = vi.spyOn(Blitter, "blitTexture");
-
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 3);
-    expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(80);
-
-    const upsampleBlits = blitSpy.mock.calls.filter(
-      (call) => call[5] === ssrPass._material && call[6] === bilateralPassIndex
-    );
-    expect(upsampleBlits.length).toBeGreaterThanOrEqual(2);
-    const upsampleTarget = upsampleBlits[upsampleBlits.length - 1][2] as RenderTarget;
-    expect(upsampleTarget.width).toBe(160);
-    expect(upsampleTarget.height).toBe(120);
-    expect(upsampleTarget.getColorTexture(0)!.isSRGBColorSpace).toBe(true);
-    expect(allocSpy).toHaveBeenCalled();
-    expect(freeSpy).toHaveBeenCalledWith(upsampleTarget);
-    expect(ssrPass._traceExecutor._upsampleRT).toBeNull();
-    assertUnboundAtFrameEnd(cam);
+    for (const resolution of [ScreenSpaceReflectionResolution.Half, ScreenSpaceReflectionResolution.Full]) {
+      ssr.resolution = resolution;
+      stepFrames(engine, 2);
+      expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(80);
+      assertUnboundAtFrameEnd(cam);
+    }
 
     // Roughness >= maxRoughness produces zero reflection and preserves fallback env blue
     floorMat.shaderData.setFloat("material_Roughness", 0.9);
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     const roughFloor = sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95);
     expect(roughFloor.maxR).toBeLessThan(5);
     expect(roughFloor.avgB).toBeGreaterThan(40);
@@ -1336,7 +1455,7 @@ describe("ScreenSpaceReflection", () => {
     tex.destroy(true);
   });
 
-  it("handles Depth24-only and RG8/OCT8 packed fallbacks, HDR NaN sanitization, and farClip>65K sentinel", async () => {
+  it("handles Depth24-only and R16F->RG8 depth fallback, RGBA16F-unsupported graceful degradation, HDR NaN sanitization, and farClip>65K sentinel", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120, true);
     createdEngines.push(engine);
 
@@ -1349,6 +1468,7 @@ describe("ScreenSpaceReflection", () => {
     cam.nearClipPlane = 0.2;
     cam.farClipPlane = 100000;
     cam.renderTarget = rt;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const floorMat = new PBRMaterial(engine);
     floorMat.baseColor = new Color(1, 1, 1, 1);
@@ -1363,44 +1483,74 @@ describe("ScreenSpaceReflection", () => {
 
     const ssr = scene.screenSpaceReflection;
     cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
     cam.enableHDR = true;
     ssr.edgeFade = 0.45;
 
-    // 1. Packed RG8/OCT8 + Depth24 fallback without RGBA16F
+    // 1. Depth24-only + R16F -> RG8 linear-depth fallback while RGBA16F stays supported
     const depthMock = mockDepthOnly(engine);
-    const packedMock = mockPackedFormats(engine);
+    const packedDepthMock = mockPackedDepthRG8(engine);
     const ssrPass = getSSRPass(cam);
     const packedDepthMacro = ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8");
-    const packedNormalMacro = ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_PACKED_OCT8");
-    const hiZTracePassIndex = getSSRPassIndex(ssrPass, "HiZTrace");
-    const copyPassIndex = getSSRPassIndex(ssrPass, "CopyTexture");
+    const buildPassIndex = getSSRPassIndex(ssrPass, "BuildLinearDepth");
+    const tracePassIndex = getSSRPassIndex(ssrPass, "Trace");
+    const capturePassIndex = getSSRPassIndex(ssrPass, "CaptureColor");
+    let packedMacroDuringBuild: boolean | null = null;
     let packedMacroDuringTrace: boolean | null = null;
-    let packedMacroDuringCopy: boolean | null = null;
+    let packedMacroDuringCapture: boolean | null = null;
     const origBlit = Blitter.blitTexture.bind(Blitter);
     const blitSpy = vi.spyOn(Blitter, "blitTexture").mockImplementation((...args: any[]) => {
       if (args[5] === ssrPass._material) {
         const isPacked = ssrPass._material.shaderData._macroCollection.isEnable(packedDepthMacro);
-        if (args[6] === hiZTracePassIndex) packedMacroDuringTrace = isPacked;
-        if (args[6] === copyPassIndex) packedMacroDuringCopy = isPacked;
+        if (args[6] === buildPassIndex) packedMacroDuringBuild = isPacked;
+        if (args[6] === tracePassIndex) packedMacroDuringTrace = isPacked;
+        if (args[6] === capturePassIndex) packedMacroDuringCapture = isPacked;
       }
       return origBlit(...args);
     });
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     blitSpy.mockRestore();
     expect(ssrPass._caps.usesPackedDepthRG8).toBe(true);
-    expect(ssrPass._caps.normalRoughnessFormat).toBe(TextureFormat.R8G8B8A8_UNorm);
-    expect(cam.shaderData._macroCollection.isEnable(packedNormalMacro)).toBe(true);
-    expect(ssrPass._caps.ssrColorFormat).toBe(TextureFormat.R8G8B8A8_UNorm);
+    expect(ssrPass._caps.depthColorFormat).toBe(TextureFormat.R8G8_UNorm);
+    expect(ssrPass._resources.linearDepthRT[0]!.getColorTexture(0)!.format).toBe(TextureFormat.R8G8_UNorm);
+    expect(ssrPass._resources.linearDepthRT[0]!.getColorTexture(0)!.mipmapCount).toBe(1);
+    expect(packedMacroDuringBuild).toBe(true);
     expect(packedMacroDuringTrace).toBe(true);
-    expect(packedMacroDuringCopy).toBe(false);
+    expect(packedMacroDuringCapture).toBe(false);
     expect(ssrPass._material.shaderData._macroCollection.isEnable(packedDepthMacro)).toBe(false);
     expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxR).toBeGreaterThan(60);
-    packedMock.mockRestore();
+    packedDepthMock.mockRestore();
     depthMock.mockRestore();
 
-    // 2. HDR NaN / Inf / negative sanitization in ColorPyramidPrefilter under High
-    ssr.quality = ScreenSpaceReflectionQuality.High;
+    // 2. Graceful degradation when RGBA16F is unsupported: DepthPrepass falls back to DepthOnly,
+    //    camera_DepthNormalsTexture stays 1x1 transparent black, and SSR silently skips without allocating persistent RTs.
+    const noFloatMock = mockUnsupportedRGBA16F(engine);
+    const warnSpy = vi.spyOn(Logger, "warn");
+    const pipeline = cam._renderPipeline as any;
+    const fallbackTex = engine._basicResources.transparentBlackTexture2D;
+    try {
+      expect(() => stepFrames(engine, 2)).not.toThrow();
+      expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
+      expect(pipeline._depthPrepass.renderTarget.getColorTexture(0)).toBeNull();
+      expect(cam.shaderData.getTexture("camera_DepthTexture")).toBe(pipeline._depthPrepass.renderTarget.depthTexture);
+      expect(cam.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackTex);
+      expect(ssrPass._state).toBe(SSRState.Skipped);
+      expect(getSSRRetainedBytes(ssrPass)).toBe(0);
+      expect(cam.shaderData._macroCollection.isEnable(ShaderMacro.getByName("CAMERA_ENABLE_SSR"))).toBe(true);
+      expect(warnSpy).not.toHaveBeenCalled();
+      assertUnboundAtFrameEnd(cam);
+    } finally {
+      noFloatMock.mockRestore();
+      warnSpy.mockRestore();
+    }
+
+    // Recover cleanly once RGBA16F is available again
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.WarmupColor);
+    engine.update();
+    expect(ssrPass._state).toBe(SSRState.Active);
+
+    // 3. HDR NaN / Inf / negative sanitization in CaptureColor across Half and Full
     const nanShader = Shader.create(`Shader "Test/HDRNanEmitter" {
       SubShader "Default" {
         Pass "Forward" {
@@ -1420,29 +1570,32 @@ describe("ScreenSpaceReflection", () => {
     nanMat.shaderData.setFloat("material_Zero", 0.0);
     wall.isActive = false;
     const nanWall = addBox(engine, root, "nanWall", [0, 1.85, -1.8], [3.2, 2.0, 0.4], nanMat);
-    stepFrames(engine, 3);
-    const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
-    if (pyrTex.format !== TextureFormat.R8G8B8A8_UNorm) {
-      const pyrBuf = new Float32Array(pyrTex.width * pyrTex.height * 4);
-      pyrTex.getPixelBuffer(0, 0, pyrTex.width, pyrTex.height, 0, pyrBuf);
-      for (let i = 0; i < pyrBuf.length; i += 4) {
-        for (let c = 0; c < 3; c++) {
-          const v = pyrBuf[i + c];
-          expect(Number.isFinite(v)).toBe(true);
-          expect(v).toBeGreaterThanOrEqual(0);
-          expect(v).toBeLessThanOrEqual(64512);
+    for (const resolution of [ScreenSpaceReflectionResolution.Half, ScreenSpaceReflectionResolution.Full]) {
+      ssr.resolution = resolution;
+      stepFrames(engine, 2);
+      const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+      if (pyrTex.format !== TextureFormat.R8G8B8A8_UNorm) {
+        const pyrBuf = new Float32Array(pyrTex.width * pyrTex.height * 4);
+        pyrTex.getPixelBuffer(0, 0, pyrTex.width, pyrTex.height, 0, pyrBuf);
+        for (let i = 0; i < pyrBuf.length; i += 4) {
+          for (let c = 0; c < 3; c++) {
+            const v = pyrBuf[i + c];
+            expect(Number.isFinite(v)).toBe(true);
+            expect(v).toBeGreaterThanOrEqual(0);
+            expect(v).toBeLessThanOrEqual(64512);
+          }
         }
       }
     }
 
-    // 3. farClip=100000 sky background does not falsely match scene reflection
+    // 4. farClip=100000 sky background does not falsely match scene reflection
     nanWall.destroy();
     nanMat.destroy();
     nanShader.destroy(true);
     cam.enableHDR = false;
     scene.background.solidColor.set(0, 0, 1, 1);
     cam.invalidateRenderHistory();
-    stepFrames(engine, 4);
+    stepFrames(engine, 3);
     expect(sampleRegionRGB(tex, 0.35, 0.68, 0.65, 0.95).maxB).toBeLessThan(15);
     expect(drainGlErrors(gl)).toEqual([]);
 
@@ -1450,7 +1603,7 @@ describe("ScreenSpaceReflection", () => {
     tex.destroy(true);
   });
 
-  it("eliminates first-two-frame PBR double compilation via CAMERA_ENABLE_SSR + 1x1 transparentBlack fallback and keeps SSR pass variants minimal", async () => {
+  it("eliminates PBR double compilation across Warmup/Active/Skipped/resolution switches and keeps 3-pass SSR variants minimal", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120);
     createdEngines.push(engine);
 
@@ -1480,60 +1633,63 @@ describe("ScreenSpaceReflection", () => {
     const ssr = scene.screenSpaceReflection;
     const pass = getSSRPass(cam);
     const passes = (pass._material.shader.subShaders[0] as any).passes as any[];
+    expect(passes.map((p) => p.name)).toEqual(["BuildLinearDepth", "Trace", "CaptureColor"]);
     const compileSpies = new Map<string, ReturnType<typeof vi.spyOn>>();
     for (const p of passes) {
       compileSpies.set(p.name, vi.spyOn(p, "_compileShaderProgram"));
     }
 
     // Enabling SSR compiles PBR Forward ONCE on WarmupColor (with 1x1 transparentBlack fallback);
-    // FirstTrace, ActiveSteady, quality switches, and intensity/maxRoughness=0 trigger 0 additional PBR compilations.
+    // Active, resolution switches, DepthNormalsRoughness toggles, and zeroed params trigger 0 additional PBR compilations.
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
     cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
     engine.update();
     expect(pass._state).toBe(SSRState.WarmupColor);
     expect(cam.shaderData.getTexture("camera_SSRTexture")).toBe(engine._basicResources.transparentBlackTexture2D);
     expect(sampleRegionRGB(tex, 0.25, 0.65, 0.42, 0.85).maxG).toBeLessThan(5);
-    const warmupCompiles = pbrCompileSpy.mock.calls.length;
-    expect(warmupCompiles).toBeLessThanOrEqual(1);
+    expect(pbrCompileSpy.mock.calls.length).toBeLessThanOrEqual(1);
 
     pbrCompileSpy.mockClear();
-    for (const q of [
-      ScreenSpaceReflectionQuality.Medium,
-      ScreenSpaceReflectionQuality.Low,
-      ScreenSpaceReflectionQuality.High,
-      ScreenSpaceReflectionQuality.VeryHigh
-    ]) {
-      ssr.quality = q;
-      stepFrames(engine, 3);
+    for (const resolution of [ScreenSpaceReflectionResolution.Half, ScreenSpaceReflectionResolution.Full]) {
+      ssr.resolution = resolution;
+      stepFrames(engine, 2);
       const matMacros = pass._material.shaderData._macroCollection;
       expect(matMacros.isEnable(ShaderMacro.getByName("SSR_PACKED_DEPTH_RG8"))).toBe(false);
       assertUnboundAtFrameEnd(cam);
     }
 
-    // Zeroing intensity or maxRoughness skips SSR and binds fallback without recompiling PBR
+    // Missing DepthNormalsRoughness or zeroing intensity/maxRoughness enters Skipped without recompiling PBR
+    cam.depthTextureMode = DepthTextureMode.DepthNormals;
+    engine.update();
+    expect(pass._state).toBe(SSRState.Skipped);
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
+    stepFrames(engine, 2);
+    expect(pass._state).toBe(SSRState.Active);
+
     ssr.intensity = 0;
     engine.update();
-    expect(pass._state).toBe(SSRState.Disabled);
+    expect(pass._state).toBe(SSRState.Skipped);
     expect(cam.shaderData.getTexture("camera_SSRTexture")).toBe(engine._basicResources.transparentBlackTexture2D);
     ssr.intensity = 1.0;
     ssr.maxRoughness = 0;
     engine.update();
-    expect(pass._state).toBe(SSRState.Disabled);
+    expect(pass._state).toBe(SSRState.Skipped);
     ssr.maxRoughness = 0.5;
-    stepFrames(engine, 3);
+    stepFrames(engine, 2);
     expect(pbrCompileSpy).not.toHaveBeenCalled();
 
-    // Minimal variants per SSR helper pass
-    expect(compileSpies.get("CopyTexture")!.mock.calls.length).toBeLessThanOrEqual(1);
-    expect(compileSpies.get("BuildHiZMipN")!.mock.calls.length).toBeLessThanOrEqual(2);
-    expect(compileSpies.get("ColorPyramidPrefilter")!.mock.calls.length).toBeLessThanOrEqual(2);
-    expect(compileSpies.get("ColorPyramidDownsample")!.mock.calls.length).toBeLessThanOrEqual(2);
-    expect(compileSpies.get("BilateralUpsample")!.mock.calls.length).toBeLessThanOrEqual(2);
+    // Minimal variants across the 3 SSR passes (Trace has no resolution macro -> single variant)
+    expect(compileSpies.get("BuildLinearDepth")!.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(compileSpies.get("Trace")!.mock.calls.length).toBe(1);
+    expect(compileSpies.get("CaptureColor")!.mock.calls.length).toBeLessThanOrEqual(2);
 
-    // Re-visiting an already-compiled preset hits cached programs (0 new compilations)
+    // Re-visiting already-compiled resolutions hits cached programs (0 new compilations)
     for (const spy of compileSpies.values()) spy.mockClear();
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 3);
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
+    stepFrames(engine, 2);
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
+    stepFrames(engine, 2);
     for (const spy of compileSpies.values()) {
       expect(spy.mock.calls.length).toBe(0);
     }
@@ -1544,7 +1700,7 @@ describe("ScreenSpaceReflection", () => {
     tex.destroy(true);
   });
 
-  it("builds conservative min-depth Hi-Z pyramids across odd, rectangular, and narrow fractional viewports", async () => {
+  it("builds single-level mip-0 linearDepthRT across odd, rectangular, and narrow fractional viewports", async () => {
     const { engine, scene, gl } = await createTestEngine(64, 64);
     createdEngines.push(engine);
 
@@ -1554,7 +1710,7 @@ describe("ScreenSpaceReflection", () => {
     camera.farClipPlane = 100;
     camera.isOrthographic = true;
     camera.orthographicSize = 1;
-    camera.depthTextureMode = DepthTextureMode.PrePass;
+    camera.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const mat = new PBRMaterial(engine);
     mat.roughness = 0.05;
@@ -1562,25 +1718,40 @@ describe("ScreenSpaceReflection", () => {
 
     const ssr = scene.screenSpaceReflection;
     camera.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
 
-    // 1. Rectangular & short-edge mip completeness
-    for (const [width, height, lastMip] of [
-      [3, 5, 1],
-      [1, 4, 0],
-      [2, 100, 1],
-      [16, 64, 4],
-      [17, 9, 3]
+    // 1. Odd, 1x1, and rectangular targets across Half (2x2/3x3 min-depth) and Full (1-tap)
+    for (const [width, height] of [
+      [3, 5],
+      [1, 4],
+      [1, 1],
+      [2, 100],
+      [16, 64],
+      [17, 9]
     ]) {
       const { rt, tex } = createReadbackRT(engine, width, height);
       camera.renderTarget = rt;
-      stepFrames(engine, 3);
-      const pass = getSSRPass(camera);
-      expect(isSSRActiveForCamera(camera)).toBe(true);
-      expect(pass._frame.maxHiZMip).toBe(lastMip);
-      const depth = pass._resources.hiZRT[1 - pass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
-      for (let mip = 0; mip <= lastMip; mip++) {
-        for (const v of readSSRDepthBuffer(depth, pass._caps.usesPackedDepthRG8, camera.farClipPlane, mip)) {
+      for (const resolution of [ScreenSpaceReflectionResolution.Half, ScreenSpaceReflectionResolution.Full]) {
+        ssr.resolution = resolution;
+        const scale = resolution === ScreenSpaceReflectionResolution.Full ? 1.0 : 0.5;
+        stepFrames(engine, 2);
+        const pass = getSSRPass(camera);
+        expect(isSSRActiveForCamera(camera)).toBe(true);
+        const expectedW = Math.max(1, Math.floor(width * scale));
+        const expectedH = Math.max(1, Math.floor(height * scale));
+        const depth = pass._resources.linearDepthRT[1 - pass._history.linearDepthPingPongIndex]!.getColorTexture(
+          0
+        ) as Texture2D;
+        const colorTex = pass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+        expect(depth.width).toBe(expectedW);
+        expect(depth.height).toBe(expectedH);
+        expect(depth.mipmapCount).toBe(1);
+        if (Math.max(expectedW, expectedH) === 1) {
+          expect(colorTex.mipmapCount).toBe(1);
+          expect(pass._frame.maxColorMip).toBe(0);
+        } else {
+          expect(colorTex.mipmapCount).toBeGreaterThan(1);
+        }
+        for (const v of readSSRDepthBuffer(depth, pass._caps.usesPackedDepthRG8, camera.farClipPlane)) {
           expect(v).toBeCloseTo(2.5, 1);
         }
       }
@@ -1589,79 +1760,7 @@ describe("ScreenSpaceReflection", () => {
       tex.destroy(true);
     }
 
-    // 1b. Guard pyramid downsample sub-viewport against IEEE-754 truncation to zero (196x256 High -> mip1W=49, dstW=1)
-    {
-      const { rt, tex } = createReadbackRT(engine, 196, 256);
-      camera.renderTarget = rt;
-      ssr.quality = ScreenSpaceReflectionQuality.High;
-      const viewportSpy = vi.spyOn(engine._hardwareRenderer, "viewport");
-      stepFrames(engine, 3);
-      expect(viewportSpy).toHaveBeenCalled();
-      for (const [, , w, h] of viewportSpy.mock.calls) {
-        expect(Math.trunc(w)).toBeGreaterThanOrEqual(1);
-        expect(Math.trunc(h)).toBeGreaterThanOrEqual(1);
-      }
-      viewportSpy.mockRestore();
-      camera.renderTarget = null;
-      ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
-      rt.destroy(true);
-      tex.destroy(true);
-    }
-
-    // 2. Conservative odd-sized BuildHiZMipN reduction ([40,40,2,40,40] -> [2,2])
-    stepFrames(engine, 2);
-    const ssrPass = getSSRPass(camera);
-    const material = ssrPass._material;
-    const hiZMipNPassIndex = getSSRPassIndex(ssrPass, "BuildHiZMipN");
-    const packed = ssrPass._caps.usesPackedDepthRG8;
-    const format = ssrPass._caps.depthColorFormat;
-
-    const runMipN = (srcValues: number[], dstW: number): Float32Array => {
-      const srcTex = new Texture2D(engine, srcValues.length, 1, format, false, false);
-      srcTex.filterMode = TextureFilterMode.Point;
-      srcTex.wrapModeU = TextureWrapMode.Clamp;
-      srcTex.wrapModeV = TextureWrapMode.Clamp;
-      if (packed) {
-        const ch = format === TextureFormat.R8G8_UNorm ? 2 : 4;
-        const bytes = new Uint8Array(srcValues.length * ch);
-        for (let i = 0; i < srcValues.length; i++) {
-          const enc = Math.round(Math.sqrt(Math.max(0, Math.min(1, srcValues[i] / 100))) * 65535);
-          bytes[i * ch] = (enc >> 8) & 0xff;
-          bytes[i * ch + 1] = enc & 0xff;
-          if (ch === 4) bytes[i * 4 + 3] = 255;
-        }
-        srcTex.setPixelBuffer(bytes);
-      } else {
-        srcTex.setPixelBuffer(new Uint16Array(srcValues.map(encodeHalfFloat)));
-      }
-      const dstTex = new Texture2D(engine, dstW, 1, format, false, false);
-      dstTex.filterMode = TextureFilterMode.Point;
-      const dstRT = new RenderTarget(engine, dstW, 1, dstTex, null, 1);
-      material.shaderData.setVector4(
-        "material_SSRSourceTexelSize",
-        new Vector4(1 / srcValues.length, 1, srcValues.length, 1)
-      );
-      material.shaderData.setVector4("material_SSRDestTexelSize", new Vector4(1 / dstW, 1, dstW, 1));
-      if (packed) material.shaderData.enableMacro("SSR_PACKED_DEPTH_RG8");
-      engine._renderContext.camera = camera;
-      Blitter.blitTexture(engine, srcTex, dstRT, 0, new Vector4(0, 0, 1, 1), material, hiZMipNPassIndex, undefined, 0);
-      engine._renderContext.camera = null!;
-      if (packed) material.shaderData.disableMacro("SSR_PACKED_DEPTH_RG8");
-      const out = readSSRDepthBuffer(dstTex, packed, 100);
-      dstRT.destroy(true);
-      dstTex.destroy(true);
-      srcTex.destroy(true);
-      return out;
-    };
-
-    const out5to2 = runMipN([40, 40, 2, 40, 40], 2);
-    expect(out5to2[0]).toBeCloseTo(2.0, 0);
-    expect(out5to2[1]).toBeCloseTo(2.0, 0);
-    for (const v of runMipN([40, 40, 2, 40, 2, 40, 40], 3)) {
-      expect(v).toBeCloseTo(2.0, 0);
-    }
-
-    // 3. Narrow fractional 7.75px Low-quality footprint still captures edge occluder
+    // 2. Narrow fractional 7.75px Half-res footprint still captures edge occluder
     const { rt: narrowRT, tex: narrowTex } = createReadbackRT(engine, 32, 8);
     root.clearChildren();
     const nCam = root.createChild("nCam").addComponent(Camera);
@@ -1672,15 +1771,18 @@ describe("ScreenSpaceReflection", () => {
     nCam.fieldOfView = 75;
     nCam.renderTarget = narrowRT;
     nCam.viewport.w = 7.75 / 8;
+    nCam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
     nCam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Low;
+    ssr.resolution = ScreenSpaceReflectionResolution.Half;
     const redOcc = new PBRMaterial(engine);
     redOcc.emissiveColor = new Color(1, 0, 0, 1);
     addBox(engine, root, "topBar", [0, 1.95, 2], [20, 0.35, 0.2], redOcc);
     stepFrames(engine, 2);
     const nPass = getSSRPass(nCam);
-    const nHiZ = nPass._resources.hiZRT[1 - nPass._history.hiZPingPongIndex]!.getColorTexture(0) as Texture2D;
-    const nBuf = readSSRDepthBuffer(nHiZ, nPass._caps.usesPackedDepthRG8, nCam.farClipPlane);
+    const nDepth = nPass._resources.linearDepthRT[1 - nPass._history.linearDepthPingPongIndex]!.getColorTexture(
+      0
+    ) as Texture2D;
+    const nBuf = readSSRDepthBuffer(nDepth, nPass._caps.usesPackedDepthRG8, nCam.farClipPlane);
     expect(Math.min(...Array.from(nBuf))).toBeLessThan(10);
     expect(drainGlErrors(gl)).toEqual([]);
 
@@ -1688,7 +1790,7 @@ describe("ScreenSpaceReflection", () => {
     narrowTex.destroy(true);
   });
 
-  it("builds hardware or software color pyramids, caps non-VeryHigh presets at 960px, and isolates split-screen viewports", async () => {
+  it("generates hardware color mipmaps on both Half and Full and isolates split-screen viewports", async () => {
     const { engine, scene, gl } = await createTestEngine(160, 120);
     createdEngines.push(engine);
 
@@ -1697,6 +1799,7 @@ describe("ScreenSpaceReflection", () => {
     camEnt.transform.setPosition(0, 0, 5);
     camEnt.transform.lookAt(new Vector3(0, 0, 0));
     const cam = camEnt.addComponent(Camera);
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const quadMat = new PBRMaterial(engine);
     quadMat.roughness = 0.05;
@@ -1706,14 +1809,8 @@ describe("ScreenSpaceReflection", () => {
     quadEnt.transform.setRotation(90, 0, 0);
 
     const ssr = scene.screenSpaceReflection;
-    cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
-    engine.update();
-
     const ssrPass = getSSRPass(cam);
-    const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
-    const genSpy = vi.spyOn(pyrTex, "generateMipmaps");
-    const mipSupport = vi.spyOn(engine._hardwareRenderer, "supportsGenerateMipmaps");
+    cam.enableScreenSpaceReflection = true;
 
     const assertMipBlue = (texture: Texture2D) => {
       const isByte = texture.format === TextureFormat.R8G8B8A8_UNorm;
@@ -1727,40 +1824,19 @@ describe("ScreenSpaceReflection", () => {
       }
     };
 
-    stepFrames(engine, 2);
-    expect(genSpy).toHaveBeenCalledTimes(2);
-    assertMipBlue(pyrTex);
+    // 1. Both Half and Full call hardware generateMipmaps() on prevColorTex and populate mip 0..3
+    for (const resolution of [ScreenSpaceReflectionResolution.Half, ScreenSpaceReflectionResolution.Full]) {
+      ssr.resolution = resolution;
+      engine.update();
+      const pyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+      const genSpy = vi.spyOn(pyrTex, "generateMipmaps");
+      stepFrames(engine, 2);
+      expect(genSpy).toHaveBeenCalledTimes(2);
+      assertMipBlue(pyrTex);
+      genSpy.mockRestore();
+    }
 
-    // Software fallback on VeryHigh and when hardware lacks generateMipmaps
-    ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
-    stepFrames(engine, 2);
-    assertMipBlue(ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D);
-
-    ssr.quality = ScreenSpaceReflectionQuality.Medium;
-    stepFrames(engine, 1);
-    const medPyrTex = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
-    const fallbackSpy = vi.spyOn(medPyrTex, "generateMipmaps");
-    mipSupport.mockReturnValue(false);
-    stepFrames(engine, 2);
-    expect(fallbackSpy).not.toHaveBeenCalled();
-    assertMipBlue(medPyrTex);
-    mipSupport.mockRestore();
-
-    // Non-VeryHigh long edge capped at 960px when half-res exceeds 960px (2048x1024 -> 1024 > 960), while VeryHigh stays uncapped
-    const { rt: rtLarge, tex: texLarge } = createReadbackRT(engine, 2048, 1024);
-    cam.renderTarget = rtLarge;
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 2);
-    expect(ssrPass._resources.hiZRT[0]!.width).toBe(960);
-    expect(ssrPass._resources.prevColorPyramidRT?.width).toBe(960);
-    ssr.quality = ScreenSpaceReflectionQuality.VeryHigh;
-    engine.update();
-    expect(ssrPass._resources.hiZRT[0]!.width).toBe(2048);
-    expect(ssrPass._resources.prevColorPyramidRT?.width).toBe(2048);
-    rtLarge.destroy(true);
-    texLarge.destroy(true);
-
-    // Odd-width 101x64 split-screen isolation + external mipmap=true RT mip0 prefilter check
+    // 2. Odd-width 101x64 split-screen sourceScaleOffset isolation across both Half and Full
     const oddTex = new Texture2D(engine, 101, 64, TextureFormat.R8G8B8A8_UNorm, true, false);
     const oddRT = new RenderTarget(engine, 101, 64, oddTex, TextureFormat.Depth24Stencil8);
     oddRT.autoGenerateMipmaps = false;
@@ -1784,26 +1860,29 @@ describe("ScreenSpaceReflection", () => {
     camRight.entity.transform.setPosition(0, 0, 3);
     camRight.entity.transform.lookAt(new Vector3(0, 0, 0));
 
-    stepFrames(engine, 2);
-    const pyrOdd = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
-    const { rt: readRT, tex: readTex } = createReadbackRT(engine, pyrOdd.width, pyrOdd.height);
-    engine._renderContext.camera = cam;
-    Blitter.blitTexture(engine, pyrOdd, readRT);
-    engine._renderContext.camera = null!;
-    const pyrPixels = new Uint8Array(pyrOdd.width * pyrOdd.height * 4);
-    readTex.getPixelBuffer(0, 0, pyrOdd.width, pyrOdd.height, 0, pyrPixels);
-    let maxR = 0;
-    let maxB = 0;
-    for (let i = 0; i < pyrPixels.length; i += 4) {
-      if (pyrPixels[i] > maxR) maxR = pyrPixels[i];
-      if (pyrPixels[i + 2] > maxB) maxB = pyrPixels[i + 2];
+    for (const resolution of [ScreenSpaceReflectionResolution.Half, ScreenSpaceReflectionResolution.Full]) {
+      ssr.resolution = resolution;
+      stepFrames(engine, 2);
+      const pyrOdd = ssrPass._resources.prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+      const { rt: readRT, tex: readTex } = createReadbackRT(engine, pyrOdd.width, pyrOdd.height);
+      engine._renderContext.camera = cam;
+      Blitter.blitTexture(engine, pyrOdd, readRT);
+      engine._renderContext.camera = null!;
+      const pyrPixels = new Uint8Array(pyrOdd.width * pyrOdd.height * 4);
+      readTex.getPixelBuffer(0, 0, pyrOdd.width, pyrOdd.height, 0, pyrPixels);
+      let maxR = 0;
+      let maxB = 0;
+      for (let i = 0; i < pyrPixels.length; i += 4) {
+        if (pyrPixels[i] > maxR) maxR = pyrPixels[i];
+        if (pyrPixels[i + 2] > maxB) maxB = pyrPixels[i + 2];
+      }
+      expect(maxB).toBeGreaterThan(200);
+      expect(maxR).toBe(0);
+      readRT.destroy(true);
+      readTex.destroy(true);
     }
-    expect(maxB).toBeGreaterThan(200);
-    expect(maxR).toBe(0);
     expect(drainGlErrors(gl)).toEqual([]);
 
-    readRT.destroy(true);
-    readTex.destroy(true);
     oddRT.destroy(true);
     oddTex.destroy(true);
   });
@@ -1818,8 +1897,9 @@ describe("ScreenSpaceReflection", () => {
     cam.entity.transform.setPosition(0, 0, 3);
     cam.entity.transform.lookAt(new Vector3(0, 0, 0));
     cam.farClipPlane = 50;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
-    // 1. F04: Enabling SSR must not crush Sheen specular when no specular env map is bound
+    // 1. Enabling SSR must not crush Sheen specular when no specular env map is bound
     const { rt: sheenRT, tex: sheenTex } = createReadbackRT(engine, 64, 64);
     cam.renderTarget = sheenRT;
     cam.enableScreenSpaceReflection = false;
@@ -1855,8 +1935,8 @@ describe("ScreenSpaceReflection", () => {
     sheenTex.destroy(true);
     blackAO.destroy(true);
 
-    // 2. F09 + F08: Steady-state High SSR performs 0 `_batchSharedFields.splice` allocations,
-    //    and zero-width viewport opt-out releases persistent SSR RTs immediately.
+    // 2. Steady-state Full SSR performs 0 `_batchSharedFields.splice` allocations,
+    //    and zero-width viewport skips/invalidates history & opt-out releases persistent RTs immediately.
     const { rt: ssrRT, tex: ssrTex } = createReadbackRT(engine, 128, 128);
     cam.renderTarget = ssrRT;
     cam.entity.transform.setPosition(0, 1.2, 2.8);
@@ -1872,10 +1952,10 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "hdrWall", [0, 1.6, -1.8], [6.0, 2.0, 0.4], wallMat);
 
     cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 4);
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
+    stepFrames(engine, 2);
     const ssrPass = getSSRPass(cam);
-    expect(ssrPass._state).toBe(SSRState.ActiveSteady);
+    expect(ssrPass._state).toBe(SSRState.Active);
 
     const blitterFields = (Blitter as any)._rendererShaderData._batchSharedFields as number[];
     const spliceSpy = vi.spyOn(blitterFields, "splice");
@@ -1883,15 +1963,22 @@ describe("ScreenSpaceReflection", () => {
     expect(spliceSpy).not.toHaveBeenCalled();
     spliceSpy.mockRestore();
 
-    const traceOutRT = ssrPass._resources.traceOutRT as RenderTarget;
-    expect(traceOutRT.destroyed).toBe(false);
+    const pyrRT = ssrPass._resources.prevColorPyramidRT as RenderTarget;
+    expect(pyrRT.destroyed).toBe(false);
     cam.viewport = new Vector4(0, 0, 0, 1);
+    // Engine.update() skips camera.render() on 0-width viewports; verify both direct onPrepare guard and immediate opt-out release.
+    expect(ssrPass.onPrepare(engine._renderContext, false, false, true)).toBe(false);
+    expect(ssrPass._state).toBe(SSRState.Skipped);
+    expect(ssrPass._history.hasHistory).toBe(false);
+    expect(pyrRT.destroyed).toBe(false);
+    assertUnboundAtFrameEnd(cam);
+
     cam.enableScreenSpaceReflection = false;
-    expect(traceOutRT.destroyed).toBe(true);
+    expect(pyrRT.destroyed).toBe(true);
     expect(ssrPass._state).toBe(SSRState.Disabled);
     expect(getSSRRetainedBytes(ssrPass)).toBe(0);
 
-    // 3. F06: Direct external RGBA16F renderTarget with enableHDR=false preserves HDR reflection (> 1)
+    // 3. Direct external RGBA16F renderTarget with enableHDR=false preserves HDR reflection (> 2.0)
     if (engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
       const hdrTex = new Texture2D(engine, 160, 160, TextureFormat.R16G16B16A16_SFloat, false, false);
       const hdrRT = new RenderTarget(engine, 160, 160, hdrTex, TextureFormat.Depth24, 1);
@@ -1899,8 +1986,8 @@ describe("ScreenSpaceReflection", () => {
       cam.renderTarget = hdrRT;
       cam.enableHDR = false;
       cam.enableScreenSpaceReflection = true;
-      ssr.quality = ScreenSpaceReflectionQuality.Medium;
-      stepFrames(engine, 3);
+      ssr.resolution = ScreenSpaceReflectionResolution.Half;
+      stepFrames(engine, 2);
       expect(ssrPass._caps.ssrColorFormat).toBe(TextureFormat.R16G16B16A16_SFloat);
 
       const pixels = new Float32Array(160 * 160 * 4);
@@ -1923,59 +2010,7 @@ describe("ScreenSpaceReflection", () => {
     ssrTex.destroy(true);
   });
 
-  it("prevents roughness-boundary reflection bleed in High bilateral upsample without double-attenuating uniform fade", async () => {
-    const { engine, scene, gl } = await createTestEngine(160, 160);
-    createdEngines.push(engine);
-
-    const root = scene.createRootEntity("root");
-    const camEnt = root.createChild("cam");
-    const cam = camEnt.addComponent(Camera);
-    cam.entity.transform.setPosition(0, 1.4, 3.0);
-    cam.entity.transform.lookAt(new Vector3(0, 0.2, -1.0));
-    cam.farClipPlane = 50;
-    const { rt, tex } = createReadbackRT(engine, 160, 160);
-    cam.renderTarget = rt;
-
-    const smoothMat = new PBRMaterial(engine);
-    smoothMat.baseColor = new Color(1, 1, 1, 1);
-    smoothMat.metallic = 1.0;
-    smoothMat.roughness = 0.03;
-
-    const roughEdgeMat = new PBRMaterial(engine);
-    roughEdgeMat.baseColor = new Color(1, 1, 1, 1);
-    roughEdgeMat.metallic = 1.0;
-    roughEdgeMat.roughness = 0.499;
-
-    // Coplanar same-normal metal floors meeting at x = 0.03
-    addPlane(engine, root, "leftSmooth", [-2.47, 0, -0.8], 5.0, 10.0, smoothMat);
-    addPlane(engine, root, "rightRoughEdge", [2.53, 0, -0.8], 5.0, 10.0, roughEdgeMat);
-
-    const wallMat = new PBRMaterial(engine);
-    wallMat.roughness = 1.0;
-    wallMat.emissiveColor = new Color(4.0, 0, 0, 1);
-    addBox(engine, root, "redWall", [0, 1.6, -1.8], [8.0, 2.0, 0.4], wallMat);
-
-    const ssr = scene.screenSpaceReflection;
-    cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    ssr.maxRoughness = 0.5;
-    stepFrames(engine, 4);
-
-    // Left smooth side reflects brightly while right near-threshold (0.499) surface stays clean right from pixel 82 across the seam
-    expect(sampleRegionRGB(tex, 0.2, 0.65, 0.45, 0.9).maxR).toBeGreaterThan(150);
-    expect(sampleRegionRGB(tex, 0.5125, 0.65, 0.85, 0.9).maxR).toBeLessThanOrEqual(3);
-
-    // Uniform surface inside the roughness fade zone [0.425, 0.5] still retains visible reflection
-    roughEdgeMat.roughness = 0.44;
-    stepFrames(engine, 4);
-    expect(sampleRegionRGB(tex, 0.55, 0.65, 0.85, 0.9).maxR).toBeGreaterThan(30);
-
-    expect(drainGlErrors(gl)).toEqual([]);
-    rt.destroy(true);
-    tex.destroy(true);
-  });
-
-  it("uses SRGB8_ALPHA8 for LDR SSR buffers, preserves dark-tone detail, and converges temporal updates without quantization stall", async () => {
+  it("uses SRGB8_ALPHA8 for LDR trace buffers, preserves dark-tone detail, and switches cleanly to linear RGBA16F in HDR", async () => {
     const { engine, scene, gl } = await createTestEngine(128, 128);
     createdEngines.push(engine);
 
@@ -1988,6 +2023,7 @@ describe("ScreenSpaceReflection", () => {
     const { rt, tex } = createReadbackRT(engine, 128, 128);
     cam.renderTarget = rt;
     cam.enableHDR = false;
+    cam.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
 
     const floorMat = new PBRMaterial(engine);
     floorMat.baseColor = new Color(1, 1, 1, 1);
@@ -2002,59 +2038,31 @@ describe("ScreenSpaceReflection", () => {
     addBox(engine, root, "darkWall", [0, 1.6, -1.8], [6.0, 2.0, 0.4], wallMat);
 
     const ssr = scene.screenSpaceReflection;
-    cam.enableScreenSpaceReflection = true;
-    ssr.quality = ScreenSpaceReflectionQuality.High;
-    stepFrames(engine, 5);
-
     const ssrPass = getSSRPass(cam);
-    expect(ssrPass._resources.traceOutRT!.getColorTexture(0)!.isSRGBColorSpace).toBe(true);
-    expect(ssrPass._resources.traceOutRT!.getColorTexture(1)!.isSRGBColorSpace).toBe(false);
-    expect(ssrPass._resources.ssrPingPongRT[0]!.getColorTexture(0)!.isSRGBColorSpace).toBe(true);
+    cam.enableScreenSpaceReflection = true;
+    ssr.resolution = ScreenSpaceReflectionResolution.Full;
+    engine.update(); // WarmupColor
 
-    // 1. Dark-tone black-crush guard: linear 0.0016 stays visible (>= 4/255) through High trace, temporal, and upsample
+    // 1. Pooled LDR traceOutRT uses single-attachment SRGB8_ALPHA8 and preserves dark-tone detail (>= 4/255)
+    captureTraceOutRT(ssrPass, engine, (traceOutRT) => {
+      expect(traceOutRT.colorTextureCount).toBe(1);
+      expect(traceOutRT.getColorTexture(0)!.format).toBe(TextureFormat.R8G8B8A8_UNorm);
+      expect(traceOutRT.getColorTexture(0)!.isSRGBColorSpace).toBe(true);
+    });
     expect(sampleRegionRGB(tex, 0.3, 0.65, 0.7, 0.92).maxR).toBeGreaterThanOrEqual(4);
 
-    // 2. Temporal quantization-stall guard: 16x16 checkerboard keeps 3x3 stddev > 0 so prevColor runs `mix(curr, prev, 0.85)`
-    const checkerSize = 16;
-    const checkerTex = new Texture2D(engine, checkerSize, checkerSize, TextureFormat.R8G8B8A8_UNorm, false, false);
-    checkerTex.filterMode = TextureFilterMode.Point;
-    const checkerPixels = new Uint8Array(checkerSize * checkerSize * 4);
-    for (let y = 0; y < checkerSize; y++) {
-      for (let x = 0; x < checkerSize; x++) {
-        const idx = (y * checkerSize + x) * 4;
-        checkerPixels[idx] = (x + y) % 2 === 0 ? 255 : 0;
-        checkerPixels[idx + 3] = 255;
-      }
-    }
-    checkerTex.setPixelBuffer(checkerPixels);
-    wallMat.emissiveTexture = checkerTex;
-    wallMat.emissiveColor = new Color(0.008, 0, 0, 1);
-    stepFrames(engine, 12);
-    const darkStartR = sampleRegionRGB(tex, 0.3, 0.68, 0.7, 0.9).maxR;
-    expect(darkStartR).toBeGreaterThan(12);
-
-    // Linear delta +0.010 (* 0.15 = 0.0015 < 0.5/255) stalls on linear RGBA8, but blends gradually and converges on SRGB8_ALPHA8.
-    wallMat.emissiveColor = new Color(0.018, 0, 0, 1);
-    // Frame +1 captures new wall into color pyramid; Frame +2 executes first temporal blend against history.
-    stepFrames(engine, 2);
-    const afterFirstBlendR = sampleRegionRGB(tex, 0.3, 0.68, 0.7, 0.9).maxR;
-    stepFrames(engine, 25);
-    const darkEndR = sampleRegionRGB(tex, 0.3, 0.68, 0.7, 0.9).maxR;
-    expect(afterFirstBlendR).toBeLessThan(darkEndR - 3);
-    expect(darkEndR).toBeGreaterThan(darkStartR + 8);
-
-    // 3. Switching to HDR rebuilds SSR color targets back to linear RGBA16F
+    // 2. Switching to HDR allocates linear RGBA16F pooled traceOutRT
     if (engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
       cam.enableHDR = true;
-      stepFrames(engine, 2);
-      const hdrTraceColor = ssrPass._resources.traceOutRT!.getColorTexture(0)!;
-      expect(hdrTraceColor.format).toBe(TextureFormat.R16G16B16A16_SFloat);
-      expect(hdrTraceColor.isSRGBColorSpace).toBe(false);
-      expect(ssrPass._resources.ssrPingPongRT[0]!.getColorTexture(0)!.isSRGBColorSpace).toBe(false);
+      engine.update(); // WarmupColor
+      captureTraceOutRT(ssrPass, engine, (traceOutRT) => {
+        const hdrTraceColor = traceOutRT.getColorTexture(0)!;
+        expect(hdrTraceColor.format).toBe(TextureFormat.R16G16B16A16_SFloat);
+        expect(hdrTraceColor.isSRGBColorSpace).toBe(false);
+      });
     }
 
     expect(drainGlErrors(gl)).toEqual([]);
-    checkerTex.destroy(true);
     rt.destroy(true);
     tex.destroy(true);
   });

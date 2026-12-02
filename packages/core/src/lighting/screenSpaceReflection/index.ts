@@ -1,2 +1,2 @@
-export { ScreenSpaceReflectionQuality } from "../enums/ScreenSpaceReflectionQuality";
+export { ScreenSpaceReflectionResolution } from "../enums/ScreenSpaceReflectionResolution";
 export { ScreenSpaceReflection } from "./ScreenSpaceReflection";

@@ -78,10 +78,12 @@ export class Camera extends Component {
   postProcessMask: Layer = Layer.Everything;
 
   /**
-   * Depth texture mode.
-   * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
-   * If `DepthTextureMode.DepthNormals` is used, both `camera_DepthTexture` and world-space normal/roughness (`camera_DepthNormalsTexture`) can be accessed in the shader.
+   * Depth texture mode. Supports bitwise OR (`|`) combinations.
+   * - `DepthTextureMode.PrePass`: generates `camera_DepthTexture`.
+   * - `DepthTextureMode.DepthNormals`: generates `camera_DepthTexture` and `camera_DepthNormalsTexture` (`rgb = worldNormal`, `a = 1.0`).
+   * - `DepthTextureMode.DepthNormalsRoughness`: implies `DepthNormals` and writes PBR effective roughness into the alpha channel of `camera_DepthNormalsTexture`.
    *
+   * @remarks Independent from `enableScreenSpaceReflection`. Falls back to depth-only when `RGBA16F` render targets are unsupported.
    * @defaultValue `DepthTextureMode.None`
    */
   depthTextureMode: DepthTextureMode = DepthTextureMode.None;
@@ -326,10 +328,7 @@ export class Camera extends Component {
     }
     this._isViewMatrixDirty.flag = false;
 
-    // Ignore scale
-    const transform = this._entity.transform;
-    Matrix.rotationTranslation(transform.worldRotationQuaternion, transform.worldPosition, viewMatrix);
-    viewMatrix.invert();
+    Matrix.invert(this._getInverseViewMatrix(), viewMatrix);
     return viewMatrix;
   }
 
@@ -404,6 +403,8 @@ export class Camera extends Component {
 
   /**
    * Whether to enable screen-space reflections.
+   *
+   * @remarks Independent from `depthTextureMode`; requires `DepthTextureMode.DepthNormalsRoughness` (and `RGBA16F` render target support) to trace reflections, otherwise SSR skips cleanly without modifying `depthTextureMode`.
    * @defaultValue `false`
    */
   get enableScreenSpaceReflection(): boolean {
@@ -855,7 +856,7 @@ export class Camera extends Component {
       if (this._isCustomViewMatrix) {
         Matrix.invert(this.viewMatrix, this._inverseViewMatrix);
       } else {
-        // Ignore scale, consistent with viewMatrix getter
+        // Ignore scale
         const transform = this._entity.transform;
         Matrix.rotationTranslation(transform.worldRotationQuaternion, transform.worldPosition, this._inverseViewMatrix);
       }

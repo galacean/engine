@@ -6,57 +6,50 @@ import type { SSRFrameConfig } from "./SSRConfig";
 const MAX_HISTORY_FRAME_GAP = 30;
 
 /**
- * Tracks cross-frame SSR temporal / Hi-Z / color-pyramid history validity,
- * discontinuity invalidation metadata, ping-pong indices, and reprojection matrices.
+ * Tracks cross-frame SSR linear-depth and color-pyramid history validity,
+ * discontinuity invalidation metadata, ping-pong slot index, and reprojection matrices.
  * @internal
  */
 export class SSRHistoryState {
-  hasTemporalHistory: boolean = false;
-  hasHiZHistory: boolean = false;
-  hasColorHistory: boolean = false;
-
-  /** Active write slot index (`0 | 1`) for temporal reflection ping-pong buffers. */
-  temporalPingPongIndex: 0 | 1 = 0;
-  /** Active write slot index (`0 | 1`) for cross-frame Hi-Z depth ping-pong buffers. */
-  hiZPingPongIndex: 0 | 1 = 0;
-
   readonly prevVPMat = new Matrix();
-  readonly prevInvProjMat = new Matrix();
-  readonly prevInvViewMat = new Matrix();
   /** Previous-frame view matrix Z row `(m2, m6, m10, m14)` used for fast view-space depth reprojection. */
   readonly prevViewZRow = new Vector4();
+
+  /** Active write slot index (`0 | 1`) for cross-frame linear-depth ping-pong buffers. */
+  linearDepthPingPongIndex: 0 | 1 = 0;
 
   private _lastFrameCount: number = -1;
   private _lastIsOrthographic: boolean = false;
   private _lastFarClip: number = 0;
   private _lastIsHDR: boolean = false;
-  private _lastIntensity: number = -1;
-  private _lastMaxRoughness: number = -1;
+  private _lastViewportWidth: number = 0;
+  private _lastViewportHeight: number = 0;
+
+  /** Whether valid previous-frame color and linear-depth history is available for tracing. */
+  get hasHistory(): boolean {
+    return this._lastFrameCount !== -1;
+  }
 
   /**
-   * Validate cross-frame history continuity and invalidate either all history or temporal reflection history only.
-   * Size, quality-tier, and format invalidations are handled by `SSRResourceManager.ensurePersistentResources`.
+   * Validate cross-frame history continuity and invalidate cached history on discontinuities.
    */
   validate(camera: Camera, frame: SSRFrameConfig, frameCount: number): void {
     if (this._lastFrameCount === -1) {
       return;
     }
 
+    const { width, height } = camera.pixelViewport;
     const isDiscontinuous =
       frameCount < this._lastFrameCount ||
       frameCount - this._lastFrameCount > MAX_HISTORY_FRAME_GAP ||
       this._lastIsOrthographic !== camera.isOrthographic ||
       this._lastFarClip !== camera.farClipPlane ||
-      this._lastIsHDR !== frame.isHDR;
+      this._lastIsHDR !== frame.isHDR ||
+      this._lastViewportWidth !== width ||
+      this._lastViewportHeight !== height;
 
     if (isDiscontinuous) {
       this.invalidateAll();
-      return;
-    }
-
-    const { settings } = frame;
-    if (this._lastIntensity !== settings.intensity || this._lastMaxRoughness !== settings.maxRoughness) {
-      this.hasTemporalHistory = false;
     }
   }
 
@@ -64,32 +57,22 @@ export class SSRHistoryState {
    * Commit current-frame matrices and configuration metadata after color pyramid capture.
    */
   commitFrame(camera: Camera, frame: SSRFrameConfig, frameCount: number): void {
-    const { settings } = frame;
+    const { width, height } = camera.pixelViewport;
     this.prevVPMat.copyFrom(frame.currentVPMat);
-    if (frame.preset.useHighVirtual) {
-      // Only High/VeryHigh virtual-image temporal reprojection reads previous inverse view/projection matrices.
-      this.prevInvProjMat.copyFrom(frame.invProjMat);
-      this.prevInvViewMat.copyFrom(frame.invViewMat);
-    }
     this.prevViewZRow.copyFrom(frame.currentViewZRow);
-    this.hasColorHistory = true;
     this._lastFrameCount = frameCount;
     this._lastIsOrthographic = camera.isOrthographic;
     this._lastFarClip = camera.farClipPlane;
     this._lastIsHDR = frame.isHDR;
-    this._lastIntensity = settings.intensity;
-    this._lastMaxRoughness = settings.maxRoughness;
+    this._lastViewportWidth = width;
+    this._lastViewportHeight = height;
   }
 
   /**
-   * Discard frame history and restart both ping-pong sequences at slot zero.
+   * Discard frame history and restart the linear-depth ping-pong sequence at slot zero.
    */
   invalidateAll(): void {
-    this.hasColorHistory = false;
-    this.hasTemporalHistory = false;
-    this.hasHiZHistory = false;
-    this.temporalPingPongIndex = 0;
-    this.hiZPingPongIndex = 0;
+    this.linearDepthPingPongIndex = 0;
     this._lastFrameCount = -1;
   }
 }

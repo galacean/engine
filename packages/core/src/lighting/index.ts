@@ -5,4 +5,4 @@ export { Light } from "./Light";
 export { PointLight } from "./PointLight";
 export { SpotLight } from "./SpotLight";
 export { AmbientOcclusion, AmbientOcclusionQuality } from "./ambientOcclusion";
-export { ScreenSpaceReflection, ScreenSpaceReflectionQuality } from "./screenSpaceReflection";
+export { ScreenSpaceReflection, ScreenSpaceReflectionResolution } from "./screenSpaceReflection";
