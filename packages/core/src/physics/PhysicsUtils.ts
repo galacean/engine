@@ -10,6 +10,18 @@ export class PhysicsUtils {
   private static readonly _trsMatrix = new Matrix();
   private static readonly _frameRotation = new Quaternion();
 
+  static differsExact(a: Vector3, b: Vector3): boolean {
+    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
+  }
+
+  static isFiniteVectorF32(value: Vector3): boolean {
+    return (
+      Number.isFinite(Math.fround(value.x)) &&
+      Number.isFinite(Math.fround(value.y)) &&
+      Number.isFinite(Math.fround(value.z))
+    );
+  }
+
   /** Compare positions submitted directly as native Float32 vectors. */
   static differsF32(a: Vector3, b: Vector3): boolean {
     return (
@@ -36,6 +48,14 @@ export class PhysicsUtils {
   static isValidPositiveFloat32(value: number): boolean {
     const f = Math.fround(value);
     return f >= 1.17549435e-38 && Number.isFinite(f);
+  }
+
+  static isValidBoxExtents(halfExtents: Vector3): boolean {
+    return (
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.x) &&
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
+    );
   }
 
   /** Validate that a scalar parameter is finite and clamp negative values to 0. */

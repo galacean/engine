@@ -352,7 +352,6 @@ export class Collider extends Component {
    * @internal
    * Queue a full sync for collider edits, or just the pose for an attached shape on a rigid transform change.
    */
-  @ignoreClone
   _markDirty(transformFlags?: TransformModifyFlags): void {
     if (transformFlags === undefined || transformFlags & TransformModifyFlags.WorldScale) {
       this._poseOnlyDirty = false;
@@ -434,8 +433,7 @@ export class Collider extends Component {
   }
 
   protected _scaleChanged(scale: Vector3): boolean {
-    const nativeScale = this._nativeScale;
-    return scale.x !== nativeScale.x || scale.y !== nativeScale.y || scale.z !== nativeScale.z;
+    return PhysicsUtils.differsExact(scale, this._nativeScale);
   }
 
   /**

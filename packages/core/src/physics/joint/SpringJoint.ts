@@ -23,11 +23,7 @@ export class SpringJoint extends Joint {
   set minDistance(value: number) {
     if (this._minDistance !== value) {
       this._minDistance = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setMinDistance(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setMinDistance, value);
     }
   }
 
@@ -41,11 +37,7 @@ export class SpringJoint extends Joint {
   set maxDistance(value: number) {
     if (this._maxDistance !== value) {
       this._maxDistance = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setMaxDistance(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setMaxDistance, value);
     }
   }
 
@@ -59,11 +51,7 @@ export class SpringJoint extends Joint {
   set tolerance(value: number) {
     if (this._tolerance !== value) {
       this._tolerance = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setTolerance(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setTolerance, value);
     }
   }
 
@@ -77,11 +65,7 @@ export class SpringJoint extends Joint {
   set stiffness(value: number) {
     if (this._stiffness !== value) {
       this._stiffness = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setStiffness(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setStiffness, value);
     }
   }
 
@@ -95,11 +79,7 @@ export class SpringJoint extends Joint {
   set damping(value: number) {
     if (this._damping !== value) {
       this._damping = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setDamping(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setDamping, value);
     }
   }
 

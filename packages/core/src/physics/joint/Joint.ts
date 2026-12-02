@@ -21,6 +21,12 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static _tempQuat = new Quaternion();
   private static _tempConnectedRotation = new Quaternion();
 
+  private static _validateMassScale(value: number, name: string): void {
+    if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
+      throw new Error(`Joint ${name} must be positive with a finite Float32 inverse.`);
+    }
+  }
+
   @ignoreClone
   protected _nativeJoint: IJoint | null;
 
@@ -119,16 +125,10 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set connectedMassScale(value: number) {
-    if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
-      throw new Error("Joint connectedMassScale must be positive with a finite Float32 inverse.");
-    }
+    Joint._validateMassScale(value, "connectedMassScale");
     if (value !== this._connectedBodyInfo.massScale) {
       this._connectedBodyInfo.massScale = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setConnectedMassScale(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setConnectedMassScale, value);
     }
   }
 
@@ -142,16 +142,10 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set massScale(value: number) {
-    if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
-      throw new Error("Joint massScale must be positive with a finite Float32 inverse.");
-    }
+    Joint._validateMassScale(value, "massScale");
     if (value !== this._bodyInfo.massScale) {
       this._bodyInfo.massScale = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setMassScale(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setMassScale, value);
     }
   }
 
@@ -165,11 +159,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   set connectedInertiaScale(value: number) {
     if (value !== this._connectedBodyInfo.inertiaScale) {
       this._connectedBodyInfo.inertiaScale = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setConnectedInertiaScale(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setConnectedInertiaScale, value);
     }
   }
 
@@ -183,11 +173,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   set inertiaScale(value: number) {
     if (value !== this._bodyInfo.inertiaScale) {
       this._bodyInfo.inertiaScale = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setInertiaScale(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setInertiaScale, value);
     }
   }
 
@@ -201,11 +187,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   set breakForce(value: number) {
     if (value !== this._force) {
       this._force = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setBreakForce(value, this._torque);
-        this._wakeBodies();
-      }
+      this._syncBreakForce();
     }
   }
 
@@ -219,18 +201,13 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   set breakTorque(value: number) {
     if (value !== this._torque) {
       this._torque = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setBreakForce(this._force, value);
-        this._wakeBodies();
-      }
+      this._syncBreakForce();
     }
   }
 
   constructor(entity: Entity) {
     super(entity);
-    this._onAnchorChanged = this._onAnchorChanged.bind(this);
-    this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged;
+    this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged.bind(this);
     this._handleConnectedAnchorChanged = this._handleConnectedAnchorChanged.bind(this);
     this._connectedBodyInfo.anchor._onValueChanged = this._handleConnectedAnchorChanged;
 
@@ -361,11 +338,27 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (this._force !== Infinity || this._torque !== Infinity) nativeJoint.setBreakForce(this._force, this._torque);
   }
 
+  /** Apply an authored parameter to a live constraint, then wake its bodies. */
+  protected _setNativeParameter<T>(setter: ((value: T) => void) | undefined, value: T): void {
+    if (setter) {
+      setter.call(this._nativeJoint, value);
+      this._wakeBodies();
+    }
+  }
+
   protected _wakeBodies(onlyIfSleeping = false): void {
     const selfBody = this.entity.getComponent(Rigidbody);
     selfBody && (!onlyIfSleeping || selfBody.isSleeping()) && selfBody._wakeNative();
     const body = this._connectedBody;
     body && body.scene === this.scene && (!onlyIfSleeping || body.isSleeping()) && body._wakeNative();
+  }
+
+  private _syncBreakForce(): void {
+    const joint = this._nativeJoint;
+    if (joint) {
+      joint.setBreakForce(this._force, this._torque);
+      this._wakeBodies();
+    }
   }
 
   private _syncConnectedFrame(nativeJoint: IJoint, updateRotation = true): void {
@@ -397,7 +390,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     this._syncAnchor(nativeJoint, this._connectedBodyInfo, true, updateRotation ? rotation : undefined);
   }
 
-  @ignoreClone
   private _onAnchorChanged(): void {
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._bodyInfo)) {
@@ -406,19 +398,16 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
   }
 
-  @ignoreClone
   private _handleConnectedAnchorChanged(): void {
     this._automaticConnectedAnchor = false;
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._connectedBodyInfo)) this._wakeBodies();
   }
 
-  @ignoreClone
   private _onSelfTransformChanged(type: TransformModifyFlags): void {
     type & TransformModifyFlags.WorldScale && this._syncAnchorScale(this._bodyInfo);
   }
 
-  @ignoreClone
   private _onConnectedTransformChanged(type: TransformModifyFlags): void {
     type & TransformModifyFlags.WorldScale && this._syncAnchorScale(this._connectedBodyInfo);
   }

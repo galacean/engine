@@ -11,7 +11,6 @@ import { Engine } from "../Engine";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
-import { Utils } from "../Utils";
 import type { DisorderedArray } from "../utils/DisorderedArray";
 import { Collider } from "./Collider";
 import { Collision } from "./Collision";
@@ -156,21 +155,18 @@ export class PhysicsScene {
   }
 
   private static _addDirty<T extends { _dirtyIndex: number }>(list: T[], item: T): void {
-    if (item._dirtyIndex === -1) {
-      item._dirtyIndex = list.length;
-      list.push(item);
-    }
+    if (item._dirtyIndex === -1) item._dirtyIndex = list.push(item) - 1;
   }
 
-  private static _removeDirty<T extends { _dirtyIndex: number }>(list: T[], item: T): void {
-    const index = item._dirtyIndex;
+  private static _removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
+    const index = item[key];
     if (index !== -1) {
       const last = list.pop()!;
       if (last !== item) {
         list[index] = last;
-        last._dirtyIndex = index;
+        last[key] = index;
       }
-      item._dirtyIndex = -1;
+      item[key] = -1;
     }
   }
 
@@ -188,14 +184,6 @@ export class PhysicsScene {
       result.length = 0;
     }
     return result;
-  }
-
-  private static _isValidBoxExtents(halfExtents: Vector3): boolean {
-    return (
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.x) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
-    );
   }
 
   private static _capsuleHalfHeight(radius: number, height: number): number {
@@ -294,8 +282,7 @@ export class PhysicsScene {
   private _bodyOrderDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
-  private _massDirtyBodies: Rigidbody[] = [];
-  private _pendingSleeps?: Rigidbody[];
+  private _pendingBodyUpdates: Rigidbody[] = [];
   private _collision: Collision;
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
@@ -331,8 +318,7 @@ export class PhysicsScene {
     this._scene = scene;
 
     if (scene.engine._physicsInitialized) {
-      this._setGravity = this._setGravity.bind(this);
-      this._gravity._onValueChanged = this._setGravity;
+      this._gravity._onValueChanged = () => this._nativePhysicsScene.setGravity(this._gravity);
       this._nativePhysicsScene = Engine._nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
@@ -609,7 +595,7 @@ export class PhysicsScene {
     parsed.orientation = PhysicsScene._identityQuaternion;
 
     const normalizedDirection =
-      distance > 0 && PhysicsScene._isValidBoxExtents(halfExtents) ? this._syncCastDirection(direction) : null;
+      distance > 0 && PhysicsUtils.isValidBoxExtents(halfExtents) ? this._syncCastDirection(direction) : null;
     const hits = normalizedDirection
       ? this._nativePhysicsScene.boxCast(center, orientation, halfExtents, normalizedDirection, distance, mask)
       : undefined;
@@ -791,7 +777,7 @@ export class PhysicsScene {
     colliders?: Collider[]
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
-    if (PhysicsScene._isValidBoxExtents(halfExtents)) {
+    if (PhysicsUtils.isValidBoxExtents(halfExtents)) {
       this._syncColliders();
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
     }
@@ -869,18 +855,11 @@ export class PhysicsScene {
       componentsManager.callScriptOnPhysicsUpdate();
       if (!scene.isActive) return;
       this._syncColliders();
-      const massDirtyBodies = this._massDirtyBodies;
-      while (massDirtyBodies.length) {
-        const body = massDirtyBodies.pop()!;
-        body._massDirtyIndex = -1;
-        body._updateMass();
-      }
-      const pendingSleeps = this._pendingSleeps;
-      if (pendingSleeps?.length) {
-        for (let j = 0, n = pendingSleeps.length; j < n; j++) {
-          pendingSleeps[j]._applyScheduledSleep();
-        }
-        pendingSleeps.length = 0;
+      const pendingBodies = this._pendingBodyUpdates;
+      while (pendingBodies.length) {
+        const body = pendingBodies.pop()!;
+        body._pendingUpdateIndex = -1;
+        body._prepareSimulation();
       }
       nativePhysicsScene.update(fixedTimeStep);
       this._bodyOrderDirty && this._sortBodies();
@@ -903,7 +882,9 @@ export class PhysicsScene {
           const dirty = body._dirtyIndex !== -1;
           const sleeping = values[bodyOffset + 7] !== 0;
           if (!dirty && body._poseSynced && (sleeping || body.isKinematic)) continue;
-          body._writeBack(position, rotation, values, bodyOffset, dirty, sleeping);
+          position.copyFromArray(values, bodyOffset);
+          rotation.copyFromArray(values, bodyOffset + 3);
+          body._writeBack(position, rotation, dirty, sleeping);
           // Transform listeners during writeback can grow WASM memory and detach the cached HEAPF32 view.
           if (values.length === 0) values = poses.values;
         }
@@ -936,7 +917,7 @@ export class PhysicsScene {
    * @internal
    */
   _removeCollider(collider: Collider): void {
-    PhysicsScene._removeDirty(this._dirtyColliders, collider);
+    PhysicsScene._removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
     collider._detach(this);
     this._nativePhysicsScene?.removeCollider(collider._id);
   }
@@ -953,10 +934,7 @@ export class PhysicsScene {
    */
   _addRigidbody(body: Rigidbody, actor: IDynamicActor): void {
     this._nativePhysicsScene.addActor(actor);
-    const bodies = this._bodies;
-    body._index = bodies.length;
-    this._nativePhysicsScene._setBodyPoseActor(body._index, actor);
-    bodies.push(body);
+    this._setBodySlot(this._bodies.length, body, actor);
     if (body.entity._children.length > 0) {
       this._bodyOrderDirty = true;
     }
@@ -967,23 +945,12 @@ export class PhysicsScene {
    * @internal
    */
   _removeRigidbody(body: Rigidbody): void {
-    PhysicsScene._removeDirty(this._dirtyBodies, body);
-    const massIndex = body._massDirtyIndex;
-    if (massIndex !== -1) {
-      const massDirtyBodies = this._massDirtyBodies;
-      const last = massDirtyBodies.pop()!;
-      if (last !== body) {
-        massDirtyBodies[massIndex] = last;
-        last._massDirtyIndex = massIndex;
-      }
-      body._massDirtyIndex = -1;
-    }
+    PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    PhysicsScene._removeIndexed(this._pendingBodyUpdates, body, "_pendingUpdateIndex");
     const bodies = this._bodies;
     const last = bodies.pop()!;
     if (last !== body) {
-      bodies[body._index] = last;
-      last._index = body._index;
-      this._nativePhysicsScene._setBodyPoseActor(last._index, last._getNativeActor());
+      this._setBodySlot(body._index, last);
       this._checkBodyOrder(last);
     }
     this._nativePhysicsScene._setBodyPoseActor(bodies.length, null);
@@ -1017,19 +984,8 @@ export class PhysicsScene {
   /**
    * @internal
    */
-  _queueMassUpdate(body: Rigidbody): void {
-    const massDirtyBodies = this._massDirtyBodies;
-    body._massDirtyIndex = massDirtyBodies.length;
-    massDirtyBodies.push(body);
-  }
-
-  /** @internal Schedules or cancels sleep after registration and Collider synchronization. */
-  _scheduleSleep(body: Rigidbody, scheduled: boolean): void {
-    if (scheduled) {
-      (this._pendingSleeps ||= []).push(body);
-    } else if (this._pendingSleeps) {
-      Utils.removeFromArray(this._pendingSleeps, body);
-    }
+  _queueBodyUpdate(body: Rigidbody): void {
+    body._pendingUpdateIndex = this._pendingBodyUpdates.push(body) - 1;
   }
 
   /** @internal */
@@ -1055,10 +1011,15 @@ export class PhysicsScene {
   _destroy(): void {
     this._gravity._onValueChanged = null;
     PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
-    this._pendingSleeps = undefined;
     this._raycastSnapshots = undefined;
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
+  }
+
+  private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {
+    this._bodies[index] = body;
+    body._index = index;
+    this._nativePhysicsScene._setBodyPoseActor(index, actor);
   }
 
   private _sortBodies(): void {
@@ -1074,12 +1035,8 @@ export class PhysicsScene {
           const index = ancestor._index;
           if (index === -1) continue;
           if (index < i) break;
-          bodies[i] = ancestor;
-          bodies[index] = body;
-          body._index = index;
-          ancestor._index = i;
-          this._nativePhysicsScene._setBodyPoseActor(index, body._getNativeActor());
-          this._nativePhysicsScene._setBodyPoseActor(i, ancestor._getNativeActor());
+          this._setBodySlot(index, body);
+          this._setBodySlot(i, ancestor);
           body = ancestor;
         }
       }
@@ -1160,9 +1117,5 @@ export class PhysicsScene {
     if (!Vector3.normalize(direction, out)) return null;
     this._syncColliders();
     return out;
-  }
-
-  private _setGravity(): void {
-    this._nativePhysicsScene.setGravity(this._gravity);
   }
 }
