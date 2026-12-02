@@ -290,12 +290,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     super._onDestroy();
     this._onDisableInScene();
     this.entity._updateFlagManager.removeListener(this._onSelfTransformChanged);
-    const connectedBody = this._connectedBody;
-    if (connectedBody) {
-      connectedBody.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
-      connectedBody._detachJoint(this);
-      this._connectedBody = null;
-    }
+    this._trackConnectedBody(null);
   }
 
   protected abstract _createJoint(
