@@ -106,7 +106,7 @@ export class Blitter {
     const program = pass._getShaderProgram(engine, compileMacros);
 
     if (isSameTexture) {
-      source._platformTexture.setMipLevelRange(mipLevel, mipLevel);
+      source._platformTexture.setMipLevelRange(mipLevel);
     }
 
     const rendererShaderData = Blitter._rendererShaderData;
@@ -140,7 +140,7 @@ export class Blitter {
     rhi.drawPrimitive(blitMesh._primitive, blitMesh.subMesh, program);
 
     if (isSameTexture) {
-      source._platformTexture.setMipLevelRange(0, 1000);
+      source._platformTexture.resetMipLevelRange();
     }
     context.flipProjection = previousFlipProjection;
     rendererShaderData.setTexture(Blitter._blitTextureProperty, null);
