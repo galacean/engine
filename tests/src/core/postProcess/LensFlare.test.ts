@@ -23,6 +23,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const width = 192;
 const height = 128;
+const ghostScales = [1, 1.55, 2.1];
+const haloRadius = 0.34;
 
 describe("LensFlareEffect", () => {
   let engine: WebGLEngine;
@@ -33,12 +35,12 @@ describe("LensFlareEffect", () => {
   let gl: WebGL2RenderingContext;
   const pixel = new Uint8Array(4);
 
-  function createPatch(u: number, v: number, color: Color, depth = 5, extent = 8) {
+  function createPatch(u: number, v: number, color: Color, depth = 5, extentX = 8, extentY = extentX) {
     const entity = scene.createRootEntity("Color patch");
     const center = camera.viewportToWorldPoint(new Vector3(u, v, depth), new Vector3());
     entity.transform.position.copyFrom(center);
     const bottomRight = camera.viewportToWorldPoint(
-      new Vector3(u + extent / width, v + extent / height, depth),
+      new Vector3(u + extentX / width, v + extentY / height, depth),
       new Vector3()
     );
     const renderer = entity.addComponent(MeshRenderer);
@@ -75,9 +77,8 @@ describe("LensFlareEffect", () => {
     postProcess = scene.createRootEntity("Post-process").addComponent(PostProcess);
     flare = postProcess.addEffect(LensFlareEffect);
     flare.chromaticAberration.value = 0;
-    flare.haloIntensity.value = 0;
-    flare.starburstIntensity.value = 0;
-    flare.streakIntensity.value = 0;
+    flare.haloWeight.value = 0;
+    flare.streakWeight.value = 0;
   });
 
   afterEach(() => {
@@ -86,8 +87,8 @@ describe("LensFlareEffect", () => {
   });
 
   it("creates ghosts from multiple composited highlights without reading depth", () => {
-    createPatch(0.25, 0.25, new Color(4, 0, 0, 1));
-    createPatch(0.75, 0.35, new Color(0, 0, 4, 1));
+    createPatch(0.25, 0.25, new Color(12, 0, 0, 1), 5, 12);
+    createPatch(0.75, 0.35, new Color(0, 0, 12, 1), 5, 12);
     const copies = vi.spyOn(gl, "blitFramebuffer");
     const feedback = vi.spyOn(gl, "beginTransformFeedback");
 
@@ -142,7 +143,7 @@ describe("LensFlareEffect", () => {
     const halfHeight = Math.ceil(sourceHeight / 2);
     useTarget(sourceWidth, sourceHeight);
     flare.intensity.value = 1;
-    flare.streakIntensity.value = 1;
+    flare.streakWeight.value = 1;
 
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
@@ -202,7 +203,7 @@ describe("LensFlareEffect", () => {
   it("reuses flare targets across cameras while keeping the Uber macro enabled", () => {
     postProcess.addEffect(TonemappingEffect);
     flare.intensity.value = 1;
-    flare.streakIntensity.value = 1;
+    flare.streakWeight.value = 1;
 
     const blit = vi.spyOn(Blitter, "blitTexture");
     const free = vi.spyOn(engine._renderTargetPool, "freeRenderTarget");
@@ -241,7 +242,7 @@ describe("LensFlareEffect", () => {
     expect(flareMaterial!.shaderData.getTexture(LensFlareEffect._streakTextureProp)).toBeNull();
 
     secondCamera.enabled = false;
-    flare.streakIntensity.value = 0;
+    flare.streakWeight.value = 0;
     free.mockClear();
     engine.update();
     expect(releasedFlareTargets()).toHaveLength(3);
@@ -258,7 +259,7 @@ describe("LensFlareEffect", () => {
   it("allows pool GC when the only lens flare is skipped and renders again after enabling it", () => {
     createPatch(0.25, 0.25, new Color(4, 0, 0, 1));
     flare.intensity.value = 1;
-    flare.streakIntensity.value = 1;
+    flare.streakWeight.value = 1;
 
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
@@ -295,7 +296,7 @@ describe("LensFlareEffect", () => {
 
   it("returns the remaining flare targets when the Uber pass is destroyed after an interrupted render", () => {
     flare.intensity.value = 1;
-    flare.streakIntensity.value = 1;
+    flare.streakWeight.value = 1;
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
     const blitTexture = Blitter.blitTexture;
@@ -337,11 +338,34 @@ describe("LensFlareEffect", () => {
     }
   );
 
+  it.each(["streakWeight", "streakLength"] as const)("skips streak blits and targets when %s is zero", (parameter) => {
+    flare.intensity.value = 1;
+    flare.streakWeight.value = 1;
+    flare[parameter].value = 0;
+    const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
+    const blit = vi.spyOn(Blitter, "blitTexture");
+
+    engine.update();
+    const flareTargets = allocate.mock.results
+      .map(({ value }) => value as RenderTarget)
+      .filter((target) => target.width <= width / 2 && target.height <= height / 2);
+    expect(flareTargets).toHaveLength(3);
+    expect(
+      blit.mock.calls.some(
+        ([, , , , , material, passIndex]) =>
+          material?.shader.subShaders[0].passes[passIndex ?? 0].name === "Streak Blur"
+      )
+    ).toBe(false);
+    flare.ghostWeight.value = 0;
+    expect(flare.isValid()).toBe(false);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("keeps the normalized streak width at different render resolutions", () => {
     createPatch(0.25, 0.25, new Color(4, 0, 0, 1), 5, 6);
     flare.intensity.value = 1;
-    flare.ghostIntensity.value = 0;
-    flare.streakIntensity.value = 1;
+    flare.ghostWeight.value = 0;
+    flare.streakWeight.value = 1;
     const radius = 0.16;
     flare.streakLength.value = radius;
     for (const scale of [1, 3]) {
@@ -364,8 +388,8 @@ describe("LensFlareEffect", () => {
     useTarget(width * scale, height * scale);
     createPatch(center, 0.5, new Color(4, 0, 0, 1), 5, downScale / scale);
     flare.intensity.value = 4;
-    flare.ghostIntensity.value = 0;
-    flare.streakIntensity.value = 1;
+    flare.ghostWeight.value = 0;
+    flare.streakWeight.value = 1;
     flare.streakLength.value = 0.17;
     engine.update();
 
@@ -392,8 +416,8 @@ describe("LensFlareEffect", () => {
       createPatch(u, 0.5, new Color(4, 0, 0, 1), 5, downScale / scale);
     }
     flare.intensity.value = 4;
-    flare.ghostIntensity.value = 0;
-    flare.streakIntensity.value = 1;
+    flare.ghostWeight.value = 0;
+    flare.streakWeight.value = 1;
     flare.streakLength.value = 0.17;
     engine.update();
 
@@ -409,7 +433,7 @@ describe("LensFlareEffect", () => {
   });
 
   it("keeps screen-space ghosts independent of Bloom threshold, resolution, and filtering", () => {
-    createPatch(0.25, 0.25, new Color(3, 0.6, 0.2, 1));
+    createPatch(0.25, 0.25, new Color(8, 0.6, 0.2, 1), 5, 12);
     flare.intensity.value = 0.3;
     engine.update();
     const baseline = sample(0.75, 0.75);
@@ -444,33 +468,53 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it("projects three successively fainter ghosts without tinting a neutral highlight", () => {
+    const u = 0.2;
+    const v = 0.21;
+    createPatch(u, v, new Color(8, 8, 8, 1), 5, 12);
+    flare.intensity.value = 0.8;
+    flare.resolution.value = LensFlareResolution.Half;
+    engine.update();
+
+    const peaks = ghostScales.map((scale) => {
+      const [red, green, blue] = sample(0.5 + (0.5 - u) / scale, 0.5 + (0.5 - v) / scale);
+      expect(red).toBe(green);
+      expect(Math.abs(red - blue)).toBeLessThanOrEqual(2);
+      return red;
+    });
+    expect(peaks[0]).toBeGreaterThan(peaks[1]);
+    expect(peaks[1]).toBeGreaterThan(peaks[2]);
+    expect(peaks[2]).toBeGreaterThan(0);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("feathers ghost samples across the projected viewport edge", () => {
-    createPatch(0.03, 0.5, new Color(4, 0, 0, 1), 5, 32);
+    createPatch(0.03, 0.5, new Color(4, 0, 0, 1), 5, 24);
     flare.intensity.value = 1;
     engine.update();
-    // The second ghost maps the left edge of the color buffer to u = 0.75.
-    const inner = sample(0.71, 0.5)[0];
-    const feather = sample(0.7375, 0.5)[0];
+    const secondGhostU = (u: number) => 0.5 + (0.5 - u) / ghostScales[1];
+    const inner = sample(secondGhostU(0.06), 0.5)[0];
+    const feather = sample(secondGhostU(0.015), 0.5)[0];
     expect(inner).toBeGreaterThan(feather);
     expect(feather).toBeGreaterThan(0);
-    expect(sample(0.79, 0.5)[0]).toBe(0);
+    expect(sample(secondGhostU(-0.055), 0.5)[0]).toBe(0);
   });
 
   it("separates red and blue edges of a neutral ghost", () => {
     createPatch(0.25, 0.25, new Color(4, 4, 4, 1));
-    flare.intensity.value = 0.55;
+    flare.intensity.value = 1.5;
     engine.update();
     const left = 0.75 - 5 / width;
     const right = 0.75 + 5 / width;
-    const neutral = sample(left, 0.75);
-    expect(Math.abs(neutral[0] - neutral[2])).toBeLessThanOrEqual(2);
+    const leftWithoutDispersion = sample(left, 0.75);
+    const rightWithoutDispersion = sample(right, 0.75);
 
     flare.chromaticAberration.value = 0.05;
     engine.update();
     const redEdge = sample(left, 0.75);
     const blueEdge = sample(right, 0.75);
-    expect(redEdge[0]).toBeGreaterThan(redEdge[2] + 8);
-    expect(blueEdge[2]).toBeGreaterThan(blueEdge[0] + 8);
+    expect(redEdge[0] - redEdge[2]).toBeGreaterThan(leftWithoutDispersion[0] - leftWithoutDispersion[2] + 8);
+    expect(blueEdge[2] - blueEdge[0]).toBeGreaterThan(rightWithoutDispersion[2] - rightWithoutDispersion[0] + 8);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
@@ -478,13 +522,12 @@ describe("LensFlareEffect", () => {
     camera.aspectRatio = 1;
     createPatch(0.5, 0.5, new Color(4, 0, 0, 1), 5, 12);
     flare.intensity.value = 1;
-    flare.ghostIntensity.value = 0;
-    flare.haloIntensity.value = 1;
-    const radius = flare.haloRadius.value;
+    flare.ghostWeight.value = 0;
+    flare.haloWeight.value = 1;
     engine.update();
-    expect(sample(0.5 + (radius * height) / width, 0.5)[0]).toBeGreaterThan(20);
-    expect(sample(0.5, 0.5 + radius)[0]).toBeGreaterThan(20);
-    expect(sample(0.5, 0.5 + radius * 0.5)[0]).toBe(0);
+    expect(sample(0.5 + (haloRadius * height) / width, 0.5)[0]).toBeGreaterThan(20);
+    expect(sample(0.5, 0.5 + haloRadius)[0]).toBeGreaterThan(20);
+    expect(sample(0.5, 0.5 + haloRadius * 0.5)[0]).toBe(0);
   });
 
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
@@ -493,21 +536,20 @@ describe("LensFlareEffect", () => {
       createPatch(0.5, 0.5, new Color(4, 4, 4, 1), 5, 4);
       flare.intensity.value = 1;
       flare.resolution.value = resolution;
-      flare.ghostIntensity.value = 0;
-      flare.haloIntensity.value = 1;
+      flare.ghostWeight.value = 0;
+      flare.haloWeight.value = 1;
       flare.chromaticAberration.value = 0.05;
       engine.update();
 
-      const radius = flare.haloRadius.value;
       const dispersion = flare.chromaticAberration.value;
-      const innerRadius = radius - dispersion;
-      const outerRadius = radius + dispersion;
+      const innerRadius = haloRadius - dispersion;
+      const outerRadius = haloRadius + dispersion;
       for (const [x, y] of [
         [1 / camera.aspectRatio, 0],
         [0, 1]
       ]) {
         const inner = sample(0.5 + innerRadius * x, 0.5 + innerRadius * y);
-        const middle = sample(0.5 + radius * x, 0.5 + radius * y);
+        const middle = sample(0.5 + haloRadius * x, 0.5 + haloRadius * y);
         const outer = sample(0.5 + outerRadius * x, 0.5 + outerRadius * y);
         expect(inner[0]).toBeGreaterThan(inner[2]);
         expect(middle[1]).toBeGreaterThan(Math.max(middle[0], middle[2]));
@@ -517,41 +559,46 @@ describe("LensFlareEffect", () => {
     }
   );
 
-  it("modulates flare brightness along the starburst rays", () => {
-    scene.background.solidColor.set(0.65, 0, 0, 1);
-    flare.threshold.value = 0;
-    flare.intensity.value = 0.45;
-    const radius = 0.28;
-    const rayU = 0.5 + radius / camera.aspectRatio;
-    const betweenU = 0.5 + (radius * Math.cos(Math.PI / 8)) / camera.aspectRatio;
-    const betweenV = 0.5 + radius * Math.sin(Math.PI / 8);
+  it("filters out an HDR horizon at the default threshold while keeping bright ghosts", () => {
+    const horizon = createPatch(0.5, 0.24, new Color(1.5, 0.85, 0.4, 1), 5, width, 12);
+    createPatch(0.22, 0.11, new Color(12, 10, 8, 1), 5, 12);
+    flare.intensity.value = 2;
+    expect(flare.threshold.value).toBe(2);
+    expect(flare.ghostWeight.value).toBe(0.6);
+
     engine.update();
-    const ray = sample(rayU, 0.5)[0];
-    const between = sample(betweenU, betweenV)[0];
-    flare.starburstIntensity.value = 1;
+    expect(sample(0.5, 0.76)[0]).toBe(0);
+    expect(sample(0.78, 0.89)[0]).toBeGreaterThan(0);
+
+    horizon.baseColor.r = 1.75;
     engine.update();
-    const rayDim = ray - sample(rayU, 0.5)[0];
-    const betweenDim = between - sample(betweenU, betweenV)[0];
-    expect(betweenDim).toBeGreaterThan(rayDim + 10);
+    expect(sample(0.5, 0.76)[0]).toBeGreaterThan(0);
+
+    horizon.baseColor.r = 1.5;
+    flare.threshold.value = 1.3;
+    engine.update();
+    expect(sample(0.5, 0.76)[0]).toBeGreaterThan(0);
   });
 
-  it("gives highlights a soft knee and limits the effect of isolated HDR spikes", () => {
-    function flareDelta(brightness: number): number {
-      scene.background.solidColor.set(brightness, 0, 0, 1);
-      flare.intensity.value = 0;
-      engine.update();
-      const baseline = sample(0.5, 0.5)[0];
-      flare.intensity.value = 1;
-      engine.update();
-      return sample(0.5, 0.5)[0] - baseline;
-    }
-    expect(flareDelta(0.4)).toBe(0);
-    expect(flareDelta(0.85)).toBeGreaterThan(0);
+  it("creates ghosts in LDR with a threshold below one", () => {
+    camera.enableHDR = false;
+    createPatch(0.25, 0.25, new Color(0.95, 0.6, 0.3, 1), 5, 12);
+    flare.intensity.value = 1;
 
-    scene.background.solidColor.set(0, 0, 0, 1);
+    engine.update();
+    expect(sample(0.75, 0.75)[0]).toBe(0);
+
+    flare.threshold.value = 0.65;
+    engine.update();
+    expect(sample(0.75, 0.75)[0]).toBeGreaterThan(0);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("limits the effect of isolated HDR spikes", () => {
     const patchU = 0.25 + 0.5 / width;
     const patchV = 0.25 + 0.5 / height;
     const material = createPatch(patchU, patchV, new Color(32, 0, 0, 1), 5, 1);
+    flare.intensity.value = 1;
     flare.threshold.value = 0;
     engine.update();
     const modest = sample(1 - patchU, 1 - patchV)[0];
@@ -628,7 +675,7 @@ describe("LensFlareEffect", () => {
     scene.background.solidColor.set(0, 0, blue / alpha, alpha);
     flare.threshold.value = 0;
     flare.intensity.value = 4;
-    flare.streakIntensity.value = 1;
+    flare.streakWeight.value = 1;
 
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");

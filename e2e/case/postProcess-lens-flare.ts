@@ -107,22 +107,20 @@ function setupLensFlareScene(scene: Scene, helmet: GLTFResource, ambientLight: A
 
   const skyMaterial = new SkyBoxMaterial(scene.engine);
   skyMaterial.texture = ambientLight.specularTexture;
+  // Frame the sun within the halo's central sampling region.
+  skyMaterial.rotation = -3.5;
   scene.background.mode = BackgroundMode.Sky;
   scene.background.sky.mesh = PrimitiveMesh.createCuboid(scene.engine, 1, 1, 1);
   scene.background.sky.material = skyMaterial;
 
   const postProcess = scene.createRootEntity("Post Process").addComponent(PostProcess);
   const flare = postProcess.addEffect(LensFlareEffect);
-  flare.intensity.value = new URLSearchParams(window.location.search).get("flare") === "off" ? 0 : 0.66;
+  flare.intensity.value = new URLSearchParams(window.location.search).get("flare") === "off" ? 0 : 1;
   flare.threshold.value = 1.65;
-  flare.ghostIntensity.value = 0.06;
-  flare.ghostSpacing.value = 0.85;
   flare.chromaticAberration.value = 0.009;
-  flare.haloIntensity.value = 1;
-  flare.haloRadius.value = 0.47;
-  flare.haloThickness.value = 0.22;
-  flare.starburstIntensity.value = 0.18;
-  flare.streakIntensity.value = 0.09;
+  flare.ghostWeight.value = 0.06;
+  flare.haloWeight.value = 1;
+  flare.streakWeight.value = 0.09;
   flare.streakLength.value = 0.17;
   postProcess.addEffect(TonemappingEffect).mode.value = TonemappingMode.ACES;
 

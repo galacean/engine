@@ -53,8 +53,7 @@ export class PostProcessUberPass extends PostProcessPass {
     this._lensFlareMaterial = lensFlareMaterial;
     const lensFlareShaderData = lensFlareMaterial.shaderData;
     lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
-    lensFlareShaderData.setVector4(LensFlareEffect._shapeProp, new Vector4());
-    lensFlareShaderData.setVector2(LensFlareEffect._haloProp, new Vector2());
+    lensFlareShaderData.setVector2(LensFlareEffect._shapeProp, new Vector2());
   }
 
   /** @inheritdoc */
@@ -278,25 +277,14 @@ export class PostProcessUberPass extends PostProcessPass {
     const engine = this.engine;
     const flareMaterial = this._lensFlareMaterial;
     const flareShaderData = flareMaterial.shaderData;
-    const ghosts = flareBlend.ghostIntensity.value;
-    const halo = flareBlend._haloWeight;
+    const ghosts = flareBlend.ghostWeight.value;
+    const halo = flareBlend.haloWeight.value;
     const streaks = flareBlend._streakWeight;
     const total = ghosts + halo + streaks;
     // Keep the mix within the source range and apply the overall gain in Uber.
     flareShaderData.getVector3(LensFlareEffect._weightsProp).set(ghosts / total, halo / total, streaks / total);
     const aspect = srcTexture.width / srcTexture.height;
-    flareShaderData
-      .getVector4(LensFlareEffect._shapeProp)
-      .set(
-        aspect,
-        flareBlend.ghostSpacing.value || 1,
-        flareBlend.chromaticAberration.value,
-        flareBlend.starburstIntensity.value
-      );
-    flareShaderData
-      .getVector2(LensFlareEffect._haloProp)
-      .set(flareBlend.haloRadius.value, flareBlend.haloThickness.value);
-
+    flareShaderData.getVector2(LensFlareEffect._shapeProp).set(aspect, flareBlend.chromaticAberration.value);
     flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
 
     const pool = engine._renderTargetPool;

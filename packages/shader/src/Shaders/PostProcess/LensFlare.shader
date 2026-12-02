@@ -1,5 +1,15 @@
 Shader "PostProcess/LensFlare" {
   SubShader "Default" {
+    // Start the soft knee above ordinary sky highlights at the default threshold.
+    const float SOFT_KNEE_RATIO = 0.25;
+    // Increasing the sampling scale moves successive ghosts inward and makes them smaller.
+    const float GHOST_SCALE_STEP = 0.55;
+    // Karis's HDR compression preserves RGB ratios while limiting bright ghost peaks.
+    const float GHOST_SOFT_CAP = 5.0;
+    // Halo dimensions are fractions of the viewport height.
+    const float HALO_RADIUS = 0.34;
+    const float HALO_HALF_THICKNESS = HALO_RADIUS / 4.0;
+
     Pass "Karis Downsample" {
       DepthState = {
         Enabled = false;
@@ -41,7 +51,7 @@ Shader "PostProcess/LensFlare" {
         sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, t.y)).rgb);
         mediump vec3 color = min(sum.rgb / sum.a, vec3(HDR_SAFE_MAX));
         float threshold = min(material_LensFlareThreshold, 2.0 * HDR_SAFE_MAX);
-        float knee = 0.5 * threshold;
+        float knee = SOFT_KNEE_RATIO * threshold;
         gl_FragColor = vec4(color * softKneeScale(max3(color), threshold, knee), 0.0);
       }
     }
@@ -97,14 +107,13 @@ Shader "PostProcess/LensFlare" {
       mediump sampler2D renderer_BlitTexture;
       mediump sampler2D material_LensFlareStreakTexture;
       vec3 material_LensFlareWeights;
-      vec4 material_LensFlareShape; // aspect, ghost spacing, chromatic aberration, starburst intensity
-      vec2 material_LensFlareHalo; // radius, half thickness in screen-height units
+      vec2 material_LensFlareShape; // aspect, chromatic aberration
 
       float viewportFeather(vec2 uv) {
-        vec2 radial = abs(2.0 * uv - 1.0);
-        float boundary = max(radial.x, radial.y);
-        float edge = 1.0 - smoothstep(0.85, 1.0, boundary);
-        return edge * (1.0 - smoothstep(0.75, sqrt(2.0), length(radial)));
+        vec2 clamped = clamp(2.0 * uv - 1.0, -1.0, 1.0);
+        vec2 edge = 1.0 - clamped * clamped;
+        float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+        return edge.x * edge.y * inside;
       }
 
       vec3 sampleHighlights(vec2 uv) {
@@ -116,30 +125,27 @@ Shader "PostProcess/LensFlare" {
       }
 
       vec3 sampleGhostHighlights(vec2 uv, float aspect) {
-        float dispersion = material_LensFlareShape.z;
+        float dispersion = material_LensFlareShape.y;
+        mediump vec3 color;
         if (dispersion > 0.0) {
           vec2 radial = uv - 0.5;
           vec2 offset = radial * (dispersion / max(0.5, length(radial * vec2(aspect, 1.0))));
-          return sampleDispersedHighlights(uv, offset);
+          color = sampleDispersedHighlights(uv, offset);
+        } else {
+          color = sampleHighlights(uv);
         }
-        return sampleHighlights(uv);
+        return color * (GHOST_SOFT_CAP / (GHOST_SOFT_CAP + max3(color)));
       }
 
       vec3 ghosts(vec2 uv, float aspect) {
+        const float middleScale = 1.0 + GHOST_SCALE_STEP;
+        const float innerScale = 1.0 + 2.0 * GHOST_SCALE_STEP;
+        const float weightSum = 1.0 + 1.0 / middleScale + 1.0 / innerScale;
         vec2 reflected = 0.5 - uv;
-        float spacing = material_LensFlareShape.y;
-        vec3 color = sampleGhostHighlights(0.5 + reflected, aspect) * (1.0 / 3.0);
-        color += sampleGhostHighlights(0.5 + (1.0 + spacing) * reflected, aspect) * (1.0 / 3.0);
-        color += sampleGhostHighlights(0.5 + (1.0 + 2.0 * spacing) * reflected, aspect) * (1.0 / 3.0);
-        return color;
-      }
-
-      float starburst(vec2 direction, float radius, float intensity) {
-        // The dot product with the closest of eight evenly spaced rays is the angular response.
-        vec2 axis = abs(direction);
-        float alignment = max(max(axis.x, axis.y), (axis.x + axis.y) * sqrt(0.5));
-        float beams = smoothstep(cos(PI / 12.0), 1.0, alignment);
-        return mix(1.0, beams, intensity * smoothstep(0.0, 0.3, radius));
+        vec3 color = sampleGhostHighlights(0.5 + reflected, aspect);
+        color += sampleGhostHighlights(0.5 + middleScale * reflected, aspect) / middleScale;
+        color += sampleGhostHighlights(0.5 + innerScale * reflected, aspect) / innerScale;
+        return color / weightSum;
       }
 
       void frag(Varyings v) {
@@ -150,27 +156,19 @@ Shader "PostProcess/LensFlare" {
           color += weights.x * ghosts(v.v_uv, aspect);
         }
 
-        float starburstIntensity = material_LensFlareShape.w;
-        if (weights.y > 0.0 || (weights.x > 0.0 && starburstIntensity > 0.0)) {
-          vec2 radial = (v.v_uv - 0.5) * vec2(aspect, 1.0);
-          float radius = length(radial);
-          vec2 direction = radial / max(radius, EPSILON);
-          if (weights.y > 0.0) {
-            vec2 halo = material_LensFlareHalo;
-            float ring = 1.0 - smoothstep(0.0, halo.y, abs(radius - halo.x));
-            if (ring > 0.0) {
-              // The output ray keeps the channel offsets continuous across the ring.
-              vec2 haloDirection = direction / vec2(aspect, 1.0);
-              vec2 haloUV = v.v_uv - haloDirection * halo.x;
-              float dispersion = material_LensFlareShape.z;
-              vec3 highlights = dispersion > 0.0
-                ? sampleDispersedHighlights(haloUV, haloDirection * dispersion)
-                : sampleHighlights(haloUV);
-              color += weights.y * ring * highlights;
-            }
-          }
-          if (starburstIntensity > 0.0) {
-            color *= starburst(direction, radius, starburstIntensity);
+        if (weights.y > 0.0) {
+          vec2 radial = v.v_uv - 0.5;
+          float radius = length(radial * vec2(aspect, 1.0));
+          float ring = 1.0 - smoothstep(0.0, HALO_HALF_THICKNESS, abs(radius - HALO_RADIUS));
+          if (ring > 0.0) {
+            // The output ray keeps the channel offsets continuous across the ring.
+            vec2 haloDirection = radial / radius;
+            vec2 haloUV = v.v_uv - haloDirection * HALO_RADIUS;
+            float dispersion = material_LensFlareShape.y;
+            vec3 highlights = dispersion > 0.0
+              ? sampleDispersedHighlights(haloUV, haloDirection * dispersion)
+              : sampleHighlights(haloUV);
+            color += weights.y * ring * highlights;
           }
         }
         if (weights.z > 0.0) {
