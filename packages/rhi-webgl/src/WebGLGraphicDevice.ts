@@ -401,7 +401,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     renderTarget: RenderTarget | null,
     viewport: Vector4,
     isFlipProjection: boolean,
-    mipLevel?: number,
+    mipLevel: number = 0,
     faceIndex?: TextureCubeFace
   ) {
     let bufferWidth: number, bufferHeight: number;
@@ -409,10 +409,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       renderTarget._isContentLost = false;
 
       const platformRenderTarget = renderTarget._platformRenderTarget as GLRenderTarget;
-      platformRenderTarget.activeRenderTarget(mipLevel!, faceIndex);
+      platformRenderTarget.activeRenderTarget(mipLevel, faceIndex);
 
-      bufferWidth = renderTarget.width >> mipLevel!;
-      bufferHeight = renderTarget.height >> mipLevel!;
+      bufferWidth = Math.max(1, renderTarget.width >> mipLevel);
+      bufferHeight = Math.max(1, renderTarget.height >> mipLevel);
     } else {
       const gl = this._gl;
       gl.bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);

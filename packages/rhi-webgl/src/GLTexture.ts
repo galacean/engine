@@ -366,6 +366,9 @@ export class GLTexture implements IPlatformTexture {
   /** @internal */
   _formatDetail: TextureFormatDetail;
 
+  private _baseMipLevel: number = 0;
+  private _maxMipLevel: number = 1000;
+
   /**
    * Wrapping mode for texture coordinate S.
    */
@@ -476,6 +479,28 @@ export class GLTexture implements IPlatformTexture {
     this._texture = null!;
     this._glTexture = null!;
     this._formatDetail = null!;
+  }
+
+  /**
+   * @internal
+   */
+  setMipLevelRange(baseLevel: number, maxLevel: number): void {
+    if (this._baseMipLevel === baseLevel && this._maxMipLevel === maxLevel) {
+      return;
+    }
+
+    const gl = this._gl;
+    const target = this._target;
+    this._bind();
+
+    if (this._baseMipLevel !== baseLevel) {
+      gl.texParameteri(target, gl.TEXTURE_BASE_LEVEL, baseLevel);
+      this._baseMipLevel = baseLevel;
+    }
+    if (this._maxMipLevel !== maxLevel) {
+      gl.texParameteri(target, gl.TEXTURE_MAX_LEVEL, maxLevel);
+      this._maxMipLevel = maxLevel;
+    }
   }
 
   /**

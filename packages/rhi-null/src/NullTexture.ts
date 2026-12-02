@@ -18,6 +18,7 @@ class NullTexture implements IPlatformTexture {
 
   destroy(): void {}
   generateMipmaps(): void {}
+  setMipLevelRange(): void {}
   setUseDepthCompareMode(): void {}
   getPixelBuffer(): never {
     throw new Error("Pixel readback requires a graphics device.");

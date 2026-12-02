@@ -16,15 +16,18 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _gl: WebGL2RenderingContext;
   private _target: RenderTarget;
   private _frameBuffer: WebGLFramebuffer | null;
+  private _mipFrameBuffers: (WebGLFramebuffer | null)[] = [];
   private _MSAAFrameBuffer: WebGLFramebuffer | null;
-  private _depthRenderBuffer: WebGLRenderbuffer | null;
+  private _depthRenderBuffer: WebGLRenderbuffer | null = null;
+  private _mipDepthRenderBuffers: (WebGLRenderbuffer | null)[] = [];
+  private _depthRenderBufferFormat: GLenum = 0;
+  private _depthRenderBufferAttachment: GLenum = 0;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
-  private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
+  private _MSAADepthRenderBuffer: WebGLRenderbuffer | null = null;
   private _oriDrawBuffers: GLenum[];
-  private _blitDrawBuffers: GLenum[] | null;
-  private _curMipLevel: number = 0;
-  private _curFaceIndex: TextureCubeFace | undefined = undefined;
+  private _blitDrawBuffers: GLenum[] | null = null;
   private _antiAliasing: number;
+  private _isCube: boolean;
 
   /**
    * Create render target in WebGL platform.
@@ -65,9 +68,9 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       throw new Error("MRT+Cube+[,MSAA] is not supported");
     }
 
-    this._frameBuffer = this._gl.createFramebuffer();
+    this._isCube = _colorTextures.some((v: Texture) => v instanceof TextureCube) || _depth instanceof TextureCube;
 
-    // bind main FBO
+    // bind main FBO (mip 0)
     this._bindMainFBO();
 
     // bind MSAA FBO
@@ -78,57 +81,22 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   }
 
   /**
-   * Set which face and mipLevel of the cube texture to render to.
-   * @param mipLevel - Set mip level the data want to write
+   * Activate the cached framebuffer for the requested mip level and cube face.
+   * @param mipLevel - Mip level to render into
    * @param faceIndex - Cube texture face
    */
-  activeRenderTarget(mipLevel: number, faceIndex?: TextureCubeFace): void {
-    // @todo: support MRT
-    const { _gl: gl, _target: target } = this;
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
-
-    const mipChanged = mipLevel !== this._curMipLevel;
-    const faceChanged = faceIndex !== this._curFaceIndex;
-
-    const colorTexture = target.getColorTexture(0);
-    if (colorTexture) {
-      const isCube = colorTexture instanceof TextureCube;
-      if (mipChanged || (isCube && faceChanged)) {
-        gl.framebufferTexture2D(
-          gl.FRAMEBUFFER,
-          gl.COLOR_ATTACHMENT0,
-          isCube ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + faceIndex! : gl.TEXTURE_2D,
-          (colorTexture._platformTexture as GLTexture)._glTexture,
-          mipLevel
-        );
-      }
-    }
-
-    const { depthTexture } = target;
-    if (depthTexture) {
-      const isCube = depthTexture instanceof TextureCube;
-      if (mipChanged || isCube) {
-        const platformTexture = <GLTexture>depthTexture._platformTexture;
-        gl.framebufferTexture2D(
-          gl.FRAMEBUFFER,
-          platformTexture._formatDetail.attachment!,
-          isCube ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + faceIndex! : gl.TEXTURE_2D,
-          platformTexture._glTexture,
-          mipLevel
-        );
-      }
+  activeRenderTarget(mipLevel: number = 0, faceIndex: TextureCubeFace = TextureCubeFace.PositiveX): void {
+    const gl = this._gl;
+    const slot = this._isCube ? mipLevel * 6 + faceIndex : mipLevel;
+    let frameBuffer = this._mipFrameBuffers[slot];
+    if (!frameBuffer) {
+      frameBuffer = this._createMipFBO(mipLevel, faceIndex);
+      this._mipFrameBuffers[slot] = frameBuffer;
     } else {
-      if (mipChanged) {
-        // @ts-ignore
-        const { internalFormat } = GLTexture._getRenderBufferDepthFormatDetail(target._depth, gl);
-        gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
-        gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, target.width >> mipLevel, target.height >> mipLevel);
-      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffer);
     }
 
-    this._curMipLevel = mipLevel;
-    this._curFaceIndex = faceIndex;
+    this._frameBuffer = frameBuffer;
 
     if (this._MSAAFrameBuffer) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this._MSAAFrameBuffer);
@@ -168,9 +136,22 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    */
   destroy(): void {
     const gl = this._gl;
+    const mipFrameBuffers = this._mipFrameBuffers;
+    for (let i = 0, n = mipFrameBuffers.length; i < n; i++) {
+      const frameBuffer = mipFrameBuffers[i];
+      if (frameBuffer) {
+        gl.deleteFramebuffer(frameBuffer);
+      }
+    }
 
-    this._frameBuffer && gl.deleteFramebuffer(this._frameBuffer);
-    this._depthRenderBuffer && gl.deleteRenderbuffer(this._depthRenderBuffer);
+    const mipDepthRenderBuffers = this._mipDepthRenderBuffers;
+    for (let i = 0, n = mipDepthRenderBuffers.length; i < n; i++) {
+      const depthRenderBuffer = mipDepthRenderBuffers[i];
+      if (depthRenderBuffer) {
+        gl.deleteRenderbuffer(depthRenderBuffer);
+      }
+    }
+
     this._MSAAFrameBuffer && gl.deleteFramebuffer(this._MSAAFrameBuffer);
     this._MSAADepthRenderBuffer && gl.deleteRenderbuffer(this._MSAADepthRenderBuffer);
 
@@ -178,6 +159,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       gl.deleteRenderbuffer(this._MSAAColorRenderBuffers[i]);
     }
 
+    mipFrameBuffers.length = 0;
+    mipDepthRenderBuffers.length = 0;
     this._frameBuffer = null!;
     this._depthRenderBuffer = null;
     this._MSAAFrameBuffer = null;
@@ -187,56 +170,90 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
   private _bindMainFBO(): void {
     const gl = this._gl;
+    const { _depth, colorTextureCount } = this._target;
+    const drawBuffers = new Array<GLenum>(colorTextureCount);
 
-    const { _depth, colorTextureCount, width, height } = this._target;
-    const drawBuffers = new Array(colorTextureCount);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
-
-    /** color render buffer */
     for (let i = 0; i < colorTextureCount; i++) {
-      const colorTexture = this._target.getColorTexture(i)!;
-      const attachment = gl.COLOR_ATTACHMENT0 + i;
-
-      drawBuffers[i] = attachment;
-
-      if (!(colorTexture instanceof TextureCube)) {
-        gl.framebufferTexture2D(
-          gl.FRAMEBUFFER,
-          attachment,
-          gl.TEXTURE_2D,
-          (colorTexture._platformTexture as GLTexture)._glTexture,
-          0
-        );
-      }
-    }
-
-    if (colorTextureCount > 1) {
-      gl.drawBuffers(drawBuffers);
+      drawBuffers[i] = gl.COLOR_ATTACHMENT0 + i;
     }
     this._oriDrawBuffers = drawBuffers;
 
-    /** depth render buffer */
-    if (_depth !== null) {
-      if (_depth instanceof Texture) {
-        if (!(_depth instanceof TextureCube)) {
-          const platformTexture = _depth._platformTexture as GLTexture;
-          gl.framebufferTexture2D(
-            gl.FRAMEBUFFER,
-            platformTexture._formatDetail.attachment!,
-            gl.TEXTURE_2D,
-            platformTexture._glTexture,
-            0
-          );
-        }
-      } else if (this._antiAliasing <= 1) {
-        const { internalFormat, attachment } = GLTexture._getRenderBufferDepthFormatDetail(_depth, gl);
-        this._depthRenderBuffer = this._createRenderBuffer(internalFormat, attachment!);
-      }
+    if (_depth !== null && !(_depth instanceof Texture) && this._antiAliasing <= 1) {
+      const { internalFormat, attachment } = GLTexture._getRenderBufferDepthFormatDetail(_depth, gl);
+      this._depthRenderBufferFormat = internalFormat;
+      this._depthRenderBufferAttachment = attachment!;
     }
+
+    const frameBuffer = this._createMipFBO(0, TextureCubeFace.PositiveX);
+    this._frameBuffer = frameBuffer;
+    this._mipFrameBuffers[0] = frameBuffer;
+    this._depthRenderBuffer = this._mipDepthRenderBuffers[0] ?? null;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  }
+
+  private _createMipFBO(mipLevel: number, faceIndex: TextureCubeFace): WebGLFramebuffer | null {
+    const gl = this._gl;
+    const { _depth, colorTextureCount, width, height } = this._target;
+    const frameBuffer = gl.createFramebuffer();
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffer);
+
+    /** color attachments */
+    for (let i = 0; i < colorTextureCount; i++) {
+      const colorTexture = this._target.getColorTexture(i)!;
+      const isCube = colorTexture instanceof TextureCube;
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0 + i,
+        isCube ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + faceIndex : gl.TEXTURE_2D,
+        (colorTexture._platformTexture as GLTexture)._glTexture,
+        mipLevel
+      );
+    }
+
+    if (colorTextureCount > 1) {
+      gl.drawBuffers(this._oriDrawBuffers);
+    }
+
+    /** depth attachment */
+    if (_depth !== null) {
+      if (_depth instanceof Texture) {
+        const isCube = _depth instanceof TextureCube;
+        const platformTexture = _depth._platformTexture as GLTexture;
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          platformTexture._formatDetail.attachment!,
+          isCube ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + faceIndex : gl.TEXTURE_2D,
+          platformTexture._glTexture,
+          mipLevel
+        );
+      } else if (this._depthRenderBufferFormat) {
+        let depthRenderBuffer = this._mipDepthRenderBuffers[mipLevel];
+        if (!depthRenderBuffer) {
+          const mipWidth = Math.max(1, width >> mipLevel);
+          const mipHeight = Math.max(1, height >> mipLevel);
+          depthRenderBuffer = this._createRenderBuffer(
+            this._depthRenderBufferFormat,
+            this._depthRenderBufferAttachment,
+            mipWidth,
+            mipHeight
+          );
+          this._mipDepthRenderBuffers[mipLevel] = depthRenderBuffer;
+          gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        } else {
+          gl.framebufferRenderbuffer(
+            gl.FRAMEBUFFER,
+            this._depthRenderBufferAttachment,
+            gl.RENDERBUFFER,
+            depthRenderBuffer
+          );
+        }
+      }
+    }
+
+    return frameBuffer;
   }
 
   private _bindMSAAFBO(): void {
@@ -274,9 +291,13 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
   }
 
-  private _createRenderBuffer(internalFormat: GLenum, attachment: GLenum): WebGLRenderbuffer | null {
+  private _createRenderBuffer(
+    internalFormat: GLenum,
+    attachment: GLenum,
+    width: number = this._target.width,
+    height: number = this._target.height
+  ): WebGLRenderbuffer | null {
     const gl = this._gl;
-    const { width, height } = this._target;
     const antiAliasing = this._antiAliasing;
     const renderBuffer = gl.createRenderbuffer();
 
