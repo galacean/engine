@@ -1,0 +1,41 @@
+packages/core/src/Transform.ts
+  s_5d95f4b46de395::t_c062e15807532c 664-667
+  s_3754ebc6b108f2::t_6afaccb7e1db6c 661,714,716,719,737,741,755,757,761
+tests/src/core/Transform.test.ts
+  s_5d95f4b46de395::t_d221e675d7699c 174
+  s_5d95f4b46de395::t_6d10fb151d4ff9 153,155-173,175-182,184-203
+  s_5d95f4b46de395::t_5c4d9deb68daf5 204-206
+packages/core/src/Scene.ts
+  s_5d95f4b46de395::t_afa209a1bc12b1 8
+  s_5d95f4b46de395::t_affe71d4039dd0 77-78
+packages/core/src/TransformChangeBatch.ts
+  s_5d95f4b46de395::t_25e78ab7656739 1-42
+packages/core/src/UpdateFlagManager.ts
+  s_5d95f4b46de395::t_4319a7bc3c90d3 55-59,65-67
+  s_5d95f4b46de395::t_e996a304ff4815 76-77,79-81,86-91,93-94
+  s_5d95f4b46de395::t_f4388b1ab5e624 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "94f6956ec19c66114b49076574f7518c9faeca33",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
