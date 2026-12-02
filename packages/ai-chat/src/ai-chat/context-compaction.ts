@@ -244,9 +244,9 @@ export class AgentContextTranscript {
     return structuredClone(this.#active);
   }
 
-  /** Strip completed-turn native reasoning state once so subsequent turns share an immutable prefix. */
-  completeTurn(fallbackAssistantMessage?: string): void {
-    if (!this.#active.length) return;
+  /** Strip native reasoning state from active messages (used on turn completion and empty-output recovery). */
+  stripReasoningContent(): boolean {
+    if (!this.#active.length) return false;
     let changed = false;
     this.#active = this.#active.map((message) => {
       if (message.role === "assistant" && message.reasoningContent !== undefined) {
@@ -255,12 +255,19 @@ export class AgentContextTranscript {
       }
       return message;
     });
+    if (changed) this.#revision++;
+    return changed;
+  }
+
+  /** Strip completed-turn native reasoning state once so subsequent turns share an immutable prefix. */
+  completeTurn(fallbackAssistantMessage?: string): void {
+    if (!this.#active.length) return;
+    this.stripReasoningContent();
     if (fallbackAssistantMessage && this.#active.at(-1)?.role !== "assistant") {
       this.push({ role: "assistant", content: fallbackAssistantMessage });
       this.compactCompletedTurnReads();
       return;
     }
-    if (changed) this.#revision++;
     this.compactCompletedTurnReads();
   }
 

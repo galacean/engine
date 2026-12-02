@@ -307,4 +307,17 @@ describe("compaction contract", () => {
     expect(context.active[2].content).toContain("Omitted large read from an earlier completed turn");
     expect(context.active[3].content).toBe(bigNote);
   });
+
+  it("strips active reasoningContent on demand without touching canonical history", () => {
+    const context = new AgentContextTranscript();
+    context.push(
+      { role: "user", content: "turn 1" },
+      { role: "assistant", content: "", reasoningContent: "long chain of thought", toolCalls: [{ id: "t1", type: "function", function: { name: "read", arguments: "{}" } }] },
+      { role: "tool", toolCallId: "t1", content: "ok" }
+    );
+    expect(context.active[1]).toHaveProperty("reasoningContent", "long chain of thought");
+    expect(context.stripReasoningContent()).toBe(true);
+    expect(context.active[1]).not.toHaveProperty("reasoningContent");
+    expect(context.stripReasoningContent()).toBe(false);
+  });
 });

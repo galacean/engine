@@ -423,3 +423,82 @@ it("resets repeated static read guidance counters after server-side compaction",
     round3Messages.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="loop_guidance"'))
   ).toBe(false);
 });
+
+it("strips accumulated reasoningContent when retrying MODEL_EMPTY_OUTPUT and records reasoningLength", async () => {
+  request.mockResolvedValueOnce({ ...tool("a"), reasoningContent: "bloated reasoning ".repeat(500) });
+  request.mockResolvedValueOnce({
+    content: "",
+    reasoningContent: "hmm ".repeat(200),
+    toolCalls: [],
+    finishReason: "stop",
+    error: { code: "MODEL_EMPTY_OUTPUT", message: "模型没有返回 Tool Call 或最终回复" }
+  });
+  request.mockResolvedValueOnce(final());
+
+  const loop = createTestAgentLoop({ tools: [], definition });
+  const result = await loop.run("task", {});
+
+  expect(result.result.message).toBe("done");
+  expect(result.steps[1].attempts[0]).toMatchObject({
+    errorCode: "MODEL_EMPTY_OUTPUT",
+    reasoningLength: 800
+  });
+  // First attempt of step 2 carried step 1's reasoningContent; retry attempt stripped it cleanly.
+  expect(messages(1).some((m) => m.role === "assistant" && m.reasoningContent !== undefined)).toBe(true);
+  expect(messages(2).some((m) => m.role === "assistant" && m.reasoningContent !== undefined)).toBe(false);
+});
+
+it("marks terminated previous turns with [任务已终止] and task_terminated before starting a new task", async () => {
+  const { AgentContextTranscript } = await import("../src/ai-chat/context-compaction");
+  const sessionTranscript = new AgentContextTranscript();
+  const baseControl = {
+    sessionTranscript,
+    takeInputs: () => [],
+    hasPendingInputs: () => false,
+    saveContinuation: () => {}
+  };
+
+  request.mockResolvedValueOnce(tool("a"));
+  request.mockResolvedValueOnce({
+    content: "",
+    toolCalls: [],
+    finishReason: "stop",
+    error: { code: "MODEL_EMPTY_OUTPUT", message: "模型没有返回 Tool Call 或最终回复" }
+  });
+  request.mockResolvedValueOnce({
+    content: "",
+    toolCalls: [],
+    finishReason: "stop",
+    error: { code: "MODEL_EMPTY_OUTPUT", message: "模型没有返回 Tool Call 或最终回复" }
+  });
+  request.mockResolvedValueOnce(final());
+  request.mockResolvedValueOnce(final());
+
+  const loop = createTestAgentLoop({ tools: [], definition });
+  await expect(loop.run("first failing task", {}, [], baseControl)).rejects.toThrow("模型没有返回 Tool Call 或最终回复");
+
+  const second = await loop.run("second independent task", {}, [], {
+    ...baseControl,
+    previousTurnFallbackMessage: "任务未完成：处理过程中遇到了问题。"
+  });
+  expect(second.result.message).toBe("done");
+
+  const secondRequest = messages(3);
+  expect(secondRequest.some((m) => m.role === "assistant" && m.content.startsWith("[任务已终止]\n"))).toBe(true);
+  const terminatedIndex = secondRequest.findIndex(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="task_terminated"')
+  );
+  const newTaskIndex = secondRequest.findIndex(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes("second independent task")
+  );
+  expect(terminatedIndex).toBeGreaterThan(-1);
+  expect(newTaskIndex).toBeGreaterThan(terminatedIndex);
+
+  // After a normal completed turn, no new task_terminated marker is added.
+  const third = await loop.run("third task", {}, [], baseControl);
+  expect(third.result.message).toBe("done");
+  const thirdTerminatedCount = messages(4).filter(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="task_terminated"')
+  ).length;
+  expect(thirdTerminatedCount).toBe(1);
+});

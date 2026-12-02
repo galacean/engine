@@ -593,7 +593,7 @@ export async function createHeadlessSeedWorldFixture(options: {
   let liveState: SeedWorldLiveState = {
     world: { rootSeed: 42, sizeMetres: 1024, origin: [-512, -512] },
     camera: { mode: "roam", position: [0, 2, 0], forward: [0, 0, -1] },
-    plan: { summitCount: 1, riverReachCount: 1, roadCount: 1, poiCount: 1 },
+    plan: { summitCount: 1, riverReachCount: 0, roadCount: 0, poiCount: 0 },
     population: {
       residentCellCount: 1,
       residentAcceptedCounts: { tree: 3, shrub: 0, flower: 0, grass: 0 },
@@ -1141,6 +1141,16 @@ export async function createHeadlessSeedWorldFixture(options: {
     queryWorldRegions: (kind) => {
       if (kind === "summit") return { features: [{ id: "summit-1", position: [30, 12, -35], elevation: 12 }] };
       if (kind === "plateau") return { features: [{ id: "plateau-1", position: [30, 12, -35], elevation: 12 }] };
+      if (kind === "river") {
+        return {
+          features: riversCreated
+            .filter((item) => item.kind === "river")
+            .map((item) => {
+              const first = item.parameters.points[0] ?? { x: 0, z: 0 };
+              return { id: item.id, position: [first.x, 0, first.z] };
+            })
+        };
+      }
       return { features: [] };
     },
     queryWorldObjects: (input) => ({
@@ -1308,6 +1318,10 @@ export async function createHeadlessSeedWorldFixture(options: {
       planningDocState = makePlanningDoc();
       liveState = {
         ...liveState,
+        plan: {
+          ...liveState.plan,
+          riverReachCount: riversCreated.filter((item) => item.kind === "river").length
+        },
         water: { ...liveState.water, bodyCount: liveState.water.bodyCount + 1, hostRevision: liveState.water.hostRevision + 1 }
       };
       return { status: "accepted", id: input.id };

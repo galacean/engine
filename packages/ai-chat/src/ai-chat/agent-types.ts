@@ -411,6 +411,7 @@ export type AgentModelAttempt = {
   category?: FailureCategory;
   attempt: number;
   rawContent: string;
+  reasoningLength?: number;
   error: string | null;
   errorCode?: string;
   errorDetails?: ServerModelError["details"];
