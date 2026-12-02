@@ -26,8 +26,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static _tempQuat = new Quaternion();
   private static _tempConnectedRotation = new Quaternion();
 
-  private static _requireAnchorCapture(captured: boolean): void {
-    if (!captured) throw new Error(Joint._singularTransformError);
+  private static _throwIfAnchorUnsolvable(solved: boolean): void {
+    if (!solved) throw new Error(Joint._singularTransformError);
   }
 
   private static _scaleAnchor(entity: Entity | undefined, anchor: Vector3, out: Vector3): void {
@@ -77,7 +77,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
         throw new Error("Joint: cannot connect a Rigidbody to itself.");
       }
     }
-    if (value !== this._connectedBody) Joint._requireAnchorCapture(this._tryBind(value));
+    if (value !== this._connectedBody) Joint._throwIfAnchorUnsolvable(this._tryBind(value));
   }
 
   /**
@@ -362,10 +362,10 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const creating = !nativeJoint;
     const self = this._bodyInfo;
     const scaled = Joint._tempSelfAnchor;
-    if (creating) self.actualAnchor.set(0, 0, 0);
+    if (creating) self.nativeAnchor.set(0, 0, 0);
     Joint._scaleAnchor(this.entity, self.anchor, scaled);
-    const selfChanged = PhysicsUtils.differsF32(scaled, self.actualAnchor);
-    const rotation = this._prepareConnectedFrame(connectedBody, selfChanged ? scaled : self.actualAnchor, automatic);
+    const selfChanged = PhysicsUtils.differsF32(scaled, self.nativeAnchor);
+    const rotation = this._solveConnectedFrame(connectedBody, selfChanged ? scaled : self.nativeAnchor, automatic);
     if (!rotation) return false;
 
     this._trackConnectedBody(connectedBody);
@@ -378,7 +378,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
         connectedActor
       );
     }
-    if (selfChanged) nativeJoint.setAnchor(self.actualAnchor.copyFrom(scaled));
+    if (selfChanged) nativeJoint.setAnchor(self.nativeAnchor.copyFrom(scaled));
     this._syncAnchor(nativeJoint, this._connectedBodyInfo, rotation);
     if (creating) this._syncNative();
     this._wakeBodies();
@@ -396,7 +396,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     this._connectedBody = body;
   }
 
-  private _prepareConnectedFrame(
+  private _solveConnectedFrame(
     body: Rigidbody | null,
     selfAnchor: Vector3,
     automatic: boolean,
@@ -433,14 +433,14 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _onAnchorChanged(): void {
     const nativeJoint = this._nativeJoint;
     if (nativeJoint) this._syncEditedAnchors(nativeJoint, this._automaticConnectedAnchor, true);
-    else if (this._registeredScene) Joint._requireAnchorCapture(this._tryBind(this._connectedBody));
+    else if (this._registeredScene) Joint._throwIfAnchorUnsolvable(this._tryBind(this._connectedBody));
   }
 
   /** Writing the connected anchor selects manual mode. */
   private _applyAnchorMode(automatic = false): void {
     const nativeJoint = this._nativeJoint;
     if (nativeJoint) this._syncEditedAnchors(nativeJoint, automatic);
-    else if (this._registeredScene) Joint._requireAnchorCapture(this._tryBind(this._connectedBody, automatic));
+    else if (this._registeredScene) Joint._throwIfAnchorUnsolvable(this._tryBind(this._connectedBody, automatic));
     this._automaticConnectedAnchor = automatic;
   }
 
@@ -448,27 +448,27 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const self = this._bodyInfo;
     const scaled = Joint._tempSelfAnchor;
     Joint._scaleAnchor(this.entity, self.anchor, scaled);
-    const changed = PhysicsUtils.differsF32(scaled, self.actualAnchor);
+    const changed = PhysicsUtils.differsF32(scaled, self.nativeAnchor);
     if (selfEdit && !changed) return;
     if (automatic) {
-      Joint._requireAnchorCapture(
-        this._prepareConnectedFrame(this._connectedBody, changed ? scaled : self.actualAnchor, true, false) !== null
+      Joint._throwIfAnchorUnsolvable(
+        this._solveConnectedFrame(this._connectedBody, changed ? scaled : self.nativeAnchor, true, false) !== null
       );
     }
-    if (changed) nativeJoint.setAnchor(self.actualAnchor.copyFrom(scaled));
+    if (changed) nativeJoint.setAnchor(self.nativeAnchor.copyFrom(scaled));
     const connectedChanged = (automatic || !selfEdit) && this._syncAnchor(nativeJoint, this._connectedBodyInfo);
     if (changed || connectedChanged) this._wakeBodies();
   }
 
   private _onSelfTransformChanged(type: TransformModifyFlags): void {
-    type & TransformModifyFlags.WorldScale && this._syncAnchorScale(this._bodyInfo);
+    type & TransformModifyFlags.WorldScale && this._resyncAnchorOnScale(this._bodyInfo);
   }
 
   private _onConnectedTransformChanged(type: TransformModifyFlags): void {
-    type & TransformModifyFlags.WorldScale && this._syncAnchorScale(this._connectedBodyInfo);
+    type & TransformModifyFlags.WorldScale && this._resyncAnchorOnScale(this._connectedBodyInfo);
   }
 
-  private _syncAnchorScale(info: JointBodyInfo): void {
+  private _resyncAnchorOnScale(info: JointBodyInfo): void {
     const nativeJoint = this._nativeJoint;
     if (!nativeJoint) return;
     const anchor = info.anchor;
@@ -481,7 +481,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const entity = self ? this.entity : this._connectedBody?.entity;
     const scaled = Joint._tempVector3;
     Joint._scaleAnchor(entity, info.anchor, scaled);
-    const actual = info.actualAnchor;
+    const actual = info.nativeAnchor;
     if (!rotation && !PhysicsUtils.differsF32(scaled, actual)) return false;
     actual.copyFrom(scaled);
     if (self) nativeJoint.setAnchor(actual);
@@ -494,7 +494,7 @@ class JointBodyInfo extends DataObject {
   @ignoreClone
   anchor = new Vector3();
   @ignoreClone
-  actualAnchor = new Vector3();
+  nativeAnchor = new Vector3();
   massScale: number = 1;
   inertiaScale: number = 1;
 }
