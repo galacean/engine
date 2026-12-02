@@ -1246,4 +1246,32 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(body.inertiaTensor.x).toBeGreaterThan(inertia);
     expect(massSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("reconciles active solid contacts across MeshCollider convex replaceShape transitions", () => {
+    const collider = addMesh(true);
+    const recorder = collider.entity.addComponent(CollisionRecorder);
+    const probe = root.createChild("probe");
+    probe.transform.setPosition(0, 1.45, 0);
+    probe.addComponent(BoxCollider).size.set(1, 1, 1);
+    const body = probe.addComponent(Rigidbody);
+    body.useGravity = false;
+    body.linearVelocity.set(0, -0.5, 0);
+
+    update(1);
+    expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+    expect(recorder.onCollisionExit).not.toHaveBeenCalled();
+
+    // Switching convex <-> triangle replaces the native PxShape while still overlapping: Stay, no duplicate Enter.
+    collider.convex = false;
+    body.linearVelocity.set(0, -0.5, 0);
+    update(1);
+    expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+    expect(recorder.onCollisionStay).toHaveBeenCalled();
+    expect(recorder.onCollisionExit).not.toHaveBeenCalled();
+
+    // Separating cleanly after replacement emits Exit once.
+    probe.transform.setPosition(0, 5, 0);
+    update(1);
+    expect(recorder.onCollisionExit).toHaveBeenCalledOnce();
+  });
 });
