@@ -577,7 +577,7 @@ describe("HingeJoint", function () {
     expect(Math.abs(joint.angle)).toBeLessThanOrEqual(4.5);
   });
 
-  it("resets cached angle and velocity on a cloned HingeJoint before simulation", function () {
+  it("preserves the angle when disabled and resets the cloned hinge's cached motion", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
@@ -585,8 +585,10 @@ describe("HingeJoint", function () {
     joint.motor.targetVelocity = 4;
     joint.useMotor = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);
+    const liveAngle = joint.angle;
     joint.enabled = false;
     expect(Math.abs(joint.angle)).toBeGreaterThan(0);
+    expect(joint.angle).toBe(liveAngle);
     expect(Math.abs(joint.velocity)).toBeGreaterThan(0);
 
     const clone = box.clone();

@@ -1,5 +1,5 @@
 import { IDynamicActor, IHingeJoint, IPhysicsScene } from "@galacean/engine-design";
-import { MathUtil, Vector3, type Vector3Like } from "@galacean/engine-math";
+import { Vector3, type Vector3Like } from "@galacean/engine-math";
 import { assignmentClone, ignoreClone } from "../../clone/CloneDecorators";
 import { Entity } from "../../Entity";
 import { PhysicsUtils } from "../PhysicsUtils";
@@ -46,7 +46,7 @@ export class HingeJoint extends Joint {
    */
   get angle(): number {
     const nativeJoint = this._nativeJoint;
-    return nativeJoint ? MathUtil.radianToDegree(nativeJoint.getAngle()) : this._angle;
+    return nativeJoint ? nativeJoint.getAngle() : this._angle;
   }
 
   /**
@@ -150,7 +150,7 @@ export class HingeJoint extends Joint {
     if (nativeJoint) {
       this._jointMotor?._updateFlagManager.removeListener(this._onMotorChanged);
       this._limits?._updateFlagManager.removeListener(this._onLimitsChanged);
-      this._angle = MathUtil.radianToDegree(nativeJoint.getAngle());
+      this._angle = nativeJoint.getAngle();
       this._velocity = nativeJoint.getVelocity();
     }
     super._destroyNativeJoint();
@@ -235,8 +235,7 @@ export class HingeJoint extends Joint {
   private _syncLimits(nativeJoint: IHingeJoint): void {
     const limits = this._limits;
     if (limits) {
-      const min = MathUtil.degreeToRadian(limits.min);
-      const max = MathUtil.degreeToRadian(limits.max);
+      const { min, max } = limits;
       if (this.useSpring) nativeJoint.setSoftLimit(min, max, limits.stiffness, limits.damping);
       else nativeJoint.setHardLimit(min, max, limits.contactDistance);
     }

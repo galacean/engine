@@ -41,8 +41,9 @@ export interface IPhysicsShape {
   /**
    * Query the closest point on the shape.
    * @param point - The point in world space
-   * @param out - Receives the world-space closest point for a positive distance only
-   * @returns The squared distance, zero inside or on the surface, or -1 when unavailable
+   * @param out - Receives the closest point in world space. Inside or on the shape, it receives the input point.
+   * Left unchanged when the query is unavailable.
+   * @returns The distance in world units, zero inside or on the surface, or -1 when unavailable
    */
   pointDistance(point: Vector3, out?: Vector3): number;
 

@@ -12,7 +12,7 @@ export interface IHingeJoint extends IJoint {
   setAxis(value: Vector3): void;
 
   /**
-   * The current angle in radians of the joint relative to its rest position.
+   * The current angle in degrees of the joint relative to its rest position.
    */
   getAngle(): number;
 
@@ -23,16 +23,16 @@ export interface IHingeJoint extends IJoint {
 
   /**
    * Set an angular hard limit.
-   * @param lowerLimit - The lower angle in radians
-   * @param upperLimit - The upper angle in radians
+   * @param lowerLimit - The lower angle in degrees
+   * @param upperLimit - The upper angle in degrees
    * @param contactDist - How far inside the limit it becomes active, in radians
    */
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void;
 
   /**
    * Set an angular limit with spring response.
-   * @param lowerLimit - The lower angle in radians
-   * @param upperLimit - The upper angle in radians
+   * @param lowerLimit - The lower angle in degrees
+   * @param upperLimit - The upper angle in degrees
    * @param stiffness - The limit spring stiffness
    * @param damping - The limit spring damping
    */

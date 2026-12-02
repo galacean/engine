@@ -65,9 +65,13 @@ export abstract class PhysXShape implements IPhysicsShape {
     if (!address) return -1;
     const heap: Float32Array = this._physX.HEAPF32;
     const offset = address >>> 2;
-    const distance = heap[offset + 3];
-    if (distance > 0 && out) out.set(heap[offset], heap[offset + 1], heap[offset + 2]);
-    return distance;
+    const squaredDistance = heap[offset + 3];
+    if (squaredDistance === 0) {
+      out?.copyFrom(point);
+      return 0;
+    }
+    out?.set(heap[offset], heap[offset + 1], heap[offset + 2]);
+    return Math.sqrt(squaredDistance);
   }
 
   /**
