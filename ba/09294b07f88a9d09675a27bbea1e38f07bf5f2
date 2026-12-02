@@ -1,0 +1,20 @@
+packages/core/src/RenderPipeline/Blitter.ts
+  h_171a11afaf879a 109,143
+packages/core/src/renderingHardwareInterface/IPlatformTexture.ts
+  h_171a11afaf879a 46,48
+packages/rhi-webgl/src/GLTexture.ts
+  h_171a11afaf879a 370,487
+tests/src/core/RenderPipeline/Blitter.test.ts
+  h_171a11afaf879a 180,183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ba09294b07f88a9d09675a27bbea1e38f07bf5f2",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

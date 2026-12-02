@@ -1,0 +1,33 @@
+packages/runtime-editor/src/runtime-editor-agent/README.md
+  s_16a6a6a82b13ba::t_290ef72bb79c7b 244
+packages/world-planning/src/masonry/NativeBuildingPanel.ts
+  s_6e58db4a8cfc52::t_e942b0ce657ad7 130-132,134-136
+packages/world-planning/src/spatial/runtime/NativeWaterPanel.ts
+  s_6e58db4a8cfc52::t_d2722fe04d0c9a 192-193,195,209-212
+packages/world-planning/tests/WaterTestClient.ts
+  s_6e58db4a8cfc52::t_11ffca373c6bf4 50-51,53,103-104,106,115-116,118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f48915daf6cd083a209e39e4523965f161304e22",
+  "prompts": {},
+  "sessions": {
+    "s_16a6a6a82b13ba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23627-7606-7981-ac19-afe332ae1364",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_6e58db4a8cfc52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2364d-7557-7220-a8e6-5f045579d765",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

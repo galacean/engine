@@ -1,0 +1,36 @@
+world/tests/seed-world-browser/ForestImpostor.test.ts
+  s_95634ff3d50f3a::t_c30f3212bacad9 564-632
+world/demos/tree-billboard/Octahedral.ts
+  s_95634ff3d50f3a::t_277174375e3a5f 29-34
+  s_95634ff3d50f3a::t_2051d3739cc2d3 174,177
+world/demos/tree-billboard/TreeCapture.ts
+  s_95634ff3d50f3a::t_2051d3739cc2d3 115-125
+world/demos/tree-billboard/Billboard.glsl
+  s_95634ff3d50f3a::t_2051d3739cc2d3 65-81,144-148,159,161-164,166,177,185,187
+world/demos/tree-billboard/Octahedral.glsl
+  s_95634ff3d50f3a::t_2051d3739cc2d3 224,237,240-245,248,252-255,259-262,270-282,322
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_2051d3739cc2d3 85-86,156-170,233-238,261-262,291
+  s_95634ff3d50f3a::t_277174375e3a5f 362-372
+world/demos/tree-billboard/index.html
+  s_95634ff3d50f3a::t_2051d3739cc2d3 39,96-98
+world/demos/tree-billboard/Billboard.ts
+  s_95634ff3d50f3a::t_2051d3739cc2d3 201,203
+  s_95634ff3d50f3a::t_277174375e3a5f 19-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "849f1a0c57125b3e5d9704b0b33ca7df85f831b1",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}
