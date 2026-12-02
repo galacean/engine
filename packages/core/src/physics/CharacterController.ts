@@ -1,6 +1,7 @@
 import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterController } from "@galacean/engine-design";
 import { MathUtil, Vector3, type Vector3Like } from "@galacean/engine-math";
-import { assignmentClone, ignoreClone } from "../clone/CloneDecorators";
+import { ignoreClone } from "../clone/CloneDecorators";
+import { Entity } from "../Entity";
 import { Collider } from "./Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
@@ -12,7 +13,6 @@ import { Rigidbody } from "./Rigidbody";
  * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
 export class CharacterController extends Collider {
-  private static readonly _defaultUpDirection = Object.freeze(new Vector3(0, 1, 0));
   // A Transform hook can sync another controller while publishing a moved position.
   private static readonly _tempMovePosition = new Vector3();
   private static readonly _tempSyncPosition = new Vector3();
@@ -21,8 +21,8 @@ export class CharacterController extends Collider {
   private _height = 2;
   private _stepOffset = 0.5;
   private _nonWalkableMode: ControllerNonWalkableMode = ControllerNonWalkableMode.PreventClimbing;
-  @assignmentClone
-  private _upDirection = CharacterController._defaultUpDirection;
+  private readonly _upDirection = new Vector3(0, 1, 0);
+  private readonly _unitUpDirection = new Vector3(0, 1, 0);
   private _slopeLimit = 45;
 
   @ignoreClone
@@ -100,17 +100,17 @@ export class CharacterController extends Collider {
   }
 
   /**
-   * A read-only snapshot of the unit up direction in world space.
+   * The editable up direction in world space.
    * @defaultValue `(0, 1, 0)`
-   * @remarks Assign a complete direction to update the up direction. A zero vector leaves it unchanged.
+   * @remarks The vector retains its magnitude. A zero vector keeps the last nonzero direction in the simulation.
    * @throws When the assigned direction has non-finite length.
    */
-  get upDirection(): Readonly<Vector3Like> {
+  get upDirection(): Vector3 {
     return this._upDirection;
   }
 
   set upDirection(value: Readonly<Vector3Like>) {
-    this._setUpDirection(value);
+    if (value !== this._upDirection) this._upDirection.copyFrom(value);
   }
 
   /**
@@ -131,6 +131,16 @@ export class CharacterController extends Collider {
       this._slopeLimit = value;
       this._controller?.setSlopeLimit(value);
     }
+  }
+
+  constructor(entity: Entity) {
+    super(entity);
+    this._observeUpDirection();
+  }
+
+  /** Copies the unit up direction used by the simulation into `out`. */
+  getEffectiveUpDirection(out: Vector3): Vector3 {
+    return out.copyFrom(this._unitUpDirection);
   }
 
   /**
@@ -223,7 +233,7 @@ export class CharacterController extends Collider {
           contactOffset: this.contactOffset,
           collisionLayer: this._collisionLayerIndex,
           nonWalkableMode: this._nonWalkableMode,
-          upDirection: this._upDirection,
+          upDirection: this._unitUpDirection,
           slopeLimit: this._slopeLimit,
           position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
         });
@@ -248,6 +258,16 @@ export class CharacterController extends Collider {
     return null;
   }
 
+  /** @internal */
+  _onClone(target: CharacterController): void {
+    target._observeUpDirection();
+  }
+
+  protected override _onDestroy(): void {
+    this._upDirection._onValueChanged = null;
+    super._onDestroy();
+  }
+
   protected override _setIsTrigger(value: boolean): void {
     if (value) throw new Error("CharacterController cannot be a trigger.");
   }
@@ -267,12 +287,9 @@ export class CharacterController extends Collider {
     return this._controller;
   }
 
-  // Runtime Prefab calls use this method name.
-  private _setUpDirection(value: Readonly<Vector3Like>): void {
-    const up = PhysicsUtils.normalizeDirection(this._upDirection, value, "CharacterController upDirection");
-    if (up !== this._upDirection) {
-      this._upDirection = up;
-      this._controller?.setUpDirection(up);
-    }
+  private _observeUpDirection(): void {
+    PhysicsUtils.observeDirection(this._upDirection, this._unitUpDirection, "CharacterController upDirection", (unit) =>
+      this._controller?.setUpDirection(unit)
+    );
   }
 }

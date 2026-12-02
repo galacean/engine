@@ -484,7 +484,8 @@ describe("CharacterController", () => {
     const copy = clone.getComponent(CharacterController);
     expect(copy).not.toBe(controller);
     expect(copy.center).not.toBe(controller.center);
-    expect(copy.upDirection).toEqual(controller.upDirection);
+    expect(copy.upDirection).not.toBe(controller.upDirection);
+    expect(copy.upDirection.toJSON()).toEqual(controller.upDirection.toJSON());
     expect(copy.contactOffset).toBe(0.1);
     expect(copy.radius).toBe(0.2);
     expect(copy.height).toBe(1.4);
@@ -552,12 +553,12 @@ describe("CharacterController", () => {
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer3)).toBe(false);
   });
 
-  it("normalizes upDirection and retains it on a zero vector assignment", () => {
+  it("preserves authored upDirection and keeps the capsule upright on zero", () => {
     controller.upDirection = { x: 0, y: 2, z: 0 };
-    expect(controller.upDirection).toMatchObject({ x: 0, y: 1, z: 0 });
+    expect(controller.upDirection).toMatchObject({ x: 0, y: 2, z: 0 });
 
     controller.upDirection = { x: 0, y: 0, z: 0 };
-    expect(controller.upDirection.y).toBe(1);
+    expect(controller.upDirection.y).toBe(0);
 
     role.transform.setPosition(0, 3, 0);
     const flags = move(new Vector3(0, -5, 0));
@@ -604,13 +605,13 @@ describe("CharacterController", () => {
     const flags = move(new Vector3(0, -20, 0));
     expect(flags & ControllerCollisionFlag.Sides).toBeTruthy();
     expect(role.transform.worldPosition.y).toBeCloseTo(0.52, 2);
-    expect(controller.upDirection).toMatchObject({ x: 1, y: 0, z: 0 });
-    expect(original).toMatchObject({ x: 0, y: 1, z: 0 });
+    expect(controller.upDirection).toBe(original);
+    expect(original).toMatchObject({ x: 2, y: 0, z: 0 });
   });
 
   it.each([
-    { mode: AnimatorLayerBlendingMode.Override, x: 2 / Math.sqrt(5), z: 1 / Math.sqrt(5) },
-    { mode: AnimatorLayerBlendingMode.Additive, x: Math.SQRT1_2, z: Math.SQRT1_2 }
+    { mode: AnimatorLayerBlendingMode.Override, x: 1, z: 0.5 },
+    { mode: AnimatorLayerBlendingMode.Additive, x: 1, z: 1 }
   ])("blends upDirection from the current base layer and holds the last key (mode=$mode)", ({ mode, x, z }) => {
     const animator = root.addComponent(Animator);
     const animatorController = new AnimatorController(engine);
@@ -634,13 +635,6 @@ describe("CharacterController", () => {
       expect(controller.upDirection.x).toBeCloseTo(x);
       expect(controller.upDirection.z).toBeCloseTo(z);
     }
-  });
-
-  it("returns a read-only up direction snapshot", () => {
-    const { upDirection } = controller;
-    controller.upDirection = new Vector3(1, 0, 0);
-    expect(upDirection.y).toBe(1);
-    expect(controller.upDirection.x).toBe(1);
   });
 
   it("updates scene queries immediately when teleported via entity transform or center", () => {
@@ -845,10 +839,9 @@ describe("CharacterController", () => {
     }
     expect(controller.upDirection.y).toBeCloseTo(1, 5);
 
-    // A zero assignment keeps the last valid up direction in both the component and PhysX.
     controller.upDirection = new Vector3(0, 1, 0);
     controller.upDirection = new Vector3(0, 0, 0);
-    expect(controller.upDirection.y).toBeCloseTo(1, 5);
+    expect(controller.upDirection.y).toBe(0);
 
     role.transform.setPosition(0, 5, 0);
     controller.height = 1e-40;
@@ -935,10 +928,15 @@ describe("CharacterController", () => {
     const clone = entity.clone();
     try {
       const clonedController = clone.getComponent(CharacterController);
-      expect(clonedController.upDirection).toBe(cc.upDirection);
-      expect(() => Object.assign(clonedController.upDirection, { x: 0 })).toThrow(TypeError);
-      clonedController.upDirection = { x: 0, y: 1, z: 0 };
-      expect(cc.upDirection.x).toBe(1);
+      expect(clonedController.upDirection).not.toBe(up);
+      clone.transform.setPosition(10, 0, 0);
+      root.addChild(clone);
+      const cloneHit = new Ray(new Vector3(11.5, 0, 5), new Vector3(0, 0, -1));
+      expect(physics.raycast(cloneHit, 10, hit)).toBe(true);
+      expect(hit.collider).toBe(clonedController);
+      clonedController.upDirection.y = 2;
+      expect(physics.raycast(cloneHit, 10, hit)).toBe(false);
+      expect(up).toMatchObject({ x: 0, y: 0, z: 0 });
     } finally {
       clone.destroy();
     }

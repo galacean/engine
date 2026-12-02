@@ -123,6 +123,13 @@ describe("Physics gameplay integration", () => {
 
   it.each([
     { name: "unit Y", axis: { x: 0, y: 1, z: 0 }, x: 0, y: 1 },
+    { name: "Y written before X", axis: { y: 2, x: 0, z: 0 }, x: 0, y: 1 },
+    {
+      name: "subnormal XY",
+      axis: { x: Number.MIN_VALUE, y: Number.MIN_VALUE, z: 0 },
+      x: Math.SQRT1_2,
+      y: Math.SQRT1_2
+    },
     { name: "zero", axis: { x: 0, y: 0, z: 0 }, x: 1, y: 0 },
     { name: "partial XY", axis: { y: -1 }, x: Math.SQRT1_2, y: -Math.SQRT1_2 }
   ])("drives a loaded hinge around its $name scene axis", async ({ axis, x, y }) => {
@@ -140,7 +147,7 @@ describe("Physics gameplay integration", () => {
     const loaded = await engine.resourceManager.load<Scene>({ url, type: AssetType.Scene });
     try {
       const entity = loaded.rootEntities[0];
-      expect(entity.getComponent(HingeJoint)!.axis).toMatchObject({ x: expect.closeTo(x), y: expect.closeTo(y), z: 0 });
+      expect(entity.getComponent(HingeJoint)!.axis).toMatchObject({ x: 1, y: 0, z: 0, ...axis });
       loaded.physics._update(0.1);
       const velocity = entity.getComponent(Rigidbody)!.angularVelocity;
       const speed = velocity.length();
@@ -171,32 +178,16 @@ describe("Physics gameplay integration", () => {
     expect(awake.transform.position.y).toBeLessThan(0);
   });
 
-  it("loads a complete hinge axis from a runtime Prefab call", async () => {
-    const prefab = await loadPrefab("hinge-axis.prefab", {
-      version: "2.0",
-      refs: [],
-      entities: [{ name: "hinge", components: [0, 1] }],
-      components: [
-        { type: "Rigidbody" },
-        { type: "HingeJoint", calls: [{ method: "_setAxis", args: [{ x: 0, y: 2, z: 0 }] }] }
-      ],
-      root: 0
-    });
-    const entity = prefab.instantiate();
-    root.addChild(entity);
-    expect(entity.getComponent(HingeJoint)!.axis).toMatchObject({ x: 0, y: 1, z: 0 });
-  });
-
-  it("loads direction snapshots from runtime Prefab calls and isolates nested Prefab overrides", async () => {
+  it("applies sparse Prefab direction overrides to independent authored vectors", async () => {
     const basePath = "direction-base.prefab";
     const basePrefab = await loadPrefab(basePath, {
       version: "2.0",
       refs: [],
       entities: [{ name: "base", components: [0, 1, 2] }],
       components: [
-        { type: "CharacterController", calls: [{ method: "_setUpDirection", args: [{ x: 0, y: 2, z: 0 }] }] },
+        { type: "CharacterController", props: { radius: 0.2, height: 4, upDirection: { x: 2, y: 2, z: 0 } } },
         { type: "Rigidbody" },
-        { type: "HingeJoint", calls: [{ method: "_setAxis", args: [{ x: 2, y: 0, z: 0 }] }] }
+        { type: "HingeJoint", props: { axis: { x: 0, y: 2, z: 0 } } }
       ],
       root: 0
     });
@@ -205,7 +196,7 @@ describe("Physics gameplay integration", () => {
       version: "2.0",
       refs: [{ url: basePath, type: AssetType.Prefab }],
       entities: [
-        { name: "wrapper", children: [1, 2, 3] },
+        { name: "wrapper", children: [1, 2, 3, 4] },
         { instance: { asset: 0 } },
         {
           instance: {
@@ -225,27 +216,25 @@ describe("Physics gameplay integration", () => {
                 {
                   path: [],
                   selector: { type: "HingeJoint", index: 0 },
-                  props: { axis: { x: 0, y: 1 } }
-                },
-                {
-                  path: [],
-                  selector: { type: "HingeJoint", index: 0 },
                   props: { axis: { z: 1 } }
                 }
               ]
             }
           }
         },
-        {
+        ...[
+          { x: 0, y: 0, z: 0 },
+          { y: 0, x: 0, z: 0 }
+        ].map((upDirection) => ({
           instance: {
             asset: 0,
             overrides: {
               componentProps: [
-                { path: [], selector: { type: "CharacterController", index: 0 }, props: { upDirection: { y: 0 } } }
+                { path: [], selector: { type: "CharacterController", index: 0 }, props: { upDirection } }
               ]
             }
           }
-        }
+        }))
       ],
       components: [],
       root: 0
@@ -259,26 +248,46 @@ describe("Physics gameplay integration", () => {
     const siblingCC = wrapper.children[0].getComponent(CharacterController)!;
     const overriddenCC = wrapper.children[1].getComponent(CharacterController)!;
     const freshCC = freshBase.getComponent(CharacterController)!;
-    expect(overriddenCC.upDirection.x).toBeCloseTo(0.5);
-    expect(overriddenCC.upDirection.y).toBeCloseTo(0.5);
-    expect(overriddenCC.upDirection.z).toBeCloseTo(Math.SQRT1_2);
-    const zeroOverride = wrapper.children[2].getComponent(CharacterController)!;
-    expect(zeroOverride.upDirection).toMatchObject({ x: 0, y: 1, z: 0 });
-    expect(physics.overlapSphereAll(new Vector3(0, 0.8, 0), 0.01)).toContain(zeroOverride);
-    expect(physics.overlapSphereAll(new Vector3(0.8, 0, 0), 0.01)).not.toContain(zeroOverride);
-    expect(siblingCC.upDirection).toMatchObject({ x: 0, y: 1, z: 0 });
-    expect(freshCC.upDirection).toMatchObject({ x: 0, y: 1, z: 0 });
+    expect(overriddenCC.upDirection).toMatchObject({ x: 1, y: 2, z: 1 });
+    for (const child of wrapper.children.slice(2)) {
+      const zeroOverride = child.getComponent(CharacterController)!;
+      expect(zeroOverride.upDirection).toMatchObject({ x: 0, y: 0, z: 0 });
+      expect(physics.overlapSphereAll(new Vector3(1, 1, 0), 0.01)).toContain(zeroOverride);
+      expect(physics.overlapSphereAll(new Vector3(0, 1.4, 0), 0.01)).not.toContain(zeroOverride);
+    }
+    expect(siblingCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
+    expect(freshCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
 
     const siblingJoint = wrapper.children[0].getComponent(HingeJoint)!;
     const overriddenJoint = wrapper.children[1].getComponent(HingeJoint)!;
     const freshJoint = freshBase.getComponent(HingeJoint)!;
-    expect(overriddenJoint.axis).toMatchObject({
-      x: 0,
-      y: expect.closeTo(Math.SQRT1_2),
-      z: expect.closeTo(Math.SQRT1_2)
-    });
-    expect(siblingJoint.axis).toMatchObject({ x: 1, y: 0, z: 0 });
-    expect(freshJoint.axis).toMatchObject({ x: 1, y: 0, z: 0 });
+    expect(overriddenJoint.axis).toMatchObject({ x: 0, y: 2, z: 1 });
+    overriddenJoint.axis.x = 3;
+    expect(siblingJoint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
+    expect(freshJoint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
+  });
+
+  it("keeps cloned script references connected to their own physics directions", () => {
+    class DirectionReferences extends Script {
+      axis: Vector3;
+      up: Vector3;
+    }
+    const source = root.createChild("source");
+    const refs = source.addComponent(DirectionReferences);
+    refs.axis = source.addComponent(HingeJoint).axis;
+    refs.up = source.addComponent(CharacterController).upDirection;
+    const clone = source.clone();
+    root.addChild(clone);
+    const clonedRefs = clone.getComponent(DirectionReferences)!;
+    const hinge = clone.getComponent(HingeJoint)!;
+    const controller = clone.getComponent(CharacterController)!;
+    expect(clonedRefs.axis).toBe(hinge.axis);
+    expect(clonedRefs.up).toBe(controller.upDirection);
+    expect(() => (clonedRefs.axis.y = Infinity)).toThrow();
+    clonedRefs.up.set(2, 0, 0);
+    expect(controller.getEffectiveUpDirection(new Vector3())).toMatchObject({ x: 1, y: 0, z: 0 });
+    expect(physics.overlapSphereAll(new Vector3(0.8, 0, 0), 0.01)).toContain(controller);
+    expect(refs.up).toMatchObject({ x: 0, y: 1, z: 0 });
   });
 
   it("defers automatic connectedAnchor calculation on a detached joint until it enters a scene", () => {

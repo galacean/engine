@@ -64,12 +64,13 @@ label: Physics
 | [**stepOffset**](/apis/core/#CharacterController-stepOffset) | 请求的台阶高度，使用世界单位。非有限值会抛出异常，负值会限制为 0。组件会保留声明值，并在同步时将实际生效的步高限幅至缩放后的有效胶囊总高内。 | 0.5 |
 | [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | 角色可以行走的最大斜坡角度（度）。<ul><li>超过此角度的斜面将被视为不可行走的墙壁</li><li>影响角色的爬坡能力</li></ul> | 45° |
 | [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | 定义如何处理不可行走的表面。<ul><li>PreventClimbing：阻止角色攀爬不可行走的斜坡，但不会强制其他移动（默认）</li><li>PreventClimbingAndForceSliding：阻止角色攀爬不可行走的斜坡，并强制角色沿斜坡滑下</li></ul> | PreventClimbing |
-| [**upDirection**](/apis/core/#CharacterController-upDirection) | 世界空间中单位向上方向的只读快照，影响移动和碰撞检测的方向判定。赋值时需传入完整方向向量并自动归一化；零向量保持原方向不变，非有限长度会抛出异常。 | (0, 1, 0) |
+| [**upDirection**](/apis/core/#CharacterController-upDirection) | 世界空间中可编辑的向上方向，影响移动和碰撞检测。向量保留填写的分量。设为零时，物理继续使用上次非零方向。长度非有限时抛出异常。 | (0, 1, 0) |
 
 ## 公开方法
 
 | 方法名 | 描述 |
 | ---- | ---- |
+| [**getEffectiveUpDirection**](/apis/core/#CharacterController-getEffectiveUpDirection) | 将物理模拟当前使用的单位方向复制到传入的向量。 |
 | [**move**](/apis/core/#CharacterController-move) | 移动角色控制器，并立即把结果写入实体的世界坐标。返回一个碰撞标志值，标识碰撞状态；控制器不在场景中时返回 0。<ul><li>displacement：移动向量</li><li>minDist：最小移动距离</li><li>elapsedTime：经过的时间</li></ul> |
 
 角色控制器不支持 `getClosestPoint`，调用时返回 -1。

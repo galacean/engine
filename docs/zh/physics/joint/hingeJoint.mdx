@@ -45,7 +45,7 @@ label: Physics
 
 ### 旋转设置
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  定义铰链的旋转轴方向。物体将沿着这个轴进行旋转。
+  铰链在本地空间中的旋转轴。可以直接修改分量，读回时保留输入的长度。轴设为零向量时，关节继续绕上一次的非零方向旋转。
 
 ### 运动限制
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  

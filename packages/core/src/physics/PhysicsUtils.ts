@@ -1,4 +1,4 @@
-import { Matrix, Quaternion, Vector3, type Vector3Like } from "@galacean/engine-math";
+import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
 import type { Entity } from "../Entity";
 import type { Layer } from "../Layer";
 import { JointAnchorFrame } from "./joint/JointAnchorFrame";
@@ -66,19 +66,34 @@ export class PhysicsUtils {
     return Math.max(0, value);
   }
 
-  /** Validate the whole input before replacing a unit direction snapshot. */
-  static normalizeDirection(current: Vector3, value: Readonly<Vector3Like>, property: string): Vector3 {
-    let { x, y, z } = value;
-    const length = Math.hypot(x, y, z);
-    if (!Number.isFinite(length)) {
-      throw new Error(`${property} must be finite.`);
-    }
-    if (length === 0) return current;
-
-    x /= length;
-    y /= length;
-    z /= length;
-    return x === current.x && y === current.y && z === current.z ? current : Object.freeze(new Vector3(x, y, z));
+  /** Keep a unit direction for simulation while preserving the components edited by scripts and Prefabs. */
+  static observeDirection(value: Vector3, unit: Vector3, property: string, apply: (unit: Vector3) => void): void {
+    let { x: lastX, y: lastY, z: lastZ } = value;
+    value._onValueChanged = () => {
+      let { x, y, z } = value;
+      if (x === lastX && y === lastY && z === lastZ) return;
+      // Scale before taking the length so even subnormal inputs produce a unit vector.
+      const scale = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) || 1;
+      x /= scale;
+      y /= scale;
+      z /= scale;
+      const length = Math.sqrt(x * x + y * y + z * z);
+      if (!Number.isFinite(scale * length)) {
+        // Vector3 notifies after writing. Restore the last accepted input, including its magnitude.
+        value.set(lastX, lastY, lastZ);
+        throw new Error(`${property} must be finite.`);
+      }
+      lastX = value.x;
+      lastY = value.y;
+      lastZ = value.z;
+      if (length === 0) return;
+      x /= length;
+      y /= length;
+      z /= length;
+      if (unit.x !== x || unit.y !== y || unit.z !== z) {
+        apply(unit.set(x, y, z));
+      }
+    };
   }
 
   /** Scale a local offset into the Entity's rotation-aligned actor frame. */
