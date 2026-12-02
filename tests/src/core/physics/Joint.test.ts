@@ -17,7 +17,7 @@ import {
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { HorizontalAlignmentMode, UITransform } from "@galacean/engine-ui";
-import { Ray, Vector3 } from "@galacean/engine-math";
+import { Matrix, Ray, Vector3 } from "@galacean/engine-math";
 import {
   ParserContext,
   ParserType
@@ -1510,7 +1510,8 @@ describe("Joint", function () {
       rotation: new Vector3(35, 41, 22),
       point: new Vector3(2, 3, 4)
     },
-    { scale: new Vector3(1e-7, 1, 1), outerAngle: 45, rotation: new Vector3(0, 0, 45), point: new Vector3(1, 1, 0) }
+    { scale: new Vector3(1e-7, 1, 1), outerAngle: 45, rotation: new Vector3(0, 0, 45), point: new Vector3(1, 1, 0) },
+    { scale: new Vector3(1e-7, 1e-7, 1e-7), outerAngle: 0, rotation: new Vector3(), point: new Vector3(2, 3, 4) }
   ])(
     "preserves reachable thin axes when capturing an automatic anchor (parent rotation $outerAngle)",
     ({ scale, outerAngle, rotation, point }) => {
@@ -1531,6 +1532,23 @@ describe("Joint", function () {
       expect(Vector3.distance(owner.transform.worldPosition, point)).toBeLessThan(0.001);
     }
   );
+
+  it.each([2 ** -22, 0.25])("recovers the first local axis of a nearly coplanar body with second axis %s", (s) => {
+    const target = rootEntity.createChild();
+    const matrix = new Matrix(1, 1, 0, 0, s, 0, s, 0, 1, 1, 2 ** -80, 0, 0, 0, 0, 1);
+    target.transform.localMatrix = matrix;
+    const body = target.addComponent(Rigidbody);
+    body.isKinematic = true;
+    const owner = rootEntity.createChild();
+    owner.transform.setPosition(1, 1, 0);
+    const joint = owner.addComponent(FixedJoint);
+    joint.connectedBody = body;
+    expect(Vector3.distance(joint.connectedAnchor, new Vector3(1, 0, 0))).toBe(0);
+    matrix.elements[10] = 1;
+    target.transform.localMatrix = matrix;
+    engine.sceneManager.activeScene.physics._update(0.2);
+    expect(Vector3.distance(owner.transform.worldPosition, new Vector3(1, 1, 0))).toBeLessThan(0.001);
+  });
 
   it("keeps a captured anchor stable as a flattened target rotates", () => {
     const physics = engine.sceneManager.activeScene.physics;
@@ -1561,6 +1579,14 @@ describe("Joint", function () {
     original.isKinematic = true;
     const joint = owner.addComponent(FixedJoint);
     joint.connectedBody = original;
+
+    const authored = rootEntity.createChild();
+    // The first and third basis columns are identical after Float32 storage.
+    authored.transform.localMatrix = new Matrix(0.1, 0.2, 0.3, 0, 0.4, 0.5, 0.6, 0, 0.1, 0.2, 0.3, 0, 0, 0, 0, 1);
+    const coplanar = authored.addComponent(Rigidbody);
+    coplanar.isKinematic = true;
+    expect(() => (joint.connectedBody = coplanar)).toThrow(/invertible connected Transform/);
+    expect(joint.connectedBody).toBe(original);
 
     const parent = rootEntity.createChild();
     parent.transform.setRotation(0, 0, 30);

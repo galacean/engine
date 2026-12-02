@@ -412,8 +412,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       Quaternion.invert(inverse, inverse);
       if (automatic) {
         point.subtract(position);
-        Vector3.transformByQuat(point, inverse, point);
-        if (!PhysicsUtils.tryUnscaleFromActorFrame(body.entity, point)) return null;
+        if (!PhysicsUtils.tryWorldOffsetToLocal(body.entity, point, inverse)) return null;
       }
       if (updateRotation) Quaternion.multiply(inverse, rotation, rotation);
     }

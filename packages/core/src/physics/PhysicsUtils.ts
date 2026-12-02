@@ -8,11 +8,6 @@ import type { Layer } from "../Layer";
 export class PhysicsUtils {
   private static readonly _frameRotation = new Quaternion();
 
-  private static readonly _tempAxisX = new Vector3();
-  private static readonly _tempAxisY = new Vector3();
-  private static readonly _tempAxisZ = new Vector3();
-  private static readonly _tempCross = new Vector3();
-
   static differsExact(a: Vector3, b: Vector3): boolean {
     return a.x !== b.x || a.y !== b.y || a.z !== b.z;
   }
@@ -110,33 +105,36 @@ export class PhysicsUtils {
   /** Scale a local offset into the Entity's rotation-aligned actor frame. */
   static scaleToActorFrame(entity: Entity, local: Vector3, out: Vector3): void {
     const scale = PhysicsUtils._getDiagonalScale(entity);
-    if (scale) {
-      Vector3.multiply(local, scale, out);
-      return;
-    }
+    if (scale) return Vector3.multiply(local, scale, out);
     const transform = entity.transform;
     Vector3.transformNormal(local, transform.worldMatrix, out);
     const rotation = PhysicsUtils._frameRotation;
     Quaternion.normalize(transform.worldRotationQuaternion, rotation);
-    rotation.conjugate();
-    Vector3.transformByQuat(out, rotation, out);
+    out.transformByQuat(rotation.conjugate());
   }
 
-  /** Recover a local offset for automatic joint capture. A nonzero offset requires an invertible transform. */
-  static tryUnscaleFromActorFrame(entity: Entity, offset: Vector3): boolean {
-    if (offset.x === 0 && offset.y === 0 && offset.z === 0) {
-      return true;
+  /** Recover a local anchor from a world offset measured from the simulated actor's origin. */
+  static tryWorldOffsetToLocal(entity: Entity, offset: Vector3, inverseActorRotation: Quaternion): boolean {
+    if (offset.x === 0 && offset.y === 0 && offset.z === 0) return true;
+    const basis = entity.transform.worldMatrix.elements;
+    const determinant = PhysicsUtils._linearDeterminant(basis);
+    if (!determinant) return false;
+    // A rounded world matrix can regain rank after a local transform loses an axis.
+    if (entity.parent) {
+      for (let node: Entity | null = entity; node; node = node.parent) {
+        if (!PhysicsUtils._linearDeterminant(node.transform.localMatrix.elements)) return false;
+      }
     }
-    const determinant = PhysicsUtils._getWorldDeterminant(entity);
-    if (determinant === 0) return false;
     const scale = PhysicsUtils._getDiagonalScale(entity);
     if (scale) {
-      offset.divide(scale);
+      offset.transformByQuat(inverseActorRotation).divide(scale);
     } else {
-      const transform = entity.transform;
-      Quaternion.normalize(transform.worldRotationQuaternion, PhysicsUtils._frameRotation);
-      Vector3.transformByQuat(offset, PhysicsUtils._frameRotation, offset);
-      PhysicsUtils._worldOffsetToLocal(entity, offset, determinant);
+      const { x, y, z } = offset;
+      offset.set(
+        PhysicsUtils._linearDeterminant(basis, 4, 8, x, y, z) / determinant,
+        PhysicsUtils._linearDeterminant(basis, 8, 0, x, y, z) / determinant,
+        PhysicsUtils._linearDeterminant(basis, 0, 4, x, y, z) / determinant
+      );
     }
     return true;
   }
@@ -150,29 +148,34 @@ export class PhysicsUtils {
     return index;
   }
 
-  /** A rounded world matrix can appear invertible even when a local transform has lost an axis. */
-  private static _getWorldDeterminant(entity: Entity): number {
-    const determinant = entity.transform.worldMatrix.determinant();
-    if (determinant !== 0 && entity.parent) {
-      for (let node: Entity | null = entity; node; node = node.parent) {
-        if (node.transform.localMatrix.determinant() === 0) return 0;
-      }
-    }
-    return determinant;
-  }
+  private static _linearDeterminant(e: Float32Array, a = 4, b = 8, x = e[0], y = e[1], z = e[2]): number {
+    const dx = x * (e[a + 1] * e[b + 2] - e[a + 2] * e[b + 1]);
+    const dy = y * (e[a + 2] * e[b] - e[a] * e[b + 2]);
+    const dz = z * (e[a] * e[b + 1] - e[a + 1] * e[b]);
+    const det = dx + dy + dz;
+    // Keep Float32 precision in the solve when the cofactor terms cancel.
+    if (!(Math.abs(det) < 2 ** -24 * (Math.abs(dx) + Math.abs(dy) + Math.abs(dz)))) return det;
 
-  private static _worldOffsetToLocal(entity: Entity, offset: Vector3, determinant: number): void {
-    const e = entity.transform.worldMatrix.elements;
-    const a = PhysicsUtils._tempAxisX.copyFromArray(e, 0);
-    const b = PhysicsUtils._tempAxisY.copyFromArray(e, 4);
-    const c = PhysicsUtils._tempAxisZ.copyFromArray(e, 8);
-    const cross = PhysicsUtils._tempCross;
-    Vector3.cross(b, c, cross);
-    const x = Vector3.dot(offset, cross) / determinant;
-    Vector3.cross(c, a, cross);
-    const y = Vector3.dot(offset, cross) / determinant;
-    Vector3.cross(a, b, cross);
-    offset.set(x, y, Vector3.dot(offset, cross) / determinant);
+    // One binary radix digit covers a Float32 fraction, two cover the smallest Float64 (2^-1074).
+    const radix = 2 ** 537;
+    const unit = BigInt(radix);
+    const n = (i: number): bigint => BigInt(e[i] * radix);
+    const fixed = (value: number): bigint => {
+      if (Number.isInteger(value)) return BigInt(value) * unit * unit;
+      const scaled = value * radix;
+      return Number.isInteger(scaled) ? BigInt(scaled) * unit : BigInt(scaled * radix);
+    };
+    let sum =
+      fixed(x) * (n(a + 1) * n(b + 2) - n(a + 2) * n(b + 1)) +
+      fixed(y) * (n(a + 2) * n(b) - n(a) * n(b + 2)) +
+      fixed(z) * (n(a) * n(b + 1) - n(a + 1) * n(b));
+    // Divide out four radix digits without overflowing the intermediate Number.
+    let fraction = 0;
+    for (let i = 0; i < 4; i++) {
+      fraction = (Number(sum % unit) + fraction) / radix;
+      sum /= unit;
+    }
+    return Number(sum) + fraction;
   }
 
   private static _getDiagonalScale(entity: Entity): Vector3 | null {
@@ -180,16 +183,11 @@ export class PhysicsUtils {
     // Consume WorldScale so a subsequent edit can notify the joint again.
     const scale = transform.lossyWorldScale;
     if (Matrix._matchesTRS(transform.worldMatrix, scale, transform.worldRotationQuaternion)) return scale;
-    const parent = entity.parent;
-    if (!parent || !parent.transform._getWorldUniformScaling()) return null;
-
-    // Products of ordinary rotations can round a near-zero coefficient differently from their quaternion product.
-    // Uniform ancestors still cancel in actor space if each local matrix actually represents its declared TRS.
-    for (let node: Entity | null = entity; node; node = node.parent) {
-      const local = node.transform;
-      if (!Matrix._matchesTRS(local.localMatrix, local.scale, local.rotationQuaternion)) return null;
-    }
-    return scale;
+    // The parent's uniform classification already covers all ancestors, including authored local matrices.
+    return entity.parent?.transform._getWorldUniformScaling() &&
+      Matrix._matchesTRS(transform.localMatrix, transform.scale, transform.rotationQuaternion)
+      ? scale
+      : null;
   }
 
   private static _componentDiffersF32(a: number, b: number): boolean {
