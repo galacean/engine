@@ -1,7 +1,7 @@
 import { IClone } from "@galacean/engine-design";
 import { ContentRestorer, Engine, EngineObject, Logger, Utils } from "..";
 import type { Shader } from "../shader/Shader";
-import { AssetPromise } from "./AssetPromise";
+import { AssetPromise, PromiseState } from "./AssetPromise";
 import { GraphicsResource } from "./GraphicsResource";
 import { Loader } from "./Loader";
 import { LoadItem } from "./LoadItem";
@@ -440,7 +440,7 @@ export class ResourceManager {
     const promises = this._loadingPromises.get(url);
     if (!promises) return undefined;
     for (const promise of promises) {
-      if (!promise._hasKnownFailure) {
+      if (promise._state !== PromiseState.Rejected && promise._state !== PromiseState.Canceled) {
         return promise;
       }
     }

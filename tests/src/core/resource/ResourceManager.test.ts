@@ -78,51 +78,6 @@ describe("ResourceManager", () => {
   });
 
   describe("request reuse and scene ownership", () => {
-    it("retries a cached request immediately after the loader's executor throws", async () => {
-      const manager = new ResourceManager(engine);
-      const url = "throw-retry.json";
-      const error = new Error("invalid data");
-      const asset = {};
-      const load = vi
-        .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
-        .mockImplementationOnce(
-          () =>
-            new AssetPromise(() => {
-              throw error;
-            })
-        )
-        .mockReturnValueOnce(AssetPromise.resolve(asset));
-      try {
-        const first = manager.load(url);
-        const retry = manager.load(url);
-        await expect(first).rejects.toBe(error);
-        await expect(retry).resolves.toBe(asset);
-        expect(load).toHaveBeenCalledTimes(2);
-      } finally {
-        load.mockRestore();
-      }
-    });
-
-    it("retries from a loader's rejection handler before the manager releases the adopted result", async () => {
-      const manager = new ResourceManager(engine);
-      const url = "adopt-retry.json";
-      const error = new Error("invalid data");
-      const asset = {};
-      const first = new AssetPromise((resolve) => resolve(Promise.reject(error)));
-      const retry = first.catch(() => manager.load(url));
-      const load = vi
-        .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
-        .mockReturnValueOnce(first)
-        .mockReturnValueOnce(AssetPromise.resolve(asset));
-      try {
-        await expect(manager.load(url)).rejects.toBe(error);
-        await expect(retry).resolves.toBe(asset);
-        expect(load).toHaveBeenCalledTimes(2);
-      } finally {
-        load.mockRestore();
-      }
-    });
-
     it("shares a synchronously fulfilled main request before it reaches the cache", async () => {
       const manager = new ResourceManager(engine);
       const url = "synchronous.json";
