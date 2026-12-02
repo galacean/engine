@@ -1,0 +1,19 @@
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_3ad2c089f57197 7,89,170,202,345,610,613-617
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "67df1ae8d3240bdbeb675e4412de975ce1440dd4",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
