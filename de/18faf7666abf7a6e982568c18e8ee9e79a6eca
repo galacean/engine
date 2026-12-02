@@ -1,0 +1,34 @@
+packages/core/src/physics/Collider.ts
+  s_a20fbf413cca3c::t_9402f5d7195043 241
+tests/src/core/physics/HingeJoint.test.ts
+  s_a20fbf413cca3c::t_9402f5d7195043 580,588,591
+packages/core/src/physics/joint/HingeJoint.ts
+  s_a20fbf413cca3c::t_9402f5d7195043 2,49,153
+  s_a20fbf413cca3c::t_602e15f32eb75b 238
+packages/design/src/physics/shape/IPhysicsShape.ts
+  s_a20fbf413cca3c::t_9402f5d7195043 44-46
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_a20fbf413cca3c::t_9402f5d7195043 68-74
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  s_a20fbf413cca3c::t_9402f5d7195043 11,14,70,85-86,97-98
+tests/src/core/physics/PhysXRuntime.test.ts
+  s_a20fbf413cca3c::t_d6cea8a247733d 1,4-45
+packages/design/src/physics/joints/IHingeJoint.ts
+  s_a20fbf413cca3c::t_9402f5d7195043 15,26-27,34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "de18faf7666abf7a6e982568c18e8ee9e79a6eca",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
