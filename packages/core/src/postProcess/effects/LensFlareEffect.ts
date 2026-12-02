@@ -12,8 +12,6 @@ export enum LensFlareResolution {
 
 /** Screen-space lens flare generated from bright pixels in the composited camera color. */
 export class LensFlareEffect extends PostProcessEffect {
-  static readonly SHADER_NAME = "PostProcess/LensFlare";
-
   // LensFlare shader properties
   /** @internal */
   static readonly _ghostMacro = ShaderMacro.getByName("LENS_FLARE_GHOST");
