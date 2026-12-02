@@ -79,6 +79,8 @@ try {
         !atlases.some(
           (atlas) =>
             atlas.speciesGroup === group &&
+            atlas.billboard.views === 9 &&
+            atlas.billboard.cards === 9 &&
             atlas.billboard.textures.length === 3 &&
             atlas.billboard.textures.reduce((sum, texture) => sum + texture.bytes, 0) === atlas.billboard.totalBytes &&
             atlas.octahedral.views === 49 &&
@@ -89,9 +91,11 @@ try {
   ) {
     throw Error("Expected one colour/surface-data/leaf-weight texture set per representation and species.");
   }
-  for (const radius of [20, 60, 300]) {
+  const radii = (url.searchParams.get("benchmarkRadii") ?? "20,60,300").split(",").map(Number);
+  const modes = (url.searchParams.get("benchmarkModes") ?? "billboard,octahedral,auto,detail,low").split(",");
+  if (result.cases.length !== radii.length * modes.length) throw Error("Unexpected benchmark case count.");
+  for (const radius of radii) {
     const cases = result.cases.filter((c) => c.radius === radius);
-    const modes = ["billboard", "octahedral", "auto", "detail", "low"];
     if (cases.length !== modes.length || modes.some((mode) => !cases.some((c) => c.mode === mode)))
       throw Error("Missing forest modes.");
     const counts = cases[0].profile.map((p) => p.visibleTrees);
@@ -111,6 +115,11 @@ try {
       )
         throw Error("Inconsistent tree visibility or missing instanced draws.");
       if (!item.textures.length) throw Error("Missing tree texture accounting.");
+      if (
+        item.mode === "billboard" &&
+        item.profile.some((p) => p.triangles !== p.instances * 18 + 3 || p.shadowTriangles % 18 !== 0)
+      )
+        throw Error("Expected 18 submitted billboard triangles per tree, plus the ground and final blit.");
       if (item.mode === "billboard" || item.mode === "octahedral") {
         const used = new Set(item.textures.map((texture) => texture.id));
         const expected = item.mode === "billboard" ? atlasIds : impostorIds;

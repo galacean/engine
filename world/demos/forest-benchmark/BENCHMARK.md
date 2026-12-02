@@ -1,5 +1,7 @@
 # Forest benchmark — 2026-12-01
 
+> Historical result for commit `c36b9302a`: Billboard here is the earlier single camera-facing card selecting eight views. These timings do not measure the subsequent nine-card billboard. Octahedral and mesh rendering are unchanged by that geometry update.
+
 Base: `5d36166cc30281a7138f9845a4118e2371ddd7a7`. Apple M3 Pro, Chrome 158 / ANGLE Metal; 960 × 720 canvas, DPR 1. Seed 1729, layout `a221cbb7`: 1,024 trees, 528 fir and 496 birch (three birch models), 16 seeded appearances. Two shadow cascades, 450 m shadow distance, wind off.
 
 Three interleaved 360° orbits per case at 20, 60 and 300 m from the forest centre; 540 paced frames and 108 separate GPU-profile frames per case. These are desktop results. See [methodology and reproduction](README.md) and the [machine-readable summary](benchmark-2026-12-01.json).

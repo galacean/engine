@@ -17,8 +17,9 @@ import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { initializeAssetAssemblySurfaceMaterialState } from "@galacean/engine-world-planning/integrations/vegetation/TreeAssemblyGrasslandsLighting";
 import "@galacean/engine-world-planning/runtime/script-registry";
 import { benchmark, makeTimer, percentile, type Mode, type Pose } from "./Benchmark";
-import { billboardTextureMemory, createBillboard, viewIndex } from "./Billboard";
+import { billboardTextureMemory, createBillboard } from "./Billboard";
 import { createOctahedral, type CaptureDisplay } from "./Octahedral";
+import { BILLBOARD_VIEWS } from "./BillboardViews";
 import { OCTAHEDRAL_VIEWS } from "./OctahedralViews";
 import { loadTree, species } from "./Tree";
 
@@ -166,7 +167,7 @@ async function start() {
             .map(([x, y, weight]) => `(${x}, ${y}) ${Math.round(weight * 100)}%`)
             .join(" · ")
         : mode === "billboard"
-          ? `Capture ${viewIndex(angle) * 45}° · one quad`
+          ? "8 vertical + 1 horizontal card · 18 triangles"
           : level === null
             ? "Mesh culled"
             : `Mesh LOD ${level}`;
@@ -175,7 +176,7 @@ async function start() {
   setPreviewEnvironment(false);
   engine.update();
   const sourceFirstDraw = params.get("source") === "drawn" ? await time(() => show("detail", 0, 35)) : null;
-  status.textContent = `Capturing ${OCTAHEDRAL_VIEWS} hemisphere views and eight comparison views…`;
+  status.textContent = `Capturing ${OCTAHEDRAL_VIEWS} hemisphere views and nine billboard views…`;
   const initialTile = Number(tileInput.value);
   const viewCpuMs: number[] = [];
   const firstBake = { tile: initialTile, ...(await time(() => bake(initialTile, viewCpuMs))), viewCpuMs };
@@ -282,14 +283,14 @@ async function start() {
   }
   function displayBake(tile: number, timing: Awaited<ReturnType<typeof time>>) {
     const gpu = timing.gpuMs === null ? "GPU timer unavailable" : timing.gpuMs.toFixed(1) + " ms GPU";
-    status.textContent = `${OCTAHEDRAL_VIEWS} hemisphere + 8 comparison views at ${tile} px · ${timing.cpuMs.toFixed(1)} ms CPU · ${gpu}`;
+    status.textContent = `${OCTAHEDRAL_VIEWS} hemisphere + ${BILLBOARD_VIEWS} billboard views at ${tile} px · ${timing.cpuMs.toFixed(1)} ms CPU · ${gpu}`;
     const memory = atlasMemory();
     const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
     $("texture-memory").textContent =
       `Impostor textures: ${mib(memory.totalBytes)} MiB including mipmaps ` +
       `(${mib(memory.colorBytes)} color + ${mib(memory.normalDepthBytes)} normals/depth + ${mib(memory.leafBytes)} leaf weight). ` +
       `${memory.width} × ${memory.height} per atlas · ${memory.colorFormat} + ${memory.normalDepthFormat} + ${memory.leafFormat}. ` +
-      `Lit eight-view billboard adds ${mib(memory.comparisonBytes)} MiB (colour + normals/shading + leaf weight). ` +
+      `Lit nine-card billboard adds ${mib(memory.comparisonBytes)} MiB (colour + normals/shading + leaf weight). ` +
       `Atlas total in this preview: ${mib(memory.previewTotalBytes)} MiB.`;
   }
   function atlasMemory() {

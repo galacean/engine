@@ -2,11 +2,31 @@ import { TerrainRenderSubmissionMonitor } from "@galacean/engine-terrain/terrain
 import { makeTimer, percentile } from "../tree-billboard/Benchmark";
 import { modeLabels, type OrbitMode } from "./Forest";
 
-export const radii = [20, 60, 300] as const;
-const modes: OrbitMode[] = ["billboard", "octahedral", "auto", "detail", "low"];
-const framesPerLap = 180;
-const laps = 3;
-const profileSteps = 36;
+const sweep = new URLSearchParams(location.search);
+function integer(name: string, fallback: number, min: number, max: number) {
+  const value = Number(sweep.get(name) ?? fallback);
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${name} must be ${min}–${max}.`);
+  return value;
+}
+export const radii = (sweep.get("benchmarkRadii") ?? "20,60,300").split(",").map(Number);
+const modes = (sweep.get("benchmarkModes") ?? "billboard,octahedral,auto,detail,low").split(",") as OrbitMode[];
+if (!radii.length || radii.some((r) => !Number.isFinite(r) || r < 1 || r > 450) || new Set(radii).size !== radii.length)
+  throw new Error("benchmarkRadii must contain unique radii between 1 and 450 metres.");
+if (!modes.length || modes.some((m) => !Object.hasOwn(modeLabels, m)) || new Set(modes).size !== modes.length)
+  throw new Error("benchmarkModes must contain unique billboard, octahedral, auto, detail or low modes.");
+const orderOffset = integer("benchmarkOrder", 0, 0, 1000);
+const framesPerLap = integer("benchmarkFrames", 180, 12, 1800);
+const laps = integer("benchmarkLaps", 3, 1, 9);
+const profileSteps = integer("benchmarkProfileSteps", 36, 8, 360);
+export const benchmarkRoute = {
+  radiiMetres: radii,
+  modes,
+  orderOffset,
+  degreesPerLap: 360,
+  laps,
+  framesPerLap,
+  profiledHeadingsPerLap: profileSteps
+};
 const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
@@ -86,9 +106,10 @@ export async function measureForestOrbits(lab: OrbitLab, status: (text: string) 
   // Interleave full laps across all cases and rotate the starting mode and radius each round.
   for (let round = 0; round < laps; round++) {
     for (let r = 0; r < radii.length; r++) {
-      const ri = (r + round) % radii.length;
+      const order = round + orderOffset;
+      const ri = (r + order) % radii.length;
       for (let m = 0; m < modes.length; m++) {
-        const mi = (ri + round + (round % 2 ? modes.length - 1 - m : m)) % modes.length;
+        const mi = (ri + order + (order % 2 ? modes.length - 1 - m : m)) % modes.length;
         const item = cases[ri * modes.length + mi];
         lab.select(item.mode);
         status(`${item.radius} m · ${modeLabels[item.mode]} · lap ${round + 1}/${laps}`);
@@ -153,7 +174,7 @@ export async function measureForestOrbits(lab: OrbitLab, status: (text: string) 
     };
   });
   return {
-    route: { radiiMetres: radii, degreesPerLap: 360, laps, framesPerLap, profiledHeadingsPerLap: profileSteps },
+    route: benchmarkRoute,
     methodology: {
       onePercentLow: "1000 / mean of the slowest ceil(1% of pooled rAF intervals in ms)",
       drawTime:

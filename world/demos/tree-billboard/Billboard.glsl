@@ -10,6 +10,7 @@
 struct Attributes {
   vec3 POSITION;
   vec2 TEXCOORD_0;
+  vec2 TEXCOORD_1; // Fixed capture index for this card.
   #ifdef BILLBOARD_FOREST
     vec4 ASSEMBLY_POSITION;
     vec4 ASSEMBLY_ROTATION;
@@ -52,7 +53,7 @@ float material_Display;
 
 vec3 billboardWorldNormal(vec3 normal, Varyings v) {
   #ifdef BILLBOARD_FOREST
-    // The tree's rotation and scale are independent of the camera-facing card.
+    // Captured normals follow the tree rotation and scale.
     normal /= v.scale;
     normal = vec3(v.yaw.y * normal.x + v.yaw.x * normal.z, normal.y,
       -v.yaw.x * normal.x + v.yaw.y * normal.z);
@@ -76,17 +77,10 @@ Varyings vert(Attributes a) {
     v.foliage = a.ASSEMBLY_COLOR.rgb;
   #endif
   vec3 offset = a.POSITION * scale;
-  float frame;
-  #ifdef BILLBOARD_SHADOW
-    vec2 facing = material_Sun.xz;
-  #else
-    vec2 facing = camera_Position.xz - center.xz;
-  #endif
-  facing = dot(facing, facing) > 0.000001 ? normalize(facing) : vec2(0.0, 1.0);
-  offset.xz = vec2(facing.y, -facing.x) * offset.x;
-  vec2 localFacing = vec2(yaw.y * facing.x - yaw.x * facing.y, yaw.x * facing.x + yaw.y * facing.y);
-  frame = mod(floor(atan(localFacing.x, localFacing.y) * 1.273239545 + 0.5), 8.0);
-  v.tile = vec2(mod(frame, 4.0), floor(frame / 4.0));
+  offset = vec3(yaw.y * offset.x + yaw.x * offset.z, offset.y,
+    -yaw.x * offset.x + yaw.y * offset.z);
+  float frame = a.TEXCOORD_1.x;
+  v.tile = vec2(mod(frame, material_Atlas.x), floor(frame / material_Atlas.x));
   v.uv = a.TEXCOORD_0;
   v.sourceY = a.POSITION.y + material_CaptureCenterY;
   v.positionWS = center + offset;

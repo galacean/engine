@@ -43,6 +43,7 @@ import {
 
 import { bakeTreeAtlas, bindBillboardAtlas, billboardTextureMemory } from "../tree-billboard/Billboard";
 import { createOctahedral } from "../tree-billboard/Octahedral";
+import { BILLBOARD_VIEWS } from "../tree-billboard/BillboardViews";
 import { OCTAHEDRAL_VIEWS } from "../tree-billboard/OctahedralViews";
 import { createForestCard } from "./ForestCards";
 
@@ -377,7 +378,8 @@ export async function createForest(
         sourceModel: tree.id,
         billboard: {
           bake: billboardBake,
-          views: 8,
+          views: BILLBOARD_VIEWS,
+          cards: BILLBOARD_VIEWS,
           ...billboardTextureMemory(ATLAS_TILE),
           textures: [atlas.color, atlas.normalData, atlas.leaf].map((texture) => ({
             id: texture.instanceId,

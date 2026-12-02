@@ -1,4 +1,5 @@
-import { makeCardMesh } from "./CardMesh";
+import { makeBillboardMesh } from "./CardMesh";
+import { BILLBOARD_ATLAS_AXIS, BILLBOARD_VERTICAL_VIEWS, BILLBOARD_VIEWS, billboardDirection } from "./BillboardViews";
 import {
   Camera,
   Engine,
@@ -19,12 +20,8 @@ import { createTreeCapture, initializeTreeLighting, registerTreeLightingIncludes
 import { mipmappedTextureBytes } from "./TextureMemory";
 import program from "./Billboard.glsl?raw";
 
-const columns = 4,
-  rows = 2,
-  views = columns * rows;
-const radians = Math.PI / 180;
-export const wrap = (angle: number) => ((angle % 360) + 360) % 360;
-export const viewIndex = (angle: number) => Math.floor((wrap(angle) + 22.5) / 45) % views;
+const columns = BILLBOARD_ATLAS_AXIS,
+  rows = BILLBOARD_ATLAS_AXIS;
 
 export function billboardTextureMemory(tile: number) {
   const width = tile * columns,
@@ -84,7 +81,7 @@ export function bindBillboardAtlas(material: Material, atlas: BillboardAtlas, si
   material.shaderData.setVector4("material_Atlas", new Vector4(columns, rows, atlas.tile, side));
 }
 
-/** Eight horizontal captures, with unlit colour and packed surface data shared per species. */
+/** Eight upright captures plus a top capture, shared by the fixed nine-card mesh. */
 export function bakeTreeAtlas(
   engine: Engine,
   owner: Entity,
@@ -125,12 +122,19 @@ export function bakeTreeAtlas(
     camera.isOrthographic = true;
     camera.orthographicSize = side / 2;
     camera.aspectRatio = 1;
-    for (let i = 0; i < views; i++) {
-      const angle = i * 45 * radians;
+    for (let i = 0; i < BILLBOARD_VIEWS; i++) {
+      const direction = new Vector3(...billboardDirection(i));
       camera.viewport.set((i % columns) / columns, Math.floor(i / columns) / rows, 1 / columns, 1 / rows);
-      camera.entity.transform.setPosition(side * 2 * Math.sin(angle), centerY, side * 2 * Math.cos(angle));
-      camera.entity.transform.lookAt(center);
-      camera.shaderData.setVector3("camera_CaptureDirection", new Vector3(Math.sin(angle), 0, Math.cos(angle)));
+      camera.entity.transform.setPosition(
+        direction.x * side * 2,
+        centerY + direction.y * side * 2,
+        direction.z * side * 2
+      );
+      camera.entity.transform.lookAt(
+        center,
+        i === BILLBOARD_VERTICAL_VIEWS ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0)
+      );
+      camera.shaderData.setVector3("camera_CaptureDirection", direction);
       draw();
     }
     color.generateMipmaps();
@@ -169,7 +173,7 @@ export function createBillboard(
   const entity = owner.createChild("Lit billboard");
   entity.transform.setPosition(0, centerY, 0);
   const renderer = entity.addComponent(MeshRenderer);
-  renderer.mesh = makeCardMesh(engine, side);
+  renderer.mesh = makeBillboardMesh(engine, side);
   renderer.castShadows = renderer.receiveShadows = true;
   const material = createBillboardMaterial(engine, centerY, towardSun);
   renderer.setMaterial(material);

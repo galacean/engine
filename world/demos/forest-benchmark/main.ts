@@ -18,9 +18,10 @@ import { TERRAIN_DEFAULT_SHADOW_CASCADE_TUNING } from "@galacean/engine-world-pl
 import { initializeAssetAssemblySurfaceMaterialState } from "@galacean/engine-world-planning/integrations/vegetation/TreeAssemblyGrasslandsLighting";
 import "@galacean/engine-world-planning/runtime/script-registry";
 import { ATLAS_TILE, OCTAHEDRAL_TILE, createForest, modeLabels, type ForestMode } from "./Forest";
+import { BILLBOARD_VIEWS } from "../tree-billboard/BillboardViews";
 import { OCTAHEDRAL_VIEWS } from "../tree-billboard/OctahedralViews";
 import { parseForestSeed, FOREST_SIZE } from "./ForestLayout";
-import { measureForestOrbits } from "./OrbitBenchmark";
+import { benchmarkRoute, measureForestOrbits } from "./OrbitBenchmark";
 
 const mode = document.querySelector<HTMLSelectElement>("#mode")!;
 const meshLod = document.querySelector<HTMLSelectElement>("#mesh-lod")!;
@@ -33,6 +34,7 @@ const count = document.querySelector<HTMLSelectElement>("#count")!;
 const cascades = document.querySelector<HTMLSelectElement>("#cascades")!;
 const windControl = document.querySelector<HTMLInputElement>("#wind")!;
 const distance = document.querySelector<HTMLInputElement>("#distance")!;
+const cameraHeight = document.querySelector<HTMLInputElement>("#camera-height")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const results = document.querySelector<HTMLElement>("#results")!;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -45,6 +47,9 @@ class ForestUpdate extends Script {
 }
 
 async function start() {
+  document.querySelector("#benchmark-description")!.textContent =
+    `${benchmarkRoute.laps} full 360° orbits per representation at ${benchmarkRoute.radiiMetres.join(", ")} m from the forest centre. ` +
+    `Each lap samples ${benchmarkRoute.framesPerLap} frames with still foliage, a 5 m eye height and the selected shadows.`;
   const params = new URLSearchParams(location.search);
   const seedInput = document.querySelector<HTMLInputElement>("#seed")!;
   const seedForm = document.querySelector<HTMLFormElement>("#seed-form")!;
@@ -127,11 +132,11 @@ async function start() {
   ground.enabled = true;
   root.addComponent(ForestUpdate).updateForest = () => forest.update();
   const target = new Vector3(forest.layout.center.x, 7, forest.layout.center.z);
-  function pose(radius: number, degrees: number) {
+  function pose(radius: number, degrees: number, eyeHeight = 5) {
     const azimuth = (degrees * Math.PI) / 180;
     camera.entity.transform.setPosition(
       target.x + radius * Math.sin(azimuth),
-      5,
+      eyeHeight,
       target.z + radius * Math.cos(azimuth)
     );
     camera.entity.transform.lookAt(target);
@@ -149,14 +154,15 @@ async function start() {
     forest.select(current, Number(count.value));
     document.querySelector<HTMLElement>("#mesh-lod-control")!.hidden = mode.value !== "mesh";
     const descriptions = {
-      billboard: `One camera-facing card. Eight ${ATLAS_TILE} px horizontal views per species, with live lighting, canopy shading and scene shadows.`,
+      billboard: `Eight vertical cards + one horizontal card, all drawn together. Nine ${ATLAS_TILE} px captures per species, with live lighting, canopy shading and scene shadows.`,
       octahedral: `One card blending three of ${OCTAHEDRAL_VIEWS} hemisphere views at ${OCTAHEDRAL_TILE} px. Live lighting, canopy shading and scene shadows; no rebake when the sun moves.`,
       mesh: "Existing production meshes and LOD thresholds, including branch and leaf variation."
     };
     const bytes = forest.textures(current).reduce((sum, texture) => sum + texture.bytes, 0);
     document.querySelector("#representation-note")!.textContent =
       descriptions[mode.value as keyof typeof descriptions] + ` ${(bytes / 1048576).toFixed(2)} MiB tree textures.`;
-    pose(Number(distance.value), Number(heading.value));
+    pose(Number(distance.value), Number(heading.value), Number(cameraHeight.value));
+    document.querySelector("#height-metres")!.textContent = cameraHeight.value + " m";
     document.querySelector("#metres")!.textContent = distance.value + " m";
     document.querySelector("#degrees")!.textContent = heading.value + "°";
     engine.update();
@@ -211,11 +217,13 @@ async function start() {
       sunHeadingDegrees: Number(sunHeading.value),
       shadowDistanceMetres: scene.shadowDistance,
       shadowCasters:
-        "Lowest source mesh for all mesh LOD modes; sun-facing billboard or depth-corrected three-view octahedral impostor for captured modes.",
+        "Lowest source mesh for all mesh LOD modes; nine-card billboard or depth-corrected three-view octahedral impostor for captured modes.",
       captures: {
         billboard: {
           tilePx: ATLAS_TILE,
-          viewsPerSpecies: 8,
+          viewsPerSpecies: BILLBOARD_VIEWS,
+          cardsPerTree: BILLBOARD_VIEWS,
+          trianglesPerTreePerPass: BILLBOARD_VIEWS * 2,
           lighting: "Live shared foliage lighting with baked normals, canopy visibility and scene-shadow reception"
         },
         octahedral: {

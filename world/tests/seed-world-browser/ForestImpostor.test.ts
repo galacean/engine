@@ -299,17 +299,15 @@ it("retains normal precision with RGBA8 surface data", () => {
   }
 });
 
-it.each([false, true])(
-  "selects eight billboard views per tree independently for camera and shadow (shadow=%s)",
-  (shadow) => {
+it.each([false, true].flatMap((instanced) => [false, true].map((shadow) => ({ instanced, shadow }))))(
+  "keeps all nine billboard faces fixed to the tree (instanced=$instanced, shadow=$shadow)",
+  ({ instanced, shadow }) => {
     const compiler = new ShaderCompiler();
     compiler._setIncludeMap(includes);
     const generated = compiler._parseShaderPass(billboard, "vert", "frag", ShaderLanguage.GLSLES300)!;
     expect(generated).toBeDefined();
-    const macros = new Map([
-      ["GRAPHICS_API_WEBGL2", ""],
-      ["BILLBOARD_FOREST", ""]
-    ]);
+    const macros = new Map([["GRAPHICS_API_WEBGL2", ""]]);
+    if (instanced) macros.set("BILLBOARD_FOREST", "");
     if (shadow) macros.set("BILLBOARD_SHADOW", "");
     const vertex = ShaderMacroProcessor.evaluate(generated.vertexShaderInstructions!, macros);
     const fragment = ShaderMacroProcessor.evaluate(generated.fragmentShaderInstructions!, macros);
@@ -343,44 +341,49 @@ it.each([false, true])(
       };
       gl.bindVertexArray(gl.createVertexArray());
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0]), gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([2, 3, -4]), gl.STATIC_DRAW);
       const position = gl.getAttribLocation(program, "POSITION");
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
       gl.uniformMatrix4fv(uniform("camera_VPMat"), false, identity);
-      gl.uniform4f(uniform("material_Atlas"), 4, 2, 256, 20);
+      gl.uniform4f(uniform("material_Atlas"), 3, 3, 256, 20);
       const result = gl.createBuffer();
       gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, result);
       gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 6 * 4, gl.STREAM_READ);
       gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, result);
       gl.enable(gl.RASTERIZER_DISCARD);
       const center = [23, 7, -41];
-      const scale = [0.7, 1.3, 0.7];
+      const scale = instanced ? [0.7, 1.3, 0.7] : [1, 1, 1];
+      gl.uniform3f(uniform("material_Center"), ...(center as [number, number, number]));
       attribute("ASSEMBLY_POSITION", ...(center as [number, number, number]));
       attribute("ASSEMBLY_SCALE", ...(scale as [number, number, number]));
-      for (const yaw of [0, 0.9, 3, 5.2]) {
+      for (const yaw of instanced ? [0, 0.9, 3, 5.2] : [0]) {
         attribute("ASSEMBLY_ROTATION", 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
-        for (const elevation of [-0.2, 0, 0.4, 1.3]) {
-          for (const heading of [0, 0.7, 1.57, 3.14, 4.7, 6.283]) {
-            const world = [
-              Math.sin(heading) * Math.cos(elevation),
-              Math.sin(elevation),
-              Math.cos(heading) * Math.cos(elevation)
-            ];
-            gl.uniform3f(
-              uniform("camera_Position"),
-              ...(world.map((v, i) => center[i] + v * 60) as [number, number, number])
-            );
-            gl.uniform3f(uniform("material_Sun"), ...(world as [number, number, number]));
+        const [x, y, z] = [2 * scale[0], 3 * scale[1], -4 * scale[2]];
+        const expected = [
+          center[0] + Math.cos(yaw) * x + Math.sin(yaw) * z,
+          center[1] + y,
+          center[2] - Math.sin(yaw) * x + Math.cos(yaw) * z
+        ];
+        for (let frame = 0; frame < 9; frame++) {
+          attribute("TEXCOORD_1", frame, 0, 0);
+          // Changing the viewer and sun must never rotate the geometry or select another face.
+          for (const [cx, cy, cz] of [
+            [0, 0, 60],
+            [60, 0, 0],
+            [0, 60, 0],
+            [-40, -20, -40]
+          ]) {
+            gl.uniform3f(uniform("camera_Position"), center[0] + cx, center[1] + cy, center[2] + cz);
+            gl.uniform3f(uniform("material_Sun"), cx / 60, cy / 60, cz / 60);
             gl.beginTransformFeedback(gl.POINTS);
             gl.drawArrays(gl.POINTS, 0, 1);
             gl.endTransformFeedback();
             const values = new Float32Array(6);
             gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, values);
-            center.forEach((value, i) => expect(values[i]).toBeCloseTo(value, 4));
-            const frame = ((Math.floor(((heading - yaw) * 4) / Math.PI + 0.5) % 8) + 8) % 8;
-            expect(values[4]).toBeCloseTo(frame % 4, 4);
-            expect(values[5]).toBeCloseTo(Math.floor(frame / 4), 4);
+            expected.forEach((value, i) => expect(values[i]).toBeCloseTo(value, 4));
+            expect(values[4]).toBeCloseTo(frame % 3, 4);
+            expect(values[5]).toBeCloseTo(Math.floor(frame / 3), 4);
           }
         }
       }
