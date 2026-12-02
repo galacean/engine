@@ -1,0 +1,25 @@
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_cf6e27d02b7978 102,107,275-277,313,319,333-334,339,346,372,391,397
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_eeb0d7449fd643 256,296-319
+  s_1ed1c5e2854986::t_2ad25f9f8797e4 137,151,153-154,156,165-173,175-176,183-188,192-197,202,210-212,219-224,228-233,235-243,245,247,251,253,643
+  s_1ed1c5e2854986::t_168fe8b8bc5b5c 189-191
+  s_1ed1c5e2854986::t_23b83c033b9515 258-259,261-290,292
+  s_1ed1c5e2854986::t_d72c19d24300b2 255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e44c0d88c3ddda7dbf169ef93494ecf899ad1cde",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
