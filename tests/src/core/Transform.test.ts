@@ -150,27 +150,60 @@ describe("Transform test", function () {
     parent.destroy();
   });
 
-  it("identifies the source of inherited and directly authored pose changes", () => {
+  it("invalidates descendants during a batch and publishes their final poses before returning", () => {
     const parent = scene.createRootEntity();
-    const middle = parent.createChild();
-    const child = middle.createChild();
-    const sources: unknown[] = [];
-    child._updateFlagManager.addListener((_flags, source) => sources.push(source));
+    const child = parent.createChild();
+    const other = parent.createChild();
+    const flag = child.registerWorldChangeFlag();
+    const observed: number[][] = [];
+    try {
+      child.transform.worldPosition;
+      flag.flag = false;
+      child._updateFlagManager.addListener(() => {
+        observed.push([child.transform.worldPosition.x, other.transform.worldPosition.x]);
+      });
+      scene._transformChangeBatch.run(() => {
+        parent.transform.setPosition(2, 0, 0);
+        expect(flag.flag).toBe(true);
+        expect(child.transform.worldPosition.x).toBe(2);
+        other.transform.setWorldPosition(14, 0, 0);
+        expect(observed).toEqual([]);
+      });
+      expect(observed).toEqual([[2, 14]]);
+      child.transform.setWorldPosition(20, 0, 0);
+      expect(observed).toEqual([
+        [2, 14],
+        [20, 14]
+      ]);
+    } finally {
+      flag.destroy();
+      parent.destroy();
+    }
+  });
 
-    expect(child.transform.worldPosition.x).toBe(0);
-    parent.transform.setPosition(4, 0, 0);
-    expect(sources.pop()).toBe(parent.transform);
-    expect(child.transform.worldPosition.x).toBe(4);
-
-    expect(child.transform.worldRotationQuaternion.w).toBe(1);
-    middle.transform.setRotation(0, 90, 0);
-    expect(sources.pop()).toBe(middle.transform);
-    expect(child.transform.worldRotationQuaternion.y).toBeCloseTo(Math.SQRT1_2);
-
-    expect(child.transform.worldPosition.y).toBe(0);
-    child.transform.setWorldPosition(4, 3, 0);
-    expect(sources.pop()).toBe(child.transform);
-    parent.destroy();
+  it("keeps edits from an observer synchronous and releases queued notifications if it throws", () => {
+    const first = scene.createRootEntity();
+    const second = scene.createRootEntity();
+    const observed: number[] = [];
+    second._updateFlagManager.addListener(() => observed.push(second.transform.worldPosition.x));
+    first._updateFlagManager.addListener(() => {
+      second.transform.worldPosition;
+      scene._transformChangeBatch.run(() => second.transform.setPosition(3, 0, 0));
+      second.transform.setPosition(4, 0, 0);
+      throw new Error("observer failed");
+    });
+    try {
+      first.transform.worldPosition;
+      expect(() => scene._transformChangeBatch.run(() => first.transform.setPosition(1, 0, 0))).toThrow(
+        "observer failed"
+      );
+      expect(observed).toEqual([3, 4]);
+      scene._transformChangeBatch.run(() => second.transform.setPosition(5, 0, 0));
+      expect(observed).toEqual([3, 4, 5]);
+    } finally {
+      first.destroy();
+      second.destroy();
+    }
   });
 
   it("Parent Dirty", () => {
