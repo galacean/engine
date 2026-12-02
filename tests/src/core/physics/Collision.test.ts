@@ -1,12 +1,14 @@
 import { createPhysics } from "../../utils/physics";
 import {
   BoxCollider,
+  CapsuleCollider,
   Collision,
   ContactPoint,
   PhysicsMaterial,
   Rigidbody,
   Entity,
   Engine,
+  HitResult,
   Scene,
   Script
 } from "@galacean/engine-core";
@@ -291,24 +293,43 @@ describe("Collision", function () {
     });
   });
 
-  it("does not accumulate shape removal entries in paused scenes with no active triggers", function () {
-    const scene = engine.sceneManager.activeScene;
-    const nativeScene = scene.physics._nativePhysicsScene as unknown as {
-      _shapeChanges: Map<number, number>;
-    };
-    const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
-    scene.physics._update(scene.physics.fixedTimeStep);
-    expect(nativeScene._shapeChanges.size).toBe(0);
+  it.each([false, true])("skips unrelated paused shape changes (active trigger pair=%s)", (hasTriggerPair) => {
+    const physics = engine.sceneManager.activeScene.physics;
+    let enters = 0;
+    if (hasTriggerPair) {
+      const trigger = rootEntity.createChild("trigger");
+      trigger.transform.setPosition(10, 0, 0);
+      trigger.addComponent(BoxCollider).isTrigger = true;
+      trigger.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            enters++;
+          }
+        }
+      );
+      const body = rootEntity.createChild("body");
+      body.transform.setPosition(10, 0, 0);
+      body.addComponent(BoxCollider);
+      body.addComponent(Rigidbody);
+    }
+    physics._update(physics.fixedTimeStep);
+    expect(enters).toBe(hasTriggerPair ? 1 : 0);
     expect(engine.isPaused).toBe(true);
 
-    for (let i = 0; i < 64; i++) {
-      const entity = rootEntity.createChild(`paused-box-${i}`);
-      entity.addComponent(BoxCollider);
-      expect(scene.physics.raycast(ray, 10)).toBe(true);
-      entity.destroy();
-      expect(scene.physics.raycast(ray, 10)).toBe(false);
-    }
-    engine.resourceManager.gc();
-    expect(nativeScene._shapeChanges.size).toBe(0);
+    const changes = (physics._nativePhysicsScene as unknown as { _shapeChanges: Map<number, number> })._shapeChanges;
+    const capsule = rootEntity.createChild("capsule").addComponent(CapsuleCollider);
+    const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
+    const hit = new HitResult();
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.point.y).toBeCloseTo(2);
+
+    capsule.height = 2;
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.point.y).toBeCloseTo(1);
+    expect(changes.size).toBe(0);
+
+    capsule.radius = 0;
+    expect(physics.raycast(ray)).toBe(false);
+    expect(changes.size).toBe(0);
   });
 });

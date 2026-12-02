@@ -931,6 +931,33 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(out.x).toBeCloseTo(1, 4);
   });
 
+  it("keeps an active trigger pair when mesh edits revert before sync, then applies a pending trigger change", () => {
+    const collider = addMesh(true);
+    collider.isTrigger = true;
+    const body = root.createChild("body");
+    body.addComponent(BoxCollider);
+    body.addComponent(Rigidbody).useGravity = false;
+    const recorder = body.addComponent(CollisionRecorder);
+    update();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+
+    collider.convex = false;
+    collider.isTrigger = false;
+    collider.isTrigger = true;
+    collider.convex = true;
+    update();
+    expect(recorder.onTriggerStay).toHaveBeenCalledOnce();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    expect(recorder.onTriggerExit).not.toHaveBeenCalled();
+
+    collider.convex = false;
+    collider.isTrigger = false;
+    collider.convex = true;
+    update();
+    expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+    expect(recorder.onTriggerExit).toHaveBeenCalledOnce();
+  });
+
   it("retains trigger/convex intent and excludes non-convex trigger on sync until resolved", () => {
     const collider = addMesh(false);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
