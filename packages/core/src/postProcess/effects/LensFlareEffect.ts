@@ -46,7 +46,7 @@ export class LensFlareEffect extends PostProcessEffect {
   /** Blend weight of the annular halo. */
   haloWeight = new PostProcessEffectFloatParameter(0.3, 0, 1);
   /** Blend weight of the horizontal streaks. */
-  streakWeight = new PostProcessEffectFloatParameter(0.5, 0, 1);
+  streakWeight = new PostProcessEffectFloatParameter(0, 0, 1);
   /** Horizontal streak radius as a fraction of the viewport height. */
   streakLength = new PostProcessEffectFloatParameter(0.05, 0, 0.25);
 

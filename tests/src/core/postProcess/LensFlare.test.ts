@@ -78,7 +78,6 @@ describe("LensFlareEffect", () => {
     flare = postProcess.addEffect(LensFlareEffect);
     flare.chromaticAberration.value = 0;
     flare.haloWeight.value = 0;
-    flare.streakWeight.value = 0;
   });
 
   afterEach(() => {
@@ -362,10 +361,12 @@ describe("LensFlareEffect", () => {
     }
   );
 
-  it.each(["streakWeight", "streakLength"] as const)("skips streak blits and targets when %s is zero", (parameter) => {
+  it.each(["the default weight", "zero length"])("skips streak blits and targets with %s", (configuration) => {
     flare.intensity.value = 1;
-    flare.streakWeight.value = 1;
-    flare[parameter].value = 0;
+    if (configuration === "zero length") {
+      flare.streakWeight.value = 1;
+      flare.streakLength.value = 0;
+    }
     const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
     const blit = vi.spyOn(Blitter, "blitTexture");
 
