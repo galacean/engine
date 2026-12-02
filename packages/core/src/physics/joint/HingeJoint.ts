@@ -185,9 +185,12 @@ export class HingeJoint extends Joint {
   }
 
   private _observeAxis(): void {
-    PhysicsUtils.observeDirection(this._axis, this._unitAxis, "HingeJoint axis", (unit) =>
-      this._setNativeParameter(this._nativeJoint?.setAxis, unit)
-    );
+    PhysicsUtils.observeDirection(this._axis, "HingeJoint axis", true, () => {
+      const unit = this._unitAxis;
+      const { x, y, z } = unit;
+      PhysicsUtils.normalizeDirection(this._axis, unit);
+      if (unit.x !== x || unit.y !== y || unit.z !== z) this._setNativeParameter(this._nativeJoint?.setAxis, unit);
+    });
   }
 
   private _onMotorChanged(): void {

@@ -70,33 +70,41 @@ export class PhysicsUtils {
     return Math.max(0, value);
   }
 
-  /** Keep a unit direction for simulation while preserving the components edited by scripts and Prefabs. */
-  static observeDirection(value: Vector3, unit: Vector3, property: string, apply: (unit: Vector3) => void): void {
+  /** Return the unit vector for a validated nonzero direction, including subnormal components. */
+  static normalizeDirection(value: Vector3, out: Vector3): Vector3 {
+    const scale = Math.max(Math.abs(value.x), Math.abs(value.y), Math.abs(value.z));
+    const x = value.x / scale;
+    const y = value.y / scale;
+    const z = value.z / scale;
+    const length = Math.sqrt(x * x + y * y + z * z);
+    return out.set(x / length, y / length, z / length);
+  }
+
+  /** Validate component edits atomically before notifying a consumer of the new direction. */
+  static observeDirection(value: Vector3, property: string, allowZero: boolean, apply: () => void): void {
     let { x: lastX, y: lastY, z: lastZ } = value;
     value._onValueChanged = () => {
-      let { x, y, z } = value;
+      const { x, y, z } = value;
       if (x === lastX && y === lastY && z === lastZ) return;
-      // Scale before taking the length so even subnormal inputs produce a unit vector.
-      const scale = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) || 1;
-      x /= scale;
-      y /= scale;
-      z /= scale;
-      const length = Math.sqrt(x * x + y * y + z * z);
-      if (!Number.isFinite(scale * length)) {
+      const length = Math.hypot(x, y, z);
+      if (!Number.isFinite(length) || (!allowZero && length === 0)) {
         // Vector3 notifies after writing. Restore the last accepted input, including its magnitude.
         value.set(lastX, lastY, lastZ);
-        throw new Error(`${property} must be finite.`);
+        throw new Error(`${property} must be ${allowZero ? "finite" : "finite and nonzero"}.`);
       }
-      lastX = value.x;
-      lastY = value.y;
-      lastZ = value.z;
-      if (length === 0) return;
-      x /= length;
-      y /= length;
-      z /= length;
-      if (unit.x !== x || unit.y !== y || unit.z !== z) {
-        apply(unit.set(x, y, z));
-      }
+      // A magnitude-only edit must not reposition a live controller or wake a joint.
+      const scale = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+      const previousScale = Math.max(Math.abs(lastX), Math.abs(lastY), Math.abs(lastZ));
+      const changed =
+        length !== 0 &&
+        (previousScale === 0 ||
+          x / scale !== lastX / previousScale ||
+          y / scale !== lastY / previousScale ||
+          z / scale !== lastZ / previousScale);
+      lastX = x;
+      lastY = y;
+      lastZ = z;
+      if (changed) apply();
     };
   }
 

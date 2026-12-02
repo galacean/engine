@@ -16,13 +16,13 @@ export class CharacterController extends Collider {
   // A Transform hook can sync another controller while publishing a moved position.
   private static readonly _tempMovePosition = new Vector3();
   private static readonly _tempSyncPosition = new Vector3();
+  private static readonly _tempUpDirection = new Vector3();
 
   private _radius = 0.5;
   private _height = 2;
   private _stepOffset = 0.5;
   private _nonWalkableMode: ControllerNonWalkableMode = ControllerNonWalkableMode.PreventClimbing;
   private readonly _upDirection = new Vector3(0, 1, 0);
-  private readonly _unitUpDirection = new Vector3(0, 1, 0);
   private _slopeLimit = 45;
 
   @ignoreClone
@@ -102,8 +102,8 @@ export class CharacterController extends Collider {
   /**
    * The editable up direction in world space.
    * @defaultValue `(0, 1, 0)`
-   * @remarks The vector retains its magnitude. A zero vector keeps the last nonzero direction in the simulation.
-   * @throws When the assigned direction has non-finite length.
+   * @remarks The vector retains its magnitude. The simulation uses its unit direction.
+   * @throws When the assigned direction has zero or non-finite length.
    */
   get upDirection(): Vector3 {
     return this._upDirection;
@@ -140,7 +140,7 @@ export class CharacterController extends Collider {
 
   /** Copies the unit up direction used by the simulation into `out`. */
   getEffectiveUpDirection(out: Vector3): Vector3 {
-    return out.copyFrom(this._unitUpDirection);
+    return PhysicsUtils.normalizeDirection(this._upDirection, out);
   }
 
   /**
@@ -233,7 +233,7 @@ export class CharacterController extends Collider {
           contactOffset: this.contactOffset,
           collisionLayer: this._collisionLayerIndex,
           nonWalkableMode: this._nonWalkableMode,
-          upDirection: this._unitUpDirection,
+          upDirection: this.getEffectiveUpDirection(CharacterController._tempUpDirection),
           slopeLimit: this._slopeLimit,
           position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
         });
@@ -288,8 +288,8 @@ export class CharacterController extends Collider {
   }
 
   private _observeUpDirection(): void {
-    PhysicsUtils.observeDirection(this._upDirection, this._unitUpDirection, "CharacterController upDirection", (unit) =>
-      this._controller?.setUpDirection(unit)
+    PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", false, () =>
+      this._controller?.setUpDirection(this.getEffectiveUpDirection(CharacterController._tempUpDirection))
     );
   }
 }

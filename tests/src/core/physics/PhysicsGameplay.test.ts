@@ -196,7 +196,7 @@ describe("Physics gameplay integration", () => {
       version: "2.0",
       refs: [{ url: basePath, type: AssetType.Prefab }],
       entities: [
-        { name: "wrapper", children: [1, 2, 3, 4] },
+        { name: "wrapper", children: [1, 2] },
         { instance: { asset: 0 } },
         {
           instance: {
@@ -221,24 +221,36 @@ describe("Physics gameplay integration", () => {
               ]
             }
           }
-        },
-        ...[
-          { x: 0, y: 0, z: 0 },
-          { y: 0, x: 0, z: 0 }
-        ].map((upDirection) => ({
-          instance: {
-            asset: 0,
-            overrides: {
-              componentProps: [
-                { path: [], selector: { type: "CharacterController", index: 0 }, props: { upDirection } }
-              ]
-            }
-          }
-        }))
+        }
       ],
       components: [],
       root: 0
     });
+
+    await expect(
+      loadPrefab("invalid-up.prefab", {
+        version: "2.0",
+        refs: [{ url: basePath, type: AssetType.Prefab }],
+        entities: [
+          {
+            instance: {
+              asset: 0,
+              overrides: {
+                componentProps: [
+                  {
+                    path: [],
+                    selector: { type: "CharacterController", index: 0 },
+                    props: { upDirection: { x: 0, y: 0, z: 0 } }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        components: [],
+        root: 0
+      })
+    ).rejects.toThrow(/nonzero/);
 
     const wrapper = wrapperPrefab.instantiate();
     const freshBase = basePrefab.instantiate();
@@ -249,12 +261,6 @@ describe("Physics gameplay integration", () => {
     const overriddenCC = wrapper.children[1].getComponent(CharacterController)!;
     const freshCC = freshBase.getComponent(CharacterController)!;
     expect(overriddenCC.upDirection).toMatchObject({ x: 1, y: 2, z: 1 });
-    for (const child of wrapper.children.slice(2)) {
-      const zeroOverride = child.getComponent(CharacterController)!;
-      expect(zeroOverride.upDirection).toMatchObject({ x: 0, y: 0, z: 0 });
-      expect(physics.overlapSphereAll(new Vector3(1, 1, 0), 0.01)).toContain(zeroOverride);
-      expect(physics.overlapSphereAll(new Vector3(0, 1.4, 0), 0.01)).not.toContain(zeroOverride);
-    }
     expect(siblingCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
     expect(freshCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
 

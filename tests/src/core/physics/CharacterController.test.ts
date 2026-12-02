@@ -553,12 +553,12 @@ describe("CharacterController", () => {
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer3)).toBe(false);
   });
 
-  it("preserves authored upDirection and keeps the capsule upright on zero", () => {
+  it("rejects zero upDirection and keeps the authored vector and capsule orientation", () => {
     controller.upDirection = { x: 0, y: 2, z: 0 };
     expect(controller.upDirection).toMatchObject({ x: 0, y: 2, z: 0 });
 
-    controller.upDirection = { x: 0, y: 0, z: 0 };
-    expect(controller.upDirection.y).toBe(0);
+    expect(() => (controller.upDirection.y = 0)).toThrow(/nonzero/);
+    expect(controller.upDirection.y).toBe(2);
 
     role.transform.setPosition(0, 3, 0);
     const flags = move(new Vector3(0, -5, 0));
@@ -839,10 +839,6 @@ describe("CharacterController", () => {
     }
     expect(controller.upDirection.y).toBeCloseTo(1, 5);
 
-    controller.upDirection = new Vector3(0, 1, 0);
-    controller.upDirection = new Vector3(0, 0, 0);
-    expect(controller.upDirection.y).toBe(0);
-
     role.transform.setPosition(0, 5, 0);
     controller.height = 1e-40;
     expect(move(new Vector3(0, -20, 0)) & ControllerCollisionFlag.Down).toBe(ControllerCollisionFlag.Down);
@@ -916,7 +912,7 @@ describe("CharacterController", () => {
 
     const up = cc.upDirection;
     cc.upDirection = { x: 2, y: 0, z: 0 };
-    cc.upDirection = { x: 0, y: 0, z: 0 };
+    expect(() => (cc.upDirection = { x: 0, y: 0, z: 0 })).toThrow(/nonzero/);
     expect(cc.upDirection).toBe(up);
 
     // Stepping checks that the queued kinematic target matches the immediate pose.
@@ -934,9 +930,9 @@ describe("CharacterController", () => {
       const cloneHit = new Ray(new Vector3(11.5, 0, 5), new Vector3(0, 0, -1));
       expect(physics.raycast(cloneHit, 10, hit)).toBe(true);
       expect(hit.collider).toBe(clonedController);
-      clonedController.upDirection.y = 2;
+      clonedController.upDirection.set(0, 2, 0);
       expect(physics.raycast(cloneHit, 10, hit)).toBe(false);
-      expect(up).toMatchObject({ x: 0, y: 0, z: 0 });
+      expect(up).toMatchObject({ x: 2, y: 0, z: 0 });
     } finally {
       clone.destroy();
     }
