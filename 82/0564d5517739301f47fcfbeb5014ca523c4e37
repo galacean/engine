@@ -1,0 +1,19 @@
+packages/core/src/physics/joint/Joint.ts
+  s_2180d985f4e67c::t_461b92a42ead11 29-30,80,365,367-368,381,399,436,443,451,454-455,458,464,468,471,484,497
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "820564d5517739301f47fcfbeb5014ca523c4e37",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
