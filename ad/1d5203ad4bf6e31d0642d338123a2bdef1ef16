@@ -1,0 +1,59 @@
+tests/src/ui/UIMaskReceiver.test.ts
+  s_98690b0ae06842::t_40490158eb3c3c 87-90,112-118,177-183,344-367,371-421
+  s_98690b0ae06842::t_d6c02697168a7b 368-370,422
+packages/core/src/RenderPipeline/OverlayPass.ts
+  s_98690b0ae06842::t_40490158eb3c3c 88-134,161,166,168-170,173,180,198,200,210-212
+  s_98690b0ae06842::t_45ebb6c506fb9e 16,32-33,39-40,86-87,213-214,218
+tests/src/ui/UIOverlayStencil.test.ts
+  s_98690b0ae06842::t_40490158eb3c3c 3-13,66-68,381-408
+  s_98690b0ae06842::t_6e20ddb1b632ec 14-15,51,65,262-274,287-380
+  s_98690b0ae06842::t_f656cf489bfc7d 69,76
+tests/src/ui/UIMaskOutside.test.ts
+  s_98690b0ae06842::t_40490158eb3c3c 4-6,636,649,651,653,656-658,663,992-1041
+tests/src/ui/UIMask.smoke.test.ts
+  s_98690b0ae06842::t_40490158eb3c3c 53-56
+  s_98690b0ae06842::t_6e20ddb1b632ec 69,77
+packages/core/src/Engine.ts
+  s_98690b0ae06842::t_932d0e3494720b 134-137,501,609,714
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_98690b0ae06842::t_a2f3c1fd0babc4 41-45,48-57
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_98690b0ae06842::t_56e71a9d21edff 152-153,171-174,179
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_98690b0ae06842::t_d377190aa00e44 85-96,118-119
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_98690b0ae06842::t_27780ae89157bf 63-68
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_98690b0ae06842::t_1a14a5c51e2095 510-511,514-515
+packages/ui/src/component/UIClipScope.ts
+  s_98690b0ae06842::t_660cddd8a09018 92,111,145,149-150
+packages/ui/src/component/UIRenderer.ts
+  s_98690b0ae06842::t_4415fb23a50fa4 268-276
+packages/ui/src/component/mask/MaskPlane.ts
+  s_98690b0ae06842::t_218df8c3bcc348 25,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ad1d5203ad4bf6e31d0642d338123a2bdef1ef16",
+  "prompts": {},
+  "sessions": {
+    "s_98690b0ae06842": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235ee-e502-7a32-962f-ff61f6fe943b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e238597e24bed": 1,
+    "t_40490158eb3c3c": 1,
+    "t_6e20ddb1b632ec": 1,
+    "t_75a6d7965dd7e9": 1,
+    "t_b93fe8b233d56a": 1,
+    "t_bab8fa57969832": 1,
+    "t_fac8200e98d2b6": 1
+  }
+}

@@ -1,0 +1,23 @@
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_47fd7a640d26c3 224,238,247,287,413-418
+world/demos/forest-benchmark/README.md
+  s_95634ff3d50f3a::t_47fd7a640d26c3 23-24
+world/demos/forest-benchmark/main.ts
+  s_95634ff3d50f3a::t_47fd7a640d26c3 183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bfd2e8a4676ba3430bf152c43cbe33c2e8f4f5a7",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}

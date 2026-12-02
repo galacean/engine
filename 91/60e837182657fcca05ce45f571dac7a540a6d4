@@ -1,0 +1,28 @@
+packages/core/src/RenderPipeline/Blitter.ts
+  h_171a11afaf879a 9,27-29,33,38,48-49,51-81,90,93,108-121,141-145
+packages/core/src/renderingHardwareInterface/IPlatformTexture.ts
+  h_171a11afaf879a 43-49
+packages/rhi-null/src/NullTexture.ts
+  h_171a11afaf879a 21
+packages/rhi-webgl/src/GLRenderTarget.ts
+  h_171a11afaf879a 19,21-24,26,28,30,71,73,84-85,88-94,96,99,139-153,162-163,173-174,176-197,199,201,203,206-213,217,220,223-246,248-250,256,294-299
+packages/rhi-webgl/src/GLTexture.ts
+  h_171a11afaf879a 369-371,484-505
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 404,412,414-415
+tests/src/core/RenderPipeline/Blitter.test.ts
+  h_171a11afaf879a 1-323
+tests/src/rhi-webgl/GLRenderTarget.test.ts
+  h_171a11afaf879a 3,7,12,29,45-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9160e837182657fcca05ce45f571dac7a540a6d4",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

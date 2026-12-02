@@ -1,0 +1,45 @@
+docs/zh/physics/joint/overview.mdx
+  s_3c5fbf986d8ae4::t_8d76c751d2e4af 83
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 80-82
+docs/en/physics/joint/overview.mdx
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 76-78
+  s_3c5fbf986d8ae4::t_8d76c751d2e4af 79
+packages/core/src/physics/joint/HingeJoint.ts
+  s_3c5fbf986d8ae4::t_68277c4c923fd2 152-155
+tests/src/core/physics/Joint.test.ts
+  s_3c5fbf986d8ae4::t_5a6267b4ac1940 111-118,127,147-148
+  s_3c5fbf986d8ae4::t_87af1b4f9bf428 80,84
+  s_3c5fbf986d8ae4::t_74f173d8a1c6f7 136-138
+  s_3c5fbf986d8ae4::t_f3a4c3ad4ec84e 2-7,9-11
+  s_3c5fbf986d8ae4::t_8d76c751d2e4af 50-56,60-79,81-83,85-108,149,151-160,162-165
+  s_3c5fbf986d8ae4::t_628c306042217a 120-124,126
+  s_3c5fbf986d8ae4::t_8d4d951ce3088c 139-143
+  s_3c5fbf986d8ae4::t_03886535ce72bf 8,14,48-49,109-110,119,125,128-135,144-146,150,161
+packages/core/src/physics/joint/Joint.ts
+  s_3c5fbf986d8ae4::t_29c5cbe76ff953 192,228-229,245,278,285,292,307-310,313-321
+  s_3c5fbf986d8ae4::t_f7cae11936ae0a 194
+  s_3c5fbf986d8ae4::t_628c306042217a 42-43,62-63
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 86
+  s_3c5fbf986d8ae4::t_c74b2c4016c762 65,95,97,208-211,248-252,255,261-263,270
+  s_3c5fbf986d8ae4::t_68277c4c923fd2 32,47,87,212,219,239-242,244,247,253-254,256-260,264-269
+packages/core/src/physics/joint/JointAnchorFrame.ts
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 7
+  s_3c5fbf986d8ae4::t_40c70402378cf3 9-12,14,16,30-39
+  s_3c5fbf986d8ae4::t_964f7c34d37a39 6,15,17-19,22,25-26,29,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "351cca3c9d2d6d21a79c04b56d1dd86abff441ff",
+  "prompts": {},
+  "sessions": {
+    "s_3c5fbf986d8ae4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-daa5-7651-8618-a94143f19342",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": null
+    }
+  }
+}
