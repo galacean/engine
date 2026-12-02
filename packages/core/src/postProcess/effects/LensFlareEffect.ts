@@ -4,13 +4,23 @@ import { PostProcessEffectEnumParameter, PostProcessEffectFloatParameter } from 
 
 /** Resolution of the lens flare relative to the source texture. */
 export enum LensFlareResolution {
+  /** Use half the source texture resolution on each axis. */
   Half,
+  /** Use a quarter of the source texture resolution on each axis. */
   Quarter
 }
 
 /** Screen-space lens flare generated from bright pixels in the composited camera color. */
 export class LensFlareEffect extends PostProcessEffect {
+  static readonly SHADER_NAME = "PostProcess/LensFlare";
+
   // LensFlare shader properties
+  /** @internal */
+  static readonly _ghostMacro = ShaderMacro.getByName("LENS_FLARE_GHOST");
+  /** @internal */
+  static readonly _haloMacro = ShaderMacro.getByName("LENS_FLARE_HALO");
+  /** @internal */
+  static readonly _streakMacro = ShaderMacro.getByName("LENS_FLARE_STREAK");
   /** @internal */
   static readonly _thresholdProp = ShaderProperty.getByName("material_LensFlareThreshold");
   /** @internal */
@@ -47,7 +57,10 @@ export class LensFlareEffect extends PostProcessEffect {
   haloWeight = new PostProcessEffectFloatParameter(0.3, 0, 1);
   /** Blend weight of the horizontal streaks. */
   streakWeight = new PostProcessEffectFloatParameter(0, 0, 1);
-  /** Horizontal streak radius as a fraction of the viewport height. */
+  /**
+   * Horizontal streak radius as a fraction of the viewport height.
+   * @remarks The effective radius is capped at the viewport width.
+   */
   streakLength = new PostProcessEffectFloatParameter(0.05, 0, 0.25);
 
   /** @inheritdoc */

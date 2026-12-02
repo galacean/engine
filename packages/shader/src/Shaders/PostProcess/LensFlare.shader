@@ -1,37 +1,12 @@
 Shader "PostProcess/LensFlare" {
   SubShader "Default" {
-    // Start the soft knee above ordinary sky highlights at the default threshold.
-    const float SOFT_KNEE_RATIO = 0.25;
-    // Increasing the sampling scale moves successive ghosts inward and makes them smaller.
-    const float GHOST_SCALE_STEP = 0.55;
-    // Karis's HDR compression preserves RGB ratios while limiting bright ghost peaks.
-    const float GHOST_SOFT_CAP = 5.0;
-    // Halo dimensions are fractions of the viewport height.
-    const float HALO_RADIUS = 0.34;
-    const float HALO_HALF_THICKNESS = HALO_RADIUS / 4.0;
-
-    // Normalized symmetric Gaussian weights for sigma = 1.8.
-    const mediump float STREAK_DOWNSAMPLE_CENTER_WEIGHT = 0.224174;
-    const mediump vec4 STREAK_DOWNSAMPLE_WEIGHTS = vec4(0.192116, 0.120921, 0.055898, 0.018978);
-    // Normalized exp(-2.7 * t) * cos(0.5 * PI * t)^1.3 weights with t = tap / 11.
-    const mediump float STREAK_CENTER_WEIGHT = 0.163187;
-    const mediump vec4 STREAK_WEIGHTS_1_TO_4 = vec4(0.125982, 0.094654, 0.069090, 0.048831);
-    const mediump vec4 STREAK_WEIGHTS_5_TO_8 = vec4(0.033234, 0.021582, 0.013160, 0.007310);
-    const mediump vec2 STREAK_WEIGHTS_9_TO_10 = vec2(0.003452, 0.001112);
-    const mediump float STREAK_CORE_MIX = 0.08;
-
     mediump sampler2D renderer_BlitTexture;
     vec4 renderer_texelSize;
-    vec2 material_LensFlareStreakStep; // horizontal stride, vertical offset in UV
 
-    mediump vec3 sampleStreak(vec2 uv, mediump float weight) {
-      // Blend with a virtual black texel beyond each horizontal edge.
-      mediump float coverage = clamp(min(uv.x, 1.0 - uv.x) * renderer_texelSize.z + 0.5, 0.0, 1.0);
-      return texture2D(renderer_BlitTexture, uv).rgb * (coverage * weight);
-    }
-
-    mediump vec3 sampleStreakPair(vec2 uv, vec2 offset, mediump float weight) {
-      return sampleStreak(uv - offset, weight) + sampleStreak(uv + offset, weight);
+    float viewportFeather(vec2 uv) {
+      vec2 clamped = clamp(2.0 * uv - 1.0, -1.0, 1.0);
+      vec2 edge = 1.0 - clamped * clamped;
+      return edge.x * edge.y;
     }
 
     Pass "Karis Downsample" {
@@ -46,14 +21,17 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
-      highp float material_LensFlareThreshold;
+      // Start the soft knee above ordinary sky highlights at the default threshold.
+      const float SOFT_KNEE_RATIO = 0.25;
+
+      float material_LensFlareThreshold;
 
       // Inverse-brightness weighting from Brian Karis's Tone Mapping notes.
       // https://graphicrants.blogspot.com/2013/12/tone-mapping.html
-      highp vec4 karisWeightedSample(mediump vec3 color) {
+      vec4 karisWeightedSample(mediump vec3 color) {
         color = max(mix(vec3(0.0), color, lessThanEqual(abs(color), vec3(HALF_MAX))), vec3(0.0));
-        highp float brightness = max3(color);
-        highp float weight = 1.0 / (1.0 + brightness);
+        float brightness = max3(color);
+        float weight = 1.0 / (1.0 + brightness);
         return vec4(color * weight, weight);
       }
 
@@ -65,12 +43,13 @@ Shader "PostProcess/LensFlare" {
       }
 
       void frag(Varyings v) {
-        // Separate the bilinear footprints so an isolated hot texel cannot fill every tap.
+        // Center the separated bilinear taps on disjoint texel pairs, including at odd sizes.
         vec2 t = renderer_texelSize.xy;
-        highp vec4 sum = karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, -t.y)).rgb);
-        sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, -t.y)).rgb);
-        sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, t.y)).rgb);
-        sum += karisWeightedSample(texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, t.y)).rgb);
+        vec2 center = floor(v.v_uv * renderer_texelSize.zw + 0.5) * t;
+        vec4 sum = karisWeightedSample(texture2D(renderer_BlitTexture, center + vec2(-t.x, -t.y)).rgb);
+        sum += karisWeightedSample(texture2D(renderer_BlitTexture, center + vec2(t.x, -t.y)).rgb);
+        sum += karisWeightedSample(texture2D(renderer_BlitTexture, center + vec2(-t.x, t.y)).rgb);
+        sum += karisWeightedSample(texture2D(renderer_BlitTexture, center + vec2(t.x, t.y)).rgb);
         mediump vec3 color = min(sum.rgb / sum.a, vec3(HDR_SAFE_MAX));
         float threshold = min(material_LensFlareThreshold, 2.0 * HDR_SAFE_MAX);
         float knee = SOFT_KNEE_RATIO * threshold;
@@ -89,6 +68,11 @@ Shader "PostProcess/LensFlare" {
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
+      #include "ShaderLibrary/PostProcess/LensFlareStreak.glsl"
+
+      // Normalized symmetric Gaussian weights for sigma = 1.8.
+      const mediump float STREAK_DOWNSAMPLE_CENTER_WEIGHT = 0.224174;
+      const mediump vec4 STREAK_DOWNSAMPLE_WEIGHTS = vec4(0.192116, 0.120921, 0.055898, 0.018978);
 
       void frag(Varyings v) {
         vec2 center = v.v_uv + vec2(0.0, material_LensFlareStreakStep.y);
@@ -102,8 +86,7 @@ Shader "PostProcess/LensFlare" {
       }
     }
 
-    // Windowed exponential streak filter proposed in #3307.
-    // https://github.com/galacean/engine/pull/3307#issuecomment-7336528026
+    // 21-tap windowed exponential horizontal streak filter.
     Pass "Streak Blur" {
       DepthState = {
         Enabled = false;
@@ -115,6 +98,13 @@ Shader "PostProcess/LensFlare" {
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
+      #include "ShaderLibrary/PostProcess/LensFlareStreak.glsl"
+
+      // Normalized exp(-2.7 * t) * cos(0.5 * PI * t)^1.3 weights with t = tap / 11.
+      const mediump float STREAK_CENTER_WEIGHT = 0.163187;
+      const mediump vec4 STREAK_WEIGHTS_1_TO_4 = vec4(0.125982, 0.094654, 0.069090, 0.048831);
+      const mediump vec4 STREAK_WEIGHTS_5_TO_8 = vec4(0.033234, 0.021582, 0.013160, 0.007310);
+      const mediump vec2 STREAK_WEIGHTS_9_TO_10 = vec2(0.003452, 0.001112);
 
       void frag(Varyings v) {
         vec2 center = v.v_uv + vec2(0.0, material_LensFlareStreakStep.y);
@@ -130,6 +120,9 @@ Shader "PostProcess/LensFlare" {
         color += sampleStreakPair(center, 8.0 * stepUV, STREAK_WEIGHTS_5_TO_8.w);
         color += sampleStreakPair(center, 9.0 * stepUV, STREAK_WEIGHTS_9_TO_10.x);
         color += sampleStreakPair(center, 10.0 * stepUV, STREAK_WEIGHTS_9_TO_10.y);
+        #if !defined(LENS_FLARE_GHOST) && !defined(LENS_FLARE_HALO)
+          color *= viewportFeather(v.v_uv);
+        #endif
         gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }
@@ -148,25 +141,35 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
-      mediump sampler2D material_LensFlareStreakTexture;
+      #ifdef LENS_FLARE_GHOST
+        // Increasing the sampling scale moves successive ghosts inward and makes them smaller.
+        const float GHOST_SCALE_STEP = 0.55;
+        // Karis's HDR compression preserves RGB ratios while limiting bright ghost peaks.
+        const float GHOST_SOFT_CAP = 5.0;
+      #endif
+      #ifdef LENS_FLARE_HALO
+        // Halo dimensions are fractions of the viewport height.
+        const float HALO_RADIUS = 0.34;
+        const float HALO_HALF_THICKNESS = HALO_RADIUS / 4.0;
+      #endif
+      #ifdef LENS_FLARE_STREAK
+        const mediump float STREAK_CORE_MIX = 0.08;
+        mediump sampler2D material_LensFlareStreakTexture;
+      #endif
+
       vec3 material_LensFlareWeights;
       vec2 material_LensFlareShape; // aspect, chromatic aberration
 
-      float viewportFeather(vec2 uv) {
-        vec2 clamped = clamp(2.0 * uv - 1.0, -1.0, 1.0);
-        vec2 edge = 1.0 - clamped * clamped;
-        float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-        return edge.x * edge.y * inside;
-      }
-
       vec3 sampleHighlights(vec2 uv) {
-        return texture2D(renderer_BlitTexture, uv).rgb * viewportFeather(uv);
+        float feather = viewportFeather(uv);
+        return feather > 0.0 ? texture2D(renderer_BlitTexture, uv).rgb * feather : vec3(0.0);
       }
 
       vec3 sampleDispersedHighlights(vec2 uv, vec2 offset) {
         return vec3(sampleHighlights(uv + offset).r, sampleHighlights(uv).g, sampleHighlights(uv - offset).b);
       }
 
+      #ifdef LENS_FLARE_GHOST
       vec3 sampleGhostHighlights(vec2 uv, float aspect) {
         float dispersion = material_LensFlareShape.y;
         mediump vec3 color;
@@ -190,16 +193,17 @@ Shader "PostProcess/LensFlare" {
         color += sampleGhostHighlights(0.5 + innerScale * reflected, aspect) / innerScale;
         return color / weightSum;
       }
+      #endif
 
       void frag(Varyings v) {
         vec3 weights = material_LensFlareWeights;
         float aspect = material_LensFlareShape.x;
         vec3 color = vec3(0.0);
-        if (weights.x > 0.0) {
+        #ifdef LENS_FLARE_GHOST
           color += weights.x * ghosts(v.v_uv, aspect);
-        }
+        #endif
 
-        if (weights.y > 0.0) {
+        #ifdef LENS_FLARE_HALO
           vec2 radial = v.v_uv - 0.5;
           float radius = length(radial * vec2(aspect, 1.0));
           float ring = 1.0 - smoothstep(0.0, HALO_HALF_THICKNESS, abs(radius - HALO_RADIUS));
@@ -213,12 +217,13 @@ Shader "PostProcess/LensFlare" {
               : sampleHighlights(haloUV);
             color += weights.y * ring * highlights;
           }
-        }
-        if (weights.z > 0.0) {
+        #endif
+
+        #ifdef LENS_FLARE_STREAK
           mediump vec3 streak = texture2D(material_LensFlareStreakTexture, v.v_uv).rgb;
           mediump vec3 core = texture2D(renderer_BlitTexture, v.v_uv).rgb;
           color += weights.z * mix(streak, core, STREAK_CORE_MIX) * viewportFeather(v.v_uv);
-        }
+        #endif
         gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }

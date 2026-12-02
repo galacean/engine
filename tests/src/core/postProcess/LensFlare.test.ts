@@ -136,10 +136,10 @@ describe("LensFlareEffect", () => {
 
   it("reuses the correct temporary targets when switching flare resolution between frames", () => {
     expect(flare.resolution.value).toBe(LensFlareResolution.Quarter);
-    const sourceWidth = width + 1;
-    const sourceHeight = height + 1;
-    const halfWidth = Math.ceil(sourceWidth / 2);
-    const halfHeight = Math.ceil(sourceHeight / 2);
+    const sourceWidth = width + 3;
+    const sourceHeight = height + 3;
+    const halfWidth = Math.floor(sourceWidth / 2);
+    const halfHeight = Math.floor(sourceHeight / 2);
     useTarget(sourceWidth, sourceHeight);
     flare.intensity.value = 1;
     flare.streakWeight.value = 1;
@@ -160,8 +160,8 @@ describe("LensFlareEffect", () => {
       blit.mockClear();
       engine.update();
 
-      const targetWidth = Math.ceil(sourceWidth / downScale);
-      const targetHeight = Math.ceil(sourceHeight / downScale);
+      const targetWidth = Math.floor(sourceWidth / downScale);
+      const targetHeight = Math.floor(sourceHeight / downScale);
       const targets = allocate.mock.results
         .map(({ value }) => value as RenderTarget)
         .filter(
@@ -176,8 +176,8 @@ describe("LensFlareEffect", () => {
       const halfTexture = targets[0].getColorTexture(0);
       const [, , destination, , , material, passIndex] = blit.mock.calls.find(([, source]) => source === halfTexture)!;
       expect([destination!.width, destination!.height]).toEqual([targetWidth, targetHeight]);
-      expect(material!.shader.subShaders[0].passes[passIndex!].name).toBe(
-        resolution === LensFlareResolution.Half ? "Streak Blur" : "Soft Lens Flare"
+      expect(material?.shader.subShaders[0].passes[passIndex!].name).toBe(
+        resolution === LensFlareResolution.Half ? "Streak Blur" : undefined
       );
 
       for (const target of targets) {
@@ -185,10 +185,9 @@ describe("LensFlareEffect", () => {
       }
       if (resolution === LensFlareResolution.Quarter) {
         const halfRelease = free.mock.calls.findIndex(([target]) => target === targets[0]);
-        const workingBorrow = allocate.mock.results.findIndex(({ value }) => value === targets[2]);
-        expect(free.mock.invocationCallOrder[halfRelease]).toBeLessThan(
-          allocate.mock.invocationCallOrder[workingBorrow]
-        );
+        const swapRenderTarget = targets[targets.length - 1];
+        const swapBorrow = allocate.mock.results.findIndex(({ value }) => value === swapRenderTarget);
+        expect(free.mock.invocationCallOrder[halfRelease]).toBeLessThan(allocate.mock.invocationCallOrder[swapBorrow]);
       }
       if (frame >= modes.length) {
         expect(targets.every((target) => pooledTargets.has(target))).toBe(true);
@@ -217,13 +216,14 @@ describe("LensFlareEffect", () => {
     )!;
     const { shaderData } = uberMaterial!;
     const [, , , , , flareMaterial] = blit.mock.calls.find(
-      ([, , , , , material, passIndex]) =>
-        material?.shader.subShaders[0].passes[passIndex ?? 0].name === "Karis Downsample"
+      ([, , , , , material]) => material?.shader.name === LensFlareEffect.SHADER_NAME
     )!;
     const enable = vi.spyOn(shaderData._macroCollection, "enable");
     const disable = vi.spyOn(shaderData._macroCollection, "disable");
     const macro = LensFlareEffect._enableMacro;
     expect(shaderData._macroCollection.isEnable(macro)).toBe(true);
+    const flareMacros = flareMaterial!.shaderData._macroCollection;
+    expect(flareMacros.isEnable(LensFlareEffect._streakMacro)).toBe(true);
 
     const targets = new Set(releasedFlareTargets());
     expect(targets.size).toBe(4);
@@ -246,6 +246,7 @@ describe("LensFlareEffect", () => {
     engine.update();
     expect(releasedFlareTargets()).toHaveLength(3);
     expect(shaderData._macroCollection.isEnable(macro)).toBe(true);
+    expect(flareMacros.isEnable(LensFlareEffect._streakMacro)).toBe(false);
 
     flare.intensity.value = 0;
     free.mockClear();
@@ -293,7 +294,7 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("returns the remaining flare targets when the Uber pass is destroyed after an interrupted render", () => {
+  it("returns the flare output when the Uber pass is destroyed after an interrupted render", () => {
     flare.intensity.value = 1;
     flare.streakWeight.value = 1;
     const pool = engine._renderTargetPool;
@@ -317,28 +318,40 @@ describe("LensFlareEffect", () => {
     expect(targets.map((target) => target.destroyed)).toEqual([true, true, true, true]);
   });
 
-  it("returns both temporary streak targets when a downsample blit is interrupted", () => {
+  it("returns intermediate flare targets after their last pass", () => {
     useTarget(width + 1, 960);
     flare.intensity.value = 1;
     flare.streakWeight.value = 1;
     flare.streakLength.value = flare.streakLength.max;
 
-    const targets: RenderTarget[] = [];
-    const blitTexture = Blitter.blitTexture;
-    vi.spyOn(Blitter, "blitTexture").mockImplementation((...args) => {
-      const [, , target, , , material, passIndex] = args;
-      if (material?.shader.subShaders[0].passes[passIndex ?? 0].name === "Streak Downsample") {
-        targets.push(target!);
-        if (targets.length === 2) {
-          throw new Error("Interrupted streak downsample");
-        }
-      }
-      blitTexture(...args);
-    });
+    const pool = engine._renderTargetPool;
+    const allocate = vi.spyOn(pool, "allocateRenderTarget");
+    const free = vi.spyOn(pool, "freeRenderTarget");
+    const blit = vi.spyOn(Blitter, "blitTexture");
+    camera.render();
 
-    expect(() => camera.render()).toThrow("Interrupted streak downsample");
-    engine._renderTargetPool.gc();
-    expect(targets.map((target) => target.destroyed)).toEqual([true, true]);
+    const [streak, synthesis, softFlare] = blit.mock.calls
+      .map(([, , target, , , material], index) => ({
+        target: target!,
+        shader: material?.shader.name,
+        order: blit.mock.invocationCallOrder[index]
+      }))
+      .filter(({ shader }) => shader === LensFlareEffect.SHADER_NAME)
+      .slice(-3);
+    const uber = blit.mock.calls.findIndex(
+      ([, , , , , material]) => material?.shader.name === PostProcessUberPass.UBER_SHADER_NAME
+    );
+    const uberOrder = blit.mock.invocationCallOrder[uber];
+    const swapBorrow = allocate.mock.results.findIndex(({ value }) => value === synthesis.target);
+    const releaseOrder = (target: RenderTarget) =>
+      free.mock.invocationCallOrder[free.mock.calls.findIndex(([released]) => released === target)];
+
+    expect(allocate.mock.invocationCallOrder[swapBorrow]).toBeGreaterThan(streak.order);
+    expect(releaseOrder(streak.target)).toBeGreaterThan(synthesis.order);
+    expect(releaseOrder(streak.target)).toBeLessThan(softFlare.order);
+    expect(releaseOrder(synthesis.target)).toBeGreaterThan(softFlare.order);
+    expect(releaseOrder(synthesis.target)).toBeLessThan(uberOrder);
+    expect(releaseOrder(softFlare.target)).toBeGreaterThan(uberOrder);
   });
 
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
@@ -386,7 +399,7 @@ describe("LensFlareEffect", () => {
   });
 
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
-    "bounds streak sampling and returns narrow targets in an odd tall viewport (%s)",
+    "composites pure streaks directly and returns narrow targets in an odd tall viewport (%s)",
     (resolution) => {
       const sourceWidth = width + 1;
       const sourceHeight = 960;
@@ -400,17 +413,26 @@ describe("LensFlareEffect", () => {
       const pool = engine._renderTargetPool;
       const free = vi.spyOn(pool, "freeRenderTarget");
       const targets: RenderTarget[] = [];
+      const flarePassNames: string[] = [];
       const blitTexture = Blitter.blitTexture;
       let stepInTexels = 0;
       vi.spyOn(Blitter, "blitTexture").mockImplementation((...args) => {
         const [, input, target, , , material, passIndex] = args;
         const passName = material?.shader.subShaders[0].passes[passIndex ?? 0].name;
+        if (material?.shader.name === LensFlareEffect.SHADER_NAME) {
+          flarePassNames.push(passName!);
+        }
         if (passName?.startsWith("Streak ")) {
           targets.push(target!);
         }
         if (passName === "Streak Blur") {
           const step = material!.shaderData.getVector2(LensFlareEffect._streakStepProp);
           stepInTexels = step.x * input.width;
+        }
+        if (material?.shader.name === PostProcessUberPass.UBER_SHADER_NAME) {
+          expect(material.shaderData.getTexture(LensFlareEffect._textureProp)).toBe(
+            targets[targets.length - 1].getColorTexture(0)
+          );
         }
         blitTexture(...args);
       });
@@ -419,6 +441,8 @@ describe("LensFlareEffect", () => {
       expect(targets.length).toBeGreaterThan(2);
       expect(stepInTexels).toBeGreaterThan(0);
       expect(stepInTexels).toBeLessThanOrEqual(1.1);
+      expect(flarePassNames).not.toContain("Lens Flare");
+      expect(flarePassNames).not.toContain("Soft Lens Flare");
       for (const target of targets) {
         expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
       }
@@ -718,6 +742,20 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it("keeps a narrow highlight on the center column through odd-size half downsampling", () => {
+    const targetWidth = width + 3;
+    useTarget(targetWidth, height);
+    createPatch(0.5, 0.25, new Color(4, 0, 0, 1), 5, width / targetWidth, 12);
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.intensity.value = 4;
+    flare.threshold.value = 0;
+    engine.update();
+
+    expect(sample(0.5, 0.25)[0]).toBeGreaterThan(0);
+    expect(sample(0.5, 0.75)[0]).toBeGreaterThan(0);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it.each([
     { format: TextureFormat.R11G11B10_UFloat, bits: 5, allowPackedHDR: true },
     { format: TextureFormat.R16G16B16A16_SFloat, bits: 10, allowPackedHDR: true },
@@ -733,6 +771,8 @@ describe("LensFlareEffect", () => {
       vi.spyOn(rhi, "supportsRenderTargetColorFormat").mockImplementation(
         (candidate) => candidate !== packedFormat && supportsFormat(candidate)
       );
+      engine.postProcessPasses[0].destroy();
+      engine.addPostProcessPass(new PostProcessUberPass(engine));
     }
     const flareFormat = rhi.supportsRenderTargetColorFormat(packedFormat) ? packedFormat : format;
     const texture = new Texture2D(engine, width, height, format, false, false);

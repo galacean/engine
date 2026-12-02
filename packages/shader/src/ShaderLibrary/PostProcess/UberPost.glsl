@@ -17,7 +17,7 @@ mediump sampler2D renderer_BlitTexture;
 #endif
 #ifdef ENABLE_EFFECT_LENS_FLARE
 	mediump sampler2D material_LensFlareTexture;
-	highp float material_LensFlareIntensity;
+	float material_LensFlareIntensity;
 #endif
 
 void frag(Varyings v) {
