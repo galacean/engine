@@ -166,6 +166,31 @@ describe("ReflectionParser v2 props resolution", () => {
     expect(target.items).to.deep.equal([1, "two", { key: 3 }]);
   });
 
+  it("publishes each sparse position override as one transform change", async () => {
+    const scene = new Scene(engine);
+    const entity = scene.createRootEntity();
+    const transform = entity.transform;
+    const position = transform.position;
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), []);
+    const changes: number[][] = [];
+    const readPosition = () => {
+      const { x, y, z } = transform.worldPosition;
+      return [x, y, z];
+    };
+    readPosition();
+    entity._updateFlagManager.addListener(() => changes.push(readPosition()));
+
+    await Promise.all([
+      parser.parseProps(transform, { position: { x: 2, y: 3 } }),
+      parser.parseProps(transform, { position: { z: 4 } })
+    ]);
+    expect(transform.position).toBe(position);
+    expect(readPosition()).toEqual([2, 3, 4]);
+    expect(changes).toHaveLength(2);
+    expect(changes.every(([x, y]) => (x === 0 && y === 0) || (x === 2 && y === 3))).toBe(true);
+    scene.destroy();
+  });
+
   it("should resolve $entity by flat index", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);

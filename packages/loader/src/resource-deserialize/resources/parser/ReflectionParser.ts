@@ -21,13 +21,19 @@ export class ReflectionParser {
     if (props) {
       for (const key in props) {
         const origin = instance[key];
-        const patch =
-          origin && typeof origin === "object" && !Array.isArray(origin) && Object.isFrozen(origin) ? {} : undefined;
+        const frozen = origin && typeof origin === "object" && !Array.isArray(origin) && Object.isFrozen(origin);
+        const observed =
+          origin?._onValueChanged && typeof origin.clone === "function" && typeof origin.copyFrom === "function";
+        const patch = frozen || observed ? {} : undefined;
         const promise = this._resolveValue(props[key], patch ?? origin).then((value) => {
           if (patch && value === patch) {
-            // Concurrent partial overrides must each start from the latest committed snapshot.
+            // Commit the whole property once, merging concurrent patches into the latest value.
             const current = instance[key];
             value = Object.assign(typeof current?.clone === "function" ? current.clone() : { ...current }, patch);
+            if (!Object.isFrozen(current) && typeof current?.copyFrom === "function") {
+              current.copyFrom(value);
+              value = current;
+            }
           }
           instance[key] = value;
         });
