@@ -8,7 +8,7 @@ import { TransformModifyFlags } from "../../Transform";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { Collider } from "../Collider";
 import { DynamicCollider } from "../DynamicCollider";
-import { JointAnchorFrame } from "./JointAnchorFrame";
+import { PhysicsUtils } from "../PhysicsUtils";
 
 /**
  * Base class for physics joints that constrain this entity's {@link DynamicCollider} to another collider or world space.
@@ -16,8 +16,15 @@ import { JointAnchorFrame } from "./JointAnchorFrame";
  */
 @dependentComponents(DynamicCollider, DependentMode.AutoAdd)
 export abstract class Joint extends Component {
+  private static readonly _singularTransformError =
+    "Joint: a nonzero automatic connected anchor requires an invertible connected Transform. Set automaticConnectedAnchor to false and specify connectedAnchor.";
+
   private static _tempVector3 = new Vector3();
   private static _tempQuat = new Quaternion();
+
+  private static _requireAnchorCapture(captured: boolean): void {
+    if (!captured) throw new Error(Joint._singularTransformError);
+  }
 
   protected _colliderInfo = new JointColliderInfo();
   protected _connectedColliderInfo = new JointColliderInfo();
@@ -40,7 +47,7 @@ export abstract class Joint extends Component {
     const preCollider = this._connectedColliderInfo.collider;
     if (preCollider !== value) {
       if (this._automaticConnectedAnchor)
-        JointAnchorFrame.requireCapture(this._tryCaptureConnectedAnchor(value, this.anchor));
+        Joint._requireAnchorCapture(this._tryCaptureConnectedAnchor(value, this.anchor));
       preCollider?.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
       value?.entity._updateFlagManager.addListener(this._onConnectedTransformChanged);
       this._connectedColliderInfo.collider = value;
@@ -60,7 +67,7 @@ export abstract class Joint extends Component {
     const anchor = this._colliderInfo.anchor;
     if (value !== anchor) {
       if (this._automaticConnectedAnchor)
-        JointAnchorFrame.requireCapture(this._tryCaptureConnectedAnchor(this.connectedCollider, value));
+        Joint._requireAnchorCapture(this._tryCaptureConnectedAnchor(this.connectedCollider, value));
       anchor.copyFrom(value);
       if (this._automaticConnectedAnchor) this._applyCapturedAnchor();
     }
@@ -92,7 +99,7 @@ export abstract class Joint extends Component {
   }
 
   set automaticConnectedAnchor(value: boolean) {
-    if (value) JointAnchorFrame.requireCapture(this._tryCaptureConnectedAnchor(this.connectedCollider, this.anchor));
+    if (value) Joint._requireAnchorCapture(this._tryCaptureConnectedAnchor(this.connectedCollider, this.anchor));
     this._automaticConnectedAnchor = value;
     this._applyCapturedAnchor();
   }
@@ -206,7 +213,7 @@ export abstract class Joint extends Component {
     const dynamicCollider = this.entity.getComponent(DynamicCollider)!;
     this._colliderInfo.collider = dynamicCollider;
     if (this._automaticConnectedAnchor && !this._tryCaptureConnectedAnchor(this.connectedCollider, this.anchor)) {
-      console.error(`${JointAnchorFrame.singularTransformError} Skipping joint on "${this.entity.name}".`);
+      console.error(`${Joint._singularTransformError} Skipping joint on "${this.entity.name}".`);
       return;
     }
     this._bindConnectedCollider();
@@ -257,11 +264,7 @@ export abstract class Joint extends Component {
     Vector3.transformCoordinate(selfAnchor, this.entity.transform.worldMatrix, point);
     if (collider) {
       point.subtract(collider.entity.transform.worldPosition);
-      if (point.x !== 0 || point.y !== 0 || point.z !== 0) {
-        const determinant = JointAnchorFrame.getDeterminant(collider.entity);
-        if (determinant === 0) return false;
-        JointAnchorFrame.worldOffsetToLocal(collider.entity, point, determinant);
-      }
+      if (!PhysicsUtils.tryWorldOffsetToLocal(collider.entity, point)) return false;
     }
     const anchor = this._connectedColliderInfo.anchor;
     anchor._onValueChanged = null;
