@@ -9,7 +9,7 @@ import {
 } from "@galacean/engine";
 import "@galacean/engine-loader";
 import { WebGLEngine } from "@galacean/engine";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 describe("ResourceManager", () => {
   let engine: WebGLEngine;
@@ -78,6 +78,38 @@ describe("ResourceManager", () => {
   });
 
   describe("request reuse and scene ownership", () => {
+    function setupRetry(first: AssetPromise<unknown>) {
+      const manager = new ResourceManager(engine);
+      const asset = {};
+      const loader = vi.spyOn(ResourceManager._loaders[AssetType.JSON], "load");
+      onTestFinished(() => loader.mockRestore());
+      loader.mockReturnValueOnce(first).mockReturnValueOnce(AssetPromise.resolve(asset));
+      return { asset, loader, load: () => manager.load("retry.json") };
+    }
+
+    it("retries in the same call stack after the loader executor throws", async () => {
+      const error = new Error("invalid data");
+      const first = new AssetPromise(() => {
+        throw error;
+      });
+      const { asset, loader, load } = setupRetry(first);
+      const failed = load();
+      const retry = load();
+      await expect(failed).rejects.toBe(error);
+      await expect(retry).resolves.toBe(asset);
+      expect(loader).toHaveBeenCalledTimes(2);
+    });
+
+    it("retries an adopted rejection from a handler registered before the manager's", async () => {
+      const error = new Error("invalid data");
+      const first = new AssetPromise((resolve) => resolve(Promise.reject(error)));
+      const { asset, loader, load } = setupRetry(first);
+      const retry = first.catch(load);
+      await expect(load()).rejects.toBe(error);
+      await expect(retry).resolves.toBe(asset);
+      expect(loader).toHaveBeenCalledTimes(2);
+    });
+
     it("shares a synchronously fulfilled main request before it reaches the cache", async () => {
       const manager = new ResourceManager(engine);
       const url = "synchronous.json";

@@ -28,7 +28,7 @@ describe("Asset Promise test", function () {
     }
   });
 
-  it("settles rejections, releases cancellation, and replays progress", async () => {
+  it.each(["reject", "throw"])("releases cancellation and replays progress after executor %s", async (failure) => {
     const error = new Error("reject failure");
     const abort = vi.fn();
     const complete = vi.fn();
@@ -37,16 +37,17 @@ describe("Asset Promise test", function () {
       onCancel(abort);
       setComplete(1, 2);
       setDetail("mesh", 3, 4);
+      if (failure === "throw") throw error;
       reject(error);
     });
 
-    expect(promise._state).toBe("rejected");
-    expect(promise.cancel()).toBeUndefined();
+    const canceled = promise.cancel();
+    await expect(promise).rejects.toBe(error);
+    expect(canceled).toBeUndefined();
     expect(abort).not.toHaveBeenCalled();
     promise.onProgress(complete, detail);
     expect(complete).toHaveBeenCalledWith(1, 2);
     expect(detail).toHaveBeenCalledWith("mesh", 3, 4);
-    await expect(promise).rejects.toBe(error);
   });
 
   it("then", async () => {
@@ -85,20 +86,32 @@ describe("Asset Promise test", function () {
     expect(value).to.eq(2);
   });
 
-  it("cancel", async () => {
-    const assetPromise = new AssetPromise<number>((resolve, reject) => {
-      setTimeout(() => {
-        resolve(1);
-      });
+  it("cancels once with the request as callback receiver", async () => {
+    const abort = vi.fn(function (this: AssetPromise<number>) {
+      expect(this.cancel()).toBeUndefined();
     });
-    assetPromise.cancel();
-    await assetPromise
-      .then((result) => {
-        expect(result).to.eq(222);
-      })
-      .catch((e) => {
-        expect(e).to.eq("canceled");
-      });
+    let finish: (value: number) => void;
+    const promise = new AssetPromise<number>((resolve, _reject, _complete, _detail, onCancel) => {
+      finish = resolve;
+      onCancel(abort);
+    });
+    expect(promise.cancel()).toBe(promise);
+    finish(1);
+    expect(promise.cancel()).toBeUndefined();
+    await expect(promise).rejects.toBe("canceled");
+    expect(abort.mock.contexts).toEqual([promise]);
+  });
+
+  it("keeps the adopted result if its executor subsequently throws", async () => {
+    let finish: (value: number) => void;
+    const adopted = new Promise<number>((resolve) => (finish = resolve));
+    const promise = new AssetPromise<number>((resolve) => {
+      resolve(adopted);
+      throw new Error("late throw");
+    });
+    expect(promise.cancel()).toBeUndefined();
+    finish(1);
+    await expect(promise).resolves.toBe(1);
   });
 
   it("progress", async () => {

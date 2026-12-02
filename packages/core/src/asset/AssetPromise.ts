@@ -93,15 +93,14 @@ export class AssetPromise<T> implements PromiseLike<T> {
     return "AssetPromise";
   }
 
-  /** @internal */
-  _state = PromiseState.Pending;
+  private _state = PromiseState.Pending;
   private _promise: Promise<T>;
   private _taskCompleteProgress: TaskCompleteProgress;
   private _taskDetailProgress: Record<string, TaskCompleteProgress>;
   private _onTaskCompleteCallbacks: TaskCompleteCallback[] | undefined = [];
   private _onTaskDetailCallbacks: TaskDetailCallback[] | undefined = [];
   private _onCancelHandler?: () => void;
-  private _reject: (reason: any) => void;
+  private _reject?: (reason: any) => void;
 
   /**
    * Create an asset loading Promise.
@@ -111,45 +110,38 @@ export class AssetPromise<T> implements PromiseLike<T> {
    * and a setProgress callback used to set promise progress with a percent.
    */
   constructor(executor: AssetPromiseExecutor<T>) {
+    let executorReturned = false;
     this._promise = new Promise((resolve, reject) => {
-      this._reject = reject;
-      const onResolve = (value: T) => {
-        if (this._settle(PromiseState.Fulfilled)) {
-          resolve(value);
-        }
+      const onResolve = (value: T | PromiseLike<T>) => {
+        if (this._lockResolution(PromiseState.Resolved)) resolve(value);
       };
-      const onReject = (reason) => {
-        if (this._settle(PromiseState.Rejected)) {
-          reject(reason);
-        }
+      this._reject = (reason) => {
+        if (this._lockResolution(PromiseState.Rejected)) reject(reason);
       };
       const onCancel = (callback) => {
-        if (this._state === PromiseState.Pending) {
-          this._onCancelHandler = callback;
-        }
+        if (this._state === PromiseState.Pending) this._onCancelHandler = callback;
       };
       const setTaskCompleteProgress = (loaded: number, total: number) => {
-        if (this._state === PromiseState.Pending) {
-          const progress = (this._taskCompleteProgress ||= { loaded, total });
-
-          progress.loaded = loaded;
-          progress.total = total;
-
-          this._onTaskCompleteCallbacks!.forEach((callback) => callback(loaded, total));
-        }
+        if (this._state !== PromiseState.Pending) return;
+        const progress = (this._taskCompleteProgress ||= { loaded, total });
+        progress.loaded = loaded;
+        progress.total = total;
+        this._onTaskCompleteCallbacks!.forEach((callback) => callback(loaded, total));
       };
       const setTaskDetailProgress = (url: string, loaded: number, total: number) => {
-        if (this._state === PromiseState.Pending) {
-          this._taskDetailProgress ||= {};
-          const progress = (this._taskDetailProgress[url] ||= { loaded, total });
-          progress.loaded = loaded;
-          progress.total = total;
-          this._onTaskDetailCallbacks!.forEach((callback) => callback(url, loaded, total));
-        }
+        if (this._state !== PromiseState.Pending) return;
+        this._taskDetailProgress ||= {};
+        const progress = (this._taskDetailProgress[url] ||= { loaded, total });
+        progress.loaded = loaded;
+        progress.total = total;
+        this._onTaskDetailCallbacks!.forEach((callback) => callback(url, loaded, total));
       };
 
-      executor(onResolve, onReject, setTaskCompleteProgress, setTaskDetailProgress, onCancel);
+      executor(onResolve, this._reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel);
+      executorReturned = true;
     });
+    // The native Promise catches an executor exception before its constructor returns
+    if (!executorReturned) this._lockResolution(PromiseState.Rejected);
   }
 
   /**
@@ -175,10 +167,8 @@ export class AssetPromise<T> implements PromiseLike<T> {
       }
     }
 
-    if (this._state === PromiseState.Pending) {
-      onTaskComplete && this._onTaskCompleteCallbacks!.push(onTaskComplete);
-      onTaskDetail && this._onTaskDetailCallbacks!.push(onTaskDetail);
-    }
+    if (onTaskComplete) this._onTaskCompleteCallbacks?.push(onTaskComplete);
+    if (onTaskDetail) this._onTaskDetailCallbacks?.push(onTaskDetail);
 
     return this;
   }
@@ -188,7 +178,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
     onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null
   ): AssetPromise<TResult1 | TResult2> {
     return new AssetPromise<TResult1 | TResult2>((resolve, reject) => {
-      this._promise.then(onfulfilled, onrejected).then(resolve).catch(reject);
+      this._promise.then(onfulfilled, this._rejectionHandler(onrejected)).then(resolve).catch(reject);
     });
   }
 
@@ -199,7 +189,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
    */
   catch(onRejected: (reason: any) => any): AssetPromise<T> {
     return new AssetPromise<T>((resolve, reject) => {
-      this._promise.catch(onRejected).then(resolve).catch(reject);
+      this._promise.catch(this._rejectionHandler(onRejected)).then(resolve).catch(reject);
     });
   }
 
@@ -228,17 +218,34 @@ export class AssetPromise<T> implements PromiseLike<T> {
    * @returns Asset promise
    */
   cancel(): AssetPromise<T> | undefined {
+    if (!this._reject) return;
     const onCancel = this._onCancelHandler;
-    if (this._settle(PromiseState.Canceled)) {
-      this._reject("canceled");
-      onCancel?.();
-      return this;
-    }
+    this._reject("canceled");
+    onCancel?.call(this);
+    return this;
   }
 
-  private _settle(state: PromiseState): boolean {
+  /**
+   * Returns true for a known rejection, including cancellation.
+   * @internal
+   */
+  _isRejected(): boolean {
+    return this._state === PromiseState.Rejected;
+  }
+
+  private _rejectionHandler<R>(handler?: ((reason: any) => R) | null) {
+    return (reason: any) => {
+      // A resolved promise can still reject if it adopted another promise
+      this._state = PromiseState.Rejected;
+      if (typeof handler === "function") return handler(reason);
+      throw reason;
+    };
+  }
+
+  private _lockResolution(state: PromiseState): boolean {
     if (this._state !== PromiseState.Pending) return false;
     this._state = state;
+    this._reject = undefined;
     this._onTaskCompleteCallbacks = undefined;
     this._onTaskDetailCallbacks = undefined;
     this._onCancelHandler = undefined;
@@ -256,12 +263,10 @@ interface AssetPromiseExecutor<T> {
   ): void;
 }
 
-/** @internal */
-export enum PromiseState {
-  Pending = "pending",
-  Fulfilled = "fulfilled",
-  Rejected = "rejected",
-  Canceled = "canceled"
+enum PromiseState {
+  Pending,
+  Resolved,
+  Rejected
 }
 
 type TaskCompleteProgress = {
