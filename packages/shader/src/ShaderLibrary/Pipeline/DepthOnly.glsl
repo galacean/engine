@@ -1,0 +1,92 @@
+#ifndef DEPTH_ONLY_INCLUDED
+#define DEPTH_ONLY_INCLUDED
+
+#include "ShaderLibrary/Common/Transform.glsl"
+#include "ShaderLibrary/Common/Attributes.glsl"
+#include "ShaderLibrary/Skin/Skin.glsl"
+#include "ShaderLibrary/Skin/BlendShape.glsl"
+
+#ifdef MATERIAL_IS_ALPHA_CUTOFF
+  vec4 material_BaseColor;
+  float material_AlphaCutoff;
+  #ifdef MATERIAL_HAS_BASETEXTURE
+    #ifdef MATERIAL_NEED_TILING_OFFSET
+      vec4 material_TilingOffset;
+    #endif
+    sampler2D material_BaseTexture;
+  #endif
+#endif
+
+struct Varyings {
+  #ifdef MATERIAL_IS_ALPHA_CUTOFF
+    #ifdef MATERIAL_HAS_BASETEXTURE
+      vec2 uv;
+    #endif
+    #if defined(DEPTH_USE_VERTEX_COLOR) && defined(RENDERER_ENABLE_VERTEXCOLOR)
+      float vertexAlpha;
+    #endif
+  #endif
+};
+
+Varyings depthOnlyVertex(Attributes attr) {
+  Varyings v;
+  vec4 position = vec4(attr.POSITION, 1.0);
+
+  #ifdef RENDERER_HAS_BLENDSHAPE
+    #ifdef RENDERER_HAS_NORMAL
+      vec3 normal = vec3(0.0);
+      #ifdef RENDERER_HAS_TANGENT
+        vec4 tangent = vec4(0.0);
+      #endif
+    #endif
+    calculateBlendShape(attr, position
+      #ifdef RENDERER_HAS_NORMAL
+        , normal
+        #ifdef RENDERER_HAS_TANGENT
+          , tangent
+        #endif
+      #endif
+    );
+  #endif
+
+  #ifdef RENDERER_HAS_SKIN
+    mat4 skinMatrix = getSkinMatrix(attr);
+    position = skinMatrix * position;
+  #endif
+
+  #ifdef MATERIAL_IS_ALPHA_CUTOFF
+    #ifdef MATERIAL_HAS_BASETEXTURE
+      #ifdef RENDERER_HAS_UV
+        v.uv = attr.TEXCOORD_0;
+      #else
+        v.uv = vec2(0.0);
+      #endif
+      #ifdef MATERIAL_NEED_TILING_OFFSET
+        v.uv = v.uv * material_TilingOffset.xy + material_TilingOffset.zw;
+      #endif
+    #endif
+    #if defined(DEPTH_USE_VERTEX_COLOR) && defined(RENDERER_ENABLE_VERTEXCOLOR)
+      v.vertexAlpha = attr.COLOR_0.a;
+    #endif
+  #endif
+
+  gl_Position = renderer_MVPMat * position;
+  return v;
+}
+
+void depthOnlyFragment(Varyings v) {
+  #ifdef MATERIAL_IS_ALPHA_CUTOFF
+    float alpha = material_BaseColor.a;
+    #ifdef MATERIAL_HAS_BASETEXTURE
+      alpha *= texture2D(material_BaseTexture, v.uv).a;
+    #endif
+    #if defined(DEPTH_USE_VERTEX_COLOR) && defined(RENDERER_ENABLE_VERTEXCOLOR)
+      alpha *= v.vertexAlpha;
+    #endif
+    if (alpha < material_AlphaCutoff) {
+      discard;
+    }
+  #endif
+}
+
+#endif

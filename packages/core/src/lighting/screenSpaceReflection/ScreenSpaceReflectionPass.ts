@@ -177,6 +177,13 @@ export class ScreenSpaceReflectionPass {
   }
 
   /**
+   * Restore the fallback `camera_SSRTexture` binding (e.g. after cloning `camera.shaderData`).
+   */
+  resetCameraBindings(): void {
+    this._bindFallbackTexture();
+  }
+
+  /**
    * Disable SSR for this camera, release persistent resources, and restore the fallback texture.
    */
   onDisable(): void {

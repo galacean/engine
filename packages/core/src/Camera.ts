@@ -757,6 +757,13 @@ export class Camera extends Component {
 
   /**
    * @internal
+   */
+  _onClone(target: Camera): void {
+    target._renderPipeline._onCameraCloned();
+  }
+
+  /**
+   * @internal
    * Whether independent canvas is enabled.
    */
   _isIndependentCanvasEnabled(): boolean {

@@ -104,6 +104,19 @@ export class BasicRenderPipeline {
 
   /**
    * @internal
+   * Reset engine-managed transient render-target texture slots on a cloned camera while preserving user ShaderData.
+   */
+  _onCameraCloned(): void {
+    const camera = this._camera;
+    DepthPrepass.clearCameraBindings(camera);
+    this._ssrPass.resetCameraBindings();
+    const shaderData = camera.shaderData;
+    shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    shaderData.setTexture(Camera._cameraAOTextureProperty, null);
+  }
+
+  /**
+   * @internal
    * Release SSR persistent resources immediately when SSR is opted out on this camera.
    */
   _onSSRDisabled(): void {
