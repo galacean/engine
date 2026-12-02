@@ -100,7 +100,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * Whether the connected anchor automatically matches the world position of {@link anchor} while the joint is active.
-   * @remarks Re-enabling recalculates the anchor when the joint is active; disabling preserves the current value.
+   * @remarks Each assignment of `true` recalculates the anchor while the joint is active. Assigning `false` preserves it.
    */
   get automaticConnectedAnchor(): boolean {
     return this._automaticConnectedAnchor;
@@ -109,8 +109,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   set automaticConnectedAnchor(value: boolean) {
     this._automaticConnectedAnchor = value;
     const nativeJoint = this._nativeJoint;
-    if (value && nativeJoint) {
-      this._syncConnectedFrame(nativeJoint, false);
+    if (value && nativeJoint && this._syncConnectedFrame(nativeJoint, false)) {
       this._wakeBodies();
     }
   }
@@ -361,7 +360,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
   }
 
-  private _syncConnectedFrame(nativeJoint: IJoint, updateRotation = true): void {
+  private _syncConnectedFrame(nativeJoint: IJoint, updateRotation = true): boolean {
     const selfActor = this.entity.getComponent(Rigidbody)!._getActorWithCurrentPose()!;
     const body = this._connectedBody;
     const connectedActor = body?._getActorWithCurrentPose();
@@ -387,7 +386,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       if (updateRotation) Quaternion.multiply(invRotation, rotation, rotation);
     }
     if (automatic) anchor._onValueChanged = this._handleConnectedAnchorChanged;
-    this._syncAnchor(nativeJoint, this._connectedBodyInfo, true, updateRotation ? rotation : undefined);
+    return this._syncAnchor(nativeJoint, this._connectedBodyInfo, updateRotation ? rotation : undefined);
   }
 
   private _onAnchorChanged(): void {
@@ -420,7 +419,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
   }
 
-  private _syncAnchor(nativeJoint: IJoint, info: JointBodyInfo, force = false, rotation?: Quaternion): boolean {
+  private _syncAnchor(nativeJoint: IJoint, info: JointBodyInfo, rotation?: Quaternion): boolean {
     const self = info === this._bodyInfo;
     const entity = self ? this.entity : this._connectedBody?.entity;
     const scaled = Joint._tempVector3;
@@ -432,7 +431,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
 
     const actual = info.actualAnchor;
-    if (!force && !PhysicsUtils.differsF32(scaled, actual)) return false;
+    if (!rotation && !PhysicsUtils.differsF32(scaled, actual)) return false;
     actual.copyFrom(scaled);
     if (self) nativeJoint.setAnchor(actual);
     else nativeJoint.setConnectedAnchor(actual, rotation);

@@ -1,5 +1,6 @@
 import { createPhysics } from "../../utils/physics";
 import {
+  AnimationBoolCurve,
   AnimationClip,
   AnimationVector3Curve,
   FixedJoint,
@@ -995,6 +996,31 @@ describe("Joint", function () {
     }
     expect(spring.connectedAnchor.x).toBe(0);
     expect(Math.abs(host.transform.worldPosition.x)).toBeLessThanOrEqual(1);
+  });
+
+  it("allows sleep while animation holds automaticConnectedAnchor and wakes the body when recapture moves the anchor", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const box = addBox(new Vector3(1, 1, 1), new Vector3(3, 0, 0));
+    const joint = box.addComponent(FixedJoint);
+    const body = box.getComponent(Rigidbody)!;
+    const curve = new AnimationBoolCurve();
+    curve.addKey({ time: 0, value: true });
+    const clip = new AnimationClip("hold automatic anchor");
+    clip.addCurveBinding("", FixedJoint, "automaticConnectedAnchor", curve);
+
+    for (let frame = 0; frame < 120; frame++) {
+      clip.sampleAnimation(box, frame * physics.fixedTimeStep);
+      physics._update(physics.fixedTimeStep);
+    }
+    expect(body.isSleeping()).toBe(true);
+
+    joint.connectedAnchor.x = 5;
+    body.sleep();
+    expect(body.isSleeping()).toBe(true);
+    clip.sampleAnimation(box, 0);
+    expect(joint.connectedAnchor.x).toBe(3);
+    expect(body.isSleeping()).toBe(false);
   });
 
   it("disables automaticConnectedAnchor on connectedAnchor assignment and keeps the calculated anchor when disabled", function () {
