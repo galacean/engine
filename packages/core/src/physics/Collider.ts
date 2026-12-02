@@ -507,7 +507,7 @@ export class Collider extends Component {
       for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
         const transform = ancestor.transform;
         const { x, y, z } = transform.scale;
-        const isTRS = PhysicsUtils.matchesTRS(transform.localMatrix, transform.scale, transform.rotationQuaternion);
+        const isTRS = Matrix._matchesTRS(transform.localMatrix, transform.scale, transform.rotationQuaternion);
         if (isTRS && Math.abs(x) === Math.abs(y) && Math.abs(y) === Math.abs(z)) {
           outerScale *= Math.abs(x);
         } else {

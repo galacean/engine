@@ -6,7 +6,6 @@ import type { Layer } from "../Layer";
  * @internal
  */
 export class PhysicsUtils {
-  private static readonly _trsMatrix = new Matrix();
   private static readonly _frameRotation = new Quaternion();
 
   private static readonly _tempAxisX = new Vector3();
@@ -180,7 +179,7 @@ export class PhysicsUtils {
     const transform = entity.transform;
     // Consume WorldScale so a subsequent edit can notify the joint again.
     const scale = transform.lossyWorldScale;
-    if (PhysicsUtils.matchesTRS(transform.worldMatrix, scale, transform.worldRotationQuaternion)) return scale;
+    if (Matrix._matchesTRS(transform.worldMatrix, scale, transform.worldRotationQuaternion)) return scale;
     const parent = entity.parent;
     if (!parent || !parent.transform._getWorldUniformScaling()) return null;
 
@@ -188,26 +187,9 @@ export class PhysicsUtils {
     // Uniform ancestors still cancel in actor space if each local matrix actually represents its declared TRS.
     for (let node: Entity | null = entity; node; node = node.parent) {
       const local = node.transform;
-      if (!PhysicsUtils.matchesTRS(local.localMatrix, local.scale, local.rotationQuaternion)) return null;
+      if (!Matrix._matchesTRS(local.localMatrix, local.scale, local.rotationQuaternion)) return null;
     }
     return scale;
-  }
-
-  /** Whether the linear part of the matrix matches its TRS scale and rotation. */
-  static matchesTRS(matrix: Matrix, scale: Vector3, rotation: Quaternion): boolean {
-    const trs = PhysicsUtils._trsMatrix;
-    Matrix.affineTransformation(scale, rotation, Vector3._zero, trs);
-    const expected = trs.elements,
-      actual = matrix.elements;
-    // Compare each coefficient at Float32 precision. A genuinely small axis must retain its own scale.
-    for (let col = 0; col < 12; col += 4) {
-      for (let row = 0; row < 3; row++) {
-        const a = expected[col + row],
-          b = actual[col + row];
-        if (a !== b && Math.abs(a - b) > 4 * 2 ** -23 * Math.max(Math.abs(a), Math.abs(b))) return false;
-      }
-    }
-    return true;
   }
 
   private static _componentDiffersF32(a: number, b: number): boolean {

@@ -13,6 +13,7 @@ export class Matrix implements IClone<Matrix>, ICopy<Matrix, Matrix> {
   private static readonly _tempVec31: Vector3 = new Vector3();
   private static readonly _tempVec32: Vector3 = new Vector3();
   private static readonly _tempMat30: Matrix3x3 = new Matrix3x3();
+  private static readonly _trsMatrix = new Matrix();
 
   /** @internal Identity matrix. */
   static readonly _identity: Matrix = new Matrix(
@@ -76,6 +77,23 @@ export class Matrix implements IClone<Matrix>, ICopy<Matrix, Matrix> {
     oe[13] = l12 * r41 + l22 * r42 + l32 * r43 + l42 * r44;
     oe[14] = l13 * r41 + l23 * r42 + l33 * r43 + l43 * r44;
     oe[15] = l14 * r41 + l24 * r42 + l34 * r43 + l44 * r44;
+  }
+
+  /** @internal Whether the linear part of the matrix matches its TRS scale and rotation. */
+  static _matchesTRS(matrix: Matrix, scale: Vector3, rotation: Quaternion): boolean {
+    const trs = Matrix._trsMatrix;
+    Matrix.affineTransformation(scale, rotation, Vector3._zero, trs);
+    const expected = trs.elements;
+    const actual = matrix.elements;
+    // Relative Float32 tolerance preserves the precision of small axes.
+    for (let col = 0; col < 12; col += 4) {
+      for (let row = 0; row < 3; row++) {
+        const a = expected[col + row];
+        const b = actual[col + row];
+        if (a !== b && !(Math.abs(a - b) <= 4 * 2 ** -23 * Math.max(Math.abs(a), Math.abs(b)))) return false;
+      }
+    }
+    return true;
   }
 
   /**

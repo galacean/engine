@@ -251,6 +251,24 @@ describe("Collider", () => {
     }
   });
 
+  it("keeps box queries and inertia continuous across zero rotation under an authored shear", () => {
+    const matrix = new Matrix();
+    matrix.elements[4] = 4;
+    root.transform.localMatrix = matrix;
+    const body = root.addComponent(Rigidbody);
+    const child = root.createChild();
+    const box = child.addComponent(BoxCollider);
+    const point = new Vector3(0.9885976747104065, 1.5042189460172273, 0);
+    const ray = new Ray(new Vector3(point.x, point.y, 2), new Vector3(0, 0, -1));
+
+    for (const angle of [0, 1e-6, 0]) {
+      child.transform.setRotation(0, 0, angle);
+      expect(physics.raycast(ray, 4)).toBe(false);
+      expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(0.14931858, 5);
+      expect(body.inertiaTensor.z).toBeCloseTo(0.9634588, 5);
+    }
+  });
+
   it("keeps local shear at the threshold stable under a rotating mirror", () => {
     root.transform.setScale(-1, 1, 1);
     const child = root.createChild();
