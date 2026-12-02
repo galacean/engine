@@ -20,7 +20,8 @@ import { Rigidbody } from "./Rigidbody";
 
 /**
  * Simulates colliders, rigidbodies, and constraints in a scene.
- * @remarks Pending Rigidbody poses and Collider changes are synchronized before simulation and scene queries.
+ * @remarks Each fixed step writes all simulated world poses before Transform listeners run. Edits in those
+ * listeners are synchronized before the next simulation or scene query, like other Transform edits.
  * Casts normalize world-space directions internally and only report hits at positive distances.
  * An invalid direction or a non-positive distance is a miss. Single-hit casts clear a supplied {@link HitResult}
  * on a miss.
@@ -263,6 +264,7 @@ export class PhysicsScene {
     this._scene = scene;
 
     if (scene.engine._physicsInitialized) {
+      this._writeBackPoses = this._writeBackPoses.bind(this);
       this._gravity._onValueChanged = () => this._nativePhysicsScene.setGravity(this._gravity);
       this._nativePhysicsScene = Engine._nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
@@ -794,7 +796,6 @@ export class PhysicsScene {
     const scene = this._scene;
     const componentsManager = scene._componentsManager;
     const nativePhysicsScene = this._nativePhysicsScene;
-    const bodies = this._bodies;
     for (let i = 0; i < step; i++) {
       if (!scene.isActive) return;
       componentsManager.callScriptOnPhysicsUpdate();
@@ -807,33 +808,7 @@ export class PhysicsScene {
         body._prepareSimulation();
       }
       nativePhysicsScene.update(fixedTimeStep);
-      this._bodyOrderDirty && this._sortBodies();
-      const count = bodies.length;
-      let first = 0;
-      while (first < count) {
-        const body = bodies[first];
-        if (!body.isKinematic || !body._poseSynced || body._dirtyIndex !== -1) break;
-        first++;
-      }
-      if (first < count) {
-        const position = PhysicsScene._tempPosition;
-        const rotation = PhysicsScene._tempRotation;
-        const poses = nativePhysicsScene._readBodyPoses(first);
-        const offset = poses.offset;
-        let values = poses.values;
-        for (let j = first; j < count; j++) {
-          const body = bodies[j];
-          const bodyOffset = offset + j * 8;
-          const dirty = body._dirtyIndex !== -1;
-          const sleeping = values[bodyOffset + 7] !== 0;
-          if (!dirty && body._poseSynced && (sleeping || body.isKinematic)) continue;
-          position.copyFromArray(values, bodyOffset);
-          rotation.copyFromArray(values, bodyOffset + 3);
-          body._writeBack(position, rotation, dirty, sleeping);
-          // Transform listeners during writeback can grow WASM memory and detach the cached HEAPF32 view.
-          if (values.length === 0) values = poses.values;
-        }
-      }
+      scene._transformChangeBatch.run(this._writeBackPoses);
       this._dispatchEvents(nativePhysicsScene.updateEvents());
     }
   }
@@ -959,6 +934,32 @@ export class PhysicsScene {
     this._raycastSnapshots = undefined;
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
+  }
+
+  private _writeBackPoses(): void {
+    this._bodyOrderDirty && this._sortBodies();
+    const bodies = this._bodies;
+    const count = bodies.length;
+    let first = 0;
+    while (first < count && bodies[first].isKinematic && bodies[first]._poseSynced) first++;
+    if (first === count) return;
+
+    const position = PhysicsScene._tempPosition;
+    const rotation = PhysicsScene._tempRotation;
+    const poses = this._nativePhysicsScene._readBodyPoses(first);
+    const offset = poses.offset;
+    let values = poses.values;
+    for (let i = first; i < count; i++) {
+      const body = bodies[i];
+      const bodyOffset = offset + i * 8;
+      const sleeping = values[bodyOffset + 7] !== 0;
+      if (body._poseSynced && (sleeping || body.isKinematic)) continue;
+      position.copyFromArray(values, bodyOffset);
+      rotation.copyFromArray(values, bodyOffset + 3);
+      body._writeBack(position, rotation, sleeping);
+      // A custom Transform setter can grow WASM memory and detach the pose view.
+      if (values.length === 0) values = poses.values;
+    }
   }
 
   private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {

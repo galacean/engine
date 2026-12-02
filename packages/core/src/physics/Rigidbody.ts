@@ -24,7 +24,6 @@ import type { Joint } from "./joint/Joint";
 export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   private static readonly _defaultInertiaRotation = new Quaternion();
   private static readonly _tempVec0 = new Vector3();
-  private static _writingBackTransform: Transform | null = null;
 
   private static _validateNonNegativeFloat32(value: number, name: string): void {
     if (!(value >= 0 && Number.isFinite(Math.fround(value)))) {
@@ -443,7 +442,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     super(entity);
 
     this._onTransformChanged = this._onTransformChanged.bind(this);
-    entity._updateFlagManager.addListener(this._onTransformChanged);
+    entity._updateFlagManager.addInvalidationListener(this._onTransformChanged);
   }
 
   /**
@@ -720,35 +719,20 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @internal
    * Write the simulated pose back to the Entity.
    */
-  _writeBack(position: Vector3, rotation: Quaternion, dirty: boolean, sleeping: boolean): void {
-    if (dirty) {
-      // A listener authored our pose after simulation. Compare it with this step's result at the next sync.
-      this._poseSynced = false;
-      this._nativePosition.copyFrom(position);
-      this._nativeRotation.copyFrom(rotation);
-      return;
-    }
-    this._poseSynced = this._isKinematic;
-
+  _writeBack(position: Vector3, rotation: Quaternion, sleeping: boolean): void {
     const transform = this.entity.transform;
     const worldPosition = transform.worldPosition;
     const positionChanged = PhysicsUtils.differsF32(position, worldPosition);
-    Rigidbody._writingBackTransform = transform;
     if (positionChanged) transform.worldPosition = position;
     const worldRotation = transform.worldRotationQuaternion;
     const rotationChanged = PhysicsUtils.rotationDiffersF32(rotation, worldRotation);
     if (rotationChanged) transform.worldRotationQuaternion = rotation;
-    Rigidbody._writingBackTransform = null;
 
     // A constrained Transform such as UITransform can publish a different pose from the one the actor supplied.
     const changed = positionChanged || rotationChanged;
     this._nativePosition.copyFrom(changed ? transform.worldPosition : worldPosition);
     this._nativeRotation.copyFrom(changed ? transform.worldRotationQuaternion : worldRotation);
-    // Mark the pose settled once the body sleeps, including transforms that constrain the simulated pose.
-    if (sleeping && !this._isKinematic) {
-      // Joint scale changes during earlier Transform publication can wake an endpoint after capture.
-      this._poseSynced = this._nativeActor!.isSleeping();
-    }
+    this._poseSynced = this._isKinematic || sleeping;
   }
 
   /** @internal Apply mass changes and the initial sleep request after the scene synchronizes its Colliders. */
@@ -922,14 +906,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     return actor;
   }
 
-  private _onTransformChanged(_flags?: number, source?: Transform): void {
-    const writingBackTransform = Rigidbody._writingBackTransform;
-    if (this.entity.transform === writingBackTransform) return;
-    // A parent's simulated motion invalidates our displayed pose without teleporting our actor.
-    if (source === writingBackTransform) {
+  private _onTransformChanged(): void {
+    const scene = this._registeredScene;
+    if (!scene) return;
+    if (scene._transformChangeBatch.active) {
+      // A simulated ancestor can invalidate even a sleeping child's local pose.
       this._poseSynced = false;
-    } else if (this._registeredScene && this._dirtyIndex === -1) {
-      this._registeredScene.physics._markBodyDirty(this);
+    } else if (this._dirtyIndex === -1) {
+      scene.physics._markBodyDirty(this);
     }
   }
 

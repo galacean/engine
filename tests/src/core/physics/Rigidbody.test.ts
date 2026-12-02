@@ -14,12 +14,14 @@ import {
   RigidbodyConstraints,
   SphereCollider,
   MeshCollider,
+  MeshRenderer,
   PhysicsMaterial,
   PlaneCollider,
   PrimitiveMesh,
   Scene,
   Script,
-  Transform
+  Transform,
+  type TransformModifyFlags
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
@@ -2146,6 +2148,51 @@ describe("Rigidbody", function () {
     physics._update(physics.fixedTimeStep);
     expect(deactBody.isSleeping()).toBe(false);
   });
+
+  it.each([false, true])(
+    "publishes both dynamic poses before a listener teleports and queries the child (parent added last=%s)",
+    (parentLast) => {
+      const physics = rootEntity.scene.physics;
+      const step = useFixedTimeStep();
+      const parent = rootEntity.createChild();
+      const child = parent.createChild();
+      child.transform.setPosition(10, 0, 0);
+      const collider = child.addComponent(BoxCollider);
+      const firstBody = parentLast ? undefined : parent.addComponent(Rigidbody);
+      const childBody = child.addComponent(Rigidbody);
+      const parentBody = firstBody ?? parent.addComponent(Rigidbody);
+      parentBody.useGravity = childBody.useGravity = false;
+      engine.update();
+
+      const hit = new HitResult();
+      const hitsChild = (x: number) =>
+        physics.raycast(new Ray(new Vector3(x, 0, 3), new Vector3(0, 0, -1)), 6, hit) && hit.collider === collider;
+      let midpoint: number | undefined;
+      let hitAtNewPose = false;
+      parent.addComponent(
+        class extends MeshRenderer {
+          protected override _onTransformChanged(flags: TransformModifyFlags): void {
+            super._onTransformChanged(flags);
+            if (midpoint !== undefined) return;
+            midpoint = (parent.transform.worldPosition.x + child.transform.worldPosition.x) / 2;
+            child.transform.setWorldPosition(20, 0, 0);
+            hitAtNewPose = hitsChild(20);
+            parentBody.linearVelocity.set(0, 0, 0);
+            childBody.linearVelocity.set(0, 0, 0);
+          }
+        }
+      );
+      parentBody.linearVelocity.set(2 / step, 0, 0);
+      childBody.linearVelocity.set(4 / step, 0, 0);
+      vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(step * 2);
+      engine.update();
+      expect(midpoint).toBeCloseTo(8);
+      expect(hitAtNewPose).toBe(true);
+      expect(child.transform.worldPosition.x).toBeCloseTo(20);
+      expect(hitsChild(14)).toBe(false);
+      expect(hitsChild(20)).toBe(true);
+    }
+  );
 
   it("does not re-dirty moving bodies during write-back while still syncing subsequent user Transform edits", () => {
     const physics = engine.sceneManager.activeScene.physics;
