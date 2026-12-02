@@ -1,7 +1,6 @@
 import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
 import type { Entity } from "../Entity";
 import type { Layer } from "../Layer";
-import { JointAnchorFrame } from "./joint/JointAnchorFrame";
 
 /**
  * @internal
@@ -9,6 +8,11 @@ import { JointAnchorFrame } from "./joint/JointAnchorFrame";
 export class PhysicsUtils {
   private static readonly _trsMatrix = new Matrix();
   private static readonly _frameRotation = new Quaternion();
+
+  private static readonly _tempAxisX = new Vector3();
+  private static readonly _tempAxisY = new Vector3();
+  private static readonly _tempAxisZ = new Vector3();
+  private static readonly _tempCross = new Vector3();
 
   static differsExact(a: Vector3, b: Vector3): boolean {
     return a.x !== b.x || a.y !== b.y || a.z !== b.z;
@@ -116,7 +120,7 @@ export class PhysicsUtils {
     if (offset.x === 0 && offset.y === 0 && offset.z === 0) {
       return true;
     }
-    const determinant = JointAnchorFrame.getDeterminant(entity);
+    const determinant = PhysicsUtils._getWorldDeterminant(entity);
     if (determinant === 0) return false;
     const scale = PhysicsUtils._getDiagonalScale(entity);
     if (scale) {
@@ -125,7 +129,7 @@ export class PhysicsUtils {
       const transform = entity.transform;
       Quaternion.normalize(transform.worldRotationQuaternion, PhysicsUtils._frameRotation);
       Vector3.transformByQuat(offset, PhysicsUtils._frameRotation, offset);
-      JointAnchorFrame.worldOffsetToLocal(entity, offset, determinant);
+      PhysicsUtils._worldOffsetToLocal(entity, offset, determinant);
     }
     return true;
   }
@@ -137,6 +141,31 @@ export class PhysicsUtils {
       throw new Error("Collision layer must be a single layer (Layer.Layer0 to Layer.Layer31)");
     }
     return index;
+  }
+
+  /** A rounded world matrix can appear invertible even when a local transform has lost an axis. */
+  private static _getWorldDeterminant(entity: Entity): number {
+    const determinant = entity.transform.worldMatrix.determinant();
+    if (determinant !== 0 && entity.parent) {
+      for (let node: Entity | null = entity; node; node = node.parent) {
+        if (node.transform.localMatrix.determinant() === 0) return 0;
+      }
+    }
+    return determinant;
+  }
+
+  private static _worldOffsetToLocal(entity: Entity, offset: Vector3, determinant: number): void {
+    const e = entity.transform.worldMatrix.elements;
+    const a = PhysicsUtils._tempAxisX.copyFromArray(e, 0);
+    const b = PhysicsUtils._tempAxisY.copyFromArray(e, 4);
+    const c = PhysicsUtils._tempAxisZ.copyFromArray(e, 8);
+    const cross = PhysicsUtils._tempCross;
+    Vector3.cross(b, c, cross);
+    const x = Vector3.dot(offset, cross) / determinant;
+    Vector3.cross(c, a, cross);
+    const y = Vector3.dot(offset, cross) / determinant;
+    Vector3.cross(a, b, cross);
+    offset.set(x, y, Vector3.dot(offset, cross) / determinant);
   }
 
   private static _getDiagonalScale(entity: Entity): Vector3 | null {

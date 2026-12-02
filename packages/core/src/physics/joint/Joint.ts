@@ -10,7 +10,6 @@ import { ignoreClone } from "../../clone/CloneDecorators";
 import type { ICloneHook } from "../../clone/ICloneHook";
 import { PhysicsUtils } from "../PhysicsUtils";
 import { Rigidbody } from "../Rigidbody";
-import { JointAnchorFrame } from "./JointAnchorFrame";
 
 /**
  * A constraint between the Entity's Rigidbody and another body or the world.
@@ -18,11 +17,18 @@ import { JointAnchorFrame } from "./JointAnchorFrame";
  */
 @dependentComponents(Rigidbody, DependentMode.AutoAdd)
 export abstract class Joint extends Component implements ICloneHook<Joint> {
+  private static readonly _singularTransformError =
+    "Joint: a nonzero automatic connected anchor requires an invertible connected Transform. Set automaticConnectedAnchor to false and specify connectedAnchor.";
+
   private static _tempVector3 = new Vector3();
   private static _tempSelfAnchor = new Vector3();
   private static _tempConnectedAnchor = new Vector3();
   private static _tempQuat = new Quaternion();
   private static _tempConnectedRotation = new Quaternion();
+
+  private static _requireAnchorCapture(captured: boolean): void {
+    if (!captured) throw new Error(Joint._singularTransformError);
+  }
 
   private static _scaleAnchor(entity: Entity | undefined, anchor: Vector3, out: Vector3): void {
     if (entity && (anchor.x !== 0 || anchor.y !== 0 || anchor.z !== 0))
@@ -71,7 +77,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
         throw new Error("Joint: cannot connect a Rigidbody to itself.");
       }
     }
-    if (value !== this._connectedBody) JointAnchorFrame.requireCapture(this._tryBind(value));
+    if (value !== this._connectedBody) Joint._requireAnchorCapture(this._tryBind(value));
   }
 
   /**
@@ -274,7 +280,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    */
   _syncActiveJoint(): void {
     if (this._registeredScene && !this._tryBind(this._connectedBody)) {
-      console.error(`${JointAnchorFrame.singularTransformError} Skipping joint on "${this.entity.name}".`);
+      console.error(`${Joint._singularTransformError} Skipping joint on "${this.entity.name}".`);
     }
   }
 
@@ -427,14 +433,14 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _onAnchorChanged(): void {
     const nativeJoint = this._nativeJoint;
     if (nativeJoint) this._syncEditedAnchors(nativeJoint, this._automaticConnectedAnchor, true);
-    else if (this._registeredScene) JointAnchorFrame.requireCapture(this._tryBind(this._connectedBody));
+    else if (this._registeredScene) Joint._requireAnchorCapture(this._tryBind(this._connectedBody));
   }
 
   /** Writing the connected anchor selects manual mode. */
   private _applyAnchorMode(automatic = false): void {
     const nativeJoint = this._nativeJoint;
     if (nativeJoint) this._syncEditedAnchors(nativeJoint, automatic);
-    else if (this._registeredScene) JointAnchorFrame.requireCapture(this._tryBind(this._connectedBody, automatic));
+    else if (this._registeredScene) Joint._requireAnchorCapture(this._tryBind(this._connectedBody, automatic));
     this._automaticConnectedAnchor = automatic;
   }
 
@@ -445,7 +451,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const changed = PhysicsUtils.differsF32(scaled, self.actualAnchor);
     if (selfEdit && !changed) return;
     if (automatic) {
-      JointAnchorFrame.requireCapture(
+      Joint._requireAnchorCapture(
         this._prepareConnectedFrame(this._connectedBody, changed ? scaled : self.actualAnchor, true, false) !== null
       );
     }
