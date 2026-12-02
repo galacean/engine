@@ -5,7 +5,9 @@
 
       vec4 scene_ElapsedTime;
       vec3 scene_WindVelocity;
+#ifdef MATERIAL_RIVER_FLOW_NORMAL
       sampler2D material_SurfaceNormalTexture;
+#endif
 #if {{USE_LOCAL_MAP}}
       sampler2D material_LocalMapTexture;
       vec4 renderer_LocalMapBodyToUv;
@@ -55,10 +57,16 @@
         float riverHalfWidth;
         float localFlowSpeed;
         vec3 macroNormalWS;
+#if {{SSR_USES_AUTHORED_DEPTH}}
         float authoredDepth;
+#endif
+#if {{SSR_USES_DEPTH}}
         float surfaceEyeDepth;
+#endif
         vec4 clipPosition;
+#if {{SSR_USES_MESH_UV}}
         vec2 meshUv;
+#endif
         vec3 tangentWS;
       };
       struct RiverSSRReceiverOutput {
@@ -82,10 +90,16 @@
         output.riverHalfWidth = attr.TEXCOORD_3.x;
         output.localFlowSpeed = attr.TEXCOORD_1.x;
         output.macroNormalWS = geometry.macroNormalWS;
+#if {{SSR_USES_AUTHORED_DEPTH}}
         output.authoredDepth = attr.TEXCOORD_3.y;
+#endif
+#if {{SSR_USES_DEPTH}}
         output.surfaceEyeDepth = -(camera_ViewMat * geometry.worldPosition).z;
+#endif
         output.clipPosition = geometry.clipPosition;
+#if {{SSR_USES_MESH_UV}}
         output.meshUv = attr.TEXCOORD_0;
+#endif
         output.tangentWS = geometry.worldTangent;
         gl_Position = geometry.clipPosition;
         return output;

@@ -134,12 +134,21 @@ it("culls precomposed shore pixels before shading in both shipped Lake programs"
         /\s/g,
         ""
       );
-      const gate =
-        "boolprecomposedReplace=material_CompositionMode>0.5;if(precomposedReplace&&coverage<=0.001)discard;";
+      const gate = "if(coverage<=0.001)discard;";
       expect(fragment).toContain(gate);
-      expect(fragment.indexOf("floatelapsedTime=surfaceTime();")).toBeGreaterThan(fragment.indexOf(gate));
+      expect(fragment.indexOf("vec3cameraToSurfaceDelta=camera_Position-input_.worldPosition;")).toBeGreaterThan(
+        fragment.indexOf(gate)
+      );
       expect(fragment.match(/coverage<=0\.001/g)).toHaveLength(1);
+      const alphaBlendFragment = ShaderMacroProcessor.evaluate(
+        passes[0]._fragmentShaderInstructions,
+        new Map([["MATERIAL_WATER_ALPHA_BLEND", ""]])
+      ).replace(/\s/g, "");
+      expect(alphaBlendFragment).not.toContain(gate);
+      expect(alphaBlendFragment).not.toContain("compositionSceneColor");
+      expect(alphaBlendFragment).toContain("returnvec4(color,clamp(alpha,0.0,1.0));");
       expect(shader.compileVariant(engine, [])).toBe(true);
+      expect(shader.compileVariant(engine, ["MATERIAL_WATER_ALPHA_BLEND"])).toBe(true);
     }
   } finally {
     aot?.destroy();

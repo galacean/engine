@@ -9,7 +9,11 @@ import {
   JSONAsset,
   Material,
   Shader,
+  ShaderMacro,
+  ShaderMacroCollection,
   Texture2D,
+  TextureFormat,
+  TextureWrapMode,
   Vector3,
   VertexAttribute,
   VertexElement,
@@ -55,14 +59,41 @@ import { WaterRenderContractCompiler } from "../src/water/compiler/surface/Water
 import { FARMLANDS_CAUSTICS_RESOURCE, FARMLANDS_WAVE_RESOURCE } from "../src/water/resources/river/FarmlandsWaterAssets";
 import { CameraWaterFeatureBroker } from "../src/water/runtime/optics/CameraWaterFeatureBroker";
 import { WaterReflectionBindingLifecycle } from "../src/water/runtime/optics/WaterReflectionBindingLifecycle";
+import {
+  applyWaterSurfaceReflectionBinding,
+  createWaterSurfaceOpticsBindingState
+} from "../src/water/runtime/optics/WaterSurfaceOpticsBinding";
 import { createWaterSurfaceAppearanceV2NormalStatements } from "../src/water/runtime/surface/WaterSurfaceAppearanceV2Shader";
 import { createHeightfieldWaterShaderSource } from "../src/water/runtime/heightfield/HeightfieldWaterMaterialFactory";
 import { applyWaterPatternUniformsV2, bindWaterSurfaceAppearanceV2Clock, updateWaterSurfaceAppearanceV2Clock } from "../src/water/runtime/surface/WaterSurfaceAppearanceV2UniformBinding";
+import {
+  WATER_ANIMATED_VORONOI_CLOCK_PERIOD,
+  WATER_ANIMATED_VORONOI_TEXTURE_PROPERTY,
+  WATER_ANIMATED_VORONOI_TEXTURE_SIZE,
+  generatePeriodicVoronoiF1Pixels,
+  getSharedWaterAnimatedVoronoiTexture
+} from "../src/water/runtime/surface/WaterAnimatedVoronoiTexture";
 import { createWaterShaderModule, materializeWaterShaderModuleSource } from "../src/water/runtime/material/WaterShaderModule";
 import { withScopedWaterShaderAssemblyRegistry } from "../src/water/runtime/material/WaterShaderLibrary";
 import { LAKE_COMPILED_SURFACE_APPEARANCE_V2 } from "../src/water/presets/lake/index";
 import { WaterSurfaceAppearanceCompiler } from "../src/water/compiler/surface/WaterSurfaceAppearanceCompiler";
-import { WaterBoundaryResponseV2, WaterPatternBoundaryCombineV2, WaterPatternModelV2, WaterPatternResponseV2, WaterSurfaceCompositionV2, WaterSurfaceDepthResponseModelV2, WaterSurfacePrimaryColorClosure, WaterRefractionValidationModeV2, WaterRefractionNormalSourceV2, WaterSurfaceAppearanceSchemaVersion } from "../src/water/authoring/surface/WaterSurfaceAppearanceTypes";
+import {
+  WaterBoundaryResponseV2,
+  WaterPatternBoundaryCombineV2,
+  WaterPatternModelV2,
+  WaterPatternResponseV2,
+  WaterSurfaceCompositionV2,
+  WaterSurfaceDepthResponseModelV2,
+  WaterSurfaceDetailBlend,
+  WaterSurfaceDetailSource,
+  WaterSurfaceDetailSpace,
+  WaterSurfaceNormalConvention,
+  WaterSurfaceNormalStrengthModeV2,
+  WaterSurfacePrimaryColorClosure,
+  WaterRefractionValidationModeV2,
+  WaterRefractionNormalSourceV2,
+  WaterSurfaceAppearanceSchemaVersion
+} from "../src/water/authoring/surface/WaterSurfaceAppearanceTypes";
 import { WaterFieldSemantic } from "../src/water/authoring/surface/WaterSurfaceFieldTypes";
 import { WaterQualityTier } from "../src/water/authoring/wave/enums/WaterQualityTier";
 import { WaterSurfaceDepthSource } from "../src/water/authoring/surface/enums/WaterSurfaceDepthSource";
@@ -567,13 +598,23 @@ describe("Water P0 + P1 performance optimizations", () => {
       controller.root.isActive = true;
       expect(controller.hasCameraVisibleSurfaceChunk(allVisible)).toBe(true);
 
-      // P0 regression: looking away (e.g. straight up at sky) enters far-only without locking out detailed recovery.
+      // P0 regression: looking away (e.g. straight up at sky) enters far-only without locking out detailed recovery,
+      // and keeps MATERIAL_OCEAN_CAMERA_FEATURES stable across far-only <-> detailed transitions (0 coastal compile hitches).
+      const cameraFeaturesMacro = ShaderMacro.getByName("MATERIAL_OCEAN_CAMERA_FEATURES");
+      const nearMaterial = (controller as unknown as { _materialState: { material: Material } })._materialState.material;
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
       const noneVisible = { isVisible: () => false };
       expect(controller.hasCameraVisibleSurfaceChunk(noneVisible)).toBe(false);
       const geomInternal = (controller as unknown as { _geometry: { _presentationPath: string } })._geometry;
       expect(geomInternal._presentationPath).toBe("far-only");
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
       expect(controller.hasCameraVisibleSurfaceChunk(allVisible)).toBe(true);
       expect(geomInternal._presentationPath).toBe("detailed");
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
+      controller.setExternalCameraFeatureAvailability(false);
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(false);
+      controller.setExternalCameraFeatureAvailability(true);
+      expect(nearMaterial.shaderData._macroCollection.isEnable(cameraFeaturesMacro)).toBe(true);
     } finally {
       controller?.destroy();
       resource?.dispose();
@@ -704,243 +745,58 @@ describe("Water P0 + P1 performance optimizations", () => {
     }
   });
 
-  it("matches brute-force Voronoi SignedBoundaryAddSaturate across >=10,000 samples (0.000000 error) and >85% 1-cell early exit at depth >= 2m", () => {
-    const f = Math.fround;
-    const fract = (x: number) => f(x - Math.floor(x));
-    const clamp = (x: number, lo: number, hi: number) => f(Math.min(hi, Math.max(lo, x)));
-
-    const candidate = (cellX: number, cellY: number, localX: number, localY: number, offX: number, offY: number, time: number) => {
-      const cx = f(cellX + offX);
-      const cy = f(cellY + offY);
-      const p0 = f(f(cx * f(127.1)) + f(cy * f(311.7)));
-      const p1 = f(f(cx * f(269.5)) + f(cy * f(183.3)));
-      const rx = fract(f(f(Math.sin(p0)) * f(43758.5453)));
-      const ry = fract(f(f(Math.sin(p1)) * f(43758.5453)));
-      const ax = f(f(f(Math.sin(f(time + f(rx * f(6.2831))))) * f(0.5)) + f(0.5));
-      const ay = f(f(f(Math.sin(f(time + f(ry * f(6.2831))))) * f(0.5)) + f(0.5));
-      const dx = f(f(localX - offX) - ax);
-      const dy = f(f(localY - offY) - ay);
-      return f(f(dx * dx) + f(dy * dy));
-    };
-
-    const bruteVoronoiOctave = (px: number, py: number, time: number) => {
-      const cellX = Math.floor(px);
-      const cellY = Math.floor(py);
-      const localX = fract(px);
-      const localY = fract(py);
-      let f1 = f(128.0);
-      for (let oy = -1; oy <= 1; oy++) {
-        for (let ox = -1; ox <= 1; ox++) {
-          f1 = Math.min(f1, candidate(cellX, cellY, localX, localY, ox, oy, time));
-        }
-      }
-      return clamp(f(f(0.707) * f(Math.sqrt(f1))), f(0), f(1));
-    };
-
-    const ORTHO_OFFSETS = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
-    const DIAG_OFFSETS = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
-
-    const upperBoundedVoronoiOctave = (px: number, py: number, time: number, f1Max: number, stats: { cells: number; oneCellExits: number }) => {
-      const cellX = Math.floor(px);
-      const cellY = Math.floor(py);
-      const localX = fract(px);
-      const localY = fract(py);
-      stats.cells++;
-      let f1 = candidate(cellX, cellY, localX, localY, 0, 0, time);
-      if (f1 <= f1Max) {
-        stats.oneCellExits++;
-        return f(0);
-      }
-      for (const [ox, oy] of ORTHO_OFFSETS) {
-        stats.cells++;
-        f1 = Math.min(f1, candidate(cellX, cellY, localX, localY, ox, oy, time));
-      }
-      if (f1 <= f1Max) return f(0);
-      for (const [ox, oy] of DIAG_OFFSETS) {
-        stats.cells++;
-        f1 = Math.min(f1, candidate(cellX, cellY, localX, localY, ox, oy, time));
-      }
-      return clamp(f(f(0.707) * f(Math.sqrt(f1))), f(0), f(1));
-    };
-
-    const evalBruteFbm = (wx: number, wz: number, time: number, worldScale: number, timeRate: number, weights: readonly number[], lacunarity: number) => {
-      const t = f(time * timeRate);
-      let sum = f(0);
-      let wSum = f(0);
-      let scale = f(worldScale);
-      for (let i = 0; i < weights.length; i++) {
-        const w = f(weights[i]!);
-        wSum = f(wSum + w);
-        sum = f(sum + f(bruteVoronoiOctave(f(wx * scale), f(wz * scale), t) * w));
-        scale = f(scale * f(lacunarity));
-      }
-      return clamp(f(sum / wSum), f(0), f(1));
-    };
-
-    const evalBoundedFbm = (
-      wx: number,
-      wz: number,
-      time: number,
-      worldScale: number,
-      timeRate: number,
-      weights: readonly number[],
-      lacunarity: number,
-      pMax: number,
-      stats: { cells: number; oneCellExits: number }
-    ) => {
-      if (pMax >= 1) return f(0);
-      const eps = f(0.00001);
-      const t = f(time * timeRate);
-      let wSum = f(0);
-      for (let i = 0; i < weights.length; i++) wSum = f(wSum + f(weights[i]!));
-      const targetSum = f(f(pMax) * wSum);
-      let weightedPattern = f(0);
-      let scale = f(worldScale);
-      for (let i = 0; i < weights.length; i++) {
-        const w = f(weights[i]!);
-        let rest = f(0);
-        for (let j = i + 1; j < weights.length; j++) rest = f(rest + f(weights[j]!));
-        const vMax = w > 0 ? f(f(f(f(targetSum - weightedPattern) - rest) / w) - eps) : f(-1);
-        if (vMax >= 1) return f(0);
-        const ratio = f(vMax / f(0.707));
-        const f1Max = vMax > 0 ? f(ratio * ratio) : f(-1);
-        const v = w > 0 ? upperBoundedVoronoiOctave(f(wx * scale), f(wz * scale), t, f1Max, stats) : f(0);
-        if (vMax >= 0 && v <= vMax) return f(0);
-        weightedPattern = f(weightedPattern + f(w * v));
-        scale = f(scale * f(lacunarity));
-      }
-      return clamp(f(weightedPattern / wSum), f(0), f(1));
-    };
-
-    const bruteMask = (
-      rawNorm: number,
-      wx: number,
-      wz: number,
-      time: number,
-      worldScale: number,
-      timeRate: number,
-      weights: readonly number[],
-      lacunarity: number,
-      responseModel: "linear" | "power",
-      invertPattern: boolean,
-      exponent: number,
-      opacity: number
-    ) => {
-      const p = evalBruteFbm(wx, wz, time, worldScale, timeRate, weights, lacunarity);
-      const base = invertPattern ? f(f(1) - p) : p;
-      const response =
-        responseModel === "linear"
-          ? base
-          : f(Math.pow(Math.max(Math.abs(base), f(0.0001)), f(exponent)));
-      return f(clamp(f(f(1) - f(rawNorm) + response), f(0), f(1)) * f(opacity));
-    };
-
-    const optMask = (
-      rawNorm: number,
-      wx: number,
-      wz: number,
-      time: number,
-      worldScale: number,
-      timeRate: number,
-      weights: readonly number[],
-      lacunarity: number,
-      responseModel: "linear" | "power",
-      invertPattern: boolean,
-      exponent: number,
-      opacity: number,
-      stats: { cells: number; oneCellExits: number }
-    ) => {
-      const rn = f(rawNorm);
-      const op = f(opacity);
-      const exp = f(exponent);
-      if (responseModel === "linear") {
-        if (rn >= 2) return f(0);
-        if (rn <= 0) return op;
-        const p =
-          !invertPattern && rn > 1
-            ? evalBoundedFbm(wx, wz, time, worldScale, timeRate, weights, lacunarity, f(rn - f(1)), stats)
-            : evalBoundedFbm(wx, wz, time, worldScale, timeRate, weights, lacunarity, f(-1), stats);
-        const resp = invertPattern ? f(f(1) - p) : p;
-        return f(clamp(f(f(1) - rn + resp), f(0), f(1)) * op);
-      }
-      if (exp === 0) return f(clamp(f(f(2) - rn), f(0), f(1)) * op);
-      if (exp < 0) {
-        if (rn <= 1) return op;
-        let pMax = f(-1);
-        if (rn > 2) {
-          const baseReq = f(Math.pow(f(rn - f(1)), f(f(1) / exp)));
-          if (baseReq <= f(0.0001)) return f(0);
-          if (invertPattern) pMax = f(f(1) - baseReq);
-        }
-        const p = evalBoundedFbm(wx, wz, time, worldScale, timeRate, weights, lacunarity, pMax, stats);
-        const base = invertPattern ? f(f(1) - p) : p;
-        const resp = f(Math.pow(Math.max(Math.abs(base), f(0.0001)), exp));
-        return f(clamp(f(f(1) - rn + resp), f(0), f(1)) * op);
-      }
-      if (rn >= 2) return f(0);
-      if (rn <= 0) return op;
-      let pMax = f(-1);
-      if (!invertPattern && rn > 1) {
-        const baseMax = f(Math.pow(f(rn - f(1)), f(f(1) / exp)));
-        if (baseMax > f(0.0001)) pMax = baseMax;
-      }
-      const p = evalBoundedFbm(wx, wz, time, worldScale, timeRate, weights, lacunarity, pMax, stats);
-      const base = invertPattern ? f(f(1) - p) : p;
-      const resp = f(Math.pow(Math.max(Math.abs(base), f(0.0001)), exp));
-      return f(clamp(f(f(1) - rn + resp), f(0), f(1)) * op);
-    };
-
-    const combinations = [
-      { responseModel: "linear" as const, invertPattern: false, exponent: 1 },
-      { responseModel: "linear" as const, invertPattern: true, exponent: 1 },
-      { responseModel: "power" as const, invertPattern: false, exponent: -1.5 },
-      { responseModel: "power" as const, invertPattern: true, exponent: -1.5 },
-      { responseModel: "power" as const, invertPattern: false, exponent: 1.5 },
-      { responseModel: "power" as const, invertPattern: true, exponent: 1.5 },
-      { responseModel: "power" as const, invertPattern: true, exponent: 0 }
-    ];
-    const octaveConfigs = [[1], [0.6, 0.4], [0.5, 0.25, 0.125]];
-    const depths = [0.0, 0.05, 0.1791, 0.18, 0.25, 0.35, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 20.0];
-
-    let sampleCount = 0;
-    let maxError = 0;
-    const stats = { cells: 0, oneCellExits: 0 };
-
-    for (const combo of combinations) {
-      for (const weights of octaveConfigs) {
-        for (const depth of depths) {
-          for (let i = 0; i < 40; i++) {
-            const wx = (i * 1.37 - 20.5) * 0.73;
-            const wz = ((i * 7) % 19 - 9) * 0.61;
-            const time = (i % 5) * 0.87;
-            const rawNorm = depth / 0.1791;
-            const expected = bruteMask(rawNorm, wx, wz, time, 2.5, 1.0, weights, 2.0, combo.responseModel, combo.invertPattern, combo.exponent, 0.453);
-            const actual = optMask(rawNorm, wx, wz, time, 2.5, 1.0, weights, 2.0, combo.responseModel, combo.invertPattern, combo.exponent, 0.453, stats);
-            maxError = Math.max(maxError, Math.abs(actual - expected));
-            sampleCount++;
-          }
-        }
-      }
+  it("bakes a tileable 128x128 R8 Voronoi F1 texture, shares it per Engine, and wraps animated clock phase seamlessly at 64s", async () => {
+    const size = WATER_ANIMATED_VORONOI_TEXTURE_SIZE;
+    const pixels = generatePeriodicVoronoiF1Pixels();
+    expect(pixels.length).toBe(size * size);
+    let minVal = 255;
+    let maxVal = 0;
+    for (let i = 0; i < pixels.length; i++) {
+      if (pixels[i] < minVal) minVal = pixels[i];
+      if (pixels[i] > maxVal) maxVal = pixels[i];
     }
+    expect(minVal).toBeLessThan(20);
+    expect(maxVal).toBeGreaterThan(130);
 
-    expect(sampleCount).toBeGreaterThanOrEqual(10_000);
-    expect(maxError).toBe(0);
-
-    // Verify >85% 1-cell early exit at Lake depth >= 2m (3 octaves, invertPattern = true, exp = -1.5).
-    const lakeStats = { cells: 0, oneCellExits: 0 };
-    const lakeSamples = 1200;
-    for (let i = 0; i < lakeSamples; i++) {
-      const depth = 2.0 + (i % 9) * 0.5;
-      const wx = ((i * 37) % 251) * 0.19 - 24;
-      const wz = ((i * 53) % 257) * 0.17 - 21;
-      const time = (i % 13) * 0.43;
-      const rawNorm = depth / 0.1791;
-      const expected = bruteMask(rawNorm, wx, wz, time, 2.5, 1.0, [0.5, 0.25, 0.125], 2.0, "power", true, -1.5, 0.453);
-      const actual = optMask(rawNorm, wx, wz, time, 2.5, 1.0, [0.5, 0.25, 0.125], 2.0, "power", true, -1.5, 0.453, lakeStats);
-      expect(actual).toBe(expected);
+    // Periodic tiling continuity: opposing borders must transition smoothly without a seam jump.
+    let maxHorizSeamDiff = 0;
+    let maxVertSeamDiff = 0;
+    for (let i = 0; i < size; i++) {
+      maxHorizSeamDiff = Math.max(maxHorizSeamDiff, Math.abs(pixels[i * size] - pixels[i * size + (size - 1)]));
+      maxVertSeamDiff = Math.max(maxVertSeamDiff, Math.abs(pixels[i] - pixels[(size - 1) * size + i]));
     }
-    const oneCellRate = lakeStats.oneCellExits / lakeSamples;
-    expect(oneCellRate).toBeGreaterThan(0.85);
+    expect(maxHorizSeamDiff).toBeLessThan(28);
+    expect(maxVertSeamDiff).toBeLessThan(28);
+
+    const engine = await WebGLEngine.create({
+      canvas: document.createElement("canvas"),
+      shaderCompiler: new ShaderCompiler()
+    });
+    const material = new Material(engine, Shader.find("Unlit")!);
+    try {
+      const texA = getSharedWaterAnimatedVoronoiTexture(engine);
+      const texB = getSharedWaterAnimatedVoronoiTexture(engine);
+      expect(texA).toBe(texB);
+      expect(texA.width).toBe(size);
+      expect(texA.height).toBe(size);
+      expect(texA.format).toBe(TextureFormat.R8_UNorm);
+      expect(texA.wrapModeU).toBe(TextureWrapMode.Repeat);
+      expect(texA.wrapModeV).toBe(TextureWrapMode.Repeat);
+      expect(texA.mipmapCount).toBeGreaterThan(1);
+
+      material.shaderData.setFloat("material_SurfaceTimeOverride", -1);
+      bindWaterSurfaceAppearanceV2Clock(material, LAKE_COMPILED_SURFACE_APPEARANCE_V2, false);
+      expect(material.shaderData.getTexture(WATER_ANIMATED_VORONOI_TEXTURE_PROPERTY)).toBe(texA);
+
+      updateWaterSurfaceAppearanceV2Clock(material, 1.5);
+      const phaseAt1_5 = material.shaderData.getFloat("material_AppearanceV2Boundary1PatternTimeRate");
+      updateWaterSurfaceAppearanceV2Clock(material, 1.5 + WATER_ANIMATED_VORONOI_CLOCK_PERIOD);
+      const phaseWrapped = material.shaderData.getFloat("material_AppearanceV2Boundary1PatternTimeRate");
+      expect(phaseWrapped).toBeCloseTo(phaseAt1_5, 6);
+    } finally {
+      material.destroy(true);
+      engine.destroy();
+    }
   });
 
   it("verifies P0-2 and P0-3 shader optimizations across shipped builtin shaders and Seed World Water AOT artifacts", async () => {
@@ -954,11 +810,35 @@ describe("Water P0 + P1 performance optimizations", () => {
       expect(source, `${label}: NaN-safe timeRate guard`).toContain("!(timeRate > 0.0)");
       expect(source, `${label}: NaN-safe lacunarity guard`).toContain("!(lacunarity > 0.0)");
       expect(source, `${label}: Voronoi outer gate`).toContain("appearanceBoundaryGate1");
-      expect(source, `${label}: 1-cell upper-bounded Voronoi`).toContain("evaluateWaterAnimatedVoronoiF1UpperBounded");
-      expect(source, `${label}: center-first cell search`).toContain("waterAnimatedVoronoiF1UpperBounded");
+      expect(source, `${label}: baked 128x128 Voronoi texture`).toContain("material_AppearanceV2VoronoiTexture");
+      expect(source, `${label}: no procedural 3-octave Voronoi hash`).not.toContain("waterAnimatedVoronoiF1Hash");
+      expect(source, `${label}: no procedural 9-cell candidate search`).not.toContain("waterAnimatedVoronoiF1Candidate");
       expect(source, `${label}: zero-offset depth reuse`).toContain("refractionDepthDeltaUv");
-      expect(source, `${label}: full-SSR cubemap skip`).toContain("sampleScreenSpaceReflectionRaw");
+      expect(source, `${label}: uniform-control-flow SSR depth slope before discard`).toContain(
+        "sampleScreenSpaceReflectionRawWithDepth("
+      );
+      const fragStart = source.indexOf("void frag(Varyings input)");
+      const fragBody = source.slice(fragStart);
+      const slopeIdx = fragBody.indexOf("float ssrDepthSlope = fwidth(input.surfaceEyeDepth);");
+      const firstDiscardIdx = fragBody.indexOf("discard;");
+      expect(slopeIdx, `${label}: pre-discard ssrDepthSlope`).toBeGreaterThan(-1);
+      expect(firstDiscardIdx, `${label}: discard exists`).toBeGreaterThan(slopeIdx);
       expect(source, `${label}: full-SSR validity gate`).toContain("ssrCompositeScale < 0.9999");
+    }
+
+    for (const [label, source] of [
+      ["lake.shader", lakeShaderSource],
+      ["LakeHeightfieldHighHybrid.shader", lakeAotShaderSource]
+    ] as const) {
+      expect(source, `${label}: flat lake reuses Stage 0 fallbackSceneRayDepth`).toContain(
+        "float localSceneRayDepth = fallbackSceneRayDepth;"
+      );
+      expect(source, `${label}: flat lake omits duplicate localBathymetryProjectionDenominator`).not.toContain(
+        "localBathymetryProjectionDenominator"
+      );
+      expect(source, `${label}: scene-depth lake omits dead heightfieldObstacleContact`).not.toContain(
+        "heightfieldObstacleContact"
+      );
     }
 
     expect(riverShaderSource).toContain("Bool blendEnabled;");
@@ -968,20 +848,111 @@ describe("Water P0 + P1 performance optimizations", () => {
     expect(riverShaderSource).toContain("riverValueNoiseWithGrad");
     expect(riverShaderSource).toContain("riverMacroSurfaceWithGrad");
     expect(riverShaderSource).not.toContain("riverMacroHeight(");
-    expect(riverShaderSource).toContain("closure.primaryColorClosureModel < 0.5");
+    expect(riverShaderSource).not.toContain("closure.primaryColorClosureModel");
+
+    // PR #3304-inspired shader register & sampler slimming invariants across all shipped Water shaders
+    for (const [label, source] of [
+      ["lake.shader", lakeShaderSource],
+      ["LakeHeightfieldHighHybrid.shader", lakeAotShaderSource],
+      ["ocean.shader", oceanShaderSource],
+      ["OceanNearDetailed.shader", oceanNearAotShaderSource],
+      ["OceanFarGraded.shader", oceanFarAotShaderSource],
+      ["river.shader", riverShaderSource]
+    ] as const) {
+      expect(source, `${label}: zero raw-contribution structs`).not.toContain("WaterSurfaceRawRefractionFactsV2");
+      expect(source, `${label}: zero resolved raw-contribution struct`).not.toContain(
+        "WaterSurfaceResolvedRawContributionsV2"
+      );
+      expect(source, `${label}: zero resolved lighting struct`).not.toContain("WaterSurfaceResolvedLightingV2");
+      expect(source, `${label}: zero direct light struct`).not.toContain("WaterSurfaceDirectLight");
+      expect(source, `${label}: compile-time specialized closure model`).not.toContain(
+        "closure.primaryColorClosureModel"
+      );
+      expect(source, `${label}: no optical volume dead code on non-model-0`).not.toContain(
+        "waterSurfaceApplyOpticalVolume"
+      );
+      expect(source, `${label}: macro-gated environment reflection`).not.toContain(
+        "material_EnvironmentReflectionAvailable"
+      );
+      expect(source, `${label}: macro-gated refraction`).not.toContain("material_RefractionEnabled");
+      expect(source, `${label}: Schlick avoids pow(..., 5.0)`).not.toContain("pow(1.0 - clamp(dotLH");
+    }
+    expect(oceanFarAotShaderSource, "OceanFar: direct closure without FinalClosureV2Input").not.toContain(
+      "WaterSurfaceFinalClosureV2Input"
+    );
+    expect(oceanFarAotShaderSource, "OceanFar: macro-gated scene fog").not.toContain("material_OceanSceneFogEnabled");
+    expect(oceanNearAotShaderSource, "OceanNear: macro-gated camera features").not.toContain(
+      "material_CameraFeaturesAvailable"
+    );
+    expect(oceanNearAotShaderSource, "OceanNear: macro-gated ocean textures").not.toContain(
+      "material_OceanTextureEnabled"
+    );
+    expect(oceanNearAotShaderSource, "OceanNear: macro-gated ocean foam").not.toContain("material_OceanFoamEnabled");
+    expect(oceanNearAotShaderSource, "OceanNear: no dead optical volume uniforms").not.toContain(
+      "material_AbsorptionCoefficient"
+    );
+    expect(riverShaderSource, "river.shader: omits dead material_BaseColor").not.toContain("material_BaseColor");
+    const riverSsrPart = riverShaderSource.slice(riverShaderSource.indexOf('Pass "SSRReceiver"'));
+    const riverSsrVaryMatch = riverSsrPart.match(/struct Varyings \{([\s\S]*?)\};/);
+    expect(riverSsrVaryMatch, "river.shader: SSRReceiver Varyings").toBeTruthy();
+    const riverSsrFrag = riverSsrPart.slice(riverSsrPart.indexOf("frag(Varyings input)"));
+    const riverSsrUnused = [...riverSsrVaryMatch![1].matchAll(/(?:float|vec[234])\s+(\w+)\s*;/g)]
+      .map((m) => m[1])
+      .filter((field) => !new RegExp(`\\binput\\.${field}\\b`).test(riverSsrFrag));
+    expect(riverSsrUnused, "river.shader: zero unused SSRReceiver Varyings").toEqual([]);
 
     for (const [label, source] of [
       ["lake.shader", lakeShaderSource],
       ["LakeHeightfieldHighHybrid.shader", lakeAotShaderSource]
     ] as const) {
       expect(source, `${label}: deferred centeredOpaqueColor`).toContain("centeredOpaqueSampled");
-      expect(source, `${label}: coastalAlphaWeight deep-water skip`).toContain("closureInput.coastalAlphaWeight >= 0.9999");
+      expect(source, `${label}: coastalAlpha deep-water skip`).toContain("closureInput.coastalAlpha >= 0.9999");
+      expect(source, `${label}: zero residual runtime float switches`).not.toMatch(
+        /material_(?:AppearanceV2Detail[01]?Enabled|AppearanceV2DepthResponseEnabled|AppearanceV2BoundaryAlphaEnabled|AppearanceV2BoundaryMaterialEnabled|AppearanceDirectSpecularEnabled|WavesEnabled|MicroNormalsEnabled|CompositionMode|LocalEnvironmentReflectionAvailable)/
+      );
+      expect(source, `${label}: zero dead GeometryBridge aliases`).not.toContain("waterSurface_");
+      expect((source.match(/evaluateWaterAnimatedVoronoiF1\(/g) ?? []).length, `${label}: single Voronoi call site`).toBe(2);
+      expect(source, `${label}: negative-exponent Voronoi pow stays highp`).not.toContain(
+        "mediump float appearanceBoundaryPatternResponse1 = pow("
+      );
+      expect(source, `${label}: centeredOpaque reuse guarded by sub-texel delta`).toContain(
+        "if (refractionUvDeltaSq <= 1e-6)"
+      );
       expect(source, `${label}: rain ripple fast gate`).toContain("if (rainRate > 0.0001)");
       expect(source, `${label}: secondary rain ripple gate`).toContain("if (rainRippleSecondaryAmount > 0.0)");
+      const forwardVert = source.slice(source.indexOf("Varyings vert("), source.indexOf("void frag(Varyings input)"));
+      const forwardFrag = source.slice(source.indexOf("void frag(Varyings input)"), source.indexOf('Pass "SSRReceiver"'));
+      expect(forwardVert, `${label}: vertex-hoisted Detail0/1 UVs`).toContain("output.appearanceDetailUv");
+      expect(forwardFrag, `${label}: consumes precomputed Detail0/1 UVs`).toContain("input.appearanceDetailUv");
+      expect(forwardVert, `${label}: wave-0 Forward omits VS localMap fetch`).not.toContain(
+        "texture2D(material_LocalMapTexture"
+      );
+      expect(forwardFrag, `${label}: caches connectionFacts once`).toContain("vec4 connectionFacts = waterConnectionFacts(");
+      expect((forwardFrag.match(/waterConnectionFacts\(/g) ?? []).length, `${label}: single waterConnectionFacts call`).toBe(1);
+      expect((forwardFrag.match(/waterConnectionShore\(/g) ?? []).length, `${label}: single wave-0 waterConnectionShore call`).toBe(1);
+      expect(forwardFrag, `${label}: omits dead surfaceNormalDepth reconstruction`).not.toContain("waterSurfaceReconstructOpaquePositionWS(");
+      expect(forwardFrag, `${label}: omits dead view-space normal delta`).not.toContain("baseNormalVS");
+      expect(forwardFrag, `${label}: omits dead fragmentShoreDamping`).not.toContain("fragmentShoreDamping");
+      expect(forwardFrag, `${label}: omits dead flowDirection`).not.toContain("vec2 flowDirection =");
+      expect(forwardFrag, `${label}: far-distance single-layer detail normal fade`).toContain("appearanceLayer1DistanceWeight");
+      expect(forwardFrag, `${label}: smooth refraction LOD fade`).toContain("refractionLodWeight");
+      expect(forwardFrag, `${label}: connection-aware deep-tint opaque skip`).toContain("refractionEffectiveDepthTint *= connectionFacts.x");
+
       const ssrPart = source.slice(source.indexOf('Pass "SSRReceiver"'));
+      expect(ssrPart, `${label}: SSRReceiver omits unused boundaryMaterialEnabled`).not.toContain(
+        "material_AppearanceV2BoundaryMaterialEnabled"
+      );
       expect(ssrPart, `${label}: wave-0 SSRReceiver omits VS localMap fetch`).not.toContain(
         "texture2D(material_LocalMapTexture, attr.TEXCOORD_0)"
       );
+      expect((ssrPart.match(/WATER_SURFACE_NORMAL_FUNCTIONS_INCLUDED/g) ?? []).length, `${label}: single SSR normal helper block`).toBe(2);
+      const ssrVaryMatch = ssrPart.match(/struct Varyings \{([\s\S]*?)\};/);
+      expect(ssrVaryMatch, `${label}: SSRReceiver Varyings`).toBeTruthy();
+      const ssrFrag = ssrPart.slice(ssrPart.indexOf("frag(Varyings input)"));
+      const ssrUnused = [...ssrVaryMatch![1].matchAll(/(?:float|vec[234])\s+(\w+)\s*;/g)]
+        .map((m) => m[1])
+        .filter((field) => !new RegExp(`\\binput\\.${field}\\b`).test(ssrFrag));
+      expect(ssrUnused, `${label}: zero unused SSRReceiver Varyings`).toEqual([]);
     }
 
     for (const [label, source] of [
@@ -998,7 +969,7 @@ describe("Water P0 + P1 performance optimizations", () => {
     ] as const) {
       expect(source, `${label}: remove centeredOpaquePosition`).not.toContain("centeredOpaquePosition");
       expect(source, `${label}: single reconstructOpaquePositionWS`).toContain("displacedDepthAvailable > 0.5");
-      expect(source, `${label}: on-demand centeredSceneColor`).toContain("if (refractionValidity > 0.9999 && material_RefractionEnabled > 0.5)");
+      expect(source, `${label}: on-demand centeredSceneColor`).toContain("if (refractionValidity > 0.9999)");
       expect(source, `${label}: zero-offset depth reuse`).toContain("dot(refractionOffset, refractionOffset) > 1e-10");
       expect(source, `${label}: deep opaque early-out`).toContain("bool deepOpaqueWater");
       expect(source, `${label}: deep optical density & conservative min depth gate`).toContain("float deepOpticalExponent");
@@ -1030,7 +1001,8 @@ describe("Water P0 + P1 performance optimizations", () => {
       )
     );
     expect(lakeShaderc).not.toContain("waterAnimatedVoronoiF1IsFinite");
-    expect(lakeShaderc).toContain("evaluateWaterAnimatedVoronoiF1UpperBounded");
+    expect(lakeShaderc).toContain("material_AppearanceV2VoronoiTexture");
+    expect(lakeShaderc).not.toContain("waterAnimatedVoronoiF1Hash");
     expect(lakeShaderc).toContain("centeredOpaqueSampled");
     expect(lakeShaderc).toContain("sampleScreenSpaceReflectionRaw");
     expect(lakeShaderc).not.toContain("rainRippleVisibility");
@@ -1040,6 +1012,67 @@ describe("Water P0 + P1 performance optimizations", () => {
     expect(nearShaderc).toContain("0.9999");
     expect(farShaderc).toContain("outsideAtlas < 0.5");
     expect(farShaderc).toContain("textureLod ( material_NearshoreTexture");
+
+    // Verify volumetric cloud shadow is hoisted from frag to vert across Lake, River, and Ocean (matching Terrain/Surface).
+    for (const [label, source] of [
+      ["lake.shader", lakeShaderSource],
+      ["river.shader", riverShaderSource],
+      ["ocean.shader", oceanShaderSource],
+      ["LakeHeightfieldHighHybrid.shader", lakeAotShaderSource],
+      ["OceanNearDetailed.shader", oceanNearAotShaderSource]
+    ] as const) {
+      const vertIdx = source.indexOf("Varyings vert(");
+      const fragIdx = source.indexOf("void frag(Varyings input)");
+      expect(vertIdx, `${label}: vert entry`).toBeGreaterThan(-1);
+      expect(fragIdx, `${label}: frag entry`).toBeGreaterThan(vertIdx);
+      const vertBody = source.slice(vertIdx, fragIdx);
+      const fragBody = source.slice(fragIdx);
+      expect(vertBody, `${label}: vert evaluates sampleVolumetricCloudShadow`).toContain(
+        "output.cloudShadow = sampleVolumetricCloudShadow("
+      );
+      expect(fragBody, `${label}: frag does not call sampleVolumetricCloudShadow`).not.toContain(
+        "sampleVolumetricCloudShadow("
+      );
+      expect(fragBody, `${label}: frag reads hoisted input.cloudShadow`).toContain("input.cloudShadow");
+
+      // Every declared Forward Varying field must be consumed by frag (no dead varying slots).
+      const forwardStart = source.indexOf('Pass "Forward"');
+      const ssrStart = source.indexOf('Pass "SSRReceiver"');
+      const farStart = source.indexOf('SubShader "WaterFar"');
+      const forwardEnd =
+        ssrStart > forwardStart ? ssrStart : farStart > forwardStart ? farStart : source.length;
+      const forwardBlock = source.slice(forwardStart, forwardEnd);
+      const varyMatch = forwardBlock.match(/struct Varyings \{([\s\S]*?)\};/);
+      expect(varyMatch, `${label}: Forward Varyings struct`).toBeTruthy();
+      const forwardFrag = forwardBlock.slice(forwardBlock.indexOf("void frag(Varyings input)"));
+      const declaredFields = [...varyMatch![1].matchAll(/(?:float|vec[234])\s+(\w+)\s*;/g)].map((m) => m[1]);
+      const unusedFields = declaredFields.filter(
+        (field) => !new RegExp(`\\binput\\.${field}\\b`).test(forwardFrag)
+      );
+      expect(unusedFields, `${label}: unused Forward Varyings`).toEqual([]);
+    }
+
+    for (const [label, rawJson] of [
+      ["lake-heightfield-high-hybrid-v2.shaderc", lakeShaderc],
+      ["ocean-near-detailed.shaderc", nearShaderc]
+    ] as const) {
+      const parsed = JSON.parse(rawJson) as {
+        subShaders: Array<{
+          passes: Array<{ vertexShaderInstructions: unknown; fragmentShaderInstructions: unknown }>;
+        }>;
+      };
+      const forwardPass = parsed.subShaders[0]!.passes[0]!;
+      const vsText = JSON.stringify(forwardPass.vertexShaderInstructions);
+      const fsText = JSON.stringify(forwardPass.fragmentShaderInstructions);
+      expect(vsText, `${label}: VS contains sampleVolumetricCloudShadow`).toContain("sampleVolumetricCloudShadow");
+      expect(vsText, `${label}: VS contains scene_VolumetricCloudShadowTexture`).toContain(
+        "scene_VolumetricCloudShadowTexture"
+      );
+      expect(fsText, `${label}: FS strips sampleVolumetricCloudShadow`).not.toContain("sampleVolumetricCloudShadow");
+      expect(fsText, `${label}: FS strips scene_VolumetricCloudShadowTexture`).not.toContain(
+        "scene_VolumetricCloudShadowTexture"
+      );
+    }
   });
 
   it("validates 4-element heightfield vertex layout before skipping setVertexElements", async () => {
@@ -1266,6 +1299,85 @@ describe("Water P0 + P1 performance optimizations", () => {
         } finally {
           shader.destroy();
         }
+      }
+
+      // GPU-compile non-default Heightfield feature paths (waves > 0, ObjectXz/FlowAdvected, SurfaceNormalDepth, ViewSpaceDelta, FullSceneDepth, AlphaBlend).
+      const customSpaceAppearance = compileAppearance({
+        schemaVersion: WaterSurfaceAppearanceSchemaVersion.V2,
+        id: "test-custom-hf-spaces",
+        primaryColorClosure: WaterSurfacePrimaryColorClosure.LitSceneColorDepthRamp,
+        detailLayers: [
+          {
+            id: "obj-layer",
+            source: WaterSurfaceDetailSource.NormalTexture,
+            textureAssetId: "test-normal",
+            textureContentHash: "0".repeat(64),
+            space: WaterSurfaceDetailSpace.ObjectXz,
+            scale: [0.1, 0.1],
+            velocity: [0.01, 0.01],
+            rotationDegrees: 0,
+            strength: 0.25,
+            normalConvention: WaterSurfaceNormalConvention.OpenGl,
+            strengthMode: WaterSurfaceNormalStrengthModeV2.PreserveSourceZ,
+            blend: WaterSurfaceDetailBlend.PartialDerivative
+          },
+          {
+            id: "flow-layer",
+            source: WaterSurfaceDetailSource.NormalTexture,
+            textureAssetId: "test-normal",
+            textureContentHash: "0".repeat(64),
+            space: WaterSurfaceDetailSpace.FlowAdvected,
+            scale: [0.1, 0.1],
+            velocity: [0.02, 0.02],
+            rotationDegrees: 0,
+            strength: 0.25,
+            normalConvention: WaterSurfaceNormalConvention.OpenGl,
+            strengthMode: WaterSurfaceNormalStrengthModeV2.PreserveSourceZ,
+            blend: WaterSurfaceDetailBlend.PartialDerivative
+          }
+        ],
+        depthResponse: {
+          model: WaterSurfaceDepthResponseModelV2.PowerRamp,
+          field: WaterFieldSemantic.SurfaceNormalDepth,
+          distanceMeters: 4,
+          exponent: 1,
+          color: [0.05, 0.25, 0.35, 1]
+        },
+        boundaryEffects: [],
+        refraction: {
+          enabled: true,
+          uvScale: 0.1,
+          normalSource: WaterRefractionNormalSourceV2.ViewSpaceDelta,
+          validation: WaterRefractionValidationModeV2.FullSceneDepth
+        },
+        composition: WaterSurfaceCompositionV2.AlphaBlend
+      });
+      const customSpaceSource = withScopedWaterShaderAssemblyRegistry(() =>
+        materializeWaterShaderModuleSource(
+          createWaterShaderModule(
+            "Test/HeightfieldCustomSpacesWaves",
+            createHeightfieldWaterShaderSource(
+              WaterQualityTier.High,
+              2,
+              customSpaceAppearance,
+              WaterSurfaceDepthSource.HybridOptionalSceneDepth
+            ),
+            {} as any,
+            []
+          )
+        )
+      );
+      expect(customSpaceSource).toContain("vec3 objectPosition;");
+      expect(customSpaceSource).toContain("vec3 baseNormalWS;");
+      expect(customSpaceSource).toContain("float waveOffset;");
+      expect(customSpaceSource).toContain("waterSurfaceReconstructOpaquePositionWS(");
+      expect(customSpaceSource).toContain("vec3 baseNormalVS =");
+      expect(customSpaceSource).toContain("vec2 flowDirection =");
+      const customSpaceShader = Shader.create(customSpaceSource)!;
+      try {
+        expect(customSpaceShader.compileVariant(engine, ["MATERIAL_WATER_CONNECTIONS"])).toBe(true);
+      } finally {
+        customSpaceShader.destroy();
       }
 
       // Clock update reuses state without mutating/allocating on repeated frames.
@@ -1700,5 +1812,298 @@ describe("Water P0 + P1 performance optimizations", () => {
     expect(maxHeightDiff).toBeLessThan(1e-12);
     expect(awayCount).toBeGreaterThan(7_000);
     expect(minAwayDot).toBeGreaterThanOrEqual(0.9999);
+  });
+
+  it("prunes rain ripples, secondary cubemap, box projection, and non-SSR branch at compile time and toggles optics macros accurately", async () => {
+    const engine = await WebGLEngine.create({
+      canvas: document.createElement("canvas"),
+      shaderCompiler: new ShaderCompiler()
+    });
+    const lakeShader = Shader.create(lakeShaderSource.replace("Water/Lake.v1", "WaterMacroPruneTest/Lake"));
+    const riverShader = Shader.create(riverShaderSource.replace("Water/River.v1", "WaterMacroPruneTest/River"));
+    const oceanShader = Shader.create(oceanShaderSource.replace("Water/Ocean.v1", "WaterMacroPruneTest/Ocean"));
+    try {
+      const lakeForwardPass = lakeShader.subShaders[0].passes[0];
+      const lakeSsrPass = lakeShader.subShaders[0].passes[1];
+      const riverForwardPass = riverShader.subShaders[0].passes[0];
+      const oceanForwardPass = oceanShader.subShaders[0].passes[0];
+
+      const makeMacros = (names: readonly (string | readonly [string, string])[]) => {
+        const collection = new ShaderMacroCollection();
+        collection.enable(ShaderMacro.getByName("GRAPHICS_API_WEBGL2"));
+        for (const entry of names) {
+          collection.enable(
+            typeof entry === "string" ? ShaderMacro.getByName(entry) : ShaderMacro.getByName(entry[0], entry[1])
+          );
+        }
+        return collection;
+      };
+
+      const lakeWetWithSecondary = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"
+        ])
+      );
+      const lakeDrySteady = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "MATERIAL_WATER_ENVIRONMENT_REFLECTION"])
+      );
+      const lakeDryNoEnv = lakeForwardPass._getShaderProgram(engine, makeMacros(["SCENE_SURFACE_CLIMATE_DRY"]));
+      const lakeDrySsr = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "MATERIAL_WATER_ENVIRONMENT_REFLECTION", "CAMERA_ENABLE_SSR"])
+      );
+      const lakeSsrReceiverDry = lakeSsrPass._getShaderProgram(engine, makeMacros(["SCENE_SURFACE_CLIMATE_DRY"]));
+      const lakeCloudShadow = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "SCENE_SURFACE_CLIMATE_DRY",
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          ["SCENE_DIRECT_LIGHT_COUNT", "1"],
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW"
+        ])
+      );
+      const lakeCloudShadowPick = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "SCENE_SURFACE_CLIMATE_DRY",
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          ["SCENE_DIRECT_LIGHT_COUNT", "1"],
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW",
+          "RENDERER_WORLD_PICK"
+        ])
+      );
+      const lakeConnectedSsrOrtho = lakeForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "SCENE_SURFACE_CLIMATE_DRY",
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_REFRACTION",
+          ["SCENE_DIRECT_LIGHT_COUNT", "1"],
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW",
+          "MATERIAL_WATER_CONNECTIONS",
+          "CAMERA_ENABLE_SSR",
+          "CAMERA_ORTHOGRAPHIC"
+        ])
+      );
+      const lakeSsrConnected = lakeSsrPass._getShaderProgram(
+        engine,
+        makeMacros(["SCENE_SURFACE_CLIMATE_DRY", "MATERIAL_WATER_CONNECTIONS"])
+      );
+      const riverSteady = riverForwardPass._getShaderProgram(
+        engine,
+        makeMacros(["MATERIAL_WATER_ENVIRONMENT_REFLECTION"])
+      );
+      const riverCloudShadow = riverForwardPass._getShaderProgram(
+        engine,
+        makeMacros(["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_VOLUMETRIC_CLOUD_SHADOW"])
+      );
+      const riverCloudShadowPick = riverForwardPass._getShaderProgram(
+        engine,
+        makeMacros(["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_VOLUMETRIC_CLOUD_SHADOW", "RENDERER_WORLD_PICK"])
+      );
+      const oceanMinimal = oceanForwardPass._getShaderProgram(engine, makeMacros([]));
+      const oceanSteady = oceanForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE"
+        ])
+      );
+      const oceanCloudShadow = oceanForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE",
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW"
+        ])
+      );
+      const oceanCloudShadowPick = oceanForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE",
+          "SCENE_VOLUMETRIC_CLOUD_SHADOW",
+          "RENDERER_WORLD_PICK"
+        ])
+      );
+      const oceanWithSecondary = oceanForwardPass._getShaderProgram(
+        engine,
+        makeMacros([
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_OCEAN_CAMERA_FEATURES",
+          "MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE",
+          "MATERIAL_OCEAN_CAUSTICS_TEXTURE",
+          "MATERIAL_OCEAN_FOAM",
+          "MATERIAL_OCEAN_FOAM_TEXTURE",
+          "MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE",
+          "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"
+        ])
+      );
+
+      expect(lakeWetWithSecondary.isValid).toBe(true);
+      expect(lakeDrySteady.isValid).toBe(true);
+      expect(lakeDryNoEnv.isValid).toBe(true);
+      expect(lakeDrySsr.isValid).toBe(true);
+      expect(lakeSsrReceiverDry.isValid).toBe(true);
+      expect(lakeCloudShadow.isValid).toBe(true);
+      expect(lakeCloudShadowPick.isValid).toBe(true);
+      expect(lakeConnectedSsrOrtho.isValid).toBe(true);
+      expect(lakeSsrConnected.isValid).toBe(true);
+      expect(riverSteady.isValid).toBe(true);
+      expect(riverCloudShadow.isValid).toBe(true);
+      expect(riverCloudShadowPick.isValid).toBe(true);
+      expect(oceanMinimal.isValid).toBe(true);
+      expect(oceanSteady.isValid).toBe(true);
+      expect(oceanCloudShadow.isValid).toBe(true);
+      expect(oceanCloudShadowPick.isValid).toBe(true);
+      expect(oceanWithSecondary.isValid).toBe(true);
+
+      // Volumetric cloud shadow is evaluated in VS, so enabling SCENE_VOLUMETRIC_CLOUD_SHADOW adds
+      // 0 fragment texture units (activeTextureCount) while binding 2 vertex texture units (_activeTextureUint),
+      // and RENDERER_WORLD_PICK skips the VS cloud-shadow fetch as well.
+      const totalTextureUnits = (program: { activeTextureCount: number }) =>
+        (program as unknown as { _activeTextureUint: number })._activeTextureUint;
+      expect(lakeCloudShadow.activeTextureCount).toBe(lakeDrySteady.activeTextureCount);
+      expect(totalTextureUnits(lakeCloudShadow) - totalTextureUnits(lakeDrySteady)).toBe(2);
+      expect(totalTextureUnits(lakeCloudShadowPick)).toBeLessThan(totalTextureUnits(lakeCloudShadow));
+
+      expect(riverCloudShadow.activeTextureCount).toBe(riverSteady.activeTextureCount);
+      expect(totalTextureUnits(riverCloudShadow) - totalTextureUnits(riverSteady)).toBe(2);
+      expect(totalTextureUnits(riverCloudShadowPick)).toBeLessThan(totalTextureUnits(riverCloudShadow));
+
+      expect(oceanCloudShadow.activeTextureCount).toBe(oceanSteady.activeTextureCount);
+      expect(totalTextureUnits(oceanCloudShadow) - totalTextureUnits(oceanSteady)).toBe(2);
+      expect(totalTextureUnits(oceanCloudShadowPick)).toBeLessThan(totalTextureUnits(oceanCloudShadow));
+
+      // Dry + no secondary cubemap saves 2 active fragment texture units on Lake (rain atlas + secondary cubemap),
+      // disabling distant environment reflection saves another sampler,
+      // and stays well within WebGL2's 16 guaranteed fragment texture units even with the baked 128x128 Voronoi LUT.
+      expect(lakeDrySteady.activeTextureCount).toBeLessThanOrEqual(14);
+      expect(lakeWetWithSecondary.activeTextureCount - lakeDrySteady.activeTextureCount).toBe(2);
+      expect(lakeDrySteady.activeTextureCount - lakeDryNoEnv.activeTextureCount).toBe(1);
+      // No secondary cubemap saves 1 active fragment texture unit on Ocean, and disabling optional
+      // Ocean textures/camera/environment features prunes all 8 optional fragment samplers at compile time.
+      expect(oceanWithSecondary.activeTextureCount - oceanSteady.activeTextureCount).toBe(1);
+      expect(oceanSteady.activeTextureCount - oceanMinimal.activeTextureCount).toBe(8);
+
+      // Verify applyWaterSurfaceReflectionBinding toggles the new macros cleanly.
+      const mat = new Material(engine, lakeShader);
+      const state = createWaterSurfaceOpticsBindingState();
+      const dummyCube = new Texture2D(engine, 1, 1) as unknown as import("@galacean/engine").TextureCube;
+      const baseLobe = {
+        texture: dummyCube,
+        ownership: "borrowed" as const,
+        rotationDegrees: 0,
+        exposure: 1,
+        intensity: 1,
+        colorSpace: "linear" as const,
+        hdr: false,
+        maximumMipLevel: 0
+      };
+      try {
+        applyWaterSurfaceReflectionBinding(mat.shaderData, state, "high", {
+          requestedSource: "probe",
+          resolvedSource: "probe",
+          requestedMode: "probe",
+          resolvedMode: "probe",
+          composition: "environment",
+          environment: {
+            providerId: "test",
+            revision: 1,
+            role: "distant-environment",
+            primary: baseLobe,
+            secondaryWeight: 0
+          }
+        });
+        expect(
+          mat.shaderData._macroCollection.isEnable(ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_REFLECTION"))
+        ).toBe(true);
+        expect(
+          mat.shaderData._macroCollection.isEnable(
+            ShaderMacro.getByName("MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION")
+          )
+        ).toBe(false);
+        expect(
+          mat.shaderData._macroCollection.isEnable(ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"))
+        ).toBe(false);
+
+        applyWaterSurfaceReflectionBinding(mat.shaderData, state, "high", {
+          requestedSource: "probe",
+          resolvedSource: "probe",
+          requestedMode: "probe",
+          resolvedMode: "probe",
+          composition: "environment",
+          environment: {
+            providerId: "test",
+            revision: 2,
+            role: "distant-environment",
+            primary: {
+              ...baseLobe,
+              projection: {
+                mode: "box",
+                probePosition: [0, 1, 0],
+                boxMinimum: [-10, -10, -10],
+                boxMaximum: [10, 10, 10]
+              }
+            },
+            secondary: baseLobe,
+            secondaryWeight: 0
+          }
+        });
+        expect(
+          mat.shaderData._macroCollection.isEnable(
+            ShaderMacro.getByName("MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION")
+          )
+        ).toBe(true);
+        expect(
+          mat.shaderData._macroCollection.isEnable(ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"))
+        ).toBe(true);
+
+        applyWaterSurfaceReflectionBinding(mat.shaderData, state, "high", undefined);
+        expect(
+          mat.shaderData._macroCollection.isEnable(ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_REFLECTION"))
+        ).toBe(false);
+        expect(
+          mat.shaderData._macroCollection.isEnable(
+            ShaderMacro.getByName("MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION")
+          )
+        ).toBe(false);
+        expect(
+          mat.shaderData._macroCollection.isEnable(ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION"))
+        ).toBe(false);
+      } finally {
+        mat.destroy(true);
+        (dummyCube as unknown as Texture2D).destroy(true);
+      }
+    } finally {
+      lakeShader.destroy();
+      riverShader.destroy();
+      oceanShader.destroy();
+      engine.destroy();
+    }
   });
 });

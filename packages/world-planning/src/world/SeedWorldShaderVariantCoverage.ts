@@ -158,17 +158,38 @@ export function withSeedWorldInstanceEntranceVariants(
   );
 }
 
+const WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN = /^AIWorld\/(?:HeightfieldWater|Ocean|River)/;
+
 /** Secondary IBL is reachable wherever the scene already supplies a specular environment. */
 export function withSeedWorldIblBlendVariants(
   entries: readonly SeedWorldShaderVariantEntry[]
 ): readonly SeedWorldShaderVariantEntry[] {
   return normalizeSeedWorldShaderVariants(
-    entries.flatMap((entry) =>
-      entry.macros.some((macro) => macro.n === "SCENE_USE_SPECULAR_ENV") &&
-      !entry.macros.some((macro) => macro.n === "SCENE_USE_SPECULAR_ENV_BLEND")
-        ? [entry, { ...entry, macros: [...entry.macros, { n: "SCENE_USE_SPECULAR_ENV_BLEND" }] }]
-        : [entry]
-    )
+    entries.flatMap((entry) => {
+      if (!entry.macros.some((macro) => macro.n === "SCENE_USE_SPECULAR_ENV")) return [entry];
+      const hasBlend = entry.macros.some((macro) => macro.n === "SCENE_USE_SPECULAR_ENV_BLEND");
+      const isWaterForward = entry.pi === 0 && WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN.test(entry.shader);
+      if (isWaterForward) {
+        const hasWaterEnv = entry.macros.some((macro) => macro.n === "MATERIAL_WATER_ENVIRONMENT_REFLECTION");
+        const hasWaterSecondary = entry.macros.some(
+          (macro) => macro.n === "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION"
+        );
+        // Staged water materials clear their reflection binding until commit; normalize to the committed
+        // steady-state distant-IBL macro and expand the secondary-IBL transition partner together.
+        const steadyEntry = hasWaterEnv
+          ? entry
+          : { ...entry, macros: [...entry.macros, { n: "MATERIAL_WATER_ENVIRONMENT_REFLECTION" }] };
+        const blendExtra: SeedWorldShaderVariantMacro[] = [];
+        if (!hasBlend) blendExtra.push({ n: "SCENE_USE_SPECULAR_ENV_BLEND" });
+        if (!hasWaterSecondary) blendExtra.push({ n: "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION" });
+        return blendExtra.length > 0
+          ? [steadyEntry, { ...steadyEntry, macros: [...steadyEntry.macros, ...blendExtra] }]
+          : [steadyEntry];
+      }
+      return hasBlend
+        ? [entry]
+        : [entry, { ...entry, macros: [...entry.macros, { n: "SCENE_USE_SPECULAR_ENV_BLEND" }] }];
+    })
   );
 }
 

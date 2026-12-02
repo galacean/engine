@@ -1,4 +1,4 @@
-import { type Engine, Material, type Shader, type Texture } from "@galacean/engine-core";
+import { type Engine, Material, type Shader, ShaderMacro, type Texture } from "@galacean/engine-core";
 import { Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import {
   OCEAN_LOOK,
@@ -53,11 +53,7 @@ import { bindOceanFarFieldTuning, OCEAN_FAR_FIELD_SHADER_FUNCTIONS } from "./Oce
 import { OCEAN_GEOMETRY_WAVE_BANDLIMIT } from "./OceanGeometryWaveBandlimit";
 import { createOceanTuningFromRenderContract, getCanonicalOceanRenderContract } from "./OceanRenderContract";
 import { createOceanRuntimeTuning, type OceanRuntimeTuning } from "./OceanRuntimeTuning";
-import {
-  createOceanSceneFogApplication,
-  createOceanSceneFogDeclarations,
-  OCEAN_SCENE_FOG_ENABLED_PROPERTY
-} from "./OceanSceneFogShader";
+import { createOceanSceneFogApplication, createOceanSceneFogDeclarations } from "./OceanSceneFogShader";
 import {
   createOceanAppearanceShaderSource,
   createOceanBoundaryShaderSource,
@@ -72,6 +68,14 @@ import {
 import type { OceanTextures } from "./OceanTextures";
 
 export const OCEAN_SHADER_NAME = "AIWorld/Ocean";
+const OCEAN_SMOOTH_WAVES_TEXTURE_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_SMOOTH_WAVES_TEXTURE");
+const OCEAN_ROUGH_WAVES_TEXTURE_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_ROUGH_WAVES_TEXTURE");
+const OCEAN_CAUSTICS_TEXTURE_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_CAUSTICS_TEXTURE");
+const OCEAN_FOAM_TEXTURE_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_FOAM_TEXTURE");
+const OCEAN_INTERSECTION_NOISE_TEXTURE_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_INTERSECTION_NOISE_TEXTURE");
+const OCEAN_CAMERA_FEATURES_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_CAMERA_FEATURES");
+const OCEAN_SCENE_FOG_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_SCENE_FOG");
+const WATER_REFRACTION_MACRO = ShaderMacro.getByName("MATERIAL_WATER_REFRACTION");
 export const OCEAN_SHADER_REQUIRED_BINDINGS = Object.freeze([
   "material_CausticsTexture",
   "material_FoamTexture",
@@ -212,9 +216,7 @@ export function createOceanShaderSource(
     ),
     VALUE_008_OCEAN_FAR_FIELD_SHADER_FUNCTIONS: registerGeneratedWaterShaderModule(
       "OceanForwardFarField",
-      renderWaterShaderTemplate(OCEAN_FAR_FIELD_SHADER_FUNCTIONS, {
-        SHARED_FAR_GEOMETRY_BRIDGE: createOceanSurfaceShaderAssembly(contract, "far").geometryBridgeSource
-      })
+      OCEAN_FAR_FIELD_SHADER_FUNCTIONS
     ),
     OCEAN_REFRACTION_POSITION_HELPERS: registerGeneratedWaterShaderModule(
       "OceanForwardRefractionPosition",
@@ -296,6 +298,11 @@ export function createOceanShaderModule(
   );
 }
 
+function toggleOceanMacro(material: Material, macro: ShaderMacro, enabled: boolean): void {
+  if (enabled) material.shaderData.enableMacro(macro);
+  else material.shaderData.disableMacro(macro);
+}
+
 function bindOceanDetailTextures(material: Material, textures: Readonly<OceanTextures>): void {
   const shaderData = material.shaderData as unknown as NullableTextureShaderData;
   shaderData.setTexture("material_SmoothWavesTexture", textures.smoothWaves);
@@ -303,16 +310,11 @@ function bindOceanDetailTextures(material: Material, textures: Readonly<OceanTex
   shaderData.setTexture("material_CausticsTexture", textures.caustics);
   shaderData.setTexture("material_FoamTexture", textures.foam);
   shaderData.setTexture("material_IntersectionNoiseTexture", textures.intersectionNoise);
-  material.shaderData.setVector4(
-    "material_OceanTextureEnabled",
-    new Vector4(
-      Number(!!textures.smoothWaves),
-      Number(!!textures.roughWaves),
-      Number(!!textures.caustics),
-      Number(!!textures.foam)
-    )
-  );
-  material.shaderData.setFloat("material_OceanIntersectionTextureEnabled", Number(!!textures.intersectionNoise));
+  toggleOceanMacro(material, OCEAN_SMOOTH_WAVES_TEXTURE_MACRO, !!textures.smoothWaves);
+  toggleOceanMacro(material, OCEAN_ROUGH_WAVES_TEXTURE_MACRO, !!textures.roughWaves);
+  toggleOceanMacro(material, OCEAN_CAUSTICS_TEXTURE_MACRO, !!textures.caustics);
+  toggleOceanMacro(material, OCEAN_FOAM_TEXTURE_MACRO, !!textures.foam);
+  toggleOceanMacro(material, OCEAN_INTERSECTION_NOISE_TEXTURE_MACRO, !!textures.intersectionNoise);
   material.shaderData.setFloat("material_OceanFarNormalEnabled", Number(!!textures.roughWaves));
 }
 
@@ -417,7 +419,7 @@ export function setOceanRuntimeTuning(state: OceanMaterialState, source: Readonl
   );
   shaderData.setFloat("material_AppearanceV2DirectionalHighlightDistortion", tuning.reflection.sunDistortion);
   shaderData.setFloat("material_RefractionStrength", tuning.refraction.strength);
-  shaderData.setFloat("material_RefractionEnabled", tuning.refraction.enabled ? 1 : 0);
+  toggleOceanMacro(state.material, WATER_REFRACTION_MACRO, tuning.refraction.enabled);
   shaderData.setFloat("material_AppearanceV2Boundary0Range", tuning.intersection.lengthMetres);
   state.tuning = tuning;
   state.parameterHash = hashStableValue(tuning);
@@ -429,8 +431,9 @@ function initializeOceanMaterialUniforms(state: OceanMaterialState, config: Read
   material.shaderData.setInt("material_DepthWriteEnabled", 0);
   material.shaderData.setFloat("material_WaterLevel", config.waterLevel);
   material.shaderData.setFloat("material_SurfaceTimeOverride", config.surfaceTimeOverride ?? -1);
-  material.shaderData.setFloat("material_CameraFeaturesAvailable", config.cameraFeaturesAvailable === false ? 0 : 1);
-  material.shaderData.setFloat(OCEAN_SCENE_FOG_ENABLED_PROPERTY, config.sceneFogEnabled ? 1 : 0);
+  const cameraFeaturesAvailable = config.cameraFeaturesAvailable !== false;
+  toggleOceanMacro(material, OCEAN_CAMERA_FEATURES_MACRO, cameraFeaturesAvailable);
+  toggleOceanMacro(material, OCEAN_SCENE_FOG_MACRO, config.sceneFogEnabled);
   material.shaderData.setFloat("material_OceanBandlimitViewportHeight", state.bandlimitViewportHeight);
   material.shaderData.setVector2(
     "material_OceanFarTransition",
@@ -470,6 +473,8 @@ export function createOceanMaterial(engine: Engine, config: Readonly<OceanMateri
   };
   initializeOceanMaterialUniforms(state, config);
   bindOceanRenderContractUniforms(material, contract);
+  // Preserve config.tuning.refraction.enabled when tuning overrides the contract default.
+  toggleOceanMacro(material, WATER_REFRACTION_MACRO, state.tuning.refraction.enabled);
   return state;
 }
 
@@ -506,5 +511,5 @@ export function setOceanBandlimitViewportHeight(state: OceanMaterialState, viewp
 
 export function setOceanCameraFeaturesAvailable(state: OceanMaterialState, available: boolean): void {
   state.cameraFeaturesAvailable = available;
-  state.material.shaderData.setFloat("material_CameraFeaturesAvailable", available ? 1 : 0);
+  toggleOceanMacro(state.material, OCEAN_CAMERA_FEATURES_MACRO, available);
 }

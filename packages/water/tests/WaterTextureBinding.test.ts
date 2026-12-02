@@ -138,7 +138,12 @@ it.each(["lake", "river", "ocean"] as const)(
               expect(near[0].shaderData.getVector2("material_OceanFarReflectionFilter")).toEqual(filter);
             }
           }
-          if (texture === null && profile !== "ocean" && index < 2)
+          if (texture === null && profile === "lake" && index < 2)
+            for (const material of near)
+              expect(
+                material.shaderData.getMacros().some((m) => m.name === `MATERIAL_WATER_DISABLE_DETAIL_${index}`)
+              ).toBe(true);
+          if (texture === null && profile === "river" && index < 2)
             for (const material of near)
               expect(material.shaderData.getFloat(`material_AppearanceV2Detail${index}Enabled`)).toBe(0);
           if (texture === b) {

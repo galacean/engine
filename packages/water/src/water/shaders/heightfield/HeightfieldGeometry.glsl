@@ -1,3 +1,4 @@
+#if {{INCLUDE_WIND_AND_TIME}} == 1
       vec3 waterWindVelocity() {
         return mix(
           scene_WindVelocity,
@@ -17,14 +18,14 @@
         float lengthSquared = dot(value, value);
         return lengthSquared > 0.000001 ? value * inversesqrt(lengthSquared) : fallbackValue;
       }
+#endif
 
       vec3 safeNormalize3(vec3 value, vec3 fallbackValue) {
         float lengthSquared = dot(value, value);
         return lengthSquared > 0.000001 ? value * inversesqrt(lengthSquared) : fallbackValue;
       }
 
-
-
+#if {{WAVE_COUNT}} > 0
       void applyHeightfieldWave(
         vec4 waveA,
         vec4 waveB,
@@ -39,6 +40,7 @@
         inout float tangentSlope,
         inout float bitangentSlope
       ) {
+#ifndef MATERIAL_WATER_DISABLE_WAVES
         vec2 tangentXZ = safeNormalize2(tangentWS.xz, vec2(1.0, 0.0));
         vec2 authoredDirection = safeNormalize2(waveA.xy, tangentXZ);
         vec2 localWaveDirection = safeNormalize2(
@@ -49,7 +51,6 @@
         float theta = waveA.w * dot(localWaveDirection, restXZ) - 6.28318531 * waveB.y + waveB.z;
         float amplitude = waveA.z
           * material_WaveStrength
-          * material_WavesEnabled
           * macroAmplitudeScale;
         float sine = sin(theta);
         float cosine = cos(theta);
@@ -57,4 +58,6 @@
         displacement += amplitude * sine * shoreDamping;
         tangentSlope += slope * dot(waveDirection, tangentWS.xz);
         bitangentSlope += slope * dot(waveDirection, bitangentWS.xz);
+#endif
       }
+#endif

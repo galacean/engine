@@ -68,6 +68,9 @@ struct Varyings {
     #ifndef SCENE_SURFACE_CLIMATE_DRY
       float tipWeight;
     #endif
+  #elif defined(MATERIAL_FARM_GROUND_SURFACE)
+    vec3 terrainNormalWS;
+    vec3 positionWS;
   #else
     #ifdef RENDERER_GRASS_ROCK_APPEARANCE
       vec4 rockAppearance;
@@ -206,6 +209,9 @@ Varyings grassCulledVaryings() {
     #ifndef SCENE_SURFACE_CLIMATE_DRY
       output.tipWeight = 0.0;
     #endif
+  #elif defined(MATERIAL_FARM_GROUND_SURFACE)
+    output.terrainNormalWS = vec3(0.0, 1.0, 0.0);
+    output.positionWS = vec3(0.0);
   #else
     #ifdef RENDERER_GRASS_ROCK_APPEARANCE
       output.rockAppearance = vec4(0.0);
@@ -337,6 +343,19 @@ Varyings GrassVertex(Attributes attributes) {
     #ifndef SCENE_SURFACE_CLIMATE_DRY
       output.tipWeight = tipWeight;
     #endif
+    return output;
+  #elif defined(MATERIAL_FARM_GROUND_SURFACE)
+    vec4 worldPosition = renderer_ModelMat * vec4(attributes.POSITION, 1.0);
+    output.terrainNormalWS = normalize(mat3(renderer_NormalMat) * attributes.NORMAL);
+    output.positionWS = worldPosition.xyz / worldPosition.w;
+    output.positionCS = camera_VPMat * worldPosition;
+    #if SCENE_FOG_MODE != 0
+      output.positionVS = (camera_ViewMat * worldPosition).xyz;
+    #endif
+    #if defined(NEED_CALCULATE_SHADOWS) && (SCENE_SHADOW_CASCADED_COUNT == 1)
+      output.shadowCoord = getShadowCoord(output.positionWS);
+    #endif
+    gl_Position = output.positionCS;
     return output;
   #else
   #ifdef MATERIAL_GRASS_GROUND_SURFACE

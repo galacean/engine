@@ -411,8 +411,10 @@ export class OceanWaterBackend implements WaterBodyBackend {
       controller.setRenderPriority(effective.renderContract.renderState.priorityOffset);
       const runtimeVisible = staged ? false : effective.instance.visible;
       controller.root.isActive = runtimeVisible;
+      // Tie MATERIAL_OCEAN_CAMERA_FEATURES strictly to camera capability rather than staged/visibility,
+      // because hidden or staged Ocean meshes do not draw and warmup must match the committed macro set.
       controller.setExternalCameraFeatureAvailability(
-        runtimeVisible && effective.runtimeAvailability.sceneColor && effective.runtimeAvailability.sceneDepth
+        effective.runtimeAvailability.sceneColor && effective.runtimeAvailability.sceneDepth
       );
       const activeController = controller;
       reflection = new WaterReflectionBindingLifecycle({
@@ -472,7 +474,7 @@ export class OceanWaterBackend implements WaterBodyBackend {
           if (!active) return;
           controller!.root.isActive = visible;
           controller!.setExternalCameraFeatureAvailability(
-            visible && activeEffective.runtimeAvailability.sceneColor && activeEffective.runtimeAvailability.sceneDepth
+            activeEffective.runtimeAvailability.sceneColor && activeEffective.runtimeAvailability.sceneDepth
           );
           reflection!.setVisible(visible);
         },
@@ -491,7 +493,7 @@ export class OceanWaterBackend implements WaterBodyBackend {
             throw new Error("Ocean Look and fixed render budget changes require atomic runtime replacement.");
           }
           controller!.setExternalCameraFeatureAvailability(
-            next.instance.visible && next.runtimeAvailability.sceneColor && next.runtimeAvailability.sceneDepth
+            next.runtimeAvailability.sceneColor && next.runtimeAvailability.sceneDepth
           );
           activeEffective = next;
         },
