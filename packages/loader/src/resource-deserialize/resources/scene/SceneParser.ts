@@ -1,4 +1,4 @@
-import { ResourceManager, Scene } from "@galacean/engine-core";
+import { Scene } from "@galacean/engine-core";
 import type { SceneFile } from "../../../schema/SceneSchema";
 import { HierarchyParser } from "../parser/HierarchyParser";
 import { ParserContext } from "../parser/ParserContext";
@@ -21,10 +21,7 @@ export class SceneParser extends HierarchyParser<Scene, ParserContext> {
     const resourceManager = context.resourceManager;
     const refs = data.refs;
     for (let i = 0, n = refs.length; i < n; i++) {
-      const ref = refs[i];
-      const mapped = resourceManager._virtualPathResourceMap[ref.url];
-      if (mapped && ResourceManager._loaders[mapped.type]?.useCache === false) continue;
-      context._addDependentAsset(resourceManager.getResourceByRef(ref));
+      context._addDependentAsset(resourceManager.getResourceByRef(refs[i]));
     }
   }
 

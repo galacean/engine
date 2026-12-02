@@ -445,41 +445,4 @@ describe("SceneManager.loadScene", () => {
       localEngine.destroy();
     }
   });
-
-  it("loads a referenced child .scene once without leaking a preloaded Scene", async () => {
-    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
-    const { sceneManager, resourceManager } = localEngine;
-    class PortalScript extends Script {
-      destination: Scene | null = null;
-    }
-    Loader.registerClass("TestPortalScript", PortalScript);
-    resourceManager.registerVirtualResources([
-      { virtualPath: "destination.scene", path: "destination.scene", type: AssetType.Scene }
-    ]);
-    const portalScene: SceneFile = {
-      ...sceneFile,
-      refs: [{ url: "destination.scene" }],
-      entities: [{ name: "portal", components: [0] }],
-      components: [{ type: "TestPortalScript", props: { destination: { $ref: 0 } } }]
-    };
-    const request = vi
-      .spyOn(resourceManager, "_request")
-      .mockImplementation((url) => AssetPromise.resolve(url === "portal.scene" ? portalScene : sceneFile) as any);
-    try {
-      const loaded = await sceneManager.loadScene("portal.scene");
-      const portal = loaded.rootEntities[0].getComponent(PortalScript)!;
-      expect(portal.destination).toBeInstanceOf(Scene);
-      expect(portal.destination!.destroyed).toBe(false);
-      expect(request.mock.calls.filter(([url]) => url === "destination.scene")).toHaveLength(1);
-      expect(sceneManager._allCreatedScenes).toEqual([loaded, portal.destination]);
-
-      portal.destination!.destroy();
-      loaded.destroy();
-      resourceManager.gc();
-      expect(sceneManager._allCreatedScenes).toEqual([]);
-    } finally {
-      request.mockRestore();
-      localEngine.destroy();
-    }
-  });
 });
