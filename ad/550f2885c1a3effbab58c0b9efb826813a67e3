@@ -1,0 +1,51 @@
+packages/shader-compiler/src/codeGen/GLES300.ts
+  s_c8cebd5c74180d::t_097dcc6bc6c1f7 53
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_85f59a26e40ba7 8,237-239,241-244,246-248,258-259,336,345,496-497,499-502,510-513,561,569-571
+  s_c8cebd5c74180d::t_a296fe308e3999 86,88,94,97,260,275,312,314,324-327,331-332,337-338,340-341,346,543-545,548-549,555-556,563,565-566
+  s_c8cebd5c74180d::t_46d7d74b383ee3 240,245,249-257,553-554,557-560
+  s_c8cebd5c74180d::t_d73de06b33dc14 504-508
+  s_c8cebd5c74180d::t_d9555a0b6b13dc 562
+docs/zh/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_70e179a6778ab7 83
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_f465216305592d 33
+  s_c8cebd5c74180d::t_70e179a6778ab7 6
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_097dcc6bc6c1f7 18-33,61,67
+  s_c8cebd5c74180d::t_40463feeff9c00 7-13,43,45,47,49-50,53-55,57,62,64
+tests/src/loader/SceneFormatV2.test.ts
+  s_c8cebd5c74180d::t_70e179a6778ab7 701
+  s_c8cebd5c74180d::t_56596e795fa42e 722,724
+docs/en/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_70e179a6778ab7 83
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_70e179a6778ab7 5,9-10,18
+  s_c8cebd5c74180d::t_097dcc6bc6c1f7 21
+  s_c8cebd5c74180d::t_b479940b031b5f 24-28,30-31
+  s_c8cebd5c74180d::t_85f59a26e40ba7 22-23
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_70e179a6778ab7 1,46,110-111
+packages/shader/src/Shaders/PostProcess/Uber.shader
+  s_c8cebd5c74180d::t_097dcc6bc6c1f7 9
+packages/shader-compiler/src/bundler/precompile.ts
+  s_c8cebd5c74180d::t_881e10f946fc4d 232,249-252,259-262
+e2e/fixtures/originImage/PostProcess_postProcess-colorGrading.jpg
+  s_c8cebd5c74180d::t_9c4bef58ab3f93 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ad550f2885c1a3effbab58c0b9efb826813a67e3",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

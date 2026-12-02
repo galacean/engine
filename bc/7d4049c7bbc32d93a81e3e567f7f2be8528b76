@@ -1,0 +1,57 @@
+tests/src/core/physics/Joint.test.ts
+  s_3c5fbf986d8ae4::t_616d24a4c9488d 1535,1538-1556,1587,1591
+  s_3c5fbf986d8ae4::t_03886535ce72bf 1631-1632,1641,1647,1650-1657,1666-1668,1695,1706
+  s_3c5fbf986d8ae4::t_6e13ff7e54c931 1342,1513,1557-1564,1572-1586,1588-1590,1592-1595,1598,1602,1604-1613,1616-1618,1624-1629,1633-1640,1649,1694,1696-1705,1707-1709
+  s_3c5fbf986d8ae4::t_d6cc0339e22295 1642-1646,1648
+  s_3c5fbf986d8ae4::t_08e057b27e630f 1669,1671-1693
+  s_3c5fbf986d8ae4::t_8d4d951ce3088c 1661-1665
+  s_3c5fbf986d8ae4::t_74f173d8a1c6f7 1658-1660
+  s_3c5fbf986d8ae4::t_cd6ca9057efa54 1670
+packages/core/src/physics/joint/Joint.ts
+  s_3c5fbf986d8ae4::t_d8d918ac53ca0e 28-29
+  s_3c5fbf986d8ae4::t_53b177305e09ff 13,74,277,345-348,351-354,366,368,375-379,398,414,430,437,447,451
+  s_3c5fbf986d8ae4::t_d0ee6453d56deb 113,209-210,265,422,429,433-434,436,438-446,452-454
+  s_3c5fbf986d8ae4::t_d6cc0339e22295 369-373,448-450
+  s_3c5fbf986d8ae4::t_794fe48aff5eb3 276,344,349-350,355-365,367,380-390
+  s_2180d985f4e67c::t_349967f6e5be22 374,391
+  s_2180d985f4e67c::t_010f4d53b8fd37 392
+  s_3c5fbf986d8ae4::t_1864029bb2b6c8 22-23,27,30-32,57-58,106,393-397,401-402,404-405,407-410,412-413,416,418-421,423-424,477
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 105
+packages/core/src/physics/joint/JointAnchorFrame.ts
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 7
+  s_3c5fbf986d8ae4::t_964f7c34d37a39 6,15,17-19,22,25-26,29,40
+  s_3c5fbf986d8ae4::t_49fe0839ddab5d 9-12,14,16,30-39
+docs/zh/physics/joint/overview.mdx
+  s_3c5fbf986d8ae4::t_6e13ff7e54c931 88
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 85-87
+docs/en/physics/joint/overview.mdx
+  s_3c5fbf986d8ae4::t_c2ba3c394aa0fc 85-87
+  s_3c5fbf986d8ae4::t_6e13ff7e54c931 88
+packages/core/src/physics/PhysicsUtils.ts
+  s_3c5fbf986d8ae4::t_1864029bb2b6c8 114
+  s_3c5fbf986d8ae4::t_ce29ea0714be2c 115,117,119-120,123-128,130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bc7d4049c7bbc32d93a81e3e567f7f2be8528b76",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_3c5fbf986d8ae4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-daa5-7651-8618-a94143f19342",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": null
+    }
+  }
+}
