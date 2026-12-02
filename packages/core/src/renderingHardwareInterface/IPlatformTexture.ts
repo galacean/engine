@@ -43,14 +43,9 @@ export interface IPlatformTexture {
   /**
    * Restrict the texture sampling mipmap level range `[baseLevel, maxLevel]`.
    * @param baseLevel - Base mipmap level
-   * @param maxLevel - Maximum mipmap level (defaults to `baseLevel` for single-mip sampling)
+   * @param maxLevel - Maximum mipmap level
    */
-  setMipLevelRange(baseLevel: number, maxLevel?: number): void;
-
-  /**
-   * Reset the texture sampling mipmap level range back to the full mipmap chain.
-   */
-  resetMipLevelRange(): void;
+  setMipLevelRange(baseLevel: number, maxLevel: number): void;
 
   setUseDepthCompareMode(value: boolean);
 }

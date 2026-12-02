@@ -177,10 +177,10 @@ describe("Blitter", () => {
     expect(mip4Px[2]).toBeLessThanOrEqual(102);
     expect(mip4Px[3]).toBe(255);
 
-    // Verify TEXTURE_BASE_LEVEL and TEXTURE_MAX_LEVEL were restored to defaults.
+    // Verify TEXTURE_BASE_LEVEL and TEXTURE_MAX_LEVEL were restored to the full mip chain.
     gl.bindTexture(gl.TEXTURE_2D, (tex._platformTexture as any)._glTexture);
     expect(gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL)).toBe(0);
-    expect(gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL)).toBe(1000);
+    expect(gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL)).toBe(tex.mipmapCount - 1);
 
     // Verify subsequent cross-texture sampling across distinct mip levels still works normally.
     const probeTex = new Texture2D(engine, 2, 2, TextureFormat.R8G8B8A8_UNorm, false, false);
