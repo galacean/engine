@@ -121,8 +121,8 @@ describe("HingeJoint", function () {
     clip.addCurveBinding("", HingeJoint, "axis", curve);
     const previousAxis = joint.axis;
     clip.sampleAnimation(boxEntity, 0);
-    expect(previousAxis).toMatchObject({ x: 1, y: 0, z: 0 });
-    expect(joint.axis).toMatchObject({ x: 0, y: 1, z: 0 });
+    expect(joint.axis).toBe(previousAxis);
+    expect(previousAxis).toMatchObject({ x: 0, y: 2, z: 0 });
     expect(formatValue(joint.angle)).eq(0);
 
     collider2.applyTorque(new Vector3(0, 1000, 0));
@@ -747,9 +747,12 @@ describe("HingeJoint", function () {
     body.sleep();
     joint.axis = { x: 0, y: 1, z: 0 };
     expect(body.isSleeping()).toBe(false);
+    body.sleep();
+    joint.axis.y = 2;
+    expect(body.isSleeping()).toBe(true);
   });
 
-  it("commits complete hinge directions and preserves the axis across reactivation", function () {
+  it("keeps the last nonzero simulation axis through zero edits and reactivation", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
@@ -759,9 +762,11 @@ describe("HingeJoint", function () {
     }
     joint.axis = { x: 0, y: 2, z: 0 };
     const axis = joint.axis;
+    expect(() => (axis.x = NaN)).toThrow();
+    expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });
     joint.axis = { x: 0, y: 0, z: 0 };
     expect(joint.axis).toBe(axis);
-    expect(joint.axis).toMatchObject({ x: 0, y: 1, z: 0 });
+    expect(joint.axis).toMatchObject({ x: 0, y: 0, z: 0 });
 
     // Recreating the native joint uses the last committed direction.
     const body = box.getComponent(Rigidbody)!;
@@ -781,7 +786,7 @@ describe("HingeJoint", function () {
 
     // Overflow vector throws in setter without mutating existing axis
     expect(() => (joint.axis = new Vector3(1.5e308, 1.5e308, 0))).toThrow();
-    expect(joint.axis.y).toBeCloseTo(1, 5);
+    expect(joint.axis.y).toBe(0);
 
     // Set the connected pose and direction before the native joint is created.
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(5, 8, 0));
@@ -793,7 +798,7 @@ describe("HingeJoint", function () {
     const childJoint = child.addComponent(HingeJoint);
     childJoint.axis = { x: 0, y: 0, z: 1 };
     childJoint.axis = { x: 0, y: 0, z: 0 };
-    expect(childJoint.axis.z).toBe(1);
+    expect(childJoint.axis.z).toBe(0);
     childJoint.connectedBody = anchor.getComponent(Rigidbody)!;
     child.isActive = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);

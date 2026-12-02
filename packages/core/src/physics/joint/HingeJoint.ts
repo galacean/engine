@@ -1,6 +1,6 @@
 import { IDynamicActor, IHingeJoint, IPhysicsScene } from "@galacean/engine-design";
 import { Vector3, type Vector3Like } from "@galacean/engine-math";
-import { assignmentClone, ignoreClone } from "../../clone/CloneDecorators";
+import { ignoreClone } from "../../clone/CloneDecorators";
 import { Entity } from "../../Entity";
 import { PhysicsUtils } from "../PhysicsUtils";
 import { Joint } from "./Joint";
@@ -11,12 +11,10 @@ import { JointMotor } from "./JointMotor";
  * A joint that allows rotation around one axis.
  */
 export class HingeJoint extends Joint {
-  private static readonly _defaultAxis = Object.freeze(new Vector3(1, 0, 0));
-
   protected declare _nativeJoint: IHingeJoint | null;
 
-  @assignmentClone
-  private _axis = HingeJoint._defaultAxis;
+  private readonly _axis = new Vector3(1, 0, 0);
+  private readonly _unitAxis = new Vector3(1, 0, 0);
   private _useLimits = false;
   private _useMotor = false;
   private _useSpring = false;
@@ -28,17 +26,17 @@ export class HingeJoint extends Joint {
   private _velocity = 0;
 
   /**
-   * A read-only snapshot of the unit hinge axis in this Entity's local space.
+   * The editable hinge axis in this Entity's local space.
    * @defaultValue `(1, 0, 0)`
-   * @remarks Assign a complete direction to update the axis. A zero vector leaves it unchanged.
+   * @remarks The vector retains its magnitude. A zero vector keeps the last nonzero direction in the simulation.
    * @throws When the assigned direction has non-finite length.
    */
-  get axis(): Readonly<Vector3Like> {
+  get axis(): Vector3 {
     return this._axis;
   }
 
   set axis(value: Readonly<Vector3Like>) {
-    this._setAxis(value);
+    if (value !== this._axis) this._axis.copyFrom(value);
   }
 
   /**
@@ -141,6 +139,7 @@ export class HingeJoint extends Joint {
 
   constructor(entity: Entity) {
     super(entity);
+    this._observeAxis();
     this._onMotorChanged = this._onMotorChanged.bind(this);
     this._onLimitsChanged = this._onLimitsChanged.bind(this);
   }
@@ -156,7 +155,14 @@ export class HingeJoint extends Joint {
     super._destroyNativeJoint();
   }
 
+  /** @internal */
+  override _onClone(target: HingeJoint, cloneMap: ReadonlyMap<object, object>): void {
+    super._onClone(target, cloneMap);
+    target._observeAxis();
+  }
+
   protected override _onDestroy(): void {
+    this._axis._onValueChanged = null;
     super._onDestroy();
     this._jointMotor = this._limits = null;
   }
@@ -172,18 +178,16 @@ export class HingeJoint extends Joint {
   protected override _syncNative(): void {
     super._syncNative();
     const nativeJoint = this._nativeJoint!;
-    if (this._axis !== HingeJoint._defaultAxis) nativeJoint.setAxis(this._axis);
+    const axis = this._unitAxis;
+    if (axis.x !== 1 || axis.y !== 0 || axis.z !== 0) nativeJoint.setAxis(axis);
     if (this._jointMotor) this._bindMotor(nativeJoint);
     if (this._limits) this._bindLimits(nativeJoint);
   }
 
-  // Runtime Prefab calls use this method name.
-  private _setAxis(value: Readonly<Vector3Like>): void {
-    const axis = PhysicsUtils.normalizeDirection(this._axis, value, "HingeJoint axis");
-    if (axis !== this._axis) {
-      this._axis = axis;
-      this._setNativeParameter(this._nativeJoint?.setAxis, axis);
-    }
+  private _observeAxis(): void {
+    PhysicsUtils.observeDirection(this._axis, this._unitAxis, "HingeJoint axis", (unit) =>
+      this._setNativeParameter(this._nativeJoint?.setAxis, unit)
+    );
   }
 
   private _onMotorChanged(): void {

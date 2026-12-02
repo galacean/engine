@@ -45,7 +45,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Rotation Settings
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  Defines the direction of the hinge's rotation axis. Objects will rotate along this axis.
+  The hinge's rotation axis in local space. You can edit its components directly. The vector keeps its magnitude, and a zero vector leaves the joint rotating around its last nonzero axis.
 
 ### Motion Limits
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  
