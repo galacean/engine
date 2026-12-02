@@ -479,7 +479,11 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    return this._material?._nativeMaterial ?? Engine._nativePhysics._defaultMaterial!;
+    const physics = Engine._nativePhysics;
+    return (
+      this._material?._nativeMaterial ??
+      (physics._defaultMaterial ??= physics.createPhysicsMaterial(PhysicsMaterial._defaultProperties))
+    );
   }
 
   protected _getGeometryScale(lossyScale: Vector3, worldMatrix: Matrix): Vector3 {

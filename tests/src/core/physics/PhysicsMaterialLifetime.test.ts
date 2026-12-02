@@ -17,9 +17,9 @@ describe("PhysicsMaterial lifetime", () => {
     const physics = createPhysics();
     const createMaterial = vi.spyOn(physics, "createPhysicsMaterial");
     const first = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics });
-    const destroyMaterial = vi.spyOn(createMaterial.mock.results[0].value, "destroy");
     const firstCollider = addBox(first);
     expect(hitsBox(first)).toBe(true);
+    const destroyMaterial = vi.spyOn(createMaterial.mock.results[0].value, "destroy");
     expect(firstCollider.material).toBeNull();
     let second: Engine;
     let graphicsOnly: Engine;
@@ -80,6 +80,8 @@ describe("PhysicsMaterial lifetime", () => {
     const firstPhysics = createPhysics();
     const createFirst = vi.spyOn(firstPhysics, "createPhysicsMaterial");
     const first = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: firstPhysics });
+    addBox(first);
+    expect(hitsBox(first)).toBe(true);
     const material = createFirst.mock.results[0].value;
     first.destroy();
     firstPhysics.destroy();
@@ -90,12 +92,12 @@ describe("PhysicsMaterial lifetime", () => {
     let second: Engine;
     try {
       second = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: secondPhysics });
-      expect(createSecond).toHaveBeenCalledTimes(1);
-      expect(createSecond.mock.results[0].value).not.toBe(material);
+      expect(createSecond).not.toHaveBeenCalled();
       const collider = addBox(second);
       expect(collider.material).toBeNull();
       expect(hitsBox(second)).toBe(true);
       expect(createSecond).toHaveBeenCalledTimes(1);
+      expect(createSecond.mock.results[0].value).not.toBe(material);
     } finally {
       second?.destroy();
       secondPhysics.destroy();
