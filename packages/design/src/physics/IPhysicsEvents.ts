@@ -24,9 +24,9 @@ export interface ITriggerEvent {
   readonly state: PhysicsEventState;
 
   /** @internal Previous dispatch receiver for shape0Id, or null if unregistration retired this buffered pair. */
-  _receiver0?: unknown;
+  _previousReceiver0?: unknown;
   /** @internal Previous dispatch receiver for shape1Id. Cleared when the pair retires. */
-  _receiver1?: unknown;
+  _previousReceiver1?: unknown;
 }
 
 /**

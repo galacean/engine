@@ -3224,8 +3224,8 @@ describe("Physics Test", () => {
       expect(exits).toHaveLength(0);
       expect(stays).toEqual([persistent]);
       expect(receiverPool).toHaveLength(1);
-      expect(receiverPool[0]._receiver0).toBeNull();
-      expect(receiverPool[0]._receiver1).toBeUndefined();
+      expect(receiverPool[0]._previousReceiver0).toBeNull();
+      expect(receiverPool[0]._previousReceiver1).toBeUndefined();
 
       // Re-enabling must emit a fresh Enter using the retired pair slot.
       enters.length = 0;
@@ -3239,7 +3239,9 @@ describe("Physics Test", () => {
       transient.enabled = false;
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(receiverPool).toHaveLength(2);
-      expect(receiverPool.every((entry) => entry._receiver0 === null && entry._receiver1 === undefined)).toBe(true);
+      expect(
+        receiverPool.every((entry) => entry._previousReceiver0 === null && entry._previousReceiver1 === undefined)
+      ).toBe(true);
 
       enginePhysX.resourceManager.gc();
       expect(dispatchPool).toHaveLength(0);

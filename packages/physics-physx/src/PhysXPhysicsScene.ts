@@ -135,8 +135,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     for (let i = active.length - 1; i >= 0; i--) {
       const event = active[i];
       if (event.shape0Id === id || event.shape1Id === id) {
-        event._receiver0 = null;
-        event._receiver1 = undefined;
+        event._previousReceiver0 = null;
+        event._previousReceiver1 = undefined;
         this._retireTrigger(event, i);
       }
     }
@@ -528,7 +528,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       return;
     }
     const event = this._triggerEventPool.pop() ?? new TriggerEvent();
-    event._receiver0 = undefined;
+    event._previousReceiver0 = undefined;
     event.shape0Id = small;
     event.shape1Id = big;
     event._pendingState = PhysicsEventState.Enter;
@@ -556,7 +556,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const first = changes.get(event.shape0Id);
       const second = changes.get(event.shape1Id);
       if (first === ShapeChange.Removed || second === ShapeChange.Removed) {
-        event._receiver0 = event._receiver1 = undefined;
+        event._previousReceiver0 = event._previousReceiver1 = undefined;
         this._retireTrigger(event, i);
         continue;
       } else if (first !== undefined || second !== undefined) {
@@ -609,8 +609,8 @@ class TriggerEvent implements ITriggerEvent {
   shape0Id: number;
   shape1Id: number;
   state: PhysicsEventState;
-  _receiver0?: unknown;
-  _receiver1?: unknown;
+  _previousReceiver0?: unknown;
+  _previousReceiver1?: unknown;
   _pendingState: PhysicsEventState;
 }
 

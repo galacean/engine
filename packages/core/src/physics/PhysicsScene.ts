@@ -86,15 +86,15 @@ export class PhysicsScene {
       const scripts0 = current0.entity._scripts;
       const scripts1 = current1.entity._scripts;
       if (
-        PhysicsScene._oldTriggerReceiver(current0, event._receiver0) ||
-        PhysicsScene._oldTriggerReceiver(current1, event._receiver1) ||
+        PhysicsScene._oldTriggerReceiver(current0, event._previousReceiver0) ||
+        PhysicsScene._oldTriggerReceiver(current1, event._previousReceiver1) ||
         PhysicsScene._firstTriggerStayScript(scripts0) !== scripts0.length ||
         PhysicsScene._firstTriggerStayScript(scripts1) !== scripts1.length
       ) {
         return i;
       }
-      if (event._receiver0 !== current0) event._receiver0 = current0;
-      if (event._receiver1 !== current1) event._receiver1 = current1;
+      if (event._previousReceiver0 !== current0) event._previousReceiver0 = current0;
+      if (event._previousReceiver1 !== current1) event._previousReceiver1 = current1;
     }
     return events.length;
   }
@@ -1062,8 +1062,8 @@ export class PhysicsScene {
       // Unregistering during a callback can retire a later pair in this batch.
       const current0 = receivers[base + 1];
       const current1 = receivers[base + 3];
-      receivers[base + 4] = PhysicsScene._oldTriggerReceiver(current0, event._receiver0) ?? current0;
-      receivers[base + 5] = PhysicsScene._oldTriggerReceiver(current1, event._receiver1) ?? current1;
+      receivers[base + 4] = PhysicsScene._oldTriggerReceiver(current0, event._previousReceiver0) ?? current0;
+      receivers[base + 5] = PhysicsScene._oldTriggerReceiver(current1, event._previousReceiver1) ?? current1;
     }
 
     if (contactEventCount > 0) {
@@ -1097,9 +1097,9 @@ export class PhysicsScene {
       const current1 = receivers[base + 3];
       const state = event.state;
       // Commit only when dispatch reaches this pair. A callback may have retired it or thrown earlier.
-      if (event._receiver0 !== null) {
-        event._receiver0 = state === PhysicsEventState.Exit ? undefined : current0;
-        event._receiver1 = state === PhysicsEventState.Exit ? undefined : current1;
+      if (event._previousReceiver0 !== null) {
+        event._previousReceiver0 = state === PhysicsEventState.Exit ? undefined : current0;
+        event._previousReceiver1 = state === PhysicsEventState.Exit ? undefined : current1;
       }
       PhysicsScene._dispatchTrigger(state, current0, receivers[base + 4], collider0, collider1);
       PhysicsScene._dispatchTrigger(state, current1, receivers[base + 5], collider1, collider0);
