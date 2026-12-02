@@ -112,6 +112,17 @@ export function initializeTreeLighting(material: Material, centerY: number) {
   data.setColor("material_ProceduralTreeCanopyOcclusionColor", new Color(1, 1, 1, 1));
 }
 
+/** Compile out disabled capture values in both the visible and shadow passes. */
+export function setTreeCaptureUsage(material: Material, normals: boolean, depth: boolean) {
+  for (const [macro, enabled] of [
+    ["TREE_CAPTURE_NO_NORMALS", normals],
+    ["TREE_CAPTURE_NO_DEPTH", depth]
+  ] as const) {
+    if (enabled) material.shaderData.disableMacro(macro);
+    else material.shaderData.enableMacro(macro);
+  }
+}
+
 /** Keep capture geometry, alpha rejection and physical material settings shared by both representations. */
 export function createTreeCapture(owner: Entity, destination: Material) {
   const captures = new Map([

@@ -82,7 +82,8 @@ async function start() {
   const octahedral = createOctahedral(engine, owner, camera, tree.size, target.y, light.reverseDirection, floatCapture);
   const displayInput = $<HTMLSelectElement>("display");
   const blending = $<HTMLInputElement>("blending");
-  const depthCorrection = $<HTMLInputElement>("depth-correction");
+  const useNormals = $<HTMLInputElement>("use-normals");
+  const useDepth = $<HTMLInputElement>("use-depth");
   let capturing = false;
   let current: Mode = "empty";
   function select(mode: Mode) {
@@ -152,9 +153,21 @@ async function start() {
   }
   function refresh() {
     const mode = modeInput.value as Mode;
-    blending.disabled = depthCorrection.disabled = mode !== "octahedral";
-    cards.setDisplay({ appearance: 0, normals: 1, depth: 2 }[displayInput.value as CaptureDisplay]);
-    octahedral.setOptions(displayInput.value as CaptureDisplay, blending.checked, depthCorrection.checked);
+    blending.disabled = mode !== "octahedral";
+    useNormals.disabled = useDepth.disabled = mode !== "octahedral" && mode !== "billboard";
+    cards.setOptions(
+      { appearance: 0, normals: 1, depth: 2 }[displayInput.value as CaptureDisplay],
+      useNormals.checked,
+      useDepth.checked
+    );
+    octahedral.setOptions(displayInput.value as CaptureDisplay, blending.checked, useDepth.checked, useNormals.checked);
+    $("capture-data-info").textContent = useNormals.disabled
+      ? "Capture switches apply to Billboard and Octahedral impostor."
+      : `${useNormals.checked ? "Baked surface normals" : "Flat card normals"} · ${useDepth.checked ? "Baked surface depth" : "Flat card depth"}. ` +
+        (!useNormals.checked && !useDepth.checked
+          ? "Normal/depth texture reads and baked canopy shading are off. "
+          : "") +
+        "Textures stay allocated for instant switching; memory usage is unchanged.";
     setPreviewEnvironment(displayInput.value === "appearance");
     const angle = Number($<HTMLInputElement>("angle").value);
     const distance = Number($<HTMLInputElement>("distance").value);
@@ -217,6 +230,12 @@ async function start() {
     get shadows() {
       return shadows.checked;
     },
+    get useBakedNormals() {
+      return useNormals.checked;
+    },
+    get useBakedDepth() {
+      return useDepth.checked;
+    },
     wind: false,
     fieldOfView: camera.fieldOfView
   };
@@ -239,8 +258,8 @@ async function start() {
     const displayTile = Number(tileInput.value);
     const previousDisplay = displayInput.value;
     displayInput.value = "appearance";
-    cards.setDisplay(0);
-    octahedral.setOptions("appearance", blending.checked, depthCorrection.checked);
+    cards.setOptions(0, useNormals.checked, useDepth.checked);
+    octahedral.setOptions("appearance", blending.checked, useDepth.checked, useNormals.checked);
     const color = new Texture2D(engine, canvas.width, canvas.height, TextureFormat.R8G8B8A8_UNorm, false, true);
     const direct = new RenderTarget(engine, canvas.width, canvas.height, color, TextureFormat.Depth16);
     direct.autoGenerateMipmaps = false;
@@ -269,7 +288,7 @@ async function start() {
       return {
         ...metadata,
         blendViews: blending.checked,
-        depthCorrection: depthCorrection.checked,
+        depthCorrection: useDepth.checked,
         width: canvas.width,
         height: canvas.height,
         passes: {
@@ -340,7 +359,17 @@ async function start() {
       url.searchParams.set("octahedralGrid", gridInput.value);
       history.replaceState(null, "", url);
     });
-  for (const id of ["angle", "distance", "elevation", "mode", "shadows", "display", "blending", "depth-correction"])
+  for (const id of [
+    "angle",
+    "distance",
+    "elevation",
+    "mode",
+    "shadows",
+    "display",
+    "blending",
+    "use-normals",
+    "use-depth"
+  ])
     $(id).oninput = refresh;
   const timingPass = $<HTMLSelectElement>("timing-pass");
   function showOrbitTimings() {

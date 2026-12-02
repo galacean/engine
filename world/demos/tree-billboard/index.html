@@ -36,6 +36,7 @@
       }
       #results p,
       #texture-memory,
+      #capture-data-info,
       #capture-coverage {
         font-size: 13px;
       }
@@ -92,7 +93,9 @@
             </select>
           </label>
           <label>Blend neighboring views <input id="blending" type="checkbox" checked /></label>
-          <label>Depth correction <input id="depth-correction" type="checkbox" checked /></label>
+          <label>Use baked normals <input id="use-normals" type="checkbox" checked /></label>
+          <label>Use baked depth <input id="use-depth" type="checkbox" checked /></label>
+          <p id="capture-data-info" aria-live="polite"></p>
           <label for="angle">Heading <output id="heading"></output></label
           ><input id="angle" type="range" min="0" max="360" step="0.5" value="45" />
           <label for="distance">Distance <output id="metres"></output></label

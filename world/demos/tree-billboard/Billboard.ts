@@ -16,7 +16,12 @@ import {
   Vector4,
   WebGLEngine
 } from "@galacean/engine";
-import { createTreeCapture, initializeTreeLighting, registerTreeLightingIncludes } from "./TreeCapture";
+import {
+  createTreeCapture,
+  initializeTreeLighting,
+  registerTreeLightingIncludes,
+  setTreeCaptureUsage
+} from "./TreeCapture";
 import { mipmappedTextureBytes } from "./TextureMemory";
 import program from "./Billboard.glsl?raw";
 
@@ -193,8 +198,9 @@ export function createBillboard(
     show(visible: boolean) {
       entity.isActive = visible;
     },
-    setDisplay(value: number) {
+    setOptions(value: number, normals: boolean, depth: boolean) {
       material.shaderData.setFloat("material_Display", value);
+      setTreeCaptureUsage(material, normals, depth);
     },
     bake(resolution: number, draw: () => void) {
       const next = bakeTreeAtlas(engine, owner, camera, side, centerY, resolution, material, draw);

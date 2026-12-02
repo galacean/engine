@@ -26,7 +26,12 @@ import {
 } from "./OctahedralViews";
 import { mipmappedTextureBytes } from "./TextureMemory";
 import program from "./Octahedral.glsl?raw";
-import { createTreeCapture, initializeTreeLighting, registerTreeLightingIncludes } from "./TreeCapture";
+import {
+  createTreeCapture,
+  initializeTreeLighting,
+  registerTreeLightingIncludes,
+  setTreeCaptureUsage
+} from "./TreeCapture";
 
 export type CaptureDisplay = "appearance" | "normals" | "depth";
 const displayValue = { appearance: 0, normals: 1, depth: 2 };
@@ -166,9 +171,10 @@ export function createOctahedral(
     setSunDirection(direction: Vector3) {
       data.setVector3("material_Sun", direction);
     },
-    setOptions(nextDisplay: CaptureDisplay, blending: boolean, depthCorrection: boolean) {
+    setOptions(nextDisplay: CaptureDisplay, blending: boolean, depthCorrection: boolean, normals = true) {
       display = nextDisplay;
       blend = blending;
+      setTreeCaptureUsage(material, normals, depthCorrection);
       atlasSettings.w = depthCorrection ? 1 : 0;
       data.setVector4("material_Atlas", atlasSettings);
       update();

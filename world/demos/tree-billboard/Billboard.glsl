@@ -62,6 +62,23 @@ vec3 billboardWorldNormal(vec3 normal, Varyings v) {
   return normalize(normal);
 }
 
+vec3 billboardSurfaceNormal(vec4 data, Varyings v) {
+  #ifdef TREE_CAPTURE_NO_NORMALS
+    return normalize(-camera_Forward);
+  #else
+    return billboardWorldNormal(impostorDecodeNormal(data.rg), v);
+  #endif
+}
+
+vec4 billboardSurfaceData(vec2 uv, float lod, float coverage) {
+  #if defined(TREE_CAPTURE_NO_NORMALS) && defined(TREE_CAPTURE_NO_DEPTH)
+    // Baked canopy visibility shares this texture, so bypass it as well.
+    return vec4(0.5, 0.5, 1.0, 0.5) * coverage;
+  #else
+    return textureLod(material_NormalDataAtlas, uv, lod);
+  #endif
+}
+
 float billboardView(vec3 direction) {
   float angle = atan(direction.x, direction.z);
   float frame = mod(floor(angle * (4.0 / 3.141592653589793) + 0.5) + 8.0, 8.0);
@@ -124,7 +141,11 @@ Varyings vert(Attributes a) {
 }
 
 vec3 billboardSurfacePosition(Varyings v, float depth) {
-  return v.capturePlaneWS + v.captureDepthWS * ((depth - 0.5) * material_Atlas.w);
+  #ifdef TREE_CAPTURE_NO_DEPTH
+    return v.positionWS;
+  #else
+    return v.capturePlaneWS + v.captureDepthWS * ((depth - 0.5) * material_Atlas.w);
+  #endif
 }
 
 void frag(Varyings v) {
@@ -135,10 +156,14 @@ void frag(Varyings v) {
   vec2 uv = (v.tile + clamp(v.uv, vec2(border), vec2(1.0 - border))) / material_Atlas.xy;
   vec4 color = textureLod(material_ColorAtlas, uv, lod);
   if (color.a < 0.4) discard;
-  vec4 packed = textureLod(material_NormalDataAtlas, uv, lod);
+  vec4 packed = billboardSurfaceData(uv, lod, color.a);
   vec4 data = packed / color.a;
+  float depth = 0.5;
+  #ifndef TREE_CAPTURE_NO_DEPTH
+    depth = data.a;
+  #endif
   // Use the captured surface for lighting and shadows, not the rotating quad's plane.
-  v.positionWS = billboardSurfacePosition(v, data.a);
+  v.positionWS = billboardSurfacePosition(v, depth);
   #ifdef BILLBOARD_SHADOW
     v.positionWS += material_Sun * scene_ShadowBias.x;
   #endif
@@ -149,7 +174,7 @@ void frag(Varyings v) {
       v.shadowCoord = getShadowCoord(v.positionWS);
     #endif
     vec2 weights = impostorSurfaceWeights(packed, textureLod(material_LeafAtlas, uv, lod).r, color.a);
-    vec3 normal = billboardWorldNormal(impostorDecodeNormal(data.rg), v);
+    vec3 normal = billboardSurfaceNormal(data, v);
     float visibility = weights.x;
     float leaf = weights.y;
     vec3 albedo = color.rgb / color.a;
@@ -157,9 +182,9 @@ void frag(Varyings v) {
       albedo *= mix(v.bark, v.foliage, leaf);
     #endif
     float sourceY = v.sourceY;
-    if (v.tile.y * material_Atlas.x + v.tile.x > 7.5) sourceY += (data.a - 0.5) * material_Atlas.w;
+    if (v.tile.y * material_Atlas.x + v.tile.x > 7.5) sourceY += (depth - 0.5) * material_Atlas.w;
     vec3 rgb = lightImpostor(v, albedo, normal, visibility, leaf, sourceY);
-    if (material_Display > 1.5) rgb = vec3(data.a);
+    if (material_Display > 1.5) rgb = vec3(depth);
     else if (material_Display > 0.5) rgb = normal * 0.5 + 0.5;
     gl_FragColor = vec4(rgb, 1.0);
   #endif

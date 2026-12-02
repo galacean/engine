@@ -561,3 +561,72 @@ it("reconstructs billboard shadow receivers from captured depth instead of the f
     gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 });
+
+it.each(
+  ["octahedral", "billboard"].flatMap((kind) =>
+    [true, false].flatMap((normals) => [true, false].map((depth) => ({ kind, normals, depth })))
+  )
+)("$kind independently disables captured normals=$normals and depth=$depth", ({ kind, normals, depth }) => {
+  const macros = new Map([["GRAPHICS_API_WEBGL2", ""]]);
+  if (!normals) macros.set("TREE_CAPTURE_NO_NORMALS", "");
+  if (!depth) macros.set("TREE_CAPTURE_NO_DEPTH", "");
+  const { gl, uniform, sample } = pixelProgram(
+    macros,
+    kind === "octahedral"
+      ? `void main() {
+          Varyings v;
+          Capture c = sampleCapture(vec3(1.0), vec3(0.0), vec3(0.0, -1.0, 0.0), vec3(0.0));
+          vec3 normal = octahedralSurfaceNormal(c.normal, v);
+          output_color = vec4(normal.x * 0.5 + 0.5, c.visibility, c.rayDistance + 0.5, 1.0);
+        }`
+      : `void main() {
+          Varyings v;
+          v.positionWS = vec3(0.0, 0.0, 0.5);
+          v.capturePlaneWS = v.positionWS;
+          v.captureDepthWS = vec3(0.0, 0.0, 1.0);
+          vec4 data = billboardSurfaceData(vec2(0.5), 0.0, 1.0);
+          vec3 normal = billboardSurfaceNormal(data, v);
+          vec3 position = billboardSurfacePosition(v, data.a);
+          output_color = vec4(normal.x * 0.5 + 0.5, data.b, position.z, 1.0);
+        }`,
+    kind === "octahedral" ? source : billboard
+  );
+  const dataUniform = uniform(kind === "octahedral" ? "material_NormalDepthAtlas" : "material_NormalDataAtlas");
+  function texture(unit: number, name: string, pixels: number[]) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels));
+    gl.uniform1i(uniform(name), unit);
+  }
+  try {
+    texture(0, "material_ColorAtlas", [255, 255, 255, 255]);
+    texture(2, "material_LeafAtlas", [255, 0, 0, 255]);
+    gl.uniform3f(uniform("material_Facing"), 0, 1, 0);
+    gl.uniform3f(uniform("camera_Forward"), 0, 0, -1);
+    gl.uniform4f(uniform("material_Atlas"), 3, 8, 1, 1);
+    if (normals || depth) {
+      expect(dataUniform).not.toBeNull();
+      texture(1, kind === "octahedral" ? "material_NormalDepthAtlas" : "material_NormalDataAtlas", [255, 128, 64, 64]);
+    } else {
+      // No normal/depth texture is even bound in this case. The linked shader
+      // must eliminate its sampler, including the shared canopy channel.
+      expect(dataUniform).toBeNull();
+    }
+    for (const packed of [
+      [255, 128, 64, 64],
+      [128, 255, 64, 191]
+    ]) {
+      if (normals || depth)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(packed));
+      const pixel = sample();
+      expect(pixel[0]).toBeCloseTo(normals && packed[0] === 255 ? 1 : 0.5, 2);
+      expect(pixel[1]).toBeCloseTo(normals || depth ? 64 / 255 : 1, 2);
+      const capturedDepth = packed[3] / 255;
+      expect(pixel[2]).toBeCloseTo(depth ? (kind === "octahedral" ? 1 - capturedDepth : capturedDepth) : 0.5, 2);
+    }
+  } finally {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+});

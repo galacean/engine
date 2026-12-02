@@ -221,6 +221,7 @@ Capture sampleCapture(vec3 frame, vec3 point, vec3 ray, vec3 referencePoint) {
   // Restrict filtering to a capture tile even when the tree becomes very small.
   float lod = clamp(log2(max(footprint, 1.0)), 0.0, log2(material_Atlas.y) - 3.0);
   float distance = planeDistance;
+  #ifndef TREE_CAPTURE_NO_DEPTH
   if (material_Atlas.w > 0.5) {
     for (int step = 0; step < 2; step++) {
       vec2 atlas = atlasUV(uv, frame.xy, lod);
@@ -233,24 +234,50 @@ Capture sampleCapture(vec3 frame, vec3 point, vec3 ray, vec3 referencePoint) {
       uv = captureUV(point + distance * ray, right, up);
     }
   }
+  #endif
   vec2 atlas = atlasUV(uv, frame.xy, lod);
   vec4 color = textureLod(material_ColorAtlas, atlas, lod);
-  vec4 data = textureLod(material_NormalDepthAtlas, atlas, lod);
+  #if defined(TREE_CAPTURE_NO_NORMALS) && defined(TREE_CAPTURE_NO_DEPTH)
+    // Baked canopy visibility shares this texture, so bypass it as well.
+    vec4 data = vec4(0.5, 0.5, 1.0, 0.5) * color.a;
+  #else
+    vec4 data = textureLod(material_NormalDepthAtlas, atlas, lod);
+  #endif
   // Color/coverage and depth must come from the same final lookup, including
   // when the preceding step crossed an alpha edge on a thin trunk or branch.
+  #ifndef TREE_CAPTURE_NO_DEPTH
   if (material_Atlas.w > 0.5 && color.a > 0.01) {
     distance = ((data.a / color.a - 0.5) * material_Atlas.z - dot(point, normal)) / denominator;
   }
+  #else
+    // Sample the views on their planes, but render the flat card's own depth.
+    distance = 0.0;
+  #endif
   float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
   float weight = frame.z * inside;
   result.color = color * weight;
-  vec3 unpacked = data.rgb / max(color.a, 0.00001);
-  result.normal = impostorDecodeNormal(unpacked.rg) * color.a * weight;
+  #ifndef TREE_CAPTURE_NO_NORMALS
+    vec3 unpacked = data.rgb / max(color.a, 0.00001);
+    result.normal = impostorDecodeNormal(unpacked.rg) * color.a * weight;
+  #endif
   vec2 weights = impostorSurfaceWeights(data, textureLod(material_LeafAtlas, atlas, lod).r, color.a);
   result.visibility = weights.x * color.a * weight;
   result.leaf = weights.y * color.a * weight;
   result.rayDistance = distance * color.a * weight;
   return result;
+}
+
+vec3 octahedralSurfaceNormal(vec3 bakedNormal, Varyings v) {
+  #ifdef TREE_CAPTURE_NO_NORMALS
+    vec3 normal = normalize(FACING);
+  #else
+    vec3 normal = normalize(bakedNormal);
+  #endif
+  #ifdef OCTAHEDRAL_FOREST
+    // Inverse-transpose for the tree's yaw and nonuniform scale.
+    normal = normalize(toWorld(normal / (v.scale * v.scale), v));
+  #endif
+  return normal;
 }
 
 void frag(Varyings v) {
@@ -292,12 +319,9 @@ void frag(Varyings v) {
     vec3 rgb = color.rgb / color.a;
     float leaf = (a.leaf + b.leaf + c.leaf) / color.a;
     float visibility = (a.visibility + b.visibility + c.visibility) / color.a;
-    vec3 normal = normalize(a.normal + b.normal + c.normal);
+    vec3 normal = octahedralSurfaceNormal(a.normal + b.normal + c.normal, v);
     #ifdef OCTAHEDRAL_FOREST
       rgb *= mix(v.bark, v.foliage, leaf);
-      // Inverse-transpose, not the camera/card orientation. Preserve normals
-      // under each tree's yaw and nonuniform height/width scaling.
-      normal = normalize(toWorld(normal / (v.scale * v.scale), v));
     #endif
     v.positionWS = surfacePosition;
     v.positionCS = clip;
