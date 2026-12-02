@@ -187,6 +187,26 @@ describe("Transform test", function () {
     }
   });
 
+  it("keeps scale continuous across zero child rotation under an authored shear", () => {
+    const parent = scene.createRootEntity();
+    const child = parent.createChild().createChild();
+    const matrix = new Matrix();
+    matrix.elements[4] = 4;
+    try {
+      parent.transform.localMatrix = matrix;
+      for (const angle of [0, 1e-6, 0]) {
+        child.transform.setRotation(0, 0, angle);
+        expect(child.transform.lossyWorldScale.y).toBeCloseTo(3.301363, 5);
+      }
+
+      // Editing the parent position rebuilds its local matrix from the decomposed TRS.
+      parent.transform.position.x = 2;
+      expect(child.transform.lossyWorldScale.y).toBe(Math.sqrt(17));
+    } finally {
+      parent.destroy();
+    }
+  });
+
   it("preserves WorldScale listener fidelity across position, uniform rotation, and scale changes", () => {
     const parent = scene.createRootEntity("listener scale parent");
     const child = parent.createChild("listener scale child");

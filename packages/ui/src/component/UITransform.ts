@@ -382,8 +382,7 @@ export class UITransform extends Transform {
     let worldFlags = 0;
     if (this._horizontalAlignment || this._verticalAlignment) {
       this._updatePositionByAlignment();
-      this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
-      worldFlags = TransformModifyFlags.WmWp;
+      worldFlags = TransformModifyFlags.WmWp | this._setLocalMatrixDirty();
       !this._isContainDirtyFlags(worldFlags) && this._worldAssociatedChange(worldFlags);
     }
     const children = this.entity.children;
@@ -406,8 +405,7 @@ export class UITransform extends Transform {
           selfChange = true;
         }
         this._updatePositionByAlignment();
-        this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
-        flags |= TransformModifyFlags.WmWp;
+        flags |= TransformModifyFlags.WmWp | this._setLocalMatrixDirty();
       }
     }
     const containDirtyFlags = this._isContainDirtyFlags(flags);
