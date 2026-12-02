@@ -507,10 +507,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       } else if (type === SceneEventType.TriggerBegin) {
         this._beginTrigger(first, second);
       } else if (type === SceneEventType.TriggerEnd) {
-        const pairs = this._triggerPairs[Math.min(first, second)];
-        const big = Math.max(first, second);
-        pairs[big]!._pendingState = PhysicsEventState.Exit;
-        delete pairs[big];
+        // PhysX can rediscover this pair later in the same step.
+        this._triggerPairs[Math.min(first, second)][Math.max(first, second)]!._pendingState = PhysicsEventState.Exit;
       }
     }
   }
@@ -566,7 +564,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._triggerEventPool.push(event);
     const { shape0Id, shape1Id } = event;
     const pairs = this._triggerPairs[shape0Id];
-    if (pairs[shape1Id] === event) delete pairs[shape1Id];
+    delete pairs[shape1Id];
     if (--pairs.activeCount === 0) delete this._triggerPairs[shape0Id];
     if (--this._triggerPairs[shape1Id].activeCount === 0) delete this._triggerPairs[shape1Id];
   }

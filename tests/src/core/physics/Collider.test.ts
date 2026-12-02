@@ -3,6 +3,7 @@ import {
   BoxCollider,
   CapsuleCollider,
   CapsuleColliderDirection,
+  Collider,
   Engine,
   Entity,
   HitResult,
@@ -671,6 +672,45 @@ describe("Collider", () => {
     expect(collider.getClosestPoint(new Vector3(10, 2, 3), closest)).toBeCloseTo(originalDistance);
     clone.destroy();
     expect(collider.getClosestPoint(new Vector3(10, 2, 3), closest)).toBeCloseTo(originalDistance);
+  });
+
+  it.each(["isKinematic", "isTrigger"])("keeps a continuous trigger overlap when %s changes", (flag) => {
+    vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(physics.fixedTimeStep);
+    const zone = root.createChild("zone");
+    zone.addComponent(BoxCollider).isTrigger = true;
+    const probe = root.createChild("probe");
+    const body = probe.addComponent(Rigidbody);
+    const collider = probe.addComponent(BoxCollider);
+    const events: string[] = [];
+    zone.addComponent(
+      class extends Script {
+        override onTriggerEnter(other: Collider): void {
+          events.push(other.enabled ? "enter" : "enter-disabled");
+        }
+        override onTriggerStay(): void {
+          events.push("stay");
+        }
+        override onTriggerExit(other: Collider): void {
+          events.push("exit");
+          other.enabled = false;
+        }
+      }
+    );
+
+    const step = (): string[] => {
+      engine.update();
+      return events.splice(0);
+    };
+    expect(step()).toEqual(["enter"]);
+    for (const value of [true, false]) {
+      if (flag === "isKinematic") body.isKinematic = value;
+      else collider.isTrigger = value;
+      expect(step()).toEqual(["stay"]);
+    }
+    probe.transform.setPosition(5, 0, 0);
+    expect(step()).toEqual(["exit"]);
+    expect(collider.enabled).toBe(false);
+    expect(step()).toEqual([]);
   });
 
   it("keeps an overlapping trigger pair when its collider moves between static and dynamic owners", () => {
