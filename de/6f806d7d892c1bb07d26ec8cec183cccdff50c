@@ -1,0 +1,64 @@
+world/tests/seed-world/TreeImpostorViews.spec.ts
+  s_95634ff3d50f3a::t_940821561ce914 4-5,9,20,27-28,30-31,33-40,42-45,47-48,62,72,76-77
+  s_95634ff3d50f3a::t_7f608a21cd550b 21-26
+world/demos/forest-benchmark/BREAKPOINT.md
+  s_95634ff3d50f3a::t_07f8b8eecf94aa 3-4
+world/demos/forest-benchmark/run.mjs
+  s_95634ff3d50f3a::t_75667723127e42 87-89
+world/demos/forest-benchmark/README.md
+  s_95634ff3d50f3a::t_07f8b8eecf94aa 6,23,37,58-59,63,72
+  s_95634ff3d50f3a::t_01e39c08210a0b 64-70
+world/demos/forest-benchmark/main.ts
+  s_95634ff3d50f3a::t_75667723127e42 22,168,173,247,294
+world/demos/tree-billboard/OctahedralViews.ts
+  s_95634ff3d50f3a::t_b0f915f19ded16 1,11-24,36,44-48,51-56,77-81,83
+  s_95634ff3d50f3a::t_7f608a21cd550b 57-76,82
+  s_95634ff3d50f3a::t_ae96378576c156 49-50
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_75667723127e42 23,186,329
+world/demos/tree-billboard/index.html
+  s_95634ff3d50f3a::t_75667723127e42 68,70-75
+world/demos/forest-benchmark/BENCHMARK-HEMISPHERE.md
+  s_95634ff3d50f3a::t_a536e18bdc691e 1-70
+world/demos/forest-benchmark/benchmark-hemisphere.json
+  s_95634ff3d50f3a::t_a536e18bdc691e 1-719
+world/demos/forest-benchmark/index.html
+  s_95634ff3d50f3a::t_75667723127e42 64,66-71
+world/demos/tree-billboard/Octahedral.ts
+  s_95634ff3d50f3a::t_6aaf714cb91fa6 19-20,23,120-121,129-134,138-140,142,191,230,232-233
+world/demos/forest-benchmark/BENCHMARK-CAMERA-FACING.md
+  s_95634ff3d50f3a::t_07f8b8eecf94aa 3-4
+world/tests/seed-world-browser/ForestImpostor.test.ts
+  s_95634ff3d50f3a::t_7ba7c6510a1591 231-253
+  s_95634ff3d50f3a::t_034110008c131b 9-17,122,187-229
+  s_0a3f7f3af5ab1c::t_4db9c148c0d8c3 230
+world/demos/tree-billboard/Octahedral.glsl
+  s_95634ff3d50f3a::t_8eb8c01f543efb 206-213
+  s_95634ff3d50f3a::t_dd1792a14256af 85,88
+  s_95634ff3d50f3a::t_6aaf714cb91fa6 44,73-77,83-84,89-101,103-104,106-118,120-122,198-201
+  s_95634ff3d50f3a::t_ae96378576c156 86-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "de6f806d7d892c1bb07d26ec8cec183cccdff50c",
+  "prompts": {},
+  "sessions": {
+    "s_0a3f7f3af5ab1c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23587-efb5-7533-9178-13f2921d35d3",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    },
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}
