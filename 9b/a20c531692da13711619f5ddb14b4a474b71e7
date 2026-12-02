@@ -1,0 +1,19 @@
+packages/core/src/utils/DisorderedArray.ts
+  s_1f98283e9b0ea5::t_297041f27d3773 110-113,115,127-129,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9ba20c531692da13711619f5ddb14b4a474b71e7",
+  "prompts": {},
+  "sessions": {
+    "s_1f98283e9b0ea5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235e5-a450-7b10-a25b-f3ab5c67bb66",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
