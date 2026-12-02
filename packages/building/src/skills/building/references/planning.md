@@ -72,8 +72,11 @@ return await editor.entity.create({ scene, name: "小房子", prefab: asset.path
 ```js
 const roots = await tools.runtime.entity.children({ limit: 100 });
 const entityIds = roots.items.map((item) => item.entity?.entityId).filter((id): id is number => id !== undefined);
-if (entityIds.length) {
-  const { items: queried } = await tools.runtime.component.query({ entityIds, type: "BuildingManager" });
+for (let i = 0; i < entityIds.length; i += 32) {
+  const { items: queried } = await tools.runtime.component.query({
+    entityIds: entityIds.slice(i, i + 32),
+    type: "BuildingManager"
+  });
   const manager = queried.flatMap((entry) => entry.components)[0];
   if (manager) {
     const { items: [read] } = await tools.runtime.component.read({

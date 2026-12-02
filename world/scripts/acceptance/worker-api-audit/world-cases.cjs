@@ -49,13 +49,13 @@ for (const [name, parameters] of [
 ]) {
   add(
     "building.generate",
-    `const {items:groups}=await editor.component.query({scene:"Scene/SeedWorld.scene",type:"BuildingGroupComponent"});if(!groups.length)throw Error("No building groups");const group=await editor.component.read({scene:"Scene/SeedWorld.scene",id:groups[0].id});const library=group.props?.assetLibrary;if(!library||typeof library!=="object"||!("$ref" in library)||typeof library.$ref!=="string")throw Error("No library");const r=await tools.building.generate({generator:${JSON.stringify("European." + name)},parameters:${JSON.stringify(parameters)},source:{id:"audit-generated",assetLibrary:library.$ref}});const source=JSON.parse(r.content);if(!source.components.length)throw Error("Empty generator output");return {bytes:r.content.length,entities:source.entities.length,components:source.components.length};`,
+    `const {items:groups}=await editor.component.query({scene:"Scene/SeedWorld.scene",type:"BuildingGroupComponent"});if(!groups.length)throw Error("No building groups");const {items:[group]}=await editor.component.read({scene:"Scene/SeedWorld.scene",ids:[groups[0].id]});const library=group.props?.assetLibrary;if(!library||typeof library!=="object"||!("$ref" in library)||typeof library.$ref!=="string")throw Error("No library");const r=await tools.building.generate({generator:${JSON.stringify("European." + name)},parameters:${JSON.stringify(parameters)},source:{id:"audit-generated",assetLibrary:library.$ref}});const source=JSON.parse(r.content);if(!source.components.length)throw Error("Empty generator output");return {bytes:r.content.length,entities:source.entities.length,components:source.components.length};`,
     undefined,
     "building." + name
   );
 }
 const animal =
-  'const q=await tools.animals.query({visible:true});const a=q.items.find(x=>x.loaded);if(!a)throw Error("No loaded animal");const d=await tools.animals.describe({id:a.id});const skill=d.skills.find(x=>!x.requiresTarget&&!x.background);if(!skill)throw Error("No direct skill");';
+  'const q=await tools.animals.query({visible:true});const a=q.items.find(x=>x.loaded);if(!a)throw Error("No loaded animal");const {items:[d]}=await tools.animals.describe({ids:[a.id]});const skill=d?.skills.find(x=>!x.requiresTarget&&!x.background);if(!skill)throw Error("No direct skill");';
 add(
   "animals.command",
   animal +
@@ -64,7 +64,7 @@ add(
 add(
   "animals.receipt",
   animal +
-    'await tools.animals.command({id:a.id,requestId:"audit-animal-receipt",skillId:skill.skillId});const r=await tools.animals.receipt({id:a.id,requestId:"audit-animal-receipt"});if(r.status==="not_found"||r.status==="rejected")throw Error("No command receipt");return r;'
+    'await tools.animals.command({id:a.id,requestId:"audit-animal-receipt",skillId:skill.skillId});const {items:[r]}=await tools.animals.receipt({items:[{id:a.id,requestId:"audit-animal-receipt"}]});if(!r||r.status==="not_found"||r.status==="rejected")throw Error("No command receipt");return r;'
 );
 add(
   "animals.spawn",

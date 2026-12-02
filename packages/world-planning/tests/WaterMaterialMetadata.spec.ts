@@ -1,4 +1,7 @@
 import { expect, it } from "vitest";
+import { RuntimeProjectEdit } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit.ts";
+import { nativeAssetFormats } from "@galacean/engine-runtime-editor/project/runtime-native-formats";
+import { nativeProjectTools } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-tools";
 import {
   createWaterMaterialDefaults,
   waterMaterialProperties,
@@ -7,6 +10,7 @@ import {
 import { OCEAN_MATERIAL_VISIBLE_PROPERTIES } from "@galacean/engine-water/water/native/OceanMaterialPropertyUI";
 import { WATER_MATERIAL_TEXTURE_SLOTS } from "@galacean/engine-water/water/native/WaterMaterialTextureSlots";
 import { WATER_QUERY_CONTRACTS } from "../src/spatial/runtime/WaterQueryContract";
+import { editTestWaterSource, publicCall } from "./WaterTestClient";
 
 it.each(["lake", "river", "ocean"] as const)(
   "shares %s metadata with native shader controls and detaches values",
@@ -46,4 +50,58 @@ it("exposes only validated read operations with finite world coordinates and sou
   ).toBe(true);
   expect(sample.input.safeParse({ positions: [{ x: 0, z: 0 }], id: "runtime-id" }).success).toBe(false);
   expect(sample.input.safeParse({ x: 0, z: 0 }).success).toBe(false);
+});
+
+it("updates water authoring through batch component.read and reads structured scene/material assets", async () => {
+  const initialAuthoring = {
+    shape: { kind: "lake" as const, levelOffsetM: 0 },
+    terrain: { kind: "host" as const },
+    quality: {},
+    material: { $ref: "Water/lake.mat" },
+    connections: [],
+    visible: true,
+    priority: 0,
+    interaction: {}
+  };
+  const pack = {
+    version: 7 as const,
+    project: {
+      scene: "Main.scene",
+      files: [
+        { virtualPath: "Main.scene", path: "Main.scene", type: "Scene", dependencies: [] },
+        { virtualPath: "Water/lake.mat", path: "Water/lake.mat", type: "Material", dependencies: [] }
+      ]
+    },
+    contents: {
+      "Main.scene": JSON.stringify({
+        asset: { version: "2.0" },
+        scene: { rootEntities: ["e1"] },
+        entities: [{ id: "e1", name: "Lake", components: ["water-1"] }],
+        components: [{ id: "water-1", entityId: "e1", type: "WaterBodyComponent", props: { authoring: initialAuthoring } }]
+      }),
+      "Water/lake.mat": JSON.stringify(createWaterMaterialDefaults("lake"))
+    }
+  };
+  const draft = new RuntimeProjectEdit(pack, nativeAssetFormats(() => ({})));
+  const edit = { tools: nativeProjectTools(() => draft, async () => {}) } as any;
+
+  await editTestWaterSource(edit, "Main.scene", {
+    operation: "update",
+    id: "water-1",
+    patch: { visible: false }
+  });
+
+  const compRes = (await publicCall(edit, "component.read", { scene: "Main.scene", ids: ["water-1"] })) as {
+    items: Array<{ props: { authoring: { visible: boolean; material: { $ref: string } } } }>;
+  };
+  expect(compRes.items).toHaveLength(1);
+  expect(compRes.items[0].props.authoring.visible).toBe(false);
+
+  const assetRes = (await publicCall(edit, "asset.read", { paths: ["Main.scene", "Water/lake.mat"] })) as {
+    items: Array<{ path: string; kind: string; data?: { entities?: unknown[]; shaderData?: unknown } }>;
+  };
+  expect(assetRes.items).toHaveLength(2);
+  expect(assetRes.items[0]).toMatchObject({ path: "Main.scene", kind: "structured" });
+  expect(Array.isArray(assetRes.items[0].data?.entities)).toBe(true);
+  expect(assetRes.items[1]).toMatchObject({ path: "Water/lake.mat", kind: "structured" });
 });

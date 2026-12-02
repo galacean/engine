@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentJavaScriptChecker } from "@galacean/engine-ai-chat/ai-chat/agent-script-checker.ts";
 import { agentTypecheckLibraries } from "@galacean/engine-ai-chat/script-checking/typecheck-libraries.ts";
@@ -235,6 +236,42 @@ it("also supports native TypeScript annotations for component queries without br
         declarations
       )?.code
     ).toBe("SCRIPT_CHECK_FAILED");
+  } finally {
+    checker.dispose();
+  }
+});
+
+it("typechecks all worker-api-audit acceptance scripts against current Seed World declarations", () => {
+  const req = createRequire(import.meta.url);
+  const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+  const world = SEED_WORLD_API_DECLARATION_MODULES.map((module) => ({ ...module, id: "declare/world/" + module.id }));
+  const declarations = [...native, ...systems, ...world];
+  try {
+    const suiteFiles = [
+      "../../scripts/acceptance/worker-api-audit/cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/native-cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/water-cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/world-cases.cjs",
+      "../../scripts/acceptance/worker-api-audit/farming-cases.cjs"
+    ];
+    let checked = 0;
+    const failures: string[] = [];
+    for (const suiteFile of suiteFiles) {
+      const mod = req(suiteFile);
+      const list = Array.isArray(mod) ? mod : (mod.cases ?? []);
+      expect(list.length, suiteFile).toBeGreaterThan(0);
+      for (const job of list) {
+        for (const field of ["source", "verify", "waitUntil"] as const) {
+          if (!job?.[field]) continue;
+          checked += 1;
+          const source = String(job[field]).replaceAll("__RUNTIME_ROOT__", "1");
+          const error = checker.check(source, declarations);
+          if (error) failures.push(`${suiteFile}#${job.id}.${field}: ${error.message}`);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+    expect(failures).toEqual([]);
   } finally {
     checker.dispose();
   }
