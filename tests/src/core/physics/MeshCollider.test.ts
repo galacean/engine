@@ -931,31 +931,33 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(out.x).toBeCloseTo(1, 4);
   });
 
-  it("keeps an active trigger pair when mesh edits revert before sync, then applies a pending trigger change", () => {
+  it.each(["Trigger", "Collision"] as const)("keeps the %s pair when mesh edits revert before sync", (kind) => {
     const collider = addMesh(true);
-    collider.isTrigger = true;
+    const isTrigger = kind === "Trigger";
+    collider.isTrigger = isTrigger;
     const body = root.createChild("body");
     body.addComponent(BoxCollider);
     body.addComponent(Rigidbody).useGravity = false;
     const recorder = body.addComponent(CollisionRecorder);
     update();
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    expect(recorder[`on${kind}Enter`]).toHaveBeenCalledOnce();
 
     collider.convex = false;
-    collider.isTrigger = false;
-    collider.isTrigger = true;
+    collider.isTrigger = !isTrigger;
+    collider.isTrigger = isTrigger;
     collider.convex = true;
     update();
-    expect(recorder.onTriggerStay).toHaveBeenCalledOnce();
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
-    expect(recorder.onTriggerExit).not.toHaveBeenCalled();
+    expect(recorder[`on${kind}Stay`]).toHaveBeenCalledOnce();
+    expect(recorder[`on${kind}Enter`]).toHaveBeenCalledOnce();
+    expect(recorder[`on${kind}Exit`]).not.toHaveBeenCalled();
 
     collider.convex = false;
-    collider.isTrigger = false;
+    collider.isTrigger = !isTrigger;
     collider.convex = true;
     update();
-    expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
-    expect(recorder.onTriggerExit).toHaveBeenCalledOnce();
+    const nextKind = isTrigger ? "Collision" : "Trigger";
+    expect(recorder[`on${nextKind}Enter`]).toHaveBeenCalledOnce();
+    expect(recorder[`on${kind}Exit`]).toHaveBeenCalledOnce();
   });
 
   it("retains trigger/convex intent and excludes non-convex trigger on sync until resolved", () => {
