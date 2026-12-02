@@ -2,6 +2,7 @@ import { expect, beforeAll, afterAll, describe, it, vi } from "vitest";
 import { WebGLEngine } from "@galacean/engine";
 import {
   AssetPromise,
+  assignmentClone,
   AssetType,
   AudioClip,
   AudioSource,
@@ -10,11 +11,10 @@ import {
   MeshRenderer,
   ParticleRenderer,
   Script,
-  TrailRenderer,
-  assignmentClone
+  TrailRenderer
 } from "@galacean/engine-core";
-import { Vector3, type Vector3Like } from "@galacean/engine-math";
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
+import { Vector3, type Vector3Like } from "@galacean/engine-math";
 import { PrefabParser } from "../../../packages/loader/src/prefab/PrefabParser";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
 import type { PrefabFile } from "../../../packages/loader/src/schema/PrefabSchema";
