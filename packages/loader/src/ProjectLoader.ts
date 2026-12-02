@@ -13,7 +13,7 @@ import { IProject } from "./resource-deserialize";
 class ProjectLoader extends Loader<void> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<void> {
     const { sceneManager } = resourceManager.engine;
-    return new AssetPromise<void>((resolve, reject, complete, detail, onCancel) => {
+    return new AssetPromise<void>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
       let canceled = false;
       let loadedScene: Scene | undefined;
       let scenePromise: AssetPromise<Scene> | undefined;
@@ -25,12 +25,12 @@ class ProjectLoader extends Loader<void> {
       });
 
       requestPromise
-        .onProgress(undefined, detail)
+        .onProgress(undefined, setTaskDetailProgress)
         .then(async (data) => {
           if (canceled) return;
           resourceManager.registerVirtualResources(data.files);
           scenePromise = resourceManager.load<Scene>({ url: data.scene, type: AssetType.Scene });
-          const scene = await scenePromise.onProgress(complete, detail);
+          const scene = await scenePromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress);
           if (canceled) {
             scene.destroy();
             return;

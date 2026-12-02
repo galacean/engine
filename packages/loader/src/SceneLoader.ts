@@ -167,12 +167,12 @@ class SceneLoader extends Loader<Scene> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<Scene> {
     const { engine } = resourceManager;
     return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
-      let canceled = false;
+      let aborted = false;
       let scene: Scene | undefined;
       const requestPromise = resourceManager._request<SceneFile>(item.url!, { ...item, type: "json" });
       const abort = () => {
-        if (canceled) return;
-        canceled = true;
+        if (aborted) return;
+        aborted = true;
         requestPromise.cancel();
         scene?.destroy();
       };
@@ -180,7 +180,7 @@ class SceneLoader extends Loader<Scene> {
       requestPromise
         .onProgress(undefined, setTaskDetailProgress)
         .then(async (data: SceneFile) => {
-          if (canceled) return;
+          if (aborted) return;
           scene = new Scene(engine, data.scene.name ?? "");
           const context = new ParserContext(engine, ParserType.Scene, scene);
           const parser = new SceneParser(data, context, scene);
@@ -188,9 +188,9 @@ class SceneLoader extends Loader<Scene> {
           parser._collectDependentAssets(data);
           parser.start();
           await parser.promise;
-          if (canceled) return;
+          if (aborted) return;
           await applySceneData(scene, data.scene, resourceManager, data.refs);
-          if (!canceled) resolve(scene);
+          if (!aborted) resolve(scene);
         })
         .catch((error) => {
           reject(error);

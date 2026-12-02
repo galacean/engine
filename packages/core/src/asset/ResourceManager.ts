@@ -157,7 +157,7 @@ export class ResourceManager {
     const loadingSets = url
       ? (Array.isArray(url) ? url : [url]).map((path) => this._loadingPromises.get(this._getLoadingKey(path)))
       : this._loadingPromises.values();
-    // Cancel only requests present when this call began, including when a cancel handler starts a retry.
+    // Snapshot current requests so retries started in onCancel handlers are not canceled.
     const promises = new Set<AssetPromise<any>>();
     for (const loadingSet of loadingSets) {
       loadingSet?.forEach((promise) => promises.add(promise));
@@ -366,16 +366,16 @@ export class ResourceManager {
         reject(new Error(`Sub-asset query is not supported for uncached asset type: ${item.type}`));
       });
     }
-    const url = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
+    const remoteAssetURL = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
     let mainPromise: AssetPromise<T> | undefined;
     if (useCache) {
-      const cached = this._assetUrlPool[remoteAssetBaseURL];
-      if (cached) return new AssetPromise((resolve) => resolve(this._getResolveResource(cached, paths)));
+      const cachedAsset = this._assetUrlPool[remoteAssetBaseURL];
+      if (cachedAsset) return new AssetPromise((resolve) => resolve(this._getResolveResource(cachedAsset, paths)));
 
-      const loadingPromise = this._getLoadingPromise<T>(url);
+      const loadingPromise = this._getLoadingPromise<T>(remoteAssetURL);
       if (loadingPromise) {
-        return new AssetPromise((resolve, reject, complete, detail) => {
-          loadingPromise.onProgress(complete, detail).then(resolve, reject);
+        return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
+          loadingPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then(resolve, reject);
         });
       }
 
@@ -394,36 +394,38 @@ export class ResourceManager {
     if (!queryPath) return mainPromise;
 
     const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
-    const ready = callbacks[queryPath];
-    if (ready && "resolvedValue" in ready) return AssetPromise.resolve(ready.resolvedValue);
+    const subAssetCallback = callbacks[queryPath];
+    if (subAssetCallback && "resolvedValue" in subAssetCallback) {
+      return AssetPromise.resolve(subAssetCallback.resolvedValue);
+    }
 
-    const subPromise = new AssetPromise<T>((resolve, reject, complete, detail) => {
+    const subPromise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
       callbacks[queryPath] = { resolve, reject };
       mainPromise
-        .onProgress(complete, detail)
+        .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
         .then((asset) => this._getResolveResource(asset, paths))
         .then(resolve, reject);
     });
-    return this._addLoadingPromise(url, subPromise);
+    return this._addLoadingPromise(remoteAssetURL, subPromise);
   }
 
   private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, subpackageName?: string): AssetPromise<T> {
     if (!subpackageName) return loader.load(item, this);
 
-    return new AssetPromise<T>((resolve, reject, complete, detail, onCancel) => {
+    return new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
       let canceled = false;
-      let asset: AssetPromise<T> | undefined;
+      let assetPromise: AssetPromise<T> | undefined;
       onCancel(() => {
         canceled = true;
-        asset?.cancel();
+        assetPromise?.cancel();
       });
       new Promise<void>((ready, fail) => {
         this._loadSubpackage(subpackageName, ready, fail);
       })
         .then(() => {
           if (canceled) return;
-          asset = loader.load(item, this);
-          asset.onProgress(complete, detail).then(resolve, reject);
+          assetPromise = loader.load(item, this);
+          assetPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then(resolve, reject);
         })
         .catch(reject);
     });
