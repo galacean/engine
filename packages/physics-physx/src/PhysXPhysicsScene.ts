@@ -52,8 +52,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   };
 
   private _triggerEventPool: TriggerEvent[] = [];
-  // Store each scene-local pair under its two collider IDs in ascending order.
-  private _eventMap: Record<number, Record<number, TriggerEvent | undefined>> = Object.create(null);
+  // Both endpoints count live events. Only the smaller collider ID stores the pair.
+  private _triggerPairs: Record<number, TriggerPairs> = Object.create(null);
   private _shapeChanges = new Map<number, ShapeChange>();
 
   /**
@@ -140,7 +140,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         this._retireTrigger(event, i);
       }
     }
-    delete this._eventMap[id];
   }
 
   /**
@@ -468,17 +467,16 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    * If the same collider ID returns before the step, rediscovered pairs continue and the others emit exits.
    */
   _removeShape(id: number): void {
-    if (this._hasActiveTrigger(id)) {
+    if (this._triggerPairs[id]) {
       this._shapeChanges.set(id, ShapeChange.Removed);
     } else {
       this._shapeChanges.delete(id);
-      delete this._eventMap[id];
     }
   }
 
   /** @internal Reconcile active trigger pairs across a same-actor shape replacement. */
   _replaceShape(id: number): void {
-    if (this._hasActiveTrigger(id)) {
+    if (this._triggerPairs[id]) {
       this._shapeChanges.set(id, ShapeChange.Reconciled);
     }
   }
@@ -509,7 +507,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       } else if (type === SceneEventType.TriggerBegin) {
         this._beginTrigger(first, second);
       } else if (type === SceneEventType.TriggerEnd) {
-        const pairs = this._eventMap[Math.min(first, second)];
+        const pairs = this._triggerPairs[Math.min(first, second)];
         const big = Math.max(first, second);
         pairs[big]!._pendingState = PhysicsEventState.Exit;
         delete pairs[big];
@@ -520,7 +518,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private _beginTrigger(first: number, second: number): void {
     const small = Math.min(first, second);
     const big = Math.max(first, second);
-    const pairs = (this._eventMap[small] ||= Object.create(null));
+    const pairs = (this._triggerPairs[small] ||= { activeCount: 0 });
     const existing = pairs[big];
     if (existing) {
       // Treat a rediscovered pair as a continuous overlap.
@@ -533,16 +531,9 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     event.shape1Id = big;
     event._pendingState = PhysicsEventState.Enter;
     pairs[big] = event;
+    pairs.activeCount++;
+    (this._triggerPairs[big] ||= { activeCount: 0 }).activeCount++;
     this._activeTriggers.push(event);
-  }
-
-  private _hasActiveTrigger(id: number): boolean {
-    const triggers = this._activeTriggers;
-    for (let i = 0, n = triggers.length; i < n; i++) {
-      const trigger = triggers[i];
-      if (trigger.shape0Id === id || trigger.shape1Id === id) return true;
-    }
-    return false;
   }
 
   private _syncShapeChanges(): void {
@@ -565,14 +556,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       }
       i++;
     }
-    changes.forEach(this._applyShapeChange, this);
     changes.clear();
-  }
-
-  private _applyShapeChange(change: ShapeChange, id: number): void {
-    if (change === ShapeChange.Removed) {
-      delete this._eventMap[id];
-    }
   }
 
   private _retireTrigger(event: TriggerEvent, index: number): void {
@@ -580,8 +564,11 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     const last = activeTriggers.pop()!;
     if (last !== event) activeTriggers[index] = last;
     this._triggerEventPool.push(event);
-    const pairs = this._eventMap[event.shape0Id];
-    if (pairs[event.shape1Id] === event) delete pairs[event.shape1Id];
+    const { shape0Id, shape1Id } = event;
+    const pairs = this._triggerPairs[shape0Id];
+    if (pairs[shape1Id] === event) delete pairs[shape1Id];
+    if (--pairs.activeCount === 0) delete this._triggerPairs[shape0Id];
+    if (--this._triggerPairs[shape1Id].activeCount === 0) delete this._triggerPairs[shape1Id];
   }
 
   private _bufferContactEvent(
@@ -650,6 +637,11 @@ type QueryBuffer<T extends Float64Array | Uint32Array> = PhysicsQueryResult<T> &
 const enum SceneEventType {
   TriggerBegin = 3,
   TriggerEnd
+}
+
+interface TriggerPairs {
+  activeCount: number;
+  [otherShapeId: number]: TriggerEvent | undefined;
 }
 
 const enum ShapeChange {

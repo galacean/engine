@@ -211,7 +211,11 @@ box.material = customMaterial;
 | 返回 `ColliderShape[]` 的 `overlap*All()` | 返回 `Collider[]` 的 `overlap*All()` |
 | `characterController.addShape(capsule)` | `characterController.radius`、`height` 和 `center` |
 
-迁移旧场景、Prefab 或脚本时，请把碰撞体和角色控制器的胶囊高度加上两倍半径，并将刚体角速度和最大角速度乘以 `Math.PI / 180` 换算为弧度/秒；同时注意 `PhysicsScene.capsuleCast` 与 `overlapCapsuleAll` 的默认局部长轴已统一为 Y 轴（与 `CapsuleCollider`、`CharacterController` 一致），且 `Collider.center` 现按带符号世界缩放镜像偏移。
+胶囊高度现包含两端半球。要在固定且非零的轴向缩放下保留碰撞器或 Y 轴角色控制器原有的形状，请将局部高度设为 `旧高度 + 2 * 半径 * 径向缩放 / 轴向缩放`。轴向缩放取胶囊长轴缩放的绝对值，径向缩放取另外两轴缩放绝对值中的较大值。例如，Y 轴胶囊半径为 1、旧高度为 2、缩放为 (2, 1, 2) 时，新局部高度为 6。均匀缩放时可简化为 `旧高度 + 2 * 半径`。
+
+`PhysicsScene.capsuleCast` 和 `overlapCapsuleAll` 使用世界空间尺寸，迁移时将旧查询高度加上两倍查询半径。默认胶囊长轴由局部 X 轴变为 Y 轴，需要相应调整查询旋转以保持原方向。
+
+刚体角速度和最大角速度请乘以 `Math.PI / 180` 换算为弧度/秒。负世界缩放现在会镜像 `Collider.center` 的偏移。
 
 ## 更多信息
 

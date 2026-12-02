@@ -39,24 +39,26 @@ export class Collider extends Component {
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _tempScale = new Vector3();
-
-  private static _getAxisLength(entity: Entity, scaledAncestor: Entity, axis: Vector3): number {
-    for (let node = entity; node !== scaledAncestor; node = node.parent!) {
-      const transform = node.transform;
-      axis.multiply(transform.scale).transformByQuat(transform.rotationQuaternion);
-    }
-    return axis.multiply(scaledAncestor.transform.scale).length();
-  }
+  private static readonly _tempAxisX = new Vector3();
+  private static readonly _tempAxisY = new Vector3();
+  private static readonly _tempAxisZ = new Vector3();
 
   private static _isSheared(worldMatrix: Matrix): boolean {
-    // A rotated, non-uniformly scaled ancestor can make the transformed axes non-orthogonal.
     const e = worldMatrix.elements;
-    const xLengthSquared = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
-    const yLengthSquared = e[4] * e[4] + e[5] * e[5] + e[6] * e[6];
-    const zLengthSquared = e[8] * e[8] + e[9] * e[9] + e[10] * e[10];
-    const xy = e[0] * e[4] + e[1] * e[5] + e[2] * e[6];
-    const xz = e[0] * e[8] + e[1] * e[9] + e[2] * e[10];
-    const yz = e[4] * e[8] + e[5] * e[9] + e[6] * e[10];
+    return Collider._areAxesSheared(
+      Collider._tempAxisX.set(e[0], e[1], e[2]),
+      Collider._tempAxisY.set(e[4], e[5], e[6]),
+      Collider._tempAxisZ.set(e[8], e[9], e[10])
+    );
+  }
+
+  private static _areAxesSheared(x: Vector3, y: Vector3, z: Vector3): boolean {
+    const xLengthSquared = x.lengthSquared();
+    const yLengthSquared = y.lengthSquared();
+    const zLengthSquared = z.lengthSquared();
+    const xy = Vector3.dot(x, y);
+    const xz = Vector3.dot(x, z);
+    const yz = Vector3.dot(y, z);
     return (
       xy * xy > Collider._shearToleranceSquared * xLengthSquared * yLengthSquared ||
       xz * xz > Collider._shearToleranceSquared * xLengthSquared * zLengthSquared ||
@@ -304,7 +306,7 @@ export class Collider extends Component {
     // Replace geometry only on the actor that owns this Collider in the current hierarchy.
     this._nativeActor && this._attachedBody !== body && this._detach();
 
-    const scale = this._getGeometryScale(lossyScale, worldMatrix);
+    const scale = this._getGeometryScale(lossyScale);
     const previousShape = this._native;
     const shape = this._syncNativeShape(scale);
     if (!shape) {
@@ -484,40 +486,72 @@ export class Collider extends Component {
     );
   }
 
-  protected _getGeometryScale(lossyScale: Vector3, worldMatrix: Matrix): Vector3 {
+  protected _getGeometryScale(lossyScale: Vector3): Vector3 {
     const entity = this.entity;
     const scale = Collider._tempScale;
     let mirrored = false;
-    let scaledAncestor: Entity | null = null;
-    let outerScale = 1;
     for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
       const transform = ancestor.transform;
-      if (transform._getWorldUniformScaling()) {
-        outerScale *= Math.abs(transform.lossyWorldScale.x);
-        break;
-      }
+      if (transform._getWorldUniformScaling()) break;
       const { x, y, z } = transform.scale;
-      mirrored ||= x < 0 !== y < 0 || y < 0 !== z < 0;
-      if (Math.abs(x) === Math.abs(y) && Math.abs(y) === Math.abs(z)) {
-        outerScale *= Math.abs(x);
-      } else {
-        scaledAncestor = ancestor;
-        outerScale = 1;
+      if (x < 0 !== y < 0 || y < 0 !== z < 0) {
+        mirrored = true;
+        break;
       }
     }
 
-    if (!mirrored || Collider._isSheared(worldMatrix)) {
-      return scale.set(Math.abs(lossyScale.x), Math.abs(lossyScale.y), Math.abs(lossyScale.z));
+    if (mirrored) {
+      let scaledAncestor: Entity | null = null;
+      let outerScale = 1;
+      let outerIsTRS = true;
+      for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
+        const transform = ancestor.transform;
+        const { x, y, z } = transform.scale;
+        const isTRS = PhysicsUtils.matchesTRS(transform.localMatrix, transform.scale, transform.rotationQuaternion);
+        if (isTRS && Math.abs(x) === Math.abs(y) && Math.abs(y) === Math.abs(z)) {
+          outerScale *= Math.abs(x);
+        } else {
+          scaledAncestor = ancestor;
+          outerIsTRS = isTRS;
+          outerScale = 1;
+        }
+      }
+      if (scaledAncestor) {
+        const outer = scaledAncestor.transform;
+        const x = Collider._tempAxisX.set(1, 0, 0);
+        const y = Collider._tempAxisY.set(0, 1, 0);
+        const z = Collider._tempAxisZ.set(0, 0, 1);
+        for (let node = entity; node !== scaledAncestor; node = node.parent!) {
+          const local = node.transform.localMatrix;
+          x.transformNormal(local);
+          y.transformNormal(local);
+          z.transformNormal(local);
+        }
+        if (!outerIsTRS) {
+          const matrix = outer.localMatrix;
+          x.transformNormal(matrix);
+          y.transformNormal(matrix);
+          z.transformNormal(matrix);
+        } else {
+          // The outer rotation preserves lengths and angles. Use the authored scale before matrix rounding.
+          const scale = outer.scale;
+          x.multiply(scale);
+          y.multiply(scale);
+          z.multiply(scale);
+        }
+        if (!Collider._areAxesSheared(x, y, z)) {
+          return scale.set(x.length() * outerScale, y.length() * outerScale, z.length() * outerScale);
+        }
+      } else if (!Collider._isSheared(entity.transform.localMatrix)) {
+        const local = entity.transform.scale;
+        return scale.set(
+          Math.abs(local.x) * outerScale,
+          Math.abs(local.y) * outerScale,
+          Math.abs(local.z) * outerScale
+        );
+      }
     }
-    // A mirror can cancel signed projections. Rotations outside the last non-uniform scale cannot change lengths.
-    if (scaledAncestor) {
-      const x = Collider._getAxisLength(entity, scaledAncestor, scale.set(1, 0, 0));
-      const y = Collider._getAxisLength(entity, scaledAncestor, scale.set(0, 1, 0));
-      const z = Collider._getAxisLength(entity, scaledAncestor, scale.set(0, 0, 1));
-      return scale.set(x * outerScale, y * outerScale, z * outerScale);
-    }
-    const local = entity.transform.scale;
-    return scale.set(Math.abs(local.x) * outerScale, Math.abs(local.y) * outerScale, Math.abs(local.z) * outerScale);
+    return scale.set(Math.abs(lossyScale.x), Math.abs(lossyScale.y), Math.abs(lossyScale.z));
   }
 
   protected override _onDestroy(): void {

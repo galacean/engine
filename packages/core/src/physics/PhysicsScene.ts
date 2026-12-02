@@ -1064,6 +1064,8 @@ export class PhysicsScene {
       const current1 = receivers[base + 3];
       receivers[base + 4] = PhysicsScene._oldTriggerReceiver(current0, event._previousReceiver0) ?? current0;
       receivers[base + 5] = PhysicsScene._oldTriggerReceiver(current1, event._previousReceiver1) ?? current1;
+      // Exit records are already pooled. Release their receivers before any user callback can throw.
+      if (event.state === PhysicsEventState.Exit) event._previousReceiver0 = event._previousReceiver1 = undefined;
     }
 
     if (contactEventCount > 0) {
@@ -1097,9 +1099,9 @@ export class PhysicsScene {
       const current1 = receivers[base + 3];
       const state = event.state;
       // Commit only when dispatch reaches this pair. A callback may have retired it or thrown earlier.
-      if (event._previousReceiver0 !== null) {
-        event._previousReceiver0 = state === PhysicsEventState.Exit ? undefined : current0;
-        event._previousReceiver1 = state === PhysicsEventState.Exit ? undefined : current1;
+      if (state !== PhysicsEventState.Exit && event._previousReceiver0 !== null) {
+        event._previousReceiver0 = current0;
+        event._previousReceiver1 = current1;
       }
       PhysicsScene._dispatchTrigger(state, current0, receivers[base + 4], collider0, collider1);
       PhysicsScene._dispatchTrigger(state, current1, receivers[base + 5], collider1, collider0);

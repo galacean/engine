@@ -304,6 +304,49 @@ describe("Physics Test", () => {
       expect(stay).toHaveBeenCalledExactlyOnceWith(later.other, later.trigger);
     });
 
+    it("releases the entire batch of retired receivers when the first trigger exit throws", () => {
+      const start = performance.now();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(start);
+      const scene = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(scene);
+      scene.physics.fixedTimeStep = 1 / 64;
+      const zone = scene.createRootEntity();
+      try {
+        enginePhysX.update();
+        zone.addComponent(Rigidbody).isKinematic = true;
+        zone.addComponent(BoxCollider).isTrigger = true;
+        const enter = vi.fn();
+        zone.addComponent(
+          class extends Script {
+            override onTriggerEnter = enter;
+            override onTriggerExit(): void {
+              throw new Error("exit handler");
+            }
+          }
+        );
+        const probes = [scene.createRootEntity(), scene.createRootEntity()];
+        for (const probe of probes) probe.addComponent(BoxCollider);
+        clock.mockReturnValue(start + 1000 / 64);
+        enginePhysX.update();
+        expect(enter).toHaveBeenCalledTimes(2);
+
+        for (const probe of probes) probe.transform.setPosition(10, 0, 0);
+        clock.mockReturnValue(start + 2000 / 64);
+        expect(() => enginePhysX.update()).toThrow("exit handler");
+        const { _triggerEventPool: retired } = scene.physics._nativePhysicsScene as unknown as {
+          _triggerEventPool: ITriggerEvent[];
+        };
+        expect(retired).toHaveLength(2);
+        for (const event of retired) {
+          expect(event._previousReceiver0).toBeUndefined();
+          expect(event._previousReceiver1).toBeUndefined();
+        }
+      } finally {
+        scene.destroy();
+        clock.mockRestore();
+      }
+    });
+
     it("compacts scripts after a trigger callback disables itself and throws", () => {
       const clock = vi.spyOn(performance, "now");
       const start = performance.now();

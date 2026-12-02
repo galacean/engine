@@ -211,7 +211,11 @@ Earlier versions attached shape objects to a `StaticCollider` or `DynamicCollide
 | `overlap*All()` returning `ColliderShape[]` | `overlap*All()` returning `Collider[]` |
 | `characterController.addShape(capsule)` | `characterController.radius`, `height` and `center` |
 
-To preserve existing gameplay, add twice the radius to authored capsule heights on both colliders and character controllers, and multiply authored angular velocities and angular velocity limits by `Math.PI / 180` to convert them to radians per second. `PhysicsScene.capsuleCast` and `overlapCapsuleAll` now align default capsules with the local Y axis (matching `CapsuleCollider` and `CharacterController`) instead of PhysX's native X axis, and negative world scale mirrors `Collider.center` offsets rather than discarding the sign.
+Capsule heights now include both caps. To preserve the old shape of a collider or a Y-axis character controller at a fixed, nonzero axial scale, set the local height to `oldHeight + 2 * radius * radialScale / axialScale`. Use the absolute scale on the capsule axis for `axialScale` and the larger absolute scale on the other two axes for `radialScale`. For a Y-axis capsule with radius 1, old height 2 and scale (2, 1, 2), the new local height is 6. With uniform scale, this reduces to `oldHeight + 2 * radius`.
+
+`PhysicsScene.capsuleCast` and `overlapCapsuleAll` take world-space dimensions. Add twice the query radius to the old height. Their default capsule axis changed from local X to Y, so adjust the query orientation to preserve its direction.
+
+Multiply authored angular velocities and angular velocity limits by `Math.PI / 180` to convert them to radians per second. Negative world scale now mirrors `Collider.center` offsets.
 
 ## More Information
 

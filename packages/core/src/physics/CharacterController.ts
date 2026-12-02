@@ -211,7 +211,7 @@ export class CharacterController extends Collider {
       this._nativePosition.copyFrom(position);
     }
 
-    const absScale = this._getGeometryScale(lossyScale, worldMatrix);
+    const absScale = this._getGeometryScale(lossyScale);
     if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
       const radius = this._radius * Math.max(absScale.x, absScale.z);
       const scaledHeight = this._height * absScale.y;

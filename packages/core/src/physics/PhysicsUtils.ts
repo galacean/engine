@@ -172,7 +172,7 @@ export class PhysicsUtils {
     const transform = entity.transform;
     // Consume WorldScale so a subsequent edit can notify the joint again.
     const scale = transform.lossyWorldScale;
-    if (PhysicsUtils._matchesTRS(transform.worldMatrix, scale, transform.worldRotationQuaternion)) return scale;
+    if (PhysicsUtils.matchesTRS(transform.worldMatrix, scale, transform.worldRotationQuaternion)) return scale;
     const parent = entity.parent;
     if (!parent || !parent.transform._getWorldUniformScaling()) return null;
 
@@ -180,12 +180,13 @@ export class PhysicsUtils {
     // Uniform ancestors still cancel in actor space if each local matrix actually represents its declared TRS.
     for (let node: Entity | null = entity; node; node = node.parent) {
       const local = node.transform;
-      if (!PhysicsUtils._matchesTRS(local.localMatrix, local.scale, local.rotationQuaternion)) return null;
+      if (!PhysicsUtils.matchesTRS(local.localMatrix, local.scale, local.rotationQuaternion)) return null;
     }
     return scale;
   }
 
-  private static _matchesTRS(matrix: Matrix, scale: Vector3, rotation: Quaternion): boolean {
+  /** Whether the linear part of the matrix matches its TRS scale and rotation. */
+  static matchesTRS(matrix: Matrix, scale: Vector3, rotation: Quaternion): boolean {
     const trs = PhysicsUtils._trsMatrix;
     Matrix.affineTransformation(scale, rotation, Vector3._zero, trs);
     const expected = trs.elements,
