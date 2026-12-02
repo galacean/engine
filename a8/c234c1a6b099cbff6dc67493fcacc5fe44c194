@@ -1,0 +1,49 @@
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_3eda55a343cc4c 7,20,28,33,73,111,123,159-160,162,275-277,293,295-297,299,305-307,310-312,319-320,322,325-327,332-335,338,341-342,345-348,350-352,355-356,358,361-370,373,376,379-380,382-383,406-412
+  s_1ed1c5e2854986::t_60e721a6567339 177,290
+  s_1ed1c5e2854986::t_d09d13d54d78d7 324,329
+  s_1ed1c5e2854986::t_9adb17d09ac4ce 18,381
+  s_1ed1c5e2854986::t_b07e3fd8523498 16-17,26,314-315,318
+  s_1ed1c5e2854986::t_4f53c5c379411b 278,291-292,294,300-301,331,340,349,353-354,357,359-360,371-372
+  s_1ed1c5e2854986::t_bf32ecedae1153 328,330,337,339
+  s_1ed1c5e2854986::t_f451cc74c98d3a 323
+  s_1ed1c5e2854986::t_1195ab1e3cae08 413
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_6a331efe7adcc4 24-26,71-75,101-107,164-165
+  s_1ed1c5e2854986::t_859b11d759e193 6-9,27,31,33-34,46,48-52,123-125,144-159,172,196,202,204,206,220-222,226
+  s_1ed1c5e2854986::t_1f7d449d7c9064 89
+packages/shader/src/ShaderLibrary/PostProcess/LensFlareStreak.glsl
+  s_1ed1c5e2854986::t_859b11d759e193 1-2
+  s_1ed1c5e2854986::t_6a331efe7adcc4 3-16
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_1ed1c5e2854986::t_859b11d759e193 20
+packages/shader/src/ShaderLibrary/index.ts
+  s_1ed1c5e2854986::t_dce2d07f65cf02 50,112
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_60a5115f48b98a 219,297,321,327-340,344,346-348,350-354
+  s_1ed1c5e2854986::t_4292c8468dfd87 341-343
+  s_1ed1c5e2854986::t_26b78ee13e19d6 190
+  s_1ed1c5e2854986::t_c0f580c55d10b0 179-180,188-189,345,349,745,749,774-775
+  s_1ed1c5e2854986::t_33d5470d5e69ea 139-142,163-164,225-226,249,402,416,422-424,432-436,444-445,746-748,750-755
+  s_1ed1c5e2854986::t_7dc3f929b4ec79 756-758
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_1f7d449d7c9064 7,9,60-63
+  s_1ed1c5e2854986::t_9adb17d09ac4ce 15-16
+  s_1ed1c5e2854986::t_4f53c5c379411b 19-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a8c234c1a6b099cbff6dc67493fcacc5fe44c194",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
