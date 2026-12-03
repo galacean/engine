@@ -1,0 +1,31 @@
+tests/src/core/physics/MeshCollider.test.ts
+  s_2180d985f4e67c::t_ca2a00a9f8a4c1 611-625,627,639,709-710
+  s_2180d985f4e67c::t_fc2b8c60845402 788,791
+packages/design/src/physics/enums/MeshColliderCookingFlag.ts
+  s_2180d985f4e67c::t_ee88cd867c085f 2
+docs/en/physics/collider/overview.mdx
+  s_2180d985f4e67c::t_deba1aae20fe71 89,91
+docs/zh/physics/collider/overview.mdx
+  s_2180d985f4e67c::t_deba1aae20fe71 91
+  s_2180d985f4e67c::t_ee88cd867c085f 89
+packages/core/src/physics/MeshCollider.ts
+  s_2180d985f4e67c::t_fc2b8c60845402 97
+  s_2180d985f4e67c::t_deba1aae20fe71 79
+  s_2180d985f4e67c::t_ee88cd867c085f 34,42-43,87-89,95-96,98-99,185,190,205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a7a5f4c26996b91fe0486ad13d9e11b55128a473",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
