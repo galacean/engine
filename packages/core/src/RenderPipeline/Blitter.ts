@@ -57,7 +57,9 @@ export class Blitter {
     );
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _blitTexture(
     engine: Engine,
     source: Texture2D,

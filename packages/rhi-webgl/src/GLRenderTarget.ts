@@ -196,7 +196,9 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     this._MSAADepthRenderBuffer = null;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _resolveRenderTarget(
     colorStoreAction: RenderBufferStoreAction,
     depthStoreAction: RenderBufferStoreAction,

@@ -70,7 +70,9 @@ export interface IHardwareRenderer {
     colorLoadAction?: RenderBufferLoadAction,
     engine?: Engine
   ): void;
-  /** @internal */
+  /**
+   * @internal
+   */
   finishRenderTarget(
     target: RenderTarget | null,
     colorStoreAction: RenderBufferStoreAction,

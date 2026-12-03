@@ -476,7 +476,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   finishRenderTarget(
     target: RenderTarget | null,
     colorStoreAction: RenderBufferStoreAction,
@@ -697,7 +699,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     webCanvas.removeEventListener("webglcontextrestored", this._onWebGLContextRestored, false);
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _disableScissorTest(): void {
     if (this._scissorEnable) {
       this._gl.disable(this._gl.SCISSOR_TEST);
@@ -705,7 +709,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _clearActiveRenderTargetState(): void {
     this._activeRenderTarget = null;
     this._activeTargetWidth = 0;
@@ -713,7 +719,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._activeIsFullViewport = false;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _invalidateFrameBufferAttachments(
     glTarget: GLenum,
     renderTarget: RenderTarget | null,
