@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+    <title>Seed World · Forest benchmark</title>
+  </head>
+  <body>
+    <main>
+      <section class="view" aria-label="Forest preview">
+        <canvas id="forest" aria-label="Seeded mixed-species forest"></canvas>
+        <output id="view-info"></output>
+      </section>
+      <aside>
+        <header>
+          <h1>Forest benchmark</h1>
+          <p>Seed World mixed forest</p>
+          <a href="../tree-billboard/index.html">Single-tree impostor experiment</a>
+        </header>
+        <form id="seed-form">
+          <fieldset class="seed-input">
+            <label
+              >Forest seed
+              <input
+                id="seed"
+                type="number"
+                min="-9007199254740991"
+                max="9007199254740991"
+                step="1"
+                required
+                value="1729" /></label
+            ><button type="submit">Apply seed</button>
+          </fieldset>
+        </form>
+        <fieldset id="controls" disabled>
+          <label
+            >Preview trees
+            <select id="count">
+              <option>64</option>
+              <option>256</option>
+              <option selected>1024</option>
+            </select></label
+          >
+          <label
+            >Shadow cascades
+            <select id="cascades">
+              <option value="0">Off</option>
+              <option>1</option>
+              <option selected>2</option>
+              <option>4</option>
+            </select></label
+          >
+          <label
+            >Representation
+            <select id="mode">
+              <option value="billboard">Billboard</option>
+              <option value="octahedral" selected>Octahedral impostor</option>
+              <option value="mesh">Existing mesh LODs</option>
+            </select></label
+          >
+          <label
+            >Octahedral grid / half
+            <select id="octahedral-grid">
+              <option value="4">4 × 4 / half · 8 views</option>
+              <option value="5">5 × 5 / half · 13 views</option>
+              <option value="6">6 × 6 / half · 18 views</option>
+              <option value="7" selected>7 × 7 / half · 25 views</option>
+              <option value="8">8 × 8 / half · 32 views</option>
+              <option value="9">9 × 9 / half · 41 views</option>
+            </select>
+          </label>
+          <label id="mesh-lod-control" hidden
+            >Mesh LOD
+            <select id="mesh-lod">
+              <option value="auto">Automatic mesh LOD</option>
+              <option value="detail">Highest mesh LOD</option>
+              <option value="low">Lowest mesh LOD</option>
+            </select></label
+          >
+          <p id="octahedral-info" class="description"></p>
+          <label
+            >Capture textures
+            <select id="capture-format">
+              <option value="reference">Original: RGBA16F + RGBA8 albedo</option>
+              <option value="rgba8">RGBA8 + RGBA8 albedo</option>
+              <option value="ktx2" selected>RGBA8 + KTX2/UASTC albedo</option>
+              <option value="ktx2-all">KTX2/UASTC albedo + normal/depth</option>
+            </select>
+          </label>
+          <p id="capture-format-info" class="description">
+            Changing texture formats rebuilds the preview and keeps this view.
+          </p>
+          <p id="representation-note" class="description"></p>
+          <label>Preview wind <input id="wind" type="checkbox" /></label>
+          <label for="distance">Orbit radius <output id="metres">60 m</output></label>
+          <input id="distance" type="range" min="12" max="350" value="60" step="1" />
+          <label for="camera-height">Camera height <output id="height-metres">5 m</output></label>
+          <input id="camera-height" type="range" min="1" max="160" value="5" step="1" />
+          <label for="heading">Heading <output id="degrees">0°</output></label>
+          <input id="heading" type="range" min="0" max="360" value="0" step="1" />
+          <label for="sun-heading">Sun direction <output id="sun-degrees">-30°</output></label>
+          <input id="sun-heading" type="range" min="-180" max="180" value="-30" step="1" />
+          <button id="run">Benchmark 1,024 trees</button>
+        </fieldset>
+        <p id="benchmark-description" class="description">
+          Three full orbits per representation at 20, 60 and 300 m from the forest centre. Each lap samples 180 frames
+          with still foliage and the selected shadows.
+        </p>
+        <p id="status" role="status">Loading species and baking their views…</p>
+        <section aria-label="Texture memory">
+          <h2>Texture allocation · MiB</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mode</th>
+                  <th title="Unique tree textures referenced by this representation, including mipmaps">Used</th>
+                  <th title="Textures exclusive to the other representations, still loaded for switching">
+                    Other modes
+                  </th>
+                  <th title="Remaining engine textures, including environment and retained capture/source resources">
+                    Other lab
+                  </th>
+                  <th title="All resident engine textures: Used + Other modes + Other lab">Lab total</th>
+                </tr>
+              </thead>
+              <tbody id="texture-memory-rows"></tbody>
+            </table>
+          </div>
+          <p class="description">
+            All comparison modes stay loaded. Shared tree textures are counted once. Other lab includes environment and
+            retained source textures; it is not an isolated-mode estimate. These are texture allocations only, excluding
+            mesh buffers, renderbuffers and driver overhead. The highlighted row is the selected mode.
+          </p>
+        </section>
+        <section id="results" hidden>
+          <h2>Frame rate and draw time</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>m</th>
+                  <th>Mode</th>
+                  <th>FPS</th>
+                  <th>1% low</th>
+                  <th title="Median CPU time in engine.update, ms">CPU ms</th>
+                  <th title="Median full-frame GPU draw time, ms">GPU ms</th>
+                  <th title="95th percentile GPU draw time, ms">GPU p95</th>
+                </tr>
+              </thead>
+              <tbody id="timings"></tbody>
+            </table>
+          </div>
+          <h2>Draw submissions</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>m</th>
+                  <th>Mode</th>
+                  <th>Visible</th>
+                  <th>Calls</th>
+                  <th>Triangles</th>
+                </tr>
+              </thead>
+              <tbody id="draws"></tbody>
+            </table>
+          </div>
+          <p class="description">
+            1% low uses the mean of the slowest 1% of frames. Draw totals include the ground and shadow passes. Both
+            captured representations share one bake per species. Billboards draw one camera-facing card using eight side
+            captures and one top capture; octahedral impostors blend three views from the selected hemisphere grid with
+            normals, depth correction and cast shadows. Each tree supplies its own size, rotation and colours. Shared
+            bakes approximate the species shape; mesh LODs retain each generated branch and leaf variation.
+          </p>
+          <button id="export" class="secondary">Download JSON</button>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
