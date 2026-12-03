@@ -361,7 +361,11 @@ export class BasicRenderPipeline {
       );
     }
 
-    cameraRenderTarget?._blitRenderTarget();
+    rhi.finishRenderTarget(
+      cameraRenderTarget,
+      RenderBufferStoreAction.StoreAndResolve,
+      RenderBufferStoreAction.StoreAndResolve
+    );
     cameraRenderTarget?.generateMipmaps();
   }
 

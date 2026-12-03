@@ -78,12 +78,10 @@ export class PostProcessUberPass extends PostProcessPass {
     } else {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
-    const isCameraTarget = destTarget === camera.renderTarget;
-    const viewport = isCameraTarget ? camera.viewport : PipelineUtils.defaultViewport;
-    const colorLoadAction =
-      !isCameraTarget || PipelineUtils.isDefaultViewport(viewport)
-        ? RenderBufferLoadAction.DontCare
-        : RenderBufferLoadAction.Load;
+    const viewport = destTarget === camera.renderTarget ? camera.viewport : PipelineUtils.defaultViewport;
+    const colorLoadAction = PipelineUtils.isDefaultViewport(viewport)
+      ? RenderBufferLoadAction.DontCare
+      : RenderBufferLoadAction.Load;
     Blitter._blitTexture(
       camera.engine,
       srcTexture,

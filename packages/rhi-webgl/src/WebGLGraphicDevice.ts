@@ -78,10 +78,6 @@ export interface WebGLGraphicDeviceOptions {
  * WebGL graphic device, using WebGL2.0.
  */
 export class WebGLGraphicDevice implements IHardwareRenderer {
-  private static readonly _zeroClearColor = new Color(0, 0, 0, 0);
-  private static readonly _zeroFloatClearColor = new Float32Array(4);
-  private static readonly _zeroUIntClearColor = new Uint32Array(4);
-
   readonly supportsRendering = true;
   maxUniformBlockSize: number;
 
@@ -104,6 +100,11 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   /** @internal */
   readonly _options: WebGLGraphicDeviceOptions;
+
+  private static readonly _zeroClearColor = new Color(0, 0, 0, 0);
+  private static readonly _zeroFloatClearColor = new Float32Array(4);
+  private static readonly _zeroUIntClearColor = new Uint32Array(4);
+
   private _webGLOptions: WebGLContextAttributes;
   private _gl: WebGL2RenderingContext;
   private _renderStates: GLRenderStates;
@@ -119,7 +120,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
   private _scissorEnable: boolean = false;
-  private _activeDrawFramebuffer: WebGLFramebuffer | null = null;
   private _activeRenderTarget: RenderTarget | null = null;
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
@@ -465,33 +465,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
-  /**
-   * @internal
-   */
-  finishRenderTarget(
-    target: RenderTarget | null,
-    colorStoreAction: RenderBufferStoreAction,
-    depthStoreAction = RenderBufferStoreAction.Store
-  ): void {
-    if (!target) {
-      return;
-    }
-    const canDiscard = this._activeRenderTarget === target && this._activeIsFullViewport;
-    // Discard before MSAA resolve switches framebuffers to avoid flushing unused tiles
-    if (canDiscard) {
-      const discardColor = colorStoreAction === RenderBufferStoreAction.Discard;
-      const discardDepth = depthStoreAction === RenderBufferStoreAction.Discard;
-      if (discardColor || discardDepth) {
-        this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, target, discardColor, discardDepth, discardDepth);
-      }
-    }
-    (target._platformRenderTarget as GLRenderTarget)._resolveRenderTarget(
-      colorStoreAction,
-      depthStoreAction,
-      canDiscard
-    );
-  }
-
   blitInternalRTByBlitFrameBuffer(
     srcRT: RenderTarget | null,
     destRT: RenderTarget,
@@ -689,11 +662,48 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   /**
    * @internal
    */
-  _disableScissorTest(): void {
-    if (this._scissorEnable) {
-      this._gl.disable(this._gl.SCISSOR_TEST);
-      this._scissorEnable = false;
+  finishRenderTarget(
+    target: RenderTarget | null,
+    colorStoreAction: RenderBufferStoreAction,
+    depthStoreAction = RenderBufferStoreAction.Store
+  ): void {
+    if (!target) return;
+
+    const glRT = target._platformRenderTarget as GLRenderTarget;
+    const isActiveFullViewport = this._activeRenderTarget === target && this._activeIsFullViewport;
+    const { Discard, Resolve, StoreAndResolve } = RenderBufferStoreAction;
+
+    // Discard before switching framebuffers to avoid flushing unused tiles
+    if (isActiveFullViewport) {
+      const discardColor = colorStoreAction === Discard;
+      const discardDepth = depthStoreAction === Discard;
+      if (discardColor || discardDepth) {
+        this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, target, discardColor, discardDepth, discardDepth);
+      }
     }
+
+    if (!glRT._MSAAFrameBuffer) return;
+
+    const resolveColor =
+      target.colorTextureCount > 0 && (colorStoreAction === Resolve || colorStoreAction === StoreAndResolve);
+    const resolveDepth =
+      !!target.depthTexture && (depthStoreAction === Resolve || depthStoreAction === StoreAndResolve);
+    if (!resolveColor && !resolveDepth) return;
+
+    if (isActiveFullViewport) {
+      // A full-viewport pass can leave a temporary scissor enabled
+      this._disableScissorTest();
+    }
+    glRT._resolveMSAA(resolveColor, resolveDepth);
+
+    if (isActiveFullViewport) {
+      const discardColor = resolveColor && colorStoreAction === Resolve;
+      const discardDepth = resolveDepth && depthStoreAction === Resolve;
+      if (discardColor || discardDepth) {
+        this._invalidateFrameBufferAttachments(this._gl.READ_FRAMEBUFFER, target, discardColor, discardDepth, false);
+      }
+    }
+    this._bindFramebuffer(this._gl.FRAMEBUFFER, null);
   }
 
   /**
@@ -703,24 +713,26 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._gl.bindFramebuffer(target, framebuffer);
     if (target !== this._gl.READ_FRAMEBUFFER) {
       this._clearActiveRenderTargetState();
-      this._activeDrawFramebuffer = framebuffer;
     }
   }
 
   /**
    * @internal
    */
-  _deleteFramebuffer(framebuffer: WebGLFramebuffer): void {
-    this._gl.deleteFramebuffer(framebuffer);
-    if (this._activeDrawFramebuffer === framebuffer) {
+  _clearActiveRenderTarget(target: RenderTarget): void {
+    if (this._activeRenderTarget === target) {
       this._clearActiveRenderTargetState();
     }
   }
 
-  /**
-   * @internal
-   */
-  _invalidateFrameBufferAttachments(
+  private _disableScissorTest(): void {
+    if (this._scissorEnable) {
+      this._gl.disable(this._gl.SCISSOR_TEST);
+      this._scissorEnable = false;
+    }
+  }
+
+  private _invalidateFrameBufferAttachments(
     glTarget: GLenum,
     renderTarget: RenderTarget,
     invalidateColor: boolean,
@@ -758,7 +770,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   private _clearActiveRenderTargetState(): void {
-    this._activeDrawFramebuffer = null;
     this._activeRenderTarget = null;
     this._activeTargetWidth = 0;
     this._activeTargetHeight = 0;

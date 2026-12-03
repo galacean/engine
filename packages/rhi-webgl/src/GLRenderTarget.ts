@@ -1,6 +1,5 @@
 import {
   IPlatformRenderTarget,
-  RenderBufferStoreAction,
   RenderTarget,
   Texture,
   TextureCube,
@@ -22,12 +21,13 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   _hasStencil: boolean = false;
   /** @internal */
   _hasIntegerColorAttachment: boolean = false;
+  /** @internal */
+  _MSAAFrameBuffer: WebGLFramebuffer | null;
 
   private _rhi: WebGLGraphicDevice;
   private _gl: WebGL2RenderingContext;
   private _target: RenderTarget;
   private _frameBuffer: WebGLFramebuffer | null;
-  private _MSAAFrameBuffer: WebGLFramebuffer | null;
   private _depthRenderBuffer: WebGLRenderbuffer | null;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
@@ -166,7 +166,12 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    * Resolve MSAA FBO to the color/depth textures while keeping MSAA samples and depth/stencil intact.
    */
   blitRenderTarget(): void {
-    this._resolveRenderTarget(RenderBufferStoreAction.StoreAndResolve, RenderBufferStoreAction.StoreAndResolve, false);
+    const resolveColor = this._target.colorTextureCount > 0;
+    const resolveDepth = !!this._target.depthTexture;
+    if (!this._MSAAFrameBuffer || (!resolveColor && !resolveDepth)) return;
+
+    this._resolveMSAA(resolveColor, resolveDepth);
+    this._rhi._bindFramebuffer(this._gl.FRAMEBUFFER, null);
   }
 
   /**
@@ -175,9 +180,10 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   destroy(): void {
     const { _gl: gl, _rhi: rhi } = this;
 
-    this._frameBuffer && rhi._deleteFramebuffer(this._frameBuffer);
+    rhi._clearActiveRenderTarget(this._target);
+    this._frameBuffer && gl.deleteFramebuffer(this._frameBuffer);
     this._depthRenderBuffer && gl.deleteRenderbuffer(this._depthRenderBuffer);
-    this._MSAAFrameBuffer && rhi._deleteFramebuffer(this._MSAAFrameBuffer);
+    this._MSAAFrameBuffer && gl.deleteFramebuffer(this._MSAAFrameBuffer);
     this._MSAADepthRenderBuffer && gl.deleteRenderbuffer(this._MSAADepthRenderBuffer);
 
     for (let i = 0; i < this._MSAAColorRenderBuffers.length; i++) {
@@ -194,31 +200,12 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   /**
    * @internal
    */
-  _resolveRenderTarget(
-    colorStoreAction: RenderBufferStoreAction,
-    depthStoreAction: RenderBufferStoreAction,
-    canDiscard: boolean
-  ): void {
-    if (!this._MSAAFrameBuffer) return;
-
+  _resolveMSAA(resolveColor: boolean, resolveDepth: boolean): void {
     const { _gl: gl, _rhi: rhi, _target: target } = this;
     const { colorTextureCount, width, height } = target;
-    const resolveColor =
-      colorTextureCount > 0 &&
-      (colorStoreAction === RenderBufferStoreAction.Resolve ||
-        colorStoreAction === RenderBufferStoreAction.StoreAndResolve);
-    const resolveDepth =
-      !!target.depthTexture &&
-      (depthStoreAction === RenderBufferStoreAction.Resolve ||
-        depthStoreAction === RenderBufferStoreAction.StoreAndResolve);
-    if (!resolveColor && !resolveDepth) return;
 
     rhi._bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
     rhi._bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
-    // Full-viewport resolves ignore temporary inner scissor; sub-viewport resolves rely on active GL_SCISSOR_TEST
-    if (canDiscard) {
-      rhi._disableScissorTest();
-    }
 
     if (resolveColor) {
       for (let textureIndex = 0; textureIndex < colorTextureCount; textureIndex++) {
@@ -236,16 +223,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     } else {
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     }
-
-    if (canDiscard) {
-      const discardColor = resolveColor && colorStoreAction === RenderBufferStoreAction.Resolve;
-      const discardDepth = resolveDepth && depthStoreAction === RenderBufferStoreAction.Resolve;
-      if (discardColor || discardDepth) {
-        rhi._invalidateFrameBufferAttachments(gl.READ_FRAMEBUFFER, target, discardColor, discardDepth, false);
-      }
-    }
-
-    rhi._bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   private _bindMainFBO(): void {
