@@ -1,0 +1,20 @@
+docs/en/physics/collider/characterController.mdx
+  h_dd004f51a3e5ec 67
+docs/zh/physics/collider/characterController.mdx
+  h_dd004f51a3e5ec 67
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 231,276-278
+tests/src/core/physics/PhysicsGameplay.test.ts
+  h_dd004f51a3e5ec 307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5a57072eefeb703340926f80b5f65e714b522f6f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

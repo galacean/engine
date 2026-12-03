@@ -1,0 +1,32 @@
+packages/core/src/asset/ResourceManager.ts
+  h_433b01aec45ff7 268-274
+packages/world-planning/src/integrations/terrain/rock-formation/Client.ts
+  h_433b01aec45ff7 9-28,75
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  h_433b01aec45ff7 748-757,773
+packages/world-planning/src/world/SeedWorldShaderVariantCoverage.ts
+  h_433b01aec45ff7 161-185
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_433b01aec45ff7 45,58,1989
+world/demos/seed-world/SeedWorldDemo.ts
+  h_433b01aec45ff7 3441-3442
+world/scripts/seed-world-template-bundles.mjs
+  h_433b01aec45ff7 108,123,141-142,146-150,184,187,190-192,231,249,273,308,313,324,330,335,342,348,352,364,370,375,380,386,392,428
+world/tests/seed-world/SeedWorldParallelPreparation.spec.ts
+  h_433b01aec45ff7 2,6-7,13-27,29-33,40,53,62,64,68,70,76
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  h_433b01aec45ff7 1964-1969,2010-2039
+world/tests/seed-world/SeedWorldTemplateBundles.spec.ts
+  h_433b01aec45ff7 5,146,150-151,156-157,218,221-229,245,255-264,374,379,1014-1016,1022,1025-1026,1030-1044
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5409206f7cb69cb1307ab243e92981523e12bbe0",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

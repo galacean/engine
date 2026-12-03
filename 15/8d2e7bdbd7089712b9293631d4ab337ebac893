@@ -1,0 +1,16 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 99,106,201,219
+tests/src/rhi-webgl/RenderTargetAttachmentGuards.test.ts
+  h_a3c79ce84ffdc2 10,80,95-100,122-128,136-140,143,158-159,167-170,172-175,184-194,200-218,224-225,227,231,287,289,334,338-340,342-343,347,354-355,359-360,363-364,366-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "158d2e7bdbd7089712b9293631d4ab337ebac893",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
