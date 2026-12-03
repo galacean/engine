@@ -1,0 +1,26 @@
+tests/src/core/physics/Joint.test.ts
+  s_3754ebc6b108f2::t_4029e343bea7a3 1536-1545,1547-1550
+  s_3754ebc6b108f2::t_84ce55bfc19990 1546
+packages/core/src/physics/PhysicsUtils.ts
+  s_3754ebc6b108f2::t_1a548cce4aea81 139-141,156-160,172
+  s_3754ebc6b108f2::t_4d5f9355d9b387 168,173-176
+  s_3754ebc6b108f2::t_f6093d6c616415 164-167,169-171,177-181,183
+  s_3754ebc6b108f2::t_f2c1bbc0dd6e57 116,137,161-162
+  s_3754ebc6b108f2::t_5c5a0044e9f78a 163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "27238ffe226535e9b511463d62451b1d8fe46f41",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

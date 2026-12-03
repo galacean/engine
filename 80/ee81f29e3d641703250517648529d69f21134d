@@ -1,0 +1,31 @@
+packages/core/src/Transform.ts
+  s_2180d985f4e67c::t_bbb160ee16c967 31-32,40,239-244,290-296,606,634,670-677,711-716,755-759,832,834,837,842-857,906,925,946-948,950,964-969
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_eff1f9aa98e54f 510
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_4889b4da347b39 182,190
+packages/math/src/Matrix.ts
+  s_2180d985f4e67c::t_b0ddd72d067f98 16,82-98
+packages/ui/src/component/UITransform.ts
+  s_2180d985f4e67c::t_19a11fdbf1edd3 385,408
+tests/src/core/Transform.test.ts
+  s_2180d985f4e67c::t_0656162d134b41 190-209
+tests/src/core/physics/Collider.test.ts
+  s_2180d985f4e67c::t_23af5ebfe424fb 254-271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "80ee81f29e3d641703250517648529d69f21134d",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
