@@ -99,7 +99,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       this._MSAAFrameBuffer = this._gl.createFramebuffer();
       this._bindMSAAFBO();
     }
-    rhi._clearActiveRenderTargetState();
   }
 
   /**
@@ -116,7 +115,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
     // Skip binding the single-sample FBO when an unchanged 2D MSAA target only needs its MSAA FBO
     if (!this._MSAAFrameBuffer || mipChanged || faceChanged || target.depthTexture instanceof TextureCube) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
+      this._rhi._bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
 
       const colorTexture = target.getColorTexture(0);
       if (colorTexture) {
@@ -159,7 +158,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     }
 
     if (this._MSAAFrameBuffer) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this._MSAAFrameBuffer);
+      this._rhi._bindFramebuffer(gl.FRAMEBUFFER, this._MSAAFrameBuffer);
     }
   }
 
@@ -218,8 +217,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
         depthStoreAction === RenderBufferStoreAction.StoreAndResolve);
     if (!resolveColor && !resolveDepth) return;
 
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
+    rhi._bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
+    rhi._bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
     // Full-viewport resolves ignore temporary inner scissor; sub-viewport resolves rely on active GL_SCISSOR_TEST
     if (canDiscard) {
       rhi._disableScissorTest();
@@ -250,8 +249,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       }
     }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    rhi._clearActiveRenderTargetState();
+    rhi._bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   private _bindMainFBO(): void {
@@ -260,7 +258,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     const { _depth, colorTextureCount, width, height } = this._target;
     const drawBuffers = new Array(colorTextureCount);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
+    this._rhi._bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
 
     /** color render buffer */
     for (let i = 0; i < colorTextureCount; i++) {
@@ -304,7 +302,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       }
     }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this._rhi._bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
   }
 
@@ -315,7 +313,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
     this._blitDrawBuffers = new Array(colorTextureCount);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._MSAAFrameBuffer);
+    this._rhi._bindFramebuffer(gl.FRAMEBUFFER, this._MSAAFrameBuffer);
 
     // prepare MRT+MSAA color RBOs
     for (let i = 0; i < colorTextureCount; i++) {
@@ -339,7 +337,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     }
 
     this._checkFrameBuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this._rhi._bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
   }
 

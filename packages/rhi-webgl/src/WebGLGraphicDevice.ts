@@ -442,7 +442,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       bufferHeight = renderTarget.height >> mipLevel;
     } else {
       const gl = this._gl;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
+      this._bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
       bufferWidth = this.getMainFrameBufferWidth();
       bufferHeight = this.getMainFrameBufferHeight();
     }
@@ -525,9 +525,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const needBlitDepth = (clearFlags & CameraClearFlags.Depth) === 0;
     const needBlitStencil = (clearFlags & CameraClearFlags.Stencil) === 0;
 
-    this._clearActiveRenderTargetState();
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
+    this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
+    this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
 
     let blitMask = needBlitColor ? gl.COLOR_BUFFER_BIT : 0;
 
@@ -585,8 +584,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     // @ts-ignore
     const frameBuffer = srcRT?._platformRenderTarget._frameBuffer ?? this._mainFrameBuffer;
 
-    this._clearActiveRenderTargetState();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffer);
+    this._bindFramebuffer(gl.FRAMEBUFFER, frameBuffer);
 
     const glTexture = grabTexture._platformTexture as GLTexture;
 
@@ -707,6 +705,16 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     if (this._scissorEnable) {
       this._gl.disable(this._gl.SCISSOR_TEST);
       this._scissorEnable = false;
+    }
+  }
+
+  /**
+   * @internal
+   */
+  _bindFramebuffer(target: GLenum, framebuffer: WebGLFramebuffer | null): void {
+    this._gl.bindFramebuffer(target, framebuffer);
+    if (target !== this._gl.READ_FRAMEBUFFER) {
+      this._clearActiveRenderTargetState();
     }
   }
 
