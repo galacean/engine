@@ -1,0 +1,54 @@
+world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
+  s_6ef8b76e636079::t_8890f0b1593bff 59,318
+packages/world-planning/src/world/SeedWorldShaderVariantCoverage.ts
+  s_6ef8b76e636079::t_8890f0b1593bff 164-165,171,178,180,199,207
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  s_6ef8b76e636079::t_8890f0b1593bff 191-192,1991-1993
+packages/water/src/water/runtime/scene/WaterSceneRuntimeHost.ts
+  s_6ef8b76e636079::t_8890f0b1593bff 483-484,494-495
+  s_6ef8b76e636079::t_abb4f1cafa9d06 438,485-493
+packages/core/src/asset/ResourceManager.ts
+  s_6ef8b76e636079::t_8890f0b1593bff 268
+world/tests/seed-world/SeedWorldTemplateBundles.spec.ts
+  s_6ef8b76e636079::t_98723c15bfeeba 37,1032,1036-1044,1047
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  s_6ef8b76e636079::t_98723c15bfeeba 1988,2017,2032,2047
+  s_6ef8b76e636079::t_283bddde112857 50,108,135,157-160
+world/tests/seed-world-browser/WaterReflectionWarmup.test.ts
+  s_6ef8b76e636079::t_22e044e17e192b 1-113
+  s_6ef8b76e636079::t_00f38314c3d48f 114-136
+packages/world-planning/src/spatial/farming/PlanningFarmDirtTexture.ts
+  s_6ef8b76e636079::t_8890f0b1593bff 10-21,26
+world/demos/seed-world/SeedWorldDemo.ts
+  s_6ef8b76e636079::t_8890f0b1593bff 43,781,3482
+  s_6ef8b76e636079::t_abb4f1cafa9d06 2834-2835,2838,2871
+world/tests/seed-world-browser/ResourceOwnership.test.ts
+  s_6ef8b76e636079::t_1dcb265cf48d73 9,13-45
+world/tests/seed-world/ResourceManagerPrefetch.spec.ts
+  s_6ef8b76e636079::t_98723c15bfeeba 2,53-64
+  s_6ef8b76e636079::t_06b48b45b777bb 65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f5b98bf94ab822d3cb9233dceadffe5fc4144731",
+  "prompts": {},
+  "sessions": {
+    "s_6ef8b76e636079": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b00-94ef-77a3-8cec-42f9cd24569f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1dcb265cf48d73": 4,
+    "t_22e044e17e192b": 4,
+    "t_283bddde112857": 4,
+    "t_8890f0b1593bff": 4,
+    "t_98723c15bfeeba": 4,
+    "t_abb4f1cafa9d06": 4
+  }
+}
