@@ -206,7 +206,7 @@ export class PostProcessUberPass extends PostProcessPass {
       );
     }
 
-    // Progressive in-place upsample (4-tap 3x3 tent by default, bicubic with HQ filtering)
+    // Progressive in-place upsample blends onto existing mip contents, so Load is required
     for (let i = mipCount - 2; i >= 0; i--) {
       Blitter.blitTexture(
         engine,

@@ -465,7 +465,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       renderTarget.colorTextureCount > 0
     ) {
       const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
-      // Metal fast clear avoids ANGLE's texture initialization on invalidate
+      // Prefer zero clear over invalidate on Metal/fallback drivers to avoid ANGLE robust-init stalls; integer formats must skip gl.clear
       if (this._preferClearForLoadDontCare && !glRT._hasIntegerColorAttachment) {
         if (engine) {
           this.clearRenderTarget(engine, CameraClearFlags.Color, WebGLGraphicDevice._zeroClearColor);
@@ -476,7 +476,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   * Apply end-of-pass store actions (MSAA resolve and/or attachment invalidation) for the render target.
+   */
   finishRenderTarget(
     target: RenderTarget | null,
     colorStoreAction: RenderBufferStoreAction,
@@ -678,6 +681,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
     const rendererStr = this._renderer || gl.getParameter(gl.RENDERER) || "";
     const { platform } = SystemInfo;
+    // Intel Mesa drivers have broken invalidateFramebuffer; Apple/Metal prefers zero clear for LoadAction.DontCare
     this._supportsInvalidateFramebuffer = !(rendererStr.includes("Intel") && rendererStr.includes("Mesa"));
     this._preferClearForLoadDontCare =
       !this._supportsInvalidateFramebuffer ||

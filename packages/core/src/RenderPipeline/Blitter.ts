@@ -27,16 +27,17 @@ export class Blitter {
    * Blit source mip level 0 over the full destination viewport using a material.
    *
    * @remarks
-   * Use {@link RenderBufferLoadAction.DontCare} only when the blit overwrites every pixel and color channel of
-   * a single-color offscreen target without blending or `discard`. The backbuffer and targets with multiple
-   * color attachments automatically use {@link RenderBufferLoadAction.Load}.
+   * Use {@link RenderBufferLoadAction.DontCare} only when the fragment shader overwrites every pixel and color
+   * channel of a single-color offscreen target (no blending, full `ColorWriteMask`, no `discard`); unwritten pixels
+   * are undefined. Rendering to the backbuffer or an MRT target automatically falls back to
+   * {@link RenderBufferLoadAction.Load}.
    *
    * @param engine - Engine
    * @param source - Source texture
-   * @param destination - Destination render target, or null for the backbuffer
+   * @param destination - Destination render target, or `null` for the backbuffer
    * @param material - Material used to draw the blit
-   * @param passIndex - Material shader pass index. Defaults to 0.
-   * @param colorLoadAction - Color attachment load action. Defaults to {@link RenderBufferLoadAction.Load}.
+   * @param passIndex - Material shader pass index, defaults to 0
+   * @param colorLoadAction - Color attachment load action, defaults to {@link RenderBufferLoadAction.Load}
    */
   static blitTexture(
     engine: Engine,
@@ -48,23 +49,23 @@ export class Blitter {
   ): void;
 
   /**
-   * Blit texture to destination render target using a triangle.
+   * Blit a source texture to a destination render target using a full-screen triangle.
    *
    * @remarks
-   * Pass {@link RenderBufferLoadAction.DontCare} only for a full-viewport blit to an offscreen target with one color
-   * attachment when the fragment shader overwrites every target pixel. Disable blending, use a full
-   * `ColorWriteMask`, and avoid `discard`. The backbuffer, multiple color attachments, and partial viewports
-   * automatically use {@link RenderBufferLoadAction.Load}.
+   * Pass {@link RenderBufferLoadAction.DontCare} only for a full-viewport `(0, 0, 1, 1)` blit to a single-color
+   * offscreen target when the fragment shader overwrites every pixel and color channel (no blending, full
+   * `ColorWriteMask`, no `discard`); unwritten pixels are undefined. Rendering to the backbuffer, an MRT target, or
+   * a partial viewport automatically falls back to {@link RenderBufferLoadAction.Load}.
    *
    * @param engine - Engine
    * @param source - Source texture
-   * @param destination - Destination render target
-   * @param mipLevel - Mip level to blit
-   * @param viewport - Viewport
-   * @param material - The material to use when blit
-   * @param passIndex - Pass index to use of the provided material
-   * @param sourceScaleOffset - Source scale and offset
-   * @param colorLoadAction - Color attachment load action. Defaults to {@link RenderBufferLoadAction.Load}.
+   * @param destination - Destination render target, or `null` for the backbuffer
+   * @param mipLevel - Source texture mip level to sample, defaults to 0
+   * @param viewport - Normalized destination viewport `(x, y, width, height)` in `[0, 1]`, defaults to full target
+   * @param material - Material used to draw the blit, or `null` for the built-in copy material
+   * @param passIndex - Pass index within the material shader, defaults to 0
+   * @param sourceScaleOffset - Scale `(x, y)` and offset `(z, w)` applied to sampled source UVs
+   * @param colorLoadAction - Color attachment load action, defaults to {@link RenderBufferLoadAction.Load}
    */
   static blitTexture(
     engine: Engine,

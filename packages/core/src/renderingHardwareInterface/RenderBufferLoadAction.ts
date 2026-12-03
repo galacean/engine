@@ -1,7 +1,9 @@
-/** Controls how the renderer handles the existing contents of a color attachment before drawing. */
+/**
+ * Controls how the renderer handles existing color attachment contents before drawing.
+ */
 export enum RenderBufferLoadAction {
-  /** Preserve the existing contents of the color attachment. */
+  /** Preserve existing attachment contents. */
   Load = 0,
-  /** Allow the renderer to discard the existing contents when the draw overwrites every pixel. */
+  /** Do not preserve existing attachment contents; unwritten pixels are undefined. */
   DontCare = 1
 }
