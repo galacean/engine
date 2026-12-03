@@ -2164,26 +2164,6 @@ describe("Rigidbody", function () {
     expect(hitsBoxAtX(box, 24)).toBe(true);
   });
 
-  it("reads poses in the requested actor order after replacing and shrinking a batch", () => {
-    const physics = rootEntity.scene.physics;
-    const actors = [10, 20, 30].map((x) => {
-      const entity = rootEntity.createChild();
-      entity.transform.setPosition(x, 0, 0);
-      return entity.addComponent(Rigidbody)._getNativeActor();
-    });
-    physics._update(physics.fixedTimeStep);
-    const scene = physics._nativePhysicsScene;
-    const full = scene.readBodyPoses(actors, 0);
-    expect(full.values[full.offset]).toBeCloseTo(10);
-    const reordered = [actors[2], actors[0]];
-    const suffix = scene.readBodyPoses(reordered, 1);
-    expect(suffix.values[suffix.offset + 8]).toBeCloseTo(10);
-    const all = scene.readBodyPoses(reordered, 0);
-    expect(all.values[all.offset]).toBeCloseTo(30);
-    const restored = scene.readBodyPoses(actors, 2);
-    expect(restored.values[restored.offset + 16]).toBeCloseTo(30);
-  });
-
   it("skips pose actor refreshes when removing static colliders and updates only changed dynamic slots", () => {
     const physics = rootEntity.scene.physics;
     const bodies = [1, 2, 3].map((x) => {
@@ -2209,16 +2189,20 @@ describe("Rigidbody", function () {
     const movedActor = bodies[2]._getNativeActor() as any;
     bodies[0].destroy();
     physics._update(physics.fixedTimeStep);
-    expect(setActor).toHaveBeenNthCalledWith(1, 0, null);
+    expect(setActor).toHaveBeenNthCalledWith(1, 0, movedActor._pxActor);
     expect(setActor).toHaveBeenNthCalledWith(2, 2, null);
-    expect(setActor).toHaveBeenNthCalledWith(3, 0, movedActor._pxActor);
-    expect(setActor).toHaveBeenCalledTimes(3);
+    expect(setActor).toHaveBeenCalledTimes(2);
 
     engine.resourceManager.gc();
     bodies[2].linearVelocity = new Vector3(2, 0, 0);
     const beforeX = bodies[2].entity.transform.worldPosition.x;
     physics._update(physics.fixedTimeStep);
     expect(bodies[2].entity.transform.worldPosition.x).toBeGreaterThan(beforeX);
+
+    bodies[1].destroy();
+    bodies[2].destroy();
+    engine.resourceManager.gc();
+    expect(nativeScene._pxBodyPoses).toBeNull();
   });
 
   it("does not re-dirty moving bodies during write-back while still syncing subsequent user Transform edits", () => {

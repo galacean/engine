@@ -1,4 +1,4 @@
-import { IInputOptions, IPhysics, IShaderCompiler, IXRDevice } from "@galacean/engine-design";
+import { IInputOptions, IPhysics, IPhysicsMaterial, IShaderCompiler, IXRDevice } from "@galacean/engine-design";
 import { CharRenderInfo } from "./2d/text/CharRenderInfo";
 import { Font } from "./2d/text/Font";
 import { BasicResources } from "./BasicResources";
@@ -74,6 +74,8 @@ export class Engine extends EventDispatcher {
   _processingPendingDestroys = false;
   /** @internal */
   _physicsInitialized: boolean = false;
+  /** @internal */
+  _defaultPhysicsMaterial?: IPhysicsMaterial;
   /** @internal */
   _hardwareRenderer: IHardwareRenderer;
   /** @internal */
@@ -495,6 +497,8 @@ export class Engine extends EventDispatcher {
     this._canvas._destroy();
 
     this._sceneManager._destroyAllScene();
+    this._defaultPhysicsMaterial?.destroy();
+    this._defaultPhysicsMaterial = undefined;
     PhysicsScene._clearPools();
     this._resourceManager._destroy();
 

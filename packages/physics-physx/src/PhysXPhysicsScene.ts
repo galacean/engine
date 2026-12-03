@@ -3,6 +3,7 @@ import {
   CharacterControllerOptions,
   IContactEvent,
   IContactPoint,
+  IDynamicActor,
   IHingeJoint,
   IJoint,
   IPhysicsEvents,
@@ -15,7 +16,6 @@ import {
 } from "@galacean/engine-design";
 import { PhysXCharacterController } from "./PhysXCharacterController";
 import { PhysXActor } from "./PhysXActor";
-import type { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { PhysXPhysics } from "./PhysXPhysics";
 import { PhysXHingeJoint } from "./joint/PhysXHingeJoint";
 import { PhysXJoint } from "./joint/PhysXJoint";
@@ -35,8 +35,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     read(first: number): number;
     delete(): void;
   } | null = null;
-  private _poseActors: (PhysXDynamicActor | null)[] = [];
-  private _lastPoseActors: readonly PhysXDynamicActor[] | null = null;
   private readonly _bodyPoses: PhysicsBodyPoses;
   private readonly _castResult: QueryBuffer<Float64Array>;
   private readonly _overlapResult: QueryBuffer<Uint32Array>;
@@ -118,17 +116,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    * {@inheritDoc IPhysicsScene.removeActor }
    */
   removeActor(actor: PhysXActor): void {
-    const poseIndex = actor._poseIndex;
-    if (poseIndex !== -1) {
-      this._pxBodyPoses!.setActor(poseIndex, null);
-      const poseActors = this._poseActors;
-      poseActors[poseIndex] = null;
-      actor._poseIndex = -1;
-      this._lastPoseActors = null;
-      while (poseActors.length > 0 && poseActors[poseActors.length - 1] === null) {
-        poseActors.pop();
-      }
-    }
     actor._scene = null;
     this._pxScene.removeActor(actor._pxActor, true);
     const ids = actor._shapeIds;
@@ -419,7 +406,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._triggerEventPool.length = 0;
     const events = this._physicsEvents;
     events.contactEvents.length = events.triggerEvents.length = events.contactEventCount = 0;
-    this._releaseBodyPoses();
+    this._pxBodyPoses?.delete();
+    this._pxBodyPoses = null;
     this._pxSceneEvents.releaseMemory();
   }
 
@@ -428,41 +416,25 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    */
   destroy(): void {
     this._pxSceneQueries.delete();
-    this._releaseBodyPoses();
+    this._pxBodyPoses?.delete();
+    this._pxBodyPoses = null;
     // The controller manager releases its controllers through the scene.
     this._pxControllerManager?.release();
     this._pxScene.release();
     this._pxSceneEvents.delete();
   }
 
-  /** {@inheritDoc IPhysicsScene.readBodyPoses} */
-  readBodyPoses(actors: readonly PhysXDynamicActor[], first: number): Readonly<PhysicsBodyPoses> {
-    const native = (this._pxBodyPoses ??= new this._physXPhysics._physX.SceneBodyPoses());
-    if (actors !== this._lastPoseActors) {
-      const poseActors = this._poseActors;
-      const nextLength = actors.length;
-      for (let i = poseActors.length - 1; i >= nextLength; --i) {
-        const prev = poseActors[i];
-        if (prev) {
-          if (prev._poseIndex === i) prev._poseIndex = -1;
-          native.setActor(i, null);
-        }
-      }
-      poseActors.length = nextLength;
-      for (let i = 0; i < nextLength; ++i) {
-        const next = actors[i];
-        const prev = poseActors[i];
-        if (next !== prev) {
-          if (prev && prev._poseIndex === i) prev._poseIndex = -1;
-          native.setActor(i, next._pxActor);
-          poseActors[i] = next;
-          next._poseIndex = i;
-        }
-      }
-      this._lastPoseActors = actors;
-    }
-    this._bodyPoses.offset = native.read(first) >>> 2;
-    return this._bodyPoses;
+  /** @internal */
+  _setBodyPoseActor(index: number, actor: IDynamicActor | null): void {
+    const poses = (this._pxBodyPoses ??= new this._physXPhysics._physX.SceneBodyPoses());
+    poses.setActor(index, (actor as PhysXActor | null)?._pxActor ?? null);
+  }
+
+  /** @internal */
+  _readBodyPoses(first: number): Readonly<PhysicsBodyPoses> {
+    const poses = this._bodyPoses;
+    poses.offset = this._pxBodyPoses!.read(first) >>> 2;
+    return poses;
   }
 
   /** @internal Detaching from an actor ends its overlaps without an exit callback. */
@@ -483,19 +455,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const event = active[i];
       if (event.shape0Id === id || event.shape1Id === id) event._pendingState = PhysicsEventState.Exit;
     }
-  }
-
-  private _releaseBodyPoses(): void {
-    if (!this._pxBodyPoses) return;
-    const poseActors = this._poseActors;
-    for (let i = 0, n = poseActors.length; i < n; i++) {
-      const actor = poseActors[i];
-      if (actor) actor._poseIndex = -1;
-    }
-    poseActors.length = 0;
-    this._lastPoseActors = null;
-    this._pxBodyPoses.delete();
-    this._pxBodyPoses = null;
   }
 
   private _readQuery<T extends Float64Array | Uint32Array>(

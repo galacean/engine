@@ -12,7 +12,7 @@ import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } fro
 export interface IPhysics {
   /**
    * Initialize physics.
-   * @returns The same promise throughout this runtime's lifetime. A retry after failure or destruction starts a new one.
+   * @returns A promise that will resolve when the physics is initialized
    */
   initialize(): Promise<void>;
 
