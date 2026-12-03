@@ -164,8 +164,14 @@ export class PlanningWorkerClient {
       }
     };
     worker.onerror = (event) => {
-      seedWorldBootTrace.event("error", "planning-worker", event.message || "后台规划线程未能完成请求");
-      if (this.worker === worker) this.fail(new Error(event.message || "后台规划线程未能完成请求"));
+      event.preventDefault?.();
+      if (this.worker !== worker) return;
+      const message = event.message || "后台规划线程未能完成请求";
+      seedWorldBootTrace.event("error", "planning-worker", message);
+      if (typeof window !== "undefined") {
+        window.__seedWorldMonitor?.reportRuntimeError("worker_error", new Error(message), "planning-worker");
+      }
+      this.fail(new Error(message));
     };
     return worker;
   }

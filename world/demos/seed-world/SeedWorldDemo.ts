@@ -267,6 +267,7 @@ import {
 } from "./src/planning/spatial/runtime/PlanningWorldSource.ts";
 import { PlanningWorkerClient } from "./src/planning/semantic-study/PlanningWorkerClient.ts";
 import { seedWorldBootTrace } from "./src/SeedWorldBootTrace.ts";
+import { seedWorldMonitor } from "./src/SeedWorldMonitor.ts";
 
 /** Explicit opt-in host interface for acceptance & benchmark harnesses (registered via globalThis.__seedWorldOnDiagnosticHost). */
 export interface SeedWorldDiagnosticHost {
@@ -332,7 +333,10 @@ export async function mountSeedWorldDemo(
   const loading = shell.querySelector<HTMLElement>("#world-loading")!;
   const percent = loading.querySelector("output")!;
   const retry = loading.querySelector<HTMLButtonElement>("button")!;
-  retry.onclick = () => location.reload();
+  retry.onclick = () => {
+    seedWorldMonitor.reportBootRetry("boot_error");
+    location.reload();
+  };
   canvas.dataset.runtime = "SeedWorld.scene";
   canvas.dataset.status = "loading";
   canvas.dataset.shaderPrecompile = String(precompileShaders);
@@ -465,6 +469,12 @@ export async function mountSeedWorldDemo(
   });
   seedWorldBootTrace.attachCanvas(canvas);
   seedWorldBootTrace.mountOverlay(shell);
+  seedWorldMonitor.startBootTracking({
+    snapshotReader: () => seedWorldBootTrace.snapshot(),
+    phaseReader: () => seedWorldBootTrace.getCurrentPhase()
+  });
+  let detachMonitorCanvas: (() => void) | undefined = seedWorldMonitor.attachWebGLCanvas(canvas);
+  let unsubscribeMonitorPersistence: (() => void) | undefined;
   const bootPhases: { phase: string; startMs: number }[] = [];
   const traceBootPhase = (phase: string, progressValue?: number) => {
     seedWorldBootTrace.phase(phase, progressValue);
@@ -581,6 +591,11 @@ export async function mountSeedWorldDemo(
         stopSmoothLoading();
         (globalThis as SeedWorldDiagnosticGlobal).__seedWorldOnDiagnosticHost?.(undefined);
         seedWorldBootTrace.dispose(true);
+        seedWorldMonitor.stopFpsSampling();
+        detachMonitorCanvas?.();
+        detachMonitorCanvas = undefined;
+        unsubscribeMonitorPersistence?.();
+        unsubscribeMonitorPersistence = undefined;
         editorLifetime.abort();
         unmountProjectSave?.();
         unmountProjectSave = undefined;
@@ -690,8 +705,29 @@ export async function mountSeedWorldDemo(
     }
   };
   const editorRestore: { pending?: { resumeWrites: () => void; migratingLegacy: boolean } } = {};
+  let closeStage: "stop" | "save" | "release" = "stop";
+  let closeSaveErrorReported = false;
+  let lastReportedFailedCommitSeq: number | undefined;
+  const reportCloseSaveFailure = (error: unknown) => {
+    const status = runtimeProject?.persistenceStatus;
+    const alreadyCounted =
+      status !== undefined &&
+      status.state === "failed" &&
+      lastReportedFailedCommitSeq !== undefined &&
+      status.commitSeq === lastReportedFailedCommitSeq;
+    seedWorldMonitor.reportStorageEvent({
+      action: "close_save_failed",
+      commitSeq: status?.commitSeq,
+      savedSeq: status?.savedSeq,
+      isPersistent: runtimeProject?.isPersistent,
+      readOnly: runtimeProject ? !runtimeProject.canSave : undefined,
+      error,
+      countInSession: !alreadyCounted
+    });
+  };
   const dispose = createSeedWorldProjectClose(
     async () => {
+      closeStage = "stop";
       tools?.dispose();
       await runtimeDebug?.stopEmbeddedPanels();
       await nativeWaterPanel?.stop();
@@ -705,9 +741,20 @@ export async function mountSeedWorldDemo(
       await playerState?.dispose();
     },
     async () => {
-      if (!editorRestore.pending) await runtimeProject?.save();
+      closeStage = "save";
+      closeSaveErrorReported = false;
+      if (!editorRestore.pending) {
+        try {
+          await runtimeProject?.save();
+        } catch (error) {
+          closeSaveErrorReported = true;
+          reportCloseSaveFailure(error);
+          throw error;
+        }
+      }
     },
     async () => {
+      closeStage = "release";
       await disposeRuntime();
       releaseSeedWorldCommonBinaryBundle();
       releaseSeedWorldProjectTextBundle();
@@ -716,6 +763,13 @@ export async function mountSeedWorldDemo(
   );
   const closeFailure = (error: unknown) => {
     console.error("Seed World close failed", error);
+    if (closeStage === "save") {
+      if (!closeSaveErrorReported) {
+        reportCloseSaveFailure(error);
+      }
+    } else {
+      seedWorldMonitor.reportRuntimeError("window_error", error, `close-${closeStage}`);
+    }
     canvas.dataset.closeError = JSON.stringify(error, (_key, value) =>
       value instanceof Error
         ? {
@@ -744,6 +798,7 @@ export async function mountSeedWorldDemo(
     retry.textContent = "重试关闭";
     retry.style.pointerEvents = "auto";
     retry.onclick = () => {
+      seedWorldMonitor.reportBootRetry("close_error");
       void dispose()
         .then(() => location.reload())
         .catch(closeFailure);
@@ -1000,6 +1055,66 @@ export async function mountSeedWorldDemo(
       throw new Error("Seed page disposed during project restoration");
     }
     const sharedStorage = await seedWorldStorageHost();
+    seedWorldMonitor.setContext({
+      restoredFromStorage: runtimeProject.restoredFromStorage,
+      readOnly: !runtimeProject.canSave,
+      storageSource: !runtimeProject.isPersistent ? "memory" : sharedStorage?.source === "sdk" ? "shared" : "local"
+    });
+    if (sharedStorage && !runtimeProject.isPersistent && !options.storageSelection?.restoreFailed) {
+      seedWorldMonitor.reportStorageEvent({
+        action: "restore_failed",
+        isPersistent: false,
+        readOnly: !runtimeProject.canSave,
+        error: "project_fallback_in_memory"
+      });
+    }
+    {
+      const trackedProject = runtimeProject;
+      let prevSaveState = trackedProject.persistenceStatus.state;
+      let prevSavedSeq = trackedProject.persistenceStatus.savedSeq;
+      let savingStartedAt: number | undefined = prevSaveState === "saving" ? performance.now() : undefined;
+      let wasRetryingFailedSave = false;
+      unsubscribeMonitorPersistence = trackedProject.subscribePersistence((status) => {
+        if (status.savedSeq > prevSavedSeq) {
+          if (wasRetryingFailedSave) {
+            seedWorldMonitor.reportStorageEvent({
+              action: "save_retry_succeeded",
+              commitSeq: status.commitSeq,
+              savedSeq: status.savedSeq,
+              isPersistent: trackedProject.isPersistent,
+              readOnly: !trackedProject.canSave,
+              durationMs: savingStartedAt !== undefined ? performance.now() - savingStartedAt : undefined
+            });
+            wasRetryingFailedSave = false;
+          } else {
+            seedWorldMonitor.recordSaveSuccess();
+          }
+          prevSavedSeq = status.savedSeq;
+          savingStartedAt = status.state === "saving" ? performance.now() : undefined;
+        }
+        if (status.state === "saving") {
+          if (prevSaveState !== "saving") {
+            savingStartedAt = performance.now();
+          }
+          if (prevSaveState === "failed") wasRetryingFailedSave = true;
+        } else if (status.state === "failed" && prevSaveState !== "failed") {
+          lastReportedFailedCommitSeq = status.commitSeq;
+          seedWorldMonitor.reportStorageEvent({
+            action: "save_failed",
+            commitSeq: status.commitSeq,
+            savedSeq: status.savedSeq,
+            isPersistent: trackedProject.isPersistent,
+            readOnly: !trackedProject.canSave,
+            durationMs: savingStartedAt !== undefined ? performance.now() - savingStartedAt : undefined,
+            error: status.error
+          });
+          savingStartedAt = undefined;
+        } else if (status.state === "saved") {
+          savingStartedAt = undefined;
+        }
+        prevSaveState = status.state;
+      });
+    }
     showAssistant = showAssistant && runtimeProject.canSave;
     const planningStorage = new PlanningProjectStorage(runtimeProject, seedWorldProjectFormats);
     sourceTask = timed("createPlanningWorldSource (parallel)", () =>
@@ -2989,6 +3104,7 @@ export async function mountSeedWorldDemo(
           !canPublishRockFormationEdit(publication!.current, args[2].previousDocument, args[0], args[1].plan));
       if (pausedForPreparation && preparationPauseCount++ === 0) {
         resumeAfterPreparation = !engine!.isPaused;
+        seedWorldMonitor.stopFpsSampling();
         engine!.pause();
       }
       let resumed = false;
@@ -2996,8 +3112,10 @@ export async function mountSeedWorldDemo(
         if (resumed) return;
         resumed = true;
         resume?.();
-        if (pausedForPreparation && --preparationPauseCount === 0 && resumeAfterPreparation && !disposed)
+        if (pausedForPreparation && --preparationPauseCount === 0 && resumeAfterPreparation && !disposed) {
           engine!.resume();
+          if (ready) seedWorldMonitor.startFpsSampling();
+        }
       };
       try {
         args[2].signal?.throwIfAborted();
@@ -3587,6 +3705,12 @@ export async function mountSeedWorldDemo(
       const { migratingLegacy } = editorRestore.pending;
       const readOnly = !runtimeProject.canSave;
       console.warn("恢复编辑器存档失败，将初始化入口模板", error);
+      seedWorldMonitor.reportStorageEvent({
+        action: "editor_restore_failed",
+        readOnly,
+        isPersistent: runtimeProject.isPersistent,
+        error
+      });
       await dispose();
       window.removeEventListener("pagehide", onPageHide);
       shell.remove();
@@ -3746,6 +3870,8 @@ export async function mountSeedWorldDemo(
     canvas.dataset.status = "ready";
     document.body.dataset.worldReady = "true";
     seedWorldBootTrace.finish();
+    seedWorldMonitor.reportBootFinish();
+    seedWorldMonitor.startFpsSampling();
     // Release startup offscreen-load deferrals now that first-screen reveal and boot trace have completed.
     animals?.setStartupDeferOffscreenCamera(undefined);
     farmingHost?.runtime?.setDeferOffscreenProps(false);
@@ -4354,10 +4480,12 @@ export async function mountSeedWorldDemo(
       if (disposed) return;
       canvas.dataset.photoPreparation = "error";
       canvas.dataset.photoPreparationError = String(error);
+      seedWorldMonitor.reportPhotoEvent({ action: "preparation_failed", error });
       console.warn("[seed-world-planner] photo preparation failed", error);
     });
   } catch (error) {
     seedWorldBootTrace.fail(error);
+    seedWorldMonitor.reportBootError(error);
     if (bootTraceParam) {
       void seedWorldBootTrace.reportToDiag("error");
     }

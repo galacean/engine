@@ -2,6 +2,7 @@ import { SeedWorldPhotoWorkspace, type PhotoDocument, type PhotoWorkspaceHost } 
 import { SEED_WORLD_PHOTO_CONFIG } from "@galacean/engine-world-planning/world/SeedWorldPhotoConfig";
 import type { SeedWorldViewSnapshots } from "@galacean/engine-world-planning/world/SeedWorldViewSnapshot";
 import { SeedWorldAnnotationHistory } from "./SeedWorldAnnotationHistory.ts";
+import { seedWorldMonitor } from "./SeedWorldMonitor.ts";
 
 function raceWithAbort(task: Promise<void>, signal: AbortSignal): Promise<void> {
   if (signal.aborted) {
@@ -72,6 +73,11 @@ export class SeedWorldLassoPanel {
       updateAttachment: (id, annotations) => {
         const attachment = this.views.setAttachment(id, annotations);
         document.dispatchEvent(new CustomEvent("seed-world-screenshot-attached", { detail: attachment }));
+        seedWorldMonitor.reportPhotoEvent({
+          action: "attachment_updated",
+          photoCount: this.workspace.size,
+          annotationCount: annotations.length
+        });
       },
       apply: () => {
         this.close();
@@ -79,7 +85,13 @@ export class SeedWorldLassoPanel {
       minimize: () => {
         void this.dismissSubmitted();
       },
-      cancel: () => this.close(),
+      cancel: () => {
+        seedWorldMonitor.reportPhotoEvent({
+          action: "cancelled",
+          photoCount: this.workspace.size
+        });
+        this.close();
+      },
       retain: id => views.pin(id),
       freeze: setFrozen
     }, views.budget);
@@ -114,12 +126,17 @@ export class SeedWorldLassoPanel {
     if (!existing) {
       this.workspace.flushClearingCards();
       if (this.workspace.size >= this.views.maxPhotos) {
+        seedWorldMonitor.reportPhotoEvent({
+          action: "capture_limit_reached",
+          photoCount: this.workspace.size
+        });
         this.workspace.notify(`最多保留 ${this.views.maxPhotos} 张照片，拖走或点开左上角 × 删除后再拍。`);
         return;
       }
       // Play shutter click synchronously inside the click gesture via the Engine's AudioSource component.
       this.workspace.playShutter();
     }
+    const openStartedAt = performance.now();
     const controller = (this.captureAbort = new AbortController()),
       signal = controller.signal;
     this.workspace.beginCapture();
@@ -145,8 +162,23 @@ export class SeedWorldLassoPanel {
         };
         await this.workspace.open(photo, signal);
       }
+      if (!signal.aborted) {
+        seedWorldMonitor.reportPhotoEvent({
+          action: "capture_open",
+          isEditExisting: Boolean(existing),
+          photoCount: this.workspace.size,
+          durationMs: performance.now() - openStartedAt
+        });
+      }
     } catch (error) {
       if (!signal.aborted) {
+        seedWorldMonitor.reportPhotoEvent({
+          action: "capture_failed",
+          isEditExisting: Boolean(existing),
+          photoCount: this.workspace.size,
+          durationMs: performance.now() - openStartedAt,
+          error
+        });
         this.close();
         this.workspace.notify(`截屏失败：${error instanceof Error ? error.message : String(error)}`);
       }

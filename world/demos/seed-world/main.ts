@@ -9,6 +9,7 @@ import {
   planningPageUrl
 } from "./src/planning/spatial/PlanningPageUrl.ts";
 import { seedWorldBootTrace } from "./src/SeedWorldBootTrace.ts";
+import { seedWorldMonitor } from "./src/SeedWorldMonitor.ts";
 
 /** The planning preview and native Seed page have independent renderer lifetimes. */
 async function enterSeedWorld(handoff?: PlanningWorldHandoff, selection?: SeedWorldSaveSelection): Promise<void> {
@@ -16,7 +17,13 @@ async function enterSeedWorld(handoff?: PlanningWorldHandoff, selection?: SeedWo
   document.body.classList.remove("island-plan-page", "base-map-page");
   document.body.dataset.mode = "world";
   const pageUrl = planningPageUrl().url;
-  document.body.dataset.pageMode = pageUrl.searchParams.get("debug") === "1" ? "debug" : "runtime";
+  const pageMode = pageUrl.searchParams.get("debug") === "1" ? "debug" : "runtime";
+  document.body.dataset.pageMode = pageMode;
+  const resolvedSeed = pageUrl.searchParams.get("seed");
+  seedWorldMonitor.setContext({
+    pageMode,
+    ...(resolvedSeed ? { seed: resolvedSeed } : {})
+  });
   if (!document.title?.trim()) document.title = "Seed World";
   const bootTraceParam = pageUrl.searchParams.get("bootTrace") === "1";
   const trace = pageUrl.searchParams.get("agentTrace") === "1" || bootTraceParam;
@@ -26,6 +33,11 @@ async function enterSeedWorld(handoff?: PlanningWorldHandoff, selection?: SeedWo
     autoOpenOverlay: bootTraceParam
   });
   seedWorldBootTrace.phase("entry.enterSeedWorld", 0);
+  seedWorldMonitor.startBootTracking({
+    snapshotReader: () => seedWorldBootTrace.snapshot(),
+    phaseReader: () => seedWorldBootTrace.getCurrentPhase(),
+    reset: Boolean(handoff)
+  });
   const styles = document.createElement("link");
   styles.rel = "stylesheet";
   styles.href = new URL("./styles.css", import.meta.url).href;
@@ -57,22 +69,55 @@ async function enterSeedWorld(handoff?: PlanningWorldHandoff, selection?: SeedWo
 
 async function start(): Promise<void> {
   const page = planningPageUrl();
-  const storage = await seedWorldStorageHost();
   const appTemplate = resolveAppTemplate();
+  const willEnter3D = page.url.searchParams.get("debug") !== "1" || page.url.searchParams.get("view") === "3d";
+  seedWorldMonitor.setContext({
+    templateId: appTemplate,
+    pageMode: page.url.searchParams.get("debug") === "1" ? "debug" : "runtime"
+  });
+  if (willEnter3D) {
+    seedWorldMonitor.startBootTracking({
+      snapshotReader: () => seedWorldBootTrace.snapshot(),
+      phaseReader: () => seedWorldBootTrace.getCurrentPhase()
+    });
+  } else {
+    seedWorldMonitor.setBootReaders({
+      snapshotReader: () => seedWorldBootTrace.snapshot(),
+      phaseReader: () => seedWorldBootTrace.getCurrentPhase()
+    });
+    seedWorldMonitor.installLifecycleHandlers();
+  }
+  const storage = await seedWorldStorageHost();
+  let restoreFailedReported = false;
   const selection: SeedWorldSaveSelection | undefined = storage && await selectSeedWorldSave(storage, appTemplate)
     .catch((error) => {
       console.warn("读取世界存档失败，将初始化入口模板", error);
+      restoreFailedReported = true;
+      seedWorldMonitor.reportStorageEvent({ action: "restore_failed", readOnly: storage.readOnly, error });
       return { olderApp: false, restoreFailed: true };
     });
+  if (selection?.restoreFailed && !restoreFailedReported) {
+    seedWorldMonitor.reportStorageEvent({
+      action: "restore_failed",
+      readOnly: storage?.readOnly,
+      error: "select_seed_world_save_restore_failed"
+    });
+  }
   const saved = selection?.raw === undefined ? undefined : selection;
   const readOnly = storage?.readOnly || saved?.olderApp;
   const seed = (saved?.identity ?? selection?.legacyPreview?.identity)?.seed ?? planningStartupSeed(page.url.searchParams);
+  seedWorldMonitor.setContext({
+    seed: String(seed),
+    readOnly: Boolean(readOnly),
+    role: storage ? (storage.readOnly ? "GUEST" : "MANAGER") : "local"
+  });
   let updateUrl = page.url.searchParams.get("seed") !== String(seed);
   if (readOnly && !selection?.restoreFailed && (!saved || (saved.olderApp && !saved.identity))) {
     const message = document.createElement("p");
     message.style.color = "white";
     message.textContent = saved?.olderApp ? "世界已更新，请从最新版本打开。" : "作者尚未保存这个世界。";
     document.body.append(message);
+    seedWorldMonitor.reportBootBlocked(saved?.olderApp ? "older_app" : "readonly_empty", message.textContent);
     return;
   }
   if (readOnly) {
@@ -131,6 +176,7 @@ async function start(): Promise<void> {
 
 function showStartupError(error: unknown): void {
   console.error("Seed World startup", error);
+  seedWorldMonitor.reportBootError(error, undefined, "STARTUP_ERROR");
   if (document.getElementById("world-loading")) return;
   const message = document.createElement("p");
   message.style.color = "white";

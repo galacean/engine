@@ -22,7 +22,7 @@ import type { PublishedWorldAssets } from "./PublishedWorldAssets";
 export interface WorldDb {
   query(input: Statement, signal?: AbortSignal): Promise<{ success: boolean; data?: Record<string, unknown>[]; message?: string }>;
   execute(input: Statement): Promise<{ success: boolean; data?: { rowsAffected?: number }; message?: string }>;
-  role(): Promise<{ success?: boolean; role?: string; data?: { role?: string } }>;
+  role(): Promise<{ success?: boolean; role?: string; data?: { role?: string }; message?: string }>;
   /** Shared database time, in Unix milliseconds. Standalone previews use session time. */
   persistentTime?(): Promise<number>;
 }

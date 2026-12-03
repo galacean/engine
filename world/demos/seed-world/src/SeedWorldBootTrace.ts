@@ -403,6 +403,10 @@ class SeedWorldBootTraceController {
     this.shaderAuditProvider = provider;
   }
 
+  getCurrentPhase(): string {
+    return this.currentPhase;
+  }
+
   async reportToDiag(
     stage: "ready" | "post-ready" | "error" | "manual",
     endpointUrl = "/__mobile-diag"

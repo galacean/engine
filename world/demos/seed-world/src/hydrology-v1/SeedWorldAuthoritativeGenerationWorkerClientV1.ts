@@ -93,10 +93,13 @@ export class SeedWorldAuthoritativeGenerationWorkerClientV1 {
       this._handleMessage(worker, event.data)
     );
     worker.addEventListener("error", (event) => {
-      this._handleWorkerFailure(
-        worker,
-        new Error(event.message || "Seed World authoritative generation Worker failed.")
-      );
+      event.preventDefault?.();
+      if (worker !== this._worker) return;
+      const error = new Error(event.message || "Seed World authoritative generation Worker failed.");
+      if (typeof window !== "undefined") {
+        window.__seedWorldMonitor?.reportRuntimeError("worker_error", error, "authoritative-generation-worker");
+      }
+      this._handleWorkerFailure(worker, error);
     });
     worker.addEventListener("messageerror", () => {
       this._handleWorkerFailure(worker, new Error("Seed World authoritative generation result could not be cloned."));

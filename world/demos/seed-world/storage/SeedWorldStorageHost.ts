@@ -6,14 +6,13 @@ import { createLocalWorldDb } from "./local-world-db.mjs";
 interface HostGlobals {
   lingguang: { db: WorldDb; _getArtifactVersion?(): string };
   artifactVersion?: string;
-  currentRole?: string;
-  currentRoleReady?: Promise<unknown>;
 }
 
 interface StorageHost {
   db: WorldDb;
   readOnly: boolean;
   appVersion: string;
+  source: "sdk" | "local";
   legacyLocalDbName?: string | null;
 }
 
@@ -64,15 +63,20 @@ export async function resolveStorageHost(
   const appVersion = String(scope.lingguang._getArtifactVersion?.() || scope.artifactVersion || "1");
   let role: string | undefined;
   try {
-    if (binding.source !== "local" && scope.currentRoleReady) {
-      await scope.currentRoleReady;
-      role = scope.currentRole;
-    } else {
-      const result = await db.role();
-      if (result.success !== false) role = result.role ?? result.data?.role;
+    // The SDK's currentRoleReady resolves to USER even when its role lookup fails.
+    // Use the role reply directly so this session can distinguish a guest from a failed lookup.
+    const result = await db.role();
+    if (result.success === false) throw new Error(result.message || "灵光角色读取请求失败");
+    const resolvedRole = result.role ?? result.data?.role;
+    if (typeof resolvedRole !== "string" || !resolvedRole.trim()) {
+      throw new Error("灵光角色读取结果缺少角色");
     }
+    role = resolvedRole;
   } catch (error) {
     console.warn("灵光角色读取失败，以访客身份打开世界", error);
+    if (typeof window !== "undefined") {
+      window.__seedWorldMonitor?.reportStorageEvent({ action: "role_read_failed", readOnly: true, error });
+    }
   }
   const scheduled = scheduleWorldDb(db, binding.source === "sdk");
   if (binding.source === "sdk") {
@@ -92,6 +96,7 @@ export async function resolveStorageHost(
   return {
     db: scheduled,
     appVersion,
+    source: binding.source === "sdk" ? "sdk" : "local",
     readOnly: role !== "MANAGER",
     legacyLocalDbName: binding.legacyLocalDbName
   };
