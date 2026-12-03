@@ -1,0 +1,35 @@
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  s_c8cebd5c74180d::t_373c5b7c7c1262 8-14
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_398191b032ecc3 26-30
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_4fce4a348a951d 532-533,535,539,541
+  s_c8cebd5c74180d::t_ee26269156048b 310,312,527,534,538
+  s_c8cebd5c74180d::t_d68c8ee412e8f9 311
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_373c5b7c7c1262 24-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c173b9452213d79750ee608d9bde3c8747a8a949",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_373c5b7c7c1262": 79,
+    "t_398191b032ecc3": 77,
+    "t_4fce4a348a951d": 79,
+    "t_a010e91c5bd778": 79,
+    "t_d68c8ee412e8f9": 79,
+    "t_ee26269156048b": 79
+  }
+}
