@@ -66,7 +66,7 @@ export class PhysXPhysics implements IPhysics {
    * Releases the runtime after its scenes and objects have been destroyed. Call initialize() to start it again.
    */
   destroy(): void {
-    this._runtime!.delete();
+    this._runtime?.delete();
     this._runtime = null;
     this._pxCooking = null;
     this._pxPhysics = null;

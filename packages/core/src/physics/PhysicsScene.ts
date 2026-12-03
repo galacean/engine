@@ -219,6 +219,7 @@ export class PhysicsScene {
 
   /**
    * The gravity of physics scene.
+   * @remarks Edits retain their components, but only vectors with finite Float32 components are applied.
    */
   get gravity(): Vector3 {
     return this._gravity;
@@ -250,7 +251,8 @@ export class PhysicsScene {
     this._scene = scene;
 
     if (scene.engine._physicsInitialized) {
-      this._gravity._onValueChanged = () => this._nativePhysicsScene.setGravity(this._gravity);
+      this._gravity._onValueChanged = () =>
+        PhysicsUtils.isFiniteVectorF32(this._gravity) && this._nativePhysicsScene.setGravity(this._gravity);
       this._nativePhysicsScene = Engine._nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }

@@ -63,3 +63,23 @@ it.each([
     worker.terminate();
   }
 });
+
+it("allows destroying uninitialized or already destroyed PhysX runtimes and restarting afterward", async () => {
+  const physics = createPhysics();
+  expect(() => physics.destroy()).not.toThrow();
+
+  await physics.initialize();
+  expect(() => {
+    physics.destroy();
+    physics.destroy();
+  }).not.toThrow();
+
+  await physics.initialize();
+  const scene = physics.createPhysicsScene();
+  try {
+    scene.update(1 / 60);
+  } finally {
+    scene.destroy();
+    physics.destroy();
+  }
+});

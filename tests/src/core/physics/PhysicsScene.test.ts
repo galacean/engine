@@ -155,6 +155,39 @@ describe("Physics Test", () => {
       }).not.toThrow();
     });
 
+    it("ignores non-finite or Float32-overflowing gravity without corrupting active bodies and applies subsequent valid edits", () => {
+      const scene = enginePhysX.sceneManager.activeScene;
+      const root = scene.createRootEntity("invalid-gravity");
+      root.transform.setPosition(0, 10, 0);
+      root.addComponent(BoxCollider);
+      const body = root.addComponent(Rigidbody);
+      try {
+        physicsScene.gravity = new Vector3(0, -10, 0);
+        physicsScene.gravity = new Vector3(0, NaN, 0);
+        expect(Number.isNaN(physicsScene.gravity.y)).toBe(true);
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(Number.isFinite(root.transform.position.y)).toBe(true);
+        expect(root.transform.position.y).toBeLessThan(10);
+        expect(body.linearVelocity.y).toBeLessThan(0);
+
+        physicsScene.gravity.y = 1e39;
+        expect(physicsScene.gravity.y).toBe(1e39);
+        const beforeOverflow = root.transform.position.y;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(Number.isFinite(root.transform.position.y)).toBe(true);
+        expect(root.transform.position.y).toBeLessThan(beforeOverflow);
+        expect(Number.isFinite(body.linearVelocity.y)).toBe(true);
+
+        physicsScene.gravity.y = 200;
+        const beforeRecovery = body.linearVelocity.y;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(body.linearVelocity.y).toBeGreaterThan(beforeRecovery);
+      } finally {
+        physicsScene.gravity = new Vector3(0, -9.81, 0);
+        root.destroy();
+      }
+    });
+
     it.each([true, false])(
       "delivers Stay on the next step after enabling a script in an existing overlap (edge listeners: %s)",
       (registerEdges) => {
