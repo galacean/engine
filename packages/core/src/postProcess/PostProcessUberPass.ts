@@ -79,7 +79,7 @@ export class PostProcessUberPass extends PostProcessPass {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
     const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
-    Blitter.blitTexture(
+    Blitter._blitTexture(
       camera.engine,
       srcTexture,
       destTarget,
@@ -192,28 +192,44 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     // Prefilter
-    Blitter.blitTexture(engine, srcTexture, mipRT[0], bloomMaterial, 0, RenderBufferLoadAction.DontCare);
+    Blitter._blitTexture(
+      engine,
+      srcTexture,
+      mipRT[0],
+      0,
+      undefined,
+      bloomMaterial,
+      0,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Progressive single-pass 5x5 9-tap downsample pyramid (Castaño 2013)
     for (let i = 1; i < mipCount; i++) {
-      Blitter.blitTexture(
+      Blitter._blitTexture(
         engine,
         <Texture2D>mipRT[i - 1].getColorTexture(0),
         mipRT[i],
+        0,
+        undefined,
         bloomMaterial,
         1,
+        undefined,
         RenderBufferLoadAction.DontCare
       );
     }
 
     // Progressive in-place upsample blends onto existing mip contents, so Load is required
     for (let i = mipCount - 2; i >= 0; i--) {
-      Blitter.blitTexture(
+      Blitter._blitTexture(
         engine,
         <Texture2D>mipRT[i + 1].getColorTexture(0),
         mipRT[i],
+        0,
+        undefined,
         bloomMaterial,
         2,
+        undefined,
         RenderBufferLoadAction.Load
       );
     }

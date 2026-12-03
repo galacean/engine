@@ -244,7 +244,7 @@ export class BasicRenderPipeline {
     if (keepColorFlag) {
       if (this._shouldCopyBackgroundColor) {
         rhi.copyRenderTargetToSubTexture(cameraRenderTarget, this._copyBackgroundTexture!, camera.viewport);
-        Blitter.blitTexture(
+        Blitter._blitTexture(
           engine,
           this._copyBackgroundTexture!,
           internalColorTarget,
@@ -356,7 +356,7 @@ export class BasicRenderPipeline {
 
     // If output target is not camera's render target(only enable HDR or opaqueTexture), we should blit it to camera's render target
     if (outputTarget !== cameraRenderTarget) {
-      Blitter.blitTexture(
+      Blitter._blitTexture(
         engine,
         <Texture2D>outputTarget!.getColorTexture(0),
         cameraRenderTarget,

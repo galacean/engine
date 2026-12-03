@@ -112,21 +112,13 @@ class CustomPass extends PostProcessPass {
   }
 
   onRender(_, srcTexture: Texture2D, dst: RenderTarget): void {
-    Blitter.blitTexture(this.engine, srcTexture, dst, this._blitMaterial);
+    Blitter.blitTexture(this.engine, srcTexture, dst, undefined, undefined, this._blitMaterial, 0);
   }
 }
 
 const customPass = new CustomPass(engine);
 engine.addPostProcessPass(customPass);
 ```
-
-For an opaque full-screen overwrite of an offscreen target with one color attachment, use `RenderBufferLoadAction.DontCare` to reduce color attachment load bandwidth on mobile TBDR GPUs.
-
-```ts
-Blitter.blitTexture(this.engine, srcTexture, dst, this._blitMaterial, 0, RenderBufferLoadAction.DontCare);
-```
-
-Keep the default `Load` to preserve destination pixels when blending, using a partial color write mask, or calling `discard`.
 
 The execution order of Pass is executed after Uber Pass by default, that is [`PostProcessPassEvent.AfterUber`](/apis/core/#PostProcessPassEvent-AfterUber), we can also manually modify the execution order of the pipeline:
 
@@ -176,7 +168,7 @@ class CustomPass extends PostProcessPass {
       this._blitMaterial.shaderData.setFloat("u_intensity", customEffectBlend.intensity.value);
     }
 
-    Blitter.blitTexture(this.engine, srcTexture, dst, this._blitMaterial);
+    Blitter.blitTexture(this.engine, srcTexture, dst, undefined, undefined, this._blitMaterial, 0);
   }
 }
 ```

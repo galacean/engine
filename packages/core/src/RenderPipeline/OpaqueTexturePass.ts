@@ -39,7 +39,7 @@ export class OpaqueTexturePass extends PipelinePass<Texture2D> {
     );
 
     this._renderTarget = opaqueRenderTarget;
-    Blitter.blitTexture(
+    Blitter._blitTexture(
       this.engine,
       cameraColorTexture,
       opaqueRenderTarget,

@@ -572,20 +572,9 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("loads pixels skipped by the shader when using the default public Blit action", () => {
+  it("keeps the eight-argument public Blit API and loads pixels skipped by its shader", () => {
     expectTypeOf(Blitter.blitTexture).parameters.toEqualTypeOf<
-      | [Engine, Texture2D, RenderTarget | null, Material, number?, RenderBufferLoadAction?]
-      | [
-          Engine,
-          Texture2D,
-          RenderTarget | null,
-          number?,
-          Vector4?,
-          (Material | null)?,
-          number?,
-          Vector4?,
-          RenderBufferLoadAction?
-        ]
+      [Engine, Texture2D, RenderTarget | null, number?, Vector4?, (Material | null)?, number?, Vector4?]
     >();
     const color = createColorTexture(engine);
     fillRed(color);
@@ -624,47 +613,7 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("selects the shader pass and load action for the Material and complete Blit overloads", () => {
-    const source = createColorTexture(engine);
-    const colors = Array.from({ length: 4 }, () => createColorTexture(engine));
-    const [fourArgs, fiveArgs, sixArgs, complete] = colors.map(
-      (color) => new RenderTarget(engine, 16, 16, color, null)
-    );
-    const passes = ["1.0, 0.0, 0.0", "0.0, 1.0, 0.0"].map(
-      (rgb, index) => `Pass "${index}" {
-        DepthState = { Enabled = false; WriteEnabled = false; }
-        VertexShader = vert;
-        FragmentShader = frag;
-        struct Attributes { vec4 POSITION_UV; };
-        void vert(Attributes attr) { gl_Position = vec4(attr.POSITION_UV.xy, 0.0, 1.0); }
-        void frag() { gl_FragColor = vec4(${rgb}, 1.0); }
-      }`
-    );
-    const shader = Shader.create(`Shader "Test/BlitMaterialOverload" { SubShader "Default" { ${passes.join("\n")} } }`);
-    const material = new Material(engine, shader);
-    const { DontCare, Load } = RenderBufferLoadAction;
-    const activate = vi.spyOn(rhi, "activeRenderTarget");
-
-    renderWithBlit(engine, () => {
-      activate.mockClear();
-      Blitter.blitTexture(engine, source, fourArgs, material);
-      Blitter.blitTexture(engine, source, fiveArgs, material, 1);
-      Blitter.blitTexture(engine, source, sixArgs, material, undefined, DontCare);
-      Blitter.blitTexture(engine, source, complete, undefined, undefined, material, 1, undefined, DontCare);
-
-      expect(activate.mock.calls).toEqual([
-        [fourArgs, fullViewport, true, 0, undefined, Load, engine],
-        [fiveArgs, fullViewport, true, 0, undefined, Load, engine],
-        [sixArgs, fullViewport, true, 0, undefined, DontCare, engine],
-        [complete, fullViewport, true, 0, undefined, DontCare, engine]
-      ]);
-    });
-
-    expect(colors.map((color) => readPixel(color, 8, 8))).toEqual([red, green, red, green]);
-    expect(gl.getError()).toBe(gl.NO_ERROR);
-  });
-
-  it("honors explicit DontCare only for a full-viewport blit to one offscreen color attachment", () => {
+  it("honors explicit DontCare only for a full-viewport internal blit to one offscreen color attachment", () => {
     const source = createColorTexture(engine);
     const target = new RenderTarget(engine, 16, 16, createColorTexture(engine), null);
     const mrt = new RenderTarget(engine, 16, 16, [createColorTexture(engine), createColorTexture(engine)], null);
@@ -693,10 +642,10 @@ describe("Blitter and WebGL render target load/store", () => {
       activate.mockClear();
       invalidate.mockClear();
 
-      Blitter.blitTexture(engine, source, target, 0, fullViewport, null, 0, undefined, DontCare);
-      Blitter.blitTexture(engine, source, null, 0, fullViewport, null, 0, undefined, DontCare);
-      Blitter.blitTexture(engine, source, mrt, 0, fullViewport, mrtMaterial, 0, undefined, DontCare);
-      Blitter.blitTexture(engine, source, target, 0, halfViewport, null, 0, undefined, DontCare);
+      Blitter._blitTexture(engine, source, target, 0, fullViewport, null, 0, undefined, DontCare);
+      Blitter._blitTexture(engine, source, null, 0, fullViewport, null, 0, undefined, DontCare);
+      Blitter._blitTexture(engine, source, mrt, 0, fullViewport, mrtMaterial, 0, undefined, DontCare);
+      Blitter._blitTexture(engine, source, target, 0, halfViewport, null, 0, undefined, DontCare);
 
       expect(activate.mock.calls).toEqual([
         [target, fullViewport, true, 0, undefined, DontCare, engine],

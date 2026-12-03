@@ -112,21 +112,13 @@ class CustomPass extends PostProcessPass {
   }
 
   onRender(_, srcTexture: Texture2D, dst: RenderTarget): void {
-    Blitter.blitTexture(this.engine, srcTexture, dst, this._blitMaterial);
+    Blitter.blitTexture(this.engine, srcTexture, dst, undefined, undefined, this._blitMaterial, 0);
   }
 }
 
 const customPass = new CustomPass(engine);
 engine.addPostProcessPass(customPass);
 ```
-
-全屏不透明覆写只有一个颜色附件的离屏目标时，可传入 `RenderBufferLoadAction.DontCare`，减少移动端 TBDR GPU 读取旧颜色内容的带宽。
-
-```ts
-Blitter.blitTexture(this.engine, srcTexture, dst, this._blitMaterial, 0, RenderBufferLoadAction.DontCare);
-```
-
-启用混合、使用部分颜色写入掩码或调用 `discard` 时，使用默认的 `Load` 保留目标像素。
 
 Pass 的执行顺序默认在 Uber Pass 的后面执行，即 [`PostProcessPassEvent.AfterUber`](/apis/core/#PostProcessPassEvent-AfterUber)，我们也可以手动修改管线的执行顺序：
 
@@ -176,7 +168,7 @@ class CustomPass extends PostProcessPass {
       this._blitMaterial.shaderData.setFloat("u_intensity", customEffectBlend.intensity.value);
     }
 
-    Blitter.blitTexture(this.engine, srcTexture, dst, this._blitMaterial);
+    Blitter.blitTexture(this.engine, srcTexture, dst, undefined, undefined, this._blitMaterial, 0);
   }
 }
 ```

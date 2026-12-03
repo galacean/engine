@@ -1,4 +1,5 @@
 /**
+ * @internal
  * Controls how the renderer handles existing color attachment contents before drawing.
  */
 export enum RenderBufferLoadAction {

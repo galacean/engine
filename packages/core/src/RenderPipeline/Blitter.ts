@@ -24,88 +24,54 @@ export class Blitter {
   private static _defaultScaleOffset = new Vector4(1, 1, 0, 0);
 
   /**
-   * Blit source mip level 0 over the full destination viewport using a material.
-   *
-   * @remarks
-   * Use {@link RenderBufferLoadAction.DontCare} only when the fragment shader overwrites every pixel and color
-   * channel of a single-color offscreen target (no blending, full `ColorWriteMask`, no `discard`); unwritten pixels
-   * are undefined. Rendering to the backbuffer or an MRT target automatically falls back to
-   * {@link RenderBufferLoadAction.Load}.
-   *
+   * Blit texture to destination render target using a triangle.
    * @param engine - Engine
    * @param source - Source texture
-   * @param destination - Destination render target, or `null` for the backbuffer
-   * @param material - Material used to draw the blit
-   * @param passIndex - Material shader pass index, defaults to 0
-   * @param colorLoadAction - Color attachment load action, defaults to {@link RenderBufferLoadAction.Load}
+   * @param destination - Destination render target
+   * @param mipLevel - Mip level to blit
+   * @param viewport - Viewport
+   * @param material - The material to use when blit
+   * @param passIndex - Pass index to use of the provided material
+   * @param sourceScaleOffset - Source scale and offset
    */
   static blitTexture(
     engine: Engine,
     source: Texture2D,
     destination: RenderTarget | null,
-    material: Material,
-    passIndex?: number,
-    colorLoadAction?: RenderBufferLoadAction
-  ): void;
+    mipLevel: number = 0,
+    viewport: Vector4 = PipelineUtils.defaultViewport,
+    material: Material | null = null,
+    passIndex = 0,
+    sourceScaleOffset?: Vector4
+  ): void {
+    Blitter._blitTexture(
+      engine,
+      source,
+      destination,
+      mipLevel,
+      viewport,
+      material,
+      passIndex,
+      sourceScaleOffset,
+      RenderBufferLoadAction.Load
+    );
+  }
 
   /**
-   * Blit a source texture to a destination render target using a full-screen triangle.
-   *
-   * @remarks
-   * Pass {@link RenderBufferLoadAction.DontCare} only for a full-viewport `(0, 0, 1, 1)` blit to a single-color
-   * offscreen target when the fragment shader overwrites every pixel and color channel (no blending, full
-   * `ColorWriteMask`, no `discard`); unwritten pixels are undefined. Rendering to the backbuffer, an MRT target, or
-   * a partial viewport automatically falls back to {@link RenderBufferLoadAction.Load}.
-   *
-   * @param engine - Engine
-   * @param source - Source texture
-   * @param destination - Destination render target, or `null` for the backbuffer
-   * @param mipLevel - Source texture mip level to sample, defaults to 0
-   * @param viewport - Normalized destination viewport `(x, y, width, height)` in `[0, 1]`, defaults to full target
-   * @param material - Material used to draw the blit, or `null` for the built-in copy material
-   * @param passIndex - Pass index within the material shader, defaults to 0
-   * @param sourceScaleOffset - Scale `(x, y)` and offset `(z, w)` applied to sampled source UVs
-   * @param colorLoadAction - Color attachment load action, defaults to {@link RenderBufferLoadAction.Load}
+   * @internal
+   * Blit a source texture to a destination render target with an explicit color load action.
    */
-  static blitTexture(
+  static _blitTexture(
     engine: Engine,
     source: Texture2D,
     destination: RenderTarget | null,
-    mipLevel?: number,
-    viewport?: Vector4,
-    material?: Material | null,
-    passIndex?: number,
-    sourceScaleOffset?: Vector4,
-    colorLoadAction?: RenderBufferLoadAction
-  ): void;
-
-  static blitTexture(
-    engine: Engine,
-    source: Texture2D,
-    destination: RenderTarget | null,
-    mipLevelOrMaterial: number | Material = 0,
-    viewportOrPassIndex: Vector4 | number = PipelineUtils.defaultViewport,
-    materialOrLoadAction: Material | RenderBufferLoadAction | null = null,
+    mipLevel: number = 0,
+    viewport: Vector4 = PipelineUtils.defaultViewport,
+    material: Material | null = null,
     passIndex = 0,
     sourceScaleOffset?: Vector4,
     colorLoadAction: RenderBufferLoadAction = RenderBufferLoadAction.Load
   ): void {
-    let mipLevel: number;
-    let viewport: Vector4;
-    let material: Material | null;
-
-    if (mipLevelOrMaterial instanceof Material) {
-      mipLevel = 0;
-      viewport = PipelineUtils.defaultViewport;
-      material = mipLevelOrMaterial;
-      passIndex = typeof viewportOrPassIndex === "number" ? viewportOrPassIndex : 0;
-      colorLoadAction = typeof materialOrLoadAction === "number" ? materialOrLoadAction : RenderBufferLoadAction.Load;
-    } else {
-      mipLevel = mipLevelOrMaterial;
-      viewport = viewportOrPassIndex as Vector4;
-      material = materialOrLoadAction as Material | null;
-    }
-
     const basicResources = engine._basicResources;
     const blitMesh = destination ? basicResources.flipYBlitMesh : basicResources.blitMesh;
     const blitMaterial = material || basicResources.blitMaterial;

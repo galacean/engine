@@ -131,12 +131,22 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
 
     // Draw ambient occlusion texture
     const sourceTexture = <Texture2D>depthRenderTarget.depthTexture;
-    Blitter.blitTexture(engine, sourceTexture, saoTarget, material, 0, RenderBufferLoadAction.DontCare);
+    Blitter._blitTexture(
+      engine,
+      sourceTexture,
+      saoTarget,
+      0,
+      undefined,
+      material,
+      0,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Horizontal blur, saoRenderTarget -> blurRenderTarget
     const saoTexture = <Texture2D>saoTarget.getColorTexture();
     const offsetX = this._offsetX.set(1, 1, this._blurStepPixels / saoTexture.width, 0);
-    Blitter.blitTexture(
+    Blitter._blitTexture(
       engine,
       saoTexture,
       this._blurRenderTarget,
@@ -151,7 +161,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
     // Vertical blur, blurRenderTarget -> saoRenderTarget
     const horizontalBlur = <Texture2D>this._blurRenderTarget!.getColorTexture();
     const offsetY = this._offsetY.set(1, 1, 0, this._blurStepPixels / saoTexture.height);
-    Blitter.blitTexture(
+    Blitter._blitTexture(
       engine,
       horizontalBlur,
       saoTarget,
