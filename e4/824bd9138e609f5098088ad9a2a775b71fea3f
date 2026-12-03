@@ -1,0 +1,18 @@
+packages/core/src/Transform.ts
+  h_dd004f51a3e5ec 31,39,238,240-244,246,291-297,607-617,645,685,688,713-714,753,826,828,831,884,903,924,926-932
+packages/ui/src/component/UITransform.ts
+  h_dd004f51a3e5ec 385-386,409-410
+tests/src/core/Transform.test.ts
+  h_dd004f51a3e5ec 190-193,195-200,202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e4824bd9138e609f5098088ad9a2a775b71fea3f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
