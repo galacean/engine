@@ -190,6 +190,30 @@ describe("Animator test", function () {
     clip.destroy();
   });
 
+  it("holds the final scalar offset after an additive layer plays once", () => {
+    const { animator: localAnimator, clip, entity } = createLoopAnimator();
+    const layer = localAnimator.animatorController.layers[0];
+    layer.blendingMode = AnimatorLayerBlendingMode.Additive;
+    layer.stateMachine.findStateByName("loop").wrapMode = WrapMode.Once;
+    const curve = clip.curveBindings[0].curve as AnimationFloatCurve;
+    curve.setKeys([
+      { time: 0, value: 5 },
+      { time: 1, value: 8 }
+    ]);
+    entity.transform.position.x = 10;
+
+    try {
+      localAnimator.play("loop");
+      updateAnimator(localAnimator, 1);
+      expect(entity.transform.position.x).toBe(13);
+      updateAnimator(localAnimator, 0.1);
+      expect(entity.transform.position.x).toBe(13);
+    } finally {
+      entity.destroy();
+      clip.destroy();
+    }
+  });
+
   it("tracks shared curves and forgets replaced and cleared bindings", () => {
     const { clip, entity } = createLoopAnimator();
     const otherClip = new AnimationClip("other-clip");

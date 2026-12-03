@@ -312,7 +312,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    */
   _evaluateAdditive(time: number, evaluateData: IEvaluateData<V>): V {
     const result = this._evaluate(time, evaluateData);
-    return this._subtractFirstKey(result!);
+    return (evaluateData.value = this._subtractFirstKey(result!));
   }
 
   /**
