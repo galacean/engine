@@ -26,6 +26,7 @@ describe("PhysicsMaterial lifetime", () => {
     expect(firstClone.getComponent(BoxCollider).material).toBeNull();
     expect(hitsBox(first)).toBe(true);
     expect(createMaterial).toHaveBeenCalledTimes(1);
+    expect(first.resourceManager.findResourcesByType(PhysicsMaterial)).toHaveLength(0);
 
     const firstMaterial = createMaterial.mock.results[0].value;
     const destroyFirstMaterial = vi.spyOn(firstMaterial, "destroy");

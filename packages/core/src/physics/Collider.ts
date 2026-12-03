@@ -1,5 +1,6 @@
 import { ICharacterController, IPhysicsActor, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
 import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
+import { ReferResource } from "../asset/ReferResource";
 import { Logger } from "../base";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Component } from "../Component";
@@ -26,6 +27,7 @@ import { Rigidbody } from "./Rigidbody";
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Collider extends Component {
+  private static readonly _defaultMaterials = new WeakMap<Engine, IPhysicsMaterial>();
   private static _idGenerator = 0;
   private static readonly _shearToleranceSquared = 1e-8;
   private static readonly _defaultContactOffset = 0.02;
@@ -459,12 +461,16 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    return (
-      this._material?._nativeMaterial ??
-      (this.engine._defaultPhysicsMaterial ??= Engine._nativePhysics.createPhysicsMaterial(
-        PhysicsMaterial._defaultProperties
-      ))
-    );
+    let material = this._material?._nativeMaterial;
+    if (!material) {
+      const engine = this.engine;
+      material = Collider._defaultMaterials.get(engine);
+      if (!material) {
+        material = new DefaultPhysicsMaterial(engine)._nativeMaterial;
+        Collider._defaultMaterials.set(engine, material);
+      }
+    }
+    return material;
   }
 
   protected _getGeometryScale(lossyScale: Vector3): Vector3 {
@@ -564,5 +570,21 @@ export class Collider extends Component {
       shape.setLocalPose(position, rotation);
       if (!this._isTrigger) this._attachedBody?._markMassDirty();
     }
+  }
+}
+
+class DefaultPhysicsMaterial extends ReferResource {
+  readonly _nativeMaterial: IPhysicsMaterial;
+
+  constructor(engine: Engine) {
+    const nativeMaterial = Engine._nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+    super(engine);
+    this.isGCIgnored = true;
+    this._nativeMaterial = nativeMaterial;
+  }
+
+  protected override _onDestroy(): void {
+    super._onDestroy();
+    this._nativeMaterial.destroy();
   }
 }
