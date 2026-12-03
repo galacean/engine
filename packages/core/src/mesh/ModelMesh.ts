@@ -450,6 +450,13 @@ export class ModelMesh extends Mesh {
    * Call this method will clear the vertex data set by the setPositions(), setNormals(), setColors(), setBoneWeights(), setBoneIndices(), setTangents(), setUVs() methods.
    */
   setVertexElements(elements: VertexElement[]): void {
+    const previousPosition = this._primitive._vertexElementMap[VertexAttribute.Position];
+    const previousBufferVersion = previousPosition
+      ? (this._vertexBufferInfos[previousPosition.bindingIndex]?.dataVersion ?? -1)
+      : -1;
+    const hasPendingPositions =
+      (this._advancedDataUpdateFlag & VertexElementFlags.Position) !== 0 &&
+      (this._advancedVertexDataVersions[VertexElementIndex.Position] ?? -1) > previousBufferVersion;
     this._clearVertexElements();
 
     const count = elements.length;
@@ -459,7 +466,12 @@ export class ModelMesh extends Mesh {
 
     // Clear data if vertex element not contains
     const vertexElementMap = this._primitive._vertexElementMap;
-    vertexElementMap[VertexAttribute.Position] || this.setPositions(null);
+    if (!vertexElementMap[VertexAttribute.Position]) {
+      this.setPositions(null);
+    } else if (!hasPendingPositions) {
+      // A new layout can read different positions from the same buffer.
+      this._advancedVertexDataVersions[VertexElementIndex.Position] = -1;
+    }
     vertexElementMap[VertexAttribute.Normal] || this.setNormals(null);
     vertexElementMap[VertexAttribute.Color] || this.setColors(null);
     vertexElementMap[VertexAttribute.BoneWeight] || this.setBoneWeights(null);
@@ -778,8 +790,10 @@ export class ModelMesh extends Mesh {
     if (advancedDataVersion >= bufferDataVersion) {
       return vertices;
     } else {
+      // Retain the old version if readback throws so the next read can retry.
+      const result = readVertexData.call(this, vertexAttribute);
       advancedVertexDataVersions[vertexElementIndex] = bufferDataVersion;
-      return readVertexData.call(this, vertexAttribute);
+      return result;
     }
   }
 

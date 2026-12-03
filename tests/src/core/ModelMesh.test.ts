@@ -345,6 +345,29 @@ describe("ModelMesh Test", async function () {
     expect(vertexBufferBindings.length).eq(1);
   });
 
+  it("uploads pending positions after the position layout is redeclared", () => {
+    const mesh = new ModelMesh(engine);
+    const buffer = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3]),
+      BufferUsage.Static,
+      true
+    );
+    try {
+      const position = new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0);
+      mesh.setVertexBufferBinding(buffer, 12);
+      mesh.setVertexElements([position]);
+      mesh.setPositions([new Vector3(4, 5, 6)]);
+      mesh.setVertexElements([position]);
+      mesh.uploadData(false);
+      expect(new Float32Array(buffer.data!.buffer)).toEqual(new Float32Array([4, 5, 6]));
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
   it("reuses a listener when vertex buffers are rebound", () => {
     const mesh = new ModelMesh(engine);
     const first = new Buffer(
@@ -637,5 +660,54 @@ describe("ModelMesh Test", async function () {
     mesh.setVertexBufferBinding(uvBuffer, 8, 1);
     mesh.uploadData(false);
     expect(mesh.vertexBufferBindings.length).eq(3);
+  });
+
+  it("does not advance vertex data version when buffer readback throws", () => {
+    const mesh = new ModelMesh(engine);
+    const makeVertexBuffer = (x: number, readable: boolean): Buffer =>
+      new Buffer(engine, BufferBindFlag.VertexBuffer, new Float32Array([x, 0, 0]), BufferUsage.Static, readable);
+
+    const initial = makeVertexBuffer(1, true);
+    const unreadable = makeVertexBuffer(3, false);
+    const recovered = makeVertexBuffer(3, true);
+    try {
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      mesh.setVertexBufferBinding(initial, 12, 0);
+      expect(mesh.getPositions()![0].x).toBe(1);
+
+      mesh.setVertexBufferBinding(unreadable, 12, 0);
+      expect(() => mesh.getPositions()).toThrow();
+      expect(() => mesh.getPositions()).toThrow();
+
+      mesh.setVertexBufferBinding(recovered, 12, 0);
+      expect(mesh.getPositions()![0].x).toBe(3);
+    } finally {
+      mesh.destroy();
+      initial.destroy();
+      unreadable.destroy();
+      recovered.destroy();
+    }
+  });
+
+  it("reads positions from the new byte offset after a layout change", () => {
+    const mesh = new ModelMesh(engine);
+    const buffer = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3, 4, 5, 6]),
+      BufferUsage.Static,
+      true
+    );
+    try {
+      mesh.setVertexBufferBinding(buffer, 24, 0);
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      expect(mesh.getPositions()![0]).toMatchObject({ x: 1, y: 2, z: 3 });
+
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 12, VertexElementFormat.Vector3, 0)]);
+      expect(mesh.getPositions()![0]).toMatchObject({ x: 4, y: 5, z: 6 });
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
   });
 });
