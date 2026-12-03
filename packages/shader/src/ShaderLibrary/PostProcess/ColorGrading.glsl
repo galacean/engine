@@ -21,7 +21,7 @@ vec3 gradeRGB(vec3 rgb) {
 
 vec3 applyColorGrading(vec3 rgb, float alpha) {
 	float uncovered = 1.0 - clamp(alpha, 0.0, 1.0);
-	vec3 graded = gradeRGB(sanitizeHDR(rgb)) - uncovered * material_ColorGradingParams.z;
+	vec3 graded = gradeRGB(rgb) - uncovered * material_ColorGradingParams.z;
 	return clamp(graded, 0.0, HDR_SAFE_MAX);
 }
 
