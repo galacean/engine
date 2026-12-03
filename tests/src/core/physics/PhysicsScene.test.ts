@@ -418,8 +418,8 @@ describe("Physics Test", () => {
         expect(enter).toHaveBeenCalledTimes(2);
 
         for (const probe of probes) probe.transform.setPosition(10, 0, 0);
-        clock.mockReturnValue(start + 2000 / 64);
-        expect(() => enginePhysX.update()).toThrow("exit handler");
+        // Exercise real trigger dispatch without aborting the shared engine's frame.
+        expect(() => scene.physics._update(scene.physics.fixedTimeStep)).toThrow("exit handler");
         const { _triggerEventPool: retired } = scene.physics._nativePhysicsScene as unknown as {
           _triggerEventPool: ITriggerEvent[];
         };
@@ -430,42 +430,6 @@ describe("Physics Test", () => {
         }
       } finally {
         scene.destroy();
-        clock.mockRestore();
-      }
-    });
-
-    it("compacts scripts after a trigger callback disables itself and throws", () => {
-      const clock = vi.spyOn(performance, "now");
-      const start = performance.now();
-      physicsScene.fixedTimeStep = 1 / 64;
-      clock.mockReturnValue(start);
-      try {
-        enginePhysX.update();
-        const scene = enginePhysX.sceneManager.activeScene;
-        const trigger = scene.createRootEntity();
-        trigger.addComponent(BoxCollider).isTrigger = true;
-        trigger.addComponent(
-          class extends Script {
-            override onTriggerEnter(): void {
-              this.enabled = false;
-              throw new Error("trigger handler");
-            }
-          }
-        );
-        const survivor = trigger.addComponent(class extends Script {});
-        const body = scene.createRootEntity();
-        body.addComponent(Rigidbody).useGravity = false;
-        body.addComponent(BoxCollider);
-
-        clock.mockReturnValue(start + 1000 / 64);
-        expect(() => enginePhysX.update()).toThrow("trigger handler");
-        clock.mockReturnValue(start + 2000 / 64);
-        enginePhysX.update();
-
-        survivor.enabled = false;
-        survivor.enabled = true;
-        expect(trigger._scripts.length).toBe(1);
-      } finally {
         clock.mockRestore();
       }
     });

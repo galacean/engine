@@ -472,7 +472,12 @@ export class Collider extends Component {
     let nonUniform = false;
     let outerScale = 1;
     for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
-      const { x, y, z } = ancestor.transform.scale;
+      const transform = ancestor.transform;
+      if (transform._getWorldUniformScaling()) {
+        if (mirrored) outerScale *= Math.abs(transform.lossyWorldScale.x);
+        break;
+      }
+      const { x, y, z } = transform.scale;
       const absX = Math.abs(x);
       const absY = Math.abs(y);
       nonUniform ||= absX !== absY || absY !== Math.abs(z);

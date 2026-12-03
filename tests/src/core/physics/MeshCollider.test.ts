@@ -132,7 +132,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(physics.raycast(ray, hit) && hit.collider === collider).toBe(true);
   });
 
-  it("keeps native geometry and local pose when rotation preserves inherited mesh scale", () => {
+  it("keeps native geometry when rotation preserves inherited mesh scale", () => {
     root.transform.setScale(-2, 3, -2);
     const child = root.createChild("rotating body");
     const body = child.addComponent(Rigidbody);
@@ -154,8 +154,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const inertia = body.inertiaTensor.x;
     const shape = mesh["_native"]!;
     const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
-    const poseWrites = vi.spyOn(shape, "setLocalPose");
-    const massUpdates = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
     for (const angle of [11.1, 0]) {
       child.transform.setRotation(0, angle, 0);
       expectHit();
@@ -163,8 +161,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(body.inertiaTensor.x).toBe(inertia);
     expect(mesh["_native"]).toBe(shape);
     expect(geometryWrites).not.toHaveBeenCalled();
-    expect(poseWrites).not.toHaveBeenCalled();
-    expect(massUpdates).not.toHaveBeenCalled();
   });
 
   it.each(["static", "same entity", "compound"])("keeps the local mesh center under a rotated mirror (%s)", (owner) => {

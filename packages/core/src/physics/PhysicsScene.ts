@@ -982,24 +982,19 @@ export class PhysicsScene {
 
     if (contactEventCount > 0) {
       const collision = (this._collision ||= new Collision());
-      try {
-        for (let i = 0; i < contactEventCount; i++) {
-          const event = contactEvents[i];
-          const base = i * 4;
-          const collider0 = <Collider>receivers[base];
-          const receiver0 = receivers[base + 1];
-          const collider1 = <Collider>receivers[base + 2];
-          const receiver1 = receivers[base + 3];
-          collision._nativeCollision = event;
-          const state = event.state;
-          this._dispatchScripts(state, receiver0, collider0, collider1, collision);
-          this._dispatchScripts(state, receiver1, collider1, collider0, collision);
-        }
-      } finally {
-        collision._nativeCollision = null!;
-        collision.collider = null!;
-        collision.selfCollider = null!;
+      for (let i = 0; i < contactEventCount; i++) {
+        const event = contactEvents[i];
+        const base = i * 4;
+        const collider0 = <Collider>receivers[base];
+        const receiver0 = receivers[base + 1];
+        const collider1 = <Collider>receivers[base + 2];
+        const receiver1 = receivers[base + 3];
+        collision._nativeCollision = event;
+        const state = event.state;
+        this._dispatchScripts(state, receiver0, collider0, collider1, collision);
+        this._dispatchScripts(state, receiver1, collider1, collider0, collision);
       }
+      collision._nativeCollision = collision.collider = collision.selfCollider = null!;
     }
 
     for (let i = firstTrigger; i < triggerCount; i++) {
@@ -1057,26 +1052,23 @@ export class PhysicsScene {
     const first = !collision && state === PhysicsEventState.Stay ? PhysicsScene._firstTriggerStayScript(scripts) : 0;
     if (first === count) return;
     scripts._startLoop();
-    try {
-      // A previous callback can deactivate this scene or move the receiver to another scene.
-      for (let i = first; i < count && entity._isActiveInHierarchy && entity._scene === this._scene; i++) {
-        const script = elements[i];
-        if (!script) continue;
-        if (collision) {
-          collision.collider = other;
-          collision.selfCollider = self;
-          if (state === PhysicsEventState.Stay) script.onCollisionStay(collision);
-          else if (state === PhysicsEventState.Enter) script.onCollisionEnter(collision);
-          else script.onCollisionExit(collision);
-        } else {
-          if (state === PhysicsEventState.Stay) script.onTriggerStay(other, self);
-          else if (state === PhysicsEventState.Enter) script.onTriggerEnter(other, self);
-          else script.onTriggerExit(other, self);
-        }
+    // A previous callback can deactivate this scene or move the receiver to another scene.
+    for (let i = first; i < count && entity._isActiveInHierarchy && entity._scene === this._scene; i++) {
+      const script = elements[i];
+      if (!script) continue;
+      if (collision) {
+        collision.collider = other;
+        collision.selfCollider = self;
+        if (state === PhysicsEventState.Stay) script.onCollisionStay(collision);
+        else if (state === PhysicsEventState.Enter) script.onCollisionEnter(collision);
+        else script.onCollisionExit(collision);
+      } else {
+        if (state === PhysicsEventState.Stay) script.onTriggerStay(other, self);
+        else if (state === PhysicsEventState.Enter) script.onTriggerEnter(other, self);
+        else script.onTriggerExit(other, self);
       }
-    } finally {
-      scripts._endLoop(PhysicsScene._scriptIndexSetter);
     }
+    scripts._endLoop(PhysicsScene._scriptIndexSetter);
   }
 
   private _syncCastDirection(direction: Vector3): Vector3 | null {
