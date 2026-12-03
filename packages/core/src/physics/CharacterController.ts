@@ -1,5 +1,5 @@
 import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterController } from "@galacean/engine-design";
-import { MathUtil, Vector3, type Vector3Like } from "@galacean/engine-math";
+import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import type { ICloneHook } from "../clone/ICloneHook";
 import { Entity } from "../Entity";
@@ -108,7 +108,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     return this._upDirection;
   }
 
-  set upDirection(value: Readonly<Vector3Like>) {
+  set upDirection(value: Vector3) {
     if (value !== this._upDirection) this._upDirection.copyFrom(value);
   }
 

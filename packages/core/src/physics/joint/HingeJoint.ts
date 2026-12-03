@@ -1,5 +1,5 @@
 import { IDynamicActor, IHingeJoint, IPhysicsScene } from "@galacean/engine-design";
-import { Vector3, type Vector3Like } from "@galacean/engine-math";
+import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { Entity } from "../../Entity";
 import { PhysicsUtils } from "../PhysicsUtils";
@@ -35,7 +35,7 @@ export class HingeJoint extends Joint {
     return this._axis;
   }
 
-  set axis(value: Readonly<Vector3Like>) {
+  set axis(value: Vector3) {
     if (value !== this._axis) this._axis.copyFrom(value);
   }
 
