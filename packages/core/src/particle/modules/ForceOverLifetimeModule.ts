@@ -35,7 +35,7 @@ export class ForceOverLifetimeModule extends ParticleGeneratorModule {
   @ignoreClone
   private _forceMaxConstant = new Vector3();
   @ignoreClone
-  private _forceGradientScratch = new Float32Array(6 * 8);
+  private _constantCurveScratch?: Float32Array[];
   @ignoreClone
   private _forceMacro: ShaderMacro | null;
   @ignoreClone
@@ -129,33 +129,14 @@ export class ForceOverLifetimeModule extends ParticleGeneratorModule {
       const isRandomMode = this._isRandomMode();
 
       if (isCurveMode) {
-        const scratch = this._forceGradientScratch;
-        shaderData.setFloatArray(
-          ForceOverLifetimeModule._maxGradientXProperty,
-          this._getCurveData(forceX, scratch, 0, false)
-        );
-        shaderData.setFloatArray(
-          ForceOverLifetimeModule._maxGradientYProperty,
-          this._getCurveData(forceY, scratch, 8, false)
-        );
-        shaderData.setFloatArray(
-          ForceOverLifetimeModule._maxGradientZProperty,
-          this._getCurveData(forceZ, scratch, 16, false)
-        );
+        shaderData.setFloatArray(ForceOverLifetimeModule._maxGradientXProperty, this._getCurveData(forceX, 0, false));
+        shaderData.setFloatArray(ForceOverLifetimeModule._maxGradientYProperty, this._getCurveData(forceY, 1, false));
+        shaderData.setFloatArray(ForceOverLifetimeModule._maxGradientZProperty, this._getCurveData(forceZ, 2, false));
         forceModeMacro = ForceOverLifetimeModule._curveModeMacro;
         if (isRandomMode) {
-          shaderData.setFloatArray(
-            ForceOverLifetimeModule._minGradientXProperty,
-            this._getCurveData(forceX, scratch, 24, true)
-          );
-          shaderData.setFloatArray(
-            ForceOverLifetimeModule._minGradientYProperty,
-            this._getCurveData(forceY, scratch, 32, true)
-          );
-          shaderData.setFloatArray(
-            ForceOverLifetimeModule._minGradientZProperty,
-            this._getCurveData(forceZ, scratch, 40, true)
-          );
+          shaderData.setFloatArray(ForceOverLifetimeModule._minGradientXProperty, this._getCurveData(forceX, 3, true));
+          shaderData.setFloatArray(ForceOverLifetimeModule._minGradientYProperty, this._getCurveData(forceY, 4, true));
+          shaderData.setFloatArray(ForceOverLifetimeModule._minGradientZProperty, this._getCurveData(forceZ, 5, true));
           isRandomModeMacro = ForceOverLifetimeModule._isRandomMacro;
         }
       } else {
@@ -195,32 +176,24 @@ export class ForceOverLifetimeModule extends ParticleGeneratorModule {
     return this.forceX._isRandomMode() || this.forceY._isRandomMode() || this.forceZ._isRandomMode();
   }
 
-  private _getCurveData(
-    curve: ParticleCompositeCurve,
-    scratch: Float32Array,
-    offset: number,
-    useMin: boolean
-  ): Float32Array {
+  private _getCurveData(curve: ParticleCompositeCurve, slot: number, useMin: boolean): Float32Array {
     switch (curve.mode) {
       case ParticleCurveMode.TwoCurves:
         return (useMin ? curve.curveMin : curve.curveMax)._getTypeArray();
       case ParticleCurveMode.Curve:
         return curve.curveMax._getTypeArray();
       default: {
-        // Encode a constant or two-constant axis as a flat 4-key curve so the shared
-        // curve shader path sees every axis in one representation. `scratch` is a
-        // single Float32Array; `offset` picks this axis' 8-float slice so the six
-        // views never alias each other.
+        // Encode a constant or two-constant axis as a flat 2-key curve [0, v, 1, v, 0, 0, 0, 0]
+        // matching ParticleCurve._getTypeArray() so the shared curve shader path breaks on i = 1.
         const value = useMin && curve.mode === ParticleCurveMode.TwoConstants ? curve.constantMin : curve.constantMax;
-        scratch[offset] = 0;
-        scratch[offset + 1] = value;
-        scratch[offset + 2] = 1 / 3;
-        scratch[offset + 3] = value;
-        scratch[offset + 4] = 2 / 3;
-        scratch[offset + 5] = value;
-        scratch[offset + 6] = 1;
-        scratch[offset + 7] = value;
-        return scratch.subarray(offset, offset + 8);
+        const scratch = (this._constantCurveScratch ||= new Array<Float32Array>(6));
+        let data = scratch[slot];
+        if (!data) {
+          data = scratch[slot] = new Float32Array(8);
+          data[2] = 1;
+        }
+        data[1] = data[3] = value;
+        return data;
       }
     }
   }
