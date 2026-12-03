@@ -14,9 +14,7 @@ import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
  * @internal
  * Scalable Ambient Obscurance render pass.
  */
-export class ScalableAmbientObscurancePass extends PipelinePass {
-  static readonly SHADER_NAME = "Lighting/ScalableAmbientOcclusion";
-
+export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
   private static _invRadiusSquaredProp = ShaderProperty.getByName("material_invRadiusSquared");
   private static _intensityProp = ShaderProperty.getByName("material_intensity");
   private static _projectionScaleRadiusProp = ShaderProperty.getByName("material_projectionScaleRadius");
@@ -26,8 +24,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
   private static _powerProp = ShaderProperty.getByName("material_power");
   private static _invProjScaleXYProp = ShaderProperty.getByName("material_invProjScaleXY");
 
-  readonly isSupported: boolean;
-
   // Shader properties for bilateral blur
   private static _farPlaneOverEdgeDistanceProp = ShaderProperty.getByName("material_farPlaneOverEdgeDistance");
   private static _kernelProp = ShaderProperty.getByName("material_kernel");
@@ -35,7 +31,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
   private readonly _material: Material;
 
   private _saoRenderTarget?: RenderTarget | null;
-  private _depthRenderTarget: RenderTarget | null;
   private _blurRenderTarget: RenderTarget | null;
 
   private _aoSpiralSampleCount: number;
@@ -45,22 +40,20 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
   private _offsetY = new Vector4();
   private _quality: AmbientOcclusionQuality;
 
-  constructor(engine: Engine) {
+  constructor(engine: Engine, shader: Shader) {
     super(engine);
 
-    const material = new Material(engine, Shader.find(ScalableAmbientObscurancePass.SHADER_NAME));
+    const material = new Material(engine, shader);
     material._addReferCount(1);
     this._material = material;
-    this.isSupported = this.engine._hardwareRenderer.capability.isFragmentHighPrecision;
   }
 
-  onConfig(camera: Camera, depthRenderTarget: RenderTarget): void {
+  override onRender(context: RenderContext, depthRenderTarget: RenderTarget): void {
     const { engine } = this;
-    const { width, height } = camera.pixelViewport;
-
-    this._depthRenderTarget = depthRenderTarget;
-
-    const format = TextureFormat.R8G8B8;
+    const { camera } = context;
+    const { pixelViewport } = camera;
+    const { width, height } = pixelViewport;
+    const format = TextureFormat.R8G8B8_UNorm;
 
     this._saoRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       engine,
@@ -90,12 +83,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
       TextureWrapMode.Clamp,
       TextureFilterMode.Bilinear
     );
-  }
 
-  override onRender(context: RenderContext): void {
-    const { engine } = this;
-    const { camera } = context;
-    const { viewport, pixelViewport } = camera;
     const scene = camera.scene!;
     const { ambientOcclusion } = scene;
     const { shaderData } = this._material;
@@ -141,7 +129,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     const saoTarget = this._saoRenderTarget!;
 
     // Draw ambient occlusion texture
-    const sourceTexture = <Texture2D>this._depthRenderTarget!.depthTexture;
+    const sourceTexture = <Texture2D>depthRenderTarget.depthTexture;
     Blitter.blitTexture(engine, sourceTexture, saoTarget, 0, undefined, material, 0);
 
     // Horizontal blur, saoRenderTarget -> blurRenderTarget
@@ -158,17 +146,20 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);
   }
 
-  release(): void {
+  release(camera: Camera): void {
     const pool = this.engine._renderTargetPool;
     if (this._saoRenderTarget) {
-      pool.freeRenderTarget(this._saoRenderTarget);
-      this._saoRenderTarget = null;
+      camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
     }
-    if (this._blurRenderTarget) {
-      pool.freeRenderTarget(this._blurRenderTarget);
-      this._blurRenderTarget = null;
-    }
-    this._depthRenderTarget = null;
+    pool.freeRenderTarget(this._saoRenderTarget);
+    pool.freeRenderTarget(this._blurRenderTarget);
+    this._saoRenderTarget = null;
+    this._blurRenderTarget = null;
+  }
+
+  destroy(camera: Camera): void {
+    this.release(camera);
+    this._material.destroy(true);
   }
 
   private _updateBlurKernel(blurShaderData: ShaderData, quality: AmbientOcclusionQuality): void {

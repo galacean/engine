@@ -42,7 +42,7 @@ export class ResourceManager {
   /** Base url for loading assets. */
   baseUrl: string | null = null;
 
-  private _loadingPromises: Record<string, AssetPromise<any>> = {};
+  private readonly _loadingPromises = new Map<string, Set<AssetPromise<any>>>();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -120,7 +120,7 @@ export class ResourceManager {
     const referResourcePool = this._referResourcePool;
     for (const k in referResourcePool) {
       const resource = referResourcePool[k];
-      if (resource instanceof type) {
+      if (resource instanceof type && !resource._isLoading) {
         resources.push(resource);
       }
     }
@@ -154,17 +154,15 @@ export class ResourceManager {
   cancelNotLoaded(urls: string[]): void;
 
   cancelNotLoaded(url?: string | string[]): void {
-    if (!url) {
-      Utils.objectValues(this._loadingPromises).forEach((promise) => {
-        promise.cancel();
-      });
-    } else if (typeof url === "string") {
-      this._loadingPromises[this._getLoadingKey(url)]?.cancel();
-    } else {
-      for (let i = 0, n = url.length; i < n; i++) {
-        this._loadingPromises[this._getLoadingKey(url[i])]?.cancel();
-      }
+    const loadingSets = url
+      ? (Array.isArray(url) ? url : [url]).map((path) => this._loadingPromises.get(this._getLoadingKey(path)))
+      : this._loadingPromises.values();
+    // Snapshot current requests so retries started in onCancel handlers are not canceled.
+    const promises = new Set<AssetPromise<any>>();
+    for (const loadingSet of loadingSets) {
+      loadingSet?.forEach((promise) => promises.add(promise));
     }
+    promises.forEach((promise) => promise.cancel());
   }
 
   /**
@@ -227,9 +225,13 @@ export class ResourceManager {
   /**
    * @internal
    */
-  _addAsset(path: string, asset: EngineObject): void {
-    this._assetPool[asset.instanceId] = path;
-    this._assetUrlPool[path] = asset;
+  _addAsset(path: string, asset: EngineObject, useCache: boolean = true): void {
+    if (asset instanceof EngineObject) {
+      this._assetPool[asset.instanceId] = path;
+    }
+    if (useCache) {
+      this._assetUrlPool[path] = asset;
+    }
   }
 
   /**
@@ -324,7 +326,8 @@ export class ResourceManager {
     this._referResourcePool = null!;
     this._graphicResourcePool = null!;
     this._contentRestorerPool = null!;
-    this._loadingPromises = null!;
+    this._loadingPromises.clear();
+    this._virtualPathResourceMap = null!;
   }
 
   private _resolveLoadItemOptions(assetInfo: LoadItem, virtualResourceEntry?: VirtualResource): void {
@@ -351,138 +354,162 @@ export class ResourceManager {
     const remoteAssetBaseURL = this._getRemoteUrl(assetBaseURL);
     item.url = assetBaseURL;
 
-    // Check cache
-    const cacheObject = this._assetUrlPool[remoteAssetBaseURL];
-    if (cacheObject) {
-      return new AssetPromise((resolve) => {
-        resolve(this._getResolveResource(cacheObject, paths) as T);
-      });
-    }
-
-    const remoteAssetURL = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
-
-    // Check is loading
-    const loadingPromises = this._loadingPromises;
-    const loadingPromise = loadingPromises[remoteAssetURL];
-    if (loadingPromise) {
-      return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-        loadingPromise
-          .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
-          .then((resource: EngineObject) => {
-            resolve(resource as T);
-          })
-          .catch((error: Error) => {
-            reject(error);
-          });
-      });
-    }
-
     // Check loader
     const loader = <Loader<T>>ResourceManager._loaders[item.type!];
     if (!loader) {
       throw `loader not found: ${item.type}`;
     }
 
-    const subpackageName = virtualResourceEntry?.subpackageName;
-
-    // Check sub asset
-    if (queryPath) {
-      // Check whether load main asset
-      const mainPromise =
-        loadingPromises[remoteAssetBaseURL] ||
-        this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
-
-      return this._createSubAssetPromiseCallback<T>(remoteAssetBaseURL, remoteAssetURL, queryPath, mainPromise);
+    const useCache = loader.useCache;
+    if (!useCache && queryPath) {
+      return new AssetPromise((_, reject) => {
+        reject(new Error(`Sub-asset query is not supported for uncached asset type: ${item.type}`));
+      });
     }
+    const remoteAssetURL = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
+    let mainPromise: AssetPromise<T> | undefined;
+    if (useCache) {
+      const cachedAsset = this._assetUrlPool[remoteAssetBaseURL];
+      if (cachedAsset) return new AssetPromise((resolve) => resolve(this._getResolveResource(cachedAsset, paths)));
 
-    return this._loadSubpackageAndMainAsset(loader, item, remoteAssetBaseURL, subpackageName);
-  }
-
-  // For adapter mini-game platform
-  private _loadSubpackageAndMainAsset<T>(
-    loader: Loader<T>,
-    item: LoadItem,
-    remoteAssetBaseURL: string,
-    subpackageName: string | undefined
-  ): AssetPromise<T> {
-    return this._loadMainAsset(loader, item, remoteAssetBaseURL);
-  }
-
-  private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, remoteAssetBaseURL: string): AssetPromise<T> {
-    const loadingPromises = this._loadingPromises;
-    const promise = loader.load(item, this);
-    loadingPromises[remoteAssetBaseURL] = promise;
-
-    promise.then(
-      (resource: T) => {
-        if (loader.useCache) {
-          this._addAsset(remoteAssetBaseURL, resource as EngineObject);
-        }
-        delete loadingPromises[remoteAssetBaseURL];
-        this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
-      },
-      () => {
-        delete loadingPromises[remoteAssetBaseURL];
-        this._releaseSubAssetPromiseCallback(remoteAssetBaseURL);
+      const loadingPromise = this._getLoadingPromise<T>(remoteAssetURL);
+      if (loadingPromise) {
+        return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
+          loadingPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then(resolve, reject);
+        });
       }
-    );
 
-    return promise;
-  }
-
-  private _createSubAssetPromiseCallback<T>(
-    remoteAssetBaseURL: string,
-    remoteAssetURL: string,
-    assetSubPath: string,
-    mainPromise: AssetPromise<unknown>
-  ): AssetPromise<T> {
-    const loadingPromises = this._loadingPromises;
-    const subPromiseCallback = this._subAssetPromiseCallbacks[remoteAssetBaseURL]?.[assetSubPath];
-    const resolvedValue = subPromiseCallback?.resolvedValue;
-
-    // Already resolved
-    if (resolvedValue) {
-      return AssetPromise.resolve(resolvedValue);
+      mainPromise = this._getLoadingPromise<T>(remoteAssetBaseURL);
+      if (!mainPromise && this._loadingPromises.has(remoteAssetBaseURL)) {
+        delete this._subAssetPromiseCallbacks[remoteAssetBaseURL];
+      }
     }
 
-    // Pending
-    const promise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-      (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {})[assetSubPath] = {
-        resolve,
-        reject
-      };
+    if (!mainPromise) {
+      mainPromise = this._loadMainAsset(loader, item, virtualResourceEntry?.subpackageName);
+      this._addLoadingPromise(remoteAssetBaseURL, mainPromise, (asset) => {
+        this._addAsset(remoteAssetBaseURL, asset as EngineObject, useCache);
+      });
+    }
+    if (!queryPath) return mainPromise;
 
-      // A loader may finish the main asset before its eager sub-asset notification reaches this callback.
-      // Always resolve from the completed main asset as the authoritative fallback so callback cleanup cannot
-      // strand a sub-asset request.
-      mainPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then((resource) => {
-        try {
-          resolve(this._getResolveResource(resource, this._parseQueryPath(assetSubPath)) as T);
-        } catch (error) {
-          reject(error);
-        }
-      }, reject);
+    const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
+    const subAssetCallback = callbacks[queryPath];
+    if (subAssetCallback && "resolvedValue" in subAssetCallback) {
+      return AssetPromise.resolve(subAssetCallback.resolvedValue);
+    }
+
+    const subPromise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
+      callbacks[queryPath] = { resolve, reject };
+      mainPromise
+        .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
+        .then((asset) => this._getResolveResource(asset, paths))
+        .then(resolve, reject);
     });
+    return this._addLoadingPromise(remoteAssetURL, subPromise);
+  }
 
-    loadingPromises[remoteAssetURL] = promise;
+  private _loadMainAsset<T>(loader: Loader<T>, item: LoadItem, subpackageName?: string): AssetPromise<T> {
+    if (!subpackageName) return loader.load(item, this);
 
-    promise.then(
-      () => {
-        delete loadingPromises[remoteAssetURL];
-      },
-      () => delete loadingPromises[remoteAssetURL]
-    );
+    return new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
+      let canceled = false;
+      let assetPromise: AssetPromise<T> | undefined;
+      onCancel(() => {
+        canceled = true;
+        assetPromise?.cancel();
+      });
+      new Promise<void>((ready, fail) => {
+        this._loadSubpackage(subpackageName, ready, fail);
+      })
+        .then(() => {
+          if (canceled) return;
+          assetPromise = loader.load(item, this);
+          assetPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then(resolve, reject);
+        })
+        .catch(reject);
+    });
+  }
 
+  // Mini-game adapters override this hook. Web assets are already addressable.
+  private _loadSubpackage(_name: string, onReady: () => void, _onError: (error: Error) => void): void {
+    onReady();
+  }
+
+  private _getLoadingPromise<T>(url: string): AssetPromise<T> | undefined {
+    const promises = this._loadingPromises.get(url);
+    if (!promises) return undefined;
+    for (const promise of promises) {
+      if (!promise._isRejected()) return promise;
+    }
+  }
+
+  private _addLoadingPromise<T>(url: string, promise: AssetPromise<T>, onLoaded?: (asset: T) => void): AssetPromise<T> {
+    let promises = this._loadingPromises.get(url);
+    if (!promises) {
+      promises = new Set();
+      this._loadingPromises.set(url, promises);
+    }
+    promises.add(promise);
+
+    const release = () => {
+      promises.delete(promise);
+      if (!promises.size && this._loadingPromises.get(url) === promises) {
+        this._loadingPromises.delete(url);
+        delete this._subAssetPromiseCallbacks[url];
+      }
+    };
+    promise.then((asset) => {
+      if (this._loadingPromises.get(url) === promises) {
+        onLoaded?.(asset);
+      }
+      release();
+    }, release);
     return promise;
   }
 
   private _gc(forceDestroy: boolean): void {
     const objects = <ReferResource[]>Utils.objectValues(this._referResourcePool);
+    if (forceDestroy) {
+      for (let i = 0, n = objects.length; i < n; i++) {
+        objects[i].destroy(true, true);
+      }
+      return;
+    }
+
+    // Temporarily pin zero-ref roots via _addReferCount so downstream references survive gc()
+    const pinned: ReferResource[] = [];
+    let added: boolean;
+    do {
+      added = false;
+      for (let i = 0, n = objects.length; i < n; i++) {
+        const object = objects[i];
+        if (
+          object._getReferCount() === 0 &&
+          (object.isGCIgnored || object._isLoading || object._hasActiveSuperResource())
+        ) {
+          pinned.push(object);
+          object._addReferCount(1);
+          added = true;
+        }
+      }
+    } while (added);
+
+    const garbage: ReferResource[] = [];
     for (let i = 0, n = objects.length; i < n; i++) {
       const object = objects[i];
-      if (!object.isGCIgnored || forceDestroy) {
-        object.destroy(forceDestroy, true);
+      if (object._getReferCount() === 0) {
+        garbage.push(object);
       }
+    }
+
+    // Unpin before destroying so _onDestroy() cascades (e.g. FontAtlas.texture) see actual refCounts
+    for (let i = 0, n = pinned.length; i < n; i++) {
+      pinned[i]._addReferCount(-1);
+    }
+
+    for (let i = 0, n = garbage.length; i < n; i++) {
+      garbage[i].destroy(false, true);
     }
   }
 
@@ -555,10 +582,6 @@ export class ResourceManager {
     return result;
   }
 
-  private _releaseSubAssetPromiseCallback(assetBaseURL: string): void {
-    delete this._subAssetPromiseCallbacks[assetBaseURL];
-  }
-
   // Virtual resource mapping
 
   /** @internal */
@@ -575,6 +598,21 @@ export class ResourceManager {
     resources.forEach((resource) => {
       this._virtualPathResourceMap[resource.virtualPath] = resource;
     });
+  }
+
+  /**
+   * Unregister virtual asset paths from the virtual resource map.
+   * @param virtualPaths - Virtual asset paths to remove
+   * @remarks Removing a mapping does not destroy loaded resources or clear cached assets; missing entries and post-destroy calls are no-ops.
+   */
+  unregisterVirtualResources(virtualPaths: readonly string[]): void {
+    const virtualPathMap = this._virtualPathResourceMap;
+    if (!virtualPathMap) {
+      return;
+    }
+    for (let i = 0, n = virtualPaths.length; i < n; i++) {
+      delete virtualPathMap[virtualPaths[i]];
+    }
   }
 
   /**

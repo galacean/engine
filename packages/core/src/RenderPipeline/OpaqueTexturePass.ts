@@ -1,7 +1,6 @@
 import { Camera } from "../Camera";
-import { Engine } from "../Engine";
 import { Downsampling } from "../enums/Downsampling";
-import { Texture, Texture2D, TextureFilterMode } from "../texture";
+import { Texture2D, TextureFilterMode } from "../texture";
 import { RenderTarget } from "../texture/RenderTarget";
 import { TextureWrapMode } from "../texture/enums/TextureWrapMode";
 import { Blitter } from "./Blitter";
@@ -13,17 +12,11 @@ import { RenderContext } from "./RenderContext";
  * @internal
  * Opaque texture pass.
  */
-export class OpaqueTexturePass extends PipelinePass {
-  private _cameraColorTexture: Texture;
-  private _renderTarget: RenderTarget;
+export class OpaqueTexturePass extends PipelinePass<Texture2D> {
+  private _renderTarget: RenderTarget | null = null;
 
-  constructor(engine: Engine) {
-    super(engine);
-  }
-
-  onConfig(camera: Camera, cameraColorTexture: Texture): void {
-    this._cameraColorTexture = cameraColorTexture;
-
+  override onRender(context: RenderContext, cameraColorTexture: Texture2D): void {
+    const camera = context.camera;
     const downsampling = camera.opaqueTextureDownsampling;
     const isNoDownsampling = downsampling === Downsampling.None;
 
@@ -38,17 +31,19 @@ export class OpaqueTexturePass extends PipelinePass {
       null,
       false,
       false,
-      !camera.enableHDR,
+      !camera._isInternalFormatHDR(),
       1,
       TextureWrapMode.Clamp,
       isNoDownsampling ? TextureFilterMode.Point : TextureFilterMode.Bilinear
     );
 
     this._renderTarget = opaqueRenderTarget;
+    Blitter.blitTexture(this.engine, cameraColorTexture, opaqueRenderTarget);
+    camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, opaqueRenderTarget.getColorTexture(0));
   }
 
-  override onRender(context: RenderContext): void {
-    Blitter.blitTexture(this.engine, <Texture2D>this._cameraColorTexture, this._renderTarget);
-    context.camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, this._renderTarget.getColorTexture(0));
+  release(): void {
+    this.engine._renderTargetPool.freeRenderTarget(this._renderTarget);
+    this._renderTarget = null;
   }
 }

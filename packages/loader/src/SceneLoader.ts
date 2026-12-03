@@ -14,7 +14,7 @@ import {
 } from "@galacean/engine-core";
 import { resolveRefItem } from "./schema/refs";
 import type { RefItem } from "./schema/CommonSchema";
-import { SpecularMode, type SceneFile } from "./schema/SceneSchema";
+import type { SceneFile } from "./schema/SceneSchema";
 import { ParserContext, ParserType, SceneParser } from "./resource-deserialize";
 
 function loadRef<T extends EngineObject>(
@@ -43,7 +43,6 @@ export function applySceneData(
     // parse ambient light
     const ambient = sceneData.ambient;
     if (ambient) {
-      const useCustomAmbient = ambient.specularMode === SpecularMode.Custom;
       const useSH = ambient.diffuseMode === DiffuseMode.SphericalHarmonics;
 
       scene.ambientLight.diffuseIntensity = ambient.diffuseIntensity;
@@ -54,24 +53,12 @@ export function applySceneData(
         scene.ambientLight.diffuseSolidColor.set(solidColor[0], solidColor[1], solidColor[2], solidColor[3]);
       }
 
-      if (useCustomAmbient && ambient.customAmbientLight != null) {
-        promises.push(
-          loadRef<any>(refs, ambient.customAmbientLight, resourceManager, "scene.ambient.customAmbientLight").then(
-            (ambientLight) => {
-              scene.ambientLight.specularTexture = ambientLight?.specularTexture;
-            }
-          )
-        );
-      }
-
-      if (ambient.ambientLight != null && (!useCustomAmbient || useSH)) {
+      if (ambient.ambientLight != null) {
         promises.push(
           loadRef<any>(refs, ambient.ambientLight, resourceManager, "scene.ambient.ambientLight").then(
             (ambientLight) => {
-              if (!useCustomAmbient) {
-                scene.ambientLight.specularTexture = ambientLight?.specularTexture;
-              }
-
+              if (scene.destroyed) return;
+              scene.ambientLight.specularTexture = ambientLight?.specularTexture;
               if (useSH) {
                 scene.ambientLight.diffuseSphericalHarmonics = ambientLight?.diffuseSphericalHarmonics;
               }
@@ -95,10 +82,12 @@ export function applySceneData(
         if (background.skyMesh != null && background.skyMaterial != null) {
           promises.push(
             loadRef<Mesh>(refs, background.skyMesh, resourceManager, "scene.background.skyMesh").then((mesh) => {
+              if (scene.destroyed) return;
               scene.background.sky.mesh = mesh;
             }),
             loadRef<any>(refs, background.skyMaterial, resourceManager, "scene.background.skyMaterial").then(
               (material) => {
+                if (scene.destroyed) return;
                 scene.background.sky.material = material;
               }
             )
@@ -111,6 +100,7 @@ export function applySceneData(
         if (background.texture != null) {
           promises.push(
             loadRef<any>(refs, background.texture, resourceManager, "scene.background.texture").then((texture) => {
+              if (scene.destroyed) return;
               scene.background.texture = texture;
             })
           );
@@ -172,27 +162,40 @@ export function applySceneData(
   return Promise.all(promises).then(() => {});
 }
 
-@resourceLoader(AssetType.Scene, ["scene"], true)
+@resourceLoader(AssetType.Scene, ["scene"], false)
 class SceneLoader extends Loader<Scene> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<Scene> {
     const { engine } = resourceManager;
-    return new AssetPromise((resolve, reject, setTaskCompleteProgress) => {
-      resourceManager
-        ._request<SceneFile>(item.url!, { ...item, type: "json" })
-        .then((data: SceneFile) => {
-          const scene = new Scene(engine, data.scene.name ?? "");
+    return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
+      let aborted = false;
+      let scene: Scene | undefined;
+      const requestPromise = resourceManager._request<SceneFile>(item.url!, { ...item, type: "json" });
+      const abort = () => {
+        if (aborted) return;
+        aborted = true;
+        requestPromise.cancel();
+        scene?.destroy();
+      };
+      onCancel(abort);
+      requestPromise
+        .onProgress(undefined, setTaskDetailProgress)
+        .then(async (data: SceneFile) => {
+          if (aborted) return;
+          scene = new Scene(engine, data.scene.name ?? "");
           const context = new ParserContext(engine, ParserType.Scene, scene);
           const parser = new SceneParser(data, context, scene);
-          parser._collectDependentAssets(data);
           context._setTaskCompleteProgress = setTaskCompleteProgress;
+          parser._collectDependentAssets(data);
           parser.start();
-          return parser.promise.then(() => {
-            return applySceneData(scene, data.scene, resourceManager, data.refs).then(() => {
-              resolve(scene);
-            });
-          });
+          await parser.promise;
+          if (aborted) return;
+          await applySceneData(scene, data.scene, resourceManager, data.refs);
+          if (!aborted) resolve(scene);
         })
-        .catch(reject);
+        .catch((error) => {
+          reject(error);
+          abort();
+        });
     });
   }
 }
