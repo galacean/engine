@@ -1,0 +1,48 @@
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_a20fbf413cca3c::t_c6cfd105fb2477 32
+packages/design/src/physics/IPhysicsScene.ts
+  s_a20fbf413cca3c::t_c6cfd105fb2477 13
+  s_a20fbf413cca3c::t_fe54854b792e60 11
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a20fbf413cca3c::t_c6cfd105fb2477 794-795,1131,1138,1168,1215-1216,1238
+packages/physics-physx/src/PhysXPhysics.ts
+  s_a20fbf413cca3c::t_c6cfd105fb2477 48
+packages/core/src/physics/PhysicsScene.ts
+  s_a20fbf413cca3c::t_c6cfd105fb2477 388-389
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_a20fbf413cca3c::t_c6cfd105fb2477 91
+docs/en/physics/overall.mdx
+  s_a20fbf413cca3c::t_386bac1a90fe86 40
+docs/zh/physics/overall.mdx
+  s_a20fbf413cca3c::t_eb86e937804174 40
+packages/physics-physx/libs/physx.release.js
+  s_a20fbf413cca3c::t_35d5c58a1dc46c 1
+packages/physics-physx/libs/physx.release.mjs
+  s_a20fbf413cca3c::t_b8fbb4a8b753bd 1
+packages/physics-physx/libs/physx.release.simd.js
+  s_a20fbf413cca3c::t_2e31d8f48e963d 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_a20fbf413cca3c::t_dc127dadb6a830 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "390b8c0fe8af7cc1d5637cacf1e14e48ee4114d3",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5f65cabd0e78ac": 114,
+    "t_9c790c4e876ae7": 114,
+    "t_c6cfd105fb2477": 114,
+    "t_fe54854b792e60": 114
+  }
+}
