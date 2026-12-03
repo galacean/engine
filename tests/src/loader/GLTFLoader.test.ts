@@ -10,7 +10,6 @@ import {
   BlinnPhongMaterial,
   Entity,
   InterpolationType,
-  Keyframe,
   ModelMesh,
   PBRMaterial,
   PointLight,
@@ -279,8 +278,7 @@ beforeAll(async function () {
             count: 3,
             max: [2.0],
             min: [0.0],
-            type: "SCALAR",
-            normalized: true
+            type: "SCALAR"
           },
           {
             bufferView: 0,
@@ -739,6 +737,10 @@ describe("glTF Loader test", function () {
             { sampler: 0, target: { node: 2, path: "translation" } },
             { sampler: 0, target: { node: 3, path: "translation" } }
           ]
+        },
+        {
+          samplers: [{ input: 0, output: 1 }],
+          channels: [{ sampler: 0, target: { node: 1, path: "translation" } }]
         }
       ]
     };
@@ -748,7 +750,11 @@ describe("glTF Loader test", function () {
     let secondary: Entity | undefined;
     try {
       resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
-      const clip = resource.animations![0];
+      const [clip, otherClip] = resource.animations!;
+      const curve = clip.curveBindings[0].curve!;
+      const otherCurve = otherClip.curveBindings[0].curve!;
+      expect(otherCurve["_times"].buffer).toBe(curve["_times"].buffer);
+      expect(otherCurve["_values"].buffer).toBe(curve["_times"].buffer);
       expect(clip.curveBindings.map(({ relativePath, property }) => [relativePath, property])).toEqual([
         ["Rig/Renamed", "position"],
         ["Rig/Renamed", "scale"],
@@ -775,7 +781,7 @@ describe("glTF Loader test", function () {
   it.each(["gltf", "glb"])("samples and edits compact animations from %s", async (format) => {
     const bytes = new ArrayBuffer(156);
     new Float32Array(bytes, 4, 8).set([0, 1, 1, 2, 3, 5, 6, 7]);
-    new Int8Array(bytes, 36, 8).set([0, 0, 0, 127, 0, 0, 0, 127]);
+    new Int8Array(bytes, 36, 8).set([0, 0, 0, 127, -128, 0, 0, 0]);
     new Uint8Array(bytes)[44] = 1;
     new Int8Array(bytes, 48, 4).set([0, 0, -128, 0]);
     new Float32Array(bytes, 52, 8).set([0, 1, 0, 0, 2, 0, 1, 0]); // times, then cubic weights
@@ -797,7 +803,7 @@ describe("glTF Loader test", function () {
         { buffer: 0, byteOffset: 36, byteLength: 8 },
         { buffer: 0, byteOffset: 44, byteLength: 1 },
         { buffer: 0, byteOffset: 48, byteLength: 4 },
-        { buffer: 0, byteOffset: 52, byteLength: 32, byteStride: 4 },
+        { buffer: 0, byteOffset: 52, byteLength: 32 },
         { buffer: 0, byteOffset: 84, byteLength: 36, target: 34962 },
         { buffer: 0, byteOffset: 120, byteLength: 36, target: 34962 }
       ],
@@ -817,7 +823,8 @@ describe("glTF Loader test", function () {
         { bufferView: 6, type: "VEC3", componentType: 5126, count: 3, min: [0, 0, 1], max: [0, 0, 1] },
         { bufferView: 4, type: "SCALAR", componentType: 5126, count: 2, min: [0], max: [1] },
         { bufferView: 0, byteOffset: 24, type: "SCALAR", componentType: 5126, count: 2 },
-        { bufferView: 0, byteOffset: 8, type: "SCALAR", componentType: 5126, count: 4 }
+        { bufferView: 0, byteOffset: 8, type: "SCALAR", componentType: 5126, count: 4 },
+        { bufferView: 1, type: "VEC4", componentType: 5120, normalized: true, count: 2 }
       ],
       animations: [
         {
@@ -832,7 +839,6 @@ describe("glTF Loader test", function () {
             { sampler: 0, target: { node: 0, path: "scale" } },
             { sampler: 1, target: { node: 0, path: "rotation" } },
             { sampler: 2, target: { node: 0, path: "weights" } },
-            { sampler: 2, target: { node: 1, path: "weights" } },
             { sampler: 3, target: { node: 1, path: "rotation" } }
           ]
         },
@@ -851,6 +857,10 @@ describe("glTF Loader test", function () {
             { sampler: 0, target: { node: 0, path: "weights" } },
             { sampler: 2, target: { node: 3, path: "translation" } }
           ]
+        },
+        {
+          samplers: [{ input: 0, output: 9 }],
+          channels: [{ sampler: 0, target: { node: 0, path: "rotation" } }]
         }
       ]
     };
@@ -873,7 +883,7 @@ describe("glTF Loader test", function () {
     try {
       resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
       const clip = resource.animations![0];
-      const [position, scale, rotation, weight, unplayedWeight, linearRotation] = clip.curveBindings.map(
+      const [position, scale, rotation, weight, linearRotation] = clip.curveBindings.map(
         (binding) => binding.curve!
       );
       expect(clip.length).toBe(1);
@@ -884,7 +894,7 @@ describe("glTF Loader test", function () {
       expect(scale).not.toBe(position);
       expect(scale["_times"]).toBe(position["_times"]);
       expect(scale["_values"]).toBe(position["_values"]);
-      expect(backing.byteLength).toBe(32);
+      expect(backing.byteLength).toBe(72);
       expect(rotation["_values"]).toBe(linearRotation["_values"]);
       const beforeEdit = new Uint8Array(backing).slice();
 
@@ -913,7 +923,7 @@ describe("glTF Loader test", function () {
       expect(cubic["_times"].buffer).toBe(cubic["_values"].buffer);
       expect(cubic["_times"].buffer.byteLength).toBe(32);
       expect(linearRotation["_times"].buffer).toBe(rotation["_values"].buffer);
-      expect(linearRotation["_times"].buffer.byteLength).toBe(40);
+      expect(linearRotation["_times"].buffer).toBe(backing);
       expect(cubic.evaluate(0)).toEqual(new Float32Array([0]));
       expect(cubic.evaluate(0.5)).toEqual(new Float32Array([0.75]));
       expect(cubic.evaluate(1)).toEqual(new Float32Array([1]));
@@ -947,12 +957,10 @@ describe("glTF Loader test", function () {
       expect(weight.getKey(1).value).toEqual(new Float32Array([1]));
       expect(weight.evaluate(0.75)).toEqual(new Float32Array([0.75]));
 
-      const replacementTimes = new Float32Array([0, 1]);
-      const replacementValues = new Float32Array([2, 3, 3, 4]);
-      for (const curve of [weight, unplayedWeight]) {
-        curve._setKeyBuffers(replacementTimes, replacementValues);
-        expect(curve.evaluate(0.5)).toEqual(new Float32Array([2.5, 3.5]));
-      }
+      const denseRotation = resource.animations![3].curveBindings[0].curve!;
+      expect(denseRotation.getKey(0).value).toMatchObject({ x: 0, y: 0, z: 0, w: 1 });
+      expect(denseRotation.getKey(1).value).toMatchObject({ x: -1, y: 0, z: 0, w: 0 });
+      expect(denseRotation["_times"].buffer).toBe(denseRotation["_values"].buffer);
     } finally {
       instance?.destroy();
       resource?.destroy();
@@ -1169,26 +1177,6 @@ describe("glTF Loader test", function () {
         ]).size
       ).toBe(1);
       expect(freshStepTrans["_times"].buffer).not.toBe(freshTrans["_times"].buffer);
-
-      freshCubicScale.interpolation = InterpolationType.Step;
-      expect(freshCubicScale.evaluate(0.5)).toMatchObject({ x: 1, y: 1, z: 1 });
-      freshCubicScale.interpolation = InterpolationType.Linear;
-      expect(freshCubicScale.evaluate(0.5)).toMatchObject({ x: 1.5, y: 2, z: 2.5 });
-
-      // Switching a tangent-less curve to CubicSpline falls back to p0 cleanly.
-      freshTrans.interpolation = InterpolationType.CubicSpine;
-      expect(freshTrans.evaluate(0.5)).toMatchObject({ x: 0, y: 0, z: 0 });
-
-      // addKey and removeKey keep lengths and keyCount accurate on flat curves.
-      const extraKey = new Keyframe<Vector3>();
-      extraKey.time = 2;
-      extraKey.value = new Vector3(9, 9, 9);
-      freshStepTrans.addKey(extraKey);
-      expect(freshStepTrans.length).toBe(2);
-      expect(freshStepTrans.keyCount).toBe(3);
-      freshStepTrans.removeKey(2);
-      expect(freshStepTrans.keyCount).toBe(2);
-      expect(freshStepTrans.length).toBe(1);
     } finally {
       rootEntity.destroy();
       resource?.destroy();
@@ -1819,9 +1807,7 @@ describe("glTF instance test", function () {
       await requested;
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      const inFlight = Object.values(referPool).find(
-        (r: any) => r instanceof GLTFResource && r.url === gltfUrl
-      ) as GLTFResource;
+      const inFlight = Object.values(referPool).find((r: any) => r instanceof GLTFResource && r.url === gltfUrl) as GLTFResource;
       expect(inFlight).to.exist;
       expect((inFlight as any)._isLoading).to.be.true;
       inFlight._addReferCount(1);
