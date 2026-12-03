@@ -1,0 +1,21 @@
+packages/core/src/mesh/ModelMesh.ts
+  s_c453592f41a650::t_987fd1973c9f2a 144,149
+tests/src/core/ModelMesh.test.ts
+  s_c453592f41a650::t_cb7ab839c5acc9 692,702-707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "eff8e03659585dc8eeae3bd0f2b02a62a988b5d2",
+  "prompts": {},
+  "sessions": {
+    "s_c453592f41a650": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aeb-3438-7ef2-ae83-d67fabaf87d9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
