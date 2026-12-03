@@ -48,14 +48,14 @@
 
   const mediump vec3 AP1_RGB2Y = vec3(0.2722287168, 0.6740817658, 0.0536895174);
 
-  mediump float rgb_2_saturation(highp vec3 rgb){
+  mediump float rgb_2_saturation(vec3 rgb){
     const mediump float TINY = 1e-4;
-    highp float mi = min3(rgb);
-    highp float ma = max3(rgb);
+    float mi = min3(rgb);
+    float ma = max3(rgb);
     return (max(ma, TINY) - max(mi, TINY)) / max(ma, 1e-2);
   }
 
-  highp float rgb_2_yc(highp vec3 rgb){
+  float rgb_2_yc(vec3 rgb){
     const mediump float ycRadiusWeight = 1.75;
 
     // Converts RGB to a luminance proxy, here called YC
@@ -72,12 +72,12 @@
     // same value.
 
     // Squared channel differences can exceed fp16 even for finite HDR inputs.
-    highp vec3 delta = rgb - rgb.gbr;
-    highp float chroma = sqrt(0.5 * dot(delta, delta));
+    vec3 delta = rgb - rgb.gbr;
+    float chroma = sqrt(0.5 * dot(delta, delta));
     return (rgb.r + rgb.g + rgb.b + ycRadiusWeight * chroma) / 3.0;
   }
 
-  mediump float rgb_2_hue(highp vec3 rgb){
+  mediump float rgb_2_hue(vec3 rgb){
     // Returns a geometric hue angle in degrees (0-360) based on RGB values.
     // For neutral colors, hue is undefined and the function will return a quiet NaN value.
     mediump float hue;

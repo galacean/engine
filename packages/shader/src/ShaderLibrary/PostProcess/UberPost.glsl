@@ -5,8 +5,8 @@
 #ifdef ENABLE_EFFECT_COLOR_GRADING
 	#include "ShaderLibrary/PostProcess/ColorGrading.glsl"
 	highp sampler2D renderer_BlitTexture;
-	#define UberRGB highp vec3
-	#define UberRGBA highp vec4
+	#define UberRGB vec3
+	#define UberRGBA vec4
 #else
 	mediump sampler2D renderer_BlitTexture;
 	#define UberRGB mediump vec3

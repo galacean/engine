@@ -5,12 +5,12 @@
 #include "ShaderLibrary/PostProcess/Tonemapping/ACES/RRT.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/ACES/ODT.glsl"
 
-vec3 ACESTonemap(highp vec3 color){
-    highp vec3 aces = sRGB_2_AP0 * color;
+vec3 ACESTonemap(vec3 color){
+    vec3 aces = sRGB_2_AP0 * color;
 
     // --- Glow module --- //
     mediump float saturation = rgb_2_saturation(aces);
-    highp float ycIn = rgb_2_yc(aces);
+    float ycIn = rgb_2_yc(aces);
     mediump float s = sigmoid_shaper((saturation - 0.4) / 0.2);
     float addedGlow = 1.0 + glow_fwd(ycIn, RRT_GLOW_GAIN * s, RRT_GLOW_MID);
     aces *= addedGlow;

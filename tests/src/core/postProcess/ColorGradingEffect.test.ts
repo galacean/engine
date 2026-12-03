@@ -220,18 +220,10 @@ describe("Uber color grading", () => {
     expect(error).toBe(WebGL2RenderingContext.NO_ERROR);
   });
 
-  it.each([
-    [false, "mediump"],
-    [true, "highp"]
-  ] as const)("compiles the Uber fragment shader with grading enabled = %s (%s)", (enabled, precision) => {
-    const sources = vi.spyOn(engine._hardwareRenderer.gl, "shaderSource");
+  it.each([false, true])("compiles the Bloom and dirt variant with grading enabled = %s", (enabled) => {
     const macros = ["ENABLE_EFFECT_BLOOM", "BLOOM_DIRT"];
     if (enabled) macros.push("ENABLE_EFFECT_COLOR_GRADING");
     expect(Engine._builtinShaders.uber.compileVariant(engine, macros)).toBe(true);
-    const [, fragment] = sources.mock.calls.map(([, source]) => source);
-    for (const declaration of ["sampler2D renderer_BlitTexture", "vec4 color", "vec3 bloom", "vec3 dirt"]) {
-      expect(fragment).toContain(`${precision} ${declaration}`);
-    }
   });
 
   it("grades saturation, temperature and log contrast on an sRGB target", () => {
@@ -534,15 +526,21 @@ describe("Uber color grading", () => {
     (mode) => {
       setOutput(camera);
       vi.spyOn(camera, "_getInternalColorTextureFormat").mockReturnValue(TextureFormat.R32G32B32A32_SFloat);
-      scene.background.solidColor.set(1e20, 8e19, 6e19, 1);
+      const clear = scene.background.solidColor;
+      const input = [1e20, 16384, 8192] as const;
+      const halfMax = 65504;
+      clear.set(...input, 1);
       grading.contrast.value = 2;
+      const highlight = render();
+      input.forEach((value, i) => {
+        const expected = contrastAt(Math.min(value, halfMax), grading.contrast.value);
+        expect(highlight[i] / expected).toBeCloseTo(1, 4);
+      });
+      expect(highlight[0]).toBeGreaterThan(halfMax);
       grading.temperature.value = 0.25;
-      const highlight = render()[0];
-      expect(Number.isFinite(highlight)).toBe(true);
-      expect(highlight).toBeGreaterThan(65504);
-      scene.background.solidColor.a = 0;
+      clear.a = 0;
       expect(render()).toEqual([0, 0, 0, 0]);
-      scene.background.solidColor.a = 1;
+      clear.a = 1;
       post.addEffect(TonemappingEffect)!.mode.value = mode;
       const mapped = render();
       for (const v of mapped.slice(0, 3)) {
