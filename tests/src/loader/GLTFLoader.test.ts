@@ -912,7 +912,8 @@ describe("glTF Loader test", function () {
       expect(cubic["_times"].buffer).not.toBe(backing);
       expect(cubic["_times"].buffer).toBe(cubic["_values"].buffer);
       expect(cubic["_times"].buffer.byteLength).toBe(32);
-      expect(linearRotation["_times"].buffer.byteLength).toBe(8);
+      expect(linearRotation["_times"].buffer).toBe(rotation["_values"].buffer);
+      expect(linearRotation["_times"].buffer.byteLength).toBe(40);
       expect(cubic.evaluate(0)).toEqual(new Float32Array([0]));
       expect(cubic.evaluate(0.5)).toEqual(new Float32Array([0.75]));
       expect(cubic.evaluate(1)).toEqual(new Float32Array([1]));
@@ -920,8 +921,8 @@ describe("glTF Loader test", function () {
       const gappedClip = resource.animations![2];
       expect(gappedClip.curveBindings).toHaveLength(1);
       const gapped = gappedClip.curveBindings[0].curve!;
-      expect(gapped["_times"].buffer.byteLength).toBe(8);
-      expect(gapped["_values"].buffer.byteLength).toBe(8);
+      expect(gapped["_times"].buffer).toBe(gapped["_values"].buffer);
+      expect(gapped["_times"].buffer.byteLength).toBe(16);
       expect(gapped.evaluate(0.5)).toEqual(new Float32Array([6.5]));
 
       instance = resource.instantiateSceneRoot();
@@ -1156,8 +1157,18 @@ describe("glTF Loader test", function () {
       expect(rotationQuaternion.length()).toBeCloseTo(1, 5);
       expect(Math.hypot(m[0], m[1], m[2])).toBeCloseTo(scale.x, 5);
 
-      const [freshTrans, , freshCubicScale] = baseClip.curveBindings.map((b) => b.curve!);
+      const [freshTrans, freshRot, freshCubicScale, freshWeight] = baseClip.curveBindings.map((b) => b.curve!);
       const freshStepTrans = overlayClip.curveBindings[0].curve!;
+      expect(
+        new Set([
+          freshTrans["_times"].buffer,
+          freshTrans["_values"].buffer,
+          freshRot["_values"].buffer,
+          freshCubicScale["_values"].buffer,
+          freshWeight["_values"].buffer
+        ]).size
+      ).toBe(1);
+      expect(freshStepTrans["_times"].buffer).not.toBe(freshTrans["_times"].buffer);
 
       freshCubicScale.interpolation = InterpolationType.Step;
       expect(freshCubicScale.evaluate(0.5)).toMatchObject({ x: 1, y: 1, z: 1 });

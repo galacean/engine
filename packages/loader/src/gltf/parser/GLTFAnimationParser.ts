@@ -135,15 +135,11 @@ export class GLTFAnimationParser extends GLTFParser {
       if (requested.has(index)) return;
       requested.add(index);
       const accessor = accessors![index];
-      const { bufferView: viewIndex, sparse, type, componentType, normalized } = accessor;
+      const { bufferView: viewIndex, sparse, type, componentType } = accessor;
       const byteStride = viewIndex === undefined ? undefined : bufferViews![viewIndex].byteStride;
-      if (
-        normalized ||
-        componentType !== AccessorComponentType.FLOAT ||
-        viewIndex === undefined ||
-        sparse ||
-        (byteStride && byteStride !== GLTFUtils.getAccessorTypeSize(type) * Float32Array.BYTES_PER_ELEMENT)
-      ) {
+      const elementBytes =
+        GLTFUtils.getAccessorTypeSize(type) * GLTFUtils.getComponentType(componentType).BYTES_PER_ELEMENT;
+      if (viewIndex === undefined || sparse || (byteStride && byteStride !== elementBytes)) {
         pending.push(
           GLTFUtils.getAccessorBuffer(context, bufferViews, accessor).then(({ data }) => {
             unpacked.set(index, data);
@@ -176,18 +172,21 @@ export class GLTFAnimationParser extends GLTFParser {
 
     return AssetPromise.all([bindings, AssetPromise.all(pending)]).then(([result]) => {
       const { samples, normalizedOutputs } = result;
-      for (const [index, data] of unpacked) {
-        if (samples.has(index)) {
-          samples.set(index, data.byteLength === data.buffer.byteLength ? data : data.slice());
-        }
+      const packedNorms: { index: number; data: TypedArray }[] = [];
+      const packedRaws: { index: number; data: TypedArray }[] = [];
+      let packBytes = 0;
+
+      function queueAccessor(index: number, data: TypedArray): void {
         if (normalizedOutputs?.has(index)) {
-          const scale = GLTFUtils.getNormalizedComponentScale(accessors![index].componentType);
-          const values = new Float32Array(data.length);
-          for (let i = 0, n = data.length; i < n; i++) {
-            // Signed normalized minimum values must clamp to -1
-            values[i] = Math.max(-1, data[i] * scale);
+          packedNorms.push({ index, data });
+          packBytes += data.length * Float32Array.BYTES_PER_ELEMENT;
+        }
+        if (samples.has(index)) {
+          if (data.byteLength === data.buffer.byteLength) {
+            samples.set(index, data);
+          } else {
+            packedRaws.push({ index, data });
           }
-          normalizedOutputs.set(index, values);
         }
       }
 
@@ -197,35 +196,91 @@ export class GLTFAnimationParser extends GLTFParser {
         let end = 0;
         let accessorBytes = 0;
         let active = 0;
+        let allFloatRaw = true;
         for (let i = 0, n = indices.length; i < n; i++) {
           const index = indices[i];
-          if (!samples.has(index)) continue;
+          const isSample = samples.has(index);
+          const isNorm = normalizedOutputs?.has(index) ?? false;
+          if (!isSample && !isNorm) continue;
           indices[active++] = index;
-          const { byteOffset = 0, count, type } = accessors![index];
-          const byteLength = count * GLTFUtils.getAccessorTypeSize(type) * Float32Array.BYTES_PER_ELEMENT;
-          start = Math.min(start, byteOffset);
-          end = Math.max(end, byteOffset + byteLength);
-          accessorBytes += byteLength;
+          const { byteOffset = 0, count, type, componentType } = accessors![index];
+          if (allFloatRaw && isSample && !isNorm && componentType === AccessorComponentType.FLOAT) {
+            const byteLength = count * GLTFUtils.getAccessorTypeSize(type) * Float32Array.BYTES_PER_ELEMENT;
+            start = Math.min(start, byteOffset);
+            end = Math.max(end, byteOffset + byteLength);
+            accessorBytes += byteLength;
+          } else {
+            allFloatRaw = false;
+          }
         }
         if (!active) continue;
 
-        const byteLength = end - start;
-        // Retain the clip's shared range when it fits in the size of the individual copies
-        const shareRange = byteLength <= accessorBytes;
-        const retained =
-          shareRange && byteLength !== buffer.byteLength ? buffer.slice(viewOffset + start, viewOffset + end) : buffer;
-        const baseOffset = retained === buffer ? viewOffset : -start;
+        const rangeBytes = end - start;
+        // Reuse a whole backing buffer or slice a compact multi-accessor FLOAT range directly;
+        // pack fragmented, single-accessor, or normalized views into one clip buffer below.
+        if (allFloatRaw && rangeBytes <= accessorBytes && (active > 1 || rangeBytes === buffer.byteLength)) {
+          const retained =
+            rangeBytes !== buffer.byteLength ? buffer.slice(viewOffset + start, viewOffset + end) : buffer;
+          const baseOffset = retained === buffer ? viewOffset : -start;
+          for (let i = 0; i < active; i++) {
+            const index = indices[i];
+            const { byteOffset = 0, count, type } = accessors![index];
+            samples.set(
+              index,
+              new Float32Array(retained, baseOffset + byteOffset, count * GLTFUtils.getAccessorTypeSize(type))
+            );
+          }
+          continue;
+        }
+
         for (let i = 0; i < active; i++) {
           const index = indices[i];
-          const { byteOffset = 0, count, type } = accessors![index];
-          const values = new Float32Array(
-            retained,
-            baseOffset + byteOffset,
-            count * GLTFUtils.getAccessorTypeSize(type)
+          const { byteOffset = 0, count, type, componentType } = accessors![index];
+          const ArrayType = GLTFUtils.getComponentType(componentType);
+          queueAccessor(
+            index,
+            new ArrayType(buffer, viewOffset + byteOffset, count * GLTFUtils.getAccessorTypeSize(type))
           );
-          samples.set(index, shareRange ? values : values.slice());
         }
       }
+
+      for (const [index, data] of unpacked) {
+        queueAccessor(index, data);
+      }
+
+      for (let i = 0, n = packedRaws.length; i < n; i++) {
+        const { BYTES_PER_ELEMENT, byteLength } = packedRaws[i].data;
+        packBytes = Math.ceil(packBytes / BYTES_PER_ELEMENT) * BYTES_PER_ELEMENT + byteLength;
+      }
+
+      if (packedNorms.length || packedRaws.length) {
+        const slab = new ArrayBuffer(packBytes);
+        let offset = 0;
+
+        for (let i = 0, n = packedNorms.length; i < n; i++) {
+          const { index, data } = packedNorms[i];
+          const scale = GLTFUtils.getNormalizedComponentScale(accessors![index].componentType);
+          const values = new Float32Array(slab, offset, data.length);
+          for (let j = 0, m = data.length; j < m; j++) {
+            // Signed normalized minimum values must clamp to -1
+            values[j] = Math.max(-1, data[j] * scale);
+          }
+          normalizedOutputs!.set(index, values);
+          offset += values.byteLength;
+        }
+
+        for (let i = 0, n = packedRaws.length; i < n; i++) {
+          const { index, data } = packedRaws[i];
+          const align = data.BYTES_PER_ELEMENT;
+          offset = Math.ceil(offset / align) * align;
+          const ArrayType = GLTFUtils.getComponentType(accessors![index].componentType);
+          const values = new ArrayType(slab, offset, data.length);
+          values.set(data);
+          samples.set(index, values);
+          offset += data.byteLength;
+        }
+      }
+
       return result;
     });
   }
