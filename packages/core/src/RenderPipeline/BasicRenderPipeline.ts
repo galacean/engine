@@ -37,6 +37,12 @@ import { PipelineStage } from "./enums/PipelineStage";
 export class BasicRenderPipeline {
   /** @internal */
   _cullingResults: CullingResults;
+  /** @internal */
+  _exposureRenderTarget: RenderTarget | null = null;
+  /** @internal */
+  _exposureSwapRenderTarget: RenderTarget | null = null;
+  /** @internal */
+  _exposureHistoryFrame = -1;
 
   private _camera: Camera;
   private _lastCanvasSize = new Vector2();
@@ -81,6 +87,7 @@ export class BasicRenderPipeline {
     this._finalPass.destroy();
 
     this._releaseFrameTargets();
+    this._releaseExposureRenderTargets();
     this._camera = null!;
   }
 
@@ -200,6 +207,16 @@ export class BasicRenderPipeline {
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
+  }
+
+  /** @internal */
+  _releaseExposureRenderTargets(): void {
+    const pool = this._camera.engine._renderTargetPool;
+    pool.freeRenderTarget(this._exposureRenderTarget);
+    pool.freeRenderTarget(this._exposureSwapRenderTarget);
+    this._exposureRenderTarget = null;
+    this._exposureSwapRenderTarget = null;
+    this._exposureHistoryFrame = -1;
   }
 
   private _releaseFrameTargets(): void {
@@ -327,6 +344,7 @@ export class BasicRenderPipeline {
       }
       postProcessManager._releaseSwapRenderTarget();
       postProcessManager._releaseOutputRenderTarget();
+      this._releaseExposureRenderTargets();
     }
 
     // Final pass

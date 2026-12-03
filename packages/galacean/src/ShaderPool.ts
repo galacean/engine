@@ -22,6 +22,7 @@ import {
   UberSource,
   FinalSRGBSource,
   FinalAntiAliasingSource,
+  ExposureSource,
   BloomSource,
   ScalableAmbientOcclusionSource
 } from "@galacean/engine-shader";
@@ -62,6 +63,7 @@ export class ShaderPool {
       uber: Shader._createFromPrecompiled(UberSource),
       finalSRGB: Shader._createFromPrecompiled(FinalSRGBSource),
       finalAntiAliasing: Shader._createFromPrecompiled(FinalAntiAliasingSource),
+      exposure: Shader._createFromPrecompiled(ExposureSource),
       bloom: Shader._createFromPrecompiled(BloomSource),
       scalableAmbientOcclusion: Shader._createFromPrecompiled(ScalableAmbientOcclusionSource)
     };

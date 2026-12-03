@@ -3,6 +3,15 @@ order: 1
 title: 后处理效果
 ---
 
+## 曝光（Exposure）
+
+[API](/apis/core/#ExposureEffect)
+
+曝光在 Bloom 阈值计算和色调映射之前调整场景的线性亮度。使用 `PostProcess.addEffect(ExposureEffect)` 将曝光添加到全局或局部 Volume。
+
+- `Fixed` 是默认模式。`compensation` 以 EV 为单位，`+1` 使亮度翻倍，`-1` 使亮度减半，`0` 保持当前亮度。
+- `Automatic` 以 18% 灰为测光基准。`minEV` 和 `maxEV` 限制测得的亮度，`speedUp` 和 `speedDown` 分别控制场景变亮和变暗时的适应速度，`compensation` 调整适应后的曝光。设备缺少浮点颜色渲染目标时使用固定曝光倍率。
+
 ## 泛光（Bloom）
 
 [API](/apis/core/#BloomEffect)
