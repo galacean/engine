@@ -17,13 +17,25 @@ export class ColorGradingEffect extends PostProcessEffect {
   /** @internal */
   static readonly _gradingBackdropProp = ShaderProperty.getByName("material_GradingBackdrop");
 
-  /** White-balance offset from cool (-1) to warm (1). Defaults to 0. */
+  /**
+   * White-balance offset from cool (-1) to warm (1).
+   * @defaultValue `0`
+   */
   temperature = new PostProcessEffectFloatParameter(0, -1, 1);
-  /** White-balance offset from green (-1) to magenta (1). Defaults to 0. */
+  /**
+   * White-balance offset from green (-1) to magenta (1).
+   * @defaultValue `0`
+   */
   tint = new PostProcessEffectFloatParameter(0, -1, 1);
-  /** Logarithmic contrast multiplier around 18% gray, from 0 to 2. Defaults to 1. */
+  /**
+   * Logarithmic contrast multiplier around 18% gray, from 0 to 2.
+   * @defaultValue `1`
+   */
   contrast = new PostProcessEffectFloatParameter(1, 0, 2);
-  /** Multiplier for color differences from Rec. 709 luminance gray, from 0 to 2. Defaults to 1. */
+  /**
+   * Multiplier for color differences from Rec. 709 luminance gray, from 0 to 2.
+   * @defaultValue `1`
+   */
   saturation = new PostProcessEffectFloatParameter(1, 0, 2);
 
   /** @inheritdoc */

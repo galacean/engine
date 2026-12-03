@@ -5,7 +5,12 @@ const LINEAR_TO_LMS = [0.390405, 0.549941, 0.00892632, 0.0708416, 0.963172, 0.00
 const LMS_TO_LINEAR = [2.85847, -1.62879, -0.024891, -0.210182, 1.1582, 0.000324281, -0.041812, -0.118169, 1.06867];
 const D65_X = 0.31271;
 const DAYLIGHT_4000K_X_OFFSET = 0.382343625 - D65_X;
-const d65Lms = ciexyToLms(D65_X, 0.32902, new Vector3());
+// The reference white is linear RGB (1, 1, 1) in the same LMS basis as the pixels.
+const d65Lms = new Vector3(
+  LINEAR_TO_LMS[0] + LINEAR_TO_LMS[1] + LINEAR_TO_LMS[2],
+  LINEAR_TO_LMS[3] + LINEAR_TO_LMS[4] + LINEAR_TO_LMS[5],
+  LINEAR_TO_LMS[6] + LINEAR_TO_LMS[7] + LINEAR_TO_LMS[8]
+);
 const balance = new Vector3();
 
 /** @internal Computes the LMS gains that adapt the selected white point to D65. */

@@ -298,6 +298,61 @@ describe("Uber color grading", () => {
     }
   });
 
+  it("uses the default contrast for NaN and recovers on the next frame", () => {
+    setOutput(camera);
+    scene.background.solidColor.set(0.25, 0.4, 0.16, 1);
+    grading.contrast.value = 1.2;
+    const graded = render();
+    grading.contrast.value = NaN;
+    expectChannels(render(), [0.25, 0.4, 0.16, 1]);
+    grading.contrast.value = 1.2;
+    expectChannels(render(), graded);
+    expect(scene.postProcessManager.getBlendEffect(ColorGradingEffect).contrast.value).toBe(1.2);
+  });
+
+  it("removes negative and invalid HDR channels before white balance can mix them", () => {
+    setOutput(camera);
+    const source = new Texture2D(engine, 1, 1, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const onRender = PostProcessUberPass.prototype.onRender;
+    vi.spyOn(PostProcessUberPass.prototype, "onRender").mockImplementation(function (view, _, destination) {
+      onRender.call(this, view, source, destination);
+    });
+    grading.temperature.value = 0.45;
+    grading.tint.value = 0.25;
+    const sample = (r: number, g: number, b: number) => {
+      source.setPixelBuffer(new Float32Array([r, g, b, 1]));
+      return render();
+    };
+    const blue = sample(0, 0, 0.25);
+    expect(blue[2]).toBeGreaterThan(0);
+    expectChannels(sample(-1, NaN, 0.25), blue);
+    expectChannels(sample(-Infinity, Infinity, 0.25), sample(0, 65504, 0.25));
+  });
+
+  it("preserves additive RGB at zero alpha in the final canvas output", () => {
+    scene.background.solidColor.set(0, 0, 0, 0);
+    addParticle().baseColor.set(0, 0, 0.5, 0.5);
+    setOutput(camera);
+    const target = camera.renderTarget;
+    for (const saturation of [1, 0]) {
+      grading.saturation.value = saturation;
+      camera.renderTarget = target;
+      const linear = render();
+      expect(linear[2]).toBeGreaterThan(0);
+      expect(linear[3]).toBe(0);
+      camera.renderTarget = null;
+      engine.update();
+      const gl = engine._hardwareRenderer.gl;
+      const pixel = new Uint8Array(4);
+      gl.readPixels(SIZE >> 1, SIZE >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      expectChannels(
+        Array.from(pixel, (v) => v / 255),
+        [...linear.slice(0, 3).map(Color.linearToSRGBSpace), 0],
+        2
+      );
+    }
+  });
+
   it("isolates GPU tint and volume overrides across two cameras in both render orders", () => {
     scene.background.solidColor.set(0.25, 0.25, 0.25, 1);
     const second = addCamera("Second");
@@ -560,21 +615,25 @@ describe("Uber color grading", () => {
     expect(blue).toBeGreaterThan(0);
   });
 
-  it("keeps high-contrast HDR highlights finite through ACES", () => {
-    setOutput(camera);
-    scene.background.solidColor.set(256, 200, 160, 1);
-    grading.contrast.value = 2;
-    grading.temperature.value = 0.25;
-    expect(render()[0]).toBeGreaterThan(65504);
-    scene.background.solidColor.a = 0;
-    expect(render()).toEqual([0, 0, 0, 0]);
-    scene.background.solidColor.a = 1;
-    post.addEffect(TonemappingEffect)!.mode.value = TonemappingMode.ACES;
-    const mapped = render();
-    for (const v of mapped.slice(0, 3)) {
-      expect(v).toBeGreaterThan(0.95);
-      expect(v).toBeLessThanOrEqual(1);
+  it.each([TonemappingMode.Neutral, TonemappingMode.ACES])(
+    "keeps bright float32 highlights finite in mode %s",
+    (mode) => {
+      setOutput(camera);
+      vi.spyOn(camera, "_getInternalColorTextureFormat").mockReturnValue(TextureFormat.R32G32B32A32_SFloat);
+      scene.background.solidColor.set(1e10, 8e9, 6e9, 1);
+      grading.contrast.value = 2;
+      grading.temperature.value = 0.25;
+      expect(render()[0]).toBeGreaterThan(65504);
+      scene.background.solidColor.a = 0;
+      expect(render()).toEqual([0, 0, 0, 0]);
+      scene.background.solidColor.a = 1;
+      post.addEffect(TonemappingEffect)!.mode.value = mode;
+      const mapped = render();
+      for (const v of mapped.slice(0, 3)) {
+        expect(v).toBeGreaterThan(0.95);
+        expect(v).toBeLessThanOrEqual(1);
+      }
+      expect(mapped[3]).toBe(1);
     }
-    expect(mapped[3]).toBe(1);
-  });
+  );
 });

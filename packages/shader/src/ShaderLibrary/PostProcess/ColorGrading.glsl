@@ -1,11 +1,14 @@
 #ifndef COLOR_GRADING_INCLUDED
 #define COLOR_GRADING_INCLUDED
 
+#include "ShaderLibrary/PostProcess/PostCommon.glsl"
+
 mat4 material_WhiteBalanceMatrix;
 vec2 material_ColorGradingParams; // Contrast and saturation multipliers.
 vec3 material_GradingBackdrop;
 
 highp vec3 gradeRGB(highp vec3 rgb) {
+	rgb = sanitizeHDR(rgb);
 	highp vec3 graded = max(mat3(material_WhiteBalanceMatrix) * rgb, vec3(0.0));
 	highp float contrast = material_ColorGradingParams.x;
 	if (contrast != 1.0) {

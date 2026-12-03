@@ -67,10 +67,11 @@ void frag(UberVaryings v) {
 		color.rgb = applyColorGrading(color.rgb, color.a, v.v_gradedBackdrop);
 	#endif
 	#ifdef ENABLE_EFFECT_TONEMAPPING
+		color.rgb = min(sanitizeHDR(color.rgb), vec3(HALF_MAX));
 		#if TONEMAPPING_MODE == 0
 			color.rgb = neutralTonemap(color.rgb);
 		#elif TONEMAPPING_MODE == 1
-			color.rgb = ACESTonemap(clamp(color.rgb, 0.0, HALF_MAX));
+			color.rgb = ACESTonemap(color.rgb);
 		#endif
 		color.rgb = clamp(color.rgb, 0.0, 1.0);
 	#endif
