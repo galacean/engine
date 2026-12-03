@@ -14,9 +14,7 @@ import { Rigidbody } from "./Rigidbody";
  * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
 export class CharacterController extends Collider implements ICloneHook<CharacterController> {
-  // A Transform hook can sync another controller while publishing a moved position.
-  private static readonly _tempMovePosition = new Vector3();
-  private static readonly _tempSyncPosition = new Vector3();
+  private static readonly _tempWorldPosition = new Vector3();
   private static readonly _tempUpDirection = new Vector3();
 
   private _radius = 0.5;
@@ -158,7 +156,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     this._registeredScene?.physics._syncColliders();
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
-    const position = CharacterController._tempMovePosition;
+    const position = CharacterController._tempWorldPosition;
     const flags = controller.move(disp, minDist, elapsedTime, position);
     position.subtract(this._syncedCenter);
     const transform = this.entity.transform;
@@ -190,7 +188,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     const lossyScale = transform.lossyWorldScale;
     const position = transform.worldPosition;
     const controller = this._controller;
-    const capsulePosition = CharacterController._tempSyncPosition;
+    const capsulePosition = CharacterController._tempWorldPosition;
     let center = this.center;
     if (center.x !== 0 || center.y !== 0 || center.z !== 0) {
       Vector3.transformNormal(center, worldMatrix, capsulePosition);

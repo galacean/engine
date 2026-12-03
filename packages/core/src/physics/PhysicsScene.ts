@@ -983,8 +983,6 @@ export class PhysicsScene {
       } finally {
         this._writingBackBody = null;
       }
-      // A custom Transform setter can grow WASM memory and detach the pose view.
-      if (values.length === 0) values = poses.values;
     }
   }
 

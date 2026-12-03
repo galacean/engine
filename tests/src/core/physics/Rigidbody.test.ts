@@ -2432,42 +2432,6 @@ describe("Rigidbody", function () {
     expect(sleeping.isSleeping()).toBe(true);
   });
 
-  it("writes nested sleeping poses when WASM memory grows during parent Transform publication", () => {
-    const physics = engine.sceneManager.activeScene.physics;
-    const parent = rootEntity.createChild("kinematic-parent");
-    const driver = parent.addComponent(Rigidbody);
-    driver.isKinematic = true;
-    const child = parent.createChild("sleeping-child");
-    child.transform.setPosition(0, 5, 0);
-    child.addComponent(BoxCollider);
-    const sleeping = child.addComponent(Rigidbody);
-    sleeping.useGravity = false;
-    sleeping.sleep();
-    physics._update(physics.fixedTimeStep);
-
-    const wasm = backend._physX;
-    const oldBuffer = wasm.HEAPF32.buffer;
-    const publishPosition = Object.getOwnPropertyDescriptor(Transform.prototype, "worldPosition")!.set!;
-    let allocation = 0;
-    const publish = vi.spyOn(parent.transform, "worldPosition", "set").mockImplementation((position) => {
-      allocation = wasm._malloc(oldBuffer.byteLength);
-      publishPosition.call(parent.transform, position);
-    });
-    try {
-      driver.move(new Vector3(10, 0, 0));
-      physics._update(physics.fixedTimeStep);
-      expect(allocation).toBeGreaterThan(0);
-      expect(wasm.HEAPF32.buffer).not.toBe(oldBuffer);
-      expect(parent.transform.worldPosition.x).toBeCloseTo(10, 4);
-      expect(child.transform.worldPosition.x).toBeCloseTo(0, 4);
-      expect(child.transform.worldPosition.y).toBeCloseTo(5, 4);
-      expect(sleeping.isSleeping()).toBe(true);
-    } finally {
-      publish.mockRestore();
-      if (allocation) wasm._free(allocation);
-    }
-  });
-
   it("rejects physics components and materials before insertion when physics is not initialized on the Engine", async () => {
     const noPhysicsEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
     try {
