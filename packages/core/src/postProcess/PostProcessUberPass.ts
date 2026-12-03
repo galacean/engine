@@ -52,8 +52,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    const gradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
-    return bloomBlend?.isValid() || gradingBlend?.isValid() || tonemappingBlend?.isValid();
+    const colorGradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
+    return bloomBlend?.isValid() || colorGradingBlend?.isValid() || tonemappingBlend?.isValid();
   }
 
   /**
@@ -96,23 +96,23 @@ export class PostProcessUberPass extends PostProcessPass {
     this._bloomMaterial.destroy();
   }
 
-  private _setupColorGrading(blend: ColorGradingEffect | undefined): void {
-    const data = this._uberMaterial.shaderData;
-    if (!blend?.isValid()) {
-      data.disableMacro(ColorGradingEffect._enableMacro);
+  private _setupColorGrading(colorGradingBlend: ColorGradingEffect | undefined): void {
+    const uberShaderData = this._uberMaterial.shaderData;
+    if (!colorGradingBlend?.isValid()) {
+      uberShaderData.disableMacro(ColorGradingEffect._enableMacro);
       return;
     }
-    data.enableMacro(ColorGradingEffect._enableMacro);
-    const { contrast, saturation, temperature, tint } = blend;
+    uberShaderData.enableMacro(ColorGradingEffect._enableMacro);
+    const { contrast, saturation, temperature, tint } = colorGradingBlend;
     // The LogC3 contrast curve lifts black only below neutral contrast.
     const gray = 0.18;
     const offset = 0.047996 * gray;
     const zeroLift = contrast.value < 1 ? (gray + offset) * (offset / (gray + offset)) ** contrast.value - offset : 0;
-    data.getVector3(ColorGradingEffect._colorGradingParams).set(contrast.value, saturation.value, zeroLift);
+    uberShaderData.getVector3(ColorGradingEffect._colorGradingParams).set(contrast.value, saturation.value, zeroLift);
     ColorGradingEffect._computeWhiteBalanceMatrix(
       temperature.value,
       tint.value,
-      data.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
+      uberShaderData.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
     );
   }
 
