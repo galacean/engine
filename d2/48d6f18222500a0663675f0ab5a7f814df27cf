@@ -1,0 +1,36 @@
+packages/core/src/Transform.ts
+  s_2180d985f4e67c::t_47b721861fe676 290-293
+  s_2180d985f4e67c::t_110140b6177350 706,750,825,827,830
+  s_2180d985f4e67c::t_7f8a4a2269fe4d 32,40,239-244,294-296,627,663-670,704-705,707-709,748-749,751-752,835-850,899,918,939-941,943,962-965
+  s_2180d985f4e67c::t_53fb0496c105fe 948
+  s_2180d985f4e67c::t_e2b8619d5a632b 31,966-967
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_47b721861fe676 510
+packages/ui/src/component/UITransform.ts
+  s_2180d985f4e67c::t_7f8a4a2269fe4d 385,408
+tests/src/core/Transform.test.ts
+  s_2180d985f4e67c::t_7f8a4a2269fe4d 190-209
+tests/src/core/physics/Collider.test.ts
+  s_2180d985f4e67c::t_53fb0496c105fe 254-271
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_47b721861fe676 182,190
+packages/math/src/Matrix.ts
+  s_2180d985f4e67c::t_47b721861fe676 16,82-96
+  s_2180d985f4e67c::t_a42f77f3f9a762 97-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d248d6f18222500a0663675f0ab5a7f814df27cf",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

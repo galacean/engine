@@ -1,0 +1,36 @@
+tests/src/core/resource/CachedAssetCancellation.test.ts
+  s_5aefc7bb726cf6::t_803f29c8ba03d5 2-156,159,171-172
+  s_5aefc7bb726cf6::t_bdb8d97c855b67 1,157-158,160-170
+packages/core/src/asset/ResourceManager.ts
+  s_5aefc7bb726cf6::t_f11dee8168c9ee 48-49,161-166,168-177,228-232,244-255,393-394,399-400,451
+  s_5aefc7bb726cf6::t_803f29c8ba03d5 5,396-398
+  s_5aefc7bb726cf6::t_f198cfdeea69b5 401-402,433-450,452-454,475,479
+packages/core/src/asset/AssetPromise.ts
+  s_5aefc7bb726cf6::t_f11dee8168c9ee 172-183
+  s_5aefc7bb726cf6::t_803f29c8ba03d5 252
+  s_5aefc7bb726cf6::t_3f85ab4b113a04 102,119,128,248-251
+packages/core/src/asset/CachedAssetLoad.ts
+  s_5aefc7bb726cf6::t_f11dee8168c9ee 1-2,4,6,11-17,20-29,38-50,52-53,57-62,68-72,78-79,90-93,95-100,102-106
+  s_5aefc7bb726cf6::t_803f29c8ba03d5 3,5,9,18-19,30-37,51,54-56,63-67,73-77,81,83-89,94,101
+  s_5aefc7bb726cf6::t_df5d6a259ed56d 7-8,10,80,82
+packages/loader/src/gltf/parser/GLTFParserContext.ts
+  s_5aefc7bb726cf6::t_f11dee8168c9ee 42,58,193,196,199
+packages/loader/src/RenderTargetLoader.ts
+  s_5aefc7bb726cf6::t_f11dee8168c9ee 20,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6d06effe0c4b7906900d592b2ab0f94714971e8a",
+  "prompts": {},
+  "sessions": {
+    "s_5aefc7bb726cf6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c0f-3edd-7e32-95ea-24caa36bcc7c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

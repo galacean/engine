@@ -1,0 +1,19 @@
+packages/core/src/env-probe/CubeProbe.ts
+  s_824aaacca9b3a9::t_8e905c8b17145b 32-34,36-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f588029c3676a39ada85350a70f2d056611460e8",
+  "prompts": {},
+  "sessions": {
+    "s_824aaacca9b3a9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23088-f67b-70c3-ba5d-946f9bb5ac8b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

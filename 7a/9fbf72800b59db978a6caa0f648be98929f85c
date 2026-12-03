@@ -1,0 +1,14 @@
+packages/shader-compiler/src/codeGen/GLESVisitor.ts
+  h_c385727b10f40c 135,386-405
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7a9fbf72800b59db978a6caa0f648be98929f85c",
+  "prompts": {},
+  "humans": {
+    "h_c385727b10f40c": {
+      "author": "shensi.zxd <shensi.zxd@antgroup.com>"
+    }
+  }
+}

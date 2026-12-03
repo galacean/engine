@@ -1,0 +1,34 @@
+tests/src/core/physics/PhysicsScene.test.ts
+  s_2180d985f4e67c::t_a1dfef9de8edd4 3242
+  s_2180d985f4e67c::t_90da12e7e58a35 1370,3177,3227,3251,3253-3257
+tests/src/core/physics/Collider.test.ts
+  s_2180d985f4e67c::t_b125a0bd28f6bc 677-678
+packages/core/src/Script.ts
+  s_2180d985f4e67c::t_4de96bc63eb340 86-87
+packages/core/src/physics/PhysicsScene.ts
+  s_2180d985f4e67c::t_968d991bf0da20 48,50,52-58,106,110-111,114,943,1051,1100-1112,1138,1144-1150,1153
+packages/design/src/physics/IPhysicsEvents.ts
+  s_2180d985f4e67c::t_d352003c310bd7 26
+packages/design/src/physics/IPhysicsScene.ts
+  s_2180d985f4e67c::t_a8d28d5ed117dc 35-40,229
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_2180d985f4e67c::t_496db0f1ab4566 130-145,425,537
+tests/src/core/physics/RigidbodyOwnership.test.ts
+  s_2180d985f4e67c::t_6f6a19fc126e6d 751-756,758-769,771-774,776-790,792,794-806
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9634380ba12661cc381cceed14f3ca62c6d6a21e",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/core/src/RenderPipeline/RenderQueue.ts
+  h_a3c79ce84ffdc2 11,94,145
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  h_a3c79ce84ffdc2 82
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormalsCommon.glsl
+  h_a3c79ce84ffdc2 12,18
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 19-23,601-681
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1c0f549e7c6c8e26ed7dfd758377a874429da84e",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

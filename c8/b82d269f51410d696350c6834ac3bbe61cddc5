@@ -1,0 +1,56 @@
+packages/physics-physx/src/PhysXPhysics.ts
+  s_2180d985f4e67c::t_4d717212b63230 52,57-60,62-65,68,71-74,226-271,288,303-317,320-336
+  s_2180d985f4e67c::t_bf3b7b1b925658 337
+tests/src/core/physics/fixtures/physxModuleWorker.ts
+  s_2180d985f4e67c::t_4d717212b63230 1-31
+packages/physics-physx/package.json
+  s_2180d985f4e67c::t_b2a8ba9883229d 18
+scripts/test-editor-preload.js
+  s_2180d985f4e67c::t_b2a8ba9883229d 38,43-54,59,73-90
+.github/workflows/release-editor-kit.yml
+  s_2180d985f4e67c::t_b2a8ba9883229d 68
+docs/en/physics/overall.mdx
+  s_2180d985f4e67c::t_4d717212b63230 28-37,40
+scripts/build-official-preload.js
+  s_2180d985f4e67c::t_b2a8ba9883229d 64-71
+tests/package-consumer/HeadlessEngine.test.ts
+  s_2180d985f4e67c::t_b2a8ba9883229d 5,625,632-642,659-669,671-672,675,677,679,681-688,690
+  s_2180d985f4e67c::t_4d717212b63230 670,676
+rollup.config.js
+  s_2180d985f4e67c::t_b2a8ba9883229d 128-137,274-304,311,345-357,360
+docs/zh/physics/overall.mdx
+  s_2180d985f4e67c::t_4d717212b63230 28-37,40
+.github/workflows/release.yml
+  s_2180d985f4e67c::t_b2a8ba9883229d 82
+packages/physics-physx/README.md
+  s_2180d985f4e67c::t_b2a8ba9883229d 24-25,27,29-31
+e2e/case/physx-customUrl.ts
+  s_2180d985f4e67c::t_4d717212b63230 61-62
+e2e/.dev/vite.config.js
+  s_2180d985f4e67c::t_b2a8ba9883229d 13
+.github/workflows/release-official-kit.yml
+  s_2180d985f4e67c::t_b2a8ba9883229d 58
+tests/src/core/physics/PhysXRuntime.test.ts
+  s_2180d985f4e67c::t_2cccf4ca5c6503 10-14
+  s_2180d985f4e67c::t_4d717212b63230 1-9,15-20
+packages/physics-physx/libs/physx.release.mjs
+  s_2180d985f4e67c::t_15c31aae3fdd35 1-2
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_2180d985f4e67c::t_3b5d1efc6df7d8 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c8b82d269f51410d696350c6834ac3bbe61cddc5",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

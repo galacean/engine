@@ -1,0 +1,19 @@
+packages/core/src/physics/PhysicsUtils.ts
+  s_5d95f4b46de395::t_d27dcd54c29ec9 122-131,139-143,157-167,172-177,185-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5e9d4e1191d25e9ffa54fbf0c1c135fa6f40e18a",
+  "prompts": {},
+  "sessions": {
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

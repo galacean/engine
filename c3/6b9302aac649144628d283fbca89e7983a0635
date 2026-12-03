@@ -1,0 +1,102 @@
+world/demos/tree-billboard/index.html
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-154
+world/demos/forest-benchmark/ForestCards.ts
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-14
+world/demos/tree-billboard/Benchmark.ts
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-156
+world/demos.json
+  s_95634ff3d50f3a::t_dda39475f07a9c 62-73
+world/demos/tree-billboard/Octahedral.ts
+  s_95634ff3d50f3a::t_c9efc785cfda39 84,121,128-130,133,140,179,184,224,227,230,233,251
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-83,85-120,122-127,131-132,134-139,141-178,180-183,185-223,225-226,228-229,231-232,234-250,252-288
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_8187dbc7f64e12 290,292
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-19,21-146,148-170,173-289,293-386
+  s_95634ff3d50f3a::t_3d2799a0fff3fc 171-172
+  s_95634ff3d50f3a::t_5c540b25202af5 20,147,291
+world/tests/seed-world/ForestLayout.spec.ts
+  s_95634ff3d50f3a::t_ea90c6f44b71df 1-24
+world/demos/tree-billboard/Billboard.ts
+  s_95634ff3d50f3a::t_3d2799a0fff3fc 3-16,22-24,30-31,35-40,44-45,47,53-58,67-69,88-97,105,152-154,156,160-167,185-187
+  s_95634ff3d50f3a::t_c9efc785cfda39 34,41-43,46,83,99,106-108,138,140,155,200
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-2,17-21,25-29,32-33,48-52,59-66,70-82,84-87,98,101-104,109-137,139,141-151,157-159,168-184,188-199,201-204
+  s_95634ff3d50f3a::t_8187dbc7f64e12 100
+world/demos/forest-benchmark/README.md
+  s_95634ff3d50f3a::t_ea90c6f44b71df 1-10,12-52,56-59
+  s_95634ff3d50f3a::t_5c540b25202af5 11,53-55
+world/demos/forest-benchmark/BENCHMARK.md
+  s_95634ff3d50f3a::t_168a5437ddff84 7-52
+  s_95634ff3d50f3a::t_2afa40c3a36c69 1-6
+world/demos/tree-billboard/OctahedralViews.ts
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-56
+world/demos/forest-benchmark/Forest.ts
+  s_95634ff3d50f3a::t_21b41b280f3087 1,243-249,277-295,297-301,303-310,312-328,330-346,373-381,383-394
+  s_95634ff3d50f3a::t_3d2799a0fff3fc 2-242,250-276,296,311,329,347-372,395-436
+  s_95634ff3d50f3a::t_c9efc785cfda39 302,382
+world/demos/tree-billboard/TreeLighting.glsl
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-38
+world/demos/tree-billboard/ImpostorData.glsl
+  s_95634ff3d50f3a::t_8187dbc7f64e12 18-21
+  s_95634ff3d50f3a::t_c9efc785cfda39 1-3
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 4-17
+world/demos/tree-billboard/CardMesh.ts
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-15
+world/demos/tree-billboard/Billboard.glsl
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-37,39-79,89-112,116,119-128
+  s_95634ff3d50f3a::t_8187dbc7f64e12 113-115,117-118
+  s_95634ff3d50f3a::t_5c540b25202af5 80-88
+  s_95634ff3d50f3a::t_c9efc785cfda39 38
+world/demos/forest-benchmark/benchmark-2026-12-01.json
+  s_95634ff3d50f3a::t_168a5437ddff84 4-1021
+  s_95634ff3d50f3a::t_f3c0b2223b0786 1-3,1022-1024
+world/demos/forest-benchmark/main.ts
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-125,127-215,221-344
+  s_95634ff3d50f3a::t_21b41b280f3087 126
+  s_95634ff3d50f3a::t_3d2799a0fff3fc 216-220
+world/demos/tree-billboard/TreeCapture.ts
+  s_95634ff3d50f3a::t_c9efc785cfda39 48-49,54-55
+  s_95634ff3d50f3a::t_3d2799a0fff3fc 16-17,63-95,97-105,124-128,134-135
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-15,18-47,50-53,56-62,96,106-123,129-133,136-145
+world/demos/tree-billboard/Octahedral.glsl
+  s_95634ff3d50f3a::t_8187dbc7f64e12 215-217
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-41,43-214,218-282
+  s_95634ff3d50f3a::t_c9efc785cfda39 42
+world/tests/seed-world-browser/ForestImpostor.test.ts
+  s_95634ff3d50f3a::t_3d2799a0fff3fc 131-133,143-147,160-170,173-191,201-227,229-252,254-267,269-270,273-275,281-282,284-291,293,301-392
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-130,134-142,148-159,171-172,192-200,228,253,268,271,276-279,283
+  s_95634ff3d50f3a::t_8187dbc7f64e12 272,280,294-295,393-420
+  s_95634ff3d50f3a::t_dd7bf9b4e0d754 292,296-300
+world/demos/tree-billboard/TextureMemory.ts
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-10
+world/demos/forest-benchmark/run.mjs
+  s_95634ff3d50f3a::t_c9efc785cfda39 74,76,82,85,90
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-73,75,77-81,83-84,86-89,91-136
+world/demos/tree-billboard/Tree.ts
+  s_95634ff3d50f3a::t_cfb2ed1bff7da4 1-72
+world/demos/forest-benchmark/ForestLayout.ts
+  s_95634ff3d50f3a::t_11be42029a608b 1-104
+world/demos/forest-benchmark/OrbitBenchmark.ts
+  s_95634ff3d50f3a::t_6b8d4b5485691d 1-169
+world/demos/forest-benchmark/index.html
+  s_95634ff3d50f3a::t_943f55d49ab7bc 1-134
+world/demos/forest-benchmark/style.css
+  s_95634ff3d50f3a::t_7f2a67debc86d7 1-196
+world/tests/seed-world/TreeImpostorViews.spec.ts
+  s_95634ff3d50f3a::t_b472be5e65e908 1-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c36b9302aac649144628d283fbca89e7983a0635",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}
