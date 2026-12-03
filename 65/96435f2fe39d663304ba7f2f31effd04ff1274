@@ -1,0 +1,33 @@
+docs/zh/physics/collider/rigidbody.mdx
+  s_a20fbf413cca3c::t_dcbc549119e09a 63-64
+packages/core/src/physics/Rigidbody.ts
+  s_a20fbf413cca3c::t_54c8425edb3d1e 27-28,102,118,185-186,196-197,219-220,235-236,260,277,293,359,366-367,480-481,611-614,768-776,783,891-896,901-906
+docs/en/physics/collider/rigidbody.mdx
+  s_a20fbf413cca3c::t_dcbc549119e09a 63-64
+packages/core/src/physics/PhysicsScene.ts
+  s_a20fbf413cca3c::t_54c8425edb3d1e 925-930
+tests/src/core/physics/Rigidbody.test.ts
+  s_a20fbf413cca3c::t_72673308c20d0d 1453-1508,1716-1750
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6596435f2fe39d663304ba7f2f31effd04ff1274",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d387c2ed0c4af": 119,
+    "t_54c8425edb3d1e": 119,
+    "t_dcbc549119e09a": 119,
+    "t_fc1e2eae9addbb": 119
+  }
+}
