@@ -1,0 +1,48 @@
+tests/src/ui/UIMaskReceiver.test.ts
+  s_36c3cf651d6a86::t_9cf6e5798172b3 431-451
+  s_36c3cf651d6a86::t_924de72160fcf3 1,358,361,366-370,374,383-395,430,452-503
+tests/src/ui/UIOverlayStencil.test.ts
+  s_36c3cf651d6a86::t_9cf6e5798172b3 10,13,412-420
+  s_36c3cf651d6a86::t_79a527016cb069 2,7,421-503
+packages/core/src/Engine.ts
+  s_36c3cf651d6a86::t_314c44c38219bf 713
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_36c3cf651d6a86::t_d7cad9775fce4c 161,163-164,178-179
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_36c3cf651d6a86::t_b0eab853ef03a7 21
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_36c3cf651d6a86::t_cdc9be16e7158b 152
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_36c3cf651d6a86::t_453d6f908e72f3 32,98-103,109-126,146
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_36c3cf651d6a86::t_37b9312e75e7dc 63
+packages/rhi-webgl/src/WebGLEngine.ts
+  s_36c3cf651d6a86::t_bebf441ed13d61 29-33
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_36c3cf651d6a86::t_763be9168c8fa4 104-106,213-214,333-342,432-433,497-502,513-514,637-638,645-646,650,686-687
+packages/ui/src/component/UICanvas.ts
+  s_36c3cf651d6a86::t_c071e9d81446be 344,424-425
+packages/ui/src/component/UIRenderer.ts
+  s_36c3cf651d6a86::t_b2422abf70b146 11,268-271,275-280,302,307,310
+packages/ui/src/component/mask/MaskPlane.ts
+  s_36c3cf651d6a86::t_ace8f3e5e859b1 266-268,282-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "71d785fe61868f6e56a935f38342e91280707af1",
+  "prompts": {},
+  "sessions": {
+    "s_36c3cf651d6a86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23692-cf7c-7880-932c-a9fb7a58179c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9cf6e5798172b3": 2
+  }
+}

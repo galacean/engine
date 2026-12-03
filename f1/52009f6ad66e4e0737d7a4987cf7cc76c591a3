@@ -1,0 +1,26 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_bd4dd7d663e619 241,268,271,299,320
+packages/core/src/RenderPipeline/Blitter.ts
+  h_bd4dd7d663e619 30-33,37,39-40,52,55-58,62-68
+packages/core/src/postProcess/PostProcessUberPass.ts
+  h_bd4dd7d663e619 209
+packages/core/src/renderingHardwareInterface/RenderBufferLoadAction.ts
+  h_bd4dd7d663e619 1-3,5,7
+packages/core/src/renderingHardwareInterface/RenderBufferStoreAction.ts
+  h_bd4dd7d663e619 1-4,6,8,10,12
+packages/rhi-webgl/src/GLRenderTarget.ts
+  h_bd4dd7d663e619 117,199-206,226,235
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_bd4dd7d663e619 468,479-482,684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f152009f6ad66e4e0737d7a4987cf7cc76c591a3",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
