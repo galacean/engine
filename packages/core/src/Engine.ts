@@ -495,6 +495,7 @@ export class Engine extends EventDispatcher {
     this._canvas._destroy();
 
     this._sceneManager._destroyAllScene();
+    Collider._clear(this);
     PhysicsScene._clearPools();
     this._resourceManager._destroy();
 

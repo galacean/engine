@@ -1,6 +1,5 @@
 import { ICharacterController, IPhysicsActor, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
 import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
-import { ReferResource } from "../asset/ReferResource";
 import { Logger } from "../base";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Component } from "../Component";
@@ -56,6 +55,15 @@ export class Collider extends Component {
     const scale = Math.abs(lossyScale);
     // Keep exact scale when the difference is just Float32 rounding in the world basis.
     return Math.abs(length - scale) < length * 2 ** -23 ? scale : length;
+  }
+
+  /** @internal */
+  static _clear(engine: Engine): void {
+    const material = Collider._defaultMaterials.get(engine);
+    if (material) {
+      Collider._defaultMaterials.delete(engine);
+      material.destroy();
+    }
   }
 
   /** @internal */
@@ -466,7 +474,7 @@ export class Collider extends Component {
       const engine = this.engine;
       material = Collider._defaultMaterials.get(engine);
       if (!material) {
-        material = new DefaultPhysicsMaterial(engine)._nativeMaterial;
+        material = Engine._nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
         Collider._defaultMaterials.set(engine, material);
       }
     }
@@ -570,21 +578,5 @@ export class Collider extends Component {
       shape.setLocalPose(position, rotation);
       if (!this._isTrigger) this._attachedBody?._markMassDirty();
     }
-  }
-}
-
-class DefaultPhysicsMaterial extends ReferResource {
-  readonly _nativeMaterial: IPhysicsMaterial;
-
-  constructor(engine: Engine) {
-    const nativeMaterial = Engine._nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
-    super(engine);
-    this.isGCIgnored = true;
-    this._nativeMaterial = nativeMaterial;
-  }
-
-  protected override _onDestroy(): void {
-    super._onDestroy();
-    this._nativeMaterial.destroy();
   }
 }
