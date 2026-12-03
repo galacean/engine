@@ -158,13 +158,16 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("uses the normal clear path on Metal, invalidates integer targets and preserves partial viewports", () => {
+  it("uses typed clears for integer and mixed MRT on Metal, invalidates on non-Metal and preserves partial viewports", () => {
     const color = createColorTexture(engine);
     const target = new RenderTarget(engine, 16, 16, color, null);
     const integerColor = new Texture2D(engine, 16, 16, TextureFormat.R32G32B32A32_UInt, false, false);
     const integerTarget = new RenderTarget(engine, 16, 16, integerColor, null);
+    const mixedTarget = new RenderTarget(engine, 16, 16, [color, integerColor], null);
     const { targetBlendState } = engine._lastRenderState.blendState;
     const clear = vi.spyOn(gl, "clear");
+    const clearBufferfv = vi.spyOn(gl, "clearBufferfv");
+    const clearBufferuiv = vi.spyOn(gl, "clearBufferuiv");
     const invalidate = vi.spyOn(gl, "invalidateFramebuffer");
     const loadAction = RenderBufferLoadAction.DontCare;
 
@@ -180,23 +183,46 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(readPixel(color, 8, 8)).toEqual([0, 0, 0, 0]);
 
     clear.mockClear();
+    integerColor.setPixelBuffer(new Uint32Array(integerColor.width * integerColor.height * 4).fill(1));
+    targetBlendState.colorWriteMask = ColorWriteMask.Green;
+    gl.colorMask(false, true, false, false);
     rhi.activeRenderTarget(integerTarget, fullViewport, true, 0, undefined, loadAction, engine);
     expect(clear).not.toHaveBeenCalled();
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(clearBufferuiv).toHaveBeenCalledExactlyOnceWith(gl.COLOR, 0, expect.any(Uint32Array));
+    expect(clearBufferfv).not.toHaveBeenCalled();
+    expect(targetBlendState.colorWriteMask).toBe(ColorWriteMask.All);
+    const integerPixel = new Uint32Array(4);
+    gl.readPixels(8, 8, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, integerPixel);
+    expect([...integerPixel]).toEqual([0, 0, 0, 0]);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
 
-    invalidate.mockClear();
-    rhi._preferClearForLoadDontCare = false;
-    rhi.activeRenderTarget(target, fullViewport, true, 0, undefined, loadAction, engine);
+    clearBufferuiv.mockClear();
+    rhi.activeRenderTarget(mixedTarget, fullViewport, true, 0, undefined, loadAction, engine);
+    expect(clearBufferfv).toHaveBeenCalledExactlyOnceWith(gl.COLOR, 0, expect.any(Float32Array));
+    expect(clearBufferuiv).toHaveBeenCalledExactlyOnceWith(gl.COLOR, 1, expect.any(Uint32Array));
     expect(clear).not.toHaveBeenCalled();
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
 
-    invalidate.mockClear();
+    clearBufferfv.mockClear();
+    clearBufferuiv.mockClear();
+    rhi._preferClearForLoadDontCare = false;
+    for (const renderTarget of [target, integerTarget]) {
+      rhi.activeRenderTarget(renderTarget, fullViewport, true, 0, undefined, loadAction, engine);
+      expect(invalidate).toHaveBeenCalledExactlyOnceWith(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+      invalidate.mockClear();
+    }
+
     for (const preferClear of [false, true]) {
       rhi._preferClearForLoadDontCare = preferClear;
       rhi.activeRenderTarget(target, halfViewport, true, 0, undefined, loadAction, engine);
+      rhi.activeRenderTarget(mixedTarget, halfViewport, true, 0, undefined, loadAction, engine);
     }
     expect(invalidate).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
+    expect(clearBufferfv).not.toHaveBeenCalled();
+    expect(clearBufferuiv).not.toHaveBeenCalled();
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 

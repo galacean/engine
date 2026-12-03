@@ -79,6 +79,8 @@ export interface WebGLGraphicDeviceOptions {
  */
 export class WebGLGraphicDevice implements IHardwareRenderer {
   private static _zeroClearColor = new Color(0, 0, 0, 0);
+  private static readonly _zeroFloatClearColor = new Float32Array(4);
+  private static readonly _zeroUIntClearColor = new Uint32Array(4);
 
   readonly supportsRendering = true;
   maxUniformBlockSize: number;
@@ -464,11 +466,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       isFullViewport &&
       renderTarget.colorTextureCount > 0
     ) {
-      const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
-      // Prefer zero clear over invalidate on Metal/fallback drivers to avoid ANGLE robust-init stalls; integer formats must skip gl.clear
-      if (this._preferClearForLoadDontCare && !glRT._hasIntegerColorAttachment) {
+      // Prefer zero clear over invalidate on Metal/fallback drivers to avoid ANGLE robust-init stalls
+      if (this._preferClearForLoadDontCare) {
         if (engine) {
-          this.clearRenderTarget(engine, CameraClearFlags.Color, WebGLGraphicDevice._zeroClearColor);
+          this._clearFrameBufferColorAttachments(engine, renderTarget);
         }
       } else {
         this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, renderTarget, true, false, false);
@@ -766,6 +767,29 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     // Issue stencil invalidation separately to avoid Adreno driver bug where combined depth+stencil invalidation leaks across targets
     if (invalidateStencil) {
       gl.invalidateFramebuffer(glTarget, this._fboStencilAttachment);
+    }
+  }
+
+  private _clearFrameBufferColorAttachments(engine: Engine, renderTarget: RenderTarget): void {
+    const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
+    if (!glRT._hasIntegerColorAttachment) {
+      this.clearRenderTarget(engine, CameraClearFlags.Color, WebGLGraphicDevice._zeroClearColor);
+      return;
+    }
+
+    const gl = this._gl;
+    const { targetBlendState } = engine._lastRenderState.blendState;
+    if (targetBlendState.colorWriteMask !== ColorWriteMask.All) {
+      gl.colorMask(true, true, true, true);
+      targetBlendState.colorWriteMask = ColorWriteMask.All;
+    }
+
+    for (let i = 0, n = renderTarget.colorTextureCount; i < n; i++) {
+      if (renderTarget.getColorTexture(i)!.format === TextureFormat.R32G32B32A32_UInt) {
+        gl.clearBufferuiv(gl.COLOR, i, WebGLGraphicDevice._zeroUIntClearColor);
+      } else {
+        gl.clearBufferfv(gl.COLOR, i, WebGLGraphicDevice._zeroFloatClearColor);
+      }
     }
   }
 
