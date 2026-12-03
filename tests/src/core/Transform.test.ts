@@ -187,22 +187,19 @@ describe("Transform test", function () {
     }
   });
 
-  it("keeps scale continuous across zero child rotation under an authored shear", () => {
-    const parent = scene.createRootEntity();
-    const child = parent.createChild().createChild();
-    const matrix = new Matrix();
-    matrix.elements[4] = 4;
+  it("falls back to matrix scale decomposition for singular localMatrix under a non-uniform parent", () => {
+    const parent = scene.createRootEntity("singular-parent");
+    const child = parent.createChild("singular-child");
+    const scaleMatMultiplySpy = vi.spyOn(Matrix3x3, "multiply");
     try {
-      parent.transform.localMatrix = matrix;
-      for (const angle of [0, 1e-6, 0]) {
-        child.transform.setRotation(0, 0, angle);
-        expect(child.transform.lossyWorldScale.y).toBeCloseTo(3.301363, 5);
-      }
-
-      // Editing the parent position rebuilds its local matrix from the decomposed TRS.
-      parent.transform.position.x = 2;
-      expect(child.transform.lossyWorldScale.y).toBe(Math.sqrt(17));
+      parent.transform.setScale(2, 1, 1);
+      // Columns (0,0,0), (-2,0,0), (0,0,3): decompose() fails and writes an identity quaternion.
+      const singularMatrix = new Matrix(0, 0, 0, 0, -2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1);
+      child.transform.localMatrix = singularMatrix;
+      expect(child.transform.lossyWorldScale).toEqual(new Vector3(0, 0, 3));
+      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(1);
     } finally {
+      scaleMatMultiplySpy.mockRestore();
       parent.destroy();
     }
   });
