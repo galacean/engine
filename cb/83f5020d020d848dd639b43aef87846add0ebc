@@ -1,0 +1,38 @@
+docs/en/physics/collider/overview.mdx
+  s_5d95f4b46de395::t_6ea14aa3874c12 50
+docs/zh/physics/collider/characterController.mdx
+  s_5d95f4b46de395::t_34b51f98b6c96e 56
+packages/core/src/physics/Collider.ts
+  s_5d95f4b46de395::t_9e603dc08e4969 146,148
+  s_5d95f4b46de395::t_8eee42a5993023 155-157
+docs/en/physics/collider/characterController.mdx
+  s_5d95f4b46de395::t_a5031a6a33d8ec 56
+packages/design/src/physics/shape/IPhysicsShape.ts
+  s_5d95f4b46de395::t_9406862545fe72 19
+docs/zh/physics/collider/overview.mdx
+  s_5d95f4b46de395::t_fd6830035d33e6 50
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_5d95f4b46de395::t_267f18498fe1dd 32
+packages/design/src/physics/ICharacterController.ts
+  s_5d95f4b46de395::t_e718bd0fe601b8 20
+tests/src/core/physics/Collider.test.ts
+  s_5d95f4b46de395::t_f2689d9a3248d0 327
+  s_5d95f4b46de395::t_a034f2c4528f60 372,374-375,377
+  s_5d95f4b46de395::t_d02347c6fc4f51 339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cb83f5020d020d848dd639b43aef87846add0ebc",
+  "prompts": {},
+  "sessions": {
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
