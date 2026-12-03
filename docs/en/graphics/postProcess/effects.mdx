@@ -3,6 +3,15 @@ order: 1
 title: Post Process Effects
 ---
 
+## Exposure
+
+[API](/apis/core/#ExposureEffect)
+
+Exposure scales the scene's linear color before Bloom thresholding and Tonemapping. Add it to a global or local volume with `PostProcess.addEffect(ExposureEffect)`.
+
+- `Fixed` is the default mode. A `compensation` of `+1` EV doubles brightness, `-1` EV halves it, and `0` keeps the current brightness.
+- `Automatic` meters the scene against 18% gray. `minEV` and `maxEV` bound the metered luminance. `speedUp` and `speedDown` control adaptation as the scene gets brighter or darker, respectively. `compensation` adjusts the adapted exposure. Devices without floating-point color targets use the fixed multiplier.
+
 ## Bloom
 
 [API](/apis/core/#BloomEffect)

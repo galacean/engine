@@ -113,7 +113,7 @@ export async function runFull(options: Omit<PrecompileOptions, "watch">): Promis
 
   fs.mkdirSync(outputDir, { recursive: true });
 
-  // Emit source indexes before compile so collectIncludeMap can resolve the freshly-built sources.
+  // Refresh the raw source indexes before precompiling.
   if (options.emitSources) {
     emitSources(inputDir);
   }
@@ -229,8 +229,7 @@ async function importReleasePrecompiler(): Promise<unknown> {
   return import("../dist/precompile.main.js");
 }
 
-// Local .glsl come from inputDir; standard library comes from
-// `@galacean/engine-shader/sources` with a sibling-dir fallback for engine self-build cold-start.
+// Engine self-builds read the sibling ShaderLibrary. Consumers resolve the published standard library.
 async function collectIncludeMap(inputDir: string): Promise<Record<string, string>> {
   const map = Object.create(null) as Record<string, string>;
 
@@ -247,7 +246,9 @@ async function collectIncludeMap(inputDir: string): Promise<Record<string, strin
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") throw error;
   }
-  if (sourcesPath) {
+  const sourcePackageRoot = fs.realpathSync(path.resolve(inputDir, "../.."));
+  const isSelfBuild = sourcesPath && path.dirname(path.dirname(sourcesPath)) === sourcePackageRoot;
+  if (sourcesPath && !isSelfBuild) {
     const { shaderLibrary } = requireFromInput(sourcesPath) as {
       shaderLibrary: { source: string; path: string }[];
     };
@@ -255,7 +256,6 @@ async function collectIncludeMap(inputDir: string): Promise<Record<string, strin
       addIncludeSource(map, chunkPath, source);
     }
   } else {
-    // Engine self-build cold-start has no generated sources entry yet.
     const siblingLibrary = path.join(path.dirname(inputDir), "ShaderLibrary");
     if (fs.existsSync(siblingLibrary)) {
       for (const file of findFiles(siblingLibrary, ".glsl")) {

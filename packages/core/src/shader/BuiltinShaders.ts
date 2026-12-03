@@ -23,6 +23,7 @@ export interface BuiltinShaders {
   readonly uber: Shader;
   readonly finalSRGB: Shader;
   readonly finalAntiAliasing: Shader;
+  readonly exposure: Shader;
   readonly bloom: Shader;
   readonly scalableAmbientOcclusion: Shader;
 }

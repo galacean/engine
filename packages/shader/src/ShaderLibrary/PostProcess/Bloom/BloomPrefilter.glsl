@@ -2,6 +2,7 @@
 #define BLOOM_PREFILTER
 
 #include "ShaderLibrary/PostProcess/PostCommon.glsl"
+#include "ShaderLibrary/PostProcess/ExposureCommon.glsl"
 
 mediump sampler2D renderer_BlitTexture;
 vec4 material_BloomParams;
@@ -47,6 +48,10 @@ void frag(Varyings v) {
 
     // Reject NaN/Inf and negatives before thresholding (min(NaN, HALF_MAX) returns HALF_MAX on Metal/Vulkan)
     color = max(mix(vec3(0.0), color, lessThanEqual(abs(color), vec3(HALF_MAX))), vec3(0.0));
+
+    #ifdef ENABLE_EFFECT_EXPOSURE
+      color = min(color * getExposure(), vec3(HDR_SAFE_MAX));
+    #endif
 
     // Thresholding
     mediump float brightness = max3(color);
