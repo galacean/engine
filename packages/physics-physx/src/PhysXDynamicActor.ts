@@ -1,26 +1,18 @@
 import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine";
 import { PhysXActor } from "./PhysXActor";
-import { PhysXPhysics } from "./PhysXPhysics";
+import type { PhysXPhysics } from "./PhysXPhysics";
 
 /**
  * Dynamic PhysX rigid actor controlled by forces or kinematic motion.
  */
 export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
-  private readonly _physXPhysics: PhysXPhysics;
-
-  constructor(physXPhysics: PhysXPhysics, position: Vector3, rotation: Quaternion) {
-    super();
-    this._physXPhysics = physXPhysics;
-    this._pxActor = physXPhysics._pxPhysics.createRigidDynamic(
-      position.x,
-      position.y,
-      position.z,
-      rotation.x,
-      rotation.y,
-      rotation.z,
-      rotation.w
-    );
+  constructor(
+    private readonly _physXPhysics: PhysXPhysics,
+    position: Vector3,
+    rotation: Quaternion
+  ) {
+    super(_physXPhysics, position, rotation, "createRigidDynamic");
   }
 
   /**

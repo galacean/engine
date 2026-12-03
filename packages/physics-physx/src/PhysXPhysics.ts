@@ -13,10 +13,10 @@ import {
   IStaticActor,
   MeshColliderCookingFlag
 } from "@galacean/engine-design";
+import { PhysXActor } from "./PhysXActor";
 import { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXStaticActor } from "./PhysXStaticActor";
 import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
 import { PhysXBoxShape } from "./shape/PhysXBoxShape";
 import { PhysXCapsuleShape } from "./shape/PhysXCapsuleShape";
@@ -88,7 +88,7 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createStaticActor }
    */
   createStaticActor(position: Vector3, rotation: Quaternion): IStaticActor {
-    return new PhysXStaticActor(this, position, rotation);
+    return new PhysXActor(this, position, rotation, "createRigidStatic");
   }
 
   /**

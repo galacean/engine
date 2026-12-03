@@ -1,18 +1,36 @@
 import { IPhysicsActor } from "@galacean/engine-design";
 import { Quaternion, Utils, Vector3 } from "@galacean/engine";
+import type { PhysXPhysics } from "./PhysXPhysics";
 import { PhysXShape } from "./shape/PhysXShape";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
 
 /**
  * PhysX rigid actor with a set of attached shapes.
  */
-export abstract class PhysXActor implements IPhysicsActor {
-  /** @internal  */
+export class PhysXActor implements IPhysicsActor {
+  /** @internal */
   _scene: PhysXPhysicsScene | null = null;
   /** @internal */
-  _pxActor: any;
+  readonly _pxActor: any;
   /** @internal */
   _shapeIds = new Array<number>();
+
+  constructor(
+    physics: PhysXPhysics,
+    position: Vector3,
+    rotation: Quaternion,
+    create: "createRigidStatic" | "createRigidDynamic"
+  ) {
+    this._pxActor = physics._pxPhysics[create](
+      position.x,
+      position.y,
+      position.z,
+      rotation.x,
+      rotation.y,
+      rotation.z,
+      rotation.w
+    );
+  }
 
   /**
    * {@inheritDoc IPhysicsActor.addShape }
