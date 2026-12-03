@@ -40,6 +40,7 @@ class OverrideCallScript extends Script {
 class ReferenceScript extends Script {
   target: ReferenceScript = null;
   overrideTarget: ReferenceScript = null;
+  targetEntity: Entity | null = null;
 }
 
 Loader.registerClass("MeshRenderer", MeshRenderer);
@@ -524,6 +525,46 @@ describe("Prefab instance overrides", () => {
     }
   });
 
+  it("does not load later overrides on a component after one fails", async () => {
+    const base = await PrefabParser.parse(engine, "base.prefab", {
+      version: "2.0",
+      refs: [],
+      entities: [{}],
+      components: [],
+      root: 0
+    });
+    const getResource = vi
+      .spyOn(engine.resourceManager, "getResourceByRef")
+      .mockReturnValueOnce(AssetPromise.resolve(base));
+    const selector = { type: "Transform", index: 0 };
+    try {
+      const loading = PrefabParser.parse(engine, "failed-override.prefab", {
+        version: "2.0",
+        refs: [{ url: "base.prefab" }, { url: "unused.json" }],
+        entities: [
+          {
+            instance: {
+              asset: 0,
+              overrides: {
+                componentProps: [
+                  { path: [], selector, calls: [{ method: "missingMethod" }] },
+                  { path: [], selector, calls: [{ method: "setPosition", args: [{ $ref: 1 }, 0, 0] }] }
+                ]
+              }
+            }
+          }
+        ],
+        components: [],
+        root: 0
+      });
+      await expect(loading).rejects.toThrow("missingMethod");
+      expect(getResource.mock.calls.map(([ref]) => ref.url)).toEqual(["base.prefab"]);
+    } finally {
+      getResource.mockRestore();
+      base.destroy();
+    }
+  });
+
   it("should add components via addedComponents", async () => {
     const nestedPrefabData: PrefabFile = {
       version: "2.0",
@@ -636,12 +677,12 @@ describe("Prefab instance overrides", () => {
     }
   );
 
-  it("should add entities via addedEntities", async () => {
+  it("attaches added entities before component overrides resolve references to them", async () => {
     const nestedPrefabData: PrefabFile = {
       version: "2.0",
       refs: [],
-      entities: [{ name: "root" }],
-      components: [],
+      entities: [{ name: "root", components: [0] }],
+      components: [{ type: "ReferenceScript" }],
       root: 0
     };
     const nestedPrefab = await PrefabParser.parse(engine, "nested-ae.prefab", nestedPrefabData);
@@ -657,14 +698,24 @@ describe("Prefab instance overrides", () => {
           instance: {
             asset: 0,
             overrides: {
-              addedEntities: [{ parent: [] as number[], entity: 2 }]
+              addedEntities: [{ parent: [], entity: 2 }],
+              componentProps: [
+                {
+                  path: [],
+                  selector: { type: "ReferenceScript", index: 0 },
+                  props: {
+                    targetEntity: { $entity: [1, 0] },
+                    target: { $component: { entity: [1, 0], type: "ReferenceScript", index: 0 } }
+                  }
+                }
+              ]
             }
           }
         },
         {
           name: "addedChild",
           position: [1, 2, 3] as [number, number, number],
-          components: [0]
+          components: [0, 1]
         }
       ],
       components: [
@@ -672,7 +723,8 @@ describe("Prefab instance overrides", () => {
           type: "OverrideCallScript",
           props: { value: "base" },
           calls: [{ method: "captureResolvedArgs", args: ["inline"] }]
-        }
+        },
+        { type: "ReferenceScript" }
       ],
       root: 0
     };
@@ -683,6 +735,9 @@ describe("Prefab instance overrides", () => {
     const instanceEntity = root.children[0];
     expect(instanceEntity.children.length).toBe(1);
     const addedChild = instanceEntity.children[0];
+    const reference = instanceEntity.getComponent(ReferenceScript);
+    expect(reference.targetEntity).toBe(addedChild);
+    expect(reference.target?.entity).toBe(addedChild);
     expect(addedChild.name).toBe("addedChild");
     expect(addedChild.transform.position.x).toBe(1);
     expect(addedChild.transform.position.y).toBe(2);
