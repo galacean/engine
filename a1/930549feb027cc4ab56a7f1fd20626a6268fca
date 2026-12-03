@@ -1,0 +1,24 @@
+tests/src/core/physics/Rigidbody.test.ts
+  s_a6e92bef1d6a3a::t_bd891a9e48ddbd 587,775-794,796-801,803,811-812,814-821,823-825,994-1001,1003-1004,1006,1008-1028,1030-1031,1360-1418,1465-1478,1497-1517,1520-1532,2031,2040-2047,2049-2050
+  s_a6e92bef1d6a3a::t_57ad0c13f8af53 585-586,795,802,804-810,813,822
+packages/core/src/physics/Rigidbody.ts
+  s_a6e92bef1d6a3a::t_092ab716949f3e 41-49,155,174,205-210,239-242,351,370-373,412,479-480,487-488,495-496,513-515,519-524,668-669,726,748,815-840,929-933,938-940,948-950
+tests/src/core/physics/RigidbodyOwnership.test.ts
+  s_a6e92bef1d6a3a::t_63728b55b034cc 103,105,107,281,286-287,912,1133,1179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a1930549feb027cc4ab56a7f1fd20626a6268fca",
+  "prompts": {},
+  "sessions": {
+    "s_a6e92bef1d6a3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2376d-6b0f-7692-954c-9e19ed79e8e3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
