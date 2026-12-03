@@ -3871,6 +3871,7 @@ export async function mountSeedWorldDemo(
     document.body.dataset.worldReady = "true";
     seedWorldBootTrace.finish();
     seedWorldMonitor.reportBootFinish();
+    camera.entity.addComponent(SeedWorldFrameMonitor).worldCamera = camera;
     seedWorldMonitor.startFpsSampling();
     // Release startup offscreen-load deferrals now that first-screen reveal and boot trace have completed.
     animals?.setStartupDeferOffscreenCamera(undefined);
@@ -4523,6 +4524,16 @@ class SeedDemoFrame extends Script {
   }
   override onUpdate(dt: number): void {
     this.tick(dt);
+  }
+}
+
+class SeedWorldFrameMonitor extends Script {
+  worldCamera?: Camera;
+
+  override onEndRender(camera: Camera): void {
+    if (camera !== this.worldCamera || camera.renderTarget) return;
+    const { width, height } = camera.pixelViewport;
+    if (width > 0 && height > 0) seedWorldMonitor.recordRenderedFrame();
   }
 }
 

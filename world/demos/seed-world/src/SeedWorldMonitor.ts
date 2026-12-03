@@ -727,7 +727,6 @@ export class SeedWorldMonitorController {
 
   // Low-overhead FPS sampler
   private _fpsSamplingEnabled = false;
-  private _fpsRafId: number | undefined;
   private _fpsLastFrameMs: number | undefined;
   private _fpsFrameCount = 0;
   private _fpsTotalFrameMs = 0;
@@ -766,12 +765,11 @@ export class SeedWorldMonitorController {
         this._backgroundCount += 1;
         this._summaryRevision += 1;
         this._reportBootVisibility("visibility_hidden");
-        this._stopFpsRaf();
+        this._fpsLastFrameMs = undefined;
         this.flushSessionSummary("visibility_hidden");
       } else {
         this._resumeVisibleClock();
         this._summaryRevision += 1;
-        if (this._fpsSamplingEnabled) this._startFpsRaf();
       }
     });
   };
@@ -1352,6 +1350,7 @@ export class SeedWorldMonitorController {
     let lostAtPerfMs: number | undefined;
     const onLost = () => {
       this._safeRun("webglContextLost", () => {
+        this._fpsLastFrameMs = undefined;
         this._webglContextLostCount += 1;
         this._summaryRevision += 1;
         lostAtPerfMs = this._nowPerfMs();
@@ -1369,6 +1368,7 @@ export class SeedWorldMonitorController {
     };
     const onRestored = () => {
       this._safeRun("webglContextRestored", () => {
+        this._fpsLastFrameMs = undefined;
         const now = this._nowPerfMs();
         const downDurationMs = lostAtPerfMs !== undefined ? roundMs(now - lostAtPerfMs) : undefined;
         lostAtPerfMs = undefined;
@@ -1506,14 +1506,27 @@ export class SeedWorldMonitorController {
 
   startFpsSampling(): void {
     this._fpsSamplingEnabled = true;
-    if (this._document?.visibilityState !== "hidden") {
-      this._startFpsRaf();
-    }
   }
 
   stopFpsSampling(): void {
     this._fpsSamplingEnabled = false;
-    this._stopFpsRaf();
+    this._fpsLastFrameMs = undefined;
+  }
+
+  /** Records a completed render of the world camera. */
+  recordRenderedFrame(): void {
+    if (!this._fpsSamplingEnabled || this._document?.visibilityState === "hidden") return;
+    const now = this._nowPerfMs();
+    const previous = this._fpsLastFrameMs;
+    this._fpsLastFrameMs = now;
+    if (previous === undefined) return;
+    const dt = now - previous;
+    if (dt <= 0 || dt > MAX_FPS_FRAME_DELTA_MS) return;
+    this._fpsFrameCount += 1;
+    this._fpsTotalFrameMs += dt;
+    if (dt > SLOW_FRAME_THRESHOLD_MS) this._fpsSlowFrameCount += 1;
+    if (dt > JANK_FRAME_THRESHOLD_MS) this._fpsJankFrameCount += 1;
+    if (dt > this._fpsMaxFrameMs) this._fpsMaxFrameMs = dt;
   }
 
   flushSessionSummary(trigger: "pagehide" | "visibility_hidden" | "dispose" | "manual" = "manual"): boolean {
@@ -2098,40 +2111,6 @@ export class SeedWorldMonitorController {
   private _getCurrentVisibleDurationMs(): number {
     if (this._visibleSincePerfMs === undefined) return this._visibleDurationAccumMs;
     return this._visibleDurationAccumMs + Math.max(0, this._nowPerfMs() - this._visibleSincePerfMs);
-  }
-
-  private _startFpsRaf(): void {
-    if (this._fpsRafId !== undefined || typeof this._window?.requestAnimationFrame !== "function") return;
-    this._fpsLastFrameMs = undefined;
-    const tick = () => {
-      if (!this._fpsSamplingEnabled || this._document?.visibilityState === "hidden") {
-        this._fpsRafId = undefined;
-        this._fpsLastFrameMs = undefined;
-        return;
-      }
-      const now = this._nowPerfMs();
-      if (this._fpsLastFrameMs !== undefined) {
-        const dt = now - this._fpsLastFrameMs;
-        if (dt > 0 && dt <= MAX_FPS_FRAME_DELTA_MS) {
-          this._fpsFrameCount += 1;
-          this._fpsTotalFrameMs += dt;
-          if (dt > SLOW_FRAME_THRESHOLD_MS) this._fpsSlowFrameCount += 1;
-          if (dt > JANK_FRAME_THRESHOLD_MS) this._fpsJankFrameCount += 1;
-          if (dt > this._fpsMaxFrameMs) this._fpsMaxFrameMs = dt;
-        }
-      }
-      this._fpsLastFrameMs = now;
-      this._fpsRafId = this._window!.requestAnimationFrame(tick);
-    };
-    this._fpsRafId = this._window.requestAnimationFrame(tick);
-  }
-
-  private _stopFpsRaf(): void {
-    if (this._fpsRafId !== undefined && typeof this._window?.cancelAnimationFrame === "function") {
-      this._window.cancelAnimationFrame(this._fpsRafId);
-    }
-    this._fpsRafId = undefined;
-    this._fpsLastFrameMs = undefined;
   }
 }
 

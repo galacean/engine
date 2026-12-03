@@ -512,15 +512,15 @@ describe("SeedWorldMonitorController", () => {
     // FPS sampling: simulate 4 frames (16ms, 16ms, 60ms [slow], 120ms [slow+jank])
     monitor.startFpsSampling();
     perf = 4_000;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
     perf = 4_016;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
     perf = 4_032;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
     perf = 4_092;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
     perf = 4_212;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
 
     // Pagehide flushes session_summary once
     perf = 10_000;
@@ -548,6 +548,40 @@ describe("SeedWorldMonitorController", () => {
       maxFrameMs: 120
     });
 
+    monitor.dispose();
+  });
+
+  it("samples renders instead of browser callbacks and starts a fresh interval after WebGL restoration", () => {
+    const env = createFakeEnvironment();
+    const canvas = createMockTarget();
+    let now = 0;
+    const monitor = new SeedWorldMonitorController({
+      hostWindow: env.hostWindow,
+      hostDocument: env.hostDocument,
+      nowPerfMs: () => now
+    });
+    const detach = monitor.attachWebGLCanvas(canvas as unknown as HTMLCanvasElement);
+    monitor.startFpsSampling();
+    monitor.recordRenderedFrame();
+    now = 16;
+    monitor.recordRenderedFrame();
+
+    canvas.dispatch("webglcontextlost");
+    for (; now < 1_000; now += 16) env.stepRaf(now);
+    monitor.flushSessionSummary();
+    expect(env.calls.at(-1)?.rawLog).toMatchObject({
+      webglContextLostCount: 1,
+      fpsSampleCount: 1,
+      maxFrameMs: 16
+    });
+
+    canvas.dispatch("webglcontextrestored");
+    monitor.recordRenderedFrame();
+    now += 32;
+    monitor.recordRenderedFrame();
+    monitor.flushSessionSummary();
+    expect(env.calls.at(-1)?.rawLog).toMatchObject({ fpsSampleCount: 2, maxFrameMs: 32, jankFrameRate: 0 });
+    detach();
     monitor.dispose();
   });
 
@@ -1086,13 +1120,13 @@ describe("SeedWorldMonitorController", () => {
     // 3 frames: 16ms, 16ms, and a 3500ms foreground freeze (must NOT be discarded)
     monitor.startFpsSampling();
     perf = 1_000;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
     perf = 1_016;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
     perf = 1_032;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
     perf = 4_532;
-    env.stepRaf(perf);
+    monitor.recordRenderedFrame();
 
     monitor.flushSessionSummary("manual");
     const summary = env.calls.find((c) => c.rawLog.event === "session_summary")?.rawLog;

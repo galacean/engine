@@ -243,8 +243,7 @@ class ManagedAsrSession implements AsrSession {
   private _text = "";
   private _state: ManagedAsrSessionState = "resolving";
   private _readinessState: AsrReadinessState = "pending";
-  private _abortPromise: Promise<AsrSessionOutcome> | undefined;
-  private _stopTimeout: ReturnType<typeof globalThis.setTimeout> | undefined;
+  private _finalizationTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 
   constructor(
     providerResolution: Promise<ProviderResolution>,
@@ -280,9 +279,8 @@ class ManagedAsrSession implements AsrSession {
 
   async abort(): Promise<AsrSessionOutcome> {
     this._diagnostics.record("session.abort_requested", { sessionId: this.id, state: this._state });
-    if (this._state === "terminal") return this.done;
-    if (this._abortPromise) return this._abortPromise;
-    this._clearStopTimeout();
+    if (this._state === "terminal" || this._state === "aborting") return this.done;
+    this._clearFinalizationTimer();
     this._state = "aborting";
     this._text = "";
     this._rejectReady(createAsrStartCancelledError(this.id));
@@ -292,9 +290,8 @@ class ManagedAsrSession implements AsrSession {
       this._markReleased();
       return this.done;
     }
-    const abortPromise = this._abortProvider(providerSession);
-    this._abortPromise = abortPromise;
-    return abortPromise;
+    this._abortProvider(providerSession);
+    return this.done;
   }
 
   private async _initialize(providerResolution: Promise<ProviderResolution>): Promise<void> {
@@ -444,17 +441,17 @@ class ManagedAsrSession implements AsrSession {
     void stopRequest.catch((error) => this._handleProviderStopFailure(providerSession, error));
   }
 
-  private _clearStopTimeout(): void {
-    if (this._stopTimeout !== undefined) {
-      globalThis.clearTimeout(this._stopTimeout);
-      this._stopTimeout = undefined;
+  private _clearFinalizationTimer(): void {
+    if (this._finalizationTimer !== undefined) {
+      globalThis.clearTimeout(this._finalizationTimer);
+      this._finalizationTimer = undefined;
     }
   }
 
   private _startFinalizationTimeout(): void {
-    if (this._stopTimeout !== undefined) return;
-    this._stopTimeout = globalThis.setTimeout(() => {
-      this._stopTimeout = undefined;
+    if (this._finalizationTimer !== undefined) return;
+    this._finalizationTimer = globalThis.setTimeout(() => {
+      this._finalizationTimer = undefined;
       if (this._state !== "stopping") return;
       const providerSession = this._providerSession;
       const error: AsrError = {
@@ -481,8 +478,7 @@ class ManagedAsrSession implements AsrSession {
         return;
       }
       this._state = "aborting";
-      const abortPromise = this._abortPromise ?? this._abortProvider(providerSession, this._providerFailure ?? error);
-      this._abortPromise = abortPromise;
+      this._abortProvider(providerSession, this._providerFailure ?? error);
     }, ASR_FINALIZATION_TIMEOUT_MILLISECONDS);
   }
 
@@ -497,31 +493,38 @@ class ManagedAsrSession implements AsrSession {
     }
   }
 
-  private async _startNativeAbortCleanup(providerSession: ProviderSession): Promise<AsrSessionOutcome> {
-    if (this.settled) return this.done;
+  private async _startNativeAbortCleanup(providerSession: ProviderSession): Promise<void> {
+    if (this.settled) return;
+    this._clearFinalizationTimer();
     let abortRejection: unknown;
     const abortRequest = this._invokeNativeAbortOnce(providerSession);
     void abortRequest.catch((error) => {
       abortRejection = error;
     });
     const cleanupResult = await settlePromiseWithTimeout(providerSession.released, ASR_ABORT_TIMEOUT_MILLISECONDS);
-    if (this.settled) return this.done;
+    if (this.settled) return;
     if (cleanupResult.status === "fulfilled") {
       this._handleProviderRelease(cleanupResult.value);
-      return this.done;
+      return;
     }
     if (cleanupResult.status === "rejected" && abortRejection === undefined) abortRejection = cleanupResult.reason;
     const cleanupError = this._createAbortCleanupError(abortRejection);
     this._fail(cleanupError, true);
-    return this.done;
   }
 
-  private _abortProvider(providerSession: ProviderSession, failure?: AsrError): Promise<AsrSessionOutcome> {
+  private _abortProvider(providerSession: ProviderSession, failure?: AsrError): void {
     this._abortFailure = failure;
-    if (this.settled) return this.done;
+    if (this.settled) return;
     if (this._providerStartState === "pending") {
+      this._finalizationTimer = globalThis.setTimeout(() => {
+        this._finalizationTimer = undefined;
+        if (this._state !== "aborting" || this._providerStartState !== "pending") return;
+        // Unblock callers while retaining native ownership until the start settles or the provider releases.
+        this._pendingLateTimeoutCleanup = true;
+        this._fail(this._createAbortCleanupError(undefined), true);
+      }, ASR_FINALIZATION_TIMEOUT_MILLISECONDS);
       this._diagnostics.record("session.abort_deferred_until_start", { sessionId: this.id });
-      return this.done;
+      return;
     }
     if (this._providerStartState === "failed") {
       this._markReleased();
@@ -532,9 +535,9 @@ class ManagedAsrSession implements AsrSession {
           this._settle({ status: "aborted", sessionId: this.id, text: "", reason: "abort" });
         }
       }
-      return this.done;
+      return;
     }
-    return this._startNativeAbortCleanup(providerSession);
+    void this._startNativeAbortCleanup(providerSession);
   }
 
   private _handleProviderStartFailure(error: unknown): void {
@@ -575,10 +578,9 @@ class ManagedAsrSession implements AsrSession {
 
   private _handleProviderStopFailure(providerSession: ProviderSession, error: unknown): void {
     if (this._state === "terminal" || this._state === "aborting") return;
-    this._clearStopTimeout();
+    this._clearFinalizationTimer();
     this._state = "aborting";
-    const abortPromise = this._abortPromise ?? this._abortProvider(providerSession, normalizeAsrError(error, this.id));
-    this._abortPromise = abortPromise;
+    this._abortProvider(providerSession, normalizeAsrError(error, this.id));
   }
 
   private _createUnexpectedEndError(): AsrError {
@@ -639,10 +641,7 @@ class ManagedAsrSession implements AsrSession {
       error: outcome.status === "failed" ? serializeDiagnosticError(outcome.error) : undefined
     });
     this._state = "terminal";
-    if (this._stopTimeout !== undefined) {
-      globalThis.clearTimeout(this._stopTimeout);
-      this._stopTimeout = undefined;
-    }
+    this._clearFinalizationTimer();
     if (this._readinessState === "pending") {
       this._rejectReady(outcome.status === "failed" ? outcome.error : createAsrStartCancelledError(this.id));
     }

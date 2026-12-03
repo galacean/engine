@@ -705,6 +705,54 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
     }
   });
 
+  it("sends text after the cancellation deadline while the native microphone is still starting", async () => {
+    const pendingStart = createDeferred<void>();
+    const pendingAbort = createDeferred<void>();
+    const start = vi.fn(() => pendingStart.promise);
+    const abort = vi.fn(() => pendingAbort.promise);
+    const voice = createAsrClient({
+      location: new URL("https://render.lingguangcontent.com/seed-world/"),
+      lingguang: { asr: { start, abort, stop: async () => undefined } }
+    } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>);
+    const request = vi.mocked(requestAsapChat);
+    request.mockReset();
+    request.mockResolvedValue({ content: "完成", toolCalls: [], finishReason: "stop" });
+    const session = new AIChatSession({
+      agent: createTestAgentLoop({
+        tools: [],
+        definition: { toolNames: [], scriptApi: { catalog: "none", entries: [], modules: [] } }
+      })
+    });
+    const fixture = await createControllerFixture(session, undefined, voice);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fixture.controller.handlePointerDown(401);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(start).toHaveBeenCalledOnce();
+      fixture.controller.handlePointerUp(401);
+      const submission = fixture.controller.submit("把天色改成傍晚");
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(session.state).toBe("preparing");
+      expect(request).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await submission;
+      expect(request).toHaveBeenCalledOnce();
+      expect(session.snapshot.current?.outcome?.status).toBe("completed");
+      expect(abort).not.toHaveBeenCalled();
+      expect(() => voice.start({ onText: vi.fn() })).toThrow(/仍在清理/);
+
+      pendingStart.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(abort).toHaveBeenCalledOnce();
+      pendingAbort.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      fixture.controller.destroy();
+      vi.useRealTimers();
+    }
+  });
+
   it("recovers after denied microphone permission and keeps normal pre-authorized long-press working", async () => {
     const deniedStart = createDeferredWithReject<void>();
     let activeOptions:
