@@ -231,62 +231,6 @@ describe("Transform test", function () {
     parent.destroy();
   });
 
-  it("invalidates descendants during a batch and publishes their final poses before returning", () => {
-    const parent = scene.createRootEntity();
-    const child = parent.createChild();
-    const other = parent.createChild();
-    const flag = child.registerWorldChangeFlag();
-    const observed: number[][] = [];
-    try {
-      child.transform.worldPosition;
-      flag.flag = false;
-      child._updateFlagManager.addListener(() => {
-        observed.push([child.transform.worldPosition.x, other.transform.worldPosition.x]);
-      });
-      scene._transformChangeBatch.run(() => {
-        parent.transform.setPosition(2, 0, 0);
-        expect(flag.flag).toBe(true);
-        expect(child.transform.worldPosition.x).toBe(2);
-        other.transform.setWorldPosition(14, 0, 0);
-        expect(observed).toEqual([]);
-      });
-      expect(observed).toEqual([[2, 14]]);
-      child.transform.setWorldPosition(20, 0, 0);
-      expect(observed).toEqual([
-        [2, 14],
-        [20, 14]
-      ]);
-    } finally {
-      flag.destroy();
-      parent.destroy();
-    }
-  });
-
-  it("keeps edits from an observer synchronous and releases queued notifications if it throws", () => {
-    const first = scene.createRootEntity();
-    const second = scene.createRootEntity();
-    const observed: number[] = [];
-    second._updateFlagManager.addListener(() => observed.push(second.transform.worldPosition.x));
-    first._updateFlagManager.addListener(() => {
-      second.transform.worldPosition;
-      scene._transformChangeBatch.run(() => second.transform.setPosition(3, 0, 0));
-      second.transform.setPosition(4, 0, 0);
-      throw new Error("observer failed");
-    });
-    try {
-      first.transform.worldPosition;
-      expect(() => scene._transformChangeBatch.run(() => first.transform.setPosition(1, 0, 0))).toThrow(
-        "observer failed"
-      );
-      expect(observed).toEqual([3, 4]);
-      scene._transformChangeBatch.run(() => second.transform.setPosition(5, 0, 0));
-      expect(observed).toEqual([3, 4, 5]);
-    } finally {
-      first.destroy();
-      second.destroy();
-    }
-  });
-
   it("Parent Dirty", () => {
     const root1 = scene.createRootEntity();
     const root2 = scene.createRootEntity();

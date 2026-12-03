@@ -682,10 +682,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
   protected _worldAssociatedChange(type: number): void {
     const dispatchFlags = type & ~this._dirtyFlag;
     this._dirtyFlag |= type;
-    const entity = this._entity;
-    const batch = entity._scene?._transformChangeBatch;
-    if (batch?.active) batch.dispatch(entity, dispatchFlags);
-    else entity._updateFlagManager.dispatch(dispatchFlags);
+    this._entity._updateFlagManager.dispatch(dispatchFlags);
   }
 
   protected _getParentTransform(): Transform | null {
