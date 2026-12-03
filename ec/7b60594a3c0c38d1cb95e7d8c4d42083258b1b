@@ -1,0 +1,28 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_bd4dd7d663e619 252,359-361,371
+packages/core/src/RenderPipeline/Blitter.ts
+  h_bd4dd7d663e619 68-73,85
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  h_bd4dd7d663e619 47
+packages/core/src/RenderPipeline/PipelineUtils.ts
+  h_bd4dd7d663e619 11-14
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  h_bd4dd7d663e619 139,154,169
+packages/core/src/postProcess/FinalPass.ts
+  h_bd4dd7d663e619 63-65,72,76,89
+packages/core/src/postProcess/PostProcessUberPass.ts
+  h_bd4dd7d663e619 81-86,96,205,219,234
+tests/src/core/RenderPipeline/Blitter.test.ts
+  h_bd4dd7d663e619 14,26,618-631,651,667-673,681-729
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec7b60594a3c0c38d1cb95e7d8c4d42083258b1b",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
