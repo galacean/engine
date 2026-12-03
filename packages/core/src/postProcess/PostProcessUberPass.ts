@@ -13,8 +13,6 @@ export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
 
   private _uberMaterial: Material;
-  private _whiteBalanceTemperature = 0;
-  private _whiteBalanceTint = 0;
 
   // Bloom
   private _bloomMaterial: Material;
@@ -111,15 +109,11 @@ export class PostProcessUberPass extends PostProcessPass {
     const offset = 0.047996 * gray;
     const zeroLift = contrast.value < 1 ? (gray + offset) * (offset / (gray + offset)) ** contrast.value - offset : 0;
     data.getVector3(ColorGradingEffect._colorGradingParams).set(contrast.value, saturation.value, zeroLift);
-    if (temperature.value !== this._whiteBalanceTemperature || tint.value !== this._whiteBalanceTint) {
-      ColorGradingEffect._computeWhiteBalanceMatrix(
-        temperature.value,
-        tint.value,
-        data.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
-      );
-      this._whiteBalanceTemperature = temperature.value;
-      this._whiteBalanceTint = tint.value;
-    }
+    ColorGradingEffect._computeWhiteBalanceMatrix(
+      temperature.value,
+      tint.value,
+      data.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
+    );
   }
 
   private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {
