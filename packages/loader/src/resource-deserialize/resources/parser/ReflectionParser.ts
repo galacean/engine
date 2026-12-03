@@ -1,4 +1,5 @@
 import { Component, Entity, Loader } from "@galacean/engine-core";
+import type { PrefabResource } from "../../../prefab/PrefabResource";
 import { resolveRefItem } from "../../../schema/refs";
 import type { CallSpec, ComponentRef, MutationBlock, RefItem, SignalListener } from "../../../schema/CommonSchema";
 import { type ParserContext, ParserType } from "./ParserContext";
@@ -12,55 +13,47 @@ export class ReflectionParser {
     private readonly _refs: RefItem[]
   ) {}
 
-  /**
-   * Apply v2 props to a component/object instance.
-   * Each prop value is resolved recursively (handling $ref, $number, $type, $class, $entity, $component, $signal).
-   */
-  async parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
-    if (!props) return instance;
-
-    const owner = Promise.resolve(instance);
-    const writes: Promise<void>[] = [];
+  /** Apply properties in declaration order. */
+  parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
+    let previous = Promise.resolve(instance);
     for (const key in props) {
-      const resolved = this._resolveValue(props[key], owner, key);
-      writes.push(
-        Promise.all([owner, resolved]).then(([target, value]) => {
-          target[key] = value;
-        })
-      );
+      const value = this._resolveInput(props[key], previous, instance, key);
+      previous = Promise.all([previous, value]).then(([, resolved]) => {
+        instance[key] = resolved;
+        return instance;
+      });
     }
-    await Promise.all(writes);
-    return owner;
+    return previous;
   }
 
-  /**
-   * Execute calls sequentially on a target instance.
-   * Call args are resolved with the same v2 value rules as props.
-   */
+  /** Execute calls sequentially on a target instance. */
   parseCalls(instance: any, calls?: CallSpec[]): Promise<any> {
-    if (!calls?.length) return Promise.resolve(instance);
+    return this.parseMutationBlock(instance, { calls });
+  }
 
-    const owner = Promise.resolve(instance);
-    let previous: Promise<unknown> = owner;
+  /** Apply properties before calls, including mutations on each call's result. */
+  parseMutationBlock(instance: any, block?: MutationBlock): Promise<any> {
+    let previous: Promise<unknown> = this.parseProps(instance, block?.props);
+    const calls = block?.calls;
+    if (!calls?.length) return previous;
     for (let i = 0, n = calls.length; i < n; i++) {
       const call = calls[i];
-      const receiver = previous
-        .then(() => owner)
-        .then((target) => {
-          if (call.target !== undefined) {
-            if (!Array.isArray(call.target) || call.target.some((key) => typeof key !== "string" || key.length === 0)) {
-              throw new Error(`Call "${call.method}" target must be an array of non-empty strings`);
-            }
-            for (let j = 0; j < call.target.length; j++) target = target?.[call.target[j]];
+      const receiver = previous.then(() => {
+        let target = instance;
+        if (call.target !== undefined) {
+          if (!Array.isArray(call.target) || call.target.some((key) => typeof key !== "string" || key.length === 0)) {
+            throw new Error(`Call "${call.method}" target must be an array of non-empty strings`);
           }
-          const method = target?.[call.method];
-          if (typeof method !== "function") {
-            const path = call.target?.length ? `${call.target.join(".")}.` : "";
-            throw new Error(`Call target does not have method "${path}${call.method}"`);
-          }
-          return { instance: target, method };
-        });
-      const args = Promise.all((call.args ?? []).map((arg) => this._resolveValue(arg, receiver)));
+          for (let j = 0; j < call.target.length; j++) target = target?.[call.target[j]];
+        }
+        const method = target?.[call.method];
+        if (typeof method !== "function") {
+          const path = call.target?.length ? `${call.target.join(".")}.` : "";
+          throw new Error(`Call target does not have method "${path}${call.method}"`);
+        }
+        return { instance: target, method };
+      });
+      const args = Promise.all((call.args ?? []).map((arg) => this._resolveInput(arg, receiver)));
       previous = Promise.all([receiver, args])
         .then(([{ instance, method }, values]) => method.apply(instance, values))
         .then((result) => {
@@ -71,15 +64,14 @@ export class ReflectionParser {
           return this.parseMutationBlock(result, call.result);
         });
     }
-    return previous.then(() => owner);
+    return previous.then(() => instance);
   }
 
-  /**
-   * Apply props before executing calls from the same mutation block.
-   */
-  parseMutationBlock(target: any, block?: MutationBlock): Promise<any> {
-    if (!block) return Promise.resolve(target);
-    return this.parseCalls(this.parseProps(target, block.props), block.calls);
+  /** Fetch direct resource references immediately. Resolve values that read or mutate the target in order. */
+  private _resolveInput(value: unknown, previous: Promise<unknown>, owner?: object, key?: string): Promise<unknown> {
+    if (Array.isArray(value)) return Promise.all(value.map((item) => this._resolveInput(item, previous)));
+    if (value === null || typeof value !== "object" || "$ref" in value) return this._resolveValue(value);
+    return previous.then(() => this._resolveValue(value, owner, key));
   }
 
   /**
@@ -97,95 +89,74 @@ export class ReflectionParser {
    * 9. { $signal }    → signal binding
    * 10. plain object  → apply a partial update to the current value
    */
-  private _resolveValue(value: unknown, parent?: Promise<any>, key?: string): Promise<any> {
-    if (value == null || typeof value !== "object") return Promise.resolve(value);
-    if (Array.isArray(value)) return Promise.all(value.map((v) => this._resolveValue(v, parent)));
+  private async _resolveValue(value: unknown, owner?: any, key?: string): Promise<unknown> {
+    if (value == null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return Promise.all(value.map((v) => this._resolveValue(v)));
 
     const obj = value as Record<string, unknown>;
 
     if ("$args" in obj && !("$type" in obj)) {
-      return Promise.reject(new Error("$args requires $type"));
+      throw new Error("$args requires $type");
     }
 
     // $ref — asset reference (index into refs array)
     if ("$ref" in obj) {
       const { _context: context } = this;
-      let refItem: RefItem;
-      try {
-        refItem = resolveRefItem(this._refs, obj.$ref as number, "ReflectionParser", "$ref");
-      } catch (error) {
-        return Promise.reject(error);
+      const refItem = resolveRefItem(this._refs, obj.$ref as number, "ReflectionParser", "$ref");
+      const resource = await context.resourceManager.getResourceByRef(refItem);
+      if (resource && context.type === ParserType.Prefab) {
+        (context.resource as PrefabResource)._addDependenceAsset(resource);
       }
-      return context.resourceManager.getResourceByRef(refItem).then((resource) => {
-        if (resource && context.type === ParserType.Prefab) {
-          // @ts-ignore
-          context.resource._addDependenceAsset(resource);
-        }
-        return resource;
-      });
+      return resource;
     }
 
     if ("$number" in obj) {
       if (Object.keys(obj).length !== 1 || obj.$number !== "Infinity") {
-        return Promise.reject(new Error('$number must be exactly "Infinity"'));
+        throw new Error('$number must be exactly "Infinity"');
       }
-      return Promise.resolve(Infinity);
+      return Infinity;
     }
 
     // $type — polymorphic type: resolve constructor args, construct instance, then apply remaining props
     if ("$type" in obj) {
-      const { $type, $args, ...rest } = obj;
-      if ($args !== undefined && !Array.isArray($args)) {
-        return Promise.reject(new Error("$args must be an array when used with $type"));
+      const { $type, $args = [], ...rest } = obj;
+      if (!Array.isArray($args)) {
+        throw new Error("$args must be an array when used with $type");
       }
-      const constructorArgs = Array.isArray($args) ? $args : [];
-      const type = Promise.resolve(parent).then(() => this._getRegisteredClass($type, "$type"));
-      const args = Promise.all(constructorArgs.map((arg) => this._resolveValue(arg, parent)));
-      const instance = Promise.all([type, args]).then(([Class, args]) => new Class(...args));
-      return Object.keys(rest).length ? this.parseProps(instance, rest) : instance;
+      const Class = this._getRegisteredClass($type, "$type");
+      const args = await Promise.all($args.map((arg) => this._resolveValue(arg)));
+      return this.parseProps(new Class(...args), rest);
     }
 
     // $class — registered class constructor for factory-style methods.
     if ("$class" in obj) {
-      return Promise.resolve(parent).then(() => this._getRegisteredClass(obj.$class, "$class"));
+      return this._getRegisteredClass(obj.$class, "$class");
     }
 
     // $entity — entity reference by path (first element = flat index, subsequent = children indices)
     if ("$entity" in obj) {
-      return Promise.resolve(parent).then(() => this._resolveEntityRef(obj.$entity as number[]));
+      return this._resolveEntityRef(obj.$entity as number[]);
     }
 
     // $component — component reference: { entity, type, index }
     if ("$component" in obj) {
-      return Promise.resolve(parent).then(() => this._resolveComponent(obj.$component as ComponentRef));
+      return this._resolveComponent(obj.$component as ComponentRef);
     }
 
     // $signal — signal binding: register listeners on the existing Signal instance
     if ("$signal" in obj) {
-      return Promise.resolve(parent).then((target) =>
-        this._resolveSignal(key === undefined ? undefined : target[key], obj.$signal as SignalListener[])
-      );
+      return this._resolveSignal(key === undefined ? undefined : owner[key], obj.$signal as SignalListener[]);
     }
 
-    let observedOwner: any;
-    const target = Promise.resolve(parent).then((owner) => {
-      const current = key === undefined ? undefined : owner[key];
-      if (!current || typeof current !== "object" || Array.isArray(current)) return {};
-      if (current._onValueChanged && typeof current.clone === "function" && typeof current.copyFrom === "function") {
-        // Stage sparse edits to observed vectors until they can be published as a single change.
-        observedOwner = owner;
-        return {};
-      }
-      return current;
-    });
-    return this.parseProps(target, obj).then((value) => {
-      if (observedOwner) {
-        const current = observedOwner[key!];
-        current.copyFrom(Object.assign(current.clone(), value));
-        return current;
-      }
-      return value;
-    });
+    const current = key === undefined ? undefined : owner[key];
+    if (current?._onValueChanged && typeof current.clone === "function" && typeof current.copyFrom === "function") {
+      // Merge into the latest value and notify once after all supplied components resolve.
+      const patch = await this.parseProps({}, obj);
+      const target = owner[key!];
+      target.copyFrom(Object.assign(target.clone(), patch));
+      return target;
+    }
+    return this.parseProps(current && typeof current === "object" && !Array.isArray(current) ? current : {}, obj);
   }
 
   private _getRegisteredClass(value: unknown, sentinel: "$type" | "$class"): any {
