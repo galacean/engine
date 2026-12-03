@@ -323,6 +323,11 @@ describe("AnimationClipDecoder", () => {
     const entity = engine.sceneManager.activeScene.createRootEntity("decoded-root");
     const target = entity.addComponent(TestComponent);
     try {
+      const raw = await decode<AnimationClip>(clipBuffer, engine);
+      expect(raw.curveBindings[6].curve!.getKey(0).value).toEqual({ url: "mock://ref-a" });
+      expect(refSpy).not.toHaveBeenCalled();
+      raw.destroy();
+
       const clip = await engine.resourceManager.load<AnimationClip>({
         url: "mock://decoded.anim",
         type: AssetType.AnimationClip
@@ -330,7 +335,7 @@ describe("AnimationClipDecoder", () => {
 
       const vec4Curve = clip.curveBindings[0].curve!;
       expect(vec4Curve.keyCount).toBe(2);
-      expect(vec4Curve.evaluate(0.5)).toMatchObject({ x: 3, y: 4, z: 5, w: 6 });
+      expect(vec4Curve.evaluate(0.25)).toMatchObject({ x: 2, y: 3, z: 4, w: 5 });
 
       // Hermite at time = 1 on [0, 2]: g = 0.5*0 + 0.25*2 + 0.5*1 = 1.0, b = 0.5*0 - 0.25*(-2) + 0.5*1 = 1.0.
       const colorCurve = clip.curveBindings[1].curve!;
@@ -351,6 +356,7 @@ describe("AnimationClipDecoder", () => {
       expect(target.ref).toBe(resolvedRef);
 
       clip.sampleAnimation(entity, 1);
+      expect(target.vec4).toMatchObject({ x: 5, y: 6, z: 7, w: 8 });
       expect(target.arr).toEqual([30, 40]);
       expect(target.flag).toBe(false);
       expect(target.label).toBe("run");

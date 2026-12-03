@@ -23,22 +23,6 @@ import type { RefItem } from "../../../schema/CommonSchema";
 import type { BufferReader } from "../../utils/BufferReader";
 import { decoder } from "../../utils/Decorator";
 
-export enum InterpolableValueType {
-  Float,
-  FloatArray,
-  Vector2,
-  Vector3,
-  Vector4,
-  Quaternion,
-  Color,
-  Array,
-  Boolean,
-  Rect,
-  ReferResource
-}
-
-type ResolveReference = (ref: RefItem) => PromiseLike<ReferResource | null>;
-
 const numericCurves = new Map<
   string,
   (new () => AnimationCurve<KeyframeValueType>) & Pick<typeof AnimationCurve, "_keyValueSize">
@@ -58,7 +42,7 @@ export class AnimationClipDecoder {
   static decode(
     _engine: Engine,
     bufferReader: BufferReader,
-    resolveReference?: ResolveReference
+    resolveReference?: (ref: RefItem) => PromiseLike<ReferResource | null>
   ): AssetPromise<AnimationClip> {
     return new AssetPromise((resolve, reject) => {
       const clip = new AnimationClip(bufferReader.nextStr());
@@ -95,9 +79,11 @@ export class AnimationClipDecoder {
               for (let j = 0; j < values.length; ++j) {
                 const ref = values[j] as unknown as RefItem | null;
                 if (typeof ref === "object" && ref?.url) {
-                  referenceLoads.push(async () => {
-                    values[j] = await resolveReference(ref);
-                  });
+                  referenceLoads.push(() =>
+                    resolveReference(ref).then((resource) => {
+                      values[j] = resource;
+                    })
+                  );
                 }
               }
             }
@@ -123,7 +109,7 @@ export class AnimationClipDecoder {
       }
 
       if (referenceLoads.length > 0) {
-        Promise.all(referenceLoads.map((load) => load())).then(() => resolve(clip), reject);
+        Promise.all(referenceLoads.map((load) => Promise.resolve().then(load))).then(() => resolve(clip), reject);
       } else {
         resolve(clip);
       }
@@ -204,4 +190,18 @@ export class AnimationClipDecoder {
     for (let i = 0; i < size; ++i) values[base + i] = reader.nextFloat32();
     for (let i = 0; i < size; ++i) values[base + size * 2 + i] = reader.nextFloat32();
   }
+}
+
+export enum InterpolableValueType {
+  Float,
+  FloatArray,
+  Vector2,
+  Vector3,
+  Vector4,
+  Quaternion,
+  Color,
+  Array,
+  Boolean,
+  Rect,
+  ReferResource
 }
