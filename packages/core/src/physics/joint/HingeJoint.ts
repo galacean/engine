@@ -22,10 +22,6 @@ export class HingeJoint extends Joint {
   private _jointMotor: JointMotor | null = null;
   private _limits: JointLimits | null = null;
   @ignoreClone
-  private _angle = 0;
-  @ignoreClone
-  private _velocity = 0;
-  @ignoreClone
   private readonly _nativeAxis = new Vector3(1, 0, 0);
 
   /**
@@ -43,19 +39,17 @@ export class HingeJoint extends Joint {
   }
 
   /**
-   * The current angle in degrees of the joint relative to its rest position.
+   * The current angle in degrees relative to the rest position. Returns zero while inactive.
    */
   get angle(): number {
-    const nativeJoint = this._nativeJoint;
-    return nativeJoint ? nativeJoint.getAngle() : this._angle;
+    return this._nativeJoint?.getAngle() ?? 0;
   }
 
   /**
-   * The angular velocity of the joint in radians per second.
+   * The signed relative angular velocity along the hinge axis in radians per second. Returns zero while inactive.
    */
   get velocity(): number {
-    const nativeJoint = this._nativeJoint;
-    return nativeJoint ? nativeJoint.getVelocity() : this._velocity;
+    return this._nativeJoint?.getVelocity() ?? 0;
   }
 
   /**
@@ -68,8 +62,9 @@ export class HingeJoint extends Joint {
 
   set useLimits(value: boolean) {
     if (value !== this._useLimits) {
+      const previous = this._useLimits ? this._limits : null;
       this._useLimits = value;
-      this._syncAndWake(this._syncLimitsEnabled);
+      if (this._bindLimits(previous)) this._wakeBodies();
     }
   }
 
@@ -83,8 +78,9 @@ export class HingeJoint extends Joint {
 
   set useMotor(value: boolean) {
     if (value !== this._useMotor) {
+      const previous = this._useMotor ? this._jointMotor : null;
       this._useMotor = value;
-      this._syncAndWake(this._syncMotorEnabled);
+      if (this._bindMotor(previous)) this._wakeBodies();
     }
   }
 
@@ -98,7 +94,7 @@ export class HingeJoint extends Joint {
   set useSpring(value: boolean) {
     if (this._useSpring !== value) {
       this._useSpring = value;
-      this._limits && this._onLimitsChanged();
+      if (this._nativeJoint && this._useLimits && this._limits) this._onLimitsChanged();
     }
   }
 
@@ -113,11 +109,7 @@ export class HingeJoint extends Joint {
     const previous = this._jointMotor;
     if (previous !== value) {
       this._jointMotor = value;
-      if (this._nativeJoint) {
-        previous?._updateFlagManager.removeListener(this._onMotorChanged);
-        this._bindMotor(this._nativeJoint);
-        this._wakeBodies();
-      }
+      if (this._useMotor && this._bindMotor(previous)) this._wakeBodies();
     }
   }
 
@@ -132,11 +124,7 @@ export class HingeJoint extends Joint {
     const previous = this._limits;
     if (previous !== value) {
       this._limits = value;
-      if (this._nativeJoint) {
-        previous?._updateFlagManager.removeListener(this._onLimitsChanged);
-        this._bindLimits(this._nativeJoint);
-        this._wakeBodies();
-      }
+      if (this._useLimits && this._bindLimits(previous)) this._wakeBodies();
     }
   }
 
@@ -149,12 +137,9 @@ export class HingeJoint extends Joint {
   }
 
   protected override _destroyNativeJoint(): void {
-    const nativeJoint = this._nativeJoint;
-    if (nativeJoint) {
-      this._jointMotor?._updateFlagManager.removeListener(this._onMotorChanged);
-      this._limits?._updateFlagManager.removeListener(this._onLimitsChanged);
-      this._angle = nativeJoint.getAngle();
-      this._velocity = nativeJoint.getVelocity();
+    if (this._nativeJoint) {
+      if (this._useMotor) this._jointMotor?._updateFlagManager.removeListener(this._onMotorChanged);
+      if (this._useLimits) this._limits?._updateFlagManager.removeListener(this._onLimitsChanged);
     }
     super._destroyNativeJoint();
   }
@@ -178,8 +163,8 @@ export class HingeJoint extends Joint {
     const nativeJoint = this._nativeJoint!;
     this._nativeAxis.set(1, 0, 0);
     this._applyAxis(nativeJoint);
-    if (this._jointMotor) this._bindMotor(nativeJoint);
-    if (this._limits) this._bindLimits(nativeJoint);
+    this._bindMotor(null);
+    this._bindLimits(null);
   }
 
   private _syncAxis(): void {
@@ -196,57 +181,54 @@ export class HingeJoint extends Joint {
   }
 
   private _onMotorChanged(): void {
-    this._syncAndWake(this._syncMotor);
+    this._syncMotor(this._nativeJoint!, this._jointMotor!);
+    this._wakeBodies();
   }
 
   private _onLimitsChanged(): void {
-    this._syncAndWake(this._syncLimits);
+    this._syncLimits(this._nativeJoint!, this._limits!);
+    this._wakeBodies();
   }
 
-  private _syncAndWake(sync: (this: HingeJoint, nativeJoint: IHingeJoint) => void): void {
+  private _bindMotor(previous: JointMotor | null): boolean {
     const nativeJoint = this._nativeJoint;
-    if (nativeJoint) {
-      sync.call(this, nativeJoint);
-      this._wakeBodies();
-    }
-  }
+    const motor = this._useMotor ? this._jointMotor : null;
+    if (!nativeJoint || previous === motor) return false;
 
-  private _syncLimitsEnabled(nativeJoint: IHingeJoint): void {
-    nativeJoint.setLimitEnabled(this._useLimits && this._limits !== null);
-  }
-
-  private _syncMotorEnabled(nativeJoint: IHingeJoint): void {
-    nativeJoint.setDriveEnabled(this._useMotor && this._jointMotor !== null);
-  }
-
-  private _bindMotor(nativeJoint: IHingeJoint): void {
-    this._jointMotor?._updateFlagManager.addListener(this._onMotorChanged);
-    this._syncMotorEnabled(nativeJoint);
-    this._syncMotor(nativeJoint);
-  }
-
-  private _bindLimits(nativeJoint: IHingeJoint): void {
-    this._limits?._updateFlagManager.addListener(this._onLimitsChanged);
-    this._syncLimitsEnabled(nativeJoint);
-    this._syncLimits(nativeJoint);
-  }
-
-  private _syncMotor(nativeJoint: IHingeJoint): void {
-    const motor = this._jointMotor;
+    previous?._updateFlagManager.removeListener(this._onMotorChanged);
     if (motor) {
-      nativeJoint.setDriveVelocity(motor.targetVelocity);
-      nativeJoint.setDriveForceLimit(motor.forceLimit);
-      nativeJoint.setDriveGearRatio(motor.gearRatio);
-      nativeJoint.setDriveFreeSpin(motor.freeSpin);
+      motor._updateFlagManager.addListener(this._onMotorChanged);
+      this._syncMotor(nativeJoint, motor);
     }
+    if (!!motor !== !!previous) nativeJoint.setDriveEnabled(!!motor);
+    return true;
   }
 
-  private _syncLimits(nativeJoint: IHingeJoint): void {
-    const limits = this._limits;
+  private _bindLimits(previous: JointLimits | null): boolean {
+    const nativeJoint = this._nativeJoint;
+    const limits = this._useLimits ? this._limits : null;
+    if (!nativeJoint || previous === limits) return false;
+
+    previous?._updateFlagManager.removeListener(this._onLimitsChanged);
     if (limits) {
-      const { min, max } = limits;
-      if (this.useSpring) nativeJoint.setSoftLimit(min, max, limits.stiffness, limits.damping);
-      else nativeJoint.setHardLimit(min, max, limits.contactDistance);
+      limits._updateFlagManager.addListener(this._onLimitsChanged);
+      this._syncLimits(nativeJoint, limits);
     }
+    if (!!limits !== !!previous) nativeJoint.setLimitEnabled(!!limits);
+    return true;
+  }
+
+  private _syncMotor(nativeJoint: IHingeJoint, motor: JointMotor): void {
+    nativeJoint.setDriveVelocity(motor.targetVelocity);
+    nativeJoint.setDriveForceLimit(motor.forceLimit);
+    nativeJoint.setDriveGearRatio(motor.gearRatio);
+    nativeJoint.setDriveFreeSpin(motor.freeSpin);
+  }
+
+  private _syncLimits(nativeJoint: IHingeJoint, limits: JointLimits): void {
+    const min = limits.min;
+    const max = Math.max(min, limits.max);
+    if (this._useSpring) nativeJoint.setSoftLimit(min, max, limits.stiffness, limits.damping);
+    else nativeJoint.setHardLimit(min, max, limits.contactDistance);
   }
 }

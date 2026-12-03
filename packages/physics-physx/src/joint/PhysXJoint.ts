@@ -30,13 +30,6 @@ export class PhysXJoint implements IJoint {
   }
 
   /**
-   * {@inheritDoc IJoint.setActors }
-   */
-  setActors(actor: PhysXActor, connectedActor: PhysXActor | null): void {
-    this._pxJoint.setActors(actor._pxActor, connectedActor?._pxActor ?? null);
-  }
-
-  /**
    * {@inheritDoc IJoint.setAnchor }
    */
   setAnchor(value: Vector3): void {
@@ -55,35 +48,25 @@ export class PhysXJoint implements IJoint {
    * {@inheritDoc IJoint.setMassScale }
    */
   setMassScale(value: number): void {
-    this._pxJoint.setInvMassScale0(1 / value);
+    const inverse = 1 / value;
+    this._pxJoint.setInvMassScale0(inverse);
+    this._pxJoint.setInvInertiaScale0(inverse);
   }
 
   /**
    * {@inheritDoc IJoint.setConnectedMassScale }
    */
   setConnectedMassScale(value: number): void {
-    this._pxJoint.setInvMassScale1(1 / value);
-  }
-
-  /**
-   * {@inheritDoc IJoint.setInertiaScale }
-   */
-  setInertiaScale(value: number): void {
-    this._pxJoint.setInvInertiaScale0(value);
-  }
-
-  /**
-   * {@inheritDoc IJoint.setConnectedInertiaScale }
-   */
-  setConnectedInertiaScale(value: number): void {
-    this._pxJoint.setInvInertiaScale1(value);
+    const inverse = 1 / value;
+    this._pxJoint.setInvMassScale1(inverse);
+    this._pxJoint.setInvInertiaScale1(inverse);
   }
 
   /**
    * {@inheritDoc IJoint.setBreakForce }
    */
   setBreakForce(force: number, torque: number): void {
-    this._pxJoint.setBreakForce(force, torque);
+    this._pxJoint.setBreakForce(Math.min(force, PhysXJoint._maxFloat32), Math.min(torque, PhysXJoint._maxFloat32));
   }
 
   /**

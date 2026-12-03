@@ -309,88 +309,49 @@ describe("Joint", function () {
     expect(box2Collider.linearVelocity.y).lessThan(0);
   });
 
-  it("inertiaScale", function () {
-    engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
-    const box1 = addBox(new Vector3(1, 1, 1), new Vector3(0, 1, 0));
-    const box2 = addBox(new Vector3(1, 1, 1), new Vector3(1, 1, 0));
-    const fixedJoint = box2.addComponent(FixedJoint);
-    const box2Collider = box2.getComponent(Rigidbody);
-    const box1Collider = (fixedJoint.connectedBody = box1.getComponent(Rigidbody));
-    box1Collider.automaticInertiaTensor = false;
-    box2Collider.automaticInertiaTensor = false;
-    box1Collider.mass = 0.00001;
-    box1Collider.inertiaTensor = new Vector3(1, 1, 1);
-    box2Collider.inertiaTensor = new Vector3(1, 1, 1);
-    fixedJoint.automaticConnectedAnchor = true;
-    box2Collider.applyTorque(new Vector3(0, 1000, 0));
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(box2Collider.angularVelocity.y).toBeCloseTo(8.32635, 5);
+  it.each([false, true])("scales mass and inertia together (connected side=%s)", (connected) => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(FixedJoint);
+    const ownerBody = owner.getComponent(Rigidbody)!;
+    const otherBody = rootEntity.createChild().addComponent(Rigidbody);
+    ownerBody.angularDamping = otherBody.angularDamping = 0;
+    joint.connectedBody = otherBody;
+    if (connected) joint.connectedMassScale = 2;
+    else joint.massScale = 2;
+    const moving = connected ? otherBody : ownerBody;
+    moving.linearVelocity.set(3, 0, 0);
+    moving.angularVelocity.set(3, 0, 0);
 
-    box2.transform.rotation = new Vector3(0, 0, 0);
-    box1Collider.angularVelocity = new Vector3(0, 0, 0);
-    box2Collider.angularVelocity = new Vector3(0, 0, 0);
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(formatValue(box2Collider.angularVelocity.y)).closeTo(0, 0.01);
-
-    box2Collider.inertiaTensor.y *= 10;
-    box2Collider.applyTorque(new Vector3(0, 1000, 0));
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(box2Collider.angularVelocity.y).toBeCloseTo(1.51393, 4);
-
-    box2.transform.rotation = new Vector3(0, 0, 0);
-    box2Collider.inertiaTensor.y = 1;
-    box1Collider.angularVelocity = new Vector3(0, 0, 0);
-    box2Collider.angularVelocity = new Vector3(0, 0, 0);
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(formatValue(box2Collider.angularVelocity.y)).closeTo(0, 0.01);
-
-    fixedJoint.inertiaScale = 10;
-    expect(fixedJoint.inertiaScale).eq(10);
-    box2Collider.applyTorque(new Vector3(0, 1000, 0));
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(box2Collider.angularVelocity.y).toBeCloseTo(1.51393, 4);
+    physics._update(physics.fixedTimeStep);
+    for (const body of [ownerBody, otherBody]) {
+      expect(body.linearVelocity.x).toBeCloseTo(2, 3);
+      expect(body.angularVelocity.x).toBeCloseTo(2, 3);
+      expect(body.mass).toBe(1);
+    }
   });
 
-  it("connectedInertiaScale", function () {
-    engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
-    const box1 = addBox(new Vector3(1, 1, 1), new Vector3(0, 1, 0));
-    const box2 = addBox(new Vector3(1, 1, 1), new Vector3(1, 1, 0));
-    const fixedJoint = box1.addComponent(FixedJoint);
-    const box1Collider = box1.getComponent(Rigidbody);
-    const box2Collider = (fixedJoint.connectedBody = box2.getComponent(Rigidbody));
-    box1Collider.automaticInertiaTensor = false;
-    box2Collider.automaticInertiaTensor = false;
-    box1Collider.mass = 0.00001;
-    box1Collider.inertiaTensor = new Vector3(1, 1, 1);
-    box2Collider.inertiaTensor = new Vector3(1, 1, 1);
-    fixedJoint.automaticConnectedAnchor = true;
-    box2Collider.applyTorque(new Vector3(0, 1000, 0));
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(box2Collider.angularVelocity.y).toBeCloseTo(8.32635, 5);
+  it("rebuilds a broken joint when switching to another active body", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, -10, 0);
+    const first = rootEntity.createChild().addComponent(Rigidbody);
+    const second = rootEntity.createChild().addComponent(Rigidbody);
+    first.isKinematic = second.isKinematic = true;
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(FixedJoint);
+    const body = owner.getComponent(Rigidbody)!;
+    joint.connectedBody = first;
+    joint.breakForce = 1;
+    physics._update(0.2);
+    expect(body.linearVelocity.y).toBeLessThan(-0.5);
 
-    box2.transform.rotation = new Vector3(0, 0, 0);
-    box1Collider.angularVelocity = new Vector3(0, 0, 0);
-    box2Collider.angularVelocity = new Vector3(0, 0, 0);
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(formatValue(box2Collider.angularVelocity.y)).closeTo(0, 0.01);
-
-    box2Collider.inertiaTensor.y *= 10;
-    box2Collider.applyTorque(new Vector3(0, 1000, 0));
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(box2Collider.angularVelocity.y).toBeCloseTo(1.51393, 4);
-
-    box2.transform.rotation = new Vector3(0, 0, 0);
-    box2Collider.inertiaTensor.y = 1;
-    box1Collider.angularVelocity = new Vector3(0, 0, 0);
-    box2Collider.angularVelocity = new Vector3(0, 0, 0);
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(formatValue(box2Collider.angularVelocity.y)).closeTo(0, 0.01);
-
-    fixedJoint.connectedInertiaScale = 10;
-    expect(fixedJoint.connectedInertiaScale).eq(10);
-    box2Collider.applyTorque(new Vector3(0, 1000, 0));
-    engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(box2Collider.angularVelocity.y).toBeCloseTo(1.51393, 4);
+    joint.breakForce = Infinity;
+    body.linearVelocity.set(0, 0, 0);
+    joint.connectedBody = second;
+    const height = owner.transform.worldPosition.y;
+    physics._update(0.2);
+    expect(owner.transform.worldPosition.y).toBeCloseTo(height, 4);
   });
 
   it("breakForce", function () {
@@ -524,9 +485,7 @@ describe("Joint", function () {
     fixedJoint.anchor = new Vector3(0, 3, 0);
     fixedJoint.connectedAnchor = new Vector3(0, 3, 0);
     fixedJoint.massScale = 3;
-    fixedJoint.inertiaScale = 3;
     fixedJoint.connectedMassScale = 3;
-    fixedJoint.connectedInertiaScale = 3;
     fixedJoint.breakForce = 3;
     fixedJoint.breakTorque = 3;
     box2.getComponent(Rigidbody).isKinematic = true;
@@ -1381,7 +1340,7 @@ describe("Joint", function () {
     expect(owner.transform.worldPosition.z).toBeCloseTo(4, 2);
   });
 
-  it("wakes sleeping bodies when breakForce, breakTorque, inertiaScale, or connectedInertiaScale change", function () {
+  it("wakes sleeping bodies when breakForce, breakTorque, massScale, or connectedMassScale change", function () {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, -10, 0);
 
@@ -1395,11 +1354,11 @@ describe("Joint", function () {
     }
     expect(body.isSleeping()).toBe(true);
 
-    joint.inertiaScale = 2;
+    joint.massScale = 2;
     expect(body.isSleeping()).toBe(false);
 
     body.sleep();
-    joint.connectedInertiaScale = 2;
+    joint.connectedMassScale = 2;
     expect(body.isSleeping()).toBe(false);
 
     body.sleep();

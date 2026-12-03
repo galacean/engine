@@ -46,7 +46,7 @@ label: Physics
    - `breakTorque`：关节能承受的最大扭矩
 
 4. **质量计算干预**：
-   - `connectedMassScale` 和 `massScale`：用于调整连接刚体和主体刚体的质量影响
+   - `connectedMassScale` 和 `massScale`：用于调整连接刚体和主体刚体在约束求解中的质量与转动惯量
 
 ## 脚本使用
 
@@ -84,7 +84,7 @@ joint.connectedAnchor.set(0, 0, 0);
 
 关节锚点使用双方刚体带符号的 `Transform.lossyWorldScale`。层级产生错切时，关节锚点可能与渲染网格中的对应点不同。自动捕获时，如果连接刚体的某个缩放分量为零，或算出的局部偏移在物理精度下不是有限值，关节会使用连接刚体的局部原点。已捕获的局部锚点会随之后的缩放变化，缩放可以经过零。
 
-销毁连接刚体等同于设置 `connectedBody = null`。自动模式会取关节自身锚点当前的世界位置。手动模式会保留 `connectedAnchor` 的数值，并将其作为世界坐标使用。
+销毁连接刚体等同于设置 `connectedBody = null`。自动模式会取关节自身锚点当前的世界位置。手动模式会保留 `connectedAnchor` 的数值，并将其作为世界坐标使用。更改连接目标会创建新约束，旧约束已断裂时也一样。
 
 ### 通用属性配置
 
@@ -95,7 +95,7 @@ joint.connectedAnchor.set(0, 0, 0);
 joint.breakForce = 1000;
 joint.breakTorque = 1000;
 
-// 设置质量影响
+// 设置关节约束中的质量与转动惯量倍率
 joint.massScale = 1.0;
 joint.connectedMassScale = 1.0;
 

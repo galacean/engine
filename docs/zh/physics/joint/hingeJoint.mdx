@@ -58,11 +58,11 @@ label: Physics
 | --------------- | -------------------------------------------------------------------- |
 | **min**         | 最小角度限制（度）                                                  |
 | **max**         | 最大角度限制（度）                                                  |
-| **contactDistance** | 接触距离（弧度，`-1` 使用默认值），定义限制器在边界内开始生效的距离 |
+| **contactDistance** | 距硬限制边界多少度时开始生效。`-1` 取约 5.73° 和角度范围的 49% 中的较小值。 |
 | **stiffness**   | 弹簧刚度（仅在 useSpring 为 true 时生效）                           |
 | **damping**     | 阻尼系数（仅在 useSpring 为 true 时生效）                           |
 
-PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区间内。属性保留设置的角度。
+PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区间内。属性保留设置的角度。当 `max` 小于 `min` 时，求解器把两端都按 `min` 处理。
 
 ### 马达驱动
 - [**useMotor**](/apis/core/#HingeJoint-useMotor)  
@@ -74,7 +74,7 @@ PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区
 | 属性            | 描述                                                                 |
 | --------------- | -------------------------------------------------------------------- |
 | **targetVelocity** | 目标角速度（弧度/秒）。设为 `Infinity` 或 `-Infinity` 可在扭矩限制内持续向对应方向驱动。 |
-| **forceLimit**  | 最大扭矩限制                                                        |
+| **forceLimit**  | 最大扭矩，默认 `Infinity`                                                        |
 | **freeSpin**    | 是否允许自由旋转                                                    |
 | **gearRatio**   | 齿轮比，用于调整实际输出的角速度                                    |
 
@@ -91,14 +91,14 @@ PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区
 
 ### 质量计算干预
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) 和 [**massScale**](/apis/core/#HingeJoint-massScale)  
-  调整连接刚体和自身刚体的质量影响。默认值为 1.0。
+  调整连接刚体和自身刚体在约束求解中的质量与转动惯量。默认值为 1.0。
 
 ### 运动状态
 - [**angle**](/apis/core/#HingeJoint-angle)\
   只读属性，当前关节相对于初始位置的旋转角度（**度**）。
 
 - [**velocity**](/apis/core/#HingeJoint-velocity)\
-  只读属性，当前关节的角速度（**弧度/秒**）。
+  沿铰链轴的有符号相对角速度（**弧度/秒**）。正值表示 `angle` 增大。关节停用时，两个读数均为 0。
 
 ## 脚本使用
 
@@ -123,7 +123,7 @@ hingeJoint.useLimits = true;
 hingeJoint.limits = new JointLimits();
 hingeJoint.limits.min = -45;         // 最小角度
 hingeJoint.limits.max = 45;          // 最大角度
-hingeJoint.limits.contactDistance = 0.1; // 距任一边界 0.1 弧度时启用硬限制。
+hingeJoint.limits.contactDistance = 5; // 距任一边界 5 度时启用硬限制。
 
 // 启用弹性限制
 hingeJoint.useSpring = true;

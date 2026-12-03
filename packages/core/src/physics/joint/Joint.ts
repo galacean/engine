@@ -107,8 +107,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   /**
-   * The scale to apply to the mass of the connected body for resolving this constraint.
-   * @remarks `Infinity` treats the connected body as having infinite mass during constraint solving.
+   * The scale to apply to the mass and inertia of the connected body for resolving this constraint.
+   * @remarks `Infinity` treats the connected body as having infinite mass and inertia during constraint solving.
    * @throws When the value is not positive or its Float32 inverse is not finite.
    */
   get connectedMassScale(): number {
@@ -124,8 +124,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   /**
-   * The scale to apply to the mass of this body for resolving this constraint.
-   * @remarks `Infinity` treats this body as having infinite mass during constraint solving.
+   * The scale to apply to the mass and inertia of this body for resolving this constraint.
+   * @remarks `Infinity` treats this body as having infinite mass and inertia during constraint solving.
    * @throws When the value is not positive or its Float32 inverse is not finite.
    */
   get massScale(): number {
@@ -141,41 +141,14 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   /**
-   * The scale to apply to the inverse inertia of the connected body for resolving this constraint.
-   */
-  get connectedInertiaScale(): number {
-    return this._connectedBodyInfo.inertiaScale;
-  }
-
-  set connectedInertiaScale(value: number) {
-    if (value !== this._connectedBodyInfo.inertiaScale) {
-      this._connectedBodyInfo.inertiaScale = value;
-      this._setNativeParameter(this._nativeJoint?.setConnectedInertiaScale, value);
-    }
-  }
-
-  /**
-   * The scale to apply to the inverse inertia of this body for resolving this constraint.
-   */
-  get inertiaScale(): number {
-    return this._bodyInfo.inertiaScale;
-  }
-
-  set inertiaScale(value: number) {
-    if (value !== this._bodyInfo.inertiaScale) {
-      this._bodyInfo.inertiaScale = value;
-      this._setNativeParameter(this._nativeJoint?.setInertiaScale, value);
-    }
-  }
-
-  /**
-   * The maximum force the joint can apply before breaking.
+   * The maximum force the joint can apply before breaking. Defaults to Infinity.
    */
   get breakForce(): number {
     return this._force;
   }
 
   set breakForce(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakForce", true);
     if (value !== this._force) {
       this._force = value;
       this._syncBreakForce();
@@ -183,13 +156,14 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   /**
-   * The maximum torque the joint can apply before breaking.
+   * The maximum torque the joint can apply before breaking. Defaults to Infinity.
    */
   get breakTorque(): number {
     return this._torque;
   }
 
   set breakTorque(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakTorque", true);
     if (value !== this._torque) {
       this._torque = value;
       this._syncBreakForce();
@@ -263,19 +237,19 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       return;
     }
 
-    let nativeJoint = this._nativeJoint;
-    const creating = !nativeJoint;
-    if (nativeJoint) {
-      nativeJoint.setActors(actor, connectedActor);
-    } else {
-      nativeJoint = this._nativeJoint = this._createJoint(scene.physics._nativePhysicsScene, actor, connectedActor);
-      this._bodyInfo.nativeAnchor.set(0, 0, 0);
-    }
+    const replacing = !!this._nativeJoint;
+    if (replacing) this._destroyNativeJoint();
+    const nativeJoint = (this._nativeJoint = this._createJoint(
+      scene.physics._nativePhysicsScene,
+      actor,
+      connectedActor
+    ));
+    this._bodyInfo.nativeAnchor.set(0, 0, 0);
     this._syncAnchor(nativeJoint, this._bodyInfo);
     const rotation = this._solveConnectedFrame();
     this._syncAnchor(nativeJoint, this._connectedBodyInfo, rotation);
-    if (creating) this._syncNative();
-    this._wakeBodies();
+    this._syncNative();
+    if (!replacing) this._wakeBodies();
   }
 
   protected override _onDestroy(): void {
@@ -307,9 +281,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const body = this._bodyInfo;
     const connected = this._connectedBodyInfo;
     if (connected.massScale !== 1) nativeJoint.setConnectedMassScale(connected.massScale);
-    if (connected.inertiaScale !== 1) nativeJoint.setConnectedInertiaScale(connected.inertiaScale);
     if (body.massScale !== 1) nativeJoint.setMassScale(body.massScale);
-    if (body.inertiaScale !== 1) nativeJoint.setInertiaScale(body.inertiaScale);
     if (this._force !== Infinity || this._torque !== Infinity) nativeJoint.setBreakForce(this._force, this._torque);
   }
 
@@ -364,13 +336,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       if (automatic) {
         point.subtract(position);
         if (point.x !== 0 || point.y !== 0 || point.z !== 0) {
-          const scale = body.entity.transform.lossyWorldScale;
-          if (scale.x === 0 || scale.y === 0 || scale.z === 0) {
-            point.set(0, 0, 0);
-          } else {
-            point.transformByQuat(inverse).divide(scale);
-            if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
-          }
+          point.transformByQuat(inverse).divide(body.entity.transform.lossyWorldScale);
+          if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
         }
       }
       if (updateRotation) Quaternion.multiply(inverse, rotation, rotation);
@@ -446,5 +413,4 @@ class JointBodyInfo extends DataObject {
   @ignoreClone
   nativeAnchor = new Vector3();
   massScale: number = 1;
-  inertiaScale: number = 1;
 }

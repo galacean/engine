@@ -17,7 +17,7 @@ export interface IHingeJoint extends IJoint {
   getAngle(): number;
 
   /**
-   * The angular velocity of the joint in radians per second.
+   * The signed relative angular velocity along the hinge axis in radians per second.
    */
   getVelocity(): number;
 
@@ -25,7 +25,7 @@ export interface IHingeJoint extends IJoint {
    * Set an angular hard limit.
    * @param lowerLimit - The lower angle in degrees
    * @param upperLimit - The upper angle in degrees
-   * @param contactDist - How far inside the limit it becomes active, in radians
+   * @param contactDist - How far inside the limit it becomes active, in degrees
    */
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void;
 

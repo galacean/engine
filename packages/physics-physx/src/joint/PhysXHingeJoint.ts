@@ -84,7 +84,7 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     this._pxJoint.setHardLimit(
       PhysXHingeJoint._toLimitRadians(lowerLimit),
       PhysXHingeJoint._toLimitRadians(upperLimit),
-      contactDist
+      MathUtil.degreeToRadian(contactDist)
     );
   }
 
@@ -111,7 +111,7 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
    * {@inheritDoc IHingeJoint.setDriveForceLimit }
    */
   setDriveForceLimit(limit: number): void {
-    this._pxJoint.setDriveForceLimit(limit);
+    this._pxJoint.setDriveForceLimit(Math.min(limit, PhysXJoint._maxFloat32));
   }
 
   /**

@@ -57,6 +57,13 @@ export class PhysicsUtils {
     return Math.max(0, value);
   }
 
+  /** Validate nonnegative values that cross the physics Float32 boundary. */
+  static validateNonNegativeFloat32(value: number, property: string, allowInfinity = false): void {
+    if (!(value >= 0 && (Number.isFinite(Math.fround(value)) || (allowInfinity && value === Infinity)))) {
+      throw new Error(`${property} must be nonnegative and fit in Float32${allowInfinity ? " or be Infinity" : ""}.`);
+    }
+  }
+
   /** Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set. */
   static getLayerIndex(layer: Layer): number {
     const index = 31 - Math.clz32(layer);
