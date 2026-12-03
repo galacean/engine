@@ -47,6 +47,7 @@ function fixture(
     roots: object[] = [],
     events: string[] = [];
   const editorLifetime = new AbortController();
+  const refreshWaterReflectionBindings = vi.fn();
   const warmup = vi.fn(async (_engine, _scene, _camera, capturedRoots, _options) => {
     expect(capturedRoots).toContain(farm);
     expect(capturedRoots).toContain(animal);
@@ -104,6 +105,7 @@ function fixture(
       prepareVegetationPresentation: async () => {
         events.push("lod");
       },
+      refreshWaterReflectionBindings,
       prepareVegetationShaderWarmup: vegetation ? () => vegetation.prepareShaderWarmup() as any : undefined,
       prepareRockGrassShaderWarmup: vegetation
         ? () => ({ renderers: [{ name: "rock-grass-warmup" }] as any, dispose: () => {} })
@@ -130,6 +132,7 @@ function fixture(
     warmup,
     warmupVariants,
     collectVariants,
+    refreshWaterReflectionBindings,
     events,
     editorLifetime,
     run
@@ -151,6 +154,10 @@ describe("startup shader publication boundary", () => {
     await task;
     expect(f.events).toEqual(["lod", "hud", "compile-deferred"]);
     expect(f.collectVariants).toHaveBeenCalledTimes(2);
+    expect(f.refreshWaterReflectionBindings).toHaveBeenCalledOnce();
+    expect(f.refreshWaterReflectionBindings.mock.invocationCallOrder[0]).toBeLessThan(
+      f.collectVariants.mock.invocationCallOrder[0]
+    );
     expect(f.collectVariants.mock.calls[0][4].overlayRenderers).toEqual(["hidden-hud"]);
   });
   it("warms prioritized primary variants in parallel before reveal and defers secondary template variants", async () => {
@@ -1978,7 +1985,7 @@ describe("animal presentation preparation", () => {
       );
 
     expect(hasVariant("pbr", 0, ["SCENE_USE_SPECULAR_ENV", "SCENE_USE_SPECULAR_ENV_BLEND"])).toBe(true);
-    // Staged water forward passes normalize to committed steady-state distant-IBL + secondary-IBL blend variants.
+    // Water Forward passes include distant-IBL and secondary-IBL blend variants.
     expect(
       hasVariant("AIWorld/Ocean", 0, ["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_USE_SPECULAR_ENV"])
     ).toBe(true);
@@ -2007,7 +2014,7 @@ describe("animal presentation preparation", () => {
         "SCENE_USE_SPECULAR_ENV_BLEND"
       ])
     ).toBe(true);
-    // Native built-in Water/*.v1 & WaterFar/*.v1 forward passes must receive the same normalization.
+    // Native built-in Water/*.v1 and WaterFar/*.v1 Forward passes keep their captured variants.
     for (const waterShader of ["Water/Lake.v1", "Water/River.v1", "Water/Ocean.v1", "WaterFar/Ocean.v1"]) {
       expect(
         hasVariant(waterShader, 0, ["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_USE_SPECULAR_ENV"]),
@@ -2022,7 +2029,7 @@ describe("animal presentation preparation", () => {
         ]),
         waterShader
       ).toBe(true);
-      expect(hasVariant(waterShader, 0, ["SCENE_USE_SPECULAR_ENV"]), waterShader).toBe(false);
+      expect(hasVariant(waterShader, 0, ["SCENE_USE_SPECULAR_ENV"]), waterShader).toBe(true);
     }
     expect(hasVariant("Water/Lake.v1", 1, ["SCENE_USE_SPECULAR_ENV", "SCENE_USE_SPECULAR_ENV_BLEND"])).toBe(true);
     expect(
@@ -2037,8 +2044,7 @@ describe("animal presentation preparation", () => {
           )
       )
     ).toBe(false);
-    // Do not warm unreachable staged water forward variants missing MATERIAL_WATER_ENVIRONMENT_REFLECTION.
-    expect(hasVariant("AIWorld/Ocean", 0, ["SCENE_USE_SPECULAR_ENV"])).toBe(false);
+    expect(hasVariant("AIWorld/Ocean", 0, ["SCENE_USE_SPECULAR_ENV"])).toBe(true);
     expect(hasVariant("AIWorld/Ocean", 1, ["SCENE_USE_SPECULAR_ENV", "SCENE_USE_SPECULAR_ENV_BLEND"])).toBe(true);
     expect(
       expanded.some(

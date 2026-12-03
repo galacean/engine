@@ -265,13 +265,7 @@ export class ResourceManager {
         }
       }
     }
-    let preloadedBinary = this._prefetchedBinaryAssets?.get(url);
-    if (preloadedBinary === undefined && this._prefetchedBinaryAssets !== undefined) {
-      const queryIndex = url.indexOf("?");
-      if (queryIndex > 0) {
-        preloadedBinary = this._prefetchedBinaryAssets.get(url.slice(0, queryIndex));
-      }
-    }
+    const preloadedBinary = this._prefetchedBinaryAssets?.get(url);
     if (preloadedBinary !== undefined) {
       if (config.type === "arraybuffer") {
         return AssetPromise.resolve(preloadedBinary.slice().buffer as unknown as T);

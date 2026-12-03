@@ -188,6 +188,8 @@ export interface SeedWorldRendererWarmupOptions extends SeedWorldShaderWarmupOpt
   readonly includeOpaqueScreenSpaceReflection?: boolean;
   /** Whether to include CAMERA_SURFACE_RELIEF during warmup (matches SeedWorldSurfaceReliefRuntime default). */
   readonly includeSurfaceRelief?: boolean;
+  /** Also warm the environment variant for staged Water roots whose material bindings are pending publication. */
+  readonly includeStagedWaterEnvironmentReflection?: boolean;
   /**
    * Whether to also warm the history-color SSR fallback variants (Pass 1 `BuildHiZMip0` and
    * Pass 4 `HiZTrace` without `SSR_CURRENT_FRAME_COLOR`) when `canReuseCurrentFrameColor` is true,
@@ -1986,7 +1988,9 @@ function collectSeedWorldRendererVariantsInternal(
   // Resource preparation compiles the actual scene/material contract. A
   // speculative environment-blend macro is not valid for every shader and
   // must not be injected into an otherwise renderable candidate.
-  let collected: readonly SeedWorldShaderVariantEntry[] = withSeedWorldWaterEnvironmentReflectionVariants(variants);
+  let collected: readonly SeedWorldShaderVariantEntry[] = options.includeStagedWaterEnvironmentReflection
+    ? withSeedWorldWaterEnvironmentReflectionVariants(variants)
+    : variants;
   if (options.includeGenerationReveal === true) collected = withSeedWorldGenerationRevealVariants(collected);
   if (options.includeInstanceEntrance !== false) collected = withSeedWorldInstanceEntranceVariants(collected);
   if (options.includeMasonryEntrance !== false) collected = withSeedWorldMasonryEntranceVariants(collected);

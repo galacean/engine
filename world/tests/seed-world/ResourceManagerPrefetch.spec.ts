@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AssetPromise, Engine, EngineObject, ResourceManager } from "@galacean/engine";
+import { AssetPromise, Engine, EngineObject, JSONAsset, ResourceManager } from "@galacean/engine";
 
 function createTestEngine(): Engine {
   return {
@@ -48,6 +48,20 @@ describe("ResourceManager asset requests", () => {
     await expect(
       rm._requestByRemoteUrl("https://cdn.example.com/a.json", { type: "json", signal: defaultAbort.signal })
     ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("keeps versioned URLs distinct when the unversioned bytes were prefetched", async () => {
+    const manager = new ResourceManager(createTestEngine());
+    const url = "https://cdn.example.com/world.json";
+    const versionedUrl = `${url}?v=2`;
+    manager.setPrefetchedBinaryAssets(new Map([[url, new TextEncoder().encode('{"version":1}')]]));
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response('{"version":2}'));
+
+    expect((await manager.load<JSONAsset>(url)).data).toEqual({ version: 1 });
+    const updated = await manager.load<JSONAsset>(versionedUrl);
+    expect(updated.data).toEqual({ version: 2 });
+    expect(manager.getFromCache(versionedUrl)).toBe(updated);
+    expect(fetch.mock.calls.map(([requestedUrl]) => requestedUrl)).toEqual([versionedUrl]);
   });
 
   it("serves defensive arraybuffer copies and decoded text/json from prefetched binary cache", async () => {

@@ -34,6 +34,7 @@ import {
   releaseSeedWorldProjectTextBundle
 } from "../../demos/seed-world/src/SeedWorldProjectTextBundle";
 import { loadPlantJSON } from "@galacean/engine-vegetation/asset-assembly/ProceduralPlantResources";
+import { registerPlanningFarmDirtTexturePrefetchAlias } from "@galacean/engine-world-planning/spatial/farming/PlanningFarmDirtTexture";
 
 describe("seed-world-template-bundles", () => {
   afterEach(() => {
@@ -1028,15 +1029,22 @@ describe("seed-world-template-bundles", () => {
     expect(WORLD_TEMPLATE_ONLY_TERRAIN_TEXTURES.size).toBe(1);
   });
 
-  it("serves prefetched binary assets when ResourceManager requests include query strings like ?terrainFormat=rgba8", async () => {
+  it("registers the exact array texture URL for prefetched farm dirt", async () => {
     const { ResourceManager } = await import("@galacean/engine");
     const fakeManager = Object.create(ResourceManager.prototype) as InstanceType<typeof ResourceManager>;
     const payload = new Uint8Array([0xab, 0xcd, 0xef, 0x01]);
-    const baseUrl = "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/dirt-flat-color-512.ktx2";
-    fakeManager.setPrefetchedBinaryAssets(new Map([[baseUrl, payload]]));
+    const baseUrl = new URL(
+      "../../../packages/world-planning/src/assets/farm-land/dirt-flat-color-512.ktx2",
+      import.meta.url
+    ).href;
+    const assets = new Map([[baseUrl, payload]]);
+    const arrayUrl = `${baseUrl}?terrainFormat=rgba8`;
+    registerPlanningFarmDirtTexturePrefetchAlias(assets);
+    expect(assets.get(arrayUrl)).toBe(payload);
+    fakeManager.setPrefetchedBinaryAssets(assets);
 
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const result = await fakeManager._requestByRemoteUrl<ArrayBuffer>(`${baseUrl}?terrainFormat=rgba8`, {
+    const result = await fakeManager._requestByRemoteUrl<ArrayBuffer>(arrayUrl, {
       type: "arraybuffer"
     });
     expect(new Uint8Array(result)).toEqual(payload);
