@@ -3,7 +3,7 @@
 
 #ifdef ENABLE_EFFECT_EXPOSURE
   #ifdef EXPOSURE_AUTO
-    mediump sampler2D material_ExposureTexture;
+    highp sampler2D material_ExposureTexture;
   #else
     float material_Exposure;
   #endif

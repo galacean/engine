@@ -74,7 +74,8 @@ Shader "PostProcess/Exposure" {
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
-      mediump sampler2D material_ExposureHistoryTexture;
+      // Preserve small adaptation steps when sampling RG32F history.
+      highp sampler2D material_ExposureHistoryTexture;
       float material_ExposureCompensation;
 
       void frag(Varyings v) {
