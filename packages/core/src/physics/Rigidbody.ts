@@ -601,11 +601,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     return this._registeredScene === scene ? this._nativeActor : null;
   }
 
-  /** @internal Returns the registered actor with any pending Transform pose applied. */
-  _getActorWithCurrentPose(): IDynamicActor | null {
-    if (!this._registeredScene) return null;
+  /** @internal Read the registered actor's world pose after applying any pending Transform changes. */
+  _getWorldPose(position: Vector3, rotation: Quaternion): void {
     if (this._dirtyIndex !== -1) this._syncPose();
-    return this._nativeActor;
+    this._nativeActor!.getWorldTransform(position, rotation);
   }
 
   /**
@@ -747,7 +746,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   protected override _onDestroy(): void {
-    const registeredActor = this._joints?.length ? this._getActorWithCurrentPose() : null;
     if (this._linearVelocity) this._linearVelocity._onValueChanged = null;
     if (this._angularVelocity) this._angularVelocity._onValueChanged = null;
     if (this._centerOfMass) this._centerOfMass._onValueChanged = null;
@@ -760,7 +758,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (joints) {
       this._joints = null;
       for (let i = joints.length - 1; i >= 0; i--) {
-        joints[i]._onBodyDestroyed(this, registeredActor);
+        joints[i]._onBodyDestroyed(this);
       }
     }
     const actor = this._nativeActor;

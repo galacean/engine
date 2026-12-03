@@ -82,9 +82,9 @@ joint.connectedAnchor.set(0, 0, 0);
 
 Assigning or mutating `connectedAnchor` disables `automaticConnectedAnchor`. While the joint is active, setting `automaticConnectedAnchor` to `true` recalculates the connected anchor from the current transforms; disabling it preserves the current value.
 
-Capturing a nonzero offset requires an invertible connected transform. A zero scale on the body or any ancestor prevents capture. A rotated body with nonzero scale, such as `(100, 0.01, 0.01)`, can still capture an anchor. A zero offset is valid at any scale. An already captured local anchor follows later scale changes, including through zero.
+If the connected body's world transform cannot be inverted during automatic capture, the joint uses that body's local origin. A captured local anchor follows subsequent scale changes, including through zero.
 
-If setting the target or explicitly requesting capture encounters a singular transform, the call throws and preserves the previous connection. During activation the engine logs the error and skips that joint; other components continue to activate. To recover, restore the scale and set `automaticConnectedAnchor = true` again, or set it to `false` and specify `connectedAnchor` manually.
+Destroying the connected body has the same effect as setting `connectedBody = null`. In automatic mode, the joint captures its own anchor's current world position. In manual mode, the numbers in `connectedAnchor` stay the same and become world coordinates.
 
 ### Common Property Configuration
 

@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from "@galacean/engine-math";
+import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
 import type { Entity } from "../Entity";
 import type { Layer } from "../Layer";
 
@@ -7,6 +7,7 @@ import type { Layer } from "../Layer";
  */
 export class PhysicsUtils {
   private static readonly _frameRotation = new Quaternion();
+  private static readonly _inverseWorldMatrix = new Matrix();
 
   static differsExact(a: Vector3, b: Vector3): boolean {
     return a.x !== b.x || a.y !== b.y || a.z !== b.z;
@@ -76,37 +77,16 @@ export class PhysicsUtils {
   }
 
   /** Recover a local anchor from a world offset measured from the simulated actor's origin. */
-  static tryWorldOffsetToLocal(entity: Entity, offset: Vector3, inverseActorRotation: Quaternion): boolean {
-    if (offset.x === 0 && offset.y === 0 && offset.z === 0) return true;
-    // A flattened ancestor can leave a nonzero determinant after Float32 matrix multiplication.
-    for (let node: Entity | null = entity; node; node = node.parent) {
-      const { x, y, z } = node.transform.scale;
-      if (x === 0 || y === 0 || z === 0) return false;
-    }
-    const [ax, ay, az, , bx, by, bz, , cx, cy, cz] = entity.transform.worldMatrix.elements;
-    const nx = by * cz - bz * cy;
-    const ny = bz * cx - bx * cz;
-    const nz = bx * cy - by * cx;
-    const dx = ax * nx,
-      dy = ay * ny,
-      dz = az * nz;
-    const det = dx + dy + dz;
-    // Cancellation can leave a rounding residual even for identical columns.
-    if (!(Math.abs(det) > Number.EPSILON * (Math.abs(dx) + Math.abs(dy) + Math.abs(dz)))) return false;
-
+  static worldOffsetToLocal(entity: Entity, offset: Vector3, inverseActorRotation: Quaternion): void {
+    if (offset.x === 0 && offset.y === 0 && offset.z === 0) return;
     const scale = PhysicsUtils._getAlignedScale(entity);
-    if (scale) {
+    if (scale && scale.x !== 0 && scale.y !== 0 && scale.z !== 0) {
       offset.transformByQuat(inverseActorRotation).divide(scale);
     } else {
-      // Apply the reciprocal basis directly. Storing an inverse matrix rounds thin axes to Float32 too early.
-      const { x, y, z } = offset;
-      offset.set(
-        (nx * x + ny * y + nz * z) / det,
-        ((cy * az - cz * ay) * x + (cz * ax - cx * az) * y + (cx * ay - cy * ax) * z) / det,
-        ((ay * bz - az * by) * x + (az * bx - ax * bz) * y + (ax * by - ay * bx) * z) / det
-      );
+      const inverse = PhysicsUtils._inverseWorldMatrix;
+      if (Matrix.invert(entity.transform.worldMatrix, inverse) === null) offset.set(0, 0, 0);
+      else Vector3.transformNormal(offset, inverse, offset);
     }
-    return true;
   }
 
   /** Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set. */
