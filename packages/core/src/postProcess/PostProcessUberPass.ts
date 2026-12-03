@@ -208,7 +208,14 @@ export class PostProcessUberPass extends PostProcessPass {
 
     // Progressive in-place upsample (4-tap 3x3 tent by default, bicubic with HQ filtering)
     for (let i = mipCount - 2; i >= 0; i--) {
-      Blitter.blitTexture(engine, <Texture2D>mipRT[i + 1].getColorTexture(0), mipRT[i], bloomMaterial, 2);
+      Blitter.blitTexture(
+        engine,
+        <Texture2D>mipRT[i + 1].getColorTexture(0),
+        mipRT[i],
+        bloomMaterial,
+        2,
+        RenderBufferLoadAction.Load
+      );
     }
 
     // Setup bloom on uber
