@@ -322,6 +322,31 @@ describe("Plaster against the online path", () => {
     },
     60000
   );
+  it("tints the plaster texture layer with an authored sRGB color, such as a white wall", async () => {
+    const p: CoreHouseParameters = {
+      id: "white",
+      height: 4,
+      rectangle: { center: [0, 0], size: [8, 6], rotation: 0 },
+      plaster: { enabled: true, wear: 0, color: 4, colorRgb: [240, 238, 230] }
+    };
+    const { renderInput } = await compileCoreBuilding(core(p), registry, { environment, assets: nativeAssets });
+    const walls = renderInput.surfaceParts.filter((x) => x.plaster);
+    expect(walls.length).toBeGreaterThan(0);
+    for (const x of walls) {
+      expect(x.plaster!.color).toBe(4);
+      expect(x.color).toEqual([240 / 255, 238 / 255, 230 / 255]);
+    }
+  }, 60000);
+  it("rejects a plaster colorRgb that is not three sRGB integers", async () => {
+    const p = {
+      id: "bad",
+      rectangle: { center: [0, 0], size: [8, 6], rotation: 0 },
+      plaster: { enabled: true, colorRgb: [1.5, 0, 300] }
+    } as unknown as CoreHouseParameters;
+    await expect(compileCoreBuilding(core(p), registry, { environment, assets: nativeAssets })).rejects.toThrow(
+      "Plaster colorRgb must be three sRGB integers in 0..255"
+    );
+  }, 60000);
 });
 
 /** Online's wall prefabs per house: a fingerprint of each decoration part's mesh with digests of

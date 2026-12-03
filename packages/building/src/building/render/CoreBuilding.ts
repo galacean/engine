@@ -893,7 +893,8 @@ function plasterPart(
   const deepest = Math.max(1e-3, ...depths, ...distances);
   for (let i = 0; i < distances.length; i++) distances[i] = Math.min(1, distances[i] / deepest);
   const wear = (unit.params?.wear as number | undefined) ?? 0.3,
-    color = (unit.params?.color as number | undefined) ?? 0;
+    color = (unit.params?.color as number | undefined) ?? 0,
+    colorRgb = plasterColorRgb(unit.params?.colorRgb);
   return {
     owner: owner.group.id,
     material: "brick",
@@ -905,9 +906,18 @@ function plasterPart(
     uvs,
     colors: Array(positions.length).fill(1),
     emission: Array(positions.length / 3).fill(0),
-    color: plasterPalette[color % plasterPalette.length].slice(),
+    color: colorRgb ?? plasterPalette[color % plasterPalette.length].slice(),
     plaster: { wear, color, wallLength: ring.length, edgeDistances: distances }
   };
+}
+
+/** An authored sRGB tint (integers 0..255) over the plaster texture layer `color`. Every LOD
+ * reads the part color, so the tint replaces the layer's average color everywhere. */
+function plasterColorRgb(value: unknown): number[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.length !== 3 || !value.every((c) => Number.isInteger(c) && c >= 0 && c <= 255))
+    throw Error("Plaster colorRgb must be three sRGB integers in 0..255");
+  return value.map((c: number) => c / 255);
 }
 
 /** A metric unrolling of a surface: rows along v at arc length t, and along each row the

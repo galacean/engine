@@ -11,6 +11,7 @@ import {
   buildCoreSteps,
   buildCoreWall,
   type CoreHouseParameters,
+  type CorePlasterFinish,
   type CoreRoofAttachment,
   type CoreStepsParameters,
   type CoreStripParameters,
@@ -55,9 +56,10 @@ export interface EuropeanHouseParameters {
   wall?: EuropeanSurfaceStyle;
   wallStructure?: "masonry" | "timber";
   roofStyle?: EuropeanSurfaceStyle;
-  foundation?: { height?: number; mode?: string; plaster?: { enabled?: boolean; wear?: number; color?: number } };
+  foundation?: { height?: number; mode?: string; plaster?: CorePlasterFinish };
   foundationStyle?: EuropeanSurfaceStyle;
-  plaster?: { enabled?: boolean; wear?: number; color?: number };
+  /** `color` is a plaster texture layer 0..7; `colorRgb` (sRGB integers 0..255) tints it. */
+  plaster?: CorePlasterFinish;
   floors?: { enabled?: boolean; interval?: number };
   attachments?: EuropeanAttachment[];
 }
