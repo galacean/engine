@@ -1,0 +1,179 @@
+packages/core/src/2d/sprite/Sprite.ts
+  s_2180d985f4e67c::t_cce5c67dc41438 269
+packages/core/src/Camera.ts
+  s_2180d985f4e67c::t_db2200e1398985 615-617,644
+packages/core/src/Component.ts
+  s_2180d985f4e67c::t_ef5d77988bae42 2,156-167,169-171
+packages/core/src/Entity.ts
+  s_2180d985f4e67c::t_2ee9529d85a615 127-131,136-137,463,477-490,493-507,509-516,518,521,529,550-551,553,560
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2180d985f4e67c::t_f2d5c853098f62 74-83,124-125,143,194,196,202-210,300,306
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_2180d985f4e67c::t_8237f3eaa0ce23 18-20,23,47,51-52
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  s_2180d985f4e67c::t_629e17a24d018c 3,15-16,18-19,41-42,45-47
+packages/core/src/RenderPipeline/PipelinePass.ts
+  s_2180d985f4e67c::t_5fe6085d3bdd5f 8,12,14,16
+packages/core/src/RenderPipeline/RenderTargetPool.ts
+  s_2180d985f4e67c::t_0abdfe53070840 122,127
+packages/core/src/SceneManager.ts
+  s_2180d985f4e67c::t_6a94bd70c218e8 96-102,104-107
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  s_2180d985f4e67c::t_06e6233117d9d5 45,87
+packages/core/src/asset/AssetPromise.ts
+  s_2180d985f4e67c::t_6259e0cfd0326f 97,102-103,113,115-116,118-119,122,125-129,132-137,140-141,143-144,170-171,181,192,221-222,224,227-253,267-269
+packages/core/src/asset/ReferResource.ts
+  s_2180d985f4e67c::t_ddcf76b0a999d5 87-89,91,120-124,132,134-135
+packages/core/src/asset/ResourceManager.ts
+  s_2180d985f4e67c::t_d438ce696c005b 45,157-163,165,228-234,329,363-380,382-386,388-392,394,396-400,402-409,412-413,415-431,434-437,439-443,445,447-453,455-467
+packages/core/src/audio/AudioSource.ts
+  s_2180d985f4e67c::t_c6f3bab6220c9c 45-46
+packages/core/src/clone/CloneUtil.ts
+  s_2180d985f4e67c::t_c87691ff54e71d 68-79,82,87-88,91
+packages/core/src/clone/ComponentCloner.ts
+  s_2180d985f4e67c::t_1fc5a5092809ad 16,25
+packages/core/src/graphic/Mesh.ts
+  s_2180d985f4e67c::t_bfa6e601df2d31 172
+packages/core/src/graphic/Primitive.ts
+  s_2180d985f4e67c::t_d5ad970ef713b4 131-138,162-167
+packages/core/src/lighting/AmbientLight.ts
+  s_2180d985f4e67c::t_61db0f77917581 172-175,179
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_2180d985f4e67c::t_a02826f5964427 17,51,53-55,132,149,152,154-162
+packages/core/src/material/Material.ts
+  s_2180d985f4e67c::t_d703be13570405 77-81,85
+packages/core/src/mesh/SkinnedMeshRenderer.ts
+  s_2180d985f4e67c::t_a577f6c7974acb 185-187,195-198,203,205
+packages/core/src/particle/ParticleGenerator.ts
+  s_2180d985f4e67c::t_7030298b73ae3b 200,503,663,691,725-726,754,759-760,764,766,778,785-786,858,864-866,868-869,873-880,882,1468
+packages/core/src/physics/joint/FixedJoint.ts
+  s_2180d985f4e67c::t_70fa510782faf9 2,9-10
+packages/core/src/physics/joint/HingeJoint.ts
+  s_2180d985f4e67c::t_c8b3003aee75ed 4,157-158
+packages/core/src/physics/joint/Joint.ts
+  s_2180d985f4e67c::t_9d76214fa6a107 13-14,31-32,55-56,72-73,87-88,100-101,115-116,130-131,145-146,161,176,207-210,223
+packages/core/src/physics/joint/SpringJoint.ts
+  s_2180d985f4e67c::t_8c5b3b2bb9d4db 3,86-87
+packages/core/src/postProcess/FinalPass.ts
+  s_2180d985f4e67c::t_a1aa0a0907e798 25-28,48-49,51,62-63,65,71-72,75-80
+packages/core/src/postProcess/PostProcess.ts
+  s_2180d985f4e67c::t_f9e0e11df24878 2-4,12,24,97,114,137-146,153,156-162
+packages/core/src/postProcess/PostProcessEffect.ts
+  s_2180d985f4e67c::t_1a7e8870870510 1,3,8,10,12-13,42-46,51,53-69,72,74
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_2180d985f4e67c::t_53eb468bae784c 2-4,46-50,110-135,143-157
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_2180d985f4e67c::t_070512417c96a9 82-83
+packages/core/src/postProcess/effects/BloomEffect.ts
+  s_2180d985f4e67c::t_e731adc5f5913c 69,71
+packages/core/src/shadow/CascadedShadowCasterPass.ts
+  s_2180d985f4e67c::t_8f9e1f07e917e1 10,58,72-76,82-95,259-260
+packages/core/src/trail/TrailRenderer.ts
+  s_2180d985f4e67c::t_049d382c122788 324-327,342,395,401
+packages/loader/src/ProjectLoader.ts
+  s_2180d985f4e67c::t_32d29e74e890a1 15-46,48-51
+packages/loader/src/SceneLoader.ts
+  s_2180d985f4e67c::t_95a62bdaef733f 60,85,90,103,165,169-184,188,190-193,195-198
+packages/loader/src/prefab/PrefabParser.ts
+  s_2180d985f4e67c::t_cffc7d352fd0a4 2,32-39
+packages/loader/src/prefab/PrefabResource.ts
+  s_2180d985f4e67c::t_e3cb86cf1db074 32
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_2180d985f4e67c::t_f98d576870c1dd 69-74,284
+packages/loader/src/resource-deserialize/resources/parser/ParserContext.ts
+  s_2180d985f4e67c::t_67f89bb5475895 42,44-46
+packages/loader/src/resource-deserialize/utils/BufferReader.ts
+  s_2180d985f4e67c::t_b6a7972fdfce44 72-79
+packages/shader-analyzer/src/ShaderAnalyzer.ts
+  s_2180d985f4e67c::t_a2be7a113f1991 10,134,144-146
+packages/shader-analyzer/src/ShaderValidator.ts
+  s_2180d985f4e67c::t_6f5fac1e228d8d 146,148-149
+packages/shader-compiler/src/ShaderCompilation.ts
+  s_2180d985f4e67c::t_1da16312bd82b2 7,36-37,44-45,51-52
+packages/shader-compiler/src/ShaderCompiler.ts
+  s_2180d985f4e67c::t_9a1f118597e013 12-14,83-87,98-99
+packages/shader-compiler/src/ShaderPrecompiler.ts
+  s_2180d985f4e67c::t_0e117734772de9 11,84-95,99,103
+packages/shader-compiler/src/codeGen/GLES300.ts
+  s_2180d985f4e67c::t_12f83ca486fd54 59,66,122-130,132-142,149,155,159,213-214,216,219,221,225-226
+packages/shader-compiler/src/codeGen/GLESVisitor.ts
+  s_2180d985f4e67c::t_745727e3dd7d36 22,108-144,303,341,1157-1164,1198-1206
+packages/shader-parser/src/ParserUtils.ts
+  s_2180d985f4e67c::t_d410d05ea46fe1 1,7,188-240,250,253,261-262,274,290,342
+packages/shader-parser/src/ir/ShaderBuiltinSemantic.ts
+  s_2180d985f4e67c::t_dfd955dd89d997 9
+packages/shader-parser/src/lalr/CFG.ts
+  s_2180d985f4e67c::t_60d9150a6b3ad8 21,147-164,167,175,409
+packages/shader-parser/src/parser/AST.ts
+  s_2180d985f4e67c::t_d6717ce2b89916 595-611,1213-1240,1300,1801-1806,1814,1831,1841,1844-1846,1848-1852
+packages/shader-parser/src/parser/GrammarSymbol.ts
+  s_2180d985f4e67c::t_e5935c784fc28d 12-14
+packages/shader-parser/src/parser/ParsedShaderPass.ts
+  s_2180d985f4e67c::t_6603df7247b5ad 3,11,15,31,35,39-83,266-273,277-279,286,291
+packages/shader-parser/src/parser/ParsedShaderPassHandle.ts
+  s_2180d985f4e67c::t_e23a553a54bc37 22,24,31
+packages/shader-parser/src/parser/ParserSemanticValidation.ts
+  s_2180d985f4e67c::t_9a49664a805756 67-72,418-448,458,460-487
+packages/shader-parser/src/parser/SemanticAnalyzer.ts
+  s_2180d985f4e67c::t_e74b6d2d43161e 14,285-288
+packages/shader-parser/src/parser/ShaderInfo.ts
+  s_2180d985f4e67c::t_96dd17653bde10 49-51
+packages/shader-parser/src/parser/ShaderTargetParser.ts
+  s_2180d985f4e67c::t_9110078e7a756a 235-237
+packages/shader-parser/src/parser/TargetParser.y
+  s_2180d985f4e67c::t_aea2dbf68d3835 176,205-220,222,227,346
+packages/shader-parser/src/parser/builtin/variables.ts
+  s_2180d985f4e67c::t_8ad731df5ea380 39-44
+packages/shader-parser/src/parser/symbolTable/FnSymbol.ts
+  s_2180d985f4e67c::t_68fa946c8517fa 17-19
+packages/shader-parser/src/runtime.ts
+  s_2180d985f4e67c::t_847924372df69c 21
+packages/shader/src/ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl
+  s_2180d985f4e67c::t_be5c766c9befb3 48-49
+tests/src/core/AssetPromise.test.ts
+  s_2180d985f4e67c::t_01738a041b5c74 31-52,89-91,93-114
+tests/src/core/SceneManagerLoadScene.test.ts
+  s_2180d985f4e67c::t_9bb86ce3c55278 1-448
+tests/src/core/physics/JointSelfCollider.test.ts
+  s_2180d985f4e67c::t_37b7c43f995609 1-140
+tests/src/core/postProcess/PostProcess.test.ts
+  s_2180d985f4e67c::t_4cfea8a95d7ea3 223-225,237,240,243,958-1050
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_2180d985f4e67c::t_819d5790aa1f4b 1-822
+tests/src/core/resource/ResourceManager.test.ts
+  s_2180d985f4e67c::t_d7d2fea6e0f238 12,80-132,166-173,175-185,190-499
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_a20fbf413cca3c::t_f70aa73fa517b9 2,12,106-139,150-190
+tests/src/loader/BufferReader.test.ts
+  s_2180d985f4e67c::t_8162bad6a72c0f 1-30
+tests/src/loader/PrefabResource.test.ts
+  s_2180d985f4e67c::t_b5f9fcaa2ec2a1 3-15,188-260,304,318
+tests/src/loader/SceneFormatV2.test.ts
+  s_2180d985f4e67c::t_ef3868d94f37a8 3,22,552-583
+tests/src/shader-compiler/GlobalDeclarations.test.ts
+  s_2180d985f4e67c::t_ea41669ed1e3fd 1-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1976ed200238b29258e50a55da876ae32a13e8fb",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
