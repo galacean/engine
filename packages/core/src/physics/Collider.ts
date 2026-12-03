@@ -503,21 +503,16 @@ export class Collider extends Component {
     if (mirrored) {
       let scaledAncestor: Entity | null = null;
       let outerScale = 1;
-      let outerIsTRS = true;
       for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
-        const transform = ancestor.transform;
-        const { x, y, z } = transform.scale;
-        const isTRS = Matrix._matchesTRS(transform.localMatrix, transform.scale, transform.rotationQuaternion);
-        if (isTRS && Math.abs(x) === Math.abs(y) && Math.abs(y) === Math.abs(z)) {
+        const { x, y, z } = ancestor.transform.scale;
+        if (Math.abs(x) === Math.abs(y) && Math.abs(y) === Math.abs(z)) {
           outerScale *= Math.abs(x);
         } else {
           scaledAncestor = ancestor;
-          outerIsTRS = isTRS;
           outerScale = 1;
         }
       }
       if (scaledAncestor) {
-        const outer = scaledAncestor.transform;
         const x = Collider._tempAxisX.set(1, 0, 0);
         const y = Collider._tempAxisY.set(0, 1, 0);
         const z = Collider._tempAxisZ.set(0, 0, 1);
@@ -527,18 +522,11 @@ export class Collider extends Component {
           y.transformNormal(local);
           z.transformNormal(local);
         }
-        if (!outerIsTRS) {
-          const matrix = outer.localMatrix;
-          x.transformNormal(matrix);
-          y.transformNormal(matrix);
-          z.transformNormal(matrix);
-        } else {
-          // The outer rotation preserves lengths and angles. Use the authored scale before matrix rounding.
-          const scale = outer.scale;
-          x.multiply(scale);
-          y.multiply(scale);
-          z.multiply(scale);
-        }
+        // The outer rotation preserves lengths and angles. Apply its scale before matrix rounding.
+        const outer = scaledAncestor.transform.scale;
+        x.multiply(outer);
+        y.multiply(outer);
+        z.multiply(outer);
         if (!Collider._areAxesSheared(x, y, z)) {
           return scale.set(x.length() * outerScale, y.length() * outerScale, z.length() * outerScale);
         }

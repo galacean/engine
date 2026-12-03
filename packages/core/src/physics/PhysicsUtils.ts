@@ -1,4 +1,4 @@
-import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
+import { Matrix3x3, Quaternion, Vector3 } from "@galacean/engine-math";
 import type { Entity } from "../Entity";
 import type { Layer } from "../Layer";
 
@@ -7,6 +7,8 @@ import type { Layer } from "../Layer";
  */
 export class PhysicsUtils {
   private static readonly _frameRotation = new Quaternion();
+  private static readonly _rotationAxes = new Matrix3x3();
+  private static readonly _anchorRows = [new Float64Array(4), new Float64Array(4), new Float64Array(4)];
 
   static differsExact(a: Vector3, b: Vector3): boolean {
     return a.x !== b.x || a.y !== b.y || a.z !== b.z;
@@ -116,26 +118,15 @@ export class PhysicsUtils {
   /** Recover a local anchor from a world offset measured from the simulated actor's origin. */
   static tryWorldOffsetToLocal(entity: Entity, offset: Vector3, inverseActorRotation: Quaternion): boolean {
     if (offset.x === 0 && offset.y === 0 && offset.z === 0) return true;
-    const basis = entity.transform.worldMatrix.elements;
-    const determinant = PhysicsUtils._linearDeterminant(basis);
-    if (!determinant) return false;
-    // A rounded world matrix can regain rank after a local transform loses an axis.
+    // Matrix multiplication can round a hierarchy with a flattened ancestor back to full rank.
     if (entity.parent) {
       for (let node: Entity | null = entity; node; node = node.parent) {
-        if (!PhysicsUtils._linearDeterminant(node.transform.localMatrix.elements)) return false;
+        if (!PhysicsUtils._solveBasis(node.transform.localMatrix.elements)) return false;
       }
     }
     const scale = PhysicsUtils._getDiagonalScale(entity);
-    if (scale) {
-      offset.transformByQuat(inverseActorRotation).divide(scale);
-    } else {
-      const { x, y, z } = offset;
-      offset.set(
-        PhysicsUtils._linearDeterminant(basis, 4, 8, x, y, z) / determinant,
-        PhysicsUtils._linearDeterminant(basis, 8, 0, x, y, z) / determinant,
-        PhysicsUtils._linearDeterminant(basis, 0, 4, x, y, z) / determinant
-      );
-    }
+    if (!PhysicsUtils._solveBasis(entity.transform.worldMatrix.elements, scale ? undefined : offset)) return false;
+    if (scale) offset.transformByQuat(inverseActorRotation).divide(scale);
     return true;
   }
 
@@ -148,46 +139,67 @@ export class PhysicsUtils {
     return index;
   }
 
-  private static _linearDeterminant(e: Float32Array, a = 4, b = 8, x = e[0], y = e[1], z = e[2]): number {
-    const dx = x * (e[a + 1] * e[b + 2] - e[a + 2] * e[b + 1]);
-    const dy = y * (e[a + 2] * e[b] - e[a] * e[b + 2]);
-    const dz = z * (e[a] * e[b + 1] - e[a + 1] * e[b]);
-    const det = dx + dy + dz;
-    // Keep Float32 precision in the solve when the cofactor terms cancel.
-    if (!(Math.abs(det) < 2 ** -24 * (Math.abs(dx) + Math.abs(dy) + Math.abs(dz)))) return det;
-
-    // One binary radix digit covers a Float32 fraction, two cover the smallest Float64 (2^-1074).
-    const radix = 2 ** 537;
-    const unit = BigInt(radix);
-    const n = (i: number): bigint => BigInt(e[i] * radix);
-    const fixed = (value: number): bigint => {
-      if (Number.isInteger(value)) return BigInt(value) * unit * unit;
-      const scaled = value * radix;
-      return Number.isInteger(scaled) ? BigInt(scaled) * unit : BigInt(scaled * radix);
-    };
-    let sum =
-      fixed(x) * (n(a + 1) * n(b + 2) - n(a + 2) * n(b + 1)) +
-      fixed(y) * (n(a + 2) * n(b) - n(a) * n(b + 2)) +
-      fixed(z) * (n(a) * n(b + 1) - n(a + 1) * n(b));
-    // Divide out four radix digits without overflowing the intermediate Number.
-    let fraction = 0;
-    for (let i = 0; i < 4; i++) {
-      fraction = (Number(sum % unit) + fraction) / radix;
-      sum /= unit;
+  /** Test the rank of a Float32 basis and optionally solve basis * local = offset. */
+  private static _solveBasis(basis: Float32Array, offset?: Vector3): boolean {
+    const rows = PhysicsUtils._anchorRows;
+    for (let i = 0; i < 3; i++) {
+      const row = rows[i];
+      row[0] = basis[i];
+      row[1] = basis[i + 4];
+      row[2] = basis[i + 8];
     }
-    return Number(sum) + fraction;
+    if (offset) {
+      rows[0][3] = offset.x;
+      rows[1][3] = offset.y;
+      rows[2][3] = offset.z;
+    }
+    const width = offset ? 4 : 3;
+    for (let col = 0; col < 3; col++) {
+      let pivot = col;
+      for (let r = col + 1; r < 3; r++) {
+        if (Math.abs(rows[r][col]) > Math.abs(rows[pivot][col])) pivot = r;
+      }
+      const top = rows[pivot];
+      const start = col * 4;
+      // A thin independent axis has a small pivot and a proportionally small original column.
+      const scale = Math.max(Math.abs(basis[start]), Math.abs(basis[start + 1]), Math.abs(basis[start + 2]));
+      if (!(Math.abs(top[col]) > scale * 2 ** -24)) return false;
+      rows[pivot] = rows[col];
+      rows[col] = top;
+      for (let r = col + 1; r < 3; r++) {
+        const row = rows[r];
+        const factor = row[col] / top[col];
+        for (let j = col + 1; j < width; j++) row[j] -= factor * top[j];
+      }
+    }
+    if (offset) {
+      const [a, b, c] = rows;
+      const z = c[3] / c[2];
+      const y = (b[3] - b[2] * z) / b[1];
+      offset.set((a[3] - a[1] * y - a[2] * z) / a[0], y, z);
+    }
+    return true;
   }
 
   private static _getDiagonalScale(entity: Entity): Vector3 | null {
     const transform = entity.transform;
     // Consume WorldScale so a subsequent edit can notify the joint again.
     const scale = transform.lossyWorldScale;
-    if (Matrix._matchesTRS(transform.worldMatrix, scale, transform.worldRotationQuaternion)) return scale;
-    // The parent's uniform classification already covers all ancestors, including authored local matrices.
-    return entity.parent?.transform._getWorldUniformScaling() &&
-      Matrix._matchesTRS(transform.localMatrix, transform.scale, transform.rotationQuaternion)
-      ? scale
-      : null;
+    const world = transform.worldMatrix.elements;
+    const rotation = PhysicsUtils._rotationAxes;
+    Matrix3x3.rotationQuaternion(transform.worldRotationQuaternion, rotation);
+    const axes = rotation.elements;
+    // A product of pure rotations can round a near-zero coefficient at the precision of the whole axis.
+    const uniformParent = entity.parent?.transform._getWorldUniformScaling();
+    for (let col = 0; col < 3; col++) {
+      const length = col === 0 ? scale.x : col === 1 ? scale.y : scale.z;
+      for (let row = 0; row < 3; row++) {
+        const actual = world[col * 4 + row];
+        const tolerance = 4 * 2 ** -23 * Math.abs(uniformParent ? length : actual);
+        if (Math.abs(actual - axes[col * 3 + row] * length) > tolerance) return null;
+      }
+    }
+    return scale;
   }
 
   private static _componentDiffersF32(a: number, b: number): boolean {

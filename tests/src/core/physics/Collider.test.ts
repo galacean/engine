@@ -252,70 +252,6 @@ describe("Collider", () => {
     }
   });
 
-  it("keeps box queries and inertia continuous across zero rotation under an authored shear", () => {
-    const matrix = new Matrix();
-    matrix.elements[4] = 4;
-    root.transform.localMatrix = matrix;
-    const body = root.addComponent(Rigidbody);
-    const child = root.createChild();
-    const box = child.addComponent(BoxCollider);
-    const point = new Vector3(0.9885976747104065, 1.5042189460172273, 0);
-    const ray = new Ray(new Vector3(point.x, point.y, 2), new Vector3(0, 0, -1));
-
-    for (const angle of [0, 1e-6, 0]) {
-      child.transform.setRotation(0, 0, angle);
-      expect(physics.raycast(ray, 4)).toBe(false);
-      expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(0.14931858, 5);
-      expect(body.inertiaTensor.z).toBeCloseTo(0.9634588, 5);
-    }
-  });
-
-  it("keeps local shear at the threshold stable under a rotating mirror", () => {
-    root.transform.setScale(-1, 1, 1);
-    const child = root.createChild();
-    const matrix = new Matrix();
-    const e = matrix.elements;
-    const c = Math.SQRT1_2;
-    e[0] = e[1] = c;
-    e[4] = c * (1e-4 - 1);
-    e[5] = c * (1e-4 + 1);
-    child.transform.localMatrix = matrix;
-    const box = child.addComponent(BoxCollider);
-    box.size.set(2, 2, 2);
-
-    for (const angle of [0, 15, 0]) {
-      root.transform.setRotation(0, 0, angle);
-      const point = new Vector3(0.4, 0, 0).transformByQuat(child.transform.worldRotationQuaternion);
-      expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(0.39995, 4);
-      point.z = 2;
-      expect(physics.raycast(new Ray(point, new Vector3(0, 0, -1)), 3)).toBe(false);
-    }
-  });
-
-  it.each(["parent", "child"])("preserves shear authored in the %s local matrix under a mirror", (owner) => {
-    const child = root.createChild();
-    const matrix = new Matrix();
-    let point: Vector3;
-    if (owner === "parent") {
-      matrix.elements[0] = -1;
-      matrix.elements[4] = 2;
-      root.transform.localMatrix = matrix;
-      child.transform.setRotation(0, 0, 90);
-      point = new Vector3(2.4, 0, 0);
-    } else {
-      root.transform.setScale(-1, 1, 2);
-      matrix.elements[4] = 0.75;
-      child.transform.localMatrix = matrix;
-      point = new Vector3(0, 1, 0);
-    }
-    const box = child.addComponent(BoxCollider);
-    box.size.set(2, 2, 2);
-    point.transformByQuat(child.transform.worldRotationQuaternion);
-    expect(box.getClosestPoint(point, new Vector3())).toBeGreaterThan(0.2);
-    point.z = 3;
-    expect(physics.raycast(new Ray(point, new Vector3(0, 0, -1)), 6)).toBe(false);
-  });
-
   it("keeps the projected box size under a sheared mirror", () => {
     root.transform.setScale(-2, 1, 3);
     const entity = root.createChild();
@@ -325,25 +261,6 @@ describe("Collider", () => {
     point.transformByQuat(entity.transform.worldRotationQuaternion);
     // The signed X projection is -2 * cos²(30°) + sin²(30°) = -1.25.
     expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(2 - 1.25 / 2, 5);
-  });
-
-  it("includes an equal-length sheared ancestor above another non-uniform scale", () => {
-    const matrix = new Matrix();
-    matrix.elements[0] = -5;
-    matrix.elements[4] = 3;
-    matrix.elements[5] = 4;
-    matrix.elements[10] = 5;
-    root.transform.localMatrix = matrix;
-    const pivot = root.createChild();
-    pivot.transform.setScale(1, 1, 2);
-    const child = pivot.createChild();
-    child.transform.setRotation(0, 0, 30);
-    const box = child.addComponent(BoxCollider);
-    box.size.set(2, 2, 2);
-    const point = new Vector3(3.911794, 0.835385, 0);
-    expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(1.66295, 4);
-    point.z = 30;
-    expect(physics.raycast(new Ray(point, new Vector3(0, 0, -1)), 60)).toBe(false);
   });
 
   it("updates ownership and raycasts without resubmitting an unchanged shape scale", () => {

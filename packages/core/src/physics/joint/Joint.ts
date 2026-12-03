@@ -18,7 +18,7 @@ import { Rigidbody } from "../Rigidbody";
 @dependentComponents(Rigidbody, DependentMode.AutoAdd)
 export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static readonly _singularTransformError =
-    "Joint: a nonzero automatic connected anchor requires an invertible connected Transform. Set automaticConnectedAnchor to false and specify connectedAnchor.";
+    "Joint: a nonzero automatic connected anchor requires an invertible connected Transform at Float32 precision. Set automaticConnectedAnchor to false and specify connectedAnchor.";
 
   private static _tempVector3 = new Vector3();
   private static _tempSelfAnchor = new Vector3();
@@ -63,7 +63,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @remarks With a connected body, the constraint is active only while both bodies are registered in the same scene.
    * Destroying the connected body clears the connection.
    * @throws When assigned a destroyed body, this joint's own body, or a body from another engine.
-   * @throws When a nonzero automatic anchor requires an inverse of a singular connected transform.
+   * @throws When capturing a nonzero automatic anchor and the connected transform is singular at Float32 precision.
    */
   get connectedBody(): Rigidbody | null {
     return this._connectedBody;
@@ -111,7 +111,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * Whether the connected anchor automatically matches the world position of {@link anchor} while the joint is active.
    * @remarks Each assignment of `true` recalculates the anchor while the joint is active. Assigning `false` preserves it.
    * A failed automatic capture during activation reports an error and leaves this joint inactive.
-   * @throws When a nonzero automatic anchor requires an inverse of a singular connected transform.
+   * @throws When capturing a nonzero automatic anchor and the connected transform is singular at Float32 precision.
    */
   get automaticConnectedAnchor(): boolean {
     return this._automaticConnectedAnchor;

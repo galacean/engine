@@ -1342,27 +1342,32 @@ describe("Joint", function () {
     expect(scaledBody.isSleeping()).toBe(false);
   });
 
-  it("uses the solver frame for automatic connectedAnchor under sheared parents", function () {
-    const physics = engine.sceneManager.activeScene.physics;
-    physics.gravity.set(0, 0, 0);
+  it.each([
+    { angle: 45, anchor: new Vector3(0, 2, 0) },
+    { angle: 0.00001, anchor: new Vector3(1000, 0, 0) }
+  ])(
+    "captures the world anchor under non-uniform parent scale and a $angle degree child rotation",
+    ({ angle, anchor }) => {
+      const physics = engine.sceneManager.activeScene.physics;
+      physics.gravity.set(0, 0, 0);
 
-    // Non-uniform parent + rotated child + non-zero anchor stays at rest in automatic mode.
-    const parent = rootEntity.createChild("auto-sheared-parent");
-    parent.transform.setScale(2, 1, 1);
-    const child = parent.createChild("auto-sheared-child");
-    child.transform.setPosition(3, 0, 0);
-    child.transform.setRotation(0, 0, 45);
-    child.addComponent(BoxCollider);
-    child.addComponent(Rigidbody);
-    const autoJoint = child.addComponent(FixedJoint);
-    autoJoint.anchor.set(0, 2, 0);
+      const parent = rootEntity.createChild("scaled-parent");
+      parent.transform.setScale(2, 1, 1);
+      const child = parent.createChild("rotated-child");
+      child.transform.setPosition(3, 0, 0);
+      child.transform.setRotation(0, 0, angle);
+      child.addComponent(BoxCollider);
+      child.addComponent(Rigidbody);
+      const autoJoint = child.addComponent(FixedJoint);
+      autoJoint.anchor.copyFrom(anchor);
+      const expected = anchor.clone().transformCoordinate(child.transform.worldMatrix);
+      expect(Vector3.distance(autoJoint.connectedAnchor, expected)).toBeLessThan(1e-5);
 
-    const initialX = child.transform.worldPosition.x;
-    const initialY = child.transform.worldPosition.y;
-    physics._update(0.2);
-    expect(child.transform.worldPosition.x).toBeCloseTo(initialX, 2);
-    expect(child.transform.worldPosition.y).toBeCloseTo(initialY, 2);
-  });
+      const initial = child.transform.worldPosition.clone();
+      physics._update(0.2);
+      expect(Vector3.distance(child.transform.worldPosition, initial)).toBeLessThan(0.005);
+    }
+  );
 
   it.each([
     {
@@ -1592,21 +1597,39 @@ describe("Joint", function () {
     }
   );
 
-  it.each([2 ** -22, 0.25])("recovers the first local axis of a nearly coplanar body with second axis %s", (s) => {
+  it("captures a local anchor on a rotated thin body", () => {
+    const parent = rootEntity.createChild();
+    parent.transform.setScale(100, 0.01, 0.01);
+    parent.transform.setRotation(0, 45, 45);
+    const target = parent.createChild();
+    target.transform.rotationQuaternion = parent.transform.rotationQuaternion.clone().conjugate();
+    const body = target.addComponent(Rigidbody);
+    body.isKinematic = true;
+    const owner = rootEntity.createChild();
+    const localAnchor = new Vector3(1, 0, 0);
+    owner.transform.position = localAnchor.clone().transformNormal(target.transform.worldMatrix);
+
+    const joint = owner.addComponent(FixedJoint);
+    joint.connectedBody = body;
+    expect(Vector3.distance(joint.connectedAnchor, localAnchor)).toBeLessThan(1e-5);
+  });
+
+  it("rejects nearly dependent axes and can capture once they are distinct at Float32 precision", () => {
     const target = rootEntity.createChild();
-    const matrix = new Matrix(1, 1, 0, 0, s, 0, s, 0, 1, 1, 2 ** -80, 0, 0, 0, 0, 1);
+    const matrix = new Matrix(1, 1, 0, 0, 0.25, 0, 0.25, 0, 1, 1, 2 ** -80, 0, 0, 0, 0, 1);
     target.transform.localMatrix = matrix;
     const body = target.addComponent(Rigidbody);
     body.isKinematic = true;
     const owner = rootEntity.createChild();
     owner.transform.setPosition(1, 1, 0);
     const joint = owner.addComponent(FixedJoint);
-    joint.connectedBody = body;
-    expect(Vector3.distance(joint.connectedAnchor, new Vector3(1, 0, 0))).toBe(0);
-    matrix.elements[10] = 1;
+    expect(() => (joint.connectedBody = body)).toThrow(/invertible connected Transform/);
+    expect(joint.connectedBody).toBeNull();
+
+    matrix.elements[10] = 2 ** -20;
     target.transform.localMatrix = matrix;
-    engine.sceneManager.activeScene.physics._update(0.2);
-    expect(Vector3.distance(owner.transform.worldPosition, new Vector3(1, 1, 0))).toBeLessThan(0.001);
+    joint.connectedBody = body;
+    expect(Vector3.distance(joint.connectedAnchor, new Vector3(1, 0, 0))).toBeLessThan(1e-5);
   });
 
   it("keeps a captured anchor stable as a flattened target rotates", () => {
