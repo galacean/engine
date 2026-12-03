@@ -1,7 +1,5 @@
 import { Color, Vector4 } from "@galacean/engine-math";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { readObjectKey } from "../internal/AnimationCurvePack";
-import { Keyframe } from "../Keyframe";
 import { AnimationComponentCurve } from "./AnimationComponentCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
@@ -14,6 +12,8 @@ export class AnimationColorCurve extends AnimationComponentCurve<Color> {
   static override readonly _keyValueSize = 4;
   /** @internal */
   static override readonly _componentType = Color;
+  /** @internal */
+  static override readonly _tangentType = Vector4;
 
   protected override _subtractFirstKey(out: Color): Color {
     const values = this._values;
@@ -24,9 +24,5 @@ export class AnimationColorCurve extends AnimationComponentCurve<Color> {
       out.b - values[offset + 2],
       out.a - values[offset + 3]
     );
-  }
-
-  protected override _readKeyAt(offset: number, out: Keyframe<Color>, inOffset: number, outOffset: number): void {
-    readObjectKey(this._values, offset, inOffset, outOffset, out, Color, Vector4);
   }
 }

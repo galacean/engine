@@ -11,15 +11,17 @@ export type IAnimationCurveCalculator<V extends KeyframeValueType> = {
 
   _initializeOwner(owner: AnimationCurveOwner<V>): void;
 
-  // Lerp need
-  _lerpValue?(src: V, dest: V, weight: number, out?: V): V;
   _additiveValue?(additive: V, weight: number, srcOut: V): V;
-  _subtractValue?(src: V, base: V, out?: V): V;
-  _getZeroValue?(out?: V): V;
+  _subtractValue?(src: V, base: V, out: V): V;
+  _getZeroValue?(out: V): V;
 } & (
-  | { readonly _isCopyMode: false }
+  | {
+      readonly _isCopyMode: false;
+      _lerpValue?(src: V, dest: V, weight: number): V;
+    }
   | {
       readonly _isCopyMode: true;
+      _lerpValue?(src: V, dest: V, weight: number, out: V): V;
       _initializeLayerOwner(owner: AnimationCurveLayerOwner): void;
       _setValue(src: V, out: V): V;
     }

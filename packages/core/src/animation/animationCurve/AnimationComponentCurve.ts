@@ -3,29 +3,20 @@ import type { Color, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { TypedArray } from "../../base/Constant";
 import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
-import { evaluateHermiteScalar } from "../internal/AnimationCurvePack";
+import { evaluateHermiteScalar, readObjectKey } from "../internal/AnimationCurvePack";
+import { Keyframe } from "../Keyframe";
 import { AnimationCurve } from "./AnimationCurve";
-
-type ComponentValue = Vector2 | Vector3 | Vector4 | Color;
-
-interface ComponentMath {
-  new (): ComponentValue;
-  lerp(start: ComponentValue, end: ComponentValue, t: number, out: ComponentValue): void;
-  scale(value: ComponentValue, scale: number, out: ComponentValue): void;
-  add(left: ComponentValue, right: ComponentValue, out: ComponentValue): void;
-  subtract(left: ComponentValue, right: ComponentValue, out: ComponentValue): void;
-}
 
 /** @internal */
 export abstract class AnimationComponentCurve<V extends ComponentValue> extends AnimationCurve<V> {
   /** @internal */
   static readonly _componentType: ComponentMath;
   /** @internal */
+  static readonly _tangentType?: new () => Vector2 | Vector3 | Vector4;
+  /** @internal */
   static readonly _isCopyMode = true;
   /** @internal */
   static readonly _supportInterpolationMode = true;
-
-  protected declare _values: TypedArray;
 
   /** @internal */
   static _initializeOwner<T extends ComponentValue>(
@@ -45,29 +36,29 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
   }
 
   /** @internal */
-  static _lerpValue<T extends ComponentValue>(source: T, target: T, weight: number, out?: T): T {
-    this._componentType.lerp(source, target, weight, out!);
-    return out!;
+  static _lerpValue<T extends ComponentValue>(source: T, target: T, weight: number, out: T): T {
+    this._componentType.lerp(source, target, weight, out);
+    return out;
   }
 
   /** @internal */
-  static _additiveValue<T extends ComponentValue>(value: T, weight: number, out?: T): T {
+  static _additiveValue<T extends ComponentValue>(value: T, weight: number, out: T): T {
     const Component = this._componentType;
     Component.scale(value, weight, value);
-    Component.add(out!, value, out!);
-    return out!;
+    Component.add(out, value, out);
+    return out;
   }
 
   /** @internal */
-  static _subtractValue<T extends ComponentValue>(source: T, base: T, out?: T): T {
-    this._componentType.subtract(source, base, out!);
-    return out!;
+  static _subtractValue<T extends ComponentValue>(source: T, base: T, out: T): T {
+    this._componentType.subtract(source, base, out);
+    return out;
   }
 
   /** @internal */
-  static _getZeroValue<T extends ComponentValue>(out?: T): T {
-    out!.set(0, 0, 0, 0);
-    return out!;
+  static _getZeroValue<T extends ComponentValue>(out: T): T {
+    out.set(0, 0, 0, 0);
+    return out;
   }
 
   /** @internal */
@@ -75,6 +66,8 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
     out.copyFrom(source);
     return out;
   }
+
+  protected declare _values: TypedArray;
 
   constructor() {
     super();
@@ -160,4 +153,27 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
     );
     return out;
   }
+
+  protected override _readKeyAt(offset: number, out: Keyframe<V>, inOffset: number, outOffset: number): void {
+    const type = this.constructor as typeof AnimationComponentCurve;
+    readObjectKey(
+      this._values,
+      offset,
+      inOffset,
+      outOffset,
+      out,
+      type._componentType,
+      type._tangentType ?? type._componentType
+    );
+  }
+}
+
+type ComponentValue = Vector2 | Vector3 | Vector4 | Color;
+
+interface ComponentMath {
+  new (): ComponentValue;
+  lerp(start: ComponentValue, end: ComponentValue, t: number, out: ComponentValue): void;
+  scale(value: ComponentValue, scale: number, out: ComponentValue): void;
+  add(left: ComponentValue, right: ComponentValue, out: ComponentValue): void;
+  subtract(left: ComponentValue, right: ComponentValue, out: ComponentValue): void;
 }

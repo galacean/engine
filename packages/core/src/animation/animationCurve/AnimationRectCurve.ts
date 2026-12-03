@@ -19,8 +19,6 @@ export class AnimationRectCurve extends AnimationCurve<Rect> {
   /** @internal */
   static readonly _supportInterpolationMode = false;
 
-  protected declare _values: TypedArray;
-
   /**
    * @internal
    */
@@ -45,6 +43,8 @@ export class AnimationRectCurve extends AnimationCurve<Rect> {
     out.copyFrom(source);
     return out;
   }
+
+  protected declare _values: TypedArray;
 
   constructor() {
     super();

@@ -19,10 +19,7 @@ export function evaluateHermiteScalar(
   return Number.isFinite(t0) && Number.isFinite(t1) ? a * p0 + bd * t0 + cd * t1 + d * p1 : p0;
 }
 
-type ArrayValue = Color | Quaternion | Vector2 | Vector3 | Vector4;
-export type NumericValue = ArrayValue | Rect | number | number[] | Float32Array;
-
-export function readObjectKey<V extends ArrayValue, T extends Vector2 | Vector3 | Vector4>(
+export function readObjectKey<V extends ArrayValue, T extends ArrayValue>(
   values: TypedArray,
   offset: number,
   inOffset: number,
@@ -62,75 +59,5 @@ export function writeKeyComponents(
   }
 }
 
-/**
- * Evaluate a variable-width numeric Hermite segment into `out[0..count-1]`.
- */
-export function evaluateHermiteArray(
-  values: TypedArray,
-  valueSize: number,
-  curIndex: number,
-  nextIndex: number,
-  a: number,
-  bd: number,
-  cd: number,
-  d: number,
-  out: Float32Array | number[],
-  count: number
-): void {
-  const stride = valueSize * 3;
-  const o0 = curIndex * stride + valueSize;
-  const o0Out = o0 + valueSize;
-  const o1 = nextIndex * stride;
-  const o1Val = o1 + valueSize;
-  for (let i = 0; i < count; ++i) {
-    out[i] = evaluateHermiteScalar(values[o0 + i], values[o0Out + i], values[o1 + i], values[o1Val + i], a, bd, cd, d);
-  }
-}
-
-/**
- * Subtract keyframe 0's components (up to `min(out.length, valueSize)`) from `out` in place for variable-width numeric curves.
- */
-export function subtractArrayFirstKey<V extends Float32Array | number[]>(
-  values: TypedArray,
-  valueSize: number,
-  hasTangents: boolean,
-  out: V
-): V {
-  const offset = hasTangents ? valueSize : 0;
-  const count = out.length < valueSize ? out.length : valueSize;
-  for (let i = 0; i < count; ++i) {
-    out[i] -= values[offset + i];
-  }
-  return out;
-}
-
-/**
- * Cold-path read for variable-width numeric curves (`Float32Array` and `number[]`).
- * Callers must pass a `valueSize`-length `Float32Array` or reusable `number[]` as `dstValue`.
- */
-export function readArrayKey<V extends Float32Array | number[]>(
-  values: TypedArray,
-  valueSize: number,
-  offset: number,
-  inOffset: number,
-  outOffset: number,
-  out: { value: V; inTangent?: number[]; outTangent?: number[] },
-  dstValue: V
-): void {
-  out.value = readArrayComponents(values, offset, valueSize, dstValue);
-  out.inTangent = inOffset >= 0 ? readArrayComponents(values, inOffset, valueSize, out.inTangent ?? []) : undefined;
-  out.outTangent = outOffset >= 0 ? readArrayComponents(values, outOffset, valueSize, out.outTangent ?? []) : undefined;
-}
-
-function readArrayComponents<V extends Float32Array | number[]>(
-  values: TypedArray,
-  offset: number,
-  valueSize: number,
-  out: V
-): V {
-  for (let i = 0; i < valueSize; i++) {
-    out[i] = values[offset + i];
-  }
-  if (Array.isArray(out)) out.length = valueSize;
-  return out;
-}
+type ArrayValue = Color | Quaternion | Vector2 | Vector3 | Vector4;
+export type NumericValue = ArrayValue | Rect | number | number[] | Float32Array;

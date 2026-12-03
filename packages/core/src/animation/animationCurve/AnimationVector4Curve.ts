@@ -1,7 +1,5 @@
 import { Vector4 } from "@galacean/engine-math";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { readObjectKey } from "../internal/AnimationCurvePack";
-import { Keyframe } from "../Keyframe";
 import { AnimationComponentCurve } from "./AnimationComponentCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
@@ -24,9 +22,5 @@ export class AnimationVector4Curve extends AnimationComponentCurve<Vector4> {
       out.z - values[offset + 2],
       out.w - values[offset + 3]
     );
-  }
-
-  protected override _readKeyAt(offset: number, out: Keyframe<Vector4>, inOffset: number, outOffset: number): void {
-    readObjectKey(this._values, offset, inOffset, outOffset, out, Vector4, Vector4);
   }
 }

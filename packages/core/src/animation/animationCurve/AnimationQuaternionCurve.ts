@@ -24,8 +24,6 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
   private static _tempQuat0 = new Quaternion();
   private static _tempQuat1 = new Quaternion();
 
-  protected declare _values: TypedArray;
-
   /**
    * @internal
    */
@@ -89,6 +87,8 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
     out.copyFrom(source);
     return out;
   }
+
+  protected declare _values: TypedArray;
 
   constructor() {
     super();
