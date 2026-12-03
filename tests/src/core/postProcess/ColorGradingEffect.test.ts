@@ -307,7 +307,9 @@ describe("Uber color grading", () => {
     const blue = sample(0, 0, 0.25);
     expect(blue[2]).toBeGreaterThan(0);
     expectChannels(sample(-1, NaN, 0.25), blue);
-    expectChannels(sample(-Infinity, Infinity, 0.25), sample(0, 65504, 0.25));
+    expectChannels(sample(-Infinity, Infinity, 0.25), blue);
+    grading.contrast.value = 0.5;
+    expectChannels(sample(0, 1e20, 0.25), sample(0, 65504, 0.25));
   });
 
   it("isolates GPU tint and volume overrides across two cameras in both render orders", () => {
@@ -522,23 +524,21 @@ describe("Uber color grading", () => {
   });
 
   it.each([TonemappingMode.Neutral, TonemappingMode.ACES])(
-    "keeps bright float32 highlights finite in mode %s",
+    "caps graded Float32 highlights with and without tonemapping in mode %s",
     (mode) => {
       setOutput(camera);
       vi.spyOn(camera, "_getInternalColorTextureFormat").mockReturnValue(TextureFormat.R32G32B32A32_SFloat);
       const clear = scene.background.solidColor;
-      const input = [1e20, 16384, 8192] as const;
-      const halfMax = 65504;
-      clear.set(...input, 1);
+      const bright = [1e20, 16384, 8192] as const;
+      const inRangeBlue = 8;
+      const hdrSafeMax = (2 - 2 ** -5) * 2 ** 15; // Largest finite B10 value.
+      clear.set(bright[0], bright[1], inRangeBlue, 1);
       grading.contrast.value = 2;
       const highlight = render();
-      input.forEach((value, i) => {
-        const expected = contrastAt(Math.min(value, halfMax), grading.contrast.value);
-        expect(highlight[i] / expected).toBeCloseTo(1, 4);
-      });
-      expect(highlight[0]).toBeGreaterThan(halfMax);
+      expect(highlight.slice(0, 2)).toEqual([hdrSafeMax, hdrSafeMax]);
+      expect(highlight[2] / contrastAt(inRangeBlue, grading.contrast.value)).toBeCloseTo(1, 4);
       grading.temperature.value = 0.25;
-      clear.a = 0;
+      clear.set(...bright, 0);
       expect(render()).toEqual([0, 0, 0, 0]);
       clear.a = 1;
       post.addEffect(TonemappingEffect)!.mode.value = mode;

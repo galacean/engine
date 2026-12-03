@@ -9,10 +9,8 @@
 
 #ifdef ENABLE_EFFECT_COLOR_GRADING
 	highp sampler2D renderer_BlitTexture;
-	#define UberRGBA vec4
 #else
 	mediump sampler2D renderer_BlitTexture;
-	#define UberRGBA mediump vec4
 #endif
 
 #ifdef ENABLE_EFFECT_BLOOM
@@ -25,7 +23,11 @@
 #endif
 
 void frag(Varyings v) {
-	UberRGBA color = texture2D(renderer_BlitTexture, v.v_uv);
+	#ifdef ENABLE_EFFECT_COLOR_GRADING
+		vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#else
+		mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#endif
 
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
@@ -46,11 +48,7 @@ void frag(Varyings v) {
 	#endif
 
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		color.rgb = mix(vec3(0.0), min(color.rgb, vec3(HALF_MAX)), greaterThan(color.rgb, vec3(0.0)));
 		color.rgb = applyColorGrading(color.rgb, color.a);
-		#ifdef ENABLE_EFFECT_TONEMAPPING
-			color.rgb = min(color.rgb, vec3(HALF_MAX));
-		#endif
 	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING
