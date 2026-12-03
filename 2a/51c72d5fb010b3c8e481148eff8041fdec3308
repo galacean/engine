@@ -1,0 +1,32 @@
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  h_a3c79ce84ffdc2 24,54,101-102,105-106,115-118,120,135,141,159
+packages/shader/src/ShaderLibrary/Pipeline/DepthOnly.glsl
+  h_a3c79ce84ffdc2 1-93
+packages/shader/src/ShaderLibrary/index.ts
+  h_a3c79ce84ffdc2 46,111
+packages/shader/src/Shaders/PBR.shader
+  h_a3c79ce84ffdc2 139
+packages/shader/src/Shaders/Pipeline/DepthNormals.shader
+  h_a3c79ce84ffdc2 39-57
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  h_a3c79ce84ffdc2 15-28,31-47,49-56
+packages/shader/src/Shaders/Unlit.shader
+  h_a3c79ce84ffdc2 29,156
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 6,16,27,32,43,46,48,52,54,56,75,79-80,110-120,124-132,139-151,205,211,218-219,221-224,226-228,230-234,236-238,240-241,243-245,251,256-258,263-264,266,271-272,274-287,289-292,300,305,307,312-319,322-327,329-330,343,352,354-355,358,361,365,368,372-380,382-383,386,392-399,404-405,407,409-410,414,418,422,425-426,428,431-432,434-438,440,443,447-450,452-470,472-473,492,499,504,507,509-516,518-521,526-543
+tests/src/core/resource/ResourceManager.test.ts
+  h_a3c79ce84ffdc2 135-136
+tests/src/shader-compiler/ShaderCompiler.test.ts
+  h_a3c79ce84ffdc2 303,307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2a51c72d5fb010b3c8e481148eff8041fdec3308",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
