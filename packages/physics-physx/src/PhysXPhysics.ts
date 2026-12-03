@@ -29,8 +29,6 @@ import { PhysXSphereShape } from "./shape/PhysXSphereShape";
  */
 
 export class PhysXPhysics implements IPhysics {
-  /** @internal */
-  _defaultMaterial?: PhysXPhysicsMaterial;
   /** @internal PhysX wasm object */
   _physX: any;
   /** @internal PhysX physics object */
@@ -38,6 +36,7 @@ export class PhysXPhysics implements IPhysics {
   /** @internal PhysX cooking object for mesh colliders */
   _pxCooking: any;
 
+  private _defaultMaterial?: PhysXPhysicsMaterial;
   private readonly _runtimeMode: PhysXRuntimeMode;
   private readonly _runtimeUrls?: PhysXRuntimeUrls;
   private _initializePromise: Promise<void> | null = null;
@@ -103,6 +102,11 @@ export class PhysXPhysics implements IPhysics {
    */
   createPhysicsMaterial(properties: IPhysicsMaterialProperties): PhysXPhysicsMaterial {
     return new PhysXPhysicsMaterial(this, properties);
+  }
+
+  /** {@inheritDoc IPhysics.getDefaultMaterial} */
+  getDefaultMaterial(defaults: IPhysicsMaterialProperties): PhysXPhysicsMaterial {
+    return (this._defaultMaterial ??= this.createPhysicsMaterial(defaults));
   }
 
   /**

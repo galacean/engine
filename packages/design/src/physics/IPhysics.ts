@@ -10,9 +10,6 @@ import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } fro
  * Creates and configures objects for the physics backend.
  */
 export interface IPhysics {
-  /** @internal Shared collider material created on first use. Clear it when the native runtime is destroyed. */
-  _defaultMaterial?: IPhysicsMaterial;
-
   /**
    * Initialize physics.
    * @returns A promise that will resolve when the physics is initialized
@@ -47,6 +44,12 @@ export interface IPhysics {
    * @param properties - Physics material properties
    */
   createPhysicsMaterial(properties: IPhysicsMaterialProperties): IPhysicsMaterial;
+
+  /**
+   * Get the shared collider material for the lifetime of this runtime.
+   * @param defaults - Engine defaults used to initialize the material on first use.
+   */
+  getDefaultMaterial(defaults: IPhysicsMaterialProperties): IPhysicsMaterial;
 
   /**
    * Create a box shape.

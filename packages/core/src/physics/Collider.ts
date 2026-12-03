@@ -20,8 +20,8 @@ import { Rigidbody } from "./Rigidbody";
  * and follows its Entity's transform. A disabled owner keeps its shapes out of simulation and queries.
  * {@link CharacterController} moves independently of Rigidbody ownership.
  *
- * On PhysX, transferring a Collider to another actor preserves trigger pairs that still overlap on the next step
- * and reports `onTriggerExit` for pairs that separate. Continuing contacts start a new collision pair.
+ * On PhysX, transferring a Collider to another actor silently ends its trigger pairs. Overlaps on the new actor
+ * start with `onTriggerEnter` on the next step. Continuing contacts start a new collision pair.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
@@ -458,10 +458,8 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    const physics = Engine._nativePhysics;
     return (
-      this._material?._nativeMaterial ??
-      (physics._defaultMaterial ??= physics.createPhysicsMaterial(PhysicsMaterial._defaultProperties))
+      this._material?._nativeMaterial ?? Engine._nativePhysics.getDefaultMaterial(PhysicsMaterial._defaultProperties)
     );
   }
 

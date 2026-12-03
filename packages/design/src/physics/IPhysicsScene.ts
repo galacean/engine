@@ -227,11 +227,12 @@ export interface IPhysicsScene {
    */
   destroy(): void;
 
-  /** @internal Set or append a writeback slot. Passing null removes the last slot. */
-  _setBodyPoseActor(index: number, actor: IDynamicActor | null): void;
-
-  /** @internal Capture completed poses from the first required writeback slot. */
-  _readBodyPoses(first: number): Readonly<PhysicsBodyPoses>;
+  /**
+   * Capture world poses and sleep flags in the supplied actor order, starting at `first`.
+   * @param actors - An immutable sequence of actors in this scene. Reuse it while the order and membership are unchanged.
+   * @param first - Index of the first requested actor. Its record starts at `offset + first * 8`.
+   */
+  readBodyPoses(actors: readonly IDynamicActor[], first: number): Readonly<PhysicsBodyPoses>;
 }
 
 /** @internal A borrowed range of numeric query results, valid until the next physics operation. */
