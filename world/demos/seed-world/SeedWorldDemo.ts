@@ -4234,6 +4234,7 @@ export async function mountSeedWorldDemo(
             let idleWarmupTimer: number | undefined;
             let lastInteractionAt = 0;
             const activePointers = new Set<number>();
+            const activeKeys = new Set<string>();
             let activeTouches = 0;
             const noteInteraction = () => {
               lastInteractionAt = performance.now();
@@ -4253,8 +4254,17 @@ export async function mountSeedWorldDemo(
               activeTouches = event.touches.length;
               noteInteraction();
             };
+            const onKeyDown = (event: KeyboardEvent) => {
+              if (event.code) activeKeys.add(event.code);
+              noteInteraction();
+            };
+            const onKeyUp = (event: KeyboardEvent) => {
+              if (event.code) activeKeys.delete(event.code);
+              noteInteraction();
+            };
             const resetActiveInputs = () => {
               activePointers.clear();
+              activeKeys.clear();
               activeTouches = 0;
             };
             const onVisibilityChange = () => {
@@ -4270,7 +4280,8 @@ export async function mountSeedWorldDemo(
             window.addEventListener("touchend", onTouchChange, listenerOptions);
             window.addEventListener("touchcancel", onTouchChange, listenerOptions);
             window.addEventListener("wheel", noteInteraction, listenerOptions);
-            window.addEventListener("keydown", noteInteraction, listenerOptions);
+            window.addEventListener("keydown", onKeyDown, listenerOptions);
+            window.addEventListener("keyup", onKeyUp, listenerOptions);
             window.addEventListener("blur", resetActiveInputs);
             document.addEventListener("visibilitychange", onVisibilityChange);
             const detachInteraction = () => {
@@ -4283,17 +4294,20 @@ export async function mountSeedWorldDemo(
               window.removeEventListener("touchend", onTouchChange, true);
               window.removeEventListener("touchcancel", onTouchChange, true);
               window.removeEventListener("wheel", noteInteraction, true);
-              window.removeEventListener("keydown", noteInteraction, true);
+              window.removeEventListener("keydown", onKeyDown, true);
+              window.removeEventListener("keyup", onKeyUp, true);
               window.removeEventListener("blur", resetActiveInputs);
               document.removeEventListener("visibilitychange", onVisibilityChange);
               resetActiveInputs();
             };
+            const idleQuietMs = isTouchMobile ? 2500 : 1500;
             const isBgWarmupPaused = () =>
               perfTourRunning ||
               lassoFrozen ||
               activePointers.size > 0 ||
+              activeKeys.size > 0 ||
               activeTouches > 0 ||
-              (lastInteractionAt > 0 && performance.now() - lastInteractionAt < 1500);
+              (lastInteractionAt > 0 && performance.now() - lastInteractionAt < idleQuietMs);
             const onAbort = () => {
               if (idleWarmupTimer !== undefined) window.clearTimeout(idleWarmupTimer);
               detachInteraction();
@@ -4361,7 +4375,7 @@ export async function mountSeedWorldDemo(
                     resolve();
                   });
               };
-              idleWarmupTimer = window.setTimeout(startBgWarmup, isTouchMobile ? 1200 : 400);
+              idleWarmupTimer = window.setTimeout(startBgWarmup, isTouchMobile ? 2500 : 1200);
             });
           })
         : Promise.resolve();
