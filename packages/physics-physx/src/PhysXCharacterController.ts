@@ -44,7 +44,6 @@ export class PhysXCharacterController implements ICharacterController {
     pxController.setUUID(id);
     const controller = new PhysXCharacterController(scene, physX, pxController, id, radius, height);
     options.collisionLayer !== 0 && controller.setCollisionLayer(options.collisionLayer);
-    scene._addShape(id);
     return controller;
   }
 

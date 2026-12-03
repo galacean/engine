@@ -38,7 +38,6 @@ export class PhysXActor implements IPhysicsActor {
   addShape(shape: PhysXShape): void {
     this._pxActor.attachShape(shape._pxShape);
     this._shapeIds.push(shape._id);
-    this._scene?._addShape(shape._id);
   }
 
   /**

@@ -631,7 +631,8 @@ describe("Collider", () => {
     expect(step()).toEqual([]);
   });
 
-  it("keeps an overlapping trigger pair when its collider moves between static and dynamic owners", () => {
+  it("starts a new trigger overlap when adding or removing the other collider's Rigidbody", () => {
+    vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(physics.fixedTimeStep);
     const volume = root.createChild("volume");
     volume.addComponent(BoxCollider);
     const probe = root.createChild("probe");
@@ -639,25 +640,24 @@ describe("Collider", () => {
     sphere.isTrigger = true;
     probe.addComponent(Rigidbody).isKinematic = true;
     const recorder = probe.addComponent(CollisionRecorder);
-    update(2);
+    engine.update();
     expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
 
     const body = volume.addComponent(Rigidbody);
     body.useGravity = false;
-    update(2);
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    engine.update();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(2);
     expect(recorder.onTriggerExit).not.toHaveBeenCalled();
 
     body.destroy();
-    update(2);
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    engine.update();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(3);
     expect(recorder.onTriggerExit).not.toHaveBeenCalled();
 
-    // The pair survives ownership changes. Separating the colliders ends it.
     probe.transform.setPosition(10, 0, 0);
-    update(2);
+    engine.update();
     expect(recorder.onTriggerExit).toHaveBeenCalledOnce();
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(3);
   });
 
   it("returns no closest point while the owning Rigidbody is disabled", () => {

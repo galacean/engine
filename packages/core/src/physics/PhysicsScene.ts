@@ -32,7 +32,6 @@ export class PhysicsScene {
   private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
   private static readonly _tempDirection = new Vector3();
   private static readonly _raycastHitPool: HitResult[] = [];
-  private static readonly _raycastSeenHits = new Set<HitResult>();
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _dispatchReceivers: (Rigidbody | Collider)[][] = [];
@@ -59,14 +58,6 @@ export class PhysicsScene {
     out[offset + 3] = collider1._attachedBody ?? collider1;
   }
 
-  private static _oldTriggerReceiver(
-    current: Rigidbody | Collider,
-    previous: unknown
-  ): Rigidbody | Collider | undefined {
-    const old = previous as Rigidbody | Collider | undefined;
-    return old && old !== current && old.entity !== current.entity ? old : undefined;
-  }
-
   private static _firstTriggerStayScript(scripts: DisorderedArray<Script>): number {
     const count = scripts.length;
     if (count === 0) return 0;
@@ -83,20 +74,14 @@ export class PhysicsScene {
       if (event.state !== PhysicsEventState.Stay) return i;
       const collider0 = objects[event.shape0Id];
       const collider1 = objects[event.shape1Id];
-      const current0 = collider0._attachedBody ?? collider0;
-      const current1 = collider1._attachedBody ?? collider1;
-      const scripts0 = current0.entity._scripts;
-      const scripts1 = current1.entity._scripts;
+      const scripts0 = (collider0._attachedBody ?? collider0).entity._scripts;
+      const scripts1 = (collider1._attachedBody ?? collider1).entity._scripts;
       if (
-        PhysicsScene._oldTriggerReceiver(current0, event._previousReceiver0) ||
-        PhysicsScene._oldTriggerReceiver(current1, event._previousReceiver1) ||
         PhysicsScene._firstTriggerStayScript(scripts0) !== scripts0.length ||
         PhysicsScene._firstTriggerStayScript(scripts1) !== scripts1.length
       ) {
         return i;
       }
-      if (event._previousReceiver0 !== current0) event._previousReceiver0 = current0;
-      if (event._previousReceiver1 !== current1) event._previousReceiver1 = current1;
     }
     return events.length;
   }
@@ -347,14 +332,14 @@ export class PhysicsScene {
 
   /**
    * Writes ray hits in unspecified order and returns whether any hit was found.
-   * @param outHitResults - Reusable array, resized to the hit count. Discard references to recycled entries.
+   * @param outHitResults - Reusable array with a distinct object per filled slot. Discard references to recycled entries.
    */
   raycastAll(ray: Ray, outHitResults: HitResult[]): boolean;
 
   /**
    * Writes ray hits in unspecified order and returns whether any hit was found.
    * @param distance - Maximum distance in world units.
-   * @param outHitResults - Reusable array, resized to the hit count. Discard references to recycled entries.
+   * @param outHitResults - Reusable array with a distinct object per filled slot. Discard references to recycled entries.
    */
   raycastAll(ray: Ray, distance: number, outHitResults: HitResult[]): boolean;
 
@@ -367,7 +352,7 @@ export class PhysicsScene {
    * @returns Whether any hit was found.
    * @remarks Reuse the array as-is. This call overwrites existing entries and may recycle entries it trims,
    * including caller-supplied objects. Copy hit values to retain them and discard references to recycled entries.
-   * Keep result objects in a single output array. Duplicate entries show the last hit written to the shared object.
+   * Each result object must occupy only one slot in one output array.
    * Only positive-distance hits are reported. Invalid directions and non-positive distances empty the output.
    */
   raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: HitResult[]): boolean;
@@ -404,22 +389,12 @@ export class PhysicsScene {
         }
       }
     }
-    const length = outHitResults.length;
-    if (hitCount < length) {
-      // Caller entries can alias retained hits or each other. Recycle only unreferenced objects once.
-      const seenHits = PhysicsScene._raycastSeenHits;
-      for (let i = 0; i < hitCount; i++) {
-        seenHits.add(outHitResults[i]);
+    for (let i = hitCount, n = outHitResults.length; i < n; i++) {
+      const hitResult = outHitResults[i];
+      if (hitResult) {
+        PhysicsScene._clearHitResult(hitResult);
+        pool.push(hitResult);
       }
-      for (let i = hitCount; i < length; i++) {
-        const hitResult = outHitResults[i];
-        if (hitResult && !seenHits.has(hitResult)) {
-          seenHits.add(hitResult);
-          PhysicsScene._clearHitResult(hitResult);
-          pool.push(hitResult);
-        }
-      }
-      seenHits.clear();
     }
     outHitResults.length = hitCount;
     return hitCount > 0;
@@ -802,7 +777,6 @@ export class PhysicsScene {
   _removeCollider(collider: Collider): void {
     PhysicsScene._removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
     collider._detach(this);
-    this._nativePhysicsScene?.removeCollider(collider._id);
   }
 
   /**
@@ -961,80 +935,45 @@ export class PhysicsScene {
     const firstTrigger = contactEventCount ? 0 : PhysicsScene._skipSilentTriggerStays(triggerEvents);
     if (!contactEventCount && firstTrigger === triggerCount) return;
 
-    const triggerOffset = contactEventCount * 4;
-    // Once user callbacks can run, later events need their original colliders and receivers.
+    // A callback can change the owner of a collider in a later event of this step.
     const receivers = PhysicsScene._dispatchReceivers.pop() ?? [];
-    for (let i = 0; i < contactEventCount; i++) {
-      PhysicsScene._snapshotReceivers(contactEvents[i], receivers, i * 4);
+    let offset = 0;
+    for (let i = 0; i < contactEventCount; i++, offset += 4) {
+      PhysicsScene._snapshotReceivers(contactEvents[i], receivers, offset);
     }
-    for (let i = firstTrigger; i < triggerCount; i++) {
-      const event = triggerEvents[i];
-      const base = triggerOffset + (i - firstTrigger) * 6;
-      PhysicsScene._snapshotReceivers(event, receivers, base);
-      // Unregistering during a callback can retire a later pair in this batch.
-      const current0 = receivers[base + 1];
-      const current1 = receivers[base + 3];
-      receivers[base + 4] = PhysicsScene._oldTriggerReceiver(current0, event._previousReceiver0) ?? current0;
-      receivers[base + 5] = PhysicsScene._oldTriggerReceiver(current1, event._previousReceiver1) ?? current1;
-      // Exit records are already pooled. Release their receivers before any user callback can throw.
-      if (event.state === PhysicsEventState.Exit) event._previousReceiver0 = event._previousReceiver1 = undefined;
+    for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
+      PhysicsScene._snapshotReceivers(triggerEvents[i], receivers, offset);
     }
 
+    offset = 0;
     if (contactEventCount > 0) {
       const collision = (this._collision ||= new Collision());
-      for (let i = 0; i < contactEventCount; i++) {
+      for (let i = 0; i < contactEventCount; i++, offset += 4) {
         const event = contactEvents[i];
-        const base = i * 4;
-        const collider0 = <Collider>receivers[base];
-        const receiver0 = receivers[base + 1];
-        const collider1 = <Collider>receivers[base + 2];
-        const receiver1 = receivers[base + 3];
         collision._nativeCollision = event;
-        const state = event.state;
-        this._dispatchScripts(state, receiver0, collider0, collider1, collision);
-        this._dispatchScripts(state, receiver1, collider1, collider0, collision);
+        this._dispatchPair(event.state, receivers, offset, collision);
       }
       collision._nativeCollision = collision.collider = collision.selfCollider = null!;
     }
-
-    for (let i = firstTrigger; i < triggerCount; i++) {
-      const event = triggerEvents[i];
-      const base = triggerOffset + (i - firstTrigger) * 6;
-      const collider0 = <Collider>receivers[base];
-      const current0 = receivers[base + 1];
-      const collider1 = <Collider>receivers[base + 2];
-      const current1 = receivers[base + 3];
-      const state = event.state;
-      // Commit only when dispatch reaches this pair. A callback may have retired it or thrown earlier.
-      if (state !== PhysicsEventState.Exit && event._previousReceiver0 !== null) {
-        event._previousReceiver0 = current0;
-        event._previousReceiver1 = current1;
-      }
-      this._dispatchTrigger(state, current0, receivers[base + 4], collider0, collider1);
-      this._dispatchTrigger(state, current1, receivers[base + 5], collider1, collider0);
-    }
-
-    const totalSlots = triggerOffset + (triggerCount - firstTrigger) * 6;
-    for (let i = 0; i < totalSlots; i++) {
-      receivers[i] = null!;
+    for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
+      this._dispatchPair(triggerEvents[i].state, receivers, offset);
     }
     PhysicsScene._dispatchReceivers.push(receivers);
   }
 
-  private _dispatchTrigger(
+  private _dispatchPair(
     state: PhysicsEventState,
-    current: Rigidbody | Collider,
-    previous: Rigidbody | Collider,
-    self: Collider,
-    other: Collider
+    receivers: (Rigidbody | Collider)[],
+    offset: number,
+    collision?: Collision
   ): void {
-    if (state === PhysicsEventState.Stay && previous !== current) {
-      this._dispatchScripts(PhysicsEventState.Exit, previous, self, other);
-      this._dispatchScripts(PhysicsEventState.Enter, current, self, other);
-    } else {
-      const receiver = state === PhysicsEventState.Exit ? previous : current;
-      this._dispatchScripts(state, receiver, self, other);
-    }
+    const collider0 = <Collider>receivers[offset];
+    const receiver0 = receivers[offset + 1];
+    const collider1 = <Collider>receivers[offset + 2];
+    const receiver1 = receivers[offset + 3];
+    receivers[offset] = receivers[offset + 1] = receivers[offset + 2] = receivers[offset + 3] = null!;
+    this._dispatchScripts(state, receiver0, collider0, collider1, collision);
+    this._dispatchScripts(state, receiver1, collider1, collider0, collision);
   }
 
   private _dispatchScripts(

@@ -41,6 +41,8 @@ When two colliders collide or trigger overlaps occur, callback functions in [scr
 
 Each callback is delivered to a receiver that is still active in the physics scene that produced the event. If an earlier callback deactivates that scene or moves the receiver to another scene, its remaining callbacks are skipped.
 
+When a Collider changes actors, its old trigger overlaps end silently. This happens when its owning Rigidbody is added or removed, or the Collider is reparented to another Rigidbody. If the Collider still overlaps a trigger on the new actor, both sides receive a fresh `onTriggerEnter` on the next physics step. Replacing geometry on the same actor preserves `onTriggerStay` while the shapes overlap. Separation produces `onTriggerExit`.
+
 ### Collider Event Callbacks
 | Event Name | Trigger Timing |
 | --- | --- |

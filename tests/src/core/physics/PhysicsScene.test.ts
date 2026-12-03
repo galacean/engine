@@ -391,49 +391,6 @@ describe("Physics Test", () => {
       expect(stay).toHaveBeenCalledExactlyOnceWith(later.other, later.trigger);
     });
 
-    it("releases the entire batch of retired receivers when the first trigger exit throws", () => {
-      const start = performance.now();
-      const clock = vi.spyOn(performance, "now").mockReturnValue(start);
-      const scene = new Scene(enginePhysX);
-      enginePhysX.sceneManager.addScene(scene);
-      scene.physics.fixedTimeStep = 1 / 64;
-      const zone = scene.createRootEntity();
-      try {
-        enginePhysX.update();
-        zone.addComponent(Rigidbody).isKinematic = true;
-        zone.addComponent(BoxCollider).isTrigger = true;
-        const enter = vi.fn();
-        zone.addComponent(
-          class extends Script {
-            override onTriggerEnter = enter;
-            override onTriggerExit(): void {
-              throw new Error("exit handler");
-            }
-          }
-        );
-        const probes = [scene.createRootEntity(), scene.createRootEntity()];
-        for (const probe of probes) probe.addComponent(BoxCollider);
-        clock.mockReturnValue(start + 1000 / 64);
-        enginePhysX.update();
-        expect(enter).toHaveBeenCalledTimes(2);
-
-        for (const probe of probes) probe.transform.setPosition(10, 0, 0);
-        // Exercise real trigger dispatch without aborting the shared engine's frame.
-        expect(() => scene.physics._update(scene.physics.fixedTimeStep)).toThrow("exit handler");
-        const { _triggerEventPool: retired } = scene.physics._nativePhysicsScene as unknown as {
-          _triggerEventPool: ITriggerEvent[];
-        };
-        expect(retired).toHaveLength(2);
-        for (const event of retired) {
-          expect(event._previousReceiver0).toBeUndefined();
-          expect(event._previousReceiver1).toBeUndefined();
-        }
-      } finally {
-        scene.destroy();
-        clock.mockRestore();
-      }
-    });
-
     it("fixedTimeStep", () => {
       // Test that set fixedTimeStep works correctly.
       const fixedTimeStep = 1 / 50;
@@ -1005,95 +962,6 @@ describe("Physics Test", () => {
       expect(new Set(results).size).to.eq(2);
       expect(results.map((hit) => hit.collider)).to.have.members(shapes);
       root.destroy();
-    });
-
-    it("raycastAll writes into caller-supplied entries without replacing aliases", () => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const root = scene.createRootEntity("duplicate-raycast-output");
-      const shapes: Collider[] = [];
-      for (let i = 0; i < 3; i++) {
-        const entity = root.createChild();
-        entity.transform.setPosition(i * 5, 1200, 0);
-        const shape = entity.addComponent(BoxCollider);
-        shapes.push(shape);
-      }
-      const ray = new Ray(new Vector3(-3, 1200, 0), new Vector3(1, 0, 0));
-      const results: HitResult[] = [];
-      expect(scene.physics.raycastAll(ray, results)).to.eq(true);
-      const originalHits = results.slice();
-      results[0] = originalHits[2];
-      results[1] = originalHits[2];
-      results[2] = originalHits[1];
-      expect(scene.physics.raycastAll(ray, results)).to.eq(true);
-      expect(results[0] === originalHits[2]).to.eq(true);
-      expect(results[1] === originalHits[2]).to.eq(true);
-      expect(results[2] === originalHits[1]).to.eq(true);
-      expect(results).to.have.length(3);
-      expect(shapes).to.include(results[0].collider);
-      expect(shapes).to.include(results[2].collider);
-
-      root.destroy();
-    });
-
-    it.each([0, 1, 2])("raycastAll retires duplicate entries safely with %i hits", (hitCount) => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const root = scene.createRootEntity("retired-raycast-aliases");
-      const shapes: Collider[] = [];
-      for (let i = 0; i < 3; i++) {
-        const entity = root.createChild();
-        entity.transform.setPosition(i * 5, 1400, 0);
-        const shape = entity.addComponent(BoxCollider);
-        shapes.push(shape);
-      }
-      const ray = new Ray(new Vector3(-3, 1400, 0), new Vector3(1, 0, 0));
-      const shared = new HitResult();
-      const spare = new HitResult();
-      const results = [shared, shared, spare, spare];
-      enginePhysX.resourceManager.gc();
-
-      try {
-        expect(scene.physics.raycastAll(ray, hitCount * 5, results)).to.eq(hitCount > 0);
-        expect(results).to.have.length(hitCount);
-        if (hitCount > 0) {
-          expect(results[0]).to.eq(shared);
-          if (hitCount === 2) {
-            expect(results[1]).to.eq(shared);
-          }
-          expect(shapes.slice(0, hitCount)).to.include(shared.collider);
-          expect(shared.entity).to.eq(shared.collider!.entity);
-          expect(shared.distance).to.be.greaterThan(0);
-          expect(shared.point.y).to.eq(1400);
-          expect(shared.normal.length()).to.be.closeTo(1, 1e-4);
-        } else {
-          expect(shared.collider).to.eq(null);
-          expect(shared.entity).to.eq(null);
-        }
-        expect(spare.collider).to.eq(null);
-        expect(spare.entity).to.eq(null);
-        const activeShape = shared.collider;
-        const activeDistance = shared.distance;
-        const activePoint = shared.point.clone();
-        const activeNormal = shared.normal.clone();
-
-        const nextResults: HitResult[] = [];
-        expect(scene.physics.raycastAll(ray, nextResults)).to.eq(true);
-        expect(nextResults).to.have.length(3);
-        expect(new Set(nextResults).size).to.eq(3);
-        expect(nextResults.map((hit) => hit.collider)).to.have.members(shapes);
-        expect(nextResults).to.include(spare);
-        if (hitCount > 0) {
-          expect(nextResults).to.not.include(shared);
-          expect(shared.collider).to.eq(activeShape);
-          expect(shared.distance).to.eq(activeDistance);
-          expect(shared.point).to.deep.equal(activePoint);
-          expect(shared.normal).to.deep.equal(activeNormal);
-        } else {
-          expect(nextResults).to.include(shared);
-        }
-      } finally {
-        root.destroy();
-        enginePhysX.resourceManager.gc();
-      }
     });
 
     it.each(["gc", "destroy"])("raycastAll releases only idle storage on %s", (release) => {
@@ -2348,7 +2216,7 @@ describe("Physics Test", () => {
         }
       });
 
-      it("preserves Enter and Exit across compound ownership transfer without Stay listeners", () => {
+      it("starts a fresh overlap on compound ownership transfer without Stay listeners", () => {
         const root = enginePhysX.sceneManager.activeScene.createRootEntity("trigger-ownership");
         root.transform.setPosition(0, 1600, 0);
         const sensor = root.createChild("sensor");
@@ -2389,9 +2257,10 @@ describe("Physics Test", () => {
           expect(sensorEnter).toHaveBeenCalledExactlyOnceWith(collider, trigger);
           newOwner.addChild(child);
           step();
-          expect(oldExit).toHaveBeenCalledExactlyOnceWith(trigger, collider);
+          expect(oldExit).not.toHaveBeenCalled();
           expect(newEnter).toHaveBeenCalledExactlyOnceWith(trigger, collider);
-          expect(sensorEnter).toHaveBeenCalledOnce();
+          expect(sensorEnter).toHaveBeenCalledTimes(2);
+          expect(sensorEnter).toHaveBeenNthCalledWith(2, collider, trigger);
           expect(sensorExit).not.toHaveBeenCalled();
 
           newOwner.transform.setPosition(5, 0, 0);
@@ -3206,7 +3075,7 @@ describe("Physics Test", () => {
         _activeTriggers: ITriggerEvent[];
         _triggerEventPool: ITriggerEvent[];
       };
-      const receiverPool = native._triggerEventPool;
+      const triggerPool = native._triggerEventPool;
 
       const dispatchPool = (PhysicsScene as any)._dispatchReceivers as (Rigidbody | Collider | null)[][];
       expect(dispatchPool).toHaveLength(1);
@@ -3218,29 +3087,24 @@ describe("Physics Test", () => {
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(exits).toHaveLength(0);
       expect(stays).toEqual([persistent]);
-      expect(receiverPool).toHaveLength(1);
-      expect(receiverPool[0]._previousReceiver0).toBeNull();
-      expect(receiverPool[0]._previousReceiver1).toBeUndefined();
+      expect(triggerPool).toHaveLength(1);
 
       // Re-enabling must emit a fresh Enter using the retired pair slot.
       enters.length = 0;
       transient.enabled = true;
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(enters).toEqual([transient]);
-      expect(receiverPool).toHaveLength(0);
+      expect(triggerPool).toHaveLength(0);
 
       // Retiring the remaining pairs when no triggers remain active returns entries to the pool too.
       persistent.enabled = false;
       transient.enabled = false;
       physicsScene._update(physicsScene.fixedTimeStep);
-      expect(receiverPool).toHaveLength(2);
-      expect(
-        receiverPool.every((entry) => entry._previousReceiver0 === null && entry._previousReceiver1 === undefined)
-      ).toBe(true);
+      expect(triggerPool).toHaveLength(2);
 
       enginePhysX.resourceManager.gc();
       expect(dispatchPool).toHaveLength(0);
-      expect(receiverPool).toHaveLength(0);
+      expect(triggerPool).toHaveLength(0);
 
       transient.enabled = true;
       physicsScene._update(physicsScene.fixedTimeStep);
