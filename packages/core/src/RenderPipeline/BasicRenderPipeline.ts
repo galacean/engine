@@ -96,13 +96,14 @@ export class BasicRenderPipeline {
 
     const camera = this._camera;
     const { engine, renderTarget } = camera;
+    const isDepthOnlyTarget = Boolean(renderTarget && renderTarget.colorTextureCount === 0);
     const scene = camera.scene!;
     const independentCanvasEnabled = camera._isIndependentCanvasEnabled();
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
-    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
+    const ambientOcclusionEnabled = !isDepthOnlyTarget && scene.ambientOcclusion._isValid();
 
     // Ambient occlusion enable will force enable depth prepass
     const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
@@ -197,7 +198,7 @@ export class BasicRenderPipeline {
       saoPass.release(camera);
     }
 
-    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+    this._drawRenderPass(context, camera, finalClearFlags, isDepthOnlyTarget, cubeFace, mipLevel);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
@@ -215,6 +216,7 @@ export class BasicRenderPipeline {
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
+    isDepthOnlyTarget: boolean,
     cubeFace?: TextureCubeFace,
     mipLevel?: number
   ) {
@@ -226,7 +228,6 @@ export class BasicRenderPipeline {
     const { background } = scene;
 
     const rhi = engine._hardwareRenderer;
-    const isDepthOnlyTarget = Boolean(cameraRenderTarget && cameraRenderTarget.colorTextureCount === 0);
     const internalColorTarget = this._internalColorTarget;
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
