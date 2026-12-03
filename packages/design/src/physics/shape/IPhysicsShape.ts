@@ -16,7 +16,7 @@ export interface IPhysicsShape {
 
   /**
    * Sets the contact offset.
-   * @param offset - contact offset
+   * @param offset - Contact offset in world units that rounds to a positive, normal Float32
    */
   setContactOffset(offset: number): void;
 

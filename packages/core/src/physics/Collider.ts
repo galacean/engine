@@ -143,16 +143,18 @@ export class Collider extends Component {
   }
 
   /**
-   * The contact offset in world units. Ordinary colliders clamp finite negative values to 0.
+   * The contact offset in world units.
    * @defaultValue 0.02
-   * @throws When the value is non-finite or overflows Float32, or when a CharacterController receives a non-positive value.
+   * @throws When the value does not round to a positive, normal Float32.
    */
   get contactOffset(): number {
     return this._contactOffset;
   }
 
   set contactOffset(value: number) {
-    value = this._validateContactOffset(value);
+    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
+      throw new Error("Collider contactOffset must round to a positive, normal Float32.");
+    }
     if (this._contactOffset !== value) {
       this._contactOffset = value;
       this._getNative()?.setContactOffset(value);
@@ -446,19 +448,6 @@ export class Collider extends Component {
     if (this._isTrigger) shape.setIsTrigger(true);
     if (this._collisionLayerIndex !== 0) shape.setCollisionLayer(this._collisionLayerIndex);
     return shape;
-  }
-
-  /**
-   * Validate a contact offset assigned to {@link contactOffset}.
-   * @returns The value to store, negative values are clamped to 0
-   * @throws When the value is not finite or overflows Float32.
-   */
-  protected _validateContactOffset(value: number): number {
-    const clamped = Math.max(0, value);
-    if (!Number.isFinite(value) || !Number.isFinite(Math.fround(clamped))) {
-      throw new Error("Collider contactOffset must be finite within Float32 range.");
-    }
-    return clamped;
   }
 
   protected _getNative(): IPhysicsShape | ICharacterController | null {

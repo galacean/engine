@@ -324,6 +324,7 @@ describe("Collider", () => {
       const center = new Vector3(1, 2, -1);
       collider.center = center;
       collider.contactOffset = 0.3;
+      expect(() => (collider.contactOffset = 0)).toThrow();
       const material = new PhysicsMaterial(engine);
       collider.material = material;
       physics.overlapSphereAll(new Vector3(0, 10, 0), 0.1);
@@ -333,13 +334,9 @@ describe("Collider", () => {
       expect(collider.material).toBe(material);
       expect(collider.contactOffset).toBe(0.3);
 
-      collider.contactOffset = -2;
-      expect(collider.contactOffset).toBe(0);
-      collider.contactOffset = -1e39;
-      expect(collider.contactOffset).toBe(0);
       collider.contactOffset = 2.7;
       expect(collider.contactOffset).toBe(2.7);
-      for (const value of [NaN, Infinity, -Infinity, 1e39]) {
+      for (const value of [0, -2, 2 ** -127, 1e39, NaN, Infinity, -Infinity]) {
         expect(() => (collider.contactOffset = value)).toThrow();
         expect(collider.contactOffset).toBe(2.7);
       }
@@ -372,10 +369,12 @@ describe("Collider", () => {
     update();
     expect(recorder.onCollisionEnter).toHaveBeenCalledTimes(1);
 
-    expect(() => (box.contactOffset = 1e39)).toThrow();
+    expect(() => (box.contactOffset = 0)).toThrow();
     expect(box.contactOffset).toBe(0.3);
+    update();
+    expect(recorder.onCollisionExit).not.toHaveBeenCalled();
 
-    box.contactOffset = 0;
+    box.contactOffset = 2 ** -126;
     update();
     expect(recorder.onCollisionExit).toHaveBeenCalledTimes(1);
   });

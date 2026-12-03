@@ -53,7 +53,7 @@ Radius and height follow the absolute Entity's world scale. `center` is a local 
 ### Properties Inherited from Collider
 | Property | Description | Default |
 |----------|-------------|---------|
-| [**contactOffset**](/apis/core/#CharacterController-contactOffset) | Contact offset. Must be greater than 0; other values throw | 0.02 |
+| [**contactOffset**](/apis/core/#CharacterController-contactOffset) | Contact offset in world units. Values must round to a positive, normal Float32 or assignment throws | 0.02 |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | Collision layer of the controller | Layer.Layer0 |
 | [**material**](/apis/core/#Collider-material) | Physics material, `null` for the shared default | null |
 | [**isTrigger**](/apis/core/#CharacterController-isTrigger) | Always false; setting it to true throws | false |

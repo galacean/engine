@@ -272,17 +272,6 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     if (value) throw new Error("CharacterController cannot be a trigger.");
   }
 
-  /**
-   * PhysX requires a positive normal Float32 contact offset for character controllers.
-   * @throws When the value is not a positive, normal, finite Float32.
-   */
-  protected override _validateContactOffset(value: number): number {
-    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new Error("CharacterController contactOffset must be a positive, normal, finite Float32.");
-    }
-    return value;
-  }
-
   protected override _getNative(): ICharacterController | null {
     return this._controller;
   }

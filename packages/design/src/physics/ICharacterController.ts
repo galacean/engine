@@ -17,7 +17,7 @@ export interface ICharacterController {
 
   /**
    * Set the contact offset.
-   * @param offset - A positive contact offset in world units
+   * @param offset - Contact offset in world units that rounds to a positive, normal Float32
    */
   setContactOffset(offset: number): void;
 

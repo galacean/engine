@@ -29,8 +29,7 @@ export abstract class PhysXShape implements IPhysicsShape {
    * {@inheritDoc IPhysicsShape.setContactOffset }
    */
   setContactOffset(offset: number): void {
-    // PhysX requires the contact offset to be greater than the zero rest offset.
-    this._pxShape.setContactOffsets(Math.max(offset, 2 ** -126), 0);
+    this._pxShape.setContactOffsets(offset, 0);
   }
 
   /**

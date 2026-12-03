@@ -53,7 +53,7 @@ label: Physics
 ### 继承自 Collider 的属性
 | 属性 | 描述 | 默认值 |
 | ---- | ---- | ------ |
-| [**contactOffset**](/apis/core/#CharacterController-contactOffset) | 接触偏移，必须大于 0，否则抛出异常 | 0.02 |
+| [**contactOffset**](/apis/core/#CharacterController-contactOffset) | 接触偏移，使用世界单位。取值转为 Float32 后必须是正的正规数，否则赋值时抛出异常 | 0.02 |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 控制器所属的碰撞层 | Layer.Layer0 |
 | [**material**](/apis/core/#Collider-material) | 物理材质，`null` 表示共享默认材质 | null |
 | [**isTrigger**](/apis/core/#CharacterController-isTrigger) | 始终为 false，设置为 true 会抛出异常 | false |
