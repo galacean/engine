@@ -23,7 +23,7 @@ import {
   WrapMode
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
+import { MathUtil, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("CharacterController", () => {
@@ -503,17 +503,13 @@ describe("CharacterController", () => {
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer3)).toBe(false);
   });
 
-  it("rejects zero upDirection and keeps the authored vector and capsule orientation", () => {
-    controller.upDirection = { x: 0, y: 2, z: 0 };
-    expect(controller.upDirection).toMatchObject({ x: 0, y: 2, z: 0 });
-
-    expect(() => (controller.upDirection.y = 0)).toThrow(/nonzero/);
-    expect(controller.upDirection.y).toBe(2);
-
+  it.each([0, MathUtil.zeroTolerance, NaN])("moves with world +Y when initial upDirection is (%s, 0, 0)", (x) => {
+    controller.upDirection = new Vector3(x, 0, 0);
     role.transform.setPosition(0, 3, 0);
     const flags = move(new Vector3(0, -5, 0));
     expect(Boolean(flags & ControllerCollisionFlag.Down)).toBe(true);
     expect(role.transform.position.y).toBeCloseTo(1.02, 2);
+    expect(controller.upDirection).toMatchObject({ x, y: 0, z: 0 });
   });
 
   it("clamps slopeLimit to [0, 90] and rejects non-finite values", () => {
@@ -783,12 +779,7 @@ describe("CharacterController", () => {
     });
   });
 
-  it("validates upDirection, float32 bounds, negative move args, and clean failed-creation recovery", () => {
-    for (const invalid of [new Vector3(NaN, 1, 1), new Vector3(1, Infinity, 1), new Vector3(1, 1, -Infinity)]) {
-      expect(() => (controller.upDirection = invalid)).toThrow();
-    }
-    expect(controller.upDirection.y).toBeCloseTo(1, 5);
-
+  it("validates float32 bounds, negative move args, and clean failed-creation recovery", () => {
     role.transform.setPosition(0, 5, 0);
     controller.height = 1e-40;
     expect(move(new Vector3(0, -20, 0)) & ControllerCollisionFlag.Down).toBe(ControllerCollisionFlag.Down);
@@ -838,38 +829,35 @@ describe("CharacterController", () => {
     expect(hit.collider).toBe(recoverCC);
   });
 
-  it("updates proxy actor orientation immediately on live upDirection changes", () => {
+  it("applies live upDirection edits at the next query and skips magnitude-only changes", () => {
     const entity = root.createChild("asymmetric-cct");
-    entity.transform.setPosition(0, 0, 0);
     const cc = entity.addComponent(CharacterController);
-    // Capsule spans [-2, 2] along upDirection with radial extent [-1, 1].
     cc.radius = 1;
     cc.height = 4;
-    cc.stepOffset = 0.2;
-    cc.upDirection = new Vector3(0, 1, 0);
-
+    const rayAtX = new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1));
+    const rayAtY = new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1));
     const hit = new HitResult();
-    // With up = +Y: Y extent is [-2, 2], X extent is [-1, 1]
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(false);
 
-    // Live upDirection change to +X swaps halfHeight (2) onto world X and radius (1) onto world Y immediately
-    cc.upDirection = new Vector3(1, 0, 0);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
-    expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
-
+    const writeUp = vi.spyOn(cc["_controller"]!, "setUpDirection");
     const up = cc.upDirection;
-    cc.upDirection = { x: 2, y: 0, z: 0 };
-    expect(() => (cc.upDirection = { x: 0, y: 0, z: 0 })).toThrow(/nonzero/);
-    expect(cc.upDirection).toBe(up);
-
-    // Stepping checks that the queued kinematic target matches the immediate pose.
-    physics._update(physics.fixedTimeStep);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
+    up.y = 0;
+    up.x = 1;
+    expect(writeUp).not.toHaveBeenCalled();
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(false);
+    expect(writeUp).toHaveBeenCalledTimes(1);
+
+    cc.upDirection = new Vector3(2, 0, 0);
+    expect(cc.upDirection).toBe(up);
+    physics._update(physics.fixedTimeStep);
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(true);
+    expect(hit.collider).toBe(cc);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(false);
+    expect(writeUp).toHaveBeenCalledTimes(1);
 
     const clone = entity.clone();
     try {
@@ -887,11 +875,11 @@ describe("CharacterController", () => {
       clone.destroy();
     }
 
-    expect(() => (cc.upDirection = { x: NaN, y: 0, z: 0 })).toThrow();
-    expect(cc.upDirection).toBe(up);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
+    up.x = NaN;
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(false);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
+    expect(up.x).toBeNaN();
   });
 
   it("syncs sub-1e-6 scale, position, and center edits without dropping updates", () => {
@@ -1007,24 +995,6 @@ describe("CharacterController", () => {
     } finally {
       entity.destroy();
     }
-  });
-
-  it("rejects invalid whole-vector assignments while preserving the prior native orientation", () => {
-    const entity = root.createChild("nan-up-cct");
-    entity.transform.setPosition(0, 0, 0);
-    const cc = entity.addComponent(CharacterController);
-    cc.radius = 1;
-    cc.height = 4;
-    cc.stepOffset = 0.2;
-    cc.upDirection = new Vector3(1, 0, 0);
-
-    expect(() => (cc.upDirection = new Vector3(Number.NaN, 0, 0))).toThrow();
-    expect([cc.upDirection.x, cc.upDirection.y, cc.upDirection.z]).toEqual([1, 0, 0]);
-
-    const hit = new HitResult();
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
-    expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
   });
 
   it("remains unowned by sibling or ancestor Rigidbodies and dispatches trigger events to its own Entity", () => {

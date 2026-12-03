@@ -122,6 +122,7 @@ describe("Physics gameplay integration", () => {
   }
 
   it.each([
+    { name: "zero (local +X)", axis: { x: 0, y: 0, z: 0 }, x: 1, y: 0 },
     { name: "unit Y", axis: { x: 0, y: 1, z: 0 }, x: 0, y: 1 },
     { name: "Y written before X", axis: { y: 2, x: 0, z: 0 }, x: 0, y: 1 },
     { name: "partial XY", axis: { y: -1 }, x: Math.SQRT1_2, y: -Math.SQRT1_2 }
@@ -150,19 +151,6 @@ describe("Physics gameplay integration", () => {
     } finally {
       loaded.destroy();
     }
-  });
-
-  it("rejects a scene that declares a zero hinge axis", async () => {
-    const url = createJSONUrl({
-      version: "2.0",
-      refs: [],
-      entities: [{ name: "hinge", components: [0, 1] }],
-      components: [{ type: "Rigidbody" }, { type: "HingeJoint", props: { axis: { x: 0, y: 0, z: 0 } } }],
-      scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } }
-    });
-    await expect(engine.resourceManager.load<Scene>({ url, type: AssetType.Scene })).rejects.toThrow(
-      /HingeJoint axis must be finite and nonzero/
-    );
   });
 
   it("applies a Prefab's initial sleep request independently to each instance", async () => {
@@ -202,7 +190,7 @@ describe("Physics gameplay integration", () => {
       version: "2.0",
       refs: [{ url: basePath, type: AssetType.Prefab }],
       entities: [
-        { name: "wrapper", children: [1, 2] },
+        { name: "wrapper", children: [1, 2, 3] },
         { instance: { asset: 0 } },
         {
           instance: {
@@ -227,36 +215,25 @@ describe("Physics gameplay integration", () => {
               ]
             }
           }
+        },
+        {
+          instance: {
+            asset: 0,
+            overrides: {
+              componentProps: [
+                {
+                  path: [],
+                  selector: { type: "CharacterController", index: 0 },
+                  props: { upDirection: { x: 0, y: 0 } }
+                }
+              ]
+            }
+          }
         }
       ],
       components: [],
       root: 0
     });
-
-    await expect(
-      loadPrefab("invalid-up.prefab", {
-        version: "2.0",
-        refs: [{ url: basePath, type: AssetType.Prefab }],
-        entities: [
-          {
-            instance: {
-              asset: 0,
-              overrides: {
-                componentProps: [
-                  {
-                    path: [],
-                    selector: { type: "CharacterController", index: 0 },
-                    props: { upDirection: { x: 0, y: 0, z: 0 } }
-                  }
-                ]
-              }
-            }
-          }
-        ],
-        components: [],
-        root: 0
-      })
-    ).rejects.toThrow(/nonzero/);
 
     const wrapper = wrapperPrefab.instantiate();
     const freshBase = basePrefab.instantiate();
@@ -266,6 +243,10 @@ describe("Physics gameplay integration", () => {
     const siblingCC = wrapper.children[0].getComponent(CharacterController)!;
     const overriddenCC = wrapper.children[1].getComponent(CharacterController)!;
     const freshCC = freshBase.getComponent(CharacterController)!;
+    const verticalCC = wrapper.children[2].getComponent(CharacterController)!;
+    verticalCC.entity.transform.setPosition(8, 0, 0);
+    expect(verticalCC.upDirection).toMatchObject({ x: 0, y: 0, z: 0 });
+    expect(physics.overlapSphereAll(new Vector3(8, 1.5, 0), 0.01)).toContain(verticalCC);
     expect(overriddenCC.upDirection).toMatchObject({ x: 1, y: 2, z: 1 });
     expect(siblingCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
     expect(freshCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
@@ -295,8 +276,12 @@ describe("Physics gameplay integration", () => {
     const controller = clone.getComponent(CharacterController)!;
     expect(clonedRefs.axis).toBe(hinge.axis);
     expect(clonedRefs.up).toBe(controller.upDirection);
-    expect(() => clonedRefs.axis.set(0, 0, 0)).toThrow(/finite and nonzero/);
-    expect(hinge.axis).toMatchObject({ x: 1, y: 0, z: 0 });
+    const clonedBody = clone.getComponent(Rigidbody)!;
+    clonedBody.sleep();
+    clonedRefs.axis.x = 0;
+    clonedRefs.axis.y = 1;
+    expect(clonedBody.isSleeping()).toBe(false);
+    expect(refs.axis).toMatchObject({ x: 1, y: 0, z: 0 });
     clonedRefs.up.set(2, 0, 0);
     expect(controller.upDirection).toMatchObject({ x: 2, y: 0, z: 0 });
     expect(physics.overlapSphereAll(new Vector3(0.8, 0, 0), 0.01)).toContain(controller);

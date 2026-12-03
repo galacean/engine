@@ -1,4 +1,4 @@
-import { MathUtil, Quaternion, Vector3 } from "@galacean/engine-math";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import type { Entity } from "../Entity";
 import type { Layer } from "../Layer";
 
@@ -62,33 +62,6 @@ export class PhysicsUtils {
       throw new Error(`${property} must be finite.`);
     }
     return Math.max(0, value);
-  }
-
-  /** Validate component edits atomically before notifying a consumer of the new direction. */
-  static observeDirection(value: Vector3, property: string, apply: () => void): void {
-    let { x: lastX, y: lastY, z: lastZ } = value;
-    value._onValueChanged = () => {
-      const { x, y, z } = value;
-      if (x === lastX && y === lastY && z === lastZ) return;
-      const length = value.length();
-      if (!(length > MathUtil.zeroTolerance && Number.isFinite(length))) {
-        // Vector3 notifies after writing. Restore the last accepted input, including its magnitude.
-        value.set(lastX, lastY, lastZ);
-        throw new Error(
-          `${property} must be finite and nonzero, with a length greater than ${MathUtil.zeroTolerance}.`
-        );
-      }
-      // A magnitude-only edit must not reposition a live controller or wake a joint.
-      const changed =
-        x * lastY !== y * lastX ||
-        x * lastZ !== z * lastX ||
-        y * lastZ !== z * lastY ||
-        x * lastX + y * lastY + z * lastZ < 0;
-      lastX = x;
-      lastY = y;
-      lastZ = z;
-      if (changed) apply();
-    };
   }
 
   /** Scale a local offset into the Entity's rotation-aligned actor frame. */

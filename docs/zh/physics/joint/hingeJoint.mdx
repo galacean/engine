@@ -45,7 +45,7 @@ label: Physics
 
 ### 旋转设置
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  铰链在本地空间中的旋转轴。属性保留输入的长度，物理模拟使用单位方向。长度必须有限且大于 `MathUtil.zeroTolerance`（`1e-6`）。无效修改会抛错并保留原向量。用 `axis.set(x, y, z)` 可以一次修改三个分量。
+  铰链在本地空间中的旋转轴。可以逐个编辑分量，属性保留写入的值，关节使用归一化方向。如果向量长度非有限或不大于 `MathUtil.zeroTolerance`（`1e-6`），关节使用本地 +X 轴。
 
 ### 运动限制
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  

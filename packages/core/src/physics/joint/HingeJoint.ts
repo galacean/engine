@@ -25,12 +25,14 @@ export class HingeJoint extends Joint {
   private _angle = 0;
   @ignoreClone
   private _velocity = 0;
+  @ignoreClone
+  private readonly _nativeAxis = new Vector3(1, 0, 0);
 
   /**
    * The editable hinge axis in this Entity's local space.
    * @defaultValue `(1, 0, 0)`
-   * @remarks The vector retains its magnitude. The simulation uses its unit direction.
-   * @throws When the assigned direction has non-finite length or its length is at most `MathUtil.zeroTolerance`.
+   * @remarks Retains the assigned components. Physics uses the unit direction, or local +X when the length
+   * is non-finite or at most `MathUtil.zeroTolerance`.
    */
   get axis(): Vector3 {
     return this._axis;
@@ -141,7 +143,8 @@ export class HingeJoint extends Joint {
   /** @internal */
   constructor(entity: Entity) {
     super(entity);
-    this._observeAxis();
+    this._syncAxis = this._syncAxis.bind(this);
+    this._axis._onValueChanged = this._syncAxis;
     this._onMotorChanged = this._onMotorChanged.bind(this);
     this._onLimitsChanged = this._onLimitsChanged.bind(this);
   }
@@ -149,7 +152,7 @@ export class HingeJoint extends Joint {
   /** @internal */
   override _onClone(target: HingeJoint, cloneMap: ReadonlyMap<object, object>): void {
     super._onClone(target, cloneMap);
-    target._observeAxis();
+    target._axis._onValueChanged = target._syncAxis;
   }
 
   protected override _destroyNativeJoint(): void {
@@ -180,22 +183,23 @@ export class HingeJoint extends Joint {
   protected override _syncNative(): void {
     super._syncNative();
     const nativeJoint = this._nativeJoint!;
-    const axis = HingeJoint._tempAxis;
-    Vector3.normalize(this._axis, axis);
-    if (axis.x !== 1 || axis.y !== 0 || axis.z !== 0) nativeJoint.setAxis(axis);
+    this._nativeAxis.set(1, 0, 0);
+    this._applyAxis(nativeJoint);
     if (this._jointMotor) this._bindMotor(nativeJoint);
     if (this._limits) this._bindLimits(nativeJoint);
   }
 
-  private _observeAxis(): void {
-    PhysicsUtils.observeDirection(this._axis, "HingeJoint axis", () => {
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        const axis = HingeJoint._tempAxis;
-        Vector3.normalize(this._axis, axis);
-        this._setNativeParameter(nativeJoint.setAxis, axis);
-      }
-    });
+  private _syncAxis(): void {
+    const nativeJoint = this._nativeJoint;
+    if (nativeJoint && this._applyAxis(nativeJoint)) this._wakeBodies();
+  }
+
+  private _applyAxis(nativeJoint: IHingeJoint): boolean {
+    const axis = HingeJoint._tempAxis;
+    if (!Vector3.normalize(this._axis, axis)) axis.set(1, 0, 0);
+    if (!PhysicsUtils.differsF32(this._nativeAxis, axis)) return false;
+    nativeJoint.setAxis(this._nativeAxis.copyFrom(axis));
+    return true;
   }
 
   private _onMotorChanged(): void {

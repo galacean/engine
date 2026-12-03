@@ -28,6 +28,8 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   private _controller: ICharacterController | null = null;
   @ignoreClone
   private _syncedCenter = new Vector3();
+  @ignoreClone
+  private readonly _nativeUpDirection = new Vector3(0, 1, 0);
 
   /**
    * The capsule radius in the Entity's local space. Finite negative values are clamped to 0.
@@ -101,8 +103,8 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   /**
    * The editable up direction in world space.
    * @defaultValue `(0, 1, 0)`
-   * @remarks The vector retains its magnitude. The simulation uses its unit direction.
-   * @throws When the assigned direction has non-finite length or its length is at most `MathUtil.zeroTolerance`.
+   * @remarks Retains the assigned components. Physics uses the unit direction, or world +Y when the length
+   * is non-finite or at most `MathUtil.zeroTolerance`.
    */
   get upDirection(): Vector3 {
     return this._upDirection;
@@ -135,7 +137,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   /** @internal */
   constructor(entity: Entity) {
     super(entity);
-    this._observeUpDirection();
+    this._upDirection._onValueChanged = this._markDirty;
   }
 
   /**
@@ -206,6 +208,8 @@ export class CharacterController extends Collider implements ICloneHook<Characte
       this._nativePosition.copyFrom(position);
     }
 
+    const upDirection = CharacterController._tempUpDirection;
+    if (!Vector3.normalize(this._upDirection, upDirection)) upDirection.set(0, 1, 0);
     const absScale = this._getGeometryScale(lossyScale);
     if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
       const radius = this._radius * Math.max(absScale.x, absScale.z);
@@ -219,8 +223,6 @@ export class CharacterController extends Collider implements ICloneHook<Characte
       const halfHeight = Math.max(0, scaledHeight * 0.5 - radius);
       const stepOffset = Math.min(this._stepOffset, Math.max(scaledHeight, 2 * radius));
       if (!controller) {
-        const upDirection = CharacterController._tempUpDirection;
-        Vector3.normalize(this._upDirection, upDirection);
         this._controller = this._registeredScene!.physics._nativePhysicsScene.createCharacterController({
           uniqueID: this._id,
           material: this._getNativeMaterial(),
@@ -230,13 +232,16 @@ export class CharacterController extends Collider implements ICloneHook<Characte
           contactOffset: this.contactOffset,
           collisionLayer: this._collisionLayerIndex,
           nonWalkableMode: this._nonWalkableMode,
-          upDirection,
+          upDirection: this._nativeUpDirection.copyFrom(upDirection),
           slopeLimit: this._slopeLimit,
           position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
         });
         return;
       }
       controller.setCapsule(radius, halfHeight, stepOffset);
+    }
+    if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
+      controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
     }
     if (poseChanged) controller.setPosition(capsulePosition.set(capsuleX, capsuleY, capsuleZ));
   }
@@ -257,7 +262,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
 
   /** @internal */
   _onClone(target: CharacterController): void {
-    target._observeUpDirection();
+    target._upDirection._onValueChanged = target._markDirty;
   }
 
   protected override _onDestroy(): void {
@@ -271,16 +276,5 @@ export class CharacterController extends Collider implements ICloneHook<Characte
 
   protected override _getNative(): ICharacterController | null {
     return this._controller;
-  }
-
-  private _observeUpDirection(): void {
-    PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", () => {
-      const controller = this._controller;
-      if (controller) {
-        const upDirection = CharacterController._tempUpDirection;
-        Vector3.normalize(this._upDirection, upDirection);
-        controller.setUpDirection(upDirection);
-      }
-    });
   }
 }

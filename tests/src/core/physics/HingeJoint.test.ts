@@ -13,7 +13,7 @@ import {
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { MathUtil, Vector3 } from "@galacean/engine-math";
-import { describe, beforeAll, afterAll, beforeEach, expect, it } from "vitest";
+import { describe, beforeAll, afterAll, beforeEach, expect, it, vi } from "vitest";
 
 describe("HingeJoint", function () {
   let rootEntity: Entity;
@@ -744,51 +744,52 @@ describe("HingeJoint", function () {
     joint.useSpring = true;
     expect(body.isSleeping()).toBe(false);
 
+    const setAxis = vi.spyOn(joint["_nativeJoint"]!, "setAxis");
     body.sleep();
-    joint.axis.set(0, 1, 0);
+    joint.axis.x = 0;
+    expect(body.isSleeping()).toBe(true);
+    joint.axis.y = 1;
     expect(body.isSleeping()).toBe(false);
     body.sleep();
     joint.axis.y = 2;
     expect(body.isSleeping()).toBe(true);
+    expect(setAxis).toHaveBeenCalledTimes(1);
+    joint.axis.y = -2;
+    expect(body.isSleeping()).toBe(false);
+    expect(setAxis).toHaveBeenCalledTimes(2);
+    setAxis.mockRestore();
   });
 
-  it("rejects invalid axes and uses the previous authored axis after reactivation", function () {
-    engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
+  it("uses local +X for an invalid axis and reapplies the authored direction on reactivation", function () {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
-
-    for (const invalid of [new Vector3(NaN, 1, 0), new Vector3(Infinity, 0, 0), new Vector3(0, -Infinity, 0)]) {
-      expect(() => (joint.axis = invalid)).toThrow();
-    }
-    joint.axis.set(0, 2, 0);
-    const axis = joint.axis;
-    expect(() => (axis.x = NaN)).toThrow();
-    expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });
-    expect(() => (joint.axis = new Vector3())).toThrow(/finite and nonzero/);
-    expect(() => (joint.axis = new Vector3(MathUtil.zeroTolerance, 0, 0))).toThrow(/finite and nonzero/);
-    expect(() => (axis.y = 0)).toThrow(/finite and nonzero/);
-    expect(joint.axis).toBe(axis);
-    expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });
-
-    // Recreating the native joint uses the last committed direction.
     const body = box.getComponent(Rigidbody)!;
     const motor = new JointMotor();
     motor.targetVelocity = 5;
     motor.forceLimit = 500;
     joint.motor = motor;
     joint.useMotor = true;
+
+    const axis = joint.axis.set(0, 2, 0);
+    axis.x = NaN;
+    expect(joint.axis).toMatchObject({ x: NaN, y: 2, z: 0 });
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(body.angularVelocity.x)).toBeGreaterThan(1);
+    expect(body.angularVelocity.y).toBeCloseTo(0);
+
+    box.transform.setRotation(0, 0, 0);
+    body.angularVelocity.set(0, 0, 0);
+    axis.set(0, 2, 0);
     joint.enabled = false;
     joint.enabled = true;
-    engine.sceneManager.activeScene.physics._update(0.2);
-    expect(Math.abs(body.angularVelocity.x)).toBeLessThan(MathUtil.degreeToRadian(1));
-    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(MathUtil.degreeToRadian(50));
-    expect(Math.abs(body.angularVelocity.z)).toBeLessThan(MathUtil.degreeToRadian(1));
+    physics._update(physics.fixedTimeStep);
+    expect(body.angularVelocity.x).toBeCloseTo(0);
+    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(1);
+  });
 
-    // Overflow vector throws in setter without mutating existing axis
-    expect(() => (joint.axis = new Vector3(1.5e308, 1.5e308, 0))).toThrow();
-    expect(joint.axis.y).toBe(2);
-
-    // Set the connected pose and direction before the native joint is created.
+  it("starts at rest with a rotated connected body and a defaulted local axis", () => {
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(5, 8, 0));
     anchor.transform.setRotation(0, 90, 0);
     anchor.getComponent(Rigidbody)!.isKinematic = true;
@@ -796,13 +797,10 @@ describe("HingeJoint", function () {
     const child = addBox(new Vector3(1, 1, 1), new Vector3(5, 5, 0));
     child.isActive = false;
     const childJoint = child.addComponent(HingeJoint);
-    childJoint.axis.set(0, 0, 1);
-    expect(() => childJoint.axis.set(0, 0, 0)).toThrow(/finite and nonzero/);
-    expect(childJoint.axis).toMatchObject({ x: 0, y: 0, z: 1 });
+    childJoint.axis.set(0, MathUtil.zeroTolerance, 0);
     childJoint.connectedBody = anchor.getComponent(Rigidbody)!;
     child.isActive = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(Number.isFinite(childJoint.angle)).toBe(true);
     expect(Math.abs(childJoint.angle)).toBeLessThan(1);
   });
 });

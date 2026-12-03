@@ -131,6 +131,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * Linear velocity in world space, in world units per second.
+   * @remarks Before native actor creation, edits retain their components. Only vectors with finite Float32
+   * components are applied to a dynamic actor. Switching motion modes discards pending velocities.
    */
   get linearVelocity(): Vector3 {
     const velocity = this._getLinearVelocity();
@@ -150,6 +152,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * Angular velocity in world space, in radians per second.
+   * @remarks Initial and kinematic velocities follow the same rules as {@link linearVelocity}.
    */
   get angularVelocity(): Vector3 {
     const velocity = this._getAngularVelocity();
@@ -360,10 +363,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       this._poseSynced = false;
       if (value) {
         this._sleepPending = false;
-        if (!actor) {
-          Rigidbody._resetCachedVector(this._linearVelocity, Vector3._zero);
-          Rigidbody._resetCachedVector(this._angularVelocity, Vector3._zero);
-        }
       } else {
         // Detach attached native kinematic-only shapes before clearing eKINEMATIC on the actor
         const colliders = this._attachedColliders;
@@ -376,7 +375,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
         }
       }
       actor?.setMotionState(value, this._useCCD);
-      if (!value && actor) {
+      if (!actor) {
+        Rigidbody._resetCachedVector(this._linearVelocity, Vector3._zero);
+        Rigidbody._resetCachedVector(this._angularVelocity, Vector3._zero);
+      } else if (!value) {
         // Refresh retained vectors while their change callbacks still cannot write to the actor.
         const linear = this._linearVelocity;
         const angular = this._angularVelocity;
@@ -550,11 +552,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @inheritDoc
    */
   _onClone(target: Rigidbody): void {
-    const actor = this._nativeActor;
-    const linear = this._linearVelocity ? this.linearVelocity : actor?.getLinearVelocity(Rigidbody._tempVec0);
-    if (Rigidbody._hasNonZeroComponents(linear)) target.linearVelocity = linear;
-    const angular = this._angularVelocity ? this.angularVelocity : actor?.getAngularVelocity(Rigidbody._tempVec0);
-    if (Rigidbody._hasNonZeroComponents(angular)) target.angularVelocity = angular;
+    if (!this._isKinematic) {
+      const actor = this._nativeActor;
+      const linear = this._linearVelocity ? this.linearVelocity : actor?.getLinearVelocity(Rigidbody._tempVec0);
+      if (Rigidbody._hasNonZeroComponents(linear)) target.linearVelocity = linear;
+      const angular = this._angularVelocity ? this.angularVelocity : actor?.getAngularVelocity(Rigidbody._tempVec0);
+      if (Rigidbody._hasNonZeroComponents(angular)) target.angularVelocity = angular;
+    }
     if (!this._automaticCenterOfMass && this._centerOfMass) target.centerOfMass = this._centerOfMass;
     if (!this._automaticInertiaTensor) {
       if (this._inertiaTensor) target.inertiaTensor = this._inertiaTensor;
@@ -626,8 +630,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       if (!kinematic) {
         const linear = this._linearVelocity;
         const angular = this._angularVelocity;
-        if (Rigidbody._hasNonZeroComponents(linear)) actor.setLinearVelocity(linear);
-        if (Rigidbody._hasNonZeroComponents(angular)) actor.setAngularVelocity(angular);
+        if (Rigidbody._hasNonZeroComponents(linear) && PhysicsUtils.isFiniteVectorF32(linear)) {
+          actor.setLinearVelocity(linear);
+        }
+        if (Rigidbody._hasNonZeroComponents(angular) && PhysicsUtils.isFiniteVectorF32(angular)) {
+          actor.setAngularVelocity(angular);
+        }
       }
       const mass = this._mass === 1 ? undefined : this._mass;
       const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
@@ -921,8 +929,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (!this._isKinematic && PhysicsUtils.isFiniteVectorF32(velocity)) {
       this._sleepPending = false;
       this._nativeActor?.setLinearVelocity(velocity);
-    } else if (!this._nativeActor) {
-      Rigidbody._resetCachedVector(velocity, Vector3._zero);
     }
   }
 
@@ -931,8 +937,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (!this._isKinematic && PhysicsUtils.isFiniteVectorF32(velocity)) {
       this._sleepPending = false;
       this._nativeActor?.setAngularVelocity(velocity);
-    } else if (!this._nativeActor) {
-      Rigidbody._resetCachedVector(velocity, Vector3._zero);
     }
   }
 

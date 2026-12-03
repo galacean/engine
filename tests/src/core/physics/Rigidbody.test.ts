@@ -147,18 +147,37 @@ describe("Rigidbody", function () {
     expect(formatValue(box.transform.position.x)).eq(1);
   });
 
-  it("keeps non-finite velocities out of a body's initial motion", () => {
+  it("submits corrected initial velocities and skips invalid velocities on a detached clone", () => {
+    useFixedTimeStep();
+    const pxActor = backend._physX.PxRigidDynamic.prototype;
+    const linearWrites = vi.spyOn(pxActor, "setLinearVelocity");
+    const angularWrites = vi.spyOn(pxActor, "setAngularVelocity");
     const entity = new Entity(engine);
     const body = entity.addComponent(Rigidbody);
-    body.linearVelocity.set(NaN, 1, 0);
-    body.angularVelocity.set(0, NaN, 1);
-    const speeds = () => [body.linearVelocity.length(), body.angularVelocity.length()];
-    const offline = speeds();
+    body.useGravity = false;
+    body.sleep();
+    const linear = body.linearVelocity.set(NaN, 1, 0);
+    const angular = body.angularVelocity.set(0, NaN, 1);
+    const clone = entity.clone();
+    const clonedBody = clone.getComponent(Rigidbody)!;
+    expect(clonedBody.linearVelocity.x).toBeNaN();
+    expect(clonedBody.angularVelocity.y).toBeNaN();
+    rootEntity.addChild(clone);
+    expect(linearWrites).not.toHaveBeenCalled();
+    expect(angularWrites).not.toHaveBeenCalled();
+    expect(clonedBody.linearVelocity.lengthSquared()).toBe(0);
+    expect(clonedBody.angularVelocity.lengthSquared()).toBe(0);
+
+    linear.x = 2;
+    angular.y = 3;
     rootEntity.addChild(entity);
-    expect([offline, speeds()]).toEqual([
-      [0, 0],
-      [0, 0]
-    ]);
+    expect(linearWrites).toHaveBeenCalledTimes(1);
+    expect(angularWrites).toHaveBeenCalledTimes(1);
+    expect(body.linearVelocity).toMatchObject({ x: 2, y: 1, z: 0 });
+    expect(body.angularVelocity).toMatchObject({ x: 0, y: 3, z: 1 });
+    engine.update();
+    expect(clonedBody.isSleeping()).toBe(true);
+    expect(body.isSleeping()).toBe(false);
   });
 
   it("angularVelocity", function () {
@@ -1435,8 +1454,6 @@ describe("Rigidbody", function () {
     expect(angular.lengthSquared()).toBe(0);
     linear.x = 5;
     angular.z = 3;
-    expect(linear.lengthSquared()).toBe(0);
-    expect(angular.lengthSquared()).toBe(0);
     const clone = entity.clone();
     try {
       const cloneBody = clone.getComponent(Rigidbody)!;
