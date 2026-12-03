@@ -272,17 +272,17 @@
     }
   },
   {
-    "source": "packages/terrain/src/data/seed-world/public/Shader/Water/lake-heightfield-high-hybrid-v2.76e0640adff3087b8db2dc0ed6833695564e1ed8c55dd95e72f49e3773292a36.shaderc",
+    "source": "packages/terrain/src/data/seed-world/public/Shader/Water/lake-heightfield-high-hybrid-v2.9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6.shaderc",
     "target": "Water/Shaders/lake-heightfield-high-hybrid-v2.shaderc",
-    "sha256": "76e0640adff3087b8db2dc0ed6833695564e1ed8c55dd95e72f49e3773292a36",
-    "byteLength": 120729,
+    "sha256": "9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6",
+    "byteLength": 107410,
     "type": "Shader"
   },
   {
-    "source": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.e970c69291fb15d8d866c031625aadfa4312e91a79e98ee4da9052654b238836.shaderc",
+    "source": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2.shaderc",
     "target": "Water/Shaders/ocean-near-detailed.shaderc",
-    "sha256": "e970c69291fb15d8d866c031625aadfa4312e91a79e98ee4da9052654b238836",
-    "byteLength": 105077,
+    "sha256": "54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2",
+    "byteLength": 94737,
     "type": "Shader"
   }
 ]

@@ -32,7 +32,12 @@ float terrainProjectResolvedGrain(vec2 grid, vec2 reflectionSlope, float width, 
 void terrainProjectApplySandGrains(inout TerrainProjectLightingResult lighting, vec3 positionWS,
   vec3 viewDir, vec3 sandNormalSum, TerrainProjectSandMicroDetail microDetail,
   vec2 dx, vec2 dy, float sandCoverage, float shadowAttenuation) {
-  float strength = microDetail.visibility * sandCoverage * (1.0 - terrainProjectSurfaceWetness(1.0)) *
+  #ifdef SCENE_SURFACE_CLIMATE_DRY
+    float wetness = 0.0;
+  #else
+    float wetness = terrainProjectSurfaceWetness(1.0);
+  #endif
+  float strength = microDetail.visibility * sandCoverage * (1.0 - wetness) *
     material_TerrainSandGlintStrength;
   if (strength <= 0.0 || shadowAttenuation <= 0.0) return;
   if (isRendererCulledByLight(renderer_Layer.xy, scene_DirectLightCullingMask[0])) return;
@@ -60,6 +65,11 @@ void terrainProjectApplySandGrains(inout TerrainProjectLightingResult lighting, 
     float grain = terrainProjectResolvedGrain(positionWS.xz * cellsPerMetre, reflectionSlope, width, footprint);
     highlight = mix(highlight, grain, resolved);
   }
-  lighting.directSpecular += scene_DirectLightColor[0] * material_TerrainSandGlintColor *
-    (highlight * strength * dotNL * shadowAttenuation);
+  #ifdef SCENE_SURFACE_CLIMATE_DRY
+    lighting.directDiffuse += scene_DirectLightColor[0] * material_TerrainSandGlintColor *
+      (highlight * strength * dotNL * shadowAttenuation);
+  #else
+    lighting.directSpecular += scene_DirectLightColor[0] * material_TerrainSandGlintColor *
+      (highlight * strength * dotNL * shadowAttenuation);
+  #endif
 }

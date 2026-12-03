@@ -127,10 +127,13 @@ export function mountNativeBuildingPanel(
     }
   };
   const readAsset = async (edit: Edit, signal: AbortSignal, path: string) => {
-    const response = (await edit.tools.find((tool) => tool.name === "asset.read")!.execute({ path }, { signal })) as {
-      content: string;
+    const tool = edit.tools.find((item) => item.name === "asset.read")!;
+    const response = (await tool.execute(tool.parseInput({ paths: [path] }), { signal })) as {
+      items: Array<{ kind: "structured"; data: unknown } | { kind: "text"; content: string }>;
     };
-    return JSON.parse(response.content);
+    const item = response.items[0];
+    if (!item) throw Error(`Asset '${path}' could not be read`);
+    return item.kind === "structured" ? structuredClone(item.data) : JSON.parse(item.content);
   };
   if (placement) {
     const creation = document.createElement("div"),

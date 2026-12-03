@@ -2,7 +2,9 @@
 #define TERRAIN_PROJECT_GRASS_GROUND_APPEARANCE_INCLUDED
 
 #include "shared/SceneSeason.glsl"
-#include "shared/SurfaceClimate.glsl"
+#ifndef SCENE_SURFACE_CLIMATE_DRY
+  #include "shared/SurfaceClimate.glsl"
+#endif
 #include "shared/TerrainSurfaceData.glsl"
 
 /** Builds the texture-free grass substrate used by Terrain and mountain-rock coverage. */
@@ -29,11 +31,13 @@ SurfaceData terrainProjectBuildGrassGroundSurface(
     0.0,
     1.0
   );
-  terrainProjectApplySurfaceClimate(
-    surfaceData,
-    normalize(geometryNormal),
-    vec3(1.0, 1.0, max(snowResponse, 0.0))
-  );
+  #ifndef SCENE_SURFACE_CLIMATE_DRY
+    terrainProjectApplySurfaceClimate(
+      surfaceData,
+      normalize(geometryNormal),
+      vec3(1.0, 1.0, max(snowResponse, 0.0))
+    );
+  #endif
   return surfaceData;
 }
 

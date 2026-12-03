@@ -1,8 +1,10 @@
 #ifndef WATER_HEIGHTFIELD_RAIN_RIPPLE_LAYERED_STATEMENTS_INCLUDED
 #define WATER_HEIGHTFIELD_RAIN_RIPPLE_LAYERED_STATEMENTS_INCLUDED
 
-        float rainRate = clamp(scene_WeatherState.x, 0.0, 1.0)
-          * material_MicroNormalsEnabled;
+#if defined(SCENE_SURFACE_CLIMATE_DRY) || defined(MATERIAL_WATER_DISABLE_MICRO_NORMALS)
+        mediump float rainRippleSurfaceRoughness = clamp(material_Roughness, 0.0, 1.0);
+#else
+        mediump float rainRate = clamp(scene_WeatherState.x, 0.0, 1.0);
         float rainRippleMask = 0.0;
         float rainRippleStormAmount = 0.0;
         if (rainRate > 0.0001) {
@@ -92,5 +94,6 @@
           rainRippleRoughnessFloor,
           1.0
         );
+#endif
 
 #endif

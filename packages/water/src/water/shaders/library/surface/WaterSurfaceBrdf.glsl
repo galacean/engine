@@ -18,11 +18,14 @@ float waterSurfaceResolvePerceptualRoughness(float perceptualRoughness) {
 float waterSurfaceSchlick(float f0, float f90, float dotLH) {
   float boundedF0 = clamp(f0, 0.0, 1.0);
   float boundedF90 = clamp(f90, 0.0, 1.0);
+  float oneMinusDot = 1.0 - clamp(dotLH, 0.0, 1.0);
+  float oneMinusDot2 = oneMinusDot * oneMinusDot;
   return boundedF0
     + (boundedF90 - boundedF0)
-      * pow(1.0 - clamp(dotLH, 0.0, 1.0), 5.0);
+      * (oneMinusDot2 * oneMinusDot2 * oneMinusDot);
 }
 
+#if {{DIRECT_SPECULAR_MODE}} == 2 || {{DIRECT_SPECULAR_MODE}} == -1
 float waterSurfaceGgxDistribution(float alpha, float dotNH) {
   float minimumAlpha =
     WATER_SURFACE_BRDF_MIN_PERCEPTUAL_ROUGHNESS
@@ -83,6 +86,7 @@ float waterSurfaceDirectSpecular(
     * boundedDotNL
     * WATER_SURFACE_BRDF_PI;
 }
+#endif
 
 // Same split-sum DFG fit used by the engine PBR environment BRDF. Every
 // reflected-radiance source (distant IBL, Local Probe, or SSR) passes
@@ -104,6 +108,7 @@ vec3 waterSurfaceEnvironmentSpecularWeight(
   return vec3(f0 * dfg.x + dfg.y);
 }
 
+#if {{DIRECT_SPECULAR_MODE}} == 1 || {{DIRECT_SPECULAR_MODE}} == -1
 // The mobile Lit closure uses a stable direct-BRDF fit rather than the full
 // correlated-Smith evaluation above. Keep it opt-in so physical Water PCG
 // materials retain the physically-derived default.
@@ -135,6 +140,7 @@ float waterSurfaceLitDirectSpecular(
     );
   return clamp(f0, 0.0, 1.0) * specularTerm * clamp(dotNL, 0.0, 1.0);
 }
+#endif
 
 // Mobile Lit environment term: perceptual roughness controls both the
 // prefiltered probe mip and the F0-to-grazing interpolation (Pow4).

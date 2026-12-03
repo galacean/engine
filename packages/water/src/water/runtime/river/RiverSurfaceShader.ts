@@ -7,6 +7,7 @@ import {
   WaterRefractionValidationModeV2,
   WaterSurfaceCompositionV2,
   WaterSurfaceDepthResponseModelV2,
+  WaterSurfaceDetailSpace,
   WaterSurfacePrimaryColorClosure
 } from "../../authoring/surface/WaterSurfaceAppearanceTypes";
 import { WaterFieldSemantic } from "../../authoring/surface/WaterSurfaceFieldTypes";
@@ -165,7 +166,9 @@ function createRiverSSRReceiverPass(
   useLocalMap: boolean,
   surfaceAppearanceModules: RiverSurfaceAppearanceModules,
   roughnessDepthModule: string,
-  patternFunctions: string
+  patternFunctions: string,
+  ssrUsesAuthoredDepth: boolean,
+  ssrUsesMeshUv: boolean
 ): string {
   const surfaceReplacements: Readonly<Record<string, string | number>> = {
     VALUE_003_RIVER_GEOMETRY_MODULE: riverGeometryModule,
@@ -174,7 +177,10 @@ function createRiverSSRReceiverPass(
     ROUGHNESS_DEPTH_FUNCTIONS: roughnessDepthModule ? createWaterSurfaceDepthResponseShaderFunctions() : "",
     ROUGHNESS_PATTERN_FUNCTIONS: patternFunctions,
     LOCAL_SAMPLING: localSampling,
-    USE_LOCAL_MAP: useLocalMap ? 1 : 0
+    USE_LOCAL_MAP: useLocalMap ? 1 : 0,
+    SSR_USES_DEPTH: roughnessDepthModule.length > 0 ? 1 : 0,
+    SSR_USES_AUTHORED_DEPTH: ssrUsesAuthoredDepth ? 1 : 0,
+    SSR_USES_MESH_UV: ssrUsesMeshUv ? 1 : 0
   };
   const modularPassSource = renderWaterShaderTemplate(riverSSRReceiverTemplate, surfaceReplacements);
   const modularPassInclude = registerGeneratedWaterShaderInclude("RiverSsr", modularPassSource);
@@ -214,15 +220,17 @@ export function createRiverResolvedSurfaceFields() {
 }
 
 export function createRiverFinalOutputStatements(appearance: CompiledWaterSurfaceAppearanceV2): string {
-  const composition = appearance.composition === WaterSurfaceCompositionV2.PrecomposedReplace ? "1.0" : "0.0";
+  const isPrecomposedReplace = appearance.composition === WaterSurfaceCompositionV2.PrecomposedReplace;
   // Physical transmission loses the energy reflected at the water interface.
   const attenuateTransmissionByFresnel =
     appearance.primaryColorClosure === WaterSurfacePrimaryColorClosure.PhysicalVolume ||
     appearance.primaryColorClosure === WaterSurfacePrimaryColorClosure.LitSceneColorDepthRamp;
-  const primaryColorClosureModel = getWaterSurfacePrimaryColorClosureModelValue(appearance.primaryColorClosure).toFixed(
-    1
-  );
-  const refractionEnabled = appearance.refraction.enabled ? "1.0" : "0.0";
+  const primaryColorClosureModel = getWaterSurfacePrimaryColorClosureModelValue(appearance.primaryColorClosure);
+  const directSpecularMode =
+    appearance.primaryColorClosure === WaterSurfacePrimaryColorClosure.LitSceneColorDepthRamp ||
+    appearance.primaryColorClosure === WaterSurfacePrimaryColorClosure.SceneColorCompositeDepthRamp
+      ? 1
+      : 2;
   const surfaceColor =
     appearance.depthResponse.model === WaterSurfaceDepthResponseModelV2.CompositeExponential ||
     (appearance.depthResponse.model === WaterSurfaceDepthResponseModelV2.BeerLambert &&
@@ -231,19 +239,20 @@ export function createRiverFinalOutputStatements(appearance: CompiledWaterSurfac
       : "material_BaseColor.rgb";
   const resolvedFields = createRiverResolvedSurfaceFields();
   return renderWaterShaderTemplate(riverFinalOutputTemplate, {
-    VALUE_003_PRIMARYCOLORCLOSUREMODEL: primaryColorClosureModel,
+    DIRECT_SPECULAR_MODE: directSpecularMode,
+    PRIMARY_COLOR_CLOSURE_MODEL: primaryColorClosureModel,
+    REFRACTION_FEATURE_ENABLED: appearance.refraction.enabled ? 1 : 0,
+    IS_PRECOMPOSED_REPLACE: isPrecomposedReplace ? 1 : 0,
     VALUE_004_CREATEWATERSURFACEAPPEARANCEV2DEPTHRESPONSESTATEMENT:
       createWaterSurfaceAppearanceV2DepthResponseStatements(appearance, resolvedFields, { boundedTime: true }),
-    VALUE_005_PRIMARYCOLORCLOSUREMODEL: primaryColorClosureModel,
-    VALUE_006_REFRACTIONENABLED: refractionEnabled,
     VALUE_007_SURFACECOLOR: surfaceColor,
-    VALUE_008_WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY_DEPTHRES:
-      WATER_SURFACE_APPEARANCE_V2_SHADER_PROPERTY.depthResponseEnabled,
-    VALUE_009_PRIMARYCOLORCLOSUREMODEL: primaryColorClosureModel,
     VALUE_010_LITSCENECOLORCLOSURE_1_0_0_0: attenuateTransmissionByFresnel ? "1.0" : "0.0",
-    VALUE_011_CREATEWATERSURFACEAPPEARANCEV2ALPHAINPUTASSIGNMENTS_:
-      createWaterSurfaceAppearanceV2AlphaInputAssignments(appearance),
-    VALUE_012_COMPOSITION: composition,
+    VALUE_011_CREATEWATERSURFACEAPPEARANCEV2ALPHAINPUTASSIGNMENTS_: createWaterSurfaceAppearanceV2AlphaInputAssignments(
+      appearance,
+      "closureInput",
+      "appearanceCoastalAlpha",
+      "1.0"
+    ),
     VALUE_013_CREATEWATERSURFACEV2EVALUATIONSTATEMENT_RESOLVEDWATE: createWaterSurfaceV2EvaluationStatement(
       "resolvedWaterClosure",
       "closureInput",
@@ -310,7 +319,11 @@ export function createSurfaceShaderSource(
   const surfaceAppearanceModules: RiverSurfaceAppearanceModules = {
     SURFACE_APPEARANCE_UNIFORMS: registerGeneratedWaterShaderModule(
       "RiverSurfaceAppearanceUniforms",
-      createWaterSurfaceAppearanceV2UniformDeclarations(appearance)
+      createWaterSurfaceAppearanceV2UniformDeclarations(appearance, {
+        hasDepthResponseEnableUniform: false,
+        hasBoundaryAlphaEnableUniform: false,
+        hasBoundaryMaterialEnableUniform: false
+      })
     ),
     SURFACE_NORMAL_FUNCTIONS: registerGeneratedWaterShaderModule(
       "RiverSurfaceNormalFunctions",
@@ -328,7 +341,8 @@ export function createSurfaceShaderSource(
           : 0,
         ROUGHNESS_BOUNDARY_STATEMENTS: createWaterSurfaceAppearanceV2BoundaryStatements(appearance, roughnessFields, {
           output: "roughness",
-          boundedTime: true
+          boundedTime: true,
+          boundaryMaterialEnabledExpression: "1.0"
         })
       })
     ),
@@ -372,12 +386,24 @@ export function createSurfaceShaderSource(
       })
     )
   };
+  const primaryColorClosureModel = getWaterSurfacePrimaryColorClosureModelValue(appearance.primaryColorClosure);
+  const usesBaseColor =
+    primaryColorClosureModel !== 2 &&
+    primaryColorClosureModel !== 4 &&
+    !(
+      appearance.depthResponse.model === WaterSurfaceDepthResponseModelV2.CompositeExponential ||
+      (appearance.depthResponse.model === WaterSurfaceDepthResponseModelV2.BeerLambert &&
+        appearance.depthResponse.scatteringTint)
+    );
   const shaderTemplateReplacements: Readonly<Record<string, string | number>> = {
     VALUE_001_SHADERNAME: shaderName,
+    USE_BASE_COLOR: usesBaseColor ? 1 : 0,
+    PRIMARY_COLOR_CLOSURE_MODEL: primaryColorClosureModel,
+    REFRACTION_FEATURE_ENABLED: appearance.refraction.enabled ? 1 : 0,
     SURFACE_BOUNDARY_STATEMENTS: createWaterSurfaceAppearanceV2BoundaryStatements(
       appearance,
       createRiverResolvedSurfaceFields(),
-      { output: "surface", boundedTime: true }
+      { output: "surface", boundedTime: true, boundaryMaterialEnabledExpression: "1.0" }
     ),
     REFRACTION_NORMAL_SOURCE:
       appearance.refraction.normalSource === WaterRefractionNormalSourceV2.FirstDetailLayer
@@ -454,7 +480,9 @@ export function createSurfaceShaderSource(
       useLocalMap,
       ssrSurfaceAppearanceModules,
       roughnessNeedsDepth ? riverDepthFieldTemplate : "",
-      createRiverAppearancePatternFunctions(roughnessAppearance)
+      createRiverAppearancePatternFunctions(roughnessAppearance),
+      roughnessAppearance.boundaryEffects.some((effect) => effect.field === WaterFieldSemantic.VerticalDepth),
+      appearance.detailLayers.slice(0, 1).some((layer) => layer.space === WaterSurfaceDetailSpace.MeshUv)
     )
   };
   const { VALUE_001_SHADERNAME, VALUE_181_CREATERIVERSSRRECEIVERPASS, ...forwardReplacements } =

@@ -1,3 +1,4 @@
+import { WorldLayer } from "@galacean/engine-project/rendering/WorldLayer";
 import {
   BoundingBox,
   Buffer,
@@ -1116,6 +1117,7 @@ export function createBuildingFarProxy(
   mesh.bounds = new BoundingBox(new Vector3(minX, minY, minZ), new Vector3(maxX, maxY, maxZ));
 
   const root = parent.createChild("Far proxy surfaces");
+  root.layer = WorldLayer.Building;
   root.isActive = false;
   const renderer = root.addComponent(MeshRenderer);
   renderer.mesh = mesh;
@@ -1149,6 +1151,8 @@ export function createBuildingFarProxy(
     },
     setLodDebugColor(r: number, g: number, b: number, a: number) {
       debugColor.set(r, g, b, a);
+      if (a > 0) renderer.shaderData?.enableMacro?.("RENDERER_MASONRY_LOD_DEBUG");
+      else renderer.shaderData?.disableMacro?.("RENDERER_MASONRY_LOD_DEBUG");
       renderer.shaderData.setVector4(PROP_FAR_LOD_DEBUG_COLOR, debugColor);
     },
     destroy() {

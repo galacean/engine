@@ -34,19 +34,7 @@
       }
 
       #ifdef SCENE_DIRECT_LIGHT_COUNT
-        struct WaterSurfaceDirectLight {
-          vec3 color;
-          vec3 direction;
-        };
         ivec2 scene_DirectLightCullingMask[SCENE_DIRECT_LIGHT_COUNT];
         vec3 scene_DirectLightColor[SCENE_DIRECT_LIGHT_COUNT];
         vec3 scene_DirectLightDirection[SCENE_DIRECT_LIGHT_COUNT];
-        #ifdef GRAPHICS_API_WEBGL2
-          WaterSurfaceDirectLight getWaterSurfaceDirectLight(int index) {
-            WaterSurfaceDirectLight light;
-            light.color = scene_DirectLightColor[index];
-            light.direction = scene_DirectLightDirection[index];
-            return light;
-          }
-        #endif
       #endif

@@ -75,7 +75,9 @@ python3 -m http.server 4180 --bind 127.0.0.1 --directory world/dist/seed-world-f
 
 ## 4. 执行 6 应用 PUGC 编排发布
 
-使用 `world/scripts/publish-seed-world-flash-apps.mjs` 在能访问目标 OceanBase/Layotto 登记库的发布机执行。先用 `--verify-registry` 只读核对发布机的登记库与 PUGC HTTP 服务环境。编排器先预留版本，再使用该版本建表、打包、上传和部署，最后提交登记。预留或登记重试沿用同一个发布 ID。
+使用 `world/scripts/publish-seed-world-flash-apps.mjs` 编排发布：
+- **默认 `--registry-mode http`**：适用于任意开发机（无需直连 OceanBase/Layotto），通过 `GET /api/trace/versions_by_artifact` 校验基线版本、按逐应用独立 `app_key`（`<appKey>-<timestamp>-<hex>`，防止多应用覆盖同一雨燕 Entry URL）部署，并通过 `POST /api/flash-app/register` 登记版本（502–504 / 网络超时重试前自动按 `entryUrl` 查重防止版本号双增，并发版本漂移时同步落盘并提示重试）。
+- **`--registry-mode direct-db`**：仅在具备目标 OceanBase/Layotto 访问能力的发布机使用；先用 `--verify-registry` 只读核对登记库，先预留版本再部署、最后提交登记（登记失败可用 `--resume-release <id>` 重放回执）。
 
 **跳过云端构建的备份红线（必守）。** 云端 `copy` / 克隆沙箱通过检查 `backup_<version>.tar.gz` 根目录是否存在 `package.json` 来决定是否执行 `npm run build`——而沙箱不会运行 `npm ci` 且存在 60s `build_timeout`，一旦备份内包含 `package.json` 会直接报缺包或超时失败。因此**严禁在派生静态目录放入 `package.json`**；即便手工兜底调用 PUGC `deploy.cjs`，也必须令 `--source-dir` 与 `--project-dir` 同指向 `world/dist/seed-world-flash-apps/<templateId>`（绝不能传仓库根目录）。
 
@@ -124,6 +126,6 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
 
 并明确提醒用户完成线上侧验收：
 1. **6 个 Entry URL 逐一核验**：确认注入本次 `window.artifactId` / `window.artifactVersion`，免弹窗直达各自模板 3D 世界，局内无跨模板切换按钮，AI Chat 正常。
-2. **新申请 5 个 ID 的白名单与能力声明**：新 `artifactId` 与 `world_save` 表均由脚本自动生成/登记，无需人工去平台申请 ID；但 `asap-service` 的 `dsv41flash -> aisearch_dsv41flash` 路由目前受 `common_config.mini_app_ai_chat_model_mapping_enabled_artifact_ids` 白名单门控（当前仅包含 `original` 的 `flashapp-a3c0e021cb8cadb0`），因此**必须将新生成的 5 个 `artifactId` 补进该白名单配置**并确认已开放 `AI_STREAM_CHAT` 能力声明（核对 Agent Trace `debug.modelName` 及服务端 digest）。
+2. **专用流式 Action 与壳能力验收**：新 `artifactId` 与 `world_save` 表均由脚本自动生成/登记，无需人工去平台申请 ID；在目标环境的闪应用壳中打开游戏，确认游戏实际加载的 SDK 同时提供 `window.lingguang.ai.seedWorldStream` 和 `window.lingguang.ai.seedWorldStop`。开启 Agent Trace，发送一条消息并等待回复，核对该请求的 ASAP 回包中 `debug.modelRoute` 为 `seed_world_action`、`debug.modelName` 为 `aisearch_dsv41flash`；再发一条消息并在请求进行中点击停止，确认本轮停止且不会追加迟到的回复。
 3. **共享世界存档策略验收**：对 5 个新应用核对 `world_save` 表已就绪、克隆实例获得新 `MANAGER` 且表为空、原实例访客（`USER`）允许读存档并拒绝写入。
 4. **灵光侧正式上架 / 分享链接更新**：为需要更新对外分享链接的应用重新执行正式发布 / 上架，确认分享页内层 `meta[name="flash-app-html-url"]` 与主 JS hash 已切到本次 Entry。

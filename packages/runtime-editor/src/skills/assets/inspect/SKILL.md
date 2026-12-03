@@ -5,7 +5,7 @@ description: 需要了解项目资产的类型、说明或内容时使用。
 
 # 查看项目资产
 
-先用 `editor.asset.info({path})` 查看类型和已填写的说明，这一步不下载完整资产。需要了解内容时用 `editor.asset.read({path})`：
+先用 `editor.asset.info({paths:[...]})` 批量查看类型和已填写的说明（返回 `{items}`），这一步不下载完整资产。需要了解内容时用 `editor.asset.read({paths:[...]})`（返回 `{items}`）：
 
 | 资产 | 返回 |
 | --- | --- |

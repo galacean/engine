@@ -4,7 +4,9 @@
 #include "ShaderLibrary/Common/Normal.glsl"
 #include "billboard/BillboardInput.glsl"
 #include "shared/SceneSeason.glsl"
-#include "shared/SurfaceClimate.glsl"
+#ifndef SCENE_SURFACE_CLIMATE_DRY
+  #include "shared/SurfaceClimate.glsl"
+#endif
 
 #ifdef RENDERER_TREE_IMPOSTOR_PALETTE
 vec3 renderer_TreeImpostorPaletteColor;
@@ -29,11 +31,6 @@ SurfaceData evaluateBillboardMaterial(Varyings varyings) {
     shadingNormal = normalize(tangentToWorld * tangentNormal);
   #endif
 
-  float smoothness = material_Smoothness;
-  #ifdef MATERIAL_HAS_SMOOTHNESS_TEXTURE
-    smoothness *= texture2D(material_SmoothnessTexture, materialUv).g;
-  #endif
-
   vec3 albedoColor = material_BaseColor.rgb * baseTexture.rgb;
   #ifdef RENDERER_TREE_IMPOSTOR_PALETTE
     float sourceLuminance = dot(baseTexture.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -56,7 +53,7 @@ SurfaceData evaluateBillboardMaterial(Varyings varyings) {
   surfaceData.albedoColor = mix(barkSeasonColor, leafSeasonColor, seasonalFoliageMask);
   surfaceData.emissiveColor = vec3(0.0);
   surfaceData.metallic = 0.0;
-  surfaceData.roughness = 1.0 - clamp(smoothness, 0.0, 1.0);
+  surfaceData.roughness = 0.85;
   surfaceData.ambientOcclusion = 1.0;
   surfaceData.opacity = 1.0;
   surfaceData.IOR = 1.5;
@@ -75,7 +72,9 @@ SurfaceData evaluateBillboardMaterial(Varyings varyings) {
   surfaceData.dotNV = clamp(dot(surfaceData.normal, surfaceData.viewDir), 0.0, 1.0);
   surfaceData.specularIntensity = 1.0;
   surfaceData.specularColor = vec3(1.0);
-  terrainProjectApplySurfaceClimate(surfaceData, geometryNormal, vec3(0.52, 0.0, 0.38));
+  #ifndef SCENE_SURFACE_CLIMATE_DRY
+    terrainProjectApplySurfaceClimate(surfaceData, geometryNormal, vec3(0.52, 0.0, 0.38));
+  #endif
   return surfaceData;
 }
 

@@ -1,5 +1,5 @@
 /** Shared, allocation-bounded profile/refraction/reflection binding for water-surface materials. */
-import type { ShaderData, Texture } from "@galacean/engine-core";
+import { ShaderMacro, type ShaderData, type Texture } from "@galacean/engine-core";
 import { Vector3, Vector4 } from "@galacean/engine-math";
 import {
   DEFAULT_WATER_REFLECTION_SAMPLING_SETTINGS,
@@ -35,18 +35,17 @@ interface NullableTextureShaderData {
   setTexture(propertyName: string, value: Texture | null): void;
 }
 
-interface WaterOpticsMacroShaderData {
-  enableMacro(name: string): void;
-  disableMacro(name: string): void;
-}
-
 type Mutable<T> = { -readonly [Property in keyof T]: T[Property] };
 type MutableReflectionReadback = Mutable<WaterSurfaceOpticsReflectionReadback>;
 type MutableBindingReadback = Mutable<WaterSurfaceOpticsBindingReadback>;
 type MutableVector3Tuple = [x: number, y: number, z: number];
 
 const EMPTY_REFLECTION_SAMPLING_CONFIG: WaterReflectionSamplingConfig = Object.freeze({});
-const LOCAL_ENVIRONMENT_REFLECTION_MACRO = "MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION";
+const ENVIRONMENT_REFLECTION_MACRO = ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_REFLECTION");
+const WATER_REFRACTION_MACRO = ShaderMacro.getByName("MATERIAL_WATER_REFRACTION");
+const LOCAL_ENVIRONMENT_REFLECTION_MACRO = ShaderMacro.getByName("MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION");
+const SECONDARY_ENVIRONMENT_REFLECTION_MACRO = ShaderMacro.getByName("MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION");
+const ENVIRONMENT_BOX_PROJECTION_MACRO = ShaderMacro.getByName("MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION");
 
 function createMutableResolvedProfile(): MutableResolvedWaterOpticalProfile {
   return {
@@ -462,11 +461,31 @@ export function applyWaterSurfaceReflectionBinding(
   const readback = state.reflectionReadback as MutableReflectionReadback;
   writeReflectionReadback(readback, tier, binding, config);
   const nullableTextureData = shaderData as unknown as NullableTextureShaderData;
-  const macroShaderData = shaderData as unknown as Partial<WaterOpticsMacroShaderData>;
-  if (readback.localEnvironmentAvailable) {
-    macroShaderData.enableMacro?.(LOCAL_ENVIRONMENT_REFLECTION_MACRO);
+  const distantEnvironmentActive = readback.environmentOwnership === "borrowed";
+  if (distantEnvironmentActive) {
+    shaderData.enableMacro(ENVIRONMENT_REFLECTION_MACRO);
   } else {
-    macroShaderData.disableMacro?.(LOCAL_ENVIRONMENT_REFLECTION_MACRO);
+    shaderData.disableMacro(ENVIRONMENT_REFLECTION_MACRO);
+  }
+  if (readback.localEnvironmentAvailable) {
+    shaderData.enableMacro(LOCAL_ENVIRONMENT_REFLECTION_MACRO);
+  } else {
+    shaderData.disableMacro(LOCAL_ENVIRONMENT_REFLECTION_MACRO);
+  }
+  const secondaryEnvironmentActive = distantEnvironmentActive && readback.secondaryEnvironmentAvailable;
+  if (secondaryEnvironmentActive) {
+    shaderData.enableMacro(SECONDARY_ENVIRONMENT_REFLECTION_MACRO);
+  } else {
+    shaderData.disableMacro(SECONDARY_ENVIRONMENT_REFLECTION_MACRO);
+  }
+  const environmentBoxProjectionActive =
+    distantEnvironmentActive &&
+    (readback.environmentProjectionMode === "box" ||
+      (secondaryEnvironmentActive && readback.secondaryEnvironmentProjectionMode === "box"));
+  if (environmentBoxProjectionActive) {
+    shaderData.enableMacro(ENVIRONMENT_BOX_PROJECTION_MACRO);
+  } else {
+    shaderData.disableMacro(ENVIRONMENT_BOX_PROJECTION_MACRO);
   }
 
   shaderData.setFloat(
@@ -481,14 +500,6 @@ export function applyWaterSurfaceReflectionBinding(
   nullableTextureData.setTexture(
     WATER_OPTICS_SHADER_PROPERTY.localReflectionCubeTexture,
     readback.localProbeTexture ?? null
-  );
-  shaderData.setFloat(
-    WATER_OPTICS_SHADER_PROPERTY.environmentReflectionAvailable,
-    readback.environmentOwnership === "borrowed" ? 1 : 0
-  );
-  shaderData.setFloat(
-    WATER_OPTICS_SHADER_PROPERTY.localEnvironmentReflectionAvailable,
-    readback.localEnvironmentAvailable ? 1 : 0
   );
   shaderData.setFloat(WATER_OPTICS_SHADER_PROPERTY.environmentFallbackIntensity, readback.environmentFallbackIntensity);
   shaderData.setFloat(WATER_OPTICS_SHADER_PROPERTY.environmentReflectionBlend, readback.secondaryEnvironmentWeight);
@@ -628,7 +639,11 @@ export function applyWaterSurfaceOpticsBinding(
 ): Readonly<WaterSurfaceOpticsBindingReadback> {
   const opticalProfile = applyWaterSurfaceOpticalProfile(shaderData, state, binding.opticalProfile);
   const refractionEnabled = binding.refractionEnabled === true;
-  shaderData.setFloat(WATER_OPTICS_SHADER_PROPERTY.refractionEnabled, refractionEnabled ? 1 : 0);
+  if (refractionEnabled) {
+    shaderData.enableMacro(WATER_REFRACTION_MACRO);
+  } else {
+    shaderData.disableMacro(WATER_REFRACTION_MACRO);
+  }
   applyWaterSurfaceReflectionBinding(shaderData, state, binding.tier, binding.reflection, binding.reflectionSampling);
   const readback = state.bindingReadback as MutableBindingReadback;
   readback.opticalProfile = opticalProfile;

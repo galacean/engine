@@ -47,10 +47,10 @@ export async function editTestWaterSource(edit: Edit, scene: string, operation: 
   else if (operation.operation === "setEnabled")
     await publicCall(edit, "component.update", { scene, id, props: { enabled: operation.enabled } });
   else {
-    const record = (await publicCall(edit, "component.read", { scene, id })) as {
-      props: { authoring: WaterSourceAuthoring };
+    const response = (await publicCall(edit, "component.read", { scene, ids: [id] })) as {
+      items: Array<{ props: { authoring: WaterSourceAuthoring } }>;
     };
-    const previous = record.props.authoring,
+    const previous = response.items[0].props.authoring,
       patch = operation.patch;
     await publicCall(edit, "component.update", {
       scene,
@@ -100,10 +100,10 @@ export function createWaterTestClient(project: RuntimeProjectSession, native: Ru
     color: (id: string, color: [number, number, number], scope: "shared" | "instance") =>
       execute(async (edit) => {
         const scene = project.projectPackage.project.scene;
-        const record = (await publicCall(edit, "component.read", { scene, id })) as {
-          props: { authoring: WaterSourceAuthoring };
+        const response = (await publicCall(edit, "component.read", { scene, ids: [id] })) as {
+          items: Array<{ props: { authoring: WaterSourceAuthoring } }>;
         };
-        const input = record.props.authoring,
+        const input = response.items[0].props.authoring,
           path = input.material.$ref;
         const next = await edit.withAsset<Material, ReturnType<typeof withSeedWorldWaterColor>>(
           path,
@@ -112,10 +112,10 @@ export function createWaterTestClient(project: RuntimeProjectSession, native: Ru
             return withSeedWorldWaterColor(resolveWaterMaterialLook(resource), color);
           }
         );
-        const file = (await publicCall(edit, "asset.read", { path })) as {
-          data: Parameters<typeof updateWaterMaterialParameters>[0];
+        const fileResponse = (await publicCall(edit, "asset.read", { paths: [path] })) as {
+          items: Array<{ data: Parameters<typeof updateWaterMaterialParameters>[0] }>;
         };
-        const content = JSON.stringify(updateWaterMaterialParameters(file.data, next));
+        const content = JSON.stringify(updateWaterMaterialParameters(fileResponse.items[0].data, next));
         if (scope === "shared") await publicCall(edit, "asset.update", { path, content });
         else {
           const target = `Water/Materials/${crypto.randomUUID()}.mat`;

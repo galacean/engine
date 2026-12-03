@@ -3,7 +3,9 @@
 
       vec4 scene_SunlightColor;
       vec3 scene_SunlightDirection;
+#ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       samplerCube material_ReflectionCubeTexture;
+#endif
 {{SHARED_ENVIRONMENT_UNIFORMS}}
 {{SHARED_SURFACE_UNIFORMS}}
 {{VALUE_003_WATER_SURFACE_AMBIENT_LIGHTING_UNIFORM_DECLARATIONS}}

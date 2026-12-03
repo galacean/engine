@@ -4,10 +4,11 @@
 #include "ShaderLibrary/Common/Normal.glsl"
 #include "vegetation/VegetationInput.glsl"
 #include "shared/SceneSeason.glsl"
-#include "shared/SurfaceClimate.glsl"
-
-// Materials own physical weather-response coefficients; SceneSeason owns seasonal colour.
-vec4 material_SnowResponse;
+#ifndef SCENE_SURFACE_CLIMATE_DRY
+  #include "shared/SurfaceClimate.glsl"
+  // Materials own physical weather-response coefficients; SceneSeason owns seasonal colour.
+  vec4 material_SnowResponse;
+#endif
 #ifdef MATERIAL_TEMPLATE_PLANT_PIGMENT
   vec4 material_TemplatePlantPigment;
 #endif
@@ -63,14 +64,17 @@ vec4 material_SnowResponse;
     vec3 shadingNormal = normalize(mix(groundNormal, windNormal, terrainProjectGrassBladeShadeWeight(tipWeight)));
     SurfaceData surfaceData = terrainProjectBuildSurfaceData(varyings,
       mix(groundColor, nearColor, appearanceWeight), shadingNormal, 0.0, 0.0, 1.0);
-    float groundSnowResponse = ground.snowResponse;
-    float snowResponse = mix(groundSnowResponse, material_SnowResponse.x, appearanceWeight);
-    terrainProjectApplySurfaceClimate(surfaceData,
-      normalize(mix(groundNormal, windNormal, appearanceWeight)), vec3(1.0, 0.0, snowResponse));
+    #ifndef SCENE_SURFACE_CLIMATE_DRY
+      float groundSnowResponse = ground.snowResponse;
+      float snowResponse = mix(groundSnowResponse, material_SnowResponse.x, appearanceWeight);
+      terrainProjectApplySurfaceClimate(surfaceData,
+        normalize(mix(groundNormal, windNormal, appearanceWeight)), vec3(1.0, 0.0, snowResponse));
+    #endif
     return surfaceData;
   }
 #endif
 
+#ifndef SCENE_SURFACE_CLIMATE_DRY
 float terrainProjectVegetationLeafSnowMask(float sourcePositionY) {
   float verticalSnow = smoothstep(material_SnowResponse.y, material_SnowResponse.z, sourcePositionY);
   return clamp(scene_SurfaceClimate.z * material_SnowResponse.w * verticalSnow, 0.0, 1.0);
@@ -143,7 +147,9 @@ void terrainProjectApplyVegetationWetness(inout SurfaceData surfaceData, vec3 ge
   terrainProjectApplySurfaceMoisture(surfaceData, geometryNormal, vec2(0.72, 0.0));
   surfaceData.dotNV = clamp(dot(surfaceData.normal, surfaceData.viewDir), 0.0, 1.0);
 }
+#endif
 
+#if defined(MATERIAL_VEGETATION_CLIMATE_LEAF) || defined(MATERIAL_TEMPLATE_PLANT_PIGMENT)
 vec3 terrainProjectEvaluateLeafAlbedo(vec3 textureColor, vec3 tint) {
   float sampledLuminance = dot(textureColor, vec3(0.299, 0.587, 0.114));
   vec3 sampledAlbedo = mix(
@@ -156,6 +162,7 @@ vec3 terrainProjectEvaluateLeafAlbedo(vec3 textureColor, vec3 tint) {
   vec3 overlayAlbedo = clamp(mix(overlayLow, overlayHigh, step(vec3(0.5), tint)), 0.0, 1.0);
   return mix(tint, overlayAlbedo, clamp(material_LeafAlbedoTextureBlend, 0.0, 1.0));
 }
+#endif
 
 SurfaceData evaluateVegetationMaterial(Varyings varyings, bool isFrontFacing, float alphaCoverage) {
   SurfaceData surfaceData;
@@ -229,18 +236,13 @@ SurfaceData evaluateVegetationMaterial(Varyings varyings, bool isFrontFacing, fl
     );
   #endif
   #ifdef MATERIAL_VEGETATION_CLIMATE_LEAF
-    // Keep canopy visibility separate from albedo. Indirect lighting consumes it as AO;
-    // shared lighting also uses it only while the real shadow-map signal fades away.
+    // Indirect light uses canopy visibility as AO. Direct light uses it when the
+    // shadow map loses leaf detail at a cascade transition or at its far limit.
     ambientOcclusion = mix(
       1.0,
       ambientOcclusion,
       clamp(material_LeafBaseAOInfluence, 0.0, 1.0)
     );
-  #endif
-
-  float smoothness = material_Smoothness;
-  #ifdef MATERIAL_HAS_SMOOTHNESS_TEXTURE
-    smoothness *= texture2D(material_SmoothnessTexture, materialUv).g;
   #endif
 
   vec3 geometryNormal = normalize(varyings.normalWS);
@@ -272,7 +274,7 @@ SurfaceData evaluateVegetationMaterial(Varyings varyings, bool isFrontFacing, fl
   surfaceData.albedoColor = albedoColor;
   surfaceData.emissiveColor = vec3(0.0);
   surfaceData.metallic = 0.0;
-  surfaceData.roughness = 1.0 - clamp(smoothness, 0.0, 1.0);
+  surfaceData.roughness = 0.85;
   surfaceData.ambientOcclusion = ambientOcclusion;
   surfaceData.opacity = 1.0;
   surfaceData.IOR = 1.5;

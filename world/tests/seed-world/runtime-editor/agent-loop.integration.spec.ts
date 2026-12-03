@@ -434,12 +434,10 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
       if (event.type === "script_trace") traces.push(event.trace);
     });
     const result = await loop.run("把我传宋过去", {
-      model: "test-model-route",
       debugMode: true
     });
 
     expect(teleport).toHaveBeenCalledOnce();
-    expect(mockedRequest.mock.calls.every(([request]) => request.model === "test-model-route")).toBe(true);
     expect(systemPromptAt(0)).not.toContain("teleport(input?: unknown)");
     expect(systemPromptAt(0)).not.toContain("set_weather(input?: unknown)");
     expect(systemPromptAt(1)).not.toContain("teleport(input?: unknown)");
@@ -461,7 +459,7 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
     expect(result.result.output).toEqual({ success: true, x: 42 });
   });
 
-  it("preflights every static API reference before any Tool can partially execute", async () => {
+  it("rejects unknown declared members before any Tool executes", async () => {
     const mutate = vi.fn(() => ({ changed: true }));
     const inspect = vi.fn(() => ({ present: true }));
     const tools = [
@@ -491,9 +489,29 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
       ))
       .mockResolvedValueOnce(final());
 
+    const { AgentJavaScriptChecker } = await import("@galacean/engine-ai-chat/ai-chat/agent-script-checker");
+    const { agentTypecheckLibraries } = await import("@galacean/engine-ai-chat/script-checking/typecheck-libraries");
+    const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+    const definition = testDefinition(tools.map(({ name }) => name));
     const loop = createTestAgentLoop({
       tools,
-      definition: testDefinition(tools.map(({ name }) => name))
+      definition: {
+        ...definition,
+        scriptApi: {
+          ...definition.scriptApi,
+          modules: [{
+            id: "tools.d.ts",
+            imports: [],
+            toolNames: tools.map(({ name }) => name),
+            source: "declare const tools: { world: { mutate(input: {}): unknown; inspect(input: {}): unknown } };"
+          }],
+          entries: definition.scriptApi.entries.map((entry) => ({ ...entry, moduleId: "tools.d.ts" }))
+        }
+      },
+      scriptChecker: {
+        check: async (source, modules) => checker.check(source, modules),
+        dispose: () => checker.dispose()
+      }
     });
     const result = await loop.run("修改后检查", {});
 
@@ -502,16 +520,13 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
     expect(result.stageResults[1]).toMatchObject({
       ok: false,
       error: {
-        code: "UNKNOWN_TOOL",
-        phase: "parse",
-        tool: "world.unknown"
+        code: "SCRIPT_CHECK_FAILED",
+        phase: "check",
+        details: { diagnostics: [{ code: 2339 }] }
       }
     });
-    expect(result.stageResults[1]).toHaveProperty(
-      "error.message",
-      "Agent Script 引用了未注册的 API：world.unknown；脚本尚未执行"
-    );
     expect(result.stageResults[3]).toMatchObject({ ok: true, output: { present: true } });
+    loop.dispose();
   });
 
   it("keeps APISearch idempotent while retaining real lookup failures in the trajectory", async () => {
@@ -1348,6 +1363,7 @@ it("preserves real checker diagnostics in the next model turn and permits repair
     for (const source of ["const x = unknownName;", " const x = ; ", " return unknownName; ",
       '/** @type {{name: string}} */\nconst value = {name: 3}; return value;',
       '\n/** @type {{name: string}} */\nconst value = {name: 3}; return value; ',
+      'const value: {name: string} = {name: 3}; return value;',
       ` ${Array.from({length: 15}, (_, i) => `missing${i};`).join(" ")} `]) {
       mockedRequest.mockReset();
       const expected = checker.check(source, [])!;
@@ -1363,11 +1379,14 @@ it("preserves real checker diagnostics in the next model turn and permits repair
         ...(expected.details ? { details: expected.details } : {}),
         ...(expected.location ? { location: expected.location } : {}) });
       if (expected.code === "SCRIPT_CHECK_FAILED") {
-        expect(toolResultsAt(1)[0].error).toMatch(/execute\.js\(\d+,\d+\): error TS\d+:/);
+        expect(toolResultsAt(1)[0].error).toMatch(/execute\.(?:js|ts)\(\d+,\d+\): error TS\d+:/);
       }
       if (source.includes("missing0")) expect(expected.details).toMatchObject({ totalDiagnostics: 15, truncated: true, diagnostics: expect.any(Array) });
       if (source.includes("@type")) expect(expected.details).toMatchObject({ diagnostics: [expect.objectContaining({
         relatedInformation: expect.arrayContaining([expect.objectContaining({ file: "/execute.js", line: expect.any(Number), column: expect.any(Number) })])
+      })] });
+      if (source.includes("value: {name: string}")) expect(expected.details).toMatchObject({ diagnostics: [expect.objectContaining({
+        relatedInformation: expect.arrayContaining([expect.objectContaining({ file: "/execute.ts", line: expect.any(Number), column: expect.any(Number) })])
       })] });
       const messages = mockedRequest.mock.calls[1][0].messages;
       const assistant = messages.find(message => message.role === "assistant" && message.toolCalls?.length);

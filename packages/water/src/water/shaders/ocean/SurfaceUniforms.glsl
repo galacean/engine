@@ -1,11 +1,9 @@
-vec3 material_AbsorptionCoefficient;
-vec3 material_ScatteringColor;
-float material_ScatteringCoefficient;
 float material_IndexOfRefraction;
-float material_MaximumSurfaceOpticalDistance;
 float material_ReflectionIntensity;
 float material_Roughness;
-float material_OceanFoamEnabled;
+#ifdef MATERIAL_OCEAN_FOAM
 float material_OceanFoamIntensity;
+#endif
+#ifdef MATERIAL_WATER_REFRACTION
 float material_RefractionStrength;
-float material_RefractionEnabled;
+#endif

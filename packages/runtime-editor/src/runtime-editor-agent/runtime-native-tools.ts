@@ -19,7 +19,7 @@ const assetDocumentSchemas = {
       cursor: z.string().max(256).optional()
     })
     .strict(),
-  "history.read": z.object({ transactionId: id }).strict(),
+  "history.read": z.object({ transactionIds: z.array(id).min(1).max(64) }).strict(),
   "history.undo": z.object({ transactionIds: z.array(id).min(1) }).strict(),
   "history.redo": z.object({ transactionIds: z.array(id).min(1) }).strict(),
   "asset.import": z.object({ source: id, path: id, type: z.string().min(1).optional() }).strict(),
@@ -29,11 +29,11 @@ const assetDocumentSchemas = {
       type: z.string().min(1).optional()
     })
     .strict(),
-  "asset.info": z.object({ path: id }).strict(),
-  "asset.read": z.object({ path: id }).strict(),
+  "asset.info": z.object({ paths: z.array(id).min(1).max(64) }).strict(),
+  "asset.read": z.object({ paths: z.array(id).min(1).max(64) }).strict(),
   "asset.create": z.object({ path: id, type: id, content: z.string() }).strict(),
   "asset.update": z.object({ path: id, content: z.string() }).strict(),
-  "asset.references": z.object({ path: id }).strict(),
+  "asset.references": z.object({ paths: z.array(id).min(1).max(64) }).strict(),
   "asset.delete": z.object({ path: id }).strict()
 };
 const sceneMethods: Readonly<Record<string, (typeof runtimeSceneApi)[keyof typeof runtimeSceneApi]>> = runtimeSceneApi;
@@ -105,12 +105,17 @@ export async function executeNativeProjectTool(
           return { items };
         }
         case "asset.info":
-          return draft.info(args.path);
+          return { items: (args.paths as string[]).map((path) => draft.info(path)) };
         case "asset.read":
-          return draft.readAsset(args.path);
+          return { items: (args.paths as string[]).map((path) => draft.readAsset(path)) };
         case "asset.references":
           await analyzeImports(signal);
-          return { references: draft.references(find(args.path).virtualPath) };
+          return {
+            items: (args.paths as string[]).map((path) => ({
+              path,
+              references: draft.references(find(path).virtualPath)
+            }))
+          };
         case "asset.create": {
           draft.create({ virtualPath: args.path, type: args.type, path: `runtime-asset:${args.path}` }, args.content);
           result = { path: args.path };

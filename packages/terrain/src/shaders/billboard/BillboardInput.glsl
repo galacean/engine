@@ -4,7 +4,6 @@
 vec4 material_BaseColor;
 float material_Tiling;
 float material_AlphaCutoff;
-float material_Smoothness;
 float material_NormalScale;
 float material_WindForce;
 float material_WindWavesScale;
@@ -19,9 +18,6 @@ sampler2D material_BaseTexture;
 #endif
 #ifdef MATERIAL_HAS_NORMALTEXTURE
 sampler2D material_NormalTexture;
-#endif
-#ifdef MATERIAL_HAS_SMOOTHNESS_TEXTURE
-sampler2D material_SmoothnessTexture;
 #endif
 
 vec4 sampleBillboardBaseTexture(vec2 materialUv) {

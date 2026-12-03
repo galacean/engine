@@ -65,6 +65,8 @@
   },
   "scripts": {},
   "dependencies": {
+    "@jridgewell/sourcemap-codec": "1.5.5",
+    "@jridgewell/trace-mapping": "0.3.31",
     "acorn": "8.17.0",
     "mdast-util-from-markdown": "2.0.3",
     "typescript": "5.6.3",

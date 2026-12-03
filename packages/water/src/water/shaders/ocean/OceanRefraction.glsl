@@ -2,6 +2,7 @@
 #define WATER_OCEAN_REFRACTION_{{SECTION}}_INCLUDED
 
 #if {{SECTION}} == 0
+      #ifdef MATERIAL_OCEAN_CAMERA_FEATURES
       vec3 reconstructOpaquePositionWS(vec2 uv, float eyeDepth) {
         vec2 ndc = uv * 2.0 - 1.0;
         vec3 positionVS;
@@ -20,7 +21,9 @@
         #endif
         return (camera_ViewInvMat * vec4(positionVS, 1.0)).xyz;
       }
+      #endif
 #else
+      #if defined(MATERIAL_OCEAN_CAMERA_FEATURES) && defined(MATERIAL_WATER_REFRACTION)
       float smoothstep01(float value) {
         float bounded = clamp(value, 0.0, 1.0);
         return bounded * bounded * (3.0 - 2.0 * bounded);
@@ -59,6 +62,7 @@
         return step(0.001, uv.x) * step(uv.x, 0.999)
           * step(0.001, uv.y) * step(uv.y, 0.999);
       }
+      #endif
 #endif
 
 #endif

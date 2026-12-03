@@ -15,6 +15,9 @@ Shader "Terrain/Billboard" {
       FragmentShader = BillboardFragment;
 
       #define TERRAIN_PROJECT_FORWARD_PASS
+      #if !defined(RENDERER_WORLD_PICK) && defined(SCENE_VOLUMETRIC_CLOUD_SHADOW)
+        #define TERRAIN_PROJECT_VERTEX_CLOUD_SHADOW
+      #endif
       #if defined(RENDERER_HAS_NORMAL) && defined(RENDERER_HAS_TANGENT) && defined(MATERIAL_HAS_NORMALTEXTURE)
         #define NEED_VERTEX_TANGENT
       #endif
@@ -54,21 +57,19 @@ Shader "Terrain/Billboard" {
           vec3 tangentWS;
           vec3 bitangentWS;
         #endif
-        vec4 positionCS;
-        #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX)
-          vec3 probeIrradiance;
-          float probeWeight;
+        #ifdef TERRAIN_PROJECT_VERTEX_CLOUD_SHADOW
+          float cloudShadow;
         #endif
+        vec4 positionCS;
         #if defined(NEED_CALCULATE_SHADOWS) && (SCENE_SHADOW_CASCADED_COUNT == 1)
           vec3 shadowCoord;
         #endif
       };
 
-      #include "ShaderLibrary/PBR/BSDF.glsl"
+      #include "shared/FoliageLighting.glsl"
       #include "billboard/BillboardEvaluation.glsl"
       #include "billboard/BillboardDeformation.glsl"
       #include "shared/LodDither.glsl"
-      #include "shared/Lighting.glsl"
       #include "shared/EntranceWave.glsl"
 
       Varyings BillboardVertex(Attributes attributes) {
@@ -124,19 +125,11 @@ Shader "Terrain/Billboard" {
         #if SCENE_FOG_MODE != 0
           varyings.positionVS = (camera_ViewMat * vec4(varyings.positionWS, 1.0)).xyz;
         #endif
+        #ifdef TERRAIN_PROJECT_VERTEX_CLOUD_SHADOW
+          varyings.cloudShadow = sampleVolumetricCloudShadow(varyings.positionWS);
+        #endif
         varyings.positionCS = camera_VPMat * vec4(varyings.positionWS, 1.0);
 
-        #if defined(SCENE_USE_PROBE_VOLUME) && defined(SCENE_PROBE_VOLUME_PER_VERTEX)
-          vec3 probeIrradiance;
-          bool hasProbe = sampleProbeVolume(
-            varyings.positionWS,
-            varyings.normalWS,
-            normalize(camera_Position - varyings.positionWS),
-            probeIrradiance
-          );
-          varyings.probeIrradiance = probeIrradiance;
-          varyings.probeWeight = hasProbe ? 1.0 : 0.0;
-        #endif
         #if defined(NEED_CALCULATE_SHADOWS) && (SCENE_SHADOW_CASCADED_COUNT == 1)
           varyings.shadowCoord = getShadowCoord(varyings.positionWS);
         #endif
@@ -158,7 +151,12 @@ Shader "Terrain/Billboard" {
           if (terrainProjectGenerationRevealAmount(varyings.generationRevealData) <= 0.001) discard;
         #endif
         SurfaceData surfaceData = evaluateBillboardMaterial(varyings);
-        TerrainProjectLightingResult lighting = evaluateTerrainProjectLighting(varyings, surfaceData);
+        #ifdef TERRAIN_PROJECT_VERTEX_CLOUD_SHADOW
+          float shadowAttenuation = sampleTerrainProjectShadow(varyings) * varyings.cloudShadow;
+          TerrainProjectLightingResult lighting = evaluateTerrainProjectLightingWithShadow(varyings, surfaceData, shadowAttenuation);
+        #else
+          TerrainProjectLightingResult lighting = evaluateTerrainProjectLighting(varyings, surfaceData);
+        #endif
         vec4 color = vec4(terrainProjectFinalLighting(lighting), 1.0);
         #ifdef TERRAIN_PROJECT_ENTRANCE_WAVE
           color.rgb = applyTerrainProjectEntranceWave(color.rgb, varyings.positionWS);

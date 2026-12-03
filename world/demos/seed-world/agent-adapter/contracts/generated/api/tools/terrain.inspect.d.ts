@@ -9,13 +9,13 @@ declare global {
     interface TerrainApi {
       /**
        * 调用入口：await tools.terrain.inspect(input)
-       * 读取一个稳定地形或岩石资产引用的详细状态和属性。
-       * @param input - 来自 terrain.query 或 terrain.create/update 的 Ref；类型专属字段见 skills/terrain/references/asset-types.md。
-       * @returns 直接返回与 ref.kind 对应的具体地形或岩石资产，类型专属字段位于 result.properties；不存在 item 包装层。
+       * 批量读取 1 到 32 个稳定地形或岩石资产引用的详细状态和属性，按输入顺序返回 items。
+       * @param input - refs 为来自 terrain.query 或 terrain.create/update 的 1 到 32 个 Ref；类型专属字段见 skills/terrain/references/asset-types.md。
+       * @returns items 按输入顺序返回与各 ref.kind 对应的具体地形或岩石资产，类型专属字段位于每项的 properties。
        */
       inspect<T extends TerrainAssetKind & keyof AssetDetailsByType>(
-        input: { ref: Ref & { kind: T } }
-      ): Promise<AssetDetailsByType[T]>;
+        input: { refs: Array<Ref & { kind: T }> }
+      ): Promise<{ items: Array<AssetDetailsByType[T]> }>;
     }
   }
 }

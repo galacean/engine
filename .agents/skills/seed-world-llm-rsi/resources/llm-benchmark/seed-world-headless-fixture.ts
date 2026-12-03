@@ -93,7 +93,6 @@ import type { SeedWorldPlanningService } from "../../../demos/seed-world/agent-a
 import type { SeedWorldAnimalService } from "../../../demos/seed-world/agent-adapter/ports/SeedWorldAnimalService.ts";
 import type { SeedWorldParameterAuthoring } from "../../../demos/seed-world/agent-adapter/tools/parameter-tools.ts";
 import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatPanel.ts";
-import { SEED_WORLD_MODEL } from "../../../demos/seed-world/assistant/SeedWorldModel.ts";
 import { seedWorldProjectFormats } from "../../../demos/seed-world/SeedWorldProjectFormats.ts";
 import { seedWorldScriptModules } from "../../../demos/seed-world/systems/SeedWorldScriptModules.ts";
 import { installAsap8082WindowShim } from "./asap-8082-transport.ts";
@@ -594,7 +593,7 @@ export async function createHeadlessSeedWorldFixture(options: {
   let liveState: SeedWorldLiveState = {
     world: { rootSeed: 42, sizeMetres: 1024, origin: [-512, -512] },
     camera: { mode: "roam", position: [0, 2, 0], forward: [0, 0, -1] },
-    plan: { summitCount: 1, riverReachCount: 1, roadCount: 1, poiCount: 1 },
+    plan: { summitCount: 1, riverReachCount: 0, roadCount: 0, poiCount: 0 },
     population: {
       residentCellCount: 1,
       residentAcceptedCounts: { tree: 3, shrub: 0, flower: 0, grass: 0 },
@@ -1142,6 +1141,16 @@ export async function createHeadlessSeedWorldFixture(options: {
     queryWorldRegions: (kind) => {
       if (kind === "summit") return { features: [{ id: "summit-1", position: [30, 12, -35], elevation: 12 }] };
       if (kind === "plateau") return { features: [{ id: "plateau-1", position: [30, 12, -35], elevation: 12 }] };
+      if (kind === "river") {
+        return {
+          features: riversCreated
+            .filter((item) => item.kind === "river")
+            .map((item) => {
+              const first = item.parameters.points[0] ?? { x: 0, z: 0 };
+              return { id: item.id, position: [first.x, 0, first.z] };
+            })
+        };
+      }
       return { features: [] };
     },
     queryWorldObjects: (input) => ({
@@ -1309,6 +1318,10 @@ export async function createHeadlessSeedWorldFixture(options: {
       planningDocState = makePlanningDoc();
       liveState = {
         ...liveState,
+        plan: {
+          ...liveState.plan,
+          riverReachCount: riversCreated.filter((item) => item.kind === "river").length
+        },
         water: { ...liveState.water, bodyCount: liveState.water.bodyCount + 1, hostRevision: liveState.water.hostRevision + 1 }
       };
       return { status: "accepted", id: input.id };
@@ -2033,6 +2046,7 @@ export async function createHeadlessSeedWorldFixture(options: {
     scriptRuntime: new JavaScriptAgentScriptRuntime(),
     scriptChecker: {
       check: async (source, declarations) => checker.check(source, declarations),
+      checkAndCompile: async (source, declarations) => checker.compile(source, declarations),
       dispose: () => checker.dispose()
     },
     maxToolCallsPerScript: 128,
@@ -2068,7 +2082,7 @@ export async function createHeadlessSeedWorldFixture(options: {
         const lastAttempt = event.step.attempts[event.step.attempts.length - 1];
         for (let i = modelRequests.length - 1; i >= 0; i--) {
           if (modelRequests[i]!.step === event.step.step && !modelRequests[i]!.modelName) {
-            modelRequests[i]!.modelName = lastAttempt?.debug?.modelName;
+            modelRequests[i]!.modelName = lastAttempt?.telemetry?.modelName ?? lastAttempt?.debug?.modelName;
             modelRequests[i]!.requestedModel = lastAttempt?.debug?.requestedModel;
             modelRequests[i]!.finishReason = lastAttempt?.finishReason;
             modelRequests[i]!.durationMs = lastAttempt?.durationMilliseconds;
@@ -2127,7 +2141,6 @@ export async function createHeadlessSeedWorldFixture(options: {
     let errorMessage: string | undefined;
     try {
       const submission = session.submit(prompt, {
-        model: SEED_WORLD_MODEL,
         debugMode: true,
         inputSource: options?.inputSource ?? "text",
         context: {

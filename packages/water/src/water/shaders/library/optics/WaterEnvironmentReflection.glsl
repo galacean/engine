@@ -1,12 +1,15 @@
 #ifndef WATER_ENVIRONMENT_REFLECTION_INCLUDED
 #define WATER_ENVIRONMENT_REFLECTION_INCLUDED
 
+      #ifdef ENGINE_NO_SRGB
       vec3 waterEnvironmentSrgbToLinear(vec3 color) {
         vec3 low = color / 12.92;
         vec3 high = pow(max((color + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
         return mix(low, high, step(vec3(0.04045), color));
       }
+      #endif
 
+      #if (defined(MATERIAL_WATER_ENVIRONMENT_REFLECTION) && defined(MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION)) || defined(MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION)
       vec3 waterEnvironmentReflectionDirection(
         vec3 directionWS,
         vec3 positionWS,
@@ -39,16 +42,22 @@
         float projectedValid = step(0.00000001, dot(projectedDirection, projectedDirection));
         return mix(directionWS, projectedDirection, projectedValid);
       }
+      #endif
 
+      #ifdef MATERIAL_WATER_ENVIRONMENT_REFLECTION
       vec3 sampleWaterDistantEnvironmentReflection(vec3 directionWS, vec3 positionWS, float roughness) {
-        vec3 originalDirectionWS = directionWS;
-        directionWS = waterEnvironmentReflectionDirection(
-          directionWS,
-          positionWS,
-          material_EnvironmentReflectionProbePosition,
-          material_EnvironmentReflectionBoxMinimum.xyz,
-          material_EnvironmentReflectionBoxMaximum.xyz
-        );
+        #ifdef MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION
+          vec3 originalDirectionWS = directionWS;
+        #endif
+        #ifdef MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION
+          directionWS = waterEnvironmentReflectionDirection(
+            directionWS,
+            positionWS,
+            material_EnvironmentReflectionProbePosition,
+            material_EnvironmentReflectionBoxMinimum.xyz,
+            material_EnvironmentReflectionBoxMaximum.xyz
+          );
+        #endif
         vec2 rotation = material_EnvironmentReflectionParameters.xy;
         vec3 sampleDirection = vec3(
           rotation.x * directionWS.x + rotation.y * directionWS.z,
@@ -79,48 +88,55 @@
         #endif
         reflectedRadiance *= max(material_EnvironmentReflectionParameters.z, 0.0);
 
-        float secondaryWeight = clamp(material_EnvironmentReflectionBlend, 0.0, 1.0);
-        if (secondaryWeight > 0.0) {
-          vec3 secondaryDirection = waterEnvironmentReflectionDirection(
-            originalDirectionWS,
-            positionWS,
-            material_SecondaryEnvironmentReflectionProbePosition,
-            material_SecondaryEnvironmentReflectionBoxMinimum.xyz,
-            material_SecondaryEnvironmentReflectionBoxMaximum.xyz
-          );
-          vec2 secondaryRotation = material_SecondaryEnvironmentReflectionParameters.xy;
-          secondaryDirection = vec3(
-            secondaryRotation.x * secondaryDirection.x + secondaryRotation.y * secondaryDirection.z,
-            secondaryDirection.y,
-            -secondaryRotation.y * secondaryDirection.x + secondaryRotation.x * secondaryDirection.z
-          );
-          float secondaryMipLevel = clamp(roughness, 0.0, 1.0)
-            * max(material_SecondaryEnvironmentReflectionMaximumMip, 0.0);
-          #ifdef HAS_TEX_LOD
-            vec3 secondaryRadiance = textureCubeLodEXT(
-              material_SecondaryReflectionCubeTexture,
-              secondaryDirection,
-              secondaryMipLevel
-            ).rgb;
-          #else
-            vec3 secondaryRadiance = textureCube(
-              material_SecondaryReflectionCubeTexture,
-              secondaryDirection,
-              secondaryMipLevel
-            ).rgb;
-          #endif
-          #ifdef ENGINE_NO_SRGB
-            secondaryRadiance = mix(
-              secondaryRadiance,
-              waterEnvironmentSrgbToLinear(secondaryRadiance),
-              step(0.5, material_SecondaryEnvironmentReflectionParameters.w)
+        #ifdef MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION
+          float secondaryWeight = clamp(material_EnvironmentReflectionBlend, 0.0, 1.0);
+          if (secondaryWeight > 0.0) {
+            #ifdef MATERIAL_WATER_ENVIRONMENT_BOX_PROJECTION
+              vec3 secondaryDirection = waterEnvironmentReflectionDirection(
+                originalDirectionWS,
+                positionWS,
+                material_SecondaryEnvironmentReflectionProbePosition,
+                material_SecondaryEnvironmentReflectionBoxMinimum.xyz,
+                material_SecondaryEnvironmentReflectionBoxMaximum.xyz
+              );
+            #else
+              vec3 secondaryDirection = originalDirectionWS;
+            #endif
+            vec2 secondaryRotation = material_SecondaryEnvironmentReflectionParameters.xy;
+            secondaryDirection = vec3(
+              secondaryRotation.x * secondaryDirection.x + secondaryRotation.y * secondaryDirection.z,
+              secondaryDirection.y,
+              -secondaryRotation.y * secondaryDirection.x + secondaryRotation.x * secondaryDirection.z
             );
-          #endif
-          secondaryRadiance *= max(material_SecondaryEnvironmentReflectionParameters.z, 0.0);
-          reflectedRadiance = mix(reflectedRadiance, secondaryRadiance, secondaryWeight);
-        }
+            float secondaryMipLevel = clamp(roughness, 0.0, 1.0)
+              * max(material_SecondaryEnvironmentReflectionMaximumMip, 0.0);
+            #ifdef HAS_TEX_LOD
+              vec3 secondaryRadiance = textureCubeLodEXT(
+                material_SecondaryReflectionCubeTexture,
+                secondaryDirection,
+                secondaryMipLevel
+              ).rgb;
+            #else
+              vec3 secondaryRadiance = textureCube(
+                material_SecondaryReflectionCubeTexture,
+                secondaryDirection,
+                secondaryMipLevel
+              ).rgb;
+            #endif
+            #ifdef ENGINE_NO_SRGB
+              secondaryRadiance = mix(
+                secondaryRadiance,
+                waterEnvironmentSrgbToLinear(secondaryRadiance),
+                step(0.5, material_SecondaryEnvironmentReflectionParameters.w)
+              );
+            #endif
+            secondaryRadiance *= max(material_SecondaryEnvironmentReflectionParameters.z, 0.0);
+            reflectedRadiance = mix(reflectedRadiance, secondaryRadiance, secondaryWeight);
+          }
+        #endif
         return reflectedRadiance * max(material_EnvironmentFallbackIntensity, 0.0);
       }
+      #endif
 
       #ifdef MATERIAL_WATER_LOCAL_ENVIRONMENT_REFLECTION
       float waterLocalEnvironmentWeight(vec3 positionWS) {

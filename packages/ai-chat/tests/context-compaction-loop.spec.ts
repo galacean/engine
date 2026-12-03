@@ -55,7 +55,8 @@ it("persists repeated compaction with new Tool receipts and fresh prefix while c
 
 it("protocol retries consume each response once and never resurrect pre-compaction history", async () => {
   request.mockResolvedValueOnce(tool("a"));
-  request.mockResolvedValueOnce({ content: "", toolCalls: [], finishReason: "stop", contextCompaction: compact(3) });
+  request.mockResolvedValueOnce({ content: "", toolCalls: [], finishReason: "stop", contextCompaction: compact(3),
+    error: { code: "MODEL_EMPTY_OUTPUT", message: "模型没有返回 Tool Call 或最终回复" } });
   request.mockResolvedValueOnce({ ...tool("b"), contextCompaction: compact(1, "retry summary") });
   request.mockResolvedValueOnce(final());
   const loop = createTestAgentLoop({ tools: [], definition });
@@ -68,6 +69,7 @@ it("protocol retries consume each response once and never resurrect pre-compacti
   expect(messages(3)[5]).toMatchObject({ toolCallId: "b" });
   expect(result.steps[1].attempts).toHaveLength(2);
   expect(result.steps[1].attempts[0].contextCompaction?.status).toBe("compacted");
+  expect(result.steps[1].attempts[0].errorCode).toBe("MODEL_EMPTY_OUTPUT");
   expect(result.steps[1].attempts[1].contextCompaction?.replacement?.summary).toBe("retry summary");
 });
 
@@ -280,7 +282,7 @@ it("applies telemetry-adaptive session compaction budgets and steps up only on a
   });
   request.mockResolvedValueOnce(final());
   const session500 = new AIChatSession({ agent: createTestAgentLoop({ tools: [], definition }) });
-  await session500.run("500k task", { model: "dsv41flash" });
+  await session500.run("500k task");
   expect(request.mock.calls[0][0].contextCompaction).toEqual({ version: 2, protectedPrefixLength: 3 });
   expect(request.mock.calls[1][0].contextCompaction).toEqual({
     version: 2,
@@ -420,4 +422,140 @@ it("resets repeated static read guidance counters after server-side compaction",
   expect(
     round3Messages.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="loop_guidance"'))
   ).toBe(false);
+});
+
+it("strips accumulated reasoningContent when retrying MODEL_EMPTY_OUTPUT and records reasoningLength", async () => {
+  request.mockResolvedValueOnce({ ...tool("a"), reasoningContent: "bloated reasoning ".repeat(500) });
+  request.mockResolvedValueOnce({
+    content: "",
+    reasoningContent: "hmm ".repeat(200),
+    toolCalls: [],
+    finishReason: "stop",
+    error: { code: "MODEL_EMPTY_OUTPUT", message: "模型没有返回 Tool Call 或最终回复" }
+  });
+  request.mockResolvedValueOnce(final());
+
+  const loop = createTestAgentLoop({ tools: [], definition });
+  const result = await loop.run("task", {});
+
+  expect(result.result.message).toBe("done");
+  expect(result.steps[1].attempts[0]).toMatchObject({
+    errorCode: "MODEL_EMPTY_OUTPUT",
+    reasoningLength: 800
+  });
+  // First attempt of step 2 carried step 1's reasoningContent; retry attempt stripped it cleanly.
+  expect(messages(1).some((m) => m.role === "assistant" && m.reasoningContent !== undefined)).toBe(true);
+  expect(messages(2).some((m) => m.role === "assistant" && m.reasoningContent !== undefined)).toBe(false);
+});
+
+it("marks terminated previous turns with [任务已终止] and task_terminated before starting a new task", async () => {
+  const { AgentContextTranscript } = await import("../src/ai-chat/context-compaction");
+  const sessionTranscript = new AgentContextTranscript();
+  const baseControl = {
+    sessionTranscript,
+    takeInputs: () => [],
+    hasPendingInputs: () => false,
+    saveContinuation: () => {}
+  };
+
+  request.mockResolvedValueOnce(tool("a"));
+  request.mockResolvedValueOnce({
+    content: "",
+    toolCalls: [],
+    finishReason: "stop",
+    error: { code: "MODEL_EMPTY_OUTPUT", message: "模型没有返回 Tool Call 或最终回复" }
+  });
+  request.mockResolvedValueOnce({
+    content: "",
+    toolCalls: [],
+    finishReason: "stop",
+    error: { code: "MODEL_EMPTY_OUTPUT", message: "模型没有返回 Tool Call 或最终回复" }
+  });
+  request.mockResolvedValueOnce(final());
+  request.mockResolvedValueOnce(final());
+
+  const loop = createTestAgentLoop({ tools: [], definition });
+  await expect(loop.run("first failing task", {}, [], baseControl)).rejects.toThrow("模型没有返回 Tool Call 或最终回复");
+
+  const second = await loop.run("second independent task", {}, [], {
+    ...baseControl,
+    previousTurnFallbackMessage: "任务未完成：处理过程中遇到了问题。"
+  });
+  expect(second.result.message).toBe("done");
+
+  const secondRequest = messages(3);
+  expect(secondRequest.some((m) => m.role === "assistant" && m.content.startsWith("[任务已终止]\n"))).toBe(true);
+  const terminatedIndex = secondRequest.findIndex(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="task_terminated"')
+  );
+  const newTaskIndex = secondRequest.findIndex(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes("second independent task")
+  );
+  expect(terminatedIndex).toBeGreaterThan(-1);
+  expect(newTaskIndex).toBeGreaterThan(terminatedIndex);
+
+  // After a normal completed turn, no new task_terminated marker is added.
+  const third = await loop.run("third task", {}, [], baseControl);
+  expect(third.result.message).toBe("done");
+  const thirdTerminatedCount = messages(4).filter(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="task_terminated"')
+  ).length;
+  expect(thirdTerminatedCount).toBe(1);
+});
+
+it("injects low tool-call budget loop_guidance at most once per task", async () => {
+  const { defineTool } = await import("../src/ai-chat/agent-types");
+  const z = await import("zod");
+  const ping = defineTool({
+    name: "demo.ping",
+    effect: "read",
+    input: z.strictObject({}),
+    output: z.object({ ok: z.boolean() }),
+    execute: () => ({ ok: true })
+  });
+  const execCall = (id: string, code: string): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: [{ id, type: "function", function: { name: "execute", arguments: JSON.stringify({ code }) } }]
+  });
+  const defWithPing = {
+    ...definition,
+    toolNames: ["demo.ping"],
+    scriptApi: {
+      catalog: "API",
+      entries: [],
+      modules: [
+        {
+          id: "tools/demo.ping.d.ts",
+          source: "declare global { namespace AgentTools { interface DemoApi { ping(input: {}): Promise<{ ok: boolean }>; } interface SeedWorldAgentScriptTools { readonly demo: DemoApi; } } const tools: AgentTools.SeedWorldAgentScriptTools; } export {};",
+          imports: [],
+          toolNames: ["demo.ping"]
+        }
+      ]
+    }
+  };
+  // maxToolCallsPerTask = 5 => threshold = max(1, floor(5 * 0.2)) = 1 remaining.
+  // Round 1 uses 4 calls (remaining = 1 -> emits guidance once).
+  // Round 2 uses 1 call (remaining = 0 -> must NOT emit a second guidance).
+  request.mockResolvedValueOnce(
+    execCall("e1", "for (let i = 0; i < 4; i++) await tools.demo.ping({});")
+  );
+  request.mockResolvedValueOnce(
+    execCall("e2", "await tools.demo.ping({});")
+  );
+  request.mockResolvedValueOnce(final());
+
+  const loop = createTestAgentLoop({ tools: [ping], definition: defWithPing, maxToolCallsPerTask: 5 });
+  await loop.run("check budget guidance", {});
+
+  const round2Messages = request.mock.calls[1][0].messages as { role: string; content: string }[];
+  const round3Messages = request.mock.calls[2][0].messages as { role: string; content: string }[];
+  const guidanceInRound2 = round2Messages.filter(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes("接口调用额度剩余 1 次")
+  );
+  const guidanceInRound3 = round3Messages.filter(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes("接口调用额度")
+  );
+  expect(guidanceInRound2).toHaveLength(1);
+  expect(guidanceInRound3).toHaveLength(1);
 });

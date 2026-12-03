@@ -29,7 +29,6 @@ import {
   parseAgentFinalMessage,
   parseAgentToolCall
 } from "./agent-protocol";
-import { validateAgentScriptReferences } from "./agent-script-preflight";
 import { WorkerAgentScriptRuntime } from "./agent-worker-runtime";
 import { WorkerAgentScriptChecker, type AgentScriptChecker } from "./agent-worker-checker";
 import { executeAgentEdit } from "./agent-edit-execution";
@@ -139,7 +138,7 @@ export class AgentLoop {
   readonly #listeners = new Set<AgentEventListener>();
   readonly #outputFiles = new AgentArtifacts();
   readonly #fileObservations = new Map<string, string>();
-  readonly #modelInputLimits = new Map<string, number>();
+  #modelInputLimit?: number;
   #activeTaskId: string | null = null;
   #controller: AbortController | null = null;
 
@@ -148,7 +147,7 @@ export class AgentLoop {
     this.#scriptChecker.dispose?.();
     this.#outputFiles.clear();
     this.#fileObservations.clear();
-    this.#modelInputLimits.clear();
+    this.#modelInputLimit = undefined;
   }
 
   constructor(options: AgentLoopOptions) {
@@ -237,8 +236,6 @@ export class AgentLoop {
     const userInput = input.trim();
     const inputSource = options.inputSource ?? "text";
     if (!userInput) throw new Error("Agent task input cannot be empty");
-    const model = options.model?.trim();
-    if (options.model !== undefined && !model) throw new Error("ASAP model cannot be empty");
     if (this.running) throw new AgentBusyError();
 
     const contextCompaction = createContextCompactionRequest(options.contextCompaction);
@@ -356,6 +353,7 @@ export class AgentLoop {
     let consecutiveInvalidBatches = 0;
     let taskToolCalls = 0;
     let taskBudgetExceeded = false;
+    let lowToolCallBudgetWarned = false;
     let previousSuccessfulScriptSignature: string | undefined;
     let consecutiveNoProgressScripts = 0;
     let hasCommittedMutation = false;
@@ -384,7 +382,18 @@ export class AgentLoop {
       });
     } else {
       if (sessionOwnedTranscript) {
-        transcript.completeTurn(control?.previousTurnFallbackMessage);
+        const hadPriorTurn = transcript.activeLength > 0;
+        const previousTurnFallback = control?.previousTurnFallbackMessage;
+        transcript.completeTurn(previousTurnFallback ? `[任务已终止]\n${previousTurnFallback}` : undefined);
+        if (hadPriorTurn && previousTurnFallback) {
+          appendTranscript({
+            role: "user",
+            content: formatSystemInjection(
+              "task_terminated",
+              "上一轮任务已终止，不再自动续做。以下用户输入开启了新的独立任务；除非用户在本次输入中明确要求继续或引用上一轮，否则不要续做上一轮未完成的步骤。"
+            )
+          });
+        }
       } else if (conversationHistory.length > 0) {
         appendTranscript({
           role: "user",
@@ -478,7 +487,6 @@ export class AgentLoop {
             compactionState,
             systemPrompt,
             tools: modelTools,
-            model,
             debugMode: Boolean(options.debugMode),
             signal: controller.signal
           });
@@ -804,17 +812,17 @@ export class AgentLoop {
           const availableRegistry = new ToolRegistry(availableTools);
           const script = decisionResult.decision;
           executeSource = script.code;
-          const preflightFailure = await validateScriptApiReferences(
+          const preflightFailure = await this.#scriptChecker.preflight?.(
             script.code,
-            availableTools,
-            this.#scriptChecker,
+            availableTools.map(({ name }) => name),
             controller.signal
           );
           throwIfAborted(controller.signal);
           let scriptResult: AgentScriptResult;
           if (preflightFailure) {
             scriptResult = {
-              ...preflightFailure,
+              ok: false,
+              error: preflightFailure,
               receipt: { executionId: `${taskId}:${stepNumber}`, status: "rejected" }
             };
           } else {
@@ -1079,6 +1087,27 @@ export class AgentLoop {
             }
           }
         }
+        const remainingToolCalls = this.#maxToolCallsPerTask - taskToolCalls;
+        const lowToolCallBudgetThreshold = Math.min(32, Math.max(1, Math.floor(this.#maxToolCallsPerTask * 0.2)));
+        if (
+          !lowToolCallBudgetWarned &&
+          !taskBudgetExceeded &&
+          taskToolCalls > 0 &&
+          remainingToolCalls >= 0 &&
+          remainingToolCalls <= lowToolCallBudgetThreshold &&
+          calls.every((call) => call.decision.type !== "final")
+        ) {
+          lowToolCallBudgetWarned = true;
+          appendTranscript({
+            role: "user",
+            content: formatSystemInjection(
+              "loop_guidance",
+              remainingToolCalls > 0
+                ? `本次任务的接口调用额度剩余 ${remainingToolCalls} 次。请优先完成尚未提交的主操作，或直接汇总当前结果并结束。`
+                : "本次任务的接口调用额度已用尽（剩余 0 次）。不要继续调用接口，请直接汇总当前结果并结束。"
+            )
+          });
+        }
         // All calls in this batch came from one model response. The model has not
         // seen their results yet, so they represent at most one repair attempt.
         if (batchScriptFailure !== undefined) consecutiveScriptFailures += 1;
@@ -1184,7 +1213,6 @@ export class AgentLoop {
     compactionState: { skipUntilActiveLength: number; compactionsInTask: number };
     systemPrompt: string;
     tools: AgentModelToolDefinition[];
-    model?: string;
     debugMode: boolean;
     signal: AbortSignal;
   }): Promise<ModelTurnResult> {
@@ -1192,6 +1220,7 @@ export class AgentLoop {
     const roundStarted = performance.now();
     const deadline = roundStarted + MODEL_ROUND_TIMEOUT_MS;
     let correction: AgentMessage | undefined;
+    let retriedEmptyOutput = false;
     for (let attemptNumber = 1; attemptNumber <= this.#maxModelAttempts; attemptNumber += 1) {
       if (input.signal.aborted) throw new AgentModelRequestFailure(new AgentCancelledError(), attempts);
       const messages = buildAgentMessages({
@@ -1256,8 +1285,7 @@ export class AgentLoop {
         throwIfAborted(input.signal);
         requestStarted = true;
         const shouldSendCompaction = input.transcript.activeLength >= input.compactionState.skipUntilActiveLength;
-        const modelKey = input.model ?? "<default>";
-        const observedInputLimit = this.#modelInputLimits.get(modelKey);
+        const observedInputLimit = this.#modelInputLimit;
         const maxServerTrigger = observedInputLimit !== undefined ? Math.floor(observedInputLimit * 0.8) : undefined;
         const maxServerTarget = observedInputLimit !== undefined ? Math.floor(observedInputLimit * 0.5) : undefined;
         let effectiveTriggerTokens = input.contextCompaction.triggerTokens;
@@ -1300,7 +1328,6 @@ export class AgentLoop {
                 }
               }
             : {}),
-          model: input.model,
           tools: input.tools,
           toolChoice: "auto",
           debugMode: input.debugMode,
@@ -1311,7 +1338,7 @@ export class AgentLoop {
           Number.isSafeInteger(result.telemetry.inputLimitTokens) &&
           result.telemetry.inputLimitTokens > 0
         ) {
-          this.#modelInputLimits.set(modelKey, result.telemetry.inputLimitTokens);
+          this.#modelInputLimit = result.telemetry.inputLimitTokens;
         }
       } catch (error) {
         const requestError = normalizeError(error) as Error & Partial<AsapModelError>;
@@ -1337,6 +1364,7 @@ export class AgentLoop {
       const attempt: AgentModelAttempt = {
         attempt: attemptNumber,
         rawContent: result.content,
+        ...(result.reasoningContent !== undefined ? { reasoningLength: result.reasoningContent.length } : {}),
         error: null,
         finishReason: result.finishReason,
         toolCalls: structuredClone(result.toolCalls),
@@ -1376,7 +1404,11 @@ export class AgentLoop {
           input.compactionState.skipUntilActiveLength = input.transcript.activeLength + 6;
         }
       }
+      const emptyOutput = result.finishReason === "stop" && !result.toolCalls.length && !result.content.trim();
       try {
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
         if (result.finishReason === "length") {
           throw new Error("模型输出因长度上限被截断");
         }
@@ -1441,9 +1473,21 @@ export class AgentLoop {
               ? "content_filter"
               : "protocol";
         attempt.error = getErrorMessage(error, "模型响应不符合 Agent 协议");
+        if (result.error) {
+          attempt.errorCode = result.error.code;
+          attempt.errorDetails = result.error.details;
+        }
         attempts.push(attempt);
-        if (result.finishReason === "content_filter" || attemptNumber === this.#maxModelAttempts) {
+        if (
+          result.finishReason === "content_filter" ||
+          attemptNumber === this.#maxModelAttempts ||
+          (emptyOutput && retriedEmptyOutput)
+        ) {
           throw new AgentDecisionError(attempts);
+        }
+        if (emptyOutput) {
+          retriedEmptyOutput = true;
+          input.transcript.stripReasoningContent();
         }
         onRecovery({
           sequence: ++protocolSequence,
@@ -1849,21 +1893,6 @@ function modelToolResultFromScript(result: AgentScriptResult): ModelToolResult {
     ...(result.error.details !== undefined ? { details: structuredClone(result.error.details) } : {}),
     ...(result.error.execution ? { execution: structuredClone(result.error.execution) } : {})
   };
-}
-
-async function validateScriptApiReferences(
-  source: string,
-  tools: readonly AgentTool[],
-  checker: AgentScriptChecker,
-  signal: AbortSignal
-): Promise<AgentScriptResult | null> {
-  const names = tools.map(({ name }) => name);
-  // The browser checker shares its existing Worker with type checking. Custom
-  // checkers retain the same preflight contract without requiring a Worker.
-  const error = checker.preflight
-    ? await checker.preflight(source, names, signal)
-    : validateAgentScriptReferences(source, names);
-  return error ? { ok: false, error } : null;
 }
 
 function cloneStep(step: AgentStepRecord): AgentStepRecord {

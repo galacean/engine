@@ -26,7 +26,7 @@ add(
 );
 add(
   "vegetation.inspect",
-  'const q=await tools.vegetation.query({kinds:["tree"],limit:1});const a=q.items[0];if(a.type!=="tree")throw Error("No tree");return await tools.vegetation.inspect({ref:a.ref});'
+  'const q=await tools.vegetation.query({kinds:["tree"],limit:1});const a=q.items[0];if(a.type!=="tree")throw Error("No tree");return await tools.vegetation.inspect({refs:[a.ref]});'
 );
 add(
   "terrain.query",
@@ -34,23 +34,23 @@ add(
 );
 add(
   "terrain.inspect",
-  'const q=await tools.terrain.query({limit:1});const a=q.items[0];return await tools.terrain.inspect({ref:a.ref});'
+  'const q=await tools.terrain.query({limit:1});const a=q.items[0];return await tools.terrain.inspect({refs:[a.ref]});'
 );
 add(
   "runtime.entity.inspect",
-  'const roots=await tools.runtime.entity.children({limit:10});const root=roots.items.find(x=>x.entity);if(!root?.entity)throw Error("No root");const r=await tools.runtime.entity.inspect({entityId:root.entity.entityId});if(r.status!=="found")throw Error("Missing root");return r;'
+  'const roots=await tools.runtime.entity.children({limit:10});const root=roots.items.find(x=>x.entity);if(!root?.entity)throw Error("No root");const r=await tools.runtime.entity.inspect({entityIds:[root.entity.entityId]});if(r.items[0]?.status!=="found")throw Error("Missing root");return r;'
 );
 add("runtime.entity.children", "const r=await tools.runtime.entity.children({limit:5});return r;");
 add(
   "runtime.component.query",
-  'const roots=await tools.runtime.entity.children({limit:100});const root=roots.items.find(x=>x.entity?.components.length);if(!root?.entity)throw Error("No root component");const r=await tools.runtime.component.query({entityId:root.entity.entityId});if(!r.items.length)throw Error("Missing components");return r;'
+  'const roots=await tools.runtime.entity.children({limit:100});const root=roots.items.find(x=>x.entity?.components.length);if(!root?.entity)throw Error("No root component");const r=await tools.runtime.component.query({entityIds:[root.entity.entityId]});if(!r.items[0]?.components.length)throw Error("Missing components");return r;'
 );
 add(
   "runtime.component.read",
-  'const roots=await tools.runtime.entity.children({limit:100});const root=roots.items.find(x=>x.entity?.components.length);if(!root?.entity)throw Error("No root component");const q=await tools.runtime.component.query({entityId:root.entity.entityId});const c=q.items[0];const r=await tools.runtime.component.read({componentId:c.componentId,fields:c.properties.slice(0,2)});if(r.status!=="found")throw Error("Missing component");return r;'
+  'const roots=await tools.runtime.entity.children({limit:100});const root=roots.items.find(x=>x.entity?.components.length);if(!root?.entity)throw Error("No root component");const q=await tools.runtime.component.query({entityIds:[root.entity.entityId]});const c=q.items[0]?.components[0];if(!c)throw Error("Missing component");const r=await tools.runtime.component.read({items:[{componentId:c.componentId,fields:c.properties.slice(0,2)}]});if(r.items[0]?.status!=="found")throw Error("Missing component");return r;'
 );
 add("spatial.viewer", "const r=await tools.spatial.viewer();return r;");
-add("spatial.resolve", 'const r=await tools.spatial.resolve({anchor:{kind:"viewer"},relation:{kind:"at"}});return r;');
+add("spatial.resolve", 'const r=await tools.spatial.resolve({targets:[{anchor:{kind:"viewer"},relation:{kind:"at"}}]});return r;');
 add(
   "spatial.check",
   'const r=await tools.spatial.check({positions:[{x:500,z:500}]});if(r.items.length!==1||!r.items[0].surface)throw Error("No surface");return r;'
@@ -65,7 +65,7 @@ add(
 );
 add(
   "animals.describe",
-  'const q=await tools.animals.query({visible:true});const animal=q.items.find(x=>x.loaded);if(!animal)throw Error("No loaded visible animal");const r=await tools.animals.describe({id:animal.id});if(!r.available||!r.skills.length)throw Error("Animal unavailable");return r;'
+  'const q=await tools.animals.query({visible:true});const animal=q.items.find(x=>x.loaded);if(!animal)throw Error("No loaded visible animal");const r=await tools.animals.describe({ids:[animal.id]});if(!r.items[0]?.available||!r.items[0].skills.length)throw Error("Animal unavailable");return r;'
 );
 add(
   "animals.catalog",
@@ -91,13 +91,13 @@ add(
   "asset.list",
   'const r=await editor.asset.list({});if(!r.items.length)throw Error("No project assets");return r.items.map(x=>({path:x.path,type:x.type}));'
 );
-add("asset.info", prefix + "return await editor.asset.info({path:scene});");
+add("asset.info", prefix + "return await editor.asset.info({paths:[scene]});");
 add(
   "asset.read",
   prefix +
-    "const r=await editor.asset.read({path:scene});return {path:r.path,kind:r.kind,bytes:JSON.stringify(r).length};"
+    "const {items:[r]}=await editor.asset.read({paths:[scene]});return {path:r.path,kind:r.kind,bytes:JSON.stringify(r).length};"
 );
-add("asset.references", prefix + "return await editor.asset.references({path:scene});");
+add("asset.references", prefix + "return await editor.asset.references({paths:[scene]});");
 add(
   "entity.list",
   prefix + 'const r=await editor.entity.list({scene,limit:5});if(!r.items.length)throw Error("No entities");return r;'
@@ -105,7 +105,7 @@ add(
 add(
   "entity.read",
   prefix +
-    "const q=await editor.entity.list({scene,limit:1});return await editor.entity.read({scene,id:q.items[0].id});"
+    "const q=await editor.entity.list({scene,limit:1});return await editor.entity.read({scene,ids:[q.items[0].id]});"
 );
 add(
   "component.query",
@@ -115,14 +115,14 @@ add(
 add(
   "component.read",
   prefix +
-    'const q=await editor.component.query({scene,type:"PlanningProjectAuthoring"});const r=await editor.component.read({scene,id:q.items[0].id});return {id:r.id,type:r.type,bytes:JSON.stringify(r).length};'
+    'const q=await editor.component.query({scene,type:"PlanningProjectAuthoring"});const {items:[r]}=await editor.component.read({scene,ids:[q.items[0].id]});return {id:r.id,type:r.type,bytes:JSON.stringify(r).length};'
 );
 add("history.query", "return await editor.history.query({limit:5});");
 for (const name of ["capabilities", "diagnostics"])
   add("water." + name, `return await tools.water.${name}({});`);
 add("water.verify", prefix + 'const {items:waters}=await editor.component.query({scene,type:"WaterBodyComponent"});if(!waters.length)throw Error("No Water fixture");return await tools.water.verify({target:{scene,id:waters[0].id}});');
-add("water.sample", 'return await tools.water.sample({x:0,z:0});');
-add("water.sampleDrops", 'return await tools.water.sampleDrops({x:0,y:0,z:0});');
+add("water.sample", 'return await tools.water.sample({positions:[{x:0,z:0}]});');
+add("water.sampleDrops", 'return await tools.water.sampleDrops({positions:[{x:0,y:0,z:0}]});');
 add(
   "editorComponents.FarmingSystem.query",
   farm + "return systems.map(({scene,entityId,id,type})=>({scene,entityId,id,type}));"

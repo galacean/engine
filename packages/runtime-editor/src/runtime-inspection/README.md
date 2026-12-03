@@ -6,10 +6,10 @@
 
 原生 Tool `pick({ file_path, points })` 返回截图时的 `entityId/componentId/componentType`，点命中同时返回拍摄时的 `estimatedPosition`（估算世界坐标）；它不是当前表面或已验证的放置点，未命中不返回位置，区域查询不合成代表点。批量绘制额外返回 `instanceIndex` 和可选 `instanceKey`。随后可调用：
 
-- `runtime.entity.inspect({ entityId })`：名称、父节点、组件 ID、局部变换。entityId 原样来自拾取或实体查询，无需改名或转换。
+- `runtime.entity.inspect({ entityIds })`：批量读取 1 到 32 个节点的名称、父节点、组件 ID、局部变换（返回 `{ observedAt, items }`）。entityId 原样来自拾取或实体查询，无需改名或转换。
 - `runtime.entity.children({ entityId?, offset?, limit? })`：分页遍历，省略 entityId 返回根节点。
-- `runtime.component.query({ entityId, type? })`：节点实际挂载的组件类型、属性名。
-- `runtime.component.read({ componentId, fields })`：显式读取当前公开字段，以可序列化值及 Entity/Component 引用返回；不调用方法、不写入状态。
+- `runtime.component.query({ entityIds, type? })`：批量读取 1 到 32 个节点实际挂载的组件类型、属性名（返回 `{ observedAt, items }`，每项在 `components`）。
+- `runtime.component.read({ items: [{ componentId, fields }] })`：批量显式读取 1 到 32 个组件的当前公开字段（返回 `{ items }`），以可序列化值及 Entity/Component 引用返回；不调用方法、不写入状态。
 
 实体记录返回 entityId，组件记录返回 componentId 及所属 entityId。两个 inspect/read 接口的旧 id 参数及记录中的旧 id 字段仅为兼容保留；新旧参数只能选一种，同时传入会报错。作者身份仍使用字符串，不能把运行时数字 ID 当作作者身份，也不能把实体 ID 用作组件 ID。
 

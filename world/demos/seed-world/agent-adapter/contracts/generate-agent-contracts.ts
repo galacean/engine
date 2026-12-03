@@ -89,9 +89,9 @@ registerPublic("Target", spatialTargetSchema);
 registerPublic("Selector", worldSelectorSchema);
 register("EmptyInput", emptyToolInputSchema);
 
-function inspectKindTypeName(output: z.ZodType): string | undefined {
-  if (output === vegetationInspectAssetSchema) return "VegetationAssetKind";
-  if (output === terrainInspectAssetSchema) return "TerrainAssetKind";
+function inspectKindTypeName(contractName: string, output: z.ZodType): string | undefined {
+  if (contractName === "vegetation.inspect" || output === vegetationInspectAssetSchema) return "VegetationAssetKind";
+  if (contractName === "terrain.inspect" || output === terrainInspectAssetSchema) return "TerrainAssetKind";
   if (output === inspectedWorldAssetSchema) return "AssetKind";
   return undefined;
 }
@@ -100,7 +100,7 @@ const contractTypes = new Map<string, { input: string; outputs: readonly string[
 for (const contract of SEED_WORLD_API_CONTRACTS) {
   const base = pascalCase(contract.name);
   const input = nameBySchema.get(contract.input) ?? register(`${base}Input`, contract.input);
-  const outputs = inspectKindTypeName(contract.output)
+  const outputs = inspectKindTypeName(contract.name, contract.output)
     ? []
     : [nameBySchema.get(contract.output) ?? register(`${base}Result`, contract.output)];
   contractTypes.set(contract.name, { input, outputs });
@@ -161,7 +161,7 @@ const typeModules: GeneratedModule[] = [
 
 const apiModules: GeneratedModule[] = SEED_WORLD_API_CONTRACTS.map((contract) => {
   const types = contractTypes.get(contract.name)!;
-  const inspectKind = inspectKindTypeName(contract.output);
+  const inspectKind = inspectKindTypeName(contract.name, contract.output);
   const dependencies = inspectKind
     ? ["AgentTools", inspectKind, "Ref"]
     : [...new Set([
@@ -486,7 +486,7 @@ function renderApiFunctionModule(
   contract: (typeof SEED_WORLD_API_CONTRACTS)[number],
   dependencies: readonly string[]
 ): string {
-  const inspectKind = inspectKindTypeName(contract.output);
+  const inspectKind = inspectKindTypeName(contract.name, contract.output);
   if (inspectKind) {
     return renderInspectApiFunctionModule(contract, inspectKind, dependencies);
   }
@@ -547,8 +547,8 @@ function renderInspectApiFunctionModule(
     `       * @returns ${contract.outputDescription}`,
     "       */",
     `      ${functionName}<T extends ${kindTypeName} & keyof AssetDetailsByType>(`,
-    "        input: { ref: Ref & { kind: T } }",
-    "      ): Promise<AssetDetailsByType[T]>;",
+    "        input: { refs: Array<Ref & { kind: T }> }",
+    "      ): Promise<{ items: Array<AssetDetailsByType[T]> }>;",
     "    }",
     "  }",
     "}",
@@ -725,14 +725,16 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "declare const queriedAsset: QueriedAsset;",
     "async function verifyQueryToInspectEvidenceChain(): Promise<void> {",
     '  if (queriedAsset.type === "tree") {',
-    "    const detail: TreeAsset = await tools.vegetation.inspect({ ref: queriedAsset.ref });",
-    "    void detail.properties.species;",
+    "    const { items: [detail] } = await tools.vegetation.inspect({ refs: [queriedAsset.ref] });",
+    "    const typed: TreeAsset | undefined = detail;",
+    "    void typed?.properties.species;",
     "  }",
     '  if (queriedAsset.type === "hill") {',
-    "    const hill: HillAsset = await tools.terrain.inspect({ ref: queriedAsset.ref });",
-    "    void hill.properties.peakReliefMetres;",
+    "    const { items: [hill] } = await tools.terrain.inspect({ refs: [queriedAsset.ref] });",
+    "    const typed: HillAsset | undefined = hill;",
+    "    void typed?.properties.peakReliefMetres;",
     "    // @ts-expect-error Terrain refs cannot be inspected by vegetation.inspect.",
-    "    await tools.vegetation.inspect({ ref: queriedAsset.ref });",
+    "    await tools.vegetation.inspect({ refs: [queriedAsset.ref] });",
     "  }",
     "}",
     "void verifyQueryToInspectEvidenceChain;",
@@ -744,7 +746,7 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     '  const result = await tools.vegetation.query({ kinds: ["tree"], sources: ["authored"] });',
     "  const item = result.items[0];",
     "  if (item) {",
-    "    await tools.vegetation.inspect({ ref: item.ref });",
+    "    await tools.vegetation.inspect({ refs: [item.ref] });",
     "    await tools.vegetation.delete({ refs: [item.ref] });",
     "  }",
     '  if (!item || item.type !== "tree") return;',
@@ -758,7 +760,7 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "async function verifyCreateAndDomainQueryChaining(): Promise<void> {",
     '  const created = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
     '  if (created.status === "applied") {',
-    "    await tools.vegetation.inspect({ ref: created.assetRef });",
+    "    await tools.vegetation.inspect({ refs: [created.assetRef] });",
     "    await tools.vegetation.delete({ refs: [created.assetRef] });",
     '    if (created.assetRef.kind === "tree") {',
     "      await tools.vegetation.update({ ref: created.assetRef, patch: { seed: 42 } });",
@@ -766,7 +768,7 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "  }",
     '  const createdHill = await tools.terrain.create({ kind: "hill", target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
     '  if (createdHill.status === "applied") {',
-    "    await tools.terrain.inspect({ ref: createdHill.assetRef });",
+    "    await tools.terrain.inspect({ refs: [createdHill.assetRef] });",
     "    await tools.terrain.delete({ refs: [createdHill.assetRef] });",
     '    if (createdHill.assetRef.kind === "hill") {',
     "      await tools.terrain.update({ ref: createdHill.assetRef, patch: { peakReliefMetres: 80 } });",
@@ -775,10 +777,10 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "  const terrainQuery = await tools.terrain.query();",
     "  const terrainItem = terrainQuery.items[0];",
     "  if (terrainItem) {",
-    "    await tools.terrain.inspect({ ref: terrainItem.ref });",
+    "    await tools.terrain.inspect({ refs: [terrainItem.ref] });",
     "    await tools.terrain.delete({ refs: [terrainItem.ref] });",
     "    // @ts-expect-error Terrain query refs cannot be inspected by vegetation.inspect.",
-    "    await tools.vegetation.inspect({ ref: terrainItem.ref });",
+    "    await tools.vegetation.inspect({ refs: [terrainItem.ref] });",
     "  }",
     "}",
     "void verifyCreateAndDomainQueryChaining;",
@@ -800,18 +802,18 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "}",
     "void verifyPerSystemConfigApis;",
     "async function verifyRuntimeIdentityChain(hit: {ref:{entityId:number;componentId:number}}) {",
-    ' const result = await tools.runtime.entity.inspect({entityId:hit.ref.entityId});',
-    ' if (!result.entity) return;',
-    ' const components = await tools.runtime.component.query({entityId:result.entity.entityId});',
-    ' if (components.items[0]) await tools.runtime.component.read({componentId:components.items[0].componentId,fields:[]});',
-    ' // @ts-expect-error Deprecated id selector is removed; entityId is required.',
+    ' const { items: [result] } = await tools.runtime.entity.inspect({entityIds:[hit.ref.entityId]});',
+    ' if (!result?.entity) return;',
+    ' const { items: [compBatch] } = await tools.runtime.component.query({entityIds:[result.entity.entityId]});',
+    ' if (compBatch?.components[0]) await tools.runtime.component.read({items:[{componentId:compBatch.components[0].componentId,fields:[]}]});',
+    ' // @ts-expect-error Deprecated id selector is removed; entityIds is required.',
     ' await tools.runtime.entity.inspect({id:hit.ref.entityId});',
-    ' // @ts-expect-error Deprecated id selector is removed; componentId is required.',
+    ' // @ts-expect-error Deprecated id selector is removed; items is required.',
     ' await tools.runtime.component.read({id:hit.ref.componentId,fields:[]});',
     ' // @ts-expect-error A component selector cannot target entity inspection.',
     ' await tools.runtime.entity.inspect({componentId:hit.ref.componentId});',
     ' // @ts-expect-error Author identity strings cannot target Engine objects.',
-    ' await tools.runtime.entity.inspect({entityId:"authored-entity"});',
+    ' await tools.runtime.entity.inspect({entityIds:["authored-entity"]});',
     ' // @ts-expect-error Entity selector is not a component selector.',
     ' await tools.runtime.component.read({entityId:hit.ref.entityId,fields:[]});',
     "}",

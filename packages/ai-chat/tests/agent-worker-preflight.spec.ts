@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkerAgentScriptChecker, type AgentCheckRequest } from "../src/ai-chat/agent-worker-checker";
-import { validateAgentScriptReferences } from "../src/ai-chat/agent-script-preflight";
 import { createTestAgentLoop } from "./AIChatTestRuntime";
 vi.mock("../src/ai-chat/asap-chat", () => ({ requestAsapChat: vi.fn() }));
 import { requestAsapChat } from "../src/ai-chat/asap-chat";
@@ -18,19 +17,17 @@ function worker() {
     terminate: vi.fn()
   };
 }
-it("reuses one Worker across preflight and type checks and rejects stale responses", async () => {
+it("reuses one Worker across type checks and rejects stale responses", async () => {
   const w = worker(),
     create = vi.fn(() => w as unknown as Worker),
     checker = new WorkerAgentScriptChecker(create);
   const signal = new AbortController().signal;
-  const preflight = checker.preflight("await tools.time.update({});", ["time.update"], signal);
+  const firstCheck = checker.check("return 1;", [], signal);
   const first = w.postMessage.mock.calls[0][0];
-  expect(first.toolNames).toEqual(["time.update"]);
   w.onmessage({ data: { id: first.id } });
-  expect(await preflight).toBeUndefined();
+  expect(await firstCheck).toBeUndefined();
   const check = checker.check(first.source, [{ id: "tools.d.ts", source: "declare const tools: {};" }], signal);
   const second = w.postMessage.mock.calls[1][0];
-  expect(second.toolNames).toBeUndefined();
   let settled = false;
   void check.then(() => {
     settled = true;
@@ -46,7 +43,7 @@ it("reuses one Worker across preflight and type checks and rejects stale respons
   checker.dispose();
 });
 it.each(["abort", "timeout", "dispose"] as const)(
-  "terminates pending preflight on %s and can retry with a fresh Worker",
+  "terminates pending checks on %s and can retry with a fresh Worker",
   async (reason) => {
     vi.useFakeTimers();
     const workers: ReturnType<typeof worker>[] = [];
@@ -56,7 +53,7 @@ it.each(["abort", "timeout", "dispose"] as const)(
       return w as unknown as Worker;
     });
     const controller = new AbortController();
-    const pending = checker.preflight("return 1;", [], controller.signal);
+    const pending = checker.check("return 1;", [], controller.signal);
     if (reason === "abort") controller.abort();
     else if (reason === "dispose") checker.dispose();
     else await vi.advanceTimersByTimeAsync(30_000);
@@ -64,25 +61,14 @@ it.each(["abort", "timeout", "dispose"] as const)(
       code: reason === "timeout" ? "SCRIPT_CHECK_UNAVAILABLE" : "SCRIPT_CANCELLED"
     });
     expect(workers[0].terminate).toHaveBeenCalledOnce();
-    const retry = checker.preflight("return 1;", [], new AbortController().signal);
+    const retry = checker.check("return 1;", [], new AbortController().signal);
     workers[1].onmessage({ data: { id: workers[1].postMessage.mock.calls[0][0].id } });
     expect(await retry).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
     checker.dispose();
   }
 );
-it("preserves reference rules and validates the current tool namespace", () => {
-  const source = '/* tools.missing.comment() */ const text = "tools.missing.string()"; await tools.time.update({});';
-  expect(validateAgentScriptReferences(source, ["time.update"])).toBeUndefined();
-  expect(validateAgentScriptReferences(source, [])).toMatchObject({
-    code: "UNKNOWN_TOOL",
-    tool: "time.update",
-    phase: "parse"
-  });
-  // The following checker retains syntax/error priority; preflight only checks references.
-  expect(validateAgentScriptReferences("const = ;", [])).toBeUndefined();
-});
-it("rejects unknown references before script-start, type checking, or transaction creation", async () => {
+it("honors an injected checker hook before script-start, type checking, or transaction creation", async () => {
   vi.mocked(requestAsapChat)
     .mockReset()
     .mockResolvedValueOnce({
@@ -104,10 +90,7 @@ it("rejects unknown references before script-start, type checking, or transactio
     tools: [],
     definition: { scriptApi: { entries: [], modules: [] }, toolNames: [], beginEdit },
     scriptChecker: {
-      preflight: async (source, names) => {
-        await Promise.resolve();
-        return validateAgentScriptReferences(source, names);
-      },
+      preflight: async () => ({ code: "APP_PREFLIGHT", phase: "check", message: "App rejected the script" }),
       check
     }
   });
@@ -115,7 +98,7 @@ it("rejects unknown references before script-start, type checking, or transactio
   const result = await agent.run("test", {});
   expect(result.stageResults[0]).toMatchObject({
     ok: false,
-    error: { code: "UNKNOWN_TOOL" },
+    error: { code: "APP_PREFLIGHT" },
     receipt: { status: "rejected" }
   });
   expect(check).not.toHaveBeenCalled();
@@ -133,4 +116,18 @@ it("does not build an unused project namespace while requesting a model-only ans
     expect((await agent.run("answer only", {})).finalMessage).toBe("done");
     expect(paths).not.toHaveBeenCalled();
   } finally { agent.dispose(); }
+});
+
+it("forwards compiled JavaScript and its map from the checker Worker", async () => {
+  const w = worker();
+  const workerChecker = new WorkerAgentScriptChecker(() => w as unknown as Worker);
+  const pending = workerChecker.checkAndCompile("const x: number = 1; return x;", [], new AbortController().signal);
+  const req = w.postMessage.mock.calls[0][0];
+  const compiled = {
+    executableSource: "const x = 1;\nreturn x;",
+    executableSourceMap: '{"version":3,"sources":["execute.ts"],"names":[],"mappings":"AACA"}'
+  };
+  w.onmessage({ data: { id: req.id, ...compiled } });
+  expect(await pending).toEqual(compiled);
+  workerChecker.dispose();
 });

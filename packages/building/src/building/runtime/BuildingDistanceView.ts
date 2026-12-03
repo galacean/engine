@@ -1,3 +1,4 @@
+import { WorldLayer } from "@galacean/engine-project/rendering/WorldLayer";
 import { buildingPartKey, buildingGroupKey } from "./BuildingObjectIdentity";
 import type { PrefabResource } from "@galacean/engine";
 import { constructionStoneFloorGLSL } from "./ConstructionStoneFloorShader";
@@ -322,6 +323,7 @@ export async function createBuildingDistanceView(
     meshes: [],
     materials: []
   };
+  resources.root.layer = WorldLayer.Building;
   // Stable shadow silhouette shares existing meshes, independent of visual LOD.
   // No forward/depth/picking pass, no extra vertex buffers or detailed tile draws.
   const visualRoot = resources.root.createChild("Visual surfaces");
@@ -1069,7 +1071,10 @@ export async function createBuildingDistanceView(
           }
           if (lastLodDebugEnabled) {
             const lod1Color = new Vector4(0.95, 0.78, 0.08, 0.82);
-            for (const batch of batches) batch.renderer.shaderData.setVector4(PROP_MASONRY_LOD_DEBUG_COLOR, lod1Color);
+            for (const batch of batches) {
+              batch.renderer.shaderData.enableMacro?.("RENDERER_MASONRY_LOD_DEBUG");
+              batch.renderer.shaderData.setVector4(PROP_MASONRY_LOD_DEBUG_COLOR, lod1Color);
+            }
           }
         }
         for (const binding of lodMaterialBindings) {
@@ -1457,7 +1462,11 @@ export async function createBuildingDistanceView(
       setLodDebugEnabled(enabled: boolean) {
         lastLodDebugEnabled = enabled;
         const lod1Color = enabled ? new Vector4(0.95, 0.78, 0.08, 0.82) : new Vector4(0, 0, 0, 0);
-        for (const batch of batches) batch.renderer.shaderData.setVector4(PROP_MASONRY_LOD_DEBUG_COLOR, lod1Color);
+        for (const batch of batches) {
+          if (enabled) batch.renderer.shaderData.enableMacro?.("RENDERER_MASONRY_LOD_DEBUG");
+          else batch.renderer.shaderData.disableMacro?.("RENDERER_MASONRY_LOD_DEBUG");
+          batch.renderer.shaderData.setVector4(PROP_MASONRY_LOD_DEBUG_COLOR, lod1Color);
+        }
         nativeDecorationView?.setLodDebugEnabled(enabled);
         if (enabled) farProxy?.setLodDebugColor(0.95, 0.2, 0.18, 0.82);
         else farProxy?.setLodDebugColor(0, 0, 0, 0);

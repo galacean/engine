@@ -5,6 +5,7 @@ import {
   BoundingFrustum,
   type Camera,
   DepthTextureMode,
+  Downsampling,
   type Engine,
   type Entity,
   DirectLight,
@@ -151,12 +152,9 @@ export interface SeedWorldRendererWarmupOptions extends SeedWorldShaderWarmupOpt
   readonly additionalInstancedRenderers?: readonly Renderer[];
   /** Alternate materials swapped onto specific renderers at runtime (e.g. shadow-only proxy materials). */
   readonly additionalRendererMaterials?: ReadonlyMap<Renderer, readonly Material[]>;
-  /**
-   * Signed `SCENE_POINT_LIGHT_COUNT` deltas to precompile on Forward passes relative to the
-   * scene's baseline point light count (e.g. `[4]` when a lazy 4-slot decoration light pool is
-   * inactive, or `[-4]` when it is already active in-village so lights-OFF variants stay warm),
-   * clamped to `[0, LightManager capacity]`.
-   */
+  /** Prewarm zero building lights, plus one if the target world has lamps. The live pool is excluded from the baseline. */
+  readonly buildingPointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean };
+  /** Additional Forward-pass light counts relative to the scene baseline, clamped to the engine capacity. */
   readonly additionalPointLightCounts?: readonly number[];
   /** Exact production emitters whose wind module can be enabled by weather changes. */
   readonly particleWindRenderers?: readonly ParticleRenderer[];
@@ -186,6 +184,8 @@ export interface SeedWorldRendererWarmupOptions extends SeedWorldShaderWarmupOpt
   readonly includeGenerationReveal?: boolean;
   /** Whether opaque SSR receivers (e.g. wet terrain during rain) are active in this template. Defaults to false when dry. */
   readonly includeOpaqueScreenSpaceReflection?: boolean;
+  /** Whether to include CAMERA_SURFACE_RELIEF during warmup (matches SeedWorldSurfaceReliefRuntime default). */
+  readonly includeSurfaceRelief?: boolean;
   /**
    * Whether to also warm the history-color SSR fallback variants (Pass 1 `BuildHiZMip0` and
    * Pass 4 `HiZTrace` without `SSR_CURRENT_FRAME_COLOR`) when `canReuseCurrentFrameColor` is true,
@@ -273,6 +273,7 @@ const MASONRY_ENTRANCE_MACRO = ShaderMacro.getByName("RENDERER_MASONRY_ENTRANCE"
 const GLOBAL_PROXY_ENTRANCE_MACRO = ShaderMacro.getByName("GLOBAL_PROXY_ENTRANCE");
 const MASONRY_DITHER_MACRO = ShaderMacro.getByName("RENDERER_MASONRY_DITHER");
 const GLOBAL_PROXY_DITHER_MACRO = ShaderMacro.getByName("GLOBAL_PROXY_DITHER");
+const CAMERA_SURFACE_RELIEF_MACRO = ShaderMacro.getByName("CAMERA_SURFACE_RELIEF");
 const MASONRY_RESIDENT_SHADER_PATTERN = /^Masonry\/[0-9a-f]{64}$/;
 const SSR_ALL_FORWARD_MACROS = new Set([
   "CAMERA_ENABLE_SSR",
@@ -818,28 +819,53 @@ function collectSeedWorldRendererVariantsInternal(
     (camera.shaderData as unknown as RuntimeShaderData)._macroCollection,
     cameraMacros
   );
-  // Active cameras can retain transient Forward SSR macros from the previous frame; strip them so warmup
-  // never leaks stale SSR variants onto non-SSR passes or SSR-disabled collections.
+  const surfaceReliefOptions = (
+    camera.shaderData as { getVector4?: (name: string) => { x: number } | undefined } | undefined
+  )?.getVector4?.("camera_SurfaceReliefOptions");
+  const surfaceReliefExpected =
+    options.includeSurfaceRelief ?? (surfaceReliefOptions ? surfaceReliefOptions.x > 0.5 : true);
+  if (surfaceReliefExpected) {
+    cameraMacros.enable(CAMERA_SURFACE_RELIEF_MACRO);
+  } else {
+    cameraMacros.disable(CAMERA_SURFACE_RELIEF_MACRO);
+  }
+  const buildingLights = options.buildingPointLights;
+  const additionalPointLightCounts =
+    options.additionalPointLightCounts ?? (buildingLights?.hasLights ? [1] : undefined);
+  const lightManager = scene._lightManager;
+  const rawCapacity =
+    ((lightManager as unknown as { _pointData?: { color: Float32Array } })?._pointData?.color.length ?? 0) / 3;
+  const pointLightCapacity = Number.isInteger(rawCapacity) && rawCapacity > 0 ? rawCapacity : Infinity;
+  // Strip the previous frame's transient Forward SSR macros and any point count we are about to project.
   const activeCameraMacros: ShaderMacro[] = [];
   (ShaderMacro as unknown as RuntimeShaderMacroConstructor)._getMacrosElements(cameraMacros, activeCameraMacros);
   for (const macro of activeCameraMacros) {
-    if (SSR_ALL_FORWARD_MACROS.has(macro.name)) cameraMacros.disable(macro);
+    if (SSR_ALL_FORWARD_MACROS.has(macro.name) || (buildingLights && macro.name === "SCENE_POINT_LIGHT_COUNT")) {
+      cameraMacros.disable(macro);
+    }
   }
 
   if (options.activatedLightRoots) {
     const lightMacroNames = new Set(["SCENE_POINT_LIGHT_COUNT", "SCENE_SPOT_LIGHT_COUNT", "SCENE_DIRECT_LIGHT_COUNT"]);
-    const currentMacros: ShaderMacro[] = [];
-    (ShaderMacro as unknown as RuntimeShaderMacroConstructor)._getMacrosElements(cameraMacros, currentMacros);
-    for (const macro of currentMacros) if (lightMacroNames.has(macro.name)) cameraMacros.disable(macro);
+    for (const macro of activeCameraMacros) if (lightMacroNames.has(macro.name)) cameraMacros.disable(macro);
+    const retiredRoots = options.retiredLightRoots ?? [];
     for (const macro of collectSeedWorldPublicationLightMacros(
       scene,
       options.activatedLightRoots,
-      options.retiredLightRoots ?? []
+      buildingLights?.poolRoot ? [...retiredRoots, buildingLights.poolRoot] : retiredRoots
     )) {
       cameraMacros.enable(
         macro.v === undefined ? ShaderMacro.getByName(macro.n) : ShaderMacro.getByName(macro.n, macro.v)
       );
     }
+  } else if (buildingLights) {
+    // A previous frame's macro may be stale or already capped. Count the registered non-building lights directly.
+    const registered = lightManager._pointLights;
+    let externalCount = 0;
+    for (let i = 0; i < registered.length && externalCount < pointLightCapacity; i++) {
+      if (!buildingLights.poolRoot || registered.get(i).entity.parent !== buildingLights.poolRoot) externalCount++;
+    }
+    if (externalCount > 0) cameraMacros.enable(ShaderMacro.getByName("SCENE_POINT_LIGHT_COUNT", String(externalCount)));
   }
 
   const renderers: Renderer[] = [];
@@ -1461,14 +1487,10 @@ function collectSeedWorldRendererVariantsInternal(
           (sourceRenderer.castShadows || material.shader.name === "Masonry/GlobalProxyShadowOnly");
         const macroSetKey = `${material.shader.name}/${passCastShadows}/${frustumShadowOnly ? "shadow" : "full"}/${contributionKey}?${shaderMacroCollectionKey(compileMacros)}`;
         const appendPointLightVariants = (targetShader: Shader, sourceMacros: ShaderMacroCollection): void => {
-          if (!options.additionalPointLightCounts?.length || !shaderConsumesPointLights(targetShader.name)) return;
+          if (!additionalPointLightCounts?.length || !shaderConsumesPointLights(targetShader.name)) return;
           // Startup entrance only runs under the scene's initial light state; steady-state gets alternate point-light counts.
           if (sourceMacros.isEnable(MASONRY_ENTRANCE_MACRO) || sourceMacros.isEnable(GLOBAL_PROXY_ENTRANCE_MACRO))
             return;
-          const manager = (scene as unknown as { _lightManager?: { _pointData?: { color: Float32Array } } })
-            ._lightManager;
-          const rawCapacity = (manager?._pointData?.color.length ?? 0) / 3;
-          const pointLightCapacity = Number.isInteger(rawCapacity) && rawCapacity > 0 ? rawCapacity : Infinity;
           const basePointMacros: ShaderMacro[] = [];
           (ShaderMacro as unknown as RuntimeShaderMacroConstructor)._getMacrosElements(sourceMacros, basePointMacros);
           let existingPointLightCount = 0;
@@ -1478,7 +1500,7 @@ function collectSeedWorldRendererVariantsInternal(
               break;
             }
           }
-          for (const delta of options.additionalPointLightCounts) {
+          for (const delta of additionalPointLightCounts) {
             if (!Number.isInteger(delta) || delta === 0) continue;
             const targetPointLightCount = Math.max(0, Math.min(existingPointLightCount + delta, pointLightCapacity));
             if (targetPointLightCount === existingPointLightCount) continue;
@@ -1913,7 +1935,9 @@ function collectSeedWorldRendererVariantsInternal(
           !isXHigh &&
           supportsRendering &&
           (!hwFormatSupport || hwFormatSupport.call(runtimeHardware, colorPyramidFormat));
-        appendSsrPass(6, isXHigh ? [{ n: "SSR_COLOR_PYRAMID_FULL_RES" }] : undefined); // Pass 6: ColorPyramidPrefilter
+        const useFullResColorPyramidPrefilter =
+          isXHigh || (canReuseCurrentFrameColor && camera.opaqueTextureDownsampling === Downsampling.None);
+        appendSsrPass(6, useFullResColorPyramidPrefilter ? [{ n: "SSR_COLOR_PYRAMID_FULL_RES" }] : undefined); // Pass 6: ColorPyramidPrefilter
         if (isXHigh || !supportsColorPyramidHardwareMipmaps) {
           appendSsrPass(7); // Pass 7: ColorPyramidDownsample (XHigh mips 2..N, or software fallback)
         }
@@ -2404,7 +2428,16 @@ function resolveDepthMode(
 
 function shaderConsumesPointLights(shaderName: string): boolean {
   if (shaderName === "PBR" || shaderName === "BlinnPhong") return true;
-  if (shaderName.startsWith("Terrain/") || shaderName.startsWith("Farming/")) return true;
+  if (
+    (shaderName.startsWith("Terrain/") &&
+      shaderName !== "Terrain/Vegetation" &&
+      shaderName !== "Terrain/Grass" &&
+      shaderName !== "Terrain/Surface" &&
+      shaderName !== "Terrain/Billboard") ||
+    shaderName.startsWith("Farming/")
+  ) {
+    return true;
+  }
   if (
     shaderName.startsWith("Masonry/") &&
     shaderName !== "Masonry/GlobalProxyShadowOnly" &&

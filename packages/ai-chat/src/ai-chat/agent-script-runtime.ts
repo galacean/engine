@@ -1,4 +1,5 @@
 import { createAgentEditorFacade } from "./agent-editor-facade";
+import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { analyzeAgentScript } from "./agent-script-syntax";
 import { AgentOutputTooLargeError, AgentValueError, toAgentScriptOutput, toAgentValue } from "./agent-values";
 import type {
@@ -71,6 +72,20 @@ export class JavaScriptAgentScriptRuntime implements AgentScriptRuntime {
       entries.push(entry);
       this.onLog?.(line, entry);
     });
+    if (execution.result.ok === false && call.executableSourceMap) {
+      const { error } = execution.result;
+      const location = error.location;
+      if (location && "line" in location) {
+        const original = originalPositionFor(new TraceMap(call.executableSourceMap), {
+          line: location.line,
+          column: location.column - 1
+        });
+        error.location =
+          original.line !== null
+            ? { ...location, line: original.line, column: original.column + 1 }
+            : EXECUTE_CODE_LOCATION;
+      }
+    }
     execution.result = { ...execution.result, console: entries };
     const trace = {
       callId: call.id,
@@ -106,8 +121,9 @@ async function executeScript(
   logs: string[],
   onLog?: (line: string, entry: AgentConsoleEntry) => void
 ): Promise<{ result: AgentScriptResult; errorStack?: string }> {
+  const runnableSource = call.executableSource ?? call.source;
   const sourceUrl = agentScriptSourceUrl(call.id);
-  const sourceLineCount = call.source.split(/\r?\n/).length;
+  const sourceLineCount = runnableSource.split(/\r\n|[\n\r\u2028\u2029]/).length;
   if (call.signal.aborted) {
     return { result: scriptFailure("SCRIPT_CANCELLED", "cancelled", "Agent Script cancelled") };
   }
@@ -117,7 +133,7 @@ async function executeScript(
       result: scriptFailure("SCRIPT_UNSUPPORTED", "parse", `Agent Script exceeds ${MAX_SCRIPT_BYTES} bytes`)
     };
   }
-  const syntax = analyzeAgentScript(call.source);
+  const syntax = analyzeAgentScript(runnableSource);
   if (syntax.error) return { result: { ok: false, error: syntax.error }, errorStack: syntax.errorStack };
 
   let fn: (...args: unknown[]) => Promise<unknown>;
@@ -127,7 +143,7 @@ async function executeScript(
       "console",
       "editor",
       ...HOST_BINDINGS,
-      `"use strict";\n${call.source}\n//# sourceURL=${sourceUrl}`
+      `"use strict";\n${runnableSource}\n//# sourceURL=${sourceUrl}`
     );
   } catch (error) {
     return {
