@@ -83,8 +83,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   private _renderMode = CanvasRenderMode.WorldSpace;
   private _camera: Camera;
   private _cameraObserver: Camera | null;
-  @ignoreClone
-  private _cameraPosePending = false;
   private _resolutionAdaptationMode = ResolutionAdaptationMode.HeightAdaptation;
   private _sortOrder: number = 0;
   private _distance: number = 10;
@@ -247,7 +245,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     this._onCanvasSizeListener = this._onCanvasSizeListener.bind(this);
     this._onCameraModifyListener = this._onCameraModifyListener.bind(this);
     this._onCameraTransformListener = this._onCameraTransformListener.bind(this);
-    this._flushCameraPose = this._flushCameraPose.bind(this);
     this._onReferenceResolutionChanged = this._onReferenceResolutionChanged.bind(this);
     // @ts-ignore
     this._referenceResolution._onValueChanged = this._onReferenceResolutionChanged;
@@ -441,7 +438,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   }
 
   private _adapterPoseInScreenSpace(): void {
-    this._cameraPosePending = false;
     const transform = this.entity.transform;
     const realRenderMode = this._realRenderMode;
     if (realRenderMode === CanvasRenderMode.ScreenSpaceCamera) {
@@ -555,7 +551,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const camera = this._isRootCanvas && this._renderMode === CanvasRenderMode.ScreenSpaceCamera ? this._camera : null;
     const preCamera = this._cameraObserver;
     if (preCamera !== camera) {
-      this._cameraPosePending = false;
       this._cameraObserver = camera;
       if (preCamera) {
         preCamera.entity._updateFlagManager.removeListener(this._onCameraTransformListener);
@@ -595,21 +590,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
 
   @ignoreClone
   private _onCameraTransformListener(): void {
-    if (this._realRenderMode !== CanvasRenderMode.ScreenSpaceCamera) return;
-    const canvasPhysics = this.scene!.physics;
-    const physics = canvasPhysics._writingBackBody ? canvasPhysics : this._camera.scene!.physics;
-    if (!physics._writingBackBody) {
-      this._adapterPoseInScreenSpace();
-    } else if (!this._cameraPosePending) {
-      // A later Rigidbody can still move the canvas or its parent in this step.
-      this._cameraPosePending = true;
-      physics._deferPostWriteBack(this._flushCameraPose);
-    }
-  }
-
-  @ignoreClone
-  private _flushCameraPose(): void {
-    if (this._cameraPosePending) this._adapterPoseInScreenSpace();
+    this._realRenderMode === CanvasRenderMode.ScreenSpaceCamera && this._adapterPoseInScreenSpace();
   }
 
   private _addCanvasListener(): void {
@@ -693,7 +674,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   private _setRealRenderMode(curRealMode: number): void {
     const preRealMode = this._realRenderMode;
     if (preRealMode !== curRealMode) {
-      this._cameraPosePending = false;
       this._realRenderMode = curRealMode;
       const componentsManager = this.scene!._componentsManager;
       switch (preRealMode) {

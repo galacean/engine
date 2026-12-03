@@ -3,7 +3,6 @@ import {
   AnimationClip,
   AnimationQuaternionCurve,
   AnimationVector3Curve,
-  Camera,
   Engine,
   Entity,
   BoxCollider,
@@ -23,7 +22,7 @@ import {
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
-import { CanvasRenderMode, HorizontalAlignmentMode, UICanvas, UITransform } from "@galacean/engine-ui";
+import { HorizontalAlignmentMode, UITransform } from "@galacean/engine-ui";
 import { vi, describe, beforeAll, afterAll, beforeEach, afterEach, expect, it } from "vitest";
 import { PrefabParser } from "../../../../packages/loader/src/prefab/PrefabParser";
 
@@ -193,56 +192,6 @@ describe("Rigidbody", function () {
     expect(physics.raycast(ray, 4, hit)).toBe(true);
     expect(hit.collider).toBe(collider);
     expect(body.angularVelocity.z).toBeCloseTo(0);
-  });
-
-  it.each([
-    [false, false],
-    [false, true],
-    [true, false],
-    [true, true]
-  ])("keeps a camera-driven Canvas queryable after write-back (nested=%s, camera first=%s)", (nested, cameraFirst) => {
-    const cameraEntity = rootEntity.createChild();
-    const canvasEntity = (nested ? cameraEntity : rootEntity).createChild();
-    const canvas = canvasEntity.addComponent(UICanvas);
-    canvas.camera = cameraEntity.addComponent(Camera);
-    canvas.renderMode = CanvasRenderMode.ScreenSpaceCamera;
-    const box = canvasEntity.addComponent(BoxCollider);
-    let canvasBody: Rigidbody;
-    if (!cameraFirst) canvasBody = canvasEntity.addComponent(Rigidbody);
-    const cameraBody = cameraEntity.addComponent(Rigidbody);
-    cameraBody.useGravity = false;
-    if (cameraFirst) canvasBody = canvasEntity.addComponent(Rigidbody);
-    canvasBody.isKinematic = true;
-
-    const step = useFixedTimeStep();
-    engine.update();
-    const z = canvasEntity.transform.worldPosition.z;
-    const hit = new HitResult();
-    const hitsCanvas = (x: number) =>
-      rootEntity.scene.physics.raycast(new Ray(new Vector3(x, 0, z - 2), new Vector3(0, 0, 1)), 4, hit) &&
-      hit.collider === box;
-    expect(hitsCanvas(0)).toBe(true);
-    cameraBody.linearVelocity.x = 2 / step;
-    engine.update();
-    expect(canvasEntity.transform.worldPosition.x).toBeCloseTo(2);
-    expect(hitsCanvas(2)).toBe(true);
-    expect(hitsCanvas(0)).toBe(false);
-
-    cameraBody.linearVelocity.x = 0;
-    engine.update();
-    expect(canvasEntity.transform.worldPosition.x).toBeCloseTo(2);
-    expect(hitsCanvas(2)).toBe(true);
-
-    // The camera authors the previous position while PhysX moves the Canvas to a different target.
-    canvasBody.move(new Vector3(4, 0, z));
-    engine.update();
-    expect(canvasEntity.transform.worldPosition.x).toBeCloseTo(4);
-    canvasBody.move(new Vector3(6, 0, z));
-    cameraBody.linearVelocity.x = 2 / step;
-    engine.update();
-    expect(canvasEntity.transform.worldPosition.x).toBeCloseTo(4);
-    expect(hitsCanvas(4)).toBe(true);
-    expect(hitsCanvas(6)).toBe(false);
   });
 
   it("mass", function () {
