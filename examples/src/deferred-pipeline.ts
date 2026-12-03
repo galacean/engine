@@ -131,6 +131,30 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     ringLights.push(light);
   }
 
+  // 压力灯：验证掩码容量（128 盏）与索引列表在 32 盏之上仍然正确。
+  // 铺成网格、每盏范围很小，图块里只会命中少数几盏，正是逐图块剔除该占便宜的场景。
+  const extraLightEntities: Entity[] = [];
+  const spawnExtraLights = (count: number): void => {
+    while (extraLightEntities.length > count) {
+      extraLightEntities.pop()!.destroy();
+    }
+    while (extraLightEntities.length < count) {
+      const index = extraLightEntities.length;
+      const cols = 8;
+      const x = ((index % cols) - (cols - 1) / 2) * 3.2;
+      const z = (Math.floor(index / cols) - 1.5) * 3.2;
+      const entity = root.createChild("ExtraLight" + index);
+      const light = entity.addComponent(PointLight);
+      const hue = index / Math.max(1, count);
+      light.color = new Color(0.3 + 0.5 * Math.abs(Math.sin(hue * 6.28)), 0.35, 0.9 - 0.5 * Math.abs(Math.cos(hue * 6.28)), 1);
+      light.distance = 4.5;
+      entity.transform.setPosition(x, 1.2, z + 2);
+      extraLightEntities.push(entity);
+    }
+    // 灯数变化会改 SCENE_POINT_LIGHT_COUNT 宏，材质需要重编译，所以重建管线
+    applyPipeline(currentPreset);
+  };
+
   // Ground
   const groundEntity = root.createChild("Ground");
   const groundRenderer = groundEntity.addComponent(MeshRenderer);
@@ -396,6 +420,14 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .onChange((value: number) => {
       camera.renderPipeline.renderScale = value;
     });
+  // 超过 32 盏时只有改了掩码容量和索引列表才不出错，这个滑杆就是那条上限的复现入口
+  const extraLightState = { count: 0 };
+  gui
+    .add(extraLightState, "count", 0, 60, 1)
+    .name("Extra point lights")
+    .onChange((value: number) => {
+      spawnExtraLights(value);
+    });
   // With one point light and one spot light the mask rarely rejects anything, the toggle exists to
   // A/B the lighting pass and read the tile statistics from the console.
   const cullingController = gui
@@ -528,6 +560,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     applyPipeline,
     setSpotShadows,
     spotShadowState,
+    spawnExtraLights,
+    extraLightEntities,
     materials: { ground: groundMaterial, sphere: sphereMaterial, box: boxMaterial, panel: panelMaterial, blinn: blinnMaterial }
   };
 });

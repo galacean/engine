@@ -17,23 +17,27 @@ import { TextureWrapMode } from "../texture/enums/TextureWrapMode";
  * 灯位掩码纹理。延迟光照 pass 先查掩码再决定是否对某盏灯求值，被排除的像素省掉整个
  * `shadeLight` 调用。
  *
- * 掩码布局：一个图块对应一个纹素，纹素的 r/g/b/a 四个通道各承载 8 盏灯，
- * 第 c 个通道的第 b 位对应序号 `c * 8 + b` 的灯，序号先点光后聚光。灯数超过
- * {@link LightTileCulling.MAX_LIGHTS} 时只对灯序列前 32 盏做剔除，其余灯由
+ * 掩码布局：一个图块占 {@link LightTileCulling.MASK_TEXELS} 个连续纹素（同一行内），
+ * 每个纹素的 r/g/b/a 四个通道各承载 8 盏灯，因此一个图块能表达
+ * `MASK_TEXELS × 32 = 128` 盏灯。第 t 个纹素的第 c 通道第 b 位对应序号
+ * `t * 32 + c * 8 + b` 的灯，序号先点光后聚光。灯数超过
+ * {@link LightTileCulling.MAX_LIGHTS} 时只对灯序列前 128 盏做剔除，其余灯由
  * shader 按「覆盖所有图块」处理，画面不退步。
  */
 export class LightTileCulling {
   /** 图块边长（像素）。 */
   static readonly TILE_SIZE = 16;
-  /** 掩码能表达的灯数上限：4 个通道 × 8 位。 */
-  static readonly MAX_LIGHTS = 32;
+  /** 每个图块在掩码纹理里占几个纹素，每个纹素 32 盏灯。 */
+  static readonly MASK_TEXELS = 4;
+  /** 掩码能表达的灯数上限：纹素数 × 4 个通道 × 8 位。 */
+  static readonly MAX_LIGHTS = LightTileCulling.MASK_TEXELS * 32;
   /**
    * 灯索引列表里每个图块预留的槽位。
    * @remarks
    * 索引列表是 Forward+ 的下一步形态：shader 只要遍历这个图块自己的灯，不用把场景里
    * 所有灯挨个判一遍。槽位填满时该图块回退到位掩码，所以不影响正确性。
    */
-  static readonly LIST_SLOTS = 16;
+  static readonly LIST_SLOTS = 64;
   /**
    * 灯数据纹理能装下的灯数上限。
    * @remarks
@@ -87,12 +91,14 @@ export class LightTileCulling {
   private _indicesData = new Uint8Array(0);
   private _countData = new Uint8Array(0);
   private readonly _tileParams = new Vector4();
+  private readonly _maskParams = new Vector4();
   private readonly _tileOrigin = new Vector2();
   private _lightDataTexture: Texture2D | null = null;
   private _lightDataWidth = 0;
   private _lightDataHeight = 0;
   private _lightData = new Float32Array(0);
   private readonly _lightDataParams = new Vector4();
+  private readonly _listParams = new Vector4();
 
   constructor(engine: Engine) {
     this._engine = engine;
@@ -105,8 +111,8 @@ export class LightTileCulling {
 
   /**
    * 逐图块灯索引列表纹理；未生成过时为 `null`。
-   * @remarks 一个图块占 {@link LightTileCulling.LIST_SLOTS} 个连续纹素，纹素值 = (灯序号 + 1) / 255，
-   * 0 表示空槽。索引列表目前只供验证与后续 shader 消费使用，渲染仍走位掩码。
+   * @remarks 一个图块占 {@link LightTileCulling.LIST_SLOTS} 个连续纹素，纹素值 = 灯序号 + 1，
+   * 0 表示空槽。
    */
   get indicesTexture(): Texture2D | null {
     return this._indicesTexture;
@@ -122,6 +128,21 @@ export class LightTileCulling {
     return this._tileParams;
   }
 
+  /** `(每图块纹素数, tilesX, tilesY, 0)`，对应 shader 的 `scene_LightTileMaskParams`。 */
+  get maskParams(): Vector4 {
+    return this._maskParams;
+  }
+
+  /** `(列表纹理宽, 列表纹理高, 每图块槽位, 可入列表的灯数)`，对应 shader 的 `scene_LightTileListParams`。 */
+  get listParams(): Vector4 {
+    return this._listParams;
+  }
+
+  /** 灯数据纹理的 `(每行灯数, 行数, 点光数, 聚光数)`。 */
+  get lightDataParams(): Vector4 {
+    return this._lightDataParams;
+  }
+
   /** 视口原点（像素），对应 shader 的 `scene_LightTileOrigin`。 */
   get tileOrigin(): Vector2 {
     return this._tileOrigin;
@@ -130,11 +151,6 @@ export class LightTileCulling {
   /** 灯数据纹理；未生成过时为 `null`。 */
   get lightDataTexture(): Texture2D | null {
     return this._lightDataTexture;
-  }
-
-  /** `(每行灯数, 行数, 点光数, 聚光数)`，对应 shader 的 `scene_LightDataParams`。 */
-  get lightDataParams(): Vector4 {
-    return this._lightDataParams;
   }
 
   /**
@@ -215,7 +231,8 @@ export class LightTileCulling {
       const dy = range * Math.sqrt(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]);
       const wMin = cw - dw;
 
-      const bit = 1 << lightIndex;
+      const bit = 1 << (lightIndex & 31);
+      const wordOffset = lightIndex >> 5;
       let tileMinX = 0;
       let tileMaxX = tilesX - 1;
       let tileMinY = 0;
@@ -258,7 +275,7 @@ export class LightTileCulling {
       for (let ty = tileMinY; ty <= tileMaxY; ty++) {
         const rowBase = ty * tilesX;
         for (let tx = tileMinX; tx <= tileMaxX; tx++) {
-          tileBits[rowBase + tx] |= bit;
+          tileBits[(rowBase + tx) * LightTileCulling.MASK_TEXELS + wordOffset] |= bit;
         }
       }
     }
@@ -270,9 +287,18 @@ export class LightTileCulling {
     // w 存「可被图块剔除的灯数」：shader 里灯序号 ≥ 它的灯跳过图块判定，始终参与。
     this._tileParams.set(tilesX, tilesY, tileSize, culledCount);
     this._tileOrigin.set(viewport.x, viewport.y);
+    this._maskParams.set(LightTileCulling.MASK_TEXELS, tilesX, tilesY, 0);
+    // 索引列表的尺寸在图块重建时才确定，这里拷一份给 shader
+    this._listParams.set(
+      this._indicesWidth,
+      this._indicesHeight,
+      LightTileCulling.LIST_SLOTS,
+      culledCount
+    );
 
     let bits = 0;
-    for (let t = 0; t < tiles; t++) {
+    const words = tiles * LightTileCulling.MASK_TEXELS;
+    for (let t = 0; t < words; t++) {
       let word = tileBits[t];
       while (word) {
         word &= word - 1;
@@ -380,17 +406,17 @@ export class LightTileCulling {
 
   /**
    * 在图块数量变化时重建位域与纹理。
-   * @returns 位域数组，长度 = 图块数（每图块 32 位）
+   * @returns 位域数组，长度 = 图块数 × {@link LightTileCulling.MASK_TEXELS}
    */
   private _resize(tilesX: number, tilesY: number): Uint32Array {
-    const tiles = tilesX * tilesY;
-    if (this._tileBits.length !== tiles) {
-      this._tileBits = new Uint32Array(tiles);
+    const words = tilesX * tilesY * LightTileCulling.MASK_TEXELS;
+    if (this._tileBits.length !== words) {
+      this._tileBits = new Uint32Array(words);
     } else {
       this._tileBits.fill(0);
     }
 
-    const width = tilesX;
+    const width = tilesX * LightTileCulling.MASK_TEXELS;
     const height = tilesY;
     if (!this._texture || this._width !== width || this._height !== height) {
       this._texture?.destroy();
@@ -417,20 +443,25 @@ export class LightTileCulling {
   }
 
   /**
-   * 把位域摊进纹理：一个图块一个纹素，第 c 个字节通道承载序号 [8c, 8c+8) 的灯。
+   * 把位域摊进纹理：一个图块占 {@link LightTileCulling.MASK_TEXELS} 个纹素，
+   * 每个纹素 4 个通道承载 32 盏灯，通道 c 的第 b 位对应序号 `texel * 32 + c * 8 + b` 的灯。
    */
   private _pack(tileBits: Uint32Array, tilesX: number, tilesY: number): void {
     const data = this._data;
     const width = this._width;
+    const maskTexels = LightTileCulling.MASK_TEXELS;
     data.fill(0);
     for (let ty = 0; ty < tilesY; ty++) {
       for (let tx = 0; tx < tilesX; tx++) {
-        const word = tileBits[ty * tilesX + tx];
-        const offset = (ty * width + tx) * 4;
-        data[offset] = word & 0xff;
-        data[offset + 1] = (word >>> 8) & 0xff;
-        data[offset + 2] = (word >>> 16) & 0xff;
-        data[offset + 3] = (word >>> 24) & 0xff;
+        const wordBase = (ty * tilesX + tx) * maskTexels;
+        for (let k = 0; k < maskTexels; k++) {
+          const word = tileBits[wordBase + k];
+          const offset = (ty * width + tx * maskTexels + k) * 4;
+          data[offset] = word & 0xff;
+          data[offset + 1] = (word >>> 8) & 0xff;
+          data[offset + 2] = (word >>> 16) & 0xff;
+          data[offset + 3] = (word >>> 24) & 0xff;
+        }
       }
     }
   }
@@ -441,6 +472,7 @@ export class LightTileCulling {
    */
   private _packIndices(tileBits: Uint32Array, tilesX: number, tilesY: number): void {
     const slots = LightTileCulling.LIST_SLOTS;
+    const maskTexels = LightTileCulling.MASK_TEXELS;
     this._resizeIndices(tilesX, tilesY);
 
     const indices = this._indicesData;
@@ -451,25 +483,29 @@ export class LightTileCulling {
 
     for (let ty = 0; ty < tilesY; ty++) {
       for (let tx = 0; tx < tilesX; tx++) {
-        const word = tileBits[ty * tilesX + tx];
+        const wordBase = (ty * tilesX + tx) * maskTexels;
         const tileIndex = ty * tilesX + tx;
         let count = 0;
-        let bits = word;
-        while (bits) {
-          // 取最低位，得到灯序号
-          const lowest = bits & -bits;
-          const lightIndex = 31 - Math.clz32(lowest);
-          if (count < slots) {
-            // 纹素值 = 灯序号 + 1，0 留给空槽
-            indices[ty * this._indicesWidth + tx * slots + count] = lightIndex + 1;
-            count++;
-          } else {
-            overflowTiles++;
-            // 溢出时计数写满槽位，shader 侧据此判定该图块要走位掩码
-            count = slots;
-            break;
+        let saturated = false;
+        for (let k = 0; k < maskTexels && !saturated; k++) {
+          let bits = tileBits[wordBase + k];
+          while (bits) {
+            // 取最低位，得到灯序号
+            const lowest = bits & -bits;
+            const lightIndex = 31 - Math.clz32(lowest) + k * 32;
+            if (count < slots) {
+              // 纹素值 = 灯序号 + 1，0 留给空槽
+              indices[ty * this._indicesWidth + tx * slots + count] = lightIndex + 1;
+              count++;
+            } else {
+              overflowTiles++;
+              // 溢出时计数写满槽位，shader 侧据此判定该图块要走全灯循环
+              count = slots;
+              saturated = true;
+              break;
+            }
+            bits ^= lowest;
           }
-          bits ^= lowest;
         }
         counts[tileIndex] = count;
         if (count > maxLightsPerTile) {

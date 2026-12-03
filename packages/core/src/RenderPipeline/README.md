@@ -84,15 +84,15 @@ G-buffer 当前是 5 张附件：`albedo + AO`、`法线(八面体) + 粗糙度 
 
 CPU 侧把点光、聚光的包围球投影成屏幕矩形，打 16×16 图块：
 
-- **位掩码**：一张 `R8G8B8A8`，一图块一纹素，四通道各 8 位，最多表达 32 盏灯（`LightTileCulling.MAX_LIGHTS`）。shader 里 `isLightInTileForward` 查位决定这盏灯是否参与本像素。
-- **灯索引列表**（数据层已就绪，shader 尚未消费）：一个图块占 16 个连续纹素（`R8`，值 = 灯序号 + 1，0 为空槽），配一张 `R8` 计数纹理。槽位不够的图块记为溢出、回退位掩码。
-- **超容量**：灯数超过 32 时只对灯序列前 32 盏做剔除，其余灯视为覆盖所有图块，画面不退步（`stats.partial`）。
+- **位掩码**：一张 `R8G8B8A8`，一个图块占 4 个连续纹素，共 16 字节 128 位，最多表达 128 盏灯（`LightTileCulling.MAX_LIGHTS`）。shader 里 `isLightInTile` 查位决定这盏灯是否参与本像素。
+- **灯索引列表**：一个图块占 64 个连续纹素（`R8`，值 = 灯序号 + 1，0 为空槽），配一张 `R8` 计数纹理。WebGL2 下 shader 只遍历本图块的灯（`tileLightCount` / `tileLightIndex`）；单图块灯数超过 64 时该图块记为溢出（`stats.overflowTiles`），退回到遍历全部灯并逐盏查掩码，画面不退步，只是那一块多算。
+- **超容量**：灯数超过 128 时只对灯序列前 128 盏做剔除，其余灯视为覆盖所有图块（`stats.partial`）。灯数据纹理另有 256 盏的硬上限（`MAX_LIGHT_DATA`），超出部分被截断并记在 `stats.truncatedLights`。
 
 统计可从 `camera.renderPipeline._tileCulling.stats` 读：`tiles`、`lights`、`culledLights`、`bits`、`averageLightsPerTile`、`maxLightsPerTile`、`overflowTiles`。
 
 ## 已知限制
 
-- **灯数仍在编译期宏里**（`SCENE_POINT_LIGHT_COUNT`），灯数变化会触发材质重编译。真 clustered forward 需要先把灯数从宏里解脱出来，再让 shader 只遍历图块索引列表。
+- **灯数仍在编译期宏里**（`SCENE_POINT_LIGHT_COUNT`），灯数变化会触发材质重编译。逐图块索引列表已经把单图块参与计算的灯数压到实际覆盖数，但灯循环上界仍由宏决定，要彻底解除得把灯数据搬进纹理、循环上界改成运行期 uniform。
 - **G-buffer 附件格式固定**：附件格式还没参数化，改精度只能改 `DeferredLightingFeatures.gBufferFormats`。
 - **`renderScale` 已支持**（0.1~2，默认 1）：内部颜色目标、G-buffer、逐图块网格一起按缩放后的尺寸分配，最后由 FinalBlit 放大回视口。非 1 时会强制走内部颜色目标；缩放过时后台缓冲的 `blitFramebuffer` 回填被跳过（尺寸不一致属非法操作），背景交给 Background 步骤重画。
 - **聚光灯阴影可用**：`DeferredRenderPipeline.spotShadowsEnabled` 可开，开启后主相机不再黑屏（根因是阴影 pass 清队列后只重填了 `elements`、没补 `sortBatch` + `uploadBuffer`，G-buffer 拿到空列表）。

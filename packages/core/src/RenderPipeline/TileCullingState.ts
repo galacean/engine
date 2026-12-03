@@ -22,6 +22,10 @@ export class TileCullingState {
   private static readonly _tileMaskProperty = ShaderProperty.getByName("scene_LightTileMask");
   private static readonly _tileParamsProperty = ShaderProperty.getByName("scene_LightTileParams");
   private static readonly _tileOriginProperty = ShaderProperty.getByName("scene_LightTileOrigin");
+  private static readonly _maskParamsProperty = ShaderProperty.getByName("scene_LightTileMaskParams");
+  private static readonly _tileIndicesProperty = ShaderProperty.getByName("scene_LightTileIndices");
+  private static readonly _tileCountsProperty = ShaderProperty.getByName("scene_LightTileCounts");
+  private static readonly _tileListParamsProperty = ShaderProperty.getByName("scene_LightTileListParams");
 
   /** 是否启用逐图块剔除；关闭后用于 A/B 对比与性能基准 */
   enabled = true;
@@ -66,11 +70,16 @@ export class TileCullingState {
     }
 
     const culling = this._culling;
-    // 掩码的三个 uniform 走 scene 组：变量名是 scene_ 前缀，上传时与 SCENE_LIGHT_* 等场景数据同一块。
+    // 掩码与索引列表的 uniform 走 scene 组：变量名是 scene_ 前缀，上传时与 SCENE_LIGHT_* 等场景数据同一块。
     const sceneShaderData = camera.scene!.shaderData;
     sceneShaderData.setTexture(TileCullingState._tileMaskProperty, <Texture2D>culling.texture);
     sceneShaderData.setVector4(TileCullingState._tileParamsProperty, culling.tileParams as Vector4);
     sceneShaderData.setVector2(TileCullingState._tileOriginProperty, culling.tileOrigin as Vector2);
+    sceneShaderData.setVector4(TileCullingState._maskParamsProperty, culling.maskParams as Vector4);
+    // 索引列表：shader 逐槽位读本图块自己的灯，不用把场景所有灯挨个判一遍
+    sceneShaderData.setTexture(TileCullingState._tileIndicesProperty, <Texture2D>culling.indicesTexture);
+    sceneShaderData.setTexture(TileCullingState._tileCountsProperty, <Texture2D>culling.countTexture);
+    sceneShaderData.setVector4(TileCullingState._tileListParamsProperty, culling.listParams as Vector4);
     macroTarget.enableMacro(TileCullingState.MACRO);
     return true;
   }

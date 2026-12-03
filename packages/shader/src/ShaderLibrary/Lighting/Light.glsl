@@ -26,14 +26,21 @@ bool isRendererCulledByLight(ivec2 rendererLayer, ivec2 lightCullingMask){    #i
     #endif
 }
 
-// Forward+ 逐图块灯掩码。
+// 逐图块灯数据（前向与前向+ 共用）。
 // 声明放在宏外面，宏只控制使用处：否则某些宏配置下会报「标识符不可用」。
-// 一个图块占一个纹素，r/g/b/a 各承载 8 盏灯，序号先点光后聚光，与 CPU 端
+// 掩码：一个图块连着 MASK_TEXELS 个纹素，每个纹素 r/g/b/a 各承载 8 盏灯，
+// 所以单图块能表达 MASK_TEXELS × 32 盏灯。序号先点光后聚光，与 CPU 端
 // LightTileCulling 的编排一致。
 sampler2D scene_LightTileMask;
 vec4 scene_LightTileParams;
 vec2 scene_LightTileOrigin;
-
+// (每图块纹素数, tilesX, tilesY, 0)
+vec4 scene_LightTileMaskParams;
+// 灯索引列表：一个图块连着 LIST_SLOTS 个纹素，值为灯序号 + 1；配套一张每图块灯数纹理。
+sampler2D scene_LightTileIndices;
+sampler2D scene_LightTileCounts;
+// (列表纹理宽, 列表纹理高, 每图块槽位, 可入列表的灯数)
+vec4 scene_LightTileListParams;
 #ifdef SCENE_LIGHT_TILE_CULLING
     // ndcPos 是视口内归一化坐标（0 到 1，原点在左下）。
     // 这里不用 gl_FragCoord：Light.glsl 同时进入 vertex 与 fragment 两份源码，
@@ -47,10 +54,16 @@ vec2 scene_LightTileOrigin;
         }
 
         vec2 tilePos = floor(ndcPos * scene_LightTileParams.xy);
-        vec2 tileUV = (tilePos + 0.5) / scene_LightTileParams.xy;
-        vec4 texel = texture2D(scene_LightTileMask, tileUV);
+        float maskTexels = scene_LightTileMaskParams.x;
+        int texelIndex = lightIndex >> 5;
+        // 图块在纹理里按行排布，一个图块占 maskTexels 个连续纹素
+        vec2 uv = vec2(
+            (tilePos.x * maskTexels + float(texelIndex) + 0.5) / (scene_LightTileParams.x * maskTexels),
+            (tilePos.y + 0.5) / scene_LightTileParams.y
+        );
+        vec4 texel = texture2D(scene_LightTileMask, uv);
 
-        int channel = lightIndex >> 3;
+        int channel = (lightIndex >> 3) & 3;
         float packed = channel == 0 ? texel.r : (channel == 1 ? texel.g : (channel == 2 ? texel.b : texel.a));
         // 满 255 时 floor(x * 255 + 0.5) 会落到 255.0，刚好填满 8 位。
         packed = floor(packed * 255.0 + 0.5);
