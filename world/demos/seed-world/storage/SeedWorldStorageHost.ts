@@ -14,6 +14,7 @@ interface StorageHost {
   db: WorldDb;
   readOnly: boolean;
   appVersion: string;
+  source: "sdk" | "local";
   legacyLocalDbName?: string | null;
 }
 
@@ -69,10 +70,21 @@ export async function resolveStorageHost(
       role = scope.currentRole;
     } else {
       const result = await db.role();
-      if (result.success !== false) role = result.role ?? result.data?.role;
+      if (result.success !== false) {
+        role = result.role ?? result.data?.role;
+      } else if (typeof window !== "undefined") {
+        window.__seedWorldMonitor?.reportStorageEvent({
+          action: "role_read_failed",
+          readOnly: true,
+          error: result
+        });
+      }
     }
   } catch (error) {
     console.warn("灵光角色读取失败，以访客身份打开世界", error);
+    if (typeof window !== "undefined") {
+      window.__seedWorldMonitor?.reportStorageEvent({ action: "role_read_failed", readOnly: true, error });
+    }
   }
   const scheduled = scheduleWorldDb(db, binding.source === "sdk");
   if (binding.source === "sdk") {
@@ -92,6 +104,7 @@ export async function resolveStorageHost(
   return {
     db: scheduled,
     appVersion,
+    source: binding.source === "sdk" ? "sdk" : "local",
     readOnly: role !== "MANAGER",
     legacyLocalDbName: binding.legacyLocalDbName
   };

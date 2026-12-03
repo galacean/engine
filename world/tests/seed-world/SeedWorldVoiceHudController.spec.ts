@@ -614,7 +614,348 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
 
     fixture.controller.destroy();
   });
+
+  it("defers native abort across Android permission prompt and lets the second long-press recognize and submit", async () => {
+    const firstStart = createDeferredWithReject<void>();
+    const firstAbort = createDeferredWithReject<void>();
+    let firstOptions:
+      | {
+          onText: (payload: { text: string; sessionId: string; isFinal?: boolean }) => void;
+          onEnd?: (reason: "stop" | "abort" | "error", sessionId: string) => void;
+        }
+      | undefined;
+    let secondOptions:
+      | {
+          onText: (payload: { text: string; sessionId: string; isFinal?: boolean }) => void;
+          onEnd?: (reason: "stop" | "abort" | "error", sessionId: string) => void;
+        }
+      | undefined;
+
+    const start = vi.fn(async (options) => {
+      if (start.mock.calls.length === 1) {
+        firstOptions = options;
+        return firstStart.promise;
+      }
+      secondOptions = options;
+    });
+    const stop = vi.fn(async () => {
+      secondOptions?.onText({ text: "把天色改成傍晚", sessionId: "native-2", isFinal: true });
+      secondOptions?.onEnd?.("stop", "native-2");
+    });
+    const abort = vi.fn(() => firstAbort.promise);
+
+    const host = {
+      location: new URL("https://render.lingguangcontent.com/seed-world/"),
+      lingguang: { asr: { start, stop, abort } }
+    } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>;
+
+    const fixture = await createControllerFixture(undefined, undefined, createAsrClient(host));
+    try {
+      // 1. First long press triggers OS permission prompt (start stays pending)
+      fixture.controller.handlePointerDown(401);
+      await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+      expect(abort).toHaveBeenCalledTimes(0);
+      expect(
+        fixture.traceStore.getCurrentTrace()?.asr?.interactionEvents?.some((event) => event.type === "asr.ready")
+      ).toBe(false);
+
+      // 2. User releases finger before clicking Allow -> abort is deferred (0 SDK calls so far)
+      fixture.controller.handlePointerUp(401);
+      await flushMicrotasks();
+      expect(abort).toHaveBeenCalledTimes(0);
+      expect(fixture.controller.busy).toBe(true);
+
+      // 3. User clicks Allow -> SDK start resolves -> exactly 1 SDK abort, late text discarded, no Agent submit
+      firstStart.resolve();
+      await vi.waitFor(() => expect(abort).toHaveBeenCalledTimes(1));
+      firstOptions?.onText({ text: "首次误录文字", sessionId: "native-1", isFinal: true });
+      firstAbort.resolve();
+      await vi.waitFor(() => expect(fixture.controller.busy).toBe(false));
+
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(fixture.runAgent).not.toHaveBeenCalled();
+
+      // 4. Same-page second long press starts cleanly, enters listening, recognizes text, and submits to Agent
+      const origNow = performance.now.bind(performance);
+      let timeOffset = 0;
+      const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => origNow() + timeOffset);
+      try {
+        fixture.controller.handlePointerDown(402);
+        await vi.waitFor(() =>
+          expect(
+            fixture.traceStore.getCurrentTrace()?.asr?.interactionEvents?.some((event) => event.type === "asr.ready")
+          ).toBe(true)
+        );
+        secondOptions?.onText({ text: "把天色改成傍晚", sessionId: "native-2", isFinal: false });
+        timeOffset = 1_200;
+        fixture.controller.handlePointerUp(402);
+        await vi.waitFor(() => expect(fixture.runAgent).toHaveBeenCalledOnce(), { timeout: 3_000 });
+      } finally {
+        nowSpy.mockRestore();
+      }
+
+      expect(fixture.runAgent).toHaveBeenCalledWith(
+        "把天色改成傍晚",
+        expect.objectContaining({ inputSource: "voice" }),
+        "next-step"
+      );
+      expect(abort).toHaveBeenCalledTimes(1);
+    } finally {
+      fixture.controller.destroy();
+    }
+  });
+
+  it("recovers after denied microphone permission and keeps normal pre-authorized long-press working", async () => {
+    const deniedStart = createDeferredWithReject<void>();
+    let activeOptions:
+      | {
+          onText: (payload: { text: string; sessionId: string; isFinal?: boolean }) => void;
+          onEnd?: (reason: "stop" | "abort" | "error", sessionId: string) => void;
+        }
+      | undefined;
+
+    const start = vi.fn(async (options) => {
+      activeOptions = options;
+      if (start.mock.calls.length === 1) {
+        return deniedStart.promise;
+      }
+    });
+    const stop = vi.fn(async () => {
+      activeOptions?.onText({ text: "放两棵樱花树", sessionId: "native-ok", isFinal: true });
+      activeOptions?.onEnd?.("stop", "native-ok");
+    });
+    const abort = vi.fn(async () => undefined);
+
+    const host = {
+      location: new URL("https://render.lingguangcontent.com/seed-world/"),
+      lingguang: { asr: { start, stop, abort } }
+    } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>;
+
+    const fixture = await createControllerFixture(undefined, undefined, createAsrClient(host));
+    try {
+      // Denied permission while holding -> fails cleanly with 0 aborts and becomes retryable
+      fixture.controller.handlePointerDown(501);
+      await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+      deniedStart.reject(Object.assign(new Error("permission denied"), { code: "PERMISSION_REQUIRED" }));
+      await vi.waitFor(() => expect(fixture.controller.busy).toBe(false));
+      expect(abort).toHaveBeenCalledTimes(0);
+
+      // Subsequent normal pre-authorized long press -> hold -> release -> submits transcript
+      const origNow = performance.now.bind(performance);
+      let timeOffset = 0;
+      const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => origNow() + timeOffset);
+      try {
+        fixture.controller.handlePointerDown(502);
+        await vi.waitFor(() =>
+          expect(
+            fixture.traceStore.getCurrentTrace()?.asr?.interactionEvents?.some((event) => event.type === "asr.ready")
+          ).toBe(true)
+        );
+        activeOptions?.onText({ text: "放两棵樱花树", sessionId: "native-ok", isFinal: false });
+        timeOffset = 1_200;
+        fixture.controller.handlePointerUp(502);
+        await vi.waitFor(() => expect(fixture.runAgent).toHaveBeenCalledOnce(), { timeout: 3_000 });
+      } finally {
+        nowSpy.mockRestore();
+      }
+
+      expect(fixture.runAgent).toHaveBeenCalledWith(
+        "放两棵樱花树",
+        expect.objectContaining({ inputSource: "voice" }),
+        "next-step"
+      );
+      expect(abort).toHaveBeenCalledTimes(0);
+    } finally {
+      fixture.controller.destroy();
+    }
+  });
+
+  it("reports asr_result when pointercancel interrupts during pending cleanup, deduplicates hide() dismisses, and counts >32 transcripts accurately", async () => {
+    const { seedWorldMonitor } = await import("../../demos/seed-world/src/SeedWorldMonitor");
+    const firstAbort = createDeferredWithReject<void>();
+    let currentOptions:
+      | {
+          onText: (payload: { text: string; sessionId: string; seq?: number; isFinal?: boolean }) => void;
+          onEnd?: (reason: "stop" | "abort" | "error", sessionId: string) => void;
+        }
+      | undefined;
+    const start = vi.fn(async (options) => {
+      currentOptions = options;
+    });
+    const stop = vi.fn(async () => {
+      currentOptions?.onEnd?.("stop", "native-long");
+    });
+    const abort = vi.fn(() => firstAbort.promise);
+    const host = {
+      location: new URL("https://render.lingguangcontent.com/seed-world/"),
+      lingguang: { asr: { start, stop, abort } }
+    } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>;
+
+    seedWorldMonitor.clear();
+    const fixture = await createControllerFixture(undefined, undefined, createAsrClient(host));
+    try {
+      // 1. Interrupt with pointercancel while awaiting previous session cleanup -> must report cancelled_during_cleanup
+      fixture.controller.handlePointerDown(1);
+      await flushMicrotasks();
+      fixture.controller.handlePointerCancel(1);
+      await flushMicrotasks();
+      seedWorldMonitor.clear();
+
+      fixture.controller.handlePointerDown(2);
+      fixture.controller.handlePointerCancel(2);
+      firstAbort.resolve();
+      await flushMicrotasks();
+      await new Promise((r) => setTimeout(r, 20));
+
+      const asrEvents = seedWorldMonitor.getEvents().filter((e) => e.event === "asr_result");
+      expect(asrEvents.some((e) => e.payload.outcome === "cancelled_during_cleanup")).toBe(true);
+
+      // 2. >32 transcripts on a single ASR session must not cap transcriptCount at 32
+      seedWorldMonitor.clear();
+      const origNow = performance.now.bind(performance);
+      let offset = 0;
+      const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => origNow() + offset);
+      try {
+        fixture.controller.handlePointerDown(3);
+        await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+        await flushMicrotasks();
+        for (let i = 1; i <= 40; i += 1) {
+          currentOptions?.onText({ text: `测试文本${i}`, sessionId: "native-long", seq: i, isFinal: i === 40 });
+        }
+        offset = 1_200;
+        fixture.controller.handlePointerUp(3);
+        await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+        await flushMicrotasks();
+      } finally {
+        nowSpy.mockRestore();
+      }
+      const longAsr = seedWorldMonitor.getEvents().find((e) => e.event === "asr_result" && e.payload.outcome === "recognized");
+      expect(longAsr?.payload.transcriptCount).toBe(40);
+
+      // 3. Repeated hide() while session is running emits llm_dismiss at most once
+      seedWorldMonitor.clear();
+      fixture.session.state = "executing";
+      fixture.session.running = true;
+      fixture.controller.root.isActive = true;
+      fixture.controller.hide();
+      fixture.controller.hide();
+      const hideDismisses = seedWorldMonitor.getEvents().filter((e) => e.event === "llm_dismiss");
+      expect(hideDismisses).toHaveLength(1);
+      expect(hideDismisses[0].payload.trigger).toBe("hud_hide");
+      expect(hideDismisses[0].payload.wasRunning).toBe(true);
+    } finally {
+      fixture.controller.destroy();
+    }
+  });
+
+  it("preserves stopped-turn Continue control after hide()->show(), reports photo_event submitted on attachment acceptance, and reports cancelled_during_cleanup on reused pointerId", async () => {
+    const { seedWorldMonitor } = await import("../../demos/seed-world/src/SeedWorldMonitor");
+
+    // 1. Real AIChatSession: hide() while preparing -> show() must keep Continue button interactive and report photo submitted only when accepted
+    const request = vi.mocked(requestAsapChat);
+    request.mockReset();
+    request.mockResolvedValue({ content: "完成", toolCalls: [], finishReason: "stop" });
+    const realSession = new AIChatSession({
+      agent: createTestAgentLoop({
+        tools: [],
+        definition: { toolNames: [], scriptApi: { catalog: "none", entries: [], modules: [] } }
+      })
+    });
+    const realFixture = await createControllerFixture(realSession);
+    try {
+      const gate = createDeferredWithReject<any[]>();
+      const release = vi.fn();
+      let dockSnapshotIds = ["snap-1", "snap-2"];
+      Object.assign(realFixture.application, {
+        viewSnapshots: {
+          acquireAttachments: () => ({
+            export: () => gate.promise,
+            currentSnapshotIds: () => dockSnapshotIds,
+            release
+          })
+        }
+      });
+      seedWorldMonitor.clear();
+      const pending = realFixture.controller.submit("用这两张图改一下");
+      expect(realSession.state).toBe("preparing");
+
+      realFixture.controller.hide();
+      realFixture.controller.hide();
+      await vi.waitFor(() => expect(realSession.state).toBe("stopped"));
+      realFixture.controller.show();
+
+      expect(realSession.canContinue).toBe(true);
+      expect(realFixture.view.controlButton.interactive).toBe(true);
+      expect(realFixture.controller.beginTaskControlGesture()).toBeDefined();
+      expect(seedWorldMonitor.getEvents().filter((e) => e.event === "llm_dismiss")).toHaveLength(1);
+      // Stopped before attachments were accepted -> 0 photo submitted events
+      expect(seedWorldMonitor.getEvents().filter((e) => e.event === "photo_event" && e.payload.action === "submitted")).toHaveLength(0);
+
+      // Simulate user removing/re-editing both docked cards before continuation accepts the frozen export:
+      // photo_event(submitted) must still report the actual exported count (2), not the mutated dock count (0).
+      dockSnapshotIds = [];
+      const continued = realFixture.controller.continue();
+      gate.resolve([
+        { image: { blob: new Blob(["p1"], { type: "image/jpeg" }), width: 4, height: 4 }, summary: "p1" },
+        { image: { blob: new Blob(["p2"], { type: "image/jpeg" }), width: 4, height: 4 }, summary: "p2" }
+      ]);
+      await continued;
+      await pending;
+      const submittedPhotos = seedWorldMonitor
+        .getEvents()
+        .filter((e) => e.event === "photo_event" && e.payload.action === "submitted");
+      expect(submittedPhotos).toHaveLength(1);
+      expect(submittedPhotos[0].payload.photoCount).toBe(2);
+    } finally {
+      realFixture.controller.destroy();
+      realSession.dispose();
+    }
+
+    // 2. Three consecutive presses reusing pointerId=0 during pending cleanup must still report press 2 as cancelled_during_cleanup and start press 3
+    const firstAbort = createDeferredWithReject<void>();
+    const start = vi.fn(async () => undefined);
+    const stop = vi.fn(async () => undefined);
+    const abort = vi.fn(() => firstAbort.promise);
+    const host = {
+      location: new URL("https://render.lingguangcontent.com/seed-world/"),
+      lingguang: { asr: { start, stop, abort } }
+    } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>;
+    const reuseFixture = await createControllerFixture(undefined, undefined, createAsrClient(host));
+    try {
+      reuseFixture.controller.handlePointerDown(0);
+      await flushMicrotasks();
+      reuseFixture.controller.handlePointerCancel(0);
+      await flushMicrotasks();
+      seedWorldMonitor.clear();
+
+      // Press 2 with same pointerId=0, released during cleanup; then Press 3 also with pointerId=0
+      reuseFixture.controller.handlePointerDown(0);
+      reuseFixture.controller.handlePointerUp(0);
+      reuseFixture.controller.handlePointerDown(0);
+
+      firstAbort.resolve();
+      await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+      await flushMicrotasks();
+
+      const cancelledDuringCleanup = seedWorldMonitor
+        .getEvents()
+        .filter((e) => e.event === "asr_result" && e.payload.outcome === "cancelled_during_cleanup");
+      expect(cancelledDuringCleanup).toHaveLength(1);
+    } finally {
+      reuseFixture.controller.destroy();
+    }
+  });
 });
+
+function createDeferredWithReject<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 async function createControllerFixture(
   realSession?: AIChatSession, activity?: SeedWorldSessionActivity, voiceClient?: AsrClient

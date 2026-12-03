@@ -5,6 +5,7 @@ import {
   resolveSeedWorldVoiceOrbLayout
 } from "../src/SeedWorldHudLayout.ts";
 import { SeedWorldSessionActivity, readTraceWorldSnapshot } from "./SeedWorldSessionActivity.ts";
+import { seedWorldMonitor, type SeedWorldMonitorAsrResultInput } from "../src/SeedWorldMonitor.ts";
 import { SeedWorldCameraButton } from "../src/SeedWorldCameraButton.ts";
 import { SeedWorldTranscriptScroll } from "./SeedWorldTranscriptScroll.ts";
 import { composeAgentConfiguration, type AgentEditorExtension } from "@galacean/engine-ai-chat/ai-chat/agent-extensions";
@@ -266,6 +267,7 @@ interface VoiceAttempt {
   readonly session: AsrSession;
   readonly interaction: VoiceInteractionTrace;
   readonly startedAt: string;
+  readonly startedAtWallMs: number;
   readonly startedAtMilliseconds: number;
   readonly tailTuning: SeedWorldAsrTailTuning;
   readonly transcripts: Array<{
@@ -277,6 +279,9 @@ interface VoiceAttempt {
   }>;
   released: boolean;
   transcript: string;
+  transcriptTotalCount: number;
+  postReleaseTranscriptCount: number;
+  postStopTranscriptCount: number;
   listeningStartedAtMilliseconds?: number;
   releasedAtMilliseconds?: number;
   tailWindowStartedAtMilliseconds?: number;
@@ -291,6 +296,7 @@ interface VoiceAttempt {
   sessionId?: string;
   traceInteractionId?: string;
   traceRecorded: boolean;
+  monitorReported: boolean;
   error?: AsrError;
   completionPromise?: Promise<void>;
 }
@@ -299,11 +305,13 @@ type VoiceInteractionTraceEvent = NonNullable<AgentTraceAsr["interactionEvents"]
 
 interface VoiceInteractionTrace {
   readonly startedAt: string;
+  readonly startedAtWallMs: number;
   readonly startedAtMilliseconds: number;
   readonly pointerId?: number;
   readonly events: VoiceInteractionTraceEvent[];
   interrupted: boolean;
   interruptionReason?: string;
+  monitorReported: boolean;
 }
 
 type AssistantState =
@@ -452,6 +460,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
   private _asrCleanupPromise: Promise<void> | undefined;
   private _tracedVoiceAttempt: VoiceAttempt | undefined;
   private _pendingVoiceInteraction: VoiceInteractionTrace | undefined;
+  private _lastHudHideReportedExecutionId: string | undefined;
   // Native permission prompts blur and later refocus the WebView without
   // leaving the application. Treat those events as diagnostics, not as proof
   // that the user abandoned the active microphone session.
@@ -485,6 +494,20 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     this._traceStore = _activity.trace;
     this._debugController = debugController;
     this._asrClient = asrClient;
+    void this._asrClient.availability.then((availability) => {
+      if (this._destroyed) return;
+      const runtime = this._asrClient.getDiagnostics().runtime;
+      seedWorldMonitor.reportAsrAvailability({
+        available: availability.available,
+        ...("provider" in availability
+          ? { provider: availability.provider }
+          : { reason: availability.reason, message: availability.message }),
+        hasLingguang: runtime.hasLingguang,
+        hasNativeAsr: runtime.hasNativeAsr,
+        hasCandyJarCall: runtime.hasCandyJarCall,
+        isSecureContext: runtime.isSecureContext
+      });
+    });
     this._unsubscribeAsrDiagnostics = this._asrClient.subscribeDiagnostics((diagnostics) => {
       if (this._tracedVoiceAttempt) this._updateAsrTrace(this._tracedVoiceAttempt, diagnostics);
     });
@@ -579,6 +602,28 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
 
   hide(): void {
     if (this._destroyed) return;
+    const currentTask = this.session.snapshot.current;
+    const executionId = currentTask?.id;
+    if (
+      this.root.isActive &&
+      !this._turnHidden &&
+      this.session.canStop &&
+      (executionId === undefined || this._lastHudHideReportedExecutionId !== executionId)
+    ) {
+      const monitorSnap = this._activity.getMonitorTaskSnapshot(executionId);
+      this._activity.markClosedByUser(executionId);
+      this._lastHudHideReportedExecutionId = executionId;
+      seedWorldMonitor.reportLlmDismiss({
+        trigger: "hud_hide",
+        wasRunning: true,
+        taskId: currentTask?.taskId ?? monitorSnap?.taskId,
+        executionId: executionId ?? monitorSnap?.executionId,
+        currentStep: monitorSnap?.currentStep,
+        elapsedMs: monitorSnap?.elapsedMs,
+        taskOutcome: currentTask?.outcome?.status,
+        instruction: currentTask?.input ?? monitorSnap?.instruction
+      });
+    }
     this._clearResultTimer();
     this._view.controlButton.cancelGesture();
     this._view.layout.cancelReading();
@@ -649,9 +694,22 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
       if (!attempt) {
         if (this._pendingVoiceInteraction === interaction) this._pendingVoiceInteraction = undefined;
         this._recordVoiceInteractionEvent(interaction, "asr.start_failed");
+        const failedTrace = createFailedAsrTrace(error, this._asrClient.getDiagnostics(), interaction);
         this._traceStore.recordAsrRejection({
-          asr: createFailedAsrTrace(error, this._asrClient.getDiagnostics(), interaction),
+          asr: failedTrace,
           error
+        });
+        const endWall = Date.now();
+        seedWorldMonitor.reportAsrResult({
+          enabled: false,
+          recognized: false,
+          outcome: "start_failed",
+          totalDurationMs: Math.max(0, performance.now() - interaction.startedAtMilliseconds),
+          errorCode: failedTrace.error?.code,
+          errorMessage: failedTrace.error?.message,
+          errorFatal: true,
+          startTime: interaction.startedAtWallMs,
+          endTime: endWall
         });
         this._pressPointerId = undefined;
         this._releaseWorldInputForVoice();
@@ -710,6 +768,11 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
 
   async continue(): Promise<void> {
     if (this._destroyed) return;
+    const currentTask = this.session.snapshot.current;
+    seedWorldMonitor.reportLlmContinue({
+      taskId: currentTask?.taskId,
+      executionId: currentTask?.id
+    });
     let submission;
     try { submission = await this.session.continue(); }
     catch (error) {
@@ -735,6 +798,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     const viewer = this.application.getViewerSnapshot();
     const attachment = this.application.viewSnapshots?.acquireAttachments();
     let attachmentsAccepted = false;
+    let exportedPhotoCount = 0;
     if (typeof document !== "undefined") {
       document.dispatchEvent(new CustomEvent("seed-world-voice-submitted"));
     }
@@ -751,9 +815,20 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
         prepare: async signal => {
           await this._waitForAsrCleanup();
           signal.throwIfAborted();
-          return await attachment?.export() ?? [];
+          const observations = await attachment?.export() ?? [];
+          exportedPhotoCount = observations.length;
+          return observations;
         },
-        onAttachmentsAccepted: () => { attachmentsAccepted = true; },
+        onAttachmentsAccepted: () => {
+          attachmentsAccepted = true;
+          const photoCount = exportedPhotoCount || attachment?.references?.length || 0;
+          if (photoCount > 0) {
+            seedWorldMonitor.reportPhotoEvent({
+              action: "submitted",
+              photoCount
+            });
+          }
+        },
         release: () => attachment?.release()
       }, { asr, id: activeTraceInteractionId }).completion;
       if (this._state.kind === "voice") this._transition(this._agentPresentation ?? { kind: "idle" });
@@ -838,6 +913,23 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     const revision = this._turnRevision;
     return () => {
       if (this._destroyed || revision !== this._turnRevision || this._turnHidden) return;
+      const snapshot = this.session.snapshot;
+      const currentTask = snapshot.current;
+      const wasRunning = this.session.canStop;
+      const monitorSnap = this._activity.getMonitorTaskSnapshot(currentTask?.id);
+      if (wasRunning) {
+        this._activity.markClosedByUser(currentTask?.id);
+      }
+      seedWorldMonitor.reportLlmDismiss({
+        trigger: "gesture_dismiss",
+        wasRunning,
+        taskId: currentTask?.taskId ?? monitorSnap?.taskId,
+        executionId: currentTask?.id ?? monitorSnap?.executionId,
+        currentStep: monitorSnap?.currentStep,
+        elapsedMs: monitorSnap?.elapsedMs,
+        taskOutcome: currentTask?.outcome?.status,
+        instruction: currentTask?.input ?? monitorSnap?.instruction
+      });
       this._turnHidden = true;
       this._clearResultTimer();
       this._view.layout.setPanelVisible(false, 0.22);
@@ -873,6 +965,18 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     }
     const availability = this._asrClient.getDiagnostics().availability;
     if (availability?.available === false) {
+      const now = Date.now();
+      seedWorldMonitor.reportAsrResult({
+        enabled: false,
+        recognized: false,
+        outcome: "unavailable",
+        errorCode: availability.reason,
+        errorMessage: availability.message,
+        errorFatal: true,
+        totalDurationMs: 0,
+        startTime: now,
+        endTime: now
+      });
       this._showFeedback("asr-unavailable", availability.message);
       return;
     }
@@ -892,13 +996,13 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     // Suspend the lower world surface as well so a second pointer cannot start
     // navigation while the voice interaction is active.
     this._captureWorldInputForVoice();
-    void this._startListeningAfterCleanup(pointerId).finally(() => {
-      if (this._pressPointerId === pointerId && this._state.kind !== "voice") {
-        this._pressPointerId = undefined;
-        this._releaseWorldInputForVoice();
-      }
+    void this._startListeningAfterCleanup(pointerId, interaction).finally(() => {
       if (this._pendingVoiceInteraction === interaction && this._state.kind !== "voice") {
         this._pendingVoiceInteraction = undefined;
+        if (this._pressPointerId === pointerId) {
+          this._pressPointerId = undefined;
+          this._releaseWorldInputForVoice();
+        }
       }
     });
   }
@@ -926,6 +1030,10 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
       this._recordVoiceInteractionEvent(traceTarget.interaction, type, { pointerId }, traceTarget.attempt);
     if (this._pressPointerId !== pointerId) return;
     this._pressPointerId = undefined;
+    if (this._pendingVoiceInteraction?.pointerId === pointerId && this._state.kind !== "voice") {
+      this._pendingVoiceInteraction = undefined;
+      this._releaseWorldInputForVoice();
+    }
     triggerVoiceHaptic("release");
     if (typeof document !== "undefined") {
       document.dispatchEvent(new CustomEvent("seed-world-voice-submitted"));
@@ -969,15 +1077,18 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     if (outcome.status === "aborted") {
       this._showFeedback("invalid-speech", "未识别到文字");
       this._recordAsrRejection(attempt, "未识别到文字");
+      this._reportVoiceAttemptMonitor(attempt, "cancelled", { errorMessage: "未识别到文字" });
       return;
     }
     const task = outcome.text.trim();
     if (!task) {
       this._showFeedback("invalid-speech", "未识别到文字");
       this._recordAsrRejection(attempt, "未识别到文字");
+      this._reportVoiceAttemptMonitor(attempt, "empty_text", { errorMessage: "未识别到文字" });
       return;
     }
     attempt.traceRecorded = true;
+    this._reportVoiceAttemptMonitor(attempt, "recognized", { recognizedText: task });
     const asrTrace = createAsrTrace(attempt, this._asrClient.getDiagnostics());
     this._updateAsrTrace(attempt, asrTrace.diagnostics);
     if (this._tracedVoiceAttempt === attempt) this._tracedVoiceAttempt = undefined;
@@ -989,12 +1100,17 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
       session,
       interaction,
       startedAt: interaction.startedAt,
+      startedAtWallMs: interaction.startedAtWallMs,
       startedAtMilliseconds: interaction.startedAtMilliseconds,
       tailTuning: this._getAsrTailTuning(),
       transcripts: [],
       released: false,
       transcript: "",
-      traceRecorded: false
+      transcriptTotalCount: 0,
+      postReleaseTranscriptCount: 0,
+      postStopTranscriptCount: 0,
+      traceRecorded: false,
+      monitorReported: false
     };
   }
 
@@ -1011,17 +1127,21 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
         previousTranscript?.seq !== payload.seq ||
         previousTranscript?.isFinal !== payload.isFinal)
     ) {
+      const phase =
+        attempt.stopRequestedAtMilliseconds !== undefined
+          ? "after-stop"
+          : attempt.releasedAtMilliseconds !== undefined
+            ? "after-release-before-stop"
+            : "before-release";
+      attempt.transcriptTotalCount += 1;
+      if (phase !== "before-release") attempt.postReleaseTranscriptCount += 1;
+      if (phase === "after-stop") attempt.postStopTranscriptCount += 1;
       attempt.transcripts.push({
         elapsedMilliseconds: receivedAtMilliseconds - attempt.startedAtMilliseconds,
         text: attempt.transcript,
         seq: payload.seq,
         isFinal: payload.isFinal,
-        phase:
-          attempt.stopRequestedAtMilliseconds !== undefined
-            ? "after-stop"
-            : attempt.releasedAtMilliseconds !== undefined
-              ? "after-release-before-stop"
-              : "before-release"
+        phase
       });
       if (attempt.transcripts.length > 32) attempt.transcripts.shift();
     }
@@ -1049,6 +1169,11 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
       error.error === "no-speech" ? "invalid-speech" : error.error === "unsupported" ? "asr-unavailable" : "asr-error";
     this._showFeedback(category, getAsrDisplayMessage(error));
     this._recordAsrRejection(attempt, error);
+    this._reportVoiceAttemptMonitor(attempt, error.error === "unsupported" ? "unavailable" : "error", {
+      errorCode: error.code ?? error.error,
+      errorMessage: error.message ?? getAsrDisplayMessage(error),
+      errorFatal: Boolean(error.fatal)
+    });
   }
 
   private _rejectSpeechAttempt(attempt: VoiceAttempt, message: "说话时间太短" | "未识别到文字"): void {
@@ -1057,14 +1182,44 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     attempt.transcript = "";
     this._showFeedback("invalid-speech", message);
     this._recordVoiceInteractionEvent(attempt.interaction, "asr.abort_requested", {}, attempt);
-    const cleanup = this._abortVoiceAttempt(attempt, () => this._recordAsrRejection(attempt, message));
+    const rejectionOutcome = message === "说话时间太短" ? "too_short" : "empty_text";
+    const cleanup = this._abortVoiceAttempt(attempt, () => {
+      this._recordAsrRejection(attempt, message);
+      this._reportVoiceAttemptMonitor(attempt, rejectionOutcome, { errorMessage: message });
+    });
     this._trackAsrCleanup(cleanup);
   }
 
-  private async _startListeningAfterCleanup(pointerId: number): Promise<void> {
+  private async _startListeningAfterCleanup(pointerId: number, interaction: VoiceInteractionTrace): Promise<void> {
+    const hadPendingCleanup = this._asrCleanupPromise !== undefined;
     await this._waitForAsrCleanup();
-    if (this._destroyed || this._pressPointerId !== pointerId) {
-      if (this._pendingVoiceInteraction?.pointerId === pointerId) this._pendingVoiceInteraction = undefined;
+    if (
+      this._destroyed ||
+      this._pressPointerId !== pointerId ||
+      this._pendingVoiceInteraction !== interaction ||
+      interaction.interrupted
+    ) {
+      if (this._pendingVoiceInteraction === interaction) {
+        this._pendingVoiceInteraction = undefined;
+      }
+      if (!this._destroyed && !interaction.monitorReported) {
+        interaction.monitorReported = true;
+        const outcome = hadPendingCleanup
+          ? "cancelled_during_cleanup"
+          : interaction.interrupted
+            ? "cancelled"
+            : "too_short";
+        seedWorldMonitor.reportAsrResult({
+          enabled: false,
+          recognized: false,
+          outcome,
+          interruptionReason:
+            interaction.interruptionReason ?? (hadPendingCleanup ? "cleanup_wait_released" : "released_before_start"),
+          totalDurationMs: Math.max(0, performance.now() - interaction.startedAtMilliseconds),
+          startTime: interaction.startedAtWallMs,
+          endTime: Date.now()
+        });
+      }
       return;
     }
     await this.startListening();
@@ -1086,6 +1241,11 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     if (outcome.status !== "failed") await attempt.session.released;
     if (outcome.status === "failed") {
       this._recordVoiceInteractionEvent(attempt.interaction, "asr.cleanup_failed", {}, attempt);
+      this._reportVoiceAttemptMonitor(attempt, "cleanup_failed", {
+        errorCode: outcome.error.code ?? outcome.error.error,
+        errorMessage: outcome.error.message ?? getAsrDisplayMessage(outcome.error),
+        errorFatal: Boolean(outcome.error.fatal)
+      });
     }
     finishTrace();
     if (outcome.status === "failed" && !this._destroyed) {
@@ -1141,12 +1301,15 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
   }
 
   private _createVoiceInteraction(pointerId?: number): VoiceInteractionTrace {
+    const startedAtWallMs = Date.now();
     return {
-      startedAt: new Date().toISOString(),
+      startedAt: new Date(startedAtWallMs).toISOString(),
+      startedAtWallMs,
       startedAtMilliseconds: performance.now(),
       pointerId,
       events: [],
-      interrupted: false
+      interrupted: false,
+      monitorReported: false
     };
   }
 
@@ -1233,7 +1396,64 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
       this._traceStore.recordAsrOutcome({ text: attempt.transcript,
         asr: createAsrTrace(attempt, this._asrClient.getDiagnostics()), error }, "cancelled");
     }
+    this._reportVoiceAttemptMonitor(attempt, "cancelled", { interruptionReason: reason });
     if (this._tracedVoiceAttempt === attempt) this._tracedVoiceAttempt = undefined;
+  }
+
+  private _reportVoiceAttemptMonitor(
+    attempt: VoiceAttempt,
+    outcome: SeedWorldMonitorAsrResultInput["outcome"],
+    extra: Partial<Pick<SeedWorldMonitorAsrResultInput, "recognizedText" | "errorCode" | "errorMessage" | "errorFatal" | "interruptionReason">> = {}
+  ): void {
+    if (attempt.monitorReported) return;
+    attempt.monitorReported = true;
+    const nowPerf = performance.now();
+    const endedAtPerf = attempt.endedAtMilliseconds ?? nowPerf;
+    const startDurationMs =
+      attempt.listeningStartedAtMilliseconds === undefined
+        ? undefined
+        : Math.max(0, attempt.listeningStartedAtMilliseconds - attempt.startedAtMilliseconds);
+    const listeningDurationMs =
+      attempt.listeningStartedAtMilliseconds === undefined || attempt.releasedAtMilliseconds === undefined
+        ? undefined
+        : Math.max(0, attempt.releasedAtMilliseconds - attempt.listeningStartedAtMilliseconds);
+    const finalizationDurationMs =
+      attempt.releasedAtMilliseconds === undefined
+        ? undefined
+        : Math.max(0, endedAtPerf - attempt.releasedAtMilliseconds);
+    const releaseToStopMs =
+      attempt.releasedAtMilliseconds === undefined || attempt.stopRequestedAtMilliseconds === undefined
+        ? undefined
+        : Math.max(0, attempt.stopRequestedAtMilliseconds - attempt.releasedAtMilliseconds);
+    const stopToEndMs =
+      attempt.stopRequestedAtMilliseconds === undefined
+        ? undefined
+        : Math.max(0, endedAtPerf - attempt.stopRequestedAtMilliseconds);
+    const text = extra.recognizedText ?? attempt.transcript;
+    seedWorldMonitor.reportAsrResult({
+      enabled: attempt.listeningStartedAtMilliseconds !== undefined,
+      recognized: outcome === "recognized",
+      outcome,
+      asrSessionId: attempt.sessionId ?? attempt.error?.sessionId ?? attempt.session.id,
+      recognizedText: text,
+      startDurationMs,
+      listeningDurationMs,
+      finalizationDurationMs,
+      releaseToStopMs,
+      stopToEndMs,
+      totalDurationMs: Math.max(0, endedAtPerf - attempt.startedAtMilliseconds),
+      transcriptCount: attempt.transcriptTotalCount,
+      postReleaseTranscriptCount: attempt.postReleaseTranscriptCount,
+      postStopTranscriptCount: attempt.postStopTranscriptCount,
+      finalTextWasFinal: attempt.lastTranscriptIsFinal,
+      endReason: attempt.endReason,
+      interruptionReason: extra.interruptionReason ?? attempt.interaction.interruptionReason,
+      errorCode: extra.errorCode ?? attempt.error?.code ?? attempt.error?.error,
+      errorMessage: extra.errorMessage ?? attempt.error?.message,
+      errorFatal: extra.errorFatal ?? (attempt.error ? Boolean(attempt.error.fatal) : undefined),
+      startTime: attempt.startedAtWallMs,
+      endTime: Date.now()
+    });
   }
 
   private _isVoiceInteractionBusy(): boolean {

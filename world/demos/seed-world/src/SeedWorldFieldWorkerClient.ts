@@ -94,8 +94,12 @@ export class SeedWorldFieldWorkerClient {
       }
     });
     worker.addEventListener("error", (event) => {
+      event.preventDefault?.();
       if (worker !== this._worker) return;
       const error = new Error(event.message || "Seed World field worker failed");
+      if (typeof window !== "undefined") {
+        window.__seedWorldMonitor?.reportRuntimeError("worker_error", error, "field-worker");
+      }
       this._startupError = error;
       this._workerReady = false;
       for (const pending of this._pending.values()) {
