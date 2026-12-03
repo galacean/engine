@@ -1,0 +1,43 @@
+.github/workflows/release-editor-kit.yml
+  s_c453592f41a650::t_407a13272a3cab 68
+.github/workflows/release-official-kit.yml
+  s_c453592f41a650::t_2c446a35e20888 58
+.github/workflows/release.yml
+  s_c453592f41a650::t_ec5bd11fc14470 82
+docs/en/physics/overall.mdx
+  s_c453592f41a650::t_105225512a8168 28-37,40
+docs/zh/physics/overall.mdx
+  s_c453592f41a650::t_c6e7c84d7988cd 28-37,40
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_c453592f41a650::t_8eaa377efa77d0 234-239
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_c453592f41a650::t_af99a190db299d 2,16-18,20-24,26,29,31-32,34-38,41-45,47-56,67,70-74,92-94,99,105-108,110,115,117,122-124,126-128,133,138,143,148,151-159
+packages/physics-physx/README.md
+  s_c453592f41a650::t_eaea77b7cf112c 30-31
+rollup.config.js
+  s_c453592f41a650::t_32542a81555502 128-137,274-304,311,345-357,360
+scripts/build-official-preload.js
+  s_c453592f41a650::t_10cbdd2c38705f 35,59-66
+scripts/test-editor-preload.js
+  s_c453592f41a650::t_3ef587a62920e1 38,43-54,59,73-90
+tests/src/loader/PrefabResource.test.ts
+  s_c453592f41a650::t_690f66ee8a8586 43,528-567,680,684-685,701-711,718,726-727,738-740
+tests/src/loader/SceneFormatV2.test.ts
+  s_c453592f41a650::t_3b4e01f4155f09 12-13,22-23,419-457
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ff282d068cb78be12d544217f392ac5bf4b3d3bd",
+  "prompts": {},
+  "sessions": {
+    "s_c453592f41a650": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aeb-3438-7ef2-ae83-d67fabaf87d9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
