@@ -84,8 +84,7 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     this._pxJoint.setHardLimit(
       PhysXHingeJoint._toLimitRadians(lowerLimit),
       PhysXHingeJoint._toLimitRadians(upperLimit),
-      contactDist,
-      0
+      contactDist
     );
   }
 
