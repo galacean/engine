@@ -64,7 +64,7 @@ export class BasicRenderPipeline {
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
     this._depthPrepass = new DepthPrepass(engine);
-    DepthPrepass.clearCameraBindings(camera);
+    DepthPrepass.resetCameraBindings(camera);
     this._saoPass = new ScalableAmbientObscurancePass(engine, shaders.scalableAmbientOcclusion);
     this._ssrPass = new ScreenSpaceReflectionPass(camera, shaders.screenSpaceReflection);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
@@ -94,12 +94,16 @@ export class BasicRenderPipeline {
 
   /**
    * @internal
-   * Release per-camera pass resources and reset fallback depth/normal texture bindings when the camera is disabled.
+   * Release per-camera pass resources and reset transient texture bindings when the camera is disabled.
    */
   _onCameraDisabled(): void {
     this._ssrPass.onDisable();
+    this._cascadedShadowCasterPass.release();
     this._depthPrepass.release(this._camera);
     this._saoPass.release(this._camera);
+    this._camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    this._opaqueTexturePass.release();
+    this._finalPass.release();
   }
 
   /**
@@ -108,7 +112,7 @@ export class BasicRenderPipeline {
    */
   _onCameraCloned(): void {
     const camera = this._camera;
-    DepthPrepass.clearCameraBindings(camera);
+    DepthPrepass.resetCameraBindings(camera);
     this._ssrPass.resetCameraBindings();
     const shaderData = camera.shaderData;
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);

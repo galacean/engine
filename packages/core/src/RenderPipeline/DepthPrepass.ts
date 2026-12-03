@@ -29,7 +29,7 @@ export class DepthPrepass extends PipelinePass {
   /**
    * Bind safe fallback textures for `camera_DepthTexture` and `camera_DepthNormalsTexture` when not already bound.
    */
-  static clearCameraBindings(camera: Camera): void {
+  static resetCameraBindings(camera: Camera): void {
     const basicResources = camera.engine._basicResources;
     const cameraShaderData = camera.shaderData;
     const whiteTexture = basicResources.whiteTexture2D;
@@ -56,7 +56,7 @@ export class DepthPrepass extends PipelinePass {
 
     // Reset to fallback textures before recreating or binding the FBO to release old bindings
     // and prevent WebGL feedback loops when custom prepass shaders declare camera depth or normal samplers.
-    DepthPrepass.clearCameraBindings(camera);
+    DepthPrepass.resetCameraBindings(camera);
 
     const { width, height } = camera.pixelViewport;
     const renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
@@ -115,11 +115,11 @@ export class DepthPrepass extends PipelinePass {
   }
 
   release(camera?: Camera): void {
-    if (camera) {
-      DepthPrepass.clearCameraBindings(camera);
-    }
     const renderTarget = this.renderTarget;
     if (renderTarget) {
+      if (camera) {
+        DepthPrepass.resetCameraBindings(camera);
+      }
       this.engine._renderTargetPool.freeRenderTarget(renderTarget);
       this.renderTarget = null;
     }

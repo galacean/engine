@@ -197,6 +197,7 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
             surfaceData.bitangent = v.bitangentWS;
             mat3 tbn = mat3(v.tangentWS, v.bitangentWS, v.normalWS);
         #else
+            // Pass unflipped geometric normal to match vertex TBN; getNormalByNormalTexture applies isFrontFacing once.
             mat3 tbn = getTBNByDerivatives(uv, normal * (float(isFrontFacing) * 2.0 - 1.0), v.positionWS, isFrontFacing);
             surfaceData.tangent = tbn[0];
             surfaceData.bitangent = tbn[1];

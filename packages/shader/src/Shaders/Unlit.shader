@@ -26,7 +26,7 @@ Shader "Unlit" {
 
   SubShader "Default" {
     UsePass "Pipeline/ShadowCaster/Default/ShadowCaster"
-    UsePass "Pipeline/DepthOnly/Default/UnlitDepthOnly"
+    UsePass "Pipeline/DepthOnly/Default/DepthOnly"
 
     Pass "Forward Pass" {
       Tags { pipelineStage = "Forward" }
@@ -153,6 +153,6 @@ Shader "Unlit" {
       }
     }
 
-    UsePass "Pipeline/DepthNormals/Default/UnlitDepthNormals"
+    UsePass "Pipeline/DepthNormals/Default/DepthNormals"
   }
 }

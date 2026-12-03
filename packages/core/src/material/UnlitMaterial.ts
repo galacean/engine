@@ -61,6 +61,7 @@ export class UnlitMaterial extends BaseMaterial {
     const shaderData = this.shaderData;
 
     shaderData.enableMacro("MATERIAL_OMIT_NORMAL");
+    shaderData.enableMacro("MATERIAL_OMIT_VERTEX_COLOR");
     shaderData.enableMacro("MATERIAL_NEED_TILING_OFFSET");
 
     shaderData.setColor(UnlitMaterial._baseColorProp, new Color(1, 1, 1, 1));

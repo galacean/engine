@@ -1,12 +1,10 @@
 #ifndef DEPTH_NORMALS_COMMON_INCLUDED
 #define DEPTH_NORMALS_COMMON_INCLUDED
 
-#include "ShaderLibrary/Common/Common.glsl"
-
 // RGBA16F channel layout (empty background is cleared to (0, 0, 0, 0)):
-// rgb = unit worldNormal, a = roughness
-vec4 packDepthNormals(vec3 worldNormal, float roughness) {
-  return vec4(safeNormalize(worldNormal), saturate(roughness));
+// rgb = unit worldNormal, a = roughness in [0, 1]
+vec4 packDepthNormals(vec3 unitWorldNormal, float roughness) {
+  return vec4(unitWorldNormal, roughness);
 }
 
 bool unpackDepthNormals(vec4 texel, out vec3 worldNormal, out float roughness) {

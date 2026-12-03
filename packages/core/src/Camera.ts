@@ -9,6 +9,7 @@ import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { VirtualCamera } from "./VirtualCamera";
 import { ignoreClone } from "./clone/CloneDecorators";
+import type { ICloneHook } from "./clone/ICloneHook";
 import { AntiAliasing } from "./enums/AntiAliasing";
 import { CameraClearFlags } from "./enums/CameraClearFlags";
 import { CameraModifyFlags } from "./enums/CameraModifyFlags";
@@ -39,7 +40,7 @@ class MathTemp {
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
-export class Camera extends Component {
+export class Camera extends Component implements ICloneHook<Camera> {
   /** @internal */
   static _cameraDepthTextureProperty = ShaderProperty.getByName("camera_DepthTexture");
   /** @internal */
@@ -757,6 +758,7 @@ export class Camera extends Component {
 
   /**
    * @internal
+   * @inheritdoc
    */
   _onClone(target: Camera): void {
     target._renderPipeline._onCameraCloned();
