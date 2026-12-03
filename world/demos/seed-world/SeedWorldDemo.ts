@@ -3598,7 +3598,10 @@ export async function mountSeedWorldDemo(
       },
       prepareFarmingPresentation: () => farmingHost?.runtime?.preparePresentation(),
       prepareAnimalPresentation: () => animals?.preparePresentation(),
-      prepareAnimalShaderWarmup: (signal) => animals?.prepareShaderWarmup(signal),
+      prepareAnimalShaderWarmup: (signal) =>
+        animals?.prepareShaderWarmup(signal, {
+          includeUnloadedSpecies: pageUrl.searchParams.get("agentTrace") === "1"
+        }),
       prepareVegetationPresentation: () => publication!.current?.vegetation?.preparePresentation(),
       prepareMasonryPresentation: () =>
         publication?.current?.masonry ? nativeBuildingHost?.synchronize().catch(() => {}) : undefined,
