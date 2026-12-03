@@ -3,11 +3,6 @@ import { resolveRefItem } from "../../../schema/refs";
 import type { CallSpec, ComponentRef, MutationBlock, RefItem, SignalListener } from "../../../schema/CommonSchema";
 import { type ParserContext, ParserType } from "./ParserContext";
 
-interface PropertyTarget {
-  instance: any;
-  copyNested?: boolean;
-}
-
 export class ReflectionParser {
   /** @internal shared with HierarchyParser; each use must length=0 -> getComponents -> read -> length=0 synchronously. */
   static _componentBuffer: Component[] = [];
@@ -21,12 +16,21 @@ export class ReflectionParser {
    * Apply v2 props to a component/object instance.
    * Each prop value is resolved recursively (handling $ref, $number, $type, $class, $entity, $component, $signal).
    */
-  parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
-    if (!props) return Promise.resolve(instance);
-    return this._parseProps(
-      Promise.resolve(instance).then((instance) => ({ instance })),
-      props
-    );
+  async parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
+    if (!props) return instance;
+
+    const owner = Promise.resolve(instance);
+    const writes: Promise<void>[] = [];
+    for (const key in props) {
+      const resolved = this._resolveValue(props[key], owner, key);
+      writes.push(
+        Promise.all([owner, resolved]).then(([target, value]) => {
+          target[key] = value;
+        })
+      );
+    }
+    await Promise.all(writes);
+    return owner;
   }
 
   /**
@@ -78,20 +82,6 @@ export class ReflectionParser {
     return this.parseCalls(this.parseProps(target, block.props), block.calls);
   }
 
-  private async _parseProps(target: Promise<PropertyTarget>, props: Record<string, unknown>): Promise<any> {
-    const writes: Promise<void>[] = [];
-    for (const key in props) {
-      const resolved = this._resolveValue(props[key], target, key);
-      writes.push(
-        Promise.all([target, resolved]).then(([{ instance }, value]) => {
-          instance[key] = value;
-        })
-      );
-    }
-    await Promise.all(writes);
-    return (await target).instance;
-  }
-
   /**
    * Resolve a v2 value with $ prefix detection.
    *
@@ -107,7 +97,7 @@ export class ReflectionParser {
    * 9. { $signal }    → signal binding
    * 10. plain object  → apply a partial update to the current value
    */
-  private _resolveValue(value: unknown, parent?: Promise<PropertyTarget>, key?: string): Promise<any> {
+  private _resolveValue(value: unknown, parent?: Promise<any>, key?: string): Promise<any> {
     if (value == null || typeof value !== "object") return Promise.resolve(value);
     if (Array.isArray(value)) return Promise.all(value.map((v) => this._resolveValue(v, parent)));
 
@@ -173,40 +163,22 @@ export class ReflectionParser {
     // $signal — signal binding: register listeners on the existing Signal instance
     if ("$signal" in obj) {
       return Promise.resolve(parent).then((target) =>
-        this._resolveSignal(key === undefined ? undefined : target!.instance[key], obj.$signal as SignalListener[])
+        this._resolveSignal(key === undefined ? undefined : target[key], obj.$signal as SignalListener[])
       );
     }
 
     let observedOwner: any;
-    const target = Promise.resolve(parent).then((owner): PropertyTarget => {
-      const current = key === undefined ? undefined : owner!.instance[key];
-      if (!current || typeof current !== "object" || Array.isArray(current)) return { instance: {} };
-
-      if (owner!.copyNested || Object.isFrozen(current)) {
-        if (typeof current.clone === "function") return { instance: current.clone() };
-        const prototype = Object.getPrototypeOf(current);
-        if (
-          owner!.copyNested ||
-          prototype === Object.prototype ||
-          prototype === null ||
-          Object.keys(obj).some((key) => Object.getOwnPropertyDescriptor(current, key)?.writable === false)
-        ) {
-          // Shared defaults are copied only along the paths the override writes.
-          return { instance: Object.assign(Object.create(prototype), current), copyNested: true };
-        }
-        // A frozen class accessor may still write private fields on its original receiver.
-      } else if (
-        current._onValueChanged &&
-        typeof current.clone === "function" &&
-        typeof current.copyFrom === "function"
-      ) {
+    const target = Promise.resolve(parent).then((owner) => {
+      const current = key === undefined ? undefined : owner[key];
+      if (!current || typeof current !== "object" || Array.isArray(current)) return {};
+      if (current._onValueChanged && typeof current.clone === "function" && typeof current.copyFrom === "function") {
         // Stage sparse edits to observed vectors until they can be published as a single change.
-        observedOwner = owner!.instance;
-        return { instance: {} };
+        observedOwner = owner;
+        return {};
       }
-      return { instance: current };
+      return current;
     });
-    return this._parseProps(target, obj).then((value) => {
+    return this.parseProps(target, obj).then((value) => {
       if (observedOwner) {
         const current = observedOwner[key!];
         current.copyFrom(Object.assign(current.clone(), value));

@@ -2,7 +2,6 @@ import { expect, beforeAll, afterAll, describe, it, vi } from "vitest";
 import { WebGLEngine } from "@galacean/engine";
 import {
   AssetPromise,
-  assignmentClone,
   AssetType,
   AudioClip,
   AudioSource,
@@ -14,7 +13,6 @@ import {
   TrailRenderer
 } from "@galacean/engine-core";
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
-import { Vector3, type Vector3Like } from "@galacean/engine-math";
 import { PrefabParser } from "../../../packages/loader/src/prefab/PrefabParser";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
 import type { PrefabFile } from "../../../packages/loader/src/schema/PrefabSchema";
@@ -44,38 +42,10 @@ class ReferenceScript extends Script {
   overrideTarget: ReferenceScript = null;
 }
 
-class FrozenSnapshotScript extends Script {
-  @assignmentClone
-  private _direction: Readonly<Vector3Like> = Object.freeze(new Vector3(0, 1, 0));
-  @assignmentClone
-  private _plain: Readonly<{ x: number; y: number }> = Object.freeze({ x: 1, y: 2 });
-
-  get direction(): Readonly<Vector3Like> {
-    return this._direction;
-  }
-
-  set direction(value: Readonly<Vector3Like>) {
-    const length = Math.hypot(value.x, value.y, value.z);
-    if (length > 0) {
-      this._direction = Object.freeze(new Vector3(value.x / length, value.y / length, value.z / length));
-    }
-  }
-
-  get plain(): Readonly<{ x: number; y: number }> {
-    return this._plain;
-  }
-
-  set plain(value: Readonly<{ x: number; y: number }>) {
-    this._plain = Object.freeze({ x: value.x, y: value.y });
-  }
-}
-
 Loader.registerClass("MeshRenderer", MeshRenderer);
 Loader.registerClass("DiceScript", DiceScript);
 Loader.registerClass("OverrideCallScript", OverrideCallScript);
 Loader.registerClass("ReferenceScript", ReferenceScript);
-Loader.registerClass("FrozenSnapshotScript", FrozenSnapshotScript);
-Loader.registerClass("Vector3", Vector3);
 
 beforeAll(async () => {
   const canvas = document.createElement("canvas");
@@ -504,6 +474,54 @@ describe("Prefab instance overrides", () => {
     root.destroy();
     // @ts-ignore
     delete engine.resourceManager._objectPool["nested-calls.prefab"];
+  });
+
+  it("applies asynchronous component overrides in declaration order", async () => {
+    const baseKey = "ordered-overrides.prefab";
+    const numberKey = "ordered-overrides.json";
+    const base: PrefabFile = { version: "2.0", refs: [], entities: [{ name: "base" }], components: [], root: 0 };
+    engine.resourceManager.registerVirtualResources([
+      {
+        virtualPath: baseKey,
+        path: "data:application/json," + encodeURIComponent(JSON.stringify(base)),
+        type: AssetType.Prefab
+      },
+      { virtualPath: numberKey, path: "data:application/json,1", type: AssetType.JSON }
+    ]);
+
+    const selector = { type: "Transform", index: 0 };
+    const data: PrefabFile = {
+      version: "2.0",
+      refs: [{ url: baseKey }, { url: numberKey, key: "data" }],
+      entities: [
+        {
+          instance: {
+            asset: 0,
+            overrides: {
+              componentProps: [
+                { path: [], selector, calls: [{ method: "setPosition", args: [{ $ref: 1 }, 2, 0] }] },
+                { path: [], selector, props: { position: { z: 3 } }, calls: [{ method: "translate", args: [1, 0, 0] }] }
+              ]
+            }
+          }
+        }
+      ],
+      components: [],
+      root: 0
+    };
+
+    let root: Entity | undefined;
+    try {
+      const prefab = await engine.resourceManager.load<PrefabResource>({
+        url: "data:application/json," + encodeURIComponent(JSON.stringify(data)),
+        type: AssetType.Prefab
+      });
+      root = prefab.instantiate();
+      expect(root.transform.position).toMatchObject({ x: 2, y: 2, z: 3 });
+    } finally {
+      root?.destroy();
+      engine.resourceManager.unregisterVirtualResources([baseKey, numberKey]);
+    }
   });
 
   it("should add components via addedComponents", async () => {
@@ -1074,107 +1092,5 @@ describe("Cross-prefab $component ref", () => {
     root.destroy();
     // @ts-ignore
     delete engine.resourceManager._objectPool["deep-comp-nested.prefab"];
-  });
-});
-
-describe("Frozen snapshot properties", () => {
-  it("applies asynchronous partial overrides in declaration order and preserves frozen snapshots", async () => {
-    const baseKey = "frozen-snapshot-base.prefab";
-    const numberKey = "frozen-snapshot-direction.json";
-    const basePrefabData: PrefabFile = {
-      version: "2.0",
-      refs: [],
-      entities: [{ name: "base", components: [0] }],
-      components: [{ type: "FrozenSnapshotScript" }],
-      root: 0
-    };
-    engine.resourceManager.registerVirtualResources([
-      {
-        virtualPath: baseKey,
-        path: "data:application/json," + encodeURIComponent(JSON.stringify(basePrefabData)),
-        type: AssetType.Prefab
-      },
-      { virtualPath: numberKey, path: "data:application/json,1", type: AssetType.JSON }
-    ]);
-    const basePrefab = await engine.resourceManager.load<PrefabResource>(baseKey);
-
-    const wrapperPrefabData: PrefabFile = {
-      version: "2.0",
-      refs: [{ url: baseKey }, { url: numberKey, key: "data" }],
-      entities: [
-        { name: "wrapper", children: [1, 2, 3] },
-        { instance: { asset: 0 } },
-        {
-          instance: {
-            asset: 0,
-            overrides: {
-              componentProps: [
-                {
-                  path: [],
-                  selector: { type: "FrozenSnapshotScript", index: 0 },
-                  props: { direction: { x: { $ref: 1 } }, plain: { y: 9 } }
-                },
-                {
-                  path: [],
-                  selector: { type: "FrozenSnapshotScript", index: 0 },
-                  props: { direction: { z: 1 } }
-                }
-              ]
-            }
-          }
-        },
-        {
-          instance: {
-            asset: 0,
-            overrides: {
-              componentProps: [
-                {
-                  path: [],
-                  selector: { type: "FrozenSnapshotScript", index: 0 },
-                  props: { direction: { $type: "Vector3", $args: [0, 0, 2] } }
-                }
-              ]
-            }
-          }
-        }
-      ],
-      components: [],
-      root: 0
-    };
-
-    let wrapper: ReturnType<typeof basePrefab.instantiate> | null = null;
-    let freshBase: ReturnType<typeof basePrefab.instantiate> | null = null;
-    try {
-      const wrapperPrefab = await engine.resourceManager.load<PrefabResource>({
-        url: "data:application/json," + encodeURIComponent(JSON.stringify(wrapperPrefabData)),
-        type: AssetType.Prefab
-      });
-      wrapper = wrapperPrefab.instantiate();
-      freshBase = basePrefab.instantiate();
-
-      const sibling = wrapper.children[0].getComponent(FrozenSnapshotScript);
-      const partial = wrapper.children[1].getComponent(FrozenSnapshotScript);
-      const replaced = wrapper.children[2].getComponent(FrozenSnapshotScript);
-      const fresh = freshBase.getComponent(FrozenSnapshotScript);
-
-      expect(sibling.direction).toMatchObject({ x: 0, y: 1, z: 0 });
-      expect(sibling.plain).toEqual({ x: 1, y: 2 });
-      expect(fresh.direction).toMatchObject({ x: 0, y: 1, z: 0 });
-      expect(fresh.plain).toEqual({ x: 1, y: 2 });
-
-      expect(partial.direction.x).toBeCloseTo(0.5);
-      expect(partial.direction.y).toBeCloseTo(0.5);
-      expect(partial.direction.z).toBeCloseTo(Math.SQRT1_2);
-      expect(partial.plain).toEqual({ x: 1, y: 9 });
-      expect(Object.isFrozen(partial.direction)).toBe(true);
-      expect(Object.isFrozen(partial.plain)).toBe(true);
-
-      expect(replaced.direction).toMatchObject({ x: 0, y: 0, z: 1 });
-      expect(Object.isFrozen(replaced.direction)).toBe(true);
-    } finally {
-      wrapper?.destroy();
-      freshBase?.destroy();
-      engine.resourceManager.unregisterVirtualResources([baseKey, numberKey]);
-    }
   });
 });

@@ -69,8 +69,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
 
     // With separate read and write paths, a mutable read result may not be the write target.
     if (cureType._isCopyMode && (!getProperty || getProperty === property)) {
-      const value = this._assembler.getTargetValue();
-      if (!Object.isFrozen(value)) this._writableTarget = value;
+      this._writableTarget = this._assembler.getTargetValue();
     }
   }
 
@@ -171,7 +170,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     }
     if (!reference) {
       if (cureType._isCopyMode) {
-        // A setter can retain or freeze its input. Keep evaluation buffers private.
+        // A setter can retain its input. Keep evaluation buffers private.
         const sample = value as { clone(): KeyframeValueType } | { slice(): KeyframeValueType };
         value = ("clone" in sample ? sample.clone() : sample.slice()) as V;
       }
