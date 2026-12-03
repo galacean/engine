@@ -1503,8 +1503,6 @@ describe("Joint", function () {
     parent.transform.setScale(-1, 1, 1);
     const child = parent.createChild("mirrored-joint-child");
     child.transform.setRotation(0, 45, 0);
-    child.addComponent(BoxCollider);
-    child.addComponent(Rigidbody);
     const fixed = child.addComponent(FixedJoint);
     fixed.anchor.set(2, 0, 0);
     expect(fixed.connectedAnchor.x).toBeCloseTo(-Math.SQRT2, 4);

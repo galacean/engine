@@ -255,37 +255,13 @@ describe("Physics gameplay integration", () => {
     const overriddenJoint = wrapper.children[1].getComponent(HingeJoint)!;
     const freshJoint = freshBase.getComponent(HingeJoint)!;
     expect(overriddenJoint.axis).toMatchObject({ x: 0, y: 2, z: 1 });
+    const body = overriddenJoint.entity.getComponent(Rigidbody)!;
+    body.sleep();
+    expect(body.isSleeping()).toBe(true);
     overriddenJoint.axis.x = 3;
+    expect(body.isSleeping()).toBe(false);
     expect(siblingJoint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
     expect(freshJoint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
-  });
-
-  it("keeps cloned script references connected to their own physics directions", () => {
-    class DirectionReferences extends Script {
-      axis: Vector3;
-      up: Vector3;
-    }
-    const source = root.createChild("source");
-    const refs = source.addComponent(DirectionReferences);
-    refs.axis = source.addComponent(HingeJoint).axis;
-    refs.up = source.addComponent(CharacterController).upDirection;
-    const clone = source.clone();
-    root.addChild(clone);
-    const clonedRefs = clone.getComponent(DirectionReferences)!;
-    const hinge = clone.getComponent(HingeJoint)!;
-    const controller = clone.getComponent(CharacterController)!;
-    expect(clonedRefs.axis).toBe(hinge.axis);
-    expect(clonedRefs.up).toBe(controller.upDirection);
-    const clonedBody = clone.getComponent(Rigidbody)!;
-    clonedBody.sleep();
-    clonedRefs.axis.x = 0;
-    clonedRefs.axis.y = 1;
-    expect(clonedBody.isSleeping()).toBe(false);
-    expect(refs.axis).toMatchObject({ x: 1, y: 0, z: 0 });
-    clonedRefs.up.set(2, 0, 0);
-    expect(controller.upDirection).toMatchObject({ x: 2, y: 0, z: 0 });
-    expect(physics.overlapSphereAll(new Vector3(0.8, 0, 0), 0.01)).toContain(controller);
-    expect(refs.up).toMatchObject({ x: 0, y: 1, z: 0 });
   });
 
   it("defers automatic connectedAnchor calculation on a detached joint until it enters a scene", () => {

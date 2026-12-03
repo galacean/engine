@@ -143,16 +143,9 @@ export class HingeJoint extends Joint {
   /** @internal */
   constructor(entity: Entity) {
     super(entity);
-    this._syncAxis = this._syncAxis.bind(this);
-    this._axis._onValueChanged = this._syncAxis;
+    this._axis._onValueChanged = this._syncAxis.bind(this);
     this._onMotorChanged = this._onMotorChanged.bind(this);
     this._onLimitsChanged = this._onLimitsChanged.bind(this);
-  }
-
-  /** @internal */
-  override _onClone(target: HingeJoint, cloneMap: ReadonlyMap<object, object>): void {
-    super._onClone(target, cloneMap);
-    target._axis._onValueChanged = target._syncAxis;
   }
 
   protected override _destroyNativeJoint(): void {

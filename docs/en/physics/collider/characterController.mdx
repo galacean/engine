@@ -48,7 +48,7 @@ The Character Controller carries its own capsule geometry instead of using other
 | [**height**](/apis/core/#CharacterController-height) | Total capsule height including both caps | 2 |
 | [**center**](/apis/core/#Collider-center) | Center of the geometry in the Entity's local space | (0, 0, 0) |
 
-Radius and height follow the absolute Entity's world scale. `center` is a local point transformed by the Entity's world rotation and scale, while the capsule orientation itself is controlled only by `upDirection`.
+Radius and height use the absolute components of `Transform.lossyWorldScale`. The Entity's world transform places the local `center` point, and `upDirection` orients the capsule. See [Collider scaling limits](/en/docs/physics/collider/overview#shared-properties).
 
 ### Properties Inherited from Collider
 | Property | Description | Default |

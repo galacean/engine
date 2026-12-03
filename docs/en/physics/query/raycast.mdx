@@ -217,7 +217,7 @@ The array belongs to the caller. Its result objects are borrowed until the next 
 
 You may reorder or replace entries and leave slots empty. The query fills missing slots. If you remove an entry yourself with `length = 0`, `splice`, or replacement, the object becomes eligible for garbage collection once its other references are released. Clearing the array before every query can therefore increase allocations.
 
-Resource GC and scene destruction release idle pooled objects without modifying active results. Omitting the output array performs only a hit test. Queries with no hits empty the output array and return its objects to the pool.
+Resource GC and engine destruction release idle pooled objects without modifying active results. Omitting the output array performs only a hit test. Queries with no hits empty the output array and return its objects to the pool.
 
 ## Performance Optimization Tips
 

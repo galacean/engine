@@ -8,7 +8,6 @@ import {
   Entity,
   HitResult,
   Layer,
-  Logger,
   MeshCollider,
   PhysicsMaterial,
   PhysicsScene,
@@ -986,33 +985,6 @@ describe("Rigidbody ownership", () => {
       root.addChild(clone);
       expect(clone.getComponent(BoxCollider).material).toBe(shared);
     });
-  });
-
-  it("warns once about sheared world transforms, which physics cannot represent", () => {
-    Logger.enable();
-    const warnings = vi.spyOn(Logger, "warn").mockImplementation(() => {});
-    try {
-      const parent = root.createChild("parent");
-      parent.transform.setScale(2, 1, 3);
-      const child = parent.createChild("child");
-      child.transform.setRotation(15, -25, 35);
-      child.addComponent(BoxCollider);
-      update(2);
-      expect(warnings).toHaveBeenCalledTimes(1);
-      expect(String(warnings.mock.calls[0][0])).toMatch(/sheared/);
-
-      warnings.mockClear();
-      const uniform = root.createChild("uniform");
-      uniform.transform.setScale(2, 2, 2);
-      const rotated = uniform.createChild("rotated");
-      rotated.transform.setRotation(15, -25, 35);
-      rotated.addComponent(BoxCollider);
-      update();
-      expect(warnings).not.toHaveBeenCalled();
-    } finally {
-      warnings.mockRestore();
-      Logger.disable();
-    }
   });
 
   it("preserves world scale on _poseOnlyDirty fast path for PlaneCollider and non-uniformly scaled SphereCollider", () => {

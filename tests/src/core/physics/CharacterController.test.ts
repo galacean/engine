@@ -1133,7 +1133,7 @@ describe("CharacterController", () => {
     expect(physics.overlapSphereAll(new Vector3(5, 2, 0), 0.2)).toContain(controller);
   });
 
-  it("preserves capsule dimensions under mirrored ancestors with rotation", () => {
+  it("preserves capsule dimensions under a single-axis flip and a rotated child under uniform negative scale", () => {
     const parent = root.createChild("mirrored-rotated-parent");
     parent.transform.setScale(-1, 1, 1);
     const child = parent.createChild("mirrored-rotated-cct");
@@ -1144,22 +1144,17 @@ describe("CharacterController", () => {
     cc.collisionLayer = Layer.Layer6;
 
     const hit = new HitResult();
-    for (const yAngle of [45, 44.9999]) {
-      child.transform.setRotation(0, yAngle, 0);
-      expect(physics.raycast(new Ray(new Vector3(0.25, 0, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6, hit)).toBe(
-        true
-      );
-      expect(hit.collider).toBe(cc);
-    }
+    expect(physics.raycast(new Ray(new Vector3(0.25, 0, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6, hit)).toBe(true);
+    expect(hit.collider).toBe(cc);
 
+    parent.transform.setScale(-1, -1, -1);
     child.transform.setRotation(0, 0, 45);
     expect(physics.raycast(new Ray(new Vector3(0, 0.6, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
     expect(physics.raycast(new Ray(new Vector3(0, 0.9, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6)).toBe(false);
 
-    // Effective stepOffset (1.5 > 2 * radius = 1.0) relies on the uncollapsed Z-rotated capsule height.
     addBox(new Vector3(2, 1.2, 2), new Vector3(1.6, 0.6, 0)).collisionLayer = Layer.Layer5;
-    child.transform.setPosition(0, 1, 0);
+    child.transform.setWorldPosition(0, 1, 0);
     cc.move(new Vector3(1, -0.1, 0), 0.001, physics.fixedTimeStep);
     expect(child.transform.worldPosition.y).toBeGreaterThan(2.0);
   });
@@ -1202,9 +1197,9 @@ describe("CharacterController", () => {
     expect(hit.collider).toBe(tiltCC);
     expect(physics.raycast(new Ray(new Vector3(-2.7, 5, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6)).toBe(false);
 
-    // Case C: Mirrored ancestor (-1, 1, 1) with Y +45 rotation preserves rotated center without collapsing X.
+    // Case C: A mirrored ancestor maps the rotated local center into world space.
     const mirrorParent = root.createChild("mirrored-center-parent");
-    mirrorParent.transform.setScale(-1, 1, 1);
+    mirrorParent.transform.setScale(-2, 1, 1);
     const mirrorChild = mirrorParent.createChild("mirrored-center-cct");
     mirrorChild.transform.setRotation(0, 45, 0);
     const mirrorCC = mirrorChild.addComponent(CharacterController);
@@ -1214,7 +1209,12 @@ describe("CharacterController", () => {
     mirrorCC.collisionLayer = Layer.Layer6;
 
     expect(
-      physics.raycast(new Ray(new Vector3(-Math.SQRT2, 10, -Math.SQRT2), new Vector3(0, -1, 0)), 20, Layer.Layer6, hit)
+      physics.raycast(
+        new Ray(new Vector3(-2 * Math.SQRT2, 10, -Math.SQRT2), new Vector3(0, -1, 0)),
+        20,
+        Layer.Layer6,
+        hit
+      )
     ).toBe(true);
     expect(hit.collider).toBe(mirrorCC);
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6)).toBe(false);

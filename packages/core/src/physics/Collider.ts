@@ -1,6 +1,5 @@
 import { ICharacterController, IPhysicsActor, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
-import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
-import { Logger } from "../base";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
@@ -28,34 +27,11 @@ import { Rigidbody } from "./Rigidbody";
 export class Collider extends Component {
   private static readonly _defaultMaterials = new WeakMap<Engine, IPhysicsMaterial>();
   private static _idGenerator = 0;
-  private static readonly _shearToleranceSquared = 1e-8;
   private static readonly _defaultContactOffset = 0.02;
   private static readonly _identityRotation = new Quaternion();
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _tempScale = new Vector3();
-
-  private static _isSheared(worldMatrix: Matrix): boolean {
-    const [ax, ay, az, , bx, by, bz, , cx, cy, cz] = worldMatrix.elements;
-    const xLengthSquared = ax * ax + ay * ay + az * az;
-    const yLengthSquared = bx * bx + by * by + bz * bz;
-    const zLengthSquared = cx * cx + cy * cy + cz * cz;
-    const xy = ax * bx + ay * by + az * bz;
-    const xz = ax * cx + ay * cy + az * cz;
-    const yz = bx * cx + by * cy + bz * cz;
-    return (
-      xy * xy > Collider._shearToleranceSquared * xLengthSquared * yLengthSquared ||
-      xz * xz > Collider._shearToleranceSquared * xLengthSquared * zLengthSquared ||
-      yz * yz > Collider._shearToleranceSquared * yLengthSquared * zLengthSquared
-    );
-  }
-
-  private static _getColumnLength(x: number, y: number, z: number, lossyScale: number): number {
-    const length = Math.hypot(x, y, z);
-    const scale = Math.abs(lossyScale);
-    // Keep exact scale when the difference is just Float32 rounding in the world basis.
-    return Math.abs(length - scale) < length * 2 ** -23 ? scale : length;
-  }
 
   /** @internal */
   static _clear(engine: Engine): void {
@@ -64,6 +40,10 @@ export class Collider extends Component {
       Collider._defaultMaterials.delete(engine);
       material.destroy();
     }
+  }
+
+  protected static _getAbsoluteScale(scale: Vector3): Vector3 {
+    return Collider._tempScale.set(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
   }
 
   /** @internal */
@@ -100,8 +80,6 @@ export class Collider extends Component {
   @ignoreClone
   private _rejectedBodyId = 0;
   @ignoreClone
-  private _shearWarned = false;
-  @ignoreClone
   private _nativeRotation: Quaternion;
   @ignoreClone
   private _nativeWorldPosition: Vector3;
@@ -121,7 +99,7 @@ export class Collider extends Component {
 
   /**
    * The center of the Collider in the Entity's local space.
-   * @remarks Scaled by the Entity's signed world scale, so negative scaling mirrors the offset.
+   * @remarks The Entity's world transform maps this point to world space, including offsets under negative scale.
    */
   get center(): Vector3 {
     return this._center;
@@ -276,20 +254,13 @@ export class Collider extends Component {
     this._poseOnlyDirty = false;
     const transform = this.entity.transform;
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
-    const worldMatrix = transform.worldMatrix;
+    void transform.worldMatrix;
     // onDisable can query a shape after reparenting, before its former actor releases it.
     if (!this.entity._isActiveInScene && this._findRigidbody() !== this._attachedBody) return;
     if (poseOnly) {
       const body = this._attachedBody;
       body ? this._syncShapePose(this._native!, body) : this._syncStaticActor(transform);
       return;
-    }
-
-    if (Logger.isEnabled && !this._shearWarned && Collider._isSheared(worldMatrix)) {
-      this._shearWarned = true;
-      Logger.warn(
-        `${this.constructor.name}: the world transform of "${this.entity.name}" is sheared, which physics cannot represent; the shape ignores the shear.`
-      );
     }
 
     const lossyScale = transform.lossyWorldScale;
@@ -309,9 +280,8 @@ export class Collider extends Component {
     // Replace geometry only on the actor that owns this Collider in the current hierarchy.
     this._nativeActor && this._attachedBody !== body && this._detach();
 
-    const scale = this._getGeometryScale(lossyScale);
     const previousShape = this._native;
-    const shape = this._syncNativeShape(scale);
+    const shape = this._syncNativeShape(Collider._getAbsoluteScale(lossyScale));
     if (!shape) {
       this._detach();
       return;
@@ -479,41 +449,6 @@ export class Collider extends Component {
       }
     }
     return material;
-  }
-
-  protected _getGeometryScale(lossyScale: Vector3): Vector3 {
-    const entity = this.entity;
-    const scale = Collider._tempScale;
-    let mirrored = false;
-    let nonUniform = false;
-    let outerScale = 1;
-    for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
-      const transform = ancestor.transform;
-      if (transform._getWorldUniformScaling()) {
-        if (mirrored) outerScale *= Math.abs(transform.lossyWorldScale.x);
-        break;
-      }
-      const { x, y, z } = transform.scale;
-      const absX = Math.abs(x);
-      const absY = Math.abs(y);
-      nonUniform ||= absX !== absY || absY !== Math.abs(z);
-      mirrored ||= x < 0 !== y < 0 || y < 0 !== z < 0;
-      if (mirrored && nonUniform) {
-        // Signed projections can cancel under a rotated mirror. Column lengths stay continuous.
-        const e = entity.transform.worldMatrix.elements;
-        return scale.set(
-          Collider._getColumnLength(e[0], e[1], e[2], lossyScale.x),
-          Collider._getColumnLength(e[4], e[5], e[6], lossyScale.y),
-          Collider._getColumnLength(e[8], e[9], e[10], lossyScale.z)
-        );
-      }
-      outerScale *= absX;
-    }
-    if (mirrored) {
-      const { x, y, z } = entity.transform.scale;
-      return scale.set(Math.abs(x) * outerScale, Math.abs(y) * outerScale, Math.abs(z) * outerScale);
-    }
-    return scale.set(Math.abs(lossyScale.x), Math.abs(lossyScale.y), Math.abs(lossyScale.z));
   }
 
   protected override _onDestroy(): void {

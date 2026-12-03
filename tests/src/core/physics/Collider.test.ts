@@ -215,54 +215,25 @@ describe("Collider", () => {
   });
 
   it.each([
-    [-1, 1, 1],
-    [-2, 2, -3]
-  ])("preserves rotated box dimensions under parent scale (%s, %s, %s)", (sx, sy, sz) => {
+    [-1, 1, 1, 0],
+    [-2, -2, -2, 45]
+  ])("applies parent scale (%s, %s, %s) to a box rotated %s degrees", (sx, sy, sz, angle) => {
     root.addComponent(Rigidbody).isKinematic = true;
     root.transform.setScale(sx, sy, sz);
     const pivot = root.createChild("rotated pivot");
     const box = pivot.createChild("box").addComponent(BoxCollider);
     box.size.set(4, 0.5, 1);
-    pivot.transform.setRotation(0, 0, 45);
+    pivot.transform.setRotation(0, 0, angle);
 
     const hit = new HitResult();
-    const ray = new Ray(new Vector3(1, 1, 4), new Vector3(0, 0, -1));
+    const ray = new Ray(new Vector3(1.5 * Math.abs(sx), 0, 0), new Vector3(0, 0, -1));
+    ray.origin.transformByQuat(pivot.transform.worldRotationQuaternion);
+    ray.origin.z = 4;
     expect(physics.raycast(ray, hit) && hit.collider === box).toBe(true);
     expect(hit.point.z).toBeCloseTo(0.5 * Math.abs(sz));
     expect(box.getClosestPoint(new Vector3(), new Vector3())).toBe(0);
-    ray.origin.x = -1;
+    ray.origin.set(0, 2, 4);
     expect(physics.raycast(ray)).toBe(false);
-  });
-
-  it("keeps relative raycasts and closest points stable when a near-uniform mirror rotates", () => {
-    root.transform.setScale(-1.0001, 1, 1);
-    const child = root.createChild();
-    child.transform.setRotation(0, 0, 45);
-    const box = child.addComponent(BoxCollider);
-    box.size.set(2, 2, 2);
-
-    for (const angle of [0, 1, 10]) {
-      root.transform.setRotation(0, 0, angle);
-      const point = new Vector3(0.4, 0, 0).transformByQuat(child.transform.worldRotationQuaternion);
-      expect(box.getClosestPoint(point, new Vector3())).toBe(0);
-      point.z = 2;
-      const hit = new HitResult();
-      expect(physics.raycast(new Ray(point, new Vector3(0, 0, -1)), 3, hit)).toBe(true);
-      expect(hit.collider).toBe(box);
-    }
-  });
-
-  it.each([
-    [30, Math.sqrt(3.25)],
-    [(Math.atan(Math.sqrt(2)) * 180) / Math.PI, Math.sqrt(2)]
-  ])("uses the world column length for box size under a sheared mirror at %s degrees", (angle, lengthX) => {
-    root.transform.setScale(-2, 1, 3);
-    const entity = root.createChild();
-    entity.transform.setRotation(0, 0, angle);
-    const box = entity.addComponent(BoxCollider);
-    const point = new Vector3(2, 0, 0);
-    point.transformByQuat(entity.transform.worldRotationQuaternion);
-    expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(2 - lengthX / 2, 5);
   });
 
   it("updates ownership and raycasts without resubmitting an unchanged shape scale", () => {

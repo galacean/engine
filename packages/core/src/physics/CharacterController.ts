@@ -1,7 +1,6 @@
 import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterController } from "@galacean/engine-design";
 import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
-import type { ICloneHook } from "../clone/ICloneHook";
 import { Entity } from "../Entity";
 import { Collider } from "./Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
@@ -13,7 +12,7 @@ import { Rigidbody } from "./Rigidbody";
  * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
  * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
-export class CharacterController extends Collider implements ICloneHook<CharacterController> {
+export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
   private static readonly _tempUpDirection = new Vector3();
 
@@ -210,7 +209,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
 
     const upDirection = CharacterController._tempUpDirection;
     if (!Vector3.normalize(this._upDirection, upDirection)) upDirection.set(0, 1, 0);
-    const absScale = this._getGeometryScale(lossyScale);
+    const absScale = Collider._getAbsoluteScale(lossyScale);
     if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
       const radius = this._radius * Math.max(absScale.x, absScale.z);
       const scaledHeight = this._height * absScale.y;
@@ -258,11 +257,6 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   /** @internal */
   override _findRigidbody(): Rigidbody | null {
     return null;
-  }
-
-  /** @internal */
-  _onClone(target: CharacterController): void {
-    target._upDirection._onValueChanged = target._markDirty;
   }
 
   protected override _onDestroy(): void {

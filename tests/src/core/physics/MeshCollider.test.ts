@@ -164,7 +164,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
   });
 
   it.each(["static", "same entity", "compound"])("keeps the local mesh center under a rotated mirror (%s)", (owner) => {
-    root.transform.setScale(-1, 1, 1);
+    root.transform.setScale(-2, 1, 1);
     const child = root.createChild("rotated mesh");
     child.transform.setRotation(0, 0, 45);
     if (owner !== "static") {
