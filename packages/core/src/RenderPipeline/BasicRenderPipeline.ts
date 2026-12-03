@@ -238,9 +238,6 @@ export class BasicRenderPipeline {
       context.applyVirtualCamera(camera._virtualCamera, needFlipProjection);
     }
 
-    // Bind target first so full-target viewport disables any prior camera's sub-viewport scissor before background blit
-    context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
-
     if (keepColorFlag) {
       if (this._shouldCopyBackgroundColor) {
         rhi.copyRenderTargetToSubTexture(cameraRenderTarget, this._copyBackgroundTexture!, camera.viewport);
@@ -263,11 +260,11 @@ export class BasicRenderPipeline {
           camera.viewport
         );
       }
-      context.flipProjection = needFlipProjection;
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
       // Clear internal depth/stencil after background copy so pooled RBO contents are not carried over
       rhi.clearRenderTarget(engine, CameraClearFlags.DepthStencil);
     } else {
+      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
       // Force-clear internal color target depth/stencil since pooled buffers are not preserved across cameras
       const clearFlags = internalColorTarget ? finalClearFlags | CameraClearFlags.DepthStencil : finalClearFlags;
       if (clearFlags !== CameraClearFlags.None) {
@@ -300,7 +297,7 @@ export class BasicRenderPipeline {
       rhi.finishRenderTarget(
         colorTarget,
         RenderBufferStoreAction.StoreAndResolve,
-        colorTarget!.depthTexture ? RenderBufferStoreAction.StoreAndResolve : RenderBufferStoreAction.Store
+        RenderBufferStoreAction.StoreAndResolve
       );
 
       this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
@@ -319,13 +316,7 @@ export class BasicRenderPipeline {
 
     // Resolve internal MSAA color and discard transient depth/stencil before post-processing or final blit
     if (internalColorTarget) {
-      const colorStoreAction =
-        internalColorTarget.antiAliasing > 1 ? RenderBufferStoreAction.Resolve : RenderBufferStoreAction.Store;
-      const depthStoreAction =
-        !internalColorTarget.depthTexture && internalColorTarget._depthFormat !== null
-          ? RenderBufferStoreAction.Discard
-          : RenderBufferStoreAction.Store;
-      rhi.finishRenderTarget(internalColorTarget, colorStoreAction, depthStoreAction);
+      rhi.finishRenderTarget(internalColorTarget, RenderBufferStoreAction.Resolve, RenderBufferStoreAction.Discard);
     }
 
     // Output render target of each stage

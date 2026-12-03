@@ -516,6 +516,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
     this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
     this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
+    this._disableScissorTest();
 
     let blitMask = needBlitColor ? gl.COLOR_BUFFER_BIT : 0;
 
