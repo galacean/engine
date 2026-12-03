@@ -1,6 +1,8 @@
 #ifndef COLOR_GRADING_INCLUDED
 #define COLOR_GRADING_INCLUDED
 
+#ifdef ENABLE_EFFECT_COLOR_GRADING
+
 mat4 material_WhiteBalanceMatrix;
 vec3 material_ColorGradingParams; // Contrast, saturation, and the contrast curve's black level.
 
@@ -21,5 +23,7 @@ vec3 applyColorGrading(vec3 rgb, float alpha) {
 	float uncovered = 1.0 - clamp(alpha, 0.0, 1.0);
 	return max(gradeRGB(rgb) - uncovered * material_ColorGradingParams.z, vec3(0.0));
 }
+
+#endif
 
 #endif

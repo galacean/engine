@@ -13,7 +13,7 @@ mediump float sigmoid_shaper(mediump float x){
     return y * 0.5;
 }
 
-mediump float glow_fwd(float ycIn, mediump float glowGainIn, mediump float glowMid){
+mediump float glow_fwd(mediump float ycIn, mediump float glowGainIn, mediump float glowMid){
     mediump float glowGainOut;
 
     if (ycIn <= 2.0 / 3.0 * glowMid){
