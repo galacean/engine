@@ -75,26 +75,24 @@ export class PhysicsUtils {
   }
 
   /** Validate component edits atomically before notifying a consumer of the new direction. */
-  static observeDirection(value: Vector3, property: string, allowZero: boolean, apply: () => void): void {
+  static observeDirection(value: Vector3, property: string, apply: () => void): void {
     let { x: lastX, y: lastY, z: lastZ } = value;
     value._onValueChanged = () => {
       const { x, y, z } = value;
       if (x === lastX && y === lastY && z === lastZ) return;
       const length = Math.hypot(x, y, z);
-      if (!Number.isFinite(length) || (!allowZero && length === 0)) {
+      if (!Number.isFinite(length) || length === 0) {
         // Vector3 notifies after writing. Restore the last accepted input, including its magnitude.
         value.set(lastX, lastY, lastZ);
-        throw new Error(`${property} must be ${allowZero ? "finite" : "finite and nonzero"}.`);
+        throw new Error(`${property} must be finite and nonzero.`);
       }
       // A magnitude-only edit must not reposition a live controller or wake a joint.
       const scale = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
       const previousScale = Math.max(Math.abs(lastX), Math.abs(lastY), Math.abs(lastZ));
       const changed =
-        length !== 0 &&
-        (previousScale === 0 ||
-          x / scale !== lastX / previousScale ||
-          y / scale !== lastY / previousScale ||
-          z / scale !== lastZ / previousScale);
+        x / scale !== lastX / previousScale ||
+        y / scale !== lastY / previousScale ||
+        z / scale !== lastZ / previousScale;
       lastX = x;
       lastY = y;
       lastZ = z;

@@ -514,7 +514,7 @@ describe("HingeJoint", function () {
     expect(box1.getComponent(HingeJoint)).toBeNull();
   });
 
-  it("handles antiparallel -X axis and transient zero axis without corrupting orientation", function () {
+  it("handles the antiparallel -X axis and an atomic axis change", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
 
     const posBox = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -537,7 +537,7 @@ describe("HingeJoint", function () {
     expect(posVelX * negVelX).toBeLessThan(0);
     expect(Math.abs(negVelX)).toBeCloseTo(Math.abs(posVelX), 3);
 
-    negJoint.axis = { x: 0, y: 0, z: 1 };
+    negJoint.axis.set(0, 0, 1);
     expect(negJoint.axis.z).toBeCloseTo(1, 5);
     engine.sceneManager.activeScene.physics._update(1 / 60);
     expect(Number.isFinite(negBox.getComponent(Rigidbody).angularVelocity.z)).toBe(true);
@@ -745,14 +745,14 @@ describe("HingeJoint", function () {
     expect(body.isSleeping()).toBe(false);
 
     body.sleep();
-    joint.axis = { x: 0, y: 1, z: 0 };
+    joint.axis.set(0, 1, 0);
     expect(body.isSleeping()).toBe(false);
     body.sleep();
     joint.axis.y = 2;
     expect(body.isSleeping()).toBe(true);
   });
 
-  it("keeps the last nonzero simulation axis through zero edits and reactivation", function () {
+  it("rejects invalid axes and uses the previous authored axis after reactivation", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
@@ -760,13 +760,14 @@ describe("HingeJoint", function () {
     for (const invalid of [new Vector3(NaN, 1, 0), new Vector3(Infinity, 0, 0), new Vector3(0, -Infinity, 0)]) {
       expect(() => (joint.axis = invalid)).toThrow();
     }
-    joint.axis = { x: 0, y: 2, z: 0 };
+    joint.axis.set(0, 2, 0);
     const axis = joint.axis;
     expect(() => (axis.x = NaN)).toThrow();
     expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });
-    joint.axis = { x: 0, y: 0, z: 0 };
+    expect(() => (joint.axis = new Vector3())).toThrow(/finite and nonzero/);
+    expect(() => (axis.y = 0)).toThrow(/finite and nonzero/);
     expect(joint.axis).toBe(axis);
-    expect(joint.axis).toMatchObject({ x: 0, y: 0, z: 0 });
+    expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });
 
     // Recreating the native joint uses the last committed direction.
     const body = box.getComponent(Rigidbody)!;
@@ -775,8 +776,6 @@ describe("HingeJoint", function () {
     motor.forceLimit = 500;
     joint.motor = motor;
     joint.useMotor = true;
-    expect(() => (joint.axis = { x: NaN, y: 0, z: 0 })).toThrow();
-    expect(joint.axis).toBe(axis);
     joint.enabled = false;
     joint.enabled = true;
     engine.sceneManager.activeScene.physics._update(0.2);
@@ -786,7 +785,7 @@ describe("HingeJoint", function () {
 
     // Overflow vector throws in setter without mutating existing axis
     expect(() => (joint.axis = new Vector3(1.5e308, 1.5e308, 0))).toThrow();
-    expect(joint.axis.y).toBe(0);
+    expect(joint.axis.y).toBe(2);
 
     // Set the connected pose and direction before the native joint is created.
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(5, 8, 0));
@@ -796,9 +795,9 @@ describe("HingeJoint", function () {
     const child = addBox(new Vector3(1, 1, 1), new Vector3(5, 5, 0));
     child.isActive = false;
     const childJoint = child.addComponent(HingeJoint);
-    childJoint.axis = { x: 0, y: 0, z: 1 };
-    childJoint.axis = { x: 0, y: 0, z: 0 };
-    expect(childJoint.axis.z).toBe(0);
+    childJoint.axis.set(0, 0, 1);
+    expect(() => childJoint.axis.set(0, 0, 0)).toThrow(/finite and nonzero/);
+    expect(childJoint.axis).toMatchObject({ x: 0, y: 0, z: 1 });
     childJoint.connectedBody = anchor.getComponent(Rigidbody)!;
     child.isActive = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);

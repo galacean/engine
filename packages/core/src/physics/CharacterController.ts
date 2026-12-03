@@ -288,7 +288,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   }
 
   private _observeUpDirection(): void {
-    PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", false, () =>
+    PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", () =>
       this._controller?.setUpDirection(this.getEffectiveUpDirection(CharacterController._tempUpDirection))
     );
   }

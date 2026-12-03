@@ -130,7 +130,6 @@ describe("Physics gameplay integration", () => {
       x: Math.SQRT1_2,
       y: Math.SQRT1_2
     },
-    { name: "zero", axis: { x: 0, y: 0, z: 0 }, x: 1, y: 0 },
     { name: "partial XY", axis: { y: -1 }, x: Math.SQRT1_2, y: -Math.SQRT1_2 }
   ])("drives a loaded hinge around its $name scene axis", async ({ axis, x, y }) => {
     const url = createJSONUrl({
@@ -157,6 +156,19 @@ describe("Physics gameplay integration", () => {
     } finally {
       loaded.destroy();
     }
+  });
+
+  it("rejects a scene that declares a zero hinge axis", async () => {
+    const url = createJSONUrl({
+      version: "2.0",
+      refs: [],
+      entities: [{ name: "hinge", components: [0, 1] }],
+      components: [{ type: "Rigidbody" }, { type: "HingeJoint", props: { axis: { x: 0, y: 0, z: 0 } } }],
+      scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } }
+    });
+    await expect(engine.resourceManager.load<Scene>({ url, type: AssetType.Scene })).rejects.toThrow(
+      /HingeJoint axis must be finite and nonzero/
+    );
   });
 
   it("applies a Prefab's initial sleep request independently to each instance", async () => {
@@ -289,7 +301,8 @@ describe("Physics gameplay integration", () => {
     const controller = clone.getComponent(CharacterController)!;
     expect(clonedRefs.axis).toBe(hinge.axis);
     expect(clonedRefs.up).toBe(controller.upDirection);
-    expect(() => (clonedRefs.axis.y = Infinity)).toThrow();
+    expect(() => clonedRefs.axis.set(0, 0, 0)).toThrow(/finite and nonzero/);
+    expect(hinge.axis).toMatchObject({ x: 1, y: 0, z: 0 });
     clonedRefs.up.set(2, 0, 0);
     expect(controller.getEffectiveUpDirection(new Vector3())).toMatchObject({ x: 1, y: 0, z: 0 });
     expect(physics.overlapSphereAll(new Vector3(0.8, 0, 0), 0.01)).toContain(controller);

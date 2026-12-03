@@ -11,10 +11,11 @@ import { JointMotor } from "./JointMotor";
  * A joint that allows rotation around one axis.
  */
 export class HingeJoint extends Joint {
+  private static readonly _tempAxis = new Vector3();
+
   protected declare _nativeJoint: IHingeJoint | null;
 
   private readonly _axis = new Vector3(1, 0, 0);
-  private readonly _unitAxis = new Vector3(1, 0, 0);
   private _useLimits = false;
   private _useMotor = false;
   private _useSpring = false;
@@ -28,8 +29,8 @@ export class HingeJoint extends Joint {
   /**
    * The editable hinge axis in this Entity's local space.
    * @defaultValue `(1, 0, 0)`
-   * @remarks The vector retains its magnitude. A zero vector keeps the last nonzero direction in the simulation.
-   * @throws When the assigned direction has non-finite length.
+   * @remarks The vector retains its magnitude. The simulation uses its unit direction.
+   * @throws When the assigned direction has zero or non-finite length.
    */
   get axis(): Vector3 {
     return this._axis;
@@ -179,18 +180,19 @@ export class HingeJoint extends Joint {
   protected override _syncNative(): void {
     super._syncNative();
     const nativeJoint = this._nativeJoint!;
-    const axis = this._unitAxis;
+    const axis = PhysicsUtils.normalizeDirection(this._axis, HingeJoint._tempAxis);
     if (axis.x !== 1 || axis.y !== 0 || axis.z !== 0) nativeJoint.setAxis(axis);
     if (this._jointMotor) this._bindMotor(nativeJoint);
     if (this._limits) this._bindLimits(nativeJoint);
   }
 
   private _observeAxis(): void {
-    PhysicsUtils.observeDirection(this._axis, "HingeJoint axis", true, () => {
-      const unit = this._unitAxis;
-      const { x, y, z } = unit;
-      PhysicsUtils.normalizeDirection(this._axis, unit);
-      if (unit.x !== x || unit.y !== y || unit.z !== z) this._setNativeParameter(this._nativeJoint?.setAxis, unit);
+    PhysicsUtils.observeDirection(this._axis, "HingeJoint axis", () => {
+      const nativeJoint = this._nativeJoint;
+      if (nativeJoint) {
+        const axis = PhysicsUtils.normalizeDirection(this._axis, HingeJoint._tempAxis);
+        this._setNativeParameter(nativeJoint.setAxis, axis);
+      }
     });
   }
 
