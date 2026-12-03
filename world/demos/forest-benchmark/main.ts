@@ -23,6 +23,7 @@ import { OCTAHEDRAL_AXIS, octahedralGridSize, octahedralLayout } from "../tree-b
 import { captureFormatControl } from "../tree-billboard/CaptureFormats";
 import { parseForestSeed, FOREST_SIZE } from "./ForestLayout";
 import { benchmarkRoute, measureForestOrbits } from "./OrbitBenchmark";
+import { forestTextureMemory } from "./TextureMemory";
 
 const mode = document.querySelector<HTMLSelectElement>("#mode")!;
 const meshLod = document.querySelector<HTMLSelectElement>("#mesh-lod")!;
@@ -159,6 +160,29 @@ async function start() {
     scene.castShadows = cascades.value !== "0";
     scene.shadowCascades = (Number(cascades.value) || 1) as ShadowCascadesMode;
   }
+  function textureMemoryBreakdown() {
+    const modes = Object.keys(modeLabels) as ForestMode[];
+    const textures = modes.map((value) => forest.textures(value));
+    const resident = engine.renderingStatistics.textureMemory;
+    return modes.map((mode, i) => ({ mode, ...forestTextureMemory(textures[i], textures, resident) }));
+  }
+  function showTextureMemory() {
+    const mib = (bytes: number) => (bytes / 1048576).toFixed(2);
+    const rows = textureMemoryBreakdown();
+    table(
+      "#texture-memory-rows",
+      rows.map((row) => [
+        modeLabels[row.mode],
+        mib(row.treeTextureBytes),
+        mib(row.otherModeTextureBytes),
+        mib(row.otherLabTextureBytes),
+        mib(row.residentTextureBytes)
+      ])
+    );
+    document.querySelectorAll<HTMLTableRowElement>("#texture-memory-rows tr").forEach((row, i) => {
+      row.classList.toggle("selected-mode", rows[i].mode === selectedMode());
+    });
+  }
   function preview() {
     setShadows();
     sunEntity.transform.setRotation(-49, Number(sunHeading.value), 0);
@@ -189,6 +213,7 @@ async function start() {
     document.querySelector("#metres")!.textContent = distance.value + " m";
     document.querySelector("#degrees")!.textContent = heading.value + "°";
     engine.update();
+    showTextureMemory();
     engine.resume();
   }
   preview();
@@ -201,6 +226,7 @@ async function start() {
   const observer = new ResizeObserver(() => {
     if (!busy) {
       engine.update();
+      showTextureMemory();
       showViewInfo();
     }
   });
@@ -367,9 +393,7 @@ async function start() {
           modeLabels[r.mode],
           fixed(r.visibleTrees, 0),
           fixed(r.drawCalls, 1),
-          Math.round(r.triangles).toLocaleString(),
-          fixed(r.treeTextureBytes / 1048576, 2),
-          fixed(r.residentTextureBytes / 1048576, 2)
+          Math.round(r.triangles).toLocaleString()
         ])
       );
       results.hidden = false;
@@ -407,6 +431,9 @@ async function start() {
       },
       get textureMemory() {
         return engine.renderingStatistics.textureMemory;
+      },
+      get textureMemoryByMode() {
+        return textureMemoryBreakdown();
       }
     }
   });

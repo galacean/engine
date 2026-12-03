@@ -387,6 +387,25 @@ export async function createForest(
   >();
   let active: ForestMode,
     activeCount = 0;
+  function modeResources(mode: ForestMode) {
+    let value = cache.get(mode);
+    if (!value) {
+      const cards = mode === "billboard" || mode === "octahedral";
+      const records = layout.trees.map((placement) => {
+        const variant = variants[placement.appearance];
+        return record(
+          variant.tree,
+          variant.levels[mode],
+          placement,
+          layout.appearances[placement.appearance],
+          cards ? variant.billboardSource : undefined
+        );
+      });
+      value = { records, textures: treeTextures(records) };
+      cache.set(mode, value);
+    }
+    return value;
+  }
   return {
     layout,
     get gridSize() {
@@ -466,29 +485,14 @@ export async function createForest(
     },
     select(mode: ForestMode, count: number) {
       if (active === mode && activeCount === count) return;
-      let value = cache.get(mode);
-      if (!value) {
-        const cards = mode === "billboard" || mode === "octahedral";
-        const records = layout.trees.map((placement) => {
-          const variant = variants[placement.appearance];
-          return record(
-            variant.tree,
-            variant.levels[mode],
-            placement,
-            layout.appearances[placement.appearance],
-            cards ? variant.billboardSource : undefined
-          );
-        });
-        value = { records, textures: treeTextures(records) };
-        cache.set(mode, value);
-      }
+      const value = modeResources(mode);
       active = mode;
       activeCount = count;
       pool.setCell("forest", value.records.slice(0, count));
       pool.update(Infinity, true, scene.shadowDistance + 30);
     },
     textures(mode: ForestMode) {
-      return cache.get(mode)!.textures;
+      return modeResources(mode).textures;
     },
     visibleCount() {
       const records = cache.get(active)!.records;

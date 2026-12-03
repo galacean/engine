@@ -1,6 +1,7 @@
 import { TerrainRenderSubmissionMonitor } from "@galacean/engine-terrain/terrain/performance/TerrainRenderSubmissionMonitor";
 import { makeTimer, percentile } from "../tree-billboard/Benchmark";
 import { modeLabels, type OrbitMode } from "./Forest";
+import { forestTextureMemory } from "./TextureMemory";
 
 const sweep = new URLSearchParams(location.search);
 function integer(name: string, fallback: number, min: number, max: number) {
@@ -141,6 +142,14 @@ export async function measureForestOrbits(lab: OrbitLab, status: (text: string) 
       }
     }
   }
+  // Snapshot every representation, even when the requested timing sweep omits some modes.
+  // All source/atlas textures remain resident for instant comparison switches.
+  const textureSets = Object.keys(modeLabels).map((mode) => lab.treeTextures(mode as OrbitMode));
+  const residentTextureBytes = lab.textureMemory();
+  const textureMemoryByMode = Object.keys(modeLabels).map((mode) => ({
+    mode: mode as OrbitMode,
+    ...forestTextureMemory(lab.treeTextures(mode as OrbitMode), textureSets, residentTextureBytes)
+  }));
   const rows = cases.map((item) => {
     const intervals = item.laps.flatMap((lap) => lap.intervalsMs);
     const cpu = item.laps.flatMap((lap) => lap.cpuDrawMs);
@@ -151,7 +160,6 @@ export async function measureForestOrbits(lab: OrbitLab, status: (text: string) 
     const gpu = item.profile.flatMap((s) => (s.gpuMs === null ? [] : [s.gpuMs]));
     return {
       radius: item.radius,
-      mode: item.mode,
       frames: intervals.length,
       fps: 1000 / mean(intervals),
       onePercentLowFps: 1000 / mean(slowest),
@@ -169,8 +177,7 @@ export async function measureForestOrbits(lab: OrbitLab, status: (text: string) 
       shadowTriangles: mean(item.profile.map((s) => s.shadowTriangles)),
       shadowDrawCalls: mean(item.profile.map((s) => s.shadowDrawCalls)),
       visibleTrees: mean(item.profile.map((s) => s.visibleTrees)),
-      treeTextureBytes: item.textures.reduce((sum, tex) => sum + tex.bytes, 0),
-      residentTextureBytes: item.residentTextureBytes
+      ...textureMemoryByMode.find((memory) => memory.mode === item.mode)!
     };
   });
   return {
@@ -182,8 +189,9 @@ export async function measureForestOrbits(lab: OrbitLab, status: (text: string) 
       submissions:
         "Mean per full frame including ground and shadow cascades, weighted by actual instance counts. Shadow totals use matching shadows-off frames at every profiled heading.",
       textureMemory:
-        "Tree texture bytes deduplicate material and leaf-frame textures including mips. Resident texture bytes cover the whole engine with all comparison resources loaded."
+        "One post-run snapshot, including mipmaps and deduplicated by texture identity. Tree bytes are textures referenced by the selected mode; other-mode bytes are exclusive to inactive representations. Other lab bytes are remaining resident textures (including environment and retained capture/source resources), not a standalone-mode estimate. Resident bytes are their sum across the lab; buffers, renderbuffers and driver overhead are excluded."
     },
+    textureMemoryByMode,
     rows,
     cases
   };

@@ -109,6 +109,32 @@
           with still foliage and the selected shadows.
         </p>
         <p id="status" role="status">Loading species and baking their views…</p>
+        <section aria-label="Texture memory">
+          <h2>Texture allocation · MiB</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mode</th>
+                  <th title="Unique tree textures referenced by this representation, including mipmaps">Used</th>
+                  <th title="Textures exclusive to the other representations, still loaded for switching">
+                    Other modes
+                  </th>
+                  <th title="Remaining engine textures, including environment and retained capture/source resources">
+                    Other lab
+                  </th>
+                  <th title="All resident engine textures: Used + Other modes + Other lab">Lab total</th>
+                </tr>
+              </thead>
+              <tbody id="texture-memory-rows"></tbody>
+            </table>
+          </div>
+          <p class="description">
+            All comparison modes stay loaded. Shared tree textures are counted once. Other lab includes environment and
+            retained source textures; it is not an isolated-mode estimate. These are texture allocations only, excluding
+            mesh buffers, renderbuffers and driver overhead. The highlighted row is the selected mode.
+          </p>
+        </section>
         <section id="results" hidden>
           <h2>Frame rate and draw time</h2>
           <div class="scroll">
@@ -127,7 +153,7 @@
               <tbody id="timings"></tbody>
             </table>
           </div>
-          <h2>Draws and textures</h2>
+          <h2>Draw submissions</h2>
           <div class="scroll">
             <table>
               <thead>
@@ -137,8 +163,6 @@
                   <th>Visible</th>
                   <th>Calls</th>
                   <th>Triangles</th>
-                  <th title="Unique tree textures referenced by this mode, MiB">Tree MiB</th>
-                  <th title="All engine-resident textures, MiB">Total MiB</th>
                 </tr>
               </thead>
               <tbody id="draws"></tbody>

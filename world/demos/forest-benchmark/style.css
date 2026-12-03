@@ -176,6 +176,16 @@ th {
   white-space: nowrap;
 }
 
+#texture-memory-rows td:first-child {
+  text-align: left;
+}
+#texture-memory-rows td:not(:first-child) {
+  text-align: right;
+}
+#texture-memory-rows .selected-mode {
+  background: #e2eddf;
+}
+
 .seed-input {
   display: flex;
   align-items: center;
