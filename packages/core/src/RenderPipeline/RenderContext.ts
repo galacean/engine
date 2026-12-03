@@ -75,7 +75,7 @@ export class RenderContext {
   ) {
     const engine = this.camera.engine;
     const rhi = engine._hardwareRenderer;
-    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction, engine);
+    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);

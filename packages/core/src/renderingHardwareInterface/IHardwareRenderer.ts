@@ -67,8 +67,7 @@ export interface IHardwareRenderer {
     isFlipProjection: boolean | null,
     mipLevel?: number,
     faceIndex?: TextureCubeFace,
-    colorLoadAction?: RenderBufferLoadAction,
-    engine?: Engine
+    colorLoadAction?: RenderBufferLoadAction
   ): void;
   /**
    * @internal

@@ -78,7 +78,7 @@ export interface WebGLGraphicDeviceOptions {
  * WebGL graphic device, using WebGL2.0.
  */
 export class WebGLGraphicDevice implements IHardwareRenderer {
-  private static _zeroClearColor = new Color(0, 0, 0, 0);
+  private static readonly _zeroClearColor = new Color(0, 0, 0, 0);
   private static readonly _zeroFloatClearColor = new Float32Array(4);
   private static readonly _zeroUIntClearColor = new Uint32Array(4);
 
@@ -124,7 +124,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
   private _activeIsFullViewport = false;
-  private _fboColor0Attachment: GLenum[];
   private _fboDepthAttachment: GLenum[];
   private _fboStencilAttachment: GLenum[];
   private _invalidateAttachments: GLenum[] = [];
@@ -335,26 +334,18 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   scissor(x: number, y: number, width: number, height: number): void {
-    const { _gl: gl, _lastScissor: lastScissor } = this;
     const targetWidth = this._activeRenderTarget ? this._activeTargetWidth : this.getMainFrameBufferWidth();
     const targetHeight = this._activeRenderTarget ? this._activeTargetHeight : this.getMainFrameBufferHeight();
     if (x === 0 && y === 0 && width === targetWidth && height === targetHeight) {
-      if (this._scissorEnable) {
-        gl.disable(gl.SCISSOR_TEST);
-        this._scissorEnable = false;
-      }
-      lastScissor.set(x, y, width, height);
-    } else if (
-      !this._scissorEnable ||
-      x !== lastScissor.x ||
-      y !== lastScissor.y ||
-      width !== lastScissor.z ||
-      height !== lastScissor.w
-    ) {
-      if (!this._scissorEnable) {
-        gl.enable(gl.SCISSOR_TEST);
-        this._scissorEnable = true;
-      }
+      this._disableScissorTest();
+      return;
+    }
+    const { _gl: gl, _lastScissor: lastScissor } = this;
+    if (!this._scissorEnable) {
+      gl.enable(gl.SCISSOR_TEST);
+      this._scissorEnable = true;
+    }
+    if (x !== lastScissor.x || y !== lastScissor.y || width !== lastScissor.z || height !== lastScissor.w) {
       gl.scissor(x, y, width, height);
       lastScissor.set(x, y, width, height);
     }
@@ -428,8 +419,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     isFlipProjection: boolean,
     mipLevel: number = 0,
     faceIndex?: TextureCubeFace,
-    colorLoadAction = RenderBufferLoadAction.Load,
-    engine?: Engine
+    colorLoadAction = RenderBufferLoadAction.Load
   ): void {
     let bufferWidth: number, bufferHeight: number;
     if (renderTarget) {
@@ -466,11 +456,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       isFullViewport &&
       renderTarget.colorTextureCount > 0
     ) {
-      // Prefer zero clear over invalidate on Metal/fallback drivers to avoid ANGLE robust-init stalls
+      // Prefer zero clear over invalidate on Apple/Metal to avoid ANGLE robust-init stalls
       if (this._preferClearForLoadDontCare) {
-        if (engine) {
-          this._clearFrameBufferColorAttachments(engine, renderTarget);
-        }
+        this._clearFrameBufferColorAttachments(renderTarget);
       } else {
         this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, renderTarget, true, false, false);
       }
@@ -485,6 +473,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     colorStoreAction: RenderBufferStoreAction,
     depthStoreAction = RenderBufferStoreAction.Store
   ): void {
+    if (!target) {
+      return;
+    }
     const canDiscard = this._activeRenderTarget === target && this._activeIsFullViewport;
     // Discard before MSAA resolve switches framebuffers to avoid flushing unused tiles
     if (canDiscard) {
@@ -494,13 +485,11 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, target, discardColor, discardDepth, discardDepth);
       }
     }
-    if (target) {
-      (target._platformRenderTarget as GLRenderTarget)._resolveRenderTarget(
-        colorStoreAction,
-        depthStoreAction,
-        canDiscard
-      );
-    }
+    (target._platformRenderTarget as GLRenderTarget)._resolveRenderTarget(
+      colorStoreAction,
+      depthStoreAction,
+      canDiscard
+    );
   }
 
   blitInternalRTByBlitFrameBuffer(
@@ -664,7 +653,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   protected _initGLState(gl: WebGL2RenderingContext): void {
     this._activeTextureID = gl.TEXTURE0;
-    this._fboColor0Attachment = [gl.COLOR_ATTACHMENT0];
     this._fboDepthAttachment = [gl.DEPTH_ATTACHMENT];
     this._fboStencilAttachment = [gl.STENCIL_ATTACHMENT];
     this._renderStates = new GLRenderStates(gl);
@@ -677,17 +665,16 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     if (debugRenderInfo != null) {
       this._renderer = gl.getParameter(debugRenderInfo.UNMASKED_RENDERER_WEBGL);
     }
-    const rendererStr = this._renderer || gl.getParameter(gl.RENDERER) || "";
+    const renderer = this._renderer || gl.getParameter(gl.RENDERER) || "";
     const { platform } = SystemInfo;
     // Intel Mesa drivers have broken invalidateFramebuffer; Apple/Metal prefers zero clear for LoadAction.DontCare
-    this._supportsInvalidateFramebuffer = !(rendererStr.includes("Intel") && rendererStr.includes("Mesa"));
+    this._supportsInvalidateFramebuffer = !(renderer.includes("Intel") && renderer.includes("Mesa"));
     this._preferClearForLoadDontCare =
-      !this._supportsInvalidateFramebuffer ||
       platform === Platform.IPhone ||
       platform === Platform.IPad ||
       platform === Platform.Mac ||
-      rendererStr.includes("Apple") ||
-      rendererStr.includes("Metal");
+      renderer.includes("Apple") ||
+      renderer.includes("Metal");
     this.maxUniformBlockSize = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE);
   }
 
@@ -734,47 +721,37 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
    */
   _invalidateFrameBufferAttachments(
     glTarget: GLenum,
-    renderTarget: RenderTarget | null,
+    renderTarget: RenderTarget,
     invalidateColor: boolean,
     invalidateDepth: boolean,
     invalidateStencil: boolean
   ): void {
-    // Skip default WebGL backbuffer (browser compositor manages discard; avoids ANGLE/driver quirks) and buggy Mesa Intel drivers
-    if (!this._supportsInvalidateFramebuffer || (!renderTarget && !this._mainFrameBuffer)) {
+    if (!this._supportsInvalidateFramebuffer) {
       return;
     }
 
     const gl = this._gl;
-    let colorAttachments: GLenum[];
-    if (renderTarget) {
-      const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
-      colorAttachments = glRT._oriDrawBuffers;
-      invalidateDepth = invalidateDepth && glRT._hasDepth;
-      invalidateStencil = invalidateStencil && glRT._hasStencil;
-    } else {
-      colorAttachments = this._fboColor0Attachment;
-    }
+    const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
+    invalidateColor = invalidateColor && renderTarget.colorTextureCount > 0;
+    invalidateDepth = invalidateDepth && glRT._hasDepth;
 
-    invalidateColor = invalidateColor && (!renderTarget || renderTarget.colorTextureCount > 0);
-
-    if (invalidateColor) {
-      if (!invalidateDepth) {
-        gl.invalidateFramebuffer(glTarget, colorAttachments);
-      } else {
-        const attachments = this._invalidateAttachments;
-        attachments.length = 0;
-        for (let i = 0, n = colorAttachments.length; i < n; i++) {
-          attachments.push(colorAttachments[i]);
-        }
-        attachments.push(gl.DEPTH_ATTACHMENT);
-        gl.invalidateFramebuffer(glTarget, attachments);
+    if (invalidateColor && invalidateDepth) {
+      const attachments = this._invalidateAttachments;
+      const drawBuffers = glRT._oriDrawBuffers;
+      attachments.length = 0;
+      for (let i = 0, n = drawBuffers.length; i < n; i++) {
+        attachments.push(drawBuffers[i]);
       }
+      attachments.push(gl.DEPTH_ATTACHMENT);
+      gl.invalidateFramebuffer(glTarget, attachments);
+    } else if (invalidateColor) {
+      gl.invalidateFramebuffer(glTarget, glRT._oriDrawBuffers);
     } else if (invalidateDepth) {
       gl.invalidateFramebuffer(glTarget, this._fboDepthAttachment);
     }
 
     // Issue stencil invalidation separately to avoid Adreno driver bug where combined depth+stencil invalidation leaks across targets
-    if (invalidateStencil) {
+    if (invalidateStencil && glRT._hasStencil) {
       gl.invalidateFramebuffer(glTarget, this._fboStencilAttachment);
     }
   }
@@ -787,7 +764,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._activeIsFullViewport = false;
   }
 
-  private _clearFrameBufferColorAttachments(engine: Engine, renderTarget: RenderTarget): void {
+  private _clearFrameBufferColorAttachments(renderTarget: RenderTarget): void {
+    const { engine } = renderTarget;
     const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
     if (!glRT._hasIntegerColorAttachment) {
       this.clearRenderTarget(engine, CameraClearFlags.Color, WebGLGraphicDevice._zeroClearColor);

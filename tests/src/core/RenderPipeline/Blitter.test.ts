@@ -175,7 +175,7 @@ describe("Blitter and WebGL render target load/store", () => {
     fillRed(color);
     targetBlendState.colorWriteMask = ColorWriteMask.Green;
     gl.colorMask(false, true, false, false);
-    rhi.activeRenderTarget(target, fullViewport, true, 0, undefined, loadAction, engine);
+    rhi.activeRenderTarget(target, fullViewport, true, 0, undefined, loadAction);
     expect(clear).toHaveBeenCalledExactlyOnceWith(gl.COLOR_BUFFER_BIT);
     expect(invalidate).not.toHaveBeenCalled();
     expect(targetBlendState.colorWriteMask).toBe(ColorWriteMask.All);
@@ -186,7 +186,7 @@ describe("Blitter and WebGL render target load/store", () => {
     integerColor.setPixelBuffer(new Uint32Array(integerColor.width * integerColor.height * 4).fill(1));
     targetBlendState.colorWriteMask = ColorWriteMask.Green;
     gl.colorMask(false, true, false, false);
-    rhi.activeRenderTarget(integerTarget, fullViewport, true, 0, undefined, loadAction, engine);
+    rhi.activeRenderTarget(integerTarget, fullViewport, true, 0, undefined, loadAction);
     expect(clear).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
     expect(clearBufferuiv).toHaveBeenCalledExactlyOnceWith(gl.COLOR, 0, expect.any(Uint32Array));
@@ -198,7 +198,7 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
 
     clearBufferuiv.mockClear();
-    rhi.activeRenderTarget(mixedTarget, fullViewport, true, 0, undefined, loadAction, engine);
+    rhi.activeRenderTarget(mixedTarget, fullViewport, true, 0, undefined, loadAction);
     expect(clearBufferfv).toHaveBeenCalledExactlyOnceWith(gl.COLOR, 0, expect.any(Float32Array));
     expect(clearBufferuiv).toHaveBeenCalledExactlyOnceWith(gl.COLOR, 1, expect.any(Uint32Array));
     expect(clear).not.toHaveBeenCalled();
@@ -209,15 +209,15 @@ describe("Blitter and WebGL render target load/store", () => {
     clearBufferuiv.mockClear();
     rhi._preferClearForLoadDontCare = false;
     for (const renderTarget of [target, integerTarget]) {
-      rhi.activeRenderTarget(renderTarget, fullViewport, true, 0, undefined, loadAction, engine);
+      rhi.activeRenderTarget(renderTarget, fullViewport, true, 0, undefined, loadAction);
       expect(invalidate).toHaveBeenCalledExactlyOnceWith(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
       invalidate.mockClear();
     }
 
     for (const preferClear of [false, true]) {
       rhi._preferClearForLoadDontCare = preferClear;
-      rhi.activeRenderTarget(target, halfViewport, true, 0, undefined, loadAction, engine);
-      rhi.activeRenderTarget(mixedTarget, halfViewport, true, 0, undefined, loadAction, engine);
+      rhi.activeRenderTarget(target, halfViewport, true, 0, undefined, loadAction);
+      rhi.activeRenderTarget(mixedTarget, halfViewport, true, 0, undefined, loadAction);
     }
     expect(invalidate).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
@@ -227,9 +227,11 @@ describe("Blitter and WebGL render target load/store", () => {
   });
 
   it.each([
-    { renderer: "ANGLE Metal Renderer: Apple M2", supportsInvalidate: true },
-    { renderer: "Mesa Intel UHD Graphics", supportsInvalidate: false }
-  ])("selects fast clear using the renderer $renderer", ({ renderer, supportsInvalidate }) => {
+    { renderer: "ANGLE Metal Renderer: Apple M2", preferClear: true, supportsInvalidate: true },
+    { renderer: "Mesa Intel UHD Graphics", preferClear: false, supportsInvalidate: false }
+  ])("handles full-viewport DontCare loads for $renderer", ({ renderer, preferClear, supportsInvalidate }) => {
+    const color = createColorTexture(engine);
+    const target = new RenderTarget(engine, color.width, color.height, color, null);
     const rendererParameter = gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER;
     const getParameter = gl.getParameter.bind(gl);
     vi.spyOn(gl, "getParameter").mockImplementation((parameter) =>
@@ -237,13 +239,25 @@ describe("Blitter and WebGL render target load/store", () => {
     );
 
     const platform = SystemInfo.platform;
-    SystemInfo.platform = Platform.Android;
+    SystemInfo.platform = Platform.Unknown;
     try {
       rhi.resetState();
-      expect(rhi._preferClearForLoadDontCare).toBe(true);
+      expect(rhi._preferClearForLoadDontCare).toBe(preferClear);
       expect(rhi._supportsInvalidateFramebuffer).toBe(supportsInvalidate);
+
+      const clear = vi.spyOn(gl, "clear");
+      const clearBufferfv = vi.spyOn(gl, "clearBufferfv");
+      const clearBufferuiv = vi.spyOn(gl, "clearBufferuiv");
+      const invalidate = vi.spyOn(gl, "invalidateFramebuffer");
+      rhi.activeRenderTarget(target, fullViewport, true, 0, undefined, RenderBufferLoadAction.DontCare);
+      expect(clear.mock.calls).toEqual(preferClear ? [[gl.COLOR_BUFFER_BIT]] : []);
+      expect(clearBufferfv).not.toHaveBeenCalled();
+      expect(clearBufferuiv).not.toHaveBeenCalled();
+      expect(invalidate).not.toHaveBeenCalled();
     } finally {
       SystemInfo.platform = platform;
+      target.destroy();
+      color.destroy();
     }
   });
 
@@ -627,15 +641,7 @@ describe("Blitter and WebGL render target load/store", () => {
     const activate = vi.spyOn(rhi, "activeRenderTarget");
 
     renderWithBlit(engine, () => Blitter.blitTexture(engine, source, target, 0, fullViewport, material));
-    expect(activate).toHaveBeenCalledWith(
-      target,
-      fullViewport,
-      true,
-      0,
-      undefined,
-      RenderBufferLoadAction.Load,
-      engine
-    );
+    expect(activate).toHaveBeenCalledWith(target, fullViewport, true, 0, undefined, RenderBufferLoadAction.Load);
     expect(readPixel(color, 3, 8)).toEqual(red);
     expect(readPixel(color, 12, 8)).toEqual(green);
     expect(gl.getError()).toBe(gl.NO_ERROR);
@@ -689,10 +695,10 @@ describe("Blitter and WebGL render target load/store", () => {
       Blitter._blitTexture(engine, source, target, 0, halfViewport, null, 0, undefined, DontCare);
 
       expect(activate.mock.calls).toEqual([
-        [target, fullViewport, true, 0, undefined, DontCare, engine],
-        [null, fullViewport, false, 0, undefined, DontCare, engine],
-        [mrt, fullViewport, true, 0, undefined, DontCare, engine],
-        [target, halfViewport, true, 0, undefined, DontCare, engine]
+        [target, fullViewport, true, 0, undefined, DontCare],
+        [null, fullViewport, false, 0, undefined, DontCare],
+        [mrt, fullViewport, true, 0, undefined, DontCare],
+        [target, halfViewport, true, 0, undefined, DontCare]
       ]);
       expect(invalidate.mock.calls).toEqual([
         [gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]],
