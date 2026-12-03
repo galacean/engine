@@ -67,8 +67,6 @@ export class Collider extends Component {
   protected _geometryDirty = false;
   @ignoreClone
   protected _nativeScale = new Vector3(1, 1, 1);
-  @ignoreClone
-  protected readonly _nativePosition = new Vector3();
   protected _isTrigger = false;
 
   @ignoreClone
@@ -79,6 +77,8 @@ export class Collider extends Component {
   private _staticActor: IPhysicsActor | null = null;
   @ignoreClone
   private _rejectedBodyId = 0;
+  @ignoreClone
+  private _nativePosition?: Vector3;
   @ignoreClone
   private _nativeRotation: Quaternion;
   @ignoreClone
@@ -203,10 +203,12 @@ export class Collider extends Component {
    * @returns Distance in world units, 0 for a point inside or on the Collider, or -1 if the shape is unavailable.
    */
   getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
+    if (!PhysicsUtils.isFiniteVectorF32(point)) {
+      console.warn("Collider.getClosestPoint requires a finite point.");
+      return -1;
+    }
     this._registeredScene?.physics._syncColliders();
-    const distance = this._getVolumeDistance(point, outClosestPoint);
-    distance < 0 && console.warn("The collider is not in simulation.");
-    return distance;
+    return this._getVolumeDistance(point, outClosestPoint);
   }
 
   /**
@@ -259,7 +261,8 @@ export class Collider extends Component {
     if (!this.entity._isActiveInScene && this._findRigidbody() !== this._attachedBody) return;
     if (poseOnly) {
       const body = this._attachedBody;
-      body ? this._syncShapePose(this._native!, body) : this._syncStaticActor(transform);
+      const synced = body ? this._syncShapePose(this._native!, body) : this._syncStaticActor(transform) !== null;
+      if (!synced) this._detach();
       return;
     }
 
@@ -287,10 +290,17 @@ export class Collider extends Component {
       return;
     }
 
+    const replaced = shape !== previousShape;
     const attachedActor = this._nativeActor;
     const actor = body ? (attachedActor ?? body._getNativeActor()) : this._syncStaticActor(transform);
-    const replaced = shape !== previousShape;
-    this._syncShapePose(shape, body);
+    if (!actor || !this._syncShapePose(shape, body)) {
+      this._detach();
+      if (replaced) {
+        this._native = shape;
+        previousShape?.destroy();
+      }
+      return;
+    }
     if (!attachedActor) {
       actor.addShape(shape);
       body ? body._attachCollider(this) : scene.physics._nativePhysicsScene.addActor(actor);
@@ -413,7 +423,7 @@ export class Collider extends Component {
    * Apply the fields shared by every Collider to a newly created native shape.
    */
   protected _initializeNativeShape<T extends IPhysicsShape>(shape: T): T {
-    this._nativePosition.set(0, 0, 0);
+    this._nativePosition?.set(0, 0, 0);
     this._nativeRotation?.set(0, 0, 0, 1);
     if (this._contactOffset !== Collider._defaultContactOffset) shape.setContactOffset(this._contactOffset);
     if (this._isTrigger) shape.setIsTrigger(true);
@@ -464,9 +474,12 @@ export class Collider extends Component {
     this._material = null;
   }
 
-  private _syncStaticActor(transform: Transform): IPhysicsActor {
+  private _syncStaticActor(transform: Transform): IPhysicsActor | null {
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
+    if (!PhysicsUtils.isValidPose(position, rotation)) {
+      return null;
+    }
     let actor = this._staticActor;
     if (!actor) {
       this._staticActor = actor = Engine._nativePhysics.createStaticActor(position, rotation);
@@ -487,7 +500,7 @@ export class Collider extends Component {
     return actor;
   }
 
-  private _syncShapePose(shape: IPhysicsShape, body: Rigidbody | null): void {
+  private _syncShapePose(shape: IPhysicsShape, body: Rigidbody | null): boolean {
     const entity = this.entity;
     const actorEntity = body?.entity ?? entity;
     const position = Collider._tempPosition.copyFrom(this._center);
@@ -501,17 +514,21 @@ export class Collider extends Component {
     if (position.x !== 0 || position.y !== 0 || position.z !== 0) {
       Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
     }
+    if (!PhysicsUtils.isValidPose(position, rotation)) {
+      return false;
+    }
 
-    const nativePosition = this._nativePosition;
+    const nativePosition = this._nativePosition ?? Vector3._zero;
     const nativeRotation = this._nativeRotation ?? Collider._identityRotation;
     if (
       PhysicsUtils.differsF32(position, nativePosition) ||
       PhysicsUtils.rotationDiffersF32(rotation, nativeRotation)
     ) {
-      nativePosition.copyFrom(position);
+      (this._nativePosition ||= new Vector3()).copyFrom(position);
       (this._nativeRotation ||= new Quaternion()).copyFrom(rotation);
       shape.setLocalPose(position, rotation);
       if (!this._isTrigger) this._attachedBody?._markMassDirty();
     }
+    return true;
   }
 }

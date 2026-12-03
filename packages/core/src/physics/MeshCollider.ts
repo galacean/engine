@@ -5,7 +5,6 @@ import { Engine } from "../Engine";
 import { ModelMesh } from "../mesh/ModelMesh";
 import { Collider } from "./Collider";
 import type { PhysicsScene } from "./PhysicsScene";
-import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * A collider based on a triangle mesh or a convex hull.
@@ -27,11 +26,7 @@ export class MeshCollider extends Collider {
   private _cookingFlags = MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding;
 
   @ignoreClone
-  private _nativeMesh: ModelMesh | null;
-  @ignoreClone
   private _nativeConvex = false;
-  @ignoreClone
-  private _nativeCookingFlags: number;
   @ignoreClone
   private _rejection = MeshSyncRejection.None;
 
@@ -46,14 +41,11 @@ export class MeshCollider extends Collider {
   }
 
   set mesh(value: ModelMesh | null) {
-    if (this._mesh !== value || this._rejection === MeshSyncRejection.CookFailed) {
+    if (this._mesh !== value) {
       this._setMesh(value);
-      if (!value || !this._registeredScene) {
-        this._nativeMesh = null;
-        !this._registeredScene && this._destroyNative();
-      }
+      if (!this._registeredScene) this._destroyNative();
       this._rejection = MeshSyncRejection.None;
-      this._markDirty();
+      this._setGeometryDirty();
     }
   }
 
@@ -69,12 +61,12 @@ export class MeshCollider extends Collider {
     if (this._convex !== value) {
       this._convex = value;
       this._rejection = MeshSyncRejection.None;
-      this._markDirty();
+      this._setGeometryDirty();
     }
   }
 
   /**
-   * Triangle mesh cooking flags. Changing an inactive flag preserves the cooked geometry.
+   * Triangle mesh cooking flags. Ignored when convex is true.
    * @defaultValue `MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding`
    */
   get cookingFlags(): MeshColliderCookingFlag {
@@ -82,17 +74,13 @@ export class MeshCollider extends Collider {
   }
 
   set cookingFlags(value: MeshColliderCookingFlag) {
-    const previous = this._effectiveCookingFlags;
-    this._cookingFlags = value;
-    if (this._effectiveCookingFlags !== previous) {
-      this._rejection = MeshSyncRejection.None;
-      this._markDirty();
+    if (this._cookingFlags !== value) {
+      this._cookingFlags = value;
+      if (!this._convex) {
+        this._rejection = MeshSyncRejection.None;
+        this._setGeometryDirty();
+      }
     }
-  }
-
-  private get _effectiveCookingFlags(): number {
-    const flags = this._cookingFlags;
-    return this._convex || !(flags & MeshColliderCookingFlag.Cleaning) ? 0 : flags;
   }
 
   /**
@@ -102,7 +90,7 @@ export class MeshCollider extends Collider {
    * @returns Distance in world units, 0 for a point inside or on the hull, or -1 if the hull is unavailable.
    */
   override getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
-    if (this._mesh && !this._convex) {
+    if (!this._convex) {
       console.error("MeshCollider: getClosestPoint is only supported when convex is true.");
       return -1;
     }
@@ -132,9 +120,7 @@ export class MeshCollider extends Collider {
    */
   override _detach(physicsScene?: PhysicsScene): void {
     super._detach(physicsScene);
-    // A Rigidbody can detach the shape while mesh edits are still queued for the next sync.
-    if (this._native && this._dirtyIndex === -1 && (!this._mesh || this._nativeMesh !== this._mesh)) {
-      this._nativeMesh = null;
+    if (!this._mesh || this._geometryDirty) {
       this._destroyNative();
     }
   }
@@ -154,13 +140,7 @@ export class MeshCollider extends Collider {
   }
 
   protected override _syncNativeShape(scale: Vector3): IPhysicsShape | null {
-    const mesh = this._mesh;
-    if (!mesh) return null;
-
-    const scaleChanged = PhysicsUtils.differsF32(scale, this._nativeScale);
-    if (scaleChanged && !MeshCollider._isValidScale(scale)) {
-      return null;
-    }
+    if (!this._mesh) return null;
     if (!this._convex && this._isTrigger) {
       if (this._rejection !== MeshSyncRejection.TriggerOnNonConvex) {
         this._rejection = MeshSyncRejection.TriggerOnNonConvex;
@@ -171,46 +151,29 @@ export class MeshCollider extends Collider {
     if (this._rejection === MeshSyncRejection.TriggerOnNonConvex) {
       this._rejection = MeshSyncRejection.None;
     }
+    return super._syncNativeShape(scale);
+  }
 
-    if (this._rejection === MeshSyncRejection.CookFailed) {
+  protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
+    if (!MeshCollider._isValidScale(scale) || this._rejection === MeshSyncRejection.CookFailed) {
       return null;
     }
-
-    const previous = <IMeshShape | null>this._native;
-    const cookingFlags = this._effectiveCookingFlags;
-    const needsCook =
-      !previous ||
-      this._nativeMesh !== mesh ||
-      this._nativeConvex !== this._convex ||
-      this._nativeCookingFlags !== cookingFlags;
-    let shape: IMeshShape;
-    if (needsCook) {
-      const updated = this._cook(previous, mesh, scale);
-      if (!updated) {
-        this._rejection = MeshSyncRejection.CookFailed;
-        this._nativeMesh = null;
-        return null;
-      }
-      shape = updated;
-      this._nativeMesh = mesh;
-      this._nativeConvex = this._convex;
-      this._nativeCookingFlags = cookingFlags;
-    } else {
-      shape = previous;
-      scaleChanged && shape.setScale(scale);
+    if (previous && !this._geometryDirty) {
+      previous.setScale(scale);
+      return previous;
     }
-    const geometryChanged = needsCook || scaleChanged;
-    geometryChanged && this._nativeScale.copyFrom(scale);
-
-    if (geometryChanged && !this._isTrigger) this._attachedBody?._markMassDirty();
-
-    return shape;
+    const updated = this._cook(previous, this._mesh!, scale);
+    if (!updated) {
+      this._rejection = MeshSyncRejection.CookFailed;
+      return null;
+    }
+    this._nativeConvex = this._convex;
+    return updated;
   }
 
   protected override _onDestroy(): void {
     super._onDestroy();
     this._setMesh(null);
-    this._nativeMesh = null;
   }
 
   private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {
@@ -242,7 +205,7 @@ export class MeshCollider extends Collider {
     if (shape && this._nativeConvex === convex) {
       return shape.setMeshData(positions, indices, flags, scale) ? shape : null;
     }
-    const replacement = Engine._nativePhysics.createMeshShape(
+    return Engine._nativePhysics.createMeshShape(
       this._id,
       positions,
       indices,
@@ -251,8 +214,6 @@ export class MeshCollider extends Collider {
       flags,
       scale
     );
-    if (!replacement) return null;
-    return this._initializeNativeShape(replacement);
   }
 
   private _setMesh(value: ModelMesh | null): void {

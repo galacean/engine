@@ -13,6 +13,11 @@ export class PhysicsUtils {
     );
   }
 
+  static isValidPose(position: Vector3, rotation: Quaternion): boolean {
+    const length = rotation.length();
+    return PhysicsUtils.isFiniteVectorF32(position) && length > 1e-6 && Number.isFinite(length);
+  }
+
   /** Compare positions submitted directly as native Float32 vectors. */
   static differsF32(a: Vector3, b: Vector3): boolean {
     return (

@@ -1023,7 +1023,7 @@ describe("Rigidbody ownership", () => {
 
     // First sync at (1, 1, 1) so _nativeScale is committed as (1, 1, 1).
     update();
-    // Shrink Y/Z while keeping max scale 1 so SphereCollider skips _syncGeometry and keeps _nativeScale = (1, 1, 1).
+    // Shrink Y/Z while keeping max scale 1 so world radius remains 0.5 while center scales with Y/Z.
     sphereChild.transform.setScale(1, 0.2, 0.2);
     update();
     expect(physics.raycast(new Ray(new Vector3(0, 1004, 0), new Vector3(0, -1, 0)), 3, Layer.Layer6, hit)).toBe(true);

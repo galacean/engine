@@ -33,6 +33,8 @@ export class CharacterController extends Collider {
   @ignoreClone
   private _syncedCenter = new Vector3();
   @ignoreClone
+  private readonly _syncedWorldPosition = new Vector3();
+  @ignoreClone
   private readonly _nativeUpDirection = new Vector3(0, 1, 0);
 
   /**
@@ -164,7 +166,7 @@ export class CharacterController extends Collider {
     if (CharacterController._positionDiffers(position, worldPosition)) {
       transform.worldPosition = position;
       // Cache the published position so the next sync does not teleport over a rounding difference.
-      this._nativePosition.copyFrom(transform.worldPosition);
+      this._syncedWorldPosition.copyFrom(transform.worldPosition);
     }
     return flags;
   }
@@ -197,7 +199,7 @@ export class CharacterController extends Collider {
     const poseChanged =
       !controller ||
       CharacterController._positionDiffers(center, this._syncedCenter) ||
-      CharacterController._positionDiffers(position, this._nativePosition);
+      CharacterController._positionDiffers(position, this._syncedWorldPosition);
     const { x: centerX, y: centerY, z: centerZ } = center;
     const capsuleX = position.x + centerX;
     const capsuleY = position.y + centerY;
@@ -208,7 +210,7 @@ export class CharacterController extends Collider {
         return;
       }
       this._syncedCenter.set(centerX, centerY, centerZ);
-      this._nativePosition.copyFrom(position);
+      this._syncedWorldPosition.copyFrom(position);
     }
 
     const upDirection = CharacterController._tempUpDirection;

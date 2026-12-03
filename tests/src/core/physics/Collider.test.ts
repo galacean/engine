@@ -18,7 +18,7 @@ import {
   Script,
   SphereCollider
 } from "@galacean/engine-core";
-import { Matrix, Ray, Vector3 } from "@galacean/engine-math";
+import { Matrix, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { UITransform } from "@galacean/engine-ui";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -521,7 +521,7 @@ describe("Collider", () => {
     closest.set(9, 8, 7);
     expect(box.getClosestPoint(point, closest)).toBe(-1);
     expectPoint(closest, 9, 8, 7);
-    expect(warnings).toHaveBeenCalledOnce();
+    expect(warnings).not.toHaveBeenCalled();
     if (state === "enabled") box.enabled = true;
     else root.isActive = true;
     box.size.set(2, 2, 2);
@@ -1186,13 +1186,13 @@ describe("Collider", () => {
       const capsuleEntity = root.createChild("f32-capsule");
       capsuleEntity.transform.setPosition(0, 5, 0);
       const capsule = capsuleEntity.addComponent(CapsuleCollider);
-      // Tiny height with valid radius degenerates to a sphere of radius 1
+      // Tiny height with valid radius degenerates to a sphere of radius 0.5
       capsule.height = 1e-40;
       expect(physics.raycast(ray, hit)).toBe(true);
-      expect(hit.distance).toBeCloseTo(4, 4);
+      expect(hit.distance).toBeCloseTo(4.5, 4);
       capsule.height = 1e40;
       expect(physics.raycast(ray, hit)).toBe(false);
-      capsule.height = 4;
+      capsule.height = 2;
       capsule.radius = 1e-40;
       expect(physics.raycast(ray, hit)).toBe(false);
       capsule.radius = 1e40;
@@ -1208,7 +1208,7 @@ describe("Collider", () => {
       capsule.radius = 1;
       capsule.height = 1e39;
       expect(capsule.getClosestPoint(new Vector3(0, 5, 0), new Vector3())).toBe(-1);
-      expect(warnings).toHaveBeenCalledOnce();
+      expect(warnings).not.toHaveBeenCalled();
       capsule.height = 4;
       expect(capsule.getClosestPoint(new Vector3(0, 5, 0), new Vector3())).toBe(0);
     });
@@ -1229,7 +1229,7 @@ describe("Collider", () => {
       entity.transform.setScale(0, 1, 1);
       capsule.direction = CapsuleColliderDirection.Y;
       expect(physics.raycast(ray, hit)).toBe(true);
-      expect(hit.distance).toBeCloseTo(4);
+      expect(hit.distance).toBeCloseTo(4.5);
       expect(setGeometrySpy).toHaveBeenCalledTimes(1);
 
       // Same-frame reverse transition: (Y, scale=(0,1,1)) -> (X, scale=(1,0,1)) stays valid
@@ -1821,5 +1821,96 @@ describe("Collider", () => {
       detached.destroy();
       cloned.destroy();
     }
+  });
+
+  it("uses aligned default dimensions for primitive colliders", () => {
+    const box = root.createChild("default-box").addComponent(BoxCollider);
+    const sphere = root.createChild("default-sphere").addComponent(SphereCollider);
+    const capsule = root.createChild("default-capsule").addComponent(CapsuleCollider);
+
+    expectPoint(box.size, 1, 1, 1);
+    expect(sphere.radius).toBe(0.5);
+    expect(capsule.radius).toBe(0.5);
+    expect(capsule.height).toBe(2);
+  });
+
+  it("warns and returns -1 for non-finite getClosestPoint inputs without claiming simulation absence", () => {
+    const box = root.addComponent(BoxCollider);
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const closest = new Vector3(7, 8, 9);
+
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      expect(box.getClosestPoint(new Vector3(bad, 0, 0), closest)).toBe(-1);
+      expectPoint(closest, 7, 8, 9);
+    }
+
+    expect(warnings).toHaveBeenCalledTimes(3);
+    for (const [message] of warnings.mock.calls) {
+      expect(message).toContain("finite");
+      expect(message).not.toContain("not in simulation");
+    }
+    expect(box.getClosestPoint(new Vector3(2, 0, 0), closest)).toBeCloseTo(1.5, 4);
+  });
+
+  it("detaches non-finite collider centers and world poses cleanly and recovers without leaking shapes", () => {
+    const healthy = root.createChild("healthy");
+    healthy.transform.setPosition(20, 10, 0);
+    const healthyBox = healthy.addComponent(BoxCollider);
+
+    const staticEntity = root.createChild("bad-initial-static");
+    staticEntity.transform.setPosition(NaN, 0, 0);
+    const staticBox = staticEntity.addComponent(BoxCollider);
+    const hit = new HitResult();
+    expect(physics.raycast(new Ray(new Vector3(-5, 0, 0), new Vector3(1, 0, 0)), hit)).toBe(false);
+    expect(
+      physics.raycast(new Ray(new Vector3(20, 15, 0), new Vector3(0, -1, 0)), hit) && hit.collider === healthyBox
+    ).toBe(true);
+
+    staticEntity.transform.setPosition(0, 0, 0);
+    const rayX = new Ray(new Vector3(-5, 0, 0), new Vector3(1, 0, 0));
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+
+    // Non-finite live static worldPosition on poseOnly path must detach instead of leaving a stale hitbox.
+    staticEntity.transform.setPosition(Infinity, 0, 0);
+    expect(physics.raycast(rayX)).toBe(false);
+    staticEntity.transform.setPosition(0, 0, 0);
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+
+    // Zero or non-finite rotation quaternion must detach and recover cleanly.
+    staticEntity.transform.rotationQuaternion.set(0, 0, 0, 0);
+    expect(physics.raycast(rayX)).toBe(false);
+    staticEntity.transform.rotationQuaternion.set(0, 0, 0, 1);
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+    staticEntity.transform.rotationQuaternion.set(NaN, 0, 0, 1);
+    expect(physics.raycast(rayX)).toBe(false);
+    staticEntity.transform.rotationQuaternion.set(0, 0, 0, 1);
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+
+    // Child collider on kinematic Rigidbody with NaN center and poseOnly transform update.
+    const bodyEntity = root.createChild("pose-body");
+    bodyEntity.addComponent(Rigidbody).isKinematic = true;
+    const child = bodyEntity.createChild("pose-child");
+    const capsule = child.addComponent(CapsuleCollider);
+    capsule.center.set(2, 0, 0);
+    const bodyRay = new Ray(new Vector3(2, 5, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+
+    capsule.center.x = NaN;
+    expect(physics.raycast(bodyRay)).toBe(false);
+    capsule.center.x = 2;
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+
+    child.transform.setPosition(NaN, 0, 0);
+    expect(physics.raycast(bodyRay)).toBe(false);
+    child.transform.setPosition(0, 0, 0);
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+
+    // Same-frame shape replacement + NaN center must not leak or corrupt the replacement shape.
+    capsule.height = 1; // triggers capsule -> sphere replacement
+    capsule.center.x = NaN;
+    expect(physics.raycast(bodyRay)).toBe(false);
+    capsule.center.x = 2;
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+    expect(hit.point.y).toBeCloseTo(0.5, 4);
   });
 });

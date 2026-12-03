@@ -1,4 +1,5 @@
 import { IPhysicsMaterial, IPhysicsMaterialProperties, PhysicsMaterialCombineMode } from "@galacean/engine-design";
+import { MathUtil } from "@galacean/engine-math";
 import { ReferResource } from "../asset/ReferResource";
 import { Engine } from "../Engine";
 
@@ -15,6 +16,13 @@ export class PhysicsMaterial extends ReferResource {
     bounceCombine: PhysicsMaterialCombineMode.Average
   };
 
+  private static _clampNonNegativeFloat32(value: number, property: string): number {
+    if (!Number.isFinite(Math.fround(value))) {
+      throw new Error(`PhysicsMaterial ${property} must be a finite Float32.`);
+    }
+    return Math.max(0, value);
+  }
+
   /** @internal */
   _nativeMaterial: IPhysicsMaterial;
 
@@ -25,13 +33,18 @@ export class PhysicsMaterial extends ReferResource {
   private _frictionCombine: PhysicsMaterialCombineMode = PhysicsMaterial._defaultProperties.frictionCombine;
 
   /**
-   * The coefficient of bounciness. Must be between 0 and 1.
+   * The coefficient of bounciness, clamped to the range 0 to 1.
+   * @throws When the value is not finite.
    */
   get bounciness(): number {
     return this._bounciness;
   }
 
   set bounciness(value: number) {
+    if (!Number.isFinite(value)) {
+      throw new Error("PhysicsMaterial bounciness must be finite.");
+    }
+    value = MathUtil.clamp(value, 0, 1);
     if (this._bounciness !== value) {
       this._bounciness = value;
       this._nativeMaterial.setBounciness(value);
@@ -39,13 +52,15 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of dynamic friction.
+   * The coefficient of dynamic friction. Finite negative values are clamped to 0.
+   * @throws When the value is not finite within Float32 range.
    */
   get dynamicFriction(): number {
     return this._dynamicFriction;
   }
 
   set dynamicFriction(value: number) {
+    value = PhysicsMaterial._clampNonNegativeFloat32(value, "dynamicFriction");
     if (this._dynamicFriction !== value) {
       this._dynamicFriction = value;
       this._nativeMaterial.setDynamicFriction(value);
@@ -53,13 +68,15 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of static friction.
+   * The coefficient of static friction. Finite negative values are clamped to 0.
+   * @throws When the value is not finite within Float32 range.
    */
   get staticFriction(): number {
     return this._staticFriction;
   }
 
   set staticFriction(value: number) {
+    value = PhysicsMaterial._clampNonNegativeFloat32(value, "staticFriction");
     if (this._staticFriction !== value) {
       this._staticFriction = value;
       this._nativeMaterial.setStaticFriction(value);

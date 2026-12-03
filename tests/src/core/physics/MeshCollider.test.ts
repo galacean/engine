@@ -597,8 +597,15 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
   it("leaves an empty collider queryable only after a valid mesh is assigned", () => {
     const collider = root.addComponent(MeshCollider);
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    collider.convex = true;
     expect(collider.getClosestPoint(new Vector3(5, 0, 0), new Vector3())).toBe(-1);
-    expect(warnings).toHaveBeenCalledOnce();
+    expect(warnings).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+    collider.convex = false;
+    expect(collider.getClosestPoint(new Vector3(5, 0, 0), new Vector3())).toBe(-1);
+    expect(errors).toHaveBeenCalledOnce();
+    expect(warnings).not.toHaveBeenCalled();
     expect(physics.raycast(rayAt(0))).toBe(false);
     collider.mesh = createCubeMesh(engine);
     const hit = new HitResult();
@@ -606,15 +613,13 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(hit.collider).toBe(collider);
   });
 
-  it.each([false, true])("keeps cooked geometry when changed flags do not apply (convex=%s)", (convex) => {
-    const collider = addMesh(convex);
-    collider.cookingFlags = MeshColliderCookingFlag.VertexWelding;
+  it("ignores cookingFlag edits when convex is true", () => {
+    const collider = addMesh(true);
     const hit = new HitResult();
     expect(physics.raycast(rayAt(0), hit) && hit.collider === collider).toBe(true);
     collider.mesh!.uploadData(true);
 
-    const flag = convex ? MeshColliderCookingFlag.Cleaning : MeshColliderCookingFlag.VertexWelding;
-    const flags = collider.cookingFlags ^ flag;
+    const flags = collider.cookingFlags ^ MeshColliderCookingFlag.Cleaning;
     collider.cookingFlags = flags;
     collider.entity.transform.setScale(2, 1, 1);
     expect(collider.cookingFlags).toBe(flags);
@@ -713,7 +718,15 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       mesh.setPositions(positions);
       mesh.setIndices(indices);
       collider.mesh = mesh;
+      expect(physics.raycast(rayAt(0))).toBe(false);
+      expect(cook).toHaveBeenCalledTimes(2);
+      collider.mesh = null;
+      collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(true);
+      expect(cook).toHaveBeenCalledTimes(3);
+      collider.mesh = mesh;
+      expect(physics.raycast(rayAt(0))).toBe(true);
+      expect(cook).toHaveBeenCalledTimes(3);
     }
   );
 
@@ -1110,11 +1123,13 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       errors.mockClear();
       collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(errors).toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
 
       setPositionBuffer(true);
       collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(false);
+      collider.mesh = null;
+      collider.mesh = mesh;
       expect(physics.raycast(rayAt(4), hit) && hit.collider === collider).toBe(true);
     }
   );
@@ -1176,30 +1191,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(physics.raycast(rayAt(6))).toBe(true);
     }
   );
-
-  it.each([false, true])("reuses the cooked mesh when edits revert before sync (temporary detach=%s)", (detach) => {
-    const cook = watchCooking(false);
-    const collider = addMesh(false);
-    const body = collider.entity.addComponent(Rigidbody);
-    body.isKinematic = true;
-    const meshA = collider.mesh!;
-    const meshB = createCubeMesh(engine, 3);
-    expect(physics.raycast(rayAt(0))).toBe(true);
-    const setMeshDataSpy = vi.spyOn(collider["_native"] as IMeshShape, "setMeshData");
-    collider.convex = true;
-    collider.convex = false;
-    collider.mesh = meshB;
-    if (detach) {
-      meshA.uploadData(true);
-      body.isKinematic = false;
-      body.isKinematic = true;
-    }
-    collider.mesh = meshA;
-    expect(physics.raycast(rayAt(0))).toBe(true);
-    expect(physics.raycast(rayAt(2.5))).toBe(false);
-    expect(cook).toHaveBeenCalledOnce();
-    expect(setMeshDataSpy).not.toHaveBeenCalled();
-  });
 
   it.each([false, true])(
     "recooks when mesh is explicitly cleared and reassigned after mutating positions (convex=%s)",

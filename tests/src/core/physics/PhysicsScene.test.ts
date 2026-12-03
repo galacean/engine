@@ -392,10 +392,17 @@ describe("Physics Test", () => {
     });
 
     it("fixedTimeStep", () => {
-      // Test that set fixedTimeStep works correctly.
+      const physics = enginePhysX.sceneManager.scenes[0].physics;
       const fixedTimeStep = 1 / 50;
-      enginePhysX.sceneManager.scenes[0].physics.fixedTimeStep = fixedTimeStep;
-      expect(enginePhysX.sceneManager.scenes[0].physics.fixedTimeStep).to.eq(fixedTimeStep);
+      physics.fixedTimeStep = fixedTimeStep;
+      expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+
+      for (const invalid of [NaN, Infinity, -Infinity]) {
+        expect(() => (physics.fixedTimeStep = invalid)).toThrow();
+        expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+      }
+      physics.fixedTimeStep = -1;
+      expect(physics.fixedTimeStep).to.be.greaterThan(0);
     });
 
     it("keeps nested rigidbody poses independent after reparenting, disabling a body, and changing scenes", () => {
@@ -1558,6 +1565,25 @@ describe("Physics Test", () => {
       // Test distance limit with result
       expect(physicsScene.boxCast(center, halfExtents, direction, 0.1, outHitResult)).to.eq(false);
 
+      // Test distance + layerMask overloads without orientation
+      boxShape.collisionLayer = Layer.Layer5;
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer1)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer5)).to.eq(true);
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer1, outHitResult)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer5, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+
+      // Test orientation overloads without layerMask
+      const rotation = new Quaternion();
+      Quaternion.rotationEuler(0, Math.PI / 4, 0, rotation);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation)).to.eq(true);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 0.1)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 10)).to.eq(true);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 0.1, outHitResult)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 10, outHitResult)).to.eq(true);
+
       root.destroy();
     });
 
@@ -1845,6 +1871,25 @@ describe("Physics Test", () => {
 
       // Test distance limit with result
       expect(physicsScene.capsuleCast(center, radius, height, direction, 0.1, outHitResult)).to.eq(false);
+
+      // Test distance + layerMask overloads without orientation
+      boxShape.collisionLayer = Layer.Layer5;
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer1)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer5)).to.eq(true);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer1, outHitResult)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer5, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+
+      // Test orientation overloads without layerMask
+      const rotation = new Quaternion();
+      Quaternion.rotationEuler(0, Math.PI / 4, 0, rotation);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation)).to.eq(true);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 0.1)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 10)).to.eq(true);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 0.1, outHitResult)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 10, outHitResult)).toBe(true);
 
       root.destroy();
     });

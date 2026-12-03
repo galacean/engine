@@ -326,11 +326,11 @@ describe("Collision", function () {
     const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
     const hit = new HitResult();
     expect(physics.raycast(ray, hit)).toBe(true);
-    expect(hit.point.y).toBeCloseTo(2);
-
-    capsule.height = 2;
-    expect(physics.raycast(ray, hit)).toBe(true);
     expect(hit.point.y).toBeCloseTo(1);
+
+    capsule.height = 1;
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.point.y).toBeCloseTo(0.5);
 
     capsule.radius = 0;
     expect(physics.raycast(ray)).toBe(false);

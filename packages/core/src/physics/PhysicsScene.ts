@@ -151,18 +151,22 @@ export class PhysicsScene {
 
   private static _parseOrientedCastArgs(
     orientationOrDistanceOrResult?: Quaternion | number | HitResult,
-    distanceOrResult?: number | HitResult,
-    layerMask?: Layer,
+    distanceOrLayerMaskOrResult?: number | Layer | HitResult,
+    layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ) {
-    let orientation = PhysicsScene._identityQuaternion;
-    if (layerMask !== undefined || orientationOrDistanceOrResult instanceof Quaternion) {
-      orientation = (orientationOrDistanceOrResult as Quaternion) ?? orientation;
-      orientationOrDistanceOrResult = distanceOrResult;
-      distanceOrResult = layerMask;
+    let args: typeof PhysicsScene._parsedCastArgs;
+    if (orientationOrDistanceOrResult instanceof Quaternion || orientationOrDistanceOrResult === undefined) {
+      args = PhysicsScene._parseCastArgs(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult);
+      args.orientation = orientationOrDistanceOrResult ?? PhysicsScene._identityQuaternion;
+    } else {
+      args = PhysicsScene._parseCastArgs(
+        orientationOrDistanceOrResult,
+        distanceOrLayerMaskOrResult,
+        layerMaskOrResult as HitResult | undefined
+      );
+      args.orientation = PhysicsScene._identityQuaternion;
     }
-    const args = PhysicsScene._parseCastArgs(orientationOrDistanceOrResult, distanceOrResult, outHitResult);
-    args.orientation = orientation;
     return args;
   }
 
@@ -229,12 +233,16 @@ export class PhysicsScene {
 
   /**
    * The fixed time step in seconds at which physics are performed.
+   * @throws When the value is not finite.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
+    if (!Number.isFinite(value)) {
+      throw new Error("PhysicsScene fixedTimeStep must be finite.");
+    }
     this._fixedTimeStep = Math.max(value, MathUtil.zeroTolerance);
   }
 
@@ -439,6 +447,52 @@ export class PhysicsScene {
 
   /**
    * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
+   */
+  boxCast(
+    center: Vector3,
+    halfExtents: Vector3,
+    direction: Vector3,
+    distance: number,
+    layerMask: Layer,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param orientation - Rotation of the box in world space.
+   * @param outHitResult - Receives the closest hit.
+   */
+  boxCast(
+    center: Vector3,
+    halfExtents: Vector3,
+    direction: Vector3,
+    orientation: Quaternion,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param orientation - Rotation of the box in world space.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
+   */
+  boxCast(
+    center: Vector3,
+    halfExtents: Vector3,
+    direction: Vector3,
+    orientation: Quaternion,
+    distance: number,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a box hits a collider.
    * @param center - Initial center in world space.
    * @param halfExtents - Half the box size along each of its axes, in world units.
    * @param direction - Sweep direction in world space.
@@ -462,14 +516,14 @@ export class PhysicsScene {
     halfExtents: Vector3,
     direction: Vector3,
     orientationOrDistanceOrResult?: Quaternion | number | HitResult,
-    distanceOrResult?: number | HitResult,
-    layerMask?: Layer,
+    distanceOrLayerMaskOrResult?: number | Layer | HitResult,
+    layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
     const parsed = PhysicsScene._parseOrientedCastArgs(
       orientationOrDistanceOrResult,
-      distanceOrResult,
-      layerMask,
+      distanceOrLayerMaskOrResult,
+      layerMaskOrResult,
       outHitResult
     );
     const { orientation, distance, layerMask: mask, hitResult } = parsed;
@@ -583,6 +637,55 @@ export class PhysicsScene {
 
   /**
    * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
+   */
+  capsuleCast(
+    center: Vector3,
+    radius: number,
+    height: number,
+    direction: Vector3,
+    distance: number,
+    layerMask: Layer,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param orientation - World-space rotation of the capsule, whose local long axis is Y.
+   * @param outHitResult - Receives the closest hit.
+   */
+  capsuleCast(
+    center: Vector3,
+    radius: number,
+    height: number,
+    direction: Vector3,
+    orientation: Quaternion,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param orientation - World-space rotation of the capsule, whose local long axis is Y.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
+   */
+  capsuleCast(
+    center: Vector3,
+    radius: number,
+    height: number,
+    direction: Vector3,
+    orientation: Quaternion,
+    distance: number,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a capsule hits a collider.
    * @param center - Initial center in world space.
    * @param radius - Radius in world units.
    * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
@@ -609,14 +712,14 @@ export class PhysicsScene {
     height: number,
     direction: Vector3,
     orientationOrDistanceOrResult?: Quaternion | number | HitResult,
-    distanceOrResult?: number | HitResult,
-    layerMask?: Layer,
+    distanceOrLayerMaskOrResult?: number | Layer | HitResult,
+    layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
     const parsed = PhysicsScene._parseOrientedCastArgs(
       orientationOrDistanceOrResult,
-      distanceOrResult,
-      layerMask,
+      distanceOrLayerMaskOrResult,
+      layerMaskOrResult,
       outHitResult
     );
     const { orientation, distance, layerMask: mask, hitResult } = parsed;
