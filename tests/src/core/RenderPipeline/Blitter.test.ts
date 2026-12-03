@@ -261,7 +261,7 @@ describe("Blitter and WebGL render target load/store", () => {
   it("discards single-sample depth and stencil when MSAA is unavailable", () => {
     vi.spyOn(rhi.capability, "maxAntiAliasing", "get").mockReturnValue(1);
     const target = new RenderTarget(engine, 16, 16, createColorTexture(engine), TextureFormat.Depth24Stencil8, 4);
-    expect(framebuffers(target)._MSAAFrameBuffer).toBeNull();
+    expect(framebuffers(target)._MSAAFrameBuffer).toBeUndefined();
     const invalidate = vi.spyOn(gl, "invalidateFramebuffer");
     const blit = vi.spyOn(gl, "blitFramebuffer");
 

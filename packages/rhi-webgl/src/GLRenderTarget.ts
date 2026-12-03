@@ -27,8 +27,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _gl: WebGL2RenderingContext;
   private _target: RenderTarget;
   private _frameBuffer: WebGLFramebuffer | null;
+  private _MSAAFrameBuffer: WebGLFramebuffer | null;
   private _depthRenderBuffer: WebGLRenderbuffer | null;
-  private _MSAAFrameBuffer: WebGLFramebuffer | null = null;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
   private _blitDrawBuffers: GLenum[] | null;
