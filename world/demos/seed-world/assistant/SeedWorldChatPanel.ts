@@ -8,7 +8,7 @@ import { SeedWorldSessionActivity, readTraceWorldSnapshot } from "./SeedWorldSes
 import { seedWorldMonitor, type SeedWorldMonitorAsrResultInput } from "../src/SeedWorldMonitor.ts";
 import { SeedWorldCameraButton } from "../src/SeedWorldCameraButton.ts";
 import { SeedWorldTranscriptScroll } from "./SeedWorldTranscriptScroll.ts";
-import { composeAgentConfiguration, type AgentEditorExtension } from "@galacean/engine-ai-chat/ai-chat/agent-extensions";
+import type { AgentEditorExtension } from "@galacean/engine-ai-chat/ai-chat/agent-extensions";
 import type { ProjectFileProvider } from "@galacean/engine-project/project-files/virtual-project-files";
 import type { RuntimeNativeEditor } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-editor";
 import { createContextCompactionRequest, type ContextCompactionBudget } from "@galacean/engine-ai-chat/ai-chat/context-compaction";
@@ -44,29 +44,21 @@ import {
   UITransform,
   VerticalAlignmentMode
 } from "@galacean/engine-ui";
+import { AgentCancelledError, getAgentTaskFailure } from "@galacean/engine-ai-chat/ai-chat/agent-errors";
+import { AIChatSession } from "@galacean/engine-ai-chat/ai-chat/ai-chat-session";
+import { AgentTraceStore, type AgentTraceAsr } from "@galacean/engine-ai-chat/ai-chat/agent-trace";
+import { AsapRateLimitError } from "@galacean/engine-ai-chat/ai-chat/asap-chat";
 import {
-  AgentCancelledError,
-  getAgentTaskFailure,
-  AgentLoop,
-  AgentTraceStore,
-  AIChatSession,
-  AsapRateLimitError,
   createAsrClient,
-  type AgentSessionSnapshot,
-  type AgentInputSource,
-  type AgentInputTarget,
-  type AgentValue,
-  type AgentTraceAsr,
   type AsrClient,
   type AsrError,
   type AsrSession,
   type AsrSessionOutcome,
   type AsrTextPayload
-} from "@galacean/engine-ai-chat/ai-chat/index";
-import { createSeedWorldAgentDefinition } from "../agent-adapter/SeedWorldAgentDefinition.ts";
+} from "@galacean/engine-ai-chat/ai-chat/asr";
+import type { AgentSessionSnapshot } from "@galacean/engine-ai-chat/ai-chat/session-data";
+import type { AgentInputSource, AgentInputTarget, AgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-types";
 import type { SeedWorldAgentApplication } from "../agent-adapter/SeedWorldAgentApplication.ts";
-import { createSeedWorldTools } from "../agent-adapter/SeedWorldToolCatalog.ts";
-import { createSeedWorldImageResources } from "./SeedWorldImageResources.ts";
 import {
   createSeedWorldAgentDebug,
   type SeedWorldAgentDebugApi,
@@ -196,13 +188,6 @@ const BRIEF_FEEDBACK_VISIBLE_MILLISECONDS = 650;
 const ASR_ERROR_VISIBLE_MILLISECONDS = 5_000;
 const MINIMUM_SPEECH_HOLD_MILLISECONDS = 1_000;
 const MAX_ASR_INTERACTION_TRACE_EVENTS = 48;
-/**
- * A Seed World script may traverse a transport-bounded query cursor and
- * inspect one representative asset per discovered kind. Keep this domain
- * budget above the complete current-world traversal cost while retaining the
- * generic AgentLoop budget as a finite safety boundary.
- */
-const SEED_WORLD_MAX_TOOL_CALLS_PER_SCRIPT = 128;
 const PANEL_FADE_IN_SECONDS = 0.22;
 const PANEL_FADE_OUT_SECONDS = 0.32;
 const BRIEF_FEEDBACK_FADE_OUT_SECONDS = 0.14;
@@ -226,6 +211,7 @@ export function stripSeedWorldChatDisplayEmoji(text: string): string {
 
 export interface SeedWorldChatPanelOptions {
   readonly editorExtensions?: readonly AgentEditorExtension[];
+  readonly loadEditorExtensions?: () => Promise<readonly AgentEditorExtension[]>;
   readonly nativeEditor?: RuntimeNativeEditor;
   readonly projectFiles?: readonly ProjectFileProvider[];
   readonly application: SeedWorldAgentApplication;
@@ -327,31 +313,13 @@ type AssistantState =
       tone: VoiceHudTextTone;
     };
 
-/** Composes the Seed World Agent configuration without mounting HUD rendering resources. */
-export function createSeedWorldChatAgentConfiguration(
-  options: Pick<SeedWorldChatPanelOptions, "application" | "nativeEditor" | "projectFiles" | "editorExtensions">
-): ReturnType<typeof composeAgentConfiguration> {
-  const baseDefinition = createSeedWorldAgentDefinition(options.application, options.nativeEditor);
-  const baseTools = [...createSeedWorldTools(options.application), ...(options.nativeEditor?.tools ?? [])];
-  baseDefinition.projectFiles = [...(baseDefinition.projectFiles ?? []), ...(options.projectFiles ?? [])];
-  baseDefinition.captureSnapshot = async signal => {
-    signal.throwIfAborted();
-    return options.application.requireViewSnapshots().snapshot(signal);
-  };
-  baseDefinition.imageResources = createSeedWorldImageResources(options.application);
-  return composeAgentConfiguration({ definition: baseDefinition, tools: baseTools }, options.editorExtensions ?? []);
-}
-
 /** Mounts voice interaction without DOM layout, text, hit testing, or controls. */
 export function mountSeedWorldChatPanel(options: SeedWorldChatPanelOptions): SeedWorldChatPanel {
-  const configuration = createSeedWorldChatAgentConfiguration(options);
   const session = new AIChatSession({
-    agent: new AgentLoop({
-      ...configuration,
-      maxToolCallsPerScript: SEED_WORLD_MAX_TOOL_CALLS_PER_SCRIPT,
-      // Allow a 60s environment transition followed by the bounded 70s IBL publication wait.
-      scriptTimeoutMs: 150_000
-    })
+    agent: async () => {
+      const { createSeedWorldChatAgentLoop } = await import("./SeedWorldChatAgentRuntime.ts");
+      return createSeedWorldChatAgentLoop(options);
+    }
   });
   let asrTailTuning = loadSeedWorldAsrTailTuning();
   const traceStore = new AgentTraceStore({
@@ -635,6 +603,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
   }
 
   async startListening(): Promise<void> {
+    void this.session.prefetchAgent();
     await this._waitForAsrCleanup();
     if (this._destroyed || this._isVoiceInteractionBusy()) return;
     const interaction = this._pendingVoiceInteraction ?? this._createVoiceInteraction();

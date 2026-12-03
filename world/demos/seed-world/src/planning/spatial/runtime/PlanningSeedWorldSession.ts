@@ -59,6 +59,7 @@ export interface PlanningSeedWorldPublished {
 export interface PlanningSeedWorldSessionOptions {
   readonly animals?: SeedWorldAnimalService;
   readonly editorExtensions?: readonly AgentEditorExtension[];
+  readonly loadEditorExtensions?: () => Promise<readonly AgentEditorExtension[]>;
   readonly nativeEditor?: RuntimeNativeEditor;
   readonly projectFiles?: readonly ProjectFileProvider[];
   readonly querySubjectCapsules?: NonNullable<
@@ -261,6 +262,7 @@ export class PlanningSeedWorldSession {
       projectFiles: this.options.projectFiles,
       application: this.application,
       editorExtensions: this.options.editorExtensions,
+      loadEditorExtensions: this.options.loadEditorExtensions,
       engine: this.options.engine,
       root: this.options.root,
       camera: this.options.camera,

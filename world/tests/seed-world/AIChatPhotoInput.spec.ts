@@ -346,7 +346,9 @@ it("publishes immutable state through preparation failure and disposal without a
 
 it("exposes pick and forwards image resource accounting when viewSnapshots is assigned after AgentLoop creation", async () => {
   vi.stubGlobal("window", {});
-  const { createSeedWorldChatAgentConfiguration } = await import("../../demos/seed-world/assistant/SeedWorldChatPanel");
+  const { createSeedWorldChatAgentConfiguration } = await import(
+    "../../demos/seed-world/assistant/SeedWorldChatAgentRuntime"
+  );
   const application = new SeedWorldAgentApplication({} as any);
   vi.spyOn(application, "getWorldThumbnail").mockReturnValue({});
 

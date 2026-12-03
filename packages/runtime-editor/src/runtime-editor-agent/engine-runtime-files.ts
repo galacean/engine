@@ -1,6 +1,6 @@
 import { type ProjectFileProvider } from "@galacean/engine-project/project-files/virtual-project-files";
 import index from "../runtime-editor/generated/engine-runtime-index.json";
-import { runtimeHostDeclarations } from "../runtime-editor/scripts/runtime-host-declarations";
+import hostIndex from "../runtime-editor/generated/host-runtime-index.json";
 
 const RUNTIME_MODULES_PATH = "skills/scripting/references/runtime-modules.md";
 
@@ -27,16 +27,35 @@ export function engineRuntimeFiles(environment?: {
   readonly externals: Readonly<Record<string, unknown>>;
 }): ProjectFileProvider {
   const hostModules = environment ? Object.keys(environment.externals) : ["@galacean/editor-assets", "zod"];
+  const enabledHostModules = new Set(hostModules);
+  const hostModuleName = (path: string) => /^declare\/engine\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1];
+  const eagerHostFiles = Object.fromEntries(
+    Object.entries(hostIndex.eager).filter(([path]) => {
+      const name = hostModuleName(path);
+      return name !== undefined && enabledHostModules.has(name);
+    })
+  );
   const hostFiles: Readonly<Record<string, string>> = {
-    ...runtimeHostDeclarations(hostModules),
+    ...eagerHostFiles,
     ...environment?.declarations
   };
-  const lazyHostPaths = new Set(
-    (environment?.declarationPaths ?? []).filter((path) => !Object.hasOwn(hostFiles, path))
+  const lazyBuiltinHostPaths = new Set(
+    hostIndex.lazyPaths.filter((path) => {
+      if (Object.hasOwn(hostFiles, path)) return false;
+      const name = hostModuleName(path);
+      return name !== undefined && enabledHostModules.has(name);
+    })
   );
-  const paths = new Set([...index.paths, ...Object.keys(hostFiles), ...lazyHostPaths]);
+  const lazyHostPaths = new Set(
+    (environment?.declarationPaths ?? []).filter(
+      (path) => !Object.hasOwn(hostFiles, path) && !lazyBuiltinHostPaths.has(path)
+    )
+  );
+  const paths = new Set([...index.paths, ...Object.keys(hostFiles), ...lazyBuiltinHostPaths, ...lazyHostPaths]);
   let contents: Record<string, string> | undefined;
   let loading: Promise<Record<string, string>> | undefined;
+  let lazyBuiltinHostFiles: Readonly<Record<string, string>> | undefined;
+  let loadingLazyBuiltinHost: Promise<Readonly<Record<string, string>>> | undefined;
   let lazyHostFiles: Readonly<Record<string, string>> | undefined;
   let loadingLazyHost: Promise<Readonly<Record<string, string>>> | undefined;
   const allHostDeclarationPaths = () => [...Object.keys(environment?.declarations ?? {}), ...lazyHostPaths];
@@ -61,6 +80,10 @@ export function engineRuntimeFiles(environment?: {
       if (path === "declare/engine/manifest.json")
         return JSON.stringify({ ...index, paths: [...paths], hostModules }, null, 2);
       if (Object.hasOwn(hostFiles, path)) return hostFiles[path];
+      if (lazyBuiltinHostPaths.has(path)) {
+        if (!lazyBuiltinHostFiles) throw new Error(`Prepare runtime declaration '${path}' before reading`);
+        return lazyBuiltinHostFiles[path];
+      }
       if (lazyHostPaths.has(path)) {
         if (!lazyHostFiles) throw new Error(`Prepare runtime declaration '${path}' before reading`);
         return lazyHostFiles[path];
@@ -72,6 +95,19 @@ export function engineRuntimeFiles(environment?: {
     async prepare(path, signal) {
       if (!paths.has(path) || Object.hasOwn(hostFiles, path)) return;
       signal?.throwIfAborted();
+      if (lazyBuiltinHostPaths.has(path)) {
+        loadingLazyBuiltinHost ??= import("../runtime-editor/generated/host-runtime-files.json").then(
+          (module) => module.default
+        );
+        try {
+          lazyBuiltinHostFiles = await loadingLazyBuiltinHost;
+        } catch (error) {
+          loadingLazyBuiltinHost = undefined;
+          throw error;
+        }
+        signal?.throwIfAborted();
+        return;
+      }
       if (lazyHostPaths.has(path) && environment?.loadDeclarations) {
         loadingLazyHost ??= environment.loadDeclarations();
         try {

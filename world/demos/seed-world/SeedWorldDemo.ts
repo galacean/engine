@@ -1,7 +1,6 @@
 import { SeedWorldVisualQuery } from "@galacean/engine-world-planning/world/SeedWorldVisualQuery";
 import type { ProjectFileProvider } from "@galacean/engine-project/project-files/virtual-project-files";
 import retrievalCatalog from "@galacean/engine-retrieval/retrieval/catalog.json";
-import { createFarmingComponentExtension } from "@galacean/engine-runtime-editor/farming/FarmingComponentEditor";
 import { mountProjectSaveControl } from "@galacean/engine-runtime-editor/project/project-save-control";
 import { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 import { createRetrievalIntegration } from "@galacean/engine-runtime-editor/retrieval-agent/index";
@@ -57,9 +56,6 @@ import { applyPlanningWeather } from "@galacean/engine-world-planning/spatial/Pl
 import { readPlantMaterialParameters } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters";
 import { planningVegetationColors } from "@galacean/engine-world-planning/spatial/PlanningResources";
 import { VegetationColors } from "@galacean/engine-world-planning/spatial/VegetationColors";
-import { createSeedWorldWaterAgentKnowledge } from "./agent-adapter/SeedWorldKnowledge";
-import { WATER_QUERY_CONTRACTS } from "@galacean/engine-world-planning/spatial/runtime/WaterQueryContract";
-import { createNativeWaterAgentPackage } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterAgent";
 import type { mountNativeWaterPanel } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterPanel";
 import { NativeWaterHost } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterHost";
 import { PlanningLightingProfileRuntime } from "@galacean/engine-world-planning/spatial/runtime/PlanningLightingProfileRuntime";
@@ -281,13 +277,6 @@ export interface SeedWorldDiagnosticHost {
 type SeedWorldDiagnosticGlobal = typeof globalThis & {
   __seedWorldOnDiagnosticHost?: (host: SeedWorldDiagnosticHost | undefined) => void;
 };
-
-function waterAgentKnowledge() {
-  return createSeedWorldWaterAgentKnowledge(
-    WATER_QUERY_CONTRACTS.map((item) => item.name),
-    { includeDigRiver: true }
-  );
-}
 
 /** Avoid capturing the 500-line preparation scope Context in long-lived rock/wind callbacks. */
 function bindGrassAppearanceRegistrar(world: SeedWorldTerrainRuntime) {
@@ -3514,20 +3503,36 @@ export async function mountSeedWorldDemo(
 
     tools = new PlanningSeedWorldSession({
       nativeEditor,
-      editorExtensions: [
-        createNativeWaterAgentPackage(
-          {
-            editor: nativeEditor,
-            project: runtimeProject,
-            system: () => water?.system,
-            hostTerrain: true,
-            oceanDatum: 0
-          },
-          waterAgentKnowledge()
-        ),
-        createFarmingComponentExtension(nativeEditor.projection),
-        ...(retrieval ? [retrieval.extension] : [])
-      ],
+      loadEditorExtensions: async () => {
+        const [
+          { createNativeWaterAgentPackage },
+          { createSeedWorldWaterAgentKnowledge },
+          { WATER_QUERY_CONTRACTS },
+          { createFarmingComponentExtension }
+        ] = await Promise.all([
+          import("@galacean/engine-world-planning/spatial/runtime/NativeWaterAgent"),
+          import("./agent-adapter/SeedWorldKnowledge"),
+          import("@galacean/engine-world-planning/spatial/runtime/WaterQueryContract"),
+          import("@galacean/engine-runtime-editor/farming/FarmingComponentEditor")
+        ]);
+        return [
+          createNativeWaterAgentPackage(
+            {
+              editor: nativeEditor!,
+              project: runtimeProject!,
+              system: () => water?.system,
+              hostTerrain: true,
+              oceanDatum: 0
+            },
+            createSeedWorldWaterAgentKnowledge(
+              WATER_QUERY_CONTRACTS.map((item) => item.name),
+              { includeDigRiver: true }
+            )
+          ),
+          createFarmingComponentExtension(nativeEditor!.projection),
+          ...(retrieval ? [retrieval.extension] : [])
+        ];
+      },
       animals,
       planning: source!.session,
       engine,
