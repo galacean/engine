@@ -1322,6 +1322,33 @@ describe("Rigidbody", function () {
     }
   });
 
+  it("clones simulated velocities without overwriting a prior velocity reference on the source body", () => {
+    const source = rootEntity.createChild();
+    source.addComponent(BoxCollider);
+    const body = source.addComponent(Rigidbody);
+    body.useGravity = false;
+    const prevLinear = body.linearVelocity;
+    const prevAngular = body.angularVelocity;
+    expect(prevLinear.x).toBe(0);
+    expect(prevAngular.z).toBe(0);
+
+    const physics = source.scene.physics;
+    body.applyForce(new Vector3(2 / physics.fixedTimeStep, 0, 0));
+    body.applyTorque(new Vector3(0, 0, 1 / physics.fixedTimeStep));
+    physics._update(physics.fixedTimeStep);
+
+    const clone = source.clone();
+    try {
+      expect(prevLinear.x).toBe(0);
+      expect(prevAngular.z).toBe(0);
+      const clonedBody = clone.getComponent(Rigidbody)!;
+      expect(clonedBody.linearVelocity.x).toBeCloseTo(2, 5);
+      expect(clonedBody.angularVelocity.z).toBeGreaterThan(1);
+    } finally {
+      clone.destroy();
+    }
+  });
+
   it.each([true, false])(
     "keeps untouched manual mass defaults after clone and activation (manual COM: %s)",
     (manualCenter) => {

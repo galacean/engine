@@ -554,9 +554,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   _onClone(target: Rigidbody): void {
     if (!this._isKinematic) {
       const actor = this._nativeActor;
-      const linear = this._linearVelocity ? this.linearVelocity : actor?.getLinearVelocity(Rigidbody._tempVec0);
+      const linear = actor ? actor.getLinearVelocity(Rigidbody._tempVec0) : this._linearVelocity;
       if (Rigidbody._hasNonZeroComponents(linear)) target.linearVelocity = linear;
-      const angular = this._angularVelocity ? this.angularVelocity : actor?.getAngularVelocity(Rigidbody._tempVec0);
+      const angular = actor ? actor.getAngularVelocity(Rigidbody._tempVec0) : this._angularVelocity;
       if (Rigidbody._hasNonZeroComponents(angular)) target.angularVelocity = angular;
     }
     if (!this._automaticCenterOfMass && this._centerOfMass) target.centerOfMass = this._centerOfMass;
