@@ -349,8 +349,7 @@ describe("LensFlareEffect", () => {
           targets.push(target!);
         }
         if (passName === "Streak Blur") {
-          const step = material!.shaderData.getVector2(LensFlareEffect._streakStepProp);
-          stepInTexels = step.x * input.width;
+          stepInTexels = material!.shaderData.getFloat(LensFlareEffect._streakStepProp) * input.width;
         }
         if (material?.shader.name === PostProcessUberPass.UBER_SHADER_NAME) {
           expect(material.shaderData.getTexture(LensFlareEffect._textureProp)).toBe(
@@ -365,7 +364,9 @@ describe("LensFlareEffect", () => {
       expect(stepInTexels).toBeGreaterThan(0);
       expect(stepInTexels).toBeLessThanOrEqual(1.1);
       expect(flarePassNames).not.toContain("Lens Flare");
-      expect(flarePassNames).not.toContain("Soft Lens Flare");
+      expect(flarePassNames.filter((name) => name === "Soft Lens Flare")).toHaveLength(
+        resolution === LensFlareResolution.Quarter ? 1 : 0
+      );
       for (const target of targets) {
         expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
       }
@@ -393,6 +394,26 @@ describe("LensFlareEffect", () => {
       expect(sample(0.25 + du * 1.6, 0.25)[0]).toBe(0);
       expect(sample(0.25, 0.25 + radius * 0.5)[0]).toBe(0);
       expect(sample(0.75, 0.75)[0]).toBe(0);
+    }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("keeps pure streaks on the same rows across a horizontal downsample step", () => {
+    const u = 0.25;
+    const v = 32.5 / height;
+    createPatch(u, v, new Color(12, 0, 0, 1), 5, 6, 1);
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.threshold.value = 0;
+    flare.intensity.value = 4;
+    flare.ghostWeight.value = 0;
+    flare.streakWeight.value = 1;
+
+    const streakU = u + 12 / width;
+    for (const length of [0.16, 0.18]) {
+      flare.streakLength.value = length;
+      engine.update();
+      expect(sample(streakU, v)[0]).toBeGreaterThan(0);
+      expect(sample(streakU, v + 3 / height)[0]).toBe(0);
     }
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
@@ -478,7 +499,7 @@ describe("LensFlareEffect", () => {
         const [, source, halfTarget] = findPass("Karis Downsample");
         const halfTexture = halfTarget!.getColorTexture(0);
         const quarterBlit = blit.mock.calls.find(([, input]) => input === halfTexture)!;
-        expect(quarterBlit[5]).toBeUndefined();
+        expect(quarterBlit[5]?.shader).toBe(Engine._builtinShaders.lensFlare);
         expect(findPass("Bloom Prefilter")[1]).toBe(source);
         expect(sample(0.75, 0.75)).toEqual(baseline);
       }
@@ -671,19 +692,22 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("keeps a narrow highlight on the center column through odd-size half downsampling", () => {
-    const targetWidth = width + 3;
-    useTarget(targetWidth, height);
-    createPatch(0.5, 0.25, new Color(4, 0, 0, 1), 5, width / targetWidth, 12);
-    flare.resolution.value = LensFlareResolution.Half;
-    flare.intensity.value = 4;
-    flare.threshold.value = 0;
-    engine.update();
+  it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
+    "keeps a narrow highlight on the center column through odd-size downsampling (%s)",
+    (resolution) => {
+      const targetWidth = width + 3;
+      useTarget(targetWidth, height);
+      createPatch(0.5, 0.25, new Color(4, 0, 0, 1), 5, width / targetWidth, 12);
+      flare.resolution.value = resolution;
+      flare.intensity.value = 4;
+      flare.threshold.value = 0;
+      engine.update();
 
-    expect(sample(0.5, 0.25)[0]).toBeGreaterThan(0);
-    expect(sample(0.5, 0.75)[0]).toBeGreaterThan(0);
-    expect(gl.getError()).toBe(gl.NO_ERROR);
-  });
+      expect(sample(0.5, 0.25)[0]).toBeGreaterThan(0);
+      expect(sample(0.5, 0.75)[0]).toBeGreaterThan(0);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  );
 
   it.each([
     { format: TextureFormat.R11G11B10_UFloat, bits: 5, allowPackedHDR: true },

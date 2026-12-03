@@ -75,13 +75,12 @@ Shader "PostProcess/LensFlare" {
       const mediump vec4 STREAK_DOWNSAMPLE_WEIGHTS = vec4(0.192116, 0.120921, 0.055898, 0.018978);
 
       void frag(Varyings v) {
-        vec2 center = v.v_uv + vec2(0.0, material_LensFlareStreakStep.y);
-        vec2 stepUV = vec2(material_LensFlareStreakStep.x, 0.0);
-        mediump vec3 color = sampleStreak(center, STREAK_DOWNSAMPLE_CENTER_WEIGHT);
-        color += sampleStreakPair(center, stepUV, STREAK_DOWNSAMPLE_WEIGHTS.x);
-        color += sampleStreakPair(center, 2.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.y);
-        color += sampleStreakPair(center, 3.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.z);
-        color += sampleStreakPair(center, 4.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.w);
+        vec2 stepUV = vec2(material_LensFlareStreakStep, 0.0);
+        mediump vec3 color = sampleStreak(v.v_uv, STREAK_DOWNSAMPLE_CENTER_WEIGHT);
+        color += sampleStreakPair(v.v_uv, stepUV, STREAK_DOWNSAMPLE_WEIGHTS.x);
+        color += sampleStreakPair(v.v_uv, 2.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.y);
+        color += sampleStreakPair(v.v_uv, 3.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.z);
+        color += sampleStreakPair(v.v_uv, 4.0 * stepUV, STREAK_DOWNSAMPLE_WEIGHTS.w);
         gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }
@@ -107,19 +106,18 @@ Shader "PostProcess/LensFlare" {
       const mediump vec2 STREAK_WEIGHTS_9_TO_10 = vec2(0.003452, 0.001112);
 
       void frag(Varyings v) {
-        vec2 center = v.v_uv + vec2(0.0, material_LensFlareStreakStep.y);
-        vec2 stepUV = vec2(material_LensFlareStreakStep.x, 0.0);
-        mediump vec3 color = sampleStreak(center, STREAK_CENTER_WEIGHT);
-        color += sampleStreakPair(center, stepUV, STREAK_WEIGHTS_1_TO_4.x);
-        color += sampleStreakPair(center, 2.0 * stepUV, STREAK_WEIGHTS_1_TO_4.y);
-        color += sampleStreakPair(center, 3.0 * stepUV, STREAK_WEIGHTS_1_TO_4.z);
-        color += sampleStreakPair(center, 4.0 * stepUV, STREAK_WEIGHTS_1_TO_4.w);
-        color += sampleStreakPair(center, 5.0 * stepUV, STREAK_WEIGHTS_5_TO_8.x);
-        color += sampleStreakPair(center, 6.0 * stepUV, STREAK_WEIGHTS_5_TO_8.y);
-        color += sampleStreakPair(center, 7.0 * stepUV, STREAK_WEIGHTS_5_TO_8.z);
-        color += sampleStreakPair(center, 8.0 * stepUV, STREAK_WEIGHTS_5_TO_8.w);
-        color += sampleStreakPair(center, 9.0 * stepUV, STREAK_WEIGHTS_9_TO_10.x);
-        color += sampleStreakPair(center, 10.0 * stepUV, STREAK_WEIGHTS_9_TO_10.y);
+        vec2 stepUV = vec2(material_LensFlareStreakStep, 0.0);
+        mediump vec3 color = sampleStreak(v.v_uv, STREAK_CENTER_WEIGHT);
+        color += sampleStreakPair(v.v_uv, stepUV, STREAK_WEIGHTS_1_TO_4.x);
+        color += sampleStreakPair(v.v_uv, 2.0 * stepUV, STREAK_WEIGHTS_1_TO_4.y);
+        color += sampleStreakPair(v.v_uv, 3.0 * stepUV, STREAK_WEIGHTS_1_TO_4.z);
+        color += sampleStreakPair(v.v_uv, 4.0 * stepUV, STREAK_WEIGHTS_1_TO_4.w);
+        color += sampleStreakPair(v.v_uv, 5.0 * stepUV, STREAK_WEIGHTS_5_TO_8.x);
+        color += sampleStreakPair(v.v_uv, 6.0 * stepUV, STREAK_WEIGHTS_5_TO_8.y);
+        color += sampleStreakPair(v.v_uv, 7.0 * stepUV, STREAK_WEIGHTS_5_TO_8.z);
+        color += sampleStreakPair(v.v_uv, 8.0 * stepUV, STREAK_WEIGHTS_5_TO_8.w);
+        color += sampleStreakPair(v.v_uv, 9.0 * stepUV, STREAK_WEIGHTS_9_TO_10.x);
+        color += sampleStreakPair(v.v_uv, 10.0 * stepUV, STREAK_WEIGHTS_9_TO_10.y);
         #if !defined(LENS_FLARE_GHOST) && !defined(LENS_FLARE_HALO)
           color *= viewportFeather(v.v_uv);
         #endif

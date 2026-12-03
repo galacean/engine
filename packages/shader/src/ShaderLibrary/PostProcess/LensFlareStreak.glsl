@@ -1,7 +1,7 @@
 #ifndef LENS_FLARE_STREAK_INCLUDED
 #define LENS_FLARE_STREAK_INCLUDED
 
-vec2 material_LensFlareStreakStep; // horizontal stride, vertical offset in UV
+float material_LensFlareStreakStep;
 
 mediump vec3 sampleStreak(vec2 uv, mediump float weight) {
   // Blend with a virtual black texel beyond each horizontal edge.

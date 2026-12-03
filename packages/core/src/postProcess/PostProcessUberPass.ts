@@ -58,7 +58,6 @@ export class PostProcessUberPass extends PostProcessPass {
     const lensFlareShaderData = lensFlareMaterial.shaderData;
     lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
     lensFlareShaderData.setVector2(LensFlareEffect._shapeProp, new Vector2());
-    lensFlareShaderData.setVector2(LensFlareEffect._streakStepProp, new Vector2());
   }
 
   /** @inheritdoc */
@@ -303,7 +302,7 @@ export class PostProcessUberPass extends PostProcessPass {
         isSRGB
       );
       const halfTexture = halfRenderTarget.getColorTexture(0) as Texture2D;
-      Blitter.blitTexture(engine, halfTexture, highlightRenderTarget);
+      Blitter.blitTexture(engine, halfTexture, highlightRenderTarget, 0, undefined, flareMaterial, 4);
       pool.freeRenderTarget(halfRenderTarget);
     }
 
@@ -313,8 +312,6 @@ export class PostProcessUberPass extends PostProcessPass {
     if (streaks > 0) {
       const blurStep =
         Math.min(flareBlend.streakLength.value / aspect, 1) / PostProcessUberPass._lensFlareStreakTapRadius;
-      const streakStep = flareShaderData.getVector2(LensFlareEffect._streakStepProp);
-      const halfTexelY = 0.5 / height;
       const maxStep = PostProcessUberPass._lensFlareMaxStreakStepInTexels;
       const maxBlurWidth = Math.max(1, Math.floor(maxStep / blurStep));
       const downsampleCount = width > maxBlurWidth ? Math.ceil(Math.log2((width + 1) / (maxBlurWidth + 1)) / 2) : 0;
@@ -325,9 +322,7 @@ export class PostProcessUberPass extends PostProcessPass {
         const nextWidth = Math.max(1, streakInput.width >> 1);
         const targetWidth = nextWidth > maxBlurWidth ? Math.max(1, streakInput.width >> 2) : nextWidth;
         const downsampleRenderTarget = this._allocateLensFlareRenderTarget(targetWidth, height, format, isSRGB);
-        // Opposite half-texel shifts across the first two passes apply a centered vertical tent.
-        const offsetY = i === 0 ? halfTexelY : i === 1 ? -halfTexelY : 0;
-        streakStep.set(0.25 / targetWidth, offsetY);
+        flareShaderData.setFloat(LensFlareEffect._streakStepProp, 0.25 / targetWidth);
         // Streak downsample
         Blitter.blitTexture(engine, streakInput, downsampleRenderTarget, 0, undefined, flareMaterial, 1);
         pool.freeRenderTarget(streakInputRenderTarget);
@@ -336,7 +331,7 @@ export class PostProcessUberPass extends PostProcessPass {
       }
 
       streakRenderTarget = this._allocateLensFlareRenderTarget(streakInput.width, height, format, isSRGB);
-      streakStep.set(blurStep, downsampleCount === 1 ? -halfTexelY : 0);
+      flareShaderData.setFloat(LensFlareEffect._streakStepProp, blurStep);
       // Streak blur
       Blitter.blitTexture(engine, streakInput, streakRenderTarget, 0, undefined, flareMaterial, 2);
       pool.freeRenderTarget(streakInputRenderTarget);
