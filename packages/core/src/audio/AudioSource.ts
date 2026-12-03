@@ -42,8 +42,8 @@ export class AudioSource extends Component {
   set clip(value: AudioClip | null) {
     const lastClip = this._clip;
     if (lastClip !== value) {
-      lastClip && lastClip._addReferCount(-1);
-      value && value._addReferCount(1);
+      lastClip && this._addResourceReferCount(lastClip, -1);
+      value && this._addResourceReferCount(value, 1);
       this._clip = value;
       this.stop();
     }

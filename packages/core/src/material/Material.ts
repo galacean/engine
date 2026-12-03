@@ -74,19 +74,17 @@ export class Material extends ReferResource implements IClone {
     this.shaderData.cloneTo(target.shaderData);
   }
 
-  /**
-   * @internal
-   */
-  override _addReferCount(value: number): void {
-    if (this._destroyed) return;
-    super._addReferCount(value);
-    this.shaderData._addReferCount(value);
-    this._shader._addReferCount(value);
-  }
-
   protected _cloneToAndModifyName(target: Material): void {
     this.cloneTo(target);
     target.name = this.name + "(Clone)";
+  }
+
+  /**
+   * @internal
+   */
+  protected override _onAddReferCount(value: number): void {
+    this.shaderData._addReferCount(value);
+    this._shader._addReferCount(value);
   }
 
   /**
