@@ -213,7 +213,7 @@ export class Collider extends Component {
     Engine._physicalObjectsMap[this._id] = this;
 
     this._markDirty = this._markDirty.bind(this);
-    entity._updateFlagManager.addInvalidationListener(this._markDirty);
+    entity._updateFlagManager.addListener(this._markDirty);
     this._center._onValueChanged = this._markDirty;
   }
 

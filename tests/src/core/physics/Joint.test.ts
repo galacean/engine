@@ -8,6 +8,7 @@ import {
   SpringJoint,
   Entity,
   Rigidbody,
+  RigidbodyConstraints,
   BoxCollider,
   Engine,
   Loader,
@@ -17,7 +18,7 @@ import {
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { HorizontalAlignmentMode, UITransform } from "@galacean/engine-ui";
-import { Matrix, Ray, Vector3 } from "@galacean/engine-math";
+import { Matrix, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import {
   ParserContext,
   ParserType
@@ -1327,6 +1328,8 @@ describe("Joint", function () {
     scaledBody.sleep();
     expect(scaledBody.isSleeping()).toBe(true);
 
+    scaledBox.transform.setScale(1, 2, 1);
+    expect(scaledBody.isSleeping()).toBe(true);
     scaledBox.transform.setScale(2, 1, 1);
     expect(scaledBody.isSleeping()).toBe(false);
     physics._update(0.2);
@@ -1361,40 +1364,96 @@ describe("Joint", function () {
     expect(child.transform.worldPosition.y).toBeCloseTo(initialY, 2);
   });
 
-  it("skips no-op WorldScale native anchor writes and avoids waking sleeping peers on slack joints", function () {
+  it.each([
+    {
+      name: "skips no-op WorldScale native anchor writes and avoids waking sleeping peers on slack joints",
+      anchorX: 0
+    },
+    { name: "wakes a sleeping peer before trigger events when rotation changes a nonzero anchor", anchorX: 1 }
+  ])("$name", ({ anchorX }) => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
-
     const parent = rootEntity.createChild("non-uniform-scale-parent");
     parent.transform.setScale(2, 1, 1);
     const spinner = parent.createChild("spinner");
-    spinner.transform.setPosition(0, 0, 0);
     spinner.addComponent(BoxCollider);
     const spinnerBody = spinner.addComponent(Rigidbody);
-
     const peer = addBox(new Vector3(1, 1, 1), new Vector3(5, 0, 0));
     const peerBody = peer.getComponent(Rigidbody)!;
-
     const spring = spinner.addComponent(SpringJoint);
     spring.connectedBody = peerBody;
-    spring.minDistance = 0;
+    spring.anchor.set(anchorX, 0, 0);
     spring.maxDistance = 20;
-
     physics._update(physics.fixedTimeStep);
     peerBody.sleep();
     expect(peerBody.isSleeping()).toBe(true);
 
-    const nativeJoint = (spring as any)._nativeJoint;
-    const setAnchorSpy = vi.spyOn(nativeJoint, "setAnchor");
-    try {
-      spinnerBody.angularVelocity.set(0, 0, 1);
+    let sleepingAtEnter: boolean | undefined;
+    const trigger = rootEntity.createChild();
+    trigger.addComponent(BoxCollider).isTrigger = true;
+    trigger.addComponent(
+      class extends Script {
+        override onTriggerEnter(): void {
+          sleepingAtEnter = peerBody.isSleeping();
+        }
+      }
+    );
+    const setAnchor = vi.spyOn((spring as any)._nativeJoint, "setAnchor");
+    spinnerBody.angularVelocity.set(0, 0, 1);
+    for (let step = 1; step <= 2; step++) {
       physics._update(physics.fixedTimeStep);
-      physics._update(physics.fixedTimeStep);
-      expect(setAnchorSpy).not.toHaveBeenCalled();
-      expect(peerBody.isSleeping()).toBe(true);
-    } finally {
-      setAnchorSpy.mockRestore();
+      expect(setAnchor).toHaveBeenCalledTimes(anchorX === 0 ? 0 : step);
+      expect(peerBody.isSleeping()).toBe(anchorX === 0);
     }
+    expect(sleepingAtEnter).toBe(anchorX === 0);
+  });
+
+  it("keeps a sleeping joint asleep when ancestor writeback only changes its anchor transiently", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const scaled = rootEntity.createChild();
+    scaled.transform.setScale(2, 1, 1);
+    const parent = scaled.createChild().addComponent(Rigidbody);
+    parent.isKinematic = true;
+    const child = parent.entity.createChild();
+    const joint = child.addComponent(FixedJoint);
+    joint.anchor.set(1, 0, 0);
+    const body = child.getComponent(Rigidbody)!;
+    body.sleep();
+    physics._update(physics.fixedTimeStep);
+    expect(body.isSleeping()).toBe(true);
+
+    parent.move(new Quaternion(0.5, 0.5, 0.5, 0.5));
+    physics._update(physics.fixedTimeStep);
+    expect(parent.entity.transform.worldRotationQuaternion.w).toBeCloseTo(0.5, 5);
+    expect(child.transform.worldRotationQuaternion.w).toBeCloseTo(1, 5);
+    expect(body.isSleeping()).toBe(true);
+  });
+
+  it("aligns both anchors after two joint endpoints rotate in one step", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const scaled = rootEntity.createChild();
+    scaled.transform.setScale(2, 3, 4);
+    const owner = scaled.createChild();
+    const body = owner.addComponent(Rigidbody);
+    const peer = scaled.createChild().addComponent(Rigidbody);
+    body.isKinematic = true;
+    peer.isKinematic = true;
+    const joint = owner.addComponent(FixedJoint);
+    joint.connectedBody = peer;
+    joint.connectedAnchor.set(0, 1, 0);
+    joint.anchor.set(1, 0, 0);
+
+    // The rotation maps X to Y and Y to Z. The two scaled anchor offsets become (0, 3, 0) and (0, 0, 4).
+    const rotation = new Quaternion(0.5, 0.5, 0.5, 0.5);
+    body.move(rotation);
+    peer.move(rotation);
+    physics._update(physics.fixedTimeStep);
+    body.isKinematic = false;
+    body.constraints = RigidbodyConstraints.FreezeRotation;
+    physics._update(0.5);
+    expect(owner.transform.worldPosition.y).toBeCloseTo(-3, 2);
+    expect(owner.transform.worldPosition.z).toBeCloseTo(4, 2);
   });
 
   it("wakes sleeping bodies when breakForce, breakTorque, inertiaScale, or connectedInertiaScale change", function () {

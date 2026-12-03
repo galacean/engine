@@ -14,14 +14,12 @@ import {
   RigidbodyConstraints,
   SphereCollider,
   MeshCollider,
-  MeshRenderer,
   PhysicsMaterial,
   PlaneCollider,
   PrimitiveMesh,
   Scene,
   Script,
-  Transform,
-  type TransformModifyFlags
+  Transform
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
@@ -69,6 +67,12 @@ describe("Rigidbody", function () {
     const step = engine.sceneManager.activeScene.physics.fixedTimeStep;
     vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(step);
     return step;
+  }
+
+  function hitsBoxAtX(box: BoxCollider, x: number): boolean {
+    const ray = new Ray(new Vector3(x, 0, 3), new Vector3(0, 0, -1));
+    const hit = new HitResult();
+    return box.entity.scene.physics.raycast(ray, 6, hit) && hit.collider === box;
   }
 
   function formatValue(value: number) {
@@ -2149,50 +2153,149 @@ describe("Rigidbody", function () {
     expect(deactBody.isSleeping()).toBe(false);
   });
 
-  it.each([false, true])(
-    "publishes both dynamic poses before a listener teleports and queries the child (parent added last=%s)",
-    (parentLast) => {
-      const physics = rootEntity.scene.physics;
-      const step = useFixedTimeStep();
-      const parent = rootEntity.createChild();
-      const child = parent.createChild();
-      child.transform.setPosition(10, 0, 0);
-      const collider = child.addComponent(BoxCollider);
-      const firstBody = parentLast ? undefined : parent.addComponent(Rigidbody);
-      const childBody = child.addComponent(Rigidbody);
-      const parentBody = firstBody ?? parent.addComponent(Rigidbody);
-      parentBody.useGravity = childBody.useGravity = false;
-      engine.update();
+  it.each([false, true])("reads nested poses in onPhysicsUpdate and onUpdate (parent added last=%s)", (parentLast) => {
+    const step = rootEntity.scene.physics.fixedTimeStep;
+    vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(2 * step);
+    const parent = rootEntity.createChild();
+    const child = parent.createChild();
+    child.transform.setPosition(10, 0, 0);
+    const box = child.addComponent(BoxCollider);
+    for (const entity of parentLast ? [child, parent] : [parent, child]) {
+      entity.addComponent(Rigidbody).useGravity = false;
+    }
+    engine.update();
 
-      const hit = new HitResult();
-      const hitsChild = (x: number) =>
-        physics.raycast(new Ray(new Vector3(x, 0, 3), new Vector3(0, 0, -1)), 6, hit) && hit.collider === collider;
-      let midpoint: number | undefined;
-      let hitAtNewPose = false;
-      parent.addComponent(
-        class extends MeshRenderer {
-          protected override _onTransformChanged(flags: TransformModifyFlags): void {
-            super._onTransformChanged(flags);
-            if (midpoint !== undefined) return;
-            midpoint = (parent.transform.worldPosition.x + child.transform.worldPosition.x) / 2;
+    const stepStarts: number[][] = [];
+    const midpoints: number[] = [];
+    let hitAfterTeleport = false;
+    parent.addComponent(
+      class extends Script {
+        override onPhysicsUpdate(): void {
+          stepStarts.push([parent.transform.worldPosition.x, child.transform.worldPosition.x]);
+        }
+
+        override onUpdate(): void {
+          midpoints.push((parent.transform.worldPosition.x + child.transform.worldPosition.x) / 2);
+          if (midpoints.length === 1) {
             child.transform.setWorldPosition(20, 0, 0);
-            hitAtNewPose = hitsChild(20);
-            parentBody.linearVelocity.set(0, 0, 0);
-            childBody.linearVelocity.set(0, 0, 0);
+            hitAfterTeleport = hitsBoxAtX(box, 20);
+          }
+        }
+      }
+    );
+    parent.getComponent(Rigidbody)!.linearVelocity.x = 1 / step;
+    child.getComponent(Rigidbody)!.linearVelocity.x = 2 / step;
+    engine.update();
+    expect(midpoints).toEqual([8]);
+    expect(hitAfterTeleport).toBe(true);
+    expect(hitsBoxAtX(box, 14)).toBe(false);
+    engine.update();
+    expect(stepStarts).toEqual([
+      [0, 10],
+      [1, 12],
+      [2, 20],
+      [3, 22]
+    ]);
+    expect(midpoints).toEqual([8, 14]);
+    expect(child.transform.worldPosition.x).toBeCloseTo(24);
+    expect(hitsBoxAtX(box, 24)).toBe(true);
+  });
+
+  describe("cross-tree Transform setter", () => {
+    let target: Entity;
+    let writer: Entity;
+
+    function registerBodies(targetFirst: boolean) {
+      const step = useFixedTimeStep();
+      target = new Entity(engine, "target");
+      const box = target.addComponent(BoxCollider);
+      const body = target.addComponent(Rigidbody);
+      body.useGravity = false;
+
+      const onWrite = vi.fn();
+      writer = new Entity(
+        engine,
+        "writer",
+        class extends Transform {
+          override get worldPosition(): Vector3 {
+            return super.worldPosition;
+          }
+
+          override set worldPosition(value: Vector3) {
+            super.worldPosition = value;
+            onWrite();
           }
         }
       );
-      parentBody.linearVelocity.set(2 / step, 0, 0);
-      childBody.linearVelocity.set(4 / step, 0, 0);
-      vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(step * 2);
-      engine.update();
-      expect(midpoint).toBeCloseTo(8);
-      expect(hitAtNewPose).toBe(true);
-      expect(child.transform.worldPosition.x).toBeCloseTo(20);
-      expect(hitsChild(14)).toBe(false);
-      expect(hitsChild(20)).toBe(true);
+      const driver = writer.addComponent(Rigidbody);
+      driver.isKinematic = true;
+      for (const entity of targetFirst ? [target, writer] : [writer, target]) {
+        rootEntity.scene.addRootEntity(entity);
+      }
+      return { step, box, body, driver, onWrite };
     }
-  );
+
+    function observeOnUpdate(box: BoxCollider, rayX: number) {
+      const reads: { x: number; hit: boolean }[] = [];
+      target.addComponent(
+        class extends Script {
+          override onUpdate(): void {
+            reads.push({ x: this.entity.transform.worldPosition.x, hit: hitsBoxAtX(box, rayX) });
+          }
+        }
+      );
+      return reads;
+    }
+
+    afterEach(() => {
+      writer.destroy();
+      target.destroy();
+    });
+
+    it.each([
+      [false, false],
+      [false, true],
+      [true, false],
+      [true, true]
+    ])("preserves a sleeping target's teleport (target first=%s, setter raycast=%s)", (targetFirst, queryInSetter) => {
+      const { box, body, driver, onWrite } = registerBodies(targetFirst);
+      body.sleep();
+      engine.update();
+      expect(body.isSleeping()).toBe(true);
+      expect(target.transform.worldPosition.x).toBe(0);
+      expect(hitsBoxAtX(box, 0)).toBe(true);
+
+      let setterHit: boolean | undefined;
+      onWrite.mockImplementationOnce(() => {
+        target.transform.setWorldPosition(20, 0, 0);
+        if (queryInSetter) setterHit = hitsBoxAtX(box, 20);
+      });
+      const reads = observeOnUpdate(box, 20);
+      driver.move(new Vector3(4, 0, 0));
+      expect(onWrite).not.toHaveBeenCalled();
+      engine.update();
+      expect(onWrite).toHaveBeenCalledOnce();
+      expect(setterHit).toBe(queryInSetter ? true : undefined);
+      expect(reads).toEqual([{ x: 20, hit: true }]);
+      engine.update();
+      expect(reads[1]).toEqual(reads[0]);
+    });
+
+    it("publishes a moving target's pose when the writer changes only its scale", () => {
+      const { step, box, body, driver, onWrite } = registerBodies(false);
+      engine.update();
+      expect(hitsBoxAtX(box, 0.75)).toBe(false);
+
+      onWrite.mockImplementationOnce(() => target.transform.setScale(2, 1, 1));
+      const reads = observeOnUpdate(box, 2.75);
+      body.linearVelocity.x = 2 / step;
+      driver.move(new Vector3(4, 0, 0));
+      expect(onWrite).not.toHaveBeenCalled();
+      engine.update();
+      expect(onWrite).toHaveBeenCalledOnce();
+      expect(reads).toEqual([{ x: 2, hit: true }]);
+    });
+  });
 
   it("does not re-dirty moving bodies during write-back while still syncing subsequent user Transform edits", () => {
     const physics = engine.sceneManager.activeScene.physics;

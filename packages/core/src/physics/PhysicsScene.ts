@@ -20,8 +20,9 @@ import { Rigidbody } from "./Rigidbody";
 
 /**
  * Simulates colliders, rigidbodies, and constraints in a scene.
- * @remarks Each fixed step writes all simulated world poses before Transform listeners run. Edits in those
- * listeners are synchronized before the next simulation or scene query, like other Transform edits.
+ * @remarks {@link Script.onPhysicsUpdate} runs before each fixed step. Collision and trigger callbacks observe the
+ * completed step, and {@link Script.onUpdate} runs after the frame's physics steps. Scene queries apply pending
+ * Transform edits before testing colliders.
  * Casts normalize world-space directions internally and only report hits at positive distances.
  * An invalid direction or a non-positive distance is a miss. Single-hit casts clear a supplied {@link HitResult}
  * on a miss.
@@ -219,6 +220,10 @@ export class PhysicsScene {
 
   /** @internal */
   _nativePhysicsScene: IPhysicsScene;
+  /** @internal */
+  _writingBackBody: Rigidbody | null = null;
+  /** @internal Identifies the native pose snapshot currently being published. */
+  _writeBackVersion = 0;
 
   private _scene: Scene;
   private _restTime: number = 0;
@@ -229,6 +234,7 @@ export class PhysicsScene {
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _pendingBodyUpdates: Rigidbody[] = [];
+  private _postWriteBack?: (() => void)[];
   private _collision: Collision;
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
@@ -264,7 +270,6 @@ export class PhysicsScene {
     this._scene = scene;
 
     if (scene.engine._physicsInitialized) {
-      this._writeBackPoses = this._writeBackPoses.bind(this);
       this._gravity._onValueChanged = () => this._nativePhysicsScene.setGravity(this._gravity);
       this._nativePhysicsScene = Engine._nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
@@ -808,9 +813,18 @@ export class PhysicsScene {
         body._prepareSimulation();
       }
       nativePhysicsScene.update(fixedTimeStep);
-      scene._transformChangeBatch.run(this._writeBackPoses);
+      try {
+        this._writeBackPoses();
+      } finally {
+        this._flushPostWriteBack();
+      }
       this._dispatchEvents(nativePhysicsScene.updateEvents());
     }
+  }
+
+  /** @internal Queue work that needs the final poses of multiple bodies in this step. */
+  _deferPostWriteBack(callback: () => void): void {
+    (this._postWriteBack ??= []).push(callback);
   }
 
   /**
@@ -944,6 +958,7 @@ export class PhysicsScene {
     while (first < count && bodies[first].isKinematic && bodies[first]._poseSynced) first++;
     if (first === count) return;
 
+    const writeBackVersion = ++this._writeBackVersion;
     const position = PhysicsScene._tempPosition;
     const rotation = PhysicsScene._tempRotation;
     const poses = this._nativePhysicsScene._readBodyPoses(first);
@@ -951,15 +966,41 @@ export class PhysicsScene {
     let values = poses.values;
     for (let i = first; i < count; i++) {
       const body = bodies[i];
+      // A previous setter may have queued a teleport or already submitted it through a query.
+      if (body._dirtyIndex !== -1) {
+        body._syncPose();
+        values = poses.values;
+      }
+      if (body._skipWriteBackVersion === writeBackVersion) continue;
       const bodyOffset = offset + i * 8;
       const sleeping = values[bodyOffset + 7] !== 0;
       if (body._poseSynced && (sleeping || body.isKinematic)) continue;
       position.copyFromArray(values, bodyOffset);
       rotation.copyFromArray(values, bodyOffset + 3);
-      body._writeBack(position, rotation, sleeping);
+      this._writingBackBody = body;
+      try {
+        body._writeBack(position, rotation, sleeping);
+      } finally {
+        this._writingBackBody = null;
+      }
       // A custom Transform setter can grow WASM memory and detach the pose view.
       if (values.length === 0) values = poses.values;
     }
+  }
+
+  private _flushPostWriteBack(): void {
+    const callbacks = this._postWriteBack;
+    if (!callbacks?.length) return;
+    let failure: { error: unknown } | undefined;
+    while (callbacks.length) {
+      const callback = callbacks.pop()!;
+      try {
+        callback();
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    if (failure) throw failure.error;
   }
 
   private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {

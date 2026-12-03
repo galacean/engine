@@ -62,6 +62,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /** @internal Whether the published pose can be reused once simulation settles. */
   @ignoreClone
   _poseSynced = false;
+  /** @internal Last native pose snapshot superseded by a teleport. */
+  @ignoreClone
+  _skipWriteBackVersion = 0;
   @ignoreClone
   private _registeredScene: Scene | null = null;
   @ignoreClone
@@ -442,7 +445,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     super(entity);
 
     this._onTransformChanged = this._onTransformChanged.bind(this);
-    entity._updateFlagManager.addInvalidationListener(this._onTransformChanged);
+    entity._updateFlagManager.addListener(this._onTransformChanged);
   }
 
   /**
@@ -580,6 +583,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     scene.physics._addRigidbody(this, actor);
     this._registeredScene = scene;
     this._poseSynced = false;
+    this._skipWriteBackVersion = 0;
     if (this._massChanges || this._sleepPending) scene.physics._queueBodyUpdate(this);
     if (hadActor && !this._sleepPending) this._wakeNative();
     this._syncJoints();
@@ -696,7 +700,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _syncPose(): void {
     const actor = this._nativeActor!;
-    this._registeredScene!.physics._checkBodyOrder(this);
+    const physics = this._registeredScene!.physics;
+    physics._checkBodyOrder(this);
     const transform = this.entity.transform;
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
     transform.worldMatrix;
@@ -712,6 +717,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       nativePosition.copyFrom(position);
       nativeRotation.copyFrom(rotation);
       actor.setWorldTransform(position, rotation);
+      this._skipWriteBackVersion = physics._writeBackVersion;
     }
   }
 
@@ -907,14 +913,20 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   private _onTransformChanged(): void {
-    const scene = this._registeredScene;
-    if (!scene) return;
-    if (scene._transformChangeBatch.active) {
-      // A simulated ancestor can invalidate even a sleeping child's local pose.
-      this._poseSynced = false;
-    } else if (this._dirtyIndex === -1) {
-      scene.physics._markBodyDirty(this);
+    const physics = this._registeredScene?.physics;
+    if (!physics) return;
+    const writer = physics._writingBackBody;
+    if (writer === this) return;
+    if (writer) {
+      for (let parent = this.entity.parent; parent; parent = parent.parent) {
+        if (parent === writer.entity) {
+          // The parent's simulated motion invalidated this body's local pose, even if it sleeps.
+          this._poseSynced = false;
+          return;
+        }
+      }
     }
+    if (this._dirtyIndex === -1) physics._markBodyDirty(this);
   }
 
   private _setLinearVelocity(): void {

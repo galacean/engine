@@ -55,6 +55,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _automaticConnectedAnchor = true;
   @ignoreClone
   private _registeredScene: Scene | null = null;
+  @ignoreClone
+  private _pendingAnchorSides = 0;
 
   /**
    * The connected Rigidbody, or null to constrain against the world.
@@ -218,6 +220,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
     this._onSelfTransformChanged = this._onSelfTransformChanged.bind(this);
     this._onConnectedTransformChanged = this._onConnectedTransformChanged.bind(this);
+    this._flushPendingAnchors = this._flushPendingAnchors.bind(this);
     entity._updateFlagManager.addListener(this._onSelfTransformChanged);
   }
 
@@ -305,6 +308,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (nativeJoint) {
       nativeJoint.destroy();
       this._nativeJoint = null;
+      this._pendingAnchorSides = 0;
       this._wakeBodies();
     }
   }
@@ -384,6 +388,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _trackConnectedBody(body: Rigidbody | null): void {
     const previous = this._connectedBody;
     if (body === previous) return;
+    this._pendingAnchorSides &= ~AnchorSide.Connected;
     previous?.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
     previous?._detachJoint(this);
     body?.entity._updateFlagManager.addListener(this._onConnectedTransformChanged);
@@ -468,7 +473,19 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (!nativeJoint) return;
     const anchor = info.anchor;
     if (anchor.x === 0 && anchor.y === 0 && anchor.z === 0) return;
-    if (this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
+    const physics = this._registeredScene!.physics;
+    if (physics._writingBackBody) {
+      // A rotating ancestor can change the scale temporarily until this endpoint publishes its own pose.
+      if (!this._pendingAnchorSides) physics._deferPostWriteBack(this._flushPendingAnchors);
+      this._pendingAnchorSides |= info === this._bodyInfo ? AnchorSide.Self : AnchorSide.Connected;
+    } else if (this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
+  }
+
+  private _flushPendingAnchors(): void {
+    const sides = this._pendingAnchorSides;
+    this._pendingAnchorSides = 0;
+    if (sides & AnchorSide.Self) this._resyncAnchorOnScale(this._bodyInfo);
+    if (sides & AnchorSide.Connected) this._resyncAnchorOnScale(this._connectedBodyInfo);
   }
 
   private _syncAnchor(nativeJoint: IJoint, info: JointBodyInfo, rotation?: Quaternion): boolean {
@@ -492,4 +509,9 @@ class JointBodyInfo extends DataObject {
   nativeAnchor = new Vector3();
   massScale: number = 1;
   inertiaScale: number = 1;
+}
+
+const enum AnchorSide {
+  Self = 1,
+  Connected = 2
 }

@@ -47,8 +47,9 @@ The execution order when the PhysicsScene is updated:
 2. Apply pending component changes: modified [Entity](/apis/core/#Entity) `Transform` data, [Collider](/en/docs/physics/collider/overview) ownership and properties are synchronized to the physics backend
 3. Simulate one fixed step
 4. Write all simulated [Rigidbody](/en/docs/physics/collider/rigidbody) poses back to their entities, parents first.
-5. Notify Transform listeners. A listener can read the current step’s poses, move a body, and immediately raycast at its new position.
-6. Dispatch collision and trigger events.
+5. Apply pending camera-space canvas poses and joint anchor updates, then dispatch collision and trigger events. These script callbacks can read the poses from the completed step.
+
+`onUpdate` runs after all fixed steps for the frame. Setting a body's `Transform` in a script takes effect in the next scene query, including a raycast in the same callback.
 
 ## Setting Scene Gravity
 
