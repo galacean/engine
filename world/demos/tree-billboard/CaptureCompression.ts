@@ -6,6 +6,10 @@ type Compression = Omit<EncodeResult, "id" | "levels" | "preview"> & {
   gpuFormat: string;
   gpuBytes: number;
   mipLevels: number;
+  readbackMs: number;
+  workerMs: number;
+  uploadMs: number;
+  totalMs: number;
 };
 const compressed = new WeakMap<Texture2D, { info: Compression; preview: Uint8Array }>();
 let worker: Worker | undefined;
@@ -58,6 +62,7 @@ export function captureColorPixels(texture: Texture2D) {
 /** The caller swaps the material and destroys its uncompressed capture after success. */
 export async function compressCaptureColor(source: Texture2D) {
   if (compressed.has(source)) return source;
+  const start = performance.now();
   const renderer = source.engine._hardwareRenderer;
   const candidates = [
     { format: TextureFormat.ASTC_4x4, target: 10, name: "ASTC 4x4" },
@@ -71,12 +76,17 @@ export async function compressCaptureColor(source: Texture2D) {
       renderer.supportsTextureFormat(format) &&
       (format !== TextureFormat.BC3 || renderer.canIUse(GLCapabilityType.s3tc_srgb))
   )!;
+  const pixels = captureColorPixels(source);
+  const readbackMs = performance.now() - start;
+  const workerStart = performance.now();
   const result = await encode({
-    pixels: captureColorPixels(source),
+    pixels,
     width: source.width,
     height: source.height,
     target: target.target
   });
+  const workerMs = performance.now() - workerStart;
+  const uploadStart = performance.now();
   const texture = new Texture2D(source.engine, source.width, source.height, target.format, true, true);
   try {
     for (let mip = 0; mip < result.levels.length; mip++) texture.setPixelBuffer(result.levels[mip], mip);
@@ -91,7 +101,11 @@ export async function compressCaptureColor(source: Texture2D) {
         mipLevels: result.levels.length,
         ktx2Bytes: result.ktx2Bytes,
         encodeMs: result.encodeMs,
-        transcodeMs: result.transcodeMs
+        transcodeMs: result.transcodeMs,
+        readbackMs,
+        workerMs,
+        uploadMs: performance.now() - uploadStart,
+        totalMs: performance.now() - start
       }
     });
     return texture;

@@ -33,6 +33,7 @@ const gridInput = $<HTMLSelectElement>("octahedral-grid");
 const shadows = $<HTMLInputElement>("shadows");
 const status = $("status");
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type CaptureSet = "both" | "octahedral" | "billboard";
 
 async function start() {
   const params = new URLSearchParams(location.search);
@@ -87,6 +88,8 @@ async function start() {
   const useNormals = $<HTMLInputElement>("use-normals");
   const useDepth = $<HTMLInputElement>("use-depth");
   let capturing = false;
+  let busy = false;
+  let benchmarking = false;
   let current: Mode = "empty";
   function select(mode: Mode) {
     current = mode;
@@ -114,14 +117,14 @@ async function start() {
       engine.update();
     }
   }
-  function bake(tile: number, viewCpuMs?: number[], octahedralOnly = false) {
+  function bake(tile: number, viewCpuMs?: number[], captures: CaptureSet = "both") {
     const previous = current;
     const hadGround = ground.enabled;
     capturing = true;
     try {
       setPreviewEnvironment(false);
       select("detail");
-      if (!octahedralOnly)
+      if (captures !== "octahedral")
         cards.bake(
           tile,
           viewCpuMs
@@ -132,15 +135,16 @@ async function start() {
               }
             : draw
         );
-      octahedral.bake(
-        tile,
-        () => {
-          const start = performance.now();
-          draw();
-          viewCpuMs?.push(performance.now() - start);
-        },
-        Number(gridInput.value)
-      );
+      if (captures !== "billboard")
+        octahedral.bake(
+          tile,
+          () => {
+            const start = performance.now();
+            draw();
+            viewCpuMs?.push(performance.now() - start);
+          },
+          Number(gridInput.value)
+        );
     } finally {
       capturing = false;
       setPreviewEnvironment(hadGround);
@@ -153,15 +157,31 @@ async function start() {
     draw();
     return tree.level();
   }
-  async function finishBake(octahedralOnly = false) {
+  async function finishBake(captures: CaptureSet = "both") {
+    // The raw captures are already usable. Restore the requested view while the
+    // worker encodes, then swap in each compressed texture when it is ready.
+    if (!benchmarking) refresh();
     if (captureFormat !== "ktx2") return;
-    status.textContent = "Encoding albedo as KTX2/UASTC…";
-    const octahedralCompression = await octahedral.compressColor();
-    const billboardCompression = octahedralOnly ? cards.textureMemory().compression : await cards.compressColor();
+    const jobs = captures === "both" ? 2 : 1;
+    let job = 0;
+    function progress(label: string, { width, height }: { width: number; height: number }) {
+      status.textContent = `Encoding ${label} albedo ${width} × ${height} as KTX2/UASTC · atlas ${++job}/${jobs} (including mipmaps)…`;
+    }
+    let octahedralCompression, billboardCompression;
+    if (captures !== "billboard") {
+      progress("octahedral", octahedral.textureMemory());
+      octahedralCompression = await octahedral.compressColor();
+    }
+    if (captures !== "octahedral") {
+      progress("billboard", cards.textureMemory());
+      billboardCompression = await cards.compressColor();
+    }
     return { octahedral: octahedralCompression, billboard: billboardCompression };
   }
   function refresh() {
     const mode = modeInput.value as Mode;
+    $("rebake").textContent =
+      mode === "octahedral" ? "Rebake octahedral" : mode === "billboard" ? "Rebake billboard" : "Rebake both atlases";
     blending.disabled = mode !== "octahedral";
     useNormals.disabled = useDepth.disabled = mode !== "octahedral" && mode !== "billboard";
     cards.setOptions(
@@ -204,6 +224,13 @@ async function start() {
   // Initialize scene light data without drawing the tree or compiling its capture shader.
   setPreviewEnvironment(false);
   engine.update();
+  function renderFrame() {
+    // Capturing is synchronous and restores the scene before returning. Encoding
+    // happens in a worker and must not pause the live view. Benchmarks own draws.
+    if (!capturing && !benchmarking) draw();
+    requestAnimationFrame(renderFrame);
+  }
+  requestAnimationFrame(renderFrame);
   const sourceFirstDraw = params.get("source") === "drawn" ? await time(() => show("detail", 0, 35)) : null;
   status.textContent = `Capturing ${octahedralLayout(Number(gridInput.value)).views} hemisphere views and nine billboard views…`;
   const initialTile = Number(tileInput.value);
@@ -250,8 +277,6 @@ async function start() {
     wind: false,
     fieldOfView: camera.fieldOfView
   };
-  let busy = false;
-  let benchmarking = false;
   const contactSheet = $<HTMLDetailsElement>("captures");
   const atlasKind = $<HTMLSelectElement>("atlas-kind");
   function previewAtlas() {
@@ -319,9 +344,18 @@ async function start() {
       refresh();
     }
   }
-  async function lock(work: () => Promise<void>) {
+  async function lock(work: () => Promise<void>, interactive = false) {
     if (busy) return;
-    form.disabled = busy = true;
+    busy = true;
+    form.disabled = !interactive;
+    const captureControls = [
+      tileInput,
+      gridInput,
+      $<HTMLSelectElement>("capture-format"),
+      $<HTMLButtonElement>("rebake"),
+      $<HTMLButtonElement>("run")
+    ];
+    for (const control of captureControls) control.disabled = true;
     try {
       await work();
     } catch (e) {
@@ -329,14 +363,26 @@ async function start() {
       console.error(e);
     } finally {
       form.disabled = busy = false;
+      for (const control of captureControls) control.disabled = false;
       gridInput.value = String(octahedral.textureMemory().gridSize);
       previewAtlas();
       refresh();
     }
   }
-  function displayBake(tile: number, timing: Awaited<ReturnType<typeof time>>, octahedralOnly = false) {
+  function displayBake(
+    tile: number,
+    timing: Awaited<ReturnType<typeof time>>,
+    captures: CaptureSet = "both",
+    elapsedMs?: number
+  ) {
     const gpu = timing.gpuMs === null ? "GPU timer unavailable" : timing.gpuMs.toFixed(1) + " ms GPU";
-    status.textContent = `${octahedral.textureMemory().views} hemisphere${octahedralOnly ? "" : ` + ${BILLBOARD_VIEWS} billboard`} views at ${tile} px · ${timing.cpuMs.toFixed(1)} ms CPU · ${gpu}`;
+    const views = [
+      captures !== "billboard" ? `${octahedral.textureMemory().views} hemisphere` : "",
+      captures !== "octahedral" ? `${BILLBOARD_VIEWS} billboard` : ""
+    ]
+      .filter(Boolean)
+      .join(" + ");
+    status.textContent = `${views} views at ${tile} px · ${timing.cpuMs.toFixed(1)} ms capture CPU · ${gpu}`;
     const memory = atlasMemory();
     const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
     $("texture-memory").textContent =
@@ -345,8 +391,16 @@ async function start() {
       `${memory.width} × ${memory.height} per atlas · ${memory.colorFormat} + ${memory.normalDepthFormat} + ${memory.leafFormat}. ` +
       `Billboard adds ${mib(memory.comparisonBytes)} MiB (${memory.comparisonColorFormat} + RGBA8 normals/depth + R8 leaf weight). ` +
       `Atlas total in this preview: ${mib(memory.previewTotalBytes)} MiB.`;
-    if (memory.compression)
-      status.textContent += ` · KTX2 encode ${memory.compression.encodeMs.toFixed(1)} ms + transcode ${memory.compression.transcodeMs.toFixed(1)} ms (worker, separate from capture)`;
+    const compression = [
+      captures !== "billboard" ? memory.compression : undefined,
+      captures !== "octahedral" ? memory.comparisonCompression : undefined
+    ].filter((value) => value !== undefined);
+    if (compression.length) {
+      const sum = (key: "encodeMs" | "transcodeMs" | "totalMs") =>
+        compression.reduce((total, info) => total + info[key], 0).toFixed(1);
+      status.textContent += ` · KTX2: ${compression.length} ${compression.length === 1 ? "atlas" : "atlases"} · ${sum("encodeMs")} ms encode + ${sum("transcodeMs")} ms transcode · ${sum("totalMs")} ms compression total (including readback, worker startup/wait and upload)`;
+    }
+    if (elapsedMs !== undefined) status.textContent += ` · ${elapsedMs.toFixed(1)} ms rebake total`;
   }
   function atlasMemory() {
     const memory = octahedral.textureMemory();
@@ -360,29 +414,23 @@ async function start() {
       previewTotalBytes: memory.totalBytes + comparisonBytes
     };
   }
-  const rebake = () =>
+  const rebake = (captures: CaptureSet) =>
     lock(async () => {
+      const start = performance.now();
       const tile = Number(tileInput.value);
-      const timing = await time(() => bake(tile));
-      await finishBake();
-      displayBake(tile, timing);
-    });
-  $("rebake").onclick = rebake;
-  tileInput.onchange = rebake;
-  gridInput.onchange = () =>
-    lock(async () => {
-      status.textContent = `Rebaking ${octahedralLayout(Number(gridInput.value)).views} hemisphere views…`;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      const tile = Number(tileInput.value);
-      const timing = await time(() => bake(tile, undefined, true));
-      await finishBake(true);
-      displayBake(tile, timing, true);
+      const timing = await time(() => bake(tile, undefined, captures));
+      await finishBake(captures);
+      displayBake(tile, timing, captures, performance.now() - start);
       previousResult = undefined;
       $("results").hidden = true;
       const url = new URL(location.href);
       url.searchParams.set("octahedralGrid", gridInput.value);
       history.replaceState(null, "", url);
-    });
+    }, true);
+  $("rebake").onclick = () =>
+    rebake(modeInput.value === "octahedral" ? "octahedral" : modeInput.value === "billboard" ? "billboard" : "both");
+  tileInput.onchange = () => rebake("both");
+  gridInput.onchange = () => rebake("octahedral");
   for (const id of [
     "angle",
     "distance",
@@ -463,14 +511,8 @@ async function start() {
   displayBake(initialTile, firstBake);
   refresh();
   canvas.dataset.state = "ready";
-  function renderFrame() {
-    // Captures and benchmarks issue their own draws while the preview is busy.
-    if (!busy && !benchmarking) draw();
-    requestAnimationFrame(renderFrame);
-  }
-  requestAnimationFrame(renderFrame);
   new ResizeObserver(() => {
-    if (!busy) refresh();
+    if (!capturing && !benchmarking) refresh();
   }).observe(canvas);
 }
 start().catch((e) => {

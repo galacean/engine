@@ -14,6 +14,26 @@ KTX2 encoding runs in a dedicated worker using the bundled Basis encoder. It pre
 
 The UI and benchmark exports report the GPU format and texture allocation, including padded blocks in the smallest mip levels. KTX2 file size, worker encode/transcode time and capture rendering time remain separate. The encoder is loaded only by these labs; it is not part of Seed World startup.
 
+## Rebaking and encoder latency
+
+Each albedo atlas is passed to `BasisEncoder.encode()` once, with mip generation enabled. Normal/depth and leaf-weight maps are not KTX2 encoded. The worker and its WASM module are reused for subsequent requests; clicking rebake deliberately creates a fresh capture and encoding. Camera, lighting and normal/depth switches do not encode anything.
+
+In the single-tree preview, **Rebake octahedral** or **Rebake billboard** now rebuilds only the selected representation. Changing pixels per view rebuilds both atlases; changing the hemisphere grid rebuilds only octahedral. Mesh modes expose **Rebake both atlases**. Initial loading also prepares both for instant representation switching.
+
+The preview displays the fresh uncompressed capture while the worker runs, then replaces its albedo with the compressed texture. Rendering and camera/material controls remain active. Capture settings and benchmark/rebake buttons stay disabled until completion to prevent overlapping rebuilds. The status names the atlas dimensions and job count; compression metadata includes readback, worker round-trip (including first-use initialization), upload and total time, separately from the encoder/transcoder's own timings.
+
+Three warm manual octahedral rebakes on the same desktop at 4x4/half and 128 px/view:
+
+| | Previous behavior | Updated behavior |
+| --- | --- | --- |
+| Encoder requests per click | 512 × 256 octahedral + 384 × 384 billboard | One 512 × 256 octahedral atlas |
+| Combined encoding CPU time | 336–403 ms | 159–186 ms |
+| Preview during encoding | Rendering paused; all controls disabled | Continuous drawing; camera/material controls available |
+
+The updated page measured 177–248 ms for the whole rebake, including capture, GPU completion, compression and upload. These are three desktop observations, not a mobile or frame-rate benchmark. The first worker request in the two fresh page launches took 1.9–2.1 seconds end-to-end, of which only 177–216 ms was encoding; warm requests reuse the initialized worker. First-use loading/initialization and encoding are therefore distinct costs.
+
+A regression check deliberately delayed worker submission by 2.5 seconds: every observed animation frame still submitted draws, heading and material switches responded, switching representations was safe, and only one atlas was encoded. Separate checks covered billboard-only rebakes, grid-only rebakes, shared tile changes and the uncompressed path. The real KTX2 alpha/mipmap/upload test passed, both preview entries built, and World typecheck retained the same 22 baseline diagnostics.
+
 ## Checked on 2026-12-03
 
 Chrome / ANGLE Metal on Apple M3 Pro selected **ASTC 4x4**. Seed 1729, 4x4/half grid (8 captures), 128 px per octahedral view; forest billboards use 256 px per view. The forest shares two species captures across 1,024 trees.
