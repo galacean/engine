@@ -42,7 +42,7 @@ export class PhysXCharacterController implements ICharacterController {
     }
     const id = options.uniqueID;
     pxController.setUUID(id);
-    const controller = new PhysXCharacterController(scene, physX, pxController, id, radius, height, stepOffset);
+    const controller = new PhysXCharacterController(scene, physX, pxController, id, radius, height);
     options.collisionLayer !== 0 && controller.setCollisionLayer(options.collisionLayer);
     scene._addShape(id);
     return controller;
@@ -50,12 +50,12 @@ export class PhysXCharacterController implements ICharacterController {
 
   private static _getNativeHeight(radius: number, halfHeight: number): number {
     // PhysX needs a positive cylinder height, including after the proxy scales it.
-    return Math.max(Math.fround(halfHeight * 2), Math.fround(Math.max(radius * 1e-4, 3e-38)));
+    return Math.max(Math.fround(halfHeight * 2), radius * 1e-4);
   }
 
   private static _getNativeStepOffset(radius: number, height: number, stepOffset: number): number {
     const totalHeight = Math.fround(height + Math.fround(radius * 2));
-    return Math.min(Math.fround(stepOffset), totalHeight, 3.4028234663852886e38);
+    return Math.min(Math.fround(stepOffset), totalHeight);
   }
 
   private constructor(
@@ -64,8 +64,7 @@ export class PhysXCharacterController implements ICharacterController {
     private readonly _pxController: any,
     private readonly _id: number,
     private _radius: number,
-    private _height: number,
-    private _stepOffset: number
+    private _height: number
   ) {}
 
   /**
@@ -78,10 +77,9 @@ export class PhysXCharacterController implements ICharacterController {
     const controller = this._pxController;
     radius !== this._radius && controller.setRadius(radius);
     height !== this._height && controller.setHeight(height);
-    stepOffset !== this._stepOffset && controller.setStepOffset(stepOffset);
+    controller.setStepOffset(stepOffset);
     this._radius = radius;
     this._height = height;
-    this._stepOffset = stepOffset;
   }
 
   /**

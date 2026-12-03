@@ -8,7 +8,6 @@ import { PhysXPhysics } from "../PhysXPhysics";
  */
 export class PhysXJoint implements IJoint {
   protected static readonly _maxFloat32 = 3.4028234663852886e38;
-  private static readonly _zero = new Vector3();
   private static readonly _identity = new Quaternion();
 
   protected _pxJoint: any;
@@ -22,10 +21,10 @@ export class PhysXJoint implements IJoint {
   ) {
     this._pxJoint = physics._pxPhysics[create](
       actor._pxActor,
-      PhysXJoint._zero,
+      Vector3._zero,
       PhysXJoint._identity,
       connectedActor?._pxActor ?? null,
-      PhysXJoint._zero,
+      Vector3._zero,
       PhysXJoint._identity
     );
   }

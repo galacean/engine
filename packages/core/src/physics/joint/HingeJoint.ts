@@ -30,7 +30,7 @@ export class HingeJoint extends Joint {
    * The editable hinge axis in this Entity's local space.
    * @defaultValue `(1, 0, 0)`
    * @remarks The vector retains its magnitude. The simulation uses its unit direction.
-   * @throws When the assigned direction has zero or non-finite length.
+   * @throws When the assigned direction has non-finite length or its length is at most `MathUtil.zeroTolerance`.
    */
   get axis(): Vector3 {
     return this._axis;
@@ -180,7 +180,8 @@ export class HingeJoint extends Joint {
   protected override _syncNative(): void {
     super._syncNative();
     const nativeJoint = this._nativeJoint!;
-    const axis = PhysicsUtils.normalizeDirection(this._axis, HingeJoint._tempAxis);
+    const axis = HingeJoint._tempAxis;
+    Vector3.normalize(this._axis, axis);
     if (axis.x !== 1 || axis.y !== 0 || axis.z !== 0) nativeJoint.setAxis(axis);
     if (this._jointMotor) this._bindMotor(nativeJoint);
     if (this._limits) this._bindLimits(nativeJoint);
@@ -190,7 +191,8 @@ export class HingeJoint extends Joint {
     PhysicsUtils.observeDirection(this._axis, "HingeJoint axis", () => {
       const nativeJoint = this._nativeJoint;
       if (nativeJoint) {
-        const axis = PhysicsUtils.normalizeDirection(this._axis, HingeJoint._tempAxis);
+        const axis = HingeJoint._tempAxis;
+        Vector3.normalize(this._axis, axis);
         this._setNativeParameter(nativeJoint.setAxis, axis);
       }
     });

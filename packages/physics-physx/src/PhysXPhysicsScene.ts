@@ -4,8 +4,8 @@ import {
   IContactEvent,
   IContactPoint,
   IDynamicActor,
-  IFixedJoint,
   IHingeJoint,
+  IJoint,
   IPhysicsEvents,
   IPhysicsScene,
   ISpringJoint,
@@ -153,7 +153,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * {@inheritDoc IPhysicsScene.createFixedJoint }
    */
-  createFixedJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IFixedJoint {
+  createFixedJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IJoint {
     return new PhysXJoint(this._physXPhysics, actor, connectedActor, "createFixedJoint");
   }
 

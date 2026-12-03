@@ -102,7 +102,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
    * The editable up direction in world space.
    * @defaultValue `(0, 1, 0)`
    * @remarks The vector retains its magnitude. The simulation uses its unit direction.
-   * @throws When the assigned direction has zero or non-finite length.
+   * @throws When the assigned direction has non-finite length or its length is at most `MathUtil.zeroTolerance`.
    */
   get upDirection(): Vector3 {
     return this._upDirection;
@@ -219,6 +219,8 @@ export class CharacterController extends Collider implements ICloneHook<Characte
       const halfHeight = Math.max(0, scaledHeight * 0.5 - radius);
       const stepOffset = Math.min(this._stepOffset, Math.max(scaledHeight, 2 * radius));
       if (!controller) {
+        const upDirection = CharacterController._tempUpDirection;
+        Vector3.normalize(this._upDirection, upDirection);
         this._controller = this._registeredScene!.physics._nativePhysicsScene.createCharacterController({
           uniqueID: this._id,
           material: this._getNativeMaterial(),
@@ -228,7 +230,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
           contactOffset: this.contactOffset,
           collisionLayer: this._collisionLayerIndex,
           nonWalkableMode: this._nonWalkableMode,
-          upDirection: PhysicsUtils.normalizeDirection(this._upDirection, CharacterController._tempUpDirection),
+          upDirection,
           slopeLimit: this._slopeLimit,
           position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
         });
@@ -272,10 +274,13 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   }
 
   private _observeUpDirection(): void {
-    PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", () =>
-      this._controller?.setUpDirection(
-        PhysicsUtils.normalizeDirection(this._upDirection, CharacterController._tempUpDirection)
-      )
-    );
+    PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", () => {
+      const controller = this._controller;
+      if (controller) {
+        const upDirection = CharacterController._tempUpDirection;
+        Vector3.normalize(this._upDirection, upDirection);
+        controller.setUpDirection(upDirection);
+      }
+    });
   }
 }

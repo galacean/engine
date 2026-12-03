@@ -16,6 +16,15 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   }
 
   /**
+   * {@inheritDoc IDynamicActor.getWorldTransform }
+   */
+  getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void {
+    const { translation, rotation } = this._pxActor.getGlobalPose();
+    outPosition.copyFrom(translation);
+    outRotation.copyFrom(rotation);
+  }
+
+  /**
    * {@inheritDoc IDynamicActor.setLinearDamping }
    */
   setLinearDamping(value: number): void {

@@ -3,7 +3,7 @@ import { ICharacterController, CharacterControllerOptions } from "./ICharacterCo
 import { IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsEvents } from "./IPhysicsEvents";
-import { IFixedJoint, IHingeJoint, ISpringJoint } from "./joints";
+import { IHingeJoint, IJoint, ISpringJoint } from "./joints";
 
 /**
  * A native simulation scene with joints, scene queries, and buffered events.
@@ -50,7 +50,7 @@ export interface IPhysicsScene {
    * @param actor - Owning actor of the joint
    * @param connectedActor - Connected actor, or null for a world connection
    */
-  createFixedJoint(actor: IPhysicsActor, connectedActor: IPhysicsActor | null): IFixedJoint;
+  createFixedJoint(actor: IPhysicsActor, connectedActor: IPhysicsActor | null): IJoint;
 
   /**
    * Create a hinge joint bound to this scene.

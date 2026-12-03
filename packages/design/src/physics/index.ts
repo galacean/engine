@@ -4,7 +4,6 @@ export type { IDynamicActor } from "./IDynamicActor";
 export type { IPhysics } from "./IPhysics";
 export type { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 export type { IPhysicsScene, PhysicsBodyPoses, PhysicsQueryResult } from "./IPhysicsScene";
-export type { IStaticActor } from "./IStaticActor";
 export type { ICollision, IContactPoint } from "./ICollision";
 export type { IContactEvent, ITriggerEvent, IPhysicsEvents } from "./IPhysicsEvents";
 export { PhysicsEventState } from "./IPhysicsEvents";

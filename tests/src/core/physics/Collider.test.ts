@@ -252,15 +252,17 @@ describe("Collider", () => {
     }
   });
 
-  it("keeps the projected box size under a sheared mirror", () => {
+  it.each([
+    [30, Math.sqrt(3.25)],
+    [(Math.atan(Math.sqrt(2)) * 180) / Math.PI, Math.sqrt(2)]
+  ])("uses the world column length for box size under a sheared mirror at %s degrees", (angle, lengthX) => {
     root.transform.setScale(-2, 1, 3);
     const entity = root.createChild();
-    entity.transform.setRotation(0, 0, 30);
+    entity.transform.setRotation(0, 0, angle);
     const box = entity.addComponent(BoxCollider);
     const point = new Vector3(2, 0, 0);
     point.transformByQuat(entity.transform.worldRotationQuaternion);
-    // The signed X projection is -2 * cos²(30°) + sin²(30°) = -1.25.
-    expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(2 - 1.25 / 2, 5);
+    expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(2 - lengthX / 2, 5);
   });
 
   it("updates ownership and raycasts without resubmitting an unchanged shape scale", () => {

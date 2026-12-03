@@ -50,7 +50,7 @@ All Collider components share these properties:
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values must round to a positive, normal Float32 or assignment throws | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The Rigidbody that owns this Collider, or `null` | - |
 
-Shape sizes follow the absolute values of the Entity's world scale, while `center` uses signed world scale so negative scaling mirrors offsets. Physics ignores shear, which can occur when an Entity rotates under a non-uniformly scaled ancestor. With logging enabled, the Collider warns once.
+Shape sizes normally use the absolute world scale. Under non-uniform scaling combined with a mirrored ancestor, sizes use the lengths of the world transform's basis vectors. Negative scaling mirrors the `center` offset. Physics approximates shear with an unsheared shape and logs a warning once per Collider when logging is enabled.
 
 | Method | Description |
 | :-- | :-- |

@@ -6,11 +6,11 @@ import {
   IDynamicActor,
   IMeshShape,
   IPhysics,
+  IPhysicsActor,
   IPhysicsMaterialProperties,
   IPhysicsScene,
-  IPlaneShape,
+  IPhysicsShape,
   ISphereShape,
-  IStaticActor,
   MeshColliderCookingFlag
 } from "@galacean/engine-design";
 import { PhysXActor } from "./PhysXActor";
@@ -87,7 +87,7 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createStaticActor }
    */
-  createStaticActor(position: Vector3, rotation: Quaternion): IStaticActor {
+  createStaticActor(position: Vector3, rotation: Quaternion): IPhysicsActor {
     return new PhysXActor(this, position, rotation, "createRigidStatic");
   }
 
@@ -122,7 +122,7 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createPlaneShape }
    */
-  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPlaneShape {
+  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
     return new PhysXPlaneShape(this, uniqueID, material);
   }
 

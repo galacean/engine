@@ -124,12 +124,6 @@ describe("Physics gameplay integration", () => {
   it.each([
     { name: "unit Y", axis: { x: 0, y: 1, z: 0 }, x: 0, y: 1 },
     { name: "Y written before X", axis: { y: 2, x: 0, z: 0 }, x: 0, y: 1 },
-    {
-      name: "subnormal XY",
-      axis: { x: Number.MIN_VALUE, y: Number.MIN_VALUE, z: 0 },
-      x: Math.SQRT1_2,
-      y: Math.SQRT1_2
-    },
     { name: "partial XY", axis: { y: -1 }, x: Math.SQRT1_2, y: -Math.SQRT1_2 }
   ])("drives a loaded hinge around its $name scene axis", async ({ axis, x, y }) => {
     const url = createJSONUrl({

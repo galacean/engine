@@ -765,6 +765,7 @@ describe("HingeJoint", function () {
     expect(() => (axis.x = NaN)).toThrow();
     expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });
     expect(() => (joint.axis = new Vector3())).toThrow(/finite and nonzero/);
+    expect(() => (joint.axis = new Vector3(MathUtil.zeroTolerance, 0, 0))).toThrow(/finite and nonzero/);
     expect(() => (axis.y = 0)).toThrow(/finite and nonzero/);
     expect(joint.axis).toBe(axis);
     expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });

@@ -1,10 +1,4 @@
-import {
-  ICharacterController,
-  IPhysicsActor,
-  IPhysicsMaterial,
-  IPhysicsShape,
-  IStaticActor
-} from "@galacean/engine-design";
+import { ICharacterController, IPhysicsActor, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
 import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
 import { Logger } from "../base";
 import { ignoreClone } from "../clone/CloneDecorators";
@@ -39,31 +33,27 @@ export class Collider extends Component {
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _tempScale = new Vector3();
-  private static readonly _tempAxisX = new Vector3();
-  private static readonly _tempAxisY = new Vector3();
-  private static readonly _tempAxisZ = new Vector3();
 
   private static _isSheared(worldMatrix: Matrix): boolean {
-    const e = worldMatrix.elements;
-    return Collider._areAxesSheared(
-      Collider._tempAxisX.set(e[0], e[1], e[2]),
-      Collider._tempAxisY.set(e[4], e[5], e[6]),
-      Collider._tempAxisZ.set(e[8], e[9], e[10])
-    );
-  }
-
-  private static _areAxesSheared(x: Vector3, y: Vector3, z: Vector3): boolean {
-    const xLengthSquared = x.lengthSquared();
-    const yLengthSquared = y.lengthSquared();
-    const zLengthSquared = z.lengthSquared();
-    const xy = Vector3.dot(x, y);
-    const xz = Vector3.dot(x, z);
-    const yz = Vector3.dot(y, z);
+    const [ax, ay, az, , bx, by, bz, , cx, cy, cz] = worldMatrix.elements;
+    const xLengthSquared = ax * ax + ay * ay + az * az;
+    const yLengthSquared = bx * bx + by * by + bz * bz;
+    const zLengthSquared = cx * cx + cy * cy + cz * cz;
+    const xy = ax * bx + ay * by + az * bz;
+    const xz = ax * cx + ay * cy + az * cz;
+    const yz = bx * cx + by * cy + bz * cz;
     return (
       xy * xy > Collider._shearToleranceSquared * xLengthSquared * yLengthSquared ||
       xz * xz > Collider._shearToleranceSquared * xLengthSquared * zLengthSquared ||
       yz * yz > Collider._shearToleranceSquared * yLengthSquared * zLengthSquared
     );
+  }
+
+  private static _getColumnLength(x: number, y: number, z: number, lossyScale: number): number {
+    const length = Math.hypot(x, y, z);
+    const scale = Math.abs(lossyScale);
+    // Keep exact scale when the difference is just Float32 rounding in the world basis.
+    return Math.abs(length - scale) < length * 2 ** -23 ? scale : length;
   }
 
   /** @internal */
@@ -96,7 +86,7 @@ export class Collider extends Component {
   @ignoreClone
   private _nativeActor: IPhysicsActor | null = null;
   @ignoreClone
-  private _staticActor: IStaticActor | null = null;
+  private _staticActor: IPhysicsActor | null = null;
   @ignoreClone
   private _rejectedBodyId = 0;
   @ignoreClone
@@ -479,54 +469,28 @@ export class Collider extends Component {
     const entity = this.entity;
     const scale = Collider._tempScale;
     let mirrored = false;
+    let nonUniform = false;
+    let outerScale = 1;
     for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
-      const transform = ancestor.transform;
-      if (transform._getWorldUniformScaling()) break;
-      const { x, y, z } = transform.scale;
-      if (x < 0 !== y < 0 || y < 0 !== z < 0) {
-        mirrored = true;
-        break;
-      }
-    }
-
-    if (mirrored) {
-      let scaledAncestor: Entity | null = null;
-      let outerScale = 1;
-      for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
-        const { x, y, z } = ancestor.transform.scale;
-        if (Math.abs(x) === Math.abs(y) && Math.abs(y) === Math.abs(z)) {
-          outerScale *= Math.abs(x);
-        } else {
-          scaledAncestor = ancestor;
-          outerScale = 1;
-        }
-      }
-      if (scaledAncestor) {
-        const x = Collider._tempAxisX.set(1, 0, 0);
-        const y = Collider._tempAxisY.set(0, 1, 0);
-        const z = Collider._tempAxisZ.set(0, 0, 1);
-        for (let node = entity; node !== scaledAncestor; node = node.parent!) {
-          const local = node.transform.localMatrix;
-          x.transformNormal(local);
-          y.transformNormal(local);
-          z.transformNormal(local);
-        }
-        // The outer rotation preserves lengths and angles. Apply its scale before matrix rounding.
-        const outer = scaledAncestor.transform.scale;
-        x.multiply(outer);
-        y.multiply(outer);
-        z.multiply(outer);
-        if (!Collider._areAxesSheared(x, y, z)) {
-          return scale.set(x.length() * outerScale, y.length() * outerScale, z.length() * outerScale);
-        }
-      } else if (!Collider._isSheared(entity.transform.localMatrix)) {
-        const local = entity.transform.scale;
+      const { x, y, z } = ancestor.transform.scale;
+      const absX = Math.abs(x);
+      const absY = Math.abs(y);
+      nonUniform ||= absX !== absY || absY !== Math.abs(z);
+      mirrored ||= x < 0 !== y < 0 || y < 0 !== z < 0;
+      if (mirrored && nonUniform) {
+        // Signed projections can cancel under a rotated mirror. Column lengths stay continuous.
+        const e = entity.transform.worldMatrix.elements;
         return scale.set(
-          Math.abs(local.x) * outerScale,
-          Math.abs(local.y) * outerScale,
-          Math.abs(local.z) * outerScale
+          Collider._getColumnLength(e[0], e[1], e[2], lossyScale.x),
+          Collider._getColumnLength(e[4], e[5], e[6], lossyScale.y),
+          Collider._getColumnLength(e[8], e[9], e[10], lossyScale.z)
         );
       }
+      outerScale *= absX;
+    }
+    if (mirrored) {
+      const { x, y, z } = entity.transform.scale;
+      return scale.set(Math.abs(x) * outerScale, Math.abs(y) * outerScale, Math.abs(z) * outerScale);
     }
     return scale.set(Math.abs(lossyScale.x), Math.abs(lossyScale.y), Math.abs(lossyScale.z));
   }
@@ -545,7 +509,7 @@ export class Collider extends Component {
     delete Engine._physicalObjectsMap[this._id];
   }
 
-  private _syncStaticActor(transform: Transform): IStaticActor {
+  private _syncStaticActor(transform: Transform): IPhysicsActor {
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
     let actor = this._staticActor;

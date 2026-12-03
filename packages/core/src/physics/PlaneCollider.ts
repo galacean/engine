@@ -1,4 +1,4 @@
-import { IPlaneShape } from "@galacean/engine-design";
+import { IPhysicsShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import { Collider } from "./Collider";
@@ -28,10 +28,10 @@ export class PlaneCollider extends Collider {
     return false;
   }
 
-  protected override _syncNativeShape(): IPlaneShape {
-    return <IPlaneShape>(
-      (this._native ??
-        this._initializeNativeShape(Engine._nativePhysics.createPlaneShape(this._id, this._getNativeMaterial())))
+  protected override _syncNativeShape(): IPhysicsShape {
+    return (
+      this._native ??
+      this._initializeNativeShape(Engine._nativePhysics.createPlaneShape(this._id, this._getNativeMaterial()))
     );
   }
 }

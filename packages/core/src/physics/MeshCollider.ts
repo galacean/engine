@@ -33,8 +33,6 @@ export class MeshCollider extends Collider {
   @ignoreClone
   private _nativeCookingFlags: number;
   @ignoreClone
-  private _nativeTrigger: boolean;
-  @ignoreClone
   private _rejection = MeshSyncRejection.None;
 
   /**
@@ -148,12 +146,9 @@ export class MeshCollider extends Collider {
   protected override _setIsTrigger(value: boolean): void {
     if (this._isTrigger !== value) {
       this._isTrigger = value;
-      if (this._native && this._convex && this._nativeConvex) {
-        this._native.setIsTrigger(value);
-        this._nativeTrigger = value;
-      } else {
-        this._markDirty();
-      }
+      const convexShape = this._nativeConvex ? this._native : null;
+      convexShape?.setIsTrigger(value);
+      if (!convexShape || !this._convex) this._markDirty();
       this._attachedBody?._markMassDirty();
     }
   }
@@ -196,9 +191,6 @@ export class MeshCollider extends Collider {
         this._nativeMesh = null;
         return null;
       }
-      if (updated !== previous) {
-        this._nativeTrigger = this._isTrigger;
-      }
       shape = updated;
       this._nativeMesh = mesh;
       this._nativeConvex = this._convex;
@@ -210,10 +202,6 @@ export class MeshCollider extends Collider {
     const geometryChanged = needsCook || scaleChanged;
     geometryChanged && this._nativeScale.copyFrom(scale);
 
-    if (this._nativeTrigger !== this._isTrigger) {
-      shape.setIsTrigger(this._isTrigger);
-      this._nativeTrigger = this._isTrigger;
-    }
     if (geometryChanged && !this._isTrigger) this._attachedBody?._markMassDirty();
 
     return shape;

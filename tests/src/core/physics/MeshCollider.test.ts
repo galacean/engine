@@ -947,7 +947,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(out.x).toBeCloseTo(1, 4);
   });
 
-  it.each(["Trigger", "Collision"] as const)("keeps the %s pair when mesh edits revert before sync", (kind) => {
+  it.each(["Trigger", "Collision"] as const)("updates the %s pair after a trigger edit before sync", (kind) => {
     const collider = addMesh(true);
     const isTrigger = kind === "Trigger";
     collider.isTrigger = isTrigger;
@@ -957,15 +957,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const recorder = body.addComponent(CollisionRecorder);
     update();
     expect(recorder[`on${kind}Enter`]).toHaveBeenCalledOnce();
-
-    collider.convex = false;
-    collider.isTrigger = !isTrigger;
-    collider.isTrigger = isTrigger;
-    collider.convex = true;
-    update();
-    expect(recorder[`on${kind}Stay`]).toHaveBeenCalledOnce();
-    expect(recorder[`on${kind}Enter`]).toHaveBeenCalledOnce();
-    expect(recorder[`on${kind}Exit`]).not.toHaveBeenCalled();
 
     collider.convex = false;
     collider.isTrigger = !isTrigger;

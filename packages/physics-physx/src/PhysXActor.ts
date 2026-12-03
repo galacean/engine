@@ -68,15 +68,6 @@ export class PhysXActor implements IPhysicsActor {
   }
 
   /**
-   * {@inheritDoc IPhysicsActor.getWorldTransform }
-   */
-  getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void {
-    const { translation, rotation } = this._pxActor.getGlobalPose();
-    outPosition.copyFrom(translation);
-    outRotation.copyFrom(rotation);
-  }
-
-  /**
    * {@inheritDoc IPhysicsActor.destroy }
    */
   destroy(): void {
