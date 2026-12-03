@@ -1,0 +1,21 @@
+packages/core/src/particle/modules/ForceOverLifetimeModule.ts
+  s_2180d985f4e67c::t_63853d1a2bbc5d 38,132-134,137-139,179,186-187,189-196
+tests/src/core/particle/ForceOverLifetime.test.ts
+  s_2180d985f4e67c::t_4348c4fa3c65f4 23-25,97-98,101-102,105-111,123-156,177-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a3e1ac2ad7da75e614f1888799a53434c84418ed",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
