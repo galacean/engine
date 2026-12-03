@@ -1,12 +1,11 @@
 import { Vector4 } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import { Material } from "../material";
-import { RenderPassDescriptor, RenderPassLoadAction } from "../renderingHardwareInterface";
-import { ColorWriteMask, ShaderPass, ShaderProperty } from "../shader";
+import { RenderBufferLoadAction } from "../renderingHardwareInterface";
+import { ShaderProperty } from "../shader";
 import { Shader } from "../shader/Shader";
 import { ShaderData } from "../shader/ShaderData";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
-import { RenderStateElementKey } from "../shader/enums/RenderStateElementKey";
 import { ShaderDataGroup } from "../shader/enums/ShaderDataGroup";
 import { RenderTarget, Texture2D } from "../texture";
 import { PipelineUtils } from "./PipelineUtils";
@@ -23,85 +22,108 @@ export class Blitter {
   private static _rendererShaderData = new ShaderData(ShaderDataGroup.Renderer);
   private static _texelSize = new Vector4();
   private static _defaultScaleOffset = new Vector4(1, 1, 0, 0);
-  private static _passDescriptor = new RenderPassDescriptor();
 
   /**
-   * Blit texture to destination render target using a standalone render pass and a full-screen triangle.
+   * Blit source mip level 0 over the full destination viewport using a material.
+   *
    * @remarks
-   * When `colorLoadAction` is `RenderPassLoadAction.DontCare` or `RenderPassLoadAction.Clear`, it is automatically
-   * downgraded to `Load` if `destination` is the default backbuffer, uses MRT, renders to a sub-viewport, or the
-   * material enables blending or a partial `ColorWriteMask`.
+   * Use {@link RenderBufferLoadAction.DontCare} only when the blit overwrites every pixel and color channel of
+   * a single-color offscreen target without blending or `discard`. The backbuffer and targets with multiple
+   * color attachments automatically use {@link RenderBufferLoadAction.Load}.
+   *
    * @param engine - Engine
    * @param source - Source texture
-   * @param destination - Destination render target
-   * @param mipLevel - Source texture mip level to sample
-   * @param viewport - Viewport
-   * @param material - The material to use when blit
-   * @param passIndex - Pass index to use of the provided material
-   * @param sourceScaleOffset - Source scale and offset
-   * @param colorLoadAction - Color attachment load action for the render pass (defaults to `Load`)
+   * @param destination - Destination render target, or null for the backbuffer
+   * @param material - Material used to draw the blit
+   * @param passIndex - Material shader pass index. Defaults to 0.
+   * @param colorLoadAction - Color attachment load action. Defaults to {@link RenderBufferLoadAction.Load}.
    */
   static blitTexture(
     engine: Engine,
     source: Texture2D,
     destination: RenderTarget | null,
-    mipLevel: number = 0,
-    viewport: Vector4 = PipelineUtils.defaultViewport,
-    material: Material | null = null,
-    passIndex = 0,
-    sourceScaleOffset?: Vector4,
-    colorLoadAction: RenderPassLoadAction = RenderPassLoadAction.Load
-  ): void {
-    const blitMaterial = material || engine._basicResources.blitMaterial;
-    const context = engine._renderContext;
-    const pass = blitMaterial.shader.subShaders[0].passes[passIndex];
-    const isFullViewport = viewport.x === 0 && viewport.y === 0 && viewport.z === 1 && viewport.w === 1;
-    const resolvedLoadAction =
-      destination &&
-      destination.colorTextureCount === 1 &&
-      isFullViewport &&
-      colorLoadAction !== RenderPassLoadAction.Load &&
-      Blitter._canClearColorTarget(pass, blitMaterial.shaderData)
-        ? colorLoadAction
-        : RenderPassLoadAction.Load;
-
-    const passDescriptor = Blitter._passDescriptor.reset(destination, viewport, !!destination, 0);
-    passDescriptor.colorLoadAction = resolvedLoadAction;
-    context.beginRenderPass(passDescriptor);
-    passDescriptor.renderTarget = null;
-    Blitter.draw(engine, source, mipLevel, blitMaterial, passIndex, sourceScaleOffset);
-    context.endRenderPass();
-  }
+    material: Material,
+    passIndex?: number,
+    colorLoadAction?: RenderBufferLoadAction
+  ): void;
 
   /**
-   * Draw a full-screen blit triangle within an active render pass opened via internal `RenderContext.beginRenderPass`.
+   * Blit texture to destination render target using a triangle.
+   *
    * @remarks
-   * Callers must already be inside an active pass opened via `RenderContext.beginRenderPass` (which synchronizes
-   * `flipProjection`, output sRGB macro, and write masks). Direct device-level `beginRenderPass` calls do not set
-   * these core pipeline states. For standalone full-screen blits (such as custom `PostProcessPass`), use
-   * {@link Blitter.blitTexture}.
+   * Pass {@link RenderBufferLoadAction.DontCare} only for a full-viewport blit to an offscreen target with one color
+   * attachment when the fragment shader overwrites every target pixel. Disable blending, use a full
+   * `ColorWriteMask`, and avoid `discard`. The backbuffer, multiple color attachments, and partial viewports
+   * automatically use {@link RenderBufferLoadAction.Load}.
+   *
    * @param engine - Engine
    * @param source - Source texture
-   * @param mipLevel - Source texture mip level to sample
+   * @param destination - Destination render target
+   * @param mipLevel - Mip level to blit
+   * @param viewport - Viewport
    * @param material - The material to use when blit
    * @param passIndex - Pass index to use of the provided material
    * @param sourceScaleOffset - Source scale and offset
+   * @param colorLoadAction - Color attachment load action. Defaults to {@link RenderBufferLoadAction.Load}.
    */
-  static draw(
+  static blitTexture(
     engine: Engine,
     source: Texture2D,
-    mipLevel: number = 0,
-    material: Material | null = null,
+    destination: RenderTarget | null,
+    mipLevel?: number,
+    viewport?: Vector4,
+    material?: Material | null,
+    passIndex?: number,
+    sourceScaleOffset?: Vector4,
+    colorLoadAction?: RenderBufferLoadAction
+  ): void;
+
+  static blitTexture(
+    engine: Engine,
+    source: Texture2D,
+    destination: RenderTarget | null,
+    mipLevelOrMaterial: number | Material = 0,
+    viewportOrPassIndex: Vector4 | number = PipelineUtils.defaultViewport,
+    materialOrLoadAction: Material | RenderBufferLoadAction | null = null,
     passIndex = 0,
-    sourceScaleOffset?: Vector4
+    sourceScaleOffset?: Vector4,
+    colorLoadAction: RenderBufferLoadAction = RenderBufferLoadAction.Load
   ): void {
+    let mipLevel: number;
+    let viewport: Vector4;
+    let material: Material | null;
+
+    if (mipLevelOrMaterial instanceof Material) {
+      mipLevel = 0;
+      viewport = PipelineUtils.defaultViewport;
+      material = mipLevelOrMaterial;
+      passIndex = typeof viewportOrPassIndex === "number" ? viewportOrPassIndex : 0;
+      colorLoadAction = typeof materialOrLoadAction === "number" ? materialOrLoadAction : RenderBufferLoadAction.Load;
+    } else {
+      mipLevel = mipLevelOrMaterial;
+      viewport = viewportOrPassIndex as Vector4;
+      material = materialOrLoadAction as Material | null;
+    }
+
     const basicResources = engine._basicResources;
+    const blitMesh = destination ? basicResources.flipYBlitMesh : basicResources.blitMesh;
     const blitMaterial = material || basicResources.blitMaterial;
     const rhi = engine._hardwareRenderer;
     const context = engine._renderContext;
     const camera = context.camera;
-    const blitMesh = context.flipProjection ? basicResources.flipYBlitMesh : basicResources.blitMesh;
-    const pass = blitMaterial.shader.subShaders[0].passes[passIndex];
+
+    // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
+    context.flipProjection = !!destination;
+
+    const isFullViewport = viewport.x === 0 && viewport.y === 0 && viewport.z === 1 && viewport.w === 1;
+    const resolvedLoadAction =
+      colorLoadAction === RenderBufferLoadAction.DontCare &&
+      destination &&
+      destination.colorTextureCount === 1 &&
+      isFullViewport
+        ? RenderBufferLoadAction.DontCare
+        : RenderBufferLoadAction.Load;
+    context.setRenderTarget(destination, viewport, 0, undefined, resolvedLoadAction);
 
     const rendererShaderData = Blitter._rendererShaderData;
 
@@ -111,6 +133,7 @@ export class Blitter {
     rendererShaderData.setVector4(Blitter._blitTexelSizeProperty, Blitter._texelSize);
     rendererShaderData.setVector4(Blitter._sourceScaleOffsetProperty, sourceScaleOffset ?? Blitter._defaultScaleOffset);
 
+    const pass = blitMaterial.shader.subShaders[0].passes[passIndex];
     const compileMacros = Shader._compileMacros;
 
     ShaderMacroCollection.unionCollection(
@@ -143,23 +166,5 @@ export class Blitter {
 
     rhi.drawPrimitive(blitMesh._primitive, blitMesh.subMesh, program);
     rendererShaderData.setTexture(Blitter._blitTextureProperty, null);
-  }
-
-  private static _canClearColorTarget(pass: ShaderPass, shaderData: ShaderData): boolean {
-    const renderStateDataMap = pass._renderStateDataMap;
-    const targetBlendState = pass._renderState.blendState.targetBlendState;
-
-    const enabledProp = renderStateDataMap[RenderStateElementKey.BlendStateEnabled0];
-    const blendEnabled = enabledProp !== undefined ? !!shaderData.getFloat(enabledProp) : targetBlendState.enabled;
-    if (blendEnabled) {
-      return false;
-    }
-
-    const colorWriteMaskProp = renderStateDataMap[RenderStateElementKey.BlendStateColorWriteMask0];
-    const colorWriteMask =
-      colorWriteMaskProp !== undefined
-        ? (shaderData.getFloat(colorWriteMaskProp) ?? ColorWriteMask.All)
-        : targetBlendState.colorWriteMask;
-    return colorWriteMask === ColorWriteMask.All;
   }
 }

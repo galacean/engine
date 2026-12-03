@@ -3,8 +3,8 @@ import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { VirtualCamera } from "../VirtualCamera";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
-import { RenderPassDescriptor, RenderPassLoadAction } from "../renderingHardwareInterface";
-import { ColorWriteMask, Shader, ShaderProperty } from "../shader";
+import { RenderBufferLoadAction } from "../renderingHardwareInterface";
+import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
 import { RenderTarget, TextureCubeFace } from "../texture";
 
@@ -66,59 +66,22 @@ export class RenderContext {
     shaderData.setVector4(RenderContext._cameraProjectionProperty, projectionParams);
   }
 
-  setRenderTarget(destination: RenderTarget | null, viewport: Vector4, mipLevel?: number, faceIndex?: TextureCubeFace) {
+  setRenderTarget(
+    destination: RenderTarget | null,
+    viewport: Vector4,
+    mipLevel?: number,
+    faceIndex?: TextureCubeFace,
+    colorLoadAction?: RenderBufferLoadAction
+  ) {
     const engine = this.camera.engine;
     const rhi = engine._hardwareRenderer;
-    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex);
+    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction, engine);
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);
     } else {
       engine._macroCollection.enable(Engine._outputSRGBCorrectMacro);
     }
-  }
-
-  beginRenderPass(descriptor: RenderPassDescriptor): void {
-    const engine = this.camera.engine;
-    const rhi = engine._hardwareRenderer;
-    this.flipProjection = descriptor.isFlipProjection;
-
-    // WebGL gl.clear() is masked by current color/depth/stencil write masks; reset cached masks on core's RenderState before clearing.
-    if (rhi.supportsRendering) {
-      const gl = rhi.gl;
-      const {
-        blendState: { targetBlendState },
-        depthState,
-        stencilState
-      } = engine._lastRenderState;
-      if (
-        descriptor.colorLoadAction !== RenderPassLoadAction.Load &&
-        targetBlendState.colorWriteMask !== ColorWriteMask.All
-      ) {
-        gl.colorMask(true, true, true, true);
-        targetBlendState.colorWriteMask = ColorWriteMask.All;
-      }
-      if (descriptor.depthLoadAction !== RenderPassLoadAction.Load && depthState.writeEnabled !== true) {
-        gl.depthMask(true);
-        depthState.writeEnabled = true;
-      }
-      if (descriptor.stencilLoadAction !== RenderPassLoadAction.Load && stencilState.writeMask !== 0xff) {
-        gl.stencilMask(0xff);
-        stencilState.writeMask = 0xff;
-      }
-    }
-
-    rhi.beginRenderPass(descriptor);
-
-    if (descriptor.renderTarget) {
-      engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);
-    } else {
-      engine._macroCollection.enable(Engine._outputSRGBCorrectMacro);
-    }
-  }
-
-  endRenderPass(): void {
-    this.camera.engine._hardwareRenderer.endRenderPass();
   }
 
   garbageCollection(): void {

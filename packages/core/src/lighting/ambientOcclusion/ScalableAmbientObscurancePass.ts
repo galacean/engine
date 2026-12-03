@@ -6,7 +6,7 @@ import { Blitter } from "../../RenderPipeline/Blitter";
 import { PipelinePass } from "../../RenderPipeline/PipelinePass";
 import { PipelineUtils } from "../../RenderPipeline/PipelineUtils";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
-import { RenderPassLoadAction } from "../../renderingHardwareInterface";
+import { RenderBufferLoadAction } from "../../renderingHardwareInterface";
 import { Shader, ShaderData, ShaderProperty } from "../../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../../texture";
 import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
@@ -126,35 +126,42 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
     shaderData.setFloat(ScalableAmbientObscurancePass._projectionScaleRadiusProp, radius * projectionScale);
     shaderData.setFloat(ScalableAmbientObscurancePass._farPlaneOverEdgeDistanceProp, farPlaneOverEdgeDistance);
 
-    const { _material: material, _passDescriptor: passDescriptor } = this;
+    const { _material: material } = this;
     const saoTarget = this._saoRenderTarget!;
-    const blurTarget = this._blurRenderTarget!;
 
     // Draw ambient occlusion texture
     const sourceTexture = <Texture2D>depthRenderTarget.depthTexture;
-    passDescriptor.reset(saoTarget);
-    passDescriptor.colorLoadAction = RenderPassLoadAction.DontCare;
-    context.beginRenderPass(passDescriptor);
-    Blitter.draw(engine, sourceTexture, 0, material, 0);
-    context.endRenderPass();
+    Blitter.blitTexture(engine, sourceTexture, saoTarget, material, 0, RenderBufferLoadAction.DontCare);
 
     // Horizontal blur, saoRenderTarget -> blurRenderTarget
     const saoTexture = <Texture2D>saoTarget.getColorTexture();
     const offsetX = this._offsetX.set(1, 1, this._blurStepPixels / saoTexture.width, 0);
-    passDescriptor.reset(blurTarget);
-    passDescriptor.colorLoadAction = RenderPassLoadAction.DontCare;
-    context.beginRenderPass(passDescriptor);
-    Blitter.draw(engine, saoTexture, 0, material, 1, offsetX);
-    context.endRenderPass();
+    Blitter.blitTexture(
+      engine,
+      saoTexture,
+      this._blurRenderTarget,
+      0,
+      undefined,
+      material,
+      1,
+      offsetX,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Vertical blur, blurRenderTarget -> saoRenderTarget
-    const horizontalBlur = <Texture2D>blurTarget.getColorTexture();
+    const horizontalBlur = <Texture2D>this._blurRenderTarget!.getColorTexture();
     const offsetY = this._offsetY.set(1, 1, 0, this._blurStepPixels / saoTexture.height);
-    passDescriptor.reset(saoTarget);
-    passDescriptor.colorLoadAction = RenderPassLoadAction.DontCare;
-    context.beginRenderPass(passDescriptor);
-    Blitter.draw(engine, horizontalBlur, 0, material, 1, offsetY);
-    context.endRenderPass();
+    Blitter.blitTexture(
+      engine,
+      horizontalBlur,
+      saoTarget,
+      0,
+      undefined,
+      material,
+      1,
+      offsetY,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Set the SAO texture
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);

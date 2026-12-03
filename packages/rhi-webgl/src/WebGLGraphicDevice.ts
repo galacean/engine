@@ -19,9 +19,8 @@ import {
   Logger,
   Platform,
   Primitive,
-  RenderPassDescriptor,
-  RenderPassLoadAction,
-  RenderPassStoreAction,
+  RenderBufferLoadAction,
+  RenderBufferStoreAction,
   RenderTarget,
   SubPrimitive,
   SystemInfo,
@@ -79,6 +78,8 @@ export interface WebGLGraphicDeviceOptions {
  * WebGL graphic device, using WebGL2.0.
  */
 export class WebGLGraphicDevice implements IHardwareRenderer {
+  private static _zeroClearColor = new Color(0, 0, 0, 0);
+
   readonly supportsRendering = true;
   maxUniformBlockSize: number;
 
@@ -100,10 +101,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   _preferClearForLoadDontCare: boolean = false;
   /** @internal */
   _activeRenderTarget: RenderTarget | null = null;
-  private _inRenderPass: boolean = false;
-  private _activeColorStoreAction: RenderPassStoreAction = RenderPassStoreAction.Store;
-  private _activeDepthStoreAction: RenderPassStoreAction = RenderPassStoreAction.Store;
-  private _activeStencilStoreAction: RenderPassStoreAction = RenderPassStoreAction.Store;
 
   /** @internal */
   readonly _options: WebGLGraphicDeviceOptions;
@@ -121,15 +118,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _lastViewport: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
-  private _lastClearDepth: number = 1;
-  private _lastClearStencil: number = 0;
   private _scissorEnable: boolean = false;
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
-  private _activePassX0: number = 0;
-  private _activePassY0: number = 0;
-  private _activePassX1: number = 0;
-  private _activePassY1: number = 0;
+  private _activeIsFullViewport = false;
   private _fboColor0Attachment: GLenum[];
   private _fboDepthAttachment: GLenum[];
   private _fboStencilAttachment: GLenum[];
@@ -342,8 +334,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   scissor(x: number, y: number, width: number, height: number): void {
     const { _gl: gl, _lastScissor: lastScissor } = this;
-    const targetWidth = this._activeTargetWidth || this.getMainFrameBufferWidth();
-    const targetHeight = this._activeTargetHeight || this.getMainFrameBufferHeight();
+    const targetWidth = this._activeRenderTarget ? this._activeTargetWidth : this.getMainFrameBufferWidth();
+    const targetHeight = this._activeRenderTarget ? this._activeTargetHeight : this.getMainFrameBufferHeight();
     if (x === 0 && y === 0 && width === targetWidth && height === targetHeight) {
       if (this._scissorEnable) {
         gl.disable(gl.SCISSOR_TEST);
@@ -396,10 +388,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
     if (clearFlags & CameraClearFlags.Depth) {
       clearFlag |= gl.DEPTH_BUFFER_BIT;
-      if (this._lastClearDepth !== 1) {
-        gl.clearDepth(1);
-        this._lastClearDepth = 1;
-      }
       if (depthState.writeEnabled !== true) {
         gl.depthMask(true);
         depthState.writeEnabled = true;
@@ -407,10 +395,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
     if (clearFlags & CameraClearFlags.Stencil) {
       clearFlag |= gl.STENCIL_BUFFER_BIT;
-      if (this._lastClearStencil !== 0) {
-        gl.clearStencil(0);
-        this._lastClearStencil = 0;
-      }
       if (stencilState.writeMask !== 0xff) {
         gl.stencilMask(0xff);
         stencilState.writeMask = 0xff;
@@ -441,130 +425,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     viewport: Vector4,
     isFlipProjection: boolean,
     mipLevel: number = 0,
-    faceIndex?: TextureCubeFace
-  ) {
-    if (this._inRenderPass) {
-      this.endRenderPass();
-    }
-    this._bindRenderTarget(renderTarget, viewport, isFlipProjection, mipLevel, faceIndex);
-  }
-
-  beginRenderPass(descriptor: RenderPassDescriptor): void {
-    if (this._inRenderPass) {
-      this.endRenderPass();
-    }
-
-    const { renderTarget, viewport, isFlipProjection, mipLevel, faceIndex } = descriptor;
-    this._bindRenderTarget(renderTarget, viewport, isFlipProjection, mipLevel, faceIndex);
-
-    this._inRenderPass = true;
-    this._activeColorStoreAction = descriptor.colorStoreAction;
-    this._activeDepthStoreAction = descriptor.depthStoreAction;
-    this._activeStencilStoreAction = descriptor.stencilStoreAction;
-
-    // On Apple/Metal WebGL2 backends (iOS / macOS Safari & ANGLE-Metal), full-target gl.clear() maps directly
-    // to hardware MTLLoadActionClear while keeping RobustResourceInit satisfied, avoiding CPU MTLTexture.replaceRegion
-    // stalls that gl.invalidateFramebuffer on load can trigger.
-    // On non-Apple GLES backends (e.g. Qualcomm Adreno, Huawei Maleoon, ARM Mali), gl.invalidateFramebuffer avoids
-    // driver clear slow paths (such as Adreno 650 R11F_G11F_B10F lacking hardware fast-clear) while still skipping DRAM tile loads.
-    const preferClear =
-      this._preferClearForLoadDontCare &&
-      !(renderTarget && (renderTarget._platformRenderTarget as GLRenderTarget)._hasIntegerColorAttachment);
-    const clearColor =
-      descriptor.colorLoadAction === RenderPassLoadAction.Clear ||
-      (preferClear && descriptor.colorLoadAction === RenderPassLoadAction.DontCare);
-    const clearDepth =
-      descriptor.depthLoadAction === RenderPassLoadAction.Clear ||
-      (preferClear && descriptor.depthLoadAction === RenderPassLoadAction.DontCare);
-    const clearStencil =
-      descriptor.stencilLoadAction === RenderPassLoadAction.Clear ||
-      (preferClear && descriptor.stencilLoadAction === RenderPassLoadAction.DontCare);
-    if (clearColor || clearDepth || clearStencil) {
-      this._clearFrameBufferAttachments(
-        renderTarget,
-        clearColor,
-        clearDepth,
-        clearStencil,
-        descriptor.colorLoadAction === RenderPassLoadAction.Clear ? descriptor.clearColor : null,
-        descriptor.depthLoadAction === RenderPassLoadAction.Clear ? descriptor.clearDepth : 1,
-        descriptor.stencilLoadAction === RenderPassLoadAction.Clear ? descriptor.clearStencil : 0
-      );
-    }
-
-    if (!preferClear) {
-      const invalidateColor = descriptor.colorLoadAction === RenderPassLoadAction.DontCare;
-      const invalidateDepth = descriptor.depthLoadAction === RenderPassLoadAction.DontCare;
-      const invalidateStencil = descriptor.stencilLoadAction === RenderPassLoadAction.DontCare;
-      if (invalidateColor || invalidateDepth || invalidateStencil) {
-        this._invalidateFrameBufferAttachments(
-          this._gl.FRAMEBUFFER,
-          renderTarget,
-          invalidateColor,
-          invalidateDepth,
-          invalidateStencil
-        );
-      }
-    }
-  }
-
-  endRenderPass(): void {
-    if (!this._inRenderPass) {
-      return;
-    }
-
-    const target = this._activeRenderTarget;
-    const colorStore = this._activeColorStoreAction;
-    const depthStore = this._activeDepthStoreAction;
-    const stencilStore = this._activeStencilStoreAction;
-
-    this._inRenderPass = false;
-    this._activeColorStoreAction = RenderPassStoreAction.Store;
-    this._activeDepthStoreAction = RenderPassStoreAction.Store;
-    this._activeStencilStoreAction = RenderPassStoreAction.Store;
-
-    const discardColor = colorStore === RenderPassStoreAction.Discard;
-    const discardDepth = depthStore === RenderPassStoreAction.Discard;
-    const discardStencil = stencilStore === RenderPassStoreAction.Discard;
-
-    if (target && target.antiAliasing > 1) {
-      const resolveColor =
-        target.colorTextureCount > 0 &&
-        (colorStore === RenderPassStoreAction.Resolve || colorStore === RenderPassStoreAction.StoreAndResolve);
-      const resolveDepth =
-        !!target.depthTexture &&
-        (depthStore === RenderPassStoreAction.Resolve || depthStore === RenderPassStoreAction.StoreAndResolve);
-      if (resolveColor || resolveDepth) {
-        const glRT = target._platformRenderTarget as GLRenderTarget;
-        const discardMSAAColor = discardColor || colorStore === RenderPassStoreAction.Resolve;
-        const discardMSAADepth = discardDepth || depthStore === RenderPassStoreAction.Resolve;
-        glRT._resolveRenderTarget(
-          resolveColor,
-          discardMSAAColor,
-          resolveDepth,
-          discardMSAADepth,
-          discardStencil,
-          this._activePassX0,
-          this._activePassY0,
-          this._activePassX1,
-          this._activePassY1,
-          true
-        );
-        return;
-      }
-    }
-
-    // Issue gl.invalidateFramebuffer on pass end so TBDR GPUs skip flushing discarded attachments back to DRAM.
-    if (discardColor || discardDepth || discardStencil) {
-      this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, target, discardColor, discardDepth, discardStencil);
-    }
-  }
-
-  private _bindRenderTarget(
-    renderTarget: RenderTarget | null,
-    viewport: Vector4,
-    isFlipProjection: boolean,
-    mipLevel: number,
-    faceIndex?: TextureCubeFace
+    faceIndex?: TextureCubeFace,
+    colorLoadAction = RenderBufferLoadAction.Load,
+    engine?: Engine
   ): void {
     let bufferWidth: number, bufferHeight: number;
     if (renderTarget) {
@@ -590,12 +453,51 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const height = bufferHeight * viewport.w;
     const x = viewport.x * bufferWidth;
     const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
-    this._activePassX0 = Math.max(0, Math.round(x));
-    this._activePassY0 = Math.max(0, Math.round(y));
-    this._activePassX1 = Math.min(bufferWidth, Math.round(x + width));
-    this._activePassY1 = Math.min(bufferHeight, Math.round(y + height));
+    const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
+    this._activeIsFullViewport = isFullViewport;
     this.viewport(x, y, width, height);
     this.scissor(x, y, width, height);
+
+    if (
+      colorLoadAction === RenderBufferLoadAction.DontCare &&
+      renderTarget &&
+      isFullViewport &&
+      renderTarget.colorTextureCount > 0
+    ) {
+      const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
+      // Metal fast clear avoids ANGLE's texture initialization on invalidate
+      if (this._preferClearForLoadDontCare && !glRT._hasIntegerColorAttachment) {
+        if (engine) {
+          this.clearRenderTarget(engine, CameraClearFlags.Color, WebGLGraphicDevice._zeroClearColor);
+        }
+      } else {
+        this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, renderTarget, true, false, false);
+      }
+    }
+  }
+
+  /** @internal */
+  finishRenderTarget(
+    target: RenderTarget | null,
+    colorStoreAction: RenderBufferStoreAction,
+    depthStoreAction = RenderBufferStoreAction.Store
+  ): void {
+    const canDiscard = this._activeRenderTarget === target && this._activeIsFullViewport;
+    if (
+      target &&
+      (target._platformRenderTarget as GLRenderTarget)._resolveRenderTarget(
+        colorStoreAction,
+        depthStoreAction,
+        canDiscard
+      )
+    ) {
+      return;
+    }
+    const discardColor = canDiscard && colorStoreAction === RenderBufferStoreAction.Discard;
+    const discardDepth = canDiscard && depthStoreAction === RenderBufferStoreAction.Discard;
+    if (discardColor || discardDepth) {
+      this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, target, discardColor, discardDepth, discardDepth);
+    }
   }
 
   blitInternalRTByBlitFrameBuffer(
@@ -620,6 +522,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const needBlitDepth = (clearFlags & CameraClearFlags.Depth) === 0;
     const needBlitStencil = (clearFlags & CameraClearFlags.Stencil) === 0;
 
+    this._clearActiveRenderTargetState();
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
 
@@ -679,6 +582,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     // @ts-ignore
     const frameBuffer = srcRT?._platformRenderTarget._frameBuffer ?? this._mainFrameBuffer;
 
+    this._clearActiveRenderTargetState();
     gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffer);
 
     const glTexture = grabTexture._platformTexture as GLTexture;
@@ -717,9 +621,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   flush(): void {
-    if (this._inRenderPass) {
-      this.endRenderPass();
-    }
     this._gl.flush();
   }
 
@@ -755,8 +656,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._lastViewport.set(null!, null!, null!, null!);
     this._lastScissor.set(null!, null!, null!, null!);
     this._lastClearColor.set(null!, null!, null!, null!);
-    this._lastClearDepth = 1;
-    this._lastClearStencil = 0;
     this._scissorEnable = false;
 
     this._initGLState(this._gl);
@@ -808,66 +707,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   /** @internal */
   _clearActiveRenderTargetState(): void {
     this._activeRenderTarget = null;
-    this._inRenderPass = false;
     this._activeTargetWidth = 0;
     this._activeTargetHeight = 0;
-    this._activePassX0 = 0;
-    this._activePassY0 = 0;
-    this._activePassX1 = 0;
-    this._activePassY1 = 0;
-    this._activeColorStoreAction = RenderPassStoreAction.Store;
-    this._activeDepthStoreAction = RenderPassStoreAction.Store;
-    this._activeStencilStoreAction = RenderPassStoreAction.Store;
-  }
-
-  /** @internal */
-  _clearFrameBufferAttachments(
-    renderTarget: RenderTarget | null,
-    clearColor: boolean,
-    clearDepth: boolean,
-    clearStencil: boolean,
-    colorValue?: Color | null,
-    depthValue: number = 1,
-    stencilValue: number = 0
-  ): void {
-    const gl = this._gl;
-    if (renderTarget) {
-      const glRT = renderTarget._platformRenderTarget as GLRenderTarget;
-      clearColor = clearColor && glRT._oriDrawBuffers.length > 0;
-      clearDepth = clearDepth && glRT._hasDepth;
-      clearStencil = clearStencil && glRT._hasStencil;
-    }
-
-    let clearMask = 0;
-    if (clearColor) {
-      clearMask |= gl.COLOR_BUFFER_BIT;
-      const r = colorValue ? colorValue.r : 0;
-      const g = colorValue ? colorValue.g : 0;
-      const b = colorValue ? colorValue.b : 0;
-      const a = colorValue ? colorValue.a : 0;
-      const lc = this._lastClearColor;
-      if (r !== lc.r || g !== lc.g || b !== lc.b || a !== lc.a) {
-        gl.clearColor(r, g, b, a);
-        lc.set(r, g, b, a);
-      }
-    }
-    if (clearDepth) {
-      clearMask |= gl.DEPTH_BUFFER_BIT;
-      if (depthValue !== this._lastClearDepth) {
-        gl.clearDepth(depthValue);
-        this._lastClearDepth = depthValue;
-      }
-    }
-    if (clearStencil) {
-      clearMask |= gl.STENCIL_BUFFER_BIT;
-      if (stencilValue !== this._lastClearStencil) {
-        gl.clearStencil(stencilValue);
-        this._lastClearStencil = stencilValue;
-      }
-    }
-    if (clearMask !== 0) {
-      gl.clear(clearMask);
-    }
+    this._activeIsFullViewport = false;
   }
 
   /** @internal */
@@ -894,7 +736,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       colorAttachments = this._fboColor0Attachment;
     }
 
-    invalidateColor = invalidateColor && colorAttachments.length > 0;
+    invalidateColor = invalidateColor && (!renderTarget || renderTarget.colorTextureCount > 0);
 
     if (invalidateColor) {
       if (!invalidateDepth) {

@@ -1,5 +1,6 @@
 import {
   IPlatformRenderTarget,
+  RenderBufferStoreAction,
   RenderTarget,
   Texture,
   TextureCube,
@@ -26,8 +27,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _gl: WebGL2RenderingContext;
   private _target: RenderTarget;
   private _frameBuffer: WebGLFramebuffer | null;
-  private _MSAAFrameBuffer: WebGLFramebuffer | null;
   private _depthRenderBuffer: WebGLRenderbuffer | null;
+  private _MSAAFrameBuffer: WebGLFramebuffer | null = null;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
   private _blitDrawBuffers: GLenum[] | null;
@@ -98,6 +99,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       this._MSAAFrameBuffer = this._gl.createFramebuffer();
       this._bindMSAAFBO();
     }
+    rhi._clearActiveRenderTargetState();
   }
 
   /**
@@ -162,85 +164,9 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
   /**
    * Resolve MSAA FBO to the color/depth textures while keeping MSAA samples and depth/stencil intact.
-   * @remarks
-   * Render passes with declared store actions use `_resolveRenderTarget` via `endRenderPass()`.
    */
   blitRenderTarget(): void {
-    this._resolveRenderTarget(
-      this._target.colorTextureCount > 0,
-      false,
-      !!this._target.depthTexture,
-      false,
-      false,
-      0,
-      0,
-      this._target.width,
-      this._target.height,
-      false
-    );
-  }
-
-  /** @internal */
-  _resolveRenderTarget(
-    resolveColor: boolean,
-    discardMSAAColor: boolean,
-    resolveDepth: boolean,
-    discardDepth: boolean,
-    discardStencil: boolean,
-    x0: number = 0,
-    y0: number = 0,
-    x1: number = this._target.width,
-    y1: number = this._target.height,
-    disableScissor: boolean = true
-  ): void {
-    if (!this._MSAAFrameBuffer) return;
-
-    const gl = this._gl;
-    const rhi = this._rhi;
-    const target = this._target;
-    const { colorTextureCount } = target;
-    resolveColor = resolveColor && colorTextureCount > 0;
-    resolveDepth = resolveDepth && !!target.depthTexture;
-
-    // Discard non-resolved MSAA attachments while _MSAAFrameBuffer is still the bound DRAW_FRAMEBUFFER
-    // so TBDR GPUs skip flushing them before DRAW_FRAMEBUFFER switches to the resolve target (matches Unity TextureReadbackGLES.cpp)
-    const preDiscardColor = discardMSAAColor && !resolveColor;
-    const preDiscardDepth = discardDepth && !resolveDepth;
-    if (preDiscardColor || preDiscardDepth || discardStencil) {
-      rhi._invalidateFrameBufferAttachments(gl.FRAMEBUFFER, target, preDiscardColor, preDiscardDepth, discardStencil);
-    }
-
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
-    if (disableScissor) {
-      rhi._disableScissorTest();
-    }
-
-    if (resolveColor) {
-      for (let textureIndex = 0; textureIndex < colorTextureCount; textureIndex++) {
-        const attachment = gl.COLOR_ATTACHMENT0 + textureIndex;
-        const mask = gl.COLOR_BUFFER_BIT | (resolveDepth && textureIndex === 0 ? gl.DEPTH_BUFFER_BIT : 0);
-
-        this._blitDrawBuffers![textureIndex] = attachment;
-
-        gl.readBuffer(attachment);
-        gl.drawBuffers(this._blitDrawBuffers!);
-        gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, mask, gl.NEAREST);
-
-        this._blitDrawBuffers![textureIndex] = gl.NONE;
-      }
-    } else if (resolveDepth) {
-      gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-    }
-
-    const postDiscardColor = discardMSAAColor && resolveColor;
-    const postDiscardDepth = discardDepth && resolveDepth;
-    if (postDiscardColor || postDiscardDepth) {
-      rhi._invalidateFrameBufferAttachments(gl.READ_FRAMEBUFFER, target, postDiscardColor, postDiscardDepth, false);
-    }
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    rhi._clearActiveRenderTargetState();
+    this._resolveRenderTarget(RenderBufferStoreAction.StoreAndResolve, RenderBufferStoreAction.StoreAndResolve, false);
   }
 
   /**
@@ -267,6 +193,67 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     this._MSAAFrameBuffer = null;
     this._MSAAColorRenderBuffers.length = 0;
     this._MSAADepthRenderBuffer = null;
+  }
+
+  /** @internal */
+  _resolveRenderTarget(
+    colorStoreAction: RenderBufferStoreAction,
+    depthStoreAction: RenderBufferStoreAction,
+    canDiscard: boolean
+  ): boolean {
+    if (!this._MSAAFrameBuffer) return false;
+
+    const { _gl: gl, _rhi: rhi, _target: target } = this;
+    const { colorTextureCount, width, height } = target;
+    const resolveColor =
+      colorTextureCount > 0 &&
+      (colorStoreAction === RenderBufferStoreAction.Resolve ||
+        colorStoreAction === RenderBufferStoreAction.StoreAndResolve);
+    const resolveDepth =
+      !!target.depthTexture &&
+      (depthStoreAction === RenderBufferStoreAction.Resolve ||
+        depthStoreAction === RenderBufferStoreAction.StoreAndResolve);
+    if (!resolveColor && !resolveDepth) return false;
+
+    // Discard unused MSAA attachments before switching the draw framebuffer
+    const preDiscardColor = canDiscard && colorStoreAction === RenderBufferStoreAction.Discard;
+    const preDiscardDepth = canDiscard && depthStoreAction === RenderBufferStoreAction.Discard;
+    if (preDiscardColor || preDiscardDepth) {
+      rhi._invalidateFrameBufferAttachments(gl.FRAMEBUFFER, target, preDiscardColor, preDiscardDepth, preDiscardDepth);
+    }
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
+    if (canDiscard) {
+      rhi._disableScissorTest();
+    }
+
+    if (resolveColor) {
+      for (let textureIndex = 0; textureIndex < colorTextureCount; textureIndex++) {
+        const attachment = gl.COLOR_ATTACHMENT0 + textureIndex;
+        const mask = gl.COLOR_BUFFER_BIT | (resolveDepth && textureIndex === 0 ? gl.DEPTH_BUFFER_BIT : 0);
+
+        this._blitDrawBuffers![textureIndex] = attachment;
+
+        gl.readBuffer(attachment);
+        gl.drawBuffers(this._blitDrawBuffers!);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, mask, gl.NEAREST);
+
+        this._blitDrawBuffers![textureIndex] = gl.NONE;
+      }
+    } else {
+      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    }
+
+    const postDiscardColor = canDiscard && resolveColor && colorStoreAction === RenderBufferStoreAction.Resolve;
+    const postDiscardDepth = canDiscard && resolveDepth && depthStoreAction === RenderBufferStoreAction.Resolve;
+    if (postDiscardColor || postDiscardDepth) {
+      rhi._invalidateFrameBufferAttachments(gl.READ_FRAMEBUFFER, target, postDiscardColor, postDiscardDepth, false);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    rhi._clearActiveRenderTargetState();
+    return true;
   }
 
   private _bindMainFBO(): void {

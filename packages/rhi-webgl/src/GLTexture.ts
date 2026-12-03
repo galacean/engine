@@ -597,6 +597,7 @@ export class GLTexture implements IPlatformTexture {
     gl.readPixels(x, y, width, height, readFormat, readType ?? dataType!, out);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this._rhi._clearActiveRenderTargetState();
   }
 
   protected _getReadFormat(): GLenum {

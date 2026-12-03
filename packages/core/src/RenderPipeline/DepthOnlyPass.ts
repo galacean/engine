@@ -1,6 +1,6 @@
 import { Camera } from "../Camera";
 import { PipelinePass } from "../RenderPipeline/PipelinePass";
-import { RenderPassLoadAction, RenderPassStoreAction } from "../renderingHardwareInterface";
+import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import { RenderTarget } from "../texture/RenderTarget";
 import { CullingResults } from "./CullingResults";
@@ -36,16 +36,13 @@ export class DepthOnlyPass extends PipelinePass {
 
     this.renderTarget = renderTarget;
 
-    const passDescriptor = this._passDescriptor.reset(renderTarget, PipelineUtils.defaultViewport);
-    passDescriptor.depthLoadAction = RenderPassLoadAction.Clear;
-    passDescriptor.depthStoreAction = RenderPassStoreAction.Store;
-    context.beginRenderPass(passDescriptor);
+    const rhi = engine._hardwareRenderer;
+    context.setRenderTarget(renderTarget, PipelineUtils.defaultViewport, 0);
+    rhi.clearRenderTarget(engine, CameraClearFlags.Depth, null);
 
     engine._renderCount++;
     cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
     cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
-
-    context.endRenderPass();
 
     camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget.depthTexture);
   }
