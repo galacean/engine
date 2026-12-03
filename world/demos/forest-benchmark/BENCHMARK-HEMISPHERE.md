@@ -59,11 +59,13 @@ Billboard runs first and pays shared capture-shader compilation. Initialization 
 
 ## Reproduce
 
+These measurements use the original RGBA16F octahedral surface data and uncompressed RGBA8 albedo. The preview now defaults to RGBA8 surface data and KTX2/UASTC albedo; select **Original** or pass `captureTextures=reference` to reproduce this report. The compressed formats have not been rerun through the timed orbit benchmark. See [the format comparison](../tree-billboard/TEXTURE-FORMATS.md).
+
 Build and serve both demos as in [README.md](README.md), then run:
 
 ```sh
 node world/demos/forest-benchmark/run.mjs \
-  'http://127.0.0.1:5297/world/demos/forest-benchmark/index.html?octahedralGrid=7' \
+  'http://127.0.0.1:5297/world/demos/forest-benchmark/index.html?octahedralGrid=7&captureTextures=reference' \
   half-grid-forest.json --seed 1729
 ```
 

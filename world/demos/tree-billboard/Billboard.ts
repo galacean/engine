@@ -23,22 +23,25 @@ import {
   setTreeCaptureUsage
 } from "./TreeCapture";
 import { mipmappedTextureBytes } from "./TextureMemory";
+import { captureColorBytes, captureColorInfo, captureColorPixels, compressCaptureColor } from "./CaptureCompression";
 import program from "./Billboard.glsl?raw";
 
 const columns = BILLBOARD_ATLAS_AXIS,
   rows = BILLBOARD_ATLAS_AXIS;
 
-export function billboardTextureMemory(tile: number) {
+export function billboardTextureMemory(tile: number, color?: Texture2D) {
   const width = tile * columns,
     height = tile * rows;
-  const colorBytes = mipmappedTextureBytes(width, height, 4);
-  const normalDataBytes = colorBytes;
+  const colorBytes = captureColorBytes(width, height, color);
+  const normalDataBytes = mipmappedTextureBytes(width, height, 4);
+  const compression = captureColorInfo(color);
   const leafBytes = mipmappedTextureBytes(width, height, 1);
   return {
     tile,
     width,
     height,
-    colorFormat: "RGBA8",
+    colorFormat: compression ? `KTX2/UASTC → ${compression.gpuFormat}` : "RGBA8",
+    compression,
     normalDataFormat: "RGBA8",
     normalDataChannels: "RG normal; B canopy visibility; A capture depth",
     leafFormat: "R8",
@@ -79,6 +82,14 @@ export function createBillboardMaterial(engine: Engine, centerY: number, towardS
 }
 
 export type BillboardAtlas = ReturnType<typeof bakeTreeAtlas>;
+export async function compressBillboardAtlas(atlas: BillboardAtlas) {
+  const source = atlas.color;
+  atlas.color = await compressCaptureColor(source);
+  if (source !== atlas.color) source.destroy();
+  Object.assign(atlas, billboardTextureMemory(atlas.tile, atlas.color));
+  return captureColorInfo(atlas.color);
+}
+
 export function bindBillboardAtlas(material: Material, atlas: BillboardAtlas, side: number) {
   material.shaderData.setTexture("material_ColorAtlas", atlas.color);
   material.shaderData.setTexture("material_NormalDataAtlas", atlas.normalData);
@@ -185,10 +196,18 @@ export function createBillboard(
   entity.isActive = false;
   let atlas: BillboardAtlas | undefined;
   return {
+    textureMemory(tile = atlas?.tile ?? 128) {
+      return billboardTextureMemory(tile, atlas?.color);
+    },
+    async compressColor() {
+      if (!atlas) return;
+      const result = await compressBillboardAtlas(atlas);
+      bindBillboardAtlas(material, atlas, side);
+      return result;
+    },
     previewAtlas(canvas: HTMLCanvasElement) {
       if (!atlas) return;
-      const pixels = new Uint8Array(atlas.color.width * atlas.color.height * 4);
-      atlas.color.getPixelBuffer(pixels);
+      const pixels = captureColorPixels(atlas.color);
       canvas.width = atlas.color.width;
       canvas.height = atlas.color.height;
       canvas

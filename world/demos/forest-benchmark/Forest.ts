@@ -41,7 +41,12 @@ import {
   SEED_WORLD_TREE_SOURCE_LOD_INDICES
 } from "@galacean/engine-world-planning/world/SeedWorldRuntimeLodProfile";
 
-import { bakeTreeAtlas, bindBillboardAtlas, billboardTextureMemory } from "../tree-billboard/Billboard";
+import {
+  bakeTreeAtlas,
+  bindBillboardAtlas,
+  billboardTextureMemory,
+  compressBillboardAtlas
+} from "../tree-billboard/Billboard";
 import { createOctahedral } from "../tree-billboard/Octahedral";
 import { BILLBOARD_VIEWS } from "../tree-billboard/BillboardViews";
 import { OCTAHEDRAL_AXIS, octahedralGridSize } from "../tree-billboard/OctahedralViews";
@@ -247,7 +252,8 @@ export async function createForest(
   seed: number,
   floatCapture: boolean,
   gl: WebGL2RenderingContext,
-  gridSize = OCTAHEDRAL_AXIS
+  gridSize = OCTAHEDRAL_AXIS,
+  compressedAlbedo = false
 ) {
   gridSize = octahedralGridSize(gridSize);
   const scene = owner.scene!;
@@ -300,6 +306,7 @@ export async function createForest(
         camera.render();
       });
     });
+    if (compressedAlbedo) await compressBillboardAtlas(atlas);
     atlas.color.name = `Forest billboard colour · ${speciesGroup}`;
     atlas.normalData.name = `Forest billboard normals and shading · ${speciesGroup}`;
     atlas.leaf.name = `Forest billboard leaf weight · ${speciesGroup}`;
@@ -335,6 +342,7 @@ export async function createForest(
         gridSize
       )
     );
+    if (compressedAlbedo) await impostor.compressColor();
     return {
       tree,
       atlas,
@@ -388,7 +396,7 @@ export async function createForest(
           bake: billboardBake,
           views: BILLBOARD_VIEWS,
           cards: 1,
-          ...billboardTextureMemory(ATLAS_TILE),
+          ...billboardTextureMemory(ATLAS_TILE, atlas.color),
           textures: [atlas.color, atlas.normalData, atlas.leaf].map((texture) => ({
             id: texture.instanceId,
             bytes: texture._memorySize
@@ -420,7 +428,7 @@ export async function createForest(
           })
         ]);
         pool.update(Infinity);
-        return time(() =>
+        const timing = await time(() =>
           card.impostor.bake(
             OCTAHEDRAL_TILE,
             () => {
@@ -430,6 +438,8 @@ export async function createForest(
             axis
           )
         );
+        if (compressedAlbedo) await card.impostor.compressColor();
+        return timing;
       }
       try {
         for (const card of speciesCards.values()) {

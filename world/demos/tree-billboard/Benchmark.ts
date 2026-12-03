@@ -10,6 +10,7 @@ type Lab = {
   pose(pose: Pose): void;
   draw(): void;
   bake(tile: number): void;
+  finishBake(): Promise<unknown>;
   level(): number | null;
   target(target: Target): void;
 };
@@ -77,10 +78,13 @@ export async function benchmark(lab: Lab, progress: (value: string) => void, dis
     for (let i = 0; i < tiles.length; i++) {
       const tile = tiles[(round + i) % tiles.length];
       progress(`Baking both atlases at ${tile} px per view · trial ${round + 1}/9`);
-      captures.push({ round, tile, ...(await time(() => lab.bake(tile))) });
+      const capture = await time(() => lab.bake(tile));
+      const compression = await lab.finishBake();
+      captures.push({ round, tile, ...capture, compression });
     }
   }
   await time(() => lab.bake(displayTile));
+  await lab.finishBake();
   const modes: Mode[] = ["empty", "auto", "detail", "low", "billboard", "octahedral"];
   const distances = [35, 60, 120, 350];
   const batches = [];

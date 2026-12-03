@@ -80,6 +80,17 @@
             </select></label
           >
           <p id="octahedral-info" class="description"></p>
+          <label
+            >Capture textures
+            <select id="capture-format">
+              <option value="reference">Original: RGBA16F + RGBA8 albedo</option>
+              <option value="rgba8">RGBA8 + RGBA8 albedo</option>
+              <option value="ktx2" selected>RGBA8 + KTX2/UASTC albedo</option>
+            </select>
+          </label>
+          <p id="capture-format-info" class="description">
+            Changing texture formats rebuilds the preview and keeps this view.
+          </p>
           <p id="representation-note" class="description"></p>
           <label>Preview wind <input id="wind" type="checkbox" /></label>
           <label for="distance">Orbit radius <output id="metres">60 m</output></label>

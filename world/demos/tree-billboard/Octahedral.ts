@@ -25,6 +25,7 @@ import {
   type ViewWeight
 } from "./OctahedralViews";
 import { mipmappedTextureBytes } from "./TextureMemory";
+import { captureColorBytes, captureColorInfo, captureColorPixels, compressCaptureColor } from "./CaptureCompression";
 import program from "./Octahedral.glsl?raw";
 import {
   createTreeCapture,
@@ -134,7 +135,8 @@ export function createOctahedral(
     const { columns, rows, views } = octahedralLayout(gridSize);
     const width = tile * columns;
     const height = tile * rows;
-    const colorBytes = mipmappedTextureBytes(width, height, 4);
+    const colorBytes = captureColorBytes(width, height, color);
+    const compression = captureColorInfo(color);
     const normalDepthBytes = mipmappedTextureBytes(width, height, floatCapture ? 8 : 4);
     const leafBytes = mipmappedTextureBytes(width, height, 1);
     return {
@@ -145,7 +147,8 @@ export function createOctahedral(
       rows,
       width,
       height,
-      colorFormat: "RGBA8",
+      colorFormat: compression ? `KTX2/UASTC → ${compression.gpuFormat}` : "RGBA8",
+      compression,
       normalDepthFormat: floatCapture ? "RGBA16F" : "RGBA8",
       normalDepthChannels: "RG octahedral normal; B canopy visibility; A depth",
       leafFormat: "R8",
@@ -168,6 +171,14 @@ export function createOctahedral(
       return textureMemory(tile).totalBytes;
     },
     textureMemory,
+    async compressColor() {
+      if (!color) return;
+      const source = color;
+      color = await compressCaptureColor(source);
+      data.setTexture("material_ColorAtlas", color);
+      if (source !== color) source.destroy();
+      return captureColorInfo(color);
+    },
     setSunDirection(direction: Vector3) {
       data.setVector3("material_Sun", direction);
     },
@@ -287,8 +298,7 @@ export function createOctahedral(
     },
     previewAtlas(canvas: HTMLCanvasElement, mode: CaptureDisplay) {
       if (!color || !normalDepth) return;
-      const pixels = new Uint8Array(color.width * color.height * 4);
-      color.getPixelBuffer(pixels);
+      const pixels = captureColorPixels(color);
       if (mode !== "appearance") {
         const values = floatCapture ? new Float32Array(pixels.length) : new Uint8Array(pixels.length);
         normalDepth.getPixelBuffer(values);

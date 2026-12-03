@@ -85,6 +85,15 @@
             </select></label
           >
           <label
+            >Capture textures
+            <select id="capture-format">
+              <option value="reference">Original: RGBA16F + RGBA8 albedo</option>
+              <option value="rgba8">RGBA8 + RGBA8 albedo</option>
+              <option value="ktx2" selected>RGBA8 + KTX2/UASTC albedo</option>
+            </select>
+          </label>
+          <p class="description">Changing texture formats rebuilds the preview and keeps this view.</p>
+          <label
             >Display
             <select id="display">
               <option value="appearance">Lit appearance</option>

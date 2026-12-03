@@ -20,6 +20,7 @@ import "@galacean/engine-world-planning/runtime/script-registry";
 import { ATLAS_TILE, OCTAHEDRAL_TILE, createForest, modeLabels, type ForestMode } from "./Forest";
 import { BILLBOARD_VIEWS } from "../tree-billboard/BillboardViews";
 import { OCTAHEDRAL_AXIS, octahedralGridSize, octahedralLayout } from "../tree-billboard/OctahedralViews";
+import { captureFormatControl } from "../tree-billboard/CaptureFormats";
 import { parseForestSeed, FOREST_SIZE } from "./ForestLayout";
 import { benchmarkRoute, measureForestOrbits } from "./OrbitBenchmark";
 
@@ -85,6 +86,7 @@ async function start() {
   } else if (initialMode && Array.from(mode.options).some((option) => option.value === initialMode)) {
     mode.value = initialMode;
   }
+  const captureFormat = captureFormatControl();
   const engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
   engine.canvas.setAutoResolution(1 / window.devicePixelRatio);
   const gl = canvas.getContext("webgl2");
@@ -135,9 +137,10 @@ async function start() {
     root,
     camera,
     seed,
-    !!gl.getExtension("EXT_color_buffer_float"),
+    captureFormat === "reference" && !!gl.getExtension("EXT_color_buffer_float"),
     gl,
-    Number(grid.value)
+    Number(grid.value),
+    captureFormat === "ktx2"
   );
   ground.enabled = true;
   root.addComponent(ForestUpdate).updateForest = () => forest.update();
@@ -172,6 +175,11 @@ async function start() {
     document.querySelector("#octahedral-info")!.textContent =
       `${forest.gridSize} × ${forest.gridSize} / half · upper hemisphere · ${octahedralLayout(forest.gridSize).views} views per species · ` +
       `${OCTAHEDRAL_TILE} px per view · ${(octahedralBytes / 1048576).toFixed(2)} MiB across ${forest.atlasSources.length} species.`;
+    const source = forest.atlasSources[0];
+    const textureInfo = current === "billboard" ? source.billboard : source.octahedral;
+    document.querySelector("#capture-format-info")!.textContent =
+      `Albedo: ${textureInfo.colorFormat}. Normals/depth: ${current === "billboard" ? source.billboard.normalDataFormat : source.octahedral.normalDepthFormat}. ` +
+      "Changing formats rebuilds captures and keeps this view. Original octahedral data uses RGBA16F where supported.";
     const bytes = forest.textures(current).reduce((sum, texture) => sum + texture.bytes, 0);
     document.querySelector("#representation-note")!.textContent =
       descriptions[mode.value as keyof typeof descriptions] + ` ${(bytes / 1048576).toFixed(2)} MiB tree textures.`;
@@ -233,6 +241,7 @@ async function start() {
       shadowCasters:
         "Lowest source mesh for all mesh LOD modes; camera-facing billboard or depth-corrected three-view octahedral impostor for captured modes.",
       captures: {
+        format: captureFormat,
         billboard: {
           tilePx: ATLAS_TILE,
           viewsPerSpecies: BILLBOARD_VIEWS,

@@ -17,7 +17,8 @@ import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { initializeAssetAssemblySurfaceMaterialState } from "@galacean/engine-world-planning/integrations/vegetation/TreeAssemblyGrasslandsLighting";
 import "@galacean/engine-world-planning/runtime/script-registry";
 import { benchmark, makeTimer, percentile, type Mode, type Pose } from "./Benchmark";
-import { billboardTextureMemory, createBillboard } from "./Billboard";
+import { createBillboard } from "./Billboard";
+import { captureFormatControl } from "./CaptureFormats";
 import { createOctahedral, type CaptureDisplay } from "./Octahedral";
 import { BILLBOARD_VIEWS } from "./BillboardViews";
 import { OCTAHEDRAL_AXIS, octahedralGridSize, octahedralLayout } from "./OctahedralViews";
@@ -37,6 +38,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   gridInput.value = String(octahedralGridSize(Number(params.get("octahedralGrid") ?? OCTAHEDRAL_AXIS)));
   if (["128", "256", "512"].includes(params.get("tile") ?? "")) tileInput.value = params.get("tile")!;
+  const captureFormat = captureFormatControl();
   const engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
   engine.canvas.setAutoResolution(1 / devicePixelRatio);
   const gl = canvas.getContext("webgl2");
@@ -78,7 +80,7 @@ async function start() {
   const sourceLoadMs = performance.now() - startLoad;
   const target = new Vector3(0, tree.height / 2, 0);
   const cards = createBillboard(engine, owner, camera, tree.size, target.y, light.reverseDirection);
-  const floatCapture = !!gl.getExtension("EXT_color_buffer_float");
+  const floatCapture = captureFormat === "reference" && !!gl.getExtension("EXT_color_buffer_float");
   const octahedral = createOctahedral(engine, owner, camera, tree.size, target.y, light.reverseDirection, floatCapture);
   const displayInput = $<HTMLSelectElement>("display");
   const blending = $<HTMLInputElement>("blending");
@@ -151,6 +153,13 @@ async function start() {
     draw();
     return tree.level();
   }
+  async function finishBake(octahedralOnly = false) {
+    if (captureFormat !== "ktx2") return;
+    status.textContent = "Encoding albedo as KTX2/UASTC…";
+    const octahedralCompression = await octahedral.compressColor();
+    const billboardCompression = octahedralOnly ? cards.textureMemory().compression : await cards.compressColor();
+    return { octahedral: octahedralCompression, billboard: billboardCompression };
+  }
   function refresh() {
     const mode = modeInput.value as Mode;
     blending.disabled = mode !== "octahedral";
@@ -203,6 +212,7 @@ async function start() {
     gridSize: Number(gridInput.value),
     tile: initialTile,
     ...(await time(() => bake(initialTile, viewCpuMs))),
+    compression: await finishBake(),
     viewCpuMs
   };
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
@@ -221,6 +231,7 @@ async function start() {
       return octahedral.textureMemory().views;
     },
     projection: "hemioctahedral",
+    captureFormat,
     normalDepthFormat: floatCapture ? "RGBA16F" : "RGBA8",
     get atlasMemory() {
       return atlasMemory();
@@ -273,6 +284,7 @@ async function start() {
           select,
           pose,
           bake,
+          finishBake,
           level: tree.level,
           target(target) {
             camera.renderTarget = target === "treePass" ? direct : null;
@@ -331,19 +343,29 @@ async function start() {
       `Impostor textures: ${mib(memory.totalBytes)} MiB including mipmaps ` +
       `(${mib(memory.colorBytes)} color + ${mib(memory.normalDepthBytes)} normals/depth + ${mib(memory.leafBytes)} leaf weight). ` +
       `${memory.width} × ${memory.height} per atlas · ${memory.colorFormat} + ${memory.normalDepthFormat} + ${memory.leafFormat}. ` +
-      `Lit camera-facing billboard adds ${mib(memory.comparisonBytes)} MiB (colour + normals/shading + leaf weight). ` +
+      `Billboard adds ${mib(memory.comparisonBytes)} MiB (${memory.comparisonColorFormat} + RGBA8 normals/depth + R8 leaf weight). ` +
       `Atlas total in this preview: ${mib(memory.previewTotalBytes)} MiB.`;
+    if (memory.compression)
+      status.textContent += ` · KTX2 encode ${memory.compression.encodeMs.toFixed(1)} ms + transcode ${memory.compression.transcodeMs.toFixed(1)} ms (worker, separate from capture)`;
   }
   function atlasMemory() {
     const memory = octahedral.textureMemory();
-    const { tile } = memory;
-    const comparisonBytes = billboardTextureMemory(tile).totalBytes;
-    return { ...memory, comparisonBytes, previewTotalBytes: memory.totalBytes + comparisonBytes };
+    const comparison = cards.textureMemory();
+    const comparisonBytes = comparison.totalBytes;
+    return {
+      ...memory,
+      comparisonBytes,
+      comparisonColorFormat: comparison.colorFormat,
+      comparisonCompression: comparison.compression,
+      previewTotalBytes: memory.totalBytes + comparisonBytes
+    };
   }
   const rebake = () =>
     lock(async () => {
       const tile = Number(tileInput.value);
-      displayBake(tile, await time(() => bake(tile)));
+      const timing = await time(() => bake(tile));
+      await finishBake();
+      displayBake(tile, timing);
     });
   $("rebake").onclick = rebake;
   tileInput.onchange = rebake;
@@ -352,7 +374,9 @@ async function start() {
       status.textContent = `Rebaking ${octahedralLayout(Number(gridInput.value)).views} hemisphere views…`;
       await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
       const tile = Number(tileInput.value);
-      displayBake(tile, await time(() => bake(tile, undefined, true)), true);
+      const timing = await time(() => bake(tile, undefined, true));
+      await finishBake(true);
+      displayBake(tile, timing, true);
       previousResult = undefined;
       $("results").hidden = true;
       const url = new URL(location.href);
@@ -402,7 +426,7 @@ async function start() {
         row.insertCell().textContent =
           percentile(samples.flatMap((c) => (c.gpuMs === null ? [] : [c.gpuMs])))?.toFixed(2) ?? "—";
         row.insertCell().textContent = (
-          (octahedral.memoryBytes(tile) + billboardTextureMemory(tile).totalBytes) /
+          (octahedral.memoryBytes(tile) + cards.textureMemory(tile).totalBytes) /
           (1024 * 1024)
         ).toFixed(2);
       }
