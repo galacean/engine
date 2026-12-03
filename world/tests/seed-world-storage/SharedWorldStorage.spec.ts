@@ -1308,11 +1308,22 @@ describe("Lingguang shared world checkpoints", () => {
     expect((await (await open()).load())?.contents["tile.bin"]).toEqual(new Uint8Array([44]));
   });
 
-  it("uses the database role reply instead of the SDK's normalized role", async () => {
+  it("waits for the SDK's role prefetch without calling the database again", async () => {
     const { db } = instance();
-    const scope = { lingguang: { db }, currentRoleReady: Promise.resolve("USER"), currentRole: "USER" };
+    vi.mocked(db.role).mockResolvedValue({ success: false, message: "transient RPC failure" });
+    const scope = {
+      lingguang: { db },
+      currentRole: "USER",
+      currentRoleReady: Promise.resolve().then(() => {
+        scope.currentRole = "MANAGER";
+      })
+    };
     expect((await resolveStorageHost(scope)).readOnly).toBe(false);
-    expect(db.role).toHaveBeenCalledOnce();
+    expect(db.role).not.toHaveBeenCalled();
+  });
+
+  it("calls role directly for local and older SDK bindings without a prefetch", async () => {
+    const { db } = instance();
     for (const [response, readOnly] of [
       [{ data: { role: "MANAGER" } }, false],
       [{ role: "USER" }, true],
@@ -1320,35 +1331,62 @@ describe("Lingguang shared world checkpoints", () => {
       [{}, true]
     ] as const) {
       db.role = async () => response;
-      expect((await resolveStorageHost(scope)).readOnly).toBe(readOnly);
+      expect((await resolveStorageHost({ lingguang: { db } })).readOnly).toBe(readOnly);
     }
     db.role = async () => ({ role: "MANAGER" });
-    expect((await resolveStorageHost(scope, { source: "local", legacyLocalDbName: null })).readOnly).toBe(false);
+    const sdkScope = { lingguang: { db }, currentRoleReady: Promise.resolve("USER"), currentRole: "USER" };
+    expect((await resolveStorageHost(sdkScope, { source: "local", legacyLocalDbName: null })).readOnly).toBe(false);
   });
 
-  it("reports a role failure once and preserves read-only access when the SDK falls back to USER", async () => {
+  it("keeps SDK users read-only and reports only observable role failures", async () => {
     const { db } = instance();
     const reportStorageEvent = vi.fn();
     vi.stubGlobal("window", { __seedWorldMonitor: { reportStorageEvent } });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const scope = { lingguang: { db }, currentRoleReady: Promise.resolve("USER"), currentRole: "USER" };
 
-    db.role = async () => ({ role: "USER" });
     expect((await resolveStorageHost(scope)).readOnly).toBe(true);
+    expect(db.role).not.toHaveBeenCalled();
     expect(reportStorageEvent).not.toHaveBeenCalled();
 
     const failure = new Error("Role request rejected");
-    db.role = async () => { throw failure; };
-    expect((await resolveStorageHost(scope)).readOnly).toBe(true);
+    expect((await resolveStorageHost({ ...scope, currentRoleReady: Promise.reject(failure) })).readOnly).toBe(true);
+    expect(db.role).not.toHaveBeenCalled();
     expect(reportStorageEvent).toHaveBeenCalledExactlyOnceWith({
       action: "role_read_failed", readOnly: true, error: failure
     });
 
     reportStorageEvent.mockClear();
     db.role = async () => ({ success: false, role: "MANAGER", message: "Role request failed" });
-    expect((await resolveStorageHost(scope)).readOnly).toBe(true);
+    expect((await resolveStorageHost({ lingguang: { db } })).readOnly).toBe(true);
     expect(reportStorageEvent).toHaveBeenCalledExactlyOnceWith({
       action: "role_read_failed", readOnly: true, error: new Error("Role request failed")
     });
+  });
+
+  it("distinguishes SDK prefetch failures from successful USER results without another query", async () => {
+    const { db } = instance();
+    const reportStorageEvent = vi.fn();
+    vi.stubGlobal("window", { __seedWorldMonitor: { reportStorageEvent } });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const scope = { lingguang: { db }, currentRoleReady: Promise.resolve("USER"), currentRole: "USER" };
+    const error = Object.assign(new Error("Gateway connection reset"), { code: "-1001" });
+
+    for (const role of ["USER", "MANAGER"] as const) {
+      expect((await resolveStorageHost({
+        ...scope,
+        currentRoleResult: Promise.resolve({ success: true, role })
+      })).readOnly).toBe(role === "USER");
+    }
+    expect(reportStorageEvent).not.toHaveBeenCalled();
+
+    expect((await resolveStorageHost({
+      ...scope,
+      currentRoleResult: Promise.resolve({ success: false, error })
+    })).readOnly).toBe(true);
+    expect(reportStorageEvent).toHaveBeenCalledExactlyOnceWith({
+      action: "role_read_failed", readOnly: true, error
+    });
+    expect(db.role).not.toHaveBeenCalled();
   });
 });

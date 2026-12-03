@@ -246,32 +246,46 @@ it("starts abort cleanup timeout only when native abort is actually invoked, not
   }
 });
 
-it("invokes native abort only once and preserves aborted outcome when stop() is followed by abort() during permission wait", async () => {
+it("lets a later abort replace the stop deadline and cleans up a late native start once", async () => {
   vi.useFakeTimers();
   try {
     const { host, start, abort } = createHost();
     const pendingStart = createDeferred<void>();
     start.mockImplementationOnce(() => pendingStart.promise);
-    abort.mockResolvedValueOnce(undefined);
+    const pendingAbort = createDeferred<void>();
+    abort.mockImplementationOnce(() => pendingAbort.promise);
 
     const client = createAsrClient(host);
     const session = client.start({ onText: vi.fn() });
     await Promise.resolve();
 
     const stopPromise = session.stop();
+    await vi.advanceTimersByTimeAsync(6_000);
     const abortPromise = session.abort();
-
-    // Advance beyond 20s finalization timeout: stop timer must have been cancelled by explicit abort()
-    await vi.advanceTimersByTimeAsync(25_000);
+    let settled = false;
+    void abortPromise.then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(settled).toBe(false);
     expect(abort).toHaveBeenCalledTimes(0);
 
-    // Permission granted -> exactly ONE native abort, settled as aborted (not ASR_FINALIZATION_TIMEOUT)
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(abortPromise).resolves.toMatchObject({
+      status: "failed",
+      error: { code: "ASR_ABORT_TIMEOUT" }
+    });
+    expect(await stopPromise).toEqual(await abortPromise);
+    expect(() => client.start({ onText: vi.fn() })).toThrow(/仍在清理/);
+
     pendingStart.resolve();
-    const outcome = await abortPromise;
-    expect(outcome).toMatchObject({ status: "aborted", text: "" });
-    await expect(stopPromise).resolves.toMatchObject({ status: "aborted", text: "" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(() => client.start({ onText: vi.fn() })).toThrow(/仍在清理/);
+    pendingAbort.resolve();
     await session.released;
     expect(abort).toHaveBeenCalledTimes(1);
+    const next = client.start({ onText: vi.fn() });
+    await next.ready;
+    await next.abort();
   } finally {
     vi.useRealTimers();
   }
