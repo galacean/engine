@@ -12,10 +12,7 @@ import Common_Transform from "./Common/Transform.glsl";
 import Lighting_AmbientOcclusion_BilateralBlur from "./Lighting/AmbientOcclusion/BilateralBlur.glsl";
 import Lighting_AmbientOcclusion_ScalableAmbientOcclusion from "./Lighting/AmbientOcclusion/ScalableAmbientOcclusion.glsl";
 import Lighting_Light from "./Lighting/Light.glsl";
-import Lighting_ScreenSpaceReflection_SSRColorPyramid from "./Lighting/ScreenSpaceReflection/SSRColorPyramid.glsl";
-import Lighting_ScreenSpaceReflection_SSRLinearDepth from "./Lighting/ScreenSpaceReflection/SSRLinearDepth.glsl";
 import Lighting_ScreenSpaceReflection_SSRTrace from "./Lighting/ScreenSpaceReflection/SSRTrace.glsl";
-import Lighting_ScreenSpaceReflection_ScreenSpaceReflectionCommon from "./Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl";
 import Noise_NoiseCommon from "./Noise/NoiseCommon.glsl";
 import Noise_NoiseSimplexGrad from "./Noise/NoiseSimplexGrad.glsl";
 import PBR_BSDF from "./PBR/BSDF.glsl";
@@ -80,10 +77,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: Lighting_AmbientOcclusion_BilateralBlur, path: "ShaderLibrary/Lighting/AmbientOcclusion/BilateralBlur.glsl" },
   { source: Lighting_AmbientOcclusion_ScalableAmbientOcclusion, path: "ShaderLibrary/Lighting/AmbientOcclusion/ScalableAmbientOcclusion.glsl" },
   { source: Lighting_Light, path: "ShaderLibrary/Lighting/Light.glsl" },
-  { source: Lighting_ScreenSpaceReflection_SSRColorPyramid, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRColorPyramid.glsl" },
-  { source: Lighting_ScreenSpaceReflection_SSRLinearDepth, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRLinearDepth.glsl" },
   { source: Lighting_ScreenSpaceReflection_SSRTrace, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/SSRTrace.glsl" },
-  { source: Lighting_ScreenSpaceReflection_ScreenSpaceReflectionCommon, path: "ShaderLibrary/Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl" },
   { source: Noise_NoiseCommon, path: "ShaderLibrary/Noise/NoiseCommon.glsl" },
   { source: Noise_NoiseSimplexGrad, path: "ShaderLibrary/Noise/NoiseSimplexGrad.glsl" },
   { source: PBR_BSDF, path: "ShaderLibrary/PBR/BSDF.glsl" },

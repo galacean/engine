@@ -1,9 +1,9 @@
 #ifndef SSR_TRACE_INCLUDED
 #define SSR_TRACE_INCLUDED
 
+#include "ShaderLibrary/Common/Common.glsl"
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
-#include "ShaderLibrary/Lighting/ScreenSpaceReflection/ScreenSpaceReflectionCommon.glsl"
 
 highp sampler2D renderer_BlitTexture;
 highp sampler2D camera_DepthTexture;
@@ -20,43 +20,20 @@ vec4 renderer_texelSize;             // 1/w, 1/h, w, h
 vec4 material_SSRTraceSettings;      // x: maxDistance, y: thickness, z: maxRoughness, w: edgeFade
 vec3 material_SSRTraceParams;        // x: intensity, y: maxSteps, z: maxColorMip
 
-struct SSRRay {
-  vec2 startUV;
-  vec2 dirUV;
-  float q0;
-  float qDelta;
-  float invW0;
-  float invWDelta;
-  float farClip;
-  float farSentinel;
-  float thicknessFloor;
-};
-
-struct SSRHit {
-  bool valid;
-  float f;
-  float sceneDepth;
-  float effThickness;
-};
-
-vec3 reconstructSSRViewPosition(vec2 uv, float eyeDepth, mat4 invProjMat) {
+vec3 reconstructSSRViewPosition(vec2 uv, float eyeDepth) {
   vec2 ndc = uv * 2.0 - 1.0;
   #ifdef CAMERA_ORTHOGRAPHIC
-    vec4 viewPoint = invProjMat * vec4(ndc, -1.0, 1.0);
+    vec4 viewPoint = material_SSRInvProjMat * vec4(ndc, -1.0, 1.0);
     return vec3(viewPoint.xy / max(viewPoint.w, EPSILON), -eyeDepth);
   #else
-    vec4 rayPoint = invProjMat * vec4(ndc, 0.0, 1.0);
+    vec4 rayPoint = material_SSRInvProjMat * vec4(ndc, 0.0, 1.0);
     return rayPoint.xyz * (eyeDepth / max(-rayPoint.z, EPSILON));
   #endif
 }
 
-float evalSSRRayZ(SSRRay ray, float f) {
-  return (ray.q0 + ray.qDelta * f) / max(ray.invW0 + ray.invWDelta * f, EPSILON);
-}
-
-float intersectSSRRayDepth(SSRRay ray, float depth, float lo, float hi) {
-  float denom = ray.qDelta - depth * ray.invWDelta;
-  return abs(denom) > 1e-7 ? clamp((depth * ray.invW0 - ray.q0) / denom, lo, hi) : 0.5 * (lo + hi);
+// rayQ: (q0, qDelta, invW0, invWDelta) for perspective-correct eye depth along f in [0, 1].
+float evalSSRRayZ(vec4 rayQ, float f) {
+  return (rayQ.x + rayQ.y * f) / max(rayQ.z + rayQ.w * f, EPSILON);
 }
 
 float computeBorderFade(vec2 uv, float edgeFade) {
@@ -67,48 +44,11 @@ float computeBorderFade(vec2 uv, float edgeFade) {
   return saturate(min(edge.x, edge.y) / edgeFade);
 }
 
-bool refineSSRBinaryHit(SSRRay ray, float lo, float hi, float hiSceneZ, inout SSRHit hit) {
-  for (int b = 0; b < 4; ++b) {
-    float mid = 0.5 * (lo + hi);
-    float mZ = evalSSRRayZ(ray, mid);
-    float mS = decodeSSRDepth(textureLod(renderer_BlitTexture, ray.startUV + ray.dirUV * mid, 0.0), ray.farClip);
-    if (mZ - mS >= 0.0) {
-      hi = mid;
-      hiSceneZ = mS;
-    } else {
-      lo = mid;
-    }
-  }
-  float zLo = evalSSRRayZ(ray, lo);
-  float zHi = evalSSRRayZ(ray, hi);
-  float effT = max(ray.thicknessFloor, hiSceneZ * 0.015 + abs(zHi - zLo) * 1.5);
-  if (hiSceneZ < ray.farSentinel && zHi <= hiSceneZ + effT) {
-    hit.valid = true;
-    hit.f = intersectSSRRayDepth(ray, hiSceneZ, lo, hi);
-    hit.sceneDepth = hiSceneZ;
-    hit.effThickness = effT;
-    return true;
-  }
-  return false;
-}
-
-bool trySSRDirectHit(float f, float rayZ, float prevRayZ, float sceneZ, float diff, float thicknessFloor, inout SSRHit hit) {
-  float directTol = max(thicknessFloor, sceneZ * 0.015 + abs(rayZ - prevRayZ) * 0.5);
-  if (diff <= directTol) {
-    hit.valid = true;
-    hit.f = f;
-    hit.sceneDepth = sceneZ;
-    hit.effThickness = directTol;
-    return true;
-  }
-  return false;
-}
-
 void traceFragment(Varyings v) {
   gl_FragColor = vec4(0.0);
 
   float farClip = camera_ProjectionParams.z;
-  float farSentinel = getSSRFarSentinel(farClip);
+  float farSentinel = min(farClip, 65000.0) * 0.999;
   float nearClip = camera_ProjectionParams.y;
 
   float rawStartDepth = textureLod(camera_DepthTexture, v.v_uv, 0.0).r;
@@ -131,7 +71,7 @@ void traceFragment(Varyings v) {
     return;
   }
 
-  vec3 startPosVS = reconstructSSRViewPosition(v.v_uv, startEyeDepth, material_SSRInvProjMat);
+  vec3 startPosVS = reconstructSSRViewPosition(v.v_uv, startEyeDepth);
   vec3 normalVS = normalize(mat3(camera_ViewMat) * worldNormal);
   #ifdef CAMERA_ORTHOGRAPHIC
     vec3 viewRayVS = vec3(0.0, 0.0, -1.0);
@@ -202,28 +142,18 @@ void traceFragment(Varyings v) {
   float invW1 = mix(invW0, 1.0 / endCS.w, clipFrac);
   float q0 = -rayStartVS.z * invW0;
   float q1 = -mix(rayStartVS.z * invW0, rayEndVS.z / endCS.w, clipFrac);
+  vec4 rayQ = vec4(q0, q1 - q0, invW0, invW1 - invW0);
 
-  SSRRay ray;
-  ray.startUV = startUV;
-  ray.dirUV = dirUV;
-  ray.q0 = q0;
-  ray.qDelta = q1 - q0;
-  ray.invW0 = invW0;
-  ray.invWDelta = invW1 - invW0;
-  ray.farClip = farClip;
-  ray.farSentinel = farSentinel;
-  ray.thicknessFloor = material_SSRTraceSettings.y;
-
+  float thicknessFloor = material_SSRTraceSettings.y;
   float dfPerPx = 1.0 / totalPx;
   float jitter = interleavedGradientNoise(gl_FragCoord.xy);
   float fSteps = material_SSRTraceParams.y;
   int maxSteps = int(fSteps);
 
-  SSRHit hit;
-  hit.valid = false;
-  hit.f = 0.0;
-  hit.sceneDepth = farClip;
-  hit.effThickness = ray.thicknessFloor;
+  bool hitValid = false;
+  float hitF = 0.0;
+  float hitSceneDepth = farClip;
+  float hitEffThickness = thicknessFloor;
 
   // Near-dense, far-sparse linear trace + 4-step binary refinement
   float invSteps = 1.0 / fSteps;
@@ -252,18 +182,44 @@ void traceFragment(Varyings v) {
       break;
     }
 
-    float rayZ = evalSSRRayZ(ray, f);
-    float sceneZ = decodeSSRDepth(textureLod(renderer_BlitTexture, uv, 0.0), farClip);
+    float rayZ = evalSSRRayZ(rayQ, f);
+    float sceneZ = textureLod(renderer_BlitTexture, uv, 0.0).r;
     float diff = rayZ - sceneZ;
 
     if (diff >= 0.0 && sceneZ < farSentinel) {
       if (prevDiff < 0.0 && f > prevF && binaryRefines < 3) {
         binaryRefines++;
-        if (refineSSRBinaryHit(ray, prevF, f, sceneZ, hit)) {
+        float lo = prevF;
+        float hi = f;
+        float hiSceneZ = sceneZ;
+        for (int b = 0; b < 4; ++b) {
+          float mid = 0.5 * (lo + hi);
+          float mS = textureLod(renderer_BlitTexture, startUV + dirUV * mid, 0.0).r;
+          if (evalSSRRayZ(rayQ, mid) - mS >= 0.0) {
+            hi = mid;
+            hiSceneZ = mS;
+          } else {
+            lo = mid;
+          }
+        }
+        float zLo = evalSSRRayZ(rayQ, lo);
+        float zHi = evalSSRRayZ(rayQ, hi);
+        float effT = max(thicknessFloor, hiSceneZ * 0.015 + abs(zHi - zLo) * 1.5);
+        if (hiSceneZ < farSentinel && zHi <= hiSceneZ + effT) {
+          float denom = rayQ.y - hiSceneZ * rayQ.w;
+          hitF = abs(denom) > 1e-7 ? clamp((hiSceneZ * rayQ.z - rayQ.x) / denom, lo, hi) : 0.5 * (lo + hi);
+          hitSceneDepth = hiSceneZ;
+          hitEffThickness = effT;
+          hitValid = true;
           break;
         }
       } else {
-        if (trySSRDirectHit(f, rayZ, prevRayZ, sceneZ, diff, ray.thicknessFloor, hit)) {
+        float directTol = max(thicknessFloor, sceneZ * 0.015 + abs(rayZ - prevRayZ) * 0.5);
+        if (diff <= directTol) {
+          hitF = f;
+          hitSceneDepth = sceneZ;
+          hitEffThickness = directTol;
+          hitValid = true;
           break;
         }
       }
@@ -277,12 +233,12 @@ void traceFragment(Varyings v) {
     }
   }
 
-  if (!hit.valid) {
+  if (!hitValid) {
     return;
   }
 
-  vec2 hitUV = startUV + dirUV * hit.f;
-  vec3 hitPosVS = reconstructSSRViewPosition(hitUV, hit.sceneDepth, material_SSRInvProjMat);
+  vec2 hitUV = startUV + dirUV * hitF;
+  vec3 hitPosVS = reconstructSSRViewPosition(hitUV, hitSceneDepth);
   float hitDist = length(hitPosVS - startPosVS);
   if (hitDist > maxDistance) {
     return;
@@ -303,7 +259,7 @@ void traceFragment(Varyings v) {
 
   // Disocclusion check against Frame N-1 mip-0 linear depth.
   float prevHitEyeDepth = -dot(material_SSRPrevViewZRow, vec4(hitPosWS, 1.0));
-  float prevSceneEyeDepth = decodeSSRDepth(textureLod(material_SSRPrevLinearDepthTexture, prevColorUV, 0.0), farClip);
+  float prevSceneEyeDepth = textureLod(material_SSRPrevLinearDepthTexture, prevColorUV, 0.0).r;
   float disoccTolerance = max(0.15, prevSceneEyeDepth * 0.05 + hitDist * 0.02);
   float disoccDiff = abs(prevHitEyeDepth - prevSceneEyeDepth);
   float historyConfidence = (prevSceneEyeDepth <= 0.0 || prevSceneEyeDepth >= farSentinel)
@@ -314,9 +270,8 @@ void traceFragment(Varyings v) {
   }
 
   float distFade = 1.0 - smoothstep(maxDistance * 0.75, maxDistance, hitDist);
-  float hitRayZ = evalSSRRayZ(ray, hit.f);
-  float hitDepthDelta = max(hitRayZ - hit.sceneDepth, 0.0);
-  float thicknessFade = 1.0 - smoothstep(hit.effThickness * 0.7, hit.effThickness, hitDepthDelta);
+  float hitDepthDelta = max(evalSSRRayZ(rayQ, hitF) - hitSceneDepth, 0.0);
+  float thicknessFade = 1.0 - smoothstep(hitEffThickness * 0.7, hitEffThickness, hitDepthDelta);
   float roughFade = 1.0 - smoothstep(maxRoughness * 0.85, maxRoughness, roughness);
   float baseConfidence = screenFade * historyConfidence * distFade * thicknessFade * roughFade;
   if (baseConfidence <= 0.001) {
@@ -329,15 +284,12 @@ void traceFragment(Varyings v) {
   #ifdef CAMERA_ORTHOGRAPHIC
     float coneRadiusPx = hitDist * roughness * roughness * projScale;
   #else
-    float coneRadiusPx = (hitDist * roughness * roughness * projScale) / max(hit.sceneDepth, 0.1);
+    float coneRadiusPx = (hitDist * roughness * roughness * projScale) / max(hitSceneDepth, 0.1);
   #endif
   float coneMip = min(log2(max(coneRadiusPx, 1.0)), material_SSRTraceParams.z);
 
-  vec3 radiance = textureLod(material_SSRPrevColorPyramidTexture, prevColorUV, coneMip).rgb;
-  radiance = max(radiance, vec3(0.0));
-
-  vec3 premulRadiance = radiance * confidence;
-  gl_FragColor = vec4(premulRadiance, confidence);
+  vec3 radiance = max(textureLod(material_SSRPrevColorPyramidTexture, prevColorUV, coneMip).rgb, vec3(0.0));
+  gl_FragColor = vec4(radiance * confidence, confidence);
 }
 
 #endif

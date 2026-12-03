@@ -199,7 +199,7 @@ describe("BasicRenderPipeline", () => {
     expect(warnSpy).not.toHaveBeenCalled();
     expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
     expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
-    expect(pipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
+    expect(pipeline._ssrPass._prevColorPyramidRT).toBeNull();
 
     // Enabling DepthNormalsRoughness + SAO + SSR still runs DepthPrepass once per frame.
     camera.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
@@ -208,7 +208,7 @@ describe("BasicRenderPipeline", () => {
     expect(depthSpy).toHaveBeenCalledTimes(1);
     expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).not.toBeNull();
     expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
-    expect(pipeline._ssrPass._resources.prevColorPyramidRT).not.toBeNull();
+    expect(pipeline._ssrPass._prevColorPyramidRT).not.toBeNull();
 
     // Turning off DepthNormalsRoughness while SAO & SSR stay on reverts prepass to DepthOnly and silently skips SSR.
     depthSpy.mockClear();
@@ -217,7 +217,7 @@ describe("BasicRenderPipeline", () => {
     expect(depthSpy).toHaveBeenCalledTimes(1);
     expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).toBeNull();
     expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackTex);
-    expect(pipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
+    expect(pipeline._ssrPass._prevColorPyramidRT).toBeNull();
     expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
 
@@ -252,15 +252,15 @@ describe("BasicRenderPipeline", () => {
     expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
     expect(uiCam.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
-    expect(mainPipeline._ssrPass._resources.prevColorPyramidRT).not.toBeNull();
-    expect(uiPipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
+    expect(mainPipeline._ssrPass._prevColorPyramidRT).not.toBeNull();
+    expect(uiPipeline._ssrPass._prevColorPyramidRT).toBeNull();
     expect(uiCam.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
 
     // Disabling SSR clears its macro & RTs while keeping DepthPrepass active under DepthNormalsRoughness.
     camera.enableScreenSpaceReflection = false;
     engine.update();
     expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
-    expect(mainPipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
+    expect(mainPipeline._ssrPass._prevColorPyramidRT).toBeNull();
     expect(mainPipeline._depthPrepass.renderTarget).not.toBeNull();
   });
 
@@ -405,7 +405,7 @@ describe("BasicRenderPipeline", () => {
     expect(pipeline._depthPrepass.renderTarget.getColorTexture(0)).toBeNull();
     expect(camera.shaderData.getTexture("camera_DepthTexture")).toBe(pipeline._depthPrepass.renderTarget.depthTexture);
     expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackNormalsTex);
-    expect(pipeline._ssrPass._resources.prevColorPyramidRT).toBeNull();
+    expect(pipeline._ssrPass._prevColorPyramidRT).toBeNull();
 
     spy.mockRestore();
     engine.update();
