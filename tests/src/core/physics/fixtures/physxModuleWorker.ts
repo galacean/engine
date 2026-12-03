@@ -1,10 +1,9 @@
 import { Quaternion, Vector3 } from "@galacean/engine";
-import type { IPhysics } from "@galacean/engine-design";
 import { PhysXPhysics, type PhysXRuntimeMode } from "@galacean/engine-physics-physx";
 
 self.onmessage = async ({ data: mode }: MessageEvent<PhysXRuntimeMode>) => {
   try {
-    const physics: IPhysics = new PhysXPhysics(mode);
+    const physics = new PhysXPhysics(mode);
     await physics.initialize();
     const scene = physics.createPhysicsScene(physics.createPhysicsManager());
     const before = physics.getColliderLayerCollision(0, 31);

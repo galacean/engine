@@ -669,7 +669,7 @@ it("installs and resolves the headless engine and its PhysX runtime independentl
       const script = `const { HeadlessEngine } = ${load}("@galacean/engine-rhi-null");
         const { BoxColliderShape, PBRMaterial, PrimitiveMesh, Ray, StaticCollider, Vector3 } = ${load}("@galacean/engine");
         const { PhysXPhysics, PhysXRuntimeMode } = ${load}("@galacean/engine-physics-physx");
-        HeadlessEngine.create({ physics: new PhysXPhysics(PhysXRuntimeMode.${runtime}) }).then(async engine => {
+        HeadlessEngine.create({ physics: new PhysXPhysics(PhysXRuntimeMode.${runtime}) }).then(engine => {
           if (PrimitiveMesh.createCuboid(engine, 2, 4, 6).bounds.max.y !== 2) throw Error("bounds");
           if (new PBRMaterial(engine).shader.name !== "PBR") throw Error("shader");
           const scene = engine.sceneManager.activeScene;
