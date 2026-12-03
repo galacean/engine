@@ -1,11 +1,11 @@
-export type CaptureFormat = "reference" | "rgba8" | "ktx2";
+export type CaptureFormat = "reference" | "rgba8" | "ktx2" | "ktx2-all";
 
 /** Format comparisons reload the captures, retaining the current view and controls. */
 export function captureFormatControl(): CaptureFormat {
   const params = new URLSearchParams(location.search);
   const select = document.querySelector<HTMLSelectElement>("#capture-format")!;
   const requested = params.get("captureTextures");
-  const format = requested === "reference" || requested === "rgba8" ? requested : "ktx2";
+  const format = requested === "reference" || requested === "rgba8" || requested === "ktx2-all" ? requested : "ktx2";
   select.value = format;
   const controls = Array.from(
     document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#controls input, #controls select")

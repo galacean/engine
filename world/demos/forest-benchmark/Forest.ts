@@ -45,7 +45,8 @@ import {
   bakeTreeAtlas,
   bindBillboardAtlas,
   billboardTextureMemory,
-  compressBillboardAtlas
+  compressBillboardAtlas,
+  compressBillboardSurface
 } from "../tree-billboard/Billboard";
 import { createOctahedral } from "../tree-billboard/Octahedral";
 import { BILLBOARD_VIEWS } from "../tree-billboard/BillboardViews";
@@ -253,7 +254,8 @@ export async function createForest(
   floatCapture: boolean,
   gl: WebGL2RenderingContext,
   gridSize = OCTAHEDRAL_AXIS,
-  compressedAlbedo = false
+  compressedAlbedo = false,
+  compressedSurface = false
 ) {
   gridSize = octahedralGridSize(gridSize);
   const scene = owner.scene!;
@@ -307,6 +309,7 @@ export async function createForest(
       });
     });
     if (compressedAlbedo) await compressBillboardAtlas(atlas);
+    if (compressedSurface) await compressBillboardSurface(atlas);
     atlas.color.name = `Forest billboard colour · ${speciesGroup}`;
     atlas.normalData.name = `Forest billboard normals and shading · ${speciesGroup}`;
     atlas.leaf.name = `Forest billboard leaf weight · ${speciesGroup}`;
@@ -343,6 +346,7 @@ export async function createForest(
       )
     );
     if (compressedAlbedo) await impostor.compressColor();
+    if (compressedSurface) await impostor.compressSurface();
     return {
       tree,
       atlas,
@@ -396,7 +400,7 @@ export async function createForest(
           bake: billboardBake,
           views: BILLBOARD_VIEWS,
           cards: 1,
-          ...billboardTextureMemory(ATLAS_TILE, atlas.color),
+          ...billboardTextureMemory(ATLAS_TILE, atlas.color, atlas.normalData),
           textures: [atlas.color, atlas.normalData, atlas.leaf].map((texture) => ({
             id: texture.instanceId,
             bytes: texture._memorySize
@@ -439,6 +443,7 @@ export async function createForest(
           )
         );
         if (compressedAlbedo) await card.impostor.compressColor();
+        if (compressedSurface) await card.impostor.compressSurface();
         return timing;
       }
       try {

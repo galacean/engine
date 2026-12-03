@@ -161,22 +161,31 @@ async function start() {
     // The raw captures are already usable. Restore the requested view while the
     // worker encodes, then swap in each compressed texture when it is ready.
     if (!benchmarking) refresh();
-    if (captureFormat !== "ktx2") return;
-    const jobs = captures === "both" ? 2 : 1;
+    if (captureFormat !== "ktx2" && captureFormat !== "ktx2-all") return;
+    const surface = captureFormat === "ktx2-all";
+    const jobs = (captures === "both" ? 2 : 1) * (surface ? 2 : 1);
     let job = 0;
     function progress(label: string, { width, height }: { width: number; height: number }) {
-      status.textContent = `Encoding ${label} albedo ${width} × ${height} as KTX2/UASTC · atlas ${++job}/${jobs} (including mipmaps)…`;
+      status.textContent = `Encoding ${label} ${width} × ${height} as KTX2/UASTC · atlas ${++job}/${jobs} (including mipmaps)…`;
     }
-    let octahedralCompression, billboardCompression;
+    let octahedralCompression, billboardCompression, octahedralSurface, billboardSurface;
     if (captures !== "billboard") {
-      progress("octahedral", octahedral.textureMemory());
+      progress("octahedral albedo", octahedral.textureMemory());
       octahedralCompression = await octahedral.compressColor();
+      if (surface) {
+        progress("octahedral normal/depth", octahedral.textureMemory());
+        octahedralSurface = await octahedral.compressSurface();
+      }
     }
     if (captures !== "octahedral") {
-      progress("billboard", cards.textureMemory());
+      progress("billboard albedo", cards.textureMemory());
       billboardCompression = await cards.compressColor();
+      if (surface) {
+        progress("billboard normal/depth", cards.textureMemory());
+        billboardSurface = await cards.compressSurface();
+      }
     }
-    return { octahedral: octahedralCompression, billboard: billboardCompression };
+    return { octahedral: octahedralCompression, billboard: billboardCompression, octahedralSurface, billboardSurface };
   }
   function refresh() {
     const mode = modeInput.value as Mode;
@@ -259,7 +268,9 @@ async function start() {
     },
     projection: "hemioctahedral",
     captureFormat,
-    normalDepthFormat: floatCapture ? "RGBA16F" : "RGBA8",
+    get normalDepthFormat() {
+      return octahedral.textureMemory().normalDepthFormat;
+    },
     get atlasMemory() {
       return atlasMemory();
     },
@@ -389,11 +400,13 @@ async function start() {
       `Impostor textures: ${mib(memory.totalBytes)} MiB including mipmaps ` +
       `(${mib(memory.colorBytes)} color + ${mib(memory.normalDepthBytes)} normals/depth + ${mib(memory.leafBytes)} leaf weight). ` +
       `${memory.width} × ${memory.height} per atlas · ${memory.colorFormat} + ${memory.normalDepthFormat} + ${memory.leafFormat}. ` +
-      `Billboard adds ${mib(memory.comparisonBytes)} MiB (${memory.comparisonColorFormat} + RGBA8 normals/depth + R8 leaf weight). ` +
+      `Billboard adds ${mib(memory.comparisonBytes)} MiB (${memory.comparisonColorFormat} + ${memory.comparisonNormalDataFormat} normals/depth + R8 leaf weight). ` +
       `Atlas total in this preview: ${mib(memory.previewTotalBytes)} MiB.`;
     const compression = [
       captures !== "billboard" ? memory.compression : undefined,
-      captures !== "octahedral" ? memory.comparisonCompression : undefined
+      captures !== "octahedral" ? memory.comparisonCompression : undefined,
+      captures !== "billboard" ? memory.surfaceCompression : undefined,
+      captures !== "octahedral" ? memory.comparisonSurfaceCompression : undefined
     ].filter((value) => value !== undefined);
     if (compression.length) {
       const sum = (key: "encodeMs" | "transcodeMs" | "totalMs") =>
@@ -410,7 +423,9 @@ async function start() {
       ...memory,
       comparisonBytes,
       comparisonColorFormat: comparison.colorFormat,
+      comparisonNormalDataFormat: comparison.normalDataFormat,
       comparisonCompression: comparison.compression,
+      comparisonSurfaceCompression: comparison.surfaceCompression,
       previewTotalBytes: memory.totalBytes + comparisonBytes
     };
   }

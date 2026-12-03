@@ -25,7 +25,12 @@ import {
   type ViewWeight
 } from "./OctahedralViews";
 import { mipmappedTextureBytes } from "./TextureMemory";
-import { captureColorBytes, captureColorInfo, captureColorPixels, compressCaptureColor } from "./CaptureCompression";
+import {
+  captureTextureBytes,
+  captureTextureInfo,
+  captureTexturePixels,
+  compressCaptureTexture
+} from "./CaptureCompression";
 import program from "./Octahedral.glsl?raw";
 import {
   createTreeCapture,
@@ -135,9 +140,10 @@ export function createOctahedral(
     const { columns, rows, views } = octahedralLayout(gridSize);
     const width = tile * columns;
     const height = tile * rows;
-    const colorBytes = captureColorBytes(width, height, color);
-    const compression = captureColorInfo(color);
-    const normalDepthBytes = mipmappedTextureBytes(width, height, floatCapture ? 8 : 4);
+    const colorBytes = captureTextureBytes(width, height, color);
+    const compression = captureTextureInfo(color);
+    const surfaceCompression = captureTextureInfo(normalDepth);
+    const normalDepthBytes = captureTextureBytes(width, height, normalDepth, floatCapture ? 8 : 4);
     const leafBytes = mipmappedTextureBytes(width, height, 1);
     return {
       tile,
@@ -149,7 +155,12 @@ export function createOctahedral(
       height,
       colorFormat: compression ? `KTX2/UASTC → ${compression.gpuFormat}` : "RGBA8",
       compression,
-      normalDepthFormat: floatCapture ? "RGBA16F" : "RGBA8",
+      surfaceCompression,
+      normalDepthFormat: surfaceCompression
+        ? `KTX2/UASTC → ${surfaceCompression.gpuFormat} (linear)`
+        : floatCapture
+          ? "RGBA16F"
+          : "RGBA8",
       normalDepthChannels: "RG octahedral normal; B canopy visibility; A depth",
       leafFormat: "R8",
       leafBytes,
@@ -174,10 +185,18 @@ export function createOctahedral(
     async compressColor() {
       if (!color) return;
       const source = color;
-      color = await compressCaptureColor(source);
+      color = await compressCaptureTexture(source);
       data.setTexture("material_ColorAtlas", color);
       if (source !== color) source.destroy();
-      return captureColorInfo(color);
+      return captureTextureInfo(color);
+    },
+    async compressSurface() {
+      if (!normalDepth) return;
+      const source = normalDepth;
+      normalDepth = await compressCaptureTexture(source);
+      data.setTexture("material_NormalDepthAtlas", normalDepth);
+      if (source !== normalDepth) source.destroy();
+      return captureTextureInfo(normalDepth);
     },
     setSunDirection(direction: Vector3) {
       data.setVector3("material_Sun", direction);
@@ -298,10 +317,10 @@ export function createOctahedral(
     },
     previewAtlas(canvas: HTMLCanvasElement, mode: CaptureDisplay) {
       if (!color || !normalDepth) return;
-      const pixels = captureColorPixels(color);
+      const pixels = captureTexturePixels(color);
       if (mode !== "appearance") {
-        const values = floatCapture ? new Float32Array(pixels.length) : new Uint8Array(pixels.length);
-        normalDepth.getPixelBuffer(values);
+        const values = floatCapture ? new Float32Array(pixels.length) : captureTexturePixels(normalDepth);
+        if (floatCapture) normalDepth.getPixelBuffer(values);
         const scale = floatCapture ? 1 : 1 / 255;
         for (let i = 0; i < pixels.length; i += 4) {
           if (mode === "depth") {

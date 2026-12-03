@@ -140,7 +140,8 @@ async function start() {
     captureFormat === "reference" && !!gl.getExtension("EXT_color_buffer_float"),
     gl,
     Number(grid.value),
-    captureFormat === "ktx2"
+    captureFormat === "ktx2" || captureFormat === "ktx2-all",
+    captureFormat === "ktx2-all"
   );
   ground.enabled = true;
   root.addComponent(ForestUpdate).updateForest = () => forest.update();

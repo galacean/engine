@@ -1,7 +1,14 @@
 import basisSource from "./vendor/basis_encoder.js?raw";
 import basisWasm from "./vendor/basis_encoder.wasm?url";
 
-export type EncodeRequest = { id: number; pixels: Uint8Array; width: number; height: number; target: number };
+export type EncodeRequest = {
+  id: number;
+  pixels: Uint8Array;
+  width: number;
+  height: number;
+  target: number;
+  srgb: boolean;
+};
 export type EncodeResult = {
   id: number;
   levels: Uint8Array[];
@@ -31,7 +38,7 @@ async function module() {
   })());
 }
 
-async function encode({ id, pixels, width, height, target }: EncodeRequest): Promise<EncodeResult> {
+async function encode({ id, pixels, width, height, target, srgb }: EncodeRequest): Promise<EncodeResult> {
   const basis = await module();
   const encoder = new basis.BasisEncoder();
   const start = performance.now();
@@ -42,17 +49,19 @@ async function encode({ id, pixels, width, height, target }: EncodeRequest): Pro
     encoder.setPackUASTCFlags(2); // Default UASTC quality; no additional RDO loss.
     encoder.setRDOUASTC(false);
     encoder.setKTX2UASTCSupercompression(false);
-    encoder.setKTX2SRGBTransferFunc(true);
-    encoder.setPerceptual(true);
+    // Packed normals, canopy visibility and depth are linear data, not colour.
+    // Do not apply normal-map swizzles/renormalization to these four independent channels.
+    encoder.setKTX2SRGBTransferFunc(srgb);
+    encoder.setPerceptual(srgb);
     encoder.setForceAlpha(true);
     encoder.setMipGen(true);
-    encoder.setMipSRGB(true);
+    encoder.setMipSRGB(srgb);
     encoder.setMipFilter("box");
     encoder.setMipWrapping(false);
     encoder.setSliceSourceImage(0, pixels, width, height, 0);
     const output = new Uint8Array(width * height * 4 + 65536);
     const length = encoder.encode(output);
-    if (!length) throw new Error("KTX2/UASTC albedo encoding failed.");
+    if (!length) throw new Error("KTX2/UASTC capture encoding failed.");
     ktx2 = output.slice(0, length);
   } finally {
     encoder.delete();

@@ -6,6 +6,7 @@ type Compression = Omit<EncodeResult, "id" | "levels" | "preview"> & {
   gpuFormat: string;
   gpuBytes: number;
   mipLevels: number;
+  colorSpace: "srgb" | "linear";
   readbackMs: number;
   workerMs: number;
   uploadMs: number;
@@ -39,19 +40,19 @@ function encode(request: Omit<EncodeRequest, "id">): Promise<EncodeResult> {
   });
 }
 
-export function captureColorInfo(texture?: Texture2D) {
+export function captureTextureInfo(texture?: Texture2D) {
   return texture ? compressed.get(texture)?.info : undefined;
 }
 
 /** Includes the partial 4x4 blocks of the smallest mip levels. */
-export function captureColorBytes(width: number, height: number, texture?: Texture2D) {
-  const info = captureColorInfo(texture);
+export function captureTextureBytes(width: number, height: number, texture?: Texture2D, uncompressedBytesPerPixel = 4) {
+  const info = captureTextureInfo(texture);
   return info && texture!.format !== TextureFormat.R8G8B8A8_UNorm
     ? mipmappedBlockTextureBytes(width, height, 4, 4, 16)
-    : mipmappedTextureBytes(width, height, 4);
+    : mipmappedTextureBytes(width, height, uncompressedBytesPerPixel);
 }
 
-export function captureColorPixels(texture: Texture2D) {
+export function captureTexturePixels(texture: Texture2D) {
   const cached = compressed.get(texture);
   if (cached) return cached.preview.slice();
   const pixels = new Uint8Array(texture.width * texture.height * 4);
@@ -60,9 +61,11 @@ export function captureColorPixels(texture: Texture2D) {
 }
 
 /** The caller swaps the material and destroys its uncompressed capture after success. */
-export async function compressCaptureColor(source: Texture2D) {
+export async function compressCaptureTexture(source: Texture2D) {
   if (compressed.has(source)) return source;
+  if (source.format !== TextureFormat.R8G8B8A8_UNorm) throw new Error("KTX2 capture encoding requires RGBA8 input.");
   const start = performance.now();
+  const srgb = source.isSRGBColorSpace;
   const renderer = source.engine._hardwareRenderer;
   const candidates = [
     { format: TextureFormat.ASTC_4x4, target: 10, name: "ASTC 4x4" },
@@ -74,31 +77,33 @@ export async function compressCaptureColor(source: Texture2D) {
   const target = candidates.find(
     ({ format }) =>
       renderer.supportsTextureFormat(format) &&
-      (format !== TextureFormat.BC3 || renderer.canIUse(GLCapabilityType.s3tc_srgb))
+      (format !== TextureFormat.BC3 || !srgb || renderer.canIUse(GLCapabilityType.s3tc_srgb))
   )!;
-  const pixels = captureColorPixels(source);
+  const pixels = captureTexturePixels(source);
   const readbackMs = performance.now() - start;
   const workerStart = performance.now();
   const result = await encode({
     pixels,
     width: source.width,
     height: source.height,
-    target: target.target
+    target: target.target,
+    srgb
   });
   const workerMs = performance.now() - workerStart;
   const uploadStart = performance.now();
-  const texture = new Texture2D(source.engine, source.width, source.height, target.format, true, true);
+  const texture = new Texture2D(source.engine, source.width, source.height, target.format, true, srgb);
   try {
     for (let mip = 0; mip < result.levels.length; mip++) texture.setPixelBuffer(result.levels[mip], mip);
     texture.filterMode = TextureFilterMode.Trilinear;
     texture.wrapModeU = texture.wrapModeV = TextureWrapMode.Clamp;
-    texture.name = `${source.name || "Tree albedo"} · KTX2/UASTC`;
+    texture.name = `${source.name || "Tree capture"} · KTX2/UASTC`;
     compressed.set(texture, {
       preview: result.preview,
       info: {
         gpuFormat: target.name,
         gpuBytes: result.levels.reduce((sum, level) => sum + level.byteLength, 0),
         mipLevels: result.levels.length,
+        colorSpace: srgb ? "srgb" : "linear",
         ktx2Bytes: result.ktx2Bytes,
         encodeMs: result.encodeMs,
         transcodeMs: result.transcodeMs,

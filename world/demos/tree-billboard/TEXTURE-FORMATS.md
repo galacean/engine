@@ -7,8 +7,9 @@ Both the single-tree and forest previews default to **RGBA8 + KTX2/UASTC albedo*
 | `reference` | RGBA16F, or RGBA8 if float targets are unavailable | Uncompressed RGBA8 |
 | `rgba8` | RGBA8 | Uncompressed RGBA8 |
 | `ktx2` (default) | RGBA8 | KTX2/UASTC, transcoded to the supported GPU format |
+| `ktx2-all` (experimental) | Linear KTX2/UASTC | sRGB KTX2/UASTC |
 
-Billboard normal/depth data was already RGBA8. Both representations retain octahedral normals in RG, canopy visibility in B, and depth in A. Leaf weight remains a separate R8 map. The normal/depth usage switches in the single-tree preview still work independently of storage format.
+Billboard normal/depth data was already RGBA8. Both representations retain octahedral normals in RG, canopy visibility in B, and depth in A. Leaf weight remains a separate R8 map. The normal/depth usage switches in the single-tree preview still work independently of storage format. **KTX2/UASTC albedo + normal/depth** enables the experimental compressed surface map in either demo; the default keeps surface data uncompressed for comparison.
 
 KTX2 encoding runs in a dedicated worker using the bundled Basis encoder. It preserves alpha, generates sRGB box-filtered mipmaps, and uses UASTC quality level 2 without RDO. The worker transcodes to ASTC 4x4, BC7, ETC2 RGBA8 or BC3 depending on device support; RGBA8 fallback is explicitly labelled. The uncompressed GPU albedo capture is destroyed after successful replacement. The atlas inspector uses a CPU decode of the KTX2; the scene uses the actual uploaded GPU texture.
 
@@ -16,7 +17,7 @@ The UI and benchmark exports report the GPU format and texture allocation, inclu
 
 ## Rebaking and encoder latency
 
-Each albedo atlas is passed to `BasisEncoder.encode()` once, with mip generation enabled. Normal/depth and leaf-weight maps are not KTX2 encoded. The worker and its WASM module are reused for subsequent requests; clicking rebake deliberately creates a fresh capture and encoding. Camera, lighting and normal/depth switches do not encode anything.
+Each selected map is passed to `BasisEncoder.encode()` once, with mip generation enabled. The default `ktx2` mode encodes only albedo; `ktx2-all` adds one encoding job for the packed normal/depth map. Leaf weight stays uncompressed. The worker and its WASM module are reused for subsequent requests; clicking rebake deliberately creates a fresh capture and encoding. Camera, lighting and normal/depth switches do not encode anything.
 
 In the single-tree preview, **Rebake octahedral** or **Rebake billboard** now rebuilds only the selected representation. Changing pixels per view rebuilds both atlases; changing the hemisphere grid rebuilds only octahedral. Mesh modes expose **Rebake both atlases**. Initial loading also prepares both for instant representation switching.
 
@@ -33,6 +34,18 @@ Three warm manual octahedral rebakes on the same desktop at 4x4/half and 128 px/
 The updated page measured 177–248 ms for the whole rebake, including capture, GPU completion, compression and upload. These are three desktop observations, not a mobile or frame-rate benchmark. The first worker request in the two fresh page launches took 1.9–2.1 seconds end-to-end, of which only 177–216 ms was encoding; warm requests reuse the initialized worker. First-use loading/initialization and encoding are therefore distinct costs.
 
 A regression check deliberately delayed worker submission by 2.5 seconds: every observed animation frame still submitted draws, heading and material switches responded, switching representations was safe, and only one atlas was encoded. Separate checks covered billboard-only rebakes, grid-only rebakes, shared tile changes and the uncompressed path. The real KTX2 alpha/mipmap/upload test passed, both preview entries built, and World typecheck retained the same 22 baseline diagnostics.
+
+## Compressed surface-data comparison
+
+Surface compression uses linear KTX2 metadata, non-perceptual error weighting, linear box-filtered mips and a linear GPU texture. It preserves all four channels, including depth in A. Normal-map swizzles or XYZ renormalization in the encoder would corrupt our packed canopy/depth channels, so they are not applied; the shader already normalizes the decoded normal. This follows the distinction between color and non-color data in [Arm's ASTC encoding guidance](https://github.com/ARM-software/astc-encoder/blob/main/Docs/Encoding.md).
+
+With ASTC 4x4 on the tested Mac, each 512 × 256 octahedral surface map falls from **699,052 to 174,800 bytes**, including mips and padded blocks. The single-tree octahedral allocation becomes **0.50 MiB** (0.17 albedo + 0.17 surface + 0.17 leaf weight, rounded separately); both single-tree representations together use **1.06 MiB**, down from 2.13 MiB. The two-species forest uses **1.00 MiB** of octahedral textures or **4.50 MiB** of billboard textures. These are texture allocations, not total VRAM.
+
+This is lossy, and the packed data has unrelated channels and sharp depth discontinuities. Against the original RGBA8 source, the birch octahedral base mip's UASTC-to-RGBA8 decode measured **4.03° mean / 13.53° p95 normal-angle error** and **1.31% mean / 3.92% p95 absolute depth error**, expressed as a fraction of the full capture depth range. Only source texels with at least 40% coverage were counted. This is a codec-data comparison, not a measurement of final reconstructed vertex positions or filtered GPU samples. Sparse outliers were much larger. Filtering and dividing by coverage can amplify errors around thin branches.
+
+Same-view checks at 25 m (single tree) and 300 m (forest centre) showed changes around thin branches and shadow edges; the coarse hemisphere view artifacts also exist in the uncompressed reference. Consequently `ktx2-all` remains an explicit experiment, not the default. If depth fidelity is unacceptable, select the existing `ktx2` mode. A possible later compromise is to compress normals/shading and retain depth in a separate uncompressed map; this implementation keeps the current packing.
+
+Both representations in both demos were checked with normal/depth compression, including rebakes, grid changes, captured-map inspection and the independent normal/depth switches. The GPU test samples real compressed texels and their smallest mip to reject accidental sRGB decoding/filtering and verify all four packed channels. Both GPU compression tests and both preview builds pass; the 22 pre-existing World typecheck diagnostics are unchanged. No frame-rate benchmark was run.
 
 ## Checked on 2026-12-03
 

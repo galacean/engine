@@ -23,18 +23,24 @@ import {
   setTreeCaptureUsage
 } from "./TreeCapture";
 import { mipmappedTextureBytes } from "./TextureMemory";
-import { captureColorBytes, captureColorInfo, captureColorPixels, compressCaptureColor } from "./CaptureCompression";
+import {
+  captureTextureBytes,
+  captureTextureInfo,
+  captureTexturePixels,
+  compressCaptureTexture
+} from "./CaptureCompression";
 import program from "./Billboard.glsl?raw";
 
 const columns = BILLBOARD_ATLAS_AXIS,
   rows = BILLBOARD_ATLAS_AXIS;
 
-export function billboardTextureMemory(tile: number, color?: Texture2D) {
+export function billboardTextureMemory(tile: number, color?: Texture2D, normalData?: Texture2D) {
   const width = tile * columns,
     height = tile * rows;
-  const colorBytes = captureColorBytes(width, height, color);
-  const normalDataBytes = mipmappedTextureBytes(width, height, 4);
-  const compression = captureColorInfo(color);
+  const colorBytes = captureTextureBytes(width, height, color);
+  const normalDataBytes = captureTextureBytes(width, height, normalData);
+  const compression = captureTextureInfo(color);
+  const surfaceCompression = captureTextureInfo(normalData);
   const leafBytes = mipmappedTextureBytes(width, height, 1);
   return {
     tile,
@@ -42,7 +48,8 @@ export function billboardTextureMemory(tile: number, color?: Texture2D) {
     height,
     colorFormat: compression ? `KTX2/UASTC → ${compression.gpuFormat}` : "RGBA8",
     compression,
-    normalDataFormat: "RGBA8",
+    surfaceCompression,
+    normalDataFormat: surfaceCompression ? `KTX2/UASTC → ${surfaceCompression.gpuFormat} (linear)` : "RGBA8",
     normalDataChannels: "RG normal; B canopy visibility; A capture depth",
     leafFormat: "R8",
     leafBytes,
@@ -84,10 +91,18 @@ export function createBillboardMaterial(engine: Engine, centerY: number, towardS
 export type BillboardAtlas = ReturnType<typeof bakeTreeAtlas>;
 export async function compressBillboardAtlas(atlas: BillboardAtlas) {
   const source = atlas.color;
-  atlas.color = await compressCaptureColor(source);
+  atlas.color = await compressCaptureTexture(source);
   if (source !== atlas.color) source.destroy();
-  Object.assign(atlas, billboardTextureMemory(atlas.tile, atlas.color));
-  return captureColorInfo(atlas.color);
+  Object.assign(atlas, billboardTextureMemory(atlas.tile, atlas.color, atlas.normalData));
+  return captureTextureInfo(atlas.color);
+}
+
+export async function compressBillboardSurface(atlas: BillboardAtlas) {
+  const source = atlas.normalData;
+  atlas.normalData = await compressCaptureTexture(source);
+  if (source !== atlas.normalData) source.destroy();
+  Object.assign(atlas, billboardTextureMemory(atlas.tile, atlas.color, atlas.normalData));
+  return captureTextureInfo(atlas.normalData);
 }
 
 export function bindBillboardAtlas(material: Material, atlas: BillboardAtlas, side: number) {
@@ -197,7 +212,7 @@ export function createBillboard(
   let atlas: BillboardAtlas | undefined;
   return {
     textureMemory(tile = atlas?.tile ?? 128) {
-      return billboardTextureMemory(tile, atlas?.color);
+      return billboardTextureMemory(tile, atlas?.color, atlas?.normalData);
     },
     async compressColor() {
       if (!atlas) return;
@@ -205,9 +220,15 @@ export function createBillboard(
       bindBillboardAtlas(material, atlas, side);
       return result;
     },
+    async compressSurface() {
+      if (!atlas) return;
+      const result = await compressBillboardSurface(atlas);
+      bindBillboardAtlas(material, atlas, side);
+      return result;
+    },
     previewAtlas(canvas: HTMLCanvasElement) {
       if (!atlas) return;
-      const pixels = captureColorPixels(atlas.color);
+      const pixels = captureTexturePixels(atlas.color);
       canvas.width = atlas.color.width;
       canvas.height = atlas.color.height;
       canvas
