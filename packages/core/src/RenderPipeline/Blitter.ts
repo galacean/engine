@@ -57,10 +57,7 @@ export class Blitter {
     );
   }
 
-  /**
-   * @internal
-   * Blit a source texture to a destination render target with an explicit color load action.
-   */
+  /** @internal */
   static _blitTexture(
     engine: Engine,
     source: Texture2D,

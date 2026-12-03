@@ -196,14 +196,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     this._MSAADepthRenderBuffer = null;
   }
 
-  /**
-   * @internal
-   * Resolve MSAA attachments according to the store actions.
-   * @param colorStoreAction - Color attachment store action
-   * @param depthStoreAction - Depth/stencil attachment store action
-   * @param canDiscard - True only when this target is currently bound with a full viewport
-   * @returns `true` if an MSAA resolve was performed; `false` if non-MSAA or no attachment needed resolving
-   */
+  /** @internal */
   _resolveRenderTarget(
     colorStoreAction: RenderBufferStoreAction,
     depthStoreAction: RenderBufferStoreAction,

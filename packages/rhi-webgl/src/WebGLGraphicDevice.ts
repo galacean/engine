@@ -476,10 +476,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
-  /**
-   * @internal
-   * Apply end-of-pass store actions (MSAA resolve and/or attachment invalidation) for the render target.
-   */
+  /** @internal */
   finishRenderTarget(
     target: RenderTarget | null,
     colorStoreAction: RenderBufferStoreAction,
