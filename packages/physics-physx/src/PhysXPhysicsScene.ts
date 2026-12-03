@@ -611,21 +611,10 @@ class ContactEvent implements IContactEvent {
   getContact(index: number, out: IContactPoint): void {
     const data: Float32Array = this._physX.HEAPF32;
     const offset = this._floatOffset + index * 10;
-    // Read all scalars before mutating output vectors; listeners can grow WASM memory and detach HEAPF32.
-    const px = data[offset];
-    const py = data[offset + 1];
-    const pz = data[offset + 2];
-    const nx = data[offset + 3];
-    const ny = data[offset + 4];
-    const nz = data[offset + 5];
-    const ix = data[offset + 6];
-    const iy = data[offset + 7];
-    const iz = data[offset + 8];
-    const separation = data[offset + 9];
-    out.position.set(px, py, pz);
-    out.normal.set(nx, ny, nz);
-    out.impulse.set(ix, iy, iz);
-    out.separation = separation;
+    out.position.set(data[offset], data[offset + 1], data[offset + 2]);
+    out.normal.set(data[offset + 3], data[offset + 4], data[offset + 5]);
+    out.impulse.set(data[offset + 6], data[offset + 7], data[offset + 8]);
+    out.separation = data[offset + 9];
   }
 }
 

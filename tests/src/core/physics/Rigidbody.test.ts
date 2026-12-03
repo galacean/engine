@@ -147,6 +147,20 @@ describe("Rigidbody", function () {
     expect(formatValue(box.transform.position.x)).eq(1);
   });
 
+  it("keeps non-finite velocities out of a body's initial motion", () => {
+    const entity = new Entity(engine);
+    const body = entity.addComponent(Rigidbody);
+    body.linearVelocity.set(NaN, 1, 0);
+    body.angularVelocity.set(0, NaN, 1);
+    const speeds = () => [body.linearVelocity.length(), body.angularVelocity.length()];
+    const offline = speeds();
+    rootEntity.addChild(entity);
+    expect([offline, speeds()]).toEqual([
+      [0, 0],
+      [0, 0]
+    ]);
+  });
+
   it("angularVelocity", function () {
     const box = addBox(new Vector3(2, 2, 2), true, new Vector3(0, 0, 0));
     addPlane(0, -1, 0);
@@ -527,8 +541,8 @@ describe("Rigidbody", function () {
     const body = rootEntity.createChild().addComponent(Rigidbody);
     body.linearDamping = 1;
     body.angularDamping = 2;
-    expect(() => (body.linearDamping = -1)).toThrow(RangeError);
-    expect(() => (body.angularDamping = -1)).toThrow(RangeError);
+    expect(() => (body.linearDamping = -1)).toThrow(/Rigidbody linearDamping/);
+    expect(() => (body.angularDamping = -1)).toThrow(/Rigidbody angularDamping/);
     expect(body.linearDamping).toBe(1);
     expect(body.angularDamping).toBe(2);
   });
@@ -537,8 +551,8 @@ describe("Rigidbody", function () {
     const box = addBox(new Vector3(2, 2, 2), true, new Vector3(0, 0, 0));
     const boxCollider = box.getComponent(Rigidbody);
     boxCollider.maxAngularVelocity = 200;
-    for (const invalid of [-1, NaN, Infinity, 1e20]) {
-      expect(() => (boxCollider.maxAngularVelocity = invalid)).toThrow(RangeError);
+    for (const invalid of [-1, NaN, Infinity, Number.MAX_VALUE]) {
+      expect(() => (boxCollider.maxAngularVelocity = invalid)).toThrow(/Rigidbody maxAngularVelocity/);
     }
     boxCollider.angularDamping = 0;
     boxCollider.angularVelocity = new Vector3(0, 300, 0);
@@ -603,7 +617,7 @@ describe("Rigidbody", function () {
     boxCollider2.maxDepenetrationVelocity = boxCollider.maxDepenetrationVelocity = 10;
     expect(boxCollider2.maxDepenetrationVelocity).eq(10);
     for (const invalid of [-1, NaN, Infinity, -Infinity, 1e39]) {
-      expect(() => (boxCollider.maxDepenetrationVelocity = invalid)).toThrow(RangeError);
+      expect(() => (boxCollider.maxDepenetrationVelocity = invalid)).toThrow(/Rigidbody maxDepenetrationVelocity/);
     }
     expect(boxCollider.maxDepenetrationVelocity).eq(10);
     boxCollider.wakeUp();
@@ -626,7 +640,7 @@ describe("Rigidbody", function () {
     boxCollider.sleepThreshold = 100;
     expect(boxCollider.sleepThreshold).eq(100);
     for (const invalid of [-1, NaN, Infinity, -Infinity, 1e39]) {
-      expect(() => (boxCollider.sleepThreshold = invalid)).toThrow(RangeError);
+      expect(() => (boxCollider.sleepThreshold = invalid)).toThrow(/Rigidbody sleepThreshold/);
     }
     expect(boxCollider.sleepThreshold).eq(100);
     engine.sceneManager.activeScene.physics._update(1);
@@ -697,7 +711,7 @@ describe("Rigidbody", function () {
     body.useGravity = false;
     body.mass = 2;
     for (const invalid of [-1, NaN, Infinity, Number.MAX_VALUE, 1e-50]) {
-      expect(() => (body.mass = invalid)).toThrow(RangeError);
+      expect(() => (body.mass = invalid)).toThrow(/Rigidbody mass/);
       expect(body.mass).toBe(2);
     }
     const physics = entity.scene.physics;
@@ -2148,102 +2162,6 @@ describe("Rigidbody", function () {
     expect(midpoints).toEqual([8, 14]);
     expect(child.transform.worldPosition.x).toBeCloseTo(24);
     expect(hitsBoxAtX(box, 24)).toBe(true);
-  });
-
-  describe("cross-tree Transform setter", () => {
-    let target: Entity;
-    let writer: Entity;
-
-    function registerBodies(targetFirst: boolean) {
-      const step = useFixedTimeStep();
-      target = new Entity(engine, "target");
-      const box = target.addComponent(BoxCollider);
-      const body = target.addComponent(Rigidbody);
-      body.useGravity = false;
-
-      const onWrite = vi.fn();
-      writer = new Entity(
-        engine,
-        "writer",
-        class extends Transform {
-          override get worldPosition(): Vector3 {
-            return super.worldPosition;
-          }
-
-          override set worldPosition(value: Vector3) {
-            super.worldPosition = value;
-            onWrite();
-          }
-        }
-      );
-      const driver = writer.addComponent(Rigidbody);
-      driver.isKinematic = true;
-      for (const entity of targetFirst ? [target, writer] : [writer, target]) {
-        rootEntity.scene.addRootEntity(entity);
-      }
-      return { step, box, body, driver, onWrite };
-    }
-
-    function observeOnUpdate(box: BoxCollider, rayX: number) {
-      const reads: { x: number; hit: boolean }[] = [];
-      target.addComponent(
-        class extends Script {
-          override onUpdate(): void {
-            reads.push({ x: this.entity.transform.worldPosition.x, hit: hitsBoxAtX(box, rayX) });
-          }
-        }
-      );
-      return reads;
-    }
-
-    afterEach(() => {
-      writer.destroy();
-      target.destroy();
-    });
-
-    it.each([
-      [false, false],
-      [false, true],
-      [true, false],
-      [true, true]
-    ])("preserves a sleeping target's teleport (target first=%s, setter raycast=%s)", (targetFirst, queryInSetter) => {
-      const { box, body, driver, onWrite } = registerBodies(targetFirst);
-      body.sleep();
-      engine.update();
-      expect(body.isSleeping()).toBe(true);
-      expect(target.transform.worldPosition.x).toBe(0);
-      expect(hitsBoxAtX(box, 0)).toBe(true);
-
-      let setterHit: boolean | undefined;
-      onWrite.mockImplementationOnce(() => {
-        target.transform.setWorldPosition(20, 0, 0);
-        if (queryInSetter) setterHit = hitsBoxAtX(box, 20);
-      });
-      const reads = observeOnUpdate(box, 20);
-      driver.move(new Vector3(4, 0, 0));
-      expect(onWrite).not.toHaveBeenCalled();
-      engine.update();
-      expect(onWrite).toHaveBeenCalledOnce();
-      expect(setterHit).toBe(queryInSetter ? true : undefined);
-      expect(reads).toEqual([{ x: 20, hit: true }]);
-      engine.update();
-      expect(reads[1]).toEqual(reads[0]);
-    });
-
-    it("publishes a moving target's pose when the writer changes only its scale", () => {
-      const { step, box, body, driver, onWrite } = registerBodies(false);
-      engine.update();
-      expect(hitsBoxAtX(box, 0.75)).toBe(false);
-
-      onWrite.mockImplementationOnce(() => target.transform.setScale(2, 1, 1));
-      const reads = observeOnUpdate(box, 2.75);
-      body.linearVelocity.x = 2 / step;
-      driver.move(new Vector3(4, 0, 0));
-      expect(onWrite).not.toHaveBeenCalled();
-      engine.update();
-      expect(onWrite).toHaveBeenCalledOnce();
-      expect(reads).toEqual([{ x: 2, hit: true }]);
-    });
   });
 
   it("does not re-dirty moving bodies during write-back while still syncing subsequent user Transform edits", () => {

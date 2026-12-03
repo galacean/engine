@@ -177,32 +177,19 @@ export class PhysicsScene {
     return args;
   }
 
-  private static _writeHitResult(
-    hits: Readonly<Float64Array>,
-    offset: number,
-    collider: Collider,
-    outHitResult: HitResult
-  ): void {
-    // Read all scalars before writing output vectors; listeners can run another query or grow WASM memory.
-    const distance = hits[offset];
-    const px = hits[offset + 1];
-    const py = hits[offset + 2];
-    const pz = hits[offset + 3];
-    const nx = hits[offset + 4];
-    const ny = hits[offset + 5];
-    const nz = hits[offset + 6];
+  private static _writeHitResult(hits: Readonly<Float64Array>, offset: number, outHitResult: HitResult): void {
+    const collider = Engine._physicalObjectsMap[hits[offset]];
     outHitResult.entity = collider.entity;
     outHitResult.collider = collider;
-    outHitResult.distance = distance;
-    outHitResult.point.set(px, py, pz);
-    outHitResult.normal.set(nx, ny, nz);
+    outHitResult.distance = hits[offset + 1];
+    outHitResult.point.set(hits[offset + 2], hits[offset + 3], hits[offset + 4]);
+    outHitResult.normal.set(hits[offset + 5], hits[offset + 6], hits[offset + 7]);
   }
 
   private static _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
     if (hits) {
       if (outHitResult) {
-        const { values, offset } = hits;
-        PhysicsScene._writeHitResult(values, offset + 1, Engine._physicalObjectsMap[values[offset]], outHitResult);
+        PhysicsScene._writeHitResult(hits.values, hits.offset, outHitResult);
       }
       return true;
     }
@@ -222,8 +209,6 @@ export class PhysicsScene {
   _nativePhysicsScene: IPhysicsScene;
   /** @internal */
   _writingBackBody: Rigidbody | null = null;
-  /** @internal Identifies the native pose snapshot currently being published. */
-  _writeBackVersion = 0;
 
   private _scene: Scene;
   private _restTime: number = 0;
@@ -239,7 +224,6 @@ export class PhysicsScene {
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
-  private _raycastSnapshots?: { values: Float64Array; colliders: (Collider | undefined)[] }[];
 
   /**
    * The gravity of physics scene.
@@ -412,38 +396,11 @@ export class PhysicsScene {
     if (normalizedDirection) {
       const hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
       if (hits) {
-        const { values: heap, offset, length } = hits;
-        const objects = Engine._physicalObjectsMap;
+        const { values, offset, length } = hits;
         hitCount = length / 9;
-        if (hitCount === 1) {
-          const hit = (outHitResults[0] ||= pool.pop() ?? new HitResult());
-          PhysicsScene._writeHitResult(heap, offset + 1, objects[heap[offset]], hit);
-        } else {
-          // Writing an output vector can run another query, grow WASM memory, or destroy a collider.
-          const snapshots = (this._raycastSnapshots ??= []);
-          const size = hitCount * 7;
-          const snapshot = snapshots.pop() ?? { values: new Float64Array(size), colliders: [] };
-          if (snapshot.values.length < size) {
-            snapshot.values = new Float64Array(Math.max(size, snapshot.values.length * 2));
-          }
-          const { values, colliders } = snapshot;
-          for (let i = 0, src = offset, dst = 0; i < hitCount; i++, src += 9, dst += 7) {
-            colliders[i] = objects[heap[src]];
-            values[dst] = heap[src + 1];
-            values[dst + 1] = heap[src + 2];
-            values[dst + 2] = heap[src + 3];
-            values[dst + 3] = heap[src + 4];
-            values[dst + 4] = heap[src + 5];
-            values[dst + 5] = heap[src + 6];
-            values[dst + 6] = heap[src + 7];
-          }
-          for (let i = 0, dst = 0; i < hitCount; i++, dst += 7) {
-            const hit = (outHitResults[i] ||= pool.pop() ?? new HitResult());
-            const collider = colliders[i]!;
-            colliders[i] = undefined;
-            PhysicsScene._writeHitResult(values, dst, collider, hit);
-          }
-          snapshots.push(snapshot);
+        for (let i = 0, src = offset; i < hitCount; i++, src += 9) {
+          const hit = (outHitResults[i] ||= pool.pop() ?? new HitResult());
+          PhysicsScene._writeHitResult(values, src, hit);
         }
       }
     }
@@ -451,7 +408,6 @@ export class PhysicsScene {
     if (hitCount < length) {
       // Caller entries can alias retained hits or each other. Recycle only unreferenced objects once.
       const seenHits = PhysicsScene._raycastSeenHits;
-      let recycleEnd = hitCount;
       for (let i = 0; i < hitCount; i++) {
         seenHits.add(outHitResults[i]);
       }
@@ -459,15 +415,11 @@ export class PhysicsScene {
         const hitResult = outHitResults[i];
         if (hitResult && !seenHits.has(hitResult)) {
           seenHits.add(hitResult);
-          outHitResults[recycleEnd++] = hitResult;
+          PhysicsScene._clearHitResult(hitResult);
+          pool.push(hitResult);
         }
       }
       seenHits.clear();
-      for (let i = hitCount; i < recycleEnd; i++) {
-        const hitResult = outHitResults[i];
-        PhysicsScene._clearHitResult(hitResult);
-        pool.push(hitResult);
-      }
     }
     outHitResults.length = hitCount;
     return hitCount > 0;
@@ -813,11 +765,8 @@ export class PhysicsScene {
         body._prepareSimulation();
       }
       nativePhysicsScene.update(fixedTimeStep);
-      try {
-        this._writeBackPoses();
-      } finally {
-        this._flushPostWriteBack();
-      }
+      this._writeBackPoses();
+      this._flushPostWriteBack();
       this._dispatchEvents(nativePhysicsScene.updateEvents());
     }
   }
@@ -935,7 +884,6 @@ export class PhysicsScene {
    */
   _gc(): void {
     PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
-    this._raycastSnapshots = undefined;
     this._nativePhysicsScene?.gc();
   }
 
@@ -945,7 +893,6 @@ export class PhysicsScene {
   _destroy(): void {
     this._gravity._onValueChanged = null;
     PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
-    this._raycastSnapshots = undefined;
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
   }
@@ -958,47 +905,27 @@ export class PhysicsScene {
     while (first < count && bodies[first].isKinematic && bodies[first]._poseSynced) first++;
     if (first === count) return;
 
-    const writeBackVersion = ++this._writeBackVersion;
     const position = PhysicsScene._tempPosition;
     const rotation = PhysicsScene._tempRotation;
-    const poses = this._nativePhysicsScene._readBodyPoses(first);
-    const offset = poses.offset;
-    let values = poses.values;
+    const { offset, values } = this._nativePhysicsScene._readBodyPoses(first);
     for (let i = first; i < count; i++) {
       const body = bodies[i];
-      // A previous setter may have queued a teleport or already submitted it through a query.
-      if (body._dirtyIndex !== -1) {
-        body._syncPose();
-        values = poses.values;
-      }
-      if (body._skipWriteBackVersion === writeBackVersion) continue;
       const bodyOffset = offset + i * 8;
       const sleeping = values[bodyOffset + 7] !== 0;
       if (body._poseSynced && (sleeping || body.isKinematic)) continue;
       position.copyFromArray(values, bodyOffset);
       rotation.copyFromArray(values, bodyOffset + 3);
       this._writingBackBody = body;
-      try {
-        body._writeBack(position, rotation, sleeping);
-      } finally {
-        this._writingBackBody = null;
-      }
+      body._writeBack(position, rotation, sleeping);
+      this._writingBackBody = null;
     }
   }
 
   private _flushPostWriteBack(): void {
     const callbacks = this._postWriteBack;
-    if (!callbacks?.length) return;
-    let failure: { error: unknown } | undefined;
-    while (callbacks.length) {
-      const callback = callbacks.pop()!;
-      try {
-        callback();
-      } catch (error) {
-        failure ??= { error };
-      }
+    if (callbacks) {
+      while (callbacks.length) callbacks.pop()!();
     }
-    if (failure) throw failure.error;
   }
 
   private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {

@@ -27,13 +27,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   private static _validateNonNegativeFloat32(value: number, name: string): void {
     if (!(value >= 0 && Number.isFinite(Math.fround(value)))) {
-      throw new RangeError(`Rigidbody ${name} must be finite and nonnegative.`);
-    }
-  }
-
-  private static _validateSpeedLimit(value: number): void {
-    if (!(value >= 0 && Number.isFinite(Math.fround(Math.fround(value) ** 2)))) {
-      throw new RangeError("Rigidbody speed limit must be nonnegative with a finite Float32 square.");
+      throw new Error(`Rigidbody ${name} must be finite and nonnegative.`);
     }
   }
 
@@ -62,9 +56,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /** @internal Whether the published pose can be reused once simulation settles. */
   @ignoreClone
   _poseSynced = false;
-  /** @internal Last native pose snapshot superseded by a teleport. */
-  @ignoreClone
-  _skipWriteBackVersion = 0;
   @ignoreClone
   private _registeredScene: Scene | null = null;
   @ignoreClone
@@ -186,7 +177,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   set mass(value: number) {
     if (value !== 0 && !PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new RangeError("Rigidbody mass must be zero or a positive, normal, finite Float32.");
+      throw new Error("Rigidbody mass must be zero or a positive, normal, finite Float32.");
     }
     if (this._mass !== value) {
       this._mass = value;
@@ -273,14 +264,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * Maximum angular speed in radians per second before solving.
    * @remarks The speed can temporarily exceed the limit as a result of contact or joint solving.
-   * @throws When assigned a negative limit or one whose square exceeds Float32 range.
+   * @throws When assigned a negative or non-finite Float32 value.
    */
   get maxAngularVelocity(): number {
     return this._maxAngularVelocity;
   }
 
   set maxAngularVelocity(value: number) {
-    Rigidbody._validateSpeedLimit(value);
+    Rigidbody._validateNonNegativeFloat32(value, "maxAngularVelocity");
     if (this._maxAngularVelocity !== value) {
       this._maxAngularVelocity = value;
       this._nativeActor?.setMaxAngularVelocity(value);
@@ -385,12 +376,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
         }
       }
       actor?.setMotionState(value, this._useCCD);
-      if (!value) {
+      if (!value && actor) {
         // Refresh retained vectors while their change callbacks still cannot write to the actor.
         const linear = this._linearVelocity;
         const angular = this._angularVelocity;
-        if (linear) actor ? actor.getLinearVelocity(linear) : linear.set(0, 0, 0);
-        if (angular) actor ? actor.getAngularVelocity(angular) : angular.set(0, 0, 0);
+        if (linear) actor.getLinearVelocity(linear);
+        if (angular) actor.getAngularVelocity(angular);
       }
       this._isKinematic = value;
       if (!value) this._wakeNative();
@@ -583,7 +574,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     scene.physics._addRigidbody(this, actor);
     this._registeredScene = scene;
     this._poseSynced = false;
-    this._skipWriteBackVersion = 0;
     if (this._massChanges || this._sleepPending) scene.physics._queueBodyUpdate(this);
     if (hadActor && !this._sleepPending) this._wakeNative();
     this._syncJoints();
@@ -700,8 +690,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _syncPose(): void {
     const actor = this._nativeActor!;
-    const physics = this._registeredScene!.physics;
-    physics._checkBodyOrder(this);
+    this._registeredScene!.physics._checkBodyOrder(this);
     const transform = this.entity.transform;
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
     transform.worldMatrix;
@@ -717,7 +706,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       nativePosition.copyFrom(position);
       nativeRotation.copyFrom(rotation);
       actor.setWorldTransform(position, rotation);
-      this._skipWriteBackVersion = physics._writeBackVersion;
     }
   }
 
@@ -905,9 +893,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   private _getForceActor(vector: Vector3): IDynamicActor | null {
-    if (this._index === -1 || this._isKinematic) return null;
-    const actor = this._getSyncedActor()!;
-    if (!PhysicsUtils.isFiniteVectorF32(vector)) return null;
+    if (this._index === -1 || this._isKinematic || !PhysicsUtils.isFiniteVectorF32(vector)) return null;
+    const actor = this._getSyncedActor();
     this._sleepPending = false;
     return actor;
   }
@@ -931,21 +918,21 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   private _setLinearVelocity(): void {
     const velocity = this._linearVelocity!;
-    if (this._isKinematic) {
-      if (!this._nativeActor) Rigidbody._resetCachedVector(velocity, Vector3._zero);
-    } else if (PhysicsUtils.isFiniteVectorF32(velocity)) {
+    if (!this._isKinematic && PhysicsUtils.isFiniteVectorF32(velocity)) {
       this._sleepPending = false;
       this._nativeActor?.setLinearVelocity(velocity);
+    } else if (!this._nativeActor) {
+      Rigidbody._resetCachedVector(velocity, Vector3._zero);
     }
   }
 
   private _setAngularVelocity(): void {
     const velocity = this._angularVelocity!;
-    if (this._isKinematic) {
-      if (!this._nativeActor) Rigidbody._resetCachedVector(velocity, Vector3._zero);
-    } else if (PhysicsUtils.isFiniteVectorF32(velocity)) {
+    if (!this._isKinematic && PhysicsUtils.isFiniteVectorF32(velocity)) {
       this._sleepPending = false;
       this._nativeActor?.setAngularVelocity(velocity);
+    } else if (!this._nativeActor) {
+      Rigidbody._resetCachedVector(velocity, Vector3._zero);
     }
   }
 

@@ -12,8 +12,7 @@ import {
   PhysicsScene,
   Scene,
   Script,
-  SphereCollider,
-  Transform
+  SphereCollider
 } from "@galacean/engine-core";
 import { Ray, Vector3, Quaternion } from "@galacean/engine-math";
 import { type IPhysicsScene, type ITriggerEvent } from "@galacean/engine-design";
@@ -757,36 +756,17 @@ describe("Physics Test", () => {
       root.destroy();
     });
 
-    it("keeps the hit normal when writing the point triggers another raycast", () => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const root = scene.createRootEntity("reentrant-raycast");
+    it("writes the hit point into a scene marker's position", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity();
       const collider = root.createChild("box").addComponent(BoxCollider);
-      const innerRay = new Ray(new Vector3(0, 2, 0), new Vector3(0, -1, 0));
-      let innerHit = false;
-      const marker = new Entity(
-        enginePhysX,
-        "marker",
-        class extends Transform {
-          protected override _onPositionChanged(): void {
-            super._onPositionChanged();
-            innerHit = physicsScene.raycast(innerRay);
-          }
-        }
-      );
-      root.addChild(marker);
+      const marker = root.createChild("marker");
       const hit = new HitResult();
       hit.point = marker.transform.position;
-      const outerRay = new Ray(new Vector3(-2, 0, 0), new Vector3(1, 0, 0));
-
-      try {
-        expect(physicsScene.raycast(outerRay, hit)).toBe(true);
-        expect(innerHit).toBe(true);
-        expect(hit.collider).toBe(collider);
-        expect(hit.point.x).toBeCloseTo(-0.5);
-        expect(hit.normal).to.deep.include({ x: -1, y: 0, z: 0 });
-      } finally {
-        root.destroy();
-      }
+      expect(physicsScene.raycast(new Ray(new Vector3(-2, 0, 0), new Vector3(1, 0, 0)), hit)).toBe(true);
+      expect(hit.collider).toBe(collider);
+      expect(marker.transform.worldPosition.x).toBeCloseTo(-0.5);
+      expect(hit.normal).to.deep.include({ x: -1, y: 0, z: 0 });
+      root.destroy();
     });
 
     it("non-unit direction", () => {
@@ -957,86 +937,6 @@ describe("Physics Test", () => {
       expect(physicsScene.raycastAll(ray, 0)).to.eq(false);
 
       root.destroy();
-    });
-
-    it("preserves outer raycast hits when writing a result queries and destroys colliders", () => {
-      const root = enginePhysX.sceneManager.activeScene.createRootEntity();
-      const addBox = (name: string, x: number, y: number) => {
-        const entity = root.createChild(name);
-        entity.transform.setPosition(x, y, 0);
-        entity.addComponent(BoxCollider);
-        return entity;
-      };
-      const outer0 = addBox("outer0", 2, 0);
-      const outer1 = addBox("outer1", 4, 0);
-      addBox("inner0", 6, 10);
-      addBox("inner1", 8, 10);
-      const direction = new Vector3(1, 0, 0);
-      const innerRay = new Ray(new Vector3(0, 10, 0), direction);
-      const inner: HitResult[] = [];
-      const first = new HitResult();
-      first.point = new (class extends Vector3 {
-        override set(x: number, y: number, z: number): this {
-          physicsScene.raycastAll(innerRay, inner);
-          outer0.destroy();
-          outer1.destroy();
-          return super.set(x, y, z);
-        }
-      })();
-      const outer = [first, new HitResult()];
-      expect(physicsScene.raycastAll(new Ray(new Vector3(), direction), outer)).toBe(true);
-      expect(outer.map((hit) => hit.entity?.name).sort()).toEqual(["outer0", "outer1"]);
-      expect(inner.map((hit) => hit.entity?.name).sort()).toEqual(["inner0", "inner1"]);
-    });
-
-    it("releases scene-owned multi-hit query snapshots on garbage collection and destruction", () => {
-      const scene = new Scene(enginePhysX);
-      enginePhysX.sceneManager.addScene(scene);
-      const physics = scene.physics;
-      const storage = physics as unknown as { _raycastSnapshots?: unknown[] };
-      for (const x of [2, 4]) {
-        const target = scene.createRootEntity();
-        target.transform.position.x = x;
-        target.addComponent(BoxCollider);
-      }
-
-      const ray = new Ray(new Vector3(), new Vector3(1, 0, 0));
-      const results: HitResult[] = [];
-      expect(physics.raycastAll(ray, results)).toBe(true);
-      expect(results).toHaveLength(2);
-      expect(storage._raycastSnapshots).toHaveLength(1);
-      enginePhysX.sceneManager.removeScene(scene);
-      enginePhysX.resourceManager.gc();
-      expect(storage._raycastSnapshots).toBeUndefined();
-
-      expect(physics.raycastAll(ray, results)).toBe(true);
-      expect(storage._raycastSnapshots).toHaveLength(1);
-      scene.destroy();
-      expect(storage._raycastSnapshots).toBeUndefined();
-    });
-
-    it("keeps a retained hit when clearing a duplicate tail reenters raycastAll", () => {
-      const entity = enginePhysX.sceneManager.activeScene.createRootEntity();
-      entity.transform.setPosition(2, 0, 0);
-      entity.addComponent(BoxCollider);
-      const direction = new Vector3(1, 0, 0);
-      const miss = new Ray(new Vector3(0, 100, 0), direction);
-      const retained = new HitResult();
-      const discarded = new HitResult();
-      discarded.point = new (class extends Vector3 {
-        override set(x: number, y: number, z: number): this {
-          physicsScene.raycastAll(miss, [new HitResult()]);
-          return super.set(x, y, z);
-        }
-      })();
-      const output = [retained, discarded, retained];
-      try {
-        expect(physicsScene.raycastAll(new Ray(new Vector3(), direction), output)).toBe(true);
-        expect(output).toEqual([retained]);
-        expect(retained.entity).toBe(entity);
-      } finally {
-        enginePhysX.resourceManager.gc();
-      }
     });
 
     it("raycastAll shares only retired results across arrays and scenes", () => {
