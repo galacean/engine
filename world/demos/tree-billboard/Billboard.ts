@@ -20,6 +20,7 @@ import {
   createTreeCapture,
   initializeTreeLighting,
   registerTreeLightingIncludes,
+  setTreeColors,
   setTreeCaptureUsage
 } from "./TreeCapture";
 import { mipmappedTextureBytes } from "./TextureMemory";
@@ -30,6 +31,7 @@ import {
   compressCaptureTexture
 } from "./CaptureCompression";
 import program from "./Billboard.glsl?raw";
+import type { TreeColors } from "./TreeColors";
 
 const columns = BILLBOARD_ATLAS_AXIS,
   rows = BILLBOARD_ATLAS_AXIS;
@@ -237,6 +239,9 @@ export function createBillboard(
     },
     show(visible: boolean) {
       entity.isActive = visible;
+    },
+    setColors(colors: TreeColors) {
+      setTreeColors(material, colors);
     },
     setOptions(value: number, normals: boolean, depth: boolean) {
       material.shaderData.setFloat("material_Display", value);

@@ -23,6 +23,7 @@ import { createOctahedral, type CaptureDisplay } from "./Octahedral";
 import { BILLBOARD_VIEWS } from "./BillboardViews";
 import { OCTAHEDRAL_AXIS, octahedralGridSize, octahedralLayout } from "./OctahedralViews";
 import { loadTree, species } from "./Tree";
+import { treeColorControls, type TreeColors } from "./TreeColors";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("tree");
@@ -83,6 +84,16 @@ async function start() {
   const cards = createBillboard(engine, owner, camera, tree.size, target.y, light.reverseDirection);
   const floatCapture = captureFormat === "reference" && !!gl.getExtension("EXT_color_buffer_float");
   const octahedral = createOctahedral(engine, owner, camera, tree.size, target.y, light.reverseDirection, floatCapture);
+  function applyColors(colors: TreeColors) {
+    tree.setColors(colors);
+    cards.setColors(colors);
+    octahedral.setColors(colors);
+  }
+  const colorControls = treeColorControls(species, tree.defaultColors, (colors) => {
+    applyColors(colors);
+    refresh();
+  });
+  applyColors(colorControls.value);
   const displayInput = $<HTMLSelectElement>("display");
   const blending = $<HTMLInputElement>("blending");
   const useNormals = $<HTMLInputElement>("use-normals");
@@ -124,6 +135,7 @@ async function start() {
     try {
       setPreviewEnvironment(false);
       select("detail");
+      tree.captureNeutral(true);
       if (captures !== "octahedral")
         cards.bake(
           tile,
@@ -146,6 +158,7 @@ async function start() {
           Number(gridInput.value)
         );
     } finally {
+      tree.captureNeutral(false);
       capturing = false;
       setPreviewEnvironment(hadGround);
       select(previous);
@@ -284,6 +297,9 @@ async function start() {
     },
     get useBakedDepth() {
       return useDepth.checked;
+    },
+    get colors() {
+      return colorControls.value;
     },
     wind: false,
     fieldOfView: camera.fieldOfView

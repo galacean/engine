@@ -1,4 +1,5 @@
-import { Color, type Entity, Material, MeshRenderer, Shader, ShaderFactory, Vector4 } from "@galacean/engine";
+import { Color, type Entity, Material, MeshRenderer, Shader, ShaderFactory, Vector3, Vector4 } from "@galacean/engine";
+import type { TreeColors } from "./TreeColors";
 import vegetationSource from "@galacean/engine-terrain/shaders/Vegetation.shader?raw";
 import surfaceSource from "@galacean/engine-terrain/shaders/Surface.shader?raw";
 import packedData from "./ImpostorData.glsl?raw";
@@ -110,6 +111,12 @@ export function initializeTreeLighting(material: Material, centerY: number) {
   data.setVector4("material_BarkSurface", new Vector4(0, 0, 1, 1.5));
   data.setVector4("material_LeafSurface", new Vector4(0, 0, 1, 1.5));
   data.setColor("material_ProceduralTreeCanopyOcclusionColor", new Color(1, 1, 1, 1));
+  setTreeColors(material, { foliage: [1, 1, 1], bark: [1, 1, 1] });
+}
+
+export function setTreeColors(material: Material, colors: TreeColors) {
+  material.shaderData.setVector3("material_FoliageColor", new Vector3(...colors.foliage));
+  material.shaderData.setVector3("material_BarkColor", new Vector3(...colors.bark));
 }
 
 /** Compile out disabled capture values in both the visible and shadow passes. */

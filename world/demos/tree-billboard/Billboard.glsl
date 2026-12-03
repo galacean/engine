@@ -44,6 +44,10 @@ vec3 material_Center;
 vec3 material_Sun;
 float material_CaptureCenterY;
 float material_Display;
+#ifndef BILLBOARD_FOREST
+  vec3 material_FoliageColor;
+  vec3 material_BarkColor;
+#endif
 
 #ifdef BILLBOARD_SHADOW
   #define TERRAIN_PROJECT_SHADOW_CASTER_PASS
@@ -180,6 +184,8 @@ void frag(Varyings v) {
     vec3 albedo = color.rgb / color.a;
     #ifdef BILLBOARD_FOREST
       albedo *= mix(v.bark, v.foliage, leaf);
+    #else
+      albedo *= mix(material_BarkColor, material_FoliageColor, leaf);
     #endif
     float sourceY = v.sourceY;
     if (v.tile.y * material_Atlas.x + v.tile.x > 7.5) sourceY += (depth - 0.5) * material_Atlas.w;

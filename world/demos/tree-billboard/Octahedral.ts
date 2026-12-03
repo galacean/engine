@@ -36,8 +36,10 @@ import {
   createTreeCapture,
   initializeTreeLighting,
   registerTreeLightingIncludes,
+  setTreeColors,
   setTreeCaptureUsage
 } from "./TreeCapture";
+import type { TreeColors } from "./TreeColors";
 
 export type CaptureDisplay = "appearance" | "normals" | "depth";
 const displayValue = { appearance: 0, normals: 1, depth: 2 };
@@ -200,6 +202,9 @@ export function createOctahedral(
     },
     setSunDirection(direction: Vector3) {
       data.setVector3("material_Sun", direction);
+    },
+    setColors(colors: TreeColors) {
+      setTreeColors(material, colors);
     },
     setOptions(nextDisplay: CaptureDisplay, blending: boolean, depthCorrection: boolean, normals = true) {
       display = nextDisplay;

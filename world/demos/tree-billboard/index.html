@@ -66,6 +66,18 @@
             </select></label
           >
           <label
+            >Tree colors
+            <select id="color-preset">
+              <option value="source">Source colors</option>
+              <option value="seeded">Seeded variation</option>
+              <option value="custom">Custom colors</option>
+            </select>
+          </label>
+          <label>Color seed <input id="color-seed" type="number" step="1" value="1729" style="width: 120px" /></label>
+          <label>Foliage color <input id="foliage-color" type="color" value="#ffffff" /></label>
+          <label>Bark color <input id="bark-color" type="color" value="#ffffff" /></label>
+          <p class="description">Shared by mesh, billboard and octahedral views. Colors change without rebaking.</p>
+          <label
             >Octahedral grid / half
             <select id="octahedral-grid">
               <option value="4">4 × 4 / half · 8 views</option>

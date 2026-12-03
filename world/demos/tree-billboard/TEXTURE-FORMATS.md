@@ -47,6 +47,16 @@ Same-view checks at 25 m (single tree) and 300 m (forest centre) showed changes 
 
 Both representations in both demos were checked with normal/depth compression, including rebakes, grid changes, captured-map inspection and the independent normal/depth switches. The GPU test samples real compressed texels and their smallest mip to reject accidental sRGB decoding/filtering and verify all four packed channels. Both GPU compression tests and both preview builds pass; the 22 pre-existing World typecheck diagnostics are unchanged. No frame-rate benchmark was run.
 
+## Single-tree color variants
+
+The single-tree lab exposes source colors, seeded variation using the production bark/foliage rules, the five actual oil-paint tree palette swatches, and independent custom foliage/bark color pickers. All mesh LODs and both captured representations receive the same linear RGB values; the HTML color pickers display sRGB. Palette presets retain their exact source values instead of being rounded through the pickers.
+
+Captures use neutral instance colors. Billboard and octahedral shaders apply the chosen bark/foliage colors after sampling, using the existing leaf-weight map. Recoloring updates mesh instance colors and card uniforms without rebuilding or encoding textures. Manual rebakes still capture neutral colors and restore the selected appearance. Texture-format reloads retain the colors and camera controls.
+
+Checked in Chrome / ANGLE Metal on 2026-12-03 at 30 m, heading 135°, elevation 8°, shadows on, 4×4/half and 128 px/view. All five representation settings were exercised with source colors, two deterministic variation seeds, an oil-paint swatch, foliage-only recoloring, and independent bark recoloring, with both `ktx2` and `ktx2-all`. The reset screenshots matched the original screenshots exactly. Color changes left both atlas images and compression metadata unchanged. Encoding requests stayed at 2 in `ktx2` and 4 in `ktx2-all`; resident atlas bytes stayed at 2,228,301 and 1,114,281 respectively. Rebaking each representation under custom colors preserved both the neutral atlas image and the rendered image exactly. No browser errors occurred. Both demo entries built; World typecheck diagnostics match the same 22 baseline errors.
+
+This tests color variation in the lab. It does not wire these experimental representations into Seed World's live template, authored pigment or seasonal update paths.
+
 ## Checked on 2026-12-03
 
 Chrome / ANGLE Metal on Apple M3 Pro selected **ASTC 4x4**. Seed 1729, 4x4/half grid (8 captures), 128 px per octahedral view; forest billboards use 256 px per view. The forest shares two species captures across 1,024 trees.

@@ -45,6 +45,10 @@ vec4 material_Atlas; // Logical grid width (half captured), tile pixels, capture
 float material_Display;
 float material_CaptureCenterY;
 vec3 material_Sun;
+#ifndef OCTAHEDRAL_FOREST
+  vec3 material_FoliageColor;
+  vec3 material_BarkColor;
+#endif
 
 #ifdef OCTAHEDRAL_SHADOW
   #define TERRAIN_PROJECT_SHADOW_CASTER_PASS
@@ -322,6 +326,8 @@ void frag(Varyings v) {
     vec3 normal = octahedralSurfaceNormal(a.normal + b.normal + c.normal, v);
     #ifdef OCTAHEDRAL_FOREST
       rgb *= mix(v.bark, v.foliage, leaf);
+    #else
+      rgb *= mix(material_BarkColor, material_FoliageColor, leaf);
     #endif
     v.positionWS = surfacePosition;
     v.positionCS = clip;

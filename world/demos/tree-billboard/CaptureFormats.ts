@@ -15,7 +15,9 @@ export function captureFormatControl(): CaptureFormat {
     const saved = params.get(`preview.${control.id}`);
     if (saved === null) continue;
     if (control instanceof HTMLInputElement && control.type === "checkbox") control.checked = saved === "true";
-    else if (control instanceof HTMLSelectElement) {
+    else if (control instanceof HTMLInputElement && control.type === "color") {
+      if (/^#[0-9a-f]{6}$/i.test(saved)) control.value = saved;
+    } else if (control instanceof HTMLSelectElement) {
       if (Array.from(control.options).some((option) => option.value === saved)) control.value = saved;
     } else if (Number.isFinite(Number(saved))) control.value = saved;
   }

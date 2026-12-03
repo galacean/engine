@@ -1,9 +1,11 @@
-import { type Camera, type Entity } from "@galacean/engine";
+import { type Camera, type Entity, Vector4 } from "@galacean/engine";
+import { PLANT_SPECIES_MATERIALS } from "@galacean/engine-vegetation/asset-assembly/PlantSpeciesCatalog";
 import {
   buildInstancedUnderstoryRecord,
   NaturalUnderstoryInstancedPool
 } from "@galacean/engine-world-planning/spatial/runtime/NaturalUnderstoryInstancedPool";
 import { loadBenchmarkTrees } from "../forest-benchmark/Forest";
+import type { TreeColors } from "./TreeColors";
 
 export const species = "SM_BirchTree_02";
 export type MeshMode = "auto" | "detail" | "low";
@@ -11,7 +13,9 @@ export type MeshMode = "auto" | "detail" | "low";
 export async function loadTree(owner: Entity, camera: Camera) {
   const [tree] = await loadBenchmarkTrees(owner, camera, [species]);
   const pool = new NaturalUnderstoryInstancedPool(owner, camera, species, { shadowLodPolicy: "lowest" });
-  function record(mode: MeshMode) {
+  const defaultColors: TreeColors = { foliage: tree.foliageColor, bark: tree.barkColor };
+  let colors = defaultColors;
+  function record(mode: MeshMode, color: TreeColors | null) {
     const levels =
       mode === "auto"
         ? tree.levels
@@ -44,22 +48,49 @@ export async function loadTree(owner: Entity, camera: Camera) {
       interactionOccluder: false,
       pickId: undefined,
       excluded: false,
-      resolveColor: (binding) => binding.renderer.shaderData.getVector4("renderer_AssetAssemblyColor"),
+      resolveColor(binding) {
+        if (!color) return new Vector4(1, 1, 1, 1);
+        const source = binding.renderer.shaderData.getVector4("renderer_AssetAssemblyColor");
+        const role = PLANT_SPECIES_MATERIALS[species]?.[binding.materialId]?.role;
+        const rgb = role === "leaf" ? color.foliage : role === "bark" ? color.bark : undefined;
+        return rgb ? new Vector4(...rgb, source?.w ?? 1) : source;
+      },
       resolveOverrideMask: () => [0, 0, 0],
       isGrassMaterial: () => false
     });
   }
-  const records = { auto: record("auto"), detail: record("detail"), low: record("low") };
+  const makeRecords = () => ({
+    auto: record("auto", colors),
+    detail: record("detail", colors),
+    low: record("low", colors)
+  });
+  let records = makeRecords();
+  const neutral = record("detail", null);
+  let capturing = false;
   let active: MeshMode | undefined;
+  function publish() {
+    if (active) pool.setCell("birch", [capturing ? neutral : records[active]]);
+    else pool.removeCell("birch");
+  }
   return {
     height: tree.height,
     size: tree.size,
     thresholds: tree.levels.map((l) => l.screenRelativeTransitionHeight),
+    defaultColors,
+    setColors(next: TreeColors) {
+      if ((["foliage", "bark"] as const).every((role) => next[role].every((v, i) => v === colors[role][i]))) return;
+      colors = next;
+      records = makeRecords();
+      publish();
+    },
+    captureNeutral(enabled: boolean) {
+      capturing = enabled;
+      publish();
+    },
     select(mode?: MeshMode) {
       if (active === mode) return;
-      if (active) pool.removeCell("birch");
       active = mode;
-      if (mode) pool.setCell("birch", [records[mode]]);
+      publish();
     },
     update() {
       if (active) pool.update(Infinity, false, 0);
