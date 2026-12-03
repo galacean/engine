@@ -2,6 +2,7 @@ import {
   AnimationClip,
   AnimationEvent,
   AnimationFloatCurve,
+  AnimationVector3Curve,
   Animator,
   AnimatorConditionMode,
   AnimatorController,
@@ -20,7 +21,7 @@ import {
 } from "@galacean/engine-core";
 import "@galacean/engine-loader";
 import type { GLTFResource } from "@galacean/engine-loader";
-import { Quaternion } from "@galacean/engine-math";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { glbResource } from "./model/fox";
@@ -230,19 +231,72 @@ describe("Animator test", function () {
 
     clip.curveBindings[1].curve = replacement;
     expect(clip.length).toBe(0.5);
-    const readReplacementLength = vi.spyOn(replacement, "length", "get");
     curve.removeKey(1);
     expect(clip.length).toBe(0.5);
-    expect(readReplacementLength).not.toHaveBeenCalled();
     expect(otherClip.length).toBe(0);
-    readReplacementLength.mockRestore();
+    replacement.setKey(0, { time: 3, value: 1 });
+    expect(clip.length).toBe(3);
+
+    curve.addKey({ time: 1, value: 1 });
+    replacement.clearKeys();
+    clip.addCurveBinding("", Transform, "position.z", curve);
+    expect(clip.length).toBe(1);
 
     clip.clearCurveBindings();
-    replacement.clearKeys();
+    replacement.addKey({ time: 2, value: 2 });
     expect(clip.length).toBe(0);
     clip.destroy();
     otherClip.destroy();
     entity.destroy();
+  });
+
+  it("serializes authored binding snapshots without the packed curve storage", () => {
+    const { clip, entity } = createLoopAnimator();
+    const binding = clip.curveBindings[0];
+    const curve = binding.curve!;
+    const keys = Array.from({ length: curve.keyCount }, (_, index) => curve.getKey(index));
+    try {
+      expect(JSON.parse(JSON.stringify({ ...binding, curve: { keys } }))).toEqual({
+        relativePath: "",
+        typeIndex: 0,
+        property: "position.x",
+        curve: {
+          keys: [
+            { time: 0, value: 0 },
+            { time: 1, value: 1 }
+          ]
+        }
+      });
+    } finally {
+      entity.destroy();
+      clip.destroy();
+    }
+  });
+
+  it("samples a replacement curve with its own value type", () => {
+    class Target extends Script {
+      value: number | Vector3 = 0;
+    }
+    const entity = new Entity(engine);
+    const target = entity.addComponent(Target);
+    const clip = new AnimationClip("replacement");
+    const scalar = new AnimationFloatCurve();
+    scalar.addKey({ time: 0, value: 5 });
+    clip.addCurveBinding("", Target, "value", scalar);
+
+    try {
+      clip.sampleAnimation(entity, 0);
+      expect(target.value).toBe(5);
+      const vector = new AnimationVector3Curve();
+      vector.addKey({ time: 0, value: new Vector3(1, 2, 3) });
+      target.value = new Vector3();
+      clip.curveBindings[0].curve = vector;
+      clip.sampleAnimation(entity, 0);
+      expect(target.value).toMatchObject({ x: 1, y: 2, z: 3 });
+    } finally {
+      clip.destroy();
+      entity.destroy();
+    }
   });
 
   it("animator speed value", () => {

@@ -17,8 +17,6 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
   /** @internal */
   static readonly _supportInterpolationMode = true;
 
-  protected declare _values: TypedArray;
-
   /**
    * @internal
    */
@@ -57,10 +55,7 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
     return 0;
   }
 
-  constructor() {
-    super();
-    this._evaluateData.value = 0;
-  }
+  protected declare _values: TypedArray;
 
   protected override _evaluateKey(index: number): number {
     return this._values[this._hasTangents ? index * 3 + 1 : index];

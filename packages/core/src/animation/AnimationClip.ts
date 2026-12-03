@@ -2,7 +2,7 @@ import { EngineObject } from "../base/EngineObject";
 import { Component } from "../Component";
 import { ComponentConstructor, Entity } from "../Entity";
 import { UpdateFlagManager } from "../UpdateFlagManager";
-import { AnimationClipCurveBinding } from "./AnimationClipCurveBinding";
+import { AnimationClipCurveBinding, curveKey } from "./AnimationClipCurveBinding";
 import { AnimationCurve } from "./animationCurve/AnimationCurve";
 import { AnimationEvent } from "./AnimationEvent";
 import { AnimationCurveOwner } from "./internal/animationCurveOwner/AnimationCurveOwner";
@@ -18,8 +18,8 @@ export class AnimationClip extends EngineObject {
   /** @internal */
   _updateFlagManager: UpdateFlagManager = new UpdateFlagManager();
 
-  private _length = { value: 0 };
-  private _invalidateLength = AnimationClip._createLengthInvalidator(this._length);
+  private _length = 0;
+  private _lengthVersion = -1;
   private _events: AnimationEvent[] = [];
 
   /**
@@ -40,15 +40,16 @@ export class AnimationClip extends EngineObject {
    * Animation length in seconds.
    */
   get length(): number {
-    const cache = this._length;
-    if (cache.value < 0) {
+    if (this._lengthVersion !== AnimationCurve._lengthVersion) {
+      const bindings = this._curveBindings;
       let length = 0;
-      for (const binding of this._curveBindings) {
-        length = Math.max(length, binding.curve?.length ?? 0);
+      for (let i = 0, n = bindings.length; i < n; i++) {
+        length = Math.max(length, bindings[i].curve?.length ?? 0);
       }
-      cache.value = length;
+      this._length = length;
+      this._lengthVersion = AnimationCurve._lengthVersion;
     }
-    return cache.value;
+    return this._length;
   }
 
   /**
@@ -187,38 +188,30 @@ export class AnimationClip extends EngineObject {
       curveBinding.property = <string>curveOrSetPropertyPathOrGetPropertyPath;
       if (typeof curveOrGetPropertyPath === "string") {
         curveBinding.getProperty = curveOrGetPropertyPath;
-        curveBinding.curve = curve;
+        curveBinding[curveKey] = curve;
       } else {
-        curveBinding.curve = curveOrGetPropertyPath;
+        curveBinding[curveKey] = curveOrGetPropertyPath;
       }
     } else {
       curveBinding.property = propertyOrSetPropertyPathOrComponentIndex;
       if (typeof curveOrSetPropertyPathOrGetPropertyPath === "string") {
         curveBinding.getProperty = curveOrSetPropertyPathOrGetPropertyPath;
-        curveBinding.curve = <AnimationCurve<KeyframeValueType>>curveOrGetPropertyPath;
+        curveBinding[curveKey] = <AnimationCurve<KeyframeValueType>>curveOrGetPropertyPath;
       } else {
-        curveBinding.curve = curveOrSetPropertyPathOrGetPropertyPath;
+        curveBinding[curveKey] = curveOrSetPropertyPathOrGetPropertyPath;
       }
     }
 
-    curveBinding._setLengthChangedListener(this._invalidateLength);
-    const cache = this._length;
-    if (cache.value >= 0) {
-      cache.value = Math.max(cache.value, curveBinding.curve!.length);
-    }
     this._curveBindings.push(curveBinding);
+    this._lengthVersion = -1;
   }
 
   /**
    * Clears all curve bindings from the clip.
    */
   clearCurveBindings(): void {
-    const bindings = this._curveBindings;
-    for (const binding of bindings) {
-      binding._setLengthChangedListener(undefined);
-    }
-    bindings.length = 0;
-    this._length.value = 0;
+    this._curveBindings.length = 0;
+    this._lengthVersion = -1;
   }
 
   /**
@@ -253,12 +246,5 @@ export class AnimationClip extends EngineObject {
   protected override _onDestroy(): void {
     this.clearCurveBindings();
     super._onDestroy();
-  }
-
-  private static _createLengthInvalidator(cache: { value: number }): () => void {
-    // A retained curve should not hold its clip and the other curves alive
-    return () => {
-      cache.value = -1;
-    };
   }
 }

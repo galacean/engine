@@ -36,9 +36,4 @@ export class AnimationBoolCurve extends AnimationCurve<boolean> {
   static _additiveValue(value: boolean, _weight: number, _source: boolean): boolean {
     return value;
   }
-
-  constructor() {
-    super();
-    this._evaluateData.value = false;
-  }
 }

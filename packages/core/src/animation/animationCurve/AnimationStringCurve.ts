@@ -36,9 +36,4 @@ export class AnimationStringCurve extends AnimationCurve<string> {
   static _additiveValue(value: string, _weight: number, _source: string): string {
     return value;
   }
-
-  constructor() {
-    super();
-    this._evaluateData.value = "";
-  }
 }

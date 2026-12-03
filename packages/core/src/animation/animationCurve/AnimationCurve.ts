@@ -6,8 +6,6 @@ import { Keyframe, KeyframeValueType } from "../Keyframe";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
 const EMPTY_FLOAT64 = new Float64Array(0);
-const MISSING_IN_TANGENT = 1;
-const MISSING_OUT_TANGENT = 2;
 
 /**
  * Store a collection of Keyframes that can be evaluated over time.
@@ -19,6 +17,9 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    */
   static readonly _keyValueSize: number | null = null;
 
+  /** @internal */
+  static _lengthVersion = 0;
+
   protected _values: TypedArray | V[];
   protected _keyCount: number = 0;
   protected _valueSize: number = 0;
@@ -27,11 +28,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   protected _interpolation: InterpolationType;
 
   private _times: TypedArray = EMPTY_FLOAT64;
-  // Mixed authored keys can omit a tangent or explicitly supply NaN
-  private _missingTangents?: Uint8Array;
   private _isBufferShared: boolean = false;
   private _type: IAnimationCurveCalculator<V>;
-  private _lengthListeners?: (() => void) | (() => void)[];
 
   /**
    * The interpolationType of the animation curve.
@@ -85,8 +83,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   /**
    * Read a snapshot of the keyframe at the specified index.
    * Call `setKey` to apply edits to the returned snapshot.
-   * On interpolatable curves, an omitted incoming or outgoing tangent is returned as `undefined`.
-   * @param index - Keyframe index in `[0, keyCount)`
+   * On interpolatable curves, omitted tangents and tangents with no non-NaN components read back as `undefined`.
+   * @param index - Integer keyframe index in `[0, keyCount)`
    * @param out - Optional keyframe instance to populate and return (compatible `value` and tangent objects are reused in place)
    * @throws RangeError If `index` is out of range `[0, keyCount)`
    */
@@ -100,9 +98,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     let outOffset = -1;
     if (this._hasTangents) {
       offset = (index * 3 + 1) * width;
-      const missing = this._missingTangents?.[index] ?? 0;
-      if (!(missing & MISSING_IN_TANGENT)) inOffset = offset - width;
-      if (!(missing & MISSING_OUT_TANGENT)) outOffset = offset + width;
+      inOffset = this._getTangentOffset(offset - width);
+      outOffset = this._getTangentOffset(offset + width);
     }
     this._readKeyAt(offset, key, inOffset, outOffset);
     return key;
@@ -110,7 +107,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
   /**
    * Replace the keyframe at the specified index while maintaining ascending time order.
-   * @param index - Keyframe index in `[0, keyCount)`
+   * @param index - Integer keyframe index in `[0, keyCount)`
    * @param key - Replacement keyframe (timestamps and numeric values are copied into storage)
    * @returns Index of the keyframe after reordering
    * @throws RangeError If `index` is out of range `[0, keyCount)`
@@ -135,7 +132,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
     const width = this._getKeyValueSize(keys[0]);
     const discrete = Array.isArray(this._values);
-    const supportsTangents = !discrete && this._type._supportInterpolationMode;
+    const supportsTangents = this._type._supportInterpolationMode;
     let hasTangents = false;
     let ordered = true;
     for (let i = 0; i < count; i++) {
@@ -155,14 +152,12 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     const sortedKeys = ordered ? keys : keys.slice().sort((a, b) => a.time - b.time);
     const times = new Float64Array(count);
     const values = discrete ? new Array<V>(count) : new Float64Array(count * width * (hasTangents ? 3 : 1));
-    let missingTangents: Uint8Array | undefined;
     for (let i = 0; i < count; i++) {
       const key = sortedKeys[i];
       times[i] = key.time;
       this._writeKey(values, i, key, width, hasTangents);
-      if (hasTangents) missingTangents = recordMissingTangents(missingTangents, i, key, count);
     }
-    this._replaceKeys(times, values, width, hasTangents, false, missingTangents);
+    this._replaceKeys(times, values, width, hasTangents, false);
   }
 
   /**
@@ -176,7 +171,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
   /**
    * Remove the keyframe at the specified index.
-   * @param index - Keyframe index in `[0, keyCount)`
+   * @param index - Integer keyframe index in `[0, keyCount)`
    * @throws RangeError If `index` is out of range `[0, keyCount)`
    */
   removeKey(index: number): void {
@@ -196,7 +191,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     if (Array.isArray(this._values)) {
       this._values.length = this._keyCount;
     }
-    this._notifyLengthChanged(lastLength);
+    this._updateLengthVersion(lastLength);
   }
 
   /**
@@ -211,29 +206,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     this._evaluateData.curKeyframeIndex = 0;
     this._clearValues();
     this._isBufferShared = false;
-    this._notifyLengthChanged(lastLength);
-  }
-
-  /** @internal */
-  _addLengthChangedListener(listener: () => void): void {
-    const listeners = this._lengthListeners;
-    if (!listeners) this._lengthListeners = listener;
-    else if (typeof listeners === "function") this._lengthListeners = [listeners, listener];
-    else listeners.push(listener);
-  }
-
-  /** @internal */
-  _removeLengthChangedListener(listener: () => void): void {
-    const listeners = this._lengthListeners;
-    if (typeof listeners === "function") {
-      if (listeners === listener) this._lengthListeners = undefined;
-    } else if (listeners) {
-      const index = listeners.indexOf(listener);
-      if (index !== -1) {
-        listeners.splice(index, 1);
-        if (listeners.length === 1) this._lengthListeners = listeners[0];
-      }
-    }
+    this._updateLengthVersion(lastLength);
   }
 
   /**
@@ -320,7 +293,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @param times - Non-decreasing timestamps in seconds
    * @param values - Values per key, packed as `[inTangent, value, outTangent]` when `hasTangents` is true
    * @param hasTangents - Whether the numeric values include tangents
-   * @throws Error If value storage or length does not match the curve and timestamps
+   * @throws Error If the value count does not match the curve and timestamps
    * @remarks The loader must leave borrowed buffers unchanged after publishing the curve. Curve edits copy them on first write.
    * @internal
    */
@@ -335,10 +308,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     }
 
     const discrete = Array.isArray(this._values);
-    if (discrete !== Array.isArray(values)) {
-      throw new Error("Keyframe values do not match the curve's storage format.");
-    }
-    const tangents = !discrete && this._type._supportInterpolationMode && hasTangents;
+    const tangents = this._type._supportInterpolationMode && hasTangents;
     const scalarCount = count * (tangents ? 3 : 1);
     const width = discrete ? 1 : this._type._keyValueSize || values.length / scalarCount;
     if (!Number.isInteger(width) || values.length !== scalarCount * width) {
@@ -349,12 +319,10 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
   protected _clearValues(): void {
     this._values = Array.isArray(this._values) ? [] : EMPTY_FLOAT64;
-    this._missingTangents = undefined;
   }
 
-  protected _evaluateKey(index: number, out: V): V {
-    const value = (this._values as V[])[index];
-    return this._type._isCopyMode ? this._type._setValue(value, out) : value;
+  protected _evaluateKey(index: number, _out: V): V {
+    return (this._values as V[])[index];
   }
 
   protected _evaluateLinear(curIndex: number, _nextIndex: number, _t: number, out: V): V {
@@ -421,18 +389,23 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     }
 
     this._writeKey(values, target, key, width, this._hasTangents);
-    if (this._hasTangents) {
-      this._missingTangents = recordMissingTangents(this._missingTangents, target, key, times.length);
-    }
     times[target] = time;
     this._keyCount = nextCount;
-    this._notifyLengthChanged(lastLength);
+    this._updateLengthVersion(lastLength);
     return target;
   }
 
   private _getKeyValueSize(key: Keyframe<V>): number {
     const width = this._type._keyValueSize;
     return width === 0 ? (key.value as number[] | Float32Array).length : (width ?? 0);
+  }
+
+  private _getTangentOffset(offset: number): number {
+    const values = this._values;
+    for (let i = offset, end = offset + this._valueSize; i < end; i++) {
+      if (!Number.isNaN(values[i])) return offset;
+    }
+    return -1;
   }
 
   private _writeKey(
@@ -479,14 +452,6 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     const promoteTangents = needTangents && !this._hasTangents;
     const minValuesLength = minKeyCount * newStride;
 
-    const missing = this._missingTangents;
-    if ((promoteTangents && count > 0) || (missing && missing.length < minKeyCount)) {
-      const next = new Uint8Array(this._times.length);
-      if (missing) next.set(missing);
-      else next.fill(MISSING_IN_TANGENT | MISSING_OUT_TANGENT, 0, count);
-      this._missingTangents = next;
-    }
-
     if (promoteTangents || this._isBufferShared || oldValues.length < minValuesLength) {
       const nextValuesCap = this._times.length * newStride;
       const nextValues = nextValuesCap > 0 ? new Float64Array(nextValuesCap) : EMPTY_FLOAT64;
@@ -512,7 +477,6 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
   private _moveKeys(dstIndex: number, srcIndex: number, endIndex: number): void {
     this._times.copyWithin(dstIndex, srcIndex, endIndex);
-    this._missingTangents?.copyWithin(dstIndex, srcIndex, endIndex);
     const values = this._values;
     const stride = Array.isArray(values) ? 1 : this._valueSize * (this._hasTangents ? 3 : 1);
     values.copyWithin(dstIndex * stride, srcIndex * stride, endIndex * stride);
@@ -523,8 +487,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     values: TypedArray | V[],
     width: number,
     hasTangents: boolean,
-    shared: boolean,
-    missingTangents?: Uint8Array
+    shared: boolean
   ): void {
     const lastLength = this.length;
     this._values = values;
@@ -532,37 +495,18 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     this._keyCount = times.length;
     this._valueSize = width;
     this._hasTangents = hasTangents;
-    this._missingTangents = missingTangents;
     this._isBufferShared = shared;
     this._evaluateData.curKeyframeIndex = 0;
-    this._notifyLengthChanged(lastLength);
+    this._updateLengthVersion(lastLength);
   }
 
-  private _notifyLengthChanged(lastLength: number): void {
-    const listeners = this._lengthListeners;
-    if (!listeners || lastLength === this.length) return;
-    if (typeof listeners === "function") listeners();
-    else for (const listener of listeners) listener();
+  private _updateLengthVersion(lastLength: number): void {
+    if (lastLength !== this.length) AnimationCurve._lengthVersion++;
   }
 
   private _checkIndex(index: number): void {
-    if (!Number.isInteger(index) || index < 0 || index >= this._keyCount) {
+    if (index < 0 || index >= this._keyCount) {
       throw new RangeError(`Keyframe index ${index} out of range [0, ${this._keyCount}).`);
     }
   }
-}
-
-function recordMissingTangents<V extends KeyframeValueType>(
-  flags: Uint8Array | undefined,
-  index: number,
-  key: Keyframe<V>,
-  capacity: number
-): Uint8Array | undefined {
-  const missing =
-    (key.inTangent === undefined ? MISSING_IN_TANGENT : 0) | (key.outTangent === undefined ? MISSING_OUT_TANGENT : 0);
-  if (missing || flags) {
-    flags ??= new Uint8Array(capacity);
-    flags[index] = missing;
-  }
-  return flags;
 }

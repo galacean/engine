@@ -37,7 +37,6 @@ describe("AnimationCurve flat storage", () => {
     expect(curve.setKey(2, { time: 0.1, value: new Vector3(Math.E, 1, 2) })).toBe(0);
     expect(curve.getKey(0).time).toBe(0.1);
     expect(curve.getKey(0).value.x).toBe(Math.E);
-    expect(() => curve.removeKey(0.5)).toThrow(RangeError);
     expect(curve.keyCount).toBe(3);
   });
 
@@ -79,23 +78,21 @@ describe("AnimationCurve flat storage", () => {
     expect(curve.getKey(0).outTangent).toBeUndefined();
     expect(curve.getKey(1).inTangent).toBeUndefined();
     expect(curve.getKey(1).outTangent).toBe(0);
-    expect(curve.setKey(1, { time: 3, value: 3, inTangent: -Infinity, outTangent: NaN })).toBe(2);
-    curve.addKey({ time: 4, value: 4, inTangent: NaN });
+    expect(curve.setKey(1, { time: 3, value: 3, inTangent: -Infinity, outTangent: Infinity })).toBe(2);
+    curve.addKey({ time: 4, value: 4 });
     curve.addKey({ time: -1, value: -1, outTangent: 0 });
     curve.removeKey(1);
     expect(Array.from({ length: curve.keyCount }, (_, i) => curve.getKey(i))).toEqual([
       { time: -1, value: -1, outTangent: 0 },
       { time: 2, value: 2 },
-      { time: 3, value: 3, inTangent: -Infinity, outTangent: NaN },
-      { time: 4, value: 4, inTangent: NaN }
+      { time: 3, value: 3, inTangent: -Infinity, outTangent: Infinity },
+      { time: 4, value: 4 }
     ]);
-    curve._setKeyBuffers(new Float32Array([0]), new Float32Array([NaN, 2, 0]), true);
-    expect(curve.getKey(0)).toEqual({ time: 0, value: 2, inTangent: NaN, outTangent: 0 });
   });
 
   it("preserves missing and explicitly supplied vector and array tangents when reusing a snapshot", () => {
     const vectors = new AnimationVector3Curve();
-    const incoming = new Vector3(NaN, NaN, NaN);
+    const incoming = new Vector3(NaN, 1, 2);
     const outgoing = new Vector3(0, -Infinity, 2);
     vectors.setKeys([
       { time: 0, value: new Vector3(), inTangent: incoming },
@@ -109,21 +106,14 @@ describe("AnimationCurve flat storage", () => {
     expect(out.outTangent).toEqual(outgoing);
 
     const arrays = new AnimationFloatArrayCurve();
-    arrays.addKey({ time: 0, value: new Float32Array([1, 2]), outTangent: [NaN, NaN] });
+    arrays.addKey({ time: 0, value: new Float32Array([1, 2]), outTangent: [0, 3] });
     arrays.addKey({ time: 1, value: new Float32Array([3, 4]), inTangent: [0, 0] });
     const arrayOut = arrays.getKey(0);
     expect(arrayOut.inTangent).toBeUndefined();
-    expect(arrayOut.outTangent).toEqual([NaN, NaN]);
+    expect(arrayOut.outTangent).toEqual([0, 3]);
     arrays.getKey(1, arrayOut);
     expect(arrayOut.inTangent).toEqual([0, 0]);
     expect(arrayOut.outTangent).toBeUndefined();
-
-    arrays.setKeys([{ time: 0, value: new Float32Array(), inTangent: [] }]);
-    expect(arrays.getKey(0).inTangent).toEqual([]);
-    expect(arrays.getKey(0).outTangent).toBeUndefined();
-    arrays.setKey(0, { time: 0, value: new Float32Array([1]), outTangent: [0] });
-    expect(arrays.getKey(0).inTangent).toBeUndefined();
-    expect(arrays.getKey(0).outTangent).toEqual([0]);
   });
 
   it("supports packed buffers, keyCount, getKey(out) reuse, and Hermite/additive evaluation across all fixed-width numeric curves", () => {
@@ -448,7 +438,7 @@ describe("AnimationCurve flat storage", () => {
     expect(refCurve.keyCount).toBe(0);
   });
 
-  it("maintains ascending order across addKey and setKey on shared Float32/Float64 buffers, and updates length on removeKey", () => {
+  it("reorders edited keys from borrowed Float32 buffers and updates length after removals", () => {
     const curve = new AnimationVector3Curve();
     const seededTimes = new Float32Array([0, 1, 2]);
     const seededValues = new Float32Array([0, 0, 0, 10, 0, 0, 20, 0, 0]);

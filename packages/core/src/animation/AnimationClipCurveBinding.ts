@@ -1,13 +1,16 @@
 import { Component } from "../Component";
 import { ComponentConstructor, Entity } from "../Entity";
 import { KeyframeValueType } from "./Keyframe";
-import { AnimationCurve } from "./animationCurve";
+import { AnimationCurve } from "./animationCurve/AnimationCurve";
 import { IAnimationCurveCalculator } from "./animationCurve/interfaces/IAnimationCurveCalculator";
 import { AnimationCurveLayerOwner } from "./internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "./internal/animationCurveOwner/AnimationCurveOwner";
 
-// Keep the backing curve out of binding JSON
-const curveKey = Symbol();
+/**
+ * Keeps packed curve storage out of serialized binding snapshots.
+ * @internal
+ */
+export const curveKey = Symbol("curve");
 
 /**
  * Associate AnimationCurve and the Entity
@@ -33,8 +36,8 @@ export class AnimationClipCurveBinding {
    * @remarks support property:"a.b", array: "a.b[0]", method: "a.b('c', 0)"
    */
   getProperty?: string;
-  private [curveKey]: AnimationCurve<KeyframeValueType> | undefined;
-  private _lengthChangedListener: (() => void) | undefined;
+  /** @internal */
+  [curveKey]: AnimationCurve<KeyframeValueType> | undefined;
   private _tempCurveOwner: WeakMap<Entity, AnimationCurveOwner<KeyframeValueType>> | undefined;
 
   /** The animation curve. */
@@ -43,24 +46,10 @@ export class AnimationClipCurveBinding {
   }
 
   set curve(curve: AnimationCurve<KeyframeValueType> | undefined) {
-    const previous = this[curveKey];
-    if (curve === previous) return;
-    const listener = this._lengthChangedListener;
-    if (listener) previous?._removeLengthChangedListener(listener);
+    if (curve === this[curveKey]) return;
     this[curveKey] = curve;
     this._tempCurveOwner = undefined;
-    if (listener) {
-      curve?._addLengthChangedListener(listener);
-      listener();
-    }
-  }
-
-  /** @internal */
-  _setLengthChangedListener(listener: (() => void) | undefined): void {
-    const previous = this._lengthChangedListener;
-    if (previous) this[curveKey]?._removeLengthChangedListener(previous);
-    this._lengthChangedListener = listener;
-    if (listener) this[curveKey]?._addLengthChangedListener(listener);
+    AnimationCurve._lengthVersion++;
   }
 
   /**
