@@ -4455,23 +4455,12 @@ export async function mountSeedWorldDemo(
         await timed("farmingInteraction.prepare", () => farmingHost?.runtime?.prepareInteraction());
         await timed("pickPreparation.flush #2", () => preparingPicks.flush(editorLifetime.signal));
       } else {
-        // Preload lightweight markup UI + capture blit shaders shortly after world ready (without waiting
-        // behind 70+ offscreen exploration shaders), then drain deferred pick shaders once bgWarmupDone settles.
-        const earlyPrewarmTimer = window.setTimeout(() => {
-          if (disposed || editorLifetime.signal.aborted) return;
-          if (autoBenchRequested || autoAblateRequested || perfTourParam) return;
-          void Promise.all([
-            preparingLasso.prewarm(),
-            preparingPicker.prewarmShaders(editorLifetime.signal).catch(() => undefined)
-          ]);
-        }, 200);
-        editorLifetime.signal.addEventListener("abort", () => window.clearTimeout(earlyPrewarmTimer), { once: true });
+        // Keep screenshot/markup UI shaders (`MarkupViewportV1`, `MarkupStrokeFieldV1`, `PhotoCopy`,
+        // `SnapshotSurfacePack`) strictly on-demand on first camera/markup/AI capture so post-ready
+        // roaming never suffers multi-hundred-ms shader compile spikes before the feature is opened.
         void bgWarmupDone.then(async () => {
           if (disposed || editorLifetime.signal.aborted) return;
-          if (autoBenchRequested || autoAblateRequested || perfTourParam) {
-            await preparingLasso.prewarm();
-            return;
-          }
+          if (autoBenchRequested || autoAblateRequested || perfTourParam) return;
           preparingPicks.resume();
         });
       }
