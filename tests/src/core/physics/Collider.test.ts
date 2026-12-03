@@ -881,6 +881,53 @@ describe("Collider", () => {
       update(3);
       expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
     });
+
+    it.each([
+      ["static", "static", false],
+      ["static", "kinematic", true],
+      ["static", "dynamic", true],
+      ["kinematic", "kinematic", true],
+      ["kinematic", "dynamic", true],
+      ["dynamic", "dynamic", true]
+    ] as const)("reports trigger events for %s-%s trigger pairs (expectsEvents=%s)", (kindA, kindB, expectsEvents) => {
+      const makeTrigger = (name: string, kind: "static" | "kinematic" | "dynamic") => {
+        const entity = root.createChild(name);
+        const trigger = entity.addComponent(BoxCollider);
+        trigger.isTrigger = true;
+        if (kind !== "static") {
+          const body = entity.addComponent(Rigidbody);
+          body.useGravity = false;
+          body.isKinematic = kind === "kinematic";
+        }
+        return { entity, trigger, recorder: entity.addComponent(CollisionRecorder) };
+      };
+
+      const a = makeTrigger("triggerA", kindA);
+      const b = makeTrigger("triggerB", kindB);
+
+      update();
+      if (!expectsEvents) {
+        expect(a.recorder.onTriggerEnter).not.toHaveBeenCalled();
+        expect(b.recorder.onTriggerEnter).not.toHaveBeenCalled();
+        b.entity.transform.setPosition(5, 0, 0);
+        update();
+        expect(a.recorder.onTriggerExit).not.toHaveBeenCalled();
+        expect(b.recorder.onTriggerExit).not.toHaveBeenCalled();
+        return;
+      }
+
+      expect(a.recorder.onTriggerEnter).toHaveBeenCalledExactlyOnceWith(b.trigger, a.trigger);
+      expect(b.recorder.onTriggerEnter).toHaveBeenCalledExactlyOnceWith(a.trigger, b.trigger);
+
+      update();
+      expect(a.recorder.onTriggerStay).toHaveBeenCalled();
+      expect(b.recorder.onTriggerStay).toHaveBeenCalled();
+
+      b.entity.transform.setPosition(5, 0, 0);
+      update();
+      expect(a.recorder.onTriggerExit).toHaveBeenCalledExactlyOnceWith(b.trigger, a.trigger);
+      expect(b.recorder.onTriggerExit).toHaveBeenCalledExactlyOnceWith(a.trigger, b.trigger);
+    });
   });
 
   describe("degenerate dimensions and zero world scale", () => {

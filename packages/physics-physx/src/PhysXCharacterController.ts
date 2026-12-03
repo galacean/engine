@@ -42,9 +42,11 @@ export class PhysXCharacterController implements ICharacterController {
     }
     const id = options.uniqueID;
     pxController.setUUID(id);
-    const controller = new PhysXCharacterController(scene, physX, pxController, id, radius, height);
-    options.collisionLayer !== 0 && controller.setCollisionLayer(options.collisionLayer);
-    return controller;
+    const actor = pxController.getActor();
+    actor.setRigidBodyFlag(physX.PxRigidBodyFlag.eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES, true);
+    if (options.collisionLayer !== 0) physX.setGroup(actor, options.collisionLayer);
+    actor.delete();
+    return new PhysXCharacterController(scene, physX, pxController, id, radius, height);
   }
 
   private static _getNativeHeight(radius: number, halfHeight: number): number {
@@ -121,7 +123,7 @@ export class PhysXCharacterController implements ICharacterController {
   setPosition(position: Vector3): void {
     const controller = this._pxController;
     if (!controller.setPosition(position)) return;
-    // Apply the kinematic target immediately so queries see the updated pose before the next step.
+    // Sync the actor pose with the kinematic target so teleporting does not impart kinematic velocity on the next step.
     const actor = controller.getActor();
     actor.setGlobalPose(actor.getKinematicTarget(), true);
     actor.delete();

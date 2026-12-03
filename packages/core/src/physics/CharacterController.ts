@@ -140,9 +140,8 @@ export class CharacterController extends Collider {
   }
 
   /**
-   * Moves the controller and immediately updates the Entity's world position.
-   * @remarks With PhysX, scene queries see the moved shape after the next simulation step. Trigger callbacks are
-   * dispatched by simulation steps. For immediate query updates, set the Entity's world position directly.
+   * Moves the controller and immediately updates the Entity's world position and scene query pose.
+   * @remarks Trigger callbacks are still dispatched by physics simulation steps.
    * @param disp - Requested displacement in world space.
    * @param minDist - Stop sweeping when the remaining displacement reaches this distance or less, in world units.
    * @param elapsedTime - Time since the previous move, in seconds.

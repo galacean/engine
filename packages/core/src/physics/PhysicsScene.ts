@@ -926,20 +926,23 @@ export class PhysicsScene {
   private _dispatchEvents(events: IPhysicsEvents): void {
     const { contactEvents, contactEventCount, triggerEvents } = events;
     const triggerCount = triggerEvents.length;
-    const firstTrigger = contactEventCount ? 0 : PhysicsScene._skipSilentTriggerStays(triggerEvents);
-    if (!contactEventCount && firstTrigger === triggerCount) return;
+    const firstTrigger = PhysicsScene._skipSilentTriggerStays(triggerEvents);
+    if (firstTrigger === triggerCount && !contactEventCount) return;
 
     // A callback can change the owner of a collider in a later event of this step.
     const receivers = PhysicsScene._dispatchReceivers.pop() ?? [];
     let offset = 0;
-    for (let i = 0; i < contactEventCount; i++, offset += 4) {
-      PhysicsScene._snapshotReceivers(contactEvents[i], receivers, offset);
-    }
     for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
       PhysicsScene._snapshotReceivers(triggerEvents[i], receivers, offset);
     }
+    for (let i = 0; i < contactEventCount; i++, offset += 4) {
+      PhysicsScene._snapshotReceivers(contactEvents[i], receivers, offset);
+    }
 
     offset = 0;
+    for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
+      this._dispatchPair(triggerEvents[i].state, receivers, offset);
+    }
     if (contactEventCount > 0) {
       const collision = (this._collision ||= new Collision());
       for (let i = 0; i < contactEventCount; i++, offset += 4) {
@@ -948,9 +951,6 @@ export class PhysicsScene {
         this._dispatchPair(event.state, receivers, offset, collision);
       }
       collision._nativeCollision = collision.collider = collision.selfCollider = null!;
-    }
-    for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
-      this._dispatchPair(triggerEvents[i].state, receivers, offset);
     }
     PhysicsScene._dispatchReceivers.push(receivers);
   }

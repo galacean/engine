@@ -3086,6 +3086,78 @@ describe("Physics Test", () => {
       expect(native._activeTriggers).toHaveLength(0);
     });
 
+    it("dispatches all trigger events before collision events within a step even with silent trigger stays", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity("event-order");
+      const order: string[] = [];
+
+      const silentA = root.createChild("silent-a");
+      silentA.transform.setPosition(0, 1900, 0);
+      silentA.addComponent(BoxCollider).isTrigger = true;
+      const silentB = root.createChild("silent-b");
+      silentB.transform.setPosition(0, 1900, 0);
+      silentB.addComponent(Rigidbody).isKinematic = true;
+      silentB.addComponent(BoxCollider);
+
+      const solid = root.createChild("solid");
+      solid.transform.setPosition(0, 2000, 0);
+      solid.addComponent(BoxCollider).size.set(2, 2, 2);
+
+      const zone = root.createChild("zone");
+      zone.transform.setPosition(0, 2000, 0);
+      const trigger = zone.addComponent(BoxCollider);
+      trigger.size.set(2, 2, 2);
+      trigger.isTrigger = true;
+
+      const probe = root.createChild("probe");
+      probe.transform.setPosition(-5, 2000, 0);
+      probe.addComponent(BoxCollider).size.set(1, 1, 1);
+      const body = probe.addComponent(Rigidbody);
+      body.isKinematic = true;
+      probe.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            order.push("triggerEnter");
+          }
+          override onTriggerStay(): void {
+            order.push("triggerStay");
+          }
+          override onTriggerExit(): void {
+            order.push("triggerExit");
+          }
+          override onCollisionEnter(): void {
+            order.push("collisionEnter");
+          }
+          override onCollisionStay(): void {
+            order.push("collisionStay");
+          }
+          override onCollisionExit(): void {
+            order.push("collisionExit");
+          }
+        }
+      );
+
+      // Prime the silent trigger pair into Stay while the probe is still separated.
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual([]);
+
+      // Move into overlap with both trigger and solid colliders in the same step.
+      probe.transform.setPosition(-0.2, 2000, 0);
+      body.move(new Vector3(0, 2000, 0));
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual(["triggerEnter", "collisionEnter"]);
+
+      order.length = 0;
+      body.move(new Vector3(0.2, 2000, 0));
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual(["triggerStay", "collisionStay"]);
+
+      order.length = 0;
+      probe.transform.setPosition(5, 2000, 0);
+      body.move(new Vector3(5.1, 2000, 0));
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual(["triggerExit", "collisionExit"]);
+    });
+
     afterEach(() => {
       vi.restoreAllMocks();
       for (const root of enginePhysX.sceneManager.activeScene.rootEntities.slice()) {

@@ -937,13 +937,16 @@ describe("CharacterController", () => {
     move(new Vector3(4, 0, 0));
     const x = role.transform.worldPosition.x;
     expect(x).toBeCloseTo(4, 5);
-    expect(hitsController(x)).toBe(false);
+    expect(hitsController(0)).toBe(false);
+    expect(hitsController(x)).toBe(true);
 
     role.transform.worldPosition.x = x + 1;
     controller.center.x = -1;
 
-    expect(hitsController(0)).toBe(false);
     expect(hitsController(x)).toBe(true);
+    move(new Vector3(1, 0, 0));
+    expect(role.transform.worldPosition.x).toBeCloseTo(x + 2, 4);
+    expect(hitsController(x + 1)).toBe(true);
   });
 
   it("uses the authored position and center before composing the native controller pose", () => {
@@ -1218,5 +1221,46 @@ describe("CharacterController", () => {
     ).toBe(true);
     expect(hit.collider).toBe(mirrorCC);
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6)).toBe(false);
+  });
+
+  it("updates scene queries immediately after move() without waiting for a simulation step", () => {
+    role.transform.setPosition(0, 2, 0);
+    controller.collisionLayer = Layer.Layer6;
+    const hit = new HitResult();
+
+    expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6, hit)).toBe(true);
+    expect(hit.collider).toBe(controller);
+    expect(physics.overlapSphereAll(new Vector3(0, 2, 0), 0.1, Layer.Layer6)).toContain(controller);
+    expect(physics.raycast(new Ray(new Vector3(4, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6)).toBe(false);
+
+    move(new Vector3(4, 0, 0));
+    expect(role.transform.worldPosition.x).toBeCloseTo(4, 4);
+
+    expect(physics.raycast(new Ray(new Vector3(4, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6, hit)).toBe(true);
+    expect(hit.collider).toBe(controller);
+    expect(physics.overlapSphereAll(new Vector3(4, 2, 0), 0.1, Layer.Layer6)).toContain(controller);
+    expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6)).toBe(false);
+    expect(physics.overlapSphereAll(new Vector3(0, 2, 0), 0.1, Layer.Layer6)).not.toContain(controller);
+  });
+
+  it("does not impart phantom kinematic velocity to nearby dynamic bodies on large setPosition teleport", () => {
+    role.transform.setPosition(0, 2, 0);
+    controller.collisionLayer = Layer.Layer1;
+
+    const dynamicBox = addBox(new Vector3(1, 1, 1), new Vector3(100.6, 2, 0));
+    dynamicBox.collisionLayer = Layer.Layer1;
+    const body = dynamicBox.entity.addComponent(Rigidbody);
+    body.useGravity = false;
+
+    // Sync initial poses so the controller proxy is active at x = 0 before teleporting.
+    update();
+    expect(body.linearVelocity.length()).toBeCloseTo(0, 4);
+
+    // Teleporting right next to the dynamic box must keep solver depenetration gentle without kinematic blast velocity.
+    role.transform.setPosition(100, 2, 0);
+    update();
+
+    expect(body.linearVelocity.length()).toBeLessThan(10);
+    expect(dynamicBox.entity.transform.worldPosition.x).toBeLessThan(102);
   });
 });
