@@ -132,8 +132,16 @@ describe("ResourceManager", () => {
 
   describe("findResourcesByType", () => {
     it("findResourcesByType", () => {
-      const textures = engine.resourceManager.findResourcesByType(Texture2D);
-      expect(textures.length).equal(5);
+      const before = engine.resourceManager.findResourcesByType(Texture2D);
+      const extraTexture = new Texture2D(engine, 16, 16);
+      const afterAdd = engine.resourceManager.findResourcesByType(Texture2D);
+      expect(afterAdd.length).equal(before.length + 1);
+      expect(afterAdd).toContain(extraTexture);
+      expect(afterAdd.every((t) => t instanceof Texture2D)).equal(true);
+      extraTexture.destroy();
+      const afterDestroy = engine.resourceManager.findResourcesByType(Texture2D);
+      expect(afterDestroy.length).equal(before.length);
+      expect(afterDestroy).not.toContain(extraTexture);
     });
   });
 

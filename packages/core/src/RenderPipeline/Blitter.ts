@@ -50,7 +50,9 @@ export class Blitter {
     const context = engine._renderContext;
     const camera = context.camera;
 
-    // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
+    // We not use projection matrix when blit, but we must modify flipProjection to make front face correct;
+    // save it so restoring after draw keeps `context.flipProjection` in sync with the camera's projection matrix.
+    const prevFlipProjection = context.flipProjection;
     context.flipProjection = !!destination;
 
     context.setRenderTarget(destination, viewport, 0);
@@ -95,6 +97,8 @@ export class Blitter {
     renderState._applyStates(engine, false, pass._renderStateDataMap, blitMaterial.shaderData);
 
     rhi.drawPrimitive(blitMesh._primitive, blitMesh.subMesh, program);
+    // Restore flipProjection so subsequent passes (e.g. _drawRenderPass) do not skip applyVirtualCamera.
+    context.flipProjection = prevFlipProjection;
     rendererShaderData.setTexture(Blitter._blitTextureProperty, null);
   }
 }

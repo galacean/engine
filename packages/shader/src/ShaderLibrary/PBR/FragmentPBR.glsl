@@ -184,15 +184,10 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
 
     // Normal
     #ifdef RENDERER_HAS_NORMAL
-        vec3 normal = normalize(v.normalWS);
+        vec3 normal = getWorldNormalFromVertex(v.normalWS, isFrontFacing);
     #else
-        vec3 pos_dx = dFdx(v.positionWS);
-        vec3 pos_dy = dFdy(v.positionWS);
-        vec3 normal = normalize( cross(pos_dx, pos_dy) );
-        normal *= camera_ProjectionParams.x;
+        vec3 normal = getWorldNormalFromDerivatives(v.positionWS);
     #endif
-    
-    normal *= float( isFrontFacing ) * 2.0 - 1.0;
     surfaceData.normal = normal;
 
     // Tangent
@@ -202,7 +197,8 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
             surfaceData.bitangent = v.bitangentWS;
             mat3 tbn = mat3(v.tangentWS, v.bitangentWS, v.normalWS);
         #else
-            mat3 tbn = getTBNByDerivatives(uv, normal, v.positionWS, isFrontFacing);
+            // Pass unflipped geometric normal to match vertex TBN; getNormalByNormalTexture applies isFrontFacing once.
+            mat3 tbn = getTBNByDerivatives(uv, normal * (float(isFrontFacing) * 2.0 - 1.0), v.positionWS, isFrontFacing);
             surfaceData.tangent = tbn[0];
             surfaceData.bitangent = tbn[1];
         #endif

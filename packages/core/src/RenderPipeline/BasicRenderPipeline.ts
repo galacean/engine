@@ -8,6 +8,7 @@ import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
+import { ScreenSpaceReflectionPass } from "../lighting/screenSpaceReflection/ScreenSpaceReflectionPass";
 import { FinalPass } from "../postProcess";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
@@ -25,12 +26,13 @@ import {
 } from "../texture";
 import { Blitter } from "./Blitter";
 import { CullingResults } from "./CullingResults";
-import { DepthOnlyPass } from "./DepthOnlyPass";
+import { DepthPrepass } from "./DepthPrepass";
 import { OpaqueTexturePass } from "./OpaqueTexturePass";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
 import { PipelineStage } from "./enums/PipelineStage";
+
 /**
  * Basic render pipeline.
  */
@@ -43,8 +45,9 @@ export class BasicRenderPipeline {
 
   private _internalColorTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
-  private _depthOnlyPass: DepthOnlyPass;
+  private _depthPrepass: DepthPrepass;
   private _saoPass: ScalableAmbientObscurancePass;
+  private _ssrPass: ScreenSpaceReflectionPass;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
@@ -60,8 +63,10 @@ export class BasicRenderPipeline {
     const shaders = Engine._builtinShaders;
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
-    this._depthOnlyPass = new DepthOnlyPass(engine);
+    this._depthPrepass = new DepthPrepass(engine);
+    DepthPrepass.resetCameraBindings(camera);
     this._saoPass = new ScalableAmbientObscurancePass(engine, shaders.scalableAmbientOcclusion);
+    this._ssrPass = new ScreenSpaceReflectionPass(camera, shaders.screenSpaceReflection);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
     this._finalPass = new FinalPass(engine, shaders.finalSRGB, shaders.finalAntiAliasing);
   }
@@ -74,14 +79,60 @@ export class BasicRenderPipeline {
     this._cascadedShadowCasterPass.release();
     const shaderData = this._camera.shaderData;
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
+    shaderData.setTexture(Camera._cameraDepthNormalsTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
-    this._depthOnlyPass.release();
+    this._depthPrepass.release();
     this._saoPass.destroy(this._camera);
+    this._ssrPass.onDestroy();
+    this._ssrPass = null!;
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
     this._releaseFrameTargets();
     this._camera = null!;
+  }
+
+  /**
+   * @internal
+   * Release per-camera pass resources and reset transient texture bindings when the camera is disabled.
+   */
+  _onCameraDisabled(): void {
+    this._ssrPass.onDisable();
+    this._cascadedShadowCasterPass.release();
+    this._depthPrepass.release(this._camera);
+    this._saoPass.release(this._camera);
+    this._camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    this._opaqueTexturePass.release();
+    this._finalPass.release();
+  }
+
+  /**
+   * @internal
+   * Reset engine-managed transient render-target texture slots on a cloned camera while preserving user ShaderData.
+   */
+  _onCameraCloned(): void {
+    const camera = this._camera;
+    DepthPrepass.resetCameraBindings(camera);
+    this._ssrPass.resetCameraBindings();
+    const shaderData = camera.shaderData;
+    shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    shaderData.setTexture(Camera._cameraAOTextureProperty, null);
+  }
+
+  /**
+   * @internal
+   * Release SSR persistent resources immediately when SSR is opted out on this camera.
+   */
+  _onSSRDisabled(): void {
+    this._ssrPass.onDisable();
+  }
+
+  /**
+   * @internal
+   * Invalidate SSR temporal history after a camera cut or discontinuity.
+   */
+  _notifyHistoryInvalidated(): void {
+    this._ssrPass.onHistoryInvalidated();
   }
 
   /**
@@ -101,11 +152,44 @@ export class BasicRenderPipeline {
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
-    const depthOnlyPass = this._depthOnlyPass;
-    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
+    const depthPrepass = this._depthPrepass;
+    const pixelViewport = camera.pixelViewport;
+    const vpWidth = Math.trunc(pixelViewport.width);
+    const vpHeight = Math.trunc(pixelViewport.height);
+    const hasValidViewport = vpWidth > 0 && vpHeight > 0;
 
-    // Ambient occlusion enable will force enable depth prepass
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
+    const depthTextureMode = camera.depthTextureMode;
+    const wantRoughness = (depthTextureMode & DepthTextureMode.DepthNormalsRoughness) !== 0;
+    const wantDepthNormals = wantRoughness || (depthTextureMode & DepthTextureMode.DepthNormals) !== 0;
+    const needDepthNormals = wantDepthNormals && rhi.supportsRenderTargetColorFormat(DepthPrepass.normalTextureFormat);
+    const needDepthNormalsRoughness = wantRoughness && needDepthNormals;
+
+    const ssrPass = this._ssrPass;
+    const activeSSRPass =
+      camera.enableScreenSpaceReflection &&
+      ssrPass.onPrepare(
+        context,
+        cubeFace !== undefined || (mipLevel ?? 0) > 0,
+        independentCanvasEnabled,
+        needDepthNormalsRoughness
+      )
+        ? ssrPass
+        : null;
+
+    if (!hasValidViewport) {
+      this._cascadedShadowCasterPass.release();
+      depthPrepass.release(camera);
+      this._saoPass.release(camera);
+      camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+      this._opaqueTexturePass.release();
+      this._finalPass.release();
+      return;
+    }
+
+    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
+    // Ambient occlusion and explicit depth modes reuse the shared full-resolution depth prepass.
+    const depthPassEnabled =
+      wantDepthNormals || (depthTextureMode & DepthTextureMode.PrePass) !== 0 || ambientOcclusionEnabled;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -113,7 +197,7 @@ export class BasicRenderPipeline {
     );
 
     // Copy the background when MSAA prevents a direct blit or sRGB needs conversion to linear.
-    const isSRGBBackground = !renderTarget || renderTarget.getColorTexture(0)!.isSRGBColorSpace;
+    const isSRGBBackground = !renderTarget || Boolean(renderTarget.getColorTexture(0)?.isSRGBColorSpace);
     this._shouldCopyBackgroundColor =
       independentCanvasEnabled &&
       !(finalClearFlags & CameraClearFlags.Color) &&
@@ -137,10 +221,9 @@ export class BasicRenderPipeline {
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthOnlyPass.onRender(context, cullingResults);
+      depthPrepass.onRender(context, cullingResults, needDepthNormals, needDepthNormalsRoughness);
     } else {
-      camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
-      depthOnlyPass.release();
+      depthPrepass.release(camera);
     }
 
     const pool = engine._renderTargetPool;
@@ -159,10 +242,9 @@ export class BasicRenderPipeline {
       } else {
         depthFormat = null;
       }
-      const viewport = camera.pixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
-        viewport.width,
-        viewport.height,
+        vpWidth,
+        vpHeight,
         camera._getInternalColorTextureFormat(),
         depthFormat,
         false,
@@ -176,8 +258,8 @@ export class BasicRenderPipeline {
       if (this._shouldCopyBackgroundColor) {
         const colorTexture = camera.renderTarget?.getColorTexture(0);
         this._copyBackgroundTexture = pool.allocateTexture(
-          viewport.width,
-          viewport.height,
+          vpWidth,
+          vpHeight,
           colorTexture?.format ?? TextureFormat.R8G8B8A8_UNorm,
           false,
           colorTexture?.isSRGBColorSpace ?? false,
@@ -191,12 +273,18 @@ export class BasicRenderPipeline {
     // Before opaque pass so materials can sample ambient occlusion in BRDF
     const saoPass = this._saoPass;
     if (ambientOcclusionEnabled) {
-      saoPass.onRender(context, depthOnlyPass.renderTarget!);
+      saoPass.onRender(context, depthPrepass.renderTarget!);
     } else {
       saoPass.release(camera);
     }
 
-    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+    // Build linear depth and execute SSR ray trace before Forward shaders sample reflections.
+    activeSSRPass?.onPreForward(context, depthPrepass.renderTarget!);
+
+    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel, activeSSRPass);
+
+    // Restore fallback SSR binding and release per-frame SSR leases before the next camera renders.
+    activeSSRPass?.onFrameEnd();
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
@@ -214,8 +302,9 @@ export class BasicRenderPipeline {
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
-    cubeFace?: TextureCubeFace,
-    mipLevel?: number
+    cubeFace: TextureCubeFace | undefined,
+    mipLevel: number | undefined,
+    ssrPass: ScreenSpaceReflectionPass | null
   ) {
     const cullingResults = this._cullingResults;
     const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
@@ -310,6 +399,13 @@ export class BasicRenderPipeline {
     // Revert stencil buffer generated by mask
     maskManager.clearMask(context, PipelineStage.Forward);
 
+    // Share the resolved scene color with SSR before post-processing runs so we avoid a duplicate MSAA resolve.
+    const colorTargetResolved = ssrPass !== null;
+    if (colorTargetResolved) {
+      colorTarget!._blitRenderTarget();
+      ssrPass.onPostTransparent(colorTarget!, colorViewport);
+    }
+
     // Output render target of each stage
     let outputTarget: RenderTarget | null = null;
 
@@ -318,11 +414,11 @@ export class BasicRenderPipeline {
     const { postProcessManager } = scene;
     if (camera.enablePostProcess && postProcessManager._isValid()) {
       outputTarget = needFinalPass ? postProcessManager._getOutputRenderTarget(camera) : camera.renderTarget;
-      postProcessManager._render(camera, internalColorTarget!, outputTarget);
+      postProcessManager._render(camera, internalColorTarget!, outputTarget, colorTargetResolved);
     } else {
       // Maybe internalColorTarget or camera.renderTarget or null
       outputTarget = colorTarget;
-      if (internalColorTarget) {
+      if (internalColorTarget && !colorTargetResolved) {
         internalColorTarget._blitRenderTarget();
       }
       postProcessManager._releaseSwapRenderTarget();
@@ -344,7 +440,10 @@ export class BasicRenderPipeline {
       Blitter.blitTexture(engine, <Texture2D>outputTarget!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
     }
 
-    cameraRenderTarget?._blitRenderTarget();
+    // Avoid a redundant MSAA resolve when SSR already resolved `cameraRenderTarget` directly.
+    if (!(colorTargetResolved && colorTarget === cameraRenderTarget)) {
+      cameraRenderTarget?._blitRenderTarget();
+    }
     cameraRenderTarget?.generateMipmaps();
   }
 

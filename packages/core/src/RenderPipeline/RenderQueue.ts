@@ -52,6 +52,30 @@ export class RenderQueue {
     pipelineStageTagValue: string,
     maskType: RenderQueueMaskType = RenderQueueMaskType.No
   ): void {
+    this._renderInternal(context, pipelineStageTagValue, maskType, null, null);
+  }
+
+  /**
+   * @internal
+   * Render elements that provide `fallbackStage` in this queue while lacking any `primaryStage` pass in this queue.
+   * Preserves `rendererUpdateFlag` so the subsequent `primaryStage` render updates transforms and clears it.
+   */
+  _renderStageFallback(
+    context: RenderContext,
+    fallbackStage: string,
+    primaryStage: string,
+    overrideStates: RenderStateElementMap
+  ): void {
+    this._renderInternal(context, fallbackStage, RenderQueueMaskType.No, primaryStage, overrideStates);
+  }
+
+  private _renderInternal(
+    context: RenderContext,
+    pipelineStageTagValue: string,
+    maskType: RenderQueueMaskType,
+    primaryStage: string | null,
+    overrideStates: RenderStateElementMap | null
+  ): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
     if (length === 0) {
@@ -70,6 +94,35 @@ export class RenderQueue {
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
       const { component, material } = curElement;
+      const shaderPasses = curElement.subShader.passes;
+      const { shaderData: materialData, instanceId: materialId } = material;
+
+      if (primaryStage !== null) {
+        let hasPrimaryPass = false;
+        let hasFallbackPass = false;
+        for (let j = 0, m = shaderPasses.length; j < m; j++) {
+          const shaderPass = shaderPasses[j];
+          const stage = shaderPass.getTagValue(pipelineStageKey);
+          if (stage !== pipelineStageTagValue && stage !== primaryStage) {
+            continue;
+          }
+          if (
+            shaderPass._renderState._getRenderQueueByShaderData(shaderPass._renderStateDataMap, materialData) !==
+            renderQueueType
+          ) {
+            continue;
+          }
+          if (stage === primaryStage) {
+            hasPrimaryPass = true;
+            break;
+          }
+          hasFallbackPass = true;
+        }
+        if (hasPrimaryPass || !hasFallbackPass) {
+          continue;
+        }
+      }
+
       const isInstanced = curElement.instancedRenderers.length > 0;
 
       // Update transform shader data
@@ -82,15 +135,14 @@ export class RenderQueue {
         }
       }
 
-      // Resolve mask render states
-      const maskInteraction = component._maskInteraction;
-      const needMaskInteraction = maskInteraction !== SpriteMaskInteraction.None;
-      let customStates: RenderStateElementMap | null = null;
+      // Resolve mask / override render states
+      let customStates: RenderStateElementMap | null = overrideStates;
 
       if (needMaskType) {
         customStates = BasicResources.getMaskTypeRenderStates(maskType);
-      } else {
-        if (needMaskInteraction) {
+      } else if (!overrideStates) {
+        const maskInteraction = component._maskInteraction;
+        if (maskInteraction !== SpriteMaskInteraction.None) {
           maskManager.drawMask(context, pipelineStageTagValue, component._maskLayer);
           customStates = BasicResources.getMaskInteractionRenderStates(maskInteraction);
         } else {
@@ -100,9 +152,7 @@ export class RenderQueue {
       }
 
       const { shaderData: renderElementShaderData } = curElement;
-      const shaderPasses = curElement.subShader.passes;
       const { shaderData: rendererData, instanceId: rendererId } = component;
-      const { shaderData: materialData, instanceId: materialId } = material;
 
       // Build compile macros
       const compileMacros = Shader._compileMacros;
@@ -227,7 +277,10 @@ export class RenderQueue {
       }
     }
 
-    this.rendererUpdateFlag = ContextRendererUpdateFlag.None;
+    // Stage fallback precedes the primary stage render, which updates remaining elements and clears the flag.
+    if (primaryStage === null) {
+      this.rendererUpdateFlag = ContextRendererUpdateFlag.None;
+    }
   }
 
   clear(): void {

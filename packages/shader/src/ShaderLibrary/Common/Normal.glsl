@@ -1,6 +1,15 @@
 #ifndef NORMAL_INCLUDED
 #define NORMAL_INCLUDED
 
+#include "ShaderLibrary/Common/Common.glsl"
+
+vec3 getWorldNormalFromVertex(vec3 normalWS, bool isFrontFacing) {
+    return normalize(normalWS) * (float(isFrontFacing) * 2.0 - 1.0);
+}
+
+vec3 getWorldNormalFromDerivatives(vec3 positionWS) {
+    return normalize(cross(dFdx(positionWS), dFdy(positionWS))) * camera_ProjectionParams.x;
+}
 
 vec3 getNormalByNormalTexture(mat3 tbn, sampler2D normalTexture, float normalIntensity, vec2 uv, bool isFrontFacing){
     vec3 normal = (texture2D(normalTexture, uv)).rgb;
