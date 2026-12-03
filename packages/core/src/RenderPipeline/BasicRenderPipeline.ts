@@ -230,7 +230,7 @@ export class BasicRenderPipeline {
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
     const needFlipProjection = !!internalColorTarget || (camera.renderTarget && cubeFace == undefined);
-    const keepColorFlag = !!internalColorTarget && (~finalClearFlags & CameraClearFlags.Color) !== 0;
+    const keepColorFlag = !!internalColorTarget && !(finalClearFlags & CameraClearFlags.Color);
 
     if (context.flipProjection !== needFlipProjection) {
       // Just add projection matrix update type is enough
@@ -260,20 +260,18 @@ export class BasicRenderPipeline {
           camera.viewport
         );
       }
-      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
-      // Clear internal depth/stencil after background copy so pooled RBO contents are not carried over
-      rhi.clearRenderTarget(engine, CameraClearFlags.DepthStencil);
-    } else {
-      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
-      // Force-clear internal color target depth/stencil since pooled buffers are not preserved across cameras
-      const clearFlags = internalColorTarget ? finalClearFlags | CameraClearFlags.DepthStencil : finalClearFlags;
-      if (clearFlags !== CameraClearFlags.None) {
-        const premultiplyColor = Background._premultiplySolidColor;
-        const { solidColor } = background;
-        const { a } = solidColor;
-        premultiplyColor.set(solidColor.r * a, solidColor.g * a, solidColor.b * a, a);
-        rhi.clearRenderTarget(engine, clearFlags, premultiplyColor);
-      }
+    }
+
+    context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
+
+    // Force-clear internal color target depth/stencil since pooled buffers are not preserved across cameras
+    const clearFlags = internalColorTarget ? finalClearFlags | CameraClearFlags.DepthStencil : finalClearFlags;
+    if (clearFlags !== CameraClearFlags.None) {
+      const premultiplyColor = Background._premultiplySolidColor;
+      const { solidColor } = background;
+      const { a } = solidColor;
+      premultiplyColor.set(solidColor.r * a, solidColor.g * a, solidColor.b * a, a);
+      rhi.clearRenderTarget(engine, clearFlags, premultiplyColor);
     }
 
     const maskManager = scene._maskManager;
