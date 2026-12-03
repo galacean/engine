@@ -122,7 +122,8 @@ const LOW_POLY_MEADOW_BLOCKS_PATTERN = /^meadow-blocks-/u;
 const SAKURA_ASSET_PATTERN = /^(?:pink-tree-|sakura-petal-)/u;
 const HERO_GIANT_OAK_ASSET_PATTERN = /^forest-giant-oak(?:-lods)?-/u;
 const EMERALD_ASSET_PATTERN = /^forest-/u;
-const DESERT_ASSET_PATTERN = /^(?:dead-tree-bark-|oasis-butterflies-)/u;
+const DESERT_ASSET_PATTERN = /^(?:dead-tree-bark-|oasis-butterflies-|desert-(?:ripple|micro)-normal-)/u;
+const RIVER_DEFAULT_ASSET_PATTERN = /^river-default-(?:normals|foam)-/u;
 const OIL_PAINT_ASSET_PATTERN = /^oil-paint-water-swirl-/u;
 
 // Legacy retired `packages/terrain/src/data/seed-world/public/Texture/` hashes (small-stones.mat, birch-bark.mat,
@@ -231,6 +232,7 @@ export function classifySeedWorldTemplateMediaAsset(fileName) {
     if (HERO_GIANT_OAK_ASSET_PATTERN.test(base)) return "hero_giant_oak";
     if (EMERALD_ASSET_PATTERN.test(base)) return "tpl_emerald";
     if (DESERT_ASSET_PATTERN.test(base)) return "tpl_desert";
+    if (RIVER_DEFAULT_ASSET_PATTERN.test(base)) return "water_river";
     if (OIL_PAINT_ASSET_PATTERN.test(base)) return "tpl_oil_paint";
     return null;
   }

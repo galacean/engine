@@ -1,3 +1,7 @@
+import {
+  DESERT_MICRO_NORMAL_KTX2_URL,
+  DESERT_RIPPLE_NORMAL_KTX2_URL
+} from "@galacean/engine-world-planning/spatial/WorldTemplateArtDirection";
 import mojaveAssets from "./MojaveAssets.json";
 import { WeatherPresets } from "@galacean/engine";
 import { PROCEDURAL_SKY_SOLAR_POSITION } from "@galacean/engine-environment/lighting/ProceduralSkyLightingProfile";
@@ -94,7 +98,7 @@ export function desertSurfaceOptions(
     ...options, palette: undefined, baseTextureUrl: undefined, roadPattern: true,
     sandGlintStrength: options.sandGlintStrength ?? (isWasteland ? 3 : 0),
     sandGlintRoughness: options.sandGlintRoughness ?? (isWasteland ? 0.06 : undefined),
-    normalTextureUrl: mojaveAssets.surface.rippleNormal,
-    microNormalTextureUrl: mojaveAssets.surface.microNormal
+    normalTextureUrl: DESERT_RIPPLE_NORMAL_KTX2_URL,
+    microNormalTextureUrl: DESERT_MICRO_NORMAL_KTX2_URL
   };
 }
