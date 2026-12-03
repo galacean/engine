@@ -14,7 +14,7 @@ description: 生成或修改房屋、高塔、围墙、栅栏、台阶等建筑�
 execute 不能导入游戏 Script 模块，也不能调用运行时方法。
 
 - **新建：** 用 [tools.building.generate](declare/editor/world/tools/building.generate.d.ts) 生成，把结果的 `content` 交给 `editor.asset.create` 保存为 Prefab，再用 `editor.entity.create` 实例化（签名见[原生编辑 API](declare/editor/native/api.d.ts)）。普通小房子直接用[流程](skills/building/references/planning.md)中的示例。需要门窗等构件时先按[墙](skills/building/references/wall.md)检查安装参数。
-- **修改已有建筑：** 通过[原生编辑 API](declare/editor/native/api.d.ts) 查看和编辑原生 Source，保留目标实例的 frame 和引用。
+- **修改已有建筑：** 通过[原生编辑 API](declare/editor/native/api.d.ts) 查看和编辑原生 Source，保留目标实例的 frame 和引用。改墙面、屋顶或木材颜色时，按[流程](skills/building/references/planning.md)中的配色表和“修改已有建筑的墙面颜色”一节操作；任意抹灰颜色（如白墙）用 `plaster.colorRgb`。
 - **检查结果：** 提交后，用运行时查询读取场景 BuildingManager 的 `buildStatus`，方法见[流程](skills/building/references/planning.md)；确认 `pending === false` 且 `errors.length === 0` 即建造完成，直接汇报，不要再调 `snapshot` 或逐个拆查底层组件。
 
 ## 在游戏 Script 中

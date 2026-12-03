@@ -177,9 +177,9 @@ export interface CoreHouseParameters {
   roofAttachments?: readonly CoreRoofAttachment[];
   /** Floor bands between storeys. Default: none. */
   floors?: { enabled?: boolean; interval?: number };
-  /** A plaster finish over the walls: its wear (0..1, how much masonry shows at the edges)
-   * and palette entry. Default: none. */
-  plaster?: { enabled?: boolean; wear?: number; color?: number };
+  /** A plaster finish over the walls: its wear (0..1, how much masonry shows at the edges),
+   * texture layer `color` (0..7) and optional sRGB tint `colorRgb`. Default: none. */
+  plaster?: CorePlasterFinish;
   /** Palette entries of the wall and wood materials. Default: 0. The roof color is `roof.color`. */
   wallColor?: number;
   woodColor?: number;
@@ -197,7 +197,22 @@ export interface CoreFoundation {
   rule?: "staggered_rows" | "overlap_rows" | "parallel_rows" | "horizontal_rows";
   footprint?: MaterialFootprint;
   /** A plaster finish over the base's faces, as on the walls. Default: none. */
-  plaster?: { enabled?: boolean; wear?: number; color?: number };
+  plaster?: CorePlasterFinish;
+}
+/** `color` picks one of the eight plaster texture layers; `colorRgb` (sRGB integers 0..255)
+ * tints that layer, e.g. a white wall. */
+export interface CorePlasterFinish {
+  enabled?: boolean;
+  wear?: number;
+  color?: number;
+  colorRgb?: [number, number, number];
+}
+function plasterUnitParams(finish: CorePlasterFinish) {
+  return {
+    wear: finish.wear ?? 0.3,
+    color: finish.color ?? 0,
+    ...(finish.colorRgb !== undefined && { colorRgb: [...finish.colorRgb] })
+  };
 }
 export interface CoreWallAttachment {
   id: string;
@@ -536,7 +551,7 @@ export function buildCoreHouse(p: CoreHouseParameters): BuildingCoreDraft {
           geometry: { generator: "housePlaster", params: { "@shared": "house" } },
           algorithm: {
             type: "coverSurfaces",
-            params: { unitParams: { wear: p.plaster.wear ?? 0.3, color: p.plaster.color ?? 0 } }
+            params: { unitParams: plasterUnitParams(p.plaster) }
           },
           unit: { source: "plaster" }
         }
@@ -687,7 +702,7 @@ export function buildCoreHouse(p: CoreHouseParameters): BuildingCoreDraft {
           algorithm: {
             type: "coverSurfaces",
             // The walls stand on the base: its plaster is whole where they meet it.
-            params: { unitParams: { wear: baseFinish.wear ?? 0.3, color: baseFinish.color ?? 0, wholeAtTop: true } }
+            params: { unitParams: { ...plasterUnitParams(baseFinish), wholeAtTop: true } }
           },
           unit: { source: "plaster" }
         }

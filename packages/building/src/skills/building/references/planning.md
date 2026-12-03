@@ -2,7 +2,7 @@
 
 ## 生成器参数
 
-`Building.European.buildHouses({id,seed,height,rectangle|circle,roof,wall,wallStructure,roofStyle,foundation,plaster,floors,attachments})` 返回草稿 `{groups, parts, connections}`。`height` 是墙高，单位是米。rectangle 和 circle 使用米和弧度。`wallStructure: "timber"` 生成木墙。`foundation: {height, mode: "solid"|"pillars", plaster?}` 生成台基。`plaster: {wear, color}` 给墙抹灰。`floors: {interval}` 加腰线。
+`Building.European.buildHouses({id,seed,height,rectangle|circle,roof,wall,wallStructure,roofStyle,foundation,plaster,floors,attachments})` 返回草稿 `{groups, parts, connections}`。`height` 是墙高，单位是米。rectangle 和 circle 使用米和弧度。`wallStructure: "timber"` 生成木墙。`foundation: {height, mode: "solid"|"pillars", plaster?}` 生成台基。`plaster: {wear, color, colorRgb?}` 给墙抹灰，颜色见[配色表](#常用外观配色编号)。`floors: {interval}` 加腰线。
 
 `roof` 必须是对象。下面的字段都可选，前四个是 0..1 的控制量，不是米，也不是角度。超出范围时，报错 `Roof control must be in [0,1]`。
 
@@ -106,6 +106,19 @@ for (let i = 0; i < entityIds.length; i += 32) {
 | `wallColor` | `0..12`（默认 `0`） | `0 / 4 / 10 / 12` 暖砂浅陶砖；`1 / 5` 暖红褐/红砖（需要红砖外观时选 `1` 或 `5`）；`2 / 7` 深灰石砖；`3 / 6 / 8 / 9` 浅灰石砖；`11` 中灰石砖 |
 | `roof.color` | `0..12`（默认 `2`） | `0` 暖陶红瓦；`11` 深红褐瓦；`1 / 8` 棕褐瓦；`2 / 9 / 12` 蓝灰/石板灰瓦（默认）；`3 / 4 / 6` 绿灰瓦；`5 / 7 / 10` 灰褐瓦 |
 | `woodColor` | `0..10`（默认 `0`） | `0` 暖木棕（默认）；`1` 深棕；`3` 红木褐；`4` 浅木；`9` 偏暖红木 |
+| `plaster.color` | `0..7`（默认 `0`） | 抹灰纹理层：`0` 赭粉陶土；`1` 土黄；`2` 浅蓝灰；`3` 深炭灰；`4` 浅灰绿（最中性）；`5` 灰绿；`6` 浅褐沙；`7` 灰粉。**色板里没有白色** |
+| `plaster.colorRgb` | `[r,g,b]`，sRGB 整数 `0..255`（可选） | 给 `plaster.color` 纹理层整体染色，替换该层的平均色。所有距离的细节层级都生效。任意抹灰颜色都用它，例如白墙 `[240, 238, 230]` |
+| `plaster.wear` | `0..1`（默认 `0.3`） | 抹灰剥落、露出砖的比例。`0` 整面覆盖；“把墙刷成某色”用 `0` |
+
+## 修改已有建筑的墙面颜色
+
+用户说的“墙的颜色”是抹灰面：例如“换成白墙”“刷成奶油黄”。在一次 execute 中完成：
+
+1. 先确定房屋组的 Source 身份。用 `pick` 命中墙体后，命中的运行时节点本身通常没有作者映射；用 `runtime.entity.inspect` 沿 `parentId` 向上找，直到找到带作者映射的建筑组节点，或者直接复用已有引用。构件不挂在组节点上，层级是：组节点 → 唯一子节点（group-node）→ 各构件节点（part-node）。抹灰节点 id 以 `-plaster"]` 结尾。对这个节点用 `editor.component.query` 找到 `BuildingPartComponent`，再用 `editor.component.read` 读出它的 `definition`。
+2. 只改 `definition.algorithm.params.unitParams`，写入 `{ wear: 0, color: 4, colorRgb: [r, g, b] }`；其余字段原样保留。用 `editor.component.update({ scene, id, props: { definition } })` 写回。
+3. 按[检查本次发布](#检查本次发布)确认生成完成后就汇报，不要逐档试色，也不要为了比色反复拍照。
+
+房屋没有 `plaster` 构件时，没有抹灰面，只能改砖色：在房屋组的 `shared.appearance.wall` 中选择 `wallColor`，浅色只有浅灰石砖。要整面纯色墙，需要先说明这个限制。
 
 ## 完成判定与停止规则
 
