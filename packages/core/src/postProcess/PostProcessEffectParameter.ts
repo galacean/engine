@@ -47,19 +47,17 @@ export abstract class PostProcessEffectParameter<T> extends DataObject {
  * Represents a float parameter of a post process effect.
  */
 export class PostProcessEffectFloatParameter extends PostProcessEffectParameter<number> {
-  private readonly _defaultValue: number;
-
   override get value(): number {
     return this._value;
   }
 
   override set value(v: number) {
-    this._value = Number.isNaN(v) ? this._defaultValue : MathUtil.clamp(v, this.min, this.max);
+    this._value = MathUtil.clamp(v, this.min, this.max);
   }
 
   /**
    * Create a new float parameter.
-   * @param value - The default value used initially and when a write supplies NaN
+   * @param value - The default value of the parameter
    * @param _min - The minimum value of the parameter, default is Number.NEGATIVE_INFINITY
    * @param _max - The maximum value of the parameter, default is Number.POSITIVE_INFINITY
    * @param needLerp - Whether the parameter needs to be lerp, default is true
@@ -70,21 +68,18 @@ export class PostProcessEffectFloatParameter extends PostProcessEffectParameter<
     readonly max = Number.POSITIVE_INFINITY,
     needLerp = true
   ) {
-    if (Number.isNaN(value)) {
-      throw new RangeError("The default value of a float parameter must be a number.");
-    }
-    super(MathUtil.clamp(value, min, max), needLerp);
-    this._defaultValue = this._value;
+    super(value, needLerp);
+    this.value = value;
   }
 
   /**
    * @internal
    */
   override _lerp(to: number, factor: number) {
-    if (!this._needLerp || factor >= 1) {
-      super._lerp(to, factor);
-    } else if (factor > 0) {
+    if (this._needLerp) {
       this.value = MathUtil.lerp(this.value, to, factor);
+    } else {
+      super._lerp(to, factor);
     }
   }
 }

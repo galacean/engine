@@ -302,14 +302,6 @@ describe("PostProcess", () => {
       expect(p4.value).to.equal(10);
       expect(p5.value).to.equal(0);
       expect(p6.value).to.equal(0.5);
-      p6.value = 1;
-      p6.value = NaN;
-      expect(p6.value).to.equal(0.5);
-      p6._lerp(1, -1);
-      expect(p6.value).to.equal(0.5);
-      p6._lerp(0.75, 2);
-      expect(p6.value).to.equal(0.75);
-      expect(() => new PostProcessEffectFloatParameter(NaN)).to.throw(RangeError);
     }
 
     {

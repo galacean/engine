@@ -6,7 +6,7 @@ Shader "PostProcess/Uber" {
         WriteEnabled = false;
       }
 
-      VertexShader = uberVert;
+      VertexShader = vert;
       FragmentShader = frag;
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"

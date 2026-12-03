@@ -229,7 +229,8 @@ async function importReleasePrecompiler(): Promise<unknown> {
   return import("../dist/precompile.main.js");
 }
 
-// Consumers use the published library. The shader package compiles against its own source tree.
+// Local .glsl come from inputDir; standard library comes from
+// `@galacean/engine-shader/sources` with a sibling-dir fallback for engine self-build cold-start.
 async function collectIncludeMap(inputDir: string): Promise<Record<string, string>> {
   const map = Object.create(null) as Record<string, string>;
 
@@ -246,20 +247,21 @@ async function collectIncludeMap(inputDir: string): Promise<Record<string, strin
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") throw error;
   }
-  const siblingLibrary = path.join(path.dirname(fs.realpathSync(inputDir)), "ShaderLibrary");
-  const hasSiblingLibrary = fs.existsSync(siblingLibrary);
-  const packageLibrary = sourcesPath && path.resolve(path.dirname(sourcesPath), "../src/ShaderLibrary");
-  if (sourcesPath && (!hasSiblingLibrary || siblingLibrary !== packageLibrary)) {
+  if (sourcesPath) {
     const { shaderLibrary } = requireFromInput(sourcesPath) as {
       shaderLibrary: { source: string; path: string }[];
     };
     for (const { source, path: chunkPath } of shaderLibrary) {
       addIncludeSource(map, chunkPath, source);
     }
-  } else if (hasSiblingLibrary) {
-    for (const file of findFiles(siblingLibrary, ".glsl")) {
-      const rel = normalizePath(path.relative(siblingLibrary, file));
-      addIncludeSource(map, `ShaderLibrary/${rel}`, fs.readFileSync(file, "utf-8"));
+  } else {
+    // Engine self-build cold-start has no generated sources entry yet.
+    const siblingLibrary = path.join(path.dirname(inputDir), "ShaderLibrary");
+    if (fs.existsSync(siblingLibrary)) {
+      for (const file of findFiles(siblingLibrary, ".glsl")) {
+        const rel = normalizePath(path.relative(siblingLibrary, file));
+        addIncludeSource(map, `ShaderLibrary/${rel}`, fs.readFileSync(file, "utf-8"));
+      }
     }
   }
 

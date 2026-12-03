@@ -15,23 +15,6 @@
 #include "ShaderLibrary/PostProcess/Tonemapping/NeutralTonemapping.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl"
 
-struct UberVaryings {
-	vec2 v_uv;
-	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		flat vec4 v_gradedClear;
-		flat vec3 v_clearGradeOffset;
-	#endif
-};
-
-UberVaryings uberVert(Attributes attr) {
-	UberVaryings v;
-	v.v_uv = vert(attr).v_uv;
-	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		prepareGradingClear(v.v_gradedClear, v.v_clearGradeOffset);
-	#endif
-	return v;
-}
-
 #ifdef ENABLE_EFFECT_BLOOM
 	#include "ShaderLibrary/PostProcess/Filtering.glsl"
 	mediump sampler2D material_BloomTexture;
@@ -59,16 +42,21 @@ UberVaryings uberVert(Attributes attr) {
 	}
 #endif
 
-void frag(UberVaryings v) {
+void frag(Varyings v) {
 	UberRGBA color = texture2D(renderer_BlitTexture, v.v_uv);
 	#ifdef ENABLE_EFFECT_BLOOM
 		color.rgb = applyBloom(color.rgb, v.v_uv);
 	#endif
+	#if defined(ENABLE_EFFECT_COLOR_GRADING) || defined(ENABLE_EFFECT_TONEMAPPING)
+		color.rgb = mix(vec3(0.0), min(color.rgb, vec3(HALF_MAX)), greaterThan(color.rgb, vec3(0.0)));
+	#endif
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		color.rgb = applyColorGrading(color.rgb, color.a, v.v_gradedClear, v.v_clearGradeOffset);
+		color.rgb = applyColorGrading(color.rgb, color.a);
 	#endif
 	#ifdef ENABLE_EFFECT_TONEMAPPING
-		color.rgb = min(sanitizeHDR(color.rgb), vec3(HALF_MAX));
+		#ifdef ENABLE_EFFECT_COLOR_GRADING
+			color.rgb = min(color.rgb, vec3(HALF_MAX));
+		#endif
 		#if TONEMAPPING_MODE == 0
 			color.rgb = neutralTonemap(color.rgb);
 		#elif TONEMAPPING_MODE == 1

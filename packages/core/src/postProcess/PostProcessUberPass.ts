@@ -1,8 +1,6 @@
-import { Color, MathUtil, Matrix, Vector2, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
-import { BackgroundMode } from "../enums/BackgroundMode";
-import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
@@ -10,7 +8,6 @@ import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapM
 import { BloomDownScaleMode, BloomEffect, ColorGradingEffect, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
-import { computeWhiteBalanceMatrix } from "./WhiteBalance";
 
 export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
@@ -45,10 +42,8 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
-    uberShaderData.setVector2(ColorGradingEffect._colorGradingParams, new Vector2());
+    uberShaderData.setVector3(ColorGradingEffect._colorGradingParams, new Vector3());
     uberShaderData.setMatrix(ColorGradingEffect._whiteBalanceMatrixProp, new Matrix());
-    uberShaderData.setVector4(ColorGradingEffect._gradingClearProp, new Vector4());
-    uberShaderData.setVector2(ColorGradingEffect._gradingClearAlphaRangeProp, new Vector2());
   }
 
   /** @inheritdoc */
@@ -81,7 +76,7 @@ export class PostProcessUberPass extends PostProcessPass {
       this._releaseBloomRenderTargets(0);
     }
 
-    this._setupColorGrading(postProcessManager.getBlendEffect(ColorGradingEffect), camera, srcTexture.format);
+    this._setupColorGrading(postProcessManager.getBlendEffect(ColorGradingEffect));
     if (tonemappingBlend?.isValid()) {
       uberShaderData.enableMacro("TONEMAPPING_MODE", tonemappingBlend.mode.value.toString());
       uberShaderData.enableMacro(TonemappingEffect._enableMacro);
@@ -103,7 +98,7 @@ export class PostProcessUberPass extends PostProcessPass {
     this._bloomMaterial.destroy();
   }
 
-  private _setupColorGrading(blend: ColorGradingEffect | undefined, camera: Camera, sourceFormat: TextureFormat): void {
+  private _setupColorGrading(blend: ColorGradingEffect | undefined): void {
     const data = this._uberMaterial.shaderData;
     if (!blend?.isValid()) {
       data.disableMacro(ColorGradingEffect._enableMacro);
@@ -111,43 +106,19 @@ export class PostProcessUberPass extends PostProcessPass {
     }
     data.enableMacro(ColorGradingEffect._enableMacro);
     const { contrast, saturation, temperature, tint } = blend;
-    data.getVector2(ColorGradingEffect._colorGradingParams).set(contrast.value, saturation.value);
+    // The LogC3 contrast curve lifts black only below neutral contrast.
+    const gray = 0.18;
+    const offset = 0.047996 * gray;
+    const zeroLift = contrast.value < 1 ? (gray + offset) * (offset / (gray + offset)) ** contrast.value - offset : 0;
+    data.getVector3(ColorGradingEffect._colorGradingParams).set(contrast.value, saturation.value, zeroLift);
     if (temperature.value !== this._whiteBalanceTemperature || tint.value !== this._whiteBalanceTint) {
-      computeWhiteBalanceMatrix(
+      ColorGradingEffect._computeWhiteBalanceMatrix(
         temperature.value,
         tint.value,
         data.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
       );
       this._whiteBalanceTemperature = temperature.value;
       this._whiteBalanceTint = tint.value;
-    }
-
-    const clear = data.getVector4(ColorGradingEffect._gradingClearProp);
-    const clearAlphaRange = data.getVector2(ColorGradingEffect._gradingClearAlphaRangeProp);
-    const background = camera.scene!.background;
-    const { r, g, b, a } = background.solidColor;
-    if (
-      background.mode === BackgroundMode.SolidColor &&
-      (camera.clearFlags & CameraClearFlags.Color) !== 0 &&
-      a > 0 &&
-      a < 1
-    ) {
-      clear.set(r * a, g * a, b * a, a);
-      // Opacity stored in the scene texture can differ from the clear by half a storage step.
-      let step = 0;
-      if (sourceFormat === TextureFormat.R8G8B8A8_UNorm) {
-        clear.x = MathUtil.clamp(clear.x, 0, 1);
-        clear.y = MathUtil.clamp(clear.y, 0, 1);
-        clear.z = MathUtil.clamp(clear.z, 0, 1);
-        step = 1 / 255;
-      } else if (sourceFormat === TextureFormat.R16G16B16A16_SFloat) {
-        // Binary16 has 10 fraction bits and a minimum subnormal step of 2^-24.
-        step = 2 ** Math.max(-24, Math.floor(Math.log2(a)) - 10);
-      }
-      clearAlphaRange.set(a - 0.5 * step, a + 0.5 * step);
-    } else {
-      clear.set(0, 0, 0, 0);
-      clearAlphaRange.set(0, 0);
     }
   }
 
