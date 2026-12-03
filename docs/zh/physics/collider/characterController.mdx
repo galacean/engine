@@ -72,7 +72,7 @@ label: Physics
 | ---- | ---- |
 | [**move**](/apis/core/#CharacterController-move) | 移动角色控制器，并立即把结果写入实体的世界坐标。返回一个碰撞标志值，标识碰撞状态；控制器不在场景中时返回 0。<ul><li>displacement：移动向量</li><li>minDist：最小移动距离</li><li>elapsedTime：经过的时间</li></ul> |
 
-角色控制器不支持 `getClosestPoint`，调用时返回 -1。
+在 PhysX 下，`move()` 会立即更新实体的世界坐标，但场景查询（如 `raycast`、`overlap*` 等）需等到下一次物理模拟步后才能看到移动后的形状，触发回调也由模拟步派发；如需立即更新查询结果，请直接设置实体的世界坐标。角色控制器不支持 `getClosestPoint`，调用时返回 -1。
 
 ### 碰撞标志说明
 

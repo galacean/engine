@@ -31,9 +31,11 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   private static _scaleAnchor(entity: Entity | undefined, anchor: Vector3, out: Vector3): void {
-    if (entity && (anchor.x !== 0 || anchor.y !== 0 || anchor.z !== 0))
+    if (entity && (anchor.x !== 0 || anchor.y !== 0 || anchor.z !== 0)) {
       PhysicsUtils.scaleToActorFrame(entity, anchor, out);
-    else out.copyFrom(anchor);
+    } else {
+      out.copyFrom(anchor);
+    }
   }
 
   private static _validateMassScale(value: number, name: string): void {

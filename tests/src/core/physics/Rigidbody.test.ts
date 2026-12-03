@@ -2184,6 +2184,43 @@ describe("Rigidbody", function () {
     expect(restored.values[restored.offset + 16]).toBeCloseTo(30);
   });
 
+  it("skips pose actor refreshes when removing static colliders and updates only changed dynamic slots", () => {
+    const physics = rootEntity.scene.physics;
+    const bodies = [1, 2, 3].map((x) => {
+      const entity = rootEntity.createChild(`pose-${x}`);
+      entity.transform.setPosition(x, 0, 0);
+      const body = entity.addComponent(Rigidbody);
+      body.useGravity = false;
+      body.linearVelocity = new Vector3(1, 0, 0);
+      return body;
+    });
+    const staticEntity = rootEntity.createChild("static-collider");
+    const staticCollider = staticEntity.addComponent(BoxCollider);
+
+    physics._update(physics.fixedTimeStep);
+
+    const nativeScene = physics._nativePhysicsScene as any;
+    const setActor = vi.spyOn(nativeScene._pxBodyPoses, "setActor");
+
+    staticCollider.enabled = false;
+    physics._update(physics.fixedTimeStep);
+    expect(setActor).not.toHaveBeenCalled();
+
+    const movedActor = bodies[2]._getNativeActor() as any;
+    bodies[0].destroy();
+    physics._update(physics.fixedTimeStep);
+    expect(setActor).toHaveBeenNthCalledWith(1, 0, null);
+    expect(setActor).toHaveBeenNthCalledWith(2, 2, null);
+    expect(setActor).toHaveBeenNthCalledWith(3, 0, movedActor._pxActor);
+    expect(setActor).toHaveBeenCalledTimes(3);
+
+    engine.resourceManager.gc();
+    bodies[2].linearVelocity = new Vector3(2, 0, 0);
+    const beforeX = bodies[2].entity.transform.worldPosition.x;
+    physics._update(physics.fixedTimeStep);
+    expect(bodies[2].entity.transform.worldPosition.x).toBeGreaterThan(beforeX);
+  });
+
   it("does not re-dirty moving bodies during write-back while still syncing subsequent user Transform edits", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const entity = rootEntity.createChild("writeback-dirty-check");

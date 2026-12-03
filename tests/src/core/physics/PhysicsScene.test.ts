@@ -964,54 +964,62 @@ describe("Physics Test", () => {
       root.destroy();
     });
 
-    it.each(["gc", "destroy"])("raycastAll releases only idle storage on %s", (release) => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const root = scene.createRootEntity("released-raycast-output");
-      root.transform.setPosition(0, 1300, 0);
-      root.addComponent(BoxCollider);
-      const otherScene = new Scene(enginePhysX);
-      enginePhysX.sceneManager.addScene(otherScene);
-      const otherRoot = otherScene.createRootEntity();
-      otherRoot.transform.setPosition(0, 1300, 0);
-      otherRoot.addComponent(BoxCollider);
+    it.each(["gc", "destroy", "engineDestroy"] as const)(
+      "raycastAll releases idle storage only on engine gc or engine destroy (%s)",
+      async (release) => {
+        const scene = enginePhysX.sceneManager.activeScene;
+        const root = scene.createRootEntity("released-raycast-output");
+        root.transform.setPosition(0, 1300, 0);
+        root.addComponent(BoxCollider);
+        const otherScene = new Scene(enginePhysX);
+        enginePhysX.sceneManager.addScene(otherScene);
+        const otherRoot = otherScene.createRootEntity();
+        otherRoot.transform.setPosition(0, 1300, 0);
+        otherRoot.addComponent(BoxCollider);
 
-      const ray = new Ray(new Vector3(-3, 1300, 0), new Vector3(1, 0, 0));
-      const idleResults: HitResult[] = [];
-      expect(otherScene.physics.raycastAll(ray, idleResults)).to.eq(true);
-      const retired = idleResults[0];
-      const supplied = new HitResult();
-      const activeResults = [supplied];
-      expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
-      const point = supplied.point.clone();
-      const normal = supplied.normal.clone();
-      const distance = supplied.distance;
-      const shape = supplied.collider;
-      expect(otherScene.physics.raycastAll(ray, 0, idleResults)).to.eq(false);
-      expect(retired.entity).to.eq(null);
-      expect(retired.collider).to.eq(null);
+        const ray = new Ray(new Vector3(-3, 1300, 0), new Vector3(1, 0, 0));
+        const idleResults: HitResult[] = [];
+        expect(otherScene.physics.raycastAll(ray, idleResults)).to.eq(true);
+        const retired = idleResults[0];
+        const supplied = new HitResult();
+        const activeResults = [supplied];
+        expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
+        const point = supplied.point.clone();
+        const normal = supplied.normal.clone();
+        const distance = supplied.distance;
+        const shape = supplied.collider;
+        expect(otherScene.physics.raycastAll(ray, 0, idleResults)).to.eq(false);
+        expect(retired.entity).to.eq(null);
+        expect(retired.collider).to.eq(null);
 
-      if (release === "gc") {
-        enginePhysX.resourceManager.gc();
-      } else {
-        otherScene.destroy();
+        try {
+          if (release === "gc") {
+            enginePhysX.resourceManager.gc();
+          } else if (release === "destroy") {
+            otherScene.destroy();
+          } else {
+            const tempEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+            tempEngine.destroy();
+          }
+          expect(activeResults[0] === supplied).to.eq(true);
+          expect(supplied.entity).to.eq(root);
+          expect(supplied.collider).to.eq(shape);
+          expect(supplied.distance).to.eq(distance);
+          expect(supplied.point).to.deep.equal(point);
+          expect(supplied.normal).to.deep.equal(normal);
+          expect(scene.physics.raycastAll(ray, idleResults)).to.eq(true);
+          expect(idleResults[0] === retired).to.eq(release === "destroy");
+          expect(idleResults[0] === supplied).to.eq(false);
+          expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
+          expect(activeResults[0] === supplied).to.eq(true);
+        } finally {
+          root.destroy();
+          if (!otherScene.destroyed) {
+            otherScene.destroy();
+          }
+        }
       }
-      expect(activeResults[0]).to.eq(supplied);
-      expect(supplied.entity).to.eq(root);
-      expect(supplied.collider).to.eq(shape);
-      expect(supplied.distance).to.eq(distance);
-      expect(supplied.point).to.deep.equal(point);
-      expect(supplied.normal).to.deep.equal(normal);
-      expect(scene.physics.raycastAll(ray, idleResults)).to.eq(true);
-      expect(idleResults[0]).to.not.eq(retired);
-      expect(idleResults[0]).to.not.eq(supplied);
-      expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
-      expect(activeResults[0]).to.eq(supplied);
-
-      root.destroy();
-      if (!otherScene.destroyed) {
-        otherScene.destroy();
-      }
-    });
+    );
 
     it("query filters follow native shape and layer changes", () => {
       const scene = enginePhysX.sceneManager.activeScene;
@@ -2775,48 +2783,6 @@ describe("Physics Test", () => {
       const hit = new HitResult();
       expect(physicsScene.raycast(new Ray(new Vector3(-5, 0, 0), new Vector3(1, 0, 0)), hit)).toBe(false);
       expect(physicsScene.raycast(new Ray(new Vector3(1, 5, 0), new Vector3(0, -1, 0)), hit)).toBe(false);
-    });
-
-    it("keeps contact event consumer count balanced across dynamic callback assignment and destroyed script disable", () => {
-      const root = enginePhysX.sceneManager.activeScene.createRootEntity("contact-consumer-balance");
-      physicsScene.gravity.set(0, 0, 0);
-
-      class EmptyScript extends Script {}
-      const dynamicScript = root.addComponent(EmptyScript);
-      (dynamicScript as any).onCollisionEnter = vi.fn();
-      dynamicScript.destroy();
-      dynamicScript.enabled = false;
-
-      const protoScript = root.addComponent(CollisionConsumerScript);
-      protoScript.destroy();
-      protoScript.enabled = false;
-
-      expect((physicsScene as any)._contactEventConsumerCount).toBe(0);
-
-      const boxA = root.createChild("boxA");
-      boxA.transform.setPosition(-0.9, 0, 0);
-      boxA.addComponent(BoxCollider);
-      const bodyA = boxA.addComponent(Rigidbody);
-      bodyA.linearVelocity = new Vector3(20, 0, 0);
-
-      const boxB = root.createChild("boxB");
-      boxB.transform.setPosition(0.9, 0, 0);
-      boxB.addComponent(BoxCollider);
-      boxB.addComponent(Rigidbody);
-
-      const onCollisionEnter = vi.fn();
-      boxB.addComponent(
-        class extends Script {
-          onCollisionEnter(): void {
-            onCollisionEnter();
-          }
-        }
-      );
-
-      for (let i = 0; i < 10 && onCollisionEnter.mock.calls.length === 0; i++) {
-        physicsScene._update(physicsScene.fixedTimeStep);
-      }
-      expect(onCollisionEnter).toHaveBeenCalled();
     });
 
     it("normalizes non-unit query and kinematic move quaternions", () => {

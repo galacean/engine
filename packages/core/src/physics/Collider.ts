@@ -203,7 +203,6 @@ export class Collider extends Component {
     }
     super(entity);
     this._id = Collider._idGenerator++;
-    Engine._physicalObjectsMap[this._id] = this;
 
     this._markDirty = this._markDirty.bind(this);
     entity._updateFlagManager.addListener(this._markDirty);
@@ -243,6 +242,7 @@ export class Collider extends Component {
     // An earlier onEnable in the same batch can already have destroyed this collider.
     if (this.destroyed) return;
     this._registeredScene = this.scene!;
+    Engine._physicalObjectsMap[this._id] = this;
     this._markDirty();
   }
 
@@ -254,6 +254,7 @@ export class Collider extends Component {
     if (!scene) return;
     this._registeredScene = null;
     scene.physics._removeCollider(this);
+    delete Engine._physicalObjectsMap[this._id];
   }
 
   /**
@@ -519,7 +520,6 @@ export class Collider extends Component {
     this._staticActor = null;
     this._material && this._addResourceReferCount(this._material, -1);
     this._material = null;
-    delete Engine._physicalObjectsMap[this._id];
   }
 
   private _syncStaticActor(transform: Transform): IPhysicsActor {

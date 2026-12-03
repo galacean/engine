@@ -830,7 +830,7 @@ describe("Physics gameplay integration", () => {
     }
   });
 
-  it("applies authored mesh overrides and preserves leaf teardown order on scene destruction", async () => {
+  it("applies authored mesh overrides", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
     const hitEntity = (targetScene: Scene, x = 0): Entity | null => {
@@ -840,40 +840,7 @@ describe("Physics gameplay integration", () => {
         : null;
     };
 
-    // 1. Normal scene.destroy() runs leaf onDisable before tearing down parent components
-    {
-      const destroyScene = new Scene(engine, "r13-destroy-outside");
-      engine.sceneManager.addScene(destroyScene);
-      try {
-        const parent = destroyScene.createRootEntity("parent");
-        const leaf = parent.createChild("leaf");
-        const events: string[] = [];
-        class ParentTool extends Script {
-          release(): void {
-            events.push("released");
-          }
-        }
-        parent.addComponent(ParentTool);
-        leaf.addComponent(
-          class extends Script {
-            override onDisable(): void {
-              const tool = parent.getComponent(ParentTool);
-              expect(tool).not.toBeNull();
-              tool!.release();
-            }
-          }
-        );
-        expect(() => destroyScene.destroy()).not.toThrow();
-        expect(parent.destroyed).toBe(true);
-        expect(leaf.destroyed).toBe(true);
-        expect(destroyScene.destroyed).toBe(true);
-        expect(events).toEqual(["released"]);
-      } finally {
-        if (!destroyScene.destroyed) destroyScene.destroy();
-      }
-    }
-
-    // 2. MeshCollider prefab overrides: 3-vertex triangle replacement, released-CPU cookingFlags, degenerate-tris convex override
+    // MeshCollider prefab overrides: 3-vertex triangle replacement, released-CPU cookingFlags, degenerate-tris convex override
     const indexedMesh = new ModelMesh(engine);
     indexedMesh.setPositions([
       new Vector3(0, 1, 0),

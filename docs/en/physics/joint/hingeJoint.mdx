@@ -93,6 +93,13 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) and [**massScale**](/apis/core/#HingeJoint-massScale)  
   Adjust the mass influence of the connected Rigidbody and the joint's own Rigidbody. The default value is 1.0.
 
+### Motion Readout
+- [**angle**](/apis/core/#HingeJoint-angle)\
+  Read-only current angle in **degrees** relative to the joint's rest position.
+
+- [**velocity**](/apis/core/#HingeJoint-velocity)\
+  Read-only current angular velocity in **radians per second**.
+
 ## Script Usage
 
 ### Basic Usage
@@ -139,9 +146,9 @@ hingeJoint.motor.gearRatio = 1;         // Gear ratio
 ### Get Motion Information
 
 ```typescript
-// Get current angle
+// Get current angle (degrees)
 const currentAngle = hingeJoint.angle;
 
-// Get current angular velocity
+// Get current angular velocity (radians/second)
 const angularVelocity = hingeJoint.velocity;
 ```

@@ -93,6 +93,13 @@ PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) 和 [**massScale**](/apis/core/#HingeJoint-massScale)  
   调整连接刚体和自身刚体的质量影响。默认值为 1.0。
 
+### 运动状态
+- [**angle**](/apis/core/#HingeJoint-angle)\
+  只读属性，当前关节相对于初始位置的旋转角度（**度**）。
+
+- [**velocity**](/apis/core/#HingeJoint-velocity)\
+  只读属性，当前关节的角速度（**弧度/秒**）。
+
 ## 脚本使用
 
 ### 基础使用
@@ -139,9 +146,9 @@ hingeJoint.motor.gearRatio = 1;         // 齿轮比
 ### 获取运动信息
 
 ```typescript
-// 获取当前角度
+// 获取当前角度（度）
 const currentAngle = hingeJoint.angle;
 
-// 获取当前角速度
+// 获取当前角速度（弧度/秒）
 const angularVelocity = hingeJoint.velocity;
 ```

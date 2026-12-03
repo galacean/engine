@@ -72,7 +72,7 @@ Radius and height follow the absolute Entity's world scale. `center` is a local 
 |--------|-------------|
 | [**move**](/apis/core/#CharacterController-move) | Move the character controller and write the result to the Entity's world position immediately. Returns a collision flag value indicating collision status, or 0 when the controller is not in a scene.<ul><li>displacement: Movement vector</li><li>minDist: Minimum movement distance</li><li>elapsedTime: Elapsed time</li></ul> |
 
-`getClosestPoint` is not supported by the Character Controller and returns -1.
+With PhysX, `move()` updates the Entity's world position immediately, while scene queries (`raycast`, `overlap*`, etc.) see the moved shape after the next physics simulation step and trigger callbacks are dispatched by simulation steps. Set the Entity's world position directly for immediate query updates. `getClosestPoint` is not supported by the Character Controller and returns -1.
 
 ### Collision Flags
 

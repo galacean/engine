@@ -14,6 +14,8 @@ export class PhysXActor implements IPhysicsActor {
   readonly _pxActor: any;
   /** @internal */
   _shapeIds = new Array<number>();
+  /** @internal */
+  _poseIndex = -1;
 
   constructor(
     physics: PhysXPhysics,

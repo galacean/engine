@@ -44,6 +44,10 @@ export class PhysicsScene {
   private static readonly _scriptIndexSetter = (element: Script, index: number) => {
     element._entityScriptsIndex = index;
   };
+  /** @internal */
+  static _clearPools(): void {
+    PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
+  }
   private static _snapshotReceivers(
     event: { shape0Id: number; shape1Id: number },
     out: (Rigidbody | Collider)[],
@@ -201,7 +205,9 @@ export class PhysicsScene {
 
   private _bodies: Rigidbody[] = [];
   private _bodyOrderDirty = false;
-  private _poseActors: IDynamicActor[] | null = null;
+  private _poseActors: IDynamicActor[] = [];
+  private _poseActorsBuffer: IDynamicActor[] = [];
+  private _poseActorsDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _pendingBodyUpdates: Rigidbody[] = [];
@@ -811,7 +817,10 @@ export class PhysicsScene {
       this._setBodySlot(body._index, last);
       this._checkBodyOrder(last);
     }
-    this._poseActors = null;
+    this._poseActorsDirty = true;
+    if (bodies.length === 0) {
+      this._poseActors.length = this._poseActorsBuffer.length = 0;
+    }
     body._index = -1;
     this._nativePhysicsScene.removeActor(body._getNativeActor());
   }
@@ -858,7 +867,8 @@ export class PhysicsScene {
    * @internal
    */
   _gc(): void {
-    PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
+    this._poseActors.length = this._poseActorsBuffer.length = 0;
+    this._poseActorsDirty = true;
     this._nativePhysicsScene?.gc();
   }
 
@@ -867,7 +877,7 @@ export class PhysicsScene {
    */
   _destroy(): void {
     this._gravity._onValueChanged = null;
-    PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
+    this._poseActors.length = this._poseActorsBuffer.length = 0;
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
   }
@@ -882,8 +892,19 @@ export class PhysicsScene {
 
     const position = PhysicsScene._tempPosition;
     const rotation = PhysicsScene._tempRotation;
-    const actors = (this._poseActors ??= bodies.map((body) => body._getNativeActor()));
+    let actors = this._poseActors;
+    if (this._poseActorsDirty) {
+      const next = this._poseActorsBuffer;
+      this._poseActorsBuffer = actors;
+      this._poseActors = actors = next;
+      for (let i = 0; i < count; i++) {
+        next[i] = bodies[i]._getNativeActor();
+      }
+      next.length = count;
+      this._poseActorsDirty = false;
+    }
     const { offset, values } = this._nativePhysicsScene.readBodyPoses(actors, first);
+    if (this._poseActorsBuffer.length) this._poseActorsBuffer.length = 0;
     for (let i = first; i < count; i++) {
       const body = bodies[i];
       const bodyOffset = offset + i * 8;
@@ -907,7 +928,7 @@ export class PhysicsScene {
   private _setBodySlot(index: number, body: Rigidbody): void {
     this._bodies[index] = body;
     body._index = index;
-    this._poseActors = null;
+    this._poseActorsDirty = true;
   }
 
   private _sortBodies(): void {

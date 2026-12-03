@@ -1770,4 +1770,53 @@ describe("Collider", () => {
       expect(box.attachedRigidbody).toBe(otherBody);
     });
   });
+
+  it("tracks Engine._physicalObjectsMap only while colliders are active in a scene", () => {
+    const map = Engine._physicalObjectsMap;
+    expect(Object.getPrototypeOf(map)).toBeNull();
+
+    const detached = engine.createEntity("detached-collider");
+    const box = detached.addComponent(BoxCollider);
+    const cloned = detached.clone();
+    const clonedBox = cloned.getComponent(BoxCollider)!;
+
+    const target = root.createChild("trigger-probe");
+    target.transform.setPosition(0.4, 0, 0);
+    target.addComponent(Rigidbody).isKinematic = true;
+    const targetBox = target.addComponent(BoxCollider);
+    targetBox.isTrigger = true;
+    const recorder = target.addComponent(CollisionRecorder);
+
+    const ray = new Ray(new Vector3(-0.3, 5, 0), new Vector3(0, -1, 0));
+    const hit = new HitResult();
+
+    try {
+      expect(map[box._id]).toBeUndefined();
+      expect(map[clonedBox._id]).toBeUndefined();
+      expect(physics.raycast(ray, 10, hit)).toBe(false);
+
+      root.addChild(detached);
+      expect(map[box._id]).toBe(box);
+      expect(map[clonedBox._id]).toBeUndefined();
+      expect(physics.raycast(ray, 10, hit)).toBe(true);
+      expect(hit.collider).toBe(box);
+      physics._update(physics.fixedTimeStep);
+      expect(recorder.onTriggerEnter).toHaveBeenCalledWith(box, targetBox);
+
+      recorder.onTriggerEnter.mockClear();
+      root.removeChild(detached);
+      expect(map[box._id]).toBeUndefined();
+      expect(physics.raycast(ray, 10, hit)).toBe(false);
+
+      root.addChild(detached);
+      expect(map[box._id]).toBe(box);
+      expect(physics.raycast(ray, 10, hit)).toBe(true);
+      expect(hit.collider).toBe(box);
+      physics._update(physics.fixedTimeStep);
+      expect(recorder.onTriggerEnter).toHaveBeenCalledWith(box, targetBox);
+    } finally {
+      detached.destroy();
+      cloned.destroy();
+    }
+  });
 });

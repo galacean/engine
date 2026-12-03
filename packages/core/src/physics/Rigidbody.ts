@@ -850,7 +850,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   private _observeVector(value: Vector3, changed: () => void): Vector3 {
-    if (!this.destroyed) value._onValueChanged = changed.bind(this);
+    value._onValueChanged = changed.bind(this);
     return value;
   }
 
