@@ -44,7 +44,7 @@ export class OpaqueTexturePass extends PipelinePass<Texture2D> {
       cameraColorTexture,
       opaqueRenderTarget,
       0,
-      undefined,
+      PipelineUtils.defaultViewport,
       null,
       0,
       undefined,

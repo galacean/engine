@@ -11,6 +11,7 @@ import {
   MeshRenderer,
   MSAASamples,
   Platform,
+  PostProcess,
   PostProcessPass,
   PrimitiveMesh,
   RenderBufferLoadAction,
@@ -22,6 +23,7 @@ import {
   Texture2DArray,
   TextureFilterMode,
   TextureFormat,
+  TonemappingEffect,
   UnlitMaterial,
   Vector4,
   WebGLEngine,
@@ -613,7 +615,20 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("honors explicit DontCare only for a full-viewport internal blit to one offscreen color attachment", () => {
+  it("forwards explicit colorLoadAction in Blitter._blitTexture and enforces WebGL guards in RHI", () => {
+    expectTypeOf(Blitter._blitTexture).parameters.toEqualTypeOf<
+      [
+        Engine,
+        Texture2D,
+        RenderTarget | null,
+        number,
+        Vector4,
+        Material | null,
+        number,
+        Vector4 | undefined,
+        RenderBufferLoadAction
+      ]
+    >();
     const source = createColorTexture(engine);
     const target = new RenderTarget(engine, 16, 16, createColorTexture(engine), null);
     const mrt = new RenderTarget(engine, 16, 16, [createColorTexture(engine), createColorTexture(engine)], null);
@@ -633,7 +648,7 @@ describe("Blitter and WebGL render target load/store", () => {
       }
     }`);
     const mrtMaterial = new Material(engine, shader);
-    const { DontCare, Load } = RenderBufferLoadAction;
+    const { DontCare } = RenderBufferLoadAction;
     const activate = vi.spyOn(rhi, "activeRenderTarget");
     const invalidate = vi.spyOn(gl, "invalidateFramebuffer");
     rhi._preferClearForLoadDontCare = false;
@@ -649,17 +664,69 @@ describe("Blitter and WebGL render target load/store", () => {
 
       expect(activate.mock.calls).toEqual([
         [target, fullViewport, true, 0, undefined, DontCare, engine],
-        [null, fullViewport, false, 0, undefined, Load, engine],
-        [mrt, fullViewport, true, 0, undefined, Load, engine],
-        [target, halfViewport, true, 0, undefined, Load, engine]
+        [null, fullViewport, false, 0, undefined, DontCare, engine],
+        [mrt, fullViewport, true, 0, undefined, DontCare, engine],
+        [target, halfViewport, true, 0, undefined, DontCare, engine]
       ]);
-      expect(invalidate).toHaveBeenCalledExactlyOnceWith(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+      expect(invalidate.mock.calls).toEqual([
+        [gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]],
+        [gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]]
+      ]);
       expect(gl.getError()).toBe(gl.NO_ERROR);
     });
 
     renderWithBlit(engine, blit);
     expect(blit).toHaveBeenCalledOnce();
   });
+
+  it.each(["pipeline", "fxaa", "uber", "screen"] as const)(
+    "chooses Load for partial camera viewports and DontCare for full %s output blits",
+    (mode) => {
+      const { DontCare, Load } = RenderBufferLoadAction;
+      rhi._preferClearForLoadDontCare = true;
+
+      const camera = createCamera(engine);
+      camera.clearFlags = CameraClearFlags.Color;
+      camera.scene!.background.solidColor.set(0, 1, 0, 1);
+
+      const singleColor = createColorTexture(engine);
+      const target = mode === "screen" ? null : new RenderTarget(engine, 16, 16, singleColor, null);
+      camera.renderTarget = target;
+
+      if (mode === "pipeline" || mode === "screen") {
+        camera.enableHDR = true;
+      } else if (mode === "fxaa") {
+        camera.antiAliasing = AntiAliasing.FXAA;
+      } else {
+        camera.enablePostProcess = true;
+        const postProcess = camera.scene!.createRootEntity("post-process").addComponent(PostProcess);
+        postProcess.addEffect(TonemappingEffect);
+      }
+
+      const blitSpy = vi.spyOn(Blitter, "_blitTexture");
+      const lastLoadActionFor = (destination: RenderTarget | null) =>
+        blitSpy.mock.calls.filter((args) => args[2] === destination).at(-1)?.[8];
+
+      // Partial camera viewport: output blit must Load to preserve out-of-viewport pixels
+      if (target) {
+        fillRed(singleColor);
+      }
+      camera.viewport = halfViewport;
+      blitSpy.mockClear();
+      camera.render();
+      expect(lastLoadActionFor(target)).toBe(Load);
+      if (target) {
+        expect(readPixel(singleColor, 12, 8)).toEqual(red);
+      }
+
+      // Full camera viewport: output blit overwrites the entire color target so DontCare applies
+      camera.viewport = fullViewport;
+      blitSpy.mockClear();
+      camera.render();
+      expect(lastLoadActionFor(target)).toBe(DontCare);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  );
 });
 
 it("accepts internal render target actions without a graphics context", () => {

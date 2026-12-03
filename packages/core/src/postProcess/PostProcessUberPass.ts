@@ -78,7 +78,12 @@ export class PostProcessUberPass extends PostProcessPass {
     } else {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
-    const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
+    const isCameraTarget = destTarget === camera.renderTarget;
+    const viewport = isCameraTarget ? camera.viewport : PipelineUtils.defaultViewport;
+    const colorLoadAction =
+      !isCameraTarget || PipelineUtils.isDefaultViewport(viewport)
+        ? RenderBufferLoadAction.DontCare
+        : RenderBufferLoadAction.Load;
     Blitter._blitTexture(
       camera.engine,
       srcTexture,
@@ -88,7 +93,7 @@ export class PostProcessUberPass extends PostProcessPass {
       this._uberMaterial,
       0,
       undefined,
-      RenderBufferLoadAction.DontCare
+      colorLoadAction
     );
     // Clear transient user texture so _uberMaterial (isGCIgnored) never pins dirtTexture across gc()
     uberShaderData.setTexture(BloomEffect._dirtTextureProp, null);
@@ -197,7 +202,7 @@ export class PostProcessUberPass extends PostProcessPass {
       srcTexture,
       mipRT[0],
       0,
-      undefined,
+      PipelineUtils.defaultViewport,
       bloomMaterial,
       0,
       undefined,
@@ -211,7 +216,7 @@ export class PostProcessUberPass extends PostProcessPass {
         <Texture2D>mipRT[i - 1].getColorTexture(0),
         mipRT[i],
         0,
-        undefined,
+        PipelineUtils.defaultViewport,
         bloomMaterial,
         1,
         undefined,
@@ -226,7 +231,7 @@ export class PostProcessUberPass extends PostProcessPass {
         <Texture2D>mipRT[i + 1].getColorTexture(0),
         mipRT[i],
         0,
-        undefined,
+        PipelineUtils.defaultViewport,
         bloomMaterial,
         2,
         undefined,

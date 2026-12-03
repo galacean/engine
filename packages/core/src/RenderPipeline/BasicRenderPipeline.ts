@@ -249,7 +249,7 @@ export class BasicRenderPipeline {
           this._copyBackgroundTexture!,
           internalColorTarget,
           0,
-          undefined,
+          PipelineUtils.defaultViewport,
           cameraRenderTarget ? null : engine._basicResources.blitScreenMaterial,
           0,
           undefined,
@@ -356,6 +356,9 @@ export class BasicRenderPipeline {
 
     // If output target is not camera's render target(only enable HDR or opaqueTexture), we should blit it to camera's render target
     if (outputTarget !== cameraRenderTarget) {
+      const colorLoadAction = PipelineUtils.isDefaultViewport(camera.viewport)
+        ? RenderBufferLoadAction.DontCare
+        : RenderBufferLoadAction.Load;
       Blitter._blitTexture(
         engine,
         <Texture2D>outputTarget!.getColorTexture(0),
@@ -365,7 +368,7 @@ export class BasicRenderPipeline {
         null,
         0,
         undefined,
-        RenderBufferLoadAction.DontCare
+        colorLoadAction
       );
     }
 

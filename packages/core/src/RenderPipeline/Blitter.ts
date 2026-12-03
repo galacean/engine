@@ -65,12 +65,12 @@ export class Blitter {
     engine: Engine,
     source: Texture2D,
     destination: RenderTarget | null,
-    mipLevel: number = 0,
-    viewport: Vector4 = PipelineUtils.defaultViewport,
-    material: Material | null = null,
-    passIndex = 0,
-    sourceScaleOffset?: Vector4,
-    colorLoadAction: RenderBufferLoadAction = RenderBufferLoadAction.Load
+    mipLevel: number,
+    viewport: Vector4,
+    material: Material | null,
+    passIndex: number,
+    sourceScaleOffset: Vector4 | undefined,
+    colorLoadAction: RenderBufferLoadAction
   ): void {
     const basicResources = engine._basicResources;
     const blitMesh = destination ? basicResources.flipYBlitMesh : basicResources.blitMesh;
@@ -82,15 +82,7 @@ export class Blitter {
     // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
     context.flipProjection = !!destination;
 
-    const isFullViewport = viewport.x === 0 && viewport.y === 0 && viewport.z === 1 && viewport.w === 1;
-    const resolvedLoadAction =
-      colorLoadAction === RenderBufferLoadAction.DontCare &&
-      destination &&
-      destination.colorTextureCount === 1 &&
-      isFullViewport
-        ? RenderBufferLoadAction.DontCare
-        : RenderBufferLoadAction.Load;
-    context.setRenderTarget(destination, viewport, 0, undefined, resolvedLoadAction);
+    context.setRenderTarget(destination, viewport, 0, undefined, colorLoadAction);
 
     const rendererShaderData = Blitter._rendererShaderData;
 
