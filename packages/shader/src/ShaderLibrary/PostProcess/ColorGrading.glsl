@@ -5,7 +5,8 @@
 
 mat4 material_WhiteBalanceMatrix;
 vec2 material_ColorGradingParams; // Contrast and saturation multipliers.
-vec3 material_GradingBackdrop;
+highp vec4 material_GradingClear; // Premultiplied linear clear color.
+highp vec2 material_GradingClearAlphaRange;
 
 highp vec3 gradeRGB(highp vec3 rgb) {
 	rgb = sanitizeHDR(rgb);
@@ -21,17 +22,32 @@ highp vec3 gradeRGB(highp vec3 rgb) {
 	return max(mix(vec3(luminance), graded, material_ColorGradingParams.y), vec3(0.0));
 }
 
-highp vec3 applyColorGrading(highp vec3 rgb, highp float alpha, highp vec3 gradedBackdrop) {
-	highp float coverage = clamp(alpha, 0.0, 1.0);
-	highp float uncovered = 1.0 - coverage;
-	if (uncovered > 0.0) {
-		rgb += uncovered * material_GradingBackdrop;
-		if (all(equal(rgb, material_GradingBackdrop))) {
-			return coverage * gradedBackdrop;
-		}
+void prepareGradingClear(out highp vec4 gradedClear, out highp vec3 clearOffset) {
+	highp float a = material_GradingClear.a;
+	gradedClear = vec4(0.0, 0.0, 0.0, gradeRGB(vec3(0.0)).r);
+	clearOffset = vec3(0.0);
+	if (a > 0.0) {
+		gradedClear.rgb = a * gradeRGB(material_GradingClear.rgb / a);
+		clearOffset = gradedClear.rgb - gradeRGB(material_GradingClear.rgb);
 	}
-	highp vec3 graded = gradeRGB(rgb);
-	return uncovered == 0.0 ? graded : max(graded - uncovered * gradedBackdrop, vec3(0.0));
+}
+
+highp vec3 applyColorGrading(highp vec3 rgb, highp float alpha, highp vec4 gradedClear, highp vec3 clearOffset) {
+	if (alpha >= 1.0) return gradeRGB(rgb);
+	if (alpha <= 0.0) return max(gradeRGB(rgb) - gradedClear.w, vec3(0.0));
+
+	highp float coverage = alpha;
+	highp vec3 background = vec3(0.0);
+	if (material_GradingClear.a > 0.0 && alpha >= material_GradingClearAlphaRange.x) {
+		// Additive light changes RGB while leaving the clear's stored alpha intact.
+		if (alpha <= material_GradingClearAlphaRange.y) return max(gradeRGB(rgb) + clearOffset, vec3(0.0));
+		// Source-over gives alpha = coverage + (1 - coverage) * clear.a.
+		coverage = (alpha - material_GradingClear.a) / (1.0 - material_GradingClear.a);
+		highp float transmission = 1.0 - coverage;
+		rgb -= transmission * material_GradingClear.rgb;
+		background = transmission * gradedClear.rgb;
+	}
+	return coverage * gradeRGB(rgb / coverage) + background;
 }
 
 #endif

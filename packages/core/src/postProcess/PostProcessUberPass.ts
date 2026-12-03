@@ -1,4 +1,4 @@
-import { Color, MathUtil, Matrix, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Matrix, Vector2, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { BackgroundMode } from "../enums/BackgroundMode";
@@ -47,7 +47,8 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
     uberShaderData.setVector2(ColorGradingEffect._colorGradingParams, new Vector2());
     uberShaderData.setMatrix(ColorGradingEffect._whiteBalanceMatrixProp, new Matrix());
-    uberShaderData.setVector3(ColorGradingEffect._gradingBackdropProp, new Vector3());
+    uberShaderData.setVector4(ColorGradingEffect._gradingClearProp, new Vector4());
+    uberShaderData.setVector2(ColorGradingEffect._gradingClearAlphaRangeProp, new Vector2());
   }
 
   /** @inheritdoc */
@@ -80,7 +81,7 @@ export class PostProcessUberPass extends PostProcessPass {
       this._releaseBloomRenderTargets(0);
     }
 
-    this._setupColorGrading(postProcessManager.getBlendEffect(ColorGradingEffect), camera);
+    this._setupColorGrading(postProcessManager.getBlendEffect(ColorGradingEffect), camera, srcTexture.format);
     if (tonemappingBlend?.isValid()) {
       uberShaderData.enableMacro("TONEMAPPING_MODE", tonemappingBlend.mode.value.toString());
       uberShaderData.enableMacro(TonemappingEffect._enableMacro);
@@ -102,7 +103,7 @@ export class PostProcessUberPass extends PostProcessPass {
     this._bloomMaterial.destroy();
   }
 
-  private _setupColorGrading(blend: ColorGradingEffect | undefined, camera: Camera): void {
+  private _setupColorGrading(blend: ColorGradingEffect | undefined, camera: Camera, sourceFormat: TextureFormat): void {
     const data = this._uberMaterial.shaderData;
     if (!blend?.isValid()) {
       data.disableMacro(ColorGradingEffect._enableMacro);
@@ -121,13 +122,32 @@ export class PostProcessUberPass extends PostProcessPass {
       this._whiteBalanceTint = tint.value;
     }
 
-    const backdrop = data.getVector3(ColorGradingEffect._gradingBackdropProp);
+    const clear = data.getVector4(ColorGradingEffect._gradingClearProp);
+    const clearAlphaRange = data.getVector2(ColorGradingEffect._gradingClearAlphaRangeProp);
     const background = camera.scene!.background;
-    if (background.mode === BackgroundMode.SolidColor && camera.clearFlags & CameraClearFlags.Color) {
-      const { r, g, b } = background.solidColor;
-      backdrop.set(r, g, b);
+    const { r, g, b, a } = background.solidColor;
+    if (
+      background.mode === BackgroundMode.SolidColor &&
+      (camera.clearFlags & CameraClearFlags.Color) !== 0 &&
+      a > 0 &&
+      a < 1
+    ) {
+      clear.set(r * a, g * a, b * a, a);
+      // Opacity stored in the scene texture can differ from the clear by half a storage step.
+      let step = 0;
+      if (sourceFormat === TextureFormat.R8G8B8A8_UNorm) {
+        clear.x = MathUtil.clamp(clear.x, 0, 1);
+        clear.y = MathUtil.clamp(clear.y, 0, 1);
+        clear.z = MathUtil.clamp(clear.z, 0, 1);
+        step = 1 / 255;
+      } else if (sourceFormat === TextureFormat.R16G16B16A16_SFloat) {
+        // Binary16 has 10 fraction bits and a minimum subnormal step of 2^-24.
+        step = 2 ** Math.max(-24, Math.floor(Math.log2(a)) - 10);
+      }
+      clearAlphaRange.set(a - 0.5 * step, a + 0.5 * step);
     } else {
-      backdrop.set(0, 0, 0);
+      clear.set(0, 0, 0, 0);
+      clearAlphaRange.set(0, 0);
     }
   }
 

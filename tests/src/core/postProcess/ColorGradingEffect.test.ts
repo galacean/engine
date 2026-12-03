@@ -210,6 +210,15 @@ describe("Uber color grading", () => {
     return { screen, material };
   }
 
+  function setUpHalfCoveredEdge(screen: MeshRenderer) {
+    setOutput(camera, TextureFormat.R8G8B8A8_UNorm, MSAASamples.FourX);
+    expect(camera.renderTarget!.antiAliasing).toBe(MSAASamples.FourX);
+    camera.isOrthographic = true;
+    camera.orthographicSize = 4;
+    const halfPixelWidth = camera.orthographicSize / SIZE;
+    screen.entity.transform.setPosition(screen.mesh.bounds.max.x + halfPixelWidth, 0, 0);
+  }
+
   function addBloom(threshold = 0.05, volume = post): BloomEffect {
     const bloom = volume.addEffect(BloomEffect)!;
     bloom.intensity.value = 1;
@@ -237,7 +246,7 @@ describe("Uber color grading", () => {
   it.each([
     [false, "mediump"],
     [true, "highp"]
-  ] as const)("compiles the Uber precision and backdrop varying with grading enabled = %s", (enabled, precision) => {
+  ] as const)("compiles the Uber precision and clear adjustment with grading enabled = %s", (enabled, precision) => {
     const sources = vi.spyOn(engine._hardwareRenderer.gl, "shaderSource");
     const macros = ["ENABLE_EFFECT_BLOOM", "BLOOM_DIRT"];
     if (enabled) macros.push("ENABLE_EFFECT_COLOR_GRADING");
@@ -246,14 +255,15 @@ describe("Uber color grading", () => {
     for (const declaration of ["sampler2D renderer_BlitTexture", "vec4 color", "vec3 bloom", "vec3 dirt"]) {
       expect(fragment).toContain(`${precision} ${declaration}`);
     }
-    const gradeBackdrop = /gradeRGB\s*\(\s*material_GradingBackdrop\s*\)/;
-    expect(fragment).not.toMatch(gradeBackdrop);
+    expect(fragment).not.toContain("prepareGradingClear");
     if (enabled) {
-      expect(vertex).toMatch(gradeBackdrop);
-      expect(vertex).toContain("flat out vec3 v_gradedBackdrop");
-      expect(fragment).toContain("flat in vec3 v_gradedBackdrop");
+      expect(vertex).toContain("material_GradingClear");
+      for (const varying of ["vec4 v_gradedClear", "vec3 v_clearGradeOffset"]) {
+        expect(vertex).toContain(`flat out ${varying}`);
+        expect(fragment).toContain(`flat in ${varying}`);
+      }
     } else {
-      expect(vertex + fragment).not.toContain("v_gradedBackdrop");
+      expect(vertex + fragment).not.toContain("v_gradedClear");
     }
   });
 
@@ -296,6 +306,30 @@ describe("Uber color grading", () => {
         2
       );
     }
+  });
+
+  it.each([MSAASamples.None, MSAASamples.FourX])("ignores hidden clear RGB at half coverage (%ix MSAA)", (samples) => {
+    const { screen, material } = addScreen();
+    material.baseColor.set(0.1, 0.1, 0.1, 0.5);
+    if (samples === MSAASamples.FourX) {
+      setUpHalfCoveredEdge(screen);
+      material.isTransparent = false;
+      material.baseColor.a = 1;
+    } else {
+      setOutput(camera);
+    }
+    grading.saturation.value = 2;
+    const clear = scene.background.solidColor;
+    clear.set(0, 0, 0, 0);
+    const gray = render();
+    expectChannels(gray, [0.05, 0.05, 0.05, 0.5], 2);
+    clear.set(0.8, 0, 0, 0);
+    expect(render()).toEqual(gray);
+    clear.a = 1 / 1024;
+    expectChannels(render(), gray, 2);
+    clear.a = 1;
+    const visible = render();
+    expect(visible[0]).toBeGreaterThan(visible[1]);
   });
 
   it("uses the default contrast for NaN and recovers on the next frame", () => {
@@ -401,7 +435,7 @@ describe("Uber color grading", () => {
     expectChannels(readCenter(), expected(-0.25, 0.6));
   });
 
-  it("keeps additive particle light independent of clear alpha through occlusion and Bloom", () => {
+  it("grades additive light against the visible clear through occlusion and Bloom", () => {
     setOutput(camera);
     const particle = addParticle();
     const clear = scene.background.solidColor;
@@ -414,34 +448,40 @@ describe("Uber color grading", () => {
       expect(lit[3]).toBeCloseTo(unlit[3], 3);
       return lit.slice(0, 3).map((v, i) => v - unlit[i]);
     };
-    const checkAlpha = () => {
-      const opaque = lightAt(1);
-      for (const a of [0.5, 0.1, 0.01, 0]) expectChannels(lightAt(a), opaque);
-      return opaque[0];
+    const translucentClears = [0.01, 0.1, 0.3, 0.5];
+    const checkAlpha = (alphas = [...translucentClears, 1]) => {
+      const clearLight = lightAt(0);
+      for (const a of alphas) expectChannels(lightAt(a), clearLight);
+      return clearLight[0];
     };
     clear.set(0, 0, 0, 1);
+    const light = lightAt(0);
     grading.contrast.value = 1.25;
     expect(checkAlpha()).toBeCloseTo(0.18, 3);
     grading.contrast.value = 0.5;
     expect(checkAlpha()).toBeGreaterThan(0);
     clear.set(0.125, 0.0625, 0.25, 1);
-    expect(checkAlpha()).toBeGreaterThan(0);
+    const background = [clear.r, clear.g, clear.b];
+    for (const a of [0, ...translucentClears, 1]) {
+      const expected = background.map((v, i) => contrastAt(a * v + light[i], 0.5) - contrastAt(a * v, 0.5));
+      expectChannels(lightAt(a), expected);
+    }
 
     clear.set(0, 0, 0, 0);
     const { screen, material } = addScreen();
     particle.baseColor.a = 0;
     grading.contrast.value = 2;
-    const gray = contrastAt(0.18 * 0.5, 2);
+    const gray = 0.5 * contrastAt(0.18, 2);
     expectChannels(render(), [gray, gray, gray, 0.5]);
     grading.contrast.value = 1.25;
     screen.priority = -1;
-    const inFront = checkAlpha();
+    const inFront = checkAlpha(translucentClears);
     screen.priority = 1;
-    const behind = checkAlpha();
+    const behind = checkAlpha(translucentClears);
     expect(behind).toBeGreaterThan(0);
     expect(behind).toBeLessThan(inFront);
     const bloom = addBloom();
-    expect(checkAlpha()).toBeGreaterThan(behind);
+    expect(checkAlpha(translucentClears)).toBeGreaterThan(behind);
     bloom.highQualityFiltering.value = true;
     const filtered = lightAt(0)[0];
     bloom.dirtTexture.value = engine._basicResources.whiteTexture2D;
@@ -495,15 +535,80 @@ describe("Uber color grading", () => {
     expect(graded.pixels.some((v, i) => i % 4 !== 3 && v !== control.pixels[i])).toBe(true);
   });
 
+  it.each([false, true])("recognizes additive light at the stored clear alpha (HDR = %s)", (hdr) => {
+    camera.enableHDR = hdr;
+    setOutput(camera);
+    addParticle();
+    const clear = scene.background.solidColor;
+    clear.set(0, 0, 0, 0);
+    grading.contrast.value = 2;
+    const light = render().slice(0, 3);
+    expect(light[2]).toBeGreaterThan(0);
+    for (const alpha of [1 / 255, 0.01, 0.1, 0.3, 0.5, 0.99, 1]) {
+      clear.a = alpha;
+      const sample = render();
+      expectChannels(sample.slice(0, 3), light);
+      expect(sample[3]).toBeCloseTo(alpha, 2);
+    }
+  });
+
+  it.each([false, true])(
+    "preserves the contrast pivot and weights graded MSAA samples by their coverage (HDR = %s)",
+    (hdr) => {
+      camera.enableHDR = hdr;
+      setOutput(camera, TextureFormat.R8G8B8A8_UNorm, MSAASamples.FourX);
+      expect(camera.renderTarget!.antiAliasing).toBe(MSAASamples.FourX);
+      const sphere = scene.createRootEntity("Sphere").addComponent(MeshRenderer);
+      sphere.mesh = PrimitiveMesh.createSphere(engine, 2);
+      const material = new UnlitMaterial(engine);
+      material.baseColor.set(0.07, 0.18, 0.3, 1);
+      sphere.setMaterial(material);
+      const pixels = new Uint8Array(SIZE * SIZE * 4);
+      const texture = camera.renderTarget!.getColorTexture(0) as Texture2D;
+      const capture = () => {
+        engine.update();
+        texture.getPixelBuffer(pixels);
+      };
+      const clear = scene.background.solidColor;
+      clear.set(0.3, 0.04, 0.11, 0);
+      capture();
+      const center = ((SIZE >> 1) * SIZE + (SIZE >> 1)) * 4;
+      expect(pixels[center + 3]).toBe(255);
+      expect(pixels[3]).toBe(0);
+      const edges = new Map<number, number>();
+      for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = pixels[i + 3];
+        if (alpha > 0 && alpha < 255) edges.set(alpha, i);
+      }
+      expect(edges.size).toBe(3); // One, two and three covered samples.
+      for (const [clearRed, clearAlpha] of [
+        [0.3, 0],
+        [0.3, 0.5],
+        [4, 0.5]
+      ]) {
+        clear.r = clearRed;
+        clear.a = clearAlpha;
+        // For the bright clear, keep the graded references representable in the RGBA8 readback.
+        for (const contrast of clearRed > 1 ? [0.5] : [0.5, 1.5, 2]) {
+          grading.contrast.value = contrast;
+          capture();
+          expect(pixels[center + 1] / 255).toBeCloseTo(0.18, 2);
+          for (const [alpha, edge] of edges) {
+            const coverage = alpha / 255;
+            for (let c = 0; c < 4; c++) {
+              const expected = coverage * pixels[center + c] + (1 - coverage) * pixels[c];
+              expect(Math.abs(pixels[edge + c] - expected)).toBeLessThan(2);
+            }
+          }
+        }
+      }
+    }
+  );
+
   it("grades a genuinely half-covered MSAA edge in front of an additive particle", () => {
     const particle = addParticle();
     const { screen, material } = addScreen();
-    setOutput(camera, TextureFormat.R8G8B8A8_UNorm, MSAASamples.FourX);
-    expect(camera.renderTarget!.antiAliasing).toBe(MSAASamples.FourX);
-    camera.isOrthographic = true;
-    camera.orthographicSize = 4;
-    const pixelWidth = (2 * camera.orthographicSize) / SIZE;
-    screen.entity.transform.setPosition(4 + pixelWidth / 2, 0, 0);
+    setUpHalfCoveredEdge(screen);
     screen.priority = 1;
     material.baseColor.set(0, 0, 0, 1);
     scene.background.solidColor.set(0, 0, 0, 0);
@@ -517,11 +622,15 @@ describe("Uber color grading", () => {
     expect(edge[0]).toBeCloseTo(open[0] * (1 - edge[3]), 2);
     grading.contrast.value = 1.5;
     const graded = render();
-    expect(graded[0]).toBeLessThan(edge[0]);
+    expect(graded[0]).toBeCloseTo(edge[0], 2);
     expect(graded[3]).toBe(edge[3]);
-    edge.slice(0, 3).forEach((v, i) => expect(Math.abs(graded[i] - contrastAt(v, 1.5))).toBeLessThan(2 / 255));
+    edge.slice(0, 3).forEach((v, i) => {
+      expect(Math.abs(graded[i] - edge[3] * contrastAt(v / edge[3], 1.5))).toBeLessThan(2 / 255);
+    });
     scene.background.solidColor.a = 1;
-    expect(render()).toEqual([...graded.slice(0, 3), 1]);
+    const opaque = render();
+    expect(opaque[3]).toBe(1);
+    edge.slice(0, 3).forEach((v, i) => expect(Math.abs(opaque[i] - contrastAt(v, 1.5))).toBeLessThan(2 / 255));
     particle.baseColor.a = 0;
     expect(render()).toEqual([0, 0, 0, 1]);
   });
@@ -554,18 +663,11 @@ describe("Uber color grading", () => {
     grading.saturation.value = 0.7;
     const actual = render();
     replace.isActive = false;
-    const gradedBackdrop = render();
-    const uncovered = 1 - input[3];
-    backdrop.set(
-      input[0] + uncovered * backdrop.r,
-      input[1] + uncovered * backdrop.g,
-      input[2] + uncovered * backdrop.b,
-      1
-    );
-    const gradedComposite = render();
-    const expected = gradedComposite.slice(0, 3).map((v, i) => Math.max(0, v - uncovered * gradedBackdrop[i]));
-    expectChannels(actual, [...expected, input[3]]);
-    expect(copied).toHaveBeenCalledTimes(4);
+    const alpha = input[3];
+    backdrop.set(input[0] / alpha, input[1] / alpha, input[2] / alpha, 1);
+    const gradedInput = render();
+    expectChannels(actual, [...gradedInput.slice(0, 3).map((v) => alpha * v), alpha]);
+    expect(copied).toHaveBeenCalledTimes(3);
   });
 
   it("preserves clear coverage and grades zero-alpha Bloom after its brightness threshold", () => {

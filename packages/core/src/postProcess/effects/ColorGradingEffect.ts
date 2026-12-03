@@ -4,8 +4,8 @@ import { PostProcessEffectFloatParameter } from "../PostProcessEffectParameter";
 
 /**
  * Applies white balance, contrast, and saturation after bloom and before tonemapping.
- * @remarks Transparent pixels are graded over the camera's solid clear color, or over black when
- * there is no solid color clear. Grading preserves the input alpha.
+ * @remarks Grading preserves alpha and weights partially covered surface colors by their coverage.
+ * A fully transparent clear contributes no color.
  */
 export class ColorGradingEffect extends PostProcessEffect {
   /** @internal */
@@ -15,7 +15,9 @@ export class ColorGradingEffect extends PostProcessEffect {
   /** @internal */
   static readonly _whiteBalanceMatrixProp = ShaderProperty.getByName("material_WhiteBalanceMatrix");
   /** @internal */
-  static readonly _gradingBackdropProp = ShaderProperty.getByName("material_GradingBackdrop");
+  static readonly _gradingClearProp = ShaderProperty.getByName("material_GradingClear");
+  /** @internal */
+  static readonly _gradingClearAlphaRangeProp = ShaderProperty.getByName("material_GradingClearAlphaRange");
 
   /**
    * White-balance offset from cool (-1) to warm (1).

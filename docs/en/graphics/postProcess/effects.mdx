@@ -91,7 +91,9 @@ Enable `camera.enableHDR` to retain scene highlights above 1 before grading. Add
 | `contrast` | 0 to 2 | 1 | Multiplies logarithmic contrast around 18% gray. At 0, every opaque color becomes middle gray. |
 | `saturation` | 0 to 2 | 1 | At 0, the image becomes Rec. 709 luminance gray. Values above 1 increase color differences from gray and clip negative channels to zero. |
 
-Transparent output keeps its input alpha. Grading treats the scene RGB and Bloom as one image over the camera's solid clear color, using black when the camera has no solid color clear. An additive particle can contribute RGB even where alpha is zero. Changing a bright background's alpha can also change the light entering the upstream Bloom threshold.
+Grading preserves the scene alpha. For transparent HDR output, set `camera.isAlphaOutputRequired` to `true`. On a transparent or partially transparent solid background, surface colors are graded at full coverage, then weighted by their coverage. This keeps translucent surfaces and MSAA edges at the same contrast as their interiors. A fully transparent background contributes no color. At zero coverage, nonzero RGB is treated as additive light.
+
+Where additive light overlaps a partially covered surface, the two share one foreground RGB value and are graded together. Fully opaque pixels are graded using their resolved RGB. Changing the opacity of a bright background can also change the light entering the upstream Bloom threshold.
 
 ## Tonemapping
 

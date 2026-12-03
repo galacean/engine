@@ -18,7 +18,8 @@
 struct UberVaryings {
 	vec2 v_uv;
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		flat vec3 v_gradedBackdrop;
+		flat vec4 v_gradedClear;
+		flat vec3 v_clearGradeOffset;
 	#endif
 };
 
@@ -26,7 +27,7 @@ UberVaryings uberVert(Attributes attr) {
 	UberVaryings v;
 	v.v_uv = vert(attr).v_uv;
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		v.v_gradedBackdrop = gradeRGB(material_GradingBackdrop);
+		prepareGradingClear(v.v_gradedClear, v.v_clearGradeOffset);
 	#endif
 	return v;
 }
@@ -64,7 +65,7 @@ void frag(UberVaryings v) {
 		color.rgb = applyBloom(color.rgb, v.v_uv);
 	#endif
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		color.rgb = applyColorGrading(color.rgb, color.a, v.v_gradedBackdrop);
+		color.rgb = applyColorGrading(color.rgb, color.a, v.v_gradedClear, v.v_clearGradeOffset);
 	#endif
 	#ifdef ENABLE_EFFECT_TONEMAPPING
 		color.rgb = min(sanitizeHDR(color.rgb), vec3(HALF_MAX));
