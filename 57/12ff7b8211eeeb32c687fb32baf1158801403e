@@ -1,0 +1,42 @@
+docs/zh/physics/query/raycast.mdx
+  s_2180d985f4e67c::t_f541d19349c973 216,218
+docs/zh/physics/collider/event.mdx
+  s_2180d985f4e67c::t_f541d19349c973 45
+  s_2180d985f4e67c::t_4845c174f1b112 44
+packages/design/src/physics/IPhysicsEvents.ts
+  s_2180d985f4e67c::t_4845c174f1b112 19
+tests/src/core/physics/RigidbodyOwnership.test.ts
+  s_2180d985f4e67c::t_d2956ae93b9919 689,713,715-718,728-729,736,783,832,1070,1106,1121,1124,1140,1143,1159,1162
+tests/src/core/physics/PhysicsScene.test.ts
+  s_2180d985f4e67c::t_d2956ae93b9919 2219,2260,2262-2263,3078,3090,3097,3103,3107
+docs/en/physics/collider/event.mdx
+  s_2180d985f4e67c::t_4845c174f1b112 44
+  s_2180d985f4e67c::t_f541d19349c973 45
+tests/src/core/physics/Collision.test.ts
+  s_2180d985f4e67c::t_d2956ae93b9919 298,306-312,322,337-338
+  s_2180d985f4e67c::t_8e11e7a052d1e7 296
+docs/en/physics/query/raycast.mdx
+  s_2180d985f4e67c::t_f541d19349c973 216,218
+packages/core/src/physics/PhysicsScene.ts
+  s_2180d985f4e67c::t_24dada24f3d4ec 77-78,335,342,355,392-396,938,940-942,944-945,948,951-954,956-957,959-960,965,967-969,971-977,995-1008,1011
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_2180d985f4e67c::t_ed1e6bedce79b2 435,437-441,445,447-451
+tests/src/core/physics/Collider.test.ts
+  s_2180d985f4e67c::t_dc9a878fd02538 634-635,643,648-649,653-654,658,660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5712ff7b8211eeeb32c687fb32baf1158801403e",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
