@@ -86,9 +86,9 @@ PlaneCollider has no shape properties. It is an infinite plane facing the Entity
 
 | Property | Description | Default |
 | :-- | :-- | :-- |
-| [**mesh**](/apis/core/#MeshCollider-mesh) | The [ModelMesh](/apis/core/#ModelMesh) used for collision. Its data must stay accessible after upload, and a triangle mesh also needs indices; invalid meshes are excluded from simulation and queries until replaced with a valid mesh | null |
+| [**mesh**](/apis/core/#MeshCollider-mesh) | The [ModelMesh](/apis/core/#ModelMesh) used for collision. Cooking requires readable positions and, for triangle meshes, indices. After editing mesh data, set this property to `null` and reassign the mesh to refresh the collider. Invalid meshes are excluded from simulation and queries until corrected. | null |
 | [**convex**](/apis/core/#MeshCollider-convex) | Whether to use a convex hull generated from the mesh vertices. A non-convex mesh cannot be a trigger or belong to a non-kinematic Rigidbody; invalid combinations are excluded until resolved | false |
-| [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | Mesh cooking flags (`MeshColliderCookingFlag`) | Cleaning \| VertexWelding |
+| [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | Triangle mesh preprocessing options (`MeshColliderCookingFlag`). `VertexWelding` takes effect when `Cleaning` is enabled. | Cleaning \| VertexWelding |
 
 ## Physics Material
 

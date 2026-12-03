@@ -608,8 +608,23 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(hit.collider).toBe(collider);
   });
 
+  it.each([false, true])("keeps cooked geometry when changed flags do not apply (convex=%s)", (convex) => {
+    const collider = addMesh(convex);
+    collider.cookingFlags = MeshColliderCookingFlag.VertexWelding;
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === collider).toBe(true);
+    collider.mesh!.uploadData(true);
+
+    const flag = convex ? MeshColliderCookingFlag.Cleaning : MeshColliderCookingFlag.VertexWelding;
+    const flags = collider.cookingFlags ^ flag;
+    collider.cookingFlags = flags;
+    collider.entity.transform.setScale(2, 1, 1);
+    expect(collider.cookingFlags).toBe(flags);
+    expect(physics.raycast(rayAt(1.5), hit) && hit.collider === collider).toBe(true);
+  });
+
   it.each([false, true])(
-    "warns and excludes released mesh when convex or cookingFlags change, then recovers with an accessible mesh (convex=%s)",
+    "retries a failed cook when effective flags change and recovers with an accessible mesh (convex=%s)",
     (convex) => {
       const collider = addMesh(convex);
       expect(physics.raycast(rayAt(0))).toBe(true);
@@ -621,7 +636,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       collider.cookingFlags = MeshColliderCookingFlag.Cleaning;
       expect(collider.cookingFlags).toBe(MeshColliderCookingFlag.Cleaning);
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(warnings).toHaveBeenCalledTimes(2);
+      expect(warnings).toHaveBeenCalledTimes(collider.convex ? 1 : 2);
 
       collider.mesh = createCubeMesh(engine);
       const hit = new HitResult();
@@ -691,8 +706,8 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       mesh.setPositions([new Vector3()]);
       mesh.setIndices(new Uint16Array([0, 0, 0]));
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      collider.cookingFlags = MeshColliderCookingFlag.Cleaning;
-      expect(collider.cookingFlags).toBe(MeshColliderCookingFlag.Cleaning);
+      collider.mesh = null;
+      collider.mesh = mesh;
       expect(collider.mesh).toBe(mesh);
       expect(physics.raycast(rayAt(0))).toBe(false);
       expect(release).toHaveBeenCalledOnce();
@@ -700,7 +715,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       mesh.setPositions(positions);
       mesh.setIndices(indices);
       collider.mesh = mesh;
-      expect(collider.cookingFlags).toBe(MeshColliderCookingFlag.Cleaning);
       expect(physics.raycast(rayAt(0))).toBe(true);
     }
   );
@@ -771,8 +785,10 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       update();
       collider.mesh = createCubeMesh(engine, 1.1);
       update(2);
+      const cook = watchCooking(convex);
       collider.cookingFlags = MeshColliderCookingFlag.Cleaning;
       update(2);
+      expect(cook).toHaveBeenCalledTimes(convex ? 0 : 1);
       expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
       expect(recorder.onTriggerExit).not.toHaveBeenCalled();
       expect(recorder.onTriggerStay).toHaveBeenCalledTimes(4);

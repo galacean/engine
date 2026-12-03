@@ -31,7 +31,7 @@ export class MeshCollider extends Collider {
   @ignoreClone
   private _nativeConvex = false;
   @ignoreClone
-  private _nativeCookingFlags: MeshColliderCookingFlag;
+  private _nativeCookingFlags: number;
   @ignoreClone
   private _nativeTrigger: boolean;
   @ignoreClone
@@ -39,8 +39,8 @@ export class MeshCollider extends Collider {
 
   /**
    * The mesh used for collision detection, or null to remove the shape.
-   * @remarks Keep the mesh data accessible when uploading it. Both modes need positions, and triangle meshes also
-   * need indices. Simulation and queries exclude a mesh if cooking fails.
+   * @remarks Cooking requires readable positions, and triangle meshes also need readable indices.
+   * Simulation and queries exclude a mesh if cooking fails.
    * After editing a mesh with its data setters, clear and reassign it to refresh an existing collider.
    */
   get mesh(): ModelMesh | null {
@@ -76,7 +76,7 @@ export class MeshCollider extends Collider {
   }
 
   /**
-   * Cooking flags for the mesh.
+   * Triangle mesh cooking flags. Changing an inactive flag preserves the cooked geometry.
    * @defaultValue `MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding`
    */
   get cookingFlags(): MeshColliderCookingFlag {
@@ -84,11 +84,17 @@ export class MeshCollider extends Collider {
   }
 
   set cookingFlags(value: MeshColliderCookingFlag) {
-    if (this._cookingFlags !== value) {
-      this._cookingFlags = value;
+    const previous = this._effectiveCookingFlags;
+    this._cookingFlags = value;
+    if (this._effectiveCookingFlags !== previous) {
       this._rejection = MeshSyncRejection.None;
       this._markDirty();
     }
+  }
+
+  private get _effectiveCookingFlags(): number {
+    const flags = this._cookingFlags;
+    return this._convex || !(flags & MeshColliderCookingFlag.Cleaning) ? 0 : flags;
   }
 
   /**
@@ -176,11 +182,12 @@ export class MeshCollider extends Collider {
     }
 
     const previous = <IMeshShape | null>this._native;
+    const cookingFlags = this._effectiveCookingFlags;
     const needsCook =
       !previous ||
       this._nativeMesh !== mesh ||
       this._nativeConvex !== this._convex ||
-      this._nativeCookingFlags !== this._cookingFlags;
+      this._nativeCookingFlags !== cookingFlags;
     let shape: IMeshShape;
     if (needsCook) {
       const updated = this._cook(previous, mesh, scale);
@@ -195,7 +202,7 @@ export class MeshCollider extends Collider {
       shape = updated;
       this._nativeMesh = mesh;
       this._nativeConvex = this._convex;
-      this._nativeCookingFlags = this._cookingFlags;
+      this._nativeCookingFlags = cookingFlags;
     } else {
       shape = previous;
       scaleChanged && shape.setScale(scale);

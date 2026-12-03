@@ -1,5 +1,5 @@
 /**
- * Cooking flags for a mesh collider.
+ * Preprocessing flags for triangle mesh cooking. Convex hull cooking ignores these flags.
  */
 export enum MeshColliderCookingFlag {
   /** Remove degenerate triangles and coincident vertices. */
