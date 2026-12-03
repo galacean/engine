@@ -12,7 +12,7 @@ import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } fro
 export interface IPhysics {
   /**
    * Initialize physics.
-   * @returns A promise that will resolve when the physics is initialized
+   * @returns The same promise throughout this runtime's lifetime. A retry after failure or destruction starts a new one.
    */
   initialize(): Promise<void>;
 
@@ -44,12 +44,6 @@ export interface IPhysics {
    * @param properties - Physics material properties
    */
   createPhysicsMaterial(properties: IPhysicsMaterialProperties): IPhysicsMaterial;
-
-  /**
-   * Get the shared collider material for the lifetime of this runtime.
-   * @param defaults - Engine defaults used to initialize the material on first use.
-   */
-  getDefaultMaterial(defaults: IPhysicsMaterialProperties): IPhysicsMaterial;
 
   /**
    * Create a box shape.

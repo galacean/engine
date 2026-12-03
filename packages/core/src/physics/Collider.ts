@@ -26,6 +26,7 @@ import { Rigidbody } from "./Rigidbody";
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Collider extends Component {
+  private static readonly _defaultMaterials = new WeakMap<Promise<void>, IPhysicsMaterial>();
   private static _idGenerator = 0;
   private static readonly _shearToleranceSquared = 1e-8;
   private static readonly _defaultContactOffset = 0.02;
@@ -458,9 +459,18 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    return (
-      this._material?._nativeMaterial ?? Engine._nativePhysics.getDefaultMaterial(PhysicsMaterial._defaultProperties)
-    );
+    let material = this._material?._nativeMaterial;
+    if (material) return material;
+
+    const physics = Engine._nativePhysics;
+    // Engine initialization has completed. Restarting the same backend gives it a new initialization promise.
+    const runtime = physics.initialize();
+    material = Collider._defaultMaterials.get(runtime);
+    if (!material) {
+      material = physics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+      Collider._defaultMaterials.set(runtime, material);
+    }
+    return material;
   }
 
   protected _getGeometryScale(lossyScale: Vector3): Vector3 {

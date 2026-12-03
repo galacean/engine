@@ -36,7 +36,6 @@ export class PhysXPhysics implements IPhysics {
   /** @internal PhysX cooking object for mesh colliders */
   _pxCooking: any;
 
-  private _defaultMaterial?: PhysXPhysicsMaterial;
   private readonly _runtimeMode: PhysXRuntimeMode;
   private readonly _runtimeUrls?: PhysXRuntimeUrls;
   private _initializePromise: Promise<void> | null = null;
@@ -69,7 +68,6 @@ export class PhysXPhysics implements IPhysics {
   destroy(): void {
     this._runtime!.delete();
     this._runtime = null;
-    this._defaultMaterial = undefined;
     this._pxCooking = null;
     this._pxPhysics = null;
     this._physX = null;
@@ -102,11 +100,6 @@ export class PhysXPhysics implements IPhysics {
    */
   createPhysicsMaterial(properties: IPhysicsMaterialProperties): PhysXPhysicsMaterial {
     return new PhysXPhysicsMaterial(this, properties);
-  }
-
-  /** {@inheritDoc IPhysics.getDefaultMaterial} */
-  getDefaultMaterial(defaults: IPhysicsMaterialProperties): PhysXPhysicsMaterial {
-    return (this._defaultMaterial ??= this.createPhysicsMaterial(defaults));
   }
 
   /**

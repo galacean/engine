@@ -51,6 +51,26 @@ describe("PhysicsMaterial lifetime", () => {
     }
   });
 
+  it("reuses the default when a later Engine joins a still-running runtime", async () => {
+    const physics = createPhysics();
+    const createMaterial = vi.spyOn(physics, "createPhysicsMaterial");
+    try {
+      for (let i = 0; i < 2; i++) {
+        const engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics });
+        try {
+          addBox(engine);
+          expect(hitsBox(engine)).toBe(true);
+        } finally {
+          engine.destroy();
+        }
+      }
+      expect(createMaterial).toHaveBeenCalledTimes(1);
+    } finally {
+      physics.destroy();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("restores the shared default on an existing Collider after resetting its assigned material", async () => {
     const physics = createPhysics();
     const createMaterial = vi.spyOn(physics, "createPhysicsMaterial");
