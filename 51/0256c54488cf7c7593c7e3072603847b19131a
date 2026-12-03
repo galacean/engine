@@ -1,0 +1,32 @@
+tests/src/core/lighting/ScreenSpaceReflection.test.ts
+  s_2f6fe904c002e3::t_47812043a0e076 505
+  s_2f6fe904c002e3::t_4ade0b43ad0ff9 502-504
+  s_2f6fe904c002e3::t_c8b7960606359b 506-508
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  s_369b744b6e0a4a::t_bd434e664292ae 169-173
+  s_369b744b6e0a4a::t_005d7dac8283f3 166-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "510256c54488cf7c7593c7e3072603847b19131a",
+  "prompts": {},
+  "sessions": {
+    "s_2f6fe904c002e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216ba-e901-7c62-b178-dfd0f67d14d8",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_369b744b6e0a4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b2d-6e03-71e1-81a4-f4c150ff94db",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
