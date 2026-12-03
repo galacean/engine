@@ -485,20 +485,20 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     depthStoreAction = RenderBufferStoreAction.Store
   ): void {
     const canDiscard = this._activeRenderTarget === target && this._activeIsFullViewport;
-    if (
-      target &&
+    // Discard before MSAA resolve switches framebuffers to avoid flushing unused tiles
+    if (canDiscard) {
+      const discardColor = colorStoreAction === RenderBufferStoreAction.Discard;
+      const discardDepth = depthStoreAction === RenderBufferStoreAction.Discard;
+      if (discardColor || discardDepth) {
+        this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, target, discardColor, discardDepth, discardDepth);
+      }
+    }
+    if (target) {
       (target._platformRenderTarget as GLRenderTarget)._resolveRenderTarget(
         colorStoreAction,
         depthStoreAction,
         canDiscard
-      )
-    ) {
-      return;
-    }
-    const discardColor = canDiscard && colorStoreAction === RenderBufferStoreAction.Discard;
-    const discardDepth = canDiscard && depthStoreAction === RenderBufferStoreAction.Discard;
-    if (discardColor || discardDepth) {
-      this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, target, discardColor, discardDepth, discardDepth);
+      );
     }
   }
 

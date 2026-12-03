@@ -203,8 +203,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     colorStoreAction: RenderBufferStoreAction,
     depthStoreAction: RenderBufferStoreAction,
     canDiscard: boolean
-  ): boolean {
-    if (!this._MSAAFrameBuffer) return false;
+  ): void {
+    if (!this._MSAAFrameBuffer) return;
 
     const { _gl: gl, _rhi: rhi, _target: target } = this;
     const { colorTextureCount, width, height } = target;
@@ -216,14 +216,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       !!target.depthTexture &&
       (depthStoreAction === RenderBufferStoreAction.Resolve ||
         depthStoreAction === RenderBufferStoreAction.StoreAndResolve);
-    if (!resolveColor && !resolveDepth) return false;
-
-    // Invalidate unused MSAA attachments while the MSAA FBO is still active to avoid TBDR tile flushes on FBO switch
-    const preDiscardColor = canDiscard && colorStoreAction === RenderBufferStoreAction.Discard;
-    const preDiscardDepth = canDiscard && depthStoreAction === RenderBufferStoreAction.Discard;
-    if (preDiscardColor || preDiscardDepth) {
-      rhi._invalidateFrameBufferAttachments(gl.FRAMEBUFFER, target, preDiscardColor, preDiscardDepth, preDiscardDepth);
-    }
+    if (!resolveColor && !resolveDepth) return;
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
@@ -249,15 +242,16 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     }
 
-    const postDiscardColor = canDiscard && resolveColor && colorStoreAction === RenderBufferStoreAction.Resolve;
-    const postDiscardDepth = canDiscard && resolveDepth && depthStoreAction === RenderBufferStoreAction.Resolve;
-    if (postDiscardColor || postDiscardDepth) {
-      rhi._invalidateFrameBufferAttachments(gl.READ_FRAMEBUFFER, target, postDiscardColor, postDiscardDepth, false);
+    if (canDiscard) {
+      const discardColor = resolveColor && colorStoreAction === RenderBufferStoreAction.Resolve;
+      const discardDepth = resolveDepth && depthStoreAction === RenderBufferStoreAction.Resolve;
+      if (discardColor || discardDepth) {
+        rhi._invalidateFrameBufferAttachments(gl.READ_FRAMEBUFFER, target, discardColor, discardDepth, false);
+      }
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     rhi._clearActiveRenderTargetState();
-    return true;
   }
 
   private _bindMainFBO(): void {
