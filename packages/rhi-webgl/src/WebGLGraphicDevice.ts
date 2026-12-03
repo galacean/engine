@@ -101,8 +101,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   _supportsInvalidateFramebuffer: boolean = true;
   /** @internal */
   _preferClearForLoadDontCare: boolean = false;
-  /** @internal */
-  _activeRenderTarget: RenderTarget | null = null;
 
   /** @internal */
   readonly _options: WebGLGraphicDeviceOptions;
@@ -121,6 +119,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
   private _scissorEnable: boolean = false;
+  private _activeDrawFramebuffer: WebGLFramebuffer | null = null;
+  private _activeRenderTarget: RenderTarget | null = null;
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
   private _activeIsFullViewport = false;
@@ -715,17 +715,18 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._gl.bindFramebuffer(target, framebuffer);
     if (target !== this._gl.READ_FRAMEBUFFER) {
       this._clearActiveRenderTargetState();
+      this._activeDrawFramebuffer = framebuffer;
     }
   }
 
   /**
    * @internal
    */
-  _clearActiveRenderTargetState(): void {
-    this._activeRenderTarget = null;
-    this._activeTargetWidth = 0;
-    this._activeTargetHeight = 0;
-    this._activeIsFullViewport = false;
+  _deleteFramebuffer(framebuffer: WebGLFramebuffer): void {
+    this._gl.deleteFramebuffer(framebuffer);
+    if (this._activeDrawFramebuffer === framebuffer) {
+      this._clearActiveRenderTargetState();
+    }
   }
 
   /**
@@ -776,6 +777,14 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     if (invalidateStencil) {
       gl.invalidateFramebuffer(glTarget, this._fboStencilAttachment);
     }
+  }
+
+  private _clearActiveRenderTargetState(): void {
+    this._activeDrawFramebuffer = null;
+    this._activeRenderTarget = null;
+    this._activeTargetWidth = 0;
+    this._activeTargetHeight = 0;
+    this._activeIsFullViewport = false;
   }
 
   private _clearFrameBufferColorAttachments(engine: Engine, renderTarget: RenderTarget): void {

@@ -173,15 +173,11 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    * Destroy render target.
    */
   destroy(): void {
-    const gl = this._gl;
+    const { _gl: gl, _rhi: rhi } = this;
 
-    if (this._rhi._activeRenderTarget === this._target) {
-      this._rhi._clearActiveRenderTargetState();
-    }
-
-    this._frameBuffer && gl.deleteFramebuffer(this._frameBuffer);
+    this._frameBuffer && rhi._deleteFramebuffer(this._frameBuffer);
     this._depthRenderBuffer && gl.deleteRenderbuffer(this._depthRenderBuffer);
-    this._MSAAFrameBuffer && gl.deleteFramebuffer(this._MSAAFrameBuffer);
+    this._MSAAFrameBuffer && rhi._deleteFramebuffer(this._MSAAFrameBuffer);
     this._MSAADepthRenderBuffer && gl.deleteRenderbuffer(this._MSAADepthRenderBuffer);
 
     for (let i = 0; i < this._MSAAColorRenderBuffers.length; i++) {
