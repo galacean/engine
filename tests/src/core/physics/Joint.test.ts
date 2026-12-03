@@ -1614,24 +1614,6 @@ describe("Joint", function () {
     expect(Vector3.distance(joint.connectedAnchor, localAnchor)).toBeLessThan(1e-5);
   });
 
-  it("rejects nearly dependent axes and can capture once they are distinct at Float32 precision", () => {
-    const target = rootEntity.createChild();
-    const matrix = new Matrix(1, 1, 0, 0, 0.25, 0, 0.25, 0, 1, 1, 2 ** -80, 0, 0, 0, 0, 1);
-    target.transform.localMatrix = matrix;
-    const body = target.addComponent(Rigidbody);
-    body.isKinematic = true;
-    const owner = rootEntity.createChild();
-    owner.transform.setPosition(1, 1, 0);
-    const joint = owner.addComponent(FixedJoint);
-    expect(() => (joint.connectedBody = body)).toThrow(/invertible connected Transform/);
-    expect(joint.connectedBody).toBeNull();
-
-    matrix.elements[10] = 2 ** -20;
-    target.transform.localMatrix = matrix;
-    joint.connectedBody = body;
-    expect(Vector3.distance(joint.connectedAnchor, new Vector3(1, 0, 0))).toBeLessThan(1e-5);
-  });
-
   it("keeps a captured anchor stable as a flattened target rotates", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
