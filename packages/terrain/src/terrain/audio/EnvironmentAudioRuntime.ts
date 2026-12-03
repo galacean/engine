@@ -82,6 +82,9 @@ const ASSET_GAIN_DB = new Map<EnvironmentAudioClip, number>(
 /** World sound selection and mix policy. Resources and playback belong to the engine. */
 export class EnvironmentAudioRuntime extends Script {
   private readonly clips = new Map<EnvironmentAudioClip, AudioClip>();
+  private readonly requestedClips = new Set<EnvironmentAudioClip>();
+  private readonly loadQueue: EnvironmentAudioClip[] = [];
+  private activeLoads = 0;
   private readonly voices: Voice[] = [];
   private readonly propagation = new AudioPropagation();
   private readonly mix = { volume: 0, lowPassFrequency: 22050, volumeTimeConstant: 0, filterTimeConstant: 0 };
@@ -101,9 +104,7 @@ export class EnvironmentAudioRuntime extends Script {
   private listener?: EnvironmentAudioListener;
   private frameTime = 0;
   private unlocked = false;
-  private loading = false;
   private loadDeferred = false;
-  private loadRequestedWhileDeferred = false;
   private muted = false;
   private volume = 0.65;
   private active = false;
@@ -159,12 +160,11 @@ export class EnvironmentAudioRuntime extends Script {
     void this.unlock();
   };
 
-  /** Defer downloading the 32 ambient/footstep WAV clips until startup first-screen reveal finishes. */
+  /** Defer downloading ambient/footstep audio clips until startup first-screen reveal finishes. */
   setLoadDeferred(deferred: boolean): void {
     this.loadDeferred = deferred;
-    if (!deferred && this.loadRequestedWhileDeferred && !this.loading && !this.destroyed && !this.pendingDestroy) {
-      this.loadRequestedWhileDeferred = false;
-      void this.load();
+    if (!deferred && this.unlocked && !this.destroyed && !this.pendingDestroy) {
+      this.drainLoadQueue();
     }
   }
 
@@ -173,41 +173,62 @@ export class EnvironmentAudioRuntime extends Script {
     if (this.destroyed || this.pendingDestroy || (this.unlocked && AudioManager.state === "running")) return;
     try {
       const resumed = AudioManager.resume();
-      if (!this.loading) {
-        if (this.loadDeferred) this.loadRequestedWhileDeferred = true;
-        else void this.load();
-      }
       await resumed;
       if (this.destroyed || this.pendingDestroy) return;
       this.unlocked = AudioManager.state === "running";
       this.errors.delete("context");
+      if (this.unlocked && !this.loadDeferred) {
+        this.drainLoadQueue();
+      }
     } catch (error) {
       if (!this.destroyed && !this.pendingDestroy) this.errors.set("context", String(error));
     }
   }
 
-  private async load(): Promise<void> {
-    this.loading = true;
-    const entries = Object.entries(ENVIRONMENT_AUDIO_ASSETS) as [EnvironmentAudioClip, { url: string }][];
-    let index = 0;
-    await Promise.all(
-      Array.from({ length: 2 }, async () => {
-        while (index < entries.length && !this.destroyed && !this.pendingDestroy) {
-          const [id, asset] = entries[index++]!;
-          try {
-            const clip = await this.engine.resourceManager.load<AudioClip>({ url: asset.url, type: AssetType.Audio });
-            // The ResourceManager owns shared requests. Do not cancel or destroy another consumer's clip.
-            if (this.destroyed || this.pendingDestroy) return;
-            this._addResourceReferCount(clip, 1);
-            this.clips.set(id, clip);
-            this.errors.delete(id);
-          } catch (error) {
-            if (!this.destroyed && !this.pendingDestroy) this.errors.set(id, String(error));
+  /** Enqueues an audio clip for bounded on-demand loading so unused weather/biome clips never consume bandwidth or PCM RAM. */
+  private requestClip(id: EnvironmentAudioClip): void {
+    if (this.destroyed || this.pendingDestroy) return;
+    const existing = this.clips.get(id);
+    if (existing) {
+      if (!existing.destroyed && !existing.pendingDestroy) return;
+      this.clips.delete(id);
+      this.requestedClips.delete(id);
+    }
+    if (this.requestedClips.has(id)) return;
+    this.requestedClips.add(id);
+    this.loadQueue.push(id);
+    if (this.unlocked && !this.loadDeferred) {
+      this.drainLoadQueue();
+    }
+  }
+
+  private drainLoadQueue(): void {
+    while (this.activeLoads < 2 && this.loadQueue.length > 0 && !this.destroyed && !this.pendingDestroy) {
+      const id = this.loadQueue.shift()!;
+      const asset = ENVIRONMENT_AUDIO_ASSETS[id];
+      this.activeLoads++;
+      void (async () => {
+        try {
+          const clip = await this.engine.resourceManager.load<AudioClip>({ url: asset.url, type: AssetType.Audio });
+          // The ResourceManager owns shared requests. Do not cancel or destroy another consumer's clip.
+          if (this.destroyed || this.pendingDestroy) return;
+          this._addResourceReferCount(clip, 1);
+          this.clips.set(id, clip);
+          this.errors.delete(id);
+        } catch (error) {
+          this.requestedClips.delete(id);
+          if (!this.destroyed && !this.pendingDestroy) this.errors.set(id, String(error));
+        } finally {
+          this.activeLoads--;
+          if (!this.destroyed && !this.pendingDestroy && this.loadQueue.length > 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (!this.destroyed && !this.pendingDestroy && this.unlocked && !this.loadDeferred) {
+              this.drainLoadQueue();
+            }
           }
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
-      })
-    );
+      })();
+    }
   }
 
   setOcclusionProvider(sample: (a: AudioPoint, b: AudioPoint) => number): void {
@@ -372,10 +393,13 @@ export class EnvironmentAudioRuntime extends Script {
     pending.position.y = strike.position.y;
     pending.position.z = strike.position.z;
     pending.due = AudioManager.currentTime + thunderDelaySeconds(pending.position, this.listener.position);
+    this.requestClip("thunder-near");
+    this.requestClip("thunder-far");
   }
 
   footstep(surface: "grass" | "dirt" | "water" | "snow", position: AudioPoint): void {
     if (!this.playbackActive || this.ducked) return;
+    for (const clipId of STEP_CLIPS[surface]) this.requestClip(clipId);
     const emitter = this.eventEmitter;
     emitter.id = "step";
     emitter.clip = STEP_CLIPS[surface][this.stepSerial++ % 4]!;
@@ -427,7 +451,10 @@ export class EnvironmentAudioRuntime extends Script {
 
   private makeVoice(emitter: EnvironmentAudioEmitter, loop: boolean): Voice | undefined {
     const clip = this.clips.get(emitter.clip);
-    if (!clip || clip.destroyed || clip.pendingDestroy || !this.listener) return;
+    if (!clip || clip.destroyed || clip.pendingDestroy || !this.listener) {
+      if (!clip || clip.destroyed || clip.pendingDestroy) this.requestClip(emitter.clip);
+      return;
+    }
     let voice: Voice | undefined;
     let oneShots = 0;
     for (let i = 0; i < this.voices.length; i++) {
@@ -582,5 +609,7 @@ export class EnvironmentAudioRuntime extends Script {
     for (let i = 0; i < this.voices.length; i++) this.voices[i]!.source.entity.destroy();
     for (const clip of this.clips.values()) this._addResourceReferCount(clip, -1);
     this.clips.clear();
+    this.requestedClips.clear();
+    this.loadQueue.length = 0;
   }
 }
