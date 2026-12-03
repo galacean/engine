@@ -1,0 +1,110 @@
+packages/rhi-webgl/src/GLTexture2DArray.ts
+  s_b4c8f11acb545c::t_ac68fef8724b86 121
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 3,39-41
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_b4c8f11acb545c::t_7978b21c13e340 9
+  s_b4c8f11acb545c::t_f75a3ceb52f783 154-164
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 129
+  s_b4c8f11acb545c::t_828ec4e115e53c 134,139-149,152
+packages/core/src/renderingHardwareInterface/RenderBufferLoadAction.ts
+  s_b4c8f11acb545c::t_8d4150b43569f3 2,6
+  s_b4c8f11acb545c::t_25d41c76ab6d3c 1,3,5
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_b4c8f11acb545c::t_9e0584d652378f 22,143-155,297,299-311,362,365-381,389,395-406,413,490-511
+  s_b4c8f11acb545c::t_97f410801c6bf8 2,6,8-9,13-14,16-17,20,27-28,30,32-87,89-95,98-103,106,108,110-115,118-120,123-142,156-199,201-212,214-280,282-283,285-287,289-291,293-296,316-328,330-349,351-361,382-388,390-394,407,414-444,447-489,512-554,556,566-574,576,589-594,603-604,609-612,622-624,715-717,721-755
+  s_b4c8f11acb545c::t_0a574255e81ea0 627-629,633-664
+  s_b4c8f11acb545c::t_eb8992fd859b98 630-632
+  s_b4c8f11acb545c::t_883784ab93e46a 555
+  s_b4c8f11acb545c::t_49b0d57afbc4df 577-588
+  s_b4c8f11acb545c::t_23d450ae43afec 408-412
+  s_b4c8f11acb545c::t_c607877998367b 557-565
+  s_b4c8f11acb545c::t_868dc18e28cd55 575,625,667-671,678-681,686-707,709,711-712
+  s_b4c8f11acb545c::t_b6a203b5750e35 613-621,718-720
+packages/core/src/renderingHardwareInterface/RenderBufferStoreAction.ts
+  s_b4c8f11acb545c::t_8d4150b43569f3 1-2
+packages/rhi-webgl/src/GLTexture.ts
+  s_b4c8f11acb545c::t_ac68fef8724b86 600
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_b4c8f11acb545c::t_a4d20e16d07321 323
+  s_b4c8f11acb545c::t_7978b21c13e340 12,268,270-276,316,324
+  s_b4c8f11acb545c::t_828ec4e115e53c 232,245-246,249-252,254-255,258-263,267,269,296-300,317-318,320-322,354-364
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 241,266,304,306
+  s_b4c8f11acb545c::t_6a4bfe7334e3ac 319
+  s_b4c8f11acb545c::t_b8f89a88e695b3 242
+packages/core/src/RenderPipeline/Blitter.ts
+  s_b4c8f11acb545c::t_25d41c76ab6d3c 52,54,56-58,90
+  s_b4c8f11acb545c::t_eb8992fd859b98 101
+  s_efa23a7d23a13c::t_c73d314f0c178e 114
+  s_b4c8f11acb545c::t_8d4150b43569f3 4,89,118-126
+  s_b4c8f11acb545c::t_868dc18e28cd55 55,67
+  s_b4c8f11acb545c::t_d1e1f5ead2a844 27-28,30-33,36-39,45-48,69,72-87,92-100,102-107
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 5,51,62,109,115-117,136
+  s_b4c8f11acb545c::t_1150f0e2e808ae 61
+  s_b4c8f11acb545c::t_06446587cad8fb 63
+packages/core/src/renderingHardwareInterface/index.ts
+  s_b4c8f11acb545c::t_8d4150b43569f3 12-13
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_b4c8f11acb545c::t_8d4150b43569f3 6,69-75,78
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 7
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  s_b4c8f11acb545c::t_7978b21c13e340 3
+  s_b4c8f11acb545c::t_828ec4e115e53c 42-52
+packages/core/src/shadow/CascadedShadowCasterPass.ts
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 8,142-144
+docs/zh/graphics/postProcess/customPostProcess.mdx
+  s_b4c8f11acb545c::t_d1e1f5ead2a844 115,123,125-129,179
+  s_b4c8f11acb545c::t_25d41c76ab6d3c 124
+tests/src/core/postProcess/PostProcess.test.ts
+  s_b4c8f11acb545c::t_d1e1f5ead2a844 474-475
+  s_b4c8f11acb545c::t_79e14684408557 467
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_b4c8f11acb545c::t_ac68fef8724b86 81-82,337-338,486-487,493-495
+  s_b4c8f11acb545c::t_f75a3ceb52f783 488-492
+  s_b4c8f11acb545c::t_32c828eb51de37 22-23,124,428-430,456-457,460-485,496-500,525,585,712,739
+docs/en/graphics/postProcess/customPostProcess.mdx
+  s_b4c8f11acb545c::t_d1e1f5ead2a844 115,123,125-129,179
+  s_b4c8f11acb545c::t_25d41c76ab6d3c 124
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_b4c8f11acb545c::t_8d4150b43569f3 18-19,69-77
+packages/rhi-null/src/NullGraphicDevice.ts
+  s_b4c8f11acb545c::t_8d4150b43569f3 81-82
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_b4c8f11acb545c::t_f75a3ceb52f783 210-211,214-215
+  s_b4c8f11acb545c::t_ac68fef8724b86 3,31,169-195,200-206,208-209,212-213,216,219-222,227,244,248-249,256
+  s_b4c8f11acb545c::t_32c828eb51de37 102,207,218,240,245
+  s_efa23a7d23a13c::t_70856295fd0ede 217
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_b4c8f11acb545c::t_d1e1f5ead2a844 211
+  s_b4c8f11acb545c::t_828ec4e115e53c 82-92,195,199-206
+  s_b4c8f11acb545c::t_7978b21c13e340 7
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 81
+packages/core/src/postProcess/FinalPass.ts
+  s_b4c8f11acb545c::t_828ec4e115e53c 56,64-74,77-87
+  s_b4c8f11acb545c::t_62dfa9e9cf4303 63,76
+  s_b4c8f11acb545c::t_7978b21c13e340 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "702cd3839f9e000c0177d5ae12f4ee26fe36f155",
+  "prompts": {},
+  "sessions": {
+    "s_b4c8f11acb545c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a237a5-9e4c-7b30-9a61-3bc2ceb96641",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
