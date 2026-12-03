@@ -1,0 +1,53 @@
+world/demos/tree-billboard/Billboard.ts
+  s_95634ff3d50f3a::t_51f1bda8f44410 26-31
+  s_95634ff3d50f3a::t_40764332fd8b84 37,41,43,51-52,96,100-105,215,223-225
+  s_95634ff3d50f3a::t_c8295fc523e496 40,42,94,97,231
+  s_95634ff3d50f3a::t_bd492f90b3baab 98-99,226-228
+world/tests/seed-world-browser/TreeCaptureCompression.test.ts
+  s_95634ff3d50f3a::t_c8295fc523e496 5-8,21-22,26,28-29
+  s_95634ff3d50f3a::t_709426b96a14c1 24,46-66,71-88,93-101
+  s_95634ff3d50f3a::t_a9b72515b01def 67-70,89-92
+  s_95634ff3d50f3a::t_c0d8039a7a5a01 102-106
+world/demos/tree-billboard/CaptureFormats.ts
+  s_95634ff3d50f3a::t_40764332fd8b84 1,8
+world/demos/tree-billboard/index.html
+  s_95634ff3d50f3a::t_40764332fd8b84 93
+world/demos/tree-billboard/CaptureCompression.ts
+  s_95634ff3d50f3a::t_40764332fd8b84 9,48,52,66,68,80,89-90,94,99,106
+  s_95634ff3d50f3a::t_c8295fc523e496 43,49,55,64,82
+world/demos/forest-benchmark/index.html
+  s_95634ff3d50f3a::t_40764332fd8b84 89
+world/demos/tree-billboard/Octahedral.ts
+  s_95634ff3d50f3a::t_c8295fc523e496 143-144,188,191,320
+  s_95634ff3d50f3a::t_51f1bda8f44410 28-33,159-163
+  s_95634ff3d50f3a::t_40764332fd8b84 145-146,158,193-199,322-323
+  s_95634ff3d50f3a::t_26e21b6483014e 192
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_fab3ca5ec63567 164-166,169,171,173,175-178,181,183-186,188,271-273,403,407-409,426,428
+world/demos/forest-benchmark/Forest.ts
+  s_95634ff3d50f3a::t_fab3ca5ec63567 48-49,257-258,312,349,403,446
+world/demos/forest-benchmark/main.ts
+  s_95634ff3d50f3a::t_fab3ca5ec63567 143-144
+world/demos/tree-billboard/CaptureCompression.worker.ts
+  s_95634ff3d50f3a::t_40764332fd8b84 41,52-55,58,64
+  s_95634ff3d50f3a::t_51f1bda8f44410 4-11
+world/demos/tree-billboard/TEXTURE-FORMATS.md
+  s_95634ff3d50f3a::t_b62672316a5bba 10,12,20,38-48
+  s_95634ff3d50f3a::t_4f16d7446d4814 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "99374e61579c78a46f21702c2e7e2bc41a7b6581",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}
