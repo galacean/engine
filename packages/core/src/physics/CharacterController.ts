@@ -16,6 +16,11 @@ export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
   private static readonly _tempUpDirection = new Vector3();
 
+  /** Compare the world position at the native controller's Float64 precision. */
+  private static _positionDiffers(a: Vector3, b: Vector3): boolean {
+    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
+  }
+
   private _radius = 0.5;
   private _height = 2;
   private _stepOffset = 0.5;
@@ -156,7 +161,7 @@ export class CharacterController extends Collider {
     position.subtract(this._syncedCenter);
     const transform = this.entity.transform;
     const worldPosition = transform.worldPosition;
-    if (PhysicsUtils.differsExact(position, worldPosition)) {
+    if (CharacterController._positionDiffers(position, worldPosition)) {
       transform.worldPosition = position;
       // Cache the published position so the next sync does not teleport over a rounding difference.
       this._nativePosition.copyFrom(transform.worldPosition);
@@ -191,8 +196,8 @@ export class CharacterController extends Collider {
     }
     const poseChanged =
       !controller ||
-      PhysicsUtils.differsExact(center, this._syncedCenter) ||
-      PhysicsUtils.differsExact(position, this._nativePosition);
+      CharacterController._positionDiffers(center, this._syncedCenter) ||
+      CharacterController._positionDiffers(position, this._nativePosition);
     const { x: centerX, y: centerY, z: centerZ } = center;
     const capsuleX = position.x + centerX;
     const capsuleY = position.y + centerY;

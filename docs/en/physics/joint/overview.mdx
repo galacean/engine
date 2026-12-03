@@ -82,7 +82,7 @@ joint.connectedAnchor.set(0, 0, 0);
 
 Assigning or mutating `connectedAnchor` disables `automaticConnectedAnchor`. While the joint is active, setting `automaticConnectedAnchor` to `true` recalculates the connected anchor from the current transforms; disabling it preserves the current value.
 
-If the connected body's world transform cannot be inverted during automatic capture, the joint uses that body's local origin. A captured local anchor follows subsequent scale changes, including through zero.
+Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. If a connected body's scale component is zero or the calculated local offset is non-finite at physics precision, automatic capture uses its local origin. A captured local anchor follows subsequent scale changes, including through zero.
 
 Destroying the connected body has the same effect as setting `connectedBody = null`. In automatic mode, the joint captures its own anchor's current world position. In manual mode, the numbers in `connectedAnchor` stay the same and become world coordinates.
 

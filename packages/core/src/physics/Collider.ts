@@ -99,7 +99,7 @@ export class Collider extends Component {
 
   /**
    * The center of the Collider in the Entity's local space.
-   * @remarks The Entity's world transform maps this point to world space, including offsets under negative scale.
+   * @remarks The collider center follows the Entity pose, including offsets under negative scale.
    */
   get center(): Vector3 {
     return this._center;
@@ -406,7 +406,7 @@ export class Collider extends Component {
   }
 
   protected _scaleChanged(scale: Vector3): boolean {
-    return PhysicsUtils.differsExact(scale, this._nativeScale);
+    return PhysicsUtils.differsF32(scale, this._nativeScale);
   }
 
   /**
@@ -499,7 +499,7 @@ export class Collider extends Component {
       Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
     }
     if (position.x !== 0 || position.y !== 0 || position.z !== 0) {
-      PhysicsUtils.scaleToActorFrame(actorEntity, position, position);
+      Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
     }
 
     const nativePosition = this._nativePosition;

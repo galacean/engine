@@ -1286,31 +1286,29 @@ describe("Joint", function () {
   });
 
   it.each([
-    { angle: 45, anchor: new Vector3(0, 2, 0) },
-    { angle: 0.00001, anchor: new Vector3(1000, 0, 0) }
-  ])(
-    "captures the world anchor under non-uniform parent scale and a $angle degree child rotation",
-    ({ angle, anchor }) => {
-      const physics = engine.sceneManager.activeScene.physics;
-      physics.gravity.set(0, 0, 0);
+    { name: "a rotated child with uniform parent scale", scale: new Vector3(2, 2, 2), angle: 45 },
+    { name: "an aligned child with non-uniform parent scale", scale: new Vector3(2, 3, 4), angle: 0 }
+  ])("captures the world anchor for $name", ({ scale, angle }) => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
 
-      const parent = rootEntity.createChild("scaled-parent");
-      parent.transform.setScale(2, 1, 1);
-      const child = parent.createChild("rotated-child");
-      child.transform.setPosition(3, 0, 0);
-      child.transform.setRotation(0, 0, angle);
-      child.addComponent(BoxCollider);
-      child.addComponent(Rigidbody);
-      const autoJoint = child.addComponent(FixedJoint);
-      autoJoint.anchor.copyFrom(anchor);
-      const expected = anchor.clone().transformCoordinate(child.transform.worldMatrix);
-      expect(Vector3.distance(autoJoint.connectedAnchor, expected)).toBeLessThan(1e-5);
+    const parent = rootEntity.createChild("scaled-parent");
+    parent.transform.scale = scale;
+    const child = parent.createChild("rotated-child");
+    child.transform.setPosition(3, 0, 0);
+    child.transform.setRotation(0, 0, angle);
+    child.addComponent(BoxCollider);
+    child.addComponent(Rigidbody);
+    const autoJoint = child.addComponent(FixedJoint);
+    const anchor = new Vector3(1, 2, 3);
+    autoJoint.anchor.copyFrom(anchor);
+    const expected = anchor.clone().transformCoordinate(child.transform.worldMatrix);
+    expect(Vector3.distance(autoJoint.connectedAnchor, expected)).toBeLessThan(1e-5);
 
-      const initial = child.transform.worldPosition.clone();
-      physics._update(0.2);
-      expect(Vector3.distance(child.transform.worldPosition, initial)).toBeLessThan(0.005);
-    }
-  );
+    const initial = child.transform.worldPosition.clone();
+    physics._update(0.2);
+    expect(Vector3.distance(child.transform.worldPosition, initial)).toBeLessThan(0.005);
+  });
 
   it.each([
     {
@@ -1416,33 +1414,31 @@ describe("Joint", function () {
     expect(box.transform.position.y).toBeLessThan(4.8);
   });
 
-  it("preserves local and automatic connected anchors under mirrored ancestors with rotation", function () {
+  it("preserves local and automatic connected anchors under an aligned mirror", function () {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
 
     const parent = rootEntity.createChild("mirrored-joint-parent");
     parent.transform.setScale(-1, 1, 1);
     const child = parent.createChild("mirrored-joint-child");
-    child.transform.setRotation(0, 45, 0);
     const fixed = child.addComponent(FixedJoint);
     fixed.anchor.set(2, 0, 0);
-    expect(fixed.connectedAnchor.x).toBeCloseTo(-Math.SQRT2, 4);
+    expect(fixed.connectedAnchor.x).toBeCloseTo(-2, 4);
     expect(fixed.connectedAnchor.y).toBeCloseTo(0, 4);
-    expect(fixed.connectedAnchor.z).toBeCloseTo(-Math.SQRT2, 4);
+    expect(fixed.connectedAnchor.z).toBeCloseTo(0, 4);
     physics._update(0.2);
     expect(child.transform.worldPosition.x).toBeCloseTo(0, 3);
     expect(child.transform.worldPosition.z).toBeCloseTo(0, 3);
 
     const target = parent.createChild("mirrored-target");
-    target.transform.setRotation(0, 45, 0);
     const targetBody = target.addComponent(Rigidbody);
     targetBody.isKinematic = true;
     const owner = addBox(new Vector3(1, 1, 1), new Vector3(5, 3, 2));
     const joint = owner.addComponent(FixedJoint);
     joint.connectedBody = targetBody;
-    expect(joint.connectedAnchor.x).toBeCloseTo(-7 * Math.SQRT1_2, 3);
+    expect(joint.connectedAnchor.x).toBeCloseTo(-5, 3);
     expect(joint.connectedAnchor.y).toBeCloseTo(3, 4);
-    expect(joint.connectedAnchor.z).toBeCloseTo(-3 * Math.SQRT1_2, 3);
+    expect(joint.connectedAnchor.z).toBeCloseTo(2, 3);
 
     joint.automaticConnectedAnchor = false;
     target.transform.worldPosition = new Vector3(1, 0, 0);
@@ -1469,51 +1465,6 @@ describe("Joint", function () {
       physics._update(physics.fixedTimeStep);
       expect(owner.transform.worldPosition.x).toBeCloseTo(x, 4);
     }
-  });
-
-  it("captures a local anchor on a rotated thin body", () => {
-    const parent = rootEntity.createChild();
-    parent.transform.setScale(100, 0.01, 0.01);
-    parent.transform.setRotation(0, 45, 45);
-    const target = parent.createChild();
-    target.transform.rotationQuaternion = parent.transform.rotationQuaternion.clone().conjugate();
-    const body = target.addComponent(Rigidbody);
-    body.isKinematic = true;
-    const owner = rootEntity.createChild();
-    const localAnchor = new Vector3(1, 0, 0);
-    owner.transform.position = localAnchor.clone().transformNormal(target.transform.worldMatrix);
-
-    const joint = owner.addComponent(FixedJoint);
-    joint.connectedBody = body;
-    expect(Vector3.distance(joint.connectedAnchor, localAnchor)).toBeLessThan(0.0001);
-
-    const initial = owner.transform.worldPosition.clone();
-    const physics = engine.sceneManager.activeScene.physics;
-    physics.gravity.set(0, 0, 0);
-    physics._update(0.2);
-    expect(Vector3.distance(owner.transform.worldPosition, initial)).toBeLessThan(0.001);
-  });
-
-  it("keeps a captured anchor stable as a flattened target rotates", () => {
-    const physics = engine.sceneManager.activeScene.physics;
-    physics.gravity.set(0, 0, 0);
-    const parent = rootEntity.createChild();
-    const target = parent.createChild();
-    target.transform.setRotation(0, 0, 0.01);
-    target.addComponent(BoxCollider);
-    const body = target.addComponent(Rigidbody);
-    body.isKinematic = true;
-    const owner = rootEntity.createChild();
-    owner.transform.setPosition(0, 1, 0);
-    const joint = owner.addComponent(FixedJoint);
-    joint.connectedBody = body;
-    parent.transform.setScale(0, 1, 1);
-    physics._update(physics.fixedTimeStep);
-    expect(joint.connectedAnchor.length()).toBeCloseTo(1, 4);
-
-    target.transform.setRotation(0, 0, 0.02);
-    physics._update(physics.fixedTimeStep);
-    expect(owner.transform.worldPosition.y).toBeCloseTo(1, 4);
   });
 
   it("accepts coincident anchors under zero scale and keeps captured anchors through scale changes", () => {

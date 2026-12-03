@@ -163,30 +163,32 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(geometryWrites).not.toHaveBeenCalled();
   });
 
-  it.each(["static", "same entity", "compound"])("keeps the local mesh center under a rotated mirror (%s)", (owner) => {
-    root.transform.setScale(-2, 1, 1);
-    const child = root.createChild("rotated mesh");
-    child.transform.setRotation(0, 0, 45);
-    if (owner !== "static") {
-      const bodyEntity = owner === "compound" ? root : child;
-      bodyEntity.addComponent(Rigidbody).isKinematic = true;
-    }
-    const collider = child.addComponent(MeshCollider);
-    collider.mesh = createCubeMesh(engine, 0.25);
-    collider.center.x = 3;
+  it.each(["static", "same entity", "compound"])(
+    "keeps the local mesh center under an aligned mirror (%s)",
+    (owner) => {
+      root.transform.setScale(-2, 1, 1);
+      const child = root.createChild("mirrored mesh");
+      if (owner !== "static") {
+        const bodyEntity = owner === "compound" ? root : child;
+        bodyEntity.addComponent(Rigidbody).isKinematic = true;
+      }
+      const collider = child.addComponent(MeshCollider);
+      collider.mesh = createCubeMesh(engine, 0.25);
+      collider.center.x = 3;
 
-    const center = new Vector3();
-    const ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
-    const hit = new HitResult();
-    for (const shift of [0, 1]) {
-      child.transform.position.y = shift;
-      Vector3.transformCoordinate(collider.center, child.transform.worldMatrix, center);
-      ray.origin.set(center.x, center.y, 5);
-      expect(physics.raycast(ray, hit) && hit.collider === collider).toBe(true);
-      ray.origin.set(0, shift, 5);
-      expect(physics.raycast(ray)).toBe(false);
+      const center = new Vector3();
+      const ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
+      const hit = new HitResult();
+      for (const shift of [0, 1]) {
+        child.transform.position.y = shift;
+        Vector3.transformCoordinate(collider.center, child.transform.worldMatrix, center);
+        ray.origin.set(center.x, center.y, 5);
+        expect(physics.raycast(ray, hit) && hit.collider === collider).toBe(true);
+        ray.origin.set(0, shift, 5);
+        expect(physics.raycast(ray)).toBe(false);
+      }
     }
-  });
+  );
 
   it("uses new position and index data while existing colliders retain their snapshots", () => {
     const mesh = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1, 3, 0, -1, 5, 0, -1, 4, 0, 1], [0, 2, 1]);

@@ -22,14 +22,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static _tempQuat = new Quaternion();
   private static _tempConnectedRotation = new Quaternion();
 
-  private static _scaleAnchor(entity: Entity | undefined, anchor: Vector3, out: Vector3): void {
-    if (entity && (anchor.x !== 0 || anchor.y !== 0 || anchor.z !== 0)) {
-      PhysicsUtils.scaleToActorFrame(entity, anchor, out);
-    } else {
-      out.copyFrom(anchor);
-    }
-  }
-
   private static _validateMassScale(value: number, name: string): void {
     if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
       throw new Error(`Joint ${name} must be positive with a finite Float32 inverse.`);
@@ -104,7 +96,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   /**
    * Whether the connected anchor automatically matches the world position of {@link anchor} while the joint is active.
    * @remarks Each assignment of `true` recalculates the anchor while the joint is active. Assigning `false` preserves it.
-   * If the connected transform cannot be inverted, automatic capture uses the connected body's local origin.
+   * If the connected body's scale has a zero component or the local offset is invalid, capture uses its local origin.
    */
   get automaticConnectedAnchor(): boolean {
     return this._automaticConnectedAnchor;
@@ -371,7 +363,15 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       Quaternion.invert(inverse, inverse);
       if (automatic) {
         point.subtract(position);
-        PhysicsUtils.worldOffsetToLocal(body.entity, point, inverse);
+        if (point.x !== 0 || point.y !== 0 || point.z !== 0) {
+          const scale = body.entity.transform.lossyWorldScale;
+          if (scale.x === 0 || scale.y === 0 || scale.z === 0) {
+            point.set(0, 0, 0);
+          } else {
+            point.transformByQuat(inverse).divide(scale);
+            if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
+          }
+        }
       }
       if (updateRotation) Quaternion.multiply(inverse, rotation, rotation);
     }
@@ -425,7 +425,12 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const self = info === this._bodyInfo;
     const entity = self ? this.entity : this._connectedBody?.entity;
     const scaled = Joint._tempVector3;
-    Joint._scaleAnchor(entity, info.anchor, scaled);
+    const anchor = info.anchor;
+    if (entity && (anchor.x !== 0 || anchor.y !== 0 || anchor.z !== 0)) {
+      Vector3.multiply(anchor, entity.transform.lossyWorldScale, scaled);
+    } else {
+      scaled.copyFrom(anchor);
+    }
     const actual = info.nativeAnchor;
     if (!rotation && !PhysicsUtils.differsF32(scaled, actual)) return false;
     actual.copyFrom(scaled);
