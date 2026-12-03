@@ -98,7 +98,7 @@ export class Collider extends Component {
   @ignoreClone
   private _staticActor: IStaticActor | null = null;
   @ignoreClone
-  private _rejectedBody: Rigidbody | null = null;
+  private _rejectedBodyId = 0;
   @ignoreClone
   private _shearWarned = false;
   @ignoreClone
@@ -292,8 +292,8 @@ export class Collider extends Component {
     const lossyScale = transform.lossyWorldScale;
     const body = this._findRigidbody();
     if (body && !body.isKinematic && !this._supportsDynamicBody()) {
-      if (this._rejectedBody !== body) {
-        this._rejectedBody = body;
+      if (this._rejectedBodyId !== body.instanceId) {
+        this._rejectedBodyId = body.instanceId;
         console.error(
           `${this.constructor.name}: this geometry cannot belong to a non-kinematic Rigidbody, it is excluded from simulation until the Rigidbody is kinematic.`
         );
@@ -301,7 +301,7 @@ export class Collider extends Component {
       this._detach();
       return;
     }
-    this._rejectedBody = null;
+    this._rejectedBodyId = 0;
 
     // Replace geometry only on the actor that owns this Collider in the current hierarchy.
     this._nativeActor && this._attachedBody !== body && this._detach();
@@ -565,7 +565,6 @@ export class Collider extends Component {
     this._staticActor = null;
     this._material && this._addResourceReferCount(this._material, -1);
     this._material = null;
-    this._rejectedBody = null;
     delete Engine._physicalObjectsMap[this._id];
   }
 
