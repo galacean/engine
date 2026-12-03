@@ -1,0 +1,51 @@
+world/demos/seed-world/SeedWorldDemo.ts
+  s_8a1c3476c48660::t_c5b3e3f1d8c999 3874,4530-4536
+  s_8a1c3476c48660::t_3dda41fcdbec57 4537-4539
+world/tests/seed-world/SeedWorldMonitor.spec.ts
+  s_8a1c3476c48660::t_0a0fd4f53ecdd7 515,517,519,521,523,554-587,1123,1125,1127,1129
+packages/ai-chat/src/ai-chat/README.md
+  s_8a1c3476c48660::t_3382a610e1a80b 450
+world/demos/seed-world/src/SeedWorldMonitor.ts
+  s_8a1c3476c48660::t_c5b3e3f1d8c999 768,1353,1371,1513-1529
+world/tests/seed-world-storage/SharedWorldStorage.spec.ts
+  s_8a1c3476c48660::t_b11e25ac08693d 1311,1313-1320,1322-1326,1334,1337-1338,1341,1349,1353-1354,1361
+  s_8a1c3476c48660::t_2fdbaec8d259e3 1366-1391
+world/tests/seed-world/SeedWorldVoiceHudController.spec.ts
+  s_8a1c3476c48660::t_0a0fd4f53ecdd7 708-755
+packages/ai-chat/src/ai-chat/asr.ts
+  s_8a1c3476c48660::t_eb4653ab369f24 293-294,481,496-497,505,508,515,517,527,538,540,583
+  s_8a1c3476c48660::t_ef2ead74a252be 246,283,444-447,452-454,498,519-525,581,644
+  s_8a1c3476c48660::t_c5b3e3f1d8c999 282
+packages/ai-chat/tests/asr-native.spec.ts
+  s_8a1c3476c48660::t_b11e25ac08693d 249,255-256,263,265-268,271-278,280-283,286-288
+world/demos/seed-world/storage/SeedWorldStorageHost.ts
+  s_8a1c3476c48660::t_ef2ead74a252be 9-10,69,75-82
+  s_8a1c3476c48660::t_b20b3121ecc3c2 11,70-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "482c523618e5219ecb76c7e12726309de13fb8f0",
+  "prompts": {},
+  "sessions": {
+    "s_8a1c3476c48660": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ad5-f08f-7103-9899-69c62d3c8ff4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a0fd4f53ecdd7": 20,
+    "t_2fdbaec8d259e3": 23,
+    "t_3382a610e1a80b": 20,
+    "t_3917802ebbd360": 20,
+    "t_b11e25ac08693d": 20,
+    "t_b20b3121ecc3c2": 23,
+    "t_c5b3e3f1d8c999": 20,
+    "t_eb4653ab369f24": 20,
+    "t_ef2ead74a252be": 20
+  }
+}
