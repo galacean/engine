@@ -7,6 +7,8 @@ import type { PhysXPhysics } from "./PhysXPhysics";
  * Dynamic PhysX rigid actor controlled by forces or kinematic motion.
  */
 export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
+  private static readonly _identityRotation = new Quaternion();
+
   constructor(
     private readonly _physXPhysics: PhysXPhysics,
     position: Vector3,
@@ -69,26 +71,18 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   }
 
   /** {@inheritDoc IDynamicActor.setMassProperties } */
-  setMassProperties(
-    mass?: number,
-    centerOfMass?: Vector3,
-    inertiaTensor?: Vector3,
-    inertiaTensorRotation?: Quaternion
-  ): void {
+  setMassProperties(mass?: number, centerOfMass?: Vector3, inertiaTensor?: Vector3): void {
     const actor = this._pxActor;
     mass !== undefined && actor.setMass(mass);
     centerOfMass && actor.setCMassLocalPose(centerOfMass);
-    inertiaTensor && actor.setMassSpaceInertiaTensor(inertiaTensor);
-    inertiaTensorRotation && actor.setInertiaTensorRotation(inertiaTensorRotation);
+    if (inertiaTensor) {
+      actor.setMassSpaceInertiaTensor(inertiaTensor);
+      actor.setInertiaTensorRotation(PhysXDynamicActor._identityRotation);
+    }
   }
 
   /** {@inheritDoc IDynamicActor.updateMassAndInertia } */
-  updateMassAndInertia(
-    mass: number,
-    centerOfMass: Vector3 | null,
-    inertiaTensor: Vector3 | null,
-    inertiaTensorRotation: Quaternion | null
-  ): void {
+  updateMassAndInertia(mass: number, centerOfMass: Vector3 | null, inertiaTensor: Vector3 | null): void {
     const actor = this._pxActor;
     // Unit density computes the solid shapes' centroid and inertia in their mass frame.
     // Uniformly scaling the mass scales the diagonal without changing the principal axes.
@@ -110,8 +104,10 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
       }
     }
     centerOfMass && actor.setCMassLocalPose(centerOfMass);
-    inertiaTensor && actor.setMassSpaceInertiaTensor(inertiaTensor);
-    inertiaTensorRotation && actor.setInertiaTensorRotation(inertiaTensorRotation);
+    if (inertiaTensor) {
+      actor.setMassSpaceInertiaTensor(inertiaTensor);
+      actor.setInertiaTensorRotation(PhysXDynamicActor._identityRotation);
+    }
   }
 
   /**
@@ -128,11 +124,6 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   getInertiaTensor(out: Vector3): Vector3 {
     const inertia = this._pxActor.getMassSpaceInertiaTensor();
     return out.set(inertia.x, inertia.y, inertia.z);
-  }
-
-  /** {@inheritDoc IDynamicActor.getInertiaTensorRotation} */
-  getInertiaTensorRotation(out: Quaternion): Quaternion {
-    return out.copyFrom(this._pxActor.getCMassLocalPose().rotation);
   }
 
   /** {@inheritDoc IDynamicActor.setMaxAngularVelocity} */

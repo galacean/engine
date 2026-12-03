@@ -323,9 +323,9 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   protected _wakeBodies(onlyIfSleeping = false): void {
     const selfBody = this.entity.getComponent(Rigidbody);
-    selfBody && (!onlyIfSleeping || selfBody.isSleeping()) && selfBody._wakeNative();
+    selfBody && (!onlyIfSleeping || selfBody.isSleeping()) && selfBody.wakeUp();
     const body = this._connectedBody;
-    body && body.scene === this.scene && (!onlyIfSleeping || body.isSleeping()) && body._wakeNative();
+    body && body.scene === this.scene && (!onlyIfSleeping || body.isSleeping()) && body.wakeUp();
   }
 
   private _syncBreakForce(): void {
@@ -342,7 +342,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     previous?._detachJoint(this);
     body?.entity._updateFlagManager.addListener(this._onConnectedTransformChanged);
     body?._attachJoint(this);
-    if (this._nativeJoint) previous?._wakeNative();
+    if (this._nativeJoint) previous?.wakeUp();
     this._connectedBody = body;
   }
 

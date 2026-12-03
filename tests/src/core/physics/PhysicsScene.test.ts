@@ -2970,7 +2970,7 @@ describe("Physics Test", () => {
       expect(setMassProps).not.toHaveBeenCalled();
 
       expect(body.centerOfMass.x).toBeCloseTo(4, 5);
-      expect(updateMass).toHaveBeenCalledExactlyOnceWith(8, null, null, null);
+      expect(updateMass).toHaveBeenCalledExactlyOnceWith(8, null, null);
 
       body.mass = 12;
       expect(physicsScene.raycast(new Ray(new Vector3(0, 0, 0), new Vector3(1, 0, 0)), 20, hit)).toBe(true);
@@ -2978,7 +2978,7 @@ describe("Physics Test", () => {
 
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(updateMass).toHaveBeenCalledTimes(2);
-      expect(updateMass).toHaveBeenLastCalledWith(12, null, null, null);
+      expect(updateMass).toHaveBeenLastCalledWith(12, null, null);
     });
 
     it("reuses more than 256 discarded ray hits across independent output arrays", () => {

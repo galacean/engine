@@ -55,10 +55,10 @@ label: Physics
 | --- | --- | --- |
 | [**centerOfMass**](/apis/core/#Rigidbody-centerOfMass) | 质心相对于变换原点的位置 | (0,0,0) |
 | [**automaticCenterOfMass**](/apis/core/#Rigidbody-automaticCenterOfMass) | 是否根据所拥有的碰撞器自动计算质心 | true |
-| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | 相对于质心的对角惯性张量 | (1,1,1) |
+| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | 相对于质心及刚体自身局部坐标轴的对角惯性张量 | (1,1,1) |
 | [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | 是否根据所拥有的碰撞器和质量自动计算惯性张量 | true |
 
-设置 `centerOfMass` 或 `inertiaTensor` 会关闭对应的自动计算。将对应开关设为 `true` 即可恢复。
+设置 `centerOfMass` 或 `inertiaTensor` 会关闭对应的自动计算（手动或冻结的惯性张量始终沿刚体局部坐标轴生效）。将对应开关设为 `true` 即可恢复。
 
 ### 性能优化设置
 
@@ -102,7 +102,7 @@ PhysX 对动态刚体使用线性扫掠，对运动学刚体使用推测式接�
 | [**applyForceAtPosition**](/apis/core/#Rigidbody-applyForceAtPosition) | 在世界空间中的指定位置施加力 |
 | [**applyTorque**](/apis/core/#Rigidbody-applyTorque) | 施加世界空间中的扭矩 |
 | [**move**](/apis/core/#Rigidbody-move) | 把运动学刚体移动到指定位置和/或旋转，会影响路径上的其他刚体。场景查询立即使用运动学目标。要求 `isKinematic` 为 true |
-| [**sleep**](/apis/core/#Rigidbody-sleep) | 强制休眠 |
+| [**sleep**](/apis/core/#Rigidbody-sleep) | 强制休眠（未入场或禁用时仅清零速度，不延迟休眠；避免组件激活顺序依赖请在入场后如 `onStart()` 调用） |
 | [**wakeUp**](/apis/core/#Rigidbody-wakeUp) | 唤醒刚体 |
 | [**isSleeping**](/apis/core/#Rigidbody-isSleeping) | 是否处于休眠状态 |
 

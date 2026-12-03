@@ -51,30 +51,19 @@ export interface IDynamicActor extends IPhysicsActor {
   setAngularVelocity(value: Vector3): void;
 
   /**
-   * Sets any supplied explicit mass, center of mass, diagonal inertia tensor, and inertia rotation without
+   * Sets any supplied explicit mass, center of mass, and diagonal inertia tensor (in the actor's local frame) without
    * recomputing automatic properties from attached shapes. Omitted properties remain unchanged.
    */
-  setMassProperties(
-    mass?: number,
-    centerOfMass?: Vector3,
-    inertiaTensor?: Vector3,
-    inertiaTensorRotation?: Quaternion
-  ): void;
+  setMassProperties(mass?: number, centerOfMass?: Vector3, inertiaTensor?: Vector3): void;
 
   /**
    * Updates the mass and recomputes automatic center of mass and/or inertia properties from attached solid shapes,
-   * preserving any non-null manual overrides.
+   * preserving any non-null manual overrides. A manual diagonal inertia tensor applies in the actor's local frame.
    * @param mass - Mass to apply. Zero gives infinite translational mass and uses unit mass for automatic inertia.
    * @param centerOfMass - Manual center of mass to preserve, or null to compute automatically
    * @param inertiaTensor - Manual diagonal inertia tensor to preserve, or null to compute automatically
-   * @param inertiaTensorRotation - Manual principal-axis rotation matching `inertiaTensor`, or null when automatic
    */
-  updateMassAndInertia(
-    mass: number,
-    centerOfMass: Vector3 | null,
-    inertiaTensor: Vector3 | null,
-    inertiaTensorRotation: Quaternion | null
-  ): void;
+  updateMassAndInertia(mass: number, centerOfMass: Vector3 | null, inertiaTensor: Vector3 | null): void;
 
   /**
    * Gets the center of mass relative to the actor.
@@ -87,9 +76,6 @@ export interface IDynamicActor extends IPhysicsActor {
    * @param out - The mass space inertia tensor of the actor
    */
   getInertiaTensor(out: Vector3): Vector3;
-
-  /** Writes the rotation of the inertia frame relative to the actor. */
-  getInertiaTensorRotation(out: Quaternion): Quaternion;
 
   /**
    * Sets the actor's maximum angular velocity in radians per second.

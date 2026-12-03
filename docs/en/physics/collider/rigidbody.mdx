@@ -55,10 +55,10 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 | --- | --- | --- |
 | [**centerOfMass**](/apis/core/#Rigidbody-centerOfMass) | Center of mass relative to the transform's origin | (0,0,0) |
 | [**automaticCenterOfMass**](/apis/core/#Rigidbody-automaticCenterOfMass) | Whether the center of mass is calculated from the attached Colliders | true |
-| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | Diagonal inertia tensor relative to the center of mass | (1,1,1) |
+| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | Diagonal inertia tensor relative to the center of mass along the Rigidbody's local axes | (1,1,1) |
 | [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | Whether the inertia tensor is calculated from the attached Colliders and mass | true |
 
-Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation. Set the corresponding automatic flag to `true` to resume it.
+Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or frozen diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
 
 ### Performance
 
@@ -102,7 +102,7 @@ PhysX uses a linear sweep for dynamic bodies and speculative contacts for kinema
 | [**applyForceAtPosition**](/apis/core/#Rigidbody-applyForceAtPosition) | Apply a world-space force at a world-space position |
 | [**applyTorque**](/apis/core/#Rigidbody-applyTorque) | Apply a world-space torque |
 | [**move**](/apis/core/#Rigidbody-move) | Move a kinematic Rigidbody to a position and/or rotation, affecting Rigidbodies along the path. Queries use the pending target immediately. Requires `isKinematic`. |
-| [**sleep**](/apis/core/#Rigidbody-sleep) | Force the Rigidbody to sleep |
+| [**sleep**](/apis/core/#Rigidbody-sleep) | Force the Rigidbody to sleep (unregistered or disabled bodies clear velocities without deferring sleep; call after scene entry such as `onStart()` to avoid component order dependencies) |
 | [**wakeUp**](/apis/core/#Rigidbody-wakeUp) | Wake the Rigidbody up |
 | [**isSleeping**](/apis/core/#Rigidbody-isSleeping) | Whether the Rigidbody is sleeping |
 
