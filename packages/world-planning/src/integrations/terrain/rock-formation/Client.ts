@@ -6,6 +6,26 @@ import type { IslandPlan } from "../../../semantic-study/IslandPlanModel.ts";
 import { rockFormationJobs } from "./Jobs.ts";
 import type { RockFormationMesh } from "@galacean/engine-terrain/rock-formation/types";
 
+function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason ?? new DOMException("The operation was aborted", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException("The operation was aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
 /** Fit catalog assets to the plan's existing envelopes. */
 export class RockFormationClient {
   private disposed = false;
@@ -52,7 +72,7 @@ export class RockFormationClient {
           });
           tasks.set(entry.id, task);
         }
-        const asset = await task;
+        const asset = await awaitWithAbort(task, signal);
         signal.throwIfAborted();
         const matrix = rockVariantFit(job, asset);
         const formation = fitRockVariant(job, asset, matrix, grass);

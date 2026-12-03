@@ -6,9 +6,43 @@ import {
   ResourceManager,
   Texture2D,
   TextureCube,
+  TextureFormat,
   TextureWrapMode,
   WebGLEngine
 } from "@galacean/engine";
+import {
+  loadPlanningFarmDirtTexture,
+  registerPlanningFarmDirtTexturePrefetchAlias
+} from "@galacean/engine-world-planning/spatial/farming/PlanningFarmDirtTexture";
+import { useLocalBasis } from "./useLocalBasis";
+
+it("decodes both farm dirt textures from the same prefetched bytes without a network request", async () => {
+  const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+  const fetch = useLocalBasis();
+  const open = vi.spyOn(XMLHttpRequest.prototype, "open");
+  try {
+    const url = new URL(
+      "../../../packages/world-planning/src/assets/farm-land/dirt-flat-color-512.ktx2",
+      import.meta.url
+    ).href;
+    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    const assets = new Map([[url, bytes]]);
+    registerPlanningFarmDirtTexturePrefetchAlias(assets);
+    engine.resourceManager.setPrefetchedBinaryAssets(assets);
+    fetch.mockClear();
+
+    const regular = await loadPlanningFarmDirtTexture(engine);
+    const array = await loadPlanningFarmDirtTexture(engine, true);
+    expect(array).not.toBe(regular);
+    expect(array.format).toBe(TextureFormat.R8G8B8A8_UNorm);
+    const requestedUrls = [...fetch.mock.calls.map(([input]) => input), ...open.mock.calls.map((call) => call[1])];
+    expect(requestedUrls.map(String).filter((request) => request.includes("dirt-flat-color-512.ktx2"))).toEqual([]);
+  } finally {
+    open.mockRestore();
+    fetch.mockRestore();
+    engine.destroy();
+  }
+});
 
 it("preserves loader cancellation and progress when a virtual texture specifies sampler overrides", async () => {
   const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });

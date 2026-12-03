@@ -56,6 +56,7 @@ export interface SeedWorldStartupShaderWarmupDeps {
   readonly prepareVegetationPresentation?: () => Promise<unknown> | unknown;
   /** Flushes spawn-visible LOD0 masonry residency before primary variant collection (no-op when no building is within LOD0 range at spawn). */
   readonly prepareMasonryPresentation?: () => Promise<unknown> | unknown;
+  readonly refreshWaterReflectionBindings?: () => void;
   readonly preparePrimaryVegetationShaderWarmup?: () => SeedWorldPrimaryVegetationShaderWarmupHandle | undefined;
   readonly prepareVegetationShaderWarmup?: () => SeedWorldVegetationShaderWarmupHandle | undefined;
   readonly prepareRockGrassShaderWarmup?: () => SeedWorldVegetationShaderWarmupHandle | undefined;
@@ -314,6 +315,7 @@ export async function runSeedWorldStartupShaderWarmup(
     const getStartupPointLightWarmup = masonryWarmup?.getPointLightWarmup;
     deps.progress(0.98, "预编译场景渲染变体");
     const assistant = !deferSecondaryPrep && deps.showAssistant ? deps.prepareAssistantPresentation() : undefined;
+    deps.refreshWaterReflectionBindings?.();
     const includeInactiveRoots = deps.getIncludeInactiveRoots?.();
     // CRUD-only deferredBackgroundMaterials (e.g. HologramRainbow) are never bound during initial
     // reveal; always defer them to post-ready background warmup unless full agentTrace audit is active.

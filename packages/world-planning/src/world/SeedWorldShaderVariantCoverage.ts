@@ -158,7 +158,29 @@ export function withSeedWorldInstanceEntranceVariants(
   );
 }
 
-const WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN = /^AIWorld\/(?:HeightfieldWater|Ocean|River)/;
+const WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN = /^(?:Water(?:Far)?|AIWorld)\/(?:HeightfieldWater|Lake|Ocean|River)/;
+
+/**
+ * Staged Water materials receive their reflection binding at publication. Add the possible distant-environment
+ * Forward variant while preserving the captured variant for analytic reflection and unavailable probes.
+ */
+export function withSeedWorldWaterEnvironmentReflectionVariants(
+  entries: readonly SeedWorldShaderVariantEntry[]
+): readonly SeedWorldShaderVariantEntry[] {
+  return normalizeSeedWorldShaderVariants(
+    entries.flatMap((entry) => {
+      if (
+        entry.pi !== 0 ||
+        !WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN.test(entry.shader) ||
+        !entry.macros.some((macro) => macro.n === "SCENE_USE_SPECULAR_ENV") ||
+        entry.macros.some((macro) => macro.n === "MATERIAL_WATER_ENVIRONMENT_REFLECTION")
+      ) {
+        return [entry];
+      }
+      return [entry, { ...entry, macros: [...entry.macros, { n: "MATERIAL_WATER_ENVIRONMENT_REFLECTION" }] }];
+    })
+  );
+}
 
 /** Secondary IBL is reachable wherever the scene already supplies a specular environment. */
 export function withSeedWorldIblBlendVariants(
@@ -174,8 +196,7 @@ export function withSeedWorldIblBlendVariants(
         const hasWaterSecondary = entry.macros.some(
           (macro) => macro.n === "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION"
         );
-        // Staged water materials clear their reflection binding until commit; normalize to the committed
-        // steady-state distant-IBL macro and expand the secondary-IBL transition partner together.
+        // Retain analytic reflection and add the distant and blended environment variants.
         const steadyEntry = hasWaterEnv
           ? entry
           : { ...entry, macros: [...entry.macros, { n: "MATERIAL_WATER_ENVIRONMENT_REFLECTION" }] };
@@ -183,7 +204,7 @@ export function withSeedWorldIblBlendVariants(
         if (!hasBlend) blendExtra.push({ n: "SCENE_USE_SPECULAR_ENV_BLEND" });
         if (!hasWaterSecondary) blendExtra.push({ n: "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION" });
         return blendExtra.length > 0
-          ? [steadyEntry, { ...steadyEntry, macros: [...steadyEntry.macros, ...blendExtra] }]
+          ? [entry, steadyEntry, { ...steadyEntry, macros: [...steadyEntry.macros, ...blendExtra] }]
           : [steadyEntry];
       }
       return hasBlend

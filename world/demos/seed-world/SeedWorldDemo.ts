@@ -40,6 +40,7 @@ import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/
 import { worldTemplate } from "@galacean/engine-world-planning/spatial/WorldTemplateCatalog";
 import { readAnimalPopulationConfig } from "@galacean/engine-world-planning/spatial/AnimalPopulationComponent";
 import { planningFarmInitializationRequest } from "@galacean/engine-world-planning/spatial/farming/PlanningFarmInitialization";
+import { registerPlanningFarmDirtTexturePrefetchAlias } from "@galacean/engine-world-planning/spatial/farming/PlanningFarmDirtTexture";
 import { planningWaterQueryProjection } from "@galacean/engine-world-planning/spatial/hydrology/PlanningWaterEdits";
 import type { PlanningDocument } from "@galacean/engine-world-planning/spatial/PlanningDocument";
 import {
@@ -777,6 +778,7 @@ export async function mountSeedWorldDemo(
       for (const [key, bytes] of assets) {
         prefetchedBinaryAssets.set(key, bytes);
       }
+      registerPlanningFarmDirtTexturePrefetchAlias(prefetchedBinaryAssets);
       syncPrefetchedBinaryAssets();
     };
     const releasePrefetchedBinaryAssets = () => {
@@ -2829,10 +2831,11 @@ export async function mountSeedWorldDemo(
             spanAt = performance.now();
             if (precompileShaders && ready) candidate!.warmupPopulationDetails();
             recordBootSpan("warmupPopulationDetails", spanAt);
-            const warmupRoots = [candidate!.root, ...candidateWater!.shaderWarmupRoots];
+            const waterWarmupRoots = candidateWater!.shaderWarmupRoots;
+            const warmupRoots = [candidate!.root, ...waterWarmupRoots];
             const includeInactiveRoots: Entity[] = [
               ...(candidateVegetation?.shaderWarmupRoots ?? []),
-              ...candidateWater!.shaderWarmupRoots,
+              ...waterWarmupRoots,
               ...(candidate?.population ? [candidate.population.trees, candidate.population.details] : []),
               ...(candidateTemplate?.root ? [candidateTemplate.root] : [])
             ];
@@ -2865,6 +2868,7 @@ export async function mountSeedWorldDemo(
                 onlySharedMeshGpuInstancing: true,
                 includeLodDither: false,
                 includeMasonryDither: false,
+                includeStagedWaterEnvironmentReflection: waterWarmupRoots.length > 0,
                 includeOpaqueScreenSpaceReflection: Boolean(environment?.surfaceWaterSsrRequested),
                 strict: true,
                 activatedLightRoots: warmupRoots,
@@ -3438,6 +3442,8 @@ export async function mountSeedWorldDemo(
     recordPublicationPhase("hudCreation", hudCreationAt);
     // Dense visible details belong to the world presentation, including photo captures.
     timed("warmupPopulationDetails (startup)", () => publication!.current?.world.warmupPopulationDetails());
+    // Publish active camera surface relief macros/textures before startup shader warmup and first reveal frame.
+    publication!.current?.world.bindCameraSurfaceFields();
 
     shaderAudit?.setPhase("startup-warmup");
     let {
@@ -3473,6 +3479,7 @@ export async function mountSeedWorldDemo(
       prepareVegetationPresentation: () => publication!.current?.vegetation?.preparePresentation(),
       prepareMasonryPresentation: () =>
         publication?.current?.masonry ? nativeBuildingHost?.synchronize().catch(() => {}) : undefined,
+      refreshWaterReflectionBindings: () => water?.system.activeRuntimeHost?.refreshReflectionBindings(),
       preparePrimaryVegetationShaderWarmup: () => publication!.current?.vegetation?.preparePrimaryShaderWarmup(),
       prepareVegetationShaderWarmup: () => publication!.current?.vegetation?.prepareShaderWarmup(),
       prepareRockGrassShaderWarmup: () => publication!.current?.world.population.prepareRockGrassShaderWarmup(),

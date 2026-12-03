@@ -745,6 +745,16 @@ export class SeedWorldTerrainRuntime {
   }
   private _surfaceFieldsBound = false;
 
+  /**
+   * Publishes this active world's surface relief bindings to the camera before first render / shader warmup.
+   * Safe to call repeatedly; no-ops while this world is staged offscreen (`!this.root.isActiveInHierarchy`).
+   */
+  bindCameraSurfaceFields(): void {
+    if (this._destroyed || this._surfaceFieldsBound || !this.root.isActiveInHierarchy) return;
+    this.surfaceRelief.bind(this._camera.shaderData);
+    this._surfaceFieldsBound = true;
+  }
+
   private _heightTransition?: (deltaTime: number) => void;
   private _disposeHeightTransition?: () => void;
   private _destroyed = false;
@@ -760,10 +770,7 @@ export class SeedWorldTerrainRuntime {
    */
   update(deltaTime: number): void {
     if (this._destroyed) return;
-    if (!this._surfaceFieldsBound && this.root.isActiveInHierarchy) {
-      this.surfaceRelief.bind(this._camera.shaderData);
-      this._surfaceFieldsBound = true;
-    }
+    this.bindCameraSurfaceFields();
     this._heightTransition?.(deltaTime);
     this._terrainEditWave?.(deltaTime);
     const cameraTransform = this._camera.entity.transform;

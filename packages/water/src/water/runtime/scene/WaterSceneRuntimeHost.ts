@@ -435,19 +435,11 @@ export class WaterSceneRuntimeHost {
       this._reflectionUpdater = reflectionUpdater;
       reflectionUpdater.configure({
         sourceCamera: options.camera,
-        service: this._reflectionService,
+        service: { update: () => this.refreshReflectionBindings() },
         beforeUpdate: () => {
           this._cameraVisibility.update(options.camera);
           for (let index = 0; index < this._activeBodyList.length; index++) {
             this._activeBodyList[index]!.handle.refreshCameraVisibility?.(this._cameraVisibility);
-          }
-          for (let index = 0; index < this._environmentProviderList.length; index++) {
-            this._environmentProviderList[index]!.refresh();
-          }
-        },
-        afterUpdate: () => {
-          for (let index = 0; index < this._activeBodyList.length; index++) {
-            this._activeBodyList[index]!.handle.refreshReflectionBinding();
           }
         },
         onError: (error) => {
@@ -486,6 +478,19 @@ export class WaterSceneRuntimeHost {
   registerBackend(backend: WaterBodyBackend): void {
     this._assertActive();
     this._backends.register(backend);
+  }
+
+  /** Publishes current reflection bindings for committed bodies before shader collection. */
+  refreshReflectionBindings(): void {
+    const service = this._reflectionService;
+    if (!service || this.destroyed) return;
+    for (let index = 0; index < this._environmentProviderList.length; index++) {
+      this._environmentProviderList[index]!.refresh();
+    }
+    service.update();
+    for (let index = 0; index < this._activeBodyList.length; index++) {
+      this._activeBodyList[index]!.handle.refreshReflectionBinding();
+    }
   }
 
   /** Committed active water body render roots whose inactive LOD/far-only children still need shader warmup. */
