@@ -385,8 +385,8 @@ export class PhysicsScene {
       const hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
       if (hits) {
         const { values, offset, length } = hits;
-        hitCount = length / 9;
-        for (let i = 0, src = offset; i < hitCount; i++, src += 9) {
+        hitCount = length / 8;
+        for (let i = 0, src = offset; i < hitCount; i++, src += 8) {
           const hit = (outHitResults[i] ||= pool.pop() ?? new HitResult());
           PhysicsScene._writeHitResult(values, src, hit);
         }

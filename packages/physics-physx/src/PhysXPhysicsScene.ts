@@ -88,7 +88,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     const pxPhysics = physXPhysics._pxPhysics;
     this._pxSceneEvents = new physX.PxSceneEvents();
     const tolerances = pxPhysics.getTolerancesScale();
-    const sceneDesc = physX.getDefaultSceneDesc(tolerances, 0, this._pxSceneEvents);
+    const sceneDesc = physX.getDefaultSceneDesc(tolerances, this._pxSceneEvents);
     sceneDesc.setKinematicPairs(true, true);
     this._pxScene = pxPhysics.createScene(sceneDesc);
     sceneDesc.delete();

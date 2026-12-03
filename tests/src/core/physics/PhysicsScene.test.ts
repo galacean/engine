@@ -791,8 +791,8 @@ describe("Physics Test", () => {
         Number.MAX_VALUE,
         Layer.Everything
       )!;
-      expect(length).toBe(18);
-      expect([values[offset], values[offset + 9]]).to.have.members([nearShape._id, farShape._id]);
+      expect(length).toBe(16);
+      expect([values[offset], values[offset + 8]]).to.have.members([nearShape._id, farShape._id]);
 
       const previousHits = results.slice();
       const previousDistances = previousHits.map((hit) => hit.distance);
@@ -1128,15 +1128,14 @@ describe("Physics Test", () => {
       root.destroy();
     });
 
-    it("retains usable native joint factories after removing the unbound factory", () => {
+    it("retains usable native joint factories for Engine joint types", () => {
       const backend = physicsBackend;
       const physics = backend._pxPhysics;
       const position = new Vector3();
       const rotation = new Quaternion();
       const actor = physics.createRigidDynamic(0, 0, 0, 0, 0, 0, 1);
       try {
-        expect(physics.createPrismaticJoint).toBeUndefined();
-        for (const name of ["createFixedJoint", "createRevoluteJoint", "createDistanceJoint", "createD6Joint"]) {
+        for (const name of ["createFixedJoint", "createRevoluteJoint", "createDistanceJoint"]) {
           const joint = physics[name](actor, position, rotation, null, position, rotation);
           expect(joint).not.toBeNull();
           joint.release();
@@ -1166,7 +1165,7 @@ describe("Physics Test", () => {
       const origin = new Vector3(-3, 3, 0);
       const direction = new Vector3(1, 0, 0);
       const hits = native.raycastAll(origin, direction, 100, Layer.Everything)!;
-      expect(hits.length).toBe(9);
+      expect(hits.length).toBe(8);
       expect(hits.values).toBe(backend._physX.HEAPF64);
       expect(hits.values[hits.offset]).toBe(id);
       expect(native.raycastAll(origin, direction, 100, Layer.Everything)).toBe(hits);
@@ -1213,8 +1212,8 @@ describe("Physics Test", () => {
         const read = (origin: Vector3): number[][] => {
           const { values, offset, length } = nativeScene.raycastAll(origin, direction, 10, Layer.Everything)!;
           const records: number[][] = [];
-          for (let i = offset; i < offset + length; i += 9) {
-            records.push(Array.from({ length: 9 }, (_, lane) => values[i + lane]));
+          for (let i = offset; i < offset + length; i += 8) {
+            records.push(Array.from({ length: 8 }, (_, lane) => values[i + lane]));
           }
           return records.sort((a, b) => a[0] - b[0]);
         };
@@ -1236,7 +1235,7 @@ describe("Physics Test", () => {
           expect(allocation).toBeGreaterThan(0);
           expect(wasm.HEAPF64.buffer === buffer).toBe(false);
           expect(hits.values).toBe(wasm.HEAPF64);
-          expect(hits.length).toBe(27);
+          expect(hits.length).toBe(24);
           expect([1, 2, 3]).toContain(hits.values[hits.offset]);
           nativeScene.gc();
           expect(read(outerOrigin)).to.deep.equal(outer);

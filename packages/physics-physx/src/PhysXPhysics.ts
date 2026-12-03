@@ -45,7 +45,7 @@ export class PhysXPhysics implements IPhysics {
    * Creates a PhysX backend.
    * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported.
    * @param runtimeUrls - Overrides the packaged loaders. Use a module with a default factory in module Workers
-   * and Node.js. Each override must load a matching PhysX build that exports `createPhysicsRuntime`.
+   * and Node.js. Each override must load the PhysX build shipped with this package version.
    */
   constructor(runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto, runtimeUrls?: PhysXRuntimeUrls) {
     this._runtimeMode = runtimeMode;

@@ -8,9 +8,9 @@ import { IHingeJoint, IJoint, ISpringJoint } from "./joints";
 /**
  * A native simulation scene with joints, scene queries, and buffered events.
  * @remarks
- * - Scene queries include shapes enabled for queries (including trigger shapes) matching the `layerMask`.
+ * - Scene queries include both solid and trigger shapes matching the `layerMask`.
  * - Casts ignore initial overlaps (hits at distance <= 0) and backfaces.
- * - Cast results are borrowed records of nine floats in order: collider ID, distance, point XYZ, normal XYZ, face index.
+ * - Cast results contain eight Float64 values per hit: collider ID, distance, point XYZ, and normal XYZ.
  *   Consume them synchronously before another physics operation.
  */
 export interface IPhysicsScene {

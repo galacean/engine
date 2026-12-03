@@ -29,7 +29,7 @@ export abstract class PhysXShape implements IPhysicsShape {
    * {@inheritDoc IPhysicsShape.setContactOffset }
    */
   setContactOffset(offset: number): void {
-    this._pxShape.setContactOffsets(offset, 0);
+    this._pxShape.setContactOffset(offset);
   }
 
   /**
