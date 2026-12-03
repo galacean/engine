@@ -1,0 +1,18 @@
+packages/core/src/material/PBRMaterial.ts
+  h_a3c79ce84ffdc2 565-567
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  h_a3c79ce84ffdc2 421
+tests/src/core/material/PBRMaterial.test.ts
+  h_a3c79ce84ffdc2 58-59,61-63,65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "96b27cf133a1fd07e0dffe7ce94adc05efeb02d3",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

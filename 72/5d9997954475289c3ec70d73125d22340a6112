@@ -1,0 +1,634 @@
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/animals.describe.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 10-12,15-16,18,20-31,33-34,36-42
+packages/water/src/water/shaders/library/ocean/OceanSceneFogDeclarations.glsl
+  s_a22189297f0927::t_4bd43527681a3c 3,8-10,12
+packages/ai-chat/src/ai-chat/agent-script-runtime.ts
+  s_a22189297f0927::t_4bd43527681a3c 2,75-88,124,126,136,146
+packages/runtime-editor/tests/runtime-native-knowledge.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 32-33,40,65
+packages/water/src/water/runtime/surface/WaterSurfaceAppearanceV2Shader.ts
+  s_a22189297f0927::t_4bd43527681a3c 122-129,131-132,135-137,139,141-144,147-150,240-241,244-247,256-264,357-358,388,412-414,416-424,426,431-434,443-444,456-458,470-479
+packages/world-planning/src/spatial/AnimalPopulationComponent.ts
+  s_a22189297f0927::t_4bd43527681a3c 12-15,21,142-169,245-264,325-326,341,460-479
+world/demos/seed-world/FLASH_APP_PUBLISH.md
+  s_a22189297f0927::t_4bd43527681a3c 86-90,97,144,146-148,163
+packages/terrain/src/terrain/project/TerrainPostProcessRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 256
+.agents/skills/seed-world-local-debug/scripts/serve-shell.mjs
+  s_a22189297f0927::t_4bd43527681a3c 1-86
+packages/ai-chat/src/ai-chat/agent-script-syntax.ts
+  s_a22189297f0927::t_4bd43527681a3c 4-6
+packages/water/src/water/shaders/heightfield/SurfaceLightingFunctions.glsl
+  s_a22189297f0927::t_4bd43527681a3c 28,37-38,42,46-47,55-74
+packages/vegetation/README.md
+  s_a22189297f0927::t_4bd43527681a3c 5-6
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 668-671,699-727
+packages/world-planning/src/runtime/SeedWorldForwardGrass.ts
+  s_a22189297f0927::t_4bd43527681a3c 783-784
+packages/core/src/Renderer.ts
+  s_a22189297f0927::t_4bd43527681a3c 295-298
+packages/water/src/water/shaders/library/ocean/OceanFarField.glsl
+  s_a22189297f0927::t_4bd43527681a3c 12,18,38-43,45-71,75-76,99-108,110-118
+packages/ai-chat/package.json
+  s_a22189297f0927::t_4bd43527681a3c 68-69
+world/tests/seed-world/configured-assets.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 196,198,211
+packages/runtime-editor/src/runtime-inspection/runtime-inspection-contracts.ts
+  s_a22189297f0927::t_4bd43527681a3c 26,39-41,62-69,93-101,107-119
+packages/terrain/src/shaders/shared/SurfaceRelief.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4,81-97
+packages/water/tests/OceanExclusions.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 14-15,226-267
+  s_a22189297f0927::t_5281971ab25a6e 268
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 16-19,44-50,145,212,263-274,283,1128-1137,1140,1213,1228,1444,2095-2126,2159-2165
+world/tests/seed-world/runtime-editor/native-tools.integration.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 42,53-54,89
+world/tests/seed-world/SeedWorldAgentApplication.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 108-110,202,1504-1505,2013,2162,2164
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  s_a22189297f0927::t_4bd43527681a3c 141,150,356,385-396,815,817,824-825,1090-1110,1223,1288,1341,1367,1407,1409-1411,1476-1479,1481-1485,1488-1491
+packages/animals/src/gameplay/animal/GroundAnimalCrowd.ts
+  s_a22189297f0927::t_4bd43527681a3c 733-742,750,766-767,791,794
+packages/shader-compiler/src/codeGen/GLESVisitor.ts
+  s_a22189297f0927::t_4bd43527681a3c 38-39,94,128,145,247,358-362,396-415
+  s_a22189297f0927::t_5c28698e50295f 416-417
+packages/water/src/water/shaders/library/optics/WaterEnvironmentReflectionUniforms.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4,8,12-13,17,21,23-24
+packages/water/tests/WaterPerformanceOptimizations.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 12-13,15-16,62-65,69-75,80-96,601-605,610,613-617,748-769,771-785,787-789,791-798,813-815,817-825,829-843,851-902,909-920,923-940,942-944,948-955,972,1004-1005,1015-1075,1304-1382,1816-2107
+  s_a22189297f0927::t_5e724f97f2e30d 2108
+packages/water/src/water/native/assets/Water/Shaders/builtin/river.json
+  s_a22189297f0927::t_4bd43527681a3c 1
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.inspect.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 12-14,17-18
+packages/water/src/water/shaders/heightfield/HeightfieldSceneColorRefraction.glsl
+  s_a22189297f0927::t_4bd43527681a3c 1-37,39,41,43-45,47,53-56,63-87,91,150,175-179,182-184,190,194-203
+packages/water/src/water/native/assets/Water/Shaders/ocean.shader
+  s_a22189297f0927::t_4bd43527681a3c 174,176,180,183-184,186,190,194,198-199,203,207,209-210,225,227-228,230,234,236,320,322-323,325-326,328-329,331-332,334,353,356-357,359-361,365-366,369,374,379-381,383,398-400,406,412,414,447,449,451-462,493-511,513-538,541,709,716,718-730,752-755,759-761,767,771-774,777-779,781,852-871,873,875-876,878-888,890-891,896,906-908,910-912,916-917,919-925,929,933,967,973,993-998,1000-1026,1030-1031,1054-1063,1065-1073,1088,1107,1130,1169,1514-1516,1525-1556,1558,1560-1562,1564-1569,1571-1572,1689-1695,1735,1737-1775,1777-1778,1810,1815-1821,1827,1832,1840,1844,1873-1884,1905,1910-1912,1932,1944-1948,1955-1956,1988-1989,1999,2015,2024-2047,2052,2065,2073,2075-2078,2145,2147,2151,2155,2159-2160,2164,2168,2170-2171,2218,2223-2225,2227,2437,2443,2463-2468,2470-2496,2500-2501,2524-2533,2535-2543
+packages/water/src/skills/water/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 25,40-41
+packages/water/tests/WaterBuiltinShaders.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 137,139-141,143-149,151
+packages/farming/src/skills/farming/references/saves-and-assets.md
+  s_a22189297f0927::t_4bd43527681a3c 13
+packages/water/src/water/shaders/library/surface/WaterSurfaceClosure.glsl
+  s_a22189297f0927::t_4bd43527681a3c 51-55,57-64,66-74,76,78-88,90-113,115-116,118-189,191-192,194-224,230-231,233,240-284,286-298,302-303,309-311,322-329,331-334,338-346,354-372,374-415,420,424,427
+packages/runtime-editor/src/runtime-editor-agent/README.md
+  s_a22189297f0927::t_4bd43527681a3c 244
+packages/terrain/src/data/seed-world/public/Shader/Water/ocean-far-graded.c6ded5ea6998baa57bc6b18072b0e7b3a4aa7d8338c354a4f29829833490558f.shaderc
+  s_a22189297f0927::t_4bd43527681a3c 1
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/water.sample.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 10,21-25,28-54
+packages/world-planning/src/integrations/terrain/lighting/TerrainProbeVolumeAuthoring.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,5,173
+world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
+  s_a22189297f0927::t_4bd43527681a3c 17,314,350,374,396,602
+packages/ai-chat/tests/context-compaction-transport.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,8,13,23,33,35,41-42,46-47,50,54-55,58
+packages/water/src/water/shaders/library/surface/WaterSurfaceAppearanceV2BoundaryEffect.glsl
+  s_a22189297f0927::t_4bd43527681a3c 7,13,15,17,23,28,47,49,51,54,56,62,68-72,74,82-85,87,89,91,94,96,98,103,105,107,112,114,118,120,137-154,156-157,159-170,186,209
+packages/ai-chat/src/ai-chat/agent-worker-protocol.ts
+  s_a22189297f0927::t_4bd43527681a3c 16-17
+packages/ai-chat/tests/AIChatInbox.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 84,203,205,207-217,297,303,388,392,395,398-400
+packages/runtime-editor/tests/asset-inspection.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 13-14,18,20
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 4,25-26,168,204,209,230,254,276,312,525,543,1240,1327,1916-2020
+packages/animals/src/gameplay/animal/index.ts
+  s_a22189297f0927::t_4bd43527681a3c 18-23
+  s_a22189297f0927::t_14ab6182660665 17
+packages/world-planning/src/spatial/runtime/NativeWaterPanel.ts
+  s_a22189297f0927::t_4bd43527681a3c 192-193,195,209-212
+packages/ai-chat/src/ai-chat/ai-chat.ts
+  s_a22189297f0927::t_4bd43527681a3c 206,271-272
+packages/water/src/water/runtime/ocean/OceanWaterRuntimeController.ts
+  s_a22189297f0927::t_4bd43527681a3c 213-215,554-556
+world/demos/seed-world/src/planning/spatial/farming/PlanningFarmSoilShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 20-27
+world/scripts/acceptance/worker-api-audit/world-cases.cjs
+  s_a22189297f0927::t_4bd43527681a3c 52,58,67
+packages/project/src/rendering/WorldLayer.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-11
+world/tests/seed-world/SeedWorldAgentDebug.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-310
+packages/water/src/water/shaders/library/surface/WaterSurfaceRawContribution.glsl
+  s_a22189297f0927::t_4bd43527681a3c 13,20,22-34,55-56,58-61,65-67,73,78-88,91-93,95-106,108
+world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 4,7,426-454,463,484-488,492,495-502,517-529,535-539,552-555,558-561,2371-2373
+packages/building/src/building/runtime/MasonryFarProxy.shader
+  s_a22189297f0927::t_4bd43527681a3c 48-50,64-66,76-78,106-108,180-184,204-208
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-2,5,12-17,21-67,70,72-73,78-81,84,93-94,99-103,110-117,119-123,125-131,134-137,139-147,150-151,153-156,177,183,196,198-214,219-224,226-228,233-373,436,481-484,492-497,544,579,597,601,605
+packages/farming/src/farming/presentation/soil/SoilMoistureShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 15-21,88-98
+packages/building/src/building/runtime/ConstructionSceneLighting.glsl
+  s_a22189297f0927::t_4bd43527681a3c 58,72-76,164,178,215-216,218,220-225,257-261,305-307
+packages/building/src/building/runtime/EngineResidentScene.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,257-259,268,272,451,1409-1410,1415-1416
+packages/runtime-editor/src/runtime-inspection/README.md
+  s_a22189297f0927::t_4bd43527681a3c 9,11-12
+world/scripts/acceptance/worker-api-audit/cases.cjs
+  s_a22189297f0927::t_4bd43527681a3c 29,37,41,46,50,53,68,94,98,100,108,118,124-125
+world/demos/seed-world/agent-adapter/tools/spatial-tools.ts
+  s_a22189297f0927::t_4bd43527681a3c 243-251,304
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/benchmark-cases.ts
+  s_a22189297f0927::t_4bd43527681a3c 207-212,219
+.agents/skills/seed-world-llm-rsi/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 30
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-knowledge.ts
+  s_a22189297f0927::t_4bd43527681a3c 30-31,42-45,49,54-55
+packages/water/src/water/runtime/surface/WaterAnimatedVoronoiTexture.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-126
+packages/water/src/water/shaders/ocean/OceanSurfaceDetail.glsl
+  s_a22189297f0927::t_4bd43527681a3c 25-56,58,60-62,64-69,71-72
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.component.query.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 11,16-17,24-44
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/water.sampleDrops.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 10,21-26,29-37
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  s_a22189297f0927::t_4bd43527681a3c 4,144,154,159,174,214,219,249,279,409,419,864,874,884,894,925,1013,1023,1093,1183,1485,1505
+packages/shader/src/Shaders/Lighting/ScreenSpaceReflection.shader
+  s_a22189297f0927::t_4bd43527681a3c 772-773,966-971
+packages/runtime-editor/tests/virtual-path-contract.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 20,24
+packages/terrain/src/data/seed-world/public/Shader/Water/lake-heightfield-high-hybrid-v2.9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6.shaderc
+  s_a22189297f0927::t_4bd43527681a3c 1
+packages/terrain/src/shaders/billboard/BillboardEvaluation.glsl
+  s_a22189297f0927::t_4bd43527681a3c 7-9,56,75-77
+packages/ai-chat/src/ai-chat/ai-chat-session.ts
+  s_a22189297f0927::t_4bd43527681a3c 120-121,155
+packages/water/src/water/shaders/library/heightfield/HeightfieldWaterRainRippleLayeredStatements.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4-7,97
+packages/terrain/src/shaders/vegetation/VegetationTranslucency.glsl
+  s_a22189297f0927::t_4bd43527681a3c 26-27,78,126-128
+packages/animals/src/gameplay/animal/AnimalPopulation.ts
+  s_a22189297f0927::t_4bd43527681a3c 3,47-48,162
+.agents/skills/seed-world-local-debug/scripts/preview.py
+  s_a22189297f0927::t_4bd43527681a3c 48-49,54,72-75,81,84-87,91,98-100,102-103,107-108
+packages/terrain/src/data/seed-world/public/Shader/Grass.shaderc
+  s_a22189297f0927::t_4bd43527681a3c 1
+packages/water/src/water/native/assets/conversion.json
+  s_a22189297f0927::t_4bd43527681a3c 275,277-278,282,284-285
+packages/water/src/water/native/assets/Water/Shaders/builtin/sources.json
+  s_a22189297f0927::t_4bd43527681a3c 2-4
+packages/water/src/water/runtime/ocean/OceanWaterSurfaceProvider.ts
+  s_a22189297f0927::t_4bd43527681a3c 123,125-128,191
+packages/water/src/water/shaders/river/ForwardPass.glsl
+  s_a22189297f0927::t_4bd43527681a3c 19,21-22,24,33,35,54,58,62,64,69,71,100-102,128-130,136-143,164-168,171,213-221,227-228,262,268-280,283-287,301,304-306,308
+packages/terrain/src/data/seed-world/public/Shader/Billboard.shaderc
+  s_a22189297f0927::t_90d40a5466f434 1
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/spatial.resolve.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 11-13,15-20
+world/scripts/acceptance/worker-api-audit/check-cases.cjs
+  s_a22189297f0927::t_4bd43527681a3c 11,37
+packages/water/src/water/shaders/river/FinalOutput.glsl
+  s_a22189297f0927::t_4bd43527681a3c 2-7,9-31,33-61,64-65,67,69,71,75,77-91,97,100-101,105,107,110
+packages/ai-chat/src/ai-chat/agent-types.ts
+  s_a22189297f0927::t_4bd43527681a3c 383-386,414
+packages/building/src/building/runtime/BuildingGlobalProxy.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,523
+world/demos/seed-world/assistant/SeedWorldActionProbe.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-60
+packages/world-planning/tests/WaterPublicEditing.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 82,85,89,103-104,109
+world/tests/seed-world/SeedWorldToolCatalog.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 263,290,295,355-370,373,392-406,436-437,617,715
+packages/building/tests/BuildingOptimization.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 9,11,15-16,26-27,440-443,964,1299,1416-1421,1424-1448,1450-1494
+world/tests/seed-world/SeedWorldTemplateBundles.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 13,15,23,31-34,40,91-108,181,185-186,190,194-213,233-241,310,363-372,376,380,525-776
+  s_a22189297f0927::t_160c5e37cf7567 777
+packages/water/src/water/shaders/heightfield/FinalClosure.glsl
+  s_a22189297f0927::t_4bd43527681a3c 1-18,21-22,24,26-30,32,36-37,39-58,66-68,70-72,76-83,86-93,97-110,112-118,120-122,125,127-130,132-133,137-138
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.inspect.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 11,16-17,20-47
+packages/water/src/water/native/assets/Water/Shaders/builtin/ocean.json
+  s_a22189297f0927::t_4bd43527681a3c 1
+packages/ai-chat/src/ai-chat/agent-worker-checker.ts
+  s_a22189297f0927::t_4bd43527681a3c 8-15,17,24-28,36,42,47,50-55,58,63,68,72,76,87-89,105
+packages/ai-chat/src/ai-chat/asap-chat.ts
+  s_a22189297f0927::t_4bd43527681a3c 31,73,75-77,79-81,83-85,95-97,106,127-129,134,147,154-159,166-170,186,192-197,203-209,211-215,217-225,233-234,237,284,295-296,298-301,303,309-310,336,395-403,405,416,447-448,453,455-456,459,481-486,498-502,507,510,679,681
+world/scripts/build-seed-world-flash-app.mjs
+  s_a22189297f0927::t_4bd43527681a3c 2-4,44-59,61-63,65,100-103,121,129-134,138,142-148,156-161,164,169-170,181-183,217,220,229-234,259-261,273,297,307,317-322
+world/tests/seed-world/SceneVisualIntentTransport.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-49
+packages/terrain/src/shaders/Billboard.shader
+  s_a22189297f0927::t_4bd43527681a3c 18-20,60-61,63,69,128-130,154-159
+world/demos/seed-world/agent-adapter/contracts/generate-agent-contracts.ts
+  s_a22189297f0927::t_4bd43527681a3c 92-94,103,164,489,550-551,728-730,733-735,737,749,763,771,780,783,805-809,811,816
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  s_a22189297f0927::t_4bd43527681a3c 30,38-39,165-166,172
+packages/water/src/water/shaders/heightfield/SSRReceiver.glsl
+  s_a22189297f0927::t_4bd43527681a3c 6,11,15,18-20,23,27-29,74,76,78,80,83-88,90,97,99,101,109,144-152,154,156,158,161-170,172,178,196,223,244-245,247-249,252
+packages/building/src/skills/building/references/planning.md
+  s_a22189297f0927::t_4bd43527681a3c 37-42,44-45,74-86
+packages/water/src/water/native/assets/Water/Shaders/river.shader
+  s_a22189297f0927::t_4bd43527681a3c 263,265-266,268,296,298,303,305,309,313,317-318,322,326,328-329,347,352,354,414-416,455,461,463,496,498,500-511,542-560,562-587,590,673-674,677,779,786,788-800,822-825,829-831,837,841-849,852-854,856-863,873-880,882-883,891-913,916-927,929-930,933,938,948-950,953-970,974,978,1129-1142,1476-1478,1484-1491,1601-1602,1623-1635,1639,1643,1647,1675-1681,1684,1703-1707,1710,1757-1761,1790,1793-1794,1797-1800,1806-1812,1818,1823,1837,1840,1844,1850-1854,1856,1864,1867-1871,1879,1881,1897,1900-1902,1904,1945-1950,1952-1964,1986-2014,2017,2019,2022,2028,2031-2032,2037,2044,2095,2097,2129,2134,2136,2613-2614,2636,2640,2644,2674-2680,2683
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/seed-world-headless-fixture.ts
+  s_a22189297f0927::t_4bd43527681a3c 596,1144-1153,1321-1324,2049,2085
+packages/terrain/src/shaders/shared/GrassGroundAppearance.glsl
+  s_a22189297f0927::t_4bd43527681a3c 5-7,34-40
+packages/animals/src/gameplay/animal/AnimalLod.ts
+  s_a22189297f0927::t_4bd43527681a3c 4-56
+packages/water/src/water/runtime/ocean/OceanSurfaceUniformBinding.ts
+  s_a22189297f0927::t_4bd43527681a3c 8,16-23,27,43-46,49-52
+packages/terrain/src/surface/SurfaceShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 19,29
+packages/world-planning/src/runtime/SeedWorldPanoramaVistaRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 92
+packages/water/src/water/native/assets/Water/Shaders/ocean-near-detailed.shaderc
+  s_a22189297f0927::t_4bd43527681a3c 1
+packages/world-planning/src/spatial/WorldTemplateCatalog.ts
+  s_a22189297f0927::t_4bd43527681a3c 17-18
+.agents/skills/seed-world-local-debug/references/prepare.md
+  s_a22189297f0927::t_4bd43527681a3c 5,13,15,31,79-85,87,89-90,92-98,100-106
+packages/terrain/src/data/seed-world/source/Shader/Water/OceanFarGraded.shader
+  s_a22189297f0927::t_4bd43527681a3c 31,33,37,41,45-46,50,54,56-57,104,109-111,113,159-164,231-233,245-250,255-256,259,292-325,381,387,407-412,414-440,444-445,469-477,479-487
+packages/animals/src/gameplay/animal/ConfiguredAnimal.ts
+  s_a22189297f0927::t_4bd43527681a3c 167-171,241-244,781-784,965-999,1009-1014,1092-1150,1737-1739,1802-1803,1815-1817,1819,1831-1865,2004,2011-2012,3165
+packages/project/tests/WorldLayer.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-13
+.agents/skills/seed-world-llm-rsi/references/harness-and-pitfalls.md
+  s_a22189297f0927::t_4bd43527681a3c 12,14
+packages/water/src/water/native/assets/Water/Shaders/lake.shader
+  s_a22189297f0927::t_4bd43527681a3c 246,265-268,270-271,273,275,280-281,286,330,332,336,340,344-345,349,353,355-356,379-381,383-385,395,451,458,464,466,499,501,503-514,545-563,565-590,593,773,797-810,815,836-837,840,913,920,922-934,956-964,967-969,971-978,988-996,998-999,1005,1008-1034,1037,1039-1040,1042-1047,1049-1054,1059,1069-1071,1074-1095,1099,1103,1153,1162-1163,1167,1171-1172,1180-1188,1270-1272,1274-1275,1281-1299,1301-1303,1309-1316,1347-1358,1375,1378-1379,1381-1383,1389-1390,1392-1406,1408,1411-1413,1415,1418,1420-1422,1426-1429,1519,1525-1527,1529,1531-1537,1542,1544,1547-1553,1559,1564,1573,1579,1586,1592-1596,1598,1606,1609-1613,1619-1623,1626-1627,1634-1666,1668-1673,1675-1676,1678-1711,1715,1752-1756,1759-1761,1767,1771-1778,1781-1826,1828-1847,1850,1852-1856,1858,1860-1861,1869-1872,1875,1878-1884,1888-1889,1891,1894,1896,1898,1902-1904,1908-1909,1947-1951,1994-1997,1999-2000,2002,2004,2009-2010,2015,2042-2044,2062-2064,2162-2164,2166-2167,2171-2177,2183,2201,2228-2229,2232-2233,2235-2237,2243-2244,2248-2250,2252,2255,2257-2259,2263-2268,2273,2276
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  s_a22189297f0927::t_4bd43527681a3c 8,155-157,187-188,276,822-839,843-845,850-851,855,861-868,1490,1503,1938-1940,2431-2440
+packages/world-planning/tests/WaterMaterialMetadata.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 2-4,13,43-106
+packages/water/src/water/native/assets/Water/Shaders/builtin/lake.json
+  s_a22189297f0927::t_4bd43527681a3c 1
+packages/water/src/water/runtime/surface/WaterSurfaceClosureShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 16-23,27-28,30-34,36-38,44-49,59-60,81
+world/scripts/publish-seed-world-flash-apps.mjs
+  s_a22189297f0927::t_4bd43527681a3c 9-12,130,172-174,231-233,502-612,685,780,802-803,825-829,833-835,846,880-938,954,961
+world/tests/seed-world/ScreenSpaceReflection.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 580-631
+world/vite.config.mjs
+  s_a22189297f0927::t_4bd43527681a3c 15,17,147-150,211-217,295-302,305,308,313-324,327,338,340-341,349,359-364,494-534
+packages/ai-chat/src/ai-chat/session-data.ts
+  s_a22189297f0927::t_4bd43527681a3c 78
+packages/terrain/src/data/seed-world/public/Shader/Water/WaterAotManifest.4b47ef7efcc4326ebcd29731abfcb0b9314270c9cae70570b014367b9b6d8dc1.json
+  s_a22189297f0927::t_4bd43527681a3c 1-168
+packages/water/src/water/shaders/library/heightfield/HeightfieldWaterRainRippleLowStatements.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4-7,72
+packages/water/src/water/runtime/scene/WaterSceneRuntimeHost.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-2,409
+packages/ai-chat/src/ai-chat/README.md
+  s_a22189297f0927::t_4bd43527681a3c 176,328,334-336,436,438-440,448,450,504,635,637
+packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
+  s_a22189297f0927::t_90d40a5466f434 1
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/water-sampling.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 15,27-35,50,56,62-63
+.agents/skills/seed-world-local-debug/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 3,8,11-19,26,28,31-33,39,44
+world/demos/seed-world/flash-app-cdn-manifest.json
+  s_a22189297f0927::t_4bd43527681a3c 3-8,69-74,417-422,465-470,477-482,711-716,819-830,921-932,1029-1034,1047-1052,1089-1094,1125-1130,1149-1154,1299-1304,1455-1460,1605-1610,1713-1718,1803-1808,1923-1928,1941-1946,2115-2120,2187-2192,2361-2366,2583-2588,2679-2684,2877-2882,2967-2972
+packages/water/src/water/runtime/heightfield/HeightfieldWaterSpatialFieldProvider.ts
+  s_a22189297f0927::t_4bd43527681a3c 241
+packages/water/src/water/shaders/library/surface/WaterSurfaceAppearanceV2NormalDetail.glsl
+  s_a22189297f0927::t_4bd43527681a3c 3-4,7-12,18,27-151,183-197,199,201,203,205-211,214-218,220-224,227,230,232,234,236,238,242,246,250,265-266
+packages/water/src/water/shaders/heightfield/HeightfieldGeometry.glsl
+  s_a22189297f0927::t_4bd43527681a3c 1,21,28,43,61,63
+packages/world-planning/src/integrations/terrain/project/TerrainWaterRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-2,353,358
+packages/project/package.json
+  s_a22189297f0927::t_4bd43527681a3c 50
+packages/runtime-editor/src/skills/assets/inspect/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 8
+packages/water/src/water/runtime/surface/WaterAnimatedVoronoiF1Shader.ts
+  s_a22189297f0927::t_4bd43527681a3c 7-8
+packages/ai-chat/tests/context-metrics.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 155,157,159
+packages/terrain/src/data/seed-world/project.json
+  s_a22189297f0927::t_4bd43527681a3c 235,241,247,253
+packages/ai-chat/tests/context-compaction.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 310-322
+packages/water/src/water/runtime/river/RiverSurfaceShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 10,169-171,180-183,223,228-233,242-245,250-255,322-326,344-345,389-397,400-402,406,483-485
+packages/terrain/src/shaders/shared/Lighting.glsl
+  s_a22189297f0927::t_4bd43527681a3c 21-44,87-89,92,103
+world/demos/seed-world/assistant/SeedWorldModel.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-2
+packages/world-planning/src/integrations/terrain/rock-formation/Navigation.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,19
+world/demos/seed-world/dev/scene-visual-intent/README.md
+  s_a22189297f0927::t_4bd43527681a3c 59
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/asap-8082-transport.ts
+  s_a22189297f0927::t_4bd43527681a3c 18,21,189,201
+packages/farming/src/farming/presentation/PlantHarvestShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 37-43
+world/tests/seed-world/TerrainFarShader.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 2-3,6-7,25,44-138,262,453-455,457,568-571,575-576,595,597-602,606-607,745-748,751-763,772-830
+packages/terrain/src/shaders/terrain/TerrainEvaluation.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4-8,31,43
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 337-343
+world/demos/seed-world/agent-adapter/skills/spatial/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 14
+.agents/skills/seed-world-local-debug/references/start.md
+  s_a22189297f0927::t_4bd43527681a3c 5,10,12,15,17,21-23,26-31,49-62,71,73,76-78,80-81,86,88,92-95,98,105,134-136
+packages/world-planning/src/masonry/NativeBuildingPanel.ts
+  s_a22189297f0927::t_4bd43527681a3c 130-132,134-136
+world/demos/seed-world/tests/SeedWorldActionProbe.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-38
+packages/building/src/building/runtime/ConstructionDecorationLights.ts
+  s_a22189297f0927::t_4bd43527681a3c 12,15,65,74-75,151-153,157,198-201
+packages/farming/tests/native/FarmingPerfTrack3.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 13,18-19,995-1063
+  s_a22189297f0927::t_bf682e210e8197 1064
+packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2.shaderc
+  s_a22189297f0927::t_4bd43527681a3c 1
+packages/water/src/water/shaders/ocean/FarForwardPass.glsl
+  s_a22189297f0927::t_4bd43527681a3c 6,8
+packages/water/src/water/shaders/river/SSRReceiver.glsl
+  s_a22189297f0927::t_4bd43527681a3c 8,10,60,62-63,65,67,69,93,95-96,98,100,102
+packages/farming/src/farming/presentation/harvest/HarvestProduce.ts
+  s_a22189297f0927::t_4bd43527681a3c 10
+packages/water/src/world/SeedWorldWaterStartupShaders.ts
+  s_a22189297f0927::t_4bd43527681a3c 3-15,17
+packages/world-planning/src/spatial/director/DirectorSemanticView.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,9,141,238
+packages/world-planning/src/spatial/world-templates/LowPolyValley.ts
+  s_a22189297f0927::t_4bd43527681a3c 948-952
+packages/ai-chat/src/ai-chat/AgentScript.worker.ts
+  s_a22189297f0927::t_4bd43527681a3c 27-28
+packages/ai-chat/src/ai-chat/asr.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,28,117,180,185,188-190,575,577,579,583,593,597,606-609
+packages/terrain/src/shaders/shared/TerrainLayerEvaluation.glsl
+  s_a22189297f0927::t_4bd43527681a3c 125,134,262,308,335-351,555,557-558,564,594-604,611-619,656,658,663,686,690-699,705,707-714,719-720
+  s_a22189297f0927::t_13924b6579a119 721-722
+packages/world-planning/src/spatial/runtime/NativeWaterAgent.ts
+  s_a22189297f0927::t_4bd43527681a3c 60,109-115,120-126
+packages/world-planning/tests/WaterTestClient.ts
+  s_a22189297f0927::t_4bd43527681a3c 50-51,53,103-104,106,115-116,118
+packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc
+  s_a22189297f0927::t_90d40a5466f434 1
+packages/water/src/water/shaders/library/optics/WaterEnvironmentReflection.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4,10,12,45,47,49-60,91-109,111-136,139
+packages/world-planning/src/semantic-study/PlanningTerrainDepth.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,7,19
+world/scripts/acceptance/worker-api-audit/instrument.cjs
+  s_a22189297f0927::t_4bd43527681a3c 107,111,113,116-117,121
+world/tests/seed-world/RuntimeSceneInspection.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 87,91,97-100,124-126,130-131,133-134,136-137
+packages/water/src/water/shaders/library/heightfield/HeightfieldWaterRainRipple.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4,60
+world/scripts/acceptance/worker-api-audit/native-cases.cjs
+  s_a22189297f0927::t_4bd43527681a3c 18,24,29,35,41,48,55,79,109
+packages/terrain/src/shaders/terrain/TerrainSandGlints.glsl
+  s_a22189297f0927::t_4bd43527681a3c 35-40,68-74
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/run-benchmark.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,7,11-18,28,105-109,134-135,210,219
+packages/building/src/building/runtime/MasonryDistanceSurface.shader
+  s_a22189297f0927::t_4bd43527681a3c 60-62,67-78,96-98,136-138,202-207,212-214,229-233,240-241
+  s_a22189297f0927::t_b5f355637f6b02 242
+packages/animals/src/gameplay/animal/GroundAnimalRecovery.ts
+  s_a22189297f0927::t_4bd43527681a3c 12-13,34-38,42-43,48-49,57,66-67,94-95,118-121,127,134-148,161-202,205-206
+packages/terrain/src/shaders/vegetation/VegetationEvaluation.glsl
+  s_a22189297f0927::t_4bd43527681a3c 7-11,67-72,77,150,152,165,239-240,277
+packages/terrain/src/shaders/grass/GrassForwardPass.glsl
+  s_a22189297f0927::t_4bd43527681a3c 71-73,105,113-115,118-120,122,124,212-214,347-359,419-423,439,445-453,504-508,541-547,560-564,621-625,733-739,741-770,810-814
+world/tests/seed-world/AIChatSession.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 246-247,268,270,275,284,286-289,291-292,319,342
+world/tests/seed-world/AnimalPathfindingPerfInvariants.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 2-9,13,18,20-26,430-814
+packages/water/src/water/runtime/surface/WaterSurfaceAppearanceV2UniformBinding.ts
+  s_a22189297f0927::t_4bd43527681a3c 21-25,226-229,238-243
+world/demos/seed-world/assistant/SeedWorldVoiceHudShaders.ts
+  s_a22189297f0927::t_4bd43527681a3c 11-21,37,44-248
+  s_a22189297f0927::t_4615b5542d2e7e 249
+world/tests/seed-world/runtime-editor/agent-loop.integration.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 462,492-495,498-514,523-525,529,1366,1382,1388-1389
+  s_a22189297f0927::t_969c4eef7c5b0f 1390
+packages/water/src/water/shaders/ocean/SurfaceUniforms.glsl
+  s_a22189297f0927::t_4bd43527681a3c 4,6-7,9
+packages/water/src/water/shaders/heightfield/HeightfieldOpticalDepth.glsl
+  s_a22189297f0927::t_4bd43527681a3c 2-5,21,25-26,29,37,39,46-50,53,55,58,64,71
+world/demos/seed-world/assistant/shaders/SeedWorldVoiceOrb.shader
+  s_a22189297f0927::t_4bd43527681a3c 32-47,90-99,102-106,109-111,113,116-135,137-149,151-160,165-167,169-170,174-181,188-375,378-380,382,388-390,393-398,404-406,409-416
+packages/terrain/src/shaders/surface/SurfaceCoverage.glsl
+  s_a22189297f0927::t_4bd43527681a3c 8-18,22-26,58,60-61,69-70,83,88,96,99-100,107,111,113-141,144-145,147-182,184,193-196,198-247,264-278,285,290-306,308-324,327-345,348-349,351-357,376
+packages/water/src/water/runtime/ocean/OceanFarMaterial.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,20,41-42,51-52,91,100,120,204-205,215
+packages/water/src/water/shaders/heightfield/SurfaceReflection.glsl
+  s_a22189297f0927::t_4bd43527681a3c 1-45,47
+packages/world-planning/src/spatial/WorldTemplateArtDirection.ts
+  s_a22189297f0927::t_4bd43527681a3c 4-6,67-68,500-504,542-546,669-673,769-770,1560-1564,1855-1869
+  s_a22189297f0927::t_ba5fb2d133de71 3,1870
+packages/world-planning/src/world/SeedWorldPhotoGraphics.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,23,47
+packages/terrain/src/data/seed-world/source/Shader/Water/LakeHeightfieldHighHybrid.shader
+  s_a22189297f0927::t_4bd43527681a3c 79,98-101,103-104,106,108,113-114,119,163,165,169,173,177-178,182,186,188-189,212-214,216-218,223-229,243,299,306,312,314,347,349,351-362,393-411,413-438,441,538-552,568-576,591-595,597-604,671-673,680-687,689-703,705-717,719-725,729-731,733-739,742-745,748-754,757-765,767-772,774-779,781,787,801-814,819,840-841,844,917,924,926-938,960-968,971-973,975-982,992-1000,1002-1003,1009,1012-1038,1041,1043-1044,1046-1051,1053-1058,1063,1073-1075,1078-1099,1103,1107,1157,1166-1167,1171,1175-1176,1184-1192,1288-1290,1292-1293,1299-1317,1319-1321,1327-1334,1365-1376,1393,1396-1397,1399-1401,1407-1408,1410-1424,1426,1429-1431,1433,1436,1438-1440,1444-1447,1537,1543-1545,1547,1549-1555,1560,1562,1565-1571,1577,1582,1591,1597,1604,1610-1614,1616,1624,1627-1631,1637-1641,1644-1645,1652-1684,1686-1691,1693-1694,1696-1729,1733,1770-1774,1777-1779,1785,1789-1796,1799-1844,1846-1865,1868,1870-1874,1876,1878-1879,1887-1890,1893,1896-1902,1906-1907,1909,1912,1914,1916,1920-1922,1926-1927,1965-1969,2012-2015,2017-2018,2020,2022,2027-2028,2033,2060-2062,2080-2082,2099-2113,2129-2137,2152-2156,2158-2165,2238-2240,2242-2243,2247-2253,2259,2277,2304-2305,2308-2309,2311-2313,2319-2320,2324-2326,2328,2331,2333-2335,2339-2344,2349,2352
+packages/water/src/water/runtime/ocean/OceanSurfaceShaderAssembly.ts
+  s_a22189297f0927::t_4bd43527681a3c 76-81,89-90
+packages/terrain/src/shaders/surface/SurfaceProjection.glsl
+  s_a22189297f0927::t_4bd43527681a3c 24-30,33-34,37-62,66-67,70-91
+packages/world-planning/src/world/SeedWorldShaderVariantCoverage.ts
+  s_a22189297f0927::t_4bd43527681a3c 161-162,168-192
+packages/water/src/water/runtime/surface/WaterSurfaceRawContributionShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 4-9,11-17,19-21
+packages/water/src/water/shaders/library/surface/WaterSurfaceAppearanceV2BoundaryEffects.glsl
+  s_a22189297f0927::t_4bd43527681a3c 3-9,12
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/terrain.inspect.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 12-14,17-18
+packages/water/src/water/shaders/ocean/ForwardPass.glsl
+  s_a22189297f0927::t_4bd43527681a3c 5,7,11,14-15,17,21,23-24,26-27,29-30,32-33,35,54,57-58,60-62,66-67,70,85-87,192-194,288-294,334,336-374,376-377,409,420-431,452,457-459,479,491-495,502-503,535-536,546,562,571-594,599,612,620,622-625
+packages/ai-chat/tests/SessionRecovery.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 17-18,30,32
+packages/water/src/water/runtime/optics/WaterSurfaceOpticsBinding.ts
+  s_a22189297f0927::t_4bd43527681a3c 2,44-48,464-469,471-486,488,642-646
+packages/water/src/water/native/WaterSystem.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,4,1160-1161
+world/demos/seed-world/agent-adapter/tools/runtime-tools.ts
+  s_a22189297f0927::t_4bd43527681a3c 15-24,33-42,45-53
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-tools.ts
+  s_a22189297f0927::t_4bd43527681a3c 22,32-33,36,108,110,113-118
+packages/terrain/src/shaders/shared/FoliageLighting.glsl
+  s_a22189297f0927::t_4bd43527681a3c 1-449
+packages/water/src/water/shaders/ocean/OceanRefraction.glsl
+  s_a22189297f0927::t_4bd43527681a3c 5,24,26,65
+packages/terrain/src/shaders/Surface.shader
+  s_a22189297f0927::t_4bd43527681a3c 22-24,99
+world/demos/seed-world/assistant/SeedWorldAgentDebug.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,22,28,47,86-90,110-112,114
+  s_a22189297f0927::t_1e24731c846815 113,115
+packages/terrain/src/shaders/Vegetation.shader
+  s_a22189297f0927::t_4bd43527681a3c 20-22,97-99,110,295-297,356-364,390-391,422
+packages/water/tests/WaterTextureBinding.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 141-146
+.agents/skills/seed-world-llm-rsi/references/metrics-and-audit.md
+  s_a22189297f0927::t_4bd43527681a3c 29
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.component.read.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 12,17-22,24-47,49
+packages/water/src/water/runtime/ocean/OceanMaterial.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,56,71-78,219,301-305,313-317,422,434-436,476-477,514
+world/demos/seed-world/agent-adapter/skills/runtime/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 12
+tests/src/shader-compiler/InterfaceValueSemantics.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 65-66,70-100,531-533
+world/scripts/acceptance/worker-api-audit/water-cases.cjs
+  s_a22189297f0927::t_4bd43527681a3c 6,23,37,56-57
+world/demos/seed-world/assistant/SeedWorldChatPanel.ts
+  s_a22189297f0927::t_4bd43527681a3c 84-85,87-88,126-127,356,874-878,1647-1648,1655-1657,1671-1675,1680,1690-1691,1701-1705,1709-1713,1718-1719,1726-1729,1744-1761,2103,2225-2229,2494-2508,2512-2519,2526,2551
+packages/runtime-editor/src/runtime-editor/README.md
+  s_a22189297f0927::t_4bd43527681a3c 43,163,175
+world/tests/seed-world/SeedWorldAnimalTools.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 45-62,152,154
+packages/ai-chat/src/ai-chat/agent-edit-execution.ts
+  s_a22189297f0927::t_4bd43527681a3c 18,38,40-45,196-198
+packages/ai-chat/tests/model-retry-transport.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,7-8,12,18,21-22,31,34,51-52,63,82,84,108-139,141,156-159,178,191-192,203,215,238-239,241,253-453
+packages/water/src/water/runtime/heightfield/HeightfieldWaterMaterialFactory.ts
+  s_a22189297f0927::t_4bd43527681a3c 20,81-84,152,159-177,241-245,257-262,266-267,274-275,277-284,288-305,323,327-328,346-348,354-356,382-383,392-394,410-415,419-430,434-437,447-448,458-459,464,467-471,479-481,520-528,535-537,542-544,548,577,601-606,635-641,652,654-658,661,668-673,713,717,745-752,765,769,774-777,781,1056,1100,1103-1105,1176-1188,1203-1205
+packages/water/src/water/runtime/surface/WaterSurfaceBrdfShader.ts
+  s_a22189297f0927::t_4bd43527681a3c 2,7,9-12
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 1440-1441,1652,1657,1671,1677,1683-1686,1754,1809
+packages/ai-chat/tests/asr-native.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-72
+world/demos/seed-world/dev/scene-visual-intent/SceneVisualIntentTransport.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-7,23-24,26-28,30,52-63,66-98
+packages/water/src/water/shaders/heightfield/DiffuseLighting.glsl
+  s_a22189297f0927::t_4bd43527681a3c 1-27
+packages/world-planning/src/spatial/runtime/WaterQueryContract.ts
+  s_a22189297f0927::t_4bd43527681a3c 78-85,88-101,106-122
+world/demos/seed-world/README.md
+  s_a22189297f0927::t_4bd43527681a3c 215-216,219
+world/demos/seed-world/SeedWorldDemo.ts
+  s_a22189297f0927::t_4bd43527681a3c 100-104,712,1014-1056,1067,1071-1076,1078,1080,1083,1089-1093,1116-1123,1337,2807-2809,2863
+world/scripts/deploy-seed-world-flash-app.mjs
+  s_a22189297f0927::t_4bd43527681a3c 2,60-63,65
+packages/ai-chat/tests/seed-world-response.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-6
+packages/water/src/water/shaders/heightfield/DirectionalLighting.glsl
+  s_a22189297f0927::t_4bd43527681a3c 40
+packages/shader/src/Shaders/Pipeline/SSRReceiver.shader
+  s_a22189297f0927::t_4bd43527681a3c 43-47,55-58,72-83,85-86,88,118-121,125,174,183,193-201,204,219-221,248
+packages/terrain/src/shaders/vegetation/VegetationInput.glsl
+  s_a22189297f0927::t_4bd43527681a3c 9-43,64-68
+world/tests/seed-world/SeedWorldVoiceHudController.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 12,297-317,619-621,737
+world/demos/seed-world/agent-adapter/tools/animal-tools.ts
+  s_a22189297f0927::t_4bd43527681a3c 76-77,79-82,84,86-114,137-138,140-148,288,290-295,311,313-318
+packages/runtime-editor/src/skills/scene-nodes/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 19
+world/tests/seed-world/AgentKnowledgeAudit.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 303-306
+packages/water/src/water/runtime/ocean/FiniteOceanSurfaceGeometry.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,8,22
+packages/world-planning/src/runtime/SeedWorldWaterRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,3,161,168
+packages/terrain/src/shaders/terrain/TerrainForwardPass.glsl
+  s_a22189297f0927::t_4bd43527681a3c 9,51,60-64,68-70,105,174-190,192,200-203,205,214-233,235,242-259,354
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.children.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 29
+packages/world-planning/src/spatial/runtime/PlanningWaterRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,8,186,193,655-657,659,687-694
+.agents/skills/seed-world-flash-publish/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 78-80,129
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-editor.ts
+  s_a22189297f0927::t_4bd43527681a3c 72-77,97-101
+packages/world-planning/src/semantic-study/PlanningWaterView.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,3,60-61
+packages/runtime-editor/src/skills/history/SKILL.md
+  s_a22189297f0927::t_4bd43527681a3c 11
+packages/terrain/src/data/seed-world/source/Shader/Water/OceanNearDetailed.shader
+  s_a22189297f0927::t_4bd43527681a3c 26,28,32,35-36,38,42,46,50-51,55,59,61-62,77,79-80,82,86,88,115-120,122-137,141-147,170-175,177-191,193-205,207-215,217-228,230-234,236-243,247-261,284,286-287,289-290,292-293,295-296,298,317,320-321,323-325,329-330,333,338,343-345,347,362-364,370,376,378,411,413,415-426,457-475,477-502,505,642-643,646,688,695,697-709,731-734,738-740,746,750-753,756-758,760,831-850,852,854-855,857-867,869-870,875,885-887,889-891,895-896,898-904,908,912,946,952,972-977,979-1005,1009-1010,1034-1042,1044-1052,1058-1061,1071,1090,1113,1152,1221-1223,1500-1502,1511-1542,1544,1546-1548,1550-1555,1557-1558,1675-1681,1721,1723-1761,1763-1764,1796,1801-1807,1813,1818,1826,1830,1859-1870,1891,1896-1898,1918,1930-1934,1941-1942,1974-1975,1985,2001,2010-2033,2038,2051,2059,2061-2064
+packages/building/src/building/runtime/ConstructionDecorationLightPolicy.ts
+  s_a22189297f0927::t_4bd43527681a3c 4-5,77,130,157,201-202
+  s_a22189297f0927::t_0446e4276f42f9 203-204
+world/tests/seed-world-browser/TreeCanopyShadow.test.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-101
+packages/world-planning/src/runtime/SeedWorldPopulationRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 620-621
+packages/ai-chat/tests/context-compaction-loop.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 58-59,72,285,426-561
+packages/water/src/water/shaders/heightfield/SurfaceNormal.glsl
+  s_a22189297f0927::t_4bd43527681a3c 1,4-6,10-12
+packages/water/src/water/shaders/library/surface/WaterAnimatedVoronoiF1.glsl
+  s_a22189297f0927::t_4bd43527681a3c 32-39,41-45,47-48,50,52-56
+packages/world-planning/src/runtime/SeedWorldSurfaceReliefRuntime.ts
+  s_a22189297f0927::t_4bd43527681a3c 39,273,294-295
+packages/ai-chat/src/ai-chat/AgentChecker.worker.ts
+  s_a22189297f0927::t_4bd43527681a3c 8-9
+packages/runtime-editor/src/runtime-editor-agent/runtime-scene-api.ts
+  s_a22189297f0927::t_4bd43527681a3c 45,47-51,117,119-123
+packages/building/src/building/runtime/BuildingFarProxy.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,1120,1154-1155
+world/demos/seed-world/src/SeedWorldProjectTextBundle.ts
+  s_a22189297f0927::t_4bd43527681a3c 1-5,8-9,12-29,33-36,38-42,46-107,111-112,114,119-124
+  s_a22189297f0927::t_812f6c62ed7419 125
+packages/water/src/water/shaders/heightfield/ForwardPass.glsl
+  s_a22189297f0927::t_4bd43527681a3c 29,31,35,37-38,40,47,49-50,54,63,65,105,107-108,110,114-123,125,127-129,151-152,156-158,178,187-194,197,199-200,202,206-235,237,239-241,247-254,271-290,292,294-296,311-312,314-315,317,319-332,334,336,339-340,342-347,349-354,361-362,400-410
+packages/water/src/water/shaders/library/surface/WaterSurfaceBrdf.glsl
+  s_a22189297f0927::t_4bd43527681a3c 21-22,25,28,89,111,143
+world/tests/seed-world/SeedWorldFlashApps.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 151,217-218,304,339-492
+  s_a22189297f0927::t_7a5d2ce5be0994 493-495
+packages/ai-chat/tests/agent-worker-preflight.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 20,25,28,46,56,64,71,93,101,120-132
+  s_a22189297f0927::t_fdfbc58ad150cc 133
+packages/water/src/water/native/assets/Water/Shaders/lake-heightfield-high-hybrid-v2.shaderc
+  s_a22189297f0927::t_4bd43527681a3c 1
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/animals.receipt.d.ts
+  s_a22189297f0927::t_4bd43527681a3c 10-12,15-21,23-39
+world/scripts/seed-world-template-bundles.mjs
+  s_a22189297f0927::t_4bd43527681a3c 76-99,101-104,179,183-187,192-197,247-248,264-266,302,317,332,341,344,352,355-357,369,397,400-401
+  s_a22189297f0927::t_2d301ec597547e 402
+packages/water/src/water/runtime/surface/WaterSurfaceShaderAssembler.ts
+  s_a22189297f0927::t_4bd43527681a3c 2-5,10-14,53-77,83-93
+world/demos/seed-world/agent-adapter/tools/landscape-tools.ts
+  s_a22189297f0927::t_4bd43527681a3c 580-587,597-604,628-630,632,661-663,665,720,756
+packages/water/src/water/runtime/ocean/OceanWaterBackend.ts
+  s_a22189297f0927::t_4bd43527681a3c 414-415,417,477,496
+packages/terrain/src/shaders/surface/SurfaceEvaluation.glsl
+  s_a22189297f0927::t_4bd43527681a3c 11,20-22,25-26,38-42,44-46,61,97-107,159,166-169,174-178
+packages/ai-chat/src/ai-chat/agent-worker-runtime.ts
+  s_a22189297f0927::t_4bd43527681a3c 156-157
+packages/building/src/building/runtime/BuildingDistanceView.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,326,1074-1077,1465-1469
+packages/water/src/water/shaders/library/surface/WaterSurfaceAppearanceV2Uniforms.glsl
+  s_a22189297f0927::t_4bd43527681a3c 9-19,21,23,25-30,32-34,36-37,39-40,42-43,45,57-66,74,76-85,93,238,241
+packages/world-planning/src/integrations/terrain/rock-formation/View.ts
+  s_a22189297f0927::t_4bd43527681a3c 90,110-111,184-185,187
+world/demos/seed-world/src/SeedWorldCommonBinaryBundle.ts
+  s_a22189297f0927::t_4bd43527681a3c 4,35-36,41,47-54,73-81,87,93-94,104,130-150,153,295-299,301-303,307,309-326,335-359,528-529
+packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc
+  s_a22189297f0927::t_4bd43527681a3c 1
+.agents/skills/seed-world-local-debug/agents/openai.yaml
+  s_a22189297f0927::t_4bd43527681a3c 3-4
+packages/ai-chat/src/ai-chat/context-compaction.ts
+  s_a22189297f0927::t_4bd43527681a3c 247-249,258-265
+world/tests/seed-world/component-query-declarations.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,41,43-45,48,160-161,177,191-278
+packages/ai-chat/tests/reasoning-continuation.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 1,16,19,31,35,41,43,69,78,84,86-87,89-90,94
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 507-857
+packages/world-planning/tests/NativeBuildingLifetime.spec.ts
+  s_a22189297f0927::t_4bd43527681a3c 105,111,128,134,137,146,163,165-166,168,170-173,176,178-193
+packages/runtime-editor/src/runtime-editor-agent/runtime-scene-api.generated.ts
+  s_a22189297f0927::t_5ed8bbe0d0b9a7 3
+pnpm-lock.yaml
+  s_a22189297f0927::t_1a4f092ed4dde6 222-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "725d9997954475289c3ec70d73125d22340a6112",
+  "prompts": {},
+  "sessions": {
+    "s_a22189297f0927": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-7716-7d02-ae82-2e836aa588bf",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}
