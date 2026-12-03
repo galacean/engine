@@ -138,11 +138,6 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     this._observeUpDirection();
   }
 
-  /** Copies the unit up direction used by the simulation into `out`. */
-  getEffectiveUpDirection(out: Vector3): Vector3 {
-    return PhysicsUtils.normalizeDirection(this._upDirection, out);
-  }
-
   /**
    * Moves the controller and immediately updates the Entity's world position.
    * @remarks With PhysX, scene queries see the moved shape after the next simulation step. Trigger callbacks are
@@ -233,7 +228,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
           contactOffset: this.contactOffset,
           collisionLayer: this._collisionLayerIndex,
           nonWalkableMode: this._nonWalkableMode,
-          upDirection: this.getEffectiveUpDirection(CharacterController._tempUpDirection),
+          upDirection: PhysicsUtils.normalizeDirection(this._upDirection, CharacterController._tempUpDirection),
           slopeLimit: this._slopeLimit,
           position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
         });
@@ -278,7 +273,9 @@ export class CharacterController extends Collider implements ICloneHook<Characte
 
   private _observeUpDirection(): void {
     PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", () =>
-      this._controller?.setUpDirection(this.getEffectiveUpDirection(CharacterController._tempUpDirection))
+      this._controller?.setUpDirection(
+        PhysicsUtils.normalizeDirection(this._upDirection, CharacterController._tempUpDirection)
+      )
     );
   }
 }

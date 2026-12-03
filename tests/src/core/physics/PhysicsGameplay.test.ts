@@ -304,7 +304,7 @@ describe("Physics gameplay integration", () => {
     expect(() => clonedRefs.axis.set(0, 0, 0)).toThrow(/finite and nonzero/);
     expect(hinge.axis).toMatchObject({ x: 1, y: 0, z: 0 });
     clonedRefs.up.set(2, 0, 0);
-    expect(controller.getEffectiveUpDirection(new Vector3())).toMatchObject({ x: 1, y: 0, z: 0 });
+    expect(controller.upDirection).toMatchObject({ x: 2, y: 0, z: 0 });
     expect(physics.overlapSphereAll(new Vector3(0.8, 0, 0), 0.01)).toContain(controller);
     expect(refs.up).toMatchObject({ x: 0, y: 1, z: 0 });
   });
