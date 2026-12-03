@@ -1,0 +1,37 @@
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_73a089e52c8f82::t_7200e3623f1b8b 161
+  s_73a089e52c8f82::t_081e47808e17de 145-158,160,162,165-166,168-178
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_73a089e52c8f82::t_9118f07f987a93 10
+  s_73a089e52c8f82::t_0868a069810bb3 8,101-102,178,251-253,255-262,265-273,275-281
+packages/core/src/RenderPipeline/OverlayPass.ts
+  s_73a089e52c8f82::t_5fb243d92aa0f7 32,236-241,256
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_73a089e52c8f82::t_f25dc13d45c47b 55-56
+packages/ui/src/component/mask/MaskPlane.ts
+  s_73a089e52c8f82::t_1d7fcf57cbcf3e 279-283,285-287,315
+tests/src/ui/UIMaskReceiver.test.ts
+  s_73a089e52c8f82::t_f757d69138cb64 14-16,186-250
+tests/src/ui/UIOverlayStencil.test.ts
+  s_73a089e52c8f82::t_614fa93c836fdd 93-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c03500d7b85bb834de642f951c5f1f3451de33ae",
+  "prompts": {},
+  "sessions": {
+    "s_73a089e52c8f82": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239c9-f84e-7b43-8b53-050d65e027b3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7200e3623f1b8b": 2,
+    "t_9118f07f987a93": 2
+  }
+}

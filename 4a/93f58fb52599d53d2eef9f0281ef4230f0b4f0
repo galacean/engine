@@ -1,0 +1,60 @@
+docs/zh/graphics/postProcess/effects.mdx
+  s_bf8b81e4301a1d::t_b39ec15109bab6 6-14
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_bf8b81e4301a1d::t_b39ec15109bab6 157-158,170-175,184-189,206-217
+  s_bf8b81e4301a1d::t_29d7233826609f 1,7,9,17-22,32-41,47-54,76,79,85,88-89,93-110,112,129-131,143,147-156,159-169,176-183,190-205,218-280,338
+packages/shader/src/Shaders/PostProcess/Exposure.shader
+  s_bf8b81e4301a1d::t_151ec8b86da15e 1-93
+packages/core/src/postProcess/effects/index.ts
+  s_bf8b81e4301a1d::t_40c111719b50e5 2
+packages/core/src/shader/BuiltinShaders.ts
+  s_bf8b81e4301a1d::t_40c111719b50e5 26
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_bf8b81e4301a1d::t_40c111719b50e5 40-45,90,212-221,347
+packages/core/src/postProcess/effects/ExposureEffect.ts
+  s_bf8b81e4301a1d::t_40c111719b50e5 1-54
+docs/en/graphics/postProcess/effects.mdx
+  s_bf8b81e4301a1d::t_b39ec15109bab6 6-14,118
+packages/shader/src/ShaderLibrary/PostProcess/ExposureCommon.glsl
+  s_bf8b81e4301a1d::t_151ec8b86da15e 1-20
+tests/src/core/postProcess/Exposure.test.ts
+  s_bf8b81e4301a1d::t_7bdf4975006ab6 1-335
+packages/shader/src/ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl
+  s_bf8b81e4301a1d::t_151ec8b86da15e 5,52-54
+  s_1ed1c5e2854986::t_9fcce3fc9bf3ac 55
+packages/galacean/src/ShaderPool.ts
+  s_bf8b81e4301a1d::t_40c111719b50e5 25,66
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  s_bf8b81e4301a1d::t_151ec8b86da15e 8,19
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_bf8b81e4301a1d::t_151ec8b86da15e 5,23-25
+  s_1ed1c5e2854986::t_38666ec9985727 26
+packages/shader/src/ShaderLibrary/index.ts
+  s_bf8b81e4301a1d::t_a2cdc4fc30d2ad 46,108
+packages/shader/src/Shaders/index.ts
+  s_bf8b81e4301a1d::t_a3b204447e90a9 19,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4a93f58fb52599d53d2eef9f0281ef4230f0b4f0",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_bf8b81e4301a1d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a08-5089-7652-8185-fb2d49615c6b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

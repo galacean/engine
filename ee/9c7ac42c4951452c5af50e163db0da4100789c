@@ -1,0 +1,30 @@
+tests/src/loader/SceneFormatV2.test.ts
+  s_2180d985f4e67c::t_3eb4913f406597 31
+tests/src/loader/PrefabResource.test.ts
+  s_2180d985f4e67c::t_ee24b3a993b7b9 484-488,496-508
+  s_2180d985f4e67c::t_3eb4913f406597 479-482,492-493,515-522
+  s_2180d985f4e67c::t_d3ee80d97eaedd 483,489-491,494-495,509-514,523-526
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_2180d985f4e67c::t_0edde2cc416e93 72,173
+tests/src/core/Animator.test.ts
+  s_2180d985f4e67c::t_3f107450de834e 18,26,1689-1691,1694,1698,1701-1703,1717,1719,1721,1739,1743,1751,1758,1763,1787-1788
+  s_2180d985f4e67c::t_ee24b3a993b7b9 1708-1714
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_2180d985f4e67c::t_0edde2cc416e93 19-33,100,166,171-174,176-177,179,181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ee9c7ac42c4951452c5af50e163db0da4100789c",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
