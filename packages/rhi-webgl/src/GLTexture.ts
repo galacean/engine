@@ -579,7 +579,7 @@ export class GLTexture implements IPlatformTexture {
     const { dataType, readType, alignment } = this._formatDetail;
     const readFormat = this._getReadFormat();
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._getReadFrameBuffer());
+    this._rhi._bindFramebuffer(gl.FRAMEBUFFER, this._getReadFrameBuffer());
 
     if (face != null) {
       gl.framebufferTexture2D(
@@ -596,7 +596,7 @@ export class GLTexture implements IPlatformTexture {
     gl.pixelStorei(gl.PACK_ALIGNMENT, alignment!);
     gl.readPixels(x, y, width, height, readFormat, readType ?? dataType!, out);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this._rhi._bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   protected _getReadFormat(): GLenum {
