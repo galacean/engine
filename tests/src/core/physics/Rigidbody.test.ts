@@ -1450,6 +1450,62 @@ describe("Rigidbody", function () {
     expect(body.inertiaTensor.y).toBeCloseTo(2 / 3, 5);
   });
 
+  it("preserves the applied inertia frame while an invalid manual tensor blocks recomputation", () => {
+    const step = useFixedTimeStep();
+    const entity = rootEntity.createChild();
+    const body = entity.addComponent(Rigidbody);
+    body.useGravity = false;
+    body.angularDamping = 0;
+    const child = entity.createChild();
+    child.transform.rotation.z = 30;
+    child.addComponent(BoxCollider).size.set(2, 4, 6);
+    engine.update();
+
+    const torque = new Vector3(1 / step, 0, 0);
+    body.applyTorque(torque);
+    engine.update();
+    const response = body.angularVelocity.clone();
+    expect(Math.abs(response.y)).toBeGreaterThan(0.01);
+
+    body.angularVelocity.set(0, 0, 0);
+    entity.transform.setRotation(0, 0, 0);
+    const inertia = body.inertiaTensor.set(-1, 2, 3);
+    child.transform.position.x = 3;
+    body.mass = 2;
+    body.applyTorque(torque);
+    engine.update();
+    expect(body.inertiaTensor.x).toBe(-1);
+    expect(body.angularVelocity.x).toBeCloseTo(response.x, 5);
+    expect(body.angularVelocity.y).toBeCloseTo(response.y, 5);
+    expect(body.centerOfMass.x).toBeCloseTo(0, 5);
+
+    const updateMass = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+    inertia.x = 2;
+    engine.update();
+    expect(updateMass).toHaveBeenCalledTimes(1);
+    expect(body.centerOfMass.x).toBeCloseTo(3, 5);
+  });
+
+  it("retains an invalid detached center and recomputes inertia once it is corrected", () => {
+    useFixedTimeStep();
+    const entity = new Entity(engine);
+    entity.addComponent(BoxCollider).size.set(2, 4, 6);
+    const body = entity.addComponent(Rigidbody);
+    body.useGravity = false;
+    const center = body.centerOfMass.set(1e40, 0, 0);
+    rootEntity.addChild(entity);
+    const updateMass = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+    engine.update();
+    expect(body.centerOfMass.x).toBe(1e40);
+    expect(updateMass).not.toHaveBeenCalled();
+    expect(body.inertiaTensor.x).toBe(1);
+
+    center.x = 1;
+    engine.update();
+    expect(updateMass).toHaveBeenCalledTimes(1);
+    expect(body.inertiaTensor.x).toBeCloseTo(13 / 3, 5);
+  });
+
   it("uses a pending kinematic target for physics queries before simulation", () => {
     const box = addBox(new Vector3(1, 1, 1), true, new Vector3(-2, 0, 0));
     const body = box.getComponent(Rigidbody);
@@ -1655,6 +1711,41 @@ describe("Rigidbody", function () {
     expect(boxB.transform.worldPosition.y).toBeCloseTo(11, 4);
     expect(boxB.transform.worldPosition.z).toBeCloseTo(12, 4);
     expect(Math.abs(Quaternion.dot(boxB.transform.worldRotationQuaternion, rot2))).toBeCloseTo(1, 4);
+  });
+
+  it("queries an edited compound shape at its pending move target before settling its mass", () => {
+    useFixedTimeStep();
+    const entity = rootEntity.createChild();
+    const body = entity.addComponent(Rigidbody);
+    body.isKinematic = true;
+    const child = entity.createChild();
+    child.transform.setPosition(2, 0, 0);
+    const shape = child.addComponent(BoxCollider);
+    expect(body.centerOfMass.x).toBeCloseTo(2);
+
+    const other = addBox(new Vector3(1, 1, 1), true, new Vector3(20, 0, 0));
+    const physics = entity.scene.physics;
+    const syncColliders = vi.spyOn(physics, "_syncColliders");
+    const updateMass = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+    child.transform.position.x = 3;
+    other.transform.position.x = 25;
+    const rotation = new Quaternion().rotateZ(Math.PI / 2);
+    body.move(new Vector3(10, 0, 0));
+    body.move(rotation);
+    expect(syncColliders).not.toHaveBeenCalled();
+    expect(updateMass).not.toHaveBeenCalled();
+
+    const hit = new HitResult();
+    const ray = new Ray(new Vector3(10, 3, 3), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray, 6, hit)).toBe(true);
+    expect(hit.collider).toBe(shape);
+    expect(hitsBoxAtX(other.getComponent(BoxCollider)!, 25)).toBe(true);
+    expect(updateMass).not.toHaveBeenCalled();
+    engine.update();
+    expect(updateMass).toHaveBeenCalledTimes(1);
+    expect(body.centerOfMass.x).toBeCloseTo(3);
+    expect(entity.transform.worldPosition.x).toBeCloseTo(10, 5);
+    expect(Math.abs(Quaternion.dot(entity.transform.worldRotationQuaternion, rotation))).toBeCloseTo(1, 5);
   });
 
   it("ignores kinematic move targets with zero or non-finite rotations", function () {

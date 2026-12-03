@@ -24,10 +24,8 @@ import type { Joint } from "./joint/Joint";
 export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   private static readonly _tempVec0 = new Vector3();
 
-  private static _validateNonNegativeFloat32(value: number, name: string): void {
-    if (!(value >= 0 && Number.isFinite(Math.fround(value)))) {
-      throw new Error(`Rigidbody ${name} must be finite and nonnegative.`);
-    }
+  private static _isValidInertiaTensor(value: Vector3): boolean {
+    return value.x >= 0 && value.y >= 0 && value.z >= 0 && PhysicsUtils.isFiniteVectorF32(value);
   }
 
   private static _setSilent(target: Vector3 | undefined, source: Vector3): void {
@@ -101,7 +99,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set linearDamping(value: number) {
-    Rigidbody._validateNonNegativeFloat32(value, "linearDamping");
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody linearDamping");
     if (this._linearDamping !== value) {
       this._linearDamping = value;
       this._nativeActor?.setLinearDamping(value);
@@ -117,7 +115,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set angularDamping(value: number) {
-    Rigidbody._validateNonNegativeFloat32(value, "angularDamping");
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody angularDamping");
     if (this._angularDamping !== value) {
       this._angularDamping = value;
       this._nativeActor?.setAngularDamping(value);
@@ -184,8 +182,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   set automaticCenterOfMass(value: boolean) {
     if (this._automaticCenterOfMass !== value) {
       if (value) {
-        if (!this._nativeActor) Rigidbody._setSilent(this._centerOfMass, Vector3._zero);
-        this._queueMassUpdate();
+        if (this._nativeActor) this._queueMassUpdate();
+        else Rigidbody._setSilent(this._centerOfMass, Vector3._zero);
       } else {
         this._readComputedCenterOfMass();
       }
@@ -195,7 +193,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * The center of mass relative to the transform's origin.
-   * @remarks Writing disables {@link automaticCenterOfMass}.
+   * @remarks Writing disables {@link automaticCenterOfMass}. Edits retain their components, but only vectors
+   * with finite Float32 components are applied. An invalid manual value postpones automatic mass-property updates.
    */
   get centerOfMass(): Vector3 {
     this._automaticCenterOfMass && this._readComputedCenterOfMass();
@@ -217,8 +216,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   set automaticInertiaTensor(value: boolean) {
     if (this._automaticInertiaTensor !== value) {
       if (value) {
-        if (!this._nativeActor) Rigidbody._setSilent(this._inertiaTensor, Vector3._one);
-        this._queueMassUpdate();
+        if (this._nativeActor) this._queueMassUpdate();
+        else Rigidbody._setSilent(this._inertiaTensor, Vector3._one);
       } else {
         const actor = this._getSyncedActor();
         if (actor) {
@@ -233,6 +232,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * The diagonal inertia tensor of mass relative to the center of mass.
    * @remarks Writing disables {@link automaticInertiaTensor} and applies along the Rigidbody's local axes.
+   * Edits retain their components, but only nonnegative, finite Float32 components are applied. Zero locks
+   * rotation around the corresponding axis. An invalid manual value postpones automatic mass-property updates.
    */
   get inertiaTensor(): Vector3 {
     if (this._automaticInertiaTensor) {
@@ -256,7 +257,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set maxAngularVelocity(value: number) {
-    Rigidbody._validateNonNegativeFloat32(value, "maxAngularVelocity");
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody maxAngularVelocity");
     if (this._maxAngularVelocity !== value) {
       this._maxAngularVelocity = value;
       this._nativeActor?.setMaxAngularVelocity(value);
@@ -273,7 +274,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set maxDepenetrationVelocity(value: number) {
-    Rigidbody._validateNonNegativeFloat32(value, "maxDepenetrationVelocity");
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody maxDepenetrationVelocity");
     if (this._maxDepenetrationVelocity !== value) {
       this._maxDepenetrationVelocity = value;
       this._nativeActor?.setMaxDepenetrationVelocity(value);
@@ -289,7 +290,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set sleepThreshold(value: number) {
-    Rigidbody._validateNonNegativeFloat32(value, "sleepThreshold");
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody sleepThreshold");
     if (value !== this._sleepThreshold) {
       this._sleepThreshold = value;
       this._nativeActor?.setSleepThreshold(value);
@@ -355,17 +356,16 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
         }
       }
       actor?.setMotionState(value, this._useCCD);
+      this._isKinematic = value;
       if (!actor) {
         Rigidbody._setSilent(this._linearVelocity, Vector3._zero);
         Rigidbody._setSilent(this._angularVelocity, Vector3._zero);
       } else if (!value) {
-        // Refresh retained vectors while their change callbacks still cannot write to the actor.
         const linear = this._linearVelocity;
         const angular = this._angularVelocity;
-        if (linear) actor.getLinearVelocity(linear);
-        if (angular) actor.getAngularVelocity(angular);
+        if (linear) Rigidbody._setSilent(linear, actor.getLinearVelocity(Rigidbody._tempVec0));
+        if (angular) Rigidbody._setSilent(angular, actor.getAngularVelocity(Rigidbody._tempVec0));
       }
-      this._isKinematic = value;
       if (!value) this.wakeUp();
       // Revisit the hierarchy so excluded shapes rejoin on kinematic or re-evaluate dynamic constraints.
       this._markCollidersDirty();
@@ -477,7 +477,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (!this._isKinematic) throw new Error("Rigidbody.move requires a kinematic body.");
     if (this._index === -1) return;
     // Teleport pending transform edits first so the move starts from the current pose
-    const actor = this._getSyncedActor()!;
+    if (this._dirtyIndex !== -1) this._registeredScene!.physics._syncBodyPose(this);
+    const actor = this._nativeActor!;
     this._poseSynced = false;
     if (rotation) actor.move(<Vector3>positionOrRotation, rotation);
     else if ("w" in positionOrRotation) actor.move(null, positionOrRotation);
@@ -607,8 +608,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       const mass = this._mass === 1 ? undefined : this._mass;
       const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
       const inertia = this._automaticInertiaTensor ? undefined : this._inertiaTensor;
-      if (mass !== undefined || center || inertia) {
-        actor.setMassProperties(mass, center, inertia);
+      const validCenter = center && PhysicsUtils.isFiniteVectorF32(center) ? center : undefined;
+      const validInertia = inertia && Rigidbody._isValidInertiaTensor(inertia) ? inertia : undefined;
+      if (mass !== undefined || validCenter || validInertia) {
+        actor.setMassProperties(mass, validCenter, validInertia);
       }
       if (this._maxAngularVelocity !== 100) actor.setMaxAngularVelocity(this._maxAngularVelocity);
       actor.setMaxDepenetrationVelocity(this._maxDepenetrationVelocity);
@@ -760,23 +763,24 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   private _updateMass(): void {
-    this._massDirty = false;
     const actor = this._nativeActor!;
     const mass = this._mass;
-    const autoCom = this._automaticCenterOfMass;
-    const autoInertia = this._automaticInertiaTensor;
-    if (autoCom || autoInertia) {
+    const center = this._automaticCenterOfMass ? null : (this._centerOfMass ?? Vector3._zero);
+    const inertia = this._automaticInertiaTensor ? null : (this._inertiaTensor ?? Vector3._one);
+    if ((center && !PhysicsUtils.isFiniteVectorF32(center)) || (inertia && !Rigidbody._isValidInertiaTensor(inertia))) {
+      // Keep the current mass frame until the invalid override is corrected.
+      actor.setMassProperties(mass);
+      return;
+    }
+    this._massDirty = false;
+    if (center === null || inertia === null) {
       const colliders = this._attachedColliders;
       const count = colliders.length;
       // Dynamic actors already exclude kinematic-only geometry when their shapes attach.
       let i = this._isKinematic ? 0 : count;
       while (i < count && (colliders[i].isTrigger || colliders[i]._nativeSupportsDynamicBody())) i++;
       if (i === count) {
-        actor.updateMassAndInertia(
-          mass,
-          autoCom ? null : (this._centerOfMass ?? Vector3._zero),
-          autoInertia ? null : (this._inertiaTensor ?? Vector3._one)
-        );
+        actor.updateMassAndInertia(mass, center, inertia);
         return;
       }
     }
@@ -884,11 +888,21 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   private _handleCenterOfMassChanged(): void {
     this._automaticCenterOfMass = false;
-    this._nativeActor?.setMassProperties(undefined, this._centerOfMass);
+    const center = this._centerOfMass!;
+    const actor = this._nativeActor;
+    if (actor && PhysicsUtils.isFiniteVectorF32(center)) {
+      actor.setMassProperties(undefined, center);
+      if (this._massDirty) this._queueMassUpdate();
+    }
   }
 
   private _handleInertiaTensorChanged(): void {
     this._automaticInertiaTensor = false;
-    this._nativeActor?.setMassProperties(undefined, undefined, this._inertiaTensor);
+    const inertia = this._inertiaTensor!;
+    const actor = this._nativeActor;
+    if (actor && Rigidbody._isValidInertiaTensor(inertia)) {
+      actor.setMassProperties(undefined, undefined, inertia);
+      if (this._massDirty) this._queueMassUpdate();
+    }
   }
 }

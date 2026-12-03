@@ -922,6 +922,12 @@ export class PhysicsScene {
     PhysicsScene._addDirty(this._dirtyBodies, body);
   }
 
+  /** @internal Apply only the pending pose of a body before setting its kinematic target. */
+  _syncBodyPose(body: Rigidbody): void {
+    PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    body._syncPose();
+  }
+
   /**
    * @internal
    * Reorder the writeback list when a dirty body now sits below a later-indexed ancestor body.
