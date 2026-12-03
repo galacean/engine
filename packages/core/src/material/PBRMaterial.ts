@@ -562,13 +562,9 @@ export class PBRMaterial extends BaseMaterial {
   /**
    * @inheritdoc
    */
-  override get isTransparent(): boolean {
-    return this._isTransparent;
-  }
-
-  override set isTransparent(value: boolean) {
-    this._seIsTransparent(value);
-    if (this.transmission > 0) {
+  override setIsTransparent(isTransparent: boolean): void {
+    super.setIsTransparent(isTransparent);
+    if (!isTransparent && this.transmission > 0) {
       // If transmission enabled, always use transparent queue to ensure get correct opaque texture
       this.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
     }

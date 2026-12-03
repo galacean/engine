@@ -55,8 +55,15 @@ describe("PBRMaterial", () => {
     expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Opaque);
 
     material.transmission = 0.8;
+    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
+
     material.isTransparent = true;
+    material.setIsTransparent(false);
+    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
+
     material.isTransparent = false;
+    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
+
     material.alphaCutoff = 0.5;
     expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
 
