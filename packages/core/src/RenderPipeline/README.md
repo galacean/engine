@@ -93,9 +93,10 @@ CPU 侧把点光、聚光的包围球投影成屏幕矩形，打 16×16 图块�
 ## 已知限制
 
 - **灯数仍在编译期宏里**（`SCENE_POINT_LIGHT_COUNT`），灯数变化会触发材质重编译。真 clustered forward 需要先把灯数从宏里解脱出来，再让 shader 只遍历图块索引列表。
-- **G-buffer 附件格式固定**，`renderScale` 未实现：内部颜色目标与 G-buffer 必须同尺寸分配。
-- **聚光灯阴影默认关闭**：开启后主相机只剩背景，根因未定位，`DeferredRenderPipeline.spotShadowsEnabled = false` 冻结中。
-- **后处理首帧偶发全黑**：怀疑首帧与 `PostProcessManager` 内部 RT 分配时序有关，未定位。
+- **G-buffer 附件格式固定**：附件格式还没参数化，改精度只能改 `DeferredLightingFeatures.gBufferFormats`。
+- **`renderScale` 已支持**（0.1~2，默认 1）：内部颜色目标、G-buffer、逐图块网格一起按缩放后的尺寸分配，最后由 FinalBlit 放大回视口。非 1 时会强制走内部颜色目标；缩放过时后台缓冲的 `blitFramebuffer` 回填被跳过（尺寸不一致属非法操作），背景交给 Background 步骤重画。
+- **聚光灯阴影可用**：`DeferredRenderPipeline.spotShadowsEnabled` 可开，开启后主相机不再黑屏（根因是阴影 pass 清队列后只重填了 `elements`、没补 `sortBatch` + `uploadBuffer`，G-buffer 拿到空列表）。
+- **后处理首帧全黑已加守卫**：内部颜色目标未分配时不进后处理链。
 - **性能未测**：SwiftShader 上测不出有意义的数字，需要在真机 GPU 上按 `P3-13`（合批 / per-material CBUFFER）一起评估。
 - **明确不做**：Shader Graph、Decal、2D Renderer、XR 多视图、RenderGraph 资源别名、跨引擎通用。
 

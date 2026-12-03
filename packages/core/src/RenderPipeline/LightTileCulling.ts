@@ -140,19 +140,23 @@ export class LightTileCulling {
   /**
    * 重建本帧的掩码纹理。
    * @param tileSize - 图块边长（像素），由调用方按步骤参数传入，缺省用 {@link LightTileCulling.TILE_SIZE}
+   * @param width - 渲染目标宽度，缺省取相机视口宽；`renderScale` 不为 1 时必须传渲染目标宽
+   * @param height - 渲染目标高度，缺省取相机视口高
    * @returns 掩码可用返回 true；没有点光/聚光返回 false，调用方应关闭图块剔除
    */
   update(
     camera: Camera,
     pointLights: DisorderedArray<PointLight>,
     spotLights: DisorderedArray<SpotLight>,
-    tileSize: number = LightTileCulling.TILE_SIZE
+    tileSize: number = LightTileCulling.TILE_SIZE,
+    width?: number,
+    height?: number
   ): boolean {
     const viewport = camera.pixelViewport;
-    const width = Math.max(1, Math.round(viewport.width));
-    const height = Math.max(1, Math.round(viewport.height));
-    const tilesX = Math.ceil(width / tileSize);
-    const tilesY = Math.ceil(height / tileSize);
+    const screenWidth = Math.max(1, Math.round(width ?? viewport.width));
+    const screenHeight = Math.max(1, Math.round(height ?? viewport.height));
+    const tilesX = Math.ceil(screenWidth / tileSize);
+    const tilesY = Math.ceil(screenHeight / tileSize);
     const tiles = tilesX * tilesY;
 
     const pointCount = pointLights.length;
@@ -235,10 +239,10 @@ export class LightTileCulling {
         }
 
         if (ndcMaxX <= 1 && ndcMinX >= -1 && ndcMaxY <= 1 && ndcMinY >= -1) {
-          const minX = (ndcMinX * 0.5 + 0.5) * width;
-          const maxX = (ndcMaxX * 0.5 + 0.5) * width;
-          const minY = (ndcMinY * 0.5 + 0.5) * height;
-          const maxY = (ndcMaxY * 0.5 + 0.5) * height;
+          const minX = (ndcMinX * 0.5 + 0.5) * screenWidth;
+          const maxX = (ndcMaxX * 0.5 + 0.5) * screenWidth;
+          const minY = (ndcMinY * 0.5 + 0.5) * screenHeight;
+          const maxY = (ndcMaxY * 0.5 + 0.5) * screenHeight;
 
           tileMinX = Math.max(0, Math.floor(minX / tileSize));
           tileMaxX = Math.min(tilesX - 1, Math.floor(maxX / tileSize));

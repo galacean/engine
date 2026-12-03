@@ -61,6 +61,36 @@ export abstract class BaseRenderPipeline {
   /** 本帧的步骤列表：内置步骤 + 继承者插入的步骤，按 order 排序执行 */
   protected _steps: PipelineStep[] = [];
 
+  private _renderScale = 1;
+  /** 本帧实际渲染分辨率（像素），`renderScale` 不为 1 时小于相机视口 */
+  private _renderWidth = 0;
+  private _renderHeight = 0;
+
+  /**
+   * 内部渲染分辨率相对相机视口的缩放系数，取值 0.1~2，默认 1。
+   * @remarks
+   * 小于 1 用于降分辨率换帧率（内部颜色目标、G-buffer、图块剔除都按缩放后的尺寸走，
+   * 最后由 FinalBlit 放大回视口）；大于 1 用于超采样。设成 1 以外的值会强制要求内部颜色目标，
+   * 因为直接往后台缓冲画没法放大回去。
+   */
+  get renderScale(): number {
+    return this._renderScale;
+  }
+
+  set renderScale(value: number) {
+    this._renderScale = Math.min(2, Math.max(0.1, value));
+  }
+
+  /** 本帧实际渲染宽度（像素），`renderScale` 为 1 时等于相机视口宽度；步骤里分配 RT 应取它。 */
+  get renderWidth(): number {
+    return this._renderWidth || this._camera.pixelViewport.width;
+  }
+
+  /** 本帧实际渲染高度（像素），`renderScale` 为 1 时等于相机视口高度。 */
+  get renderHeight(): number {
+    return this._renderHeight || this._camera.pixelViewport.height;
+  }
+
   /**
    * Create a basic render pipeline.
    * @param camera - Camera
@@ -293,8 +323,19 @@ export abstract class BaseRenderPipeline {
 
     const pool = engine._renderTargetPool;
 
+    // 本帧渲染分辨率：renderScale 为 1 时就是相机视口，否则按比例缩小/放大。
+    // 所有内部 RT（颜色、G-buffer、图块剔除网格）都必须用这份尺寸，
+    // 只有最终 blit 回相机视口时才换算回屏像素。
+    const pixelViewport = camera.pixelViewport;
+    this._renderWidth = Math.max(1, Math.round(pixelViewport.width * this._renderScale));
+    this._renderHeight = Math.max(1, Math.round(pixelViewport.height * this._renderScale));
+    const scaleActive = this._renderWidth !== Math.round(pixelViewport.width) || this._renderHeight !== Math.round(pixelViewport.height);
+    context.renderWidth = this._renderWidth;
+    context.renderHeight = this._renderHeight;
+
     // Check if need to create internal color texture or grab texture
-    if (independentCanvasEnabled) {
+    // 非 1 的 renderScale 必须走内部目标，否则放大这一步没有来源
+    if (independentCanvasEnabled || scaleActive) {
       let depthFormat: TextureFormat | null;
       if (camera.renderTarget) {
         depthFormat = camera.renderTarget._depthFormat;
@@ -307,10 +348,9 @@ export abstract class BaseRenderPipeline {
       } else {
         depthFormat = null;
       }
-      const viewport = camera.pixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
-        viewport.width,
-        viewport.height,
+        this._renderWidth,
+        this._renderHeight,
         camera._getInternalColorTextureFormat(),
         depthFormat,
         false,
@@ -324,8 +364,8 @@ export abstract class BaseRenderPipeline {
       if (this._shouldCopyBackgroundColor) {
         const colorTexture = camera.renderTarget?.getColorTexture(0);
         this._copyBackgroundTexture = pool.allocateTexture(
-          viewport.width,
-          viewport.height,
+          this._renderWidth,
+          this._renderHeight,
           colorTexture?.format ?? TextureFormat.R8G8B8A8,
           false,
           colorTexture?.isSRGBColorSpace ?? false,
@@ -544,6 +584,14 @@ export abstract class BaseRenderPipeline {
     }
   }
 
+  /** 内部颜色目标与相机视口是否同尺寸（`renderScale` 为 1 时为真）。 */
+  private _isInternalTargetSameSizeAsViewport(camera: Camera): boolean {
+    const viewport = camera.pixelViewport;
+    return (
+      this._renderWidth === Math.round(viewport.width) && this._renderHeight === Math.round(viewport.height)
+    );
+  }
+
   /**
    * 阶段 1：根据是否启用内部 RT 选择颜色目标，校正投影翻转，清色，并把相机目标背景回填到内部 RT。
    * @returns 本帧颜色目标与其视口
@@ -601,11 +649,13 @@ export abstract class BaseRenderPipeline {
             undefined,
             camera.renderTarget ? undefined : engine._basicResources.blitScreenMaterial
           );
-        } else {
+        } else if (this._canUseBlitFrameBuffer && this._isInternalTargetSameSizeAsViewport(camera)) {
           // 只能从后台缓冲 blit 颜色缓冲
           const ignoreFlags = CameraClearFlags.DepthStencil;
           rhi.blitInternalRTByBlitFrameBuffer(camera.renderTarget, internalColorTarget, ignoreFlags, camera.viewport);
         }
+        // 内部目标被 renderScale 缩放过时，后台缓冲与它尺寸不一致，
+        // blitFramebuffer 在这种尺寸下是非法操作，背景直接交给本帧的 Background 步骤重画。
       }
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     }

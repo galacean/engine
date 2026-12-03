@@ -258,6 +258,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   // 聚光灯阴影默认关闭：栅格化这条链路目前会让 WebGL 上下文丢失，修好之前保持关闭，
   // 勾选后可以复现问题。
   const spotShadowState = { enabled: false };
+  // 内部渲染分辨率缩放：内部颜色目标、G-buffer、图块网格一起缩，最后放大回视口。
+  const renderScaleState = { scale: 1 };
   // 面板刷新钩子：通过控制台调 applyPipeline 时也要让下拉框显示当前路径
   let syncGui: (() => void) | null = null;
   // 图块相关的三个控件只在前向+ 与延迟路径下有意义，切到纯前向时隐藏
@@ -268,6 +270,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     const pipeline = new ModularRenderPipeline(camera, asset, preset);
     pipeline.tileCullingEnabled = tileCullingState.enabled;
     pipeline.spotShadowsEnabled = spotShadowState.enabled;
+    // 管线实例会在切路径时重建，缩放系数要跟着带过去
+    pipeline.renderScale = renderScaleState.scale;
     deferredPipeline = pipeline;
     camera.renderPipeline = pipeline;
     applyTileSize(currentTileSize);
@@ -383,6 +387,14 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
     .name("Half viewport")
     .onChange((value: boolean) => {
       camera.viewport = value ? new Vector4(0, 0, 0.5, 1) : new Vector4(0, 0, 1, 1);
+    });
+  // 内部渲染分辨率缩放：内部颜色目标、G-buffer、图块网格一起缩，
+  // 最后放大回视口。1 以下看得到软化，1 以上是超采样。
+  gui
+    .add(renderScaleState, "scale", 0.5, 1.5, 0.05)
+    .name("Render scale")
+    .onChange((value: number) => {
+      camera.renderPipeline.renderScale = value;
     });
   // With one point light and one spot light the mask rarely rejects anything, the toggle exists to
   // A/B the lighting pass and read the tile statistics from the console.

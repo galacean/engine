@@ -110,15 +110,18 @@ export class DeferredLightingFeatures {
 
   /**
    * 分配一帧用的 G-buffer，设备能力不足或缺少光照 shader 时返回 null 让调用方退回前向。
+   * @param camera - 目标相机
+   * @param width - G-buffer 宽度，缺省取相机视口宽；`renderScale` 不为 1 时必须传实际渲染宽度
+   * @param height - G-buffer 高度，缺省取相机视口高
    */
-  prepareGBuffer(camera: Camera): RenderTarget | null {
+  prepareGBuffer(camera: Camera, width?: number, height?: number): RenderTarget | null {
     if (!this._checkSupport()) {
       return null;
     }
 
     return this._engine._renderTargetPool.allocateMRT(
-      camera.pixelViewport.width,
-      camera.pixelViewport.height,
+      width ?? camera.pixelViewport.width,
+      height ?? camera.pixelViewport.height,
       DeferredLightingFeatures.gBufferFormats,
       TextureFormat.Depth24Stencil8,
       false,
@@ -185,7 +188,9 @@ export class DeferredLightingFeatures {
 
     // 逐图块灯位掩码：只在有点光/聚光且灯数不超过掩码容量时启用，
     // 否则关掉宏走原来的全灯循环，保证画面与不剔除时完全一致。
-    this.tileCulling.update(camera, shaderData, tileSize);
+    // 网格尺寸必须跟 G-buffer 一致：shader 用 gl_FragCoord 算图块序号，
+    // 用相机视口算会在 renderScale 不为 1 时错位。
+    this.tileCulling.update(camera, shaderData, tileSize, gBufferTarget.width, gBufferTarget.height);
 
     Blitter.blitTexture(this._engine, <Texture2D>gBufferTarget.getColorTexture(0), colorTarget, 0, colorViewport, material);
   }
@@ -196,8 +201,8 @@ export class DeferredLightingFeatures {
    * 延迟路径把宏开在唯一的光照材质上；前向路径没有单一材质可挂，传 `camera.shaderData`，
    * 由 `Camera._globalShaderMacro` 带进每个 Renderer 的编译宏。
    */
-  updateTileCulling(camera: Camera, macroTarget: ShaderData, tileSize: number): boolean {
-    return this.tileCulling.update(camera, macroTarget, tileSize);
+  updateTileCulling(camera: Camera, macroTarget: ShaderData, tileSize: number, width?: number, height?: number): boolean {
+    return this.tileCulling.update(camera, macroTarget, tileSize, width, height);
   }
 
   /**

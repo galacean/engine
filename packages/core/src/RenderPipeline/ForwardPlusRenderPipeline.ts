@@ -59,7 +59,13 @@ export class ForwardPlusRenderPipeline extends ForwardRenderPipeline {
 
   protected override _createSteps(): PipelineStep[] {
     return ForwardPlusRenderPipeline.createForwardPlusSteps(this, (context, tileSize) => {
-      this.updateTileCulling(context.camera, context.camera.shaderData, tileSize);
+      this.updateTileCulling(
+        context.camera,
+        context.camera.shaderData,
+        tileSize,
+        context.renderWidth || undefined,
+        context.renderHeight || undefined
+      );
     });
   }
 
@@ -70,8 +76,8 @@ export class ForwardPlusRenderPipeline extends ForwardRenderPipeline {
    * @param tileSize - 图块边长，单位像素
    * @returns 本帧是否启用图块剔除
    */
-  updateTileCulling(camera: Camera, macroTarget: ShaderData, tileSize?: number): boolean {
-    return this._tileCulling.update(camera, macroTarget, tileSize);
+  updateTileCulling(camera: Camera, macroTarget: ShaderData, tileSize?: number, width?: number, height?: number): boolean {
+    return this._tileCulling.update(camera, macroTarget, tileSize, width, height);
   }
 
   /**

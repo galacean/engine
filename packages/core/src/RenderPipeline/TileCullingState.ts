@@ -46,9 +46,20 @@ export class TileCullingState {
    * @param tileSize - 图块边长，单位像素
    * @returns 本帧是否启用图块剔除
    */
-  update(camera: Camera, macroTarget: ShaderData, tileSize: number = LightTileCulling.TILE_SIZE): boolean {
+  update(
+    camera: Camera,
+    macroTarget: ShaderData,
+    tileSize: number = LightTileCulling.TILE_SIZE,
+    width?: number,
+    height?: number
+  ): boolean {
     const lightManager = camera.scene!._lightManager;
-    if (!(this.enabled && this._culling.update(camera, lightManager._pointLights, lightManager._spotLights, tileSize))) {
+    if (
+      !(
+        this.enabled &&
+        this._culling.update(camera, lightManager._pointLights, lightManager._spotLights, tileSize, width, height)
+      )
+    ) {
       // 没有点光/聚光：关掉宏回到全灯循环，画面与不剔除时一致。
       macroTarget.disableMacro(TileCullingState.MACRO);
       return false;

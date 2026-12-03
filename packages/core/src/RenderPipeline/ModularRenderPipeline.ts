@@ -215,7 +215,13 @@ export class ModularRenderPipeline extends BaseRenderPipeline implements Deferre
         break;
       case PipelinePreset.ForwardPlus:
         source = ForwardPlusRenderPipeline.createForwardPlusSteps(this, (context, tileSize) => {
-          this._features.updateTileCulling(context.camera, context.camera.shaderData, tileSize);
+          this._features.updateTileCulling(
+            context.camera,
+            context.camera.shaderData,
+            tileSize,
+            context.renderWidth || undefined,
+            context.renderHeight || undefined
+          );
         });
         break;
       default:

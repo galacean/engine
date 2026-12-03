@@ -189,7 +189,11 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline implements Def
         order: PipelinePassOrder.Opaque,
         enabled: true,
         run: (context, frame) => {
-          const gBufferTarget = host.features.prepareGBuffer(frame.camera);
+          const gBufferTarget = host.features.prepareGBuffer(
+            frame.camera,
+            context.renderWidth || undefined,
+            context.renderHeight || undefined
+          );
           frame.gBufferTarget = gBufferTarget;
           if (gBufferTarget) {
             frame.gBufferUsed = true;

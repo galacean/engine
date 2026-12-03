@@ -37,6 +37,14 @@ export class RenderContext {
   projectionMatrix: Matrix;
   viewProjectionMatrix: Matrix;
 
+  /**
+   * 本帧实际渲染宽度（像素）。`renderScale` 为 1 时等于相机视口宽度；
+   * 分配内部 RT、算逐图块剔除网格都要用它，而不是相机视口。
+   */
+  renderWidth = 0;
+  /** 本帧实际渲染高度（像素），含义同 {@link renderWidth}。 */
+  renderHeight = 0;
+
   applyVirtualCamera(virtualCamera: VirtualCamera, flipProjection: boolean | null): void {
     this.virtualCamera = virtualCamera;
     this.flipProjection = flipProjection;
