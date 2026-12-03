@@ -16,6 +16,7 @@ const HALF_MAX_STEPS = 16;
 const FULL_MAX_STEPS = 24;
 const HALF_MAX_COLOR_MIP = 5;
 const FULL_MAX_COLOR_MIP = 6;
+const PROJECTION_COMPAT_EPS = 1e-5;
 
 enum SSRRuntimeState {
   Disabled = "disabled",
@@ -76,6 +77,7 @@ export class ScreenSpaceReflectionPass {
   private _ssrColorFormat: TextureFormat = TextureFormat.R16G16B16A16_SFloat;
 
   private _lastIsOrthographic: boolean = false;
+  private _lastNearClip: number = 0;
   private _lastFarClip: number = 0;
   private _lastIsHDR: boolean = false;
   private _lastViewportWidth: number = 0;
@@ -142,13 +144,33 @@ export class ScreenSpaceReflectionPass {
       return false;
     }
 
-    // Skip without wiping main-view history for sub-views, replacement shaders, or non-2D render targets.
+    // Skip without wiping main-view history for sub-views, replacement shaders, non-2D render targets,
+    // or direct-capture targets whose color attachment cannot be sampled as a float `sampler2D`.
     const customRT = camera.renderTarget;
-    if (isSubView || context.replacementShader || (customRT && !(customRT.getColorTexture(0) instanceof Texture2D))) {
+    const customColorTex = customRT?.getColorTexture(0);
+    if (
+      isSubView ||
+      context.replacementShader ||
+      (customRT && !(customColorTex instanceof Texture2D)) ||
+      (!independentCanvasEnabled &&
+        (!(customColorTex instanceof Texture2D) || !isFloatSampleableColorFormat(customColorTex.format)))
+    ) {
       return this._skipFrame();
     }
-    const { width: vpW, height: vpH } = camera.pixelViewport;
-    if (vpW <= 0 || vpH <= 0) {
+
+    // Custom projections whose depth/w terms diverge from `remapDepthBufferEyeDepth` (e.g. oblique clip planes)
+    // cannot reconstruct eye depth accurately; release persistent buffers and fall back to IBL until compatible again.
+    if (camera._isCustomProjectionMatrix && !isCompatibleCustomProjection(camera)) {
+      if (this._state !== SSRRuntimeState.Skipped || this._prevColorPyramidRT || this._linearDepthRT[0]) {
+        this._deactivate(SSRRuntimeState.Skipped);
+      }
+      return false;
+    }
+
+    const pixelViewport = camera.pixelViewport;
+    const vpW = Math.trunc(pixelViewport.width);
+    const vpH = Math.trunc(pixelViewport.height);
+    if (!(vpW > 0 && vpH > 0)) {
       this.onHistoryInvalidated();
       return this._skipFrame();
     }
@@ -176,6 +198,7 @@ export class ScreenSpaceReflectionPass {
       (frameCount < this._lastFrameCount ||
         frameCount - this._lastFrameCount > MAX_HISTORY_FRAME_GAP ||
         this._lastIsOrthographic !== camera.isOrthographic ||
+        this._lastNearClip !== camera.nearClipPlane ||
         this._lastFarClip !== camera.farClipPlane ||
         this._lastIsHDR !== isHDR ||
         this._lastViewportWidth !== vpW ||
@@ -290,8 +313,8 @@ export class ScreenSpaceReflectionPass {
     let scaleOffset: Vector4 | undefined;
     if (colorViewport !== PipelineUtils.defaultViewport) {
       // Quantize to integer pixels to match WebGL `gl.viewport` truncation and avoid split-screen cross-viewport bleed.
-      const rtW = srcColorTex.width;
-      const rtH = srcColorTex.height;
+      const rtW = Math.trunc(srcColorTex.width);
+      const rtH = Math.trunc(srcColorTex.height);
       const px = Math.max(0, Math.trunc(colorViewport.x * rtW));
       const py = Math.max(0, Math.trunc(colorViewport.y * rtH));
       const pw = Math.max(0, Math.min(rtW - px, Math.trunc(colorViewport.z * rtW)));
@@ -308,15 +331,16 @@ export class ScreenSpaceReflectionPass {
     colorTex.generateMipmaps();
 
     const camera = this._camera;
-    const { width: vpW, height: vpH } = camera.pixelViewport;
+    const pixelViewport = camera.pixelViewport;
     this._prevVPMat.copyFrom(this._currentVPMat);
     this._prevViewZRow.copyFrom(this._currentViewZRow);
     this._lastFrameCount = engine.time.frameCount;
     this._lastIsOrthographic = camera.isOrthographic;
+    this._lastNearClip = camera.nearClipPlane;
     this._lastFarClip = camera.farClipPlane;
     this._lastIsHDR = this._isHDR;
-    this._lastViewportWidth = vpW;
-    this._lastViewportHeight = vpH;
+    this._lastViewportWidth = Math.trunc(pixelViewport.width);
+    this._lastViewportHeight = Math.trunc(pixelViewport.height);
   }
 
   onFrameEnd(): void {
@@ -457,4 +481,59 @@ function destroyRT(rt: RenderTarget | null): null {
     color.destroy(true);
   }
   return null;
+}
+
+function isFloatSampleableColorFormat(format: TextureFormat): boolean {
+  switch (format) {
+    case TextureFormat.R8_UNorm:
+    case TextureFormat.R8G8_UNorm:
+    case TextureFormat.R8G8B8_UNorm:
+    case TextureFormat.R8G8B8A8_UNorm:
+    case TextureFormat.R4G4B4A4_UNorm:
+    case TextureFormat.R5G5B5A1_UNorm:
+    case TextureFormat.R5G6B5_UNorm:
+    case TextureFormat.R16_UNorm:
+    case TextureFormat.R16_SFloat:
+    case TextureFormat.R16G16_SFloat:
+    case TextureFormat.R16G16B16A16_SFloat:
+    case TextureFormat.R32_SFloat:
+    case TextureFormat.R32G32_SFloat:
+    case TextureFormat.R32G32B32A32_SFloat:
+    case TextureFormat.R11G11B10_UFloat:
+      return true;
+    default:
+      return false;
+  }
+}
+
+function isCompatibleCustomProjection(camera: Camera): boolean {
+  const near = camera.nearClipPlane;
+  const far = camera.farClipPlane;
+  const isOrtho = camera.isOrthographic;
+  if (!(far > near) || (!isOrtho && !(near > 0)) || !Number.isFinite(near) || !Number.isFinite(far)) {
+    return false;
+  }
+
+  const e = camera.projectionMatrix.elements;
+  if (
+    !(Math.abs(e[2]) <= PROJECTION_COMPAT_EPS) ||
+    !(Math.abs(e[3]) <= PROJECTION_COMPAT_EPS) ||
+    !(Math.abs(e[6]) <= PROJECTION_COMPAT_EPS) ||
+    !(Math.abs(e[7]) <= PROJECTION_COMPAT_EPS)
+  ) {
+    return false;
+  }
+
+  const nf = 1 / (near - far);
+  const expected10 = isOrtho ? 2 * nf : (far + near) * nf;
+  const expected11 = isOrtho ? 0 : -1;
+  const expected14 = isOrtho ? (far + near) * nf : 2 * far * near * nf;
+  const expected15 = isOrtho ? 1 : 0;
+
+  return (
+    Math.abs(e[10] - expected10) <= PROJECTION_COMPAT_EPS * Math.max(1, Math.abs(expected10)) &&
+    Math.abs(e[11] - expected11) <= PROJECTION_COMPAT_EPS &&
+    Math.abs(e[14] - expected14) <= PROJECTION_COMPAT_EPS * Math.max(1, Math.abs(expected14)) &&
+    Math.abs(e[15] - expected15) <= PROJECTION_COMPAT_EPS
+  );
 }

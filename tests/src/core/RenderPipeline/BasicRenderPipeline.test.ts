@@ -452,6 +452,29 @@ describe("BasicRenderPipeline", () => {
     engine.update();
     expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
 
+    // Sub-pixel viewport (< 1px) skips/releases DepthNormals + SAO cleanly without GL errors and restores.
+    const gl = engine._hardwareRenderer.gl;
+    scene.ambientOcclusion.enabled = true;
+    engine.update();
+    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
+    expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
+
+    camera.viewport.w = 0.5 / CANVAS_SIZE;
+    while (gl.getError() !== gl.NO_ERROR);
+    engine.update();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(pipeline._depthPrepass.renderTarget).toBeNull();
+    expect(camera.shaderData.getTexture(depthProp)).toBe(whiteTex);
+    expect(camera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
+    expect(camera.shaderData.getTexture("camera_AOTexture")).toBeNull();
+
+    camera.viewport.w = 1;
+    engine.update();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
+    expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
+    scene.ambientOcclusion.enabled = false;
+
     // Switching to None releases RT; steady-state disabled frames skip redundant setTexture/getTexture work.
     camera.depthTextureMode = DepthTextureMode.None;
     engine.update();

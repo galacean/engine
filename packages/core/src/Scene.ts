@@ -64,7 +64,7 @@ export class Scene extends EngineObject {
   /**
    * Screen-space reflection settings.
    */
-  readonly screenSpaceReflection = new ScreenSpaceReflection();
+  readonly screenSpaceReflection: ScreenSpaceReflection;
 
   /** @internal */
   _lightManager: LightManager = new LightManager();
@@ -288,6 +288,7 @@ export class Scene extends EngineObject {
 
     const shaderData = this.shaderData;
     shaderData._addReferCount(1);
+    this.screenSpaceReflection = new ScreenSpaceReflection(this);
     this.ambientLight = new AmbientLight(engine);
     engine.sceneManager._allCreatedScenes.push(this);
 

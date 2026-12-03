@@ -153,16 +153,16 @@ export class BasicRenderPipeline {
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthPrepass = this._depthPrepass;
-    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
+    const pixelViewport = camera.pixelViewport;
+    const vpWidth = Math.trunc(pixelViewport.width);
+    const vpHeight = Math.trunc(pixelViewport.height);
+    const hasValidViewport = vpWidth > 0 && vpHeight > 0;
 
     const depthTextureMode = camera.depthTextureMode;
     const wantRoughness = (depthTextureMode & DepthTextureMode.DepthNormalsRoughness) !== 0;
     const wantDepthNormals = wantRoughness || (depthTextureMode & DepthTextureMode.DepthNormals) !== 0;
     const needDepthNormals = wantDepthNormals && rhi.supportsRenderTargetColorFormat(DepthPrepass.normalTextureFormat);
     const needDepthNormalsRoughness = wantRoughness && needDepthNormals;
-    // Ambient occlusion and explicit depth modes reuse the shared full-resolution depth prepass.
-    const depthPassEnabled =
-      wantDepthNormals || (depthTextureMode & DepthTextureMode.PrePass) !== 0 || ambientOcclusionEnabled;
 
     const ssrPass = this._ssrPass;
     const activeSSRPass =
@@ -175,6 +175,21 @@ export class BasicRenderPipeline {
       )
         ? ssrPass
         : null;
+
+    if (!hasValidViewport) {
+      this._cascadedShadowCasterPass.release();
+      depthPrepass.release(camera);
+      this._saoPass.release(camera);
+      camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+      this._opaqueTexturePass.release();
+      this._finalPass.release();
+      return;
+    }
+
+    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
+    // Ambient occlusion and explicit depth modes reuse the shared full-resolution depth prepass.
+    const depthPassEnabled =
+      wantDepthNormals || (depthTextureMode & DepthTextureMode.PrePass) !== 0 || ambientOcclusionEnabled;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -227,10 +242,9 @@ export class BasicRenderPipeline {
       } else {
         depthFormat = null;
       }
-      const viewport = camera.pixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
-        viewport.width,
-        viewport.height,
+        vpWidth,
+        vpHeight,
         camera._getInternalColorTextureFormat(),
         depthFormat,
         false,
@@ -244,8 +258,8 @@ export class BasicRenderPipeline {
       if (this._shouldCopyBackgroundColor) {
         const colorTexture = camera.renderTarget?.getColorTexture(0);
         this._copyBackgroundTexture = pool.allocateTexture(
-          viewport.width,
-          viewport.height,
+          vpWidth,
+          vpHeight,
           colorTexture?.format ?? TextureFormat.R8G8B8A8_UNorm,
           false,
           colorTexture?.isSRGBColorSpace ?? false,

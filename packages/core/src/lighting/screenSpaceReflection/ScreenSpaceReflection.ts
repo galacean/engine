@@ -1,16 +1,21 @@
 import { MathUtil } from "@galacean/engine-math";
+import type { Scene } from "../../Scene";
+import { ShaderProperty } from "../../shader/ShaderProperty";
 import { ScreenSpaceReflectionResolution } from "../enums/ScreenSpaceReflectionResolution";
 
 /**
  * Scene-wide screen-space reflection settings shared by cameras with `Camera.enableScreenSpaceReflection` enabled.
  */
 export class ScreenSpaceReflection {
+  private static readonly _maxRoughnessProp = ShaderProperty.getByName("scene_SSRMaxRoughness");
+
   /**
    * Resolution scale for screen-space reflection tracing and color history.
    * @defaultValue `ScreenSpaceReflectionResolution.Half`
    */
   resolution: ScreenSpaceReflectionResolution = ScreenSpaceReflectionResolution.Half;
 
+  private readonly _scene: Scene;
   private _intensity: number = 1.0;
   private _maxRoughness: number = 0.5;
   private _maxDistance: number = 25;
@@ -28,6 +33,9 @@ export class ScreenSpaceReflection {
   }
 
   set intensity(value: number) {
+    if (Number.isNaN(value)) {
+      return;
+    }
     this._intensity = MathUtil.clamp(value, 0, 1);
   }
 
@@ -42,7 +50,14 @@ export class ScreenSpaceReflection {
   }
 
   set maxRoughness(value: number) {
-    this._maxRoughness = MathUtil.clamp(value, 0, 1);
+    if (Number.isNaN(value)) {
+      return;
+    }
+    const clamped = MathUtil.clamp(value, 0, 1);
+    if (this._maxRoughness !== clamped) {
+      this._maxRoughness = clamped;
+      this._scene.shaderData.setFloat(ScreenSpaceReflection._maxRoughnessProp, clamped);
+    }
   }
 
   /**
@@ -56,6 +71,9 @@ export class ScreenSpaceReflection {
   }
 
   set maxDistance(value: number) {
+    if (Number.isNaN(value)) {
+      return;
+    }
     this._maxDistance = MathUtil.clamp(value, 0.1, 1000);
   }
 
@@ -70,6 +88,9 @@ export class ScreenSpaceReflection {
   }
 
   set thickness(value: number) {
+    if (Number.isNaN(value)) {
+      return;
+    }
     this._thickness = MathUtil.clamp(value, 0.005, 5);
   }
 
@@ -84,7 +105,15 @@ export class ScreenSpaceReflection {
   }
 
   set edgeFade(value: number) {
+    if (Number.isNaN(value)) {
+      return;
+    }
     this._edgeFade = MathUtil.clamp(value, 0, 0.5);
+  }
+
+  constructor(scene: Scene) {
+    this._scene = scene;
+    scene.shaderData.setFloat(ScreenSpaceReflection._maxRoughnessProp, this._maxRoughness);
   }
 
   /**

@@ -65,7 +65,7 @@ float evaluateClearCoatIBL(Varyings varyings, SurfaceData surfaceData, BSDFData 
 void evaluateSpecularIBL(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, float radianceAttenuation, inout vec3 outSpecularColor){
     vec3 radiance = getLightProbeRadiance(surfaceData, surfaceData.normal, bsdfData.roughness);
     #ifdef CAMERA_ENABLE_SSR
-        radiance = evaluateScreenSpaceReflection(surfaceData.positionCS, radiance);
+        radiance = evaluateScreenSpaceReflection(surfaceData.positionCS, bsdfData.roughness, radiance);
     #endif
 
     // Apply specular AO for SSR base specular even without an env map, without altering ClearCoat/Sheen.

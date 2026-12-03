@@ -62,8 +62,8 @@ export class DepthPrepass extends PipelinePass {
     const renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       engine,
       this.renderTarget,
-      width,
-      height,
+      Math.trunc(width),
+      Math.trunc(height),
       needNormals ? DepthPrepass.normalTextureFormat : null,
       TextureFormat.Depth24,
       true,

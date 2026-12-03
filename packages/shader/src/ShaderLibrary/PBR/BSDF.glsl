@@ -417,10 +417,14 @@ vec3 envBRDFApprox(vec3 f0, float f90, float roughness, float dotNV ) {
 
 #ifdef CAMERA_ENABLE_SSR
     highp sampler2D camera_SSRTexture;
-    vec3 evaluateScreenSpaceReflection(vec4 positionCS, vec3 envRadiance){
+    float scene_SSRMaxRoughness;
+    vec3 evaluateScreenSpaceReflection(vec4 positionCS, float roughness, vec3 envRadiance){
         #if defined(MATERIAL_IS_TRANSPARENT) || defined(MATERIAL_ENABLE_TRANSMISSION)
             return envRadiance;
         #else
+            if (roughness >= scene_SSRMaxRoughness) {
+                return envRadiance;
+            }
             vec2 screenUV = positionCS.xy / positionCS.w * 0.5 + 0.5;
             vec4 ssr = texture2D(camera_SSRTexture, screenUV);
             return envRadiance * (1.0 - ssr.a) + ssr.rgb;

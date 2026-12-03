@@ -3,6 +3,7 @@ import {
   Blitter,
   BloomEffect,
   Camera,
+  CameraClearFlags,
   Color,
   DepthTextureMode,
   DiffuseMode,
@@ -24,6 +25,7 @@ import {
   Texture2D,
   TextureCube,
   TextureCubeFace,
+  TextureFilterMode,
   TextureFormat,
   TonemappingEffect,
   UnlitMaterial,
@@ -324,17 +326,24 @@ describe("ScreenSpaceReflection", () => {
     expect(camera.enableScreenSpaceReflection).toBe(false);
     expect(camera.depthTextureMode).toBe(DepthTextureMode.None);
 
-    for (const [key, lo, expLo, hi, expHi] of [
-      ["intensity", -2, 0, 1.25, 1],
-      ["maxRoughness", -0.5, 0, 3, 1],
-      ["maxDistance", 0.001, 0.1, Infinity, 1000],
-      ["thickness", 0, 0.005, 99, 5],
-      ["edgeFade", -0.5, 0, 2, 0.5]
+    for (const [key, lo, expLo, mid, hi, expHi] of [
+      ["intensity", -2, 0, 0.4, 1.25, 1],
+      ["maxRoughness", -0.5, 0, 0.4, 3, 1],
+      ["maxDistance", 0.001, 0.1, 15, 2000, 1000],
+      ["thickness", 0, 0.005, 0.25, 99, 5],
+      ["edgeFade", -0.5, 0, 0.2, 2, 0.5]
     ] as const) {
       ssr[key] = lo;
       expect(ssr[key]).toBe(expLo);
+      ssr[key] = -Infinity;
+      expect(ssr[key]).toBe(expLo);
       ssr[key] = hi;
       expect(ssr[key]).toBe(expHi);
+      ssr[key] = Infinity;
+      expect(ssr[key]).toBe(expHi);
+      ssr[key] = mid;
+      ssr[key] = Number.NaN;
+      expect(ssr[key]).toBe(mid);
     }
 
     ssr.resolution = FULL;
@@ -453,6 +462,7 @@ describe("ScreenSpaceReflection", () => {
       () => camera.invalidateRenderHistory(),
       () => (camera.isOrthographic = true),
       () => (camera.isOrthographic = false),
+      () => (camera.nearClipPlane = 0.5),
       () => (camera.farClipPlane = 200),
       ...(hdr ? [() => (camera.enableHDR = true), () => (camera.enableHDR = false)] : []),
       () => camera.viewport.set(0, 0, 0.5, 1),
@@ -483,12 +493,37 @@ describe("ScreenSpaceReflection", () => {
     engine.update();
     expect(pass._state).toBe("active");
 
+    const savedPyr = pass._prevColorPyramidRT;
+    const savedFrame = pass._lastFrameCount;
+    expect(savedPyr).not.toBeNull();
+    expect(savedFrame).toBeGreaterThanOrEqual(0);
+    const uintTex = own(new Texture2D(engine, 16, 16, TextureFormat.R32G32B32A32_UInt, false, false));
+    uintTex.filterMode = TextureFilterMode.Point;
+    const uintRT = own(new RenderTarget(engine, 16, 16, uintTex, TextureFormat.Depth24Stencil8, 1));
+    Object.assign(camera, {
+      renderTarget: uintRT,
+      clearFlags: CameraClearFlags.Depth,
+      cullingMask: 0,
+      enableHDR: false,
+      enablePostProcess: false
+    });
+    while (gl.getError() !== gl.NO_ERROR);
+    engine.update();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(pass._state).toBe("skipped");
+    expect(pass._prevColorPyramidRT).toBe(savedPyr);
+    expect(pass._lastFrameCount).toBe(savedFrame);
+    assertUnbound(camera);
+    Object.assign(camera, { renderTarget: null, clearFlags: CameraClearFlags.All, cullingMask: ~0 });
+    engine.update();
+    expect(pass._state).toBe("active");
+
     camera.setReplacementShader(skipMat.shader);
     step(31);
     camera.resetReplacementShader();
     expectRewarmup();
 
-    for (const item of [skipMat, cubeRT, cubeTex]) item.destroy(true);
+    for (const item of [skipMat, cubeRT, cubeTex, uintRT, uintTex]) item.destroy(true);
     Object.assign(camera, { enableScreenSpaceReflection: false, depthTextureMode: DepthTextureMode.None });
     engine.update();
     expect(pass._state).toBe("disabled");
@@ -723,6 +758,38 @@ describe("ScreenSpaceReflection", () => {
     expectOff();
     floorMat.roughness = 0.03;
 
+    // Half-res roughness-cap bleed boundary: rough side (0.7) adjacent to glossy (0.02) has zero bleed at the seam.
+    expect(scene.shaderData.getFloat("scene_SSRMaxRoughness")).toBe(0.5);
+    ssr.maxRoughness = 0.75;
+    expect(scene.shaderData.getFloat("scene_SSRMaxRoughness")).toBe(0.75);
+    ssr.maxRoughness = 0.5;
+    expect(scene.shaderData.getFloat("scene_SSRMaxRoughness")).toBe(0.5);
+
+    ssr.resolution = HALF;
+    floorEnt.isActive = false;
+    const glossyHalf = addPlane(
+      [-2.5, 0, -0.8],
+      5,
+      10,
+      pbr({ baseColor: new Color(0.02, 0.02, 0.02, 1), metallic: 0, roughness: 0.02 })
+    );
+    const roughHalf = addPlane(
+      [2.5, 0, -0.8],
+      5,
+      10,
+      pbr({ baseColor: new Color(0.02, 0.02, 0.02, 1), metallic: 0, roughness: 0.7 })
+    );
+    camera.enableScreenSpaceReflection = false;
+    const offRoughMaxR = sampleFloor(0.5, 0.68, 0.8, 0.95).maxR;
+    camera.enableScreenSpaceReflection = true;
+    step();
+    expect(readRegion(readbackTex, 0.2, 0.68, 0.5, 0.95).maxR).toBeGreaterThan(60);
+    expect(readRegion(readbackTex, 0.5, 0.68, 0.8, 0.95).maxR).toBe(offRoughMaxR);
+    glossyHalf.destroy();
+    roughHalf.destroy();
+    floorEnt.isActive = true;
+    ssr.resolution = FULL;
+
     ssr.maxDistance = 0.5;
     expectOff();
     ssr.maxDistance = 25;
@@ -954,7 +1021,7 @@ describe("ScreenSpaceReflection", () => {
     expect(Math.abs(sampleGreen(0.25, 0.65, 0.42, 0.85).avgG - transOff)).toBeLessThanOrEqual(1);
   });
 
-  it("degrades silently when R16_SFloat or RGBA16F is unsupported, sanitizes HDR NaN/Inf, and clamps farClip > 65000", () => {
+  it("degrades silently when R16_SFloat or RGBA16F is unsupported, rejects oblique projections, sanitizes HDR NaN/Inf/negatives, and clamps farClip > 65000", () => {
     camera.renderTarget = readbackRT;
     const { floorMat, wallEnt } = setupFloorWall(new Color(12, 0, 0, 1));
     Object.assign(floorMat, { baseColor: new Color(1, 1, 1, 1), metallic: 1, roughness: 0.02 });
@@ -990,28 +1057,79 @@ describe("ScreenSpaceReflection", () => {
       expect(readRegion(readbackTex).maxR).toBeGreaterThan(60);
     }
 
+    // Custom projection: asymmetric frustum (e[8]) stays active; oblique (e[2]) skips & releases, then recovers.
+    const baseProj = camera.projectionMatrix.clone();
+    const asymMat = baseProj.clone();
+    asymMat.elements[8] = 0.05;
+    camera.projectionMatrix = asymMat;
+    engine.update();
+    expect(pass._state).toBe("active");
+
+    const obliqueMat = baseProj.clone();
+    obliqueMat.elements[2] = 0.04;
+    camera.projectionMatrix = obliqueMat;
+    engine.update();
+    expect(pass._state).toBe("skipped");
+    expect(retainedBytes(pass)).toBe(0);
+    assertUnbound(camera);
+
+    camera.resetProjectionMatrix();
+    step();
+    expect(pass._state).toBe("active");
+    expect(readRegion(readbackTex).maxR).toBeGreaterThan(60);
+
+    // Signed-float RGBA16F direct RT + RGBA16F color pyramid: verify -5.0 exists in source and sanitizes to 0.
     const nanShader = own(Shader.create(HDR_NAN_SHADER_SRC));
     const nanMat = own(new Material(engine, nanShader));
     nanMat.shaderData.setFloat("material_Zero", 0);
     wallEnt.isActive = false;
     const nanWall = addBox([0, 1.85, -1.8], [3.2, 2.0, 0.4], nanMat);
-    for (const res of [HALF, FULL]) {
-      scene.screenSpaceReflection.resolution = res;
-      step();
-      const pyrTex = pass._prevColorPyramidRT!.getColorTexture(0) as Texture2D;
-      if (pyrTex.format !== RGBA8) {
+    const { rt: hdrRT, tex: hdrTex } = trackRT(SIZE, SIZE, RGBA16F, false);
+    const noR11Mock = vi
+      .spyOn(rhi, "supportsRenderTargetColorFormat")
+      .mockImplementation((f) => f !== TextureFormat.R11G11B10_UFloat && origSupports(f));
+    try {
+      camera.renderTarget = hdrRT;
+      camera.enableHDR = false;
+      for (const res of [HALF, FULL]) {
+        scene.screenSpaceReflection.resolution = res;
+        step();
+        const srcBuf = new Float32Array(SIZE * SIZE * 4);
+        hdrTex.getPixelBuffer(0, 0, SIZE, SIZE, 0, srcBuf);
+        let minSrcB = Infinity;
+        for (let i = 2; i < srcBuf.length; i += 4) {
+          if (srcBuf[i] < minSrcB) minSrcB = srcBuf[i];
+        }
+        expect(minSrcB).toBe(-5);
+
+        const pyrTex = pass._prevColorPyramidRT!.getColorTexture(0) as Texture2D;
+        expect(pyrTex.format).toBe(RGBA16F);
         const buf = new Float32Array(pyrTex.width * pyrTex.height * 4);
         pyrTex.getPixelBuffer(0, 0, pyrTex.width, pyrTex.height, 0, buf);
+        let nonFinite = 0;
+        let minCh = Infinity;
+        let maxCh = -Infinity;
+        let maxAbsBlue = 0;
         for (let i = 0; i < buf.length; i += 4) {
           for (let c = 0; c < 3; c++) {
-            expect(Number.isFinite(buf[i + c])).toBe(true);
-            expect(buf[i + c]).toBeGreaterThanOrEqual(0);
-            expect(buf[i + c]).toBeLessThanOrEqual(64512);
+            const v = buf[i + c];
+            if (!Number.isFinite(v)) nonFinite++;
+            if (v < minCh) minCh = v;
+            if (v > maxCh) maxCh = v;
           }
+          const absB = Math.abs(buf[i + 2]);
+          if (absB > maxAbsBlue) maxAbsBlue = absB;
         }
+        expect(nonFinite).toBe(0);
+        expect(minCh).toBeGreaterThanOrEqual(0);
+        expect(maxCh).toBeLessThanOrEqual(64512);
+        expect(maxAbsBlue).toBe(0);
       }
+    } finally {
+      noR11Mock.mockRestore();
+      camera.renderTarget = readbackRT;
+      nanWall.destroy();
     }
-    nanWall.destroy();
 
     camera.enableHDR = false;
     scene.background.solidColor.set(0, 0, 1, 1);
@@ -1065,7 +1183,16 @@ describe("ScreenSpaceReflection", () => {
     ssr.resolution = HALF;
     const bar = addBox([0, 1.95, 2], [20, 0.35, 0.2], pbr({ emissiveColor: new Color(1, 0, 0, 1) }));
     step();
+    expect((camera._renderPipeline as any)._depthPrepass.renderTarget.getColorTexture(0).height).toBe(7);
     expect(Math.min(...Array.from(readR16FDepth(getDepthTex(pass))))).toBeLessThan(10);
+
+    camera.viewport.w = 0.5 / 8;
+    while (gl.getError() !== gl.NO_ERROR);
+    engine.update();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(pass._state).toBe("skipped");
+    expect(pass._lastFrameCount).toBe(-1);
+
     bar.destroy();
     camera.renderTarget = null;
     camera.viewport.set(0, 0, 1, 1);
