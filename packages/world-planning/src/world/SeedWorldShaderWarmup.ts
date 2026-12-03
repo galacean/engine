@@ -42,6 +42,7 @@ import {
   withSeedWorldLodDitherVariants,
   withSeedWorldMasonryDitherVariants,
   withSeedWorldMasonryEntranceVariants,
+  withSeedWorldWaterEnvironmentReflectionVariants,
   seedWorldShaderVariantKey,
   type SeedWorldShaderVariantEntry,
   type SeedWorldShaderVariantMacro
@@ -54,6 +55,7 @@ export {
   withSeedWorldLodDitherVariants,
   withSeedWorldMasonryDitherVariants,
   withSeedWorldMasonryEntranceVariants,
+  withSeedWorldWaterEnvironmentReflectionVariants,
   expandSeedWorldShaderVariantManifest,
   findMissingSeedWorldShaderVariants,
   normalizeSeedWorldShaderVariants,
@@ -1984,7 +1986,7 @@ function collectSeedWorldRendererVariantsInternal(
   // Resource preparation compiles the actual scene/material contract. A
   // speculative environment-blend macro is not valid for every shader and
   // must not be injected into an otherwise renderable candidate.
-  let collected: readonly SeedWorldShaderVariantEntry[] = variants;
+  let collected: readonly SeedWorldShaderVariantEntry[] = withSeedWorldWaterEnvironmentReflectionVariants(variants);
   if (options.includeGenerationReveal === true) collected = withSeedWorldGenerationRevealVariants(collected);
   if (options.includeInstanceEntrance !== false) collected = withSeedWorldInstanceEntranceVariants(collected);
   if (options.includeMasonryEntrance !== false) collected = withSeedWorldMasonryEntranceVariants(collected);

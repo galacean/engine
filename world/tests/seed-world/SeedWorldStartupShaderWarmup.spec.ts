@@ -1961,7 +1961,12 @@ describe("animal presentation preparation", () => {
         si: 0,
         pi: 0,
         macros: [{ n: "SCENE_USE_SPECULAR_ENV" }]
-      }
+      },
+      { shader: "Water/Lake.v1", si: 0, pi: 0, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
+      { shader: "Water/Lake.v1", si: 0, pi: 1, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
+      { shader: "Water/River.v1", si: 0, pi: 0, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
+      { shader: "Water/Ocean.v1", si: 0, pi: 0, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] },
+      { shader: "WaterFar/Ocean.v1", si: 0, pi: 0, macros: [{ n: "SCENE_USE_SPECULAR_ENV" }] }
     ]);
     const hasVariant = (shader: string, pi: number, macroNames: readonly string[]) =>
       expanded.some(
@@ -2002,6 +2007,36 @@ describe("animal presentation preparation", () => {
         "SCENE_USE_SPECULAR_ENV_BLEND"
       ])
     ).toBe(true);
+    // Native built-in Water/*.v1 & WaterFar/*.v1 forward passes must receive the same normalization.
+    for (const waterShader of ["Water/Lake.v1", "Water/River.v1", "Water/Ocean.v1", "WaterFar/Ocean.v1"]) {
+      expect(
+        hasVariant(waterShader, 0, ["MATERIAL_WATER_ENVIRONMENT_REFLECTION", "SCENE_USE_SPECULAR_ENV"]),
+        waterShader
+      ).toBe(true);
+      expect(
+        hasVariant(waterShader, 0, [
+          "MATERIAL_WATER_ENVIRONMENT_REFLECTION",
+          "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION",
+          "SCENE_USE_SPECULAR_ENV",
+          "SCENE_USE_SPECULAR_ENV_BLEND"
+        ]),
+        waterShader
+      ).toBe(true);
+      expect(hasVariant(waterShader, 0, ["SCENE_USE_SPECULAR_ENV"]), waterShader).toBe(false);
+    }
+    expect(hasVariant("Water/Lake.v1", 1, ["SCENE_USE_SPECULAR_ENV", "SCENE_USE_SPECULAR_ENV_BLEND"])).toBe(true);
+    expect(
+      expanded.some(
+        (entry) =>
+          entry.shader === "Water/Lake.v1" &&
+          entry.pi === 1 &&
+          entry.macros.some(
+            (macro) =>
+              macro.n === "MATERIAL_WATER_ENVIRONMENT_REFLECTION" ||
+              macro.n === "MATERIAL_WATER_SECONDARY_ENVIRONMENT_REFLECTION"
+          )
+      )
+    ).toBe(false);
     // Do not warm unreachable staged water forward variants missing MATERIAL_WATER_ENVIRONMENT_REFLECTION.
     expect(hasVariant("AIWorld/Ocean", 0, ["SCENE_USE_SPECULAR_ENV"])).toBe(false);
     expect(hasVariant("AIWorld/Ocean", 1, ["SCENE_USE_SPECULAR_ENV", "SCENE_USE_SPECULAR_ENV_BLEND"])).toBe(true);

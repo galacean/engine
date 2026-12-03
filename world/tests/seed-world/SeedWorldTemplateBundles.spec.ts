@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
+  BROADLEAF_BARK_TERRAIN_TEXTURES,
   EXCLUDED_TERRAIN_LEGACY_TEXTURES,
   LUSH_ONLY_TERRAIN_TEXTURES,
   SEED_WORLD_TEMPLATE_IDS,
@@ -142,16 +143,18 @@ describe("seed-world-template-bundles", () => {
       expect(templatesForSeedWorldMediaAsset(deferredFarmStarterAsset), deferredFarmStarterAsset).toEqual([]);
     }
 
-    // Farming core soil textures stay in all 3 lush templates (loaded at startup by SoilVisualProvider)
+    // Farming core soil textures stay in all 4 farming-enabled templates (loaded at startup by SoilVisualProvider)
     expect(templatesForSeedWorldMediaAsset("assets/basecolor-614fb0dc.ktx2")).toEqual([
       "original",
       "sakura-pearl",
-      "emerald-forest"
+      "emerald-forest",
+      "low-poly"
     ]);
     expect(templatesForSeedWorldMediaAsset("assets/normalogl-a791def9.ktx2")).toEqual([
       "original",
       "sakura-pearl",
-      "emerald-forest"
+      "emerald-forest",
+      "low-poly"
     ]);
 
     // `989ee6ee7600c0e4.ktx2` (`Material/Vegetation/birch-leaves.mat`) is loaded only by WorldTemplateRuntime
@@ -212,10 +215,18 @@ describe("seed-world-template-bundles", () => {
       )
     ).toEqual(["titan-wasteland"]);
 
-    // Template-exclusive assets stay strictly in their owning template
+    // Template-exclusive assets stay strictly in their owning template(s)
     expect(templatesForSeedWorldMediaAsset("assets/pink-tree-4a81847b.glb")).toEqual(["sakura-pearl"]);
     expect(templatesForSeedWorldMediaAsset("assets/sakura-petal-c816b9a7.png")).toEqual(["sakura-pearl"]);
-    expect(templatesForSeedWorldMediaAsset("assets/forest-giant-oak-05ab6df4.glb")).toEqual(["emerald-forest"]);
+    // Hero giant oak is used by both `emerald-forest` and `titan-wasteland` (`oasis-scarlet-tree`)
+    expect(templatesForSeedWorldMediaAsset("assets/forest-giant-oak-05ab6df4.glb")).toEqual([
+      "emerald-forest",
+      "titan-wasteland"
+    ]);
+    expect(templatesForSeedWorldMediaAsset("assets/forest-giant-oak-lods-37f124a9.glb")).toEqual([
+      "emerald-forest",
+      "titan-wasteland"
+    ]);
     expect(templatesForSeedWorldMediaAsset("assets/forest-luminous-mushroom-677e97ae.glb")).toEqual(["emerald-forest"]);
     expect(templatesForSeedWorldMediaAsset("packages/world-planning/src/assets/low-poly/cottage.glb")).toEqual([
       "low-poly"
@@ -231,7 +242,7 @@ describe("seed-world-template-bundles", () => {
     ]);
 
     // Building textures are deduplicated into `seed-world-building-tex-bundle` (excluded from per-template SWB1);
-    // broadleaf-bark stays in lush/oil-paint templates; bridges only in original.
+    // broadleaf-bark stays in lush/oil-paint + titan-wasteland (`oasis-scarlet-tree`); bridges in original + sakura-pearl.
     const buildingTexPath = "packages/building/src/building/assets/native/Textures/plaster_colors-neutral.ktx2";
     expect(isSeedWorldBuildingTextureAsset(buildingTexPath)).toBe(true);
     expect(isSeedWorldBuildingTextureAsset("packages/building/src/building/assets/native/Meshes/wall.mesh")).toBe(
@@ -241,8 +252,16 @@ describe("seed-world-template-bundles", () => {
     expect(templatesForSeedWorldMediaAsset(buildingTexPath)).toEqual([]);
     expect(
       templatesForSeedWorldMediaAsset("packages/terrain/src/data/seed-world/public/Texture/ead4b76b302d6762.ktx2")
-    ).toEqual(["original", "sakura-pearl", "emerald-forest", "oil-paint"]);
-    expect(templatesForSeedWorldMediaAsset("assets/farmlands-bridge-parts-dd5de3d3.glb")).toEqual(["original"]);
+    ).toEqual(["original", "sakura-pearl", "emerald-forest", "titan-wasteland", "oil-paint"]);
+    expect(
+      templatesForSeedWorldMediaAsset(
+        "packages/vegetation/src/asset-assembly/generated/procedural-trees/highlands-bush-2-leaves.png"
+      )
+    ).toEqual(["original", "sakura-pearl", "emerald-forest", "titan-wasteland", "oil-paint"]);
+    expect(templatesForSeedWorldMediaAsset("assets/farmlands-bridge-parts-dd5de3d3.glb")).toEqual([
+      "original",
+      "sakura-pearl"
+    ]);
 
     // Ocean textures excluded from continuous templates (`low-poly`, `titan-wasteland`, `oil-paint`)
     expect(
@@ -352,12 +371,12 @@ describe("seed-world-template-bundles", () => {
         "packages/vegetation/src/asset-assembly/generated/procedural-trees/highlands-fir-3-tree-structure.json"
       )
     ).toEqual([]);
-    // `birchtree_07` is excluded from `emerald-forest` (uses SM_BirchTree_01 + replacePopulation)
+    // `birchtree_07` is loaded pre-reveal by all 4 lush/oil-paint templates (allowing all 4 to share 1 CDN JSON pack)
     expect(
       templatesForSeedWorldJsonAsset(
         "packages/vegetation/src/asset-assembly/generated/procedural-trees/meadow-sm_birchtree_07-structure.json"
       )
-    ).toEqual(["original", "sakura-pearl", "oil-paint"]);
+    ).toEqual(["original", "sakura-pearl", "emerald-forest", "oil-paint"]);
     for (const lushTreeJson of [
       "packages/vegetation/src/asset-assembly/generated/procedural-trees/meadow-sm_birchtree_01-structure.json",
       "packages/vegetation/src/asset-assembly/generated/procedural-trees/meadow-sm_birchtree_02-structure.json"
@@ -992,20 +1011,35 @@ describe("seed-world-template-bundles", () => {
     for (const hash of EXCLUDED_TERRAIN_LEGACY_TEXTURES) {
       expect(existingTextures.has(hash), `stale legacy hash ${hash}`).toBe(true);
     }
-    const lushKtx2Hashes = [...LUSH_ONLY_TERRAIN_TEXTURES].filter((name) => name.endsWith(".ktx2"));
-    for (const hash of lushKtx2Hashes) {
-      expect(existingTextures.has(hash), `stale lush-only hash ${hash}`).toBe(true);
+    const broadleafBarkHashes = [...BROADLEAF_BARK_TERRAIN_TEXTURES].filter((name) => name.endsWith(".ktx2"));
+    for (const hash of broadleafBarkHashes) {
+      expect(existingTextures.has(hash), `stale broadleaf-bark hash ${hash}`).toBe(true);
     }
     for (const hash of WORLD_TEMPLATE_ONLY_TERRAIN_TEXTURES) {
       expect(existingTextures.has(hash), `stale world-template-only hash ${hash}`).toBe(true);
     }
 
-    // Exact sync with the source .mat files (8 legacy + 4 lush-only broadleaf-bark + 1 world-template-only leaf base)
+    // Exact sync with the source .mat files (8 legacy + 4 broadleaf-bark + 1 world-template-only leaf base)
     expect([...EXCLUDED_TERRAIN_LEGACY_TEXTURES].sort()).toEqual([...legacyOnlyRefs].sort());
     expect(EXCLUDED_TERRAIN_LEGACY_TEXTURES.size).toBe(8);
-    expect(lushKtx2Hashes.sort()).toEqual([...broadleafBarkOnlyRefs].sort());
-    expect(lushKtx2Hashes.length).toBe(4);
+    expect(broadleafBarkHashes.sort()).toEqual([...broadleafBarkOnlyRefs].sort());
+    expect(broadleafBarkHashes.length).toBe(4);
     expect([...WORLD_TEMPLATE_ONLY_TERRAIN_TEXTURES].sort()).toEqual([...worldTemplateLeafOnlyRefs].sort());
     expect(WORLD_TEMPLATE_ONLY_TERRAIN_TEXTURES.size).toBe(1);
+  });
+
+  it("serves prefetched binary assets when ResourceManager requests include query strings like ?terrainFormat=rgba8", async () => {
+    const { ResourceManager } = await import("@galacean/engine");
+    const fakeManager = Object.create(ResourceManager.prototype) as InstanceType<typeof ResourceManager>;
+    const payload = new Uint8Array([0xab, 0xcd, 0xef, 0x01]);
+    const baseUrl = "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/dirt-flat-color-512.ktx2";
+    fakeManager.setPrefetchedBinaryAssets(new Map([[baseUrl, payload]]));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const result = await fakeManager._requestByRemoteUrl<ArrayBuffer>(`${baseUrl}?terrainFormat=rgba8`, {
+      type: "arraybuffer"
+    });
+    expect(new Uint8Array(result)).toEqual(payload);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

@@ -105,7 +105,7 @@ const BIRCHBUSH_STRUCTURE_JSONS = new Set([
   `${VEGETATION_PROCEDURAL_TREES_PREFIX}meadow-sm_birchbush_03-structure.json`,
   `${VEGETATION_PROCEDURAL_TREES_PREFIX}meadow-sm_birchbush_04-structure.json`
 ]);
-// `emerald-forest` uses `treeAssetId: "SM_BirchTree_01"` + `replacePopulation: true`, so `birchtree_07` is not used there.
+// Procedural birchtree_07 structure JSON is loaded pre-reveal by all 4 lush/oil-paint templates (`original`, `sakura-pearl`, `emerald-forest`, `oil-paint`).
 const BIRCHTREE_07_STRUCTURE_JSON = `${VEGETATION_PROCEDURAL_TREES_PREFIX}meadow-sm_birchtree_07-structure.json`;
 const CORE_TEMPLATE_JSON_FILES = new Set([`${VEGETATION_PROCEDURAL_TREES_PREFIX}plant-project-plant-species.json`]);
 
@@ -120,6 +120,7 @@ const FARMING_STARTER_PROP_GLB_PATTERN = /^(?:cart-|basket-|seed-sack-|hoe-|wate
 const BRIDGES_ASSET_PATTERN = /^farmlands-bridge-/u;
 const LOW_POLY_MEADOW_BLOCKS_PATTERN = /^meadow-blocks-/u;
 const SAKURA_ASSET_PATTERN = /^(?:pink-tree-|sakura-petal-)/u;
+const HERO_GIANT_OAK_ASSET_PATTERN = /^forest-giant-oak(?:-lods)?-/u;
 const EMERALD_ASSET_PATTERN = /^forest-/u;
 const DESERT_ASSET_PATTERN = /^(?:dead-tree-bark-|oasis-butterflies-)/u;
 const OIL_PAINT_ASSET_PATTERN = /^oil-paint-water-swirl-/u;
@@ -137,12 +138,16 @@ export const EXCLUDED_TERRAIN_LEGACY_TEXTURES = new Set([
   "b439ea33e8b410b7.ktx2"
 ]);
 
-// Broadleaf-bark textures (`Material/Surface/broadleaf-bark.mat`) + fir leaf mask — used ONLY by lush templates.
-export const LUSH_ONLY_TERRAIN_TEXTURES = new Set([
+// Broadleaf-bark textures (`Material/Surface/broadleaf-bark.mat`) — used by lush/oil-paint templates AND `titan-wasteland` (`oasis-scarlet-tree`).
+export const BROADLEAF_BARK_TERRAIN_TEXTURES = new Set([
   "ead4b76b302d6762.ktx2",
   "9ac46b6e4e795289.ktx2",
   "49af75b3cd28134b.ktx2",
-  "c7dba986e975bc38.ktx2",
+  "c7dba986e975bc38.ktx2"
+]);
+
+// Fir leaf mask — used ONLY by lush/oil-paint templates.
+export const LUSH_ONLY_TERRAIN_TEXTURES = new Set([
   "procedural-leaf-mask-fir.png"
 ]);
 
@@ -176,12 +181,14 @@ const VEG_PROC_SHARED_FILES = new Set([
   "meadow-flowers_02-part-05-256.png"
 ]);
 
-// Procedural vegetation PNGs actively loaded pre-reveal ONLY by lush templates (original, sakura-pearl, emerald-forest, oil-paint).
+// Procedural vegetation PNGs actively loaded pre-reveal ONLY by lush/oil-paint templates.
 const VEG_PROC_LUSH_FILES = new Set([
   "highlands-fir-3-bark-albedo.png",
-  "highlands-fir-3-bark-normal.png",
-  "highlands-bush-2-leaves.png"
+  "highlands-fir-3-bark-normal.png"
 ]);
+
+// Procedural bush leaves PNG loaded pre-reveal by lush/oil-paint templates AND `titan-wasteland`.
+const VEG_PROC_BUSH_LEAVES_FILES = new Set(["highlands-bush-2-leaves.png"]);
 
 // Birch bark/leaf PNGs loaded pre-reveal by lush templates AND `titan-wasteland` (`SM_BirchBush_03/04` + `desert-shrub`).
 const VEG_PROC_BIRCH_FILES = new Set([
@@ -221,6 +228,7 @@ export function classifySeedWorldTemplateMediaAsset(fileName) {
     if (BRIDGES_ASSET_PATTERN.test(base)) return "bridges";
     if (LOW_POLY_MEADOW_BLOCKS_PATTERN.test(base)) return "low_poly_extra";
     if (SAKURA_ASSET_PATTERN.test(base)) return "tpl_sakura";
+    if (HERO_GIANT_OAK_ASSET_PATTERN.test(base)) return "hero_giant_oak";
     if (EMERALD_ASSET_PATTERN.test(base)) return "tpl_emerald";
     if (DESERT_ASSET_PATTERN.test(base)) return "tpl_desert";
     if (OIL_PAINT_ASSET_PATTERN.test(base)) return "tpl_oil_paint";
@@ -238,6 +246,7 @@ export function classifySeedWorldTemplateMediaAsset(fileName) {
       return ACTIVE_TERRAIN_ATOMS.has(base) ? "core_terrain_shared" : "exclude_unused";
     }
     if (EXCLUDED_TERRAIN_LEGACY_TEXTURES.has(base)) return "exclude_unused";
+    if (BROADLEAF_BARK_TERRAIN_TEXTURES.has(base)) return "core_terrain_broadleaf_bark";
     if (LUSH_ONLY_TERRAIN_TEXTURES.has(base)) return "core_terrain_lush";
     if (WORLD_TEMPLATE_ONLY_TERRAIN_TEXTURES.has(base)) return "core_terrain_world_template";
     return "core_terrain_shared";
@@ -261,6 +270,7 @@ export function classifySeedWorldTemplateMediaAsset(fileName) {
     const rel = normalized.slice(VEGETATION_PROCEDURAL_TREES_PREFIX.length);
     if (VEG_PROC_SHARED_FILES.has(rel)) return "veg_proc_shared";
     if (VEG_PROC_LUSH_FILES.has(rel)) return "veg_proc_lush";
+    if (VEG_PROC_BUSH_LEAVES_FILES.has(rel)) return "veg_proc_bush_leaves";
     if (VEG_PROC_BIRCH_FILES.has(rel)) return "veg_proc_birch";
     if (VEG_PROC_TEMPLATE_GRASS_FILES.has(rel)) return "veg_proc_template_grass";
     if (VEG_PROC_DESERT_PLUME_FILES.has(rel)) return "veg_proc_desert_plume";
@@ -295,10 +305,12 @@ const TEMPLATE_CATEGORY_SETS = Object.freeze({
   original: new Set([
     "core_env",
     "core_terrain_shared",
+    "core_terrain_broadleaf_bark",
     "core_terrain_lush",
     "terrain_lush_props",
     "veg_proc_shared",
     "veg_proc_lush",
+    "veg_proc_bush_leaves",
     "veg_proc_birch",
     "water_pond",
     "water_river",
@@ -309,29 +321,35 @@ const TEMPLATE_CATEGORY_SETS = Object.freeze({
   "sakura-pearl": new Set([
     "core_env",
     "core_terrain_shared",
+    "core_terrain_broadleaf_bark",
     "core_terrain_lush",
     "core_terrain_world_template",
     "terrain_lush_props",
     "veg_proc_shared",
     "veg_proc_lush",
+    "veg_proc_bush_leaves",
     "veg_proc_birch",
     "water_pond",
     "water_river",
     "water_ocean",
+    "bridges",
     "farming_soil_core",
     "tpl_sakura"
   ]),
   "emerald-forest": new Set([
     "core_env",
     "core_terrain_shared",
+    "core_terrain_broadleaf_bark",
     "core_terrain_lush",
     "core_terrain_world_template",
     "terrain_lush_props",
     "veg_proc_shared",
     "veg_proc_lush",
+    "veg_proc_bush_leaves",
     "veg_proc_birch",
     "water_ocean",
     "farming_soil_core",
+    "hero_giant_oak",
     "tpl_emerald"
   ]),
   "low-poly": new Set([
@@ -343,29 +361,35 @@ const TEMPLATE_CATEGORY_SETS = Object.freeze({
     "veg_proc_shared",
     "veg_proc_template_grass",
     "water_pond",
+    "farming_soil_core",
     "low_poly_extra"
   ]),
   "titan-wasteland": new Set([
     "core_env",
     "core_terrain_shared",
+    "core_terrain_broadleaf_bark",
     "core_terrain_world_template",
     // Retained until `AssetAssemblySourceLibrary` / `SeedWorldTerrainRuntime` stop eagerly loading lotus/mushroom sources on non-lush templates.
     "terrain_lush_props",
     "veg_proc_shared",
+    "veg_proc_bush_leaves",
     "veg_proc_birch",
     "veg_proc_template_grass",
     "veg_proc_desert_plume",
     "water_pond",
+    "hero_giant_oak",
     "tpl_desert"
   ]),
   "oil-paint": new Set([
     "core_env",
     "core_terrain_shared",
+    "core_terrain_broadleaf_bark",
     "core_terrain_lush",
     "core_terrain_world_template",
     "terrain_lush_props",
     "veg_proc_shared",
     "veg_proc_lush",
+    "veg_proc_bush_leaves",
     "veg_proc_birch",
     "water_pond",
     "tpl_oil_paint"
@@ -401,7 +425,7 @@ export function templatesForSeedWorldJsonAsset(fileName) {
     return ["original", "sakura-pearl", "emerald-forest", "titan-wasteland", "oil-paint"];
   }
   if (normalized === BIRCHTREE_07_STRUCTURE_JSON) {
-    return ["original", "sakura-pearl", "oil-paint"];
+    return ["original", "sakura-pearl", "emerald-forest", "oil-paint"];
   }
   return [];
 }

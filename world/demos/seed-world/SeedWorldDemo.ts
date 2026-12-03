@@ -3438,6 +3438,8 @@ export async function mountSeedWorldDemo(
     recordPublicationPhase("hudCreation", hudCreationAt);
     // Dense visible details belong to the world presentation, including photo captures.
     timed("warmupPopulationDetails (startup)", () => publication!.current?.world.warmupPopulationDetails());
+    // Publish active camera surface relief macros/textures before startup shader warmup and first reveal frame.
+    publication!.current?.world.bindCameraSurfaceFields();
 
     shaderAudit?.setPhase("startup-warmup");
     let {

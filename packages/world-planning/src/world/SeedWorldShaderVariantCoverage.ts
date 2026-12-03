@@ -158,7 +158,31 @@ export function withSeedWorldInstanceEntranceVariants(
   );
 }
 
-const WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN = /^AIWorld\/(?:HeightfieldWater|Ocean|River)/;
+const WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN = /^(?:Water(?:Far)?|AIWorld)\/(?:HeightfieldWater|Lake|Ocean|River)/;
+
+/**
+ * Water forward passes (`pi === 0`) receive `MATERIAL_WATER_ENVIRONMENT_REFLECTION` from `WaterReflectionService`
+ * on first camera render whenever the scene already supplies `SCENE_USE_SPECULAR_ENV`, even if water preparation
+ * completed before the camera's initial `onBeginRender` or IBL refresh. Normalize staged/pending water forward
+ * entries so startup warmup compiles the live distant-IBL variant instead of an unreachable `waterEnv=false` variant.
+ */
+export function withSeedWorldWaterEnvironmentReflectionVariants(
+  entries: readonly SeedWorldShaderVariantEntry[]
+): readonly SeedWorldShaderVariantEntry[] {
+  return normalizeSeedWorldShaderVariants(
+    entries.map((entry) => {
+      if (
+        entry.pi !== 0 ||
+        !WATER_ENVIRONMENT_REFLECTION_SHADER_PATTERN.test(entry.shader) ||
+        !entry.macros.some((macro) => macro.n === "SCENE_USE_SPECULAR_ENV") ||
+        entry.macros.some((macro) => macro.n === "MATERIAL_WATER_ENVIRONMENT_REFLECTION")
+      ) {
+        return entry;
+      }
+      return { ...entry, macros: [...entry.macros, { n: "MATERIAL_WATER_ENVIRONMENT_REFLECTION" }] };
+    })
+  );
+}
 
 /** Secondary IBL is reachable wherever the scene already supplies a specular environment. */
 export function withSeedWorldIblBlendVariants(
