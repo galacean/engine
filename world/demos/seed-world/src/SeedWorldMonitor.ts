@@ -684,8 +684,7 @@ export class SeedWorldMonitorController {
   private _bootWasReset = false;
   private _bootStartWallMs: number;
   private _bootStartPerfMs: number;
-  private _bootState: "idle" | "loading" | "ready" | "error" | "blocked" = "idle";
-  private _bootAbandonReported = false;
+  private _bootState: "idle" | "loading" | "ready" | "error" | "blocked" | "abandoned" = "idle";
   private _hadBackgroundDuringBoot = false;
   private _enteredWorld = false;
   private _bootDurationMs: number | undefined;
@@ -754,7 +753,7 @@ export class SeedWorldMonitorController {
 
   private readonly _onPageHide = (): void => {
     this._safeRun("onPageHide", () => {
-      this._handleBootLeave("pagehide");
+      this._reportBootVisibility("pagehide");
       this.flushSessionSummary("pagehide");
     });
   };
@@ -766,10 +765,7 @@ export class SeedWorldMonitorController {
         this._pauseVisibleClock();
         this._backgroundCount += 1;
         this._summaryRevision += 1;
-        if (this._bootState === "loading") {
-          this._hadBackgroundDuringBoot = true;
-          this._handleBootLeave("visibility_hidden");
-        }
+        this._reportBootVisibility("visibility_hidden");
         this._stopFpsRaf();
         this.flushSessionSummary("visibility_hidden");
       } else {
@@ -942,7 +938,7 @@ export class SeedWorldMonitorController {
       if (options.phaseReader) {
         this._bootPhaseReader = options.phaseReader;
       }
-      if (this._bootState === "loading" && !options.reset) {
+      if ((this._bootState === "loading" || this._bootState === "abandoned") && !options.reset) {
         return;
       }
       this._clearStallTimers();
@@ -956,7 +952,6 @@ export class SeedWorldMonitorController {
       this._bootStartPerfMs = this._nowPerfMs();
       this._bootState = "loading";
       this._summaryRevision += 1;
-      this._bootAbandonReported = false;
       this._hadBackgroundDuringBoot = false;
       this._scheduleStallTimers();
     });
@@ -964,7 +959,7 @@ export class SeedWorldMonitorController {
 
   reportBootFinish(snapshot?: BootTraceSnapshot): void {
     this._safeRun("reportBootFinish", () => {
-      if (this._bootState === "ready") return;
+      if (this._bootState === "ready" || this._bootState === "abandoned") return;
       const snap = snapshot ?? this._safeReadBootSnapshot();
       this._bootState = "ready";
       this._enteredWorld = true;
@@ -1035,7 +1030,7 @@ export class SeedWorldMonitorController {
 
   reportBootError(error: unknown, snapshot?: BootTraceSnapshot, resultCode = "BOOT_ERROR"): void {
     this._safeRun("reportBootError", () => {
-      if (this._bootState === "error" || this._bootState === "blocked") return;
+      if (this._bootState === "error" || this._bootState === "blocked" || this._bootState === "abandoned") return;
       const snap = snapshot ?? this._safeReadBootSnapshot();
       this._bootState = "error";
       this._summaryRevision += 1;
@@ -1069,6 +1064,7 @@ export class SeedWorldMonitorController {
 
   reportBootBlocked(reason: "older_app" | "readonly_empty", detail?: string): void {
     this._safeRun("reportBootBlocked", () => {
+      if (this._bootState === "abandoned") return;
       const resultCode = reason === "older_app" ? "OLDER_APP_BLOCKED" : "READONLY_EMPTY_BLOCKED";
       const message = detail ?? (reason === "older_app" ? "世界已更新，请从最新版本打开" : "作者尚未保存这个世界");
       if (this._bootState !== "blocked" && this._bootState !== "error") {
@@ -2055,18 +2051,26 @@ export class SeedWorldMonitorController {
     this._stallTimers.length = 0;
   }
 
-  private _handleBootLeave(trigger: "pagehide" | "visibility_hidden"): void {
-    if (this._bootState !== "loading" || this._bootAbandonReported) return;
-    this._bootAbandonReported = true;
+  private _reportBootVisibility(trigger: "pagehide" | "visibility_hidden"): void {
+    if (this._bootState !== "loading") return;
+    const leaving = trigger === "pagehide";
+    if (leaving) {
+      this._bootState = "abandoned";
+      this._summaryRevision += 1;
+      this._clearStallTimers();
+    } else {
+      if (this._hadBackgroundDuringBoot) return;
+      this._hadBackgroundDuringBoot = true;
+    }
     const snap = this._safeReadBootSnapshot();
     this._syncContextFromBootSnapshot(snap);
     const { startTime, endTime, durationMs } = this._resolveBootTiming(snap);
     const queryId = this._resolveBootQueryId(snap);
 
-    this.emit("boot", "boot_abandon", {
-      type: "f",
-      resultCode: "BOOT_ABANDON",
-      resultMsg: `Abandoned during boot (${trigger})`,
+    this.emit("boot", leaving ? "boot_abandon" : "boot_background", {
+      type: leaving ? "f" : "a",
+      resultCode: leaving ? "BOOT_ABANDON" : "BOOT_BACKGROUND",
+      resultMsg: leaving ? "Page left during boot" : "Page hidden during boot",
       queryId,
       startTime,
       endTime,

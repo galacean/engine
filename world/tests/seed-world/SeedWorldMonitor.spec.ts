@@ -331,7 +331,7 @@ describe("SeedWorldMonitorController", () => {
     monitor.dispose();
   });
 
-  it("tracks boot finish, boot error, boot abandon on pagehide/background, and boot stall alerts", () => {
+  it("tracks boot finish, boot error, backgrounding, and boot stall alerts", () => {
     const env = createFakeEnvironment();
     let perf = 0;
     let wall = 10_000;
@@ -359,20 +359,20 @@ describe("SeedWorldMonitorController", () => {
       resourceFailedCount: 1
     });
 
-    // User backgrounds app during boot -> boot_abandon
+    // A user may return from the background and finish loading the same world.
     perf = 18_000;
     wall = 28_000;
     env.setVisibility("hidden");
-    const abandon = env.calls.find((c) => c.rawLog.event === "boot_abandon");
-    expect(abandon?.rawLog).toMatchObject({
-      event: "boot_abandon",
-      resultCode: "BOOT_ABANDON",
+    const background = env.calls.find((c) => c.rawLog.event === "boot_background");
+    expect(background?.rawLog).toMatchObject({
+      type: "a",
+      resultCode: "BOOT_BACKGROUND",
       trigger: "visibility_hidden",
       entered: false,
       stoppedPhase: "创建 Seed 地形与植被",
       lastCompletedSpan: "openSeedWorldProject"
     });
-    expect(abandon?.rawLog.activeSpans).toEqual([{ name: "planningSource.worker.run", elapsedMs: 2_250 }]);
+    expect(background?.rawLog.activeSpans).toEqual([{ name: "planningSource.worker.run", elapsedMs: 2_250 }]);
 
     // User returns and boot finishes -> boot_finish cancels remaining 30s stall timer
     env.setVisibility("visible");
@@ -382,6 +382,7 @@ describe("SeedWorldMonitorController", () => {
     const finish = env.calls.find((c) => c.rawLog.event === "boot_finish");
     expect(finish?.rawLog).toMatchObject({
       event: "boot_finish",
+      queryId: background?.rawLog.queryId,
       resultCode: "200",
       entered: true,
       hasError: false,
@@ -396,6 +397,7 @@ describe("SeedWorldMonitorController", () => {
       htmlResponseMs: 180,
       failedResources: ["cdn/rock.glb (500ms HTTP 502)"]
     });
+    expect(env.calls.some((c) => c.rawLog.event === "boot_abandon")).toBe(false);
     expect(finish?.rawLog.slowestResources).toEqual([
       { name: "cdn/rock.glb", category: "glb", durationMs: 500, transferBytes: 512_000, responseStatus: 502 }
     ]);
@@ -418,6 +420,37 @@ describe("SeedWorldMonitorController", () => {
       errorMessage: "WebGL init failed"
     });
 
+    monitor.dispose();
+  });
+
+  it("reports abandonment once on pagehide at the last loading phase, even after backgrounding", () => {
+    const env = createFakeEnvironment();
+    const monitor = new SeedWorldMonitorController({
+      hostWindow: env.hostWindow,
+      hostDocument: env.hostDocument,
+      config: { stallThresholdsMs: [15_000] }
+    });
+    let snapshot = makeBootSnapshot();
+    monitor.startBootTracking({ snapshotReader: () => snapshot });
+    env.setVisibility("hidden");
+    expect(env.calls.map(({ rawLog }) => rawLog.event)).not.toContain("boot_abandon");
+    snapshot = { ...snapshot, currentPhase: "恢复世界存档" };
+    env.dispatchWindow("pagehide");
+    env.dispatchWindow("pagehide");
+    monitor.reportBootFinish();
+    monitor.reportBootError(new Error("Startup cancelled by page disposal"));
+    vi.advanceTimersByTime(15_000);
+
+    const boot = env.calls.filter(({ rawLog }) => rawLog.category === "boot").map(({ rawLog }) => rawLog);
+    expect(boot).toMatchObject([
+      { event: "boot_background", queryId: snapshot.runId },
+      { event: "boot_abandon", queryId: snapshot.runId, type: "f", trigger: "pagehide", stoppedPhase: "恢复世界存档" }
+    ]);
+    expect(env.calls.at(-1)?.rawLog).toMatchObject({
+      event: "session_summary",
+      trigger: "pagehide",
+      bootStatus: "abandoned"
+    });
     monitor.dispose();
   });
 
