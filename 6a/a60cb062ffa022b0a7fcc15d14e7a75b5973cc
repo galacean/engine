@@ -1,0 +1,23 @@
+packages/core/src/Transform.ts
+  s_2180d985f4e67c::t_03d6ea22fbeef7 31,39,238,240-244,246,291-297,607-617,645,713-714,753,884,903,924,926-932
+packages/ui/src/component/UITransform.ts
+  s_2180d985f4e67c::t_03d6ea22fbeef7 385-386,409-410
+tests/src/core/Transform.test.ts
+  s_2180d985f4e67c::t_03d6ea22fbeef7 190-193,195-200,202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6aa60cb062ffa022b0a7fcc15d14e7a75b5973cc",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
