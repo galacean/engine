@@ -9,8 +9,6 @@ import { Material } from "./Material";
 export class BaseMaterial extends Material {
   /** @internal */
   static _shadowCasterRenderQueueProp = ShaderProperty.getByName("material_ShadowCasterRenderQueue");
-  /** @internal */
-  static _depthOnlyRenderQueueProp = ShaderProperty.getByName("material_DepthOnlyRenderQueue");
 
   protected static _baseTextureMacro: ShaderMacro = ShaderMacro.getByName("MATERIAL_HAS_BASETEXTURE");
   protected static _normalTextureMacro: ShaderMacro = ShaderMacro.getByName("MATERIAL_HAS_NORMALTEXTURE");
@@ -108,7 +106,6 @@ export class BaseMaterial extends Material {
     const { shaderData } = this;
     shaderData.setFloat(BaseMaterial._alphaCutoffProp, 0);
     shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, RenderQueueType.Opaque);
-    shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, RenderQueueType.Opaque);
 
     this.setIsTransparent(false);
     this.setRenderFace(RenderFace.Front);
@@ -206,20 +203,16 @@ export class BaseMaterial extends Material {
       // Forward pass
       this.setIsTransparent(value);
 
-      // Shadow caster pass and depth only pass
+      // Shadow caster pass
       const { shaderData } = this;
       if (value) {
         // Shadow caster render queue, use alpha test queue to simulate transparent shadow
         shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, RenderQueueType.AlphaTest);
-        // Depth only render queue
-        shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, RenderQueueType.Transparent);
       } else {
         const alphaCutoff = shaderData.getFloat(BaseMaterial._alphaCutoffProp);
         const renderQueueType = alphaCutoff ? RenderQueueType.AlphaTest : RenderQueueType.Opaque;
         // Shadow caster render queue
         shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, renderQueueType);
-        // Depth only render queue
-        shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, renderQueueType);
       }
 
       this._isTransparent = value;
@@ -238,8 +231,6 @@ export class BaseMaterial extends Material {
         shaderData.setInt(BaseMaterial._renderQueueTypeProp, forwardQueue);
         // Shadow caster render queue
         shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, RenderQueueType.AlphaTest);
-        // Depth only render queue
-        shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, forwardQueue);
       } else {
         shaderData.disableMacro(BaseMaterial._alphaCutoffMacro);
 
@@ -249,8 +240,6 @@ export class BaseMaterial extends Material {
         // Shadow caster render queue
         const shadowCasterQueue = isTransparent ? RenderQueueType.AlphaTest : RenderQueueType.Opaque;
         shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, shadowCasterQueue);
-        // Depth only render queue
-        shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, forwardQueue);
       }
 
       shaderData.setFloat(BaseMaterial._alphaCutoffProp, value);
