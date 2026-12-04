@@ -7,18 +7,26 @@ export type ClothRuntimeOptions =
 
 interface Kernel {
   memory: WebAssembly.Memory;
-  cloth_create_v1(
+  cloth_create_v2(
     particles: number,
     vertices: number,
+    simTriangles: number,
     triangles: number,
     stretch: number,
     bend: number,
-    tangents: number
+    flags: number
   ): number;
-  cloth_reserve_colliders(handle: number, capacity: number): void;
+  cloth_reserve(handle: number, colliders: number, targets: number, zones: number): void;
   cloth_reset(handle: number, winding: number): void;
   cloth_clear_inertia(handle: number): void;
-  cloth_step(handle: number, deltaTime: number, pins: number, colliders: number): number;
+  cloth_step(
+    handle: number,
+    deltaTime: number,
+    pins: number,
+    colliders: number,
+    targets: number,
+    zones: number
+  ): number;
   cloth_destroy(handle: number): void;
 }
 
@@ -60,16 +68,16 @@ export class ClothRuntime {
     const { instance } = await WebAssembly.instantiate(bytes);
     const exports = instance.exports;
     const functions = [
-      "cloth_create_v1",
-      "cloth_reserve_colliders",
+      "cloth_create_v2",
+      "cloth_reserve",
       "cloth_reset",
       "cloth_clear_inertia",
       "cloth_step",
       "cloth_destroy"
     ];
-    if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth v1 WASM memory.");
+    if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth v2 WASM memory.");
     for (let i = 0, n = functions.length; i < n; i++) {
-      if (typeof exports[functions[i]] !== "function") throw new Error(`Missing cloth v1 WASM export: ${functions[i]}`);
+      if (typeof exports[functions[i]] !== "function") throw new Error(`Missing cloth v2 WASM export: ${functions[i]}`);
     }
     this._kernel = exports as unknown as Kernel;
   }
@@ -92,7 +100,7 @@ export class ClothMemory {
   get views(): Views {
     const buffer = ClothRuntime._api.memory.buffer;
     if (this._views?.addresses.buffer !== buffer) {
-      const addresses = new Uint32Array(buffer, this.handle, 15);
+      const addresses = new Uint32Array(buffer, this.handle, 18);
       this._views = {
         addresses,
         floats: new Float32Array(buffer),

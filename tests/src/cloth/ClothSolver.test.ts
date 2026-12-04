@@ -36,17 +36,18 @@ function fixture(api: Kernel, mesh: Mesh) {
   const { positions, triangles = [], edges = [], bend = [], uv, tangents } = mesh;
   const particles = positions.length / 3;
   const map = mesh.map ?? Array.from({ length: particles }, (_, i) => i);
-  const handle = api.cloth_create_v1(
+  const handle = api.cloth_create_v2(
     particles,
     map.length,
+    triangles.length / 3,
     triangles.length / 3,
     edges.length / 2,
     bend.length / 2,
     tangents ? 1 : 0
   );
-  api.cloth_reserve_colliders(handle, 1);
+  api.cloth_reserve(handle, 1, 0, 0);
   const heap = api.memory.buffer;
-  const address = new Uint32Array(heap, handle, 15);
+  const address = new Uint32Array(heap, handle, 18);
   const u = new Uint32Array(heap);
   const f = new Float32Array(heap);
   const at = (slot: number) => address[slot] / 4;
@@ -68,7 +69,7 @@ function fixture(api: Kernel, mesh: Mesh) {
     reset,
     output: f.subarray(at(13), at(13) + map.length * (tangents ? 10 : 6)),
     bounds: f.subarray(at(14), at(14) + 6),
-    step: (dt = 1 / 240, pins = 0, colliders = 0) => api.cloth_step(handle, dt, pins, colliders),
+    step: (dt = 1 / 240, pins = 0, colliders = 0) => api.cloth_step(handle, dt, pins, colliders, 0, 0),
     pin(i: number, particle: number, weight: number, previous: number[], current: number[]) {
       const offset = at(10) + i * 8;
       u[offset] = particle;
@@ -136,7 +137,7 @@ describe("shipped XPBD kernels", () => {
       expect(c.step(0)).toBe(0);
       const ran = c.step(1 / 1000);
       expect(ran).toBeGreaterThan(0);
-      expect(ran).toBeLessThanOrEqual(16);
+      expect(ran).toBeLessThanOrEqual(1);
       expect(c.output.every(Number.isFinite)).toBe(true);
     });
 

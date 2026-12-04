@@ -70,8 +70,18 @@ it("packs the exact same bytes for embedded and standalone standard/SIMD kernels
     const binary = bytes(file);
     expect(binary.equals(Buffer.from(inline, "base64"))).toBe(true);
     expect(
-      WebAssembly.Module.exports(new WebAssembly.Module(binary)).filter((e) => e.kind === "function")
-    ).toHaveLength(6);
+      WebAssembly.Module.exports(new WebAssembly.Module(binary))
+        .map((e) => e.name)
+        .sort()
+    ).toEqual([
+      "cloth_clear_inertia",
+      "cloth_create_v2",
+      "cloth_destroy",
+      "cloth_reserve",
+      "cloth_reset",
+      "cloth_step",
+      "memory"
+    ]);
   }
 });
 
