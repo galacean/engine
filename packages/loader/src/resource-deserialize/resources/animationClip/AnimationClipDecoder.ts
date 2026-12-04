@@ -39,6 +39,12 @@ const numericCurves = new Map<
 
 @decoder("AnimationClip")
 export class AnimationClipDecoder {
+  /**
+   * Decode a binary animation clip.
+   * @param _engine - Engine instance
+   * @param bufferReader - Binary reader positioned at the clip payload
+   * @param resolveReference - Optional resolver for `AnimationRefCurve` asset references; omit to keep raw reference descriptors
+   */
   static decode(
     _engine: Engine,
     bufferReader: BufferReader,
@@ -109,7 +115,11 @@ export class AnimationClipDecoder {
       }
 
       if (referenceLoads.length > 0) {
-        Promise.all(referenceLoads.map((load) => Promise.resolve().then(load))).then(() => resolve(clip), reject);
+        const promises = new Array<PromiseLike<void>>(referenceLoads.length);
+        for (let i = 0, n = referenceLoads.length; i < n; i++) {
+          promises[i] = Promise.resolve().then(referenceLoads[i]);
+        }
+        Promise.all(promises).then(() => resolve(clip), reject);
       } else {
         resolve(clip);
       }
@@ -162,22 +172,33 @@ export class AnimationClipDecoder {
   }
 
   private static _orderKeys(times: Float32Array, values: Float32Array | KeyframeValueType[], stride: number): void {
-    for (let i = 1; i < times.length; ++i) {
+    const count = times.length;
+    for (let i = 1; i < count; ++i) {
       if (times[i] >= times[i - 1]) continue;
 
       // The binary encoder writes keys in the order supplied by the caller
-      const order = Array.from(times.keys()).sort((a, b) => times[a] - times[b]);
-      times.set(Float32Array.from(order, (index) => times[index]));
+      const order = new Array<number>(count);
+      for (let j = 0; j < count; ++j) order[j] = j;
+      order.sort((a, b) => times[a] - times[b]);
+
+      const sourceTimes = times.slice();
+      for (let j = 0; j < count; ++j) {
+        times[j] = sourceTimes[order[j]];
+      }
+
       if (Array.isArray(values)) {
         const source = values.slice();
-        for (let j = 0; j < order.length; ++j) {
+        for (let j = 0; j < count; ++j) {
           values[j] = source[order[j]];
         }
       } else {
         const source = values.slice();
-        for (let j = 0; j < order.length; ++j) {
-          const offset = order[j] * stride;
-          values.set(source.subarray(offset, offset + stride), j * stride);
+        for (let j = 0; j < count; ++j) {
+          const srcBase = order[j] * stride;
+          const dstBase = j * stride;
+          for (let k = 0; k < stride; ++k) {
+            values[dstBase + k] = source[srcBase + k];
+          }
         }
       }
       return;

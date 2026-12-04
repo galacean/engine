@@ -317,8 +317,12 @@ describe("AnimationClipDecoder", () => {
 
     const clipBuffer = finalizeHeader(bytes);
     const resolvedRef = {} as ReferResource;
+    let resolveRef!: (resource: ReferResource) => void;
+    const refPromise = new Promise<ReferResource>((resolve) => {
+      resolveRef = resolve;
+    });
     const reqSpy = vi.spyOn(engine.resourceManager, "_request" as never).mockResolvedValueOnce(clipBuffer as never);
-    const refSpy = vi.spyOn(engine.resourceManager, "getResourceByRef").mockResolvedValueOnce(resolvedRef);
+    const refSpy = vi.spyOn(engine.resourceManager, "getResourceByRef").mockReturnValueOnce(refPromise as never);
 
     const entity = engine.sceneManager.activeScene.createRootEntity("decoded-root");
     const target = entity.addComponent(TestComponent);
@@ -328,10 +332,20 @@ describe("AnimationClipDecoder", () => {
       expect(refSpy).not.toHaveBeenCalled();
       raw.destroy();
 
-      const clip = await engine.resourceManager.load<AnimationClip>({
+      let settled = false;
+      const loadPromise = engine.resourceManager.load<AnimationClip>({
         url: "mock://decoded.anim",
         type: AssetType.AnimationClip
       });
+      loadPromise.then(() => {
+        settled = true;
+      });
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+      expect(refSpy).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+
+      resolveRef(resolvedRef);
+      const clip = await loadPromise;
 
       const vec4Curve = clip.curveBindings[0].curve!;
       expect(vec4Curve.keyCount).toBe(2);
@@ -382,5 +396,31 @@ describe("AnimationClipDecoder", () => {
     for (const n of [2, 3, 0, 0, 0, 0]) writeFloat32(bytes, n);
 
     await expect(decode<AnimationClip>(finalizeHeader(bytes), engine)).rejects.toThrow(/inconsistent array keyframe/);
+  });
+
+  it("rejects clip loading when resolving an AnimationRefCurve resource fails", async () => {
+    const bytes: number[] = [];
+    writeHeader(bytes, 2);
+    writeUint16(bytes, 1);
+    writeBindingHeader(bytes, 2, "ref", InterpolationType.Step, 1, "AnimationRefCurve");
+    writeFloat32(bytes, 0);
+    writeString(bytes, JSON.stringify({ url: "mock://missing-ref" }));
+
+    const clipBuffer = finalizeHeader(bytes);
+    const reqSpy = vi.spyOn(engine.resourceManager, "_request" as never).mockResolvedValueOnce(clipBuffer as never);
+    const refSpy = vi
+      .spyOn(engine.resourceManager, "getResourceByRef")
+      .mockRejectedValueOnce(new Error("missing ref resource"));
+    try {
+      await expect(
+        engine.resourceManager.load<AnimationClip>({
+          url: "mock://failed-ref.anim",
+          type: AssetType.AnimationClip
+        })
+      ).rejects.toThrow("missing ref resource");
+    } finally {
+      reqSpy.mockRestore();
+      refSpy.mockRestore();
+    }
   });
 });

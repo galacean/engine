@@ -883,9 +883,7 @@ describe("glTF Loader test", function () {
     try {
       resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
       const clip = resource.animations![0];
-      const [position, scale, rotation, weight, linearRotation] = clip.curveBindings.map(
-        (binding) => binding.curve!
-      );
+      const [position, scale, rotation, weight, linearRotation] = clip.curveBindings.map((binding) => binding.curve!);
       expect(clip.length).toBe(1);
       expect(position.keyCount).toBe(2);
       expect(position.evaluate(0.5)).toMatchObject({ x: 3, y: 4, z: 5 });
@@ -939,7 +937,10 @@ describe("glTF Loader test", function () {
       const wide = instance.findByName("Wide")!;
       const renderer = wide.getComponent(SkinnedMeshRenderer)!;
       const seedCurve = new AnimationFloatArrayCurve();
-      seedCurve._setKeyBuffers(new Float32Array([0, 1]), new Float32Array([0.75, 0.75, 0.75, 0.75]));
+      seedCurve.setKeys([
+        { time: 0, value: new Float32Array([0.75, 0.75]) },
+        { time: 1, value: new Float32Array([0.75, 0.75]) }
+      ]);
       const remapped = new AnimationClip("Retarget");
       remapped.addCurveBinding("", SkinnedMeshRenderer, "blendShapeWeights", seedCurve);
       for (const [curve, expected] of [
@@ -966,6 +967,67 @@ describe("glTF Loader test", function () {
       resource?.destroy();
       URL.revokeObjectURL(url);
       if (bufferUrl) URL.revokeObjectURL(bufferUrl);
+    }
+  });
+
+  it("adopts standalone glTF animation buffers directly and isolates edits on copy-on-write", async () => {
+    const timeBytes = new Float32Array([0, 1]);
+    const valueBytes = new Float32Array([1, 2, 3, 5, 6, 7]);
+    const timeUrl = URL.createObjectURL(new Blob([timeBytes]));
+    const valueUrl = URL.createObjectURL(new Blob([valueBytes]));
+    const glTF = {
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Actor" }],
+      buffers: [
+        { uri: timeUrl, byteLength: timeBytes.byteLength },
+        { uri: valueUrl, byteLength: valueBytes.byteLength }
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: timeBytes.byteLength },
+        { buffer: 1, byteOffset: 0, byteLength: valueBytes.byteLength }
+      ],
+      accessors: [
+        { bufferView: 0, type: "SCALAR", componentType: 5126, count: 2, min: [0], max: [1] },
+        { bufferView: 1, type: "VEC3", componentType: 5126, count: 2 }
+      ],
+      animations: [
+        {
+          samplers: [{ input: 0, output: 1 }],
+          channels: [
+            { sampler: 0, target: { node: 0, path: "translation" } },
+            { sampler: 0, target: { node: 0, path: "scale" } }
+          ]
+        }
+      ]
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(glTF)], { type: "model/gltf+json" }));
+    let resource: GLTFResource | undefined;
+    try {
+      resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
+      const [position, scale] = resource.animations![0].curveBindings.map((binding) => binding.curve!);
+      const timesBacking = position["_times"].buffer;
+      const valuesBacking = position["_values"].buffer;
+      expect(timesBacking).not.toBe(valuesBacking);
+      expect(timesBacking.byteLength).toBe(timeBytes.byteLength);
+      expect(valuesBacking.byteLength).toBe(valueBytes.byteLength);
+      expect(scale["_times"]).toBe(position["_times"]);
+      expect(scale["_values"]).toBe(position["_values"]);
+      expect(position.evaluate(0.5)).toMatchObject({ x: 3, y: 4, z: 5 });
+
+      const key0 = position.getKey(0);
+      (key0.value as Vector3).x = 11;
+      position.setKey(0, key0);
+      expect(position["_times"].buffer).not.toBe(timesBacking);
+      expect(position["_values"].buffer).not.toBe(valuesBacking);
+      expect(position.evaluate(0.5)).toMatchObject({ x: 8, y: 4, z: 5 });
+      expect(scale.evaluate(0.5)).toMatchObject({ x: 3, y: 4, z: 5 });
+    } finally {
+      resource?.destroy();
+      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(timeUrl);
+      URL.revokeObjectURL(valueUrl);
     }
   });
 

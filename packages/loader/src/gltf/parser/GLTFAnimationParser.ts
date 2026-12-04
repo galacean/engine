@@ -195,12 +195,22 @@ export class GLTFAnimationParser extends GLTFParser {
       if (copies.length) {
         const source = copies[0].data.buffer;
         // Clips can share the same raw backing when a copy would use just as many bytes.
-        if (
-          source.byteLength === packBytes &&
-          copies.every(({ index, data }) => data.buffer === source && !accessors![index].normalized)
-        ) {
-          copies.forEach(({ index, data }) => samples.set(index, data));
-          return result;
+        if (source.byteLength === packBytes) {
+          let canReuseSource = true;
+          for (let i = 0, n = copies.length; i < n; i++) {
+            const { index, data } = copies[i];
+            if (data.buffer !== source || accessors![index].normalized) {
+              canReuseSource = false;
+              break;
+            }
+          }
+          if (canReuseSource) {
+            for (let i = 0, n = copies.length; i < n; i++) {
+              const { index, data } = copies[i];
+              samples.set(index, data);
+            }
+            return result;
+          }
         }
 
         const slab = new ArrayBuffer(packBytes);
