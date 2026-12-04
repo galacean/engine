@@ -23,7 +23,7 @@ import {
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
 import { expect, it, vi } from "vitest";
-import { addImage, addMask, createFixture, expectClick, pixel, render, spriteShape } from "./uiMaskFixture";
+import { addImage, addMask, createFixture, expectClick, pixel, render, setSpriteMask } from "./uiMaskFixture";
 
 function displacedReceiverShader(shaderMask: boolean): Shader {
   const name = `Test/DisplacedReceiver${shaderMask ? "Shader" : "Stencil"}`;
@@ -85,9 +85,9 @@ it.each([
 it("keeps the full overlay viewport for displaced vertices in a stencil span", async () => {
   const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
   const outer = addMask(f.ui, 112, 112);
-  outer.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
   const inner = addMask(outer.entity, 112, 112);
-  inner.shape = spriteShape(f.sprite);
+  setSpriteMask(inner, f.sprite);
   const image = addImage(f, inner.entity, 20, 40, -40);
   image.setMaterial(new Material(f.engine, displacedReceiverShader(true)));
 
@@ -232,9 +232,9 @@ it("bypasses material stencil for an unmasked draw on a screen without stencil",
   const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
   expect(f.engine._hardwareRenderer.gl.getContextAttributes()!.stencil).toBe(false);
   const start = addMask(f.ui, 96, 80);
-  start.shape = spriteShape(f.sprite);
+  setSpriteMask(start, f.sprite);
   const startInner = addMask(start.entity, 96, 80);
-  startInner.shape = spriteShape(f.sprite);
+  setSpriteMask(startInner, f.sprite);
   addImage(f, startInner.entity, 100, 100);
 
   const material = new Material(f.engine, receiverStencilShader());
@@ -245,9 +245,9 @@ it("bypasses material stencil for an unmasked draw on a screen without stencil",
 
   const end = addMask(f.ui, 36, 80);
   end.entity.transform.position.x = 30;
-  end.shape = spriteShape(f.sprite);
+  setSpriteMask(end, f.sprite);
   const endInner = addMask(end.entity, 36, 80);
-  endInner.shape = spriteShape(f.sprite);
+  setSpriteMask(endInner, f.sprite);
   const last = addImage(f, endInner.entity, 100, 100, -30);
   last.color.set(0, 0, 1, 1);
 
@@ -413,8 +413,8 @@ it("preserves camera stencil across an overlay span and the next frame's SpriteM
   overlay.referenceResolutionPerUnit = 1;
   const outer = addMask(overlay.entity, 64, 64);
   const inner = addMask(outer.entity, 32, 32);
-  outer.shape = spriteShape(f.sprite);
-  inner.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
+  setSpriteMask(inner, f.sprite);
   addImage(f, inner.entity, 32, 32);
   render(f);
   expect(overlay._renderElements[0]._usesUIStencil).toBe(true);
@@ -471,7 +471,7 @@ it("picks the new eighth mask on pointerdown before the next render", async () =
   let parent = first.entity;
   for (let i = 1; i < 8; i++) {
     const mask = addMask(parent, 120, 120);
-    mask.shape = spriteShape(f.sprite);
+    setSpriteMask(mask, f.sprite);
     parent = mask.entity;
   }
   const ninth = addMask(parent, 16, 16);

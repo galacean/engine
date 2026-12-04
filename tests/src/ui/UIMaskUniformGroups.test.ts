@@ -2,16 +2,16 @@ import { Sprite, Texture2D } from "@galacean/engine-core";
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import { CanvasRenderMode, UICanvas } from "@galacean/engine-ui";
 import { expect, it } from "vitest";
-import { addImage, addMask, createFixture, pixel, render, spriteShape } from "./uiMaskFixture";
+import { addImage, addMask, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
 
 it("uploads stencil sprite uniforms shared with an unrelated material", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace);
   const outer = addMask(f.ui, 64, 96);
-  outer.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
   const inner = addMask(outer.entity, 96, 64);
   const texture = new Texture2D(f.engine, 2, 1);
   texture.setPixelBuffer(new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0]));
-  inner.shape = spriteShape(new Sprite(f.engine, texture));
+  setSpriteMask(inner, new Sprite(f.engine, texture));
   const image = addImage(f, inner.entity, 128, 128);
   const unrelated = image.getMaterial()!.clone().shaderData;
   unrelated.setMatrix("renderElement_MaskMVP", new Matrix());

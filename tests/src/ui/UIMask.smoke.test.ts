@@ -15,8 +15,6 @@ import { Vector3 } from "@galacean/engine-math";
 import {
   CanvasRenderMode,
   Image,
-  RectMaskShape,
-  SpriteMaskShape,
   UICanvas,
   UIMask,
   UIMaskMode,
@@ -35,7 +33,7 @@ import {
   expectVisible,
   pixel,
   render,
-  spriteShape
+  setSpriteMask
 } from "./uiMaskFixture";
 
 describe("UIMask", () => {
@@ -55,8 +53,9 @@ describe("UIMask", () => {
           .findResourcesByType(RenderTarget)
           .filter((rt) => rt._depthFormat === TextureFormat.Stencil);
       const needsStencil = () => f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil;
-      for (const shape of [new RectMaskShape(), spriteShape(f.sprite)]) {
+      for (const shape of [UIMaskShape.Rect, UIMaskShape.Sprite]) {
         inner.shape = shape;
+        inner.sprite = shape === UIMaskShape.Sprite ? f.sprite : null;
         for (const direction of [UIMaskMode.VisibleInside, UIMaskMode.VisibleOutside]) {
           inner.mode = direction;
           expectVisible(f, image, 64, 64, direction === UIMaskMode.VisibleInside);
@@ -68,7 +67,7 @@ describe("UIMask", () => {
       if (mode === CanvasRenderMode.ScreenSpaceOverlay) {
         expect(overlayTargets()).toHaveLength(0);
       }
-      outer.shape = spriteShape(f.sprite);
+      setSpriteMask(outer, f.sprite);
       expectVisible(f, image, 64, 64, false);
       expectVisible(f, image, 34, 64, true);
       expectVisible(f, image, 8, 64, false);
@@ -102,8 +101,9 @@ describe("UIMask", () => {
       };
       const corners = [project(-33, -20), project(33, -20), project(33, 20), project(-33, 20)];
       const allocations = vi.spyOn(f.engine._renderTargetPool, "allocateRenderTarget");
-      for (const shape of [new RectMaskShape(), spriteShape(f.sprite)]) {
+      for (const shape of [UIMaskShape.Rect, UIMaskShape.Sprite]) {
         mask.shape = shape;
+        mask.sprite = shape === UIMaskShape.Sprite ? f.sprite : null;
         render(f);
         expect(allocations.mock.calls.some((call) => call[2] !== null && call[7] === samples)).toBe(true);
         const pixels = new Uint8Array(128 * 128 * 4);
@@ -156,8 +156,10 @@ describe("UIMask", () => {
       camera.isOrthographic = ortho;
       camera.fieldOfView = 90;
       for (let i = 0; i < 3; i++) {
-        mask.shape = i === 0 ? new RectMaskShape() : spriteShape(f.sprite);
-        outer.shape = i === 2 ? spriteShape(f.sprite) : new RectMaskShape();
+        mask.shape = i === 0 ? UIMaskShape.Rect : UIMaskShape.Sprite;
+        mask.sprite = i === 0 ? null : f.sprite;
+        outer.shape = i === 2 ? UIMaskShape.Sprite : UIMaskShape.Rect;
+        outer.sprite = i === 2 ? f.sprite : null;
         expectVisible(f, image, 56, 64, true);
         expectVisible(f, image, 72, 64, false);
         expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(i === 2);
@@ -175,7 +177,7 @@ describe("UIMask", () => {
       (entity.transform as UITransform).size.set(80, 80);
       graphic.sprite = f.sprite;
       graphic.color.set(1, 0, 0, 1);
-      owner.shape = new SpriteMaskShape();
+      owner.shape = UIMaskShape.Sprite;
       const child = addImage(f, entity, 40, 40);
       expectVisible(f, graphic, 64, 64, true);
       expectClick(f, child, 64, 64, false);
@@ -211,7 +213,7 @@ describe("UIMask", () => {
     secondHole.entity.transform.setPosition(48, 0, 0);
     const sprite = addMask(secondHole.entity, 128, 128);
     sprite.entity.transform.setPosition(-24, 0, 0);
-    sprite.shape = spriteShape(f.sprite);
+    setSpriteMask(sprite, f.sprite);
     const a = addImage(f, sprite.entity, 128, 120);
     const b = addImage(f, sprite.entity, 128, 120);
     b.entity.transform.setPosition(0, 0, 8);
@@ -238,17 +240,17 @@ describe("UIMask", () => {
     sprite.atlasRegionOffset = sprite.atlasRegionOffset.set(0.25, 0, 0.25, 0);
     const outer = addMask(f.ui, 128, 128);
     const inner = addMask(outer.entity, 96, 96);
-    const shape = spriteShape(sprite);
-    inner.shape = shape;
+    setSpriteMask(inner, sprite);
     const image = addImage(f, inner.entity, 128, 128);
-    for (const parentShape of [new RectMaskShape(), spriteShape(f.sprite)]) {
+    for (const parentShape of [UIMaskShape.Rect, UIMaskShape.Sprite]) {
       outer.shape = parentShape;
-      shape.alphaThreshold = 0.5;
+      outer.sprite = parentShape === UIMaskShape.Sprite ? f.sprite : null;
+      inner.alphaThreshold = 0.5;
       expectVisible(f, image, 64, 96, true);
       expectVisible(f, image, 32, 96, false);
       expect(pixel(f, 64, 32)[0]).toBe(0);
       expectClick(f, image, 64, 32, true);
-      shape.alphaThreshold = 0;
+      inner.alphaThreshold = 0;
       expectVisible(f, image, 64, 32, true);
     }
   });
@@ -262,7 +264,7 @@ describe("UIMask", () => {
     const outer = addMask(f.ui, 128, 128);
     const inner = addMask(outer.entity, 44, 36);
     inner.entity.transform.setPosition(7, 16, 0);
-    inner.shape = spriteShape(f.sprite);
+    setSpriteMask(inner, f.sprite);
     const image = addImage(f, inner.entity, 44, 36);
     const pixels = () => {
       render(f);
@@ -279,7 +281,7 @@ describe("UIMask", () => {
       (image.entity.transform as UITransform).size.set(128, 128);
       expect(pixels().every((byte, i) => byte === reference[i])).toBe(true);
       expect(warn).not.toHaveBeenCalled();
-      outer.shape = spriteShape(f.sprite);
+      setSpriteMask(outer, f.sprite);
       expect(pixels().some((v, i) => i % 4 === 0 && v === 255)).toBe(false);
       render(f);
       expect(warn).toHaveBeenCalledTimes(1);
@@ -332,8 +334,9 @@ describe("UIMask", () => {
     const mask = addMask(holder, 20, 60);
     mask.entity.transform.setRotation(0, 0, 45);
     const image = addImage(f, mask.entity, 120, 120);
-    for (const shape of [new RectMaskShape(), spriteShape(f.sprite)]) {
+    for (const shape of [UIMaskShape.Rect, UIMaskShape.Sprite]) {
       mask.shape = shape;
+      mask.sprite = shape === UIMaskShape.Sprite ? f.sprite : null;
       expectVisible(f, image, 88, 52, true);
       expectVisible(f, image, 98, 76, false);
     }
@@ -345,8 +348,9 @@ describe("UIMask", () => {
     const mask = addMask(ancestor, 40, 80);
     (node === "mask" ? mask.entity : ancestor).transform.setScale(1, 1, 0);
     const image = addImage(f, mask.entity, 128, 100);
-    for (const shape of [new RectMaskShape(), spriteShape(f.sprite)]) {
+    for (const shape of [UIMaskShape.Rect, UIMaskShape.Sprite]) {
       mask.shape = shape;
+      mask.sprite = shape === UIMaskShape.Sprite ? f.sprite : null;
       expectVisible(f, image, 64, 64, true);
       expectVisible(f, image, 32, 64, false);
       const [plane] = image._clipScope.planes;
@@ -373,20 +377,18 @@ describe("UIMask", () => {
     expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(true);
   });
 
-  it("registers the component and polymorphic shapes for prefab loading", () => {
+  it("registers UIMask for prefab loading", () => {
     registerGUI();
-    for (const type of [UIMask, UIMaskShape, RectMaskShape, SpriteMaskShape]) {
-      expect(Loader.getClass(type.name)).toBe(type);
-    }
+    expect(Loader.getClass(UIMask.name)).toBe(UIMask);
   });
 
   it("reuses the common stencil prefix between sibling scopes", async () => {
     const f = await createFixture();
     const outer = addMask(f.ui, 96, 96);
-    outer.shape = spriteShape(f.sprite);
+    setSpriteMask(outer, f.sprite);
     for (const x of [-24, 24]) {
       const inner = addMask(outer.entity, 32, 64);
-      inner.shape = spriteShape(f.sprite);
+      setSpriteMask(inner, f.sprite);
       inner.entity.transform.setPosition(x, 0, 0);
       addImage(f, inner.entity, 48, 80);
     }
@@ -402,7 +404,7 @@ describe("UIMask", () => {
     let parent = f.ui;
     for (let i = 0; i < 9; i++) {
       const mask = addMask(parent, 96, 96);
-      mask.shape = spriteShape(f.sprite);
+      setSpriteMask(mask, f.sprite);
       parent = mask.entity;
     }
     addImage(f, parent, 96, 96);
@@ -428,7 +430,7 @@ describe("UIMask", () => {
     const f = await createFixture();
     f.ui.getComponent(UICanvas)!.referenceResolutionPerUnit = 100;
     const mask = addMask(f.ui, 20, 100);
-    mask.shape = spriteShape(f.sprite);
+    setSpriteMask(mask, f.sprite);
     const text = mask.entity.createChild("text").addComponent(Text);
     (text.entity.transform as UITransform).size.set(120, 100);
     text.text = "MMMM";
@@ -454,7 +456,7 @@ describe("UIMask", () => {
     const f = await createFixture();
     const mask = addMask(f.ui, 64, 64);
     const sprite = new Sprite(f.engine, f.sprite.texture);
-    mask.shape = spriteShape(sprite);
+    setSpriteMask(mask, sprite);
     const image = addImage(f, mask.entity, 100, 100);
     expectVisible(f, image, 64, 64, true);
     sprite.texture = null;
@@ -463,30 +465,24 @@ describe("UIMask", () => {
     expectVisible(f, image, 64, 64, true);
   });
 
-  it("owns one sprite reference per component and gives clones independent shapes", async () => {
+  it("owns one sprite reference per component and clones mask properties independently", async () => {
     const f = await createFixture();
     const initial = f.sprite.refCount;
     const mask = addMask(f.ui, 64, 64);
-    const shape = spriteShape(f.sprite);
-    mask.shape = shape;
+    setSpriteMask(mask, f.sprite);
     expect(f.sprite.refCount).toBe(initial + 1);
     const cloned = mask.entity.clone().getComponent(UIMask)!;
-    expect(cloned.shape).toBeInstanceOf(SpriteMaskShape);
-    expect(cloned.shape).not.toBe(shape);
-    expect((cloned.shape as SpriteMaskShape).sprite).toBe(f.sprite);
+    expect(cloned.shape).toBe(UIMaskShape.Sprite);
+    expect(cloned.sprite).toBe(f.sprite);
     expect(f.sprite.refCount).toBe(initial + 2);
-    expect(() => {
-      cloned.shape = shape;
-    }).toThrow();
-    expect(() => {
-      cloned.shape = null!;
-    }).toThrow();
-    shape.alphaThreshold = -1;
-    expect(shape.alphaThreshold).toBe(0);
-    shape.alphaThreshold = 2;
-    expect(shape.alphaThreshold).toBe(1);
-    expect((cloned.shape as SpriteMaskShape).alphaThreshold).toBe(0.5);
-    mask.shape = new RectMaskShape();
+    mask.alphaThreshold = -1;
+    expect(mask.alphaThreshold).toBe(0);
+    mask.alphaThreshold = 2;
+    expect(mask.alphaThreshold).toBe(1);
+    expect(cloned.alphaThreshold).toBe(0.5);
+    mask.shape = UIMaskShape.Rect;
+    expect(f.sprite.refCount).toBe(initial + 2);
+    mask.sprite = null;
     expect(f.sprite.refCount).toBe(initial + 1);
     cloned.entity.destroy();
     expect(f.sprite.refCount).toBe(initial);
@@ -496,7 +492,7 @@ describe("UIMask", () => {
     const f = await createFixture();
     const maskSprite = new Sprite(f.engine, f.sprite.texture);
     const mask = addMask(f.ui, 64, 64);
-    mask.shape = spriteShape(maskSprite);
+    setSpriteMask(mask, maskSprite);
     addImage(f, mask.entity, 96, 96);
     const counts = () => [maskSprite.refCount, f.sprite.refCount];
 
@@ -522,7 +518,7 @@ describe("UIMask", () => {
     render(f);
     expect(canvas._renderElements[0]._usesUIStencil).toBe(false);
     expect(pixel(f, 64, 64)[0]).toBe(255);
-    outer.shape = spriteShape(maskSprite);
+    setSpriteMask(outer, maskSprite);
     render(f);
     expect(canvas._renderElements[0]._usesUIStencil).toBe(true);
     const { uiMaskQuad, uiMaskStencilMaterial } = f.engine._basicResources;

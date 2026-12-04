@@ -2,6 +2,7 @@ import { Engine, Entity, Loader, Material } from "@galacean/engine";
 import * as GUIComponent from "./component";
 export * from "./component";
 export { UIMaskMode } from "./enums/UIMaskMode";
+export { UIMaskShape } from "./enums/UIMaskShape";
 export { CanvasRenderMode } from "./enums/CanvasRenderMode";
 export { HorizontalAlignmentMode } from "./enums/HorizontalAlignmentMode";
 export { ResolutionAdaptationMode } from "./enums/ResolutionAdaptationMode";

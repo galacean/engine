@@ -31,7 +31,7 @@ import {
   expectClick,
   pixel,
   render,
-  spriteShape,
+  setSpriteMask,
   type Fixture,
   addImage as addSizedImage
 } from "./uiMaskFixture";
@@ -166,7 +166,7 @@ describe("UIMask Outside", () => {
   it("composes with sprite-shaped UI Mask and leaves the mask's own graphic unaffected", async () => {
     const f = await createFixture();
     const spriteMask = f.ui.createChild("spriteMask").addComponent(UIMask);
-    spriteMask.shape = spriteShape(f.sprite);
+    setSpriteMask(spriteMask, f.sprite);
     (spriteMask.entity.transform as UITransform).size.set(100, 100);
     const rect = addRect(spriteMask.entity, outside, 40);
     const image = addImage(f, rect.entity);
@@ -184,9 +184,9 @@ describe("UIMask Outside", () => {
     it(`intersects a rectangle hole with sprite scopes (direction=${mode})`, async () => {
       const f = await createFixture();
       const a = addRect(f.ui, inside, 64, -16);
-      a.shape = spriteShape(f.sprite);
+      setSpriteMask(a, f.sprite);
       const b = addRect(a.entity, mode ?? inside, 64, 32);
-      b.shape = spriteShape(f.sprite);
+      setSpriteMask(b, f.sprite);
       const hole = addRect(mode === null ? f.ui : b.entity, outside, 12, mode === null ? 0 : -16);
       const image = addImage(f, hole.entity);
       for (const x of [8, 32, 52, 64, 76, 96, 120]) {
@@ -215,7 +215,7 @@ describe("UIMask Outside", () => {
     let parent = f.ui;
     for (let i = 0; i < 4; i++) {
       const shape = parent.createChild("shape").addComponent(UIMask);
-      shape.shape = spriteShape(f.sprite);
+      setSpriteMask(shape, f.sprite);
       (shape.entity.transform as UITransform).size.set(100, 100);
       parent = addRect(shape.entity, outside, i === 3 ? 80 : 40).entity;
     }
@@ -229,13 +229,13 @@ describe("UIMask Outside", () => {
   it("reassigns rectangle bits when sibling branches have different image-mask depths", async () => {
     const f = await createFixture();
     const outer = f.ui.createChild("outer").addComponent(UIMask);
-    outer.shape = spriteShape(f.sprite);
+    setSpriteMask(outer, f.sprite);
     (outer.entity.transform as UITransform).size.set(100, 100);
     const left = addRect(outer.entity, outside, 10, -30);
     const a = addImage(f, left.entity);
     (a.entity.transform as UITransform).size.set(40, 80);
     const inner = outer.entity.createChild("inner").addComponent(UIMask);
-    inner.shape = spriteShape(f.sprite);
+    setSpriteMask(inner, f.sprite);
     (inner.entity.transform as UITransform).size.set(40, 100);
     inner.entity.transform.setPosition(30, 0, 0);
     const right = addRect(inner.entity, outside, 10);
@@ -254,7 +254,7 @@ describe("UIMask Outside", () => {
       let parent = f.ui;
       for (let i = 0; i < 8; i++) parent = addRect(parent, outside, 40).entity;
       const ninth = parent.createChild("ninth").addComponent(UIMask);
-      ninth.shape = spriteShape(f.sprite);
+      setSpriteMask(ninth, f.sprite);
       (ninth.entity.transform as UITransform).size.set(100, 100);
       const image = addImage(f, ninth.entity);
 
@@ -280,10 +280,10 @@ describe("UIMask Outside", () => {
     let parent = f.ui;
     for (let i = 0; i < 8; i++) parent = addRect(parent, outside, 20).entity;
     const maskA = parent.createChild("maskA").addComponent(UIMask);
-    maskA.shape = spriteShape(f.sprite);
+    setSpriteMask(maskA, f.sprite);
     (maskA.entity.transform as UITransform).size.set(100, 100);
     const maskB = maskA.entity.createChild("maskB").addComponent(UIMask);
-    maskB.shape = spriteShape(f.sprite);
+    setSpriteMask(maskB, f.sprite);
     (maskB.entity.transform as UITransform).size.set(100, 100);
     const image = addImage(f, parent);
     expectVisible(f, image, 20, 64, true);
@@ -298,11 +298,11 @@ describe("UIMask Outside", () => {
     parent = skipped.entity;
     for (let i = 0; i < 8; i++) {
       const mask = addRect(parent, inside, 96);
-      mask.shape = spriteShape(f.sprite);
+      setSpriteMask(mask, f.sprite);
       parent = mask.entity;
     }
     const ninth = addRect(parent, outside, 20);
-    ninth.shape = spriteShape(f.sprite);
+    setSpriteMask(ninth, f.sprite);
     const image = addImage(f, ninth.entity);
     const warn = vi.spyOn(Logger, "warn").mockImplementation(() => {});
     try {
@@ -363,7 +363,7 @@ describe("UIMask Outside", () => {
         let parent: Entity;
         if (useSprite) {
           const mask = f.ui.createChild("shape").addComponent(UIMask);
-          mask.shape = spriteShape(f.sprite);
+          setSpriteMask(mask, f.sprite);
           (mask.entity.transform as UITransform).size.set(40, 100);
           parent = mask.entity;
         } else {
@@ -372,7 +372,7 @@ describe("UIMask Outside", () => {
         // Two opaque sprite ancestors force the stencil fallback on both fixtures.
         for (let i = 0; i < 2; i++) {
           const full = addRect(parent, inside, 256);
-          full.shape = spriteShape(f.sprite);
+          setSpriteMask(full, f.sprite);
           parent = full.entity;
         }
         addImage(f, parent);
@@ -694,11 +694,11 @@ describe("UIMask Outside", () => {
   it("draws overlapping Outside sprite masks only once per pixel", async () => {
     const f = await createFixture();
     const a = f.ui.createChild("a").addComponent(UIMask);
-    a.shape = spriteShape(f.sprite);
+    setSpriteMask(a, f.sprite);
     (a.entity.transform as UITransform).size.set(64, 100);
     a.entity.transform.setPosition(-16, 0, 0);
     const b = a.entity.createChild("b").addComponent(UIMask);
-    b.shape = spriteShape(f.sprite);
+    setSpriteMask(b, f.sprite);
     (b.entity.transform as UITransform).size.set(64, 100);
     b.entity.transform.setPosition(32, 0, 0);
     const hole = addRect(b.entity, outside, 8, 16);
@@ -1057,9 +1057,9 @@ describe("UI masks in the depth prepass", () => {
     const full = addRect(f.ui, inside, 256);
     (full.entity.transform as UITransform).size.set(256, 256);
     full.enabled = false;
-    full.shape = spriteShape(f.sprite);
+    setSpriteMask(full, f.sprite);
     const hole = addRect(full.entity, outside, 80);
-    hole.shape = spriteShape(f.sprite);
+    setSpriteMask(hole, f.sprite);
     hole.entity.transform.setRotation(0, 45, 0);
     const image = addImage(f, hole.entity);
     image.entity.transform.setRotation(0, -45, 0);
@@ -1132,7 +1132,7 @@ describe("UI masks in the depth prepass", () => {
       let hole: UIMask | undefined;
       if (kind !== "3D only") {
         const shape = f.ui.createChild("image mask").addComponent(UIMask);
-        shape.shape = spriteShape(f.sprite);
+        setSpriteMask(shape, f.sprite);
         (shape.entity.transform as UITransform).size.set(80, 100);
         hole = addRect(shape.entity, outside, 20, -24);
         const image = addImage(f, hole.entity);
@@ -1188,9 +1188,9 @@ function addRect(parent: Entity, mode: UIMaskMode, width: number, x = 0): UIMask
 function addStencilHole(f: Fixture, parent: Entity, width: number, x = 0): UIMask {
   const full = addRect(parent, inside, 256);
   (full.entity.transform as UITransform).size.set(256, 256);
-  full.shape = spriteShape(f.sprite);
+  setSpriteMask(full, f.sprite);
   const hole = addRect(full.entity, outside, width, x);
-  hole.shape = spriteShape(f.sprite);
+  setSpriteMask(hole, f.sprite);
   return hole;
 }
 

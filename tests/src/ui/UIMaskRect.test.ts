@@ -8,7 +8,7 @@ import {
   UIMaskMode,
   Text,
   UICanvas,
-  RectMaskShape,
+  UIMaskShape,
   UITransform
 } from "@galacean/engine-ui";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,7 +38,7 @@ describe("UIMask rectangle", () => {
   it("should return false when mask size is zero", async () => {
     const fixture = await createUIFixture();
     const { rectMask, rectMaskTransform, clickAtNormalizedPosition, clickScript } = createRaycastFixture(fixture);
-    expect(rectMask.shape).toBeInstanceOf(RectMaskShape);
+    expect(rectMask.shape).toBe(UIMaskShape.Rect);
     rectMaskTransform.size.set(0, 100);
     clickAtNormalizedPosition(0.5, 0.5);
     expect(clickScript.clickCount).toBe(0);

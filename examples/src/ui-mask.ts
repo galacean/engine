@@ -18,7 +18,7 @@ import {
   Image,
   UIMask,
   UIMaskMode,
-  SpriteMaskShape,
+  UIMaskShape,
   Text,
   UICanvas,
   UITransform
@@ -64,10 +64,9 @@ async function main() {
     (entity.transform as UITransform).size.set(280, 280);
     const mask = entity.addComponent(UIMask);
     mask.mode = mode;
-    const shape = new SpriteMaskShape();
-    shape.sprite = circleSprite;
-    shape.alphaThreshold = 0.1;
-    mask.shape = shape;
+    mask.shape = UIMaskShape.Sprite;
+    mask.sprite = circleSprite;
+    mask.alphaThreshold = 0.1;
     return entity;
   }
 

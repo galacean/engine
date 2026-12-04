@@ -14,7 +14,7 @@ import {
   Image,
   UIMask,
   UIMaskMode,
-  SpriteMaskShape,
+  UIMaskShape,
   Text,
   UICanvas,
   UITransform
@@ -29,14 +29,14 @@ import {
   expectVisible,
   pixel,
   render,
-  spriteShape,
+  setSpriteMask,
   type Fixture
 } from "./uiMaskFixture";
 
 function addMask(f: Fixture, parent: Entity, width: number, height: number, x = 0): UIMask {
   const mask = addRect(parent, width, height);
   mask.entity.transform.setPosition(x, 0, 0);
-  mask.shape = spriteShape(f.sprite);
+  setSpriteMask(mask, f.sprite);
   return mask;
 }
 
@@ -116,7 +116,7 @@ describe("UI Mask hierarchy", () => {
     const image = addImage(f, parent, 120, 100);
     expectVisible(f, image, 20, 64, true);
     const outer = parent.addComponent(UIMask);
-    outer.shape = spriteShape(f.sprite);
+    setSpriteMask(outer, f.sprite);
     expectVisible(f, image, 20, 64, false);
     const inner = addMask(f, parent, 20, 80, 50);
     image.entity.parent = inner.entity;
@@ -137,7 +137,7 @@ describe("UI Mask hierarchy", () => {
     const sameEntity = mask.entity.addComponent(Image);
     sameEntity.sprite = f.sprite;
     sameEntity.color.set(1, 0, 0, 1);
-    (mask.shape as SpriteMaskShape).sprite = null;
+    mask.sprite = null;
     expectVisible(f, sameEntity, 32, 64, true);
   });
 
@@ -216,11 +216,10 @@ describe("UI Mask hierarchy", () => {
     const texture = new Texture2D(f.engine, 2, 1);
     texture.filterMode = TextureFilterMode.Point;
     texture.setPixelBuffer(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 128]));
-    const shape = spriteShape(new Sprite(f.engine, texture));
-    mask.shape = shape;
+    setSpriteMask(mask, new Sprite(f.engine, texture));
     const image = addImage(f, mask.entity, 120, 100);
 
-    shape.alphaThreshold = 0.25;
+    mask.alphaThreshold = 0.25;
     render(f);
     expect(pixel(f, 40, 64)[0]).toBeLessThan(20);
     expect(pixel(f, 88, 64)[0]).toBeGreaterThan(220);
@@ -230,7 +229,7 @@ describe("UI Mask hierarchy", () => {
     expect(pixel(f, 40, 64)[0]).toBeGreaterThan(220);
     expect(pixel(f, 88, 64)[0]).toBeLessThan(20);
 
-    shape.alphaThreshold = 0.75;
+    mask.alphaThreshold = 0.75;
     render(f);
     expect(pixel(f, 40, 64)[0]).toBeLessThan(20);
 
@@ -258,9 +257,9 @@ describe("UI Mask hierarchy", () => {
     const mask = addMask(f, f.ui, 60, 80);
     const image = addImage(f, mask.entity, 120, 100);
     expectVisible(f, image, 64, 64, true);
-    (mask.shape as SpriteMaskShape).sprite = null;
+    mask.sprite = null;
     expectVisible(f, image, 64, 64, false);
-    mask.shape = spriteShape(f.sprite);
+    setSpriteMask(mask, f.sprite);
     const transform = mask.entity.transform as UITransform;
     transform.size.x = 0;
     expectVisible(f, image, 64, 64, false);
@@ -412,7 +411,7 @@ describe("UI Mask hierarchy", () => {
   it("clones mask resources and rebuilds descendant ancestry", async () => {
     const f = await createFixture();
     const source = addMask(f, f.ui, 20, 80, -32);
-    (source.shape as SpriteMaskShape).alphaThreshold = 0.3;
+    source.alphaThreshold = 0.3;
     addImage(f, source.entity, 50, 100);
     const references = f.sprite.refCount;
     const cloneEntity = source.entity.clone();
@@ -420,10 +419,10 @@ describe("UI Mask hierarchy", () => {
     cloneEntity.transform.setPosition(32, 0, 0);
     const clone = cloneEntity.getComponent(UIMask)!;
     const image = cloneEntity.children[0].getComponent(Image)!;
-    expect((clone.shape as SpriteMaskShape).sprite).toBe(f.sprite);
+    expect(clone.shape).toBe(UIMaskShape.Sprite);
+    expect(clone.sprite).toBe(f.sprite);
     expect(f.sprite.refCount).toBe(references + 2);
-    expect((clone.shape as SpriteMaskShape).alphaThreshold).toBe(0.3);
-    expect(clone.shape).not.toBe(source.shape);
+    expect(clone.alphaThreshold).toBe(0.3);
     expectVisible(f, image, 96, 64, true);
     expectVisible(f, image, 116, 64, false);
     cloneEntity.destroy();

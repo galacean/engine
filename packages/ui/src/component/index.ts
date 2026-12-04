@@ -1,9 +1,6 @@
 export { Button } from "./advanced/Button";
 export { Image } from "./advanced/Image";
 export { UIMask } from "./advanced/UIMask";
-export { UIMaskShape } from "./mask/UIMaskShape";
-export { RectMaskShape } from "./mask/RectMaskShape";
-export { SpriteMaskShape } from "./mask/SpriteMaskShape";
 export { Text } from "./advanced/Text";
 export { ColorTransition } from "./interactive/transition/ColorTransition";
 export { ScaleTransition } from "./interactive/transition/ScaleTransition";

@@ -1,7 +1,7 @@
 import { Camera, MSAASamples, Sprite, Texture2D } from "@galacean/engine-core";
 import { CanvasRenderMode, UICanvas, UITransform } from "@galacean/engine-ui";
 import { expect, it } from "vitest";
-import { addImage, addMask, createFixture, expectClick, pixel, render, spriteShape } from "./uiMaskFixture";
+import { addImage, addMask, createFixture, expectClick, pixel, render, setSpriteMask } from "./uiMaskFixture";
 
 for (const mode of [CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldSpace]) {
   it.each([0, 90, 180, 45])("partitions a shared edge rotated by %i degrees in canvas mode " + mode, async (angle) => {
@@ -12,8 +12,8 @@ for (const mode of [CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldS
     parent.entity.transform.setPosition(0.5, 0.5, 0);
     parent.entity.transform.setRotation(0, 0, angle);
     const full = addMask(parent.entity, 512, 512);
-    parent.shape = spriteShape(f.sprite);
-    full.shape = spriteShape(f.sprite);
+    setSpriteMask(parent, f.sprite);
+    setSpriteMask(full, f.sprite);
     const tiles = [-16, 16].map((x, index) => {
       const mask = addMask(full.entity, 32, 80);
       mask.entity.transform.setPosition(x, 0, 0);
@@ -73,8 +73,8 @@ it("preserves a subpixel edge and pointer coverage across a wide overlay", async
   canvas.referenceResolution.set(width, 128);
   const outer = addMask(f.ui, 256, 128);
   const inner = addMask(outer.entity, 256, 128);
-  outer.shape = spriteShape(f.sprite);
-  inner.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
+  setSpriteMask(inner, f.sprite);
   const rect = addMask(inner.entity, 128, 96);
   const image = addImage(f, rect.entity, 192, 120);
   for (const x of [300, 5800]) {

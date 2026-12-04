@@ -26,7 +26,7 @@ import {
   expectClick,
   pixel,
   render,
-  spriteShape,
+  setSpriteMask,
   type Fixture
 } from "./uiMaskFixture";
 
@@ -70,9 +70,9 @@ it("renders and picks the same overlay pixels as the canvas parent moves", async
 it("keeps the same overlay edge pixels and hits at large canvas translations", async () => {
   const f = await createFixture();
   const first = addMask(f.ui, 100, 100);
-  first.shape = spriteShape(f.sprite);
+  setSpriteMask(first, f.sprite);
   const second = addMask(first.entity, 100, 100);
-  second.shape = spriteShape(f.sprite);
+  setSpriteMask(second, f.sprite);
   const image = addImage(f, addMask(second.entity, 16, 16).entity, 100, 100);
   for (const x of [0, 24, 200, 2 ** 20]) {
     f.root.transform.position.x = x;
@@ -98,8 +98,8 @@ it.each([
   const f = await createFixture();
   const outer = addMask(f.ui, 64, 64);
   const inner = addMask(outer.entity, 64, 64);
-  outer.shape = spriteShape(f.sprite);
-  inner.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
+  setSpriteMask(inner, f.sprite);
   const rect = addMask(inner.entity, width, 24);
   rect.entity.transform.position.x = offset;
   const image = addImage(f, rect.entity, 48, 48);
@@ -144,9 +144,9 @@ it.each([
     const gl = f.engine._hardwareRenderer.gl;
     expect(gl.getParameter(gl.SAMPLES)).toBe(antialias ? 4 : 0);
     const outer = addMask(f.ui, 96, 96);
-    outer.shape = spriteShape(f.sprite);
+    setSpriteMask(outer, f.sprite);
     const inner = addMask(outer.entity, 64, 64);
-    inner.shape = spriteShape(f.sprite);
+    setSpriteMask(inner, f.sprite);
     for (const x of [-16, 16]) {
       const badge = addImage(f, inner.entity, 8, 12, x);
       badge.color.a = 64 / 255;
@@ -242,9 +242,9 @@ it("clips Shader and Stencil in logical coordinates on a smaller drawing buffer 
   f.root.findByName("camera")!.getComponent(Camera)!.enabled = false;
   const gl = f.engine._hardwareRenderer.gl;
   const outer = addMask(f.ui, 32, 64);
-  outer.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
   const hole = addMask(outer.entity, 8, 64);
-  hole.shape = spriteShape(f.sprite);
+  setSpriteMask(hole, f.sprite);
   hole.mode = UIMaskMode.VisibleOutside;
   addImage(f, hole.entity, 96, 64);
   // Emulate a clamped backing store independently of the GPU's maximum size.
@@ -281,9 +281,9 @@ it("places a cropped texture on its integer pixel edges on a 100-pixel drawing b
   f.engine.canvas.setResolution(100, 100);
   f.ui.getComponent(UICanvas)!.referenceResolution.set(100, 100);
   const outer = addMask(f.ui, 80, 80);
-  outer.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
   const inner = addMask(outer.entity, 64, 64);
-  inner.shape = spriteShape(f.sprite);
+  setSpriteMask(inner, f.sprite);
   // The expanded left edge is 29. Normalizing and multiplying by 100 yields 28.999999999999996.
   addImage(f, inner.entity, 20, 20, -10);
   inner.enabled = false;
@@ -309,7 +309,7 @@ it("draws prefix and suffix to screen and consults the blend mode of an unmasked
     if (masked) {
       for (let i = 0; i < 2; i++) {
         const mask = addMask(parent, 40, 40);
-        mask.shape = spriteShape(f.sprite);
+        setSpriteMask(mask, f.sprite);
         parent = mask.entity;
       }
     }
@@ -378,9 +378,9 @@ it("preserves a differently sized external framebuffer when the stencil span dep
     between.color.set(0, 1, 0, 1);
     const outerTail = addMask(f.ui, 16, 16);
     outerTail.entity.transform.position.x = 44;
-    outerTail.shape = spriteShape(f.sprite);
+    setSpriteMask(outerTail, f.sprite);
     const innerTail = addMask(outerTail.entity, 16, 16);
-    innerTail.shape = spriteShape(f.sprite);
+    setSpriteMask(innerTail, f.sprite);
     const tail = addImage(f, innerTail.entity, 16, 16);
     tail.color.set(1, 1, 0, 1);
     render(f);
@@ -398,10 +398,10 @@ it("preserves a differently sized external framebuffer when the stencil span dep
     render(f);
     expect([...pixel(f, 32, 64)]).toEqual([255, 0, 0, 255]);
     expect([...pixel(f, 8, 64)]).toEqual([0, 0, 255, 255]);
-    mask.shape = spriteShape(f.sprite);
+    setSpriteMask(mask, f.sprite);
     image.enabled = false;
     const inner = addMask(mask.entity, 100, 100);
-    inner.shape = spriteShape(f.sprite);
+    setSpriteMask(inner, f.sprite);
     addImage(f, inner.entity, 128, 128);
     for (const stencil of [false, true]) {
       inner.enabled = stencil;
@@ -473,9 +473,9 @@ it("reuses one overlay target as the tight viewport changes and releases its att
   const f = await createFixture();
   f.root.findByName("camera")!.getComponent(Camera)!.enabled = false;
   const outer = addMask(f.ui, 128, 128);
-  outer.shape = spriteShape(f.sprite);
+  setSpriteMask(outer, f.sprite);
   const inner = addMask(outer.entity, 120, 120);
-  inner.shape = spriteShape(f.sprite);
+  setSpriteMask(inner, f.sprite);
   const image = addImage(f, inner.entity, 32, 16);
   const size = (image.entity.transform as UITransform).size;
   const targets = () => f.engine.resourceManager.findResourcesByType(RenderTarget);

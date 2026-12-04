@@ -7,7 +7,7 @@ import {
   CanvasRenderMode,
   Image,
   UIMask,
-  SpriteMaskShape,
+  UIMaskShape,
   UIMaskMode,
   Text,
   UICanvas,
@@ -44,9 +44,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const maskTransform = maskEntity.transform as UITransform;
   maskTransform.size.set(300, 300);
   const mask = maskEntity.addComponent(UIMask);
-  const shape = new SpriteMaskShape();
-  shape.sprite = solidSprite;
-  mask.shape = shape;
+  mask.shape = UIMaskShape.Sprite;
+  mask.sprite = solidSprite;
 
   // Image behind mask (Inside)
   const insideImageEntity = maskEntity.createChild("InsideImage");
@@ -76,9 +75,8 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const maskTransform2 = maskEntity2.transform as UITransform;
   maskTransform2.size.set(300, 300);
   const mask2 = maskEntity2.addComponent(UIMask);
-  const outsideShape = new SpriteMaskShape();
-  outsideShape.sprite = solidSprite;
-  mask2.shape = outsideShape;
+  mask2.shape = UIMaskShape.Sprite;
+  mask2.sprite = solidSprite;
   mask2.mode = UIMaskMode.VisibleOutside;
 
   // Image behind mask (Outside)

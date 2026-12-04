@@ -1,7 +1,7 @@
 import { Camera, Entity, Script, Sprite, Texture2D } from "@galacean/engine-core";
 import type { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
-import { CanvasRenderMode, Image, SpriteMaskShape, Text, UICanvas, UIMask, UITransform } from "@galacean/engine-ui";
+import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { afterEach, expect } from "vitest";
 
 class ClickCounter extends Script {
@@ -20,10 +20,10 @@ afterEach(() => {
   fixtures.length = 0;
 });
 
-export function spriteShape(sprite: Sprite): SpriteMaskShape {
-  const shape = new SpriteMaskShape();
-  shape.sprite = sprite;
-  return shape;
+export function setSpriteMask(mask: UIMask, sprite: Sprite | null): UIMask {
+  mask.shape = UIMaskShape.Sprite;
+  mask.sprite = sprite;
+  return mask;
 }
 
 export interface Fixture {

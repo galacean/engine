@@ -10,9 +10,9 @@ import {
   Vector4
 } from "@galacean/engine";
 import { UIMaskMode } from "../../enums/UIMaskMode";
+import { UIMaskShape } from "../../enums/UIMaskShape";
 import type { UIMask } from "../advanced/UIMask";
 import type { UITransform } from "../UITransform";
-import { SpriteMaskShape } from "./SpriteMaskShape";
 
 const epsilon = 1e-12;
 const localRect = new Vector4();
@@ -72,14 +72,13 @@ const vertices = Array.from({ length: 8 }, () => new Vector4());
 
 function getLocalRect(mask: UIMask, out: Vector4): boolean {
   const { size, pivot } = mask.entity.transform as UITransform;
-  const shape = mask.shape;
   let left = 0,
     bottom = 0,
     right = 1,
     top = 1;
-  if (shape instanceof SpriteMaskShape) {
-    if (!shape.sprite?.texture) return false;
-    const positions = shape.sprite._getPositions();
+  if (mask.shape === UIMaskShape.Sprite) {
+    if (!mask.sprite?.texture) return false;
+    const positions = mask.sprite._getPositions();
     left = positions[0].x;
     bottom = positions[0].y;
     right = positions[3].x;
@@ -257,14 +256,14 @@ export class MaskPlane {
 
   resolve(mask: UIMask, vp: Matrix | null, aspect: number, overlayOrigin?: Vector2): boolean {
     this.outside = mask.mode === UIMaskMode.VisibleOutside;
-    const shape = mask.shape;
-    this.texture = shape instanceof SpriteMaskShape ? (shape.sprite?.texture ?? null) : null;
+    const isSprite = mask.shape === UIMaskShape.Sprite;
+    this.texture = isSprite ? (mask.sprite?.texture ?? null) : null;
     if (!getLocalRect(mask, localRect)) return false;
-    if (shape instanceof SpriteMaskShape) {
+    if (isSprite) {
       if (!this.texture) return false;
-      const uv = shape.sprite!._getUVs();
+      const uv = mask.sprite!._getUVs();
       this.uv.set(uv[0].x, uv[0].y, uv[3].x, uv[3].y);
-      this.sampling.set(0.5 / this.texture.width, 0.5 / this.texture.height, shape.alphaThreshold, 0);
+      this.sampling.set(0.5 / this.texture.width, 0.5 / this.texture.height, mask.alphaThreshold, 0);
     }
     const w = mask.entity.transform.worldMatrix;
     // Map the normalized effective quad to local coordinates before applying the world transform.
