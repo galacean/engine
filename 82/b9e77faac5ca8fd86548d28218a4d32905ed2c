@@ -1,0 +1,16 @@
+world/demos/seed-world/SeedWorldDemo.ts
+  h_ddbf152d31b140 3601-3604
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHost.ts
+  h_ddbf152d31b140 177,179-180,183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "82b9e77faac5ca8fd86548d28218a4d32905ed2c",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
