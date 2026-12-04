@@ -603,23 +603,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
   /**
    * @internal
    */
-  _getWorldUniformScaling(): boolean {
-    if (this._isContainDirtyFlag(TransformModifyFlags.IsWorldUniformScaling)) {
-      const localUniformScaling = this._localUniformScaling;
-      if (localUniformScaling) {
-        const parent = this._getParentTransform();
-        this._worldUniformScaling = localUniformScaling && (parent ? parent._getWorldUniformScaling() : true);
-      } else {
-        this._worldUniformScaling = false;
-      }
-      this._setDirtyFlagFalse(TransformModifyFlags.IsWorldUniformScaling);
-    }
-    return this._worldUniformScaling;
-  }
-
-  /**
-   * @internal
-   */
   _copyLocalPoseFrom(source: Transform): void {
     const { _position: position, _rotation: rotation, _rotationQuaternion: rotationQuaternion, _scale: scale } = this;
 
@@ -930,6 +913,20 @@ export class Transform extends Component implements ICloneHook<Transform> {
     } else {
       this._updateWorldScaleFlag(TransformModifyFlags.WmWs);
     }
+  }
+
+  private _getWorldUniformScaling(): boolean {
+    if (this._isContainDirtyFlag(TransformModifyFlags.IsWorldUniformScaling)) {
+      const localUniformScaling = this._localUniformScaling;
+      if (localUniformScaling) {
+        const parent = this._getParentTransform();
+        this._worldUniformScaling = localUniformScaling && (parent ? parent._getWorldUniformScaling() : true);
+      } else {
+        this._worldUniformScaling = false;
+      }
+      this._setDirtyFlagFalse(TransformModifyFlags.IsWorldUniformScaling);
+    }
+    return this._worldUniformScaling;
   }
 
   //--------------------------------------------------------------deprecated----------------------------------------------------------------
