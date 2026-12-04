@@ -36,6 +36,13 @@ Shader "Pipeline/DeferredLighting" {
       sampler2D material_GBuffer3;
       sampler2D material_GBuffer4;
 
+      // 灯数据纹理：一盏灯占 4 个 RGBA32F 纹素 —— (位置 xyz, 距离)、(颜色 rgb, 0)、
+      // (方向 xyz, 角度余弦)、(半影余弦, 0, 0, 0)，一行 64 盏。由 LightTileCulling._packLightData 填充。
+      // 从纹理读灯，而不是按 SCENE_POINT_LIGHT_COUNT 开 uniform 数组，灯数变化不再牵动材质编译。
+      sampler2D scene_LightDataTexture;
+      // (每行盏数, 行数, 点光数, 聚光数)
+      vec4 scene_LightDataParams;
+
       // 逐图块灯位掩码的三个 uniform 现在统一由 ShaderLibrary/Lighting/Light.glsl 声明，
       // 前向（Forward+）与延迟共用同一套绑定，这里不再重复声明，否则会报 Redefinition。
 
@@ -225,6 +232,19 @@ Shader "Pipeline/DeferredLighting" {
         return (diffuse + specular) * lightColor * NoL;
       }
 
+      // 取灯数据纹理里第 lightIndex 盏灯的第 texel 个纹素。
+      vec4 fetchLightTexel(int lightIndex, int texel) {
+        int perLight = 4;
+        int perRow = int(scene_LightDataParams.x);
+        int row = lightIndex / perRow;
+        int col = lightIndex - row * perRow;
+        vec2 uv = vec2(
+          (float(col * perLight + texel) + 0.5) / float(perRow * perLight),
+          (float(row) + 0.5) / scene_LightDataParams.y
+        );
+        return texture2D(scene_LightDataTexture, uv);
+      }
+
       // 单盏点光的贡献。参数化是为了让「图块列表遍历」与「全灯遍历」共用同一份求值，
       // 两条路径的灯序号来源不同，光照公式必须完全一致。
       #ifdef SCENE_POINT_LIGHT_COUNT
@@ -302,6 +322,84 @@ Shader "Pipeline/DeferredLighting" {
         );
       }
       #endif
+
+      // ---- 灯数据纹理版本：不依赖 SCENE_POINT/SPOT_LIGHT_COUNT，灯数变化不重编译 ----
+      // 图层掩码排在纹素 3 的 y / z 两半（各 16 位），与 ivec2 形式的 cullingMask 对齐。
+      ivec2 lightTexelCullingMask(int lightIndex) {
+        vec4 texel3 = fetchLightTexel(lightIndex, 3);
+        return ivec2(int(texel3.y + 0.5), int(texel3.z + 0.5));
+      }
+
+      vec3 evalPointLightTex(int i, vec3 positionWS, vec3 normal, vec3 viewDir, vec3 f0, float specularF90, vec3 diffuseColor, float roughness, vec3 energyCompensation) {
+        vec4 texel0 = fetchLightTexel(i, 0);
+        vec4 texel1 = fetchLightTexel(i, 1);
+        vec3 toLight = texel0.xyz - positionWS;
+        float distanceSquared = dot(toLight, toLight);
+        float range = texel0.w;
+        float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
+        if (rangeAttenuation <= 0.0) {
+          return vec3(0.0);
+        }
+        vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
+        return shadeLight(
+          normal,
+          viewDir,
+          lightDir,
+          texel1.rgb * rangeAttenuation,
+          f0,
+          specularF90,
+          diffuseColor,
+          roughness,
+          energyCompensation
+        );
+      }
+
+      vec3 evalSpotLightTex(int i, int shadowIndex, vec3 positionWS, vec3 normal, vec3 viewDir, vec3 f0, float specularF90, vec3 diffuseColor, float roughness, vec3 energyCompensation) {
+        vec4 texel0 = fetchLightTexel(i, 0);
+        vec4 texel1 = fetchLightTexel(i, 1);
+        vec4 texel2 = fetchLightTexel(i, 2);
+        vec4 texel3 = fetchLightTexel(i, 3);
+        vec3 toLight = texel0.xyz - positionWS;
+        float distanceSquared = dot(toLight, toLight);
+        float range = texel0.w;
+        float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
+        if (rangeAttenuation <= 0.0) {
+          return vec3(0.0);
+        }
+        vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
+        float angleCos = dot(lightDir, -texel2.xyz);
+        float spotEffect = smoothstep(texel3.x, texel2.w, angleCos);
+        if (spotEffect <= 0.0) {
+          return vec3(0.0);
+        }
+
+        float spotShadow = 1.0;
+        #ifdef SCENE_SPOT_SHADOW
+          if (shadowIndex == int(scene_SpotShadowParams.x)) {
+            vec4 shadowCoord = scene_SpotShadowMatrix * vec4(positionWS, 1.0);
+            if (shadowCoord.z > 0.0 && shadowCoord.z < 1.0 && shadowCoord.w > 0.0) {
+              vec2 uv = shadowCoord.xy / shadowCoord.w;
+              if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+                float depth = texture2D(scene_SpotShadowMap, uv).r;
+                spotShadow = (shadowCoord.z - scene_SpotShadowParams.z) > depth ? 0.0 : 1.0;
+              }
+            }
+            spotShadow = mix(1.0, spotShadow, scene_SpotShadowParams.y);
+          }
+        #endif
+
+        return shadeLight(
+          normal,
+          viewDir,
+          lightDir,
+          texel1.rgb * spotEffect * rangeAttenuation * spotShadow,
+          f0,
+          specularF90,
+          diffuseColor,
+          roughness,
+          energyCompensation
+        );
+      }
 
       void frag(Varyings v) {
         vec4 gb0 = texture2D(material_GBuffer0, v.v_uv);
@@ -405,13 +503,16 @@ Shader "Pipeline/DeferredLighting" {
             // 索引列表驱动：只遍历本图块自己的灯。这是去掉 32 盏掩码上限的关键——
             // 灯序号从列表纹理里取，循环次数等于本图块灯数，与场景总灯数无关。
             // 动态下标索引 uniform 数组只在 GLSL ES 3.00（WebGL2）合法，WebGL1 走下面的掩码路径。
+            // 循环上界用固定容量常量，真实灯数来自 scene_LightCounts，灯全从数据纹理取，
+            // 因此这个分支不需要任何 SCENE_*_LIGHT_COUNT 宏，灯数变化不触发材质重编译。
+            const int LIGHT_TEX_ITER_MAX = 256;
             vec2 punctualTilePos = floor((gl_FragCoord.xy - scene_LightTileOrigin) / scene_LightTileParams.z);
             int tileCount = tileLightCount(punctualTilePos);
             // 计数写满槽位说明该图块可能溢出，回退为全灯循环，保证一盏都不漏
             bool listOverflow = tileCount >= int(scene_LightTileListParams.z);
             int iterLimit = listOverflow ? lightTotal : min(tileCount, lightTotal);
 
-            for (int s = 0; s < LIGHT_ITER_MAX; s++) {
+            for (int s = 0; s < LIGHT_TEX_ITER_MAX; s++) {
               if (s >= iterLimit) {
                 break;
               }
@@ -421,39 +522,34 @@ Shader "Pipeline/DeferredLighting" {
               }
 
               if (lightIndex < pointLightCount) {
-                #ifdef SCENE_POINT_LIGHT_COUNT
-                  if (!isRendererCulledByLight(rendererLayer, scene_PointLightCullingMask[lightIndex])) {
-                    color += evalPointLight(
-                      lightIndex,
-                      positionWS,
-                      normal,
-                      viewDir,
-                      f0,
-                      specularF90,
-                      diffuseColor,
-                      roughness,
-                      energyCompensation
-                    );
-                  }
-                #endif
+                if (!isRendererCulledByLight(rendererLayer, lightTexelCullingMask(lightIndex))) {
+                  color += evalPointLightTex(
+                    lightIndex,
+                    positionWS,
+                    normal,
+                    viewDir,
+                    f0,
+                    specularF90,
+                    diffuseColor,
+                    roughness,
+                    energyCompensation
+                  );
+                }
               } else {
-                #ifdef SCENE_SPOT_LIGHT_COUNT
-                  int spotIndex = lightIndex - pointLightCount;
-                  if (!isRendererCulledByLight(rendererLayer, scene_SpotLightCullingMask[spotIndex])) {
-                    color += evalSpotLight(
-                      spotIndex,
-                      spotIndex,
-                      positionWS,
-                      normal,
-                      viewDir,
-                      f0,
-                      specularF90,
-                      diffuseColor,
-                      roughness,
-                      energyCompensation
-                    );
-                  }
-                #endif
+                if (!isRendererCulledByLight(rendererLayer, lightTexelCullingMask(lightIndex))) {
+                  color += evalSpotLightTex(
+                    lightIndex - pointLightCount,
+                    lightIndex - pointLightCount,
+                    positionWS,
+                    normal,
+                    viewDir,
+                    f0,
+                    specularF90,
+                    diffuseColor,
+                    roughness,
+                    energyCompensation
+                  );
+                }
               }
             }
           #else

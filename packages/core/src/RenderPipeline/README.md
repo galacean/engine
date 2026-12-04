@@ -92,7 +92,8 @@ CPU 侧把点光、聚光的包围球投影成屏幕矩形，打 16×16 图块�
 
 ## 已知限制
 
-- **灯数仍在编译期宏里**（`SCENE_POINT_LIGHT_COUNT`），灯数变化会触发材质重编译。逐图块索引列表已经把单图块参与计算的灯数压到实际覆盖数，但灯循环上界仍由宏决定，要彻底解除得把灯数据搬进纹理、循环上界改成运行期 uniform。
+- **延迟路径的灯数据已搬进纹理**：`LightTileCulling` 每帧把灯写进一张 `RGBA32F`（一盏灯 4 个纹素：位置+距离 / 颜色 / 方向+角度余弦 / 半影余弦+图层掩码），`DeferredLighting` 在 WebGL2 分支上按图块列表从纹理取灯，循环上界是固定常量，容量 256 盏（`MAX_LIGHT_DATA`），不再受 uniform 数组 32 盏限制。
+- **前向路径仍是 uniform 数组**：`LightManager._maxLight = 32` 是前向 `SCENE_POINT_LIGHT_COUNT` / `SCENE_SPOT_LIGHT_COUNT` 的数组容量，宏值固定、增删灯不重编译，但前向一次最多算 32 盏点光 + 32 盏聚光。要把前向也抬上去，得让 `getPointLight` 一类入口改读同一张灯数据纹理。
 - **G-buffer 附件格式固定**：附件格式还没参数化，改精度只能改 `DeferredLightingFeatures.gBufferFormats`。
 - **`renderScale` 已支持**（0.1~2，默认 1）：内部颜色目标、G-buffer、逐图块网格一起按缩放后的尺寸分配，最后由 FinalBlit 放大回视口。非 1 时会强制走内部颜色目标；缩放过时后台缓冲的 `blitFramebuffer` 回填被跳过（尺寸不一致属非法操作），背景交给 Background 步骤重画。
 - **聚光灯阴影可用**：`DeferredRenderPipeline.spotShadowsEnabled` 可开，开启后主相机不再黑屏（根因是阴影 pass 清队列后只重填了 `elements`、没补 `sortBatch` + `uploadBuffer`，G-buffer 拿到空列表）。

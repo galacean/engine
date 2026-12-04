@@ -328,11 +328,11 @@ export class LightTileCulling {
    * 把灯的属性写进一张浮点纹理，并绑到场景数据。
    * @remarks
    * 每盏灯占 {@link LightTileCulling.LIGHT_DATA_TEXELS} 个纹素：
-   * `(位置 xyz, 距离)`、`(颜色 rgb, 0)`、`(方向 xyz, 角度余弦)`、`(半影余弦, 0, 0, 0)`。
+   * `(位置 xyz, 距离)`、`(颜色 rgb, 0)`、`(方向 xyz, 角度余弦)`、`(半影余弦, 掩码低 16 位, 掩码高 16 位, 0)`。
    * 点光的方向、角度与半影写 0，聚光按灯自身的世界朝向填。
    *
    * 这张纹理是去掉 `SCENE_POINT_LIGHT_COUNT` 编译期上限的基础：灯数改由
-   * `scene_LightDataParams.zw` 提供，材质不需要因为灯数变化重新编译。
+   * `scene_LightDataParams.zw` 提供，延迟光照直接从纹理取灯，材质不需要因为灯数变化重新编译。
    */
   private _packLightData(lights: Array<PointLight | SpotLight>, pointCount: number, camera: Camera): void {
     const perLight = LightTileCulling.LIGHT_DATA_TEXELS;
@@ -366,6 +366,12 @@ export class LightTileCulling {
       data[base + 5] = color.g;
       data[base + 6] = color.b;
       data[base + 7] = 0;
+
+      // 图层掩码拆成两个 16 位放进纹素 3 的 y / z，与 shader 里 ivec2 形式的
+      // cullingMask 对齐；着色器读纹理即可完成图层剔除，不必再依赖 uniform 数组。
+      const cullingMask = light.cullingMask;
+      data[base + 13] = cullingMask & 65535;
+      data[base + 14] = (cullingMask >>> 16) & 65535;
 
       if (i >= pointCount) {
         const spot = <SpotLight>light;
