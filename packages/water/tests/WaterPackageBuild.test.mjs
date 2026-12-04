@@ -104,7 +104,7 @@ test("dist/water-*.{js,d.mts} satisfy syntax, zero-glob, zero-relative-URL, and 
     execFileSync(process.execPath, ["--check", jsPath], { stdio: "pipe" });
 
     assert.doesNotMatch(jsCode, /import\.meta\.glob\b/, `${name}.js must not contain import.meta.glob`);
-    assert.doesNotMatch(jsCode, /new URL\(\s*["']\.\//, `${name}.js must not contain relative new URL('./...')`);
+    assert.doesNotMatch(jsCode, /new URL\(\s*["']\.\.?\//, `${name}.js must not contain a relative asset URL`);
 
     const jsImports = [
       ...[...jsCode.matchAll(/\bimport\s+(?:[^"'`]+?\s+from\s+)?["']([^"']+)["']/g)].map((m) => m[1]),
@@ -115,6 +115,17 @@ test("dist/water-*.{js,d.mts} satisfy syntax, zero-glob, zero-relative-URL, and 
     } else {
       for (const spec of jsImports) {
         assert.match(spec, allowedNative, `${name}.js imported disallowed specifier '${spec}'`);
+      }
+    }
+
+    if (name === "water-runtime") {
+      for (const texture of ["river-default-normals.ktx2", "river-default-foam.ktx2"]) {
+        const asset = `Water/Textures/${texture}`;
+        const bytes = await readFile(path.join(rootDir, "packages/water/src/water/native/assets", asset));
+        assert.ok(
+          jsCode.includes(`"${asset}":"data:image/ktx2;base64,${bytes.toString("base64")}"`),
+          `${texture} must be available to standalone runtime consumers`
+        );
       }
     }
 
@@ -311,7 +322,7 @@ test("Vite builds a standalone exported project importing dist/water-runtime.js 
     assert.ok(jsChunks.length >= 1, "Expected Vite build to emit main JS chunk");
     for (const chunk of jsChunks) {
       assert.doesNotMatch(chunk.code, /import\.meta\.glob\b/);
-      assert.doesNotMatch(chunk.code, /new URL\(\s*["']\.\//);
+      assert.doesNotMatch(chunk.code, /new URL\(\s*["']\.\.?\//);
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

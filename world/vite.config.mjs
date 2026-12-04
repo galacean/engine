@@ -657,29 +657,10 @@ function mobileDiagPlugin() {
   };
 }
 
-/** Trim 40+ unused foreign Zod v4 locale tables (~400 KB raw) while keeping en, zhCN, and zhTW intact. */
-function trimUnusedZodLocalesPlugin() {
-  return {
-    name: "trim-unused-zod-locales",
-    enforce: "pre",
-    load(id) {
-      if (/[\\/]zod[\\/]v4[\\/]locales[\\/]index\.js$/.test(id)) {
-        return [
-          'export { default as en } from "./en.js";',
-          'export { default as zhCN } from "./zh-CN.js";',
-          'export { default as zhTW } from "./zh-TW.js";'
-        ].join("\n");
-      }
-      return null;
-    }
-  };
-}
-
 export default {
   root: flashApp ? path.join(world, "demos", demo) : root,
   base: "./",
   plugins: [
-    trimUnusedZodLocalesPlugin(),
     ...(!flashApp ? [mobileDiagPlugin(), previewGzipPlugin()] : []),
     workspaceEngine(),
     projectAssets(root, { pugcCompatible: flashApp }),

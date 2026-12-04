@@ -37,6 +37,7 @@ export class ConstructionDecorationLights {
   readonly root: Entity;
   readonly metrics = { active: 0, allocated: 0, updates: 0 };
   private readonly emitters: PointLight[] = [];
+  private readonly pointLightPadding: { readonly root: Entity; count: number };
   private rootWorldFlag?: BoolUpdateFlag;
   private readonly positions = new Float32Array(32);
   private readonly colors = new Float32Array(32);
@@ -66,6 +67,7 @@ export class ConstructionDecorationLights {
     this.policy = new ConstructionDecorationLightPolicy(budget);
     this.root = parent.createChild("MasonryLocalLights");
     this.root.isActive = false;
+    this.pointLightPadding = { root: this.root, count: 0 };
     this.rootWorldFlag = (
       this.root.transform as { registerWorldChangeFlag?: () => BoolUpdateFlag }
     ).registerWorldChangeFlag?.();
@@ -128,6 +130,7 @@ export class ConstructionDecorationLights {
         light = slot.descriptor,
         energy = (light?.intensity ?? 0) * slot.weight,
         emitter = this.emitters[i];
+      emitter.enabled = Boolean(light && energy > 0);
       if (light && energy > 0) {
         const position = light.position,
           x = position[0],
@@ -153,13 +156,9 @@ export class ConstructionDecorationLights {
         emitter.color.set(0, 0, 0, 1);
       }
     }
-    // Keep SCENE_POINT_LIGHT_COUNT binary (0 when far from all lanterns, full pool budget when
-    // >= 1 lantern emits). Idle slots carry zero color and zero energy so GLSL early-outs them
-    // with identical shading, avoiding 1->2->3->4 shader-variant recompilation freezes in villages.
+    // Keep the village variant stable by padding the GPU data after real lights are packed.
     const poolActive = this.metrics.active > 0;
-    for (let i = 0; i < this.emitters.length; i++) {
-      this.emitters[i].enabled = poolActive;
-    }
+    this.pointLightPadding.count = poolActive ? this.emitters.length - this.metrics.active : 0;
     this.metrics.updates++;
     this.lastKeepPoolActive = keepPoolActive;
     // Callers may keep the parent active. Only enabled emitters register with the scene.
@@ -170,6 +169,7 @@ export class ConstructionDecorationLights {
       this.publishedScene = undefined;
     }
     ConstructionDecorationLights.publishers.set(scene, this);
+    scene._lightManager._pointLightPadding = this.pointLightPadding;
     this.publish();
   }
   private publish() {
@@ -244,6 +244,7 @@ export class ConstructionDecorationLights {
     this.publishedFallback = -1;
     this.metrics.active = 0;
     if (ConstructionDecorationLights.publishers.get(this.root.scene!) === this) {
+      this.root.scene!._lightManager._pointLightPadding = undefined;
       this.publish();
       this.root.scene!.shaderData.setInt(pointMaskProperty, 0);
       this.root.scene!.shaderData.setInt(legacyMaskProperty, 0);

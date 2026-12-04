@@ -1452,29 +1452,37 @@ describe("Building system optimization invariants", () => {
       render(0, 0);
       pool.update(lights.slice(0, 1), camera, 0);
       render(0, 0);
-      // 1 emitting lantern activates all 4 pool slots (idle slots carry zero color & legacy=0)
-      // so SCENE_POINT_LIGHT_COUNT jumps directly 0 -> 4 without 1->2->3->4 shader churn.
       pool.update(lights.slice(0, 1), camera, 1);
-      render(4, 0b1111, 0b0001);
-      expect(slots[1].color.r + slots[1].color.g + slots[1].color.b).toBe(0);
+      render(4, 0b0001);
+      expect(slots.slice(1).every((light) => !light.enabled)).toBe(true);
+      expect([...data.getIntArray("scene_PointLightCullingMask")!].slice(2, 8)).toEqual([0, 0, 0, 0, 0, 0]);
+      pool.root.isActive = false;
+      render(0, 0);
+      pool.root.isActive = true;
+      render(4, 0b0001);
 
-      // Disabling a still-bright slot must clear its wall lighting without another pool update.
+      // Add authored lights after the lantern. Padding yields to them without waiting for another pool update.
+      const addExternal = () => scene.createRootEntity("External").addComponent(PointLight);
+      const otherLights = Array.from({ length: 9 }, addExternal);
+      otherLights[8].color.set(0.42, 0, 0, 1);
+      render(10, 0b0001);
+      expect(data.getFloatArray("scene_PointLightColor")![27]).toBeCloseTo(0.42);
+
+      // A still-bright disabled slot clears its wall lighting without another pool update.
       slots[0].enabled = false;
-      render(3, 0b111, 0);
-      const otherLights = Array.from({ length: 10 }, () => scene.createRootEntity().addComponent(PointLight));
+      render(10, 0);
+      otherLights.push(addExternal());
       slots[0].enabled = true;
-      // Slots 1..3 remain at indices 0..2 (owned=0b111, legacy=0); slot 0 registers after otherLights -> fallback bit 0.
-      render(10, 0b111, 0, 1);
+      render(10, 0, 0, 1); // Registered after ten authored lights.
       slots[0].entity.isActive = false;
-      render(10, 0b111, 0, 0);
+      render(10, 0);
       slots[0].entity.isActive = true;
-      render(10, 0b111, 0, 1);
+      render(10, 0, 0, 1);
       for (const light of otherLights) light.entity.destroy();
-      // Re-attached slot 0 sits at index 3 (after slots 1..3), so legacy bit moves to index 3.
-      render(4, 0b1111, 0b1000);
+      render(4, 0b0001);
 
       slots[0].cullingMask = Layer.Layer0;
-      render(4, 0b1111, 0);
+      render(4, 0b0001, 0);
       slots[0].cullingMask = WorldLayer.Building;
       const external = scene.createRootEntity("External").addComponent(PointLight);
       // Walking from 1 -> 2 -> 3 -> 4 -> 6 nearby lanterns keeps SCENE_POINT_LIGHT_COUNT constant at 5 (1 external + 4 pool)!
@@ -1491,8 +1499,7 @@ describe("Building system optimization invariants", () => {
       external.enabled = false;
       pool.update(lights.slice(1, 4), camera, 1);
       expect(pool.metrics.active).toBe(3);
-      // Slots 1..3 occupy packed indices 0..2 while re-attached slot 0 occupies index 3.
-      render(4, 0b1111, 0b0111);
+      render(4, 0b0111);
 
       lights[1].color = [0, 0, 0];
       lights[2].intensity = 0;

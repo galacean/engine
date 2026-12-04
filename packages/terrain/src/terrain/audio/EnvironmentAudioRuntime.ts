@@ -71,6 +71,9 @@ const STEP_CLIPS: Record<"grass" | "dirt" | "water" | "snow", readonly Environme
   snow: ["step-snow-1", "step-snow-2", "step-snow-3", "step-snow-4"]
 };
 
+// Keep late playback within a single stride at the navigation cadence.
+const MAX_FOOTSTEP_DELAY_SECONDS = 0.25;
+
 // Immutable asset calibration is computed once, independently of voice starts and per-frame attenuation.
 const ASSET_GAIN_DB = new Map<EnvironmentAudioClip, number>(
   (Object.keys(ENVIRONMENT_AUDIO_ASSETS) as EnvironmentAudioClip[]).map((clip) => [
@@ -89,6 +92,8 @@ export class EnvironmentAudioRuntime extends Script {
   private readonly propagation = new AudioPropagation();
   private readonly mix = { volume: 0, lowPassFrequency: 22050, volumeTimeConstant: 0, filterTimeConstant: 0 };
   private readonly eventEmitter = createEnvironmentAudioEmitter("wind");
+  private readonly stepEmitter = createEnvironmentAudioEmitter("step-grass-1", "step", true);
+  private stepDeadline = -Infinity;
   private readonly errors = new Map<string, string>();
   private readonly pendingThunder = Array.from({ length: 8 }, () => ({
     id: 0,
@@ -215,6 +220,7 @@ export class EnvironmentAudioRuntime extends Script {
           this._addResourceReferCount(clip, 1);
           this.clips.set(id, clip);
           this.errors.delete(id);
+          if (id === this.stepEmitter.clip) this.playPendingFootstep();
         } catch (error) {
           this.requestedClips.delete(id);
           if (!this.destroyed && !this.pendingDestroy) this.errors.set(id, String(error));
@@ -263,6 +269,7 @@ export class EnvironmentAudioRuntime extends Script {
   }
   setDucked(value: boolean): void {
     this.ducked = value;
+    if (value) this.stepDeadline = -Infinity;
   }
   resetWorld(): void {
     this.pendingCount = 0;
@@ -399,17 +406,28 @@ export class EnvironmentAudioRuntime extends Script {
 
   footstep(surface: "grass" | "dirt" | "water" | "snow", position: AudioPoint): void {
     if (!this.playbackActive || this.ducked) return;
-    for (const clipId of STEP_CLIPS[surface]) this.requestClip(clipId);
-    const emitter = this.eventEmitter;
-    emitter.id = "step";
-    emitter.clip = STEP_CLIPS[surface][this.stepSerial++ % 4]!;
+    const variants = STEP_CLIPS[surface];
+    const emitter = this.stepEmitter;
+    emitter.clip = variants[this.stepSerial++ % variants.length]!;
     emitter.eventId = this.stepSerial;
-    emitter.cellX = undefined;
-    emitter.cellZ = undefined;
-    emitter.position = position;
-    emitter.occlusion = 0;
+    emitter.position!.x = position.x;
+    emitter.position!.y = position.y;
+    emitter.position!.z = position.z;
     emitter.gain = surface === "water" ? 0.6 : 0.48;
     emitter.reach = 15;
+    // Retain only the most recent step while its clip is loading.
+    this.stepDeadline = AudioManager.currentTime + MAX_FOOTSTEP_DELAY_SECONDS;
+    this.requestClip(emitter.clip);
+    for (const clip of variants) this.requestClip(clip);
+    this.playPendingFootstep();
+  }
+
+  private playPendingFootstep(): void {
+    if (AudioManager.currentTime > this.stepDeadline || !this.playbackActive || this.ducked) return;
+    const emitter = this.stepEmitter;
+    const clip = this.clips.get(emitter.clip);
+    if (!clip || clip.destroyed || clip.pendingDestroy) return;
+    this.stepDeadline = -Infinity;
     this.makeVoice(emitter, false);
   }
 
@@ -543,6 +561,7 @@ export class EnvironmentAudioRuntime extends Script {
     voice.source.stop();
   }
   private stopOneShots(): void {
+    this.stepDeadline = -Infinity;
     for (let i = 0; i < this.voices.length; i++) if (!this.voices[i]!.source.loop) this.release(this.voices[i]!);
   }
 
@@ -595,6 +614,7 @@ export class EnvironmentAudioRuntime extends Script {
 
   override onDisable(): void {
     this.pendingCount = 0;
+    this.stepDeadline = -Infinity;
     for (let i = 0; i < this.voices.length; i++) this.release(this.voices[i]!);
   }
 

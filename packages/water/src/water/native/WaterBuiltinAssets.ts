@@ -41,6 +41,14 @@ export function configureWaterBuiltinAssets(engine: Engine, resolve: (path: stri
   resolvers.set(engine, resolve);
 }
 
+/** Resolve a native asset for either the Vite bundle or the configured project host. */
+export function resolveWaterBuiltinAssetUrl(engine: Engine, path: string): string {
+  const resolve = resolvers.get(engine);
+  if (resolve) return resolve(path);
+  const staticAsset = builtinWaterAssetUrls[`./assets/${path}`];
+  return staticAsset ? new URL(staticAsset, import.meta.url).href : new URL(path, BUILTIN_WATER_PROJECT_URL).href;
+}
+
 async function textures(engine: Engine): Promise<TextureAsset[]> {
   let loading = converted.get(engine);
   if (loading) return loading;
@@ -63,10 +71,7 @@ export async function loadBuiltinWaterTexture(engine: Engine, path: string, sign
   if (!asset || !["Texture", "KTX2"].includes(asset.type)) throw new Error(`Missing native Water texture '${path}'.`);
   if (asset.sha256 !== builtinWaterTextureDescriptor(path).contentHash)
     throw new Error(`Native Water texture '${path}' does not match the packaged conversion identity.`);
-  const staticAsset = builtinWaterAssetUrls[`./assets/${path}`];
-  const url =
-    resolvers.get(engine)?.(path) ??
-    (staticAsset ? new URL(staticAsset, import.meta.url).href : new URL(path, BUILTIN_WATER_PROJECT_URL).href);
+  const url = resolveWaterBuiltinAssetUrl(engine, path);
   const engineCacheExisting = loadedBuiltinTextures.get(engine);
   // A delivery URL can alias another asset. Cache only the validated logical texture.
   const existingTexture = engineCacheExisting?.get(path);

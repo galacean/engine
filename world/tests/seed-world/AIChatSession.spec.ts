@@ -83,6 +83,32 @@ describe("AIChatSession", () => {
     toolCallSequence = 0;
   });
 
+  it("stops waiting for a cold agent and resumes the same input after the shared load", async () => {
+    const agent = createTestAgentLoop({ tools: [], definition: testDefinition([]) });
+    const loading = Promise.withResolvers<typeof agent>();
+    const factory = vi.fn(() => loading.promise);
+    const session = new AIChatSession({ agent: factory });
+    const prefetch = session.prefetchAgent();
+    const original = session.submit("inspect this scene");
+
+    const stopped = session.stop();
+    await vi.waitFor(() => expect(session.state).toBe("stopped"));
+    await stopped;
+    expect(session.canContinue).toBe(true);
+    expect(mockedRequest).not.toHaveBeenCalled();
+
+    const resumed = await session.continue();
+    expect(resumed.id).toBe(original.id);
+    expect(factory).toHaveBeenCalledOnce();
+    mockedRequest.mockResolvedValueOnce(final("Done"));
+    loading.resolve(agent);
+    await prefetch;
+    const result = await resumed.completion;
+    expect(await original.completion).toBe(result);
+    expect(mockedRequest).toHaveBeenCalledOnce();
+    session.dispose();
+  });
+
   it("snapshots application references per task and clears them on the next turn", async () => {
     const context = { user_selection_at_submission: { id: "tree-A", kind: "tree" } };
     const session = new AIChatSession({ agent: createTestAgentLoop({ tools: [], definition: testDefinition([]) }) });

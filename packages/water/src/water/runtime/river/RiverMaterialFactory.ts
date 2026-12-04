@@ -49,6 +49,7 @@ import {
   bindWaterSurfaceAppearanceV2Clock,
   updateWaterSurfaceAppearanceV2Clock
 } from "../surface/WaterSurfaceAppearanceV2UniformBinding";
+import { resolveWaterBuiltinAssetUrl } from "../../native/WaterBuiltinAssets";
 import { RIVER_SHADER_PROPERTY } from "./constants";
 import {
   bindRiverFlowClock,
@@ -70,22 +71,6 @@ function getRiverSurfaceOpticsBindingState(material: Material): WaterSurfaceOpti
   const state = createWaterSurfaceOpticsBindingState();
   riverSurfaceOpticsBindingStates.set(material, state);
   return state;
-}
-
-function getRiverDefaultNormalsKtx2Url(): string {
-  try {
-    return new URL("../../resources/river/assets/ktx2/river-default-normals.ktx2", import.meta.url).href;
-  } catch {
-    return "";
-  }
-}
-
-function getRiverDefaultFoamKtx2Url(): string {
-  try {
-    return new URL("../../resources/river/assets/ktx2/river-default-foam.ktx2", import.meta.url).href;
-  } catch {
-    return "";
-  }
 }
 
 const surfaceNormalTextures = new WeakMap<Engine, Texture2D>();
@@ -158,19 +143,14 @@ export function preloadRiverDefaultTextures(engine?: Engine): Promise<void> {
   const inflight = loadingRiverKtx2Promises.get(engine);
   if (inflight) return inflight;
 
-  const normalsUrl = getRiverDefaultNormalsKtx2Url();
-  const foamUrl = getRiverDefaultFoamKtx2Url();
-  if (!normalsUrl || !foamUrl) return Promise.resolve();
-
+  const load = async (path: string) =>
+    engine.resourceManager.load<Texture2D>({
+      url: resolveWaterBuiltinAssetUrl(engine, path),
+      type: AssetType.KTX2
+    });
   const task = Promise.all([
-    engine.resourceManager.load<Texture2D>({
-      url: normalsUrl,
-      type: AssetType.KTX2
-    }),
-    engine.resourceManager.load<Texture2D>({
-      url: foamUrl,
-      type: AssetType.KTX2
-    })
+    load("Water/Textures/river-default-normals.ktx2"),
+    load("Water/Textures/river-default-foam.ktx2")
   ])
     .then(([normalsTex, foamTex]) => {
       if (normalsTex && !normalsTex.destroyed) {

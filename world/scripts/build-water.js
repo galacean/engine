@@ -113,7 +113,7 @@ function resolveWorkspacePackageSource(specifier) {
   return null;
 }
 
-function createPackagedWaterBuiltinAssetsModule() {
+function createPackagedWaterBuiltinAssetsModule(embeddedAssets) {
   return `import { builtinWaterTextureDescriptor } from "./WaterBuiltinTextureIdentity";
 export { builtinWaterTextureDescriptor } from "./WaterBuiltinTextureIdentity";
 import { Texture2D } from "@galacean/engine";
@@ -121,6 +121,11 @@ import { digestSha256Hex } from "../resources/sha256";
 
 export const BUILTIN_WATER_PROJECT_URL = "";
 export const builtinWaterDefaultFiles = [];
+const embeddedAssets = ${JSON.stringify(embeddedAssets)};
+
+export function resolveWaterBuiltinAssetUrl(engine, path) {
+  return embeddedAssets[path] ?? resolvers.get(engine)?.(path);
+}
 
 const resolvers = new WeakMap();
 const converted = new WeakMap();
@@ -373,8 +378,8 @@ function assertJsGuards(outputsByName, metafileOutputs) {
     if (/import\.meta\.glob\b/.test(code)) {
       throw new Error(`Guard failed: ${name}.js must not contain import.meta.glob.`);
     }
-    if (/new URL\(\s*["']\.\//.test(code)) {
-      throw new Error(`Guard failed: ${name}.js must not contain relative new URL('./...').`);
+    if (/new URL\(\s*["']\.\.?\//.test(code)) {
+      throw new Error(`Guard failed: ${name}.js must not contain a relative asset URL.`);
     }
     const meta = metafileOutputs.get(`${name}.js`);
     const imports = meta ? meta.imports.map((entry) => entry.path) : [];
@@ -807,13 +812,22 @@ const waterBuildPlugin = {
     }));
 
     // Replace WaterBuiltinAssets.ts cleanly for packaged builds without touching Engine demos.
-    api.onLoad({ filter: /WaterBuiltinAssets\.ts$/ }, ({ path: filePath }) => {
+    api.onLoad({ filter: /WaterBuiltinAssets\.ts$/ }, async ({ path: filePath }) => {
       if (resolve(filePath) !== BUILTIN_ASSETS_PATH) return;
+      const assetNames = ["river-default-normals.ktx2", "river-default-foam.ktx2"];
+      const embeddedAssets = {};
+      const watchFiles = [filePath];
+      for (const name of assetNames) {
+        const path = `Water/Textures/${name}`;
+        const source = join(waterSrcDir, "native/assets", path);
+        embeddedAssets[path] = `data:image/ktx2;base64,${(await readFile(source)).toString("base64")}`;
+        watchFiles.push(source);
+      }
       return {
-        contents: createPackagedWaterBuiltinAssetsModule(),
+        contents: createPackagedWaterBuiltinAssetsModule(embeddedAssets),
         loader: "js",
         resolveDir: dirname(filePath),
-        watchFiles: [filePath]
+        watchFiles
       };
     });
 
