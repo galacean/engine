@@ -1,0 +1,30 @@
+packages/building/src/building/parts/architecture/BuildingManager.ts
+  h_ddbf152d31b140 87-91,97
+packages/building/src/building/parts/architecture/BuildingRender.ts
+  h_ddbf152d31b140 45
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  h_ddbf152d31b140 214-215,1379-1382,1404
+packages/building/src/building/runtime/BrickPackKernel.ts
+  h_ddbf152d31b140 140-148
+packages/building/src/building/runtime/EngineResidentScene.ts
+  h_ddbf152d31b140 31-35,74,712,724,730-745,752-753
+packages/building/src/building/runtime/EngineRoofFeedback.ts
+  h_ddbf152d31b140 65-73
+packages/core/src/shader/ShaderPass.ts
+  h_ddbf152d31b140 80-85,89-91
+packages/world-planning/src/masonry/NativeBuildingHost.ts
+  h_ddbf152d31b140 2,25-28,63-67
+world/demos/seed-world/SeedWorldDemo.ts
+  h_ddbf152d31b140 247,249,1403-1434,3625-3627,3629
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6d5bb3294abdb4a630fe3f7b2ff579b6d41ad46c",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

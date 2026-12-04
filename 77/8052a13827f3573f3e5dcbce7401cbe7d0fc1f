@@ -1,0 +1,14 @@
+world/demos/seed-world/SeedWorldDemo.ts
+  h_ddbf152d31b140 4237,4257-4264,4267,4283-4284,4297-4298,4303,4308,4310,4378
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "778052a13827f3573f3e5dcbce7401cbe7d0fc1f",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

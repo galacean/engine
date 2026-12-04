@@ -1,0 +1,30 @@
+packages/building/src/building/parts/architecture/BuildingManager.ts
+  h_ddbf152d31b140 90-94
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  h_ddbf152d31b140 48,216-220,1386-1398,1681,1695
+packages/building/src/building/runtime/ConstructionDecorationLights.ts
+  h_ddbf152d31b140 131,151-153,155-161,166
+packages/building/tests/BuildingOptimization.spec.ts
+  h_ddbf152d31b140 1416,1450,1455-1456,1458-1459,1461,1463,1466-1467,1469,1471,1473-1474,1477,1480,1485-1489,1492-1495,1500,1503,1505
+packages/world-planning/src/masonry/NativeBuildingHost.ts
+  h_ddbf152d31b140 27-31
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_ddbf152d31b140 106-107,159-160,463-467,636,649-652,655,668,720-727,731-737,740-743,866-869,871
+world/demos/seed-world/SeedWorldDemo.ts
+  h_ddbf152d31b140 249,1405,1407,1423-1424,1426-1455,4404-4406
+world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
+  h_ddbf152d31b140 449-502,540-576,585
+world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
+  h_ddbf152d31b140 497,501
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e4b82ba80acb5fbd49ac6524a0d44dfaaab4d71f",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
