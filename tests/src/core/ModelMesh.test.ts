@@ -710,4 +710,169 @@ describe("ModelMesh Test", async function () {
       buffer.destroy();
     }
   });
+
+  it("reads non-position attributes from new byte offsets after a layout change", () => {
+    const mesh = new ModelMesh(engine);
+    const buffer = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3, 4, 5, 6, 0.1, 0.2, 0.3, 0.4]),
+      BufferUsage.Static,
+      true
+    );
+    try {
+      mesh.setVertexBufferBinding(buffer, 40, 0);
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.Normal, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.UV, 24, VertexElementFormat.Vector2, 0)
+      ]);
+      expect(mesh.getNormals()![0]).toMatchObject({ x: 1, y: 2, z: 3 });
+      expect(mesh.getUVs()![0].x).toBeCloseTo(0.1);
+      expect(mesh.getUVs()![0].y).toBeCloseTo(0.2);
+
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.UV, 32, VertexElementFormat.Vector2, 0)
+      ]);
+      expect(mesh.getNormals()![0]).toMatchObject({ x: 4, y: 5, z: 6 });
+      expect(mesh.getUVs()![0].x).toBeCloseTo(0.3);
+      expect(mesh.getUVs()![0].y).toBeCloseTo(0.4);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it("preserves pending normal writes and clears superseded pending writes across setVertexElements", () => {
+    const mesh = new ModelMesh(engine);
+    const readable = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3, 0, 0, 1]),
+      BufferUsage.Static,
+      true
+    );
+    const unreadable = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([9, 9, 9]),
+      BufferUsage.Static,
+      false
+    );
+    try {
+      mesh.setVertexBufferBinding(readable, 24, 0);
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.Vector3, 0)
+      ]);
+      expect(mesh.getNormals()![0]).toMatchObject({ x: 0, y: 0, z: 1 });
+
+      mesh.setNormals([new Vector3(0, 1, 0)]);
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.Vector3, 0)
+      ]);
+      mesh.uploadData(false);
+      expect(new Float32Array(readable.data!.buffer).slice(3, 6)).toEqual(new Float32Array([0, 1, 0]));
+
+      mesh.setPositions([new Vector3(4, 5, 6)]);
+      mesh.setVertexBufferBinding(unreadable, 12, 1);
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 1)]);
+      expect(() => mesh.uploadData(false)).not.toThrow();
+    } finally {
+      mesh.destroy();
+      readable.destroy();
+      unreadable.destroy();
+    }
+  });
+
+  it("reads attributes cleanly after removing and re-adding or appending vertex elements", () => {
+    const mesh = new ModelMesh(engine);
+    const buffer = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3, 0, 1, 0]),
+      BufferUsage.Static,
+      true
+    );
+    try {
+      mesh.setVertexBufferBinding(buffer, 24, 0);
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.Vector3, 0)
+      ]);
+      expect(mesh.getNormals()![0]).toMatchObject({ x: 0, y: 1, z: 0 });
+
+      mesh.setVertexElements([]);
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.Vector3, 0)
+      ]);
+      expect(mesh.getPositions()![0]).toMatchObject({ x: 1, y: 2, z: 3 });
+      expect(mesh.getNormals()![0]).toMatchObject({ x: 0, y: 1, z: 0 });
+      expect(() => mesh.uploadData(false)).not.toThrow();
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it("returns null on unbound slots and resets internal vertex element state after setVertexElements", () => {
+    const mesh = new ModelMesh(engine);
+    const dynamicMesh = new ModelMesh(engine);
+    const releasedMesh = new ModelMesh(engine);
+    const buffer = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3]),
+      BufferUsage.Static,
+      true
+    );
+    try {
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      expect(mesh.getPositions()).toBeNull();
+
+      mesh.setVertexBufferBinding(buffer, 12, 0);
+      expect(mesh.getPositions()![0]).toMatchObject({ x: 1, y: 2, z: 3 });
+
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 1)]);
+      expect(mesh.getPositions()).toBeNull();
+
+      dynamicMesh.setPositions([new Vector3(7, 8, 9)]);
+      dynamicMesh.uploadData(false);
+      dynamicMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      expect(dynamicMesh.getPositions()).toBeNull();
+
+      dynamicMesh.setVertexBufferBinding(buffer, 12, 0);
+      dynamicMesh.setNormals([new Vector3(0, 1, 0)]);
+      dynamicMesh.uploadData(false);
+      expect(new Float32Array(buffer.data!.buffer)).toEqual(new Float32Array([1, 2, 3]));
+      expect(dynamicMesh.getPositions()![0]).toMatchObject({ x: 1, y: 2, z: 3 });
+      expect(dynamicMesh.getNormals()![0]).toMatchObject({ x: 0, y: 1, z: 0 });
+
+      releasedMesh.setPositions([new Vector3(7, 8, 9)]);
+      releasedMesh.uploadData(true);
+      releasedMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      expect(releasedMesh.getPositions()).toBeNull();
+    } finally {
+      mesh.destroy();
+      dynamicMesh.destroy();
+      releasedMesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it("uploads cleanly when positions are cleared back to null before uploadData", () => {
+    const mesh = new ModelMesh(engine);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3)]);
+      mesh.setPositions(null);
+      expect(() => mesh.uploadData(false)).not.toThrow();
+    } finally {
+      mesh.destroy();
+    }
+  });
 });
