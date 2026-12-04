@@ -1,0 +1,21 @@
+world/demos/seed-world/main.ts
+  s_69b40153815666::t_cc6477d124586a 15-24
+world/scripts/deploy-seed-world-flash-app.mjs
+  s_69b40153815666::t_8f66cdc631b041 47-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4c532740d6cca18be2d3100b51d1ac620ce50658",
+  "prompts": {},
+  "sessions": {
+    "s_69b40153815666": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24055-345c-7121-a558-749c9e5557ac",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

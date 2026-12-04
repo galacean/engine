@@ -1,0 +1,64 @@
+world/demos/seed-world/page.css
+  s_145028cd02292e::t_ef25a1dfd3ac9b 1-22
+packages/project/tests/runtime-project-persistence.spec.ts
+  s_145028cd02292e::t_c7229b107614db 90-115,119
+world/demos/seed-world/SeedWorldProject.ts
+  s_145028cd02292e::t_c5f01fe5e3d75a 160,162-167,235
+world/demos/seed-world/sakura-pearl.html
+  s_145028cd02292e::t_d27894bd6f56d3 5
+world/demos/seed-world/SeedWorldDemo.ts
+  s_145028cd02292e::t_616346c987fd0c 1300-1302
+  s_145028cd02292e::t_c5f01fe5e3d75a 1296-1297
+world/demos/seed-world/titan-wasteland.html
+  s_145028cd02292e::t_d27894bd6f56d3 5
+world/demos/seed-world/low-poly.html
+  s_145028cd02292e::t_d27894bd6f56d3 5
+packages/terrain/src/terrain/audio/EnvironmentAudioAssets.ts
+  s_145028cd02292e::t_ad14ffd0dc772b 2
+world/demos/seed-world/main.ts
+  s_145028cd02292e::t_ef25a1dfd3ac9b 2
+packages/runtime-editor/tests/runtime-project.spec.ts
+  s_145028cd02292e::t_8804d22746ab9e 648-678
+world/demos/seed-world/emerald-forest.html
+  s_145028cd02292e::t_d27894bd6f56d3 5
+world/demos/seed-world/oil-paint.html
+  s_145028cd02292e::t_d27894bd6f56d3 5
+packages/runtime-editor/src/project/runtime-project-session.ts
+  s_145028cd02292e::t_616346c987fd0c 963-965,978
+world/tests/seed-world/SeedWorldFlashApps.spec.ts
+  s_145028cd02292e::t_00d711a4b3ee95 606,627
+world/demos/seed-world/index.html
+  s_145028cd02292e::t_d27894bd6f56d3 5
+  s_145028cd02292e::t_14d273e027fc5a 12-15
+packages/project/src/runtime-editor/project/runtime-project-persistence.ts
+  s_145028cd02292e::t_28314cbe891e35 52-53,146-149
+  s_145028cd02292e::t_c5f01fe5e3d75a 6-7,20,29,35,43,49-51,117-123,127,150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "adbc2dfd6c141915966783965c30aea0d7351ab0",
+  "prompts": {},
+  "sessions": {
+    "s_145028cd02292e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ee6-b6fb-7142-bf2e-36add6de24cb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00d711a4b3ee95": 25,
+    "t_14d273e027fc5a": 25,
+    "t_28314cbe891e35": 31,
+    "t_616346c987fd0c": 19,
+    "t_8804d22746ab9e": 19,
+    "t_ad14ffd0dc772b": 28,
+    "t_c5f01fe5e3d75a": 18,
+    "t_c7229b107614db": 18,
+    "t_d27894bd6f56d3": 23,
+    "t_ef25a1dfd3ac9b": 23
+  }
+}
