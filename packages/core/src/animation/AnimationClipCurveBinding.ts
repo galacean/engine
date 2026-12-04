@@ -6,11 +6,8 @@ import { IAnimationCurveCalculator } from "./animationCurve/interfaces/IAnimatio
 import { AnimationCurveLayerOwner } from "./internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "./internal/animationCurveOwner/AnimationCurveOwner";
 
-/**
- * Keeps packed curve storage out of serialized binding snapshots.
- * @internal
- */
-export const curveKey = Symbol("curve");
+// Keeps packed curve storage out of Editor `{ ...binding }` serialization snapshots.
+const curveKey = Symbol("curve");
 
 /**
  * Associate AnimationCurve and the Entity
@@ -36,8 +33,7 @@ export class AnimationClipCurveBinding {
    * @remarks support property:"a.b", array: "a.b[0]", method: "a.b('c', 0)"
    */
   getProperty?: string;
-  /** @internal */
-  [curveKey]: AnimationCurve<KeyframeValueType> | undefined;
+  private [curveKey]: AnimationCurve<KeyframeValueType> | undefined;
   private _tempCurveOwner: WeakMap<Entity, AnimationCurveOwner<KeyframeValueType>> | undefined;
 
   /** The animation curve. */
@@ -48,7 +44,7 @@ export class AnimationClipCurveBinding {
   set curve(curve: AnimationCurve<KeyframeValueType> | undefined) {
     if (curve === this[curveKey]) return;
     this[curveKey] = curve;
-    this._tempCurveOwner = undefined;
+    if (this._tempCurveOwner) this._tempCurveOwner = undefined;
     AnimationCurve._lengthVersion++;
   }
 
@@ -58,7 +54,7 @@ export class AnimationClipCurveBinding {
   _createCurveOwner(entity: Entity, component: Component): AnimationCurveOwner<KeyframeValueType> {
     const curveType = (<unknown>this.curve!.constructor) as IAnimationCurveCalculator<KeyframeValueType>;
     const owner = new AnimationCurveOwner(entity, this.type, component, this.property, this.getProperty, curveType);
-    curveType._initializeOwner(owner);
+    if (curveType._isCopyMode) curveType._initializeOwner(owner);
     owner.saveDefaultValue();
     return owner;
   }

@@ -29,8 +29,4 @@ export class AnimationArrayCurve extends AnimationNumericArrayCurve<number[]> {
   protected override _createEvaluateValue(): number[] {
     return [];
   }
-
-  protected override _getKeyOutput(value: number[] | undefined): number[] {
-    return value ?? [];
-  }
 }

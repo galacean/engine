@@ -12,15 +12,4 @@ export class AnimationVector4Curve extends AnimationComponentCurve<Vector4> {
   static override readonly _keyValueSize = 4;
 
   protected static override readonly _componentType = Vector4;
-
-  protected override _subtractFirstKey(out: Vector4): Vector4 {
-    const values = this._values;
-    const offset = this._hasTangents ? 4 : 0;
-    return out.set(
-      out.x - values[offset],
-      out.y - values[offset + 1],
-      out.z - values[offset + 2],
-      out.w - values[offset + 3]
-    );
-  }
 }

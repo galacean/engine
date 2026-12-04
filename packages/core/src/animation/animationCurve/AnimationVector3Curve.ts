@@ -12,10 +12,4 @@ export class AnimationVector3Curve extends AnimationComponentCurve<Vector3> {
   static override readonly _keyValueSize = 3;
 
   protected static override readonly _componentType = Vector3;
-
-  protected override _subtractFirstKey(out: Vector3): Vector3 {
-    const values = this._values;
-    const offset = this._hasTangents ? 3 : 0;
-    return out.set(out.x - values[offset], out.y - values[offset + 1], out.z - values[offset + 2]);
-  }
 }

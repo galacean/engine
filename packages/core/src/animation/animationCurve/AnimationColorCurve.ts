@@ -13,15 +13,4 @@ export class AnimationColorCurve extends AnimationComponentCurve<Color> {
 
   protected static override readonly _componentType = Color;
   protected static override readonly _tangentType = Vector4;
-
-  protected override _subtractFirstKey(out: Color): Color {
-    const values = this._values;
-    const offset = this._hasTangents ? 4 : 0;
-    return out.set(
-      out.r - values[offset],
-      out.g - values[offset + 1],
-      out.b - values[offset + 2],
-      out.a - values[offset + 3]
-    );
-  }
 }

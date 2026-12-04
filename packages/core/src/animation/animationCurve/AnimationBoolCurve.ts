@@ -1,5 +1,4 @@
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
 import { AnimationCurve } from "./AnimationCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
@@ -12,15 +11,6 @@ export class AnimationBoolCurve extends AnimationCurve<boolean> {
   static readonly _isCopyMode = false;
   /** @internal */
   static readonly _supportInterpolationMode = false;
-
-  /**
-   * @internal
-   */
-  static _initializeOwner(owner: AnimationCurveOwner<boolean>): void {
-    owner.defaultValue = false;
-    owner.fixedPoseValue = false;
-    owner.baseEvaluateData.value = false;
-  }
 
   /**
    * @internal

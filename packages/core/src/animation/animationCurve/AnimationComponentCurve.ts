@@ -7,7 +7,9 @@ import { evaluateHermiteScalar, readObjectKey } from "../internal/AnimationCurve
 import { Keyframe } from "../Keyframe";
 import { AnimationCurve } from "./AnimationCurve";
 
-/** @internal */
+/**
+ * @internal
+ */
 export abstract class AnimationComponentCurve<V extends ComponentValue> extends AnimationCurve<V> {
   /** @internal */
   static readonly _isCopyMode = true;
@@ -20,7 +22,9 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
   private static _tempColor = new Color();
   private static _tempVector = new Vector4();
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _initializeOwner<T extends ComponentValue>(owner: AnimationCurveOwner<T>): void {
     const Component = this._componentType;
     owner.defaultValue = new Component() as T;
@@ -29,18 +33,24 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
     owner.crossEvaluateData.value = new Component() as T;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _initializeLayerOwner(owner: AnimationCurveLayerOwner): void {
     owner.finalValue = new this._componentType();
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _lerpValue<T extends ComponentValue>(source: T, target: T, weight: number, out: T): T {
     this._componentType.lerp(source, target, weight, out);
     return out;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _additiveValue<T extends ComponentValue>(value: T, weight: number, out: T): T {
     const Component = this._componentType;
     const scaled = Component === Color ? AnimationComponentCurve._tempColor : AnimationComponentCurve._tempVector;
@@ -49,19 +59,25 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
     return out;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _subtractValue<T extends ComponentValue>(source: T, base: T, out: T): T {
     this._componentType.subtract(source, base, out);
     return out;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _getZeroValue<T extends ComponentValue>(out: T): T {
     out.set(0, 0, 0, 0);
     return out;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _setValue<T extends ComponentValue & { copyFrom(value: T): void }>(source: T, out: T): T {
     out.copyFrom(source);
     return out;
@@ -149,6 +165,22 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
           )
         : 0
     );
+    return out;
+  }
+
+  protected override _subtractFirstKey(out: V): V {
+    const values = this._values;
+    const width = this._valueSize;
+    const offset = this._hasTangents ? width : 0;
+    const Component = (this.constructor as typeof AnimationComponentCurve)._componentType;
+    const base = Component === Color ? AnimationComponentCurve._tempColor : AnimationComponentCurve._tempVector;
+    base.set(
+      values[offset],
+      values[offset + 1],
+      width >= 3 ? values[offset + 2] : 0,
+      width === 4 ? values[offset + 3] : 0
+    );
+    Component.subtract(out, base, out);
     return out;
   }
 

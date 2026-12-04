@@ -1,6 +1,5 @@
 import { TypedArray } from "../../base/Constant";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
 import { evaluateHermiteScalar } from "../internal/AnimationCurvePack";
 import { AnimationCurve } from "./AnimationCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
@@ -16,16 +15,6 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
   static readonly _isCopyMode = false;
   /** @internal */
   static readonly _supportInterpolationMode = true;
-
-  /**
-   * @internal
-   */
-  static _initializeOwner(owner: AnimationCurveOwner<number>): void {
-    owner.defaultValue = 0;
-    owner.fixedPoseValue = 0;
-    owner.baseEvaluateData.value = 0;
-    owner.crossEvaluateData.value = 0;
-  }
 
   /**
    * @internal

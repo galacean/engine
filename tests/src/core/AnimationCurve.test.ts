@@ -73,7 +73,7 @@ describe("AnimationCurve flat storage", () => {
 
   it("keeps tangent presence attached to its key through promotion, growth and reordering", () => {
     const curve = new AnimationFloatCurve();
-    curve._setKeyBuffers(new Float32Array([0, 2]), new Float32Array([0, 2]));
+    curve._setKeyBuffers(new Float32Array([0, 2]), new Float32Array([0, 2]), false);
     curve.addKey({ time: 1, value: 1, outTangent: 0 });
     expect(curve.getKey(0).outTangent).toBeUndefined();
     expect(curve.getKey(1).inTangent).toBeUndefined();
@@ -357,7 +357,7 @@ describe("AnimationCurve flat storage", () => {
     const rectKey = rectCurve.getKey(0);
     expect(rectKey.value).toBeInstanceOf(Rect);
     expect(rectKey.inTangent).toBeUndefined();
-    rectCurve._setKeyBuffers(new Float32Array([0, 2]), new Float32Array([9, 10, 11, 12, 13, 14, 15, 16]));
+    rectCurve._setKeyBuffers(new Float32Array([0, 2]), new Float32Array([9, 10, 11, 12, 13, 14, 15, 16]), false);
     expect(rectCurve.evaluate(1)).toMatchObject({ x: 9, y: 10, width: 11, height: 12 });
     expect(rectCurve.evaluate(2)).toMatchObject({ x: 13, y: 14, width: 15, height: 16 });
   });
@@ -424,7 +424,7 @@ describe("AnimationCurve flat storage", () => {
 
   it("supports discrete Bool, String, and Ref curves including sorted _setKeyBuffers, middle removeKey, and clearKeys", () => {
     const boolCurve = new AnimationBoolCurve();
-    boolCurve._setKeyBuffers(new Float32Array([0, 1, 2]), [true, false, false]);
+    boolCurve._setKeyBuffers(new Float32Array([0, 1, 2]), [true, false, false], false);
     expect(boolCurve.length).toBe(2);
     expect(boolCurve.evaluate(0.5)).toBe(true);
     expect(boolCurve.evaluate(1.5)).toBe(false);
@@ -433,7 +433,7 @@ describe("AnimationCurve flat storage", () => {
     boolCurve.removeKey(1);
     expect(boolCurve.keyCount).toBe(3);
     expect(boolCurve.getKey(1).time).toBe(2);
-    boolCurve._setKeyBuffers(new Float32Array(0), []);
+    boolCurve._setKeyBuffers(new Float32Array(0), [], false);
     expect(boolCurve.keyCount).toBe(0);
 
     const stringCurve = new AnimationStringCurve();
@@ -450,7 +450,7 @@ describe("AnimationCurve flat storage", () => {
     const refA = {} as ReferResource;
     const refB = {} as ReferResource;
     const refCurve = new AnimationRefCurve();
-    refCurve._setKeyBuffers(new Float32Array([0, 1, 2]), [refA, null, refB]);
+    refCurve._setKeyBuffers(new Float32Array([0, 1, 2]), [refA, null, refB], false);
     expect(refCurve.evaluate(0.5)).toBe(refA);
     expect(refCurve.evaluate(1.5)).toBeNull();
     expect(refCurve.evaluate(2.5)).toBe(refB);
@@ -585,6 +585,6 @@ describe("AnimationCurve flat storage", () => {
     expect(() => arrCurve._setKeyBuffers(new Float32Array([0, 1]), new Float32Array([1, 2, 3]), false)).toThrow();
 
     const boolCurve = new AnimationBoolCurve();
-    expect(() => boolCurve._setKeyBuffers(new Float32Array([0, 1]), [true])).toThrow();
+    expect(() => boolCurve._setKeyBuffers(new Float32Array([0, 1]), [true], false)).toThrow();
   });
 });

@@ -2,7 +2,7 @@ import { EngineObject } from "../base/EngineObject";
 import { Component } from "../Component";
 import { ComponentConstructor, Entity } from "../Entity";
 import { UpdateFlagManager } from "../UpdateFlagManager";
-import { AnimationClipCurveBinding, curveKey } from "./AnimationClipCurveBinding";
+import { AnimationClipCurveBinding } from "./AnimationClipCurveBinding";
 import { AnimationCurve } from "./animationCurve/AnimationCurve";
 import { AnimationEvent } from "./AnimationEvent";
 import { AnimationCurveOwner } from "./internal/animationCurveOwner/AnimationCurveOwner";
@@ -188,17 +188,17 @@ export class AnimationClip extends EngineObject {
       curveBinding.property = <string>curveOrSetPropertyPathOrGetPropertyPath;
       if (typeof curveOrGetPropertyPath === "string") {
         curveBinding.getProperty = curveOrGetPropertyPath;
-        curveBinding[curveKey] = curve;
+        curveBinding.curve = curve;
       } else {
-        curveBinding[curveKey] = curveOrGetPropertyPath;
+        curveBinding.curve = curveOrGetPropertyPath;
       }
     } else {
       curveBinding.property = propertyOrSetPropertyPathOrComponentIndex;
       if (typeof curveOrSetPropertyPathOrGetPropertyPath === "string") {
         curveBinding.getProperty = curveOrSetPropertyPathOrGetPropertyPath;
-        curveBinding[curveKey] = <AnimationCurve<KeyframeValueType>>curveOrGetPropertyPath;
+        curveBinding.curve = <AnimationCurve<KeyframeValueType>>curveOrGetPropertyPath;
       } else {
-        curveBinding[curveKey] = curveOrSetPropertyPathOrGetPropertyPath;
+        curveBinding.curve = curveOrSetPropertyPathOrGetPropertyPath;
       }
     }
 

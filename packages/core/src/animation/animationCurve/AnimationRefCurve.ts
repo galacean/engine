@@ -13,11 +13,6 @@ export class AnimationRefCurve extends AnimationCurve<ReferResource | null> {
   /** @internal */
   static readonly _supportInterpolationMode = false;
 
-  /**
-   * @internal
-   */
-  static _initializeOwner(): void {}
-
   /** @inheritdoc */
   override evaluate(time: number): ReferResource | null | undefined {
     const result = super.evaluate(time);

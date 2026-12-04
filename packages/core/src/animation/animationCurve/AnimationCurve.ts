@@ -11,23 +11,21 @@ const EMPTY_FLOAT64 = new Float64Array(0);
  * Store a collection of Keyframes that can be evaluated over time.
  */
 export abstract class AnimationCurve<V extends KeyframeValueType> {
-  /**
-   * Fixed component count, zero for variable-width values, or null for discrete values.
-   * @internal
-   */
+  // Fixed component count, zero for variable-width values, or null for discrete values.
+  /** @internal */
   static readonly _keyValueSize: number | null = null;
 
   /** @internal */
   static _lengthVersion = 0;
 
   protected _values: TypedArray | V[];
-  protected _keyCount: number = 0;
   protected _valueSize: number = 0;
   protected _hasTangents: boolean = false;
   protected _evaluateData?: IEvaluateData<V>;
   protected _interpolation: InterpolationType;
 
   private _times: TypedArray = EMPTY_FLOAT64;
+  private _keyCount: number = 0;
   private _isBufferShared: boolean = false;
   private _type: IAnimationCurveCalculator<V>;
 
@@ -295,15 +293,10 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   /**
-   * Borrow timestamps and values for a curve.
-   * @param times - Non-decreasing timestamps in seconds
-   * @param values - Values per key, packed as `[inTangent, value, outTangent]` when `hasTangents` is true
-   * @param hasTangents - Whether the numeric values include tangents
-   * @throws Error If the value count does not match the curve and timestamps
-   * @remarks The loader must leave borrowed buffers unchanged after publishing the curve. Curve edits copy them on first write.
    * @internal
    */
-  _setKeyBuffers(times: TypedArray, values: TypedArray | V[], hasTangents: boolean = false): void {
+  _setKeyBuffers(times: TypedArray, values: TypedArray | V[], hasTangents: boolean): void {
+    // Borrowed buffers must remain immutable after publishing; curve edits detach them on first write.
     const count = times.length;
     if (count === 0) {
       if (values.length !== 0) {
@@ -314,13 +307,12 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     }
 
     const discrete = Array.isArray(this._values);
-    const tangents = this._type._supportInterpolationMode && hasTangents;
-    const scalarCount = count * (tangents ? 3 : 1);
+    const scalarCount = count * (hasTangents ? 3 : 1);
     const width = discrete ? 1 : this._type._keyValueSize || values.length / scalarCount;
     if (!Number.isInteger(width) || values.length !== scalarCount * width) {
       throw new Error(`Keyframe value buffer length ${values.length} does not match ${count} timestamps.`);
     }
-    this._replaceKeys(times, values, discrete ? 0 : width, tangents, true);
+    this._replaceKeys(times, values, discrete ? 0 : width, hasTangents, true);
   }
 
   protected _createEvaluateValue(): V {
@@ -367,7 +359,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       if (count !== 0 && (append || count !== 1)) {
         throw new Error(`Keyframe value length ${width} does not match curve value size ${this._valueSize}.`);
       }
-      this._values = Array.isArray(this._values) ? [] : EMPTY_FLOAT64;
+      this._values = EMPTY_FLOAT64;
       this._evaluateData = undefined;
       this._valueSize = width;
       this._hasTangents = false;
@@ -497,10 +489,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     shared: boolean
   ): void {
     const lastLength = this.length;
-    if (this._evaluateData) {
-      if (this._valueSize !== width) this._evaluateData = undefined;
-      else this._evaluateData.curKeyframeIndex = 0;
-    }
+    if (this._valueSize !== width) this._evaluateData = undefined;
     this._values = values;
     this._times = times;
     this._keyCount = times.length;

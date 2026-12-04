@@ -31,8 +31,4 @@ export class AnimationFloatArrayCurve extends AnimationNumericArrayCurve<Float32
   protected override _createEvaluateValue(): Float32Array {
     return new Float32Array(this._valueSize);
   }
-
-  protected override _getKeyOutput(value: Float32Array | undefined): Float32Array {
-    return value?.length === this._valueSize ? value : new Float32Array(this._valueSize);
-  }
 }
