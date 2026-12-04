@@ -418,7 +418,7 @@ vec3 envBRDFApprox(vec3 f0, float f90, float roughness, float dotNV ) {
 #ifdef SCENE_ENABLE_AMBIENT_OCCLUSION
     sampler2D camera_AOTexture;
     float evaluateAmbientOcclusion(vec2 uv){
-        #if defined(MATERIAL_IS_TRANSPARENT) || defined(MATERIAL_ENABLE_TRANSMISSION)
+        #ifdef MATERIAL_IS_TRANSPARENT
             return 1.0;
         #else
             return texture2D(camera_AOTexture, uv).r;
