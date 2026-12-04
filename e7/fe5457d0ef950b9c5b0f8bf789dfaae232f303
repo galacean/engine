@@ -1,0 +1,35 @@
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_e46e224918e6f4::t_9be622de5e2f31 167,169,171,173-177,183-190,192,194-200
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_91e793cc875de2::t_ca21af1d46cd11 107-110
+tests/src/core/AnimationCurve.test.ts
+  s_91e793cc875de2::t_faf579688fbe6d 574-588
+tests/src/core/Animator.test.ts
+  s_e46e224918e6f4::t_665c8cf4812123 3,9-11,32,339-397
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_91e793cc875de2::t_44613714c97670 386-395
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7fe5457d0ef950b9c5b0f8bf789dfaae232f303",
+  "prompts": {},
+  "sessions": {
+    "s_91e793cc875de2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24209-e226-74a1-9fe0-5f5a7c18d56f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "s_e46e224918e6f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24201-bddd-7922-8a03-515b80858193",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
