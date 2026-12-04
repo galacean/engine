@@ -1,7 +1,6 @@
 import { Matrix } from "@galacean/engine-math";
 import { Entity } from "../Entity";
 import { UpdateFlagManager } from "../UpdateFlagManager";
-import { Utils } from "../Utils";
 import { DataObject } from "../base/DataObject";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { SkinnedMeshRenderer } from "./SkinnedMeshRenderer";
@@ -10,6 +9,8 @@ import { SkinnedMeshRenderer } from "./SkinnedMeshRenderer";
  * Skin used for skinned mesh renderer.
  */
 export class Skin extends DataObject {
+  private static readonly _tempMatrix = new Matrix();
+
   /** Inverse bind matrices. */
   inverseBindMatrices = new Array<Matrix>();
 
@@ -55,7 +56,7 @@ export class Skin extends DataObject {
     }
 
     if (lastBoneCount !== boneCount) {
-      this._skinMatrices = new Float32Array(boneCount * 16);
+      this._skinMatrices = new Float32Array(boneCount * 12);
       this._updatedManager.dispatch(SkinUpdateFlag.BoneCountChanged, boneCount);
     }
   }
@@ -73,16 +74,27 @@ export class Skin extends DataObject {
     }
 
     const { bones, inverseBindMatrices: bindMatrices, _skinMatrices: skinMatrices } = this;
-    const worldToLocal = (this.rootBone ?? renderer.entity).getInvModelMatrix();
+    const left = (this.rootBone ?? renderer.entity).getInvModelMatrix().elements;
+    const worldBind = Skin._tempMatrix;
     for (let i = bones.length - 1; i >= 0; i--) {
       const bone = bones[i];
-      const offset = i * 16;
+      const bind = bindMatrices[i];
+      let right = bind.elements;
       if (bone) {
-        Utils._floatMatrixMultiply(bone.transform.worldMatrix, bindMatrices[i].elements, 0, skinMatrices, offset);
-      } else {
-        skinMatrices.set(bindMatrices[i].elements, offset);
+        Matrix.multiply(bone.transform.worldMatrix, bind, worldBind);
+        right = worldBind.elements;
       }
-      Utils._floatMatrixMultiply(worldToLocal, skinMatrices, offset, skinMatrices, offset);
+      const offset = i * 12;
+      for (let row = 0; row < 3; row++) {
+        const x = left[row];
+        const y = left[row + 4];
+        const z = left[row + 8];
+        const start = offset + row * 4;
+        skinMatrices[start] = x * right[0] + y * right[1] + z * right[2];
+        skinMatrices[start + 1] = x * right[4] + y * right[5] + z * right[6];
+        skinMatrices[start + 2] = x * right[8] + y * right[9] + z * right[10];
+        skinMatrices[start + 3] = x * right[12] + y * right[13] + z * right[14] + left[row + 12];
+      }
     }
 
     this._updateMark = renderer.engine.time.frameCount;

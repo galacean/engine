@@ -20,7 +20,6 @@ export class SkinnedMeshRenderer extends MeshRenderer {
   /** @internal */
   static _baseVertexUniformVectorCount = 48;
 
-  private static _jointCountProperty = ShaderProperty.getByName("renderer_JointCount");
   private static _jointSamplerProperty = ShaderProperty.getByName("renderer_JointSampler");
   private static _jointMatrixProperty = ShaderProperty.getByName("renderer_JointMatrix");
 
@@ -175,10 +174,13 @@ export class SkinnedMeshRenderer extends MeshRenderer {
 
       if (boneCountChange || bsUniformOccupiesCount !== boneDataCreateCache.y) {
         // directly use max joint count to avoid shader recompile
-        const remainUniformJointCount = Math.ceil(
-          (this._maxVertexUniformVectors -
-            (SkinnedMeshRenderer._baseVertexUniformVectorCount + bsUniformOccupiesCount)) /
-            4
+        const remainUniformJointCount = Math.max(
+          0,
+          Math.floor(
+            (this._maxVertexUniformVectors -
+              (SkinnedMeshRenderer._baseVertexUniformVectorCount + bsUniformOccupiesCount)) /
+              3
+          )
         );
 
         if (boneCount > remainUniformJointCount) {
@@ -186,7 +188,7 @@ export class SkinnedMeshRenderer extends MeshRenderer {
           if (boneCountChange || !lastJointTexture) {
             const jointTexture = new Texture2D(
               this.engine,
-              4,
+              3,
               boneCount,
               TextureFormat.R32G32B32A32_SFloat,
               false,
@@ -205,13 +207,14 @@ export class SkinnedMeshRenderer extends MeshRenderer {
           this._jointTexture = null!;
           shaderData.disableMacro("RENDERER_USE_JOINT_TEXTURE");
           shaderData.enableMacro("RENDERER_JOINTS_NUM", remainUniformJointCount.toString());
-          shaderData.setFloatArray(SkinnedMeshRenderer._jointMatrixProperty, skin._skinMatrices);
         }
         boneDataCreateCache.set(boneCount, bsUniformOccupiesCount);
       }
 
       if (this._jointTexture) {
         this._jointTexture.setPixelBuffer(skin._skinMatrices);
+      } else if (shaderData.getFloatArray(SkinnedMeshRenderer._jointMatrixProperty) !== skin._skinMatrices) {
+        shaderData.setFloatArray(SkinnedMeshRenderer._jointMatrixProperty, skin._skinMatrices);
       }
     }
 
@@ -264,7 +267,6 @@ export class SkinnedMeshRenderer extends MeshRenderer {
         const shaderData = this.shaderData;
         if (<number>value > 0) {
           shaderData.enableMacro("RENDERER_HAS_SKIN");
-          shaderData.setInt(SkinnedMeshRenderer._jointCountProperty, <number>value);
         } else {
           shaderData.disableMacro("RENDERER_HAS_SKIN");
         }
