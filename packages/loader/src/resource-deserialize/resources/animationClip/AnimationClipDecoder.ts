@@ -19,7 +19,6 @@ import {
   Loader,
   ReferResource
 } from "@galacean/engine-core";
-import type { RefItem } from "../../../schema/CommonSchema";
 import type { BufferReader } from "../../utils/BufferReader";
 import { decoder } from "../../utils/Decorator";
 
@@ -41,14 +40,14 @@ const numericCurves = new Map<
 export class AnimationClipDecoder {
   /**
    * Decode a binary animation clip.
-   * @param _engine - Engine instance
+   * @param engine - Engine instance
    * @param bufferReader - Binary reader positioned at the clip payload
-   * @param resolveReference - Optional resolver for `AnimationRefCurve` asset references; omit to keep raw reference descriptors
+   * @param resolveReferences - Whether to resolve `AnimationRefCurve` asset references via `engine.resourceManager`; defaults to `false` to keep raw reference descriptors
    */
   static decode(
-    _engine: Engine,
+    engine: Engine,
     bufferReader: BufferReader,
-    resolveReference?: (ref: RefItem) => PromiseLike<ReferResource | null>
+    resolveReferences: boolean = false
   ): AssetPromise<AnimationClip> {
     return new AssetPromise((resolve, reject) => {
       const clip = new AnimationClip(bufferReader.nextStr());
@@ -81,12 +80,12 @@ export class AnimationClipDecoder {
               const text = bufferReader.nextStr();
               return text ? JSON.parse(text) : null;
             });
-            if (resolveReference) {
+            if (resolveReferences) {
               for (let j = 0; j < values.length; ++j) {
-                const ref = values[j] as unknown as RefItem | null;
+                const ref = values[j] as unknown as { url: string; key?: string; isClone?: boolean } | null;
                 if (typeof ref === "object" && ref?.url) {
                   referenceLoads.push(() =>
-                    resolveReference(ref).then((resource) => {
+                    engine.resourceManager.getResourceByRef<ReferResource>(ref).then((resource) => {
                       values[j] = resource;
                     })
                   );
@@ -167,7 +166,7 @@ export class AnimationClipDecoder {
       values[i] = readValue();
     }
     this._orderKeys(times, values, 1);
-    curve._setKeyBuffers(times, values);
+    curve._setKeyBuffers(times, values, false);
     return values;
   }
 

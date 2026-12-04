@@ -194,8 +194,8 @@ export class GLTFAnimationParser extends GLTFParser {
 
       if (copies.length) {
         const source = copies[0].data.buffer;
-        // Clips can share the same raw backing when a copy would use just as many bytes.
-        if (source.byteLength === packBytes) {
+        // Clips can share the same raw backing when copying would not reduce memory.
+        if (source.byteLength <= packBytes) {
           let canReuseSource = true;
           for (let i = 0, n = copies.length; i < n; i++) {
             const { index, data } = copies[i];
