@@ -4,6 +4,11 @@ Shader "Pipeline/ShadowCaster" {
       Tags { pipelineStage = "ShadowCaster" }
 
       RenderQueueType material_ShadowCasterRenderQueue;
+      CullMode rasterStateCullMode;
+
+      RasterState = {
+        CullMode = rasterStateCullMode;
+      }
 
       RenderQueueType = material_ShadowCasterRenderQueue;
 
