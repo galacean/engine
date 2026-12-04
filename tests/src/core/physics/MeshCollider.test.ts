@@ -22,7 +22,7 @@ import {
   VertexElementFormat
 } from "@galacean/engine-core";
 import { Ray, Vector3 } from "@galacean/engine-math";
-import { WebGLEngine } from "@galacean/engine";
+import { AssetType, type PrefabResource, WebGLEngine } from "@galacean/engine";
 import { PhysXRuntimeMode } from "@galacean/engine-physics-physx";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -108,9 +108,60 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     return entity.addComponent(CollisionRecorder);
   }
 
-  function watchCooking(convex: boolean) {
-    return vi.spyOn(backend._pxCooking, convex ? "createConvexMesh" : "createTriMesh");
+  function watchCooking(convex: boolean, physicsBackend = backend) {
+    return vi.spyOn(physicsBackend._pxCooking, convex ? "createConvexMesh" : "createTriMesh");
   }
+
+  it.each([false, true])(
+    "shares one cook across cloned shapes and releases it after the last use (convex=%s)",
+    (convex) => {
+      const cook = watchCooking(convex);
+      const collider = addMesh(convex);
+      const mesh = collider.mesh!;
+      const hit = new HitResult();
+      expect(physics.raycast(rayAt(0), hit) && hit.collider === collider).toBe(true);
+      const release = vi.spyOn(cook.mock.results[0].value, "release");
+
+      // Uploading new render attributes rewrites the vertex buffer without changing the positions.
+      mesh.setNormals(Array(mesh.vertexCount).fill(new Vector3(0, 1, 0)));
+      mesh.uploadData(false);
+      const cloneEntity = collider.entity.clone();
+      root.addChild(cloneEntity);
+      cloneEntity.transform.setPosition(6, 0, 0);
+      cloneEntity.transform.setScale(2, 1, 1);
+      const clone = cloneEntity.getComponent(MeshCollider)!;
+      expect(clone.mesh).toBe(mesh);
+      expect(physics.raycast(rayAt(7.5), hit) && hit.collider === clone).toBe(true);
+      expect(physics.raycast(rayAt(1.5))).toBe(false);
+      expect(cook).toHaveBeenCalledOnce();
+
+      cloneEntity.destroy();
+      expect(release).not.toHaveBeenCalled();
+      collider.entity.transform.setScale(2, 1, 1);
+      expect(physics.raycast(rayAt(1.5), hit) && hit.collider === collider).toBe(true);
+      expect(cook).toHaveBeenCalledOnce();
+      const probe = root.createChild("contact after rescale");
+      probe.transform.setPosition(1.5, 1.25, 0);
+      probe.addComponent(SphereCollider).radius = 0.5;
+      probe.addComponent(Rigidbody).useGravity = false;
+      const recorder = probe.addComponent(CollisionRecorder);
+      update();
+      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+      probe.destroy();
+
+      collider.enabled = false;
+      collider.mesh = null;
+      expect(release).toHaveBeenCalledOnce();
+      expect(mesh.refCount).toBe(0);
+
+      const rebound = addMesh(convex, mesh);
+      expect(physics.raycast(rayAt(0), hit) && hit.collider === rebound).toBe(true);
+      expect(cook).toHaveBeenCalledTimes(2);
+      const reboundRelease = vi.spyOn(cook.mock.results[1].value, "release");
+      rebound.destroy();
+      expect(reboundRelease).toHaveBeenCalledOnce();
+    }
+  );
 
   it("keeps a pending mesh queryable after an onDisable callback reparents it", () => {
     const group = root.createChild("group");
@@ -190,7 +241,60 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     }
   );
 
+  it("shares a cook across instances of a loaded prefab", async () => {
+    const meshUrl = URL.createObjectURL(
+      new Blob(
+        [
+          JSON.stringify({
+            type: "cuboid",
+            cuboidWidth: 2,
+            cuboidHeight: 2,
+            cuboidDepth: 2,
+            cuboidOptions: { keepMeshData: true }
+          })
+        ],
+        { type: "application/json" }
+      )
+    );
+    const prefabUrl = URL.createObjectURL(
+      new Blob(
+        [
+          JSON.stringify({
+            version: "2.0",
+            refs: [{ url: "shared-cook.mesh" }],
+            root: 0,
+            entities: [{ name: "shared cook", components: [0] }],
+            components: [{ type: "MeshCollider", props: { mesh: { $ref: 0 } } }]
+          })
+        ],
+        { type: "application/json" }
+      )
+    );
+    try {
+      const resources = engine.resourceManager;
+      resources.registerVirtualResources([
+        { virtualPath: "shared-cook.mesh", path: meshUrl, type: AssetType.PrimitiveMesh }
+      ]);
+      const prefab = await resources.load<PrefabResource>({ url: prefabUrl, type: AssetType.Prefab });
+      const cook = watchCooking(false);
+      const a = prefab.instantiate();
+      const b = prefab.instantiate();
+      root.addChild(a);
+      root.addChild(b);
+      b.transform.setPosition(6, 0, 0);
+      b.transform.setScale(2, 1, 1);
+      const hit = new HitResult();
+      expect(physics.raycast(rayAt(0), hit) && hit.entity === a).toBe(true);
+      expect(physics.raycast(rayAt(7.5), hit) && hit.entity === b).toBe(true);
+      expect(cook).toHaveBeenCalledOnce();
+    } finally {
+      URL.revokeObjectURL(prefabUrl);
+      URL.revokeObjectURL(meshUrl);
+    }
+  });
+
   it("uses new position and index data while existing colliders retain their snapshots", () => {
+    const cook = watchCooking(false);
     const mesh = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1, 3, 0, -1, 5, 0, -1, 4, 0, 1], [0, 2, 1]);
     const first = addMesh(false, mesh);
     const hit = new HitResult();
@@ -215,6 +319,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     first.destroy();
     const third = addMesh(false, mesh);
     expect(physics.raycast(rayAt(6), hit) && hit.collider === third).toBe(true);
+    expect(cook).toHaveBeenCalledTimes(3);
   });
 
   it("recooks after position buffer writes, layout changes, and buffer rebindings", () => {
@@ -262,6 +367,65 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(cook).toHaveBeenCalledTimes(5);
   });
 
+  it("separates convex and triangle cooks and shares equivalent triangle cooking flags", () => {
+    const triangle = watchCooking(false);
+    const convex = watchCooking(true);
+    const mesh = createCubeMesh(engine);
+    const hit = new HitResult();
+    const expectHit = (collider: MeshCollider) => {
+      expect(physics.raycast(rayAt(collider.entity.transform.position.x), hit) && hit.collider === collider).toBe(true);
+    };
+
+    const raw = addMesh(false, mesh);
+    raw.cookingFlags = 0 as MeshColliderCookingFlag;
+    expectHit(raw);
+    expect(triangle).toHaveBeenCalledOnce();
+
+    const noCleaning = addMesh(false, mesh);
+    noCleaning.cookingFlags = MeshColliderCookingFlag.VertexWelding;
+    noCleaning.entity.transform.setPosition(4, 0, 0);
+    expectHit(noCleaning);
+    expect(triangle).toHaveBeenCalledOnce();
+
+    const cleaned = addMesh(false, mesh);
+    cleaned.cookingFlags = MeshColliderCookingFlag.Cleaning;
+    cleaned.entity.transform.setPosition(8, 0, 0);
+    expectHit(cleaned);
+    expect(triangle).toHaveBeenCalledTimes(2);
+
+    const hull = addMesh(true, mesh);
+    hull.entity.transform.setPosition(12, 0, 0);
+    const secondHull = addMesh(true, mesh);
+    secondHull.cookingFlags = MeshColliderCookingFlag.Cleaning;
+    secondHull.entity.transform.setPosition(16, 0, 0);
+    expectHit(hull);
+    expectHit(secondHull);
+    expect(convex).toHaveBeenCalledOnce();
+  });
+
+  it("shares a convex cook across index edits until positions change", () => {
+    const cook = watchCooking(true);
+    const first = addMesh(true);
+    const mesh = first.mesh!;
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
+
+    mesh.setIndices(new Uint16Array([0, 3, 2]));
+    const second = addMesh(true, mesh);
+    second.entity.transform.setPosition(4, 0, 0);
+    expect(physics.raycast(rayAt(4), hit) && hit.collider === second).toBe(true);
+    expect(cook).toHaveBeenCalledOnce();
+
+    const positions = mesh.getPositions()!;
+    for (const position of positions) position.x *= 2;
+    mesh.setPositions(positions);
+    const wider = addMesh(true, mesh);
+    wider.entity.transform.setPosition(8, 0, 0);
+    expect(physics.raycast(rayAt(9.5), hit) && hit.collider === wider).toBe(true);
+    expect(physics.raycast(rayAt(1.5))).toBe(false);
+    expect(cook).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the selected position buffer even when the indices were committed later", () => {
     const makeBinding = (x: number) =>
       new VertexBufferBinding(
@@ -303,6 +467,44 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
     expect(warnings).toHaveBeenCalledOnce();
     expect(cook).toHaveBeenCalledOnce();
+  });
+
+  it("cooks the same source independently in two PhysX instances", async () => {
+    const cook = watchCooking(true);
+    const first = addMesh(true);
+    expect(physics.raycast(rayAt(0))).toBe(true);
+    const mesh = first.mesh!;
+    const other = createPhysics();
+    await other.initialize();
+    const material = other.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+    try {
+      const otherCook = watchCooking(true, other);
+      // Use the backend factory to exercise isolation without switching Engine's configured backend.
+      const shape = other.createMeshShape(
+        0,
+        mesh.getPositions()!,
+        null,
+        true,
+        material,
+        first.cookingFlags,
+        new Vector3(1, 1, 1),
+        mesh
+      );
+      try {
+        const closest = new Vector3();
+        expect(shape?.pointDistance(new Vector3(3, 0, 0), closest)).toBeCloseTo(2);
+        expect(closest.x).toBeCloseTo(1);
+        expect(otherCook).toHaveBeenCalledOnce();
+        expect(cook).toHaveBeenCalledOnce();
+      } finally {
+        shape?.destroy();
+      }
+    } finally {
+      material.destroy();
+      other.destroy();
+    }
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
   });
 
   it("creates a triangle mesh lazily for raycasts", () => {

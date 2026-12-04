@@ -8,6 +8,7 @@ import {
   IPhysics,
   IPhysicsActor,
   IPhysicsMaterialProperties,
+  IPhysicsMeshSource,
   IPhysicsScene,
   IPhysicsShape,
   ISphereShape,
@@ -20,7 +21,7 @@ import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
 import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
 import { PhysXBoxShape } from "./shape/PhysXBoxShape";
 import { PhysXCapsuleShape } from "./shape/PhysXCapsuleShape";
-import { PhysXMeshShape } from "./shape/PhysXMeshShape";
+import { PhysXMeshShape, type PhysXMeshCookCache } from "./shape/PhysXMeshShape";
 import { PhysXPlaneShape } from "./shape/PhysXPlaneShape";
 import { PhysXSphereShape } from "./shape/PhysXSphereShape";
 
@@ -35,6 +36,8 @@ export class PhysXPhysics implements IPhysics {
   _pxPhysics: any;
   /** @internal PhysX cooking object for mesh colliders */
   _pxCooking: any;
+  /** @internal Cooked geometry held by this backend's mesh shapes. */
+  readonly _meshCookCache: PhysXMeshCookCache = new WeakMap();
 
   private readonly _runtimeMode: PhysXRuntimeMode;
   private readonly _runtimeUrls?: PhysXRuntimeUrls;
@@ -146,9 +149,20 @@ export class PhysXPhysics implements IPhysics {
     isConvex: boolean,
     material: PhysXPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3
+    scale: Vector3,
+    source: IPhysicsMeshSource
   ): IMeshShape | null {
-    const shape = new PhysXMeshShape(this, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
+    const shape = new PhysXMeshShape(
+      this,
+      uniqueID,
+      positions,
+      indices,
+      isConvex,
+      material,
+      cookingFlags,
+      scale,
+      source
+    );
     return shape._pxShape ? shape : null;
   }
 
