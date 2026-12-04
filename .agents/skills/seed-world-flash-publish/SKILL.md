@@ -28,13 +28,18 @@ Seed World 对外发布为 **6 个独立灵光闪应用**，完全复用同一�
   - 仓库静态目录：`world/demos/seed-world/flash-apps.json`（记录 6 模板 ID、默认标题、线上 `artifactId` 与逐应用 `type`：`original` 为 `game`，其余 5 应用为 `miniapp`，**绝不存放 `alipayUid` 或凭据**）。
   - 发布结果按 Artifact 分文件保存在 `~/.config/galacean-flash-app/apps/<artifactId>.local.json`，权限为 `0600`。建表请求显式携带对应应用的 Artifact ID 和 ASAP 分配的版本。
 
-## 1. 发布前核对
+## 1. 发布前核对（先读清单，禁止多余二次确认）
 
 1. 选定 Engine 提交，记录路径、分支和 HEAD，直接在 pnpm 开发工作树构建即可（无需新建 npm worktree）。
-2. 仅打包时执行第 2 节。发布时还需定位 PUGC checkout（`PUBLISHER_ROOT`，需提供配置在同一 ASAP 环境的发布、版本查询和存档接口，并绑定原版 Artifact），以及具备 `.venv/bin/python` 的 ASAP checkout（`ASAP_SERVICE_DIR`）。
-3. 核对 `world/demos/seed-world/flash-apps.json` 与对应 Artifact 的本机状态文件。
-   - `original` 必须继续绑定 `flashapp-a3c0e021cb8cadb0`（`type: "game"`），其余 5 应用使用清单中各自登记的 `artifactId` 与 `type: "miniapp"`；干跑通过 `GET /api/trace/versions_by_artifact` 查看已发布版本。执行时由 ASAP 分配正式版本。批量发布使用清单中的逐应用类型。
-   - **首次创建其余 5 个新模板应用前**，必须先经用户明确确认新申请 5 个 ID 与标题。发布任一应用时，在 PUGC `app-context.local.json` 或对应 Artifact 状态文件填入作者的 `2099...` `alipayUid`，用于核对存档表和缺表时建表。
+2. **先读 `world/demos/seed-world/flash-apps.json` 判定发布模式（硬规则）**：
+   - 若 6 个模板的 `artifactId` **均已非空**（`original` 绑定 `flashapp-a3c0e021cb8cadb0`、`type: "game"`，其余 5 应用均有已登记 `artifactId` 与 `type: "miniapp"`），**一律按常规更新发布（第 4 节 2B，不传 `--init-missing`）直接执行**。
+   - **此时禁止向用户反复确认 Artifact ID、标题、`type` 或 `world_save` 建表细节**——发布脚本会自动通过 `GET /api/trace/versions_by_artifact` 读取线上最新版本号并在上传前核验 `world_save` 表结构（`ready` 时不会重复建表）。
+   - 仅当 `flash-apps.json` 中存在空 `artifactId`、真正首次新申请应用 ID 时，才在执行 2A（`--init-missing`）前请用户确认新 ID 与标题。
+3. **自动定位 `PUBLISHER_ROOT` 与 `ASAP_SERVICE_DIR`（多工作树防选错）**：
+   - 仅打包时只执行第 2 节；发布时在同级目录扫描：
+     - **`PUBLISHER_ROOT`**：在同级 `pugc-flash-app-2*` 目录中，读取 `scripts/app-context.local.json`（只读 `artifactId` 与是否含 `alipayUid`，**严禁打印凭据或 `alipayUid`**），自动选择 `"artifactId": "flashapp-a3c0e021cb8cadb0"` 对应的目录（如 `pugc-flash-app-2-seed-world`）。
+     - **`ASAP_SERVICE_DIR`**：在同级 `asap-service*` 目录中，选择具备 `.venv/bin/python` 且可正常 `import framework.deploy, oss2` 的目录；若单模板试跑/执行报 `ModuleNotFoundError` 或 `InvalidAccessKeyId`，自动切换并探测下一个同级 `asap-service*` checkout，不要卡死在过期调试工作树上。
+   - 仅当所选 `PUBLISHER_ROOT/scripts/app-context.local.json` 与 `~/.config/galacean-flash-app/apps/<artifactId>.local.json` 均缺少 `2099...` 格式 `alipayUid` 时，才提示用户补填。
 
 ## 2. 使用 pnpm 打包（1 次公共构建 + 6 份模板派生）
 
@@ -54,11 +59,14 @@ pnpm --dir world build:seed-world-flash-app
 - `world/dist/seed-world-flash-app`：共享公共运行基座（根部含 `index.html`，校验相对路径、classic Worker（含 `OilPaintBrush`）、资源清单与 PUGC 扩展名）。
 - `world/dist/seed-world-flash-apps/<templateId>`：6 个独立模板运行目录（`original`、`sakura-pearl`、`emerald-forest`、`low-poly`、`titan-wasteland`、`oil-paint`），同时作为对应应用的发布产物与 OSS 备份目录（无 `package.json`，确保灵光 `copy` 克隆秒级重签发布且不回落错模板）。
 
-若需增量同步 CDN（含新增的 `oil-paint` SWB1 分包或变更资源），在工作树内执行：
+若需增量同步 CDN（含新增/更新的 KTX2、音频、SWB1 分包或文本包），在工作树内执行并收敛至 `pending upload: 0`：
 
 ```bash
+# 1. 干跑检查是否有待上传资源（如未安装 ASAP venv 可用 `uv run --with httpx python3`）
 "$ASAP_SERVICE_DIR/.venv/bin/python" world/scripts/sync-flash-app-cdn-assets.py
-# pending upload > 0 时使用已配置的 AFTS 凭据执行 --apply 并重编（合并文本包哈希变化时再收敛一轮至 0）
+
+# 2. pending upload > 0 时执行 --apply 并重编；若合并文本包哈希随之变化，再重复一轮直至干跑 pending upload: 0
+#    注意：AFTS 刚上传后偶发 `upload HTTP 200; CDN HTTP 404` 为边缘节点 3-5 秒传播延迟，等待 5 秒重跑 --apply 即可通过校验。
 "$ASAP_SERVICE_DIR/.venv/bin/python" world/scripts/sync-flash-app-cdn-assets.py --apply
 pnpm --dir world build:seed-world-flash-app
 ```
@@ -81,6 +89,8 @@ python3 -m http.server 4180 --bind 127.0.0.1 --directory world/dist/seed-world-f
 
 **跳过云端构建的备份红线（必守）。** 云端 `copy` / 克隆沙箱通过检查 `backup_<version>.tar.gz` 根目录是否存在 `package.json` 来决定是否执行 `npm run build`——而沙箱不会运行 `npm ci` 且存在 60s `build_timeout`，一旦备份内包含 `package.json` 会直接报缺包或超时失败。因此**严禁在派生静态目录放入 `package.json`**；即便手工兜底调用 PUGC `deploy.cjs`，也必须令 `--source-dir` 与 `--project-dir` 同指向 `world/dist/seed-world-flash-apps/<templateId>`（绝不能传仓库根目录）。
 
+**左上角版本号自动同步（无需手工改 HTML）。** `world/scripts/deploy-seed-world-flash-app.mjs` 在打包每个应用的 `backup_<version>.tar.gz` 与 `release_*.tar.gz` 时，会自动把两份入口 HTML 中的 `<small id="seed-world-app-version">` 重写为 `v<version>`（例如 `original` 显示 `v70`、其余 5 模板显示 `v14`），并在正式包注入 `window.artifactId` / `window.artifactVersion`；克隆（`copy`）时云端会保留源版本标签并单独注入副本自己的元数据。发布前不要手工修改仓库 HTML 中的静态版本占位。
+
 **PUGC 兼容性。** PUGC 默认分支的独立 CLI 读取共享的 `app-context.local.json`，且可能为不同应用生成同名的临时备份。Seed World 编排器只读取该配置并复用 PUGC 的底层助手，独立准备上下文和归档。
 ```bash
 # 1. 先干跑核对 6 应用计划表（Artifact ID、版本估计、逐应用 type、存档校验和建表计划）
@@ -89,8 +99,7 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --publisher-root "$PUBLISHER_ROOT" \
   --asap-service-dir "$ASAP_SERVICE_DIR"
 
-# 2A. 首次为其余 5 个模板申请新 ID、自动执行 world_save.sql 建表并发布全部 6 个应用：
-#     （--init-missing 生成 5 个新 ID 并立即持久化防重；--sync-catalog 回写至 flash-apps.json）
+# 2A. 【仅当 flash-apps.json 存在空 artifactId 时使用】首次申请新 ID、建表并回写 flash-apps.json：
 node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --execute --init-missing --sync-catalog \
   --engine-root "$ENGINE_WORKTREE_ROOT" \
@@ -98,7 +107,7 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --asap-service-dir "$ASAP_SERVICE_DIR" \
   --timeout 300
 
-# 2B. 后续常规同步发布全部 6 个应用（不再传 --init-missing）：
+# 2B. 【常规发布默认命令】6 个 artifactId 已全部登记在 flash-apps.json 时直接执行（不传 --init-missing，无需向用户二次确认）：
 node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --execute \
   --engine-root "$ENGINE_WORKTREE_ROOT" \
@@ -118,6 +127,8 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
 部署后登记失败时，使用脚本输出的 `--resume-release <id>` 重放保存的发布回执。上传前，编排器逐应用从目标环境确认 `world_save` 的 Share 表结构，包括复用的原版应用。只有确认缺表时才执行建表，并在建表后读回结构。传入 `--skip-db-init` 时要求表已存在且结构匹配。
 
 ## 5. 交付与发布后验收清单
+
+发布完成后，先用 `curl -sI` 逐一探活 6 个新 `Entry URL`（确认 `HTTP 200` + `text/html`）并核对 HTML 中 `<small id="seed-world-app-version">` 已同步为本次 `v<version>`。
 
 交付时报告：
 - Engine 路径、分支、commit、是否存在未提交改动（若更新了 `world/demos/seed-world/flash-app-cdn-manifest.json` 或首次回写了 `world/demos/seed-world/flash-apps.json` 中的 5 个新 `artifactId`，明确提醒提交这两个文件）；
