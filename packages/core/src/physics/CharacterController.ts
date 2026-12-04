@@ -1,7 +1,6 @@
 import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterController } from "@galacean/engine-design";
-import { MathUtil, Vector3, type Vector3Like } from "@galacean/engine-math";
+import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
-import type { ICloneHook } from "../clone/ICloneHook";
 import { Entity } from "../Entity";
 import { Collider } from "./Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
@@ -13,9 +12,14 @@ import { Rigidbody } from "./Rigidbody";
  * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
  * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
-export class CharacterController extends Collider implements ICloneHook<CharacterController> {
+export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
   private static readonly _tempUpDirection = new Vector3();
+
+  /** Compare the world position at the native controller's Float64 precision. */
+  private static _positionDiffers(a: Vector3, b: Vector3): boolean {
+    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
+  }
 
   private _radius = 0.5;
   private _height = 2;
@@ -28,6 +32,10 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   private _controller: ICharacterController | null = null;
   @ignoreClone
   private _syncedCenter = new Vector3();
+  @ignoreClone
+  private readonly _syncedWorldPosition = new Vector3();
+  @ignoreClone
+  private readonly _nativeUpDirection = new Vector3(0, 1, 0);
 
   /**
    * The capsule radius in the Entity's local space. Finite negative values are clamped to 0.
@@ -101,14 +109,14 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   /**
    * The editable up direction in world space.
    * @defaultValue `(0, 1, 0)`
-   * @remarks The vector retains its magnitude. The simulation uses its unit direction.
-   * @throws When the assigned direction has zero or non-finite length.
+   * @remarks Retains the assigned components. Physics uses the unit direction, or world +Y when the length
+   * is non-finite or at most `MathUtil.zeroTolerance`.
    */
   get upDirection(): Vector3 {
     return this._upDirection;
   }
 
-  set upDirection(value: Readonly<Vector3Like>) {
+  set upDirection(value: Vector3) {
     if (value !== this._upDirection) this._upDirection.copyFrom(value);
   }
 
@@ -135,18 +143,12 @@ export class CharacterController extends Collider implements ICloneHook<Characte
   /** @internal */
   constructor(entity: Entity) {
     super(entity);
-    this._observeUpDirection();
-  }
-
-  /** Copies the unit up direction used by the simulation into `out`. */
-  getEffectiveUpDirection(out: Vector3): Vector3 {
-    return PhysicsUtils.normalizeDirection(this._upDirection, out);
+    this._upDirection._onValueChanged = this._markDirty;
   }
 
   /**
-   * Moves the controller and immediately updates the Entity's world position.
-   * @remarks With PhysX, scene queries see the moved shape after the next simulation step. Trigger callbacks are
-   * dispatched by simulation steps. For immediate query updates, set the Entity's world position directly.
+   * Moves the controller and immediately updates the Entity's world position and scene query pose.
+   * @remarks Trigger callbacks are still dispatched by physics simulation steps.
    * @param disp - Requested displacement in world space.
    * @param minDist - Stop sweeping when the remaining displacement reaches this distance or less, in world units.
    * @param elapsedTime - Time since the previous move, in seconds.
@@ -161,10 +163,10 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     position.subtract(this._syncedCenter);
     const transform = this.entity.transform;
     const worldPosition = transform.worldPosition;
-    if (PhysicsUtils.differsExact(position, worldPosition)) {
+    if (CharacterController._positionDiffers(position, worldPosition)) {
       transform.worldPosition = position;
       // Cache the published position so the next sync does not teleport over a rounding difference.
-      this._nativePosition.copyFrom(transform.worldPosition);
+      this._syncedWorldPosition.copyFrom(transform.worldPosition);
     }
     return flags;
   }
@@ -196,8 +198,8 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     }
     const poseChanged =
       !controller ||
-      PhysicsUtils.differsExact(center, this._syncedCenter) ||
-      PhysicsUtils.differsExact(position, this._nativePosition);
+      CharacterController._positionDiffers(center, this._syncedCenter) ||
+      CharacterController._positionDiffers(position, this._syncedWorldPosition);
     const { x: centerX, y: centerY, z: centerZ } = center;
     const capsuleX = position.x + centerX;
     const capsuleY = position.y + centerY;
@@ -208,10 +210,12 @@ export class CharacterController extends Collider implements ICloneHook<Characte
         return;
       }
       this._syncedCenter.set(centerX, centerY, centerZ);
-      this._nativePosition.copyFrom(position);
+      this._syncedWorldPosition.copyFrom(position);
     }
 
-    const absScale = this._getGeometryScale(lossyScale);
+    const upDirection = CharacterController._tempUpDirection;
+    if (!Vector3.normalize(this._upDirection, upDirection)) upDirection.set(0, 1, 0);
+    const absScale = Collider._getAbsoluteScale(lossyScale);
     if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
       const radius = this._radius * Math.max(absScale.x, absScale.z);
       const scaledHeight = this._height * absScale.y;
@@ -233,13 +237,16 @@ export class CharacterController extends Collider implements ICloneHook<Characte
           contactOffset: this.contactOffset,
           collisionLayer: this._collisionLayerIndex,
           nonWalkableMode: this._nonWalkableMode,
-          upDirection: this.getEffectiveUpDirection(CharacterController._tempUpDirection),
+          upDirection: this._nativeUpDirection.copyFrom(upDirection),
           slopeLimit: this._slopeLimit,
           position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
         });
         return;
       }
       controller.setCapsule(radius, halfHeight, stepOffset);
+    }
+    if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
+      controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
     }
     if (poseChanged) controller.setPosition(capsulePosition.set(capsuleX, capsuleY, capsuleZ));
   }
@@ -258,11 +265,6 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     return null;
   }
 
-  /** @internal */
-  _onClone(target: CharacterController): void {
-    target._observeUpDirection();
-  }
-
   protected override _onDestroy(): void {
     this._upDirection._onValueChanged = null;
     super._onDestroy();
@@ -272,24 +274,7 @@ export class CharacterController extends Collider implements ICloneHook<Characte
     if (value) throw new Error("CharacterController cannot be a trigger.");
   }
 
-  /**
-   * PhysX requires a positive normal Float32 contact offset for character controllers.
-   * @throws When the value is not a positive, normal, finite Float32.
-   */
-  protected override _validateContactOffset(value: number): number {
-    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new Error("CharacterController contactOffset must be a positive, normal, finite Float32.");
-    }
-    return value;
-  }
-
   protected override _getNative(): ICharacterController | null {
     return this._controller;
-  }
-
-  private _observeUpDirection(): void {
-    PhysicsUtils.observeDirection(this._upDirection, "CharacterController upDirection", false, () =>
-      this._controller?.setUpDirection(this.getEffectiveUpDirection(CharacterController._tempUpDirection))
-    );
   }
 }

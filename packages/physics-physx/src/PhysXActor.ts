@@ -38,7 +38,6 @@ export class PhysXActor implements IPhysicsActor {
   addShape(shape: PhysXShape): void {
     this._pxActor.attachShape(shape._pxShape);
     this._shapeIds.push(shape._id);
-    this._scene?._addShape(shape._id);
   }
 
   /**
@@ -65,15 +64,6 @@ export class PhysXActor implements IPhysicsActor {
    */
   setWorldTransform(position: Vector3, rotation: Quaternion): void {
     this._pxActor.setWorldPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
-  }
-
-  /**
-   * {@inheritDoc IPhysicsActor.getWorldTransform }
-   */
-  getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void {
-    const { translation, rotation } = this._pxActor.getGlobalPose();
-    outPosition.copyFrom(translation);
-    outRotation.copyFrom(rotation);
   }
 
   /**

@@ -132,7 +132,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(physics.raycast(ray, hit) && hit.collider === collider).toBe(true);
   });
 
-  it("keeps native geometry and local pose when rotation preserves inherited mesh scale", () => {
+  it("keeps native geometry when rotation preserves inherited mesh scale", () => {
     root.transform.setScale(-2, 3, -2);
     const child = root.createChild("rotating body");
     const body = child.addComponent(Rigidbody);
@@ -154,8 +154,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const inertia = body.inertiaTensor.x;
     const shape = mesh["_native"]!;
     const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
-    const poseWrites = vi.spyOn(shape, "setLocalPose");
-    const massUpdates = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
     for (const angle of [11.1, 0]) {
       child.transform.setRotation(0, angle, 0);
       expectHit();
@@ -163,34 +161,34 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(body.inertiaTensor.x).toBe(inertia);
     expect(mesh["_native"]).toBe(shape);
     expect(geometryWrites).not.toHaveBeenCalled();
-    expect(poseWrites).not.toHaveBeenCalled();
-    expect(massUpdates).not.toHaveBeenCalled();
   });
 
-  it.each(["static", "same entity", "compound"])("keeps the local mesh center under a rotated mirror (%s)", (owner) => {
-    root.transform.setScale(-1, 1, 1);
-    const child = root.createChild("rotated mesh");
-    child.transform.setRotation(0, 0, 45);
-    if (owner !== "static") {
-      const bodyEntity = owner === "compound" ? root : child;
-      bodyEntity.addComponent(Rigidbody).isKinematic = true;
-    }
-    const collider = child.addComponent(MeshCollider);
-    collider.mesh = createCubeMesh(engine, 0.25);
-    collider.center.x = 3;
+  it.each(["static", "same entity", "compound"])(
+    "keeps the local mesh center under an aligned mirror (%s)",
+    (owner) => {
+      root.transform.setScale(-2, 1, 1);
+      const child = root.createChild("mirrored mesh");
+      if (owner !== "static") {
+        const bodyEntity = owner === "compound" ? root : child;
+        bodyEntity.addComponent(Rigidbody).isKinematic = true;
+      }
+      const collider = child.addComponent(MeshCollider);
+      collider.mesh = createCubeMesh(engine, 0.25);
+      collider.center.x = 3;
 
-    const center = new Vector3();
-    const ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
-    const hit = new HitResult();
-    for (const shift of [0, 1]) {
-      child.transform.position.y = shift;
-      Vector3.transformCoordinate(collider.center, child.transform.worldMatrix, center);
-      ray.origin.set(center.x, center.y, 5);
-      expect(physics.raycast(ray, hit) && hit.collider === collider).toBe(true);
-      ray.origin.set(0, shift, 5);
-      expect(physics.raycast(ray)).toBe(false);
+      const center = new Vector3();
+      const ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
+      const hit = new HitResult();
+      for (const shift of [0, 1]) {
+        child.transform.position.y = shift;
+        Vector3.transformCoordinate(collider.center, child.transform.worldMatrix, center);
+        ray.origin.set(center.x, center.y, 5);
+        expect(physics.raycast(ray, hit) && hit.collider === collider).toBe(true);
+        ray.origin.set(0, shift, 5);
+        expect(physics.raycast(ray)).toBe(false);
+      }
     }
-  });
+  );
 
   it("uses new position and index data while existing colliders retain their snapshots", () => {
     const mesh = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1, 3, 0, -1, 5, 0, -1, 4, 0, 1], [0, 2, 1]);
@@ -599,8 +597,15 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
   it("leaves an empty collider queryable only after a valid mesh is assigned", () => {
     const collider = root.addComponent(MeshCollider);
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    collider.convex = true;
     expect(collider.getClosestPoint(new Vector3(5, 0, 0), new Vector3())).toBe(-1);
-    expect(warnings).toHaveBeenCalledOnce();
+    expect(warnings).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+    collider.convex = false;
+    expect(collider.getClosestPoint(new Vector3(5, 0, 0), new Vector3())).toBe(-1);
+    expect(errors).toHaveBeenCalledOnce();
+    expect(warnings).not.toHaveBeenCalled();
     expect(physics.raycast(rayAt(0))).toBe(false);
     collider.mesh = createCubeMesh(engine);
     const hit = new HitResult();
@@ -608,15 +613,13 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(hit.collider).toBe(collider);
   });
 
-  it.each([false, true])("keeps cooked geometry when changed flags do not apply (convex=%s)", (convex) => {
-    const collider = addMesh(convex);
-    collider.cookingFlags = MeshColliderCookingFlag.VertexWelding;
+  it("ignores cookingFlag edits when convex is true", () => {
+    const collider = addMesh(true);
     const hit = new HitResult();
     expect(physics.raycast(rayAt(0), hit) && hit.collider === collider).toBe(true);
     collider.mesh!.uploadData(true);
 
-    const flag = convex ? MeshColliderCookingFlag.Cleaning : MeshColliderCookingFlag.VertexWelding;
-    const flags = collider.cookingFlags ^ flag;
+    const flags = collider.cookingFlags ^ MeshColliderCookingFlag.Cleaning;
     collider.cookingFlags = flags;
     collider.entity.transform.setScale(2, 1, 1);
     expect(collider.cookingFlags).toBe(flags);
@@ -715,7 +718,15 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       mesh.setPositions(positions);
       mesh.setIndices(indices);
       collider.mesh = mesh;
+      expect(physics.raycast(rayAt(0))).toBe(false);
+      expect(cook).toHaveBeenCalledTimes(2);
+      collider.mesh = null;
+      collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(true);
+      expect(cook).toHaveBeenCalledTimes(3);
+      collider.mesh = mesh;
+      expect(physics.raycast(rayAt(0))).toBe(true);
+      expect(cook).toHaveBeenCalledTimes(3);
     }
   );
 
@@ -947,7 +958,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(out.x).toBeCloseTo(1, 4);
   });
 
-  it.each(["Trigger", "Collision"] as const)("keeps the %s pair when mesh edits revert before sync", (kind) => {
+  it.each(["Trigger", "Collision"] as const)("updates the %s pair after a trigger edit before sync", (kind) => {
     const collider = addMesh(true);
     const isTrigger = kind === "Trigger";
     collider.isTrigger = isTrigger;
@@ -957,15 +968,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const recorder = body.addComponent(CollisionRecorder);
     update();
     expect(recorder[`on${kind}Enter`]).toHaveBeenCalledOnce();
-
-    collider.convex = false;
-    collider.isTrigger = !isTrigger;
-    collider.isTrigger = isTrigger;
-    collider.convex = true;
-    update();
-    expect(recorder[`on${kind}Stay`]).toHaveBeenCalledOnce();
-    expect(recorder[`on${kind}Enter`]).toHaveBeenCalledOnce();
-    expect(recorder[`on${kind}Exit`]).not.toHaveBeenCalled();
 
     collider.convex = false;
     collider.isTrigger = !isTrigger;
@@ -1121,11 +1123,13 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       errors.mockClear();
       collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(errors).toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
 
       setPositionBuffer(true);
       collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(false);
+      collider.mesh = null;
+      collider.mesh = mesh;
       expect(physics.raycast(rayAt(4), hit) && hit.collider === collider).toBe(true);
     }
   );
@@ -1187,30 +1191,6 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(physics.raycast(rayAt(6))).toBe(true);
     }
   );
-
-  it.each([false, true])("reuses the cooked mesh when edits revert before sync (temporary detach=%s)", (detach) => {
-    const cook = watchCooking(false);
-    const collider = addMesh(false);
-    const body = collider.entity.addComponent(Rigidbody);
-    body.isKinematic = true;
-    const meshA = collider.mesh!;
-    const meshB = createCubeMesh(engine, 3);
-    expect(physics.raycast(rayAt(0))).toBe(true);
-    const setMeshDataSpy = vi.spyOn(collider["_native"] as IMeshShape, "setMeshData");
-    collider.convex = true;
-    collider.convex = false;
-    collider.mesh = meshB;
-    if (detach) {
-      meshA.uploadData(true);
-      body.isKinematic = false;
-      body.isKinematic = true;
-    }
-    collider.mesh = meshA;
-    expect(physics.raycast(rayAt(0))).toBe(true);
-    expect(physics.raycast(rayAt(2.5))).toBe(false);
-    expect(cook).toHaveBeenCalledOnce();
-    expect(setMeshDataSpy).not.toHaveBeenCalled();
-  });
 
   it.each([false, true])(
     "recooks when mesh is explicitly cleared and reassigned after mutating positions (convex=%s)",

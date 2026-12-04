@@ -43,14 +43,14 @@ All Collider components share these properties:
 
 | Property | Description | Default |
 | :-- | :-- | :-- |
-| [**center**](/apis/core/#Collider-center) | Center of the shape in the Entity's local space, scaled by the Entity's signed world scale | (0, 0, 0) |
+| [**center**](/apis/core/#Collider-center) | Local offset from the Entity origin. Negative scale mirrors the offset | (0, 0, 0) |
 | [**isTrigger**](/apis/core/#Collider-isTrigger) | Whether the Collider is a trigger, which reports overlaps without a collision response. See [Collision Events](/en/docs/physics/collider/event) | false |
 | [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset. Non-finite values throw; negative values are clamped to 0 | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values must round to a positive, normal Float32 or assignment throws | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The Rigidbody that owns this Collider, or `null` | - |
 
-Shape sizes follow the absolute values of the Entity's world scale, while `center` uses signed world scale so negative scaling mirrors offsets. Physics ignores shear, which can occur when an Entity rotates under a non-uniformly scaled ancestor. With logging enabled, the Collider warns once.
+Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Rigidbody and static collider center offsets use the signed scale in the actor's local frame. Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 
 | Method | Description |
 | :-- | :-- |
@@ -68,14 +68,14 @@ Shape sizes follow the absolute values of the Entity's world scale, while `cente
 
 | Property                                        | Description                                      | Default |
 | :---------------------------------------------- | :----------------------------------------------- | :------ |
-| [**radius**](/apis/core/#SphereCollider-radius) | Radius of the sphere in the Entity's local space | 1       |
+| [**radius**](/apis/core/#SphereCollider-radius) | Radius of the sphere in the Entity's local space | 0.5     |
 
 ### CapsuleCollider
 
 | Property | Description | Default |
 | :-- | :-- | :-- |
-| [**radius**](/apis/core/#CapsuleCollider-radius) | Radius of the capsule in the Entity's local space | 1 |
-| [**height**](/apis/core/#CapsuleCollider-height) | Total height including both caps | 4 |
+| [**radius**](/apis/core/#CapsuleCollider-radius) | Radius of the capsule in the Entity's local space | 0.5 |
+| [**height**](/apis/core/#CapsuleCollider-height) | Total height including both caps | 2 |
 | [**direction**](/apis/core/#CapsuleCollider-direction) | The local axis the capsule is aligned with | CapsuleColliderDirection.Y |
 
 ### PlaneCollider

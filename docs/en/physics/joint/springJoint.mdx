@@ -58,10 +58,10 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Spring Characteristics
 - [**stiffness**](/apis/core/#SpringJoint-stiffness)  
-  The spring stiffness coefficient. A higher value produces a stronger restoring force, making the spring behave "stiffer".
+  The spring stiffness coefficient, defaulting to 10. A higher value produces a stronger restoring force, making the spring behave "stiffer".
 
 - [**damping**](/apis/core/#SpringJoint-damping)  
-  The damping coefficient. Used to suppress spring oscillations, a higher value makes the motion stop faster.
+  The damping coefficient, defaulting to 0.2. Used to suppress spring oscillations, a higher value makes the motion stop faster.
 
 ### Break Thresholds
 - [**breakForce**](/apis/core/#SpringJoint-breakForce)  
@@ -72,7 +72,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Mass Calculation Intervention
 - [**connectedMassScale**](/apis/core/#SpringJoint-connectedMassScale) and [**massScale**](/apis/core/#SpringJoint-massScale)  
-  Used to adjust the mass influence of the connected Rigidbody and the joint's own Rigidbody, respectively. These scaling values affect the joint constraint calculations, allowing you to fine-tune the joint's physical behavior. The default value is 1.0. Increasing the value increases the "importance" of the corresponding Rigidbody in constraint solving.
+  Used to adjust both mass and rotational inertia of the connected Rigidbody and the joint's own Rigidbody, respectively. These scaling values affect the joint constraint calculations, allowing you to fine-tune the joint's physical behavior. The default value is 1.0. Increasing the value increases the "importance" of the corresponding Rigidbody in constraint solving.
 
 ## Script Usage
 

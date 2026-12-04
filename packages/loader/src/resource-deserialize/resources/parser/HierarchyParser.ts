@@ -231,8 +231,12 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
         const override = overrides.componentProps[j] as ComponentOverride;
         const entity = HierarchyParser._resolveEntity(rootEntity, override.path);
         const target = HierarchyParser._resolveComponent(entity, override.selector);
-        // Start resolving values now. The previous block supplies this block's writable target.
-        pending.set(target, reflectionParser.parseMutationBlock(pending.get(target) ?? target, override));
+        // Defer the first block too: its references may point into a subtree attached by addedEntities below.
+        const previous = pending.get(target) ?? Promise.resolve();
+        pending.set(
+          target,
+          previous.then(() => reflectionParser.parseMutationBlock(target, override))
+        );
       }
     }
 

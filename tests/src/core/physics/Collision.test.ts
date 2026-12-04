@@ -293,9 +293,9 @@ describe("Collision", function () {
     });
   });
 
-  it.each([false, true])("skips unrelated paused shape changes (active trigger pair=%s)", (hasTriggerPair) => {
+  it.each([false, true])("updates a paused capsule with an unrelated overlap (active=%s)", (hasTriggerPair) => {
     const physics = engine.sceneManager.activeScene.physics;
-    let enters = 0;
+    const phases: string[] = [];
     if (hasTriggerPair) {
       const trigger = rootEntity.createChild("trigger");
       trigger.transform.setPosition(10, 0, 0);
@@ -303,7 +303,13 @@ describe("Collision", function () {
       trigger.addComponent(
         class extends Script {
           override onTriggerEnter(): void {
-            enters++;
+            phases.push("enter");
+          }
+          override onTriggerStay(): void {
+            phases.push("stay");
+          }
+          override onTriggerExit(): void {
+            phases.push("exit");
           }
         }
       );
@@ -313,23 +319,22 @@ describe("Collision", function () {
       body.addComponent(Rigidbody);
     }
     physics._update(physics.fixedTimeStep);
-    expect(enters).toBe(hasTriggerPair ? 1 : 0);
+    expect(phases).toEqual(hasTriggerPair ? ["enter"] : []);
     expect(engine.isPaused).toBe(true);
 
-    const changes = (physics._nativePhysicsScene as unknown as { _shapeChanges: Map<number, number> })._shapeChanges;
     const capsule = rootEntity.createChild("capsule").addComponent(CapsuleCollider);
     const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
     const hit = new HitResult();
     expect(physics.raycast(ray, hit)).toBe(true);
-    expect(hit.point.y).toBeCloseTo(2);
-
-    capsule.height = 2;
-    expect(physics.raycast(ray, hit)).toBe(true);
     expect(hit.point.y).toBeCloseTo(1);
-    expect(changes.size).toBe(0);
+
+    capsule.height = 1;
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.point.y).toBeCloseTo(0.5);
 
     capsule.radius = 0;
     expect(physics.raycast(ray)).toBe(false);
-    expect(changes.size).toBe(0);
+    physics._update(physics.fixedTimeStep);
+    expect(phases).toEqual(hasTriggerPair ? ["enter", "stay"] : []);
   });
 });

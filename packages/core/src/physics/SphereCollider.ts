@@ -8,11 +8,11 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * A sphere-shaped collider.
  */
 export class SphereCollider extends Collider {
-  private _radius = 1;
+  private _radius = 0.5;
 
   /**
    * The radius in local units. Finite negative values are clamped to 0.
-   * @defaultValue 1
+   * @defaultValue 0.5
    * @remarks The largest absolute world scale component determines the world radius. A zero world radius disables the shape.
    * @throws When the value is not finite.
    */
@@ -26,11 +26,6 @@ export class SphereCollider extends Collider {
       this._radius = value;
       this._setGeometryDirty();
     }
-  }
-
-  protected override _scaleChanged(scale: Vector3): boolean {
-    const nativeScale = this._nativeScale;
-    return Math.max(scale.x, scale.y, scale.z) !== Math.max(nativeScale.x, nativeScale.y, nativeScale.z);
   }
 
   protected override _syncGeometry(shape: ISphereShape | null, scale: Vector3): ISphereShape | null {

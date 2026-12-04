@@ -43,14 +43,14 @@ label: Physics
 
 | 属性 | 描述 | 默认值 |
 | :-- | :-- | :-- |
-| [**center**](/apis/core/#Collider-center) | 形状在实体局部空间中的中心，会乘以实体的带符号世界缩放 | (0, 0, 0) |
+| [**center**](/apis/core/#Collider-center) | 相对实体原点的局部偏移，负缩放会镜像该偏移 | (0, 0, 0) |
 | [**isTrigger**](/apis/core/#Collider-isTrigger) | 是否为触发器。触发器只报告重叠，不产生碰撞响应。见[碰撞事件](/docs/physics/collider/event) | false |
 | [**material**](/apis/core/#Collider-material) | 指定的[物理材质](#物理材质)，为 `null` 时使用共享默认材质 | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 碰撞器所属的碰撞层，只能是单个层。见[碰撞层](/docs/physics/collider/collisionLayer) | Layer.Layer0 |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移。非有限值会抛出异常，负值会被限制为 0 | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移，使用世界单位。取值转为 Float32 后必须是正的正规数，否则赋值时抛出异常 | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | 只读。拥有该碰撞器的刚体，没有时为 `null` | - |
 
-形状尺寸跟随实体世界缩放的绝对值，`center` 则乘以带符号世界缩放（负缩放会镜像偏移）。实体在非等比缩放的祖先下旋转可能产生切变，物理会忽略切变。开启日志时，碰撞器会提示一次。
+形状尺寸取 `Transform.lossyWorldScale` 各分量的绝对值。有刚体的碰撞体和静态碰撞体在物理 Actor 的局部坐标中使用带符号的缩放计算中心偏移。非等比缩放的祖先与旋转的子节点组合时可能产生错切，物理中心可能与渲染中的对应点不同。在单轴镜像的父节点下旋转子节点，也可能使某个缩放分量降为零。仅需翻转外观时，可将镜像缩放设在单独的渲染子节点上。
 
 | 方法 | 描述 |
 | :-- | :-- |
@@ -68,15 +68,15 @@ label: Physics
 
 | 属性                                            | 描述                     | 默认值 |
 | :---------------------------------------------- | :----------------------- | :----- |
-| [**radius**](/apis/core/#SphereCollider-radius) | 球在实体局部空间中的半径 | 1      |
+| [**radius**](/apis/core/#SphereCollider-radius) | 球在实体局部空间中的半径 | 0.5    |
 
 ### CapsuleCollider
 
-| 属性                                                   | 描述                         | 默认值                |
-| :----------------------------------------------------- | :--------------------------- | :-------------------- |
-| [**radius**](/apis/core/#CapsuleCollider-radius)       | 胶囊在实体局部空间中的半径   | 1                     |
-| [**height**](/apis/core/#CapsuleCollider-height)       | 总高度，包含两端半球 | 4                     |
-| [**direction**](/apis/core/#CapsuleCollider-direction) | 胶囊对齐的局部轴             | CapsuleColliderDirection.Y |
+| 属性                                                   | 描述                       | 默认值                     |
+| :----------------------------------------------------- | :------------------------- | :------------------------- |
+| [**radius**](/apis/core/#CapsuleCollider-radius)       | 胶囊在实体局部空间中的半径 | 0.5                        |
+| [**height**](/apis/core/#CapsuleCollider-height)       | 总高度，包含两端半球       | 2                          |
+| [**direction**](/apis/core/#CapsuleCollider-direction) | 胶囊对齐的局部轴           | CapsuleColliderDirection.Y |
 
 ### PlaneCollider
 

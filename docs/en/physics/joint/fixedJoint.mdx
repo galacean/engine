@@ -52,7 +52,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Physics Calculation Intervention
 - [**connectedMassScale**](/apis/core/#FixedJoint-connectedMassScale) and [**massScale**](/apis/core/#FixedJoint-massScale)\
-  Used to adjust the mass influence of the connected and own Rigidbodies respectively. These scaling values affect joint constraint calculations, allowing fine-tuning of joint physics behavior. Default value is 1.0, increasing values increases the corresponding Rigidbody's "importance" in constraint solving.
+  Used to adjust both mass and rotational inertia of the connected and own Rigidbodies respectively. These scaling values affect joint constraint calculations, allowing fine-tuning of joint physics behavior. Default value is 1.0, increasing values increases the corresponding Rigidbody's "importance" in constraint solving.
 
 ## Script Usage
 
@@ -87,7 +87,7 @@ fixedJoint.breakTorque = Infinity;
 ### Mass Influence
 
 ```typescript
-// Adjust mass influence
-fixedJoint.massScale = 1.5; // Increase own mass influence
-fixedJoint.connectedMassScale = 0.5; // Decrease connected object's mass influence
+// Scale mass and inertia for this joint
+fixedJoint.massScale = 1.5; // Increase own mass and inertia
+fixedJoint.connectedMassScale = 0.5; // Decrease connected mass and inertia
 ```

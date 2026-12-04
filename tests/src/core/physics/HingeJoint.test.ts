@@ -13,7 +13,7 @@ import {
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { MathUtil, Vector3 } from "@galacean/engine-math";
-import { describe, beforeAll, afterAll, beforeEach, expect, it } from "vitest";
+import { describe, beforeAll, afterAll, beforeEach, expect, it, vi } from "vitest";
 
 describe("HingeJoint", function () {
   let rootEntity: Entity;
@@ -146,20 +146,20 @@ describe("HingeJoint", function () {
     joint.axis = new Vector3(0, 1, 0);
     joint.useLimits = true;
     const limits = new JointLimits();
-    limits.min = -Math.PI / 2;
-    limits.max = Math.PI / 2;
-    limits.contactDistance = 0.1;
+    limits.min = -90;
+    limits.max = 90;
+    limits.contactDistance = MathUtil.radianToDegree(0.1);
     joint.limits = limits;
 
     expect(formatValue(joint.angle)).eq(0);
 
     collider2.applyTorque(new Vector3(0, 1000, 0));
     engine.sceneManager.activeScene.physics._update(1);
-    expect(formatValue(joint.angle)).eq(1.57019);
+    expect(joint.angle).toBeCloseTo(90, 0);
 
     collider2.applyTorque(new Vector3(0, -1000, 0));
     engine.sceneManager.activeScene.physics._update(1);
-    expect(formatValue(joint.angle)).eq(-1.57019);
+    expect(joint.angle).toBeCloseTo(-90, 0);
   });
 
   it("softLimit", function () {
@@ -313,6 +313,43 @@ describe("HingeJoint", function () {
     engine.sceneManager.activeScene.physics._update(1);
     expect(formatValue(joint.velocity)).eq(30);
     expect(formatValue(joint.angle)).eq(278.87335);
+  });
+
+  it.each([
+    { connected: false, target: -4 },
+    { connected: false, target: 4 },
+    { connected: true, target: -4 },
+    { connected: true, target: 4 }
+  ])("reports signed axial velocity with connected=$connected and target=$target", ({ connected, target }) => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const owner = rootEntity.createChild();
+    owner.transform.setPosition(7, 11, -3);
+    owner.transform.setRotation(0, 30, 0);
+    const joint = owner.addComponent(HingeJoint);
+    joint.axis.set(0, 0, 1);
+    const body = owner.getComponent(Rigidbody)!;
+    body.angularDamping = 0;
+    if (connected) {
+      const peer = rootEntity.createChild().addComponent(Rigidbody);
+      peer.isKinematic = true;
+      joint.connectedBody = peer;
+    }
+    body.sleep();
+    expect(joint.velocity).toBe(0);
+    joint.useMotor = true;
+    expect(body.isSleeping()).toBe(true);
+    joint.useMotor = false;
+    const motor = (joint.motor = new JointMotor());
+    motor.targetVelocity = target;
+    expect(body.isSleeping()).toBe(true);
+    joint.useMotor = true;
+
+    physics._update(physics.fixedTimeStep);
+    const angle = joint.angle;
+    physics._update(physics.fixedTimeStep);
+    expect(joint.velocity).toBeCloseTo(target, 3);
+    expect(MathUtil.degreeToRadian(joint.angle - angle) / physics.fixedTimeStep).toBeCloseTo(target, 2);
   });
 
   it("forceLimit", function () {
@@ -514,7 +551,7 @@ describe("HingeJoint", function () {
     expect(box1.getComponent(HingeJoint)).toBeNull();
   });
 
-  it("handles antiparallel -X axis and transient zero axis without corrupting orientation", function () {
+  it("handles the antiparallel -X axis and an atomic axis change", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
 
     const posBox = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -537,7 +574,7 @@ describe("HingeJoint", function () {
     expect(posVelX * negVelX).toBeLessThan(0);
     expect(Math.abs(negVelX)).toBeCloseTo(Math.abs(posVelX), 3);
 
-    negJoint.axis = { x: 0, y: 0, z: 1 };
+    negJoint.axis.set(0, 0, 1);
     expect(negJoint.axis.z).toBeCloseTo(1, 5);
     engine.sceneManager.activeScene.physics._update(1 / 60);
     expect(Number.isFinite(negBox.getComponent(Rigidbody).angularVelocity.z)).toBe(true);
@@ -562,11 +599,15 @@ describe("HingeJoint", function () {
     expect(y / x).toBeCloseTo(axisX * 0.001, 4);
   });
 
-  it("computes default JointLimits contactDistance in radians for narrow degree ranges", function () {
+  it("computes default JointLimits contactDistance in degrees for narrow degree ranges", function () {
     const limits = new JointLimits();
     limits.min = -4;
     limits.max = 4;
-    expect(limits.contactDistance).toBeCloseTo(0.49 * MathUtil.degreeToRadian(8), 6);
+    expect(limits.contactDistance).toBeCloseTo(0.49 * 8, 6);
+    limits.min = 10;
+    expect(limits.max).toBe(4);
+    expect(limits.contactDistance).toBe(0);
+    limits.min = -4;
 
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
@@ -577,7 +618,7 @@ describe("HingeJoint", function () {
     expect(Math.abs(joint.angle)).toBeLessThanOrEqual(4.5);
   });
 
-  it("preserves the angle when disabled and resets the cloned hinge's cached motion", function () {
+  it("reports zero angle and velocity while disabled", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
@@ -585,11 +626,11 @@ describe("HingeJoint", function () {
     joint.motor.targetVelocity = 4;
     joint.useMotor = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    const liveAngle = joint.angle;
+    expect(joint.angle).toBeGreaterThan(0);
+    expect(joint.velocity).toBeGreaterThan(0);
     joint.enabled = false;
-    expect(Math.abs(joint.angle)).toBeGreaterThan(0);
-    expect(joint.angle).toBe(liveAngle);
-    expect(Math.abs(joint.velocity)).toBeGreaterThan(0);
+    expect(joint.angle).toBe(0);
+    expect(joint.velocity).toBe(0);
 
     const clone = box.clone();
     const clonedJoint = clone.getComponent(HingeJoint);
@@ -698,16 +739,28 @@ describe("HingeJoint", function () {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const body = box.getComponent(Rigidbody)!;
     const joint = box.addComponent(HingeJoint);
-    const motor = new JointMotor();
-    motor.targetVelocity = 5;
-    motor.forceLimit = 500;
-    joint.motor = motor;
+    const nativeJoint = joint["_nativeJoint"]!;
+    const setDriveEnabled = vi.spyOn(nativeJoint, "setDriveEnabled");
+    const setDriveVelocity = vi.spyOn(nativeJoint, "setDriveVelocity");
+    const setLimitEnabled = vi.spyOn(nativeJoint, "setLimitEnabled");
+    const setHardLimit = vi.spyOn(nativeJoint, "setHardLimit");
+    const setSoftLimit = vi.spyOn(nativeJoint, "setSoftLimit");
 
     body.sleep();
+    joint.useMotor = true;
+    joint.useMotor = false;
+    const motor = new JointMotor();
+    joint.motor = motor;
+    motor.targetVelocity = 5;
+    motor.forceLimit = 500;
+    expect(setDriveEnabled).not.toHaveBeenCalled();
+    expect(setDriveVelocity).not.toHaveBeenCalled();
     expect(body.isSleeping()).toBe(true);
 
     // Enabling useMotor on a sleeping body wakes it and spins it without manual wakeUp()
     joint.useMotor = true;
+    expect(setDriveEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    expect(setDriveVelocity).toHaveBeenCalledExactlyOnceWith(5);
     expect(body.isSleeping()).toBe(false);
     engine.sceneManager.activeScene.physics._update(0.2);
     expect(joint.velocity).toBeGreaterThan(2);
@@ -729,11 +782,20 @@ describe("HingeJoint", function () {
     const limits = new JointLimits();
     limits.min = 20;
     limits.max = 40;
-    joint.limits = limits;
-    expect(body.isSleeping()).toBe(false);
-
-    body.sleep();
     joint.useLimits = true;
+    joint.useLimits = false;
+    joint.limits = limits;
+    joint.useSpring = true;
+    limits.min = 15;
+    expect(setLimitEnabled).not.toHaveBeenCalled();
+    expect(setHardLimit).not.toHaveBeenCalled();
+    expect(setSoftLimit).not.toHaveBeenCalled();
+    expect(body.isSleeping()).toBe(true);
+
+    joint.useSpring = false;
+    joint.useLimits = true;
+    expect(setLimitEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    expect(setHardLimit).toHaveBeenCalledExactlyOnceWith(15, 40, limits.contactDistance);
     expect(body.isSleeping()).toBe(false);
 
     body.sleep();
@@ -744,51 +806,52 @@ describe("HingeJoint", function () {
     joint.useSpring = true;
     expect(body.isSleeping()).toBe(false);
 
+    const setAxis = vi.spyOn(joint["_nativeJoint"]!, "setAxis");
     body.sleep();
-    joint.axis = { x: 0, y: 1, z: 0 };
+    joint.axis.x = 0;
+    expect(body.isSleeping()).toBe(true);
+    joint.axis.y = 1;
     expect(body.isSleeping()).toBe(false);
     body.sleep();
     joint.axis.y = 2;
     expect(body.isSleeping()).toBe(true);
+    expect(setAxis).toHaveBeenCalledTimes(1);
+    joint.axis.y = -2;
+    expect(body.isSleeping()).toBe(false);
+    expect(setAxis).toHaveBeenCalledTimes(2);
+    setAxis.mockRestore();
   });
 
-  it("keeps the last nonzero simulation axis through zero edits and reactivation", function () {
-    engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
+  it("uses local +X for an invalid axis and reapplies the authored direction on reactivation", function () {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
-
-    for (const invalid of [new Vector3(NaN, 1, 0), new Vector3(Infinity, 0, 0), new Vector3(0, -Infinity, 0)]) {
-      expect(() => (joint.axis = invalid)).toThrow();
-    }
-    joint.axis = { x: 0, y: 2, z: 0 };
-    const axis = joint.axis;
-    expect(() => (axis.x = NaN)).toThrow();
-    expect(axis).toMatchObject({ x: 0, y: 2, z: 0 });
-    joint.axis = { x: 0, y: 0, z: 0 };
-    expect(joint.axis).toBe(axis);
-    expect(joint.axis).toMatchObject({ x: 0, y: 0, z: 0 });
-
-    // Recreating the native joint uses the last committed direction.
     const body = box.getComponent(Rigidbody)!;
     const motor = new JointMotor();
     motor.targetVelocity = 5;
     motor.forceLimit = 500;
     joint.motor = motor;
     joint.useMotor = true;
-    expect(() => (joint.axis = { x: NaN, y: 0, z: 0 })).toThrow();
-    expect(joint.axis).toBe(axis);
+
+    const axis = joint.axis.set(0, 2, 0);
+    axis.x = NaN;
+    expect(joint.axis).toMatchObject({ x: NaN, y: 2, z: 0 });
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(body.angularVelocity.x)).toBeGreaterThan(1);
+    expect(body.angularVelocity.y).toBeCloseTo(0);
+
+    box.transform.setRotation(0, 0, 0);
+    body.angularVelocity.set(0, 0, 0);
+    axis.set(0, 2, 0);
     joint.enabled = false;
     joint.enabled = true;
-    engine.sceneManager.activeScene.physics._update(0.2);
-    expect(Math.abs(body.angularVelocity.x)).toBeLessThan(MathUtil.degreeToRadian(1));
-    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(MathUtil.degreeToRadian(50));
-    expect(Math.abs(body.angularVelocity.z)).toBeLessThan(MathUtil.degreeToRadian(1));
+    physics._update(physics.fixedTimeStep);
+    expect(body.angularVelocity.x).toBeCloseTo(0);
+    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(1);
+  });
 
-    // Overflow vector throws in setter without mutating existing axis
-    expect(() => (joint.axis = new Vector3(1.5e308, 1.5e308, 0))).toThrow();
-    expect(joint.axis.y).toBe(0);
-
-    // Set the connected pose and direction before the native joint is created.
+  it("starts at rest with a rotated connected body and a defaulted local axis", () => {
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(5, 8, 0));
     anchor.transform.setRotation(0, 90, 0);
     anchor.getComponent(Rigidbody)!.isKinematic = true;
@@ -796,13 +859,47 @@ describe("HingeJoint", function () {
     const child = addBox(new Vector3(1, 1, 1), new Vector3(5, 5, 0));
     child.isActive = false;
     const childJoint = child.addComponent(HingeJoint);
-    childJoint.axis = { x: 0, y: 0, z: 1 };
-    childJoint.axis = { x: 0, y: 0, z: 0 };
-    expect(childJoint.axis.z).toBe(0);
+    childJoint.axis.set(0, MathUtil.zeroTolerance, 0);
     childJoint.connectedBody = anchor.getComponent(Rigidbody)!;
     child.isActive = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(Number.isFinite(childJoint.angle)).toBe(true);
     expect(Math.abs(childJoint.angle)).toBeLessThan(1);
+  });
+
+  it("keeps hinge axis aligned on +Y when axis changes after an invalid anchor edit", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
+    const body = box.getComponent(Rigidbody)!;
+    const joint = box.addComponent(HingeJoint);
+    joint.anchor.set(1, 0, 0);
+    expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
+
+    joint.anchor.set(NaN, 0, 0);
+    expect(Number.isNaN(joint.anchor.x)).toBe(true);
+    expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
+
+    joint.axis = new Vector3(0, 1, 0);
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(joint.angle)).toBeLessThan(0.01);
+    expect(Vector3.distance(box.transform.rotation, Vector3._zero)).toBeLessThan(0.01);
+
+    const motor = new JointMotor();
+    motor.targetVelocity = 5;
+    motor.forceLimit = 500;
+    joint.motor = motor;
+    joint.useMotor = true;
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(1);
+    expect(body.angularVelocity.x).toBeCloseTo(0);
+    expect(body.angularVelocity.z).toBeCloseTo(0);
+
+    joint.anchor.set(2, 0, 0);
+    expect(joint.connectedAnchor.x).not.toBeNaN();
+    expect(Math.abs(joint.connectedAnchor.x - 1)).toBeGreaterThan(0.5);
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(1);
+    expect(body.angularVelocity.x).toBeCloseTo(0);
+    expect(body.angularVelocity.z).toBeCloseTo(0);
   });
 });

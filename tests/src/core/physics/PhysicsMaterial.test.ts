@@ -762,6 +762,39 @@ describe("PhysicsMaterial", () => {
     expect(formatValue(boxEntity2.transform.position.z)).eq(0.57139);
   });
 
+  it("clamps finite material scalars to valid ranges and rejects non-finite values", () => {
+    const material = new PhysicsMaterial(engine);
+    material.bounciness = 0.5;
+    material.dynamicFriction = 2.5;
+    material.staticFriction = 3.5;
+
+    for (const invalid of [NaN, Infinity, -Infinity]) {
+      expect(() => (material.bounciness = invalid)).toThrow();
+      expect(() => (material.dynamicFriction = invalid)).toThrow();
+      expect(() => (material.staticFriction = invalid)).toThrow();
+    }
+    for (const overflow of [1e39, -1e39]) {
+      expect(() => (material.dynamicFriction = overflow)).toThrow();
+      expect(() => (material.staticFriction = overflow)).toThrow();
+    }
+
+    expect(material.bounciness).toBe(0.5);
+    expect(material.dynamicFriction).toBe(2.5);
+    expect(material.staticFriction).toBe(3.5);
+
+    material.bounciness = -0.25;
+    expect(material.bounciness).toBe(0);
+    material.bounciness = 2.5;
+    expect(material.bounciness).toBe(1);
+
+    material.dynamicFriction = -1;
+    expect(material.dynamicFriction).toBe(0);
+    material.staticFriction = -2;
+    expect(material.staticFriction).toBe(0);
+
+    material.destroy();
+  });
+
   it("destroy", () => {
     const physicsMaterial = new PhysicsMaterial(engine);
     physicsMaterial.destroy();

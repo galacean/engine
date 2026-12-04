@@ -45,7 +45,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Rotation Settings
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  The hinge's rotation axis in local space. You can edit its components directly. The vector keeps its magnitude, and a zero vector leaves the joint rotating around its last nonzero axis.
+  The hinge's rotation axis in local space. You can edit the components individually. The property retains the values you write, and the joint uses their unit direction. If the length is non-finite or at most `MathUtil.zeroTolerance` (`1e-6`), the joint uses local +X.
 
 ### Motion Limits
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  
@@ -58,11 +58,11 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 | --------------- | -------------------------------------------------------------------- |
 | **min**         | Minimum angle limit (degrees)                                                  |
 | **max**         | Maximum angle limit (degrees)                                                  |
-| **contactDistance** | Contact distance (radians, `-1` chooses a default), defines the distance inside the limit where it becomes active |
+| **contactDistance** | Distance in degrees inside the hard limit where it becomes active. `-1` uses the smaller of about 5.73° and 49% of the angle range. |
 | **stiffness**   | Spring stiffness (only effective when useSpring is true)                           |
 | **damping**     | Damping coefficient (only effective when useSpring is true)                           |
 
-PhysX applies each angular limit within its open range of −360° to 360°. The properties retain the values you set.
+PhysX applies each angular limit within its open range of −360° to 360°. The properties retain the values you set. If `max` is below `min`, the solver uses `min` for both ends.
 
 ### Motor Drive
 - [**useMotor**](/apis/core/#HingeJoint-useMotor)  
@@ -74,7 +74,7 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 | Property            | Description                                                                 |
 | --------------- | -------------------------------------------------------------------- |
 | **targetVelocity** | Target angular velocity (radians/second). Use `Infinity` or `-Infinity` for continuous drive in the chosen direction, subject to the force limit. |
-| **forceLimit**  | Maximum torque limit                                                        |
+| **forceLimit**  | Maximum torque (default `Infinity`)                                                        |
 | **freeSpin**    | Whether to allow free spin                                                    |
 | **gearRatio**   | Gear ratio, used to adjust the actual output angular velocity                                    |
 
@@ -91,7 +91,14 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 
 ### Mass Calculation Intervention
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) and [**massScale**](/apis/core/#HingeJoint-massScale)  
-  Adjust the mass influence of the connected Rigidbody and the joint's own Rigidbody. The default value is 1.0.
+  Adjust both mass and rotational inertia of the connected Rigidbody and the joint's own Rigidbody during the joint solve. The default value is 1.0.
+
+### Motion Readout
+- [**angle**](/apis/core/#HingeJoint-angle)\
+  Read-only current angle in **degrees** relative to the joint's rest position.
+
+- [**velocity**](/apis/core/#HingeJoint-velocity)\
+  Signed relative angular velocity along the hinge axis in **radians per second**. Positive velocity increases `angle`. Both readouts return 0 when the joint is inactive.
 
 ## Script Usage
 
@@ -105,7 +112,7 @@ const hingeJoint = entity.addComponent(HingeJoint);
 hingeJoint.connectedBody = targetEntity.getComponent(Rigidbody);
 
 // Rotate around the joint's local Y axis.
-hingeJoint.axis = { x: 0, y: 1, z: 0 };
+hingeJoint.axis.set(0, 1, 0);
 ```
 
 ### Motion Limits
@@ -116,7 +123,7 @@ hingeJoint.useLimits = true;
 hingeJoint.limits = new JointLimits();
 hingeJoint.limits.min = -45;         // Minimum angle
 hingeJoint.limits.max = 45;          // Maximum angle
-hingeJoint.limits.contactDistance = 0.1; // Activate the hard limit within 0.1 radians of either bound.
+hingeJoint.limits.contactDistance = 5; // Activate the hard limit within 5 degrees of either bound.
 
 // Enable elastic limits
 hingeJoint.useSpring = true;
@@ -139,9 +146,9 @@ hingeJoint.motor.gearRatio = 1;         // Gear ratio
 ### Get Motion Information
 
 ```typescript
-// Get current angle
+// Get current angle (degrees)
 const currentAngle = hingeJoint.angle;
 
-// Get current angular velocity
+// Get current angular velocity (radians/second)
 const angularVelocity = hingeJoint.velocity;
 ```

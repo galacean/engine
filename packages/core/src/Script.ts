@@ -28,9 +28,6 @@ export class Script extends Component {
   @ignoreClone
   _entityScriptsIndex: number = -1;
 
-  @ignoreClone
-  private _hasContactEvents = false;
-
   /**
    * Called when be enabled first time, only once.
    */
@@ -207,7 +204,6 @@ export class Script extends Component {
    * @internal
    */
   override _onEnableInScene(): void {
-    if (this.destroyed) return;
     const { _componentsManager: componentsManager } = this.scene!;
     const { prototype } = Script;
     if (!this._started) {
@@ -231,12 +227,7 @@ export class Script extends Component {
     }
 
     this._entity._addScript(this);
-    if (
-      this.onCollisionEnter !== prototype.onCollisionEnter ||
-      this.onCollisionExit !== prototype.onCollisionExit ||
-      this.onCollisionStay !== prototype.onCollisionStay
-    ) {
-      this._hasContactEvents = true;
+    if (this._hasCollisionEventCallbacks()) {
       this.scene!.physics._addContactEventConsumer(1);
     }
   }
@@ -245,7 +236,6 @@ export class Script extends Component {
    * @internal
    */
   override _onDisableInScene(): void {
-    if (this._entityScriptsIndex === -1) return;
     const componentsManager = this.scene!._componentsManager;
     const { prototype } = Script;
 
@@ -263,8 +253,7 @@ export class Script extends Component {
     }
 
     this._entity._removeScript(this);
-    if (this._hasContactEvents) {
-      this._hasContactEvents = false;
+    if (this._hasCollisionEventCallbacks()) {
       this.scene!.physics._addContactEventConsumer(-1);
     }
   }
@@ -272,6 +261,15 @@ export class Script extends Component {
   protected override _onDestroy(): void {
     super._onDestroy();
     this.onDestroy();
+  }
+
+  private _hasCollisionEventCallbacks(): boolean {
+    const { prototype } = Script;
+    return (
+      this.onCollisionEnter !== prototype.onCollisionEnter ||
+      this.onCollisionExit !== prototype.onCollisionExit ||
+      this.onCollisionStay !== prototype.onCollisionStay
+    );
   }
 }
 

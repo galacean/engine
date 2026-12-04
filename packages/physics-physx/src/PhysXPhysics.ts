@@ -6,11 +6,11 @@ import {
   IDynamicActor,
   IMeshShape,
   IPhysics,
+  IPhysicsActor,
   IPhysicsMaterialProperties,
   IPhysicsScene,
-  IPlaneShape,
+  IPhysicsShape,
   ISphereShape,
-  IStaticActor,
   MeshColliderCookingFlag
 } from "@galacean/engine-design";
 import { PhysXActor } from "./PhysXActor";
@@ -29,8 +29,6 @@ import { PhysXSphereShape } from "./shape/PhysXSphereShape";
  */
 
 export class PhysXPhysics implements IPhysics {
-  /** @internal */
-  _defaultMaterial?: PhysXPhysicsMaterial;
   /** @internal PhysX wasm object */
   _physX: any;
   /** @internal PhysX physics object */
@@ -47,7 +45,7 @@ export class PhysXPhysics implements IPhysics {
    * Creates a PhysX backend.
    * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported.
    * @param runtimeUrls - Overrides the packaged loaders. Use a module with a default factory in module Workers
-   * and Node.js. Each override must load a matching PhysX build that exports `createPhysicsRuntime`.
+   * and Node.js. Each override must load the PhysX build shipped with this package version.
    */
   constructor(runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto, runtimeUrls?: PhysXRuntimeUrls) {
     this._runtimeMode = runtimeMode;
@@ -68,9 +66,8 @@ export class PhysXPhysics implements IPhysics {
    * Releases the runtime after its scenes and objects have been destroyed. Call initialize() to start it again.
    */
   destroy(): void {
-    this._runtime!.delete();
+    this._runtime?.delete();
     this._runtime = null;
-    this._defaultMaterial = undefined;
     this._pxCooking = null;
     this._pxPhysics = null;
     this._physX = null;
@@ -87,7 +84,7 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createStaticActor }
    */
-  createStaticActor(position: Vector3, rotation: Quaternion): IStaticActor {
+  createStaticActor(position: Vector3, rotation: Quaternion): IPhysicsActor {
     return new PhysXActor(this, position, rotation, "createRigidStatic");
   }
 
@@ -122,7 +119,7 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createPlaneShape }
    */
-  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPlaneShape {
+  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
     return new PhysXPlaneShape(this, uniqueID, material);
   }
 

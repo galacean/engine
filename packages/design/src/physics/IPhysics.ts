@@ -1,18 +1,15 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { CapsuleColliderDirection, MeshColliderCookingFlag } from "./enums/index";
 import { IDynamicActor } from "./IDynamicActor";
+import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 import { IPhysicsScene } from "./IPhysicsScene";
-import { IStaticActor } from "./IStaticActor";
-import { IBoxShape, ICapsuleShape, IMeshShape, IPlaneShape, ISphereShape } from "./shape";
+import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } from "./shape";
 
 /**
  * Creates and configures objects for the physics backend.
  */
 export interface IPhysics {
-  /** @internal Shared collider material created on first use. Clear it when the native runtime is destroyed. */
-  _defaultMaterial?: IPhysicsMaterial;
-
   /**
    * Initialize physics.
    * @returns A promise that will resolve when the physics is initialized
@@ -40,7 +37,7 @@ export interface IPhysics {
    * @param position - The global position
    * @param rotation - The global rotation
    */
-  createStaticActor(position: Vector3, rotation: Quaternion): IStaticActor;
+  createStaticActor(position: Vector3, rotation: Quaternion): IPhysicsActor;
 
   /**
    * Create physics material.
@@ -65,11 +62,12 @@ export interface IPhysics {
   createSphereShape(uniqueID: number, radius: number, material: IPhysicsMaterial): ISphereShape;
 
   /**
-   * Create a plane shape.
+   * Create an infinite plane through the local origin with a +Y normal.
+   * @remarks Backends with a different native normal must apply the axis offset when setting the local pose.
    * @param uniqueID - The collider ID reported by queries and events
    * @param material - The material of this shape
    */
-  createPlaneShape(uniqueID: number, material: IPhysicsMaterial): IPlaneShape;
+  createPlaneShape(uniqueID: number, material: IPhysicsMaterial): IPhysicsShape;
 
   /**
    * Create a capsule shape.

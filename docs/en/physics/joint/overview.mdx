@@ -46,7 +46,7 @@ All joint types share the following common characteristics:
    - `breakTorque`: Maximum torque the joint can withstand
 
 4. **Physics Calculation Intervention**:
-   - `connectedMassScale` and `massScale`: Used to adjust the mass influence of the connected and own Rigidbodies
+   - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve
 
 ## Script Usage
 
@@ -82,9 +82,9 @@ joint.connectedAnchor.set(0, 0, 0);
 
 Assigning or mutating `connectedAnchor` disables `automaticConnectedAnchor`. While the joint is active, setting `automaticConnectedAnchor` to `true` recalculates the connected anchor from the current transforms; disabling it preserves the current value.
 
-To capture a nonzero offset, the axes of the connected transform and its ancestors must remain independent at Float32 precision. A rotated body scaled to `(100, 0.01, 0.01)` can still capture an anchor. Two unit-scale axes differing by only `2^-80` are treated as dependent. A zero offset is valid at any scale. An already captured local anchor follows later scale changes, including through zero.
+Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. If a connected body's scale component is zero or the calculated local offset is non-finite at physics precision, automatic capture uses its local origin. A captured local anchor follows subsequent scale changes, including through zero.
 
-If setting the target or explicitly requesting capture encounters a singular transform, the call throws and preserves the previous connection. During activation the engine logs the error and skips that joint; other components continue to activate. To recover, restore the scale and set `automaticConnectedAnchor = true` again, or set it to `false` and specify `connectedAnchor` manually.
+Destroying the connected body has the same effect as setting `connectedBody = null`. In automatic mode, the joint captures its own anchor's current world position. In manual mode, the numbers in `connectedAnchor` stay the same and become world coordinates. Changing the connection creates a new constraint, including when the previous constraint has broken.
 
 ### Common Property Configuration
 
@@ -95,7 +95,7 @@ All joint types support the following settings:
 joint.breakForce = 1000;
 joint.breakTorque = 1000;
 
-// Set mass influence
+// Scale mass and inertia for this joint
 joint.massScale = 1.0;
 joint.connectedMassScale = 1.0;
 

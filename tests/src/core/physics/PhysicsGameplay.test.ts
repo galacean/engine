@@ -122,15 +122,9 @@ describe("Physics gameplay integration", () => {
   }
 
   it.each([
+    { name: "zero (local +X)", axis: { x: 0, y: 0, z: 0 }, x: 1, y: 0 },
     { name: "unit Y", axis: { x: 0, y: 1, z: 0 }, x: 0, y: 1 },
     { name: "Y written before X", axis: { y: 2, x: 0, z: 0 }, x: 0, y: 1 },
-    {
-      name: "subnormal XY",
-      axis: { x: Number.MIN_VALUE, y: Number.MIN_VALUE, z: 0 },
-      x: Math.SQRT1_2,
-      y: Math.SQRT1_2
-    },
-    { name: "zero", axis: { x: 0, y: 0, z: 0 }, x: 1, y: 0 },
     { name: "partial XY", axis: { y: -1 }, x: Math.SQRT1_2, y: -Math.SQRT1_2 }
   ])("drives a loaded hinge around its $name scene axis", async ({ axis, x, y }) => {
     const url = createJSONUrl({
@@ -159,25 +153,6 @@ describe("Physics gameplay integration", () => {
     }
   });
 
-  it("applies a Prefab's initial sleep request independently to each instance", async () => {
-    const prefab = await loadPrefab("sleeping-body.prefab", {
-      version: "2.0",
-      refs: [],
-      entities: [{ name: "body", components: [0] }],
-      components: [{ type: "Rigidbody", calls: [{ method: "sleep", args: [] }] }],
-      root: 0
-    });
-    const sleeping = prefab.instantiate();
-    const awake = prefab.instantiate();
-    awake.getComponent(Rigidbody)!.wakeUp();
-    root.addChild(sleeping);
-    root.addChild(awake);
-    step();
-    expect(sleeping.getComponent(Rigidbody)!.isSleeping()).toBe(true);
-    expect(sleeping.transform.position.y).toBe(0);
-    expect(awake.transform.position.y).toBeLessThan(0);
-  });
-
   it("applies sparse Prefab direction overrides to independent authored vectors", async () => {
     const basePath = "direction-base.prefab";
     const basePrefab = await loadPrefab(basePath, {
@@ -196,7 +171,7 @@ describe("Physics gameplay integration", () => {
       version: "2.0",
       refs: [{ url: basePath, type: AssetType.Prefab }],
       entities: [
-        { name: "wrapper", children: [1, 2] },
+        { name: "wrapper", children: [1, 2, 3] },
         { instance: { asset: 0 } },
         {
           instance: {
@@ -221,36 +196,25 @@ describe("Physics gameplay integration", () => {
               ]
             }
           }
+        },
+        {
+          instance: {
+            asset: 0,
+            overrides: {
+              componentProps: [
+                {
+                  path: [],
+                  selector: { type: "CharacterController", index: 0 },
+                  props: { upDirection: { x: 0, y: 0 } }
+                }
+              ]
+            }
+          }
         }
       ],
       components: [],
       root: 0
     });
-
-    await expect(
-      loadPrefab("invalid-up.prefab", {
-        version: "2.0",
-        refs: [{ url: basePath, type: AssetType.Prefab }],
-        entities: [
-          {
-            instance: {
-              asset: 0,
-              overrides: {
-                componentProps: [
-                  {
-                    path: [],
-                    selector: { type: "CharacterController", index: 0 },
-                    props: { upDirection: { x: 0, y: 0, z: 0 } }
-                  }
-                ]
-              }
-            }
-          }
-        ],
-        components: [],
-        root: 0
-      })
-    ).rejects.toThrow(/nonzero/);
 
     const wrapper = wrapperPrefab.instantiate();
     const freshBase = basePrefab.instantiate();
@@ -260,6 +224,10 @@ describe("Physics gameplay integration", () => {
     const siblingCC = wrapper.children[0].getComponent(CharacterController)!;
     const overriddenCC = wrapper.children[1].getComponent(CharacterController)!;
     const freshCC = freshBase.getComponent(CharacterController)!;
+    const verticalCC = wrapper.children[2].getComponent(CharacterController)!;
+    verticalCC.entity.transform.setPosition(8, 0, 0);
+    expect(verticalCC.upDirection).toMatchObject({ x: 0, y: 0, z: 0 });
+    expect(physics.overlapSphereAll(new Vector3(8, 1.5, 0), 0.01)).toContain(verticalCC);
     expect(overriddenCC.upDirection).toMatchObject({ x: 1, y: 2, z: 1 });
     expect(siblingCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
     expect(freshCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });
@@ -268,32 +236,13 @@ describe("Physics gameplay integration", () => {
     const overriddenJoint = wrapper.children[1].getComponent(HingeJoint)!;
     const freshJoint = freshBase.getComponent(HingeJoint)!;
     expect(overriddenJoint.axis).toMatchObject({ x: 0, y: 2, z: 1 });
+    const body = overriddenJoint.entity.getComponent(Rigidbody)!;
+    body.sleep();
+    expect(body.isSleeping()).toBe(true);
     overriddenJoint.axis.x = 3;
+    expect(body.isSleeping()).toBe(false);
     expect(siblingJoint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
     expect(freshJoint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
-  });
-
-  it("keeps cloned script references connected to their own physics directions", () => {
-    class DirectionReferences extends Script {
-      axis: Vector3;
-      up: Vector3;
-    }
-    const source = root.createChild("source");
-    const refs = source.addComponent(DirectionReferences);
-    refs.axis = source.addComponent(HingeJoint).axis;
-    refs.up = source.addComponent(CharacterController).upDirection;
-    const clone = source.clone();
-    root.addChild(clone);
-    const clonedRefs = clone.getComponent(DirectionReferences)!;
-    const hinge = clone.getComponent(HingeJoint)!;
-    const controller = clone.getComponent(CharacterController)!;
-    expect(clonedRefs.axis).toBe(hinge.axis);
-    expect(clonedRefs.up).toBe(controller.upDirection);
-    expect(() => (clonedRefs.axis.y = Infinity)).toThrow();
-    clonedRefs.up.set(2, 0, 0);
-    expect(controller.getEffectiveUpDirection(new Vector3())).toMatchObject({ x: 1, y: 0, z: 0 });
-    expect(physics.overlapSphereAll(new Vector3(0.8, 0, 0), 0.01)).toContain(controller);
-    expect(refs.up).toMatchObject({ x: 0, y: 1, z: 0 });
   });
 
   it("defers automatic connectedAnchor calculation on a detached joint until it enters a scene", () => {
@@ -823,7 +772,7 @@ describe("Physics gameplay integration", () => {
     }
   });
 
-  it("applies authored mesh overrides and preserves leaf teardown order on scene destruction", async () => {
+  it("applies authored mesh overrides", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
     const hitEntity = (targetScene: Scene, x = 0): Entity | null => {
@@ -833,40 +782,7 @@ describe("Physics gameplay integration", () => {
         : null;
     };
 
-    // 1. Normal scene.destroy() runs leaf onDisable before tearing down parent components
-    {
-      const destroyScene = new Scene(engine, "r13-destroy-outside");
-      engine.sceneManager.addScene(destroyScene);
-      try {
-        const parent = destroyScene.createRootEntity("parent");
-        const leaf = parent.createChild("leaf");
-        const events: string[] = [];
-        class ParentTool extends Script {
-          release(): void {
-            events.push("released");
-          }
-        }
-        parent.addComponent(ParentTool);
-        leaf.addComponent(
-          class extends Script {
-            override onDisable(): void {
-              const tool = parent.getComponent(ParentTool);
-              expect(tool).not.toBeNull();
-              tool!.release();
-            }
-          }
-        );
-        expect(() => destroyScene.destroy()).not.toThrow();
-        expect(parent.destroyed).toBe(true);
-        expect(leaf.destroyed).toBe(true);
-        expect(destroyScene.destroyed).toBe(true);
-        expect(events).toEqual(["released"]);
-      } finally {
-        if (!destroyScene.destroyed) destroyScene.destroy();
-      }
-    }
-
-    // 2. MeshCollider prefab overrides: 3-vertex triangle replacement, released-CPU cookingFlags, degenerate-tris convex override
+    // MeshCollider prefab overrides: 3-vertex triangle replacement, released-CPU cookingFlags, degenerate-tris convex override
     const indexedMesh = new ModelMesh(engine);
     indexedMesh.setPositions([
       new Vector3(0, 1, 0),

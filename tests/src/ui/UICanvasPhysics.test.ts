@@ -50,6 +50,8 @@ describe("ScreenSpaceCamera physics writeback", () => {
     const firstBody = scene.createRootEntity().addComponent(Rigidbody);
     const secondBody = scene.createRootEntity().addComponent(Rigidbody);
     const [cameraBody, canvasBody] = first === "camera" ? [firstBody, secondBody] : [secondBody, firstBody];
+    const triggerEntity = scene.createRootEntity();
+    const eventEntity = scene.createRootEntity();
     try {
       cameraBody.useGravity = canvasBody.useGravity = false;
       const camera = cameraBody.entity.createChild("camera").addComponent(Camera);
@@ -60,12 +62,28 @@ describe("ScreenSpaceCamera physics writeback", () => {
       expect(reader.worldX).toBe(0);
       expect(reader.viewport.x).toBeCloseTo(0.5);
 
+      triggerEntity.transform.position.x = 20;
+      eventEntity.transform.position.x = 20;
+      triggerEntity.addComponent(BoxCollider).isTrigger = true;
+      eventEntity.addComponent(Rigidbody).isKinematic = true;
+      eventEntity.addComponent(BoxCollider);
+      const eventPositions: number[] = [];
+      triggerEntity.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            eventPositions.push(reader.entity.transform.worldPosition.x);
+          }
+        }
+      );
+
       const step = scene.physics.fixedTimeStep;
       cameraBody.linearVelocity.x = 2 / step;
       canvasBody.linearVelocity.x = 4 / step;
       engine.update();
       expect(cameraBody.entity.transform.worldPosition.x).toBeCloseTo(2);
       expect(canvasBody.entity.transform.worldPosition.x).toBeCloseTo(4);
+      expect(eventPositions).toHaveLength(1);
+      expect(eventPositions[0]).toBeCloseTo(2);
       expect(reader.worldX).toBeCloseTo(2);
       expect(reader.viewport.x).toBeCloseTo(0.5);
 
@@ -78,6 +96,8 @@ describe("ScreenSpaceCamera physics writeback", () => {
     } finally {
       canvasBody.entity.destroy();
       cameraBody.entity.destroy();
+      triggerEntity.destroy();
+      eventEntity.destroy();
     }
   });
 
