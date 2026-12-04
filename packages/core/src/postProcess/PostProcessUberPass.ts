@@ -4,6 +4,7 @@ import { Engine } from "../Engine";
 import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
+import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import { BloomDownScaleMode, BloomEffect, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
@@ -77,8 +78,21 @@ export class PostProcessUberPass extends PostProcessPass {
     } else {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
-    const viewport = destTarget === camera.renderTarget ? camera.viewport : undefined;
-    Blitter.blitTexture(camera.engine, srcTexture, destTarget, 0, viewport, this._uberMaterial, undefined);
+    const viewport = destTarget === camera.renderTarget ? camera.viewport : PipelineUtils.defaultViewport;
+    const colorLoadAction = PipelineUtils.isDefaultViewport(viewport)
+      ? RenderBufferLoadAction.DontCare
+      : RenderBufferLoadAction.Load;
+    Blitter._blitTexture(
+      camera.engine,
+      srcTexture,
+      destTarget,
+      0,
+      viewport,
+      this._uberMaterial,
+      0,
+      undefined,
+      colorLoadAction
+    );
     // Clear transient user texture so _uberMaterial (isGCIgnored) never pins dirtTexture across gc()
     uberShaderData.setTexture(BloomEffect._dirtTextureProp, null);
   }
@@ -181,31 +195,45 @@ export class PostProcessUberPass extends PostProcessPass {
     }
 
     // Prefilter
-    Blitter.blitTexture(engine, srcTexture, mipRT[0], undefined, undefined, bloomMaterial, 0);
+    Blitter._blitTexture(
+      engine,
+      srcTexture,
+      mipRT[0],
+      0,
+      PipelineUtils.defaultViewport,
+      bloomMaterial,
+      0,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Progressive single-pass 5x5 9-tap downsample pyramid (Castaño 2013)
     for (let i = 1; i < mipCount; i++) {
-      Blitter.blitTexture(
+      Blitter._blitTexture(
         engine,
         <Texture2D>mipRT[i - 1].getColorTexture(0),
         mipRT[i],
-        undefined,
-        undefined,
+        0,
+        PipelineUtils.defaultViewport,
         bloomMaterial,
-        1
+        1,
+        undefined,
+        RenderBufferLoadAction.DontCare
       );
     }
 
-    // Progressive in-place upsample (4-tap 3x3 tent by default, bicubic with HQ filtering)
+    // Progressive in-place upsample blends onto existing mip contents, so Load is required
     for (let i = mipCount - 2; i >= 0; i--) {
-      Blitter.blitTexture(
+      Blitter._blitTexture(
         engine,
         <Texture2D>mipRT[i + 1].getColorTexture(0),
         mipRT[i],
-        undefined,
-        undefined,
+        0,
+        PipelineUtils.defaultViewport,
         bloomMaterial,
-        2
+        2,
+        undefined,
+        RenderBufferLoadAction.Load
       );
     }
 
