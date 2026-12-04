@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -783,25 +783,21 @@ describe("Seed World 6-app Flash publishing", () => {
     expect(loadLocalState(stateDir, catalog).apps["oil-paint"]).toBeUndefined();
   });
 
-  it("rewrites #seed-world-app-version in deployed release index.html to match the published artifactVersion", async () => {
+  it("stamps the source release version in both the deployed HTML and the clone backup", () => {
     const projectDir = makeTempDir("sw-deploy-ver-");
-    write(
-      path.join(projectDir, "index.html"),
-      '<!doctype html><html><head><title>Test</title></head><body><small id="seed-world-app-version">v1.0.0</small></body></html>'
-    );
-    let releaseHtml = "";
-    let backupHtml = "";
-    const execFileAsync = promisify(execFile);
+    const entry = path.join(projectDir, "index.html");
+    const originalHtml =
+      '<!doctype html><html><head><title>Test</title></head><body><small id="seed-world-app-version">v1.0.0</small></body></html>';
+    write(entry, originalHtml);
     const uploads: Array<{ object_name: string; html: string }> = [];
     const { entryUrl } = deploySeedWorldFlashApp(
-      { artifactId: "flashapp-a3c0e021cb8cadb0", projectDir, sourceDir: projectDir },
+      { artifactId: "flashapp-a3c0e021cb8cadb0", projectDir },
       "70",
       {
         appKey: "seed-world",
         timeout: 60,
         callAsap: (req: any) => {
           if (req.operation === "upload" && req.local_file) {
-            const { execFileSync } = require("node:child_process");
             const html = execFileSync("tar", ["-xOzf", req.local_file, "index.html"], { encoding: "utf8" });
             uploads.push({ object_name: req.object_name, html });
             return {};
@@ -810,12 +806,14 @@ describe("Seed World 6-app Flash publishing", () => {
         }
       }
     );
-    void execFileAsync;
     expect(entryUrl).toBe("https://render.example.com/v70/index.html");
-    releaseHtml = uploads.find((u) => u.object_name.includes("/release_"))?.html ?? "";
-    backupHtml = uploads.find((u) => u.object_name.includes("/backup_"))?.html ?? "";
+    const releaseHtml = uploads.find((u) => u.object_name.includes("/release_"))?.html ?? "";
+    const backupHtml = uploads.find((u) => u.object_name.includes("/backup_"))?.html ?? "";
     expect(releaseHtml).toContain('window.artifactVersion = "70"');
     expect(releaseHtml).toContain('<small id="seed-world-app-version">v70</small>');
-    expect(backupHtml).toContain('<small id="seed-world-app-version">v1.0.0</small>');
+    expect(backupHtml).toContain('<small id="seed-world-app-version">v70</small>');
+    expect(backupHtml).not.toContain("window.artifactId");
+    expect(backupHtml).not.toContain("window.artifactVersion");
+    expect(fs.readFileSync(entry, "utf8")).toBe(originalHtml);
   });
 });
