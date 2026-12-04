@@ -22,7 +22,7 @@ import { Rigidbody } from "./Rigidbody";
  * Simulates colliders, rigidbodies, and constraints in a scene.
  * @remarks {@link Script.onPhysicsUpdate} runs before each fixed step. Collision and trigger callbacks observe the
  * completed step, and {@link Script.onUpdate} runs after the frame's physics steps. Scene queries apply pending
- * Transform edits before testing colliders.
+ * Transform edits before testing colliders while {@link autoSyncTransforms} is enabled.
  * Casts normalize world-space directions internally and only report hits at positive distances.
  * An invalid direction or a non-positive distance is a miss. Single-hit casts clear a supplied {@link HitResult}
  * on a miss.
@@ -198,6 +198,14 @@ export class PhysicsScene {
     hitResult.normal.set(0, 0, 0);
   }
 
+  /**
+   * Whether spatial queries and `CharacterController.move()` synchronize pending scene changes.
+   * @defaultValue true
+   * @remarks When disabled, queries read the last synchronized state and character moves synchronize their own
+   * pending changes. Fixed simulation steps and mass-dependent Rigidbody operations still synchronize.
+   */
+  autoSyncTransforms = true;
+
   /** @internal */
   _nativePhysicsScene: IPhysicsScene;
   /** @internal */
@@ -285,6 +293,14 @@ export class PhysicsScene {
       PhysicsUtils.getLayerIndex(layer2),
       isCollide
     );
+  }
+
+  /**
+   * Applies pending Transform and Collider edits for active and enabled components.
+   * @remarks Automatic mass properties are recomputed by simulation or mass-dependent operations.
+   */
+  syncTransforms(): void {
+    this._syncColliders();
   }
 
   /**
@@ -765,7 +781,7 @@ export class PhysicsScene {
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidBoxExtents(halfExtents)) {
-      this._syncColliders();
+      this._syncForQuery();
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
     }
     return PhysicsScene._collectColliders(ids, colliders);
@@ -787,7 +803,7 @@ export class PhysicsScene {
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidPositiveFloat32(radius)) {
-      this._syncColliders();
+      this._syncForQuery();
       ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
     }
     return PhysicsScene._collectColliders(ids, colliders);
@@ -814,7 +830,7 @@ export class PhysicsScene {
     const halfCylinderHeight = PhysicsScene._capsuleHalfHeight(radius, height);
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (!Number.isNaN(halfCylinderHeight)) {
-      this._syncColliders();
+      this._syncForQuery();
       ids = PhysicsUtils.isValidPositiveFloat32(halfCylinderHeight)
         ? this._nativePhysicsScene.overlapCapsuleAll(center, radius, halfCylinderHeight, orientation, layerMask)
         : this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
@@ -869,6 +885,19 @@ export class PhysicsScene {
     while (dirtyColliders.length) {
       const collider = dirtyColliders.pop()!;
       collider._dirtyIndex = -1;
+      collider._sync();
+    }
+  }
+
+  /** @internal Synchronize pending changes for spatial queries when auto-sync is enabled. */
+  _syncForQuery(): void {
+    if (this.autoSyncTransforms) this._syncColliders();
+  }
+
+  /** @internal Synchronize one standalone Collider without flushing unrelated changes. */
+  _syncCollider(collider: Collider): void {
+    if (collider._dirtyIndex !== -1) {
+      PhysicsScene._removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
       collider._sync();
     }
   }
@@ -1118,7 +1147,7 @@ export class PhysicsScene {
   private _syncCastDirection(direction: Vector3): Vector3 | null {
     const out = PhysicsScene._tempDirection;
     if (!Vector3.normalize(direction, out)) return null;
-    this._syncColliders();
+    this._syncForQuery();
     return out;
   }
 }

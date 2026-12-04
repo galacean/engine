@@ -207,7 +207,7 @@ export class Collider extends Component {
       console.warn("Collider.getClosestPoint requires a finite point.");
       return -1;
     }
-    this._registeredScene?.physics._syncColliders();
+    this._registeredScene?.physics._syncForQuery();
     return this._getVolumeDistance(point, outClosestPoint);
   }
 
@@ -219,8 +219,7 @@ export class Collider extends Component {
    * @returns The distance, or -1 when the shape is unavailable
    */
   _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
-    // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
-    if (!this._nativeActor || this._attachedBody?._index === -1) return -1;
+    if (!this._isInSimulation()) return -1;
     return this._native!.pointDistance(point, outClosestPoint);
   }
 
@@ -374,6 +373,11 @@ export class Collider extends Component {
       }
     }
     return null;
+  }
+
+  protected _isInSimulation(): boolean {
+    // A disabled Rigidbody retains its native Collider attachments.
+    return this._nativeActor !== null && this._attachedBody?._index !== -1;
   }
 
   /**

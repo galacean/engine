@@ -4,6 +4,7 @@ import { ignoreClone } from "../clone/CloneDecorators";
 import { Engine } from "../Engine";
 import { ModelMesh } from "../mesh/ModelMesh";
 import { Collider } from "./Collider";
+import { PhysicsUtils } from "./PhysicsUtils";
 import type { PhysicsScene } from "./PhysicsScene";
 
 /**
@@ -90,11 +91,11 @@ export class MeshCollider extends Collider {
    * @returns Distance in world units, 0 for a point inside or on the hull, or -1 if the hull is unavailable.
    */
   override getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
-    if (!this._convex) {
+    const distance = super.getClosestPoint(point, outClosestPoint);
+    if (distance < 0 && !this._nativeConvex && this._isInSimulation() && PhysicsUtils.isFiniteVectorF32(point)) {
       console.error("MeshCollider: getClosestPoint is only supported when convex is true.");
-      return -1;
     }
-    return super.getClosestPoint(point, outClosestPoint);
+    return distance;
   }
 
   /**
@@ -102,7 +103,7 @@ export class MeshCollider extends Collider {
    * @inheritDoc
    */
   override _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
-    if (!this._convex) {
+    if (!this._nativeConvex) {
       return -1;
     }
     return super._getVolumeDistance(point, outClosestPoint);

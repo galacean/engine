@@ -148,14 +148,17 @@ export class CharacterController extends Collider {
 
   /**
    * Moves the controller and immediately updates the Entity's world position and scene query pose.
-   * @remarks Trigger callbacks are still dispatched by physics simulation steps.
+   * @remarks When auto-sync is disabled, this operation synchronizes the controller's own pending state.
+   * Trigger callbacks are dispatched by simulation steps.
    * @param disp - Requested displacement in world space.
    * @param minDist - Stop sweeping when the remaining displacement reaches this distance or less, in world units.
    * @param elapsedTime - Time since the previous move, in seconds.
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if inactive or no collision is reported.
    */
   move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
-    this._registeredScene?.physics._syncColliders();
+    const physics = this._registeredScene?.physics;
+    if (physics?.autoSyncTransforms) physics._syncColliders();
+    else physics?._syncCollider(this);
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
     const position = CharacterController._tempWorldPosition;
