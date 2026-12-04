@@ -68,20 +68,27 @@ export class BasicRenderPipeline {
   }
 
   /**
+   * @internal
+   */
+  _onCameraDisabled(): void {
+    this._releasePassTargets();
+  }
+
+  /**
+   * @internal
+   */
+  _onCameraCloned(): void {
+    this._clearPipelineTextures();
+  }
+
+  /**
    * Destroy internal resources.
    */
   destroy(): void {
     this._cullingResults.destroy();
-    this._cascadedShadowCasterPass.release();
-    const shaderData = this._camera.shaderData;
-    shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
-    shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
-    this._depthOnlyPass.release();
+    this._releasePassTargets();
     this._saoPass.destroy(this._camera);
-    this._opaqueTexturePass.release();
     this._finalPass.destroy();
-
-    this._releaseFrameTargets();
     this._camera = null!;
   }
 
@@ -201,6 +208,23 @@ export class BasicRenderPipeline {
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
+  }
+
+  private _releasePassTargets(): void {
+    this._cascadedShadowCasterPass.release();
+    this._clearPipelineTextures();
+    this._depthOnlyPass.release();
+    this._saoPass.release(this._camera);
+    this._opaqueTexturePass.release();
+    this._finalPass.release();
+    this._releaseFrameTargets();
+  }
+
+  private _clearPipelineTextures(): void {
+    const shaderData = this._camera.shaderData;
+    shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
+    shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    shaderData.setTexture(Camera._cameraAOTextureProperty, null);
   }
 
   private _releaseFrameTargets(): void {
