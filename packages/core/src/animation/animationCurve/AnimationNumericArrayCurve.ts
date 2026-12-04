@@ -14,19 +14,23 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
 
   /** @internal */
   static _lerpValue<T extends NumericArray>(src: T, dest: T, weight: number, out: T): T {
-    if (Array.isArray(out)) out.length = src.length;
-    for (let i = 0, n = out.length; i < n; i++) {
+    const isArray = Array.isArray(out);
+    const count = isArray ? src.length : out.length;
+    for (let i = 0; i < count; i++) {
       const start = src[i];
       out[i] = start + (dest[i] - start) * weight;
     }
+    if (isArray && out.length > count) out.length = count;
     return out;
   }
 
   /** @internal */
   static _subtractValue<T extends NumericArray>(src: T, base: T, out: T): T {
-    for (let i = 0, n = src.length; i < n; i++) {
+    const count = src.length;
+    for (let i = 0; i < count; i++) {
       out[i] = src[i] - base[i];
     }
+    if (Array.isArray(out) && out.length > count) out.length = count;
     return out;
   }
 
@@ -46,10 +50,12 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
 
   /** @internal */
   static _setValue<T extends NumericArray>(source: T, out: T): T {
-    if (Array.isArray(out)) out.length = source.length;
-    for (let i = 0, n = out.length; i < n; i++) {
+    const isArray = Array.isArray(out);
+    const count = isArray ? source.length : out.length;
+    for (let i = 0; i < count; i++) {
       out[i] = source[i];
     }
+    if (isArray && out.length > count) out.length = count;
     return out;
   }
 
@@ -67,10 +73,12 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
     const offset = this._hasTangents ? width : 0;
     const start = curIndex * stride + offset;
     const end = nextIndex * stride + offset;
-    for (let i = 0, n = this._prepareOutput(out); i < n; i++) {
+    const count = this._prepareOutput(out);
+    for (let i = 0; i < count; i++) {
       const value = values[start + i];
       out[i] = value + (values[end + i] - value) * t;
     }
+    if (Array.isArray(out) && out.length > count) out.length = count;
     return out;
   }
 
@@ -89,7 +97,8 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
     const end = (nextIndex * 3 + 1) * width;
     const outTangent = start + width;
     const inTangent = end - width;
-    for (let i = 0, n = this._prepareOutput(out); i < n; i++) {
+    const count = this._prepareOutput(out);
+    for (let i = 0; i < count; i++) {
       out[i] = evaluateHermiteScalar(
         values[start + i],
         values[outTangent + i],
@@ -101,6 +110,7 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
         d
       );
     }
+    if (Array.isArray(out) && out.length > count) out.length = count;
     return out;
   }
 
@@ -124,18 +134,21 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
 
   private _copyComponents<T extends NumericArray>(offset: number, out: T): T {
     const values = this._values;
-    for (let i = 0, n = this._prepareOutput(out); i < n; i++) {
+    const count = this._prepareOutput(out);
+    for (let i = 0; i < count; i++) {
       out[i] = values[offset + i];
     }
+    if (Array.isArray(out) && out.length > count) out.length = count;
     return out;
   }
 
   /** Remapped morph targets keep their own width and contribute zero beyond the track. */
   private _prepareOutput(out: NumericArray): number {
     const width = this._valueSize;
-    if (Array.isArray(out)) out.length = width;
-    else if (out.length < width) return out.length;
-    else if (out.length > width) out.fill(0, width);
+    if (!Array.isArray(out)) {
+      if (out.length < width) return out.length;
+      if (out.length > width) out.fill(0, width);
+    }
     return width;
   }
 }

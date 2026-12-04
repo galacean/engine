@@ -20,7 +20,6 @@ export class AnimationStringCurve extends AnimationCurve<string> {
     owner.defaultValue = "";
     owner.fixedPoseValue = "";
     owner.baseEvaluateData.value = "";
-    owner.crossEvaluateData.value = "";
   }
 
   /**

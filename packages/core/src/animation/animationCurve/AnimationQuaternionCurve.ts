@@ -53,12 +53,10 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
    * @internal
    */
   static _additiveValue(value: Quaternion, weight: number, out: Quaternion): Quaternion {
-    value.x = value.x * weight;
-    value.y = value.y * weight;
-    value.z = value.z * weight;
-
-    value.normalize();
-    out.multiply(value);
+    const scaled = AnimationQuaternionCurve._tempQuat0;
+    scaled.set(value.x * weight, value.y * weight, value.z * weight, value.w);
+    scaled.normalize();
+    out.multiply(scaled);
     return out;
   }
 
@@ -90,9 +88,8 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
 
   protected declare _values: TypedArray;
 
-  constructor() {
-    super();
-    this._evaluateData.value = new Quaternion();
+  protected override _createEvaluateValue(): Quaternion {
+    return new Quaternion();
   }
 
   protected override _evaluateKey(index: number, out: Quaternion): Quaternion {

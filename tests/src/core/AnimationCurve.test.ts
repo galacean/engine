@@ -246,16 +246,44 @@ describe("AnimationCurve flat storage", () => {
     expect(quatKey.inTangent).toBeInstanceOf(Vector4);
     expect(quatKey.outTangent).toMatchObject({ x: 0, y: 0, z: 4, w: 0 });
 
-    // Antipodal unit keys (0,0,0,1) and (0,0,0,-1) with zero tangents evaluate to zero polynomial at midpoint -> fallback to p0
+    // Non-identity antipodal unit keys with zero tangents evaluate to zero polynomial at midpoint -> fallback to p0
     const antipodalQuat = new AnimationQuaternionCurve();
     antipodalQuat.interpolation = InterpolationType.CubicSpine;
     antipodalQuat._setKeyBuffers(
       new Float32Array([0, 1]),
-      new Float32Array([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0]),
+      new Float32Array([
+        0,
+        0,
+        0,
+        0,
+        0,
+        Math.SQRT1_2,
+        0,
+        Math.SQRT1_2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        -Math.SQRT1_2,
+        0,
+        -Math.SQRT1_2,
+        0,
+        0,
+        0,
+        0
+      ]),
       true
     );
     const fallbackQuat = antipodalQuat.evaluate(0.5)!;
-    expect(fallbackQuat).toMatchObject({ x: 0, y: 0, z: 0, w: 1 });
+    expect(fallbackQuat.x).toBeCloseTo(0, 5);
+    expect(fallbackQuat.y).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(fallbackQuat.z).toBeCloseTo(0, 5);
+    expect(fallbackQuat.w).toBeCloseTo(Math.SQRT1_2, 5);
     expect(fallbackQuat.length()).toBeCloseTo(1, 5);
 
     // Non-identity key 0 proves _subtractFirstKey for both tangent-less and tangent-bearing quaternion curves
@@ -436,6 +464,7 @@ describe("AnimationCurve flat storage", () => {
     expect(() => refCurve.getKey(2)).toThrow(RangeError);
     refCurve.clearKeys();
     expect(refCurve.keyCount).toBe(0);
+    expect(refCurve.evaluate(0)).toBeUndefined();
   });
 
   it("reorders edited keys from borrowed Float32 buffers and updates length after removals", () => {
@@ -510,12 +539,12 @@ describe("AnimationCurve flat storage", () => {
     curveA.setKey(1, { time: 1, value: 10, inTangent: 0, outTangent: 2 });
     expect(curveA.evaluate(1.5)).toBe(10);
 
-    // Out-of-order insertion and duplicate timestamps
+    // Out-of-order insertion and duplicate timestamps return the inserted sorted index
     const orderedCurve = new AnimationFloatCurve();
-    orderedCurve.addKey({ time: 0, value: 1 });
-    orderedCurve.addKey({ time: 1, value: 3 });
-    orderedCurve.addKey({ time: 1, value: 4 });
-    orderedCurve.addKey({ time: 0.5, value: 2 });
+    expect(orderedCurve.addKey({ time: 0, value: 1 })).toBe(0);
+    expect(orderedCurve.addKey({ time: 1, value: 3 })).toBe(1);
+    expect(orderedCurve.addKey({ time: 1, value: 4 })).toBe(2);
+    expect(orderedCurve.addKey({ time: 0.5, value: 2 })).toBe(1);
     expect([
       orderedCurve.getKey(0).time,
       orderedCurve.getKey(1).time,

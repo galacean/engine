@@ -26,7 +26,6 @@ export class AnimationRectCurve extends AnimationCurve<Rect> {
     owner.defaultValue = new Rect();
     owner.fixedPoseValue = new Rect();
     owner.baseEvaluateData.value = new Rect();
-    owner.crossEvaluateData.value = new Rect();
   }
 
   /**
@@ -46,9 +45,8 @@ export class AnimationRectCurve extends AnimationCurve<Rect> {
 
   protected declare _values: TypedArray;
 
-  constructor() {
-    super();
-    this._evaluateData.value = new Rect();
+  protected override _createEvaluateValue(): Rect {
+    return new Rect();
   }
 
   protected override _evaluateKey(index: number, out: Rect): Rect {

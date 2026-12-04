@@ -10,8 +10,8 @@ import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculato
 export class AnimationVector2Curve extends AnimationComponentCurve<Vector2> {
   /** @internal */
   static override readonly _keyValueSize = 2;
-  /** @internal */
-  static override readonly _componentType = Vector2;
+
+  protected static override readonly _componentType = Vector2;
 
   protected override _subtractFirstKey(out: Vector2): Vector2 {
     const values = this._values;

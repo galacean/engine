@@ -26,9 +26,8 @@ export class AnimationArrayCurve extends AnimationNumericArrayCurve<number[]> {
     owner.finalValue = [];
   }
 
-  constructor() {
-    super();
-    this._evaluateData.value = [];
+  protected override _createEvaluateValue(): number[] {
+    return [];
   }
 
   protected override _getKeyOutput(value: number[] | undefined): number[] {

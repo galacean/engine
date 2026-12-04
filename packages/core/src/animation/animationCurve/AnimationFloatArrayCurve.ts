@@ -28,18 +28,8 @@ export class AnimationFloatArrayCurve extends AnimationNumericArrayCurve<Float32
     owner.finalValue = new Float32Array(size);
   }
 
-  /** @inheritdoc */
-  override evaluate(time: number): Float32Array | undefined {
-    // Allocate the scratch output lazily once the curve's element width is known.
-    if (this._keyCount > 0 && this._evaluateData.value?.length !== this._valueSize) {
-      this._evaluateData.value = new Float32Array(this._valueSize);
-    }
-    return super.evaluate(time);
-  }
-
-  protected override _clearValues(): void {
-    super._clearValues();
-    this._evaluateData.value = null!;
+  protected override _createEvaluateValue(): Float32Array {
+    return new Float32Array(this._valueSize);
   }
 
   protected override _getKeyOutput(value: Float32Array | undefined): Float32Array {

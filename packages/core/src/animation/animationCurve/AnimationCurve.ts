@@ -24,7 +24,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   protected _keyCount: number = 0;
   protected _valueSize: number = 0;
   protected _hasTangents: boolean = false;
-  protected _evaluateData: IEvaluateData<V> = { curKeyframeIndex: 0, value: null! };
+  protected _evaluateData?: IEvaluateData<V>;
   protected _interpolation: InterpolationType;
 
   private _times: TypedArray = EMPTY_FLOAT64;
@@ -74,10 +74,11 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * Add a new key to the curve.
    * Timestamps and numeric values are copied into the curve.
    * @param key - The keyframe
+   * @returns Index of the inserted keyframe in ascending time order
    * @throws Error If the value width differs from the existing variable-width curve
    */
-  addKey(key: Keyframe<V>): void {
-    this._editKey(this._keyCount, key);
+  addKey(key: Keyframe<V>): number {
+    return this._editKey(this._keyCount, key);
   }
 
   /**
@@ -166,7 +167,12 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @returns Evaluated value, or `undefined` when the curve has no keys; mutable math/array results reuse an internal buffer overwritten by subsequent calls
    */
   evaluate(time: number): V | undefined {
-    return this._evaluate(time, this._evaluateData);
+    if (!this._keyCount) {
+      console.warn(`This curve don't have any keyframes: `, this);
+      return;
+    }
+    const evaluateData = (this._evaluateData ??= { curKeyframeIndex: 0, value: this._createEvaluateValue() });
+    return this._evaluate(time, evaluateData);
   }
 
   /**
@@ -203,8 +209,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     this._keyCount = 0;
     this._hasTangents = false;
     this._valueSize = this._type._keyValueSize ?? 0;
-    this._evaluateData.curKeyframeIndex = 0;
-    this._clearValues();
+    this._values = Array.isArray(this._values) ? [] : EMPTY_FLOAT64;
+    this._evaluateData = undefined;
     this._isBufferShared = false;
     this._updateLengthVersion(lastLength);
   }
@@ -317,8 +323,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     this._replaceKeys(times, values, discrete ? 0 : width, tangents, true);
   }
 
-  protected _clearValues(): void {
-    this._values = Array.isArray(this._values) ? [] : EMPTY_FLOAT64;
+  protected _createEvaluateValue(): V {
+    return null!;
   }
 
   protected _evaluateKey(index: number, _out: V): V {
@@ -361,7 +367,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       if (count !== 0 && (append || count !== 1)) {
         throw new Error(`Keyframe value length ${width} does not match curve value size ${this._valueSize}.`);
       }
-      this._clearValues();
+      this._values = Array.isArray(this._values) ? [] : EMPTY_FLOAT64;
+      this._evaluateData = undefined;
       this._valueSize = width;
       this._hasTangents = false;
     }
@@ -490,13 +497,16 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     shared: boolean
   ): void {
     const lastLength = this.length;
+    if (this._evaluateData) {
+      if (this._valueSize !== width) this._evaluateData = undefined;
+      else this._evaluateData.curKeyframeIndex = 0;
+    }
     this._values = values;
     this._times = times;
     this._keyCount = times.length;
     this._valueSize = width;
     this._hasTangents = hasTangents;
     this._isBufferShared = shared;
-    this._evaluateData.curKeyframeIndex = 0;
     this._updateLengthVersion(lastLength);
   }
 

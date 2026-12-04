@@ -34,7 +34,7 @@ const key = new Keyframe<ReferResource | null>();
 key.time = 0;
 key.value = null;
 const refCurve = new AnimationRefCurve();
-refCurve.addKey(key);
+const addedIndex: number = refCurve.addKey(key);
 const keyCount: number = refCurve.keyCount;
 const readKey: Keyframe<ReferResource | null> = refCurve.getKey(0, key);
 refCurve.setKeys([key]);
@@ -51,6 +51,7 @@ new AnimationFloatArrayCurve(0, true);
 vectorCurve.setKeys(new Float32Array([0]), new Float32Array([1, 2, 3]));
 // @ts-expect-error Batch editing requires keyframes with matching value types.
 vectorCurve.setKeys([key]);
+void addedIndex;
 void movedIndex;
 void tangent;
 void keyCount;

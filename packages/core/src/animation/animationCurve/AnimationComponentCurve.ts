@@ -1,5 +1,5 @@
-import { MathUtil } from "@galacean/engine-math";
-import type { Color, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
+import type { Vector2, Vector3 } from "@galacean/engine-math";
 import { TypedArray } from "../../base/Constant";
 import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
@@ -10,24 +10,23 @@ import { AnimationCurve } from "./AnimationCurve";
 /** @internal */
 export abstract class AnimationComponentCurve<V extends ComponentValue> extends AnimationCurve<V> {
   /** @internal */
-  static readonly _componentType: ComponentMath;
-  /** @internal */
-  static readonly _tangentType?: new () => Vector2 | Vector3 | Vector4;
-  /** @internal */
   static readonly _isCopyMode = true;
   /** @internal */
   static readonly _supportInterpolationMode = true;
 
+  protected static readonly _componentType: ComponentMath;
+  protected static readonly _tangentType?: new () => Vector2 | Vector3 | Vector4;
+
+  private static _tempColor = new Color();
+  private static _tempVector = new Vector4();
+
   /** @internal */
-  static _initializeOwner<T extends ComponentValue>(
-    this: { readonly _componentType: new () => T },
-    owner: AnimationCurveOwner<T>
-  ): void {
+  static _initializeOwner<T extends ComponentValue>(owner: AnimationCurveOwner<T>): void {
     const Component = this._componentType;
-    owner.defaultValue = new Component();
-    owner.fixedPoseValue = new Component();
-    owner.baseEvaluateData.value = new Component();
-    owner.crossEvaluateData.value = new Component();
+    owner.defaultValue = new Component() as T;
+    owner.fixedPoseValue = new Component() as T;
+    owner.baseEvaluateData.value = new Component() as T;
+    owner.crossEvaluateData.value = new Component() as T;
   }
 
   /** @internal */
@@ -44,8 +43,9 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
   /** @internal */
   static _additiveValue<T extends ComponentValue>(value: T, weight: number, out: T): T {
     const Component = this._componentType;
-    Component.scale(value, weight, value);
-    Component.add(out, value, out);
+    const scaled = Component === Color ? AnimationComponentCurve._tempColor : AnimationComponentCurve._tempVector;
+    Component.scale(value, weight, scaled);
+    Component.add(out, scaled, out);
     return out;
   }
 
@@ -69,10 +69,8 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
 
   protected declare _values: TypedArray;
 
-  constructor() {
-    super();
-    const Component = (this.constructor as typeof AnimationComponentCurve)._componentType;
-    this._evaluateData.value = new Component() as V;
+  protected override _createEvaluateValue(): V {
+    return new (this.constructor as typeof AnimationComponentCurve)._componentType() as V;
   }
 
   protected override _evaluateKey(index: number, out: V): V {

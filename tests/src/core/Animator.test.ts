@@ -1,7 +1,9 @@
 import {
   AnimationClip,
+  AnimationColorCurve,
   AnimationEvent,
   AnimationFloatCurve,
+  AnimationQuaternionCurve,
   AnimationVector3Curve,
   Animator,
   AnimatorConditionMode,
@@ -12,6 +14,7 @@ import {
   AnimatorStateMachine,
   AnimatorStateTransition,
   Camera,
+  DirectLight,
   Entity,
   Keyframe,
   Script,
@@ -21,7 +24,7 @@ import {
 } from "@galacean/engine-core";
 import "@galacean/engine-loader";
 import type { GLTFResource } from "@galacean/engine-loader";
-import { Quaternion, Vector3 } from "@galacean/engine-math";
+import { Color, Quaternion, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { glbResource } from "./model/fox";
@@ -212,6 +215,83 @@ describe("Animator test", function () {
     } finally {
       entity.destroy();
       clip.destroy();
+    }
+  });
+
+  it("holds weighted additive vector, color, and quaternion offsets without decaying across finished frames", () => {
+    const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+    const light = entity.addComponent(DirectLight);
+    light.color.set(0.2, 0.4, 0.6, 0.5);
+    entity.transform.position.set(10, 0, 0);
+    entity.transform.rotationQuaternion.set(0, 0, 0, 1);
+
+    const additiveClip = new AnimationClip("additive-once");
+    const posCurve = new AnimationVector3Curve();
+    posCurve.setKeys([
+      { time: 0, value: new Vector3(1, 0, 0) },
+      { time: 1, value: new Vector3(5, 2, 0) }
+    ]);
+    const colorCurve = new AnimationColorCurve();
+    colorCurve.setKeys([
+      { time: 0, value: new Color(0.1, 0.2, 0.3, 0.4) },
+      { time: 1, value: new Color(0.5, 0.6, 0.7, 0.8) }
+    ]);
+    const rotCurve = new AnimationQuaternionCurve();
+    rotCurve.setKeys([
+      { time: 0, value: new Quaternion(0, 0, 0, 1) },
+      { time: 1, value: new Quaternion(0, Math.SQRT1_2, 0, Math.SQRT1_2) }
+    ]);
+    additiveClip.addCurveBinding("", Transform, "position", posCurve);
+    additiveClip.addCurveBinding("", DirectLight, "color", colorCurve);
+    additiveClip.addCurveBinding("", Transform, "rotationQuaternion", rotCurve);
+
+    const additiveLayer = new AnimatorControllerLayer("additive");
+    additiveLayer.blendingMode = AnimatorLayerBlendingMode.Additive;
+    additiveLayer.weight = 0.5;
+    const stateMachine = new AnimatorStateMachine();
+    const state = stateMachine.addState("add");
+    state.clip = additiveClip;
+    state.wrapMode = WrapMode.Once;
+    additiveLayer.stateMachine = stateMachine;
+    localAnimator.animatorController.addLayer(additiveLayer);
+
+    const expectedRotY = 1 / Math.sqrt(5);
+    const expectedRotW = 2 / Math.sqrt(5);
+    const expectWeightedPose = () => {
+      expect(entity.transform.position.x).toBeCloseTo(12, 5);
+      expect(entity.transform.position.y).toBeCloseTo(1, 5);
+      expect(entity.transform.position.z).toBeCloseTo(0, 5);
+      expect(light.color.r).toBeCloseTo(0.4, 5);
+      expect(light.color.g).toBeCloseTo(0.6, 5);
+      expect(light.color.b).toBeCloseTo(0.8, 5);
+      expect(light.color.a).toBeCloseTo(0.7, 5);
+      expect(entity.transform.rotationQuaternion.x).toBeCloseTo(0, 5);
+      expect(entity.transform.rotationQuaternion.y).toBeCloseTo(expectedRotY, 5);
+      expect(entity.transform.rotationQuaternion.z).toBeCloseTo(0, 5);
+      expect(entity.transform.rotationQuaternion.w).toBeCloseTo(expectedRotW, 5);
+    };
+
+    try {
+      localAnimator.play("add", 1);
+      updateAnimator(localAnimator, 1);
+      expectWeightedPose();
+      for (let i = 0; i < 3; i++) {
+        updateAnimator(localAnimator, 0.1);
+        expectWeightedPose();
+      }
+      // Weight 0 must not permanently zero the stored finalValue when weight is restored.
+      additiveLayer.weight = 0;
+      updateAnimator(localAnimator, 0.1);
+      expect(entity.transform.position.x).toBeCloseTo(10, 5);
+      expect(light.color.r).toBeCloseTo(0.2, 5);
+      expect(entity.transform.rotationQuaternion.w).toBeCloseTo(1, 5);
+      additiveLayer.weight = 0.5;
+      updateAnimator(localAnimator, 0.1);
+      expectWeightedPose();
+    } finally {
+      entity.destroy();
+      additiveClip.destroy();
+      baseClip.destroy();
     }
   });
 

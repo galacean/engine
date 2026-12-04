@@ -22,7 +22,7 @@ export class AnimationRefCurve extends AnimationCurve<ReferResource | null> {
   override evaluate(time: number): ReferResource | null | undefined {
     const result = super.evaluate(time);
     // Clear cached reference so evaluating once does not retain the resource after curve edits.
-    this._evaluateData.value = null;
+    if (this._evaluateData) this._evaluateData.value = null;
     return result;
   }
 }

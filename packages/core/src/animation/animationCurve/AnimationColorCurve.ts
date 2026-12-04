@@ -10,10 +10,9 @@ import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculato
 export class AnimationColorCurve extends AnimationComponentCurve<Color> {
   /** @internal */
   static override readonly _keyValueSize = 4;
-  /** @internal */
-  static override readonly _componentType = Color;
-  /** @internal */
-  static override readonly _tangentType = Vector4;
+
+  protected static override readonly _componentType = Color;
+  protected static override readonly _tangentType = Vector4;
 
   protected override _subtractFirstKey(out: Color): Color {
     const values = this._values;

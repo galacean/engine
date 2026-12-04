@@ -20,7 +20,6 @@ export class AnimationBoolCurve extends AnimationCurve<boolean> {
     owner.defaultValue = false;
     owner.fixedPoseValue = false;
     owner.baseEvaluateData.value = false;
-    owner.crossEvaluateData.value = false;
   }
 
   /**
