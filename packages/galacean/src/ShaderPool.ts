@@ -14,6 +14,7 @@ import {
   BackgroundTextureSource,
   SkyProceduralSource,
   DepthOnlySource,
+  DepthNormalsSource,
   ShadowCasterSource,
   BlitSource,
   BlitScreenSource,
@@ -41,6 +42,7 @@ export class ShaderPool {
     // Material shaders resolve UsePass references during creation
     Shader._createFromPrecompiled(ShadowCasterSource);
     Shader._createFromPrecompiled(DepthOnlySource);
+    Shader._createFromPrecompiled(DepthNormalsSource);
 
     return {
       blit: Shader._createFromPrecompiled(BlitSource),

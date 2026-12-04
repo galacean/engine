@@ -26,7 +26,7 @@ import {
 } from "../texture";
 import { Blitter } from "./Blitter";
 import { CullingResults } from "./CullingResults";
-import { DepthOnlyPass } from "./DepthOnlyPass";
+import { DepthPrepass } from "./DepthPrepass";
 import { OpaqueTexturePass } from "./OpaqueTexturePass";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
@@ -44,7 +44,7 @@ export class BasicRenderPipeline {
 
   private _internalColorTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
-  private _depthOnlyPass: DepthOnlyPass;
+  private _depthPrepass: DepthPrepass;
   private _saoPass: ScalableAmbientObscurancePass;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
@@ -61,7 +61,8 @@ export class BasicRenderPipeline {
     const shaders = Engine._builtinShaders;
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
-    this._depthOnlyPass = new DepthOnlyPass(engine);
+    this._depthPrepass = new DepthPrepass(engine);
+    DepthPrepass.resetCameraBindings(camera);
     this._saoPass = new ScalableAmbientObscurancePass(engine, shaders.scalableAmbientOcclusion);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
     this._finalPass = new FinalPass(engine, shaders.finalSRGB, shaders.finalAntiAliasing);
@@ -75,8 +76,9 @@ export class BasicRenderPipeline {
     this._cascadedShadowCasterPass.release();
     const shaderData = this._camera.shaderData;
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
+    shaderData.setTexture(Camera._cameraDepthNormalsTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
-    this._depthOnlyPass.release();
+    this._depthPrepass.release();
     this._saoPass.destroy(this._camera);
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
@@ -102,11 +104,15 @@ export class BasicRenderPipeline {
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
-    const depthOnlyPass = this._depthOnlyPass;
+    const depthPrepass = this._depthPrepass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
-    // Ambient occlusion enable will force enable depth prepass
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
+    // Ambient occlusion and explicit depth modes reuse the shared full-resolution depth prepass.
+    const depthTextureMode =
+      camera.depthTextureMode === DepthTextureMode.None && ambientOcclusionEnabled
+        ? DepthTextureMode.PrePass
+        : camera.depthTextureMode;
+    const depthPassEnabled = depthTextureMode !== DepthTextureMode.None;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -138,10 +144,9 @@ export class BasicRenderPipeline {
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthOnlyPass.onRender(context, cullingResults);
+      depthPrepass.onRender(context, cullingResults, depthTextureMode);
     } else {
-      camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
-      depthOnlyPass.release();
+      depthPrepass.release(camera);
     }
 
     const pool = engine._renderTargetPool;
@@ -192,7 +197,7 @@ export class BasicRenderPipeline {
     // Before opaque pass so materials can sample ambient occlusion in BRDF
     const saoPass = this._saoPass;
     if (ambientOcclusionEnabled) {
-      saoPass.onRender(context, depthOnlyPass.renderTarget!);
+      saoPass.onRender(context, depthPrepass.renderTarget!);
     } else {
       saoPass.release(camera);
     }

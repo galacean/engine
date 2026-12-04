@@ -22,6 +22,7 @@ import PBR_LightIndirectFunctions from "./PBR/LightIndirectFunctions.glsl";
 import PBR_LightIndirectPBR from "./PBR/LightIndirectPBR.glsl";
 import PBR_ReflectionLobe from "./PBR/ReflectionLobe.glsl";
 import PBR_Refraction from "./PBR/Refraction.glsl";
+import PBR_Roughness from "./PBR/Roughness.glsl";
 import PBR_VaryingsPBR from "./PBR/VaryingsPBR.glsl";
 import PBR_VertexPBR from "./PBR/VertexPBR.glsl";
 import Particle_Billboard_HorizontalBillboard from "./Particle/Billboard/HorizontalBillboard.glsl";
@@ -40,6 +41,9 @@ import Particle_Module_VelocityOverLifetime from "./Particle/Module/VelocityOver
 import Particle_ParticleCommon from "./Particle/ParticleCommon.glsl";
 import Particle_ParticleMesh from "./Particle/ParticleMesh.glsl";
 import Particle_ParticleVert from "./Particle/ParticleVert.glsl";
+import Pipeline_DepthNormals from "./Pipeline/DepthNormals.glsl";
+import Pipeline_DepthNormalsCommon from "./Pipeline/DepthNormalsCommon.glsl";
+import Pipeline_DepthPrepass from "./Pipeline/DepthPrepass.glsl";
 import PostProcess_Bloom_BloomDownsample from "./PostProcess/Bloom/BloomDownsample.glsl";
 import PostProcess_Bloom_BloomPrefilter from "./PostProcess/Bloom/BloomPrefilter.glsl";
 import PostProcess_Bloom_BloomUpsample from "./PostProcess/Bloom/BloomUpsample.glsl";
@@ -83,6 +87,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: PBR_LightIndirectPBR, path: "ShaderLibrary/PBR/LightIndirectPBR.glsl" },
   { source: PBR_ReflectionLobe, path: "ShaderLibrary/PBR/ReflectionLobe.glsl" },
   { source: PBR_Refraction, path: "ShaderLibrary/PBR/Refraction.glsl" },
+  { source: PBR_Roughness, path: "ShaderLibrary/PBR/Roughness.glsl" },
   { source: PBR_VaryingsPBR, path: "ShaderLibrary/PBR/VaryingsPBR.glsl" },
   { source: PBR_VertexPBR, path: "ShaderLibrary/PBR/VertexPBR.glsl" },
   { source: Particle_Billboard_HorizontalBillboard, path: "ShaderLibrary/Particle/Billboard/HorizontalBillboard.glsl" },
@@ -101,6 +106,9 @@ export const shaderLibrary: IShaderSource[] = [
   { source: Particle_ParticleCommon, path: "ShaderLibrary/Particle/ParticleCommon.glsl" },
   { source: Particle_ParticleMesh, path: "ShaderLibrary/Particle/ParticleMesh.glsl" },
   { source: Particle_ParticleVert, path: "ShaderLibrary/Particle/ParticleVert.glsl" },
+  { source: Pipeline_DepthNormals, path: "ShaderLibrary/Pipeline/DepthNormals.glsl" },
+  { source: Pipeline_DepthNormalsCommon, path: "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl" },
+  { source: Pipeline_DepthPrepass, path: "ShaderLibrary/Pipeline/DepthPrepass.glsl" },
   { source: PostProcess_Bloom_BloomDownsample, path: "ShaderLibrary/PostProcess/Bloom/BloomDownsample.glsl" },
   { source: PostProcess_Bloom_BloomPrefilter, path: "ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl" },
   { source: PostProcess_Bloom_BloomUpsample, path: "ShaderLibrary/PostProcess/Bloom/BloomUpsample.glsl" },

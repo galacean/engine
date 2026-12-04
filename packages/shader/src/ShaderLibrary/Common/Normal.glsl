@@ -1,6 +1,12 @@
 #ifndef NORMAL_INCLUDED
 #define NORMAL_INCLUDED
 
+mat3 getWorldTBN(mat3 normalMat, vec3 normalOS, vec4 tangentOS) {
+    vec3 normalWS = normalize(normalMat * normalOS);
+    vec3 tangentWS = normalize(normalMat * tangentOS.xyz);
+    vec3 bitangentWS = cross(normalWS, tangentWS) * tangentOS.w;
+    return mat3(tangentWS, bitangentWS, normalWS);
+}
 
 vec3 getNormalByNormalTexture(mat3 tbn, sampler2D normalTexture, float normalIntensity, vec2 uv, bool isFrontFacing){
     vec3 normal = (texture2D(normalTexture, uv)).rgb;

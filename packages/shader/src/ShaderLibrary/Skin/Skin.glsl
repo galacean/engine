@@ -39,6 +39,17 @@
         return skinMatrix;
     }
 
+    void applySkinNormal(mat4 skinMatrix, inout vec3 normal) {
+        mat3 skinNormalMatrix = inverse(mat3(skinMatrix));
+        normal = normal * skinNormalMatrix;
+    }
+
+    void applySkinTBN(mat4 skinMatrix, inout vec3 normal, inout vec4 tangent) {
+        mat3 skinNormalMatrix = inverse(mat3(skinMatrix));
+        normal = normal * skinNormalMatrix;
+        tangent.xyz = tangent.xyz * skinNormalMatrix;
+    }
+
 #endif
 
 

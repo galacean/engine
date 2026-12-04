@@ -75,10 +75,10 @@ Varyings BlinnPhongVertex(Attributes attr) {
         mat4 skinMatrix = getSkinMatrix(attr);
         position = skinMatrix * position;
         #if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
-            mat3 skinNormalMatrix = inverse(mat3(skinMatrix));
-            normal = normal * skinNormalMatrix;
             #ifdef NEED_VERTEX_TANGENT
-                tangent.xyz = tangent.xyz * skinNormalMatrix;
+                applySkinTBN(skinMatrix, normal, tangent);
+            #else
+                applySkinNormal(skinMatrix, normal);
             #endif
         #endif
     #endif
@@ -100,11 +100,14 @@ Varyings BlinnPhongVertex(Attributes attr) {
 
     // Normal
     #if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
-        v.v_normalWS = normalize( mat3(renderer_NormalMat) * normal );
+        mat3 normalMat = mat3(renderer_NormalMat);
         #ifdef NEED_VERTEX_TANGENT
-            vec3 tangentWS = normalize( mat3(renderer_NormalMat) * tangent.xyz );
-            v.v_tangentWS = tangentWS;
-            v.v_bitangentWS = cross(v.v_normalWS, tangentWS) * tangent.w;
+            mat3 tbn = getWorldTBN(normalMat, normal, tangent);
+            v.v_tangentWS = tbn[0];
+            v.v_bitangentWS = tbn[1];
+            v.v_normalWS = tbn[2];
+        #else
+            v.v_normalWS = normalize( normalMat * normal );
         #endif
     #endif
 
