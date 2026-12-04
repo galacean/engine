@@ -203,7 +203,7 @@ it("uses a directional zone's world forward, falloff and spherical radial flow",
   step();
   expect(positions(r)[0].z).toBeCloseTo(half, 6);
   c.reset();
-  z.entity.transform.position.z = 0;
+  z.entity.transform.position.set(1 / 3, 1 / 3, 0);
   step();
   expect(positions(r)[0].z).toBeCloseTo(full, 6);
   const radial = root.createChild().addComponent(ClothWindZone);
