@@ -61,9 +61,12 @@ export class AnimationColorCurve extends AnimationCurve<Color> {
    * @internal
    */
   static _additiveValue(value: Color, weight: number, out: Color): Color {
-    Color.scale(value, weight, value);
-    Color.add(out, value, out);
-    return out;
+    return out.set(
+      out.r + value.r * weight,
+      out.g + value.g * weight,
+      out.b + value.b * weight,
+      out.a + value.a * weight
+    );
   }
 
   /**
