@@ -70,6 +70,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * The anchor in this Entity's local space.
+   * @remarks Edits retain their components, but only finite Float32 native offsets (after Entity scale) are applied.
    */
   get anchor(): Vector3 {
     return this._bodyInfo.anchor;
@@ -82,7 +83,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * The anchor in the connected body's local space, or in world space when {@link connectedBody} is null.
-   * @remarks Writing disables {@link automaticConnectedAnchor}.
+   * @remarks Writing disables {@link automaticConnectedAnchor}. Edits retain their components, but only finite Float32
+   * native offsets (after connected body scale) are applied; non-finite automatic results fall back to `(0, 0, 0)`.
    */
   get connectedAnchor(): Vector3 {
     return this._connectedBodyInfo.anchor;
@@ -245,6 +247,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       connectedActor
     ));
     this._bodyInfo.nativeAnchor.set(0, 0, 0);
+    this._connectedBodyInfo.nativeAnchor.set(0, 0, 0);
     this._syncAnchor(nativeJoint, this._bodyInfo);
     const rotation = this._solveConnectedFrame();
     this._syncAnchor(nativeJoint, this._connectedBodyInfo, rotation);
@@ -337,12 +340,12 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
         point.subtract(position);
         if (point.x !== 0 || point.y !== 0 || point.z !== 0) {
           point.transformByQuat(inverse).divide(body.entity.transform.lossyWorldScale);
-          if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
         }
       }
       if (updateRotation) Quaternion.multiply(inverse, rotation, rotation);
     }
     if (automatic) {
+      if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
       const anchor = this._connectedBodyInfo.anchor;
       anchor._onValueChanged = null;
       anchor.copyFrom(point);
@@ -399,8 +402,12 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       scaled.copyFrom(anchor);
     }
     const actual = info.nativeAnchor;
-    if (!rotation && !PhysicsUtils.differsF32(scaled, actual)) return false;
-    actual.copyFrom(scaled);
+    if (!PhysicsUtils.isFiniteVectorF32(scaled)) {
+      if (!rotation) return false;
+    } else {
+      if (!rotation && !PhysicsUtils.differsF32(scaled, actual)) return false;
+      actual.copyFrom(scaled);
+    }
     if (self) nativeJoint.setAnchor(actual);
     else nativeJoint.setConnectedAnchor(actual, rotation);
     return true;

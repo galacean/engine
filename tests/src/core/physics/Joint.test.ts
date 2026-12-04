@@ -1472,4 +1472,90 @@ describe("Joint", function () {
     physics._update(0.2);
     expect(Vector3.distance(owner.transform.worldPosition, new Vector3(7, 4, 2))).toBeLessThan(0.001);
   });
+
+  it("retains invalid live anchors on a world joint without corrupting connectedAnchor or waking the body", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const owner = rootEntity.createChild();
+    owner.transform.setPosition(2, 0, 0);
+    const body = owner.addComponent(Rigidbody);
+    const joint = owner.addComponent(FixedJoint);
+    joint.anchor.set(1, 0, 0);
+    expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
+
+    body.sleep();
+    joint.anchor.x = NaN;
+    expect(Number.isNaN(joint.anchor.x)).toBe(true);
+    expect(joint.automaticConnectedAnchor).toBe(true);
+    expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
+    expect(body.isSleeping()).toBe(true);
+
+    joint.anchor.set(1e39, 0, 0);
+    expect(joint.anchor.x).toBe(1e39);
+    expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
+    expect(body.isSleeping()).toBe(true);
+
+    joint.anchor.set(1, 0, 0);
+    expect(body.isSleeping()).toBe(true);
+    owner.transform.setScale(1e39, 1, 1);
+    expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
+    expect(body.isSleeping()).toBe(true);
+
+    body.wakeUp();
+    physics._update(0.2);
+    expect(Vector3.distance(owner.transform.worldPosition, new Vector3(2, 0, 0))).toBeLessThan(0.001);
+
+    owner.transform.setScale(2, 1, 1);
+    physics._update(0.2);
+    expect(Vector3.distance(owner.transform.worldPosition, new Vector3(1, 0, 0))).toBeLessThan(0.001);
+
+    joint.anchor.set(0.5, 0, 0);
+    expect(joint.connectedAnchor.x).toBeCloseTo(owner.transform.worldPosition.x + 1, 3);
+  });
+
+  it.each([NaN, 1e39])(
+    "preserves connected rotation when activating with invalid manual connectedAnchor (%s)",
+    (invalidX) => {
+      const physics = engine.sceneManager.activeScene.physics;
+      physics.gravity.set(0, 0, 0);
+      const target = rootEntity.createChild();
+      const targetBody = target.addComponent(Rigidbody);
+      targetBody.isKinematic = true;
+
+      const owner = rootEntity.createChild();
+      owner.transform.setRotation(0, 0, 90);
+      owner.isActive = false;
+      owner.addComponent(Rigidbody);
+      const joint = owner.addComponent(FixedJoint);
+      joint.connectedBody = targetBody;
+      joint.connectedAnchor.set(invalidX, 0, 0);
+      owner.isActive = true;
+
+      physics._update(physics.fixedTimeStep);
+      expect(joint.automaticConnectedAnchor).toBe(false);
+      expect(
+        Number.isNaN(invalidX) ? Number.isNaN(joint.connectedAnchor.x) : joint.connectedAnchor.x === invalidX
+      ).toBe(true);
+      expect(owner.transform.rotation.z).toBeCloseTo(90, 2);
+      expect(Vector3.distance(owner.transform.worldPosition, Vector3._zero)).toBeLessThan(0.001);
+
+      joint.connectedAnchor.set(2, 0, 0);
+      physics._update(0.2);
+      expect(owner.transform.worldPosition.x).toBeCloseTo(2, 3);
+      expect(owner.transform.rotation.z).toBeCloseTo(90, 2);
+    }
+  );
+
+  it("falls back to origin when world-joint automatic connectedAnchor overflows Float32", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const owner = rootEntity.createChild();
+    owner.transform.setPosition(2e38, 0, 0);
+    owner.addComponent(Rigidbody);
+    const joint = owner.addComponent(FixedJoint);
+    joint.anchor.set(2e38, 0, 0);
+
+    expect(joint.automaticConnectedAnchor).toBe(true);
+    expect(joint.connectedAnchor).toMatchObject({ x: 0, y: 0, z: 0 });
+  });
 });

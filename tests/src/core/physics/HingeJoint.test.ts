@@ -865,4 +865,41 @@ describe("HingeJoint", function () {
     engine.sceneManager.activeScene.physics._update(1 / 60);
     expect(Math.abs(childJoint.angle)).toBeLessThan(1);
   });
+
+  it("keeps hinge axis aligned on +Y when axis changes after an invalid anchor edit", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
+    const body = box.getComponent(Rigidbody)!;
+    const joint = box.addComponent(HingeJoint);
+    joint.anchor.set(1, 0, 0);
+    expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
+
+    joint.anchor.set(NaN, 0, 0);
+    expect(Number.isNaN(joint.anchor.x)).toBe(true);
+    expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
+
+    joint.axis = new Vector3(0, 1, 0);
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(joint.angle)).toBeLessThan(0.01);
+    expect(Vector3.distance(box.transform.rotation, Vector3._zero)).toBeLessThan(0.01);
+
+    const motor = new JointMotor();
+    motor.targetVelocity = 5;
+    motor.forceLimit = 500;
+    joint.motor = motor;
+    joint.useMotor = true;
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(1);
+    expect(body.angularVelocity.x).toBeCloseTo(0);
+    expect(body.angularVelocity.z).toBeCloseTo(0);
+
+    joint.anchor.set(2, 0, 0);
+    expect(joint.connectedAnchor.x).not.toBeNaN();
+    expect(Math.abs(joint.connectedAnchor.x - 1)).toBeGreaterThan(0.5);
+    physics._update(physics.fixedTimeStep);
+    expect(Math.abs(body.angularVelocity.y)).toBeGreaterThan(1);
+    expect(body.angularVelocity.x).toBeCloseTo(0);
+    expect(body.angularVelocity.z).toBeCloseTo(0);
+  });
 });
