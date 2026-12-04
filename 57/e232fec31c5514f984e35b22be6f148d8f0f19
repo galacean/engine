@@ -1,0 +1,26 @@
+.agents/skills/seed-world-flash-publish/SKILL.md
+  s_145028cd02292e::t_88f70c61db4d91 149
+  s_145028cd02292e::t_f5be2fb94ea797 31,34-36,83,89,91,95,97,102,105,111,114,120,122,133-139,144,147
+  s_145028cd02292e::t_7d2be46fbf7832 142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "57e232fec31c5514f984e35b22be6f148d8f0f19",
+  "prompts": {},
+  "sessions": {
+    "s_145028cd02292e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ee6-b6fb-7142-bf2e-36add6de24cb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7d2be46fbf7832": 43,
+    "t_88f70c61db4d91": 43,
+    "t_f5be2fb94ea797": 43
+  }
+}
