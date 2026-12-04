@@ -35,6 +35,8 @@ Dedicated module Workers and Node.js use the packaged `.mjs` loader by default. 
 
 To host the runtime separately, set `wasmModeUrl` for standard WASM and `wasmSIMDModeUrl` for SIMD in the second constructor argument. Keep the `.wasm` from the same release beside its loader.
 
+In a module Worker, pass an absolute loader URL for an override. For example, resolve a local loader relative to the Worker entry with `new URL("./physx/physx.release.mjs", import.meta.url).href`.
+
 ## Backend Notes
 
 PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise uses the standard build. Startup loads one JavaScript loader and its matching WASM binary, about 2.5 MiB for the standard build or 3.0 MiB for SIMD before compression.
