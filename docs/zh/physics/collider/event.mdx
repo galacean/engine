@@ -25,9 +25,9 @@ label: Physics
 
 |  | 静态碰撞器（无刚体） | 动态刚体（`isKinematic = false`） | 运动学刚体（`isKinematic = true`） |
 | --- | :-: | :-: | :-: |
-| **静态碰撞器（无刚体）** | ✗ | ✓ | ✓¹ |
+| **静态碰撞器（无刚体）** | ✗ | ✓ | ✗ |
 | **动态刚体（`isKinematic = false`）** | ✓ | ✓ | ✓ |
-| **运动学刚体（`isKinematic = true`）** | ✓¹ | ✓ | ✓¹ |
+| **运动学刚体（`isKinematic = true`）** | ✗ | ✓ | ✗ |
 
 ### 触发器事件矩阵（至少一方为触发器，`isTrigger = true`）
 
@@ -42,11 +42,10 @@ label: Physics
 | **运动学刚体触发器**                     |          ✓           |       ✓        |        ✓         |
 
 <Callout type="info">
-  1. **运动学刚体静止 vs `Rigidbody.move()`**：运动学刚体即使静止放置或仅通过 `Transform`
-  移动，也能与静态/动态/运动学对象正常触发 `onTrigger*`；但**运动学 vs 静态**与**运动学 vs
-  运动学**之间的普通碰撞事件（`onCollision*`）要求本步内至少有一方调用过 `Rigidbody.move()`（运动学 vs
-  处于清醒状态的动态刚体不受此限制）。 2. **`CharacterController` 边界**：`CharacterController` 不可设置 `isTrigger =
-  true`（设置时抛错）；与任意触发器重叠时会随物理模拟步派发 `onTrigger*`（而非在 `move()`
+  1. **普通碰撞事件**：`onCollision*` 要求至少一方为非运动学动态刚体。运动学刚体即使调用
+  `Rigidbody.move()`，也不会与静态对象或另一运动学对象派发普通碰撞事件。需要检测接触且不阻挡移动时， 可使用 `isTrigger =
+  true`（`onTrigger*`），或使用扫掠、重叠查询。 2. **`CharacterController` 边界**：`CharacterController` 不可设置
+  `isTrigger = true`（设置时抛错）；与任意触发器重叠时会随物理模拟步派发 `onTrigger*`（而非在 `move()`
   内同步派发）。角色阻挡与贴地/滑墙请直接使用 `move()` 返回的
   `ControllerCollisionFlag`，不要依赖角色控制器与静态障碍物之间的 `onCollision*`。 3. **静态 vs
   静态（含双静态触发器）**：静态碰撞器与静态触发器之间永不产生任何 `onCollision*` 或 `onTrigger*`，即使通过 `Transform`

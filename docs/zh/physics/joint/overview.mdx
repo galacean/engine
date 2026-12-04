@@ -46,7 +46,7 @@ label: Physics
    - `breakTorque`：关节能承受的最大扭矩
 
 4. **质量计算干预**：
-   - `connectedMassScale` 和 `massScale`：用于调整连接刚体和主体刚体在约束求解中的质量与转动惯量
+   - `connectedMassScale` 和 `massScale`：用于调整连接刚体和主体刚体在约束求解中的质量与转动惯量。大于 1 时，关节求解会把对应刚体视为更重。Unity 使用逆质量倍率，迁移时取倒数（`1 / unityValue`）。
 
 ## 脚本使用
 

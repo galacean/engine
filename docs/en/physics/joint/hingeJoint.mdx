@@ -91,7 +91,7 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 
 ### Mass Calculation Intervention
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) and [**massScale**](/apis/core/#HingeJoint-massScale)  
-  Adjust both mass and rotational inertia of the connected Rigidbody and the joint's own Rigidbody during the joint solve. The default value is 1.0.
+  Adjust both mass and rotational inertia of the connected Rigidbody and the joint's own Rigidbody during the joint solve. The default value is 1.0. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
 ### Motion Readout
 - [**angle**](/apis/core/#HingeJoint-angle)\

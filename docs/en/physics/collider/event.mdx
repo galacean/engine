@@ -25,9 +25,9 @@ When collision layers permit interaction between two physics objects, collision 
 
 |  | Static Collider (no Rigidbody) | Dynamic Rigidbody (`isKinematic = false`) | Kinematic Rigidbody (`isKinematic = true`) |
 | --- | :-: | :-: | :-: |
-| **Static Collider (no Rigidbody)** | ✗ | ✓ | ✓¹ |
+| **Static Collider (no Rigidbody)** | ✗ | ✓ | ✗ |
 | **Dynamic Rigidbody (`isKinematic = false`)** | ✓ | ✓ | ✓ |
-| **Kinematic Rigidbody (`isKinematic = true`)** | ✓¹ | ✓ | ✓¹ |
+| **Kinematic Rigidbody (`isKinematic = true`)** | ✗ | ✓ | ✗ |
 
 ### Trigger Event Matrix (At least one collider has `isTrigger = true`)
 
@@ -42,18 +42,17 @@ When collision layers permit interaction between two physics objects, collision 
 | **Kinematic Rigidbody Trigger** | ✓ | ✓ | ✓ |
 
 <Callout type="info">
-  1. **Kinematic stationary vs `Rigidbody.move()`**: Kinematic bodies fire `onTrigger*` against Static, Dynamic, and
-  Kinematic counterparts even when stationary or moved via `Transform`. By contrast, `onCollision*` between **Kinematic
-  vs Static** and **Kinematic vs Kinematic** requires at least one side to move via `Rigidbody.move()` during the step
-  (`Kinematic vs awake Dynamic` fires even if Kinematic is stationary). 2. **`CharacterController` boundary**:
-  `CharacterController` cannot set `isTrigger = true` (throws on write). It fires `onTrigger*` against any Trigger
-  during physics simulation steps (not synchronously inside `move()`). Rely on the `ControllerCollisionFlag` returned by
-  `move()` for obstacle blocking rather than `onCollision*` against static obstacles. 3. **Static vs Static (including
-  dual Static Triggers)**: Static colliders and static triggers never emit `onCollision*` or `onTrigger*` with each
-  other, even when moved via `Transform`. Attach a `Rigidbody` (e.g., `isKinematic = true`) to moving objects that
-  require events. 4. **Compound bodies & Joints**: Child colliders owned by the same `Rigidbody` never emit events with
-  each other. Two `Rigidbody` actors connected by a `Joint` suppress `onCollision*` between them by default, while
-  `onTrigger*` remains unaffected.
+  1. **Collision events**: `onCollision*` requires at least one non-kinematic dynamic Rigidbody. Calling
+  `Rigidbody.move()` does not generate collision events between a kinematic body and a static or another kinematic body.
+  To detect contact without blocking movement, use `isTrigger = true` (`onTrigger*`) or a sweep or overlap query. 2.
+  **`CharacterController` boundary**: `CharacterController` cannot set `isTrigger = true` (throws on write). It fires
+  `onTrigger*` against any Trigger during physics simulation steps (not synchronously inside `move()`). Rely on the
+  `ControllerCollisionFlag` returned by `move()` for obstacle blocking rather than `onCollision*` against static
+  obstacles. 3. **Static vs Static (including dual Static Triggers)**: Static colliders and static triggers never emit
+  `onCollision*` or `onTrigger*` with each other, even when moved via `Transform`. Attach a `Rigidbody` (e.g.,
+  `isKinematic = true`) to moving objects that require events. 4. **Compound bodies & Joints**: Child colliders owned by
+  the same `Rigidbody` never emit events with each other. Two `Rigidbody` actors connected by a `Joint` suppress
+  `onCollision*` between them by default, while `onTrigger*` remains unaffected.
 </Callout>
 
 ## Collider Mode VS Trigger Mode

@@ -831,10 +831,11 @@ describe("Collider", () => {
       else expect(boxEntity.transform.position.x).toBe(5);
     });
 
-    it.each(["static", "kinematic"])("kinematic sphere reports contact with a %s box", (kind) => {
+    it.each(["static", "kinematic"])("kinematic sphere crosses a solid %s box without collision events", (kind) => {
       const box = root.createChild("box");
       box.addComponent(BoxCollider).size.set(2, 2, 2);
       if (kind === "kinematic") box.addComponent(Rigidbody).isKinematic = true;
+      const boxRecorder = box.addComponent(CollisionRecorder);
       const sphere = root.createChild("sphere");
       sphere.transform.setPosition(-3, 0, 0);
       sphere.addComponent(SphereCollider).radius = 0.5;
@@ -845,9 +846,12 @@ describe("Collider", () => {
         body.move(new Vector3(x, 0, 0));
         update();
       }
-      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
-      expect(recorder.onCollisionStay).toHaveBeenCalled();
-      expect(recorder.onCollisionExit).toHaveBeenCalledOnce();
+      for (const receiver of [recorder, boxRecorder]) {
+        expect(receiver.onCollisionEnter).not.toHaveBeenCalled();
+        expect(receiver.onCollisionStay).not.toHaveBeenCalled();
+        expect(receiver.onCollisionExit).not.toHaveBeenCalled();
+      }
+      expect(sphere.transform.worldPosition.x).toBe(3);
       expect(box.transform.position.x).toBe(0);
     });
 
@@ -879,7 +883,7 @@ describe("Collider", () => {
       if (kinematicProbe) body.move(new Vector3(0.7, 0, 0));
       else probe.transform.setPosition(0.7, 0, 0);
       update(3);
-      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+      expect(recorder.onCollisionEnter).toHaveBeenCalledTimes(kinematicProbe && !dynamicTarget ? 0 : 1);
     });
 
     it.each([

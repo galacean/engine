@@ -91,7 +91,7 @@ PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区
 
 ### 质量计算干预
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) 和 [**massScale**](/apis/core/#HingeJoint-massScale)  
-  调整连接刚体和自身刚体在约束求解中的质量与转动惯量。默认值为 1.0。
+  调整连接刚体和自身刚体在约束求解中的质量与转动惯量。默认值为 1.0。 大于 1 时，关节求解会把对应刚体视为更重。Unity 使用逆质量倍率，迁移时取倒数（`1 / unityValue`）。
 
 ### 运动状态
 - [**angle**](/apis/core/#HingeJoint-angle)\

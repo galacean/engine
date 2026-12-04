@@ -3178,6 +3178,7 @@ describe("Physics Test", () => {
       const solid = root.createChild("solid");
       solid.transform.setPosition(0, 2000, 0);
       solid.addComponent(BoxCollider).size.set(2, 2, 2);
+      solid.addComponent(Rigidbody).useGravity = false;
 
       const zone = root.createChild("zone");
       zone.transform.setPosition(0, 2000, 0);

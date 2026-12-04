@@ -46,7 +46,7 @@ All joint types share the following common characteristics:
    - `breakTorque`: Maximum torque the joint can withstand
 
 4. **Physics Calculation Intervention**:
-   - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve
+   - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
 ## Script Usage
 

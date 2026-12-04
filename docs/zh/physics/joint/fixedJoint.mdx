@@ -52,7 +52,7 @@ label: Physics
 
 ### 质量计算干预
 - [**connectedMassScale**](/apis/core/#FixedJoint-connectedMassScale) 和 [**massScale**](/apis/core/#FixedJoint-massScale)  
-  分别用于调整连接刚体和自身刚体的质量与转动惯量。这些缩放值会影响关节约束的计算，允许你微调关节的物理行为。默认值为 1.0，增大数值会增加对应刚体在约束求解中的"重要性"。
+  分别调整连接刚体和自身刚体在约束求解中的质量与转动惯量。默认值为 1.0。大于 1 时，关节求解会把对应刚体视为更重。Unity 使用逆质量倍率，迁移时取倒数（`1 / unityValue`）。
 
 ## 脚本使用
 

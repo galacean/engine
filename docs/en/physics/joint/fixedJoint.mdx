@@ -52,7 +52,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Physics Calculation Intervention
 - [**connectedMassScale**](/apis/core/#FixedJoint-connectedMassScale) and [**massScale**](/apis/core/#FixedJoint-massScale)\
-  Used to adjust both mass and rotational inertia of the connected and own Rigidbodies respectively. These scaling values affect joint constraint calculations, allowing fine-tuning of joint physics behavior. Default value is 1.0, increasing values increases the corresponding Rigidbody's "importance" in constraint solving.
+  Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve. The default value is 1.0. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
 ## Script Usage
 

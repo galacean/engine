@@ -72,7 +72,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Mass Calculation Intervention
 - [**connectedMassScale**](/apis/core/#SpringJoint-connectedMassScale) and [**massScale**](/apis/core/#SpringJoint-massScale)  
-  Used to adjust both mass and rotational inertia of the connected Rigidbody and the joint's own Rigidbody, respectively. These scaling values affect the joint constraint calculations, allowing you to fine-tune the joint's physical behavior. The default value is 1.0. Increasing the value increases the "importance" of the corresponding Rigidbody in constraint solving.
+  Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve. The default value is 1.0. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
 ## Script Usage
 
