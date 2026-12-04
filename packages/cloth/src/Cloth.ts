@@ -113,10 +113,10 @@ export class Cloth extends Component {
   collisionMargin = 0.01;
   /** Fixed steps per second. At most 16 steps are taken per rendered frame. */
   solverFrequency = 240;
-
-  private _renderer: MeshRenderer | null = null;
   inertiaReference: Entity | null = null;
   inertiaScale = 1;
+
+  private _renderer: MeshRenderer | null = null;
   private _proxyMesh: ModelMesh | null = null;
   private _constraints: ClothSkinnedConstraints | null = null;
   private _windZones: ClothWindZone[] = [];
@@ -134,7 +134,9 @@ export class Cloth extends Component {
     if (this._renderer) return this._renderer;
     if (this._binding && !this._binding.renderer.destroyed) return this._binding.renderer;
     let renderer: MeshRenderer | null = null;
-    for (const component of this.entity._components) {
+    const components = this.entity._components;
+    for (let i = 0, n = components.length; i < n; i++) {
+      const component = components[i];
       if (component instanceof MeshRenderer) {
         if (renderer) return null;
         renderer = component;
@@ -396,12 +398,11 @@ export class Cloth extends Component {
     try {
       const memory = new ClothMemory(handle, mesh.vertexCount * stride);
       const { words, addresses, floats } = memory.views;
-      if (this._proxyMesh)
-        words.set(
-          topology.triangles.map((v) => renderMap[v]),
-          addresses[15] >>> 2
-        );
-      else words.set(renderMap, addresses[1] >>> 2);
+      if (this._proxyMesh) {
+        const simTris = topology.triangles;
+        const dst = addresses[15] >>> 2;
+        for (let i = 0, n = simTris.length; i < n; i++) words[dst + i] = renderMap[simTris[i]];
+      } else words.set(renderMap, addresses[1] >>> 2);
       words.set(normalGroups, addresses[2] >>> 2);
       words.set(triangles, addresses[3] >>> 2);
       words.set(stretch, addresses[4] >>> 2);
@@ -458,33 +459,54 @@ export class Cloth extends Component {
 
   private _resetRest(surface: Surface): void {
     const { memory, renderer } = surface;
-    const { localPositions } = surface.topology;
+    const { localPositions, renderMap, joints, weights } = surface.topology;
     const localTangents = surface.render.tangents;
     const { floats, addresses } = memory.views;
-    const world = renderer.entity.transform.worldMatrix;
+    const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
+    const restWorld = (skin?.rootBone ?? renderer.entity).transform.worldMatrix;
     const point = Cloth._point;
-    surface.winding = world.determinant() < 0 ? -1 : 1;
+    surface.winding = restWorld.determinant() < 0 ? -1 : 1;
     if (this._proxyMesh)
       bindProxy(
         surface.render,
         surface.topology,
-        world,
+        restWorld,
         surface.winding,
         memory.views.words,
         floats,
         addresses[1] >>> 2
       );
     const start = addresses[0] >>> 2;
-    for (let i = 0, n = localPositions.length; i < n; i += 3) {
-      point.copyFromArray(localPositions, i);
-      Vector3.transformCoordinate(point, world, point);
-      point.copyToArray(floats, start + i);
+    const count = localPositions.length / 3;
+    if (skin && joints && weights) {
+      const matrices = this._updateSkinMatrices(surface, skin);
+      const first = new Int32Array(count).fill(-1);
+      for (let v = 0, n = renderMap.length; v < n; v++) {
+        const p = renderMap[v];
+        if (first[p] === -1) first[p] = v;
+      }
+      for (let p = 0; p < count; p++) {
+        point.copyFromArray(localPositions, p * 3);
+        const v = first[p];
+        if (v !== -1 && this._blendSkinMatrix(matrices, joints, weights, v)) {
+          Vector3.transformToVec3(point, Cloth._blend, point);
+        } else {
+          Vector3.transformCoordinate(point, restWorld, point);
+        }
+        point.copyToArray(floats, start + p * 3);
+      }
+    } else {
+      for (let i = 0, n = localPositions.length; i < n; i += 3) {
+        point.copyFromArray(localPositions, i);
+        Vector3.transformCoordinate(point, restWorld, point);
+        point.copyToArray(floats, start + i);
+      }
     }
     if (localTangents) {
       const start = addresses[7] >>> 2;
       for (let i = 0, n = localTangents.length; i < n; i += 4) {
         point.copyFromArray(localTangents, i);
-        Vector3.transformNormal(point, world, point);
+        Vector3.transformNormal(point, restWorld, point);
         point.normalize().copyToArray(floats, start + i);
         floats[start + i + 3] = localTangents[i + 3] * surface.winding;
       }
@@ -664,33 +686,45 @@ export class Cloth extends Component {
     }
   }
 
-  private _sampleTargets(surface: Surface, snap: boolean): boolean {
-    if (!surface.targets.length) return false;
-    const skin = (surface.renderer as SkinnedMeshRenderer).skin;
-    if (!skin) throw new Error("Cloth skinned targets require a skin.");
-    const { joints, weights, normals, renderMap, localPositions } = surface.topology;
+  private _updateSkinMatrices(surface: Surface, skin: NonNullable<SkinnedMeshRenderer["skin"]>): Matrix[] {
     const matrices = surface.skinMatrices;
-    for (let j = 0; j < skin.bones.length; j++) {
+    for (let j = 0, n = skin.bones.length; j < n; j++) {
       const bone = skin.bones[j],
         bind = skin.inverseBindMatrices[j],
         out = (matrices[j] ||= new Matrix());
       if (bone) Matrix.multiply(bone.transform.worldMatrix, bind, out);
       else out.copyFrom(bind);
     }
+    return matrices;
+  }
+
+  private _blendSkinMatrix(matrices: Matrix[], joints: Float32Array, weights: Float32Array, vertex: number): boolean {
+    const elements = Cloth._blend.elements;
+    elements.fill(0);
+    let weighted = false;
+    for (let k = 4 * vertex; k < 4 * vertex + 4; k++) {
+      const weight = weights[k];
+      if (!weight) continue;
+      weighted = true;
+      const m = matrices[joints[k]].elements;
+      for (let j = 0; j < 16; j++) elements[j] += weight * m[j];
+    }
+    return weighted;
+  }
+
+  private _sampleTargets(surface: Surface, snap: boolean): boolean {
+    if (!surface.targets.length) return false;
+    const skin = (surface.renderer as SkinnedMeshRenderer).skin;
+    if (!skin) throw new Error("Cloth skinned targets require a skin.");
+    const { joints, weights, normals, renderMap, localPositions } = surface.topology;
+    const matrices = this._updateSkinMatrices(surface, skin);
     const { floats, addresses } = surface.memory.views;
     const blend = Cloth._blend,
-      elements = blend.elements,
       point = Cloth._point;
     let moved = false;
     for (let i = 0, p = addresses[16] >>> 2; i < surface.targets.length; i++, p += 16) {
       const v = surface.targets[i];
-      elements.fill(0);
-      for (let k = 4 * v; k < 4 * v + 4; k++) {
-        const weight = weights![k];
-        if (!weight) continue;
-        const m = matrices[joints![k]].elements;
-        for (let j = 0; j < 16; j++) elements[j] += weight * m[j];
-      }
+      this._blendSkinMatrix(matrices, joints!, weights!, v);
       point.copyFromArray(localPositions, 3 * renderMap[v]);
       Vector3.transformToVec3(point, blend, point);
       point.copyToArray(floats, p + 7);
@@ -712,12 +746,16 @@ export class Cloth extends Component {
   }
 
   private _sampleReference(surface: Surface): boolean {
-    if (this.inertiaScale >= 1) {
+    if (!(this.inertiaScale < 1)) {
       surface.reference = null;
       return false;
     }
     const r = surface.renderer;
     const ref = this.inertiaReference ?? ((r instanceof SkinnedMeshRenderer && r.skin?.rootBone) || r.entity);
+    if (ref.destroyed) {
+      surface.reference = null;
+      return false;
+    }
     const { floats, addresses } = surface.memory.views;
     const p = (addresses[12] >>> 2) + 17;
     ref.transform.worldPosition.copyToArray(floats, p + 7);
@@ -764,7 +802,11 @@ export class Cloth extends Component {
 
   private _sampleColliders(surface: Surface): number {
     let cap = 0;
-    for (const owner of this._colliders) cap += "shapes" in owner ? owner.shapes.length : 1;
+    const owners = this._colliders;
+    for (let i = 0, n = owners.length; i < n; i++) {
+      const owner = owners[i];
+      cap += "shapes" in owner ? owner.shapes.length : 1;
+    }
     const memory = surface.memory;
     if (cap > surface.colliderCapacity) {
       ClothRuntime._api.cloth_reserve(memory.handle, cap, 0, 0);
@@ -772,10 +814,11 @@ export class Cloth extends Component {
     }
     const { words, floats, addresses } = memory.views;
     let count = 0;
-    for (const owner of this._colliders) {
+    for (let i = 0, n = owners.length; i < n; i++) {
+      const owner = owners[i];
       if (!this._active(owner)) continue;
       const shapes = "shapes" in owner ? owner.shapes : null;
-      for (let j = 0; j < (shapes?.length ?? 1); j++) {
+      for (let j = 0, m = shapes?.length ?? 1; j < m; j++) {
         const shape = shapes?.[j] ?? null;
         if (shape && (shape.isTrigger || shape instanceof MeshColliderShape)) continue;
         const p = (addresses[11] >>> 2) + count * 22;
@@ -805,20 +848,23 @@ export class Cloth extends Component {
   }
 
   private _sampleZones(surface: Surface): number {
-    if (!this._windZones.length) return 0;
+    const windZones = this._windZones;
+    if (!windZones.length) return 0;
     const memory = surface.memory;
-    if (surface.zoneCapacity < this._windZones.length) {
-      surface.zoneCapacity = this._windZones.length;
+    if (surface.zoneCapacity < windZones.length) {
+      surface.zoneCapacity = windZones.length;
       ClothRuntime._api.cloth_reserve(memory.handle, 0, 0, surface.zoneCapacity);
     }
     const { addresses, floats, words } = memory.views;
     let count = 0;
-    for (const zone of this._windZones)
+    for (let i = 0, n = windZones.length; i < n; i++) {
+      const zone = windZones[i];
       if (this._active(zone)) {
         const p = (addresses[17] >>> 2) + 17 * count++;
         words[p] = zone.mode;
         zone._write(floats, p);
       }
+    }
     return count;
   }
 
@@ -839,7 +885,7 @@ export class Cloth extends Component {
     floats[base + 13] = this.tetherSlack;
     floats[base + 14] = this.collisionMargin;
     floats[base + 15] = this.solverFrequency;
-    floats[base + 16] = this.inertiaScale;
+    floats[base + 16] = surface.reference ? this.inertiaScale : 1;
   }
 
   private _publish(surface: Surface): void {

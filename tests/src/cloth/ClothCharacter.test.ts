@@ -182,19 +182,30 @@ it("rejects conflicting welded targets and blend shapes on either mesh", () => {
 it("uses a directional zone's world forward, falloff and spherical radial flow", () => {
   const r = root.addComponent(MeshRenderer),
     c = fabric(r, mesh());
-  const z = root.addComponent(ClothWindZone);
+  const z = root.createChild().addComponent(ClothWindZone);
   c.drag = 1;
   c.windZones = [z];
   z.size.set(4, 4, 4);
   z.strength = 10;
+  z.entity.transform.position.z = 1;
+  z.falloff = 0.25;
   step();
   const full = positions(r)[0].z;
   expect(full).toBeLessThan(0);
   c.reset();
-  z.entity.transform.position.z = 0;
+  z.falloff = 1;
+  step();
+  const half = positions(r)[0].z;
+  expect(half).toBeLessThan(0);
+  expect(half).toBeGreaterThan(full);
+  c.reset();
   z.falloff = 2;
   step();
-  expect(positions(r)[0].z).toBeGreaterThan(full);
+  expect(positions(r)[0].z).toBeCloseTo(half, 6);
+  c.reset();
+  z.entity.transform.position.z = 0;
+  step();
+  expect(positions(r)[0].z).toBeCloseTo(full, 6);
   const radial = root.createChild().addComponent(ClothWindZone);
   radial.mode = ClothWindZoneMode.Spherical;
   radial.radius = 4;
@@ -475,4 +486,42 @@ it("skins backstop normals by the weighted inverse transpose, including a missin
   c.gravity.set(-500, -1000, 0);
   step();
   near(positions(r)[0], [0, 0, 0]);
+});
+it("falls back to world space safely when inertiaReference is destroyed mid-simulation", () => {
+  const r = root.addComponent(MeshRenderer),
+    c = fabric(r, mesh());
+  const ref = root.createChild();
+  c.inertiaReference = ref;
+  c.inertiaScale = 0;
+  step();
+  ref.transform.position.x = 2;
+  step();
+  near(positions(r)[0], [2, 0, 0]);
+  ref.destroy();
+  expect(() => step()).not.toThrow();
+  near(positions(r)[0], [2, 0, 0]);
+});
+it("spawns and resets skinned cloth at the current bone pose without catapulting from the renderer origin", () => {
+  const r = root.addComponent(SkinnedMeshRenderer),
+    c = fabric(r, mesh(xyz, [0, 0, 0]));
+  const bone = root.createChild(),
+    skin = new Skin("offset");
+  bone.transform.position.x = 5;
+  skin.bones = [bone];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.setSkinnedConstraints({ maxDistances: [0, 2, 2] });
+  step();
+  near(positions(r)[0], [5, 0, 0]);
+  near(positions(r)[1], [6, 0, 0]);
+  c.gravity.y = -50;
+  step();
+  expect(positions(r)[1].y).toBeLessThan(0);
+  c.gravity.y = 0;
+  bone.transform.position.x = 8;
+  c.reset();
+  near(positions(r)[0], [8, 0, 0]);
+  near(positions(r)[1], [9, 0, 0]);
+  step();
+  near(positions(r)[1], [9, 0, 0]);
 });
