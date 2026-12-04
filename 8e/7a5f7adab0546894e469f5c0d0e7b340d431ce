@@ -1,0 +1,59 @@
+world/scripts/generate-water-assets.mjs
+  s_145028cd02292e::t_3aed19135ec6d4 91-97,157
+world/scripts/build-water.js
+  s_145028cd02292e::t_3aed19135ec6d4 116,124-128,381,815,817-825,827
+  s_145028cd02292e::t_a4c014f01fda0a 382
+  s_145028cd02292e::t_12f41962193b7b 830
+packages/core/src/lighting/LightManager.ts
+  s_145028cd02292e::t_12f41962193b7b 1,26-27,115-119,126,129-134
+  s_145028cd02292e::t_a8ec2354ae8b4f 135
+packages/building/tests/BuildingOptimization.spec.ts
+  s_145028cd02292e::t_feb987143d20b8 1456-1469,1471,1473-1474,1476,1478,1480,1482,1485,1502
+world/scripts/seed-world-template-bundles.mjs
+  s_145028cd02292e::t_d00ec3207fa770 126,217
+packages/water/src/water/runtime/river/RiverMaterialFactory.ts
+  s_145028cd02292e::t_12f41962193b7b 52,146,148,150-153
+packages/ai-chat/src/ai-chat/ai-chat-session.ts
+  s_145028cd02292e::t_2e3da004741e3e 353,357-359,377-379,384,476-485,496,500
+  s_145028cd02292e::t_a4c014f01fda0a 497-498
+packages/water/src/water/native/assets/conversion.json
+  s_145028cd02292e::t_feb987143d20b8 274-307
+packages/terrain/src/terrain/audio/EnvironmentAudioRuntime.ts
+  s_145028cd02292e::t_a4c014f01fda0a 74
+  s_145028cd02292e::t_2e3da004741e3e 75-76,95-96,223,272,409-411,413-415,418-430,564,617
+packages/water/tests/WaterPackageBuild.test.mjs
+  s_145028cd02292e::t_a4c014f01fda0a 107,125-128
+  s_145028cd02292e::t_feb987143d20b8 121-124,129-131,325
+packages/water/src/water/native/WaterBuiltinAssets.ts
+  s_145028cd02292e::t_3aed19135ec6d4 44-51,74
+world/tests/seed-world/AIChatSession.spec.ts
+  s_145028cd02292e::t_feb987143d20b8 86-111
+packages/building/src/building/runtime/ConstructionDecorationLights.ts
+  s_145028cd02292e::t_12f41962193b7b 40,70,133,159,161,172,247
+world/tests/seed-world/SeedWorldTemplateBundles.spec.ts
+  s_145028cd02292e::t_d00ec3207fa770 47-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8e7a5f7adab0546894e469f5c0d0e7b340d431ce",
+  "prompts": {},
+  "sessions": {
+    "s_145028cd02292e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ee6-b6fb-7142-bf2e-36add6de24cb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_12f41962193b7b": 5,
+    "t_2e3da004741e3e": 5,
+    "t_3aed19135ec6d4": 5,
+    "t_a4c014f01fda0a": 5,
+    "t_d00ec3207fa770": 5,
+    "t_feb987143d20b8": 5
+  }
+}
