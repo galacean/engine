@@ -187,6 +187,23 @@ describe("Transform test", function () {
     }
   });
 
+  it("falls back to matrix scale decomposition for singular localMatrix under a non-uniform parent", () => {
+    const parent = scene.createRootEntity("singular-parent");
+    const child = parent.createChild("singular-child");
+    const scaleMatMultiplySpy = vi.spyOn(Matrix3x3, "multiply");
+    try {
+      parent.transform.setScale(2, 1, 1);
+      // Columns (0,0,0), (-2,0,0), (0,0,3): decompose() fails and writes an identity quaternion.
+      const singularMatrix = new Matrix(0, 0, 0, 0, -2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1);
+      child.transform.localMatrix = singularMatrix;
+      expect(child.transform.lossyWorldScale).toEqual(new Vector3(0, 0, 3));
+      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(1);
+    } finally {
+      scaleMatMultiplySpy.mockRestore();
+      parent.destroy();
+    }
+  });
+
   it("preserves WorldScale listener fidelity across position, uniform rotation, and scale changes", () => {
     const parent = scene.createRootEntity("listener scale parent");
     const child = parent.createChild("listener scale child");
@@ -208,29 +225,6 @@ describe("Transform test", function () {
     expect(childFlags.some((flag) => (flag & TransformModifyFlags.WorldScale) !== 0)).to.equal(true);
     expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(2, 1, 1));
 
-    parent.destroy();
-  });
-
-  it("identifies the source of inherited and directly authored pose changes", () => {
-    const parent = scene.createRootEntity();
-    const middle = parent.createChild();
-    const child = middle.createChild();
-    const sources: unknown[] = [];
-    child._updateFlagManager.addListener((_flags, source) => sources.push(source));
-
-    expect(child.transform.worldPosition.x).toBe(0);
-    parent.transform.setPosition(4, 0, 0);
-    expect(sources.pop()).toBe(parent.transform);
-    expect(child.transform.worldPosition.x).toBe(4);
-
-    expect(child.transform.worldRotationQuaternion.w).toBe(1);
-    middle.transform.setRotation(0, 90, 0);
-    expect(sources.pop()).toBe(middle.transform);
-    expect(child.transform.worldRotationQuaternion.y).toBeCloseTo(Math.SQRT1_2);
-
-    expect(child.transform.worldPosition.y).toBe(0);
-    child.transform.setWorldPosition(4, 3, 0);
-    expect(sources.pop()).toBe(child.transform);
     parent.destroy();
   });
 

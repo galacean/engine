@@ -12,15 +12,15 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * degenerates to a sphere of the scaled radius.
  */
 export class CapsuleCollider extends Collider {
-  private _radius = 1;
-  private _height = 4;
+  private _radius = 0.5;
+  private _height = 2;
   private _direction = CapsuleColliderDirection.Y;
   @ignoreClone
   private _nativeIsSphere = false;
 
   /**
    * The radius of the capsule in the Entity's local space. Finite negative values are clamped to 0.
-   * @defaultValue 1
+   * @defaultValue 0.5
    * @throws When the value is not finite.
    */
   get radius(): number {
@@ -37,7 +37,7 @@ export class CapsuleCollider extends Collider {
 
   /**
    * The total height in local units, including both caps. Finite negative values are clamped to 0.
-   * @defaultValue 4
+   * @defaultValue 2
    * @remarks If the scaled total height is at or below twice the scaled radius, the collider degenerates to a sphere of the scaled radius.
    * @throws When the value is not finite.
    */

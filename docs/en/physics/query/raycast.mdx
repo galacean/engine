@@ -213,11 +213,11 @@ const saved = hits.map((hit) => ({
 scene.physics.raycastAll(nextRay, 100, Layer.Everything, hits);
 ```
 
-The array belongs to the caller. Its result objects are borrowed until the next query using that array or until the caller removes them. Queries using other output arrays do not change active results. Existing objects are reused, additional objects come from a shared pool, and surplus objects are cleared and returned to the pool. This also applies to caller-supplied objects: do not share one object between output arrays or use a retired object again.
+The array belongs to the caller. Its result objects are borrowed until the next query using that array or until the caller removes them. Queries using other output arrays do not change active results. Existing objects are reused, additional objects come from a shared pool, and surplus objects are cleared and returned to the pool. This also applies to caller-supplied objects. Each `HitResult` must occupy just one slot in one output array. Discard references to objects that the query removes.
 
-You may reorder, replace, or remove entries, but object identities are not guaranteed. Entries are used as supplied, and only missing slots receive another object. Duplicate entries keep their references and share the last write. An object is cleared and pooled only once, and only when no slot in the resulting array uses it. Use distinct objects to retain separate hits. Objects manually removed with `length = 0`, `splice`, or replacement are not tracked or returned to the pool and can be garbage-collected when no references remain. Clearing the array before every query can therefore increase allocations.
+You may reorder or replace entries and leave slots empty. The query fills missing slots. If you remove an entry yourself with `length = 0`, `splice`, or replacement, the object becomes eligible for garbage collection once its other references are released. Clearing the array before every query can therefore increase allocations.
 
-Resource GC and scene destruction release idle pooled objects without modifying active results. Omitting the output array performs only a hit test. Queries with no hits empty the output array and return its objects to the pool.
+Resource GC and engine destruction release idle pooled objects without modifying active results. Omitting the output array performs only a hit test. Queries with no hits empty the output array and return its objects to the pool.
 
 ## Performance Optimization Tips
 

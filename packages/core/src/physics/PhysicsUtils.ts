@@ -1,25 +1,21 @@
-import { Matrix, Quaternion, Vector3, type Vector3Like } from "@galacean/engine-math";
-import type { Entity } from "../Entity";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import type { Layer } from "../Layer";
-import { JointAnchorFrame } from "./joint/JointAnchorFrame";
 
 /**
  * @internal
  */
 export class PhysicsUtils {
-  private static readonly _trsMatrix = new Matrix();
-  private static readonly _frameRotation = new Quaternion();
-
-  static differsExact(a: Vector3, b: Vector3): boolean {
-    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
-  }
-
   static isFiniteVectorF32(value: Vector3): boolean {
     return (
       Number.isFinite(Math.fround(value.x)) &&
       Number.isFinite(Math.fround(value.y)) &&
       Number.isFinite(Math.fround(value.z))
     );
+  }
+
+  static isValidPose(position: Vector3, rotation: Quaternion): boolean {
+    const length = rotation.length();
+    return PhysicsUtils.isFiniteVectorF32(position) && length > 1e-6 && Number.isFinite(length);
   }
 
   /** Compare positions submitted directly as native Float32 vectors. */
@@ -66,51 +62,11 @@ export class PhysicsUtils {
     return Math.max(0, value);
   }
 
-  /** Validate the whole input before replacing a unit direction snapshot. */
-  static normalizeDirection(current: Vector3, value: Readonly<Vector3Like>, property: string): Vector3 {
-    let { x, y, z } = value;
-    const length = Math.hypot(x, y, z);
-    if (!Number.isFinite(length)) {
-      throw new Error(`${property} must be finite.`);
+  /** Validate nonnegative values that cross the physics Float32 boundary. */
+  static validateNonNegativeFloat32(value: number, property: string, allowInfinity = false): void {
+    if (!(value >= 0 && (Number.isFinite(Math.fround(value)) || (allowInfinity && value === Infinity)))) {
+      throw new Error(`${property} must be nonnegative and fit in Float32${allowInfinity ? " or be Infinity" : ""}.`);
     }
-    if (length === 0) return current;
-
-    x /= length;
-    y /= length;
-    z /= length;
-    return x === current.x && y === current.y && z === current.z ? current : Object.freeze(new Vector3(x, y, z));
-  }
-
-  /** Scale a local offset into the Entity's rotation-aligned actor frame. */
-  static scaleToActorFrame(entity: Entity, local: Vector3, out: Vector3): void {
-    const scale = PhysicsUtils._getDiagonalScale(entity);
-    if (scale) {
-      Vector3.multiply(local, scale, out);
-      return;
-    }
-    const transform = entity.transform;
-    Vector3.transformNormal(local, transform.worldMatrix, out);
-    const rotation = PhysicsUtils._frameRotation;
-    Quaternion.normalize(transform.worldRotationQuaternion, rotation);
-    rotation.conjugate();
-    Vector3.transformByQuat(out, rotation, out);
-  }
-
-  /** Recover the shortest local offset whose reachable world position is closest to the actor offset. */
-  static unscaleFromActorFrame(entity: Entity, offset: Vector3, out: Vector3): void {
-    if (offset.x === 0 && offset.y === 0 && offset.z === 0) {
-      out.set(0, 0, 0);
-      return;
-    }
-    const scale = PhysicsUtils._getDiagonalScale(entity);
-    if (scale) {
-      out.set(scale.x ? offset.x / scale.x : 0, scale.y ? offset.y / scale.y : 0, scale.z ? offset.z / scale.z : 0);
-      return;
-    }
-    const transform = entity.transform;
-    Quaternion.normalize(transform.worldRotationQuaternion, PhysicsUtils._frameRotation);
-    Vector3.transformByQuat(offset, PhysicsUtils._frameRotation, out);
-    JointAnchorFrame.worldOffsetToLocal(entity, out, out);
   }
 
   /** Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set. */
@@ -120,39 +76,6 @@ export class PhysicsUtils {
       throw new Error("Collision layer must be a single layer (Layer.Layer0 to Layer.Layer31)");
     }
     return index;
-  }
-
-  private static _getDiagonalScale(entity: Entity): Vector3 | null {
-    const transform = entity.transform;
-    // Consume WorldScale so a subsequent edit can notify the joint again.
-    const scale = transform.lossyWorldScale;
-    if (PhysicsUtils._matchesTRS(transform.worldMatrix, scale, transform.worldRotationQuaternion)) return scale;
-    const parent = entity.parent;
-    if (!parent || !parent.transform._getWorldUniformScaling()) return null;
-
-    // Products of ordinary rotations can round a near-zero coefficient differently from their quaternion product.
-    // Uniform ancestors still cancel in actor space if each local matrix actually represents its declared TRS.
-    for (let node: Entity | null = entity; node; node = node.parent) {
-      const local = node.transform;
-      if (!PhysicsUtils._matchesTRS(local.localMatrix, local.scale, local.rotationQuaternion)) return null;
-    }
-    return scale;
-  }
-
-  private static _matchesTRS(matrix: Matrix, scale: Vector3, rotation: Quaternion): boolean {
-    const trs = PhysicsUtils._trsMatrix;
-    Matrix.affineTransformation(scale, rotation, Vector3._zero, trs);
-    const expected = trs.elements,
-      actual = matrix.elements;
-    // Compare each coefficient at Float32 precision. A genuinely small axis must retain its own scale.
-    for (let col = 0; col < 12; col += 4) {
-      for (let row = 0; row < 3; row++) {
-        const a = expected[col + row],
-          b = actual[col + row];
-        if (a !== b && Math.abs(a - b) > 4 * 2 ** -23 * Math.max(Math.abs(a), Math.abs(b))) return false;
-      }
-    }
-    return true;
   }
 
   private static _componentDiffersF32(a: number, b: number): boolean {

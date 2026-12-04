@@ -38,6 +38,19 @@ describe("SpringJoint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -9.81, 0);
   });
 
+  it("pulls toward the captured anchor with the default spring settings", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(SpringJoint);
+    expect(joint.stiffness).toBe(10);
+    expect(joint.damping).toBe(0.2);
+    expect(joint.tolerance).toBe(0.25);
+    owner.transform.setPosition(2, 0, 0);
+    physics._update(physics.fixedTimeStep);
+    expect(owner.getComponent(Rigidbody)!.linearVelocity.x).toBeLessThan(0);
+  });
+
   it("minDistance", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));

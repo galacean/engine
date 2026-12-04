@@ -56,14 +56,14 @@ export class GLES300Visitor extends GLESVisitor {
   override getMRTProp(prop: StructProp): string {
     const index = prop.mrtIndex!;
     if (!prop.isInMacroBranch) {
-      this._registerFragDataVariable(index);
+      this._registerColorOutput(index);
       return "";
     }
 
     // Parser declaration IDs are positive; each conditional output location owns one negative ID.
     const id = -(index + 1);
     const owner = { id, group: id, sourceScope: 0 };
-    this._registerFragDataVariable(index, owner);
+    this._registerColorOutput(index, owner);
     // Activate the output at the member's source position, reachable only from its selected struct.
     return (
       ShaderInstructionEncoder.declaration("", owner) +
@@ -119,49 +119,44 @@ export class GLES300Visitor extends GLESVisitor {
   }
 
   override visitVariableIdentifier(node: ASTNode.VariableIdentifier): string {
-    const context = this.context;
-    if (context.stage === EShaderStage.FRAGMENT && node.builtinSemantic === ShaderBuiltinSemantic.FragmentOutput0) {
-      this._registerFragColorVariable();
-      return this._fragmentColorName();
+    return (
+      (this.context.stage === EShaderStage.FRAGMENT && this._builtinFragmentOutput(node.builtinSemantic)) ||
+      super.visitVariableIdentifier(node)
+    );
+  }
+
+  protected override invariantBuiltinOutputs(semantic: ShaderBuiltinSemantic, name: string): readonly string[] {
+    if (semantic === ShaderBuiltinSemantic.FragmentOutputArray && !this._fragDataArrayRequired) {
+      return Array.from(new Set(this._fragDataIndices.values()), (index) => this._registerColorOutput(index));
     }
-    if (context.stage === EShaderStage.FRAGMENT && node.builtinSemantic === ShaderBuiltinSemantic.FragmentDepth) {
-      return "gl_FragDepth";
+    return [this._builtinFragmentOutput(semantic) ?? name];
+  }
+
+  private _builtinFragmentOutput(semantic?: ShaderBuiltinSemantic): string | undefined {
+    switch (semantic) {
+      case ShaderBuiltinSemantic.FragmentOutput0:
+        return this.fragmentColorOutput();
+      case ShaderBuiltinSemantic.FragmentDepth:
+        return "gl_FragDepth";
+      case ShaderBuiltinSemantic.FragmentOutputArray:
+        return this._registerFragDataArray();
     }
-    if (context.stage === EShaderStage.FRAGMENT && node.builtinSemantic === ShaderBuiltinSemantic.FragmentOutputArray) {
-      this._registerFragDataArray();
-      return this._fragmentDataName();
-    }
-    return super.visitVariableIdentifier(node);
   }
 
   override visitPostfixExpression(node: ASTNode.PostfixExpression): string {
     if (!this._fragDataArrayRequired) {
       const index = this._fragDataIndices.get(node);
-      if (index !== undefined) return this._registerFragDataVariable(index);
+      if (index !== undefined) return this._registerColorOutput(index);
     }
     return super.visitPostfixExpression(node);
   }
 
   protected override fragmentColorOutput(): string {
-    this._registerFragColorVariable();
-    return this._fragmentColorName();
+    return this._registerColorOutput(0);
   }
 
   protected override mrtOutput(prop: StructProp): string {
-    return this._fragmentDataVariableName(prop.mrtIndex!);
-  }
-
-  private _fragmentColorName(): string {
-    return this.context.names.allocate("fragment-output", "output_color");
-  }
-
-  private _fragmentDataName(): string {
-    return this.context.names.allocate("fragment-output-array", "output_colors");
-  }
-
-  private _registerFragColorVariable(): void {
-    const name = this._fragmentColorName();
-    this._registerOutput(name, `layout(location = 0) out vec4 ${name};`);
+    return this._colorOutputName(prop.mrtIndex!);
   }
 
   private _registerOutput(name: string, text: string, owner = this.currentDeclarationOwner): void {
@@ -215,19 +210,20 @@ export class GLES300Visitor extends GLESVisitor {
     }
   }
 
-  private _registerFragDataArray(): void {
-    const name = this._fragmentDataName();
+  private _registerFragDataArray(): string {
+    const name = this.context.names.allocate("fragment-output-array", "output_colors");
     this._registerOutput(name, `layout(location = 0) out vec4 ${name}[gl_MaxDrawBuffers];`);
+    return name;
   }
 
-  private _fragmentDataVariableName(index: number): string {
+  private _colorOutputName(index: number): string {
     return index === 0
-      ? this._fragmentColorName()
+      ? this.context.names.allocate("fragment-output", "output_color")
       : this.context.names.allocate(`fragment-output:${index}`, `output_color_${index}`);
   }
 
-  private _registerFragDataVariable(index: number, owner = this.currentDeclarationOwner): string {
-    const name = this._fragmentDataVariableName(index);
+  private _registerColorOutput(index: number, owner = this.currentDeclarationOwner): string {
+    const name = this._colorOutputName(index);
     this._registerOutput(name, `layout(location = ${index}) out vec4 ${name};`, owner);
     return name;
   }

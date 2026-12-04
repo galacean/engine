@@ -42,20 +42,21 @@ export class PhysXCharacterController implements ICharacterController {
     }
     const id = options.uniqueID;
     pxController.setUUID(id);
-    const controller = new PhysXCharacterController(scene, physX, pxController, id, radius, height, stepOffset);
-    options.collisionLayer !== 0 && controller.setCollisionLayer(options.collisionLayer);
-    scene._addShape(id);
-    return controller;
+    const actor = pxController.getActor();
+    actor.setRigidBodyFlag(physX.PxRigidBodyFlag.eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES, true);
+    if (options.collisionLayer !== 0) physX.setGroup(actor, options.collisionLayer);
+    actor.delete();
+    return new PhysXCharacterController(scene, physX, pxController, id, radius, height);
   }
 
   private static _getNativeHeight(radius: number, halfHeight: number): number {
     // PhysX needs a positive cylinder height, including after the proxy scales it.
-    return Math.max(Math.fround(halfHeight * 2), Math.fround(Math.max(radius * 1e-4, 3e-38)));
+    return Math.max(Math.fround(halfHeight * 2), radius * 1e-4);
   }
 
   private static _getNativeStepOffset(radius: number, height: number, stepOffset: number): number {
     const totalHeight = Math.fround(height + Math.fround(radius * 2));
-    return Math.min(Math.fround(stepOffset), totalHeight, 3.4028234663852886e38);
+    return Math.min(Math.fround(stepOffset), totalHeight);
   }
 
   private constructor(
@@ -64,8 +65,7 @@ export class PhysXCharacterController implements ICharacterController {
     private readonly _pxController: any,
     private readonly _id: number,
     private _radius: number,
-    private _height: number,
-    private _stepOffset: number
+    private _height: number
   ) {}
 
   /**
@@ -78,10 +78,9 @@ export class PhysXCharacterController implements ICharacterController {
     const controller = this._pxController;
     radius !== this._radius && controller.setRadius(radius);
     height !== this._height && controller.setHeight(height);
-    stepOffset !== this._stepOffset && controller.setStepOffset(stepOffset);
+    controller.setStepOffset(stepOffset);
     this._radius = radius;
     this._height = height;
-    this._stepOffset = stepOffset;
   }
 
   /**
@@ -124,7 +123,7 @@ export class PhysXCharacterController implements ICharacterController {
   setPosition(position: Vector3): void {
     const controller = this._pxController;
     if (!controller.setPosition(position)) return;
-    // Apply the kinematic target immediately so queries see the updated pose before the next step.
+    // Sync the actor pose with the kinematic target so teleporting does not impart kinematic velocity on the next step.
     const actor = controller.getActor();
     actor.setGlobalPose(actor.getKinematicTarget(), true);
     actor.delete();

@@ -6,18 +6,18 @@ import {
   IDynamicActor,
   IMeshShape,
   IPhysics,
+  IPhysicsActor,
   IPhysicsMaterialProperties,
   IPhysicsMeshSource,
   IPhysicsScene,
-  IPlaneShape,
+  IPhysicsShape,
   ISphereShape,
-  IStaticActor,
   MeshColliderCookingFlag
 } from "@galacean/engine-design";
+import { PhysXActor } from "./PhysXActor";
 import { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXStaticActor } from "./PhysXStaticActor";
 import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
 import { PhysXBoxShape } from "./shape/PhysXBoxShape";
 import { PhysXCapsuleShape } from "./shape/PhysXCapsuleShape";
@@ -30,8 +30,6 @@ import { PhysXSphereShape } from "./shape/PhysXSphereShape";
  */
 
 export class PhysXPhysics implements IPhysics {
-  /** @internal */
-  _defaultMaterial?: PhysXPhysicsMaterial;
   /** @internal PhysX wasm object */
   _physX: any;
   /** @internal PhysX physics object */
@@ -41,6 +39,8 @@ export class PhysXPhysics implements IPhysics {
   /** @internal Cooked geometry held by this backend's mesh shapes. */
   readonly _meshCookCache: PhysXMeshCookCache = new WeakMap();
 
+  private readonly _runtimeMode: PhysXRuntimeMode;
+  private readonly _runtimeUrls?: PhysXRuntimeUrls;
   private _initializePromise: Promise<void> | null = null;
   private _runtime: { delete(): void } | null = null;
 
@@ -48,12 +48,12 @@ export class PhysXPhysics implements IPhysics {
    * Creates a PhysX backend.
    * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported.
    * @param runtimeUrls - Overrides the packaged loaders. Use a module with a default factory in module Workers
-   * and Node.js. Each override must load a matching PhysX build that exports `createPhysicsRuntime`.
+   * and Node.js. Each override must load the PhysX build shipped with this package version.
    */
-  constructor(
-    private readonly _runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto,
-    private readonly _runtimeUrls?: PhysXRuntimeUrls
-  ) {}
+  constructor(runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto, runtimeUrls?: PhysXRuntimeUrls) {
+    this._runtimeMode = runtimeMode;
+    this._runtimeUrls = runtimeUrls;
+  }
 
   /**
    * Loads the selected PhysX runtime and initializes the backend.
@@ -69,9 +69,8 @@ export class PhysXPhysics implements IPhysics {
    * Releases the runtime after its scenes and objects have been destroyed. Call initialize() to start it again.
    */
   destroy(): void {
-    this._runtime!.delete();
+    this._runtime?.delete();
     this._runtime = null;
-    this._defaultMaterial = undefined;
     this._pxCooking = null;
     this._pxPhysics = null;
     this._physX = null;
@@ -88,8 +87,8 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createStaticActor }
    */
-  createStaticActor(position: Vector3, rotation: Quaternion): IStaticActor {
-    return new PhysXStaticActor(this, position, rotation);
+  createStaticActor(position: Vector3, rotation: Quaternion): IPhysicsActor {
+    return new PhysXActor(this, position, rotation, "createRigidStatic");
   }
 
   /**
@@ -123,7 +122,7 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createPlaneShape }
    */
-  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPlaneShape {
+  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
     return new PhysXPlaneShape(this, uniqueID, material);
   }
 

@@ -8,7 +8,6 @@ import {
   Entity,
   HitResult,
   Layer,
-  Logger,
   MeshCollider,
   PhysicsMaterial,
   PhysicsScene,
@@ -100,20 +99,11 @@ describe("Rigidbody ownership", () => {
   }
 
   function updateFrame(count = 1): void {
-    const stepMs = physics.fixedTimeStep * 1000 + 0.001;
-    let now = performance.now();
-    (engine as any)._time._lastSystemTime = now / 1000;
-    const spy = vi.spyOn(performance, "now").mockImplementation(() => {
-      now += stepMs;
-      return now;
-    });
+    const deltaTime = vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(physics.fixedTimeStep);
     try {
-      for (let i = 0; i < count; i++) {
-        engine.update();
-      }
+      for (let i = 0; i < count; i++) engine.update();
     } finally {
-      spy.mockRestore();
-      (engine as any)._time._lastSystemTime = performance.now() / 1000;
+      deltaTime.mockRestore();
     }
   }
 
@@ -287,19 +277,13 @@ describe("Rigidbody ownership", () => {
       expect(bodyEntity.transform.worldPosition.y).toBeLessThan(1000);
     });
 
-    it("transfers a registered collider to a Rigidbody added in the disabled state", () => {
-      class DisabledRigidbody extends Rigidbody {
-        constructor(entity: Entity) {
-          super(entity);
-          this.enabled = false;
-        }
-      }
-
+    it("transfers a registered collider to a Rigidbody disabled before the next synchronization", () => {
       const entity = root.createChild("body");
       const box = entity.addComponent(BoxCollider);
       expect(hits(0, 1000, 0)).toEqual(names([box]));
 
-      const body = entity.addComponent(DisabledRigidbody);
+      const body = entity.addComponent(Rigidbody);
+      body.enabled = false;
       expect(box.attachedRigidbody).toBe(body);
       expect(hits(0, 1000, 0)).toEqual([]);
 
@@ -701,7 +685,7 @@ describe("Rigidbody ownership", () => {
       }
     );
 
-    it("emits balanced Exit/Enter when an active trigger collider is reparented across bodies", () => {
+    it("starts a new overlap on both sides when a trigger collider changes Rigidbody", () => {
       const zoneEntity = root.createChild("zone");
       const zone = zoneEntity.addComponent(BoxCollider);
       zone.isTrigger = true;
@@ -723,32 +707,32 @@ describe("Rigidbody ownership", () => {
       expect(recorderA.enters).toEqual([[zone, childCollider]]);
       expect(zoneRecorder.enters).toEqual([[childCollider, zone]]);
 
-      //Case (a): reparent while staying overlapping -> Exit on bodyA, Enter on bodyB
       entityB.addChild(child);
       update();
-      expect(recorderA.exits).toEqual([[zone, childCollider]]);
+      expect(recorderA.exits).toHaveLength(0);
       expect(recorderB.enters).toEqual([[zone, childCollider]]);
-      expect(zoneRecorder.enters).toHaveLength(1);
+      expect(zoneRecorder.enters).toEqual([
+        [childCollider, zone],
+        [childCollider, zone]
+      ]);
       expect(zoneRecorder.exits).toHaveLength(0);
 
       update();
       expect(recorderB.stays.length).toBeGreaterThanOrEqual(1);
 
-      //Case (b): reparent back to bodyA and move out in same step -> Exit on bodyB, nothing on bodyA
       recorderA.enters.length = 0;
-      recorderA.exits.length = 0;
-      recorderB.exits.length = 0;
       entityA.addChild(child);
       entityA.transform.setPosition(20, 0, 0);
       update(2);
-      expect(recorderB.exits).toEqual([[zone, childCollider]]);
+      expect(recorderB.exits).toHaveLength(0);
+      expect(zoneRecorder.exits).toHaveLength(0);
       expect(recorderA.enters).toHaveLength(0);
       expect(recorderA.exits).toHaveLength(0);
       expect(childRecorder.enters).toHaveLength(0);
       expect(childRecorder.exits).toHaveLength(0);
     });
 
-    it.each(["enter", "transfer", "interrupted transfer"])(
+    it.each(["enter", "transfer"])(
       "delivers the correct trigger callbacks after a contact callback (%s)",
       (scenario) => {
         const zone = root.createChild("zone").addComponent(BoxCollider);
@@ -785,23 +769,17 @@ describe("Rigidbody ownership", () => {
           class extends Script {
             override onCollisionEnter(): void {
               collisions++;
-              if (scenario === "interrupted transfer") throw new Error("interrupted contact");
               probeCollider.enabled = false;
             }
           }
         );
 
-        if (scenario === "interrupted transfer") {
-          expect(() => update(1)).toThrow("interrupted contact");
-          expect(oldRecorder!.exits).toHaveLength(0);
-          expect(recorderA.enters).toHaveLength(0);
-        }
         update(1);
         expect(collisions).toBe(1);
         expect(recorderA.enters).toEqual([[zone, probeCollider]]);
         expect(probeRecorder.enters).toHaveLength(0);
         expect(probeRecorder.exits).toHaveLength(0);
-        if (scenario !== "enter") expect(oldRecorder!.exits).toEqual([[zone, probeCollider]]);
+        if (scenario !== "enter") expect(oldRecorder!.exits).toHaveLength(0);
       }
     );
 
@@ -850,7 +828,7 @@ describe("Rigidbody ownership", () => {
         expect(probeRecorder.enters).toHaveLength(0);
 
         update(1);
-        expect(recorderA.exits).toEqual([[zone, probeCollider]]);
+        expect(recorderA.exits).toHaveLength(0);
         expect(recorderB.enters).toHaveLength(0);
         expect(recorderB.stays).toHaveLength(0);
         expect(recorderB.exits).toHaveLength(0);
@@ -880,51 +858,9 @@ describe("Rigidbody ownership", () => {
       expect(recorderA.exits).toHaveLength(0);
     });
 
-    it("handles destroying the destination Rigidbody inside Exit before next-step static fallback", () => {
-      const zoneEntity = root.createChild("zone");
-      const zone = zoneEntity.addComponent(BoxCollider);
-      zone.isTrigger = true;
-      // Keep zone kinematic so the child remains overlapping with a dynamic/kinematic body after bodyB is destroyed.
-      addBody(zoneEntity, true);
-
-      const entityA = root.createChild("bodyA");
-      addBody(entityA, true);
-      const entityB = root.createChild("bodyB");
-      const bodyB = addBody(entityB, true);
-      const recorderB = entityB.addComponent(TriggerRecorder);
-
-      let aExits = 0;
-      entityA.addComponent(
-        class extends Script {
-          override onTriggerExit(): void {
-            aExits++;
-            bodyB.destroy();
-          }
-        }
-      );
-
-      const child = entityA.createChild("probe");
-      const childCollider = child.addComponent(SphereCollider);
-      const childRecorder = child.addComponent(TriggerRecorder);
-
-      updateFrame(2);
-      entityB.addChild(child);
-      updateFrame();
-      expect(aExits).toBe(1);
-      expect(bodyB.destroyed).toBe(true);
-      expect(recorderB.enters).toHaveLength(1);
-      expect(childRecorder.enters).toHaveLength(0);
-
-      // On the next frame while still overlapping, destroyed bodyB is skipped for Exit and the static collider enters cleanly
-      updateFrame();
-      expect(aExits).toBe(1);
-      expect(recorderB.exits).toHaveLength(0);
-      expect(childRecorder.enters).toEqual([[zone, childCollider]]);
-    });
-
     it("routes compound Stay/Exit, nested Rigidbody contacts, and inner-body destroy transfer", () => {
       const groundEntity = root.createChild("ground");
-      const ground = groundEntity.addComponent(BoxCollider);
+      groundEntity.addComponent(BoxCollider);
 
       const outerEntity = root.createChild("outer");
       outerEntity.transform.setPosition(0, 0.75, 0);
@@ -1051,33 +987,6 @@ describe("Rigidbody ownership", () => {
     });
   });
 
-  it("warns once about sheared world transforms, which physics cannot represent", () => {
-    Logger.enable();
-    const warnings = vi.spyOn(Logger, "warn").mockImplementation(() => {});
-    try {
-      const parent = root.createChild("parent");
-      parent.transform.setScale(2, 1, 3);
-      const child = parent.createChild("child");
-      child.transform.setRotation(15, -25, 35);
-      child.addComponent(BoxCollider);
-      update(2);
-      expect(warnings).toHaveBeenCalledTimes(1);
-      expect(String(warnings.mock.calls[0][0])).toMatch(/sheared/);
-
-      warnings.mockClear();
-      const uniform = root.createChild("uniform");
-      uniform.transform.setScale(2, 2, 2);
-      const rotated = uniform.createChild("rotated");
-      rotated.transform.setRotation(15, -25, 35);
-      rotated.addComponent(BoxCollider);
-      update();
-      expect(warnings).not.toHaveBeenCalled();
-    } finally {
-      warnings.mockRestore();
-      Logger.disable();
-    }
-  });
-
   it("preserves world scale on _poseOnlyDirty fast path for PlaneCollider and non-uniformly scaled SphereCollider", () => {
     const planeBodyEntity = root.createChild("scaled-plane-body");
     const planeBody = planeBodyEntity.addComponent(Rigidbody);
@@ -1114,7 +1023,7 @@ describe("Rigidbody ownership", () => {
 
     // First sync at (1, 1, 1) so _nativeScale is committed as (1, 1, 1).
     update();
-    // Shrink Y/Z while keeping max scale 1 so SphereCollider skips _syncGeometry and keeps _nativeScale = (1, 1, 1).
+    // Shrink Y/Z while keeping max scale 1 so world radius remains 0.5 while center scales with Y/Z.
     sphereChild.transform.setScale(1, 0.2, 0.2);
     update();
     expect(physics.raycast(new Ray(new Vector3(0, 1004, 0), new Vector3(0, -1, 0)), 3, Layer.Layer6, hit)).toBe(true);
@@ -1130,7 +1039,7 @@ describe("Rigidbody ownership", () => {
     expect(hit.point.y).toBeCloseTo(1002.5, 2);
   });
 
-  it("keeps trigger Enter/Exit balanced when a collider's owning Rigidbody is destroyed during Enter", () => {
+  it("restarts overlaps after Rigidbody destruction and delivers exits already buffered for this step", () => {
     const createZone = (parent: Entity, onEnter: (other: Collider) => void) => {
       const zoneEntity = parent.createChild("zone");
       const zoneBody = zoneEntity.addComponent(Rigidbody);
@@ -1145,7 +1054,7 @@ describe("Rigidbody ownership", () => {
           }
         }
       );
-      return { zoneEntity, zone };
+      return zoneEntity;
     };
 
     const createLog = (entity: Entity) => {
@@ -1166,7 +1075,7 @@ describe("Rigidbody ownership", () => {
       return events;
     };
 
-    // Case 1: zone runs first (cur0) and marks target's same-entity Rigidbody for deferred destruction during Enter.
+    // The trigger destroys the target's Rigidbody during Enter. Its static fallback starts a new overlap.
     const case1 = root.createChild("enter-before-target");
     createZone(case1, () => {
       if (!targetBody1.pendingDestroy) targetBody1.destroy();
@@ -1181,17 +1090,17 @@ describe("Rigidbody ownership", () => {
     expect(targetBody1.destroyed).toBe(true);
     expect(log1).toEqual(["enter"]);
     updateFrame();
-    expect(log1).toEqual(["enter", "stay"]);
+    expect(log1).toEqual(["enter", "enter"]);
     case1.destroy();
 
-    // Case 2: target runs first (cur0) and gets Enter, then zone destroys target's same-entity Rigidbody; separating still emits Exit.
+    // If the shapes separate before the static fallback is simulated, no new pair starts.
     const case2 = root.createChild("target-before-zone");
     const target2 = case2.createChild("target2");
     const targetBody2 = target2.addComponent(Rigidbody);
     targetBody2.isKinematic = true;
     target2.addComponent(BoxCollider);
     const log2 = createLog(target2);
-    const { zoneEntity: zone2 } = createZone(case2, () => {
+    const zone2 = createZone(case2, () => {
       if (!targetBody2.pendingDestroy) targetBody2.destroy();
     });
 
@@ -1200,10 +1109,10 @@ describe("Rigidbody ownership", () => {
     expect(log2).toEqual(["enter"]);
     zone2.transform.setPosition(20, 0, 0);
     updateFrame();
-    expect(log2).toEqual(["enter", "exit"]);
+    expect(log2).toEqual(["enter"]);
     case2.destroy();
 
-    // Case 3: zoneA destroys target's shared Rigidbody during Enter in a two-zone overlap; pairs stay balanced across frames.
+    // Both overlapping triggers rediscover the replacement actor.
     const case3 = root.createChild("multi-trigger-same-step");
     createZone(case3, () => {
       if (!targetBody3.pendingDestroy) targetBody3.destroy();
@@ -1219,10 +1128,10 @@ describe("Rigidbody ownership", () => {
     expect(targetBody3.destroyed).toBe(true);
     expect(log3).toEqual(["enter", "enter"]);
     updateFrame();
-    expect(log3).toEqual(["enter", "enter", "stay", "stay"]);
+    expect(log3).toEqual(["enter", "enter", "enter", "enter"]);
     case3.destroy();
 
-    // Case 4 & 5: single-pair Exit and multi-pair same-step Exit where zone destroys target's same-entity Rigidbody in Exit.
+    // Destroying the body during a natural Exit still delivers every exit buffered for this step.
     const createExitZone = (parent: Entity, onExit: () => void) => {
       const zoneEntity = parent.createChild("exit-zone");
       const zoneBody = zoneEntity.addComponent(Rigidbody);

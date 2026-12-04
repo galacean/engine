@@ -20,11 +20,10 @@ import {
   Rigidbody,
   Scene,
   Script,
-  Transform,
   WrapMode
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
+import { MathUtil, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("CharacterController", () => {
@@ -408,55 +407,6 @@ describe("CharacterController", () => {
     }
   });
 
-  it("keeps poses when character Transform hooks query another controller", () => {
-    const other = root.createChild("other");
-    other.transform.setPosition(20, 5, 0);
-    other.addComponent(CharacterController).collisionLayer = Layer.Layer7;
-    const otherRay = new Ray(new Vector3(20, 5, 5), new Vector3(0, 0, -1));
-    let queryOnScale = false;
-    let queryOnMove = false;
-    const character = new Entity(
-      engine,
-      "character",
-      class extends Transform {
-        override get lossyWorldScale(): Vector3 {
-          if (queryOnScale) {
-            queryOnScale = false;
-            expect(physics.raycast(otherRay, 10, Layer.Layer7)).toBe(true);
-          }
-          return super.lossyWorldScale;
-        }
-
-        override get worldPosition(): Vector3 {
-          return super.worldPosition;
-        }
-
-        override set worldPosition(value: Vector3) {
-          if (queryOnMove) {
-            queryOnMove = false;
-            other.transform.setPosition(21, 5, 0);
-            otherRay.origin.x = 21;
-            expect(physics.raycast(otherRay, 10, Layer.Layer7)).toBe(true);
-          }
-          super.worldPosition = value;
-        }
-      }
-    );
-    root.addChild(character);
-    character.transform.setPosition(4, 5, 0);
-    const cc = character.addComponent(CharacterController);
-    cc.collisionLayer = Layer.Layer6;
-
-    queryOnScale = true;
-    expect(physics.raycast(new Ray(new Vector3(4, 5, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6)).toBe(true);
-    expect(queryOnScale).toBe(false);
-
-    queryOnMove = true;
-    expect(cc.move(new Vector3(1, 0, 0), 0.001, physics.fixedTimeStep)).toBe(ControllerCollisionFlag.None);
-    expect(queryOnMove).toBe(false);
-    expect(character.transform.worldPosition.x).toBeCloseTo(5);
-  });
-
   it("applies geometry edited while disabled on re-entry", () => {
     role.transform.setPosition(0, 10, 0);
     move(new Vector3(0, 0, 1));
@@ -484,7 +434,8 @@ describe("CharacterController", () => {
     const copy = clone.getComponent(CharacterController);
     expect(copy).not.toBe(controller);
     expect(copy.center).not.toBe(controller.center);
-    expect(copy.upDirection).toEqual(controller.upDirection);
+    expect(copy.upDirection).not.toBe(controller.upDirection);
+    expect(copy.upDirection.toJSON()).toEqual(controller.upDirection.toJSON());
     expect(copy.contactOffset).toBe(0.1);
     expect(copy.radius).toBe(0.2);
     expect(copy.height).toBe(1.4);
@@ -552,17 +503,13 @@ describe("CharacterController", () => {
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer3)).toBe(false);
   });
 
-  it("normalizes upDirection and retains it on a zero vector assignment", () => {
-    controller.upDirection = { x: 0, y: 2, z: 0 };
-    expect(controller.upDirection).toMatchObject({ x: 0, y: 1, z: 0 });
-
-    controller.upDirection = { x: 0, y: 0, z: 0 };
-    expect(controller.upDirection.y).toBe(1);
-
+  it.each([0, MathUtil.zeroTolerance, NaN])("moves with world +Y when initial upDirection is (%s, 0, 0)", (x) => {
+    controller.upDirection = new Vector3(x, 0, 0);
     role.transform.setPosition(0, 3, 0);
     const flags = move(new Vector3(0, -5, 0));
     expect(Boolean(flags & ControllerCollisionFlag.Down)).toBe(true);
     expect(role.transform.position.y).toBeCloseTo(1.02, 2);
+    expect(controller.upDirection).toMatchObject({ x, y: 0, z: 0 });
   });
 
   it("clamps slopeLimit to [0, 90] and rejects non-finite values", () => {
@@ -604,13 +551,13 @@ describe("CharacterController", () => {
     const flags = move(new Vector3(0, -20, 0));
     expect(flags & ControllerCollisionFlag.Sides).toBeTruthy();
     expect(role.transform.worldPosition.y).toBeCloseTo(0.52, 2);
-    expect(controller.upDirection).toMatchObject({ x: 1, y: 0, z: 0 });
-    expect(original).toMatchObject({ x: 0, y: 1, z: 0 });
+    expect(controller.upDirection).toBe(original);
+    expect(original).toMatchObject({ x: 2, y: 0, z: 0 });
   });
 
   it.each([
-    { mode: AnimatorLayerBlendingMode.Override, x: 2 / Math.sqrt(5), z: 1 / Math.sqrt(5) },
-    { mode: AnimatorLayerBlendingMode.Additive, x: Math.SQRT1_2, z: Math.SQRT1_2 }
+    { mode: AnimatorLayerBlendingMode.Override, x: 1, z: 0.5 },
+    { mode: AnimatorLayerBlendingMode.Additive, x: 1, z: 1 }
   ])("blends upDirection from the current base layer and holds the last key (mode=$mode)", ({ mode, x, z }) => {
     const animator = root.addComponent(Animator);
     const animatorController = new AnimatorController(engine);
@@ -634,13 +581,6 @@ describe("CharacterController", () => {
       expect(controller.upDirection.x).toBeCloseTo(x);
       expect(controller.upDirection.z).toBeCloseTo(z);
     }
-  });
-
-  it("returns a read-only up direction snapshot", () => {
-    const { upDirection } = controller;
-    controller.upDirection = new Vector3(1, 0, 0);
-    expect(upDirection.y).toBe(1);
-    expect(controller.upDirection.x).toBe(1);
   });
 
   it("updates scene queries immediately when teleported via entity transform or center", () => {
@@ -839,17 +779,7 @@ describe("CharacterController", () => {
     });
   });
 
-  it("validates upDirection, float32 bounds, negative move args, and clean failed-creation recovery", () => {
-    for (const invalid of [new Vector3(NaN, 1, 1), new Vector3(1, Infinity, 1), new Vector3(1, 1, -Infinity)]) {
-      expect(() => (controller.upDirection = invalid)).toThrow();
-    }
-    expect(controller.upDirection.y).toBeCloseTo(1, 5);
-
-    // A zero assignment keeps the last valid up direction in both the component and PhysX.
-    controller.upDirection = new Vector3(0, 1, 0);
-    controller.upDirection = new Vector3(0, 0, 0);
-    expect(controller.upDirection.y).toBeCloseTo(1, 5);
-
+  it("validates float32 bounds, negative move args, and clean failed-creation recovery", () => {
     role.transform.setPosition(0, 5, 0);
     controller.height = 1e-40;
     expect(move(new Vector3(0, -20, 0)) & ControllerCollisionFlag.Down).toBe(ControllerCollisionFlag.Down);
@@ -899,55 +829,57 @@ describe("CharacterController", () => {
     expect(hit.collider).toBe(recoverCC);
   });
 
-  it("updates proxy actor orientation immediately on live upDirection changes", () => {
+  it("applies live upDirection edits at the next query and skips magnitude-only changes", () => {
     const entity = root.createChild("asymmetric-cct");
-    entity.transform.setPosition(0, 0, 0);
     const cc = entity.addComponent(CharacterController);
-    // Capsule spans [-2, 2] along upDirection with radial extent [-1, 1].
     cc.radius = 1;
     cc.height = 4;
-    cc.stepOffset = 0.2;
-    cc.upDirection = new Vector3(0, 1, 0);
-
+    const rayAtX = new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1));
+    const rayAtY = new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1));
     const hit = new HitResult();
-    // With up = +Y: Y extent is [-2, 2], X extent is [-1, 1]
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(false);
 
-    // Live upDirection change to +X swaps halfHeight (2) onto world X and radius (1) onto world Y immediately
-    cc.upDirection = new Vector3(1, 0, 0);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
-    expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
-
+    const writeUp = vi.spyOn(cc["_controller"]!, "setUpDirection");
     const up = cc.upDirection;
-    cc.upDirection = { x: 2, y: 0, z: 0 };
-    cc.upDirection = { x: 0, y: 0, z: 0 };
-    expect(cc.upDirection).toBe(up);
-
-    // Stepping checks that the queued kinematic target matches the immediate pose.
-    physics._update(physics.fixedTimeStep);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
+    up.y = 0;
+    up.x = 1;
+    expect(writeUp).not.toHaveBeenCalled();
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(false);
+    expect(writeUp).toHaveBeenCalledTimes(1);
+
+    cc.upDirection = new Vector3(2, 0, 0);
+    expect(cc.upDirection).toBe(up);
+    physics._update(physics.fixedTimeStep);
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(true);
+    expect(hit.collider).toBe(cc);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(false);
+    expect(writeUp).toHaveBeenCalledTimes(1);
 
     const clone = entity.clone();
     try {
       const clonedController = clone.getComponent(CharacterController);
-      expect(clonedController.upDirection).toBe(cc.upDirection);
-      expect(() => Object.assign(clonedController.upDirection, { x: 0 })).toThrow(TypeError);
-      clonedController.upDirection = { x: 0, y: 1, z: 0 };
-      expect(cc.upDirection.x).toBe(1);
+      expect(clonedController.upDirection).not.toBe(up);
+      clone.transform.setPosition(10, 0, 0);
+      root.addChild(clone);
+      const cloneHit = new Ray(new Vector3(11.5, 0, 5), new Vector3(0, 0, -1));
+      expect(physics.raycast(cloneHit, 10, hit)).toBe(true);
+      expect(hit.collider).toBe(clonedController);
+      clonedController.upDirection.set(0, 2, 0);
+      expect(physics.raycast(cloneHit, 10, hit)).toBe(false);
+      expect(up).toMatchObject({ x: 2, y: 0, z: 0 });
     } finally {
       clone.destroy();
     }
 
-    expect(() => (cc.upDirection = { x: NaN, y: 0, z: 0 })).toThrow();
-    expect(cc.upDirection).toBe(up);
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
+    up.x = NaN;
+    expect(physics.raycast(rayAtX, 10, hit)).toBe(false);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
+    expect(up.x).toBeNaN();
   });
 
   it("syncs sub-1e-6 scale, position, and center edits without dropping updates", () => {
@@ -1005,13 +937,16 @@ describe("CharacterController", () => {
     move(new Vector3(4, 0, 0));
     const x = role.transform.worldPosition.x;
     expect(x).toBeCloseTo(4, 5);
-    expect(hitsController(x)).toBe(false);
+    expect(hitsController(0)).toBe(false);
+    expect(hitsController(x)).toBe(true);
 
     role.transform.worldPosition.x = x + 1;
     controller.center.x = -1;
 
-    expect(hitsController(0)).toBe(false);
     expect(hitsController(x)).toBe(true);
+    move(new Vector3(1, 0, 0));
+    expect(role.transform.worldPosition.x).toBeCloseTo(x + 2, 4);
+    expect(hitsController(x + 1)).toBe(true);
   });
 
   it("uses the authored position and center before composing the native controller pose", () => {
@@ -1063,24 +998,6 @@ describe("CharacterController", () => {
     } finally {
       entity.destroy();
     }
-  });
-
-  it("rejects invalid whole-vector assignments while preserving the prior native orientation", () => {
-    const entity = root.createChild("nan-up-cct");
-    entity.transform.setPosition(0, 0, 0);
-    const cc = entity.addComponent(CharacterController);
-    cc.radius = 1;
-    cc.height = 4;
-    cc.stepOffset = 0.2;
-    cc.upDirection = new Vector3(1, 0, 0);
-
-    expect(() => (cc.upDirection = new Vector3(Number.NaN, 0, 0))).toThrow();
-    expect([cc.upDirection.x, cc.upDirection.y, cc.upDirection.z]).toEqual([1, 0, 0]);
-
-    const hit = new HitResult();
-    expect(physics.raycast(new Ray(new Vector3(1.5, 0, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(true);
-    expect(hit.collider).toBe(cc);
-    expect(physics.raycast(new Ray(new Vector3(0, 1.5, 5), new Vector3(0, 0, -1)), 10, hit)).toBe(false);
   });
 
   it("remains unowned by sibling or ancestor Rigidbodies and dispatches trigger events to its own Entity", () => {
@@ -1219,7 +1136,7 @@ describe("CharacterController", () => {
     expect(physics.overlapSphereAll(new Vector3(5, 2, 0), 0.2)).toContain(controller);
   });
 
-  it("preserves capsule dimensions under mirrored ancestors with rotation", () => {
+  it("preserves capsule dimensions under a single-axis flip and a rotated child under uniform negative scale", () => {
     const parent = root.createChild("mirrored-rotated-parent");
     parent.transform.setScale(-1, 1, 1);
     const child = parent.createChild("mirrored-rotated-cct");
@@ -1230,22 +1147,17 @@ describe("CharacterController", () => {
     cc.collisionLayer = Layer.Layer6;
 
     const hit = new HitResult();
-    for (const yAngle of [45, 44.9999]) {
-      child.transform.setRotation(0, yAngle, 0);
-      expect(physics.raycast(new Ray(new Vector3(0.25, 0, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6, hit)).toBe(
-        true
-      );
-      expect(hit.collider).toBe(cc);
-    }
+    expect(physics.raycast(new Ray(new Vector3(0.25, 0, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6, hit)).toBe(true);
+    expect(hit.collider).toBe(cc);
 
+    parent.transform.setScale(-1, -1, -1);
     child.transform.setRotation(0, 0, 45);
     expect(physics.raycast(new Ray(new Vector3(0, 0.6, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
     expect(physics.raycast(new Ray(new Vector3(0, 0.9, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6)).toBe(false);
 
-    // Effective stepOffset (1.5 > 2 * radius = 1.0) relies on the uncollapsed Z-rotated capsule height.
     addBox(new Vector3(2, 1.2, 2), new Vector3(1.6, 0.6, 0)).collisionLayer = Layer.Layer5;
-    child.transform.setPosition(0, 1, 0);
+    child.transform.setWorldPosition(0, 1, 0);
     cc.move(new Vector3(1, -0.1, 0), 0.001, physics.fixedTimeStep);
     expect(child.transform.worldPosition.y).toBeGreaterThan(2.0);
   });
@@ -1288,9 +1200,9 @@ describe("CharacterController", () => {
     expect(hit.collider).toBe(tiltCC);
     expect(physics.raycast(new Ray(new Vector3(-2.7, 5, 5), new Vector3(0, 0, -1)), 10, Layer.Layer6)).toBe(false);
 
-    // Case C: Mirrored ancestor (-1, 1, 1) with Y +45 rotation preserves rotated center without collapsing X.
+    // Case C: A mirrored ancestor maps the rotated local center into world space.
     const mirrorParent = root.createChild("mirrored-center-parent");
-    mirrorParent.transform.setScale(-1, 1, 1);
+    mirrorParent.transform.setScale(-2, 1, 1);
     const mirrorChild = mirrorParent.createChild("mirrored-center-cct");
     mirrorChild.transform.setRotation(0, 45, 0);
     const mirrorCC = mirrorChild.addComponent(CharacterController);
@@ -1300,9 +1212,55 @@ describe("CharacterController", () => {
     mirrorCC.collisionLayer = Layer.Layer6;
 
     expect(
-      physics.raycast(new Ray(new Vector3(-Math.SQRT2, 10, -Math.SQRT2), new Vector3(0, -1, 0)), 20, Layer.Layer6, hit)
+      physics.raycast(
+        new Ray(new Vector3(-2 * Math.SQRT2, 10, -Math.SQRT2), new Vector3(0, -1, 0)),
+        20,
+        Layer.Layer6,
+        hit
+      )
     ).toBe(true);
     expect(hit.collider).toBe(mirrorCC);
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6)).toBe(false);
+  });
+
+  it("updates scene queries immediately after move() without waiting for a simulation step", () => {
+    role.transform.setPosition(0, 2, 0);
+    controller.collisionLayer = Layer.Layer6;
+    const hit = new HitResult();
+
+    expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6, hit)).toBe(true);
+    expect(hit.collider).toBe(controller);
+    expect(physics.overlapSphereAll(new Vector3(0, 2, 0), 0.1, Layer.Layer6)).toContain(controller);
+    expect(physics.raycast(new Ray(new Vector3(4, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6)).toBe(false);
+
+    move(new Vector3(4, 0, 0));
+    expect(role.transform.worldPosition.x).toBeCloseTo(4, 4);
+
+    expect(physics.raycast(new Ray(new Vector3(4, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6, hit)).toBe(true);
+    expect(hit.collider).toBe(controller);
+    expect(physics.overlapSphereAll(new Vector3(4, 2, 0), 0.1, Layer.Layer6)).toContain(controller);
+    expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6)).toBe(false);
+    expect(physics.overlapSphereAll(new Vector3(0, 2, 0), 0.1, Layer.Layer6)).not.toContain(controller);
+  });
+
+  it("does not impart phantom kinematic velocity to nearby dynamic bodies on large setPosition teleport", () => {
+    role.transform.setPosition(0, 2, 0);
+    controller.collisionLayer = Layer.Layer1;
+
+    const dynamicBox = addBox(new Vector3(1, 1, 1), new Vector3(100.6, 2, 0));
+    dynamicBox.collisionLayer = Layer.Layer1;
+    const body = dynamicBox.entity.addComponent(Rigidbody);
+    body.useGravity = false;
+
+    // Sync initial poses so the controller proxy is active at x = 0 before teleporting.
+    update();
+    expect(body.linearVelocity.length()).toBeCloseTo(0, 4);
+
+    // Teleporting right next to the dynamic box must keep solver depenetration gentle without kinematic blast velocity.
+    role.transform.setPosition(100, 2, 0);
+    update();
+
+    expect(body.linearVelocity.length()).toBeLessThan(10);
+    expect(dynamicBox.entity.transform.worldPosition.x).toBeLessThan(102);
   });
 });

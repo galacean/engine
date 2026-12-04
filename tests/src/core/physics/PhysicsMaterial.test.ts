@@ -40,7 +40,7 @@ it("uses the complete default policy for shared and newly created materials", as
     await physics.initialize();
     expect(createMaterial).not.toHaveBeenCalled();
     engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics });
-    expect(createMaterial).toHaveBeenCalledExactlyOnceWith(defaults);
+    expect(createMaterial).not.toHaveBeenCalled();
     expect(engine.resourceManager.findResourcesByType(PhysicsMaterial).length).toBe(0);
     const collider = engine.sceneManager.activeScene.createRootEntity().addComponent(BoxCollider);
     expect(collider.material).toBeNull();
@@ -48,6 +48,11 @@ it("uses the complete default policy for shared and newly created materials", as
     collider.material = material;
     expect(material.engine).toBe(engine);
     for (const key of Object.keys(defaults)) expect(material[key]).toBe(defaults[key]);
+    const scene = engine.sceneManager.activeScene;
+    scene.physics.overlapSphereAll(new Vector3(), 1);
+    expect(createMaterial).toHaveBeenCalledExactlyOnceWith(defaults);
+    collider.material = null;
+    expect(createMaterial).toHaveBeenCalledTimes(2);
     expect(createMaterial).toHaveBeenNthCalledWith(2, defaults);
     const resources = engine.resourceManager.findResourcesByType(PhysicsMaterial);
     expect(resources.length).toBe(1);
@@ -113,8 +118,7 @@ describe("PhysicsMaterial", () => {
     physics.destroy();
   });
 
-  it("passes one shared default to the backend without allocating materials for new or cloned Colliders", () => {
-    const createMaterial = vi.spyOn(physics, "createPhysicsMaterial");
+  it("passes the same default material to new and cloned Colliders", () => {
     const factories = [
       ["createBoxShape", 2],
       ["createSphereShape", 2],
@@ -144,7 +148,6 @@ describe("PhysicsMaterial", () => {
       expect(spy).toHaveBeenCalledTimes(2);
       for (const args of spy.mock.calls) expect(args[materialIndex]).toBe(sharedDefault);
     }
-    expect(createMaterial).not.toHaveBeenCalled();
   });
 
   it.each(colliderTypes)("assigns custom materials and restores defaults without extra allocations for %s", (Type) => {
@@ -757,6 +760,39 @@ describe("PhysicsMaterial", () => {
     collider2.applyForce(new Vector3(0, 0, 1000));
     engine.sceneManager.activeScene.physics._update(1);
     expect(formatValue(boxEntity2.transform.position.z)).eq(0.57139);
+  });
+
+  it("clamps finite material scalars to valid ranges and rejects non-finite values", () => {
+    const material = new PhysicsMaterial(engine);
+    material.bounciness = 0.5;
+    material.dynamicFriction = 2.5;
+    material.staticFriction = 3.5;
+
+    for (const invalid of [NaN, Infinity, -Infinity]) {
+      expect(() => (material.bounciness = invalid)).toThrow();
+      expect(() => (material.dynamicFriction = invalid)).toThrow();
+      expect(() => (material.staticFriction = invalid)).toThrow();
+    }
+    for (const overflow of [1e39, -1e39]) {
+      expect(() => (material.dynamicFriction = overflow)).toThrow();
+      expect(() => (material.staticFriction = overflow)).toThrow();
+    }
+
+    expect(material.bounciness).toBe(0.5);
+    expect(material.dynamicFriction).toBe(2.5);
+    expect(material.staticFriction).toBe(3.5);
+
+    material.bounciness = -0.25;
+    expect(material.bounciness).toBe(0);
+    material.bounciness = 2.5;
+    expect(material.bounciness).toBe(1);
+
+    material.dynamicFriction = -1;
+    expect(material.dynamicFriction).toBe(0);
+    material.staticFriction = -2;
+    expect(material.staticFriction).toBe(0);
+
+    material.destroy();
   });
 
   it("destroy", () => {

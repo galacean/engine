@@ -235,8 +235,15 @@ export class Transform extends Component implements ICloneHook<Transform> {
       if (parent) {
         // Clear ancestor WorldScale dirty flags on both paths.
         const parentLossyWorldScale = parent.lossyWorldScale;
-        if (parent._getWorldUniformScaling() || this._isLocalRotationIdentity()) {
-          Vector3.multiply(parentLossyWorldScale, this._scale, this._lossyWorldScale);
+        const scale = this._scale;
+        if (
+          parent._getWorldUniformScaling() ||
+          (this._isLocalRotationIdentity() &&
+            Math.abs(scale.x) >= MathUtil.zeroTolerance &&
+            Math.abs(scale.y) >= MathUtil.zeroTolerance &&
+            Math.abs(scale.z) >= MathUtil.zeroTolerance)
+        ) {
+          Vector3.multiply(parentLossyWorldScale, scale, this._lossyWorldScale);
         } else {
           const scaleMat = this._getScaleMatrix();
           const e = scaleMat.elements;
@@ -596,6 +603,23 @@ export class Transform extends Component implements ICloneHook<Transform> {
   /**
    * @internal
    */
+  _getWorldUniformScaling(): boolean {
+    if (this._isContainDirtyFlag(TransformModifyFlags.IsWorldUniformScaling)) {
+      const localUniformScaling = this._localUniformScaling;
+      if (localUniformScaling) {
+        const parent = this._getParentTransform();
+        this._worldUniformScaling = localUniformScaling && (parent ? parent._getWorldUniformScaling() : true);
+      } else {
+        this._worldUniformScaling = false;
+      }
+      this._setDirtyFlagFalse(TransformModifyFlags.IsWorldUniformScaling);
+    }
+    return this._worldUniformScaling;
+  }
+
+  /**
+   * @internal
+   */
   _copyLocalPoseFrom(source: Transform): void {
     const { _position: position, _rotation: rotation, _rotationQuaternion: rotationQuaternion, _scale: scale } = this;
 
@@ -658,11 +682,10 @@ export class Transform extends Component implements ICloneHook<Transform> {
     this._dirtyFlag &= ~type;
   }
 
-  /** Position and rotation edits carry their originating Transform through descendant notifications. */
-  protected _worldAssociatedChange(type: number, source?: Transform): void {
+  protected _worldAssociatedChange(type: number): void {
     const dispatchFlags = type & ~this._dirtyFlag;
     this._dirtyFlag |= type;
-    this._entity._updateFlagManager.dispatch(dispatchFlags, source);
+    this._entity._updateFlagManager.dispatch(dispatchFlags);
   }
 
   protected _getParentTransform(): Transform | null {
@@ -709,12 +732,12 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
    * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
    */
-  private _updateWorldPositionFlag(source: Transform = this): void {
+  private _updateWorldPositionFlag(): void {
     if (!this._isContainDirtyFlags(TransformModifyFlags.WmWp)) {
-      this._worldAssociatedChange(TransformModifyFlags.WmWp, source);
+      this._worldAssociatedChange(TransformModifyFlags.WmWp);
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionFlag(source);
+        children[i].transform?._updateWorldPositionFlag();
       }
     }
   }
@@ -732,11 +755,11 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const parentWorldUniformScaling = parent ? parent._getWorldUniformScaling() : true;
     let flags = parentWorldUniformScaling ? TransformModifyFlags.WmWeWq : TransformModifyFlags.WmWeWqWs;
     if (!this._isContainDirtyFlags(flags)) {
-      this._worldAssociatedChange(flags, this);
+      this._worldAssociatedChange(flags);
       flags = this._getWorldUniformScaling() ? TransformModifyFlags.WmWpWeWq : TransformModifyFlags.WmWpWeWqWs;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionAndRotationFlag(flags, this); // Rotation update of parent entity will trigger world position, rotation and scale update of all child entity.
+        children[i].transform?._updateWorldPositionAndRotationFlag(flags); // Rotation update of parent entity will trigger world position, rotation and scale update of all child entity.
       }
     }
   }
@@ -750,13 +773,13 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
    * @param flags - Dirty flag
    */
-  private _updateWorldPositionAndRotationFlag(flags: TransformModifyFlags, source: Transform): void {
+  private _updateWorldPositionAndRotationFlag(flags: TransformModifyFlags): void {
     if (!this._isContainDirtyFlags(flags)) {
-      this._worldAssociatedChange(flags, source);
+      this._worldAssociatedChange(flags);
       flags = this._getWorldUniformScaling() ? TransformModifyFlags.WmWpWeWq : TransformModifyFlags.WmWpWeWqWs;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionAndRotationFlag(flags, source);
+        children[i].transform?._updateWorldPositionAndRotationFlag(flags);
       }
     }
   }
@@ -907,21 +930,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
     } else {
       this._updateWorldScaleFlag(TransformModifyFlags.WmWs);
     }
-  }
-
-  /** @internal */
-  _getWorldUniformScaling(): boolean {
-    if (this._isContainDirtyFlag(TransformModifyFlags.IsWorldUniformScaling)) {
-      const localUniformScaling = this._localUniformScaling;
-      if (localUniformScaling) {
-        const parent = this._getParentTransform();
-        this._worldUniformScaling = localUniformScaling && (parent ? parent._getWorldUniformScaling() : true);
-      } else {
-        this._worldUniformScaling = false;
-      }
-      this._setDirtyFlagFalse(TransformModifyFlags.IsWorldUniformScaling);
-    }
-    return this._worldUniformScaling;
   }
 
   //--------------------------------------------------------------deprecated----------------------------------------------------------------

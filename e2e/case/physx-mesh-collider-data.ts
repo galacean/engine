@@ -18,7 +18,7 @@ import {
   ModelMesh,
   MeshCollider
 } from "@galacean/engine";
-import { PhysXPhysics, PhysXRuntimeMode } from "@galacean/engine-physics-physx";
+import { PhysXPhysics } from "@galacean/engine-physics-physx";
 import { initScreenshot, updateForE2E } from "./.mockForE2E";
 
 // Create wavy terrain mesh for visualization
@@ -83,8 +83,6 @@ function createWavyTerrain(engine: WebGLEngine, rootEntity: Entity) {
   material.roughness = 0.8;
   material.metallic = 0.1;
   renderer.setMaterial(material);
-
-  return entity;
 }
 
 // Create tetrahedron mesh for visualization
@@ -192,12 +190,10 @@ function createConvexObject(
 class CollisionScript extends Script {
   private _originalColor: Color = new Color();
   private _hitColor: Color = new Color(1, 1, 0, 1);
-  private _renderer: MeshRenderer;
   private _material: PBRMaterial;
 
   onStart(): void {
-    this._renderer = this.entity.getComponent(MeshRenderer);
-    this._material = this._renderer.getMaterial() as PBRMaterial;
+    this._material = this.entity.getComponent(MeshRenderer).getMaterial() as PBRMaterial;
     this._originalColor.copyFrom(this._material.baseColor);
   }
 

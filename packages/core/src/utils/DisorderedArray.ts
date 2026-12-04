@@ -107,15 +107,12 @@ export class DisorderedArray<T> {
    */
   forEach(callbackFn: (element: T, index: number) => void, swapFn?: (element: T, index: number) => void): void {
     this._startLoop();
-    try {
-      const elements = this._elements;
-      for (let i = 0, n = this.length; i < n; i++) {
-        const element = elements[i];
-        element && callbackFn(element, i);
-      }
-    } finally {
-      this._endLoop(swapFn);
+    const elements = this._elements;
+    for (let i = 0, n = this.length; i < n; i++) {
+      const element = elements[i];
+      element && callbackFn(element, i);
     }
+    this._endLoop(swapFn);
   }
 
   /**
@@ -127,16 +124,11 @@ export class DisorderedArray<T> {
     this._startLoop();
     const preEnd = this.length;
     const elements = this._elements;
-    let next = 0;
-    try {
-      while (next < preEnd) {
-        const i = next++;
-        const element = elements[i];
-        element && callbackFn(element, i);
-      }
-    } finally {
-      this._endLoopAndClean(next, elements, swapFn);
+    for (let i = 0, n = preEnd; i < n; i++) {
+      const element = elements[i];
+      element && callbackFn(element, i);
     }
+    this._endLoopAndClean(preEnd, elements, swapFn);
   }
 
   /**

@@ -16,17 +16,12 @@ export interface IContactEvent extends ICollision {
 
 /**
  * A buffered trigger event from the physics backend.
- * @remarks Reuse the same record across simulation steps until the overlap ends.
+ * @remarks Detaching a shape from its actor ends the pair silently. Replacing geometry on the same actor preserves overlaps.
  */
 export interface ITriggerEvent {
   readonly shape0Id: number;
   readonly shape1Id: number;
   readonly state: PhysicsEventState;
-
-  /** @internal Previous dispatch receiver for shape0Id, or null if unregistration retired this buffered pair. */
-  _receiver0?: unknown;
-  /** @internal Previous dispatch receiver for shape1Id. Cleared when the pair retires. */
-  _receiver1?: unknown;
 }
 
 /**

@@ -28,7 +28,6 @@ describe("Clone resource refCount", async function () {
     const smr = entity.addComponent(SkinnedMeshRenderer);
     // Simulate the state _update builds when the bone count exceeds the uniform budget.
     const jointTexture = new Texture2D(engine, 4, 4);
-    jointTexture.isGCIgnored = true;
     // @ts-ignore
     smr._jointTexture = jointTexture;
     smr.shaderData.setTexture("renderer_JointSampler", jointTexture);

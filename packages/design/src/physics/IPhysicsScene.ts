@@ -3,14 +3,14 @@ import { ICharacterController, CharacterControllerOptions } from "./ICharacterCo
 import { IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsEvents } from "./IPhysicsEvents";
-import { IFixedJoint, IHingeJoint, ISpringJoint } from "./joints";
+import { IHingeJoint, IJoint, ISpringJoint } from "./joints";
 
 /**
  * A native simulation scene with joints, scene queries, and buffered events.
  * @remarks
- * - Scene queries include shapes enabled for queries (including trigger shapes) matching the `layerMask`.
+ * - Scene queries include both solid and trigger shapes matching the `layerMask`.
  * - Casts ignore initial overlaps (hits at distance <= 0) and backfaces.
- * - Cast results are borrowed records of nine floats in order: collider ID, distance, point XYZ, normal XYZ, face index.
+ * - Cast results contain eight Float64 values per hit: collider ID, distance, point XYZ, and normal XYZ.
  *   Consume them synchronously before another physics operation.
  */
 export interface IPhysicsScene {
@@ -33,12 +33,6 @@ export interface IPhysicsScene {
   removeActor(actor: IPhysicsActor): void;
 
   /**
-   * End a collider's trigger pairs silently after it detaches and unregisters from this scene.
-   * @param id - The collider ID
-   */
-  removeCollider(id: number): void;
-
-  /**
    * Create a character controller attached to this scene.
    * @param options - Initial settings consumed synchronously.
    * @returns The attached controller, or null if creation fails.
@@ -50,7 +44,7 @@ export interface IPhysicsScene {
    * @param actor - Owning actor of the joint
    * @param connectedActor - Connected actor, or null for a world connection
    */
-  createFixedJoint(actor: IPhysicsActor, connectedActor: IPhysicsActor | null): IFixedJoint;
+  createFixedJoint(actor: IPhysicsActor, connectedActor: IPhysicsActor | null): IJoint;
 
   /**
    * Create a hinge joint bound to this scene.

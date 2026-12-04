@@ -4,7 +4,7 @@ import type { IShaderProgramSource } from "@galacean/engine-design/types/shader-
 import { Color } from "@galacean/engine-math";
 import {
   GSError,
-  ShaderCoreInfo,
+  type ShaderCoreInfo,
   type ParsedShaderPassData,
   type ShaderClueIR,
   type ShaderSourceParseResult
@@ -33,28 +33,23 @@ export function requireValidShaderSource(result: ShaderSourceParseResult): IShad
 
 /**
  * Generates one backend program from a parser-owned pass without reparsing it.
- * @param parsed - Neutral parser output.
- * @param vertexEntry - Vertex entry name.
- * @param fragmentEntry - Fragment entry name.
+ * @param parsed - Parser output with stage-interface validation applied.
+ * @param coreInfo - Stage facts derived from this exact parser result, when available.
  * @param backend - Target GLES language.
- * @param coreInfo - Optional stage facts already derived from this exact parser result.
  * @returns Generated program, or `undefined` when parser or entry admission fails.
  * @internal
  */
 export function generateParsedShaderPassData(
   parsed: ParsedShaderPassData,
-  vertexEntry: string,
-  fragmentEntry: string,
-  backend: ShaderLanguage,
-  coreInfo?: ShaderCoreInfo
+  coreInfo: ShaderCoreInfo | undefined,
+  backend: ShaderLanguage
 ): IShaderProgramSource | undefined {
   if (parsed.blockingErrors.length) {
     for (const error of parsed.blockingErrors) Logger.error(error.toString());
     return undefined;
   }
-  if (!parsed.ir) return undefined;
-  const resolvedCoreInfo = coreInfo ?? ShaderCoreInfo.create(parsed.ir, vertexEntry, fragmentEntry);
-  return generateShaderProgram(parsed.ir, resolvedCoreInfo, backend, parsed.preprocessorExpressions);
+  if (!parsed.ir || !coreInfo) return undefined;
+  return generateShaderProgram(parsed.ir, coreInfo, backend, parsed.preprocessorExpressions);
 }
 
 function generateShaderProgram(

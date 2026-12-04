@@ -8,10 +8,10 @@ import { PhysXJoint } from "./PhysXJoint";
  * PhysX revolute joint.
  */
 export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
-  private static _clampLimit(angle: number): number {
+  private static _toLimitRadians(degrees: number): number {
     // Largest Float32 strictly below PhysX's open limit of two pi radians.
     const max = 6.283185005187988;
-    return MathUtil.clamp(angle, -max, max);
+    return MathUtil.clamp(MathUtil.degreeToRadian(degrees), -max, max);
   }
 
   private _anchor = Vector3._zero;
@@ -67,7 +67,7 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
    * {@inheritDoc IHingeJoint.getAngle }
    */
   getAngle(): number {
-    return this._pxJoint.getAngle();
+    return MathUtil.radianToDegree(this._pxJoint.getAngle());
   }
 
   /**
@@ -82,10 +82,9 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
    */
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void {
     this._pxJoint.setHardLimit(
-      PhysXHingeJoint._clampLimit(lowerLimit),
-      PhysXHingeJoint._clampLimit(upperLimit),
-      contactDist,
-      0
+      PhysXHingeJoint._toLimitRadians(lowerLimit),
+      PhysXHingeJoint._toLimitRadians(upperLimit),
+      MathUtil.degreeToRadian(contactDist)
     );
   }
 
@@ -94,8 +93,8 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
    */
   setSoftLimit(lowerLimit: number, upperLimit: number, stiffness: number, damping: number): void {
     this._pxJoint.setSoftLimit(
-      PhysXHingeJoint._clampLimit(lowerLimit),
-      PhysXHingeJoint._clampLimit(upperLimit),
+      PhysXHingeJoint._toLimitRadians(lowerLimit),
+      PhysXHingeJoint._toLimitRadians(upperLimit),
       stiffness,
       damping
     );
@@ -112,7 +111,7 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
    * {@inheritDoc IHingeJoint.setDriveForceLimit }
    */
   setDriveForceLimit(limit: number): void {
-    this._pxJoint.setDriveForceLimit(limit);
+    this._pxJoint.setDriveForceLimit(Math.min(limit, PhysXJoint._maxFloat32));
   }
 
   /**

@@ -30,7 +30,7 @@ function createFallingBox(
   position: Vector3,
   size: Vector3,
   color: Color
-): Entity {
+): void {
   const entity = rootEntity.createChild("box");
   entity.transform.setPosition(position.x, position.y, position.z);
 
@@ -46,8 +46,6 @@ function createFallingBox(
   // Physics - box collider with CCD to prevent tunneling
   entity.addComponent(BoxCollider).size = size;
   entity.addComponent(Rigidbody).useCCD = true;
-
-  return entity;
 }
 
 const physics = new PhysXPhysics(PhysXRuntimeMode.WebAssemblySIMD);
@@ -59,7 +57,6 @@ WebGLEngine.create({ canvas: "canvas", physics }).then((engine) => {
   scene.ambientLight.diffuseIntensity = 1.2;
 
   // Camera - positioned to see the pot from above-front angle
-  // Note: pot is NOT scaled (to keep physics mesh aligned), so camera is closer
   const cameraEntity = rootEntity.createChild("camera");
   const camera = cameraEntity.addComponent(Camera);
   cameraEntity.transform.setPosition(0, 10, 10);
@@ -90,7 +87,6 @@ WebGLEngine.create({ canvas: "canvas", physics }).then((engine) => {
     pot.name = "pot";
     rootEntity.addChild(pot);
 
-    // Position pot - NO SCALING to keep physics mesh aligned with visuals
     pot.transform.setPosition(0, 0, 0);
 
     // Add MeshCollider to each mesh's entity (not the root!)
@@ -125,41 +121,15 @@ WebGLEngine.create({ canvas: "canvas", physics }).then((engine) => {
       }
     }
 
-    // Debug: log pot size
     const potWidth = maxX - minX;
     const potHeight = maxY - minY;
-    console.log(
-      `Pot bounds: width=${potWidth.toFixed(3)}, height=${potHeight.toFixed(3)}, minY=${minY.toFixed(3)}, maxY=${maxY.toFixed(3)}`
-    );
-
     // Use defaults if bounds are invalid (no mesh data found)
     const validBounds = isFinite(potWidth) && isFinite(potHeight) && potWidth > 0;
     const actualPotWidth = validBounds ? potWidth : 0.24;
-    const actualMinY = validBounds ? minY : 0;
     const actualMaxY = validBounds ? maxY : 0.05;
 
-    // Create falling objects - use pot bounds to position correctly
-    // Objects should be above pot and sized relative to pot
-    const sphereRadius = actualPotWidth * 0.15; // 15% of pot width
     const boxSize = actualPotWidth * 0.9;
-    const dropHeight = actualMaxY + actualPotWidth * 2; // Drop from above pot
-
-    // 3 spheres with different colors
-    const sphereColors = [
-      new Color(0.9, 0.2, 0.2, 1.0), // Red
-      new Color(0.2, 0.9, 0.2, 1.0), // Green
-      new Color(0.2, 0.2, 0.9, 1.0) // Blue
-    ];
-
-    // Position objects to fall into the center of pot
-    const offset = potWidth * 0.15;
-    const spherePositions = [
-      new Vector3(0, dropHeight, 0), // Center
-      new Vector3(-offset, dropHeight + 0.1, offset),
-      new Vector3(offset, dropHeight + 0.2, -offset)
-    ];
-
-    // 1 box - orange
+    const dropHeight = actualMaxY + actualPotWidth * 2;
     createFallingBox(
       engine,
       rootEntity,
@@ -167,8 +137,6 @@ WebGLEngine.create({ canvas: "canvas", physics }).then((engine) => {
       new Vector3(boxSize, boxSize, boxSize),
       new Color(0.9, 0.5, 0.2, 1.0)
     );
-
-    console.log(`Objects: sphereRadius=${sphereRadius.toFixed(3)}, dropHeight=${dropHeight.toFixed(3)}`);
 
     updateForE2E(engine, 80, 50);
     initScreenshot(engine, camera);

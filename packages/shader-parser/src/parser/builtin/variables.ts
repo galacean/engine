@@ -36,7 +36,12 @@ export class BuiltinVariable {
 BuiltinVariable.createVariable("gl_VertexID", Keyword.INT, EShaderStage.VERTEX);
 BuiltinVariable.createVariable("gl_InstanceID", Keyword.INT, EShaderStage.VERTEX);
 BuiltinVariable.createVariable("gl_Position", Keyword.VEC4, EShaderStage.VERTEX, ShaderBuiltinSemantic.VertexPosition);
-BuiltinVariable.createVariable("gl_PointSize", Keyword.FLOAT, EShaderStage.VERTEX);
+BuiltinVariable.createVariable(
+  "gl_PointSize",
+  Keyword.FLOAT,
+  EShaderStage.VERTEX,
+  ShaderBuiltinSemantic.VertexPointSize
+);
 
 BuiltinVariable.createVariable("gl_FragCoord", Keyword.VEC4, EShaderStage.FRAGMENT);
 BuiltinVariable.createVariable("gl_FrontFacing", Keyword.BOOL, EShaderStage.FRAGMENT);

@@ -64,6 +64,12 @@ export class ParserSemanticValidation {
       } else if (node instanceof ASTNode.FunctionDeclarator) {
         const issue = this.functionReturnTypeIssue(node);
         if (issue) issues.push(issue);
+      } else if (node instanceof ASTNode.ArraySpecifier) {
+        const issue = this._arraySizeIssue(node);
+        if (issue) issues.push(issue);
+      } else if (node instanceof ASTNode.VariableDeclarationList) {
+        const issue = this._arrayInitializerIssue(node.declaration.declarator);
+        if (issue) issues.push(issue);
       }
       for (let index = node.children.length - 1; index >= 0; index--) {
         const child = node.children[index];
@@ -409,6 +415,37 @@ export class ParserSemanticValidation {
       : undefined;
   }
 
+  private static _arraySizeIssue(node: ASTNode.ArraySpecifier): ParserSemanticIssue | undefined {
+    const expression = node.children[1];
+    if (!(expression instanceof ASTNode.ExpressionAstNode)) return;
+    const type = expression.type;
+    const message =
+      type !== TypeAny && type !== Keyword.INT && type !== Keyword.UINT
+        ? "Array size must be an integral constant expression."
+        : node.size !== undefined && node.size <= 0
+          ? "Array size " + node.size + " must be greater than zero."
+          : undefined;
+    if (message) return { code: "InvalidArraySize", message, location: expression.location };
+  }
+
+  private static _arrayInitializerIssue(declarator: ASTNode.VariableDeclaratorInfo): ParserSemanticIssue | undefined {
+    const { typeInfo, initializer, identifier } = declarator;
+    const array = typeInfo.arraySpecifier;
+    if (!array || !initializer || initializer.children.length !== 1) return;
+    const size = ParserUtils.arrayValueSize(initializer);
+    if (
+      (size === undefined && initializer.type !== TypeAny) ||
+      !TypeSystem.isAssignable(typeInfo.type, initializer.type) ||
+      (typeof size === "number" && array.size !== undefined && size !== array.size)
+    ) {
+      return {
+        code: "AssignTypeMismatch",
+        message: "Initializer for '" + identifier.lexeme + "' must match the declared array type.",
+        location: initializer.location
+      };
+    }
+  }
+
   /**
    * Validates the component contract of a builtin constructor.
    * @param node - Function-call node representing a possible constructor.
@@ -418,7 +455,36 @@ export class ParserSemanticValidation {
   static constructorIssue(node: ASTNode.FunctionCallGeneric): ParserSemanticIssue | undefined {
     const functionIdentifier = node.children[0] as ASTNode.FunctionIdentifier;
     if (!functionIdentifier.isBuiltin) return;
+    const typeSpecifier = functionIdentifier.children[0] as ASTNode.TypeSpecifier;
     const list = node.children.length === 4 ? node.children[2] : undefined;
+    if (typeSpecifier.arraySpecifier) {
+      const array = typeSpecifier.arraySpecifier;
+      const argumentsList = list instanceof ASTNode.FunctionCallParameterList ? list : undefined;
+      const signature = argumentsList?.paramSig ?? [];
+      if (
+        !signature.includes(TypeAny) &&
+        (signature.length === 0 || (array.size !== undefined && signature.length !== array.size))
+      ) {
+        return {
+          code: "ConstructorArgCount",
+          message: `Array constructor '${typeSpecifier.lexeme}' requires ${array.size ?? "at least one"} elements but received ${signature.length}.`,
+          location: node.location
+        };
+      }
+      const invalidIndex = signature.findIndex(
+        (type, index) =>
+          ParserUtils.arrayValueSize(argumentsList!.paramNodes[index]) !== undefined ||
+          !TypeSystem.isAssignable(typeSpecifier.type, type)
+      );
+      if (invalidIndex >= 0) {
+        return {
+          code: "ConstructorArgType",
+          message: `Array constructor requires elements of type '${typeSpecifier.lexeme}'.`,
+          location: argumentsList!.paramNodes[invalidIndex].location
+        };
+      }
+      return;
+    }
     if (!(list instanceof ASTNode.FunctionCallParameterList)) return;
     const badIndex = list.paramSig.findIndex((type) => TypeSystem.isSamplerType(type) || typeof type === "string");
     if (badIndex >= 0) {

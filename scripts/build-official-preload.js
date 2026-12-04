@@ -32,12 +32,7 @@ const outputOfficialFile = path.join(outputOfficialDistDir, "browser.js");
 
 // Create output directories
 console.log("Creating output directories...");
-if (!fs.existsSync(outputOfficialDir)) {
-  fs.mkdirSync(outputOfficialDir, { recursive: true });
-}
-if (!fs.existsSync(outputOfficialDistDir)) {
-  fs.mkdirSync(outputOfficialDistDir, { recursive: true });
-}
+fs.mkdirSync(outputOfficialDistDir, { recursive: true });
 
 // Create package.json for official package
 const officialPackageJson = {

@@ -52,7 +52,7 @@ label: Physics
 
 ### 质量计算干预
 - [**connectedMassScale**](/apis/core/#FixedJoint-connectedMassScale) 和 [**massScale**](/apis/core/#FixedJoint-massScale)  
-  分别用于调整连接刚体和自身刚体的质量影响。这些缩放值会影响关节约束的计算，允许你微调关节的物理行为。默认值为 1.0，增大数值会增加对应刚体在约束求解中的"重要性"。
+  分别用于调整连接刚体和自身刚体的质量与转动惯量。这些缩放值会影响关节约束的计算，允许你微调关节的物理行为。默认值为 1.0，增大数值会增加对应刚体在约束求解中的"重要性"。
 
 ## 脚本使用
 
@@ -87,8 +87,8 @@ fixedJoint.breakTorque = Infinity;
 ### 质量计算影响
 
 ```typescript
-// 调整质量影响
-fixedJoint.massScale = 1.5; // 增加自身的质量影响
-fixedJoint.connectedMassScale = 0.5; // 减小连接对象的质量影响
+// 设置关节约束中的质量与转动惯量倍率
+fixedJoint.massScale = 1.5; // 提高自身质量与转动惯量
+fixedJoint.connectedMassScale = 0.5; // 降低连接体质量与转动惯量
 ```
 
