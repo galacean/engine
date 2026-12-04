@@ -222,7 +222,8 @@ export class EnvironmentAudioRuntime extends Script {
           this.errors.delete(id);
           if (id === this.stepEmitter.clip) this.playPendingFootstep();
         } catch (error) {
-          this.requestedClips.delete(id);
+          // ResourceManager already owns request retries. A terminal failure must not
+          // be re-enqueued by every render frame that still needs this clip.
           if (!this.destroyed && !this.pendingDestroy) this.errors.set(id, String(error));
         } finally {
           this.activeLoads--;

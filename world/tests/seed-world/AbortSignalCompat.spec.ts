@@ -1,44 +1,83 @@
-import { describe, expect, it } from "vitest";
-import { installAbortSignalCompat } from "../../demos/seed-world/src/installAbortSignalCompat";
+import { getEventListeners } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
+import { RuntimeProjectStorage } from "@galacean/engine-project/runtime-editor/project/runtime-project";
+import { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 
-describe("installAbortSignalCompat", () => {
-  it("polyfills AbortSignal.any when missing, preserving reason and cleaning up listeners", () => {
-    const fakeAbortSignal = {
-      abort: (reason?: unknown) => {
-        const c = new AbortController();
-        c.abort(reason);
-        return c.signal;
-      }
-    } as unknown as typeof AbortSignal;
-    const fakeGlobal = {
-      AbortSignal: fakeAbortSignal,
-      AbortController
-    } as unknown as typeof globalThis;
+describe("cancellation on browsers without AbortSignal.any", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any");
 
-    installAbortSignalCompat(fakeGlobal);
-    const anyFn = (fakeGlobal.AbortSignal as unknown as { any: (signals: Iterable<AbortSignal>) => AbortSignal }).any;
-    expect(typeof anyFn).toBe("function");
+  beforeEach(() => {
+    Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true });
+  });
 
-    // Pre-aborted input short-circuits immediately with original reason.
-    const pre = new AbortController();
-    pre.abort("already-aborted");
-    const s0 = anyFn([new AbortController().signal, pre.signal]);
-    expect(s0.aborted).toBe(true);
-    expect(s0.reason).toBe("already-aborted");
+  afterEach(() => {
+    if (descriptor) Object.defineProperty(AbortSignal, "any", descriptor);
+    else Reflect.deleteProperty(AbortSignal, "any");
+    vi.restoreAllMocks();
+  });
 
-    // Live signals abort on first trigger and propagate reason.
+  it("propagates the first abort reason and detaches all input listeners", () => {
     const a = new AbortController();
     const b = new AbortController();
-    const combined = anyFn([a.signal, b.signal]);
-    expect(combined.aborted).toBe(false);
-    let fireCount = 0;
-    combined.addEventListener("abort", () => {
-      fireCount++;
+    const scope = linkAbortSignals(a.signal, b.signal);
+    b.abort("first");
+    a.abort("second");
+    expect(scope.signal.reason).toBe("first");
+    expect(getEventListeners(a.signal, "abort")).toEqual([]);
+    expect(getEventListeners(b.signal, "abort")).toEqual([]);
+    expect(linkAbortSignals(a.signal, b.signal).signal.reason).toBe("second");
+  });
+
+  it("detaches subscriptions when reading project files completes or stops early", async () => {
+    const session = await RuntimeProjectSession.open(
+      "abort-compat",
+      {
+        scene: "Scene/main.scene",
+        scenes: ["Scene/main.scene"],
+        files: [{ type: "Scene", virtualPath: "Scene/main.scene", path: "main.scene", dependencies: [] }]
+      },
+      "https://example.test/",
+      { storage: RuntimeProjectStorage.createInMemory() }
+    );
+    const add = AbortSignal.prototype.addEventListener;
+    const sources = new Set<AbortSignal>();
+    vi.spyOn(AbortSignal.prototype, "addEventListener").mockImplementation(function (
+      this: AbortSignal,
+      ...args: Parameters<AbortSignal["addEventListener"]>
+    ) {
+      if (args[0] === "abort") sources.add(this);
+      add.apply(this, args);
     });
-    b.abort("b-stopped");
-    expect(combined.aborted).toBe(true);
-    expect(combined.reason).toBe("b-stopped");
-    a.abort("a-stopped");
-    expect(fireCount).toBe(1);
+    try {
+      const files = session.fileProvider();
+      for (let i = 0; i < 100; i++) {
+        const request = new AbortController();
+        const view = await files.open!("project.json", request.signal);
+        if (view?.kind !== "text") throw new Error("Expected a readable project manifest");
+        if (i % 2 === 0) {
+          for await (const chunk of view.chunks) expect(chunk).toContain("Scene/main.scene");
+        } else {
+          for await (const chunk of view.chunks) {
+            expect(chunk).toContain("Scene/main.scene");
+            break;
+          }
+        }
+      }
+      expect(sources.size).toBe(101);
+      for (const source of sources) expect(getEventListeners(source, "abort")).toHaveLength(0);
+
+      const cancelled = new AbortController();
+      const view = await files.open!("project.json", cancelled.signal);
+      if (view?.kind !== "text") throw new Error("Expected a readable project manifest");
+      const stream = view.chunks[Symbol.asyncIterator]();
+      expect((await stream.next()).done).toBe(false);
+      const reason = new DOMException("Read cancelled", "AbortError");
+      cancelled.abort(reason);
+      await expect(stream.next()).rejects.toBe(reason);
+      for (const source of sources) expect(getEventListeners(source, "abort")).toHaveLength(0);
+    } finally {
+      session.dispose();
+    }
   });
 });

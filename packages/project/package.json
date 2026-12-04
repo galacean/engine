@@ -12,6 +12,7 @@
     ".": "./src/index.ts",
     "./*": "./src/*",
     "./api-contract/api-method": "./src/api-contract/api-method.ts",
+    "./async/link-abort-signals": "./src/async/link-abort-signals.ts",
     "./edit-transaction": "./src/edit-transaction.ts",
     "./index": "./src/index.ts",
     "./interaction/WorldItem": "./src/interaction/WorldItem.ts",

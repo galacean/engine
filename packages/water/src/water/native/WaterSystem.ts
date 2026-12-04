@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { WorldLayer } from "@galacean/engine-project/rendering/WorldLayer";
 import { RiverCompileWorkerClient } from "../runtime/river/RiverCompileWorkerClient";
 import { isWaterBuiltinShader } from "./WaterBuiltinShaders";
@@ -514,13 +515,13 @@ export class WaterSystem extends Script implements WaterRuntimeControl {
     config: Readonly<WaterBodyConfiguration>,
     requestSignal: AbortSignal
   ): Promise<number> {
-    const signal = AbortSignal.any([
+    const { signal, dispose } = linkAbortSignals(
       requestSignal,
       this._lifetime.signal,
-      ...(this._runtimeState.requestedEnabled && this.enabled && this.entity.isActiveInHierarchy
-        ? [this._activation.signal]
-        : [])
-    ]);
+      this._runtimeState.requestedEnabled && this.enabled && this.entity.isActiveInHierarchy
+        ? this._activation.signal
+        : undefined
+    );
     return this.enqueue(async () => {
       this.assertLive();
       signal.throwIfAborted();
@@ -552,7 +553,7 @@ export class WaterSystem extends Script implements WaterRuntimeControl {
         await (prepared ?? transaction).rollback();
         throw error;
       }
-    });
+    }).finally(dispose);
   }
 
   private async prepareStagedBody(
@@ -706,12 +707,11 @@ export class WaterSystem extends Script implements WaterRuntimeControl {
       this.assertLive();
       const runtimeGeneration = this._runtimeGeneration;
       const publishRuntime = this._runtimeState.requestedEnabled;
-      const signal = AbortSignal.any([
-        this._lifetime.signal,
-        ...(publishRuntime ? [this._activation.signal] : []),
-        ...(requestSignal ? [requestSignal] : [])
-      ]);
-      signal.throwIfAborted();
+      const lifetime = this._lifetime.signal;
+      const activation = publishRuntime ? this._activation.signal : undefined;
+      lifetime.throwIfAborted();
+      activation?.throwIfAborted();
+      requestSignal?.throwIfAborted();
       const members = new Set<WaterBodyComponent>();
       const ids = new Set<string>();
       for (const { body } of batch) {
@@ -756,14 +756,19 @@ export class WaterSystem extends Script implements WaterRuntimeControl {
         else batch.push({ ...update, configuration: freezeConfiguration(update.configuration) });
       }
       this.validateOceanSet(batch, removed);
+      const operation = linkAbortSignals(lifetime, activation, requestSignal);
+      const signal = operation.signal;
       const candidates: Array<{ body: WaterBodyComponent; candidate: PreparedWaterBodyConfiguration }> = [];
       let prepared: PreparedWaterSceneBodySetTransaction | undefined;
       let transaction: WaterSceneBodySetTransaction | undefined;
       let finalized = false;
       let rollbackTask: Promise<void> | undefined;
       let combined = signal;
+      let candidateScope: ReturnType<typeof linkAbortSignals> | undefined;
       const renderRoots: WaterBatchRenderRoots = { roots: [] };
       const releaseReferences = () => {
+        candidateScope?.dispose();
+        operation.dispose();
         // Clear the shared capture as well as its current contents: requests
         // reused by later activations must never repopulate a retired batch.
         if (renderRoots.roots) renderRoots.roots.length = 0;
@@ -793,7 +798,8 @@ export class WaterSystem extends Script implements WaterRuntimeControl {
         for (const body of removed)
           if (!body.destroyed && !body.pendingDestroy)
             candidates.push({ body, candidate: body._prepareConfiguration(this, body.configuration!, signal) });
-        combined = AbortSignal.any([signal, ...candidates.map(({ candidate }) => candidate.signal)]);
+        candidateScope = linkAbortSignals(signal, ...candidates.map(({ candidate }) => candidate.signal));
+        combined = candidateScope.signal;
         combined.addEventListener("abort", aborted, { once: true });
         combined.throwIfAborted();
         transaction = publishRuntime ? this.host().beginBodySetTransaction() : undefined;

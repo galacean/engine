@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { WaterMutationRollbackError } from "./WaterMutationFailure";
 /**
  * Transactional resource-to-runtime activation.
@@ -567,12 +568,8 @@ export class WaterBodyLoader {
     options: WaterBodyInstanceLoadOptions = {}
   ): Promise<PreparedWaterBodyInstanceActivation> {
     this._assertAvailable();
-    return this._trackOperation(
-      this._prepareInstanceActivation(source, {
-        ...options,
-        signal: this._combineWithLifetimeSignal(options.signal)
-      })
-    );
+    const { signal, dispose } = linkAbortSignals(this._lifetimeAbort.signal, options.signal);
+    return this._trackOperation(this._prepareInstanceActivation(source, { ...options, signal }).finally(dispose));
   }
 
   private _trackOperation<T>(operation: Promise<T>): Promise<T> {
@@ -1332,7 +1329,7 @@ export class WaterBodyLoader {
       operation: (generation: WaterActivationGeneration) => Promise<void>
     ): Promise<void> => {
       requireMutable();
-      const generation = current.replacementTransaction.begin(signal);
+      const generation = current.replacementTransaction.begin(signal, this._lifetimeAbort.signal);
       current.replacing = true;
       let promise: Promise<void>;
       promise = operation(generation).finally(() => {
@@ -1493,7 +1490,7 @@ export class WaterBodyLoader {
         this._synchronizeEffectiveReflectionSnapshot(current);
       },
       refreshAuthoring: (options: WaterBodyReplacementOptions = {}) =>
-        beginUpdate(this._combineWithLifetimeSignal(options.signal), (generation) => {
+        beginUpdate(options.signal, (generation) => {
           const operation = () =>
             this._refreshActivationAuthoring(
               current,
@@ -1504,7 +1501,7 @@ export class WaterBodyLoader {
           return this._developmentObservers.size === 0 ? operation() : this._runDevelopmentUpdate(handle, operation);
         }),
       refreshEnvironment: (options: WaterBodyReplacementOptions = {}) =>
-        beginUpdate(this._combineWithLifetimeSignal(options.signal), (generation) => {
+        beginUpdate(options.signal, (generation) => {
           const operation = () =>
             this._refreshActivationEnvironment(
               current,
@@ -1526,14 +1523,8 @@ export class WaterBodyLoader {
             "Prepared Water Look refresh requires a committed authoring registry."
           );
         }
-        const operationSignal = this._combineWithLifetimeSignal(options.signal);
         const nextResolved = this._assets.resolve(current.state.resolvedInstance.instance, look);
-        const prepared = await this._prepareExplicitEffectiveRefresh(
-          current,
-          nextResolved,
-          { ...options, signal: operationSignal },
-          () => active
-        );
+        const prepared = await this._prepareExplicitEffectiveRefresh(current, nextResolved, options, () => active);
         return this._wrapPreparedDevelopmentRefresh(handle, prepared);
       },
       prepareEnvironmentRefresh: async (
@@ -1552,14 +1543,14 @@ export class WaterBodyLoader {
         const prepared = await this._prepareExplicitEffectiveRefresh(
           current,
           resolved,
-          { ...options, signal: this._combineWithLifetimeSignal(options.signal) },
+          options,
           () => active,
           environment
         );
         return this._wrapPreparedDevelopmentRefresh(handle, prepared);
       },
       update: (update: Readonly<WaterBodyActivationUpdate>, options: WaterBodyReplacementOptions = {}) =>
-        beginUpdate(this._combineWithLifetimeSignal(options.signal), (generation) => {
+        beginUpdate(options.signal, (generation) => {
           const operation = () =>
             this._updateActivation(
               current,
@@ -1571,7 +1562,7 @@ export class WaterBodyLoader {
           return this._developmentObservers.size === 0 ? operation() : this._runDevelopmentUpdate(handle, operation);
         }),
       replaceInstance: (source: unknown, options: WaterBodyReplacementOptions = {}) =>
-        beginUpdate(this._combineWithLifetimeSignal(options.signal), (generation) => {
+        beginUpdate(options.signal, (generation) => {
           const operation = () =>
             this._replaceActivation(
               current,
@@ -1584,8 +1575,7 @@ export class WaterBodyLoader {
         }),
       prepareInstanceReplacement: async (source: unknown, options: WaterBodyReplacementOptions = {}) => {
         requireMutable();
-        const operationSignal = this._combineWithLifetimeSignal(options.signal);
-        const generation = current.replacementTransaction.begin(operationSignal);
+        const generation = current.replacementTransaction.begin(options.signal, this._lifetimeAbort.signal);
         current.replacing = true;
         let next: Awaited<ReturnType<WaterBodyLoader["_prepareReplacement"]>>;
         let prepared = false;
@@ -2124,10 +2114,11 @@ export class WaterBodyLoader {
         "Prepared effective-state refresh requires a committed resource and snapshot."
       );
     }
+    const { signal, dispose } = linkAbortSignals(this._lifetimeAbort.signal, options.signal);
     current.replacing = true;
     let replacement: Awaited<ReturnType<WaterBodyLoader["_prepareReplacement"]>> | undefined;
     try {
-      if (options.signal?.aborted) throw new DOMException("Water effective refresh was aborted.", "AbortError");
+      if (signal.aborted) throw new DOMException("Water effective refresh was aborted.", "AbortError");
       const nextEffective = this._resolveEffectiveSnapshot(
         nextResolved,
         resource,
@@ -2149,7 +2140,7 @@ export class WaterBodyLoader {
         replacement = await this._prepareReplacement(
           current,
           nextResolved.instance,
-          options,
+          { ...options, signal },
           nextResolved,
           environmentOverride
         );
@@ -2160,6 +2151,7 @@ export class WaterBodyLoader {
       let publication: WaterBodyReplacementPublication | undefined;
       let preparedRefresh!: PreparedWaterBodyEffectiveRefresh;
       const finish = (): void => {
+        dispose();
         current.preparedEffectiveRefreshes.delete(preparedRefresh);
         current.replacing =
           current.preparedEffectiveRefreshes.size > 0 ||
@@ -2179,7 +2171,7 @@ export class WaterBodyLoader {
               `Water body '${current.prepared.body.id}' was destroyed before prepared refresh commit.`
             );
           }
-          if (options.signal?.aborted) throw new DOMException("Water effective refresh was aborted.", "AbortError");
+          if (signal.aborted) throw new DOMException("Water effective refresh was aborted.", "AbortError");
           if (
             current.revision !== previousActivationRevision ||
             current.state.effectiveSnapshot?.contentHash !== previousEffective.contentHash
@@ -2275,6 +2267,7 @@ export class WaterBodyLoader {
       current.preparedEffectiveRefreshes.add(preparedRefresh);
       return preparedRefresh;
     } catch (error) {
+      dispose();
       current.replacing = false;
       if (replacement) {
         try {
@@ -3010,9 +3003,5 @@ export class WaterBodyLoader {
   private _assertAvailable(): void {
     if (this._destroyed) throw new Error("Water body loader has been destroyed.");
     if (this._withdrawn) throw new Error("DISABLED: Water runtime has been withdrawn.");
-  }
-
-  private _combineWithLifetimeSignal(signal: AbortSignal | undefined): AbortSignal {
-    return signal ? AbortSignal.any([signal, this._lifetimeAbort.signal]) : this._lifetimeAbort.signal;
   }
 }

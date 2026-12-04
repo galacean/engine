@@ -1706,7 +1706,11 @@ export class BuildingRuntime extends Script {
 
     const hasLights = allViews.some((view) => view.lights.length > 0);
     // The pool can be created after the candidate is prepared and before deferred warmup runs.
-    const getPointLightWarmup = () => ({ hasLights, poolRoot: this.lights?.root });
+    const getPointLightWarmup = () => ({
+      hasLights,
+      poolRoot: this.lights?.root,
+      budget: this.lights?.metrics.allocated ?? DEFAULT_DECORATION_LIGHT_BUDGET
+    });
     if (profileEntries.length === 0) return { ...empty, getPointLightWarmup };
 
     const extraMaterials =

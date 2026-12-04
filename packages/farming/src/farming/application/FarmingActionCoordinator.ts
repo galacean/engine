@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { resolveHoeIntent } from "../domain/ResolveCarriedAction";
 import type { FarmingService } from "./FarmingService";
 import type { FarmActionInput, FarmActionOptions } from "../domain/FarmActions";
@@ -140,7 +141,7 @@ export class FarmingActionCoordinator {
       return Promise.resolve(failure("BUSY", "当前区域正在执行操作"));
     if (mismatch) return Promise.resolve(failure("INVALID_COMMAND", "命令 ID 已用于不同请求"));
     const controller = new AbortController();
-    const combined = AbortSignal.any([controller.signal, this.lifetime.signal, ...(signal ? [signal] : [])]);
+    const { signal: combined, dispose } = linkAbortSignals(controller.signal, this.lifetime.signal, signal);
     const active = {
       key: request,
       input: boundInput,
@@ -223,6 +224,7 @@ export class FarmingActionCoordinator {
       } finally {
         releaseChanges();
         combined.removeEventListener("abort", cancel);
+        dispose();
         try {
           this.presentation?.finish?.(attempt.input);
         } catch (error) {
@@ -285,10 +287,10 @@ export class FarmingActionCoordinator {
       }
     }
     const controller = new AbortController();
-    const combined = AbortSignal.any([controller.signal, this.lifetime.signal, ...(signal ? [signal] : [])]);
+    const { signal: combined, dispose } = linkAbortSignals(controller.signal, this.lifetime.signal, signal);
     const task = Promise.resolve().then(async (): Promise<CoordinatedItemAction> => {
-      if (combined.aborted) return failure("CANCELLED", "操作已取消");
       try {
+        if (combined.aborted) return failure("CANCELLED", "操作已取消");
         const receipt = await this.service.execute(
           {
             ...attempt.input,
@@ -309,6 +311,7 @@ export class FarmingActionCoordinator {
         }
         return { receipt, attempt, presentation };
       } finally {
+        dispose();
         if (this.active?.task === task) this.active = undefined;
       }
     });

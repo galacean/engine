@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "../async/link-abort-signals";
 import { compileProjectGlob } from "./project-glob";
 import type { ProjectFileProvider } from "./virtual-project-files";
 import { openProjectFile } from "./project-file-view";
@@ -61,7 +62,7 @@ export async function searchProjectFiles(
   const deadline = new AbortController();
   const timeoutReason = new Error("Search time budget exhausted");
   const timer = setTimeout(() => deadline.abort(timeoutReason), SEARCH_LIMITS.wallTimeMs);
-  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
+  const { signal, dispose } = linkAbortSignals(callerSignal ?? deadline.signal, callerSignal && deadline.signal);
   let regex: ProjectRegexClient | undefined;
   try {
     const input = validateSearchInput(raw),
@@ -351,6 +352,7 @@ export async function searchProjectFiles(
   } finally {
     regex?.dispose();
     clearTimeout(timer);
+    dispose();
     deadline.abort();
   }
 }

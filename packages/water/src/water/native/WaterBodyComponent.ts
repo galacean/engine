@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import {
   resolveWaterTerrainAssets,
   waterTerrainReferences,
@@ -432,7 +433,7 @@ export class WaterBodyComponent extends Script {
     retain(next, 1);
     this._controller?.abort();
     const controller = (this._controller = new AbortController());
-    const combined = AbortSignal.any([controller.signal, signal]);
+    const { signal: combined, dispose } = linkAbortSignals(controller.signal, signal);
     const active = this.enabled && this.entity.isActiveInHierarchy;
     const scene = this.entity.scene;
     const waterId = this.waterId;
@@ -448,6 +449,7 @@ export class WaterBodyComponent extends Script {
     let finalized = false;
     const release = () => {
       finalized = true;
+      dispose();
       this._pending.delete(task);
     };
     const check = () => {

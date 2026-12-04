@@ -3,6 +3,7 @@ import {
   collectSeedWorldRendererVariants,
   findMissingSeedWorldShaderVariants,
   hasParallelShaderCompile,
+  resolveSeedWorldBuildingPointLights,
   warmupSeedWorldRendererVariants,
   warmupSeedWorldShaderVariants,
   withSeedWorldGenerationRevealVariants,
@@ -148,6 +149,34 @@ function isForwardShaderVariant(entry: SeedWorldShaderVariantEntry): boolean {
     return stage === PipelineStage.Forward;
   }
   return entry.pi === 0;
+}
+
+function steadyMasonryPointLightVariants(
+  scene: Scene,
+  entries: readonly SeedWorldShaderVariantEntry[],
+  lights: SeedWorldRendererWarmupOptions["buildingPointLights"]
+): SeedWorldShaderVariantEntry[] {
+  if (!lights?.hasLights) return [];
+  const forward = entries.filter(
+    (entry) =>
+      entry.shader.startsWith("Masonry/") &&
+      entry.shader !== "Masonry/GlobalProxyShadowOnly" &&
+      entry.shader !== "Masonry/ShadowSurface" &&
+      Shader.find(entry.shader)?.subShaders[entry.si]?.passes[entry.pi]?.getTagValue("pipelineStage") ===
+        PipelineStage.Forward
+  );
+  if (!forward.length) return [];
+  const { baseline, active } = resolveSeedWorldBuildingPointLights(scene, lights);
+  const counts = baseline === active ? [baseline] : [baseline, active];
+  const variants: SeedWorldShaderVariantEntry[] = [];
+  for (const entry of forward) {
+    const steady = entry.macros.filter((macro) => !MASONRY_ENTRANCE_MACROS.has(macro.n) && macro.n !== "SCENE_POINT_LIGHT_COUNT");
+    for (const count of counts) {
+      const macros = count ? [...steady, { n: "SCENE_POINT_LIGHT_COUNT", v: String(count) }] : steady;
+      variants.push({ ...entry, macros });
+    }
+  }
+  return variants;
 }
 
 function isShadowCasterShaderVariant(entry: SeedWorldShaderVariantEntry): boolean {
@@ -446,59 +475,20 @@ export async function runSeedWorldStartupShaderWarmup(
       } finally {
         primaryVegetationWarmup?.dispose();
       }
-      // On parallel-compile GPUs where core masonry is warmed in startup, also warm:
-      // 1. Steady-state (GLOBAL_PROXY_ENTRANCE-off) Masonry/GlobalProxy partners so the end of the
-      //    ~2.0-2.4s startup entrance animation never triggers sync compiles.
-      // 2. Steady-state alternate point-light (0 <-> pool budget) Forward variants for core Masonry/*
-      //    shaders so crossing 28m lantern range (either at entrance-end when spawning near a village
-      //    or while sprinting nonstop into a village before idle bgWarmup runs) has zero sync compiles.
       if (parallelCompile && coreMasonryInPrimary) {
-        const promotedPartners: SeedWorldShaderVariantEntry[] = [];
-        const startupPointLights = getStartupPointLightWarmup?.();
-        const targetBudget =
-          startupPointLights?.budget !== undefined &&
-          Number.isInteger(startupPointLights.budget) &&
-          startupPointLights.budget > 0
-            ? startupPointLights.budget
-            : 4;
-        for (const entry of primaryVariants) {
-          if (
-            entry.shader === "Masonry/GlobalProxy" &&
-            (entry.macros ?? []).some((m) => m.n === "GLOBAL_PROXY_ENTRANCE")
-          ) {
-            promotedPartners.push({
-              ...entry,
-              macros: (entry.macros ?? []).filter((m) => m.n !== "GLOBAL_PROXY_ENTRANCE")
-            });
-          }
-          if (
-            startupPointLights?.hasLights &&
-            entry.shader.startsWith("Masonry/") &&
-            entry.shader !== "Masonry/GlobalProxyShadowOnly" &&
-            entry.shader !== "Masonry/ShadowSurface"
-          ) {
-            const shaderObj = Shader.find(entry.shader);
-            const stage = shaderObj?.subShaders[entry.si]?.passes[entry.pi]?.getTagValue("pipelineStage");
-            if (stage === "Forward") {
-              const steadyBase = (entry.macros ?? []).filter(
-                (m) => m.n !== "RENDERER_MASONRY_ENTRANCE" && m.n !== "GLOBAL_PROXY_ENTRANCE"
-              );
-              const hasPointLight = steadyBase.some((m) => m.n === "SCENE_POINT_LIGHT_COUNT");
-              const withoutPointLight = steadyBase.filter((m) => m.n !== "SCENE_POINT_LIGHT_COUNT");
-              promotedPartners.push(
-                hasPointLight
-                  ? { ...entry, macros: withoutPointLight }
-                  : { ...entry, macros: [...withoutPointLight, { n: "SCENE_POINT_LIGHT_COUNT", v: String(targetBudget) }] }
-              );
-            }
-          }
-        }
-        if (promotedPartners.length > 0) {
-          const missingPartners = ops.findMissingSeedWorldShaderVariants(primaryVariants, promotedPartners);
-          if (missingPartners.length > 0) {
-            primaryVariants = [...primaryVariants, ...missingPartners];
-          }
-        }
+        const steadyGlobalProxy = primaryVariants
+          .filter(
+            (entry) => entry.shader === "Masonry/GlobalProxy" && entry.macros.some((macro) => macro.n === "GLOBAL_PROXY_ENTRANCE")
+          )
+          .map((entry) => ({
+            ...entry,
+            macros: entry.macros.filter((macro) => macro.n !== "GLOBAL_PROXY_ENTRANCE")
+          }));
+        const promoted = [
+          ...steadyGlobalProxy,
+          ...steadyMasonryPointLightVariants(deps.scene, primaryVariants, getStartupPointLightWarmup?.())
+        ];
+        primaryVariants = [...primaryVariants, ...ops.findMissingSeedWorldShaderVariants(primaryVariants, promoted)];
       }
       const orderedPrimary = [...primaryVariants].sort(
         (a, b) => startupShaderVariantPriority(a) - startupShaderVariantPriority(b) || a.shader.localeCompare(b.shader)
@@ -537,43 +527,6 @@ export async function runSeedWorldStartupShaderWarmup(
       const computeSecondaryVariants = (
         fullOpts: ReturnType<typeof buildFullWarmupOptions>
       ): readonly SeedWorldShaderVariantEntry[] => {
-        const coreMasonryPointLightVariants: SeedWorldShaderVariantEntry[] = [];
-        // When core masonry was prepared only during startup (`precompileCoreMasonry`),
-        // `deferredMasonry` is skipped in post-ready collection. Derive the steady-state
-        // alternate point-light Forward variants (0 <-> budget) from the startup masonry
-        // variants so LOD0/LOD1 building shaders still warm for village lantern range.
-        const pointLightInfo = fullOpts.buildingPointLights;
-        if (coreMasonryInPrimary && pointLightInfo?.hasLights) {
-          const targetBudget =
-            pointLightInfo.budget !== undefined && Number.isInteger(pointLightInfo.budget) && pointLightInfo.budget > 0
-              ? pointLightInfo.budget
-              : 4;
-          for (const entry of primaryVariants) {
-            if (
-              !entry.shader.startsWith("Masonry/") ||
-              entry.shader === "Masonry/GlobalProxyShadowOnly" ||
-              entry.shader === "Masonry/ShadowSurface"
-            ) {
-              continue;
-            }
-            const shaderObj = Shader.find(entry.shader);
-            const stage = shaderObj?.subShaders[entry.si]?.passes[entry.pi]?.getTagValue("pipelineStage");
-            if (stage !== "Forward") continue;
-            const steadyBase = (entry.macros ?? []).filter(
-              (m) => m.n !== "RENDERER_MASONRY_ENTRANCE" && m.n !== "GLOBAL_PROXY_ENTRANCE"
-            );
-            const hasPointLight = steadyBase.some((m) => m.n === "SCENE_POINT_LIGHT_COUNT");
-            const withoutPointLight = steadyBase.filter((m) => m.n !== "SCENE_POINT_LIGHT_COUNT");
-            if (hasPointLight) {
-              coreMasonryPointLightVariants.push({ ...entry, macros: withoutPointLight });
-            } else {
-              coreMasonryPointLightVariants.push({
-                ...entry,
-                macros: [...withoutPointLight, { n: "SCENE_POINT_LIGHT_COUNT", v: String(targetBudget) }]
-              });
-            }
-          }
-        }
         const allVariants = [
           ...ops.collectSeedWorldRendererVariants(
             deps.engine,
@@ -582,7 +535,9 @@ export async function runSeedWorldStartupShaderWarmup(
             deps.scene.rootEntities,
             fullOpts
           ),
-          ...coreMasonryPointLightVariants,
+          ...(coreMasonryInPrimary
+            ? steadyMasonryPointLightVariants(deps.scene, primaryVariants, fullOpts.buildingPointLights)
+            : []),
           ...collectDeferredBackgroundVariants()
         ];
         const missing = ops.findMissingSeedWorldShaderVariants(primaryVariants, allVariants);

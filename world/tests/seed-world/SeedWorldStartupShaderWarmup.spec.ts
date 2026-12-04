@@ -140,6 +140,71 @@ function fixture(
 }
 
 describe("startup shader publication boundary", () => {
+  it.each([
+    { outside: 1, during: 5, poolAttaches: false },
+    { outside: 1, during: 5, poolAttaches: true },
+    { outside: 8, during: 10, poolAttaches: false }
+  ])("warms $outside and $during regardless of which lamp state appears at spawn", async ({ outside, during, poolAttaches }) => {
+    const shaderName = "Masonry/GlobalProxy";
+    const poolRoot = {} as Entity;
+    const entries = Array.from({length: outside + (poolAttaches ? 1 : 0)}, (_, i) => ({
+      entity: { parent: i < outside ? null : poolRoot }
+    }));
+    const shader = { subShaders: [{ passes: [{ getTagValue: () => PipelineStage.Forward }] }] } as unknown as Shader;
+    const spy = vi.spyOn(Shader, "find").mockImplementation((name) => (name === shaderName ? shader : null!));
+    const spawn = {
+      shader: shaderName,
+      si: 0,
+      pi: 0,
+      macros: [{ n: "SCENE_POINT_LIGHT_COUNT", v: String(poolAttaches ? during : outside) }]
+    };
+    const warmup = vi.fn(async (_engine, entries) => ({
+      requested: entries.length, compiled: entries.length, issues: [], elapsedMilliseconds: 0, longestVariantMilliseconds: 0
+    }));
+    try {
+      const result = await runSeedWorldStartupShaderWarmup({
+        precompileShaders: true,
+        precompileCoreMasonryOnParallel: true,
+        deferSecondaryCollection: true,
+        engine: {} as any,
+        scene: {
+          rootEntities: [],
+          _lightManager: {
+            _pointData: {color: new Float32Array(30)},
+            _pointLights: {length: entries.length, get: (index: number) => entries[index]}
+          }
+        } as any,
+        camera: {} as any,
+        canvas: { dataset: {} } as any,
+        pageUrl: new URL("http://localhost/"),
+        showAssistant: false,
+        isDisposed: () => false,
+        progress: () => {},
+        timed: (_name, work) => work(),
+        prepareMasonryShaderWarmup: async () => ({
+          getPointLightWarmup: () => ({poolRoot, hasLights: true, budget: 4}),
+          dispose() {}
+        }),
+        prepareAssistantPresentation: () => undefined,
+        getPostProcessWarmupState: () => ({ enabled: false }) as any,
+        additionalBackgroundMaterials: [],
+        warmupOperations: {
+          collectSeedWorldRendererVariants: (_engine, _scene, _camera, _roots, options) =>
+            options?.onlyEnabledRenderers ? [spawn] : [],
+          hasParallelShaderCompile: () => true,
+          warmupSeedWorldShaderVariants: warmup
+        }
+      });
+      const counts = warmup.mock.calls[0]![1].map((entry: typeof spawn) =>
+        Number(entry.macros.find((macro) => macro.n === "SCENE_POINT_LIGHT_COUNT")?.v ?? 0)
+      );
+      expect(counts.sort((a: number, b: number) => a - b)).toEqual([outside, during]);
+      expect(await result.collectDeferredVariants!()).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("SeedWorldDemo delegates startup precompilation to runSeedWorldStartupShaderWarmup", () => {
     const demoSource = readFileSync(new URL("../../demos/seed-world/SeedWorldDemo.ts", import.meta.url), "utf8");
     expect(demoSource).toContain("runSeedWorldStartupShaderWarmup({");

@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 /** Per-handle generation ownership for atomic, latest-wins Water replacement. */
 
 export interface WaterActivationGeneration {
@@ -19,20 +20,18 @@ export class WaterActivationTransaction {
     return this._current !== undefined;
   }
 
-  begin(externalSignal?: AbortSignal): WaterActivationGeneration {
+  begin(externalSignal?: AbortSignal, lifetimeSignal?: AbortSignal): WaterActivationGeneration {
     this.cancel();
     const id = ++this._generation;
     const abortController = new AbortController();
-    const onExternalAbort = (): void => abortController.abort();
-    if (externalSignal?.aborted) abortController.abort();
-    else externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+    const { signal, dispose } = linkAbortSignals(abortController.signal, externalSignal, lifetimeSignal);
     const generation = { id, abortController };
     this._current = generation;
     let finished = false;
-    const isCurrent = (): boolean => this._current === generation && !abortController.signal.aborted;
+    const isCurrent = (): boolean => this._current === generation && !signal.aborted;
     return Object.freeze({
       id,
-      signal: abortController.signal,
+      signal,
       get active() {
         return !finished && isCurrent();
       },
@@ -43,7 +42,7 @@ export class WaterActivationTransaction {
       finish: () => {
         if (finished) return;
         finished = true;
-        externalSignal?.removeEventListener("abort", onExternalAbort);
+        dispose();
         if (this._current === generation) this._current = undefined;
       }
     });
