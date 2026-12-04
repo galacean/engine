@@ -1,24 +1,19 @@
 import { MathUtil, Quaternion, Vector4 } from "@galacean/engine-math";
-import { TypedArray } from "../../base/Constant";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
-import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
-import { evaluateHermiteScalar, readObjectKey } from "../internal/AnimationCurvePack";
-import { Keyframe } from "../Keyframe";
-import { AnimationCurve } from "./AnimationCurve";
+import { evaluateHermiteScalar } from "../internal/AnimationCurvePack";
+import { AnimationMathCurve } from "./AnimationMathCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
 /**
  * Store a collection of Keyframes that can be evaluated over time.
  */
 @StaticInterfaceImplement<IAnimationCurveCalculator<Quaternion>>()
-export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
+export class AnimationQuaternionCurve extends AnimationMathCurve<Quaternion> {
   /** @internal */
   static override readonly _keyValueSize = 4;
-  /** @internal */
-  static readonly _supportInterpolationMode = true;
-  /** @internal */
-  static readonly _isCopyMode = true;
+
+  protected static override readonly _valueType = Quaternion;
+  protected static override readonly _tangentType = Vector4;
 
   private static _tempConjugateQuat = new Quaternion();
   private static _tempQuat0 = new Quaternion();
@@ -27,24 +22,12 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
   /**
    * @internal
    */
-  static _initializeOwner(owner: AnimationCurveOwner<Quaternion>): void {
-    owner.defaultValue = new Quaternion();
-    owner.fixedPoseValue = new Quaternion();
-    owner.baseEvaluateData.value = new Quaternion();
-    owner.crossEvaluateData.value = new Quaternion();
-  }
-
-  /**
-   * @internal
-   */
-  static _initializeLayerOwner(owner: AnimationCurveLayerOwner): void {
-    owner.finalValue = new Quaternion();
-  }
-
-  /**
-   * @internal
-   */
-  static _lerpValue(src: Quaternion, dest: Quaternion, weight: number, out: Quaternion): Quaternion {
+  static override _lerpValue<T>(
+    src: T & Quaternion,
+    dest: T & Quaternion,
+    weight: number,
+    out: T & Quaternion
+  ): T & Quaternion {
     Quaternion.slerp(src, dest, weight, out);
     return out;
   }
@@ -52,7 +35,7 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
   /**
    * @internal
    */
-  static _additiveValue(value: Quaternion, weight: number, out: Quaternion): Quaternion {
+  static override _additiveValue<T>(value: T & Quaternion, weight: number, out: T & Quaternion): T & Quaternion {
     const scaled = AnimationQuaternionCurve._tempQuat0;
     scaled.set(value.x * weight, value.y * weight, value.z * weight, value.w);
     scaled.normalize();
@@ -63,7 +46,7 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
   /**
    * @internal
    */
-  static _subtractValue(src: Quaternion, base: Quaternion, out: Quaternion): Quaternion {
+  static override _subtractValue<T>(src: T & Quaternion, base: T & Quaternion, out: T & Quaternion): T & Quaternion {
     const { _tempConjugateQuat: conjugate } = AnimationQuaternionCurve;
     Quaternion.conjugate(base, conjugate);
     Quaternion.multiply(conjugate, src, out);
@@ -73,29 +56,9 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
   /**
    * @internal
    */
-  static _getZeroValue(out: Quaternion): Quaternion {
+  static override _getZeroValue<T>(out: T & Quaternion): T & Quaternion {
     out.set(0, 0, 0, 1);
     return out;
-  }
-
-  /**
-   * @internal
-   */
-  static _setValue(source: Quaternion, out: Quaternion): Quaternion {
-    out.copyFrom(source);
-    return out;
-  }
-
-  protected declare _values: TypedArray;
-
-  protected override _createEvaluateValue(): Quaternion {
-    return new Quaternion();
-  }
-
-  protected override _evaluateKey(index: number, out: Quaternion): Quaternion {
-    const values = this._values;
-    const offset = this._hasTangents ? index * 12 + 4 : index * 4;
-    return out.set(values[offset], values[offset + 1], values[offset + 2], values[offset + 3]);
   }
 
   protected override _evaluateLinear(curIndex: number, nextIndex: number, t: number, out: Quaternion): Quaternion {
@@ -148,9 +111,5 @@ export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
       values[offset + 3]
     );
     return AnimationQuaternionCurve._subtractValue(out, base, out);
-  }
-
-  protected override _readKeyAt(offset: number, out: Keyframe<Quaternion>, inOffset: number, outOffset: number): void {
-    readObjectKey(this._values, offset, inOffset, outOffset, out, Quaternion, Vector4);
   }
 }

@@ -1,5 +1,5 @@
 import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
-import type { Vector2, Vector3 } from "@galacean/engine-math";
+import type { Quaternion, Rect, Vector2, Vector3 } from "@galacean/engine-math";
 import { TypedArray } from "../../base/Constant";
 import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
@@ -8,69 +8,75 @@ import { Keyframe } from "../Keyframe";
 import { AnimationCurve } from "./AnimationCurve";
 
 /**
+ * Internal base for `@galacean/engine-math` value curves with component-wise linear and Hermite interpolation.
+ * Quaternion curves specialize rotation math, and Rect curves use step interpolation.
  * @internal
  */
-export abstract class AnimationComponentCurve<V extends ComponentValue> extends AnimationCurve<V> {
+export abstract class AnimationMathCurve<V extends MathValue> extends AnimationCurve<V> {
   /** @internal */
   static readonly _isCopyMode = true;
   /** @internal */
-  static readonly _supportInterpolationMode = true;
+  static readonly _supportInterpolationMode: boolean = true;
 
-  protected static readonly _componentType: ComponentMath;
+  protected static readonly _valueType: MathValueType;
   protected static readonly _tangentType?: new () => Vector2 | Vector3 | Vector4;
 
   private static _tempColor = new Color();
   private static _tempVector = new Vector4();
 
+  protected declare _values: TypedArray;
+
   /**
    * @internal
    */
-  static _initializeOwner<T extends ComponentValue>(owner: AnimationCurveOwner<T>): void {
-    const Component = this._componentType;
-    owner.defaultValue = new Component() as T;
-    owner.fixedPoseValue = new Component() as T;
-    owner.baseEvaluateData.value = new Component() as T;
-    owner.crossEvaluateData.value = new Component() as T;
+  static _initializeOwner<T extends MathValue>(owner: AnimationCurveOwner<T>): void {
+    const Value = this._valueType as new () => T;
+    owner.defaultValue = new Value();
+    owner.fixedPoseValue = new Value();
+    owner.baseEvaluateData.value = new Value();
+    if (this._supportInterpolationMode) {
+      owner.crossEvaluateData.value = new Value();
+    }
   }
 
   /**
    * @internal
    */
   static _initializeLayerOwner(owner: AnimationCurveLayerOwner): void {
-    owner.finalValue = new this._componentType();
+    owner.finalValue = new this._valueType();
   }
 
   /**
    * @internal
    */
-  static _lerpValue<T extends ComponentValue>(source: T, target: T, weight: number, out: T): T {
-    this._componentType.lerp(source, target, weight, out);
+  static _lerpValue<T extends MathValue>(source: T, target: T, weight: number, out: T): T {
+    this._valueType.lerp!(source, target, weight, out);
     return out;
   }
 
   /**
    * @internal
    */
-  static _additiveValue<T extends ComponentValue>(value: T, weight: number, out: T): T {
-    const Component = this._componentType;
-    const scaled = Component === Color ? AnimationComponentCurve._tempColor : AnimationComponentCurve._tempVector;
-    Component.scale(value, weight, scaled);
-    Component.add(out, scaled, out);
+  static _additiveValue<T extends MathValue>(value: T, weight: number, out: T): T {
+    const Value = this._valueType;
+    const scaled = Value === Color ? AnimationMathCurve._tempColor : AnimationMathCurve._tempVector;
+    Value.scale!(value, weight, scaled);
+    Value.add!(out, scaled, out);
     return out;
   }
 
   /**
    * @internal
    */
-  static _subtractValue<T extends ComponentValue>(source: T, base: T, out: T): T {
-    this._componentType.subtract(source, base, out);
+  static _subtractValue<T extends MathValue>(source: T, base: T, out: T): T {
+    this._valueType.subtract!(source, base, out);
     return out;
   }
 
   /**
    * @internal
    */
-  static _getZeroValue<T extends ComponentValue>(out: T): T {
+  static _getZeroValue<T extends MathValue>(out: T): T {
     out.set(0, 0, 0, 0);
     return out;
   }
@@ -78,21 +84,19 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
   /**
    * @internal
    */
-  static _setValue<T extends ComponentValue & { copyFrom(value: T): void }>(source: T, out: T): T {
+  static _setValue<T extends MathValue & { copyFrom(value: T): void }>(source: T, out: T): T {
     out.copyFrom(source);
     return out;
   }
 
-  protected declare _values: TypedArray;
-
   protected override _createEvaluateValue(): V {
-    return new (this.constructor as typeof AnimationComponentCurve)._componentType() as V;
+    return new (this.constructor as typeof AnimationMathCurve)._valueType() as V;
   }
 
   protected override _evaluateKey(index: number, out: V): V {
     const width = this._valueSize;
     const offset = this._hasTangents ? index * width * 3 + width : index * width;
-    out.copyFromArray(this._values, offset);
+    (out as ArrayValue).copyFromArray(this._values, offset);
     return out;
   }
 
@@ -169,41 +173,49 @@ export abstract class AnimationComponentCurve<V extends ComponentValue> extends 
   }
 
   protected override _subtractFirstKey(out: V): V {
+    const type = this.constructor as typeof AnimationMathCurve;
+    if (!type._supportInterpolationMode) {
+      // Discrete curves keep the sampled key on additive layers
+      return out;
+    }
+
     const values = this._values;
     const width = this._valueSize;
     const offset = this._hasTangents ? width : 0;
-    const Component = (this.constructor as typeof AnimationComponentCurve)._componentType;
-    const base = Component === Color ? AnimationComponentCurve._tempColor : AnimationComponentCurve._tempVector;
+    const Value = type._valueType;
+    const base = Value === Color ? AnimationMathCurve._tempColor : AnimationMathCurve._tempVector;
     base.set(
       values[offset],
       values[offset + 1],
       width >= 3 ? values[offset + 2] : 0,
       width === 4 ? values[offset + 3] : 0
     );
-    Component.subtract(out, base, out);
+    Value.subtract!(out, base, out);
     return out;
   }
 
   protected override _readKeyAt(offset: number, out: Keyframe<V>, inOffset: number, outOffset: number): void {
-    const type = this.constructor as typeof AnimationComponentCurve;
+    const type = this.constructor as typeof AnimationMathCurve;
+    const Value = type._valueType as new () => ArrayValue;
     readObjectKey(
       this._values,
       offset,
       inOffset,
       outOffset,
-      out,
-      type._componentType,
-      type._tangentType ?? type._componentType
+      out as Keyframe<ArrayValue>,
+      Value,
+      type._tangentType ?? Value
     );
   }
 }
 
-type ComponentValue = Vector2 | Vector3 | Vector4 | Color;
+type MathValue = Vector2 | Vector3 | Vector4 | Color | Quaternion | Rect;
+type ArrayValue = Exclude<MathValue, Rect>;
 
-interface ComponentMath {
-  new (): ComponentValue;
-  lerp(start: ComponentValue, end: ComponentValue, t: number, out: ComponentValue): void;
-  scale(value: ComponentValue, scale: number, out: ComponentValue): void;
-  add(left: ComponentValue, right: ComponentValue, out: ComponentValue): void;
-  subtract(left: ComponentValue, right: ComponentValue, out: ComponentValue): void;
+interface MathValueType {
+  new (): MathValue;
+  lerp?(start: MathValue, end: MathValue, t: number, out: MathValue): void;
+  scale?(value: MathValue, scale: number, out: MathValue): void;
+  add?(left: MathValue, right: MathValue, out: MathValue): void;
+  subtract?(left: MathValue, right: MathValue, out: MathValue): void;
 }
