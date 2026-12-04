@@ -49,20 +49,25 @@ export class PhysXPhysics implements IPhysics {
   /** @internal PhysX cooking params */
   _pxCookingParams: any;
 
+  private readonly _runtimeMode: PhysXRuntimeMode;
+  private readonly _runtimeSource?: PhysXRuntimeUrls | PhysXRuntimeLoader;
   private _initializePromise: Promise<void> | null = null;
   private _defaultErrorCallback: any;
   private _allocator: any;
 
   /**
    * Creates a PhysX backend.
-   * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported.
-   * @param runtimeUrls - Overrides the packaged loaders. Use a module with a default factory in module Workers
-   * and Node.js. Each override locates its own WebAssembly binary.
+   * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported. When `runtime` is a custom
+   * loader function, pass `PhysXRuntimeMode.WebAssemblySIMD` if that loader returns the SIMD build.
+   * @param runtime - Overrides the packaged loaders with custom URLs or a custom loader function returning a PhysX
+   * factory Promise. Use a module with a default factory in module Workers and Node.js. Each URL override locates its
+   * own WebAssembly binary. For deferred global bindings (such as mini-game subpackages), wrap the call in an arrow
+   * function (`() => ...`).
    */
-  constructor(
-    private readonly _runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto,
-    private readonly _runtimeUrls?: PhysXRuntimeUrls
-  ) {}
+  constructor(runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto, runtime?: PhysXRuntimeUrls | PhysXRuntimeLoader) {
+    this._runtimeMode = runtimeMode;
+    this._runtimeSource = runtime;
+  }
 
   /**
    * Loads the selected PhysX runtime and initializes the backend.
@@ -224,6 +229,11 @@ export class PhysXPhysics implements IPhysics {
   }
 
   private async _initialize(): Promise<void> {
+    const source = this._runtimeSource;
+    if (typeof source === "function") {
+      this._init(await source(), this._runtimeMode === PhysXRuntimeMode.WebAssemblySIMD);
+      return;
+    }
     const mode = this._runtimeMode;
     const simd =
       mode === PhysXRuntimeMode.WebAssemblySIMD ||
@@ -234,7 +244,7 @@ export class PhysXPhysics implements IPhysics {
     };
     const hasDocument = typeof document !== "undefined";
     const useModule = !hasDocument && !isClassicWorker(host);
-    const override = simd ? this._runtimeUrls?.wasmSIMDModeUrl : this._runtimeUrls?.wasmModeUrl;
+    const override = simd ? source?.wasmSIMDModeUrl : source?.wasmModeUrl;
     const [scriptUrl, wasmUrl] = override
       ? ([override, undefined] as const)
       : (capturedRuntimeUrls?.[simd ? 1 : 0] ?? getPackagedRuntimeUrls(simd, useModule));
@@ -334,7 +344,19 @@ function getPackagedRuntimeUrls(simd: boolean, useModule = false): [script: stri
 
 type PhysXFactory = (options?: { locateFile: (file: string) => string }) => Promise<any>;
 
-interface PhysXRuntimeUrls {
+/**
+ * Custom loader returning a Promise that resolves to an instantiated PhysX module.
+ * @remarks
+ * Invoked with zero arguments inside `initialize()`. Compatible with Emscripten factories (`PHYSX`) and wrappers
+ * configuring `instantiateWasm`, `wasmBinary`, or `locateFile`. Prefer `() => ...` when the factory is attached
+ * lazily (for example after loading a mini-game subpackage).
+ */
+export type PhysXRuntimeLoader = () => Promise<any>;
+
+/**
+ * Custom script URLs for the standard and SIMD PhysX runtimes.
+ */
+export interface PhysXRuntimeUrls {
   /** The URL of `PhysXRuntimeMode.WebAssembly` mode. */
   wasmModeUrl?: string;
   /** The URL of `PhysXRuntimeMode.WebAssemblySIMD` mode. */
