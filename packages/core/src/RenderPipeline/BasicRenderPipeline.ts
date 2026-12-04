@@ -6,7 +6,6 @@ import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
-import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
 import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
@@ -131,7 +130,7 @@ export class BasicRenderPipeline {
     // Depth use camera's view and projection matrix
     this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.viewProjectionMatrix);
     context.applyVirtualCamera(camera._virtualCamera, depthPassEnabled);
-    this._prepareRender(context);
+    this._prepareRender(context, depthPassEnabled);
 
     const batcherManager = engine._batcherManager;
     cullingResults.sortBatch(batcherManager);
@@ -151,19 +150,18 @@ export class BasicRenderPipeline {
       let depthFormat: TextureFormat | null;
       if (camera.renderTarget) {
         depthFormat = camera.renderTarget._depthFormat;
-      } else if (rhi._options.depth && rhi._options.stencil) {
-        depthFormat = TextureFormat.Depth24Stencil8;
-      } else if (rhi._options.depth) {
-        depthFormat = TextureFormat.Depth24;
-      } else if (rhi._options.stencil) {
-        depthFormat = TextureFormat.Stencil;
       } else {
-        depthFormat = null;
+        const needsStencil = rhi._options.stencil || cullingResults.forwardNeedsUIStencil;
+        if (rhi._options.depth) {
+          depthFormat = needsStencil ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24;
+        } else {
+          depthFormat = needsStencil ? TextureFormat.Stencil : null;
+        }
       }
-      const viewport = camera.pixelViewport;
+      const { z: width, w: height } = context.cameraPixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
-        viewport.width,
-        viewport.height,
+        width,
+        height,
         camera._getInternalColorTextureFormat(),
         depthFormat,
         false,
@@ -177,8 +175,8 @@ export class BasicRenderPipeline {
       if (this._shouldCopyBackgroundColor) {
         const colorTexture = camera.renderTarget?.getColorTexture(0);
         this._copyBackgroundTexture = pool.allocateTexture(
-          viewport.width,
-          viewport.height,
+          width,
+          height,
           colorTexture?.format ?? TextureFormat.R8G8B8A8_UNorm,
           false,
           colorTexture?.isSRGBColorSpace ?? false,
@@ -275,10 +273,6 @@ export class BasicRenderPipeline {
     }
 
     const maskManager = scene._maskManager;
-    if (finalClearFlags & CameraClearFlags.Stencil) {
-      maskManager.hasStencilWritten = false;
-    }
-
     opaqueQueue.render(context, PipelineStage.Forward);
     alphaTestQueue.render(context, PipelineStage.Forward);
     if (finalClearFlags & CameraClearFlags.Color) {
@@ -378,31 +372,14 @@ export class BasicRenderPipeline {
     const { material } = renderElement;
     const materialSubShader = material.shader.subShaders[0];
     const replacementShader = context.replacementShader;
-    if (replacementShader) {
-      const replacementSubShaders = replacementShader.subShaders;
-      const { replacementTag } = context;
-      if (replacementTag) {
-        let replacementSuccess = false;
-        for (let j = 0, m = replacementSubShaders.length; j < m; j++) {
-          const subShader = replacementSubShaders[j];
-          if (subShader.getTagValue(replacementTag) === materialSubShader.getTagValue(replacementTag)) {
-            this._pushRenderElementByType(renderElement, subShader);
-            replacementSuccess = true;
-          }
-        }
-
-        if (
-          !replacementSuccess &&
-          context.replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader
-        ) {
-          this._pushRenderElementByType(renderElement, materialSubShader);
-        }
-      } else {
-        this._pushRenderElementByType(renderElement, replacementSubShaders[0]);
-      }
-    } else {
-      this._pushRenderElementByType(renderElement, materialSubShader);
-    }
+    const subShader = replacementShader
+      ? replacementShader._getReplacementSubShader(
+          materialSubShader,
+          context.replacementTag,
+          context.replacementFailureStrategy
+        )
+      : materialSubShader;
+    if (subShader) this._pushRenderElementByType(renderElement, subShader);
   }
 
   private _pushRenderElementByType(renderElement: RenderElement, subShader: SubShader): void {
@@ -417,6 +394,16 @@ export class BasicRenderPipeline {
         shaderPass._renderStateDataMap,
         renderElement.material.shaderData
       );
+
+      // Inspect every pass before deduplicating queues (Forward and DepthOnly can share a queue).
+      if (renderElement._needsUIStencil(shaderPass)) {
+        const stage = shaderPass.getTagValue(RenderContext.pipelineStageKey);
+        if (stage === PipelineStage.Forward) {
+          cullingResults.forwardNeedsUIStencil = true;
+        } else if (stage === PipelineStage.DepthOnly && renderQueueType !== RenderQueueType.Transparent) {
+          cullingResults.depthNeedsUIStencil = true;
+        }
+      }
 
       const flag = 1 << renderQueueType;
       if (pushedQueueFlags & flag) {
@@ -478,7 +465,7 @@ export class BasicRenderPipeline {
     rhi.drawPrimitive(mesh._primitive, mesh.subMesh, program);
   }
 
-  private _prepareRender(context: RenderContext): void {
+  private _prepareRender(context: RenderContext, depthPassEnabled: boolean): void {
     const camera = context.camera;
     const { engine, enableFrustumCulling, cullingMask, _frustum: frustum } = camera;
     const { _renderers: renderers, _canvases: canvases } = camera.scene!._componentsManager;
@@ -511,7 +498,7 @@ export class BasicRenderPipeline {
       if (!canvas._canRender(camera)) {
         continue;
       }
-      canvas._prepareRender(context);
+      canvas._prepareRender(context, depthPassEnabled);
       const canvasElements = canvas._batchedRenderElements;
       for (let j = 0, m = canvasElements.length; j < m; j++) {
         this.pushRenderElement(context, canvasElements[j]);

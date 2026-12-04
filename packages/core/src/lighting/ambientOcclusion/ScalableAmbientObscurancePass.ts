@@ -52,8 +52,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
   override onRender(context: RenderContext, depthRenderTarget: RenderTarget): void {
     const { engine } = this;
     const { camera } = context;
-    const { pixelViewport } = camera;
-    const { width, height } = pixelViewport;
+    const { z: width, w: height } = context.cameraPixelViewport;
     const format = TextureFormat.R8G8B8_UNorm;
 
     this._saoRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
@@ -118,10 +117,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
       Math.pow(Math.sin(ambientOcclusion.minHorizonAngle), 2.0)
     );
 
-    const projectionScale = Math.min(
-      0.5 * projectionScaleX * pixelViewport.width,
-      0.5 * projectionScaleY * pixelViewport.height
-    );
+    const projectionScale = Math.min(0.5 * projectionScaleX * width, 0.5 * projectionScaleY * height);
     const farPlaneOverEdgeDistance = -camera.farClipPlane / ambientOcclusion.bilateralThreshold;
     shaderData.setFloat(ScalableAmbientObscurancePass._projectionScaleRadiusProp, radius * projectionScale);
     shaderData.setFloat(ScalableAmbientObscurancePass._farPlaneOverEdgeDistanceProp, farPlaneOverEdgeDistance);

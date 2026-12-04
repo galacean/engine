@@ -72,6 +72,43 @@ export class BasicResources {
     return renderStates;
   }
 
+  private static _uiMaskReadStates = new Map<number, RenderStateElementMap>();
+  private static _uiMaskWriteStates = new Map<number, RenderStateElementMap>();
+
+  /** Each active UI plane uses one bit. SpriteMask keeps its layer counts. */
+  static getUIMaskReadStates(bits: number): RenderStateElementMap {
+    let states = this._uiMaskReadStates.get(bits);
+    if (!states) {
+      states = {
+        [RenderStateElementKey.StencilStateEnabled]: true,
+        [RenderStateElementKey.StencilStateWriteMask]: 0,
+        [RenderStateElementKey.StencilStateMask]: bits,
+        [RenderStateElementKey.StencilStateReferenceValue]: bits,
+        [RenderStateElementKey.StencilStateCompareFunctionFront]: CompareFunction.Equal,
+        [RenderStateElementKey.StencilStateCompareFunctionBack]: CompareFunction.Equal
+      } as RenderStateElementMap;
+      this._uiMaskReadStates.set(bits, states);
+    }
+    return states;
+  }
+
+  static getUIMaskWriteStates(writeMask: number, reference: number): RenderStateElementMap {
+    const key = (writeMask << 8) | reference;
+    let states = this._uiMaskWriteStates.get(key);
+    if (!states) {
+      states = {
+        ...this.getMaskTypeRenderStates(RenderQueueMaskType.Increment),
+        [RenderStateElementKey.StencilStateMask]: 0xff,
+        [RenderStateElementKey.StencilStateWriteMask]: writeMask,
+        [RenderStateElementKey.StencilStateReferenceValue]: reference,
+        [RenderStateElementKey.StencilStatePassOperationFront]: StencilOperation.Replace,
+        [RenderStateElementKey.StencilStatePassOperationBack]: StencilOperation.Replace
+      };
+      this._uiMaskWriteStates.set(key, states);
+    }
+    return states;
+  }
+
   static getMaskTypeRenderStates(maskType: RenderQueueMaskType): RenderStateElementMap {
     const isIncrement = maskType === RenderQueueMaskType.Increment;
     let renderStates: RenderStateElementMap | null;
@@ -114,8 +151,26 @@ export class BasicResources {
    * Use triangle to blit texture, ref: https://michaldrobot.com/2014/04/01/gcn-execution-patterns-in-full-screen-passes/ .
    */
   readonly blitMesh: ModelMesh;
+  private _uiMaskQuad: ModelMesh;
+  get uiMaskQuad(): ModelMesh {
+    // Unit quad, allocated only by a stencil writer.
+    return (this._uiMaskQuad ??= this._createBlitMesh(
+      this.engine,
+      new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0])
+    ));
+  }
   readonly flipYBlitMesh: ModelMesh;
   readonly blitMaterial: Material;
+  private _overlayBlitMaterial: Material;
+  get overlayBlitMaterial(): Material {
+    if (!this._overlayBlitMaterial) {
+      const material = (this._overlayBlitMaterial = this.blitMaterial.clone());
+      material.shaderData.setFloat("premultipliedSourceOver", 1);
+      material._addReferCount(1);
+    }
+    return this._overlayBlitMaterial;
+  }
+
   readonly blitScreenMaterial: Material;
 
   readonly whiteTexture2D: Texture2D;
@@ -126,6 +181,7 @@ export class BasicResources {
   readonly spriteDefaultMaterial: Material;
   readonly textDefaultMaterial: Material;
   readonly spriteMaskDefaultMaterial: Material;
+  readonly uiMaskStencilMaterial: Material;
 
   readonly meshMagentaMaterial: Material;
   readonly particleMagentaMaterial: Material;
@@ -204,6 +260,8 @@ export class BasicResources {
     this.textDefaultMaterial = this._create2DMaterial(engine, shaders.text);
     this.spriteMaskDefaultMaterial = this._create2DMaterial(engine, shaders.spriteMask);
 
+    this.uiMaskStencilMaterial = this._create2DMaterial(engine, shaders.uiMaskStencil);
+
     this.meshMagentaMaterial = this._createMagentaMaterial(engine, shaders.unlit);
     this.particleMagentaMaterial = this._createMagentaMaterial(engine, shaders.particle);
   }
@@ -237,7 +295,7 @@ export class BasicResources {
     mesh.setVertexElements([new VertexElement("POSITION_UV", 0, VertexElementFormat.Vector4, 0)]);
     const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, true);
     mesh.setVertexBufferBinding(buffer, 16);
-    mesh.addSubMesh(0, 3, MeshTopology.Triangles);
+    mesh.addSubMesh(0, vertices.length / 4, MeshTopology.Triangles);
     engine.resourceManager.addContentRestorer(
       new (class extends ContentRestorer<ModelMesh> {
         constructor() {

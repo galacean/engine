@@ -28,7 +28,8 @@ import {
   Texture2DArray,
   TextureCube,
   TextureCubeFace,
-  TextureFormat
+  TextureFormat,
+  Utils
 } from "@galacean/engine-core";
 import { Color, Vector4 } from "@galacean/engine-math";
 import { GLBuffer } from "./GLBuffer";
@@ -111,11 +112,19 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _extensions: GLExtensions;
   private _capability: GLCapability;
   private _renderer: string;
-  private _webCanvas: HTMLCanvasElement | OffscreenCanvas;
+  private _canvas: WebCanvas;
+  private _defaultFramebufferAlpha = true;
+  private _defaultFramebufferSamples: number | undefined;
+  private _resolveFrameBuffer: WebGLFramebuffer | null = null;
+  private _resolveColor: WebGLRenderbuffer | null = null;
+  private _resolveWidth = 0;
+  private _resolveHeight = 0;
+  private _copyFrameBuffer: WebGLFramebuffer | null = null;
 
   private _activeTextureID: number;
   private _activeTextures: (GLTexture | null)[] = new Array(32);
 
+  private readonly _pixelViewport = new Vector4();
   private _lastViewport: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
@@ -211,12 +220,14 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         throw new Error("WebGL2 is not supported.");
       }
       this._gl = gl;
+      this._defaultFramebufferAlpha = gl.getContextAttributes()?.alpha !== false;
       this._initGLState(gl);
     } finally {
       webCanvas.removeEventListener("webglcontextcreationerror", this._onContextCreationError, false);
     }
 
-    this._webCanvas = webCanvas;
+    this._canvas = canvas as WebCanvas;
+    canvas._sizeUpdateFlagManager.addListener(this._releaseCopyBuffers);
     this._onDeviceLost = onDeviceLost;
     this._onDeviceRestored = onDeviceRestored;
     webCanvas.addEventListener("webglcontextlost", this._onWebGLContextLost, false);
@@ -392,6 +403,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         gl.stencilMask(0xff);
         stencilState.writeMask = 0xff;
       }
+      if (!this._scissorEnable) {
+        (this._activeRenderTarget ?? engine._renderContext.screenStencil)._hasStencilWritten = false;
+      }
     }
     gl.clear(clearFlag);
   }
@@ -441,10 +455,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
-    const width = bufferWidth * viewport.z;
-    const height = bufferHeight * viewport.w;
-    const x = viewport.x * bufferWidth;
-    const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, isFlipProjection, pixels);
+    const { x, y, z: width, w: height } = pixels;
     const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
     this._activeIsFullViewport = isFullViewport;
     this.viewport(x, y, width, height);
@@ -523,10 +536,12 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       }
     }
 
-    const xStart = viewport.x * srcWidth;
-    const xEnd = xStart + blitWidth;
-    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : srcHeight - viewport.y * srcHeight - blitHeight;
-    const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !needFlipY, pixels);
+    const xStart = pixels.x;
+    const xEnd = xStart + pixels.z;
+    const yStart = needFlipY ? pixels.y + pixels.w : pixels.y;
+    const yEnd = needFlipY ? pixels.y : pixels.y + pixels.w;
 
     gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
   }
@@ -537,19 +552,76 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const bufferHeight = this.getMainFrameBufferHeight();
     const srcWidth = srcRT ? srcRT.width : bufferWidth;
     const srcHeight = srcRT ? srcRT.height : bufferHeight;
-    const copyWidth = grabTexture.width;
-    const copyHeight = grabTexture.height;
-    const flipY = !srcRT;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !!srcRT, this._pixelViewport);
+    const { x: xStart, y: yStart, z: copyWidth, w: copyHeight } = this._pixelViewport;
 
-    const xStart = viewport.x * srcWidth;
-    const yStart = flipY ? srcHeight - viewport.y * srcHeight - copyHeight : viewport.y * srcHeight;
+    const glTexture = grabTexture._platformTexture as GLTexture;
+    if (
+      !srcRT &&
+      !this._mainFrameBuffer &&
+      !this._defaultFramebufferAlpha &&
+      grabTexture.format === TextureFormat.R8G8B8A8_UNorm
+    ) {
+      // copyTexSubImage2D requires an alpha channel in the source when copying to RGBA8.
+      const drawFB = (this._copyFrameBuffer ??= gl.createFramebuffer());
+      this._bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (this._scissorEnable) gl.disable(gl.SCISSOR_TEST);
+      const samples = (this._defaultFramebufferSamples ??= gl.getParameter(gl.SAMPLES) as number);
+      if (samples > 0) {
+        // A multisample resolve requires identical formats and source/destination rectangles.
+        const width = xStart + copyWidth;
+        const height = yStart + copyHeight;
+        this._resolveFrameBuffer ??= gl.createFramebuffer();
+        this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._resolveFrameBuffer);
+        if (!this._resolveColor || this._resolveWidth < width || this._resolveHeight < height) {
+          const nextWidth = Math.max(this._resolveWidth, width);
+          const nextHeight = Math.max(this._resolveHeight, height);
+          this._resolveColor ??= gl.createRenderbuffer();
+          gl.bindRenderbuffer(gl.RENDERBUFFER, this._resolveColor);
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGB8, nextWidth, nextHeight);
+          gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, this._resolveColor);
+          gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+          this._resolveWidth = nextWidth;
+          this._resolveHeight = nextHeight;
+        }
+        gl.blitFramebuffer(
+          xStart,
+          yStart,
+          width,
+          height,
+          xStart,
+          yStart,
+          width,
+          height,
+          gl.COLOR_BUFFER_BIT,
+          gl.NEAREST
+        );
+        this._bindFramebuffer(gl.READ_FRAMEBUFFER, this._resolveFrameBuffer);
+      }
+      this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFB);
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, glTexture._target, glTexture._glTexture, 0);
+      gl.blitFramebuffer(
+        xStart,
+        yStart,
+        xStart + copyWidth,
+        yStart + copyHeight,
+        0,
+        0,
+        copyWidth,
+        copyHeight,
+        gl.COLOR_BUFFER_BIT,
+        gl.NEAREST
+      );
+      if (this._scissorEnable) gl.enable(gl.SCISSOR_TEST);
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, glTexture._target, null, 0);
+      this._bindFramebuffer(gl.FRAMEBUFFER, null);
+      return;
+    }
 
     // @ts-ignore
     const frameBuffer = srcRT?._platformRenderTarget._frameBuffer ?? this._mainFrameBuffer;
 
     this._bindFramebuffer(gl.FRAMEBUFFER, frameBuffer);
-
-    const glTexture = grabTexture._platformTexture as GLTexture;
 
     this.bindTexture(glTexture);
 
@@ -606,7 +678,20 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     return this.gl.isContextLost();
   }
 
+  /** @internal */
+  readonly _releaseCopyBuffers = (): void => {
+    const gl = this._gl;
+    if (this._copyFrameBuffer && gl.isFramebuffer(this._copyFrameBuffer)) gl.deleteFramebuffer(this._copyFrameBuffer);
+    if (this._resolveFrameBuffer && gl.isFramebuffer(this._resolveFrameBuffer))
+      gl.deleteFramebuffer(this._resolveFrameBuffer);
+    if (this._resolveColor && gl.isRenderbuffer(this._resolveColor)) gl.deleteRenderbuffer(this._resolveColor);
+    this._copyFrameBuffer = this._resolveFrameBuffer = this._resolveColor = null;
+    this._resolveWidth = this._resolveHeight = 0;
+  };
+
   resetState(): void {
+    this._releaseCopyBuffers();
+    this._defaultFramebufferSamples = undefined;
     this._readFrameBuffer = null;
     this._enableGlobalDepthBias = false;
     this._currentBindShaderProgram = null;
@@ -654,7 +739,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   destroy(): void {
     this._clearActiveRenderTargetState();
-    const webCanvas = this._webCanvas;
+    this._releaseCopyBuffers();
+    this._canvas._sizeUpdateFlagManager.removeListener(this._releaseCopyBuffers);
+    const webCanvas = this._canvas._webCanvas;
     webCanvas.removeEventListener("webglcontextlost", this._onWebGLContextLost, false);
     webCanvas.removeEventListener("webglcontextrestored", this._onWebGLContextRestored, false);
   }

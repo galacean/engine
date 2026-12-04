@@ -3,6 +3,7 @@ import {
   Entity,
   ISpriteAssembler,
   ISpriteRenderer,
+  type Material,
   MathUtil,
   RendererUpdateFlags,
   SimpleSpriteAssembler,
@@ -12,6 +13,7 @@ import {
   SpriteModifyFlags,
   SpriteTileMode,
   TiledSpriteAssembler,
+  Vector4,
   ignoreClone
 } from "@galacean/engine";
 import { CanvasRenderMode } from "../../enums/CanvasRenderMode";
@@ -109,7 +111,7 @@ export class Image extends UIRenderer implements ISpriteRenderer {
       }
       this._dirtyUpdateFlag |= ImageUpdateFlags.WorldVolumeUVAndColor;
       if (value) {
-        this._addResourceReferCount(value, 1);
+        this._retainOwnedResource(value);
         value._updateFlagManager.addListener(this._onSpriteChange);
         this.shaderData.setTexture(UIRenderer._textureProperty, value.texture);
       } else {
@@ -153,6 +155,21 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     target.drawMode = this._drawMode;
   }
 
+  override _getLocalSortRect(out: Vector4): void {
+    const { pivot, size } = this.entity.transform as UITransform;
+    if (this._drawMode === SpriteDrawMode.Simple) {
+      const positions = this._sprite!._getPositions();
+      out.set(
+        (positions[0].x - pivot.x) * size.x,
+        (positions[0].y - pivot.y) * size.y,
+        (positions[3].x - pivot.x) * size.x,
+        (positions[3].y - pivot.y) * size.y
+      );
+    } else {
+      out.set(-pivot.x * size.x, -pivot.y * size.y, (1 - pivot.x) * size.x, (1 - pivot.y) * size.y);
+    }
+  }
+
   protected override _updateBounds(worldBounds: BoundingBox): void {
     const sprite = this._sprite;
     const rootCanvas = this._getRootCanvas();
@@ -176,7 +193,17 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     }
   }
 
-  protected override _render(context): void {
+  protected override _getEffectiveMaterial(): Material | null {
+    const material = this.getMaterial();
+    if (material?.destroyed) return this._engine._getUIDefaultMaterial();
+    return material?.shader ? material : null;
+  }
+
+  protected override _render(
+    context,
+    renderElements = this._getRootCanvas()!._renderElements,
+    referenceResolutionPerUnit = this._getRootCanvas()!.referenceResolutionPerUnit
+  ): void {
     const { _sprite: sprite } = this;
     const transform = <UITransform>this._transformEntity!.transform;
     const { x: width, y: height } = transform.size;
@@ -184,13 +211,9 @@ export class Image extends UIRenderer implements ISpriteRenderer {
       return;
     }
 
-    let material = this.getMaterial();
+    const material = this._getEffectiveMaterial();
     if (!material) {
       return;
-    }
-    // @todo: This question needs to be raised rather than hidden.
-    if (material.destroyed) {
-      material = this._engine._getUIDefaultMaterial();
     }
 
     const alpha = this._getGlobalAlpha();
@@ -199,7 +222,6 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     }
 
     let { _dirtyUpdateFlag: dirtyUpdateFlag } = this;
-    const canvas = this._getRootCanvas()!;
     // Update position
     if (dirtyUpdateFlag & RendererUpdateFlags.WorldVolume) {
       this._assembler.updatePositions(
@@ -210,7 +232,7 @@ export class Image extends UIRenderer implements ISpriteRenderer {
         transform.pivot,
         false,
         false,
-        canvas.referenceResolutionPerUnit
+        referenceResolutionPerUnit
       );
       dirtyUpdateFlag &= ~RendererUpdateFlags.WorldVolume;
     }
@@ -233,9 +255,7 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     const subChunk = this._subChunk;
     renderElement.set(this, material, subChunk.chunk.primitive, subChunk.subMesh, this.sprite!.texture, subChunk);
     renderElement.subShader = material.shader.subShaders[0];
-    renderElement.priority = canvas.sortOrder;
-    renderElement.distanceForSort = canvas._sortDistance;
-    canvas._renderElements.push(renderElement);
+    renderElements.push(renderElement);
   }
 
   @ignoreClone

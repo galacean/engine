@@ -1,7 +1,7 @@
 Shader "2D/Text" {
   SubShader "Default" {
     Pass "Default" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", uiMask = "Shader" }
 
       BlendState = {
         Enabled = true;
@@ -32,6 +32,8 @@ Shader "2D/Text" {
         vec4 v_color;
       };
 
+      #include "ShaderLibrary/UI/MaskClip.glsl"
+
       mat4 renderer_MVPMat;
       sampler2D renderElement_TextTexture;
 
@@ -45,8 +47,13 @@ Shader "2D/Text" {
 
       void TextFragment(v2f v) {
         vec4 texColor = texture2D(renderElement_TextTexture, v.v_uv);
-          float coverage = texColor.r;
-        gl_FragColor = vec4(v.v_color.rgb, v.v_color.a * coverage);
+        float coverage = texColor.r;
+        vec4 finalColor = vec4(v.v_color.rgb, v.v_color.a * coverage);
+        #ifdef RENDERER_UI_MASK
+        clipUI();
+        #endif
+
+        gl_FragColor = finalColor;
       }
     }
   }

@@ -15,6 +15,8 @@ export class RenderTarget extends GraphicsResource {
   _platformRenderTarget: IPlatformRenderTarget;
 
   /** @internal */
+  _hasStencilWritten = false;
+  /** @internal */
   _depth: Texture | TextureFormat | null;
   /** @internal */
   _antiAliasing: number;
@@ -272,6 +274,7 @@ export class RenderTarget extends GraphicsResource {
    * @internal
    */
   override _rebuild(): void {
+    this._hasStencilWritten = false;
     this._platformRenderTarget = this._engine._hardwareRenderer.createPlatformRenderTarget(this);
     this._engine._renderingStatistics._textureMemory += this._memorySize;
   }

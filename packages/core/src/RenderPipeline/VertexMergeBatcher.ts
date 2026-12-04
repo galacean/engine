@@ -1,5 +1,5 @@
 import { SpriteMask, SpriteMaskInteraction, SpriteRenderer } from "../2d";
-import { ShaderTagKey } from "../shader";
+import { ShaderTagKey, type SubShader } from "../shader";
 import { RenderElement } from "./RenderElement";
 
 /**
@@ -8,19 +8,26 @@ import { RenderElement } from "./RenderElement";
 export class VertexMergeBatcher {
   protected static _disableBatchTag: ShaderTagKey = ShaderTagKey.getByName("spriteDisableBatching");
 
+  static disablesBatching(subShader: SubShader): boolean {
+    return subShader.passes.some((pass) => pass.getTagValue(VertexMergeBatcher._disableBatchTag) === true);
+  }
+
   static canBatchSprite(preElement: RenderElement, curElement: RenderElement): boolean {
     const preRenderer = <SpriteRenderer>preElement.component;
     const renderer = <SpriteRenderer>curElement.component;
-    const maskInteraction = preRenderer.maskInteraction;
+    const clip = preElement._uiClip;
+    if (clip !== curElement._uiClip) return false;
 
-    // Order: cheap reference checks → mask state → tag lookup (rare opt-out)
+    // UI coverage belongs to the shared ancestor scope; scene sprites use layer/interaction.
     return (
       preElement.subChunk!.chunk === curElement.subChunk!.chunk &&
       preElement.texture === curElement.texture &&
       preElement.material === curElement.material &&
-      maskInteraction === renderer.maskInteraction &&
-      (maskInteraction === SpriteMaskInteraction.None || preRenderer.maskLayer === renderer.maskLayer) &&
-      curElement.subShader.passes[0].getTagValue(VertexMergeBatcher._disableBatchTag) !== true
+      (clip !== null ||
+        (preRenderer.maskInteraction === renderer.maskInteraction &&
+          (preRenderer.maskInteraction === SpriteMaskInteraction.None ||
+            preRenderer.maskLayer === renderer.maskLayer))) &&
+      !VertexMergeBatcher.disablesBatching(curElement.subShader)
     );
   }
 

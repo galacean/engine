@@ -44,7 +44,7 @@ export class RenderState extends DataObject {
     const hardwareRenderer = engine._hardwareRenderer;
     const lastRenderState = engine._lastRenderState;
     const context = engine._renderContext;
-    this.blendState._apply(hardwareRenderer, lastRenderState, customRenderStates);
+    this.blendState._apply(hardwareRenderer, lastRenderState, customRenderStates, context.colorWriteMask);
     this.depthState._apply(hardwareRenderer, lastRenderState, customRenderStates);
     this.stencilState._apply(hardwareRenderer, lastRenderState, customRenderStates);
     this.rasterState._apply(

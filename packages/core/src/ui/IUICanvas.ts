@@ -1,3 +1,4 @@
+import type { Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Entity } from "../Entity";
 import { RenderContext } from "../RenderPipeline/RenderContext";
@@ -13,5 +14,6 @@ export interface IUICanvas {
   _renderElements: RenderElement[];
   _batchedRenderElements: RenderElement[];
   _canRender(camera: Camera): boolean;
-  _prepareRender(renderContext: RenderContext): void;
+  _getBatchBounds(first: number, last: number, out: Vector4): void;
+  _prepareRender(renderContext: RenderContext, depthPassEnabled?: boolean): void;
 }
