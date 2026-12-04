@@ -705,7 +705,8 @@ it("installs and resolves the headless engine and its PhysX runtime independentl
       source,
       'import { MeshRenderer, PrimitiveMesh } from "@galacean/engine";\n' +
         'import { HeadlessEngine } from "@galacean/engine-rhi-null";\n' +
-        "async function run() { const e = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } }); const r = e.sceneManager.activeScene!.createRootEntity().addComponent(MeshRenderer); r.mesh = PrimitiveMesh.createCuboid(e, 1, 2, 3); e.destroy(); }"
+        'import { PhysXPhysics, PhysXRuntimeMode, type PhysXRuntimeLoader, type PhysXRuntimeUrls } from "@galacean/engine-physics-physx";\n' +
+        'async function run() { const e = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } }); const r = e.sceneManager.activeScene!.createRootEntity().addComponent(MeshRenderer); r.mesh = PrimitiveMesh.createCuboid(e, 1, 2, 3); const loader: PhysXRuntimeLoader = () => Promise.resolve({}); const urls: PhysXRuntimeUrls = { wasmModeUrl: "physx.js" }; void new PhysXPhysics(PhysXRuntimeMode.Auto, loader); void new PhysXPhysics(PhysXRuntimeMode.WebAssembly, urls); e.destroy(); }'
     );
     for (const resolution of ["Node16", "Bundler", "Node10"] as const) {
       const config = {

@@ -37,6 +37,8 @@ UMD、ESM 和 CommonJS 入口默认从同级的 `./libs/` 加载包内运行时�
 
 在模块 Worker 中覆写加载器地址时，请传入绝对 URL。例如，在 Worker 入口用 `new URL("./physx/physx.release.mjs", import.meta.url).href` 解析同目录下的相对路径。
 
+如需自定义装载方式（如小游戏分包、`WXWebAssembly` 或预加载的 `wasmBinary`），可将加载回调 `PhysXRuntimeLoader`（`() => Promise<any>`）作为构造函数的第二个参数传入。若工厂函数延后挂载到全局对象，建议包一层箭头函数（`() => ...`）；传入自定义加载器时 `runtimeMode` 不参与选择。
+
 ## 后端说明
 
 PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则选择标准构建。启动时只加载所选模式的 JavaScript 加载器和配套的 WASM，压缩前合计约为标准版 2.3 MiB、SIMD 版 2.8 MiB。
