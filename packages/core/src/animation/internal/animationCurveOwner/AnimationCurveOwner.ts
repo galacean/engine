@@ -39,11 +39,16 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   fixedPoseValue: V;
   baseEvaluateData: IEvaluateData<V> = { curKeyframeIndex: 0, value: null! };
   crossEvaluateData: IEvaluateData<V> = { curKeyframeIndex: 0, value: null! };
-  referenceTargetValue: V;
   cureType: IAnimationCurveCalculator<V>;
   updateMark: number = 0;
 
   private _assembler: IAnimationCurveOwnerAssembler<V>;
+  private _writableTarget?: V;
+  private _outputValue?: V;
+
+  get referenceTargetValue(): V {
+    return this._writableTarget ?? this._assembler.getTargetValue();
+  }
 
   constructor(
     target: Entity,
@@ -63,8 +68,9 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     this._assembler = <IAnimationCurveOwnerAssembler<V>>new assemblerType();
     this._assembler.initialize(this);
 
-    if (cureType._isCopyMode) {
-      this.referenceTargetValue = this._assembler.getTargetValue();
+    // With separate read and write paths, a mutable read result may not be the write target.
+    if (cureType._isCopyMode && (!getProperty || getProperty === property)) {
+      this._writableTarget = this._assembler.getTargetValue();
     }
   }
 
@@ -133,7 +139,16 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   }
 
   revertDefaultValue(): void {
-    this._assembler.setTargetValue(this.defaultValue);
+    const reference = this._writableTarget;
+    if (reference) {
+      this.cureType._setValue(this.defaultValue, reference);
+      return;
+    }
+    let value = this.defaultValue;
+    if (this.cureType._isCopyMode) {
+      value = this.cureType._setValue(value, this._getOutputValue());
+    }
+    this._assembler.setTargetValue(value);
   }
 
   getEvaluateValue(out: V): V {
@@ -146,52 +161,52 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   }
 
   saveDefaultValue(): void {
-    if (this.cureType._isCopyMode) {
-      this.cureType._setValue(this.referenceTargetValue, this.defaultValue);
-    } else {
-      this.defaultValue = this._assembler.getTargetValue();
-    }
+    this.defaultValue = this.cureType._setValue(this.referenceTargetValue, this.defaultValue);
   }
 
   saveFixedPoseValue(): void {
-    if (this.cureType._isCopyMode) {
-      this.cureType._setValue(this.referenceTargetValue, this.fixedPoseValue);
-    } else {
-      this.fixedPoseValue = this._assembler.getTargetValue();
-    }
+    this.fixedPoseValue = this.cureType._setValue(this.referenceTargetValue, this.fixedPoseValue);
   }
 
   applyValue(value: V, weight: number, additive: boolean): void {
-    const cureType = this.cureType;
-
-    if (additive) {
-      const assembler = this._assembler;
-
-      if (cureType._isCopyMode) {
-        cureType._additiveValue!(value, weight, this.referenceTargetValue);
+    const { cureType, _assembler: assembler, _writableTarget: reference } = this;
+    if (reference) {
+      if (additive) {
+        cureType._additiveValue!(value, weight, reference);
+      } else if (weight === 1) {
+        cureType._setValue(value, reference);
       } else {
-        const originValue = assembler.getTargetValue();
-        const additiveValue = cureType._additiveValue!(value, weight, originValue);
-        assembler.setTargetValue(additiveValue);
+        cureType._lerpValue!(reference, value, weight, reference);
       }
-    } else {
-      if (weight === 1.0) {
-        if (cureType._isCopyMode) {
-          cureType._setValue(value, this.referenceTargetValue);
-        } else {
-          this._assembler.setTargetValue(value);
-        }
-      } else {
-        if (cureType._isCopyMode) {
-          const targetValue = this.referenceTargetValue;
-          cureType._lerpValue!(targetValue, value, weight, targetValue);
-        } else {
-          const originValue = this._assembler.getTargetValue();
-          const lerpValue = cureType._lerpValue!(originValue, value, weight);
-          this._assembler.setTargetValue(lerpValue);
-        }
-      }
+      return;
     }
+
+    if (cureType._isCopyMode) {
+      const output = this._getOutputValue();
+      if (additive || weight !== 1) {
+        const current = assembler.getTargetValue();
+        if (current !== output) cureType._setValue(current, output);
+        value = additive
+          ? cureType._additiveValue!(value, weight, output)
+          : cureType._lerpValue!(output, value, weight, output);
+      } else {
+        value = cureType._setValue(value, output);
+      }
+    } else if (additive) {
+      value = cureType._additiveValue!(value, weight, assembler.getTargetValue());
+    } else if (weight !== 1) {
+      value = cureType._lerpValue!(assembler.getTargetValue(), value, weight);
+    }
+    assembler.setTargetValue(value);
+  }
+
+  private _getOutputValue(): V {
+    let output = this._outputValue;
+    if (!output) {
+      const sample = this.defaultValue as { clone(): KeyframeValueType } | { slice(): KeyframeValueType };
+      output = this._outputValue = ("clone" in sample ? sample.clone() : sample.slice()) as V;
+    }
+    return output;
   }
 
   private _lerpValue(srcValue: V, destValue: V, crossWeight: number): KeyframeValueType {
