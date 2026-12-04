@@ -315,7 +315,8 @@ export function bindProxy(
   for (let i = 0; i < render.renderMap.length; i++) {
     const p = renderPoints[render.renderMap[i]];
     let best = Infinity;
-    for (const f of faces) {
+    for (let k = 0, m = faces.length; k < m; k++) {
+      const f = faces[k];
       const { min, max, a, b, c } = f;
       const dx = Math.max(min.x - p.x, p.x - max.x, 0),
         dy = Math.max(min.y - p.y, p.y - max.y, 0),
