@@ -1,0 +1,22 @@
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_a3c79ce84ffdc2 5,79-80,82,104-105,107-109
+packages/shader/src/ShaderLibrary/Common/Normal.glsl
+  h_a3c79ce84ffdc2 6-30
+packages/shader/src/ShaderLibrary/PBR/VertexPBR.glsl
+  h_a3c79ce84ffdc2 4-5,68-69,71,78-79,82-84
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  h_a3c79ce84ffdc2 102,104,110-111,113-115
+tests/src/core/shader/TangentSpaceConsistency.test.ts
+  h_a3c79ce84ffdc2 1-503
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3cfc6fe749c74b3bdd19bd865e71800cfcb7e6d6",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
