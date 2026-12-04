@@ -87,7 +87,11 @@ export class BuildingManager extends BuildingRuntime {
   override bind(options: {
     camera: Camera;
     terrain?: ConstructionTerrainSource;
-    precompileDetailRenderers?: (root: Entity, signal: AbortSignal) => Promise<void>;
+    precompileDetailRenderers?: (
+      root: Entity,
+      signal: AbortSignal,
+      pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number }
+    ) => Promise<void>;
   }): void {
     if (options.camera.destroyed || options.camera.engine !== this.engine) throw Error("Invalid building camera");
     this.activeCamera = options.camera;

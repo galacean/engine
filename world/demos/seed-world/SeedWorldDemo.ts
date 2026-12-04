@@ -246,6 +246,7 @@ import {
 import {
   collectSeedWorldRendererVariants,
   createSeedWorldShaderVariantSnapshotter,
+  findMissingSeedWorldShaderVariants,
   hasParallelShaderCompile,
   warmupSeedWorldRendererVariants,
   warmupSeedWorldShaderVariants,
@@ -1401,9 +1402,9 @@ export async function mountSeedWorldDemo(
       setRockLodCrossFadeEnabled(previousRockLodCrossFade);
     };
     nativeBuildingHost = new NativeBuildingHost(runtimeProject, nativeEditor.editor, scene!, camera, {
-      precompileDetailRenderers: async (detailRoot, signal) => {
+      precompileDetailRenderers: async (detailRoot, signal, pointLights) => {
         if (!precompileShaders || disposed || signal.aborted || !engine || !scene) return;
-        const variants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], {
+        const collectOpts = {
           includeInactiveEntities: true,
           includeGpuInstancing: true,
           onlySharedMeshGpuInstancing: true,
@@ -1419,17 +1420,39 @@ export async function mountSeedWorldDemo(
             bloomDirt: false,
             colorAdjustments: false
           }
-        });
-        if (!variants.length) return;
+        } as const;
+        const variants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], collectOpts);
         const parallel = hasParallelShaderCompile(engine);
-        await warmupSeedWorldShaderVariants(engine, variants, {
-          strict: false,
-          signal,
-          frameBudgetMilliseconds: parallel ? 16 : 6,
-          maximumPendingPrograms: parallel ? 16 : 1,
-          pollIntervalMilliseconds: parallel ? 4 : 0,
-          cooldownFrames: parallel ? 0 : 1
-        });
+        if (variants.length) {
+          await warmupSeedWorldShaderVariants(engine, variants, {
+            strict: false,
+            signal,
+            frameBudgetMilliseconds: parallel ? 16 : 6,
+            maximumPendingPrograms: parallel ? 16 : 1,
+            pollIntervalMilliseconds: parallel ? 4 : 0,
+            cooldownFrames: parallel ? 0 : 1
+          });
+        }
+        // Asynchronously warm the alternate point-light state (0 <-> pool budget) in the background
+        // right after LOD1/LOD0 shaders are ready (typically ~37m before entering 28m lantern range),
+        // so walking straight into a village without waiting for idle bgWarmup never triggers sync links.
+        if (parallel && pointLights?.hasLights && !disposed && !signal.aborted && !editorLifetime.signal.aborted) {
+          const allLightVariants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], {
+            ...collectOpts,
+            buildingPointLights: pointLights
+          });
+          const altLightVariants = findMissingSeedWorldShaderVariants(variants, allLightVariants);
+          if (altLightVariants.length) {
+            void warmupSeedWorldShaderVariants(engine, altLightVariants, {
+              strict: false,
+              signal: editorLifetime.signal,
+              frameBudgetMilliseconds: 6,
+              maximumPendingPrograms: 4,
+              cooldownFrames: 1,
+              maxSettledPerFrame: 1
+            }).catch(() => {});
+          }
+        }
       }
     });
     sceneEntityEffectHost = new SeedWorldSceneEntityEffectHost(runtimeProject, nativeEditor.editor, scene!);
@@ -4378,8 +4401,9 @@ export async function mountSeedWorldDemo(
                     signal: editorLifetime.signal,
                     preserveOrder: true,
                     frameBudgetMilliseconds: isTouchMobile ? 6 : 8,
-                    maximumPendingPrograms: parallelBgWarmup ? (isTouchMobile ? 4 : 12) : isTouchMobile ? 1 : 2,
-                    cooldownFrames: isTouchMobile ? 1 : 0,
+                    maximumPendingPrograms: parallelBgWarmup ? (isTouchMobile ? 4 : 8) : isTouchMobile ? 1 : 2,
+                    cooldownFrames: 1,
+                    maxSettledPerFrame: 1,
                     maxFrameIntervalMs: isTouchMobile ? 65 : 80,
                     backoffMilliseconds: isTouchMobile ? 250 : 120,
                     isPaused: isBgWarmupPaused,

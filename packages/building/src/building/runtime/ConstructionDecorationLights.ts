@@ -128,7 +128,7 @@ export class ConstructionDecorationLights {
         light = slot.descriptor,
         energy = (light?.intensity ?? 0) * slot.weight,
         emitter = this.emitters[i];
-      if (light) {
+      if (light && energy > 0) {
         const position = light.position,
           x = position[0],
           y = position[1],
@@ -148,14 +148,22 @@ export class ConstructionDecorationLights {
         this.colors[offset + 1] = light.color[1];
         this.colors[offset + 2] = light.color[2];
         this.colors[offset + 3] = energy;
+        this.metrics.active++;
+      } else {
+        emitter.color.set(0, 0, 0, 1);
       }
-      emitter.enabled = energy > 0;
-      if (emitter.enabled) this.metrics.active++;
+    }
+    // Keep SCENE_POINT_LIGHT_COUNT binary (0 when far from all lanterns, full pool budget when
+    // >= 1 lantern emits). Idle slots carry zero color and zero energy so GLSL early-outs them
+    // with identical shading, avoiding 1->2->3->4 shader-variant recompilation freezes in villages.
+    const poolActive = this.metrics.active > 0;
+    for (let i = 0; i < this.emitters.length; i++) {
+      this.emitters[i].enabled = poolActive;
     }
     this.metrics.updates++;
     this.lastKeepPoolActive = keepPoolActive;
     // Callers may keep the parent active. Only enabled emitters register with the scene.
-    this.root.isActive = keepPoolActive || this.metrics.active > 0;
+    this.root.isActive = keepPoolActive || poolActive;
     const scene = this.root.scene!;
     if (ConstructionDecorationLights.publishers.get(scene) !== this) {
       // Another publisher owned or cleared this scene's masks; force publishIdentity() to rewrite them.

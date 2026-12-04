@@ -1413,7 +1413,7 @@ describe("Building system optimization invariants", () => {
       pool.dispose();
     });
 
-    it("registers only emitting slots and publishes their packed scene indices", () => {
+    it("keeps SCENE_POINT_LIGHT_COUNT binary (0 when idle, full budget when >= 1 lantern emits) and publishes packed masks", () => {
       const manager = new LightManager();
       const data = new ShaderData(ShaderDataGroup.Scene);
       const scene = Object.assign(createMockScene(createMockEngine()), {
@@ -1447,50 +1447,62 @@ describe("Building system optimization invariants", () => {
         expect(data.getInt("scene_MasonryFallbackMask")).toBe(fallbackMask);
       };
 
+      // Far from all lanterns: 0 registered lights even when keepPoolActive is true.
       pool.update([], camera, 1, true);
       render(0, 0);
       pool.update(lights.slice(0, 1), camera, 0);
       render(0, 0);
+      // 1 emitting lantern activates all 4 pool slots (idle slots carry zero color & legacy=0)
+      // so SCENE_POINT_LIGHT_COUNT jumps directly 0 -> 4 without 1->2->3->4 shader churn.
       pool.update(lights.slice(0, 1), camera, 1);
-      render(1, 1);
+      render(4, 0b1111, 0b0001);
+      expect(slots[1].color.r + slots[1].color.g + slots[1].color.b).toBe(0);
 
-      // Disabling a still-bright slot must clear all wall lighting without another pool update.
+      // Disabling a still-bright slot must clear its wall lighting without another pool update.
       slots[0].enabled = false;
-      render(0, 0);
+      render(3, 0b111, 0);
       const otherLights = Array.from({ length: 10 }, () => scene.createRootEntity().addComponent(PointLight));
       slots[0].enabled = true;
-      render(10, 0, 0, 1); // Registered after the ten uploaded lights.
+      // Slots 1..3 remain at indices 0..2 (owned=0b111, legacy=0); slot 0 registers after otherLights -> fallback bit 0.
+      render(10, 0b111, 0, 1);
       slots[0].entity.isActive = false;
-      render(10, 0);
+      render(10, 0b111, 0, 0);
       slots[0].entity.isActive = true;
-      render(10, 0, 0, 1);
+      render(10, 0b111, 0, 1);
       for (const light of otherLights) light.entity.destroy();
-      render(1, 1);
+      // Re-attached slot 0 sits at index 3 (after slots 1..3), so legacy bit moves to index 3.
+      render(4, 0b1111, 0b1000);
 
       slots[0].cullingMask = Layer.Layer0;
-      render(1, 1, 0);
+      render(4, 0b1111, 0);
       slots[0].cullingMask = WorldLayer.Building;
       const external = scene.createRootEntity("External").addComponent(PointLight);
+      // Walking from 1 -> 2 -> 3 -> 4 -> 6 nearby lanterns keeps SCENE_POINT_LIGHT_COUNT constant at 5 (1 external + 4 pool)!
       for (const count of [2, 3, 4, 6]) {
         pool.update(lights.slice(0, count), camera, 1);
         const active = Math.min(count, 4);
         expect(pool.metrics.active).toBe(active);
-        render(active + 1, ((1 << (active + 1)) - 1) & ~2);
+        const macros: ShaderMacro[] = [];
+        manager._updateShaderData(data);
+        camera.entity.getComponent(Script)!.onBeginRender(camera);
+        data.getMacros(macros);
+        expect(macros.find((m) => m.name === "SCENE_POINT_LIGHT_COUNT")?.value).toBe("5");
       }
-      // Removing slot zero moves the last registered emitter into its old scene index.
-      pool.update(lights.slice(1, 4), camera, 1);
-      render(4, 0b1101);
       external.enabled = false;
-      render(3, 0b111);
+      pool.update(lights.slice(1, 4), camera, 1);
+      expect(pool.metrics.active).toBe(3);
+      // Slots 1..3 occupy packed indices 0..2 while re-attached slot 0 occupies index 3.
+      render(4, 0b1111, 0b0111);
 
       lights[1].color = [0, 0, 0];
       lights[2].intensity = 0;
       pool.update(lights.slice(1, 4), camera, 1);
-      render(1, 1);
+      expect(pool.metrics.active).toBe(1);
       camera.entity.transform.setPosition(100, 0, 0);
       pool.update(lights, camera, 0.1);
-      render(1, 1); // Still visibly fading.
+      expect(pool.metrics.active).toBe(1); // Still visibly fading.
       pool.update(lights, camera, 1);
+      expect(pool.metrics.active).toBe(0);
       render(0, 0);
       pool.dispose();
     });

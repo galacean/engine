@@ -24,7 +24,11 @@ export class NativeBuildingHost {
     scene: Scene,
     private readonly camera: Camera,
     private readonly options?: {
-      readonly precompileDetailRenderers?: (root: Entity, signal: AbortSignal) => Promise<void>;
+      readonly precompileDetailRenderers?: (
+        root: Entity,
+        signal: AbortSignal,
+        pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number }
+      ) => Promise<void>;
     }
   ) {
     this.system = BuildingManager.forScene(scene);
