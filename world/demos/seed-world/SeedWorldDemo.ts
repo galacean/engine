@@ -1293,11 +1293,13 @@ export async function mountSeedWorldDemo(
     ) {
       void engine!.resourceManager.load({ type: AssetType.Prefab, url: BUILTIN_BUILDING_ASSETS }).catch(() => {});
     }
-    // Start the checkpoint alongside scene preparation. A restored world can be entered
-    // while its next save is pending or needs a retry through the save control.
+    // Start the checkpoint alongside scene preparation. Persistence reports pending writes
+    // through the save control, and new shared worlds retry their first checkpoint in the background.
     const startupSaveTask =
       runtimeProject.isPersistent && runtimeProject.canSave
-        ? timed("runtimeProject.save (startup)", () => runtimeProject!.save())
+        ? timed("runtimeProject.save (startup)", () =>
+            runtimeProject!.save({ waitForWrite: !sharedStorage || runtimeProject!.restoredFromStorage })
+          )
         : undefined;
     void startupSaveTask?.catch((error) => {
       if (!sharedStorage && !disposed) console.warn("[SeedWorld] Initial local project save failed:", error);
@@ -3727,10 +3729,6 @@ export async function mountSeedWorldDemo(
     shaderAudit?.setPhase("reveal");
     farmingHost?.runtime?.worldPresentation?.setBackgroundShaderWorkPaused(true);
 
-    if (sharedStorage && startupSaveTask && !runtimeProject.restoredFromStorage) {
-      await timed("await initial checkpoint", () => startupSaveTask);
-      if (disposed || editorLifetime.signal.aborted) return;
-    }
     camera.enabled = true;
     progress(1, "Seed World 已就绪");
     try {

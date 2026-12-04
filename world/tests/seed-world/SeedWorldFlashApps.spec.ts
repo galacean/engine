@@ -603,7 +603,7 @@ describe("Seed World 6-app Flash publishing", () => {
     <title>Seed World</title>
     <script type="module" src="./assets/index-abc12345.js"></script>
   </head>
-  <body></body>
+  <body><small id="seed-world-app-version">v9.8.7</small></body>
 </html>
 `;
     fs.writeFileSync(path.join(baseDir, "index.html"), baseHtml, "utf8");
@@ -624,6 +624,7 @@ describe("Seed World 6-app Flash publishing", () => {
       const html = fs.readFileSync(path.join(item.dir, "index.html"), "utf8");
       expect(html).toContain(`<meta name="seed-world-default-template" content="${item.templateId}" />`);
       expect(html).toContain(`<title>${item.title}</title>`);
+      expect(html).toContain('<small id="seed-world-app-version">v9.8.7</small>');
       expect(fs.existsSync(path.join(item.dir, "assets/index-abc12345.js"))).toBe(true);
     }
   });

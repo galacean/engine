@@ -1,4 +1,5 @@
 import "./src/installInsecureContextCryptoFallback.ts";
+import "./page.css";
 import { seedWorldStorageHost, selectSeedWorldSave, type SeedWorldSaveSelection } from "./storage/SeedWorldStorageHost";
 import type { PlanningWorldHandoff } from "./src/planning/spatial/runtime/PlanningWorldSource.ts";
 import { planningStartupSeed } from "./src/planning/spatial/PlanningStartupSeed.ts";

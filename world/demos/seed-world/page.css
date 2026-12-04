@@ -1,0 +1,22 @@
+html,
+body {
+  touch-action: manipulation;
+}
+
+#world-canvas {
+  touch-action: none;
+}
+
+#seed-world-app-version {
+  position: fixed;
+  z-index: 20;
+  top: calc(8px + max(env(safe-area-inset-top, 0px), var(--flash-app-safe-area-inset-top, 0px)));
+  left: calc(10px + max(env(safe-area-inset-left, 0px), var(--flash-app-safe-area-inset-left, 0px)));
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgb(6 10 10 / 72%);
+  color: #e8f4ee;
+  font: 11px/1.3 ui-monospace, monospace;
+  white-space: nowrap;
+  pointer-events: none;
+}

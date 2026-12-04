@@ -645,6 +645,37 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+it("queues a background checkpoint without bypassing the initial write retry interval", async () => {
+  const { RuntimeProjectSession } = await import("../src/project/runtime-project-session");
+  const save = vi.fn<(id: string, pack: RuntimeProjectPackage) => Promise<void>>()
+    .mockRejectedValueOnce(new Error("write failed")).mockResolvedValue(undefined);
+  const storage = { load: async () => undefined, close() {}, save };
+  const session = await RuntimeProjectSession.open("world", project().project, "https://example.com/project.json", {
+    storage,
+    persistence: { initialRetryIntervalMs: 5000 }
+  });
+  vi.useFakeTimers();
+  try {
+    const asset = { virtualPath: "a.json", path: "a.json", type: "JSON" };
+    await session.publishAsset(asset, '{"value":1}');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(session.persistenceStatus.state).toBe("failed");
+
+    await session.publishAsset(asset, '{"value":2}');
+    await session.save({ waitForWrite: false });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.lastCall?.[1].contents["a.json"]).toBe('{"value":2}');
+    expect(session.persistenceStatus.state).toBe("saved");
+  } finally {
+    session.dispose();
+    vi.useRealTimers();
+  }
+});
+
 it("serializes asset patches against the accepted package and rejects a concurrent stale full publication", async () => {
   const { RuntimeProjectSession } = await import("../src/project/runtime-project-session");
   const first = deferred(), writes: RuntimeProjectPackage[] = [];

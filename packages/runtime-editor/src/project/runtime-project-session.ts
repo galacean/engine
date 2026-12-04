@@ -960,9 +960,9 @@ export class RuntimeProjectSession {
     return this.persistence.subscribe(listener);
   }
 
-  /** Explicit checkpoint, including prepared remote content. Does not hold the
-   * publication queue while waiting for storage. */
-  async save(): Promise<void> {
+  /** Publish a checkpoint, including prepared remote content. Hosts can leave the
+   * write to the autosave scheduler. Waiting for storage does not hold the publication queue. */
+  async save({ waitForWrite = true }: { waitForWrite?: boolean } = {}): Promise<void> {
     if (!this.canSave) return;
     const target = await this.enqueuePublication(async () => {
       const candidate = await this.withDependencies(this.projectPackage);
@@ -975,7 +975,7 @@ export class RuntimeProjectSession {
       this.markManifestValidated();
       return this.checkpoint();
     }, []);
-    await this.flush(target);
+    if (waitForWrite) await this.flush(target);
   }
 
   /** Flush an already committed version; await the write API before calling this. */

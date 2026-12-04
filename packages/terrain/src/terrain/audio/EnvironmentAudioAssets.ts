@@ -1,4 +1,5 @@
 // Prepared from the approved-source manifest; URLs are bundled by Vite.
+// Looping MP3s carry Xing/LAME and iTunSMPB metadata so browsers trim encoder delay and padding.
 export const ENVIRONMENT_AUDIO_ASSETS = {
   "horse-hoof": {
     url: "https://mdn.alipayobjects.com/rms/afts/file/A*EjTKSZSvXXUAAAAAQMAAAAgAehQnAQ/horse-hoof.mp3",
