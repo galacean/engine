@@ -238,6 +238,11 @@ export class PhysXPhysics implements IPhysics {
     const simd =
       mode === PhysXRuntimeMode.WebAssemblySIMD ||
       (mode === PhysXRuntimeMode.Auto && SystemInfo._detectSIMDSupported());
+    this._init(await this._loadRuntime(simd), simd);
+  }
+
+  private async _loadRuntime(simd: boolean): Promise<any> {
+    const source = this._runtimeSource as PhysXRuntimeUrls | undefined;
     const host = globalThis as typeof globalThis & {
       PHYSX: PhysXFactory;
       importScripts?: (...urls: string[]) => void;
@@ -273,8 +278,7 @@ export class PhysXPhysics implements IPhysics {
       });
     }
     if (typeof create !== "function") throw new Error(`No PhysX factory was exported by ${scriptUrl}.`);
-    const physX = await create(locateFile ? { locateFile } : undefined);
-    this._init(physX, simd);
+    return create(locateFile ? { locateFile } : undefined);
   }
 
   private _init(physX: any, simd: boolean): void {
