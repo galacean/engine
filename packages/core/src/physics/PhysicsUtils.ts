@@ -1,0 +1,84 @@
+import { Quaternion, Vector3 } from "@galacean/engine-math";
+import type { Layer } from "../Layer";
+
+/**
+ * @internal
+ */
+export class PhysicsUtils {
+  static isFiniteVectorF32(value: Vector3): boolean {
+    return (
+      Number.isFinite(Math.fround(value.x)) &&
+      Number.isFinite(Math.fround(value.y)) &&
+      Number.isFinite(Math.fround(value.z))
+    );
+  }
+
+  static isValidPose(position: Vector3, rotation: Quaternion): boolean {
+    const length = rotation.length();
+    return PhysicsUtils.isFiniteVectorF32(position) && length > 1e-6 && Number.isFinite(length);
+  }
+
+  /** Compare positions submitted directly as native Float32 vectors. */
+  static differsF32(a: Vector3, b: Vector3): boolean {
+    return (
+      PhysicsUtils._componentDiffersF32(a.x, b.x) ||
+      PhysicsUtils._componentDiffersF32(a.y, b.y) ||
+      PhysicsUtils._componentDiffersF32(a.z, b.z)
+    );
+  }
+
+  /** Compare orientations after the same normalization and Float32 conversion as the native pose. */
+  static rotationDiffersF32(a: Quaternion, b: Quaternion): boolean {
+    if (a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w) return false;
+    const scaleA = 1 / a.length();
+    const scaleB = (Quaternion.dot(a, b) < 0 ? -1 : 1) / b.length();
+    return (
+      PhysicsUtils._componentDiffersF32(a.x * scaleA, b.x * scaleB) ||
+      PhysicsUtils._componentDiffersF32(a.y * scaleA, b.y * scaleB) ||
+      PhysicsUtils._componentDiffersF32(a.z * scaleA, b.z * scaleB) ||
+      PhysicsUtils._componentDiffersF32(a.w * scaleA, b.w * scaleB)
+    );
+  }
+
+  /** Whether the value is a positive, normal, finite Float32 extent safe for native physics geometry. */
+  static isValidPositiveFloat32(value: number): boolean {
+    const f = Math.fround(value);
+    return f >= 1.17549435e-38 && Number.isFinite(f);
+  }
+
+  static isValidBoxExtents(halfExtents: Vector3): boolean {
+    return (
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.x) &&
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
+      PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
+    );
+  }
+
+  /** Validate that a scalar parameter is finite and clamp negative values to 0. */
+  static clampNonNegative(value: number, property: string): number {
+    if (!Number.isFinite(value)) {
+      throw new Error(`${property} must be finite.`);
+    }
+    return Math.max(0, value);
+  }
+
+  /** Validate nonnegative values that cross the physics Float32 boundary. */
+  static validateNonNegativeFloat32(value: number, property: string, allowInfinity = false): void {
+    if (!(value >= 0 && (Number.isFinite(Math.fround(value)) || (allowInfinity && value === Infinity)))) {
+      throw new Error(`${property} must be nonnegative and fit in Float32${allowInfinity ? " or be Infinity" : ""}.`);
+    }
+  }
+
+  /** Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set. */
+  static getLayerIndex(layer: Layer): number {
+    const index = 31 - Math.clz32(layer);
+    if ((1 << index) >>> 0 !== layer) {
+      throw new Error("Collision layer must be a single layer (Layer.Layer0 to Layer.Layer31)");
+    }
+    return index;
+  }
+
+  private static _componentDiffersF32(a: number, b: number): boolean {
+    return a !== b && Math.fround(a) !== Math.fround(b);
+  }
+}

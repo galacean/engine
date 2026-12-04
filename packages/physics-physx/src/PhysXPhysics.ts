@@ -1,37 +1,28 @@
 import { Quaternion, SystemInfo, Vector3 } from "@galacean/engine";
 import {
-  IBoxColliderShape,
-  ICapsuleColliderShape,
-  ICharacterController,
-  IDynamicCollider,
-  IFixedJoint,
-  IHingeJoint,
-  IMeshColliderShape,
+  CapsuleColliderDirection,
+  IBoxShape,
+  ICapsuleShape,
+  IDynamicActor,
+  IMeshShape,
   IPhysics,
-  IPhysicsManager,
+  IPhysicsActor,
   IPhysicsMaterialProperties,
   IPhysicsScene,
-  IPlaneColliderShape,
-  ISphereColliderShape,
-  ISpringJoint,
-  IStaticCollider
+  IPhysicsShape,
+  ISphereShape,
+  MeshColliderCookingFlag
 } from "@galacean/engine-design";
-import { PhysXCharacterController } from "./PhysXCharacterController";
-import { PhysXCollider } from "./PhysXCollider";
-import { PhysXDynamicCollider } from "./PhysXDynamicCollider";
-import { PhysXPhysicsManager } from "./PhysXPhysicsManager";
+import { PhysXActor } from "./PhysXActor";
+import { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXStaticCollider } from "./PhysXStaticCollider";
 import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
-import { PhysXFixedJoint } from "./joint/PhysXFixedJoint";
-import { PhysXHingeJoint } from "./joint/PhysXHingeJoint";
-import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
-import { PhysXBoxColliderShape } from "./shape/PhysXBoxColliderShape";
-import { PhysXCapsuleColliderShape } from "./shape/PhysXCapsuleColliderShape";
-import { PhysXMeshColliderShape } from "./shape/PhysXMeshColliderShape";
-import { PhysXPlaneColliderShape } from "./shape/PhysXPlaneColliderShape";
-import { PhysXSphereColliderShape } from "./shape/PhysXSphereColliderShape";
+import { PhysXBoxShape } from "./shape/PhysXBoxShape";
+import { PhysXCapsuleShape } from "./shape/PhysXCapsuleShape";
+import { PhysXMeshShape } from "./shape/PhysXMeshShape";
+import { PhysXPlaneShape } from "./shape/PhysXPlaneShape";
+import { PhysXSphereShape } from "./shape/PhysXSphereShape";
 
 /**
  * PhysX object creation.
@@ -40,29 +31,24 @@ import { PhysXSphereColliderShape } from "./shape/PhysXSphereColliderShape";
 export class PhysXPhysics implements IPhysics {
   /** @internal PhysX wasm object */
   _physX: any;
-  /** @internal PhysX Foundation SDK singleton class */
-  _pxFoundation: any;
   /** @internal PhysX physics object */
   _pxPhysics: any;
   /** @internal PhysX cooking object for mesh colliders */
   _pxCooking: any;
-  /** @internal PhysX cooking params */
-  _pxCookingParams: any;
 
   private readonly _runtimeMode: PhysXRuntimeMode;
   private readonly _runtimeSource?: PhysXRuntimeUrls | PhysXRuntimeLoader;
   private _initializePromise: Promise<void> | null = null;
-  private _defaultErrorCallback: any;
-  private _allocator: any;
+  private _runtime: { delete(): void } | null = null;
 
   /**
    * Creates a PhysX backend.
-   * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported. When `runtime` is a custom
-   * loader function, pass `PhysXRuntimeMode.WebAssemblySIMD` if that loader returns the SIMD build.
+   * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported. Ignored when `runtime` is a
+   * custom loader function.
    * @param runtime - Overrides the packaged loaders with custom URLs or a custom loader function returning a PhysX
-   * factory Promise. Use a module with a default factory in module Workers and Node.js. Each URL override locates its
-   * own WebAssembly binary. For deferred global bindings (such as mini-game subpackages), wrap the call in an arrow
-   * function (`() => ...`).
+   * factory Promise. Use a module with a default factory in module Workers and Node.js. Each override must load the
+   * PhysX build shipped with this package version. For deferred global bindings (such as mini-game subpackages), wrap
+   * the call in an arrow function (`() => ...`).
    */
   constructor(runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto, runtime?: PhysXRuntimeUrls | PhysXRuntimeLoader) {
     this._runtimeMode = runtimeMode;
@@ -80,52 +66,36 @@ export class PhysXPhysics implements IPhysics {
   }
 
   /**
-   * Destroy PhysXPhysics.
+   * Releases the runtime after its scenes and objects have been destroyed. Call initialize() to start it again.
    */
   destroy(): void {
-    this._pxCooking.release();
-    this._pxCookingParams.delete();
-    this._physX.PxCloseExtensions();
-    this._pxPhysics.release();
-    this._pxFoundation.release();
-    this._defaultErrorCallback.delete();
-    this._allocator.delete();
-  }
-
-  /**
-   * {@inheritDoc IPhysics.createPhysicsManager }
-   */
-  createPhysicsManager(): IPhysicsManager {
-    return new PhysXPhysicsManager();
+    this._runtime?.delete();
+    this._runtime = null;
+    this._pxCooking = null;
+    this._pxPhysics = null;
+    this._physX = null;
+    this._initializePromise = null;
   }
 
   /**
    * {@inheritDoc IPhysics.createPhysicsScene }
    */
-  createPhysicsScene(physicsManager: PhysXPhysicsManager): IPhysicsScene {
-    const scene = new PhysXPhysicsScene(this, physicsManager);
-    return scene;
+  createPhysicsScene(): IPhysicsScene {
+    return new PhysXPhysicsScene(this);
   }
 
   /**
-   * {@inheritDoc IPhysics.createStaticCollider }
+   * {@inheritDoc IPhysics.createStaticActor }
    */
-  createStaticCollider(position: Vector3, rotation: Quaternion): IStaticCollider {
-    return new PhysXStaticCollider(this, position, rotation);
+  createStaticActor(position: Vector3, rotation: Quaternion): IPhysicsActor {
+    return new PhysXActor(this, position, rotation, "createRigidStatic");
   }
 
   /**
-   * {@inheritDoc IPhysics.createDynamicCollider }
+   * {@inheritDoc IPhysics.createDynamicActor }
    */
-  createDynamicCollider(position: Vector3, rotation: Quaternion): IDynamicCollider {
-    return new PhysXDynamicCollider(this, position, rotation);
-  }
-
-  /**
-   * {@inheritDoc IPhysics.createCharacterController }
-   */
-  createCharacterController(): ICharacterController {
-    return new PhysXCharacterController(this);
+  createDynamicActor(position: Vector3, rotation: Quaternion): IDynamicActor {
+    return new PhysXDynamicActor(this, position, rotation);
   }
 
   /**
@@ -136,109 +106,73 @@ export class PhysXPhysics implements IPhysics {
   }
 
   /**
-   * {@inheritDoc IPhysics.createBoxColliderShape }
+   * {@inheritDoc IPhysics.createBoxShape }
    */
-  createBoxColliderShape(uniqueID: number, size: Vector3, material: PhysXPhysicsMaterial): IBoxColliderShape {
-    return new PhysXBoxColliderShape(this, uniqueID, size, material);
+  createBoxShape(uniqueID: number, halfExtents: Vector3, material: PhysXPhysicsMaterial): IBoxShape {
+    return new PhysXBoxShape(this, uniqueID, halfExtents, material);
   }
 
   /**
-   * {@inheritDoc IPhysics.createSphereColliderShape }
+   * {@inheritDoc IPhysics.createSphereShape }
    */
-  createSphereColliderShape(uniqueID: number, radius: number, material: PhysXPhysicsMaterial): ISphereColliderShape {
-    return new PhysXSphereColliderShape(this, uniqueID, radius, material);
+  createSphereShape(uniqueID: number, radius: number, material: PhysXPhysicsMaterial): ISphereShape {
+    return new PhysXSphereShape(this, uniqueID, radius, material);
   }
 
   /**
-   * {@inheritDoc IPhysics.createPlaneColliderShape }
+   * {@inheritDoc IPhysics.createPlaneShape }
    */
-  createPlaneColliderShape(uniqueID: number, material: PhysXPhysicsMaterial): IPlaneColliderShape {
-    return new PhysXPlaneColliderShape(this, uniqueID, material);
+  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
+    return new PhysXPlaneShape(this, uniqueID, material);
   }
 
   /**
-   * {@inheritDoc IPhysics.createCapsuleColliderShape }
+   * {@inheritDoc IPhysics.createCapsuleShape }
    */
-  createCapsuleColliderShape(
+  createCapsuleShape(
     uniqueID: number,
     radius: number,
-    height: number,
-    material: PhysXPhysicsMaterial
-  ): ICapsuleColliderShape {
-    return new PhysXCapsuleColliderShape(this, uniqueID, radius, height, material);
+    halfHeight: number,
+    material: PhysXPhysicsMaterial,
+    upAxis: CapsuleColliderDirection
+  ): ICapsuleShape {
+    return new PhysXCapsuleShape(this, uniqueID, radius, halfHeight, material, upAxis);
   }
 
   /**
-   * {@inheritDoc IPhysics.createMeshColliderShape }
+   * {@inheritDoc IPhysics.createMeshShape }
    */
-  createMeshColliderShape(
+  createMeshShape(
     uniqueID: number,
     positions: Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | null,
     isConvex: boolean,
     material: PhysXPhysicsMaterial,
-    cookingFlags: number,
-    worldScale: Vector3
-  ): IMeshColliderShape | null {
-    const shape = new PhysXMeshColliderShape(
-      this,
-      uniqueID,
-      positions,
-      indices,
-      isConvex,
-      material,
-      cookingFlags,
-      worldScale
-    );
+    cookingFlags: MeshColliderCookingFlag,
+    scale: Vector3
+  ): IMeshShape | null {
+    const shape = new PhysXMeshShape(this, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
     return shape._pxShape ? shape : null;
-  }
-
-  /**
-   * {@inheritDoc IPhysics.createFixedJoint }
-   */
-  createFixedJoint(collider: PhysXCollider): IFixedJoint {
-    return new PhysXFixedJoint(this, collider);
-  }
-
-  /**
-   * {@inheritDoc IPhysics.createHingeJoint }
-   */
-  createHingeJoint(collider: PhysXCollider): IHingeJoint {
-    return new PhysXHingeJoint(this, collider);
-  }
-
-  /**
-   * {@inheritDoc IPhysics.createSpringJoint }
-   */
-  createSpringJoint(collider: PhysXCollider): ISpringJoint {
-    return new PhysXSpringJoint(this, collider);
-  }
-
-  /**
-   * {@inheritDoc IPhysics.getColliderLayerCollision }
-   */
-  getColliderLayerCollision(layer1: number, layer2: number): boolean {
-    return this._physX.getGroupCollisionFlag(layer1, layer2);
-  }
-
-  /**
-   * {@inheritDoc IPhysics.setColliderLayerCollision }
-   */
-  setColliderLayerCollision(layer1: number, layer2: number, isCollide: boolean): void {
-    this._physX.setGroupCollisionFlag(layer1, layer2, isCollide);
   }
 
   private async _initialize(): Promise<void> {
     const source = this._runtimeSource;
+    let physX: any;
     if (typeof source === "function") {
-      this._init(await source(), this._runtimeMode === PhysXRuntimeMode.WebAssemblySIMD);
-      return;
+      physX = await source();
+    } else {
+      const mode = this._runtimeMode;
+      const simd =
+        mode === PhysXRuntimeMode.WebAssemblySIMD ||
+        (mode === PhysXRuntimeMode.Auto && SystemInfo._detectSIMDSupported());
+      physX = await this._loadRuntime(simd);
     }
-    const mode = this._runtimeMode;
-    const simd =
-      mode === PhysXRuntimeMode.WebAssemblySIMD ||
-      (mode === PhysXRuntimeMode.Auto && SystemInfo._detectSIMDSupported());
-    this._init(await this._loadRuntime(simd), simd);
+    const runtime = physX.createPhysicsRuntime();
+    if (!runtime) throw new Error("Failed to initialize the PhysX runtime.");
+    this._runtime = runtime;
+    this._physX = physX;
+    this._pxPhysics = runtime.getPhysics();
+    this._pxCooking = runtime.getCooking();
   }
 
   private async _loadRuntime(simd: boolean): Promise<any> {
@@ -279,37 +213,6 @@ export class PhysXPhysics implements IPhysics {
     }
     if (typeof create !== "function") throw new Error(`No PhysX factory was exported by ${scriptUrl}.`);
     return create(locateFile ? { locateFile } : undefined);
-  }
-
-  private _init(physX: any, simd: boolean): void {
-    const version = physX.PX_PHYSICS_VERSION;
-    const defaultErrorCallback = new physX.PxDefaultErrorCallback();
-    const allocator = new physX.PxDefaultAllocator();
-    const pxFoundation = physX.PxCreateFoundation(version, allocator, defaultErrorCallback);
-    const tolerancesScale = new physX.PxTolerancesScale();
-    const pxPhysics = physX.PxCreatePhysics(version, pxFoundation, tolerancesScale, false, null);
-
-    physX.PxInitExtensions(pxPhysics, null);
-
-    // Initialize cooking for mesh colliders
-    const cookingParams = new physX.PxCookingParams(tolerancesScale);
-    // PxPhysics and PxCookingParams copy the scale
-    tolerancesScale.delete();
-    physX.setCookingMeshPreprocessParams(cookingParams, 1); // eWELD_VERTICES
-    cookingParams.meshWeldTolerance = 0.001;
-    // BVH34 midphase requires SSE2; SIMD WASM provides SSE2 via WASM SIMD
-    if (simd) {
-      physX.setCookingMidphaseType(cookingParams, 1); // eBVH34
-    }
-    const pxCooking = physX.PxCreateCooking(version, pxFoundation, cookingParams);
-
-    this._physX = physX;
-    this._pxFoundation = pxFoundation;
-    this._pxPhysics = pxPhysics;
-    this._pxCooking = pxCooking;
-    this._pxCookingParams = cookingParams;
-    this._defaultErrorCallback = defaultErrorCallback;
-    this._allocator = allocator;
   }
 }
 

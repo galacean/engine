@@ -1,202 +1,188 @@
 import { DataObject } from "../../base/DataObject";
-import { IJoint } from "@galacean/engine-design";
-import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
+import { IDynamicActor, IJoint, IPhysicsScene } from "@galacean/engine-design";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { Component } from "../../Component";
 import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
 import { Entity } from "../../Entity";
+import type { Scene } from "../../Scene";
 import { TransformModifyFlags } from "../../Transform";
 import { ignoreClone } from "../../clone/CloneDecorators";
-import { Collider } from "../Collider";
-import { DynamicCollider } from "../DynamicCollider";
+import type { ICloneHook } from "../../clone/ICloneHook";
+import { PhysicsUtils } from "../PhysicsUtils";
+import { Rigidbody } from "../Rigidbody";
 
 /**
- * Base class for physics joints that constrain this entity's {@link DynamicCollider} to another collider or world space.
- * @decorator `@dependentComponents(DynamicCollider, DependentMode.AutoAdd)`
+ * A constraint between the Entity's Rigidbody and another body or the world.
+ * @decorator `@dependentComponents(Rigidbody, DependentMode.AutoAdd)`
  */
-@dependentComponents(DynamicCollider, DependentMode.AutoAdd)
-export abstract class Joint extends Component {
+@dependentComponents(Rigidbody, DependentMode.AutoAdd)
+export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static _tempVector3 = new Vector3();
+  private static _tempConnectedAnchor = new Vector3();
   private static _tempQuat = new Quaternion();
-  private static _tempMatrix = new Matrix();
+  private static _tempConnectedRotation = new Quaternion();
 
-  protected _colliderInfo = new JointColliderInfo();
-  protected _connectedColliderInfo = new JointColliderInfo();
-  @ignoreClone
-  protected _nativeJoint: IJoint | null;
-  private _force = Infinity;
-  private _torque = Infinity;
-  private _automaticConnectedAnchor = true;
-
-  /**
-   * The collider connected to this joint, or `null` to connect to world space.
-   * @defaultValue `null`
-   */
-  get connectedCollider(): Collider | null {
-    return this._connectedColliderInfo.collider;
+  private static _validateMassScale(value: number, name: string): void {
+    if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
+      throw new Error(`Joint ${name} must be positive with a finite Float32 inverse.`);
+    }
   }
 
-  set connectedCollider(value: Collider) {
-    const preCollider = this._connectedColliderInfo.collider;
-    if (preCollider !== value) {
-      preCollider?.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
-      value?.entity._updateFlagManager.addListener(this._onConnectedTransformChanged);
-      this._connectedColliderInfo.collider = value;
-      this._nativeJoint?.setConnectedCollider(value?._nativeCollider);
-      this._updateRotation();
-      if (this._automaticConnectedAnchor) {
-        this._calculateConnectedAnchor();
-      } else {
-        this._updateActualAnchor(AnchorOwner.Connected);
+  @ignoreClone
+  protected _nativeJoint: IJoint | null;
+
+  private _bodyInfo = new JointBodyInfo();
+  private _connectedBodyInfo = new JointBodyInfo();
+  @ignoreClone
+  private _connectedBody: Rigidbody | null = null;
+  private _force = Infinity;
+  private _torque = Infinity;
+  @ignoreClone
+  private _automaticConnectedAnchor = true;
+  @ignoreClone
+  private _registeredScene: Scene | null = null;
+
+  /**
+   * The connected Rigidbody, or null to constrain against the world.
+   * @remarks With a connected body, the constraint is active only while both bodies are registered in the same scene.
+   * Destroying the connected body has the same effect as assigning null.
+   * @throws When assigned a destroyed body, this joint's own body, or a body from another engine.
+   */
+  get connectedBody(): Rigidbody | null {
+    return this._connectedBody;
+  }
+
+  set connectedBody(value: Rigidbody | null) {
+    if (value) {
+      if (value.destroyed) {
+        throw new Error("Joint: connectedBody has been destroyed.");
+      } else if (value.engine !== this.engine) {
+        throw new Error("Joint: connectedBody belongs to another engine.");
+      } else if (value.entity === this.entity) {
+        throw new Error("Joint: cannot connect a Rigidbody to itself.");
       }
+    }
+    if (value !== this._connectedBody) {
+      this._trackConnectedBody(value);
+      this._syncActiveJoint();
     }
   }
 
   /**
-   * The anchor position in the local space of this joint's entity.
-   * @defaultValue `new Vector3(0, 0, 0)`
+   * The anchor in this Entity's local space.
+   * @remarks Edits retain their components, but only finite Float32 native offsets (after Entity scale) are applied.
    */
   get anchor(): Vector3 {
-    return this._colliderInfo.anchor;
+    return this._bodyInfo.anchor;
   }
 
   set anchor(value: Vector3) {
-    const anchor = this._colliderInfo.anchor;
-    if (value !== anchor) {
-      anchor.copyFrom(value);
-      this._updateActualAnchor(AnchorOwner.Self);
-      this._automaticConnectedAnchor && this._calculateConnectedAnchor();
-    }
+    const anchor = this._bodyInfo.anchor;
+    value !== anchor && anchor.copyFrom(value);
   }
 
   /**
-   * The connected anchor position in the local space of {@link connectedCollider}, or in world space when {@link connectedCollider} is `null`.
-   * @remarks Automatically updated while {@link automaticConnectedAnchor} is `true`; set {@link automaticConnectedAnchor} to `false` before editing manually.
+   * The anchor in the connected body's local space, or in world space when {@link connectedBody} is null.
+   * @remarks Writing disables {@link automaticConnectedAnchor}. Edits retain their components, but only finite Float32
+   * native offsets (after connected body scale) are applied; non-finite automatic results fall back to `(0, 0, 0)`.
    */
   get connectedAnchor(): Vector3 {
-    return this._connectedColliderInfo.anchor;
+    return this._connectedBodyInfo.anchor;
   }
 
   set connectedAnchor(value: Vector3) {
-    const connectedAnchor = this._connectedColliderInfo.anchor;
-    if (value !== connectedAnchor) {
-      connectedAnchor.copyFrom(value);
-    }
+    const anchor = this._connectedBodyInfo.anchor;
+    value !== anchor && anchor.copyFrom(value);
   }
 
   /**
-   * Whether to automatically compute {@link connectedAnchor} to match the world position of {@link anchor}.
-   * @defaultValue `true`
+   * Whether the connected anchor automatically matches the world position of {@link anchor} while the joint is active.
+   * @remarks Each assignment of `true` recalculates the anchor while the joint is active. Assigning `false` preserves it.
+   * If the connected body's scale has a zero component or the local offset is invalid, capture uses its local origin.
    */
   get automaticConnectedAnchor(): boolean {
     return this._automaticConnectedAnchor;
   }
 
   set automaticConnectedAnchor(value: boolean) {
-    this._automaticConnectedAnchor = value;
-    value && this._calculateConnectedAnchor();
+    if (value || this._automaticConnectedAnchor) this._applyAnchorMode(value);
   }
 
   /**
-   * The mass scale applied to {@link connectedCollider} when resolving this constraint.
-   * @defaultValue `1`
+   * The scale to apply to the mass and inertia of the connected body for resolving this constraint.
+   * @remarks `Infinity` treats the connected body as having infinite mass and inertia during constraint solving.
+   * A value above 1 makes it heavier. Use `1 / unityValue` when migrating Unity's inverse mass scale.
+   * @throws When the value is not positive or its Float32 inverse is not finite.
    */
   get connectedMassScale(): number {
-    return this._connectedColliderInfo.massScale;
+    return this._connectedBodyInfo.massScale;
   }
 
   set connectedMassScale(value: number) {
-    if (value !== this._connectedColliderInfo.massScale) {
-      this._connectedColliderInfo.massScale = value;
-      this._nativeJoint?.setConnectedMassScale(value);
+    Joint._validateMassScale(value, "connectedMassScale");
+    if (value !== this._connectedBodyInfo.massScale) {
+      this._connectedBodyInfo.massScale = value;
+      this._setNativeParameter(this._nativeJoint?.setConnectedMassScale, value);
     }
   }
 
   /**
-   * The mass scale applied to this joint's {@link DynamicCollider} when resolving this constraint.
-   * @defaultValue `1`
+   * The scale to apply to the mass and inertia of this body for resolving this constraint.
+   * @remarks `Infinity` treats this body as having infinite mass and inertia during constraint solving.
+   * A value above 1 makes it heavier. Use `1 / unityValue` when migrating Unity's inverse mass scale.
+   * @throws When the value is not positive or its Float32 inverse is not finite.
    */
   get massScale(): number {
-    return this._colliderInfo.massScale;
+    return this._bodyInfo.massScale;
   }
 
   set massScale(value: number) {
-    if (value !== this._colliderInfo.massScale) {
-      this._colliderInfo.massScale = value;
-      this._nativeJoint?.setMassScale(value);
+    Joint._validateMassScale(value, "massScale");
+    if (value !== this._bodyInfo.massScale) {
+      this._bodyInfo.massScale = value;
+      this._setNativeParameter(this._nativeJoint?.setMassScale, value);
     }
   }
 
   /**
-   * The inertia scale applied to {@link connectedCollider} when resolving this constraint.
-   * @defaultValue `1`
-   */
-  get connectedInertiaScale(): number {
-    return this._connectedColliderInfo.inertiaScale;
-  }
-
-  set connectedInertiaScale(value: number) {
-    if (value !== this._connectedColliderInfo.inertiaScale) {
-      this._connectedColliderInfo.inertiaScale = value;
-      this._nativeJoint?.setConnectedInertiaScale(value);
-    }
-  }
-
-  /**
-   * The inertia scale applied to this joint's {@link DynamicCollider} when resolving this constraint.
-   * @defaultValue `1`
-   */
-  get inertiaScale(): number {
-    return this._colliderInfo.inertiaScale;
-  }
-
-  set inertiaScale(value: number) {
-    if (value !== this._colliderInfo.inertiaScale) {
-      this._colliderInfo.inertiaScale = value;
-      this._nativeJoint?.setInertiaScale(value);
-    }
-  }
-
-  /**
-   * The maximum force the joint can apply before breaking.
-   * @defaultValue `Infinity`
+   * The maximum force the joint can apply before breaking. Defaults to Infinity.
    */
   get breakForce(): number {
     return this._force;
   }
 
   set breakForce(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakForce", true);
     if (value !== this._force) {
       this._force = value;
-      this._nativeJoint?.setBreakForce(value);
+      this._syncBreakForce();
     }
   }
 
   /**
-   * The maximum torque the joint can apply before breaking.
-   * @defaultValue `Infinity`
+   * The maximum torque the joint can apply before breaking. Defaults to Infinity.
    */
   get breakTorque(): number {
     return this._torque;
   }
 
   set breakTorque(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakTorque", true);
     if (value !== this._torque) {
       this._torque = value;
-      this._nativeJoint?.setBreakTorque(value);
+      this._syncBreakForce();
     }
   }
 
+  /** @internal */
   constructor(entity: Entity) {
     super(entity);
-    //@ts-ignore
-    this._colliderInfo.anchor._onValueChanged = this._updateActualAnchor.bind(this, AnchorOwner.Self);
-    this._handleConnectedAnchorChanged = this._handleConnectedAnchorChanged.bind(this);
-    //@ts-ignore
-    this._connectedColliderInfo.anchor._onValueChanged = this._handleConnectedAnchorChanged.bind(this);
+    this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged.bind(this);
+    this._applyAnchorMode = this._applyAnchorMode.bind(this);
+    this._connectedBodyInfo.anchor._onValueChanged = this._applyAnchorMode;
 
     this._onSelfTransformChanged = this._onSelfTransformChanged.bind(this);
     this._onConnectedTransformChanged = this._onConnectedTransformChanged.bind(this);
-    // @ts-ignore
     entity._updateFlagManager.addListener(this._onSelfTransformChanged);
   }
 
@@ -204,137 +190,236 @@ export abstract class Joint extends Component {
    * @internal
    */
   override _onEnableInScene(): void {
-    // Resolve the dependent DynamicCollider explicitly; base Collider lookup may hit StaticCollider or CharacterController
-    const dynamicCollider = this.entity.getComponent(DynamicCollider)!;
-    this._colliderInfo.collider = dynamicCollider;
-    this._createJoint(dynamicCollider);
-    this._syncNative();
-    this._updateRotation();
+    if (this.destroyed) return;
+    this._registeredScene = this.scene!;
+    this.entity.getComponent(Rigidbody)!._attachJoint(this);
+    this._syncActiveJoint();
   }
 
   /**
    * @internal
    */
   override _onDisableInScene(): void {
-    this._nativeJoint!.destroy();
-    this._nativeJoint = null;
+    if (!this._registeredScene) return;
+    this._registeredScene = null;
+    this.entity.getComponent(Rigidbody)?._detachJoint(this);
+    this._destroyNativeJoint();
   }
 
-  protected abstract _createJoint(collider: DynamicCollider): void;
+  /**
+   * @internal
+   */
+  _onClone(target: Joint, cloneMap: ReadonlyMap<object, object>): void {
+    target._bodyInfo.anchor.copyFrom(this._bodyInfo.anchor);
+    target._connectedBodyInfo.anchor.copyFrom(this._connectedBodyInfo.anchor);
+    target._automaticConnectedAnchor = this._automaticConnectedAnchor;
+
+    const body = this._connectedBody;
+    target.connectedBody = body && (<Rigidbody | undefined>cloneMap.get(body) ?? body);
+  }
+
+  /**
+   * Clears an authored connection when its target is destroyed.
+   * @internal
+   */
+  _onBodyDestroyed(body: Rigidbody): void {
+    if (this._connectedBody === body) this.connectedBody = null;
+  }
+
+  /**
+   * Reconciles the constraint with both bodies' native scene registrations.
+   * @internal
+   */
+  _syncActiveJoint(): void {
+    const scene = this._registeredScene;
+    if (!scene) return;
+    const actor = this.entity.getComponent(Rigidbody)?._getRegisteredActor(scene);
+    const connectedBody = this._connectedBody;
+    const connectedActor = connectedBody?._getRegisteredActor(scene) ?? null;
+    if (!actor || (connectedBody && !connectedActor)) {
+      this._destroyNativeJoint();
+      return;
+    }
+
+    const replacing = !!this._nativeJoint;
+    if (replacing) this._destroyNativeJoint();
+    const nativeJoint = (this._nativeJoint = this._createJoint(
+      scene.physics._nativePhysicsScene,
+      actor,
+      connectedActor
+    ));
+    this._bodyInfo.nativeAnchor.set(0, 0, 0);
+    this._connectedBodyInfo.nativeAnchor.set(0, 0, 0);
+    this._syncAnchor(nativeJoint, this._bodyInfo);
+    const rotation = this._solveConnectedFrame();
+    this._syncAnchor(nativeJoint, this._connectedBodyInfo, rotation);
+    this._syncNative();
+    if (!replacing) this._wakeBodies();
+  }
+
+  protected override _onDestroy(): void {
+    this._bodyInfo.anchor._onValueChanged = null;
+    this._connectedBodyInfo.anchor._onValueChanged = null;
+    super._onDestroy();
+    this._onDisableInScene();
+    this.entity._updateFlagManager.removeListener(this._onSelfTransformChanged);
+    this._trackConnectedBody(null);
+  }
+
+  protected abstract _createJoint(
+    physicsScene: IPhysicsScene,
+    actor: IDynamicActor,
+    connectedActor: IDynamicActor | null
+  ): IJoint;
+
+  protected _destroyNativeJoint(): void {
+    const nativeJoint = this._nativeJoint;
+    if (nativeJoint) {
+      nativeJoint.destroy();
+      this._nativeJoint = null;
+      this._wakeBodies();
+    }
+  }
 
   protected _syncNative(): void {
-    if (this._nativeJoint) {
-      this._nativeJoint.setConnectedCollider(this._connectedColliderInfo.collider?._nativeCollider || null);
-      this._updateActualAnchor(AnchorOwner.Self);
+    const nativeJoint = this._nativeJoint!;
+    const body = this._bodyInfo;
+    const connected = this._connectedBodyInfo;
+    if (connected.massScale !== 1) nativeJoint.setConnectedMassScale(connected.massScale);
+    if (body.massScale !== 1) nativeJoint.setMassScale(body.massScale);
+    if (this._force !== Infinity || this._torque !== Infinity) nativeJoint.setBreakForce(this._force, this._torque);
+  }
+
+  /** Apply an authored parameter to a live constraint, then wake its bodies. */
+  protected _setNativeParameter<T>(setter: ((value: T) => void) | undefined, value: T): void {
+    if (setter) {
+      setter.call(this._nativeJoint, value);
+      this._wakeBodies();
+    }
+  }
+
+  protected _wakeBodies(onlyIfSleeping = false): void {
+    const selfBody = this.entity.getComponent(Rigidbody);
+    selfBody && (!onlyIfSleeping || selfBody.isSleeping()) && selfBody.wakeUp();
+    const body = this._connectedBody;
+    body && body.scene === this.scene && (!onlyIfSleeping || body.isSleeping()) && body.wakeUp();
+  }
+
+  private _syncBreakForce(): void {
+    const joint = this._nativeJoint;
+    if (joint) {
+      joint.setBreakForce(this._force, this._torque);
+      this._wakeBodies();
+    }
+  }
+
+  private _trackConnectedBody(body: Rigidbody | null): void {
+    const previous = this._connectedBody;
+    previous?.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
+    previous?._detachJoint(this);
+    body?.entity._updateFlagManager.addListener(this._onConnectedTransformChanged);
+    body?._attachJoint(this);
+    if (this._nativeJoint) previous?.wakeUp();
+    this._connectedBody = body;
+  }
+
+  private _solveConnectedFrame(updateRotation = true): Quaternion {
+    const body = this._connectedBody;
+    const automatic = this._automaticConnectedAnchor;
+    const position = Joint._tempVector3;
+    const rotation = Joint._tempQuat;
+    this.entity.getComponent(Rigidbody)!._getWorldPose(position, rotation);
+    const point = Joint._tempConnectedAnchor;
+    if (automatic) {
+      Vector3.transformByQuat(this._bodyInfo.nativeAnchor, rotation, point);
+      point.add(position);
+    }
+    if (body) {
+      const inverse = Joint._tempConnectedRotation;
+      body._getWorldPose(position, inverse);
+      Quaternion.invert(inverse, inverse);
+      if (automatic) {
+        point.subtract(position);
+        if (point.x !== 0 || point.y !== 0 || point.z !== 0) {
+          point.transformByQuat(inverse).divide(body.entity.transform.lossyWorldScale);
+        }
+      }
+      if (updateRotation) Quaternion.multiply(inverse, rotation, rotation);
+    }
+    if (automatic) {
+      if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
+      const anchor = this._connectedBodyInfo.anchor;
+      anchor._onValueChanged = null;
+      anchor.copyFrom(point);
+      anchor._onValueChanged = this._applyAnchorMode;
+    }
+    return rotation;
+  }
+
+  private _onAnchorChanged(): void {
+    const nativeJoint = this._nativeJoint;
+    if (nativeJoint && this._syncAnchor(nativeJoint, this._bodyInfo)) {
       if (this._automaticConnectedAnchor) {
-        this._calculateConnectedAnchor();
-      } else {
-        this._updateActualAnchor(AnchorOwner.Connected);
+        this._solveConnectedFrame(false);
+        this._syncAnchor(nativeJoint, this._connectedBodyInfo);
       }
-      this._nativeJoint.setConnectedMassScale(this._connectedColliderInfo.massScale);
-      this._nativeJoint.setConnectedInertiaScale(this._connectedColliderInfo.inertiaScale);
-      this._nativeJoint.setMassScale(this._colliderInfo.massScale);
-      this._nativeJoint.setInertiaScale(this._colliderInfo.inertiaScale);
-      this._nativeJoint.setBreakForce(this._force);
-      this._nativeJoint.setBreakTorque(this._torque);
+      this._wakeBodies();
     }
   }
 
-  private _calculateConnectedAnchor(): void {
-    const colliderInfo = this._colliderInfo;
-    const connectedColliderInfo = this._connectedColliderInfo;
-    const connectedAnchor = connectedColliderInfo.anchor;
-    const connectedActualAnchor = connectedColliderInfo.actualAnchor;
-    const connectedCollider = connectedColliderInfo.collider;
-
-    // @ts-ignore
-    connectedAnchor._onValueChanged = null;
-    if (connectedCollider) {
-      const tempVector3 = Joint._tempVector3;
-      const tempMatrix = Joint._tempMatrix;
-      Vector3.transformCoordinate(colliderInfo.anchor, this.entity.transform.worldMatrix, tempVector3);
-      Matrix.invert(connectedCollider.entity.transform.worldMatrix, tempMatrix);
-      Vector3.transformCoordinate(tempVector3, tempMatrix, connectedAnchor);
-    } else {
-      Vector3.transformCoordinate(colliderInfo.anchor, this.entity.transform.worldMatrix, connectedActualAnchor);
-      connectedAnchor.copyFrom(connectedActualAnchor);
-    }
-    // @ts-ignore
-    connectedAnchor._onValueChanged = this._handleConnectedAnchorChanged;
-    this._updateActualAnchor(AnchorOwner.Connected);
-  }
-
-  @ignoreClone
-  private _handleConnectedAnchorChanged(): void {
-    if (this._automaticConnectedAnchor) {
-      console.warn("Cannot set connectedAnchor when automaticConnectedAnchor is true.");
-    } else {
-      this._updateActualAnchor(AnchorOwner.Connected);
+  /** Writing the connected anchor selects manual mode. */
+  private _applyAnchorMode(automatic = false): void {
+    this._automaticConnectedAnchor = automatic;
+    const nativeJoint = this._nativeJoint;
+    if (nativeJoint) {
+      if (automatic) this._solveConnectedFrame(false);
+      if (this._syncAnchor(nativeJoint, this._connectedBodyInfo)) this._wakeBodies();
     }
   }
 
-  @ignoreClone
   private _onSelfTransformChanged(type: TransformModifyFlags): void {
-    if (type & TransformModifyFlags.WorldScale) {
-      this._updateActualAnchor(AnchorOwner.Self);
-    }
+    type & TransformModifyFlags.WorldScale && this._resyncAnchorOnScale(this._bodyInfo);
   }
 
-  @ignoreClone
   private _onConnectedTransformChanged(type: TransformModifyFlags): void {
-    if (type & TransformModifyFlags.WorldScale) {
-      this._updateActualAnchor(AnchorOwner.Connected);
-    }
+    type & TransformModifyFlags.WorldScale && this._resyncAnchorOnScale(this._connectedBodyInfo);
   }
 
-  private _updateRotation(): void {
-    const quat = Joint._tempQuat;
-    const connectedColliderInfo = this._connectedColliderInfo;
-    const connectedCollider = connectedColliderInfo.collider;
-    if (connectedCollider) {
-      Quaternion.invert(connectedCollider.entity.transform.worldRotationQuaternion, quat);
-    }
-    Quaternion.multiply(quat, this.entity.transform.worldRotationQuaternion, quat);
-    this._nativeJoint?.setRotation(quat);
+  private _resyncAnchorOnScale(info: JointBodyInfo): void {
+    const nativeJoint = this._nativeJoint;
+    if (!nativeJoint) return;
+    const anchor = info.anchor;
+    if (anchor.x === 0 && anchor.y === 0 && anchor.z === 0) return;
+    if (this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
   }
 
-  private _updateActualAnchor(flag: AnchorOwner): void {
-    if (flag & AnchorOwner.Self) {
-      const worldScale = this.entity.transform.lossyWorldScale;
-      const selfColliderInfo = this._colliderInfo;
-      Vector3.multiply(selfColliderInfo.anchor, worldScale, selfColliderInfo.actualAnchor);
-      this._nativeJoint?.setAnchor(selfColliderInfo.actualAnchor);
+  private _syncAnchor(nativeJoint: IJoint, info: JointBodyInfo, rotation?: Quaternion): boolean {
+    const self = info === this._bodyInfo;
+    const entity = self ? this.entity : this._connectedBody?.entity;
+    const scaled = Joint._tempVector3;
+    const anchor = info.anchor;
+    if (entity && (anchor.x !== 0 || anchor.y !== 0 || anchor.z !== 0)) {
+      Vector3.multiply(anchor, entity.transform.lossyWorldScale, scaled);
+    } else {
+      scaled.copyFrom(anchor);
     }
-    if (flag & AnchorOwner.Connected) {
-      const connectedColliderInfo = this._connectedColliderInfo;
-      const connectedCollider = connectedColliderInfo.collider;
-      if (connectedCollider) {
-        const worldScale = connectedCollider.entity.transform.lossyWorldScale;
-        Vector3.multiply(connectedColliderInfo.anchor, worldScale, connectedColliderInfo.actualAnchor);
-      } else {
-        connectedColliderInfo.actualAnchor.copyFrom(connectedColliderInfo.anchor);
-      }
-      this._nativeJoint?.setConnectedAnchor(connectedColliderInfo.actualAnchor);
+    const actual = info.nativeAnchor;
+    if (!PhysicsUtils.isFiniteVectorF32(scaled)) {
+      if (!rotation) return false;
+    } else {
+      if (!rotation && !PhysicsUtils.differsF32(scaled, actual)) return false;
+      actual.copyFrom(scaled);
     }
+    if (self) nativeJoint.setAnchor(actual);
+    else nativeJoint.setConnectedAnchor(actual, rotation);
+    return true;
   }
 }
 
-/**
- * @internal
- */
-enum AnchorOwner {
-  Self = 0x1,
-  Connected = 0x2,
-  Both = 0x3
-}
-
-/**
- * @internal
- */
-class JointColliderInfo extends DataObject {
-  collider: Collider | null = null;
+class JointBodyInfo extends DataObject {
+  @ignoreClone
   anchor = new Vector3();
-  actualAnchor = new Vector3();
+  @ignoreClone
+  nativeAnchor = new Vector3();
   massScale: number = 1;
-  inertiaScale: number = 1;
 }

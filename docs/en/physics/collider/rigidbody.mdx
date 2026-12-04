@@ -1,0 +1,220 @@
+---
+order: 1
+title: Rigidbody
+type: Physics
+label: Physics
+---
+
+A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics control. It responds to gravity, forces and collisions, and its simulated pose is written back to the Entity after each physics step. A Rigidbody has no shape of its own: it owns the [Colliders](/en/docs/physics/collider/overview) on its Entity and descendants, stopping at a nested Rigidbody.
+
+## Rules
+
+- An Entity can have at most one Rigidbody; adding a second one throws.
+- The nearest Rigidbody on a Collider's Entity or its ancestors owns that Collider. Several Colliders on the Entity and its children form one compound body.
+- The engine writes simulated poses in parent-first order using the hierarchy at the start of writeback. Reparent bodies in `Script.onPhysicsUpdate()` when their new hierarchy must apply to the current step.
+- Disabling the Rigidbody removes it and all the Colliders it owns from simulation and queries; they do not become static, and their `enabled` values are unchanged.
+- Removing (destroying) the Rigidbody lets the next ancestor Rigidbody take ownership, or makes its Colliders static if there is no ancestor body.
+- A [PlaneCollider](/apis/core/#PlaneCollider) or a [MeshCollider](/apis/core/#MeshCollider) with `convex = false` can only belong to a kinematic Rigidbody. When `isKinematic` is `false`, those colliders log an error and are excluded from simulation and queries until the Rigidbody becomes kinematic again.
+- [CharacterController](/en/docs/physics/collider/characterController) is never owned by a Rigidbody.
+
+## Usage
+
+1. Select the target entity and add the Rigidbody component in the inspector.
+2. Add Collider components (for example BoxCollider) to the same entity, or to child entities, and adjust their `center` and size to match the visual model.
+3. Adjust the Rigidbody's properties to tune its physical behavior, as described below.
+
+## Properties
+
+### Basic
+
+| Property | Description | Default |
+| --- | --- | --- |
+| [**mass**](/apis/core/#Rigidbody-mass) | Mass of the Rigidbody. Zero gives infinite translational mass and uses unit mass to compute automatic inertia. | 1.0 |
+| [**useGravity**](/apis/core/#Rigidbody-useGravity) | Whether gravity affects the Rigidbody | true |
+| [**isKinematic**](/apis/core/#Rigidbody-isKinematic) | Whether the Rigidbody is kinematic. Physics does not move a kinematic body, but it can push other objects | false |
+
+### Velocity
+
+| Property | Description | Default |
+| --- | --- | --- |
+| [**linearVelocity**](/apis/core/#Rigidbody-linearVelocity) | Linear velocity vector (world units/second) | (0,0,0) |
+| [**angularVelocity**](/apis/core/#Rigidbody-angularVelocity) | Angular velocity vector (radians/second) | (0,0,0) |
+| [**maxAngularVelocity**](/apis/core/#Rigidbody-maxAngularVelocity) | Angular speed limit before solving (radians/second) | 100 |
+| [**maxDepenetrationVelocity**](/apis/core/#Rigidbody-maxDepenetrationVelocity) | Maximum velocity when moving out of a penetrating state | 10 |
+
+### Damping
+
+| Property | Description | Default |
+| --- | --- | --- |
+| [**linearDamping**](/apis/core/#Rigidbody-linearDamping) | Linear damping coefficient | 0 |
+| [**angularDamping**](/apis/core/#Rigidbody-angularDamping) | Angular damping coefficient | 0.05 |
+
+### Mass/Inertia Tensor
+
+| Property | Description | Default |
+| --- | --- | --- |
+| [**centerOfMass**](/apis/core/#Rigidbody-centerOfMass) | Center of mass relative to the transform's origin | (0,0,0) |
+| [**automaticCenterOfMass**](/apis/core/#Rigidbody-automaticCenterOfMass) | Whether the center of mass is calculated from the attached Colliders | true |
+| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | Diagonal inertia tensor relative to the center of mass along the Rigidbody's local axes | (1,1,1) |
+| [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | Whether the inertia tensor is calculated from the attached Colliders and mass | true |
+
+Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or frozen diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
+
+Manual components must fit in finite Float32 values. Inertia must be nonnegative, and zero locks the corresponding axis. The Rigidbody retains invalid edits without applying them, and defers automatic mass-property updates until the manual values are valid again.
+
+### Performance
+
+| Property | Description | Default |
+| --- | --- | --- |
+| [**sleepThreshold**](/apis/core/#Rigidbody-sleepThreshold) | Mass-normalized energy threshold below which the Rigidbody goes to sleep | 0.005 |
+| [**solverIterations**](/apis/core/#Rigidbody-solverIterations) | Solver position iterations | 4 |
+
+<Callout type="info">
+Constraint solving is the process used by the physics engine to resolve collisions and constraints between objects. Each iteration attempts to adjust the positions and velocities of objects to satisfy all physical constraints (such as collisions, joints, etc.).
+- More iterations result in more accurate physical behavior but higher computational cost
+- Too few iterations may cause objects to jitter or penetrate
+- It is recommended to balance accuracy and performance based on actual needs:
+  - General objects: Use the default value of 4
+  - Precise physics: Increase to 6-8
+  - Performance priority: Reduce to 2-3
+</Callout>
+
+### Motion Constraints
+
+- [**constraints**](/apis/core/#Rigidbody-constraints)\
+  Freezes motion along specific axes. Position and rotation can be locked separately on the world X, Y and Z axes.
+  ```typescript
+  // Lock Y-axis position and all rotations
+  rigidbody.constraints =
+    RigidbodyConstraints.FreezePositionY |
+    RigidbodyConstraints.FreezeRotation;
+  ```
+
+### Continuous Collision Detection
+
+[`useCCD`](/apis/core/#Rigidbody-useCCD) defaults to `false`. Enable it on bodies that may pass through thin colliders between physics steps.
+
+PhysX uses a linear sweep for dynamic bodies and speculative contacts for kinematic bodies. A fast-spinning dynamic body can still miss collisions caused solely by rotation between steps.
+
+## Methods
+
+| Method | Description |
+| --- | --- |
+| [**applyForce**](/apis/core/#Rigidbody-applyForce) | Apply a world-space force at the center of mass |
+| [**applyForceAtPosition**](/apis/core/#Rigidbody-applyForceAtPosition) | Apply a world-space force at a world-space position |
+| [**applyTorque**](/apis/core/#Rigidbody-applyTorque) | Apply a world-space torque |
+| [**move**](/apis/core/#Rigidbody-move) | Move a kinematic Rigidbody to a position and/or rotation, affecting Rigidbodies along the path. Queries use the pending target immediately. Requires `isKinematic`. |
+| [**sleep**](/apis/core/#Rigidbody-sleep) | Force the Rigidbody to sleep (unregistered or disabled bodies clear velocities without deferring sleep; call after scene entry such as `onStart()` to avoid component order dependencies) |
+| [**wakeUp**](/apis/core/#Rigidbody-wakeUp) | Wake the Rigidbody up |
+| [**isSleeping**](/apis/core/#Rigidbody-isSleeping) | Whether the Rigidbody is sleeping |
+
+## Script Usage
+
+### Basic Configuration
+
+```typescript
+import { BoxCollider, Rigidbody } from "@galacean/engine";
+
+const rigidbody = entity.addComponent(Rigidbody);
+entity.addComponent(BoxCollider);
+
+rigidbody.mass = 1.0;
+rigidbody.useGravity = true;
+rigidbody.isKinematic = false;
+```
+
+### Motion Control
+
+Apply sustained force and torque in `onPhysicsUpdate()` to use the fixed physics timestep.
+
+```typescript
+import { Keys, Rigidbody, RigidbodyConstraints, Script, Vector3 } from "@galacean/engine";
+
+class PhysicsController extends Script {
+  private static readonly _force = new Vector3(0, 0, 10);
+  private static readonly _torque = new Vector3(0, 10, 0);
+
+  private _rigidbody: Rigidbody;
+
+  onAwake() {
+    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody.linearDamping = 0.1;
+    this._rigidbody.angularDamping = 0.1;
+    this._rigidbody.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+  }
+
+  onPhysicsUpdate() {
+    const inputManager = this.engine.inputManager;
+    if (inputManager.isKeyHeldDown(Keys.KeyW)) {
+      this._rigidbody.applyForce(PhysicsController._force);
+    }
+    if (inputManager.isKeyHeldDown(Keys.KeyR)) {
+      this._rigidbody.applyTorque(PhysicsController._torque);
+    }
+  }
+}
+```
+
+### Kinematic Control
+
+```typescript
+import { Rigidbody, Script, Vector3 } from "@galacean/engine";
+
+class Elevator extends Script {
+  private _rigidbody: Rigidbody;
+  private _position = new Vector3();
+  private _elapsedTime = 0;
+
+  onAwake() {
+    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody.isKinematic = true;
+  }
+
+  onPhysicsUpdate() {
+    this._elapsedTime += this.scene.physics.fixedTimeStep;
+    this._rigidbody.move(this._position.set(0, Math.sin(this._elapsedTime) * 2, 0));
+  }
+}
+```
+
+### Sleep Management
+
+```typescript
+import { Keys, Rigidbody, Script } from "@galacean/engine";
+
+class SleepController extends Script {
+  private _rigidbody: Rigidbody;
+
+  onAwake() {
+    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody.sleepThreshold = 0.005;
+  }
+
+  onUpdate() {
+    if (this._rigidbody.isSleeping()) {
+      console.log("Object is sleeping");
+    }
+    if (this.engine.inputManager.isKeyDown(Keys.KeyS)) {
+      this._rigidbody.sleep();
+    }
+    if (this.engine.inputManager.isKeyDown(Keys.KeyW)) {
+      this._rigidbody.wakeUp();
+    }
+  }
+}
+```
+
+### Mass/Inertia Tensor Settings
+
+```typescript
+import { Rigidbody, Vector3 } from "@galacean/engine";
+
+// The default center of mass and inertia come from the attached colliders.
+const rigidbody = entity.addComponent(Rigidbody);
+rigidbody.mass = 1.0;
+
+// Assigning these values turns off their automatic calculation.
+const customRigidbody = otherEntity.addComponent(Rigidbody);
+customRigidbody.centerOfMass = new Vector3(0, 0.5, 0);
+customRigidbody.inertiaTensor = new Vector3(1, 1, 1);
+```

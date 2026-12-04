@@ -1,0 +1,907 @@
+import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
+import { MathUtil, Quaternion, Vector3 } from "@galacean/engine-math";
+import { ignoreClone } from "../clone/CloneDecorators";
+import type { ICloneHook } from "../clone/ICloneHook";
+import { Component } from "../Component";
+import { DependentMode, dependentComponents } from "../ComponentsDependencies";
+import { Engine } from "../Engine";
+import { Entity } from "../Entity";
+import type { Scene } from "../Scene";
+import { Transform } from "../Transform";
+import { Utils } from "../Utils";
+import { Collider } from "./Collider";
+import { PhysicsUtils } from "./PhysicsUtils";
+import type { Joint } from "./joint/Joint";
+
+/**
+ * Simulates the motion of an Entity and its compound collision shape.
+ * @remarks Each Entity can have one Rigidbody. It owns colliders on its Entity and descendants up to the next
+ * Rigidbody. Setting `enabled` to false removes those shapes from simulation and queries while preserving their `enabled` values.
+ * Removing it lets the next ancestor Rigidbody take ownership, or makes the shapes static if there is no ancestor body.
+ * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
+ */
+@dependentComponents(Transform, DependentMode.CheckOnly)
+export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
+  private static readonly _tempVec0 = new Vector3();
+
+  private static _isValidInertiaTensor(value: Vector3): boolean {
+    return value.x >= 0 && value.y >= 0 && value.z >= 0 && PhysicsUtils.isFiniteVectorF32(value);
+  }
+
+  private static _setSilent(target: Vector3 | undefined, source: Vector3): void {
+    if (target) {
+      const notify = target._onValueChanged;
+      target._onValueChanged = null;
+      target.copyFrom(source);
+      target._onValueChanged = notify;
+    }
+  }
+
+  private static _hasNonZeroComponents(value: Vector3 | undefined): value is Vector3 {
+    return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
+  }
+
+  /** @internal */
+  @ignoreClone
+  _dirtyIndex = -1;
+  /** @internal Index in the body updates applied before simulation, or -1 when not queued. */
+  @ignoreClone
+  _pendingUpdateIndex = -1;
+  /** @internal Index in the physics scene's enabled bodies. */
+  @ignoreClone
+  _index = -1;
+  /** @internal Whether the published pose can be reused once simulation settles. */
+  @ignoreClone
+  _poseSynced = false;
+  @ignoreClone
+  private _registeredScene: Scene | null = null;
+  @ignoreClone
+  private _massDirty = false;
+  @ignoreClone
+  private _nativeActor: IDynamicActor | null = null;
+  @ignoreClone
+  private _attachedColliders: Collider[] = [];
+  @ignoreClone
+  private _joints: Joint[] | null = null;
+  @ignoreClone
+  private _nativePosition: Vector3;
+  @ignoreClone
+  private _nativeRotation: Quaternion;
+
+  private _linearDamping = 0;
+  private _angularDamping = 0.05;
+  @ignoreClone
+  private _linearVelocity?: Vector3;
+  @ignoreClone
+  private _angularVelocity?: Vector3;
+  private _mass = 1.0;
+  @ignoreClone
+  private _centerOfMass?: Vector3;
+  @ignoreClone
+  private _inertiaTensor?: Vector3;
+  private _maxAngularVelocity = 100;
+  private _maxDepenetrationVelocity = 10;
+  private _solverIterations = 4;
+  private _useGravity = true;
+  private _isKinematic = false;
+  private _constraints: RigidbodyConstraints = 0;
+  private _useCCD = false;
+  private _sleepThreshold = 5e-3;
+  private _automaticCenterOfMass = true;
+  private _automaticInertiaTensor = true;
+
+  /**
+   * The linear damping of the Rigidbody.
+   * @throws When assigned a negative or non-finite Float32 value.
+   */
+  get linearDamping(): number {
+    return this._linearDamping;
+  }
+
+  set linearDamping(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody linearDamping");
+    if (this._linearDamping !== value) {
+      this._linearDamping = value;
+      this._nativeActor?.setLinearDamping(value);
+    }
+  }
+
+  /**
+   * The angular damping of the Rigidbody.
+   * @throws When assigned a negative or non-finite Float32 value.
+   */
+  get angularDamping(): number {
+    return this._angularDamping;
+  }
+
+  set angularDamping(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody angularDamping");
+    if (this._angularDamping !== value) {
+      this._angularDamping = value;
+      this._nativeActor?.setAngularDamping(value);
+    }
+  }
+
+  /**
+   * Linear velocity in world space, in world units per second.
+   * @remarks Before native actor creation, edits retain their components. Only vectors with finite Float32
+   * components are applied to a dynamic actor. Switching motion modes discards pending velocities.
+   */
+  get linearVelocity(): Vector3 {
+    const velocity = this._getLinearVelocity();
+    const actor = this._nativeActor;
+    if (actor) Rigidbody._setSilent(velocity, actor.getLinearVelocity(Rigidbody._tempVec0));
+    return velocity;
+  }
+
+  set linearVelocity(value: Vector3) {
+    this._getLinearVelocity().copyFrom(value);
+  }
+
+  /**
+   * Angular velocity in world space, in radians per second.
+   * @remarks Initial and kinematic velocities follow the same rules as {@link linearVelocity}.
+   */
+  get angularVelocity(): Vector3 {
+    const velocity = this._getAngularVelocity();
+    const actor = this._nativeActor;
+    if (actor) Rigidbody._setSilent(velocity, actor.getAngularVelocity(Rigidbody._tempVec0));
+    return velocity;
+  }
+
+  set angularVelocity(value: Vector3) {
+    this._getAngularVelocity().copyFrom(value);
+  }
+
+  /**
+   * The mass of the Rigidbody. Zero gives infinite translational mass and uses unit mass for automatic inertia.
+   * @throws When the value is neither zero nor a positive normal Float32.
+   */
+  get mass(): number {
+    return this._mass;
+  }
+
+  set mass(value: number) {
+    if (value !== 0 && !PhysicsUtils.isValidPositiveFloat32(value)) {
+      throw new Error("Rigidbody mass must be zero or a positive, normal, finite Float32.");
+    }
+    if (this._mass !== value) {
+      this._mass = value;
+      this._nativeActor && this._queueMassUpdate();
+    }
+  }
+
+  /**
+   * Whether the center of mass is calculated automatically from the attached Colliders.
+   * @remarks Disabling preserves the current value.
+   */
+  get automaticCenterOfMass(): boolean {
+    return this._automaticCenterOfMass;
+  }
+
+  set automaticCenterOfMass(value: boolean) {
+    if (this._automaticCenterOfMass !== value) {
+      if (value) {
+        if (this._nativeActor) this._queueMassUpdate();
+        else Rigidbody._setSilent(this._centerOfMass, Vector3._zero);
+      } else {
+        this._readComputedCenterOfMass();
+      }
+      this._automaticCenterOfMass = value;
+    }
+  }
+
+  /**
+   * The center of mass relative to the transform's origin.
+   * @remarks Writing disables {@link automaticCenterOfMass}. Edits retain their components, but only vectors
+   * with finite Float32 components are applied. An invalid manual value postpones automatic mass-property updates.
+   */
+  get centerOfMass(): Vector3 {
+    this._automaticCenterOfMass && this._readComputedCenterOfMass();
+    return this._getCenterOfMass();
+  }
+
+  set centerOfMass(value: Vector3) {
+    this._getCenterOfMass().copyFrom(value);
+  }
+
+  /**
+   * Whether the inertia tensor is calculated automatically from the attached Colliders and mass.
+   * @remarks Disabling preserves the current diagonal values along the Rigidbody's local axes.
+   */
+  get automaticInertiaTensor(): boolean {
+    return this._automaticInertiaTensor;
+  }
+
+  set automaticInertiaTensor(value: boolean) {
+    if (this._automaticInertiaTensor !== value) {
+      if (value) {
+        if (this._nativeActor) this._queueMassUpdate();
+        else Rigidbody._setSilent(this._inertiaTensor, Vector3._one);
+      } else {
+        const actor = this._getSyncedActor();
+        if (actor) {
+          this._readInertiaTensor(actor);
+          actor.setMassProperties(undefined, undefined, this._inertiaTensor);
+        }
+      }
+      this._automaticInertiaTensor = value;
+    }
+  }
+
+  /**
+   * The diagonal inertia tensor of mass relative to the center of mass.
+   * @remarks Writing disables {@link automaticInertiaTensor} and applies along the Rigidbody's local axes.
+   * Edits retain their components, but only nonnegative, finite Float32 components are applied. Zero locks
+   * rotation around the corresponding axis. An invalid manual value postpones automatic mass-property updates.
+   */
+  get inertiaTensor(): Vector3 {
+    if (this._automaticInertiaTensor) {
+      const actor = this._getSyncedActor();
+      actor && this._readInertiaTensor(actor);
+    }
+    return this._getInertiaTensor();
+  }
+
+  set inertiaTensor(value: Vector3) {
+    this._getInertiaTensor().copyFrom(value);
+  }
+
+  /**
+   * Maximum angular speed in radians per second before solving.
+   * @remarks The speed can temporarily exceed the limit as a result of contact or joint solving.
+   * @throws When assigned a negative or non-finite Float32 value.
+   */
+  get maxAngularVelocity(): number {
+    return this._maxAngularVelocity;
+  }
+
+  set maxAngularVelocity(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody maxAngularVelocity");
+    if (this._maxAngularVelocity !== value) {
+      this._maxAngularVelocity = value;
+      this._nativeActor?.setMaxAngularVelocity(value);
+    }
+  }
+
+  /**
+   * Maximum speed at which the solver separates overlapping bodies, in world units per second.
+   * @defaultValue 10
+   * @throws When assigned a negative or non-finite Float32 value.
+   */
+  get maxDepenetrationVelocity(): number {
+    return this._maxDepenetrationVelocity;
+  }
+
+  set maxDepenetrationVelocity(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody maxDepenetrationVelocity");
+    if (this._maxDepenetrationVelocity !== value) {
+      this._maxDepenetrationVelocity = value;
+      this._nativeActor?.setMaxDepenetrationVelocity(value);
+    }
+  }
+
+  /**
+   * The mass-normalized energy threshold, below which objects start going to sleep.
+   * @throws When assigned a negative or non-finite Float32 value.
+   */
+  get sleepThreshold(): number {
+    return this._sleepThreshold;
+  }
+
+  set sleepThreshold(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody sleepThreshold");
+    if (value !== this._sleepThreshold) {
+      this._sleepThreshold = value;
+      this._nativeActor?.setSleepThreshold(value);
+    }
+  }
+
+  /**
+   * The number of solver position iterations, clamped to an integer from 1 to 255.
+   * @throws When the value is not finite.
+   */
+  get solverIterations(): number {
+    return this._solverIterations;
+  }
+
+  set solverIterations(value: number) {
+    if (!Number.isFinite(value)) {
+      throw new Error("Rigidbody solverIterations must be finite.");
+    }
+    value = MathUtil.clamp(Math.round(value), 1, 255);
+    if (this._solverIterations !== value) {
+      this._solverIterations = value;
+      this._nativeActor?.setSolverIterations(value);
+    }
+  }
+
+  /**
+   * Controls whether gravity affects the Rigidbody.
+   */
+  get useGravity(): boolean {
+    return this._useGravity;
+  }
+
+  set useGravity(value: boolean) {
+    if (this._useGravity !== value) {
+      this._useGravity = value;
+      this._nativeActor?.setUseGravity(value);
+      if (value && this._registeredScene) this.wakeUp();
+    }
+  }
+
+  /**
+   * Whether the body follows a target pose instead of responding to forces.
+   * @remarks Use {@link move} to set a kinematic target. When changing to dynamic motion, kinematic-only shapes
+   * leave simulation and queries until the body becomes kinematic again.
+   */
+  get isKinematic(): boolean {
+    return this._isKinematic;
+  }
+
+  set isKinematic(value: boolean) {
+    if (this._isKinematic !== value) {
+      const actor = this._nativeActor;
+      this._poseSynced = false;
+      if (!value) {
+        // Detach attached native kinematic-only shapes before clearing eKINEMATIC on the actor
+        const colliders = this._attachedColliders;
+        for (let i = colliders.length - 1; i >= 0; i--) {
+          const collider = colliders[i];
+          if (!collider._nativeSupportsDynamicBody()) {
+            collider._detach();
+            collider._markDirty();
+          }
+        }
+      }
+      actor?.setMotionState(value, this._useCCD);
+      this._isKinematic = value;
+      if (!actor) {
+        Rigidbody._setSilent(this._linearVelocity, Vector3._zero);
+        Rigidbody._setSilent(this._angularVelocity, Vector3._zero);
+      } else if (!value) {
+        const linear = this._linearVelocity;
+        const angular = this._angularVelocity;
+        if (linear) Rigidbody._setSilent(linear, actor.getLinearVelocity(Rigidbody._tempVec0));
+        if (angular) Rigidbody._setSilent(angular, actor.getAngularVelocity(Rigidbody._tempVec0));
+      }
+      if (!value) this.wakeUp();
+      // Revisit the hierarchy so excluded shapes rejoin on kinematic or re-evaluate dynamic constraints.
+      this._markCollidersDirty();
+    }
+  }
+
+  /**
+   * The flags that freeze motion of the Rigidbody.
+   */
+  get constraints(): RigidbodyConstraints {
+    return this._constraints;
+  }
+
+  set constraints(value: RigidbodyConstraints) {
+    const prev = this._constraints;
+    if (prev !== value) {
+      this._constraints = value;
+      this._nativeActor?.setConstraints(value);
+      if ((prev & ~value) !== 0 && this._registeredScene) this.wakeUp();
+    }
+  }
+
+  /**
+   * Whether to use continuous collision detection.
+   * @defaultValue false
+   * @remarks PhysX sweeps linear motion for dynamic bodies and uses speculative contacts for kinematic bodies.
+   */
+  get useCCD(): boolean {
+    return this._useCCD;
+  }
+
+  set useCCD(value: boolean) {
+    if (this._useCCD !== value) {
+      this._useCCD = value;
+      this._nativeActor?.setMotionState(this._isKinematic, value);
+    }
+  }
+
+  /**
+   * @internal
+   * @throws When physics is not initialized on the Engine or the Entity already has a Rigidbody.
+   */
+  constructor(entity: Entity) {
+    if (!entity.engine._physicsInitialized) {
+      throw new Error("Physics is not initialized on this Engine.");
+    }
+    if (entity.getComponent(Rigidbody)) {
+      throw new Error(`Entity "${entity.name}" already has a Rigidbody.`);
+    }
+    super(entity);
+
+    this._onTransformChanged = this._onTransformChanged.bind(this);
+    entity._updateFlagManager.addListener(this._onTransformChanged);
+  }
+
+  /**
+   * Applies a world-space force at the center of mass.
+   * @param force - World-space force.
+   */
+  applyForce(force: Vector3): void {
+    // The current mass properties convert the force, so pending Collider changes are applied first
+    this._getForceActor(force)?.addForce(force);
+  }
+
+  /**
+   * Applies a world-space force at a world-space position.
+   * @param force - World-space force.
+   * @param position - Point in world space where the force is applied.
+   */
+  applyForceAtPosition(force: Vector3, position: Vector3): void {
+    if (PhysicsUtils.isFiniteVectorF32(position)) {
+      this._getForceActor(force)?.addForceAtPosition(force, position);
+    }
+  }
+
+  /**
+   * Applies a world-space torque.
+   * @param torque - World-space torque.
+   */
+  applyTorque(torque: Vector3): void {
+    this._getForceActor(torque)?.addTorque(torque);
+  }
+
+  /**
+   * Sets the world-space target position for the next kinematic simulation step, preserving the target rotation.
+   * @remarks An unregistered kinematic body ignores the request. Otherwise scene queries use the target
+   * immediately, and the Entity's transform advances during simulation.
+   * @throws When the body is dynamic.
+   */
+  move(position: Vector3): void;
+
+  /**
+   * Sets the world-space target rotation for the next kinematic simulation step, preserving the target position.
+   * @remarks An unregistered kinematic body ignores the request. Otherwise scene queries use the target
+   * immediately, and the Entity's transform advances during simulation.
+   * @throws When the body is dynamic.
+   */
+  move(rotation: Quaternion): void;
+
+  /**
+   * Sets the world-space target position and rotation for the next kinematic simulation step.
+   * @remarks An unregistered kinematic body ignores the request. Otherwise scene queries use the target
+   * immediately, and the Entity's transform advances during simulation.
+   * @throws When the body is dynamic.
+   */
+  move(position: Vector3, rotation: Quaternion): void;
+
+  move(positionOrRotation: Vector3 | Quaternion, rotation?: Quaternion): void {
+    if (!this._isKinematic) throw new Error("Rigidbody.move requires a kinematic body.");
+    if (this._index === -1) return;
+    // Teleport pending transform edits first so the move starts from the current pose
+    if (this._dirtyIndex !== -1) this._registeredScene!.physics._syncBodyPose(this);
+    const actor = this._nativeActor!;
+    this._poseSynced = false;
+    if (rotation) actor.move(<Vector3>positionOrRotation, rotation);
+    else if ("w" in positionOrRotation) actor.move(null, positionOrRotation);
+    else actor.move(positionOrRotation, null);
+  }
+
+  /**
+   * Puts an active dynamic body to sleep and clears its linear and angular velocity.
+   * @remarks For an unregistered body, velocities are cleared immediately without deferring sleep.
+   * Call after the body enters the scene (for example in `Script.onStart()`) to avoid component activation order dependencies.
+   */
+  sleep(): void {
+    if (this._isKinematic) return;
+    if (this._registeredScene) {
+      this._getSyncedActor()!.sleep();
+    } else {
+      const actor = this._nativeActor;
+      if (this._linearVelocity) this._linearVelocity.set(0, 0, 0);
+      else actor?.setLinearVelocity(Vector3._zero);
+      if (this._angularVelocity) this._angularVelocity.set(0, 0, 0);
+      else actor?.setAngularVelocity(Vector3._zero);
+    }
+  }
+
+  /**
+   * Returns whether the body is registered in the physics scene and sleeping.
+   */
+  isSleeping(): boolean {
+    return this._index !== -1 && this._nativeActor!.isSleeping();
+  }
+
+  /**
+   * Wakes a dynamic body.
+   */
+  wakeUp(): void {
+    this._poseSynced = false;
+    if (this._index !== -1 && !this._isKinematic) {
+      this._nativeActor!.wakeUp();
+    }
+  }
+
+  /**
+   * @internal
+   * @inheritDoc
+   */
+  _onClone(target: Rigidbody): void {
+    if (!this._isKinematic) {
+      const actor = this._nativeActor;
+      const linear = actor ? actor.getLinearVelocity(Rigidbody._tempVec0) : this._linearVelocity;
+      if (Rigidbody._hasNonZeroComponents(linear)) target.linearVelocity = linear;
+      const angular = actor ? actor.getAngularVelocity(Rigidbody._tempVec0) : this._angularVelocity;
+      if (Rigidbody._hasNonZeroComponents(angular)) target.angularVelocity = angular;
+    }
+    if (!this._automaticCenterOfMass && this._centerOfMass) target.centerOfMass = this._centerOfMass;
+    if (!this._automaticInertiaTensor && this._inertiaTensor) target.inertiaTensor = this._inertiaTensor;
+  }
+
+  /** @internal */
+  override _onEnableInScene(): void {
+    // An earlier onEnable in the same activation batch can destroy this body.
+    if (this.destroyed) return;
+    const scene = this.scene!;
+    const hadActor = this._nativeActor !== null;
+    const actor = this._getNativeActor();
+    this._detachOrphanedColliders();
+    scene.physics._addRigidbody(this, actor);
+    this._registeredScene = scene;
+    if (this._massDirty) scene.physics._queueBodyUpdate(this);
+    if (hadActor) this.wakeUp();
+    this._syncJoints();
+    this._markCollidersDirty();
+  }
+
+  /**
+   * @internal
+   */
+  override _onDisableInScene(): void {
+    const scene = this._registeredScene;
+    if (!scene) return;
+    this._registeredScene = null;
+    this._syncJoints();
+    if (!this.destroyed) this._detachOrphanedColliders();
+    scene.physics._removeRigidbody(this);
+  }
+
+  /** @internal */
+  _getRegisteredActor(scene: Scene): IDynamicActor | null {
+    return this._registeredScene === scene ? this._nativeActor : null;
+  }
+
+  /** @internal Read the registered actor's world pose after applying any pending Transform changes. */
+  _getWorldPose(position: Vector3, rotation: Quaternion): void {
+    if (this._dirtyIndex !== -1) this._registeredScene!.physics._syncBodyPose(this);
+    this._nativeActor!.getWorldTransform(position, rotation);
+  }
+
+  /**
+   * @internal
+   * The native actor, created from the current fields and world pose on first use.
+   */
+  _getNativeActor(): IDynamicActor {
+    let actor = this._nativeActor;
+    if (!actor) {
+      const transform = this.entity.transform;
+      const position = transform.worldPosition;
+      const rotation = transform.worldRotationQuaternion;
+      this._nativeActor = actor = Engine._nativePhysics.createDynamicActor(position, rotation);
+      this._nativePosition = position.clone();
+      this._nativeRotation = rotation.clone();
+
+      // Non-convex triangle meshes require a kinematic native actor before attachment.
+      const kinematic = this._isKinematic;
+      if (kinematic || this._useCCD) actor.setMotionState(kinematic, this._useCCD);
+      if (this._linearDamping !== 0) actor.setLinearDamping(this._linearDamping);
+      if (this._angularDamping !== 0.05) actor.setAngularDamping(this._angularDamping);
+      if (!kinematic) {
+        const linear = this._linearVelocity;
+        const angular = this._angularVelocity;
+        if (Rigidbody._hasNonZeroComponents(linear) && PhysicsUtils.isFiniteVectorF32(linear)) {
+          actor.setLinearVelocity(linear);
+        }
+        if (Rigidbody._hasNonZeroComponents(angular) && PhysicsUtils.isFiniteVectorF32(angular)) {
+          actor.setAngularVelocity(angular);
+        }
+      }
+      const mass = this._mass === 1 ? undefined : this._mass;
+      const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
+      const inertia = this._automaticInertiaTensor ? undefined : this._inertiaTensor;
+      const validCenter = center && PhysicsUtils.isFiniteVectorF32(center) ? center : undefined;
+      const validInertia = inertia && Rigidbody._isValidInertiaTensor(inertia) ? inertia : undefined;
+      if (mass !== undefined || validCenter || validInertia) {
+        actor.setMassProperties(mass, validCenter, validInertia);
+      }
+      if (this._maxAngularVelocity !== 100) actor.setMaxAngularVelocity(this._maxAngularVelocity);
+      actor.setMaxDepenetrationVelocity(this._maxDepenetrationVelocity);
+      if (this._sleepThreshold !== 5e-3) actor.setSleepThreshold(this._sleepThreshold);
+      if (this._solverIterations !== 4) actor.setSolverIterations(this._solverIterations);
+      if (!this._useGravity) actor.setUseGravity(false);
+      if (this._constraints !== 0) actor.setConstraints(this._constraints);
+    }
+    return actor;
+  }
+
+  /**
+   * @internal
+   */
+  _attachCollider(collider: Collider): void {
+    this._attachedColliders.push(collider);
+    if (!collider.isTrigger) this._markMassDirty();
+  }
+
+  /**
+   * @internal
+   */
+  _detachCollider(collider: Collider): void {
+    Utils.removeFromArray(this._attachedColliders, collider);
+    if (!collider.isTrigger) this._markMassDirty();
+  }
+
+  /**
+   * @internal
+   */
+  _attachJoint(joint: Joint): void {
+    (this._joints ||= []).push(joint);
+  }
+
+  /**
+   * @internal
+   */
+  _detachJoint(joint: Joint): void {
+    this._joints && Utils.removeFromArray(this._joints, joint);
+  }
+
+  /**
+   * @internal
+   * Recompute automatic mass properties before the next simulation step or mass-dependent access.
+   */
+  _markMassDirty(): void {
+    if (this._automaticCenterOfMass || this._automaticInertiaTensor) this._queueMassUpdate();
+  }
+
+  /**
+   * @internal
+   * Teleport the native actor to the Entity's world pose when it changed.
+   */
+  _syncPose(): void {
+    const actor = this._nativeActor!;
+    this._registeredScene!.physics._checkBodyOrder(this);
+    const transform = this.entity.transform;
+    // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
+    transform.worldMatrix;
+    const position = transform.worldPosition;
+    const rotation = transform.worldRotationQuaternion;
+    const nativePosition = this._nativePosition;
+    const nativeRotation = this._nativeRotation;
+    if (
+      PhysicsUtils.differsF32(position, nativePosition) ||
+      PhysicsUtils.rotationDiffersF32(rotation, nativeRotation)
+    ) {
+      this._poseSynced = false;
+      nativePosition.copyFrom(position);
+      nativeRotation.copyFrom(rotation);
+      actor.setWorldTransform(position, rotation);
+    }
+  }
+
+  /**
+   * @internal
+   * Write the simulated pose back to the Entity.
+   */
+  _writeBack(position: Vector3, rotation: Quaternion, sleeping: boolean): void {
+    const transform = this.entity.transform;
+    const worldPosition = transform.worldPosition;
+    const positionChanged = PhysicsUtils.differsF32(position, worldPosition);
+    if (positionChanged) transform.worldPosition = position;
+    const worldRotation = transform.worldRotationQuaternion;
+    const rotationChanged = PhysicsUtils.rotationDiffersF32(rotation, worldRotation);
+    if (rotationChanged) transform.worldRotationQuaternion = rotation;
+
+    // A constrained Transform such as UITransform can publish a different pose from the one the actor supplied.
+    const changed = positionChanged || rotationChanged;
+    this._nativePosition.copyFrom(changed ? transform.worldPosition : worldPosition);
+    this._nativeRotation.copyFrom(changed ? transform.worldRotationQuaternion : worldRotation);
+    this._poseSynced = this._isKinematic || sleeping;
+  }
+
+  /** @internal Apply mass changes after the scene synchronizes its Colliders. */
+  _prepareSimulation(): void {
+    if (this._massDirty) this._updateMass();
+  }
+
+  protected override _onDestroy(): void {
+    if (this._linearVelocity) this._linearVelocity._onValueChanged = null;
+    if (this._angularVelocity) this._angularVelocity._onValueChanged = null;
+    if (this._centerOfMass) this._centerOfMass._onValueChanged = null;
+    if (this._inertiaTensor) this._inertiaTensor._onValueChanged = null;
+    super._onDestroy();
+    // During onDisable the Entity can already be inactive while this actor is still registered.
+    this._onDisableInScene();
+    this.entity._updateFlagManager.removeListener(this._onTransformChanged);
+    const joints = this._joints;
+    if (joints) {
+      this._joints = null;
+      for (let i = joints.length - 1; i >= 0; i--) {
+        joints[i]._onBodyDestroyed(this);
+      }
+    }
+    const actor = this._nativeActor;
+    if (actor) {
+      const colliders = this._attachedColliders;
+      for (let i = 0, n = colliders.length; i < n; i++) {
+        colliders[i]._onBodyDestroyed();
+      }
+      colliders.length = 0;
+      actor.destroy();
+      this._nativeActor = null;
+    }
+    // Owned and excluded Colliders find their new owner on the next sync
+    this._markCollidersDirty();
+  }
+
+  private _detachOrphanedColliders(): void {
+    const colliders = this._attachedColliders;
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const collider = colliders[i];
+      if (collider._findRigidbody() !== this) {
+        // A hierarchy change while disabled or before re-entry may belong to another scene.
+        collider._detach();
+        collider._markDirty();
+      }
+    }
+  }
+
+  private _syncJoints(): void {
+    const joints = this._joints;
+    if (joints) {
+      for (let i = joints.length - 1; i >= 0; i--) {
+        joints[i]._syncActiveJoint();
+      }
+    }
+  }
+
+  private _updateMass(): void {
+    const actor = this._nativeActor!;
+    const mass = this._mass;
+    const center = this._automaticCenterOfMass ? null : (this._centerOfMass ?? Vector3._zero);
+    const inertia = this._automaticInertiaTensor ? null : (this._inertiaTensor ?? Vector3._one);
+    if ((center && !PhysicsUtils.isFiniteVectorF32(center)) || (inertia && !Rigidbody._isValidInertiaTensor(inertia))) {
+      // Keep the current mass frame until the invalid override is corrected.
+      actor.setMassProperties(mass);
+      return;
+    }
+    this._massDirty = false;
+    if (center === null || inertia === null) {
+      const colliders = this._attachedColliders;
+      const count = colliders.length;
+      // Dynamic actors already exclude kinematic-only geometry when their shapes attach.
+      let i = this._isKinematic ? 0 : count;
+      while (i < count && (colliders[i].isTrigger || colliders[i]._nativeSupportsDynamicBody())) i++;
+      if (i === count) {
+        actor.updateMassAndInertia(mass, center, inertia);
+        return;
+      }
+    }
+    actor.setMassProperties(mass);
+  }
+
+  private _markCollidersDirty(entity = this.entity): void {
+    if (!entity._isActiveInScene || (entity.getComponent(Rigidbody) ?? this) !== this) return;
+    const { _components: components, children } = entity;
+    for (let i = 0, n = components.length; i < n; i++) {
+      const component = components[i];
+      component instanceof Collider && component._attachedBody !== this && component._markDirty();
+    }
+    for (let i = 0, n = children.length; i < n; i++) this._markCollidersDirty(children[i]);
+  }
+
+  private _queueMassUpdate(): void {
+    this._massDirty = true;
+    if (this._pendingUpdateIndex === -1) {
+      this._registeredScene?.physics._queueBodyUpdate(this);
+    }
+  }
+
+  private _getLinearVelocity(): Vector3 {
+    return (this._linearVelocity ??= this._observeVector(new Vector3(), this._setLinearVelocity));
+  }
+
+  private _getAngularVelocity(): Vector3 {
+    return (this._angularVelocity ??= this._observeVector(new Vector3(), this._setAngularVelocity));
+  }
+
+  private _getCenterOfMass(): Vector3 {
+    return (this._centerOfMass ??= this._observeVector(new Vector3(), this._handleCenterOfMassChanged));
+  }
+
+  private _getInertiaTensor(): Vector3 {
+    return (this._inertiaTensor ??= this._observeVector(new Vector3(1, 1, 1), this._handleInertiaTensorChanged));
+  }
+
+  private _observeVector(value: Vector3, changed: () => void): Vector3 {
+    value._onValueChanged = changed.bind(this);
+    return value;
+  }
+
+  /**
+   * Read the computed center of mass into its field, applying pending changes first.
+   */
+  private _readComputedCenterOfMass(): void {
+    const actor = this._getSyncedActor();
+    if (actor) Rigidbody._setSilent(this._getCenterOfMass(), actor.getCenterOfMass(Rigidbody._tempVec0));
+  }
+
+  private _readInertiaTensor(actor: IDynamicActor): void {
+    Rigidbody._setSilent(this._getInertiaTensor(), actor.getInertiaTensor(Rigidbody._tempVec0));
+  }
+
+  /**
+   * Submits scene Collider edits, including those on disabled bodies, before consuming any pending mass change.
+   */
+  private _getSyncedActor(): IDynamicActor | null {
+    const scene = this._registeredScene ?? (this.entity._isActiveInScene ? this.scene : null);
+    scene?.physics._syncColliders();
+    if (this._massDirty && this._nativeActor) {
+      this._updateMass();
+    }
+    return this._nativeActor;
+  }
+
+  private _getForceActor(vector: Vector3): IDynamicActor | null {
+    return this._index !== -1 && !this._isKinematic && PhysicsUtils.isFiniteVectorF32(vector)
+      ? this._getSyncedActor()
+      : null;
+  }
+
+  private _onTransformChanged(): void {
+    const physics = this._registeredScene?.physics;
+    if (!physics) return;
+    const writer = physics._writingBackBody;
+    if (writer === this) return;
+    if (writer) {
+      for (let parent = this.entity.parent; parent; parent = parent.parent) {
+        if (parent === writer.entity) {
+          // The parent's simulated motion invalidated this body's local pose, even if it sleeps.
+          this._poseSynced = false;
+          return;
+        }
+      }
+    }
+    if (this._dirtyIndex === -1) physics._markBodyDirty(this);
+  }
+
+  private _setLinearVelocity(): void {
+    const velocity = this._linearVelocity!;
+    if (!this._isKinematic && PhysicsUtils.isFiniteVectorF32(velocity)) {
+      this._nativeActor?.setLinearVelocity(velocity);
+    }
+  }
+
+  private _setAngularVelocity(): void {
+    const velocity = this._angularVelocity!;
+    if (!this._isKinematic && PhysicsUtils.isFiniteVectorF32(velocity)) {
+      this._nativeActor?.setAngularVelocity(velocity);
+    }
+  }
+
+  private _handleCenterOfMassChanged(): void {
+    this._automaticCenterOfMass = false;
+    const center = this._centerOfMass!;
+    const actor = this._nativeActor;
+    if (actor && PhysicsUtils.isFiniteVectorF32(center)) {
+      actor.setMassProperties(undefined, center);
+      if (this._massDirty) this._queueMassUpdate();
+    }
+  }
+
+  private _handleInertiaTensorChanged(): void {
+    this._automaticInertiaTensor = false;
+    const inertia = this._inertiaTensor!;
+    const actor = this._nativeActor;
+    if (actor && Rigidbody._isValidInertiaTensor(inertia)) {
+      actor.setMassProperties(undefined, undefined, inertia);
+      if (this._massDirty) this._queueMassUpdate();
+    }
+  }
+}

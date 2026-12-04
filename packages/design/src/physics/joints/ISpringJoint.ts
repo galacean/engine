@@ -1,8 +1,7 @@
 import { IJoint } from "./IJoint";
-import { Vector3 } from "@galacean/engine-math";
 
 /**
- * a joint that maintains an upper or lower bound (or both) on the distance between two points on different objects
+ * A spring joint that constrains the distance between two anchors.
  */
 export interface ISpringJoint extends IJoint {
   /**
@@ -31,7 +30,7 @@ export interface ISpringJoint extends IJoint {
 
   /**
    * Set the damping of the joint spring.
-   * @param damping the degree of damping of the joint spring of the joint
+   * @param damping the degree of damping of the joint spring
    */
   setDamping(damping: number): void;
 }
