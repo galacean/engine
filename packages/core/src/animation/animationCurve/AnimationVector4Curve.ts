@@ -45,9 +45,12 @@ export class AnimationVector4Curve extends AnimationCurve<Vector4> {
    * @internal
    */
   static _additiveValue(value: Vector4, weight: number, out: Vector4): Vector4 {
-    Vector4.scale(value, weight, value);
-    Vector4.add(out, value, out);
-    return out;
+    return out.set(
+      out.x + value.x * weight,
+      out.y + value.y * weight,
+      out.z + value.z * weight,
+      out.w + value.w * weight
+    );
   }
 
   /**

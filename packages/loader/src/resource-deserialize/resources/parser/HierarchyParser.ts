@@ -188,11 +188,10 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   // Stage 5: Apply prefab instance overrides
   // ---------------------------------------------------------------------------
 
-  private async _parsePrefabOverrides(): Promise<void> {
+  private _parsePrefabOverrides(): Promise<unknown> {
     const entities = this.data.entities;
     const entityInstances = this.context.entityInstances;
-    const pending = new Map<Component, Promise<unknown>>();
-    const removals: (Entity | Component)[] = [];
+    const promises: Promise<unknown>[] = [];
 
     for (let i = 0, n = entities.length; i < n; i++) {
       const entityConfig = entities[i];
@@ -201,20 +200,13 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
       const overrides = entityConfig.instance.overrides;
       if (!overrides) continue;
 
-      this._applyOverrides(entityInstances[i], overrides, pending, removals);
+      this._applyOverrides(entityInstances[i], overrides, promises);
     }
 
-    await Promise.all(pending.values());
-    // All references use template indices, including those in later component overrides.
-    for (let i = 0, n = removals.length; i < n; i++) removals[i].destroy();
+    return Promise.all(promises);
   }
 
-  private _applyOverrides(
-    rootEntity: Entity,
-    overrides: InstanceOverrides,
-    pending: Map<Component, Promise<unknown>>,
-    removals: (Entity | Component)[]
-  ): void {
+  private _applyOverrides(rootEntity: Entity, overrides: InstanceOverrides, promises: Promise<unknown>[]): void {
     const reflectionParser = this._reflectionParser;
 
     // entityProps — entity-level property overrides
@@ -231,12 +223,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
         const override = overrides.componentProps[j] as ComponentOverride;
         const entity = HierarchyParser._resolveEntity(rootEntity, override.path);
         const target = HierarchyParser._resolveComponent(entity, override.selector);
-        // Defer the first block too: its references may point into a subtree attached by addedEntities below.
-        const previous = pending.get(target) ?? Promise.resolve();
-        pending.set(
-          target,
-          previous.then(() => reflectionParser.parseMutationBlock(target, override))
-        );
+        promises.push(reflectionParser.parseMutationBlock(target, override));
       }
     }
 
@@ -250,22 +237,31 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
       }
     }
 
-    // Resolve removal targets while sibling and component indices still refer to the template.
+    // removedEntities — pre-resolve all targets then destroy (destroy shifts sibling indices)
     if (overrides.removedEntities) {
       const removed = overrides.removedEntities;
+      const targets = new Array<Entity>(removed.length);
       for (let j = 0, m = removed.length; j < m; j++) {
-        removals.push(HierarchyParser._resolveEntity(rootEntity, removed[j]));
+        targets[j] = HierarchyParser._resolveEntity(rootEntity, removed[j]);
+      }
+      for (let j = 0, m = targets.length; j < m; j++) {
+        targets[j].destroy();
       }
     }
 
+    // removedComponents — pre-resolve all targets then destroy (destroy shifts component indices)
     if (overrides.removedComponents) {
+      const targets: Component[] = [];
       for (let j = 0, m = overrides.removedComponents.length; j < m; j++) {
         const override = overrides.removedComponents[j];
         const entity = HierarchyParser._resolveEntity(rootEntity, override.path);
         const selectors = override.selectors;
         for (let k = 0, p = selectors.length; k < p; k++) {
-          removals.push(HierarchyParser._resolveComponent(entity, selectors[k]));
+          targets.push(HierarchyParser._resolveComponent(entity, selectors[k]));
         }
+      }
+      for (let j = 0, m = targets.length; j < m; j++) {
+        targets[j].destroy();
       }
     }
   }
