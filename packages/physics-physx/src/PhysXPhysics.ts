@@ -165,42 +165,7 @@ export class PhysXPhysics implements IPhysics {
       const simd =
         mode === PhysXRuntimeMode.WebAssemblySIMD ||
         (mode === PhysXRuntimeMode.Auto && SystemInfo._detectSIMDSupported());
-      const host = globalThis as typeof globalThis & {
-        PHYSX: PhysXFactory;
-        importScripts?: (...urls: string[]) => void;
-      };
-      const hasDocument = typeof document !== "undefined";
-      const useModule = !hasDocument && !isClassicWorker(host);
-      const override = simd ? source?.wasmSIMDModeUrl : source?.wasmModeUrl;
-      const [scriptUrl, wasmUrl] = override
-        ? ([override, undefined] as const)
-        : (capturedRuntimeUrls?.[simd ? 1 : 0] ?? getPackagedRuntimeUrls(simd, useModule));
-      let create: PhysXFactory;
-      let locateFile: ((file: string) => string) | undefined = wasmUrl ? () => wasmUrl : undefined;
-      if (useModule) {
-        create = (await import(/* @vite-ignore */ scriptUrl)).default;
-      } else if (!hasDocument) {
-        const runtimeUrl = new URL(scriptUrl, location.href).href;
-        host.importScripts!(runtimeUrl);
-        create = host.PHYSX;
-        locateFile ??= (file: string) => new URL(file, runtimeUrl).href;
-      } else {
-        create = await new Promise<PhysXFactory>((resolve, reject) => {
-          const script = document.createElement("script");
-          script.src = scriptUrl;
-          script.onload = () => {
-            script.remove();
-            resolve(host.PHYSX);
-          };
-          script.onerror = () => {
-            script.remove();
-            reject(new Error(`Failed to load PhysX runtime: ${scriptUrl}`));
-          };
-          document.head.appendChild(script);
-        });
-      }
-      if (typeof create !== "function") throw new Error(`No PhysX factory was exported by ${scriptUrl}.`);
-      physX = await create(locateFile ? { locateFile } : undefined);
+      physX = await this._loadRuntime(simd);
     }
     const runtime = physX.createPhysicsRuntime();
     if (!runtime) throw new Error("Failed to initialize the PhysX runtime.");
@@ -208,6 +173,46 @@ export class PhysXPhysics implements IPhysics {
     this._physX = physX;
     this._pxPhysics = runtime.getPhysics();
     this._pxCooking = runtime.getCooking();
+  }
+
+  private async _loadRuntime(simd: boolean): Promise<any> {
+    const source = this._runtimeSource as PhysXRuntimeUrls | undefined;
+    const host = globalThis as typeof globalThis & {
+      PHYSX: PhysXFactory;
+      importScripts?: (...urls: string[]) => void;
+    };
+    const hasDocument = typeof document !== "undefined";
+    const useModule = !hasDocument && !isClassicWorker(host);
+    const override = simd ? source?.wasmSIMDModeUrl : source?.wasmModeUrl;
+    const [scriptUrl, wasmUrl] = override
+      ? ([override, undefined] as const)
+      : (capturedRuntimeUrls?.[simd ? 1 : 0] ?? getPackagedRuntimeUrls(simd, useModule));
+    let create: PhysXFactory;
+    let locateFile: ((file: string) => string) | undefined = wasmUrl ? () => wasmUrl : undefined;
+    if (useModule) {
+      create = (await import(/* @vite-ignore */ scriptUrl)).default;
+    } else if (!hasDocument) {
+      const runtimeUrl = new URL(scriptUrl, location.href).href;
+      host.importScripts!(runtimeUrl);
+      create = host.PHYSX;
+      locateFile ??= (file: string) => new URL(file, runtimeUrl).href;
+    } else {
+      create = await new Promise<PhysXFactory>((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = scriptUrl;
+        script.onload = () => {
+          script.remove();
+          resolve(host.PHYSX);
+        };
+        script.onerror = () => {
+          script.remove();
+          reject(new Error(`Failed to load PhysX runtime: ${scriptUrl}`));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    if (typeof create !== "function") throw new Error(`No PhysX factory was exported by ${scriptUrl}.`);
+    return create(locateFile ? { locateFile } : undefined);
   }
 }
 
