@@ -319,12 +319,10 @@ it("requires an explicit static renderer on ambiguous entities and rejects line 
   const root = entity();
   const skin = root.addComponent(SkinnedMeshRenderer);
   const component = root.addComponent(Cloth);
-  expect(() => component.renderer).toThrow(/Phase 1.*MeshRenderer/);
-  expect(() => (component.renderer = skin)).toThrow(/Phase 1/);
+  expect(component.renderer).toBe(skin);
   const r = root.addComponent(MeshRenderer);
-  expect(component.renderer).toBe(r);
-  root.addComponent(MeshRenderer);
-  expect(() => component.renderer).toThrow(/explicitly/);
+  expect(component.renderer).toBeNull();
+  expect(() => tick()).toThrow(/explicitly/);
   component.renderer = r;
   r.mesh = mesh(
     [

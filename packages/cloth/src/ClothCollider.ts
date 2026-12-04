@@ -1,4 +1,13 @@
-import { Component, Vector3 } from "@galacean/engine";
+import {
+  BoxColliderShape,
+  CapsuleColliderShape,
+  ColliderShape,
+  ColliderShapeUpAxis,
+  Component,
+  Quaternion,
+  SphereColliderShape,
+  Vector3
+} from "@galacean/engine";
 
 abstract class BaseClothCollider extends Component {
   private static _center = new Vector3();
@@ -93,3 +102,44 @@ export class ClothPlaneCollider extends BaseClothCollider {
 }
 
 export type ClothCollider = ClothSphereCollider | ClothCapsuleCollider | ClothBoxCollider | ClothPlaneCollider;
+
+const center = new Vector3();
+const rotation = new Quaternion();
+
+/** Pack a supported scene shape into the solver's world-space pose. */
+export function writePhysicsShape(shape: ColliderShape, data: Float32Array, offset: number): number {
+  const transform = shape.collider!.entity.transform;
+  const scale = transform.lossyWorldScale,
+    x = Math.abs(scale.x),
+    y = Math.abs(scale.y),
+    z = Math.abs(scale.z);
+  const position = shape.position,
+    angles = shape.rotation;
+  center.set(position.x * x, position.y * y, position.z * z);
+  Vector3.transformByQuat(center, transform.worldRotationQuaternion, center);
+  center.add(transform.worldPosition).copyToArray(data, offset);
+  const rad = Math.PI / 180;
+  Quaternion.rotationYawPitchRoll(angles.y * rad, angles.x * rad, angles.z * rad, rotation);
+  let kind: number;
+  data.fill(0, offset + 7, offset + 10);
+  if (shape instanceof SphereColliderShape) {
+    kind = 0;
+    data[offset + 7] = shape.radius * Math.max(x, y, z);
+  } else if (shape instanceof CapsuleColliderShape) {
+    kind = 1;
+    const axis = shape.upAxis;
+    if (axis === ColliderShapeUpAxis.X) rotation.rotateZ(-Math.PI / 2);
+    else if (axis === ColliderShapeUpAxis.Z) rotation.rotateX(Math.PI / 2);
+    data[offset + 7] = data[offset + 8] =
+      shape.radius * (axis === 0 ? Math.max(y, z) : axis === 1 ? Math.max(x, z) : Math.max(x, y));
+    data[offset + 9] = 0.5 * shape.height * (axis === 0 ? x : axis === 1 ? y : z);
+  } else if (shape instanceof BoxColliderShape) {
+    kind = 2;
+    data[offset + 7] = 0.5 * shape.size.x * x;
+    data[offset + 8] = 0.5 * shape.size.y * y;
+    data[offset + 9] = 0.5 * shape.size.z * z;
+  } else kind = 3;
+  Quaternion.multiply(transform.worldRotationQuaternion, rotation, rotation);
+  rotation.copyToArray(data, offset + 3);
+  return kind;
+}

@@ -1,4 +1,4 @@
-import { Buffer, MeshTopology, ModelMesh, VertexAttribute } from "@galacean/engine";
+import { Buffer, MeshTopology, ModelMesh, VertexAttribute, Vector3, Matrix } from "@galacean/engine";
 
 export interface ClothTopology {
   localPositions: number[];
@@ -10,10 +10,13 @@ export interface ClothTopology {
   uv: Float32Array | null;
   tangents: Float32Array | null;
   red: Float32Array | null;
+  joints: Float32Array | null;
+  weights: Float32Array | null;
+  normals: Float32Array | null;
 }
 
 /** Read the uploaded layout, including meshes whose CPU vertex arrays were released. */
-export function bakeTopology(mesh: ModelMesh, weld: boolean): ClothTopology {
+export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, backstop = false): ClothTopology {
   const count = mesh.vertexCount;
   const buffers = new Map<Buffer, Uint8Array>();
   function read(buffer: Buffer): Uint8Array {
@@ -51,6 +54,8 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean): ClothTopology {
   const positions = attribute(VertexAttribute.Position, 3);
   if (!positions || !count) throw new Error("Cloth requires an uploaded ModelMesh with POSITION vertices.");
   const normals = attribute(VertexAttribute.Normal, 3);
+  const joints = skinned ? attribute(VertexAttribute.BoneIndex, 4) : null;
+  const weights = skinned ? attribute(VertexAttribute.BoneWeight, 4) : null;
   const localPositions: number[] = [];
   const renderMap = new Uint32Array(count);
   const normalGroups = new Uint32Array(count);
@@ -61,7 +66,13 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean): ClothTopology {
     const x = positions[j],
       y = positions[j + 1],
       z = positions[j + 2];
-    const key = weld ? `${x},${y},${z}` : "";
+    let key = weld ? `${x},${y},${z}` : "";
+    if (weld && weights && joints) {
+      const influences: string[] = [];
+      for (let k = i * 4; k < i * 4 + 4; k++) if (weights[k]) influences.push(`${joints[k]}:${weights[k]}`);
+      key += "|" + influences.sort().join(",");
+    }
+    if (weld && backstop && normals) key += `|${normals[j]},${normals[j + 1]},${normals[j + 2]}`;
     let particle = weld ? particles.get(key) : undefined;
     if (particle === undefined) {
       particle = localPositions.length / 3;
@@ -158,6 +169,9 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean): ClothTopology {
     bend,
     uv: attribute(VertexAttribute.UV, 2),
     tangents: attribute(VertexAttribute.Tangent, 4),
+    joints,
+    weights,
+    normals: backstop ? normals : null,
     red: attribute(VertexAttribute.Color, 1)
   };
 }
@@ -223,6 +237,103 @@ export function bakeTethers(
         j = parent;
       }
       heap[j] = { particle: other, distance: next };
+    }
+  }
+}
+
+/** Choose the closest closed triangle, then encode the projection on its unbounded plane. */
+export function bindProxy(
+  render: ClothTopology,
+  sim: ClothTopology,
+  world: Matrix,
+  winding: number,
+  words: Uint32Array,
+  floats: Float32Array,
+  base: number
+): void {
+  function points(positions: number[]): Vector3[] {
+    const result: Vector3[] = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      const p = new Vector3().copyFromArray(positions, i);
+      Vector3.transformCoordinate(p, world, p);
+      result.push(p);
+    }
+    return result;
+  }
+  function segment(p: Vector3, a: Vector3, b: Vector3): number {
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      dz = b.z - a.z;
+    const t = Math.max(
+      0,
+      Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz) / (dx * dx + dy * dy + dz * dz))
+    );
+    return (p.x - a.x - t * dx) ** 2 + (p.y - a.y - t * dy) ** 2 + (p.z - a.z - t * dz) ** 2;
+  }
+  const vertices = points(sim.localPositions),
+    renderPoints = points(render.localPositions);
+  const faces: {
+    id: number;
+    a: Vector3;
+    b: Vector3;
+    c: Vector3;
+    normal: Vector3;
+    uAxis: Vector3;
+    vAxis: Vector3;
+    min: Vector3;
+    max: Vector3;
+  }[] = [];
+  for (let i = 0; i < sim.triangles.length; i += 3) {
+    const a = vertices[sim.renderMap[sim.triangles[i]]],
+      b = vertices[sim.renderMap[sim.triangles[i + 1]]],
+      c = vertices[sim.renderMap[sim.triangles[i + 2]]];
+    const ab = b.clone().subtract(a),
+      ac = c.clone().subtract(a);
+    const normal = new Vector3();
+    Vector3.cross(ab, ac, normal);
+    const area = normal.length();
+    if (!area) continue;
+    normal.scale(1 / area);
+    const uAxis = new Vector3(),
+      vAxis = new Vector3();
+    Vector3.cross(ac, normal, uAxis);
+    Vector3.cross(normal, ab, vAxis);
+    faces.push({
+      id: i / 3,
+      a,
+      b,
+      c,
+      normal,
+      uAxis: uAxis.scale(1 / area),
+      vAxis: vAxis.scale(1 / area),
+      min: new Vector3(Math.min(a.x, b.x, c.x), Math.min(a.y, b.y, c.y), Math.min(a.z, b.z, c.z)),
+      max: new Vector3(Math.max(a.x, b.x, c.x), Math.max(a.y, b.y, c.y), Math.max(a.z, b.z, c.z))
+    });
+  }
+  if (!faces.length) throw new Error("Cloth proxy needs a non-degenerate triangle.");
+  const delta = new Vector3();
+  for (let i = 0; i < render.renderMap.length; i++) {
+    const p = renderPoints[render.renderMap[i]];
+    let best = Infinity;
+    for (const f of faces) {
+      const { min, max, a, b, c } = f;
+      const dx = Math.max(min.x - p.x, p.x - max.x, 0),
+        dy = Math.max(min.y - p.y, p.y - max.y, 0),
+        dz = Math.max(min.z - p.z, p.z - max.z, 0);
+      if (dx * dx + dy * dy + dz * dz >= best) continue;
+      Vector3.subtract(p, a, delta);
+      const u = Vector3.dot(delta, f.uAxis),
+        v = Vector3.dot(delta, f.vAxis),
+        h = Vector3.dot(delta, f.normal);
+      const d = u >= 0 && v >= 0 && u + v <= 1 ? h * h : Math.min(segment(p, a, b), segment(p, b, c), segment(p, c, a));
+      if (d < best) {
+        best = d;
+        const offset = base + 4 * i;
+        words[offset] = f.id;
+        floats[offset + 1] = u;
+        floats[offset + 2] = v;
+        floats[offset + 3] = h * winding;
+      }
     }
   }
 }

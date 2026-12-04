@@ -4,6 +4,9 @@ import {
   DirectLight,
   EngineEventType,
   MeshRenderer,
+  SkinnedMeshRenderer,
+  Skin,
+  Matrix,
   PBRMaterial,
   PrimitiveMesh,
   RenderFace,
@@ -48,10 +51,17 @@ function tick() {
   time += 1000 / 60;
   engine.update();
 }
-function makeCloth() {
+function makeCloth(skinned = false) {
   const entity = engine.sceneManager.activeScene!.createRootEntity();
   entity.transform.setRotation(90, 0, 0);
-  const renderer = entity.addComponent(MeshRenderer);
+  const renderer = entity.addComponent(skinned ? SkinnedMeshRenderer : MeshRenderer);
+  if (renderer instanceof SkinnedMeshRenderer) {
+    const skin = new Skin("caster");
+    skin.rootBone = entity;
+    skin.bones = [entity];
+    skin.inverseBindMatrices = [new Matrix()];
+    renderer.skin = skin;
+  }
   renderer.mesh = PrimitiveMesh.createPlane(engine, 1.6, 1.6);
   renderer.setMaterial(new UnlitMaterial(engine));
   const cloth = entity.addComponent(Cloth);
@@ -195,7 +205,7 @@ it("restores the last uploaded vertices of both active and sleeping cloth before
   expect(sleepingUpload).toHaveBeenCalledTimes(1);
 }, 15000);
 
-it("casts and receives a shadow with independent world-space cloth streams", () => {
+it.each([false, true])("casts and receives a shadow with world-space streams (skinned caster %s)", (skinned) => {
   const scene = engine.sceneManager.activeScene!;
   scene.shadowDistance = 8;
   const light = scene.createRootEntity();
@@ -207,7 +217,7 @@ it("casts and receives a shadow with independent world-space cloth streams", () 
   const material = new PBRMaterial(engine);
   material.roughness = 1;
   receiver.renderer.setMaterial(material);
-  const caster = makeCloth();
+  const caster = makeCloth(skinned);
   caster.entity.transform.setScale(0.5, 1, 0.5);
   caster.entity.transform.setPosition(0.5, 0, 0.75);
   caster.renderer.receiveShadows = false;
@@ -228,4 +238,22 @@ it("casts and receives a shadow with independent world-space cloth streams", () 
   caster.renderer.castShadows = true;
   receiver.renderer.receiveShadows = false;
   expect(image()).toEqual(lit);
+});
+
+it("wakes offscreen cloth when its inertia reference moves into view", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  cloth.inertiaScale = 0;
+  tick();
+  entity.transform.position.x = 15;
+  tick();
+  tick();
+  tick();
+  const upload = vi.spyOn(buffer(renderer), "setData");
+  tick();
+  expect(upload).not.toHaveBeenCalled();
+  expect(renderer.isCulled).toBe(true);
+  entity.transform.position.x = 0;
+  tick();
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
 });

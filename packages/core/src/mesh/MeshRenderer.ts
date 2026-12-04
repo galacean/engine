@@ -27,9 +27,9 @@ export class MeshRenderer extends Renderer {
 
   private _enableVertexColor: boolean = false;
   @ignoreClone
-  private _overridePrimitive: Primitive | null = null;
+  protected _overridePrimitive: Primitive | null = null;
   @ignoreClone
-  private _overrideWorldBounds: BoundingBox | null = null;
+  protected _overrideWorldBounds: BoundingBox | null = null;
   @ignoreClone
   private _overrideInvertFrontFace: boolean = false;
 

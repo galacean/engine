@@ -1,7 +1,7 @@
-import { BlendShape, Entity, ModelMesh, Skin, SkinnedMeshRenderer } from "@galacean/engine-core";
+import { BlendShape, Entity, Primitive, ModelMesh, Skin, SkinnedMeshRenderer } from "@galacean/engine-core";
 import { BoundingBox, Matrix, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
-import { describe, beforeAll, expect, it } from "vitest";
+import { describe, beforeAll, expect, it, vi } from "vitest";
 
 describe("SkinnedMeshRenderer", async () => {
   let engine: WebGLEngine;
@@ -15,6 +15,66 @@ describe("SkinnedMeshRenderer", async () => {
     engine.run();
   });
 
+  it.each([false, true])("restores deformation after an override (joint texture %s)", (texture) => {
+    const entity = rootEntity.createChild(),
+      r = entity.addComponent(SkinnedMeshRenderer);
+    const mesh = new ModelMesh(engine);
+    const morph = new BlendShape("smile");
+    mesh.setPositions([new Vector3()]);
+    morph.addFrame(1, [new Vector3(1, 0, 0)]);
+    mesh.addBlendShape(morph);
+    mesh.uploadData(false);
+    r.mesh = mesh;
+    const bone = entity.createChild();
+    function skin() {
+      const s = new Skin("body");
+      const count = texture ? 64 : 1;
+      s.bones = Array(count).fill(bone);
+      s.inverseBindMatrices = Array.from({ length: count }, () => new Matrix());
+      if (texture) s.rootBone = bone;
+      return s;
+    }
+    r["_maxVertexUniformVectors"] = 128;
+    const first = skin(),
+      second = skin();
+    r.skin = first;
+    r["_update"](engine["_renderContext"]);
+    const primitive = new Primitive(engine),
+      bounds = new BoundingBox(new Vector3(8, 3, 1), new Vector3(9, 4, 2));
+    r._setRenderOverride(primitive, bounds);
+    const update = vi.spyOn(second, "_updateSkinMatrices"),
+      blend = vi.spyOn(mesh._blendShapeManager, "_updateShaderData");
+    const upload = texture && vi.spyOn(r["_jointTexture"], "setPixelBuffer");
+    r.blendShapeWeights = new Float32Array([0.75]);
+    r.skin = second;
+    r["_update"](engine["_renderContext"]);
+    expect(r.bounds.min.x).toBe(8);
+    expect(r.shaderData.getMacros().map((m) => m.name)).not.toContain("RENDERER_HAS_SKIN");
+    expect(r.shaderData.getMacros().map((m) => m.name)).not.toContain("RENDERER_HAS_BLENDSHAPE");
+    expect(update).not.toHaveBeenCalled();
+    expect(blend).not.toHaveBeenCalled();
+    if (upload) expect(upload).not.toHaveBeenCalled();
+    const clone = entity.clone();
+    expect(clone.getComponent(SkinnedMeshRenderer)["_overridePrimitive"]).toBeNull();
+    clone.destroy();
+    r._setRenderOverride(null, null);
+    r["_update"](engine["_renderContext"]);
+    expect(r.shaderData.getFloatArray("renderer_BlendShapeWeights")[0]).toBe(0.75);
+    expect(r.shaderData.getMacros().map((m) => m.name)).toContain("RENDERER_HAS_BLENDSHAPE");
+    expect(update).toHaveBeenCalled();
+    expect(blend).toHaveBeenCalled();
+    if (upload) expect(upload).toHaveBeenCalledWith(second._skinMatrices);
+    else {
+      expect(r.shaderData.getFloatArray("renderer_JointMatrix")).toBe(second._skinMatrices);
+      r.skin = first;
+      r["_update"](engine["_renderContext"]);
+      expect(r.shaderData.getFloatArray("renderer_JointMatrix")).toBe(first._skinMatrices);
+    }
+    expect(r.bounds.min.x).not.toBe(8);
+    vi.restoreAllMocks();
+    entity.destroy();
+    primitive.destroy();
+  });
   it("blend shape weight", () => {
     const modelMesh = new ModelMesh(engine);
     const blendShape = new BlendShape("BlendShape");
@@ -143,10 +203,7 @@ describe("SkinnedMeshRenderer", async () => {
     const skin = new Skin("CloneSkin");
     skin.rootBone = bone0;
     skin.bones = [bone0, bone1];
-    skin.inverseBindMatrices = [
-      new Matrix(),
-      new Matrix(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 1, 2, 3, 1)
-    ];
+    skin.inverseBindMatrices = [new Matrix(), new Matrix(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 1, 2, 3, 1)];
     skinnedMeshRenderer.skin = skin;
 
     const cloneEntity = entity.clone();
