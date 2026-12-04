@@ -4,12 +4,14 @@ import {
   BlendShape,
   SkinnedMeshRenderer,
   PrimitiveMesh,
+  Texture2D,
+  RenderTarget,
   BlendShapeFrame,
   UnlitMaterial
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { Vector3 } from "@galacean/engine-math";
-import { describe, beforeAll, expect, it } from "vitest";
+import { describe, beforeAll, expect, it, vi } from "vitest";
 
 describe("BlendShapeManager", () => {
   let engineWebGL2: WebGLEngine;
@@ -261,6 +263,92 @@ describe("BlendShapeManager", () => {
     expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_USE_TEXTURE")).to.be.undefined;
     expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_HAS_NORMAL")).to.be.undefined;
     expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_HAS_TANGENT")).to.be.undefined;
+  });
+
+  it("renders signed packed weights and keeps active pairs local to each renderer", async () => {
+    const canvas = document.createElement("canvas");
+    const engine = await WebGLEngine.create({ canvas });
+    try {
+      const scene = engine.sceneManager.activeScene;
+      scene.background.solidColor.set(0, 0, 0, 1);
+      const root = scene.createRootEntity();
+      const camera = root.createChild().addComponent(Camera);
+      camera.entity.transform.setPosition(0, 0, 4);
+      camera.isOrthographic = true;
+      camera.orthographicSize = 2;
+      const texture = new Texture2D(engine, 32, 32);
+      camera.renderTarget = new RenderTarget(engine, 32, 32, texture);
+      const mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1, { keepMeshData: true });
+      const shape = new BlendShape("translate");
+      shape.addFrame(1, Array(mesh.vertexCount).fill(new Vector3(1, 0, 0)));
+      mesh.addBlendShape(shape);
+      mesh.uploadData(false);
+      const renderer = root.createChild().addComponent(SkinnedMeshRenderer);
+      renderer.mesh = mesh;
+      renderer.setMaterial(new UnlitMaterial(engine));
+      const pixels = () => {
+        engine.update();
+        const buffer = new Uint8Array(32 * 32 * 4);
+        texture.getPixelBuffer(buffer);
+        return buffer;
+      };
+      const neutral = pixels();
+      renderer.blendShapeWeights[0] = -0.5;
+      const shifted = pixels();
+      expect(shifted).not.toEqual(neutral);
+      expect(mesh._blendShapeManager._uniformOccupiesCount).toBe(8);
+
+      const doubleShift = new BlendShape("double shift");
+      doubleShift.addFrame(1, Array(mesh.vertexCount).fill(new Vector3(2, 0, 0)));
+      for (let i = 1; i < 8; i++) mesh.addBlendShape(shape);
+      mesh.addBlendShape(doubleShift);
+      mesh.uploadData(false);
+      renderer.blendShapeWeights.fill(0);
+      expect(pixels()).toEqual(neutral);
+      const data = renderer.shaderData;
+      expect(data.getInt("renderer_BlendShapeActiveCount")).toBe(0);
+      const packed = data.getFloatArray("renderer_BlendShapeWeights");
+      expect(packed.length).toBe(20);
+      const link = vi.spyOn(canvas.getContext("webgl2")!, "linkProgram");
+      renderer.blendShapeWeights[8] = -0.25;
+      expect(pixels()).toEqual(shifted);
+      expect(data.getInt("renderer_BlendShapeActiveCount")).toBe(1);
+      expect(Array.from(packed.subarray(0, 2))).toEqual([8, -0.25]);
+      renderer.blendShapeWeights.fill(0.0625);
+      renderer.blendShapeWeights[8] = -0.5;
+      expect(pixels()).toEqual(shifted);
+      expect(data.getInt("renderer_BlendShapeActiveCount")).toBe(9);
+      expect(data.getFloatArray("renderer_BlendShapeWeights")).toBe(packed);
+      expect(link).not.toHaveBeenCalled();
+      link.mockRestore();
+
+      const second = root.createChild().addComponent(SkinnedMeshRenderer);
+      second.mesh = mesh;
+      second.setMaterial(renderer.getMaterial());
+      second.blendShapeWeights[3] = 1;
+      engine.update();
+      expect(second.shaderData.getInt("renderer_BlendShapeActiveCount")).toBe(1);
+      expect(Array.from(second.shaderData.getFloatArray("renderer_BlendShapeWeights").subarray(0, 2))).toEqual([3, 1]);
+      expect(Array.from(packed.subarray(16, 18))).toEqual([8, -0.5]);
+
+      mesh.addBlendShape(shape);
+      mesh.addBlendShape(shape);
+      mesh.uploadData(false);
+      engine.update();
+      expect(data.getFloatArray("renderer_BlendShapeWeights").length).toBe(24);
+      mesh.clearBlendShapes();
+      mesh.addBlendShape(shape);
+      mesh.uploadData(false);
+      engine.update();
+      expect(data.getFloatArray("renderer_BlendShapeWeights")).toBe(renderer.blendShapeWeights);
+      mesh.clearBlendShapes();
+      mesh.uploadData(false);
+      engine.update();
+      expect(mesh._blendShapeManager._uniformOccupiesCount).toBe(0);
+      expect(data.getMacros().filter((m) => m.name.includes("BLENDSHAPE"))).toHaveLength(0);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it("_addBlendShape and _clearBlendShapes", () => {
