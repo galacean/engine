@@ -18,6 +18,7 @@
     "./ai-chat/agent-edit-completion": "./src/ai-chat/agent-edit-completion.ts",
     "./ai-chat/agent-edit-execution": "./src/ai-chat/agent-edit-execution.ts",
     "./ai-chat/agent-editor-facade": "./src/ai-chat/agent-editor-facade.ts",
+    "./ai-chat/agent-errors": "./src/ai-chat/agent-errors.ts",
     "./ai-chat/agent-extensions": "./src/ai-chat/agent-extensions.ts",
     "./ai-chat/agent-failure-statistics": "./src/ai-chat/agent-failure-statistics.ts",
     "./ai-chat/agent-failure": "./src/ai-chat/agent-failure.ts",

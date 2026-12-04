@@ -494,11 +494,11 @@ describe("renderer warmup scope", () => {
 
   it.each([
     { label: "explicit delta capped at five", external: 2, pool: 0, hasLamps: undefined, expected: [2, 5] },
-    { label: "four active wall lamps", external: 0, pool: 4, hasLamps: true, expected: [0, 1] },
+    { label: "four active wall lamps", external: 0, pool: 4, hasLamps: true, expected: [0, 4] },
     { label: "target without lamps", external: 1, pool: 4, hasLamps: false, expected: [1] },
     { label: "capped scene with four external lights", external: 4, pool: 4, hasLamps: true, expected: [4, 5] },
     { label: "external lights fill capacity", external: 6, pool: 4, hasLamps: true, expected: [5] },
-    { label: "world publication", external: 1, pool: 4, hasLamps: true, publish: true, expected: [1, 2] }
+    { label: "world publication", external: 1, pool: 4, hasLamps: true, publish: true, expected: [1, 5] }
   ])("collects the exact Forward light counts for $label", ({ external, pool, hasLamps, publish, expected }) => {
     const litRenderer = renderer(true, false, [
       {

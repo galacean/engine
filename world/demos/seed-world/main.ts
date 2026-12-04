@@ -1,4 +1,5 @@
 import "./src/installInsecureContextCryptoFallback.ts";
+import "./page.css";
 import { seedWorldStorageHost, selectSeedWorldSave, type SeedWorldSaveSelection } from "./storage/SeedWorldStorageHost";
 import type { PlanningWorldHandoff } from "./src/planning/spatial/runtime/PlanningWorldSource.ts";
 import { planningStartupSeed } from "./src/planning/spatial/PlanningStartupSeed.ts";
@@ -10,6 +11,16 @@ import {
 } from "./src/planning/spatial/PlanningPageUrl.ts";
 import { seedWorldBootTrace } from "./src/SeedWorldBootTrace.ts";
 import { seedWorldMonitor } from "./src/SeedWorldMonitor.ts";
+
+function syncAppVersionBadge(): void {
+  const badge = document.getElementById("seed-world-app-version");
+  const raw = (window as { artifactVersion?: unknown }).artifactVersion;
+  if (!badge || (typeof raw !== "string" && typeof raw !== "number")) return;
+  const text = String(raw).trim();
+  if (text) badge.textContent = text.startsWith("v") ? text : `v${text}`;
+}
+
+syncAppVersionBadge();
 
 /** The planning preview and native Seed page have independent renderer lifetimes. */
 async function enterSeedWorld(handoff?: PlanningWorldHandoff, selection?: SeedWorldSaveSelection): Promise<void> {

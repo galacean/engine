@@ -1,12 +1,7 @@
 import { startSeedWorldActionProbe } from "./SeedWorldActionProbe.ts";
-import {
-  type AgentTraceRecord,
-  type AgentTraceSnapshot,
-  type ContextCompactionBudget,
-  AgentTraceStore,
-  CandyJarFileSaveCancelledError,
-  saveUtf8FileThroughCandyJar
-} from "@galacean/engine-ai-chat/ai-chat/index";
+import { AgentTraceStore, type AgentTraceRecord, type AgentTraceSnapshot } from "@galacean/engine-ai-chat/ai-chat/agent-trace";
+import { CandyJarFileSaveCancelledError, saveUtf8FileThroughCandyJar } from "@galacean/engine-ai-chat/ai-chat/candyjar-file-export";
+import type { ContextCompactionBudget } from "@galacean/engine-ai-chat/ai-chat/context-compaction";
 import { resolveCandyJar } from "@galacean/engine-ai-chat/ai-chat/candyjar-bridge";
 import { formatContextTrace } from "@galacean/engine-ai-chat/ai-chat/context-trace";
 import {

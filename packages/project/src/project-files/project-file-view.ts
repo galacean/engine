@@ -34,6 +34,8 @@ async function* textChunks(source: string, signal?: AbortSignal): AsyncGenerator
   signal?.throwIfAborted();
 }
 
+export function contentView(content: string, signal?: AbortSignal): Extract<ProjectFileView, { kind: "text" }>;
+export function contentView(content: string | Uint8Array, signal?: AbortSignal): ProjectFileView;
 export function contentView(content: string | Uint8Array, signal?: AbortSignal): ProjectFileView {
   return typeof content === "string"
     ? { kind: "text", chunks: textChunks(content, signal) }

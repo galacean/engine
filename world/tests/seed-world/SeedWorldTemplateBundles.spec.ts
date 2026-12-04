@@ -44,6 +44,15 @@ describe("seed-world-template-bundles", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps native River defaults in the same startup bundles as the other River textures", () => {
+    const textureRoot = "packages/water/src/water/native/assets/Water/Textures";
+    const riverTemplates = templatesForSeedWorldMediaAsset(`${textureRoot}/farmlands-wave-large-normal.ktx2`);
+    expect(riverTemplates.length).toBeGreaterThan(0);
+    for (const texture of ["river-default-normals.ktx2", "river-default-foam.ktx2"]) {
+      expect(templatesForSeedWorldMediaAsset(`${textureRoot}/${texture}`)).toEqual(riverTemplates);
+    }
+  });
+
   it("isolates template-specific media and excludes lazy/unused/audio/polaroid assets from all templates", () => {
     // Always excluded from template SWB1 (lazy / unused pre-reveal / audio / fallback duplicates / common-bin rocks)
     for (const excluded of [

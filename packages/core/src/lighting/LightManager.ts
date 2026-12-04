@@ -1,3 +1,4 @@
+import type { Entity } from "../Entity";
 import { ShaderData, ShaderProperty } from "../shader";
 import { ShadowType } from "../shadow";
 import { DisorderedArray } from "../utils/DisorderedArray";
@@ -22,6 +23,8 @@ export class LightManager {
   _spotLights: DisorderedArray<SpotLight> = new DisorderedArray();
   /** @internal */
   _pointLights: DisorderedArray<PointLight> = new DisorderedArray();
+  /** @internal Variant padding is appended after registered lights and belongs to the active root. */
+  _pointLightPadding?: { readonly root: Entity; count: number };
   /** @internal */
   _directLights: DisorderedArray<DirectLight> = new DisorderedArray();
   /** @internal */
@@ -109,15 +112,26 @@ export class LightManager {
     const { _spotData: spotData, _pointData: pointData, _directData: directData } = this;
     const maxLight = LightManager._maxLight;
     const spotLightCount = Math.min(spotLight.length, maxLight);
-    const pointLightCount = Math.min(pointLight.length, maxLight);
+    const registeredPointLightCount = Math.min(pointLight.length, maxLight);
+    const padding = this._pointLightPadding;
+    const pointLightCount = padding?.root.isActiveInHierarchy
+      ? Math.min(registeredPointLightCount + padding.count, maxLight)
+      : registeredPointLightCount;
     const directLightCount = Math.min(directLight.length, maxLight);
 
     for (let i = 0; i < spotLightCount; i++) {
       spotLight.get(i)._appendData(i, spotData);
     }
 
-    for (let i = 0; i < pointLightCount; i++) {
+    for (let i = 0; i < registeredPointLightCount; i++) {
       pointLight.get(i)._appendData(i, pointData);
+    }
+    if (pointLightCount > registeredPointLightCount) {
+      // A zero culling mask excludes each padded slot from every renderer.
+      pointData.cullingMask.fill(0, registeredPointLightCount * 2, pointLightCount * 2);
+      pointData.color.fill(0, registeredPointLightCount * 3, pointLightCount * 3);
+      pointData.position.fill(0, registeredPointLightCount * 3, pointLightCount * 3);
+      pointData.distance.fill(1, registeredPointLightCount, pointLightCount);
     }
 
     for (let i = 0; i < directLightCount; i++) {

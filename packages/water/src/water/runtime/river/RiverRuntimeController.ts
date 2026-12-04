@@ -525,7 +525,7 @@ export class RiverRuntimeController {
           if (connectionBinding) newConnections.add(connectionBinding);
         });
       if (reusable.size < data.reaches.length) {
-        await preloadRiverDefaultTextures();
+        await preloadRiverDefaultTextures(this._engine);
         await submission.run(() => {
           const atlas = data.terrainInteraction.localMapAtlas;
           localMapTexture = atlas ? createRiverLocalMapTexture(this._engine, atlas) : undefined;

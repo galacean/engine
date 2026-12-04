@@ -1,5 +1,6 @@
-import { AIChatSession, AgentTraceStore, type AgentEvent, type AgentInputPreparation,
-  type AgentInputTarget, type AgentRunOptions, type AgentTraceAsr, type AgentValue } from "@galacean/engine-ai-chat/ai-chat/index";
+import { AIChatSession, type AgentInputPreparation } from "@galacean/engine-ai-chat/ai-chat/ai-chat-session";
+import { AgentTraceStore, type AgentTraceAsr } from "@galacean/engine-ai-chat/ai-chat/agent-trace";
+import type { AgentEvent, AgentInputTarget, AgentRunOptions, AgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-types";
 import { recoveryRecordKey } from "@galacean/engine-ai-chat/ai-chat/model-recovery";
 import type { AgentSessionSnapshot } from "@galacean/engine-ai-chat/ai-chat/session-data";
 import type { SeedWorldAgentApplication } from "../agent-adapter/SeedWorldAgentApplication.ts";

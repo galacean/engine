@@ -10,6 +10,7 @@ export {
 } from "./RiverSurfaceShader";
 /** River shader creation and material binding. */
 import {
+  AssetType,
   Engine,
   Material,
   SystemInfo,
@@ -48,6 +49,7 @@ import {
   bindWaterSurfaceAppearanceV2Clock,
   updateWaterSurfaceAppearanceV2Clock
 } from "../surface/WaterSurfaceAppearanceV2UniformBinding";
+import { resolveWaterBuiltinAssetUrl } from "../../native/WaterBuiltinAssets";
 import { RIVER_SHADER_PROPERTY } from "./constants";
 import {
   bindRiverFlowClock,
@@ -72,116 +74,128 @@ function getRiverSurfaceOpticsBindingState(material: Material): WaterSurfaceOpti
 }
 
 const surfaceNormalTextures = new WeakMap<Engine, Texture2D>();
-
 const foamTextures = new WeakMap<Engine, Texture2D>();
+const placeholderNormalTextures = new WeakMap<Engine, Texture2D>();
+const placeholderFoamTextures = new WeakMap<Engine, Texture2D>();
+const loadingRiverKtx2Promises = new WeakMap<Engine, Promise<void>>();
+const pendingRiverMaterials = new WeakMap<Engine, Set<Material>>();
 
-const uploadedRiverTextures = new WeakSet<Texture2D>();
-const pendingRiverTextureUploads = new WeakSet<Texture2D>();
-
-let loadedRiverNormalPixels: string | undefined;
-let loadedRiverFoamPixels: string | undefined;
-let loadingRiverDefaultTextures: Promise<void> | undefined;
-
-/** Loads legacy base64 fallback textures off the main startup bundle on demand. */
-export function preloadRiverDefaultTextures(): Promise<void> {
-  if (loadedRiverNormalPixels !== undefined && loadedRiverFoamPixels !== undefined) {
-    return Promise.resolve();
-  }
-  loadingRiverDefaultTextures ??= Promise.all([
-    import("../../resources/river/assets/normals.rgba.base64?raw"),
-    import("../../resources/river/assets/foam.rgba.base64?raw")
-  ])
-    .then(([normalModule, foamModule]) => {
-      loadedRiverNormalPixels = normalModule.default;
-      loadedRiverFoamPixels = foamModule.default;
-    })
-    .catch((error) => {
-      loadingRiverDefaultTextures = undefined;
-      throw error;
-    });
-  return loadingRiverDefaultTextures;
-}
-
-function uploadBase64RiverTexture(texture: Texture2D, data: string): void {
-  const decoded = atob(data.trim());
-  const len = decoded.length;
-  const pixels = new Uint8Array(len);
-  for (let i = 0; i < len; i++) pixels[i] = decoded.charCodeAt(i);
-  texture.setPixelBuffer(pixels);
-  texture.generateMipmaps();
-  uploadedRiverTextures.add(texture);
-}
-
-function fillNeutralRiverTexture(texture: Texture2D, kind: "normals" | "foam"): void {
-  const pixels = new Uint8Array(texture.width * texture.height * 4);
-  if (kind === "normals") {
-    // Both .rg (regular flow) and .ba (slope flow) unpack around 0.5 -> neutral (0, 0, 1).
-    pixels.fill(128);
-  }
-  texture.setPixelBuffer(pixels);
-  texture.generateMipmaps();
-}
-
-function scheduleBase64RiverTextureUpload(texture: Texture2D, readData: () => string | undefined): void {
-  if (uploadedRiverTextures.has(texture) || pendingRiverTextureUploads.has(texture)) return;
-  pendingRiverTextureUploads.add(texture);
-  void preloadRiverDefaultTextures()
-    .then(
-      () => {
-        const data = readData();
-        if (!texture.destroyed && data !== undefined) {
-          uploadBase64RiverTexture(texture, data);
-        }
-      },
-      () => {
-        // Keep neutral placeholder pixels intact and allow retry on a subsequent access/restore.
-      }
-    )
-    .finally(() => {
-      pendingRiverTextureUploads.delete(texture);
-    });
-}
-
-function getRiverTexture(
-  engine: Engine,
-  cache: WeakMap<Engine, Texture2D>,
-  kind: "normals" | "foam",
-  name: string
-): Texture2D {
-  const readData = () => (kind === "normals" ? loadedRiverNormalPixels : loadedRiverFoamPixels);
-  const existing = cache.get(engine);
-  if (existing && !existing.destroyed) {
-    if (!uploadedRiverTextures.has(existing)) {
-      const data = readData();
-      if (data !== undefined) uploadBase64RiverTexture(existing, data);
-      else scheduleBase64RiverTextureUpload(existing, readData);
-    }
-    return existing;
-  }
-  const texture = new Texture2D(engine, 512, 512, undefined, true, false);
+function configureRiverTextureSampler(texture: Texture2D, name: string): Texture2D {
   texture.name = name;
   texture.isGCIgnored = true;
   texture.filterMode = TextureFilterMode.Trilinear;
   texture.wrapModeU = texture.wrapModeV = TextureWrapMode.Repeat;
-  const initialData = readData();
-  if (initialData !== undefined) {
-    uploadBase64RiverTexture(texture, initialData);
-  } else {
-    fillNeutralRiverTexture(texture, kind);
-    scheduleBase64RiverTextureUpload(texture, readData);
-  }
-  registerWaterContentRestorer(engine, texture, () => {
-    uploadedRiverTextures.delete(texture);
-    const data = readData();
-    if (data !== undefined) {
-      uploadBase64RiverTexture(texture, data);
-    } else {
-      fillNeutralRiverTexture(texture, kind);
-      scheduleBase64RiverTextureUpload(texture, readData);
+  return texture;
+}
+
+function getNeutralRiverPlaceholder(engine: Engine, kind: "normals" | "foam", name: string): Texture2D {
+  const cache = kind === "normals" ? placeholderNormalTextures : placeholderFoamTextures;
+  const existing = cache.get(engine);
+  if (existing && !existing.destroyed) return existing;
+  // Compact 4x4 neutral fallback used only before KTX2 preload finishes or in headless unit tests.
+  const texture = new Texture2D(engine, 4, 4, undefined, true, false);
+  configureRiverTextureSampler(texture, `${name}Placeholder`);
+  const fill = () => {
+    const pixels = new Uint8Array(4 * 4 * 4);
+    if (kind === "normals") {
+      // Both .rg (regular flow) and .ba (slope flow) unpack around 0.5 -> neutral (0, 0, 1).
+      pixels.fill(128);
     }
-  });
+    texture.setPixelBuffer(pixels);
+    texture.generateMipmaps();
+  };
+  fill();
+  registerWaterContentRestorer(engine, texture, fill);
   cache.set(engine, texture);
   return texture;
+}
+
+function rebindPendingRiverMaterials(engine: Engine): void {
+  const waiting = pendingRiverMaterials.get(engine);
+  if (!waiting || waiting.size === 0) return;
+  const normals = surfaceNormalTextures.get(engine);
+  const foam = foamTextures.get(engine);
+  for (const material of waiting) {
+    if (material.destroyed) {
+      waiting.delete(material);
+      continue;
+    }
+    if (normals && !normals.destroyed) {
+      material.shaderData.setTexture(RIVER_SHADER_PROPERTY.surfaceNormalTexture, normals);
+    }
+    if (foam && !foam.destroyed) {
+      material.shaderData.setTexture("material_RiverFoamTexture", foam);
+    }
+    if (normals && !normals.destroyed && foam && !foam.destroyed) {
+      waiting.delete(material);
+    }
+  }
+}
+
+/** Preloads GPU-compressed KTX2 default river normal/foam textures via ResourceManager. */
+export function preloadRiverDefaultTextures(engine?: Engine): Promise<void> {
+  if (!engine || !engine.resourceManager?.load) return Promise.resolve();
+  const cachedNormals = surfaceNormalTextures.get(engine);
+  const cachedFoam = foamTextures.get(engine);
+  if (cachedNormals && !cachedNormals.destroyed && cachedFoam && !cachedFoam.destroyed) {
+    return Promise.resolve();
+  }
+  const inflight = loadingRiverKtx2Promises.get(engine);
+  if (inflight) return inflight;
+
+  const load = async (path: string) =>
+    engine.resourceManager.load<Texture2D>({
+      url: resolveWaterBuiltinAssetUrl(engine, path),
+      type: AssetType.KTX2
+    });
+  const task = Promise.all([
+    load("Water/Textures/river-default-normals.ktx2"),
+    load("Water/Textures/river-default-foam.ktx2")
+  ])
+    .then(([normalsTex, foamTex]) => {
+      if (normalsTex && !normalsTex.destroyed) {
+        surfaceNormalTextures.set(engine, configureRiverTextureSampler(normalsTex, "RiverNormals"));
+      }
+      if (foamTex && !foamTex.destroyed) {
+        foamTextures.set(engine, configureRiverTextureSampler(foamTex, "RiverFoam"));
+      }
+      rebindPendingRiverMaterials(engine);
+    })
+    .catch(() => {
+      // Keep neutral placeholder intact and allow retry on subsequent river construction.
+    })
+    .finally(() => {
+      if (loadingRiverKtx2Promises.get(engine) === task) {
+        loadingRiverKtx2Promises.delete(engine);
+      }
+    });
+
+  loadingRiverKtx2Promises.set(engine, task);
+  return task;
+}
+
+function bindDefaultRiverTextures(engine: Engine, material: Material): void {
+  const normals = surfaceNormalTextures.get(engine);
+  const foam = foamTextures.get(engine);
+  const normalsReady = Boolean(normals && !normals.destroyed);
+  const foamReady = Boolean(foam && !foam.destroyed);
+  material.shaderData.setTexture(
+    RIVER_SHADER_PROPERTY.surfaceNormalTexture,
+    normalsReady ? normals! : getNeutralRiverPlaceholder(engine, "normals", "RiverNormals")
+  );
+  material.shaderData.setTexture(
+    "material_RiverFoamTexture",
+    foamReady ? foam! : getNeutralRiverPlaceholder(engine, "foam", "RiverFoam")
+  );
+  if (!normalsReady || !foamReady) {
+    let waiting = pendingRiverMaterials.get(engine);
+    if (!waiting) {
+      waiting = new Set<Material>();
+      pendingRiverMaterials.set(engine, waiting);
+    }
+    waiting.add(material);
+    void preloadRiverDefaultTextures(engine);
+  }
 }
 
 function configureSurfaceMaterial(
@@ -196,14 +210,7 @@ function configureSurfaceMaterial(
 ): Material {
   registerWaterSurfacePicking(material, "depthWriteEnabled");
   riverSurfaceAppearanceStates.set(material, Object.freeze({ useLocalMap }));
-  material.shaderData.setTexture(
-    RIVER_SHADER_PROPERTY.surfaceNormalTexture,
-    getRiverTexture(engine, surfaceNormalTextures, "normals", "RiverNormals")
-  );
-  material.shaderData.setTexture(
-    "material_RiverFoamTexture",
-    getRiverTexture(engine, foamTextures, "foam", "RiverFoam")
-  );
+  bindDefaultRiverTextures(engine, material);
   updateRiverMaterial(material, config, flowSpeedMultiplier);
   material.shaderData.setInt(RIVER_SHADER_PROPERTY.blendEnabled, 1);
   setRiverSurfaceDepthWriteEnabled(material, false);

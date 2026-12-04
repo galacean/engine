@@ -37,6 +37,7 @@ import {
   Color,
   type Engine,
   Entity,
+  KTX2TargetFormat,
   Material,
   type MeshRenderer,
   ShaderProperty,
@@ -527,14 +528,19 @@ export class SeedWorldTerrainRuntime {
     try {
       if (inspectionTile) validateInspectionTile(inspectionTile);
       const sources = buildTerrainSources(fields, terrainSettings, terrainNormalSamples);
-      const loadSurfaceTexture = (url: string | undefined, isSRGBColorSpace: boolean) =>
-        url?.trim()
-          ? engine.resourceManager.load<Texture2D>({
-              url,
-              type: AssetType.Texture,
-              params: { isSRGBColorSpace, mipmap: true }
-            })
-          : undefined;
+      const loadSurfaceTexture = (url: string | undefined, isSRGBColorSpace: boolean, forLayerArray = true) => {
+        if (!url?.trim()) return undefined;
+        const isKtx2 = /\.ktx2(?:$|[?#])/i.test(url);
+        return engine.resourceManager.load<Texture2D>({
+          url,
+          type: isKtx2 ? AssetType.KTX2 : AssetType.Texture,
+          params: isKtx2
+            ? {
+                ...(forLayerArray ? { priorityFormats: [KTX2TargetFormat.R8G8B8A8_UNorm] } : {})
+              }
+            : { isSRGBColorSpace, mipmap: true }
+        });
+      };
       const activeDecorations = inspectionTile ? filterDecorationsToTile(decorations, inspectionTile) : decorations;
       const needsRockDither = activeDecorations.some(({ category }) => category === "rock" || category === "stone");
       const [terrainMaterial, surfacePair, soilTexture, diffuse, normal, microNormal, paletteTextures] =
@@ -553,10 +559,10 @@ export class SeedWorldTerrainRuntime {
           surfaceIntent.soilCoverage
             ? loadPlanningFarmDirtTexture(engine, !!surfaceOptions.baseTextureUrl?.trim() || !!surfaceOptions.palette)
             : undefined,
-          loadSurfaceTexture(surfaceOptions.baseTextureUrl, true),
-          loadSurfaceTexture(surfaceOptions.normalTextureUrl, false),
-          loadSurfaceTexture(surfaceOptions.microNormalTextureUrl, false),
-          Promise.all((surfaceOptions.palette?.layers ?? []).map((l) => loadSurfaceTexture(l.textureUrl, true)!)),
+          loadSurfaceTexture(surfaceOptions.baseTextureUrl, true, true),
+          loadSurfaceTexture(surfaceOptions.normalTextureUrl, false, true),
+          loadSurfaceTexture(surfaceOptions.microNormalTextureUrl, false, false),
+          Promise.all((surfaceOptions.palette?.layers ?? []).map((l) => loadSurfaceTexture(l.textureUrl, true, true)!)),
           needsRockDither ? prepareRockLodDither(engine) : undefined
         ]);
       grassColorFieldTexture = surfacePair.tex;

@@ -88,6 +88,13 @@ try {
       filterMode: id.startsWith("ocean-") ? 2 : 1, anisoLevel: aniso
     }, hash);
   }
+  // The default River material consumes these packed textures without exposing authoring asset slots.
+  for (const name of ["river-default-normals.ktx2", "river-default-foam.ktx2"]) {
+    const target = `Water/Textures/${name}`;
+    await copy("packages/water/src/water/native/assets/" + target, target, "KTX2", {
+      isSRGBColorSpace: false, mipmap: true, wrapModeU: 1, wrapModeV: 1, filterMode: 2, anisoLevel: 1
+    });
+  }
   const terrainRoot = "packages/terrain/src/data/seed-world/";
   const terrainManifest = JSON.parse(await fs.readFile(path.join(root, terrainRoot, "project.json"), "utf8"));
   const seedWaterPublicFiles = await fs.readdir(path.join(root, terrainRoot, "public/Shader/Water"));
@@ -147,7 +154,7 @@ try {
     files[`Water/Materials/${kind}.mat`] = material;
   }
   const nativeTypes = { ".scene": "Scene", ".prefab": "Prefab", ".mat": "Material", ".shader": "Shader", ".json": "JSON", ".bin": "Buffer" };
-  const manifest = { scene: "Water/Scenes/lake.scene", files: [...nativeFiles.filter(file => !file.virtualPath.includes("/farmlands-drop-")), ...Object.keys(files).map(virtualPath => {
+  const manifest = { scene: "Water/Scenes/lake.scene", files: [...nativeFiles.filter(file => !/\/(?:farmlands-drop-|river-default-)/.test(file.virtualPath)), ...Object.keys(files).map(virtualPath => {
     const type = nativeTypes[path.extname(virtualPath)];
     if (!type) throw new Error(`Unsupported generated native Water asset '${virtualPath}'.`);
     return { virtualPath, path: virtualPath, type };

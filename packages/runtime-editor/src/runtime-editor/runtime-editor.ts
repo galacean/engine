@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import {
   RuntimePreparationViews,
   type RuntimePreparationContext,
@@ -154,7 +155,8 @@ export class RuntimeEditor {
     options?: { userEdit?: boolean }
   ): RuntimeEditorEdit {
     const lifetime = new AbortController();
-    const operationSignal = AbortSignal.any([signal, lifetime.signal, this.lifetime.signal]);
+    const scope = linkAbortSignals(signal, lifetime.signal, this.lifetime.signal);
+    const operationSignal = scope.signal;
     let phase: "open" | "prepared" | "committing" | "committed" | "discarded" = "open";
     let draft: RuntimeProjectEdit | undefined;
     let preparationViews: RuntimePreparationViews | undefined;
@@ -311,82 +313,86 @@ export class RuntimeEditor {
         assertOpen();
         prepareSignal.throwIfAborted();
         const checkpoint = runtimeEditWork();
-        const preparationSignal = AbortSignal.any([operationSignal, prepareSignal]);
-        const contributions = contribute?.() ?? [];
-        if (contributions.length) {
-          if (historyMove) throw new Error("Cannot combine history navigation and host edits");
-          await ensureDraft(
-            true,
-            contributions.map(({ file }) => file.virtualPath)
-          );
-          for (const { file, content } of contributions) {
-            const existing = draft!.list().find((asset) => asset.virtualPath === file.virtualPath);
-            if (existing && existing.type !== file.type)
-              throw new Error(`Host project file conflicts with asset '${file.virtualPath}'`);
-            if (existing) draft!.update(file.virtualPath, content);
-            else draft!.create(file, content);
+        const { signal: preparationSignal, dispose } = linkAbortSignals(operationSignal, prepareSignal);
+        try {
+          const contributions = contribute?.() ?? [];
+          if (contributions.length) {
+            if (historyMove) throw new Error("Cannot combine history navigation and host edits");
+            await ensureDraft(
+              true,
+              contributions.map(({ file }) => file.virtualPath)
+            );
+            for (const { file, content } of contributions) {
+              const existing = draft!.list().find((asset) => asset.virtualPath === file.virtualPath);
+              if (existing && existing.type !== file.type)
+                throw new Error(`Host project file conflicts with asset '${file.virtualPath}'`);
+              if (existing) draft!.update(file.virtualPath, content);
+              else draft!.create(file, content);
+            }
+            changed = true;
           }
-          changed = true;
-        }
-        if (changed && !historyMove && !restoring) {
-          await checkpoint(preparationSignal);
-          for (const [prepare, registration] of [...this.preparations]) {
-            preparationSignal.throwIfAborted();
-            // Recheck after every extension: an earlier preparation may edit these inputs.
-            const inputs = preparationInputs.get(prepare);
-            if (inputs && draft!.matchesInputs(inputs)) continue;
-            const context = preparationViews?.current(draft!);
-            if (
-              registration &&
-              "dependencies" in registration &&
-              context &&
-              !context.affected(registration.dependencies)
-            )
-              continue;
-            await prepare(edit, preparationSignal, context);
+          if (changed && !historyMove && !restoring) {
             await checkpoint(preparationSignal);
-            assertOpen();
-          }
-        }
-        if (changed) {
-          await ensureDraft();
-          await checkpoint(preparationSignal);
-          const scripts = sources();
-          const compiled = await this.project.compileScripts(scripts, operationSignal, false, draft!.preview());
-          dependencies = compiled.dependencies ?? {};
-          draft!.refreshDependencies(true);
-          await checkpoint(preparationSignal);
-          assertOpen();
-          const preview = draft!.preview();
-          await compileProjectResourcesAsync(preview, () => checkpoint(preparationSignal));
-          assertOpen();
-          for (const file of preview.project.files) {
-            if (file.type === "Material") {
-              const material = JSON.parse(preview.contents[file.virtualPath] as string);
-              if (!Shader.find(material.shader) && !material.shaderRef) {
-                throw new Error(
-                  `Material '${file.virtualPath}' references unregistered shader '${material.shader}' without a shaderRef`
-                );
-              }
+            for (const [prepare, registration] of [...this.preparations]) {
+              preparationSignal.throwIfAborted();
+              // Recheck after every extension: an earlier preparation may edit these inputs.
+              const inputs = preparationInputs.get(prepare);
+              if (inputs && draft!.matchesInputs(inputs)) continue;
+              const context = preparationViews?.current(draft!);
+              if (
+                registration &&
+                "dependencies" in registration &&
+                context &&
+                !context.affected(registration.dependencies)
+              )
+                continue;
+              await prepare(edit, preparationSignal, context);
+              await checkpoint(preparationSignal);
+              assertOpen();
             }
           }
-          sceneChanges = draft!.sceneChangeSets();
-          scenePreparation = this.projection.prepare(
-            preview,
-            draft!.changedAssetPaths(),
-            sceneChanges[preview.project.scene]
-          );
-          await checkpoint(preparationSignal);
+          if (changed) {
+            await ensureDraft();
+            await checkpoint(preparationSignal);
+            const scripts = sources();
+            const compiled = await this.project.compileScripts(scripts, operationSignal, false, draft!.preview());
+            dependencies = compiled.dependencies ?? {};
+            draft!.refreshDependencies(true);
+            await checkpoint(preparationSignal);
+            assertOpen();
+            const preview = draft!.preview();
+            await compileProjectResourcesAsync(preview, () => checkpoint(preparationSignal));
+            assertOpen();
+            for (const file of preview.project.files) {
+              if (file.type === "Material") {
+                const material = JSON.parse(preview.contents[file.virtualPath] as string);
+                if (!Shader.find(material.shader) && !material.shaderRef) {
+                  throw new Error(
+                    `Material '${file.virtualPath}' references unregistered shader '${material.shader}' without a shaderRef`
+                  );
+                }
+              }
+            }
+            sceneChanges = draft!.sceneChangeSets();
+            scenePreparation = this.projection.prepare(
+              preview,
+              draft!.changedAssetPaths(),
+              sceneChanges[preview.project.scene]
+            );
+            await checkpoint(preparationSignal);
+            prepareSignal.throwIfAborted();
+            candidate = draft!.finish();
+            preparationViews = undefined;
+            preparationInputs.clear();
+          }
+          assertOpen();
           prepareSignal.throwIfAborted();
-          candidate = draft!.finish();
-          preparationViews = undefined;
-          preparationInputs.clear();
+          if (candidate && baseRevision !== this.project.publicationRevision)
+            throw new Error("Stale runtime project draft; prepare the edit again");
+          phase = "prepared";
+        } finally {
+          dispose();
         }
-        assertOpen();
-        prepareSignal.throwIfAborted();
-        if (candidate && baseRevision !== this.project.publicationRevision)
-          throw new Error("Stale runtime project draft; prepare the edit again");
-        phase = "prepared";
       },
       commit: async () => {
         operationSignal.throwIfAborted();
@@ -411,6 +417,7 @@ export class RuntimeEditor {
           throw error;
         }
         phase = "committed";
+        scope.dispose();
         return { transactionId: executionId };
       },
       activate: async (activationSignal, hooks) => {
@@ -431,6 +438,7 @@ export class RuntimeEditor {
         if (["committed", "committing"].includes(phase)) return;
         phase = "discarded";
         lifetime.abort();
+        scope.dispose();
         draft?.discard();
       }
     };

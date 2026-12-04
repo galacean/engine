@@ -28,7 +28,11 @@ import { WoodUnitLod, GableWoodUnitLod } from "./WoodUnitLod.js";
 import { MaterialUnitLod } from "./MaterialUnitLod.js";
 import { getMasonryLodTuning, resolveMasonryLodPixelHeight } from "./MasonryLodPolicy";
 import { BrickUnitLod } from "./BrickUnitLod.js";
-import { buildBrickStorageFromFeedback, type BrickFeedbackSource } from "./BrickPackKernel";
+import {
+  buildBrickStorageFromFeedback,
+  precompileBrickPackShaderAsync,
+  type BrickFeedbackSource
+} from "./BrickPackKernel";
 import type { ConstructionTerrainGrid } from "./TerrainField";
 
 import { injectConstructionDecorationLighting } from "./ConstructionDecorationLightShader";
@@ -67,7 +71,7 @@ import {
 } from "@galacean/engine";
 import { NATIVE_DORMER_GRID } from "./DormerBins";
 import { engineShaderSource } from "./EngineShaderSource";
-import { EngineRoofFeedback } from "./EngineRoofFeedback";
+import { EngineRoofFeedback, precompileRoofGravityShaderAsync } from "./EngineRoofFeedback";
 import { placementKey, resolveDocument, units as PLACEMENT_UNITS } from "./PlacementDocument.js";
 import { digestSha256 } from "./Sha256.js";
 
@@ -705,7 +709,7 @@ export class EngineResidentScene {
     }
     return p;
   }
-  async load(pack: ResidentPackage) {
+  async load(pack: ResidentPackage, signal?: AbortSignal, yieldFrame?: () => Promise<void>) {
     this.pack = pack;
     // Device loss invalidates a load transaction even if restoration finishes
     // before its remaining assets arrive. Rebuild from source on the caller's
@@ -717,18 +721,36 @@ export class EngineResidentScene {
       interrupted = true;
     };
     const ensureUninterrupted = () => {
+      signal?.throwIfAborted();
       if (interrupted) throw new ConstructionLoadError("Construction upload interrupted by device loss", true);
     };
     this.engine.on("devicelost", onLost);
     try {
       ensureUninterrupted();
+      let hasRoofFeedback = false;
+      let hasBrickPackFeedback = false;
+      for (const draw of pack.draws) {
+        if (!draw.count) continue;
+        if (draw.instance_buffer?.feedback) hasRoofFeedback = true;
+        for (const r of Object.values(draw.resources)) {
+          if (r.feedbackBrick && r.feedbackBrick.kind !== "grid") hasBrickPackFeedback = true;
+        }
+      }
+      if (hasRoofFeedback || hasBrickPackFeedback) {
+        const precompiles: Promise<void>[] = [];
+        if (hasRoofFeedback) precompiles.push(precompileRoofGravityShaderAsync(this.engine, signal));
+        if (hasBrickPackFeedback) precompiles.push(precompileBrickPackShaderAsync(this.engine, signal));
+        await Promise.all(precompiles);
+        ensureUninterrupted();
+      }
       let slice = performance.now();
       for (const draw of pack.draws)
         if (draw.count) {
           await this.prepare(draw, pack);
           ensureUninterrupted();
           if (performance.now() - slice >= 4) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (yieldFrame) await yieldFrame();
+            else await new Promise<void>((resolve) => setTimeout(resolve, 0));
             ensureUninterrupted();
             slice = performance.now();
           }

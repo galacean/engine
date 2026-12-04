@@ -37,6 +37,7 @@ export class ConstructionDecorationLights {
   readonly root: Entity;
   readonly metrics = { active: 0, allocated: 0, updates: 0 };
   private readonly emitters: PointLight[] = [];
+  private readonly pointLightPadding: { readonly root: Entity; count: number };
   private rootWorldFlag?: BoolUpdateFlag;
   private readonly positions = new Float32Array(32);
   private readonly colors = new Float32Array(32);
@@ -66,6 +67,7 @@ export class ConstructionDecorationLights {
     this.policy = new ConstructionDecorationLightPolicy(budget);
     this.root = parent.createChild("MasonryLocalLights");
     this.root.isActive = false;
+    this.pointLightPadding = { root: this.root, count: 0 };
     this.rootWorldFlag = (
       this.root.transform as { registerWorldChangeFlag?: () => BoolUpdateFlag }
     ).registerWorldChangeFlag?.();
@@ -128,7 +130,8 @@ export class ConstructionDecorationLights {
         light = slot.descriptor,
         energy = (light?.intensity ?? 0) * slot.weight,
         emitter = this.emitters[i];
-      if (light) {
+      emitter.enabled = Boolean(light && energy > 0);
+      if (light && energy > 0) {
         const position = light.position,
           x = position[0],
           y = position[1],
@@ -148,20 +151,25 @@ export class ConstructionDecorationLights {
         this.colors[offset + 1] = light.color[1];
         this.colors[offset + 2] = light.color[2];
         this.colors[offset + 3] = energy;
+        this.metrics.active++;
+      } else {
+        emitter.color.set(0, 0, 0, 1);
       }
-      emitter.enabled = energy > 0;
-      if (emitter.enabled) this.metrics.active++;
     }
+    // Keep the village variant stable by padding the GPU data after real lights are packed.
+    const poolActive = this.metrics.active > 0;
+    this.pointLightPadding.count = poolActive ? this.emitters.length - this.metrics.active : 0;
     this.metrics.updates++;
     this.lastKeepPoolActive = keepPoolActive;
     // Callers may keep the parent active. Only enabled emitters register with the scene.
-    this.root.isActive = keepPoolActive || this.metrics.active > 0;
+    this.root.isActive = keepPoolActive || poolActive;
     const scene = this.root.scene!;
     if (ConstructionDecorationLights.publishers.get(scene) !== this) {
       // Another publisher owned or cleared this scene's masks; force publishIdentity() to rewrite them.
       this.publishedScene = undefined;
     }
     ConstructionDecorationLights.publishers.set(scene, this);
+    scene._lightManager._pointLightPadding = this.pointLightPadding;
     this.publish();
   }
   private publish() {
@@ -236,6 +244,7 @@ export class ConstructionDecorationLights {
     this.publishedFallback = -1;
     this.metrics.active = 0;
     if (ConstructionDecorationLights.publishers.get(this.root.scene!) === this) {
+      this.root.scene!._lightManager._pointLightPadding = undefined;
       this.publish();
       this.root.scene!.shaderData.setInt(pointMaskProperty, 0);
       this.root.scene!.shaderData.setInt(legacyMaskProperty, 0);

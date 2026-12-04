@@ -103,6 +103,8 @@ export interface SeedWorldShaderWarmupOptions {
   readonly maxElapsedMilliseconds?: number;
   /** Minimum clean animation frames to wait between newly submitted background shader compilations. */
   readonly cooldownFrames?: number;
+  /** Maximum completed programs finalized (`_pollReady` -> `_recordLocation`) per animation frame. */
+  readonly maxSettledPerFrame?: number;
   /** Wall-clock rAF interval threshold (ms) above which background warmup backs off to relieve GPU-process pressure. */
   readonly maxFrameIntervalMs?: number;
   /** Backoff pause duration (ms) applied when observed rAF interval exceeds `maxFrameIntervalMs`. */
@@ -136,6 +138,12 @@ export interface SeedWorldPostProcessWarmupState {
   readonly tonemappingMode?: number;
 }
 
+export interface SeedWorldBuildingPointLights {
+  readonly poolRoot?: Entity;
+  readonly hasLights: boolean;
+  readonly budget?: number;
+}
+
 export interface SeedWorldRendererWarmupOptions extends SeedWorldShaderWarmupOptions {
   /** Screen-space overlay UI, including hidden controls that can appear after startup.
    * Uses UIUtils.renderOverlay's empty camera macros and canvas output target. */
@@ -154,8 +162,8 @@ export interface SeedWorldRendererWarmupOptions extends SeedWorldShaderWarmupOpt
   readonly additionalInstancedRenderers?: readonly Renderer[];
   /** Alternate materials swapped onto specific renderers at runtime (e.g. shadow-only proxy materials). */
   readonly additionalRendererMaterials?: ReadonlyMap<Renderer, readonly Material[]>;
-  /** Prewarm zero building lights, plus one if the target world has lamps. The live pool is excluded from the baseline. */
-  readonly buildingPointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean };
+  /** Prewarm zero building lights, plus the active pool budget (default 4) if the target world has lamps. The live pool is excluded from the baseline. */
+  readonly buildingPointLights?: SeedWorldBuildingPointLights;
   /** Additional Forward-pass light counts relative to the scene baseline, clamped to the engine capacity. */
   readonly additionalPointLightCounts?: readonly number[];
   /** Exact production emitters whose wind module can be enabled by weather changes. */
@@ -458,6 +466,11 @@ export async function warmupSeedWorldShaderVariants(
   // Slots belong to effective programs, not macro aliases. Refill as soon as any slot is freed.
   const maximumPendingPrograms = Math.max(1, Math.floor(options.maximumPendingPrograms ?? 28));
   const cooldownFrames = Math.max(0, Math.floor(options.cooldownFrames ?? 0));
+  const rawMaxSettledPerFrame = options.maxSettledPerFrame;
+  const maxSettledPerFrame =
+    rawMaxSettledPerFrame !== undefined && Number.isFinite(rawMaxSettledPerFrame) && rawMaxSettledPerFrame > 0
+      ? Math.max(1, Math.floor(rawMaxSettledPerFrame))
+      : Infinity;
   const maxFrameIntervalMs =
     options.maxFrameIntervalMs !== undefined && Number.isFinite(options.maxFrameIntervalMs)
       ? Math.max(0, options.maxFrameIntervalMs)
@@ -626,6 +639,7 @@ export async function warmupSeedWorldShaderVariants(
 
   let nextEntry = 0;
   let budgetExceeded = false;
+  let settledThisFrame = 0;
   while ((nextEntry < entries.length && !budgetExceeded) || pending.size > 0) {
     options.signal?.throwIfAborted();
     while (nextEntry < entries.length && !budgetExceeded && pending.size < maximumPendingPrograms && canSubmitNow()) {
@@ -638,9 +652,13 @@ export async function warmupSeedWorldShaderVariants(
         break;
       }
       submit(entries[nextEntry++]);
-      if (performance.now() - frameStartedAt >= frameBudgetMilliseconds) await yieldFrame();
+      if (performance.now() - frameStartedAt >= frameBudgetMilliseconds) {
+        await yieldFrame();
+        settledThisFrame = 0;
+      }
     }
     for (const [program, state] of pending) {
+      if (maxSettledPerFrame < Infinity && options.isPaused?.()) break;
       const pollStartedAt = performance.now();
       try {
         if (program._pollReady()) {
@@ -653,6 +671,7 @@ export async function warmupSeedWorldShaderVariants(
         longestVariantMilliseconds = Math.max(longestVariantMilliseconds, performance.now() - pollStartedAt);
       }
       if (state.settled) {
+        settledThisFrame++;
         pending.delete(program);
         const settledAliases = state.aliases.splice(0);
         if (state.failure) {
@@ -704,14 +723,30 @@ export async function warmupSeedWorldShaderVariants(
           }
         }
       }
-      if (performance.now() - frameStartedAt >= frameBudgetMilliseconds) await yieldFrame();
+      if (settledThisFrame >= maxSettledPerFrame || performance.now() - frameStartedAt >= frameBudgetMilliseconds) {
+        if (settledThisFrame >= maxSettledPerFrame && cooldownFrames > 0) {
+          cooldownRemaining = Math.max(cooldownRemaining, cooldownFrames);
+        }
+        await yieldFrame();
+        settledThisFrame = 0;
+        if (maxSettledPerFrame < Infinity) break;
+      }
       // Do not wait for the slowest program in the old batch before submitting more work.
       if (state.settled && !budgetExceeded && nextEntry < entries.length && canSubmitNow()) break;
     }
-    if (!budgetExceeded && nextEntry < entries.length && pending.size < maximumPendingPrograms && canSubmitNow()) {
+    if (
+      !budgetExceeded &&
+      nextEntry < entries.length &&
+      pending.size < maximumPendingPrograms &&
+      canSubmitNow() &&
+      settledThisFrame < maxSettledPerFrame
+    ) {
       continue;
     }
-    if (pending.size > 0 || (!budgetExceeded && nextEntry < entries.length)) await yieldFrame();
+    if (pending.size > 0 || (!budgetExceeded && nextEntry < entries.length)) {
+      await yieldFrame();
+      settledThisFrame = 0;
+    }
   }
   reportProgress();
   const deferred = nextEntry < entries.length ? Object.freeze(entries.slice(nextEntry)) : undefined;
@@ -801,6 +836,26 @@ export function collectSeedWorldRendererVariants(
   return collectSeedWorldRendererVariantsInternal(engine, scene, camera, roots, options).variants;
 }
 
+function getPointLightCapacity(scene: Scene): number {
+  const manager = scene._lightManager as unknown as { _pointData?: { color: Float32Array } } | undefined;
+  const capacity = (manager?._pointData?.color.length ?? 0) / 3;
+  return Number.isInteger(capacity) && capacity > 0 ? capacity : Infinity;
+}
+
+/** The two counts that can reach the shader as the decoration light pool turns off and on. */
+export function resolveSeedWorldBuildingPointLights(scene: Scene, lights: SeedWorldBuildingPointLights) {
+  const capacity = getPointLightCapacity(scene);
+  const budget =
+    lights.budget !== undefined && Number.isInteger(lights.budget) && lights.budget > 0 ? lights.budget : 4;
+  let baseline = 0;
+  const registered = scene._lightManager._pointLights;
+  for (let i = 0; i < registered.length && baseline < capacity; i++) {
+    if (!lights.poolRoot || registered.get(i).entity.parent !== lights.poolRoot) baseline++;
+  }
+  const activeBudget = lights.hasLights ? budget : 0;
+  return { baseline, budget: activeBudget, active: Math.min(baseline + activeBudget, capacity), capacity };
+}
+
 function collectSeedWorldRendererVariantsInternal(
   engine: Engine,
   scene: Scene,
@@ -834,12 +889,10 @@ function collectSeedWorldRendererVariantsInternal(
     cameraMacros.disable(CAMERA_SURFACE_RELIEF_MACRO);
   }
   const buildingLights = options.buildingPointLights;
+  const pointLights = buildingLights && resolveSeedWorldBuildingPointLights(scene, buildingLights);
   const additionalPointLightCounts =
-    options.additionalPointLightCounts ?? (buildingLights?.hasLights ? [1] : undefined);
-  const lightManager = scene._lightManager;
-  const rawCapacity =
-    ((lightManager as unknown as { _pointData?: { color: Float32Array } })?._pointData?.color.length ?? 0) / 3;
-  const pointLightCapacity = Number.isInteger(rawCapacity) && rawCapacity > 0 ? rawCapacity : Infinity;
+    options.additionalPointLightCounts ?? (pointLights?.budget ? [pointLights.budget] : undefined);
+  const pointLightCapacity = pointLights?.capacity ?? getPointLightCapacity(scene);
   // Strip the previous frame's transient Forward SSR macros and any point count we are about to project.
   const activeCameraMacros: ShaderMacro[] = [];
   (ShaderMacro as unknown as RuntimeShaderMacroConstructor)._getMacrosElements(cameraMacros, activeCameraMacros);
@@ -862,14 +915,9 @@ function collectSeedWorldRendererVariantsInternal(
         macro.v === undefined ? ShaderMacro.getByName(macro.n) : ShaderMacro.getByName(macro.n, macro.v)
       );
     }
-  } else if (buildingLights) {
-    // A previous frame's macro may be stale or already capped. Count the registered non-building lights directly.
-    const registered = lightManager._pointLights;
-    let externalCount = 0;
-    for (let i = 0; i < registered.length && externalCount < pointLightCapacity; i++) {
-      if (!buildingLights.poolRoot || registered.get(i).entity.parent !== buildingLights.poolRoot) externalCount++;
-    }
-    if (externalCount > 0) cameraMacros.enable(ShaderMacro.getByName("SCENE_POINT_LIGHT_COUNT", String(externalCount)));
+  } else if (pointLights?.baseline) {
+    // The previous frame's macro may already be capped or include the building pool.
+    cameraMacros.enable(ShaderMacro.getByName("SCENE_POINT_LIGHT_COUNT", String(pointLights.baseline)));
   }
 
   const renderers: Renderer[] = [];
@@ -2009,10 +2057,8 @@ export function collectSeedWorldPublicationLightMacros(
   activatedRoots: readonly Entity[],
   retiredRoots: readonly Entity[]
 ): readonly SeedWorldShaderVariantMacro[] {
-  const manager = (scene as unknown as { _lightManager?: { _pointData?: { color: Float32Array } } })._lightManager;
-  // Derive the cap from the same allocated LightManager data used by this engine.
-  const capacity = (manager?._pointData?.color.length ?? 0) / 3;
-  if (!Number.isInteger(capacity) || capacity <= 0) throw new Error("Scene light capacity is unavailable for warmup");
+  const capacity = getPointLightCapacity(scene);
+  if (capacity === Infinity) throw new Error("Scene light capacity is unavailable for warmup");
   const activated = new Set(activatedRoots),
     retired = new Set(retiredRoots);
   const lights = new Set<Light>();

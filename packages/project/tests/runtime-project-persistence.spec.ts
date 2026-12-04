@@ -87,10 +87,36 @@ it("failed autosave pauses, retains dirty state, and explicit flush retries the 
   p.dispose();
 });
 
+it("retries the initial checkpoint in the background until it saves the latest revision", async () => {
+  vi.useFakeTimers();
+  const error = Error("remote write failed");
+  const save = vi.fn().mockRejectedValueOnce(error).mockRejectedValueOnce(error).mockResolvedValueOnce(undefined);
+  const persistence = new RuntimeProjectPersistence(save, { initialRetryIntervalMs: 5000 });
+  persistence.committed();
+  await expect(persistence.flush()).rejects.toThrow("remote write failed");
+  expect(persistence.status).toMatchObject({ state: "failed", commitSeq: 1, savedSeq: 0 });
+
+  await vi.advanceTimersByTimeAsync(4999);
+  persistence.committed();
+  expect(save).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(persistence.status).toMatchObject({ state: "failed", commitSeq: 2, savedSeq: 0 });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(persistence.status).toEqual({ state: "saved", commitSeq: 2, savedSeq: 2 });
+
+  save.mockRejectedValue(error);
+  persistence.committed();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(persistence.status).toMatchObject({ state: "failed", commitSeq: 3, savedSeq: 2 });
+  persistence.dispose();
+});
+
 it("rejects flush on failed attempts and future revisions; disposal cancels timers and does not imply saved", async () => {
   vi.useFakeTimers();
   const gate = deferred(), save = vi.fn(() => gate.promise);
-  const p = new RuntimeProjectPersistence(save);
+  const p = new RuntimeProjectPersistence(save, { initialRetryIntervalMs: 5000 });
   p.committed();
   const first = expect(p.flush()).rejects.toThrow("disk");
   const second = expect(p.flush()).rejects.toThrow("disk");

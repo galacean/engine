@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { DEFAULT_SOIL_VISUAL_CONFIG } from "./soil/SoilVisualConfig";
 import { FARM_ACTION_INTERRUPT_PROGRESS } from "../config/FarmingActionConfig";
 export { FARM_ACTION_INTERRUPT_PROGRESS } from "../config/FarmingActionConfig";
@@ -217,6 +218,7 @@ export class FarmingWorldPresentation {
     progress: number;
     controller: AbortController;
     signal: AbortSignal;
+    dispose: () => void;
     interrupt?: () => void;
   };
   private actionHint?: { target: GroundTarget; plotId: string | null; action: NonNullable<FarmSelectionAction> };
@@ -319,6 +321,7 @@ export class FarmingWorldPresentation {
           this.showWatering(input.plotId, receipt.changes);
       },
       finish: () => {
+        this.actionMotion?.dispose();
         this.finishWork();
         this.actionMotion = undefined;
       },
@@ -382,12 +385,13 @@ export class FarmingWorldPresentation {
     outerSignal.throwIfAborted();
     if (!this.active || this.disposed) return false;
     const controller = new AbortController();
-    const signal = AbortSignal.any([outerSignal, controller.signal]);
+    const { signal, dispose } = linkAbortSignals(outerSignal, controller.signal);
     const motion = {
       origin: this.camera.entity.transform.worldPosition.clone(),
       progress: 0,
       controller,
       signal,
+      dispose,
       interrupt
     };
     this.actionMotion = motion;

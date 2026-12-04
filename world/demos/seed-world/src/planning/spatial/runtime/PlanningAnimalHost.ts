@@ -174,12 +174,13 @@ export class PlanningAnimalHost implements SeedWorldAnimalService {
     if (this.enabled && !this.disposed) await this.runtime?.preparePresentation();
   }
 
-  /** Prepare shader warmup renderers and alternate toon materials for every species in the population. */
+  /** Prepare shader warmup renderers and alternate toon materials for active (or all) species in the population. */
   async prepareShaderWarmup(
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { readonly includeUnloadedSpecies?: boolean }
   ): Promise<Awaited<ReturnType<PlanningAnimalRuntime["prepareShaderWarmup"]>>> {
     if (!this.enabled || this.disposed || signal?.aborted) return undefined;
-    return this.runtime?.prepareShaderWarmup?.(signal);
+    return this.runtime?.prepareShaderWarmup?.(signal, options);
   }
 
   private update(seconds: number): void {

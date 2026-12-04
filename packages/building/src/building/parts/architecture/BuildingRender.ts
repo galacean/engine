@@ -42,7 +42,7 @@ export async function renderBuilding(
     }
     runtime = new EngineResidentScene(parent.engine, parent, built.asset, options.bounds, options.terrainGrid);
     runtime.root.isActive = false;
-    await runtime.load(built.package);
+    await runtime.load(built.package, signal, options.yieldFrame);
     if (options.rigidDecorations) runtime.bindRigidDecorations(options.rigidDecorations.resolve);
     signal.throwIfAborted();
     runtime.applyDocument(input.placementDocument);

@@ -72,6 +72,8 @@ import type {
 const DEFAULT_MAX_MODEL_ATTEMPTS = 3;
 const DEFAULT_MAX_SCRIPT_REPAIRS = 5;
 const DEFAULT_MAX_TOOL_FAILURE_ROUNDS = 3;
+import { AgentCancelledError, getAgentTaskFailure, setAgentTaskFailure } from "./agent-errors";
+export { AgentCancelledError, getAgentTaskFailure } from "./agent-errors";
 const DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_SCRIPTS = 2;
 const DEFAULT_MAX_TOOL_CALLS_PER_SCRIPT = 50;
 const DEFAULT_MAX_TOOL_CALLS_PER_TASK = 256;
@@ -80,7 +82,6 @@ const DEFAULT_SESSION_SOFT_TRIGGER_TOKENS = 120_000;
 const DEFAULT_SESSION_SOFT_TARGET_TOKENS = 50_000;
 const COMPACTION_STEP_UP_TOKENS = 40_000;
 const COMPACTION_STEP_UP_CAP_TOKENS = 320_000;
-const taskFailures = new WeakMap<Error, AgentTaskFailure>();
 
 type ModelTurnResult = {
   decision: AgentDecision;
@@ -1176,7 +1177,7 @@ export class AgentLoop {
           nextStep: (steps.at(-1)?.step ?? (control.continuation?.nextStep ?? 1) - 1) + 1
         });
       }
-      taskFailures.set(normalizedError, failure);
+      setAgentTaskFailure(normalizedError, failure);
       releaseImages();
       this.#emit({
         type: "task_failed",
@@ -1646,13 +1647,6 @@ export class AgentBusyError extends Error {
   }
 }
 
-export class AgentCancelledError extends Error {
-  constructor() {
-    super("Agent task cancelled");
-    this.name = "AgentCancelledError";
-  }
-}
-
 export class AgentScriptRepairLimitError extends Error {
   constructor(maxRepairs: number, lastError: string) {
     super(`Agent Script repair failed in ${maxRepairs} model response rounds: ${lastError}`);
@@ -1716,12 +1710,6 @@ class AgentModelRequestFailure extends Error {
     this.requestError = requestError;
     this.attempts = attempts.map((attempt) => ({ ...attempt }));
   }
-}
-
-export function getAgentTaskFailure(value: unknown): AgentTaskFailure | undefined {
-  if (!(value instanceof Error)) return undefined;
-  const failure = taskFailures.get(value);
-  return failure ? structuredClone(failure) : undefined;
 }
 
 function latestSuccessfulOutput(results: readonly AgentScriptResult[]): AgentValue {

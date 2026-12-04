@@ -1,7 +1,6 @@
 import { SeedWorldVisualQuery } from "@galacean/engine-world-planning/world/SeedWorldVisualQuery";
 import type { ProjectFileProvider } from "@galacean/engine-project/project-files/virtual-project-files";
 import retrievalCatalog from "@galacean/engine-retrieval/retrieval/catalog.json";
-import { createFarmingComponentExtension } from "@galacean/engine-runtime-editor/farming/FarmingComponentEditor";
 import { mountProjectSaveControl } from "@galacean/engine-runtime-editor/project/project-save-control";
 import { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 import { createRetrievalIntegration } from "@galacean/engine-runtime-editor/retrieval-agent/index";
@@ -57,9 +56,6 @@ import { applyPlanningWeather } from "@galacean/engine-world-planning/spatial/Pl
 import { readPlantMaterialParameters } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters";
 import { planningVegetationColors } from "@galacean/engine-world-planning/spatial/PlanningResources";
 import { VegetationColors } from "@galacean/engine-world-planning/spatial/VegetationColors";
-import { createSeedWorldWaterAgentKnowledge } from "./agent-adapter/SeedWorldKnowledge";
-import { WATER_QUERY_CONTRACTS } from "@galacean/engine-world-planning/spatial/runtime/WaterQueryContract";
-import { createNativeWaterAgentPackage } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterAgent";
 import type { mountNativeWaterPanel } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterPanel";
 import { NativeWaterHost } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterHost";
 import { PlanningLightingProfileRuntime } from "@galacean/engine-world-planning/spatial/runtime/PlanningLightingProfileRuntime";
@@ -248,7 +244,10 @@ import {
   type SeedWorldCameraBookmark
 } from "@galacean/engine-world-planning/world/SeedWorldCameraBookmark";
 import {
+  collectSeedWorldRendererVariants,
   createSeedWorldShaderVariantSnapshotter,
+  findMissingSeedWorldShaderVariants,
+  hasParallelShaderCompile,
   warmupSeedWorldRendererVariants,
   warmupSeedWorldShaderVariants,
   type SeedWorldShaderVariantEntry
@@ -281,13 +280,6 @@ export interface SeedWorldDiagnosticHost {
 type SeedWorldDiagnosticGlobal = typeof globalThis & {
   __seedWorldOnDiagnosticHost?: (host: SeedWorldDiagnosticHost | undefined) => void;
 };
-
-function waterAgentKnowledge() {
-  return createSeedWorldWaterAgentKnowledge(
-    WATER_QUERY_CONTRACTS.map((item) => item.name),
-    { includeDigRiver: true }
-  );
-}
 
 /** Avoid capturing the 500-line preparation scope Context in long-lived rock/wind callbacks. */
 function bindGrassAppearanceRegistrar(world: SeedWorldTerrainRuntime) {
@@ -1301,11 +1293,13 @@ export async function mountSeedWorldDemo(
     ) {
       void engine!.resourceManager.load({ type: AssetType.Prefab, url: BUILTIN_BUILDING_ASSETS }).catch(() => {});
     }
-    // Start the checkpoint alongside scene preparation. A restored world can be entered
-    // while its next save is pending or needs a retry through the save control.
+    // Start the checkpoint alongside scene preparation. Persistence reports pending writes
+    // through the save control, and new shared worlds retry their first checkpoint in the background.
     const startupSaveTask =
       runtimeProject.isPersistent && runtimeProject.canSave
-        ? timed("runtimeProject.save (startup)", () => runtimeProject!.save())
+        ? timed("runtimeProject.save (startup)", () =>
+            runtimeProject!.save({ waitForWrite: !sharedStorage || runtimeProject!.restoredFromStorage })
+          )
         : undefined;
     void startupSaveTask?.catch((error) => {
       if (!sharedStorage && !disposed) console.warn("[SeedWorld] Initial local project save failed:", error);
@@ -1409,7 +1403,60 @@ export async function mountSeedWorldDemo(
       setMasonryLodTuning({ lodCrossFade: previousMasonryLodCrossFade });
       setRockLodCrossFadeEnabled(previousRockLodCrossFade);
     };
-    nativeBuildingHost = new NativeBuildingHost(runtimeProject, nativeEditor.editor, scene!, camera);
+    nativeBuildingHost = new NativeBuildingHost(runtimeProject, nativeEditor.editor, scene!, camera, {
+      precompileDetailRenderers: async (detailRoot, signal, pointLights) => {
+        if (!precompileShaders || disposed || signal.aborted || !engine || !scene) return;
+        const collectOpts = {
+          includeInactiveEntities: true,
+          includeGpuInstancing: true,
+          onlySharedMeshGpuInstancing: true,
+          includeMasonryDither: false,
+          includeMasonryEntrance: false,
+          includeInstanceEntrance: false,
+          includeLodDither: false,
+          includeOpaqueScreenSpaceReflection: Boolean(environment?.surfaceWaterSsrRequested),
+          postProcessState: {
+            enabled: false,
+            bloom: false,
+            bloomHighQuality: false,
+            bloomDirt: false,
+            colorAdjustments: false
+          }
+        } as const;
+        const variants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], collectOpts);
+        const parallel = hasParallelShaderCompile(engine);
+        if (variants.length) {
+          await warmupSeedWorldShaderVariants(engine, variants, {
+            strict: false,
+            signal,
+            frameBudgetMilliseconds: parallel ? 16 : 6,
+            maximumPendingPrograms: parallel ? 16 : 1,
+            pollIntervalMilliseconds: parallel ? 4 : 0,
+            cooldownFrames: parallel ? 0 : 1
+          });
+        }
+        // Asynchronously warm the alternate point-light state (0 <-> pool budget) in the background
+        // right after LOD1/LOD0 shaders are ready (typically ~37m before entering 28m lantern range),
+        // so walking straight into a village without waiting for idle bgWarmup never triggers sync links.
+        if (parallel && pointLights?.hasLights && !disposed && !signal.aborted && !editorLifetime.signal.aborted) {
+          const allLightVariants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], {
+            ...collectOpts,
+            buildingPointLights: pointLights
+          });
+          const altLightVariants = findMissingSeedWorldShaderVariants(variants, allLightVariants);
+          if (altLightVariants.length) {
+            void warmupSeedWorldShaderVariants(engine, altLightVariants, {
+              strict: false,
+              signal: editorLifetime.signal,
+              frameBudgetMilliseconds: 6,
+              maximumPendingPrograms: 4,
+              cooldownFrames: 1,
+              maxSettledPerFrame: 1
+            }).catch(() => {});
+          }
+        }
+      }
+    });
     sceneEntityEffectHost = new SeedWorldSceneEntityEffectHost(runtimeProject, nativeEditor.editor, scene!);
     if (pageUrl.searchParams.get("agentTrace") === "1") {
       const probe = camera.entity.addComponent(SeedCameraSubmissionProbe);
@@ -3514,20 +3561,36 @@ export async function mountSeedWorldDemo(
 
     tools = new PlanningSeedWorldSession({
       nativeEditor,
-      editorExtensions: [
-        createNativeWaterAgentPackage(
-          {
-            editor: nativeEditor,
-            project: runtimeProject,
-            system: () => water?.system,
-            hostTerrain: true,
-            oceanDatum: 0
-          },
-          waterAgentKnowledge()
-        ),
-        createFarmingComponentExtension(nativeEditor.projection),
-        ...(retrieval ? [retrieval.extension] : [])
-      ],
+      loadEditorExtensions: async () => {
+        const [
+          { createNativeWaterAgentPackage },
+          { createSeedWorldWaterAgentKnowledge },
+          { WATER_QUERY_CONTRACTS },
+          { createFarmingComponentExtension }
+        ] = await Promise.all([
+          import("@galacean/engine-world-planning/spatial/runtime/NativeWaterAgent"),
+          import("./agent-adapter/SeedWorldKnowledge"),
+          import("@galacean/engine-world-planning/spatial/runtime/WaterQueryContract"),
+          import("@galacean/engine-runtime-editor/farming/FarmingComponentEditor")
+        ]);
+        return [
+          createNativeWaterAgentPackage(
+            {
+              editor: nativeEditor!,
+              project: runtimeProject!,
+              system: () => water?.system,
+              hostTerrain: true,
+              oceanDatum: 0
+            },
+            createSeedWorldWaterAgentKnowledge(
+              WATER_QUERY_CONTRACTS.map((item) => item.name),
+              { includeDigRiver: true }
+            )
+          ),
+          createFarmingComponentExtension(nativeEditor!.projection),
+          ...(retrieval ? [retrieval.extension] : [])
+        ];
+      },
       animals,
       planning: source!.session,
       engine,
@@ -3584,16 +3647,21 @@ export async function mountSeedWorldDemo(
       deferSecondaryCollection: true,
       includeMasonryDither: false,
       // Spawn-visible masonry LOD0/GlobalProxy renderers are already active in scene.rootEntities
-      // (with entrance macros); offscreen LOD0/LOD1, steady-state entrance-OFF partners, SupportSurface,
-      // GlobalProxyShadowOnly, and synthetic rock grass warm up in post-ready secondary collection at priority -1.
+      // (with entrance macros); on parallel-compile GPUs warm core non-dither masonry LOD0/LOD1
+      // variants in parallel during startup so immediate village walks never hitch, while keeping
+      // synchronous iOS boot untouched (handled asynchronously per building before LOD2->LOD1 commit).
       precompileCoreMasonry: false,
+      precompileCoreMasonryOnParallel: true,
       getDynamicPresentationRevision: () => {
         const masonry = publication?.current?.masonry;
         return masonry ? `${masonry.presentationRevision}:${masonry.metrics.profileUnits}` : undefined;
       },
       prepareFarmingPresentation: () => farmingHost?.runtime?.preparePresentation(),
       prepareAnimalPresentation: () => animals?.preparePresentation(),
-      prepareAnimalShaderWarmup: (signal) => animals?.prepareShaderWarmup(signal),
+      prepareAnimalShaderWarmup: (signal) =>
+        animals?.prepareShaderWarmup(signal, {
+          includeUnloadedSpecies: pageUrl.searchParams.get("agentTrace") === "1"
+        }),
       prepareVegetationPresentation: () => publication!.current?.vegetation?.preparePresentation(),
       prepareMasonryPresentation: () =>
         publication?.current?.masonry ? nativeBuildingHost?.synchronize().catch(() => {}) : undefined,
@@ -3661,10 +3729,6 @@ export async function mountSeedWorldDemo(
     shaderAudit?.setPhase("reveal");
     farmingHost?.runtime?.worldPresentation?.setBackgroundShaderWorkPaused(true);
 
-    if (sharedStorage && startupSaveTask && !runtimeProject.restoredFromStorage) {
-      await timed("await initial checkpoint", () => startupSaveTask);
-      if (disposed || editorLifetime.signal.aborted) return;
-    }
     camera.enabled = true;
     progress(1, "Seed World 已就绪");
     try {
@@ -4226,6 +4290,7 @@ export async function mountSeedWorldDemo(
             let idleWarmupTimer: number | undefined;
             let lastInteractionAt = 0;
             const activePointers = new Set<number>();
+            const activeKeys = new Set<string>();
             let activeTouches = 0;
             const noteInteraction = () => {
               lastInteractionAt = performance.now();
@@ -4245,8 +4310,17 @@ export async function mountSeedWorldDemo(
               activeTouches = event.touches.length;
               noteInteraction();
             };
+            const onKeyDown = (event: KeyboardEvent) => {
+              if (event.code) activeKeys.add(event.code);
+              noteInteraction();
+            };
+            const onKeyUp = (event: KeyboardEvent) => {
+              if (event.code) activeKeys.delete(event.code);
+              noteInteraction();
+            };
             const resetActiveInputs = () => {
               activePointers.clear();
+              activeKeys.clear();
               activeTouches = 0;
             };
             const onVisibilityChange = () => {
@@ -4262,7 +4336,8 @@ export async function mountSeedWorldDemo(
             window.addEventListener("touchend", onTouchChange, listenerOptions);
             window.addEventListener("touchcancel", onTouchChange, listenerOptions);
             window.addEventListener("wheel", noteInteraction, listenerOptions);
-            window.addEventListener("keydown", noteInteraction, listenerOptions);
+            window.addEventListener("keydown", onKeyDown, listenerOptions);
+            window.addEventListener("keyup", onKeyUp, listenerOptions);
             window.addEventListener("blur", resetActiveInputs);
             document.addEventListener("visibilitychange", onVisibilityChange);
             const detachInteraction = () => {
@@ -4275,17 +4350,20 @@ export async function mountSeedWorldDemo(
               window.removeEventListener("touchend", onTouchChange, true);
               window.removeEventListener("touchcancel", onTouchChange, true);
               window.removeEventListener("wheel", noteInteraction, true);
-              window.removeEventListener("keydown", noteInteraction, true);
+              window.removeEventListener("keydown", onKeyDown, true);
+              window.removeEventListener("keyup", onKeyUp, true);
               window.removeEventListener("blur", resetActiveInputs);
               document.removeEventListener("visibilitychange", onVisibilityChange);
               resetActiveInputs();
             };
+            const idleQuietMs = isTouchMobile ? 2500 : 1500;
             const isBgWarmupPaused = () =>
               perfTourRunning ||
               lassoFrozen ||
               activePointers.size > 0 ||
+              activeKeys.size > 0 ||
               activeTouches > 0 ||
-              (lastInteractionAt > 0 && performance.now() - lastInteractionAt < 1500);
+              (lastInteractionAt > 0 && performance.now() - lastInteractionAt < idleQuietMs);
             const onAbort = () => {
               if (idleWarmupTimer !== undefined) window.clearTimeout(idleWarmupTimer);
               detachInteraction();
@@ -4321,8 +4399,9 @@ export async function mountSeedWorldDemo(
                     signal: editorLifetime.signal,
                     preserveOrder: true,
                     frameBudgetMilliseconds: isTouchMobile ? 6 : 8,
-                    maximumPendingPrograms: parallelBgWarmup ? (isTouchMobile ? 4 : 12) : isTouchMobile ? 1 : 2,
-                    cooldownFrames: isTouchMobile ? 1 : 0,
+                    maximumPendingPrograms: parallelBgWarmup ? (isTouchMobile ? 4 : 8) : isTouchMobile ? 1 : 2,
+                    cooldownFrames: 1,
+                    maxSettledPerFrame: 1,
                     maxFrameIntervalMs: isTouchMobile ? 65 : 80,
                     backoffMilliseconds: isTouchMobile ? 250 : 120,
                     isPaused: isBgWarmupPaused,
@@ -4353,7 +4432,7 @@ export async function mountSeedWorldDemo(
                     resolve();
                   });
               };
-              idleWarmupTimer = window.setTimeout(startBgWarmup, isTouchMobile ? 1200 : 400);
+              idleWarmupTimer = window.setTimeout(startBgWarmup, isTouchMobile ? 2500 : 1200);
             });
           })
         : Promise.resolve();
@@ -4450,23 +4529,12 @@ export async function mountSeedWorldDemo(
         await timed("farmingInteraction.prepare", () => farmingHost?.runtime?.prepareInteraction());
         await timed("pickPreparation.flush #2", () => preparingPicks.flush(editorLifetime.signal));
       } else {
-        // Preload lightweight markup UI + capture blit shaders shortly after world ready (without waiting
-        // behind 70+ offscreen exploration shaders), then drain deferred pick shaders once bgWarmupDone settles.
-        const earlyPrewarmTimer = window.setTimeout(() => {
-          if (disposed || editorLifetime.signal.aborted) return;
-          if (autoBenchRequested || autoAblateRequested || perfTourParam) return;
-          void Promise.all([
-            preparingLasso.prewarm(),
-            preparingPicker.prewarmShaders(editorLifetime.signal).catch(() => undefined)
-          ]);
-        }, 200);
-        editorLifetime.signal.addEventListener("abort", () => window.clearTimeout(earlyPrewarmTimer), { once: true });
+        // Keep screenshot/markup UI shaders (`MarkupViewportV1`, `MarkupStrokeFieldV1`, `PhotoCopy`,
+        // `SnapshotSurfacePack`) strictly on-demand on first camera/markup/AI capture so post-ready
+        // roaming never suffers multi-hundred-ms shader compile spikes before the feature is opened.
         void bgWarmupDone.then(async () => {
           if (disposed || editorLifetime.signal.aborted) return;
-          if (autoBenchRequested || autoAblateRequested || perfTourParam) {
-            await preparingLasso.prewarm();
-            return;
-          }
+          if (autoBenchRequested || autoAblateRequested || perfTourParam) return;
           preparingPicks.resume();
         });
       }

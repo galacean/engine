@@ -23,6 +23,7 @@ import {
   saveLocalState,
   selectTargetApps
 } from "../../scripts/publish-seed-world-flash-apps.mjs";
+import { deploySeedWorldFlashApp } from "../../scripts/deploy-seed-world-flash-app.mjs";
 import { SEED_WORLD_TEMPLATE_IDS } from "../../scripts/seed-world-template-bundles.mjs";
 
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -603,7 +604,7 @@ describe("Seed World 6-app Flash publishing", () => {
     <title>Seed World</title>
     <script type="module" src="./assets/index-abc12345.js"></script>
   </head>
-  <body></body>
+  <body><small id="seed-world-app-version">v9.8.7</small></body>
 </html>
 `;
     fs.writeFileSync(path.join(baseDir, "index.html"), baseHtml, "utf8");
@@ -624,6 +625,7 @@ describe("Seed World 6-app Flash publishing", () => {
       const html = fs.readFileSync(path.join(item.dir, "index.html"), "utf8");
       expect(html).toContain(`<meta name="seed-world-default-template" content="${item.templateId}" />`);
       expect(html).toContain(`<title>${item.title}</title>`);
+      expect(html).toContain('<small id="seed-world-app-version">v9.8.7</small>');
       expect(fs.existsSync(path.join(item.dir, "assets/index-abc12345.js"))).toBe(true);
     }
   });
@@ -779,5 +781,41 @@ describe("Seed World 6-app Flash publishing", () => {
       "oil-paint": { artifactId: oilPlan.artifactId, artifactVersion: "2" }
     });
     expect(loadLocalState(stateDir, catalog).apps["oil-paint"]).toBeUndefined();
+  });
+
+  it("rewrites #seed-world-app-version in deployed release index.html to match the published artifactVersion", async () => {
+    const projectDir = makeTempDir("sw-deploy-ver-");
+    write(
+      path.join(projectDir, "index.html"),
+      '<!doctype html><html><head><title>Test</title></head><body><small id="seed-world-app-version">v1.0.0</small></body></html>'
+    );
+    let releaseHtml = "";
+    let backupHtml = "";
+    const execFileAsync = promisify(execFile);
+    const uploads: Array<{ object_name: string; html: string }> = [];
+    const { entryUrl } = deploySeedWorldFlashApp(
+      { artifactId: "flashapp-a3c0e021cb8cadb0", projectDir, sourceDir: projectDir },
+      "70",
+      {
+        appKey: "seed-world",
+        timeout: 60,
+        callAsap: (req: any) => {
+          if (req.operation === "upload" && req.local_file) {
+            const { execFileSync } = require("node:child_process");
+            const html = execFileSync("tar", ["-xOzf", req.local_file, "index.html"], { encoding: "utf8" });
+            uploads.push({ object_name: req.object_name, html });
+            return {};
+          }
+          return { entry_url: "https://render.example.com/v70/index.html" };
+        }
+      }
+    );
+    void execFileAsync;
+    expect(entryUrl).toBe("https://render.example.com/v70/index.html");
+    releaseHtml = uploads.find((u) => u.object_name.includes("/release_"))?.html ?? "";
+    backupHtml = uploads.find((u) => u.object_name.includes("/backup_"))?.html ?? "";
+    expect(releaseHtml).toContain('window.artifactVersion = "70"');
+    expect(releaseHtml).toContain('<small id="seed-world-app-version">v70</small>');
+    expect(backupHtml).toContain('<small id="seed-world-app-version">v1.0.0</small>');
   });
 });

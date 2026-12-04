@@ -6,6 +6,12 @@
       "size": 715975,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/0028a3a2d922473d-seed-world-common-bin-bundle-0028a3a2.bin"
     },
+    "0038aee312b4e57aa12bbd19e020d871a055649428e7d183954d496dc83ad096": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc",
+      "ext": ".shaderc",
+      "size": 460066,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/0038aee312b4e57a-Surface.shaderc"
+    },
     "00577844dcefe72123592f680c4e2dfbc3f4de1624a5f42224a25b630aa7ad00": {
       "examplePath": "packages/building/src/building/assets/native/Textures/stone_floor--stone_floor_seed.ktx2",
       "ext": ".ktx2",
@@ -47,6 +53,12 @@
       "ext": ".mesh",
       "size": 49960,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/03ba10a35042fe3b-balcony_door_gothic_rank2_hat.mesh"
+    },
+    "03c14ab365eeaa6621d256aff97308e6d2b14872d35d1cfc35e5d50871dad406": {
+      "examplePath": "assets/seed-world-common-bin-bundle-03c14ab3.bin",
+      "ext": ".bin",
+      "size": 686976,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/03c14ab365eeaa66-seed-world-common-bin-bundle-03c14ab3.bin"
     },
     "03fc17b191e45db3697472d4a7a4502b6fe154076cf15b4fc194b5362481e647": {
       "examplePath": "packages/farming/src/farming/assets/prop-textures/T_Farm_Tools_A_C.ktx2",
@@ -138,6 +150,12 @@
       "size": 142112,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/09edfb10407ba2b2-decoration-window_gothic_3x1.mesh"
     },
+    "0a4983509c8a8cea6b2efa3fb4568c42aaf2c9099049b5b20cf0c9e9197d6a0f": {
+      "examplePath": "packages/water/src/water/native/assets/Water/Shaders/river.shader",
+      "ext": ".shader",
+      "size": 122949,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/0a4983509c8a8cea-river.shader"
+    },
     "0a6a223309503ddf6e06b9850fc7f6379b86dec33bb1a3428c3a4a6986acc53a": {
       "examplePath": "packages/farming/src/farming/assets/prop-textures/T_Farm_Basket_Watering_Can_ORM.ktx2",
       "ext": ".ktx2",
@@ -215,6 +233,18 @@
       "ext": ".ktx2",
       "size": 296022,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/10470aef7d1d71a4-cabbage-farmlands.ktx2"
+    },
+    "10f518c73482287499a6fdbb2868b0654a6173573cb0c1bbddb924e2ec53a61f": {
+      "examplePath": "assets/step-water-2-10f518c7.mp3",
+      "ext": ".mp3",
+      "size": 8256,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/10f518c734822874-step-water-2-10f518c7.mp3"
+    },
+    "11f8499bd66ba31fe4e0b56553ace059cf7b6cc24fd95d773e0de69b2b1e02b5": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc",
+      "ext": ".shaderc",
+      "size": 859334,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/11f8499bd66ba31f-Vegetation.shaderc"
     },
     "12d949f4cbfa14d423664a56a6e80f1a31c87d5839a6fc9f75e4596728790600": {
       "examplePath": "assets/grass-color-detail-12d949f4.r8.wasm",
@@ -324,6 +354,12 @@
       "size": 289143,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/193567bb38707a64-T_Farm_Basket_Watering_Can_N.ktx2"
     },
+    "196e3c6f3c9199ee681d8729f09b233860db7dbe122bfc80b27c6d7acb2b7335": {
+      "examplePath": "assets/shrub-196e3c6f.mp3",
+      "ext": ".mp3",
+      "size": 116789,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/196e3c6f3c9199ee-shrub-196e3c6f.mp3"
+    },
     "1a0f77a299e7193c9fe4024e03da88540c6425abf6609d2f68c2a97066b70622": {
       "examplePath": "packages/building/src/building/assets/native/Textures/timberframe-neutral.ktx2",
       "ext": ".ktx2",
@@ -396,6 +432,12 @@
       "size": 1138116,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/1e9501893f46e37f-ead4b76b302d6762.ktx2"
     },
+    "1fc11bc2f0c8add813bd9aaf6e0db97eafaac60a5689002f3661fc0e3aed6903": {
+      "examplePath": "assets/grass-1fc11bc2.mp3",
+      "ext": ".mp3",
+      "size": 63797,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/1fc11bc2f0c8add8-grass-1fc11bc2.mp3"
+    },
     "21529479a3549bb1c6af128efb24664f5b84bd32a5b05ae51ac9cecd7fdcf7b1": {
       "examplePath": "assets/seed-world-project-text-bundle-21529479.json",
       "ext": ".json",
@@ -407,6 +449,12 @@
       "ext": ".ktx2",
       "size": 567004,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/224c0475ba6b209b-sunflower-farmlands.ktx2"
+    },
+    "227eb430c07010db5f47fb8a7675b57fa6569ddcef8f505822cf12b09ec9b284": {
+      "examplePath": "packages/water/src/water/native/assets/Water/Shaders/ocean.shader",
+      "ext": ".shader",
+      "size": 112465,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/227eb430c07010db-ocean.shader"
     },
     "22d00e9565a8ff36bd20d22cd0daae8503ee443854b940b4a8163fbad23c7d00": {
       "examplePath": "packages/building/src/building/assets/native/Textures/stone_floor--stone_floor_normal.ktx2",
@@ -443,6 +491,12 @@
       "ext": ".mesh",
       "size": 31516,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/23038cfe7ea5fa4e-window_gothic_3x1_hat.mesh"
+    },
+    "2360588a1ed7d2231b354fdd9d428969a5b4ed94c8590eb716b2168182e02850": {
+      "examplePath": "assets/rain-light-2360588a.mp3",
+      "ext": ".mp3",
+      "size": 140400,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/2360588a1ed7d223-rain-light-2360588a.mp3"
     },
     "23c82e7893b86a53f7ee9a4857a0817fed841c8cb0fd955b2c68a3038829f62f": {
       "examplePath": "packages/world-planning/src/integrations/terrain/rock-formation/lod-meshes/rock-19/lod2.glb",
@@ -516,6 +570,12 @@
       "size": 55832,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/2a8ad005c1f06700-decoration-window_cottage_corner_1x1_glass.mesh"
     },
+    "2b64ea3b7ec3f79803bcc10f31bda0b6bd4f0409b47df3df3cd56e6d2f7c9072": {
+      "examplePath": "assets/step-grass-2-2b64ea3b.mp3",
+      "ext": ".mp3",
+      "size": 5952,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/2b64ea3b7ec3f798-step-grass-2-2b64ea3b.mp3"
+    },
     "2b7c7d41f2b99a520c412f335053978f98de705f407494a24143812649b9efa5": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-window_cottage_1x1.mesh",
       "ext": ".mesh",
@@ -557,6 +617,12 @@
       "ext": ".png",
       "size": 8106,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/2caad947334d5dd1-meadow-leaves_birchtree_01_summer-part-02-256.png"
+    },
+    "2cad1dc60f2b76e02db6fab82c1f16cdcee660b25054347734e40f2234f2b211": {
+      "examplePath": "assets/seed-world-common-bin-bundle-2cad1dc6.bin",
+      "ext": ".bin",
+      "size": 721102,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/2cad1dc60f2b76e0-seed-world-common-bin-bundle-2cad1dc6.bin"
     },
     "2e76e0cee56c36f2791b8dc8adcdd1016725423117fb531efd0198009e82f87b": {
       "examplePath": "packages/building/src/building/assets/native/Textures/wood_detail--normal.ktx2",
@@ -624,6 +690,12 @@
       "size": 133457,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/3103fd45b76d7335-highlands-fir-3-bark-albedo.png"
     },
+    "3177cd61d9a0507c511ec062e515fb46382c07526db6ad3cf97c22265efb1976": {
+      "examplePath": "assets/seed-world-project-text-bundle-3177cd61.json",
+      "ext": ".json",
+      "size": 1181468,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/3177cd61d9a0507c-seed-world-project-text-bundle-3177cd61.json"
+    },
     "31c731d7d23cfa74a68f82b89f593f950841c2e01132c21a93c33dd690f28d4d": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-window_gothic_2x1_hat.mesh",
       "ext": ".mesh",
@@ -647,6 +719,18 @@
       "ext": ".wav",
       "size": 76844,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/34171760722e1ed2-step-snow-4-34171760.wav"
+    },
+    "34240e53c1fd9a14ee9e0ea90132c2eb2cd60efd7e23e00782e862c5df87cd51": {
+      "examplePath": "assets/step-grass-1-34240e53.mp3",
+      "ext": ".mp3",
+      "size": 5376,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/34240e53c1fd9a14-step-grass-1-34240e53.mp3"
+    },
+    "36207b80131d348b4f7bd6595225bc4a7d50bb2fa90a5be5c19acfec1cd345ec": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc",
+      "ext": ".shaderc",
+      "size": 561005,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/36207b80131d348b-Terrain.shaderc"
     },
     "3656cd3d1beceee86c68ecd2c08921c44a311eb85ebdb845ebeefc90c0484c75": {
       "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc",
@@ -732,6 +816,12 @@
       "size": 1933283,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/3a3d84f0faf853fb-plaster_colors-neutral.ktx2"
     },
+    "3bf9718d265aebfb868b64bfa29c693d85688e7d17adc435ee11a19ad6cd087e": {
+      "examplePath": "assets/lake-3bf9718d.mp3",
+      "ext": ".mp3",
+      "size": 140693,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/3bf9718d265aebfb-lake-3bf9718d.mp3"
+    },
     "3c835b4d003290b1a50aa949fd757a350a222e45689158a380c0664ce5216c59": {
       "examplePath": "packages/world-planning/src/assets/low-poly/oak.glb",
       "ext": ".glb",
@@ -786,6 +876,18 @@
       "size": 67004,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/3f888d5fcd0b26da-decoration-trap_door_cottage.mesh"
     },
+    "401a6380cb225742c4b7dd405f3aa9362496c2048a0774eee69c3a82639b0d32": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Grass.shaderc",
+      "ext": ".shaderc",
+      "size": 406548,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/401a6380cb225742-Grass.shaderc"
+    },
+    "40409c298a96a759d990a3052478ab7619ab8e0d82d0619a4989daced14d66d4": {
+      "examplePath": "assets/seed-world-tpl-sakura-pearl-s1-bundle-40409c29.bin",
+      "ext": ".bin",
+      "size": 6448160,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/40409c298a96a759-seed-world-tpl-sakura-pearl-s1-bundle-40409c29.bin"
+    },
     "407a55177f1ca4f4a3af78a3d8501abcdfbb9bed7e7471c9ffec658f4c7ae863": {
       "examplePath": "packages/farming/src/farming/assets/prop-textures/T_Farm_Tools_A_ORM.ktx2",
       "ext": ".ktx2",
@@ -809,6 +911,12 @@
       "ext": ".ktx2",
       "size": 191719,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/41a8291ab61497b0-836dc718fb98585b.ktx2"
+    },
+    "41bef6591d15ad34c1d0ac25bd39f7d851811b976e5a2edbf849c8b79569f43d": {
+      "examplePath": "assets/step-water-1-41bef659.mp3",
+      "ext": ".mp3",
+      "size": 7104,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/41bef6591d15ad34-step-water-1-41bef659.mp3"
     },
     "42c74f68026ff3b73cd8fc3fef979d2199219dce4c9223e806abee6eddd0da9f": {
       "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-far-graded.42c74f68026ff3b73cd8fc3fef979d2199219dce4c9223e806abee6eddd0da9f.shaderc",
@@ -840,6 +948,12 @@
       "size": 4953477,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/44602058d2850d4e-seed-world-tpl-titan-wasteland-s0-bundle-44602058.bin"
     },
+    "450027130b713510cfd9e473c9ddc8d4b0247f2e5ada4d82da35befc7e98740f": {
+      "examplePath": "assets/wind-45002713.mp3",
+      "ext": ".mp3",
+      "size": 140693,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/450027130b713510-wind-45002713.mp3"
+    },
     "4568e3fdad92d4729aae0650b4010ececcb52221e1353ff6122ae8842f24917f": {
       "examplePath": "packages/water/src/water/native/assets/Water/Textures/farmlands-drop-voronoi.ktx2",
       "ext": ".ktx2",
@@ -858,6 +972,12 @@
       "size": 95084,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/45df14e74930c792-step-water-4-45df14e7.wav"
     },
+    "47185c4df4e052f127b2f0f385defd98e5443c49135c86c1ec28f8aa9321048f": {
+      "examplePath": "assets/grass-47185c4d.mp3",
+      "ext": ".mp3",
+      "size": 95040,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/47185c4df4e052f1-grass-47185c4d.mp3"
+    },
     "471e67795927f53fd74a744900bca7e9eafb8bea02b7fd267fe8c5cc28ffeac7": {
       "examplePath": "packages/building/src/building/assets/native/Shaders/brick_roof.shaderc",
       "ext": ".shaderc",
@@ -869,6 +989,12 @@
       "ext": ".wasm",
       "size": 172096,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/47a49be4763aa356-1adfe9392d9a2aac.treewind.bin"
+    },
+    "47f3b7e8ae88b8dd452467f445142b75bb19e6b4858e721d0522ecf4dde6baa9": {
+      "examplePath": "assets/rain-heavy-47f3b7e8.mp3",
+      "ext": ".mp3",
+      "size": 140400,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/47f3b7e8ae88b8dd-rain-heavy-47f3b7e8.mp3"
     },
     "48405c88927907713b424e980053dbf73efa965993184a1cac545d5ab44f6897": {
       "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc",
@@ -900,6 +1026,12 @@
       "size": 93571,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/49000b141fade374-meadow-blocks-49000b14.jpg"
     },
+    "49b0ca93df2f5bebfa099f562b208b0d59436d34d0875d66652c93643e5a3245": {
+      "examplePath": "assets/step-grass-3-49b0ca93.mp3",
+      "ext": ".mp3",
+      "size": 4992,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/49b0ca93df2f5beb-step-grass-3-49b0ca93.mp3"
+    },
     "4a2e2fb7a28f193eb14adc0c9fbdbb9ea8a73180631afd7bbf41c8a79274f587": {
       "examplePath": "packages/world-planning/src/integrations/terrain/rock-formation/lod-meshes/rock-29/lod2.glb",
       "ext": ".glb",
@@ -923,6 +1055,12 @@
       "ext": ".bin",
       "size": 7716380,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/4ac6dd6be7e00da5-seed-world-tpl-oil-paint-s0-bundle-4ac6dd6b.bin"
+    },
+    "4b1873a60ab4c385f428c751efa5d93f6bbf5463a027c2437863275fc39474e2": {
+      "examplePath": "assets/step-grass-4-4b1873a6.mp3",
+      "ext": ".mp3",
+      "size": 5376,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/4b1873a60ab4c385-step-grass-4-4b1873a6.mp3"
     },
     "4b35e8ce93a3b056a53d7e414c568ed621a68d9cc6c28128c34af8474bd09c2d": {
       "examplePath": "assets/seed-world-project-text-bundle-4b35e8ce.json",
@@ -1020,6 +1158,12 @@
       "size": 8325,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/50c4f4d05336401e-precipitation-ring-50c4f4d0.ktx2"
     },
+    "5105efabb8ea3ca68eafe9538e391d3a168f524400bcf917c3496db48570983a": {
+      "examplePath": "packages/water/src/water/native/assets/Water/Shaders/lake.shader",
+      "ext": ".shader",
+      "size": 103980,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/5105efabb8ea3ca6-lake.shader"
+    },
     "510c9f290a9c48ae2b3fea449bd1a2a0a66680e9712a6712390c5953eb9ebd0e": {
       "examplePath": "assets/oasis-butterflies-510c9f29.png",
       "ext": ".png",
@@ -1044,6 +1188,12 @@
       "size": 259649,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/529a0527aab09314-farmlands-drop-foam.ktx2"
     },
+    "52d57420b562ca4c62b10ac229036951caf5bb10aa801bda23975a59b751b453": {
+      "examplePath": "assets/step-snow-3-52d57420.mp3",
+      "ext": ".mp3",
+      "size": 7488,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/52d57420b562ca4c-step-snow-3-52d57420.mp3"
+    },
     "52f3b0f6b1e65ca0d217b868bc925aaa9a9ab4a0f52d8a2528964e6c92313cef": {
       "examplePath": "assets/seed-world-project-text-bundle-52f3b0f6.json",
       "ext": ".json",
@@ -1061,6 +1211,12 @@
       "ext": ".ktx2",
       "size": 278154,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/5317854e2beec731-ocean-foam.ktx2"
+    },
+    "54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2.shaderc",
+      "ext": ".shaderc",
+      "size": 94737,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/54bc4bacebe144bf-ocean-near-detailed.54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d87.shaderc"
     },
     "55d7b21a33e7e4f2881103eaebdb2f79d3be3b81f6e0a40d4f9e78790fc573a1": {
       "examplePath": "assets/meadow-flowers_03-part-01-256-55d7b21a.png",
@@ -1134,6 +1290,12 @@
       "size": 1149207,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/58ccb3999b03226c-seed-world-project-text-bundle-58ccb399.json"
     },
+    "58d2336d48832d10d97cc65a7e537c169755d6507105219501d3839736653a96": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Billboard.shaderc",
+      "ext": ".shaderc",
+      "size": 249304,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/58d2336d48832d10-Billboard.shaderc"
+    },
     "59d5fe4e10f00e3bbac94261af8649ac30cedcc2bcb44b2ee95f9f112e0c2c03": {
       "examplePath": "packages/vegetation/src/asset-assembly/generated/procedural-trees/highlands-fir-3-bark-normal.png",
       "ext": ".png",
@@ -1151,6 +1313,12 @@
       "ext": ".bin",
       "size": 5884569,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/5a8acaed08694a76-seed-world-building-tex-bundle-5a8acaed.bin"
+    },
+    "5b4d7c1cc09b02d7cab267f7259e5445b843bb36b98cba3ea1322cc9999df8d0": {
+      "examplePath": "assets/river-default-foam-5b4d7c1c.ktx2",
+      "ext": ".ktx2",
+      "size": 280657,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/5b4d7c1cc09b02d7-river-default-foam-5b4d7c1c.ktx2"
     },
     "5bbc9087fb70780cfad3e6e89eadcf28fa495f068ef8685fb7f6b7a7f7cb7938": {
       "examplePath": "packages/terrain/src/data/seed-world/public/textures/terrain-mud-2.png",
@@ -1248,6 +1416,12 @@
       "size": 4140,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/65d26740f846b40d-arrow_slit_1x2_hat.mesh"
     },
+    "6603b050af04ceb7d05bac7a85b976d48315af7aa073f81d493100565c951759": {
+      "examplePath": "assets/rain-light-6603b050.mp3",
+      "ext": ".mp3",
+      "size": 140693,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/6603b050af04ceb7-rain-light-6603b050.mp3"
+    },
     "66e6c6b87e02c8237278a6094d7fadef288746c2344ccb386520c09ef7a97d24": {
       "examplePath": "assets/step-dirt-3-66e6c6b8.wav",
       "ext": ".wav",
@@ -1284,6 +1458,12 @@
       "size": 33832,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/67c3adb8f69d1a48-window_gothic_1x1_hat_full.mesh"
     },
+    "67d96bf7873e837641898d3341419993fba764ec1428042c5a891d84c8296fdd": {
+      "examplePath": "assets/ocean-67d96bf7.mp3",
+      "ext": ".mp3",
+      "size": 140256,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/67d96bf7873e8376-ocean-67d96bf7.mp3"
+    },
     "68dab0e7f2dcc0e2ac07aaa445c3a79d2690d9dd60e3cb10e8491995482b662e": {
       "examplePath": "packages/vegetation/src/asset-assembly/generated/procedural-trees/meadow-sm_birchtree_07-structure.json",
       "ext": ".json",
@@ -1319,6 +1499,12 @@
       "ext": ".mesh",
       "size": 110748,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/6ac27df21f766177-decoration-window_cottage_corner_2x1_glass.mesh"
+    },
+    "6b4737531c2eca0b6abdb6b561d3bcbadbbec154e451f4c3deea3750dca2e9aa": {
+      "examplePath": "assets/step-water-3-6b473753.mp3",
+      "ext": ".mp3",
+      "size": 7872,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/6b4737531c2eca0b-step-water-3-6b473753.mp3"
     },
     "6bc4ff2d300b5b12bbe28dbd1509315fe28c2df23261b6643b5cd177a2461f62": {
       "examplePath": "packages/farming/src/farming/assets/prop-textures/T_Farm_Basket_Watering_Can_C.ktx2",
@@ -1374,6 +1560,12 @@
       "size": 37239,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/6e08e2f86e869b18-wood.shaderc"
     },
+    "6e14d36980a203f86622ca1adf826929536da63c822b2fa4d6096dcbb991b318": {
+      "examplePath": "assets/seed-world-tpl-sakura-pearl-s1-bundle-6e14d369.bin",
+      "ext": ".bin",
+      "size": 6698321,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/6e14d36980a203f8-seed-world-tpl-sakura-pearl-s1-bundle-6e14d369.bin"
+    },
     "6e3140e9a3d3ba68d449cc09775c203082961a126a418ff7754575447e36515e": {
       "examplePath": "packages/building/src/building/assets/native/Textures/uniform-6cc4f0e930b34481.tex",
       "ext": ".tex",
@@ -1397,6 +1589,12 @@
       "ext": ".mesh",
       "size": 1680,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/6efe734ea17599ba-wood_roof-lod.mesh"
+    },
+    "6f0834f438da1ed31e371733ed8c3bdede256b715d3ec0b65f6a44339f22365e": {
+      "examplePath": "assets/seed-world-tpl-low-poly-s0-bundle-6f0834f4.bin",
+      "ext": ".bin",
+      "size": 6393155,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/6f0834f438da1ed3-seed-world-tpl-low-poly-s0-bundle-6f0834f4.bin"
     },
     "6f1e561a801f8d6da9c930020ffed96ff74bc981b1e40f4746bd000497edc84d": {
       "examplePath": "assets/rain-light-6f1e561a.wav",
@@ -1433,6 +1631,12 @@
       "ext": ".wav",
       "size": 1509222,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/71dfcb7b6bc4b60f-grass-71dfcb7b.wav"
+    },
+    "7209688536c0b5f8139ea48864c7f22e740825b3a44b9a57e65127b0ec6a195f": {
+      "examplePath": "assets/ocean-72096885.mp3",
+      "ext": ".mp3",
+      "size": 140693,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/7209688536c0b5f8-ocean-72096885.mp3"
     },
     "72578cba50fd408c659a59e4adf6ff0d68dc1556f17c625c9eb2625bd31f5248": {
       "examplePath": "assets/seed-world-tpl-low-poly-s0-bundle-72578cba.bin",
@@ -1578,6 +1782,12 @@
       "size": 289046,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/7c12c90f7a7f7c62-T_Farm_Tools_B_N.ktx2"
     },
+    "7c347347eb5c6264d2da7511d04a7cbfbaa4a493e8120a6292a65e55b557388d": {
+      "examplePath": "assets/step-snow-4-7c347347.mp3",
+      "ext": ".mp3",
+      "size": 6720,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/7c347347eb5c6264-step-snow-4-7c347347.mp3"
+    },
     "7c36ce9c54e2875a245c443793c23971bef052c5a870e2f095dcb92a533d6b6c": {
       "examplePath": "packages/terrain/src/data/seed-world/public/atoms/lotus-lod1.glb",
       "ext": ".glb",
@@ -1595,6 +1805,12 @@
       "ext": ".jpg",
       "size": 56965,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/7d0d05bf586ce63b-basecolor-7d0d05bf.jpg"
+    },
+    "7d2d844ae31f94c2bd15646568f289d20da87e7c3af0910fa36665013bbc33e7": {
+      "examplePath": "assets/step-water-4-7d2d844a.mp3",
+      "ext": ".mp3",
+      "size": 8256,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/7d2d844ae31f94c2-step-water-4-7d2d844a.mp3"
     },
     "7d429f1d3ff30254a01ba1124b65d58d81fcbdce6bd32e68d68786c0a6d67185": {
       "examplePath": "packages/farming/src/farming/assets/prop-textures/T_SeedSack_C.ktx2",
@@ -1638,6 +1854,12 @@
       "size": 20984,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/8555ea043bd79f87-brick_roof.mesh"
     },
+    "85a0744f0350b259251bb55b77cb2277e061a3a8317712fb3785dd2fb623a6fa": {
+      "examplePath": "assets/step-snow-1-85a0744f.mp3",
+      "ext": ".mp3",
+      "size": 8640,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/85a0744f0350b259-step-snow-1-85a0744f.mp3"
+    },
     "85b547498b5d604db8d4b6bb2fc6af5cb862e59e197bde2bd9688303b3fb7886": {
       "examplePath": "packages/terrain/src/data/seed-world/public/atoms/stones-lod1.glb",
       "ext": ".glb",
@@ -1655,6 +1877,12 @@
       "ext": ".ktx2",
       "size": 13259,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/8681600599fd113d-b439ea33e8b410b7.ktx2"
+    },
+    "86a12ff08ca8ec65fa97de92240459eced7f3331827bb6a7acadbc88fc4f5d7d": {
+      "examplePath": "assets/seed-world-tpl-titan-wasteland-s0-bundle-86a12ff0.bin",
+      "ext": ".bin",
+      "size": 9986241,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/86a12ff08ca8ec65-seed-world-tpl-titan-wasteland-s0-bundle-86a12ff0.bin"
     },
     "86b5e911ef09d1be766de8f27150bcd2a6ac7b71b6c14c344305a7bb02c03881": {
       "examplePath": "packages/terrain/src/data/seed-world/public/atoms/stone-1-lod1.glb",
@@ -1691,6 +1919,12 @@
       "ext": ".mesh",
       "size": 17404,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/8761939b5cc7bde4-decoration-setdressing_window_lintel.mesh"
+    },
+    "8773f5069009801f14660e0b8217e344489de89a9b5bc6d268bee5974e8088e4": {
+      "examplePath": "assets/desert-ripple-normal-8773f506.ktx2",
+      "ext": ".ktx2",
+      "size": 220317,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/8773f5069009801f-desert-ripple-normal-8773f506.ktx2"
     },
     "87949b62cd4f35163ce49163557db7facc50256ad4cea575d8a16e86157ebc61": {
       "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.87949b62cd4f35163ce49163557db7facc50256ad4cea575d8a16e86157ebc61.shaderc",
@@ -1806,6 +2040,12 @@
       "size": 7156815,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/91ce9ddc1abc21c4-seed-world-tpl-emerald-forest-s0-bundle-91ce9ddc.bin"
     },
+    "92b021e68f7e6566aeea840268bdaa42ec5250ce9907e2a0d16e7fc5cace8584": {
+      "examplePath": "assets/seed-world-project-text-bundle-92b021e6.json",
+      "ext": ".json",
+      "size": 1180374,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/92b021e68f7e6566-seed-world-project-text-bundle-92b021e6.json"
+    },
     "9310c4a53b73b8a0ea998a67989e75989b19f43e51c0dda32aebbee99cbac8bb": {
       "examplePath": "packages/world-planning/src/assets/low-poly/pine.glb",
       "ext": ".glb",
@@ -1824,6 +2064,18 @@
       "size": 18740,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/9360574473c6a473-lotus-group-1-lod0.glb"
     },
+    "93ec543d9fd68e4c5187d916ca5ea2100ea87ca6cbf5cd6ac0e70dc395d05ba6": {
+      "examplePath": "assets/step-dirt-3-93ec543d.mp3",
+      "ext": ".mp3",
+      "size": 5376,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/93ec543d9fd68e4c-step-dirt-3-93ec543d.mp3"
+    },
+    "943ce21f3c944fc65a50337e614dc606ef78d1630e834c9e53ee03a562db0096": {
+      "examplePath": "assets/step-dirt-2-943ce21f.mp3",
+      "ext": ".mp3",
+      "size": 4992,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/943ce21f3c944fc6-step-dirt-2-943ce21f.mp3"
+    },
     "94d5f8f4b38e4062e151520bfd44216b9d1c44fd6cf7bb9d4ecbd1e853d3e2b2": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-window_cottage_2x1_glass.mesh",
       "ext": ".mesh",
@@ -1835,6 +2087,12 @@
       "ext": ".mesh",
       "size": 95728,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/94e0fee10b0cda86-gothic_frame_3.mesh"
+    },
+    "951636fc8bc078947afc6d2da02c13e15610d30ab379469bf52eab0c73ba151a": {
+      "examplePath": "assets/seed-world-tpl-sakura-pearl-s0-bundle-951636fc.bin",
+      "ext": ".bin",
+      "size": 6448125,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/951636fc8bc07894-seed-world-tpl-sakura-pearl-s0-bundle-951636fc.bin"
     },
     "97250fbafc9d0d605175c236c200b50c33833d4da17efd2e86f28ea312829f14": {
       "examplePath": "packages/world-planning/src/assets/low-poly/mountain.glb",
@@ -1860,11 +2118,35 @@
       "size": 30580,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/9804b3817fd1d7c5-809290efbe907696.ktx2"
     },
+    "984c569ed9c28d7389cc32cb64e3a8a6a42ed5caf531c4d0d3e4f848e390ce01": {
+      "examplePath": "assets/seed-world-project-text-bundle-984c569e.json",
+      "ext": ".json",
+      "size": 1179593,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/984c569ed9c28d73-seed-world-project-text-bundle-984c569e.json"
+    },
+    "9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Water/lake-heightfield-high-hybrid-v2.9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6.shaderc",
+      "ext": ".shaderc",
+      "size": 107410,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/9946e3e2ea9938e0-lake-heightfield-high-hybrid-v2.9946e3e2ea9938e09e75659e3b7fcb03677511d3.shaderc"
+    },
+    "9a146a531611fc77fb0c9882c2c7c89626fe92b234d88fa154eadb325826b898": {
+      "examplePath": "assets/rain-heavy-9a146a53.mp3",
+      "ext": ".mp3",
+      "size": 140693,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/9a146a531611fc77-rain-heavy-9a146a53.mp3"
+    },
     "9a9b5cdf7eb0c51431fa3bbc2d45a23326a79c7d105c1f3d7cd2191539db8fd9": {
       "examplePath": "assets/cloud-detail-3d-9a9b5cdf.asset.wasm",
       "ext": ".wasm",
       "size": 300430,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/9a9b5cdf7eb0c514-cloud-detail-3d-9a9b5cdf.asset.bin"
+    },
+    "9af78ab4bcb3e3775d8e48efebf57efcf0f2ca1e3fb6c5d94237905e3d0f25aa": {
+      "examplePath": "assets/step-snow-2-9af78ab4.mp3",
+      "ext": ".mp3",
+      "size": 10368,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/9af78ab4bcb3e377-step-snow-2-9af78ab4.mp3"
     },
     "9b1ffcb1dd1ba2b08cdd5a18cbb6aafda695c7b05620bd82229fa18fb12ae929": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-window_gothic_2x1_hat_full.mesh",
@@ -1992,6 +2274,12 @@
       "size": 71266,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/a65cf077dcae653f-mortar-neutral.ktx2"
     },
+    "a7211ef6e92fc025482054f8f0cf44301e48f32956c3c1544eeeed26e37cf994": {
+      "examplePath": "assets/seed-world-tpl-original-s0-bundle-a7211ef6.bin",
+      "ext": ".bin",
+      "size": 5828374,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/a7211ef6e92fc025-seed-world-tpl-original-s0-bundle-a7211ef6.bin"
+    },
     "a791def9b223f4358ccd34f21b819b576fbaca0379e2ceacd4eb0a4bbb9b36c9": {
       "examplePath": "assets/normalogl-a791def9.ktx2",
       "ext": ".ktx2",
@@ -2016,6 +2304,12 @@
       "size": 23488,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/a959ae296af6fc1f-decoration-window_cottage_3x1_halfdormer_frame.mesh"
     },
+    "a98bfe6dc6b142e95248ea471a79a4ff89566f008be4b18e5e86704fd4b4906c": {
+      "examplePath": "assets/step-dirt-1-a98bfe6d.mp3",
+      "ext": ".mp3",
+      "size": 4416,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/a98bfe6dc6b142e9-step-dirt-1-a98bfe6d.mp3"
+    },
     "a9f7a0dd18040437320b8bc4a4995a49a0121aa4feef4c248553d7a0c09d0675": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-trap_door_gothic.mesh",
       "ext": ".mesh",
@@ -2033,6 +2327,12 @@
       "ext": ".shader",
       "size": 129464,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/aac261d4bcdcfe64-river.shader"
+    },
+    "ab396ec74d0db18ac982f2c94d11359315bc46881427547f1b4b7c796f667114": {
+      "examplePath": "assets/stream-ab396ec7.mp3",
+      "ext": ".mp3",
+      "size": 140693,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/ab396ec74d0db18a-stream-ab396ec7.mp3"
     },
     "ab6fd132c4fb36120a051ae07258426e507411d57e1d82b7f0d283b71ff9ef7e": {
       "examplePath": "assets/grass-mud-albedo-smoothness-1024-ab6fd132.png",
@@ -2081,6 +2381,12 @@
       "ext": ".shaderc",
       "size": 56521,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/ae9179ac75d62dd9-roof.shaderc"
+    },
+    "af068bbfc976623e82070028521276e15acb3968ef118037e91048695b435cd4": {
+      "examplePath": "assets/seed-world-tpl-titan-wasteland-s1-bundle-af068bbf.bin",
+      "ext": ".bin",
+      "size": 5247657,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/af068bbfc976623e-seed-world-tpl-titan-wasteland-s1-bundle-af068bbf.bin"
     },
     "b06ac065fe91d37224cf6d9618a8d7ea06a3454d698e3f45739db807b2f3f644": {
       "examplePath": "assets/seed-world-common-bin-bundle-b06ac065.bin",
@@ -2136,6 +2442,12 @@
       "size": 61484,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/b7e6d1c2513931b0-step-grass-4-b7e6d1c2.wav"
     },
+    "b80366e40a3088eba2b4e4894f896f9192904cff342afebd334b0ef42f387e60": {
+      "examplePath": "assets/seed-world-tpl-titan-wasteland-s1-bundle-b80366e4.bin",
+      "ext": ".bin",
+      "size": 5247493,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/b80366e40a3088eb-seed-world-tpl-titan-wasteland-s1-bundle-b80366e4.bin"
+    },
     "b8bb3a8ab8df3471452a31aa75cc873c495c5e0710b5dd26b227456d1815c045": {
       "examplePath": "packages/terrain/src/data/seed-world/public/atoms/lotus-group-1-lod1.glb",
       "ext": ".glb",
@@ -2165,6 +2477,12 @@
       "ext": ".mesh",
       "size": 55828,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/b9aa1a59bbcbcc3c-decoration-window_cottage_1x1_glass.mesh"
+    },
+    "b9ab862f1fa0fd51a4022f2ffd20bd28f3fa9e48fe5f24121c81518b29edef0a": {
+      "examplePath": "assets/stream-b9ab862f.mp3",
+      "ext": ".mp3",
+      "size": 140256,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/b9ab862f1fa0fd51-stream-b9ab862f.mp3"
     },
     "b9acff700353736c968ff4c04dc68fbe8a6d48d7266f5106f664202f898a9d9e": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-window_gothic_2x1.mesh",
@@ -2196,6 +2514,12 @@
       "size": 49956,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/ba45b31a2ee59a60-balcony_door_gothic_rank3_hat.mesh"
     },
+    "bb8befa6a566daef1fce91070039d5cf9f94274f94c7d22d93484dc5d5118b82": {
+      "examplePath": "assets/lake-bb8befa6.mp3",
+      "ext": ".mp3",
+      "size": 140256,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/bb8befa6a566daef-lake-bb8befa6.mp3"
+    },
     "bbb0bfb7e684edd859f792dcf7ec9ab4f44bba9eee22d1ffb5f8b9901e542730": {
       "examplePath": "packages/world-planning/src/integrations/terrain/rock-formation/lod-meshes/rock-06/lod1.glb",
       "ext": ".glb",
@@ -2207,6 +2531,12 @@
       "ext": ".wav",
       "size": 1152044,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/bbcb0a8d1e90fade-thunder-far-bbcb0a8d.wav"
+    },
+    "bc2cec14aeebba274684eb740cbef043cdb80ba3e929971e13f5195f16e73a1d": {
+      "examplePath": "assets/leaves-bc2cec14.mp3",
+      "ext": ".mp3",
+      "size": 116789,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/bc2cec14aeebba27-leaves-bc2cec14.mp3"
     },
     "bc58f0add03a3e44fb121f161386ebd6880e098b478f2fc239ab0f156c3e3829": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-lantern_flat_roof_inside.mesh",
@@ -2262,6 +2592,12 @@
       "size": 45820,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/bf52bcfc436b20e4-decoration-window_cottage_1x1_dormer_glass.mesh"
     },
+    "bf86b38f9400b8d5d0edf894228cf45b2ad52a5da6a1e9dd15bc6a29edcee7db": {
+      "examplePath": "assets/shrub-bf86b38f.mp3",
+      "ext": ".mp3",
+      "size": 116352,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/bf86b38f9400b8d5-shrub-bf86b38f.mp3"
+    },
     "c060b8160a9898c159cbc955b47966bad3891784e8b2b2c91c00d6adf09c9fc5": {
       "examplePath": "assets/grass-mud-normal-1024-c060b816.png",
       "ext": ".png",
@@ -2273,6 +2609,12 @@
       "ext": ".glb",
       "size": 2168,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/c117a41d4ee0e7d8-grass.glb"
+    },
+    "c1f7409106eb593399cdb4b89650bb20b18c7c44e62d04a6360d01d0a83518c9": {
+      "examplePath": "assets/seed-world-tpl-sakura-pearl-s0-bundle-c1f74091.bin",
+      "ext": ".bin",
+      "size": 6698215,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/c1f7409106eb5933-seed-world-tpl-sakura-pearl-s0-bundle-c1f74091.bin"
     },
     "c29c4e49cd659579b66b753112cd7b88da872cd278933693cebd7409833528e6": {
       "examplePath": "packages/terrain/src/data/seed-world/public/atoms/rock-clif-1-lod0.glb",
@@ -2346,6 +2688,12 @@
       "size": 317585,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/c558c462c88a3f34-terrain-mud-2-normal.ktx2"
     },
+    "c562a85b5fd0d29593fbacd0483566649fecea52a37531c5c4273d21d1e4757c": {
+      "examplePath": "assets/gust-c562a85b.mp3",
+      "ext": ".mp3",
+      "size": 140693,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/c562a85b5fd0d295-gust-c562a85b.mp3"
+    },
     "c62efa69b75096a47352610ead5a03d24c123d2535082835bb135248180dd9fd": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/window_gothic_1x1_hat.mesh",
       "ext": ".mesh",
@@ -2357,6 +2705,12 @@
       "ext": ".mesh",
       "size": 21812,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/c64eff863efa53bd-stone-frame--window_gothic_1x1_dormer.mesh"
+    },
+    "c6ded5ea6998baa57bc6b18072b0e7b3a4aa7d8338c354a4f29829833490558f": {
+      "examplePath": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-far-graded.c6ded5ea6998baa57bc6b18072b0e7b3a4aa7d8338c354a4f29829833490558f.shaderc",
+      "ext": ".shaderc",
+      "size": 28218,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/c6ded5ea6998baa5-ocean-far-graded.c6ded5ea6998baa57bc6b18072b0e7b3a4aa7d8338c354a4f298298.shaderc"
     },
     "c72c7e05fba1d2b8603d8775c473fbdadd56945192dee3de4182b9556cf12607": {
       "examplePath": "assets/seed-world-tpl-emerald-forest-s1-bundle-c72c7e05.bin",
@@ -2441,6 +2795,12 @@
       "ext": ".mesh",
       "size": 23488,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/cb2420c838931da0-decoration-window_cottage_2x1_halfdormer_frame.mesh"
+    },
+    "cc7c1943fe2dde07eb1a1047ba5531060cd347da0a3d9b85159ff0ffe0f96a5c": {
+      "examplePath": "assets/desert-micro-normal-cc7c1943.ktx2",
+      "ext": ".ktx2",
+      "size": 287075,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/cc7c1943fe2dde07-desert-micro-normal-cc7c1943.ktx2"
     },
     "cc91e6e7d3a1f7d6f63c0462b633e951cf0a66f2178ecae27efd9f11ddc6579c": {
       "examplePath": "packages/terrain/src/data/seed-world/public/textures/procedural-leaf-mask-5.ktx2",
@@ -2604,6 +2964,12 @@
       "size": 81644,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/d83a031e6ef38d59-step-water-1-d83a031e.wav"
     },
+    "d93a705056154e5b1994ccea1920b4737e923de3dbef2e2645b9d2fb839f9288": {
+      "examplePath": "assets/seed-world-tpl-titan-wasteland-s0-bundle-d93a7050.bin",
+      "ext": ".bin",
+      "size": 5246260,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/d93a705056154e5b-seed-world-tpl-titan-wasteland-s0-bundle-d93a7050.bin"
+    },
     "d9478fb7a614ef209520cd0afe026d222df8dceac27a4082b0ebfc6d5c6251c4": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/decoration-window_gothic_1x1_hat.mesh",
       "ext": ".mesh",
@@ -2615,6 +2981,12 @@
       "ext": ".glb",
       "size": 4836,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/d9f54826820b3854-lod2.glb"
+    },
+    "da07df19f5a4f86d4cdfd46eb0f7a7a295cad524385f7fa96d9e89dcfbda248c": {
+      "examplePath": "assets/thunder-far-da07df19.mp3",
+      "ext": ".mp3",
+      "size": 144288,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/da07df19f5a4f86d-thunder-far-da07df19.mp3"
     },
     "da14041d0a05f4fb140c61d9a5f05a09f1b5b57d1dd9bafa8ae1155bf11134c5": {
       "examplePath": "packages/water/src/water/native/assets/Water/Textures/ocean-roughWaves.ktx2",
@@ -2664,6 +3036,12 @@
       "size": 42388,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/dddd9b039e85e852-meadow-flowers_01-part-02-256.png"
     },
+    "de0b5c025ce50f49ff75c79f41034caa40d011199bf65ca68298ba1651306fbe": {
+      "examplePath": "assets/step-dirt-4-de0b5c02.mp3",
+      "ext": ".mp3",
+      "size": 4608,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/de0b5c025ce50f49-step-dirt-4-de0b5c02.mp3"
+    },
     "de0e590f977156a51c36ba150957ff9130c83bb60c80daf715ca7953e065aeab": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/gothic_frame_1.mesh",
       "ext": ".mesh",
@@ -2706,6 +3084,12 @@
       "size": 47480,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/e0da0509080a4d4d-meadow-grass_01_summer-part-01-256.png"
     },
+    "e1caa9dfcfae516cc3306333b1b86624bd4180b97ed75cfc96f677a246cb7421": {
+      "examplePath": "assets/seed-world-tpl-sakura-pearl-s0-bundle-e1caa9df.bin",
+      "ext": ".bin",
+      "size": 6698223,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/e1caa9dfcfae516c-seed-world-tpl-sakura-pearl-s0-bundle-e1caa9df.bin"
+    },
     "e1de41a79d0e37c5e04892d00ebe43b75fefade6e2e31176980e4ff433a5dd18": {
       "examplePath": "assets/forest-fallen-trunk-e1de41a7.glb",
       "ext": ".glb",
@@ -2736,6 +3120,12 @@
       "size": 12595,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/e3f609f56da66098-menu--feedback--think.ktx2"
     },
+    "e420d9f81d4c3fbdd1353aab7b5a44a8eceeecb543b8883381df4070916e2fee": {
+      "examplePath": "assets/gust-e420d9f8.mp3",
+      "ext": ".mp3",
+      "size": 140400,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/e420d9f81d4c3fbd-gust-e420d9f8.mp3"
+    },
     "e42e8c10e317a856184aef711df0ded6e320e9928db2f4d6de2b025c41853904": {
       "examplePath": "packages/building/src/building/assets/native/Shaders/sdf-brick_clip.shaderc",
       "ext": ".shaderc",
@@ -2747,6 +3137,18 @@
       "ext": ".ktx2",
       "size": 46947,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/e4a1664fd6e8bce7-T_SeedSack_Labels_C.ktx2"
+    },
+    "e584275b9d93cacdedff57acc02d09c82245cf5ee0d2285de690a443fe296c18": {
+      "examplePath": "assets/wind-e584275b.mp3",
+      "ext": ".mp3",
+      "size": 140400,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/e584275b9d93cacd-wind-e584275b.mp3"
+    },
+    "e74ab448c6548c3f24edae79ac3e7a13359f8cfb10486536ac9edd988da7e948": {
+      "examplePath": "assets/seed-world-tpl-original-s1-bundle-e74ab448.bin",
+      "ext": ".bin",
+      "size": 5830216,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/e74ab448c6548c3f-seed-world-tpl-original-s1-bundle-e74ab448.bin"
     },
     "e7b859ef39a992c51dac345188180d99fcf2562e2c22b6240862a5da708f5271": {
       "examplePath": "packages/farming/src/farming/assets/prop-textures/T_Farm_Tools_B_ORM.ktx2",
@@ -2808,6 +3210,12 @@
       "size": 2800,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/ec8c084d2fbd2b27-lotus-lod0.glb"
     },
+    "ecf8510ad2ec22b438c8af8189fed5584e846afb6cf4ad00b0949fa369690673": {
+      "examplePath": "assets/thunder-near-ecf8510a.mp3",
+      "ext": ".mp3",
+      "size": 96480,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/ecf8510ad2ec22b4-thunder-near-ecf8510a.mp3"
+    },
     "ecfdbb3269fa7857f32ae985e247aa05455a1c5afd69fef18758991134a7d2c1": {
       "examplePath": "assets/T_VFX_Snowflake_01_O-ecfdbb32.ktx2",
       "ext": ".ktx2",
@@ -2826,11 +3234,23 @@
       "size": 56684,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/ed995353cf936761-step-dirt-2-ed995353.wav"
     },
+    "edc04578e322bff86068d4f8080773411467970203fab03fae814b9e5e9e264a": {
+      "examplePath": "assets/seed-world-tpl-original-s1-bundle-edc04578.bin",
+      "ext": ".bin",
+      "size": 5830052,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/edc04578e322bff8-seed-world-tpl-original-s1-bundle-edc04578.bin"
+    },
     "edc52c0f1568ce814328fb422af7ae9f25eb7519f52ccc6589a6975ac5590793": {
       "examplePath": "packages/building/src/building/assets/native/Meshes/stone-frame--arrow_slit_1x3_halfdormer.mesh",
       "ext": ".mesh",
       "size": 21392,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/edc52c0f1568ce81-stone-frame--arrow_slit_1x3_halfdormer.mesh"
+    },
+    "ee028dc17e16adcb35390febb96c9061f38e20c79e50b8aa919b6c50c2985af4": {
+      "examplePath": "assets/river-default-normals-ee028dc1.ktx2",
+      "ext": ".ktx2",
+      "size": 219319,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/ee028dc17e16adcb-river-default-normals-ee028dc1.ktx2"
     },
     "ee6f6fa0a83b2ed017d48e459962b79eecac00ee76cc211788dfcf53c6c5a6d8": {
       "examplePath": "packages/water/src/water/native/assets/Water/Textures/farmlands-drop-directional.ktx2",
@@ -2940,6 +3360,12 @@
       "size": 423784,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/f80347659e737e7a-grapevine-farmlands.ktx2"
     },
+    "f836e6810f5f18fc0c0b002ce824db781748b1a5e67e034131b224a7a9b23598": {
+      "examplePath": "assets/seed-world-tpl-sakura-pearl-s1-bundle-f836e681.bin",
+      "ext": ".bin",
+      "size": 6698169,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/f836e6810f5f18fc-seed-world-tpl-sakura-pearl-s1-bundle-f836e681.bin"
+    },
     "f89a15a42feb77cfafd73f5de620982c994c6a73cfb36ed2a9ce9e9e2030eb42": {
       "examplePath": "packages/farming/src/farming/assets/plant-textures/pumpkin-farmlands.ktx2",
       "ext": ".ktx2",
@@ -2975,6 +3401,12 @@
       "ext": ".shader",
       "size": 146057,
       "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/fa49391b7112ac8b-ocean.shader"
+    },
+    "fac85bd24a89d792c3411b6770379e4cb2b0065081e3c43e46cfa08b3fd16a48": {
+      "examplePath": "assets/leaves-fac85bd2.mp3",
+      "ext": ".mp3",
+      "size": 116352,
+      "url": "https://mdn.alipayobjects.com/asap_serivce/uri/file/as/seed-world-flash/fac85bd24a89d792-leaves-fac85bd2.mp3"
     },
     "fafee0ad133846433a0a57d1b9baf13607bbbba88885a58fa41222db1b460979": {
       "examplePath": "packages/building/src/building/assets/native/Textures/brick-sdf-distance.tex",

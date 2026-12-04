@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import type { FarmingDiagnosticIssue } from "../domain/FarmingDiagnostics";
 import { regroundFarmItems } from "../domain/rules/FarmItemRules";
 import type { FarmItemInput } from "../domain/FarmItems";
@@ -766,7 +767,10 @@ export class FarmingService {
         if (this.pendingBindings.size > 256) this.pendingBindings.delete(this.pendingBindings.keys().next().value!);
       }
     }
-    const combined = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
+    const { signal: combined, dispose } = linkAbortSignals(
+      signal ?? this.lifetime.signal,
+      signal && this.lifetime.signal
+    );
     const task = this.queue
       .then(() => {
         // Earlier checkpoints have completed here. A prior binding/retry stays pinned,
@@ -786,7 +790,8 @@ export class FarmingService {
       .then((receipt) => {
         if (!receipt.ok) this.reportFailure(receipt.error?.message ?? "农场操作失败");
         return receipt;
-      });
+      })
+      .finally(dispose);
     this.queue = task.catch(() => undefined);
     return task;
   }

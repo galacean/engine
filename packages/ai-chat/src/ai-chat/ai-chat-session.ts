@@ -1,4 +1,5 @@
-import { AgentCancelledError, AgentLoop, getAgentTaskFailure } from "./agent-loop";
+import { AgentCancelledError, getAgentTaskFailure } from "./agent-errors";
+import type { AgentLoop } from "./agent-loop";
 import { SessionData, type AgentSessionSnapshot } from "./session-data";
 import { ConversationHistory } from "./conversation-history";
 import { AgentContextTranscript } from "./context-compaction";
@@ -14,7 +15,10 @@ import type {
   AgentViewObservation
 } from "./agent-types";
 
-export type AIChatSessionOptions = { agent: AgentLoop; history?: ConversationHistory };
+export type AIChatSessionOptions = {
+  agent: AgentLoop | (() => Promise<AgentLoop>);
+  history?: ConversationHistory;
+};
 /** Host-owned preparation. Session takes ownership on submit, including rejected submissions.
  * Never cloned into Worker input or message history. prepare may be retried after stop/continue.
  */
@@ -47,12 +51,14 @@ export const DEFAULT_SESSION_COMPACTION_BUDGET = {} as const;
 
 /** One driver owns the inbox and all turn transitions, including stop/continue. */
 export class AIChatSession {
-  readonly #agent: AgentLoop;
+  #agent?: AgentLoop;
+  readonly #agentFactory?: () => Promise<AgentLoop>;
+  #agentPromise?: Promise<AgentLoop>;
   readonly #history: ConversationHistory;
   readonly #transcript = new AgentContextTranscript();
   #lastSettledFallbackMessage: string | undefined;
   readonly #listeners = new Set<AgentEventListener>();
-  readonly #unsubscribe: () => void;
+  #unsubscribe?: () => void;
   readonly #inbox: PendingInput[] = [];
   #active?: {
     initial: PendingInput;
@@ -67,14 +73,53 @@ export class AIChatSession {
   readonly #stateListeners = new Set<(snapshot: AgentSessionSnapshot) => void>();
 
   constructor(options: AIChatSessionOptions) {
-    this.#agent = options.agent;
     this.#history = options.history ?? new ConversationHistory();
-    this.#unsubscribe = this.#agent.subscribe((event) => {
+    if (typeof options.agent === "function") {
+      this.#agentFactory = options.agent;
+    } else {
+      this.#attachAgent(options.agent);
+    }
+  }
+
+  #attachAgent(agent: AgentLoop): AgentLoop {
+    this.#agent = agent;
+    this.#unsubscribe = agent.subscribe((event) => {
       const changed = this.#data.accept(event);
       if (event.type === "model_recovery" && !changed) return;
       this.#emit(event.type === "task_started" ? { ...event, inputId: this.#active?.initial.input.id } : event);
       if (changed) this.#publish();
     });
+    return agent;
+  }
+
+  #ensureAgent(): Promise<AgentLoop> {
+    if (this.#agent) return Promise.resolve(this.#agent);
+    if (this.state === "disposed") return Promise.reject(new AgentCancelledError());
+    const factory = this.#agentFactory;
+    if (!factory) return Promise.reject(new Error("AIChatSession agent is unavailable"));
+    this.#agentPromise ??= factory().then(
+      (agent) => {
+        if (this.state === "disposed") {
+          agent.dispose();
+          throw new AgentCancelledError();
+        }
+        return this.#attachAgent(agent);
+      },
+      (error) => {
+        this.#agentPromise = undefined;
+        throw error;
+      }
+    );
+    return this.#agentPromise;
+  }
+
+  /** Warm up a lazily constructed agent loop without starting a turn (e.g. when voice recording begins). */
+  prefetchAgent(): Promise<void> {
+    if (this.#agent || !this.#agentFactory || this.state === "disposed") return Promise.resolve();
+    return this.#ensureAgent().then(
+      () => undefined,
+      () => undefined
+    );
   }
 
   get running(): boolean {
@@ -205,7 +250,7 @@ export class AIChatSession {
     }
     this.#transition(this.#driver ? { kind: "stopping", restart: false } : { kind: "stopped" });
     this.#active?.preparation?.controller.abort();
-    this.#agent.cancel();
+    this.#agent?.cancel();
   }
 
   async stop(): Promise<void> {
@@ -244,8 +289,8 @@ export class AIChatSession {
     this.#transcript.clear();
     this.#lastSettledFallbackMessage = undefined;
     this.#data.clear();
-    this.#agent.resetKnowledge();
-    this.#agent.resetConversationImages();
+    this.#agent?.resetKnowledge();
+    this.#agent?.resetConversationImages();
     this.#transition({ kind: "idle" });
   }
 
@@ -256,14 +301,15 @@ export class AIChatSession {
     this.#data.settleStopped();
     this.#transition({ kind: "disposed" });
     this.#active?.preparation?.controller.abort();
-    this.#agent.dispose();
+    this.#agent?.dispose();
     for (const entry of [...this.#inbox]) this.removeInput(entry.input.id);
     this.#transcript.clear();
     this.#lastSettledFallbackMessage = undefined;
-    this.#unsubscribe();
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
     this.#listeners.clear();
     this.#stateListeners.clear();
-    this.#agent.resetConversationImages();
+    this.#agent?.resetConversationImages();
   }
 
   #wake(resume?: Resume, startStopped = false): void {
@@ -304,9 +350,13 @@ export class AIChatSession {
       this.#transition({ kind: !resume && !initial.prepared ? "preparing" : "executing" });
       let continuation: AgentContinuation | undefined = resume?.turn.continuation;
       try {
+        let agent = this.#agent;
         if (!resume) {
           try {
             if (!initial.prepared) await this.#prepare(initial);
+            if (this.#halted) break;
+            if (!this.#inbox.includes(initial)) continue;
+            agent ??= this.#agent ?? (await this.#waitForPreparation(initial, () => this.#ensureAgent()));
           } catch (error) {
             if (this.#halted) break;
             if (!this.#inbox.includes(initial)) continue;
@@ -324,12 +374,14 @@ export class AIChatSession {
           if (!this.#inbox.includes(initial)) continue;
           this.#inbox.splice(this.#inbox.indexOf(initial), 1);
         }
-        if (!resume) this.#agent.beginConversationTurn(this.#history.beginTurn());
+        // A resumed turn retains the agent that saved its continuation.
+        const readyAgent = agent!;
+        if (!resume) readyAgent.beginConversationTurn(this.#history.beginTurn());
         const runOptions: AgentRunOptions = {
           ...initial.options,
           contextCompaction: initial.options.contextCompaction ?? DEFAULT_SESSION_COMPACTION_BUDGET
         };
-        const result = await this.#agent.run(initial.input.text, runOptions, this.#history.snapshot(), {
+        const result = await readyAgent.run(initial.input.text, runOptions, this.#history.snapshot(), {
           initialInputId: initial.input.id,
           onAttachmentsAccepted: (inputId) => {
             const source = active.waiters.find((entry) => entry.input.id === inputId);
@@ -421,24 +473,31 @@ export class AIChatSession {
 
   async #prepare(entry: PendingInput): Promise<void> {
     if (entry.prepared) return;
+    const observations = await this.#waitForPreparation(entry, (signal) => {
+      this.#transition({ kind: "preparing" });
+      if (this.#halted) throw new AgentCancelledError();
+      return entry.preparation!.prepare(signal);
+    });
+    entry.options.attachments = structuredClone(observations);
+    entry.prepared = true;
+  }
+
+  async #waitForPreparation<T>(entry: PendingInput, prepare: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (this.#halted) throw new AgentCancelledError();
     const controller = new AbortController();
     const active = this.#active!;
     const pending = (active.preparation = { entry, controller });
-    this.#transition({ kind: "preparing" });
     let abort!: () => void;
     const cancelled = new Promise<never>((_, reject) => {
       abort = () => reject(new AgentCancelledError());
       controller.signal.addEventListener("abort", abort, { once: true });
     });
     try {
-      if (this.#halted) throw new AgentCancelledError();
-      // Stop need not wait for a GPU fence. The producer retains its in-flight lease
-      // until export settles; only this input's admission is cancelled here.
-      const observations = await Promise.race([entry.preparation!.prepare(controller.signal), cancelled]);
+      // The driver can stop waiting while a shared load or a GPU export finishes independently.
+      const start = async () => prepare(controller.signal);
+      const result = await Promise.race([start(), cancelled]);
       controller.signal.throwIfAborted();
-      entry.options.attachments = structuredClone(observations);
-      entry.prepared = true;
+      return result;
     } finally {
       controller.signal.removeEventListener("abort", abort);
       if (active.preparation === pending) active.preparation = undefined;

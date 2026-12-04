@@ -157,9 +157,14 @@ export async function openSeedWorldProject(
   const isRegisteredComponent = (name: string) => Boolean(Loader.getClass(name));
   const published = host && !host.readOnly && !selection?.olderApp ? new PublishedWorldAssets(prefetchedTextAssets, isRegisteredComponent) : undefined;
   const projectId = seedWorldProjectStorageId(seed, projectUrl, template);
-  const openSession = (storage?: RuntimeProjectBackend) =>
+  const openSession = (storage?: RuntimeProjectBackend, retryInitialSave = false) =>
     seedWorldBootTrace.span("openSeedWorldProject.sessionOpen", () =>
-      RuntimeProjectSession.open(projectId, initialProject, projectUrl, { storage, scriptModules: seedWorldScriptModules, prefetchedTextAssets })
+      RuntimeProjectSession.open(projectId, initialProject, projectUrl, {
+        storage,
+        scriptModules: seedWorldScriptModules,
+        prefetchedTextAssets,
+        persistence: retryInitialSave ? { initialRetryIntervalMs: 5_000 } : undefined
+      })
     );
 
   registerNativeFarming();
@@ -227,7 +232,7 @@ export async function openSeedWorldProject(
     const resumeWrites = storage.deferWrites();
     let opened: RuntimeProjectSession;
     try {
-      opened = await openSession(storage);
+      opened = await openSession(storage, !migratingLegacy && !chosen.checkpoint && !target.readOnly && !chosen.olderApp);
     } catch (error) {
       storage.close();
       throw error;

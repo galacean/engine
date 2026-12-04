@@ -272,6 +272,40 @@
     }
   },
   {
+    "source": "packages/water/src/water/native/assets/Water/Textures/river-default-normals.ktx2",
+    "target": "Water/Textures/river-default-normals.ktx2",
+    "sha256": "ee028dc17e16adcb35390febb96c9061f38e20c79e50b8aa919b6c50c2985af4",
+    "byteLength": 219319,
+    "type": "KTX2",
+    "width": 512,
+    "height": 512,
+    "params": {
+      "isSRGBColorSpace": false,
+      "mipmap": true,
+      "wrapModeU": 1,
+      "wrapModeV": 1,
+      "filterMode": 2,
+      "anisoLevel": 1
+    }
+  },
+  {
+    "source": "packages/water/src/water/native/assets/Water/Textures/river-default-foam.ktx2",
+    "target": "Water/Textures/river-default-foam.ktx2",
+    "sha256": "5b4d7c1cc09b02d7cab267f7259e5445b843bb36b98cba3ea1322cc9999df8d0",
+    "byteLength": 280657,
+    "type": "KTX2",
+    "width": 512,
+    "height": 512,
+    "params": {
+      "isSRGBColorSpace": false,
+      "mipmap": true,
+      "wrapModeU": 1,
+      "wrapModeV": 1,
+      "filterMode": 2,
+      "anisoLevel": 1
+    }
+  },
+  {
     "source": "packages/terrain/src/data/seed-world/public/Shader/Water/lake-heightfield-high-hybrid-v2.9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6.shaderc",
     "target": "Water/Shaders/lake-heightfield-high-hybrid-v2.shaderc",
     "sha256": "9946e3e2ea9938e09e75659e3b7fcb03677511d3b2c84144b015d9dba362a5d6",

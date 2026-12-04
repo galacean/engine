@@ -1213,9 +1213,6 @@ body[data-world-input-ready="false"] .debug-inspector {
   }
 }
 @media (hover: none) and (pointer: coarse), (max-width: 760px) {
-  #world-canvas {
-    touch-action: none;
-  }
   .world-sidebar {
     right: calc(10px + var(--seed-world-safe-area-right));
     left: auto;

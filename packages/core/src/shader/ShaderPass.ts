@@ -77,11 +77,18 @@ export class ShaderPass extends ShaderPart {
    * Source generation and GL submission still execute on the caller's thread.
    * Cancellation stops waiting; the cached program remains owned by this pass/engine.
    */
-  async compileVariantAsync(engine: Engine, macros: readonly ShaderMacro[], signal?: AbortSignal): Promise<boolean> {
+  async compileVariantAsync(
+    engine: Engine,
+    macros: readonly ShaderMacro[],
+    signal?: AbortSignal,
+    feedbackVaryings?: string[]
+  ): Promise<boolean> {
     signal?.throwIfAborted();
     const collection = new ShaderMacroCollection();
     for (const macro of macros) collection.enable(macro);
-    const program = this._getShaderProgram(engine, collection, true);
+    const program = feedbackVaryings
+      ? this._getShaderProgram(engine, collection, feedbackVaryings, false, true)
+      : this._getShaderProgram(engine, collection, true);
     while (!program._pollReady()) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       signal?.throwIfAborted();

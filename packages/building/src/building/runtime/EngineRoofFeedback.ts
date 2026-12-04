@@ -62,6 +62,15 @@ function gravityPass(): ShaderPass {
   return shader.subShaders[0].passes[0];
 }
 
+/** Precompiles TinyGlade/RoofGravity64 TransformFeedback shader asynchronously before first roof dispatch. */
+export async function precompileRoofGravityShaderAsync(engine: Engine, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  const pass = gravityPass();
+  if (typeof pass.compileVariantAsync === "function") {
+    await pass.compileVariantAsync(engine, [], signal, VARYINGS);
+  }
+}
+
 /**
  * Product adapter for PR3071's TransformFeedbackSimulator, on the render Engine.
  * Its readBinding is the exact GPU output consumed by subsequent rendering.

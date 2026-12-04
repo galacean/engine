@@ -3,6 +3,7 @@ import {
   collectSeedWorldRendererVariants,
   findMissingSeedWorldShaderVariants,
   hasParallelShaderCompile,
+  resolveSeedWorldBuildingPointLights,
   warmupSeedWorldRendererVariants,
   warmupSeedWorldShaderVariants,
   withSeedWorldGenerationRevealVariants,
@@ -148,6 +149,34 @@ function isForwardShaderVariant(entry: SeedWorldShaderVariantEntry): boolean {
     return stage === PipelineStage.Forward;
   }
   return entry.pi === 0;
+}
+
+function steadyMasonryPointLightVariants(
+  scene: Scene,
+  entries: readonly SeedWorldShaderVariantEntry[],
+  lights: SeedWorldRendererWarmupOptions["buildingPointLights"]
+): SeedWorldShaderVariantEntry[] {
+  if (!lights?.hasLights) return [];
+  const forward = entries.filter(
+    (entry) =>
+      entry.shader.startsWith("Masonry/") &&
+      entry.shader !== "Masonry/GlobalProxyShadowOnly" &&
+      entry.shader !== "Masonry/ShadowSurface" &&
+      Shader.find(entry.shader)?.subShaders[entry.si]?.passes[entry.pi]?.getTagValue("pipelineStage") ===
+        PipelineStage.Forward
+  );
+  if (!forward.length) return [];
+  const { baseline, active } = resolveSeedWorldBuildingPointLights(scene, lights);
+  const counts = baseline === active ? [baseline] : [baseline, active];
+  const variants: SeedWorldShaderVariantEntry[] = [];
+  for (const entry of forward) {
+    const steady = entry.macros.filter((macro) => !MASONRY_ENTRANCE_MACROS.has(macro.n) && macro.n !== "SCENE_POINT_LIGHT_COUNT");
+    for (const count of counts) {
+      const macros = count ? [...steady, { n: "SCENE_POINT_LIGHT_COUNT", v: String(count) }] : steady;
+      variants.push({ ...entry, macros });
+    }
+  }
+  return variants;
 }
 
 function isShadowCasterShaderVariant(entry: SeedWorldShaderVariantEntry): boolean {
@@ -446,6 +475,21 @@ export async function runSeedWorldStartupShaderWarmup(
       } finally {
         primaryVegetationWarmup?.dispose();
       }
+      if (parallelCompile && coreMasonryInPrimary) {
+        const steadyGlobalProxy = primaryVariants
+          .filter(
+            (entry) => entry.shader === "Masonry/GlobalProxy" && entry.macros.some((macro) => macro.n === "GLOBAL_PROXY_ENTRANCE")
+          )
+          .map((entry) => ({
+            ...entry,
+            macros: entry.macros.filter((macro) => macro.n !== "GLOBAL_PROXY_ENTRANCE")
+          }));
+        const promoted = [
+          ...steadyGlobalProxy,
+          ...steadyMasonryPointLightVariants(deps.scene, primaryVariants, getStartupPointLightWarmup?.())
+        ];
+        primaryVariants = [...primaryVariants, ...ops.findMissingSeedWorldShaderVariants(primaryVariants, promoted)];
+      }
       const orderedPrimary = [...primaryVariants].sort(
         (a, b) => startupShaderVariantPriority(a) - startupShaderVariantPriority(b) || a.shader.localeCompare(b.shader)
       );
@@ -491,6 +535,9 @@ export async function runSeedWorldStartupShaderWarmup(
             deps.scene.rootEntities,
             fullOpts
           ),
+          ...(coreMasonryInPrimary
+            ? steadyMasonryPointLightVariants(deps.scene, primaryVariants, fullOpts.buildingPointLights)
+            : []),
           ...collectDeferredBackgroundVariants()
         ];
         const missing = ops.findMissingSeedWorldShaderVariants(primaryVariants, allVariants);

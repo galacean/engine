@@ -143,7 +143,7 @@ it("keeps the existing light pool identifiable when the candidate has no buildin
     members: new Map(),
     views: new Map(),
     revision: 0,
-    lights: { root: { isActiveInHierarchy: true } },
+    lights: { root: { isActiveInHierarchy: true }, metrics: { allocated: 4 } },
     residency: { desired: new Set(), invalidate() {} },
     async flush() {},
     readTransforms() {},
@@ -160,7 +160,7 @@ it("keeps the existing light pool identifiable when the candidate has no buildin
     new AbortController().signal
   );
   const warmup = await candidate.prepareShaderWarmup();
-  expect(warmup.getPointLightWarmup()).toEqual({ hasLights: false, poolRoot: system.lights.root });
+  expect(warmup.getPointLightWarmup()).toEqual({ hasLights: false, poolRoot: system.lights.root, budget: 4 });
   system.lights.root.isActiveInHierarchy = false;
   expect(warmup.getPointLightWarmup().poolRoot).toBe(system.lights.root);
   warmup.dispose();
@@ -168,7 +168,7 @@ it("keeps the existing light pool identifiable when the candidate has no buildin
 });
 
 it.each([1, 4])("captures the target's %i lamps and resolves the pool when warmup is collected", async (lampCount) => {
-  const system: { host: object; lights?: { root: object } } = { host: {} };
+  const system: { host: object; lights?: { root: object; metrics: { allocated: number } } } = { host: {} };
   const lamps = Array.from({ length: lampCount }, () => ({}));
   const warmup = await (BuildingManager.prototype as any).prepareShaderWarmupForViews.call(
     system,
@@ -178,11 +178,13 @@ it.each([1, 4])("captures the target's %i lamps and resolves the pool when warmu
   const initial = warmup.getPointLightWarmup();
   expect(initial.hasLights).toBe(true);
   expect(initial.poolRoot).toBeUndefined();
+  expect(initial.budget).toBe(4);
   lamps.length = 0;
-  system.lights = { root: {} };
+  system.lights = { root: {}, metrics: { allocated: 3 } };
   const deferred = warmup.getPointLightWarmup();
   expect(deferred.hasLights).toBe(true);
   expect(deferred.poolRoot).toBe(system.lights.root);
+  expect(deferred.budget).toBe(3);
   expect(initial.poolRoot).toBeUndefined();
   warmup.dispose();
 });

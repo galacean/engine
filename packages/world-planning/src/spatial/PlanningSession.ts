@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { samePlanningRenderState } from "./PlanningRenderState";
 import { initializePlanningPopulation } from "./PlanningPopulationInitialization";
 import { PLANNING_FARMING_PROJECT_PATH } from "./farming/PlanningFarmInitialization";
@@ -929,18 +930,14 @@ export class PlanningSession {
     const epoch = ++this.epoch;
     this.resourceCheck?.abort();
     const resourceCheck = (this.resourceCheck = new AbortController());
-    signal = signal ? AbortSignal.any([resourceCheck.signal, signal]) : resourceCheck.signal;
+    const scope = linkAbortSignals(resourceCheck.signal, signal);
+    signal = scope.signal;
     this.pending = true;
     this.desired = draft;
     let receipt: EditReceipt;
     let publication: PlanningPublication | undefined;
     try {
-      await validatePlanningResourceChanges(
-        this.document,
-        draft,
-        this.resourceLoader,
-        signal ? AbortSignal.any([resourceCheck.signal, signal]) : resourceCheck.signal
-      );
+      await validatePlanningResourceChanges(this.document, draft, this.resourceLoader, signal);
       if (epoch !== this.epoch)
         return { status: "superseded", revision: this.document.revision, changedIds: [], diagnostics: [] };
       // Entity labels and provenance are authoring metadata, not spatial inputs.
@@ -1138,6 +1135,7 @@ export class PlanningSession {
       };
       if (epoch === this.epoch) this.desired = this.document;
     } finally {
+      scope.dispose();
       await publication?.discard();
       if (epoch === this.epoch) {
         this.pending = false;

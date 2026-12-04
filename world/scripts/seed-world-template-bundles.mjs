@@ -122,7 +122,8 @@ const LOW_POLY_MEADOW_BLOCKS_PATTERN = /^meadow-blocks-/u;
 const SAKURA_ASSET_PATTERN = /^(?:pink-tree-|sakura-petal-)/u;
 const HERO_GIANT_OAK_ASSET_PATTERN = /^forest-giant-oak(?:-lods)?-/u;
 const EMERALD_ASSET_PATTERN = /^forest-/u;
-const DESERT_ASSET_PATTERN = /^(?:dead-tree-bark-|oasis-butterflies-)/u;
+const DESERT_ASSET_PATTERN = /^(?:dead-tree-bark-|oasis-butterflies-|desert-(?:ripple|micro)-normal-)/u;
+const RIVER_DEFAULT_ASSET_PATTERN = /^river-default-(?:normals|foam)(?:-[a-f0-9]+)?\.ktx2$/u;
 const OIL_PAINT_ASSET_PATTERN = /^oil-paint-water-swirl-/u;
 
 // Legacy retired `packages/terrain/src/data/seed-world/public/Texture/` hashes (small-stones.mat, birch-bark.mat,
@@ -213,6 +214,7 @@ export function classifySeedWorldTemplateMediaAsset(fileName) {
   if (!TEMPLATE_MEDIA_BUNDLE_EXTENSIONS.has(ext)) return null;
 
   const base = path.posix.basename(normalized);
+  if (RIVER_DEFAULT_ASSET_PATTERN.test(base)) return "water_river";
   if (normalized.startsWith("assets/")) {
     // Offscreen starter farm props & prop textures are deferred at spawn (`deferOffscreenProps: true`); keep them
     // out of startup SWB1 shards while leaving emitted dist/CDN assets intact for on-demand deferred fetch.

@@ -14,6 +14,9 @@ import type { SeedWorldCameraBookmark } from "../world/SeedWorldCameraBookmark";
 import type { SpatialCompositionParameters } from "./SpatialCompositionParameters";
 import { WORLD_TEMPLATE_CONFIGS } from "./WorldTemplateConfig";
 import templateWildlife from "../planning-data/template-wildlife.json";
+
+export const DESERT_RIPPLE_NORMAL_KTX2_URL = new URL("./assets/desert-ripple-normal.ktx2", import.meta.url).href;
+export const DESERT_MICRO_NORMAL_KTX2_URL = new URL("./assets/desert-micro-normal.ktx2", import.meta.url).href;
 import { LOW_POLY_VALLEY } from "./world-templates/LowPolyValley";
 import {
   OASIS_BANK_PLANTS,
@@ -1068,10 +1071,8 @@ export const WORLD_TEMPLATE_ART: Readonly<Record<string, WorldTemplateArtDirecti
     surfaceTextures: {
       baseUrl:
         "https://mdn.alipayobjects.com/rms/afts/img/A*Ny-fSavfzw8AAAAAVWAAAAgAehQnAQ/original/SandSurfaceBase.ktx2",
-      normalUrl:
-        "https://mdn.alipayobjects.com/rms/afts/img/A*a53ZTrJlyV4AAAAAWUAAAAgAehQnAQ/original/RippleNormal.png",
-      microNormalUrl:
-        "https://mdn.alipayobjects.com/rms/afts/img/A*PZ93SqSmca4AAAAAYOAAAAgAehQnAQ/original/MicroNormal.png",
+      normalUrl: DESERT_RIPPLE_NORMAL_KTX2_URL,
+      microNormalUrl: DESERT_MICRO_NORMAL_KTX2_URL,
       roadPattern: true,
       tileSizeM: 10.5,
       strength: 1.45

@@ -45,6 +45,7 @@ import {
   ConstructionDecorationLights,
   type ConstructionDecorationLight
 } from "../../runtime/ConstructionDecorationLights";
+import { DEFAULT_DECORATION_LIGHT_BUDGET } from "../../runtime/ConstructionDecorationLightPolicy";
 import { buildingAssets, retainBuildingResource } from "../../resources/BuildingAssetKit";
 import { resolveDocument } from "../../runtime/PlacementDocument.js";
 import { inspectMasonrySurface } from "../../runtime/MasonrySurfaceInspection";
@@ -211,6 +212,12 @@ export interface BuildingRuntimeHost {
     members: Iterable<Component>,
     terrain?: ConstructionTerrainSource
   ): BuildingRuntimeInput;
+  /** Optional async shader precompile gate invoked while the building stays on LOD2 before fine LOD1/LOD0 commit. */
+  precompileDetailRenderers?(
+    root: Entity,
+    signal: AbortSignal,
+    pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number }
+  ): Promise<void>;
 }
 type Build = {
   frame: Entity;
@@ -1374,6 +1381,22 @@ export class BuildingRuntime extends Script {
           yieldFrame: this.flushDepth === 0 ? () => this.yieldDetailFrame() : undefined
         });
         markGeneratedBuildingOutput(fine.runtime.root);
+        fine.runtime.setEntrance(view.entranceStates);
+        if (this.flushDepth === 0 && this.host?.precompileDetailRenderers) {
+          const hasLights =
+            this.lightDescriptors.length > 0 || [...this.views.values()].some((v) => v.lights.length > 0);
+          await this.host.precompileDetailRenderers(
+            fine.runtime.root,
+            build.controller.signal,
+            hasLights
+              ? {
+                  hasLights: true,
+                  poolRoot: this.lights?.root,
+                  budget: this.lights?.metrics.allocated ?? DEFAULT_DECORATION_LIGHT_BUDGET
+                }
+              : undefined
+          );
+        }
         this.readTransforms();
         this.validateBuild(true);
         build.controller.signal.throwIfAborted();
@@ -1395,6 +1418,7 @@ export class BuildingRuntime extends Script {
           );
           fine.runtime.root.transform.worldMatrix = matrix;
         }
+        // Re-apply latest entrance states in case entrance animation advanced while async precompile awaited.
         fine.runtime.setEntrance(view.entranceStates);
         view.fine = fine;
         view.view.releasePendingGeometry?.();
@@ -1654,7 +1678,7 @@ export class BuildingRuntime extends Script {
   async prepareShaderWarmup(signal?: AbortSignal): Promise<{
     renderers: MeshRenderer[];
     extraMaterials: Map<MeshRenderer, Material[]>;
-    getPointLightWarmup(): { poolRoot?: Entity; hasLights: boolean };
+    getPointLightWarmup(): { poolRoot?: Entity; hasLights: boolean; budget?: number };
     dispose(): void;
   }> {
     return this.prepareShaderWarmupForViews(this.entries, [...this.views.values()], signal, this.publishedTerrain);
@@ -1668,7 +1692,7 @@ export class BuildingRuntime extends Script {
   ): Promise<{
     renderers: MeshRenderer[];
     extraMaterials: Map<MeshRenderer, Material[]>;
-    getPointLightWarmup(): { poolRoot?: Entity; hasLights: boolean };
+    getPointLightWarmup(): { poolRoot?: Entity; hasLights: boolean; budget?: number };
     dispose(): void;
   }> {
     const empty = {
@@ -1682,7 +1706,11 @@ export class BuildingRuntime extends Script {
 
     const hasLights = allViews.some((view) => view.lights.length > 0);
     // The pool can be created after the candidate is prepared and before deferred warmup runs.
-    const getPointLightWarmup = () => ({ hasLights, poolRoot: this.lights?.root });
+    const getPointLightWarmup = () => ({
+      hasLights,
+      poolRoot: this.lights?.root,
+      budget: this.lights?.metrics.allocated ?? DEFAULT_DECORATION_LIGHT_BUDGET
+    });
     if (profileEntries.length === 0) return { ...empty, getPointLightWarmup };
 
     const extraMaterials =

@@ -1,3 +1,4 @@
+import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { completeAgentEdit } from "./agent-edit-completion";
 import { activateCommittedEdit } from "./agent-edit-activation";
 import * as z from "zod";
@@ -190,7 +191,7 @@ export class AgentNativeFiles {
   ): Promise<NativeFileOutcome> {
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(new Error("File operation timed out")), this.timeoutMs);
-    const signal = AbortSignal.any([callerSignal, deadline.signal]);
+    const { signal, dispose } = linkAbortSignals(callerSignal, deadline.signal);
     let receipt: AgentExecutionReceipt | undefined;
     try {
       const input = nativeFileSchemas[name].parse(raw) as Record<string, any>;
@@ -414,6 +415,7 @@ export class AgentNativeFiles {
       };
     } finally {
       clearTimeout(timer);
+      dispose();
     }
   }
   private success(value: unknown, content: string): NativeFileOutcome {
