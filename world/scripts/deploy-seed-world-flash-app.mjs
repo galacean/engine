@@ -44,7 +44,13 @@ export function deploySeedWorldFlashApp(item, version, { callAsap, appKey, timeo
     const html = readFileSync(entry, "utf8");
     if (!html.includes("</head>")) throw new Error("Flash App index.html requires a closing head tag");
     const script = `<script>window.artifactId = ${JSON.stringify(item.artifactId)}; window.artifactVersion = ${JSON.stringify(version)};</script>`;
-    writeFileSync(entry, html.replace("</head>", () => script + "</head>"));
+    const updatedHtml = html
+      .replace("</head>", () => script + "</head>")
+      .replace(
+        /(<small\b[^>]*\bid=["']seed-world-app-version["'][^>]*>)[^<]*(<\/small>)/u,
+        (_, open, close) => `${open}v${version}${close}`
+      );
+    writeFileSync(entry, updatedHtml);
 
     const backup = `backup_${version}.tar.gz`;
     const release = `release_v1.0.0_${Date.now()}.tar.gz`;
