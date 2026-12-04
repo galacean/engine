@@ -436,7 +436,6 @@ export function resolveAppReleasePlan({
     const resolvedType = options.type || online?.type || app.type || prevState.type || resolvedDefaultType;
     const title = options.titleOverrides[app.templateId] || app.title;
     const projectDir = resolve(options.engineRoot, "world/dist/seed-world-flash-apps", app.templateId);
-    const sourceDir = projectDir;
 
     planItems.push({
       templateId: app.templateId,
@@ -449,8 +448,7 @@ export function resolveAppReleasePlan({
       type: resolvedType,
       alipayUid: (prevState.alipayUid || sharedAlipayUid || "").trim(),
       sessionId: prevState.sessionId || `seed-world-${app.templateId}-${Date.now()}`,
-      projectDir,
-      sourceDir
+      projectDir
     });
   }
 
