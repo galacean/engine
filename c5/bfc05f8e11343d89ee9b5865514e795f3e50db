@@ -1,0 +1,76 @@
+packages/project/src/project-files/project-file-search.ts
+  s_145028cd02292e::t_d2298ebe70c8c2 1,65,355
+packages/terrain/src/terrain/audio/EnvironmentAudioRuntime.ts
+  s_145028cd02292e::t_5af1dc18387118 225-226
+packages/project/package.json
+  s_145028cd02292e::t_5af1dc18387118 15
+packages/runtime-editor/src/project/runtime-project-session.ts
+  s_145028cd02292e::t_de5f91e5a5e985 285,287,620-621,656-659,661
+  s_145028cd02292e::t_5af9bdc642601c 1,7-12,225,228-230,232-236,238,240-243,247-271,448-450,452-454,456-466,468,472,475,478-479,483,486,488-509,511,513-517,558,628,712-722,724-742,744-778,780-784,807-811,818-828,843-853
+  s_145028cd02292e::t_ed992acaae3380 284,286,288,451,455,467,536,622-627,629,631,711,804,817,842
+packages/project/src/async/link-abort-signals.ts
+  s_145028cd02292e::t_5af1dc18387118 1-31
+packages/project/src/project-files/project-file-view.ts
+  s_145028cd02292e::t_ed992acaae3380 37-38
+packages/farming/src/farming/presentation/FarmingWorldPresentation.ts
+  s_145028cd02292e::t_d2298ebe70c8c2 1,221,324,388,394
+packages/water/src/water/native/WaterBodyComponent.ts
+  s_145028cd02292e::t_a028de57e3ac4b 1,436,452
+packages/ai-chat/src/ai-chat/agent-native-files.ts
+  s_145028cd02292e::t_d2298ebe70c8c2 1,194,418
+packages/farming/src/farming/application/FarmingService.ts
+  s_145028cd02292e::t_d2298ebe70c8c2 1,770
+  s_145028cd02292e::t_0da75c6e95343d 771-773
+packages/farming/src/farming/application/FarmingActionCoordinator.ts
+  s_145028cd02292e::t_d2298ebe70c8c2 1,144,227,290,293,314
+packages/water/src/water/native/WaterSystem.ts
+  s_145028cd02292e::t_a028de57e3ac4b 1,518,521-524,556,710-714,759-760,767,770-771,801-802
+packages/water/src/water/runtime/body/WaterActivationTransaction.ts
+  s_145028cd02292e::t_a028de57e3ac4b 1,23,27,31,34,45
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  s_145028cd02292e::t_d64e5a25674ad5 141-146,166,839,842-847,849-853,856-858,892,894-895,918-919
+  s_145028cd02292e::t_ed992acaae3380 840-841,848,854-855
+  s_145028cd02292e::t_2db6e00d8b7a9c 920
+world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
+  s_145028cd02292e::t_d64e5a25674ad5 6,154-159,169-171,173-181,479,483-491,538-540
+  s_145028cd02292e::t_ed992acaae3380 160-168,172,480-482
+packages/water/src/water/runtime/body/WaterBodyLoader.ts
+  s_145028cd02292e::t_a028de57e3ac4b 1,571-572,1332,1493,1504,1527,1546,1553,1565,1578,2117,2121,2143,2154,2174,2270
+packages/world-planning/src/spatial/PlanningSession.ts
+  s_145028cd02292e::t_d2298ebe70c8c2 1,933-934,940,1138
+packages/runtime-editor/src/runtime-editor/runtime-editor.ts
+  s_145028cd02292e::t_d2298ebe70c8c2 1,158-159,316-332,334,336-352,354-373,376-386,388,390-394,420,441
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  s_145028cd02292e::t_d64e5a25674ad5 1709-1713
+world/tests/seed-world/AbortSignalCompat.spec.ts
+  s_145028cd02292e::t_7fb7e43261f7e0 1-5,7-8,10-12,14-18,20,23-50,52-81
+world/tests/seed-world/EnvironmentAudioRuntime.spec.ts
+  s_145028cd02292e::t_35698a81270999 1-40
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  s_145028cd02292e::t_4842cb58ee6e8b 143-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c5bfc05f8e11343d89ee9b5865514e795f3e50db",
+  "prompts": {},
+  "sessions": {
+    "s_145028cd02292e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ee6-b6fb-7142-bf2e-36add6de24cb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5af1dc18387118": 8,
+    "t_5af9bdc642601c": 8,
+    "t_a028de57e3ac4b": 8,
+    "t_d2298ebe70c8c2": 8,
+    "t_d64e5a25674ad5": 8,
+    "t_de5f91e5a5e985": 8,
+    "t_ed992acaae3380": 8
+  }
+}
