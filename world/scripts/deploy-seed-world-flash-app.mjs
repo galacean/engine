@@ -43,14 +43,10 @@ export function deploySeedWorldFlashApp(item, version, { callAsap, appKey, timeo
     const entry = join(dist, "index.html");
     const html = readFileSync(entry, "utf8");
     if (!html.includes("</head>")) throw new Error("Flash App index.html requires a closing head tag");
-    const script = `<script>window.artifactId = ${JSON.stringify(item.artifactId)}; window.artifactVersion = ${JSON.stringify(version)};</script>`;
-    const updatedHtml = html
-      .replace("</head>", () => script + "</head>")
-      .replace(
-        /(<small\b[^>]*\bid=["']seed-world-app-version["'][^>]*>)[^<]*(<\/small>)/u,
-        (_, open, close) => `${open}v${version}${close}`
-      );
-    writeFileSync(entry, updatedHtml);
+    const versionedHtml = html.replace(
+      /(<small\b[^>]*\bid=["']seed-world-app-version["'][^>]*>)[^<]*(<\/small>)/u,
+      (_, open, close) => `${open}v${version}${close}`
+    );
 
     const backup = `backup_${version}.tar.gz`;
     const release = `release_v1.0.0_${Date.now()}.tar.gz`;
@@ -59,7 +55,12 @@ export function deploySeedWorldFlashApp(item, version, { callAsap, appKey, timeo
       operation: "upload", local_file: join(staging, archive), object_name: `${prefix}/${archive}`
     });
 
-    pack(item.sourceDir, join(staging, backup));
+    // ASAP injects the clone's own artifact metadata when restoring this backup.
+    writeFileSync(entry, versionedHtml);
+    pack(dist, join(staging, backup));
+
+    const script = `<script>window.artifactId = ${JSON.stringify(item.artifactId)}; window.artifactVersion = ${JSON.stringify(version)};</script>`;
+    writeFileSync(entry, versionedHtml.replace("</head>", () => script + "</head>"));
     pack(dist, join(staging, release));
     upload(backup);
     upload(release);
