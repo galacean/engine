@@ -79,7 +79,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const outsideShape = new SpriteMaskShape();
   outsideShape.sprite = solidSprite;
   mask2.shape = outsideShape;
-  mask2.mode = UIMaskMode.Outside;
+  mask2.mode = UIMaskMode.VisibleOutside;
 
   // Image behind mask (Outside)
   const outsideImageEntity = maskEntity2.createChild("OutsideImage");

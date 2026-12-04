@@ -49,12 +49,12 @@ describe("UIMask rectangle", () => {
     const fixture = await createUIFixture();
     const sourceEntity = fixture.canvasEntity.createChild("mask");
     const source = sourceEntity.addComponent(UIMask);
-    source.mode = UIMaskMode.Outside;
+    source.mode = UIMaskMode.VisibleOutside;
     const cloneEntity = sourceEntity.clone();
     const clone = cloneEntity.getComponent(UIMask)!;
-    expect(clone.mode).toBe(UIMaskMode.Outside);
-    clone.mode = UIMaskMode.Inside;
-    expect(source.mode).toBe(UIMaskMode.Outside);
+    expect(clone.mode).toBe(UIMaskMode.VisibleOutside);
+    clone.mode = UIMaskMode.VisibleInside;
+    expect(source.mode).toBe(UIMaskMode.VisibleOutside);
     cloneEntity.destroy();
   });
 
@@ -301,9 +301,9 @@ describe("UIMask rectangle", () => {
     const maskEntity = fixture.canvasEntity.createChild("multiMask");
     (maskEntity.transform as UITransform).size.set(60, 60);
     const insideMask = maskEntity.addComponent(UIMask);
-    insideMask.mode = UIMaskMode.Inside;
+    insideMask.mode = UIMaskMode.VisibleInside;
     const outsideMask = maskEntity.addComponent(UIMask);
-    outsideMask.mode = UIMaskMode.Outside;
+    outsideMask.mode = UIMaskMode.VisibleOutside;
 
     const imageEntity = maskEntity.createChild("image");
     (imageEntity.transform as UITransform).size.set(128, 128);

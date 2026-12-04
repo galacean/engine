@@ -235,7 +235,7 @@ export class UIClipScope {
       for (let i = capped ? this._stencilMasks!.length : this.depth; i > 0; i--) {
         const mask = capped ? this._stencilMasks![i - 1] : scope._mask!;
         scope = scope.parent!;
-        if (mask.mode === UIMaskMode.Outside) continue;
+        if (mask.mode === UIMaskMode.VisibleOutside) continue;
         if (!maskCanvasRect(mask, canvas, rect)) {
           this._coplanar = false;
           break;
@@ -280,7 +280,10 @@ export class UIClipScope {
     for (let i = capped ? capped.length : this.depth; i > 0; i--) {
       const mask = capped ? capped[i - 1] : scope._mask!;
       scope = scope.parent!;
-      if (containsMaskPoint(mask, ray, overlay, maxDistance, vp, overlayOrigin) === (mask.mode === UIMaskMode.Outside))
+      if (
+        containsMaskPoint(mask, ray, overlay, maxDistance, vp, overlayOrigin) ===
+        (mask.mode === UIMaskMode.VisibleOutside)
+      )
         return false;
     }
     return true;

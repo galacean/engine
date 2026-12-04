@@ -245,7 +245,7 @@ it("clips Shader and Stencil in logical coordinates on a smaller drawing buffer 
   outer.shape = spriteShape(f.sprite);
   const hole = addMask(outer.entity, 8, 64);
   hole.shape = spriteShape(f.sprite);
-  hole.mode = UIMaskMode.Outside;
+  hole.mode = UIMaskMode.VisibleOutside;
   addImage(f, hole.entity, 96, 64);
   // Emulate a clamped backing store independently of the GPU's maximum size.
   f.canvas.width = 64;

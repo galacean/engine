@@ -67,7 +67,7 @@ describe("UI Mask hierarchy", () => {
     const image = addImage(f, parent, 128, 120);
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 32, 64, false);
-    parent.getComponent(UIMask)!.mode = UIMaskMode.Outside;
+    parent.getComponent(UIMask)!.mode = UIMaskMode.VisibleOutside;
     expectVisible(f, image, 64, 64, false);
     expectVisible(f, image, 32, 64, true);
     expectVisible(f, image, 4, 64, false);
@@ -276,7 +276,7 @@ describe("UI Mask hierarchy", () => {
     const outer = addMask(f, f.ui, 64, 80, -16);
     const inner = addMask(f, outer.entity, 64, 80, 32);
     const image = addImage(f, inner.entity, 128, 100, -16);
-    inner.mode = UIMaskMode.Outside;
+    inner.mode = UIMaskMode.VisibleOutside;
     expectVisible(f, image, 64, 64, false);
     expectVisible(f, image, 32, 64, true);
     expectVisible(f, image, 96, 64, false);
@@ -498,9 +498,9 @@ describe("UI Mask hierarchy", () => {
       // The receiver stays ten units from the camera as the inner mask crosses either clip plane.
       inner.entity.transform.setPosition(0, 0, z);
       image.entity.transform.setPosition(0, 0, -z);
-      inner.mode = UIMaskMode.Inside;
+      inner.mode = UIMaskMode.VisibleInside;
       expectVisible(f, image, 64, 64, z === 0);
-      inner.mode = UIMaskMode.Outside;
+      inner.mode = UIMaskMode.VisibleOutside;
       expectVisible(f, image, 64, 64, z !== 0);
     }
   });

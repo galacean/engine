@@ -38,8 +38,8 @@ import {
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { describe, expect, it, vi } from "vitest";
 
-const inside = UIMaskMode.Inside;
-const outside = UIMaskMode.Outside;
+const inside = UIMaskMode.VisibleInside;
+const outside = UIMaskMode.VisibleOutside;
 
 describe("UIMask Outside", () => {
   for (const canvasMode of [

@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   function outline(card: Entity, width: number, height: number, mode: UIMaskMode, child = false, x = 0): void {
     const color = child ? new Color(0.13, 0.85, 0.44, 1) : new Color(1, 0.24, 0.48, 1);
     const role = child ? "子" : "父 / 单层";
-    const area = mode === UIMaskMode.Inside ? "保留内部" : "排除内部";
+    const area = mode === UIMaskMode.VisibleInside ? "保留内部" : "排除内部";
     const caption = label(card, `${role}：${area}`, (child ? -1 : 1) * (height / 2 + 14), 18);
     caption.entity.transform.setPosition(x, caption.entity.transform.position.y, 0);
     caption.color = color;
@@ -147,16 +147,16 @@ async function main(): Promise<void> {
     const count = label(card, "Hits: 0", -120, 18);
     let contentParent: Entity;
     if (i === 0) {
-      contentParent = mask(card, UIMaskMode.Outside, 120, 80).entity;
+      contentParent = mask(card, UIMaskMode.VisibleOutside, 120, 80).entity;
     } else if (i === 1) {
-      const parent = mask(card, UIMaskMode.Inside, 320, 150);
-      contentParent = mask(parent.entity, UIMaskMode.Outside, 120, 80, 30).entity;
+      const parent = mask(card, UIMaskMode.VisibleInside, 320, 150);
+      contentParent = mask(parent.entity, UIMaskMode.VisibleOutside, 120, 80, 30).entity;
     } else if (i === 2) {
-      const parent = mask(card, UIMaskMode.Outside, 85, 120, -70);
-      contentParent = mask(parent.entity, UIMaskMode.Outside, 85, 120, 140).entity;
+      const parent = mask(card, UIMaskMode.VisibleOutside, 85, 120, -70);
+      contentParent = mask(parent.entity, UIMaskMode.VisibleOutside, 85, 120, 140).entity;
     } else {
-      const parent = mask(card, UIMaskMode.Outside, 140, 140);
-      contentParent = mask(parent.entity, UIMaskMode.Inside, 320, 90).entity;
+      const parent = mask(card, UIMaskMode.VisibleOutside, 140, 140);
+      contentParent = mask(parent.entity, UIMaskMode.VisibleInside, 320, 90).entity;
     }
     const offsetX = i === 1 ? -30 : i === 2 ? -70 : 0;
     const content = graphic(contentParent, "clickable content", 400, 180, offsetX, 0, colors[i]);
@@ -166,18 +166,18 @@ async function main(): Promise<void> {
     counter.label = count;
     counter.title = titles[i];
     counters.push(counter);
-    if (i === 0) outline(card, 120, 80, UIMaskMode.Outside);
+    if (i === 0) outline(card, 120, 80, UIMaskMode.VisibleOutside);
     if (i === 1) {
-      outline(card, 320, 150, UIMaskMode.Inside);
-      outline(card, 120, 80, UIMaskMode.Outside, true, 30);
+      outline(card, 320, 150, UIMaskMode.VisibleInside);
+      outline(card, 120, 80, UIMaskMode.VisibleOutside, true, 30);
     }
     if (i === 2) {
-      outline(card, 85, 120, UIMaskMode.Outside, false, -70);
-      outline(card, 85, 120, UIMaskMode.Outside, true, 70);
+      outline(card, 85, 120, UIMaskMode.VisibleOutside, false, -70);
+      outline(card, 85, 120, UIMaskMode.VisibleOutside, true, 70);
     }
     if (i === 3) {
-      outline(card, 140, 140, UIMaskMode.Outside);
-      outline(card, 320, 90, UIMaskMode.Inside, true);
+      outline(card, 140, 140, UIMaskMode.VisibleOutside);
+      outline(card, 320, 90, UIMaskMode.VisibleInside, true);
     }
   }
 

@@ -57,10 +57,10 @@ describe("UIMask", () => {
       const needsStencil = () => f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil;
       for (const shape of [new RectMaskShape(), spriteShape(f.sprite)]) {
         inner.shape = shape;
-        for (const direction of [UIMaskMode.Inside, UIMaskMode.Outside]) {
+        for (const direction of [UIMaskMode.VisibleInside, UIMaskMode.VisibleOutside]) {
           inner.mode = direction;
-          expectVisible(f, image, 64, 64, direction === UIMaskMode.Inside);
-          expectVisible(f, image, 34, 64, direction === UIMaskMode.Outside);
+          expectVisible(f, image, 64, 64, direction === UIMaskMode.VisibleInside);
+          expectVisible(f, image, 34, 64, direction === UIMaskMode.VisibleOutside);
           expectVisible(f, image, 8, 64, false);
           expect(needsStencil()).toBe(false);
         }
@@ -204,10 +204,10 @@ describe("UIMask", () => {
     const f = await createFixture();
     const window = addMask(f.ui, 100, 100);
     const hole = addMask(window.entity, 12, 100);
-    hole.mode = UIMaskMode.Outside;
+    hole.mode = UIMaskMode.VisibleOutside;
     hole.entity.transform.setPosition(-24, 0, 0);
     const secondHole = addMask(hole.entity, 12, 100);
-    secondHole.mode = UIMaskMode.Outside;
+    secondHole.mode = UIMaskMode.VisibleOutside;
     secondHole.entity.transform.setPosition(48, 0, 0);
     const sprite = addMask(secondHole.entity, 128, 128);
     sprite.entity.transform.setPosition(-24, 0, 0);
@@ -294,7 +294,7 @@ describe("UIMask", () => {
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
     camera.depthTextureMode = DepthTextureMode.PrePass;
     const mask = addMask(f.ui, 32, 80);
-    mask.mode = UIMaskMode.Outside;
+    mask.mode = UIMaskMode.VisibleOutside;
     const image = addImage(f, mask.entity, 120, 100);
     const depthFormat = () => (camera.shaderData.getTexture("camera_DepthTexture") as Texture2D).format;
     expectVisible(f, image, 32, 64, true);
@@ -459,7 +459,7 @@ describe("UIMask", () => {
     expectVisible(f, image, 64, 64, true);
     sprite.texture = null;
     expectVisible(f, image, 64, 64, false);
-    mask.mode = UIMaskMode.Outside;
+    mask.mode = UIMaskMode.VisibleOutside;
     expectVisible(f, image, 64, 64, true);
   });
 

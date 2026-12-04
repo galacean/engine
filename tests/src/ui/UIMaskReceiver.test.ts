@@ -466,7 +466,7 @@ class DownCounter extends Script {
 it("picks the new eighth mask on pointerdown before the next render", async () => {
   const f = await createFixture();
   const first = addMask(f.ui, 8, 8);
-  first.mode = UIMaskMode.Outside;
+  first.mode = UIMaskMode.VisibleOutside;
   first.entity.transform.position.x = 32;
   let parent = first.entity;
   for (let i = 1; i < 8; i++) {
@@ -475,7 +475,7 @@ it("picks the new eighth mask on pointerdown before the next render", async () =
     parent = mask.entity;
   }
   const ninth = addMask(parent, 16, 16);
-  ninth.mode = UIMaskMode.Outside;
+  ninth.mode = UIMaskMode.VisibleOutside;
   ninth.entity.transform.position.x = -32;
   const image = addImage(f, ninth.entity, 32, 32);
   render(f);

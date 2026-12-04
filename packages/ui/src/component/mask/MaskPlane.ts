@@ -256,7 +256,7 @@ export class MaskPlane {
   rectangular = false;
 
   resolve(mask: UIMask, vp: Matrix | null, aspect: number, overlayOrigin?: Vector2): boolean {
-    this.outside = mask.mode === UIMaskMode.Outside;
+    this.outside = mask.mode === UIMaskMode.VisibleOutside;
     const shape = mask.shape;
     this.texture = shape instanceof SpriteMaskShape ? (shape.sprite?.texture ?? null) : null;
     if (!getLocalRect(mask, localRect)) return false;

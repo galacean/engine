@@ -18,7 +18,7 @@ import { UIMaskShape } from "../mask/UIMaskShape";
 /** Intersects descendant graphics and pointer hits with a shape on this entity's XY plane. */
 @dependentComponents(UITransform, DependentMode.AutoAdd)
 export class UIMask extends Component {
-  mode = UIMaskMode.Inside;
+  mode = UIMaskMode.VisibleInside;
   @ignoreClone
   private _clipScope: UIClipScope | null = null;
   private _shape: UIMaskShape;

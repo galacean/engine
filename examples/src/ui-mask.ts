@@ -71,13 +71,13 @@ async function main() {
     return entity;
   }
 
-  const outsideEntity = createMask(UIMaskMode.Outside).createChild("OutsidePanel");
+  const outsideEntity = createMask(UIMaskMode.VisibleOutside).createChild("OutsidePanel");
   const outsideImage = outsideEntity.addComponent(Image);
   (outsideEntity.transform as UITransform).size.set(panelSize.width, panelSize.height);
   outsideImage.sprite = solidSprite;
   outsideImage.color.set(0.2, 0.56, 0.96, 0.95);
 
-  const insideEntity = createMask(UIMaskMode.Inside).createChild("InsidePanel");
+  const insideEntity = createMask(UIMaskMode.VisibleInside).createChild("InsidePanel");
   const insideImage = insideEntity.addComponent(Image);
   (insideEntity.transform as UITransform).size.set(panelSize.width, panelSize.height);
   insideImage.sprite = solidSprite;
