@@ -1,0 +1,54 @@
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a20fbf413cca3c::t_37bc24167aa9d0 3181
+docs/en/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_793d457f6903f1 94
+docs/zh/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_793d457f6903f1 94
+docs/en/physics/joint/springJoint.mdx
+  s_a20fbf413cca3c::t_793d457f6903f1 75
+tests/src/core/physics/Collider.test.ts
+  s_a20fbf413cca3c::t_3c4f28e9933e6c 834,838,849-854
+  s_a20fbf413cca3c::t_b102604e602f76 886
+docs/en/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_686ac685df11c3 49
+docs/zh/physics/collider/event.mdx
+  s_a20fbf413cca3c::t_793d457f6903f1 28,30,45
+  s_a20fbf413cca3c::t_686ac685df11c3 46-48
+docs/zh/physics/joint/springJoint.mdx
+  s_a20fbf413cca3c::t_793d457f6903f1 75
+packages/core/src/physics/joint/Joint.ts
+  s_a20fbf413cca3c::t_b102604e602f76 114,132
+docs/en/physics/joint/fixedJoint.mdx
+  s_a20fbf413cca3c::t_793d457f6903f1 55
+docs/en/physics/collider/event.mdx
+  s_a20fbf413cca3c::t_686ac685df11c3 46-55
+  s_a20fbf413cca3c::t_793d457f6903f1 28,30,45
+docs/zh/physics/joint/fixedJoint.mdx
+  s_a20fbf413cca3c::t_793d457f6903f1 55
+docs/zh/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_686ac685df11c3 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b504c98590ae0409c07060d705a542c5d2392785",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_37bc24167aa9d0": 131,
+    "t_3c4f28e9933e6c": 131,
+    "t_686ac685df11c3": 131,
+    "t_793d457f6903f1": 131,
+    "t_b102604e602f76": 131,
+    "t_d8be947155c8c8": 131
+  }
+}
