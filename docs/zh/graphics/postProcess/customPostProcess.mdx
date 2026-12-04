@@ -15,17 +15,19 @@ graph TD;
 
     subgraph Effect
         B1[Bloom Effect]
-        B2[Tonemapping Effect]
-        B3[Custom Effect]
+        B2[Color Grading Effect]
+        B3[Tonemapping Effect]
+        B4[Custom Effect]
     end
 
     A1 --> A2 --> A3
-    B1 --> B2 --> B3
-
-    A1 ---|Blend| B1
+    B1 --> A2
+    B2 --> A2
+    B3 --> A2
+    B4 --> A3
 ```
 
-引擎内置了 [PostProcessUberPass](/apis/core/#PostProcessUberPass)，搭配 [BloomEffect](/apis/core/#BloomEffect) 和 [TonemappingEffect](/apis/core/#TonemappingEffect) 的数据使用，如果想要自定义后处理特效，我们需要新建一个 Pass，然后根据是否需要融合数据来创建 Effect。
+内置的 [PostProcessUberPass](/apis/core/#PostProcessUberPass) 依次合成 [BloomEffect](/apis/core/#BloomEffect)、应用 [ColorGradingEffect](/apis/core/#ColorGradingEffect)、执行 [TonemappingEffect](/apis/core/#TonemappingEffect)。将自定义 Pass 注册到 `BeforeUber` 可以修改这三步的输入，注册到 `AfterUber` 可以修改它们的合成结果。如果自定义 Pass 需要混合全局或局部参数，再为它添加自定义 Effect。
 
 ## 一个 Demo
 
@@ -50,7 +52,7 @@ graph TD;
 
 ### 2. Shader 编写
 
-算法没有特殊的， 需要注意 `renderer_BlitTexture` 这个内置变量就是上一个 Pass 的后处理渲染结果，在此处就是 Bloom 和 Tonemapping 后的结果，我们针对这个结果进行了灰度显示。
+灰度 shader 从 `renderer_BlitTexture` 读取上一遍的输出。这个示例运行在 Uber Pass 之后，输入已经包含相机启用的泛光、调色和色调映射。
 
 ```glsl showLineNumbers filename="GrayScale.shader"
 Shader "Custom/GrayScale" {
