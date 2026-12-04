@@ -84,12 +84,17 @@ export class BuildingManager extends BuildingRuntime {
     this.terrainVersion++;
     this.invalidate();
   }
-  override bind(options: { camera: Camera; terrain?: ConstructionTerrainSource }): void {
+  override bind(options: {
+    camera: Camera;
+    terrain?: ConstructionTerrainSource;
+    precompileDetailRenderers?: (root: Entity, signal: AbortSignal) => Promise<void>;
+  }): void {
     if (options.camera.destroyed || options.camera.engine !== this.engine) throw Error("Invalid building camera");
     this.activeCamera = options.camera;
     super.bind({
       camera: options.camera,
       terrain: options.terrain,
+      precompileDetailRenderers: options.precompileDetailRenderers,
       frame: (part) => partFrame(part as BuildingPartComponent | BuildingGroupComponent),
       isBody: (part) => part instanceof BuildingGroupComponent && !!part._rawDefinition,
       kinds: (groups) => {

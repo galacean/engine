@@ -211,6 +211,8 @@ export interface BuildingRuntimeHost {
     members: Iterable<Component>,
     terrain?: ConstructionTerrainSource
   ): BuildingRuntimeInput;
+  /** Optional async shader precompile gate invoked while the building stays on LOD2 before fine LOD1/LOD0 commit. */
+  precompileDetailRenderers?(root: Entity, signal: AbortSignal): Promise<void>;
 }
 type Build = {
   frame: Entity;
@@ -1374,6 +1376,10 @@ export class BuildingRuntime extends Script {
           yieldFrame: this.flushDepth === 0 ? () => this.yieldDetailFrame() : undefined
         });
         markGeneratedBuildingOutput(fine.runtime.root);
+        fine.runtime.setEntrance(view.entranceStates);
+        if (this.flushDepth === 0 && this.host?.precompileDetailRenderers) {
+          await this.host.precompileDetailRenderers(fine.runtime.root, build.controller.signal);
+        }
         this.readTransforms();
         this.validateBuild(true);
         build.controller.signal.throwIfAborted();
@@ -1395,6 +1401,7 @@ export class BuildingRuntime extends Script {
           );
           fine.runtime.root.transform.worldMatrix = matrix;
         }
+        // Re-apply latest entrance states in case entrance animation advanced while async precompile awaited.
         fine.runtime.setEntrance(view.entranceStates);
         view.fine = fine;
         view.view.releasePendingGeometry?.();

@@ -1,5 +1,5 @@
 import type { IslandPlan } from "../semantic-study/IslandPlanModel";
-import { type Camera, type Scene } from "@galacean/engine";
+import { type Camera, type Entity, type Scene } from "@galacean/engine";
 import type { RuntimeEditor } from "@galacean/engine-runtime-editor/runtime-editor/runtime-editor";
 import type { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 import { BuildingManager } from "@galacean/engine-building/building/parts/architecture/BuildingManager";
@@ -22,7 +22,10 @@ export class NativeBuildingHost {
     project: RuntimeProjectSession,
     private readonly editor: RuntimeEditor,
     scene: Scene,
-    private readonly camera: Camera
+    private readonly camera: Camera,
+    private readonly options?: {
+      readonly precompileDetailRenderers?: (root: Entity, signal: AbortSignal) => Promise<void>;
+    }
   ) {
     this.system = BuildingManager.forScene(scene);
     this.unregister = project.registerRuntimeActivation({
@@ -57,7 +60,11 @@ export class NativeBuildingHost {
     // Bind to the current Scene projection; a saved consumer error must not prevent editor startup.
     if (!this.bound) {
       this.system.visible = false;
-      this.system.bind({ camera: this.camera, terrain });
+      this.system.bind({
+        camera: this.camera,
+        terrain,
+        precompileDetailRenderers: this.options?.precompileDetailRenderers
+      });
       this.bound = true;
       // The Scene owns the entrance clock, including startup with unavailable geometry.
       this.system.publishEntrance();

@@ -244,7 +244,9 @@ import {
   type SeedWorldCameraBookmark
 } from "@galacean/engine-world-planning/world/SeedWorldCameraBookmark";
 import {
+  collectSeedWorldRendererVariants,
   createSeedWorldShaderVariantSnapshotter,
+  hasParallelShaderCompile,
   warmupSeedWorldRendererVariants,
   warmupSeedWorldShaderVariants,
   type SeedWorldShaderVariantEntry
@@ -1398,7 +1400,38 @@ export async function mountSeedWorldDemo(
       setMasonryLodTuning({ lodCrossFade: previousMasonryLodCrossFade });
       setRockLodCrossFadeEnabled(previousRockLodCrossFade);
     };
-    nativeBuildingHost = new NativeBuildingHost(runtimeProject, nativeEditor.editor, scene!, camera);
+    nativeBuildingHost = new NativeBuildingHost(runtimeProject, nativeEditor.editor, scene!, camera, {
+      precompileDetailRenderers: async (detailRoot, signal) => {
+        if (!precompileShaders || disposed || signal.aborted || !engine || !scene) return;
+        const variants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], {
+          includeInactiveEntities: true,
+          includeGpuInstancing: true,
+          onlySharedMeshGpuInstancing: true,
+          includeMasonryDither: false,
+          includeMasonryEntrance: false,
+          includeInstanceEntrance: false,
+          includeLodDither: false,
+          includeOpaqueScreenSpaceReflection: Boolean(environment?.surfaceWaterSsrRequested),
+          postProcessState: {
+            enabled: false,
+            bloom: false,
+            bloomHighQuality: false,
+            bloomDirt: false,
+            colorAdjustments: false
+          }
+        });
+        if (!variants.length) return;
+        const parallel = hasParallelShaderCompile(engine);
+        await warmupSeedWorldShaderVariants(engine, variants, {
+          strict: false,
+          signal,
+          frameBudgetMilliseconds: parallel ? 16 : 6,
+          maximumPendingPrograms: parallel ? 16 : 1,
+          pollIntervalMilliseconds: parallel ? 4 : 0,
+          cooldownFrames: parallel ? 0 : 1
+        });
+      }
+    });
     sceneEntityEffectHost = new SeedWorldSceneEntityEffectHost(runtimeProject, nativeEditor.editor, scene!);
     if (pageUrl.searchParams.get("agentTrace") === "1") {
       const probe = camera.entity.addComponent(SeedCameraSubmissionProbe);
@@ -3589,9 +3622,11 @@ export async function mountSeedWorldDemo(
       deferSecondaryCollection: true,
       includeMasonryDither: false,
       // Spawn-visible masonry LOD0/GlobalProxy renderers are already active in scene.rootEntities
-      // (with entrance macros); offscreen LOD0/LOD1, steady-state entrance-OFF partners, SupportSurface,
-      // GlobalProxyShadowOnly, and synthetic rock grass warm up in post-ready secondary collection at priority -1.
+      // (with entrance macros); on parallel-compile GPUs warm core non-dither masonry LOD0/LOD1
+      // variants in parallel during startup so immediate village walks never hitch, while keeping
+      // synchronous iOS boot untouched (handled asynchronously per building before LOD2->LOD1 commit).
       precompileCoreMasonry: false,
+      precompileCoreMasonryOnParallel: true,
       getDynamicPresentationRevision: () => {
         const masonry = publication?.current?.masonry;
         return masonry ? `${masonry.presentationRevision}:${masonry.metrics.profileUnits}` : undefined;

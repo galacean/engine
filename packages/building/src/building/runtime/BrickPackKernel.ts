@@ -137,6 +137,15 @@ function packKernelPass(): ShaderPass {
   return shader.subShaders[0].passes[0];
 }
 
+/** Precompiles Building/BrickPackKernel TransformFeedback shader asynchronously before first brick upload. */
+export async function precompileBrickPackShaderAsync(engine: Engine, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  const pass = packKernelPass();
+  if (typeof pass.compileVariantAsync === "function") {
+    await pass.compileVariantAsync(engine, [], signal, VARYINGS);
+  }
+}
+
 function uploadGlBufferToTexture(engine: Engine, glBuffer: WebGLBuffer, texture: Texture2D, count: number): void {
   const gl = (engine as unknown as { _hardwareRenderer: { gl: WebGL2RenderingContext } })._hardwareRenderer.gl;
   const glTexture = (texture as unknown as { _platformTexture: { _glTexture: WebGLTexture } })._platformTexture
