@@ -88,20 +88,18 @@ void calculateBlinnPhongLighting(
 
     #ifdef SCENE_POINT_LIGHT_COUNT
         PointLight pointLight;
-        for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
-            // 数组按固定容量开宏，真实灯数由 scene_LightCounts 提供。
+        for (int i = 0; i < LIGHT_ITER_MAX; i++) {
+            // 灯数据从纹理取，真实灯数由 scene_LightCounts 截断。
             if (i >= int(scene_LightCounts.x)) {
                 break;
             }
             // 图块剔除与图层剔除合成一个条件，与 PBR 前向一致。
-            bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i]);
+            bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, lightTexelCullingMask(i));
             #ifdef SCENE_LIGHT_TILE_CULLING
                 pointLightVisible = pointLightVisible && isLightInTileForward(lightTileUV, i);
             #endif
             if (pointLightVisible) {
-                pointLight.color = scene_PointLightColor[i];
-                pointLight.position = scene_PointLightPosition[i];
-                pointLight.distance = scene_PointLightDistance[i];
+                pointLight = getPointLight(i);
 
                 vec3 direction = worldPos - pointLight.position;
                 float dist = length(direction);
@@ -120,26 +118,18 @@ void calculateBlinnPhongLighting(
 
     #ifdef SCENE_SPOT_LIGHT_COUNT
         SpotLight spotLight;
-        for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
+        for (int i = 0; i < LIGHT_ITER_MAX; i++) {
             if (i >= int(scene_LightCounts.y)) {
                 break;
             }
-            // 掩码序号先点光后聚光，聚光整体后移 SCENE_POINT_LIGHT_COUNT 位。
-            bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i]);
+            // 聚光在灯数据纹理里的序号 = 点光数 + 聚光下标。
+            int lightIndex = int(scene_LightCounts.x) + i;
+            bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, lightTexelCullingMask(lightIndex));
             #ifdef SCENE_LIGHT_TILE_CULLING
-                #ifdef SCENE_POINT_LIGHT_COUNT
-                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, SCENE_POINT_LIGHT_COUNT + i);
-                #else
-                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, i);
-                #endif
+                spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, lightIndex);
             #endif
             if (spotLightVisible) {
-                spotLight.color = scene_SpotLightColor[i];
-                spotLight.position = scene_SpotLightPosition[i];
-                spotLight.direction = scene_SpotLightDirection[i];
-                spotLight.distance = scene_SpotLightDistance[i];
-                spotLight.angleCos = scene_SpotLightAngleCos[i];
-                spotLight.penumbraCos = scene_SpotLightPenumbraCos[i];
+                spotLight = getSpotLight(lightIndex);
 
                 vec3 direction = spotLight.position - worldPos;
                 float lightDistance = length(direction);

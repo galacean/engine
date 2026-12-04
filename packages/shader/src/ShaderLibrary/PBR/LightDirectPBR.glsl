@@ -57,9 +57,7 @@ void surfaceShading(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfDat
 
 #endif
 
-#ifdef SCENE_POINT_LIGHT_COUNT
-
-	void addPointDirectLightRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, PointLight pointLight, inout vec3 totalDiffuseColor, inout vec3 totalSpecularColor) {
+void addPointDirectLightRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, PointLight pointLight, inout vec3 totalDiffuseColor, inout vec3 totalSpecularColor) {
 		vec3 lVector = pointLight.position - surfaceData.position;
 		vec3 direction = normalize( lVector );
 		float lightDistance = length( lVector );
@@ -70,11 +68,8 @@ void surfaceShading(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfDat
         FUNCTION_SURFACE_SHADING(varyings, surfaceData, bsdfData, direction, lightColor, totalDiffuseColor, totalSpecularColor);
 	}
 
-#endif
 
-#ifdef SCENE_SPOT_LIGHT_COUNT
-
-	void addSpotDirectLightRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, SpotLight spotLight, inout vec3 totalDiffuseColor, inout vec3 totalSpecularColor) {
+void addSpotDirectLightRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, SpotLight spotLight, inout vec3 totalDiffuseColor, inout vec3 totalSpecularColor) {
 
 		vec3 lVector = spotLight.position - surfaceData.position;
 		vec3 direction = normalize( lVector );
@@ -91,8 +86,6 @@ void surfaceShading(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfDat
 
 	}
 
-
-#endif
 
 void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, float shadowAttenuation, inout vec3 totalDiffuseColor, inout vec3 totalSpecularColor){
     #ifdef SCENE_LIGHT_TILE_CULLING
@@ -124,27 +117,21 @@ void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData
 
     #endif
 
+    // 点光：灯数据从纹理取，循环上界是固定常量，真实灯数读 scene_LightCounts 截断，
+// 因此灯数变化既不进材质编译、也不受 uniform 数组容量限制。
     #ifdef SCENE_POINT_LIGHT_COUNT
 
-        for ( int i = 0; i < SCENE_POINT_LIGHT_COUNT; i ++ ) {
-            // 数组按固定容量开宏，真实灯数由 scene_LightCounts 提供，超出就退出。
+        for ( int i = 0; i < LIGHT_ITER_MAX; i ++ ) {
             if ( i >= int(scene_LightCounts.x) ) {
                 break;
             }
             // 图块剔除与图层剔除合成一个条件，仍然不写 continue，规避 safari 16.1 的闪屏问题。
-            bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_PointLightCullingMask[i]);
+            bool pointLightVisible = !isRendererCulledByLight(renderer_Layer.xy, lightTexelCullingMask(i));
             #ifdef SCENE_LIGHT_TILE_CULLING
                 pointLightVisible = pointLightVisible && isLightInTileForward(lightTileUV, i);
             #endif
             if(pointLightVisible){
-                #ifdef GRAPHICS_API_WEBGL2
-                    PointLight pointLight = getPointLight(i);
-                #else
-                    PointLight pointLight;
-                    pointLight.color = scene_PointLightColor[i];
-                    pointLight.position = scene_PointLightPosition[i];
-                    pointLight.distance = scene_PointLightDistance[i];
-                #endif
+                PointLight pointLight = getPointLight(i);
                 addPointDirectLightRadiance(varyings, surfaceData, bsdfData, pointLight, totalDiffuseColor, totalSpecularColor);
             } 
         }
@@ -153,31 +140,18 @@ void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData
 
     #ifdef SCENE_SPOT_LIGHT_COUNT
       
-        for ( int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i ++ ) {
+        for ( int i = 0; i < LIGHT_ITER_MAX; i ++ ) {
             if ( i >= int(scene_LightCounts.y) ) {
                 break;
             }
-            // 掩码里的灯序号先点光后聚光，所以聚光要整体后移 SCENE_POINT_LIGHT_COUNT 位。
-            bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, scene_SpotLightCullingMask[i]);
+            // 聚光在灯数据纹理里的序号 = 点光数 + 聚光下标。
+            int lightIndex = int(scene_LightCounts.x) + i;
+            bool spotLightVisible = !isRendererCulledByLight(renderer_Layer.xy, lightTexelCullingMask(lightIndex));
             #ifdef SCENE_LIGHT_TILE_CULLING
-                #ifdef SCENE_POINT_LIGHT_COUNT
-                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, SCENE_POINT_LIGHT_COUNT + i);
-                #else
-                    spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, i);
-                #endif
+                spotLightVisible = spotLightVisible && isLightInTileForward(lightTileUV, lightIndex);
             #endif
             if(spotLightVisible){
-                #ifdef GRAPHICS_API_WEBGL2
-                    SpotLight spotLight = getSpotLight(i);
-                #else
-                    SpotLight spotLight;
-                    spotLight.color = scene_SpotLightColor[i];
-                    spotLight.position = scene_SpotLightPosition[i];
-                    spotLight.direction = scene_SpotLightDirection[i];
-                    spotLight.distance = scene_SpotLightDistance[i];
-                    spotLight.angleCos = scene_SpotLightAngleCos[i];
-                    spotLight.penumbraCos = scene_SpotLightPenumbraCos[i];
-                #endif
+                SpotLight spotLight = getSpotLight(lightIndex);
                 addSpotDirectLightRadiance( varyings, surfaceData, bsdfData, spotLight, totalDiffuseColor, totalSpecularColor);
             } 
         }

@@ -36,15 +36,8 @@ Shader "Pipeline/DeferredLighting" {
       sampler2D material_GBuffer3;
       sampler2D material_GBuffer4;
 
-      // 灯数据纹理：一盏灯占 4 个 RGBA32F 纹素 —— (位置 xyz, 距离)、(颜色 rgb, 0)、
-      // (方向 xyz, 角度余弦)、(半影余弦, 0, 0, 0)，一行 64 盏。由 LightTileCulling._packLightData 填充。
-      // 从纹理读灯，而不是按 SCENE_POINT_LIGHT_COUNT 开 uniform 数组，灯数变化不再牵动材质编译。
-      sampler2D scene_LightDataTexture;
-      // (每行盏数, 行数, 点光数, 聚光数)
-      vec4 scene_LightDataParams;
-
-      // 逐图块灯位掩码的三个 uniform 现在统一由 ShaderLibrary/Lighting/Light.glsl 声明，
-      // 前向（Forward+）与延迟共用同一套绑定，这里不再重复声明，否则会报 Redefinition。
+      // 灯数据纹理与逐图块灯 uniform 统一由 ShaderLibrary/Lighting/Light.glsl 声明，
+      // 前向、前向+ 与延迟共用同一套绑定，这里不再重复声明，否则会报 Redefinition。
 
       // 聚光灯阴影：一张从灯位出发的透视深度图，加上世界坐标到阴影 uv/深度的矩阵。
       // 声明放宏外，宏只包使用处，避免「某宏配置下标识符不可用」。
@@ -232,104 +225,7 @@ Shader "Pipeline/DeferredLighting" {
         return (diffuse + specular) * lightColor * NoL;
       }
 
-      // 取灯数据纹理里第 lightIndex 盏灯的第 texel 个纹素。
-      vec4 fetchLightTexel(int lightIndex, int texel) {
-        int perLight = 4;
-        int perRow = int(scene_LightDataParams.x);
-        int row = lightIndex / perRow;
-        int col = lightIndex - row * perRow;
-        vec2 uv = vec2(
-          (float(col * perLight + texel) + 0.5) / float(perRow * perLight),
-          (float(row) + 0.5) / scene_LightDataParams.y
-        );
-        return texture2D(scene_LightDataTexture, uv);
-      }
-
-      // 单盏点光的贡献。参数化是为了让「图块列表遍历」与「全灯遍历」共用同一份求值，
-      // 两条路径的灯序号来源不同，光照公式必须完全一致。
-      #ifdef SCENE_POINT_LIGHT_COUNT
-      vec3 evalPointLight(int i, vec3 positionWS, vec3 normal, vec3 viewDir, vec3 f0, float specularF90, vec3 diffuseColor, float roughness, vec3 energyCompensation) {
-        vec3 toLight = scene_PointLightPosition[i] - positionWS;
-        float distanceSquared = dot(toLight, toLight);
-        float range = scene_PointLightDistance[i];
-        // Same falloff as the forward path: clamp(1 - (d/range)^4). The forward shader has
-        // no inverse-square term, so using one here would make deferred visibly darker.
-        float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
-        if (rangeAttenuation <= 0.0) {
-          return vec3(0.0);
-        }
-        vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
-        return shadeLight(
-          normal,
-          viewDir,
-          lightDir,
-          scene_PointLightColor[i] * rangeAttenuation,
-          f0,
-          specularF90,
-          diffuseColor,
-          roughness,
-          energyCompensation
-        );
-      }
-      #endif
-
-      // 单盏聚光的贡献（含可选阴影采样）。
-      #ifdef SCENE_SPOT_LIGHT_COUNT
-      vec3 evalSpotLight(int i, int shadowIndex, vec3 positionWS, vec3 normal, vec3 viewDir, vec3 f0, float specularF90, vec3 diffuseColor, float roughness, vec3 energyCompensation) {
-        vec3 toLight = scene_SpotLightPosition[i] - positionWS;
-        float distanceSquared = dot(toLight, toLight);
-        float range = scene_SpotLightDistance[i];
-        float rangeAttenuation = clamp(1.0 - pow(distanceSquared / (range * range), 2.0), 0.0, 1.0);
-        if (rangeAttenuation <= 0.0) {
-          return vec3(0.0);
-        }
-        vec3 lightDir = toLight / sqrt(max(distanceSquared, 0.000001));
-        // Same cone test as the forward path: smoothstep between the penumbra and the cone edge.
-        float angleCos = dot(lightDir, -scene_SpotLightDirection[i]);
-        float spotEffect = smoothstep(scene_SpotLightPenumbraCos[i], scene_SpotLightAngleCos[i], angleCos);
-        if (spotEffect <= 0.0) {
-          return vec3(0.0);
-        }
-
-        float spotShadow = 1.0;
-        #ifdef SCENE_SPOT_SHADOW
-          // 只有被投影的那盏灯（params.x）采样阴影图，其余灯仍按无阴影计算。
-          if (shadowIndex == int(scene_SpotShadowParams.x)) {
-            vec4 shadowCoord = scene_SpotShadowMatrix * vec4(positionWS, 1.0);
-            if (shadowCoord.z > 0.0 && shadowCoord.z < 1.0 && shadowCoord.w > 0.0) {
-              vec2 uv = shadowCoord.xy / shadowCoord.w;
-              if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-                // 这里只能用 texture2D：本 shader 是 GLSL ES 1.00 风格（全文用 texture2D），
-                // textureLod 在 ES 1.00 的片元着色器里不存在，开了这个宏会直接编译失败。
-                float depth = texture2D(scene_SpotShadowMap, uv).r;
-                spotShadow = (shadowCoord.z - scene_SpotShadowParams.z) > depth ? 0.0 : 1.0;
-              }
-            }
-            spotShadow = mix(1.0, spotShadow, scene_SpotShadowParams.y);
-          }
-        #endif
-
-        return shadeLight(
-          normal,
-          viewDir,
-          lightDir,
-          scene_SpotLightColor[i] * spotEffect * rangeAttenuation * spotShadow,
-          f0,
-          specularF90,
-          diffuseColor,
-          roughness,
-          energyCompensation
-        );
-      }
-      #endif
-
-      // ---- 灯数据纹理版本：不依赖 SCENE_POINT/SPOT_LIGHT_COUNT，灯数变化不重编译 ----
-      // 图层掩码排在纹素 3 的 y / z 两半（各 16 位），与 ivec2 形式的 cullingMask 对齐。
-      ivec2 lightTexelCullingMask(int lightIndex) {
-        vec4 texel3 = fetchLightTexel(lightIndex, 3);
-        return ivec2(int(texel3.y + 0.5), int(texel3.z + 0.5));
-      }
-
+      // 下面两个求值函数直接用灯数据纹理里的灯，不依赖 scene_Point/SpotLight* uniform 数组。
       vec3 evalPointLightTex(int i, vec3 positionWS, vec3 normal, vec3 viewDir, vec3 f0, float specularF90, vec3 diffuseColor, float roughness, vec3 energyCompensation) {
         vec4 texel0 = fetchLightTexel(i, 0);
         vec4 texel1 = fetchLightTexel(i, 1);
@@ -483,17 +379,7 @@ Shader "Pipeline/DeferredLighting" {
           }
         #endif
 
-        // 灯迭代上界：数组按宏开到固定容量，真实灯数由 scene_LightCounts 提供。
-        #if defined(SCENE_POINT_LIGHT_COUNT) && defined(SCENE_SPOT_LIGHT_COUNT)
-          const int LIGHT_ITER_MAX = SCENE_POINT_LIGHT_COUNT + SCENE_SPOT_LIGHT_COUNT;
-        #elif defined(SCENE_POINT_LIGHT_COUNT)
-          const int LIGHT_ITER_MAX = SCENE_POINT_LIGHT_COUNT;
-        #elif defined(SCENE_SPOT_LIGHT_COUNT)
-          const int LIGHT_ITER_MAX = SCENE_SPOT_LIGHT_COUNT;
-        #else
-          const int LIGHT_ITER_MAX = 0;
-        #endif
-
+        // 灯迭代上界由 Light.glsl 的 LIGHT_ITER_MAX 统一给出（固定容量），真实灯数读 scene_LightCounts。
         int pointLightCount = int(scene_LightCounts.x);
         int spotLightCount = int(scene_LightCounts.y);
         int lightTotal = pointLightCount + spotLightCount;
@@ -503,16 +389,15 @@ Shader "Pipeline/DeferredLighting" {
             // 索引列表驱动：只遍历本图块自己的灯。这是去掉 32 盏掩码上限的关键——
             // 灯序号从列表纹理里取，循环次数等于本图块灯数，与场景总灯数无关。
             // 动态下标索引 uniform 数组只在 GLSL ES 3.00（WebGL2）合法，WebGL1 走下面的掩码路径。
-            // 循环上界用固定容量常量，真实灯数来自 scene_LightCounts，灯全从数据纹理取，
+            // 循环上界用 Light.glsl 的固定容量常量，真实灯数来自 scene_LightCounts，灯全从数据纹理取，
             // 因此这个分支不需要任何 SCENE_*_LIGHT_COUNT 宏，灯数变化不触发材质重编译。
-            const int LIGHT_TEX_ITER_MAX = 256;
             vec2 punctualTilePos = floor((gl_FragCoord.xy - scene_LightTileOrigin) / scene_LightTileParams.z);
             int tileCount = tileLightCount(punctualTilePos);
             // 计数写满槽位说明该图块可能溢出，回退为全灯循环，保证一盏都不漏
             bool listOverflow = tileCount >= int(scene_LightTileListParams.z);
             int iterLimit = listOverflow ? lightTotal : min(tileCount, lightTotal);
 
-            for (int s = 0; s < LIGHT_TEX_ITER_MAX; s++) {
+            for (int s = 0; s < LIGHT_ITER_MAX; s++) {
               if (s >= iterLimit) {
                 break;
               }
@@ -553,54 +438,39 @@ Shader "Pipeline/DeferredLighting" {
               }
             }
           #else
-            // WebGL1：uniform 数组不能用运行期下标，仍按全灯循环 + 位掩码测试。
-            #ifdef SCENE_POINT_LIGHT_COUNT
-              for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
-                if (i >= pointLightCount) {
-                  break;
+            // WebGL1：没有索引列表纹理的低位读取优势，仍按全灯循环 + 位掩码测试，
+            // 灯数据同样从纹理取，容量与 WebGL2 一致。
+            for (int i = 0; i < LIGHT_ITER_MAX; i++) {
+              if (i >= lightTotal) {
+                break;
+              }
+              if (i < pointLightCount) {
+                if (lightAffectsTile(i, rendererLayer, lightTexelCullingMask(i))) {
+                  color += evalPointLightTex(i, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
                 }
-                if (lightAffectsTile(i, rendererLayer, scene_PointLightCullingMask[i])) {
-                  color += evalPointLight(i, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
+              } else {
+                if (lightAffectsTile(i, rendererLayer, lightTexelCullingMask(i))) {
+                  color += evalSpotLightTex(i - pointLightCount, i - pointLightCount, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
                 }
               }
-            #endif
-
-            #ifdef SCENE_POINT_LIGHT_COUNT
-              const int pointLightBase = SCENE_POINT_LIGHT_COUNT;
-            #else
-              const int pointLightBase = 0;
-            #endif
-
-            #ifdef SCENE_SPOT_LIGHT_COUNT
-              for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
-                if (i >= spotLightCount) {
-                  break;
-                }
-                if (lightAffectsTile(pointLightBase + i, rendererLayer, scene_SpotLightCullingMask[i])) {
-                  color += evalSpotLight(i, i, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
-                }
-              }
-            #endif
+            }
           #endif
         #else
-          // 没开图块剔除（纯前向等价路径）：遍历全部灯
-          #ifdef SCENE_POINT_LIGHT_COUNT
-            for (int i = 0; i < SCENE_POINT_LIGHT_COUNT; i++) {
-              if (i >= pointLightCount) {
-                break;
-              }
-              color += evalPointLight(i, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
+          // 没开图块剔除（纯前向等价路径）：遍历全部灯，灯数据同样从纹理取。
+          for (int i = 0; i < LIGHT_ITER_MAX; i++) {
+            if (i >= lightTotal) {
+              break;
             }
-          #endif
-
-          #ifdef SCENE_SPOT_LIGHT_COUNT
-            for (int i = 0; i < SCENE_SPOT_LIGHT_COUNT; i++) {
-              if (i >= spotLightCount) {
-                break;
+            if (i < pointLightCount) {
+              if (!isRendererCulledByLight(rendererLayer, lightTexelCullingMask(i))) {
+                color += evalPointLightTex(i, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
               }
-              color += evalSpotLight(i, i, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
+            } else {
+              if (!isRendererCulledByLight(rendererLayer, lightTexelCullingMask(i))) {
+                color += evalSpotLightTex(i - pointLightCount, i - pointLightCount, positionWS, normal, viewDir, f0, specularF90, diffuseColor, roughness, energyCompensation);
+              }
             }
-          #endif
+          }
         #endif
 
         // Specular IBL: prefiltered environment probe sampled at roughness-mapped LOD plus the

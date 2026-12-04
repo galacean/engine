@@ -8,6 +8,7 @@ import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
+import { LightTileCulling } from "./LightTileCulling";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
@@ -332,6 +333,10 @@ export abstract class BaseRenderPipeline {
     const scaleActive = this._renderWidth !== Math.round(pixelViewport.width) || this._renderHeight !== Math.round(pixelViewport.height);
     context.renderWidth = this._renderWidth;
     context.renderHeight = this._renderHeight;
+
+    // 灯数据纹理每帧上传一次，三条路径（前向 / 前向+ / 延迟）共用同一份，
+    // 与图块剔除解耦，因此纯前向也能跑满 MAX_LIGHT_DATA 盏灯。
+    LightTileCulling.updateLightData(camera);
 
     // Check if need to create internal color texture or grab texture
     // 非 1 的 renderScale 必须走内部目标，否则放大这一步没有来源

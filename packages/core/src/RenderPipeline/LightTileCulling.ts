@@ -53,6 +53,119 @@ export class LightTileCulling {
   private static readonly _viewProjection = new Matrix();
 
   /**
+   * 三路径共用的灯数据纹理状态。按相机缓存，尺寸不变就复用。
+   */
+  private static readonly _lightDataStates = new WeakMap<
+    Camera,
+    { texture: Texture2D | null; width: number; height: number; data: Float32Array; params: Vector4 }
+  >();
+
+  /**
+   * 把场景里的点光、聚光写进灯数据纹理并绑到场景数据。
+   * @remarks
+   * 前向、前向+、延迟三条路径都从这张纹理取灯，与图块剔除解耦：即使不开图块剔除，
+   * 灯数据也照样上传，所以纯前向路径也能跑满 {@link LightTileCulling.MAX_LIGHT_DATA} 盏灯。
+   * @returns 实际进纹理的灯数与被截断的灯数
+   */
+  static updateLightData(camera: Camera): { packed: number; truncated: number } {
+    const lightManager = (<any>camera.scene!._lightManager) as {
+      _pointLights: DisorderedArray<PointLight>;
+      _spotLights: DisorderedArray<SpotLight>;
+    };
+    const pointLights = lightManager._pointLights;
+    const spotLights = lightManager._spotLights;
+    return LightTileCulling._uploadLightData(camera, pointLights, spotLights);
+  }
+
+  private static _uploadLightData(
+    camera: Camera,
+    pointLights: DisorderedArray<PointLight>,
+    spotLights: DisorderedArray<SpotLight>
+  ): { packed: number; truncated: number } {
+    const perLight = LightTileCulling.LIGHT_DATA_TEXELS;
+    const perRow = LightTileCulling.LIGHT_DATA_LIGHTS_PER_ROW;
+    const pointCount = pointLights.length;
+    const spotCount = spotLights.length;
+    const total = Math.min(pointCount + spotCount, LightTileCulling.MAX_LIGHT_DATA);
+    const packedPoint = Math.min(pointCount, total);
+    const packedSpot = total - packedPoint;
+    const rows = Math.max(1, Math.ceil(total / perRow));
+    const width = perRow * perLight;
+
+    let state = LightTileCulling._lightDataStates.get(camera);
+    if (!state) {
+      state = { texture: null, width: 0, height: 0, data: new Float32Array(0), params: new Vector4() };
+      LightTileCulling._lightDataStates.set(camera, state);
+    }
+    if (!state.texture || state.width !== width || state.height !== rows) {
+      state.texture?.destroy();
+      const texture = new Texture2D(
+        camera.engine,
+        width,
+        rows,
+        TextureFormat.R32G32B32A32,
+        false,
+        false,
+        TextureUsage.Dynamic
+      );
+      texture.filterMode = TextureFilterMode.Point;
+      texture.wrapModeU = TextureWrapMode.Clamp;
+      texture.wrapModeV = TextureWrapMode.Clamp;
+      texture.name = "LightData";
+      state.texture = texture;
+      state.data = new Float32Array(width * rows * 4);
+      state.width = width;
+      state.height = rows;
+    }
+
+    const data = state.data;
+    data.fill(0);
+
+    for (let i = 0; i < total; i++) {
+      const light = i < packedPoint ? pointLights.get(i) : spotLights.get(i - packedPoint);
+      const row = Math.floor(i / perRow);
+      const col = i - row * perRow;
+      const base = (row * width + col * perLight) * 4;
+
+      const position = light.entity.transform.worldPosition;
+      data[base] = position.x;
+      data[base + 1] = position.y;
+      data[base + 2] = position.z;
+      data[base + 3] = light.distance;
+
+      const color = light.color;
+      data[base + 4] = color.r;
+      data[base + 5] = color.g;
+      data[base + 6] = color.b;
+      data[base + 7] = 0;
+
+      if (i >= packedPoint) {
+        const spot = <SpotLight>light;
+        const direction = spot.direction;
+        data[base + 8] = direction.x;
+        data[base + 9] = direction.y;
+        data[base + 10] = direction.z;
+        data[base + 11] = Math.cos(spot.angle);
+        data[base + 12] = Math.cos(spot.angle + spot.penumbra);
+      }
+
+      // 图层掩码拆成两个 16 位放进纹素 3 的 y / z，与 shader 里 ivec2 形式的 cullingMask 对齐。
+      const cullingMask = light.cullingMask;
+      data[base + 13] = cullingMask & 65535;
+      data[base + 14] = (cullingMask >>> 16) & 65535;
+    }
+
+    state.texture!.setPixelBuffer(data);
+    state.params.set(perRow, rows, packedPoint, packedSpot);
+
+    const sceneShaderData = camera.scene!.shaderData;
+    sceneShaderData.setTexture("scene_LightDataTexture", state.texture);
+    sceneShaderData.setVector4("scene_LightDataParams", state.params);
+
+    return { packed: total, truncated: pointCount + spotCount - total };
+  }
+
+  /**
    * 最近一次 {@link update} 的统计，用于验证与埋点。
    */
   readonly stats = {
@@ -93,11 +206,6 @@ export class LightTileCulling {
   private readonly _tileParams = new Vector4();
   private readonly _maskParams = new Vector4();
   private readonly _tileOrigin = new Vector2();
-  private _lightDataTexture: Texture2D | null = null;
-  private _lightDataWidth = 0;
-  private _lightDataHeight = 0;
-  private _lightData = new Float32Array(0);
-  private readonly _lightDataParams = new Vector4();
   private readonly _listParams = new Vector4();
 
   constructor(engine: Engine) {
@@ -138,19 +246,9 @@ export class LightTileCulling {
     return this._listParams;
   }
 
-  /** 灯数据纹理的 `(每行灯数, 行数, 点光数, 聚光数)`。 */
-  get lightDataParams(): Vector4 {
-    return this._lightDataParams;
-  }
-
   /** 视口原点（像素），对应 shader 的 `scene_LightTileOrigin`。 */
   get tileOrigin(): Vector2 {
     return this._tileOrigin;
-  }
-
-  /** 灯数据纹理；未生成过时为 `null`。 */
-  get lightDataTexture(): Texture2D | null {
-    return this._lightDataTexture;
   }
 
   /**
@@ -282,7 +380,10 @@ export class LightTileCulling {
 
     this._pack(tileBits, tilesX, tilesY);
     this._packIndices(tileBits, tilesX, tilesY);
-    this._packLightData(lights, pointCount, camera);
+    // 灯数据纹理的上传统一走静态入口，纯前向路径也会调用它，保证三路径共用同一份数据。
+    const upload = LightTileCulling._uploadLightData(camera, pointLights, spotLights);
+    this.stats.packedLights = upload.packed;
+    this.stats.truncatedLights = upload.truncated;
 
     // w 存「可被图块剔除的灯数」：shader 里灯序号 ≥ 它的灯跳过图块判定，始终参与。
     this._tileParams.set(tilesX, tilesY, tileSize, culledCount);
@@ -320,95 +421,8 @@ export class LightTileCulling {
     this._indicesTexture = null;
     this._countTexture?.destroy();
     this._countTexture = null;
-    this._lightDataTexture?.destroy();
-    this._lightDataTexture = null;
   }
 
-  /**
-   * 把灯的属性写进一张浮点纹理，并绑到场景数据。
-   * @remarks
-   * 每盏灯占 {@link LightTileCulling.LIGHT_DATA_TEXELS} 个纹素：
-   * `(位置 xyz, 距离)`、`(颜色 rgb, 0)`、`(方向 xyz, 角度余弦)`、`(半影余弦, 掩码低 16 位, 掩码高 16 位, 0)`。
-   * 点光的方向、角度与半影写 0，聚光按灯自身的世界朝向填。
-   *
-   * 这张纹理是去掉 `SCENE_POINT_LIGHT_COUNT` 编译期上限的基础：灯数改由
-   * `scene_LightDataParams.zw` 提供，延迟光照直接从纹理取灯，材质不需要因为灯数变化重新编译。
-   */
-  private _packLightData(lights: Array<PointLight | SpotLight>, pointCount: number, camera: Camera): void {
-    const perLight = LightTileCulling.LIGHT_DATA_TEXELS;
-    const perRow = LightTileCulling.LIGHT_DATA_LIGHTS_PER_ROW;
-    const total = Math.min(lights.length, LightTileCulling.MAX_LIGHT_DATA);
-    const spotCount = total - Math.min(pointCount, total);
-    const rows = Math.max(1, Math.ceil(total / perRow));
-    const width = perRow * perLight;
-
-    this.stats.packedLights = total;
-    this.stats.truncatedLights = lights.length - total;
-
-    this._resizeLightData(width, rows);
-    const data = this._lightData;
-    data.fill(0);
-
-    for (let i = 0; i < total; i++) {
-      const light = lights[i];
-      const row = Math.floor(i / perRow);
-      const col = i - row * perRow;
-      const base = (row * width + col * perLight) * 4;
-
-      const position = light.entity.transform.worldPosition;
-      data[base] = position.x;
-      data[base + 1] = position.y;
-      data[base + 2] = position.z;
-      data[base + 3] = light.distance;
-
-      const color = light.color;
-      data[base + 4] = color.r;
-      data[base + 5] = color.g;
-      data[base + 6] = color.b;
-      data[base + 7] = 0;
-
-      // 图层掩码拆成两个 16 位放进纹素 3 的 y / z，与 shader 里 ivec2 形式的
-      // cullingMask 对齐；着色器读纹理即可完成图层剔除，不必再依赖 uniform 数组。
-      const cullingMask = light.cullingMask;
-      data[base + 13] = cullingMask & 65535;
-      data[base + 14] = (cullingMask >>> 16) & 65535;
-
-      if (i >= pointCount) {
-        const spot = <SpotLight>light;
-        const direction = spot.direction;
-        data[base + 8] = direction.x;
-        data[base + 9] = direction.y;
-        data[base + 10] = direction.z;
-        data[base + 11] = Math.cos(spot.angle);
-        data[base + 12] = Math.cos(spot.angle + spot.penumbra);
-      }
-    }
-
-    this._lightDataTexture!.setPixelBuffer(data);
-    this._lightDataParams.set(perRow, rows, Math.min(pointCount, total), spotCount);
-
-    const sceneShaderData = camera.scene!.shaderData;
-    sceneShaderData.setTexture("scene_LightDataTexture", this._lightDataTexture);
-    sceneShaderData.setVector4("scene_LightDataParams", this._lightDataParams);
-  }
-
-  /** 灯数据纹理按灯数规模重建，尺寸不变时复用。 */
-  private _resizeLightData(width: number, height: number): void {
-    if (this._lightDataTexture && this._lightDataWidth === width && this._lightDataHeight === height) {
-      return;
-    }
-
-    this._lightDataTexture?.destroy();
-    const texture = new Texture2D(this._engine, width, height, TextureFormat.R32G32B32A32, false, false, TextureUsage.Dynamic);
-    texture.filterMode = TextureFilterMode.Point;
-    texture.wrapModeU = TextureWrapMode.Clamp;
-    texture.wrapModeV = TextureWrapMode.Clamp;
-    texture.name = "LightData";
-    this._lightDataTexture = texture;
-    this._lightData = new Float32Array(width * height * 4);
-    this._lightDataWidth = width;
-    this._lightDataHeight = height;
-  }
 
   /**
    * 在图块数量变化时重建位域与纹理。

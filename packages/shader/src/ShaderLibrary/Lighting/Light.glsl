@@ -4,10 +4,36 @@
 
 ivec4 renderer_Layer;
 
-// 运行时灯数：(点光数, 聚光数, 0, 0)。灯数据仍走 uniform 数组，数组长度由固定的
-// SCENE_POINT_LIGHT_COUNT / SCENE_SPOT_LIGHT_COUNT 决定，循环读到这里的计数就 break，
-// 因此增删灯只改 uniform、不触发材质重编译。
+// 运行时灯数：(点光数, 聚光数, 0, 0)。灯数据一律从灯数据纹理取，纹理容量由 CPU 侧
+// 决定（MAX_LIGHT_DATA），shader 侧不再有 uniform 数组容量上限，循环读到这里的计数就 break。
 vec4 scene_LightCounts;
+
+// 灯数据纹理：一盏灯占 4 个 RGBA32F 纹素 —— (位置 xyz, 距离)、(颜色 rgb, 0)、
+// (方向 xyz, 角度余弦)、(半影余弦, 图层掩码低 16 位, 图层掩码高 16 位, 0)，一行 64 盏。
+sampler2D scene_LightDataTexture;
+// (每行盏数, 行数, 点光数, 聚光数)
+vec4 scene_LightDataParams;
+
+// 每盏灯的纹素数，与 CPU 侧 LightTileCulling.LIGHT_DATA_TEXELS 对应。
+const int LIGHT_DATA_TEXELS = 4;
+// 灯循环的统一上界，与 CPU 侧 MAX_LIGHT_DATA 对应；真实灯数由 scene_LightCounts 截断。
+const int LIGHT_ITER_MAX = 256;
+
+vec4 fetchLightTexel(int lightIndex, int texel) {
+    int perRow = int(scene_LightDataParams.x);
+    int row = lightIndex / perRow;
+    int col = lightIndex - row * perRow;
+    vec2 uv = vec2(
+        (float(col * LIGHT_DATA_TEXELS + texel) + 0.5) / float(perRow * LIGHT_DATA_TEXELS),
+        (float(row) + 0.5) / scene_LightDataParams.y
+    );
+    return texture2D(scene_LightDataTexture, uv);
+}
+
+ivec2 lightTexelCullingMask(int lightIndex) {
+    vec4 texel3 = fetchLightTexel(lightIndex, 3);
+    return ivec2(int(texel3.y + 0.5), int(texel3.z + 0.5));
+}
 #ifndef GRAPHICS_API_WEBGL2
     bool isBitSet(float value, float mask, float bitIndex){
         return mod(floor(value / pow(2.0, bitIndex)), 2.0) == 1.0 && mod(floor(mask / pow(2.0, bitIndex)), 2.0) == 1.0;
@@ -101,69 +127,52 @@ vec4 scene_LightTileListParams;
 
 
 // Point light
-#ifdef SCENE_POINT_LIGHT_COUNT
+struct PointLight {
+    vec3 color;
+    vec3 position;
+    float distance;
+};
 
-    struct PointLight {
-        vec3 color;
-        vec3 position;
-        float distance;
-    };
+PointLight getPointLight(int index){
+    PointLight light;
+    vec4 texel0 = fetchLightTexel(index, 0);
+    vec4 texel1 = fetchLightTexel(index, 1);
+    light.position = texel0.xyz;
+    light.distance = texel0.w;
+    light.color = texel1.rgb;
+    return light;
+}
 
-    ivec2 scene_PointLightCullingMask[ SCENE_POINT_LIGHT_COUNT ];
-    vec3 scene_PointLightColor[ SCENE_POINT_LIGHT_COUNT ];
-    vec3 scene_PointLightPosition[ SCENE_POINT_LIGHT_COUNT ];
-    float scene_PointLightDistance[ SCENE_POINT_LIGHT_COUNT ];
-
-    #ifdef GRAPHICS_API_WEBGL2
-        PointLight getPointLight(int index){
-            PointLight light;
-            light.color = scene_PointLightColor[index];
-            light.position = scene_PointLightPosition[index];
-            light.distance = scene_PointLightDistance[index];
-
-            return light;
-        }
-    #endif
-
-#endif
+PointLight getPointLightAt(int pointIndex){
+    // 点光在灯数据纹理里排在图块灯序号的前面，序号直接就是 pointIndex。
+    return getPointLight(pointIndex);
+}
 
 
 // Spot light
-#ifdef SCENE_SPOT_LIGHT_COUNT
+struct SpotLight {
+    vec3 color;
+    vec3 position;
+    vec3 direction;
+    float distance;
+    float angleCos;
+    float penumbraCos;
+};
 
-    struct SpotLight {
-        vec3 color;
-        vec3 position;
-        vec3 direction;
-        float distance;
-        float angleCos;
-        float penumbraCos;
-    };
-
-    ivec2 scene_SpotLightCullingMask[ SCENE_SPOT_LIGHT_COUNT ];
-    vec3 scene_SpotLightColor[ SCENE_SPOT_LIGHT_COUNT ];
-    vec3 scene_SpotLightPosition[ SCENE_SPOT_LIGHT_COUNT ];
-    vec3 scene_SpotLightDirection[ SCENE_SPOT_LIGHT_COUNT ];
-    float scene_SpotLightDistance[ SCENE_SPOT_LIGHT_COUNT ];
-    float scene_SpotLightAngleCos[ SCENE_SPOT_LIGHT_COUNT ];
-    float scene_SpotLightPenumbraCos[ SCENE_SPOT_LIGHT_COUNT ];
-
-    #ifdef GRAPHICS_API_WEBGL2
-        SpotLight getSpotLight(int index){
-            SpotLight light;
-            light.color = scene_SpotLightColor[index];
-            light.position = scene_SpotLightPosition[index];
-            light.direction = scene_SpotLightDirection[index];
-            light.distance = scene_SpotLightDistance[index];
-            light.angleCos = scene_SpotLightAngleCos[index];
-            light.penumbraCos = scene_SpotLightPenumbraCos[index];
-
-            return light;
-        }
-    #endif
-
-
-#endif
+SpotLight getSpotLight(int index){
+    SpotLight light;
+    vec4 texel0 = fetchLightTexel(index, 0);
+    vec4 texel1 = fetchLightTexel(index, 1);
+    vec4 texel2 = fetchLightTexel(index, 2);
+    vec4 texel3 = fetchLightTexel(index, 3);
+    light.position = texel0.xyz;
+    light.distance = texel0.w;
+    light.color = texel1.rgb;
+    light.direction = texel2.xyz;
+    light.angleCos = texel2.w;
+    light.penumbraCos = texel3.x;
+    return light;
+}
 
 // Ambient light
 struct EnvMapLight {
