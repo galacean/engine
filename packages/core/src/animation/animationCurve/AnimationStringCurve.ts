@@ -11,18 +11,4 @@ export class AnimationStringCurve extends AnimationCurve<string> {
   static readonly _isCopyMode = false;
   /** @internal */
   static readonly _supportInterpolationMode = false;
-
-  /**
-   * @internal
-   */
-  static _lerpValue(srcValue: string, _destValue: string): string {
-    return srcValue;
-  }
-
-  /**
-   * @internal
-   */
-  static _additiveValue(value: string, _weight: number, _source: string): string {
-    return value;
-  }
 }

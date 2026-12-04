@@ -571,6 +571,21 @@ describe("AnimationCurve flat storage", () => {
     expect(preciseCurve.evaluate(0.1)).toBe(1);
   });
 
+  it.each([0.5, NaN])("rejects keyframe index %s without modifying existing keyframes", (index) => {
+    const curve = new AnimationVector2Curve();
+    const keys = [
+      { time: 0, value: new Vector2(1, 2) },
+      { time: 1, value: new Vector2(3, 4) }
+    ];
+    curve.setKeys(keys);
+
+    expect(() => curve.getKey(index)).toThrow(RangeError);
+    expect(() => curve.setKey(index, { time: 2, value: new Vector2(5, 6) })).toThrow(RangeError);
+    expect(() => curve.removeKey(index)).toThrow(RangeError);
+    expect(curve.keyCount).toBe(keys.length);
+    expect([curve.getKey(0), curve.getKey(1)]).toEqual(keys);
+  });
+
   it("throws on out-of-range indices and mismatched _setKeyBuffers buffer lengths", () => {
     const curve = new AnimationVector3Curve();
     expect(() => curve.getKey(0)).toThrow(RangeError);

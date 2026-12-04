@@ -11,18 +11,4 @@ export class AnimationBoolCurve extends AnimationCurve<boolean> {
   static readonly _isCopyMode = false;
   /** @internal */
   static readonly _supportInterpolationMode = false;
-
-  /**
-   * @internal
-   */
-  static _lerpValue(srcValue: boolean, _destValue: boolean): boolean {
-    return srcValue;
-  }
-
-  /**
-   * @internal
-   */
-  static _additiveValue(value: boolean, _weight: number, _source: boolean): boolean {
-    return value;
-  }
 }

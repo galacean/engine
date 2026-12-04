@@ -1,10 +1,14 @@
 import {
   AnimationArrayCurve,
+  AnimationBoolCurve,
   AnimationClip,
   AnimationColorCurve,
   AnimationEvent,
   AnimationFloatCurve,
   AnimationQuaternionCurve,
+  AnimationRectCurve,
+  AnimationRefCurve,
+  AnimationStringCurve,
   AnimationVector3Curve,
   Animator,
   AnimatorConditionMode,
@@ -25,7 +29,7 @@ import {
 } from "@galacean/engine-core";
 import "@galacean/engine-loader";
 import type { GLTFResource } from "@galacean/engine-loader";
-import { Color, Quaternion, Vector3 } from "@galacean/engine-math";
+import { Color, Quaternion, Rect, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { glbResource } from "./model/fox";
@@ -329,6 +333,65 @@ describe("Animator test", function () {
     } finally {
       entity.destroy();
       clip.destroy();
+    }
+  });
+
+  it("applies discrete curves only above half weight on upper override and additive layers", () => {
+    class DiscreteTarget extends Script {
+      flag = false;
+      label = "";
+      reference: GLTFResource | null = null;
+      rect = new Rect();
+    }
+
+    const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+    const target = entity.addComponent(DiscreteTarget);
+    const targetRect = target.rect;
+    const upperClip = new AnimationClip("upper");
+    const basePose = { flag: false, label: "base", reference: resource, rect: new Rect(1, 2, 3, 4) };
+    const upperPose = { flag: true, label: "upper", reference: null, rect: new Rect(5, 6, 7, 8) };
+    for (const [clip, pose] of [
+      [baseClip, basePose],
+      [upperClip, upperPose]
+    ] as const) {
+      const boolCurve = new AnimationBoolCurve();
+      boolCurve.addKey({ time: 1, value: pose.flag });
+      clip.addCurveBinding("", DiscreteTarget, "flag", boolCurve);
+      const stringCurve = new AnimationStringCurve();
+      stringCurve.addKey({ time: 1, value: pose.label });
+      clip.addCurveBinding("", DiscreteTarget, "label", stringCurve);
+      const refCurve = new AnimationRefCurve();
+      refCurve.addKey({ time: 1, value: pose.reference });
+      clip.addCurveBinding("", DiscreteTarget, "reference", refCurve);
+      const rectCurve = new AnimationRectCurve();
+      rectCurve.addKey({ time: 1, value: pose.rect });
+      clip.addCurveBinding("", DiscreteTarget, "rect", rectCurve);
+    }
+
+    const upperLayer = new AnimatorControllerLayer("upper");
+    upperLayer.stateMachine.addState("upper").clip = upperClip;
+    localAnimator.animatorController.addLayer(upperLayer);
+
+    try {
+      localAnimator.play("loop", 0);
+      localAnimator.play("upper", 1);
+      for (const mode of [AnimatorLayerBlendingMode.Override, AnimatorLayerBlendingMode.Additive]) {
+        upperLayer.blendingMode = mode;
+        for (const weight of [0, 0.25, 0.5, 0.75, 1]) {
+          upperLayer.weight = weight;
+          updateAnimator(localAnimator, 0);
+          const expected = weight > 0.5 ? upperPose : basePose;
+          expect(target.flag).toBe(expected.flag);
+          expect(target.label).toBe(expected.label);
+          expect(target.reference).toBe(expected.reference);
+          expect(target.rect).toBe(targetRect);
+          expect(target.rect).toEqual(expected.rect);
+        }
+      }
+    } finally {
+      entity.destroy();
+      upperClip.destroy();
+      baseClip.destroy();
     }
   });
 

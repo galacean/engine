@@ -506,7 +506,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   private _checkIndex(index: number): void {
-    if (index < 0 || index >= this._keyCount) {
+    if (!Number.isInteger(index) || index < 0 || index >= this._keyCount) {
       throw new RangeError(`Keyframe index ${index} out of range [0, ${this._keyCount}).`);
     }
   }

@@ -104,7 +104,10 @@ export class AnimationClipDecoder {
             this._decodeDiscreteCurve(curve, bufferReader, keyCount, () => bufferReader.nextStr());
             break;
           default: {
-            const Curve = numericCurves.get(curveType)!;
+            const Curve = numericCurves.get(curveType);
+            if (!Curve) {
+              throw new Error(`Unsupported animation curve type: ${curveType}.`);
+            }
             curve = new Curve();
             this._decodeNumericCurve(curve, bufferReader, keyCount, Curve._keyValueSize!);
           }

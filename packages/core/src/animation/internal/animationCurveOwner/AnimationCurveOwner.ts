@@ -164,33 +164,40 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   applyValue(value: V, weight: number, additive: boolean): void {
     const cureType = this.cureType;
 
-    if (additive) {
-      const assembler = this._assembler;
-
+    if (!additive && weight === 1.0) {
       if (cureType._isCopyMode) {
-        cureType._additiveValue!(value, weight, this.referenceTargetValue);
+        cureType._setValue(value, this.referenceTargetValue);
       } else {
-        const originValue = assembler.getTargetValue();
-        const additiveValue = cureType._additiveValue!(value, weight, originValue);
-        assembler.setTargetValue(additiveValue);
+        this._assembler.setTargetValue(value);
       }
-    } else {
-      if (weight === 1.0) {
+      return;
+    }
+
+    if (!cureType._supportInterpolationMode) {
+      if (weight > 0.5) {
         if (cureType._isCopyMode) {
           cureType._setValue(value, this.referenceTargetValue);
         } else {
           this._assembler.setTargetValue(value);
         }
-      } else {
-        if (cureType._isCopyMode) {
-          const targetValue = this.referenceTargetValue;
-          cureType._lerpValue!(targetValue, value, weight, targetValue);
-        } else {
-          const originValue = this._assembler.getTargetValue();
-          const lerpValue = cureType._lerpValue!(originValue, value, weight);
-          this._assembler.setTargetValue(lerpValue);
-        }
       }
+      return;
+    }
+
+    if (cureType._isCopyMode) {
+      const targetValue = this.referenceTargetValue;
+      if (additive) {
+        cureType._additiveValue!(value, weight, targetValue);
+      } else {
+        cureType._lerpValue!(targetValue, value, weight, targetValue);
+      }
+    } else {
+      const assembler = this._assembler;
+      const originValue = assembler.getTargetValue();
+      const result = additive
+        ? cureType._additiveValue!(value, weight, originValue)
+        : cureType._lerpValue!(originValue, value, weight);
+      assembler.setTargetValue(result);
     }
   }
 
