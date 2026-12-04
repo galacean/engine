@@ -136,7 +136,25 @@ Shader "PBR" {
         
     SubShader "Default" {
       UsePass "Pipeline/ShadowCaster/Default/ShadowCaster"
-      UsePass "Pipeline/DepthOnly/Default/DepthOnly"
+
+      Pass "DepthOnly" {
+        Tags { pipelineStage = "DepthOnly" }
+
+        RenderQueueType renderQueueType;
+        CullMode rasterStateCullMode;
+
+        RasterState = {
+          CullMode = rasterStateCullMode;
+        }
+
+        RenderQueueType = renderQueueType;
+
+        VertexShader = depthOnlyVertex;
+        FragmentShader = depthOnlyFragment;
+
+        #define MATERIAL_NEED_TILING_OFFSET
+        #include "ShaderLibrary/Pipeline/DepthPrepass.glsl"
+      }
 
       Pass "Forward Pass" {
         Tags { pipelineStage = "Forward"} 
@@ -172,6 +190,26 @@ Shader "PBR" {
         FragmentShader = PBRFragment;
 
         #include "ShaderLibrary/PBR/ForwardPassPBR.glsl"
+      }
+
+      Pass "DepthNormals" {
+        Tags { pipelineStage = "DepthNormals" }
+
+        RenderQueueType renderQueueType;
+        CullMode rasterStateCullMode;
+
+        RasterState = {
+          CullMode = rasterStateCullMode;
+        }
+
+        RenderQueueType = renderQueueType;
+
+        VertexShader = depthNormalsVertex;
+        FragmentShader = depthNormalsFragment;
+
+        #define MATERIAL_HAS_ROUGHNESS
+        #define MATERIAL_NEED_TILING_OFFSET
+        #include "ShaderLibrary/Pipeline/DepthNormals.glsl"
       }
     }
   }

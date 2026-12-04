@@ -9,6 +9,7 @@ import {
   ShaderLanguage,
   StencilOperation
 } from "@galacean/engine-core";
+import { ShaderMacroProcessor } from "@galacean/engine-core/src/shader/ShaderMacroProcessor";
 import { ShaderCompiler as ShaderCompilerRelease } from "@galacean/engine-shader-compiler";
 import { ShaderPrecompiler } from "@galacean/engine-shader-compiler/precompile";
 import { ShaderAnalyzer } from "@galacean/engine-shader-analyzer";
@@ -298,12 +299,18 @@ describe("ShaderCompiler", async () => {
     expect(shader.name).to.equal("PBR");
     expect(subShader.name).to.equal("Default");
     expect(pass1.name).to.equal("Forward Pass");
-    expect(passList.length).to.eq(3);
+    expect(passList.length).to.eq(4);
 
-    // Pass (ShadowCaster and DepthOnly are UsePass from Utility shaders)
+    // Pass (ShadowCaster is UsePass; DepthOnly, Forward Pass, and DepthNormals are inline)
     expect(passList[0].isUsePass).to.be.true;
-    expect(passList[1].isUsePass).to.be.true;
+    expect(passList[0].name).to.equal("Pipeline/ShadowCaster/Default/ShadowCaster");
+    expect(Boolean(passList[1].isUsePass)).to.be.false;
+    expect(passList[1].name).to.equal("DepthOnly");
+    expect(passList[1].tags).to.deep.include({ pipelineStage: "DepthOnly" });
     expect(passList[2].name).eq("Forward Pass");
+    expect(Boolean(passList[3].isUsePass)).to.be.false;
+    expect(passList[3].name).to.equal("DepthNormals");
+    expect(passList[3].tags).to.deep.include({ pipelineStage: "DepthNormals" });
 
     // renderState
     expect(pass1.renderStates).not.be.null;
@@ -342,6 +349,178 @@ describe("ShaderCompiler", async () => {
       { name: "MATERIAL_ENABLE_TRANSMISSION" },
       { name: "MATERIAL_HAS_THICKNESS" }
     ]);
+  });
+
+  it("Pipeline/DepthOnly and Pipeline/DepthNormals shared DepthPrepass base and macro isolation", async () => {
+    const depthOnlySource = await readFile("../packages/shader/src/Shaders/Pipeline/DepthOnly.shader");
+    const parsedDepthOnly = shaderCompilerRelease._parseShaderSource(depthOnlySource);
+    const depthOnlyPasses = parsedDepthOnly.subShaders[0].passes;
+    expect(depthOnlyPasses.length).to.equal(1);
+    expect(depthOnlyPasses[0].name).to.equal("DepthOnly");
+    expect(depthOnlyPasses[0].tags).to.deep.include({ pipelineStage: "DepthOnly" });
+    expect(depthOnlyPasses[0].renderStates.variableMap).to.include({
+      [RenderStateElementKey.RasterStateCullMode]: "rasterStateCullMode",
+      [RenderStateElementKey.RenderQueueType]: "renderQueueType"
+    });
+
+    // Opaque DepthOnly (all Varyings members compiled out) and full AlphaCutoff + BlendShape + Skin DepthOnly
+    glslValidate(engine, depthOnlySource, shaderCompilerRelease, []);
+    glslValidate(engine, depthOnlySource, shaderCompilerRelease, [
+      { name: "MATERIAL_IS_ALPHA_CUTOFF" },
+      { name: "MATERIAL_HAS_BASETEXTURE" },
+      { name: "MATERIAL_NEED_TILING_OFFSET" },
+      { name: "RENDERER_ENABLE_VERTEXCOLOR" },
+      { name: "RENDERER_HAS_UV" },
+      { name: "RENDERER_HAS_TANGENT" },
+      { name: "RENDERER_HAS_SKIN" },
+      { name: "RENDERER_JOINTS_NUM", value: "8" },
+      { name: "RENDERER_HAS_BLENDSHAPE" }
+    ]);
+
+    const depthOnlyCompiled = shaderCompilerRelease._parseShaderPass(
+      depthOnlyPasses[0].contents,
+      depthOnlyPasses[0].vertexEntry,
+      depthOnlyPasses[0].fragmentEntry,
+      ShaderLanguage.GLSLES300
+    )!;
+    const depthOnlyOpaqueVert = ShaderMacroProcessor.evaluate(
+      depthOnlyCompiled.vertexShaderInstructions,
+      new Map([["RENDERER_HAS_NORMAL", ""]])
+    );
+    const depthOnlyOpaqueFrag = ShaderMacroProcessor.evaluate(
+      depthOnlyCompiled.fragmentShaderInstructions,
+      new Map([["RENDERER_HAS_NORMAL", ""]])
+    );
+    expect(depthOnlyOpaqueVert).to.include("renderer_MVPMat");
+    expect(depthOnlyOpaqueVert).to.not.include("renderer_NormalMat");
+    expect(depthOnlyOpaqueVert).to.not.include("in vec3 NORMAL");
+    expect(depthOnlyOpaqueVert).to.not.include("in vec4 TANGENT");
+    expect(depthOnlyOpaqueFrag).to.not.include("output_color");
+    expect(depthOnlyOpaqueFrag).to.not.include("packDepthNormals");
+    expect(depthOnlyOpaqueFrag).to.not.include("material_AlphaCutoff");
+
+    const depthNormalsSource = await readFile("../packages/shader/src/Shaders/Pipeline/DepthNormals.shader");
+    const parsed = shaderCompilerRelease._parseShaderSource(depthNormalsSource);
+    const passes = parsed.subShaders[0].passes;
+    expect(passes.length).to.equal(1);
+    expect(passes[0].name).to.equal("DepthNormals");
+    expect(passes[0].tags).to.deep.include({ pipelineStage: "DepthNormals" });
+    expect(passes[0].renderStates.variableMap).to.include({
+      [RenderStateElementKey.RasterStateCullMode]: "rasterStateCullMode",
+      [RenderStateElementKey.RenderQueueType]: "renderQueueType"
+    });
+
+    glslValidate(engine, depthNormalsSource, shaderCompilerRelease, [
+      { name: "MATERIAL_IS_ALPHA_CUTOFF" },
+      { name: "MATERIAL_HAS_BASETEXTURE" },
+      { name: "MATERIAL_HAS_NORMALTEXTURE" },
+      { name: "MATERIAL_OMIT_VERTEX_COLOR" },
+      { name: "RENDERER_ENABLE_VERTEXCOLOR" },
+      { name: "RENDERER_HAS_UV" },
+      { name: "RENDERER_HAS_TANGENT" },
+      { name: "RENDERER_HAS_SKIN" },
+      { name: "RENDERER_JOINTS_NUM", value: "8" },
+      { name: "RENDERER_HAS_BLENDSHAPE" }
+    ]);
+
+    glslValidate(engine, depthNormalsSource, shaderCompilerRelease, [
+      { name: "MATERIAL_HAS_ROUGHNESS" },
+      { name: "MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE" },
+      { name: "MATERIAL_HAS_NORMALTEXTURE" },
+      { name: "RENDERER_HAS_UV" },
+      { name: "RENDERER_HAS_TANGENT" }
+    ]);
+
+    // BlendShape + Skin + Tangent without normal map (!DEPTH_PREPASS_NEED_VERTEX_TANGENT: dummy tangent + applySkinNormal)
+    glslValidate(engine, depthNormalsSource, shaderCompilerRelease, [
+      { name: "RENDERER_HAS_TANGENT" },
+      { name: "RENDERER_HAS_SKIN" },
+      { name: "RENDERER_JOINTS_NUM", value: "8" },
+      { name: "RENDERER_HAS_BLENDSHAPE" }
+    ]);
+
+    // Normal map + vertex normal without vertex tangent (derivative TBN branch)
+    glslValidate(engine, depthNormalsSource, shaderCompilerRelease, [
+      { name: "MATERIAL_HAS_NORMALTEXTURE" },
+      { name: "RENDERER_HAS_UV" }
+    ]);
+
+    const compiled = shaderCompilerRelease._parseShaderPass(
+      passes[0].contents,
+      passes[0].vertexEntry,
+      passes[0].fragmentEntry,
+      ShaderLanguage.GLSLES300
+    )!;
+    const baseFrag = ShaderMacroProcessor.evaluate(
+      compiled.fragmentShaderInstructions,
+      new Map([["RENDERER_HAS_NORMAL", ""]])
+    );
+    expect(baseFrag).to.not.include("material_Roughness");
+    expect(baseFrag).to.not.include("material_RoughnessMetallicTexture");
+    expect(baseFrag).to.not.include("camera_DepthNormalsRoughness");
+
+    const roughnessFrag = ShaderMacroProcessor.evaluate(
+      compiled.fragmentShaderInstructions,
+      new Map([
+        ["RENDERER_HAS_NORMAL", ""],
+        ["MATERIAL_HAS_ROUGHNESS", ""],
+        ["MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE", ""]
+      ])
+    );
+    expect(roughnessFrag).to.include("material_Roughness");
+    expect(roughnessFrag).to.include("material_RoughnessMetallicTexture");
+    expect(roughnessFrag).to.include("camera_DepthNormalsRoughness");
+    expect(roughnessFrag).to.include("getEffectiveRoughness");
+
+    // Built-in PBR / Unlit DepthOnly and DepthNormals passes encode shader-intrinsic traits at compile time (MaterialLoader .mat parity)
+    const pbrPasses = shaderCompilerRelease._parseShaderSource(PBRSource).subShaders[0].passes;
+    for (const idx of [1, 3]) {
+      const pbrCompiled = shaderCompilerRelease._parseShaderPass(
+        pbrPasses[idx].contents,
+        pbrPasses[idx].vertexEntry,
+        pbrPasses[idx].fragmentEntry,
+        ShaderLanguage.GLSLES300
+      )!;
+      const pbrVert = ShaderMacroProcessor.evaluate(
+        pbrCompiled.vertexShaderInstructions,
+        new Map([
+          ["RENDERER_HAS_NORMAL", ""],
+          ["RENDERER_HAS_UV", ""],
+          ["MATERIAL_HAS_BASETEXTURE", ""],
+          ["MATERIAL_IS_ALPHA_CUTOFF", ""]
+        ])
+      );
+      expect(pbrVert).to.include("material_TilingOffset");
+    }
+
+    const unlitSource = await readFile("../packages/shader/src/Shaders/Unlit.shader");
+    const unlitPasses = shaderCompilerRelease._parseShaderSource(unlitSource).subShaders[0].passes;
+    expect(unlitPasses.length).to.equal(4);
+    for (const [idx, stage] of [
+      [1, "DepthOnly"],
+      [3, "DepthNormals"]
+    ] as const) {
+      expect(Boolean(unlitPasses[idx].isUsePass)).to.be.false;
+      expect(unlitPasses[idx].name).to.equal(stage);
+      expect(unlitPasses[idx].tags).to.deep.include({ pipelineStage: stage });
+      const unlitCompiled = shaderCompilerRelease._parseShaderPass(
+        unlitPasses[idx].contents,
+        unlitPasses[idx].vertexEntry,
+        unlitPasses[idx].fragmentEntry,
+        ShaderLanguage.GLSLES300
+      )!;
+      const unlitFrag = ShaderMacroProcessor.evaluate(
+        unlitCompiled.fragmentShaderInstructions,
+        new Map([
+          ["RENDERER_HAS_NORMAL", ""],
+          ["RENDERER_ENABLE_VERTEXCOLOR", ""],
+          ["MATERIAL_IS_ALPHA_CUTOFF", ""]
+        ])
+      );
+      expect(unlitFrag).to.not.include("in float vertexAlpha");
+      expect(unlitFrag).to.not.include("alpha *= vertexAlpha");
+      expect(unlitFrag).to.not.include("material_Roughness");
+    }
   });
 
   it("render state", async () => {
@@ -1231,6 +1410,7 @@ void frag(Varyings input) { gl_FragColor = readColor(input); }`;
       "Effect/Trail.shader",
       "Pipeline/ShadowCaster.shader",
       "Pipeline/DepthOnly.shader",
+      "Pipeline/DepthNormals.shader",
       "PostProcess/Bloom.shader",
       "PostProcess/Uber.shader",
       "PostProcess/FinalSRGB.shader",

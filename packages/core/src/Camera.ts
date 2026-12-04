@@ -42,6 +42,8 @@ export class Camera extends Component {
   /** @internal */
   static _cameraDepthTextureProperty = ShaderProperty.getByName("camera_DepthTexture");
   /** @internal */
+  static _cameraDepthNormalsTextureProperty = ShaderProperty.getByName("camera_DepthNormalsTexture");
+  /** @internal */
   static _cameraOpaqueTextureProperty = ShaderProperty.getByName("camera_OpaqueTexture");
   /** @internal */
   static _cameraAOTextureProperty = ShaderProperty.getByName("camera_AOTexture");
@@ -75,7 +77,9 @@ export class Camera extends Component {
 
   /**
    * Depth texture mode.
-   * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
+   * - `DepthTextureMode.PrePass`: generates `camera_DepthTexture`.
+   * - `DepthTextureMode.DepthNormals`: generates `camera_DepthTexture` and `camera_DepthNormalsTexture` (decoded via `unpackDepthNormals`, roughness defaults to `1.0`).
+   * - `DepthTextureMode.DepthNormalsRoughness`: generates `camera_DepthTexture` and `camera_DepthNormalsTexture` with PBR effective roughness (decoded via `unpackDepthNormals`).
    *
    * @defaultValue `DepthTextureMode.None`
    */
