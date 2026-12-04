@@ -37,7 +37,7 @@ Seed World 对外发布为 **6 个独立灵光闪应用**，完全复用同一�
 3. **自动定位 `PUBLISHER_ROOT` 与 `ASAP_SERVICE_DIR`（多工作树防选错）**：
    - 仅打包时只执行第 2 节；发布时在同级目录扫描：
      - **`PUBLISHER_ROOT`**：在同级 `pugc-flash-app-2*` 目录中，读取 `scripts/app-context.local.json`（只读 `artifactId` 与是否含 `alipayUid`，**严禁打印凭据或 `alipayUid`**），自动选择 `"artifactId": "flashapp-a3c0e021cb8cadb0"` 对应的目录（如 `pugc-flash-app-2-seed-world`）。
-     - **`ASAP_SERVICE_DIR`**：在同级 `asap-service*` 目录中，选择具备 `.venv/bin/python` 且可正常 `import framework.deploy, oss2` 的目录；若单模板试跑/执行报 `ModuleNotFoundError` 或 `InvalidAccessKeyId`，自动切换并探测下一个同级 `asap-service*` checkout，不要卡死在过期调试工作树上。
+     - **`ASAP_SERVICE_DIR`**：在同级 `asap-service*` 目录中，选择具备 `.venv/bin/python` 且可正常 `import framework.deploy, oss2` 的目录；若单模板试跑/执行报 `ModuleNotFoundError` 或 `InvalidAccessKeyId`，自动切换并探测下一个同级 `asap-service*` checkout，不要卡死在过期调试工作树上。切换目录时同时在发布命令中传入 `--asap-python "$ASAP_SERVICE_DIR/.venv/bin/python"`，避免终端残留的旧 `ASAP_PYTHON` 环境变量覆盖新 checkout 的解释器。
    - 仅当所选 `PUBLISHER_ROOT/scripts/app-context.local.json` 与 `~/.config/galacean-flash-app/apps/<artifactId>.local.json` 均缺少 `2099...` 格式 `alipayUid` 时，才提示用户补填。
 
 ## 2. 使用 pnpm 打包（1 次公共构建 + 6 份模板派生）
@@ -97,7 +97,8 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --templates "${TEMPLATES:?请设置用户指定的模板范围}" \
   --engine-root "$ENGINE_WORKTREE_ROOT" \
   --publisher-root "$PUBLISHER_ROOT" \
-  --asap-service-dir "$ASAP_SERVICE_DIR"
+  --asap-service-dir "$ASAP_SERVICE_DIR" \
+  --asap-python "$ASAP_SERVICE_DIR/.venv/bin/python"
 
 # 2A. 所选范围内需要首次申请 ID 时，完成确认后执行
 node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
@@ -106,6 +107,7 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --engine-root "$ENGINE_WORKTREE_ROOT" \
   --publisher-root "$PUBLISHER_ROOT" \
   --asap-service-dir "$ASAP_SERVICE_DIR" \
+  --asap-python "$ASAP_SERVICE_DIR/.venv/bin/python" \
   --timeout 300
 
 # 2B. 所选模板已有 ID 时，按相同范围更新
@@ -115,6 +117,7 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --engine-root "$ENGINE_WORKTREE_ROOT" \
   --publisher-root "$PUBLISHER_ROOT" \
   --asap-service-dir "$ASAP_SERVICE_DIR" \
+  --asap-python "$ASAP_SERVICE_DIR/.venv/bin/python" \
   --timeout 300
 
 # 2C. 部分模板失败时，从发布汇总中取失败的模板 ID，以逗号分隔后设置 FAILED_TEMPLATES
@@ -123,6 +126,7 @@ node "$ENGINE_WORKTREE_ROOT/world/scripts/publish-seed-world-flash-apps.mjs" \
   --engine-root "$ENGINE_WORKTREE_ROOT" \
   --publisher-root "$PUBLISHER_ROOT" \
   --asap-service-dir "$ASAP_SERVICE_DIR" \
+  --asap-python "$ASAP_SERVICE_DIR/.venv/bin/python" \
   --timeout 300
 ```
 
