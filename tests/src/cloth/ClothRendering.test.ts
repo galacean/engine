@@ -1,0 +1,231 @@
+import {
+  Camera,
+  Color,
+  DirectLight,
+  EngineEventType,
+  MeshRenderer,
+  PBRMaterial,
+  PrimitiveMesh,
+  RenderFace,
+  Script,
+  ShadowType,
+  UnlitMaterial,
+  WebGLEngine
+} from "@galacean/engine";
+import { Cloth, ClothRuntime } from "@galacean/engine-cloth";
+import { ShaderCompiler } from "@galacean/engine-shader-compiler";
+import { beforeEach, afterEach, beforeAll, expect, it, vi } from "vitest";
+
+let engine: WebGLEngine;
+let camera: Camera;
+let canvas: HTMLCanvasElement;
+let time: number;
+beforeAll(() => ClothRuntime.initialize());
+beforeEach(async () => {
+  canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 96;
+  time = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => time);
+  engine = await WebGLEngine.create({
+    canvas,
+    shaderCompiler: new ShaderCompiler(),
+    graphicDeviceOptions: { preserveDrawingBuffer: true }
+  });
+  const scene = engine.sceneManager.activeScene!;
+  scene.background.solidColor = new Color(0, 0, 0, 1);
+  const eye = scene.createRootEntity();
+  eye.transform.setPosition(0, 0, 4);
+  camera = eye.addComponent(Camera);
+  camera.isOrthographic = true;
+  camera.orthographicSize = 2;
+  camera.enableHDR = false;
+});
+afterEach(() => {
+  engine.destroy();
+  vi.restoreAllMocks();
+});
+function tick() {
+  time += 1000 / 60;
+  engine.update();
+}
+function makeCloth() {
+  const entity = engine.sceneManager.activeScene!.createRootEntity();
+  entity.transform.setRotation(90, 0, 0);
+  const renderer = entity.addComponent(MeshRenderer);
+  renderer.mesh = PrimitiveMesh.createPlane(engine, 1.6, 1.6);
+  renderer.setMaterial(new UnlitMaterial(engine));
+  const cloth = entity.addComponent(Cloth);
+  cloth.gravity.set(0, 0, 0);
+  return { entity, renderer, cloth };
+}
+function pixel(x = 48) {
+  const gl = canvas.getContext("webgl2")!;
+  const color = new Uint8Array(4);
+  gl.readPixels(x, 48, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, color);
+  expect(gl.getError()).toBe(gl.NO_ERROR);
+  return [...color.slice(0, 3)];
+}
+function buffer(renderer: MeshRenderer) {
+  const p = renderer["_overridePrimitive"]!;
+  return p.vertexBufferBindings[p._vertexElementMap.POSITION.bindingIndex]!.buffer;
+}
+
+it("renders a mirrored, translated cloth once in world space with front-face culling and Charlie sheen", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  entity.transform.setPosition(1, 0, 0);
+  entity.transform.setScale(-1, 1, 1);
+  const light = engine.sceneManager.activeScene!.createRootEntity();
+  light.transform.setRotation(0, 65, 0);
+  light.addComponent(DirectLight);
+  const velvet = new PBRMaterial(engine);
+  velvet.baseColor.set(0.1, 0.09, 0.08, 1);
+  velvet.sheenColor.set(0, 0, 1, 1);
+  velvet.sheenRoughness = 1;
+  velvet.renderFace = RenderFace.Front;
+  renderer.setMaterial(velvet);
+  cloth.enabled = false;
+  tick();
+  const reference = pixel(72);
+  expect(Math.max(...reference)).toBeGreaterThan(10);
+  cloth.enabled = true;
+  tick();
+  const shaded = pixel(72);
+  shaded.forEach((v, i) => expect(Math.abs(v - reference[i])).toBeLessThanOrEqual(2));
+  expect(pixel(46)).toEqual([0, 0, 0]);
+  expect(renderer.bounds.min.x).toBeCloseTo(0.2, 5);
+  velvet.renderFace = RenderFace.Double;
+  velvet.sheenColor.set(0, 0, 0, 1);
+  tick();
+  expect(shaded[2]).toBeGreaterThan(pixel(72)[2] + 2);
+});
+
+it("sleeps offscreen, then wakes in the frame a late-update anchor pulls the fabric into view", () => {
+  const { renderer, cloth } = makeCloth();
+  const anchor = engine.sceneManager.activeScene!.createRootEntity();
+  let x = 0;
+  class MoveAnchor extends Script {
+    override onLateUpdate(): void {
+      this.entity.transform.position.x = x;
+    }
+  }
+  anchor.addComponent(MoveAnchor);
+  cloth.setPins([0, 1, 2, 3].map((vertex) => ({ vertex, target: anchor })));
+  tick();
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
+  x = 15;
+  tick();
+  tick();
+  tick();
+  expect(pixel()).toEqual([0, 0, 0]);
+  const upload = vi.spyOn(buffer(renderer), "setData");
+  tick();
+  tick();
+  expect(upload).not.toHaveBeenCalled();
+  // One movement can span multiple display frames when the solver runs at a lower rate; skipped frames skip GPU upload.
+  cloth.solverFrequency = 30;
+  x = 0;
+  tick();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
+  expect(renderer.bounds.max.x).toBeCloseTo(0.8, 4);
+});
+
+it("preserves world-space simulated pose when an unpinned sleeping cloth owner moves until explicit reset", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  cloth.gravity.y = -2;
+  tick();
+  camera.entity.transform.position.x = 15;
+  tick();
+  tick();
+  tick();
+  const sleepingY = renderer.bounds.min.y;
+  expect(sleepingY).toBeLessThan(-0.8);
+  const upload = vi.spyOn(buffer(renderer), "setData");
+  tick();
+  expect(upload).not.toHaveBeenCalled();
+  entity.transform.position.x = 15;
+  tick();
+  expect(upload).not.toHaveBeenCalled();
+  expect(renderer.bounds.min.y).toBeCloseTo(sleepingY, 5);
+  expect(renderer.bounds.max.x).toBeCloseTo(0.8, 4);
+  cloth.reset();
+  tick();
+  expect(renderer.bounds.max.x).toBeCloseTo(15.8, 4);
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
+});
+
+it("restores the last uploaded vertices of both active and sleeping cloth before simulation resumes", async () => {
+  const active = makeCloth();
+  const sleeping = makeCloth();
+  active.cloth.gravity.y = -5;
+  sleeping.cloth.setPins([0, 1, 2, 3].map((vertex) => ({ vertex })));
+  tick();
+  sleeping.entity.transform.position.x = 15;
+  tick();
+  tick();
+  tick();
+  const buffers = [buffer(active.renderer), buffer(sleeping.renderer)];
+  const read = () =>
+    buffers.map((b) => {
+      const vertices = new Float32Array(b.byteLength / 4);
+      b.getData(vertices);
+      return vertices;
+    });
+  const sleepingUpload = vi.spyOn(buffers[1], "setData");
+  tick();
+  expect(sleepingUpload).not.toHaveBeenCalled();
+  const before = read();
+  expect(active.renderer.bounds.min.y).toBeLessThan(-0.8);
+  expect(sleeping.renderer.bounds.min.x).toBeGreaterThan(14);
+  const lost = new Promise((resolve) => engine.once(EngineEventType.DeviceLost, resolve));
+  engine.forceLoseDevice();
+  await lost;
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  const restored = new Promise((resolve) => engine.once(EngineEventType.DeviceRestored, resolve));
+  engine.forceRestoreDevice();
+  await restored;
+  // Deleting an old-context program can leave INVALID_OPERATION on the restored context.
+  const gl = canvas.getContext("webgl2")!;
+  expect([gl.NO_ERROR, gl.INVALID_OPERATION]).toContain(gl.getError());
+  expect(read()).toEqual(before);
+  expect(sleepingUpload).toHaveBeenCalledTimes(1);
+  tick();
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
+  expect(sleepingUpload).toHaveBeenCalledTimes(1);
+}, 15000);
+
+it("casts and receives a shadow with independent world-space cloth streams", () => {
+  const scene = engine.sceneManager.activeScene!;
+  scene.shadowDistance = 8;
+  const light = scene.createRootEntity();
+  light.transform.setRotation(0, 55, 0);
+  light.addComponent(DirectLight).shadowType = ShadowType.Hard;
+  const receiver = makeCloth();
+  receiver.entity.transform.setScale(3, 1, 3);
+  receiver.renderer.castShadows = false;
+  const material = new PBRMaterial(engine);
+  material.roughness = 1;
+  receiver.renderer.setMaterial(material);
+  const caster = makeCloth();
+  caster.entity.transform.setScale(0.5, 1, 0.5);
+  caster.entity.transform.setPosition(0.5, 0, 0.75);
+  caster.renderer.receiveShadows = false;
+  function image() {
+    tick();
+    const gl = canvas.getContext("webgl2")!;
+    const bytes = new Uint8Array(96 * 96 * 4);
+    gl.readPixels(0, 0, 96, 96, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    expect(gl.getError()).toBe(0);
+    return bytes;
+  }
+  const shadowed = image();
+  caster.renderer.castShadows = false;
+  const lit = image();
+  let darker = 0;
+  for (let i = 0; i < lit.length; i += 4) if (lit[i] - shadowed[i] > 20) darker++;
+  expect(darker).toBeGreaterThan(60);
+  caster.renderer.castShadows = true;
+  receiver.renderer.receiveShadows = false;
+  expect(image()).toEqual(lit);
+});
