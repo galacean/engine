@@ -1,0 +1,25 @@
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_b4aeda0afdae7d::t_d5f3c24cd9681f 118,161,220-221,252,261,305,316,340
+packages/rhi-webgl/src/GLTexture.ts
+  s_b4aeda0afdae7d::t_e2b61834403e03 582,599
+packages/rhi-webgl/src/GLTexture2DArray.ts
+  s_b4aeda0afdae7d::t_e59d4e5029a6ed 117,120
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_b4aeda0afdae7d::t_8c991a46888405 445,528-529,587,711-720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1d48705cc75ee87d9deaaee267451cea680b9c4",
+  "prompts": {},
+  "sessions": {
+    "s_b4aeda0afdae7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf1-c507-78e1-ad04-32cd549db0a9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
