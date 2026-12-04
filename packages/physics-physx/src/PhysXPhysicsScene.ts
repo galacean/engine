@@ -1,102 +1,48 @@
 import { Vector3, Quaternion } from "@galacean/engine";
 import {
+  CharacterControllerOptions,
   IContactEvent,
   IContactPoint,
-  IFixedJoint,
+  IDynamicActor,
   IHingeJoint,
+  IJoint,
   IPhysicsEvents,
   IPhysicsScene,
   ISpringJoint,
   ITriggerEvent,
-  PhysicsEventState
+  PhysicsBodyPoses,
+  PhysicsEventState,
+  PhysicsQueryResult
 } from "@galacean/engine-design";
 import { PhysXCharacterController } from "./PhysXCharacterController";
 import { PhysXActor } from "./PhysXActor";
 import { PhysXPhysics } from "./PhysXPhysics";
-import { PhysXFixedJoint } from "./joint/PhysXFixedJoint";
 import { PhysXHingeJoint } from "./joint/PhysXHingeJoint";
+import { PhysXJoint } from "./joint/PhysXJoint";
 import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
-import { PhysXShape } from "./shape/PhysXShape";
 
 /**
  * Simulates actors and runs scene queries through PhysX.
  */
 export class PhysXPhysicsScene implements IPhysicsScene {
-  private static _tempPosition: Vector3 = new Vector3();
-  private static _tempNormal: Vector3 = new Vector3();
-  private static _tempPose: { translation: Vector3; rotation: Quaternion } = {
-    translation: new Vector3(),
-    rotation: new Quaternion()
-  };
-
-  private static _queryPose(
-    center: Vector3,
-    orientation?: Quaternion,
-    axis?: Quaternion
-  ): { translation: Vector3; rotation: Quaternion } {
-    const pose = PhysXPhysicsScene._tempPose;
-    pose.translation.copyFrom(center);
-    const rotation = pose.rotation;
-    if (orientation) {
-      axis ? Quaternion.multiply(orientation, axis, rotation) : rotation.copyFrom(orientation);
-      rotation.normalize();
-    } else {
-      rotation.set(0, 0, 0, 1);
-    }
-    return pose;
-  }
-
-  private static _applyShapeChange(this: PhysXPhysicsScene, change: ShapeChange, id: number): void {
-    if (change === ShapeChange.Removed) {
-      delete this._eventMap[id];
-      return;
-    }
-    const neighbors = this._activeContacts.get(id);
-    if (!neighbors) return;
-    this._iterShapeId = id;
-    neighbors.forEach(PhysXPhysicsScene._queuePendingReplacedContact, this);
-  }
-
-  private static _removeContactNeighbor(this: PhysXPhysicsScene, otherId: number): void {
-    this._deleteContactNeighbor(this._activeContacts, otherId, this._iterShapeId);
-  }
-
-  private static _queuePendingReplacedContact(this: PhysXPhysicsScene, otherId: number): void {
-    const id = this._iterShapeId;
-    const small = id < otherId ? id : otherId;
-    const big = id < otherId ? otherId : id;
-    const pending = this._pendingReplacedContacts;
-    (pending.get(small) ?? this._acquireContactSet(pending, small)).add(big);
-  }
-
-  private static _flushPendingReplacedSet(this: PhysXPhysicsScene, set: Set<number>, small: number): void {
-    this._iterShapeId = small;
-    set.forEach(PhysXPhysicsScene._flushPendingReplacedPair, this);
-    set.clear();
-    this._contactSetPool.push(set);
-  }
-
-  private static _flushPendingReplacedPair(this: PhysXPhysicsScene, big: number): void {
-    const small = this._iterShapeId;
-    this._removeActiveContact(small, big);
-    this._bufferContactEvent(small, big, 0, null, PhysicsEventState.Exit);
-  }
-
-  /** @internal */
-  _contactData?: Float32Array;
-
   private _pxControllerManager: any = null;
-  private _boxGeometry: any = null;
-  private _sphereGeometry: any = null;
-  private _capsuleGeometry: any = null;
 
   private _physXPhysics: PhysXPhysics;
   private _pxScene: any;
   private _pxSceneQueries: any;
-  private _physXSimulationCallbackInstance: any;
-
-  private _contactFloatOffset = 0;
-  private _iterShapeId = 0;
+  private _pxBodyPoses: {
+    setActor(index: number, actor: unknown): void;
+    read(first: number): number;
+    delete(): void;
+  } | null = null;
+  private readonly _bodyPoses: PhysicsBodyPoses;
+  private readonly _castResult: QueryBuffer<Float64Array>;
+  private readonly _overlapResult: QueryBuffer<Uint32Array>;
+  private readonly _pxSceneEvents: {
+    step(scene: any, elapsedTime: number): number;
+    releaseMemory(): void;
+    delete(): void;
+  };
 
   private _activeTriggers: TriggerEvent[] = [];
   private readonly _physicsEvents = {
@@ -106,15 +52,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   };
 
   private _triggerEventPool: TriggerEvent[] = [];
-  private _contactSetPool: Set<number>[] = [];
-  private _raycastBuffers?: Float64Array[];
-  // Store each scene-local pair under its two collider IDs in ascending order.
-  private _eventMap: Record<number, Record<number, TriggerEvent | undefined>> = Object.create(null);
-  private _shapeChanges = new Map<number, ShapeChange>();
-  // Active solid contact adjacency by collider ID while contact events are enabled.
-  private _activeContacts = new Map<number, Set<number>>();
-  // Canonical (small -> Set<big>) pairs from replaced shapes awaiting re-contact or synthetic exit.
-  private _pendingReplacedContacts = new Map<number, Set<number>>();
+  // Both endpoints count live events. Only the smaller collider ID stores the pair.
+  private _triggerPairs: Record<number, TriggerPairs> = Object.create(null);
 
   /**
    * Creates a PhysX scene with buffered collision and trigger events.
@@ -124,63 +63,36 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._physXPhysics = physXPhysics;
 
     const physX = physXPhysics._physX;
-
-    const simulationCallback = {
-      onContactBegin: (shape0ID: number, shape1ID: number, count: number, data: Float32Array) => {
-        const state = this._consumePendingReplacedContact(shape0ID, shape1ID)
-          ? PhysicsEventState.Stay
-          : PhysicsEventState.Enter;
-        state === PhysicsEventState.Enter && this._addActiveContact(shape0ID, shape1ID);
-        this._bufferContactEvent(shape0ID, shape1ID, count, data, state);
+    // Resolve HEAP* views through getters so WASM memory growth never leaves stale detached views.
+    this._castResult = {
+      get values(): Float64Array {
+        return physX.HEAPF64;
       },
-      onContactEnd: (shape0ID: number, shape1ID: number, count: number, data: Float32Array) => {
-        this._removeActiveContact(shape0ID, shape1ID);
-        this._consumePendingReplacedContact(shape0ID, shape1ID);
-        this._bufferContactEvent(shape0ID, shape1ID, count, data, PhysicsEventState.Exit);
+      offset: 0,
+      length: 0
+    };
+    this._overlapResult = {
+      get values(): Uint32Array {
+        return physX.HEAPU32;
       },
-      onContactPersist: (shape0ID: number, shape1ID: number, count: number, data: Float32Array) => {
-        this._addActiveContact(shape0ID, shape1ID);
-        this._bufferContactEvent(shape0ID, shape1ID, count, data, PhysicsEventState.Stay);
+      offset: 0,
+      length: 0
+    };
+    this._bodyPoses = {
+      get values(): Float32Array {
+        return physX.HEAPF32;
       },
-      onTriggerBegin: (shape0ID: number, shape1ID: number) => {
-        const small = Math.min(shape0ID, shape1ID);
-        const big = Math.max(shape0ID, shape1ID);
-        const pairs = (this._eventMap[small] ||= Object.create(null));
-        const existing = pairs[big];
-        if (existing) {
-          // Treat a rediscovered pair as a continuous overlap.
-          existing._pendingState = PhysicsEventState.Stay;
-          return;
-        }
-        let event = this._triggerEventPool.pop();
-        if (event) {
-          event.shape0Id = small;
-          event.shape1Id = big;
-        } else {
-          event = new TriggerEvent(small, big);
-        }
-        event._pendingState = PhysicsEventState.Enter;
-        pairs[big] = event;
-        this._activeTriggers.push(event);
-      },
-      onTriggerEnd: (shape0ID: number, shape1ID: number) => {
-        const pairs = this._eventMap[Math.min(shape0ID, shape1ID)];
-        const big = Math.max(shape0ID, shape1ID);
-        pairs[big]!._pendingState = PhysicsEventState.Exit;
-        delete pairs[big];
-      }
+      offset: 0
     };
 
     const pxPhysics = physXPhysics._pxPhysics;
-    this._physXSimulationCallbackInstance = physX.PxSimulationEventCallback.implement(simulationCallback);
-    const sceneDesc = physX.getDefaultSceneDesc(
-      pxPhysics.getTolerancesScale(),
-      0,
-      this._physXSimulationCallbackInstance
-    );
+    this._pxSceneEvents = new physX.PxSceneEvents();
+    const tolerances = pxPhysics.getTolerancesScale();
+    const sceneDesc = physX.getDefaultSceneDesc(tolerances, this._pxSceneEvents);
     sceneDesc.setKinematicPairs(true, true);
     this._pxScene = pxPhysics.createScene(sceneDesc);
     sceneDesc.delete();
+    tolerances.delete();
 
     this._pxSceneQueries = new physX.PxSceneQueries(this._pxScene);
   }
@@ -198,10 +110,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   addActor(actor: PhysXActor): void {
     actor._scene = this;
     this._pxScene.addActor(actor._pxActor, null);
-    const ids = actor._shapeIds;
-    for (let i = 0, n = ids.length; i < n; i++) {
-      this._addShape(ids[i]);
-    }
   }
 
   /**
@@ -217,38 +125,32 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   /**
-   * {@inheritDoc IPhysicsScene.addCharacterController }
+   * {@inheritDoc IPhysicsScene.createCharacterController }
    */
-  addCharacterController(characterController: PhysXCharacterController): void {
-    characterController._addToScene(this);
-  }
-
-  /**
-   * {@inheritDoc IPhysicsScene.removeCharacterController }
-   */
-  removeCharacterController(characterController: PhysXCharacterController): void {
-    characterController._removeFromScene();
+  createCharacterController(options: CharacterControllerOptions): PhysXCharacterController | null {
+    const manager = (this._pxControllerManager ??= this._pxScene.createControllerManager());
+    return PhysXCharacterController._create(this, this._physXPhysics._physX, manager, options);
   }
 
   /**
    * {@inheritDoc IPhysicsScene.createFixedJoint }
    */
-  createFixedJoint(actor: PhysXActor): IFixedJoint {
-    return new PhysXFixedJoint(this._physXPhysics, actor);
+  createFixedJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IJoint {
+    return new PhysXJoint(this._physXPhysics, actor, connectedActor, "createFixedJoint");
   }
 
   /**
    * {@inheritDoc IPhysicsScene.createHingeJoint }
    */
-  createHingeJoint(actor: PhysXActor): IHingeJoint {
-    return new PhysXHingeJoint(this._physXPhysics, actor);
+  createHingeJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IHingeJoint {
+    return new PhysXHingeJoint(this._physXPhysics, actor, connectedActor);
   }
 
   /**
    * {@inheritDoc IPhysicsScene.createSpringJoint }
    */
-  createSpringJoint(actor: PhysXActor): ISpringJoint {
-    return new PhysXSpringJoint(this._physXPhysics, actor);
+  createSpringJoint(actor: PhysXActor, connectedActor: PhysXActor | null): ISpringJoint {
+    return new PhysXSpringJoint(this._physXPhysics, actor, connectedActor);
   }
 
   /**
@@ -256,21 +158,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    */
   update(elapsedTime: number): void {
     this._physicsEvents.contactEventCount = 0;
-    this._contactFloatOffset = 0;
-    this._syncShapeChanges();
-    const scene = this._pxScene;
-    scene.simulate(elapsedTime, true);
-    scene.fetchResults(true);
-    this._flushReplacedContactExits();
+    const header = this._pxSceneEvents.step(this._pxScene, elapsedTime) >>> 2;
+    if (header) this._readEvents(header);
   }
 
   /**
    * {@inheritDoc IPhysicsScene.setContactEventEnabled }
    */
   setContactEventEnabled(enabled: boolean): void {
-    if (!enabled) {
-      this._activeContacts.clear();
-    }
     this._pxScene.setContactEventEnabled(enabled);
   }
 
@@ -280,19 +175,17 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   updateEvents(): IPhysicsEvents {
     const physicsEvents = this._physicsEvents;
     const triggerEvents = physicsEvents.triggerEvents;
-    const activeTriggers = this._activeTriggers;
+    const active = this._activeTriggers;
     let count = 0;
-    for (let i = 0; i < activeTriggers.length; ) {
-      const event = activeTriggers[i];
-      const state = (event.state = event._pendingState);
+    for (let i = 0; i < active.length; ) {
+      const event = active[i];
       triggerEvents[count++] = event;
-      if (state === PhysicsEventState.Enter) {
-        event._pendingState = PhysicsEventState.Stay;
-      } else if (state === PhysicsEventState.Exit) {
+      if ((event.state = event._pendingState) === PhysicsEventState.Exit) {
         this._retireTrigger(event, i);
-        continue;
+      } else {
+        event._pendingState = PhysicsEventState.Stay;
+        i++;
       }
-      i++;
     }
     triggerEvents.length = count;
     return physicsEvents;
@@ -315,71 +208,39 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * {@inheritDoc IPhysicsScene.raycast }
    */
-  raycast(
-    origin: Vector3,
-    direction: Vector3,
-    distance: number,
-    layerMask: number,
-    hit?: (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void
-  ): boolean {
-    const hits: Float64Array = this._pxSceneQueries.raycast(
-      origin,
-      direction,
-      Math.min(distance, 3.4e38),
-      layerMask,
-      true,
-      null,
-      false
+  raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.raycast(
+        origin.x,
+        origin.y,
+        origin.z,
+        direction.x,
+        direction.y,
+        direction.z,
+        Math.min(distance, 3.4e38),
+        layerMask
+      ),
+      this._castResult
     );
-    if (hits.length === 0) {
-      return false;
-    }
-    if (hit) {
-      this._readHit(hits, 0, hit);
-    }
-    return true;
   }
 
   /**
    * {@inheritDoc IPhysicsScene.raycastAll }
    */
-  raycastAll(
-    origin: Vector3,
-    direction: Vector3,
-    distance: number,
-    layerMask: number,
-    onHit: (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void
-  ): void {
-    const hits: Float64Array = this._pxSceneQueries.raycastAll(
-      origin,
-      direction,
-      Math.min(distance, 3.4e38),
-      layerMask,
-      true,
-      null,
-      false
+  raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.raycastAll(
+        origin.x,
+        origin.y,
+        origin.z,
+        direction.x,
+        direction.y,
+        direction.z,
+        Math.min(distance, 3.4e38),
+        layerMask
+      ),
+      this._castResult
     );
-    const length = hits.length;
-    if (!length) return;
-    const hitStride = 9;
-    if (length === hitStride) {
-      this._readHit(hits, 0, onHit);
-      return;
-    }
-
-    // The first callback can overwrite unread hits by issuing another query.
-    const buffers = (this._raycastBuffers ||= []);
-    let buffer = buffers.pop();
-    if (!buffer || buffer.length < length) {
-      let nextLength = buffer ? buffer.length * 2 : 16 * hitStride;
-      while (nextLength < length) nextLength *= 2;
-      buffer = new Float64Array(nextLength);
-    }
-    buffer.set(hits);
-    for (let i = 0; i < length; i += hitStride) {
-      this._readHit(buffer, i, onHit);
-    }
-    buffers.push(buffer);
   }
 
   /**
@@ -391,16 +252,27 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     halfExtents: Vector3,
     direction: Vector3,
     distance: number,
-    layerMask: number,
-    outHitResult?: (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void
-  ): boolean {
-    return this._sweepSingle(
-      this._getBoxGeometry(halfExtents),
-      PhysXPhysicsScene._queryPose(center, orientation),
-      direction,
-      distance,
-      layerMask,
-      outHitResult
+    layerMask: number
+  ): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.boxCast(
+        center.x,
+        center.y,
+        center.z,
+        orientation.x,
+        orientation.y,
+        orientation.z,
+        orientation.w,
+        halfExtents.x,
+        halfExtents.y,
+        halfExtents.z,
+        direction.x,
+        direction.y,
+        direction.z,
+        Math.min(distance, 3.4e38),
+        layerMask
+      ),
+      this._castResult
     );
   }
 
@@ -412,16 +284,21 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     radius: number,
     direction: Vector3,
     distance: number,
-    layerMask: number,
-    outHitResult?: (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void
-  ): boolean {
-    return this._sweepSingle(
-      this._getSphereGeometry(radius),
-      PhysXPhysicsScene._queryPose(center),
-      direction,
-      distance,
-      layerMask,
-      outHitResult
+    layerMask: number
+  ): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.sphereCast(
+        center.x,
+        center.y,
+        center.z,
+        radius,
+        direction.x,
+        direction.y,
+        direction.z,
+        Math.min(distance, 3.4e38),
+        layerMask
+      ),
+      this._castResult
     );
   }
 
@@ -435,42 +312,63 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     orientation: Quaternion,
     direction: Vector3,
     distance: number,
-    layerMask: number,
-    outHitResult?: (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void
-  ): boolean {
-    return this._sweepSingle(
-      this._getCapsuleGeometry(radius, halfHeight),
-      PhysXPhysicsScene._queryPose(center, orientation, PhysXShape._yAxis),
-      direction,
-      distance,
-      layerMask,
-      outHitResult
+    layerMask: number
+  ): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.capsuleCast(
+        center.x,
+        center.y,
+        center.z,
+        orientation.x,
+        orientation.y,
+        orientation.z,
+        orientation.w,
+        radius,
+        halfHeight,
+        direction.x,
+        direction.y,
+        direction.z,
+        Math.min(distance, 3.4e38),
+        layerMask
+      ),
+      this._castResult
     );
   }
 
   /**
    * {@inheritDoc IPhysicsScene.overlapBoxAll }
    */
-  overlapBoxAll(center: Vector3, orientation: Quaternion, halfExtents: Vector3, layerMask: number): Uint32Array {
-    return this._pxSceneQueries.overlap(
-      this._getBoxGeometry(halfExtents),
-      PhysXPhysicsScene._queryPose(center, orientation),
-      layerMask,
-      true,
-      null
+  overlapBoxAll(
+    center: Vector3,
+    orientation: Quaternion,
+    halfExtents: Vector3,
+    layerMask: number
+  ): PhysicsQueryResult<Uint32Array> | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.overlapBox(
+        center.x,
+        center.y,
+        center.z,
+        orientation.x,
+        orientation.y,
+        orientation.z,
+        orientation.w,
+        halfExtents.x,
+        halfExtents.y,
+        halfExtents.z,
+        layerMask
+      ),
+      this._overlapResult
     );
   }
 
   /**
    * {@inheritDoc IPhysicsScene.overlapSphereAll }
    */
-  overlapSphereAll(center: Vector3, radius: number, layerMask: number): Uint32Array {
-    return this._pxSceneQueries.overlap(
-      this._getSphereGeometry(radius),
-      PhysXPhysicsScene._queryPose(center),
-      layerMask,
-      true,
-      null
+  overlapSphereAll(center: Vector3, radius: number, layerMask: number): PhysicsQueryResult<Uint32Array> | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.overlapSphere(center.x, center.y, center.z, radius, layerMask),
+      this._overlapResult
     );
   }
 
@@ -483,13 +381,21 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     halfHeight: number,
     orientation: Quaternion,
     layerMask: number
-  ): Uint32Array {
-    return this._pxSceneQueries.overlap(
-      this._getCapsuleGeometry(radius, halfHeight),
-      PhysXPhysicsScene._queryPose(center, orientation, PhysXShape._yAxis),
-      layerMask,
-      true,
-      null
+  ): PhysicsQueryResult<Uint32Array> | undefined {
+    return this._readQuery(
+      this._pxSceneQueries.overlapCapsule(
+        center.x,
+        center.y,
+        center.z,
+        orientation.x,
+        orientation.y,
+        orientation.z,
+        orientation.w,
+        radius,
+        halfHeight,
+        layerMask
+      ),
+      this._overlapResult
     );
   }
 
@@ -498,276 +404,138 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    */
   gc(): void {
     this._triggerEventPool.length = 0;
-    this._contactSetPool.length = 0;
-    if (this._raycastBuffers) {
-      this._raycastBuffers.length = 0;
-    }
     const events = this._physicsEvents;
-    events.contactEvents.length = 0;
-    events.triggerEvents.length = 0;
-    this._contactFloatOffset = 0;
-    this._contactData = undefined;
+    events.contactEvents.length = events.triggerEvents.length = events.contactEventCount = 0;
+    this._pxBodyPoses?.delete();
+    this._pxBodyPoses = null;
+    this._pxSceneEvents.releaseMemory();
   }
 
   /**
    * {@inheritDoc IPhysicsScene.destroy }
    */
   destroy(): void {
-    this._boxGeometry?.delete();
-    this._sphereGeometry?.delete();
-    this._capsuleGeometry?.delete();
-
-    this._physXSimulationCallbackInstance.delete();
     this._pxSceneQueries.delete();
+    this._pxBodyPoses?.delete();
+    this._pxBodyPoses = null;
     // The controller manager releases its controllers through the scene.
     this._pxControllerManager?.release();
     this._pxScene.release();
+    this._pxSceneEvents.delete();
   }
 
-  /**
-   * @internal
-   */
-  _getControllerManager(): any {
-    let pxControllerManager = this._pxControllerManager;
-    if (pxControllerManager === null) {
-      this._pxControllerManager = pxControllerManager = this._pxScene.createControllerManager();
-    }
-    return pxControllerManager;
+  /** @internal */
+  _setBodyPoseActor(index: number, actor: IDynamicActor | null): void {
+    const poses = (this._pxBodyPoses ??= new this._physXPhysics._physX.SceneBodyPoses());
+    poses.setActor(index, (actor as PhysXActor | null)?._pxActor ?? null);
   }
 
-  /**
-   * @internal
-   */
-  _addShape(id: number): void {
-    const changes = this._shapeChanges;
-    changes.has(id) && changes.set(id, ShapeChange.Reconciled);
+  /** @internal */
+  _readBodyPoses(first: number): Readonly<PhysicsBodyPoses> {
+    const poses = this._bodyPoses;
+    poses.offset = this._pxBodyPoses!.read(first) >>> 2;
+    return poses;
   }
 
-  /**
-   * @internal
-   * Queue removal for active trigger pairs. Pairs for a collider that stays removed end silently.
-   * If the same collider ID returns before the step, rediscovered pairs continue and the others emit exits.
-   */
+  /** @internal Detaching from an actor ends its overlaps without an exit callback. */
   _removeShape(id: number): void {
-    this._clearContactsForShape(id);
-    if (this._hasActiveTrigger(id)) {
-      this._shapeChanges.set(id, ShapeChange.Removed);
-    } else {
-      this._shapeChanges.delete(id);
-      delete this._eventMap[id];
+    if (!this._triggerPairs[id]) return;
+    const active = this._activeTriggers;
+    for (let i = active.length - 1; i >= 0; i--) {
+      const event = active[i];
+      if (event.shape0Id === id || event.shape1Id === id) this._retireTrigger(event, i);
     }
   }
 
-  /** @internal Reconcile active trigger and contact pairs across a same-actor shape replacement. */
+  /** @internal A same-actor replacement exits unless PhysX rediscovers the overlap next step. */
   _replaceShape(id: number): void {
-    if (this._activeContacts.has(id) || this._hasActiveTrigger(id)) {
-      this._shapeChanges.set(id, ShapeChange.Reconciled);
+    if (!this._triggerPairs[id]) return;
+    const active = this._activeTriggers;
+    for (let i = 0, n = active.length; i < n; i++) {
+      const event = active[i];
+      if (event.shape0Id === id || event.shape1Id === id) event._pendingState = PhysicsEventState.Exit;
     }
   }
 
-  private _getBoxGeometry(halfExtents: Vector3): any {
-    const geometry = this._boxGeometry;
-    if (geometry) {
-      geometry.halfExtents = halfExtents;
-      return geometry;
-    }
-    const { x, y, z } = halfExtents;
-    return (this._boxGeometry = new this._physXPhysics._physX.PxBoxGeometry(x, y, z));
+  private _readQuery<T extends Float64Array | Uint32Array>(
+    header: number,
+    result: QueryBuffer<T>
+  ): PhysicsQueryResult<T> | undefined {
+    if (!header) return;
+    const heap: Uint32Array = this._physXPhysics._physX.HEAPU32;
+    const index = header >>> 2;
+    result.offset = heap[index];
+    result.length = heap[index + 1];
+    return result;
   }
 
-  private _getSphereGeometry(radius: number): any {
-    const geometry = this._sphereGeometry;
-    if (geometry) {
-      geometry.radius = radius;
-      return geometry;
+  private _readEvents(header: number): void {
+    const heap: Uint32Array = this._physXPhysics._physX.HEAPU32;
+    const start = heap[header];
+    const end = start + heap[header + 1];
+    const contacts = heap[header + 2];
+    for (let i = start; i < end; i += 5) {
+      const type = heap[i];
+      const first = heap[i + 1];
+      const second = heap[i + 2];
+      if (type < SceneEventType.TriggerBegin) {
+        this._bufferContactEvent(first, second, heap[i + 3], contacts + heap[i + 4], type);
+      } else if (type === SceneEventType.TriggerBegin) {
+        this._beginTrigger(first, second);
+      } else if (type === SceneEventType.TriggerEnd) {
+        // PhysX can rediscover this pair later in the same step.
+        this._triggerPairs[Math.min(first, second)][Math.max(first, second)]!._pendingState = PhysicsEventState.Exit;
+      }
     }
-    return (this._sphereGeometry = new this._physXPhysics._physX.PxSphereGeometry(radius));
   }
 
-  private _getCapsuleGeometry(radius: number, halfHeight: number): any {
-    const geometry = this._capsuleGeometry;
-    if (geometry) {
-      geometry.radius = radius;
-      geometry.halfHeight = halfHeight;
-      return geometry;
-    }
-    return (this._capsuleGeometry = new this._physXPhysics._physX.PxCapsuleGeometry(radius, halfHeight));
-  }
-
-  private _readHit(
-    hits: Float64Array,
-    offset: number,
-    onHit: (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void
-  ): void {
-    const { _tempPosition: position, _tempNormal: normal } = PhysXPhysicsScene;
-    position.set(hits[offset + 2], hits[offset + 3], hits[offset + 4]);
-    normal.set(hits[offset + 5], hits[offset + 6], hits[offset + 7]);
-    onHit(hits[offset], hits[offset + 1], position, normal);
-  }
-
-  private _sweepSingle(
-    geometry: any,
-    pose: { translation: Vector3; rotation: Quaternion },
-    direction: Vector3,
-    distance: number,
-    layerMask: number,
-    outHitResult?: (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void
-  ): boolean {
-    const hits: Float64Array = this._pxSceneQueries.sweep(
-      geometry,
-      pose,
-      direction,
-      Math.min(distance, 3.4e38),
-      layerMask,
-      true,
-      null,
-      false,
-      false
-    );
-    if (hits.length === 0) {
-      return false;
-    }
-    if (outHitResult) {
-      this._readHit(hits, 0, outHitResult);
-    }
-    return true;
-  }
-
-  private _hasActiveTrigger(id: number): boolean {
-    const triggers = this._activeTriggers;
-    for (let i = 0, n = triggers.length; i < n; i++) {
-      const trigger = triggers[i];
-      if (trigger.shape0Id === id || trigger.shape1Id === id) return true;
-    }
-    return false;
-  }
-
-  private _syncShapeChanges(): void {
-    const changes = this._shapeChanges;
-    if (changes.size === 0) {
+  private _beginTrigger(first: number, second: number): void {
+    const small = Math.min(first, second);
+    const big = Math.max(first, second);
+    const pairs = (this._triggerPairs[small] ||= { activeCount: 0 });
+    const existing = pairs[big];
+    if (existing) {
+      // Treat a rediscovered pair as a continuous overlap.
+      existing._pendingState = PhysicsEventState.Stay;
       return;
     }
-    const activeTriggers = this._activeTriggers;
-    for (let i = 0; i < activeTriggers.length; ) {
-      const event = activeTriggers[i];
-      const first = changes.get(event.shape0Id);
-      const second = changes.get(event.shape1Id);
-      if (first === ShapeChange.Removed || second === ShapeChange.Removed) {
-        this._retireTrigger(event, i);
-        continue;
-      } else if (first !== undefined || second !== undefined) {
-        // Start with an exit and let PhysX restore the stay if it reports the pair again.
-        event._pendingState = PhysicsEventState.Exit;
-      }
-      i++;
-    }
-    changes.forEach(PhysXPhysicsScene._applyShapeChange, this);
-    changes.clear();
+    const event = this._triggerEventPool.pop() ?? new TriggerEvent();
+    event.shape0Id = small;
+    event.shape1Id = big;
+    event._pendingState = PhysicsEventState.Enter;
+    pairs[big] = event;
+    pairs.activeCount++;
+    (this._triggerPairs[big] ||= { activeCount: 0 }).activeCount++;
+    this._activeTriggers.push(event);
   }
 
   private _retireTrigger(event: TriggerEvent, index: number): void {
     const activeTriggers = this._activeTriggers;
     const last = activeTriggers.pop()!;
-    if (last !== event) {
-      activeTriggers[index] = last;
-    }
+    if (last !== event) activeTriggers[index] = last;
     this._triggerEventPool.push(event);
-    const pairs = this._eventMap[event.shape0Id];
-    if (pairs[event.shape1Id] === event) delete pairs[event.shape1Id];
+    const { shape0Id, shape1Id } = event;
+    const pairs = this._triggerPairs[shape0Id];
+    delete pairs[shape1Id];
+    if (--pairs.activeCount === 0) delete this._triggerPairs[shape0Id];
+    if (--this._triggerPairs[shape1Id].activeCount === 0) delete this._triggerPairs[shape1Id];
   }
 
   private _bufferContactEvent(
     shape0ID: number,
     shape1ID: number,
     count: number,
-    contacts: Float32Array | null,
+    offset: number,
     state: PhysicsEventState
   ): void {
     const events = this._physicsEvents;
     const index = events.contactEventCount++;
-    const event = (events.contactEvents[index] ||= new ContactEvent(this));
+    const event = (events.contactEvents[index] ||= new ContactEvent(this._physXPhysics._physX));
     event.shape0Id = shape0ID;
     event.shape1Id = shape1ID;
     event.state = state;
     event.contactCount = count;
-    if (count === 0) {
-      return;
-    }
-
-    // Copy the raw contact floats into a flat arena and populate Vector3 fields only when read.
-    const floatCount = count * 10;
-    const offset = this._contactFloatOffset;
-    const needed = offset + floatCount;
-    let arena = this._contactData;
-    if (!arena || needed > arena.length) {
-      let nextLength = arena ? arena.length * 2 : 2560;
-      while (nextLength < needed) nextLength *= 2;
-      const grown = new Float32Array(nextLength);
-      if (arena && offset > 0) {
-        grown.set(arena.subarray(0, offset));
-      }
-      this._contactData = arena = grown;
-    }
-    for (let i = 0; i < floatCount; i++) {
-      arena[offset + i] = contacts![i];
-    }
-    this._contactFloatOffset = needed;
     event._floatOffset = offset;
-  }
-
-  private _acquireContactSet(contacts: Map<number, Set<number>>, id: number): Set<number> {
-    const neighbors = this._contactSetPool.pop() ?? new Set<number>();
-    contacts.set(id, neighbors);
-    return neighbors;
-  }
-
-  private _deleteContactNeighbor(contacts: Map<number, Set<number>>, id: number, other: number): boolean {
-    const neighbors = contacts.get(id);
-    if (!neighbors?.delete(other)) return false;
-    if (neighbors.size === 0) {
-      contacts.delete(id);
-      this._contactSetPool.push(neighbors);
-    }
-    return true;
-  }
-
-  private _addActiveContact(a: number, b: number): void {
-    const contacts = this._activeContacts;
-    const neighbors = contacts.get(a);
-    if (neighbors?.has(b)) return;
-    (neighbors ?? this._acquireContactSet(contacts, a)).add(b);
-    (contacts.get(b) ?? this._acquireContactSet(contacts, b)).add(a);
-  }
-
-  private _removeActiveContact(a: number, b: number): void {
-    const contacts = this._activeContacts;
-    this._deleteContactNeighbor(contacts, a, b);
-    this._deleteContactNeighbor(contacts, b, a);
-  }
-
-  private _clearContactsForShape(id: number): void {
-    const neighbors = this._activeContacts.get(id);
-    if (!neighbors) return;
-    this._activeContacts.delete(id);
-    this._iterShapeId = id;
-    neighbors.forEach(PhysXPhysicsScene._removeContactNeighbor, this);
-    neighbors.clear();
-    this._contactSetPool.push(neighbors);
-  }
-
-  private _consumePendingReplacedContact(a: number, b: number): boolean {
-    const pending = this._pendingReplacedContacts;
-    if (pending.size === 0) return false;
-    const small = a < b ? a : b;
-    const big = a < b ? b : a;
-    return this._deleteContactNeighbor(pending, small, big);
-  }
-
-  private _flushReplacedContactExits(): void {
-    const pending = this._pendingReplacedContacts;
-    if (pending.size === 0) return;
-    pending.forEach(PhysXPhysicsScene._flushPendingReplacedSet, this);
-    pending.clear();
   }
 }
 
@@ -775,14 +543,10 @@ export class PhysXPhysicsScene implements IPhysicsScene {
  * Tracks a trigger pair by collider ID.
  */
 class TriggerEvent implements ITriggerEvent {
+  shape0Id: number;
+  shape1Id: number;
   state: PhysicsEventState;
-  /** @internal */
   _pendingState: PhysicsEventState;
-
-  constructor(
-    public shape0Id: number,
-    public shape1Id: number
-  ) {}
 }
 
 class ContactEvent implements IContactEvent {
@@ -790,16 +554,12 @@ class ContactEvent implements IContactEvent {
   shape0Id: number;
   shape1Id: number;
   contactCount = 0;
-  /** @internal */
   _floatOffset = 0;
-  private readonly _scene: PhysXPhysicsScene;
 
-  constructor(scene: PhysXPhysicsScene) {
-    this._scene = scene;
-  }
+  constructor(private readonly _physX: any) {}
 
   getContact(index: number, out: IContactPoint): void {
-    const data = this._scene._contactData!;
+    const data: Float32Array = this._physX.HEAPF32;
     const offset = this._floatOffset + index * 10;
     out.position.set(data[offset], data[offset + 1], data[offset + 2]);
     out.normal.set(data[offset + 3], data[offset + 4], data[offset + 5]);
@@ -808,7 +568,15 @@ class ContactEvent implements IContactEvent {
   }
 }
 
-const enum ShapeChange {
-  Removed = 0,
-  Reconciled = 1
+type QueryBuffer<T extends Float64Array | Uint32Array> = PhysicsQueryResult<T> & { offset: number; length: number };
+
+// PxSceneEvents uses the PhysicsEventState values (0–2) for contacts, followed by the trigger tags.
+const enum SceneEventType {
+  TriggerBegin = 3,
+  TriggerEnd
+}
+
+interface TriggerPairs {
+  activeCount: number;
+  [otherShapeId: number]: TriggerEvent | undefined;
 }

@@ -7,8 +7,6 @@ export class PrefabResource extends ReferResource {
   /** @internal */
   _root: Entity;
 
-  private _dependenceAssets: Set<ReferResource> = new Set();
-
   /**
    * @internal
    * @param url - The url of the prefab
@@ -31,8 +29,7 @@ export class PrefabResource extends ReferResource {
   /**
    * @internal
    */
-  _addDependenceAsset(resource: ReferResource) {
-    this._dependenceAssets.add(resource);
+  _addDependenceAsset(resource: unknown): void {
     if (resource instanceof ReferResource) {
       resource._associationSuperResource(this);
     }
@@ -41,10 +38,5 @@ export class PrefabResource extends ReferResource {
   protected override _onDestroy(): void {
     super._onDestroy();
     this._root?.destroy();
-    this._dependenceAssets.forEach((asset) => {
-      if (asset instanceof ReferResource) {
-        asset._disassociationSuperResource(this);
-      }
-    });
   }
 }

@@ -28,9 +28,6 @@ export class Script extends Component {
   @ignoreClone
   _entityScriptsIndex: number = -1;
 
-  @ignoreClone
-  private _contactEventRegistered: boolean = false;
-
   /**
    * Called when be enabled first time, only once.
    */
@@ -83,7 +80,8 @@ export class Script extends Component {
   onTriggerEnter(other: Collider, self: Collider): void {}
 
   /**
-   * Called when a trigger overlap ends.
+   * Called when a trigger overlap ends. Disabling or removing a collider ends its pairs silently.
+   * An overlap detected after the collider rejoins the scene starts with a new Enter.
    * @param other - The collider on the other side of the overlap
    * @param self - The receiving collider on this entity or owned by its Rigidbody
    */
@@ -229,12 +227,7 @@ export class Script extends Component {
     }
 
     this._entity._addScript(this);
-    if (
-      this.onCollisionEnter !== prototype.onCollisionEnter ||
-      this.onCollisionExit !== prototype.onCollisionExit ||
-      this.onCollisionStay !== prototype.onCollisionStay
-    ) {
-      this._contactEventRegistered = true;
+    if (this._hasCollisionEventCallbacks()) {
       this.scene!.physics._addContactEventConsumer(1);
     }
   }
@@ -260,18 +253,23 @@ export class Script extends Component {
     }
 
     this._entity._removeScript(this);
-    if (this._contactEventRegistered) {
-      this._contactEventRegistered = false;
+    if (this._hasCollisionEventCallbacks()) {
       this.scene!.physics._addContactEventConsumer(-1);
     }
   }
 
-  /**
-   * @internal
-   */
   protected override _onDestroy(): void {
     super._onDestroy();
     this.onDestroy();
+  }
+
+  private _hasCollisionEventCallbacks(): boolean {
+    const { prototype } = Script;
+    return (
+      this.onCollisionEnter !== prototype.onCollisionEnter ||
+      this.onCollisionExit !== prototype.onCollisionExit ||
+      this.onCollisionStay !== prototype.onCollisionStay
+    );
   }
 }
 

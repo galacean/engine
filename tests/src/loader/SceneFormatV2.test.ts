@@ -1,5 +1,6 @@
 import "@galacean/engine-loader";
 import {
+  AssetPromise,
   BackgroundTextureFillMode,
   BackgroundMode,
   Camera,
@@ -8,6 +9,8 @@ import {
   Entity,
   FogMode,
   Loader,
+  MeshRenderer,
+  ModelMesh,
   ParticleCurve,
   ParticleCurveMode,
   ParticleRenderer,
@@ -16,8 +19,10 @@ import {
   Script,
   ShadowCascadesMode,
   ShadowResolution,
-  Transform
+  Transform,
+  UnlitMaterial
 } from "@galacean/engine-core";
+import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
 import type { SceneFile } from "../../../packages/loader/src/schema/SceneSchema";
 import { applySceneData } from "../../../packages/loader/src/SceneLoader";
 import {
@@ -162,6 +167,31 @@ describe("ReflectionParser v2 props resolution", () => {
       items: [1, "two", { key: 3 }]
     });
     expect(target.items).to.deep.equal([1, "two", { key: 3 }]);
+  });
+
+  it("publishes each sparse position override as one transform change", async () => {
+    const scene = new Scene(engine);
+    const entity = scene.createRootEntity();
+    const transform = entity.transform;
+    const position = transform.position;
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), []);
+    const changes: number[][] = [];
+    const readPosition = () => {
+      const { x, y, z } = transform.worldPosition;
+      return [x, y, z];
+    };
+    readPosition();
+    entity._updateFlagManager.addListener(() => changes.push(readPosition()));
+
+    await Promise.all([
+      parser.parseProps(transform, { position: { x: 2, y: 3 } }),
+      parser.parseProps(transform, { position: { z: 4 } })
+    ]);
+    expect(transform.position).toBe(position);
+    expect(readPosition()).toEqual([2, 3, 4]);
+    expect(changes).toHaveLength(2);
+    expect(changes.every(([x, y]) => (x === 0 && y === 0) || (x === 2 && y === 3))).toBe(true);
+    scene.destroy();
   });
 
   it("should resolve $entity by flat index", async () => {
@@ -386,6 +416,45 @@ describe("ReflectionParser calls resolution", () => {
     expect(target.receivedArgs).to.deep.equal(["ready"]);
   });
 
+  it("loads mesh and material references concurrently while applying mutations in declaration order", async () => {
+    const scene = new Scene(engine);
+    const renderer = scene.createRootEntity().addComponent(MeshRenderer);
+    const mesh = new ModelMesh(engine);
+    const material = new UnlitMaterial(engine);
+    let releaseMesh: (value: ModelMesh) => void;
+    const pendingMesh = new AssetPromise<ModelMesh>((resolve) => {
+      releaseMesh = resolve;
+    });
+    const refs = [{ url: "box.mesh" }, { url: "surface.mat" }];
+    const getResource = vi
+      .spyOn(engine.resourceManager, "getResourceByRef")
+      .mockReturnValueOnce(pendingMesh)
+      .mockReturnValueOnce(AssetPromise.resolve(material));
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), refs);
+    try {
+      const loading = parser.parseMutationBlock(renderer, {
+        props: { mesh: { $ref: 0 }, enabled: false },
+        calls: [{ method: "setMaterials", args: [[{ $ref: 1 }]] }]
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const requestsBeforeMesh = getResource.mock.calls.map(([ref]) => ref.url);
+      const enabledBeforeMesh = renderer.enabled;
+      releaseMesh!(mesh);
+      await loading;
+
+      expect(requestsBeforeMesh.sort()).toEqual(["box.mesh", "surface.mat"]);
+      expect(enabledBeforeMesh).toBe(true);
+      expect(renderer.enabled).toBe(false);
+      expect(renderer.mesh).toBe(mesh);
+      expect(renderer.getMaterial()).toBe(material);
+    } finally {
+      getResource.mockRestore();
+      scene.destroy();
+      mesh.destroy();
+      material.destroy();
+    }
+  });
+
   it("should restore particle curves and bursts through existing public APIs", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
@@ -545,6 +614,38 @@ describe("SceneParser v2 entity tree", () => {
     expect(scene.rootEntities[1].name).to.equal("Root2");
     expect(scene.rootEntities[0].childCount).to.equal(1);
     expect(scene.rootEntities[0].children[0].name).to.equal("Child");
+  });
+
+  it("notifies the parser when a nested prefab entity is created", async () => {
+    const data = createSceneData(
+      [{ name: "Root" }, { instance: { asset: 0 } }],
+      [],
+      [0, 1],
+      [{ url: "nested.prefab" }]
+    );
+    const scene = new Scene(engine);
+    const prefab = new PrefabResource(engine, "nested.prefab");
+    prefab._root = new Entity(engine, "Nested");
+    const load = vi
+      .spyOn(engine.resourceManager, "getResourceByRef")
+      .mockReturnValueOnce(new AssetPromise((resolve) => resolve(prefab)));
+    const created: string[] = [];
+    class ObservingSceneParser extends SceneParser {
+      protected override _onEntityCreated(entity: Entity): void {
+        created.push(entity.name);
+      }
+    }
+
+    try {
+      const parser = new ObservingSceneParser(data, new ParserContext(engine, ParserType.Scene, scene), scene);
+      parser.start();
+      await parser.promise;
+      expect(created).to.deep.equal(["Root", "Nested"]);
+    } finally {
+      load.mockRestore();
+      scene.destroy();
+      prefab.destroy();
+    }
   });
 
   it("should apply entity transforms from Vec3Tuple", async () => {

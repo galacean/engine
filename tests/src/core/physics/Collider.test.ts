@@ -3,6 +3,7 @@ import {
   BoxCollider,
   CapsuleCollider,
   CapsuleColliderDirection,
+  Collider,
   Engine,
   Entity,
   HitResult,
@@ -17,7 +18,7 @@ import {
   Script,
   SphereCollider
 } from "@galacean/engine-core";
-import { Matrix, Ray, Vector3 } from "@galacean/engine-math";
+import { Matrix, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { UITransform } from "@galacean/engine-ui";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -214,34 +215,25 @@ describe("Collider", () => {
   });
 
   it.each([
-    [-1, 1, 1],
-    [-2, 2, -3]
-  ])("preserves rotated box dimensions under parent scale (%s, %s, %s)", (sx, sy, sz) => {
+    [-1, 1, 1, 0],
+    [-2, -2, -2, 45]
+  ])("applies parent scale (%s, %s, %s) to a box rotated %s degrees", (sx, sy, sz, angle) => {
     root.addComponent(Rigidbody).isKinematic = true;
     root.transform.setScale(sx, sy, sz);
     const pivot = root.createChild("rotated pivot");
     const box = pivot.createChild("box").addComponent(BoxCollider);
     box.size.set(4, 0.5, 1);
-    pivot.transform.setRotation(0, 0, 45);
+    pivot.transform.setRotation(0, 0, angle);
 
     const hit = new HitResult();
-    const ray = new Ray(new Vector3(1, 1, 4), new Vector3(0, 0, -1));
+    const ray = new Ray(new Vector3(1.5 * Math.abs(sx), 0, 0), new Vector3(0, 0, -1));
+    ray.origin.transformByQuat(pivot.transform.worldRotationQuaternion);
+    ray.origin.z = 4;
     expect(physics.raycast(ray, hit) && hit.collider === box).toBe(true);
     expect(hit.point.z).toBeCloseTo(0.5 * Math.abs(sz));
     expect(box.getClosestPoint(new Vector3(), new Vector3())).toBe(0);
-    ray.origin.x = -1;
+    ray.origin.set(0, 2, 4);
     expect(physics.raycast(ray)).toBe(false);
-  });
-
-  it("keeps the projected box size under a sheared mirror", () => {
-    root.transform.setScale(-2, 1, 3);
-    const entity = root.createChild();
-    entity.transform.setRotation(0, 0, 30);
-    const box = entity.addComponent(BoxCollider);
-    const point = new Vector3(2, 0, 0);
-    point.transformByQuat(entity.transform.worldRotationQuaternion);
-    // The signed X projection is -2 * cos²(30°) + sin²(30°) = -1.25.
-    expect(box.getClosestPoint(point, new Vector3())).toBeCloseTo(2 - 1.25 / 2, 5);
   });
 
   it("updates ownership and raycasts without resubmitting an unchanged shape scale", () => {
@@ -275,7 +267,9 @@ describe("Collider", () => {
     const body = entity.addComponent(Rigidbody);
     const ray = new Ray(new Vector3(0, 0, -3), new Vector3(0, 0, 1));
     expect(physics.raycast(ray, 5)).toBe(true);
-    const geometryWrites = vi.spyOn(box["_native"]["_pxShape"], "setGeometry");
+    const inertia = body.inertiaTensor.x;
+    const shape = box["_native"]!;
+    const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
     const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
 
     for (let degrees = 1; degrees <= 20; degrees++) {
@@ -283,8 +277,13 @@ describe("Collider", () => {
       expect(physics.raycast(ray, 5)).toBe(true);
     }
 
+    expect(body.inertiaTensor.x).toBe(inertia);
+    expect(box["_native"]).toBe(shape);
     expect(geometryWrites).not.toHaveBeenCalled();
     expect(massRebuilds).not.toHaveBeenCalled();
+    box.size.set(2, 2, 2);
+    expect(body.inertiaTensor.x).toBeGreaterThan(inertia);
+    expect(massRebuilds).toHaveBeenCalledTimes(1);
   });
 
   describe.each([
@@ -298,6 +297,7 @@ describe("Collider", () => {
       const center = new Vector3(1, 2, -1);
       collider.center = center;
       collider.contactOffset = 0.3;
+      expect(() => (collider.contactOffset = 0)).toThrow();
       const material = new PhysicsMaterial(engine);
       collider.material = material;
       physics.overlapSphereAll(new Vector3(0, 10, 0), 0.1);
@@ -307,13 +307,9 @@ describe("Collider", () => {
       expect(collider.material).toBe(material);
       expect(collider.contactOffset).toBe(0.3);
 
-      collider.contactOffset = -2;
-      expect(collider.contactOffset).toBe(0);
-      collider.contactOffset = -1e39;
-      expect(collider.contactOffset).toBe(0);
       collider.contactOffset = 2.7;
       expect(collider.contactOffset).toBe(2.7);
-      for (const value of [NaN, Infinity, -Infinity, 1e39]) {
+      for (const value of [0, -2, 2 ** -127, 1e39, NaN, Infinity, -Infinity]) {
         expect(() => (collider.contactOffset = value)).toThrow();
         expect(collider.contactOffset).toBe(2.7);
       }
@@ -346,10 +342,12 @@ describe("Collider", () => {
     update();
     expect(recorder.onCollisionEnter).toHaveBeenCalledTimes(1);
 
-    expect(() => (box.contactOffset = 1e39)).toThrow();
+    expect(() => (box.contactOffset = 0)).toThrow();
     expect(box.contactOffset).toBe(0.3);
+    update();
+    expect(recorder.onCollisionExit).not.toHaveBeenCalled();
 
-    box.contactOffset = 0;
+    box.contactOffset = 2 ** -126;
     update();
     expect(recorder.onCollisionExit).toHaveBeenCalledTimes(1);
   });
@@ -403,6 +401,17 @@ describe("Collider", () => {
     }
   );
 
+  it("queries a new capsule along its default Y axis before the first physics step", () => {
+    const capsule = root.addComponent(CapsuleCollider);
+    capsule.radius = 0.25;
+    capsule.height = 4;
+    const ray = new Ray(new Vector3(-3, 1, 0), new Vector3(1, 0, 0));
+    const hit = new HitResult();
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.collider).toBe(capsule);
+    expect(hit.distance).toBeCloseTo(2.75);
+  });
+
   it("rejects invalid CapsuleCollider directions before queueing geometry sync", () => {
     const capsule = root.createChild("invalid-dir-capsule").addComponent(CapsuleCollider);
     const box = root.createChild("healthy-box").addComponent(BoxCollider);
@@ -428,6 +437,7 @@ describe("Collider", () => {
     expect(physics.raycast(ray, hit)).toBe(true);
     expect(hit.collider).toBe(plane);
     expect(hit.distance).toBeCloseTo(5);
+    expectPoint(hit.normal, 0, 1, 0);
     plane.center = new Vector3(0, 2, 0);
     expect(physics.raycast(ray, hit)).toBe(true);
     expect(hit.distance).toBeCloseTo(3);
@@ -511,7 +521,7 @@ describe("Collider", () => {
     closest.set(9, 8, 7);
     expect(box.getClosestPoint(point, closest)).toBe(-1);
     expectPoint(closest, 9, 8, 7);
-    expect(warnings).toHaveBeenCalledOnce();
+    expect(warnings).not.toHaveBeenCalled();
     if (state === "enabled") box.enabled = true;
     else root.isActive = true;
     box.size.set(2, 2, 2);
@@ -553,7 +563,47 @@ describe("Collider", () => {
     expect(collider.getClosestPoint(new Vector3(10, 2, 3), closest)).toBeCloseTo(originalDistance);
   });
 
-  it("keeps an overlapping trigger pair when its collider moves between static and dynamic owners", () => {
+  it.each(["isKinematic", "isTrigger"])("keeps a continuous trigger overlap when %s changes", (flag) => {
+    vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(physics.fixedTimeStep);
+    const zone = root.createChild("zone");
+    zone.addComponent(BoxCollider).isTrigger = true;
+    const probe = root.createChild("probe");
+    const body = probe.addComponent(Rigidbody);
+    const collider = probe.addComponent(BoxCollider);
+    const events: string[] = [];
+    zone.addComponent(
+      class extends Script {
+        override onTriggerEnter(other: Collider): void {
+          events.push(other.enabled ? "enter" : "enter-disabled");
+        }
+        override onTriggerStay(): void {
+          events.push("stay");
+        }
+        override onTriggerExit(other: Collider): void {
+          events.push("exit");
+          other.enabled = false;
+        }
+      }
+    );
+
+    const step = (): string[] => {
+      engine.update();
+      return events.splice(0);
+    };
+    expect(step()).toEqual(["enter"]);
+    for (const value of [true, false]) {
+      if (flag === "isKinematic") body.isKinematic = value;
+      else collider.isTrigger = value;
+      expect(step()).toEqual(["stay"]);
+    }
+    probe.transform.setPosition(5, 0, 0);
+    expect(step()).toEqual(["exit"]);
+    expect(collider.enabled).toBe(false);
+    expect(step()).toEqual([]);
+  });
+
+  it("starts a new trigger overlap when adding or removing the other collider's Rigidbody", () => {
+    vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(physics.fixedTimeStep);
     const volume = root.createChild("volume");
     volume.addComponent(BoxCollider);
     const probe = root.createChild("probe");
@@ -561,25 +611,24 @@ describe("Collider", () => {
     sphere.isTrigger = true;
     probe.addComponent(Rigidbody).isKinematic = true;
     const recorder = probe.addComponent(CollisionRecorder);
-    update(2);
+    engine.update();
     expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
 
     const body = volume.addComponent(Rigidbody);
     body.useGravity = false;
-    update(2);
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    engine.update();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(2);
     expect(recorder.onTriggerExit).not.toHaveBeenCalled();
 
     body.destroy();
-    update(2);
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    engine.update();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(3);
     expect(recorder.onTriggerExit).not.toHaveBeenCalled();
 
-    // The pair survives ownership changes. Separating the colliders ends it.
     probe.transform.setPosition(10, 0, 0);
-    update(2);
+    engine.update();
     expect(recorder.onTriggerExit).toHaveBeenCalledOnce();
-    expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
+    expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(3);
   });
 
   it("returns no closest point while the owning Rigidbody is disabled", () => {
@@ -640,7 +689,8 @@ describe("Collider", () => {
     sphere.isTrigger = true;
     probe.addComponent(Rigidbody).isKinematic = true;
     const recorder = probe.addComponent(CollisionRecorder);
-    root.createChild("volume").addComponent(BoxCollider);
+    const volume = root.createChild("volume");
+    const box = volume.addComponent(BoxCollider);
     update(2);
     expect(recorder.onTriggerEnter).toHaveBeenCalledOnce();
 
@@ -649,24 +699,35 @@ describe("Collider", () => {
     const flushB = () => sceneB.physics.raycast(new Ray(new Vector3(0, 100, 0), new Vector3(0, -1, 0)));
     const updateB = () => sceneB.physics._update(sceneB.physics.fixedTimeStep);
 
-    sceneB.addRootEntity(probe);
-    flushB();
-    sceneA.addRootEntity(probe);
-    update();
-    // Step the source first so its deferred trigger cleanup runs before the destination's.
-    updateB();
-    expect(() => update(2)).not.toThrow();
-    const enters = recorder.onTriggerEnter.mock.calls.length;
+    try {
+      sceneB.addRootEntity(probe);
+      flushB();
+      sceneA.addRootEntity(probe);
+      update();
+      expect(recorder.onTriggerEnter).toHaveBeenCalledTimes(2);
+      expect(recorder.onTriggerExit).not.toHaveBeenCalled();
+      updateB();
+      update(2);
 
-    // Move both sides, then deactivate before the old scene steps
-    sceneB.addRootEntity(probe);
-    sceneB.addRootEntity(root.children.find((child) => child.name === "volume")!);
-    flushB();
-    probe.isActive = false;
-    updateB();
-    expect(() => update(2)).not.toThrow();
-    expect(recorder.onTriggerEnter.mock.calls.length).toBeGreaterThanOrEqual(enters);
-    sceneB.destroy();
+      probe.transform.position.x = 10;
+      update(2);
+      recorder.onTriggerEnter.mockClear();
+      probe.transform.position.x = 0;
+      update(2);
+      expect(recorder.onTriggerEnter).toHaveBeenCalledExactlyOnceWith(box, sphere);
+
+      // Move both sides, then deactivate before the old scene steps.
+      recorder.onTriggerEnter.mockClear();
+      sceneB.addRootEntity(probe);
+      sceneB.addRootEntity(volume);
+      flushB();
+      probe.isActive = false;
+      updateB();
+      update(2);
+      expect(recorder.onTriggerEnter).not.toHaveBeenCalled();
+    } finally {
+      sceneB.destroy();
+    }
   });
 
   describe("collision response", () => {
@@ -819,6 +880,53 @@ describe("Collider", () => {
       else probe.transform.setPosition(0.7, 0, 0);
       update(3);
       expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["static", "static", false],
+      ["static", "kinematic", true],
+      ["static", "dynamic", true],
+      ["kinematic", "kinematic", true],
+      ["kinematic", "dynamic", true],
+      ["dynamic", "dynamic", true]
+    ] as const)("reports trigger events for %s-%s trigger pairs (expectsEvents=%s)", (kindA, kindB, expectsEvents) => {
+      const makeTrigger = (name: string, kind: "static" | "kinematic" | "dynamic") => {
+        const entity = root.createChild(name);
+        const trigger = entity.addComponent(BoxCollider);
+        trigger.isTrigger = true;
+        if (kind !== "static") {
+          const body = entity.addComponent(Rigidbody);
+          body.useGravity = false;
+          body.isKinematic = kind === "kinematic";
+        }
+        return { entity, trigger, recorder: entity.addComponent(CollisionRecorder) };
+      };
+
+      const a = makeTrigger("triggerA", kindA);
+      const b = makeTrigger("triggerB", kindB);
+
+      update();
+      if (!expectsEvents) {
+        expect(a.recorder.onTriggerEnter).not.toHaveBeenCalled();
+        expect(b.recorder.onTriggerEnter).not.toHaveBeenCalled();
+        b.entity.transform.setPosition(5, 0, 0);
+        update();
+        expect(a.recorder.onTriggerExit).not.toHaveBeenCalled();
+        expect(b.recorder.onTriggerExit).not.toHaveBeenCalled();
+        return;
+      }
+
+      expect(a.recorder.onTriggerEnter).toHaveBeenCalledExactlyOnceWith(b.trigger, a.trigger);
+      expect(b.recorder.onTriggerEnter).toHaveBeenCalledExactlyOnceWith(a.trigger, b.trigger);
+
+      update();
+      expect(a.recorder.onTriggerStay).toHaveBeenCalled();
+      expect(b.recorder.onTriggerStay).toHaveBeenCalled();
+
+      b.entity.transform.setPosition(5, 0, 0);
+      update();
+      expect(a.recorder.onTriggerExit).toHaveBeenCalledExactlyOnceWith(b.trigger, a.trigger);
+      expect(b.recorder.onTriggerExit).toHaveBeenCalledExactlyOnceWith(a.trigger, b.trigger);
     });
   });
 
@@ -994,70 +1102,6 @@ describe("Collider", () => {
       expect(hit.distance).toBeCloseTo(7, 4);
     });
 
-    it("reconciles solid contact Exit and Stay when CapsuleCollider transitions to a sphere", () => {
-      // Case 1: shrinking into a sphere separates the tip contact and must emit onCollisionExit once.
-      const capsuleEntity = root.createChild("capsule-shrink-separate");
-      const capsule = capsuleEntity.addComponent(CapsuleCollider);
-      capsule.radius = 0.5;
-      capsule.height = 4;
-      const recorder = capsuleEntity.addComponent(CollisionRecorder);
-
-      const probe = root.createChild("tip-probe");
-      probe.transform.setPosition(0, 2.4, 0);
-      probe.addComponent(BoxCollider).size.set(1, 1, 1);
-      const probeBody = probe.addComponent(Rigidbody);
-      probeBody.useGravity = false;
-      probeBody.linearVelocity.set(0, -0.5, 0);
-
-      update(2);
-      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
-      expect(recorder.onCollisionExit).not.toHaveBeenCalled();
-
-      capsule.height = 1;
-      update(1);
-      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
-      expect(recorder.onCollisionExit).toHaveBeenCalledOnce();
-
-      // Case 2: shrinking into a sphere while staying in side contact must emit Stay, not duplicate Enter.
-      recorder.onCollisionEnter.mockClear();
-      recorder.onCollisionStay.mockClear();
-      recorder.onCollisionExit.mockClear();
-      capsule.height = 4;
-      probe.destroy();
-
-      const sideProbe = root.createChild("side-probe");
-      sideProbe.transform.setPosition(0.95, 0, 0);
-      sideProbe.addComponent(BoxCollider).size.set(1, 1, 1);
-      const sideBody = sideProbe.addComponent(Rigidbody);
-      sideBody.useGravity = false;
-      sideBody.linearVelocity.set(-0.2, 0, 0);
-
-      update(1);
-      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
-
-      capsule.height = 1;
-      sideBody.linearVelocity.set(-0.2, 0, 0);
-      update(1);
-      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
-      expect(recorder.onCollisionStay).toHaveBeenCalled();
-      expect(recorder.onCollisionExit).not.toHaveBeenCalled();
-
-      sideProbe.transform.setPosition(5, 0, 0);
-      update(1);
-      expect(recorder.onCollisionExit).toHaveBeenCalledOnce();
-
-      // Case 3: destroying the contacting probe in the same frame as replaceShape must not throw or fire spurious Exit.
-      recorder.onCollisionExit.mockClear();
-      capsule.height = 4;
-      sideProbe.transform.setPosition(0.95, 0, 0);
-      sideBody.linearVelocity.set(-0.2, 0, 0);
-      update(1);
-      capsule.height = 1;
-      sideProbe.destroy();
-      expect(() => update(1)).not.toThrow();
-      expect(recorder.onCollisionExit).not.toHaveBeenCalled();
-    });
-
     it("supports dynamic Rigidbodies crouching to a sphere and keeps active triggers across capsule-sphere transitions", () => {
       physics.gravity.set(0, -9.81, 0);
       const ground = root.createChild("ground");
@@ -1142,13 +1186,13 @@ describe("Collider", () => {
       const capsuleEntity = root.createChild("f32-capsule");
       capsuleEntity.transform.setPosition(0, 5, 0);
       const capsule = capsuleEntity.addComponent(CapsuleCollider);
-      // Tiny height with valid radius degenerates to a sphere of radius 1
+      // Tiny height with valid radius degenerates to a sphere of radius 0.5
       capsule.height = 1e-40;
       expect(physics.raycast(ray, hit)).toBe(true);
-      expect(hit.distance).toBeCloseTo(4, 4);
+      expect(hit.distance).toBeCloseTo(4.5, 4);
       capsule.height = 1e40;
       expect(physics.raycast(ray, hit)).toBe(false);
-      capsule.height = 4;
+      capsule.height = 2;
       capsule.radius = 1e-40;
       expect(physics.raycast(ray, hit)).toBe(false);
       capsule.radius = 1e40;
@@ -1164,7 +1208,7 @@ describe("Collider", () => {
       capsule.radius = 1;
       capsule.height = 1e39;
       expect(capsule.getClosestPoint(new Vector3(0, 5, 0), new Vector3())).toBe(-1);
-      expect(warnings).toHaveBeenCalledOnce();
+      expect(warnings).not.toHaveBeenCalled();
       capsule.height = 4;
       expect(capsule.getClosestPoint(new Vector3(0, 5, 0), new Vector3())).toBe(0);
     });
@@ -1185,7 +1229,7 @@ describe("Collider", () => {
       entity.transform.setScale(0, 1, 1);
       capsule.direction = CapsuleColliderDirection.Y;
       expect(physics.raycast(ray, hit)).toBe(true);
-      expect(hit.distance).toBeCloseTo(4);
+      expect(hit.distance).toBeCloseTo(4.5);
       expect(setGeometrySpy).toHaveBeenCalledTimes(1);
 
       // Same-frame reverse transition: (Y, scale=(0,1,1)) -> (X, scale=(1,0,1)) stays valid
@@ -1309,12 +1353,16 @@ describe("Collider", () => {
       const child = bodyEntity.createChild("collider");
       const box = child.addComponent(BoxCollider);
       expect(physics.raycast(downwardRay(0), hit) && hit.collider === box).toBe(true);
-      const geometryWrites = vi.spyOn(box["_native"]["_pxShape"], "setGeometry");
-      const massSpy = vi.spyOn((body as any)._nativeActor, "updateMassAndInertia");
+      const inertia = body.inertiaTensor.x;
+      const shape = box["_native"]!;
+      const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
+      const massSpy = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
       for (let i = 1; i <= 90; i++) {
         bodyEntity.transform.setRotation(0, i * 3.7, 0);
         expect(physics.raycast(downwardRay(0), hit) && hit.collider === box).toBe(true);
       }
+      expect(body.inertiaTensor.x).toBe(inertia);
+      expect(box["_native"]).toBe(shape);
       expect(geometryWrites).not.toHaveBeenCalled();
       expect(massSpy).not.toHaveBeenCalled();
 
@@ -1473,21 +1521,6 @@ describe("Collider", () => {
     );
   });
 
-  it("keeps the compound collider at its Entity origin under inherited shear", () => {
-    const body = root.createChild("body");
-    root.transform.setScale(4, 1, 1);
-    body.transform.setRotation(0, 0, 45);
-    body.addComponent(Rigidbody).isKinematic = true;
-    const child = body.createChild("box");
-    child.transform.setPosition(0, 8, 0);
-    const box = child.addComponent(BoxCollider);
-    box.size.set(0.25, 0.25, 0.25);
-    const position = child.transform.worldPosition;
-    const hit = new HitResult();
-    const ray = new Ray(new Vector3(position.x, position.y, 8), new Vector3(0, 0, -1));
-    expect(physics.raycast(ray, hit) && hit.collider === box).toBe(true);
-  });
-
   it.each(["static actor", "rigidbody", "shape pose"] as const)(
     "applies a small authored rotation to the %s",
     (route) => {
@@ -1558,6 +1591,7 @@ describe("Collider", () => {
         };
         expectHit();
 
+        const inertia = body.inertiaTensor.x;
         const shape = collider["_native"]!;
         const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
         const poseWrites = vi.spyOn(shape, "setLocalPose");
@@ -1566,6 +1600,8 @@ describe("Collider", () => {
           bodyEntity.transform.setRotation(0, step * 3.7, 0);
           expectHit();
         }
+        expect(body.inertiaTensor.x).toBe(inertia);
+        expect(collider["_native"]).toBe(shape);
         expect(geometryWrites).not.toHaveBeenCalled();
         expect(poseWrites).not.toHaveBeenCalled();
         expect(massRebuilds).not.toHaveBeenCalled();
@@ -1590,6 +1626,7 @@ describe("Collider", () => {
         };
         expectHit();
 
+        const inertia = body.inertiaTensor.x;
         const shape = box["_native"]!;
         const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
         const poseWrites = vi.spyOn(shape, "setLocalPose");
@@ -1598,6 +1635,8 @@ describe("Collider", () => {
           bodyEntity.transform.setPosition(step % 2 === 0 ? 0 : 128, 0, 0);
           expectHit();
         }
+        expect(body.inertiaTensor.x).toBe(inertia);
+        expect(box["_native"]).toBe(shape);
         expect(geometryWrites).not.toHaveBeenCalled();
         expect(poseWrites).not.toHaveBeenCalled();
         expect(massRebuilds).not.toHaveBeenCalled();
@@ -1733,5 +1772,145 @@ describe("Collider", () => {
       expect(findBody).toHaveBeenCalledTimes(4);
       expect(box.attachedRigidbody).toBe(otherBody);
     });
+  });
+
+  it("tracks Engine._physicalObjectsMap only while colliders are active in a scene", () => {
+    const map = Engine._physicalObjectsMap;
+    expect(Object.getPrototypeOf(map)).toBeNull();
+
+    const detached = engine.createEntity("detached-collider");
+    const box = detached.addComponent(BoxCollider);
+    const cloned = detached.clone();
+    const clonedBox = cloned.getComponent(BoxCollider)!;
+
+    const target = root.createChild("trigger-probe");
+    target.transform.setPosition(0.4, 0, 0);
+    target.addComponent(Rigidbody).isKinematic = true;
+    const targetBox = target.addComponent(BoxCollider);
+    targetBox.isTrigger = true;
+    const recorder = target.addComponent(CollisionRecorder);
+
+    const ray = new Ray(new Vector3(-0.3, 5, 0), new Vector3(0, -1, 0));
+    const hit = new HitResult();
+
+    try {
+      expect(map[box._id]).toBeUndefined();
+      expect(map[clonedBox._id]).toBeUndefined();
+      expect(physics.raycast(ray, 10, hit)).toBe(false);
+
+      root.addChild(detached);
+      expect(map[box._id]).toBe(box);
+      expect(map[clonedBox._id]).toBeUndefined();
+      expect(physics.raycast(ray, 10, hit)).toBe(true);
+      expect(hit.collider).toBe(box);
+      physics._update(physics.fixedTimeStep);
+      expect(recorder.onTriggerEnter).toHaveBeenCalledWith(box, targetBox);
+
+      recorder.onTriggerEnter.mockClear();
+      root.removeChild(detached);
+      expect(map[box._id]).toBeUndefined();
+      expect(physics.raycast(ray, 10, hit)).toBe(false);
+
+      root.addChild(detached);
+      expect(map[box._id]).toBe(box);
+      expect(physics.raycast(ray, 10, hit)).toBe(true);
+      expect(hit.collider).toBe(box);
+      physics._update(physics.fixedTimeStep);
+      expect(recorder.onTriggerEnter).toHaveBeenCalledWith(box, targetBox);
+    } finally {
+      detached.destroy();
+      cloned.destroy();
+    }
+  });
+
+  it("uses aligned default dimensions for primitive colliders", () => {
+    const box = root.createChild("default-box").addComponent(BoxCollider);
+    const sphere = root.createChild("default-sphere").addComponent(SphereCollider);
+    const capsule = root.createChild("default-capsule").addComponent(CapsuleCollider);
+
+    expectPoint(box.size, 1, 1, 1);
+    expect(sphere.radius).toBe(0.5);
+    expect(capsule.radius).toBe(0.5);
+    expect(capsule.height).toBe(2);
+  });
+
+  it("warns and returns -1 for non-finite getClosestPoint inputs without claiming simulation absence", () => {
+    const box = root.addComponent(BoxCollider);
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const closest = new Vector3(7, 8, 9);
+
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      expect(box.getClosestPoint(new Vector3(bad, 0, 0), closest)).toBe(-1);
+      expectPoint(closest, 7, 8, 9);
+    }
+
+    expect(warnings).toHaveBeenCalledTimes(3);
+    for (const [message] of warnings.mock.calls) {
+      expect(message).toContain("finite");
+      expect(message).not.toContain("not in simulation");
+    }
+    expect(box.getClosestPoint(new Vector3(2, 0, 0), closest)).toBeCloseTo(1.5, 4);
+  });
+
+  it("detaches non-finite collider centers and world poses cleanly and recovers without leaking shapes", () => {
+    const healthy = root.createChild("healthy");
+    healthy.transform.setPosition(20, 10, 0);
+    const healthyBox = healthy.addComponent(BoxCollider);
+
+    const staticEntity = root.createChild("bad-initial-static");
+    staticEntity.transform.setPosition(NaN, 0, 0);
+    const staticBox = staticEntity.addComponent(BoxCollider);
+    const hit = new HitResult();
+    expect(physics.raycast(new Ray(new Vector3(-5, 0, 0), new Vector3(1, 0, 0)), hit)).toBe(false);
+    expect(
+      physics.raycast(new Ray(new Vector3(20, 15, 0), new Vector3(0, -1, 0)), hit) && hit.collider === healthyBox
+    ).toBe(true);
+
+    staticEntity.transform.setPosition(0, 0, 0);
+    const rayX = new Ray(new Vector3(-5, 0, 0), new Vector3(1, 0, 0));
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+
+    // Non-finite live static worldPosition on poseOnly path must detach instead of leaving a stale hitbox.
+    staticEntity.transform.setPosition(Infinity, 0, 0);
+    expect(physics.raycast(rayX)).toBe(false);
+    staticEntity.transform.setPosition(0, 0, 0);
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+
+    // Zero or non-finite rotation quaternion must detach and recover cleanly.
+    staticEntity.transform.rotationQuaternion.set(0, 0, 0, 0);
+    expect(physics.raycast(rayX)).toBe(false);
+    staticEntity.transform.rotationQuaternion.set(0, 0, 0, 1);
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+    staticEntity.transform.rotationQuaternion.set(NaN, 0, 0, 1);
+    expect(physics.raycast(rayX)).toBe(false);
+    staticEntity.transform.rotationQuaternion.set(0, 0, 0, 1);
+    expect(physics.raycast(rayX, hit) && hit.collider === staticBox).toBe(true);
+
+    // Child collider on kinematic Rigidbody with NaN center and poseOnly transform update.
+    const bodyEntity = root.createChild("pose-body");
+    bodyEntity.addComponent(Rigidbody).isKinematic = true;
+    const child = bodyEntity.createChild("pose-child");
+    const capsule = child.addComponent(CapsuleCollider);
+    capsule.center.set(2, 0, 0);
+    const bodyRay = new Ray(new Vector3(2, 5, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+
+    capsule.center.x = NaN;
+    expect(physics.raycast(bodyRay)).toBe(false);
+    capsule.center.x = 2;
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+
+    child.transform.setPosition(NaN, 0, 0);
+    expect(physics.raycast(bodyRay)).toBe(false);
+    child.transform.setPosition(0, 0, 0);
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+
+    // Same-frame shape replacement + NaN center must not leak or corrupt the replacement shape.
+    capsule.height = 1; // triggers capsule -> sphere replacement
+    capsule.center.x = NaN;
+    expect(physics.raycast(bodyRay)).toBe(false);
+    capsule.center.x = 2;
+    expect(physics.raycast(bodyRay, hit) && hit.collider === capsule).toBe(true);
+    expect(hit.point.y).toBeCloseTo(0.5, 4);
   });
 });

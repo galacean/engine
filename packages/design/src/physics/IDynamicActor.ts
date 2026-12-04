@@ -1,17 +1,18 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { ForceMode, RigidbodyConstraints } from "./enums/index";
+import { RigidbodyConstraints } from "./enums/index";
 import { IPhysicsActor } from "./IPhysicsActor";
 
 /**
  * Native dynamic rigid actor.
+ * @remarks Setting its world transform immediately also updates any pending kinematic target.
  */
 export interface IDynamicActor extends IPhysicsActor {
   /**
-   * Set the actor pose immediately and update any pending kinematic target to match.
-   * @param position - The world-space position
-   * @param rotation - The world-space rotation
+   * Write the current world-space pose of the actor.
+   * @param outPosition - Receives the position
+   * @param outRotation - Receives the rotation
    */
-  setWorldTransform(position: Vector3, rotation: Quaternion): void;
+  getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void;
 
   /**
    * Sets the linear damping coefficient.
@@ -50,30 +51,19 @@ export interface IDynamicActor extends IPhysicsActor {
   setAngularVelocity(value: Vector3): void;
 
   /**
-   * Sets any supplied explicit mass, center of mass, diagonal inertia tensor, and inertia rotation without
+   * Sets any supplied explicit mass, center of mass, and diagonal inertia tensor (in the actor's local frame) without
    * recomputing automatic properties from attached shapes. Omitted properties remain unchanged.
    */
-  setMassProperties(
-    mass?: number,
-    centerOfMass?: Vector3,
-    inertiaTensor?: Vector3,
-    inertiaTensorRotation?: Quaternion
-  ): void;
+  setMassProperties(mass?: number, centerOfMass?: Vector3, inertiaTensor?: Vector3): void;
 
   /**
    * Updates the mass and recomputes automatic center of mass and/or inertia properties from attached solid shapes,
-   * preserving any non-null manual overrides.
+   * preserving any non-null manual overrides. A manual diagonal inertia tensor applies in the actor's local frame.
    * @param mass - Mass to apply. Zero gives infinite translational mass and uses unit mass for automatic inertia.
    * @param centerOfMass - Manual center of mass to preserve, or null to compute automatically
    * @param inertiaTensor - Manual diagonal inertia tensor to preserve, or null to compute automatically
-   * @param inertiaTensorRotation - Manual principal-axis rotation matching `inertiaTensor`, or null when automatic
    */
-  updateMassAndInertia(
-    mass: number,
-    centerOfMass: Vector3 | null,
-    inertiaTensor: Vector3 | null,
-    inertiaTensorRotation: Quaternion | null
-  ): void;
+  updateMassAndInertia(mass: number, centerOfMass: Vector3 | null, inertiaTensor: Vector3 | null): void;
 
   /**
    * Gets the center of mass relative to the actor.
@@ -86,15 +76,6 @@ export interface IDynamicActor extends IPhysicsActor {
    * @param out - The mass space inertia tensor of the actor
    */
   getInertiaTensor(out: Vector3): Vector3;
-
-  /** Writes the rotation of the inertia frame relative to the actor. */
-  getInertiaTensorRotation(out: Quaternion): Quaternion;
-
-  /** Applies mass derived from solid volume. Returns the new mass or zero when no properties were changed. */
-  setDensity(density: number, automaticCenterOfMass: boolean, automaticInertiaTensor: boolean): number;
-
-  /** Sets the actor's maximum linear speed in world units per second before solving. */
-  setMaxLinearVelocity(value: number): void;
 
   /**
    * Sets the actor's maximum angular velocity in radians per second.
@@ -115,11 +96,10 @@ export interface IDynamicActor extends IPhysicsActor {
   setSleepThreshold(value: number): void;
 
   /**
-   * Sets the solver iteration counts for the body.
+   * Sets the number of solver position iterations for the body.
    * @param positionIterations - Number of position iterations
-   * @param velocityIterations - Number of velocity iterations
    */
-  setSolverIterations(positionIterations: number, velocityIterations: number): void;
+  setSolverIterations(positionIterations: number): void;
 
   /**
    * Whether the actor is affected by gravity.
@@ -141,25 +121,22 @@ export interface IDynamicActor extends IPhysicsActor {
 
   /**
    * Applies a world-space force at the center of mass.
-   * @param force - Value in the units of the selected mode
-   * @param mode - The force application mode
+   * @param force - World-space force
    */
-  addForce(force: Vector3, mode: ForceMode): void;
+  addForce(force: Vector3): void;
 
   /**
-   * Applies a world-space force or impulse at a world-space position.
-   * @param force - World-space force or impulse vector
+   * Applies a world-space force at a world-space position.
+   * @param force - World-space force vector
    * @param position - The world-space position where the force is applied
-   * @param impulse - Whether to apply an impulse instead of a force
    */
-  addForceAtPosition(force: Vector3, position: Vector3, impulse: boolean): void;
+  addForceAtPosition(force: Vector3, position: Vector3): void;
 
   /**
    * Applies a world-space torque to the dynamic actor.
-   * @param torque - Value in the units of the selected mode
-   * @param mode - The force application mode
+   * @param torque - World-space torque
    */
-  addTorque(torque: Vector3, mode: ForceMode): void;
+  addTorque(torque: Vector3): void;
 
   /**
    * Set a world-space target pose for the next simulation step.

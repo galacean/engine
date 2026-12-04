@@ -1,23 +1,36 @@
 import { IPhysicsActor } from "@galacean/engine-design";
 import { Quaternion, Utils, Vector3 } from "@galacean/engine";
+import type { PhysXPhysics } from "./PhysXPhysics";
 import { PhysXShape } from "./shape/PhysXShape";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
 
 /**
  * PhysX rigid actor with a set of attached shapes.
  */
-export abstract class PhysXActor implements IPhysicsActor {
-  private static _tempTransform: {
-    translation: Vector3;
-    rotation: Quaternion;
-  } = { translation: new Vector3(), rotation: new Quaternion() };
-
-  /** @internal  */
+export class PhysXActor implements IPhysicsActor {
+  /** @internal */
   _scene: PhysXPhysicsScene | null = null;
   /** @internal */
-  _pxActor: any;
+  readonly _pxActor: any;
   /** @internal */
   _shapeIds = new Array<number>();
+
+  constructor(
+    physics: PhysXPhysics,
+    position: Vector3,
+    rotation: Quaternion,
+    create: "createRigidStatic" | "createRigidDynamic"
+  ) {
+    this._pxActor = physics._pxPhysics[create](
+      position.x,
+      position.y,
+      position.z,
+      rotation.x,
+      rotation.y,
+      rotation.z,
+      rotation.w
+    );
+  }
 
   /**
    * {@inheritDoc IPhysicsActor.addShape }
@@ -25,7 +38,6 @@ export abstract class PhysXActor implements IPhysicsActor {
   addShape(shape: PhysXShape): void {
     this._pxActor.attachShape(shape._pxShape);
     this._shapeIds.push(shape._id);
-    this._scene?._addShape(shape._id);
   }
 
   /**
@@ -43,7 +55,7 @@ export abstract class PhysXActor implements IPhysicsActor {
   replaceShape(previousShape: PhysXShape, newShape: PhysXShape): void {
     this._pxActor.attachShape(newShape._pxShape);
     this._pxActor.detachShape(previousShape._pxShape, true);
-    // Keep trigger overlaps and active contacts tied to this collider ID across shape replacement.
+    // Keep trigger overlaps tied to this collider ID across shape replacement.
     this._scene?._replaceShape(newShape._id);
   }
 
@@ -51,16 +63,7 @@ export abstract class PhysXActor implements IPhysicsActor {
    * {@inheritDoc IPhysicsActor.setWorldTransform }
    */
   setWorldTransform(position: Vector3, rotation: Quaternion): void {
-    this._pxActor.setGlobalPose(this._transform(position, rotation), true);
-  }
-
-  /**
-   * {@inheritDoc IPhysicsActor.getWorldTransform }
-   */
-  getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void {
-    const { translation, rotation } = this._pxActor.getGlobalPose();
-    outPosition.copyFrom(translation);
-    outRotation.copyFrom(rotation);
+    this._pxActor.setWorldPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
   }
 
   /**
@@ -68,14 +71,5 @@ export abstract class PhysXActor implements IPhysicsActor {
    */
   destroy(): void {
     this._pxActor.release();
-  }
-
-  protected _transform(pos: Vector3, rot: Quaternion): { translation: Vector3; rotation: Quaternion } {
-    const transform = PhysXActor._tempTransform;
-    // Keep entity-owned vectors out of the shared pose to avoid retaining their change callbacks.
-    transform.translation.copyFrom(pos);
-    transform.rotation.set(0, 0, 0, 1);
-    Quaternion.normalize(rot, transform.rotation);
-    return transform;
   }
 }

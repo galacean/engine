@@ -1,4 +1,3 @@
-import { IPlaneShape } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine";
 import { PhysXPhysics } from "../PhysXPhysics";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
@@ -7,11 +6,11 @@ import { PhysXShape } from "./PhysXShape";
 /**
  * Plane shape in PhysX.
  */
-export class PhysXPlaneShape extends PhysXShape implements IPlaneShape {
+export class PhysXPlaneShape extends PhysXShape {
   constructor(physXPhysics: PhysXPhysics, uniqueID: number, material: PhysXPhysicsMaterial) {
     super();
     this._pxGeometry = new physXPhysics._physX.PxPlaneGeometry();
-    this._initialize(physXPhysics, material, uniqueID);
+    this._initialize(physXPhysics, material, uniqueID, PhysXPlaneShape._yAxis);
   }
 
   /**

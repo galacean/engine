@@ -1,11 +1,10 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { CapsuleColliderDirection, MeshColliderCookingFlag } from "./enums/index";
-import { ICharacterController } from "./ICharacterController";
 import { IDynamicActor } from "./IDynamicActor";
+import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 import { IPhysicsScene } from "./IPhysicsScene";
-import { IStaticActor } from "./IStaticActor";
-import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsMeshSource, IPlaneShape, ISphereShape } from "./shape";
+import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } from "./shape";
 
 /**
  * Creates and configures objects for the physics backend.
@@ -24,6 +23,10 @@ export interface IPhysics {
 
   /**
    * Create a dynamic rigid actor.
+   * @remarks Fresh actors enter a scene awake. They start dynamic with CCD and constraints disabled, gravity enabled,
+   * zero velocities and linear damping, angular damping of 0.05, unit mass and inertia, and an identity mass frame.
+   * The speed limits are 1e16 linear and 100 angular, the sleep threshold is 0.005, and solver iterations are (4, 1).
+   * The caller sets the initial depenetration limit.
    * @param position - The global position
    * @param rotation - The global rotation
    */
@@ -34,14 +37,7 @@ export interface IPhysics {
    * @param position - The global position
    * @param rotation - The global rotation
    */
-  createStaticActor(position: Vector3, rotation: Quaternion): IStaticActor;
-
-  /**
-   * Create a character controller for later insertion into a scene.
-   * @param uniqueID - The collider ID reported by queries and events
-   * @param material - The controller material
-   */
-  createCharacterController(uniqueID: number, material: IPhysicsMaterial): ICharacterController;
+  createStaticActor(position: Vector3, rotation: Quaternion): IPhysicsActor;
 
   /**
    * Create physics material.
@@ -66,11 +62,12 @@ export interface IPhysics {
   createSphereShape(uniqueID: number, radius: number, material: IPhysicsMaterial): ISphereShape;
 
   /**
-   * Create a plane shape.
+   * Create an infinite plane through the local origin with a +Y normal.
+   * @remarks Backends with a different native normal must apply the axis offset when setting the local pose.
    * @param uniqueID - The collider ID reported by queries and events
    * @param material - The material of this shape
    */
-  createPlaneShape(uniqueID: number, material: IPhysicsMaterial): IPlaneShape;
+  createPlaneShape(uniqueID: number, material: IPhysicsMaterial): IPhysicsShape;
 
   /**
    * Create a capsule shape.
@@ -97,7 +94,6 @@ export interface IPhysics {
    * @param material - The material of this shape
    * @param cookingFlags - Cooking flags
    * @param scale - The absolute world scale applied to the cooked mesh
-   * @param source - Identity and revision of the submitted vertices and indices
    * @returns The shape, or null if mesh cooking or shape creation fails
    */
   createMeshShape(
@@ -107,8 +103,7 @@ export interface IPhysics {
     isConvex: boolean,
     material: IPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3,
-    source: IPhysicsMeshSource
+    scale: Vector3
   ): IMeshShape | null;
 
   /**

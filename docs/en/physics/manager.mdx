@@ -46,8 +46,10 @@ The execution order when the PhysicsScene is updated:
 1. Execute user logic in `onPhysicsUpdate`
 2. Apply pending component changes: modified [Entity](/apis/core/#Entity) `Transform` data, [Collider](/en/docs/physics/collider/overview) ownership and properties are synchronized to the physics backend
 3. Simulate one fixed step
-4. Write the simulated poses of all enabled [Rigidbodies](/en/docs/physics/collider/rigidbody) back to their `Entity`
-5. Dispatch collision and trigger events
+4. Write all simulated [Rigidbody](/en/docs/physics/collider/rigidbody) poses back to their entities, parents first.
+5. Apply pending joint anchor updates, then dispatch collision and trigger events. These script callbacks can read the poses from the completed step.
+
+`onUpdate` runs after all fixed steps for the frame. Setting a body's `Transform` in a script takes effect in the next scene query, including a raycast in the same callback.
 
 ## Transform Synchronization
 
@@ -69,7 +71,7 @@ scene.physics.raycast(ray, hitResult);
 
 When `autoSyncTransforms` is `false`:
 - Spatial queries themselves do not flush pending scene changes; call [syncTransforms](/apis/core/#PhysicsScene-syncTransforms) whenever a spatial query or `CharacterController.move()` needs to see recent Transform or Collider edits before the next simulation step.
-- Fixed simulation steps still synchronize pending changes automatically, and `Rigidbody` APIs that depend on up-to-date actor/collider state (such as mass/inertia reads, `setDensity`, forces, point velocities, or kinematic `move`) may also flush pending scene changes.
+- Fixed simulation steps still synchronize pending changes automatically, and `Rigidbody` APIs that depend on up-to-date actor/collider state (such as mass/inertia reads or forces) may also flush pending scene changes.
 - `CharacterController.move()` still synchronizes only that controller's own pending state without flushing unrelated scene changes.
 
 ## Setting Scene Gravity

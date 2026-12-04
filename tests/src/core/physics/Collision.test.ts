@@ -1,12 +1,14 @@
 import { createPhysics } from "../../utils/physics";
 import {
   BoxCollider,
+  CapsuleCollider,
   Collision,
   ContactPoint,
   PhysicsMaterial,
   Rigidbody,
   Entity,
   Engine,
+  HitResult,
   Scene,
   Script
 } from "@galacean/engine-core";
@@ -17,6 +19,7 @@ import { describe, beforeAll, afterAll, beforeEach, expect, it } from "vitest";
 describe("Collision", function () {
   let rootEntity: Entity;
   let engine: Engine;
+  let backend: ReturnType<typeof createPhysics>;
 
   function addBox(cubeSize: Vector3, type: typeof Rigidbody | null, pos: Vector3) {
     const boxEntity = rootEntity.createChild("BoxEntity");
@@ -39,7 +42,8 @@ describe("Collision", function () {
   }
 
   beforeAll(async function () {
-    engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: createPhysics() });
+    backend = createPhysics();
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: backend });
 
     rootEntity = engine.sceneManager.activeScene.createRootEntity("root");
   });
@@ -55,7 +59,7 @@ describe("Collision", function () {
   });
 
   it.each([false, true])(
-    "keeps borrowed contacts intact while another scene advances (contacts: %s)",
+    "keeps borrowed contacts intact across other scenes and heap growth (contacts: %s)",
     (hasContacts) => {
       const outerScene = engine.sceneManager.activeScene;
       const innerScene = new Scene(engine);
@@ -94,6 +98,14 @@ describe("Collision", function () {
             }));
 
             innerScene.physics._update(innerScene.physics.fixedTimeStep);
+            if (hasContacts) {
+              const wasm = backend._physX;
+              const buffer = wasm.HEAPF32.buffer;
+              const allocation = wasm._malloc(buffer.byteLength);
+              if (allocation) wasm._free(allocation);
+              expect(allocation).toBeGreaterThan(0);
+              expect(wasm.HEAPF32.buffer === buffer).toBe(false);
+            }
             expect(count).toBeGreaterThan(0);
             expect(collision.contactCount).toBe(count);
             expect(collision.collider).toBe(staticBox);
@@ -281,24 +293,48 @@ describe("Collision", function () {
     });
   });
 
-  it("does not accumulate shape removal entries in paused scenes with no active triggers", function () {
-    const scene = engine.sceneManager.activeScene;
-    const nativeScene = scene.physics._nativePhysicsScene as unknown as {
-      _shapeChanges: Map<number, number>;
-    };
-    const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
-    scene.physics._update(scene.physics.fixedTimeStep);
-    expect(nativeScene._shapeChanges.size).toBe(0);
+  it.each([false, true])("updates a paused capsule with an unrelated overlap (active=%s)", (hasTriggerPair) => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const phases: string[] = [];
+    if (hasTriggerPair) {
+      const trigger = rootEntity.createChild("trigger");
+      trigger.transform.setPosition(10, 0, 0);
+      trigger.addComponent(BoxCollider).isTrigger = true;
+      trigger.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            phases.push("enter");
+          }
+          override onTriggerStay(): void {
+            phases.push("stay");
+          }
+          override onTriggerExit(): void {
+            phases.push("exit");
+          }
+        }
+      );
+      const body = rootEntity.createChild("body");
+      body.transform.setPosition(10, 0, 0);
+      body.addComponent(BoxCollider);
+      body.addComponent(Rigidbody);
+    }
+    physics._update(physics.fixedTimeStep);
+    expect(phases).toEqual(hasTriggerPair ? ["enter"] : []);
     expect(engine.isPaused).toBe(true);
 
-    for (let i = 0; i < 64; i++) {
-      const entity = rootEntity.createChild(`paused-box-${i}`);
-      entity.addComponent(BoxCollider);
-      expect(scene.physics.raycast(ray, 10)).toBe(true);
-      entity.destroy();
-      expect(scene.physics.raycast(ray, 10)).toBe(false);
-    }
-    engine.resourceManager.gc();
-    expect(nativeScene._shapeChanges.size).toBe(0);
+    const capsule = rootEntity.createChild("capsule").addComponent(CapsuleCollider);
+    const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
+    const hit = new HitResult();
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.point.y).toBeCloseTo(1);
+
+    capsule.height = 1;
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.point.y).toBeCloseTo(0.5);
+
+    capsule.radius = 0;
+    expect(physics.raycast(ray)).toBe(false);
+    physics._update(physics.fixedTimeStep);
+    expect(phases).toEqual(hasTriggerPair ? ["enter", "stay"] : []);
   });
 });

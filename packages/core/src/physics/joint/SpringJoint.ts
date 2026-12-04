@@ -1,4 +1,5 @@
 import { IDynamicActor, IPhysicsScene, ISpringJoint } from "@galacean/engine-design";
+import { PhysicsUtils } from "../PhysicsUtils";
 import { Joint } from "./Joint";
 
 /**
@@ -10,8 +11,8 @@ export class SpringJoint extends Joint {
   private _minDistance: number = 0;
   private _maxDistance: number = 0;
   private _tolerance: number = 0.25;
-  private _stiffness: number = 0;
-  private _damping: number = 0;
+  private _stiffness: number = 10;
+  private _damping: number = 0.2;
 
   /**
    * The minimum distance.
@@ -21,13 +22,10 @@ export class SpringJoint extends Joint {
   }
 
   set minDistance(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint minDistance");
     if (this._minDistance !== value) {
       this._minDistance = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setMinDistance(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setMinDistance, value);
     }
   }
 
@@ -39,13 +37,10 @@ export class SpringJoint extends Joint {
   }
 
   set maxDistance(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint maxDistance", true);
     if (this._maxDistance !== value) {
       this._maxDistance = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setMaxDistance(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setMaxDistance, value);
     }
   }
 
@@ -57,54 +52,51 @@ export class SpringJoint extends Joint {
   }
 
   set tolerance(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint tolerance");
     if (this._tolerance !== value) {
       this._tolerance = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setTolerance(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setTolerance, value);
     }
   }
 
   /**
    * The spring strength of the joint.
+   * @defaultValue 10
    */
   get stiffness(): number {
     return this._stiffness;
   }
 
   set stiffness(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint stiffness");
     if (this._stiffness !== value) {
       this._stiffness = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setStiffness(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setStiffness, value);
     }
   }
 
   /**
    * The damping applied by the spring.
+   * @defaultValue 0.2
    */
   get damping(): number {
     return this._damping;
   }
 
   set damping(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint damping");
     if (this._damping !== value) {
       this._damping = value;
-      const nativeJoint = this._nativeJoint;
-      if (nativeJoint) {
-        nativeJoint.setDamping(value);
-        this._wakeBodies();
-      }
+      this._setNativeParameter(this._nativeJoint?.setDamping, value);
     }
   }
 
-  protected override _createJoint(physicsScene: IPhysicsScene, actor: IDynamicActor): ISpringJoint {
-    return physicsScene.createSpringJoint(actor);
+  protected override _createJoint(
+    physicsScene: IPhysicsScene,
+    actor: IDynamicActor,
+    connectedActor: IDynamicActor | null
+  ): ISpringJoint {
+    return physicsScene.createSpringJoint(actor, connectedActor);
   }
 
   protected override _syncNative(): void {

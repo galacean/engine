@@ -1,21 +1,29 @@
-import { ForceMode, IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
+import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine";
 import { PhysXActor } from "./PhysXActor";
-import { PhysXPhysics } from "./PhysXPhysics";
+import type { PhysXPhysics } from "./PhysXPhysics";
 
 /**
  * Dynamic PhysX rigid actor controlled by forces or kinematic motion.
  */
 export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
-  private static _tempRotation = new Quaternion();
+  private static readonly _identityRotation = new Quaternion();
 
-  private readonly _physXPhysics: PhysXPhysics;
-  private _isKinematic = false;
+  constructor(
+    private readonly _physXPhysics: PhysXPhysics,
+    position: Vector3,
+    rotation: Quaternion
+  ) {
+    super(_physXPhysics, position, rotation, "createRigidDynamic");
+  }
 
-  constructor(physXPhysics: PhysXPhysics, position: Vector3, rotation: Quaternion) {
-    super();
-    this._physXPhysics = physXPhysics;
-    this._pxActor = physXPhysics._pxPhysics.createRigidDynamic(this._transform(position, rotation));
+  /**
+   * {@inheritDoc IDynamicActor.getWorldTransform }
+   */
+  getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void {
+    const { translation, rotation } = this._pxActor.getGlobalPose();
+    outPosition.copyFrom(translation);
+    outRotation.copyFrom(rotation);
   }
 
   /**
@@ -44,7 +52,7 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
    * {@inheritDoc IDynamicActor.setLinearVelocity }
    */
   setLinearVelocity(value: Vector3): void {
-    this._pxActor.setLinearVelocity(value, true);
+    this._pxActor.setLinearVelocity(value.x, value.y, value.z, true);
   }
 
   /**
@@ -59,30 +67,22 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
    * {@inheritDoc IDynamicActor.setAngularVelocity }
    */
   setAngularVelocity(value: Vector3): void {
-    this._pxActor.setAngularVelocity(value, true);
+    this._pxActor.setAngularVelocity(value.x, value.y, value.z, true);
   }
 
   /** {@inheritDoc IDynamicActor.setMassProperties } */
-  setMassProperties(
-    mass?: number,
-    centerOfMass?: Vector3,
-    inertiaTensor?: Vector3,
-    inertiaTensorRotation?: Quaternion
-  ): void {
+  setMassProperties(mass?: number, centerOfMass?: Vector3, inertiaTensor?: Vector3): void {
     const actor = this._pxActor;
     mass !== undefined && actor.setMass(mass);
     centerOfMass && actor.setCMassLocalPose(centerOfMass);
-    inertiaTensor && actor.setMassSpaceInertiaTensor(inertiaTensor);
-    inertiaTensorRotation && actor.setInertiaTensorRotation(inertiaTensorRotation);
+    if (inertiaTensor) {
+      actor.setMassSpaceInertiaTensor(inertiaTensor);
+      actor.setInertiaTensorRotation(PhysXDynamicActor._identityRotation);
+    }
   }
 
   /** {@inheritDoc IDynamicActor.updateMassAndInertia } */
-  updateMassAndInertia(
-    mass: number,
-    centerOfMass: Vector3 | null,
-    inertiaTensor: Vector3 | null,
-    inertiaTensorRotation: Quaternion | null
-  ): void {
+  updateMassAndInertia(mass: number, centerOfMass: Vector3 | null, inertiaTensor: Vector3 | null): void {
     const actor = this._pxActor;
     // Unit density computes the solid shapes' centroid and inertia in their mass frame.
     // Uniformly scaling the mass scales the diagonal without changing the principal axes.
@@ -104,8 +104,10 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
       }
     }
     centerOfMass && actor.setCMassLocalPose(centerOfMass);
-    inertiaTensor && actor.setMassSpaceInertiaTensor(inertiaTensor);
-    inertiaTensorRotation && actor.setInertiaTensorRotation(inertiaTensorRotation);
+    if (inertiaTensor) {
+      actor.setMassSpaceInertiaTensor(inertiaTensor);
+      actor.setInertiaTensorRotation(PhysXDynamicActor._identityRotation);
+    }
   }
 
   /**
@@ -122,21 +124,6 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   getInertiaTensor(out: Vector3): Vector3 {
     const inertia = this._pxActor.getMassSpaceInertiaTensor();
     return out.set(inertia.x, inertia.y, inertia.z);
-  }
-
-  /** {@inheritDoc IDynamicActor.getInertiaTensorRotation} */
-  getInertiaTensorRotation(out: Quaternion): Quaternion {
-    return out.copyFrom(this._pxActor.getCMassLocalPose().rotation);
-  }
-
-  /** {@inheritDoc IDynamicActor.setDensity } */
-  setDensity(density: number, automaticCenterOfMass: boolean, automaticInertiaTensor: boolean): number {
-    return this._pxActor.setDensity(density, automaticCenterOfMass, automaticInertiaTensor);
-  }
-
-  /** {@inheritDoc IDynamicActor.setMaxLinearVelocity} */
-  setMaxLinearVelocity(value: number): void {
-    this._pxActor.setMaxLinearVelocity(value);
   }
 
   /** {@inheritDoc IDynamicActor.setMaxAngularVelocity} */
@@ -161,8 +148,8 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   /**
    * {@inheritDoc IDynamicActor.setSolverIterations }
    */
-  setSolverIterations(positionIterations: number, velocityIterations: number): void {
-    this._pxActor.setSolverIterationCounts(positionIterations, velocityIterations);
+  setSolverIterations(positionIterations: number): void {
+    this._pxActor.setSolverIterationCounts(positionIterations, 1);
   }
 
   /**
@@ -176,7 +163,6 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
    * {@inheritDoc IDynamicActor.setMotionState }
    */
   setMotionState(isKinematic: boolean, useCCD: boolean): void {
-    this._isKinematic = isKinematic;
     const { eENABLE_CCD, eENABLE_SPECULATIVE_CCD, eKINEMATIC, eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES } =
       this._physXPhysics._physX.PxRigidBodyFlag;
     const actor = this._pxActor;
@@ -197,53 +183,40 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   /**
    * {@inheritDoc IDynamicActor.addForce }
    */
-  addForce(force: Vector3, mode: ForceMode): void {
-    this._pxActor.addForce(force, this._physXPhysics._physX.PxForceMode.values[mode]);
+  addForce(force: Vector3): void {
+    this._pxActor.addForce(force.x, force.y, force.z, 0);
   }
 
   /**
    * {@inheritDoc IDynamicActor.addForceAtPosition }
    */
-  addForceAtPosition(force: Vector3, position: Vector3, impulse: boolean): void {
-    impulse ? this._pxActor.addImpulseAtPos(force, position) : this._pxActor.addForceAtPos(force, position);
+  addForceAtPosition(force: Vector3, position: Vector3): void {
+    const { x, y, z } = position;
+    this._pxActor.addForceAtPos(force.x, force.y, force.z, x, y, z);
   }
 
   /**
    * {@inheritDoc IDynamicActor.addTorque }
    */
-  addTorque(torque: Vector3, mode: ForceMode): void {
-    this._pxActor.addTorque(torque, this._physXPhysics._physX.PxForceMode.values[mode]);
-  }
-
-  /**
-   * {@inheritDoc IDynamicActor.setWorldTransform }
-   */
-  override setWorldTransform(position: Vector3, rotation: Quaternion): void {
-    const transform = this._transform(position, rotation);
-    this._pxActor.setGlobalPose(transform, true);
-    // Replace the pending target so the next simulation step preserves the new pose.
-    if (this._isKinematic && this._pxActor.getKinematicTarget()) {
-      this._pxActor.setKinematicTarget(transform.translation, transform.rotation);
-    }
+  addTorque(torque: Vector3): void {
+    this._pxActor.addTorque(torque.x, torque.y, torque.z, 0);
   }
 
   /**
    * {@inheritDoc IDynamicActor.move }
    */
   move(position: Vector3 | null, rotation: Quaternion | null): void {
-    const actor = this._pxActor;
-    if (rotation) {
-      const { x, y, z, w } = rotation;
-      const length = Math.hypot(x, y, z, w);
-      if (!Number.isFinite(length) || length === 0) return;
-      const tempRotation = PhysXDynamicActor._tempRotation;
-      tempRotation.set(x / length, y / length, z / length, w / length);
-      const targetPosition = position ?? (actor.getKinematicTarget() ?? actor.getGlobalPose()).translation;
-      actor.setKinematicTarget(targetPosition, tempRotation);
-    } else if (position) {
-      const pose = actor.getKinematicTarget() ?? actor.getGlobalPose();
-      actor.setKinematicTarget(position, pose.rotation);
-    }
+    this._pxActor.moveKinematic(
+      position !== null,
+      position?.x ?? 0,
+      position?.y ?? 0,
+      position?.z ?? 0,
+      rotation !== null,
+      rotation?.x ?? 0,
+      rotation?.y ?? 0,
+      rotation?.z ?? 0,
+      rotation?.w ?? 1
+    );
   }
 
   /**

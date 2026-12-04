@@ -130,9 +130,9 @@ describe("Collider layer initialization", () => {
     const ray = new Ray(new Vector3(3, 1000, 3), new Vector3(0, 0, -1));
     const hit = new HitResult();
 
-    expect.soft(physics.raycast(ray, 5, Layer.Layer7, hit)).toBe(true);
-    expect.soft(hit.collider === controller).toBe(true);
-    expect.soft(physics.overlapSphereAll(center, 0.1, Layer.Layer7).includes(controller)).toBe(true);
+    expect(physics.raycast(ray, 5, Layer.Layer7, hit)).toBe(true);
+    expect(hit.collider === controller).toBe(true);
+    expect(physics.overlapSphereAll(center, 0.1, Layer.Layer7).includes(controller)).toBe(true);
 
     physics._update(1 / 60);
     expect(physics.raycast(ray, 5, Layer.Layer7, hit)).toBe(true);

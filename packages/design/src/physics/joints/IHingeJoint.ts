@@ -3,6 +3,7 @@ import { IJoint } from "./IJoint";
 
 /**
  * A joint that allows rotation around one axis.
+ * @remarks The initial axis is local +X, and the drive and limits are disabled.
  */
 export interface IHingeJoint extends IJoint {
   /**
@@ -11,27 +12,27 @@ export interface IHingeJoint extends IJoint {
   setAxis(value: Vector3): void;
 
   /**
-   * The current angle in radians of the joint relative to its rest position.
+   * The current angle in degrees of the joint relative to its rest position.
    */
   getAngle(): number;
 
   /**
-   * The angular velocity of the joint in radians per second.
+   * The signed relative angular velocity along the hinge axis in radians per second.
    */
   getVelocity(): number;
 
   /**
    * Set an angular hard limit.
-   * @param lowerLimit - The lower angle in radians
-   * @param upperLimit - The upper angle in radians
-   * @param contactDist - How far inside the limit it becomes active, in radians
+   * @param lowerLimit - The lower angle in degrees
+   * @param upperLimit - The upper angle in degrees
+   * @param contactDist - How far inside the limit it becomes active, in degrees
    */
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void;
 
   /**
    * Set an angular limit with spring response.
-   * @param lowerLimit - The lower angle in radians
-   * @param upperLimit - The upper angle in radians
+   * @param lowerLimit - The lower angle in degrees
+   * @param upperLimit - The upper angle in degrees
    * @param stiffness - The limit spring stiffness
    * @param damping - The limit spring damping
    */

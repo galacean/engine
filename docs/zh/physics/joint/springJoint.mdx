@@ -58,10 +58,10 @@ label: Physics
 
 ### 弹簧特性
 - [**stiffness**](/apis/core/#SpringJoint-stiffness)  
-  弹簧刚度系数。较高的值会产生更强的回复力，使弹簧表现更"硬"。
+  弹簧刚度系数，默认 10。较高的值会产生更强的回复力，使弹簧表现更"硬"。
 
 - [**damping**](/apis/core/#SpringJoint-damping)  
-  阻尼系数。用于抑制弹簧振动，较高的值会使运动更快停止。
+  阻尼系数，默认 0.2。用于抑制弹簧振动，较高的值会使运动更快停止。
 
 ### 断裂阈值
 - [**breakForce**](/apis/core/#SpringJoint-breakForce)  
@@ -72,7 +72,7 @@ label: Physics
 
 ### 质量计算干预
 - [**connectedMassScale**](/apis/core/#SpringJoint-connectedMassScale) 和 [**massScale**](/apis/core/#SpringJoint-massScale)  
-  分别用于调整连接刚体和自身刚体的质量影响。这些缩放值会影响关节约束的计算，允许你微调关节的物理行为。默认值为 1.0，增大数值会增加对应刚体在约束求解中的"重要性"。
+  分别用于调整连接刚体和自身刚体的质量与转动惯量。这些缩放值会影响关节约束的计算，允许你微调关节的物理行为。默认值为 1.0，增大数值会增加对应刚体在约束求解中的"重要性"。
 
 ## 脚本使用
 

@@ -1,13 +1,16 @@
+import { IReferable } from "../asset/IReferable";
 import { DataObject } from "../base/DataObject";
+import { ignoreClone } from "../clone/CloneDecorators";
 import { PostProcessEffectParameter } from "./PostProcessEffectParameter";
 
 /**
  * The base class for post process effect.
+ * @remarks Keep texture parameter instances in place and update their `value` to change the texture.
  */
-export class PostProcessEffect extends DataObject {
+export class PostProcessEffect extends DataObject implements IReferable {
   private _enabled = true;
-  private _parameters: PostProcessEffectParameter<any>[] = [];
-  private _parameterInitialized = false;
+  @ignoreClone
+  private _parameterNames?: string[];
 
   /**
    * Indicates whether the post process effect is enabled.
@@ -36,34 +39,38 @@ export class PostProcessEffect extends DataObject {
   /**
    * @internal
    */
-  _lerp(to: PostProcessEffect, factor: number): void {
-    const parameters = this._getParameters();
-    const toParameters = to._getParameters();
-
-    for (let i = 0, n = parameters.length; i < n; i++) {
-      const toParameter = toParameters[i];
-      if (toParameter.enabled) {
-        parameters[i]._lerp(toParameter.value, factor);
-      }
+  _addReferCount(value: number): void {
+    const names = this._getParameterNames();
+    for (let i = 0, n = names.length; i < n; i++) {
+      const parameter: PostProcessEffectParameter<unknown> = this[names[i]];
+      parameter._addReferCount(value);
     }
   }
 
   /**
-   * Get all parameters of the post process effect.
-   * @remarks
-   * Only get the parameters that are initialized in the constructor.
-   * It will don't take effect if you add a new parameter after the post process effect is created, such as `effect.** = new PostProcessEffectParameter(1)`
+   * @internal
    */
-  private _getParameters(): PostProcessEffectParameter<any>[] {
-    if (!this._parameterInitialized) {
-      this._parameterInitialized = true;
-      for (const key in this) {
-        const value = this[key];
-        if (value instanceof PostProcessEffectParameter) {
-          this._parameters.push(value);
-        }
+  _lerp(to: PostProcessEffect, factor: number): void {
+    const names = this._getParameterNames();
+    for (let i = 0, n = names.length; i < n; i++) {
+      const name = names[i];
+      const parameter: PostProcessEffectParameter<unknown> = to[name];
+      if (parameter.enabled) {
+        this[name]._lerp(parameter.value, factor);
       }
     }
-    return this._parameters;
+  }
+
+  private _getParameterNames(): string[] {
+    if (!this._parameterNames) {
+      const names: string[] = [];
+      for (const name in this) {
+        if (this[name] instanceof PostProcessEffectParameter) {
+          names.push(name);
+        }
+      }
+      this._parameterNames = names;
+    }
+    return this._parameterNames;
   }
 }

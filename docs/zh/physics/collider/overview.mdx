@@ -43,14 +43,14 @@ label: Physics
 
 | 属性 | 描述 | 默认值 |
 | :-- | :-- | :-- |
-| [**center**](/apis/core/#Collider-center) | 形状在实体局部空间中的中心，会乘以实体的带符号世界缩放 | (0, 0, 0) |
+| [**center**](/apis/core/#Collider-center) | 相对实体原点的局部偏移，负缩放会镜像该偏移 | (0, 0, 0) |
 | [**isTrigger**](/apis/core/#Collider-isTrigger) | 是否为触发器。触发器只报告重叠，不产生碰撞响应。见[碰撞事件](/docs/physics/collider/event) | false |
 | [**material**](/apis/core/#Collider-material) | 指定的[物理材质](#物理材质)，为 `null` 时使用共享默认材质 | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 碰撞器所属的碰撞层，只能是单个层。见[碰撞层](/docs/physics/collider/collisionLayer) | Layer.Layer0 |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移。非有限值会抛出异常，负值会被限制为 0 | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移，使用世界单位。取值转为 Float32 后必须是正的正规数，否则赋值时抛出异常 | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | 只读。拥有该碰撞器的刚体，没有时为 `null` | - |
 
-形状尺寸跟随实体世界缩放的绝对值，`center` 则乘以带符号世界缩放（负缩放会镜像偏移）。实体在非等比缩放的祖先下旋转可能产生切变，物理会忽略切变。开启日志时，碰撞器会提示一次。
+形状尺寸取 `Transform.lossyWorldScale` 各分量的绝对值。有刚体的碰撞体和静态碰撞体在物理 Actor 的局部坐标中使用带符号的缩放计算中心偏移。非等比缩放的祖先与旋转的子节点组合时可能产生错切，物理中心可能与渲染中的对应点不同。在单轴镜像的父节点下旋转子节点，也可能使某个缩放分量降为零。仅需翻转外观时，可将镜像缩放设在单独的渲染子节点上。
 
 | 方法 | 描述 |
 | :-- | :-- |
@@ -68,15 +68,15 @@ label: Physics
 
 | 属性                                            | 描述                     | 默认值 |
 | :---------------------------------------------- | :----------------------- | :----- |
-| [**radius**](/apis/core/#SphereCollider-radius) | 球在实体局部空间中的半径 | 1      |
+| [**radius**](/apis/core/#SphereCollider-radius) | 球在实体局部空间中的半径 | 0.5    |
 
 ### CapsuleCollider
 
-| 属性                                                   | 描述                         | 默认值                |
-| :----------------------------------------------------- | :--------------------------- | :-------------------- |
-| [**radius**](/apis/core/#CapsuleCollider-radius)       | 胶囊在实体局部空间中的半径   | 1                     |
-| [**height**](/apis/core/#CapsuleCollider-height)       | 总高度，包含两端半球 | 4                     |
-| [**direction**](/apis/core/#CapsuleCollider-direction) | 胶囊对齐的局部轴             | CapsuleColliderDirection.Y |
+| 属性                                                   | 描述                       | 默认值                     |
+| :----------------------------------------------------- | :------------------------- | :------------------------- |
+| [**radius**](/apis/core/#CapsuleCollider-radius)       | 胶囊在实体局部空间中的半径 | 0.5                        |
+| [**height**](/apis/core/#CapsuleCollider-height)       | 总高度，包含两端半球       | 2                          |
+| [**direction**](/apis/core/#CapsuleCollider-direction) | 胶囊对齐的局部轴           | CapsuleColliderDirection.Y |
 
 ### PlaneCollider
 
@@ -86,9 +86,9 @@ PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平�
 
 | 属性 | 描述 | 默认值 |
 | :-- | :-- | :-- |
-| [**mesh**](/apis/core/#MeshCollider-mesh) | 用于碰撞的 [ModelMesh](/apis/core/#ModelMesh)。网格数据在上传后必须保持可访问，三角网格还需要索引；无效网格在同步时会移出模拟与查询，替换为有效网格后自动恢复 | null |
+| [**mesh**](/apis/core/#MeshCollider-mesh) | 用于碰撞的 [ModelMesh](/apis/core/#ModelMesh)。烘焙需要可读的顶点位置，三角网格还需要索引。修改网格数据后，将此属性设为 `null` 再重新赋值即可刷新碰撞器。无效网格在同步时会移出模拟与查询，修正后恢复。 | null |
 | [**convex**](/apis/core/#MeshCollider-convex) | 是否使用由网格顶点生成的凸包。非凸网格不可作为触发器，也不可挂在非运动学刚体下；非法组合会在同步时移出模拟与查询，修正后自动恢复 | false |
-| [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | 网格烘焙标志（`MeshColliderCookingFlag`） | Cleaning \| VertexWelding |
+| [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | 三角网格的烘焙标志（`MeshColliderCookingFlag`）。开启 `Cleaning` 后，`VertexWelding` 才会生效。 | Cleaning \| VertexWelding |
 
 ## 物理材质
 
@@ -211,7 +211,11 @@ box.material = customMaterial;
 | 返回 `ColliderShape[]` 的 `overlap*All()` | 返回 `Collider[]` 的 `overlap*All()` |
 | `characterController.addShape(capsule)` | `characterController.radius`、`height` 和 `center` |
 
-迁移旧场景、Prefab 或脚本时，请把碰撞体和角色控制器的胶囊高度加上两倍半径，并将刚体角速度和最大角速度乘以 `Math.PI / 180` 换算为弧度/秒；同时注意 `PhysicsScene.capsuleCast` 与 `overlapCapsuleAll` 的默认局部长轴已统一为 Y 轴（与 `CapsuleCollider`、`CharacterController` 一致），且 `Collider.center` 现按带符号世界缩放镜像偏移。
+胶囊高度现包含两端半球。要在固定且非零的轴向缩放下保留碰撞器或 Y 轴角色控制器原有的形状，请将局部高度设为 `旧高度 + 2 * 半径 * 径向缩放 / 轴向缩放`。轴向缩放取胶囊长轴缩放的绝对值，径向缩放取另外两轴缩放绝对值中的较大值。例如，Y 轴胶囊半径为 1、旧高度为 2、缩放为 (2, 1, 2) 时，新局部高度为 6。均匀缩放时可简化为 `旧高度 + 2 * 半径`。
+
+`PhysicsScene.capsuleCast` 和 `overlapCapsuleAll` 使用世界空间尺寸，迁移时将旧查询高度加上两倍查询半径。默认胶囊长轴由局部 X 轴变为 Y 轴，需要相应调整查询旋转以保持原方向。
+
+刚体角速度和最大角速度请乘以 `Math.PI / 180` 换算为弧度/秒。负世界缩放现在会镜像 `Collider.center` 的偏移。
 
 ## 更多信息
 

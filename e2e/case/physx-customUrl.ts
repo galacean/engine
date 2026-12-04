@@ -18,7 +18,6 @@ import {
   PhysicsMaterial,
   AmbientLight,
   AssetType,
-  BlinnPhongMaterial,
   Entity
 } from "@galacean/engine";
 
@@ -32,7 +31,6 @@ function addBox(rootEntity: Entity, cubeSize: number, x: number, y: number, z: n
 
   const boxMtl = new PBRMaterial(rootEntity.engine);
   const boxRenderer = boxEntity.addComponent(MeshRenderer);
-  boxMtl.baseColor.set(0.6, 0.3, 0.3, 1.0);
   boxMtl.roughness = 0.5;
   boxMtl.metallic = 0.0;
   boxRenderer.mesh = PrimitiveMesh.createCuboid(rootEntity.engine, cubeSize, cubeSize, cubeSize);
@@ -51,7 +49,6 @@ function addBox(rootEntity: Entity, cubeSize: number, x: number, y: number, z: n
   boxMaterial.bounciness = 1;
   physicsBox.material = boxMaterial;
   physicsBox.isTrigger = true;
-  return boxEntity;
 }
 
 WebGLEngine.create({
@@ -79,8 +76,8 @@ WebGLEngine.create({
   pointLight.color.set(20, 20, 20, 1);
 
   // create box test entity
-  const boxEntity1 = addBox(rootEntity, 2, 0, 0, 0, 0);
-  const boxEntity2 = addBox(rootEntity, 2, -10, 0, 0, 1);
+  addBox(rootEntity, 2, 0, 0, 0, 0);
+  addBox(rootEntity, 2, -10, 0, 0, 1);
 
   // create sphere test entity
   const radius = 1.25;
@@ -106,8 +103,6 @@ WebGLEngine.create({
   const sphereBody = sphereEntity.addComponent(Rigidbody);
   sphereBody.isKinematic = true;
 
-  rootEntity.addComponent(MeshRenderer);
-
   class MoveScript extends Script {
     pos: number = -5;
     vel: number = 0.05;
@@ -127,17 +122,14 @@ WebGLEngine.create({
 
   // Collision Detection
   class CollisionScript extends Script {
-    onTriggerExit(other: Collider) {
-      (<BlinnPhongMaterial>sphereRenderer.getMaterial()).baseColor.set(1, 1, 1, 1.0);
+    onTriggerExit() {
+      sphereMtl.baseColor.set(1, 1, 1, 1);
     }
 
     onTriggerEnter(other: Collider) {
-      (sphereRenderer.getMaterial() as BlinnPhongMaterial).baseColor = (
-        other.entity.getComponent(MeshRenderer)?.getMaterial() as PBRMaterial
-      ).baseColor;
+      const material = other.entity.getComponent(MeshRenderer).getMaterial() as PBRMaterial;
+      sphereMtl.baseColor = material.baseColor;
     }
-
-    onTriggerStay(other: Collider) {}
   }
 
   sphereEntity.addComponent(CollisionScript);

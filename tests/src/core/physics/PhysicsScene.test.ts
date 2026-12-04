@@ -15,7 +15,7 @@ import {
   SphereCollider
 } from "@galacean/engine-core";
 import { Ray, Vector3, Quaternion } from "@galacean/engine-math";
-import { PhysicsEventState, type IPhysicsEvents, type IPhysicsScene } from "@galacean/engine-design";
+import { type IPhysicsScene, type ITriggerEvent } from "@galacean/engine-design";
 import { WebGLEngine } from "@galacean/engine";
 import { vi, describe, beforeAll, beforeEach, afterAll, expect, it, afterEach } from "vitest";
 
@@ -42,13 +42,9 @@ class CollisionTestScript extends Script {
       [self, 10]
     ] as const) {
       const body = collider.attachedRigidbody;
-      if (body?.isKinematic) {
-        body.move(new Vector3(x, 0, 0));
-      } else if (body) {
-        body.applyForce(new Vector3(x * 10, 0, 0));
-      } else {
-        collider.entity.transform.position = new Vector3(x, 0, 0);
-      }
+      if (body?.isKinematic) body.move(new Vector3(x, 0, 0));
+      else if (body) body.applyForce(new Vector3(x * 10, 0, 0));
+      else collider.entity.transform.position = new Vector3(x, 0, 0);
     }
   }
 }
@@ -159,11 +155,287 @@ describe("Physics Test", () => {
       }).not.toThrow();
     });
 
+    it("ignores non-finite or Float32-overflowing gravity without corrupting active bodies and applies subsequent valid edits", () => {
+      const scene = enginePhysX.sceneManager.activeScene;
+      const root = scene.createRootEntity("invalid-gravity");
+      root.transform.setPosition(0, 10, 0);
+      root.addComponent(BoxCollider);
+      const body = root.addComponent(Rigidbody);
+      try {
+        physicsScene.gravity = new Vector3(0, -10, 0);
+        physicsScene.gravity = new Vector3(0, NaN, 0);
+        expect(Number.isNaN(physicsScene.gravity.y)).toBe(true);
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(Number.isFinite(root.transform.position.y)).toBe(true);
+        expect(root.transform.position.y).toBeLessThan(10);
+        expect(body.linearVelocity.y).toBeLessThan(0);
+
+        physicsScene.gravity.y = 1e39;
+        expect(physicsScene.gravity.y).toBe(1e39);
+        const beforeOverflow = root.transform.position.y;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(Number.isFinite(root.transform.position.y)).toBe(true);
+        expect(root.transform.position.y).toBeLessThan(beforeOverflow);
+        expect(Number.isFinite(body.linearVelocity.y)).toBe(true);
+
+        physicsScene.gravity.y = 200;
+        const beforeRecovery = body.linearVelocity.y;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(body.linearVelocity.y).toBeGreaterThan(beforeRecovery);
+      } finally {
+        physicsScene.gravity = new Vector3(0, -9.81, 0);
+        root.destroy();
+      }
+    });
+
+    it.each([true, false])(
+      "delivers Stay on the next step after enabling a script in an existing overlap (edge listeners: %s)",
+      (registerEdges) => {
+        const root = enginePhysX.sceneManager.activeScene.createRootEntity();
+        const sensor = root.createChild("sensor");
+        const trigger = sensor.addComponent(BoxCollider);
+        trigger.isTrigger = true;
+        const probe = root.createChild("probe");
+        const body = probe.addComponent(Rigidbody);
+        body.isKinematic = true;
+        const collider = probe.addComponent(BoxCollider);
+        const edges: string[] = [];
+        let stays = 0;
+        if (registerEdges) {
+          sensor.addComponent(
+            class extends Script {
+              override onTriggerEnter(other: Collider): void {
+                expect(other).toBe(collider);
+                edges.push("enter");
+              }
+              override onTriggerExit(other: Collider): void {
+                expect(other).toBe(collider);
+                edges.push("exit");
+              }
+            }
+          );
+        }
+        const step = () => physicsScene._update(physicsScene.fixedTimeStep);
+        try {
+          step();
+          step();
+          expect(edges).toEqual(registerEdges ? ["enter"] : []);
+          expect(stays).toBe(0);
+
+          const listener = sensor.addComponent(class extends Script {});
+          listener.onTriggerStay = (other: Collider, self: Collider) => {
+            expect(other).toBe(collider);
+            expect(self).toBe(trigger);
+            stays++;
+          };
+          step();
+          expect(stays).toBe(1);
+          expect(edges).toEqual(registerEdges ? ["enter"] : []);
+
+          listener.enabled = false;
+          step();
+          expect(stays).toBe(1);
+          listener.enabled = true;
+          step();
+          expect(stays).toBe(2);
+
+          probe.transform.setPosition(5, 0, 0);
+          step();
+          expect(edges).toEqual(registerEdges ? ["enter", "exit"] : []);
+        } finally {
+          root.destroy();
+        }
+      }
+    );
+
+    it("delivers Enter after a sibling moves the receiver to another scene during onDisable", () => {
+      const start = performance.now();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(start);
+      const source = enginePhysX.sceneManager.activeScene;
+      const destination = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(destination);
+      destination.physics.fixedTimeStep = 1 / 64;
+
+      try {
+        enginePhysX.update();
+        const parent = source.createRootEntity();
+        const sensor = parent.createChild();
+        const onEnter = vi.fn();
+        sensor.addComponent(
+          class extends Script {
+            override onTriggerEnter(other: Collider, self: Collider): void {
+              onEnter(other, self);
+            }
+          }
+        );
+        parent.createChild().addComponent(
+          class extends Script {
+            override onDisable(): void {
+              destination.addRootEntity(sensor);
+            }
+          }
+        );
+
+        parent.isActive = false;
+        expect(sensor.scene).toBe(destination);
+        const trigger = sensor.addComponent(BoxCollider);
+        trigger.isTrigger = true;
+        const probe = destination.createRootEntity();
+        probe.addComponent(Rigidbody).isKinematic = true;
+        const collider = probe.addComponent(BoxCollider);
+        clock.mockReturnValue(start + 1000 / 64);
+        enginePhysX.update();
+
+        expect(onEnter).toHaveBeenCalledExactlyOnceWith(collider, trigger);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it.each(["trigger", "collision"])("stops %s callbacks when the first listener deactivates the scene", (kind) => {
+      const scene = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(scene);
+      const start = performance.now();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(start);
+      scene.physics.fixedTimeStep = 1 / 64;
+      const enter = vi.fn(() => {
+        scene.isActive = false;
+      });
+      const disable = vi.fn();
+      class Listener extends Script {
+        onTriggerEnter = enter;
+        onCollisionEnter = enter;
+        onDisable = disable;
+      }
+      try {
+        enginePhysX.update();
+        for (const x of [0, 5]) {
+          const body = scene.createRootEntity();
+          body.transform.setPosition(x, 0, 0);
+          body.addComponent(Rigidbody).useGravity = false;
+          body.addComponent(BoxCollider);
+          const zone = scene.createRootEntity();
+          zone.transform.setPosition(x, 0, 0);
+          zone.addComponent(BoxCollider).isTrigger = kind === "trigger";
+          for (const entity of [body, zone]) {
+            entity.addComponent(Listener);
+            entity.addComponent(Listener);
+          }
+        }
+
+        clock.mockReturnValue(start + 1000 / 64);
+        enginePhysX.update();
+        expect(disable).toHaveBeenCalledTimes(8);
+        expect(enter).toHaveBeenCalledTimes(1);
+      } finally {
+        scene.destroy();
+        clock.mockRestore();
+      }
+    });
+
+    it("delivers the trigger to its new owner without sending the old owner an exit in another scene", () => {
+      const source = enginePhysX.sceneManager.activeScene;
+      const destination = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(destination);
+      const start = performance.now();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(start);
+      source.physics.fixedTimeStep = 1 / 64;
+      try {
+        enginePhysX.update();
+        const zone = source.createRootEntity().addComponent(BoxCollider);
+        zone.isTrigger = true;
+        const oldOwner = source.createRootEntity();
+        oldOwner.addComponent(Rigidbody).isKinematic = true;
+        const oldEnter = vi.fn();
+        const oldExit = vi.fn();
+        oldOwner.addComponent(
+          class extends Script {
+            onTriggerEnter = oldEnter;
+            onTriggerExit = oldExit;
+          }
+        );
+        const child = oldOwner.createChild();
+        const collider = child.addComponent(BoxCollider);
+        const newOwner = source.createRootEntity();
+        newOwner.addComponent(Rigidbody).isKinematic = true;
+        const newEnter = vi.fn();
+        newOwner.addComponent(
+          class extends Script {
+            onTriggerEnter = newEnter;
+          }
+        );
+
+        clock.mockReturnValue(start + 1000 / 64);
+        enginePhysX.update();
+        expect(oldEnter).toHaveBeenCalledExactlyOnceWith(zone, collider);
+        newOwner.addChild(child);
+        destination.addRootEntity(oldOwner);
+        clock.mockReturnValue(start + 2000 / 64);
+        enginePhysX.update();
+        expect(oldExit.mock.calls.length).toBe(0);
+        expect(newEnter).toHaveBeenCalledExactlyOnceWith(zone, collider);
+      } finally {
+        destination.destroy();
+        clock.mockRestore();
+      }
+    });
+
+    it("keeps later trigger receivers when the first Stay handler changes their ownership", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity();
+      const step = () => physicsScene._update(physicsScene.fixedTimeStep);
+      const createOverlap = (x: number) => {
+        const sensor = root.createChild();
+        sensor.transform.setPosition(x, 0, 0);
+        const trigger = sensor.addComponent(BoxCollider);
+        trigger.isTrigger = true;
+        const probe = root.createChild();
+        probe.transform.setPosition(x, 0, 0);
+        probe.addComponent(Rigidbody).isKinematic = true;
+        return { trigger, other: probe.addComponent(BoxCollider) };
+      };
+
+      createOverlap(0);
+      step();
+      const driver = createOverlap(10).trigger;
+      step();
+      const later = createOverlap(20);
+      const newOwner = root.createChild();
+      const body = newOwner.addComponent(Rigidbody);
+      body.isKinematic = true;
+      step();
+
+      driver.entity.addComponent(
+        class extends Script {
+          override onTriggerStay(): void {
+            newOwner.addChild(later.trigger.entity);
+            physicsScene.raycast(new Ray(new Vector3(20, 0, -5), new Vector3(0, 0, 1)));
+          }
+        }
+      );
+      const stay = vi.fn();
+      later.trigger.entity.addComponent(
+        class extends Script {
+          onTriggerStay = stay;
+        }
+      );
+
+      step();
+      expect(later.trigger.attachedRigidbody).toBe(body);
+      expect(stay).toHaveBeenCalledExactlyOnceWith(later.other, later.trigger);
+    });
+
     it("fixedTimeStep", () => {
-      // Test that set fixedTimeStep works correctly.
+      const physics = enginePhysX.sceneManager.scenes[0].physics;
       const fixedTimeStep = 1 / 50;
-      enginePhysX.sceneManager.scenes[0].physics.fixedTimeStep = fixedTimeStep;
-      expect(enginePhysX.sceneManager.scenes[0].physics.fixedTimeStep).to.eq(fixedTimeStep);
+      physics.fixedTimeStep = fixedTimeStep;
+      expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+
+      for (const invalid of [NaN, Infinity, -Infinity]) {
+        expect(() => (physics.fixedTimeStep = invalid)).toThrow();
+        expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+      }
+      physics.fixedTimeStep = -1;
+      expect(physics.fixedTimeStep).to.be.greaterThan(0);
     });
 
     it("keeps nested rigidbody poses independent after reparenting, disabling a body, and changing scenes", () => {
@@ -255,14 +527,15 @@ describe("Physics Test", () => {
       }
     });
 
-    it("stops contact events at the native callback boundary", () => {
+    it("stops collecting native contact events when the last consumer is disabled", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const physicsScene = scene.physics;
       const root = scene.createRootEntity("contact-boundary");
       const entity1 = root.createChild("dynamic-1");
       const entity2 = root.createChild("dynamic-2");
       const script = entity1.addComponent(CollisionConsumerScript);
-      const bufferContactEvent = vi.spyOn((physicsScene as any)._nativePhysicsScene, "_bufferContactEvent");
+      const nativeEvents = (physicsScene as any)._nativePhysicsScene._pxSceneEvents;
+      const stepEvents = vi.spyOn(nativeEvents, "step");
       const gravity = physicsScene.gravity.clone();
 
       try {
@@ -270,23 +543,25 @@ describe("Physics Test", () => {
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(bufferContactEvent).toHaveBeenCalled();
+        expect(stepEvents.mock.results.some((result) => result.value > 0)).toBe(true);
 
+        stepEvents.mockClear();
         script.enabled = false;
-        const enabledCallCount = bufferContactEvent.mock.calls.length;
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(bufferContactEvent).toHaveBeenCalledTimes(enabledCallCount);
+        expect(stepEvents).toHaveBeenCalled();
+        expect(stepEvents.mock.results.every((result) => result.value === 0)).toBe(true);
 
+        stepEvents.mockClear();
         script.enabled = true;
         setColliderProps(entity1, true, false, false);
         setColliderProps(entity2, true, false, false);
         updatePhysics(physicsScene);
-        expect(bufferContactEvent.mock.calls.length).toBeGreaterThan(enabledCallCount);
+        expect(stepEvents.mock.results.some((result) => result.value > 0)).toBe(true);
       } finally {
         physicsScene.gravity = gravity;
-        bufferContactEvent.mockRestore();
+        stepEvents.mockRestore();
         root.destroy();
       }
     });
@@ -442,6 +717,19 @@ describe("Physics Test", () => {
       root.destroy();
     });
 
+    it("writes the hit point into a scene marker's position", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity();
+      const collider = root.createChild("box").addComponent(BoxCollider);
+      const marker = root.createChild("marker");
+      const hit = new HitResult();
+      hit.point = marker.transform.position;
+      expect(physicsScene.raycast(new Ray(new Vector3(-2, 0, 0), new Vector3(1, 0, 0)), hit)).toBe(true);
+      expect(hit.collider).toBe(collider);
+      expect(marker.transform.worldPosition.x).toBeCloseTo(-0.5);
+      expect(hit.normal).to.deep.include({ x: -1, y: 0, z: 0 });
+      root.destroy();
+    });
+
     it("non-unit direction", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const physicsScene = scene.physics;
@@ -537,12 +825,14 @@ describe("Physics Test", () => {
       expect(results.every((result) => result.distance > 0)).to.eq(true);
 
       const nativeScene = (physicsScene as any)._nativePhysicsScene as IPhysicsScene;
-      const nativeHitIds: number[] = [];
-      nativeScene.raycastAll(ray.origin, ray.direction, Number.MAX_VALUE, Layer.Everything, (shapeUniqueID) =>
-        nativeHitIds.push(shapeUniqueID)
-      );
-      expect(nativeHitIds).to.have.length(2);
-      expect(new Set(nativeHitIds).size).to.eq(2);
+      const { values, offset, length } = nativeScene.raycastAll(
+        ray.origin,
+        ray.direction,
+        Number.MAX_VALUE,
+        Layer.Everything
+      )!;
+      expect(length).toBe(16);
+      expect([values[offset], values[offset + 8]]).to.have.members([nearShape._id, farShape._id]);
 
       const previousHits = results.slice();
       const previousDistances = previousHits.map((hit) => hit.distance);
@@ -714,143 +1004,62 @@ describe("Physics Test", () => {
       root.destroy();
     });
 
-    it("raycastAll writes into caller-supplied entries without replacing aliases", () => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const root = scene.createRootEntity("duplicate-raycast-output");
-      const shapes: Collider[] = [];
-      for (let i = 0; i < 3; i++) {
-        const entity = root.createChild();
-        entity.transform.setPosition(i * 5, 1200, 0);
-        const shape = entity.addComponent(BoxCollider);
-        shapes.push(shape);
-      }
-      const ray = new Ray(new Vector3(-3, 1200, 0), new Vector3(1, 0, 0));
-      const results: HitResult[] = [];
-      expect(scene.physics.raycastAll(ray, results)).to.eq(true);
-      const originalHits = results.slice();
-      results[0] = originalHits[2];
-      results[1] = originalHits[2];
-      results[2] = originalHits[1];
-      expect(scene.physics.raycastAll(ray, results)).to.eq(true);
-      expect(results[0] === originalHits[2]).to.eq(true);
-      expect(results[1] === originalHits[2]).to.eq(true);
-      expect(results[2] === originalHits[1]).to.eq(true);
-      expect(results).to.have.length(3);
-      expect(shapes).to.include(results[0].collider);
-      expect(shapes).to.include(results[2].collider);
+    it.each(["gc", "destroy", "engineDestroy"] as const)(
+      "raycastAll releases idle storage only on engine gc or engine destroy (%s)",
+      async (release) => {
+        const scene = enginePhysX.sceneManager.activeScene;
+        const root = scene.createRootEntity("released-raycast-output");
+        root.transform.setPosition(0, 1300, 0);
+        root.addComponent(BoxCollider);
+        const otherScene = new Scene(enginePhysX);
+        enginePhysX.sceneManager.addScene(otherScene);
+        const otherRoot = otherScene.createRootEntity();
+        otherRoot.transform.setPosition(0, 1300, 0);
+        otherRoot.addComponent(BoxCollider);
 
-      root.destroy();
-    });
+        const ray = new Ray(new Vector3(-3, 1300, 0), new Vector3(1, 0, 0));
+        const idleResults: HitResult[] = [];
+        expect(otherScene.physics.raycastAll(ray, idleResults)).to.eq(true);
+        const retired = idleResults[0];
+        const supplied = new HitResult();
+        const activeResults = [supplied];
+        expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
+        const point = supplied.point.clone();
+        const normal = supplied.normal.clone();
+        const distance = supplied.distance;
+        const shape = supplied.collider;
+        expect(otherScene.physics.raycastAll(ray, 0, idleResults)).to.eq(false);
+        expect(retired.entity).to.eq(null);
+        expect(retired.collider).to.eq(null);
 
-    it.each([0, 1, 2])("raycastAll retires duplicate entries safely with %i hits", (hitCount) => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const root = scene.createRootEntity("retired-raycast-aliases");
-      const shapes: Collider[] = [];
-      for (let i = 0; i < 3; i++) {
-        const entity = root.createChild();
-        entity.transform.setPosition(i * 5, 1400, 0);
-        const shape = entity.addComponent(BoxCollider);
-        shapes.push(shape);
-      }
-      const ray = new Ray(new Vector3(-3, 1400, 0), new Vector3(1, 0, 0));
-      const shared = new HitResult();
-      const spare = new HitResult();
-      const results = [shared, shared, spare, spare];
-      enginePhysX.resourceManager.gc();
-
-      try {
-        expect(scene.physics.raycastAll(ray, hitCount * 5, results)).to.eq(hitCount > 0);
-        expect(results).to.have.length(hitCount);
-        if (hitCount > 0) {
-          expect(results[0]).to.eq(shared);
-          if (hitCount === 2) {
-            expect(results[1]).to.eq(shared);
+        try {
+          if (release === "gc") {
+            enginePhysX.resourceManager.gc();
+          } else if (release === "destroy") {
+            otherScene.destroy();
+          } else {
+            const tempEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+            tempEngine.destroy();
           }
-          expect(shapes.slice(0, hitCount)).to.include(shared.collider);
-          expect(shared.entity).to.eq(shared.collider!.entity);
-          expect(shared.distance).to.be.greaterThan(0);
-          expect(shared.point.y).to.eq(1400);
-          expect(shared.normal.length()).to.be.closeTo(1, 1e-4);
-        } else {
-          expect(shared.collider).to.eq(null);
-          expect(shared.entity).to.eq(null);
+          expect(activeResults[0] === supplied).to.eq(true);
+          expect(supplied.entity).to.eq(root);
+          expect(supplied.collider).to.eq(shape);
+          expect(supplied.distance).to.eq(distance);
+          expect(supplied.point).to.deep.equal(point);
+          expect(supplied.normal).to.deep.equal(normal);
+          expect(scene.physics.raycastAll(ray, idleResults)).to.eq(true);
+          expect(idleResults[0] === retired).to.eq(release === "destroy");
+          expect(idleResults[0] === supplied).to.eq(false);
+          expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
+          expect(activeResults[0] === supplied).to.eq(true);
+        } finally {
+          root.destroy();
+          if (!otherScene.destroyed) {
+            otherScene.destroy();
+          }
         }
-        expect(spare.collider).to.eq(null);
-        expect(spare.entity).to.eq(null);
-        const activeShape = shared.collider;
-        const activeDistance = shared.distance;
-        const activePoint = shared.point.clone();
-        const activeNormal = shared.normal.clone();
-
-        const nextResults: HitResult[] = [];
-        expect(scene.physics.raycastAll(ray, nextResults)).to.eq(true);
-        expect(nextResults).to.have.length(3);
-        expect(new Set(nextResults).size).to.eq(3);
-        expect(nextResults.map((hit) => hit.collider)).to.have.members(shapes);
-        expect(nextResults).to.include(spare);
-        if (hitCount > 0) {
-          expect(nextResults).to.not.include(shared);
-          expect(shared.collider).to.eq(activeShape);
-          expect(shared.distance).to.eq(activeDistance);
-          expect(shared.point).to.deep.equal(activePoint);
-          expect(shared.normal).to.deep.equal(activeNormal);
-        } else {
-          expect(nextResults).to.include(shared);
-        }
-      } finally {
-        root.destroy();
-        enginePhysX.resourceManager.gc();
       }
-    });
-
-    it.each(["gc", "destroy"])("raycastAll releases only idle storage on %s", (release) => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const root = scene.createRootEntity("released-raycast-output");
-      root.transform.setPosition(0, 1300, 0);
-      root.addComponent(BoxCollider);
-      const otherScene = new Scene(enginePhysX);
-      enginePhysX.sceneManager.addScene(otherScene);
-      const otherRoot = otherScene.createRootEntity();
-      otherRoot.transform.setPosition(0, 1300, 0);
-      otherRoot.addComponent(BoxCollider);
-
-      const ray = new Ray(new Vector3(-3, 1300, 0), new Vector3(1, 0, 0));
-      const idleResults: HitResult[] = [];
-      expect(otherScene.physics.raycastAll(ray, idleResults)).to.eq(true);
-      const retired = idleResults[0];
-      const supplied = new HitResult();
-      const activeResults = [supplied];
-      expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
-      const point = supplied.point.clone();
-      const normal = supplied.normal.clone();
-      const distance = supplied.distance;
-      const shape = supplied.collider;
-      expect(otherScene.physics.raycastAll(ray, 0, idleResults)).to.eq(false);
-      expect(retired.entity).to.eq(null);
-      expect(retired.collider).to.eq(null);
-
-      if (release === "gc") {
-        enginePhysX.resourceManager.gc();
-      } else {
-        otherScene.destroy();
-      }
-      expect(activeResults[0]).to.eq(supplied);
-      expect(supplied.entity).to.eq(root);
-      expect(supplied.collider).to.eq(shape);
-      expect(supplied.distance).to.eq(distance);
-      expect(supplied.point).to.deep.equal(point);
-      expect(supplied.normal).to.deep.equal(normal);
-      expect(scene.physics.raycastAll(ray, idleResults)).to.eq(true);
-      expect(idleResults[0]).to.not.eq(retired);
-      expect(idleResults[0]).to.not.eq(supplied);
-      expect(scene.physics.raycastAll(ray, activeResults)).to.eq(true);
-      expect(activeResults[0]).to.eq(supplied);
-
-      root.destroy();
-      if (!otherScene.destroyed) {
-        otherScene.destroy();
-      }
-    });
+    );
 
     it("query filters follow native shape and layer changes", () => {
       const scene = enginePhysX.sceneManager.activeScene;
@@ -959,6 +1168,23 @@ describe("Physics Test", () => {
       root.destroy();
     });
 
+    it("retains usable native joint factories for Engine joint types", () => {
+      const backend = physicsBackend;
+      const physics = backend._pxPhysics;
+      const position = new Vector3();
+      const rotation = new Quaternion();
+      const actor = physics.createRigidDynamic(0, 0, 0, 0, 0, 0, 1);
+      try {
+        for (const name of ["createFixedJoint", "createRevoluteJoint", "createDistanceJoint"]) {
+          const joint = physics[name](actor, position, rotation, null, position, rotation);
+          expect(joint).not.toBeNull();
+          joint.release();
+        }
+      } finally {
+        actor.release();
+      }
+    });
+
     it("native hit buffers preserve all bits of shape IDs", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const native = (scene.physics as any)._nativePhysicsScene as IPhysicsScene;
@@ -976,12 +1202,20 @@ describe("Physics Test", () => {
       nativeActor.addShape(nativeShape);
       nativeShape.setCollisionLayer(0);
       native.addActor(nativeActor);
-      const hits: number[] = [];
-      native.raycastAll(new Vector3(-3, 3, 0), new Vector3(1, 0, 0), 100, Layer.Everything, (shapeID) =>
-        hits.push(shapeID)
-      );
-      expect(hits).to.deep.equal([id]);
-      expect(Array.from(native.overlapSphereAll(new Vector3(0, 3, 0), 1, Layer.Everything))).to.deep.equal([id]);
+      const origin = new Vector3(-3, 3, 0);
+      const direction = new Vector3(1, 0, 0);
+      const hits = native.raycastAll(origin, direction, 100, Layer.Everything)!;
+      expect(hits.length).toBe(8);
+      expect(hits.values).toBe(backend._physX.HEAPF64);
+      expect(hits.values[hits.offset]).toBe(id);
+      expect(native.raycastAll(origin, direction, 100, Layer.Everything)).toBe(hits);
+      expect(native.raycast(origin, direction, 1, Layer.Everything)).toBeUndefined();
+
+      const ids = native.overlapSphereAll(new Vector3(0, 3, 0), 1, Layer.Everything)!;
+      expect(ids.length).toBe(1);
+      expect(ids.values).toBe(backend._physX.HEAPU32);
+      expect(ids.values[ids.offset]).toBe(id);
+      expect(native.overlapSphereAll(new Vector3(0, 30, 0), 1, Layer.Everything)).toBeUndefined();
       native.removeActor(nativeActor);
       nativeActor.removeShape(nativeShape);
       nativeShape.destroy();
@@ -989,7 +1223,7 @@ describe("Physics Test", () => {
       material.destroy();
     });
 
-    it("raycastAll preserves outer hits across nested queries and gc", () => {
+    it("exposes raycastAll hit records for synchronous consumption across queries and gc", () => {
       const nativeScene = physicsBackend.createPhysicsScene();
       const material = physicsBackend.createPhysicsMaterial({
         staticFriction: 0.5,
@@ -1015,35 +1249,39 @@ describe("Physics Test", () => {
         const outerOrigin = new Vector3(0, 0, 0);
         const innerOrigin = new Vector3(0, 4, 0);
 
-        const runNested = (): void => {
-          const outerIds: number[] = [];
-          const innerIds: number[] = [];
-          const retainedPositions: Vector3[] = [];
-          nativeScene.raycastAll(outerOrigin, direction, 10, Layer.Everything, (id, _distance, position) => {
-            outerIds.push(id);
-            retainedPositions.push(position.clone());
-            if (outerIds.length === 1) {
-              nativeScene.raycastAll(innerOrigin, direction, 10, Layer.Everything, (innerId) => {
-                innerIds.push(innerId);
-              });
-            }
-          });
-          expect(outerIds.sort((a, b) => a - b)).to.deep.equal([1, 2, 3]);
-          expect(innerIds.sort((a, b) => a - b)).to.deep.equal([4, 5, 6]);
-          expect(retainedPositions).to.have.length(3);
-          const sortedX = retainedPositions.map((position) => position.x).sort((a, b) => a - b);
-          expect(sortedX[0]).to.be.closeTo(1.5, 1e-5);
-          expect(sortedX[1]).to.be.closeTo(3.5, 1e-5);
-          expect(sortedX[2]).to.be.closeTo(5.5, 1e-5);
-          for (const position of retainedPositions) {
-            expect(position.y).to.be.closeTo(0, 1e-5);
-            expect(position.z).to.be.closeTo(0, 1e-5);
+        const read = (origin: Vector3): number[][] => {
+          const { values, offset, length } = nativeScene.raycastAll(origin, direction, 10, Layer.Everything)!;
+          const records: number[][] = [];
+          for (let i = offset; i < offset + length; i += 8) {
+            records.push(Array.from({ length: 8 }, (_, lane) => values[i + lane]));
           }
+          return records.sort((a, b) => a[0] - b[0]);
         };
-
-        runNested();
-        nativeScene.gc();
-        runNested();
+        const outer = read(outerOrigin);
+        const inner = read(innerOrigin);
+        expect(outer.map((hit) => hit[0])).to.deep.equal([1, 2, 3]);
+        expect(inner.map((hit) => hit[0])).to.deep.equal([4, 5, 6]);
+        expect(outer.map((hit) => hit[1])).to.deep.equal([1.5, 3.5, 5.5]);
+        expect(outer.map((hit) => hit.slice(2, 8))).to.deep.equal([
+          [1.5, 0, 0, -1, 0, 0],
+          [3.5, 0, 0, -1, 0, 0],
+          [5.5, 0, 0, -1, 0, 0]
+        ]);
+        const hits = nativeScene.raycastAll(outerOrigin, direction, 10, Layer.Everything)!;
+        const wasm = physicsBackend._physX;
+        const buffer = wasm.HEAPF64.buffer;
+        const allocation = wasm._malloc(buffer.byteLength);
+        try {
+          expect(allocation).toBeGreaterThan(0);
+          expect(wasm.HEAPF64.buffer === buffer).toBe(false);
+          expect(hits.values).toBe(wasm.HEAPF64);
+          expect(hits.length).toBe(24);
+          expect([1, 2, 3]).toContain(hits.values[hits.offset]);
+          nativeScene.gc();
+          expect(read(outerOrigin)).to.deep.equal(outer);
+        } finally {
+          wasm._free(allocation);
+        }
       } finally {
         for (const { actor, shape } of bodies) {
           nativeScene.removeActor(actor);
@@ -1360,6 +1598,25 @@ describe("Physics Test", () => {
       // Test distance limit with result
       expect(physicsScene.boxCast(center, halfExtents, direction, 0.1, outHitResult)).to.eq(false);
 
+      // Test distance + layerMask overloads without orientation
+      boxShape.collisionLayer = Layer.Layer5;
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer1)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer5)).to.eq(true);
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer1, outHitResult)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, 10, Layer.Layer5, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+
+      // Test orientation overloads without layerMask
+      const rotation = new Quaternion();
+      Quaternion.rotationEuler(0, Math.PI / 4, 0, rotation);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation)).to.eq(true);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 0.1)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 10)).to.eq(true);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 0.1, outHitResult)).to.eq(false);
+      expect(physicsScene.boxCast(center, halfExtents, direction, rotation, 10, outHitResult)).to.eq(true);
+
       root.destroy();
     });
 
@@ -1647,6 +1904,25 @@ describe("Physics Test", () => {
 
       // Test distance limit with result
       expect(physicsScene.capsuleCast(center, radius, height, direction, 0.1, outHitResult)).to.eq(false);
+
+      // Test distance + layerMask overloads without orientation
+      boxShape.collisionLayer = Layer.Layer5;
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer1)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer5)).to.eq(true);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer1, outHitResult)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, 10, Layer.Layer5, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+
+      // Test orientation overloads without layerMask
+      const rotation = new Quaternion();
+      Quaternion.rotationEuler(0, Math.PI / 4, 0, rotation);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation)).to.eq(true);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, outHitResult)).to.eq(true);
+      expect(outHitResult.collider).to.be.eq(boxShape);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 0.1)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 10)).to.eq(true);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 0.1, outHitResult)).to.eq(false);
+      expect(physicsScene.capsuleCast(center, radius, height, direction, rotation, 10, outHitResult)).toBe(true);
 
       root.destroy();
     });
@@ -2025,112 +2301,57 @@ describe("Physics Test", () => {
         }
       });
 
-      it("tracks trigger receivers by canonical pair ID rather than event object identity and leaves counts readonly", () => {
-        const root = enginePhysX.sceneManager.activeScene.createRootEntity("trigger-pair-key");
+      it("starts a fresh overlap on compound ownership transfer without Stay listeners", () => {
+        const root = enginePhysX.sceneManager.activeScene.createRootEntity("trigger-ownership");
         root.transform.setPosition(0, 1600, 0);
-        const entityA = root.createChild("a");
-        const ownerB = root.createChild("ownerB");
-        ownerB.transform.setPosition(50, 0, 0);
-        ownerB.addComponent(Rigidbody).isKinematic = true;
-        const entityB = ownerB.createChild("b");
-        const entityC = root.createChild("c");
-        entityC.transform.setPosition(-50, 0, 0);
-        const colliderA = entityA.addComponent(BoxCollider);
-        colliderA.isTrigger = true;
-        const colliderB = entityB.addComponent(BoxCollider);
-        const colliderC = entityC.addComponent(BoxCollider);
-        const enterA = vi.fn();
-        const stayA = vi.fn();
-        const exitA = vi.fn();
-        const exitOwnerB = vi.fn();
-        const exitB = vi.fn();
-        const enterC = vi.fn();
-        const exitC = vi.fn();
-        entityA.addComponent(
+        const sensor = root.createChild("sensor");
+        const trigger = sensor.addComponent(BoxCollider);
+        trigger.isTrigger = true;
+        const oldOwner = root.createChild("old-owner");
+        const newOwner = root.createChild("new-owner");
+        oldOwner.addComponent(Rigidbody).isKinematic = true;
+        newOwner.addComponent(Rigidbody).isKinematic = true;
+        const child = oldOwner.createChild("shape");
+        const collider = child.addComponent(BoxCollider);
+        const sensorEnter = vi.fn();
+        const sensorExit = vi.fn();
+        const oldExit = vi.fn();
+        const newEnter = vi.fn();
+        const newExit = vi.fn();
+        sensor.addComponent(
           class extends Script {
-            onTriggerEnter = enterA;
-            onTriggerStay = stayA;
-            onTriggerExit = exitA;
+            onTriggerEnter = sensorEnter;
+            onTriggerExit = sensorExit;
           }
         );
-        ownerB.addComponent(
+        oldOwner.addComponent(
           class extends Script {
-            onTriggerExit = exitOwnerB;
+            onTriggerExit = oldExit;
           }
         );
-        entityB.addComponent(
+        newOwner.addComponent(
           class extends Script {
-            onTriggerExit = exitB;
-          }
-        );
-        entityC.addComponent(
-          class extends Script {
-            onTriggerEnter = enterC;
-            onTriggerExit = exitC;
+            onTriggerEnter = newEnter;
+            onTriggerExit = newExit;
           }
         );
 
-        const pooledSlot = { shape0Id: colliderA._id, shape1Id: colliderB._id, state: PhysicsEventState.Enter };
+        const step = () => physicsScene._update(physicsScene.fixedTimeStep);
         try {
-          physicsScene._syncColliders();
-          // Enter (A, B) in pooledSlot while colliderB is owned by ownerB.
-          (physicsScene as any)._dispatchEvents(
-            Object.freeze({
-              contactEvents: [],
-              contactEventCount: 0,
-              triggerEvents: [pooledSlot]
-            } satisfies IPhysicsEvents)
-          );
-          expect(enterA).toHaveBeenCalledOnce();
+          step();
+          expect(sensorEnter).toHaveBeenCalledExactlyOnceWith(collider, trigger);
+          newOwner.addChild(child);
+          step();
+          expect(oldExit).not.toHaveBeenCalled();
+          expect(newEnter).toHaveBeenCalledExactlyOnceWith(trigger, collider);
+          expect(sensorEnter).toHaveBeenCalledTimes(2);
+          expect(sensorEnter).toHaveBeenNthCalledWith(2, collider, trigger);
+          expect(sensorExit).not.toHaveBeenCalled();
 
-          // Reuse the same pooledSlot object for (A, C) while (A, B) stays active under swapped order,
-          // and pass non-zero frozen contactEventCount to verify it is never mutated.
-          pooledSlot.shape0Id = colliderA._id;
-          pooledSlot.shape1Id = colliderC._id;
-          pooledSlot.state = PhysicsEventState.Enter;
-          const frozenStep2 = Object.freeze({
-            contactEvents: [
-              {
-                shape0Id: colliderA._id,
-                shape1Id: colliderB._id,
-                contactCount: 0,
-                state: PhysicsEventState.Enter,
-                getContact() {}
-              }
-            ],
-            contactEventCount: 1,
-            triggerEvents: [
-              { shape0Id: colliderB._id, shape1Id: colliderA._id, state: PhysicsEventState.Stay },
-              pooledSlot
-            ]
-          } satisfies IPhysicsEvents);
-          (physicsScene as any)._dispatchEvents(frozenStep2);
-          expect(frozenStep2.contactEventCount).toBe(1);
-          expect(stayA).toHaveBeenCalledOnce();
-          expect(enterC).toHaveBeenCalledExactlyOnceWith(colliderA, colliderC);
-
-          // Reparent entityB away from ownerB before Exit so delivery depends on historical lookup.
-          root.addChild(entityB);
-          physicsScene._syncColliders();
-
-          // Exit both using pooledSlot and swapped IDs.
-          pooledSlot.shape0Id = colliderA._id;
-          pooledSlot.shape1Id = colliderB._id;
-          pooledSlot.state = PhysicsEventState.Exit;
-          (physicsScene as any)._dispatchEvents(
-            Object.freeze({
-              contactEvents: [],
-              contactEventCount: 0,
-              triggerEvents: [
-                pooledSlot,
-                { shape0Id: colliderC._id, shape1Id: colliderA._id, state: PhysicsEventState.Exit }
-              ]
-            } satisfies IPhysicsEvents)
-          );
-          expect(exitA).toHaveBeenCalledTimes(2);
-          expect(exitOwnerB).toHaveBeenCalledExactlyOnceWith(colliderA, colliderB);
-          expect(exitB).not.toHaveBeenCalled();
-          expect(exitC).toHaveBeenCalledExactlyOnceWith(colliderA, colliderC);
+          newOwner.transform.setPosition(5, 0, 0);
+          step();
+          expect(sensorExit).toHaveBeenCalledExactlyOnceWith(collider, trigger);
+          expect(newExit).toHaveBeenCalledExactlyOnceWith(trigger, collider);
         } finally {
           root.destroy();
         }
@@ -2641,48 +2862,6 @@ describe("Physics Test", () => {
       expect(physicsScene.raycast(new Ray(new Vector3(1, 5, 0), new Vector3(0, -1, 0)), hit)).toBe(false);
     });
 
-    it("keeps contact event consumer count balanced across dynamic callback assignment and destroyed script disable", () => {
-      const root = enginePhysX.sceneManager.activeScene.createRootEntity("contact-consumer-balance");
-      physicsScene.gravity.set(0, 0, 0);
-
-      class EmptyScript extends Script {}
-      const dynamicScript = root.addComponent(EmptyScript);
-      (dynamicScript as any).onCollisionEnter = vi.fn();
-      dynamicScript.destroy();
-      dynamicScript.enabled = false;
-
-      const protoScript = root.addComponent(CollisionConsumerScript);
-      protoScript.destroy();
-      protoScript.enabled = false;
-
-      expect((physicsScene as any)._contactEventConsumerCount).toBe(0);
-
-      const boxA = root.createChild("boxA");
-      boxA.transform.setPosition(-0.9, 0, 0);
-      boxA.addComponent(BoxCollider);
-      const bodyA = boxA.addComponent(Rigidbody);
-      bodyA.linearVelocity = new Vector3(20, 0, 0);
-
-      const boxB = root.createChild("boxB");
-      boxB.transform.setPosition(0.9, 0, 0);
-      boxB.addComponent(BoxCollider);
-      boxB.addComponent(Rigidbody);
-
-      const onCollisionEnter = vi.fn();
-      boxB.addComponent(
-        class extends Script {
-          onCollisionEnter(): void {
-            onCollisionEnter();
-          }
-        }
-      );
-
-      for (let i = 0; i < 10 && onCollisionEnter.mock.calls.length === 0; i++) {
-        physicsScene._update(physicsScene.fixedTimeStep);
-      }
-      expect(onCollisionEnter).toHaveBeenCalled();
-    });
-
     it("normalizes non-unit query and kinematic move quaternions", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity("non-unit-quat");
       const target = root.createChild("target");
@@ -2869,7 +3048,7 @@ describe("Physics Test", () => {
       expect(setMassProps).not.toHaveBeenCalled();
 
       expect(body.centerOfMass.x).toBeCloseTo(4, 5);
-      expect(updateMass).toHaveBeenCalledExactlyOnceWith(8, null, null, null);
+      expect(updateMass).toHaveBeenCalledExactlyOnceWith(8, null, null);
 
       body.mass = 12;
       expect(physicsScene.raycast(new Ray(new Vector3(0, 0, 0), new Vector3(1, 0, 0)), 20, hit)).toBe(true);
@@ -2877,7 +3056,7 @@ describe("Physics Test", () => {
 
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(updateMass).toHaveBeenCalledTimes(2);
-      expect(updateMass).toHaveBeenLastCalledWith(12, null, null, null);
+      expect(updateMass).toHaveBeenLastCalledWith(12, null, null);
     });
 
     it("reuses more than 256 discarded ray hits across independent output arrays", () => {
@@ -2902,7 +3081,7 @@ describe("Physics Test", () => {
       }
     });
 
-    it("prunes silently retired trigger pairs while keeping active pairs and drains dispatch receiver pool on gc", () => {
+    it("retires trigger pairs on unregister, restarts them on re-enable and trims pools on gc", () => {
       enginePhysX.resourceManager.gc();
       const root = enginePhysX.sceneManager.activeScene.createRootEntity("trigger-prune-and-pool");
       root.transform.setPosition(0, 1800, 0);
@@ -2935,47 +3114,125 @@ describe("Physics Test", () => {
 
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(enters).toHaveLength(2);
-      const triggerReceivers = (physicsScene as any)._triggerReceivers as Map<number, unknown>;
-      expect(triggerReceivers.size).toBe(2);
+      const native = physicsScene._nativePhysicsScene as unknown as {
+        _activeTriggers: ITriggerEvent[];
+        _triggerEventPool: ITriggerEvent[];
+      };
+      const triggerPool = native._triggerEventPool;
 
       const dispatchPool = (PhysicsScene as any)._dispatchReceivers as (Rigidbody | Collider | null)[][];
       expect(dispatchPool).toHaveLength(1);
       expect(dispatchPool[0].length).toBeGreaterThanOrEqual(8);
       expect(dispatchPool[0].every((slot) => slot === null)).toBe(true);
 
-      // Silently retire one pair while the other stays active so the stale-entry prune sweep runs.
+      // Silently retire one pair while the other stays active.
       transient.enabled = false;
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(exits).toHaveLength(0);
-      expect(triggerReceivers.size).toBe(1);
       expect(stays).toEqual([persistent]);
-      const receiverPool = (PhysicsScene as any)._triggerReceiverPool as Array<{
-        receiver0: unknown;
-        receiver1: unknown;
-      }>;
-      expect(receiverPool).toHaveLength(1);
-      expect(receiverPool[0].receiver0).toBeNull();
-      expect(receiverPool[0].receiver1).toBeNull();
+      expect(triggerPool).toHaveLength(1);
 
-      // Re-enabling must emit a fresh Enter and reuse the pooled receiver entry.
+      // Re-enabling must emit a fresh Enter using the retired pair slot.
       enters.length = 0;
       transient.enabled = true;
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(enters).toEqual([transient]);
-      expect(triggerReceivers.size).toBe(2);
-      expect(receiverPool).toHaveLength(0);
+      expect(triggerPool).toHaveLength(0);
 
       // Retiring the remaining pairs when no triggers remain active returns entries to the pool too.
       persistent.enabled = false;
       transient.enabled = false;
       physicsScene._update(physicsScene.fixedTimeStep);
-      expect(triggerReceivers.size).toBe(0);
-      expect(receiverPool).toHaveLength(2);
-      expect(receiverPool.every((entry) => entry.receiver0 === null && entry.receiver1 === null)).toBe(true);
+      expect(triggerPool).toHaveLength(2);
 
       enginePhysX.resourceManager.gc();
       expect(dispatchPool).toHaveLength(0);
-      expect(receiverPool).toHaveLength(0);
+      expect(triggerPool).toHaveLength(0);
+
+      transient.enabled = true;
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(native._activeTriggers).toHaveLength(1);
+      enters.length = 0;
+      transient.enabled = false;
+      expect(native._activeTriggers).toHaveLength(0);
+      transient.enabled = true;
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(enters).toEqual([transient]);
+      expect(exits).toHaveLength(0);
+      transient.destroy();
+      expect(native._activeTriggers).toHaveLength(0);
+    });
+
+    it("dispatches all trigger events before collision events within a step even with silent trigger stays", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity("event-order");
+      const order: string[] = [];
+
+      const silentA = root.createChild("silent-a");
+      silentA.transform.setPosition(0, 1900, 0);
+      silentA.addComponent(BoxCollider).isTrigger = true;
+      const silentB = root.createChild("silent-b");
+      silentB.transform.setPosition(0, 1900, 0);
+      silentB.addComponent(Rigidbody).isKinematic = true;
+      silentB.addComponent(BoxCollider);
+
+      const solid = root.createChild("solid");
+      solid.transform.setPosition(0, 2000, 0);
+      solid.addComponent(BoxCollider).size.set(2, 2, 2);
+
+      const zone = root.createChild("zone");
+      zone.transform.setPosition(0, 2000, 0);
+      const trigger = zone.addComponent(BoxCollider);
+      trigger.size.set(2, 2, 2);
+      trigger.isTrigger = true;
+
+      const probe = root.createChild("probe");
+      probe.transform.setPosition(-5, 2000, 0);
+      probe.addComponent(BoxCollider).size.set(1, 1, 1);
+      const body = probe.addComponent(Rigidbody);
+      body.isKinematic = true;
+      probe.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            order.push("triggerEnter");
+          }
+          override onTriggerStay(): void {
+            order.push("triggerStay");
+          }
+          override onTriggerExit(): void {
+            order.push("triggerExit");
+          }
+          override onCollisionEnter(): void {
+            order.push("collisionEnter");
+          }
+          override onCollisionStay(): void {
+            order.push("collisionStay");
+          }
+          override onCollisionExit(): void {
+            order.push("collisionExit");
+          }
+        }
+      );
+
+      // Prime the silent trigger pair into Stay while the probe is still separated.
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual([]);
+
+      // Move into overlap with both trigger and solid colliders in the same step.
+      probe.transform.setPosition(-0.2, 2000, 0);
+      body.move(new Vector3(0, 2000, 0));
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual(["triggerEnter", "collisionEnter"]);
+
+      order.length = 0;
+      body.move(new Vector3(0.2, 2000, 0));
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual(["triggerStay", "collisionStay"]);
+
+      order.length = 0;
+      probe.transform.setPosition(5, 2000, 0);
+      body.move(new Vector3(5.1, 2000, 0));
+      physicsScene._update(physicsScene.fixedTimeStep);
+      expect(order).toEqual(["triggerExit", "collisionExit"]);
     });
 
     it("controls query-time synchronization via autoSyncTransforms and syncTransforms", () => {
@@ -3020,7 +3277,7 @@ describe("Physics Test", () => {
         expect(box.getClosestPoint(new Vector3(0, 3, 0), closest)).toBeCloseTo(2, 4);
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         expect(addedBox.getClosestPoint(new Vector3(20, 3, 0), closest)).toBe(-1);
-        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
         warn.mockRestore();
 
         // Manual syncTransforms() flushes pending Transform and Collider edits for all queries.
@@ -3080,7 +3337,7 @@ describe("Physics Test", () => {
         expect(hit.distance).toBeCloseTo(3.5, 4);
 
         expect(body.centerOfMass.x).toBeCloseTo(4, 5);
-        expect(updateMass).toHaveBeenCalledExactlyOnceWith(6, null, null, null);
+        expect(updateMass).toHaveBeenCalledExactlyOnceWith(6, null, null);
       } finally {
         physicsScene.autoSyncTransforms = true;
       }

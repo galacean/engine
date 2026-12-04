@@ -1,9 +1,10 @@
-import { Quaternion, Vector3, Vector4 } from "@galacean/engine-math";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { IPhysicsMaterial } from "../IPhysicsMaterial";
 
 /**
  * A native shape that can be attached to a rigid actor.
- * @remarks Set the shape's local pose before attaching it. New shapes participate in simulation and scene queries by default.
+ * @remarks New shapes start at identity in collider space with a contact offset of 0.02 and collision layer 0.
+ * They participate in simulation and queries by default.
  */
 export interface IPhysicsShape {
   /**
@@ -15,7 +16,7 @@ export interface IPhysicsShape {
 
   /**
    * Sets the contact offset.
-   * @param offset - contact offset
+   * @param offset - Contact offset in world units that rounds to a positive, normal Float32
    */
   setContactOffset(offset: number): void;
 
@@ -40,10 +41,12 @@ export interface IPhysicsShape {
   /**
    * Query the closest point on the shape.
    * @param point - The point in world space
-   * @returns A borrowed vector whose `w` is the squared distance, zero for an interior or surface point, or -1 when unavailable.
-   * For a positive distance, `x`, `y`, and `z` give the closest point in world space. Copy the result before retaining it.
+   * @param out - Receives the closest point in world space. Inside or on the shape, it receives the input point.
+   * Left unchanged when the query is unavailable.
+   * @returns The distance in world units, zero inside or on the surface, or -1 when unavailable
    */
-  pointDistance(point: Vector3): Vector4;
+  pointDistance(point: Vector3, out?: Vector3): number;
+
   /**
    * Release the native physics shape.
    */

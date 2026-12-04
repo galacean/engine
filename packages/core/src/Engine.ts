@@ -19,6 +19,7 @@ import { EngineObject, EventDispatcher, Logger, Time } from "./base";
 import { InputManager } from "./input";
 import { ParticleBufferUtils } from "./particle/ParticleBufferUtils";
 import { Collider } from "./physics/Collider";
+import { PhysicsScene } from "./physics/PhysicsScene";
 import { PostProcessPass } from "./postProcess/PostProcessPass";
 import { PostProcessUberPass } from "./postProcess/PostProcessUberPass";
 import { Shader } from "./shader/Shader";
@@ -47,7 +48,7 @@ export class Engine extends EventDispatcher {
   /** @internal Conversion of space units to pixel units for 2D. */
   static _pixelsPerUnit: number = 100;
   /** @internal */
-  static _physicalObjectsMap: Record<number, Collider> = {};
+  static _physicalObjectsMap: Record<number, Collider> = Object.create(null);
   /** @internal */
   static _nativePhysics: IPhysics;
 
@@ -494,6 +495,8 @@ export class Engine extends EventDispatcher {
     this._canvas._destroy();
 
     this._sceneManager._destroyAllScene();
+    Collider._clear(this);
+    PhysicsScene._clearPools();
     this._resourceManager._destroy();
 
     this.inputManager._destroy();
@@ -576,8 +579,6 @@ export class Engine extends EventDispatcher {
             const { pixelViewport } = camera;
             // `pixelViewport` width or height is `0` will cause internal render target create error and return can save performance
             if (pixelViewport.width !== 0 && pixelViewport.height !== 0) {
-              // Update post process manager
-              scene.postProcessManager._update(camera);
               camera.render();
             } else {
               Logger.warn("Camera pixelViewport width or height is 0.");
@@ -639,7 +640,6 @@ export class Engine extends EventDispatcher {
               );
             }
             Engine._nativePhysics = physics;
-            BasicResources._initializePhysics();
           }
           this._physicsInitialized = true;
           return this;
@@ -705,9 +705,10 @@ export class Engine extends EventDispatcher {
     this._renderElementPool.garbageCollection();
     this._textRenderElementPool.garbageCollection();
     this._renderContext.garbageCollection();
-    const scenes = this._sceneManager._scenes.getLoopArray();
+    PhysicsScene._clearPools();
+    const scenes = this._sceneManager._allCreatedScenes;
     for (let i = 0, n = scenes.length; i < n; i++) {
-      scenes[i]?.physics?._gc();
+      scenes[i].physics._gc();
     }
   }
 

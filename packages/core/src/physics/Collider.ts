@@ -1,13 +1,5 @@
-import {
-  ICharacterController,
-  IPhysicsActor,
-  IPhysicsMaterial,
-  IPhysicsShape,
-  IStaticActor
-} from "@galacean/engine-design";
-import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
-import { Logger } from "../base";
-import { BasicResources } from "../BasicResources";
+import { ICharacterController, IPhysicsActor, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
@@ -27,40 +19,31 @@ import { Rigidbody } from "./Rigidbody";
  * and follows its Entity's transform. A disabled owner keeps its shapes out of simulation and queries.
  * {@link CharacterController} moves independently of Rigidbody ownership.
  *
- * On PhysX, transferring a Collider to another actor preserves trigger pairs that still overlap on the next step
- * and reports `onTriggerExit` for pairs that separate. Continuing contacts start a new collision pair.
+ * On PhysX, transferring a Collider to another actor silently ends its trigger pairs. Overlaps on the new actor
+ * start with `onTriggerEnter` on the next step. Continuing contacts start a new collision pair.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Collider extends Component {
+  private static readonly _defaultMaterials = new WeakMap<Engine, IPhysicsMaterial>();
   private static _idGenerator = 0;
-  private static readonly _shearToleranceSquared = 1e-8;
+  private static readonly _defaultContactOffset = 0.02;
+  private static readonly _identityRotation = new Quaternion();
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _tempScale = new Vector3();
 
-  private static _getAxisLength(entity: Entity, scaledAncestor: Entity, axis: Vector3): number {
-    for (let node = entity; node !== scaledAncestor; node = node.parent!) {
-      const transform = node.transform;
-      axis.multiply(transform.scale).transformByQuat(transform.rotationQuaternion);
+  /** @internal */
+  static _clear(engine: Engine): void {
+    const material = Collider._defaultMaterials.get(engine);
+    if (material) {
+      Collider._defaultMaterials.delete(engine);
+      material.destroy();
     }
-    return axis.multiply(scaledAncestor.transform.scale).length();
   }
 
-  private static _isSheared(worldMatrix: Matrix): boolean {
-    // A rotated, non-uniformly scaled ancestor can make the transformed axes non-orthogonal.
-    const e = worldMatrix.elements;
-    const xLengthSquared = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
-    const yLengthSquared = e[4] * e[4] + e[5] * e[5] + e[6] * e[6];
-    const zLengthSquared = e[8] * e[8] + e[9] * e[9] + e[10] * e[10];
-    const xy = e[0] * e[4] + e[1] * e[5] + e[2] * e[6];
-    const xz = e[0] * e[8] + e[1] * e[9] + e[2] * e[10];
-    const yz = e[4] * e[8] + e[5] * e[9] + e[6] * e[10];
-    return (
-      xy * xy > Collider._shearToleranceSquared * xLengthSquared * yLengthSquared ||
-      xz * xz > Collider._shearToleranceSquared * xLengthSquared * zLengthSquared ||
-      yz * yz > Collider._shearToleranceSquared * yLengthSquared * zLengthSquared
-    );
+  protected static _getAbsoluteScale(scale: Vector3): Vector3 {
+    return Collider._tempScale.set(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
   }
 
   /** @internal */
@@ -84,8 +67,6 @@ export class Collider extends Component {
   protected _geometryDirty = false;
   @ignoreClone
   protected _nativeScale = new Vector3(1, 1, 1);
-  @ignoreClone
-  protected readonly _nativePosition = new Vector3();
   protected _isTrigger = false;
 
   @ignoreClone
@@ -93,11 +74,11 @@ export class Collider extends Component {
   @ignoreClone
   private _nativeActor: IPhysicsActor | null = null;
   @ignoreClone
-  private _staticActor: IStaticActor | null = null;
+  private _staticActor: IPhysicsActor | null = null;
   @ignoreClone
-  private _rejectedBody: Rigidbody | null = null;
+  private _rejectedBodyId = 0;
   @ignoreClone
-  private _shearWarned = false;
+  private _nativePosition?: Vector3;
   @ignoreClone
   private _nativeRotation: Quaternion;
   @ignoreClone
@@ -106,7 +87,7 @@ export class Collider extends Component {
   private _nativeWorldRotation: Quaternion;
 
   private _center = new Vector3();
-  private _contactOffset = 0.02;
+  private _contactOffset = Collider._defaultContactOffset;
   private _material: PhysicsMaterial | null = null;
 
   /**
@@ -118,7 +99,7 @@ export class Collider extends Component {
 
   /**
    * The center of the Collider in the Entity's local space.
-   * @remarks Scaled by the Entity's signed world scale, so negative scaling mirrors the offset.
+   * @remarks The collider center follows the Entity pose, including offsets under negative scale.
    */
   get center(): Vector3 {
     return this._center;
@@ -140,16 +121,18 @@ export class Collider extends Component {
   }
 
   /**
-   * The contact offset in world units. Ordinary colliders clamp finite negative values to 0.
+   * The contact offset in world units.
    * @defaultValue 0.02
-   * @throws When the value is non-finite or overflows Float32, or when a CharacterController receives a non-positive value.
+   * @throws When the value does not round to a positive, normal Float32.
    */
   get contactOffset(): number {
     return this._contactOffset;
   }
 
   set contactOffset(value: number) {
-    value = this._validateContactOffset(value);
+    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
+      throw new Error("Collider contactOffset must round to a positive, normal Float32.");
+    }
     if (this._contactOffset !== value) {
       this._contactOffset = value;
       this._getNative()?.setContactOffset(value);
@@ -207,7 +190,6 @@ export class Collider extends Component {
     }
     super(entity);
     this._id = Collider._idGenerator++;
-    Engine._physicalObjectsMap[this._id] = this;
 
     this._markDirty = this._markDirty.bind(this);
     entity._updateFlagManager.addListener(this._markDirty);
@@ -221,10 +203,12 @@ export class Collider extends Component {
    * @returns Distance in world units, 0 for a point inside or on the Collider, or -1 if the shape is unavailable.
    */
   getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
+    if (!PhysicsUtils.isFiniteVectorF32(point)) {
+      console.warn("Collider.getClosestPoint requires a finite point.");
+      return -1;
+    }
     this._registeredScene?.physics._syncForQuery();
-    const distance = this._getVolumeDistance(point, outClosestPoint);
-    distance < 0 && this._reportClosestPointFailure();
-    return distance;
+    return this._getVolumeDistance(point, outClosestPoint);
   }
 
   /**
@@ -235,23 +219,8 @@ export class Collider extends Component {
    * @returns The distance, or -1 when the shape is unavailable
    */
   _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
-    if (!this._isInSimulation()) {
-      return -1;
-    }
-
-    const res = this._native!.pointDistance(point);
-    const distance = res.w;
-    if (distance < 0) {
-      return -1;
-    }
-    if (outClosestPoint) {
-      if (distance > 0) {
-        outClosestPoint.set(res.x, res.y, res.z);
-      } else {
-        outClosestPoint.copyFrom(point);
-      }
-    }
-    return Math.sqrt(distance);
+    if (!this._isInSimulation()) return -1;
+    return this._native!.pointDistance(point, outClosestPoint);
   }
 
   /**
@@ -261,6 +230,7 @@ export class Collider extends Component {
     // An earlier onEnable in the same batch can already have destroyed this collider.
     if (this.destroyed) return;
     this._registeredScene = this.scene!;
+    Engine._physicalObjectsMap[this._id] = this;
     this._markDirty();
   }
 
@@ -272,6 +242,7 @@ export class Collider extends Component {
     if (!scene) return;
     this._registeredScene = null;
     scene.physics._removeCollider(this);
+    delete Engine._physicalObjectsMap[this._id];
   }
 
   /**
@@ -284,27 +255,21 @@ export class Collider extends Component {
     this._poseOnlyDirty = false;
     const transform = this.entity.transform;
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
-    const worldMatrix = transform.worldMatrix;
+    void transform.worldMatrix;
     // onDisable can query a shape after reparenting, before its former actor releases it.
     if (!this.entity._isActiveInScene && this._findRigidbody() !== this._attachedBody) return;
     if (poseOnly) {
       const body = this._attachedBody;
-      body ? this._syncShapePose(this._native!, body, false) : this._syncStaticActor(transform);
+      const synced = body ? this._syncShapePose(this._native!, body) : this._syncStaticActor(transform) !== null;
+      if (!synced) this._detach();
       return;
-    }
-
-    if (Logger.isEnabled && !this._shearWarned && Collider._isSheared(worldMatrix)) {
-      this._shearWarned = true;
-      Logger.warn(
-        `${this.constructor.name}: the world transform of "${this.entity.name}" is sheared, which physics cannot represent; the shape ignores the shear.`
-      );
     }
 
     const lossyScale = transform.lossyWorldScale;
     const body = this._findRigidbody();
     if (body && !body.isKinematic && !this._supportsDynamicBody()) {
-      if (this._rejectedBody !== body) {
-        this._rejectedBody = body;
+      if (this._rejectedBodyId !== body.instanceId) {
+        this._rejectedBodyId = body.instanceId;
         console.error(
           `${this.constructor.name}: this geometry cannot belong to a non-kinematic Rigidbody, it is excluded from simulation until the Rigidbody is kinematic.`
         );
@@ -312,23 +277,29 @@ export class Collider extends Component {
       this._detach();
       return;
     }
-    this._rejectedBody = null;
+    this._rejectedBodyId = 0;
 
     // Replace geometry only on the actor that owns this Collider in the current hierarchy.
     this._nativeActor && this._attachedBody !== body && this._detach();
 
-    const scale = this._getGeometryScale(lossyScale, worldMatrix);
     const previousShape = this._native;
-    const shape = this._syncNativeShape(scale);
+    const shape = this._syncNativeShape(Collider._getAbsoluteScale(lossyScale));
     if (!shape) {
       this._detach();
       return;
     }
 
+    const replaced = shape !== previousShape;
     const attachedActor = this._nativeActor;
     const actor = body ? (attachedActor ?? body._getNativeActor()) : this._syncStaticActor(transform);
-    const replaced = shape !== previousShape;
-    this._syncShapePose(shape, body, replaced);
+    if (!actor || !this._syncShapePose(shape, body)) {
+      this._detach();
+      if (replaced) {
+        this._native = shape;
+        previousShape?.destroy();
+      }
+      return;
+    }
     if (!attachedActor) {
       actor.addShape(shape);
       body ? body._attachCollider(this) : scene.physics._nativePhysicsScene.addActor(actor);
@@ -352,11 +323,8 @@ export class Collider extends Component {
     if (actor) {
       actor.removeShape(this._native!);
       const body = this._attachedBody;
-      if (body) {
-        body._detachCollider(this);
-      } else {
-        (physicsScene ?? this._registeredScene!.physics)._nativePhysicsScene.removeActor(actor);
-      }
+      if (body) body._detachCollider(this);
+      else (physicsScene ?? this._registeredScene!.physics)._nativePhysicsScene.removeActor(actor);
       this._nativeActor = null;
       this._attachedBody = null;
     }
@@ -366,7 +334,6 @@ export class Collider extends Component {
    * @internal
    * Queue a full sync for collider edits, or just the pose for an attached shape on a rigid transform change.
    */
-  @ignoreClone
   _markDirty(transformFlags?: TransformModifyFlags): void {
     if (transformFlags === undefined || transformFlags & TransformModifyFlags.WorldScale) {
       this._poseOnlyDirty = false;
@@ -408,16 +375,9 @@ export class Collider extends Component {
     return null;
   }
 
-  /**
-   * Whether this Collider currently has an active native shape in simulation.
-   */
   protected _isInSimulation(): boolean {
-    // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
+    // A disabled Rigidbody retains its native Collider attachments.
     return this._nativeActor !== null && this._attachedBody?._index !== -1;
-  }
-
-  protected _reportClosestPointFailure(): void {
-    console.warn("The collider is not in simulation.");
   }
 
   /**
@@ -460,31 +420,19 @@ export class Collider extends Component {
   }
 
   protected _scaleChanged(scale: Vector3): boolean {
-    const nativeScale = this._nativeScale;
-    return scale.x !== nativeScale.x || scale.y !== nativeScale.y || scale.z !== nativeScale.z;
+    return PhysicsUtils.differsF32(scale, this._nativeScale);
   }
 
   /**
    * Apply the fields shared by every Collider to a newly created native shape.
    */
   protected _initializeNativeShape<T extends IPhysicsShape>(shape: T): T {
-    shape.setContactOffset(this._contactOffset);
-    this._isTrigger && shape.setIsTrigger(true);
-    shape.setCollisionLayer(this._collisionLayerIndex);
+    this._nativePosition?.set(0, 0, 0);
+    this._nativeRotation?.set(0, 0, 0, 1);
+    if (this._contactOffset !== Collider._defaultContactOffset) shape.setContactOffset(this._contactOffset);
+    if (this._isTrigger) shape.setIsTrigger(true);
+    if (this._collisionLayerIndex !== 0) shape.setCollisionLayer(this._collisionLayerIndex);
     return shape;
-  }
-
-  /**
-   * Validate a contact offset assigned to {@link contactOffset}.
-   * @returns The value to store, negative values are clamped to 0
-   * @throws When the value is not finite or overflows Float32.
-   */
-  protected _validateContactOffset(value: number): number {
-    const clamped = Math.max(0, value);
-    if (!Number.isFinite(value) || !Number.isFinite(Math.fround(clamped))) {
-      throw new Error("Collider contactOffset must be finite within Float32 range.");
-    }
-    return clamped;
   }
 
   protected _getNative(): IPhysicsShape | ICharacterController | null {
@@ -505,63 +453,37 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    return this._material?._nativeMaterial ?? BasicResources.physicsDefaultMaterial;
-  }
-
-  protected _getGeometryScale(lossyScale: Vector3, worldMatrix: Matrix): Vector3 {
-    const entity = this.entity;
-    const scale = Collider._tempScale;
-    let mirrored = false;
-    let scaledAncestor: Entity | null = null;
-    let outerScale = 1;
-    for (let ancestor = entity.parent; ancestor; ancestor = ancestor.parent) {
-      const transform = ancestor.transform;
-      if (transform._getWorldUniformScaling()) {
-        outerScale *= Math.abs(transform.lossyWorldScale.x);
-        break;
-      }
-      const { x, y, z } = transform.scale;
-      mirrored ||= x < 0 !== y < 0 || y < 0 !== z < 0;
-      if (Math.abs(x) === Math.abs(y) && Math.abs(y) === Math.abs(z)) {
-        outerScale *= Math.abs(x);
-      } else {
-        scaledAncestor = ancestor;
-        outerScale = 1;
+    let material = this._material?._nativeMaterial;
+    if (!material) {
+      const engine = this.engine;
+      material = Collider._defaultMaterials.get(engine);
+      if (!material) {
+        material = Engine._nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+        Collider._defaultMaterials.set(engine, material);
       }
     }
-
-    if (!mirrored || Collider._isSheared(worldMatrix)) {
-      return scale.set(Math.abs(lossyScale.x), Math.abs(lossyScale.y), Math.abs(lossyScale.z));
-    }
-    // A mirror can cancel signed projections. Rotations outside the last non-uniform scale cannot change lengths.
-    if (scaledAncestor) {
-      const x = Collider._getAxisLength(entity, scaledAncestor, scale.set(1, 0, 0));
-      const y = Collider._getAxisLength(entity, scaledAncestor, scale.set(0, 1, 0));
-      const z = Collider._getAxisLength(entity, scaledAncestor, scale.set(0, 0, 1));
-      return scale.set(x * outerScale, y * outerScale, z * outerScale);
-    }
-    const local = entity.transform.scale;
-    return scale.set(Math.abs(local.x) * outerScale, Math.abs(local.y) * outerScale, Math.abs(local.z) * outerScale);
+    return material;
   }
 
   protected override _onDestroy(): void {
     this._center._onValueChanged = null;
     super._onDestroy();
     // An earlier onDisable can destroy this collider before its scene unregistration runs.
-    if (this._registeredScene) this._onDisableInScene();
+    this._onDisableInScene();
     this.entity._updateFlagManager.removeListener(this._markDirty);
     this._destroyNative();
     this._staticActor?.destroy();
     this._staticActor = null;
     this._material && this._addResourceReferCount(this._material, -1);
     this._material = null;
-    this._rejectedBody = null;
-    delete Engine._physicalObjectsMap[this._id];
   }
 
-  private _syncStaticActor(transform: Transform): IStaticActor {
+  private _syncStaticActor(transform: Transform): IPhysicsActor | null {
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
+    if (!PhysicsUtils.isValidPose(position, rotation)) {
+      return null;
+    }
     let actor = this._staticActor;
     if (!actor) {
       this._staticActor = actor = Engine._nativePhysics.createStaticActor(position, rotation);
@@ -582,7 +504,7 @@ export class Collider extends Component {
     return actor;
   }
 
-  private _syncShapePose(shape: IPhysicsShape, body: Rigidbody | null, force: boolean): void {
+  private _syncShapePose(shape: IPhysicsShape, body: Rigidbody | null): boolean {
     const entity = this.entity;
     const actorEntity = body?.entity ?? entity;
     const position = Collider._tempPosition.copyFrom(this._center);
@@ -594,20 +516,23 @@ export class Collider extends Component {
       Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
     }
     if (position.x !== 0 || position.y !== 0 || position.z !== 0) {
-      PhysicsUtils.scaleToActorFrame(actorEntity, position, position);
+      Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
+    }
+    if (!PhysicsUtils.isValidPose(position, rotation)) {
+      return false;
     }
 
-    const nativePosition = this._nativePosition;
-    const nativeRotation = this._nativeRotation;
+    const nativePosition = this._nativePosition ?? Vector3._zero;
+    const nativeRotation = this._nativeRotation ?? Collider._identityRotation;
     if (
-      force ||
       PhysicsUtils.differsF32(position, nativePosition) ||
       PhysicsUtils.rotationDiffersF32(rotation, nativeRotation)
     ) {
-      nativePosition.copyFrom(position);
+      (this._nativePosition ||= new Vector3()).copyFrom(position);
       (this._nativeRotation ||= new Quaternion()).copyFrom(rotation);
       shape.setLocalPose(position, rotation);
       if (!this._isTrigger) this._attachedBody?._markMassDirty();
     }
+    return true;
   }
 }

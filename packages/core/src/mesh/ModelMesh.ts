@@ -28,8 +28,6 @@ export class ModelMesh extends Mesh {
   private _vertexCount: number = 0;
   private _vertexCountDirty: boolean = false;
   private _dataVersionCounter: number = 0;
-  private _positionVersion = -1;
-  private _indicesVersion = -1;
 
   private _positions: Vector3[] | null = null;
   private _normals: Vector3[] | null = null;
@@ -131,7 +129,6 @@ export class ModelMesh extends Mesh {
     }
 
     this._updateAdvancedVertexDataMarks(VertexElementFlags.Position, VertexElementIndex.Position);
-    this._positionVersion = this._advancedVertexDataVersions[VertexElementIndex.Position];
     this._positions = positions;
 
     this._vertexCount = positions?.length ?? 0;
@@ -143,18 +140,13 @@ export class ModelMesh extends Mesh {
    * @remarks Please call the setPositions() method after modification to ensure that the modification takes effect.
    */
   getPositions(): Vector3[] | null {
-    const previousPositions = this._positions;
     const positions = this._getVertexElementData(
-      previousPositions,
+      this._positions,
       VertexAttribute.Position,
       VertexElementIndex.Position,
       this._readVector3VertexData
     );
-    if (positions !== previousPositions) {
-      // A layout change can decode different positions from the same buffer version.
-      this._positionVersion = this._dataVersionCounter++;
-      this._positions = positions;
-    }
+    this._positions = positions;
     return positions;
   }
 
@@ -438,12 +430,10 @@ export class ModelMesh extends Mesh {
     }
 
     this._indicesChangeFlag = true;
-    this._indicesVersion = this._dataVersionCounter++;
   }
 
   /**
    * Get indices for the mesh.
-   * @remarks Call {@link setIndices} after modifying the returned array to submit the changes.
    */
   getIndices(): Uint8Array | Uint16Array | Uint32Array | null {
     if (!this._accessible) {
@@ -714,11 +704,6 @@ export class ModelMesh extends Mesh {
     }
 
     this.setTangents(MeshTangentUtils.calculateTangents(positions, normals, uvs, this._indices));
-  }
-
-  /** @internal Revision of the positions returned by getPositions and optionally the indices. */
-  _getGeometryVersion(includeIndices: boolean): number {
-    return includeIndices ? Math.max(this._positionVersion, this._indicesVersion) : this._positionVersion;
   }
 
   /**

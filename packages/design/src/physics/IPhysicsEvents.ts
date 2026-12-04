@@ -2,9 +2,9 @@ import { ICollision } from "./ICollision";
 
 /** The phase of a buffered collision or trigger event. */
 export enum PhysicsEventState {
-  Enter,
-  Stay,
-  Exit
+  Enter = 0,
+  Stay = 1,
+  Exit = 2
 }
 
 /**
@@ -16,6 +16,7 @@ export interface IContactEvent extends ICollision {
 
 /**
  * A buffered trigger event from the physics backend.
+ * @remarks Detaching a shape from its actor ends the pair silently. Replacing geometry on the same actor preserves overlaps.
  */
 export interface ITriggerEvent {
   readonly shape0Id: number;
