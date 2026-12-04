@@ -94,7 +94,6 @@ export class BasicRenderPipeline {
 
   /**
    * @internal
-   * Release per-camera pass resources and reset transient texture bindings when the camera is disabled.
    */
   _onCameraDisabled(): void {
     this._ssrPass.onDisable();
@@ -108,7 +107,6 @@ export class BasicRenderPipeline {
 
   /**
    * @internal
-   * Reset engine-managed transient render-target texture slots on a cloned camera while preserving user ShaderData.
    */
   _onCameraCloned(): void {
     const camera = this._camera;
@@ -121,7 +119,6 @@ export class BasicRenderPipeline {
 
   /**
    * @internal
-   * Release SSR persistent resources immediately when SSR is opted out on this camera.
    */
   _onSSRDisabled(): void {
     this._ssrPass.onDisable();
@@ -129,7 +126,6 @@ export class BasicRenderPipeline {
 
   /**
    * @internal
-   * Invalidate SSR temporal history after a camera cut or discontinuity.
    */
   _notifyHistoryInvalidated(): void {
     this._ssrPass.onHistoryInvalidated();

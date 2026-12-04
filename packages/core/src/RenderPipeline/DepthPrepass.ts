@@ -15,7 +15,6 @@ import { PipelineStage } from "./enums/PipelineStage";
 
 /**
  * @internal
- * Shared prepass producing `DepthOnly` or `DepthNormals` attachments.
  */
 export class DepthPrepass extends PipelinePass {
   static readonly normalTextureFormat = TextureFormat.R16G16B16A16_SFloat;
@@ -26,9 +25,6 @@ export class DepthPrepass extends PipelinePass {
     [RenderStateElementKey.BlendStateColorWriteMask0]: ColorWriteMask.None
   };
 
-  /**
-   * Bind safe fallback textures for `camera_DepthTexture` and `camera_DepthNormalsTexture` when not already bound.
-   */
   static resetCameraBindings(camera: Camera): void {
     const basicResources = camera.engine._basicResources;
     const cameraShaderData = camera.shaderData;

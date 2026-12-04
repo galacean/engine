@@ -8,6 +8,7 @@ import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
+import { PipelineStage } from "./enums/PipelineStage";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 
 /**
@@ -57,8 +58,6 @@ export class RenderQueue {
 
   /**
    * @internal
-   * Render elements that provide `fallbackStage` in this queue while lacking any `primaryStage` pass in this queue.
-   * Preserves `rendererUpdateFlag` so the subsequent `primaryStage` render updates transforms and clears it.
    */
   _renderStageFallback(
     context: RenderContext,
@@ -90,6 +89,7 @@ export class RenderQueue {
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
     const needMaskType = maskType !== RenderQueueMaskType.No;
+    const needMaskInteraction = !overrideStates && pipelineStageTagValue === PipelineStage.Forward;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -140,7 +140,7 @@ export class RenderQueue {
 
       if (needMaskType) {
         customStates = BasicResources.getMaskTypeRenderStates(maskType);
-      } else if (!overrideStates) {
+      } else if (needMaskInteraction) {
         const maskInteraction = component._maskInteraction;
         if (maskInteraction !== SpriteMaskInteraction.None) {
           maskManager.drawMask(context, pipelineStageTagValue, component._maskLayer);

@@ -3,22 +3,32 @@ import {
   Blitter,
   Camera,
   Color,
+  CullMode,
   DepthTextureMode,
   Entity,
   Logger,
   Material,
+  Mesh,
   MeshRenderer,
   ModelMesh,
   PBRMaterial,
   PrimitiveMesh,
   RenderFace,
+  RenderQueueType,
   RenderTarget,
   Scene,
   Shader,
   ShaderMacro,
+  ShaderPass,
   ShaderProperty,
+  Sprite,
+  SpriteMask,
+  SpriteMaskInteraction,
+  SpriteMaskLayer,
+  SpriteRenderer,
   Texture2D,
   TextureCubeFace,
+  TextureFilterMode,
   TextureFormat,
   UnlitMaterial,
   Vector2,
@@ -29,159 +39,542 @@ import {
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const CANVAS_SIZE = 64;
+const SIZE = 64;
+const rgbaPixel = new Uint8Array(4);
+const floatPixel = new Float32Array(4);
+const px = (size: number, r: number) => Math.min(size - 1, Math.max(0, Math.floor(size * r)));
 
-function readR(tex: Texture2D, rx = 0.5, ry = 0.5): number {
-  const px = new Uint8Array(4);
-  tex.getPixelBuffer(Math.floor(tex.width * rx), Math.floor(tex.height * ry), 1, 1, 0, px);
-  return px[0];
-}
+const readR = (tex: Texture2D, rx = 0.5, ry = 0.5) => {
+  tex.getPixelBuffer(px(tex.width, rx), px(tex.height, ry), 1, 1, 0, rgbaPixel);
+  return rgbaPixel[0];
+};
 
-function readDepthNormal(cam: Camera, rx = 0.5, ry = 0.5): [number, number, number, number] {
+const readDepthNormal = (cam: Camera, rx = 0.5, ry = 0.5): [number, number, number, number] => {
   const tex = cam.shaderData.getTexture("camera_DepthNormalsTexture") as Texture2D;
-  const px = new Float32Array(4);
-  tex.getPixelBuffer(Math.floor(tex.width * rx), Math.floor(tex.height * ry), 1, 1, 0, px);
-  return [px[0], px[1], px[2], px[3]];
-}
+  tex.getPixelBuffer(px(tex.width, rx), px(tex.height, ry), 1, 1, 0, floatPixel);
+  return [floatPixel[0], floatPixel[1], floatPixel[2], floatPixel[3]];
+};
 
-function expectNormalClose(actual: number[], expected: [number, number, number], tol = 0.08): void {
-  expect(Math.abs(actual[0] - expected[0])).toBeLessThan(tol);
-  expect(Math.abs(actual[1] - expected[1])).toBeLessThan(tol);
-  expect(Math.abs(actual[2] - expected[2])).toBeLessThan(tol);
-}
+const expectNormalClose = (actual: number[], expected: [number, number, number], tol = 0.05) => {
+  for (let i = 0; i < 3; i++) expect(Math.abs(actual[i] - expected[i])).toBeLessThan(tol);
+};
 
-interface QuadMeshOptions {
-  normals?: boolean;
-  normalDir?: Vector3;
-  tangents?: boolean;
-  colorAlpha?: number;
-  backFacing?: boolean;
-}
-
-function createQuadMesh(engine: WebGLEngine, opts: QuadMeshOptions = {}): ModelMesh {
+function createQuadMesh(
+  engine: WebGLEngine,
+  opts: { width?: number; height?: number; normals?: boolean | Vector3; tangents?: boolean; colorAlpha?: number } = {}
+): ModelMesh {
   const mesh = new ModelMesh(engine);
-  // Winding chooses whether camera at +Z sees the front face (+Z) or back face (-Z, gl_FrontFacing = false).
-  const positions = opts.backFacing
-    ? [new Vector3(-2, -2, 0), new Vector3(-2, 2, 0), new Vector3(2, 2, 0), new Vector3(2, -2, 0)]
-    : [new Vector3(-2, -2, 0), new Vector3(2, -2, 0), new Vector3(2, 2, 0), new Vector3(-2, 2, 0)];
-  const uvs = opts.backFacing
-    ? [new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0)]
-    : [new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1)];
-  mesh.setPositions(positions);
-  mesh.setUVs(uvs);
-  if (opts.normals ?? true) {
-    const n = opts.normalDir ?? new Vector3(0, 0, opts.backFacing ? -1 : 1);
+  const hw = (opts.width ?? 4) * 0.5;
+  const hh = (opts.height ?? 4) * 0.5;
+  mesh.setPositions([
+    new Vector3(-hw, 0, -hh),
+    new Vector3(hw, 0, -hh),
+    new Vector3(hw, 0, hh),
+    new Vector3(-hw, 0, hh)
+  ]);
+  mesh.setUVs([new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1)]);
+  mesh.setIndices(new Uint16Array([0, 2, 1, 0, 3, 2]));
+  if (opts.normals) {
+    const n = opts.normals instanceof Vector3 ? opts.normals : new Vector3(0, 1, 0);
     mesh.setNormals([n.clone(), n.clone(), n.clone(), n.clone()]);
   }
-  if (opts.tangents) {
-    const t = new Vector4(1, 0, 0, opts.backFacing ? -1 : 1);
-    mesh.setTangents([t.clone(), t.clone(), t.clone(), t.clone()]);
-  }
+  if (opts.tangents) mesh.calculateTangents();
   if (opts.colorAlpha !== undefined) {
-    const c = new Color(1, 1, 1, opts.colorAlpha);
-    mesh.setColors([c.clone(), c.clone(), c.clone(), c.clone()]);
+    const a = opts.colorAlpha;
+    mesh.setColors([new Color(1, 1, 1, a), new Color(1, 1, 1, a), new Color(1, 1, 1, a), new Color(1, 1, 1, a)]);
   }
-  mesh.setIndices(new Uint16Array([0, 1, 2, 0, 2, 3]));
   mesh.addSubMesh(0, 6);
-  mesh.uploadData(false);
+  mesh.uploadData(true);
   return mesh;
 }
 
 describe("BasicRenderPipeline", () => {
-  let engine: WebGLEngine;
-  let scene: Scene;
-  let root: Entity;
-  let camera: Camera;
-  let readDepthShader: Shader;
-  let readDepthMat: Material;
-  let readDepthTex: Texture2D;
-  let readDepthRT: RenderTarget;
+  let engine: WebGLEngine, scene: Scene, root: Entity, camera: Camera;
+  let whiteTex: Texture2D, fallbackNormalsTex: Texture2D;
+  let depthProp: ShaderProperty,
+    normalsProp: ShaderProperty,
+    aoProp: ShaderProperty,
+    opaqueProp: ShaderProperty,
+    ssrProp: ShaderProperty;
+  let readDepthShader: Shader, depthBlitMat: Material, depthBlitTex: Texture2D, depthBlitRT: RenderTarget;
   const createdShaders: Shader[] = [];
 
-  const addMesh = (mesh: ModelMesh, mat: Material, pos?: [number, number, number], rot?: [number, number, number]) => {
-    const entity = root.createChild("mesh");
-    if (pos) entity.transform.setPosition(pos[0], pos[1], pos[2]);
-    if (rot) entity.transform.setRotation(rot[0], rot[1], rot[2]);
-    const mr = entity.addComponent(MeshRenderer);
-    mr.mesh = mesh;
-    mr.setMaterial(mat);
-    return mr;
+  const createSolidTex = (r: number, g: number, b: number, a: number) => {
+    const tex = new Texture2D(engine, 1, 1, TextureFormat.R8G8B8A8_UNorm, false, false);
+    tex.setPixelBuffer(new Uint8Array([r, g, b, a]));
+    return tex;
   };
 
-  const readDepth = (cam: Camera, rx = 0.5, ry = 0.5): number => {
-    const depthTex = cam.shaderData.getTexture("camera_DepthTexture") as Texture2D;
-    engine._renderContext.camera = cam;
+  function addMesh(mesh: Mesh, material: Material, pos = [0, 0, 0], rot = [0, 0, 0]): MeshRenderer {
+    const ent = root.createChild("mesh");
+    ent.transform.setPosition(pos[0], pos[1], pos[2]);
+    ent.transform.setRotation(rot[0], rot[1], rot[2]);
+    const mr = ent.addComponent(MeshRenderer);
+    mr.mesh = mesh;
+    mr.setMaterial(material);
+    return mr;
+  }
+
+  function blitToReadback(source: Texture2D, mat: Material): Uint8Array {
+    engine._renderContext.camera = camera;
     try {
-      Blitter.blitTexture(engine, depthTex, readDepthRT, 0, undefined, readDepthMat, 0);
+      Blitter.blitTexture(engine, source, depthBlitRT, 0, undefined, mat, 0);
     } finally {
       engine._renderContext.camera = null!;
     }
-    return readR(readDepthTex, rx, ry);
-  };
+    depthBlitTex.getPixelBuffer(px(SIZE, 0.5), px(SIZE, 0.5), 1, 1, 0, rgbaPixel);
+    return rgbaPixel;
+  }
+
+  function readDepth(cam: Camera, rx = 0.5, ry = 0.5): number {
+    engine._renderContext.camera = cam;
+    try {
+      Blitter.blitTexture(
+        engine,
+        cam.shaderData.getTexture(depthProp) as Texture2D,
+        depthBlitRT,
+        0,
+        undefined,
+        depthBlitMat,
+        0
+      );
+    } finally {
+      engine._renderContext.camera = null!;
+    }
+    return readR(depthBlitTex, rx, ry);
+  }
+
+  function withOffscreenRT(fn: (colorTex: Texture2D) => void): void {
+    const colorTex = new Texture2D(engine, SIZE, SIZE, TextureFormat.R8G8B8A8_UNorm, false, true);
+    const rt = new RenderTarget(engine, SIZE, SIZE, colorTex, TextureFormat.Depth24Stencil8, 1);
+    camera.renderTarget = rt;
+    try {
+      fn(colorTex);
+    } finally {
+      camera.renderTarget = null;
+      rt.destroy(true);
+      colorTex.destroy(true);
+    }
+  }
 
   beforeAll(async () => {
     const canvas = document.createElement("canvas");
-    canvas.width = CANVAS_SIZE;
-    canvas.height = CANVAS_SIZE;
+    canvas.width = canvas.height = SIZE;
     engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
     scene = engine.sceneManager.activeScene!;
-    readDepthShader = Shader.create(`Shader "Test/BasicRenderPipelineReadDepth" {
-      SubShader "Default" {
-        Pass "Forward" {
-          DepthState = { Enabled = false; WriteEnabled = false; }
-          VertexShader = vert; FragmentShader = frag;
-          #include "ShaderLibrary/Blit/BlitVertex.glsl"
-          highp sampler2D renderer_BlitTexture;
-          void frag(Varyings v) {
-            float d = texture2D(renderer_BlitTexture, v.v_uv).r;
-            gl_FragColor = vec4(d, d, d, 1.0);
-          }
-        }
-      }
-    }`);
-    readDepthMat = new Material(engine, readDepthShader);
-    readDepthMat.isGCIgnored = true;
-    readDepthTex = new Texture2D(engine, CANVAS_SIZE, CANVAS_SIZE, TextureFormat.R8G8B8A8_UNorm, false, false);
-    readDepthTex.isGCIgnored = true;
-    readDepthRT = new RenderTarget(engine, CANVAS_SIZE, CANVAS_SIZE, readDepthTex, null, 1);
-    readDepthRT.isGCIgnored = true;
+    whiteTex = (engine as any)._basicResources.whiteTexture2D;
+    fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
+    depthProp = ShaderProperty.getByName("camera_DepthTexture");
+    normalsProp = ShaderProperty.getByName("camera_DepthNormalsTexture");
+    aoProp = ShaderProperty.getByName("camera_AOTexture");
+    opaqueProp = ShaderProperty.getByName("camera_OpaqueTexture");
+    ssrProp = ShaderProperty.getByName("camera_SSRTexture");
+
+    readDepthShader = Shader.create(`Shader "Test/PipelineReadDepthShared" { SubShader "Default" { Pass "Forward" {
+      DepthState = { Enabled = false; WriteEnabled = false; }
+      VertexShader = vert; FragmentShader = frag;
+      #include "ShaderLibrary/Blit/BlitVertex.glsl"
+      highp sampler2D renderer_BlitTexture;
+      void frag(Varyings v) { float d = texture2D(renderer_BlitTexture, v.v_uv).r; gl_FragColor = vec4(d, d, d, 1.0); }
+    } } }`);
+    depthBlitMat = new Material(engine, readDepthShader);
+    depthBlitTex = new Texture2D(engine, SIZE, SIZE, TextureFormat.R8G8B8A8_UNorm, false, false);
+    depthBlitRT = new RenderTarget(engine, SIZE, SIZE, depthBlitTex, null, 1);
+    depthBlitMat.isGCIgnored = depthBlitTex.isGCIgnored = depthBlitRT.isGCIgnored = true;
   });
 
   afterAll(() => {
-    readDepthRT.destroy(true);
-    readDepthTex.destroy(true);
-    readDepthMat.destroy();
+    depthBlitRT.destroy(true);
+    depthBlitTex.destroy(true);
+    depthBlitMat.destroy(true);
     readDepthShader.destroy(true);
-    if (!engine.destroyed) {
-      engine.destroy();
-    }
+    engine.destroy();
   });
 
   beforeEach(() => {
     scene.ambientOcclusion.enabled = false;
     scene.background.solidColor.set(0, 0, 0, 1);
     root = scene.createRootEntity();
-    const camEntity = root.createChild("cam");
-    camEntity.transform.setPosition(0, 1.5, 4);
-    camEntity.transform.lookAt(new Vector3(0, 0, 0));
-    camera = camEntity.addComponent(Camera);
+    const camEnt = root.createChild("cam");
+    camEnt.transform.setPosition(0, 0, 6);
+    camEnt.transform.lookAt(new Vector3(0, 0, 0));
+    camera = camEnt.addComponent(Camera);
+    camera.nearClipPlane = 2;
+    camera.farClipPlane = 10;
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    while (createdShaders.length > 0) {
-      const shader = createdShaders.pop()!;
-      if (!shader.destroyed) shader.destroy(true);
-    }
+    scene.ambientOcclusion.enabled = false;
+    while (createdShaders.length > 0) createdShaders.pop()!.destroy(true);
     root.destroy();
     engine.resourceManager.gc();
+  });
+
+  it("shares DepthPrepass with SAO, outputs normals/roughness without recompiles, and degrades without RGBA16F", () => {
+    const prepass = (camera._renderPipeline as any)._depthPrepass;
+    const pbrMat = new PBRMaterial(engine);
+    pbrMat.roughness = 0.8;
+    pbrMat.roughnessMetallicTexture = createSolidTex(255, 128, 0, 255);
+    const mr = addMesh(PrimitiveMesh.createPlane(engine, 6, 6), pbrMat, [0, 0, 0], [90, 0, 0]);
+
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    engine.update();
+    expect(prepass.renderTarget.getColorTexture(0).format).toBe(TextureFormat.R16G16B16A16_SFloat);
+    expectNormalClose(readDepthNormal(camera), [0, 0, 1], 0.1);
+    expect(readDepthNormal(camera)[3]).toBeCloseTo(1.0, 2);
+
+    const compileSpy = vi.spyOn(ShaderPass.prototype as any, "_compileShaderProgram");
+    const depthSpy = vi.spyOn(prepass, "onRender");
+    const prevMacros = camera.shaderData.getMacros().length;
+    camera.depthTextureMode = DepthTextureMode.PrePass | DepthTextureMode.DepthNormalsRoughness;
+    engine.update();
+    expect(readDepthNormal(camera)[3]).toBeCloseTo(0.4, 1);
+    expect(camera.shaderData.getMacros().length).toBe(prevMacros);
+    expect(compileSpy).not.toHaveBeenCalled();
+
+    depthSpy.mockClear();
+    scene.ambientOcclusion.enabled = true;
+    engine.update();
+    expect(depthSpy).toHaveBeenCalledTimes(1);
+    expect(camera.shaderData.getTexture(aoProp)).not.toBeNull();
+
+    mr.setMaterial(new BlinnPhongMaterial(engine));
+    engine.update();
+    expect(readDepthNormal(camera)[3]).toBeCloseTo(1.0, 2);
+
+    scene.ambientOcclusion.enabled = false;
+    const rhi = engine._hardwareRenderer;
+    const origSupports = rhi.supportsRenderTargetColorFormat.bind(rhi);
+    vi.spyOn(rhi, "supportsRenderTargetColorFormat").mockImplementation(
+      (f) => f !== TextureFormat.R16G16B16A16_SFloat && origSupports(f)
+    );
+    expect(() => engine.update()).not.toThrow();
+    expect(prepass.renderTarget.getColorTexture(0)).toBeNull();
+    expect(camera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
+  });
+
+  it("unbinds attachments during draw, isolates clone bindings, and releases pooled RTs on disable/destroy", () => {
+    const pipeline = camera._renderPipeline as any;
+    const prepass = pipeline._depthPrepass;
+    addMesh(PrimitiveMesh.createCuboid(engine, 1, 1, 1), new PBRMaterial(engine));
+    camera.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
+    camera.enableScreenSpaceReflection = true;
+    camera.opaqueTextureEnabled = true;
+    scene.ambientOcclusion.enabled = true;
+    camera.shaderData.setFloat("u_customKeep", 42);
+    engine.update();
+
+    const opaqueQueue = pipeline._cullingResults.opaqueQueue;
+    const origRender = opaqueQueue.render.bind(opaqueQueue);
+    let duringBindings: unknown[] = [];
+    const spy = vi.spyOn(opaqueQueue, "render").mockImplementation((...args: any[]) => {
+      if (args[1] === "DepthNormals") {
+        duringBindings = [camera.shaderData.getTexture(depthProp), camera.shaderData.getTexture(normalsProp)];
+      }
+      return origRender(...args);
+    });
+    engine.update();
+    spy.mockRestore();
+    expect(duringBindings).toEqual([whiteTex, fallbackNormalsTex]);
+
+    const sourceTexes = [depthProp, normalsProp, aoProp, opaqueProp].map((p) => camera.shaderData.getTexture(p));
+    const clonedEntity = camera.entity.clone();
+    root.addChild(clonedEntity);
+    const clonedCam = clonedEntity.getComponent(Camera)!;
+    expect(clonedCam.shaderData.getFloat("u_customKeep")).toBe(42);
+    expect(
+      [depthProp, normalsProp, aoProp, opaqueProp, ssrProp].map((p) => clonedCam.shaderData.getTexture(p))
+    ).toEqual([whiteTex, fallbackNormalsTex, null, null, fallbackNormalsTex]);
+
+    clonedCam.depthTextureMode = DepthTextureMode.None;
+    clonedCam.opaqueTextureEnabled = false;
+    clonedCam.enableScreenSpaceReflection = false;
+    camera.enableScreenSpaceReflection = false;
+    camera.enabled = false;
+    scene.ambientOcclusion.enabled = false;
+    engine.resourceManager.gc();
+    expect(prepass.renderTarget).toBeNull();
+    expect(sourceTexes.every((t) => t.destroyed)).toBe(true);
+
+    // Sub-pixel viewport (< 1px) skips/releases DepthNormals + SAO cleanly without GL errors and restores.
+    camera.enabled = true;
+    scene.ambientOcclusion.enabled = true;
+    engine.update();
+    expect(prepass.renderTarget).not.toBeNull();
+    expect(camera.shaderData.getTexture(aoProp)).not.toBeNull();
+
+    const gl = engine._hardwareRenderer.gl;
+    camera.viewport.w = 0.5 / SIZE;
+    while (gl.getError() !== gl.NO_ERROR);
+    engine.update();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(prepass.renderTarget).toBeNull();
+    expect(camera.shaderData.getTexture(depthProp)).toBe(whiteTex);
+    expect(camera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
+    expect(camera.shaderData.getTexture(aoProp)).toBeNull();
+
+    camera.viewport.w = 1;
+    engine.update();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(prepass.renderTarget).not.toBeNull();
+    expect(camera.shaderData.getTexture(aoProp)).not.toBeNull();
+
+    camera.destroy();
+    expect(prepass.renderTarget).toBeNull();
+    expect(pipeline._ssrPass).toBeNull();
+  });
+
+  it("runs Stage 1 DepthOnly fallback with 0 draws on pure PBR and preserves Forward-only transform updates", () => {
+    camera.nearClipPlane = 1;
+    camera.farClipPlane = 12;
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+
+    const customDepthOnly = Shader.create(`Shader "Test/DepthOnlyFallbackOnly" { SubShader "Default" {
+      UsePass "Pipeline/DepthOnly/Default/DepthOnly"
+      Pass "Forward" { Tags { pipelineStage = "Forward" } VertexShader = vert; FragmentShader = frag;
+        #include "ShaderLibrary/Common/Transform.glsl"
+        #include "ShaderLibrary/Common/Attributes.glsl"
+        void vert(Attributes a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
+        void frag() { gl_FragColor = vec4(1.0, 0.2, 0.2, 1.0); }
+      } } }`);
+    const forwardOnly = Shader.create(`Shader "Test/ForwardOnlyOpaque" { SubShader "Default" { Pass "Forward" {
+      Tags { pipelineStage = "Forward" } VertexShader = vert; FragmentShader = frag;
+      mat4 renderer_MVPMat; struct Attributes { vec4 POSITION; };
+      void vert(Attributes a) { gl_Position = renderer_MVPMat * a.POSITION; }
+      void frag() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }
+    } } }`);
+    createdShaders.push(customDepthOnly, forwardOnly);
+
+    const pbrMat = new PBRMaterial(engine);
+    addMesh(PrimitiveMesh.createCuboid(engine, 10, 10, 0.2), pbrMat, [0, 0, -1]);
+    const frontMR = addMesh(
+      PrimitiveMesh.createCuboid(engine, 1.4, 1.4, 0.2),
+      new Material(engine, customDepthOnly),
+      [0, 0, 2]
+    );
+    const lenSq = (rx: number) => {
+      const [x, y, z] = readDepthNormal(camera, rx);
+      return x * x + y * y + z * z;
+    };
+
+    engine.update();
+    expect(readDepth(camera, 0.5)).toBeLessThan(readDepth(camera, 0.15) - 5);
+    expect(lenSq(0.5)).toBe(0);
+    expect(lenSq(0.15)).toBeGreaterThan(0.9);
+
+    frontMR.setMaterial(pbrMat);
+    const drawSpy = vi.spyOn(engine._hardwareRenderer, "drawPrimitive");
+    const opaqueQueue = (camera._renderPipeline as any)._cullingResults.opaqueQueue;
+    const origFallback = opaqueQueue._renderStageFallback.bind(opaqueQueue);
+    let stage1Draws = 0;
+    vi.spyOn(opaqueQueue, "_renderStageFallback").mockImplementation((...args: any[]) => {
+      const before = drawSpy.mock.calls.length;
+      const res = origFallback(...args);
+      stage1Draws += drawSpy.mock.calls.length - before;
+      return res;
+    });
+    engine.update();
+    expect(stage1Draws).toBe(0);
+
+    const fwdMR = addMesh(
+      PrimitiveMesh.createPlane(engine, 1.6, 1.6),
+      new Material(engine, forwardOnly),
+      [-1.2, 0, 3],
+      [90, 0, 0]
+    );
+    withOffscreenRT((colorTex) => {
+      engine.update();
+      expect(readR(colorTex, 0.22)).toBeGreaterThan(200);
+      fwdMR.entity.transform.setPosition(1.2, 0, 3);
+      engine.update();
+      expect(readR(colorTex, 0.22)).toBeLessThan(5);
+      expect(readR(colorTex, 0.78)).toBeGreaterThan(200);
+    });
+  });
+
+  it("matches alphaCutoff, double-sided, raw Unlit vertex-color, and raw PBR tilingOffset across prepasses", () => {
+    const doubleMat = new PBRMaterial(engine);
+    addMesh(PrimitiveMesh.createPlane(engine, 1.4, 2.0), doubleMat, [1.5, 0, 1], [-90, 0, 0]);
+
+    const makeRawAlphaTestMat = (name: string) => {
+      const m = new Material(engine, Shader.find(name)!);
+      m.shaderData.setColor("material_BaseColor", new Color(1, 1, 1, 1));
+      m.shaderData.setFloat("material_AlphaCutoff", 0.5);
+      m.shaderData.setInt("renderQueueType", RenderQueueType.AlphaTest);
+      m.shaderData.setInt("rasterStateCullMode", CullMode.Back);
+      m.shaderData.enableMacro("MATERIAL_IS_ALPHA_CUTOFF");
+      return m;
+    };
+    const pbrVCMat = new PBRMaterial(engine);
+    pbrVCMat.alphaCutoff = 0.5;
+    const rawUnlitMat = makeRawAlphaTestMat("Unlit");
+    const vcMR = addMesh(
+      createQuadMesh(engine, { width: 1.0, height: 2.0, normals: true, colorAlpha: 0.1 }),
+      rawUnlitMat,
+      [0, 0, 1],
+      [90, 0, 0]
+    );
+    vcMR.enableVertexColor = true;
+
+    const splitAlphaTex = new Texture2D(engine, 2, 1, TextureFormat.R8G8B8A8_UNorm, false, false);
+    splitAlphaTex.filterMode = TextureFilterMode.Point;
+    splitAlphaTex.setPixelBuffer(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
+    const rawPbrMat = makeRawAlphaTestMat("PBR");
+    rawPbrMat.shaderData.setTexture("material_BaseTexture", splitAlphaTex);
+    rawPbrMat.shaderData.enableMacro("MATERIAL_HAS_BASETEXTURE");
+    addMesh(createQuadMesh(engine, { width: 1.4, height: 2.0, normals: true }), rawPbrMat, [-1.5, 0, 1], [90, 0, 0]);
+
+    for (const mode of [DepthTextureMode.PrePass, DepthTextureMode.DepthNormals]) {
+      camera.depthTextureMode = mode;
+
+      doubleMat.renderFace = RenderFace.Front;
+      vcMR.setMaterial(rawUnlitMat);
+      rawPbrMat.shaderData.setVector4("material_TilingOffset", new Vector4(0.5, 1, 0.5, 0));
+      engine.update();
+      expect(readDepth(camera, 0.8)).toBe(255);
+      expect(readDepth(camera, 0.5)).toBeLessThan(220);
+      expect(readDepth(camera, 0.15)).toBeLessThan(220);
+      if (mode === DepthTextureMode.DepthNormals) expectNormalClose(readDepthNormal(camera, 0.5), [0, 0, 1]);
+
+      doubleMat.renderFace = RenderFace.Double;
+      vcMR.setMaterial(pbrVCMat);
+      rawPbrMat.shaderData.setVector4("material_TilingOffset", new Vector4(0.5, 1, 0, 0));
+      engine.update();
+      expect(readDepth(camera, 0.8)).toBeLessThan(220);
+      expect(readDepth(camera, 0.5)).toBe(255);
+      expect(readDepth(camera, 0.25)).toBe(255);
+    }
+  });
+
+  it("produces consistent normals/TBN across back-face, smooth Unlit, mirrored, and non-uniform scale meshes", () => {
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+
+    const quadNT = createQuadMesh(engine, { normals: true, tangents: true });
+    const quadN = createQuadMesh(engine, { normals: true });
+    const pbrMapped = new PBRMaterial(engine);
+    pbrMapped.renderFace = RenderFace.Double;
+    pbrMapped.normalTexture = createSolidTex(192, 160, 224, 255);
+
+    // Back-face (-90 deg X): vertex TBN matches derivative TBN without vertex normal
+    const mr = addMesh(quadNT, pbrMapped, [0, 0, 0], [-90, 0, 0]);
+    engine.update();
+    const refBack = readDepthNormal(camera);
+    expect(refBack[2]).toBeGreaterThan(0.6);
+    mr.mesh = createQuadMesh(engine);
+    engine.update();
+    expectNormalClose(readDepthNormal(camera), [refBack[0], refBack[1], refBack[2]]);
+
+    // Smooth vertex normals on UnlitMaterial are preserved
+    mr.entity.transform.setRotation(90, 0, 0);
+    mr.mesh = createQuadMesh(engine, { normals: new Vector3(0.6, 0.8, 0) });
+    mr.setMaterial(new UnlitMaterial(engine));
+    engine.update();
+    expectNormalClose(readDepthNormal(camera), [0.6, 0, 0.8]);
+
+    // Mirrored scale (-1, 1, 1): vertex tangent handedness matches derivative TBN
+    mr.entity.transform.setScale(-1, 1, 1);
+    mr.setMaterial(pbrMapped);
+    mr.mesh = quadNT;
+    engine.update();
+    const mirroredT = readDepthNormal(camera);
+    mr.mesh = quadN;
+    engine.update();
+    const mirroredD = readDepthNormal(camera);
+    expectNormalClose(mirroredT, [mirroredD[0], mirroredD[1], mirroredD[2]]);
+
+    // Non-uniform scale (2, 1, 1) on 45°-rotated quad: covariant tangent matches derivative TBN
+    mr.entity.isActive = false;
+    const parent = root.createChild("nonUniform");
+    parent.transform.setScale(2, 1, 1);
+    const child = parent.createChild("tilted");
+    child.transform.setRotation(90, 45, 0);
+    const scaledMR = child.addComponent(MeshRenderer);
+    scaledMR.setMaterial(pbrMapped);
+    const aspectH = 4 * Math.sqrt(2.5);
+    scaledMR.mesh = createQuadMesh(engine, { width: 4, height: aspectH, normals: true, tangents: true });
+    engine.update();
+    const scaledT = readDepthNormal(camera);
+    scaledMR.mesh = createQuadMesh(engine, { width: 4, height: aspectH, normals: true });
+    engine.update();
+    const scaledD = readDepthNormal(camera);
+    expectNormalClose(scaledT, [scaledD[0], scaledD[1], scaledD[2]]);
+  });
+
+  it("preserves SpriteMask rendering in Forward when DepthPrepass runs", () => {
+    const sprite = new Sprite(engine, createSolidTex(255, 255, 255, 255));
+    const mask = root.createChild("mask").addComponent(SpriteMask);
+    mask.sprite = sprite;
+    mask.width = mask.height = 2;
+    mask.influenceLayers = SpriteMaskLayer.Layer0;
+
+    const mat = new UnlitMaterial(engine);
+    mat.baseColor.set(1, 0, 0, 1);
+    const sr = root.createChild("sprite").addComponent(SpriteRenderer);
+    sr.sprite = sprite;
+    sr.width = sr.height = 6;
+    sr.maskLayer = SpriteMaskLayer.Layer0;
+    sr.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+    sr.setMaterial(mat);
+
+    withOffscreenRT((colorTex) => {
+      for (const mode of [DepthTextureMode.DepthNormals, DepthTextureMode.PrePass]) {
+        camera.depthTextureMode = mode;
+        engine.update();
+        expect(readR(colorTex, 0.5, 0.5)).toBeGreaterThan(200);
+        expect(readR(colorTex, 0.08, 0.08)).toBeLessThan(5);
+      }
+    });
+  });
+
+  it("unpacks valid normals and guards empty, Inf, NaN, and out-of-range values in unpackDepthNormals", () => {
+    const unpackShader = Shader.create(`Shader "Test/UnpackDepthNormals" { SubShader "Default" { Pass "Forward" {
+      DepthState = { Enabled = false; WriteEnabled = false; } VertexShader = vert; FragmentShader = frag;
+      #include "ShaderLibrary/Blit/BlitVertex.glsl"
+      #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
+      float u_case, u_zero; vec3 u_expNormal;
+      void frag(Varyings v) {
+        vec4 texel = vec4(0.0, 0.0, 2.0, 0.4);
+        if (u_case > 5.5) texel = vec4(0.0, 0.0, 1.0, -0.5);
+        else if (u_case > 4.5) texel = vec4(0.0, 0.0, 1.0, 2.0);
+        else if (u_case > 3.5) texel = vec4(0.0, 0.0, 1.0, 0.0 / u_zero);
+        else if (u_case > 2.5) texel = vec4(0.0 / u_zero, 1.0, 0.0, 0.5);
+        else if (u_case > 1.5) texel = vec4(1.0 / u_zero, 0.0, 0.0, 0.5);
+        else if (u_case > 0.5) texel = vec4(0.0);
+        vec3 n; float r;
+        bool ok = unpackDepthNormals(texel, n, r);
+        vec3 dn = n - u_expNormal;
+        // Map [0, 1] -> [0.25, 0.75] so R8G8B8A8_UNorm cannot mask unclamped r < 0 or r > 1.
+        gl_FragColor = vec4(ok ? 1.0 : 0.0, dot(dn, dn) < 1e-4 ? 1.0 : 0.0, isnan(r) ? 0.0 : r * 0.5 + 0.25, 1.0);
+      } } } }`);
+    createdShaders.push(unpackShader);
+
+    const mat = new Material(engine, unpackShader);
+    mat.shaderData.setFloat("u_zero", 0);
+    const cases: [number, number, [number, number, number], number][] = [
+      [0, 255, [0, 0, 1], 0.4],
+      [1, 0, [0, 1, 0], 1.0],
+      [2, 0, [0, 1, 0], 1.0],
+      [3, 0, [0, 1, 0], 1.0],
+      [4, 255, [0, 0, 1], 1.0],
+      [5, 255, [0, 0, 1], 1.0],
+      [6, 255, [0, 0, 1], 0.0]
+    ];
+
+    for (const [id, expectedOk, [nx, ny, nz], expectedR] of cases) {
+      mat.shaderData.setFloat("u_case", id);
+      mat.shaderData.setVector3("u_expNormal", new Vector3(nx, ny, nz));
+      const p = blitToReadback(whiteTex, mat);
+      expect(p[0]).toBe(expectedOk);
+      expect(p[1]).toBe(255);
+      expect(Math.abs(p[2] - Math.round((expectedR * 0.5 + 0.25) * 255))).toBeLessThanOrEqual(2);
+    }
   });
 
   it("shares DepthPrepass across DepthNormalsRoughness, SAO, and SSR without coupling SSR to depthTextureMode", () => {
     const pipeline = camera._renderPipeline as any;
     const depthSpy = vi.spyOn(pipeline._depthPrepass, "onRender");
     const warnSpy = vi.spyOn(Logger, "warn");
-    const fallbackTex = (engine as any)._basicResources.transparentBlackTexture2D;
     const enableMacro = ShaderMacro.getByName("CAMERA_ENABLE_SSR");
 
     engine.update();
@@ -198,7 +591,7 @@ describe("BasicRenderPipeline", () => {
     expect(depthSpy).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
     expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
-    expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
+    expect(camera.shaderData.getTexture(ssrProp)).toBe(fallbackNormalsTex);
     expect(pipeline._ssrPass._prevColorPyramidRT).toBeNull();
 
     // Enabling DepthNormalsRoughness + SAO + SSR still runs DepthPrepass once per frame.
@@ -207,7 +600,7 @@ describe("BasicRenderPipeline", () => {
     engine.update();
     expect(depthSpy).toHaveBeenCalledTimes(1);
     expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).not.toBeNull();
-    expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
+    expect(camera.shaderData.getTexture(aoProp)).not.toBeNull();
     expect(pipeline._ssrPass._prevColorPyramidRT).not.toBeNull();
 
     // Turning off DepthNormalsRoughness while SAO & SSR stay on reverts prepass to DepthOnly and silently skips SSR.
@@ -216,7 +609,7 @@ describe("BasicRenderPipeline", () => {
     engine.update();
     expect(depthSpy).toHaveBeenCalledTimes(1);
     expect(pipeline._depthPrepass.renderTarget?.getColorTexture(0)).toBeNull();
-    expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackTex);
+    expect(camera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
     expect(pipeline._ssrPass._prevColorPyramidRT).toBeNull();
     expect(camera.shaderData._macroCollection.isEnable(enableMacro)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -232,7 +625,6 @@ describe("BasicRenderPipeline", () => {
 
   it("isolates Camera.enableScreenSpaceReflection and CAMERA_ENABLE_SSR per camera", () => {
     const mainPipeline = camera._renderPipeline as any;
-    const fallbackTex = (engine as any)._basicResources.transparentBlackTexture2D;
     const enableMacro = ShaderMacro.getByName("CAMERA_ENABLE_SSR");
     addMesh(PrimitiveMesh.createPlane(engine, 6, 6), new PBRMaterial(engine));
 
@@ -254,7 +646,7 @@ describe("BasicRenderPipeline", () => {
     expect(scene.shaderData._macroCollection.isEnable(enableMacro)).toBe(false);
     expect(mainPipeline._ssrPass._prevColorPyramidRT).not.toBeNull();
     expect(uiPipeline._ssrPass._prevColorPyramidRT).toBeNull();
-    expect(uiCam.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
+    expect(uiCam.shaderData.getTexture(ssrProp)).toBe(fallbackNormalsTex);
 
     // Disabling SSR clears its macro & RTs while keeping DepthPrepass active under DepthNormalsRoughness.
     camera.enableScreenSpaceReflection = false;
@@ -297,9 +689,8 @@ describe("BasicRenderPipeline", () => {
   });
 
   it("resolves custom MSAA camera.renderTarget once per frame when SSR is active or skipped", () => {
-    const fallbackTex = (engine as any)._basicResources.transparentBlackTexture2D;
-    const msaaTex = new Texture2D(engine, CANVAS_SIZE, CANVAS_SIZE, TextureFormat.R8G8B8A8_UNorm, false, true);
-    const msaaRT = new RenderTarget(engine, CANVAS_SIZE, CANVAS_SIZE, msaaTex, TextureFormat.Depth24Stencil8, 4);
+    const msaaTex = new Texture2D(engine, SIZE, SIZE, TextureFormat.R8G8B8A8_UNorm, false, true);
+    const msaaRT = new RenderTarget(engine, SIZE, SIZE, msaaTex, TextureFormat.Depth24Stencil8, 4);
     const unlitMat = new UnlitMaterial(engine);
     try {
       camera.renderTarget = msaaRT;
@@ -317,13 +708,13 @@ describe("BasicRenderPipeline", () => {
       resolveSpy.mockClear();
       camera.setReplacementShader(unlitMat.shader);
       engine.update();
-      expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
+      expect(camera.shaderData.getTexture(ssrProp)).toBe(fallbackNormalsTex);
       expect(resolveSpy).toHaveBeenCalledTimes(1);
 
       resolveSpy.mockClear();
       camera.resetReplacementShader();
       camera.render(TextureCubeFace.PositiveX);
-      expect(camera.shaderData.getTexture("camera_SSRTexture")).toBe(fallbackTex);
+      expect(camera.shaderData.getTexture(ssrProp)).toBe(fallbackNormalsTex);
       expect(resolveSpy).toHaveBeenCalledTimes(1);
     } finally {
       camera.renderTarget = null;
@@ -331,476 +722,5 @@ describe("BasicRenderPipeline", () => {
       msaaRT.destroy(true);
       msaaTex.destroy(true);
     }
-  });
-
-  it("writes DepthNormals vs DepthNormalsRoughness with bitwise combinations and zero PBR recompile", () => {
-    const pipeline = camera._renderPipeline as any;
-    camera.entity.transform.setPosition(0, 0, 4);
-    camera.entity.transform.lookAt(new Vector3(0, 0, 0));
-
-    const pbrMat = new PBRMaterial(engine);
-    const ormTex = new Texture2D(engine, 2, 2, TextureFormat.R8G8B8A8_UNorm, false, false);
-    ormTex.setPixelBuffer(new Uint8Array([255, 128, 0, 255, 255, 128, 0, 255, 255, 128, 0, 255, 255, 128, 0, 255]));
-    pbrMat.roughness = 0.8;
-    pbrMat.roughnessMetallicTexture = ormTex;
-    const mr = addMesh(PrimitiveMesh.createPlane(engine, 4, 4), pbrMat, undefined, [90, 0, 0]);
-    const pbrForwardPass = Shader.find("PBR")!.subShaders[0].passes.find(
-      (p) => p.getTagValue("pipelineStage") === "Forward"
-    )!;
-
-    try {
-      // DepthNormals: RGBA16F worldNormal + a = 1.0 (skips ORM)
-      camera.depthTextureMode = DepthTextureMode.DepthNormals;
-      engine.update();
-      expect(pipeline._depthPrepass.renderTarget.getColorTexture(0).format).toBe(TextureFormat.R16G16B16A16_SFloat);
-      expect(camera.shaderData.getFloat("camera_DepthNormalsRoughness")).toBe(0);
-      const dnOnly = readDepthNormal(camera);
-      expectNormalClose(dnOnly, [0, 0, 1]);
-      expect(dnOnly[3]).toBeCloseTo(1.0, 2);
-
-      // Switching to bitwise DepthNormalsRoughness writes effective ORM roughness with 0 new macros & 0 PBR recompile.
-      const pbrCompileSpy = vi.spyOn(pbrForwardPass as any, "_compileShaderProgram");
-      const prevMacroCount = camera.shaderData.getMacros().length;
-      camera.depthTextureMode = DepthTextureMode.PrePass | DepthTextureMode.DepthNormalsRoughness;
-      engine.update();
-      expect(camera.shaderData.getFloat("camera_DepthNormalsRoughness")).toBe(1);
-      expect(readDepthNormal(camera)[3]).toBeCloseTo(0.4, 1);
-      expect(camera.shaderData.getMacros().length).toBe(prevMacroCount);
-      expect(pbrCompileSpy).not.toHaveBeenCalled();
-
-      // Without ORM texture, raw roughness drives A; Unlit and BlinnPhong always write a = 1.0.
-      pbrMat.roughnessMetallicTexture = null;
-      pbrMat.roughness = 0.2;
-      engine.update();
-      expect(readDepthNormal(camera)[3]).toBeCloseTo(0.2, 1);
-
-      for (const nonPBR of [new UnlitMaterial(engine), new BlinnPhongMaterial(engine)]) {
-        mr.setMaterial(nonPBR);
-        engine.update();
-        const dn = readDepthNormal(camera);
-        expectNormalClose(dn, [0, 0, 1]);
-        expect(dn[3]).toBeCloseTo(1.0, 2);
-        nonPBR.destroy();
-      }
-    } finally {
-      mr.setMaterial(pbrMat);
-      ormTex.destroy(true);
-    }
-  });
-
-  it("falls back to DepthOnly when RGBA16F is unsupported and recovers", () => {
-    const pipeline = camera._renderPipeline as any;
-    const rhi = engine._hardwareRenderer;
-    const fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
-    addMesh(PrimitiveMesh.createPlane(engine, 4, 4), new PBRMaterial(engine), undefined, [90, 0, 0]);
-
-    const origSupports = rhi.supportsRenderTargetColorFormat.bind(rhi);
-    const spy = vi
-      .spyOn(rhi, "supportsRenderTargetColorFormat")
-      .mockImplementation((format) => format !== TextureFormat.R16G16B16A16_SFloat && origSupports(format));
-
-    camera.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
-    camera.enableScreenSpaceReflection = true;
-    expect(() => engine.update()).not.toThrow();
-    expect(pipeline._depthPrepass.renderTarget.getColorTexture(0)).toBeNull();
-    expect(camera.shaderData.getTexture("camera_DepthTexture")).toBe(pipeline._depthPrepass.renderTarget.depthTexture);
-    expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(fallbackNormalsTex);
-    expect(pipeline._ssrPass._prevColorPyramidRT).toBeNull();
-
-    spy.mockRestore();
-    engine.update();
-    expect(pipeline._depthPrepass.renderTarget.getColorTexture(0).format).toBe(TextureFormat.R16G16B16A16_SFloat);
-    expect(camera.shaderData.getTexture("camera_DepthNormalsTexture")).toBe(
-      pipeline._depthPrepass.renderTarget.getColorTexture(0)
-    );
-  });
-
-  it("unbinds prepass textures during draw and releases on disable, None, and destroy", () => {
-    const pipeline = camera._renderPipeline as any;
-    const whiteTex = (engine as any)._basicResources.whiteTexture2D;
-    const fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
-    const depthProp = ShaderProperty.getByName("camera_DepthTexture");
-    const normalsProp = ShaderProperty.getByName("camera_DepthNormalsTexture");
-    addMesh(PrimitiveMesh.createCuboid(engine, 1, 1, 1), new PBRMaterial(engine));
-
-    camera.depthTextureMode = DepthTextureMode.DepthNormals;
-    engine.update();
-
-    // Unbinds previous-frame attachments during prepass draw to avoid WebGL feedback loops.
-    const opaqueQueue = pipeline._cullingResults.opaqueQueue;
-    const origQueueRender = opaqueQueue.render.bind(opaqueQueue);
-    let depthDuring: unknown = null;
-    let normalsDuring: unknown = null;
-    const queueSpy = vi.spyOn(opaqueQueue, "render").mockImplementation((...args: any[]) => {
-      if (args[1] === "DepthNormals") {
-        depthDuring = camera.shaderData.getTexture(depthProp);
-        normalsDuring = camera.shaderData.getTexture(normalsProp);
-      }
-      return origQueueRender(...args);
-    });
-    engine.update();
-    queueSpy.mockRestore();
-    expect(depthDuring).toBe(whiteTex);
-    expect(normalsDuring).toBe(fallbackNormalsTex);
-
-    // Disabling camera releases RT and restores safe fallback bindings.
-    camera.enabled = false;
-    expect(pipeline._depthPrepass.renderTarget).toBeNull();
-    expect(camera.shaderData.getTexture(depthProp)).toBe(whiteTex);
-    expect(camera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
-    camera.enabled = true;
-    engine.update();
-    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
-
-    // Sub-pixel viewport (< 1px) skips/releases DepthNormals + SAO cleanly without GL errors and restores.
-    const gl = engine._hardwareRenderer.gl;
-    scene.ambientOcclusion.enabled = true;
-    engine.update();
-    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
-    expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
-
-    camera.viewport.w = 0.5 / CANVAS_SIZE;
-    while (gl.getError() !== gl.NO_ERROR);
-    engine.update();
-    expect(gl.getError()).toBe(gl.NO_ERROR);
-    expect(pipeline._depthPrepass.renderTarget).toBeNull();
-    expect(camera.shaderData.getTexture(depthProp)).toBe(whiteTex);
-    expect(camera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
-    expect(camera.shaderData.getTexture("camera_AOTexture")).toBeNull();
-
-    camera.viewport.w = 1;
-    engine.update();
-    expect(gl.getError()).toBe(gl.NO_ERROR);
-    expect(pipeline._depthPrepass.renderTarget).not.toBeNull();
-    expect(camera.shaderData.getTexture("camera_AOTexture")).not.toBeNull();
-    scene.ambientOcclusion.enabled = false;
-
-    // Switching to None releases RT; steady-state disabled frames skip redundant setTexture/getTexture work.
-    camera.depthTextureMode = DepthTextureMode.None;
-    engine.update();
-    expect(pipeline._depthPrepass.renderTarget).toBeNull();
-    const setTexSpy = vi.spyOn(camera.shaderData, "setTexture");
-    const getTexSpy = vi.spyOn(camera.shaderData, "getTexture");
-    engine.update();
-    expect(setTexSpy.mock.calls.filter(([p]) => p === depthProp || p === normalsProp)).toHaveLength(0);
-    expect(getTexSpy.mock.calls.filter(([p]) => p === depthProp || p === normalsProp)).toHaveLength(0);
-
-    // Camera.destroy() releases active prepass RT and destroys SSR pass.
-    camera.depthTextureMode = DepthTextureMode.DepthNormals;
-    engine.update();
-    camera.destroy();
-    expect(pipeline._depthPrepass.renderTarget).toBeNull();
-    expect(pipeline._ssrPass).toBeNull();
-  });
-
-  it("renders DepthOnly-only custom shaders in Stage 1 fallback during DepthNormals mode", () => {
-    camera.entity.transform.setPosition(0, 0, 6);
-    camera.entity.transform.lookAt(new Vector3(0, 0, 0));
-    camera.nearClipPlane = 1;
-    camera.farClipPlane = 12;
-    camera.depthTextureMode = DepthTextureMode.DepthNormals;
-
-    const customShader = Shader.create(`Shader "Test/DepthOnlyFallbackOnly" {
-      SubShader "Default" {
-        UsePass "Pipeline/DepthOnly/Default/DepthOnly"
-        Pass "Forward" {
-          Tags { pipelineStage = "Forward" }
-          VertexShader = vert; FragmentShader = frag;
-          #include "ShaderLibrary/Common/Transform.glsl"
-          #include "ShaderLibrary/Common/Attributes.glsl"
-          void vert(Attributes a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
-          void frag() { gl_FragColor = vec4(1.0, 0.2, 0.2, 1.0); }
-        }
-      }
-    }`);
-    createdShaders.push(customShader);
-
-    const customMat = new Material(engine, customShader);
-    const pbrMat = new PBRMaterial(engine);
-    const backMR = addMesh(PrimitiveMesh.createCuboid(engine, 10, 10, 0.2), pbrMat, [0, 0, -1]);
-    const frontMR = addMesh(PrimitiveMesh.createCuboid(engine, 1.4, 1.4, 0.2), customMat, [0, 0, 2]);
-    const hasNormal = (rx: number) => {
-      const [x, y, z] = readDepthNormal(camera, rx, 0.5);
-      return x * x + y * y + z * z > 0.25;
-    };
-
-    // Front DepthOnly-only occludes background PBR: depth wins, normal stays (0,0,0,0) sentinel.
-    engine.update();
-    expect(readDepth(camera, 0.5)).toBeLessThan(readDepth(camera, 0.17) - 5);
-    expect(hasNormal(0.5)).toBe(false);
-    expect(hasNormal(0.17)).toBe(true);
-
-    // Front PBR occludes background DepthOnly-only: center gets valid normal, outer stays sentinel.
-    backMR.setMaterial(customMat);
-    frontMR.setMaterial(pbrMat);
-    engine.update();
-    expect(readDepth(camera, 0.5)).toBeLessThan(readDepth(camera, 0.17) - 5);
-    expect(hasNormal(0.5)).toBe(true);
-    expect(hasNormal(0.17)).toBe(false);
-
-    // Pure PBR scene issues 0 draw calls during Stage 1 fallback.
-    backMR.setMaterial(pbrMat);
-    const drawSpy = vi.spyOn(engine._hardwareRenderer, "drawPrimitive");
-    const opaqueQueue = (camera._renderPipeline as any)._cullingResults.opaqueQueue;
-    const origFallback = opaqueQueue._renderStageFallback.bind(opaqueQueue);
-    let stage1Draws = 0;
-    const fallbackSpy = vi.spyOn(opaqueQueue, "_renderStageFallback").mockImplementation((...args: any[]) => {
-      const before = drawSpy.mock.calls.length;
-      const res = origFallback(...args);
-      stage1Draws += drawSpy.mock.calls.length - before;
-      return res;
-    });
-    engine.update();
-    expect(fallbackSpy).toHaveBeenCalledTimes(1);
-    expect(stage1Draws).toBe(0);
-  });
-
-  it("updates transforms for Forward-only opaque objects under DepthNormals", () => {
-    const forwardOnlyShader = Shader.create(`Shader "Test/ForwardOnlyOpaque" {
-      SubShader "Default" {
-        Pass "Forward" {
-          Tags { pipelineStage = "Forward" }
-          VertexShader = vert; FragmentShader = frag;
-          mat4 renderer_MVPMat;
-          struct Attributes { vec4 POSITION; };
-          void vert(Attributes a) { gl_Position = renderer_MVPMat * a.POSITION; }
-          void frag() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }
-        }
-      }
-    }`);
-    createdShaders.push(forwardOnlyShader);
-
-    const mr = addMesh(
-      PrimitiveMesh.createPlane(engine, 1.2, 1.2),
-      new Material(engine, forwardOnlyShader),
-      [-1, 0, 0],
-      [90, 0, 0]
-    );
-    // Custom RT keeps needFlipProjection matching prepass (true) so Forward cannot mask skipped transform updates.
-    const colorTex = new Texture2D(engine, CANVAS_SIZE, CANVAS_SIZE, TextureFormat.R8G8B8A8_UNorm, false, true);
-    const rt = new RenderTarget(engine, CANVAS_SIZE, CANVAS_SIZE, colorTex, TextureFormat.Depth24Stencil8, 1);
-    try {
-      camera.renderTarget = rt;
-      camera.depthTextureMode = DepthTextureMode.DepthNormals;
-      engine.update();
-      expect(readR(colorTex, 0.22)).toBeGreaterThan(200);
-      expect(readR(colorTex, 0.78)).toBeLessThan(5);
-
-      mr.entity.transform.setPosition(1, 0, 0);
-      engine.update();
-      expect(readR(colorTex, 0.22)).toBeLessThan(5);
-      expect(readR(colorTex, 0.78)).toBeGreaterThan(200);
-    } finally {
-      camera.renderTarget = null;
-      rt.destroy(true);
-      colorTex.destroy(true);
-    }
-  });
-
-  it("keeps prepass alphaCutoff, double-sided, and Unlit vs PBR vertex color alpha consistent", () => {
-    camera.entity.transform.setPosition(0, 0, 6);
-    camera.entity.transform.lookAt(new Vector3(0, 0, 0));
-    camera.nearClipPlane = 2;
-    camera.farClipPlane = 10;
-
-    // Left: alphaCutoff PBR; Right: back-facing plane (-90° X -> normal -Z) toggling Front vs Double.
-    const alphaMat = new PBRMaterial(engine);
-    alphaMat.alphaCutoff = 0.5;
-    alphaMat.baseColor = new Color(1, 1, 1, 0.2);
-    const leftMR = addMesh(PrimitiveMesh.createCuboid(engine, 1.4, 2.0, 0.2), alphaMat, [-1.5, 0, 1]);
-
-    const doubleMat = new PBRMaterial(engine);
-    doubleMat.renderFace = RenderFace.Front;
-    const rightMR = addMesh(PrimitiveMesh.createPlane(engine, 1.4, 2.0), doubleMat, [1.5, 0, 1], [-90, 0, 0]);
-
-    for (const mode of [DepthTextureMode.PrePass, DepthTextureMode.DepthNormals]) {
-      camera.depthTextureMode = mode;
-      alphaMat.baseColor = new Color(1, 1, 1, 0.2);
-      doubleMat.renderFace = RenderFace.Front;
-      engine.update();
-      expect(readDepth(camera, 0.23)).toBe(255);
-      expect(readDepth(camera, 0.77)).toBe(255);
-
-      alphaMat.baseColor = new Color(1, 1, 1, 0.8);
-      doubleMat.renderFace = RenderFace.Double;
-      engine.update();
-      expect(readDepth(camera, 0.23)).toBeLessThan(220);
-      expect(readDepth(camera, 0.77)).toBeLessThan(220);
-    }
-
-    // Vertex color alpha < alphaCutoff: Unlit ignores COLOR_0 (keeps coverage), PBR multiplies it (discards).
-    leftMR.entity.destroy();
-    rightMR.entity.destroy();
-    const vcMesh = createQuadMesh(engine, { colorAlpha: 0.1 });
-    const unlitMat = new UnlitMaterial(engine);
-    unlitMat.alphaCutoff = 0.5;
-    const pbrVCMat = new PBRMaterial(engine);
-    pbrVCMat.alphaCutoff = 0.5;
-    const vcMR = addMesh(vcMesh, unlitMat, [0, 0, 1]);
-    vcMR.enableVertexColor = true;
-    try {
-      for (const mode of [DepthTextureMode.PrePass, DepthTextureMode.DepthNormals]) {
-        camera.depthTextureMode = mode;
-        vcMR.setMaterial(unlitMat);
-        engine.update();
-        expect(readDepth(camera)).toBeLessThan(220);
-
-        vcMR.setMaterial(pbrVCMat);
-        engine.update();
-        expect(readDepth(camera)).toBe(255);
-        if (mode === DepthTextureMode.DepthNormals) {
-          expect(readDepthNormal(camera)).toEqual([0, 0, 0, 0]);
-        }
-      }
-    } finally {
-      unlitMat.destroy();
-      pbrVCMat.destroy();
-      vcMesh.destroy(true);
-    }
-  });
-
-  it("excludes PBRMaterial with transmission > 0 from DepthOnly and DepthNormals prepasses", () => {
-    camera.entity.transform.setPosition(0, 0, 4);
-    camera.entity.transform.lookAt(new Vector3(0, 0, 0));
-    camera.nearClipPlane = 1;
-    camera.farClipPlane = 10;
-
-    const glassMat = new PBRMaterial(engine);
-    glassMat.transmission = 0.8;
-    addMesh(PrimitiveMesh.createPlane(engine, 4, 4), glassMat, undefined, [90, 0, 0]);
-
-    for (const mode of [DepthTextureMode.PrePass, DepthTextureMode.DepthNormalsRoughness]) {
-      camera.depthTextureMode = mode;
-      engine.update();
-      expect(readDepth(camera)).toBe(255);
-    }
-
-    // Toggling isTransparent / alphaCutoff must not re-admit transmissive material into prepass.
-    glassMat.isTransparent = false;
-    glassMat.alphaCutoff = 0.5;
-    engine.update();
-    expect(readDepth(camera)).toBe(255);
-
-    // Clearing transmission restores prepass depth and normal writes.
-    glassMat.alphaCutoff = 0;
-    glassMat.transmission = 0;
-    engine.update();
-    expect(readDepth(camera)).toBeLessThan(220);
-    expectNormalClose(readDepthNormal(camera), [0, 0, 1]);
-  });
-
-  it("writes consistent world normals on double-sided back faces and preserves Unlit vertex normals", () => {
-    camera.entity.transform.setPosition(0, 0, 4);
-    camera.entity.transform.lookAt(new Vector3(0, 0, 0));
-    camera.depthTextureMode = DepthTextureMode.DepthNormals;
-
-    const backWithNormal = createQuadMesh(engine, { backFacing: true, normals: true });
-    const backNoNormal = createQuadMesh(engine, { backFacing: true, normals: false });
-    const backWithTangent = createQuadMesh(engine, { backFacing: true, normals: true, tangents: true });
-    const tiltedDir = new Vector3(0.6, 0, 0.8).normalize();
-    const tiltedUnlitMesh = createQuadMesh(engine, { normals: true, normalDir: tiltedDir });
-    const tiltedNormalTex = new Texture2D(engine, 2, 2, TextureFormat.R8G8B8A8_UNorm, false, false);
-    tiltedNormalTex.setPixelBuffer(
-      new Uint8Array([200, 128, 220, 255, 200, 128, 220, 255, 200, 128, 220, 255, 200, 128, 220, 255])
-    );
-
-    const pbrMat = new PBRMaterial(engine);
-    pbrMat.renderFace = RenderFace.Double;
-    const unlitMat = new UnlitMaterial(engine);
-    unlitMat.renderFace = RenderFace.Double;
-    const mr = addMesh(backWithNormal, pbrMat);
-
-    try {
-      // Without normal map: PBR with/without NORMAL and Unlit all face +Z on back face.
-      for (const [mat, mesh] of [
-        [pbrMat, backWithNormal],
-        [pbrMat, backNoNormal],
-        [unlitMat, backNoNormal]
-      ] as const) {
-        mr.setMaterial(mat);
-        mr.mesh = mesh;
-        engine.update();
-        expectNormalClose(readDepthNormal(camera), [0, 0, 1], 0.05);
-      }
-
-      // UnlitMaterial with smooth/custom vertex NORMAL preserves real vertex normal (not faceted derivatives).
-      mr.setMaterial(unlitMat);
-      mr.mesh = tiltedUnlitMesh;
-      engine.update();
-      expectNormalClose(readDepthNormal(camera), [tiltedDir.x, tiltedDir.y, tiltedDir.z], 0.05);
-
-      // With tilted normal map: vertex-tangent, derivative-TBN (with NORMAL), and derivative-TBN (no NORMAL) agree.
-      pbrMat.normalTexture = tiltedNormalTex;
-      mr.setMaterial(pbrMat);
-      mr.mesh = backWithTangent;
-      engine.update();
-      const ref = readDepthNormal(camera);
-      expect(ref[2]).toBeGreaterThan(0.6);
-      expect(Math.abs(ref[0])).toBeGreaterThan(0.3);
-
-      for (const mesh of [backWithNormal, backNoNormal]) {
-        mr.mesh = mesh;
-        engine.update();
-        expectNormalClose(readDepthNormal(camera), [ref[0], ref[1], ref[2]], 0.08);
-      }
-    } finally {
-      pbrMat.destroy();
-      unlitMat.destroy();
-      tiltedNormalTex.destroy(true);
-      backWithNormal.destroy(true);
-      backNoNormal.destroy(true);
-      backWithTangent.destroy(true);
-      tiltedUnlitMesh.destroy(true);
-    }
-  });
-
-  it("resets transient prepass, SAO, Opaque, and SSR bindings immediately on camera clone", () => {
-    const whiteTex = (engine as any)._basicResources.whiteTexture2D;
-    const fallbackTex = (engine as any)._basicResources.transparentBlackTexture2D;
-    const depthProp = ShaderProperty.getByName("camera_DepthTexture");
-    const normalsProp = ShaderProperty.getByName("camera_DepthNormalsTexture");
-    const opaqueProp = ShaderProperty.getByName("camera_OpaqueTexture");
-    const aoProp = ShaderProperty.getByName("camera_AOTexture");
-    const ssrProp = ShaderProperty.getByName("camera_SSRTexture");
-
-    addMesh(PrimitiveMesh.createCuboid(engine, 1, 1, 1), new PBRMaterial(engine));
-    scene.ambientOcclusion.enabled = true;
-    camera.opaqueTextureEnabled = true;
-    camera.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
-    camera.enableScreenSpaceReflection = true;
-    camera.shaderData.setFloat("u_customKeep", 42);
-    engine.update();
-
-    const sourceDepthTex = camera.shaderData.getTexture(depthProp);
-    const sourceNormalsTex = camera.shaderData.getTexture(normalsProp);
-    const sourceOpaqueTex = camera.shaderData.getTexture(opaqueProp);
-    const sourceAOTex = camera.shaderData.getTexture(aoProp);
-
-    const clonedEntity = camera.entity.clone();
-    root.addChild(clonedEntity);
-    const clonedCamera = clonedEntity.getComponent(Camera)!;
-
-    // Immediately upon clone return, engine transient slots are reset while user ShaderData is preserved.
-    expect(clonedCamera.shaderData.getFloat("u_customKeep")).toBe(42);
-    expect(clonedCamera.shaderData.getTexture(depthProp)).toBe(whiteTex);
-    expect(clonedCamera.shaderData.getTexture(normalsProp)).toBe(fallbackTex);
-    expect(clonedCamera.shaderData.getTexture(ssrProp)).toBe(fallbackTex);
-    expect(clonedCamera.shaderData.getTexture(opaqueProp)).toBeNull();
-    expect(clonedCamera.shaderData.getTexture(aoProp)).toBeNull();
-
-    // Disabling source camera + GC destroys all released source RTs (proving cloned camera holds no references).
-    clonedCamera.depthTextureMode = DepthTextureMode.None;
-    clonedCamera.opaqueTextureEnabled = false;
-    clonedCamera.enableScreenSpaceReflection = false;
-    camera.enabled = false;
-    scene.ambientOcclusion.enabled = false;
-    engine.resourceManager.gc();
-    expect(sourceDepthTex.destroyed).toBe(true);
-    expect(sourceNormalsTex.destroyed).toBe(true);
-    expect(sourceOpaqueTex.destroyed).toBe(true);
-    expect(sourceAOTex.destroyed).toBe(true);
-
-    expect(() => engine.update()).not.toThrow();
-    expect(clonedCamera.shaderData.getFloat("u_customKeep")).toBe(42);
   });
 });

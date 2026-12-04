@@ -44,6 +44,7 @@ import Particle_ParticleMesh from "./Particle/ParticleMesh.glsl";
 import Particle_ParticleVert from "./Particle/ParticleVert.glsl";
 import Pipeline_DepthNormals from "./Pipeline/DepthNormals.glsl";
 import Pipeline_DepthNormalsCommon from "./Pipeline/DepthNormalsCommon.glsl";
+import Pipeline_DepthOnly from "./Pipeline/DepthOnly.glsl";
 import PostProcess_Bloom_BloomDownsample from "./PostProcess/Bloom/BloomDownsample.glsl";
 import PostProcess_Bloom_BloomPrefilter from "./PostProcess/Bloom/BloomPrefilter.glsl";
 import PostProcess_Bloom_BloomUpsample from "./PostProcess/Bloom/BloomUpsample.glsl";
@@ -109,6 +110,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: Particle_ParticleVert, path: "ShaderLibrary/Particle/ParticleVert.glsl" },
   { source: Pipeline_DepthNormals, path: "ShaderLibrary/Pipeline/DepthNormals.glsl" },
   { source: Pipeline_DepthNormalsCommon, path: "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl" },
+  { source: Pipeline_DepthOnly, path: "ShaderLibrary/Pipeline/DepthOnly.glsl" },
   { source: PostProcess_Bloom_BloomDownsample, path: "ShaderLibrary/PostProcess/Bloom/BloomDownsample.glsl" },
   { source: PostProcess_Bloom_BloomPrefilter, path: "ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl" },
   { source: PostProcess_Bloom_BloomUpsample, path: "ShaderLibrary/PostProcess/Bloom/BloomUpsample.glsl" },

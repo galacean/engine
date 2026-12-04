@@ -300,11 +300,11 @@ describe("ShaderCompiler", async () => {
     expect(pass1.name).to.equal("Forward Pass");
     expect(passList.length).to.eq(4);
 
-    // Pass (ShadowCaster, DepthOnly and PBRDepthNormals are UsePass from Pipeline shaders)
+    // Pass (ShadowCaster, PBRDepthOnly and PBRDepthNormals are UsePass from Pipeline shaders)
     expect(passList[0].isUsePass).to.be.true;
     expect(passList[0].name).to.equal("Pipeline/ShadowCaster/Default/ShadowCaster");
     expect(passList[1].isUsePass).to.be.true;
-    expect(passList[1].name).to.equal("Pipeline/DepthOnly/Default/DepthOnly");
+    expect(passList[1].name).to.equal("Pipeline/DepthOnly/Default/PBRDepthOnly");
     expect(passList[2].name).eq("Forward Pass");
     expect(passList[3].isUsePass).to.be.true;
     expect(passList[3].name).to.equal("Pipeline/DepthNormals/Default/PBRDepthNormals");

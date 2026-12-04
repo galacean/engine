@@ -21,7 +21,7 @@
 #include "ShaderLibrary/Skin/BlendShape.glsl"
 #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
 
-#if defined(NEED_UV) && defined(MATERIAL_NEED_TILING_OFFSET)
+#if defined(NEED_UV) && (defined(DEPTH_NORMALS_PBR) || defined(MATERIAL_NEED_TILING_OFFSET))
   vec4 material_TilingOffset;
 #endif
 
@@ -51,7 +51,7 @@ struct Varyings {
   #ifdef NEED_UV
     vec2 uv;
   #endif
-  #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR) && !defined(MATERIAL_OMIT_VERTEX_COLOR)
+  #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR) && !defined(DEPTH_OMIT_VERTEX_COLOR)
     float vertexAlpha;
   #endif
   #ifdef NEED_POSITION_WS
@@ -78,9 +78,11 @@ Varyings depthNormalsVertex(Attributes attributes) {
   #endif
 
   #ifdef RENDERER_HAS_BLENDSHAPE
-    #if defined(RENDERER_HAS_NORMAL) && defined(RENDERER_HAS_TANGENT) && !defined(NEED_VERTEX_TANGENT)
-      // Dummy zero-initialized tangent satisfies calculateBlendShape signature without binding unused TANGENT attribute.
-      vec4 tangent = vec4(0.0);
+    #ifdef RENDERER_HAS_NORMAL
+      // Dummy tangent satisfies calculateBlendShape signature without reading attributes.TANGENT.
+      #if defined(RENDERER_HAS_TANGENT) && !defined(NEED_VERTEX_TANGENT)
+        vec4 tangent = vec4(0.0);
+      #endif
     #endif
     calculateBlendShape(attributes, position
       #ifdef RENDERER_HAS_NORMAL
@@ -96,10 +98,12 @@ Varyings depthNormalsVertex(Attributes attributes) {
     mat4 skinMatrix = getSkinMatrix(attributes);
     position = skinMatrix * position;
     #ifdef RENDERER_HAS_NORMAL
-      mat3 skinNormalMatrix = inverse(mat3(skinMatrix));
+      mat3 skinMat3 = mat3(skinMatrix);
+      mat3 skinNormalMatrix = inverse(skinMat3);
       normal = normal * skinNormalMatrix;
       #ifdef NEED_VERTEX_TANGENT
-        tangent.xyz = tangent.xyz * skinNormalMatrix;
+        tangent.xyz = skinMat3 * tangent.xyz;
+        tangent.w = determinant(skinMat3) < 0.0 ? -tangent.w : tangent.w;
       #endif
     #endif
   #endif
@@ -108,9 +112,12 @@ Varyings depthNormalsVertex(Attributes attributes) {
     mat3 normalMat = mat3(renderer_NormalMat);
     varyings.normalWS = normalize(normalMat * normal);
     #ifdef NEED_VERTEX_TANGENT
-      vec3 tangentWS = normalize(normalMat * tangent.xyz);
+      mat3 modelMat = mat3(renderer_ModelMat);
+      vec3 tangentWS = modelMat * tangent.xyz;
+      tangentWS = normalize(tangentWS - varyings.normalWS * dot(varyings.normalWS, tangentWS));
+      float tangentSign = tangent.w * (determinant(modelMat) < 0.0 ? -1.0 : 1.0);
       varyings.tangentWS = tangentWS;
-      varyings.bitangentWS = cross(varyings.normalWS, tangentWS) * tangent.w;
+      varyings.bitangentWS = cross(varyings.normalWS, tangentWS) * tangentSign;
     #endif
   #endif
 
@@ -125,13 +132,13 @@ Varyings depthNormalsVertex(Attributes attributes) {
     #else
       vec2 uv = vec2(0.0);
     #endif
-    #ifdef MATERIAL_NEED_TILING_OFFSET
+    #if defined(DEPTH_NORMALS_PBR) || defined(MATERIAL_NEED_TILING_OFFSET)
       uv = uv * material_TilingOffset.xy + material_TilingOffset.zw;
     #endif
     varyings.uv = uv;
   #endif
 
-  #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR) && !defined(MATERIAL_OMIT_VERTEX_COLOR)
+  #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR) && !defined(DEPTH_OMIT_VERTEX_COLOR)
     varyings.vertexAlpha = attributes.COLOR_0.a;
   #endif
 
@@ -149,7 +156,7 @@ void depthNormalsFragment(Varyings varyings) {
     #ifdef MATERIAL_HAS_BASETEXTURE
       alpha *= texture2D(material_BaseTexture, uv).a;
     #endif
-    #if defined(RENDERER_ENABLE_VERTEXCOLOR) && !defined(MATERIAL_OMIT_VERTEX_COLOR)
+    #if defined(RENDERER_ENABLE_VERTEXCOLOR) && !defined(DEPTH_OMIT_VERTEX_COLOR)
       alpha *= varyings.vertexAlpha;
     #endif
     if (alpha < material_AlphaCutoff) {

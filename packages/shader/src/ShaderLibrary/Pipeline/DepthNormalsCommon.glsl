@@ -9,13 +9,13 @@ vec4 packDepthNormals(vec3 unitWorldNormal, float roughness) {
 
 bool unpackDepthNormals(vec4 texel, out vec3 worldNormal, out float roughness) {
   float lenSq = dot(texel.rgb, texel.rgb);
-  if (!(lenSq > 0.25)) {
+  if (!(lenSq > 0.25) || isinf(lenSq)) {
     worldNormal = vec3(0.0, 1.0, 0.0);
     roughness = 1.0;
     return false;
   }
   worldNormal = texel.rgb * inversesqrt(lenSq);
-  roughness = texel.a;
+  roughness = isnan(texel.a) ? 1.0 : clamp(texel.a, 0.0, 1.0);
   return true;
 }
 

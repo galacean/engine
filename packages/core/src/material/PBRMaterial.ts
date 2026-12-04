@@ -562,16 +562,11 @@ export class PBRMaterial extends BaseMaterial {
   /**
    * @inheritdoc
    */
-  override get isTransparent(): boolean {
-    return this._isTransparent;
-  }
-
-  override set isTransparent(value: boolean) {
-    this._seIsTransparent(value);
-    if (this.transmission > 0) {
+  override setIsTransparent(isTransparent: boolean): void {
+    super.setIsTransparent(isTransparent);
+    if (!isTransparent && this.transmission > 0) {
       // If transmission enabled, always use transparent queue to ensure get correct opaque texture
       this.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
-      this.shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, RenderQueueType.Transparent);
     }
   }
 
@@ -587,7 +582,6 @@ export class PBRMaterial extends BaseMaterial {
     if (this.transmission > 0) {
       // If transmission enabled, always use transparent queue to ensure get correct opaque texture
       this.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
-      this.shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, RenderQueueType.Transparent);
     }
   }
 
@@ -605,7 +599,6 @@ export class PBRMaterial extends BaseMaterial {
       if (value > 0) {
         this.shaderData.enableMacro(PBRMaterial._transmissionMacro);
         this.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
-        this.shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, RenderQueueType.Transparent);
       } else {
         this.shaderData.disableMacro(PBRMaterial._transmissionMacro);
         // Restore renderQueueType based on isTransparent / alphaCutoff state
@@ -618,7 +611,6 @@ export class PBRMaterial extends BaseMaterial {
           queue = RenderQueueType.Opaque;
         }
         this.shaderData.setInt("renderQueueType", queue);
-        this.shaderData.setFloat(BaseMaterial._depthOnlyRenderQueueProp, queue);
       }
     }
     this.shaderData.setFloat(PBRMaterial._transmissionProp, value);
