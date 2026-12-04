@@ -1,3 +1,5 @@
+export { BakedAnimationTexture } from "./BakedAnimationTexture";
+export { BakedSkinnedMeshRenderer } from "./BakedSkinnedMeshRenderer";
 export { BlendShape } from "./BlendShape";
 export { BlendShapeFrame } from "./BlendShapeFrame";
 export { BufferMesh } from "./BufferMesh";
