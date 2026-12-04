@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from "@galacean/engine-math";
 
 /**
  * Common configuration for native joints.
- * @remarks New joints have identity local frames, unit inverse mass and inertia scales,
+ * @remarks New joints have identity local frames, unit mass and inertia multipliers,
  * and unlimited break force and torque.
  */
 export interface IJoint {

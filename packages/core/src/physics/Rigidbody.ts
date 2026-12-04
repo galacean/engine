@@ -546,7 +546,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     this._detachOrphanedColliders();
     scene.physics._addRigidbody(this, actor);
     this._registeredScene = scene;
-    this._poseSynced = false;
     if (this._massDirty) scene.physics._queueBodyUpdate(this);
     if (hadActor) this.wakeUp();
     this._syncJoints();
@@ -572,7 +571,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /** @internal Read the registered actor's world pose after applying any pending Transform changes. */
   _getWorldPose(position: Vector3, rotation: Quaternion): void {
-    if (this._dirtyIndex !== -1) this._syncPose();
+    if (this._dirtyIndex !== -1) this._registeredScene!.physics._syncBodyPose(this);
     this._nativeActor!.getWorldTransform(position, rotation);
   }
 

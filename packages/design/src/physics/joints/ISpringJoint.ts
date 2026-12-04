@@ -30,7 +30,7 @@ export interface ISpringJoint extends IJoint {
 
   /**
    * Set the damping of the joint spring.
-   * @param damping the degree of damping of the joint spring of the joint
+   * @param damping the degree of damping of the joint spring
    */
   setDamping(damping: number): void;
 }

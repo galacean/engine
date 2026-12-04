@@ -64,7 +64,6 @@ export class PhysicsScene {
 
   private static _firstTriggerStayScript(scripts: DisorderedArray<Script>): number {
     const count = scripts.length;
-    if (count === 0) return 0;
     const elements = scripts._elements;
     let first = 0;
     while (first < count && elements[first]?.onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
@@ -924,7 +923,7 @@ export class PhysicsScene {
     PhysicsScene._addDirty(this._dirtyBodies, body);
   }
 
-  /** @internal Apply only the pending pose of a body before setting its kinematic target. */
+  /** @internal Apply and dequeue the pending pose of a single body. */
   _syncBodyPose(body: Rigidbody): void {
     PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     body._syncPose();
