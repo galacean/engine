@@ -1,4 +1,5 @@
 import {
+  AnimationArrayCurve,
   AnimationClip,
   AnimationColorCurve,
   AnimationEvent,
@@ -159,6 +160,119 @@ describe("Animator test", function () {
       clip.destroy();
       first.destroy();
       second.destroy();
+    }
+  });
+
+  it("rebinds sampleAnimation owners per component across replacement and typeIndex changes", () => {
+    class SampleTarget extends Script {
+      value = 0;
+    }
+
+    const entity = new Entity(engine);
+    const clip = new AnimationClip("rebind-sample");
+    const curve = new AnimationFloatCurve();
+    curve.setKeys([
+      { time: 0, value: 0 },
+      { time: 1, value: 10 }
+    ]);
+    clip.addCurveBinding("", SampleTarget, "value", curve);
+
+    try {
+      const first = entity.addComponent(SampleTarget);
+      clip.sampleAnimation(entity, 0.5);
+      expect(first.value).toBe(5);
+
+      first.destroy();
+      const replacement = entity.addComponent(SampleTarget);
+      clip.sampleAnimation(entity, 0.8);
+      expect(replacement.value).toBe(8);
+      expect(first.value).toBe(5);
+
+      const second = entity.addComponent(SampleTarget);
+      clip.curveBindings[0].typeIndex = 1;
+      clip.sampleAnimation(entity, 0.3);
+      expect(second.value).toBe(3);
+      expect(replacement.value).toBe(8);
+    } finally {
+      clip.destroy();
+      entity.destroy();
+    }
+  });
+
+  it("cross-fades additive number[] curves with states missing the binding without NaN", () => {
+    class ArrayTarget extends Script {
+      private _weights = [10, 20];
+      get weights(): number[] {
+        return this._weights;
+      }
+      set weights(value: number[]) {
+        if (this._weights !== value) {
+          for (let i = 0; i < value.length; i++) this._weights[i] = value[i];
+          this._weights.length = value.length;
+        }
+      }
+    }
+
+    const activeClip = new AnimationClip("array-active");
+    const arrayCurve = new AnimationArrayCurve();
+    arrayCurve.setKeys([
+      { time: 0, value: [1, 2] },
+      { time: 0.5, value: [5, 10] },
+      { time: 1, value: [5, 10] }
+    ]);
+    activeClip.addCurveBinding("", ArrayTarget, "weights", arrayCurve);
+
+    const emptyClip = new AnimationClip("array-empty");
+    const dummyCurve = new AnimationFloatCurve();
+    dummyCurve.setKeys([
+      { time: 0, value: 0 },
+      { time: 1, value: 0 }
+    ]);
+    emptyClip.addCurveBinding("", Transform, "position.x", dummyCurve);
+
+    const createAdditiveArrayRig = () => {
+      const entity = new Entity(engine);
+      const target = entity.addComponent(ArrayTarget);
+      const localAnimator = entity.addComponent(Animator);
+      const controller = new AnimatorController(engine);
+      const layer = new AnimatorControllerLayer("additive");
+      layer.blendingMode = AnimatorLayerBlendingMode.Additive;
+      const activeState = layer.stateMachine.addState("active");
+      activeState.clip = activeClip;
+      activeState.wrapMode = WrapMode.Once;
+      const emptyState = layer.stateMachine.addState("empty");
+      emptyState.clip = emptyClip;
+      emptyState.wrapMode = WrapMode.Once;
+      controller.addLayer(layer);
+      localAnimator.animatorController = controller;
+      return { entity, target, localAnimator };
+    };
+
+    const missingToActive = createAdditiveArrayRig();
+    const activeToMissing = createAdditiveArrayRig();
+    try {
+      // Missing -> active exercises baseEvaluateData.value zero initialization on first crossFade.
+      missingToActive.localAnimator.play("empty", 0, 0);
+      updateAnimator(missingToActive.localAnimator, 0);
+      expect(missingToActive.target.weights).toEqual([10, 20]);
+      missingToActive.localAnimator.crossFade("active", 0.5, 0, 0.5);
+      updateAnimator(missingToActive.localAnimator, 0.25);
+      expect(missingToActive.target.weights[0]).toBeCloseTo(12, 5);
+      expect(missingToActive.target.weights[1]).toBeCloseTo(24, 5);
+
+      // Active -> missing on a fresh animator exercises crossEvaluateData.value zero initialization.
+      activeToMissing.localAnimator.play("active", 0, 0.5);
+      updateAnimator(activeToMissing.localAnimator, 0);
+      expect(activeToMissing.target.weights).toEqual([14, 28]);
+      activeToMissing.localAnimator.crossFade("empty", 0.5, 0, 0);
+      updateAnimator(activeToMissing.localAnimator, 0.25);
+      expect(activeToMissing.target.weights[0]).toBeCloseTo(12, 5);
+      expect(activeToMissing.target.weights[1]).toBeCloseTo(24, 5);
+    } finally {
+      missingToActive.entity.destroy();
+      activeToMissing.entity.destroy();
+      activeClip.destroy();
+      emptyClip.destroy();
     }
   });
 

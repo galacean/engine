@@ -170,7 +170,10 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       return;
     }
     const evaluateData = (this._evaluateData ??= { curKeyframeIndex: 0, value: this._createEvaluateValue() });
-    return this._evaluate(time, evaluateData);
+    const result = this._evaluate(time, evaluateData);
+    // Clear cached non-copy values so evaluating once does not retain references after curve edits.
+    if (!this._type._isCopyMode) evaluateData.value = null!;
+    return result;
   }
 
   /**
@@ -296,7 +299,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @internal
    */
   _setKeyBuffers(times: TypedArray, values: TypedArray | V[], hasTangents: boolean): void {
-    // Borrowed buffers must remain immutable after publishing; curve edits detach them on first write.
+    // Borrowed typed buffers must remain immutable after publishing; curve edits detach them on first write.
     const count = times.length;
     if (count === 0) {
       if (values.length !== 0) {
@@ -439,7 +442,6 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
     const oldValues = this._values;
     if (Array.isArray(oldValues)) {
-      if (this._isBufferShared) this._values = oldValues.slice();
       this._isBufferShared = false;
       return;
     }

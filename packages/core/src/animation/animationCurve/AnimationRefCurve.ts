@@ -12,12 +12,4 @@ export class AnimationRefCurve extends AnimationCurve<ReferResource | null> {
   static readonly _isCopyMode = false;
   /** @internal */
   static readonly _supportInterpolationMode = false;
-
-  /** @inheritdoc */
-  override evaluate(time: number): ReferResource | null | undefined {
-    const result = super.evaluate(time);
-    // Clear cached reference so evaluating once does not retain the resource after curve edits.
-    if (this._evaluateData) this._evaluateData.value = null;
-    return result;
-  }
 }

@@ -13,10 +13,17 @@ export class AnimationArrayCurve extends AnimationNumericArrayCurve<number[]> {
    * @internal
    */
   static _initializeOwner(owner: AnimationCurveOwner<number[]>): void {
+    const size = owner.referenceTargetValue.length;
+    const base: number[] = [];
+    const cross: number[] = [];
+    for (let i = 0; i < size; i++) {
+      base[i] = 0;
+      cross[i] = 0;
+    }
     owner.defaultValue = [];
     owner.fixedPoseValue = [];
-    owner.baseEvaluateData.value = [];
-    owner.crossEvaluateData.value = [];
+    owner.baseEvaluateData.value = base;
+    owner.crossEvaluateData.value = cross;
   }
 
   /**

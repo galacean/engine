@@ -389,6 +389,7 @@ describe("AnimationCurve flat storage", () => {
 
     // 1-key replacement via setKey changes width safely
     floatArrayCurve._setKeyBuffers(new Float32Array([0]), new Float32Array([10, 20]), false);
+    expect(Array.from(floatArrayCurve.evaluate(0)!)).toEqual([10, 20]);
     const singleKey = new Keyframe<Float32Array>();
     singleKey.time = 1.5;
     singleKey.value = new Float32Array([7, 8, 9]);
@@ -450,8 +451,12 @@ describe("AnimationCurve flat storage", () => {
     const refA = {} as ReferResource;
     const refB = {} as ReferResource;
     const refCurve = new AnimationRefCurve();
+    expect(refCurve["_evaluateData"]).toBeUndefined();
+    expect(refCurve.evaluate(0)).toBeUndefined();
+    expect(refCurve["_evaluateData"]).toBeUndefined();
     refCurve._setKeyBuffers(new Float32Array([0, 1, 2]), [refA, null, refB], false);
     expect(refCurve.evaluate(0.5)).toBe(refA);
+    expect(refCurve["_evaluateData"]?.value).toBeNull();
     expect(refCurve.evaluate(1.5)).toBeNull();
     expect(refCurve.evaluate(2.5)).toBe(refB);
     // Middle removal shifts remaining keys cleanly and preserves public behavior
@@ -464,7 +469,9 @@ describe("AnimationCurve flat storage", () => {
     expect(() => refCurve.getKey(2)).toThrow(RangeError);
     refCurve.clearKeys();
     expect(refCurve.keyCount).toBe(0);
+    expect(refCurve["_evaluateData"]).toBeUndefined();
     expect(refCurve.evaluate(0)).toBeUndefined();
+    expect(refCurve["_evaluateData"]).toBeUndefined();
   });
 
   it("reorders edited keys from borrowed Float32 buffers and updates length after removals", () => {

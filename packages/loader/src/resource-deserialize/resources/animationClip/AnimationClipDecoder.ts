@@ -83,7 +83,7 @@ export class AnimationClipDecoder {
             if (resolveReferences) {
               for (let j = 0; j < values.length; ++j) {
                 const ref = values[j] as unknown as { url: string; key?: string; isClone?: boolean } | null;
-                if (typeof ref === "object" && ref?.url) {
+                if (ref?.url) {
                   referenceLoads.push(() =>
                     engine.resourceManager.getResourceByRef<ReferResource>(ref).then((resource) => {
                       values[j] = resource;

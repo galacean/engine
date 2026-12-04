@@ -34,7 +34,7 @@ export class AnimationClipCurveBinding {
    */
   getProperty?: string;
   private [curveKey]: AnimationCurve<KeyframeValueType> | undefined;
-  private _tempCurveOwner: WeakMap<Entity, AnimationCurveOwner<KeyframeValueType>> | undefined;
+  private _tempCurveOwner: WeakMap<Component, AnimationCurveOwner<KeyframeValueType>> | undefined;
 
   /** The animation curve. */
   get curve(): AnimationCurve<KeyframeValueType> | undefined {
@@ -77,10 +77,10 @@ export class AnimationClipCurveBinding {
    */
   _getTempCurveOwner(entity: Entity, component: Component): AnimationCurveOwner<KeyframeValueType> {
     const owners = (this._tempCurveOwner ??= new WeakMap());
-    let owner = owners.get(entity);
+    let owner = owners.get(component);
     if (!owner) {
       owner = this._createCurveOwner(entity, component);
-      owners.set(entity, owner);
+      owners.set(component, owner);
     }
     return owner;
   }
