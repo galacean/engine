@@ -16,16 +16,22 @@ export class AnimationRectCurve extends AnimationMathCurve<Rect> {
 
   protected static override readonly _valueType = Rect;
 
-  protected override _evaluateKey(index: number, out: Rect): Rect {
+  protected override _evaluateKey(offset: number, out: Rect): Rect {
     const values = this._values;
-    const offset = index * 4;
     return out.set(values[offset], values[offset + 1], values[offset + 2], values[offset + 3]);
   }
 
   protected override _readKeyAt(offset: number, out: Keyframe<Rect>): void {
-    const values = this._values;
-    (out.value ||= new Rect()).set(values[offset], values[offset + 1], values[offset + 2], values[offset + 3]);
+    this._evaluateKey(offset, (out.value ||= new Rect()));
     out.inTangent = undefined;
     out.outTangent = undefined;
+  }
+
+  protected override _writeValue(values: Float64Array, offset: number, _width: number, value: unknown): void {
+    const rect = value as Rect;
+    values[offset] = rect.x;
+    values[offset + 1] = rect.y;
+    values[offset + 2] = rect.width;
+    values[offset + 3] = rect.height;
   }
 }

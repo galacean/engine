@@ -1,6 +1,5 @@
 import { TypedArray } from "../../base/Constant";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { evaluateHermiteScalar } from "../internal/AnimationCurvePack";
 import { AnimationCurve } from "./AnimationCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
@@ -16,6 +15,8 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
   /** @internal */
   static readonly _supportInterpolationMode = true;
 
+  protected declare _values: TypedArray;
+
   /**
    * @internal
    */
@@ -27,7 +28,7 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
    * @internal
    */
   static _additiveValue(value: number, weight: number, source: number): number {
-    return (source += value * weight);
+    return source + value * weight;
   }
 
   /**
@@ -44,35 +45,34 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
     return 0;
   }
 
-  protected declare _values: TypedArray;
-
-  protected override _evaluateKey(index: number): number {
-    return this._values[this._hasTangents ? index * 3 + 1 : index];
-  }
-
-  protected override _evaluateLinear(curIndex: number, nextIndex: number, t: number): number {
+  protected override _evaluateLinear(start: number, end: number, t: number): number {
     const values = this._values;
-    const stride = this._hasTangents ? 3 : 1;
-    const valueOffset = this._hasTangents ? 1 : 0;
-    const p0 = values[curIndex * stride + valueOffset];
-    return p0 + (values[nextIndex * stride + valueOffset] - p0) * t;
+    const p0 = values[start];
+    return p0 + (values[end] - p0) * t;
   }
 
   protected override _evaluateHermite(
-    curIndex: number,
-    nextIndex: number,
+    start: number,
+    end: number,
     a: number,
     bd: number,
     cd: number,
     d: number
   ): number {
     const values = this._values;
-    const o0 = curIndex * 3 + 1;
-    const o1 = nextIndex * 3;
-    return evaluateHermiteScalar(values[o0], values[o0 + 1], values[o1], values[o1 + 1], a, bd, cd, d);
+    return AnimationCurve._evaluateHermiteScalar(
+      values[start],
+      values[start + 1],
+      values[end - 1],
+      values[end],
+      a,
+      bd,
+      cd,
+      d
+    );
   }
 
-  protected override _subtractFirstKey(out: number): number {
-    return out - this._values[this._hasTangents ? 1 : 0];
+  protected override _subtractFirstKey(out: number, offset: number): number {
+    return out - this._values[offset];
   }
 }

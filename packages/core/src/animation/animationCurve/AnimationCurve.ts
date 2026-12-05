@@ -1,6 +1,5 @@
 import { TypedArray } from "../../base/Constant";
 import { InterpolationType } from "../enums/InterpolationType";
-import { NumericValue, writeKeyComponents } from "../internal/AnimationCurvePack";
 import { IEvaluateData } from "../internal/animationCurveOwner/AnimationCurveOwner";
 import { Keyframe, KeyframeValueType } from "../Keyframe";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
@@ -19,14 +18,26 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
   protected _values: TypedArray | V[];
   protected _valueSize: number = 0;
-  protected _hasTangents: boolean = false;
-  protected _evaluateData?: IEvaluateData<V>;
-  protected _interpolation: InterpolationType;
 
+  private _hasTangents: boolean = false;
+  private _evaluateData?: IEvaluateData<V>;
+  private _interpolation: InterpolationType;
   private _times: TypedArray = EMPTY_FLOAT64;
   private _keyCount: number = 0;
   private _isBufferShared: boolean = false;
-  private _type: IAnimationCurveCalculator<V>;
+
+  protected static _evaluateHermiteScalar(
+    p0: number,
+    t0: number,
+    t1: number,
+    p1: number,
+    a: number,
+    bd: number,
+    cd: number,
+    d: number
+  ): number {
+    return Number.isFinite(t0) && Number.isFinite(t1) ? a * p0 + bd * t0 + cd * t1 + d * p1 : p0;
+  }
 
   /**
    * The interpolationType of the animation curve.
@@ -60,9 +71,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   constructor() {
-    const type = (<unknown>this.constructor) as IAnimationCurveCalculator<V>;
+    const type = this._type;
     this._interpolation = type._supportInterpolationMode ? InterpolationType.Linear : InterpolationType.Step;
-    this._type = type;
     this._valueSize = type._keyValueSize ?? 0;
     this._values = type._keyValueSize === null ? [] : EMPTY_FLOAT64;
   }
@@ -72,7 +82,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * Timestamps and numeric values are copied into the curve.
    * @param key - The keyframe
    * @returns Index of the inserted keyframe in ascending time order
-   * @throws Error If the value width differs from the existing variable-width curve
+   * @throws RangeError If the key time is NaN.
+   * @throws Error If an array key changes the existing value width or a tangent length differs from its value length.
    */
   addKey(key: Keyframe<V>): number {
     return this._editKey(this._keyCount, key);
@@ -108,8 +119,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @param index - Integer keyframe index in `[0, keyCount)`
    * @param key - Replacement keyframe (timestamps and numeric values are copied into storage)
    * @returns Index of the keyframe after reordering
-   * @throws RangeError If `index` is not an integer in `[0, keyCount)`
-   * @throws Error If replacing a key in a multi-key variable-width curve changes the value width
+   * @throws RangeError If `index` is not an integer in `[0, keyCount)` or the key time is NaN.
+   * @throws Error If a multi-key array curve changes width or a tangent differs from its value width.
    */
   setKey(index: number, key: Keyframe<V>): number {
     this._checkIndex(index);
@@ -119,7 +130,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   /**
    * Copy the keyframes and sort them by ascending time. Equal timestamps keep their input order.
    * @param keys - Keyframes to copy into the curve
-   * @throws Error If the keys of a variable-width curve have different value widths
+   * @throws RangeError If any key time is NaN.
+   * @throws Error If array values have different widths or a tangent differs from its value width.
    */
   setKeys(keys: readonly Keyframe<V>[]): void {
     const count = keys.length;
@@ -128,22 +140,24 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       return;
     }
 
-    const width = this._getKeyValueSize(keys[0]);
-    const discrete = Array.isArray(this._values);
-    const supportsTangents = this._type._supportInterpolationMode;
+    const type = this._type;
+    const discrete = type._keyValueSize === null;
+    let width = 0;
     let hasTangents = false;
     let ordered = true;
     for (let i = 0; i < count; i++) {
       const key = keys[i];
-      const size = this._getKeyValueSize(key);
-      if (size !== width) {
-        throw new Error(`Keyframe value length ${size} does not match curve value size ${width}.`);
+      const size = this._validateKey(key);
+      if (i === 0) {
+        width = size;
+      } else {
+        if (size !== width) {
+          throw new Error(`Keyframe value length ${size} does not match curve value size ${width}.`);
+        }
+        if (key.time < keys[i - 1].time) ordered = false;
       }
-      if (supportsTangents && (key.inTangent !== undefined || key.outTangent !== undefined)) {
+      if (type._supportInterpolationMode && (key.inTangent !== undefined || key.outTangent !== undefined)) {
         hasTangents = true;
-      }
-      if (i > 0 && key.time < keys[i - 1].time) {
-        ordered = false;
       }
     }
 
@@ -204,15 +218,9 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * Remove all keyframes from the curve.
    */
   clearKeys(): void {
-    const lastLength = this.length;
-    this._times = EMPTY_FLOAT64;
-    this._keyCount = 0;
-    this._hasTangents = false;
-    this._valueSize = this._type._keyValueSize ?? 0;
-    this._values = Array.isArray(this._values) ? [] : EMPTY_FLOAT64;
+    const width = this._type._keyValueSize;
+    this._replaceKeys(EMPTY_FLOAT64, width === null ? [] : EMPTY_FLOAT64, width ?? 0, false, false);
     this._evaluateData = undefined;
-    this._isBufferShared = false;
-    this._updateLengthVersion(lastLength);
   }
 
   /**
@@ -225,60 +233,46 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       return;
     }
 
-    const times = this._times;
-    let curIndex = evaluateData.curKeyframeIndex;
-
-    // Reset cursor when keyframes were truncated or evaluation moved backward
-    if (curIndex !== -1 && (curIndex >= length || time < times[curIndex])) {
-      curIndex = -1;
-    }
-
-    let nextIndex = curIndex + 1;
-    while (nextIndex < length) {
-      if (time < times[nextIndex]) {
-        break;
-      }
-      curIndex++;
-      nextIndex++;
-    }
+    const curIndex = this._findKeyframeIndex(time, evaluateData.curKeyframeIndex);
     evaluateData.curKeyframeIndex = curIndex;
+    const nextIndex = curIndex + 1;
+    const width = this._valueSize;
+    const hasTangents = this._hasTangents;
+    const stride = width === 0 && Array.isArray(this._values) ? 1 : hasTangents ? width * 3 : width;
+    const baseOffset = hasTangents ? width : 0;
+    const interpolation = this._interpolation;
 
     let value: V;
     if (curIndex === -1) {
-      value = this._evaluateKey(0, evaluateData.value);
-    } else if (nextIndex === length) {
-      value = this._evaluateKey(curIndex, evaluateData.value);
+      value = this._evaluateKey(baseOffset, evaluateData.value);
+    } else if (
+      nextIndex === length ||
+      interpolation === InterpolationType.Step ||
+      (interpolation !== InterpolationType.Linear && !hasTangents)
+    ) {
+      value = this._evaluateKey(curIndex * stride + baseOffset, evaluateData.value);
     } else {
+      const times = this._times;
       const curFrameTime = times[curIndex];
       const duration = times[nextIndex] - curFrameTime;
       const t = (time - curFrameTime) / duration;
-
-      switch (this._interpolation) {
-        case InterpolationType.Linear:
-          value = this._evaluateLinear(curIndex, nextIndex, t, evaluateData.value);
-          break;
-        case InterpolationType.Step:
-          value = this._evaluateKey(curIndex, evaluateData.value);
-          break;
-        case InterpolationType.CubicSpine:
-        case InterpolationType.Hermite:
-          if (this._hasTangents) {
-            const t2 = t * t;
-            const t3 = t2 * t;
-            const d = -2.0 * t3 + 3.0 * t2;
-            value = this._evaluateHermite(
-              curIndex,
-              nextIndex,
-              1.0 - d,
-              (t3 - 2.0 * t2 + t) * duration,
-              (t3 - t2) * duration,
-              d,
-              evaluateData.value
-            );
-          } else {
-            value = this._evaluateKey(curIndex, evaluateData.value);
-          }
-          break;
+      const start = curIndex * stride + baseOffset;
+      const end = start + stride;
+      if (interpolation === InterpolationType.Linear) {
+        value = this._evaluateLinear(start, end, t, evaluateData.value);
+      } else {
+        const t2 = t * t;
+        const t3 = t2 * t;
+        const d = -2.0 * t3 + 3.0 * t2;
+        value = this._evaluateHermite(
+          start,
+          end,
+          1.0 - d,
+          (t3 - 2.0 * t2 + t) * duration,
+          (t3 - t2) * duration,
+          d,
+          evaluateData.value
+        );
       }
     }
 
@@ -290,15 +284,28 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @internal
    */
   _evaluateAdditive(time: number, evaluateData: IEvaluateData<V>): V {
-    const result = this._evaluate(time, evaluateData)!;
-    return this._type._supportInterpolationMode ? (evaluateData.value = this._subtractFirstKey(result)) : result;
+    const result = this._evaluate(time, evaluateData);
+    return result !== undefined && this._type._supportInterpolationMode
+      ? (evaluateData.value = this._subtractFirstKey(result, this._hasTangents ? this._valueSize : 0))
+      : result!;
   }
 
   /**
    * @internal
    */
   _setKeyBuffers(times: TypedArray, values: TypedArray | V[], hasTangents: boolean): void {
-    // Borrowed typed buffers must remain immutable after publishing; curve edits detach them on first write
+    // Loaders may finish populating borrowed values before publishing the clip
+    // Published buffers are read-only and curve edits detach them on first write
+    const discrete = this._type._keyValueSize === null;
+    if (hasTangents && !this._type._supportInterpolationMode) {
+      throw new Error("This animation curve does not support tangents.");
+    }
+    if (Array.isArray(values) !== discrete) {
+      throw new Error(
+        discrete ? "Discrete keyframe values must use an Array." : "Numeric keyframe values must use a typed array."
+      );
+    }
+
     const count = times.length;
     if (count === 0) {
       if (values.length !== 0) {
@@ -308,7 +315,6 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       return;
     }
 
-    const discrete = Array.isArray(this._values);
     const scalarCount = count * (hasTangents ? 3 : 1);
     const width = discrete ? 1 : this._type._keyValueSize || values.length / scalarCount;
     if (!Number.isInteger(width) || values.length !== scalarCount * width) {
@@ -321,27 +327,21 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     return null!;
   }
 
-  protected _evaluateKey(index: number, _out: V): V {
-    return (this._values as V[])[index];
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Mutable subclasses reuse the output buffer
+  protected _evaluateKey(offset: number, _out: V): V {
+    return this._values[offset] as V;
   }
 
-  protected _evaluateLinear(curIndex: number, _nextIndex: number, _t: number, out: V): V {
-    return this._evaluateKey(curIndex, out);
+  protected _evaluateLinear(start: number, _end: number, _t: number, out: V): V {
+    return this._evaluateKey(start, out);
   }
 
-  protected _evaluateHermite(
-    curIndex: number,
-    _nextIndex: number,
-    _a: number,
-    _bd: number,
-    _cd: number,
-    _d: number,
-    out: V
-  ): V {
-    return this._evaluateKey(curIndex, out);
+  protected _evaluateHermite(start: number, _end: number, _a: number, _bd: number, _cd: number, _d: number, out: V): V {
+    return this._evaluateKey(start, out);
   }
 
-  protected _subtractFirstKey(out: V): V {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Interpolatable subclasses read the first value at this offset
+  protected _subtractFirstKey(out: V, _offset: number): V {
     return out;
   }
 
@@ -352,11 +352,43 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     out.outTangent = outOffset >= 0 ? (values[outOffset] as Keyframe<V>["outTangent"]) : undefined;
   }
 
+  protected _writeValue(values: Float64Array, offset: number, _width: number, value: unknown): void {
+    values[offset] = value as number;
+  }
+
+  private get _type(): IAnimationCurveCalculator<V> {
+    return (<unknown>this.constructor) as IAnimationCurveCalculator<V>;
+  }
+
+  private _findKeyframeIndex(time: number, curIndex: number): number {
+    const times = this._times;
+    const length = this._keyCount;
+    if (curIndex >= -1 && curIndex < length) {
+      if (curIndex >= 0 && time < times[curIndex]) {
+        if (curIndex === 0 || time >= times[curIndex - 1]) return curIndex - 1;
+      } else {
+        const next = curIndex + 1;
+        if (next === length || time < times[next]) return curIndex;
+        if (next + 1 === length || time < times[next + 1]) return next;
+      }
+    }
+
+    // Find the first strictly later key so equal times use the last duplicate and NaN selects the final key
+    let low = 0;
+    let high = length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (time < times[mid]) high = mid;
+      else low = mid + 1;
+    }
+    return low - 1;
+  }
+
   private _editKey(index: number, key: Keyframe<V>): number {
     const lastLength = this.length;
     const count = this._keyCount;
     const append = index === count;
-    const width = this._getKeyValueSize(key);
+    const width = this._validateKey(key);
     if (width !== this._valueSize) {
       if (count !== 0 && (append || count !== 1)) {
         throw new Error(`Keyframe value length ${width} does not match curve value size ${this._valueSize}.`);
@@ -396,9 +428,20 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     return target;
   }
 
-  private _getKeyValueSize(key: Keyframe<V>): number {
-    const width = this._type._keyValueSize;
-    return width === 0 ? (key.value as number[] | Float32Array).length : (width ?? 0);
+  private _validateKey(key: Keyframe<V>): number {
+    if (Number.isNaN(key.time)) throw new RangeError("Keyframe time cannot be NaN.");
+    const fixedWidth = this._type._keyValueSize;
+    if (fixedWidth !== 0) return fixedWidth ?? 0;
+
+    const { value, inTangent, outTangent } = key as Keyframe<number[] | Float32Array>;
+    const width = value.length;
+    if (
+      (inTangent !== undefined && inTangent.length !== width) ||
+      (outTangent !== undefined && outTangent.length !== width)
+    ) {
+      throw new Error(`Keyframe tangent length must match value length ${width}.`);
+    }
+    return width;
   }
 
   private _getTangentOffset(offset: number): number {
@@ -422,10 +465,12 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     }
 
     const offset = hasTangents ? index * width * 3 + width : index * width;
-    writeKeyComponents(values, offset, width, key.value as NumericValue);
+    this._writeValue(values, offset, width, key.value);
     if (hasTangents) {
-      writeKeyComponents(values, offset - width, width, key.inTangent as NumericValue | undefined);
-      writeKeyComponents(values, offset + width, width, key.outTangent as NumericValue | undefined);
+      if (key.inTangent === undefined) values.fill(NaN, offset - width, offset);
+      else this._writeValue(values, offset - width, width, key.inTangent);
+      if (key.outTangent === undefined) values.fill(NaN, offset + width, offset + width * 2);
+      else this._writeValue(values, offset + width, width, key.outTangent);
     }
   }
 
@@ -441,6 +486,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
     const oldValues = this._values;
     if (Array.isArray(oldValues)) {
+      if (this._isBufferShared) this._values = oldValues.slice();
       this._isBufferShared = false;
       return;
     }

@@ -3,7 +3,6 @@ import type { Quaternion, Rect, Vector2, Vector3 } from "@galacean/engine-math";
 import { TypedArray } from "../../base/Constant";
 import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
-import { evaluateHermiteScalar, readObjectKey } from "../internal/AnimationCurvePack";
 import { Keyframe } from "../Keyframe";
 import { AnimationCurve } from "./AnimationCurve";
 
@@ -91,20 +90,14 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
     return new (this.constructor as typeof AnimationMathCurve)._valueType() as V;
   }
 
-  protected override _evaluateKey(index: number, out: V): V {
-    const width = this._valueSize;
-    const offset = this._hasTangents ? index * width * 3 + width : index * width;
+  protected override _evaluateKey(offset: number, out: V): V {
     (out as ArrayValue).copyFromArray(this._values, offset);
     return out;
   }
 
-  protected override _evaluateLinear(curIndex: number, nextIndex: number, t: number, out: V): V {
+  protected override _evaluateLinear(start: number, end: number, t: number, out: V): V {
     const values = this._values;
     const width = this._valueSize;
-    const stride = this._hasTangents ? width * 3 : width;
-    const valueOffset = this._hasTangents ? width : 0;
-    const start = curIndex * stride + valueOffset;
-    const end = nextIndex * stride + valueOffset;
     out.set(
       MathUtil.lerp(values[start], values[end], t),
       MathUtil.lerp(values[start + 1], values[end + 1], t),
@@ -115,8 +108,8 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   }
 
   protected override _evaluateHermite(
-    curIndex: number,
-    nextIndex: number,
+    start: number,
+    end: number,
     a: number,
     bd: number,
     cd: number,
@@ -125,14 +118,12 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   ): V {
     const values = this._values;
     const width = this._valueSize;
-    const stride = width * 3;
-    const start = curIndex * stride + width;
-    const end = nextIndex * stride + width;
     const outTangent = start + width;
     const inTangent = end - width;
+    const { _evaluateHermiteScalar } = AnimationCurve;
     out.set(
-      evaluateHermiteScalar(values[start], values[outTangent], values[inTangent], values[end], a, bd, cd, d),
-      evaluateHermiteScalar(
+      _evaluateHermiteScalar(values[start], values[outTangent], values[inTangent], values[end], a, bd, cd, d),
+      _evaluateHermiteScalar(
         values[start + 1],
         values[outTangent + 1],
         values[inTangent + 1],
@@ -143,7 +134,7 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
         d
       ),
       width >= 3
-        ? evaluateHermiteScalar(
+        ? _evaluateHermiteScalar(
             values[start + 2],
             values[outTangent + 2],
             values[inTangent + 2],
@@ -155,7 +146,7 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
           )
         : 0,
       width === 4
-        ? evaluateHermiteScalar(
+        ? _evaluateHermiteScalar(
             values[start + 3],
             values[outTangent + 3],
             values[inTangent + 3],
@@ -170,10 +161,9 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
     return out;
   }
 
-  protected override _subtractFirstKey(out: V): V {
+  protected override _subtractFirstKey(out: V, offset: number): V {
     const values = this._values;
     const width = this._valueSize;
-    const offset = this._hasTangents ? width : 0;
     const Value = (this.constructor as typeof AnimationMathCurve)._valueType;
     const base = Value === Color ? AnimationMathCurve._tempColor : AnimationMathCurve._tempVector;
     base.set(
@@ -189,15 +179,18 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   protected override _readKeyAt(offset: number, out: Keyframe<V>, inOffset: number, outOffset: number): void {
     const type = this.constructor as typeof AnimationMathCurve;
     const Value = type._valueType as new () => ArrayValue;
-    readObjectKey(
-      this._values,
-      offset,
-      inOffset,
-      outOffset,
-      out as Keyframe<ArrayValue>,
-      Value,
-      type._tangentType ?? Value
-    );
+    const Tangent = type._tangentType ?? Value;
+    const key = out as Keyframe<ArrayValue, ArrayValue>;
+    const values = this._values;
+    (key.value ||= new Value()).copyFromArray(values, offset);
+    if (inOffset >= 0) (key.inTangent ||= new Tangent()).copyFromArray(values, inOffset);
+    else key.inTangent = undefined;
+    if (outOffset >= 0) (key.outTangent ||= new Tangent()).copyFromArray(values, outOffset);
+    else key.outTangent = undefined;
+  }
+
+  protected override _writeValue(values: Float64Array, offset: number, _width: number, value: unknown): void {
+    (value as ArrayValue).copyToArray(values, offset);
   }
 }
 

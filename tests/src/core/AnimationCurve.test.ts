@@ -53,6 +53,92 @@ describe("AnimationCurve flat storage", () => {
     expect(curve.evaluate(1)).toEqual(new Float32Array([3, 4]));
   });
 
+  it.each(["inTangent", "outTangent"] as const)("rejects a mismatched %s before editing array keys", (tangent) => {
+    const curve = new AnimationFloatArrayCurve();
+    const original = { time: 1, value: new Float32Array([3, 4]), inTangent: [1, 2], outTangent: [5, 6] };
+    curve.addKey(original);
+    const evaluated = curve.evaluate(1);
+    const invalid = { time: 2, value: new Float32Array([7, 8]), [tangent]: [9] };
+    expect(() => curve.addKey(invalid)).toThrow(/tangent length/i);
+    expect(() => curve.setKey(0, invalid)).toThrow(/tangent length/i);
+    expect(() => curve.setKeys([{ time: 0, value: new Float32Array([10, 11]) }, invalid])).toThrow(/tangent length/i);
+    expect(() => curve.setKey(0, { time: 2, value: new Float32Array([7]), [tangent]: [8, 9] })).toThrow(
+      /tangent length/i
+    );
+
+    expect(curve.keyCount).toBe(1);
+    expect(curve.length).toBe(1);
+    expect(curve.getKey(0)).toEqual(original);
+    expect(curve.evaluate(1)).toBe(evaluated);
+  });
+
+  it("rejects NaN key times without changing existing keys", () => {
+    const curve = new AnimationFloatCurve();
+    const keys = [
+      { time: 1, value: 2 },
+      { time: 3, value: 6 }
+    ];
+    curve.setKeys(keys);
+    const invalid = { time: NaN, value: 9, outTangent: 1 };
+    expect(() => curve.addKey(invalid)).toThrow(RangeError);
+    expect(() => curve.setKey(0, invalid)).toThrow(RangeError);
+    expect(() => curve.setKeys([keys[1], invalid])).toThrow(RangeError);
+    expect(curve.keyCount).toBe(2);
+    expect(curve.length).toBe(3);
+    expect([curve.getKey(0), curve.getKey(1)]).toEqual(keys);
+    expect(curve.evaluate(2)).toBe(4);
+  });
+
+  it("tracks the current interval during reverse playback and nonsequential scrubbing", () => {
+    const count = 64;
+    const curve = new AnimationFloatCurve();
+    curve.setKeys(Array.from({ length: count }, (_, i) => ({ time: i, value: 2 * i })));
+    const data = { curKeyframeIndex: 0, value: 0 };
+    const sample = (time: number) => {
+      expect(curve._evaluate(time, data)).toBe(2 * Math.max(0, Math.min(time, count - 1)));
+      expect(data.curKeyframeIndex).toBe(Math.max(-1, Math.min(Math.floor(time), count - 1)));
+    };
+
+    for (let i = count - 1; i >= 0; i--) sample(i + 0.5);
+    sample(-1);
+    for (let i = 0; i < count; i++) sample(((i * 37) % count) + 0.25);
+  });
+
+  it("selects the last duplicate at exact timestamps and the last key for a NaN sample time", () => {
+    const curve = new AnimationFloatCurve();
+    curve.setKeys([
+      { time: 0, value: 10, inTangent: -1 },
+      { time: 0, value: 20 },
+      { time: 2, value: 30 },
+      { time: 2, value: 40 },
+      { time: 2, value: 50 },
+      { time: 4, value: 60 },
+      { time: 4, value: 70 }
+    ]);
+    const data = { curKeyframeIndex: 0, value: 0 };
+    for (const [time, index, value] of [
+      [-1, -1, 10],
+      [0, 1, 20],
+      [1, 1, 25],
+      [2, 4, 50],
+      [3, 4, 55],
+      [4, 6, 70],
+      [2, 4, 50],
+      [-1, -1, 10],
+      [NaN, 6, 70]
+    ]) {
+      expect(curve._evaluate(time, data)).toBe(value);
+      expect(data.curKeyframeIndex).toBe(index);
+    }
+  });
+
+  it("returns undefined when sampling an empty curve additively", () => {
+    const curve = new AnimationArrayCurve();
+    const data = { curKeyframeIndex: 0, value: [1, 2] };
+    expect(curve._evaluateAdditive(0, data)).toBeUndefined();
+    expect(data.value).toEqual([1, 2]);
+  });
+
   it("round-trips each optional tangent on a curve with mixed keys", () => {
     const curve = new AnimationFloatCurve();
     const keys = [
@@ -474,6 +560,34 @@ describe("AnimationCurve flat storage", () => {
     expect(refCurve["_evaluateData"]).toBeUndefined();
   });
 
+  it("keeps decoded references visible and detaches borrowed discrete buffers on each kind of first edit", () => {
+    const times = new Float32Array([0, 1, 2]);
+    const values: (ReferResource | null)[] = [null, null, null];
+    const added = new AnimationRefCurve();
+    const replaced = new AnimationRefCurve();
+    const removed = new AnimationRefCurve();
+    for (const curve of [added, replaced, removed]) curve._setKeyBuffers(times, values, false);
+    const resolved = {} as ReferResource;
+    values[1] = resolved;
+
+    added.addKey({ time: 0.5, value: resolved });
+    replaced.setKey(1, { time: 1.5, value: null });
+    removed.removeKey(0);
+
+    expect(Array.from(times)).toEqual([0, 1, 2]);
+    expect(values).toEqual([null, resolved, null]);
+    expect(added.keyCount).toBe(4);
+    expect(added.getKey(2).value).toBe(resolved);
+    expect(replaced.getKey(1)).toMatchObject({ time: 1.5, value: null });
+    expect(removed.keyCount).toBe(2);
+    expect(removed.getKey(0).value).toBe(resolved);
+  });
+
+  it("subtracts array poses over their shared components", () => {
+    const pose = [6, 12, 30, 40];
+    expect(AnimationArrayCurve._subtractValue(pose, [2, 4], [])).toEqual([4, 8]);
+  });
+
   it("reorders edited keys from borrowed Float32 buffers and updates length after removals", () => {
     const curve = new AnimationVector3Curve();
     const seededTimes = new Float32Array([0, 1, 2]);
@@ -608,5 +722,20 @@ describe("AnimationCurve flat storage", () => {
 
     const boolCurve = new AnimationBoolCurve();
     expect(() => boolCurve._setKeyBuffers(new Float32Array([0, 1]), [true], false)).toThrow();
+  });
+
+  it("rejects tangent buffers on step-only types and requires the curve's value container", () => {
+    const times = new Float32Array([0]);
+    const bool = new AnimationBoolCurve();
+    const rect = new AnimationRectCurve();
+    const scalar = new AnimationFloatCurve();
+    bool.addKey({ time: 1, value: true });
+    expect(() => bool._setKeyBuffers(times, [true, false, true], true)).toThrow(/does not support tangents/i);
+    expect(() => rect._setKeyBuffers(times, new Float32Array(12), true)).toThrow(/does not support tangents/i);
+    expect(() => bool._setKeyBuffers(times, new Float32Array([1]), false)).toThrow(/must use an Array/i);
+    expect(() => scalar._setKeyBuffers(times, [1], false)).toThrow(/must use a typed array/i);
+    expect(() => bool._setKeyBuffers(new Float32Array(0), [], true)).toThrow(/does not support tangents/i);
+    expect(() => bool._setKeyBuffers(new Float32Array(0), new Float32Array(0), false)).toThrow(/must use an Array/i);
+    expect(bool.getKey(0)).toMatchObject({ time: 1, value: true });
   });
 });

@@ -280,6 +280,48 @@ describe("Animator test", function () {
     }
   });
 
+  it.each([
+    ["Additive", [12, 24, 30, 40]],
+    ["Override", [8, 16]]
+  ] as const)(
+    "blends a two-component array into a four-component target on a half-weight %s layer",
+    (mode, expected) => {
+      class ArrayTarget extends Script {
+        weights = [10, 20, 30, 40];
+      }
+
+      const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+      const target = entity.addComponent(ArrayTarget);
+      const baseCurve = new AnimationArrayCurve();
+      baseCurve.addKey({ time: 0, value: target.weights });
+      baseClip.addCurveBinding("", ArrayTarget, "weights", baseCurve);
+
+      const upperClip = new AnimationClip("narrow");
+      const upperCurve = new AnimationArrayCurve();
+      upperCurve.setKeys([
+        { time: 0, value: [2, 4] },
+        { time: 1, value: [10, 20] }
+      ]);
+      upperClip.addCurveBinding("", ArrayTarget, "weights", upperCurve);
+      const layer = new AnimatorControllerLayer("upper");
+      layer.blendingMode = AnimatorLayerBlendingMode[mode];
+      layer.weight = 0.5;
+      layer.stateMachine.addState("weights").clip = upperClip;
+      localAnimator.animatorController.addLayer(layer);
+
+      try {
+        localAnimator.play("loop", 0);
+        localAnimator.play("weights", 1);
+        updateAnimator(localAnimator, 0.5);
+        expect(target.weights).toEqual(expected);
+      } finally {
+        entity.destroy();
+        upperClip.destroy();
+        baseClip.destroy();
+      }
+    }
+  );
+
   it("constructor", () => {
     // Test default values
     expect(animator).not.to.be.undefined;

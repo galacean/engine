@@ -1,6 +1,5 @@
 import { MathUtil, Quaternion, Vector4 } from "@galacean/engine-math";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { evaluateHermiteScalar } from "../internal/AnimationCurvePack";
 import { AnimationMathCurve } from "./AnimationMathCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
@@ -61,55 +60,33 @@ export class AnimationQuaternionCurve extends AnimationMathCurve<Quaternion> {
     return out;
   }
 
-  protected override _evaluateLinear(curIndex: number, nextIndex: number, t: number, out: Quaternion): Quaternion {
-    const values = this._values;
-    const stride = this._hasTangents ? 12 : 4;
-    const valueOffset = this._hasTangents ? 4 : 0;
-    const o0 = curIndex * stride + valueOffset;
-    const o1 = nextIndex * stride + valueOffset;
-    const q0 = AnimationQuaternionCurve._tempQuat0.set(values[o0], values[o0 + 1], values[o0 + 2], values[o0 + 3]);
-    const q1 = AnimationQuaternionCurve._tempQuat1.set(values[o1], values[o1 + 1], values[o1 + 2], values[o1 + 3]);
+  protected override _evaluateLinear(start: number, end: number, t: number, out: Quaternion): Quaternion {
+    const q0 = this._evaluateKey(start, AnimationQuaternionCurve._tempQuat0);
+    const q1 = this._evaluateKey(end, AnimationQuaternionCurve._tempQuat1);
     Quaternion.slerp(q0, q1, t, out);
     return out;
   }
 
   protected override _evaluateHermite(
-    curIndex: number,
-    nextIndex: number,
+    start: number,
+    end: number,
     a: number,
     bd: number,
     cd: number,
     d: number,
     out: Quaternion
   ): Quaternion {
-    const values = this._values;
-    const o0 = curIndex * 12 + 4;
-    const o1 = nextIndex * 12;
-    const p0x = values[o0];
-    const p0y = values[o0 + 1];
-    const p0z = values[o0 + 2];
-    const p0w = values[o0 + 3];
-    const x = evaluateHermiteScalar(p0x, values[o0 + 4], values[o1], values[o1 + 4], a, bd, cd, d);
-    const y = evaluateHermiteScalar(p0y, values[o0 + 5], values[o1 + 1], values[o1 + 5], a, bd, cd, d);
-    const z = evaluateHermiteScalar(p0z, values[o0 + 6], values[o1 + 2], values[o1 + 6], a, bd, cd, d);
-    const w = evaluateHermiteScalar(p0w, values[o0 + 7], values[o1 + 3], values[o1 + 7], a, bd, cd, d);
-    const len = Math.sqrt(x * x + y * y + z * z + w * w);
-    if (len > MathUtil.zeroTolerance) {
-      const invLen = 1 / len;
-      return out.set(x * invLen, y * invLen, z * invLen, w * invLen);
+    const value = super._evaluateHermite(start, end, a, bd, cd, d, AnimationQuaternionCurve._tempQuat0);
+    const length = value.length();
+    if (length > MathUtil.zeroTolerance) {
+      Quaternion.scale(value, 1 / length, out);
+      return out;
     }
-    return out.set(p0x, p0y, p0z, p0w);
+    return this._evaluateKey(start, out);
   }
 
-  protected override _subtractFirstKey(out: Quaternion): Quaternion {
-    const values = this._values;
-    const offset = this._hasTangents ? 4 : 0;
-    const base = AnimationQuaternionCurve._tempQuat0.set(
-      values[offset],
-      values[offset + 1],
-      values[offset + 2],
-      values[offset + 3]
-    );
+  protected override _subtractFirstKey(out: Quaternion, offset: number): Quaternion {
+    const base = this._evaluateKey(offset, AnimationQuaternionCurve._tempQuat0);
     return AnimationQuaternionCurve._subtractValue(out, base, out);
   }
 }
