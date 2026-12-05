@@ -1,0 +1,20 @@
+packages/core/src/RenderPipeline/RenderQueue.ts
+  h_a3c79ce84ffdc2 11,70,92-94
+packages/shader/src/ShaderLibrary/PBR/FragmentPBR.glsl
+  h_a3c79ce84ffdc2 186,188-189,193-196,198,208
+tests/src/core/RenderPipeline/RenderQueueSpriteMaskStage.test.ts
+  h_a3c79ce84ffdc2 1-209
+tests/src/core/material/PBRBackfaceNormal.test.ts
+  h_a3c79ce84ffdc2 1-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "06b31dfc8f308400dc20404b6d956ea72c8fa15e",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
