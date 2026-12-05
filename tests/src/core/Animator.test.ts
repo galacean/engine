@@ -639,29 +639,6 @@ describe("Animator test", function () {
     entity.destroy();
   });
 
-  it("serializes authored binding snapshots without the packed curve storage", () => {
-    const { clip, entity } = createLoopAnimator();
-    const binding = clip.curveBindings[0];
-    const curve = binding.curve!;
-    const keys = Array.from({ length: curve.keyCount }, (_, index) => curve.getKey(index));
-    try {
-      expect(JSON.parse(JSON.stringify({ ...binding, curve: { keys } }))).toEqual({
-        relativePath: "",
-        typeIndex: 0,
-        property: "position.x",
-        curve: {
-          keys: [
-            { time: 0, value: 0 },
-            { time: 1, value: 1 }
-          ]
-        }
-      });
-    } finally {
-      entity.destroy();
-      clip.destroy();
-    }
-  });
-
   it("samples a replacement curve with its own value type", () => {
     class Target extends Script {
       value: number | Vector3 = 0;

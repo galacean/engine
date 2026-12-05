@@ -6,9 +6,6 @@ import { IAnimationCurveCalculator } from "./animationCurve/interfaces/IAnimatio
 import { AnimationCurveLayerOwner } from "./internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "./internal/animationCurveOwner/AnimationCurveOwner";
 
-// Keeps packed curve storage out of Editor `{ ...binding }` serialization snapshots
-const curveKey = Symbol("curve");
-
 /**
  * Associate AnimationCurve and the Entity
  */
@@ -33,17 +30,20 @@ export class AnimationClipCurveBinding {
    * @remarks support property:"a.b", array: "a.b[0]", method: "a.b('c', 0)"
    */
   getProperty?: string;
-  private [curveKey]: AnimationCurve<KeyframeValueType> | undefined;
+
+  private _curve: AnimationCurve<KeyframeValueType> | undefined;
   private _tempCurveOwner: WeakMap<Component, AnimationCurveOwner<KeyframeValueType>> | undefined;
 
-  /** The animation curve. */
+  /**
+   * The animation curve.
+   */
   get curve(): AnimationCurve<KeyframeValueType> | undefined {
-    return this[curveKey];
+    return this._curve;
   }
 
   set curve(curve: AnimationCurve<KeyframeValueType> | undefined) {
-    if (curve === this[curveKey]) return;
-    this[curveKey] = curve;
+    if (curve === this._curve) return;
+    this._curve = curve;
     if (this._tempCurveOwner) this._tempCurveOwner = undefined;
     AnimationCurve._lengthVersion++;
   }
@@ -63,10 +63,9 @@ export class AnimationClipCurveBinding {
    * @internal
    */
   _createCurveLayerOwner(owner: AnimationCurveOwner<KeyframeValueType>): AnimationCurveLayerOwner {
-    const curveType = (<unknown>this.curve!.constructor) as IAnimationCurveCalculator<KeyframeValueType>;
     const layerOwner = new AnimationCurveLayerOwner();
     layerOwner.curveOwner = owner;
-    if (curveType._isCopyMode) curveType._initializeLayerOwner(layerOwner);
+    if (owner.cureType._isCopyMode) owner.cureType._initializeLayerOwner(layerOwner);
     // If curve.keyCount is 0, updateFinishedState will assign 0 to the target, causing an error, so initialize by assigning defaultValue to finalValue
     layerOwner.initFinalValue();
     return layerOwner;
