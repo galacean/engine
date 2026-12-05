@@ -676,8 +676,9 @@ export class Cloth extends Component {
       for (let p = 0; p < count; p++) {
         point.copyFromArray(localPositions, p * 3);
         const v = first[p];
-        if (v !== -1 && this._blendSkinMatrix(matrices, joints, weights, v)) {
-          Vector3.transformToVec3(point, Cloth._blend, point);
+        const m = v !== -1 ? this._resolveSkinMatrix(matrices, joints, weights, v) : null;
+        if (m) {
+          Vector3.transformToVec3(point, m, point);
         } else {
           Vector3.transformCoordinate(point, restWorld, point);
         }
@@ -887,18 +888,31 @@ export class Cloth extends Component {
     return matrices;
   }
 
-  private _blendSkinMatrix(matrices: Matrix[], joints: Float32Array, weights: Float32Array, vertex: number): boolean {
+  private _resolveSkinMatrix(
+    matrices: Matrix[],
+    joints: Float32Array,
+    weights: Float32Array,
+    vertex: number
+  ): Matrix | null {
+    const base = 4 * vertex;
+    const w0 = weights[base];
+    const w1 = weights[base + 1];
+    const w2 = weights[base + 2];
+    const w3 = weights[base + 3];
+    if (w0 === 1 && w1 === 0 && w2 === 0 && w3 === 0) {
+      return matrices[joints[base]];
+    }
     const elements = Cloth._blend.elements;
     elements.fill(0);
     let weighted = false;
-    for (let k = 4 * vertex; k < 4 * vertex + 4; k++) {
+    for (let k = base; k < base + 4; k++) {
       const weight = weights[k];
       if (!weight) continue;
       weighted = true;
       const m = matrices[joints[k]].elements;
       for (let j = 0; j < 16; j++) elements[j] += weight * m[j];
     }
-    return weighted;
+    return weighted ? Cloth._blend : null;
   }
 
   private _sampleTargets(surface: Surface, snap: boolean): boolean {
@@ -908,27 +922,86 @@ export class Cloth extends Component {
     const { joints, weights, normals, renderMap, localPositions } = surface.topology;
     const matrices = this._updateSkinMatrices(surface, skin);
     const { floats, addresses } = surface.memory.views;
-    const blend = Cloth._blend,
-      point = Cloth._point;
+    const blend = Cloth._blend;
     let moved = false;
     for (let i = 0, p = addresses[16] >>> 2; i < surface.targets.length; i++, p += 16) {
       const v = surface.targets[i];
-      this._blendSkinMatrix(matrices, joints!, weights!, v);
-      point.copyFromArray(localPositions, 3 * renderMap[v]);
-      Vector3.transformToVec3(point, blend, point);
-      point.copyToArray(floats, p + 7);
+      const me = (this._resolveSkinMatrix(matrices, joints!, weights!, v) ?? blend).elements;
+      const e0 = me[0],
+        e1 = me[1],
+        e2 = me[2];
+      const e4 = me[4],
+        e5 = me[5],
+        e6 = me[6];
+      const e8 = me[8],
+        e9 = me[9],
+        e10 = me[10];
+      const li = 3 * renderMap[v];
+      const lx = localPositions[li],
+        ly = localPositions[li + 1],
+        lz = localPositions[li + 2];
+      const px = lx * e0 + ly * e4 + lz * e8 + me[12];
+      const py = lx * e1 + ly * e5 + lz * e9 + me[13];
+      const pz = lx * e2 + ly * e6 + lz * e10 + me[14];
+      floats[p + 7] = px;
+      floats[p + 8] = py;
+      floats[p + 9] = pz;
       const backstop = floats[p + 3] > 0;
       if (backstop) {
-        Matrix.invert(blend, blend);
-        Matrix.transpose(blend, blend);
-        point.copyFromArray(normals!, 3 * v);
-        Vector3.transformNormal(point, blend, point);
-        point.normalize().copyToArray(floats, p + 13);
+        const c00 = e5 * e10 - e6 * e9;
+        const c10 = e6 * e8 - e4 * e10;
+        const c20 = e4 * e9 - e5 * e8;
+        const det3 = e0 * c00 + e1 * c10 + e2 * c20;
+        const ni = 3 * v;
+        const nx = normals![ni],
+          ny = normals![ni + 1],
+          nz = normals![ni + 2];
+        let rx: number, ry: number, rz: number;
+        if (det3 !== 0) {
+          const c01 = e9 * e2 - e10 * e1;
+          const c11 = e10 * e0 - e8 * e2;
+          const c21 = e8 * e1 - e9 * e0;
+          const c02 = e1 * e6 - e2 * e5;
+          const c12 = e2 * e4 - e0 * e6;
+          const c22 = e0 * e5 - e1 * e4;
+          const sign = det3 < 0 ? -1 : 1;
+          rx = (c00 * nx + c01 * ny + c02 * nz) * sign;
+          ry = (c10 * nx + c11 * ny + c12 * nz) * sign;
+          rz = (c20 * nx + c21 * ny + c22 * nz) * sign;
+        } else {
+          rx = nx * e0 + ny * e4 + nz * e8;
+          ry = nx * e1 + ny * e5 + nz * e9;
+          rz = nx * e2 + ny * e6 + nz * e10;
+        }
+        const len = Math.hypot(rx, ry, rz);
+        if (len > 0) {
+          const inv = 1 / len;
+          floats[p + 13] = rx * inv;
+          floats[p + 14] = ry * inv;
+          floats[p + 15] = rz * inv;
+        } else {
+          floats[p + 13] = 0;
+          floats[p + 14] = 0;
+          floats[p + 15] = 0;
+        }
       }
-      for (let k = p + 4; k <= (backstop ? p + 10 : p + 4); k += 6) {
-        if (snap) floats.copyWithin(k, k + 3, k + 6);
-        else if (floats[k] !== floats[k + 3] || floats[k + 1] !== floats[k + 4] || floats[k + 2] !== floats[k + 5])
-          moved = true;
+      if (snap) {
+        floats[p + 4] = floats[p + 7];
+        floats[p + 5] = floats[p + 8];
+        floats[p + 6] = floats[p + 9];
+        if (backstop) {
+          floats[p + 10] = floats[p + 13];
+          floats[p + 11] = floats[p + 14];
+          floats[p + 12] = floats[p + 15];
+        }
+      } else if (
+        floats[p + 4] !== floats[p + 7] ||
+        floats[p + 5] !== floats[p + 8] ||
+        floats[p + 6] !== floats[p + 9] ||
+        (backstop &&
+          (floats[p + 10] !== floats[p + 13] || floats[p + 11] !== floats[p + 14] || floats[p + 12] !== floats[p + 15]))
+      ) {
+        moved = true;
       }
     }
     return moved;
@@ -960,32 +1033,57 @@ export class Cloth extends Component {
 
   private _advanceHistory(surface: Surface, count: number, t: number): void {
     const { floats, addresses } = surface.memory.views;
-    function advance(p: number, c: number, n: number) {
-      if (t === 1) floats.copyWithin(p, c, c + n);
-      else for (let j = 0; j < n; j++) floats[p + j] += (floats[c + j] - floats[p + j]) * t;
-    }
-    function pose(p: number, c: number) {
-      advance(p, c, 3);
-      if (t === 1) floats.copyWithin(p + 3, c + 3, c + 7);
-      else {
-        const a = Cloth._q0.copyFromArray(floats, p + 3),
-          b = Cloth._q1.copyFromArray(floats, c + 3);
-        Quaternion.slerp(a, b, t, a);
-        a.copyToArray(floats, p + 3);
+    if (t === 1) {
+      if (surface.reference) {
+        const p = (addresses[12] >>> 2) + 17;
+        for (let j = 0; j < 7; j++) floats[p + j] = floats[p + 7 + j];
       }
+      for (let i = 0, p = (addresses[10] >>> 2) + 2; i < surface.pins.length; i++, p += 8) {
+        floats[p] = floats[p + 3];
+        floats[p + 1] = floats[p + 4];
+        floats[p + 2] = floats[p + 5];
+      }
+      for (let i = 0, p = (addresses[16] >>> 2) + 4; i < surface.targets.length; i++, p += 16) {
+        floats[p] = floats[p + 3];
+        floats[p + 1] = floats[p + 4];
+        floats[p + 2] = floats[p + 5];
+        floats[p + 6] = floats[p + 9];
+        floats[p + 7] = floats[p + 10];
+        floats[p + 8] = floats[p + 11];
+      }
+      for (let i = 0, p = (addresses[11] >>> 2) + 2; i < count; i++, p += 22) {
+        for (let j = 0; j < 10; j++) floats[p + j] = floats[p + 10 + j];
+      }
+      return;
     }
+    const q0 = Cloth._q0;
+    const q1 = Cloth._q1;
     if (surface.reference) {
       const p = (addresses[12] >>> 2) + 17;
-      pose(p, p + 7);
+      for (let j = 0; j < 3; j++) floats[p + j] += (floats[p + 7 + j] - floats[p + j]) * t;
+      q0.copyFromArray(floats, p + 3);
+      q1.copyFromArray(floats, p + 10);
+      Quaternion.slerp(q0, q1, t, q0);
+      q0.copyToArray(floats, p + 3);
     }
-    for (let i = 0, p = (addresses[10] >>> 2) + 2; i < surface.pins.length; i++, p += 8) advance(p, p + 3, 3);
+    for (let i = 0, p = (addresses[10] >>> 2) + 2; i < surface.pins.length; i++, p += 8) {
+      for (let j = 0; j < 3; j++) floats[p + j] += (floats[p + 3 + j] - floats[p + j]) * t;
+    }
     for (let i = 0, p = (addresses[16] >>> 2) + 4; i < surface.targets.length; i++, p += 16) {
-      advance(p, p + 3, 3);
-      advance(p + 6, p + 9, 3);
+      for (let j = 0; j < 3; j++) {
+        floats[p + j] += (floats[p + 3 + j] - floats[p + j]) * t;
+        floats[p + 6 + j] += (floats[p + 9 + j] - floats[p + 6 + j]) * t;
+      }
     }
     for (let i = 0, p = (addresses[11] >>> 2) + 2; i < count; i++, p += 22) {
-      pose(p, p + 10);
-      advance(p + 7, p + 17, 3);
+      for (let j = 0; j < 3; j++) {
+        floats[p + j] += (floats[p + 10 + j] - floats[p + j]) * t;
+        floats[p + 7 + j] += (floats[p + 17 + j] - floats[p + 7 + j]) * t;
+      }
+      q0.copyFromArray(floats, p + 3);
+      q1.copyFromArray(floats, p + 13);
+      Quaternion.slerp(q0, q1, t, q0);
+      q0.copyToArray(floats, p + 3);
     }
   }
 
