@@ -1,0 +1,18 @@
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 12,42,712-719,729-736
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 70-83,89,213-229
+tests/src/core/RenderPipeline/CameraPipelineLifecycle.test.ts
+  h_a3c79ce84ffdc2 1-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0c64f3c6b2063e29967e5630a59ddee23a91b10a",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
