@@ -4,9 +4,9 @@
 
 ## 查询链路
 
-原生 Tool `pick({ file_path, points })` 返回截图时的 `entityId/componentId/componentType` 以及从根到命中节点的 `entityPath`（每级含 `entityId/name/components` 及该节点自身的 `authoring`，如有），点命中同时返回拍摄时的 `estimatedPosition`（估算世界坐标）；它不是当前表面或已验证的放置点，未命中不返回位置。区域查询 `pick({ file_path, region })` 返回每个可见对象的 `visiblePixels`、`screenBounds` 和 `screenCenter`（图片像素坐标系），不合成 3D 代表点。批量绘制额外返回 `instanceIndex` 和可选 `instanceKey`。随后可调用：
+原生 Tool `pick({ file_path, points })` 返回截图时的 `entityId/componentId/componentType` 并在顶层附带合并去重后的主场景裁剪子树 `entityTree`（每节点含 `entityId/name`、非空 `components` 及该节点自身的 `authoring`，如有），点命中同时返回拍摄时的 `estimatedPosition`（估算世界坐标）；它不是当前表面或已验证的放置点，未命中不返回位置。区域查询 `pick({ file_path, region })` 默认返回前 20 项（可分页），每项含 `visiblePixels`、`screenBounds` 和 `screenCenter`（图片像素坐标系），不合成 3D 代表点。批量绘制额外返回 `instanceIndex` 和可选 `instanceKey`。随后可调用：
 
-- `runtime.entity.inspect({ entityIds })`：批量读取 1 到 32 个节点的名称、父节点、组件 ID、局部变换及实时 `entityPath`（返回 `{ observedAt, items }`）。entityId 原样来自拾取（含 `entityPath` 中任一级）或实体查询，无需改名或转换。
+- `runtime.entity.inspect({ entityIds })`：批量读取 1 到 32 个节点的名称、父节点、组件 ID、局部变换及实时 `entityPath`（返回 `{ observedAt, items }`）。entityId 原样来自拾取（含 `entityTree` 中任一级）或实体查询，无需改名或转换。
 - `runtime.entity.children({ entityId?, offset?, limit? })`：分页遍历，省略 entityId 返回根节点。
 - `runtime.component.query({ entityIds, type? })`：批量读取 1 到 32 个节点实际挂载的组件类型、属性名（返回 `{ observedAt, items }`，每项在 `components`）。
 - `runtime.component.read({ items: [{ componentId, fields }] })`：批量显式读取 1 到 32 个组件的当前公开字段（返回 `{ items }`），以可序列化值及 Entity/Component 引用返回；不调用方法、不写入状态。

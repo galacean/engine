@@ -145,8 +145,8 @@ export function buildAgentToolDefinitions(definition: AgentApplicationDefinition
         name: "pick",
         description: [
           "查询快照中指定像素的对象身份和估算表面位置。file_path 使用 .ai/snapshots/ 路径。",
-          "坐标按图片像素尺寸（左上角为原点）；points 与 region 二选一，另一项传 null；offset/limit 仅用于 region 分页。",
-          "命中 ref 含 entityPath（从根到命中节点的 entityId/name/components 及该节点自身的 authoring，如有）；仅需位置时用 points 命中的 estimatedPosition；需修改对象时用 ref 查归属后再调编辑接口（局部命中不代表整组授权）。",
+          "坐标按图片像素尺寸（左上角为原点）；points 与 region 二选一，另一项传 null；offset/limit 仅用于 region 分页（默认 limit=20，按可见像素降序）。",
+          "结果顶层附带本次命中对象在主场景树中的裁剪子树 entityTree（每节点含 entityId、name、非空 components 及该节点自身的 authoring，如有，与 hits/items 中的 ref.entityId 对应）；仅需位置时用 points 命中的 estimatedPosition；需修改对象时先确认归属后再调编辑接口（局部命中不代表整组授权）。",
           "region 返回每个可见对象的 visiblePixels、screenBounds 与 screenCenter，不返回估算 3D 位置；单点被草/前景遮挡或需区分同屏多个物体时改用 region；未命中不证明无物体；只读，不点击、不改选择、不移相机；不识别手绘箭头。"
         ].join("\n"),
         parameters,

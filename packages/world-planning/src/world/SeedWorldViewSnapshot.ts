@@ -15,10 +15,21 @@ import { SEED_WORLD_PHOTO_CONFIG } from "./SeedWorldPhotoConfig";
 import { DEFAULT_PHOTO_INK } from "./SeedWorldPhotoPalette";
 import { toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values";
 import type { AgentValue, AgentViewImage, AgentViewObservation } from "@galacean/engine-ai-chat/ai-chat/agent-types";
-import type { RuntimePickIdentity } from "@galacean/engine-runtime-editor/runtime-inspection/runtime-scene-inspection";
+import type {
+  RuntimeAuthoringIdentity,
+  RuntimePickIdentity
+} from "@galacean/engine-runtime-editor/runtime-inspection/runtime-scene-inspection";
 
 /** Session-scoped Engine identities, never authoring or business IDs. */
 export type ViewRef = RuntimePickIdentity;
+
+export interface ViewEntityTreeNode {
+  entityId: number;
+  name: string;
+  components?: string[];
+  authoring?: RuntimeAuthoringIdentity;
+  children?: ViewEntityTreeNode[];
+}
 
 export interface ViewPoint {
   x: number;
@@ -89,6 +100,42 @@ function quantizeAnnotationCoord(value: number): number {
 
 function viewRefKey(ref: ViewRef): string {
   return `${ref.entityId}\0${ref.componentId}\0${ref.componentType}\0${ref.instanceIndex ?? ""}\0${ref.instanceKey ?? ""}`;
+}
+
+function stripRefEntityPath(ref: ViewRef): Omit<ViewRef, "entityPath"> {
+  if (!ref.entityPath) return ref;
+  const { entityPath: _, ...rest } = ref;
+  return rest;
+}
+
+/** Merge root-to-hit entityPath chains into one pruned scene subtree without duplicating shared ancestors. */
+export function buildViewEntityTree(refs: readonly ViewRef[]): ViewEntityTreeNode[] {
+  const byId = new Map<number, ViewEntityTreeNode>();
+  const roots: ViewEntityTreeNode[] = [];
+  for (const ref of refs) {
+    const path = ref.entityPath;
+    if (!path?.length) continue;
+    let parent: ViewEntityTreeNode | undefined;
+    for (const step of path) {
+      let node = byId.get(step.entityId);
+      if (!node) {
+        node = {
+          entityId: step.entityId,
+          name: step.name,
+          ...(step.components.length ? { components: [...step.components] } : {}),
+          ...(step.authoring ? { authoring: step.authoring } : {})
+        };
+        byId.set(step.entityId, node);
+        if (parent) {
+          (parent.children ??= []).push(node);
+        } else {
+          roots.push(node);
+        }
+      }
+      parent = node;
+    }
+  }
+  return roots;
 }
 
 export function createViewAnnotation(points: ViewPoint[], scale = 1, color = DEFAULT_PHOTO_INK): ViewAnnotation {
@@ -293,15 +340,36 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
     const { id, entry } = this.findImage(input.file_path);
     const release = this.pin(id);
     try {
-      const { snapshotId: _, ...result } = input.points
-        ? this.hitPoints(id, input.points)
-        : this.queryRegion(id, input.region!, undefined, input.offset ?? 0, input.limit ?? 50);
+      const payload = input.points
+        ? (() => {
+            const { snapshotId: _, hits, ...rest } = this.hitPoints(id, input.points);
+            const refs = hits.flatMap((h) => (h.hit ? [h.hit.ref] : []));
+            const entityTree = buildViewEntityTree(refs);
+            return {
+              ...rest,
+              hits: hits.map((h) => (h.hit ? { ...h, hit: { ...h.hit, ref: stripRefEntityPath(h.hit.ref) } } : h)),
+              ...(entityTree.length ? { entityTree } : {})
+            };
+          })()
+        : (() => {
+            const {
+              snapshotId: _,
+              items,
+              ...rest
+            } = this.queryRegion(id, input.region!, undefined, input.offset ?? 0, input.limit ?? 20);
+            const entityTree = buildViewEntityTree(items.map((item) => item.ref));
+            return {
+              ...rest,
+              items: items.map((item) => ({ ...item, ref: stripRefEntityPath(item.ref) })),
+              ...(entityTree.length ? { entityTree } : {})
+            };
+          })();
       return toAgentValue({
         file_path: input.file_path,
         ...entry.frame.metadata,
         capturedWorldState: entry.state,
         queriedAt: new Date().toISOString(),
-        ...result
+        ...payload
       });
     } finally {
       release();

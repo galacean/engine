@@ -620,3 +620,100 @@ it("quantizes floating-point annotation coordinates cleanly so multi-circle free
   expect(serializedBytes).toBeLessThan(65536);
   views.dispose();
 });
+
+it("merges pick entityPath chains into a single pruned entityTree, caps default region limit at 20, and bounds payload bytes", async () => {
+  const authoring = {
+    scene: "Main.scene",
+    entityId: "building-group:1",
+    componentQuery: { scene: "Main.scene", entityId: "building-group:1" }
+  };
+  const sharedPrefix = [
+    { entityId: 1, name: "Seed World Runtime", components: ["SeedDemoFrame"] },
+    { entityId: 2, name: "Seed World 1910587121", components: [] },
+    { entityId: 3, name: "BuildingGroup", components: ["BuildingOutputOwner"], authoring }
+  ];
+  // 8x8 identity buffer holding 50 distinct visible entities sharing the same ancestor prefix.
+  const refs = Array.from({ length: 50 }, (_, i) => ({
+    entityId: 100 + i,
+    componentId: 200 + i,
+    componentType: "MeshRenderer",
+    entityPath: [...sharedPrefix, { entityId: 100 + i, name: `wall-part-${i}`, components: ["MeshRenderer"] }]
+  }));
+  const frame: ViewFrame = {
+    image: {
+      texture: {} as import("@galacean/engine").Texture2D,
+      width: 80,
+      height: 80,
+      dispose: vi.fn(),
+      export: vi.fn(async () => ({ width: 80, height: 80, blob: new Blob(["img"], { type: "image/jpeg" }) }))
+    },
+    width: 8,
+    height: 8,
+    identities: {
+      identityBits: 14,
+      estimatedPosition: () => [1, 2, 3],
+      byteLength: 256,
+      read: (x, y, w, h) => {
+        const out = new Uint8Array(w * h * 4);
+        for (let iy = 0; iy < h; iy++)
+          for (let ix = 0; ix < w; ix++) {
+            const idx = (y + iy) * 8 + (x + ix);
+            out[(iy * w + ix) * 4] = idx < 50 ? idx + 1 : 0;
+          }
+        return out;
+      },
+      resolve: (id) => refs[id - 1],
+      dispose: vi.fn()
+    }
+  };
+  const views = new SeedWorldViewSnapshots(() => frame, () => "a");
+  const shot = await views.snapshot(new AbortController().signal);
+
+  // 1. Multi-point pick hitting the same entity 16 times emits entityTree once and strips entityPath from each hit.ref.
+  const repeatedPoints = Array.from({ length: 16 }, () => ({ x: 5, y: 5 }));
+  const pointsPick = views.pick({ file_path: shot.imagePath!, points: repeatedPoints }) as Record<string, unknown>;
+  const hits = pointsPick.hits as Array<{ hit: { ref: Record<string, unknown> } }>;
+  expect(hits).toHaveLength(16);
+  expect(hits.every((h) => !("entityPath" in h.hit.ref))).toBe(true);
+  expect(pointsPick.entityTree).toEqual([
+    {
+      entityId: 1,
+      name: "Seed World Runtime",
+      components: ["SeedDemoFrame"],
+      children: [
+        {
+          entityId: 2,
+          name: "Seed World 1910587121",
+          children: [
+            {
+              entityId: 3,
+              name: "BuildingGroup",
+              components: ["BuildingOutputOwner"],
+              authoring,
+              children: [{ entityId: 100, name: "wall-part-0", components: ["MeshRenderer"] }]
+            }
+          ]
+        }
+      ]
+    }
+  ]);
+  expect(JSON.stringify(pointsPick).length).toBeLessThan(3000);
+
+  // 2. Region pick defaults to limit=20 (paginated), merges shared ancestors once, and stays compact.
+  const regionPick = views.pick({
+    file_path: shot.imagePath!,
+    region: { kind: "polygon", points: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 80 }, { x: 0, y: 80 }] }
+  }) as Record<string, unknown>;
+  const items = regionPick.items as Array<{ ref: Record<string, unknown> }>;
+  expect(regionPick.matchedCount).toBe(50);
+  expect(items).toHaveLength(20);
+  expect(regionPick.complete).toBe(false);
+  expect(regionPick.nextOffset).toBe(20);
+  expect(items.every((it) => !("entityPath" in it.ref))).toBe(true);
+  const tree = regionPick.entityTree as Array<{ children: Array<{ children: Array<{ children: unknown[] }> }> }>;
+  expect(tree).toHaveLength(1);
+  expect(tree[0]!.children[0]!.children[0]!.children).toHaveLength(20);
+  expect(JSON.stringify(regionPick).length).toBeLessThan(8000);
+
+  views.dispose();
+});
