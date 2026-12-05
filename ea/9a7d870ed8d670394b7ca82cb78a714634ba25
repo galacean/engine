@@ -1,0 +1,38 @@
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_433b01aec45ff7 149-150
+packages/runtime-editor/src/runtime-inspection/README.md
+  h_433b01aec45ff7 7,9
+packages/runtime-editor/src/runtime-inspection/runtime-inspection-contracts.ts
+  h_433b01aec45ff7 14-34,48-53,80
+packages/runtime-editor/src/runtime-inspection/runtime-mesh-picking.ts
+  h_433b01aec45ff7 166,169,220-221
+packages/runtime-editor/src/runtime-inspection/runtime-scene-inspection.ts
+  h_433b01aec45ff7 12-17,22-23,39,74,80,89,138-167,186
+packages/runtime-editor/tests/runtime-pick-preparation.spec.ts
+  h_433b01aec45ff7 723-724,726-729
+packages/world-planning/src/world/SeedWorldViewSnapshot.ts
+  h_433b01aec45ff7 76-79,90-93,484-496,500,505-511,515,517-537,540-557
+packages/world-planning/tests/SeedWorldViewSnapshot.spec.ts
+  h_433b01aec45ff7 286,288-305,310-331
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  h_433b01aec45ff7 4,144,864,874
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.children.d.ts
+  h_433b01aec45ff7 39-58
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.inspect.d.ts
+  h_433b01aec45ff7 11,35-54
+world/demos/seed-world/agent-adapter/skills/runtime/SKILL.md
+  h_433b01aec45ff7 12-13
+world/tests/seed-world/RuntimeSceneInspection.spec.ts
+  h_433b01aec45ff7 46-62,65-74,77-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ea9a7d870ed8d670394b7ca82cb78a714634ba25",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
