@@ -150,7 +150,7 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
     return out;
   }
 
-  // Remapped morph targets keep their own width and contribute zero beyond the track.
+  // Remapped morph targets keep their own width and contribute zero beyond the track
   private _prepareOutput(out: NumericArray): number {
     const width = this._valueSize;
     if (Array.isArray(out)) {

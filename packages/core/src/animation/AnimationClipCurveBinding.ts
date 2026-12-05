@@ -6,7 +6,7 @@ import { IAnimationCurveCalculator } from "./animationCurve/interfaces/IAnimatio
 import { AnimationCurveLayerOwner } from "./internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "./internal/animationCurveOwner/AnimationCurveOwner";
 
-// Keeps packed curve storage out of Editor `{ ...binding }` serialization snapshots.
+// Keeps packed curve storage out of Editor `{ ...binding }` serialization snapshots
 const curveKey = Symbol("curve");
 
 /**
@@ -67,7 +67,7 @@ export class AnimationClipCurveBinding {
     const layerOwner = new AnimationCurveLayerOwner();
     layerOwner.curveOwner = owner;
     if (curveType._isCopyMode) curveType._initializeLayerOwner(layerOwner);
-    // If curve.keyCount is 0, updateFinishedState will assign 0 to the target, causing an error, so initialize by assigning defaultValue to finalValue.
+    // If curve.keyCount is 0, updateFinishedState will assign 0 to the target, causing an error, so initialize by assigning defaultValue to finalValue
     layerOwner.initFinalValue();
     return layerOwner;
   }

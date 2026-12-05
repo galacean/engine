@@ -8,8 +8,6 @@ import { Keyframe } from "../Keyframe";
 import { AnimationCurve } from "./AnimationCurve";
 
 /**
- * Internal base for `@galacean/engine-math` value curves with component-wise linear and Hermite interpolation.
- * Quaternion curves specialize rotation math, and Rect curves use step interpolation.
  * @internal
  */
 export abstract class AnimationMathCurve<V extends MathValue> extends AnimationCurve<V> {

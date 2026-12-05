@@ -11,7 +11,6 @@ const EMPTY_FLOAT64 = new Float64Array(0);
  * Store a collection of Keyframes that can be evaluated over time.
  */
 export abstract class AnimationCurve<V extends KeyframeValueType> {
-  // Fixed component count, zero for variable-width values, or null for discrete values.
   /** @internal */
   static readonly _keyValueSize: number | null = null;
 
@@ -85,7 +84,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * On interpolatable curves, omitted tangents and tangents with no non-NaN components read back as `undefined`.
    * @param index - Integer keyframe index in `[0, keyCount)`
    * @param out - Optional keyframe instance to populate and return (compatible `value` and tangent objects are reused in place)
-   * @throws RangeError If `index` is out of range `[0, keyCount)`
+   * @throws RangeError If `index` is not an integer in `[0, keyCount)`
    */
   getKey(index: number, out?: Keyframe<V>): Keyframe<V> {
     this._checkIndex(index);
@@ -109,7 +108,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @param index - Integer keyframe index in `[0, keyCount)`
    * @param key - Replacement keyframe (timestamps and numeric values are copied into storage)
    * @returns Index of the keyframe after reordering
-   * @throws RangeError If `index` is out of range `[0, keyCount)`
+   * @throws RangeError If `index` is not an integer in `[0, keyCount)`
    * @throws Error If replacing a key in a multi-key variable-width curve changes the value width
    */
   setKey(index: number, key: Keyframe<V>): number {
@@ -171,7 +170,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     }
     const evaluateData = (this._evaluateData ??= { curKeyframeIndex: 0, value: this._createEvaluateValue() });
     const result = this._evaluate(time, evaluateData);
-    // Clear cached non-copy values so evaluating once does not retain references after curve edits.
+    // Clear cached non-copy values so evaluating once does not retain references after curve edits
     if (!this._type._isCopyMode) evaluateData.value = null!;
     return result;
   }
@@ -179,7 +178,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   /**
    * Remove the keyframe at the specified index.
    * @param index - Integer keyframe index in `[0, keyCount)`
-   * @throws RangeError If `index` is out of range `[0, keyCount)`
+   * @throws RangeError If `index` is not an integer in `[0, keyCount)`
    */
   removeKey(index: number): void {
     this._checkIndex(index);
@@ -229,7 +228,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     const times = this._times;
     let curIndex = evaluateData.curKeyframeIndex;
 
-    // Reset cursor when keyframes were truncated or evaluation moved backward.
+    // Reset cursor when keyframes were truncated or evaluation moved backward
     if (curIndex !== -1 && (curIndex >= length || time < times[curIndex])) {
       curIndex = -1;
     }
@@ -299,7 +298,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @internal
    */
   _setKeyBuffers(times: TypedArray, values: TypedArray | V[], hasTangents: boolean): void {
-    // Borrowed typed buffers must remain immutable after publishing; curve edits detach them on first write.
+    // Borrowed typed buffers must remain immutable after publishing; curve edits detach them on first write
     const count = times.length;
     if (count === 0) {
       if (values.length !== 0) {
@@ -432,7 +431,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
   private _ensureWritable(minKeyCount: number, needTangents: boolean): void {
     const oldTimes = this._times;
-    // Copy borrowed timestamps into an owned Float64Array before mutating so added keys keep double precision.
+    // Copy borrowed timestamps into an owned Float64Array before mutating so added keys keep double precision
     if (this._isBufferShared || oldTimes.length < minKeyCount) {
       const nextCap = oldTimes.length < minKeyCount ? Math.max(4, minKeyCount, oldTimes.length * 2) : oldTimes.length;
       const nextTimes = new Float64Array(nextCap);
@@ -457,7 +456,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       const nextValuesCap = this._times.length * newStride;
       const nextValues = nextValuesCap > 0 ? new Float64Array(nextValuesCap) : EMPTY_FLOAT64;
       if (promoteTangents && oldValues.length > 0) {
-        // Encode absent tangents as NaN so Hermite segments without tangents step-hold p0 instead of using slope 0.
+        // Encode absent tangents as NaN so Hermite segments without tangents step-hold p0 instead of using slope 0
         nextValues.fill(NaN, 0, count * newStride);
         for (let i = 0; i < count; i++) {
           const srcBase = i * valueSize;
