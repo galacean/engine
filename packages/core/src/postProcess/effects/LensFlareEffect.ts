@@ -26,6 +26,10 @@ export class LensFlareEffect extends PostProcessEffect {
   /** @internal */
   static readonly _shapeProp = ShaderProperty.getByName("material_LensFlareShape");
   /** @internal */
+  static readonly _ghostStepProp = ShaderProperty.getByName("material_LensFlareGhostStep");
+  /** @internal */
+  static readonly _ghostTextureProp = ShaderProperty.getByName("material_LensFlareGhostTexture");
+  /** @internal */
   static readonly _streakStepProp = ShaderProperty.getByName("material_LensFlareStreakStep");
   /** @internal */
   static readonly _streakTextureProp = ShaderProperty.getByName("material_LensFlareStreakTexture");

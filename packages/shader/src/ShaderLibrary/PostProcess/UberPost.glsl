@@ -23,6 +23,10 @@ mediump sampler2D renderer_BlitTexture;
 void frag(Varyings v) {
 	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
 
+	#ifdef ENABLE_EFFECT_LENS_FLARE
+		mediump vec3 flare = min(texture2D(material_LensFlareTexture, v.v_uv).rgb * material_LensFlareIntensity, vec3(HDR_SAFE_MAX));
+	#endif
+
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
     	  mediump vec3 bloom = sampleTexture2DBicubic(material_BloomTexture, v.v_uv, material_BloomTexelSize).rgb;
@@ -37,13 +41,16 @@ void frag(Varyings v) {
     	  mediump vec3 dirt = texture2D(material_BloomDirtTexture, v.v_uv * material_BloomDirtTilingOffset.xy + material_BloomDirtTilingOffset.zw).rgb;
     	  dirt *= material_BloomIntensityParams.y;
     	  // Additive bloom (artist friendly)
-    	  color.rgb += dirt * bloom;
+		  #ifdef ENABLE_EFFECT_LENS_FLARE
+		    color.rgb += dirt * min(bloom + flare, vec3(HDR_SAFE_MAX));
+		  #else
+		    color.rgb += dirt * bloom;
+		  #endif
     	#endif
 	#endif
 
 	#ifdef ENABLE_EFFECT_LENS_FLARE
-		mediump vec3 flare = texture2D(material_LensFlareTexture, v.v_uv).rgb;
-		color.rgb = min(color.rgb + flare * material_LensFlareIntensity, vec3(HDR_SAFE_MAX));
+		color.rgb = min(color.rgb + flare, vec3(HDR_SAFE_MAX));
 	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING

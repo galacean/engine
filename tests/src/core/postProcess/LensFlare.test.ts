@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const width = 192;
 const height = 128;
-const ghostScales = [1, 1.55, 2.1];
+const ghostScales = [1.42, 1, 0.72, -0.72];
 const haloRadius = 0.34;
 
 describe("LensFlareEffect", () => {
@@ -53,10 +53,10 @@ describe("LensFlareEffect", () => {
     return material;
   }
 
-  function sample(u: number, v: number) {
+  function sample(u: number, v: number, buffer: Uint8Array | Float32Array = pixel) {
     const texture = camera.renderTarget!.getColorTexture(0) as Texture2D;
-    texture.getPixelBuffer(Math.floor(u * texture.width), Math.floor(v * texture.height), 1, 1, 0, pixel);
-    return Array.from(pixel);
+    texture.getPixelBuffer(Math.floor(u * texture.width), Math.floor(v * texture.height), 1, 1, 0, buffer);
+    return Array.from(buffer);
   }
 
   function useTarget(w: number, h: number) {
@@ -96,8 +96,8 @@ describe("LensFlareEffect", () => {
     engine.update();
     const red = sample(0.75, 0.75);
     const blue = sample(0.25, 0.65);
-    expect(red[0]).toBeGreaterThan(40);
-    expect(blue[2]).toBeGreaterThan(40);
+    expect(red[0]).toBeGreaterThan(20);
+    expect(blue[2]).toBeGreaterThan(20);
     expect(red[2]).toBe(0);
     expect(blue[0]).toBe(0);
 
@@ -163,14 +163,16 @@ describe("LensFlareEffect", () => {
           ({ width, height }) =>
             (width === targetWidth && height === targetHeight) || (width === halfWidth && height === halfHeight)
         );
-      const targetSizes = Array.from({ length: 3 }, () => [targetWidth, targetHeight]);
+      const targetSizes = Array.from({ length: 5 }, () => [targetWidth, targetHeight]);
       if (resolution === LensFlareResolution.Quarter) {
         targetSizes.unshift([halfWidth, halfHeight]);
       }
       expect(targets.map(({ width, height }) => [width, height]).sort()).toEqual(targetSizes.sort());
 
-      for (const target of targets) {
-        expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
+      for (const target of new Set(targets)) {
+        expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(
+          targets.filter((borrowed) => borrowed === target).length
+        );
       }
       if (frame >= modes.length) {
         expect(targets.every((target) => pooledTargets.has(target))).toBe(true);
@@ -209,25 +211,26 @@ describe("LensFlareEffect", () => {
     expect(flareMacros.isEnable(LensFlareEffect._streakMacro)).toBe(true);
 
     const targets = new Set(releasedFlareTargets());
-    expect(targets.size).toBe(4);
+    expect(targets.size).toBe(5);
     const secondCamera = scene.createRootEntity("Second Camera").addComponent(Camera);
     secondCamera.enableHDR = true;
     secondCamera.enablePostProcess = true;
     secondCamera.renderTarget = camera.renderTarget;
     free.mockClear();
     engine.update();
-    expect(releasedFlareTargets()).toHaveLength(8);
+    expect(releasedFlareTargets()).toHaveLength(12);
     expect(new Set(releasedFlareTargets())).toEqual(targets);
     expect(enable).not.toHaveBeenCalledWith(macro);
     expect(disable).not.toHaveBeenCalledWith(macro);
     expect(shaderData.getTexture(LensFlareEffect._textureProp)).toBeNull();
+    expect(flareMaterial!.shaderData.getTexture(LensFlareEffect._ghostTextureProp)).toBeNull();
     expect(flareMaterial!.shaderData.getTexture(LensFlareEffect._streakTextureProp)).toBeNull();
 
     secondCamera.enabled = false;
     flare.streakWeight.value = 0;
     free.mockClear();
     engine.update();
-    expect(releasedFlareTargets()).toHaveLength(3);
+    expect(releasedFlareTargets()).toHaveLength(5);
     expect(shaderData._macroCollection.isEnable(macro)).toBe(true);
     expect(flareMacros.isEnable(LensFlareEffect._streakMacro)).toBe(false);
 
@@ -260,7 +263,7 @@ describe("LensFlareEffect", () => {
       const targets = allocate.mock.results
         .map(({ value }) => value as RenderTarget)
         .filter((target) => target.width <= width / 2 && target.height <= height / 2);
-      expect(targets).toHaveLength(4);
+      expect(targets).toHaveLength(6);
 
       setEnabled(false);
       onRender.mockClear();
@@ -268,7 +271,7 @@ describe("LensFlareEffect", () => {
       expect(onRender).not.toHaveBeenCalled();
       expect(sample(0.75, 0.75)[0]).toBe(0);
       pool.gc();
-      expect(targets.map((target) => target.destroyed)).toEqual([true, true, true, true]);
+      expect(targets.every((target) => target.destroyed)).toBe(true);
       setEnabled(true);
     }
 
@@ -280,6 +283,9 @@ describe("LensFlareEffect", () => {
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
     "applies the threshold after filtering a single-pixel highlight (%s)",
     (resolution) => {
+      const texture = new Texture2D(engine, width, height, TextureFormat.R16G16B16A16_SFloat, false, false);
+      camera.renderTarget = new RenderTarget(engine, width, height, texture);
+      const hdrPixel = new Float32Array(4);
       const patchU = 0.25 + 0.5 / width;
       const patchV = 0.25 + 0.5 / height;
       createPatch(patchU, patchV, new Color(1, 0, 0, 1), 5, 1);
@@ -288,11 +294,11 @@ describe("LensFlareEffect", () => {
       flare.threshold.value = 0.75;
 
       engine.update();
-      expect(sample(1 - patchU, 1 - patchV)[0]).toBe(0);
+      expect(sample(1 - patchU, 1 - patchV, hdrPixel)[0]).toBe(0);
 
       flare.threshold.value = 0;
       engine.update();
-      expect(sample(1 - patchU, 1 - patchV)[0]).toBeGreaterThan(0);
+      expect(sample(1 - patchU, 1 - patchV, hdrPixel)[0]).toBeGreaterThan(0);
       expect(gl.getError()).toBe(gl.NO_ERROR);
     }
   );
@@ -310,7 +316,7 @@ describe("LensFlareEffect", () => {
     const flareTargets = allocate.mock.results
       .map(({ value }) => value as RenderTarget)
       .filter((target) => target.width <= width / 2 && target.height <= height / 2);
-    expect(flareTargets).toHaveLength(3);
+    expect(flareTargets).toHaveLength(5);
     expect(
       blit.mock.calls.some(([, , , , , material, passIndex]) =>
         material?.shader.subShaders[0].passes[passIndex ?? 0].name?.startsWith("Streak ")
@@ -364,6 +370,7 @@ describe("LensFlareEffect", () => {
       expect(stepInTexels).toBeGreaterThan(0);
       expect(stepInTexels).toBeLessThanOrEqual(1.1);
       expect(flarePassNames).not.toContain("Lens Flare");
+      expect(flarePassNames).not.toContain("Ghost Blur");
       expect(flarePassNames.filter((name) => name === "Soft Lens Flare")).toHaveLength(
         resolution === LensFlareResolution.Quarter ? 1 : 0
       );
@@ -476,13 +483,11 @@ describe("LensFlareEffect", () => {
     flare.intensity.value = 0.3;
     engine.update();
     const baseline = sample(0.75, 0.75);
-    expect(baseline[0]).toBeGreaterThan(15);
+    expect(baseline[0]).toBeGreaterThan(0);
 
     const bloom = postProcess.addEffect(BloomEffect);
     bloom.intensity.value = 0.5;
     bloom.maxIterations.value = 1;
-    bloom.dirtTexture.value = engine._basicResources.whiteTexture2D;
-    bloom.dirtIntensity.value = 0.5;
     const blit = vi.spyOn(Blitter, "blitTexture");
     const findPass = (passName: string) =>
       blit.mock.calls.find(
@@ -507,7 +512,54 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("projects three successively fainter ghosts without tinting a neutral highlight", () => {
+  it("lights the bloom dirt with lens flare and returns the flare targets to the pool", () => {
+    createPatch(0.25, 0.25, new Color(8, 0, 0, 1), 5, 12);
+    const bloom = postProcess.addEffect(BloomEffect);
+    bloom.intensity.value = 0.5;
+    bloom.maxIterations.value = 1;
+    const dirtTexture = new Texture2D(engine, 2, 1, TextureFormat.R8G8B8A8_UNorm, false, false);
+    dirtTexture.setPixelBuffer(new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]));
+    bloom.dirtTexture.value = dirtTexture;
+
+    const dirtGain = () => {
+      bloom.dirtIntensity.value = 0;
+      engine.update();
+      const clean = sample(0.75, 0.75)[0];
+      bloom.dirtIntensity.value = 1;
+      engine.update();
+      return sample(0.75, 0.75)[0] - clean;
+    };
+
+    const bloomGain = dirtGain();
+    const pool = engine._renderTargetPool;
+    const allocate = vi.spyOn(pool, "allocateRenderTarget");
+    flare.intensity.value = 0.5;
+    expect(dirtGain()).toBeGreaterThan(bloomGain + 2);
+
+    const targets = allocate.mock.results
+      .map(({ value }) => value as RenderTarget)
+      .filter((target) => target.width <= width / 2 && target.height <= height / 2);
+    expect(targets.length).toBeGreaterThan(0);
+    pool.gc();
+    expect(targets.every((target) => target.destroyed)).toBe(true);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("keeps the center dark for an edge highlight while still rendering its off-center ghost", () => {
+    useTarget(width * 3 + 3, height * 3 + 3);
+    const v = 0.08;
+    createPatch(0.5, v, new Color(12, 0, 0, 1), 5, 12);
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.intensity.value = 1;
+    engine.update();
+
+    expect(sample(0.5, 0.5)[0]).toBe(0);
+    expect(sample(0.5, 0.7)[0]).toBe(0);
+    expect(sample(0.5, 1 - v)[0]).toBeGreaterThan(0);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("projects four ghosts with the expected relative brightness and tint", () => {
     const u = 0.2;
     const v = 0.21;
     createPatch(u, v, new Color(8, 8, 8, 1), 5, 12);
@@ -515,43 +567,48 @@ describe("LensFlareEffect", () => {
     flare.resolution.value = LensFlareResolution.Half;
     engine.update();
 
-    const peaks = ghostScales.map((scale) => {
-      const [red, green, blue] = sample(0.5 + (0.5 - u) / scale, 0.5 + (0.5 - v) / scale);
-      expect(red).toBe(green);
-      expect(Math.abs(red - blue)).toBeLessThanOrEqual(2);
-      return red;
-    });
-    expect(peaks[0]).toBeGreaterThan(peaks[1]);
-    expect(peaks[1]).toBeGreaterThan(peaks[2]);
-    expect(peaks[2]).toBeGreaterThan(0);
+    const [inner, mirror, outer, forward] = ghostScales.map((scale) =>
+      sample(0.5 + (0.5 - u) / scale, 0.5 + (0.5 - v) / scale)
+    );
+    expect(mirror[0]).toBeGreaterThan(outer[0]);
+    expect(outer[0]).toBeGreaterThan(inner[0]);
+    expect(inner[0]).toBeGreaterThan(0);
+    expect(inner[2]).toBeGreaterThan(inner[0]);
+    expect(mirror[0]).toBeGreaterThan(mirror[2]);
+    expect(outer[0]).toBeGreaterThan(outer[2]);
+    expect(forward[2]).toBeGreaterThan(forward[0]);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
   it("feathers ghost samples across the projected viewport edge", () => {
-    createPatch(0.03, 0.5, new Color(4, 0, 0, 1), 5, 24);
+    useTarget(width * 2, height * 2);
+    createPatch(0.03, 0.5, new Color(4, 0, 0, 1), 5, 12);
+    flare.resolution.value = LensFlareResolution.Half;
     flare.intensity.value = 1;
     engine.update();
-    const secondGhostU = (u: number) => 0.5 + (0.5 - u) / ghostScales[1];
-    const inner = sample(secondGhostU(0.06), 0.5)[0];
-    const feather = sample(secondGhostU(0.015), 0.5)[0];
+    const innerGhostU = (u: number) => 0.5 + (0.5 - u) / ghostScales[0];
+    const inner = sample(innerGhostU(0.045), 0.5)[0];
+    const feather = sample(innerGhostU(0.015), 0.5)[0];
     expect(inner).toBeGreaterThan(feather);
     expect(feather).toBeGreaterThan(0);
-    expect(sample(secondGhostU(-0.055), 0.5)[0]).toBe(0);
+    expect(sample(innerGhostU(-0.035), 0.5)[0]).toBe(0);
   });
 
   it("separates red and blue edges of a neutral ghost", () => {
+    useTarget(width * 2, height * 2);
     createPatch(0.25, 0.25, new Color(4, 4, 4, 1));
+    flare.resolution.value = LensFlareResolution.Half;
     flare.intensity.value = 1.5;
     engine.update();
     const left = 0.75 - 5 / width;
     const right = 0.75 + 5 / width;
-    const leftWithoutDispersion = sample(left, 0.75);
-    const rightWithoutDispersion = sample(right, 0.75);
+    const leftWithoutDispersion = sample(left, left);
+    const rightWithoutDispersion = sample(right, right);
 
     flare.chromaticAberration.value = 0.05;
     engine.update();
-    const redEdge = sample(left, 0.75);
-    const blueEdge = sample(right, 0.75);
+    const redEdge = sample(left, left);
+    const blueEdge = sample(right, right);
     expect(redEdge[0] - redEdge[2]).toBeGreaterThan(leftWithoutDispersion[0] - leftWithoutDispersion[2] + 8);
     expect(blueEdge[2] - blueEdge[0]).toBeGreaterThan(rightWithoutDispersion[2] - rightWithoutDispersion[0] + 8);
     expect(gl.getError()).toBe(gl.NO_ERROR);
@@ -643,7 +700,8 @@ describe("LensFlareEffect", () => {
     const patchU = 0.25 + 0.5 / width;
     const patchV = 0.25 + 0.5 / height;
     const material = createPatch(patchU, patchV, new Color(32, 0, 0, 1), 5, 1);
-    flare.intensity.value = 1;
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.intensity.value = 4;
     flare.threshold.value = 0;
     engine.update();
     const modest = sample(1 - patchU, 1 - patchV)[0];
@@ -752,7 +810,7 @@ describe("LensFlareEffect", () => {
       const flareTargets = allocate.mock.results
         .map(({ value }) => value as RenderTarget)
         .filter((target) => target.width <= width / 2 && target.height <= height / 2);
-      expect(flareTargets).toHaveLength(4);
+      expect(flareTargets).toHaveLength(6);
       for (const target of flareTargets) {
         expect(target.getColorTexture(0)!.format).toBe(flareFormat);
       }

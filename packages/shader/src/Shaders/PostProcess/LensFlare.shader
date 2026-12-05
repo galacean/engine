@@ -140,10 +140,9 @@ Shader "PostProcess/LensFlare" {
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
       #ifdef LENS_FLARE_GHOST
-        // Increasing the sampling scale moves successive ghosts inward and makes them smaller.
-        const float GHOST_SCALE_STEP = 0.55;
         // Karis's HDR compression preserves RGB ratios while limiting bright ghost peaks.
-        const float GHOST_SOFT_CAP = 5.0;
+        const float GHOST_SOFT_CAP = 1.6;
+        mediump sampler2D material_LensFlareGhostTexture;
       #endif
       #ifdef LENS_FLARE_HALO
         // Halo dimensions are fractions of the viewport height.
@@ -158,6 +157,7 @@ Shader "PostProcess/LensFlare" {
       vec3 material_LensFlareWeights;
       vec2 material_LensFlareShape; // aspect, chromatic aberration
 
+      #ifdef LENS_FLARE_HALO
       vec3 sampleHighlights(vec2 uv) {
         float feather = viewportFeather(uv);
         return feather > 0.0 ? texture2D(renderer_BlitTexture, uv).rgb * feather : vec3(0.0);
@@ -166,30 +166,38 @@ Shader "PostProcess/LensFlare" {
       vec3 sampleDispersedHighlights(vec2 uv, vec2 offset) {
         return vec3(sampleHighlights(uv + offset).r, sampleHighlights(uv).g, sampleHighlights(uv - offset).b);
       }
+      #endif
 
       #ifdef LENS_FLARE_GHOST
-      vec3 sampleGhostHighlights(vec2 uv, float aspect) {
+      vec3 sampleGhost(vec2 uv) {
+        float feather = viewportFeather(uv);
+        return feather > 0.0 ? texture2D(material_LensFlareGhostTexture, uv).rgb * feather : vec3(0.0);
+      }
+
+      vec3 sampleGhostMip(vec2 uv, float aspect) {
         float dispersion = material_LensFlareShape.y;
         mediump vec3 color;
         if (dispersion > 0.0) {
           vec2 radial = uv - 0.5;
           vec2 offset = radial * (dispersion / max(0.5, length(radial * vec2(aspect, 1.0))));
-          color = sampleDispersedHighlights(uv, offset);
+          color = vec3(sampleGhost(uv + offset).r, sampleGhost(uv).g, sampleGhost(uv - offset).b);
         } else {
-          color = sampleHighlights(uv);
+          color = sampleGhost(uv);
         }
         return color * (GHOST_SOFT_CAP / (GHOST_SOFT_CAP + max3(color)));
       }
 
       vec3 ghosts(vec2 uv, float aspect) {
-        const float middleScale = 1.0 + GHOST_SCALE_STEP;
-        const float innerScale = 1.0 + 2.0 * GHOST_SCALE_STEP;
-        const float weightSum = 1.0 + 1.0 / middleScale + 1.0 / innerScale;
+        float rNorm = length((uv - 0.5) * vec2(aspect, 1.0)) * 2.0;
+        float innerMask = smoothstep(0.34, 0.74, rNorm);
+        float softCenter = mix(0.10, 1.0, smoothstep(0.28, 0.78, rNorm));
+
         vec2 reflected = 0.5 - uv;
-        vec3 color = sampleGhostHighlights(0.5 + reflected, aspect);
-        color += sampleGhostHighlights(0.5 + middleScale * reflected, aspect) / middleScale;
-        color += sampleGhostHighlights(0.5 + innerScale * reflected, aspect) / innerScale;
-        return color / weightSum;
+        vec3 color = sampleGhostMip(0.5 + 1.42 * reflected, aspect) * vec3(0.84, 0.98, 1.14) * (0.45 * innerMask);
+        color += sampleGhostMip(0.5 + reflected, aspect) * vec3(1.00, 0.95, 0.88) * (0.95 * softCenter);
+        color += sampleGhostMip(0.5 + 0.72 * reflected, aspect) * vec3(1.06, 0.90, 0.86) * (0.72 * softCenter);
+        color += sampleGhostMip(0.5 - 0.72 * reflected, aspect) * vec3(0.84, 0.96, 1.08) * (0.45 * softCenter);
+        return color / 2.25;
       }
       #endif
 
@@ -245,6 +253,33 @@ Shader "PostProcess/LensFlare" {
         color += texture2D(renderer_BlitTexture, v.v_uv + vec2(-t.x, t.y)).rgb * 0.25;
         color += texture2D(renderer_BlitTexture, v.v_uv + vec2(t.x, t.y)).rgb * 0.25;
         gl_FragColor = vec4(color, 0.0);
+      }
+    }
+
+    Pass "Ghost Blur" {
+      DepthState = {
+        Enabled = false;
+        WriteEnabled = false;
+      }
+
+      VertexShader = vert;
+      FragmentShader = frag;
+
+      #include "ShaderLibrary/Blit/BlitVertex.glsl"
+      #include "ShaderLibrary/PostProcess/PostCommon.glsl"
+
+      vec2 material_LensFlareGhostStep;
+
+      void frag(Varyings v) {
+        // Pair adjacent taps of a sigma = 2 Gaussian for five bilinear samples.
+        vec2 offset1 = 1.407333 * material_LensFlareGhostStep;
+        vec2 offset2 = 3.294215 * material_LensFlareGhostStep;
+        mediump vec3 color = texture2D(renderer_BlitTexture, v.v_uv).rgb * 0.204164;
+        color += texture2D(renderer_BlitTexture, v.v_uv - offset1).rgb * 0.304005;
+        color += texture2D(renderer_BlitTexture, v.v_uv + offset1).rgb * 0.304005;
+        color += texture2D(renderer_BlitTexture, v.v_uv - offset2).rgb * 0.093913;
+        color += texture2D(renderer_BlitTexture, v.v_uv + offset2).rgb * 0.093913;
+        gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }
   }
