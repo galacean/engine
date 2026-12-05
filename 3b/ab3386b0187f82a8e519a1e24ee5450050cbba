@@ -1,0 +1,51 @@
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_202b20169533e7::t_3b475eae467764 93,98,111-112,123,125-126,137,149,164,182-193
+tests/src/core/AnimationCurve.test.ts
+  s_202b20169533e7::t_dad8bb2c8dd700 56-63,68-76,81-119,129-141,563-569,572-590,726-740
+  s_202b20169533e7::t_bfd8f97f5caf72 64
+  s_202b20169533e7::t_8eb121a3513e72 570-571
+  s_202b20169533e7::t_1cca78c039e773 65-67,77-80,120-128
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_202b20169533e7::t_3b475eae467764 16-17,22,35,55,73-74,77,87-88,100,114,135-139
+  s_39e7c8500153d8::t_a072a727875f52 140-141
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_202b20169533e7::t_8eb121a3513e72 86,236,298,330,343
+  s_202b20169533e7::t_1cca78c039e773 304-306,339,438-441
+  s_202b20169533e7::t_7fef1a85528e0a 22-24,28-40,74,85,122-123,133-134,143-145,150-157,159,221-222,238-243,247-253,255,259-275,287-290,297,299-303,307-308,331-332,335-336,340,344,355-386,391,431-437,442-444,468,470-473,489
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  s_202b20169533e7::t_3b475eae467764 19,25,29-35
+  s_39e7c8500153d8::t_bace1826c52cb0 36
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_202b20169533e7::t_3b475eae467764 63-65,71-72,79-83,85,88-89
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  s_202b20169533e7::t_3b475eae467764 18-19,48,50-51,55-56,75-76
+  s_202b20169533e7::t_8eb121a3513e72 31
+  s_202b20169533e7::t_1cca78c039e773 63-72
+tests/src/core/Animator.test.ts
+  s_202b20169533e7::t_1cca78c039e773 286-291,293-297,299-310,312-321,323
+  s_202b20169533e7::t_dad8bb2c8dd700 283-285,292,298,311,322,324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3bab3386b0187f82a8e519a1e24ee5450050cbba",
+  "prompts": {},
+  "sessions": {
+    "s_202b20169533e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244e7-6cf7-7ae0-903c-a77ded732c6c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "s_39e7c8500153d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244e7-7c72-7210-8e77-7db981d04763",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
