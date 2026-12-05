@@ -47,7 +47,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   set interpolation(value: InterpolationType) {
-    if (!this._type._supportInterpolationMode && value !== InterpolationType.Step) {
+    if (!this._getType()._supportInterpolationMode && value !== InterpolationType.Step) {
       this._interpolation = InterpolationType.Step;
       console.warn("The interpolation type must be `InterpolationType.Step`.");
     } else {
@@ -71,10 +71,10 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   constructor() {
-    const type = this._type;
+    const type = this._getType();
     this._interpolation = type._supportInterpolationMode ? InterpolationType.Linear : InterpolationType.Step;
     this._valueSize = type._keyValueSize ?? 1;
-    this._values = this._isDiscrete ? [] : EMPTY_FLOAT64;
+    this._values = type._keyValueSize === null ? [] : EMPTY_FLOAT64;
   }
 
   /**
@@ -140,7 +140,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       return;
     }
 
-    const supportsTangents = this._type._supportInterpolationMode;
+    const type = this._getType();
+    const supportsTangents = type._supportInterpolationMode;
     let width = 0;
     let hasTangents = false;
     let ordered = true;
@@ -163,7 +164,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     const sortedKeys = ordered ? keys : keys.slice().sort((a, b) => a.time - b.time);
     const times = new Float64Array(count);
     let values: Float64Array | V[];
-    if (this._isDiscrete) {
+    if (type._keyValueSize === null) {
       values = new Array<V>(count);
       for (let i = 0; i < count; i++) {
         const key = sortedKeys[i];
@@ -194,7 +195,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     const evaluateData = (this._evaluateData ??= { curKeyframeIndex: 0, value: this._createEvaluateValue() });
     const result = this._evaluate(time, evaluateData);
     // Clear cached non-copy values so evaluating once does not retain references after curve edits
-    if (!this._type._isCopyMode) evaluateData.value = null!;
+    if (!this._getType()._isCopyMode) evaluateData.value = null!;
     return result;
   }
 
@@ -227,8 +228,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * Remove all keyframes from the curve.
    */
   clearKeys(): void {
-    const values = this._isDiscrete ? [] : EMPTY_FLOAT64;
-    this._replaceKeys(EMPTY_FLOAT64, values, this._type._keyValueSize ?? 1, false, false);
+    const fixedWidth = this._getType()._keyValueSize;
+    this._replaceKeys(EMPTY_FLOAT64, fixedWidth === null ? [] : EMPTY_FLOAT64, fixedWidth ?? 1, false, false);
     this._evaluateData = undefined;
   }
 
@@ -288,7 +289,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    */
   _evaluateAdditive(time: number, evaluateData: IEvaluateData<V>): V {
     const result = this._evaluate(time, evaluateData);
-    return this._type._supportInterpolationMode
+    return this._getType()._supportInterpolationMode
       ? (evaluateData.value = this._subtractFirstKey(result, this._hasTangents ? this._valueSize : 0))
       : result;
   }
@@ -308,7 +309,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     }
 
     const scalarCount = count * (hasTangents ? 3 : 1);
-    const width = this._isDiscrete ? 1 : this._type._keyValueSize || values.length / scalarCount;
+    const fixedWidth = this._getType()._keyValueSize;
+    const width = fixedWidth === null ? 1 : fixedWidth || values.length / scalarCount;
     if (!Number.isInteger(width) || values.length !== scalarCount * width) {
       throw new Error(`Keyframe value buffer length ${values.length} does not match ${count} timestamps.`);
     }
@@ -348,12 +350,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     values[offset] = value as number;
   }
 
-  private get _type(): IAnimationCurveCalculator<V> {
+  private _getType(): IAnimationCurveCalculator<V> {
     return (<unknown>this.constructor) as IAnimationCurveCalculator<V>;
-  }
-
-  private get _isDiscrete(): boolean {
-    return this._type._keyValueSize === null;
   }
 
   private _findKeyframeIndex(time: number, curIndex: number): number {
@@ -396,7 +394,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     }
 
     const needTangents =
-      this._type._supportInterpolationMode && (key.inTangent !== undefined || key.outTangent !== undefined);
+      this._getType()._supportInterpolationMode && (key.inTangent !== undefined || key.outTangent !== undefined);
     const nextCount = append ? count + 1 : count;
     this._ensureWritable(nextCount, needTangents);
 
@@ -429,7 +427,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
   private _validateKey(key: Keyframe<V>): number {
     if (Number.isNaN(key.time)) throw new RangeError("Keyframe time cannot be NaN.");
-    const fixedWidth = this._type._keyValueSize;
+    const fixedWidth = this._getType()._keyValueSize;
     if (fixedWidth !== 0) return fixedWidth ?? 1;
 
     const { value, inTangent, outTangent } = key as Keyframe<number[] | Float32Array>;
