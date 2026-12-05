@@ -85,6 +85,17 @@ it("uses Engine instanceId and discovers current hierarchy without a scene captu
   expect(f.inspection.queryComponents(target.entityId, "Behavior").items).toHaveLength(1);
   expect(f.inspection.queryComponents(target.entityId, "Unknown").items).toEqual([]);
 });
+it("identifies the omitted parent of a bounded entity path", () => {
+  const f = fixture();
+  let leaf = f.child;
+  for (let i = 0; i < 15; i++) leaf = leaf.createChild(`nested-${i}`);
+  const path = f.inspection.target(leaf.addComponent(Component)).entityPath!;
+  expect(path).toHaveLength(16);
+  expect(path[0]).toMatchObject({ entityId: f.child.instanceId, parentId: f.root.instanceId });
+  expect(path[15]).toMatchObject({ entityId: leaf.instanceId });
+  expect(f.inspection.inspectEntity(path[0].parentId!).entity?.name).toBe("object");
+});
+
 it("invalidates destroyed objects instead of resolving same-named replacements", () => {
   const f = fixture(), id = f.inspection.id(f.child);
   (f.child as any)._pendingDestroy = true;

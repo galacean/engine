@@ -196,6 +196,7 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
     return this.getToonMaterialPair(source).plain;
   };
   private spawnTail: Promise<unknown> = Promise.resolve();
+  private discardingSpawnId?: string;
   private requestId = 0;
   private updateMilliseconds = 0;
   private maximumUpdateMilliseconds = 0;
@@ -534,6 +535,11 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
     ]);
     const previous = p.spawns.get(input.requestId);
     if (previous) return previous.key === key ? { ...previous.receipt } : reject("request_id_conflict");
+    const persisted = this.interactions.authoring.read(requestedSeed).find((entry) => entry.requestId === input.requestId);
+    if (persisted) {
+      if (persisted.requestKey !== key) return reject("request_id_conflict");
+      return this.activateSavedSpawn(requestedSeed, persisted);
+    }
     // Use the same initialization weights; omission still means weight 1 per appearance.
     const type = p.config.types.find((type) => type.typeId === input.typeId);
     let resolvedAsset: ResolvedAnimalAsset;
@@ -648,25 +654,36 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
       } catch {
         return reject("persistence_failed");
       }
-      // A world switch during the database write keeps the addition in its original seed.
-      const sameSeedActive = this.population?.plan.parameters.seed === requestedSeed && !this.disposed;
-      if (sameSeedActive) this.restoreAdditions(this.population!);
-      if (sameSeedActive && !this.population!.actors.some((actor) => actor.birth.id === birth.id)) {
-        await this.interactions.authoring
-          .remove?.(requestedSeed, birth.id, `rollback:${input.requestId}`)
-          .catch(() => undefined);
-        return reject("spawn_activation_failed");
-      }
-      receipt = {
-        requestId: input.requestId,
-        status: "accepted",
-        id: birth.id,
-        typeId: birth.typeId,
-        appearanceId: asset.reference.appearanceId
-      };
+      receipt = await this.activateSavedSpawn(requestedSeed, addition);
+      if (receipt.status === "rejected") return receipt;
     }
     p.spawns.set(input.requestId, { key, receipt });
     return { ...receipt };
+  }
+
+  private async activateSavedSpawn(
+    seed: number,
+    addition: PlanningAnimalAddition
+  ): Promise<SeedWorldAnimalSpawnReceipt> {
+    const { requestId, instance } = addition;
+    const { id, typeId, appearanceId } = instance;
+    const population = this.population;
+    // A world switch during the database write keeps the addition in its original seed.
+    if (!this.disposed && population?.plan.parameters.seed === seed) {
+      this.restoreAdditions(population);
+      if (!population.actors.some((actor) => actor.birth.id === id)) {
+        this.discardingSpawnId = id;
+        try {
+          await this.interactions.authoring!.discardAddition(seed, id);
+        } catch {
+          return { requestId, status: "rejected", reason: "spawn_rollback_failed", id };
+        } finally {
+          this.discardingSpawnId = undefined;
+        }
+        return { requestId, status: "rejected", reason: "spawn_activation_failed" };
+      }
+    }
+    return { requestId, status: "accepted", id, typeId, appearanceId };
   }
 
   private canPlaceInCrowd(
@@ -960,7 +977,7 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
     const overrides = this.interactions.authoring?.readOverrides?.(seed);
     for (const addition of this.interactions.authoring?.read(seed) ?? []) {
       const instance = addition.instance;
-      if (removedIds.has(instance.id)) continue;
+      if (instance.id === this.discardingSpawnId || removedIds.has(instance.id)) continue;
       const receipt: SeedWorldAnimalSpawnReceipt = {
         requestId: addition.requestId,
         status: "accepted",

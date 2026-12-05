@@ -3,7 +3,7 @@ Shader "Animal/CuteZooToon" {
     UsePass "Pipeline/ShadowCaster/Default/ShadowCaster"
     UsePass "Pipeline/DepthOnly/Default/DepthOnly"
     Pass "Forward" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", runtimeMeshPick = "native" }
       CullMode rasterStateCullMode;
       RasterState = { CullMode = rasterStateCullMode; }
       VertexShader = toonVertex;
@@ -31,6 +31,9 @@ Shader "Animal/CuteZooToon" {
       #endif
       #ifdef MATERIAL_IS_ALPHA_CUTOFF
         float material_AlphaCutoff;
+      #endif
+      #ifdef RENDERER_WORLD_PICK
+        highp float renderer_WorldPickBase;
       #endif
       float animal_Brightness;
       float animal_Step;
@@ -177,6 +180,14 @@ Shader "Animal/CuteZooToon" {
         #ifdef MATERIAL_IS_ALPHA_CUTOFF
           if (albedo.a < material_AlphaCutoff) discard;
         #endif
+        #ifdef RENDERER_WORLD_PICK
+          #ifdef RENDERER_WORLD_PICK_DEPTH
+            highp float id = floor(gl_FragCoord.z * 16777215.0 + 0.5);
+          #else
+            highp float id = floor(renderer_WorldPickBase + 0.5);
+          #endif
+          gl_FragColor = vec4(mod(id, 256.0), mod(floor(id / 256.0), 256.0), floor(id / 65536.0), 255.0) / 255.0;
+        #else
         #ifdef RENDERER_HAS_NORMAL
           vec3 normal = safeNormalize(v.normalWS) * (float(gl_FrontFacing) * 2.0 - 1.0);
         #else
@@ -229,6 +240,7 @@ Shader "Animal/CuteZooToon" {
           color = fog(color, v.positionVS);
         #endif
         gl_FragColor = color;
+        #endif
       }
     }
   }

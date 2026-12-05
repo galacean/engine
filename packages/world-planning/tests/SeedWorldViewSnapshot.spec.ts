@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
   SeedWorldViewSnapshots,
+  buildViewEntityTree,
   createViewAnnotation,
   rasterizeViewRegion,
   type ViewFrame,
@@ -72,6 +73,80 @@ it("never exports during capture, pinning, editing or undo; caches each submitte
   expect(frame.image.dispose).toHaveBeenCalledOnce();
   await Promise.resolve(); // Deferred GPU destruction settles before returning its reservation.
   expect(views.budget.stats.total).toBe(0);
+});
+
+it("reconnects an incomplete hit path in either order and exposes an unresolved parent", () => {
+  const root = { entityId: 1, name: "parent", components: [] };
+  const branch = { entityId: 2, name: "branch", components: [] };
+  const leaf = { entityId: 3, name: "leaf", components: ["MeshRenderer"] };
+  const shallow = { entityId: 1, componentId: 4, componentType: "MeshRenderer", entityPath: [root] };
+  const deep = {
+    entityId: 3,
+    componentId: 5,
+    componentType: "MeshRenderer",
+    entityPath: [{ ...branch, parentId: 1 }, leaf]
+  };
+  expect(buildViewEntityTree([deep])).toMatchObject([{ entityId: 2, parentId: 1 }]);
+  const expected = [{ entityId: 1, name: "parent", children: [{ entityId: 2, name: "branch", children: [leaf] }] }];
+  expect(buildViewEntityTree([deep, shallow])).toEqual(expected);
+  expect(buildViewEntityTree([shallow, deep])).toEqual(expected);
+});
+
+it("keeps the requested region page when disjoint branches exceed the entity tree budget", async () => {
+  const count = 100;
+  const frame = fixture();
+  const views = new SeedWorldViewSnapshots(() => ({
+    ...frame,
+    width: count,
+    height: 1,
+    image: {
+      ...frame.image,
+      width: count,
+      height: 1,
+      export: async () => ({ width: count, height: 1, blob: new Blob(["img"], { type: "image/jpeg" }) })
+    },
+    identities: {
+      ...frame.identities,
+      byteLength: count * 4,
+      read(x, _y, width) {
+        const pixels = new Uint8Array(width * 4);
+        for (let i = 0; i < width; i++) pixels[i * 4] = x + i + 1;
+        return pixels;
+      },
+      resolve(id) {
+        const entityId = id * 100;
+        return {
+          entityId,
+          componentId: entityId + 1,
+          componentType: "MeshRenderer",
+          entityPath: Array.from({ length: 16 }, (_, i) => ({
+            entityId: entityId - 15 + i,
+            name: `asset-node-${id}-${i}`,
+            components: i === 15 ? ["MeshRenderer"] : []
+          }))
+        };
+      }
+    }
+  }), () => "a");
+  try {
+    const shot = await views.snapshot(new AbortController().signal);
+    const input = {
+      file_path: shot.imagePath!,
+      region: {
+        kind: "polygon" as const,
+        points: [{ x: 0, y: 0 }, { x: count, y: 0 }, { x: count, y: 1 }, { x: 0, y: 1 }]
+      }
+    };
+    const smallPage = views.pick({ ...input, limit: 20 });
+    expect(smallPage).toMatchObject({ matchedCount: count, nextOffset: 20, complete: false });
+    expect(smallPage).toHaveProperty("entityTree");
+    const fullPage = views.pick({ ...input, limit: count }) as Record<string, unknown>;
+    expect(fullPage).toMatchObject({ matchedCount: count, complete: true, entityTreeTruncated: true });
+    expect(fullPage.items).toHaveLength(count);
+    expect(fullPage).not.toHaveProperty("entityTree");
+  } finally {
+    views.dispose();
+  }
 });
 
 it("freezes marks at submission and retains textures while an unpinned export is still pending", async () => {

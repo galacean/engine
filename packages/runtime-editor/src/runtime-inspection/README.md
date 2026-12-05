@@ -4,7 +4,9 @@
 
 ## 查询链路
 
-原生 Tool `pick({ file_path, points })` 返回截图时的 `entityId/componentId/componentType` 并在顶层附带合并去重后的主场景裁剪子树 `entityTree`（每节点含 `entityId/name`、非空 `components` 及该节点自身的 `authoring`，如有），点命中同时返回拍摄时的 `estimatedPosition`（估算世界坐标）；它不是当前表面或已验证的放置点，未命中不返回位置。区域查询 `pick({ file_path, region })` 默认返回前 20 项（可分页），每项含 `visiblePixels`、`screenBounds` 和 `screenCenter`（图片像素坐标系），不合成 3D 代表点。批量绘制额外返回 `instanceIndex` 和可选 `instanceKey`。随后可调用：
+原生 Tool `pick({ file_path, points })` 返回截图时的 `entityId/componentId/componentType` 与拍摄时的 `estimatedPosition`（估算世界坐标）。区域查询 `pick({ file_path, region })` 默认返回前 20 项（可分页），每项含 `visiblePixels`、`screenBounds` 和 `screenCenter`（图片像素坐标系）。批量绘制额外返回 `instanceIndex` 和可选 `instanceKey`。
+
+`entityTree` 合并本页命中节点的路径，每条路径保留最多 16 级。分支起点的 `parentId` 指向树外的直接父节点。子树超出结果预算时，`entityTreeTruncated: true` 表示本页只返回命中项。可缩小分页，或用命中及父节点 ID 调用以下接口：
 
 - `runtime.entity.inspect({ entityIds })`：批量读取 1 到 32 个节点的名称、父节点、组件 ID、局部变换及实时 `entityPath`（返回 `{ observedAt, items }`）。entityId 原样来自拾取（含 `entityTree` 中任一级）或实体查询，无需改名或转换。
 - `runtime.entity.children({ entityId?, offset?, limit? })`：分页遍历，省略 entityId 返回根节点。
@@ -27,7 +29,7 @@ authoring.componentQuery 可原样传给 `editor.component.query`：有组件映
 
 ## Renderer 覆盖与系统负责人边界
 
-`RuntimeMeshPickSource` 自动发现启用且激活的普通 MeshRenderer 和 SkinnedMeshRenderer，支持内置 PBR、Unlit、BlinnPhong 以及复用 `Pipeline/DepthOnly`（`DepthOnly` / `DepthOnlyVertexColor`）的标准几何自定义片元材质及其骨骼/BlendShape 变形和 alpha cutoff。混合透明像素没有唯一对象身份，不能将此能力描述为任意透明 Shader 的精确拾取。
+`RuntimeMeshPickSource` 自动发现启用且激活的普通 MeshRenderer 和 SkinnedMeshRenderer。内置 PBR、Unlit、BlinnPhong 使用标准拾取 Shader。自定义材质的全部 Forward pass 需要声明同一种 `runtimeMeshPick`。单身份的原生 `RENDERER_WORLD_PICK` 使用 `"native"`。顶点变形和 alpha cutoff 与标准拾取 Shader 一致时使用 `"standard"` 或 `"vertex-alpha"`。
 
 自定义 Shader、程序化几何与 GPU 批量实例通过同一个 `RuntimePickBatch` 接口提供 count、实例对应关系及 prepare/restore。实例索引只在该次绘制内有意义，公共层不根据它推测业务对象；生产方可返回自己的 opaque instanceKey。已有自定义 producer 优先于自动 Mesh 接入，同一 Renderer 不可注册两次。没有合格 producer 的自定义绘制仍是未注册表面，不能拿错误的替代几何补命中。
 

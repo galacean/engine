@@ -36,10 +36,12 @@ declare global {
               position: Array<number>;
               rotation: Array<number>;
               scale: Array<number>;
-              /** 从根节点到当前节点的运行时实体路径（entity.inspect 返回），每级含 entityId、name、components 及该节点自身的 authoring（如有）。 */
+              /** 以当前节点结尾的运行时实体路径（entity.inspect 返回），最多返回 16 级，按祖先到后代排序。 */
               entityPath?: Array<{
                   /** 该路径节点的运行时 Engine instanceId。 */
                   entityId: number;
+                  /** 仅在路径省略了更高层祖先时出现在首节点上，指向该节点的直接父节点。 */
+                  parentId?: number;
                   /** 该路径节点的实体名称。 */
                   name: string;
                   /** 该路径节点当前挂载的组件类型名列表。 */

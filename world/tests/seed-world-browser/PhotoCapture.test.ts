@@ -1,4 +1,8 @@
-import { Camera, MeshRenderer, PrimitiveMesh, Texture2D, UnlitMaterial, WebGLEngine } from "@galacean/engine";
+import { Camera, MeshRenderer, PBRMaterial, PrimitiveMesh, Texture2D, UnlitMaterial, WebGLEngine } from "@galacean/engine";
+import {
+  CUTE_ZOO_TOON_APPEARANCE,
+  createCuteZooToonMaterial
+} from "@galacean/engine-animals/gameplay/animal/CuteZooToonMaterial";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { expect, it } from "vitest";
 import { RuntimeMeshPickSource } from "../../../packages/runtime-editor/src/runtime-inspection/runtime-mesh-picking";
@@ -53,6 +57,48 @@ it("keeps the ID under a photographed pixel after resize and movement", async ()
       const pixel = frame.identities.read(red[red.length >> 1], y, 1, 1);
       const id = decodeViewIdentity(pixel, 0, frame.identities.identityBits);
       expect(frame.identities.resolve(id)?.entityId).toBe(box.instanceId);
+    } finally {
+      frame.identities.dispose();
+      frame.image.dispose();
+    }
+  } finally {
+    picker.dispose();
+    engine.destroy();
+  }
+});
+
+it("picks the expanded native animal outline at the photographed pixel", async () => {
+  const { engine, scene, camera } = await setup();
+  const picker = new SeedWorldPicker(camera);
+  try {
+    camera.isOrthographic = true;
+    camera.orthographicSize = 2;
+    camera.enablePostProcess = true;
+    const animal = scene.createRootEntity("animal");
+    animal.transform.setPosition(0, 0, -5);
+    const renderer = animal.addComponent(MeshRenderer);
+    renderer.mesh = PrimitiveMesh.createSphere(engine, 0.5);
+    const material = createCuteZooToonMaterial(new PBRMaterial(engine), {
+      ...CUTE_ZOO_TOON_APPEARANCE,
+      outlineWidth: 0.35,
+      texture: false
+    });
+    renderer.setMaterial(material);
+    const inspection = new RuntimeSceneInspection(scene);
+    const source = new RuntimeMeshPickSource(camera, inspection, () => {});
+    const capture = picker.capture((visit) => source.visit(visit), (batch) => inspection.target(batch.renderer));
+    engine.update();
+    const frame = await capture;
+    try {
+      const hitAt = (distance: number) => {
+        const x = Math.floor(frame.width / 2 + (distance * frame.height) / (camera.orthographicSize * 2));
+        const pixel = frame.identities.read(x, frame.height >> 1, 1, 1);
+        return frame.identities.resolve(decodeViewIdentity(pixel, 0, frame.identities.identityBits))?.entityId;
+      };
+      expect(hitAt(0)).toBe(animal.instanceId);
+      expect(hitAt(0.7)).toBe(animal.instanceId);
+      expect(hitAt(1.0)).toBeUndefined();
+      expect(material.shader.name).toBe("Animal/CuteZooToonOutlined");
     } finally {
       frame.identities.dispose();
       frame.image.dispose();

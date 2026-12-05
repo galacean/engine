@@ -190,7 +190,7 @@ export const SEED_WORLD_ANIMAL_CONTRACTS = [
     inputDescription:
       "稳定 requestId、目录返回的 typeId、可选 appearanceId 和米制水平 position。不得传 URL、动画片段或权重。",
     outputDescription:
-      "accepted 表示落点和身份已持久保存，并非模型加载完成；返回 id 可用 query/describe 观察加载状态，再下发语义指令。rejected 以 reason 为准。",
+      "accepted 表示落点和身份已持久保存，并非模型加载完成；返回 id 可用 query/describe 观察加载状态。rejected 以 reason 为准。spawn_rollback_failed 表示未能确认撤销保存，回执保留原动物 id；使用相同 requestId 和参数可继续处理原记录。",
     input: z.strictObject({
       requestId: identity,
       typeId: identity,

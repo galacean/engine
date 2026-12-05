@@ -1,8 +1,12 @@
 import { Shader, ShaderMacro, ShaderPass, type Engine } from "@galacean/engine";
-import { meshPickShader, standardMeshPickMode } from "./runtime-mesh-picking";
+import {
+  hasNativePickPass,
+  meshPickShader,
+  standardMeshPickMode,
+  WORLD_PICK_MACRO as PICK
+} from "./runtime-mesh-picking";
 import { isPickOcclusionPass, pickOcclusionPass } from "./runtime-pick-occlusion";
 
-const PICK = "RENDERER_WORLD_PICK";
 type Work = { pass: ShaderPass; macros: readonly ShaderMacro[] };
 
 const ENGINE_NON_SCENE_PICK_SHADER_PREFIXES = ["PostProcess/", "Blit/", "Sky/", "Lighting/", "2D/"] as const;
@@ -133,11 +137,6 @@ export class RuntimePickPreparation {
     const replacement = meshPickShader(original).subShaders[0].passes[0];
     this.generated.add(replacement);
     this.meshReplacements.add(replacement);
-    for (const sub of original.subShaders) {
-      for (const pass of sub.passes) {
-        if (pass.getTagValue("pipelineStage") === "Forward") this.targets.set(pass, replacement);
-      }
-    }
     return replacement;
   }
 
@@ -148,7 +147,14 @@ export class RuntimePickPreparation {
     for (const name of ["PBR", "Unlit", "BlinnPhong"]) {
       const original = Shader.find(name);
       if (!original) continue;
-      this.registerMeshReplacement(original);
+      const replacement = this.registerMeshReplacement(original);
+      for (const sub of original.subShaders) {
+        for (const pass of sub.passes) {
+          if (pass.getTagValue("pipelineStage") === "Forward" && !hasNativePickPass(pass)) {
+            this.targets.set(pass, replacement);
+          }
+        }
+      }
     }
   }
 
@@ -197,7 +203,7 @@ export class RuntimePickPreparation {
       this.failure ||
       this.generated.has(source) ||
       isPickOcclusionPass(source) ||
-      source.getTagValue("pipelineStage") !== "Forward" ||
+      (source.getTagValue("pipelineStage") ?? "Forward") !== "Forward" ||
       macros.some((m) => m.name === PICK || this.ignoredSourceMacros.has(m.name))
     )
       return;
@@ -210,11 +216,7 @@ export class RuntimePickPreparation {
     if (classification.nonScene) return;
     let target = this.targets.get(source);
     if (!target) {
-      // Preserve native RENDERER_WORLD_PICK passes first, reuse the shared mesh pick shader
-      // for custom fragment shaders sharing Pipeline/DepthOnly, and fall back to occlusion otherwise.
-      const instructions = source as unknown as { _fragmentShaderInstructions: readonly unknown[] };
-      const contains = (value: unknown): boolean => value === PICK || (Array.isArray(value) && value.some(contains));
-      if (contains(instructions._fragmentShaderInstructions)) {
+      if (hasNativePickPass(source)) {
         target = source;
       } else if (classification.owner && standardMeshPickMode(classification.owner) !== null) {
         target = this.registerMeshReplacement(classification.owner);

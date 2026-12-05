@@ -1067,7 +1067,7 @@ export class AgentLoop {
               role: "user",
               content: formatSystemInjection(
                 "loop_guidance",
-                "本任务此前已有已提交（committed）的修改且无未解决运行错误，此后已连续多轮仅执行只读读取/查询/拾取/拍照。请核对用户目标与已有提交回执：若目标已满足，请立即停止额外 snapshot、pick 或只读排查并直接向用户汇报结果。"
+                "本任务此前已有已提交（committed）的修改，此后已连续多轮仅执行只读操作。请核对用户目标和工具回执，确认还有哪些步骤或错误待处理。若目标已满足，请停止额外读取、查询、拾取或拍照并向用户汇报结果。"
               )
             });
           }

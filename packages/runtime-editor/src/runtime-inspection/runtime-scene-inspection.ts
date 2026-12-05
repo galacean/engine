@@ -11,6 +11,8 @@ export interface RuntimeAuthoringIdentity extends RuntimeSourceIdentity {
 }
 export interface RuntimeEntityPathNode {
   entityId: number;
+  /** Parent of the first node when the path omits higher ancestors. */
+  parentId?: number;
   name: string;
   components: string[];
   authoring?: RuntimeAuthoringIdentity;
@@ -19,7 +21,7 @@ export interface RuntimePickIdentity {
   entityId: number;
   componentId: number;
   componentType: string;
-  /** Root-to-target runtime entity path captured with the pick, including each node's ID, name, components, and node-level authoring mapping. */
+  /** Up to 16 runtime entities ending at the target, in ancestor-first order. */
   entityPath?: RuntimeEntityPathNode[];
   /** Draw-local index, not an editable entity ID. */
   instanceIndex?: number;
@@ -148,12 +150,14 @@ export class RuntimeSceneInspection {
   }
   private entityPath(entity: Entity): RuntimeEntityPathNode[] {
     const path: RuntimeEntityPathNode[] = [];
-    for (let node: Entity | null = entity, depth = 0; node && depth < 16; node = node.parent, depth++) {
+    let node: Entity | null = entity;
+    for (; node && path.length < 16; node = node.parent) {
       if (node.destroyed || node.pendingDestroy) break;
       const authoring = this.source?.(node);
+      const { transform } = node;
       const components = node
         .getComponents(Component, [])
-        .filter((component) => component !== node.transform && !component.destroyed && !component.pendingDestroy)
+        .filter((component) => component !== transform && !component.destroyed && !component.pendingDestroy)
         .map(componentType);
       path.push({
         entityId: this.id(node),
@@ -161,6 +165,9 @@ export class RuntimeSceneInspection {
         components,
         ...(authoring ? { authoring: authoringIdentity(authoring) } : {})
       });
+    }
+    if (node && !node.destroyed && !node.pendingDestroy && path.length) {
+      path[path.length - 1].parentId = this.id(node);
     }
     return path.reverse();
   }

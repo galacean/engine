@@ -85,6 +85,7 @@ Pass "${shadow ? "ShadowCaster" : "DepthOnly"}" {
 /** Preserve organ tint and texture cutout while dissolving color, depth and shadows together. */
 export const PLANT_HARVEST_SHADER = plantTint
   .replace('Shader "Farming/PlantOrganTint"', 'Shader "Farming/HarvestDissolve"')
+  .replace(', runtimeMeshPick = "standard"', "")
   .replace('UsePass "Pipeline/ShadowCaster/Default/ShadowCaster"', depthPass(true))
   .replace('UsePass "Pipeline/DepthOnly/Default/DepthOnly"', depthPass(false))
   .replace('UsePass "Pipeline/SSRReceiver/Default/SSRReceiver"', "")

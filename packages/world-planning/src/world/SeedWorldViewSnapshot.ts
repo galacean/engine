@@ -13,7 +13,7 @@ import {
 } from "@galacean/engine-ai-chat/ai-chat/image-resources";
 import { SEED_WORLD_PHOTO_CONFIG } from "./SeedWorldPhotoConfig";
 import { DEFAULT_PHOTO_INK } from "./SeedWorldPhotoPalette";
-import { toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values";
+import { AgentValueError, toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values";
 import type { AgentValue, AgentViewImage, AgentViewObservation } from "@galacean/engine-ai-chat/ai-chat/agent-types";
 import type {
   RuntimeAuthoringIdentity,
@@ -25,6 +25,8 @@ export type ViewRef = RuntimePickIdentity;
 
 export interface ViewEntityTreeNode {
   entityId: number;
+  /** Direct parent outside the returned tree, if the branch is incomplete. */
+  parentId?: number;
   name: string;
   components?: string[];
   authoring?: RuntimeAuthoringIdentity;
@@ -108,31 +110,36 @@ function stripRefEntityPath(ref: ViewRef): Omit<ViewRef, "entityPath"> {
   return rest;
 }
 
-/** Merge root-to-hit entityPath chains into one pruned scene subtree without duplicating shared ancestors. */
+/** Merge the ancestry captured for the hits into a pruned scene tree. */
 export function buildViewEntityTree(refs: readonly ViewRef[]): ViewEntityTreeNode[] {
-  const byId = new Map<number, ViewEntityTreeNode>();
+  const byId = new Map<number, { node: ViewEntityTreeNode; parentId?: number }>();
   const roots: ViewEntityTreeNode[] = [];
   for (const ref of refs) {
-    const path = ref.entityPath;
-    if (!path?.length) continue;
-    let parent: ViewEntityTreeNode | undefined;
-    for (const step of path) {
-      let node = byId.get(step.entityId);
-      if (!node) {
-        node = {
+    let parentId: number | undefined;
+    for (const step of ref.entityPath ?? []) {
+      const existing = byId.get(step.entityId);
+      const knownParentId = parentId ?? step.parentId;
+      if (existing) {
+        existing.parentId ??= knownParentId;
+      } else {
+        const node = {
           entityId: step.entityId,
           name: step.name,
           ...(step.components.length ? { components: [...step.components] } : {}),
           ...(step.authoring ? { authoring: step.authoring } : {})
         };
-        byId.set(step.entityId, node);
-        if (parent) {
-          (parent.children ??= []).push(node);
-        } else {
-          roots.push(node);
-        }
+        byId.set(step.entityId, { node, parentId: knownParentId });
       }
-      parent = node;
+      parentId = step.entityId;
+    }
+  }
+  for (const { node, parentId } of byId.values()) {
+    const parent = parentId === undefined ? undefined : byId.get(parentId)?.node;
+    if (parent) {
+      (parent.children ??= []).push(node);
+    } else {
+      if (parentId !== undefined) node.parentId = parentId;
+      roots.push(node);
     }
   }
   return roots;
@@ -340,7 +347,7 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
     const { id, entry } = this.findImage(input.file_path);
     const release = this.pin(id);
     try {
-      const payload = input.points
+      const { entityTree, ...payload } = input.points
         ? (() => {
             const { snapshotId: _, hits, ...rest } = this.hitPoints(id, input.points);
             const refs = hits.flatMap((h) => (h.hit ? [h.hit.ref] : []));
@@ -348,7 +355,7 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
             return {
               ...rest,
               hits: hits.map((h) => (h.hit ? { ...h, hit: { ...h.hit, ref: stripRefEntityPath(h.hit.ref) } } : h)),
-              ...(entityTree.length ? { entityTree } : {})
+              entityTree
             };
           })()
         : (() => {
@@ -361,16 +368,23 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
             return {
               ...rest,
               items: items.map((item) => ({ ...item, ref: stripRefEntityPath(item.ref) })),
-              ...(entityTree.length ? { entityTree } : {})
+              entityTree
             };
           })();
-      return toAgentValue({
+      const response = {
         file_path: input.file_path,
         ...entry.frame.metadata,
         capturedWorldState: entry.state,
         queriedAt: new Date().toISOString(),
         ...payload
-      });
+      };
+      if (!entityTree.length) return toAgentValue(response);
+      try {
+        return toAgentValue({ ...response, entityTree });
+      } catch (error) {
+        if (!(error instanceof AgentValueError)) throw error;
+        return toAgentValue({ ...response, entityTreeTruncated: true });
+      }
     } finally {
       release();
     }

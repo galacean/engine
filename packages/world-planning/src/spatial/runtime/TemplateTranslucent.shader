@@ -5,7 +5,7 @@ Shader "Planning/TemplateTranslucent" {
     UsePass "Pipeline/SSRReceiver/Default/SSRReceiver"
     UsePass "Pipeline/SSRContributionDepth/Default/SSRContributionDepth"
     Pass "Forward" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", runtimeMeshPick = "vertex-alpha" }
       DepthState = { WriteEnabled = true; }
       CullMode rasterStateCullMode;
       RasterState = { CullMode = rasterStateCullMode; }

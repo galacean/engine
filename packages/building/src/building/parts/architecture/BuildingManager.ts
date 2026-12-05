@@ -8,6 +8,7 @@ import type { ConstructionTerrainSource } from "../../runtime/TerrainField";
 import { BuildingGroupComponent } from "./BuildingGroupComponent";
 import { BuildingPartComponent } from "./BuildingPartComponent";
 import { validateBuildingDraft } from "./BuildingCpu";
+import { validateBuildingPartEdit } from "./BuildingPartAuthoring";
 import type { BuildingCoreDraft, BuildingPartDef, ConnectionDef } from "../../core";
 import { placeBuildingGroup } from "../../partTypes";
 import { BuildingRuntime, buildingInstanceKey } from "./BuildingRuntime";
@@ -233,6 +234,7 @@ export class BuildingManager extends BuildingRuntime {
       throw Error("Building parent belongs to another scene or is destroyed");
     if (isInGeneratedBuildingOutput(parent)) throw Error("Cannot create author buildings under generated output");
     validateBuildingDraft(draft);
+    for (const part of draft.parts) validateBuildingPartEdit(part);
     const root = new Entity(this.engine, "Building");
     try {
       const groups = new Map<string, Entity>();
@@ -260,6 +262,7 @@ export class BuildingManager extends BuildingRuntime {
   update(part: BuildingPartComponent, definition: NonNullable<BuildingPartComponent["definition"]>) {
     if (part.destroyed || part.entity.scene !== this.entity.scene || isInGeneratedBuildingOutput(part.entity))
       throw Error("Unmanaged building part");
+    validateBuildingPartEdit(definition, part._rawDefinition);
     part.definition = definition;
   }
   /** Delete author members and their incoming/outgoing relations. Structural parts remove

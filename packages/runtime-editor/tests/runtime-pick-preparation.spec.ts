@@ -21,13 +21,13 @@ import {
 import { RuntimePickOcclusion, pickOcclusionPass } from "../src/runtime-inspection/runtime-pick-occlusion";
 import { RuntimePickPreparation } from "../src/runtime-inspection/runtime-pick-preparation";
 
-function makeForwardPass(name = "Forward"): ShaderPass {
+function makeForwardPass(name = "Forward", mode?: "standard" | "vertex-alpha"): ShaderPass {
   return new ShaderPass(
     name,
     [[0, "void main(){gl_Position=vec4(0.0);}"]],
     [[0, "void main(){gl_FragColor=vec4(1.0);}"]],
     ShaderLanguage.GLSLES300,
-    { pipelineStage: "Forward" }
+    { pipelineStage: "Forward", ...(mode ? { runtimeMeshPick: mode } : {}) }
   );
 }
 
@@ -645,7 +645,7 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
     }
   }
 
-  it("classifies built-in and Pipeline/DepthOnly shaders accurately while excluding custom depth passes", async () => {
+  it("requires Forward equivalence before substituting a mesh pick shader", async () => {
     const engine = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } });
     try {
       registerStubMeshPickShaders();
@@ -656,11 +656,11 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
 
       const translucentLike = Shader.create("TestPick/TemplateTranslucentLike", [
         standardDepthPass,
-        makeForwardPass("Forward")
+        makeForwardPass("Forward", "vertex-alpha")
       ])!;
       const vertexColorTreeLike = Shader.create("TestPick/VertexColorTreeLike", [
         vertexColorDepthPass,
-        makeForwardPass("Forward")
+        makeForwardPass("Forward", "vertex-alpha")
       ])!;
       const customDissolveDepth = new ShaderPass(
         "DepthOnly",
@@ -673,23 +673,26 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
         customDissolveDepth,
         makeForwardPass("Forward")
       ])!;
-      createdShaders.push(translucentLike, vertexColorTreeLike, customDissolveLike);
+      const sharedDepthCustomForward = Shader.create("TestPick/SharedDepthCustomForward", [
+        standardDepthPass,
+        makeForwardPass()
+      ])!;
+      createdShaders.push(translucentLike, vertexColorTreeLike, customDissolveLike, sharedDepthCustomForward);
 
       expect(standardMeshPickMode(depthOnly)).toBeNull();
       expect(standardMeshPickMode(Shader.find("Unlit"))).toBe("standard");
       expect(standardMeshPickMode(Shader.find("PBR"))).toBe("vertex-alpha");
       expect(standardMeshPickMode(Shader.find("BlinnPhong"))).toBe("vertex-alpha");
-      expect(standardMeshPickMode(translucentLike)).toBe("standard");
+      expect(standardMeshPickMode(translucentLike)).toBe("vertex-alpha");
       expect(standardMeshPickMode(vertexColorTreeLike)).toBe("vertex-alpha");
       expect(standardMeshPickMode(customDissolveLike)).toBeNull();
+      expect(standardMeshPickMode(sharedDepthCustomForward)).toBeNull();
 
       // Standard and vertex-alpha modes share canonical replacement shaders.
-      expect(meshPickShader(translucentLike)).toBe(meshPickShader(Shader.find("Unlit")!));
+      expect(meshPickShader(translucentLike)).toBe(meshPickShader(Shader.find("PBR")!));
       expect(meshPickShader(vertexColorTreeLike)).toBe(meshPickShader(Shader.find("PBR")!));
-      expect(meshPickShader(translucentLike)).not.toBe(meshPickShader(vertexColorTreeLike));
+      expect(meshPickShader(Shader.find("Unlit")!)).not.toBe(meshPickShader(vertexColorTreeLike));
 
-      // RuntimeMeshPickSource discovers custom fragment shaders reusing Pipeline/DepthOnly,
-      // and skips custom shaders with custom depth passes.
       const scene = engine.sceneManager.activeScene!;
       const camera = scene.createRootEntity("PickCam").addComponent(Camera);
       const mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
@@ -705,6 +708,10 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
       dissolveRenderer.mesh = mesh;
       const dissolveMat = new Material(engine, customDissolveLike);
       dissolveRenderer.setMaterial(dissolveMat);
+      const shiftedRenderer = scene.createRootEntity("Shifted").addComponent(MeshRenderer);
+      shiftedRenderer.mesh = mesh;
+      const shiftedMat = new Material(engine, sharedDepthCustomForward);
+      shiftedRenderer.setMaterial(shiftedMat);
 
       let nextId = 1;
       const ids = new WeakMap<object, number>();
@@ -725,18 +732,20 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
 
       expect(visitedBatches.map((b) => b.renderer)).toContain(mushroomRenderer);
       expect(visitedBatches.map((b) => b.renderer)).not.toContain(dissolveRenderer);
+      expect(visitedBatches.map((b) => b.renderer)).not.toContain(shiftedRenderer);
       // Single-instance auto-discovered MeshPickBatch must not synthesize a redundant instanceKey.
       expect(visitedBatches.find((b) => b.renderer === mushroomRenderer)?.key).toBeUndefined();
 
       mushroomMat.destroy(true);
       dissolveMat.destroy(true);
+      shiftedMat.destroy(true);
       mesh.destroy(true);
     } finally {
       engine.destroy();
     }
   });
 
-  it("RuntimePickPreparation routes Pipeline/DepthOnly custom shaders to meshPickShader while preserving native RENDERER_WORLD_PICK shaders", async () => {
+  it("prepares opted-in mesh passes, native picking, and occlusion for a mixed custom shader", async () => {
     const engine = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } });
     try {
       registerStubMeshPickShaders();
@@ -756,13 +765,13 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
       const depthOnly = Shader.find("Pipeline/DepthOnly")!;
       const standardDepthPass = depthOnly.subShaders[0].passes.find((p) => p.name === "DepthOnly")!;
 
-      const toonOutlined = Shader.create("TestPick/CuteZooToonOutlinedLike", [
+      const optedIn = Shader.create("TestPick/OptedIn", [
         standardDepthPass,
-        makeForwardPass("Forward"),
-        makeForwardPass("Outline")
+        makeForwardPass("Forward", "vertex-alpha")
       ])!;
-      const nativeWhitebox = Shader.create("TestPick/MetreWhiteboxLike", [
+      const mixed = Shader.create("TestPick/Mixed", [
         standardDepthPass,
+        makeForwardPass("Outline", "vertex-alpha"),
         new ShaderPass(
           "Forward",
           [[0, "void main(){gl_Position=vec4(0.0);}"]],
@@ -774,19 +783,21 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
           { pipelineStage: "Forward" }
         )
       ])!;
-      createdShaders.push(toonOutlined, nativeWhitebox);
+      createdShaders.push(optedIn, mixed);
 
-      const expectedReplacementPass = meshPickShader(toonOutlined).subShaders[0].passes[0];
-      observer!(toonOutlined.subShaders[0].passes[1], [ShaderMacro.getByName("RENDERER_HAS_SKIN")]);
-      observer!(toonOutlined.subShaders[0].passes[2], [ShaderMacro.getByName("RENDERER_HAS_SKIN")]);
-      observer!(nativeWhitebox.subShaders[0].passes[1], []);
+      const expectedReplacementPass = meshPickShader(optedIn).subShaders[0].passes[0];
+      const [, outline, native] = mixed.subShaders[0].passes;
+      observer!(optedIn.subShaders[0].passes[1], [ShaderMacro.getByName("RENDERER_HAS_SKIN")]);
+      observer!(outline, []);
+      observer!(native, []);
 
-      // Both Forward and Outline passes of toonOutlined share the single deduplicated replacement entry.
-      expect(queue).toHaveLength(2);
+      expect(queue).toHaveLength(3);
       expect(queue[0]!.pass).toBe(expectedReplacementPass);
       expect(queue[0]!.macros.map((m) => m.name)).toContain("RENDERER_WORLD_PICK");
-      expect(queue[1]!.pass).toBe(nativeWhitebox.subShaders[0].passes[1]);
-      expect(queue[1]!.macros.map((m) => m.name)).toContain("RENDERER_WORLD_PICK");
+      expect(queue[1]!.pass).toBe(pickOcclusionPass(outline).pass);
+      expect(queue[1]!.macros.map((m) => m.name)).not.toContain("RENDERER_WORLD_PICK");
+      expect(queue[2]!.pass).toBe(native);
+      expect(queue[2]!.macros.map((m) => m.name)).toContain("RENDERER_WORLD_PICK");
     } finally {
       engine.destroy();
     }

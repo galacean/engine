@@ -390,7 +390,7 @@ it("emits repairContext for TS2353/TS2561, TS2769, TS18046 and widened literal o
   checker.dispose();
 });
 
-it("injects post-commit loop_guidance after 3 consecutive read-only rounds while preserving tool reply adjacency", async () => {
+it.each([false, true])("preserves tool receipts and grounds post-commit guidance (activation fails: %s)", async (activationFails) => {
   request.mockReset();
   request.mockResolvedValueOnce({
     content: "",
@@ -428,6 +428,9 @@ it("injects post-commit loop_guidance after 3 consecutive read-only rounds while
         stored = draft;
         return { transactionId: "tx1" };
       },
+      activate() {
+        if (activationFails) throw Error("activation failed");
+      },
       discard() {}
     };
   };
@@ -439,6 +442,10 @@ it("injects post-commit loop_guidance after 3 consecutive read-only rounds while
     (m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="loop_guidance"')
   );
   expect(loopGuidanceIndex).toBeGreaterThan(0);
+  const receipt = finalCallMessages.find((m) => m.role === "tool" && m.toolCallId === "w1")!.content;
+  expect(typeof receipt === "string" && receipt.includes("activation failed")).toBe(activationFails);
+  expect(finalCallMessages[loopGuidanceIndex].content).toContain("工具回执");
+  expect(finalCallMessages[loopGuidanceIndex].content).not.toContain("无未解决运行错误");
   // Tool reply for r2 must stay immediately before loop_guidance user injection (adjacent to assistant tool call).
   expect(finalCallMessages[loopGuidanceIndex - 1]).toMatchObject({ role: "tool", toolCallId: "r2" });
 });

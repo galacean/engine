@@ -3,10 +3,24 @@ import { buildingAuthorMarker } from "./BuildingAuthorMarker";
 import { Component, Loader, Entity } from "@galacean/engine";
 import type { BuildingPartDef, ConnectionDef } from "../../core";
 import { BuildingManager } from "./BuildingManager";
+import { validateBuildingPartEdit } from "./BuildingPartAuthoring";
 
 /** One flat building part: a core part definition and the author connections it starts.
  * Node hierarchy owns grouping; units are not recursively expanded. */
 export class BuildingPartComponent extends Component {
+  /** @internal Validate Source edits independently of the deserialization setter. */
+  static _validateSourceEdit(
+    props: Readonly<Record<string, unknown>>,
+    previous?: Readonly<Record<string, unknown>>
+  ): void {
+    if (Object.hasOwn(props, "definition")) {
+      validateBuildingPartEdit(
+        props.definition as BuildingPartDef | null,
+        previous?.definition as BuildingPartDef | null
+      );
+    }
+  }
+
   readonly [buildingAuthorMarker] = true;
   private _inputRevision = 0;
   /** Runtime invalidation only; never part of the saved construction definition. */

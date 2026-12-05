@@ -4,7 +4,7 @@ Shader "Farming/PlantOrganTint" {
       UsePass "Pipeline/DepthOnly/Default/DepthOnly"
 
       Pass "Forward Pass" {
-        Tags { pipelineStage = "Forward"}
+        Tags { pipelineStage = "Forward", runtimeMeshPick = "standard" }
 
         RenderQueueType renderQueueType;
         BlendFactor sourceColorBlendFactor;

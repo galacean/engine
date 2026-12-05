@@ -403,12 +403,14 @@ describe("persistent explicit animal additions", () => {
     expect(Math.hypot(a1.x - a2.x, a1.z - a2.z)).toBeGreaterThanOrEqual(a1.footprint.radius + a2.footprint.radius);
 
     // If activation fails inside createAnimal, reject with spawn_activation_failed and roll back without poisoning later spawns.
-    failCreateOnce = true;
-    const failed = await host.spawn({ requestId: "deer-fail", typeId: "roe-deer-01", position: { x: 55, z: 55 } });
-    expect(failed.status).toBe("rejected");
-    expect(failed.reason).toBe("spawn_activation_failed");
-    expect(store.read(110513)).toHaveLength(2);
-    expect(host.population.actors).toHaveLength(2);
+    const retry = { requestId: "deer-fail", typeId: "roe-deer-01", position: { x: 55, z: 55 } };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      failCreateOnce = true;
+      expect(await host.spawn(retry)).toMatchObject({ status: "rejected", reason: "spawn_activation_failed" });
+      expect(store.read(110513)).toHaveLength(2);
+      expect(store.readRemovals(110513)).toEqual([]);
+      expect(host.population.actors).toHaveLength(2);
+    }
 
     // A later spawn of another species succeeds cleanly.
     const fox = await host.spawn({ requestId: "fox-1", typeId: "fox-01", position: { x: 42, z: 40 } });
@@ -458,5 +460,22 @@ describe("persistent explicit animal additions", () => {
     reloaded.restoreAdditions(reloaded.population);
     expect(reloaded.population.actors).toHaveLength(4);
     expect(reloaded.errors).toEqual([]);
+  });
+
+  it("reports a failed compensation and resumes the original stored birth on retry", async () => {
+    const state = project();
+    const store = new PlanningAnimalProjectAuthoring(state as any);
+    const host = runtime(store);
+    host.errors = [];
+    vi.spyOn(host, "addActor").mockImplementationOnce(() => { throw Error("activation failed"); });
+    const flush = state.flush;
+    vi.spyOn(state, "flush").mockImplementationOnce(flush).mockRejectedValueOnce(Error("checkpoint failed"));
+    const input = { requestId: "deer-retry", typeId: "roe-deer-01", position: { x: 55, z: 55 } };
+    const rejected = await host.spawn(input);
+    expect(rejected).toMatchObject({ status: "rejected", reason: "spawn_rollback_failed", id: expect.any(String) });
+    expect(store.read(110513).map((record) => record.instance.id)).toEqual([rejected.id]);
+    expect(await host.spawn({ ...input, position: { x: 56, z: 55 } })).toMatchObject({ reason: "request_id_conflict" });
+    expect(await host.spawn(input)).toMatchObject({ status: "accepted", id: rejected.id });
+    expect(store.read(110513)).toHaveLength(1);
   });
 });
