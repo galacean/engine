@@ -56,3 +56,32 @@ it.each(["terrain-patch", "terrain-feature"] as const)("local %s preserves roads
   expect(cold.buildings).toEqual(edited.buildings);
   expect(planningHeightmap(cold).sample(point)).toBeCloseTo(planningHeightmap(edited).sample(point),5);
 },120000);
+
+it("applies user terrain-patch above natural water basin carving without being flattened back to the lake bed", async () => {
+  const { createTemplatePlanningDocument } = await import("../src/spatial/WorldTemplateAuthoring");
+  const { planningHeightmap } = await import("../src/semantic-study/PlanningHeightmap");
+  const document = createTemplatePlanningDocument(110813, "low-poly");
+  const session = new PlanningSession(exportPlanningRecipe(document), undefined, document);
+  await session.initialize();
+  const before = session.result!.plan;
+  const lake = before.waters.find((w) => w.lake && w.outline.length >= 3);
+  expect(lake).toBeDefined();
+  const center = {
+    x: lake!.outline.reduce((s, p) => s + p.x, 0) / lake!.outline.length,
+    z: lake!.outline.reduce((s, p) => s + p.z, 0) / lake!.outline.length
+  };
+  const bedBefore = planningHeightmap(before).sample(center);
+  const next = session.export();
+  next.authoredResources = [
+    ...(next.authoredResources ?? []),
+    {
+      resourceId: "user-lake-mound",
+      resourceType: "terrain-patch",
+      properties: { x: center.x, z: center.z, radiusMetres: 4, heightDeltaMetres: 4 }
+    }
+  ];
+  expect((await session.load(next)).status).toBe("accepted");
+  const bedAfter = planningHeightmap(session.result!.plan).sample(center);
+  expect(bedAfter - bedBefore).toBeGreaterThan(3.5);
+  expect(bedAfter - bedBefore).toBeLessThan(4.5);
+}, 120000);

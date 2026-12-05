@@ -9,6 +9,11 @@ import {
   patchWaterQualitySettings,
   createWaterQualitySettings
 } from "../src/water/native/index";
+import {
+  WaterSpatialFieldChannel,
+  WaterSpatialFieldRegion,
+  type WaterSpatialFieldSample
+} from "../src/water/runtime/spatial/WaterSpatialFieldProvider";
 import { WaterBodyComponent as DirectWaterBody } from "../src/water/native/WaterBodyComponent";
 import { lake, terrain } from "./WaterFixtures";
 
@@ -67,4 +72,71 @@ it("clones author input independently and releases only its own borrowed materia
   } finally {
     engine.destroy();
   }
+});
+
+it("omits non-finite surfaceElevationMetres when WaterSystem.sample resolves a dry bank point inside the spatial field", () => {
+  const fakeBody = {
+    waterId: "lake-dry-bank",
+    configuration: { asset: { kind: "lake" } }
+  };
+  let wet = false;
+  const fakeHandle = {
+    active: true,
+    queryEnabled: true,
+    runtimeInterfaces: {
+      surface: {
+        sampleSurface: (
+          _pos: unknown,
+          out: { surfacePosition: { y: number }; waterDepth: number; waterBodyId: string }
+        ) => {
+          if (!wet) return false;
+          out.waterBodyId = "lake-dry-bank";
+          out.surfacePosition.y = 22.87;
+          out.waterDepth = 1.4;
+          return true;
+        }
+      },
+      surfaceFeatures: { velocity: false },
+      spatialField: {
+        sampleSpatialField: (_x: number, _z: number, out: WaterSpatialFieldSample) => {
+          out.resolved = true;
+          out.insideField = true;
+          out.wet = wet;
+          out.region = wet ? WaterSpatialFieldRegion.InsideWet : WaterSpatialFieldRegion.InsideDry;
+          out.validChannels =
+            WaterSpatialFieldChannel.ShoreSignedDistance |
+            WaterSpatialFieldChannel.ShoreNormal |
+            WaterSpatialFieldChannel.Current |
+            (wet ? WaterSpatialFieldChannel.Bathymetry : WaterSpatialFieldChannel.None);
+          out.surfaceHeight = wet ? 22.87 : Number.NaN;
+          out.bedHeight = wet ? 21.47 : Number.NaN;
+          out.waterDepth = wet ? 1.4 : 0;
+          out.shoreSignedDistance = wet ? -2.1 : 2.4;
+          return true;
+        }
+      }
+    }
+  };
+  const system = Object.assign(Object.create(WaterSystem.prototype), {
+    _revision: 1,
+    _runtimeState: { effectiveEnabled: true },
+    _bodies: new Map([["lake-dry-bank", fakeBody]]),
+    _host: { getBodyHandle: () => fakeHandle }
+  }) as WaterSystem;
+
+  // Dry bank inside spatial field bounds: resolved with shoreDistance, no NaN surfaceElevationMetres.
+  const drySample = system.sample(486, 498, "lake-dry-bank");
+  expect(drySample.water).toBe(false);
+  expect(drySample.status).toBe("resolved");
+  expect("surfaceElevationMetres" in drySample).toBe(false);
+  expect(drySample.shoreDistance).toEqual({ value: 2.4, quality: "actual" });
+  expect(drySample.bed).toEqual({ quality: "unsupported" });
+
+  // Control: wet center inside shoreline retains finite surfaceElevationMetres and bathymetry.
+  wet = true;
+  const wetSample = system.sample(494, 502, "lake-dry-bank");
+  expect(wetSample.water).toBe(true);
+  expect(wetSample.status).toBe("resolved");
+  expect(wetSample.surfaceElevationMetres).toBe(22.87);
+  expect(wetSample.bed).toEqual({ value: 21.47, quality: "actual" });
 });

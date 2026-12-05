@@ -20,6 +20,7 @@ import {
   type InstanceSourceEntity
 } from "./runtime-instance-source";
 import { Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
+import { Loader } from "@galacean/engine";
 import { queryPage, type QueryPageOptions } from "../query-page";
 
 export type RuntimeEntityPatch = Pick<
@@ -27,6 +28,17 @@ export type RuntimeEntityPatch = Pick<
   "name" | "position" | "rotation" | "scale" | "isActive" | "layer"
 >;
 const entityProperties = ["name", "position", "rotation", "scale", "isActive", "layer"] as const;
+
+function validateComponentEdit(
+  type: string,
+  props: GalaceanSourceValueRecord,
+  previous?: GalaceanSourceValueRecord
+): void {
+  const ctor = Loader.getClass(type) as
+    | { _validateSourceEdit?(props: GalaceanSourceValueRecord, previous?: GalaceanSourceValueRecord): void }
+    | undefined;
+  ctor?._validateSourceEdit?.(props, previous);
+}
 
 function instanceEntityPatch(
   instance: GalaceanInstanceSchema,
@@ -73,7 +85,8 @@ export class RuntimeSceneEdit {
 
   /** Replace owned sparse properties; retain unrelated properties and Prefab inheritance. */
   reconcileComponent(id: string, props: GalaceanSourceValueRecord, owned: readonly string[]): void {
-    const previous = this.readComponent(id).props ?? {};
+    const { type, props: previous = {} } = this.readComponent(id);
+    validateComponentEdit(type, props, previous);
     if (this.shared().components.some((record) => record.id === id)) {
       const next = {
         ...Object.fromEntries(Object.entries(previous).filter(([key]) => !owned.includes(key))),
@@ -502,6 +515,7 @@ export class RuntimeSceneEdit {
   }
 
   addComponent(entityId: string, input: Omit<GalaceanSourceComponentSchema, "id">): { id: string } {
+    if (input.props) validateComponentEdit(input.type, input.props);
     const scene = this.read();
     const entity = scene.entities.find((entity) => entity.id === entityId);
     const id = crypto.randomUUID();
@@ -538,9 +552,12 @@ export class RuntimeSceneEdit {
   updateComponent(id: string, props: GalaceanSourceValueRecord): void {
     const scene = this.read();
     const component = scene.components.find((component) => component.id === id);
-    if (component) component.props = { ...component.props, ...structuredClone(props) };
-    else {
+    if (component) {
+      validateComponentEdit(component.type, props, component.props);
+      component.props = { ...component.props, ...structuredClone(props) };
+    } else {
       const member = this.instanceComponent(scene, id);
+      validateComponentEdit(member.record.type, props, member.record.props);
       if (member.nested) {
         if (member.added) this.editNested(scene, member, "component.update", { props });
         else {

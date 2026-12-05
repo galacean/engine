@@ -62,7 +62,7 @@ return await editor.entity.create({ scene, name: "小房子", prefab: asset.path
 - 贴地房屋的根节点 Y 写 0，场景宿主按占地采样实际地表，包括山坡和高地。要在当地地面上抬高房身，设置 `foundation.height` 并按需选择实心台基或柱式台基。
 - 项目使用自定义建筑库时，从项目资产或已有建筑的 `assetLibrary` 取得对应虚拟路径。
 - 没有 `component.plan`，不要同时保存风格参数和最终构件这两份数据。
-- 后续修改高度或窗户时，直接更新实例的 BuildingPartComponent，不保存另一份 plan，也不用启动时重建脚本。需要重新生成时，由作者操作明确替换基础构件。
+- 后续修改已有建筑时，不保存另一份 plan，也不用启动时重建脚本：房屋墙高（`shared.house.height`）、屋顶轮廓/高度（`shared.house.roof`）和共用墙体材质/铺法改组节点上的 `BuildingGroupComponent.definition.shared`；窗户、门和抹灰面改对应构件的 `BuildingPartComponent`。需要重新生成时，由作者操作明确替换基础构件。
 - 可复用的 Prefab 通常保持局部原点，在 `entity.create` 中设置实例位置。不要把同一个世界位置同时写入两处。
 
 ## 检查本次发布
@@ -119,6 +119,11 @@ for (let i = 0; i < entityIds.length; i += 32) {
 3. 按[检查本次发布](#检查本次发布)确认生成完成后就汇报，不要逐档试色，也不要为了比色反复拍照。
 
 房屋没有 `plaster` 构件时，没有抹灰面，只能改砖色：在房屋组的 `shared.appearance.wall` 中选择 `wallColor`，浅色只有浅灰石砖。要整面纯色墙，需要先说明这个限制。
+
+## 修改已有建筑的屋顶高度、墙高或木墙
+
+- **修改屋顶高度、坡度或挑檐**。保留现有坡面时，在组节点的 `BuildingGroupComponent.definition.shared.house.roof` 修改共享参数。`roof.height` 是 `0..1` 的比例，默认 `0.35`。跨越平顶阈值（`0.1`），或进入、退出、旋转双坡人字顶时，先根据新参数生成匹配的屋顶构件与连接，再替换受影响的构件。双坡人字顶使用 `ridge_length: 1`，由 `ridge_direction` 决定哪两面有坡。整栋墙高使用组上的 `shared.house.height`（米）。
+- **把已有墙面换成木墙**。在房屋组的 `shared.brick` 使用 `{ source: "wooden_plank", bounds: { min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] }, scale: [0.32, 5, 0.3944], range: { min: [0.5, 0.001, 0.1], max: [1.5, 1, 3] } }`。若 `shared.house.wallUnit` 使用自定义尺寸 `{width, height, depth}`，将 `scale` 按顺序乘以 `depth / 0.1`、`width / 0.5`、`height / 0.4375`。`shared.courses` 使用 `{ type: "boardCourses", params: { footprint: shared.house.wallUnit } }`，颜色写入 `shared.appearance.wood`（`0..10`）。若抹灰遮住木墙，将抹灰节点上 `BuildingPartComponent.enabled` 设为 `false`。
 
 ## 完成判定与停止规则
 

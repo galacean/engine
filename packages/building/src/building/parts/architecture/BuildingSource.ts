@@ -1,6 +1,7 @@
 import type {} from "@galacean/engine-runtime-editor/runtime-editor/generated/editor-source-schema";
 import type { BuildingCoreDraft, ConnectionDef } from "../../core";
 import { validateBuildingDraft } from "./BuildingCpu";
+import { validateBuildingPartEdit } from "./BuildingPartAuthoring";
 
 export interface BuildingSourceOptions {
   /** Scene identity of the shared compilation frame. */
@@ -61,6 +62,7 @@ export function buildingDraftSource(
   components: GalaceanSourceComponentSchema[];
 } {
   validateBuildingDraft(draft);
+  for (const part of draft.parts) validateBuildingPartEdit(part);
   if (Object.keys(options.groupTransforms ?? {}).some((id) => !draft.groups.some((g) => g.id === id)))
     throw Error("Building Source transform references an unknown group");
   if (!options.id?.trim()) throw Error("Building Source requires a frame identity");

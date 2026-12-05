@@ -1053,18 +1053,19 @@ export class AgentLoop {
           postCommitReadOnlyRounds = 0;
           taskStaticReadPaths.clear();
           repeatedStaticReadRounds = 0;
-        } else if (
-          hasCommittedMutation &&
-          !batchHadWriteAttempt &&
-          calls.every((call) => call.decision.type !== "final")
-        ) {
+        } else if (batchHadWriteAttempt) {
+          postCommitReadOnlyRounds = 0;
+        } else if (hasCommittedMutation && calls.every((call) => call.decision.type !== "final")) {
           postCommitReadOnlyRounds += 1;
-          if (postCommitReadOnlyRounds > 0 && postCommitReadOnlyRounds % 6 === 0) {
+          if (
+            postCommitReadOnlyRounds === 3 ||
+            (postCommitReadOnlyRounds > 3 && (postCommitReadOnlyRounds - 3) % 2 === 0)
+          ) {
             appendTranscript({
               role: "user",
               content: formatSystemInjection(
                 "loop_guidance",
-                "本任务此前已有已提交（committed）的修改，此后已连续多轮仅执行只读读取/查询。请核对用户目标与已有提交及验证回执：若目标已满足且无明确未解决错误，请立即停止排查并向用户汇报结果，不要重复读取已读文件或拆解底层组件细节。"
+                "本任务已有已提交（committed）的修改，最近连续多轮仅执行了只读操作。请核对用户目标和工具回执，确认还有哪些步骤或错误待处理。若目标已满足，请停止额外读取、查询、拾取或拍照并向用户汇报结果。"
               )
             });
           }

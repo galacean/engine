@@ -3,7 +3,7 @@ Shader "Planning/TemplateVertexColorTree" {
     UsePass "Pipeline/ShadowCaster/Default/ShadowCaster"
     UsePass "Pipeline/DepthOnly/Default/DepthOnlyVertexColor"
     Pass "Forward" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", runtimeMeshPick = "vertex-alpha" }
       CullMode rasterStateCullMode;
       RasterState = { CullMode = rasterStateCullMode; }
       #include "ShaderLibrary/PBR/ForwardPassPBR.glsl"

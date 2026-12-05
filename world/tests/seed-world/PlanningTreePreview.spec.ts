@@ -8,7 +8,7 @@ import {
 import type { LandscapePlantInstance } from "@galacean/engine-vegetation/world/VegetationLandscapePlan";
 import type { PlanningNaturalVegetationRuntime as VegetationRuntime } from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime";
 import { PlanningTreePanel } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningTreePanel";
-import { PLANT_MATERIAL_SLOTS } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters";
+import { PLANT_MATERIAL_SLOTS, plantMaterialField } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters";
 import { planningVegetationCatalog } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningVegetationCatalog";
 import {
   encodePlantPigment,
@@ -142,7 +142,7 @@ describe("immediate tree appearance", () => {
       patchVegetationColor(undefined, owner, { foliageColorRgb: [0, 0, 255] })!
     ]);
     const runtime = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
-      plan: { flowerRegions: [region] },
+      plan: { parameters: { seed: 1 }, flowerRegions: [region] },
       localColors,
       previewColors: new Map(),
       materialParameters: {}
@@ -162,6 +162,30 @@ describe("immediate tree appearance", () => {
       getAuthoringSnapshot: () => snapshot as ReturnType<VegetationRuntime["getAuthoringSnapshot"]>
     });
     expect(asset!.relations?.parent).toMatchObject({ kind: "flower-field", source: "authored", id: owner.id });
+  });
+
+  it("preserves explicit HDR and zero channels over the oil-paint template palette", async () => {
+    const { PlanningNaturalVegetationRuntime } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime"
+    );
+    const slot = PLANT_MATERIAL_SLOTS.find(({ assetId, role }) => /birch/i.test(assetId) && role === "leaf")!;
+    const materialParameters: Record<string, number> = {};
+    const runtime = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
+      plan: { parameters: { seed: 101, worldTemplate: { id: "oil-paint" } } },
+      previewColors: new Map(),
+      materialParameters
+    });
+    const data = shaderData(ShaderDataGroup.Renderer);
+    data.setVector4("renderer_AssetAssemblyColor", new Vector4(1, 1, 1, 1));
+    const instance = { id: "tree", assetId: slot.assetId, layerId: "乔木" };
+    const binding = { materialId: slot.materialId, renderer: { shaderData: data }, authoredColorScale: [0.5, 1, 1] };
+    const palette = runtime.plantColor(instance, binding);
+    materialParameters[plantMaterialField(slot.assetId, slot.materialId, "r")] = 4;
+    materialParameters[plantMaterialField(slot.assetId, slot.materialId, "g")] = 0;
+    const authored = runtime.plantColor(instance, binding);
+    expect(authored.x).toBe(2);
+    expect(authored.y).toBe(0);
+    expect(authored.z).toBe(palette.z);
   });
   it("ignores a removed controller's late blur after a part, species or publication switch", () => {
     const previewAppearance = vi.fn(),
@@ -323,4 +347,86 @@ describe("immediate tree appearance", () => {
       }
     });
   });
+
+  it("rebuilds authored flower-brush regions incrementally on create, update and delete", async () => {
+    const { createTemplatePlanningDocument } = await import(
+      "@galacean/engine-world-planning/spatial/WorldTemplateAuthoring"
+    );
+    const { generatePlanningDocument } = await import("@galacean/engine-world-planning/spatial/PlanningRuntime");
+    const { planningHeightmap } = await import("@galacean/engine-world-planning/semantic-study/PlanningHeightmap");
+    const { planningSpatialSnapshotReader } = await import(
+      "../../demos/seed-world/src/planning/spatial/runtime/PlanningSpatialQueries"
+    );
+    const { PlanningNaturalVegetation } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation"
+    );
+    const { PlanningNaturalVegetationRuntime } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime"
+    );
+    const { PLANT_SPECIES_CATALOG } = await import("@galacean/engine-vegetation/asset-assembly/PlantSpeciesCatalog");
+    const { SEED_WORLD_POPULATION_CELL_METRES: cell } = await import(
+      "@galacean/engine-world-planning/runtime/SeedWorldPopulationPlan"
+    );
+
+    const doc0 = createTemplatePlanningDocument(432706310, "low-poly");
+    const r0 = generatePlanningDocument(doc0);
+    const brushId = "agent-incremental-flower-brush";
+    const x = 513.5,
+      z = 508.6;
+
+    // 1. Incremental create must materialize a FlowerRegion and emit flowers in compileCell.
+    const docCreate = structuredClone(doc0);
+    docCreate.authoredResources = [
+      ...(docCreate.authoredResources ?? []),
+      {
+        resourceId: brushId,
+        resourceType: "vegetation-brush",
+        contentHash: "create-flower-hash",
+        properties: { category: "flower", distributionKind: "area", x, z, radiusMetres: 3, densityScale: 1 }
+      }
+    ];
+    const rCreate = generatePlanningDocument(docCreate, r0);
+    const createdRegion = (rCreate.plan.flowerRegions ?? []).find((region) => region.ownerId === brushId);
+    expect(createdRegion).toBeDefined();
+
+    const native = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
+      plan: rCreate.plan,
+      metadataSources: new Map()
+    });
+    native.populateMetadataFromCatalog(PLANT_SPECIES_CATALOG);
+    const { fields, population } = planningSpatialSnapshotReader({ result: rCreate })();
+    const planner = new PlanningNaturalVegetation(
+      rCreate.plan,
+      planningHeightmap(rCreate.plan),
+      fields,
+      population,
+      native.buildPlantAssetsFromMetadata()
+    );
+    let flowerCount = 0;
+    for (let cz = Math.floor((z - 3) / cell); cz <= Math.floor((z + 3) / cell); cz++) {
+      for (let cx = Math.floor((x - 3) / cell); cx <= Math.floor((x + 3) / cell); cx++) {
+        for (const plant of planner.compileCell(cx, cz).instances) {
+          if (plant.layerId === "零星野花" && plant.scopeId === createdRegion!.id) flowerCount++;
+        }
+      }
+    }
+    expect(flowerCount).toBeGreaterThan(0);
+
+    // 2. Incremental update must update the FlowerRegion area.
+    const docUpdate = structuredClone(docCreate);
+    const updatedBrush = docUpdate.authoredResources!.find((item) => item.resourceId === brushId)!;
+    if (updatedBrush.resourceType !== "vegetation-brush") throw new Error("Unexpected resource type");
+    updatedBrush.contentHash = "update-flower-hash";
+    updatedBrush.properties.radiusMetres = 6;
+    const rUpdate = generatePlanningDocument(docUpdate, rCreate);
+    const updatedRegion = (rUpdate.plan.flowerRegions ?? []).find((region) => region.ownerId === brushId);
+    expect(updatedRegion).toBeDefined();
+    expect(updatedRegion!.areaM2).toBeGreaterThan(createdRegion!.areaM2 * 3);
+
+    // 3. Incremental delete must remove the FlowerRegion.
+    const docDelete = structuredClone(docUpdate);
+    docDelete.authoredResources = docDelete.authoredResources!.filter((item) => item.resourceId !== brushId);
+    const rDelete = generatePlanningDocument(docDelete, rUpdate);
+    expect((rDelete.plan.flowerRegions ?? []).some((region) => region.ownerId === brushId)).toBe(false);
+  }, 60_000);
 });

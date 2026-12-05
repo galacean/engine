@@ -335,20 +335,22 @@ export class PlanningAnimalHabitat {
   }
 
   /**
-   * Ground one deterministic candidate inside the fixed spawn circle.
-   * The entire footprint must fit; existing occupants are never moved to make room.
+   * Ground one candidate and check its whole footprint against physical support and solids.
+   * Natural placements also respect the fixed habitat range.
    */
   samplePosition(
     point: PlanPoint,
     radius: number,
     occupied: readonly PlanningAnimalOccupant[],
     bodyHeightM = radius * 2,
-    medium: PlanningAnimalMedium = "ground"
+    medium: PlanningAnimalMedium = "ground",
+    placement: "natural" | "summon" = "natural"
   ): AnimalPopulationPosition | undefined {
     if (!validShape(radius, bodyHeightM)) return;
     for (const other of occupied)
       if ((other.x - point.x) ** 2 + (other.z - point.z) ** 2 < (other.radius + radius) ** 2) return;
-    if (!this.traverseXY(point.x, point.z, point.x, point.z, radius, bodyHeightM, this.range.spawnRadius, medium)) return;
+    const range = placement === "natural" ? this.range.spawnRadius : undefined;
+    if (!this.traverseXY(point.x, point.z, point.x, point.z, radius, bodyHeightM, range, medium)) return;
     return { x: point.x, y: this.heightAt(point.x, point.z, medium, bodyHeightM)!, z: point.z };
   }
 
@@ -569,7 +571,7 @@ export class PlanningAnimalHabitat {
     tz: number,
     radius: number,
     height: number,
-    rangeRadius: number,
+    rangeRadius: number | undefined,
     medium: PlanningAnimalMedium
   ): boolean {
     if (
@@ -582,7 +584,7 @@ export class PlanningAnimalHabitat {
       return false;
     // A disk is convex: keeping both swept-disk endpoints inside its reduced radius
     // guarantees the complete movement footprint remains inside the fixed roaming circle.
-    const area = this.range.distribution;
+    const area = rangeRadius === undefined ? undefined : this.range.distribution;
     if (
       area &&
       (fx - radius < area.minX ||
@@ -595,10 +597,10 @@ export class PlanningAnimalHabitat {
         tz + radius > area.maxZ)
     )
       return false;
-    const availableRadius = rangeRadius - radius;
-    if (!area && availableRadius < 0) return false;
-    const availableSquared = availableRadius * availableRadius;
-    if (!area) {
+    if (!area && rangeRadius !== undefined) {
+      const availableRadius = rangeRadius - radius;
+      if (availableRadius < 0) return false;
+      const availableSquared = availableRadius * availableRadius;
       const fdx = fx - this.origin.x,
         fdz = fz - this.origin.z;
       const tdx = tx - this.origin.x,

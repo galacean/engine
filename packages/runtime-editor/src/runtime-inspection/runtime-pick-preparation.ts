@@ -1,8 +1,12 @@
 import { Shader, ShaderMacro, ShaderPass, type Engine } from "@galacean/engine";
-import { meshPickShader } from "./runtime-mesh-picking";
+import {
+  hasNativePickPass,
+  meshPickShader,
+  standardMeshPickMode,
+  WORLD_PICK_MACRO as PICK
+} from "./runtime-mesh-picking";
 import { isPickOcclusionPass, pickOcclusionPass } from "./runtime-pick-occlusion";
 
-const PICK = "RENDERER_WORLD_PICK";
 type Work = { pass: ShaderPass; macros: readonly ShaderMacro[] };
 
 const ENGINE_NON_SCENE_PICK_SHADER_PREFIXES = ["PostProcess/", "Blit/", "Sky/", "Lighting/", "2D/"] as const;
@@ -25,17 +29,20 @@ const PICK_STRIPPED_MACROS = new Set([
   "SSR_PACKED_HDR_REINHARD"
 ]);
 
-function isNonScenePickPass(
+type PassClassification = { nonScene: boolean; owner?: Shader };
+
+function classifyPickPass(
   pass: ShaderPass,
   prefixes: readonly string[],
-  cache: WeakMap<ShaderPass, boolean>,
+  cache: WeakMap<ShaderPass, PassClassification>,
   scannedShaders: WeakSet<Shader>
-): boolean {
+): PassClassification {
   const cached = cache.get(pass);
   if (cached !== undefined) return cached;
   if ((pass as unknown as { _feedbackVaryings?: readonly string[] })._feedbackVaryings?.length) {
-    cache.set(pass, true);
-    return true;
+    const result: PassClassification = { nonScene: true };
+    cache.set(pass, result);
+    return result;
   }
   const registry = (Shader as unknown as { _shaderMap?: Readonly<Record<string, Shader | readonly Shader[]>> })
     ._shaderMap;
@@ -46,9 +53,10 @@ function isNonScenePickPass(
         if (!shader || scannedShaders.has(shader) || !Array.isArray(shader.subShaders)) continue;
         scannedShaders.add(shader);
         const skip = prefixes.some((prefix) => shader.name.startsWith(prefix));
+        const info: PassClassification = { nonScene: skip, owner: shader };
         for (const sub of shader.subShaders) {
           for (const candidate of sub.passes) {
-            cache.set(candidate, skip);
+            cache.set(candidate, info);
           }
         }
       }
@@ -56,8 +64,9 @@ function isNonScenePickPass(
     const resolved = cache.get(pass);
     if (resolved !== undefined) return resolved;
   }
-  cache.set(pass, false);
-  return false;
+  const fallback: PassClassification = { nonScene: false };
+  cache.set(pass, fallback);
+  return fallback;
 }
 
 export interface RuntimePickPreparationOptions {
@@ -85,7 +94,7 @@ export class RuntimePickPreparation {
   private readonly generated = new WeakSet<ShaderPass>();
   private readonly ignoredPrefixes: string[] = [...ENGINE_NON_SCENE_PICK_SHADER_PREFIXES];
   private readonly ignoredSourceMacros = new Set<string>(ENGINE_SKIPPED_PICK_SOURCE_MACROS);
-  private nonScenePassCache = new WeakMap<ShaderPass, boolean>();
+  private passClassificationCache = new WeakMap<ShaderPass, PassClassification>();
   private scannedShaders = new WeakSet<Shader>();
   private readonly requested = new WeakMap<ShaderPass, Set<string>>();
   private readonly queue: Work[] = [];
@@ -124,6 +133,13 @@ export class RuntimePickPreparation {
     });
   }
 
+  private registerMeshReplacement(original: Shader): ShaderPass {
+    const replacement = meshPickShader(original).subShaders[0].passes[0];
+    this.generated.add(replacement);
+    this.meshReplacements.add(replacement);
+    return replacement;
+  }
+
   private ensureMeshReplacements(): void {
     if (this.meshReplacementsInitialized) return;
     this.meshReplacementsInitialized = true;
@@ -131,13 +147,14 @@ export class RuntimePickPreparation {
     for (const name of ["PBR", "Unlit", "BlinnPhong"]) {
       const original = Shader.find(name);
       if (!original) continue;
-      const replacement = meshPickShader(original).subShaders[0].passes[0];
-      this.generated.add(replacement);
-      this.meshReplacements.add(replacement);
-      for (const sub of original.subShaders)
+      const replacement = this.registerMeshReplacement(original);
+      for (const sub of original.subShaders) {
         for (const pass of sub.passes) {
-          if (pass.getTagValue("pipelineStage") === "Forward") this.targets.set(pass, replacement);
+          if (pass.getTagValue("pipelineStage") === "Forward" && !hasNativePickPass(pass)) {
+            this.targets.set(pass, replacement);
+          }
         }
+      }
     }
   }
 
@@ -168,7 +185,7 @@ export class RuntimePickPreparation {
       }
     }
     if (changed) {
-      this.nonScenePassCache = new WeakMap<ShaderPass, boolean>();
+      this.passClassificationCache = new WeakMap<ShaderPass, PassClassification>();
       this.scannedShaders = new WeakSet<Shader>();
     }
   }
@@ -186,18 +203,26 @@ export class RuntimePickPreparation {
       this.failure ||
       this.generated.has(source) ||
       isPickOcclusionPass(source) ||
-      isNonScenePickPass(source, this.ignoredPrefixes, this.nonScenePassCache, this.scannedShaders) ||
-      source.getTagValue("pipelineStage") !== "Forward" ||
+      (source.getTagValue("pipelineStage") ?? "Forward") !== "Forward" ||
       macros.some((m) => m.name === PICK || this.ignoredSourceMacros.has(m.name))
     )
       return;
+    const classification = classifyPickPass(
+      source,
+      this.ignoredPrefixes,
+      this.passClassificationCache,
+      this.scannedShaders
+    );
+    if (classification.nonScene) return;
     let target = this.targets.get(source);
     if (!target) {
-      // This bridge inspects the existing public picking branch; it does not invent
-      // a replacement vertex program for an unknown custom renderer.
-      const instructions = source as unknown as { _fragmentShaderInstructions: readonly unknown[] };
-      const contains = (value: unknown): boolean => value === PICK || (Array.isArray(value) && value.some(contains));
-      target = contains(instructions._fragmentShaderInstructions) ? source : pickOcclusionPass(source).pass;
+      if (hasNativePickPass(source)) {
+        target = source;
+      } else if (classification.owner && standardMeshPickMode(classification.owner) !== null) {
+        target = this.registerMeshReplacement(classification.owner);
+      } else {
+        target = pickOcclusionPass(source).pass;
+      }
       this.targets.set(source, target);
       if (target !== source) this.generated.add(target);
     }

@@ -9,7 +9,8 @@ description: 检查实时运行中实体和组件的只读状态（如 pick 命�
 
 - 它们不修改项目文件，也不替代 `editor.*`（编辑 Scene 节点见 [scene-nodes](skills/scene-nodes/SKILL.md) 与 [components](skills/components/SKILL.md)）。
 - 不要把规划实体 ID 或 Scene Source ID 传给 `tools.runtime.*`。
-- **按运行时 ID 批量查询组件**：已有 `entityId` 时，用 `tools.runtime.component.query({ entityIds: [...], type })` 批量找到组件（每项在 `items[].components`），再用 `tools.runtime.component.read({ items: [{ componentId, fields }] })` 批量读所需字段。缺少 `entityId` 时，用 `tools.runtime.entity.children` 分页，从场景根节点或已知父节点开始。按 `nextOffset` 继续同一列表，按返回的子节点关系缩小范围，找到目标后结束搜索。小范围查询可在一次 `execute` 中完成。
+- **先看 `pick` 的 `entityTree` 与 `region` 屏幕位置**。子树合并本页命中节点附近的祖先路径，与 `hits` / `items` 中的 `ref.entityId` 对应。分支起点的 `parentId` 指向树外的直接父节点，可通过 `runtime.entity.inspect` 继续向上查询。若返回 `entityTreeTruncated: true`，可缩小分页，或用命中 ID 查询所需节点。找到 `authoring.componentQuery` 后可以用 `editor.component.query` 核对归属。`pick({ region })` 默认返回前 20 项（按 `visiblePixels` 降序，支持 `offset` / `limit` 分页），同时返回 `screenCenter` 与 `screenBounds`，便于区分同屏物体。
+- **按运行时 ID 批量查询组件**：已有 `entityId`（含 `entityTree` / `entityPath` 中任一级的 `entityId`）时，用 `tools.runtime.component.query({ entityIds: [...], type })` 批量找到组件（每项在 `items[].components`），再用 `tools.runtime.component.read({ items: [{ componentId, fields }] })` 批量读所需字段。缺少 `entityId` 时，用 `tools.runtime.entity.children` 分页，从场景根节点或已知父节点开始。按 `nextOffset` 继续同一列表，按返回的子节点关系缩小范围，找到目标后结束搜索。小范围查询可在一次 `execute` 中完成。
 
 ## 接口索引
 

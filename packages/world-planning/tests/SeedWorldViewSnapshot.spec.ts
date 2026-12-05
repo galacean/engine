@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
   SeedWorldViewSnapshots,
+  buildViewEntityTree,
   createViewAnnotation,
   rasterizeViewRegion,
   type ViewFrame,
@@ -72,6 +73,80 @@ it("never exports during capture, pinning, editing or undo; caches each submitte
   expect(frame.image.dispose).toHaveBeenCalledOnce();
   await Promise.resolve(); // Deferred GPU destruction settles before returning its reservation.
   expect(views.budget.stats.total).toBe(0);
+});
+
+it("reconnects an incomplete hit path in either order and exposes an unresolved parent", () => {
+  const root = { entityId: 1, name: "parent", components: [] };
+  const branch = { entityId: 2, name: "branch", components: [] };
+  const leaf = { entityId: 3, name: "leaf", components: ["MeshRenderer"] };
+  const shallow = { entityId: 1, componentId: 4, componentType: "MeshRenderer", entityPath: [root] };
+  const deep = {
+    entityId: 3,
+    componentId: 5,
+    componentType: "MeshRenderer",
+    entityPath: [{ ...branch, parentId: 1 }, leaf]
+  };
+  expect(buildViewEntityTree([deep])).toMatchObject([{ entityId: 2, parentId: 1 }]);
+  const expected = [{ entityId: 1, name: "parent", children: [{ entityId: 2, name: "branch", children: [leaf] }] }];
+  expect(buildViewEntityTree([deep, shallow])).toEqual(expected);
+  expect(buildViewEntityTree([shallow, deep])).toEqual(expected);
+});
+
+it("keeps the requested region page when disjoint branches exceed the entity tree budget", async () => {
+  const count = 100;
+  const frame = fixture();
+  const views = new SeedWorldViewSnapshots(() => ({
+    ...frame,
+    width: count,
+    height: 1,
+    image: {
+      ...frame.image,
+      width: count,
+      height: 1,
+      export: async () => ({ width: count, height: 1, blob: new Blob(["img"], { type: "image/jpeg" }) })
+    },
+    identities: {
+      ...frame.identities,
+      byteLength: count * 4,
+      read(x, _y, width) {
+        const pixels = new Uint8Array(width * 4);
+        for (let i = 0; i < width; i++) pixels[i * 4] = x + i + 1;
+        return pixels;
+      },
+      resolve(id) {
+        const entityId = id * 100;
+        return {
+          entityId,
+          componentId: entityId + 1,
+          componentType: "MeshRenderer",
+          entityPath: Array.from({ length: 16 }, (_, i) => ({
+            entityId: entityId - 15 + i,
+            name: `asset-node-${id}-${i}`,
+            components: i === 15 ? ["MeshRenderer"] : []
+          }))
+        };
+      }
+    }
+  }), () => "a");
+  try {
+    const shot = await views.snapshot(new AbortController().signal);
+    const input = {
+      file_path: shot.imagePath!,
+      region: {
+        kind: "polygon" as const,
+        points: [{ x: 0, y: 0 }, { x: count, y: 0 }, { x: count, y: 1 }, { x: 0, y: 1 }]
+      }
+    };
+    const smallPage = views.pick({ ...input, limit: 20 });
+    expect(smallPage).toMatchObject({ matchedCount: count, nextOffset: 20, complete: false });
+    expect(smallPage).toHaveProperty("entityTree");
+    const fullPage = views.pick({ ...input, limit: count }) as Record<string, unknown>;
+    expect(fullPage).toMatchObject({ matchedCount: count, complete: true, entityTreeTruncated: true });
+    expect(fullPage.items).toHaveLength(count);
+    expect(fullPage).not.toHaveProperty("entityTree");
+  } finally {
+    views.dispose();
+  }
 });
 
 it("freezes marks at submission and retains textures while an unpinned export is still pending", async () => {
@@ -283,14 +358,52 @@ it("accepts an unmarked screenshot and retains the original image", async () => 
   task.release();
 });
 
-it("retains a captured runtime identity without business classification", async () => {
+it("retains a captured runtime identity without business classification and reports region screen bounds", async () => {
   const frame = fixture();
+  const entityPath = [
+    {
+      entityId: 1,
+      name: "PondRockB",
+      components: ["PlaceModel"],
+      authoring: {
+        scene: "Main.scene",
+        entityId: "authored-rock-b",
+        componentQuery: { scene: "Main.scene", entityId: "authored-rock-b" }
+      }
+    },
+    { entityId: 10, name: "stone_largeD", components: ["SkinnedMeshRenderer"] }
+  ];
+  const baseResolve = frame.identities.resolve;
+  frame.identities.resolve = (id: number) => {
+    const ref = baseResolve(id);
+    return id === 1 && ref ? { ...ref, entityPath } : ref;
+  };
 
   const views = new SeedWorldViewSnapshots(() => frame, () => "same-authoring-state");
   const id = (await views.capture()).snapshotId;
   const hit = views.hitPoints(id, [{ x: 0.25, y: 0.25 }]).hits[0]!.hit!;
-  expect(hit.ref).toEqual({ entityId: 10, componentId: 11, componentType: "SkinnedMeshRenderer" });
-  expect(views.queryRegion(id, polygon, { componentTypes: ["SkinnedMeshRenderer"] }).items).toEqual([{ ...hit, visiblePixels: 4 }]);
+  expect(hit.ref).toEqual({
+    entityId: 10,
+    componentId: 11,
+    componentType: "SkinnedMeshRenderer",
+    entityPath
+  });
+  expect(views.queryRegion(id, polygon, { componentTypes: ["SkinnedMeshRenderer"] }).items).toEqual([
+    {
+      ...hit,
+      visiblePixels: 4,
+      screenBounds: [0, 0, 1, 1],
+      screenCenter: [0.5, 0.5]
+    }
+  ]);
+  expect(views.queryRegion(id, polygon, { componentTypes: ["MeshRenderer"] }).items).toEqual([
+    {
+      ref: { entityId: 20, componentId: 21, componentType: "MeshRenderer" },
+      visiblePixels: 6,
+      screenBounds: [1, 0, 2, 1.5],
+      screenCenter: [1.5, 0.8]
+    }
+  ]);
 });
 
 it("does not read any identity pixels at capture and coalesces nearby pointers", async () => {
@@ -580,5 +693,102 @@ it("quantizes floating-point annotation coordinates cleanly so multi-circle free
   const serializedBytes = new TextEncoder().encode(JSON.stringify(saved)).byteLength;
   expect(saved.annotations).toHaveLength(6);
   expect(serializedBytes).toBeLessThan(65536);
+  views.dispose();
+});
+
+it("merges pick entityPath chains into a single pruned entityTree, caps default region limit at 20, and bounds payload bytes", async () => {
+  const authoring = {
+    scene: "Main.scene",
+    entityId: "building-group:1",
+    componentQuery: { scene: "Main.scene", entityId: "building-group:1" }
+  };
+  const sharedPrefix = [
+    { entityId: 1, name: "Seed World Runtime", components: ["SeedDemoFrame"] },
+    { entityId: 2, name: "Seed World 1910587121", components: [] },
+    { entityId: 3, name: "BuildingGroup", components: ["BuildingOutputOwner"], authoring }
+  ];
+  // 8x8 identity buffer holding 50 distinct visible entities sharing the same ancestor prefix.
+  const refs = Array.from({ length: 50 }, (_, i) => ({
+    entityId: 100 + i,
+    componentId: 200 + i,
+    componentType: "MeshRenderer",
+    entityPath: [...sharedPrefix, { entityId: 100 + i, name: `wall-part-${i}`, components: ["MeshRenderer"] }]
+  }));
+  const frame: ViewFrame = {
+    image: {
+      texture: {} as import("@galacean/engine").Texture2D,
+      width: 80,
+      height: 80,
+      dispose: vi.fn(),
+      export: vi.fn(async () => ({ width: 80, height: 80, blob: new Blob(["img"], { type: "image/jpeg" }) }))
+    },
+    width: 8,
+    height: 8,
+    identities: {
+      identityBits: 14,
+      estimatedPosition: () => [1, 2, 3],
+      byteLength: 256,
+      read: (x, y, w, h) => {
+        const out = new Uint8Array(w * h * 4);
+        for (let iy = 0; iy < h; iy++)
+          for (let ix = 0; ix < w; ix++) {
+            const idx = (y + iy) * 8 + (x + ix);
+            out[(iy * w + ix) * 4] = idx < 50 ? idx + 1 : 0;
+          }
+        return out;
+      },
+      resolve: (id) => refs[id - 1],
+      dispose: vi.fn()
+    }
+  };
+  const views = new SeedWorldViewSnapshots(() => frame, () => "a");
+  const shot = await views.snapshot(new AbortController().signal);
+
+  // 1. Multi-point pick hitting the same entity 16 times emits entityTree once and strips entityPath from each hit.ref.
+  const repeatedPoints = Array.from({ length: 16 }, () => ({ x: 5, y: 5 }));
+  const pointsPick = views.pick({ file_path: shot.imagePath!, points: repeatedPoints }) as Record<string, unknown>;
+  const hits = pointsPick.hits as Array<{ hit: { ref: Record<string, unknown> } }>;
+  expect(hits).toHaveLength(16);
+  expect(hits.every((h) => !("entityPath" in h.hit.ref))).toBe(true);
+  expect(pointsPick.entityTree).toEqual([
+    {
+      entityId: 1,
+      name: "Seed World Runtime",
+      components: ["SeedDemoFrame"],
+      children: [
+        {
+          entityId: 2,
+          name: "Seed World 1910587121",
+          children: [
+            {
+              entityId: 3,
+              name: "BuildingGroup",
+              components: ["BuildingOutputOwner"],
+              authoring,
+              children: [{ entityId: 100, name: "wall-part-0", components: ["MeshRenderer"] }]
+            }
+          ]
+        }
+      ]
+    }
+  ]);
+  expect(JSON.stringify(pointsPick).length).toBeLessThan(3000);
+
+  // 2. Region pick defaults to limit=20 (paginated), merges shared ancestors once, and stays compact.
+  const regionPick = views.pick({
+    file_path: shot.imagePath!,
+    region: { kind: "polygon", points: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 80 }, { x: 0, y: 80 }] }
+  }) as Record<string, unknown>;
+  const items = regionPick.items as Array<{ ref: Record<string, unknown> }>;
+  expect(regionPick.matchedCount).toBe(50);
+  expect(items).toHaveLength(20);
+  expect(regionPick.complete).toBe(false);
+  expect(regionPick.nextOffset).toBe(20);
+  expect(items.every((it) => !("entityPath" in it.ref))).toBe(true);
+  const tree = regionPick.entityTree as Array<{ children: Array<{ children: Array<{ children: unknown[] }> }> }>;
+  expect(tree).toHaveLength(1);
+  expect(tree[0]!.children[0]!.children[0]!.children).toHaveLength(20);
+  expect(JSON.stringify(regionPick).length).toBeLessThan(8000);
+
   views.dispose();
 });

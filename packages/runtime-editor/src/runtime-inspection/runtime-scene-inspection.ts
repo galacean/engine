@@ -9,10 +9,20 @@ export interface RuntimeAuthoringIdentity extends RuntimeSourceIdentity {
   /** Exact input for editor.component.query; absent component ID means query this authored entity's components. */
   componentQuery: { scene: string; entityId: string; id?: string };
 }
+export interface RuntimeEntityPathNode {
+  entityId: number;
+  /** Parent of the first node when the path omits higher ancestors. */
+  parentId?: number;
+  name: string;
+  components: string[];
+  authoring?: RuntimeAuthoringIdentity;
+}
 export interface RuntimePickIdentity {
   entityId: number;
   componentId: number;
   componentType: string;
+  /** Up to 16 runtime entities ending at the target, in ancestor-first order. */
+  entityPath?: RuntimeEntityPathNode[];
   /** Draw-local index, not an editable entity ID. */
   instanceIndex?: number;
   /** Optional opaque identity supplied by the draw producer. */
@@ -28,6 +38,7 @@ export interface RuntimeEntityRecord {
   position: number[];
   rotation: number[];
   scale: number[];
+  entityPath?: RuntimeEntityPathNode[];
   authoring?: RuntimeAuthoringIdentity;
 }
 export interface RuntimeComponentRecord {
@@ -62,20 +73,13 @@ export class RuntimeSceneInspection {
       entityId: this.id(component.entity),
       componentId: this.id(component),
       componentType: componentType(component),
+      entityPath: this.entityPath(component.entity),
       ...(instanceIndex === undefined ? {} : { instanceIndex }),
       ...(instanceKey === undefined ? {} : { instanceKey })
     };
   }
   inspectEntity(id: number) {
-    const object = this.resolve(id);
-    const entity = object instanceof Entity ? this.entityRecord(object) : undefined;
-    const summary = entity && (({ children, ...rest }) => ({ ...rest, childCount: children.length }))(entity);
-    return {
-      status: entity ? "found" : "unavailable",
-      alive: !!entity,
-      observedAt: "live" as const,
-      entity: summary ? structuredClone(summary) : null
-    };
+    return this.inspectEntityRecord(id, true);
   }
   children(entityId: number | undefined, offset = 0, limit = 50) {
     const live = entityId === undefined ? undefined : this.resolve(entityId);
@@ -84,7 +88,7 @@ export class RuntimeSceneInspection {
     return {
       status: nodes ? "found" : "unavailable",
       observedAt: "live" as const,
-      items: entries.slice(offset, offset + limit).map((node) => this.inspectEntity(this.id(node))),
+      items: entries.slice(offset, offset + limit).map((node) => this.inspectEntityRecord(this.id(node), false)),
       matchedCount: entries.length,
       ...(offset + limit < entries.length ? { nextOffset: offset + limit } : {})
     };
@@ -133,7 +137,41 @@ export class RuntimeSceneInspection {
     }
     return object;
   }
-  private entityRecord(entity: Entity): RuntimeEntityRecord {
+  private inspectEntityRecord(id: number, includePath: boolean) {
+    const object = this.resolve(id);
+    const entity = object instanceof Entity ? this.entityRecord(object, includePath) : undefined;
+    const summary = entity && (({ children, ...rest }) => ({ ...rest, childCount: children.length }))(entity);
+    return {
+      status: entity ? "found" : "unavailable",
+      alive: !!entity,
+      observedAt: "live" as const,
+      entity: summary ? structuredClone(summary) : null
+    };
+  }
+  private entityPath(entity: Entity): RuntimeEntityPathNode[] {
+    const path: RuntimeEntityPathNode[] = [];
+    let node: Entity | null = entity;
+    for (; node && path.length < 16; node = node.parent) {
+      if (node.destroyed || node.pendingDestroy) break;
+      const authoring = this.source?.(node);
+      const { transform } = node;
+      const components = node
+        .getComponents(Component, [])
+        .filter((component) => component !== transform && !component.destroyed && !component.pendingDestroy)
+        .map(componentType);
+      path.push({
+        entityId: this.id(node),
+        name: node.name,
+        components,
+        ...(authoring ? { authoring: authoringIdentity(authoring) } : {})
+      });
+    }
+    if (node && !node.destroyed && !node.pendingDestroy && path.length) {
+      path[path.length - 1].parentId = this.id(node);
+    }
+    return path.reverse();
+  }
+  private entityRecord(entity: Entity, includePath = true): RuntimeEntityRecord {
     const authoring = this.source?.(entity);
     const t = entity.transform,
       v = (x: { x: number; y: number; z: number }) => [x.x, x.y, x.z];
@@ -152,6 +190,7 @@ export class RuntimeSceneInspection {
       position: v(t.position),
       rotation: v(t.rotation),
       scale: v(t.scale),
+      ...(includePath ? { entityPath: this.entityPath(entity) } : {}),
       ...(authoring ? { authoring: authoringIdentity(authoring) } : {})
     };
   }

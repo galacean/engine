@@ -30,6 +30,7 @@ export interface PlanningAnimalRemoval {
 export interface PlanningAnimalAuthoring {
   read(seed: number): PlanningAnimalAddition[];
   save(seed: number, addition: PlanningAnimalAddition): Promise<void>;
+  discardAddition(seed: number, id: string): Promise<void>;
   readRemovals?(seed: number): PlanningAnimalRemoval[];
   remove?(seed: number, id: string, requestId: string): Promise<void>;
   readOverrides?(seed: number): ReadonlyMap<string, PlanningAnimalOverride>;
@@ -73,6 +74,13 @@ export class PlanningAnimalProjectAuthoring implements PlanningAnimalAuthoring {
       const previous = doc.additions.find((entry) => entry.requestId === record.requestId);
       if (previous && previous.requestKey !== record.requestKey) throw new Error("Animal request identity conflict");
       if (!previous) doc.additions.push(record);
+    });
+  }
+
+  /** Revert an unpublished birth without recording a user deletion. */
+  async discardAddition(seed: number, id: string): Promise<void> {
+    await this.commit(seed, (doc) => {
+      doc.additions = doc.additions.filter((entry) => entry.instance.id !== id);
     });
   }
 

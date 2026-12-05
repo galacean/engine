@@ -13,12 +13,25 @@ import {
 } from "@galacean/engine-ai-chat/ai-chat/image-resources";
 import { SEED_WORLD_PHOTO_CONFIG } from "./SeedWorldPhotoConfig";
 import { DEFAULT_PHOTO_INK } from "./SeedWorldPhotoPalette";
-import { toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values";
+import { AgentValueError, toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values";
 import type { AgentValue, AgentViewImage, AgentViewObservation } from "@galacean/engine-ai-chat/ai-chat/agent-types";
-import type { RuntimePickIdentity } from "@galacean/engine-runtime-editor/runtime-inspection/runtime-scene-inspection";
+import type {
+  RuntimeAuthoringIdentity,
+  RuntimePickIdentity
+} from "@galacean/engine-runtime-editor/runtime-inspection/runtime-scene-inspection";
 
 /** Session-scoped Engine identities, never authoring or business IDs. */
 export type ViewRef = RuntimePickIdentity;
+
+export interface ViewEntityTreeNode {
+  entityId: number;
+  /** Direct parent outside the returned tree, if the branch is incomplete. */
+  parentId?: number;
+  name: string;
+  components?: string[];
+  authoring?: RuntimeAuthoringIdentity;
+  children?: ViewEntityTreeNode[];
+}
 
 export interface ViewPoint {
   x: number;
@@ -73,6 +86,10 @@ export interface ViewFilter {
 }
 export interface RegionItem extends ViewHit {
   visiblePixels: number;
+  /** Visible bounding box in image pixels [minX, minY, maxX, maxY], top-left origin. */
+  screenBounds: [number, number, number, number];
+  /** Mean visible pixel center in image pixels [x, y], top-left origin. */
+  screenCenter: [number, number];
 }
 export interface ViewAttachment {
   snapshotId: string;
@@ -81,6 +98,51 @@ export interface ViewAttachment {
 
 function quantizeAnnotationCoord(value: number): number {
   return Number.isFinite(value) ? Math.round(value * 10) / 10 + 0 : value;
+}
+
+function viewRefKey(ref: ViewRef): string {
+  return `${ref.entityId}\0${ref.componentId}\0${ref.componentType}\0${ref.instanceIndex ?? ""}\0${ref.instanceKey ?? ""}`;
+}
+
+function stripRefEntityPath(ref: ViewRef): Omit<ViewRef, "entityPath"> {
+  if (!ref.entityPath) return ref;
+  const { entityPath: _, ...rest } = ref;
+  return rest;
+}
+
+/** Merge the ancestry captured for the hits into a pruned scene tree. */
+export function buildViewEntityTree(refs: readonly ViewRef[]): ViewEntityTreeNode[] {
+  const byId = new Map<number, { node: ViewEntityTreeNode; parentId?: number }>();
+  const roots: ViewEntityTreeNode[] = [];
+  for (const ref of refs) {
+    let parentId: number | undefined;
+    for (const step of ref.entityPath ?? []) {
+      const existing = byId.get(step.entityId);
+      const knownParentId = parentId ?? step.parentId;
+      if (existing) {
+        existing.parentId ??= knownParentId;
+      } else {
+        const node = {
+          entityId: step.entityId,
+          name: step.name,
+          ...(step.components.length ? { components: [...step.components] } : {}),
+          ...(step.authoring ? { authoring: step.authoring } : {})
+        };
+        byId.set(step.entityId, { node, parentId: knownParentId });
+      }
+      parentId = step.entityId;
+    }
+  }
+  for (const { node, parentId } of byId.values()) {
+    const parent = parentId === undefined ? undefined : byId.get(parentId)?.node;
+    if (parent) {
+      (parent.children ??= []).push(node);
+    } else {
+      if (parentId !== undefined) node.parentId = parentId;
+      roots.push(node);
+    }
+  }
+  return roots;
 }
 
 export function createViewAnnotation(points: ViewPoint[], scale = 1, color = DEFAULT_PHOTO_INK): ViewAnnotation {
@@ -285,16 +347,44 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
     const { id, entry } = this.findImage(input.file_path);
     const release = this.pin(id);
     try {
-      const { snapshotId: _, ...result } = input.points
-        ? this.hitPoints(id, input.points)
-        : this.queryRegion(id, input.region!, undefined, input.offset ?? 0, input.limit ?? 50);
-      return toAgentValue({
+      const { entityTree, ...payload } = input.points
+        ? (() => {
+            const { snapshotId: _, hits, ...rest } = this.hitPoints(id, input.points);
+            const refs = hits.flatMap((h) => (h.hit ? [h.hit.ref] : []));
+            const entityTree = buildViewEntityTree(refs);
+            return {
+              ...rest,
+              hits: hits.map((h) => (h.hit ? { ...h, hit: { ...h.hit, ref: stripRefEntityPath(h.hit.ref) } } : h)),
+              entityTree
+            };
+          })()
+        : (() => {
+            const {
+              snapshotId: _,
+              items,
+              ...rest
+            } = this.queryRegion(id, input.region!, undefined, input.offset ?? 0, input.limit ?? 20);
+            const entityTree = buildViewEntityTree(items.map((item) => item.ref));
+            return {
+              ...rest,
+              items: items.map((item) => ({ ...item, ref: stripRefEntityPath(item.ref) })),
+              entityTree
+            };
+          })();
+      const response = {
         file_path: input.file_path,
         ...entry.frame.metadata,
         capturedWorldState: entry.state,
         queriedAt: new Date().toISOString(),
-        ...result
-      });
+        ...payload
+      };
+      if (!entityTree.length) return toAgentValue(response);
+      try {
+        return toAgentValue({ ...response, entityTree });
+      } catch (error) {
+        if (!(error instanceof AgentValueError)) throw error;
+        return toAgentValue({ ...response, entityTreeTruncated: true });
+      }
     } finally {
       release();
     }
@@ -473,29 +563,80 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
           y1 = Math.max(y1, y + 1);
           selectedPixels++;
         }
-      const found = new Map<string, RegionItem>();
+      const found = new Map<
+        string,
+        {
+          ref: ViewRef;
+          visiblePixels: number;
+          minX: number;
+          minY: number;
+          maxX: number;
+          maxY: number;
+          sumX: number;
+          sumY: number;
+        }
+      >();
       if (selectedPixels) {
         const width = x1 - x0,
           pixels = frame.identities.read(x0, y0, width, y1 - y0);
-        const resolved = new Map<number, ViewRef | undefined>();
+        const resolved = new Map<number, { ref: ViewRef; key: string } | null>();
         for (let y = y0; y < y1; y++)
           for (let x = x0; x < x1; x++) {
             if (!mask[y * frame.width + x]) continue;
             const identity = decodeViewIdentity(pixels, ((y - y0) * width + x - x0) * 4, frame.identities.identityBits);
-            if (!resolved.has(identity)) resolved.set(identity, frame.identities.resolve(identity));
-            const ref = resolved.get(identity);
-            if (!ref) {
+            let cached = resolved.get(identity);
+            if (cached === undefined) {
+              const ref = frame.identities.resolve(identity);
+              cached = ref ? { ref, key: viewRefKey(ref) } : null;
+              resolved.set(identity, cached);
+            }
+            if (!cached) {
               unregisteredPixels++;
               continue;
             }
+            const { ref, key } = cached;
             if (filter?.componentTypes && !filter.componentTypes.includes(ref.componentType)) continue;
-            const key = JSON.stringify(ref),
-              item = found.get(key);
-            if (item) item.visiblePixels++;
-            else found.set(key, { ref: { ...ref }, visiblePixels: 1 });
+            const item = found.get(key);
+            if (item) {
+              item.visiblePixels++;
+              if (x < item.minX) item.minX = x;
+              if (y < item.minY) item.minY = y;
+              if (x > item.maxX) item.maxX = x;
+              if (y > item.maxY) item.maxY = y;
+              item.sumX += x;
+              item.sumY += y;
+            } else {
+              found.set(key, {
+                ref: { ...ref },
+                visiblePixels: 1,
+                minX: x,
+                minY: y,
+                maxX: x,
+                maxY: y,
+                sumX: x,
+                sumY: y
+              });
+            }
           }
       }
-      const all = [...found.values()].sort((a, b) => b.visiblePixels - a.visiblePixels);
+      const scaleX = frame.image.width / frame.width,
+        scaleY = frame.image.height / frame.height;
+      const all: RegionItem[] = [...found.values()]
+        .sort((a, b) => b.visiblePixels - a.visiblePixels)
+        .map(({ ref, visiblePixels, minX, minY, maxX, maxY, sumX, sumY }) => ({
+          ref,
+          visiblePixels,
+          screenBounds: [
+            quantizeAnnotationCoord(minX * scaleX),
+            quantizeAnnotationCoord(minY * scaleY),
+            quantizeAnnotationCoord((maxX + 1) * scaleX),
+            quantizeAnnotationCoord((maxY + 1) * scaleY)
+          ],
+          screenCenter: [
+            quantizeAnnotationCoord((sumX / visiblePixels + 0.5) * scaleX),
+            quantizeAnnotationCoord((sumY / visiblePixels + 0.5) * scaleY)
+          ]
+        }));
       const items = all.slice(offset, offset + limit);
       return {
         snapshotId: id,

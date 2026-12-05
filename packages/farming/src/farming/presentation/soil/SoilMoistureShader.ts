@@ -4,6 +4,7 @@ import pbr from "../../procedural/runtime/PlantOrganTint.shader?raw";
 /** Standard PBR lighting with wetness and a world-aligned reverse dissolve over the host ground. */
 export const SOIL_MOISTURE_SHADER = pbr
   .replace('Shader "Farming/PlantOrganTint"', 'Shader "Farming/SoilMoisture"')
+  .replace(', runtimeMeshPick = "standard"', "")
   .replace('UsePass "Pipeline/SSRReceiver/Default/SSRReceiver"', "")
   .replace('UsePass "Pipeline/SSRContributionDepth/Default/SSRContributionDepth"', "")
   .replace(

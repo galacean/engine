@@ -1479,6 +1479,8 @@ export class PlanningNaturalVegetationRuntime {
     const isTree = instance.layerId === "乔木";
     const palette = isTree ? art?.treeColorPalette : art?.understoryColorPalette;
     const role = PLANT_SPECIES_MATERIALS[instance.assetId]?.[binding.materialId]?.role;
+    let baseColor: [number, number, number] = [source.x, source.y, source.z];
+    let appearance = instance.appearance;
     if (palette?.length && (role === "leaf" || role === "shrub" || role === "flower")) {
       let h = 2166136261 ^ (this.plan.parameters.seed | 0);
       for (let i = 0; i < instance.id.length; i++) {
@@ -1489,20 +1491,21 @@ export class PlanningNaturalVegetationRuntime {
       const swatch = palette[u % palette.length]!;
       const brightness = 0.88 + (((u >>> 8) % 97) / 96) * 0.26;
       const scale = binding.authoredColorScale;
-      return new Vector4(
+      baseColor = [
         swatch[0] * brightness * (scale?.[0] ?? 1),
         swatch[1] * brightness * (scale?.[1] ?? 1),
-        swatch[2] * brightness * (scale?.[2] ?? 1),
-        code
-      );
+        swatch[2] * brightness * (scale?.[2] ?? 1)
+      ];
+      // The template swatch supplies its own per-instance variation.
+      appearance = undefined;
     }
     return new Vector4(
       ...resolvePlantMaterialColor(
         this.materialParameters,
         instance.assetId,
         binding.materialId,
-        [source.x, source.y, source.z],
-        instance.appearance,
+        baseColor,
+        appearance,
         binding.authoredColorScale
       ),
       code

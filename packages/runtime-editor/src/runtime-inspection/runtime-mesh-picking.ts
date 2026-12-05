@@ -1,4 +1,4 @@
-import { Shader, MeshRenderer, type Material, type Camera } from "@galacean/engine";
+import { Shader, MeshRenderer, type Material, type Camera, type ShaderPass } from "@galacean/engine";
 import type {
   RuntimePickBatch,
   RuntimePickSource,
@@ -6,27 +6,73 @@ import type {
 } from "@galacean/engine-project/rendering/runtime-pick-source";
 import type { RuntimeSceneInspection } from "./runtime-scene-inspection";
 
+export type StandardMeshPickMode = "standard" | "vertex-alpha";
+export const WORLD_PICK_MACRO = "RENDERER_WORLD_PICK";
+
+const BUILTIN_STANDARD_MESH_PICK_MODES = new Map<string, StandardMeshPickMode>([
+  ["Unlit", "standard"],
+  ["PBR", "vertex-alpha"],
+  ["BlinnPhong", "vertex-alpha"]
+]);
+
+function forwardPasses(shader: Shader): ShaderPass[] {
+  return shader.subShaders.flatMap((sub) =>
+    sub.passes.filter((pass) => (pass.getTagValue("pipelineStage") ?? "Forward") === "Forward")
+  );
+}
+
+export function hasNativePickPass(pass: ShaderPass): boolean {
+  const contains = (value: unknown): boolean =>
+    value === WORLD_PICK_MACRO || (Array.isArray(value) && value.some(contains));
+  return contains(pass._fragmentShaderInstructions);
+}
+
+function hasSingleIdentityNativePick(shader: Shader): boolean {
+  const passes = forwardPasses(shader);
+  // A native macro may encode packed instance IDs. Only opt in single-identity draws here.
+  return (
+    passes.length > 0 &&
+    passes.every((pass) => pass.getTagValue("runtimeMeshPick") === "native" && hasNativePickPass(pass))
+  );
+}
+
+/**
+ * Custom Forward passes can opt into the standard mesh vertex and alpha-cutoff pipeline.
+ * All Forward passes must agree because replacement swaps the material's entire shader.
+ */
+export function standardMeshPickMode(shader: Shader | null | undefined): StandardMeshPickMode | null {
+  if (!shader) return null;
+  if (shader.name.startsWith("RuntimeMeshPick_")) {
+    return shader.name === "RuntimeMeshPick_VertexAlpha" ? "vertex-alpha" : "standard";
+  }
+  const builtin = BUILTIN_STANDARD_MESH_PICK_MODES.get(shader.name);
+  if (builtin && shader === Shader.find(shader.name)) return builtin;
+  const passes = forwardPasses(shader);
+  const mode = passes[0]?.getTagValue("runtimeMeshPick");
+  if (mode !== "standard" && mode !== "vertex-alpha") return null;
+  return passes.every((pass) => pass.getTagValue("runtimeMeshPick") === mode && !hasNativePickPass(pass)) ? mode : null;
+}
+
 export function meshPickShader(original: Shader): Shader {
   if (original.name.startsWith("RuntimeMeshPick_")) return original;
-  const name = `RuntimeMeshPick_${original.name}`;
-  const vertexColorVarying =
-    original.name === "Unlit"
-      ? ""
-      : `
+  const mode = standardMeshPickMode(original) ?? (original.name === "Unlit" ? "standard" : "vertex-alpha");
+  const useVertexAlpha = mode === "vertex-alpha";
+  const name = useVertexAlpha ? "RuntimeMeshPick_VertexAlpha" : "RuntimeMeshPick_Standard";
+  const vertexColorVarying = !useVertexAlpha
+    ? ""
+    : `
             #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
               float vertexAlpha;
             #endif`;
-  const vertexColorAssign =
-    original.name === "Unlit"
-      ? ""
-      : `
+  const vertexColorAssign = !useVertexAlpha
+    ? ""
+    : `
             #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
               v.vertexAlpha = attr.COLOR_0.a;
             #endif`;
-  const vertexColorMul =
-    original.name === "Unlit"
-      ? ""
-      : `
+  const vertexColorMul = !useVertexAlpha
+    ? ""
+    : `
               #ifdef RENDERER_ENABLE_VERTEXCOLOR
                 alpha *= v.vertexAlpha;
               #endif`;
@@ -130,15 +176,16 @@ export class MeshPickBatch implements RuntimePickBatch {
   private saved: { material: Material; shader: Shader }[] = [];
   constructor(
     readonly renderer: MeshRenderer,
-    private readonly id: string,
+    private readonly id?: string,
     private readonly hasNativePick?: (material: Material) => boolean
   ) {}
-  resolve(): string {
+  resolve(): string | undefined {
     return this.id;
   }
   prepare(): void {
     for (const material of this.renderer.getMaterials()) {
-      if (!material || this.hasNativePick?.(material)) continue;
+      if (!material || this.hasNativePick?.(material) || forwardPasses(material.shader).some(hasNativePickPass))
+        continue;
       this.saved.push({ material, shader: material.shader });
       material.shader = meshPickShader(material.shader);
     }
@@ -176,17 +223,22 @@ export class RuntimeMeshPickSource {
           !renderer.mesh
         )
           continue;
-        // A replacement vertex program must never impersonate an unknown custom deformation.
         if (
           !renderer
             .getMaterials()
-            .every((material) => !material || ["PBR", "Unlit", "BlinnPhong"].includes(material.shader.name))
+            .every(
+              (material) =>
+                !material ||
+                standardMeshPickMode(material.shader) !== null ||
+                hasSingleIdentityNativePick(material.shader)
+            )
         )
           continue;
         if ("instanceCount" in renderer.mesh && Number(renderer.mesh.instanceCount) > 1) continue;
         let batch = this.meshes.get(renderer);
         if (!batch) {
-          batch = new MeshPickBatch(renderer, String(this.inspection.id(renderer)));
+          this.inspection.id(renderer);
+          batch = new MeshPickBatch(renderer);
           this.meshes.set(renderer, batch);
         }
         visitor(batch);

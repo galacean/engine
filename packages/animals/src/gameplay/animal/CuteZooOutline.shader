@@ -1,5 +1,5 @@
     Pass "Outline" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", runtimeMeshPick = "native" }
       RasterState = { CullMode = CullMode.Front; }
       VertexShader = outlineVertex;
       FragmentShader = outlineFragment;
@@ -9,6 +9,9 @@
       #include "ShaderLibrary/Common/Fog.glsl"
       #include "ShaderLibrary/Skin/Skin.glsl"
       #include "ShaderLibrary/Skin/BlendShape.glsl"
+      #ifdef RENDERER_WORLD_PICK
+        highp float renderer_WorldPickBase;
+      #endif
       float animal_OutlineWidth;
       vec3 animal_OutlineColor;
       #ifdef ANIMAL_OUTLINE_FADE
@@ -64,10 +67,19 @@
         return v;
       }
       void outlineFragment(OutlineVaryings v) {
+        #ifdef RENDERER_WORLD_PICK
+          #ifdef RENDERER_WORLD_PICK_DEPTH
+            highp float id = floor(gl_FragCoord.z * 16777215.0 + 0.5);
+          #else
+            highp float id = floor(renderer_WorldPickBase + 0.5);
+          #endif
+          gl_FragColor = vec4(mod(id, 256.0), mod(floor(id / 256.0), 256.0), floor(id / 65536.0), 255.0) / 255.0;
+        #else
         vec4 color = vec4(animal_OutlineColor, 1.0);
         #if SCENE_FOG_MODE != 0
           color = fog(color, v.positionVS);
         #endif
         gl_FragColor = color;
+        #endif
       }
     }

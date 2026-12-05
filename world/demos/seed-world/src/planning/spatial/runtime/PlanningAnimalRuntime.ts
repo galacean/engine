@@ -196,6 +196,7 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
     return this.getToonMaterialPair(source).plain;
   };
   private spawnTail: Promise<unknown> = Promise.resolve();
+  private discardingSpawnId?: string;
   private requestId = 0;
   private updateMilliseconds = 0;
   private maximumUpdateMilliseconds = 0;
@@ -477,10 +478,10 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
         const applied = this.applyOverrideToBirth(birth, overrides?.get(birth.id));
         this.addActor(candidate, applied.birth, applied.scale);
       }
+      this.errors = layout.diagnostics.map((d) => d.message);
       this.restoreAdditions(candidate);
       this.synchronizeFireflies(candidate);
       this.population = candidate;
-      this.errors = layout.diagnostics.map((d) => d.message);
       this.refreshObserver(candidate, true);
     } catch (error) {
       if (candidate) destroyPopulation(candidate);
@@ -534,11 +535,22 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
     ]);
     const previous = p.spawns.get(input.requestId);
     if (previous) return previous.key === key ? { ...previous.receipt } : reject("request_id_conflict");
-    let receipt: SeedWorldAnimalSpawnReceipt;
+    const persisted = this.interactions.authoring.read(requestedSeed).find((entry) => entry.requestId === input.requestId);
+    if (persisted) {
+      if (persisted.requestKey !== key) return reject("request_id_conflict");
+      this.restoreAdditions(p);
+      const restored = p.spawns.get(input.requestId);
+      return restored
+        ? { ...restored.receipt }
+        : { ...reject("spawn_activation_pending"), id: persisted.instance.id };
+    }
+    // Use the same initialization weights; omission still means weight 1 per appearance.
+    const type = p.config.types.find((type) => type.typeId === input.typeId);
+    let resolvedAsset: ResolvedAnimalAsset;
+    let config: AnimalPopulationConfig;
     try {
-      // Use the same initialization weights; omission still means weight 1 per appearance.
-      const type = p.config.types.find((type) => type.typeId === input.typeId);
-      const config = this.library.resolvePopulationConfig({
+      resolvedAsset = this.library.resolve({ typeId: input.typeId, appearanceId: input.appearanceId });
+      config = this.library.resolvePopulationConfig({
         ...p.config,
         distribution: undefined, // Runtime summons stay local to the requested position, never scatter globally.
         spawnRadius: Math.min(12, p.config.roamRadius),
@@ -557,117 +569,188 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
           }
         ]
       });
-      const occupied = p.actors.map((a) => ({
-        x: a.animal?.position.x ?? a.x,
-        z: a.animal?.position.z ?? a.z,
-        radius: a.footprint.radius
-      }));
-      const layout = planAnimalPopulation({
-        seed: `${p.plan.parameters.seed}:spawn:${input.requestId}`,
-        origin: input.position ?? this.observer(),
-        config,
-        maxPlacementAttempts: input.position ? 1 : 64,
-        samplePosition: ({ typeId, appearanceId, position, random }) => {
-          const asset = this.library.resolve({ typeId, appearanceId });
-          const medium = asset.profile.preferredMedium ?? "ground";
-          const point =
-            input.position ??
-            p.habitat.spawnCandidate(
-              position,
-              medium,
-              asset.profile.habitatPreferences?.some((p) => p.habitat === "waterside") ?? false,
-              random
-            );
-          if (!point) return;
-          return p.habitat.samplePosition(
-            point,
-            animalCollisionRadius(asset.config),
-            occupied,
-            (asset.config.bounds.max[1] - asset.config.bounds.min[1]) * asset.config.scale,
-            medium
+    } catch {
+      const receipt = reject("unknown_type_or_appearance");
+      p.spawns.set(input.requestId, { key, receipt });
+      return { ...receipt };
+    }
+    let receipt: SeedWorldAnimalSpawnReceipt;
+    const occupied = p.actors.map((a) => ({
+      x: a.animal?.position.x ?? a.x,
+      z: a.animal?.position.z ?? a.z,
+      radius: a.footprint.radius
+    }));
+    const layout = planAnimalPopulation({
+      seed: `${p.plan.parameters.seed}:spawn:${input.requestId}`,
+      origin: input.position ?? this.observer(),
+      config,
+      maxPlacementAttempts: input.position ? 1 : 64,
+      samplePosition: ({ typeId, appearanceId, position, random }) => {
+        const asset = this.library.resolve({ typeId, appearanceId });
+        const medium = asset.profile.preferredMedium ?? "ground";
+        const point =
+          input.position ??
+          p.habitat.spawnCandidate(
+            position,
+            medium,
+            asset.profile.habitatPreferences?.some((p) => p.habitat === "waterside") ?? false,
+            random
           );
-        }
-      });
-      let birth = layout.animals[0];
-      if (!birth) {
-        // Player/LLM summon overrides natural habitat avoidance: fall back to the exact
-        // requested (or nearby viewer) spot as long as it lies on valid physical terrain.
-        const fallbackTarget = input.position ?? this.observer();
-        const width = p.plan.parameters.width;
-        const depth = p.plan.parameters.depth;
-        const fx = Math.max(2, Math.min(width - 2, fallbackTarget.x));
-        const fz = Math.max(2, Math.min(depth - 2, fallbackTarget.z));
-        const groundY = p.navigation.sampleHeightInterpolated(fx, fz);
-        if (groundY !== undefined && Number.isFinite(groundY)) {
-          const waterY = p.navigation.sampleWaterHeight?.(fx, fz);
-          const resolvedAppearance =
-            input.appearanceId ??
-            type?.appearances?.[0]?.appearanceId ??
-            (appearanceWeights as Record<string, AnimalPopulationAppearance[]>)[input.typeId]?.[0]?.appearanceId;
-          if (resolvedAppearance) {
-            const fallbackAsset = this.library.resolve({ typeId: input.typeId, appearanceId: resolvedAppearance });
-            const inWater = waterY !== undefined && Number.isFinite(waterY) && waterY > groundY + 0.05;
-            const preferred = fallbackAsset.profile.preferredMedium ?? "ground";
-            const medium = inWater ? (preferred === "water" ? "water" : preferred) : "ground";
-            const y = inWater ? waterY! : groundY;
-            const seedKey = `${p.plan.parameters.seed}:spawn:${input.requestId}`;
-            let hash = 2166136261;
-            for (let i = 0; i < seedKey.length; i++) {
-              hash ^= seedKey.charCodeAt(i);
-              hash = Math.imul(hash, 16777619);
-            }
-            birth = {
-              id: "",
-              typeId: input.typeId,
-              appearanceId: resolvedAppearance,
-              position: { x: fx, y, z: fz },
-              heading: ((hash >>> 0) % 360) * (Math.PI / 180),
-              seed: hash >>> 0 || 1,
-              ...(medium ? { medium } : {})
-            };
-          }
-        }
+        if (!point) return;
+        const radius = animalCollisionRadius(asset.config);
+        const height = (asset.config.bounds.max[1] - asset.config.bounds.min[1]) * asset.config.scale;
+        const bodyLength = (asset.config.bounds.max[2] - asset.config.bounds.min[2]) * asset.config.scale;
+        const sampled = p.habitat.samplePosition(point, radius, occupied, height, medium);
+        if (!sampled || !this.canPlaceInCrowd(p, sampled, radius, height, bodyLength, medium)) return;
+        return sampled;
       }
-      if (!birth) receipt = reject("no_safe_spawn_position");
-      else {
-        birth.id = `animal:authored:${crypto.randomUUID()}`;
-        const asset = this.library.resolve(birth);
-        const addition: PlanningAnimalAddition = {
-          requestId: input.requestId,
-          requestKey: key,
-          behaviorSeed: birth.seed,
-          ...(birth.medium ? { medium: birth.medium } : {}),
-          instance: {
-            version: 1,
-            id: birth.id,
-            typeId: birth.typeId,
-            appearanceId: asset.reference.appearanceId,
-            position: [birth.position.x, birth.position.y, birth.position.z],
-            heading: birth.heading,
-            scale: asset.config.scale
-          }
-        };
-        try {
-          await this.interactions.authoring.save(p.plan.parameters.seed, addition);
-        } catch {
-          return reject("persistence_failed");
+    });
+    let birth = layout.animals[0];
+    if (!birth) {
+      // Player/LLM summon overrides natural habitat avoidance: fall back to the requested
+      // (or nearby viewer) spot on valid physical terrain, nudging clear of crowd overlaps.
+      const fallbackTarget = input.position ?? this.observer();
+      const resolvedAppearance =
+        config.types[0]?.appearanceId ??
+        config.types[0]?.appearances?.find((entry) => entry.weight > 0)?.appearanceId ??
+        resolvedAsset.reference.appearanceId;
+      const fallbackAsset = this.library.resolve({ typeId: input.typeId, appearanceId: resolvedAppearance });
+      const placement = this.findClearCrowdPosition(p, fallbackTarget, fallbackAsset);
+      if (placement) {
+        const seedKey = `${p.plan.parameters.seed}:spawn:${input.requestId}`;
+        let hash = 2166136261;
+        for (let i = 0; i < seedKey.length; i++) {
+          hash ^= seedKey.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
         }
-        // A world switch during the database write keeps the addition in its original seed.
-        if (this.population?.plan.parameters.seed === requestedSeed && !this.disposed)
-          this.restoreAdditions(this.population);
-        receipt = {
-          requestId: input.requestId,
-          status: "accepted",
+        birth = {
+          id: "",
+          typeId: input.typeId,
+          appearanceId: resolvedAppearance,
+          position: { x: placement.x, y: placement.y, z: placement.z },
+          heading: ((hash >>> 0) % 360) * (Math.PI / 180),
+          seed: hash >>> 0 || 1,
+          ...(placement.medium ? { medium: placement.medium } : {})
+        };
+      }
+    }
+    if (!birth) receipt = reject("no_safe_spawn_position");
+    else {
+      birth.id = `animal:authored:${crypto.randomUUID()}`;
+      const asset = this.library.resolve(birth);
+      const addition: PlanningAnimalAddition = {
+        requestId: input.requestId,
+        requestKey: key,
+        behaviorSeed: birth.seed,
+        ...(birth.medium ? { medium: birth.medium } : {}),
+        instance: {
+          version: 1,
           id: birth.id,
           typeId: birth.typeId,
-          appearanceId: asset.reference.appearanceId
-        };
+          appearanceId: asset.reference.appearanceId,
+          position: [birth.position.x, birth.position.y, birth.position.z],
+          heading: birth.heading,
+          scale: asset.config.scale
+        }
+      };
+      try {
+        await this.interactions.authoring.save(p.plan.parameters.seed, addition);
+      } catch {
+        return reject("persistence_failed");
       }
-    } catch {
-      receipt = reject("unknown_type_or_appearance");
+      receipt = await this.activateNewSpawn(requestedSeed, addition);
+      if (receipt.status === "rejected") return receipt;
     }
     p.spawns.set(input.requestId, { key, receipt });
     return { ...receipt };
+  }
+
+  private async activateNewSpawn(
+    seed: number,
+    addition: PlanningAnimalAddition
+  ): Promise<SeedWorldAnimalSpawnReceipt> {
+    const { requestId, instance } = addition;
+    const { id, typeId, appearanceId } = instance;
+    const population = this.population;
+    // A world switch during the database write keeps the addition in its original seed.
+    if (!this.disposed && population?.plan.parameters.seed === seed) {
+      this.restoreAdditions(population);
+      if (!population.actors.some((actor) => actor.birth.id === id)) {
+        this.discardingSpawnId = id;
+        try {
+          await this.interactions.authoring!.discardAddition(seed, id);
+        } catch {
+          return { requestId, status: "rejected", reason: "spawn_rollback_failed", id };
+        } finally {
+          this.discardingSpawnId = undefined;
+        }
+        return { requestId, status: "rejected", reason: "spawn_activation_failed" };
+      }
+    }
+    return { requestId, status: "accepted", id, typeId, appearanceId };
+  }
+
+  private canPlaceInCrowd(
+    p: Population,
+    position: Readonly<{ x: number; y: number; z: number }>,
+    radius: number,
+    height: number,
+    bodyLength: number,
+    medium: PlanningAnimalMedium
+  ): boolean {
+    if (!p.crowd) return true;
+    const probe: GroundAnimalBody = {
+      active: false,
+      layer: medium,
+      elevation: position.y,
+      height,
+      motion: { x: position.x, z: position.z, heading: 0, speed: 0, angularSpeed: 0 },
+      radius,
+      bodyLength,
+      desiredSpeed: 0,
+      target: [position.x, position.z],
+      arrived: false,
+      blocked: false
+    };
+    return p.crowd.canResize(probe, radius);
+  }
+
+  private findClearCrowdPosition(
+    p: Population,
+    target: Readonly<{ x: number; z: number }>,
+    asset: ResolvedAnimalAsset,
+    fixedMedium?: PlanningAnimalMedium
+  ): { x: number; y: number; z: number; medium: PlanningAnimalMedium } | undefined {
+    const width = p.plan.parameters.width;
+    const depth = p.plan.parameters.depth;
+    const radius = animalCollisionRadius(asset.config);
+    if (width < 2 * radius || depth < 2 * radius) return;
+    const clampX = (x: number) => (Number.isFinite(width) ? Math.max(radius, Math.min(width - radius, x)) : x);
+    const clampZ = (z: number) => (Number.isFinite(depth) ? Math.max(radius, Math.min(depth - radius, z)) : z);
+    const baseX = clampX(target.x);
+    const baseZ = clampZ(target.z);
+    const height = (asset.config.bounds.max[1] - asset.config.bounds.min[1]) * asset.config.scale;
+    const bodyLength = (asset.config.bounds.max[2] - asset.config.bounds.min[2]) * asset.config.scale;
+    const preferred = fixedMedium ?? asset.profile.preferredMedium ?? "ground";
+    const evaluate = (x: number, z: number) => {
+      const medium = fixedMedium ?? (preferred === "water" && !p.habitat.navigationWater(x, z) ? "ground" : preferred);
+      const position = p.habitat.samplePosition({ x, z }, radius, [], height, medium, "summon");
+      if (position && this.canPlaceInCrowd(p, position, radius, height, bodyLength, medium)) {
+        return { ...position, medium };
+      }
+    };
+    const exact = evaluate(baseX, baseZ);
+    if (exact) return exact;
+    const step = Math.max(0.5, radius * 2.2);
+    for (const ring of [1, 2, 3, 4, 6]) {
+      const dist = step * ring;
+      for (let i = 0; i < 12; i++) {
+        const angle = (i * Math.PI * 2) / 12;
+        const candidate = evaluate(clampX(baseX + Math.cos(angle) * dist), clampZ(baseZ + Math.sin(angle) * dist));
+        if (candidate) return candidate;
+      }
+    }
+    return undefined;
   }
 
   /** Remove one existing animal (generated or spawned) persistently without rebuilding other actors. */
@@ -889,22 +972,48 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
     const overrides = this.interactions.authoring?.readOverrides?.(seed);
     for (const addition of this.interactions.authoring?.read(seed) ?? []) {
       const instance = addition.instance;
-      if (removedIds.has(instance.id)) continue;
-      p.spawns.set(addition.requestId, {
-        key: addition.requestKey,
-        receipt: { requestId: addition.requestId, status: "accepted", id: instance.id, typeId: instance.typeId, appearanceId: instance.appearanceId }
-      });
-      if (p.actors.some((actor) => actor.birth.id === instance.id)) continue;
-      const baseBirth: AnimalPopulationInstance = {
-        id: instance.id, typeId: instance.typeId, appearanceId: instance.appearanceId,
-        position: { x: instance.position[0], y: instance.position[1], z: instance.position[2] },
-        heading: instance.heading, seed: addition.behaviorSeed, ...(addition.medium ? { medium: addition.medium } : {})
+      if (instance.id === this.discardingSpawnId || removedIds.has(instance.id)) continue;
+      const receipt: SeedWorldAnimalSpawnReceipt = {
+        requestId: addition.requestId,
+        status: "accepted",
+        id: instance.id,
+        typeId: instance.typeId,
+        appearanceId: instance.appearanceId
       };
-      const applied = this.applyOverrideToBirth(baseBirth, overrides?.get(instance.id), instance.scale);
-      const actor = this.addActor(p, applied.birth, applied.scale);
-      p.layout.animals.push(applied.birth);
-      p.layout.requestedCount++;
-      this.admit(p, actor);
+      if (p.actors.some((actor) => actor.birth.id === instance.id)) {
+        p.spawns.set(addition.requestId, { key: addition.requestKey, receipt });
+        continue;
+      }
+      try {
+        const baseBirth: AnimalPopulationInstance = {
+          id: instance.id,
+          typeId: instance.typeId,
+          appearanceId: instance.appearanceId,
+          position: { x: instance.position[0], y: instance.position[1], z: instance.position[2] },
+          heading: instance.heading,
+          seed: addition.behaviorSeed,
+          ...(addition.medium ? { medium: addition.medium } : {})
+        };
+        const applied = this.applyOverrideToBirth(baseBirth, overrides?.get(instance.id), instance.scale);
+        const resolved = this.library.resolve(applied.birth);
+        const scaledAsset =
+          applied.scale === undefined ? resolved : { ...resolved, config: { ...resolved.config, scale: applied.scale } };
+        const medium = applied.birth.medium ?? scaledAsset.profile.preferredMedium ?? "ground";
+        const cleared = this.findClearCrowdPosition(p, applied.birth.position, scaledAsset, medium);
+        if (!cleared) {
+          this.errors.push(`${instance.id}: No safe support near the saved position`);
+          continue;
+        }
+        applied.birth.position = { x: cleared.x, y: cleared.y, z: cleared.z };
+        applied.birth.medium = cleared.medium;
+        const actor = this.addActor(p, applied.birth, applied.scale);
+        p.layout.animals.push(applied.birth);
+        p.layout.requestedCount++;
+        p.spawns.set(addition.requestId, { key: addition.requestKey, receipt });
+        this.admit(p, actor);
+      } catch (error) {
+        this.errors.push(`${instance.id}: ${String(error)}`);
+      }
     }
   }
 
@@ -942,8 +1051,13 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
       z: birth.position.z
     };
     p.crowd.add(footprint);
+    try {
+      this.createAnimal(p, actor);
+    } catch (error) {
+      p.crowd.remove(footprint);
+      throw error;
+    }
     p.actors.push(actor);
-    this.createAnimal(p, actor);
     return actor;
   }
 

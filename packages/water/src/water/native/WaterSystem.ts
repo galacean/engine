@@ -1017,22 +1017,35 @@ export class WaterSystem extends Script implements WaterRuntimeControl {
     const ocean = body.configuration!.asset.kind === "ocean";
     const bathymetry = resolved && !!(field.validChannels & WaterSpatialFieldChannel.Bathymetry);
     const shore = resolved && !!(field.validChannels & WaterSpatialFieldChannel.ShoreSignedDistance);
+    const surfaceElevation = hit ? surface.surfacePosition.y : field.surfaceHeight;
+    const depthValue = hit ? surface.waterDepth : field.waterDepth;
+    const hasVelocity =
+      hit &&
+      handle!.runtimeInterfaces.surfaceFeatures.velocity &&
+      Number.isFinite(surface.waterVelocity.x) &&
+      Number.isFinite(surface.waterVelocity.y) &&
+      Number.isFinite(surface.waterVelocity.z);
     return {
       water: !!hit,
       id: body.waterId,
       revision: this._revision,
-      status: "resolved",
-      surfaceElevationMetres: hit ? surface.surfacePosition.y : field.surfaceHeight,
+      status: "resolved" as const,
+      ...(Number.isFinite(surfaceElevation) ? { surfaceElevationMetres: surfaceElevation } : {}),
       surfaceModel: ocean ? "ocean-datum-excludes-gerstner" : "published-surface",
-      depth: { value: hit ? surface.waterDepth : field.waterDepth, quality: bathymetry ? "actual" : "proxy" },
-      bed: bathymetry ? { value: field.bedHeight, quality: "actual" } : { quality: "unsupported" },
-      velocity:
-        hit && handle!.runtimeInterfaces.surfaceFeatures.velocity
-          ? { value: [surface.waterVelocity.x, surface.waterVelocity.y, surface.waterVelocity.z], quality: "actual" }
+      depth: Number.isFinite(depthValue)
+        ? { value: depthValue, quality: bathymetry ? "actual" : "proxy" }
+        : { quality: "unsupported" },
+      bed:
+        bathymetry && Number.isFinite(field.bedHeight)
+          ? { value: field.bedHeight, quality: "actual" }
           : { quality: "unsupported" },
-      shoreDistance: shore
-        ? { value: field.shoreSignedDistance, quality: field.insideField ? "actual" : "proxy" }
-        : { quality: "unsupported" }
+      velocity: hasVelocity
+        ? { value: [surface.waterVelocity.x, surface.waterVelocity.y, surface.waterVelocity.z], quality: "actual" }
+        : { quality: "unsupported" },
+      shoreDistance:
+        shore && Number.isFinite(field.shoreSignedDistance)
+          ? { value: field.shoreSignedDistance, quality: field.insideField ? "actual" : "proxy" }
+          : { quality: "unsupported" }
     };
   }
 

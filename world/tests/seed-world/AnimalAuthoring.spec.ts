@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createSeedPlanningInputs } from "@galacean/engine-world-planning/spatial/PlanningInitialization";
 import { readAnimalPopulationConfig, SEED_ANIMAL_TYPES, SEED_ANIMAL_SPECIES } from "@galacean/engine-world-planning/spatial/AnimalPopulationComponent";
 import { AnimalAssetLibrary } from "@galacean/engine-animals/gameplay/animal/AnimalAssetLibrary";
+import { GroundAnimalCrowd } from "@galacean/engine-animals/gameplay/animal/GroundAnimalCrowd";
 import { PlanningAnimalProjectAuthoring } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningAnimalAuthoring.ts";
 import { RUNTIME_PROJECT_SAVE_VERSION } from "@galacean/engine-project/runtime-editor/project/runtime-project";
 import { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
@@ -354,5 +355,152 @@ describe("persistent explicit animal additions", () => {
     expect(restoredTarget.birth.position).toEqual({ x: 35, y: 7, z: 45 });
     expect(restoredTarget.birth.heading).toBe(1.2);
     expect(restoredOther.birth.appearanceId).toBe(firstApp.id);
+  });
+
+  it("nudges overlapping fallback spawns clear of crowd footprints and rolls back failed activations without poisoning later spawns", async () => {
+    const state = project(),
+      store = new PlanningAnimalProjectAuthoring(state as any),
+      crowd = new GroundAnimalCrowd();
+    const config = readAnimalPopulationConfig(
+      document({ "species.min": 0, "species.max": 0, "birdCount.min": 0, "birdCount.max": 0 })
+    );
+    const host: any = Object.create(PlanningAnimalRuntime.prototype);
+    let failCreateOnce = false;
+    let blockedX: number | undefined;
+    const samplePosition = (point: { x: number; z: number }, _r: number, _o: unknown, _h: number, _m: string, mode?: string) =>
+      mode === "summon" && !(point.x === blockedX && point.z === 40) ? { ...point, y: 7 } : undefined;
+    Object.assign(host, {
+      spawnTail: Promise.resolve(),
+      enabled: true,
+      disposed: false,
+      errors: [],
+      interactions: { authoring: store },
+      observer: () => ({ x: 50, z: 50 }),
+      library: new AnimalAssetLibrary({} as any, seedAnimalCatalog, seedAnimalRegistrations, "https://example.test/animals/"),
+      population: {
+        plan: { parameters: { seed: 110513, width: 200, depth: 200 } },
+        config,
+        spawns: new Map(),
+        actors: [],
+        crowd,
+        navigation: { sampleHeightInterpolated: () => 7, sampleWaterHeight: () => undefined },
+        layout: { animals: [], requestedCount: 0, diagnostics: [] },
+        habitat: { samplePosition, spawnCandidate: (point: unknown) => point }
+      },
+      createAnimal: vi.fn(() => {
+        if (failCreateOnce) {
+          failCreateOnce = false;
+          throw new Error("boom");
+        }
+      }),
+      admit: vi.fn()
+    });
+
+    const first = await host.spawn({ requestId: "deer-1", typeId: "roe-deer-01", position: { x: 40, z: 40 } });
+    expect(first.status).toBe("accepted");
+    // Second deer at an overlapping offset (0.3m away) must nudge clear rather than fail or poison storage.
+    blockedX = 40.3 + Math.max(0.5, host.population.actors[0].footprint.radius * 2.2);
+    const second = await host.spawn({ requestId: "deer-2", typeId: "roe-deer-01", position: { x: 40.3, z: 40 } });
+    expect(second.status).toBe("accepted");
+    expect(host.population.actors).toHaveLength(2);
+    const [a1, a2] = host.population.actors;
+    expect(a2.z).not.toBe(40);
+    expect(Math.hypot(a1.x - a2.x, a1.z - a2.z)).toBeGreaterThanOrEqual(a1.footprint.radius + a2.footprint.radius);
+
+    // If activation fails inside createAnimal, reject with spawn_activation_failed and roll back without poisoning later spawns.
+    const retry = { requestId: "deer-fail", typeId: "roe-deer-01", position: { x: 55, z: 55 } };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      failCreateOnce = true;
+      expect(await host.spawn(retry)).toMatchObject({ status: "rejected", reason: "spawn_activation_failed" });
+      expect(store.read(110513)).toHaveLength(2);
+      expect(store.readRemovals(110513)).toEqual([]);
+      expect(host.population.actors).toHaveLength(2);
+    }
+
+    // A later spawn of another species succeeds cleanly.
+    const fox = await host.spawn({ requestId: "fox-1", typeId: "fox-01", position: { x: 42, z: 40 } });
+    expect(fox.status).toBe("accepted");
+    expect(host.population.actors).toHaveLength(3);
+
+    // Restoring overlapping legacy records nudges them clear without aborting population restore.
+    const rawDoc = JSON.parse(state.projectPackage.contents["World/Animals/110513.json"]);
+    rawDoc.additions.push({
+      requestId: "legacy-overlap",
+      requestKey: "legacy",
+      behaviorSeed: 99,
+      instance: {
+        version: 1,
+        id: "animal:authored:legacy-overlap",
+        typeId: "roe-deer-01",
+        appearanceId: first.appearanceId,
+        position: [40, 7, 40],
+        heading: 0,
+        scale: a1.asset.config.scale
+      }
+    });
+    state.projectPackage.contents["World/Animals/110513.json"] = JSON.stringify(rawDoc);
+    const reloadedCrowd = new GroundAnimalCrowd();
+    const reloaded: any = Object.create(PlanningAnimalRuntime.prototype);
+    Object.assign(reloaded, {
+      spawnTail: Promise.resolve(),
+      enabled: true,
+      disposed: false,
+      errors: [],
+      interactions: { authoring: new PlanningAnimalProjectAuthoring(state as any) },
+      observer: () => ({ x: 50, z: 50 }),
+      library: host.library,
+      population: {
+        plan: { parameters: { seed: 110513, width: 200, depth: 200 } },
+        config,
+        spawns: new Map(),
+        actors: [],
+        crowd: reloadedCrowd,
+        navigation: { sampleHeightInterpolated: () => 7, sampleWaterHeight: () => undefined },
+        layout: { animals: [], requestedCount: 0, diagnostics: [] },
+        habitat: { samplePosition, spawnCandidate: (point: unknown) => point }
+      },
+      createAnimal: vi.fn(),
+      admit: vi.fn()
+    });
+    reloaded.restoreAdditions(reloaded.population);
+    expect(reloaded.population.actors).toHaveLength(4);
+    expect(reloaded.errors).toEqual([]);
+  });
+
+  it("reports a failed compensation and resumes the original stored birth on retry", async () => {
+    const state = project();
+    const store = new PlanningAnimalProjectAuthoring(state as any);
+    const host = runtime(store);
+    host.errors = [];
+    vi.spyOn(host, "addActor").mockImplementationOnce(() => { throw Error("activation failed"); });
+    const flush = state.flush;
+    vi.spyOn(state, "flush").mockImplementationOnce(flush).mockRejectedValueOnce(Error("checkpoint failed"));
+    const input = { requestId: "deer-retry", typeId: "roe-deer-01", position: { x: 55, z: 55 } };
+    const rejected = await host.spawn(input);
+    expect(rejected).toMatchObject({ status: "rejected", reason: "spawn_rollback_failed", id: expect.any(String) });
+    expect(store.read(110513).map((record) => record.instance.id)).toEqual([rejected.id]);
+    expect(await host.spawn({ ...input, position: { x: 56, z: 55 } })).toMatchObject({ reason: "request_id_conflict" });
+    expect(await host.spawn(input)).toMatchObject({ status: "accepted", id: rejected.id });
+    expect(store.read(110513)).toHaveLength(1);
+  });
+
+  it("preserves an accepted birth across reload and retries when activation is temporarily unavailable", async () => {
+    const state = project();
+    const store = new PlanningAnimalProjectAuthoring(state as any);
+    const input = { requestId: "saved-deer", typeId: "roe-deer-01", position: { x: 55, z: 55 } };
+    const original = await runtime(store).spawn(input);
+    expect(original.status).toBe("accepted");
+
+    const reopenedStore = new PlanningAnimalProjectAuthoring(project(JSON.parse(state.durable)) as any);
+    const reopened = runtime(reopenedStore);
+    reopened.errors = [];
+    vi.spyOn(reopened, "addActor").mockImplementationOnce(() => { throw Error("support unavailable"); });
+    expect(await reopened.spawn(input)).toMatchObject({
+      status: "rejected",
+      reason: "spawn_activation_pending",
+      id: original.id
+    });
+    expect(reopenedStore.read(110513).map((entry) => entry.instance.id)).toEqual([original.id]);
+    expect(await reopened.spawn(input)).toEqual(original);
   });
 });

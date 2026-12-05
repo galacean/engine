@@ -1,15 +1,6 @@
 import * as z from "zod";
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const text = z.string().min(1);
-export const runtimePickIdentitySchema = z.object({
-  entityId: id,
-  componentId: id,
-  componentType: text,
-  instanceIndex: z.number().int().nonnegative().optional(),
-  instanceKey: z.string().optional()
-});
-const observation = z.literal("live");
-const status = z.enum(["found", "unavailable"]);
 const source = z.object({
   scene: text,
   entityId: text,
@@ -20,6 +11,26 @@ const source = z.object({
       "可直接传给 editor.component.query 的作者身份选择器。含 id 时精确到该组件；不含 id 时查询此作者实体的组件。没有映射时不返回 authoring，不向父节点猜测。"
     )
 });
+export const runtimeEntityPathNodeSchema = z.object({
+  entityId: id.describe("该路径节点的运行时 Engine instanceId。"),
+  parentId: id.optional().describe("仅在路径省略了更高层祖先时出现在首节点上，指向该节点的直接父节点。"),
+  name: z.string().describe("该路径节点的实体名称。"),
+  components: z.array(z.string()).describe("该路径节点当前挂载的组件类型名列表。"),
+  authoring: source.optional()
+});
+export const runtimePickIdentitySchema = z.object({
+  entityId: id,
+  componentId: id,
+  componentType: text,
+  entityPath: z
+    .array(runtimeEntityPathNodeSchema)
+    .optional()
+    .describe("以命中节点结尾的运行时实体路径，最多返回 16 级，按祖先到后代排序。"),
+  instanceIndex: z.number().int().nonnegative().optional(),
+  instanceKey: z.string().optional()
+});
+const observation = z.literal("live");
+const status = z.enum(["found", "unavailable"]);
 const vector = z.array(z.number()).length(3);
 const entity = z.object({
   entityId: id.describe(
@@ -33,6 +44,10 @@ const entity = z.object({
   position: vector,
   rotation: vector,
   scale: vector,
+  entityPath: z
+    .array(runtimeEntityPathNodeSchema)
+    .optional()
+    .describe("以当前节点结尾的运行时实体路径（entity.inspect 返回），最多返回 16 级，按祖先到后代排序。"),
   authoring: source.optional()
 });
 const component = z.object({
@@ -59,7 +74,7 @@ export const RUNTIME_INSPECTION_CONTRACTS = [
     ...common,
     name: "runtime.entity.inspect",
     description:
-      "按 Engine instanceId 批量读取 1 到 32 个节点的当前名称、父节点、组件 ID、局部变换及真实作者映射，按输入顺序返回 items。截图只冻结像素身份，不保存历史节点结构；alive 表示原对象当前是否存活。父子关系不是业务所有权，修改前依据实际组件契约确认目标。",
+      "按 Engine instanceId 批量读取 1 到 32 个节点的当前名称、父节点、组件 ID、局部变换、最多 16 级的 entityPath 及真实作者映射，按输入顺序返回 items。截图只冻结像素身份，不保存历史节点结构；alive 表示原对象当前是否存活。父子关系不是业务所有权，修改前依据实际组件契约确认目标。",
     input: z.strictObject({
       entityIds: z.array(id).min(1).max(32).describe("要读取的 1 到 32 个运行时实体 ID。")
     }),

@@ -1000,6 +1000,7 @@ describe("Track 3 Performance Optimizations (P1-4, P1-5, P1-6)", () => {
 
       const soilShader = Shader.find("Farming/SoilMoisture") ?? Shader.create(SOIL_MOISTURE_SHADER);
       const soilForward = soilShader.subShaders[0].passes.find((pass) => pass.name === "Forward Pass")!;
+      expect(soilForward.getTagValue("runtimeMeshPick")).toBeUndefined();
       const soilBatchFs = ShaderMacroProcessor.evaluate(
         soilForward._fragmentShaderInstructions,
         new Map<string, string>([
@@ -1019,6 +1020,8 @@ describe("Track 3 Performance Optimizations (P1-4, P1-5, P1-6)", () => {
       expect(soilSingleFs).toContain("soil_CultivationProgress");
 
       const harvestShader = Shader.find("Farming/HarvestDissolve") ?? Shader.create(PLANT_HARVEST_SHADER);
+      expect(harvestShader.subShaders[0].passes.find((pass) => pass.name === "Forward Pass")!
+        .getTagValue("runtimeMeshPick")).toBeUndefined();
       for (const passName of ["ShadowCaster", "DepthOnly"] as const) {
         const pass = harvestShader.subShaders[0].passes.find((entry) => entry.name === passName)!;
         const opaqueFs = ShaderMacroProcessor.evaluate(

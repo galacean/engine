@@ -116,6 +116,18 @@ describe("core draft CPU preview/detail boundary", () => {
   });
 });
 
+it("compiles a saved shared roof with legacy part height fields to the same render input", async () => {
+  const draft = European.buildHouses({ id: "house" });
+  const saved: BuildingCoreDraft = JSON.parse(JSON.stringify(draft));
+  const roof = saved.parts.find((part) => part.geometry.generator === "houseRoofSlope")!;
+  Object.assign(roof.geometry.params!, { height: 4.5, roofHeight: 2 });
+  const compile = async (input: BuildingCoreDraft) => {
+    const { prepared } = await prepareBuildingCpu(input, terrain, constructionGeometry);
+    return (await compileBuildingCpu(prepared)).renderInput;
+  };
+  expect(digest(await compile(saved))).toBe(digest(await compile(draft)));
+});
+
 it("reserves final prefab attachments outside the wall without retaining triangles", async () => {
   const { BuildingOccupancyQuery } = await import("../src/building/runtime/BuildingOccupancyQuery");
   const cpu = await prepareBuildingCpu(European.buildHouses({ id: "house", roof: { height: 0 },

@@ -43,14 +43,59 @@ it("uses Engine instanceId and discovers current hierarchy without a scene captu
   const f = fixture(), target = f.inspection.target(f.behavior);
   expect(target.entityId).toBe(f.child.instanceId);
   expect(target.componentId).toBe(f.behavior.instanceId);
+  expect(target.entityPath).toEqual([
+    {
+      entityId: f.root.instanceId,
+      name: "object",
+      components: [],
+      authoring: {
+        scene: "Main.scene",
+        entityId: "authored-root",
+        componentQuery: { scene: "Main.scene", entityId: "authored-root" }
+      }
+    },
+    {
+      entityId: f.child.instanceId,
+      name: "mesh",
+      components: ["Behavior"]
+    }
+  ]);
   f.child.transform.setPosition(3, 0, 0);
   const node = f.inspection.inspectEntity(target.entityId);
-  expect(node).toMatchObject({ alive: true, observedAt: "live", entity: { parentId: f.root.instanceId, position: [3, 0, 0] } });
+  expect(node).toMatchObject({
+    alive: true,
+    observedAt: "live",
+    entity: {
+      parentId: f.root.instanceId,
+      position: [3, 0, 0],
+      entityPath: target.entityPath
+    }
+  });
+  expect(node.entity?.authoring).toBeUndefined();
   expect(f.inspection.inspectEntity(node.entity!.parentId!).entity?.authoring).toEqual({ scene: "Main.scene", entityId: "authored-root",
     componentQuery: {scene: "Main.scene", entityId: "authored-root"} });
+  // Ancestor entityIds emitted in entityPath are immediately registered and live-inspectable.
+  expect(f.inspection.inspectEntity(target.entityPath![0]!.entityId)).toMatchObject({
+    status: "found",
+    alive: true,
+    entity: { name: "object" }
+  });
+  // children() stays compact and omits per-item entityPath.
+  expect(f.inspection.children(f.root.instanceId).items[0]?.entity?.entityPath).toBeUndefined();
   expect(f.inspection.queryComponents(target.entityId, "Behavior").items).toHaveLength(1);
   expect(f.inspection.queryComponents(target.entityId, "Unknown").items).toEqual([]);
 });
+it("identifies the omitted parent of a bounded entity path", () => {
+  const f = fixture();
+  let leaf = f.child;
+  for (let i = 0; i < 15; i++) leaf = leaf.createChild(`nested-${i}`);
+  const path = f.inspection.target(leaf.addComponent(Component)).entityPath!;
+  expect(path).toHaveLength(16);
+  expect(path[0]).toMatchObject({ entityId: f.child.instanceId, parentId: f.root.instanceId });
+  expect(path[15]).toMatchObject({ entityId: leaf.instanceId });
+  expect(f.inspection.inspectEntity(path[0].parentId!).entity?.name).toBe("object");
+});
+
 it("invalidates destroyed objects instead of resolving same-named replacements", () => {
   const f = fixture(), id = f.inspection.id(f.child);
   (f.child as any)._pendingDestroy = true;
