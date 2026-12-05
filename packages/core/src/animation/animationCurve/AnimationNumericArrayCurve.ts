@@ -70,6 +70,8 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
     return out;
   }
 
+  protected abstract override _createEvaluateValue(): V;
+
   protected override _evaluateKey(offset: number, out: V): V {
     return this._copyComponents(offset, out);
   }

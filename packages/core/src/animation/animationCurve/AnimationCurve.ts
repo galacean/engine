@@ -192,7 +192,10 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
       console.warn(`This curve don't have any keyframes: `, this);
       return;
     }
-    const evaluateData = (this._evaluateData ??= { curKeyframeIndex: 0, value: this._createEvaluateValue() });
+    const evaluateData = (this._evaluateData ??= {
+      curKeyframeIndex: 0,
+      value: this._createEvaluateValue ? this._createEvaluateValue() : null!
+    });
     const result = this._evaluate(time, evaluateData);
     // Clear cached non-copy values so evaluating once does not retain references after curve edits
     if (!this._getType()._isCopyMode) evaluateData.value = null!;
@@ -257,7 +260,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
         const times = this._times;
         const curFrameTime = times[curIndex];
         const t = (time - curFrameTime) / (times[nextIndex] - curFrameTime);
-        value = this._evaluateLinear(start, start + stride, t, evaluateData.value);
+        value = this._evaluateLinear!(start, start + stride, t, evaluateData.value);
       } else if (!hasTangents) {
         value = this._evaluateKey(start, evaluateData.value);
       } else {
@@ -268,7 +271,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
         const t2 = t * t;
         const t3 = t2 * t;
         const d = -2.0 * t3 + 3.0 * t2;
-        value = this._evaluateHermite(
+        value = this._evaluateHermite!(
           start,
           start + stride,
           1.0 - d,
@@ -290,7 +293,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   _evaluateAdditive(time: number, evaluateData: IEvaluateData<V>): V {
     const result = this._evaluate(time, evaluateData);
     return this._getType()._supportInterpolationMode
-      ? (evaluateData.value = this._subtractFirstKey(result, this._hasTangents ? this._valueSize : 0))
+      ? (evaluateData.value = this._subtractFirstKey!(result, this._hasTangents ? this._valueSize : 0))
       : result;
   }
 
@@ -317,27 +320,18 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     this._replaceKeys(times, values, width, hasTangents, true);
   }
 
-  protected _createEvaluateValue(): V {
-    return null!;
-  }
+  protected _createEvaluateValue?(): V;
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Mutable subclasses reuse the output buffer
   protected _evaluateKey(offset: number, _out: V): V {
     return this._values[offset] as V;
   }
 
-  protected _evaluateLinear(start: number, _end: number, _t: number, out: V): V {
-    return this._evaluateKey(start, out);
-  }
+  protected _evaluateLinear?(start: number, end: number, t: number, out: V): V;
 
-  protected _evaluateHermite(start: number, _end: number, _a: number, _bd: number, _cd: number, _d: number, out: V): V {
-    return this._evaluateKey(start, out);
-  }
+  protected _evaluateHermite?(start: number, end: number, a: number, bd: number, cd: number, d: number, out: V): V;
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Interpolatable subclasses read the first value at this offset
-  protected _subtractFirstKey(out: V, _offset: number): V {
-    return out;
-  }
+  protected _subtractFirstKey?(out: V, offset: number): V;
 
   protected _readKeyAt(offset: number, out: Keyframe<V>, inOffset: number, outOffset: number): void {
     const values = this._values;
