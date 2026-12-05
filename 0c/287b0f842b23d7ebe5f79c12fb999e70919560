@@ -1,0 +1,50 @@
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
+  s_a91b21fc54b37a::t_321be2b2f84d74 481,541-545,661,668
+  s_a91b21fc54b37a::t_8c21414d827453 720,726-729,735-740,742,749,1002-1005,1007-1008
+packages/building/src/skills/building/references/planning.md
+  s_a91b21fc54b37a::t_7c523624abc511 126
+  s_a91b21fc54b37a::t_5f6b08c54da2bb 125
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  s_a91b21fc54b37a::t_2e08b4b4c6a91c 1056-1058,1068
+world/tests/seed-world/PlanningTreePreview.spec.ts
+  s_a91b21fc54b37a::t_ed90ea5e2cc168 11,145,166-188
+  s_a91b21fc54b37a::t_c442894be94ce2 189
+world/demos/seed-world/agent-adapter/tools/animal-tools.ts
+  s_a91b21fc54b37a::t_321be2b2f84d74 193
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  s_a91b21fc54b37a::t_a4a60fd6850157 913-920,926-930
+  s_a91b21fc54b37a::t_ef82c932ea152c 921-925
+world/tests/seed-world/AnimalAuthoring.spec.ts
+  s_a91b21fc54b37a::t_5f6b08c54da2bb 369-371,388,402,407,460
+  s_a91b21fc54b37a::t_7bb09028a0f355 486-505
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  s_a91b21fc54b37a::t_a4a60fd6850157 393-397,404-408,410-411,466-469
+  s_a91b21fc54b37a::t_ef82c932ea152c 409,430,459-463
+packages/world-planning/src/spatial/runtime/PlanningNaturalVegetationRuntime.ts
+  s_a91b21fc54b37a::t_3d6247285131ce 1482-1483,1494,1497-1500,1507-1508
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  s_a91b21fc54b37a::t_ef82c932ea152c 484
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHabitat.ts
+  s_a91b21fc54b37a::t_8c21414d827453 346-347,352-353,574,587,600-603
+  s_a91b21fc54b37a::t_5f6b08c54da2bb 338-339
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  s_a91b21fc54b37a::t_dc74a33d70c641 1525
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/animals.spawn.d.ts
+  s_a91b21fc54b37a::t_03dc98e90bdbc7 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0c287b0f842b23d7ebe5f79c12fb999e70919560",
+  "prompts": {},
+  "sessions": {
+    "s_a91b21fc54b37a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24656-59d9-7712-b701-9be9cc1bd545",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
