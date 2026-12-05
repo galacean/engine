@@ -1,0 +1,20 @@
+packages/runtime-editor/src/runtime-inspection/README.md
+  h_433b01aec45ff7 30
+packages/runtime-editor/src/runtime-inspection/runtime-mesh-picking.ts
+  h_433b01aec45ff7 9-42,45-50,54-56,60-62,213-215
+packages/runtime-editor/src/runtime-inspection/runtime-pick-preparation.ts
+  h_433b01aec45ff7 2,28-30,33,35,39-41,52,55,63-65,93,132-143,151,182,204-210,213-214,217-223
+packages/runtime-editor/tests/runtime-pick-preparation.spec.ts
+  h_433b01aec45ff7 7,9,16-20,627-792
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "16788095422ccdfa77452367c65110e0bdce0b2d",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
