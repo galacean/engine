@@ -4,6 +4,7 @@ import { Font } from "./2d/text/Font";
 import { BasicResources } from "./BasicResources";
 import { Camera } from "./Camera";
 import { Canvas } from "./Canvas";
+import { ComponentsManager } from "./ComponentsManager";
 import { EngineEventType } from "./EngineEventType";
 import { EngineSettings } from "./EngineSettings";
 import { Entity } from "./Entity";
@@ -574,21 +575,19 @@ export class Engine extends EventDispatcher {
       } else {
         cameras.forEach(
           (camera: Camera) => {
-            componentsManager.callCameraOnBeginRender(camera);
-
-            const { pixelViewport } = camera;
-            // `pixelViewport` width or height is `0` will cause internal render target create error and return can save performance
-            if (pixelViewport.width !== 0 && pixelViewport.height !== 0) {
-              camera.render();
-            } else {
-              Logger.warn("Camera pixelViewport width or height is 0.");
+            // 叠加相机由它的基相机负责调度，这里跳过
+            if (camera.stackTarget) {
+              return;
             }
+            this._renderCamera(camera, componentsManager);
 
-            componentsManager.callCameraOnEndRender(camera);
-
-            // Temp solution for webgl implement bug
-            if (this._hardwareRenderer._options._forceFlush) {
-              this._hardwareRenderer.flush();
+            // 基相机渲染完后，按 priority 顺序渲染挂在它上面的叠加相机
+            const overlays = componentsManager._activeCameras;
+            for (let j = 0, m = overlays.length; j < m; j++) {
+              const overlay = overlays[j];
+              if (overlay.stackTarget === camera) {
+                this._renderCamera(overlay, componentsManager);
+              }
             }
           },
           (camera: Camera, index: number) => {
@@ -610,6 +609,45 @@ export class Engine extends EventDispatcher {
           componentsManager.sortOverlayUICanvases();
           UIUtils.renderOverlay(this, scene, uiCanvas);
         }
+      }
+    }
+  }
+
+  /**
+   * 渲染一台相机；叠加相机额外接管渲染目标与后处理开关，渲染完复原。
+   * @internal
+   */
+  private _renderCamera(camera: Camera, componentsManager: ComponentsManager): void {
+    const stackTarget = camera.stackTarget;
+    const restoreTarget = stackTarget ? camera.renderTarget : null;
+    const restorePostProcess = stackTarget ? camera.enablePostProcess : false;
+    try {
+      if (stackTarget) {
+        // 与基相机共用渲染目标；叠加相机自己开后处理会在结尾 blit，覆盖基相机画面
+        camera.renderTarget = stackTarget.renderTarget;
+        camera.enablePostProcess = false;
+      }
+
+      componentsManager.callCameraOnBeginRender(camera);
+
+      const { pixelViewport } = camera;
+      // `pixelViewport` width or height is `0` will cause internal render target create error and return can save performance
+      if (pixelViewport.width !== 0 && pixelViewport.height !== 0) {
+        camera.render();
+      } else {
+        Logger.warn("Camera pixelViewport width or height is 0.");
+      }
+
+      componentsManager.callCameraOnEndRender(camera);
+
+      // Temp solution for webgl implement bug
+      if (this._hardwareRenderer._options._forceFlush) {
+        this._hardwareRenderer.flush();
+      }
+    } finally {
+      if (stackTarget) {
+        camera.renderTarget = restoreTarget;
+        camera.enablePostProcess = restorePostProcess;
       }
     }
   }

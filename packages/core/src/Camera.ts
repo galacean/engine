@@ -134,6 +134,7 @@ export class Camera extends Component {
   _cameraIndex: number = -1;
 
   private _priority: number = 0;
+  private _stackTarget: Camera | null = null;
   private _isCustomViewMatrix = false;
   private _isCustomProjectionMatrix = false;
   private _fieldOfView: number = 45;
@@ -270,6 +271,36 @@ export class Camera extends Component {
         this.scene!._componentsManager._cameraNeedSorting = true;
       }
       this._priority = value;
+    }
+  }
+
+  /**
+   * 作为「叠加相机」时所属的基相机，默认 `null`（普通相机）。
+   * @remarks
+   * 对应 Unity URP 的 Camera Stack：把 3D 场景交给一台透视相机，2D 角色 / 特效交给一台
+   * 正交相机，两台共用同一张渲染目标，就能做到「3D 一层 → 2D 一层 → 3D 一层」的分层叠加。
+   *
+   * 设置后行为如下：
+   * - 该相机不再参与顶层相机循环，而是在它的 {@link stackTarget} 渲染完之后立刻渲染；
+   * - 不清理颜色、深度、模板（等价于 `clearFlags = None`），结果叠在基相机的画面上；
+   * - 渲染目标与基相机一致；
+   * - 强制关闭后处理：叠加相机的后处理会独占内部 RT 并在结尾 blit，把基相机的画面覆盖掉。
+   *   需要后处理就放在基相机上。
+   *
+   * 限制：两台相机之间没有深度共享以外的「跨相机排序」，同一台相机内部的 2D 元素仍由
+   * `(sortLayer, orderInLayer, sortY)` 决定顺序。
+   */
+  get stackTarget(): Camera | null {
+    return this._stackTarget;
+  }
+
+  set stackTarget(value: Camera | null) {
+    if (value === this) {
+      return;
+    }
+    this._stackTarget = value;
+    if (this._phasedActiveInScene) {
+      this.scene!._componentsManager._cameraNeedSorting = true;
     }
   }
 
@@ -675,7 +706,10 @@ export class Camera extends Component {
     );
 
     let ignoreClearFlags: CameraClearFlags | undefined;
-    if (this._cameraType !== CameraType.Normal && !this._renderTarget) {
+    if (this._stackTarget) {
+      // 叠加相机不清理基相机的结果，否则会把整个画面清掉
+      ignoreClearFlags = CameraClearFlags.All;
+    } else if (this._cameraType !== CameraType.Normal && !this._renderTarget) {
       ignoreClearFlags = engine.xrManager._getCameraIgnoreClearFlags(this._cameraType);
     }
     this._renderPipeline.render(context, cubeFace, mipLevel, ignoreClearFlags);
