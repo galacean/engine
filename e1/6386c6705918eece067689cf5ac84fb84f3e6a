@@ -1,0 +1,16 @@
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_bd4dd7d663e619 76,105,222,229,236,283,285,302,308,419,511-512
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  h_bd4dd7d663e619 71,86,107,117,132,204-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e16386c6705918eece067689cf5ac84fb84f3e6a",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
