@@ -28,6 +28,9 @@ import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
  */
 export class TextRenderer extends Renderer implements ITextRenderer {
   private static _textureProperty = ShaderProperty.getByName("renderElement_TextTexture");
+  private static _outlineColorProperty = ShaderProperty.getByName("renderElement_TextOutlineColor");
+  private static _outlineWidthProperty = ShaderProperty.getByName("renderElement_TextOutlineWidth");
+  private static _spreadProperty = ShaderProperty.getByName("renderElement_TextSpread");
   private static _tempVec30 = new Vector3();
   private static _tempVec31 = new Vector3();
   private static _worldPositions = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
@@ -55,6 +58,58 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   private _verticalAlignment = TextVerticalAlignment.Center;
   private _enableWrapping = false;
   private _overflowMode = OverflowMode.Overflow;
+  private _sdf = false;
+  private _sdfOutlineColor = new Color(0, 0, 0, 1);
+  private _sdfOutlineWidth = 0;
+
+  /**
+   * Render the glyphs from a signed distance field atlas instead of plain coverage bitmaps.
+   * @remarks
+   * Distance field glyphs stay smooth when the text is scaled up (3D labels, damage numbers) and
+   * support a cheap outline, at the cost of a slightly larger atlas per glyph. Changing this
+   * rebuilds the glyph atlas for this renderer, so set it before assigning the text.
+   */
+  get sdf(): boolean {
+    return this._sdf;
+  }
+
+  set sdf(value: boolean) {
+    if (this._sdf !== value) {
+      this._sdf = value;
+      this._setDirtyFlagTrue(DirtyFlag.SubFont);
+      const basicResources = this.engine._basicResources;
+      const material = this.getMaterial();
+      // Only swap the built-in text materials; a custom one is left untouched.
+      if (material === basicResources.textDefaultMaterial || material === basicResources.textSDFDefaultMaterial) {
+        this.setMaterial(value ? basicResources.textSDFDefaultMaterial : basicResources.textDefaultMaterial);
+      }
+    }
+  }
+
+  /**
+   * Outline color of the SDF text; its alpha scales the outline.
+   */
+  get sdfOutlineColor(): Color {
+    return this._sdfOutlineColor;
+  }
+
+  set sdfOutlineColor(value: Color) {
+    this._sdfOutlineColor.copyFrom(value);
+  }
+
+  /**
+   * Outline width of the SDF text, in glyph pixels.
+   * @remarks
+   * The outline is drawn from the same distance field, so widths beyond
+   * `TextUtils._sdfSpread` get clamped by the encoded gradient.
+   */
+  get sdfOutlineWidth(): number {
+    return this._sdfOutlineWidth;
+  }
+
+  set sdfOutlineWidth(value: number) {
+    this._sdfOutlineWidth = Math.max(0, value);
+  }
 
   /**
    * Rendering color for the Text.
@@ -419,6 +474,12 @@ export class TextRenderer extends Renderer implements ITextRenderer {
       const shaderData = renderElement.shaderData ?? new ShaderData(ShaderDataGroup.RenderElement);
       renderElement.set(this, material, subChunk.chunk.primitive, subChunk.subMesh, texture, subChunk, shaderData);
       shaderData.setTexture(TextRenderer._textureProperty, texture);
+      if (this._sdf) {
+        // Per-render-element overrides so several SDF labels can share one material.
+        shaderData.setColor(TextRenderer._outlineColorProperty, this._sdfOutlineColor);
+        shaderData.setFloat(TextRenderer._outlineWidthProperty, this._sdfOutlineWidth);
+        shaderData.setFloat(TextRenderer._spreadProperty, TextUtils._sdfSpread);
+      }
       renderElement.priority = priority;
       renderElement.distanceForSort = distanceForSort;
       renderPipeline.pushRenderElement(context, renderElement);
@@ -427,7 +488,7 @@ export class TextRenderer extends Renderer implements ITextRenderer {
 
   private _resetSubFont(): void {
     const font = this._font!;
-    this._subFont = font._getSubFont(this.fontSize, this.fontStyle);
+    this._subFont = font._getSubFont(this.fontSize, this.fontStyle, this._sdf);
     this._subFont.nativeFontString = TextUtils.getNativeFontString(font.name, this.fontSize, this.fontStyle);
   }
 

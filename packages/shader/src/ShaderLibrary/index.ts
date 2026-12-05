@@ -2,6 +2,7 @@
 
 import type { IShaderSource } from "../Shaders";
 import BlinnPhong_ForwardPassBlinnPhong from "./BlinnPhong/ForwardPassBlinnPhong.glsl";
+import BlinnPhong_GBufferBlinnPhong from "./BlinnPhong/GBufferBlinnPhong.glsl";
 import BlinnPhong_MobileBlinnPhong from "./BlinnPhong/MobileBlinnPhong.glsl";
 import Blit_BlitVertex from "./Blit/BlitVertex.glsl";
 import Common_Attributes from "./Common/Attributes.glsl";
@@ -17,6 +18,7 @@ import Noise_NoiseSimplexGrad from "./Noise/NoiseSimplexGrad.glsl";
 import PBR_BSDF from "./PBR/BSDF.glsl";
 import PBR_ForwardPassPBR from "./PBR/ForwardPassPBR.glsl";
 import PBR_FragmentPBR from "./PBR/FragmentPBR.glsl";
+import PBR_GBufferPBR from "./PBR/GBufferPBR.glsl";
 import PBR_LightDirectPBR from "./PBR/LightDirectPBR.glsl";
 import PBR_LightIndirectFunctions from "./PBR/LightIndirectFunctions.glsl";
 import PBR_LightIndirectPBR from "./PBR/LightIndirectPBR.glsl";
@@ -40,6 +42,7 @@ import Particle_Module_VelocityOverLifetime from "./Particle/Module/VelocityOver
 import Particle_ParticleCommon from "./Particle/ParticleCommon.glsl";
 import Particle_ParticleMesh from "./Particle/ParticleMesh.glsl";
 import Particle_ParticleVert from "./Particle/ParticleVert.glsl";
+import Pipeline_GBufferCommon from "./Pipeline/GBufferCommon.glsl";
 import PostProcess_Bloom_BloomDownsample from "./PostProcess/Bloom/BloomDownsample.glsl";
 import PostProcess_Bloom_BloomPrefilter from "./PostProcess/Bloom/BloomPrefilter.glsl";
 import PostProcess_Bloom_BloomUpsample from "./PostProcess/Bloom/BloomUpsample.glsl";
@@ -63,6 +66,7 @@ import Skin_Skin from "./Skin/Skin.glsl";
 // prettier-ignore
 export const shaderLibrary: IShaderSource[] = [
   { source: BlinnPhong_ForwardPassBlinnPhong, path: "ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl" },
+  { source: BlinnPhong_GBufferBlinnPhong, path: "ShaderLibrary/BlinnPhong/GBufferBlinnPhong.glsl" },
   { source: BlinnPhong_MobileBlinnPhong, path: "ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl" },
   { source: Blit_BlitVertex, path: "ShaderLibrary/Blit/BlitVertex.glsl" },
   { source: Common_Attributes, path: "ShaderLibrary/Common/Attributes.glsl" },
@@ -78,6 +82,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: PBR_BSDF, path: "ShaderLibrary/PBR/BSDF.glsl" },
   { source: PBR_ForwardPassPBR, path: "ShaderLibrary/PBR/ForwardPassPBR.glsl" },
   { source: PBR_FragmentPBR, path: "ShaderLibrary/PBR/FragmentPBR.glsl" },
+  { source: PBR_GBufferPBR, path: "ShaderLibrary/PBR/GBufferPBR.glsl" },
   { source: PBR_LightDirectPBR, path: "ShaderLibrary/PBR/LightDirectPBR.glsl" },
   { source: PBR_LightIndirectFunctions, path: "ShaderLibrary/PBR/LightIndirectFunctions.glsl" },
   { source: PBR_LightIndirectPBR, path: "ShaderLibrary/PBR/LightIndirectPBR.glsl" },
@@ -101,6 +106,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: Particle_ParticleCommon, path: "ShaderLibrary/Particle/ParticleCommon.glsl" },
   { source: Particle_ParticleMesh, path: "ShaderLibrary/Particle/ParticleMesh.glsl" },
   { source: Particle_ParticleVert, path: "ShaderLibrary/Particle/ParticleVert.glsl" },
+  { source: Pipeline_GBufferCommon, path: "ShaderLibrary/Pipeline/GBufferCommon.glsl" },
   { source: PostProcess_Bloom_BloomDownsample, path: "ShaderLibrary/PostProcess/Bloom/BloomDownsample.glsl" },
   { source: PostProcess_Bloom_BloomPrefilter, path: "ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl" },
   { source: PostProcess_Bloom_BloomUpsample, path: "ShaderLibrary/PostProcess/Bloom/BloomUpsample.glsl" },

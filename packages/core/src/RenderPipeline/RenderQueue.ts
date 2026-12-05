@@ -1,12 +1,13 @@
 import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
 import { BasicResources, RenderStateElementMap } from "../BasicResources";
-import { Utils } from "../Utils";
 import { RenderQueueType, Shader } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
+import { OverlapBatchSorter } from "./OverlapBatchSorter";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
+import { Material } from "../material/Material";
 import { RenderElement } from "./RenderElement";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 
@@ -14,18 +15,68 @@ import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
  * @internal
  */
 export class RenderQueue {
+  /**
+   * 不透明元素在状态键之后，是否再按前后距离排序（近的在前）。
+   * @remarks
+   * 状态键（priority / material / primitive / subPrimitive）仍是主键，所以合批与实例化分组不受影响；
+   * 距离键只在同一状态组内部打破平局，作用是让深度缓冲尽早写入近处几何，
+   * 使被遮挡像素在 early-Z 阶段就被丢弃，不进入片元着色器。
+   * 默认开启。若项目依赖旧的提交顺序（例如没有显式设置 priority 的自定义模板序列），
+   * 可置为 false 恢复「仅按材质排序」的旧行为。
+   */
+  static sortOpaqueByDistance = true;
+
+  /**
+   * 半透明元素在同一 priority 内，是否先按贴图分组，再按距离排序。
+   * @remarks
+   * 默认关闭，因为它改变绘制顺序语义：开启后，同一 priority 内的前后遮挡关系不再保留。
+   * 选择开启的 2D 项目必须把每个 (图层, 贴图) 组合编码成唯一的 priority，
+   * 让「层内前后关系」留在同一组内，贴图分组只作用于组与组之间。
+   * 开启后，同一 priority 内相邻元素共用贴图的概率明显变高；而 chunk 合批只合并相邻元素，
+   * 因此 draw call 数量下降。
+   */
+  static sortTransparentByTexture = false;
+
+  /**
+   * 半透明队列在按距离排好之后，是否再做一次重叠感知排序。
+   * @remarks
+   * 只调整「包围盒互不重叠」的元素顺序，能带来更少的 draw call：
+   * 先说清视觉顺序（priority → 距离 → subDistancePriority），再让同材质同贴图
+   * 但不重叠的元素靠到一起。重叠的元素、Spine / 粒子 / 遮罩这类有内部顺序要求的元素
+   * 一律保持原位，所以对 alpha 混合结果没有影响。
+   * 默认开启。若项目依赖「严格按提交顺序绘制」的特殊效果，可置为 false 关闭。
+   */
+  static sortTransparentByOverlap = true;
+
   static compareForOpaque(a: RenderElement, b: RenderElement): number {
-    return (
+    // 状态键优先：它们决定哪些元素能被合批 / 实例化到一起。
+    // subPrimitive.start 放进键里，保证同一网格的多个实例（在 MeshRenderer._canBatch 中按引用比较）
+    // 不会被距离键插队打散。
+    const stateOrder =
       a.priority - b.priority ||
       a.material.instanceId - b.material.instanceId ||
-      a.primitive.instanceId - b.primitive.instanceId
-    );
+      a.primitive.instanceId - b.primitive.instanceId ||
+      a.subPrimitive.start - b.subPrimitive.start;
+
+    return stateOrder || (RenderQueue.sortOpaqueByDistance ? b.distanceForSort - a.distanceForSort : 0);
   }
 
   static compareForTransparent(a: RenderElement, b: RenderElement): number {
-    return (
-      a.priority - b.priority || b.distanceForSort - a.distanceForSort || a.subDistancePriority - b.subDistancePriority
-    );
+    const priorityOrder = a.priority - b.priority;
+    if (priorityOrder) {
+      return priorityOrder;
+    }
+
+    // 重叠感知排序开着时忽略贴图分组：两者都要改同一段顺序，同时开启会互相破坏
+    if (RenderQueue.sortTransparentByTexture && !RenderQueue.sortTransparentByOverlap) {
+      // 没有贴图的元素（网格材质）在组内保持排在最前
+      const textureOrder = (a.texture?.instanceId ?? -1) - (b.texture?.instanceId ?? -1);
+      if (textureOrder) {
+        return textureOrder;
+      }
+    }
+
+    return b.distanceForSort - a.distanceForSort || a.subDistancePriority - b.subDistancePriority;
   }
 
   readonly elements = new Array<RenderElement>();
@@ -38,8 +89,15 @@ export class RenderQueue {
     this.elements.push(element);
   }
 
-  sortBatch(compareFunc: Function, batcherManager: BatcherManager): void {
-    Utils._quickSort(this.elements, 0, this.elements.length, compareFunc);
+  sortBatch(compareFunc: (a: RenderElement, b: RenderElement) => number, batcherManager: BatcherManager): void {
+    // 原生 sort（V8 的 TimSort）是稳定排序，且对逐帧渲染产生的近有序数组退化为 O(n)。
+    // 稳定性在这里有用：键相等的元素保持入队顺序，合批边界不再逐帧抖动
+    //（原来的自写快排不稳定，键相等的元素可能在帧之间换位）。
+    this.elements.sort(compareFunc);
+    // 半透明队列再做一次重叠感知排序：视觉顺序已在上面定好，这一步只把不重叠的元素靠拢
+    if (this.renderQueueType === RenderQueueType.Transparent && RenderQueue.sortTransparentByOverlap) {
+      OverlapBatchSorter.sort(this.elements);
+    }
     this.batch(batcherManager);
   }
 
@@ -47,10 +105,18 @@ export class RenderQueue {
     batcherManager.batch(this.elements, this.batchedElements);
   }
 
+  /**
+   * 绘制队列。
+   * @param context - 渲染上下文
+   * @param pipelineStageTagValue - 只绘制该 stage 的 pass
+   * @param maskType - 遮罩绘制模式
+   * @param filter - 返回 false 的元素跳过，用于延迟管线把 `forwardOnly` 材质踢出 G-buffer
+   */
   render(
     context: RenderContext,
     pipelineStageTagValue: string,
-    maskType: RenderQueueMaskType = RenderQueueMaskType.No
+    maskType: RenderQueueMaskType = RenderQueueMaskType.No,
+    filter?: (material: Material) => boolean
   ): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
@@ -80,6 +146,12 @@ export class RenderQueue {
         } else if (this.rendererUpdateFlag & ContextRendererUpdateFlag.ProjectionMatrix) {
           component._updateTransformShaderData(context, true);
         }
+      }
+
+      // 过滤只影响是否提交 draw call，不能提前跳过上面的变换刷新：
+      // 否则被过滤的元素整帧拿到的还是旧矩阵（延迟管线里 forwardOnly 材质会因此画在原点）
+      if (filter && !filter(material)) {
+        continue;
       }
 
       // Resolve mask render states

@@ -1,10 +1,12 @@
 import { BoundingFrustum, MathUtil, Matrix, Ray, Rect, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { BoolUpdateFlag } from "./BoolUpdateFlag";
+import { Logger } from "./base/Logger";
 import { Component } from "./Component";
 import { DependentMode, dependentComponents } from "./ComponentsDependencies";
 import { Entity } from "./Entity";
 import { Layer } from "./Layer";
-import { BasicRenderPipeline } from "./RenderPipeline/BasicRenderPipeline";
+import { ForwardRenderPipeline } from "./RenderPipeline/ForwardRenderPipeline";
+import type { IRenderPipeline } from "./RenderPipeline/IRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { VirtualCamera } from "./VirtualCamera";
@@ -118,7 +120,7 @@ export class Camera extends Component {
   _frustum: BoundingFrustum = new BoundingFrustum();
   /** @internal */
   @ignoreClone
-  _renderPipeline: BasicRenderPipeline;
+  _renderPipeline: IRenderPipeline;
   /** @internal */
   _virtualCamera: VirtualCamera = new VirtualCamera();
   /** @internal */
@@ -434,7 +436,7 @@ export class Camera extends Component {
     this._isViewMatrixDirty = entity.registerWorldChangeFlag();
     this._isInvViewProjDirty = entity.registerWorldChangeFlag();
     this._frustumChangeFlag = entity.registerWorldChangeFlag();
-    this._renderPipeline = new BasicRenderPipeline(this);
+    this._renderPipeline = new ForwardRenderPipeline(this);
     this._addResourceReferCount(this.shaderData, 1);
     this._updatePixelViewport();
 
@@ -442,6 +444,32 @@ export class Camera extends Component {
     //@ts-ignore
     this._viewport._onValueChanged = this._onPixelViewportChanged;
     this.engine.canvas._sizeUpdateFlagManager.addListener(this._onPixelViewportChanged);
+  }
+
+  /**
+   * 当前相机使用的渲染管线，默认是 ForwardRenderPipeline（前向）。
+   * @remarks
+   * 参考 Unity SRP（Scriptable Render Pipeline）：整条管线可替换，剔除、排序、pass 顺序、
+   * 后处理怎么串都由管线自己决定，相机只提供视图/投影矩阵与目标 RT。
+   * 赋值时会先销毁旧管线（连带释放它申请的 RT），再挂上新管线；
+   * 新管线由调用方构造并持有相机引用，例如 `camera.renderPipeline = new My2DPipeline(camera)`。
+   * 自定义管线必须实现 IRenderPipeline：所有 renderer 通过 pushRenderElement 入队，
+   * 阴影与深度 pass 通过 _cullingResults 复用同一份剔除结果，这两项不能省。
+   */
+  get renderPipeline(): IRenderPipeline {
+    return this._renderPipeline;
+  }
+
+  set renderPipeline(pipeline: IRenderPipeline) {
+    if (pipeline === this._renderPipeline) {
+      return;
+    }
+    if (!pipeline) {
+      Logger.error("Camera.renderPipeline must not be null, use ForwardRenderPipeline for default behaviour.");
+      return;
+    }
+    this._renderPipeline?.destroy();
+    this._renderPipeline = pipeline;
   }
 
   /**
@@ -943,3 +971,5 @@ export class Camera extends Component {
     this._updateFlagManager?.dispatch(flag);
   }
 }
+
+
