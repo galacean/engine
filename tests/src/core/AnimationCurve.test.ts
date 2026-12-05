@@ -534,6 +534,11 @@ describe("AnimationCurve flat storage", () => {
     expect(refCurve.evaluate(0)).toBeUndefined();
     expect(refCurve["_evaluateData"]).toBeUndefined();
     refCurve._setKeyBuffers(new Float32Array([0, 1, 2]), [refA, null, refB], false);
+    const out = new Keyframe<ReferResource | null>();
+    out.inTangent = refB;
+    out.outTangent = refA;
+    expect(refCurve.getKey(0, out)).toBe(out);
+    expect(out).toEqual({ time: 0, value: refA, inTangent: undefined, outTangent: undefined });
     expect(refCurve.evaluate(0.5)).toBe(refA);
     expect(refCurve["_evaluateData"]?.value).toBeNull();
     expect(refCurve.evaluate(1.5)).toBeNull();
@@ -564,16 +569,36 @@ describe("AnimationCurve flat storage", () => {
     values[1] = resolved;
 
     added.addKey({ time: 0.5, value: resolved });
-    replaced.setKey(1, { time: 1.5, value: null });
+    expect(replaced.setKey(1, { time: 3, value: null })).toBe(2);
     removed.removeKey(0);
 
     expect(Array.from(times)).toEqual([0, 1, 2]);
     expect(values).toEqual([null, resolved, null]);
     expect(added.keyCount).toBe(4);
     expect(added.getKey(2).value).toBe(resolved);
-    expect(replaced.getKey(1)).toMatchObject({ time: 1.5, value: null });
+    expect(replaced.getKey(1)).toMatchObject({ time: 2, value: null });
+    expect(replaced.getKey(2)).toMatchObject({ time: 3, value: null });
     expect(removed.keyCount).toBe(2);
     expect(removed.getKey(0).value).toBe(resolved);
+    expect(removed["_values"]).toHaveLength(2);
+  });
+
+  it("stably sorts authored discrete keys and rejects NaN times without changing the curve", () => {
+    const curve = new AnimationStringCurve();
+    const first = { time: 0, value: "first" };
+    const second = { time: 0, value: "second" };
+    const last = { time: 2, value: "last" };
+    curve.setKeys([last, first, second]);
+    expect(curve.evaluate(0)).toBe("second");
+
+    const invalid = { time: NaN, value: "invalid" };
+    expect(() => curve.addKey(invalid)).toThrow(RangeError);
+    expect(() => curve.setKey(0, invalid)).toThrow(RangeError);
+    expect(() => curve.setKeys([first, invalid])).toThrow(RangeError);
+
+    expect(curve.keyCount).toBe(3);
+    expect(curve.length).toBe(2);
+    expect([curve.getKey(0), curve.getKey(1), curve.getKey(2)]).toEqual([first, second, last]);
   });
 
   it("subtracts array poses over their shared components", () => {

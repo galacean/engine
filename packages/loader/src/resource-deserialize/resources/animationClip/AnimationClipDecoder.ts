@@ -173,7 +173,11 @@ export class AnimationClipDecoder {
     return values;
   }
 
-  private static _orderKeys(times: Float32Array, values: Float32Array | KeyframeValueType[], stride: number): void {
+  private static _orderKeys<V extends KeyframeValueType>(
+    times: Float32Array,
+    values: { [index: number]: V; slice(): ArrayLike<V> },
+    stride: number
+  ): void {
     const count = times.length;
     for (let i = 1; i < count; ++i) {
       if (times[i] >= times[i - 1]) continue;
@@ -184,23 +188,14 @@ export class AnimationClipDecoder {
       order.sort((a, b) => times[a] - times[b]);
 
       const sourceTimes = times.slice();
+      const sourceValues = values.slice();
       for (let j = 0; j < count; ++j) {
-        times[j] = sourceTimes[order[j]];
-      }
-
-      if (Array.isArray(values)) {
-        const source = values.slice();
-        for (let j = 0; j < count; ++j) {
-          values[j] = source[order[j]];
-        }
-      } else {
-        const source = values.slice();
-        for (let j = 0; j < count; ++j) {
-          const srcBase = order[j] * stride;
-          const dstBase = j * stride;
-          for (let k = 0; k < stride; ++k) {
-            values[dstBase + k] = source[srcBase + k];
-          }
+        const sourceIndex = order[j];
+        times[j] = sourceTimes[sourceIndex];
+        const srcBase = sourceIndex * stride;
+        const dstBase = j * stride;
+        for (let k = 0; k < stride; ++k) {
+          values[dstBase + k] = sourceValues[srcBase + k];
         }
       }
       return;
