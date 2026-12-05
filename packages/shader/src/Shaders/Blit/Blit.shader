@@ -3,6 +3,15 @@ Shader "Blit/Blit" {
     Pass "Forward" {
       Tags { pipelineStage = "Forward" }
 
+      Bool premultipliedSourceOver;
+      BlendState = {
+        Enabled = premultipliedSourceOver;
+        SourceColorBlendFactor = BlendFactor.One;
+        DestinationColorBlendFactor = BlendFactor.OneMinusSourceAlpha;
+        SourceAlphaBlendFactor = BlendFactor.One;
+        DestinationAlphaBlendFactor = BlendFactor.OneMinusSourceAlpha;
+      }
+      RasterState = { CullMode = CullMode.Off; }
       DepthState = {
         Enabled = false;
         WriteEnabled = false;

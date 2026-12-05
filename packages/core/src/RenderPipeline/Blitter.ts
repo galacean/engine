@@ -77,6 +77,9 @@ export class Blitter {
     const rhi = engine._hardwareRenderer;
     const context = engine._renderContext;
     const camera = context.camera;
+    if (!camera) {
+      throw new TypeError("Blitter requires an active render camera.");
+    }
 
     // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
     context.flipProjection = !!destination;

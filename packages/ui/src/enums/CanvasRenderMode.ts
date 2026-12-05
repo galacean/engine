@@ -5,6 +5,7 @@ export enum CanvasRenderMode {
   /**
    * The UI canvas will be rendered directly onto the screen and adapted to screen space,
    * overlaying other rendering elements in the same scene.
+   * @remarks Use ScreenSpaceCamera for materials that share depth or stencil values between UI draws.
    * @remarks if the `engine.canvas` size change, the UI canvas will automatically adapt.
    */
   ScreenSpaceOverlay = 0,

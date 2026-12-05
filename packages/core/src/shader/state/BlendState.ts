@@ -171,15 +171,17 @@ export class BlendState extends DataObject {
   _apply(
     hardwareRenderer: IHardwareRenderer,
     lastRenderState: RenderState,
-    customStates?: RenderStateElementMap | null
+    customStates?: RenderStateElementMap | null,
+    writeMask = ColorWriteMask.All
   ): void {
-    this._platformApply(hardwareRenderer, lastRenderState.blendState, customStates);
+    this._platformApply(hardwareRenderer, lastRenderState.blendState, customStates, writeMask);
   }
 
   private _platformApply(
     rhi: IHardwareRenderer,
     lastState: BlendState,
-    customStates?: RenderStateElementMap | null
+    customStates?: RenderStateElementMap | null,
+    writeMask = ColorWriteMask.All
   ): void {
     const gl = rhi.gl;
     const lastTargetBlendState = lastState.targetBlendState;
@@ -250,6 +252,7 @@ export class BlendState extends DataObject {
       }
     }
 
+    colorWriteMask &= writeMask;
     // apply color mask.
     if (colorWriteMask !== lastTargetBlendState.colorWriteMask) {
       gl.colorMask(

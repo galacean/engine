@@ -31,12 +31,11 @@ export class FinalPass extends PipelinePass {
 
   onConfig(camera: Camera, inputRenderTarget: RenderTarget): void {
     if (camera.antiAliasing === AntiAliasing.FXAA) {
-      const { pixelViewport } = camera;
       this._srgbRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
         this.engine,
         this._srgbRenderTarget,
-        pixelViewport.width,
-        pixelViewport.height,
+        inputRenderTarget.width,
+        inputRenderTarget.height,
         TextureFormat.R8G8B8A8_UNorm, // FXAA need color range [0, 1], so we use R8G8B8A8_UNorm and ignore camera target HDR format
         null,
         false,

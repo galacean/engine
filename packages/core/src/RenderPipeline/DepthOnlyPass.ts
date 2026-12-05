@@ -18,14 +18,14 @@ export class DepthOnlyPass extends PipelinePass {
   override onRender(context: RenderContext, cullingResults: CullingResults): void {
     const { engine } = this;
     const { camera } = context;
-    const { width, height } = camera.pixelViewport;
+    const { z: width, w: height } = context.cameraPixelViewport;
     const renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       engine,
       this.renderTarget,
       width,
       height,
       null,
-      TextureFormat.Depth24,
+      cullingResults.depthNeedsUIStencil ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24,
       true,
       false,
       false,
@@ -38,11 +38,20 @@ export class DepthOnlyPass extends PipelinePass {
 
     const rhi = engine._hardwareRenderer;
     context.setRenderTarget(renderTarget, PipelineUtils.defaultViewport, 0);
-    rhi.clearRenderTarget(engine, CameraClearFlags.Depth, null);
-
+    const { depthNeedsUIStencil } = cullingResults;
+    rhi.clearRenderTarget(engine, depthNeedsUIStencil ? CameraClearFlags.DepthStencil : CameraClearFlags.Depth, null);
+    const masks = camera.scene!._maskManager;
     engine._renderCount++;
-    cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
-    cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
+    try {
+      cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
+      cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
+    } finally {
+      if (depthNeedsUIStencil) {
+        // Forward uses a different attachment and may use a different projection for the same mask writer.
+        masks.resetUIMasks();
+        engine._renderCount++;
+      }
+    }
 
     camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget.depthTexture);
   }

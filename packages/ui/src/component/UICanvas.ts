@@ -1,10 +1,12 @@
 import {
   BoolUpdateFlag,
+  BoundingBox,
   Camera,
   CameraModifyFlags,
   Component,
   DependentMode,
   DisorderedArray,
+  VertexMergeBatcher,
   Entity,
   EntityModifyFlags,
   Layer,
@@ -18,7 +20,7 @@ import {
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import type { ICloneHook } from "@galacean/engine";
+import type { ICloneHook, Vector4 } from "@galacean/engine";
 import { Utils } from "../Utils";
 import { UIBatchSorter } from "./UIBatchSorter";
 import { CanvasRenderMode } from "../enums/CanvasRenderMode";
@@ -26,6 +28,9 @@ import { ResolutionAdaptationMode } from "../enums/ResolutionAdaptationMode";
 import { UIHitResult } from "../input/UIHitResult";
 import { IElement } from "../interface/IElement";
 import { IGroupAble } from "../interface/IGroupAble";
+import { UIClipScope } from "./UIClipScope";
+import { UIMask } from "./advanced/UIMask";
+import { projectBounds, toCanvasRect } from "./mask/MaskPlane";
 import { UIGroup } from "./UIGroup";
 import { UIRenderer } from "./UIRenderer";
 import { UITransform } from "./UITransform";
@@ -40,8 +45,13 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   /** @internal */
   static _hierarchyCounter: number = 1;
   private static _tempGroupAbleList: IGroupAble[] = [];
+  private static _clipVersion = 0;
   private static _tempVec3: Vector3 = new Vector3();
+  private static readonly _renderBounds = new BoundingBox();
   private static _tempMat: Matrix = new Matrix();
+  private static readonly _overlayOrigin = new Vector2();
+  private static readonly _overlayRay = new Ray();
+  private static readonly _pickingVP = new Matrix();
 
   /** @internal */
   @ignoreClone
@@ -252,19 +262,35 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     this._centerDirtyFlag = entity.registerWorldChangeFlag();
   }
 
+  private _getOverlayOrigin(): Vector2 {
+    const { width, height } = this.engine.canvas;
+    const position = this.entity.transform.worldPosition;
+    return UICanvas._overlayOrigin.set(position.x - width * 0.5, position.y - height * 0.5);
+  }
+
   /**
    * @internal
    */
-  _raycast(ray: Ray, out: UIHitResult, distance: number, cullingMask: Layer): boolean {
+  _raycast(ray: Ray, out: UIHitResult, distance: number, cullingMask: Layer, camera?: Camera): boolean {
+    const minDistance = this._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay ? -Infinity : 0;
+    camera ??= this._camera;
+    let vp: Matrix | undefined;
+    const overlayOrigin = minDistance === -Infinity ? this._getOverlayOrigin() : undefined;
+    if (overlayOrigin) {
+      ray = UICanvas._overlayRay.copyFrom(ray);
+      ray.origin.x += overlayOrigin.x;
+      ray.origin.y += overlayOrigin.y;
+    } else if (camera) {
+      // Pointer queries can precede camera rendering after a transform or projection change.
+      vp = UICanvas._pickingVP;
+      Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, vp);
+    }
+    const aspect = vp ? camera!.pixelViewport.width / camera!.pixelViewport.height : 1;
     const renderers = this._getRenderers();
     for (let i = renderers.length - 1; i >= 0; i--) {
       const element = renderers[i];
-      if (
-        (cullingMask & element.entity.layer) !== 0 &&
-        element.raycastEnabled &&
-        element._raycast(ray, out, distance)
-      ) {
-        return true;
+      if (element._getRootCanvas() === this && (cullingMask & element.entity.layer) !== 0 && element.raycastEnabled) {
+        if (element._raycast(ray, out, distance, minDistance, vp, aspect, camera, overlayOrigin)) return true;
       }
     }
     out.component = null;
@@ -307,7 +333,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   /**
    * @internal
    */
-  _prepareRender(context): void {
+  _prepareRender(context, depthPassEnabled = false): void {
     const { engine, _realRenderMode: mode } = this;
     const { enableFrustumCulling, cullingMask, _frustum: frustum } = context.camera;
     const { frameCount } = engine.time;
@@ -316,40 +342,136 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const virtualCamera = context.virtualCamera;
     this._updateSortDistance(virtualCamera.isOrthographic, virtualCamera.position, virtualCamera.forward);
     const { width, height } = engine.canvas;
+    const clipVersion = ++UICanvas._clipVersion;
+    const overlay = mode === CanvasRenderMode.ScreenSpaceOverlay;
+    const overlayOrigin = overlay ? this._getOverlayOrigin() : undefined;
+    const leftEdge = overlay ? 0 : -1;
+    const bottomEdge = overlay ? 0 : -1;
+    const rightEdge = overlay ? width : 1;
+    const topEdge = overlay ? height : 1;
+    const camera = overlay ? null : context.camera;
+    const vp = overlay ? null : virtualCamera.viewProjectionMatrix;
+    const aspect = overlay ? 1 : context.camera.pixelViewport.width / context.camera.pixelViewport.height;
+    const replacement = camera?._replacementShader;
+    let canvasSpace = true;
     const renderers = this._getRenderers();
     for (let i = 0, n = renderers.length; i < n; i++) {
       const renderer = renderers[i];
-      if (!(cullingMask & renderer.entity.layer)) {
+      if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) {
         continue;
       }
-      if (enableFrustumCulling) {
-        switch (mode) {
-          case CanvasRenderMode.ScreenSpaceOverlay:
-            const { min, max } = renderer.bounds;
-            if (min.x > width || max.x < 0 || min.y > height || max.y < 0) {
-              continue;
-            }
-            break;
-          case CanvasRenderMode.ScreenSpaceCamera:
-          case CanvasRenderMode.WorldSpace:
-            if (!frustum.intersectsBox(renderer.bounds)) {
-              continue;
-            }
-            break;
-          default:
-            break;
+      const scope = renderer._clipScope;
+      scope.resolve(vp, aspect, clipVersion, overlayOrigin);
+      const usesStencil =
+        scope.stencilOverflow && (!scope.shaderData || !renderer._usesShaderUIMask(overlay, camera, depthPassEnabled));
+      const inside = usesStencil ? scope.stencilInsideBounds : scope.insideBounds;
+      if (inside.x > inside.z || inside.y > inside.w) {
+        i = Math.max(i, scope.stencilCulledEnd - 1);
+        continue;
+      }
+      const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
+      if (!worldBounds) continue;
+      const bounds = renderer._projectedBounds;
+      const subShader = renderer._getRenderSubShader(camera);
+      const displaced = subShader && VertexMergeBatcher.disablesBatching(subShader);
+      if (enableFrustumCulling && !displaced) {
+        if (!overlay && !frustum.intersectsBox(worldBounds)) continue;
+        projectBounds(worldBounds, vp, bounds, overlayOrigin);
+        if (overlay && (bounds.x > width || bounds.z < 0 || bounds.y > height || bounds.w < 0)) continue;
+
+        const left = Math.max(bounds.x, inside.x),
+          bottom = Math.max(bounds.y, inside.y);
+        const right = Math.min(bounds.z, inside.z),
+          top = Math.min(bounds.w, inside.w);
+        if (left > right || bottom > top) continue;
+        if (
+          overlay ||
+          virtualCamera.isOrthographic ||
+          scope.isCoplanar(this.entity.transform.worldMatrix, renderer.entity.transform.worldMatrix)
+        ) {
+          bounds.set(left, bottom, right, top);
         }
       }
-      renderer._prepareRender(context);
+      const start = renderElements.length;
+      renderer._prepareRender(context, this);
+      for (let j = start; j < renderElements.length; j++) {
+        const element = renderElements[j];
+        if (replacement) {
+          element.subShader =
+            replacement._getReplacementSubShader(
+              element.subShader,
+              camera._replacementSubShaderTag,
+              camera._replacementFailureStrategy
+            ) ?? element.subShader;
+        }
+        element._uiClip = scope;
+        element.priority = this.sortOrder;
+        element.distanceForSort = this._sortDistance;
+      }
+      if (renderElements.length > start) {
+        if (displaced) {
+          // The full viewport overlaps every visible draw on either side of this element.
+          canvasSpace = false;
+          bounds.set(leftEdge, bottomEdge, rightEdge, topEdge);
+        } else if (!enableFrustumCulling) {
+          projectBounds(worldBounds, vp, bounds, overlayOrigin);
+          bounds.set(
+            Math.max(leftEdge, inside.x, bounds.x),
+            Math.max(bottomEdge, inside.y, bounds.y),
+            Math.min(rightEdge, inside.z, bounds.z),
+            Math.min(topEdge, inside.w, bounds.w)
+          );
+        }
+      }
       renderer._renderFrameCount = frameCount;
     }
 
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
-    UIBatchSorter.sort(renderElements, this.entity.transform.worldMatrix);
+    // Use one coordinate system for the entire sort. A non-coplanar draw can overlap a
+    // coplanar draw in projection even when their canvas XY rectangles are disjoint.
+    canvasSpace &&= renderElements.length > 1;
+    let previous: UIRenderer | undefined;
+    for (let i = 0; canvasSpace && i < renderElements.length; i++) {
+      const renderer = renderElements[i].component as UIRenderer;
+      if (renderer === previous) continue;
+      previous = renderer;
+      const rect = renderer._canvasBounds;
+      if (!renderer._getLocalSortRect) {
+        canvasSpace = false;
+        break;
+      }
+      renderer._getLocalSortRect(rect);
+      canvasSpace =
+        toCanvasRect(renderer.entity, this.entity, rect) &&
+        renderer._clipScope.clipCanvasRect(
+          this.entity,
+          rect,
+          renderer._clipScope.stencilOverflow &&
+            (!renderer._clipScope.shaderData || !renderer._usesShaderUIMask(overlay, camera, depthPassEnabled))
+        );
+    }
+    UIBatchSorter.sort(renderElements, canvasSpace);
     (engine as any)._batcherManager.batch(renderElements, batchedRenderElements);
     for (let i = 0, n = batchedRenderElements.length; i < n; i++) {
       batchedRenderElements[i].subDistancePriority = i;
+    }
+  }
+
+  /** @internal Include every original renderer merged into the requested range of batches. */
+  _getBatchBounds(first: number, last: number, out: Vector4): void {
+    const originals = this._renderElements;
+    const batches = this._batchedRenderElements;
+    const end = batches[last + 1];
+    out.set(Infinity, Infinity, -Infinity, -Infinity);
+    for (let i = originals.indexOf(batches[first]); i < originals.length && originals[i] !== end; i++) {
+      const bounds = (originals[i].component as UIRenderer)._projectedBounds;
+      out.set(
+        Math.min(out.x, bounds.x),
+        Math.min(out.y, bounds.y),
+        Math.max(out.z, bounds.z),
+        Math.max(out.w, bounds.w)
+      );
     }
   }
 
@@ -511,9 +633,17 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     transform.size.set(curWidth / expectX, curHeight / expectY);
   }
 
-  private _walk(entity: Entity, renderers: UIRenderer[], depth = 0, group: UIGroup | null = null): number {
+  private _walk(
+    entity: Entity,
+    renderers: UIRenderer[],
+    depth = 0,
+    group: UIGroup | null = null,
+    scope = UIClipScope.empty
+  ): number {
+    // @ts-ignore
     const components: Component[] = entity._components;
     const tempGroupAbleList = UICanvas._tempGroupAbleList;
+    let childScope = scope;
     let groupAbleCount = 0;
     for (let i = 0, n = components.length; i < n; i++) {
       const component = components[i];
@@ -525,11 +655,14 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         if (component._isGroupDirty) {
           tempGroupAbleList[groupAbleCount++] = component;
         }
+        component._clipScope = scope;
       } else if (component instanceof UIInteractive) {
         component._isRootCanvasDirty && Utils.setRootCanvas(component, this);
         if (component._isGroupDirty) {
           tempGroupAbleList[groupAbleCount++] = component;
         }
+      } else if (component instanceof UIMask) {
+        childScope = component._getClipScope(childScope);
       } else if (component instanceof UIGroup) {
         component._isRootCanvasDirty && Utils.setRootCanvas(component, this);
         component._isGroupDirty && Utils.setGroup(component, group);
@@ -542,8 +675,9 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const children = entity.children;
     for (let i = 0, n = children.length; i < n; i++) {
       const child = children[i];
-      child.isActive && (depth = this._walk(child, renderers, depth, group));
+      if (child.isActive) depth = this._walk(child, renderers, depth, group, childScope);
     }
+    for (let s = childScope; s !== scope; s = s.parent!) s.subtreeEnd = depth;
     return depth;
   }
 
