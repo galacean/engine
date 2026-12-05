@@ -40,7 +40,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   /**
-   * The interpolationType of the animation curve.
+   * Interpolation type of the animation curve.
    */
   get interpolation(): InterpolationType {
     return this._interpolation;
@@ -56,7 +56,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   /**
-   * Animation curve length in seconds (`0` when empty or the final timestamp is non-positive).
+   * Animation curve length in seconds (`0` when empty or the last key time is non-positive).
    */
   get length(): number {
     const last = this._keyCount > 0 ? this._times[this._keyCount - 1] : 0;
@@ -78,21 +78,21 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   /**
-   * Add a new key to the curve.
-   * Timestamps and numeric values are copied into the curve.
-   * @param key - The keyframe
+   * Add a keyframe in ascending time order.
+   * Numeric, math, and array values are copied into the curve.
+   * @param key - The keyframe to add
    * @returns Index of the inserted keyframe in ascending time order
-   * @throws RangeError If the key time is NaN.
-   * @throws Error If an array key changes the existing value width or a tangent length differs from its value length.
+   * @throws RangeError If `key.time` is `NaN`
+   * @throws Error If an array key changes length or a tangent length differs from its value
    */
   addKey(key: Keyframe<V>): number {
     return this._editKey(this._keyCount, key);
   }
 
   /**
-   * Read a snapshot of the keyframe at the specified index.
-   * Call `setKey` to apply edits to the returned snapshot.
-   * On interpolatable curves, omitted tangents and tangents with no non-NaN components read back as `undefined`.
+   * Get a snapshot of the keyframe at the specified index.
+   * Call `setKey` to write edits back to the curve.
+   * Omitted or all-NaN tangents read back as `undefined`.
    * @param index - Integer keyframe index in `[0, keyCount)`
    * @param out - Optional keyframe instance to populate and return (compatible `value` and tangent objects are reused in place)
    * @throws RangeError If `index` is not an integer in `[0, keyCount)`
@@ -115,12 +115,12 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   /**
-   * Replace the keyframe at the specified index while maintaining ascending time order.
+   * Replace the keyframe at the specified index while keeping ascending time order.
    * @param index - Integer keyframe index in `[0, keyCount)`
-   * @param key - Replacement keyframe (timestamps and numeric values are copied into storage)
+   * @param key - Replacement keyframe (numeric, math, and array values are copied)
    * @returns Index of the keyframe after reordering
-   * @throws RangeError If `index` is not an integer in `[0, keyCount)` or the key time is NaN.
-   * @throws Error If a multi-key array curve changes width or a tangent differs from its value width.
+   * @throws RangeError If `index` is not an integer in `[0, keyCount)` or `key.time` is `NaN`
+   * @throws Error If an array key changes length on a multi-key curve or a tangent length differs from its value
    */
   setKey(index: number, key: Keyframe<V>): number {
     this._checkIndex(index);
@@ -128,10 +128,10 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   /**
-   * Copy the keyframes and sort them by ascending time. Equal timestamps keep their input order.
+   * Replace all keyframes with copies sorted by ascending time. Keys with equal time keep their input order.
    * @param keys - Keyframes to copy into the curve
-   * @throws RangeError If any key time is NaN.
-   * @throws Error If array values have different widths or a tangent differs from its value width.
+   * @throws RangeError If any key time is `NaN`
+   * @throws Error If array keys or their tangents have inconsistent lengths
    */
   setKeys(keys: readonly Keyframe<V>[]): void {
     const count = keys.length;
@@ -173,9 +173,9 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   /**
-   * Evaluate the curve at time.
+   * Evaluate the curve at the specified time.
    * @param time - Time in seconds
-   * @returns Evaluated value, or `undefined` when the curve has no keys; mutable math/array results reuse an internal buffer overwritten by subsequent calls
+   * @returns Evaluated value, or `undefined` if the curve is empty. Math and array results reuse an internal object overwritten on the next call
    */
   evaluate(time: number): V | undefined {
     if (!this._keyCount) {
@@ -294,8 +294,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @internal
    */
   _setKeyBuffers(times: TypedArray, values: TypedArray | V[], hasTangents: boolean): void {
-    // Loaders may finish populating borrowed values before publishing the clip
-    // Published buffers are read-only and curve edits detach them on first write
+    // Borrowed buffers stay read-only after publish and detach on first curve edit
     const discrete = this._type._keyValueSize === null;
     if (hasTangents && !this._type._supportInterpolationMode) {
       throw new Error("This animation curve does not support tangents.");
