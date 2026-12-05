@@ -6,27 +6,60 @@ import type {
 } from "@galacean/engine-project/rendering/runtime-pick-source";
 import type { RuntimeSceneInspection } from "./runtime-scene-inspection";
 
+export type StandardMeshPickMode = "standard" | "vertex-alpha";
+
+const BUILTIN_STANDARD_MESH_PICK_MODES: Readonly<Record<string, StandardMeshPickMode>> = {
+  Unlit: "standard",
+  PBR: "vertex-alpha",
+  BlinnPhong: "vertex-alpha"
+};
+
+/**
+ * Determine whether a shader's geometry and alpha-cutoff coverage match the standard rigid/skinned/blendshape
+ * mesh pipeline by checking if it reuses `Pipeline/DepthOnly`'s `DepthOnly` or `DepthOnlyVertexColor` pass
+ * (with fallback for minimal built-in mock shaders in headless tests).
+ */
+export function standardMeshPickMode(shader: Shader | null | undefined): StandardMeshPickMode | null {
+  if (!shader) return null;
+  if (shader.name.startsWith("RuntimeMeshPick_")) {
+    return shader.name === "RuntimeMeshPick_VertexAlpha" ? "vertex-alpha" : "standard";
+  }
+  const depthOnlyShader = Shader.find("Pipeline/DepthOnly");
+  if (depthOnlyShader && shader === depthOnlyShader) return null;
+  const depthPasses = depthOnlyShader?.subShaders?.[0]?.passes;
+  if (depthPasses && depthPasses.length > 0 && Array.isArray(shader.subShaders)) {
+    const standardDepthPass = depthPasses.find((pass) => pass.name === "DepthOnly");
+    const vertexColorDepthPass = depthPasses.find((pass) => pass.name === "DepthOnlyVertexColor");
+    for (const sub of shader.subShaders) {
+      for (const pass of sub.passes) {
+        if (vertexColorDepthPass && pass === vertexColorDepthPass) return "vertex-alpha";
+        if (standardDepthPass && pass === standardDepthPass) return "standard";
+      }
+    }
+  }
+  return BUILTIN_STANDARD_MESH_PICK_MODES[shader.name] ?? null;
+}
+
 export function meshPickShader(original: Shader): Shader {
   if (original.name.startsWith("RuntimeMeshPick_")) return original;
-  const name = `RuntimeMeshPick_${original.name}`;
-  const vertexColorVarying =
-    original.name === "Unlit"
-      ? ""
-      : `
+  const mode = standardMeshPickMode(original) ?? (original.name === "Unlit" ? "standard" : "vertex-alpha");
+  const useVertexAlpha = mode === "vertex-alpha";
+  const name = useVertexAlpha ? "RuntimeMeshPick_VertexAlpha" : "RuntimeMeshPick_Standard";
+  const vertexColorVarying = !useVertexAlpha
+    ? ""
+    : `
             #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
               float vertexAlpha;
             #endif`;
-  const vertexColorAssign =
-    original.name === "Unlit"
-      ? ""
-      : `
+  const vertexColorAssign = !useVertexAlpha
+    ? ""
+    : `
             #if defined(MATERIAL_IS_ALPHA_CUTOFF) && defined(RENDERER_ENABLE_VERTEXCOLOR)
               v.vertexAlpha = attr.COLOR_0.a;
             #endif`;
-  const vertexColorMul =
-    original.name === "Unlit"
-      ? ""
-      : `
+  const vertexColorMul = !useVertexAlpha
+    ? ""
+    : `
               #ifdef RENDERER_ENABLE_VERTEXCOLOR
                 alpha *= v.vertexAlpha;
               #endif`;
@@ -177,11 +210,9 @@ export class RuntimeMeshPickSource {
         )
           continue;
         // A replacement vertex program must never impersonate an unknown custom deformation.
-        if (
-          !renderer
-            .getMaterials()
-            .every((material) => !material || ["PBR", "Unlit", "BlinnPhong"].includes(material.shader.name))
-        )
+        // Reusing Pipeline/DepthOnly's built-in DepthOnly / DepthOnlyVertexColor pass proves
+        // the shader shares standard rigid/skinned/blendshape geometry and alpha-cutoff coverage.
+        if (!renderer.getMaterials().every((material) => !material || standardMeshPickMode(material.shader) !== null))
           continue;
         if ("instanceCount" in renderer.mesh && Number(renderer.mesh.instanceCount) > 1) continue;
         let batch = this.meshes.get(renderer);

@@ -27,7 +27,7 @@ authoring.componentQuery 可原样传给 `editor.component.query`：有组件映
 
 ## Renderer 覆盖与系统负责人边界
 
-`RuntimeMeshPickSource` 自动发现启用且激活的普通 MeshRenderer 和 SkinnedMeshRenderer，目前支持内置 PBR、Unlit、BlinnPhong 材质及其骨骼/BlendShape 变形和 alpha cutoff。混合透明像素没有唯一对象身份，不能将此能力描述为任意透明 Shader 的精确拾取。
+`RuntimeMeshPickSource` 自动发现启用且激活的普通 MeshRenderer 和 SkinnedMeshRenderer，支持内置 PBR、Unlit、BlinnPhong 以及复用 `Pipeline/DepthOnly`（`DepthOnly` / `DepthOnlyVertexColor`）的标准几何自定义片元材质及其骨骼/BlendShape 变形和 alpha cutoff。混合透明像素没有唯一对象身份，不能将此能力描述为任意透明 Shader 的精确拾取。
 
 自定义 Shader、程序化几何与 GPU 批量实例通过同一个 `RuntimePickBatch` 接口提供 count、实例对应关系及 prepare/restore。实例索引只在该次绘制内有意义，公共层不根据它推测业务对象；生产方可返回自己的 opaque instanceKey。已有自定义 producer 优先于自动 Mesh 接入，同一 Renderer 不可注册两次。没有合格 producer 的自定义绘制仍是未注册表面，不能拿错误的替代几何补命中。
 
