@@ -173,16 +173,10 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   }
 
   protected override _subtractFirstKey(out: V): V {
-    const type = this.constructor as typeof AnimationMathCurve;
-    if (!type._supportInterpolationMode) {
-      // Discrete curves keep the sampled key on additive layers
-      return out;
-    }
-
     const values = this._values;
     const width = this._valueSize;
     const offset = this._hasTangents ? width : 0;
-    const Value = type._valueType;
+    const Value = (this.constructor as typeof AnimationMathCurve)._valueType;
     const base = Value === Color ? AnimationMathCurve._tempColor : AnimationMathCurve._tempVector;
     base.set(
       values[offset],

@@ -291,8 +291,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @internal
    */
   _evaluateAdditive(time: number, evaluateData: IEvaluateData<V>): V {
-    const result = this._evaluate(time, evaluateData);
-    return (evaluateData.value = this._subtractFirstKey(result!));
+    const result = this._evaluate(time, evaluateData)!;
+    return this._type._supportInterpolationMode ? (evaluateData.value = this._subtractFirstKey(result)) : result;
   }
 
   /**
