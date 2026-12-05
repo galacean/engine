@@ -1,5 +1,3 @@
-import { Scene } from "../../Scene";
-import { ShaderMacro } from "../../shader/ShaderMacro";
 import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
 
 /**
@@ -8,8 +6,6 @@ import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
  * Adds realistic shadows to corners, crevices, and areas where objects meet.
  */
 export class AmbientOcclusion {
-  private static _enableMacro = ShaderMacro.getByName("SCENE_ENABLE_AMBIENT_OCCLUSION");
-
   /**
    * Controls the quality of the ambient occlusion effect.
    * @remarks
@@ -19,28 +15,12 @@ export class AmbientOcclusion {
    */
   quality = AmbientOcclusionQuality.Low;
 
-  private _scene: Scene;
-  private _enabled = false;
   private _power = 1.0;
   private _bilateralThreshold = 0.05;
   private _radius = 0.3;
   private _intensity = 1.0;
   private _bias = 0.0005;
   private _minHorizonAngle = 0.0;
-
-  /**
-   * Control whether ambient occlusion is enabled or not.
-   */
-  get enabled(): boolean {
-    return this._enabled;
-  }
-
-  set enabled(value: boolean) {
-    if (this._enabled !== value) {
-      this._enabled = value;
-      this._toggleAmbientOcclusionMacro();
-    }
-  }
 
   /**
    * Controls the radius of the ambient occlusion effect.
@@ -68,10 +48,7 @@ export class AmbientOcclusion {
   }
 
   set intensity(value: number) {
-    if (this._intensity !== value) {
-      this._intensity = Math.max(0.0, value);
-      this._toggleAmbientOcclusionMacro();
-    }
+    this._intensity = Math.max(0.0, value);
   }
 
   /**
@@ -127,24 +104,5 @@ export class AmbientOcclusion {
 
   set minHorizonAngle(value: number) {
     this._minHorizonAngle = Math.max(0.0, Math.min(Math.PI / 4, value));
-  }
-
-  constructor(scene: Scene) {
-    this._scene = scene;
-  }
-
-  /**
-   * @internal
-   */
-  _isValid(): boolean {
-    return this._enabled && this.intensity > 0;
-  }
-
-  private _toggleAmbientOcclusionMacro(): void {
-    if (this._isValid()) {
-      this._scene.shaderData.enableMacro(AmbientOcclusion._enableMacro);
-    } else {
-      this._scene.shaderData.disableMacro(AmbientOcclusion._enableMacro);
-    }
   }
 }

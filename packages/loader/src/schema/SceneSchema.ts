@@ -46,6 +46,7 @@ export interface SceneFile extends HierarchyFile {
       fogColor?: Vec4Tuple;
     };
     ambientOcclusion?: {
+      /** @deprecated Set enableAmbientOcclusion on the Camera component instead. */
       enabledAmbientOcclusion?: boolean;
       quality?: number;
       intensity?: number;

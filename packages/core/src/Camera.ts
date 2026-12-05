@@ -19,6 +19,7 @@ import { MSAASamples } from "./enums/MSAASamples";
 import { ReplacementFailureStrategy } from "./enums/ReplacementFailureStrategy";
 import { Shader } from "./shader/Shader";
 import { ShaderData } from "./shader/ShaderData";
+import { ShaderMacro } from "./shader/ShaderMacro";
 import { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 import { ShaderProperty } from "./shader/ShaderProperty";
 import { ShaderTagKey } from "./shader/ShaderTagKey";
@@ -46,6 +47,7 @@ export class Camera extends Component {
   /** @internal */
   static _cameraAOTextureProperty = ShaderProperty.getByName("camera_AOTexture");
 
+  private static _enableAmbientOcclusionMacro = ShaderMacro.getByName("CAMERA_ENABLE_AMBIENT_OCCLUSION");
   private static _inverseViewMatrixProperty = ShaderProperty.getByName("camera_ViewInvMat");
   private static _cameraPositionProperty = ShaderProperty.getByName("camera_Position");
   private static _cameraForwardProperty = ShaderProperty.getByName("camera_Forward");
@@ -130,6 +132,8 @@ export class Camera extends Component {
   /** @internal */
   @ignoreClone
   _cameraIndex: number = -1;
+  /** @internal Undefined allows the scene loader to migrate legacy ambient occlusion settings. */
+  _enableAmbientOcclusion: boolean | undefined = undefined;
 
   private _priority: number = 0;
   private _isCustomViewMatrix = false;
@@ -391,6 +395,26 @@ export class Camera extends Component {
   set enablePostProcess(value: boolean) {
     if (this._enablePostProcess !== value) {
       this._enablePostProcess = value;
+    }
+  }
+
+  /**
+   * Whether to enable screen-space ambient occlusion for this camera, using the scene's ambient occlusion settings.
+   * @defaultValue `false`
+   */
+  get enableAmbientOcclusion(): boolean {
+    return this._enableAmbientOcclusion ?? false;
+  }
+
+  set enableAmbientOcclusion(value: boolean) {
+    if (this._enableAmbientOcclusion !== value) {
+      this._enableAmbientOcclusion = value;
+      const macro = Camera._enableAmbientOcclusionMacro;
+      if (value) {
+        this.shaderData.enableMacro(macro);
+      } else {
+        this.shaderData.disableMacro(macro);
+      }
     }
   }
 

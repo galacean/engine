@@ -715,7 +715,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
 
     light.shadowType = ShadowType.Hard;
     scene.shadowResolution = ShadowResolution.Low;
-    scene.ambientOcclusion.enabled = true;
+    camera.enableAmbientOcclusion = true;
     camera.opaqueTextureEnabled = true;
     camera.antiAliasing = AntiAliasing.FXAA;
     engine.update();
@@ -727,7 +727,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const shadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
 
     scene.shadowResolution = ShadowResolution.Medium;
-    scene.ambientOcclusion.enabled = false;
+    camera.enableAmbientOcclusion = false;
     camera.opaqueTextureEnabled = false;
     camera.antiAliasing = AntiAliasing.None;
     engine.update();
