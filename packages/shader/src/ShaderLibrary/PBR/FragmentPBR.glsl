@@ -183,16 +183,19 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
     #endif
 
     // Normal
+    float faceSign = float( isFrontFacing ) * 2.0 - 1.0;
     #ifdef RENDERER_HAS_NORMAL
-        vec3 normal = normalize(v.normalWS);
+        vec3 geometryNormal = normalize(v.normalWS);
+        vec3 normal = geometryNormal * faceSign;
     #else
         vec3 pos_dx = dFdx(v.positionWS);
         vec3 pos_dy = dFdy(v.positionWS);
-        vec3 normal = normalize( cross(pos_dx, pos_dy) );
-        normal *= camera_ProjectionParams.x;
+        // cross(dFdx, dFdy) * camera_ProjectionParams.x already faces the camera on both sides;
+        // recover the unflipped geometric normal so getTBNByDerivatives matches vertex-TBN conventions.
+        vec3 normal = normalize( cross(pos_dx, pos_dy) ) * camera_ProjectionParams.x;
+        vec3 geometryNormal = normal * faceSign;
     #endif
-    
-    normal *= float( isFrontFacing ) * 2.0 - 1.0;
+
     surfaceData.normal = normal;
 
     // Tangent
@@ -202,7 +205,7 @@ SurfaceData getSurfaceData(Varyings v, vec2 aoUV, bool isFrontFacing){
             surfaceData.bitangent = v.bitangentWS;
             mat3 tbn = mat3(v.tangentWS, v.bitangentWS, v.normalWS);
         #else
-            mat3 tbn = getTBNByDerivatives(uv, normal, v.positionWS, isFrontFacing);
+            mat3 tbn = getTBNByDerivatives(uv, geometryNormal, v.positionWS, isFrontFacing);
             surfaceData.tangent = tbn[0];
             surfaceData.bitangent = tbn[1];
         #endif
