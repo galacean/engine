@@ -1,0 +1,220 @@
+import {
+  BoundingBox,
+  Buffer,
+  ColliderShape,
+  ContentRestorer,
+  DisorderedArray,
+  Entity,
+  Matrix,
+  MeshRenderer,
+  ModelMesh,
+  Primitive,
+  Scene,
+  SetDataOptions
+} from "@galacean/engine";
+import { BoundPin, SceneCollider } from "./ClothAbi";
+import { BatchKernel, ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
+import { ClothTopology } from "./TopologyBaker";
+
+export interface ClothStepOwner {
+  _onPreRenderUpdate(deltaTime: number): void;
+  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean): void;
+}
+
+export type PreparedSurface = {
+  renderer: MeshRenderer;
+  mesh: ModelMesh;
+  topology: ClothTopology;
+  render: ClothTopology;
+  pins?: BoundPin[];
+};
+
+export type ClothBatch = { kernel: BatchKernel; surfaces: ClothSurface[]; handle: number; consumed: number };
+
+/** Restores the exclusive stream directly from the current solver output, including during culling sleep. */
+export class ClothSurface extends ContentRestorer<Buffer> {
+  bounds = new BoundingBox();
+  pins: BoundPin[] = [];
+  colliderCapacity = 0;
+  zoneCapacity = 0;
+  colliderOwners: SceneCollider[] = [];
+  colliderShapes: (ColliderShape | null)[] = [];
+  reference: Entity | null = null;
+  targets: number[] = [];
+  skinMatrices: Matrix[] = [];
+  cullObservedFrame = -1;
+  /** Remaining motion to simulate before culling can suspend the solver, or null while asleep. */
+  wakeRemaining: number | null = 0;
+  winding = 1;
+  batch: ClothBatch | null = null;
+
+  constructor(
+    buffer: Buffer,
+    readonly owner: ClothStepOwner,
+    readonly primitive: Primitive,
+    readonly memory: ClothMemory,
+    readonly renderer: MeshRenderer,
+    readonly mesh: ModelMesh,
+    readonly proxyMesh: ModelMesh | null,
+    readonly topology: ClothTopology,
+    readonly render: ClothTopology
+  ) {
+    super(buffer);
+  }
+
+  leaveBatch(): void {
+    const group = this.batch;
+    if (!group) return;
+    for (const surface of group.surfaces) surface.batch = null;
+    if (group.handle) group.kernel.cloth_batch4_destroy(group.handle);
+  }
+
+  override restoreContent(): void {
+    this.resource.setData(this.memory.views.vertices, 0, 0, undefined, SetDataOptions.Discard);
+  }
+
+  publish(): void {
+    this.restoreContent();
+    const bounds = this.memory.views.bounds;
+    this.bounds.min.copyFromArray(bounds);
+    this.bounds.max.copyFromArray(bounds, 3);
+    this.renderer._setRenderOverride(this.primitive, this.bounds, this.winding < 0);
+    this.renderer._markOverrideBoundsDirty();
+  }
+}
+
+const sceneCloths = new WeakMap<Scene, SceneCloths>();
+
+/** Visits components in the manager's add/remove order and only combines consecutive independent surfaces. */
+export class SceneCloths {
+  readonly members = new DisorderedArray<ClothStepOwner>();
+  private readonly _pending = new Array<ClothSurface>(4);
+  private readonly _visit = (owner: ClothStepOwner) => owner._onPreRenderUpdate(this._dt);
+  private _count = 0;
+  private _colliders = 0;
+  private _dt = 0;
+
+  constructor(private readonly _scene: Scene) {}
+
+  remove(owner: ClothStepOwner): void {
+    this.members.delete(owner);
+    if (!this.members.length) this._unregister();
+  }
+
+  _onPreRenderUpdate(dt: number): void {
+    this._dt = dt;
+    try {
+      this.members.forEach(this._visit);
+    } finally {
+      this.flush();
+      if (!this.members.length) this._unregister();
+    }
+  }
+
+  private _unregister(): void {
+    this._scene._componentsManager._removePreRenderUpdate(this);
+    sceneCloths.delete(this._scene);
+  }
+
+  before(binding: PreparedSurface | null, renderer: MeshRenderer | null): void {
+    // A new binding can release the old override. Another cloth on the same
+    // renderer must see its predecessor's upload and bounds before it samples.
+    for (let i = 0; i < this._count; i++) {
+      const previous = this._pending[i].renderer;
+      if (previous === renderer || previous === binding?.renderer) {
+        this.flush();
+        return;
+      }
+    }
+  }
+
+  submit(surface: ClothSurface, colliders: number): void {
+    const pending = this._pending;
+    if (this._count) {
+      const first = pending[0];
+      if (
+        surface.mesh !== first.mesh ||
+        surface.proxyMesh !== first.proxyMesh ||
+        surface.targets.length !== first.targets.length ||
+        colliders !== this._colliders
+      )
+        this.flush();
+    }
+    this._colliders = colliders;
+    pending[this._count++] = surface;
+    if (this._count === 4) this.flush();
+  }
+
+  flush(): void {
+    const n = this._count;
+    if (!n) return;
+    this._count = 0;
+    const surfaces = this._pending,
+      api = ClothRuntime._api,
+      count = this._colliders;
+    try {
+      const group = n === 4 ? this._getBatch(getBatchKernel(api)!) : null;
+      if (group?.handle) {
+        group.kernel.cloth_batch4_step(group.handle, this._dt, 0, count, surfaces[0].targets.length, 0);
+        for (let i = 0; i < n; i++) {
+          const surface = surfaces[i];
+          surface.owner._finishStep(surface, count, surface.memory.views.floats[group.consumed + i], false);
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          const surface = surfaces[i];
+          if (!group) surface.leaveBatch();
+          const consumed = api.cloth_step(surface.memory.handle, this._dt, 0, count, surface.targets.length, 0);
+          surface.owner._finishStep(surface, count, consumed, false);
+        }
+      }
+    } finally {
+      for (let i = 0; i < n; i++) surfaces[i] = null!;
+    }
+  }
+
+  private _getBatch(kernel: BatchKernel): ClothBatch {
+    const [a, b, c, d] = this._pending;
+    const current = a.batch;
+    if (current) {
+      const lanes = current.surfaces;
+      if (lanes[0] === a && lanes[1] === b && lanes[2] === c && lanes[3] === d) return current;
+    }
+    for (const surface of this._pending) surface.leaveBatch();
+    const handle = kernel.cloth_batch4_create(
+      a.memory.handle,
+      b.memory.handle,
+      c.memory.handle,
+      d.memory.handle,
+      a.targets.length
+    );
+    // Remember rejected quartets until their membership or baked configuration changes.
+    const group = {
+      kernel,
+      surfaces: [a, b, c, d],
+      handle,
+      consumed: handle ? kernel.cloth_batch4_consumed(handle) >>> 2 : 0
+    };
+    for (const surface of group.surfaces) surface.batch = group;
+    return group;
+  }
+}
+
+export function registerSceneCloth(scene: Scene, owner: ClothStepOwner): void {
+  let members = sceneCloths.get(scene);
+  if (!members) {
+    members = new SceneCloths(scene);
+    sceneCloths.set(scene, members);
+    scene._componentsManager._addPreRenderUpdate(members);
+  }
+  members.members.add(owner);
+}
+
+export function unregisterSceneCloth(scene: Scene, owner: ClothStepOwner): void {
+  sceneCloths.get(scene)!.remove(owner);
+}
+
+export function getActiveSceneBatcher(scene: Scene): SceneCloths | undefined {
+  const members = sceneCloths.get(scene);
+  return members && members.members.length >= 4 && members.members.isLopping ? members : undefined;
+}

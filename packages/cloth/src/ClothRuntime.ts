@@ -1,4 +1,5 @@
 import { SystemInfo } from "@galacean/engine";
+import { ClothMemoryViews, ClothSlot } from "./ClothAbi";
 import { batchV1, standard } from "./wasm.generated";
 
 export type ClothRuntimeOptions =
@@ -108,28 +109,20 @@ export class ClothRuntime {
   private constructor() {}
 }
 
-interface Views {
-  addresses: Uint32Array;
-  floats: Float32Array;
-  words: Uint32Array;
-  vertices: Float32Array;
-  bounds: Float32Array;
-}
-
 /** A growth in *any* instance detaches all previous views into the shared memory. */
 export class ClothMemory {
-  private _views?: Views;
+  private _views?: ClothMemoryViews;
 
-  get views(): Views {
+  get views(): ClothMemoryViews {
     const buffer = ClothRuntime._api.memory.buffer;
     if (this._views?.addresses.buffer !== buffer) {
-      const addresses = new Uint32Array(buffer, this.handle, 18);
+      const addresses = new Uint32Array(buffer, this.handle, ClothSlot.Count);
       this._views = {
         addresses,
         floats: new Float32Array(buffer),
         words: new Uint32Array(buffer),
-        vertices: new Float32Array(buffer, addresses[13], this._vertexFloats),
-        bounds: new Float32Array(buffer, addresses[14], 6)
+        vertices: new Float32Array(buffer, addresses[ClothSlot.Output], this._vertexFloats),
+        bounds: new Float32Array(buffer, addresses[ClothSlot.Bounds], 6)
       };
     }
     return this._views;
