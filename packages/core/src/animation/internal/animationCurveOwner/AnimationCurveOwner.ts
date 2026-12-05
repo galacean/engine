@@ -81,29 +81,13 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     destTime: number,
     crossWeight: number,
     additive: boolean
-  ): KeyframeValueType {
+  ): V {
     if (!this.cureType._supportInterpolationMode) {
       return this._evaluateDiscreteValue(destCurve, destTime);
     }
 
-    const srcValue =
-      srcCurve && srcCurve.keyCount
-        ? additive
-          ? srcCurve._evaluateAdditive(srcTime, this.baseEvaluateData)
-          : srcCurve._evaluate(srcTime, this.baseEvaluateData)
-        : additive
-          ? this._getZeroValue(this.baseEvaluateData.value)
-          : this.defaultValue;
-
-    const destValue =
-      destCurve && destCurve.keyCount
-        ? additive
-          ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
-          : destCurve._evaluate(destTime, this.crossEvaluateData)
-        : additive
-          ? this._getZeroValue(this.crossEvaluateData.value)
-          : this.defaultValue;
-
+    const srcValue = this._evaluateCrossFadeTrack(srcCurve, srcTime, this.baseEvaluateData, additive);
+    const destValue = this._evaluateCrossFadeTrack(destCurve, destTime, this.crossEvaluateData, additive);
     return this._lerpValue(srcValue, destValue, crossWeight);
   }
 
@@ -112,7 +96,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     destTime: number,
     crossWeight: number,
     additive: boolean
-  ): KeyframeValueType {
+  ): V {
     if (!this.cureType._supportInterpolationMode) {
       return this._evaluateDiscreteValue(destCurve, destTime);
     }
@@ -122,14 +106,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
         ? this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue, this.baseEvaluateData.value)
         : this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue)
       : this.fixedPoseValue;
-    const destValue =
-      destCurve && destCurve.keyCount
-        ? additive
-          ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
-          : destCurve._evaluate(destTime, this.crossEvaluateData)
-        : additive
-          ? this._getZeroValue(this.crossEvaluateData.value)
-          : this.defaultValue;
+    const destValue = this._evaluateCrossFadeTrack(destCurve, destTime, this.crossEvaluateData, additive);
 
     return this._lerpValue(srcValue, destValue, crossWeight);
   }
@@ -166,17 +143,9 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   applyValue(value: V, weight: number, additive: boolean): void {
     const cureType = this.cureType;
 
-    if (!additive && weight === 1.0) {
-      if (cureType._isCopyMode) {
-        cureType._setValue(value, this.referenceTargetValue);
-      } else {
-        this._assembler.setTargetValue(value);
-      }
-      return;
-    }
-
-    if (!cureType._supportInterpolationMode) {
-      if (weight > 0.5) {
+    const directWrite = !additive && weight === 1.0;
+    if (directWrite || !cureType._supportInterpolationMode) {
+      if (directWrite || weight > 0.5) {
         if (cureType._isCopyMode) {
           cureType._setValue(value, this.referenceTargetValue);
         } else {
@@ -212,13 +181,24 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
       : this.defaultValue);
   }
 
-  private _getZeroValue(out: V): V {
+  private _evaluateCrossFadeTrack(
+    curve: AnimationCurve<V> | null | undefined,
+    time: number,
+    evaluateData: IEvaluateData<V>,
+    additive: boolean
+  ): V {
+    if (curve && curve.keyCount) {
+      return additive ? curve._evaluateAdditive(time, evaluateData) : curve._evaluate(time, evaluateData);
+    }
+    if (!additive) {
+      return this.defaultValue;
+    }
     return this.cureType._isCopyMode
-      ? this.cureType._getZeroValue!(out, this.defaultValue)
+      ? this.cureType._getZeroValue!(evaluateData.value, this.defaultValue)
       : this.cureType._getZeroValue!();
   }
 
-  private _lerpValue(srcValue: V, destValue: V, crossWeight: number): KeyframeValueType {
+  private _lerpValue(srcValue: V, destValue: V, crossWeight: number): V {
     if (this.cureType._isCopyMode) {
       return this.cureType._lerpValue!(srcValue, destValue, crossWeight, this.baseEvaluateData.value);
     } else {
