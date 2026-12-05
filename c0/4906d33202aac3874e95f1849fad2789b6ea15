@@ -1,0 +1,14 @@
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_bd4dd7d663e619 50,74,77,143-144,167,198,231-232,292,312-313,353,397,430
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c04906d33202aac3874e95f1849fad2789b6ea15",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
