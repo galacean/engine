@@ -16,6 +16,7 @@ import { SubShader } from "../shader/SubShader";
 import { RenderQueueType } from "../shader/enums/RenderQueueType";
 import { CascadedShadowCasterPass } from "../shadow/CascadedShadowCasterPass";
 import { ShadowType } from "../shadow/enum/ShadowType";
+import { UIUtils } from "../ui/UIUtils";
 import {
   RenderTarget,
   Texture2D,
@@ -35,6 +36,7 @@ import { RenderPipelineAsset } from "./RenderPipelineAsset";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
+import { RenderQueue } from "./RenderQueue";
 import { PipelineStage } from "./enums/PipelineStage";
 import { PipelinePassOrder } from "./enums/PipelinePassOrder";
 /**
@@ -67,6 +69,49 @@ export abstract class BaseRenderPipeline {
   /** 本帧实际渲染分辨率（像素），`renderScale` 不为 1 时小于相机视口 */
   private _renderWidth = 0;
   private _renderHeight = 0;
+  private _sort2DByY = false;
+  private _castShadows = true;
+  private _ambientOcclusionEnabled = true;
+
+  /**
+   * 本管线是否渲染阴影贴图。
+   * @remarks
+   * 与 `scene.castShadows` 是「与」关系：场景级开关控制整个场景，管线级开关用来给纯 2D
+   * preset 这类不需要阴影的流程省掉一次 shadow map 生成。默认开启。
+   */
+  get castShadows(): boolean {
+    return this._castShadows;
+  }
+
+  set castShadows(value: boolean) {
+    this._castShadows = value;
+  }
+
+  /**
+   * 本管线是否允许环境光遮蔽（AO 会强制打开深度预通道）。默认开启。
+   */
+  get ambientOcclusionEnabled(): boolean {
+    return this._ambientOcclusionEnabled;
+  }
+
+  set ambientOcclusionEnabled(value: boolean) {
+    this._ambientOcclusionEnabled = value;
+  }
+
+  /**
+   * 半透明队列是否在 2D 图层内按世界 Y 排序（2.5D 模式）。
+   * @remarks
+   * 开启后，同一 `(sortLayer, orderInLayer)` 下的元素按 `RenderElement.sortY` 从大到小绘制，
+   * 也就是「站得越低越靠前」，斜 45° 视角的 2D 角色能正确互相遮挡。默认关闭，
+   * 由 {@link PipelinePreset.TwoPointFiveD} 的资产打开。
+   */
+  get sort2DByY(): boolean {
+    return this._sort2DByY;
+  }
+
+  set sort2DByY(value: boolean) {
+    this._sort2DByY = value;
+  }
 
   /**
    * 内部渲染分辨率相对相机视口的缩放系数，取值 0.1~2，默认 1。
@@ -276,7 +321,7 @@ export abstract class BaseRenderPipeline {
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
-    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
+    const ambientOcclusionEnabled = this._ambientOcclusionEnabled && scene.ambientOcclusion._isValid();
     const supportDepthTexture = depthOnlyPass.supportDepthTexture;
 
     // Ambient occlusion enable will force enable depth prepass
@@ -299,7 +344,7 @@ export abstract class BaseRenderPipeline {
       !(finalClearFlags & CameraClearFlags.Color) &&
       (!this._canUseBlitFrameBuffer || isSRGBBackground);
 
-    if (scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
+    if (this._castShadows && scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
     }
     this._runCustomPasses(context, cullingResults, PipelinePassOrder.ShadowCaster);
@@ -428,6 +473,8 @@ export abstract class BaseRenderPipeline {
     frame.finalClearFlags = finalClearFlags;
     frame.cubeFace = cubeFace;
     frame.mipLevel = mipLevel;
+    // 排序是队列级静态开关，每帧按本管线的配置同步一次
+    RenderQueue.sort2DByY = this._sort2DByY;
     this._runSteps(context, frame);
   }
 
@@ -566,8 +613,51 @@ export abstract class BaseRenderPipeline {
           cameraRenderTarget?._blitRenderTarget();
           cameraRenderTarget?.generateMipmaps();
         }
-      }
+      },
+      BaseRenderPipeline.createUIRenderStep()
     ];
+  }
+
+  /**
+   * Overlay UI 绘制步骤。
+   * @remarks
+   * 原来这段逻辑写死在 `Engine._render` 里（所有相机渲染完之后直接调 `UIUtils.renderOverlay`），
+   * 管线完全管不到它：不能关闭、不能换实现、也不出现在 `steps` 里。
+   *
+   * 现在它是一个普通步骤，规则只有两条：
+   * - **只在最后一台相机上执行**。Overlay Canvas 不属于任何相机，若每台相机都画一次就会重复绘制；
+   *   用 `_cameraIndex === 活动相机数 - 1` 判定，多相机场景与改动前结果一致。
+   * - **排在 FinalBlit 之后**（`PipelinePassOrder.UIRender`）。UI 直接画到画布，提前会被 blit 覆盖。
+   *
+   * 想关闭整体 UI 绘制：`getStep("UIRender")!.enabled = false`，或把名字放进
+   * `RenderPipelineAsset.disabledSteps`。想换实现（例如把 UI 画进内部 RT 以参与后处理）：
+   * 用 `insertStep` 插一个同名步骤替换即可。
+   */
+  static createUIRenderStep(): PipelineStep {
+    return {
+      name: "UIRender",
+      order: PipelinePassOrder.UIRender,
+      enabled: true,
+      run: (context, frame) => {
+        const camera = frame.camera;
+        const scene = camera.scene;
+        if (!scene) {
+          return;
+        }
+        const componentsManager = scene._componentsManager;
+        const canvases = componentsManager._overlayCanvases;
+        if (canvases.length === 0) {
+          return;
+        }
+        // 只在最后渲染的那台相机上画一次
+        const cameras = componentsManager._activeCameras;
+        if (cameras[cameras.length - 1] !== camera) {
+          return;
+        }
+        componentsManager.sortOverlayUICanvases();
+        UIUtils.renderOverlay(camera.engine, scene, canvases);
+      }
+    };
   }
 
   /**

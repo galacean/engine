@@ -211,6 +211,31 @@ export class ModularRenderPipeline extends BaseRenderPipeline implements Deferre
     const preset = this._preset ?? this.asset?.preset ?? PipelinePreset.Deferred;
     switch (preset) {
       case PipelinePreset.Forward:
+        this.castShadows = true;
+        this.ambientOcclusionEnabled = true;
+        this.sort2DByY = false;
+        source = ForwardRenderPipeline.createForwardSteps(this);
+        break;
+      case PipelinePreset.Pure2D:
+        // 纯 2D：物理上不需要阴影、深度预通道、AO 和不透明纹理拷贝
+        this.sort2DByY = false;
+        this.castShadows = false;
+        this.ambientOcclusionEnabled = false;
+        source = ForwardRenderPipeline.createForwardSteps(this).filter(
+          (step) => RenderPipelineAsset.Pure2DDisabledSteps.indexOf(step.name) < 0
+        );
+        break;
+      case PipelinePreset.Mixed:
+        this.castShadows = true;
+        this.ambientOcclusionEnabled = true;
+        this.sort2DByY = false;
+        source = ForwardRenderPipeline.createForwardSteps(this);
+        break;
+      case PipelinePreset.TwoPointFiveD:
+        // 2.5D：混合流程 + 同层内 Y 排序
+        this.castShadows = true;
+        this.ambientOcclusionEnabled = true;
+        this.sort2DByY = true;
         source = ForwardRenderPipeline.createForwardSteps(this);
         break;
       case PipelinePreset.ForwardPlus:

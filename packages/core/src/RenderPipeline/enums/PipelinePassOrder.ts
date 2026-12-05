@@ -36,5 +36,13 @@ export enum PipelinePassOrder {
   /** 后处理（PostProcessManager） */
   PostProcess = 80,
   /** 终态 blit（FinalPass，sRGB 转换 / FXAA） */
-  FinalBlit = 90
+  FinalBlit = 90,
+  /**
+   * Overlay UI 绘制。
+   * @remarks
+   * 默认排在 {@link FinalBlit} 之后：Overlay Canvas 直接画到画布，不属于任何相机的渲染目标，
+   * 因此改到 FinalBlit 之前会被随后的 blit 覆盖。把它做成步骤是为了能整体关闭、
+   * 或者用 `insertStep` 换成自己的 UI 绘制实现（例如把 UI 画进内部 RT 以便吃后处理）。
+   */
+  UIRender = 95
 }

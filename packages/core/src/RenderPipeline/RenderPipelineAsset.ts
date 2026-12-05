@@ -29,6 +29,19 @@ export class RenderPipelineAsset {
   preset: PipelinePreset = PipelinePreset.Deferred;
 
   /**
+   * 纯 2D preset 默认摘掉的步骤名（{@link PipelinePreset.Pure2D}）。
+   * @remarks
+   * 2D 内容全部走半透明队列且不写深度，阴影贴图、深度预通道、环境光遮蔽、不透明纹理拷贝
+   * 这些全屏 / 全场景阶段对它们没有收益。`disabledSteps` 仍然会在其后生效，可以再叠加。
+   */
+  static readonly Pure2DDisabledSteps: readonly string[] = [
+    "ShadowCaster",
+    "DepthPrepass",
+    "AfterDepthPrepass",
+    "OpaqueTextureCopy"
+  ];
+
+  /**
    * Built-in steps to skip when the pipeline assembles its frame flow.
    * @remarks
    * Names are the ones in `steps`, e.g. `"OpaqueTextureCopy"` or `"PostProcess"`. A pipeline that

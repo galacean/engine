@@ -48,6 +48,14 @@ export class RenderQueue {
    */
   static sortTransparentByOverlap = true;
 
+  /**
+   * 半透明队列是否用 `RenderElement.sortY`（世界 Y）做同层内排序，即 2.5D 模式。
+   * @remarks
+   * 由管线每帧按 {@link BaseRenderPipeline.sort2DByY} 写入。关闭时排序键退回
+   * `priority → 距离`，也就是改动前的行为。
+   */
+  static sort2DByY = false;
+
   static compareForOpaque(a: RenderElement, b: RenderElement): number {
     // 状态键优先：它们决定哪些元素能被合批 / 实例化到一起。
     // subPrimitive.start 放进键里，保证同一网格的多个实例（在 MeshRenderer._canBatch 中按引用比较）
@@ -62,6 +70,21 @@ export class RenderQueue {
   }
 
   static compareForTransparent(a: RenderElement, b: RenderElement): number {
+    // 2D 图层键先于 priority：2D 项目用 (sortLayer, orderInLayer) 表达层级，
+    // 3D 与 UI 内容这两个字段恒为 0，排序结果与改动前一致。
+    const layerOrder = a.sortLayer - b.sortLayer || a.orderInLayer - b.orderInLayer;
+    if (layerOrder) {
+      return layerOrder;
+    }
+
+    // 2.5D 模式：同层内按世界 Y 排序，Y 小的后画（更靠近镜头，压在上面）
+    if (RenderQueue.sort2DByY) {
+      const yOrder = b.sortY - a.sortY;
+      if (yOrder) {
+        return yOrder;
+      }
+    }
+
     const priorityOrder = a.priority - b.priority;
     if (priorityOrder) {
       return priorityOrder;

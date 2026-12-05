@@ -482,6 +482,9 @@ export class TextRenderer extends Renderer implements ITextRenderer {
       }
       renderElement.priority = priority;
       renderElement.distanceForSort = distanceForSort;
+      renderElement.sortLayer = this.sortLayer;
+      renderElement.orderInLayer = this.orderInLayer;
+      renderElement.sortY = this.entity.transform.worldPosition.y;
       renderPipeline.pushRenderElement(context, renderElement);
     }
   }

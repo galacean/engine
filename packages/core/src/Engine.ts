@@ -8,6 +8,7 @@ import { EngineEventType } from "./EngineEventType";
 import { EngineSettings } from "./EngineSettings";
 import { Entity } from "./Entity";
 import { BatcherManager } from "./RenderPipeline/BatcherManager";
+import { BaseRenderPipeline } from "./RenderPipeline/BaseRenderPipeline";
 import { RenderContext } from "./RenderPipeline/RenderContext";
 import { RenderTargetPool } from "./RenderPipeline/RenderTargetPool";
 import { RenderElement } from "./RenderPipeline/RenderElement";
@@ -598,8 +599,17 @@ export class Engine extends EventDispatcher {
 
       const uiCanvas = componentsManager._overlayCanvases;
       if (uiCanvas.length > 0) {
-        componentsManager.sortOverlayUICanvases();
-        UIUtils.renderOverlay(this, scene, uiCanvas);
+        // Overlay UI 默认由管线的 "UIRender" 步骤绘制（BaseRenderPipeline.createUIRenderStep）。
+        // 这里只在没有任何管线处理它时兜底，避免重复绘制：自定义管线覆写了 _drawRenderPass
+        // 且没有装 UI 步骤时，行为退回改动前。
+        const lastCamera = cameras[cameras.length - 1];
+        const pipeline = lastCamera?._renderPipeline;
+        const handledByPipeline =
+          pipeline instanceof BaseRenderPipeline && pipeline.getStep("UIRender")?.enabled === true;
+        if (!handledByPipeline) {
+          componentsManager.sortOverlayUICanvases();
+          UIUtils.renderOverlay(this, scene, uiCanvas);
+        }
       }
     }
   }
