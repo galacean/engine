@@ -366,6 +366,9 @@ describe("persistent explicit animal additions", () => {
     );
     const host: any = Object.create(PlanningAnimalRuntime.prototype);
     let failCreateOnce = false;
+    let blockedX: number | undefined;
+    const samplePosition = (point: { x: number; z: number }, _r: number, _o: unknown, _h: number, _m: string, mode?: string) =>
+      mode === "summon" && !(point.x === blockedX && point.z === 40) ? { ...point, y: 7 } : undefined;
     Object.assign(host, {
       spawnTail: Promise.resolve(),
       enabled: true,
@@ -382,7 +385,7 @@ describe("persistent explicit animal additions", () => {
         crowd,
         navigation: { sampleHeightInterpolated: () => 7, sampleWaterHeight: () => undefined },
         layout: { animals: [], requestedCount: 0, diagnostics: [] },
-        habitat: { samplePosition: () => undefined, spawnCandidate: (point: unknown) => point }
+        habitat: { samplePosition, spawnCandidate: (point: unknown) => point }
       },
       createAnimal: vi.fn(() => {
         if (failCreateOnce) {
@@ -396,10 +399,12 @@ describe("persistent explicit animal additions", () => {
     const first = await host.spawn({ requestId: "deer-1", typeId: "roe-deer-01", position: { x: 40, z: 40 } });
     expect(first.status).toBe("accepted");
     // Second deer at an overlapping offset (0.3m away) must nudge clear rather than fail or poison storage.
+    blockedX = 40.3 + Math.max(0.5, host.population.actors[0].footprint.radius * 2.2);
     const second = await host.spawn({ requestId: "deer-2", typeId: "roe-deer-01", position: { x: 40.3, z: 40 } });
     expect(second.status).toBe("accepted");
     expect(host.population.actors).toHaveLength(2);
     const [a1, a2] = host.population.actors;
+    expect(a2.z).not.toBe(40);
     expect(Math.hypot(a1.x - a2.x, a1.z - a2.z)).toBeGreaterThanOrEqual(a1.footprint.radius + a2.footprint.radius);
 
     // If activation fails inside createAnimal, reject with spawn_activation_failed and roll back without poisoning later spawns.
@@ -452,7 +457,7 @@ describe("persistent explicit animal additions", () => {
         crowd: reloadedCrowd,
         navigation: { sampleHeightInterpolated: () => 7, sampleWaterHeight: () => undefined },
         layout: { animals: [], requestedCount: 0, diagnostics: [] },
-        habitat: { samplePosition: () => undefined, spawnCandidate: (point: unknown) => point }
+        habitat: { samplePosition, spawnCandidate: (point: unknown) => point }
       },
       createAnimal: vi.fn(),
       admit: vi.fn()
@@ -477,5 +482,25 @@ describe("persistent explicit animal additions", () => {
     expect(await host.spawn({ ...input, position: { x: 56, z: 55 } })).toMatchObject({ reason: "request_id_conflict" });
     expect(await host.spawn(input)).toMatchObject({ status: "accepted", id: rejected.id });
     expect(store.read(110513)).toHaveLength(1);
+  });
+
+  it("preserves an accepted birth across reload and retries when activation is temporarily unavailable", async () => {
+    const state = project();
+    const store = new PlanningAnimalProjectAuthoring(state as any);
+    const input = { requestId: "saved-deer", typeId: "roe-deer-01", position: { x: 55, z: 55 } };
+    const original = await runtime(store).spawn(input);
+    expect(original.status).toBe("accepted");
+
+    const reopenedStore = new PlanningAnimalProjectAuthoring(project(JSON.parse(state.durable)) as any);
+    const reopened = runtime(reopenedStore);
+    reopened.errors = [];
+    vi.spyOn(reopened, "addActor").mockImplementationOnce(() => { throw Error("support unavailable"); });
+    expect(await reopened.spawn(input)).toMatchObject({
+      status: "rejected",
+      reason: "spawn_activation_pending",
+      id: original.id
+    });
+    expect(reopenedStore.read(110513).map((entry) => entry.instance.id)).toEqual([original.id]);
+    expect(await reopened.spawn(input)).toEqual(original);
   });
 });

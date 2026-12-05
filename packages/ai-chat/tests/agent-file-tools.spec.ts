@@ -390,14 +390,25 @@ it("emits repairContext for TS2353/TS2561, TS2769, TS18046 and widened literal o
   checker.dispose();
 });
 
-it.each([false, true])("preserves tool receipts and grounds post-commit guidance (activation fails: %s)", async (activationFails) => {
+it.each([
+  { activationFails: false, interrupted: false },
+  { activationFails: true, interrupted: false },
+  { activationFails: false, interrupted: true }
+])("grounds post-commit guidance in consecutive reads ($activationFails, $interrupted)", async ({ activationFails, interrupted }) => {
   request.mockReset();
   request.mockResolvedValueOnce({
     content: "",
     finishReason: "tool_calls",
     toolCalls: [fileCall("write", { file_path: "Notes/build.txt", content: "ok" }, "w1")]
   });
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < (interrupted ? 5 : 3); i++) {
+    if (interrupted && i === 2) {
+      request.mockResolvedValueOnce({
+        content: "",
+        finishReason: "tool_calls",
+        toolCalls: [fileCall("write", { file_path: "Notes/unavailable.txt", content: "retry" }, "w2")]
+      });
+    }
     request.mockResolvedValueOnce({
       content: "",
       finishReason: "tool_calls",
@@ -416,6 +427,7 @@ it.each([false, true])("preserves tool receipts and grounds post-commit guidance
       documents: {
         read: async (path: string) => (path === "Notes/build.txt" ? draft || undefined : undefined),
         write: async (path: string, content: string) => {
+          if (path === "Notes/unavailable.txt") throw Error("write denied");
           if (path === "Notes/build.txt") {
             draft = content;
             changed = true;
@@ -444,10 +456,17 @@ it.each([false, true])("preserves tool receipts and grounds post-commit guidance
   expect(loopGuidanceIndex).toBeGreaterThan(0);
   const receipt = finalCallMessages.find((m) => m.role === "tool" && m.toolCallId === "w1")!.content;
   expect(typeof receipt === "string" && receipt.includes("activation failed")).toBe(activationFails);
+  if (interrupted) {
+    expect(request.mock.calls.some(([model]) => model.messages.some(
+      (m) => m.role === "tool" && m.toolCallId === "w2" && typeof m.content === "string" && m.content.includes("write denied")
+    ))).toBe(true);
+  }
   expect(finalCallMessages[loopGuidanceIndex].content).toContain("工具回执");
   expect(finalCallMessages[loopGuidanceIndex].content).not.toContain("无未解决运行错误");
-  // Tool reply for r2 must stay immediately before loop_guidance user injection (adjacent to assistant tool call).
-  expect(finalCallMessages[loopGuidanceIndex - 1]).toMatchObject({ role: "tool", toolCallId: "r2" });
+  expect(finalCallMessages[loopGuidanceIndex - 1]).toMatchObject({
+    role: "tool",
+    toolCallId: interrupted ? "r4" : "r2"
+  });
 });
 
 it.each(["missing", "unchanged", "changed"] as const)("bases read-loop guidance on a %s file", async (mode) => {

@@ -478,10 +478,10 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
         const applied = this.applyOverrideToBirth(birth, overrides?.get(birth.id));
         this.addActor(candidate, applied.birth, applied.scale);
       }
+      this.errors = layout.diagnostics.map((d) => d.message);
       this.restoreAdditions(candidate);
       this.synchronizeFireflies(candidate);
       this.population = candidate;
-      this.errors = layout.diagnostics.map((d) => d.message);
       this.refreshObserver(candidate, true);
     } catch (error) {
       if (candidate) destroyPopulation(candidate);
@@ -538,7 +538,11 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
     const persisted = this.interactions.authoring.read(requestedSeed).find((entry) => entry.requestId === input.requestId);
     if (persisted) {
       if (persisted.requestKey !== key) return reject("request_id_conflict");
-      return this.activateSavedSpawn(requestedSeed, persisted);
+      this.restoreAdditions(p);
+      const restored = p.spawns.get(input.requestId);
+      return restored
+        ? { ...restored.receipt }
+        : { ...reject("spawn_activation_pending"), id: persisted.instance.id };
     }
     // Use the same initialization weights; omission still means weight 1 per appearance.
     const type = p.config.types.find((type) => type.typeId === input.typeId);
@@ -654,14 +658,14 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
       } catch {
         return reject("persistence_failed");
       }
-      receipt = await this.activateSavedSpawn(requestedSeed, addition);
+      receipt = await this.activateNewSpawn(requestedSeed, addition);
       if (receipt.status === "rejected") return receipt;
     }
     p.spawns.set(input.requestId, { key, receipt });
     return { ...receipt };
   }
 
-  private async activateSavedSpawn(
+  private async activateNewSpawn(
     seed: number,
     addition: PlanningAnimalAddition
   ): Promise<SeedWorldAnimalSpawnReceipt> {
@@ -713,45 +717,36 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
 
   private findClearCrowdPosition(
     p: Population,
-    target: Readonly<{ x: number; y?: number; z: number }>,
+    target: Readonly<{ x: number; z: number }>,
     asset: ResolvedAnimalAsset,
     fixedMedium?: PlanningAnimalMedium
   ): { x: number; y: number; z: number; medium: PlanningAnimalMedium } | undefined {
     const width = p.plan.parameters.width;
     const depth = p.plan.parameters.depth;
-    const clampX = (x: number) => (Number.isFinite(width) ? Math.max(2, Math.min(width - 2, x)) : x);
-    const clampZ = (z: number) => (Number.isFinite(depth) ? Math.max(2, Math.min(depth - 2, z)) : z);
+    const radius = animalCollisionRadius(asset.config);
+    if (width < 2 * radius || depth < 2 * radius) return;
+    const clampX = (x: number) => (Number.isFinite(width) ? Math.max(radius, Math.min(width - radius, x)) : x);
+    const clampZ = (z: number) => (Number.isFinite(depth) ? Math.max(radius, Math.min(depth - radius, z)) : z);
     const baseX = clampX(target.x);
     const baseZ = clampZ(target.z);
-    const radius = animalCollisionRadius(asset.config);
     const height = (asset.config.bounds.max[1] - asset.config.bounds.min[1]) * asset.config.scale;
     const bodyLength = (asset.config.bounds.max[2] - asset.config.bounds.min[2]) * asset.config.scale;
     const preferred = fixedMedium ?? asset.profile.preferredMedium ?? "ground";
-    const evaluate = (x: number, z: number, allowWaterFallback: boolean) => {
-      const groundY = p.navigation ? p.navigation.sampleHeightInterpolated(x, z) : target.y;
-      if (groundY === undefined || !Number.isFinite(groundY)) return undefined;
-      const waterY = p.navigation?.sampleWaterHeight?.(x, z);
-      const inWater = waterY !== undefined && Number.isFinite(waterY) && waterY > groundY + 0.05;
-      if (inWater && !allowWaterFallback && preferred !== "water" && preferred !== "air") return undefined;
-      const medium: PlanningAnimalMedium = fixedMedium ?? (preferred === "air" ? "air" : inWater ? preferred : "ground");
-      const y =
-        medium === "air"
-          ? (p.habitat?.heightAt?.(x, z, "air", height) ?? (inWater ? waterY! : groundY))
-          : inWater
-            ? waterY!
-            : groundY;
-      if (!Number.isFinite(y) || !this.canPlaceInCrowd(p, { x, y, z }, radius, height, bodyLength, medium))
-        return undefined;
-      return { x, y, z, medium };
+    const evaluate = (x: number, z: number) => {
+      const medium = fixedMedium ?? (preferred === "water" && !p.habitat.navigationWater(x, z) ? "ground" : preferred);
+      const position = p.habitat.samplePosition({ x, z }, radius, [], height, medium, "summon");
+      if (position && this.canPlaceInCrowd(p, position, radius, height, bodyLength, medium)) {
+        return { ...position, medium };
+      }
     };
-    const exact = evaluate(baseX, baseZ, true);
+    const exact = evaluate(baseX, baseZ);
     if (exact) return exact;
     const step = Math.max(0.5, radius * 2.2);
     for (const ring of [1, 2, 3, 4, 6]) {
       const dist = step * ring;
       for (let i = 0; i < 12; i++) {
         const angle = (i * Math.PI * 2) / 12;
-        const candidate = evaluate(clampX(baseX + Math.cos(angle) * dist), clampZ(baseZ + Math.sin(angle) * dist), false);
+        const candidate = evaluate(clampX(baseX + Math.cos(angle) * dist), clampZ(baseZ + Math.sin(angle) * dist));
         if (candidate) return candidate;
       }
     }
@@ -1003,20 +998,14 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
         const resolved = this.library.resolve(applied.birth);
         const scaledAsset =
           applied.scale === undefined ? resolved : { ...resolved, config: { ...resolved.config, scale: applied.scale } };
-        const radius = animalCollisionRadius(scaledAsset.config);
-        const height = (scaledAsset.config.bounds.max[1] - scaledAsset.config.bounds.min[1]) * scaledAsset.config.scale;
-        const bodyLength =
-          (scaledAsset.config.bounds.max[2] - scaledAsset.config.bounds.min[2]) * scaledAsset.config.scale;
         const medium = applied.birth.medium ?? scaledAsset.profile.preferredMedium ?? "ground";
-        if (!this.canPlaceInCrowd(p, applied.birth.position, radius, height, bodyLength, medium)) {
-          const cleared = this.findClearCrowdPosition(p, applied.birth.position, scaledAsset, applied.birth.medium);
-          if (!cleared) {
-            this.errors.push(`${instance.id}: Overlaps existing crowd footprint at saved position`);
-            continue;
-          }
-          applied.birth.position = { x: cleared.x, y: cleared.y, z: cleared.z };
-          applied.birth.medium = cleared.medium;
+        const cleared = this.findClearCrowdPosition(p, applied.birth.position, scaledAsset, medium);
+        if (!cleared) {
+          this.errors.push(`${instance.id}: No safe support near the saved position`);
+          continue;
         }
+        applied.birth.position = { x: cleared.x, y: cleared.y, z: cleared.z };
+        applied.birth.medium = cleared.medium;
         const actor = this.addActor(p, applied.birth, applied.scale);
         p.layout.animals.push(applied.birth);
         p.layout.requestedCount++;

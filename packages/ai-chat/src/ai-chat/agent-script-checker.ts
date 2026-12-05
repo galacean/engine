@@ -481,7 +481,7 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
         const hint = uniqueDiscs.length
           ? `Receiver is a discriminated union. Narrow it first with ${uniqueDiscs.map((d) => `v.${d}`).join(" or ")} before accessing '${accessedName}'.`
           : hasIndexSignatureObject
-            ? `Receiver is a union of ${unionSummary}. Narrow it with typeof v === "object" && v !== null && !Array.isArray(v) && ${propLiteral} in v (or bracket access v[${propLiteral}] after the plain-object check) before reading properties.`
+            ? `Receiver is a union of ${unionSummary}. Narrow it with typeof v === "object" && v !== null && !Array.isArray(v) && ${propLiteral} in v before reading properties.`
             : `Receiver is a union type. Narrow it first with typeof v === "object" && v !== null${hasArrayMember ? " && !Array.isArray(v)" : ""} && ${propLiteral} in v before reading properties.`;
         return {
           receiver: receiverNode.getText().slice(0, 300),

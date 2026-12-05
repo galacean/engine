@@ -122,8 +122,8 @@ for (let i = 0; i < entityIds.length; i += 32) {
 
 ## 修改已有建筑的屋顶高度、墙高或木墙
 
-- **修改屋顶高度 / 坡度 / 挑檐**：读目标房屋组的 `BuildingGroupComponent.definition`，直接修改 `shared.house.roof`（例如调大 `roof.height`，范围 `0..1`，默认 `0.35`；不是米）并写回 `BuildingGroupComponent`。不要在单个屋顶 `BuildingPartComponent` 上写顶层 `height`（顶层 `height` 是墙高，改单坡屋顶会报错或不生效）。修改整栋墙高同理改 `shared.house.height`（单位米）。
-- **把已有墙面换成木墙**：修改目标房屋组 `BuildingGroupComponent.definition.shared`：`shared.brick` 改为 `{ source: "wooden_plank", bounds: { min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] }, scale: [0.32, 5, 0.3944], range: { min: [0.5, 0.001, 0.1], max: [1.5, 1, 3] } }`、`shared.courses` 改为 `{ type: "boardCourses", params: { footprint: shared.house.wallUnit } }`、颜色写 `shared.appearance.wood`（`0..10`，见 `woodColor`）；若存在覆盖墙外的 `-plaster` 抹灰构件节点则将其 `enabled` 设为 `false`（否则抹灰会遮住木墙）；无需 `tools.building.generate` 探测或重建新房。
+- **修改屋顶高度、坡度或挑檐**。保留现有坡面时，在组节点的 `BuildingGroupComponent.definition.shared.house.roof` 修改共享参数。`roof.height` 是 `0..1` 的比例，默认 `0.35`。跨越平顶阈值（`0.1`），或进入、退出、旋转双坡人字顶时，先根据新参数生成匹配的屋顶构件与连接，再替换受影响的构件。双坡人字顶使用 `ridge_length: 1`，由 `ridge_direction` 决定哪两面有坡。整栋墙高使用组上的 `shared.house.height`（米）。
+- **把已有墙面换成木墙**。在房屋组的 `shared.brick` 使用 `{ source: "wooden_plank", bounds: { min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] }, scale: [0.32, 5, 0.3944], range: { min: [0.5, 0.001, 0.1], max: [1.5, 1, 3] } }`。若 `shared.house.wallUnit` 使用自定义尺寸 `{width, height, depth}`，将 `scale` 按顺序乘以 `depth / 0.1`、`width / 0.5`、`height / 0.4375`。`shared.courses` 使用 `{ type: "boardCourses", params: { footprint: shared.house.wallUnit } }`，颜色写入 `shared.appearance.wood`（`0..10`）。若抹灰遮住木墙，将抹灰节点上 `BuildingPartComponent.enabled` 设为 `false`。
 
 ## 完成判定与停止规则
 

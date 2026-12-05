@@ -8,7 +8,7 @@ import {
 import type { LandscapePlantInstance } from "@galacean/engine-vegetation/world/VegetationLandscapePlan";
 import type { PlanningNaturalVegetationRuntime as VegetationRuntime } from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime";
 import { PlanningTreePanel } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningTreePanel";
-import { PLANT_MATERIAL_SLOTS } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters";
+import { PLANT_MATERIAL_SLOTS, plantMaterialField } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters";
 import { planningVegetationCatalog } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningVegetationCatalog";
 import {
   encodePlantPigment,
@@ -142,7 +142,7 @@ describe("immediate tree appearance", () => {
       patchVegetationColor(undefined, owner, { foliageColorRgb: [0, 0, 255] })!
     ]);
     const runtime = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
-      plan: { flowerRegions: [region] },
+      plan: { parameters: { seed: 1 }, flowerRegions: [region] },
       localColors,
       previewColors: new Map(),
       materialParameters: {}
@@ -162,6 +162,30 @@ describe("immediate tree appearance", () => {
       getAuthoringSnapshot: () => snapshot as ReturnType<VegetationRuntime["getAuthoringSnapshot"]>
     });
     expect(asset!.relations?.parent).toMatchObject({ kind: "flower-field", source: "authored", id: owner.id });
+  });
+
+  it("preserves explicit HDR and zero channels over the oil-paint template palette", async () => {
+    const { PlanningNaturalVegetationRuntime } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime"
+    );
+    const slot = PLANT_MATERIAL_SLOTS.find(({ assetId, role }) => /birch/i.test(assetId) && role === "leaf")!;
+    const materialParameters: Record<string, number> = {};
+    const runtime = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
+      plan: { parameters: { seed: 101, worldTemplate: { id: "oil-paint" } } },
+      previewColors: new Map(),
+      materialParameters
+    });
+    const data = shaderData(ShaderDataGroup.Renderer);
+    data.setVector4("renderer_AssetAssemblyColor", new Vector4(1, 1, 1, 1));
+    const instance = { id: "tree", assetId: slot.assetId, layerId: "乔木" };
+    const binding = { materialId: slot.materialId, renderer: { shaderData: data }, authoredColorScale: [0.5, 1, 1] };
+    const palette = runtime.plantColor(instance, binding);
+    materialParameters[plantMaterialField(slot.assetId, slot.materialId, "r")] = 4;
+    materialParameters[plantMaterialField(slot.assetId, slot.materialId, "g")] = 0;
+    const authored = runtime.plantColor(instance, binding);
+    expect(authored.x).toBe(2);
+    expect(authored.y).toBe(0);
+    expect(authored.z).toBe(palette.z);
   });
   it("ignores a removed controller's late blur after a part, species or publication switch", () => {
     const previewAppearance = vi.fn(),

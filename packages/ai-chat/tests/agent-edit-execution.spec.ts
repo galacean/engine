@@ -910,4 +910,22 @@ describe("checker repair hints for union records, nullish expressions, and TS700
     expect(ts7006Diag.code).toBe(7006);
     expect(ts7006Diag.hint).toContain("noImplicitAny");
   });
+
+  it("offers a union-key guard that passes strict TypeScript checking", () => {
+    const prefix = "const rec = await editor.read(); const def: SourceValue | undefined = rec.props?.definition;";
+    const diagnostics = (checker.check(prefix + " console.log(def?.shared);", sourceValueModules)?.details as {
+      diagnostics: Array<{ code: number; hint?: string }>;
+    }).diagnostics;
+    expect(diagnostics.find((entry) => entry.code === 2339)?.hint).toContain('"shared" in v');
+    expect(diagnostics.find((entry) => entry.code === 2339)?.hint).not.toContain("bracket access");
+    const bracket = checker.check(
+      prefix + ' if (typeof def === "object" && def !== null && !Array.isArray(def)) console.log(def["shared"]);',
+      sourceValueModules
+    );
+    expect(bracket?.details).toMatchObject({ diagnostics: expect.arrayContaining([expect.objectContaining({ code: 7053 })]) });
+    expect(checker.check(
+      prefix + ' if (typeof def === "object" && def !== null && !Array.isArray(def) && "shared" in def) console.log(def.shared);',
+      sourceValueModules
+    )).toBeUndefined();
+  });
 });

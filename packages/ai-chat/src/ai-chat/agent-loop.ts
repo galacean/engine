@@ -1053,11 +1053,9 @@ export class AgentLoop {
           postCommitReadOnlyRounds = 0;
           taskStaticReadPaths.clear();
           repeatedStaticReadRounds = 0;
-        } else if (
-          hasCommittedMutation &&
-          !batchHadWriteAttempt &&
-          calls.every((call) => call.decision.type !== "final")
-        ) {
+        } else if (batchHadWriteAttempt) {
+          postCommitReadOnlyRounds = 0;
+        } else if (hasCommittedMutation && calls.every((call) => call.decision.type !== "final")) {
           postCommitReadOnlyRounds += 1;
           if (
             postCommitReadOnlyRounds === 3 ||
@@ -1067,7 +1065,7 @@ export class AgentLoop {
               role: "user",
               content: formatSystemInjection(
                 "loop_guidance",
-                "本任务此前已有已提交（committed）的修改，此后已连续多轮仅执行只读操作。请核对用户目标和工具回执，确认还有哪些步骤或错误待处理。若目标已满足，请停止额外读取、查询、拾取或拍照并向用户汇报结果。"
+                "本任务已有已提交（committed）的修改，最近连续多轮仅执行了只读操作。请核对用户目标和工具回执，确认还有哪些步骤或错误待处理。若目标已满足，请停止额外读取、查询、拾取或拍照并向用户汇报结果。"
               )
             });
           }
