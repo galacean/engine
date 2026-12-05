@@ -11,6 +11,7 @@ import type { SemanticAmbiguityKind, SemanticDiagnostics } from "./SemanticDiagn
 import { NodeChild } from "./types";
 
 import { MacroDefineList } from "../Preprocessor";
+import { GSError, GSErrorName } from "../GSError";
 import type { ParserObjectPool } from "../ParserObjectPool";
 import type { ShaderSourceScope } from "../ir";
 import { createShaderDeclarationOwnership, isDeferredDeclarationPair } from "../ir/ShaderDeclarationOwnership";
@@ -33,8 +34,6 @@ interface FunctionCapture {
 export default class SemanticAnalyzer {
   /** Request-owned lookup key reused during this parser session. @internal */
   readonly lookupSymbol = new SymbolInfo("", null);
-  /** Request-owned scratch output for array-size symbol resolution. @internal */
-  readonly arraySymbolScratch: SymbolInfo[] = [];
   /** Request-owned scratch output for overload resolution. @internal */
   readonly overloadScratch: SymbolInfo[] = [];
   /** Request-owned scratch output for struct resolution. @internal */
@@ -281,6 +280,10 @@ export default class SemanticAnalyzer {
     if (!error) return;
     this._ambiguousReported.add(dedupKey);
     this._report(error);
+  }
+
+  syntaxError(message: string, location: ShaderRange): never {
+    throw new GSError(GSErrorName.CompilationError, message, location, undefined, undefined, "SyntaxError");
   }
 
   /** @internal */

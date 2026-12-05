@@ -188,7 +188,7 @@ describe("LensFlareEffect", () => {
     flare.intensity.value = 1;
     flare.streakWeight.value = 1;
 
-    const blit = vi.spyOn(Blitter, "blitTexture");
+    const blit = vi.spyOn(Blitter, "_blitTexture");
     const free = vi.spyOn(engine._renderTargetPool, "freeRenderTarget");
     const releasedFlareTargets = () =>
       free.mock.calls
@@ -310,7 +310,7 @@ describe("LensFlareEffect", () => {
       flare.streakLength.value = 0;
     }
     const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
-    const blit = vi.spyOn(Blitter, "blitTexture");
+    const blit = vi.spyOn(Blitter, "_blitTexture");
 
     engine.update();
     const flareTargets = allocate.mock.results
@@ -343,9 +343,9 @@ describe("LensFlareEffect", () => {
       const free = vi.spyOn(pool, "freeRenderTarget");
       const targets: RenderTarget[] = [];
       const flarePassNames: string[] = [];
-      const blitTexture = Blitter.blitTexture;
+      const blitTexture = Blitter._blitTexture;
       let stepInTexels = 0;
-      vi.spyOn(Blitter, "blitTexture").mockImplementation((...args) => {
+      vi.spyOn(Blitter, "_blitTexture").mockImplementation((...args) => {
         const [, input, target, , , material, passIndex] = args;
         const passName = material?.shader.subShaders[0].passes[passIndex ?? 0].name;
         if (material?.shader === Engine._builtinShaders.lensFlare) {
@@ -488,7 +488,7 @@ describe("LensFlareEffect", () => {
     const bloom = postProcess.addEffect(BloomEffect);
     bloom.intensity.value = 0.5;
     bloom.maxIterations.value = 1;
-    const blit = vi.spyOn(Blitter, "blitTexture");
+    const blit = vi.spyOn(Blitter, "_blitTexture");
     const findPass = (passName: string) =>
       blit.mock.calls.find(
         ([, , , , , material, passIndex]) => material?.shader.subShaders[0].passes[passIndex ?? 0].name === passName

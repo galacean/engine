@@ -481,7 +481,7 @@ describe("PostProcess", () => {
     bloomEffect.maxIterations.value = 6;
 
     const activeUberPass = bloomEngine.postProcessPasses[0];
-    const blitSpy = vi.spyOn(Blitter, "blitTexture");
+    const blitSpy = vi.spyOn(Blitter, "_blitTexture");
     try {
       // @ts-ignore
       const bloomMaterial = activeUberPass._bloomMaterial;
