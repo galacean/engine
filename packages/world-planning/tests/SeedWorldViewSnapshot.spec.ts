@@ -283,14 +283,52 @@ it("accepts an unmarked screenshot and retains the original image", async () => 
   task.release();
 });
 
-it("retains a captured runtime identity without business classification", async () => {
+it("retains a captured runtime identity without business classification and reports region screen bounds", async () => {
   const frame = fixture();
+  const entityPath = [
+    {
+      entityId: 1,
+      name: "PondRockB",
+      components: ["PlaceModel"],
+      authoring: {
+        scene: "Main.scene",
+        entityId: "authored-rock-b",
+        componentQuery: { scene: "Main.scene", entityId: "authored-rock-b" }
+      }
+    },
+    { entityId: 10, name: "stone_largeD", components: ["SkinnedMeshRenderer"] }
+  ];
+  const baseResolve = frame.identities.resolve;
+  frame.identities.resolve = (id: number) => {
+    const ref = baseResolve(id);
+    return id === 1 && ref ? { ...ref, entityPath } : ref;
+  };
 
   const views = new SeedWorldViewSnapshots(() => frame, () => "same-authoring-state");
   const id = (await views.capture()).snapshotId;
   const hit = views.hitPoints(id, [{ x: 0.25, y: 0.25 }]).hits[0]!.hit!;
-  expect(hit.ref).toEqual({ entityId: 10, componentId: 11, componentType: "SkinnedMeshRenderer" });
-  expect(views.queryRegion(id, polygon, { componentTypes: ["SkinnedMeshRenderer"] }).items).toEqual([{ ...hit, visiblePixels: 4 }]);
+  expect(hit.ref).toEqual({
+    entityId: 10,
+    componentId: 11,
+    componentType: "SkinnedMeshRenderer",
+    entityPath
+  });
+  expect(views.queryRegion(id, polygon, { componentTypes: ["SkinnedMeshRenderer"] }).items).toEqual([
+    {
+      ...hit,
+      visiblePixels: 4,
+      screenBounds: [0, 0, 1, 1],
+      screenCenter: [0.5, 0.5]
+    }
+  ]);
+  expect(views.queryRegion(id, polygon, { componentTypes: ["MeshRenderer"] }).items).toEqual([
+    {
+      ref: { entityId: 20, componentId: 21, componentType: "MeshRenderer" },
+      visiblePixels: 6,
+      screenBounds: [1, 0, 2, 1.5],
+      screenCenter: [1.5, 0.8]
+    }
+  ]);
 });
 
 it("does not read any identity pixels at capture and coalesces nearby pointers", async () => {

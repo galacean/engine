@@ -720,11 +720,13 @@ describe("standardMeshPickMode and RuntimeMeshPickSource capability detection", 
       };
 
       const source = new RuntimeMeshPickSource(camera, inspection as never, () => {});
-      const visited: MeshRenderer[] = [];
-      source.visit((batch) => visited.push(batch.renderer));
+      const visitedBatches: Array<{ renderer: MeshRenderer; key: string | undefined }> = [];
+      source.visit((batch) => visitedBatches.push({ renderer: batch.renderer, key: batch.resolve(0) }));
 
-      expect(visited).toContain(mushroomRenderer);
-      expect(visited).not.toContain(dissolveRenderer);
+      expect(visitedBatches.map((b) => b.renderer)).toContain(mushroomRenderer);
+      expect(visitedBatches.map((b) => b.renderer)).not.toContain(dissolveRenderer);
+      // Single-instance auto-discovered MeshPickBatch must not synthesize a redundant instanceKey.
+      expect(visitedBatches.find((b) => b.renderer === mushroomRenderer)?.key).toBeUndefined();
 
       mushroomMat.destroy(true);
       dissolveMat.destroy(true);

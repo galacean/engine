@@ -73,6 +73,10 @@ export interface ViewFilter {
 }
 export interface RegionItem extends ViewHit {
   visiblePixels: number;
+  /** Visible bounding box in image pixels [minX, minY, maxX, maxY], top-left origin. */
+  screenBounds: [number, number, number, number];
+  /** Mean visible pixel center in image pixels [x, y], top-left origin. */
+  screenCenter: [number, number];
 }
 export interface ViewAttachment {
   snapshotId: string;
@@ -81,6 +85,10 @@ export interface ViewAttachment {
 
 function quantizeAnnotationCoord(value: number): number {
   return Number.isFinite(value) ? Math.round(value * 10) / 10 + 0 : value;
+}
+
+function viewRefKey(ref: ViewRef): string {
+  return `${ref.entityId}\0${ref.componentId}\0${ref.componentType}\0${ref.instanceIndex ?? ""}\0${ref.instanceKey ?? ""}`;
 }
 
 export function createViewAnnotation(points: ViewPoint[], scale = 1, color = DEFAULT_PHOTO_INK): ViewAnnotation {
@@ -473,29 +481,80 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
           y1 = Math.max(y1, y + 1);
           selectedPixels++;
         }
-      const found = new Map<string, RegionItem>();
+      const found = new Map<
+        string,
+        {
+          ref: ViewRef;
+          visiblePixels: number;
+          minX: number;
+          minY: number;
+          maxX: number;
+          maxY: number;
+          sumX: number;
+          sumY: number;
+        }
+      >();
       if (selectedPixels) {
         const width = x1 - x0,
           pixels = frame.identities.read(x0, y0, width, y1 - y0);
-        const resolved = new Map<number, ViewRef | undefined>();
+        const resolved = new Map<number, { ref: ViewRef; key: string } | null>();
         for (let y = y0; y < y1; y++)
           for (let x = x0; x < x1; x++) {
             if (!mask[y * frame.width + x]) continue;
             const identity = decodeViewIdentity(pixels, ((y - y0) * width + x - x0) * 4, frame.identities.identityBits);
-            if (!resolved.has(identity)) resolved.set(identity, frame.identities.resolve(identity));
-            const ref = resolved.get(identity);
-            if (!ref) {
+            let cached = resolved.get(identity);
+            if (cached === undefined) {
+              const ref = frame.identities.resolve(identity);
+              cached = ref ? { ref, key: viewRefKey(ref) } : null;
+              resolved.set(identity, cached);
+            }
+            if (!cached) {
               unregisteredPixels++;
               continue;
             }
+            const { ref, key } = cached;
             if (filter?.componentTypes && !filter.componentTypes.includes(ref.componentType)) continue;
-            const key = JSON.stringify(ref),
-              item = found.get(key);
-            if (item) item.visiblePixels++;
-            else found.set(key, { ref: { ...ref }, visiblePixels: 1 });
+            const item = found.get(key);
+            if (item) {
+              item.visiblePixels++;
+              if (x < item.minX) item.minX = x;
+              if (y < item.minY) item.minY = y;
+              if (x > item.maxX) item.maxX = x;
+              if (y > item.maxY) item.maxY = y;
+              item.sumX += x;
+              item.sumY += y;
+            } else {
+              found.set(key, {
+                ref: { ...ref },
+                visiblePixels: 1,
+                minX: x,
+                minY: y,
+                maxX: x,
+                maxY: y,
+                sumX: x,
+                sumY: y
+              });
+            }
           }
       }
-      const all = [...found.values()].sort((a, b) => b.visiblePixels - a.visiblePixels);
+      const scaleX = frame.image.width / frame.width,
+        scaleY = frame.image.height / frame.height;
+      const all: RegionItem[] = [...found.values()]
+        .sort((a, b) => b.visiblePixels - a.visiblePixels)
+        .map(({ ref, visiblePixels, minX, minY, maxX, maxY, sumX, sumY }) => ({
+          ref,
+          visiblePixels,
+          screenBounds: [
+            quantizeAnnotationCoord(minX * scaleX),
+            quantizeAnnotationCoord(minY * scaleY),
+            quantizeAnnotationCoord((maxX + 1) * scaleX),
+            quantizeAnnotationCoord((maxY + 1) * scaleY)
+          ],
+          screenCenter: [
+            quantizeAnnotationCoord((sumX / visiblePixels + 0.5) * scaleX),
+            quantizeAnnotationCoord((sumY / visiblePixels + 0.5) * scaleY)
+          ]
+        }));
       const items = all.slice(offset, offset + limit);
       return {
         snapshotId: id,

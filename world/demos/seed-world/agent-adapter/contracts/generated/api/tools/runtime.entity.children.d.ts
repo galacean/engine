@@ -36,6 +36,26 @@ declare global {
               position: Array<number>;
               rotation: Array<number>;
               scale: Array<number>;
+              /** 从根节点到当前节点的运行时实体路径（entity.inspect 返回），每级含 entityId、name、components 及该节点自身的 authoring（如有）。 */
+              entityPath?: Array<{
+                  /** 该路径节点的运行时 Engine instanceId。 */
+                  entityId: number;
+                  /** 该路径节点的实体名称。 */
+                  name: string;
+                  /** 该路径节点当前挂载的组件类型名列表。 */
+                  components: Array<string>;
+                  authoring?: {
+                    scene: string;
+                    entityId: string;
+                    componentId?: string;
+                    /** 可直接传给 editor.component.query 的作者身份选择器。含 id 时精确到该组件；不含 id 时查询此作者实体的组件。没有映射时不返回 authoring，不向父节点猜测。 */
+                    componentQuery: {
+                      scene: string;
+                      entityId: string;
+                      id?: string;
+                    };
+                  };
+                }>;
               authoring?: {
                 scene: string;
                 entityId: string;

@@ -163,10 +163,10 @@ export class MeshPickBatch implements RuntimePickBatch {
   private saved: { material: Material; shader: Shader }[] = [];
   constructor(
     readonly renderer: MeshRenderer,
-    private readonly id: string,
+    private readonly id?: string,
     private readonly hasNativePick?: (material: Material) => boolean
   ) {}
-  resolve(): string {
+  resolve(): string | undefined {
     return this.id;
   }
   prepare(): void {
@@ -217,7 +217,8 @@ export class RuntimeMeshPickSource {
         if ("instanceCount" in renderer.mesh && Number(renderer.mesh.instanceCount) > 1) continue;
         let batch = this.meshes.get(renderer);
         if (!batch) {
-          batch = new MeshPickBatch(renderer, String(this.inspection.id(renderer)));
+          this.inspection.id(renderer);
+          batch = new MeshPickBatch(renderer);
           this.meshes.set(renderer, batch);
         }
         visitor(batch);
