@@ -117,7 +117,69 @@ export function writeTopologyBuffers(
   if (uv && tangents) floats.set(uv, addresses[ClothSlot.Uv] >>> 2);
 }
 
-function updateSkinMatrices(matrices: Matrix[], skin: NonNullable<SkinnedMeshRenderer["skin"]>): Matrix[] {
+/**
+ * Populate WASM buffers so a coarse proxy topology is solved with itself as the
+ * proxy surface (`simVertices == simParticles`, 6 floats/vertex, batch4 compatible).
+ */
+export function writeSimIdentityProxyBuffers(views: ClothMemoryViews, sim: ClothTopology): boolean {
+  const particleCount = sim.localPositions.length / 3;
+  const simTris = sim.triangles;
+  const simMap = sim.renderMap;
+  const simTriDst = views.addresses[ClothSlot.SimTriangles] >>> 2;
+  const triDst = views.addresses[ClothSlot.Triangles] >>> 2;
+  const groupDst = views.addresses[ClothSlot.NormalGroups] >>> 2;
+  const bindDst = views.addresses[ClothSlot.RenderMap] >>> 2;
+
+  const words = views.words;
+  const floats = views.floats;
+  words.fill(0xffffffff, bindDst, bindDst + particleCount * 4);
+
+  for (let i = 0, n = simTris.length; i < n; i += 3) {
+    const face = i / 3;
+    const pa = simMap[simTris[i]];
+    const pb = simMap[simTris[i + 1]];
+    const pc = simMap[simTris[i + 2]];
+    words[simTriDst + i] = pa;
+    words[simTriDst + i + 1] = pb;
+    words[simTriDst + i + 2] = pc;
+    words[triDst + i] = pa;
+    words[triDst + i + 1] = pb;
+    words[triDst + i + 2] = pc;
+
+    const oa = bindDst + pa * 4;
+    if (words[oa] === 0xffffffff) {
+      words[oa] = face;
+      floats[oa + 1] = 0;
+      floats[oa + 2] = 0;
+      floats[oa + 3] = 0;
+    }
+    const ob = bindDst + pb * 4;
+    if (words[ob] === 0xffffffff) {
+      words[ob] = face;
+      floats[ob + 1] = 1;
+      floats[ob + 2] = 0;
+      floats[ob + 3] = 0;
+    }
+    const oc = bindDst + pc * 4;
+    if (words[oc] === 0xffffffff) {
+      words[oc] = face;
+      floats[oc + 1] = 0;
+      floats[oc + 2] = 1;
+      floats[oc + 3] = 0;
+    }
+  }
+
+  for (let i = 0; i < particleCount; i++) {
+    if (words[bindDst + i * 4] === 0xffffffff) return false;
+    words[groupDst + i] = i;
+  }
+
+  words.set(sim.stretch, views.addresses[ClothSlot.StretchEdges] >>> 2);
+  words.set(sim.bend, views.addresses[ClothSlot.BendEdges] >>> 2);
+  return true;
+}
+
+export function updateSkinMatrices(matrices: Matrix[], skin: NonNullable<SkinnedMeshRenderer["skin"]>): Matrix[] {
   for (let j = 0, n = skin.bones.length; j < n; j++) {
     const bone = skin.bones[j],
       bind = skin.inverseBindMatrices[j],
@@ -155,22 +217,16 @@ function resolveSkinMatrix(
   return weighted ? _blend : null;
 }
 
-export function writeRestPose(
-  views: ClothMemoryViews,
+/** Evaluate world-space particle rest positions into `out` starting at `start` (float index). */
+export function computeRestWorldPositions(
   topology: ClothTopology,
-  render: ClothTopology,
   skin: NonNullable<SkinnedMeshRenderer["skin"]> | null,
   skinMatrices: Matrix[],
   restWorld: Matrix,
-  winding: number,
-  isProxy: boolean
+  out: Float32Array,
+  start = 0
 ): void {
-  const { words, floats, addresses } = views;
   const { localPositions, renderMap, joints, weights } = topology;
-  const localTangents = render.tangents;
-  if (isProxy) bindProxy(render, topology, restWorld, winding, words, floats, addresses[ClothSlot.RenderMap] >>> 2);
-
-  const start = addresses[ClothSlot.Rest] >>> 2;
   const count = localPositions.length / 3;
   const point = _point;
   if (skin && joints && weights) {
@@ -189,17 +245,37 @@ export function writeRestPose(
       } else {
         Vector3.transformCoordinate(point, restWorld, point);
       }
-      point.copyToArray(floats, start + p * 3);
+      point.copyToArray(out, start + p * 3);
     }
   } else {
     for (let i = 0, n = localPositions.length; i < n; i += 3) {
       point.copyFromArray(localPositions, i);
       Vector3.transformCoordinate(point, restWorld, point);
-      point.copyToArray(floats, start + i);
+      point.copyToArray(out, start + i);
     }
   }
-  if (localTangents) {
-    const tanStart = addresses[ClothSlot.RestTangents] >>> 2;
+}
+
+export function writeRestPose(
+  views: ClothMemoryViews,
+  topology: ClothTopology,
+  render: ClothTopology,
+  skin: NonNullable<SkinnedMeshRenderer["skin"]> | null,
+  skinMatrices: Matrix[],
+  restWorld: Matrix,
+  winding: number,
+  isProxy: boolean
+): void {
+  const { words, floats, addresses } = views;
+  const localTangents = render.tangents;
+  if (isProxy) bindProxy(render, topology, restWorld, winding, words, floats, addresses[ClothSlot.RenderMap] >>> 2);
+
+  computeRestWorldPositions(topology, skin, skinMatrices, restWorld, floats, addresses[ClothSlot.Rest] >>> 2);
+
+  const tanByteAddr = addresses[ClothSlot.RestTangents];
+  if (localTangents && tanByteAddr) {
+    const point = _point;
+    const tanStart = tanByteAddr >>> 2;
     for (let i = 0, n = localTangents.length; i < n; i += 4) {
       point.copyFromArray(localTangents, i);
       Vector3.transformNormal(point, restWorld, point);
