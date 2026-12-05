@@ -89,7 +89,7 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   }
 
   protected override _evaluateKey(offset: number, out: V): V {
-    (out as ArrayValue).copyFromArray(this._values, offset);
+    out.copyFromArray(this._values, offset);
     return out;
   }
 
@@ -157,9 +157,9 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
 
   protected override _readKeyAt(offset: number, out: Keyframe<V>, inOffset: number, outOffset: number): void {
     const type = this.constructor as typeof AnimationMathCurve;
-    const Value = type._valueType as new () => ArrayValue;
+    const Value = type._valueType;
     const Tangent = type._tangentType ?? Value;
-    const key = out as Keyframe<ArrayValue, ArrayValue>;
+    const key = out as Keyframe<MathValue, MathValue>;
     const values = this._values;
     (key.value ||= new Value()).copyFromArray(values, offset);
     if (inOffset >= 0) (key.inTangent ||= new Tangent()).copyFromArray(values, inOffset);
@@ -169,12 +169,11 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   }
 
   protected override _writeValue(values: Float64Array, offset: number, _width: number, value: unknown): void {
-    (value as ArrayValue).copyToArray(values, offset);
+    (value as MathValue).copyToArray(values, offset);
   }
 }
 
 type MathValue = Vector2 | Vector3 | Vector4 | Color | Quaternion | Rect;
-type ArrayValue = Exclude<MathValue, Rect>;
 
 interface MathValueType {
   new (): MathValue;

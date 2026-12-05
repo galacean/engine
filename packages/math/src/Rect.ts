@@ -114,4 +114,31 @@ export class Rect implements IClone<Rect>, ICopy<Rect, Rect> {
     this._onValueChanged?.();
     return this;
   }
+
+  /**
+   * Copy the value of this rect from an array.
+   * @param array - The array
+   * @param offset - The start offset of the array
+   * @returns This rect
+   */
+  copyFromArray(array: ArrayLike<number>, offset: number = 0): Rect {
+    this._x = array[offset];
+    this._y = array[offset + 1];
+    this._width = array[offset + 2];
+    this._height = array[offset + 3];
+    this._onValueChanged?.();
+    return this;
+  }
+
+  /**
+   * Copy the value of this rect to an array.
+   * @param out - The array
+   * @param outOffset - The start offset of the array
+   */
+  copyToArray(out: number[] | Float32Array | Float64Array, outOffset: number = 0): void {
+    out[outOffset] = this._x;
+    out[outOffset + 1] = this._y;
+    out[outOffset + 2] = this._width;
+    out[outOffset + 3] = this._height;
+  }
 }
