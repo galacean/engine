@@ -137,6 +137,7 @@ Shader "PBR" {
     SubShader "Default" {
       UsePass "Pipeline/ShadowCaster/Default/ShadowCaster"
       UsePass "Pipeline/DepthOnly/Default/DepthOnly"
+      UsePass "Pipeline/GBuffer/Default/GBuffer"
 
       Pass "Forward Pass" {
         Tags { pipelineStage = "Forward"} 

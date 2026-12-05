@@ -170,6 +170,10 @@ export class MeshRenderer extends Renderer {
       renderElement.set(this, material, mesh._primitive, subMeshes[i]);
       renderElement.priority = priority;
       renderElement.distanceForSort = distanceForSort;
+      // 3D 也参与同一套排序键：设了 sortLayer / orderInLayer 的 mesh 可以和 2D 内容互相穿插
+      renderElement.sortLayer = this.sortLayer;
+      renderElement.orderInLayer = this.orderInLayer;
+      renderElement.sortY = this.entity.transform.worldPosition.y;
       renderPipeline.pushRenderElement(context, renderElement);
     }
   }

@@ -29,6 +29,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
   private static _farPlaneOverEdgeDistanceProp = ShaderProperty.getByName("material_farPlaneOverEdgeDistance");
   private static _kernelProp = ShaderProperty.getByName("material_kernel");
 
+  readonly isSupported: boolean;
   private readonly _material: Material;
 
   private _saoRenderTarget?: RenderTarget | null;
@@ -43,6 +44,8 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
 
   constructor(engine: Engine, shader: Shader) {
     super(engine);
+
+    this.isSupported = true;
 
     const material = new Material(engine, shader);
     material._addReferCount(1);
@@ -177,7 +180,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);
   }
 
-  release(camera: Camera): void {
+override release(camera: Camera): void {
     const pool = this.engine._renderTargetPool;
     if (this._saoRenderTarget) {
       camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);

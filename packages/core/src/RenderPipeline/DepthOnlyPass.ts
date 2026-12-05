@@ -1,4 +1,5 @@
 import { Camera } from "../Camera";
+import { Engine } from "../Engine";
 import { PipelinePass } from "../RenderPipeline/PipelinePass";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
@@ -13,12 +14,17 @@ import { PipelineStage } from "./enums/PipelineStage";
  * Depth only pass.
  */
 export class DepthOnlyPass extends PipelinePass {
+  readonly supportDepthTexture = true;
   renderTarget: RenderTarget | null;
 
-  override onRender(context: RenderContext, cullingResults: CullingResults): void {
-    const { engine } = this;
-    const { camera } = context;
+  constructor(engine: Engine) {
+    super(engine);
+  }
+
+  override onConfig(camera: Camera): void {
+    const engine = this.engine;
     const { width, height } = camera.pixelViewport;
+
     const renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       engine,
       this.renderTarget,
@@ -35,7 +41,12 @@ export class DepthOnlyPass extends PipelinePass {
     );
 
     this.renderTarget = renderTarget;
+  }
 
+  override onRender(context: RenderContext, cullingResults: CullingResults): void {
+    const engine = this.engine;
+    const renderTarget = this.renderTarget;
+    const camera = context.camera;
     const rhi = engine._hardwareRenderer;
     context.setRenderTarget(renderTarget, PipelineUtils.defaultViewport, 0);
     rhi.clearRenderTarget(engine, CameraClearFlags.Depth, null);
@@ -44,11 +55,14 @@ export class DepthOnlyPass extends PipelinePass {
     cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
     cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
 
-    camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget.depthTexture);
+    camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, this.renderTarget!.depthTexture);
   }
 
-  release(): void {
-    this.engine._renderTargetPool.freeRenderTarget(this.renderTarget);
-    this.renderTarget = null;
+  override release(): void {
+    const renderTarget = this.renderTarget;
+    if (renderTarget) {
+      this.engine._renderTargetPool.freeRenderTarget(renderTarget);
+      this.renderTarget = null;
+    }
   }
 }

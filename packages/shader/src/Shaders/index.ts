@@ -4,6 +4,7 @@ import _2D_Spine from "./2D/Spine.shader";
 import _2D_Sprite from "./2D/Sprite.shader";
 import _2D_SpriteMask from "./2D/SpriteMask.shader";
 import _2D_Text from "./2D/Text.shader";
+import _2D_TextSDF from "./2D/TextSDF.shader";
 import _2D_UIDefault from "./2D/UIDefault.shader";
 import BlinnPhong from "./BlinnPhong.shader";
 import Blit_Blit from "./Blit/Blit.shader";
@@ -13,7 +14,9 @@ import Effect_ParticleFeedback from "./Effect/ParticleFeedback.shader";
 import Effect_Trail from "./Effect/Trail.shader";
 import Lighting_ScalableAmbientOcclusion from "./Lighting/ScalableAmbientOcclusion.shader";
 import PBR from "./PBR.shader";
+import Pipeline_DeferredLighting from "./Pipeline/DeferredLighting.shader";
 import Pipeline_DepthOnly from "./Pipeline/DepthOnly.shader";
+import Pipeline_GBuffer from "./Pipeline/GBuffer.shader";
 import Pipeline_ShadowCaster from "./Pipeline/ShadowCaster.shader";
 import PostProcess_Bloom from "./PostProcess/Bloom.shader";
 import PostProcess_FinalAntiAliasing from "./PostProcess/FinalAntiAliasing.shader";
@@ -35,6 +38,7 @@ export const shaders: IShaderSource[] = [
   { source: _2D_Sprite, path: "Shaders/2D/Sprite.shader" },
   { source: _2D_SpriteMask, path: "Shaders/2D/SpriteMask.shader" },
   { source: _2D_Text, path: "Shaders/2D/Text.shader" },
+  { source: _2D_TextSDF, path: "Shaders/2D/TextSDF.shader" },
   { source: _2D_UIDefault, path: "Shaders/2D/UIDefault.shader" },
   { source: BlinnPhong, path: "Shaders/BlinnPhong.shader" },
   { source: Blit_Blit, path: "Shaders/Blit/Blit.shader" },
@@ -44,7 +48,9 @@ export const shaders: IShaderSource[] = [
   { source: Effect_Trail, path: "Shaders/Effect/Trail.shader" },
   { source: Lighting_ScalableAmbientOcclusion, path: "Shaders/Lighting/ScalableAmbientOcclusion.shader" },
   { source: PBR, path: "Shaders/PBR.shader" },
+  { source: Pipeline_DeferredLighting, path: "Shaders/Pipeline/DeferredLighting.shader" },
   { source: Pipeline_DepthOnly, path: "Shaders/Pipeline/DepthOnly.shader" },
+  { source: Pipeline_GBuffer, path: "Shaders/Pipeline/GBuffer.shader" },
   { source: Pipeline_ShadowCaster, path: "Shaders/Pipeline/ShadowCaster.shader" },
   { source: PostProcess_Bloom, path: "Shaders/PostProcess/Bloom.shader" },
   { source: PostProcess_FinalAntiAliasing, path: "Shaders/PostProcess/FinalAntiAliasing.shader" },

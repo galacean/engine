@@ -4,10 +4,13 @@ import { Font } from "./2d/text/Font";
 import { BasicResources } from "./BasicResources";
 import { Camera } from "./Camera";
 import { Canvas } from "./Canvas";
+import { ComponentsManager } from "./ComponentsManager";
 import { EngineEventType } from "./EngineEventType";
 import { EngineSettings } from "./EngineSettings";
 import { Entity } from "./Entity";
 import { BatcherManager } from "./RenderPipeline/BatcherManager";
+import { BaseRenderPipeline } from "./RenderPipeline/BaseRenderPipeline";
+import { overlayUIRenderer } from "./RenderPipeline/OverlayUIRenderer";
 import { RenderContext } from "./RenderPipeline/RenderContext";
 import { RenderTargetPool } from "./RenderPipeline/RenderTargetPool";
 import { RenderElement } from "./RenderPipeline/RenderElement";
@@ -573,21 +576,20 @@ export class Engine extends EventDispatcher {
       } else {
         cameras.forEach(
           (camera: Camera) => {
-            componentsManager.callCameraOnBeginRender(camera);
-
-            const { pixelViewport } = camera;
-            // `pixelViewport` width or height is `0` will cause internal render target create error and return can save performance
-            if (pixelViewport.width !== 0 && pixelViewport.height !== 0) {
-              camera.render();
-            } else {
-              Logger.warn("Camera pixelViewport width or height is 0.");
+            // 叠加相机由它的基相机负责调度，这里跳过
+            if (camera.stackTarget) {
+              return;
             }
+            this._renderCamera(camera, componentsManager);
 
-            componentsManager.callCameraOnEndRender(camera);
-
-            // Temp solution for webgl implement bug
-            if (this._hardwareRenderer._options._forceFlush) {
-              this._hardwareRenderer.flush();
+            // 基相机渲染完后，按 priority 顺序渲染挂在它上面的叠加相机
+            // 注意 `_activeCameras` 是 DisorderedArray，必须走 `get(i)`，直接下标会拿到 undefined
+            const overlays = componentsManager._activeCameras;
+            for (let j = 0, m = overlays.length; j < m; j++) {
+              const overlay = overlays.get(j);
+              if (overlay.stackTarget === camera) {
+                this._renderCamera(overlay, componentsManager);
+              }
             }
           },
           (camera: Camera, index: number) => {
@@ -598,8 +600,56 @@ export class Engine extends EventDispatcher {
 
       const uiCanvas = componentsManager._overlayCanvases;
       if (uiCanvas.length > 0) {
-        componentsManager.sortOverlayUICanvases();
-        UIUtils.renderOverlay(this, scene, uiCanvas);
+        // Overlay UI 默认由管线的 "UIRender" 步骤绘制（BaseRenderPipeline.createUIRenderStep）。
+        // 这里只在没有任何管线处理它时兜底，避免重复绘制：自定义管线覆写了 _drawRenderPass
+        // 且没有装 UI 步骤时，行为退回改动前。
+        const lastCamera = cameras[cameras.length - 1];
+        const pipeline = lastCamera?._renderPipeline;
+        const handledByPipeline =
+          pipeline instanceof BaseRenderPipeline && pipeline.getStep("UIRender")?.enabled === true;
+        if (!handledByPipeline) {
+          componentsManager.sortOverlayUICanvases();
+          UIUtils.renderOverlay(this, scene, uiCanvas);
+        }
+      }
+    }
+  }
+
+  /**
+   * 渲染一台相机；叠加相机额外接管渲染目标与后处理开关，渲染完复原。
+   * @internal
+   */
+  private _renderCamera(camera: Camera, componentsManager: ComponentsManager): void {
+    const stackTarget = camera.stackTarget;
+    const restoreTarget = stackTarget ? camera.renderTarget : null;
+    const restorePostProcess = stackTarget ? camera.enablePostProcess : false;
+    try {
+      if (stackTarget) {
+        // 与基相机共用渲染目标；叠加相机自己开后处理会在结尾 blit，覆盖基相机画面
+        camera.renderTarget = stackTarget.renderTarget;
+        camera.enablePostProcess = false;
+      }
+
+      componentsManager.callCameraOnBeginRender(camera);
+
+      const { pixelViewport } = camera;
+      // `pixelViewport` width or height is `0` will cause internal render target create error and return can save performance
+      if (pixelViewport.width !== 0 && pixelViewport.height !== 0) {
+        camera.render();
+      } else {
+        Logger.warn("Camera pixelViewport width or height is 0.");
+      }
+
+      componentsManager.callCameraOnEndRender(camera);
+
+      // Temp solution for webgl implement bug
+      if (this._hardwareRenderer._options._forceFlush) {
+        this._hardwareRenderer.flush();
+      }
+    } finally {
+      if (stackTarget) {
+        camera.renderTarget = restoreTarget;
+        camera.enablePostProcess = restorePostProcess;
       }
     }
   }
@@ -737,3 +787,12 @@ export interface EngineConfiguration {
   /** Input options. */
   input?: IInputOptions;
 }
+
+/**
+ * 把 Overlay UI 的绘制实现注入管线。
+ * @remarks
+ * `BaseRenderPipeline` 不能直接 import `UIUtils`（会形成
+ * `BaseRenderPipeline → UIUtils → Camera → ForwardRenderPipeline → BaseRenderPipeline` 的循环），
+ * 所以在 `Engine` 模块加载时把实现塞进这个槽位。运行时替换它即可接管 Overlay UI 绘制。
+ */
+overlayUIRenderer.render = UIUtils.renderOverlay;

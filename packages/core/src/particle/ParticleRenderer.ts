@@ -232,6 +232,9 @@ export class ParticleRenderer extends Renderer {
     renderElement.set(this, material, generator._primitive, generator._subPrimitive);
     renderElement.priority = this.priority;
     renderElement.distanceForSort = this._distanceForSort;
+    renderElement.sortLayer = this.sortLayer;
+    renderElement.orderInLayer = this.orderInLayer;
+    renderElement.sortY = this.entity.transform.worldPosition.y;
     context.camera._renderPipeline.pushRenderElement(context, renderElement);
   }
 

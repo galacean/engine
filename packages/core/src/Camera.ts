@@ -1,10 +1,12 @@
 import { BoundingFrustum, MathUtil, Matrix, Ray, Rect, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { BoolUpdateFlag } from "./BoolUpdateFlag";
+import { Logger } from "./base/Logger";
 import { Component } from "./Component";
 import { DependentMode, dependentComponents } from "./ComponentsDependencies";
 import { Entity } from "./Entity";
 import { Layer } from "./Layer";
-import { BasicRenderPipeline } from "./RenderPipeline/BasicRenderPipeline";
+import { defaultRenderPipelineCreator } from "./RenderPipeline/DefaultRenderPipeline";
+import type { IRenderPipeline } from "./RenderPipeline/IRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { VirtualCamera } from "./VirtualCamera";
@@ -118,7 +120,7 @@ export class Camera extends Component {
   _frustum: BoundingFrustum = new BoundingFrustum();
   /** @internal */
   @ignoreClone
-  _renderPipeline: BasicRenderPipeline;
+  _renderPipeline: IRenderPipeline;
   /** @internal */
   _virtualCamera: VirtualCamera = new VirtualCamera();
   /** @internal */
@@ -132,6 +134,7 @@ export class Camera extends Component {
   _cameraIndex: number = -1;
 
   private _priority: number = 0;
+  private _stackTarget: Camera | null = null;
   private _isCustomViewMatrix = false;
   private _isCustomProjectionMatrix = false;
   private _fieldOfView: number = 45;
@@ -268,6 +271,36 @@ export class Camera extends Component {
         this.scene!._componentsManager._cameraNeedSorting = true;
       }
       this._priority = value;
+    }
+  }
+
+  /**
+   * 作为「叠加相机」时所属的基相机，默认 `null`（普通相机）。
+   * @remarks
+   * 对应 Unity URP 的 Camera Stack：把 3D 场景交给一台透视相机，2D 角色 / 特效交给一台
+   * 正交相机，两台共用同一张渲染目标，就能做到「3D 一层 → 2D 一层 → 3D 一层」的分层叠加。
+   *
+   * 设置后行为如下：
+   * - 该相机不再参与顶层相机循环，而是在它的 {@link stackTarget} 渲染完之后立刻渲染；
+   * - 不清理颜色、深度、模板（等价于 `clearFlags = None`），结果叠在基相机的画面上；
+   * - 渲染目标与基相机一致；
+   * - 强制关闭后处理：叠加相机的后处理会独占内部 RT 并在结尾 blit，把基相机的画面覆盖掉。
+   *   需要后处理就放在基相机上。
+   *
+   * 限制：两台相机之间没有深度共享以外的「跨相机排序」，同一台相机内部的 2D 元素仍由
+   * `(sortLayer, orderInLayer, sortY)` 决定顺序。
+   */
+  get stackTarget(): Camera | null {
+    return this._stackTarget;
+  }
+
+  set stackTarget(value: Camera | null) {
+    if (value === this) {
+      return;
+    }
+    this._stackTarget = value;
+    if (this._phasedActiveInScene) {
+      this.scene!._componentsManager._cameraNeedSorting = true;
     }
   }
 
@@ -434,7 +467,7 @@ export class Camera extends Component {
     this._isViewMatrixDirty = entity.registerWorldChangeFlag();
     this._isInvViewProjDirty = entity.registerWorldChangeFlag();
     this._frustumChangeFlag = entity.registerWorldChangeFlag();
-    this._renderPipeline = new BasicRenderPipeline(this);
+    this._renderPipeline = defaultRenderPipelineCreator.create!(this);
     this._addResourceReferCount(this.shaderData, 1);
     this._updatePixelViewport();
 
@@ -442,6 +475,32 @@ export class Camera extends Component {
     //@ts-ignore
     this._viewport._onValueChanged = this._onPixelViewportChanged;
     this.engine.canvas._sizeUpdateFlagManager.addListener(this._onPixelViewportChanged);
+  }
+
+  /**
+   * 当前相机使用的渲染管线，默认是 ForwardRenderPipeline（前向）。
+   * @remarks
+   * 参考 Unity SRP（Scriptable Render Pipeline）：整条管线可替换，剔除、排序、pass 顺序、
+   * 后处理怎么串都由管线自己决定，相机只提供视图/投影矩阵与目标 RT。
+   * 赋值时会先销毁旧管线（连带释放它申请的 RT），再挂上新管线；
+   * 新管线由调用方构造并持有相机引用，例如 `camera.renderPipeline = new My2DPipeline(camera)`。
+   * 自定义管线必须实现 IRenderPipeline：所有 renderer 通过 pushRenderElement 入队，
+   * 阴影与深度 pass 通过 _cullingResults 复用同一份剔除结果，这两项不能省。
+   */
+  get renderPipeline(): IRenderPipeline {
+    return this._renderPipeline;
+  }
+
+  set renderPipeline(pipeline: IRenderPipeline) {
+    if (pipeline === this._renderPipeline) {
+      return;
+    }
+    if (!pipeline) {
+      Logger.error("Camera.renderPipeline must not be null, use ForwardRenderPipeline for default behaviour.");
+      return;
+    }
+    this._renderPipeline?.destroy();
+    this._renderPipeline = pipeline;
   }
 
   /**
@@ -647,7 +706,10 @@ export class Camera extends Component {
     );
 
     let ignoreClearFlags: CameraClearFlags | undefined;
-    if (this._cameraType !== CameraType.Normal && !this._renderTarget) {
+    if (this._stackTarget) {
+      // 叠加相机不清理基相机的结果，否则会把整个画面清掉
+      ignoreClearFlags = CameraClearFlags.All;
+    } else if (this._cameraType !== CameraType.Normal && !this._renderTarget) {
       ignoreClearFlags = engine.xrManager._getCameraIgnoreClearFlags(this._cameraType);
     }
     this._renderPipeline.render(context, cubeFace, mipLevel, ignoreClearFlags);
@@ -943,3 +1005,5 @@ export class Camera extends Component {
     this._updateFlagManager?.dispatch(flag);
   }
 }
+
+

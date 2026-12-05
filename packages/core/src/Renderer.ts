@@ -77,6 +77,8 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
   @ignoreClone
   private _materialsInstanced: boolean[] = [];
   private _priority: number = 0;
+  private _sortLayer: number = 0;
+  private _orderInLayer: number = 0;
   private _receiveShadows: boolean = true;
 
   /**
@@ -149,6 +151,38 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
 
   set priority(value: number) {
     this._priority = value;
+  }
+
+  /**
+   * 2D 排序的图层号，先于 {@link priority} 比较。
+   * @remarks
+   * 半透明队列的排序键是 `(sortLayer, orderInLayer, priority, 距离)`：2D 内容用
+   * 「图层 → 层内序号」表达前后关系，不用再为每个组合手工算一个 priority 数值。
+   * 3D 与 UI 内容不设置时保持 0，排序行为与改动前完全一致。
+   */
+  get sortLayer(): number {
+    return this._sortLayer;
+  }
+
+  set sortLayer(value: number) {
+    if (this._sortLayer !== value) {
+      this._sortLayer = value;
+      this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;
+    }
+  }
+
+  /**
+   * 同一 {@link sortLayer} 内的绘制顺序，数值大的后画（盖在上面）。
+   */
+  get orderInLayer(): number {
+    return this._orderInLayer;
+  }
+
+  set orderInLayer(value: number) {
+    if (this._orderInLayer !== value) {
+      this._orderInLayer = value;
+      this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;
+    }
   }
 
   /**
