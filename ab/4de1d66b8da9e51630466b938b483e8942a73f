@@ -1,0 +1,41 @@
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_ea5225f3de8172 29-32
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_2de6768192c2c7 144-145,160,169,172-177,183,185,191-194,196-200,258-283
+  s_1ed1c5e2854986::t_9eb57f78e85a26 284
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_1ed1c5e2854986::t_2de6768192c2c7 26-29,53
+  s_1ed1c5e2854986::t_1cac4c565cedba 44-48
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_ea5225f3de8172 16,62,347,349-351,357-360,384-425
+  s_1ed1c5e2854986::t_336b6f1f199ce0 426-427
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_d123849f224807 515-561
+  s_1ed1c5e2854986::t_06abe28efb5ce9 27,99-100,166,172-175,214,221,226,233,266,274,319,373,562,570-579,584-586,589-591,594,703-704,813
+  s_1ed1c5e2854986::t_dc77a8bbd75ee1 56,58-59,286-288,297,301,486,598,600,605-606,610-611
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ab4de1d66b8da9e51630466b938b483e8942a73f",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06abe28efb5ce9": 198,
+    "t_1cac4c565cedba": 198,
+    "t_2de6768192c2c7": 198,
+    "t_4c12523c09c118": 197,
+    "t_d123849f224807": 198,
+    "t_dc77a8bbd75ee1": 198,
+    "t_ea5225f3de8172": 198
+  }
+}
