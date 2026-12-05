@@ -68,7 +68,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     }
   }
 
-  evaluateValue(curve: AnimationCurve<V>, time: number, additive: boolean): KeyframeValueType | undefined {
+  evaluateValue(curve: AnimationCurve<V>, time: number, additive: boolean): V {
     return additive
       ? curve._evaluateAdditive(time, this.baseEvaluateData)
       : curve._evaluate(time, this.baseEvaluateData);
@@ -83,7 +83,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     additive: boolean
   ): KeyframeValueType {
     if (!this.cureType._supportInterpolationMode) {
-      return this.evaluateValue(destCurve!, destTime, false)!;
+      return this._evaluateDiscreteValue(destCurve, destTime);
     }
 
     const srcValue =
@@ -104,7 +104,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? this.cureType._getZeroValue!(this.crossEvaluateData.value)
           : this.defaultValue;
 
-    return this._lerpValue(srcValue!, destValue!, crossWeight);
+    return this._lerpValue(srcValue, destValue, crossWeight);
   }
 
   crossFadeFromPoseAndApplyValue(
@@ -114,7 +114,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     additive: boolean
   ): KeyframeValueType {
     if (!this.cureType._supportInterpolationMode) {
-      return this.evaluateValue(destCurve!, destTime, false)!;
+      return this._evaluateDiscreteValue(destCurve, destTime);
     }
 
     const srcValue = additive
@@ -129,7 +129,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? this.cureType._getZeroValue!(this.crossEvaluateData.value)
           : this.defaultValue;
 
-    return this._lerpValue(srcValue!, destValue!, crossWeight);
+    return this._lerpValue(srcValue, destValue, crossWeight);
   }
 
   revertDefaultValue(): void {
@@ -199,6 +199,15 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
         : cureType._lerpValue!(originValue, value, weight);
       assembler.setTargetValue(result);
     }
+  }
+
+  private _evaluateDiscreteValue(curve: AnimationCurve<V> | null | undefined, time: number): V {
+    if (curve && curve.keyCount) {
+      return this.evaluateValue(curve, time, false);
+    }
+    return (this.baseEvaluateData.value = this.cureType._isCopyMode
+      ? this.cureType._setValue(this.defaultValue, this.baseEvaluateData.value)
+      : this.defaultValue);
   }
 
   private _lerpValue(srcValue: V, destValue: V, crossWeight: number): KeyframeValueType {

@@ -132,13 +132,6 @@ describe("AnimationCurve flat storage", () => {
     }
   });
 
-  it("returns undefined when sampling an empty curve additively", () => {
-    const curve = new AnimationArrayCurve();
-    const data = { curKeyframeIndex: 0, value: [1, 2] };
-    expect(curve._evaluateAdditive(0, data)).toBeUndefined();
-    expect(data.value).toEqual([1, 2]);
-  });
-
   it("round-trips each optional tangent on a curve with mixed keys", () => {
     const curve = new AnimationFloatCurve();
     const keys = [
@@ -722,20 +715,5 @@ describe("AnimationCurve flat storage", () => {
 
     const boolCurve = new AnimationBoolCurve();
     expect(() => boolCurve._setKeyBuffers(new Float32Array([0, 1]), [true], false)).toThrow();
-  });
-
-  it("rejects tangent buffers on step-only types and requires the curve's value container", () => {
-    const times = new Float32Array([0]);
-    const bool = new AnimationBoolCurve();
-    const rect = new AnimationRectCurve();
-    const scalar = new AnimationFloatCurve();
-    bool.addKey({ time: 1, value: true });
-    expect(() => bool._setKeyBuffers(times, [true, false, true], true)).toThrow(/does not support tangents/i);
-    expect(() => rect._setKeyBuffers(times, new Float32Array(12), true)).toThrow(/does not support tangents/i);
-    expect(() => bool._setKeyBuffers(times, new Float32Array([1]), false)).toThrow(/must use an Array/i);
-    expect(() => scalar._setKeyBuffers(times, [1], false)).toThrow(/must use a typed array/i);
-    expect(() => bool._setKeyBuffers(new Float32Array(0), [], true)).toThrow(/does not support tangents/i);
-    expect(() => bool._setKeyBuffers(new Float32Array(0), new Float32Array(0), false)).toThrow(/must use an Array/i);
-    expect(bool.getKey(0)).toMatchObject({ time: 1, value: true });
   });
 });
