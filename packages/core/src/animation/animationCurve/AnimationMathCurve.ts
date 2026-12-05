@@ -151,8 +151,7 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
       width >= 3 ? values[offset + 2] : 0,
       width === 4 ? values[offset + 3] : 0
     );
-    type._valueType.subtract!(out, base, out);
-    return out;
+    return type._subtractValue(out, base as V, out);
   }
 
   protected override _readKeyAt(offset: number, out: Keyframe<V>, inOffset: number, outOffset: number): void {

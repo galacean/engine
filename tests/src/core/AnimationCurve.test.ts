@@ -441,6 +441,22 @@ describe("AnimationCurve flat storage", () => {
     expect(rectCurve.evaluate(2)).toMatchObject({ x: 13, y: 14, width: 15, height: 16 });
   });
 
+  it.each([
+    { weight: 0, y: 1, w: 0 },
+    { weight: 1e-8, y: 1, w: 0 },
+    { weight: 0, y: Math.SQRT1_2, w: -Math.SQRT1_2 }
+  ])("preserves the quaternion output at additive weight $weight with delta w $w", ({ weight, y, w }) => {
+    const value = new Quaternion(0, y, 0, w);
+    const out = new Quaternion(0.5, -0.5, 0.5, 0.5);
+    const onValueChanged = vi.fn();
+    out._onValueChanged = onValueChanged;
+
+    expect(AnimationQuaternionCurve._additiveValue(value, weight, out)).toBe(out);
+    expect(out).toMatchObject({ x: 0.5, y: -0.5, z: 0.5, w: 0.5 });
+    expect(value).toMatchObject({ x: 0, y, z: 0, w });
+    expect(onValueChanged).not.toHaveBeenCalled();
+  });
+
   it("supports dynamic-width Float32Array and number[] curves, morph remapping, and width changes", () => {
     const floatArrayCurve = new AnimationFloatArrayCurve();
     floatArrayCurve._setKeyBuffers(new Float32Array([0, 1]), new Float32Array([1, 2, 3, 4]), false);
