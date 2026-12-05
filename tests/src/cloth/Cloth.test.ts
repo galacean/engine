@@ -2,6 +2,7 @@ import {
   Buffer,
   BufferBindFlag,
   BufferUsage,
+  Camera,
   MeshRenderer,
   MeshTopology,
   ModelMesh,
@@ -68,6 +69,29 @@ function vertices(renderer: MeshRenderer) {
   buffer.getData(result);
   return result;
 }
+
+it.each([false, true])("continues simulating without rendering support (active camera %s)", (withCamera) => {
+  const { renderer, component } = cloth(
+    mesh([
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0]
+    ])
+  );
+  if (withCamera) {
+    const camera = entity().addComponent(Camera);
+    expect(camera.pixelViewport.width).toBeGreaterThan(0);
+    expect(camera.pixelViewport.height).toBeGreaterThan(0);
+  }
+  component.gravity.y = -9.81;
+  tick();
+  const initial = vertices(renderer)[1];
+  tick();
+  tick();
+  tick();
+  expect(vertices(renderer)[1]).toBeLessThan(initial);
+  expect(renderer._renderFrameCount).toBeUndefined();
+});
 
 it("welds UV seams, preserves hard normal groups and rejects competing welded anchors", () => {
   const m = new ModelMesh(engine);

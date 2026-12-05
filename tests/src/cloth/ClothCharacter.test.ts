@@ -41,10 +41,11 @@ const xyz = [
   [1, 0, 0],
   [0, 1, 0]
 ];
-function mesh(points = xyz, joints?: number[]) {
+function mesh(points = xyz, joints?: number[], uvs?: Vector2[]) {
   const m = new ModelMesh(engine);
   m.setPositions(points.map(([x, y, z]) => new Vector3(x, y, z)));
   m.setNormals(points.map(() => new Vector3(0, 0, 1)));
+  if (uvs) m.setUVs(uvs);
   if (joints) {
     m.setBoneIndices(joints.map((j) => new Vector4(j, 0, 0, 0)));
     m.setBoneWeights(points.map(() => new Vector4(1, 0, 0, 0)));
@@ -78,6 +79,148 @@ function step(dt = 0.01) {
 function near(point: Vector3, expected: number[]) {
   for (const [i, k] of (["x", "y", "z"] as const).entries()) expect(point[k]).toBeCloseTo(expected[i], 4);
 }
+
+function bindingWords(cloth: Cloth): Uint32Array {
+  const surface = cloth["_binding"]!;
+  if (!("memory" in surface)) throw new Error("Expected a bound cloth surface.");
+  const { words, addresses } = surface.memory.views;
+  const base = addresses[1] >>> 2;
+  return words.slice(base, base + surface.mesh.vertexCount * 4);
+}
+
+function closestBindings(points: number[][], triangles: number[][], world: Matrix): Uint32Array {
+  const transform = ([x, y, z]: number[]) => {
+    const p = new Vector3(x, y, z);
+    Vector3.transformCoordinate(p, world, p);
+    return p;
+  };
+  const vertices = triangles.map(transform);
+  const faces = [];
+  for (let i = 0; i < vertices.length; i += 3) {
+    const [a, b, c] = vertices.slice(i, i + 3);
+    const ab = b.clone().subtract(a);
+    const ac = c.clone().subtract(a);
+    const normal = new Vector3();
+    Vector3.cross(ab, ac, normal);
+    const area = normal.length();
+    if (!area) continue;
+    normal.scale(1 / area);
+    const uAxis = new Vector3();
+    const vAxis = new Vector3();
+    Vector3.cross(ac, normal, uAxis);
+    Vector3.cross(normal, ab, vAxis);
+    faces.push({ id: i / 3, a, b, c, normal, uAxis: uAxis.scale(1 / area), vAxis: vAxis.scale(1 / area) });
+  }
+  function edgeDistance(p: Vector3, a: Vector3, b: Vector3): number {
+    const edge = b.clone().subtract(a);
+    const delta = p.clone().subtract(a);
+    const t = Math.max(0, Math.min(1, Vector3.dot(delta, edge) / Vector3.dot(edge, edge)));
+    return delta.subtract(edge.scale(t)).lengthSquared();
+  }
+  const winding = world.determinant() < 0 ? -1 : 1;
+  const floats = new Float32Array(points.length * 4);
+  const words = new Uint32Array(floats.buffer);
+  points.map(transform).forEach((p, i) => {
+    let best = Infinity;
+    for (const { id, a, b, c, normal, uAxis, vAxis } of faces) {
+      const delta = p.clone().subtract(a);
+      const u = Vector3.dot(delta, uAxis);
+      const v = Vector3.dot(delta, vAxis);
+      const h = Vector3.dot(delta, normal);
+      const distance =
+        u >= 0 && v >= 0 && u + v <= 1
+          ? h * h
+          : Math.min(edgeDistance(p, a, b), edgeDistance(p, b, c), edgeDistance(p, c, a));
+      if (distance < best) {
+        best = distance;
+        const offset = 4 * i;
+        words[offset] = id;
+        floats[offset + 1] = u;
+        floats[offset + 2] = v;
+        floats[offset + 3] = h * winding;
+      }
+    }
+  });
+  return words;
+}
+
+it.each([
+  [1, 1, 1],
+  [-1, 1, 1],
+  [2, 3, 0.625]
+])("matches every planar proxy binding word at scale (%s, %s, %s)", (sx, sy, sz) => {
+  const face = (x: number) => [
+    [x, 0, 0],
+    [x, 0, 2],
+    [x + 2, 0, 0]
+  ];
+  const first = face(0);
+  const overlap = [first[2], first[0], first[1]];
+  const distant = Array.from({ length: 15 }, (_, i) => face(8 + 3 * i)).flat();
+  const proxy = [...first, ...distant, ...overlap, ...distant, ...face(-4)];
+  const points = [
+    [0.25, 0.125, 0.25],
+    [2.25, 0, 0],
+    [-3.75, -0.125, 0.25],
+    [0.25, 0.125, 0.25],
+    [-3.75, -0.125, 0.25],
+    [0.5, -0.125, 1]
+  ];
+  const uvs = [
+    new Vector2(),
+    new Vector2(1, 0),
+    new Vector2(0, 1),
+    new Vector2(1, 1),
+    new Vector2(0, 1),
+    new Vector2()
+  ];
+  const renderer = root.addComponent(MeshRenderer);
+  const c = fabric(renderer, mesh(points, undefined, uvs));
+  c.proxyMesh = mesh(proxy);
+  root.transform.setScale(sx, sy, sz);
+  const anchor = root.createChild();
+  c.setPins([0, 1, 2].map((vertex) => ({ vertex, target: anchor })));
+  step();
+
+  const words = bindingWords(c);
+  expect(words).toEqual(closestBindings(points, proxy, root.transform.worldMatrix));
+  expect(words[0]).toBe(0); // The overlapping face in the next chunk has a different barycentric basis.
+  expect(words[8]).toBe(32);
+  expect(words.slice(0, 4)).toEqual(words.slice(12, 16));
+  near(positions(renderer)[0], [0.25 * sx, 0.125 * sy, 0.25 * sz]);
+  anchor.transform.position.y = 0.5;
+  step();
+  const moved = positions(renderer);
+  near(moved[0], [0.25 * sx, 0.625 * sy, 0.25 * sz]);
+  expect(moved[3]).toEqual(moved[0]);
+});
+
+it("keeps a closer chunk whose world-space bounds would shrink at float32 precision", () => {
+  const face = (x: number) => [
+    [x, 0, 0],
+    [x, 1, 0],
+    [x, 0, 1]
+  ];
+  const proxy = [...Array.from({ length: 16 }, () => face(0)).flat(), ...face(2 ** -25)];
+  const points = face(0.25);
+  const c = fabric(root.addComponent(MeshRenderer), mesh(points));
+  c.proxyMesh = mesh(proxy);
+  root.transform.position.x = 1;
+  step();
+  const words = bindingWords(c);
+  expect(words[0]).toBe(16);
+  expect(words).toEqual(closestBindings(points, proxy, root.transform.worldMatrix));
+});
+
+it("rejects a proxy made entirely of degenerate triangles", () => {
+  const c = fabric(root.addComponent(MeshRenderer), mesh());
+  c.proxyMesh = mesh([
+    [0, 0, 0],
+    [1, 0, 0],
+    [2, 0, 0]
+  ]);
+  expect(() => step()).toThrow("Cloth proxy needs a non-degenerate triangle.");
+});
 
 it.each([0, 0.5, 1])("transports rotation and translation at inertiaScale %s without adding speed", (scale) => {
   const r = root.addComponent(MeshRenderer),

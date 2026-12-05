@@ -1,4 +1,5 @@
 import {
+  Buffer,
   Camera,
   Color,
   DirectLight,
@@ -79,6 +80,11 @@ function buffer(renderer: MeshRenderer) {
   const p = renderer["_overridePrimitive"]!;
   return p.vertexBufferBindings[p._vertexElementMap.POSITION.bindingIndex]!.buffer;
 }
+function vertices(stream: Buffer): Float32Array {
+  const data = new Float32Array(stream.byteLength / 4);
+  stream.getData(data);
+  return data;
+}
 
 it("renders a mirrored, translated cloth once in world space with front-face culling and Charlie sheen", () => {
   const { entity, renderer, cloth } = makeCloth();
@@ -107,6 +113,145 @@ it("renders a mirrored, translated cloth once in world space with front-face cul
   velvet.sheenColor.set(0, 0, 0, 1);
   tick();
   expect(shaded[2]).toBeGreaterThan(pixel(72)[2] + 2);
+});
+
+it("publishes once when spawned offscreen, then resumes after a camera sees it", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  entity.transform.position.x = 15;
+  cloth.gravity.y = -8;
+  const upload = vi.spyOn(Buffer.prototype, "setData");
+  tick();
+  const stream = buffer(renderer);
+  const uploads = () => upload.mock.contexts.filter((context) => context === stream).length;
+  const initial = vertices(stream);
+  expect(uploads()).toBe(1);
+  expect(pixel()).toEqual([0, 0, 0]);
+  tick();
+  tick();
+  tick();
+  expect(uploads()).toBe(1);
+  expect(vertices(stream)).toEqual(initial);
+
+  camera.entity.transform.position.x = 15;
+  tick();
+  expect(uploads()).toBe(1);
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
+  tick();
+  expect(uploads()).toBe(2);
+  expect(vertices(stream)[1]).toBeLessThan(initial[1]);
+});
+
+it("keeps simulating when a second active camera sees the cloth", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  entity.transform.position.x = 15;
+  cloth.gravity.y = -8;
+  const eye = engine.sceneManager.activeScene!.createRootEntity();
+  eye.transform.setPosition(15, 0, 4);
+  const second = eye.addComponent(Camera);
+  second.isOrthographic = true;
+  second.orthographicSize = 2;
+  second.enableHDR = false;
+  second.priority = 1;
+  tick();
+  expect(camera._frustum.intersectsBox(renderer.bounds)).toBe(false);
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
+  const upload = vi.spyOn(buffer(renderer), "setData");
+  tick();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(2);
+});
+
+it("keeps simulating when only the shadow pass sees the cloth", () => {
+  const scene = engine.sceneManager.activeScene!;
+  scene.shadowDistance = 8;
+  const light = scene.createRootEntity();
+  light.transform.setRotation(0, 55, 0);
+  light.addComponent(DirectLight).shadowType = ShadowType.Hard;
+  const receiver = makeCloth();
+  receiver.entity.transform.setScale(3, 1, 3);
+  receiver.renderer.castShadows = false;
+  receiver.renderer.setMaterial(new PBRMaterial(engine));
+  const { entity, renderer, cloth } = makeCloth();
+  entity.transform.setScale(0.5, 1, 0.5);
+  entity.transform.setPosition(2.8, 0, 1.5);
+  cloth.gravity.y = -2;
+
+  tick();
+  expect(camera._frustum.intersectsBox(renderer.bounds)).toBe(false);
+  expect(renderer._renderFrameCount).toBe(engine.time.frameCount);
+  const upload = vi.spyOn(buffer(renderer), "setData");
+  tick();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(renderer._renderFrameCount).toBe(engine.time.frameCount);
+
+  renderer.castShadows = false;
+  const lastShadowFrame = engine.time.frameCount;
+  tick();
+  tick();
+  expect(renderer._renderFrameCount).toBe(lastShadowFrame);
+  expect(upload).toHaveBeenCalledTimes(3);
+});
+
+it("updates bounds when an anchor moves cloth that has never been seen", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  entity.transform.position.x = 15;
+  const anchor = engine.sceneManager.activeScene!.createRootEntity();
+  cloth.setPins([0, 1, 2, 3].map((vertex) => ({ vertex, target: anchor })));
+  tick();
+  const upload = vi.spyOn(buffer(renderer), "setData");
+  tick();
+  expect(upload).not.toHaveBeenCalled();
+  anchor.transform.position.x = 2;
+  tick();
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(renderer.bounds.max.x).toBeCloseTo(17.8, 4);
+  expect(renderer._renderFrameCount).toBeUndefined();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(1);
+});
+
+it("can opt out of culling sleep before the first update", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  entity.transform.position.x = 15;
+  cloth.gravity.y = -8;
+  cloth.sleepWhenCulled = false;
+  tick();
+  const stream = buffer(renderer);
+  const initial = vertices(stream);
+  const upload = vi.spyOn(stream, "setData");
+  tick();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(vertices(stream)[1]).toBeLessThan(initial[1]);
+  expect(renderer._renderFrameCount).toBeUndefined();
+});
+
+it("waits for a renderable camera before sleeping and resets that observation when rendering stops", () => {
+  const { entity, renderer } = makeCloth();
+  entity.transform.position.x = 15;
+  camera.enabled = false;
+  tick();
+  const upload = vi.spyOn(buffer(renderer), "setData");
+  tick();
+  expect(upload).toHaveBeenCalledTimes(1);
+  camera.viewport.z = 0;
+  camera.enabled = true;
+  tick();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(3);
+  camera.viewport.z = 1;
+  tick(); // Give the camera one render after its viewport becomes nonzero.
+  tick();
+  expect(upload).toHaveBeenCalledTimes(4);
+  camera.viewport.w = 0;
+  tick();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(6);
+  camera.viewport.w = 1;
+  tick();
+  tick();
+  expect(upload).toHaveBeenCalledTimes(7);
 });
 
 it("sleeps offscreen, then wakes in the frame a late-update anchor pulls the fabric into view", () => {
@@ -176,12 +321,7 @@ it("restores the last uploaded vertices of both active and sleeping cloth before
   tick();
   tick();
   const buffers = [buffer(active.renderer), buffer(sleeping.renderer)];
-  const read = () =>
-    buffers.map((b) => {
-      const vertices = new Float32Array(b.byteLength / 4);
-      b.getData(vertices);
-      return vertices;
-    });
+  const read = () => buffers.map(vertices);
   const sleepingUpload = vi.spyOn(buffers[1], "setData");
   tick();
   expect(sleepingUpload).not.toHaveBeenCalled();

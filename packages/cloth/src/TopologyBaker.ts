@@ -312,15 +312,15 @@ export function bindProxy(
   }
   if (!faces.length) throw new Error("Cloth proxy needs a non-degenerate triangle.");
   const delta = new Vector3();
-  for (let i = 0; i < render.renderMap.length; i++) {
-    const p = renderPoints[render.renderMap[i]];
-    let best = Infinity;
-    for (let k = 0, m = faces.length; k < m; k++) {
+
+  function scanFaces(p: Vector3, start: number, end: number, offset: number, best: number): number {
+    const { x, y, z } = p;
+    for (let k = start; k < end; k++) {
       const f = faces[k];
       const { min, max, a, b, c } = f;
-      const dx = Math.max(min.x - p.x, p.x - max.x, 0),
-        dy = Math.max(min.y - p.y, p.y - max.y, 0),
-        dz = Math.max(min.z - p.z, p.z - max.z, 0);
+      const dx = Math.max(min.x - x, x - max.x, 0),
+        dy = Math.max(min.y - y, y - max.y, 0),
+        dz = Math.max(min.z - z, z - max.z, 0);
       if (dx * dx + dy * dy + dz * dz >= best) continue;
       Vector3.subtract(p, a, delta);
       const u = Vector3.dot(delta, f.uAxis),
@@ -329,12 +329,67 @@ export function bindProxy(
       const d = u >= 0 && v >= 0 && u + v <= 1 ? h * h : Math.min(segment(p, a, b), segment(p, b, c), segment(p, c, a));
       if (d < best) {
         best = d;
-        const offset = base + 4 * i;
         words[offset] = f.id;
         floats[offset + 1] = u;
         floats[offset + 2] = v;
         floats[offset + 3] = h * winding;
       }
+    }
+    return best;
+  }
+
+  const chunkSize = 16;
+  const renderMap = render.renderMap;
+  const faceCount = faces.length;
+  if (faceCount <= chunkSize) {
+    for (let i = 0, n = renderMap.length; i < n; i++) {
+      scanFaces(renderPoints[renderMap[i]], 0, faceCount, base + 4 * i, Infinity);
+    }
+    return;
+  }
+
+  const chunkCount = Math.ceil(faceCount / chunkSize);
+  // Keep the precision of the transformed vertices so the union never shrinks.
+  const bounds = new Float64Array(chunkCount * 6);
+  for (let chunk = 0; chunk < chunkCount; chunk++) {
+    const start = chunk * chunkSize;
+    const { min, max } = faces[start];
+    let minX = min.x,
+      minY = min.y,
+      minZ = min.z,
+      maxX = max.x,
+      maxY = max.y,
+      maxZ = max.z;
+    for (let k = start + 1, end = Math.min(start + chunkSize, faceCount); k < end; k++) {
+      const { min, max } = faces[k];
+      minX = Math.min(minX, min.x);
+      minY = Math.min(minY, min.y);
+      minZ = Math.min(minZ, min.z);
+      maxX = Math.max(maxX, max.x);
+      maxY = Math.max(maxY, max.y);
+      maxZ = Math.max(maxZ, max.z);
+    }
+    const j = chunk * 6;
+    bounds[j] = minX;
+    bounds[j + 1] = minY;
+    bounds[j + 2] = minZ;
+    bounds[j + 3] = maxX;
+    bounds[j + 4] = maxY;
+    bounds[j + 5] = maxZ;
+  }
+  for (let i = 0, n = renderMap.length; i < n; i++) {
+    const p = renderPoints[renderMap[i]];
+    const { x, y, z } = p;
+    const offset = base + 4 * i;
+    let best = Infinity;
+    for (let chunk = 0; chunk < chunkCount; chunk++) {
+      const j = chunk * 6;
+      const dx = Math.max(bounds[j] - x, x - bounds[j + 3], 0),
+        dy = Math.max(bounds[j + 1] - y, y - bounds[j + 4], 0),
+        dz = Math.max(bounds[j + 2] - z, z - bounds[j + 5], 0);
+      if (dx * dx + dy * dy + dz * dz >= best) continue;
+      const start = chunk * chunkSize;
+      best = scanFaces(p, start, Math.min(start + chunkSize, faceCount), offset, best);
     }
   }
 }

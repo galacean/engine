@@ -71,6 +71,7 @@ class Surface extends ContentRestorer<Buffer> {
   reference: Entity | null = null;
   targets: number[] = [];
   skinMatrices: Matrix[] = [];
+  cullObservedFrame = -1;
   /** Remaining motion to simulate before culling can suspend the solver, or null while asleep. */
   wakeRemaining: number | null = 0;
   winding = 1;
@@ -306,7 +307,16 @@ export class Cloth extends Component {
     const binding = this._prepare(renderer);
     const created = !(binding instanceof Surface);
     const surface = binding instanceof Surface ? binding : this._createSurface(binding);
-    const culled = this.sleepWhenCulled && renderer.isCulled;
+    const canRender = this._canRender();
+    const frame = this.engine.time.frameCount;
+    if (!canRender) surface.cullObservedFrame = -1;
+    const neverRenderedCulled =
+      renderer._renderFrameCount === undefined &&
+      canRender &&
+      surface.cullObservedFrame !== -1 &&
+      surface.cullObservedFrame < frame;
+    const culled = this.sleepWhenCulled && (renderer.isCulled || neverRenderedCulled);
+    if (canRender && surface.cullObservedFrame === -1) surface.cullObservedFrame = frame;
     const pinsMoved = this._samplePins(surface, false);
     const targetsMoved = this._sampleTargets(surface, false);
     const referenceMoved = this._sampleReference(surface);
@@ -359,6 +369,16 @@ export class Cloth extends Component {
     if (!renderer && this.entity.getComponent(MeshRenderer))
       throw new Error("Multiple MeshRenderers on this entity. Set Cloth.renderer explicitly.");
     return renderer;
+  }
+
+  private _canRender(): boolean {
+    if (!this.engine._hardwareRenderer.supportsRendering) return false;
+    const cameras = this.scene!._componentsManager._activeCameras;
+    for (let i = 0, n = cameras.length; i < n; i++) {
+      const { width, height } = cameras.get(i).pixelViewport;
+      if (width !== 0 && height !== 0) return true;
+    }
+    return false;
   }
 
   private _prepare(renderer: MeshRenderer): Prepared | Surface {
