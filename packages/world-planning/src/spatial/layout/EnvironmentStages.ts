@@ -156,14 +156,33 @@ export function updateSpatialEcology(
     baseChanged &&
     JSON.stringify(base.candidateSlots?.filter((p) => p.kind === "rock")) !==
       JSON.stringify(previousBase?.candidateSlots?.filter((p) => p.kind === "rock"));
+  const authoredFlowerBrushes = (resources?: typeof plan.authoredResources) =>
+    new Map(
+      (resources ?? [])
+        .filter((resource) => resource.resourceType === "vegetation-brush" && resource.properties.category === "flower")
+        .map((resource) => [resource.resourceId, JSON.stringify(resource)] as const)
+    );
+  const currentFlowerBrushes = authoredFlowerBrushes(plan.authoredResources);
+  const previousFlowerBrushes = authoredFlowerBrushes(previous?.plan.authoredResources);
+  const changedFlowerBrushOwners = new Set<string>();
+  for (const id of new Set([...currentFlowerBrushes.keys(), ...previousFlowerBrushes.keys()])) {
+    if (currentFlowerBrushes.get(id) !== previousFlowerBrushes.get(id)) changedFlowerBrushOwners.add(id);
+  }
   const flowersChanged =
     !compatible || terrainChanged || rocksChanged || flowersInput(recipe) !== flowersInput(previous!.recipe);
-  if (flowersChanged || geometryChanged || changedRoutes.length || removedRoutes.length) {
-    const owners = new Set(
-      poiTerritories(plan)
+  if (
+    flowersChanged ||
+    changedFlowerBrushOwners.size > 0 ||
+    geometryChanged ||
+    changedRoutes.length ||
+    removedRoutes.length
+  ) {
+    const owners = new Set([
+      ...changedFlowerBrushOwners,
+      ...poiTerritories(plan)
         .filter((t) => area && t.outline.length && intersects(bounds(t.outline), area))
         .map((t) => t.poiId)
-    );
+    ]);
     for (const flower of plan.flowerRegions ?? [])
       if (area && intersects(bounds(flower.outline), area)) owners.add(flower.ownerId);
     plan.flowerRegions = planFlowerRegions(

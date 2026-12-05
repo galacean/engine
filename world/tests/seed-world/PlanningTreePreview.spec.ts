@@ -323,4 +323,86 @@ describe("immediate tree appearance", () => {
       }
     });
   });
+
+  it("rebuilds authored flower-brush regions incrementally on create, update and delete", async () => {
+    const { createTemplatePlanningDocument } = await import(
+      "@galacean/engine-world-planning/spatial/WorldTemplateAuthoring"
+    );
+    const { generatePlanningDocument } = await import("@galacean/engine-world-planning/spatial/PlanningRuntime");
+    const { planningHeightmap } = await import("@galacean/engine-world-planning/semantic-study/PlanningHeightmap");
+    const { planningSpatialSnapshotReader } = await import(
+      "../../demos/seed-world/src/planning/spatial/runtime/PlanningSpatialQueries"
+    );
+    const { PlanningNaturalVegetation } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation"
+    );
+    const { PlanningNaturalVegetationRuntime } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime"
+    );
+    const { PLANT_SPECIES_CATALOG } = await import("@galacean/engine-vegetation/asset-assembly/PlantSpeciesCatalog");
+    const { SEED_WORLD_POPULATION_CELL_METRES: cell } = await import(
+      "@galacean/engine-world-planning/runtime/SeedWorldPopulationPlan"
+    );
+
+    const doc0 = createTemplatePlanningDocument(432706310, "low-poly");
+    const r0 = generatePlanningDocument(doc0);
+    const brushId = "agent-incremental-flower-brush";
+    const x = 513.5,
+      z = 508.6;
+
+    // 1. Incremental create must materialize a FlowerRegion and emit flowers in compileCell.
+    const docCreate = structuredClone(doc0);
+    docCreate.authoredResources = [
+      ...(docCreate.authoredResources ?? []),
+      {
+        resourceId: brushId,
+        resourceType: "vegetation-brush",
+        contentHash: "create-flower-hash",
+        properties: { category: "flower", distributionKind: "area", x, z, radiusMetres: 3, densityScale: 1 }
+      }
+    ];
+    const rCreate = generatePlanningDocument(docCreate, r0);
+    const createdRegion = (rCreate.plan.flowerRegions ?? []).find((region) => region.ownerId === brushId);
+    expect(createdRegion).toBeDefined();
+
+    const native = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
+      plan: rCreate.plan,
+      metadataSources: new Map()
+    });
+    native.populateMetadataFromCatalog(PLANT_SPECIES_CATALOG);
+    const { fields, population } = planningSpatialSnapshotReader({ result: rCreate })();
+    const planner = new PlanningNaturalVegetation(
+      rCreate.plan,
+      planningHeightmap(rCreate.plan),
+      fields,
+      population,
+      native.buildPlantAssetsFromMetadata()
+    );
+    let flowerCount = 0;
+    for (let cz = Math.floor((z - 3) / cell); cz <= Math.floor((z + 3) / cell); cz++) {
+      for (let cx = Math.floor((x - 3) / cell); cx <= Math.floor((x + 3) / cell); cx++) {
+        for (const plant of planner.compileCell(cx, cz).instances) {
+          if (plant.layerId === "零星野花" && plant.scopeId === createdRegion!.id) flowerCount++;
+        }
+      }
+    }
+    expect(flowerCount).toBeGreaterThan(0);
+
+    // 2. Incremental update must update the FlowerRegion area.
+    const docUpdate = structuredClone(docCreate);
+    const updatedBrush = docUpdate.authoredResources!.find((item) => item.resourceId === brushId)!;
+    if (updatedBrush.resourceType !== "vegetation-brush") throw new Error("Unexpected resource type");
+    updatedBrush.contentHash = "update-flower-hash";
+    updatedBrush.properties.radiusMetres = 6;
+    const rUpdate = generatePlanningDocument(docUpdate, rCreate);
+    const updatedRegion = (rUpdate.plan.flowerRegions ?? []).find((region) => region.ownerId === brushId);
+    expect(updatedRegion).toBeDefined();
+    expect(updatedRegion!.areaM2).toBeGreaterThan(createdRegion!.areaM2 * 3);
+
+    // 3. Incremental delete must remove the FlowerRegion.
+    const docDelete = structuredClone(docUpdate);
+    docDelete.authoredResources = docDelete.authoredResources!.filter((item) => item.resourceId !== brushId);
+    const rDelete = generatePlanningDocument(docDelete, rUpdate);
+    expect((rDelete.plan.flowerRegions ?? []).some((region) => region.ownerId === brushId)).toBe(false);
+  }, 60_000);
 });
