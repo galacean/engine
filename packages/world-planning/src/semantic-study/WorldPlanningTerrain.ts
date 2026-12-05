@@ -951,13 +951,17 @@ function createPlanningNaturalGroundSampler(
         amplitudeAt(p) *
           referenceFbm((p.x + 0.5 + offsetX * 1024) / wavelength, (p.z + 0.5 + offsetZ * 1024) / wavelength)
     : basicRelief;
-  const terrainResources = [
+  const isPresetTerrain = (resource: { resourceId: string }) =>
+    resource.resourceId.startsWith("template:") || resource.resourceId.startsWith("composition:");
+  const allTerrainResources = [
     ...(plan.authoredResources ?? []),
     ...compositionTerrain(plan.parameters.spatialComposition)
-  ];
-  const authored = terrainResources.some(isPlanningTerrainResource)
-    ? authoredTerrainDisplacement(terrainResources)
-    : () => 0;
+  ].filter(isPlanningTerrainResource);
+  const presetTerrainResources = allTerrainResources.filter(isPresetTerrain);
+  const userTerrainResources = allTerrainResources.filter((resource) => !isPresetTerrain(resource));
+  const authored = allTerrainResources.length ? authoredTerrainDisplacement(allTerrainResources) : () => 0;
+  const presetAuthored = presetTerrainResources.length ? authoredTerrainDisplacement(presetTerrainResources) : () => 0;
+  const userAuthored = userTerrainResources.length ? authoredTerrainDisplacement(userTerrainResources) : () => 0;
   const profileSamplers = new WeakMap<PlanningProfile, (p: PlanPoint) => number>();
   const profileHeight = (p: PlanPoint, profile: PlanningProfile) => indexedProfileSampler(profile, profileSamplers)(p);
   if (plan.villageStudy) return (p) => 12 + reliefAt(p) + authored(p);
@@ -1036,7 +1040,7 @@ function createPlanningNaturalGroundSampler(
       // Bound the coastal grade rather than attenuating the whole island as height increases.
       return Math.min(desired, land.distance(p, Math.max(100, desired / gradeBudget + 1)) * gradeBudget);
     };
-    const raw = (p: PlanPoint) => (baseGround ? baseGround(p) : rawBase(p) + authored(p));
+    const raw = (p: PlanPoint) => (baseGround ? baseGround(p) : rawBase(p) + presetAuthored(p));
     for (const w of waters) {
       w.shoreHeights = w.outline.map(raw);
       const top = w.shoreHeights.reduce((a, b) => Math.max(a, b), -Infinity),
@@ -1169,7 +1173,7 @@ function createPlanningNaturalGroundSampler(
           height = Math.min(height, original * (1 - weight) + bottom * weight);
         }
       }
-      return height;
+      return height + (baseGround ? 0 : userAuthored(p));
     };
     // Foundations resolve on the carved terrain, then blend back outside their footprint.
     const pads =

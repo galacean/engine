@@ -1,11 +1,11 @@
 ---
 name: terrain
-description: 创建、查询、修改或删除山丘、峡谷、岩石/石头等地貌资产，局部调整地面高度或地形配置时使用。
+description: 创建或修改山丘、峡谷等地貌资产，局部调整地面高度、地形配置，或查询/删除已有地貌与自然岩石时使用（放置独立石块/摆件请走 assets，不用 terrain.create）。
 ---
 
 # 地形
 
-创建或修改前，先选定语义地貌类型。`terrain.patch` 只改变局部地面高度，不创建独立资产。
+创建或修改前，先选定语义地貌类型。`terrain.patch` 只改变局部地面高度，不创建独立资产。`terrain.create` 仅支持山峰、单丘、山脊、峡谷、山谷、坡地、台地、盆地，不创建独立岩石/石块（新增石块请走 [assets](skills/assets/SKILL.md) 资产实例化或程序化网格）。
 
 - 查询、查看详情与删除已有地形地貌或岩石：直接用 `terrain.query`、`terrain.inspect`、`terrain.delete`。**删除能力边界**：自然岩石（`kind: "rock"`）与作者创建的地形地貌支持 `terrain.delete` 删除；**自然生成的地貌与自然河道（`source: "natural"`，如天然山体、峡谷、自然河道）不支持通过 `terrain.delete` 直接删除**——当用户询问能否删自然地貌/河道时直接明确答复不支持并解释原因即可，无需调用 `terrain.delete` 试错、拍 `snapshot` 或查场景节点列表。
 - 树脚散落的伴生石块（如 `pick` 命中的 `InstancedBatch:rock-*` 且无 `instanceKey`）属于自然植被伴生层，不在 `terrain.query` 独立岩石目录内，整体密度由 `vegetation.config` 的 `companionStoneDensity` 控制。

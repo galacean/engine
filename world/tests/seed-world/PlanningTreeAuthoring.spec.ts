@@ -28,6 +28,7 @@ import { writePlanningProjectSource } from "../../demos/seed-world/src/planning/
 import { RuntimeProjectEdit } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit";
 import { nativeAssetFormats } from "@galacean/engine-runtime-editor/project/runtime-native-formats";
 import { RUNTIME_PROJECT_SAVE_VERSION } from "@galacean/engine-project/runtime-editor/project/runtime-project";
+import { createPlantMaterialTools } from "../../demos/seed-world/agent-adapter/tools/plant-material-tools";
 import type { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 import type { RuntimeNativeEditor } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-editor";
 import type { SeedWorldAgentApplication } from "../../demos/seed-world/agent-adapter/SeedWorldAgentApplication";
@@ -237,6 +238,39 @@ describe("native tree appearance authoring", () => {
     expect(readPlantMaterialParameters(JSON.parse(JSON.stringify(hdr)))[red]).toBe(3.5);
     for (const invalid of [-1, NaN, Infinity])
       expect(() => validatePlantMaterialParameters({ [red]: invalid })).toThrow();
+
+    // vegetation.materials.inspect/apply must also accept HDR (>1) linear RGB values without crashing.
+    const capSlot = PLANT_MATERIAL_SLOTS.find((slot) => slot.part === "cap") ?? leafSlot;
+    const capFields = (["r", "g", "b"] as const).map((channel) =>
+      plantMaterialField(capSlot.assetId, capSlot.materialId, channel)
+    );
+    const [inspectTool, applyTool] = createPlantMaterialTools({
+      describe: () => [{ type: "plantMaterial", fields: capFields.map((key) => ({ key })) }],
+      inspect: () => ({
+        versionToken: "v-hdr",
+        components: [
+          {
+            type: "plantMaterial",
+            values: { [capFields[0]]: 2.0, [capFields[1]]: 1.4, [capFields[2]]: 0.8 },
+            sources: { [capFields[0]]: ["template"] }
+          }
+        ]
+      }),
+      apply: async () => ({
+        status: "accepted" as const,
+        versionToken: "v-hdr-2",
+        changedIds: ["world"],
+        diagnostics: []
+      })
+    } as any);
+    const inspected = await inspectTool.execute({ filter: { assetIds: [capSlot.assetId] } }, {} as any);
+    expect(inspected.matchedSlotCount).toBeGreaterThanOrEqual(1);
+    expect(inspected.groups[0].parameterColorRange.max[0]).toBe(2.0);
+    const applied = await applyTool.execute(
+      { changes: [{ filter: { assetIds: [capSlot.assetId] }, baseColor: [2.2, 1.5, 0.9] }] },
+      {} as any
+    );
+    expect(applied.status).toBe("accepted");
   });
 
   it("separates a tube reused by woody and non-woody parts, including explicit LOD shape bindings", () => {

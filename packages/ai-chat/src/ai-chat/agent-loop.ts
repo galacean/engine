@@ -1059,12 +1059,15 @@ export class AgentLoop {
           calls.every((call) => call.decision.type !== "final")
         ) {
           postCommitReadOnlyRounds += 1;
-          if (postCommitReadOnlyRounds > 0 && postCommitReadOnlyRounds % 6 === 0) {
+          if (
+            postCommitReadOnlyRounds === 3 ||
+            (postCommitReadOnlyRounds > 3 && (postCommitReadOnlyRounds - 3) % 2 === 0)
+          ) {
             appendTranscript({
               role: "user",
               content: formatSystemInjection(
                 "loop_guidance",
-                "本任务此前已有已提交（committed）的修改，此后已连续多轮仅执行只读读取/查询。请核对用户目标与已有提交及验证回执：若目标已满足且无明确未解决错误，请立即停止排查并向用户汇报结果，不要重复读取已读文件或拆解底层组件细节。"
+                "本任务此前已有已提交（committed）的修改且无未解决运行错误，此后已连续多轮仅执行只读读取/查询/拾取/拍照。请核对用户目标与已有提交回执：若目标已满足，请立即停止额外 snapshot、pick 或只读排查并直接向用户汇报结果。"
               )
             });
           }

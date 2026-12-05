@@ -41,7 +41,22 @@ export function validateBuildingDraft(draft: BuildingCoreDraft): void {
   }
   const groups = new Set(draft.groups.map((g) => g.id)),
     parts = new Set(draft.parts.map((p) => p.id));
-  for (const part of draft.parts) if (!groups.has(part.group)) throw Error(`Missing group for ${part.id}`);
+  for (const part of draft.parts) {
+    if (!groups.has(part.group)) throw Error(`Missing group for ${part.id}`);
+    if (
+      (part.geometry.generator === "houseRoofSlope" ||
+        part.geometry.generator === "houseRoofCone" ||
+        part.geometry.generator === "houseRoofDeck") &&
+      part.geometry.params &&
+      typeof part.geometry.params === "object" &&
+      "@shared" in part.geometry.params &&
+      ("height" in part.geometry.params || "roofHeight" in part.geometry.params)
+    ) {
+      throw Error(
+        `Roof part "${part.id}" cannot override roof height via geometry.params.height; update the group's shared.house.roof.height (0..1) on BuildingGroupComponent instead`
+      );
+    }
+  }
   for (const c of draft.connections ?? [])
     for (const id of c.kind === "attach" ? [c.guest, ...c.hosts.map((h: HostRef) => h.part)] : c.parts)
       if (!parts.has(id)) throw Error(`Missing connection endpoint "${id}" in ${c.id}`);

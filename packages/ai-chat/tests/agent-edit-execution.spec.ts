@@ -855,3 +855,59 @@ describe("erasable TypeScript checking, stripping and execution", () => {
     }
   });
 });
+
+describe("checker repair hints for union records, nullish expressions, and TS7006", () => {
+  const sourceValueModules = [
+    {
+      id: "source-value.d.ts",
+      source: `
+        interface AssetRef { $ref: string; }
+        interface EntityRef { $entity: string; }
+        interface ComponentRef { $component: string; }
+        type SourceValueRecord = { [key: string]: SourceValue };
+        type SourceValue = null | string | number | boolean | AssetRef | EntityRef | ComponentRef | SourceValue[] | SourceValueRecord;
+        declare const editor: {
+          read(): Promise<{ props?: SourceValueRecord; children?: Array<{ name?: string }> }>;
+        };
+      `
+    }
+  ];
+
+  it("gives a working narrowing hint for record + $-tagged ref unions instead of only excluding $ref", () => {
+    const failed = checker.check('const rec = await editor.read(); const def = rec.props?.definition; console.log(def?.shared);', sourceValueModules);
+    expect(failed?.code).toBe("SCRIPT_CHECK_FAILED");
+    const firstDiag = (failed?.details as { diagnostics: Array<{ hint?: string }> }).diagnostics[0]!;
+    expect(firstDiag.hint).toContain('"shared" in v');
+    expect(firstDiag.hint).not.toContain('!("$ref" in v)');
+    expect(
+      checker.check(
+        'const rec = await editor.read(); const def = rec.props?.definition; if (typeof def === "object" && def !== null && !Array.isArray(def) && "shared" in def) console.log(def.shared);',
+        sourceValueModules
+      )
+    ).toBeUndefined();
+    expect(
+      checker.check(
+        'const rec = await editor.read(); const def = rec.props?.definition; if (typeof def === "object" && def !== null && !Array.isArray(def)) console.log(def["shared"]);',
+        sourceValueModules
+      )
+    ).toBeUndefined();
+  });
+
+  it("distinguishes direct nullish guards from callback-scoped nullish guards and explains TS7006", () => {
+    const direct = checker.check('const rec = await editor.read(); console.log(rec.children.length);', sourceValueModules);
+    const directDiag = (direct?.details as { diagnostics: Array<{ expression?: string; hint?: string }> }).diagnostics[0]!;
+    expect(directDiag.expression).toBe("rec.children");
+    expect(directDiag.hint).toContain("same scope");
+    expect(directDiag.hint).not.toContain("callback");
+
+    const inCb = checker.check('const rec = await editor.read(); (rec.children ?? []).map(c => c.name.toUpperCase());', sourceValueModules);
+    const cbDiag = (inCb?.details as { diagnostics: Array<{ expression?: string; hint?: string }> }).diagnostics[0]!;
+    expect(cbDiag.expression).toBe("c.name");
+    expect(cbDiag.hint).toContain("callback");
+
+    const ts7006 = checker.check('const fn = (x): number => x + 1; return fn(1);', sourceValueModules);
+    const ts7006Diag = (ts7006?.details as { diagnostics: Array<{ code: number; hint?: string }> }).diagnostics[0]!;
+    expect(ts7006Diag.code).toBe(7006);
+    expect(ts7006Diag.hint).toContain("noImplicitAny");
+  });
+});

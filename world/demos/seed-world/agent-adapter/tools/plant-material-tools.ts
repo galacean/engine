@@ -8,7 +8,7 @@ import { defineSeedWorldTool } from "./define-seed-world-tool.ts";
 import { jsonObjectSchema } from "./tool-contract.ts";
 
 const text = z.string().min(1);
-const rgb = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)]);
+const rgb = z.tuple([z.number().finite().min(0), z.number().finite().min(0), z.number().finite().min(0)]);
 const filter = z.strictObject({
   parts: z.array(text).min(1).optional(), layers: z.array(text).min(1).optional(), assetIds: z.array(text).min(1).optional()
 });

@@ -375,7 +375,9 @@ function emitExecuteBody(program: ts.Program, file: ts.SourceFile): AgentScriptC
 function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Record<string, AgentValue> {
   if (!diagnostic.file || diagnostic.start === undefined) return {};
   if (
-    ![2322, 2345, 2339, 2551, 2353, 2561, 2769, 18046, 18047, 18048, 18049, 2531, 2532, 2533].includes(diagnostic.code)
+    ![2322, 2345, 2339, 2551, 2353, 2561, 2769, 7006, 18046, 18047, 18048, 18049, 2531, 2532, 2533].includes(
+      diagnostic.code
+    )
   )
     return {};
   let node: ts.Node = diagnostic.file;
@@ -430,15 +432,22 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
         const memberProps: ts.Symbol[] = [];
         const seen = new Set<string>();
         const discriminantHints: string[] = [];
-        let hasRefMember = false;
+        let hasPrimitiveMember = false;
+        let hasIndexSignatureObject = false;
+        let hasTaggedObjectMember = false;
         let hasArrayMember = false;
         for (const member of receiverType.types) {
-          if (member.flags & PRIMITIVE_TYPE_FLAGS) continue;
+          if (member.flags & PRIMITIVE_TYPE_FLAGS) {
+            hasPrimitiveMember = true;
+            continue;
+          }
           if (checker.isArrayType(member)) {
             hasArrayMember = true;
             continue;
           }
-          if (checker.getPropertyOfType(member, "$ref")) hasRefMember = true;
+          if (member.getStringIndexType() !== undefined) hasIndexSignatureObject = true;
+          if (checker.getPropertiesOfType(member).some((prop) => prop.name.startsWith("$")))
+            hasTaggedObjectMember = true;
           if (accessedName && checker.getPropertyOfType(member, accessedName)) {
             for (const discKey of ["kind", "type", "status"] as const) {
               const discSym = checker.getPropertyOfType(member, discKey);
@@ -458,11 +467,22 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
           }
         }
         const uniqueDiscs = [...new Set(discriminantHints)];
+        const propLiteral = accessedName ? JSON.stringify(accessedName) : '"prop"';
+        const unionParts = [
+          ...(hasPrimitiveMember ? ["primitives"] : []),
+          ...(hasArrayMember ? ["arrays"] : []),
+          ...(hasTaggedObjectMember ? ["$-tagged ref/special objects"] : []),
+          "record values"
+        ];
+        const unionSummary =
+          unionParts.length <= 2
+            ? unionParts.join(" and ")
+            : `${unionParts.slice(0, -1).join(", ")}, and ${unionParts.at(-1)}`;
         const hint = uniqueDiscs.length
           ? `Receiver is a discriminated union. Narrow it first with ${uniqueDiscs.map((d) => `v.${d}`).join(" or ")} before accessing '${accessedName}'.`
-          : hasRefMember
-            ? `Receiver is a union including primitives${hasArrayMember ? ", arrays" : ""} and {$ref} asset refs. Narrow it first with typeof v === "object" && v !== null && !Array.isArray(v) && !("$ref" in v)${accessedName ? ` (or "${accessedName}" in v)` : ""} before reading properties.`
-            : 'Receiver is a union type (e.g. primitive | record | array). Narrow it first with typeof v === "object" && v !== null && !Array.isArray(v) (and key/discriminant checks like "prop" in v) before reading properties.';
+          : hasIndexSignatureObject
+            ? `Receiver is a union of ${unionSummary}. Narrow it with typeof v === "object" && v !== null && !Array.isArray(v) && ${propLiteral} in v (or bracket access v[${propLiteral}] after the plain-object check) before reading properties.`
+            : `Receiver is a union type. Narrow it first with typeof v === "object" && v !== null${hasArrayMember ? " && !Array.isArray(v)" : ""} && ${propLiteral} in v before reading properties.`;
         return {
           receiver: receiverNode.getText().slice(0, 300),
           receiverType: typeText(receiverType),
@@ -539,14 +559,41 @@ function repairContext(diagnostic: ts.Diagnostic, checker: ts.TypeChecker): Reco
       totalOverloads: signatures.length
     };
   }
+  if (diagnostic.code === 7006)
+    return {
+      hint: "TypeScript syntax in this script enables noImplicitAny. Annotate this parameter (e.g. (x: any) => ...) or omit TypeScript-only annotations to stay in plain JS mode."
+    };
   if (diagnostic.code === 18046)
     return {
       hint: "Narrow the unknown value or assert its known shape before accessing properties."
     };
-  if ([18047, 18048, 18049, 2531, 2532, 2533].includes(diagnostic.code))
+  if ([18047, 18048, 18049, 2531, 2532, 2533].includes(diagnostic.code)) {
+    const diagEnd = position + (diagnostic.length ?? 0);
+    let targetNode: ts.Node = node;
+    while (
+      targetNode.parent &&
+      targetNode.parent.getStart(diagnostic.file) === position &&
+      targetNode.parent.end <= diagEnd
+    ) {
+      targetNode = targetNode.parent;
+    }
+    const expression = targetNode.getText().slice(0, 200);
+    const actualType = typeText(checker.getTypeAtLocation(targetNode));
+    let insideCallback = false;
+    for (let cur: ts.Node | undefined = targetNode.parent; cur; cur = cur.parent) {
+      if ((ts.isArrowFunction(cur) || ts.isFunctionExpression(cur)) && cur.parent && ts.isCallExpression(cur.parent)) {
+        insideCallback = true;
+        break;
+      }
+    }
     return {
-      hint: "Check this value for null/undefined in the callback where it is used. Filtering another array does not necessarily narrow an object's nullable properties."
+      expression,
+      actualType,
+      hint: insideCallback
+        ? `Check '${expression}' for null/undefined inside this callback (e.g. if (x != null), x?.prop, or x ?? fallback). Filtering an array does not narrow nullable properties inside later callbacks.`
+        : `Guard '${expression}' against null/undefined in the same scope before reading it (e.g. if (x != null), x?.prop, or x ?? fallback).`
     };
+  }
   // An object-property diagnostic points at its name; its initializer has the contextual API type.
   const value = ts.isPropertyAssignment(node.parent) && node.parent.name === node ? node.parent.initializer : node;
   if (!ts.isExpression(value)) return {};

@@ -21,4 +21,15 @@ describe("initial flat building authoring", () => {
     expect(initialBuildingDrafts(plan)).not.toEqual(result);
     expect(plan).toEqual(before);
   });
+
+  it("rejects top-level height override placed directly on a @shared roof part", () => {
+    const plan = structuredClone(buildingGenerationPlan);
+    const result = initialBuildingDrafts(plan);
+    const withRoof = result.find((g) => g.draft.parts.some((p) => p.geometry.generator === "houseRoofSlope"));
+    expect(withRoof).toBeDefined();
+    const bad = structuredClone(withRoof!.draft);
+    const roofPart = bad.parts.find((p) => p.geometry.generator === "houseRoofSlope")!;
+    (roofPart.geometry.params as Record<string, unknown>).height = 4.5;
+    expect(() => validateBuildingDraft(bad)).toThrow(/shared\.house\.roof\.height/);
+  });
 });
