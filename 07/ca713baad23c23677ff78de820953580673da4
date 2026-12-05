@@ -1,0 +1,20 @@
+packages/water/src/water/native/WaterSystem.ts
+  h_433b01aec45ff7 1020-1027,1032-1033,1035-1040,1042-1048
+packages/water/tests/WaterPublicContract.test.ts
+  h_433b01aec45ff7 12-16,76-142
+packages/world-planning/src/spatial/layout/EnvironmentStages.ts
+  h_433b01aec45ff7 159-170,173-182,185
+world/tests/seed-world/PlanningTreePreview.spec.ts
+  h_433b01aec45ff7 326-407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07ca713baad23c23677ff78de820953580673da4",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
