@@ -1,0 +1,114 @@
+packages/world-planning/src/spatial/runtime/TemplateTranslucent.shader
+  s_a91b21fc54b37a::t_0df170fd706ac2 8
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  s_a91b21fc54b37a::t_cc83ff2e6fc95b 4,144,864,874,1525
+packages/runtime-editor/src/runtime-inspection/runtime-pick-preparation.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 2-7,150-157,206,219
+packages/farming/src/farming/procedural/runtime/PlantOrganTint.shader
+  s_a91b21fc54b37a::t_84542e9b2e9aae 7
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  s_a91b21fc54b37a::t_677280946f2120 1070
+packages/farming/src/farming/presentation/FarmItemHighlightShader.ts
+  s_a91b21fc54b37a::t_f28cbc83cca118 12
+  s_a91b21fc54b37a::t_84542e9b2e9aae 6
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalAuthoring.ts
+  s_a91b21fc54b37a::t_851229305254c8 33,80-83
+  s_a91b21fc54b37a::t_dd74be2f8b75ca 84-86
+packages/building/src/building/parts/architecture/BuildingPartAuthoring.ts
+  s_a91b21fc54b37a::t_f28cbc83cca118 9-10
+  s_a91b21fc54b37a::t_781f2fe6779862 15-21
+  s_a91b21fc54b37a::t_64851986ffc666 1-8,11-14,22-26
+world/tests/seed-world-browser/PhotoCapture.test.ts
+  s_a91b21fc54b37a::t_170caac61492a2 76
+  s_a91b21fc54b37a::t_7f4971ddc2c666 1-5,65-75,77-101
+  s_a91b21fc54b37a::t_7ed39331ee393d 102-106
+packages/world-planning/src/spatial/runtime/TemplateVertexColorTree.shader
+  s_a91b21fc54b37a::t_0df170fd706ac2 6
+packages/building/tests/BuildingWorkerCpu.spec.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 119-130
+world/tests/seed-world/RuntimeSceneInspection.spec.ts
+  s_a91b21fc54b37a::t_8f57f6338f6e4b 88-98
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.children.d.ts
+  s_a91b21fc54b37a::t_cc83ff2e6fc95b 39,43-44
+packages/runtime-editor/src/runtime-inspection/README.md
+  s_a91b21fc54b37a::t_84542e9b2e9aae 7-9,32
+packages/building/src/building/parts/architecture/BuildingSource.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 4,65
+packages/runtime-editor/src/runtime-editor/scene/runtime-scene-edit.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 23,32-42,88-89,518,555-558,560
+world/demos/seed-world/agent-adapter/skills/runtime/SKILL.md
+  s_a91b21fc54b37a::t_54c3edbbb9529b 12
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  s_a91b21fc54b37a::t_04551e3aaf05ed 393,431-433,447-448
+  s_a91b21fc54b37a::t_15694065b73f0d 445-446
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.inspect.d.ts
+  s_a91b21fc54b37a::t_cc83ff2e6fc95b 11,35,39-40
+packages/runtime-editor/src/runtime-inspection/runtime-scene-inspection.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 14-15,24,153-154,157,160,169-170
+  s_a91b21fc54b37a::t_40166dd4a80f56 171
+packages/farming/src/farming/presentation/PlantHarvestShader.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 88
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  s_a91b21fc54b37a::t_174884fcb1e854 149-150
+world/demos/seed-world/agent-adapter/tools/animal-tools.ts
+  s_a91b21fc54b37a::t_174884fcb1e854 193
+packages/runtime-editor/src/runtime-inspection/runtime-mesh-picking.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 1,10,12-33,36-37,40-41,48-53,226,235
+  s_a91b21fc54b37a::t_f28cbc83cca118 34-35,187-188,227-234
+packages/building/src/building/parts/architecture/BuildingManager.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 11,237,265
+packages/animals/src/gameplay/animal/CuteZooOutline.shader
+  s_a91b21fc54b37a::t_170caac61492a2 2
+  s_a91b21fc54b37a::t_53f4070ecb60a8 12-14,70-76
+  s_a91b21fc54b37a::t_e407ec4a015036 77,83
+packages/world-planning/src/world/SeedWorldViewSnapshot.ts
+  s_a91b21fc54b37a::t_677280946f2120 16,28-29,113,115,118-125,131,133-142,350,358,371,374,380-387
+packages/farming/src/farming/presentation/soil/SoilMoistureShader.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 7
+packages/farming/tests/native/FarmingPerfTrack3.spec.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 1003,1023-1024
+packages/building/src/building/parts/architecture/BuildingCpu.ts
+  s_a91b21fc54b37a::t_f28cbc83cca118 44
+packages/animals/src/gameplay/animal/CuteZooToon.shader
+  s_a91b21fc54b37a::t_e407ec4a015036 190,243
+  s_a91b21fc54b37a::t_170caac61492a2 6
+  s_a91b21fc54b37a::t_53f4070ecb60a8 35-37,183-189
+packages/runtime-editor/tests/runtime-pick-preparation.spec.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 24,30,648,659,663,676-680,686,689,692,694,711-714,735,741,748,768,770,772,774,786,788-792,794,797-800
+world/tests/seed-world/BuildingInitialRecipe.spec.ts
+  s_a91b21fc54b37a::t_04551e3aaf05ed 4-8,30,37-68
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
+  s_a91b21fc54b37a::t_851229305254c8 538-542,657-658,664-674,676-679,682-686
+  s_a91b21fc54b37a::t_63783073d1260a 199,675,680-681,980
+  s_a91b21fc54b37a::t_5aed2b800e0525 687-688
+world/tests/seed-world/AnimalAuthoring.spec.ts
+  s_a91b21fc54b37a::t_8f57f6338f6e4b 406-413,464-479
+  s_a91b21fc54b37a::t_59cc986ccfc525 480
+packages/world-planning/tests/SeedWorldViewSnapshot.spec.ts
+  s_a91b21fc54b37a::t_15694065b73f0d 4,78-150
+  s_a91b21fc54b37a::t_54171ee4acda6c 151
+packages/runtime-editor/src/runtime-inspection/runtime-inspection-contracts.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 16,77
+  s_a91b21fc54b37a::t_f28cbc83cca118 28,50
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/animals.spawn.d.ts
+  s_a91b21fc54b37a::t_cc83ff2e6fc95b 12
+packages/building/src/building/parts/architecture/BuildingPartComponent.ts
+  s_a91b21fc54b37a::t_84542e9b2e9aae 6,11-16,21-23
+  s_a91b21fc54b37a::t_f28cbc83cca118 17-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d736d202629493925b930dc22aa27ec0c03f32cf",
+  "prompts": {},
+  "sessions": {
+    "s_a91b21fc54b37a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24656-59d9-7712-b701-9be9cc1bd545",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
