@@ -6,6 +6,7 @@ import {
   Component,
   ContentRestorer,
   DependentMode,
+  DisorderedArray,
   Entity,
   Matrix,
   Quaternion,
@@ -17,6 +18,7 @@ import {
   MeshRenderer,
   ModelMesh,
   Primitive,
+  Scene,
   SetDataOptions,
   SkinnedMeshRenderer,
   Vector3,
@@ -28,7 +30,7 @@ import {
   ignoreClone
 } from "@galacean/engine";
 import { ClothCollider, writePhysicsShape } from "./ClothCollider";
-import { ClothMemory, ClothRuntime } from "./ClothRuntime";
+import { BatchKernel, ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
 import { ClothWindZone } from "./ClothWindZone";
 import { bindProxy, bakeTethers, bakeTopology, ClothTopology } from "./TopologyBaker";
 
@@ -75,8 +77,10 @@ class Surface extends ContentRestorer<Buffer> {
   /** Remaining motion to simulate before culling can suspend the solver, or null while asleep. */
   wakeRemaining: number | null = 0;
   winding = 1;
+  batch: ClothBatch | null = null;
   constructor(
     buffer: Buffer,
+    readonly cloth: Cloth,
     readonly primitive: Primitive,
     readonly memory: ClothMemory,
     readonly renderer: MeshRenderer,
@@ -87,8 +91,135 @@ class Surface extends ContentRestorer<Buffer> {
     super(buffer);
   }
 
+  leaveBatch(): void {
+    const group = this.batch;
+    if (!group) return;
+    for (const surface of group.surfaces) surface.batch = null;
+    if (group.handle) group.kernel.cloth_batch4_destroy(group.handle);
+  }
+
   override restoreContent(): void {
     this.resource.setData(this.memory.views.vertices, 0, 0, undefined, SetDataOptions.Discard);
+  }
+}
+
+type ClothBatch = { kernel: BatchKernel; surfaces: Surface[]; handle: number; consumed: number };
+
+const sceneCloths = new WeakMap<Scene, SceneCloths>();
+
+/** Visits components in the manager's add/remove order and only combines consecutive independent surfaces. */
+class SceneCloths {
+  readonly members = new DisorderedArray<Cloth>();
+  private readonly _pending = new Array<Surface>(4);
+  private readonly _visit = (cloth: Cloth) => cloth._onPreRenderUpdate(this._dt);
+  private _count = 0;
+  private _colliders = 0;
+  private _dt = 0;
+
+  constructor(
+    private readonly _scene: Scene,
+    private readonly _finish: (surface: Surface, count: number, consumed: number) => void
+  ) {}
+
+  remove(cloth: Cloth): void {
+    this.members.delete(cloth);
+    if (!this.members.length) this._unregister();
+  }
+
+  _onPreRenderUpdate(dt: number): void {
+    this._dt = dt;
+    try {
+      this.members.forEach(this._visit);
+    } finally {
+      this.flush();
+      if (!this.members.length) this._unregister();
+    }
+  }
+
+  private _unregister(): void {
+    this._scene._componentsManager._removePreRenderUpdate(this);
+    sceneCloths.delete(this._scene);
+  }
+
+  before(binding: Prepared | null, renderer: MeshRenderer | null): void {
+    // A new binding can release the old override. Another cloth on the same
+    // renderer must see its predecessor's upload and bounds before it samples.
+    for (let i = 0; i < this._count; i++) {
+      const previous = this._pending[i].renderer;
+      if (previous === renderer || previous === binding?.renderer) {
+        this.flush();
+        return;
+      }
+    }
+  }
+
+  submit(surface: Surface, colliders: number): void {
+    const pending = this._pending;
+    if (this._count) {
+      const first = pending[0];
+      if (
+        surface.mesh !== first.mesh ||
+        surface.cloth.proxyMesh !== first.cloth.proxyMesh ||
+        surface.targets.length !== first.targets.length ||
+        colliders !== this._colliders
+      )
+        this.flush();
+    }
+    this._colliders = colliders;
+    pending[this._count++] = surface;
+    if (this._count === 4) this.flush();
+  }
+
+  flush(): void {
+    const n = this._count;
+    if (!n) return;
+    this._count = 0;
+    const surfaces = this._pending,
+      api = ClothRuntime._api,
+      count = this._colliders;
+    try {
+      const group = n === 4 ? this._getBatch(getBatchKernel(api)!) : null;
+      if (group?.handle) {
+        group.kernel.cloth_batch4_step(group.handle, this._dt, 0, count, surfaces[0].targets.length, 0);
+        for (let i = 0; i < n; i++)
+          this._finish(surfaces[i], count, surfaces[i].memory.views.floats[group.consumed + i]);
+      } else {
+        for (let i = 0; i < n; i++) {
+          const surface = surfaces[i];
+          if (!group) surface.leaveBatch();
+          const consumed = api.cloth_step(surface.memory.handle, this._dt, 0, count, surface.targets.length, 0);
+          this._finish(surface, count, consumed);
+        }
+      }
+    } finally {
+      for (let i = 0; i < n; i++) surfaces[i] = null!;
+    }
+  }
+
+  private _getBatch(kernel: BatchKernel): ClothBatch {
+    const [a, b, c, d] = this._pending;
+    const current = a.batch;
+    if (current) {
+      const lanes = current.surfaces;
+      if (lanes[0] === a && lanes[1] === b && lanes[2] === c && lanes[3] === d) return current;
+    }
+    for (const surface of this._pending) surface.leaveBatch();
+    const handle = kernel.cloth_batch4_create(
+      a.memory.handle,
+      b.memory.handle,
+      c.memory.handle,
+      d.memory.handle,
+      a.targets.length
+    );
+    // Remember rejected quartets until their membership or baked configuration changes.
+    const group = {
+      kernel,
+      surfaces: [a, b, c, d],
+      handle,
+      consumed: handle ? kernel.cloth_batch4_consumed(handle) >>> 2 : 0
+    };
+    for (const surface of group.surfaces) surface.batch = group;
+    return group;
   }
 }
 
@@ -270,6 +401,7 @@ export class Cloth extends Component {
   clearInertia(): void {
     const surface = this._binding;
     if (!(surface instanceof Surface)) return;
+    surface.leaveBatch();
     ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
     surface.colliderOwners.length = 0;
     surface.reference = null;
@@ -283,14 +415,23 @@ export class Cloth extends Component {
    * @internal
    */
   override _onEnableInScene(): void {
-    this.scene!._componentsManager._addPreRenderUpdate(this);
+    const scene = this.scene!;
+    let members = sceneCloths.get(scene);
+    if (!members) {
+      members = new SceneCloths(scene, (surface, count, consumed) =>
+        surface.cloth._finishStep(surface, count, consumed, false)
+      );
+      sceneCloths.set(scene, members);
+      scene._componentsManager._addPreRenderUpdate(members);
+    }
+    members.members.add(this);
   }
 
   /**
    * @internal
    */
   override _onDisableInScene(): void {
-    this.scene!._componentsManager._removePreRenderUpdate(this);
+    sceneCloths.get(this.scene!)!.remove(this);
     this._release();
   }
 
@@ -298,7 +439,10 @@ export class Cloth extends Component {
    * @internal
    */
   _onPreRenderUpdate(deltaTime: number): void {
+    const members = sceneCloths.get(this.scene!);
+    const scene = members && members.members.length >= 4 && members.members.isLopping ? members : undefined;
     const renderer = this._resolveRenderer();
+    scene?.before(this._binding, renderer);
     if (!renderer?.mesh || renderer.destroyed || renderer.mesh.destroyed || renderer.scene !== this.scene) {
       this._release();
       return;
@@ -323,6 +467,7 @@ export class Cloth extends Component {
     const anchorsMoved = pinsMoved || targetsMoved || referenceMoved;
     if (culled && !created && !anchorsMoved && !surface.wakeRemaining) {
       if (surface.wakeRemaining !== null) {
+        surface.leaveBatch();
         ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
         surface.wakeRemaining = null;
         surface.colliderOwners.length = 0;
@@ -336,6 +481,23 @@ export class Cloth extends Component {
       (anchorsMoved ? 1 / this.solverFrequency : (surface.wakeRemaining ?? 0)) - deltaTime
     );
     this._writeParams(surface);
+    if (
+      scene &&
+      !created &&
+      this._proxyMesh &&
+      !surface.render.tangents &&
+      !surface.pins.length &&
+      !zones &&
+      !this.drag &&
+      !this.lift &&
+      !surface.reference &&
+      getBatchKernel(ClothRuntime._api)
+    ) {
+      scene.submit(surface, count);
+      return;
+    }
+    scene?.flush();
+    surface.leaveBatch();
     const consumed = ClothRuntime._api.cloth_step(
       surface.memory.handle,
       deltaTime,
@@ -344,6 +506,10 @@ export class Cloth extends Component {
       surface.targets.length,
       zones
     );
+    this._finishStep(surface, count, consumed, created);
+  }
+
+  private _finishStep(surface: Surface, count: number, consumed: number, created: boolean): void {
     if (consumed > 0) {
       this._advanceHistory(surface, count, consumed);
       this._publish(surface);
@@ -449,7 +615,7 @@ export class Cloth extends Component {
       if (tangents)
         primitive.addVertexElement(new VertexElement(VertexAttribute.Tangent, 24, VertexElementFormat.Vector4, stream));
 
-      const surface = new Surface(buffer, primitive, memory, renderer, mesh, topology, render);
+      const surface = new Surface(buffer, this, primitive, memory, renderer, mesh, topology, render);
       surface.pins = pins;
       this._configureTargets(surface, this._constraints, pins);
       this._resetRest(surface);
@@ -470,6 +636,7 @@ export class Cloth extends Component {
     const surface = this._binding;
     this._binding = null;
     if (!(surface instanceof Surface)) return;
+    surface.leaveBatch();
     surface.renderer._setRenderOverride(null, null);
     this._addResourceReferCount(surface.primitive, -1);
     surface.primitive.destroy();
@@ -478,6 +645,7 @@ export class Cloth extends Component {
   }
 
   private _resetRest(surface: Surface): void {
+    surface.leaveBatch();
     const { memory, renderer } = surface;
     const { localPositions, renderMap, joints, weights } = surface.topology;
     const localTangents = surface.render.tangents;
@@ -655,6 +823,7 @@ export class Cloth extends Component {
   }
 
   private _configureTargets(surface: Surface, config: ClothSkinnedConstraints | null, pins: BoundPin[]): void {
+    surface.leaveBatch();
     if (!config) {
       surface.targets.length = 0;
       return;
@@ -829,6 +998,7 @@ export class Cloth extends Component {
     }
     const memory = surface.memory;
     if (cap > surface.colliderCapacity) {
+      surface.leaveBatch();
       ClothRuntime._api.cloth_reserve(memory.handle, cap, 0, 0);
       surface.colliderCapacity = cap;
     }
@@ -872,6 +1042,7 @@ export class Cloth extends Component {
     if (!windZones.length) return 0;
     const memory = surface.memory;
     if (surface.zoneCapacity < windZones.length) {
+      surface.leaveBatch();
       surface.zoneCapacity = windZones.length;
       ClothRuntime._api.cloth_reserve(memory.handle, 0, 0, surface.zoneCapacity);
     }

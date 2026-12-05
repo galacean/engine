@@ -1,5 +1,5 @@
 import { SystemInfo } from "@galacean/engine";
-import { simd, standard } from "./wasm.generated";
+import { batchV1, standard } from "./wasm.generated";
 
 export type ClothRuntimeOptions =
   | { wasmBinary: BufferSource; wasmUrl?: never; wasmSIMDUrl?: never }
@@ -28,6 +28,19 @@ interface Kernel {
     zones: number
   ): number;
   cloth_destroy(handle: number): void;
+}
+
+/** @internal The four members share a batch until it is released. */
+export interface BatchKernel extends Kernel {
+  cloth_batch4_create(a: number, b: number, c: number, d: number, targets: number): number;
+  cloth_batch4_step(batch: number, dt: number, pins: number, colliders: number, targets: number, zones: number): void;
+  cloth_batch4_consumed(batch: number): number;
+  cloth_batch4_destroy(batch: number): void;
+}
+
+/** @internal */
+export function getBatchKernel(kernel: Kernel | BatchKernel): BatchKernel | undefined {
+  return "cloth_batch4_create" in kernel ? kernel : undefined;
 }
 
 /** Shared WebAssembly instance. Each active Cloth owns a separate allocation in its linear memory. */
@@ -62,7 +75,7 @@ export class ClothRuntime {
         if (!response.ok) throw new Error(`Failed to load cloth WASM (${response.status}): ${response.url}`);
         bytes = await response.arrayBuffer();
       } else {
-        bytes = Uint8Array.from(atob(supportsSIMD ? simd : standard), (c) => c.charCodeAt(0));
+        bytes = Uint8Array.from(atob(supportsSIMD ? batchV1 : standard), (c) => c.charCodeAt(0));
       }
     }
     const { instance } = await WebAssembly.instantiate(bytes);
@@ -78,6 +91,16 @@ export class ClothRuntime {
     if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth v2 WASM memory.");
     for (let i = 0, n = functions.length; i < n; i++) {
       if (typeof exports[functions[i]] !== "function") throw new Error(`Missing cloth v2 WASM export: ${functions[i]}`);
+    }
+    if ("cloth_batch4_create" in exports) {
+      for (const name of [
+        "cloth_batch4_create",
+        "cloth_batch4_step",
+        "cloth_batch4_consumed",
+        "cloth_batch4_destroy"
+      ]) {
+        if (typeof exports[name] !== "function") throw new Error(`Missing cloth batch v1 WASM export: ${name}`);
+      }
     }
     this._kernel = exports as unknown as Kernel;
   }

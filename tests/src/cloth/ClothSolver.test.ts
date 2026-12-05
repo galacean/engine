@@ -1,12 +1,18 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { ClothRuntime } from "@galacean/engine-cloth";
-import { standard, simd } from "../../../packages/cloth/src/wasm.generated";
+import { standard, batchV1 } from "../../../packages/cloth/src/wasm.generated";
 
 type Kernel = typeof ClothRuntime._api;
 const kernels: Kernel[] = [];
 beforeAll(async () => {
-  for (const encoded of [standard, simd]) {
-    const { instance } = await WebAssembly.instantiate(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+  const v2 = await fetch(new URL("../../../packages/cloth/libs/cloth.simd.wasm", import.meta.url)).then((r) =>
+    r.arrayBuffer()
+  );
+  for (const binary of [
+    v2,
+    ...[standard, batchV1].map((encoded) => Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)))
+  ]) {
+    const { instance } = await WebAssembly.instantiate(binary);
     kernels.push(instance.exports as unknown as Kernel);
   }
 });

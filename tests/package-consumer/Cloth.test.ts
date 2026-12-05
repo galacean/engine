@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import { rollup } from "rollup";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { standard, simd } from "../../packages/cloth/src/wasm.generated";
+import { standard, batchV1 } from "../../packages/cloth/src/wasm.generated";
 
 const root = resolve(__dirname, "../..");
 const temp = join(root, "tmp");
@@ -61,28 +61,26 @@ async function exercise(pkg: ClothPackage) {
   }
 }
 
-it("packs the exact same bytes for embedded and standalone standard/SIMD kernels", () => {
+it("packs ABI v2 and the separate batch v1 kernel, embedding the default for each runtime", () => {
   expect(readFileSync(join(packed, manifest.types), "utf8")).toContain("ClothRuntimeOptions");
-  for (const [file, inline] of [
-    ["cloth.wasm", standard],
-    ["cloth.simd.wasm", simd]
-  ]) {
-    const binary = bytes(file);
-    expect(binary.equals(Buffer.from(inline, "base64"))).toBe(true);
-    expect(
-      WebAssembly.Module.exports(new WebAssembly.Module(binary))
-        .map((e) => e.name)
-        .sort()
-    ).toEqual([
-      "cloth_clear_inertia",
-      "cloth_create_v2",
-      "cloth_destroy",
-      "cloth_reserve",
-      "cloth_reset",
-      "cloth_step",
-      "memory"
-    ]);
+  const v2 = [
+    "cloth_clear_inertia",
+    "cloth_create_v2",
+    "cloth_destroy",
+    "cloth_reserve",
+    "cloth_reset",
+    "cloth_step",
+    "memory"
+  ];
+  const batch = ["cloth_batch4_create", "cloth_batch4_step", "cloth_batch4_consumed", "cloth_batch4_destroy"];
+  for (const name of ["cloth.wasm", "cloth.simd.wasm", "cloth.batch.v1.simd.wasm"]) {
+    const actual = WebAssembly.Module.exports(new WebAssembly.Module(bytes(name)))
+      .map((entry) => entry.name)
+      .sort();
+    expect(actual).toEqual(name === "cloth.batch.v1.simd.wasm" ? [...v2, ...batch].sort() : v2);
   }
+  expect(bytes("cloth.wasm").equals(Buffer.from(standard, "base64"))).toBe(true);
+  expect(bytes("cloth.batch.v1.simd.wasm").equals(Buffer.from(batchV1, "base64"))).toBe(true);
 });
 
 it("uses the packed CJS entry, shares initialization and selects the embedded kernel for this runtime", async () => {
@@ -94,7 +92,9 @@ it("uses the packed CJS entry, shares initialization and selects the embedded ke
   expect(instantiate).toHaveBeenCalledTimes(1);
   const compiled = instantiate.mock.calls[0][0] as Uint8Array;
   expect(
-    Buffer.from(compiled).equals(bytes(peer.SystemInfo._detectSIMDSupported() ? "cloth.simd.wasm" : "cloth.wasm"))
+    Buffer.from(compiled).equals(
+      bytes(peer.SystemInfo._detectSIMDSupported() ? "cloth.batch.v1.simd.wasm" : "cloth.wasm")
+    )
   ).toBe(true);
   await exercise(pkg);
 });

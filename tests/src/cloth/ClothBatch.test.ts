@@ -1,0 +1,131 @@
+import { Component, Entity, MeshRenderer, ModelMesh, Vector3 } from "@galacean/engine";
+import { Cloth as ReferenceCloth, ClothRuntime as ReferenceRuntime } from "@galacean/engine-cloth";
+import { HeadlessEngine } from "@galacean/engine-rhi-null";
+import { expect, it, vi } from "vitest";
+import { Cloth } from "../../../packages/cloth/src/Cloth";
+import { ClothRuntime, type BatchKernel } from "../../../packages/cloth/src/ClothRuntime";
+
+type TestedCloth = Component &
+  Pick<Cloth, "renderer" | "proxyMesh" | "gravity" | "drag" | "lift" | "solverFrequency" | "sleepWhenCulled" | "reset">;
+
+function patch(engine: HeadlessEngine, y: number): ModelMesh {
+  const mesh = new ModelMesh(engine);
+  mesh.setPositions([new Vector3(0, y, 0), new Vector3(0.4, y, 0), new Vector3(0, y, 0.4), new Vector3(0.4, y, 0.4)]);
+  mesh.setIndices(new Uint16Array([0, 2, 1, 1, 2, 3]));
+  mesh.addSubMesh(0, 6);
+  mesh.uploadData(true);
+  return mesh;
+}
+
+function published(renderer: MeshRenderer) {
+  const primitive = renderer["_overridePrimitive"];
+  if (!primitive) return null;
+  const buffer = primitive.vertexBufferBindings[primitive._vertexElementMap.POSITION.bindingIndex]!.buffer;
+  const data = new Float32Array(buffer.byteLength / 4);
+  buffer.getData(data);
+  expect(data).toHaveLength(4 * 6);
+  expect(data.every(Number.isFinite)).toBe(true);
+  const { min, max } = renderer.bounds;
+  const bounds = Float32Array.of(min.x, min.y, min.z, max.x, max.y, max.z);
+  return { stream: new Uint32Array(data.buffer), bounds: new Uint32Array(bounds.buffer) };
+}
+
+async function replay(ClothType: new (entity: Entity) => TestedCloth, batchSteps?: () => number) {
+  let clock = 1000;
+  const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const engine = await HeadlessEngine.create();
+  const scene = engine.sceneManager.activeScene!;
+  const tick = () => {
+    clock += 1000 / 60;
+    engine.update();
+  };
+  const result = [];
+  try {
+    const renderMesh = patch(engine, 0.4);
+    const proxyMesh = patch(engine, 0.39);
+    for (const shared of [false, true]) {
+      const owner = scene.createRootEntity();
+      const renderers = Array.from({ length: shared ? 1 : 4 }, () => {
+        const renderer = (shared ? owner : owner.createChild()).addComponent(MeshRenderer);
+        renderer.mesh = renderMesh;
+        return renderer;
+      });
+      const cloths = Array.from({ length: 4 }, (_, i) => {
+        const renderer = renderers[shared ? 0 : i];
+        const cloth = renderer.entity.addComponent(ClothType);
+        cloth.renderer = renderer;
+        cloth.proxyMesh = proxyMesh;
+        cloth.gravity.set(0.1 * i, -2.4 - i, 0.07 * i);
+        cloth.drag = cloth.lift = 0;
+        cloth.solverFrequency = 120;
+        cloth.sleepWhenCulled = false;
+        return cloth;
+      });
+      const capture = () => renderers.map(published);
+      tick();
+      const initial = capture();
+      expect(initial.every((surface) => surface !== null)).toBe(true);
+      const steps = batchSteps ?? (() => 0);
+      const perFrame = batchSteps && !shared ? 1 : 0;
+      const before = steps();
+      tick();
+      const second = capture();
+      const middle = steps();
+      tick();
+      const third = capture();
+      expect(middle - before).toBe(perFrame);
+      expect(steps() - middle).toBe(perFrame);
+      expect(third[0]!.stream).not.toEqual(second[0]!.stream);
+      if (!shared) expect(new Set(third.map((surface) => surface!.stream[1])).size).toBe(4);
+
+      const lastWriter = renderers[0]["_overridePrimitive"];
+      cloths[0].reset();
+      const reset = capture();
+      expect(reset[0]!.stream).not.toEqual(third[0]!.stream);
+      if (shared) expect(renderers[0]["_overridePrimitive"]).not.toBe(lastWriter);
+      else expect(reset.slice(1)).toEqual(third.slice(1));
+      tick();
+      const resumed = capture();
+      if (shared) expect(renderers[0]["_overridePrimitive"]).toBe(lastWriter);
+
+      cloths[3].enabled = false;
+      const disabled = capture();
+      expect(disabled[shared ? 0 : 3]).toBeNull();
+      const beforeThree = steps();
+      tick();
+      const three = capture();
+      expect(three[0]).not.toBeNull();
+      expect(steps()).toBe(beforeThree);
+      cloths[3].enabled = true;
+      tick();
+      const reenabled = capture();
+      tick();
+      const reunited = capture();
+      expect(steps() - beforeThree).toBe(perFrame);
+      result.push({ initial, second, third, reset, resumed, disabled, three, reenabled, reunited });
+      owner.destroy();
+    }
+  } finally {
+    engine.destroy();
+    timer.mockRestore();
+  }
+  return result;
+}
+
+it("publishes four cloths exactly like v2 across grouped frames, synchronous reset and member removal", async () => {
+  // The source and packaged classes have independent one-shot runtimes and use the same Engine.
+  const v2 = new URL("../../../packages/cloth/libs/cloth.simd.wasm", import.meta.url);
+  const batch = new URL("../../../packages/cloth/libs/cloth.batch.v1.simd.wasm", import.meta.url);
+  await ReferenceRuntime.initialize({ wasmUrl: v2.href });
+  await ClothRuntime.initialize({ wasmUrl: batch.href });
+  const reference = await replay(ReferenceCloth);
+  const kernel = ClothRuntime._api as BatchKernel;
+  const step = vi.fn(kernel.cloth_batch4_step);
+  const observed = { ...kernel, cloth_batch4_step: step };
+  const access = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue(observed);
+  try {
+    expect(await replay(Cloth, () => step.mock.calls.length)).toEqual(reference);
+  } finally {
+    access.mockRestore();
+  }
+});
