@@ -1,7 +1,15 @@
 import {
+  AnimationArrayCurve,
+  AnimationBoolCurve,
   AnimationClip,
+  AnimationColorCurve,
   AnimationEvent,
   AnimationFloatCurve,
+  AnimationQuaternionCurve,
+  AnimationRectCurve,
+  AnimationRefCurve,
+  AnimationStringCurve,
+  AnimationVector3Curve,
   Animator,
   AnimatorConditionMode,
   AnimatorController,
@@ -11,6 +19,7 @@ import {
   AnimatorStateMachine,
   AnimatorStateTransition,
   Camera,
+  DirectLight,
   Entity,
   Keyframe,
   Script,
@@ -20,7 +29,7 @@ import {
 } from "@galacean/engine-core";
 import "@galacean/engine-loader";
 import type { GLTFResource } from "@galacean/engine-loader";
-import { Quaternion } from "@galacean/engine-math";
+import { Color, Quaternion, Rect, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { glbResource } from "./model/fox";
@@ -118,6 +127,291 @@ describe("Animator test", function () {
       }
     }
   });
+  it("samples the first pose and reuses the binding owner separately for each entity", () => {
+    class SampleTarget extends Script {
+      reads = 0;
+      current = 0;
+
+      get value(): number {
+        this.reads++;
+        return this.current;
+      }
+
+      set value(value: number) {
+        this.current = value;
+      }
+    }
+
+    const first = new Entity(engine);
+    const second = new Entity(engine);
+    const clip = new AnimationClip("sample");
+    const curve = new AnimationFloatCurve();
+    curve.addKey({ time: 0, value: 0 });
+    curve.addKey({ time: 1, value: 4 });
+    clip.addCurveBinding("", SampleTarget, "value", curve);
+
+    try {
+      const a = first.addComponent(SampleTarget);
+      const b = second.addComponent(SampleTarget);
+
+      clip.sampleAnimation(first, 0.5);
+      expect([a.current, a.reads, b.current, b.reads]).toEqual([2, 1, 0, 0]);
+      clip.sampleAnimation(first, 0.75);
+      expect([a.current, a.reads]).toEqual([3, 1]);
+      clip.sampleAnimation(second, 0.25);
+      expect([a.current, a.reads, b.current, b.reads]).toEqual([3, 1, 1, 1]);
+    } finally {
+      clip.destroy();
+      first.destroy();
+      second.destroy();
+    }
+  });
+
+  it("rebinds sampleAnimation owners per component across replacement and typeIndex changes", () => {
+    class SampleTarget extends Script {
+      value = 0;
+    }
+
+    const entity = new Entity(engine);
+    const clip = new AnimationClip("rebind-sample");
+    const curve = new AnimationFloatCurve();
+    curve.setKeys([
+      { time: 0, value: 0 },
+      { time: 1, value: 10 }
+    ]);
+    clip.addCurveBinding("", SampleTarget, "value", curve);
+
+    try {
+      const first = entity.addComponent(SampleTarget);
+      clip.sampleAnimation(entity, 0.5);
+      expect(first.value).toBe(5);
+
+      first.destroy();
+      const replacement = entity.addComponent(SampleTarget);
+      clip.sampleAnimation(entity, 0.8);
+      expect(replacement.value).toBe(8);
+      expect(first.value).toBe(5);
+
+      const second = entity.addComponent(SampleTarget);
+      clip.curveBindings[0].typeIndex = 1;
+      clip.sampleAnimation(entity, 0.3);
+      expect(second.value).toBe(3);
+      expect(replacement.value).toBe(8);
+    } finally {
+      clip.destroy();
+      entity.destroy();
+    }
+  });
+
+  it("cross-fades additive number[] curves with states missing the binding without NaN", () => {
+    class ArrayTarget extends Script {
+      private _weights = [10, 20];
+      get weights(): number[] {
+        return this._weights;
+      }
+      set weights(value: number[]) {
+        if (this._weights !== value) {
+          for (let i = 0; i < value.length; i++) this._weights[i] = value[i];
+          this._weights.length = value.length;
+        }
+      }
+    }
+
+    const activeClip = new AnimationClip("array-active");
+    const arrayCurve = new AnimationArrayCurve();
+    arrayCurve.setKeys([
+      { time: 0, value: [1, 2] },
+      { time: 0.5, value: [5, 10] },
+      { time: 1, value: [5, 10] }
+    ]);
+    activeClip.addCurveBinding("", ArrayTarget, "weights", arrayCurve);
+
+    const emptyClip = new AnimationClip("array-empty");
+    const dummyCurve = new AnimationFloatCurve();
+    dummyCurve.setKeys([
+      { time: 0, value: 0 },
+      { time: 1, value: 0 }
+    ]);
+    emptyClip.addCurveBinding("", Transform, "position.x", dummyCurve);
+
+    const createAdditiveArrayRig = () => {
+      const entity = new Entity(engine);
+      const target = entity.addComponent(ArrayTarget);
+      const localAnimator = entity.addComponent(Animator);
+      const controller = new AnimatorController(engine);
+      const layer = new AnimatorControllerLayer("additive");
+      layer.blendingMode = AnimatorLayerBlendingMode.Additive;
+      const activeState = layer.stateMachine.addState("active");
+      activeState.clip = activeClip;
+      activeState.wrapMode = WrapMode.Once;
+      const emptyState = layer.stateMachine.addState("empty");
+      emptyState.clip = emptyClip;
+      emptyState.wrapMode = WrapMode.Once;
+      controller.addLayer(layer);
+      localAnimator.animatorController = controller;
+      return { entity, target, localAnimator };
+    };
+
+    const missingToActive = createAdditiveArrayRig();
+    const activeToMissing = createAdditiveArrayRig();
+    try {
+      // Missing -> active exercises baseEvaluateData.value zero initialization on first crossFade.
+      missingToActive.localAnimator.play("empty", 0, 0);
+      updateAnimator(missingToActive.localAnimator, 0);
+      expect(missingToActive.target.weights).toEqual([10, 20]);
+      missingToActive.localAnimator.crossFade("active", 0.5, 0, 0.5);
+      updateAnimator(missingToActive.localAnimator, 0.25);
+      expect(missingToActive.target.weights[0]).toBeCloseTo(12, 5);
+      expect(missingToActive.target.weights[1]).toBeCloseTo(24, 5);
+
+      // Active -> missing on a fresh animator exercises crossEvaluateData.value zero initialization.
+      activeToMissing.localAnimator.play("active", 0, 0.5);
+      updateAnimator(activeToMissing.localAnimator, 0);
+      expect(activeToMissing.target.weights).toEqual([14, 28]);
+      activeToMissing.localAnimator.crossFade("empty", 0.5, 0, 0);
+      updateAnimator(activeToMissing.localAnimator, 0.25);
+      expect(activeToMissing.target.weights[0]).toBeCloseTo(12, 5);
+      expect(activeToMissing.target.weights[1]).toBeCloseTo(24, 5);
+    } finally {
+      missingToActive.entity.destroy();
+      activeToMissing.entity.destroy();
+      activeClip.destroy();
+      emptyClip.destroy();
+    }
+  });
+
+  it.each([2, 0])("restores all additive cross-fade channels after sampling a %i-channel curve", (narrowWidth) => {
+    class ArrayTarget extends Script {
+      private readonly _weights: number[] = [10, 20, 30, 40];
+
+      get weights(): number[] {
+        return this._weights;
+      }
+
+      set weights(value: number[]) {
+        const weights = this._weights;
+        if (weights !== value) {
+          for (let i = 0; i < value.length; i++) weights[i] = value[i];
+          weights.length = value.length;
+        }
+      }
+    }
+
+    const createWeightsClip = (name: string, start: number[], end: number[]) => {
+      const clip = new AnimationClip(name);
+      const curve = new AnimationArrayCurve();
+      curve.setKeys([
+        { time: 0, value: start },
+        { time: 1, value: end }
+      ]);
+      clip.addCurveBinding("", ArrayTarget, "weights", curve);
+      return clip;
+    };
+    const narrowClip = createWeightsClip(
+      "narrow",
+      new Array<number>(narrowWidth).fill(0),
+      new Array<number>(narrowWidth).fill(2)
+    );
+    const wideClip = createWeightsClip("wide", [0, 0, 0, 0], [4, 8, 12, 16]);
+    const emptyClip = new AnimationClip("empty");
+    const durationCurve = new AnimationFloatCurve();
+    durationCurve.addKey({ time: 1, value: 0 });
+    emptyClip.addCurveBinding("", Transform, "position.x", durationCurve);
+
+    const controller = new AnimatorController(engine);
+    const layer = new AnimatorControllerLayer("additive");
+    layer.blendingMode = AnimatorLayerBlendingMode.Additive;
+    for (const clip of [narrowClip, wideClip, emptyClip]) {
+      const state = layer.stateMachine.addState(clip.name);
+      state.clip = clip;
+      state.wrapMode = WrapMode.Once;
+    }
+    controller.addLayer(layer);
+
+    const createRig = () => {
+      const entity = new Entity(engine);
+      const target = entity.addComponent(ArrayTarget);
+      const localAnimator = entity.addComponent(Animator);
+      localAnimator.animatorController = controller;
+      return { entity, target, localAnimator };
+    };
+    const toWide = createRig();
+    const toEmpty = createRig();
+
+    try {
+      // Sample the narrow curve into the source buffer before fading from the missing track
+      toWide.localAnimator.play("narrow", 0, 0.5);
+      updateAnimator(toWide.localAnimator, 0);
+      toWide.localAnimator.play("empty", 0);
+      updateAnimator(toWide.localAnimator, 0);
+      expect(toWide.target.weights).toEqual([10, 20, 30, 40]);
+      toWide.localAnimator.crossFade("wide", 0.5, 0, 0.75);
+      updateAnimator(toWide.localAnimator, 0.25);
+      expect(toWide.target.weights).toEqual([12, 24, 36, 48]);
+
+      // Sample the narrow curve into the destination buffer before fading to the missing track
+      toEmpty.localAnimator.play("wide", 0);
+      updateAnimator(toEmpty.localAnimator, 0);
+      toEmpty.localAnimator.crossFade("narrow", 0.5, 0);
+      updateAnimator(toEmpty.localAnimator, 0.25);
+      toEmpty.localAnimator.play("wide", 0, 0.75);
+      updateAnimator(toEmpty.localAnimator, 0);
+      expect(toEmpty.target.weights).toEqual([13, 26, 39, 52]);
+      toEmpty.localAnimator.crossFade("empty", 0.5, 0);
+      updateAnimator(toEmpty.localAnimator, 0.25);
+      expect(toEmpty.target.weights).toEqual([12, 24, 36, 48]);
+    } finally {
+      toWide.entity.destroy();
+      toEmpty.entity.destroy();
+      controller.destroy();
+      narrowClip.destroy();
+      wideClip.destroy();
+      emptyClip.destroy();
+    }
+  });
+
+  it.each([
+    ["Additive", [12, 24, 30, 40]],
+    ["Override", [8, 16]]
+  ] as const)(
+    "blends a two-component array into a four-component target on a half-weight %s layer",
+    (mode, expected) => {
+      class ArrayTarget extends Script {
+        weights = [10, 20, 30, 40];
+      }
+
+      const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+      const target = entity.addComponent(ArrayTarget);
+      const baseCurve = new AnimationArrayCurve();
+      baseCurve.addKey({ time: 0, value: target.weights });
+      baseClip.addCurveBinding("", ArrayTarget, "weights", baseCurve);
+
+      const upperClip = new AnimationClip("narrow");
+      const upperCurve = new AnimationArrayCurve();
+      upperCurve.setKeys([
+        { time: 0, value: [2, 4] },
+        { time: 1, value: [10, 20] }
+      ]);
+      upperClip.addCurveBinding("", ArrayTarget, "weights", upperCurve);
+      const layer = new AnimatorControllerLayer("upper");
+      layer.blendingMode = AnimatorLayerBlendingMode[mode];
+      layer.weight = 0.5;
+      layer.stateMachine.addState("weights").clip = upperClip;
+      localAnimator.animatorController.addLayer(layer);
+
+      try {
+        localAnimator.play("loop", 0);
+        localAnimator.play("weights", 1);
+        updateAnimator(localAnimator, 0.5);
+        expect(target.weights).toEqual(expected);
+      } finally {
+        entity.destroy();
+        upperClip.destroy();
+        baseClip.destroy();
+      }
+    }
+  );
+
   it("constructor", () => {
     // Test default values
     expect(animator).not.to.be.undefined;
@@ -129,6 +423,246 @@ describe("Animator test", function () {
 
     // Test _tempAnimatorStateInfo default layerIndex values
     expect(animator["_tempAnimatorStateInfo"].layerIndex).to.eq(-1);
+  });
+
+  it("plays through the current end of a curve edited after binding", () => {
+    const { animator: localAnimator, clip, entity } = createLoopAnimator();
+    const state = localAnimator.animatorController.layers[0].stateMachine.findStateByName("loop");
+    state.wrapMode = WrapMode.Once;
+    localAnimator.play("loop");
+    updateAnimator(localAnimator, 0.5);
+
+    const curve = clip.curveBindings[0].curve as AnimationFloatCurve;
+    curve.setKey(1, { time: 2, value: 2 });
+    expect(clip.length).toBe(2);
+    updateAnimator(localAnimator, 1);
+    expect(entity.transform.position.x).toBeCloseTo(1.5);
+    updateAnimator(localAnimator, 1);
+    expect(entity.transform.position.x).toBe(2);
+
+    entity.destroy();
+    clip.destroy();
+  });
+
+  it("holds the final scalar offset after an additive layer plays once", () => {
+    const { animator: localAnimator, clip, entity } = createLoopAnimator();
+    const layer = localAnimator.animatorController.layers[0];
+    layer.blendingMode = AnimatorLayerBlendingMode.Additive;
+    layer.stateMachine.findStateByName("loop").wrapMode = WrapMode.Once;
+    const curve = clip.curveBindings[0].curve as AnimationFloatCurve;
+    curve.setKeys([
+      { time: 0, value: 5 },
+      { time: 1, value: 8 }
+    ]);
+    entity.transform.position.x = 10;
+
+    try {
+      localAnimator.play("loop");
+      updateAnimator(localAnimator, 1);
+      expect(entity.transform.position.x).toBe(13);
+      updateAnimator(localAnimator, 0.1);
+      expect(entity.transform.position.x).toBe(13);
+    } finally {
+      entity.destroy();
+      clip.destroy();
+    }
+  });
+
+  it("applies discrete curves only above half weight on upper override and additive layers", () => {
+    class DiscreteTarget extends Script {
+      flag = false;
+      label = "";
+      reference: GLTFResource | null = null;
+      rect = new Rect();
+    }
+
+    const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+    const target = entity.addComponent(DiscreteTarget);
+    const targetRect = target.rect;
+    const upperClip = new AnimationClip("upper");
+    const basePose = { flag: false, label: "base", reference: resource, rect: new Rect(1, 2, 3, 4) };
+    const upperPose = { flag: true, label: "upper", reference: null, rect: new Rect(5, 6, 7, 8) };
+    for (const [clip, pose] of [
+      [baseClip, basePose],
+      [upperClip, upperPose]
+    ] as const) {
+      const boolCurve = new AnimationBoolCurve();
+      boolCurve.addKey({ time: 1, value: pose.flag });
+      clip.addCurveBinding("", DiscreteTarget, "flag", boolCurve);
+      const stringCurve = new AnimationStringCurve();
+      stringCurve.addKey({ time: 1, value: pose.label });
+      clip.addCurveBinding("", DiscreteTarget, "label", stringCurve);
+      const refCurve = new AnimationRefCurve();
+      refCurve.addKey({ time: 1, value: pose.reference });
+      clip.addCurveBinding("", DiscreteTarget, "reference", refCurve);
+      const rectCurve = new AnimationRectCurve();
+      rectCurve.addKey({ time: 1, value: pose.rect });
+      clip.addCurveBinding("", DiscreteTarget, "rect", rectCurve);
+    }
+
+    const upperLayer = new AnimatorControllerLayer("upper");
+    upperLayer.stateMachine.addState("upper").clip = upperClip;
+    localAnimator.animatorController.addLayer(upperLayer);
+
+    try {
+      localAnimator.play("loop", 0);
+      localAnimator.play("upper", 1);
+      for (const mode of [AnimatorLayerBlendingMode.Override, AnimatorLayerBlendingMode.Additive]) {
+        upperLayer.blendingMode = mode;
+        for (const weight of [0, 0.25, 0.5, 0.75, 1]) {
+          upperLayer.weight = weight;
+          updateAnimator(localAnimator, 0);
+          const expected = weight > 0.5 ? upperPose : basePose;
+          expect(target.flag).toBe(expected.flag);
+          expect(target.label).toBe(expected.label);
+          expect(target.reference).toBe(expected.reference);
+          expect(target.rect).toBe(targetRect);
+          expect(target.rect).toEqual(expected.rect);
+        }
+      }
+    } finally {
+      entity.destroy();
+      upperClip.destroy();
+      baseClip.destroy();
+    }
+  });
+
+  it("holds weighted additive vector, color, and quaternion offsets without decaying across finished frames", () => {
+    const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+    const light = entity.addComponent(DirectLight);
+    light.color.set(0.2, 0.4, 0.6, 0.5);
+    entity.transform.position.set(10, 0, 0);
+    entity.transform.rotationQuaternion.set(0, 0, 0, 1);
+
+    const additiveClip = new AnimationClip("additive-once");
+    const posCurve = new AnimationVector3Curve();
+    posCurve.setKeys([
+      { time: 0, value: new Vector3(1, 0, 0) },
+      { time: 1, value: new Vector3(5, 2, 0) }
+    ]);
+    const colorCurve = new AnimationColorCurve();
+    colorCurve.setKeys([
+      { time: 0, value: new Color(0.1, 0.2, 0.3, 0.4) },
+      { time: 1, value: new Color(0.5, 0.6, 0.7, 0.8) }
+    ]);
+    const rotCurve = new AnimationQuaternionCurve();
+    rotCurve.setKeys([
+      { time: 0, value: new Quaternion(0, 0, 0, 1) },
+      { time: 1, value: new Quaternion(0, Math.SQRT1_2, 0, Math.SQRT1_2) }
+    ]);
+    additiveClip.addCurveBinding("", Transform, "position", posCurve);
+    additiveClip.addCurveBinding("", DirectLight, "color", colorCurve);
+    additiveClip.addCurveBinding("", Transform, "rotationQuaternion", rotCurve);
+
+    const additiveLayer = new AnimatorControllerLayer("additive");
+    additiveLayer.blendingMode = AnimatorLayerBlendingMode.Additive;
+    additiveLayer.weight = 0.5;
+    const stateMachine = new AnimatorStateMachine();
+    const state = stateMachine.addState("add");
+    state.clip = additiveClip;
+    state.wrapMode = WrapMode.Once;
+    additiveLayer.stateMachine = stateMachine;
+    localAnimator.animatorController.addLayer(additiveLayer);
+
+    const expectedRotY = 1 / Math.sqrt(5);
+    const expectedRotW = 2 / Math.sqrt(5);
+    const expectWeightedPose = () => {
+      expect(entity.transform.position.x).toBeCloseTo(12, 5);
+      expect(entity.transform.position.y).toBeCloseTo(1, 5);
+      expect(entity.transform.position.z).toBeCloseTo(0, 5);
+      expect(light.color.r).toBeCloseTo(0.4, 5);
+      expect(light.color.g).toBeCloseTo(0.6, 5);
+      expect(light.color.b).toBeCloseTo(0.8, 5);
+      expect(light.color.a).toBeCloseTo(0.7, 5);
+      expect(entity.transform.rotationQuaternion.x).toBeCloseTo(0, 5);
+      expect(entity.transform.rotationQuaternion.y).toBeCloseTo(expectedRotY, 5);
+      expect(entity.transform.rotationQuaternion.z).toBeCloseTo(0, 5);
+      expect(entity.transform.rotationQuaternion.w).toBeCloseTo(expectedRotW, 5);
+    };
+
+    try {
+      localAnimator.play("add", 1);
+      updateAnimator(localAnimator, 1);
+      expectWeightedPose();
+      for (let i = 0; i < 3; i++) {
+        updateAnimator(localAnimator, 0.1);
+        expectWeightedPose();
+      }
+      // Weight 0 must not permanently zero the stored finalValue when weight is restored.
+      additiveLayer.weight = 0;
+      updateAnimator(localAnimator, 0.1);
+      expect(entity.transform.position.x).toBeCloseTo(10, 5);
+      expect(light.color.r).toBeCloseTo(0.2, 5);
+      expect(entity.transform.rotationQuaternion.w).toBeCloseTo(1, 5);
+      additiveLayer.weight = 0.5;
+      updateAnimator(localAnimator, 0.1);
+      expectWeightedPose();
+    } finally {
+      entity.destroy();
+      additiveClip.destroy();
+      baseClip.destroy();
+    }
+  });
+
+  it("tracks shared curves and forgets replaced and cleared bindings", () => {
+    const { clip, entity } = createLoopAnimator();
+    const otherClip = new AnimationClip("other-clip");
+    const curve = clip.curveBindings[0].curve as AnimationFloatCurve;
+    const replacement = new AnimationFloatCurve();
+    replacement.addKey({ time: 0.5, value: 0 });
+    clip.addCurveBinding("", Transform, "position.y", curve);
+    otherClip.addCurveBinding("", Transform, "position.z", curve);
+
+    clip.curveBindings[0].curve = replacement;
+    curve.setKey(1, { time: 2, value: 2 });
+    expect(clip.length).toBe(2);
+    expect(otherClip.length).toBe(2);
+
+    clip.curveBindings[1].curve = replacement;
+    expect(clip.length).toBe(0.5);
+    curve.removeKey(1);
+    expect(clip.length).toBe(0.5);
+    expect(otherClip.length).toBe(0);
+    replacement.setKey(0, { time: 3, value: 1 });
+    expect(clip.length).toBe(3);
+
+    curve.addKey({ time: 1, value: 1 });
+    replacement.clearKeys();
+    clip.addCurveBinding("", Transform, "position.z", curve);
+    expect(clip.length).toBe(1);
+
+    clip.clearCurveBindings();
+    replacement.addKey({ time: 2, value: 2 });
+    expect(clip.length).toBe(0);
+    clip.destroy();
+    otherClip.destroy();
+    entity.destroy();
+  });
+
+  it("samples a replacement curve with its own value type", () => {
+    class Target extends Script {
+      value: number | Vector3 = 0;
+    }
+    const entity = new Entity(engine);
+    const target = entity.addComponent(Target);
+    const clip = new AnimationClip("replacement");
+    const scalar = new AnimationFloatCurve();
+    scalar.addKey({ time: 0, value: 5 });
+    clip.addCurveBinding("", Target, "value", scalar);
+
+    try {
+      clip.sampleAnimation(entity, 0);
+      expect(target.value).toBe(5);
+      const vector = new AnimationVector3Curve();
+      vector.addKey({ time: 0, value: new Vector3(1, 2, 3) });
+      target.value = new Vector3();
+      clip.curveBindings[0].curve = vector;
+      clip.sampleAnimation(entity, 0);
+      expect(target.value).toMatchObject({ x: 1, y: 2, z: 3 });
+    } finally {
+      clip.destroy();
+      entity.destroy();
+    }
   });
 
   it("animator speed value", () => {

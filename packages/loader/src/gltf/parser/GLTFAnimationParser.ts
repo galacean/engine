@@ -4,23 +4,13 @@ import {
   AnimationQuaternionCurve,
   AnimationVector3Curve,
   AssetPromise,
-  Component,
-  ComponentConstructor,
   Entity,
   InterpolationType,
-  Keyframe,
   SkinnedMeshRenderer,
   Transform,
   TypedArray
 } from "@galacean/engine-core";
-import { Quaternion, Vector3, Vector4 } from "@galacean/engine-math";
-import {
-  AccessorType,
-  AnimationChannelTargetPath,
-  AnimationSamplerInterpolation,
-  IAnimation,
-  IAnimationChannel
-} from "../GLTFSchema";
+import { AnimationChannelTargetPath, AnimationSamplerInterpolation, IAnimation } from "../GLTFSchema";
 import { GLTFUtils } from "../GLTFUtils";
 import { GLTFParser } from "./GLTFParser";
 import { GLTFParserContext, GLTFParserType, registerGLTFParser } from "./GLTFParserContext";
@@ -35,198 +25,212 @@ export class GLTFAnimationParser extends GLTFParser {
     animationClip: AnimationClip,
     animationInfo: IAnimation
   ): AssetPromise<AnimationClip> {
-    const { glTF } = context;
-    const { accessors, bufferViews } = glTF;
     const { channels, samplers } = animationInfo;
-    const len = samplers.length;
-    const sampleDataCollection = new Array<SampleData>(len);
+    const { nodes, meshes } = context.glTF;
     const entities = context.get<Entity>(GLTFParserType.Entity);
-
-    let duration = -1;
-    const promises = new Array<AssetPromise<void | Entity[] | null>>();
-
-    // parse samplers
-    for (let j = 0, m = len; j < m; j++) {
-      const glTFSampler = samplers[j];
-      const inputAccessor = accessors![glTFSampler.input];
-      const outputAccessor = accessors![glTFSampler.output];
-
-      const promise = AssetPromise.all([
-        GLTFUtils.getAccessorBuffer(context, bufferViews, inputAccessor),
-        GLTFUtils.getAccessorBuffer(context, bufferViews, outputAccessor)
-      ]).then((bufferInfos) => {
-        const input = bufferInfos[0].data;
-        let output = bufferInfos[1].data;
-        if (outputAccessor.normalized) {
-          const scale = GLTFUtils.getNormalizedComponentScale(outputAccessor.componentType);
-          const scaled = new Float32Array(output.length);
-          for (let k = 0, v = output.length; k < v; k++) {
-            scaled[k] = output[k] * scale;
-          }
-          output = scaled;
-        }
-
-        const outputStride = output.length / input.length;
-
-        const interpolation = glTFSampler.interpolation ?? AnimationSamplerInterpolation.Linear;
-        let samplerInterpolation: InterpolationType;
-        switch (interpolation) {
-          case AnimationSamplerInterpolation.CubicSpine:
-            samplerInterpolation = InterpolationType.CubicSpine;
-            break;
-          case AnimationSamplerInterpolation.Step:
-            samplerInterpolation = InterpolationType.Step;
-            break;
-          case AnimationSamplerInterpolation.Linear:
-            samplerInterpolation = InterpolationType.Linear;
-            break;
-        }
-
-        const maxTime = input[input.length - 1];
-        if (maxTime > duration) {
-          duration = maxTime;
-        }
-
-        sampleDataCollection[j] = {
-          type: outputAccessor.type,
-          interpolation: samplerInterpolation,
-          input,
-          output,
-          outputSize: outputStride
-        };
-      });
-      promises.push(promise);
-    }
-
-    promises.push(context.get<Entity>(GLTFParserType.Scene));
-
-    return AssetPromise.all(promises).then(() => {
+    const bindings = context.get<Entity>(GLTFParserType.Scene).then(() => {
+      // Cache paths after scene extensions finish and scope them to this clip
+      const paths: (string | null | undefined)[] = [];
+      const sceneRoots = context.glTFResource.sceneRoots;
+      const samples = new Map<number, TypedArray>();
       for (let j = 0, m = channels.length; j < m; j++) {
-        const glTFChannel = channels[j];
-        const { target } = glTFChannel;
-        const channelTargetEntity = entities[target.node];
-
-        let relativePath = "";
-        let entity = channelTargetEntity;
-        while (entity.parent) {
-          relativePath = relativePath === "" ? `${entity.name}` : `${entity.name}/${relativePath}`;
-          entity = entity.parent;
+        const {
+          sampler,
+          target: { node }
+        } = channels[j];
+        if (node === undefined) continue;
+        if (paths[node] === undefined) {
+          let entity = entities[node];
+          let path = "";
+          while (entity.parent) {
+            path = path === "" ? entity.name : `${entity.name}/${path}`;
+            entity = entity.parent;
+          }
+          paths[node] = sceneRoots.indexOf(entity) === -1 ? null : path;
         }
 
-        // If the target node is in the default scene, relativePath will be empty
-        if (context.glTFResource.sceneRoots.indexOf(entity) === -1) {
-          continue;
-        }
+        if (paths[node] === null) continue;
+        const { input, output } = samplers[sampler];
+        samples.set(input, null!);
+        samples.set(output, null!);
+      }
+      return { paths, samples };
+    });
 
-        let ComponentType!: ComponentConstructor<Component>;
-        let propertyName!: string;
+    return this._loadSamplerAccessors(context, animationInfo, bindings).then(({ paths, samples }) => {
+      for (let j = 0, m = channels.length; j < m; j++) {
+        const { sampler: samplerIndex, target } = channels[j];
+        const relativePath = paths[target.node];
+        if (relativePath == null) continue;
+
+        let curve: AnimationVector3Curve | AnimationQuaternionCurve | AnimationFloatArrayCurve;
+        let propertyName: string;
         switch (target.path) {
           case AnimationChannelTargetPath.TRANSLATION:
-            ComponentType = Transform;
+            curve = new AnimationVector3Curve();
             propertyName = "position";
             break;
           case AnimationChannelTargetPath.ROTATION:
-            ComponentType = Transform;
+            curve = new AnimationQuaternionCurve();
             propertyName = "rotationQuaternion";
             break;
           case AnimationChannelTargetPath.SCALE:
-            ComponentType = Transform;
+            curve = new AnimationVector3Curve();
             propertyName = "scale";
             break;
           case AnimationChannelTargetPath.WEIGHTS:
-            ComponentType = SkinnedMeshRenderer;
+            curve = new AnimationFloatArrayCurve();
             propertyName = "blendShapeWeights";
             break;
           default:
+            continue;
         }
 
-        const curve = this._addCurve(target.path, glTFChannel, sampleDataCollection);
+        const { input, output, interpolation } = samplers[samplerIndex];
+        switch (interpolation) {
+          case AnimationSamplerInterpolation.CubicSpine:
+            curve.interpolation = InterpolationType.CubicSpine;
+            break;
+          case AnimationSamplerInterpolation.Step:
+            curve.interpolation = InterpolationType.Step;
+            break;
+        }
+        curve._setKeyBuffers(
+          samples.get(input)!,
+          samples.get(output)!,
+          curve.interpolation === InterpolationType.CubicSpine
+        );
 
         if (target.path === AnimationChannelTargetPath.WEIGHTS) {
-          const mesh = glTF.nodes![target.node].mesh;
-          for (let i = 0, n = glTF.meshes![mesh!].primitives.length; i < n; i++) {
-            animationClip.addCurveBinding(relativePath, ComponentType, i, propertyName, curve);
+          const mesh = nodes![target.node].mesh;
+          for (let i = 0, n = meshes![mesh!].primitives.length; i < n; i++) {
+            animationClip.addCurveBinding(relativePath!, SkinnedMeshRenderer, i, propertyName, curve);
           }
         } else {
-          animationClip.addCurveBinding(relativePath, ComponentType, propertyName, curve);
+          animationClip.addCurveBinding(relativePath!, Transform, propertyName, curve);
         }
       }
       return animationClip;
     });
   }
 
-  private static _addCurve(
-    animationChannelTargetPath: AnimationChannelTargetPath,
-    glTFChannel: IAnimationChannel,
-    sampleDataCollection: SampleData[]
-  ) {
-    const sampleData = sampleDataCollection[glTFChannel.sampler];
-    const { input, output, outputSize } = sampleData;
+  private static _loadSamplerAccessors(
+    context: GLTFParserContext,
+    { channels, samplers }: IAnimation,
+    bindings: AssetPromise<ClipBindings>
+  ): AssetPromise<ClipBindings> {
+    const { accessors, bufferViews } = context.glTF;
+    const requested = new Set<number>();
+    const unpacked = new Map<number, TypedArray>();
+    const byView = new Map<number, { indices: number[]; data?: Uint8Array }>();
+    const pending: AssetPromise<void>[] = [];
 
-    switch (animationChannelTargetPath) {
-      case AnimationChannelTargetPath.TRANSLATION:
-      case AnimationChannelTargetPath.SCALE: {
-        const curve = new AnimationVector3Curve();
-        const interpolation = (curve.interpolation = sampleData.interpolation);
-
-        let offset = 0;
-        for (let i = 0, n = input.length; i < n; i++) {
-          const keyframe = new Keyframe<Vector3>();
-          keyframe.time = input[i];
-          if (interpolation === InterpolationType.CubicSpine) {
-            keyframe.inTangent = new Vector3(output[offset++], output[offset++], output[offset++]);
-            keyframe.value = new Vector3(output[offset++], output[offset++], output[offset++]);
-            keyframe.outTangent = new Vector3(output[offset++], output[offset++], output[offset++]);
-          } else {
-            keyframe.value = new Vector3(output[offset++], output[offset++], output[offset++]);
-          }
-          curve.addKey(keyframe);
-        }
-        return curve;
+    function request(index: number): void {
+      if (requested.has(index)) return;
+      requested.add(index);
+      const accessor = accessors![index];
+      const { bufferView: viewIndex, sparse } = accessor;
+      if (viewIndex === undefined || sparse) {
+        pending.push(
+          GLTFUtils.getAccessorBuffer(context, bufferViews, accessor).then(({ data }) => {
+            unpacked.set(index, data);
+          })
+        );
+        return;
       }
-      case AnimationChannelTargetPath.ROTATION: {
-        const curve = new AnimationQuaternionCurve();
-        const interpolation = (curve.interpolation = sampleData.interpolation);
 
-        let offset = 0;
-        for (let i = 0, n = input.length; i < n; i++) {
-          const keyframe = new Keyframe<Quaternion>();
-          keyframe.time = input[i];
-          if (interpolation === InterpolationType.CubicSpine) {
-            keyframe.inTangent = new Vector4(output[offset++], output[offset++], output[offset++], output[offset++]);
-            keyframe.value = new Quaternion(output[offset++], output[offset++], output[offset++], output[offset++]);
-            keyframe.outTangent = new Vector4(output[offset++], output[offset++], output[offset++], output[offset++]);
-          } else {
-            keyframe.value = new Quaternion(output[offset++], output[offset++], output[offset++], output[offset++]);
-          }
-          curve.addKey(keyframe);
-        }
-        return curve;
-      }
-      case AnimationChannelTargetPath.WEIGHTS: {
-        const curve = new AnimationFloatArrayCurve();
-        curve.interpolation = sampleData.interpolation;
-
-        let offset = 0;
-        for (let i = 0, n = input.length; i < n; i++) {
-          const keyframe = new Keyframe<Float32Array>();
-          keyframe.time = input[i];
-          if (curve.interpolation === InterpolationType.CubicSpine) {
-            keyframe.inTangent = Array.from(output.subarray(offset, offset + outputSize));
-            offset += outputSize;
-            keyframe.value = output.slice(offset, offset + outputSize) as Float32Array;
-            offset += outputSize;
-            keyframe.outTangent = Array.from(output.subarray(offset, offset + outputSize));
-            offset += outputSize;
-          } else {
-            keyframe.value = output.slice(offset, offset + outputSize) as Float32Array;
-            offset += outputSize;
-          }
-          curve.addKey(keyframe);
-        }
-        return curve;
+      const group = byView.get(viewIndex);
+      if (group) {
+        group.indices.push(index);
+      } else {
+        byView.set(viewIndex, { indices: [index] });
       }
     }
+
+    for (let i = 0, n = channels.length; i < n; i++) {
+      const channel = channels[i];
+      if (channel.target.node === undefined) continue;
+      const { input, output } = samplers[channel.sampler];
+      request(input);
+      request(output);
+    }
+
+    byView.forEach((group, viewIndex) => {
+      pending.push(
+        context.get<Uint8Array>(GLTFParserType.BufferView, viewIndex).then((view) => {
+          group.data = view;
+        })
+      );
+    });
+
+    return AssetPromise.all([bindings, AssetPromise.all(pending)]).then(([result]) => {
+      const { samples } = result;
+      const copies: { index: number; data: TypedArray; offset: number }[] = [];
+      let packBytes = 0;
+      let sharedSource: ArrayBuffer | null | undefined;
+
+      function queueAccessor(index: number, data: TypedArray): void {
+        const normalized = accessors![index].normalized;
+        if (!normalized && data.byteLength === data.buffer.byteLength) {
+          samples.set(index, data);
+          return;
+        }
+        sharedSource = normalized || (sharedSource !== undefined && sharedSource !== data.buffer) ? null : data.buffer;
+        const align = normalized ? Float32Array.BYTES_PER_ELEMENT : data.BYTES_PER_ELEMENT;
+        const offset = Math.ceil(packBytes / align) * align;
+        copies.push({ index, data, offset });
+        packBytes = offset + data.length * align;
+      }
+
+      byView.forEach(({ data, indices }) => {
+        const { buffer, byteOffset: viewOffset } = data!;
+        for (let i = 0, n = indices.length; i < n; i++) {
+          const index = indices[i];
+          if (!samples.has(index)) continue;
+          const { byteOffset = 0, count, type, componentType } = accessors![index];
+          const ArrayType = GLTFUtils.getComponentType(componentType);
+          queueAccessor(
+            index,
+            new ArrayType(buffer, viewOffset + byteOffset, count * GLTFUtils.getAccessorTypeSize(type))
+          );
+        }
+      });
+      unpacked.forEach((data, index) => {
+        if (samples.has(index)) queueAccessor(index, data);
+      });
+
+      if (copies.length) {
+        // Clips can share the same raw backing when copying would not reduce memory
+        if (sharedSource && sharedSource.byteLength <= packBytes) {
+          for (let i = 0, n = copies.length; i < n; i++) {
+            const { index, data } = copies[i];
+            samples.set(index, data);
+          }
+          return result;
+        }
+
+        const slab = new ArrayBuffer(packBytes);
+        for (let i = 0, n = copies.length; i < n; i++) {
+          const { index, data, offset } = copies[i];
+          const { componentType, normalized } = accessors![index];
+          let values: TypedArray;
+          if (normalized) {
+            const scale = GLTFUtils.getNormalizedComponentScale(componentType);
+            values = new Float32Array(slab, offset, data.length);
+            for (let j = 0, m = data.length; j < m; j++) {
+              values[j] = Math.max(-1, data[j] * scale);
+            }
+          } else {
+            const ArrayType = GLTFUtils.getComponentType(componentType);
+            values = new ArrayType(slab, offset, data.length);
+            values.set(data);
+          }
+          samples.set(index, values);
+        }
+      }
+
+      return result;
+    });
   }
 
   parse(context: GLTFParserContext, index: number): AssetPromise<AnimationClip> {
@@ -245,10 +249,7 @@ export class GLTFAnimationParser extends GLTFParser {
   }
 }
 
-interface SampleData {
-  type: AccessorType;
-  input: TypedArray;
-  output: TypedArray;
-  interpolation: InterpolationType;
-  outputSize: number;
+interface ClipBindings {
+  paths: (string | null | undefined)[];
+  samples: Map<number, TypedArray>;
 }

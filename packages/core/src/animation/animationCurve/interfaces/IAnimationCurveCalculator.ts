@@ -1,22 +1,34 @@
 import { AnimationCurveLayerOwner } from "../../internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "../../internal/animationCurveOwner/AnimationCurveOwner";
-import { Keyframe, KeyframeValueType } from "../../Keyframe";
+import { KeyframeValueType } from "../../Keyframe";
 
 /**
  * @internal
  */
-export interface IAnimationCurveCalculator<V extends KeyframeValueType> {
-  _isCopyMode: boolean;
-  _supportInterpolationMode: boolean;
+export type IAnimationCurveCalculator<V extends KeyframeValueType> =
+  | IAnimationValueCurveCalculator<V>
+  | IAnimationCopyCurveCalculator<V>;
 
-  _initializeOwner(owner: AnimationCurveOwner<V>);
-  _initializeLayerOwner(owner: AnimationCurveLayerOwner);
-  _setValue(src: V, out?: V): V;
+interface IAnimationValueCurveCalculator<V extends KeyframeValueType> {
+  readonly _isCopyMode: false;
+  readonly _supportInterpolationMode: boolean;
 
-  // Lerp need
-  _lerpValue?(src: V, dest: V, weight: number, out?: V): V;
-  _additiveValue?(additive: V, weight: number, srcOut: V): V;
-  _subtractValue?(src: V, base: V, out?: V): V;
-  _getZeroValue?(out?: V): V;
-  _hermiteInterpolationValue?(frame: Keyframe<V>, nextFrame: Keyframe<V>, t: number, dur: number, out?: V): V;
+  _lerpValue?(source: V, target: V, weight: number): V;
+  _additiveValue?(value: V, weight: number, base: V): V;
+  _subtractValue?(source: V, base: V): V;
+  _getZeroValue?(): V;
+}
+
+interface IAnimationCopyCurveCalculator<V extends KeyframeValueType> {
+  readonly _isCopyMode: true;
+  readonly _supportInterpolationMode: boolean;
+
+  _initializeOwner(owner: AnimationCurveOwner<V>): void;
+  _initializeLayerOwner(owner: AnimationCurveLayerOwner): void;
+  _setValue(source: V, out: V): V;
+
+  _lerpValue?(source: V, target: V, weight: number, out: V): V;
+  _additiveValue?(value: V, weight: number, out: V): V;
+  _subtractValue?(source: V, base: V, out: V): V;
+  _getZeroValue?(out: V, reference?: V): V;
 }
