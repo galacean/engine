@@ -6,6 +6,7 @@ import { Renderer, RendererUpdateFlags } from "../Renderer";
 import { Logger } from "../base/Logger";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Mesh, MeshModifyFlags } from "../graphic/Mesh";
+import { Primitive } from "../graphic/Primitive";
 import { ShaderMacro } from "../shader/ShaderMacro";
 
 /**
@@ -20,11 +21,17 @@ export class MeshRenderer extends Renderer {
   private static _normalMacro = ShaderMacro.getByName("RENDERER_HAS_NORMAL");
   private static _tangentMacro = ShaderMacro.getByName("RENDERER_HAS_TANGENT");
 
-  private _enableVertexColor: boolean = false;
-
   /** @internal */
   @ignoreClone
   _mesh: Mesh;
+
+  private _enableVertexColor: boolean = false;
+  @ignoreClone
+  protected _overridePrimitive: Primitive | null = null;
+  @ignoreClone
+  protected _overrideWorldBounds: BoundingBox | null = null;
+  @ignoreClone
+  private _overrideInvertFrontFace: boolean = false;
 
   /**
    * Mesh assigned to the renderer.
@@ -64,15 +71,35 @@ export class MeshRenderer extends Renderer {
   /**
    * @internal
    */
-  protected override _onDestroy(): void {
-    const mesh = this._mesh;
-    if (mesh) {
-      mesh.destroyed || this._addResourceReferCount(mesh, -1);
-      mesh._updateFlagManager.removeListener(this._onMeshChanged);
-      this._mesh = null!;
-    }
+  _setRenderOverride(primitive: Primitive | null, worldBounds: BoundingBox | null, invertFrontFace = false): void {
+    if (primitive !== this._overridePrimitive) this._dirtyUpdateFlag |= MeshRendererUpdateFlags.All;
+    else if (worldBounds !== this._overrideWorldBounds || invertFrontFace !== this._overrideInvertFrontFace)
+      this._markOverrideBoundsDirty();
+    this._overridePrimitive = primitive;
+    this._overrideWorldBounds = worldBounds;
+    this._overrideInvertFrontFace = invertFrontFace;
+  }
 
-    super._onDestroy();
+  /**
+   * @internal
+   */
+  _markOverrideBoundsDirty(): void {
+    this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;
+  }
+
+  /**
+   * @internal
+   */
+  override _updateTransformShaderData(context: RenderContext, onlyMVP: boolean): void {
+    if (this._overridePrimitive) this._updateWorldSpaceTransformShaderData(context, onlyMVP);
+    else super._updateTransformShaderData(context, onlyMVP);
+  }
+
+  /**
+   * @internal
+   */
+  override _isFrontFaceInvert(): boolean {
+    return this._overridePrimitive ? this._overrideInvertFrontFace : super._isFrontFaceInvert();
   }
 
   /**
@@ -102,7 +129,55 @@ export class MeshRenderer extends Renderer {
   /**
    * @internal
    */
+  override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
+    if (this._overridePrimitive || (<MeshRenderer>curElement.component)._overridePrimitive) return false;
+    const curShaderData = curElement.component.shaderData;
+    return (
+      preElement.primitive === curElement.primitive &&
+      preElement.subPrimitive === curElement.subPrimitive &&
+      preElement.material === curElement.material &&
+      this._isFrontFaceInvert() === (<MeshRenderer>curElement.component)._isFrontFaceInvert() &&
+      this.shaderData._macroCollection.isEqual(curShaderData._macroCollection) &&
+      // Renderer-group samplers/arrays are shared across the whole instanced draw call
+      this.shaderData._matchesRendererBatchShared(curShaderData)
+    );
+  }
+
+  /**
+   * @internal
+   */
+  override _batch(preElement: RenderElement | null, curElement: RenderElement): void {
+    if (!preElement) return;
+    const renderers = preElement.instancedRenderers;
+    if (renderers.length === 0) {
+      renderers.push(preElement.component);
+    }
+    renderers.push(curElement.component);
+  }
+
+  /**
+   * @internal
+   */
+  protected override _onDestroy(): void {
+    this._setRenderOverride(null, null);
+    const mesh = this._mesh;
+    if (mesh) {
+      mesh.destroyed || this._addResourceReferCount(mesh, -1);
+      mesh._updateFlagManager.removeListener(this._onMeshChanged);
+      this._mesh = null!;
+    }
+
+    super._onDestroy();
+  }
+
+  /**
+   * @internal
+   */
   protected override _updateBounds(worldBounds: BoundingBox): void {
+    if (this._overrideWorldBounds) {
+      worldBounds.copyFrom(this._overrideWorldBounds);
+      return;
+    }
     const mesh = this._mesh;
     if (mesh) {
       const localBounds = mesh.bounds;
@@ -119,9 +194,10 @@ export class MeshRenderer extends Renderer {
    */
   protected override _render(context: RenderContext): void {
     const mesh = this._mesh;
+    const primitive = this._overridePrimitive ?? mesh._primitive;
     if (this._dirtyUpdateFlag & MeshRendererUpdateFlags.VertexElementMacro) {
       const shaderData = this.shaderData;
-      const vertexElements = mesh._primitive.vertexElements;
+      const vertexElements = primitive.vertexElements;
 
       shaderData.disableMacro(MeshRenderer._uvMacro);
       shaderData.disableMacro(MeshRenderer._uv1Macro);
@@ -167,42 +243,15 @@ export class MeshRenderer extends Renderer {
       }
 
       const renderElement = renderElementPool.get();
-      renderElement.set(this, material, mesh._primitive, subMeshes[i]);
+      renderElement.set(this, material, primitive, subMeshes[i]);
       renderElement.priority = priority;
       renderElement.distanceForSort = distanceForSort;
       renderPipeline.pushRenderElement(context, renderElement);
     }
   }
 
-  /**
-   * @internal
-   */
-  override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
-    const curShaderData = curElement.component.shaderData;
-    return (
-      preElement.primitive === curElement.primitive &&
-      preElement.subPrimitive === curElement.subPrimitive &&
-      preElement.material === curElement.material &&
-      this._isFrontFaceInvert() === (<MeshRenderer>curElement.component)._isFrontFaceInvert() &&
-      this.shaderData._macroCollection.isEqual(curShaderData._macroCollection) &&
-      // Renderer-group samplers/arrays are shared across the whole instanced draw call
-      this.shaderData._matchesRendererBatchShared(curShaderData)
-    );
-  }
-
-  /**
-   * @internal
-   */
-  override _batch(preElement: RenderElement | null, curElement: RenderElement): void {
-    if (!preElement) return;
-    const renderers = preElement.instancedRenderers;
-    if (renderers.length === 0) {
-      renderers.push(preElement.component);
-    }
-    renderers.push(curElement.component);
-  }
-
   private _setMesh(mesh: Mesh): void {
+    this._setRenderOverride(null, null);
     const lastMesh = this._mesh;
     if (lastMesh) {
       this._addResourceReferCount(lastMesh, -1);

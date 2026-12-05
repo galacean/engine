@@ -161,6 +161,9 @@ importers:
       '@galacean/engine':
         specifier: workspace:*
         version: link:../packages/galacean
+      '@galacean/engine-cloth':
+        specifier: workspace:*
+        version: link:../packages/cloth
       '@galacean/engine-core':
         specifier: workspace:*
         version: link:../packages/core
@@ -210,6 +213,12 @@ importers:
       vite:
         specifier: ^4.4.4
         version: 4.5.14(@types/node@18.19.64)(sass@1.81.0)(terser@5.44.1)
+
+  packages/cloth:
+    devDependencies:
+      '@galacean/engine':
+        specifier: workspace:*
+        version: link:../galacean
 
   packages/core:
     dependencies:
@@ -399,6 +408,9 @@ importers:
       '@galacean/engine':
         specifier: workspace:*
         version: link:../packages/galacean
+      '@galacean/engine-cloth':
+        specifier: workspace:*
+        version: link:../packages/cloth
       '@galacean/engine-core':
         specifier: workspace:*
         version: link:../packages/core

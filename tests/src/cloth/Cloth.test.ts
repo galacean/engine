@@ -1,0 +1,508 @@
+import {
+  Buffer,
+  BufferBindFlag,
+  BufferUsage,
+  Camera,
+  MeshRenderer,
+  MeshTopology,
+  ModelMesh,
+  PrimitiveMesh,
+  SkinnedMeshRenderer,
+  Vector2,
+  Vector3,
+  VertexAttribute,
+  VertexElement,
+  VertexElementFormat
+} from "@galacean/engine";
+import { HeadlessEngine } from "@galacean/engine-rhi-null";
+import {
+  Cloth,
+  ClothRuntime,
+  ClothPlaneCollider,
+  ClothSphereCollider,
+  ClothCapsuleCollider,
+  ClothBoxCollider
+} from "@galacean/engine-cloth";
+import { beforeAll, beforeEach, afterEach, expect, it, vi } from "vitest";
+
+let engine: HeadlessEngine;
+let clock: number;
+beforeAll(() => ClothRuntime.initialize());
+beforeEach(async () => {
+  clock = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  engine = await HeadlessEngine.create();
+});
+afterEach(() => {
+  engine.destroy();
+  vi.restoreAllMocks();
+});
+
+function tick() {
+  clock += 1000 / 240;
+  engine.update();
+}
+function entity() {
+  return engine.sceneManager.activeScene!.createRootEntity();
+}
+function mesh(points: number[][], indices?: Uint8Array | Uint16Array | Uint32Array, topology = MeshTopology.Triangles) {
+  const m = new ModelMesh(engine);
+  m.setPositions(points.map(([x, y, z]) => new Vector3(x, y, z)));
+  if (indices) m.setIndices(indices);
+  m.uploadData(true);
+  m.addSubMesh(0, indices?.length ?? points.length, topology);
+  return m;
+}
+function cloth(m: ModelMesh) {
+  const root = entity(),
+    renderer = root.addComponent(MeshRenderer);
+  renderer.mesh = m;
+  const component = root.addComponent(Cloth);
+  component.gravity.set(0, 0, 0);
+  return { root, renderer, component };
+}
+function vertices(renderer: MeshRenderer) {
+  const primitive = renderer["_overridePrimitive"]!;
+  const slot = primitive._vertexElementMap.POSITION.bindingIndex;
+  const buffer = primitive.vertexBufferBindings[slot]!.buffer;
+  const result = new Float32Array(buffer.byteLength / 4);
+  buffer.getData(result);
+  return result;
+}
+
+it.each([false, true])("continues simulating without rendering support (active camera %s)", (withCamera) => {
+  const { renderer, component } = cloth(
+    mesh([
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0]
+    ])
+  );
+  if (withCamera) {
+    const camera = entity().addComponent(Camera);
+    expect(camera.pixelViewport.width).toBeGreaterThan(0);
+    expect(camera.pixelViewport.height).toBeGreaterThan(0);
+  }
+  component.gravity.y = -9.81;
+  tick();
+  const initial = vertices(renderer)[1];
+  tick();
+  tick();
+  tick();
+  expect(vertices(renderer)[1]).toBeLessThan(initial);
+  expect(renderer._renderFrameCount).toBeUndefined();
+});
+
+it("welds UV seams, preserves hard normal groups and rejects competing welded anchors", () => {
+  const m = new ModelMesh(engine);
+  const points = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 0],
+    [0, 0, 1],
+    [1, 0, 0]
+  ];
+  m.setPositions(points.map(([x, y, z]) => new Vector3(x, y, z)));
+  const diagonal = new Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
+  m.setNormals([
+    diagonal,
+    new Vector3(0, 0, 1),
+    new Vector3(0, 0, 1),
+    diagonal,
+    new Vector3(0, 1, 0),
+    new Vector3(0, 1, 0)
+  ]);
+  m.setUVs([
+    new Vector2(0, 0),
+    new Vector2(1, 0),
+    new Vector2(0, 1),
+    new Vector2(1, 1),
+    new Vector2(0, 1),
+    new Vector2(1, 0)
+  ]);
+  m.uploadData(true);
+  m.addSubMesh(0, 6);
+  const { component, renderer } = cloth(m);
+  const anchor = entity();
+  component.setPins([{ vertex: 0, target: anchor }]);
+  tick();
+  let v = vertices(renderer);
+  expect(v[4]).toBeCloseTo(Math.SQRT1_2, 5);
+  expect([...v.slice(3, 6)]).toEqual([...v.slice(21, 24)]);
+  expect([...v.slice(9, 12)]).toEqual([0, 0, 1]);
+  expect([...v.slice(33, 36)]).toEqual([0, 1, 0]);
+  expect(() =>
+    component.setPins([
+      { vertex: 0, target: anchor },
+      { vertex: 3, target: entity() }
+    ])
+  ).toThrow(/welded/);
+  anchor.transform.position.x = 0.5;
+  tick();
+  v = vertices(renderer);
+  expect(v[0]).toBeCloseTo(0.5, 5);
+  expect([...v.slice(0, 3)]).toEqual([...v.slice(18, 21)]);
+  component.weldVertices = false;
+  tick();
+  expect(vertices(renderer)[21 + 2]).not.toBeCloseTo(vertices(renderer)[3 + 2], 2);
+});
+
+it("reads each released buffer once, keeps static streams and survives shared WASM memory growth", () => {
+  const m = PrimitiveMesh.createPlane(engine, 2, 2);
+  const buffers = new Set(m.vertexBufferBindings.map((b) => b!.buffer));
+  buffers.add(m._primitive.indexBufferBinding!.buffer);
+  const reads = [...buffers].filter((b) => !b.readable).map((b) => vi.spyOn(b, "getData"));
+  expect(reads.length).toBeGreaterThan(0);
+  const { component, renderer } = cloth(m);
+  tick();
+  reads.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1));
+  const p = renderer["_overridePrimitive"]!;
+  expect(p.indexBufferBinding).toBe(m._primitive.indexBufferBinding);
+  expect(p._vertexElementMap.TEXCOORD_0).toBe(m._primitive._vertexElementMap.TEXCOORD_0);
+  expect(p._vertexElementMap.POSITION.bindingIndex).not.toBe(m._primitive._vertexElementMap.POSITION.bindingIndex);
+  expect(p._vertexElementMap.TANGENT).toBeTruthy();
+  const old = ClothRuntime._api.memory.buffer;
+  ClothRuntime._api.memory.grow(2);
+  expect(old.byteLength).toBe(0);
+  const gravity = component.gravity;
+  component.gravity = new Vector3(0, -20, 0);
+  expect(component.gravity).toBe(gravity);
+  tick();
+  expect(vertices(renderer)[1]).toBeLessThan(0);
+  reads.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1));
+});
+
+it.each([
+  [Uint8Array, MeshTopology.Triangles, [0, 1, 2, 2, 1, 3]],
+  [Uint16Array, MeshTopology.TriangleStrip, [0, 1, 2, 3]],
+  [Uint32Array, MeshTopology.TriangleFan, [0, 1, 3, 2]],
+  [Uint8Array, MeshTopology.TriangleStrip, [0, 1, 2, 255, 2, 1, 3]]
+] as const)("decodes %s indices and triangle topology %s", (Type, topology, indices) => {
+  const { renderer } = cloth(
+    mesh(
+      [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+        [1, 1, 0]
+      ],
+      new Type(indices),
+      topology
+    )
+  );
+  tick();
+  const output = vertices(renderer);
+  for (let i = 0; i < 4; i++) expect([...output.slice(i * 6 + 3, i * 6 + 6)]).toEqual([0, 0, 1]);
+});
+
+it("decodes signed-normalized positions, non-indexed triangles and separate colorRed soft weights", () => {
+  const m = new ModelMesh(engine);
+  m.setVertexElements([
+    new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.NormalizedByte4, 0),
+    new VertexElement(VertexAttribute.Color, 0, VertexElementFormat.NormalizedUByte4, 1)
+  ]);
+  m.setVertexBufferBinding(
+    new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Int8Array([-128, 0, 0, 0, 127, 0, 0, 0, 0, 127, 0, 0]),
+      BufferUsage.Static
+    ),
+    4,
+    0
+  );
+  m.setVertexBufferBinding(
+    new Buffer(engine, BufferBindFlag.VertexBuffer, new Uint8Array([255, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0])),
+    4,
+    1
+  );
+  m.addSubMesh(0, 3);
+  const { root, component, renderer } = cloth(m);
+  component.stretchCompliance = 1e12;
+  component.tetherSlack = 100;
+  component.setPins([], "colorRed");
+  tick();
+  expect(vertices(renderer)[0]).toBe(-1);
+  root.transform.position.x = 1;
+  tick();
+  const output = vertices(renderer);
+  expect(output[0]).toBeCloseTo(0, 5);
+  expect(output[6]).toBeCloseTo(1 + 128 / 255, 5);
+  expect(output[12]).toBeCloseTo(0, 5);
+});
+
+it("selects hard anchors by world-space geodesic length instead of hop count", () => {
+  const m = mesh(
+    [
+      [0, 0, 0],
+      [0, 1, 0],
+      [0, 2, 0],
+      [1, 2, 0],
+      [0.5, 1, 0],
+      [1, 3, 0]
+    ],
+    new Uint8Array([0, 1, 4, 1, 2, 4, 2, 3, 5])
+  );
+  const { root, renderer, component } = cloth(m);
+  root.transform.setScale(4, 0.5, 1);
+  const moving = entity();
+  component.stretchCompliance = component.bendCompliance = 1e12;
+  component.tetherSlack = 0;
+  component.setPins([{ vertex: 0, target: moving }, { vertex: 3 }]);
+  tick();
+  moving.transform.setPosition(-10, 0, 0);
+  tick();
+  const output = vertices(renderer);
+  // Two edges to 0 span one world unit. The single edge to 3 spans four.
+  expect(Math.hypot(output[12] + 10, output[13])).toBeCloseTo(1, 5);
+});
+
+it("remaps a cloned renderer, dynamic pin and collider without sharing either simulated stream", () => {
+  const m = PrimitiveMesh.createPlane(engine, 2, 2);
+  const { root, component, renderer } = cloth(m);
+  const anchor = root.createChild("anchor");
+  const plane = anchor.addComponent(ClothPlaneCollider);
+  plane.offset.y = -4;
+  component.renderer = renderer;
+  const list = [plane];
+  component.colliders = list;
+  list.length = 0;
+  component.setPins([{ vertex: 0, target: anchor }]);
+  tick();
+  const clone = root.clone();
+  engine.sceneManager.activeScene!.addRootEntity(clone);
+  const other = clone.getComponent(Cloth)!;
+  const target = clone.getChild(0)!;
+  expect(other.renderer).toBe(clone.getComponent(MeshRenderer));
+  expect(other.colliders[0]).toBe(target.getComponent(ClothPlaneCollider));
+  expect(other.renderer!.mesh).toBe(m);
+  target.transform.position.x = 4;
+  tick();
+  expect(vertices(other.renderer!)[0]).toBeCloseTo(3, 5);
+  expect(vertices(renderer)[0]).toBeCloseTo(-1, 5);
+  expect(other.renderer!["_overridePrimitive"]).not.toBe(renderer["_overridePrimitive"]);
+  const snapshot = vertices(renderer);
+  clone.destroy();
+  tick();
+  expect(vertices(renderer)).toEqual(snapshot);
+});
+
+it("releases only exclusive resources on disable, mesh reassignment and destruction", () => {
+  const m = PrimitiveMesh.createPlane(engine, 2, 2);
+  const { component, renderer } = cloth(m);
+  const staticBuffer = m.vertexBufferBindings[0]!.buffer;
+  const originalRefs = staticBuffer.refCount;
+  tick();
+  function stream() {
+    const primitive = renderer["_overridePrimitive"]!;
+    return [
+      primitive,
+      primitive.vertexBufferBindings[primitive._vertexElementMap.POSITION.bindingIndex]!.buffer
+    ] as const;
+  }
+  const [p, b] = stream();
+  expect([p.refCount, b.refCount, staticBuffer.refCount]).toEqual([1, 1, originalRefs + 1]);
+  engine.resourceManager.gc();
+  expect(b.destroyed).toBe(false);
+  component.enabled = false;
+  expect(renderer["_overridePrimitive"]).toBeNull();
+  expect([p.destroyed, b.destroyed, staticBuffer.refCount]).toEqual([true, true, originalRefs]);
+  component.enabled = true;
+  tick();
+  const [p2, b2] = stream();
+  const next = PrimitiveMesh.createPlane(engine, 6, 6);
+  renderer.mesh = next;
+  expect(renderer["_overridePrimitive"]).toBeNull();
+  expect(renderer.bounds.min.x).toBe(-3);
+  tick();
+  expect([p2.destroyed, b2.destroyed, staticBuffer.destroyed]).toEqual([true, true, false]);
+  const [p3, b3] = stream();
+  component.destroy();
+  expect([p3.destroyed, b3.destroyed, renderer.mesh]).toEqual([true, true, next]);
+});
+
+it("samples only enabled colliders in the active scene and reinitializes their previous pose on re-entry", () => {
+  const { component, renderer } = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
+  const plane = entity().addComponent(ClothPlaneCollider);
+  plane.offset.y = 1;
+  const other = entity().addComponent(ClothPlaneCollider);
+  other.offset.y = 100;
+  engine.sceneManager.activeScene!.removeRootEntity(other.entity);
+  plane.enabled = false;
+  component.colliders = [other, plane];
+  tick();
+  expect(vertices(renderer)[1]).toBe(0);
+  plane.enabled = true;
+  tick();
+  expect(vertices(renderer)[1]).toBeCloseTo(1.01, 5);
+  other.entity.destroy();
+});
+
+it("requires an explicit static renderer on ambiguous entities and rejects line topology", () => {
+  const root = entity();
+  const skin = root.addComponent(SkinnedMeshRenderer);
+  const component = root.addComponent(Cloth);
+  expect(component.renderer).toBe(skin);
+  const r = root.addComponent(MeshRenderer);
+  expect(component.renderer).toBeNull();
+  expect(() => tick()).toThrow(/explicitly/);
+  component.renderer = r;
+  r.mesh = mesh(
+    [
+      [0, 0, 0],
+      [1, 0, 0]
+    ],
+    new Uint8Array([0, 1]),
+    MeshTopology.Lines
+  );
+  expect(() => engine.sceneManager.activeScene!._updateRendering(1 / 60)).toThrow(/triangle/);
+  expect(r["_overridePrimitive"]).toBeNull();
+});
+
+it("captures target-local offsets and rejects conflicting pins at declaration, before the first update", () => {
+  const m = mesh([
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 0],
+    [0, 1, 0],
+    [-1, 0, 0]
+  ]);
+  const { component, renderer } = cloth(m);
+  const source = m.vertexBufferBindings[0]!.buffer;
+  const read = vi.spyOn(source, "getData");
+  const anchor = entity();
+  anchor.transform.position.x = 1;
+  expect(() =>
+    component.setPins([
+      { vertex: 0, target: anchor },
+      { vertex: 3, target: entity() }
+    ])
+  ).toThrow(/welded/);
+  component.setPins([{ vertex: 0, target: anchor }]);
+  anchor.transform.position.x = 3;
+  tick();
+  expect(vertices(renderer)[0]).toBeCloseTo(2, 5);
+  expect(read).toHaveBeenCalledTimes(1);
+  const second = entity();
+  second.transform.setPosition(30, 0, 0);
+  component.setPins([{ vertex: 0, target: second }]);
+  second.transform.position.x = 31;
+  tick();
+  expect(vertices(renderer)[0]).toBeCloseTo(3, 5);
+});
+
+it("rebuilds rest geometry and drops velocity on explicit reset and clearInertia", () => {
+  const { component, renderer, root } = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
+  component.gravity.y = -9;
+  tick();
+  tick();
+  tick();
+  const falling = vertices(renderer)[1];
+  expect(falling).toBeLessThan(0);
+  component.gravity.y = 0;
+  component.clearInertia();
+  tick();
+  expect(vertices(renderer)[1]).toBe(falling);
+  root.transform.setPosition(5, 6, 0);
+  root.transform.setScale(-2, 1, 1);
+  component.reset();
+  expect(vertices(renderer)[1]).toBe(6);
+  expect(renderer.bounds.min.x).toBe(3);
+  expect(renderer.bounds.max.x).toBe(7);
+});
+
+it("samples scaled sphere offsets, both capsule endpoint radii, rotated box extents and the plane's local normal", () => {
+  const make = (point: number[]) => cloth(mesh([point, [8, 8, 8], [-8, 8, 8]]));
+  const sphereCase = make([2.5, 0, 0]);
+  const sphere = entity().addComponent(ClothSphereCollider);
+  sphere.entity.transform.setScale(2, 1, 3);
+  sphere.offset.x = 1;
+  sphereCase.component.colliders = [sphere];
+  const capsuleCase = make([0.1, 0, 0]);
+  const capsule = entity().addComponent(ClothCapsuleCollider);
+  capsule.radius = 0.25;
+  capsule.height = 2;
+  capsuleCase.component.colliders = [capsule];
+  const boxCase = make([0, 1.8, 0]);
+  const box = entity().addComponent(ClothBoxCollider);
+  box.entity.transform.setRotation(0, 0, 90);
+  box.size = new Vector3(4, 1, 2);
+  boxCase.component.colliders = [box];
+  const planeCase = make([0, 0, 0]);
+  const plane = entity().addComponent(ClothPlaneCollider);
+  plane.entity.transform.setRotation(0, 0, -90);
+  plane.offset.y = 1;
+  planeCase.component.colliders = [plane];
+  tick();
+  expect(vertices(sphereCase.renderer)[0]).toBeCloseTo(3.51, 5);
+  expect(vertices(boxCase.renderer)[1]).toBeCloseTo(2.01, 5);
+  expect(vertices(planeCase.renderer)[0]).toBeCloseTo(1.01, 5);
+  expect(vertices(capsuleCase.renderer)[0]).toBeCloseTo(0.26, 5);
+  capsule.endRadius = 1.25;
+  capsuleCase.component.reset();
+  tick();
+  const result = vertices(capsuleCase.renderer);
+  expect(Math.sqrt(0.75) * result[0] - 0.5 * (result[1] + 1)).toBeCloseTo(0.26, 5);
+});
+
+it("survives destroying a dynamic pin target entity without throwing", () => {
+  const m = PrimitiveMesh.createPlane(engine, 2, 2);
+  const { component, renderer } = cloth(m);
+  const anchor = entity();
+  anchor.transform.setPosition(0, 0, 0);
+  component.setPins([{ vertex: 0, target: anchor }]);
+  tick();
+  anchor.transform.position.x = 2;
+  tick();
+  const pinnedX = vertices(renderer)[0];
+  expect(pinnedX).toBeCloseTo(1, 5);
+  anchor.destroy();
+  expect(() => {
+    tick();
+    component.clearInertia();
+    component.reset();
+    tick();
+  }).not.toThrow();
+  expect(vertices(renderer).every(Number.isFinite)).toBe(true);
+});
+
+it("preserves pin and collider history across skipped sub-frequency frames", () => {
+  const m = mesh(
+    [
+      [0, -0.5, 0],
+      [4, -0.5, 0],
+      [4, -0.5, 4]
+    ],
+    new Uint8Array([0, 1, 2])
+  );
+  const { component, renderer } = cloth(m);
+  const plane = entity().addComponent(ClothPlaneCollider);
+  plane.friction = 1;
+  component.colliders = [plane];
+  const anchor = entity();
+  component.setPins([{ vertex: 2, target: anchor }]);
+
+  // First frame at 240 Hz initializes collider history at x = 0 and creates dynamic VBO.
+  tick();
+  const p = renderer["_overridePrimitive"]!;
+  const buffer = p.vertexBufferBindings[p._vertexElementMap.POSITION.bindingIndex]!.buffer;
+  const uploadSpy = vi.spyOn(buffer, "setData");
+
+  // Switch to 30 Hz (1/30 s per step); 4 ticks = 1/60 s each.
+  component.solverFrequency = 30;
+  // Frame 1 (1/60 s): steps === 0 -> skips step & GPU upload, moves plane x=0 -> x=0.4 and anchor z=0 -> z=0.5.
+  plane.entity.transform.position.x = 0.4;
+  anchor.transform.position.z = 0.5;
+  for (let i = 0; i < 4; i++) tick();
+  expect(uploadSpy).not.toHaveBeenCalled();
+
+  // Frame 2 (1/60 s): accumulated 1/30 s -> steps === 1 -> interpolates from pre-Frame-1 pose (x=0 -> x=0.4) and uploads once.
+  for (let i = 0; i < 4; i++) tick();
+  expect(uploadSpy).toHaveBeenCalledTimes(1);
+  const out = vertices(renderer);
+  // Friction against the moving plane must drag particle 0 along +X (only possible if pre-Frame-1 history was preserved).
+  expect(out[0]).toBeGreaterThan(0.1);
+  expect(out[12 + 2]).toBeCloseTo(4.5, 5);
+});
