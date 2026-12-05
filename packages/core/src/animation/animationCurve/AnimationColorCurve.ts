@@ -13,4 +13,5 @@ export class AnimationColorCurve extends AnimationMathCurve<Color> {
 
   protected static override readonly _valueType = Color;
   protected static override readonly _tangentType = Vector4;
+  protected static override readonly _tempValue = new Color();
 }

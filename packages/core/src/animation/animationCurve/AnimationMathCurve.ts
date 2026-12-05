@@ -1,5 +1,5 @@
-import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
-import type { Quaternion, Rect, Vector2, Vector3 } from "@galacean/engine-math";
+import { MathUtil, Vector4 } from "@galacean/engine-math";
+import type { Color, Quaternion, Rect, Vector2, Vector3 } from "@galacean/engine-math";
 import { TypedArray } from "../../base/Constant";
 import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
@@ -17,9 +17,7 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
 
   protected static readonly _valueType: MathValueType;
   protected static readonly _tangentType?: new () => Vector2 | Vector3 | Vector4;
-
-  private static _tempColor = new Color();
-  private static _tempVector = new Vector4();
+  protected static readonly _tempValue: MathValue = new Vector4();
 
   protected declare _values: TypedArray;
 
@@ -56,7 +54,7 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
    */
   static _additiveValue<T extends MathValue>(value: T, weight: number, out: T): T {
     const Value = this._valueType;
-    const scaled = Value === Color ? AnimationMathCurve._tempColor : AnimationMathCurve._tempVector;
+    const scaled = this._tempValue;
     Value.scale!(value, weight, scaled);
     Value.add!(out, scaled, out);
     return out;
@@ -98,12 +96,18 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   protected override _evaluateLinear(start: number, end: number, t: number, out: V): V {
     const values = this._values;
     const width = this._valueSize;
-    out.set(
-      MathUtil.lerp(values[start], values[end], t),
-      MathUtil.lerp(values[start + 1], values[end + 1], t),
-      width >= 3 ? MathUtil.lerp(values[start + 2], values[end + 2], t) : 0,
-      width === 4 ? MathUtil.lerp(values[start + 3], values[end + 3], t) : 0
-    );
+    const x = MathUtil.lerp(values[start], values[end], t);
+    const y = MathUtil.lerp(values[start + 1], values[end + 1], t);
+    if (width === 2) {
+      (out as Vector2).set(x, y);
+    } else {
+      const z = MathUtil.lerp(values[start + 2], values[end + 2], t);
+      if (width === 3) {
+        (out as Vector3).set(x, y, z);
+      } else {
+        out.set(x, y, z, MathUtil.lerp(values[start + 3], values[end + 3], t));
+      }
+    }
     return out;
   }
 
@@ -118,61 +122,36 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   ): V {
     const values = this._values;
     const width = this._valueSize;
-    const outTangent = start + width;
-    const inTangent = end - width;
-    const { _evaluateHermiteScalar } = AnimationCurve;
-    out.set(
-      _evaluateHermiteScalar(values[start], values[outTangent], values[inTangent], values[end], a, bd, cd, d),
-      _evaluateHermiteScalar(
-        values[start + 1],
-        values[outTangent + 1],
-        values[inTangent + 1],
-        values[end + 1],
-        a,
-        bd,
-        cd,
-        d
-      ),
-      width >= 3
-        ? _evaluateHermiteScalar(
-            values[start + 2],
-            values[outTangent + 2],
-            values[inTangent + 2],
-            values[end + 2],
-            a,
-            bd,
-            cd,
-            d
-          )
-        : 0,
-      width === 4
-        ? _evaluateHermiteScalar(
-            values[start + 3],
-            values[outTangent + 3],
-            values[inTangent + 3],
-            values[end + 3],
-            a,
-            bd,
-            cd,
-            d
-          )
-        : 0
-    );
+    const outT = start + width;
+    const inT = end - width;
+    const hermite = AnimationCurve._evaluateHermiteScalar;
+    const x = hermite(values[start], values[outT], values[inT], values[end], a, bd, cd, d);
+    const y = hermite(values[start + 1], values[outT + 1], values[inT + 1], values[end + 1], a, bd, cd, d);
+    if (width === 2) {
+      (out as Vector2).set(x, y);
+    } else {
+      const z = hermite(values[start + 2], values[outT + 2], values[inT + 2], values[end + 2], a, bd, cd, d);
+      if (width === 3) {
+        (out as Vector3).set(x, y, z);
+      } else {
+        out.set(x, y, z, hermite(values[start + 3], values[outT + 3], values[inT + 3], values[end + 3], a, bd, cd, d));
+      }
+    }
     return out;
   }
 
   protected override _subtractFirstKey(out: V, offset: number): V {
     const values = this._values;
     const width = this._valueSize;
-    const Value = (this.constructor as typeof AnimationMathCurve)._valueType;
-    const base = Value === Color ? AnimationMathCurve._tempColor : AnimationMathCurve._tempVector;
+    const type = this.constructor as typeof AnimationMathCurve;
+    const base = type._tempValue;
     base.set(
       values[offset],
       values[offset + 1],
       width >= 3 ? values[offset + 2] : 0,
       width === 4 ? values[offset + 3] : 0
     );
-    Value.subtract!(out, base, out);
+    type._valueType.subtract!(out, base, out);
     return out;
   }
 
