@@ -92,7 +92,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? srcCurve._evaluateAdditive(srcTime, this.baseEvaluateData)
           : srcCurve._evaluate(srcTime, this.baseEvaluateData)
         : additive
-          ? this.cureType._getZeroValue!(this.baseEvaluateData.value, this.defaultValue)
+          ? this._getZeroValue(this.baseEvaluateData.value)
           : this.defaultValue;
 
     const destValue =
@@ -101,7 +101,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
           : destCurve._evaluate(destTime, this.crossEvaluateData)
         : additive
-          ? this.cureType._getZeroValue!(this.crossEvaluateData.value, this.defaultValue)
+          ? this._getZeroValue(this.crossEvaluateData.value)
           : this.defaultValue;
 
     return this._lerpValue(srcValue, destValue, crossWeight);
@@ -118,7 +118,9 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     }
 
     const srcValue = additive
-      ? this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue, this.baseEvaluateData.value)
+      ? this.cureType._isCopyMode
+        ? this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue, this.baseEvaluateData.value)
+        : this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue)
       : this.fixedPoseValue;
     const destValue =
       destCurve && destCurve.keyCount
@@ -126,7 +128,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
           : destCurve._evaluate(destTime, this.crossEvaluateData)
         : additive
-          ? this.cureType._getZeroValue!(this.crossEvaluateData.value, this.defaultValue)
+          ? this._getZeroValue(this.crossEvaluateData.value)
           : this.defaultValue;
 
     return this._lerpValue(srcValue, destValue, crossWeight);
@@ -208,6 +210,12 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     return (this.baseEvaluateData.value = this.cureType._isCopyMode
       ? this.cureType._setValue(this.defaultValue, this.baseEvaluateData.value)
       : this.defaultValue);
+  }
+
+  private _getZeroValue(out: V): V {
+    return this.cureType._isCopyMode
+      ? this.cureType._getZeroValue!(out, this.defaultValue)
+      : this.cureType._getZeroValue!();
   }
 
   private _lerpValue(srcValue: V, destValue: V, crossWeight: number): KeyframeValueType {

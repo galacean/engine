@@ -20,22 +20,22 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
   /**
    * @internal
    */
-  static _lerpValue(srcValue: number, destValue: number, crossWeight: number): number {
-    return srcValue + (destValue - srcValue) * crossWeight;
+  static _lerpValue(source: number, target: number, weight: number): number {
+    return source + (target - source) * weight;
   }
 
   /**
    * @internal
    */
-  static _additiveValue(value: number, weight: number, source: number): number {
-    return source + value * weight;
+  static _additiveValue(value: number, weight: number, base: number): number {
+    return base + value * weight;
   }
 
   /**
    * @internal
    */
-  static _subtractValue(src: number, base: number): number {
-    return src - base;
+  static _subtractValue(source: number, base: number): number {
+    return source - base;
   }
 
   /**

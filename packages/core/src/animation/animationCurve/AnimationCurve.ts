@@ -344,8 +344,8 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     values[offset] = value as number;
   }
 
-  private _getType(): IAnimationCurveCalculator<V> {
-    return (<unknown>this.constructor) as IAnimationCurveCalculator<V>;
+  private _getType(): typeof AnimationCurve & IAnimationCurveCalculator<V> {
+    return (<unknown>this.constructor) as typeof AnimationCurve & IAnimationCurveCalculator<V>;
   }
 
   private _findKeyframeIndex(time: number, curIndex: number): number {
