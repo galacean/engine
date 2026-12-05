@@ -16,7 +16,7 @@ import { SubShader } from "../shader/SubShader";
 import { RenderQueueType } from "../shader/enums/RenderQueueType";
 import { CascadedShadowCasterPass } from "../shadow/CascadedShadowCasterPass";
 import { ShadowType } from "../shadow/enum/ShadowType";
-import { UIUtils } from "../ui/UIUtils";
+import { overlayUIRenderer } from "./OverlayUIRenderer";
 import {
   RenderTarget,
   Texture2D,
@@ -655,7 +655,10 @@ export abstract class BaseRenderPipeline {
           return;
         }
         componentsManager.sortOverlayUICanvases();
-        UIUtils.renderOverlay(camera.engine, scene, canvases);
+        const render = overlayUIRenderer.render;
+        if (render) {
+          render(camera.engine, scene, canvases);
+        }
       }
     };
   }

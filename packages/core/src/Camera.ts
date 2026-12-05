@@ -5,7 +5,7 @@ import { Component } from "./Component";
 import { DependentMode, dependentComponents } from "./ComponentsDependencies";
 import { Entity } from "./Entity";
 import { Layer } from "./Layer";
-import { ForwardRenderPipeline } from "./RenderPipeline/ForwardRenderPipeline";
+import { defaultRenderPipelineCreator } from "./RenderPipeline/DefaultRenderPipeline";
 import type { IRenderPipeline } from "./RenderPipeline/IRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
@@ -467,7 +467,7 @@ export class Camera extends Component {
     this._isViewMatrixDirty = entity.registerWorldChangeFlag();
     this._isInvViewProjDirty = entity.registerWorldChangeFlag();
     this._frustumChangeFlag = entity.registerWorldChangeFlag();
-    this._renderPipeline = new ForwardRenderPipeline(this);
+    this._renderPipeline = defaultRenderPipelineCreator.create!(this);
     this._addResourceReferCount(this.shaderData, 1);
     this._updatePixelViewport();
 

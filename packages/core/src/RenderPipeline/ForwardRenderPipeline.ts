@@ -1,4 +1,5 @@
 import { BaseRenderPipeline } from "./BaseRenderPipeline";
+import { defaultRenderPipelineCreator } from "./DefaultRenderPipeline";
 import { PipelineStep } from "./PipelineStep";
 
 /**
@@ -19,3 +20,6 @@ export class ForwardRenderPipeline extends BaseRenderPipeline {
     return ForwardRenderPipeline.createForwardSteps(this);
   }
 }
+
+// 相机默认管线的注册点：`Camera` 不直接 import 本类，避免打包后继承到 undefined
+defaultRenderPipelineCreator.create = (camera) => new ForwardRenderPipeline(camera);

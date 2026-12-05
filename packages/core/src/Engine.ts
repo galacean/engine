@@ -10,6 +10,7 @@ import { EngineSettings } from "./EngineSettings";
 import { Entity } from "./Entity";
 import { BatcherManager } from "./RenderPipeline/BatcherManager";
 import { BaseRenderPipeline } from "./RenderPipeline/BaseRenderPipeline";
+import { overlayUIRenderer } from "./RenderPipeline/OverlayUIRenderer";
 import { RenderContext } from "./RenderPipeline/RenderContext";
 import { RenderTargetPool } from "./RenderPipeline/RenderTargetPool";
 import { RenderElement } from "./RenderPipeline/RenderElement";
@@ -582,9 +583,10 @@ export class Engine extends EventDispatcher {
             this._renderCamera(camera, componentsManager);
 
             // 基相机渲染完后，按 priority 顺序渲染挂在它上面的叠加相机
+            // 注意 `_activeCameras` 是 DisorderedArray，必须走 `get(i)`，直接下标会拿到 undefined
             const overlays = componentsManager._activeCameras;
             for (let j = 0, m = overlays.length; j < m; j++) {
-              const overlay = overlays[j];
+              const overlay = overlays.get(j);
               if (overlay.stackTarget === camera) {
                 this._renderCamera(overlay, componentsManager);
               }
@@ -785,3 +787,12 @@ export interface EngineConfiguration {
   /** Input options. */
   input?: IInputOptions;
 }
+
+/**
+ * 把 Overlay UI 的绘制实现注入管线。
+ * @remarks
+ * `BaseRenderPipeline` 不能直接 import `UIUtils`（会形成
+ * `BaseRenderPipeline → UIUtils → Camera → ForwardRenderPipeline → BaseRenderPipeline` 的循环），
+ * 所以在 `Engine` 模块加载时把实现塞进这个槽位。运行时替换它即可接管 Overlay UI 绘制。
+ */
+overlayUIRenderer.render = UIUtils.renderOverlay;

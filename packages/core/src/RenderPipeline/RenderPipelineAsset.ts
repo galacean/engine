@@ -42,6 +42,28 @@ export class RenderPipelineAsset {
   ];
 
   /**
+   * `Renderer.sortLayer` 的推荐数值频段。
+   * @remarks
+   * 3D 与 2D 共用一条透明队列和一套比较键，数值不规划就会互相干扰。约定：
+   * 3D 内容占低位（默认 0），2D 场景层从 10 起、每层留 10 的间隔以便插层，
+   * 2D 特效在上，UI 相关留到最高位。数值只是约定，引擎不做校验。
+   */
+  static readonly SortLayerBands = {
+    /** 3D 内容默认层，也是所有渲染器 `sortLayer` 的初值。 */
+    ThreeD: 0,
+    /** 2D 地面层。 */
+    Ground2D: 10,
+    /** 2D 角色层。 */
+    Character2D: 20,
+    /** 2D 物件层。 */
+    Prop2D: 30,
+    /** 2D 前景层。 */
+    Foreground2D: 40,
+    /** 2D 特效层起点。 */
+    Effect2D: 100
+  } as const;
+
+  /**
    * Built-in steps to skip when the pipeline assembles its frame flow.
    * @remarks
    * Names are the ones in `steps`, e.g. `"OpaqueTextureCopy"` or `"PostProcess"`. A pipeline that
