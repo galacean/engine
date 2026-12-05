@@ -11,7 +11,7 @@ export type IAnimationCurveCalculator<V extends KeyframeValueType> = {
 
   _additiveValue?(additive: V, weight: number, srcOut: V): V;
   _subtractValue?(src: V, base: V, out: V): V;
-  _getZeroValue?(out: V): V;
+  _getZeroValue?(out: V, reference?: V): V;
 } & (
   | {
       readonly _isCopyMode: false;

@@ -92,7 +92,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? srcCurve._evaluateAdditive(srcTime, this.baseEvaluateData)
           : srcCurve._evaluate(srcTime, this.baseEvaluateData)
         : additive
-          ? this.cureType._getZeroValue!(this.baseEvaluateData.value)
+          ? this.cureType._getZeroValue!(this.baseEvaluateData.value, this.defaultValue)
           : this.defaultValue;
 
     const destValue =
@@ -101,7 +101,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
           : destCurve._evaluate(destTime, this.crossEvaluateData)
         : additive
-          ? this.cureType._getZeroValue!(this.crossEvaluateData.value)
+          ? this.cureType._getZeroValue!(this.crossEvaluateData.value, this.defaultValue)
           : this.defaultValue;
 
     return this._lerpValue(srcValue, destValue, crossWeight);
@@ -126,7 +126,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
           ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
           : destCurve._evaluate(destTime, this.crossEvaluateData)
         : additive
-          ? this.cureType._getZeroValue!(this.crossEvaluateData.value)
+          ? this.cureType._getZeroValue!(this.crossEvaluateData.value, this.defaultValue)
           : this.defaultValue;
 
     return this._lerpValue(srcValue, destValue, crossWeight);

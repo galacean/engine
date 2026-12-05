@@ -340,7 +340,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     out.outTangent = outOffset >= 0 ? (values[outOffset] as Keyframe<V>["outTangent"]) : undefined;
   }
 
-  protected _writeValue(values: Float64Array, offset: number, _width: number, value: unknown): void {
+  protected _writeValue(values: Float64Array, offset: number, value: unknown): void {
     values[offset] = value as number;
   }
 
@@ -451,12 +451,12 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
     hasTangents: boolean
   ): void {
     const offset = hasTangents ? index * width * 3 + width : index * width;
-    this._writeValue(values, offset, width, key.value);
+    this._writeValue(values, offset, key.value);
     if (hasTangents) {
       if (key.inTangent === undefined) values.fill(NaN, offset - width, offset);
-      else this._writeValue(values, offset - width, width, key.inTangent);
+      else this._writeValue(values, offset - width, key.inTangent);
       if (key.outTangent === undefined) values.fill(NaN, offset + width, offset + width * 2);
-      else this._writeValue(values, offset + width, width, key.outTangent);
+      else this._writeValue(values, offset + width, key.outTangent);
     }
   }
 

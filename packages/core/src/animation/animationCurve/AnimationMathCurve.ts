@@ -168,7 +168,7 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
     else key.outTangent = undefined;
   }
 
-  protected override _writeValue(values: Float64Array, offset: number, _width: number, value: unknown): void {
+  protected override _writeValue(values: Float64Array, offset: number, value: unknown): void {
     (value as MathValue).copyToArray(values, offset);
   }
 }
