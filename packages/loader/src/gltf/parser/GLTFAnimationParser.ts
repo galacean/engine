@@ -38,6 +38,7 @@ export class GLTFAnimationParser extends GLTFParser {
           sampler,
           target: { node }
         } = channels[j];
+        if (node === undefined) continue;
         if (paths[node] === undefined) {
           let entity = entities[node];
           let path = "";
@@ -60,7 +61,7 @@ export class GLTFAnimationParser extends GLTFParser {
       for (let j = 0, m = channels.length; j < m; j++) {
         const { sampler: samplerIndex, target } = channels[j];
         const relativePath = paths[target.node];
-        if (relativePath === null) continue;
+        if (relativePath == null) continue;
 
         let curve: AnimationVector3Curve | AnimationQuaternionCurve | AnimationFloatArrayCurve;
         let propertyName: string;
@@ -81,6 +82,8 @@ export class GLTFAnimationParser extends GLTFParser {
             curve = new AnimationFloatArrayCurve();
             propertyName = "blendShapeWeights";
             break;
+          default:
+            continue;
         }
 
         const { input, output, interpolation } = samplers[samplerIndex];
@@ -145,7 +148,9 @@ export class GLTFAnimationParser extends GLTFParser {
     }
 
     for (let i = 0, n = channels.length; i < n; i++) {
-      const { input, output } = samplers[channels[i].sampler];
+      const channel = channels[i];
+      if (channel.target.node === undefined) continue;
+      const { input, output } = samplers[channel.sampler];
       request(input);
       request(output);
     }
@@ -162,6 +167,7 @@ export class GLTFAnimationParser extends GLTFParser {
       const { samples } = result;
       const copies: { index: number; data: TypedArray; offset: number }[] = [];
       let packBytes = 0;
+      let sharedSource: ArrayBuffer | null | undefined;
 
       function queueAccessor(index: number, data: TypedArray): void {
         const normalized = accessors![index].normalized;
@@ -169,6 +175,7 @@ export class GLTFAnimationParser extends GLTFParser {
           samples.set(index, data);
           return;
         }
+        sharedSource = normalized || (sharedSource !== undefined && sharedSource !== data.buffer) ? null : data.buffer;
         const align = normalized ? Float32Array.BYTES_PER_ELEMENT : data.BYTES_PER_ELEMENT;
         const offset = Math.ceil(packBytes / align) * align;
         copies.push({ index, data, offset });
@@ -193,24 +200,13 @@ export class GLTFAnimationParser extends GLTFParser {
       });
 
       if (copies.length) {
-        const source = copies[0].data.buffer;
         // Clips can share the same raw backing when copying would not reduce memory
-        if (source.byteLength <= packBytes) {
-          let canReuseSource = true;
+        if (sharedSource && sharedSource.byteLength <= packBytes) {
           for (let i = 0, n = copies.length; i < n; i++) {
             const { index, data } = copies[i];
-            if (data.buffer !== source || accessors![index].normalized) {
-              canReuseSource = false;
-              break;
-            }
+            samples.set(index, data);
           }
-          if (canReuseSource) {
-            for (let i = 0, n = copies.length; i < n; i++) {
-              const { index, data } = copies[i];
-              samples.set(index, data);
-            }
-            return result;
-          }
+          return result;
         }
 
         const slab = new ArrayBuffer(packBytes);

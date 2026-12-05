@@ -162,6 +162,7 @@ export class AnimationClipDecoder {
     count: number,
     readValue: () => V
   ): V[] {
+    if (count === 0) return [];
     const times = new Float32Array(count);
     const values = new Array<V>(count);
     for (let i = 0; i < count; ++i) {
