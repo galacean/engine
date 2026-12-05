@@ -1,0 +1,39 @@
+tests/src/core/Animator.test.ts
+  s_efa23a7d23a13c::t_71bdd066a772cf 310-314
+  s_efa23a7d23a13c::t_0156c50b9427bd 283-309,315-372
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  s_efa23a7d23a13c::t_d377e3b1461b55 14
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_efa23a7d23a13c::t_d377e3b1461b55 95,104,129
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_efa23a7d23a13c::t_d377e3b1461b55 343,454,457,459
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_efa23a7d23a13c::t_d377e3b1461b55 171
+packages/core/src/animation/animationCurve/AnimationFloatArrayCurve.ts
+  s_efa23a7d23a13c::t_d377e3b1461b55 10
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  s_efa23a7d23a13c::t_d377e3b1461b55 10
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_efa23a7d23a13c::t_d377e3b1461b55 2-3,18-19,25-46,48-49,58-59,61,70-77,103-105,108,113-115,131-133,136-137,159,165-166,169-170,173,175,181,183,188,190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c01036aa2323f77879b0d06ac19f7e5b95473d5",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0156c50b9427bd": 214,
+    "t_71bdd066a772cf": 214,
+    "t_d377e3b1461b55": 214
+  }
+}
