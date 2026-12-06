@@ -1,0 +1,27 @@
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_efa23a7d23a13c::t_5fc82bb40785fa 154
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_efa23a7d23a13c::t_5fc82bb40785fa 16,18,24-25,29,37-38,40-44,51-52,54,67-68,82
+tests/src/core/AnimationCurve.test.ts
+  s_efa23a7d23a13c::t_5fc82bb40785fa 444-459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f474b1fc4a491bc9ddef7c56657890cafdd462c7",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5fc82bb40785fa": 215,
+    "t_addb6f431a79bf": 215
+  }
+}
