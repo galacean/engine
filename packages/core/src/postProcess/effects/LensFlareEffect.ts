@@ -65,7 +65,9 @@ export class LensFlareEffect extends PostProcessEffect {
    */
   streakLength = new PostProcessEffectFloatParameter(0.05, 0, 0.25);
 
-  /** @inheritdoc */
+  /**
+   * @inheritdoc
+   */
   override isValid(): boolean {
     return (
       this.enabled &&
@@ -75,7 +77,9 @@ export class LensFlareEffect extends PostProcessEffect {
     );
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _getEffectiveStreakWeight(): number {
     return this.streakLength.value > 0 ? this.streakWeight.value : 0;
   }
