@@ -97,6 +97,10 @@ export class NullGraphicDevice implements IHardwareRenderer {
   enableRasterizerDiscard(): void {}
   disableRasterizerDiscard(): void {}
   invalidateShaderProgramState(): void {}
+  /** @internal */
+  invalidateTextureState(): void {}
+  /** @internal */
+  invalidateRenderTargetState(): void {}
   flush(): void {}
   forceLoseDevice(): void {}
   forceRestoreDevice(): void {}

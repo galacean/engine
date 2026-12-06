@@ -2,6 +2,8 @@ import { DataObject } from "../../base/DataObject";
 import { ShaderData, ShaderProperty } from "..";
 import { RenderStateElementMap } from "../../BasicResources";
 import { Engine } from "../../Engine";
+import type { IHardwareRenderer } from "../../renderingHardwareInterface";
+import { ColorWriteMask } from "../enums/ColorWriteMask";
 import { RenderQueueType } from "../enums/RenderQueueType";
 import { RenderStateElementKey } from "../enums/RenderStateElementKey";
 import { BlendState } from "./BlendState";
@@ -68,5 +70,40 @@ export class RenderState extends DataObject {
       if (renderQueueType !== undefined) return renderQueueType;
     }
     return this.renderQueueType;
+  }
+
+  /**
+   * Disable depth, cull, blend, alpha-to-coverage, and stencil tests and enable full color writes
+   * for offscreen compute/blit passes, keeping this cached state synchronized with hardware.
+   * @internal
+   */
+  _applyOffscreenDefaults(hardwareRenderer: IHardwareRenderer): void {
+    const gl = hardwareRenderer.gl;
+    const { depthState, rasterState, blendState, stencilState } = this;
+    const targetBlend = blendState.targetBlendState;
+    if (depthState.enabled) {
+      gl.disable(gl.DEPTH_TEST);
+      depthState.enabled = false;
+    }
+    if (rasterState._cullFaceEnable) {
+      gl.disable(gl.CULL_FACE);
+      rasterState._cullFaceEnable = false;
+    }
+    if (targetBlend.enabled) {
+      gl.disable(gl.BLEND);
+      targetBlend.enabled = false;
+    }
+    if (blendState.alphaToCoverage) {
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      blendState.alphaToCoverage = false;
+    }
+    if (targetBlend.colorWriteMask !== ColorWriteMask.All) {
+      gl.colorMask(true, true, true, true);
+      targetBlend.colorWriteMask = ColorWriteMask.All;
+    }
+    if (stencilState.enabled) {
+      gl.disable(gl.STENCIL_TEST);
+      stencilState.enabled = false;
+    }
   }
 }

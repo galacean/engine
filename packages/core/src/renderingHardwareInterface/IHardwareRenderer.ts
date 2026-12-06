@@ -95,6 +95,18 @@ export interface IHardwareRenderer {
   enableRasterizerDiscard(): void;
   disableRasterizerDiscard(): void;
   invalidateShaderProgramState(): void;
+  /**
+   * Invalidate cached texture bindings for `[0, unitCount)` (defaulting to all cached units)
+   * and reset the active texture unit to `TEXTURE0` after raw backend texture operations.
+   * @internal
+   */
+  invalidateTextureState(unitCount?: number): void;
+  /**
+   * Rebind the main framebuffer and invalidate cached render target, viewport, and scissor state
+   * after custom offscreen framebuffer operations outside the engine's pipeline.
+   * @internal
+   */
+  invalidateRenderTargetState(): void;
   flush(): void;
   forceLoseDevice(): void;
   forceRestoreDevice(): void;

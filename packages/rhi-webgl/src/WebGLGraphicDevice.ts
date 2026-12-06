@@ -301,6 +301,38 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
+  /**
+   * Invalidate cached texture bindings after raw WebGL texture operations outside the engine's pipeline.
+   * @param unitCount - Number of texture units from `TEXTURE0` to invalidate; defaults to all cached units.
+   * @internal
+   */
+  invalidateTextureState(unitCount?: number): void {
+    const gl = this._gl;
+    const activeTextures = this._activeTextures;
+    const count =
+      unitCount === undefined ? activeTextures.length : Math.min(Math.max(0, unitCount), activeTextures.length);
+    for (let i = 0; i < count; i++) {
+      activeTextures[i] = null;
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    this._activeTextureID = gl.TEXTURE0;
+  }
+
+  /**
+   * Rebind the main framebuffer and invalidate cached render target, viewport, and scissor state
+   * after custom offscreen framebuffer operations outside the engine's pipeline.
+   * @internal
+   */
+  invalidateRenderTargetState(): void {
+    const gl = this._gl;
+    this._bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
+    this._readFrameBuffer = null;
+    this._lastViewport.set(null!, null!, null!, null!);
+    this._lastScissor.set(null!, null!, null!, null!);
+    gl.disable(gl.SCISSOR_TEST);
+    this._scissorEnable = false;
+  }
+
   requireExtension(ext) {
     return this._extensions.requireExtension(ext);
   }
