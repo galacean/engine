@@ -1,143 +1,96 @@
-import { Quaternion } from "@galacean/engine-math";
+import { MathUtil, Quaternion, Vector4 } from "@galacean/engine-math";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
-import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
-import { Keyframe } from "../Keyframe";
-import { AnimationCurve } from "./AnimationCurve";
+import { AnimationMathCurve } from "./AnimationMathCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
 /**
  * Store a collection of Keyframes that can be evaluated over time.
  */
 @StaticInterfaceImplement<IAnimationCurveCalculator<Quaternion>>()
-export class AnimationQuaternionCurve extends AnimationCurve<Quaternion> {
+export class AnimationQuaternionCurve extends AnimationMathCurve<Quaternion> {
   /** @internal */
-  static _supportInterpolationMode: boolean = true;
-  /** @internal */
-  static _isCopyMode: boolean = true;
+  static override readonly _keyValueSize = 4;
 
-  /** @internal */
-  private static _tempConjugateQuat = new Quaternion();
+  protected static override readonly _valueType = Quaternion;
+  protected static override readonly _tangentType = Vector4;
+  protected static override readonly _tempValue = new Quaternion();
+
+  private static readonly _tempQuat = new Quaternion();
 
   /**
    * @internal
    */
-  static _initializeOwner(owner: AnimationCurveOwner<Quaternion>): void {
-    owner.defaultValue = new Quaternion();
-    owner.fixedPoseValue = new Quaternion();
-    owner.baseEvaluateData.value = new Quaternion();
-    owner.crossEvaluateData.value = new Quaternion();
-  }
-
-  /**
-   * @internal
-   */
-  static _initializeLayerOwner(owner: AnimationCurveLayerOwner): void {
-    owner.finalValue = new Quaternion();
-  }
-
-  /**
-   * @internal
-   */
-  static _lerpValue(src: Quaternion, dest: Quaternion, weight: number, out: Quaternion): Quaternion {
-    Quaternion.slerp(src, dest, weight, out);
+  static override _lerpValue<T>(
+    source: T & Quaternion,
+    target: T & Quaternion,
+    weight: number,
+    out: T & Quaternion
+  ): T & Quaternion {
+    Quaternion.slerp(source, target, weight, out);
     return out;
   }
 
   /**
    * @internal
    */
-  static _additiveValue(value: Quaternion, weight: number, out: Quaternion): Quaternion {
-    value.x = value.x * weight;
-    value.y = value.y * weight;
-    value.z = value.z * weight;
-
-    value.normalize();
-    out.multiply(value);
+  static override _additiveValue<T>(value: T & Quaternion, weight: number, out: T & Quaternion): T & Quaternion {
+    const scaled = AnimationQuaternionCurve._tempValue;
+    scaled.set(value.x * weight, value.y * weight, value.z * weight, value.w);
+    const length = scaled.length();
+    if (length > MathUtil.zeroTolerance) {
+      Quaternion.scale(scaled, 1 / length, scaled);
+      Quaternion.multiply(out, scaled, out);
+    }
     return out;
   }
 
   /**
    * @internal
    */
-  static _subtractValue(src: Quaternion, base: Quaternion, out: Quaternion): Quaternion {
-    const { _tempConjugateQuat: conjugate } = AnimationQuaternionCurve;
+  static override _subtractValue<T>(source: T & Quaternion, base: T & Quaternion, out: T & Quaternion): T & Quaternion {
+    const conjugate = AnimationQuaternionCurve._tempQuat;
     Quaternion.conjugate(base, conjugate);
-    Quaternion.multiply(conjugate, src, out);
+    Quaternion.multiply(conjugate, source, out);
     return out;
   }
 
   /**
    * @internal
    */
-  static _getZeroValue(out: Quaternion): Quaternion {
+  static override _getZeroValue<T>(out: T & Quaternion): T & Quaternion {
     out.set(0, 0, 0, 1);
     return out;
   }
 
-  /**
-   * @internal
-   */
-  static _setValue(source: Quaternion, out: Quaternion): Quaternion {
-    out.copyFrom(source);
+  protected override _evaluateLinear(start: number, end: number, t: number, out: Quaternion): Quaternion {
+    const q0 = this._evaluateKey(start, AnimationQuaternionCurve._tempValue);
+    const q1 = this._evaluateKey(end, AnimationQuaternionCurve._tempQuat);
+    Quaternion.slerp(q0, q1, t, out);
     return out;
   }
 
-  /**
-   * @internal
-   */
-  static _hermiteInterpolationValue(
-    frame: Keyframe<Quaternion>,
-    nextFrame: Keyframe<Quaternion>,
-    t: number,
-    dur: number,
+  protected override _evaluateHermite(
+    start: number,
+    end: number,
+    a: number,
+    bd: number,
+    cd: number,
+    d: number,
     out: Quaternion
   ): Quaternion {
-    const p0 = frame.value;
-    const tan0 = frame.outTangent!;
-    const p1 = nextFrame.value;
-    const tan1 = nextFrame.inTangent!;
-
-    const t2 = t * t;
-    const t3 = t2 * t;
-    const a = 2.0 * t3 - 3.0 * t2 + 1.0;
-    const b = t3 - 2.0 * t2 + t;
-    const c = t3 - t2;
-    const d = -2.0 * t3 + 3.0 * t2;
-
-    let t0 = tan0.x,
-      t1 = tan1.x;
-    if (Number.isFinite(t0) && Number.isFinite(t1)) {
-      out.x = a * p0.x + b * t0 * dur + c * t1 * dur + d * p1.x;
-    } else {
-      out.x = p0.x;
+    const values = this._values;
+    const outT = start + 4;
+    const inT = end - 4;
+    const hermite = AnimationMathCurve._evaluateHermiteScalar;
+    const x = hermite(values[start], values[outT], values[inT], values[end], a, bd, cd, d);
+    const y = hermite(values[start + 1], values[outT + 1], values[inT + 1], values[end + 1], a, bd, cd, d);
+    const z = hermite(values[start + 2], values[outT + 2], values[inT + 2], values[end + 2], a, bd, cd, d);
+    const w = hermite(values[start + 3], values[outT + 3], values[inT + 3], values[end + 3], a, bd, cd, d);
+    const length = Math.sqrt(x * x + y * y + z * z + w * w);
+    if (length > MathUtil.zeroTolerance) {
+      const invLength = 1 / length;
+      return out.set(x * invLength, y * invLength, z * invLength, w * invLength);
     }
-
-    (t0 = tan0.y), (t1 = tan1.y);
-    if (Number.isFinite(t0) && Number.isFinite(t1)) {
-      out.y = a * p0.y + b * t0 * dur + c * t1 * dur + d * p1.y;
-    } else {
-      out.y = p0.y;
-    }
-
-    (t0 = tan0.z), (t1 = tan1.z);
-    if (Number.isFinite(t0) && Number.isFinite(t1)) {
-      out.z = a * p0.z + b * t0 * dur + c * t1 * dur + d * p1.z;
-    } else {
-      out.z = p0.z;
-    }
-
-    (t0 = tan0.w), (t1 = tan1.w);
-    if (Number.isFinite(t0) && Number.isFinite(t1)) {
-      out.w = a * p0.w + b * t0 * dur + c * t1 * dur + d * p1.w;
-    } else {
-      out.w = p0.w;
-    }
-    return out;
-  }
-
-  constructor() {
-    super();
-    this._evaluateData.value = new Quaternion();
+    return this._evaluateKey(start, out);
   }
 }
