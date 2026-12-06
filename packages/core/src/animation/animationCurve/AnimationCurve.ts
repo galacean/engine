@@ -95,7 +95,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * Omitted or all-NaN tangents read back as `undefined`.
    * @param index - Integer keyframe index in `[0, keyCount)`
    * @param out - Optional keyframe instance to populate and return (compatible `value` and tangent objects are reused in place)
-   * @throws RangeError If `index` is not an integer in `[0, keyCount)`
+   * @throws RangeError If `index` is out of `[0, keyCount)`
    */
   getKey(index: number, out?: Keyframe<V>): Keyframe<V> {
     this._checkIndex(index);
@@ -119,7 +119,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @param index - Integer keyframe index in `[0, keyCount)`
    * @param key - Replacement keyframe (numeric, math, and array values are copied)
    * @returns Index of the keyframe after reordering
-   * @throws RangeError If `index` is not an integer in `[0, keyCount)` or `key.time` is not a finite number
+   * @throws RangeError If `index` is out of `[0, keyCount)` or `key.time` is not a finite number
    * @throws Error If an array key changes length on a multi-key curve or a tangent length differs from its value
    */
   setKey(index: number, key: Keyframe<V>): number {
@@ -205,7 +205,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   /**
    * Remove the keyframe at the specified index.
    * @param index - Integer keyframe index in `[0, keyCount)`
-   * @throws RangeError If `index` is not an integer in `[0, keyCount)`
+   * @throws RangeError If `index` is out of `[0, keyCount)`
    */
   removeKey(index: number): void {
     this._checkIndex(index);
@@ -301,7 +301,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @internal
    */
   _setKeyBuffers(times: TypedArray, values: TypedArray | V[], hasTangents: boolean): void {
-    // Borrowed buffers stay read-only after publish and detach on first curve edit
+    // The curve takes ownership of discrete values and detaches borrowed typed buffers on first edit
     const count = times.length;
     if (count === 0) {
       if (values.length !== 0) {
@@ -351,7 +351,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   private _findKeyframeIndex(time: number, curIndex: number): number {
     const times = this._times;
     const length = this._keyCount;
-    if (curIndex >= -1 && curIndex < length) {
+    if (curIndex < length) {
       if (curIndex >= 0 && time < times[curIndex]) {
         if (curIndex === 0 || time >= times[curIndex - 1]) return curIndex - 1;
       } else {
@@ -474,9 +474,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
 
     const oldValues = this._values;
     if (Array.isArray(oldValues)) {
-      const values = this._isBufferShared ? oldValues.slice() : oldValues;
-      if (values.length < minKeyCount) values.length = minKeyCount;
-      this._values = values;
+      if (oldValues.length < minKeyCount) oldValues.length = minKeyCount;
       this._isBufferShared = false;
       return;
     }
@@ -540,7 +538,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   private _checkIndex(index: number): void {
-    if (!Number.isInteger(index) || index < 0 || index >= this._keyCount) {
+    if (!(index >= 0 && index < this._keyCount)) {
       throw new RangeError(`Keyframe index ${index} out of range [0, ${this._keyCount}).`);
     }
   }

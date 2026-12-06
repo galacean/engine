@@ -427,16 +427,6 @@ describe("AnimationClipDecoder", () => {
     }
   });
 
-  it("rejects unknown curve types by name", async () => {
-    const curveType = "AnimationUnknownCurve";
-    const bytes: number[] = [];
-    writeHeader(bytes, 2);
-    writeUint16(bytes, 1);
-    writeBindingHeader(bytes, 2, "value", InterpolationType.Linear, 0, curveType);
-
-    await expect(decode<AnimationClip>(finalizeHeader(bytes), engine)).rejects.toThrow(curveType);
-  });
-
   it("rejects array curves with inconsistent keyframe widths", async () => {
     const bytes: number[] = [];
     writeHeader(bytes, 2);

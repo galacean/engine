@@ -7,5 +7,5 @@ import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculato
  */
 @StaticInterfaceImplement<IAnimationCurveCalculator<number[]>>()
 export class AnimationArrayCurve extends AnimationNumericArrayCurve<number[]> {
-  protected static override readonly _createArray = (): number[] => [];
+  protected static override readonly _createArray = (length: number): number[] => new Array<number>(length).fill(0);
 }

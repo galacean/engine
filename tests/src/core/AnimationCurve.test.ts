@@ -579,22 +579,30 @@ describe("AnimationCurve flat storage", () => {
     expect(refCurve["_evaluateData"]).toBeUndefined();
   });
 
-  it("keeps decoded references visible and detaches borrowed discrete buffers on each kind of first edit", () => {
+  it("keeps decoded references visible and detaches borrowed times on each kind of first edit", () => {
     const times = new Float32Array([0, 1, 2]);
-    const values: (ReferResource | null)[] = [null, null, null];
     const added = new AnimationRefCurve();
     const replaced = new AnimationRefCurve();
     const removed = new AnimationRefCurve();
-    for (const curve of [added, replaced, removed]) curve._setKeyBuffers(times, values, false);
+    const curves = [added, replaced, removed];
     const resolved = {} as ReferResource;
-    values[1] = resolved;
+    const ownedValues = curves.map((curve) => {
+      const values: (ReferResource | null)[] = [null, null, null];
+      curve._setKeyBuffers(times, values, false);
+      values[1] = resolved;
+      expect(curve.getKey(1).value).toBe(resolved);
+      return values;
+    });
 
     added.addKey({ time: 0.5, value: resolved });
     expect(replaced.setKey(1, { time: 3, value: null })).toBe(2);
     removed.removeKey(0);
 
     expect(Array.from(times)).toEqual([0, 1, 2]);
-    expect(values).toEqual([null, resolved, null]);
+    curves.forEach((curve, index) => {
+      expect(curve["_times"]).toBeInstanceOf(Float64Array);
+      expect(curve["_values"]).toBe(ownedValues[index]);
+    });
     expect(added.keyCount).toBe(4);
     expect(added.getKey(2).value).toBe(resolved);
     expect(replaced.getKey(1)).toMatchObject({ time: 2, value: null });
@@ -724,7 +732,7 @@ describe("AnimationCurve flat storage", () => {
     expect(preciseCurve.evaluate(0.1)).toBe(1);
   });
 
-  it.each([0.5, NaN])("rejects keyframe index %s without modifying existing keyframes", (index) => {
+  it("rejects NaN keyframe indices without modifying existing keyframes", () => {
     const curve = new AnimationVector2Curve();
     const keys = [
       { time: 0, value: new Vector2(1, 2) },
@@ -732,9 +740,9 @@ describe("AnimationCurve flat storage", () => {
     ];
     curve.setKeys(keys);
 
-    expect(() => curve.getKey(index)).toThrow(RangeError);
-    expect(() => curve.setKey(index, { time: 2, value: new Vector2(5, 6) })).toThrow(RangeError);
-    expect(() => curve.removeKey(index)).toThrow(RangeError);
+    expect(() => curve.getKey(NaN)).toThrow(RangeError);
+    expect(() => curve.setKey(NaN, { time: 2, value: new Vector2(5, 6) })).toThrow(RangeError);
+    expect(() => curve.removeKey(NaN)).toThrow(RangeError);
     expect(curve.keyCount).toBe(keys.length);
     expect([curve.getKey(0), curve.getKey(1)]).toEqual(keys);
   });

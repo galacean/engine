@@ -196,7 +196,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
       return this.defaultValue;
     }
     return this.cureType._isCopyMode
-      ? this.cureType._getZeroValue!(evaluateData.value, this.defaultValue)
+      ? this.cureType._getZeroValue!(evaluateData.value)
       : this.cureType._getZeroValue!();
   }
 

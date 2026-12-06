@@ -30,5 +30,5 @@ interface IAnimationCopyCurveCalculator<V extends KeyframeValueType> {
   _lerpValue?(source: V, target: V, weight: number, out: V): V;
   _additiveValue?(value: V, weight: number, out: V): V;
   _subtractValue?(source: V, base: V, out: V): V;
-  _getZeroValue?(out: V, reference?: V): V;
+  _getZeroValue?(out: V): V;
 }

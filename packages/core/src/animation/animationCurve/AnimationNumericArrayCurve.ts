@@ -67,14 +67,8 @@ export abstract class AnimationNumericArrayCurve<V extends NumericArray> extends
   /**
    * @internal
    */
-  static _getZeroValue<T extends NumericArray>(out: T, reference?: T): T {
-    if (Array.isArray(out) && reference) {
-      const size = reference.length;
-      for (let i = 0; i < size; i++) out[i] = 0;
-      if (out.length > size) out.length = size;
-    } else {
-      out.fill(0);
-    }
+  static _getZeroValue<T extends NumericArray>(out: T): T {
+    out.fill(0);
     return out;
   }
 

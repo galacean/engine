@@ -79,11 +79,18 @@ export class AnimationQuaternionCurve extends AnimationMathCurve<Quaternion> {
     d: number,
     out: Quaternion
   ): Quaternion {
-    const value = super._evaluateHermite(start, end, a, bd, cd, d, AnimationQuaternionCurve._tempValue);
-    const length = value.length();
+    const values = this._values;
+    const outT = start + 4;
+    const inT = end - 4;
+    const hermite = AnimationMathCurve._evaluateHermiteScalar;
+    const x = hermite(values[start], values[outT], values[inT], values[end], a, bd, cd, d);
+    const y = hermite(values[start + 1], values[outT + 1], values[inT + 1], values[end + 1], a, bd, cd, d);
+    const z = hermite(values[start + 2], values[outT + 2], values[inT + 2], values[end + 2], a, bd, cd, d);
+    const w = hermite(values[start + 3], values[outT + 3], values[inT + 3], values[end + 3], a, bd, cd, d);
+    const length = Math.sqrt(x * x + y * y + z * z + w * w);
     if (length > MathUtil.zeroTolerance) {
-      Quaternion.scale(value, 1 / length, out);
-      return out;
+      const invLength = 1 / length;
+      return out.set(x * invLength, y * invLength, z * invLength, w * invLength);
     }
     return this._evaluateKey(start, out);
   }
