@@ -56,6 +56,14 @@ async function exercise(pkg: ClothPackage) {
     expect(c.renderer).toBe(r);
     expect(r["_overridePrimitive"].vertexBufferBindings.length).toBeGreaterThan(r.mesh.vertexBufferBindings.length);
     expect(r.bounds.min.x).toBeCloseTo(4, 5);
+    const position = new peer.Vector3();
+    expect(c.readVertex(0, position)).toBe(true);
+    const x = position.x;
+    root.transform.position.x += 3;
+    c.teleport();
+    expect(c.readVertex(0, position)).toBe(true);
+    expect(position.x).toBeCloseTo(x + 3, 5);
+    expect(r.bounds.min.x).toBeCloseTo(7, 5);
   } finally {
     engine.destroy();
   }
@@ -70,6 +78,7 @@ it("packs ABI v2 and the separate batch v1 kernel, embedding the default for eac
     "cloth_reserve",
     "cloth_reset",
     "cloth_step",
+    "cloth_transport",
     "memory"
   ];
   const batch = ["cloth_batch4_create", "cloth_batch4_step", "cloth_batch4_consumed", "cloth_batch4_destroy"];
@@ -106,6 +115,17 @@ it("retries a rejected initialization and accepts an explicit binary view with a
   const padded = Buffer.concat([Buffer.alloc(7), standard, Buffer.alloc(5)]);
   await pkg.ClothRuntime.initialize({ wasmBinary: padded.subarray(7, 7 + standard.length) });
   await exercise(pkg);
+});
+
+it("rejects a kernel with the previous v2 export list before creating a cloth", async () => {
+  const stale = bytes("cloth.wasm");
+  const start = stale.indexOf("cloth_transport");
+  expect(start).toBeGreaterThan(0);
+  stale.write("cloth_transporx", start);
+  expect(WebAssembly.validate(stale)).toBe(true);
+  await expect(freshPackage().ClothRuntime.initialize({ wasmBinary: stale })).rejects.toThrow(
+    "Missing cloth v2 WASM export: cloth_transport"
+  );
 });
 
 it("loads a standard-only URL and selects the supplied SIMD URL on a capable host", async () => {

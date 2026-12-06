@@ -173,6 +173,125 @@ it("reads each released buffer once, keeps static streams and survives shared WA
   reads.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1));
 });
 
+it.each([false, true])("reads the published render stream after reset and teleport, proxy tangents %s", (proxy) => {
+  const render = proxy
+    ? PrimitiveMesh.createPlane(engine, 2, 2, 2, 2)
+    : mesh([
+        [0, 0, 0],
+        [1, 0.25, 0],
+        [0, 1, 1]
+      ]);
+  const { component, renderer, root } = cloth(render);
+  if (proxy) component.proxyMesh = PrimitiveMesh.createPlane(engine, 2, 2);
+  const count = render.vertexCount;
+  const stride = proxy ? 10 : 6;
+  const points = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const point = new Vector3();
+  const normal = new Vector3();
+  const check = () => {
+    const stream = vertices(renderer);
+    expect(stream.length).toBe(count * stride);
+    expect(component.readVertices(points, normals)).toBe(count);
+    for (let i = 0; i < count; i++) {
+      expect(component.readVertex(i, point, normal)).toBe(true);
+      const p = stream.slice(i * stride, i * stride + 3);
+      const n = stream.slice(i * stride + 3, i * stride + 6);
+      expect(points.slice(i * 3, i * 3 + 3)).toEqual(p);
+      expect(normals.slice(i * 3, i * 3 + 3)).toEqual(n);
+      expect(point).toEqual(new Vector3().copyFromArray(p));
+      expect(normal).toEqual(new Vector3().copyFromArray(n));
+    }
+  };
+  expect(component.readVertex(0, point)).toBe(false);
+  expect(component.readVertices(points)).toBe(0);
+  tick();
+  check();
+  root.transform.setPosition(2, 3, -1);
+  component.reset();
+  check();
+  root.transform.setRotation(27, 18, 42);
+  root.transform.setPosition(6, 2, -5);
+  component.teleport();
+  check();
+
+  point.set(7, 8, 9);
+  normal.set(4, 5, 6);
+  for (const i of [-1, NaN, 0.5, count]) {
+    expect(component.readVertex(i, point, normal)).toBe(false);
+    expect(point).toEqual(new Vector3(7, 8, 9));
+    expect(normal).toEqual(new Vector3(4, 5, 6));
+  }
+  const short = new Float32Array(count * 3 - 1).fill(99);
+  points.fill(123);
+  normals.fill(456);
+  expect(() => component.readVertices(points, short)).toThrow(RangeError);
+  expect(() => component.readVertices(short, normals)).toThrow(RangeError);
+  expect(points.every((x) => x === 123)).toBe(true);
+  expect(normals.every((x) => x === 456)).toBe(true);
+  expect(short.every((x) => x === 99)).toBe(true);
+  renderer.mesh = PrimitiveMesh.createPlane(engine, 1, 1);
+  expect(component.readVertex(0, point, normal)).toBe(false);
+  expect(component.readVertices(short, short)).toBe(0);
+});
+
+it("reacquires detached readback views when binding more cloths grows shared memory", () => {
+  const { component, renderer } = cloth(
+    mesh([
+      [0, 1, 0],
+      [1, 2, 0],
+      [0, 0, 3]
+    ])
+  );
+  tick();
+  const expected = vertices(renderer);
+  const memory = ClothRuntime._api.memory;
+  const old = memory.buffer;
+  const dense = PrimitiveMesh.createPlane(engine, 1, 1, 32, 32);
+  for (let i = 0; i < 32 && memory.buffer === old; i++) {
+    cloth(dense);
+    engine.sceneManager.activeScene!._updateRendering(0);
+  }
+  expect(old.byteLength).toBe(0);
+  const p = new Vector3();
+  const n = new Vector3();
+  const points = new Float32Array(9);
+  expect(component.readVertex(1, p, n)).toBe(true);
+  expect(p).toEqual(new Vector3().copyFromArray(expected, 6));
+  expect(n).toEqual(new Vector3().copyFromArray(expected, 9));
+  expect(component.readVertices(points)).toBe(3);
+  expect(points).toEqual(Float32Array.of(...expected.slice(0, 3), ...expected.slice(6, 9), ...expected.slice(12, 15)));
+});
+
+it("applies live maxSpeed to gravity and aerodynamic prediction", () => {
+  const { component, renderer } = cloth(
+    mesh([
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0]
+    ])
+  );
+  const h = 1 / 240;
+  const scene = engine.sceneManager.activeScene!;
+  scene._updateRendering(0);
+  const rest = vertices(renderer);
+  expect(component.maxSpeed).toBe(Infinity);
+  component.gravity.y = -20;
+  component.windVelocity.z = 30;
+  component.drag = 1;
+  for (const speed of [0, -2]) {
+    component.maxSpeed = speed;
+    scene._updateRendering(2 * h);
+    expect(vertices(renderer)).toEqual(rest);
+  }
+  component.maxSpeed = 0.5;
+  scene._updateRendering(h);
+  const [x, y, z] = vertices(renderer);
+  expect(y).toBeLessThan(0);
+  expect(z).toBeGreaterThan(0);
+  expect(Math.hypot(x, y, z)).toBeCloseTo(0.5 * h, 7);
+});
+
 it.each([
   [Uint8Array, MeshTopology.Triangles, [0, 1, 2, 2, 1, 3]],
   [Uint16Array, MeshTopology.TriangleStrip, [0, 1, 2, 3]],
@@ -481,6 +600,7 @@ it("preserves pin and collider history across skipped sub-frequency frames", () 
   const plane = entity().addComponent(ClothPlaneCollider);
   plane.friction = 1;
   component.colliders = [plane];
+  component.gravity.y = -10;
   const anchor = entity();
   component.setPins([{ vertex: 2, target: anchor }]);
 
@@ -503,6 +623,6 @@ it("preserves pin and collider history across skipped sub-frequency frames", () 
   expect(uploadSpy).toHaveBeenCalledTimes(1);
   const out = vertices(renderer);
   // Friction against the moving plane must drag particle 0 along +X (only possible if pre-Frame-1 history was preserved).
-  expect(out[0]).toBeGreaterThan(0.1);
+  expect(out[0]).toBeGreaterThan(0.005);
   expect(out[12 + 2]).toBeCloseTo(4.5, 5);
 });

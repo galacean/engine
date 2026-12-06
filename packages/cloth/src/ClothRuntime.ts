@@ -20,6 +20,19 @@ interface Kernel {
   cloth_reserve(handle: number, colliders: number, targets: number, zones: number): void;
   cloth_reset(handle: number, winding: number): void;
   cloth_clear_inertia(handle: number): void;
+  cloth_transport(
+    handle: number,
+    cx: number,
+    cy: number,
+    cz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    qx: number,
+    qy: number,
+    qz: number,
+    qw: number
+  ): void;
   cloth_step(
     handle: number,
     deltaTime: number,
@@ -86,6 +99,7 @@ export class ClothRuntime {
       "cloth_reserve",
       "cloth_reset",
       "cloth_clear_inertia",
+      "cloth_transport",
       "cloth_step",
       "cloth_destroy"
     ];

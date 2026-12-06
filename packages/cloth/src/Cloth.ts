@@ -9,6 +9,7 @@ import {
   MeshRenderer,
   ModelMesh,
   Primitive,
+  Quaternion,
   SkinnedMeshRenderer,
   Vector3,
   VertexAttribute,
@@ -69,6 +70,9 @@ type Weights = Samples | "colorRed" | null;
 @dependentComponents(MeshRenderer, DependentMode.CheckOnly)
 export class Cloth extends Component {
   private static _inverse = new Matrix();
+  private static _teleportPosition = new Vector3();
+  private static _teleportRotation = new Quaternion();
+  private static _teleportDelta = new Quaternion();
 
   sleepWhenCulled = true;
   turbulence = 0;
@@ -77,6 +81,8 @@ export class Cloth extends Component {
   /** Mass per unit rest surface area. */
   surfaceDensity = 0.2;
   damping = 0.05;
+  /** Maximum free prediction speed in world units per second. Infinity leaves prediction uncapped. */
+  maxSpeed = Infinity;
   stretchCompliance = 0;
   bendCompliance = 0.002;
   tetherSlack = 0.05;
@@ -243,12 +249,94 @@ export class Cloth extends Component {
     if (!(surface instanceof ClothSurface)) return;
     surface.leaveBatch();
     ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
-    surface.colliderOwners.length = 0;
     surface.reference = null;
     this._sampleReference(surface);
-    this._sampleTargets(surface, true);
-    samplePins(surface.memory.views, surface.pins, true);
-    surface.wakeRemaining = 1 / this.solverFrequency;
+    this._snapMotionSamples(surface);
+  }
+
+  /** Carry the current cloth shape with its reference's motion and discard inertia. */
+  teleport(): void {
+    const surface = this._binding;
+    if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
+    surface.leaveBatch();
+    const ref = this._resolveReference(surface);
+    const api = ClothRuntime._api;
+    const memory = surface.memory;
+    if (ref && surface.reference === ref) {
+      const views = memory.views;
+      const { floats, addresses } = views;
+      const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset + 7;
+      const x = floats[p],
+        y = floats[p + 1],
+        z = floats[p + 2];
+      const dq = Cloth._teleportDelta.copyFromArray(floats, p + 3).conjugate();
+      // Sample at the same precision as the previous pose so an unchanged pose yields identity.
+      sampleReferencePose(views, ref, false);
+      const position = Cloth._teleportPosition.copyFromArray(floats, p);
+      const rotation = Cloth._teleportRotation.copyFromArray(floats, p + 3);
+      Quaternion.multiply(rotation, dq, dq);
+      if (dq.w < 0) Quaternion.scale(dq, -1, dq);
+      dq.normalize();
+      api.cloth_transport(
+        memory.handle,
+        x,
+        y,
+        z,
+        position.x - x,
+        position.y - y,
+        position.z - z,
+        dq.x,
+        dq.y,
+        dq.z,
+        dq.w
+      );
+      surface.inertiaActive = this.inertiaScale < 1;
+    } else {
+      api.cloth_clear_inertia(memory.handle);
+      surface.reference = null;
+      this._sampleReference(surface);
+    }
+    this._snapMotionSamples(surface);
+    surface.publish();
+  }
+
+  /** Read the latest published world-space position and optional normal of a render mesh vertex. */
+  readVertex(index: number, outPosition: Vector3, outNormal?: Vector3): boolean {
+    const surface = this._binding;
+    if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return false;
+    if (!Number.isInteger(index) || index < 0 || index >= surface.mesh.vertexCount) return false;
+    const vertices = surface.memory.views.vertices;
+    const offset = index * (surface.render.tangents ? 10 : 6);
+    outPosition.copyFromArray(vertices, offset);
+    outNormal?.copyFromArray(vertices, offset + 3);
+    return true;
+  }
+
+  /**
+   * Copy the latest published world-space render vertex positions and optional normals into tightly packed buffers.
+   * @returns The number of render vertices written.
+   */
+  readVertices(outPositions: Float32Array, outNormals?: Float32Array): number {
+    const surface = this._binding;
+    if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return 0;
+    const count = surface.mesh.vertexCount;
+    const needed = count * 3;
+    if (outPositions.length < needed || (outNormals !== undefined && outNormals.length < needed)) {
+      throw new RangeError("Cloth vertex readback requires three floats per render vertex.");
+    }
+    const vertices = surface.memory.views.vertices;
+    const stride = surface.render.tangents ? 10 : 6;
+    for (let i = 0, src = 0, dst = 0; i < count; i++, src += stride, dst += 3) {
+      outPositions[dst] = vertices[src];
+      outPositions[dst + 1] = vertices[src + 1];
+      outPositions[dst + 2] = vertices[src + 2];
+      if (outNormals) {
+        outNormals[dst] = vertices[src + 3];
+        outNormals[dst + 1] = vertices[src + 4];
+        outNormals[dst + 2] = vertices[src + 5];
+      }
+    }
+    return count;
   }
 
   /**
@@ -300,7 +388,7 @@ export class Cloth extends Component {
         surface.leaveBatch();
         ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
         surface.wakeRemaining = null;
-        surface.colliderOwners.length = 0;
+        surface.colliderOwners.length = surface.colliderSources.length = 0;
       }
       return;
     }
@@ -310,7 +398,7 @@ export class Cloth extends Component {
       0,
       (anchorsMoved ? 1 / this.solverFrequency : (surface.wakeRemaining ?? 0)) - deltaTime
     );
-    writeParams(surface.memory.views, this, !!surface.reference);
+    writeParams(surface.memory.views, this, surface.inertiaActive);
     if (
       scene &&
       !created &&
@@ -320,7 +408,7 @@ export class Cloth extends Component {
       !zones &&
       !this.drag &&
       !this.lift &&
-      !surface.reference &&
+      !surface.inertiaActive &&
       getBatchKernel(ClothRuntime._api)
     ) {
       scene.submit(surface, count);
@@ -346,7 +434,7 @@ export class Cloth extends Component {
     if (consumed > 0) {
       advanceHistory(
         surface.memory.views,
-        !!surface.reference,
+        surface.inertiaActive,
         surface.pins.length,
         surface.targets.length,
         count,
@@ -502,11 +590,11 @@ export class Cloth extends Component {
       surface.winding,
       !!this._proxyMesh
     );
-    writeParams(memory.views, this, !!surface.reference);
-    ClothRuntime._api.cloth_reset(memory.handle, surface.winding);
-    surface.colliderOwners.length = 0;
     surface.reference = null;
     this._sampleReference(surface);
+    writeParams(memory.views, this, surface.inertiaActive);
+    ClothRuntime._api.cloth_reset(memory.handle, surface.winding);
+    surface.colliderOwners.length = surface.colliderSources.length = 0;
     this._sampleTargets(surface, true);
   }
 
@@ -651,20 +739,31 @@ export class Cloth extends Component {
     return sampleTargets(surface.memory.views, surface.targets, surface.topology, skin, surface.skinMatrices, snap);
   }
 
-  private _sampleReference(surface: ClothSurface): boolean {
-    if (!(this.inertiaScale < 1)) {
-      surface.reference = null;
-      return false;
-    }
+  private _resolveReference(surface: ClothSurface): Entity | null {
     const r = surface.renderer;
     const ref = this.inertiaReference ?? ((r instanceof SkinnedMeshRenderer && r.skin?.rootBone) || r.entity);
-    if (ref.destroyed) {
+    return ref.destroyed ? null : ref;
+  }
+
+  private _sampleReference(surface: ClothSurface): boolean {
+    const ref = this._resolveReference(surface);
+    if (!ref) {
       surface.reference = null;
+      surface.inertiaActive = false;
       return false;
     }
-    const same = surface.reference === ref;
-    if (!same) surface.reference = ref;
-    return sampleReferencePose(surface.memory.views, ref, same);
+    const active = this.inertiaScale < 1;
+    const continuous = surface.reference === ref && surface.inertiaActive && active;
+    surface.reference = ref;
+    surface.inertiaActive = active;
+    return sampleReferencePose(surface.memory.views, ref, continuous);
+  }
+
+  private _snapMotionSamples(surface: ClothSurface): void {
+    surface.colliderOwners.length = surface.colliderSources.length = 0;
+    this._sampleTargets(surface, true);
+    samplePins(surface.memory.views, surface.pins, true);
+    surface.wakeRemaining = 1 / this.solverFrequency;
   }
 
   private _sampleColliders(surface: ClothSurface): number {
@@ -680,7 +779,7 @@ export class Cloth extends Component {
       ClothRuntime._api.cloth_reserve(memory.handle, cap, 0, 0);
       surface.colliderCapacity = cap;
     }
-    return writeColliders(memory.views, owners, this.scene!, surface.colliderOwners, surface.colliderShapes);
+    return writeColliders(memory.views, owners, this.scene!, surface.colliderOwners, surface.colliderSources);
   }
 
   private _sampleZones(surface: ClothSurface): number {

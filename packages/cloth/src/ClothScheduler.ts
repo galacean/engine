@@ -38,8 +38,9 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   colliderCapacity = 0;
   zoneCapacity = 0;
   colliderOwners: SceneCollider[] = [];
-  colliderShapes: (ColliderShape | null)[] = [];
+  colliderSources: (ColliderShape | Entity | null)[] = [];
   reference: Entity | null = null;
+  inertiaActive = false;
   targets: number[] = [];
   skinMatrices: Matrix[] = [];
   cullObservedFrame = -1;

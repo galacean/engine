@@ -4,6 +4,7 @@ import {
   ColliderShape,
   ColliderShapeUpAxis,
   Component,
+  Entity,
   Quaternion,
   SphereColliderShape,
   Vector3
@@ -54,16 +55,89 @@ export class ClothSphereCollider extends BaseClothCollider {
 }
 
 export class ClothCapsuleCollider extends BaseClothCollider {
+  private static _start = new Vector3();
+  private static _direction = new Vector3();
+  private static _axis = new Vector3();
+  private static _rotation = new Quaternion();
+  private static _swing = new Quaternion();
+
   /** Radius at the local -Y end. */
   radius = 0.5;
   /** Radius at the local +Y end. Null follows radius. */
   endRadius: number | null = null;
   /** Center-to-center distance along local Y. */
   height = 1;
+  /** Entity at the second cap. Null uses the capsule's local Y axis and height. */
+  endEntity: Entity | null = null;
   /** @internal */
   readonly _kind = 1;
+  private _endOffset = new Vector3();
 
-  protected _writeDimensions(scale: Vector3, data: Float32Array, offset: number): void {
+  /** Cap center in the end entity's local space. */
+  get endOffset(): Vector3 {
+    return this._endOffset;
+  }
+
+  set endOffset(value: Vector3) {
+    if (this._endOffset !== value) this._endOffset.copyFrom(value);
+  }
+
+  /** @internal */
+  override _writePose(data: Float32Array, offset: number, prevRotOffset = -1): void {
+    const end = this.endEntity;
+    if (!end || end.destroyed) {
+      super._writePose(data, offset);
+      return;
+    }
+    const start = this.entity.transform;
+    const finish = end.transform;
+    const a = ClothCapsuleCollider._start;
+    const direction = ClothCapsuleCollider._direction;
+    Vector3.transformCoordinate(this.offset, start.worldMatrix, a);
+    Vector3.transformCoordinate(this._endOffset, finish.worldMatrix, direction);
+    data[offset] = (a.x + direction.x) * 0.5;
+    data[offset + 1] = (a.y + direction.y) * 0.5;
+    data[offset + 2] = (a.z + direction.z) * 0.5;
+    direction.subtract(a);
+    const length = direction.length();
+
+    const q = ClothCapsuleCollider._rotation;
+    if (prevRotOffset >= 0) q.copyFromArray(data, prevRotOffset);
+    else q.copyFrom(start.worldRotationQuaternion);
+    q.normalize();
+    if (length > 1e-6) {
+      direction.scale(1 / length);
+      const axis = ClothCapsuleCollider._axis;
+      Vector3.transformByQuat(axis.set(0, 1, 0), q, axis);
+      const dot = Vector3.dot(axis, direction);
+      const swing = ClothCapsuleCollider._swing;
+      if (dot > -1 + 1e-6) {
+        Vector3.cross(axis, direction, axis);
+        swing.set(axis.x, axis.y, axis.z, 1 + dot).normalize();
+      } else {
+        if (Math.abs(axis.x) < 0.9) axis.set(0, axis.z, -axis.y);
+        else axis.set(axis.y, -axis.x, 0);
+        axis.normalize();
+        swing.set(axis.x, axis.y, axis.z, 0);
+      }
+      Quaternion.multiply(swing, q, q);
+      q.normalize();
+    }
+    q.copyToArray(data, offset + 3);
+    const startScale = start.lossyWorldScale;
+    const endScale = finish.lossyWorldScale;
+    data[offset + 7] = this.radius * Math.max(Math.abs(startScale.x), Math.abs(startScale.y), Math.abs(startScale.z));
+    data[offset + 8] =
+      (this.endRadius ?? this.radius) * Math.max(Math.abs(endScale.x), Math.abs(endScale.y), Math.abs(endScale.z));
+    data[offset + 9] = length > 1e-6 ? 0.5 * length : 0;
+  }
+
+  protected override _onDestroy(): void {
+    super._onDestroy();
+    this.endEntity = null;
+  }
+
+  protected override _writeDimensions(scale: Vector3, data: Float32Array, offset: number): void {
     const radial = Math.max(Math.abs(scale.x), Math.abs(scale.z));
     const end = this.endRadius ?? this.radius;
     data[offset] = radial * (scale.y < 0 ? end : this.radius);

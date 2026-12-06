@@ -28,7 +28,7 @@ interface Mesh {
   groups?: number[];
 }
 
-/** Exercise the shipped six-function ABI with the same layout a native consumer sees. */
+/** Exercise the shipped v2 ABI with the same layout a native consumer sees. */
 function solve(api: Kernel, mesh: Mesh, run: (c: ReturnType<typeof fixture>) => void) {
   const c = fixture(api, mesh);
   try {
@@ -65,7 +65,7 @@ function fixture(api: Kernel, mesh: Mesh) {
   u.set(bend, at(5));
   if (uv) f.set(uv, at(6));
   if (tangents) f.set(tangents, at(7));
-  const params = f.subarray(at(12), at(12) + 16);
+  const params = f.subarray(at(12), at(12) + 32);
   params.set([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0, 0.002, 0.05, 0, 240]);
   const reset = (sign = 1) => api.cloth_reset(handle, sign);
   reset();
@@ -295,11 +295,55 @@ describe("shipped XPBD kernels", () => {
         c.collider(3, friction, pose(origin, origin), pose([0.2, 0, 0], origin, [0, 0, 0, -1]));
         c.step(2 / 240, 0, 1);
         x = c.output[0];
-        expect(c.output[1]).toBeGreaterThanOrEqual(0);
+        expect(c.output[1]).toBeCloseTo(0, 7);
       });
       return x;
     }
     expect(slide(0)).toBe(0);
     expect(slide(1)).toBeCloseTo(0.2, 6);
+  });
+
+  it("removes inward normal velocity after high-speed impact while preserving separation", () => {
+    const h = 1 / 240;
+    for (const api of kernels) {
+      for (const [position, incoming, remaining] of [
+        [0.08, -0.06, 0],
+        [-0.06, 0.01, 0.01]
+      ]) {
+        solve(api, { positions: [0, position, 0] }, (c) => {
+          c.params[1] = incoming / (h * h);
+          c.step();
+          c.params[1] = 0;
+          c.collider(3, 0, pose(origin, origin));
+          c.step(h, 0, 1);
+          expect(c.output[1]).toBeCloseTo(0, 7);
+          c.step();
+          expect(c.output[1]).toBeCloseTo(remaining, 7);
+        });
+      }
+    }
+  });
+
+  it("limits the full free displacement, including wind and gravity, in every kernel", () => {
+    const h = 1 / 240;
+    for (const api of kernels) {
+      for (const speed of [Infinity, 0, -2, 0.5]) {
+        solve(api, triangle, (c) => {
+          expect(c.params[31]).toBe(Infinity);
+          c.params[31] = speed;
+          c.params[1] = -20;
+          c.params[5] = 30;
+          c.params[7] = 1;
+          c.step();
+          const [x, y, z] = c.output;
+          if (speed <= 0) expect([x, y, z]).toEqual(origin);
+          else {
+            expect(y).toBeLessThan(0);
+            expect(z).toBeGreaterThan(0);
+            if (Number.isFinite(speed)) expect(Math.hypot(x, y, z)).toBeCloseTo(speed * h, 7);
+          }
+        });
+      }
+    }
   });
 });

@@ -2,6 +2,7 @@ import {
   AssetType,
   BlendShape,
   BoxColliderShape,
+  Camera,
   CapsuleColliderShape,
   DynamicCollider,
   Entity,
@@ -11,18 +12,27 @@ import {
   ModelMesh,
   PlaneColliderShape,
   PrefabResource,
+  Quaternion,
   Ray,
   Skin,
   SkinnedMeshRenderer,
   SphereColliderShape,
   StaticCollider,
+  UnlitMaterial,
   Vector2,
   Vector3,
   Vector4,
   WebGLEngine
 } from "@galacean/engine";
-import { Cloth, ClothBoxCollider, ClothRuntime, ClothWindZone, ClothWindZoneMode } from "@galacean/engine-cloth";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
+import {
+  Cloth,
+  ClothBoxCollider,
+  ClothCapsuleCollider,
+  ClothRuntime,
+  ClothWindZone,
+  ClothWindZoneMode
+} from "@galacean/engine-cloth";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createPhysics } from "../utils/physics";
 
 let engine: WebGLEngine, root: Entity;
@@ -86,6 +96,14 @@ function bindingWords(cloth: Cloth): Uint32Array {
   const { words, addresses } = surface.memory.views;
   const base = addresses[1] >>> 2;
   return words.slice(base, base + surface.mesh.vertexCount * 4);
+}
+
+function sampledCapsule(cloth: Cloth): Float32Array {
+  const surface = cloth["_binding"]!;
+  if (!("memory" in surface)) throw new Error("Expected a bound cloth surface.");
+  const { floats, addresses } = surface.memory.views;
+  const base = addresses[11] >>> 2;
+  return floats.slice(base + 2, base + 22);
 }
 
 function closestBindings(points: number[][], triangles: number[][], world: Matrix): Uint32Array {
@@ -257,6 +275,154 @@ it("carries unconsumed motion until clearInertia", () => {
   step();
   near(positions(r)[0], [3, 0, 0]);
 });
+
+it.each([0, 1])("teleports from the sampled pose after a partial step at inertiaScale %s", (scale) => {
+  const r = root.addComponent(MeshRenderer);
+  const c = fabric(r, mesh(xyz.map(([x, y, z]) => [x + 2 * scale, y, z])));
+  const ref = root.createChild();
+  c.inertiaReference = ref;
+  c.inertiaScale = scale;
+  step();
+  step(0.005);
+  ref.transform.position.x = 3;
+  step();
+  near(positions(r)[0], [2, 0, 0]);
+  ref.transform.position.x = 6;
+  c.teleport();
+  const teleported = positions(r);
+  near(teleported[0], [5, 0, 0]);
+  c.teleport();
+  expect(positions(r)).toEqual(teleported);
+  step(0.005);
+  expect(positions(r)).toEqual(teleported);
+  step(0.005);
+  expect(positions(r)).toEqual(teleported);
+});
+
+it("transports wrinkles and publishes the rotated mirrored pose while retaining an external pin", () => {
+  const owner = root.createChild();
+  owner.transform.setScale(-2, 3, 1);
+  const r = owner.addComponent(MeshRenderer);
+  const c = fabric(r, mesh());
+  const pin = root.createChild();
+  c.setPins([{ vertex: 0, target: pin, localPosition: new Vector3() }]);
+  c.stretchCompliance = 1;
+  c.tetherSlack = 1;
+  step();
+  pin.transform.position.z = 0.6;
+  step();
+  const before = positions(r);
+  near(before[0], [0, 0, 0.6]);
+  expect(Vector3.distance(before[0], before[1])).toBeGreaterThan(2.01);
+  owner.transform.setPosition(3.07, -2.1, 1.09);
+  owner.transform.setRotation(0, 0, 90);
+  pin.transform.setPosition(3.07, -2.1, 1.69);
+  c.teleport();
+  const after = positions(r);
+  for (let i = 0; i < after.length; i++) {
+    near(after[i], [3.07 - before[i].y, -2.1 + before[i].x, 1.09 + before[i].z]);
+    expect(Vector3.distance(after[i], after[0])).toBeCloseTo(Vector3.distance(before[i], before[0]), 5);
+  }
+  near(
+    r.bounds.min,
+    (["x", "y", "z"] as const).map((key) => Math.min(...after.map((p) => p[key])))
+  );
+  near(
+    r.bounds.max,
+    (["x", "y", "z"] as const).map((key) => Math.max(...after.map((p) => p[key])))
+  );
+  const point = new Vector3();
+  expect(c.readVertex(0, point)).toBe(true);
+  expect(point).toEqual(after[0]);
+  c.teleport();
+  expect(positions(r)).toEqual(after);
+  step();
+  near(positions(r)[0], [3.07, -2.1, 1.69]);
+  pin.transform.position.z = 1.9;
+  step();
+  near(positions(r)[0], [3.07, -2.1, 1.9]);
+});
+
+it("snaps changed and destroyed references, and starts following from the newly active sample", () => {
+  const r = root.addComponent(MeshRenderer);
+  const c = fabric(r, mesh());
+  const a = root.createChild();
+  const b = root.createChild();
+  c.inertiaReference = a;
+  step();
+  a.transform.position.x = 3;
+  c.inertiaScale = 0;
+  step();
+  near(positions(r)[0], [0, 0, 0]);
+  a.transform.position.x = 4;
+  step();
+  near(positions(r)[0], [1, 0, 0]);
+
+  b.transform.position.x = 20;
+  c.inertiaReference = b;
+  c.teleport();
+  near(positions(r)[0], [1, 0, 0]);
+  b.transform.position.x = 22;
+  c.teleport();
+  near(positions(r)[0], [3, 0, 0]);
+  b.destroy();
+  c.teleport();
+  step();
+  near(positions(r)[0], [3, 0, 0]);
+});
+
+it("reads sleeping cloth, tracks its reference without waking, and wakes on teleport", () => {
+  const eye = root.createChild();
+  eye.transform.position.z = 5;
+  const camera = eye.addComponent(Camera);
+  camera.isOrthographic = true;
+  camera.orthographicSize = 2;
+  const owner = root.createChild();
+  const r = owner.addComponent(MeshRenderer);
+  r.setMaterial(new UnlitMaterial(engine));
+  const c = fabric(r, mesh());
+  c.sleepWhenCulled = true;
+  let now = performance.now();
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  const tick = () => {
+    now += 1000 / 60;
+    engine.update();
+  };
+  try {
+    tick();
+    eye.transform.position.x = 12;
+    tick();
+    tick();
+    tick();
+    expect(r.isCulled).toBe(true);
+    const primitive = r["_overridePrimitive"]!;
+    const stream = primitive.vertexBufferBindings[primitive._vertexElementMap.POSITION.bindingIndex]!.buffer;
+    const upload = vi.spyOn(stream, "setData");
+    const before = new Float32Array(9);
+    const point = new Vector3();
+    expect(c.readVertices(before)).toBe(3);
+    expect(c.readVertex(0, point)).toBe(true);
+    expect(point).toEqual(positions(r)[0]);
+    owner.transform.position.x = 1;
+    tick();
+    expect(upload).toHaveBeenCalledTimes(0);
+    const sleeping = new Float32Array(9);
+    expect(c.readVertices(sleeping)).toBe(3);
+    expect(sleeping).toEqual(before);
+
+    owner.transform.position.x = 2;
+    c.teleport();
+    near(positions(r)[0], [1, 0, 0]);
+    expect(r.bounds.min.x).toBeCloseTo(1, 5);
+    expect(upload).toHaveBeenCalledTimes(1);
+    tick();
+    expect(upload).toHaveBeenCalledTimes(2);
+    tick();
+    expect(upload).toHaveBeenCalledTimes(2);
+  } finally {
+    clock.mockRestore();
+  }
+});
 it("reconstructs overhang and both shells under mirrored non-uniform scale and releases proxy references", () => {
   const r = root.addComponent(MeshRenderer);
   const c = fabric(
@@ -277,6 +443,137 @@ it("reconstructs overhang and both shells under mirrored non-uniform scale and r
   expect(r.bounds.min.z).toBeCloseTo(-0.8);
   c.destroy();
   expect(proxy.refCount).toBe(0);
+});
+
+it("supports tapered bone endpoints with local offsets and independent mirrored scales", () => {
+  const start = root.createChild();
+  start.transform.setScale(-2, 3, 4);
+  const end = root.createChild();
+  end.transform.setPosition(-1, 4, 0);
+  end.transform.setScale(1, -2, 3);
+  const capsule = start.addComponent(ClothCapsuleCollider);
+  capsule.offset.set(0.5, 0, 0);
+  capsule.endEntity = end;
+  capsule.endOffset = new Vector3(0, -0.5, 0);
+  capsule.radius = 0.2;
+  capsule.endRadius = 0.4;
+  capsule.friction = 0;
+  const r = root.addComponent(MeshRenderer);
+  const c = fabric(
+    r,
+    mesh([
+      [-1, -0.76, 0],
+      [-1, 6.16, 0],
+      [10, 10, 0]
+    ])
+  );
+  c.collisionMargin = 0;
+  c.colliders = [capsule];
+  step();
+  near(positions(r)[0], [-1, -0.8, 0]);
+  near(positions(r)[1], [-1, 6.2, 0]);
+  const sample = sampledCapsule(c);
+  near(new Vector3().copyFromArray(sample, 10), [-1, 2.5, 0]);
+  near(new Vector3().copyFromArray(sample, 17), [0.8, 1.2, 2.5]);
+
+  end.transform.setPosition(-1, -1, 0);
+  c.reset();
+  step();
+  expect(sampledCapsule(c)[19]).toBe(0);
+  near(positions(r)[0], [-1, -1.2, 0]);
+});
+
+it("keeps a shared capsule's roll continuous in each cloth's sampled frame", () => {
+  const capsule = root.createChild().addComponent(ClothCapsuleCollider);
+  const end = root.createChild();
+  capsule.endEntity = end;
+  const render = mesh();
+  const bind = () => {
+    const owner = root.createChild();
+    owner.transform.position.x = 20;
+    const c = fabric(owner.addComponent(MeshRenderer), render);
+    c.colliders = [capsule];
+    return c;
+  };
+  const a = bind();
+  const orientation = (c: Cloth) => new Quaternion().copyFromArray(sampledCapsule(c), 13);
+  // Transport one frame around three orthogonal directions before binding the second cloth.
+  for (const axis of [
+    [0, 1, 0],
+    [1, 0, 0],
+    [0, 0, 1],
+    [0, 1, 0]
+  ]) {
+    end.transform.setPosition(axis[0], axis[1], axis[2]);
+    step();
+  }
+  const b = bind();
+  step();
+  expect(Math.abs(Quaternion.dot(orientation(a), orientation(b)))).toBeLessThan(0.9);
+  for (const degrees of [90, 170, 179, 181, 190]) {
+    const theta = (degrees * Math.PI) / 180;
+    const old = [orientation(a), orientation(b)];
+    end.transform.setPosition(Math.sin(theta), Math.cos(theta), 0);
+    step();
+    [a, b].forEach((cloth, i) => {
+      const q = orientation(cloth);
+      const axis = new Vector3();
+      Vector3.transformByQuat(new Vector3(0, 1, 0), q, axis);
+      near(axis, [Math.sin(theta), Math.cos(theta), 0]);
+      if (degrees >= 179) expect(Math.abs(Quaternion.dot(q, old[i]))).toBeGreaterThan(0.99);
+    });
+  }
+  end.transform.position.scale(-1);
+  step();
+  const reversed = orientation(a);
+  const axis = new Vector3();
+  Vector3.transformByQuat(new Vector3(0, 1, 0), reversed, axis);
+  near(axis, [end.transform.position.x, end.transform.position.y, end.transform.position.z]);
+  step();
+  expect(Math.abs(Quaternion.dot(reversed, orientation(a)))).toBeCloseTo(1, 6);
+});
+
+it("snaps collider history on endpoint changes and clones the binding and offset independently", () => {
+  const start = root.createChild();
+  const capsule = start.addComponent(ClothCapsuleCollider);
+  const end = start.createChild("end");
+  end.transform.position.y = 2;
+  capsule.endEntity = end;
+  capsule.endOffset = new Vector3(0, 0.5, 0);
+  const cloned = start.clone();
+  root.addChild(cloned);
+  const copy = cloned.getComponent(ClothCapsuleCollider)!;
+  expect(copy.endEntity).toBe(cloned.findByName("end"));
+  expect(copy.endOffset).toEqual(capsule.endOffset);
+  copy.endOffset.y = 1;
+  expect(capsule.endOffset.y).toBe(0.5);
+
+  const r = root.addComponent(MeshRenderer);
+  const c = fabric(r, mesh());
+  c.colliders = [capsule];
+  step();
+  end.transform.position.y = 3;
+  step(0);
+  const moving = sampledCapsule(c);
+  expect(moving.slice(0, 10)).not.toEqual(moving.slice(10));
+  const snap = () => {
+    step(0);
+    const sample = sampledCapsule(c);
+    expect(sample.slice(0, 10)).toEqual(sample.slice(10));
+    return sample[19];
+  };
+  const next = start.createChild();
+  next.transform.position.y = -5;
+  capsule.endEntity = next;
+  expect(snap()).toBe(2.25);
+  capsule.endEntity = null;
+  expect(snap()).toBe(0.5);
+  capsule.endEntity = end;
+  expect(snap()).toBe(1.75);
+  end.destroy();
+  expect(snap()).toBe(0.5);
+  capsule.destroy();
+  expect(capsule.endEntity).toBeNull();
 });
 it("skins released proxy joint streams with separate coincident particles for distinct bones", () => {
   const r = root.addComponent(SkinnedMeshRenderer);
@@ -379,7 +676,7 @@ it("loads prefab references and independent cloth configurations for two instanc
     refs: [{ url: "cape-render.mesh" }, { url: "cape-proxy.mesh" }],
     entities: [
       { name: "cape", children: [1], components: [0, 1, 2] },
-      { name: "driver", components: [3, 4] }
+      { name: "driver", components: [3, 4, 5] }
     ],
     components: [
       { type: "MeshRenderer" },
@@ -391,7 +688,7 @@ it("loads prefab references and independent cloth configurations for two instanc
           renderer: component(0, "MeshRenderer", 1),
           proxyMesh: { $ref: 1 },
           windZones: [component(1, "ClothWindZone")],
-          colliders: [component(1, "ClothBoxCollider")],
+          colliders: [component(1, "ClothBoxCollider"), component(1, "ClothCapsuleCollider")],
           inertiaReference: { $entity: [1] }
         },
         calls: [
@@ -403,7 +700,11 @@ it("loads prefab references and independent cloth configurations for two instanc
         ]
       },
       { type: "ClothWindZone" },
-      { type: "ClothBoxCollider" }
+      { type: "ClothBoxCollider" },
+      {
+        type: "ClothCapsuleCollider",
+        props: { endEntity: { $entity: [0] }, endOffset: { x: 0, y: 0.2, z: 0 } }
+      }
     ]
   };
   const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
@@ -419,9 +720,16 @@ it("loads prefab references and independent cloth configurations for two instanc
       expect(c.inertiaReference).toBe(child);
       expect(c.windZones[0]).toBe(child.getComponent(ClothWindZone));
       expect(c.colliders[0]).toBe(child.getComponent(ClothBoxCollider));
+      const capsule = child.getComponent(ClothCapsuleCollider)!;
+      expect(c.colliders[1]).toBe(capsule);
+      expect(capsule.endEntity).toBe(instance);
+      near(capsule.endOffset, [0, 0.2, 0]);
       return c;
     });
     expect([render.refCount, proxy.refCount]).toEqual([2, 2]);
+    const capsule = (i: number) => components[i].colliders[1] as ClothCapsuleCollider;
+    capsule(0).endOffset.y = 0.4;
+    expect(capsule(1).endOffset.y).toBe(0.2);
     step();
     components[0].inertiaReference!.transform.position.x = 2;
     step();

@@ -3,6 +3,7 @@ import { Cloth as ReferenceCloth, ClothRuntime as ReferenceRuntime } from "@gala
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
 import { expect, it, vi } from "vitest";
 import { Cloth } from "../../../packages/cloth/src/Cloth";
+import { ClothSphereCollider } from "../../../packages/cloth/src/ClothCollider";
 import { ClothRuntime, type BatchKernel } from "../../../packages/cloth/src/ClothRuntime";
 
 type TestedCloth = Component &
@@ -126,6 +127,71 @@ it("publishes four cloths exactly like v2 across grouped frames, synchronous res
   try {
     expect(await replay(Cloth, () => step.mock.calls.length)).toEqual(reference);
   } finally {
+    access.mockRestore();
+  }
+});
+
+it("resumes actual batch4 projection after a temporary 1/0/0/0 divergence following teleport", async () => {
+  const batch = new URL("../../../packages/cloth/libs/cloth.batch.v1.simd.wasm", import.meta.url);
+  await ClothRuntime.initialize({ wasmUrl: batch.href });
+  const kernel = ClothRuntime._api as BatchKernel;
+  const create = vi.fn(kernel.cloth_batch4_create);
+  const step = vi.fn(kernel.cloth_batch4_step);
+  const destroy = vi.fn(kernel.cloth_batch4_destroy);
+  const access = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
+    ...kernel,
+    cloth_batch4_create: create,
+    cloth_batch4_step: step,
+    cloth_batch4_destroy: destroy
+  } as BatchKernel);
+  const engine = await HeadlessEngine.create();
+  try {
+    const scene = engine.sceneManager.activeScene!;
+    const h = 1 / 240;
+    const render = patch(engine, 0);
+    const proxy = patch(engine, 0);
+    const sphere = scene.createRootEntity().addComponent(ClothSphereCollider);
+    sphere.radius = 0.01;
+    sphere.friction = 0;
+    const group = Array.from({ length: 4 }, () => {
+      const owner = scene.createRootEntity();
+      owner.transform.position.x = 0.05;
+      const renderer = owner.addComponent(MeshRenderer);
+      renderer.mesh = render;
+      const c = owner.addComponent(Cloth);
+      c.proxyMesh = proxy;
+      c.gravity.set(0, 0, 0);
+      c.drag = c.lift = 0;
+      c.sleepWhenCulled = false;
+      c.collisionMargin = 0;
+      c.colliders = [sphere];
+      return c;
+    });
+    scene._updateRendering(0);
+    scene._updateRendering(h / 2);
+    expect(create).toHaveBeenCalledTimes(1);
+    for (let i = 1; i < group.length; i++) {
+      group[i].entity.transform.position.y = 3;
+      group[i].teleport();
+    }
+    expect(destroy).toHaveBeenCalledTimes(1);
+    scene._updateRendering(h / 2);
+    expect(create).toHaveBeenCalledTimes(2);
+    const handle = step.mock.lastCall![0];
+    const address = kernel.cloth_batch4_consumed(handle);
+    expect([...new Float32Array(kernel.memory.buffer, address, 4)]).toEqual([1, 0, 0, 0]);
+
+    sphere.radius = 0.45;
+    scene._updateRendering(h);
+    expect(step.mock.lastCall![0]).toBe(handle);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(destroy).toHaveBeenCalledTimes(1);
+    const point = new Vector3();
+    expect(group[0].readVertex(0, point)).toBe(true);
+    // Batch projects this sphere to the rounded radius. The v2 fused path rounds one ULP above.
+    expect(point.x).toBe(Math.fround(0.45));
+  } finally {
+    engine.destroy();
     access.mockRestore();
   }
 });

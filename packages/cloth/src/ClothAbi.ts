@@ -12,7 +12,7 @@ import {
   StaticCollider,
   Vector3
 } from "@galacean/engine";
-import { ClothCollider, writePhysicsShape } from "./ClothCollider";
+import { ClothCapsuleCollider, ClothCollider, writePhysicsShape } from "./ClothCollider";
 import { ClothWindZone } from "./ClothWindZone";
 import { ClothTopology, bindProxy } from "./TopologyBaker";
 
@@ -77,6 +77,7 @@ export interface ClothParamsSource {
   readonly collisionMargin: number;
   readonly solverFrequency: number;
   readonly inertiaScale: number;
+  readonly maxSpeed: number;
 }
 
 export interface ClothTargetSamples {
@@ -347,12 +348,12 @@ export function sampleTargets(
   return moved;
 }
 
-export function sampleReferencePose(views: ClothMemoryViews, ref: Entity, sameReference: boolean): boolean {
+export function sampleReferencePose(views: ClothMemoryViews, ref: Entity, continuous: boolean): boolean {
   const { floats, addresses } = views;
   const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset;
   ref.transform.worldPosition.copyToArray(floats, p + 7);
   ref.transform.worldRotationQuaternion.copyToArray(floats, p + 10);
-  if (!sameReference) {
+  if (!continuous) {
     floats.copyWithin(p, p + 7, p + 14);
     return false;
   }
@@ -365,7 +366,7 @@ export function writeColliders(
   owners: readonly SceneCollider[],
   scene: Scene,
   colliderOwners: SceneCollider[],
-  colliderShapes: (ColliderShape | null)[]
+  colliderSources: (ColliderShape | Entity | null)[]
 ): number {
   const { words, floats, addresses } = views;
   let count = 0;
@@ -377,6 +378,9 @@ export function writeColliders(
       const shape = shapes?.[j] ?? null;
       if (shape && (shape.isTrigger || shape instanceof MeshColliderShape)) continue;
       const p = (addresses[ClothSlot.Colliders] >>> 2) + count * ClothStride.Collider;
+      const end = owner instanceof ClothCapsuleCollider ? owner.endEntity : null;
+      const source = shape ?? (end && !end.destroyed ? end : null);
+      const sameSlot = colliderOwners[count] === owner && colliderSources[count] === source;
       if (shape) {
         words[p] = writePhysicsShape(shape, floats, p + 12);
         floats[p + 1] = shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
@@ -384,17 +388,17 @@ export function writeColliders(
         const collider = owner as ClothCollider;
         words[p] = collider._kind;
         floats[p + 1] = collider.friction;
-        collider._writePose(floats, p + 12);
+        collider._writePose(floats, p + 12, sameSlot ? p + 5 : -1);
       }
-      if (colliderOwners[count] !== owner || colliderShapes[count] !== shape) {
+      if (!sameSlot) {
         floats.copyWithin(p + 2, p + 12, p + 22);
         colliderOwners[count] = owner;
-        colliderShapes[count] = shape;
+        colliderSources[count] = source;
       }
       count++;
     }
   }
-  colliderOwners.length = colliderShapes.length = count;
+  colliderOwners.length = colliderSources.length = count;
   return count;
 }
 
@@ -412,7 +416,7 @@ export function writeZones(views: ClothMemoryViews, windZones: readonly ClothWin
   return count;
 }
 
-export function writeParams(views: ClothMemoryViews, params: ClothParamsSource, hasReference: boolean): void {
+export function writeParams(views: ClothMemoryViews, params: ClothParamsSource, inertiaActive: boolean): void {
   if (!(params.solverFrequency > 0 && Number.isFinite(params.solverFrequency)))
     throw new Error("Cloth solverFrequency must be finite and positive.");
   const { floats, addresses } = views;
@@ -429,12 +433,13 @@ export function writeParams(views: ClothMemoryViews, params: ClothParamsSource, 
   floats[base + 13] = params.tetherSlack;
   floats[base + 14] = params.collisionMargin;
   floats[base + 15] = params.solverFrequency;
-  floats[base + 16] = hasReference ? params.inertiaScale : 1;
+  floats[base + 16] = inertiaActive ? params.inertiaScale : 1;
+  floats[base + 31] = params.maxSpeed;
 }
 
 export function advanceHistory(
   views: ClothMemoryViews,
-  hasReference: boolean,
+  inertiaActive: boolean,
   pinCount: number,
   targetCount: number,
   colliderCount: number,
@@ -442,7 +447,7 @@ export function advanceHistory(
 ): void {
   const { floats, addresses } = views;
   if (t === 1) {
-    if (hasReference) {
+    if (inertiaActive) {
       const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset;
       for (let j = 0; j < 7; j++) floats[p + j] = floats[p + 7 + j];
     }
@@ -466,7 +471,7 @@ export function advanceHistory(
   }
   const q0 = _q0;
   const q1 = _q1;
-  if (hasReference) {
+  if (inertiaActive) {
     const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset;
     for (let j = 0; j < 3; j++) floats[p + j] += (floats[p + 7 + j] - floats[p + j]) * t;
     q0.copyFromArray(floats, p + 3);
