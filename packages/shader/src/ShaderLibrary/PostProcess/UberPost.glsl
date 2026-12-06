@@ -7,7 +7,11 @@
 #include "ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl"
 #include "ShaderLibrary/PostProcess/ColorGrading.glsl"
 
-mediump sampler2D renderer_BlitTexture;
+#ifdef ENABLE_EFFECT_COLOR_GRADING
+	highp sampler2D renderer_BlitTexture;
+#else
+	mediump sampler2D renderer_BlitTexture;
+#endif
 
 #ifdef ENABLE_EFFECT_BLOOM
 	mediump sampler2D material_BloomTexture;
@@ -21,7 +25,6 @@ mediump sampler2D renderer_BlitTexture;
 void frag(Varyings v) {
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
 		vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
-		color.rgb = sanitizeHDR(color.rgb);
 	#else
 		mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
 	#endif

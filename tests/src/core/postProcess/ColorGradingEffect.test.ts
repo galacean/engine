@@ -30,6 +30,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SIZE = 64;
+const MAX_B10 = (2 - 2 ** -5) * 2 ** 15;
 
 function expectChannels(actual: ArrayLike<number>, expected: number[], precision = 3) {
   expected.forEach((channel, i) => expect(actual[i]).toBeCloseTo(channel, precision));
@@ -70,6 +71,10 @@ describe("ColorGradingEffect", () => {
     expect(effect.isValid()).toBe(false);
     effect.enabled = true;
     parameter.value = neutral;
+    expect(effect.isValid()).toBe(false);
+    effect.temperature.value = 0.5;
+    effect.saturation.value = 0.5;
+    parameter.value = NaN;
     expect(effect.isValid()).toBe(false);
   });
 
@@ -309,7 +314,39 @@ describe("Uber color grading", () => {
     expectChannels(sample(-1, NaN, 0.25), blue);
     expectChannels(sample(-Infinity, Infinity, 0.25), blue);
     grading.contrast.value = 0.5;
-    expectChannels(sample(0, 1e20, 0.25), sample(0, 65504, 0.25));
+    const highlight = sample(0, MAX_B10, 0.25);
+    expect(highlight[1]).toBeGreaterThan(1);
+    expectChannels(sample(0, 1e20, 0.25), highlight);
+  });
+
+  it("keeps healthy channels when Bloom dirt contributes an invalid channel", () => {
+    setOutput(camera);
+    scene.background.solidColor.set(0.25, 0.5, 0.125, 1);
+    grading.contrast.value = 1.5;
+    const bloom = addBloom(0);
+    const dirt = new Texture2D(engine, 1, 1, TextureFormat.R32G32B32A32_SFloat, false, false);
+    bloom.dirtTexture.value = dirt;
+    bloom.dirtIntensity.value = 1;
+    dirt.setPixelBuffer(new Float32Array([0, 0, 0, 1]));
+    const [red, green, blue, alpha] = render();
+    expect(Math.min(red, green, blue)).toBeGreaterThan(0);
+    for (const invalid of [NaN, Infinity]) {
+      dirt.setPixelBuffer(new Float32Array([invalid, 0, 0, 1]));
+      expectChannels(render(), [0, green, blue, alpha]);
+    }
+  });
+
+  it("keeps Bloom active when a grading parameter becomes NaN", () => {
+    setOutput(camera);
+    scene.background.solidColor.set(0.25, 0.5, 0.125, 1);
+    const ungraded = render();
+    addBloom(0);
+    const withBloom = render();
+    expect(withBloom[1]).toBeGreaterThan(ungraded[1]);
+    grading.contrast.value = 1.5;
+    expect(render()[1]).not.toBeCloseTo(withBloom[1], 3);
+    grading.tint.value = NaN;
+    expectChannels(render(), withBloom);
   });
 
   it("isolates GPU tint and volume overrides across two cameras in both render orders", () => {
@@ -531,11 +568,10 @@ describe("Uber color grading", () => {
       const clear = scene.background.solidColor;
       const bright = [1e20, 16384, 8192] as const;
       const inRangeBlue = 8;
-      const hdrSafeMax = (2 - 2 ** -5) * 2 ** 15; // Largest finite B10 value.
       clear.set(bright[0], bright[1], inRangeBlue, 1);
       grading.contrast.value = 2;
       const highlight = render();
-      expect(highlight.slice(0, 2)).toEqual([hdrSafeMax, hdrSafeMax]);
+      expect(highlight.slice(0, 2)).toEqual([MAX_B10, MAX_B10]);
       expect(highlight[2] / contrastAt(inRangeBlue, grading.contrast.value)).toBeCloseTo(1, 4);
       grading.temperature.value = 0.25;
       clear.set(...bright, 0);

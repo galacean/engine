@@ -1,4 +1,4 @@
-import { Color, MathUtil, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { Material } from "../material";
@@ -40,7 +40,7 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
-    uberShaderData.setVector3(ColorGradingEffect._colorGradingParams, new Vector3());
+    uberShaderData.setVector4(ColorGradingEffect._contrastParams, new Vector4());
     uberShaderData.setMatrix(ColorGradingEffect._whiteBalanceMatrixProp, new Matrix());
   }
 
@@ -104,11 +104,11 @@ export class PostProcessUberPass extends PostProcessPass {
     }
     uberShaderData.enableMacro(ColorGradingEffect._enableMacro);
     const { contrast, saturation, temperature, tint } = colorGradingBlend;
-    // The LogC3 contrast curve lifts black only below neutral contrast.
-    const gray = 0.18;
-    const offset = 0.047996 * gray;
-    const zeroLift = contrast.value < 1 ? (gray + offset) * (offset / (gray + offset)) ** contrast.value - offset : 0;
-    uberShaderData.getVector3(ColorGradingEffect._colorGradingParams).set(contrast.value, saturation.value, zeroLift);
+    uberShaderData.setFloat(ColorGradingEffect._saturationProp, saturation.value);
+    ColorGradingEffect._computeContrastParams(
+      contrast.value,
+      uberShaderData.getVector4(ColorGradingEffect._contrastParams)
+    );
     ColorGradingEffect._computeWhiteBalanceMatrix(
       temperature.value,
       tint.value,

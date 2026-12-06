@@ -1,4 +1,4 @@
-import { Matrix } from "@galacean/engine-math";
+import { Matrix, Vector4 } from "@galacean/engine-math";
 import { ShaderMacro, ShaderProperty } from "../../shader";
 import { PostProcessEffect } from "../PostProcessEffect";
 import { PostProcessEffectFloatParameter } from "../PostProcessEffectParameter";
@@ -23,9 +23,22 @@ export class ColorGradingEffect extends PostProcessEffect {
   /** @internal */
   static readonly _enableMacro = ShaderMacro.getByName("ENABLE_EFFECT_COLOR_GRADING");
   /** @internal */
-  static readonly _colorGradingParams = ShaderProperty.getByName("material_ColorGradingParams");
+  static readonly _contrastParams = ShaderProperty.getByName("material_ColorGradingContrast");
+  /** @internal */
+  static readonly _saturationProp = ShaderProperty.getByName("material_ColorGradingSaturation");
   /** @internal */
   static readonly _whiteBalanceMatrixProp = ShaderProperty.getByName("material_WhiteBalanceMatrix");
+
+  /** @internal */
+  static _computeContrastParams(contrast: number, out: Vector4): void {
+    // LogC3 EI 1000 logarithmic branch, pivoted at 18% scene-linear gray.
+    const middleGray = 0.18;
+    const offset = 0.047996 * middleGray;
+    const scale = (middleGray + offset) ** (1 - contrast);
+    const blackLevel = contrast < 1 ? scale * offset ** contrast - offset : 0;
+    out.set(contrast, scale, offset, blackLevel);
+  }
+
   /** @internal */
   static _computeWhiteBalanceMatrix(temperature: number, tint: number, out: Matrix): Matrix {
     out.identity();
@@ -75,12 +88,17 @@ export class ColorGradingEffect extends PostProcessEffect {
 
   /** @inheritdoc */
   override isValid(): boolean {
+    if (!this.enabled) return false;
+    const temperature = this.temperature.value;
+    const tint = this.tint.value;
+    const contrast = this.contrast.value;
+    const saturation = this.saturation.value;
     return (
-      this.enabled &&
-      (this.temperature.value !== 0 ||
-        this.tint.value !== 0 ||
-        this.contrast.value !== 1 ||
-        this.saturation.value !== 1)
+      Number.isFinite(temperature) &&
+      Number.isFinite(tint) &&
+      Number.isFinite(contrast) &&
+      Number.isFinite(saturation) &&
+      (temperature !== 0 || tint !== 0 || contrast !== 1 || saturation !== 1)
     );
   }
 }

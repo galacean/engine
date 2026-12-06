@@ -91,9 +91,11 @@ Enable `camera.enableHDR` to retain scene highlights above 1 before grading. Add
 | `contrast` | 0 to 2 | 1 | Multiplies logarithmic contrast around 18% gray. At 0, every opaque color becomes middle gray. |
 | `saturation` | 0 to 2 | 1 | At 0, the image becomes Rec. 709 luminance gray. Values above 1 increase color differences from gray and clip negative channels to zero. |
 
-Grading uses the resolved RGB supplied to the Uber pass, including any changes from earlier custom passes. It preserves alpha. At low contrast, only the covered portion of a pixel receives the black-level lift. Empty transparent pixels stay black, and Bloom or additive light can still contribute RGB at zero alpha in the linear render target.
+Grading preserves the input alpha and uses the RGB supplied by earlier passes. For transparent HDR output, enable `camera.isAlphaOutputRequired`.
 
-MSAA mixes the samples before grading. For example, a half-covered 18% gray edge on a transparent background enters grading at 9% gray and darkens when contrast increases. For transparent HDR output, enable `camera.isAlphaOutputRequired`.
+**Current limitation with transparency and MSAA**
+
+The Uber pass receives premultiplied RGB after MSAA resolve. On a transparent black background, a pixel half covered by an 18% gray surface enters grading at 9% gray. Increasing contrast can therefore darken the edge.
 
 ## Tonemapping
 
