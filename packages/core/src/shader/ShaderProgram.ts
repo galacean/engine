@@ -337,13 +337,15 @@ export class ShaderProgram implements IPlatformShaderProgram {
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
 
-    if (Logger.isEnabled && !gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-      Logger.error(
-        `Could not link WebGL program\n\n` +
-          `Shader error: ${gl.getError()}\n\n` +
-          `Validate status: ${gl.getProgramParameter(program, gl.VALIDATE_STATUS)}\n\n` +
-          `Program information log: ${gl.getProgramInfoLog(program)}`
-      );
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+      if (Logger.isEnabled) {
+        Logger.error(
+          `Could not link WebGL program\n\n` +
+            `Shader error: ${gl.getError()}\n\n` +
+            `Validate status: ${gl.getProgramParameter(program, gl.VALIDATE_STATUS)}\n\n` +
+            `Program information log: ${gl.getProgramInfoLog(program)}`
+        );
+      }
       gl.deleteProgram(program);
       return null;
     }
@@ -362,13 +364,15 @@ export class ShaderProgram implements IPlatformShaderProgram {
     gl.shaderSource(shader, shaderSource);
     gl.compileShader(shader);
 
-    if (Logger.isEnabled && !gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-      console.warn(
-        `Could not compile WebGL shader\n\n` +
-          `Shader type: ${shaderType == gl.VERTEX_SHADER ? "vertex" : "fragment"}\n\n` +
-          `Shader information log:\n${gl.getShaderInfoLog(shader)}\n` +
-          `Shader source:\n${ShaderProgram._addLineNum(shaderSource)}`
-      );
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+      if (Logger.isEnabled) {
+        console.warn(
+          `Could not compile WebGL shader\n\n` +
+            `Shader type: ${shaderType == gl.VERTEX_SHADER ? "vertex" : "fragment"}\n\n` +
+            `Shader information log:\n${gl.getShaderInfoLog(shader)}\n` +
+            `Shader source:\n${ShaderProgram._addLineNum(shaderSource)}`
+        );
+      }
       gl.deleteShader(shader);
       return null;
     }
