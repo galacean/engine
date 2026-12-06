@@ -28,7 +28,8 @@ import {
   Texture2DArray,
   TextureCube,
   TextureCubeFace,
-  TextureFormat
+  TextureFormat,
+  Utils
 } from "@galacean/engine-core";
 import { Color, Vector4 } from "@galacean/engine-math";
 import { GLBuffer } from "./GLBuffer";
@@ -116,6 +117,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _activeTextureID: number;
   private _activeTextures: (GLTexture | null)[] = new Array(32);
 
+  private readonly _pixelViewport = new Vector4();
   private _lastViewport: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
@@ -441,10 +443,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
-    const width = bufferWidth * viewport.z;
-    const height = bufferHeight * viewport.w;
-    const x = viewport.x * bufferWidth;
-    const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, isFlipProjection, pixels);
+    const { x, y, z: width, w: height } = pixels;
     const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
     this._activeIsFullViewport = isFullViewport;
     this.viewport(x, y, width, height);
