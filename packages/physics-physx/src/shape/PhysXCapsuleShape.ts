@@ -14,9 +14,10 @@ export class PhysXCapsuleShape extends PhysXShape implements ICapsuleShape {
     PhysXCapsuleShape._yAxis,
     new Quaternion(0, Math.SQRT1_2, 0, Math.SQRT1_2)
   ];
+  private static readonly _identityRotation = new Quaternion();
 
-  private readonly _localPosition = new Vector3();
-  private readonly _localRotation = new Quaternion();
+  private _localPosition?: Vector3;
+  private _localRotation?: Quaternion;
 
   constructor(
     physXPhysics: PhysXPhysics,
@@ -39,8 +40,8 @@ export class PhysXCapsuleShape extends PhysXShape implements ICapsuleShape {
    * {@inheritDoc IPhysicsShape.setLocalPose }
    */
   override setLocalPose(position: Vector3, rotation: Quaternion): void {
-    this._localPosition.copyFrom(position);
-    this._localRotation.copyFrom(rotation);
+    (this._localPosition ||= new Vector3()).copyFrom(position);
+    (this._localRotation ||= new Quaternion()).copyFrom(rotation);
     super.setLocalPose(position, rotation);
   }
 
@@ -55,7 +56,10 @@ export class PhysXCapsuleShape extends PhysXShape implements ICapsuleShape {
     const axis = PhysXCapsuleShape._axes[upAxis];
     if (axis !== this._axis) {
       this._axis = axis;
-      super.setLocalPose(this._localPosition, this._localRotation);
+      super.setLocalPose(
+        this._localPosition ?? Vector3._zero,
+        this._localRotation ?? PhysXCapsuleShape._identityRotation
+      );
     }
   }
 }

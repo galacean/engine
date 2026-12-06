@@ -29,17 +29,17 @@ import { PhysXSphereShape } from "./shape/PhysXSphereShape";
  */
 
 export class PhysXPhysics implements IPhysics {
-  /** @internal PhysX wasm object */
+  /** @internal */
   _physX: any;
-  /** @internal PhysX physics object */
+  /** @internal */
   _pxPhysics: any;
-  /** @internal PhysX cooking object for mesh colliders */
+  /** @internal */
   _pxCooking: any;
 
   private readonly _runtimeMode: PhysXRuntimeMode;
   private readonly _runtimeSource?: PhysXRuntimeUrls | PhysXRuntimeLoader;
-  private _initializePromise: Promise<void> | null = null;
-  private _runtime: { delete(): void } | null = null;
+  private _initializePromise: Promise<void> | null;
+  private _runtime: { delete(): void } | null;
 
   /**
    * Creates a PhysX backend.

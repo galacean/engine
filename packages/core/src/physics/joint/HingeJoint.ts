@@ -128,7 +128,9 @@ export class HingeJoint extends Joint {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   constructor(entity: Entity) {
     super(entity);
     this._axis._onValueChanged = this._syncAxis.bind(this);

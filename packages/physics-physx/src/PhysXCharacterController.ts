@@ -12,7 +12,9 @@ import type { PhysXPhysicsScene } from "./PhysXPhysicsScene";
  * PhysX capsule controller attached to a scene.
  */
 export class PhysXCharacterController implements ICharacterController {
-  /** @internal */
+  /**
+   * @internal
+   */
   static _create(
     scene: PhysXPhysicsScene,
     physX: any,

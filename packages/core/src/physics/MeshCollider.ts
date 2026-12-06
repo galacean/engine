@@ -91,7 +91,6 @@ export class MeshCollider extends Collider {
 
   /**
    * @internal
-   * @inheritDoc
    */
   override _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
     if (!this._convex) {

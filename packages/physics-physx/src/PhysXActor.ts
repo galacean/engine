@@ -9,7 +9,7 @@ import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
  */
 export class PhysXActor implements IPhysicsActor {
   /** @internal */
-  _scene: PhysXPhysicsScene | null = null;
+  _scene: PhysXPhysicsScene | null;
   /** @internal */
   readonly _pxActor: any;
   /** @internal */

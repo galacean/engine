@@ -25,7 +25,7 @@ import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
  * Simulates actors and runs scene queries through PhysX.
  */
 export class PhysXPhysicsScene implements IPhysicsScene {
-  private _pxControllerManager: any = null;
+  private _pxControllerManager: any;
 
   private _physXPhysics: PhysXPhysics;
   private _pxScene: any;
@@ -34,7 +34,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     setActor(index: number, actor: unknown): void;
     read(first: number): number;
     delete(): void;
-  } | null = null;
+  } | null;
   private readonly _bodyPoses: PhysicsBodyPoses;
   private readonly _castResult: QueryBuffer<Float64Array>;
   private readonly _overlapResult: QueryBuffer<Uint32Array>;
@@ -423,21 +423,28 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._pxSceneEvents.delete();
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _setBodyPoseActor(index: number, actor: IDynamicActor | null): void {
     const poses = (this._pxBodyPoses ??= new this._physXPhysics._physX.SceneBodyPoses());
     poses.setActor(index, (actor as PhysXActor | null)?._pxActor ?? null);
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _readBodyPoses(first: number): Readonly<PhysicsBodyPoses> {
     const poses = this._bodyPoses;
     poses.offset = this._pxBodyPoses!.read(first) >>> 2;
     return poses;
   }
 
-  /** @internal Detaching from an actor ends its overlaps without an exit callback. */
+  /**
+   * @internal
+   */
   _removeShape(id: number): void {
+    // Detaching from an actor ends its overlaps without an exit callback.
     if (!this._triggerPairs[id]) return;
     const active = this._activeTriggers;
     for (let i = active.length - 1; i >= 0; i--) {
@@ -446,8 +453,11 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     }
   }
 
-  /** @internal A same-actor replacement exits unless PhysX rediscovers the overlap next step. */
+  /**
+   * @internal
+   */
   _replaceShape(id: number): void {
+    // A same-actor replacement exits unless PhysX rediscovers the overlap next step.
     if (!this._triggerPairs[id]) return;
     const active = this._activeTriggers;
     for (let i = 0, n = active.length; i < n; i++) {

@@ -227,27 +227,39 @@ export interface IPhysicsScene {
    */
   destroy(): void;
 
-  /** @internal Set or append a writeback slot. Passing null removes the last slot. */
+  // Set or append a writeback slot; passing null removes the last slot.
+  /**
+   * @internal
+   */
   _setBodyPoseActor(index: number, actor: IDynamicActor | null): void;
 
-  /** @internal Capture completed poses from the first required writeback slot. */
+  // Capture completed poses from the first required writeback slot.
+  /**
+   * @internal
+   */
   _readBodyPoses(first: number): Readonly<PhysicsBodyPoses>;
 }
 
-/** @internal A borrowed range of numeric query results, valid until the next physics operation. */
+// Borrowed range of numeric query results, valid until the next physics operation.
+/**
+ * @internal
+ */
 export interface PhysicsQueryResult<T extends ArrayLike<number> = Readonly<Float64Array>> {
-  /** The current backing memory, including any WASM growth. */
+  // Current backing memory, including any WASM growth.
   readonly values: T;
-  /** The index of the first value. */
+  // Index of the first value.
   readonly offset: number;
-  /** The number of values in the range. */
+  // Number of values in the range.
   readonly length: number;
 }
 
-/** @internal Positions, rotations and sleep flags in eight Float32 lanes per Rigidbody. */
+// Positions, rotations, and sleep flags in eight Float32 lanes per Rigidbody.
+/**
+ * @internal
+ */
 export interface PhysicsBodyPoses {
-  /** Current memory, which may change on WASM growth during writeback. */
+  // Current memory, which may change on WASM growth during writeback.
   readonly values: Float32Array;
-  /** Float32 offset. Valid until the next capture or scene destruction. */
+  // Float32 offset; valid until the next capture or scene destruction.
   offset: number;
 }

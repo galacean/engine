@@ -44,7 +44,9 @@ export class PhysicsScene {
   private static readonly _scriptIndexSetter = (element: Script, index: number) => {
     element._entityScriptsIndex = index;
   };
-  /** @internal */
+  /**
+   * @internal
+   */
   static _clearPools(): void {
     PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
   }
@@ -192,7 +194,7 @@ export class PhysicsScene {
   /** @internal */
   _nativePhysicsScene: IPhysicsScene;
   /** @internal */
-  _writingBackBody: Rigidbody | null = null;
+  _writingBackBody: Rigidbody | null;
 
   private _scene: Scene;
   private _restTime: number = 0;
@@ -757,7 +759,6 @@ export class PhysicsScene {
   }
 
   /**
-   * Call on every frame to update pose of objects.
    * @internal
    */
   _update(deltaTime: number): void {
@@ -789,10 +790,9 @@ export class PhysicsScene {
 
   /**
    * @internal
-   * Apply pending component changes to the native scene: Rigidbody poses first, then Collider ownership and poses
-   * relative to them.
    */
   _syncColliders(): void {
+    // Apply Rigidbody poses first, then Collider ownership and relative poses.
     const dirtyBodies = this._dirtyBodies;
     while (dirtyBodies.length) {
       const body = dirtyBodies.pop()!;
@@ -858,7 +858,9 @@ export class PhysicsScene {
     PhysicsScene._addDirty(this._dirtyBodies, body);
   }
 
-  /** @internal Apply and dequeue the pending pose of a single body. */
+  /**
+   * @internal
+   */
   _syncBodyPose(body: Rigidbody): void {
     PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     body._syncPose();
@@ -866,9 +868,9 @@ export class PhysicsScene {
 
   /**
    * @internal
-   * Reorder the writeback list when a dirty body now sits below a later-indexed ancestor body.
    */
   _checkBodyOrder(body: Rigidbody): void {
+    // Reorder writeback when a dirty body now sits below a later-indexed ancestor body.
     const bodyIndex = body._index;
     if (this._bodyOrderDirty || bodyIndex === this._bodies.length - 1) return;
     for (let parent = body.entity.parent; parent; parent = parent.parent) {
@@ -887,7 +889,9 @@ export class PhysicsScene {
     body._pendingUpdateIndex = this._pendingBodyUpdates.push(body) - 1;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _addContactEventConsumer(delta: 1 | -1): void {
     const wasEnabled = this._contactEventConsumerCount > 0;
     this._contactEventConsumerCount += delta;

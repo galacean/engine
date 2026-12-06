@@ -40,7 +40,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   @ignoreClone
   private _automaticConnectedAnchor = true;
   @ignoreClone
-  private _registeredScene: Scene | null = null;
+  private _registeredScene: Scene | null;
 
   /**
    * The connected Rigidbody, or null to constrain against the world.
@@ -166,7 +166,9 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   constructor(entity: Entity) {
     super(entity);
     this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged.bind(this);
@@ -211,7 +213,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   /**
-   * Clears an authored connection when its target is destroyed.
    * @internal
    */
   _onBodyDestroyed(body: Rigidbody): void {
@@ -219,7 +220,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   /**
-   * Reconciles the constraint with both bodies' native scene registrations.
    * @internal
    */
   _syncActiveJoint(): void {

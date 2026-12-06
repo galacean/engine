@@ -17,7 +17,7 @@ export class PhysXShape implements IPhysicsShape {
   _id: number;
 
   protected _pxGeometry: any;
-  protected _axis: Quaternion | null = null;
+  protected _axis: Quaternion | null;
   private _physX: any;
 
   constructor(

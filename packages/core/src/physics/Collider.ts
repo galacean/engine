@@ -33,7 +33,9 @@ export class Collider extends Component {
   private static readonly _tempRotation = new Quaternion();
   private static readonly _tempScale = new Vector3();
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static _clear(engine: Engine): void {
     const material = Collider._defaultMaterials.get(engine);
     if (material) {
@@ -52,15 +54,15 @@ export class Collider extends Component {
   /** @internal */
   @ignoreClone
   _dirtyIndex = -1;
-  /** @internal The Rigidbody whose native actor holds the shape. */
+  /** @internal */
   @ignoreClone
   _attachedBody: Rigidbody | null = null;
 
   /** The native shape, created from the current fields when first needed. */
   @ignoreClone
-  protected _native: IPhysicsShape | null = null;
+  protected _native: IPhysicsShape | null;
   @ignoreClone
-  protected _registeredScene: Scene | null = null;
+  protected _registeredScene: Scene | null;
   /** Index of the single collision layer. */
   protected _collisionLayerIndex = 0;
   @ignoreClone
@@ -72,15 +74,15 @@ export class Collider extends Component {
   @ignoreClone
   private _poseOnlyDirty = false;
   @ignoreClone
-  private _nativeActor: IPhysicsActor | null = null;
+  private _nativeActor: IPhysicsActor | null;
   @ignoreClone
-  private _staticActor: IPhysicsActor | null = null;
+  private _staticActor: IPhysicsActor | null;
   @ignoreClone
   private _rejectedBodyId = 0;
   @ignoreClone
   private _nativePosition?: Vector3;
   @ignoreClone
-  private _nativeRotation: Quaternion;
+  private _nativeRotation?: Quaternion;
   @ignoreClone
   private _nativeWorldPosition: Vector3;
   @ignoreClone
@@ -182,7 +184,6 @@ export class Collider extends Component {
 
   /**
    * @internal
-   * @throws When physics is not initialized on the Engine.
    */
   constructor(entity: Entity) {
     if (!entity.engine._physicsInitialized) {
@@ -213,10 +214,6 @@ export class Collider extends Component {
 
   /**
    * @internal
-   * Measures the distance to this Collider's synchronized native shape.
-   * @param point - The point in world space
-   * @param outClosestPoint - Receives the closest point in world space when available
-   * @returns The distance, or -1 when the shape is unavailable
    */
   _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
     // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
@@ -248,7 +245,6 @@ export class Collider extends Component {
 
   /**
    * @internal
-   * Reconcile native ownership and pose with the hierarchy. Called by the physics scene before simulation and queries.
    */
   _sync(): void {
     const scene = this._registeredScene!;
@@ -311,7 +307,6 @@ export class Collider extends Component {
 
   /**
    * @internal
-   * Remove the native shape from its actor. JS fields and material references are kept.
    */
   _detach(physicsScene?: PhysicsScene): void {
     const actor = this._nativeActor;
@@ -327,9 +322,9 @@ export class Collider extends Component {
 
   /**
    * @internal
-   * Queue a full sync for collider edits, or just the pose for an attached shape on a rigid transform change.
    */
   _markDirty(transformFlags?: TransformModifyFlags): void {
+    // Full sync for collider/scale edits; pose-only for rigid transform changes on an attached shape.
     if (transformFlags === undefined || transformFlags & TransformModifyFlags.WorldScale) {
       this._poseOnlyDirty = false;
     } else {
@@ -341,7 +336,6 @@ export class Collider extends Component {
 
   /**
    * @internal
-   * Whether the currently attached native shape can belong to a non-kinematic Rigidbody.
    */
   _nativeSupportsDynamicBody(): boolean {
     return this._supportsDynamicBody();
@@ -349,7 +343,6 @@ export class Collider extends Component {
 
   /**
    * @internal
-   * Resolve a new owner on the next sync after the Rigidbody releases its shape attachments.
    */
   _onBodyDestroyed(): void {
     this._nativeActor = null;
@@ -386,9 +379,7 @@ export class Collider extends Component {
    * Apply the final scaled geometry, or create the shape when absent.
    * @returns The shape, or null when the geometry is invalid or unsupported.
    */
-  protected _syncGeometry(_shape: IPhysicsShape | null, _scale: Vector3): IPhysicsShape | null {
-    return null;
-  }
+  protected _syncGeometry?(shape: IPhysicsShape | null, scale: Vector3): IPhysicsShape | null;
 
   /**
    * Reconcile the native shape with current component fields before attachment and pose sync.
@@ -399,7 +390,7 @@ export class Collider extends Component {
     if (previous && !this._geometryDirty && !this._scaleChanged(scale)) {
       return previous;
     }
-    const shape = this._syncGeometry(previous, scale);
+    const shape = this._syncGeometry?.(previous, scale) ?? null;
     if (shape) {
       shape !== previous && this._initializeNativeShape(shape);
       this._nativeScale.copyFrom(scale);

@@ -44,25 +44,25 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /** @internal */
   @ignoreClone
   _dirtyIndex = -1;
-  /** @internal Index in the body updates applied before simulation, or -1 when not queued. */
+  /** @internal */
   @ignoreClone
   _pendingUpdateIndex = -1;
-  /** @internal Index in the physics scene's enabled bodies. */
+  /** @internal */
   @ignoreClone
   _index = -1;
-  /** @internal Whether the published pose can be reused once simulation settles. */
+  /** @internal */
   @ignoreClone
   _poseSynced = false;
   @ignoreClone
-  private _registeredScene: Scene | null = null;
+  private _registeredScene: Scene | null;
   @ignoreClone
   private _massDirty = false;
   @ignoreClone
-  private _nativeActor: IDynamicActor | null = null;
+  private _nativeActor: IDynamicActor | null;
   @ignoreClone
   private _attachedColliders: Collider[] = [];
   @ignoreClone
-  private _joints: Joint[] | null = null;
+  private _joints: Joint[] | null;
   @ignoreClone
   private _nativePosition: Vector3;
   @ignoreClone
@@ -406,7 +406,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * @internal
-   * @throws When physics is not initialized on the Engine or the Entity already has a Rigidbody.
    */
   constructor(entity: Entity) {
     if (!entity.engine._physicsInitialized) {
@@ -522,7 +521,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * @internal
-   * @inheritDoc
    */
   _onClone(target: Rigidbody): void {
     if (!this._isKinematic) {
@@ -536,12 +534,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (!this._automaticInertiaTensor && this._inertiaTensor) target.inertiaTensor = this._inertiaTensor;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   override _onEnableInScene(): void {
     // An earlier onEnable in the same activation batch can destroy this body.
     if (this.destroyed) return;
     const scene = this.scene!;
-    const hadActor = this._nativeActor !== null;
+    const hadActor = !!this._nativeActor;
     const actor = this._getNativeActor();
     this._detachOrphanedColliders();
     scene.physics._addRigidbody(this, actor);
@@ -564,12 +564,16 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     scene.physics._removeRigidbody(this);
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _getRegisteredActor(scene: Scene): IDynamicActor | null {
     return this._registeredScene === scene ? this._nativeActor : null;
   }
 
-  /** @internal Read the registered actor's world pose after applying any pending Transform changes. */
+  /**
+   * @internal
+   */
   _getWorldPose(position: Vector3, rotation: Quaternion): void {
     if (this._dirtyIndex !== -1) this._registeredScene!.physics._syncBodyPose(this);
     this._nativeActor!.getWorldTransform(position, rotation);
@@ -577,7 +581,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * @internal
-   * The native actor, created from the current fields and world pose on first use.
    */
   _getNativeActor(): IDynamicActor {
     let actor = this._nativeActor;
@@ -654,7 +657,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * @internal
-   * Recompute automatic mass properties before the next simulation step or mass-dependent access.
    */
   _markMassDirty(): void {
     if (this._automaticCenterOfMass || this._automaticInertiaTensor) this._queueMassUpdate();
@@ -662,7 +664,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * @internal
-   * Teleport the native actor to the Entity's world pose when it changed.
    */
   _syncPose(): void {
     const actor = this._nativeActor!;
@@ -684,7 +685,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * @internal
-   * Write the simulated pose back to the Entity.
    */
   _writeBack(position: Vector3, rotation: Quaternion, sleeping: boolean): void {
     const transform = this.entity.transform;
@@ -702,7 +702,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     this._poseSynced = this._isKinematic || sleeping;
   }
 
-  /** @internal Apply mass changes after the scene synchronizes its Colliders. */
+  /**
+   * @internal
+   */
   _prepareSimulation(): void {
     if (this._massDirty) this._updateMass();
   }

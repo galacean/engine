@@ -29,7 +29,7 @@ export class CharacterController extends Collider {
   private _slopeLimit = 45;
 
   @ignoreClone
-  private _controller: ICharacterController | null = null;
+  private _controller: ICharacterController | null;
   @ignoreClone
   private _syncedCenter = new Vector3();
   @ignoreClone
@@ -140,7 +140,9 @@ export class CharacterController extends Collider {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   constructor(entity: Entity) {
     super(entity);
     this._upDirection._onValueChanged = this._markDirty;
@@ -260,7 +262,9 @@ export class CharacterController extends Collider {
     controller?.destroy();
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   override _findRigidbody(): Rigidbody | null {
     return null;
   }
