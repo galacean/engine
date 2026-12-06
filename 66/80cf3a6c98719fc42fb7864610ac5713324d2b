@@ -1,0 +1,36 @@
+packages/world-planning/src/spatial/runtime/PlanningWaterPublication.ts
+  s_65733be44ecfc3::t_1f5e33c533a921 242-243,437
+  s_65733be44ecfc3::t_709f597da3c0ac 240-241
+world/tests/seed-world/PlanningSurfacePublication.spec.ts
+  s_65733be44ecfc3::t_85eff36a6915b0 14
+  s_65733be44ecfc3::t_5d13cbb1542cc5 16,620-654
+  s_65733be44ecfc3::t_2e344c2a1f397e 15
+  s_65733be44ecfc3::t_cef7c117ec21fa 655
+world/demos/seed-world/SeedWorldDemo.ts
+  s_65733be44ecfc3::t_1f5e33c533a921 2247
+packages/world-planning/src/spatial/runtime/PlanningPopulationData.ts
+  s_65733be44ecfc3::t_43e47e1a58ac1d 110-119,121-124,142,334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6680cf3a6c98719fc42fb7864610ac5713324d2b",
+  "prompts": {},
+  "sessions": {
+    "s_65733be44ecfc3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248f9-84c3-73c2-8f0a-9410b43b4a18",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1f5e33c533a921": 20,
+    "t_43e47e1a58ac1d": 20,
+    "t_5d13cbb1542cc5": 20,
+    "t_709f597da3c0ac": 20,
+    "t_85eff36a6915b0": 20
+  }
+}
