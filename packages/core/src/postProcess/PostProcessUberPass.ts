@@ -1,4 +1,4 @@
-import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { Material } from "../material";
@@ -6,7 +6,7 @@ import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
-import { BloomDownScaleMode, BloomEffect, TonemappingEffect } from "./effects";
+import { BloomDownScaleMode, BloomEffect, ColorGradingEffect, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
 
@@ -41,6 +41,8 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
+    uberShaderData.setVector4(ColorGradingEffect._contrastParams, new Vector4());
+    uberShaderData.setMatrix(ColorGradingEffect._whiteBalanceMatrixProp, new Matrix());
   }
 
   /** @inheritdoc */
@@ -51,7 +53,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    return bloomBlend?.isValid() || tonemappingBlend?.isValid();
+    const colorGradingBlend = postProcessManager.getBlendEffect(ColorGradingEffect);
+    return bloomBlend?.isValid() || colorGradingBlend?.isValid() || tonemappingBlend?.isValid();
   }
 
   /**
@@ -72,6 +75,7 @@ export class PostProcessUberPass extends PostProcessPass {
       this._releaseBloomRenderTargets(0);
     }
 
+    this._setupColorGrading(postProcessManager.getBlendEffect(ColorGradingEffect));
     if (tonemappingBlend?.isValid()) {
       uberShaderData.enableMacro("TONEMAPPING_MODE", tonemappingBlend.mode.value.toString());
       uberShaderData.enableMacro(TonemappingEffect._enableMacro);
@@ -106,6 +110,26 @@ export class PostProcessUberPass extends PostProcessPass {
     this._releaseBloomRenderTargets(0);
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
+  }
+
+  private _setupColorGrading(colorGradingBlend: ColorGradingEffect | undefined): void {
+    const uberShaderData = this._uberMaterial.shaderData;
+    if (!colorGradingBlend?.isValid()) {
+      uberShaderData.disableMacro(ColorGradingEffect._enableMacro);
+      return;
+    }
+    uberShaderData.enableMacro(ColorGradingEffect._enableMacro);
+    const { contrast, saturation, temperature, tint } = colorGradingBlend;
+    uberShaderData.setFloat(ColorGradingEffect._saturationProp, saturation.value);
+    ColorGradingEffect._computeContrastParams(
+      contrast.value,
+      uberShaderData.getVector4(ColorGradingEffect._contrastParams)
+    );
+    ColorGradingEffect._computeWhiteBalanceMatrix(
+      temperature.value,
+      tint.value,
+      uberShaderData.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
+    );
   }
 
   private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {

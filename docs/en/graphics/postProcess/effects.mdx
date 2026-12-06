@@ -76,6 +76,27 @@ The Bloom effect adds a halo-like quality to images.
   rightText="5"
 />
 
+## Color Grading
+
+[API](/apis/core/#ColorGradingEffect)
+
+Color grading runs after Bloom composition and before Tonemapping. The camera blends the active global and local volumes, then the Uber pass applies their settings. It skips grading when all blended values equal their defaults.
+
+Enable `camera.enableHDR` to retain scene highlights above 1 before grading. Add a `TonemappingEffect` to map those highlights to the display range.
+
+| Property | Range | Default | Effect |
+| --- | --- | --- | --- |
+| `temperature` | −1 to +1 | 0 | Negative values cool the image and positive values warm it. |
+| `tint` | −1 to +1 | 0 | Negative values shift the white balance toward green and positive values toward magenta. |
+| `contrast` | 0 to 2 | 1 | Multiplies logarithmic contrast around 18% gray. At 0, every opaque color becomes middle gray. |
+| `saturation` | 0 to 2 | 1 | At 0, the image becomes Rec. 709 luminance gray. Values above 1 increase color differences from gray and clip negative channels to zero. |
+
+Grading preserves the input alpha and uses the RGB supplied by earlier passes. For transparent HDR output, enable `camera.isAlphaOutputRequired`.
+
+**Current limitation with transparency and MSAA**
+
+The Uber pass receives premultiplied RGB after MSAA resolve. On a transparent black background, a pixel half covered by an 18% gray surface enters grading at 9% gray. Increasing contrast can therefore darken the edge.
+
 ## Tonemapping
 
 [API](/apis/core/#TonemappingEffect)

@@ -5,8 +5,14 @@
 #include "ShaderLibrary/PostProcess/Filtering.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/NeutralTonemapping.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl"
+#include "ShaderLibrary/PostProcess/ColorGrading.glsl"
 
-mediump sampler2D renderer_BlitTexture;
+#ifdef ENABLE_EFFECT_COLOR_GRADING
+	highp sampler2D renderer_BlitTexture;
+#else
+	mediump sampler2D renderer_BlitTexture;
+#endif
+
 #ifdef ENABLE_EFFECT_BLOOM
 	mediump sampler2D material_BloomTexture;
 	mediump sampler2D material_BloomDirtTexture;
@@ -17,7 +23,11 @@ mediump sampler2D renderer_BlitTexture;
 #endif
 
 void frag(Varyings v) {
-	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#ifdef ENABLE_EFFECT_COLOR_GRADING
+		vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#else
+		mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#endif
 
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
@@ -35,6 +45,10 @@ void frag(Varyings v) {
     	  // Additive bloom (artist friendly)
     	  color.rgb += dirt * bloom;
     	#endif
+	#endif
+
+	#ifdef ENABLE_EFFECT_COLOR_GRADING
+		color.rgb = applyColorGrading(color.rgb, color.a);
 	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING
