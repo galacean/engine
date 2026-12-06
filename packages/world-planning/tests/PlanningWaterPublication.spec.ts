@@ -153,4 +153,111 @@ describe("PlanningWaterPublication & PlanningSeedWorldData root-cause invariants
       )
     ).rejects.toThrow("Terrain patch lattice mismatch");
   }, 120000);
+
+  it("admits authored river creation and water removal via local-native gate while rejecting mixed or non-water entities", async () => {
+    const doc = createSeedPlanningDocument(2657255921);
+    const session = new PlanningSession(exportPlanningRecipe(doc), undefined, doc);
+    await session.initialize();
+    const beforeDoc = session.export();
+    const beforePlan = session.result!.plan;
+    const beforeCompiled = compilePlanningSeedWorldData(beforePlan, {
+      height: planningHeightmap(beforePlan),
+      alpha: planningAlphamap(beforePlan)
+    });
+    const fakePrevious = {
+      plan: beforePlan,
+      data: stripPlanningTerrainNormalSamples(beforeCompiled),
+      revision: beforeDoc.revision,
+      vegetation: {},
+      world: { exactPrefabs: { exactInstances: [] }, applyAuthoringHeightPatch: () => {} },
+      masonry: { terrainEditPending: false }
+    } as any;
+
+    const riverId = "river:authored:test-local-native";
+    const cx = beforePlan.spawn.x;
+    const cz = beforePlan.spawn.z + 20;
+    const createReceipt = await session.createWater({
+      kind: "river",
+      id: riverId,
+      parameters: {
+        levelMode: "minimum",
+        bankWidthM: 3,
+        points: [
+          { id: "p0", x: cx - 16, z: cz, width: 6, depth: 0.8 },
+          { id: "p1", x: cx, z: cz, width: 6, depth: 0.8 },
+          { id: "p2", x: cx + 16, z: cz, width: 6, depth: 0.8 }
+        ]
+      }
+    });
+    expect(createReceipt.status).toBe("accepted");
+    const afterCreateDoc = session.export();
+    const afterCreateResult = session.result!;
+    expect(afterCreateDoc.entities[riverId]).toBeDefined();
+
+    // Creating an authored river must pass the local-native gate (not fall back to mixed-non-surface-intent).
+    expect(
+      planningSurfacePublicationGate(
+        fakePrevious,
+        beforeDoc,
+        afterCreateDoc,
+        afterCreateResult,
+        false,
+        undefined,
+        true
+      )
+    ).toBeUndefined();
+
+    // Suppressing/removing water must also stay local-native.
+    const removeReceipt = await session.removeWater(riverId);
+    expect(removeReceipt.status).toBe("accepted");
+    const afterRemoveDoc = session.export();
+    const afterRemoveResult = session.result!;
+    expect(
+      planningSurfacePublicationGate(
+        { ...fakePrevious, plan: afterCreateResult.plan },
+        afterCreateDoc,
+        afterRemoveDoc,
+        afterRemoveResult,
+        false,
+        undefined,
+        true
+      )
+    ).toBeUndefined();
+
+    // Mixed edit (water entity carrying an extra non-water component) must still fail closed.
+    const mixedRiverDoc = structuredClone(afterCreateDoc);
+    mixedRiverDoc.entities[riverId]!.components.appearance = { values: { tint: [1, 0, 0] } } as any;
+    expect(
+      planningSurfacePublicationGate(
+        fakePrevious,
+        beforeDoc,
+        mixedRiverDoc,
+        afterCreateResult,
+        false,
+        undefined,
+        true
+      )
+    ).toBe("mixed-non-surface-intent");
+
+    // Creating an empty non-water entity must still fail closed.
+    const emptyNonWaterDoc = structuredClone(beforeDoc);
+    emptyNonWaterDoc.entities["custom:non-water"] = {
+      id: "custom:non-water",
+      name: "空实体",
+      parent: "world",
+      origin: "authored",
+      components: {}
+    };
+    expect(
+      planningSurfacePublicationGate(
+        fakePrevious,
+        beforeDoc,
+        emptyNonWaterDoc,
+        afterCreateResult,
+        false,
+        undefined,
+        true
+      )
+    ).toBe("mixed-non-surface-intent");
+  }, 120000);
 });

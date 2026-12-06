@@ -33,13 +33,35 @@ function nonSurfaceIntent(document: PlanningDocument, includeAuthoringContent = 
   delete value.waterAuthoringVersion;
   delete value.layoutOverrides;
   delete value.placementState;
+  const referencedIds = new Set<string>();
   for (const entity of Object.values(value.entities)) {
+    if (entity.parent) referencedIds.add(entity.parent);
+    for (const component of Object.values(entity.components)) {
+      if (component?.base?.entity) referencedIds.add(component.base.entity);
+    }
+  }
+  for (const [id, entity] of Object.entries(value.entities)) {
+    const hadWaterComponent = Boolean(entity.components.lakes || entity.components.rivers);
     delete entity.components.lakes;
     delete entity.components.rivers;
+    // Creating, editing, or removing a pure water entity (authored or lazily materialized
+    // generated river/lake) adds or removes an entity shell under "world" whose only components
+    // were `rivers` / `lakes`. Drop that empty shell so water-only transactions stay local-native.
+    if (
+      hadWaterComponent &&
+      id !== "world" &&
+      entity.parent === "world" &&
+      !referencedIds.has(id) &&
+      Object.keys(entity.components).length === 0
+    ) {
+      delete value.entities[id];
+    }
   }
-  for (const edit of Object.values(value.passthrough.edits)) {
+  for (const [id, edit] of Object.entries(value.passthrough.edits)) {
+    const hadWaterEdit = Boolean(edit.lakes || edit.rivers);
     delete edit.lakes;
     delete edit.rivers;
+    if (hadWaterEdit && Object.keys(edit).length === 0) delete value.passthrough.edits[id];
   }
   delete value.passthrough.parameters.lakes;
   delete value.passthrough.parameters.rivers;
@@ -349,7 +371,7 @@ export async function preparePlanningWaterImpact(
       undefined;
     // Settle any in-flight local height tween to its final canonical state before staging a new
     // TerrainClipmap prepareRegionUpdate so patchEpoch and oldSamples stay strictly consistent.
-    if (heightsChanged) previous.world.settleLocalHeightTransition?.();
+    previous.world.settleLocalHeightTransition?.();
     updates.push(
       previous.world.prepareWaterTerrain(
         data.fields,
