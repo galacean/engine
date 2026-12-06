@@ -4,8 +4,10 @@ import {
   BufferUsage,
   Component,
   DependentMode,
+  DynamicCollider,
   Entity,
   Matrix,
+  MeshColliderShape,
   MeshRenderer,
   ModelMesh,
   Primitive,
@@ -26,6 +28,7 @@ import {
   ClothStride,
   SceneCollider,
   advanceHistory,
+  applyCouplingFeedback,
   samplePins,
   sampleReferencePose,
   sampleTargets,
@@ -37,7 +40,7 @@ import {
   writeZones
 } from "./ClothAbi";
 import { ClothMemory, ClothRuntime, getBatchKernel, getExtendedKernel, getFabricKernel } from "./ClothRuntime";
-import { ClothConvexCollider } from "./ClothCollider";
+import { ClothConvexCollider, ClothHeightfieldCollider, ClothMeshCollider } from "./ClothCollider";
 import {
   ClothSurface,
   PreparedSurface,
@@ -52,7 +55,37 @@ import {
   unregisterSceneCloth
 } from "./ClothScheduler";
 import { ClothWindZone } from "./ClothWindZone";
-import { bakeTethers, bakeTopology } from "./TopologyBaker";
+import { ClothTopology, bakeTethers, bakeTopology, getModelMeshColliderBvh } from "./TopologyBaker";
+
+function computeActiveRestArea(topology: ClothTopology, renderer: MeshRenderer | null): number {
+  const { localPositions, triangles, renderMap, inactiveParticles } = topology;
+  const inactive = inactiveParticles ? new Set(inactiveParticles) : null;
+  const m = renderer ? renderer.entity.transform.worldMatrix.elements : null;
+  const sx = m ? Math.hypot(m[0], m[1], m[2]) : 1;
+  const sy = m ? Math.hypot(m[4], m[5], m[6]) : 1;
+  const sz = m ? Math.hypot(m[8], m[9], m[10]) : 1;
+  let totalArea = 0;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const a = renderMap[triangles[i]];
+    const b = renderMap[triangles[i + 1]];
+    const c = renderMap[triangles[i + 2]];
+    if (inactive && (inactive.has(a) || inactive.has(b) || inactive.has(c))) continue;
+    const ax = localPositions[3 * a] * sx,
+      ay = localPositions[3 * a + 1] * sy,
+      az = localPositions[3 * a + 2] * sz;
+    const abx = localPositions[3 * b] * sx - ax,
+      aby = localPositions[3 * b + 1] * sy - ay,
+      abz = localPositions[3 * b + 2] * sz - az;
+    const acx = localPositions[3 * c] * sx - ax,
+      acy = localPositions[3 * c + 1] * sy - ay,
+      acz = localPositions[3 * c + 2] * sz - az;
+    const cx = aby * acz - abz * acy;
+    const cy = abz * acx - abx * acz;
+    const cz = abx * acy - aby * acx;
+    totalArea += 0.5 * Math.hypot(cx, cy, cz);
+  }
+  return totalArea;
+}
 
 interface DecomposedRest {
   scaleMatrix: Matrix;
@@ -248,8 +281,20 @@ export class Cloth extends Component {
   interCollisionStiffness = 0.5;
   /** Group identifier restricting inter-cloth collisions to matching groups. */
   interCollisionGroup = 0;
-  /** Swept TOI continuous collision detection for fast spheres and capsules. */
+  /** Optional symmetric filter callback controlling whether two cloths collide. */
+  interCollisionFilter: ((other: Cloth) => boolean) | null = null;
+  /** Swept TOI continuous collision detection for fast spheres, capsules, boxes and convex hulls. */
   continuousCollision = false;
+  /** Animation follow spring stiffness (`0` disables). */
+  animDriveStiffness = 0;
+  /** Render blend weight in `[0, 1]` between target animation pose (`0`) and simulated cloth (`1`). */
+  blendWeight = 1;
+  /** Optional upward `+Y` speed clamp in world units/s (`Infinity` disables). */
+  maxUpwardSpeed = Infinity;
+  /** Coulomb tangential friction coefficient for cloth self-collision (`>= 0`). */
+  selfCollisionFriction = 0;
+  /** Scale multiplier (`>= 0`, `0` disables) for two-way impulse feedback onto dynamic rigid bodies. */
+  rigidBodyCoupling = 1;
 
   private _renderer: MeshRenderer | null = null;
   private _proxyMesh: ModelMesh | null = null;
@@ -257,11 +302,15 @@ export class Cloth extends Component {
   private _windZones: ClothWindZone[] = [];
   private _colliders: SceneCollider[] = [];
   private _weldVertices = true;
+  private _shearCompliance = -1;
+  private _subMeshIndex = -1;
   private _gravity = new Vector3(0, -9.81, 0);
   private _windVelocity = new Vector3();
   private _linearInertia = new Vector3(1, 1, 1);
+  private _externalForce = new Vector3();
   private _pins: ClothPin[] = [];
   private _weights: Weights = null;
+  private _selfMask: Uint8Array | null = null;
   @ignoreClone
   private _binding: PreparedSurface | ClothSurface | null = null;
 
@@ -353,6 +402,175 @@ export class Cloth extends Component {
     this._weldVertices = value;
   }
 
+  /** Independent compliance for quad diagonals (`< 0` follows `stretchCompliance`). */
+  get shearCompliance(): number {
+    return this._shearCompliance;
+  }
+
+  set shearCompliance(value: number) {
+    const prevCustom = this._shearCompliance >= 0;
+    this._shearCompliance = value;
+    const nextCustom = value >= 0;
+    if (prevCustom === nextCustom) return;
+    const binding = this._binding;
+    if (!(binding instanceof ClothSurface)) return;
+    if (binding.sharedFabric) {
+      this._release();
+      return;
+    }
+    const ext = getExtendedKernel(ClothRuntime._api);
+    ext?.cloth_set_shear_split?.(
+      binding.memory.handle,
+      nextCustom ? binding.topology.shearStart : binding.topology.stretch.length / 2
+    );
+  }
+
+  /** Restrict simulation edges & collision to a single subMesh (`-1` simulates all subMeshes). */
+  get subMeshIndex(): number {
+    return this._subMeshIndex;
+  }
+
+  set subMeshIndex(value: number) {
+    if (this._subMeshIndex === value) return;
+    this._release();
+    this._subMeshIndex = value;
+  }
+
+  /** External world-space force accumulator applied for the next step (read-only view). */
+  get externalForce(): Vector3 {
+    return this._externalForce;
+  }
+
+  /** Number of simulated particles (after vertex welding). */
+  get particleCount(): number {
+    const renderer = this._resolveRenderer();
+    const binding =
+      this._binding ??
+      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    return binding ? binding.topology.localPositions.length / 3 : 0;
+  }
+
+  /** Copy active structural, shear and bend constraint edge vertex pairs `[a0, b0, ...]` for wireframe inspection. */
+  getConstraintEdges(): Uint32Array {
+    const renderer = this._resolveRenderer();
+    const binding =
+      this._binding ??
+      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    if (!binding) return new Uint32Array(0);
+    const { stretch, bend } = binding.topology;
+    const out = new Uint32Array(stretch.length + bend.length);
+    out.set(stretch, 0);
+    out.set(bend, stretch.length);
+    return out;
+  }
+
+  /** Accumulate a continuous external force (Newtons) distributed over the cloth for the next simulation step. */
+  addForce(force: Readonly<Vector3>): void {
+    this._externalForce.add(force);
+    if (force.x !== 0 || force.y !== 0 || force.z !== 0) this.wakeUp();
+  }
+
+  /** Apply an instantaneous world-space momentum impulse (`N*s`), optionally localized around `position` within `radius`. */
+  addImpulse(impulse: Readonly<Vector3>, position?: Readonly<Vector3>, radius = -1): void {
+    const surface = this._ensureSurface();
+    if (!surface) return;
+    const ext = getExtendedKernel(ClothRuntime._api);
+    if (!ext?.cloth_apply_impulse) {
+      throw new Error("Cloth impulse requires a WASM binary with Phase 6 extensions.");
+    }
+    surface.leaveBatch();
+    ext.cloth_apply_impulse(
+      surface.memory.handle,
+      impulse.x,
+      impulse.y,
+      impulse.z,
+      position?.x ?? 0,
+      position?.y ?? 0,
+      position?.z ?? 0,
+      radius
+    );
+    this.wakeUp();
+  }
+
+  /** Set the world-space position of a vertex (e.g. for mouse dragging or pinned handle manipulation). */
+  setVertexPosition(index: number, position: Readonly<Vector3>, resetVelocity = true): boolean {
+    const surface = this._ensureSurface();
+    if (!surface) return false;
+    const renderMap = surface.topology.renderMap;
+    if (!Number.isInteger(index) || index < 0 || index >= renderMap.length) return false;
+    const ext = getExtendedKernel(ClothRuntime._api);
+    if (!ext?.cloth_set_particle) {
+      throw new Error("Cloth setVertexPosition requires a WASM binary with Phase 6 extensions.");
+    }
+    surface.leaveBatch();
+    const ok = ext.cloth_set_particle(
+      surface.memory.handle,
+      renderMap[index],
+      position.x,
+      position.y,
+      position.z,
+      resetVelocity ? 1 : 0
+    );
+    if (ok) {
+      this.wakeUp();
+      return true;
+    }
+    return false;
+  }
+
+  /** Set `surfaceDensity` so that the total cloth rest mass equals `totalMass` (kg). */
+  setTotalMass(totalMass: number): void {
+    if (!(totalMass > 0 && Number.isFinite(totalMass))) {
+      throw new RangeError("Cloth setTotalMass requires a finite positive mass.");
+    }
+    const renderer = this._resolveRenderer();
+    const binding =
+      this._binding ??
+      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    if (!binding) return;
+    const totalArea = computeActiveRestArea(binding.topology, renderer);
+    if (binding instanceof ClothSurface) binding.restArea = totalArea;
+    this.surfaceDensity = totalMass / Math.max(totalArea, 1e-6);
+  }
+
+  /** Restrict self-collision to a subset of particles (`0` skips, `1` participates, `null` enables all). */
+  setSelfCollisionMask(mask: Uint8Array | readonly boolean[] | Samples | null): void {
+    if (mask === null) {
+      this._selfMask = null;
+      const binding = this._binding;
+      if (binding instanceof ClothSurface && binding.hasSelfMask) {
+        binding.leaveBatch();
+        const { addresses, bytes } = binding.memory.views;
+        const addr = addresses[ClothSlot.SelfMask];
+        const count = binding.topology.localPositions.length / 3;
+        if (addr) bytes.fill(1, addr, addr + count);
+        binding.hasSelfMask = false;
+      }
+      return;
+    }
+    const renderer = this._resolveRenderer();
+    const binding =
+      this._binding ??
+      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    if (!binding) return;
+    const count = binding.topology.localPositions.length / 3;
+    const renderMap = binding.topology.renderMap;
+    const packed = new Uint8Array(count);
+    if (mask.length === renderMap.length && renderMap.length !== count) {
+      for (let i = 0; i < renderMap.length; i++) {
+        if (mask[i]) packed[renderMap[i]] = 1;
+      }
+    } else {
+      for (let i = 0, n = Math.min(count, mask.length); i < n; i++) {
+        packed[i] = mask[i] ? 1 : 0;
+      }
+    }
+    this._selfMask = packed;
+    if (binding instanceof ClothSurface) {
+      this._uploadSelfMask(binding, packed);
+    }
+  }
+
   get gravity(): Vector3 {
     return this._gravity;
   }
@@ -429,13 +647,36 @@ export class Cloth extends Component {
       if (binding instanceof ClothSurface) {
         this._sampleTargets(binding, true);
         if (!binding.sharedFabric) this._updateTethers(binding);
-        samplePins(binding.memory.views, binding.pins, true);
+        samplePins(binding.memory.views, binding.pins, true, this.rigidBodyCoupling);
         binding.wakeRemaining = 1 / this.solverFrequency;
       }
       return;
     }
     this._pins = owned;
     this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
+  }
+
+  private _ensureSurface(): ClothSurface | null {
+    if (this._binding instanceof ClothSurface) return this._binding;
+    const renderer = this._resolveRenderer();
+    if (!renderer?.mesh || renderer.destroyed || renderer.mesh.destroyed) return null;
+    const prepared = this._prepare(renderer);
+    return prepared instanceof ClothSurface ? prepared : this._createSurface(prepared);
+  }
+
+  private _uploadSelfMask(surface: ClothSurface, mask: Uint8Array): void {
+    const ext = getExtendedKernel(ClothRuntime._api);
+    if (!ext?.cloth_reserve_self_mask) {
+      throw new Error("Cloth setSelfCollisionMask requires a WASM binary with Phase 6 extensions.");
+    }
+    surface.leaveBatch();
+    if (mask.length > surface.selfMaskCapacity) {
+      ext.cloth_reserve_self_mask(surface.memory.handle, mask.length);
+      surface.selfMaskCapacity = mask.length;
+    }
+    const { addresses, bytes } = surface.memory.views;
+    bytes.set(mask, addresses[ClothSlot.SelfMask]);
+    surface.hasSelfMask = true;
   }
 
   /** Return to the source mesh in its current world transform, recomputing rest lengths and mass. */
@@ -480,7 +721,7 @@ export class Cloth extends Component {
       this._resetRest(surface);
       this._updateTethers(surface);
     }
-    samplePins(surface.memory.views, surface.pins, true);
+    samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling);
     surface.wakeRemaining = 1 / this.solverFrequency;
     surface.stillAsleep = false;
     surface.publish();
@@ -630,16 +871,17 @@ export class Cloth extends Component {
       surface.cullObservedFrame < frame;
     const culled = this.sleepWhenCulled && (renderer.isCulled || neverRenderedCulled);
     if (canRender && surface.cullObservedFrame === -1) surface.cullObservedFrame = frame;
-    const pinsMoved = samplePins(surface.memory.views, surface.pins, false);
+    const pinsMoved = samplePins(surface.memory.views, surface.pins, false, this.rigidBodyCoupling);
     const targetsMoved = this._sampleTargets(surface, false);
     const referenceMoved = this._sampleReference(surface);
-    const anchorsMoved = pinsMoved || targetsMoved || referenceMoved;
+    const hasExtForce = this._externalForce.x !== 0 || this._externalForce.y !== 0 || this._externalForce.z !== 0;
+    const anchorsMoved = pinsMoved || targetsMoved || referenceMoved || hasExtForce;
     if (culled && !created && !anchorsMoved && !surface.wakeRemaining) {
       if (surface.wakeRemaining !== null) {
         surface.leaveBatch();
         ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
         surface.wakeRemaining = null;
-        surface.colliderOwners.length = surface.colliderSources.length = 0;
+        surface.colliderOwners.length = surface.colliderSources.length = surface.colliderBodies.length = 0;
       }
       return;
     }
@@ -650,6 +892,10 @@ export class Cloth extends Component {
       (anchorsMoved ? 1 / this.solverFrequency : (surface.wakeRemaining ?? 0)) - deltaTime
     );
     writeParams(surface.memory.views, this, surface.inertiaActive);
+    const customShear =
+      this._shearCompliance >= 0 &&
+      this._shearCompliance !== this.stretchCompliance &&
+      surface.topology.shearStart < surface.topology.stretch.length / 2;
     if (
       scene &&
       !created &&
@@ -662,11 +908,18 @@ export class Cloth extends Component {
       !surface.inertiaActive &&
       !(this.collisionMassScale > 0) &&
       (this.compressionCompliance === null || this.compressionCompliance === this.stretchCompliance) &&
+      !customShear &&
+      !(this.animDriveStiffness > 0) &&
+      this.blendWeight === 1 &&
+      !Number.isFinite(this.maxUpwardSpeed) &&
+      !hasExtForce &&
       !(this.sleepThreshold > 0) &&
       !(this.selfCollisionDistance > 0) &&
       !(this.interCollisionDistance > 0) &&
       !this.continuousCollision &&
       !surface.hasConvexColliders &&
+      !surface.hasPhase6Colliders &&
+      !surface.hasSelfMask &&
       getBatchKernel(ClothRuntime._api)
     ) {
       scene.submit(surface, count);
@@ -682,7 +935,8 @@ export class Cloth extends Component {
       surface.targets.length,
       zones
     );
-    this._finishStep(surface, count, consumed, created);
+    this._externalForce.set(0, 0, 0);
+    this._finishStep(surface, count, consumed, created, deltaTime);
     if (this.interCollisionDistance > 0 && this.interCollisionStiffness > 0) {
       submitSceneInterCollision(
         this.scene!,
@@ -697,10 +951,20 @@ export class Cloth extends Component {
   /**
    * @internal
    */
-  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean): void {
+  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean, dt = 0): void {
     const ext = this.sleepThreshold > 0 ? getExtendedKernel(ClothRuntime._api) : undefined;
     surface.stillAsleep = ext ? ext.cloth_is_sleeping(surface.memory.handle) !== 0 : false;
     if (consumed > 0) {
+      if (surface.hasDynamicCoupling) {
+        applyCouplingFeedback(
+          surface.memory.views,
+          dt,
+          count,
+          surface.colliderBodies,
+          surface.pins,
+          surface.restArea * this.surfaceDensity
+        );
+      }
       advanceHistory(
         surface.memory.views,
         surface.inertiaActive,
@@ -757,7 +1021,13 @@ export class Cloth extends Component {
     if (!(mesh instanceof ModelMesh)) throw new Error("Cloth requires an uploaded ModelMesh.");
     const sim = this._proxyMesh ?? mesh;
     const backstop = this._constraints?.backstopRadii?.some((r) => r > 0) ?? false;
-    const topology = bakeTopology(sim, this._weldVertices, renderer instanceof SkinnedMeshRenderer, backstop);
+    const topology = bakeTopology(
+      sim,
+      this._weldVertices,
+      renderer instanceof SkinnedMeshRenderer,
+      backstop,
+      this._subMeshIndex
+    );
     const render = sim === mesh ? topology : bakeTopology(mesh, this._weldVertices);
     return (this._binding = { renderer, mesh, topology, render });
   }
@@ -776,6 +1046,7 @@ export class Cloth extends Component {
       fabricApi && !skin ? decomposeRestTransform(renderer.entity.transform.worldMatrix, !!tangents) : null;
 
     const pinCapacity = pins.length > 0 ? localPositions.length / 3 : 0;
+    const customShear = this._shearCompliance >= 0 && topology.shearStart < stretch.length / 2;
 
     let sharedFabric: SharedFabricEntry | null = null;
     let tetherKey = "";
@@ -787,7 +1058,7 @@ export class Cloth extends Component {
         const sources = sortedRigidPinIds(pins);
         tetherKey = sources.join(",");
         const simMesh = this._proxyMesh ?? mesh;
-        const key = `${getMeshId(simMesh)}:${getMeshId(mesh)}:${this._weldVertices ? 1 : 0}:${mesh.vertexCount}:${localPositions.length}:${triangles.length}:${flags}:${decomp.scaleKey}:${tetherKey}`;
+        const key = `${getMeshId(simMesh)}:${getMeshId(mesh)}:${this._weldVertices ? 1 : 0}:${this._subMeshIndex}:${customShear ? topology.shearStart : -1}:${mesh.vertexCount}:${localPositions.length}:${triangles.length}:${flags}:${decomp.scaleKey}:${tetherKey}`;
         const cache = getFabricCache(fabricApi);
         const existing = cache.get(key);
         if (existing) {
@@ -828,6 +1099,9 @@ export class Cloth extends Component {
               words.subarray(anchorStart, anchorStart + count),
               floats.subarray(lenStart, lenStart + count)
             );
+            if (customShear && fabricApi.cloth_fabric_set_shear_split) {
+              fabricApi.cloth_fabric_set_shear_split(fabricHandle, topology.shearStart);
+            }
             fabricApi.cloth_fabric_cook(fabricHandle, decomp.winding);
           } catch (error) {
             fabricApi.cloth_fabric_destroy(fabricHandle);
@@ -855,6 +1129,9 @@ export class Cloth extends Component {
           bend.length / 2,
           flags
         );
+        if (customShear) {
+          getExtendedKernel(api)?.cloth_set_shear_split?.(handle, topology.shearStart);
+        }
       }
       const memory = new ClothMemory(handle, mesh.vertexCount * stride);
       if (!sharedFabric) writeTopologyBuffers(memory.views, topology, render, !!this._proxyMesh);
@@ -890,6 +1167,7 @@ export class Cloth extends Component {
         topology,
         render
       );
+      surface.restArea = computeActiveRestArea(topology, renderer);
       surface.pins = pins;
       this._configureTargets(surface, this._constraints, pins);
       if (sharedFabric && decomp) {
@@ -917,7 +1195,10 @@ export class Cloth extends Component {
         this._resetRest(surface);
         this._updateTethers(surface);
       }
-      samplePins(surface.memory.views, surface.pins, true);
+      samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling);
+      if (this._selfMask && this._selfMask.length === localPositions.length / 3) {
+        this._uploadSelfMask(surface, this._selfMask);
+      }
       this.engine.resourceManager.addContentRestorer(surface);
       this._addResourceReferCount(primitive, 1);
       return (this._binding = surface);
@@ -960,6 +1241,7 @@ export class Cloth extends Component {
     const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
     const restWorld = (skin?.rootBone ?? renderer.entity).transform.worldMatrix;
     surface.winding = restWorld.determinant() < 0 ? -1 : 1;
+    surface.restArea = computeActiveRestArea(surface.topology, renderer);
     writeRestPose(
       memory.views,
       surface.topology,
@@ -1009,7 +1291,14 @@ export class Cloth extends Component {
         throw new Error("Conflicting cloth pin targets on the same welded particle.");
       if (!(weight >= 0 && weight <= 1)) throw new Error("Cloth pin weights must be in [0, 1].");
       if (existing) existing.weight = Math.max(weight, existing.weight);
-      else byParticle.set(particle, { particle, weight, target, local });
+      else
+        byParticle.set(particle, {
+          particle,
+          weight,
+          target,
+          local,
+          dynamicBody: target.getComponent(DynamicCollider)
+        });
     }
 
     if (painted) {
@@ -1026,8 +1315,26 @@ export class Cloth extends Component {
             particle,
             weight,
             target: owner,
-            local: new Vector3().copyFromArray(rest.localPositions, 3 * particle)
+            local: new Vector3().copyFromArray(rest.localPositions, 3 * particle),
+            dynamicBody: owner.getComponent(DynamicCollider)
           });
+      }
+    }
+    const isSkinned =
+      binding.renderer instanceof SkinnedMeshRenderer && !!(binding.renderer as SkinnedMeshRenderer).skin;
+    if (rest.inactiveParticles && !isSkinned) {
+      const inactive = rest.inactiveParticles;
+      for (let i = 0; i < inactive.length; i++) {
+        const particle = inactive[i];
+        if (!byParticle.has(particle)) {
+          byParticle.set(particle, {
+            particle,
+            weight: 1,
+            target: owner,
+            local: new Vector3().copyFromArray(rest.localPositions, 3 * particle),
+            dynamicBody: null
+          });
+        }
       }
     }
     const resolved: BoundPin[] = [];
@@ -1064,13 +1371,17 @@ export class Cloth extends Component {
 
   private _configureTargets(surface: ClothSurface, config: ClothSkinnedConstraints | null, pins: BoundPin[]): void {
     surface.leaveBatch();
-    if (!config) {
+    const isSkinned =
+      surface.renderer instanceof SkinnedMeshRenderer && !!(surface.renderer as SkinnedMeshRenderer).skin;
+    const inactiveSet =
+      isSkinned && surface.topology.inactiveParticles ? new Set(surface.topology.inactiveParticles) : null;
+    if (!config && !inactiveSet) {
       surface.targets.length = 0;
       return;
     }
     const targets: number[] = [];
     const { renderMap, joints, weights, normals } = surface.topology;
-    for (const values of [config.maxDistances, config.backstopDistances, config.backstopRadii]) {
+    for (const values of [config?.maxDistances, config?.backstopDistances, config?.backstopRadii]) {
       if (values && values.length !== renderMap.length)
         throw new Error("Cloth skinned samples must match the simulation mesh vertex count.");
     }
@@ -1079,16 +1390,18 @@ export class Cloth extends Component {
     for (let i = 0; i < renderMap.length; i++) {
       const id = renderMap[i],
         previous = first[id];
-      const max = config.maxDistances?.[i] ?? Infinity,
-        distance = config.backstopDistances?.[i] ?? 0,
-        radius = config.backstopRadii?.[i] ?? 0;
+      const isInactive = inactiveSet?.has(id) ?? false;
+      const max = isInactive ? 0 : (config?.maxDistances?.[i] ?? Infinity),
+        distance = isInactive ? 0 : (config?.backstopDistances?.[i] ?? 0),
+        radius = isInactive ? 0 : (config?.backstopRadii?.[i] ?? 0);
       if (!(max >= 0) || !Number.isFinite(distance) || !Number.isFinite(radius))
         throw new Error(`Invalid cloth constraint at vertex ${i}.`);
       if (previous !== -1) {
         if (
-          (config.maxDistances?.[previous] ?? Infinity) !== max ||
-          (config.backstopDistances?.[previous] ?? 0) !== distance ||
-          (config.backstopRadii?.[previous] ?? 0) !== radius
+          !isInactive &&
+          ((config?.maxDistances?.[previous] ?? Infinity) !== max ||
+            (config?.backstopDistances?.[previous] ?? 0) !== distance ||
+            (config?.backstopRadii?.[previous] ?? 0) !== radius)
         )
           throw new Error(`Conflicting cloth constraints on welded vertices ${previous} and ${i}.`);
       } else {
@@ -1102,10 +1415,10 @@ export class Cloth extends Component {
     }
     if (!(surface.renderer instanceof SkinnedMeshRenderer) || !surface.renderer.skin || !weights || !joints)
       throw new Error("Cloth skinned constraints require a skin, JOINTS_0 and WEIGHTS_0.");
-    if (config.backstopRadii?.some((r) => r > 0) && !normals) throw new Error("Cloth backstops require NORMAL.");
+    if (config?.backstopRadii?.some((r) => r > 0) && !normals) throw new Error("Cloth backstops require NORMAL.");
     surface.targets = targets;
     ClothRuntime._api.cloth_reserve(surface.memory.handle, 0, targets.length, 0);
-    writeTargetConfigs(surface.memory.views, targets, renderMap, config);
+    writeTargetConfigs(surface.memory.views, targets, renderMap, config, inactiveSet);
   }
 
   private _sampleTargets(surface: ClothSurface, snap: boolean): boolean {
@@ -1148,20 +1461,40 @@ export class Cloth extends Component {
   }
 
   private _snapMotionSamples(surface: ClothSurface): void {
-    surface.colliderOwners.length = surface.colliderSources.length = 0;
+    surface.colliderOwners.length = surface.colliderSources.length = surface.colliderBodies.length = 0;
     this._sampleTargets(surface, true);
-    samplePins(surface.memory.views, surface.pins, true);
+    samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling);
     surface.wakeRemaining = 1 / this.solverFrequency;
   }
 
   private _sampleColliders(surface: ClothSurface): number {
     let cap = 0;
     let planeCap = 0;
+    let hfCap = 0;
+    let meshCap = 0;
+    let hasDynCol = false;
     const owners = this._colliders;
     for (let i = 0, n = owners.length; i < n; i++) {
       const owner = owners[i];
-      cap += "shapes" in owner ? owner.shapes.length : 1;
-      if (owner instanceof ClothConvexCollider) planeCap += owner.planes.length;
+      if (owner instanceof DynamicCollider && !owner.isKinematic) hasDynCol = true;
+      if ("shapes" in owner) {
+        const shapes = owner.shapes;
+        cap += shapes.length;
+        const s = owner.entity.transform.lossyWorldScale;
+        for (let j = 0; j < shapes.length; j++) {
+          const shape = shapes[j];
+          if (shape instanceof MeshColliderShape && shape.mesh && !shape.isTrigger) {
+            meshCap += getModelMeshColliderBvh(shape.mesh, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)).data.length;
+          }
+        }
+      } else {
+        cap += 1;
+        if (owner instanceof ClothConvexCollider) planeCap += owner.planes.length;
+        else if (owner instanceof ClothHeightfieldCollider)
+          hfCap += owner._getPackedData(owner.entity.transform).data.length;
+        else if (owner instanceof ClothMeshCollider)
+          meshCap += owner._getPackedBvh(owner.entity.transform)?.data.length ?? 0;
+      }
     }
     const memory = surface.memory;
     if (cap > surface.colliderCapacity) {
@@ -1169,15 +1502,55 @@ export class Cloth extends Component {
       ClothRuntime._api.cloth_reserve(memory.handle, cap, 0, 0);
       surface.colliderCapacity = cap;
     }
+    const ext = getExtendedKernel(ClothRuntime._api);
     if (planeCap > surface.convexPlaneCapacity) {
-      const ext = getExtendedKernel(ClothRuntime._api);
       if (!ext) throw new Error("ClothConvexCollider requires a cloth WASM binary with convex plane support.");
       surface.leaveBatch();
       ext.cloth_reserve_planes(memory.handle, planeCap);
       surface.convexPlaneCapacity = planeCap;
     }
+    if (hfCap > surface.heightfieldCapacity) {
+      if (!ext?.cloth_reserve_heightfields) throw new Error("ClothHeightfieldCollider requires Phase 6 WASM support.");
+      surface.leaveBatch();
+      ext.cloth_reserve_heightfields(memory.handle, hfCap);
+      surface.heightfieldCapacity = hfCap;
+    }
+    if (meshCap > surface.meshColliderCapacity) {
+      if (!ext?.cloth_reserve_mesh_colliders) throw new Error("ClothMeshCollider requires Phase 6 WASM support.");
+      surface.leaveBatch();
+      ext.cloth_reserve_mesh_colliders(memory.handle, meshCap);
+      surface.meshColliderCapacity = meshCap;
+    }
+    let hasDynPin = false;
+    for (let i = 0, n = surface.pins.length; i < n; i++) {
+      const b = surface.pins[i].dynamicBody;
+      if (b && !b.destroyed && !b.isKinematic) {
+        hasDynPin = true;
+        break;
+      }
+    }
+    const dynActive = this.rigidBodyCoupling > 0 && (hasDynCol || hasDynPin);
+    if (dynActive && (cap > surface.couplingColliderCapacity || surface.pins.length > surface.couplingPinCapacity)) {
+      if (!ext?.cloth_reserve_coupling) throw new Error("Dynamic rigid-body coupling requires Phase 6 WASM support.");
+      surface.leaveBatch();
+      const nextCol = Math.max(cap, surface.couplingColliderCapacity);
+      const nextPin = Math.max(surface.pins.length, surface.couplingPinCapacity);
+      ext.cloth_reserve_coupling(memory.handle, nextCol, nextPin);
+      surface.couplingColliderCapacity = nextCol;
+      surface.couplingPinCapacity = nextPin;
+    }
     surface.hasConvexColliders = planeCap > 0;
-    return writeColliders(memory.views, owners, this.scene!, surface.colliderOwners, surface.colliderSources);
+    surface.hasDynamicCoupling = dynActive;
+    surface.hasPhase6Colliders = hfCap > 0 || meshCap > 0 || dynActive;
+    return writeColliders(
+      memory.views,
+      owners,
+      this.scene!,
+      surface.colliderOwners,
+      surface.colliderSources,
+      surface.colliderBodies,
+      this.rigidBodyCoupling
+    );
   }
 
   private _sampleZones(surface: ClothSurface): number {

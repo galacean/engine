@@ -6,7 +6,9 @@ export interface ClothTopology {
   normalGroups: Uint32Array;
   triangles: number[];
   stretch: number[];
+  shearStart: number;
   bend: number[];
+  inactiveParticles: Uint32Array | null;
   uv: Float32Array | null;
   tangents: Float32Array | null;
   red: Float32Array | null;
@@ -16,7 +18,16 @@ export interface ClothTopology {
 }
 
 /** Read the uploaded layout, including meshes whose CPU vertex arrays were released. */
-export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, backstop = false): ClothTopology {
+export function bakeTopology(
+  mesh: ModelMesh,
+  weld: boolean,
+  skinned = false,
+  backstop = false,
+  subMeshIndex = -1
+): ClothTopology {
+  if (subMeshIndex >= mesh.subMeshes.length || subMeshIndex < -1) {
+    throw new RangeError(`Cloth subMeshIndex ${subMeshIndex} is out of bounds.`);
+  }
   const count = mesh.vertexCount;
   const buffers = new Map<Buffer, Uint8Array>();
   function read(buffer: Buffer): Uint8Array {
@@ -102,6 +113,7 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
   const stretchPairs = new Set<number>();
   const edgeOpposites: number[] = [];
   const particlesCount = localPositions.length / 3;
+  const activeMask = subMeshIndex >= 0 ? new Uint8Array(particlesCount) : null;
   function edge(a: number, b: number, opposite: number): void {
     const key = Math.min(a, b) * particlesCount + Math.max(a, b);
     const other = opposites.get(key);
@@ -122,6 +134,7 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
       topology !== MeshTopology.TriangleFan
     )
       throw new Error("Cloth requires triangle, triangle strip or triangle fan submeshes.");
+    const simActive = subMeshIndex < 0 || i === subMeshIndex;
     // WebGL 2 restarts indexed runs at the maximum value of their index type.
     let first = 0,
       second = 0,
@@ -144,9 +157,16 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
           pc = renderMap[vertex];
         if (pa !== pb && pb !== pc && pc !== pa) {
           triangles.push(a, b, vertex);
-          edge(pa, pb, pc);
-          edge(pb, pc, pa);
-          edge(pc, pa, pb);
+          if (simActive) {
+            if (activeMask) {
+              activeMask[pa] = 1;
+              activeMask[pb] = 1;
+              activeMask[pc] = 1;
+            }
+            edge(pa, pb, pc);
+            edge(pb, pc, pa);
+            edge(pc, pa, pb);
+          }
         }
         if (topology === MeshTopology.Triangles) {
           run = 0;
@@ -158,6 +178,7 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
       run++;
     }
   }
+  const shearKeys = new Set<number>();
   for (let i = 0; i < edgeOpposites.length; i += 4) {
     const a = edgeOpposites[i];
     const b = edgeOpposites[i + 1];
@@ -213,7 +234,33 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
     const dDot = dax * dbx + day * dby + daz * dbz;
     if (dDot > 0.25 * Math.sqrt((dax * dax + day * day + daz * daz) * (dbx * dbx + dby * dby + dbz * dbz))) continue;
     stretchPairs.add(pair);
+    shearKeys.add(Math.min(a, b) * particlesCount + Math.max(a, b));
+    shearKeys.add(pair);
     stretch.push(c, d);
+  }
+  let shearStart = stretch.length / 2;
+  if (shearKeys.size > 0) {
+    const primary: number[] = [];
+    const shear: number[] = [];
+    for (let i = 0; i < stretch.length; i += 2) {
+      const u = stretch[i];
+      const v = stretch[i + 1];
+      const key = Math.min(u, v) * particlesCount + Math.max(u, v);
+      if (shearKeys.has(key)) shear.push(u, v);
+      else primary.push(u, v);
+    }
+    shearStart = primary.length / 2;
+    stretch.length = 0;
+    stretch.push(...primary, ...shear);
+  }
+  let inactiveParticles: Uint32Array | null = null;
+  if (activeMask) {
+    let inactiveCount = 0;
+    for (let i = 0; i < particlesCount; i++) if (!activeMask[i]) inactiveCount++;
+    if (inactiveCount > 0) {
+      inactiveParticles = new Uint32Array(inactiveCount);
+      for (let i = 0, dst = 0; i < particlesCount; i++) if (!activeMask[i]) inactiveParticles[dst++] = i;
+    }
   }
   const adj: number[][] = Array.from({ length: particlesCount }, () => []);
   for (let i = 0; i < stretch.length; i += 2) {
@@ -273,7 +320,9 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
     normalGroups,
     triangles,
     stretch,
+    shearStart,
     bend,
+    inactiveParticles,
     uv: attribute(VertexAttribute.UV, 2),
     tangents: attribute(VertexAttribute.Tangent, 4),
     joints,
@@ -281,6 +330,274 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
     normals: backstop ? normals : null,
     red: attribute(VertexAttribute.Color, 1)
   };
+}
+
+export interface PackedMeshBvh {
+  readonly data: Float32Array;
+  readonly boundingRadius: number;
+}
+
+const modelBvhCache = new WeakMap<ModelMesh, Map<string, PackedMeshBvh>>();
+
+function readBufferBytes(buffer: Buffer): Uint8Array {
+  if (buffer.readable && buffer.data) return buffer.data;
+  const bytes = new Uint8Array(buffer.byteLength);
+  buffer.getData(bytes);
+  return bytes;
+}
+
+/** Build a flat 8-float-per-node BVH matching `mesh_contact` in Rust (`kind == 6`). */
+export function buildMeshColliderBvh(
+  positions: Float32Array | readonly Vector3[],
+  indices: Uint8Array | Uint16Array | Uint32Array | readonly number[],
+  scaleX = 1,
+  scaleY = 1,
+  scaleZ = 1
+): PackedMeshBvh {
+  const isVec3Array = Array.isArray(positions) && (positions.length === 0 || typeof positions[0] !== "number");
+  const vertCount = isVec3Array ? positions.length : (positions as ArrayLike<number>).length / 3;
+  const rawTriCount = Math.floor(indices.length / 3);
+  if (vertCount === 0 || rawTriCount === 0) {
+    return { data: new Float32Array(0), boundingRadius: 0 };
+  }
+
+  const verts = new Float32Array(vertCount * 3);
+  if (isVec3Array) {
+    const src = positions as readonly Vector3[];
+    for (let i = 0; i < vertCount; i++) {
+      const v = src[i];
+      verts[3 * i] = v.x * scaleX;
+      verts[3 * i + 1] = v.y * scaleY;
+      verts[3 * i + 2] = v.z * scaleZ;
+    }
+  } else {
+    const src = positions as ArrayLike<number>;
+    for (let i = 0; i < vertCount; i++) {
+      verts[3 * i] = src[3 * i] * scaleX;
+      verts[3 * i + 1] = src[3 * i + 1] * scaleY;
+      verts[3 * i + 2] = src[3 * i + 2] * scaleZ;
+    }
+  }
+
+  const triIndices = new Uint32Array(rawTriCount * 3);
+  const tMinX = new Float32Array(rawTriCount);
+  const tMinY = new Float32Array(rawTriCount);
+  const tMinZ = new Float32Array(rawTriCount);
+  const tMaxX = new Float32Array(rawTriCount);
+  const tMaxY = new Float32Array(rawTriCount);
+  const tMaxZ = new Float32Array(rawTriCount);
+  const cx = new Float32Array(rawTriCount);
+  const cy = new Float32Array(rawTriCount);
+  const cz = new Float32Array(rawTriCount);
+
+  let triCount = 0;
+  for (let t = 0; t < rawTriCount; t++) {
+    const a = indices[3 * t];
+    const b = indices[3 * t + 1];
+    const c = indices[3 * t + 2];
+    if (a >= vertCount || b >= vertCount || c >= vertCount || a === b || b === c || c === a) continue;
+    const ax = verts[3 * a],
+      ay = verts[3 * a + 1],
+      az = verts[3 * a + 2];
+    const bx = verts[3 * b],
+      by = verts[3 * b + 1],
+      bz = verts[3 * b + 2];
+    const ccx = verts[3 * c],
+      ccy = verts[3 * c + 1],
+      ccz = verts[3 * c + 2];
+    triIndices[3 * triCount] = a;
+    triIndices[3 * triCount + 1] = b;
+    triIndices[3 * triCount + 2] = c;
+    tMinX[triCount] = Math.min(ax, bx, ccx);
+    tMinY[triCount] = Math.min(ay, by, ccy);
+    tMinZ[triCount] = Math.min(az, bz, ccz);
+    tMaxX[triCount] = Math.max(ax, bx, ccx);
+    tMaxY[triCount] = Math.max(ay, by, ccy);
+    tMaxZ[triCount] = Math.max(az, bz, ccz);
+    cx[triCount] = (ax + bx + ccx) * (1 / 3);
+    cy[triCount] = (ay + by + ccy) * (1 / 3);
+    cz[triCount] = (az + bz + ccz) * (1 / 3);
+    triCount++;
+  }
+  if (triCount === 0) {
+    return { data: new Float32Array(0), boundingRadius: 0 };
+  }
+
+  const order = new Uint32Array(triCount);
+  for (let i = 0; i < triCount; i++) order[i] = i;
+
+  const nodes: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  let nextNode = 1;
+  const stack: number[] = [0, 0, triCount];
+  while (stack.length > 0) {
+    const count = stack.pop()!;
+    const start = stack.pop()!;
+    const node = stack.pop()!;
+
+    let bminX = Infinity,
+      bminY = Infinity,
+      bminZ = Infinity,
+      bmaxX = -Infinity,
+      bmaxY = -Infinity,
+      bmaxZ = -Infinity;
+    let cminX = Infinity,
+      cminY = Infinity,
+      cminZ = Infinity,
+      cmaxX = -Infinity,
+      cmaxY = -Infinity,
+      cmaxZ = -Infinity;
+    for (let i = start, end = start + count; i < end; i++) {
+      const ti = order[i];
+      bminX = Math.min(bminX, tMinX[ti]);
+      bminY = Math.min(bminY, tMinY[ti]);
+      bminZ = Math.min(bminZ, tMinZ[ti]);
+      bmaxX = Math.max(bmaxX, tMaxX[ti]);
+      bmaxY = Math.max(bmaxY, tMaxY[ti]);
+      bmaxZ = Math.max(bmaxZ, tMaxZ[ti]);
+      cminX = Math.min(cminX, cx[ti]);
+      cminY = Math.min(cminY, cy[ti]);
+      cminZ = Math.min(cminZ, cz[ti]);
+      cmaxX = Math.max(cmaxX, cx[ti]);
+      cmaxY = Math.max(cmaxY, cy[ti]);
+      cmaxZ = Math.max(cmaxZ, cz[ti]);
+    }
+    const base = node * 8;
+    nodes[base] = bminX;
+    nodes[base + 1] = bminY;
+    nodes[base + 2] = bminZ;
+    nodes[base + 3] = bmaxX;
+    nodes[base + 4] = bmaxY;
+    nodes[base + 5] = bmaxZ;
+
+    if (count <= 4) {
+      nodes[base + 6] = start;
+      nodes[base + 7] = count;
+      continue;
+    }
+
+    const dx = cmaxX - cminX,
+      dy = cmaxY - cminY,
+      dz = cmaxZ - cminZ;
+    const span = Math.max(dx, dy, dz);
+    if (span <= 1e-8) {
+      nodes[base + 6] = start;
+      nodes[base + 7] = count;
+      continue;
+    }
+    const centroids = dx >= dy && dx >= dz ? cx : dy >= dz ? cy : cz;
+    const midVal =
+      dx >= dy && dx >= dz ? 0.5 * (cminX + cmaxX) : dy >= dz ? 0.5 * (cminY + cmaxY) : 0.5 * (cminZ + cmaxZ);
+    let lo = start;
+    let hi = start + count - 1;
+    while (lo <= hi) {
+      if (centroids[order[lo]] < midVal) lo++;
+      else {
+        const tmp = order[lo];
+        order[lo] = order[hi];
+        order[hi] = tmp;
+        hi--;
+      }
+    }
+    const leftCount = lo - start;
+    if (leftCount === 0 || leftCount === count) {
+      nodes[base + 6] = start;
+      nodes[base + 7] = count;
+      continue;
+    }
+    const left = nextNode++;
+    const right = nextNode++;
+    for (let z = 0; z < 16; z++) nodes.push(0);
+    nodes[base + 6] = left;
+    nodes[base + 7] = -right;
+    stack.push(right, start + leftCount, count - leftCount);
+    stack.push(left, start, leftCount);
+  }
+
+  const nodesOff = 12;
+  const trisOff = nodesOff + nextNode * 8;
+  const vertsOff = trisOff + triCount * 3;
+  const data = new Float32Array(vertsOff + vertCount * 3);
+  data[0] = nextNode;
+  data[1] = triCount;
+  data[2] = vertCount;
+  data[3] = nodesOff;
+  data[4] = trisOff;
+  data[5] = vertsOff;
+  data[6] = nodes[0];
+  data[7] = nodes[1];
+  data[8] = nodes[2];
+  data[9] = nodes[3];
+  data[10] = nodes[4];
+  data[11] = nodes[5];
+  data.set(nodes, nodesOff);
+  for (let i = 0; i < triCount; i++) {
+    const t = order[i];
+    data[trisOff + 3 * i] = triIndices[3 * t];
+    data[trisOff + 3 * i + 1] = triIndices[3 * t + 1];
+    data[trisOff + 3 * i + 2] = triIndices[3 * t + 2];
+  }
+  data.set(verts, vertsOff);
+
+  const rx = Math.max(Math.abs(nodes[0]), Math.abs(nodes[3]));
+  const ry = Math.max(Math.abs(nodes[1]), Math.abs(nodes[4]));
+  const rz = Math.max(Math.abs(nodes[2]), Math.abs(nodes[5]));
+  return { data, boundingRadius: Math.hypot(rx, ry, rz) };
+}
+
+/** Read geometry from a ModelMesh and cache its scaled BVH for collider collision. */
+export function getModelMeshColliderBvh(
+  mesh: ModelMesh,
+  scaleX: number,
+  scaleY: number,
+  scaleZ: number
+): PackedMeshBvh {
+  const key = `${scaleX},${scaleY},${scaleZ}`;
+  let byScale = modelBvhCache.get(mesh);
+  const cached = byScale?.get(key);
+  if (cached) return cached;
+
+  let positions: Float32Array | readonly Vector3[] | null = mesh.accessible ? mesh.getPositions() : null;
+  if (!positions) {
+    const element = mesh.getVertexElement(VertexAttribute.Position);
+    const count = mesh.vertexCount;
+    if (element && count) {
+      const binding = mesh.vertexBufferBindings[element.bindingIndex]!;
+      const bytes = readBufferBytes(binding.buffer);
+      const { type, normalized, normalizedScaleFactor } = element._formatMetaInfo;
+      const typed = mesh._getVertexTypedArray(bytes.buffer, type)!;
+      const width = typed.BYTES_PER_ELEMENT;
+      const offset = (element.offset + bytes.byteOffset) / width;
+      const stride = binding.stride / width;
+      const arr = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        for (let k = 0; k < 3; k++) {
+          const val = typed[offset + i * stride + k];
+          arr[3 * i + k] = normalized ? Math.max(-1, val * normalizedScaleFactor) : val;
+        }
+      }
+      positions = arr;
+    }
+  }
+
+  let indices: Uint8Array | Uint16Array | Uint32Array | number[] | null = mesh.accessible ? mesh.getIndices() : null;
+  if (!indices) {
+    const indexBinding = mesh._primitive.indexBufferBinding;
+    if (indexBinding) {
+      const bytes = readBufferBytes(indexBinding.buffer);
+      const Type = [Uint8Array, Uint16Array, Uint32Array][indexBinding.format];
+      indices = new Type(bytes.buffer, bytes.byteOffset, bytes.byteLength / Type.BYTES_PER_ELEMENT);
+    }
+  }
+
+  let bvh: PackedMeshBvh;
+  if (!positions || !indices) {
+    bvh = { data: new Float32Array(0), boundingRadius: 0 };
+  } else {
+    bvh = buildMeshColliderBvh(positions, indices, scaleX, scaleY, scaleZ);
+  }
+  if (!byScale) modelBvhCache.set(mesh, (byScale = new Map()));
+  byScale.set(key, bvh);
+  return bvh;
 }
 
 type Neighbor = { particle: number; distance: number };

@@ -7,7 +7,9 @@ export {
   ClothCapsuleCollider,
   ClothBoxCollider,
   ClothPlaneCollider,
-  ClothConvexCollider
+  ClothConvexCollider,
+  ClothHeightfieldCollider,
+  ClothMeshCollider
 } from "./ClothCollider";
 export type { ClothCollider } from "./ClothCollider";
 export { ClothWindZone, ClothWindZoneMode } from "./ClothWindZone";
@@ -20,7 +22,9 @@ import {
   ClothCapsuleCollider,
   ClothBoxCollider,
   ClothPlaneCollider,
-  ClothConvexCollider
+  ClothConvexCollider,
+  ClothHeightfieldCollider,
+  ClothMeshCollider
 } from "./ClothCollider";
 import { ClothWindZone } from "./ClothWindZone";
 
@@ -30,4 +34,6 @@ Loader.registerClass("ClothCapsuleCollider", ClothCapsuleCollider);
 Loader.registerClass("ClothBoxCollider", ClothBoxCollider);
 Loader.registerClass("ClothPlaneCollider", ClothPlaneCollider);
 Loader.registerClass("ClothConvexCollider", ClothConvexCollider);
+Loader.registerClass("ClothHeightfieldCollider", ClothHeightfieldCollider);
+Loader.registerClass("ClothMeshCollider", ClothMeshCollider);
 Loader.registerClass("ClothWindZone", ClothWindZone);

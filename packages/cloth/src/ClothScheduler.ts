@@ -4,6 +4,7 @@ import {
   ColliderShape,
   ContentRestorer,
   DisorderedArray,
+  DynamicCollider,
   Entity,
   Matrix,
   MeshRenderer,
@@ -12,6 +13,7 @@ import {
   Scene,
   SetDataOptions
 } from "@galacean/engine";
+import type { Cloth } from "./Cloth";
 import { BoundPin, SceneCollider } from "./ClothAbi";
 import {
   BatchKernel,
@@ -24,8 +26,9 @@ import {
 import { ClothTopology } from "./TopologyBaker";
 
 export interface ClothStepOwner {
+  readonly interCollisionFilter: ((other: Cloth) => boolean) | null;
   _onPreRenderUpdate(deltaTime: number): void;
-  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean): void;
+  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean, dt?: number): void;
 }
 
 export type PreparedSurface = {
@@ -90,6 +93,15 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   colliderCapacity = 0;
   convexPlaneCapacity = 0;
   hasConvexColliders = false;
+  heightfieldCapacity = 0;
+  meshColliderCapacity = 0;
+  couplingColliderCapacity = 0;
+  couplingPinCapacity = 0;
+  selfMaskCapacity = 0;
+  hasSelfMask = false;
+  hasPhase6Colliders = false;
+  hasDynamicCoupling = false;
+  colliderBodies: (DynamicCollider | null)[] = [];
   zoneCapacity = 0;
   pinCapacity = 0;
   sharedFabric: SharedFabricEntry | null = null;
@@ -101,6 +113,7 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   targets: number[] = [];
   skinMatrices: Matrix[] = [];
   cullObservedFrame = -1;
+  restArea = 0;
   /** Remaining motion to simulate before culling can suspend the solver, or null while asleep. */
   wakeRemaining: number | null = 0;
   stillAsleep = false;
@@ -213,6 +226,9 @@ export class SceneCloths {
           const s = Math.min(stiffA, stiffnesses[j]);
           if (!(d > 0) || !(s > 0)) continue;
           const b = surfaces[j];
+          const fA = a.owner.interCollisionFilter;
+          const fB = b.owner.interCollisionFilter;
+          if ((fA && !fA(b.owner as Cloth)) || (fB && !fB(a.owner as Cloth))) continue;
           const bMin = b.bounds.min;
           const bMax = b.bounds.max;
           if (
@@ -288,14 +304,14 @@ export class SceneCloths {
         group.kernel.cloth_batch4_step(group.handle, this._dt, 0, count, surfaces[0].targets.length, 0);
         for (let i = 0; i < n; i++) {
           const surface = surfaces[i];
-          surface.owner._finishStep(surface, count, surface.memory.views.floats[group.consumed + i], false);
+          surface.owner._finishStep(surface, count, surface.memory.views.floats[group.consumed + i], false, this._dt);
         }
       } else {
         for (let i = 0; i < n; i++) {
           const surface = surfaces[i];
           if (!group) surface.leaveBatch();
           const consumed = api.cloth_step(surface.memory.handle, this._dt, 0, count, surface.targets.length, 0);
-          surface.owner._finishStep(surface, count, consumed, false);
+          surface.owner._finishStep(surface, count, consumed, false, this._dt);
         }
       }
     } finally {

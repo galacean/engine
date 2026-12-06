@@ -12,9 +12,16 @@ import {
   StaticCollider,
   Vector3
 } from "@galacean/engine";
-import { ClothCapsuleCollider, ClothCollider, ClothConvexCollider, writePhysicsShape } from "./ClothCollider";
+import {
+  ClothCapsuleCollider,
+  ClothCollider,
+  ClothConvexCollider,
+  ClothHeightfieldCollider,
+  ClothMeshCollider,
+  writePhysicsShape
+} from "./ClothCollider";
 import { ClothWindZone } from "./ClothWindZone";
-import { ClothTopology, bindProxy } from "./TopologyBaker";
+import { ClothTopology, bindProxy, getModelMeshColliderBvh } from "./TopologyBaker";
 
 /** Byte/word slot indices inside `ClothInstance.addresses` matching `cloth-wasm/src/abi.rs`. */
 export const ClothSlot = {
@@ -37,8 +44,17 @@ export const ClothSlot = {
   Targets: 16,
   Zones: 17,
   ConvexPlanes: 18,
-  Count: 19
+  Heightfields: 19,
+  MeshColliders: 20,
+  ColliderImpulses: 21,
+  PinImpulses: 22,
+  SelfMask: 23,
+  Count: 24
 } as const;
+
+export const COLLIDER_KIND_MASK = 0xff;
+export const COLLIDER_DYNAMIC_FLAG = 0x100;
+export const PIN_DYNAMIC_FLAG = 0x80000000;
 
 export const ClothStride = {
   Pin: 8,
@@ -55,6 +71,7 @@ export const ClothFlags = {
 
 export interface ClothMemoryViews {
   addresses: Uint32Array;
+  bytes: Uint8Array;
   floats: Float32Array;
   words: Uint32Array;
   vertices: Float32Array;
@@ -62,7 +79,13 @@ export interface ClothMemoryViews {
 }
 
 export type SceneCollider = ClothCollider | StaticCollider | DynamicCollider;
-export type BoundPin = { particle: number; weight: number; target: Entity; local: Vector3 };
+export type BoundPin = {
+  particle: number;
+  weight: number;
+  target: Entity;
+  local: Vector3;
+  dynamicBody: DynamicCollider | null;
+};
 
 export interface ClothParamsSource {
   readonly gravity: Vector3;
@@ -90,6 +113,13 @@ export interface ClothParamsSource {
   readonly selfCollisionDistance: number;
   readonly selfCollisionStiffness: number;
   readonly continuousCollision: boolean;
+  readonly shearCompliance: number;
+  readonly animDriveStiffness: number;
+  readonly blendWeight: number;
+  readonly maxUpwardSpeed: number;
+  readonly selfCollisionFriction: number;
+  readonly rigidBodyCoupling: number;
+  readonly externalForce: Vector3;
 }
 
 export interface ClothTargetSamples {
@@ -226,25 +256,28 @@ export function writeTargetConfigs(
   views: ClothMemoryViews,
   targets: number[],
   renderMap: Uint32Array,
-  config: ClothTargetSamples
+  config: ClothTargetSamples | null,
+  inactive?: Set<number> | null
 ): void {
   const { words, floats, addresses } = views;
   for (let i = 0, p = addresses[ClothSlot.Targets] >>> 2; i < targets.length; i++, p += ClothStride.Target) {
     const v = targets[i];
-    words[p] = renderMap[v];
-    floats[p + 1] = config.maxDistances?.[v] ?? Infinity;
-    floats[p + 2] = config.backstopDistances?.[v] ?? 0;
-    floats[p + 3] = config.backstopRadii?.[v] ?? 0;
+    const id = renderMap[v];
+    words[p] = id;
+    floats[p + 1] = inactive?.has(id) ? 0 : (config?.maxDistances?.[v] ?? Infinity);
+    floats[p + 2] = inactive?.has(id) ? 0 : (config?.backstopDistances?.[v] ?? 0);
+    floats[p + 3] = inactive?.has(id) ? 0 : (config?.backstopRadii?.[v] ?? 0);
   }
 }
 
-export function samplePins(views: ClothMemoryViews, pins: BoundPin[], snap: boolean): boolean {
+export function samplePins(views: ClothMemoryViews, pins: BoundPin[], snap: boolean, coupling = 1): boolean {
   const { words, floats, addresses } = views;
   let moved = false;
   for (let i = 0, n = pins.length, offset = addresses[ClothSlot.Pins] >>> 2; i < n; i++, offset += ClothStride.Pin) {
     const pin = pins[i];
+    const dyn = pin.dynamicBody && !pin.dynamicBody.destroyed && !pin.dynamicBody.isKinematic && coupling > 0;
+    words[offset] = dyn ? (pin.particle | PIN_DYNAMIC_FLAG) >>> 0 : pin.particle;
     if (snap) {
-      words[offset] = pin.particle;
       floats[offset + 1] = pin.weight;
     }
     if (!pin.target.destroyed) {
@@ -389,28 +422,45 @@ export function writeColliders(
   owners: readonly SceneCollider[],
   scene: Scene,
   colliderOwners: SceneCollider[],
-  colliderSources: (ColliderShape | Entity | null)[]
+  colliderSources: (ColliderShape | Entity | null)[],
+  dynamicBodies: (DynamicCollider | null)[],
+  coupling = 1
 ): number {
   const { words, floats, addresses } = views;
   let count = 0;
   let planeOffset = 0;
+  let hfOffset = 0;
+  let meshOffset = 0;
   for (let i = 0, n = owners.length; i < n; i++) {
     const owner = owners[i];
     if (!isActiveInScene(owner, scene)) continue;
     const shapes = "shapes" in owner ? owner.shapes : null;
+    const dynBody = owner instanceof DynamicCollider && !owner.isKinematic && coupling > 0 ? owner : null;
     for (let j = 0, m = shapes?.length ?? 1; j < m; j++) {
       const shape = shapes?.[j] ?? null;
-      if (shape && (shape.isTrigger || shape instanceof MeshColliderShape)) continue;
+      if (shape && shape.isTrigger) continue;
+      if (shape instanceof MeshColliderShape && !shape.mesh) continue;
       const p = (addresses[ClothSlot.Colliders] >>> 2) + count * ClothStride.Collider;
       const end = owner instanceof ClothCapsuleCollider ? owner.endEntity : null;
       const source = shape ?? (end && !end.destroyed ? end : null);
       const sameSlot = colliderOwners[count] === owner && colliderSources[count] === source;
+      let kind: number;
       if (shape) {
-        words[p] = writePhysicsShape(shape, floats, p + 12);
+        kind = writePhysicsShape(shape, floats, p + 12);
         floats[p + 1] = shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
+        if (shape instanceof MeshColliderShape) {
+          const s = shape.collider!.entity.transform.lossyWorldScale;
+          const bvh = getModelMeshColliderBvh(shape.mesh!, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+          if (!bvh.data.length) continue;
+          const base = addresses[ClothSlot.MeshColliders] >>> 2;
+          floats.set(bvh.data, base + meshOffset);
+          floats[p + 19] = meshOffset;
+          floats[p + 21] = bvh.boundingRadius;
+          meshOffset += bvh.data.length;
+        }
       } else {
         const collider = owner as ClothCollider;
-        words[p] = collider._kind;
+        kind = collider._kind;
         floats[p + 1] = collider.friction;
         collider._writePose(floats, p + 12, sameSlot ? p + 5 : -1);
         if (collider instanceof ClothConvexCollider) {
@@ -419,8 +469,26 @@ export function writeColliders(
           floats[p + 19] = planeOffset;
           floats[p + 20] = written;
           planeOffset += written;
+        } else if (collider instanceof ClothHeightfieldCollider) {
+          const packed = collider._getPackedData(collider.entity.transform);
+          if (!packed.data.length) continue;
+          const base = addresses[ClothSlot.Heightfields] >>> 2;
+          floats.set(packed.data, base + hfOffset);
+          floats[p + 19] = hfOffset;
+          floats[p + 21] = packed.boundingRadius;
+          hfOffset += packed.data.length;
+        } else if (collider instanceof ClothMeshCollider) {
+          const bvh = collider._getPackedBvh(collider.entity.transform);
+          if (!bvh || !bvh.data.length) continue;
+          const base = addresses[ClothSlot.MeshColliders] >>> 2;
+          floats.set(bvh.data, base + meshOffset);
+          floats[p + 19] = meshOffset;
+          floats[p + 21] = bvh.boundingRadius;
+          meshOffset += bvh.data.length;
         }
       }
+      words[p] = dynBody ? (kind | COLLIDER_DYNAMIC_FLAG) >>> 0 : kind;
+      dynamicBodies[count] = dynBody;
       if (!sameSlot) {
         floats.copyWithin(p + 2, p + 12, p + 22);
         colliderOwners[count] = owner;
@@ -429,7 +497,7 @@ export function writeColliders(
       count++;
     }
   }
-  colliderOwners.length = colliderSources.length = count;
+  colliderOwners.length = colliderSources.length = dynamicBodies.length = count;
   return count;
 }
 
@@ -481,6 +549,75 @@ export function writeParams(views: ClothMemoryViews, params: ClothParamsSource, 
   floats[base + 42] = params.selfCollisionDistance;
   floats[base + 43] = params.selfCollisionStiffness;
   floats[base + 44] = params.continuousCollision ? 1 : 0;
+  floats[base + 45] = params.shearCompliance;
+  floats[base + 46] = params.animDriveStiffness;
+  floats[base + 47] = params.blendWeight;
+  floats[base + 48] = params.maxUpwardSpeed;
+  floats[base + 49] = params.selfCollisionFriction;
+  floats[base + 50] = params.rigidBodyCoupling;
+  params.externalForce.copyToArray(floats, base + 51);
+}
+
+const _couplingForce = new Vector3();
+const _couplingTorque = new Vector3();
+
+/** Convert accumulated frame impulses (N*s) back into forces & torques on coupled PhysX DynamicColliders. */
+export function applyCouplingFeedback(
+  views: ClothMemoryViews,
+  dt: number,
+  colliderCount: number,
+  colliderBodies: readonly (DynamicCollider | null)[],
+  pins: readonly BoundPin[],
+  clothMass = 0
+): void {
+  if (!(dt > 0)) return;
+  const invDt = 1 / Math.max(dt, 1e-4);
+  const { floats, addresses } = views;
+  const colAddr = addresses[ClothSlot.ColliderImpulses];
+  if (colAddr) {
+    const base = colAddr >>> 2;
+    for (let i = 0; i < colliderCount; i++) {
+      const body = colliderBodies[i];
+      if (!body || body.destroyed || body.isKinematic) continue;
+      const bodyMass = body.mass;
+      const scale = (bodyMass > 0 && clothMass > 0 ? bodyMass / (bodyMass + clothMass) : 1) * invDt;
+      const off = base + i * 6;
+      const jx = floats[off],
+        jy = floats[off + 1],
+        jz = floats[off + 2];
+      if (jx !== 0 || jy !== 0 || jz !== 0) {
+        body.applyForce(_couplingForce.set(jx * scale, jy * scale, jz * scale));
+      }
+      const tx = floats[off + 3],
+        ty = floats[off + 4],
+        tz = floats[off + 5];
+      if (tx !== 0 || ty !== 0 || tz !== 0) {
+        body.applyTorque(_couplingTorque.set(tx * scale, ty * scale, tz * scale));
+      }
+    }
+  }
+  const pinAddr = addresses[ClothSlot.PinImpulses];
+  if (pinAddr) {
+    const base = pinAddr >>> 2;
+    const pinData = addresses[ClothSlot.Pins] >>> 2;
+    for (let i = 0, n = pins.length; i < n; i++) {
+      const body = pins[i].dynamicBody;
+      if (!body || body.destroyed || body.isKinematic) continue;
+      const bodyMass = body.mass;
+      const scale = (bodyMass > 0 && clothMass > 0 ? bodyMass / (bodyMass + clothMass) : 1) * invDt;
+      const off = base + i * 3;
+      const jx = floats[off],
+        jy = floats[off + 1],
+        jz = floats[off + 2];
+      if (jx !== 0 || jy !== 0 || jz !== 0) {
+        const pOff = pinData + i * ClothStride.Pin + 5;
+        body.applyForceAtPosition(
+          _couplingForce.set(jx * scale, jy * scale, jz * scale),
+          _point.set(floats[pOff], floats[pOff + 1], floats[pOff + 2])
+        );
+      }
+    }
+  }
 }
 
 export function advanceHistory(
@@ -538,7 +675,7 @@ export function advanceHistory(
     for (let j = 0; j < 3; j++) {
       floats[p + j] += (floats[p + 10 + j] - floats[p + j]) * t;
     }
-    if (words[p - 2] === 4) {
+    if ((words[p - 2] & COLLIDER_KIND_MASK) >= 4) {
       floats[p + 7] = floats[p + 17];
       floats[p + 8] = floats[p + 18];
       floats[p + 9] = floats[p + 19];

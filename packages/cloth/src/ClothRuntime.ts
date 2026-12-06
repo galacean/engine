@@ -63,16 +63,33 @@ export interface FabricKernel extends Kernel {
     bend: number,
     flags: number
   ): number;
+  cloth_fabric_set_shear_split?(fabric: number, primaryStretchCount: number): void;
   cloth_fabric_cook(fabric: number, winding: number): void;
   cloth_create_from_fabric(fabric: number, pinCapacity: number): number;
   cloth_fabric_destroy(fabric: number): void;
 }
 
-/** @internal Phase 4 extensions: convex planes, stillness sleep query, and inter-cloth collision. */
+/** @internal Phase 4 & Phase 6 kernel extensions. */
 export interface ExtendedKernel extends Kernel {
   cloth_reserve_planes(handle: number, planes: number): void;
   cloth_is_sleeping(handle: number): number;
   cloth_inter_collide(a: number, b: number, distance: number, stiffness: number): number;
+  cloth_reserve_heightfields?(handle: number, floats: number): void;
+  cloth_reserve_mesh_colliders?(handle: number, floats: number): void;
+  cloth_reserve_coupling?(handle: number, colliders: number, pins: number): void;
+  cloth_reserve_self_mask?(handle: number, particles: number): void;
+  cloth_set_shear_split?(handle: number, primaryStretchCount: number): void;
+  cloth_apply_impulse?(
+    handle: number,
+    ix: number,
+    iy: number,
+    iz: number,
+    px: number,
+    py: number,
+    pz: number,
+    radius: number
+  ): void;
+  cloth_set_particle?(handle: number, index: number, x: number, y: number, z: number, resetVelocity: number): number;
 }
 
 /** @internal */
@@ -181,6 +198,7 @@ export class ClothMemory {
       const addresses = new Uint32Array(buffer, this.handle, ClothSlot.Count);
       this._views = {
         addresses,
+        bytes: new Uint8Array(buffer),
         floats: new Float32Array(buffer),
         words: new Uint32Array(buffer),
         vertices: new Float32Array(buffer, addresses[ClothSlot.Output], this._vertexFloats),

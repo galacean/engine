@@ -5,12 +5,15 @@ import {
   ColliderShapeUpAxis,
   Component,
   Entity,
+  MeshColliderShape,
+  ModelMesh,
   Plane,
   Quaternion,
   SphereColliderShape,
   Transform,
   Vector3
 } from "@galacean/engine";
+import { buildMeshColliderBvh, getModelMeshColliderBvh } from "./TopologyBaker";
 
 function worldScaleMax(m: Float32Array): number {
   const sx = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
@@ -270,12 +273,205 @@ export class ClothConvexCollider extends BaseClothCollider {
   }
 }
 
+export class ClothHeightfieldCollider extends BaseClothCollider {
+  /** Heightfield terrain collision kind (`5`). */
+  readonly _kind = 5;
+  /** Vertical slab thickness underneath terrain (`0` acts as semi-infinite ground half-space). */
+  thickness = 0;
+
+  private _nx = 2;
+  private _nz = 2;
+  private _cellSizeX = 1;
+  private _cellSizeZ = 1;
+  private _originX = -0.5;
+  private _originZ = -0.5;
+  private _heights = new Float32Array(4);
+  private _minY = 0;
+  private _maxY = 0;
+  private _cacheKey = "";
+  private _cachedData = new Float32Array(0);
+  private _cachedRadius = 0;
+
+  get nx(): number {
+    return this._nx;
+  }
+
+  get nz(): number {
+    return this._nz;
+  }
+
+  get cellSizeX(): number {
+    return this._cellSizeX;
+  }
+
+  get cellSizeZ(): number {
+    return this._cellSizeZ;
+  }
+
+  get originX(): number {
+    return this._originX;
+  }
+
+  get originZ(): number {
+    return this._originZ;
+  }
+
+  get heights(): Float32Array {
+    return this._heights;
+  }
+
+  /** Replace grid height samples (`nx * nz`, row-major over `z` then `x`). */
+  setHeights(
+    heights: Float32Array | readonly number[],
+    nx: number,
+    nz: number,
+    cellSizeX = 1,
+    cellSizeZ = 1,
+    originX = -0.5 * (nx - 1) * cellSizeX,
+    originZ = -0.5 * (nz - 1) * cellSizeZ
+  ): void {
+    if (!Number.isInteger(nx) || nx < 2 || !Number.isInteger(nz) || nz < 2) {
+      throw new RangeError("ClothHeightfieldCollider requires nx >= 2 and nz >= 2.");
+    }
+    if (!(cellSizeX > 0 && Number.isFinite(cellSizeX) && cellSizeZ > 0 && Number.isFinite(cellSizeZ))) {
+      throw new RangeError("ClothHeightfieldCollider cellSizeX and cellSizeZ must be finite positive numbers.");
+    }
+    if (heights.length < nx * nz) {
+      throw new RangeError("ClothHeightfieldCollider heights array is smaller than nx * nz.");
+    }
+    const copy = new Float32Array(nx * nz);
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < nx * nz; i++) {
+      const h = heights[i];
+      copy[i] = h;
+      if (h < minY) minY = h;
+      if (h > maxY) maxY = h;
+    }
+    this._nx = nx;
+    this._nz = nz;
+    this._cellSizeX = cellSizeX;
+    this._cellSizeZ = cellSizeZ;
+    this._originX = originX;
+    this._originZ = originZ;
+    this._heights = copy;
+    this._minY = minY;
+    this._maxY = maxY;
+    this._cacheKey = "";
+  }
+
+  /** @internal */
+  _getPackedData(transform: Transform): { data: Float32Array; boundingRadius: number } {
+    const s = transform.lossyWorldScale;
+    const sx = Math.abs(s.x);
+    const sy = s.y;
+    const sz = Math.abs(s.z);
+    const key = `${sx},${sy},${sz},${this.thickness}`;
+    if (this._cacheKey === key) {
+      return { data: this._cachedData, boundingRadius: this._cachedRadius };
+    }
+    const count = this._nx * this._nz;
+    if (this._cachedData.length !== 8 + count) this._cachedData = new Float32Array(8 + count);
+    const out = this._cachedData;
+    const ox = this._originX * sx;
+    const oz = this._originZ * sz;
+    const cx = this._cellSizeX * sx;
+    const cz = this._cellSizeZ * sz;
+    const absY = Math.abs(sy);
+    const minY = (sy >= 0 ? this._minY : this._maxY) * sy;
+    const maxY = (sy >= 0 ? this._maxY : this._minY) * sy;
+    out[0] = this._nx;
+    out[1] = this._nz;
+    out[2] = cx;
+    out[3] = cz;
+    out[4] = ox;
+    out[5] = oz;
+    out[6] = minY;
+    out[7] = maxY;
+    for (let i = 0; i < count; i++) out[8 + i] = this._heights[i] * sy;
+    const maxX = ox + (this._nx - 1) * cx;
+    const maxZ = oz + (this._nz - 1) * cz;
+    const th = this.thickness > 0 ? this.thickness * absY : 0;
+    const rx = Math.max(Math.abs(ox), Math.abs(maxX));
+    const ry = this.thickness > 0 ? Math.max(Math.abs(minY - th), Math.abs(maxY)) : Infinity;
+    const rz = Math.max(Math.abs(oz), Math.abs(maxZ));
+    this._cachedRadius = Number.isFinite(ry) ? Math.hypot(rx, ry, rz) : Infinity;
+    this._cacheKey = key;
+    return { data: out, boundingRadius: this._cachedRadius };
+  }
+
+  protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
+    const s = Math.abs(m[5]);
+    const scaleY = Math.hypot(m[4], s, m[6]);
+    data[offset + 1] = Math.max(0, this.thickness * scaleY);
+  }
+}
+
+export class ClothMeshCollider extends BaseClothCollider {
+  /** Triangle mesh BVH collision kind (`6`). */
+  readonly _kind = 6;
+  /** Solid penetration thickness behind triangle faces. */
+  thickness = 0.05;
+
+  private _mesh: ModelMesh | null = null;
+  private _positions: Float32Array | readonly Vector3[] | null = null;
+  private _indices: Uint8Array | Uint16Array | Uint32Array | readonly number[] | null = null;
+  private _customCacheScale = "";
+  private _customBvh: { data: Float32Array; boundingRadius: number } | null = null;
+
+  get mesh(): ModelMesh | null {
+    return this._mesh;
+  }
+
+  set mesh(value: ModelMesh | null) {
+    if (this._mesh !== value) {
+      this._mesh = value;
+      this._positions = null;
+      this._indices = null;
+      this._customBvh = null;
+      this._customCacheScale = "";
+    }
+  }
+
+  /** Supply raw triangle positions and indices directly instead of a ModelMesh. */
+  setGeometry(
+    positions: Float32Array | readonly Vector3[],
+    indices: Uint8Array | Uint16Array | Uint32Array | readonly number[]
+  ): void {
+    this._mesh = null;
+    this._positions = positions;
+    this._indices = indices;
+    this._customBvh = null;
+    this._customCacheScale = "";
+  }
+
+  /** @internal */
+  _getPackedBvh(transform: Transform): { data: Float32Array; boundingRadius: number } | null {
+    const s = transform.lossyWorldScale;
+    if (this._mesh) return getModelMeshColliderBvh(this._mesh, s.x, s.y, s.z);
+    if (!this._positions || !this._indices) return null;
+    const key = `${s.x},${s.y},${s.z}`;
+    if (this._customCacheScale !== key || !this._customBvh) {
+      this._customBvh = buildMeshColliderBvh(this._positions, this._indices, s.x, s.y, s.z);
+      this._customCacheScale = key;
+    }
+    return this._customBvh;
+  }
+
+  protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
+    const sy = Math.hypot(m[4], m[5], m[6]);
+    data[offset + 1] = Math.max(0, this.thickness * sy);
+  }
+}
+
 export type ClothCollider =
   | ClothSphereCollider
   | ClothCapsuleCollider
   | ClothBoxCollider
   | ClothPlaneCollider
-  | ClothConvexCollider;
+  | ClothConvexCollider
+  | ClothHeightfieldCollider
+  | ClothMeshCollider;
 
 const center = new Vector3();
 const rotation = new Quaternion();
@@ -312,6 +508,9 @@ export function writePhysicsShape(shape: ColliderShape, data: Float32Array, offs
     data[offset + 7] = 0.5 * shape.size.x * x;
     data[offset + 8] = 0.5 * shape.size.y * y;
     data[offset + 9] = 0.5 * shape.size.z * z;
+  } else if (shape instanceof MeshColliderShape) {
+    kind = 6;
+    data[offset + 8] = 0.05;
   } else kind = 3;
   Quaternion.multiply(transform.worldRotationQuaternion, rotation, rotation);
   rotation.copyToArray(data, offset + 3);
