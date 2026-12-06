@@ -1,0 +1,36 @@
+packages/core/src/animation/AnimationClip.ts
+  h_bd4dd7d663e619 241
+packages/core/src/animation/Animator.ts
+  h_bd4dd7d663e619 327,332,764,767-768
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_bd4dd7d663e619 85,122,133,423-425
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  h_bd4dd7d663e619 145-146
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  h_bd4dd7d663e619 15
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  h_bd4dd7d663e619 15
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  h_bd4dd7d663e619 144-145
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  h_bd4dd7d663e619 13-18,42-44,120-130,165-167
+tests/src/core/AnimationCurve.test.ts
+  h_bd4dd7d663e619 75,86-90
+tests/src/core/Animator.test.ts
+  h_bd4dd7d663e619 415-460,576-644
+tests/src/loader/AnimationClipDecoder.test.ts
+  h_bd4dd7d663e619 386-429
+tests/src/loader/GLTFLoader.test.ts
+  h_bd4dd7d663e619 42-51,877-878,972-1038,1938-1940
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c03175bb8d6fca47f911b7ded7a64fbf4fadd21",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
