@@ -153,6 +153,9 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline implements Def
           const spotLights = manager._elements;
           if (!host.spotShadowsEnabled || manager.length === 0) {
             host.features.enableSpotShadowMacro(false, camera);
+            // 提前收工时也要分发一次：这一档叫「聚光灯阴影之后」，不是「阴影开启才存在」。
+            // 漏掉会让注册在该槽位的 pass 在不开阴影时静默失效。
+            host.runCustomPasses(context, PipelinePassOrder.SpotShadowCaster);
             return;
           }
           // 阴影 pass 会把 context 的虚拟相机与 flipProjection 换成灯自己的值，
@@ -182,6 +185,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline implements Def
             host.cullingResults.sortBatch(batcherManager);
             batcherManager.uploadBuffer();
           }
+          host.runCustomPasses(context, PipelinePassOrder.SpotShadowCaster);
         }
       },
       {
@@ -223,6 +227,7 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline implements Def
               frame.mipLevel
             );
           }
+          host.runCustomPasses(context, PipelinePassOrder.GBufferDepthOnly);
         }
       },
       {
@@ -233,14 +238,21 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline implements Def
         params: { tileSize: LightTileCulling.TILE_SIZE },
         run: (context, frame) => {
           const gBufferTarget = frame.gBufferTarget;
-          if (!gBufferTarget) {
-            return;
+          if (gBufferTarget) {
+            const tileSize =
+              (host.getStep("DeferredLighting")!.params!.tileSize as number) ?? LightTileCulling.TILE_SIZE;
+            host.features.renderLighting(
+              frame.camera,
+              frame.colorTarget,
+              frame.colorViewport,
+              gBufferTarget,
+              tileSize
+            );
+            frame.gBufferTarget = null;
+            host.engine._renderTargetPool.freeRenderTarget(gBufferTarget);
           }
-          const tileSize =
-            (host.getStep("DeferredLighting")!.params!.tileSize as number) ?? LightTileCulling.TILE_SIZE;
-          host.features.renderLighting(frame.camera, frame.colorTarget, frame.colorViewport, gBufferTarget, tileSize);
-          frame.gBufferTarget = null;
-          host.engine._renderTargetPool.freeRenderTarget(gBufferTarget);
+          // 退回前向时这一段什么都没画，但「延迟光照之后」这个阶段依然存在，照常分发。
+          host.runCustomPasses(context, PipelinePassOrder.DeferredLighting);
         }
       },
       {
@@ -249,23 +261,23 @@ export class DeferredRenderPipeline extends ForwardRenderPipeline implements Def
         enabled: true,
         run: (context, frame) => {
           // 只有延迟路径才需要补这一段：G-buffer 没写这些材质，前向路径本来就画过它们了
-          if (!frame.gBufferUsed) {
-            return;
+          if (frame.gBufferUsed) {
+            context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
+            const cullingResults = host.cullingResults;
+            cullingResults.opaqueQueue.render(
+              context,
+              PipelineStage.Forward,
+              RenderQueueMaskType.No,
+              DeferredLightingFeatures.keepForwardOnly
+            );
+            cullingResults.alphaTestQueue.render(
+              context,
+              PipelineStage.Forward,
+              RenderQueueMaskType.No,
+              DeferredLightingFeatures.keepForwardOnly
+            );
           }
-          context.setRenderTarget(frame.colorTarget, frame.colorViewport, frame.mipLevel, frame.cubeFace);
-          const cullingResults = host.cullingResults;
-          cullingResults.opaqueQueue.render(
-            context,
-            PipelineStage.Forward,
-            RenderQueueMaskType.No,
-            DeferredLightingFeatures.keepForwardOnly
-          );
-          cullingResults.alphaTestQueue.render(
-            context,
-            PipelineStage.Forward,
-            RenderQueueMaskType.No,
-            DeferredLightingFeatures.keepForwardOnly
-          );
+          host.runCustomPasses(context, PipelinePassOrder.ForwardOnly);
         }
       }
     );

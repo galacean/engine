@@ -85,4 +85,59 @@ describe("自定义 pass 槽位分发", function () {
 
     expect(calls).to.deep.equal(["queue", "pass"]);
   });
+
+  it("UIRender 槽位用 DisorderedArray.get 判定最后一台相机，并始终分发", async () => {
+    const engine = await WebGLEngine.create({ canvas: new OffscreenCanvas(64, 64) });
+    const camera = engine.sceneManager.scenes[0].createRootEntity().addComponent(Camera);
+    // @ts-ignore 访问内部注册表、步骤列表与组件管理器
+    const pipeline: any = camera.renderPipeline;
+    // @ts-ignore 注入槽位可替换
+    const componentsManager: any = camera.scene!._componentsManager;
+
+    const calls: number[] = [];
+    class SlotPass extends PipelinePass {
+      override onRender(): void {
+        calls.push(this.renderOrder);
+      }
+    }
+    pipeline.registerPass(new SlotPass(engine), PipelinePassOrder.UIRender);
+
+    // 用 Proxy 模拟 DisorderedArray：除 length 与 get(i) 外，任何数字下标访问都直接抛错。
+    // 旧实现写 `cameras[length - 1]`，在真实 DisorderedArray 上拿到 undefined 而不报错，
+    // 判定永远不成立，Overlay UI 一个都不画；这里把这种写法变成可见的失败。
+    const originalCameras = componentsManager._activeCameras;
+    const originalCanvases = componentsManager._overlayCanvases;
+    const originalSort = componentsManager.sortOverlayUICanvases;
+    componentsManager._activeCameras = new Proxy(
+      { length: 1, get: () => camera },
+      {
+        get(target: any, prop) {
+          if (typeof prop === "string" && /^\d+$/.test(prop)) {
+            throw new Error("DisorderedArray 只能用 get(i)，不能数字下标");
+          }
+          return target[prop];
+        }
+      }
+    );
+    // canvas 留空：这条用例只验证「最后一台相机判定没走下标」与「槽位一定分发」，
+    // 真实绘制需要完整 UICanvas，交给端到端验证。
+    componentsManager._overlayCanvases = { length: 0 };
+    componentsManager.sortOverlayUICanvases = () => {};
+
+    const step = pipeline._steps.find((s: any) => s.order === PipelinePassOrder.UIRender);
+    let thrown: unknown = null;
+    try {
+      step.run({}, { camera });
+    } catch (e) {
+      thrown = e;
+    } finally {
+      componentsManager._activeCameras = originalCameras;
+      componentsManager._overlayCanvases = originalCanvases;
+      componentsManager.sortOverlayUICanvases = originalSort;
+    }
+
+    expect(thrown).to.equal(null);
+    // 不管有没有 canvas 要画，注册在该槽位的 pass 必须被分发
+    expect(calls).to.deep.equal([PipelinePassOrder.UIRender]);
+  });
 });

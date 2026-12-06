@@ -208,21 +208,12 @@ export class SpotShadowCasterPass {
 
   private _updateSceneShaderData(camera: Camera, light: SpotLight, lightIndex: number): void {
     const shaderData = camera.scene!.shaderData;
-    const m = SpotShadowCasterPass._shadowMatrix.elements;
-    const e = this._virtualCamera.viewProjectionMatrix.elements;
+    // shadow uv/depth = bias matrix * viewProjection, the same convention as the sun shadow.
+    // 必须交给 Matrix.multiply：手写下标在列主序里很容易把 bias * VP 写成 biasᵀ * VP，
+    // bias 矩阵不对称，乘错会让投影贴图相对物体平移，而且随灯移动越来越偏。
+    Matrix.multiply(SpotShadowCasterPass._shadowMatrix, this._virtualCamera.viewProjectionMatrix, this._matrix);
     // 注意 uniform 声明的是 mat4，只能用 setMatrix 上传；setFloatArray 存的是 float 数组类型，
     // 引擎会按 float[] 走 uniformMatrix4fv，运行时直接抛异常。
-    const out = this._matrix.elements;
-    // shadow uv/depth = bias matrix * viewProjection, the same convention as the sun shadow.
-    for (let c = 0; c < 4; c++) {
-      for (let r = 0; r < 4; r++) {
-        const b0 = m[c * 4];
-        const b1 = m[c * 4 + 1];
-        const b2 = m[c * 4 + 2];
-        const b3 = m[c * 4 + 3];
-        out[c * 4 + r] = b0 * e[0 * 4 + r] + b1 * e[1 * 4 + r] + b2 * e[2 * 4 + r] + b3 * e[3 * 4 + r];
-      }
-    }
 
     const params = this._params;
     // x: spot light index, y: shadow strength, z: depth bias, w: unused

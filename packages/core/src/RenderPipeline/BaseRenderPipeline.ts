@@ -523,6 +523,8 @@ export abstract class BaseRenderPipeline {
           if (frame.finalClearFlags & CameraClearFlags.Stencil) {
             maskManager.hasStencilWritten = false;
           }
+          // 颜色目标已就绪、清屏已完成的插入点：适合画自己的全屏底图或改视口
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.SetupTarget);
         }
       },
       {
@@ -541,6 +543,8 @@ export abstract class BaseRenderPipeline {
         enabled: true,
         run: (context, frame) => {
           pipeline._renderBackground(context, frame.camera, frame.finalClearFlags);
+          // 天空盒画完的插入点：可以叠一层远景、或者换掉背景后做颜色校正
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.Background);
         }
       },
       {
@@ -621,7 +625,7 @@ export abstract class BaseRenderPipeline {
           cameraRenderTarget?.generateMipmaps();
         }
       },
-      BaseRenderPipeline.createUIRenderStep()
+      BaseRenderPipeline.createUIRenderStep(pipeline)
     ];
   }
 
@@ -640,7 +644,7 @@ export abstract class BaseRenderPipeline {
    * `RenderPipelineAsset.disabledSteps`。想换实现（例如把 UI 画进内部 RT 以参与后处理）：
    * 用 `insertStep` 插一个同名步骤替换即可。
    */
-  static createUIRenderStep(): PipelineStep {
+  static createUIRenderStep(pipeline: BaseRenderPipeline): PipelineStep {
     return {
       name: "UIRender",
       order: PipelinePassOrder.UIRender,
@@ -648,24 +652,22 @@ export abstract class BaseRenderPipeline {
       run: (context, frame) => {
         const camera = frame.camera;
         const scene = camera.scene;
-        if (!scene) {
-          return;
+        if (scene) {
+          const componentsManager = scene._componentsManager;
+          const canvases = componentsManager._overlayCanvases;
+          // `_activeCameras` 是 DisorderedArray，只有 get(i)，没有数字索引：
+          // 写成 `cameras[length - 1]` 会恒拿到 undefined，判定永远不成立，UI 一个都不画。
+          const cameras = componentsManager._activeCameras;
+          const isLastCamera = cameras.length !== 0 && cameras.get(cameras.length - 1) === camera;
+          // 只在最后渲染的那台相机上画一次
+          if (canvases.length !== 0 && isLastCamera) {
+            componentsManager.sortOverlayUICanvases();
+            overlayUIRenderer.render?.(camera.engine, scene, canvases);
+          }
         }
-        const componentsManager = scene._componentsManager;
-        const canvases = componentsManager._overlayCanvases;
-        if (canvases.length === 0) {
-          return;
-        }
-        // 只在最后渲染的那台相机上画一次
-        const cameras = componentsManager._activeCameras;
-        if (cameras[cameras.length - 1] !== camera) {
-          return;
-        }
-        componentsManager.sortOverlayUICanvases();
-        const render = overlayUIRenderer.render;
-        if (render) {
-          render(camera.engine, scene, canvases);
-        }
+        // UI 画完同样要分发一次：UIRender 是公开槽位，注册在这里的 pass 不能被前面的
+        // 早退分支一起跳过，否则重绘 UI 或做全屏叠加的 pass 会静默失效。
+        pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.UIRender);
       }
     };
   }
