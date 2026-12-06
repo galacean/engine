@@ -35,6 +35,13 @@ export class Animator extends Component implements ICloneHook<Animator> {
   private static _passedTriggerParameterNames = new Array<string>();
   private static _tempScripts: Script[] = [];
 
+  private static _revertStateDataDefaultValue(stateData: AnimatorStateData): void {
+    const layerOwners = stateData.curveLayerOwner;
+    for (let k = 0, l = layerOwners.length; k < l; k++) {
+      layerOwners[k]?.curveOwner?.revertDefaultValue();
+    }
+  }
+
   /** Culling mode of this Animator. */
   cullingMode: AnimatorCullingMode = AnimatorCullingMode.None;
   /** The playback speed of the Animator, 1.0 is normal playback speed. */
@@ -324,12 +331,7 @@ export class Animator extends Component implements ICloneHook<Animator> {
     for (let i = 0, n = layersData.length; i < n; i++) {
       const layerData = layersData[i];
       if (!layerData) continue;
-      for (const stateData of layerData.animatorStateDataMap.values()) {
-        const layerOwners = stateData.curveLayerOwner;
-        for (let k = 0, l = layerOwners.length; k < l; k++) {
-          layerOwners[k]?.curveOwner?.revertDefaultValue();
-        }
-      }
+      layerData.animatorStateDataMap.forEach(Animator._revertStateDataDefaultValue);
     }
 
     this._animatorLayersData.length = 0;
