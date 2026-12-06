@@ -1,0 +1,86 @@
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  s_f0c3f218f38338::t_21c5651fc42a85 1-6,183
+packages/ui/src/input/UIPointerEventEmitter.ts
+  s_f0c3f218f38338::t_3ec55816c8c1e2 3,10,12,30
+  s_f0c3f218f38338::t_eee1980f9cb0cd 53-62,65,80-81,84-101
+  s_f0c3f218f38338::t_e797fa9404fd0c 82,183-197
+  s_f0c3f218f38338::t_d34a637446fcca 83,198
+packages/ui/src/component/UIBatchSorter.ts
+  s_f0c3f218f38338::t_acac1360500364 78
+  s_f0c3f218f38338::t_c047dfcecbdd51 16,165
+packages/ui/src/component/advanced/mask/UIMaskRenderData.ts
+  s_f0c3f218f38338::t_acac1360500364 1-24,31-33,36-60
+  s_f0c3f218f38338::t_29dff2cca18e30 25-30,34-35
+packages/ui/src/component/advanced/mask/UIMaskChain.ts
+  s_f0c3f218f38338::t_21c5651fc42a85 2-4,14,48,51,53,56,59,62,74,81,85-88,93,104-105,107,131-132,136-140,142,147,183,186,191-192,194,198-200,224-231,242
+  s_f0c3f218f38338::t_acac1360500364 5
+  s_f0c3f218f38338::t_6ae6b4b6de19df 54
+packages/ui/src/component/advanced/UIMask.ts
+  s_f0c3f218f38338::t_8c54ac9d681391 72
+  s_f0c3f218f38338::t_45a9adf5d0228c 33,73-74,92
+  s_f0c3f218f38338::t_21c5651fc42a85 12
+  s_f0c3f218f38338::t_116edbbc6f41cb 19-23
+  s_f0c3f218f38338::t_7d132a80bd6127 1-9,36-37,49,54-57
+  s_f0c3f218f38338::t_9523791cd90c17 16-18,24
+packages/ui/src/component/advanced/mask/UIMaskClipMode.ts
+  s_f0c3f218f38338::t_acac1360500364 1,3,8-18,25-27,59,65-68,70-71,76-77,80-81,88-90,92,94-95,99
+  s_f0c3f218f38338::t_29dff2cca18e30 60-64
+  s_f0c3f218f38338::t_83e8b4aeef3db7 2,4-7,19-24,28-58,69,72-75,78-79,82-87,91,93,96-98,100
+packages/ui/src/component/UIRenderer.ts
+  s_f0c3f218f38338::t_21c5651fc42a85 23-24
+  s_f0c3f218f38338::t_d32679e54b5111 283-284
+  s_f0c3f218f38338::t_d6a87c1a8d47c2 25,324
+  s_f0c3f218f38338::t_ff79c181eba7f1 317-319
+  s_f0c3f218f38338::t_8c54ac9d681391 89,187,315-316,322,326,361
+  s_f0c3f218f38338::t_d8c73bbda01436 320
+  s_f0c3f218f38338::t_9bc11f411b1d1c 321
+  s_f0c3f218f38338::t_225da2f3fe9c77 325,328-333
+  s_f0c3f218f38338::t_1ff742b2915e31 8,273-280
+  s_f0c3f218f38338::t_f8dba4ac7be945 323
+  s_f0c3f218f38338::t_acac1360500364 134
+  s_f0c3f218f38338::t_68b1768897d76a 21,314
+packages/ui/src/component/UICanvas.ts
+  s_f0c3f218f38338::t_8f547c7a3837b2 35
+  s_f0c3f218f38338::t_acac1360500364 32,411
+  s_f0c3f218f38338::t_d32679e54b5111 431-435,438-440
+  s_f0c3f218f38338::t_d8c73bbda01436 41-42
+  s_f0c3f218f38338::t_8c54ac9d681391 369-371,373,396,623,628,640,647-648,664,666
+  s_f0c3f218f38338::t_ad02c00857a76c 436-437
+  s_f0c3f218f38338::t_85fb73f60c47b3 403,407-409,414,416
+  s_f0c3f218f38338::t_21c5651fc42a85 31,34
+  s_f0c3f218f38338::t_9bc11f411b1d1c 109,377-378,441,651
+  s_f0c3f218f38338::t_518ff755e2d0e1 108,531-532,537-539,649-650
+  s_f0c3f218f38338::t_f8dba4ac7be945 376
+  s_1b94f93b32e5cb::t_684d237aff7509 23
+  s_1b94f93b32e5cb::t_87de50f446285b 342
+packages/ui/src/component/UIBounds.ts
+  s_f0c3f218f38338::t_f8dba4ac7be945 31
+  s_f0c3f218f38338::t_8f547c7a3837b2 1-30,32-55
+packages/ui/src/component/advanced/Image.ts
+  s_f0c3f218f38338::t_d32679e54b5111 196-197
+  s_f0c3f218f38338::t_f9c6a23f693dec 114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "40574337783aeb7d8a84786cf89c8e273025465a",
+  "prompts": {},
+  "sessions": {
+    "s_1b94f93b32e5cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b73-d133-7882-b555-744e0c5f34a2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_f0c3f218f38338": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2327b-203d-7d80-bccc-a11067bce212",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
