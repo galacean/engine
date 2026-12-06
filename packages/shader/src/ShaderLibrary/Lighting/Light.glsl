@@ -53,6 +53,20 @@ bool isRendererCulledByLight(ivec2 rendererLayer, ivec2 lightCullingMask){
     #endif
 }
 
+// 点光/聚光的距离衰减：反平方 + 仅在 cutoff 有限时做窗口平滑。
+// cutoff 为 Infinity 时退化成纯反平方（不做清零），这样远距离光源不会凭空消失。
+// d = 0 用 1e-4 钳住避免除零爆成 Infinity。
+// 不用 isinf：GLSL ES 1.00 没有这个内建，用数值上界判断对 WebGL1 才安全。
+float distanceAttenuation(float d, float cutoff) {
+    float att = 1.0 / max(d * d, 1e-4);
+    if (cutoff < 1e30) {
+        float f = min((d * d) / (cutoff * cutoff), 1.0);
+        float s = 1.0 - f * f;
+        att *= s * s;
+    }
+    return att;
+}
+
 // 逐图块灯数据（前向与前向+ 共用）。
 // 声明放在宏外面，宏只控制使用处：否则某些宏配置下会报「标识符不可用」。
 // 掩码：一个图块连着 MASK_TEXELS 个纹素，每个纹素 r/g/b/a 各承载 8 盏灯，

@@ -63,7 +63,7 @@ void addPointDirectLightRadiance(Varyings varyings, SurfaceData surfaceData, BSD
 		float lightDistance = length( lVector );
 
 		vec3 lightColor = pointLight.color;
-		lightColor *= clamp(1.0 - pow(lightDistance/pointLight.distance, 4.0), 0.0, 1.0);
+		lightColor *= distanceAttenuation(lightDistance, pointLight.distance);
 
         FUNCTION_SURFACE_SHADING(varyings, surfaceData, bsdfData, direction, lightColor, totalDiffuseColor, totalSpecularColor);
 	}
@@ -77,7 +77,7 @@ void addSpotDirectLightRadiance(Varyings varyings, SurfaceData surfaceData, BSDF
 		float angleCos = dot( direction, -spotLight.direction );
 
 		float spotEffect = smoothstep( spotLight.penumbraCos, spotLight.angleCos, angleCos );
-		float decayEffect = clamp(1.0 - pow(lightDistance/spotLight.distance, 4.0), 0.0, 1.0);
+		float decayEffect = distanceAttenuation(lightDistance, spotLight.distance);
 
 		vec3 lightColor = spotLight.color;
 		lightColor *= spotEffect * decayEffect;

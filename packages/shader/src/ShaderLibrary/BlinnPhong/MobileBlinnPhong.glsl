@@ -104,7 +104,7 @@ void calculateBlinnPhongLighting(
                 vec3 direction = worldPos - pointLight.position;
                 float dist = length(direction);
                 direction /= dist;
-                float decay = clamp(1.0 - pow(dist / pointLight.distance, 4.0), 0.0, 1.0);
+                float decay = distanceAttenuation(dist, pointLight.distance);
 
                 float d = max(dot(N, -direction), 0.0) * decay;
                 lightDiffuse += pointLight.color * d;
@@ -135,7 +135,7 @@ void calculateBlinnPhongLighting(
                 float lightDistance = length(direction);
                 direction /= lightDistance;
                 float angleCos = dot(direction, -spotLight.direction);
-                float decay = clamp(1.0 - pow(lightDistance / spotLight.distance, 4.0), 0.0, 1.0);
+                float decay = distanceAttenuation(lightDistance, spotLight.distance);
                 float spotEffect = smoothstep(spotLight.penumbraCos, spotLight.angleCos, angleCos);
                 float decayTotal = decay * spotEffect;
                 float d = max(dot(N, direction), 0.0) * decayTotal;
