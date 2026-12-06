@@ -342,3 +342,121 @@ it("updates explicit normals with identical heights and reuses an unchanged norm
   derived.finalize();
   f.binding.destroy();
 });
+
+it("rebuilds derived atlases when a prepared update matches an already uploaded frame", () => {
+  const f = fixture([{ ...source(), worldSize: [16, 10, 16] }]);
+  const normalKey = "material_TerrainNormalAtlas";
+  const previousNormal = f.data.get(normalKey);
+  const previousHydrology = f.binding.puddleHydrology;
+  const next = { ...f.sources[0], heightSamples: f.sources[0].heightSamples.slice() };
+  next.heightSamples[12] = 0;
+  f.binding.updateHeightRegionFrame({
+    regionId: next.id,
+    sampleOrigin: [2, 2],
+    sampleSize: [1, 1],
+    samples: new Uint16Array([0])
+  });
+  const uploads = f.texture.uploads.length;
+  const expectedNormal = packTerrainNormalAtlas([next], packTerrainHeightAtlas([next], 1024));
+  const expectedHydrology = new TerrainPuddleHydrologyCompiler([next], 1024).compile();
+  const assertCommittedAtlases = () => {
+    expect((f.data.get(normalKey) as { pixels: Uint8Array }).pixels).toEqual(expectedNormal);
+    expect(f.binding.puddleHydrology).toEqual(expectedHydrology);
+    expect(f.texture.uploads).toHaveLength(uploads);
+  };
+
+  const update = f.binding.prepareRegionUpdate!({ sources: [next] });
+  update.commit();
+  assertCommittedAtlases();
+  update.rollback();
+  expect(f.data.get(normalKey)).toBe(previousNormal);
+  expect(f.binding.puddleHydrology).toBe(previousHydrology);
+  update.discard();
+
+  const retry = f.binding.prepareRegionUpdate!({ sources: [next] });
+  retry.commit();
+  assertCommittedAtlases();
+  retry.finalize();
+  f.binding.updateHeightRegion({
+    regionId: next.id,
+    sampleOrigin: [0, 0],
+    sampleSize: [1, 1],
+    samples: new Uint16Array([19999])
+  });
+  next.heightSamples[0] = 19999;
+  expect(f.binding.puddleHydrology).toEqual(new TerrainPuddleHydrologyCompiler([next], 1024).compile());
+  f.binding.destroy();
+});
+
+it("reuses the prepared atlases when animation returns to the same accepted heights", () => {
+  const f = fixture();
+  const textures = [...gpu.textures];
+  const frame = {
+    regionId: "region",
+    sampleOrigin: [2, 2] as const,
+    sampleSize: [1, 1] as const
+  };
+  f.binding.updateHeightRegionFrame({ ...frame, samples: new Uint16Array([0]) });
+  f.binding.updateHeightRegionFrame({ ...frame, samples: new Uint16Array([20000]) });
+  const update = f.binding.prepareRegionUpdate!({ sources: f.sources });
+  update.commit();
+  update.finalize();
+  expect(gpu.textures).toEqual(textures);
+  f.binding.destroy();
+});
+
+it("includes transient samples when a direct height edit recompiles drainage", () => {
+  const f = fixture([{ ...source(), worldSize: [16, 10, 16] }]);
+  f.binding.updateHeightRegionFrame({
+    regionId: "region",
+    sampleOrigin: [2, 2],
+    sampleSize: [1, 1],
+    samples: new Uint16Array([0])
+  });
+  f.binding.updateHeightRegion({
+    regionId: "region",
+    sampleOrigin: [0, 0],
+    sampleSize: [1, 1],
+    samples: new Uint16Array([19999])
+  });
+  const expected = { ...f.sources[0], heightSamples: f.sources[0].heightSamples.slice() };
+  expected.heightSamples[12] = 0;
+  expected.heightSamples[0] = 19999;
+  expect(f.binding.puddleHydrology).toEqual(new TerrainPuddleHydrologyCompiler([expected], 1024).compile());
+  f.binding.destroy();
+});
+
+it("keeps a frame's decode temporary until that Region is formally submitted", () => {
+  const f = fixture([
+    { ...source("a"), worldSize: [16, 10, 16] },
+    { ...source("b", 16), worldSize: [16, 10, 16] }
+  ]);
+  const [first, second] = f.sources;
+  const encoded = new Uint16Array(25).fill(10000);
+  encoded[12] = 0;
+  const frame = {
+    regionId: first.id,
+    sampleOrigin: [0, 0] as const,
+    sampleSize: first.heightSampleSize
+  };
+  f.binding.updateHeightRegionFrame({ ...frame, samples: encoded, heightDecode: { offset: 0, scale: 20 } });
+  const sample = new Uint16Array([19999]);
+  f.binding.updateHeightRegion({ regionId: second.id, sampleOrigin: [2, 2], sampleSize: [1, 1], samples: sample });
+  const compiledHydrology = f.binding.puddleHydrology;
+  expect(f.binding.heightSamplingSource!.regionHeightDecode[1]).toBe(20);
+
+  f.binding.updateHeightRegionFrame({ ...frame, samples: first.heightSamples });
+  expect(f.binding.heightSamplingSource!.regionHeightDecode[1]).toBe(10);
+  f.binding.updateHeightRegionFrame({ ...frame, samples: encoded, heightDecode: { offset: 0, scale: 20 } });
+
+  const nextFirst = { ...first, heightDecodeScale: 20, heightSamples: encoded };
+  const nextSecond = { ...second, heightSamples: second.heightSamples.slice() };
+  nextSecond.heightSamples[12] = sample[0];
+  const update = f.binding.prepareRegionUpdate!({ sources: [nextFirst, nextSecond] });
+  update.commit();
+  update.finalize();
+  expect(f.binding.puddleHydrology).toBe(compiledHydrology);
+  f.binding.updateHeightRegionFrame({ ...frame, samples: encoded });
+  expect(f.binding.heightSamplingSource!.regionHeightDecode[1]).toBe(20);
+  f.binding.destroy();
+});
