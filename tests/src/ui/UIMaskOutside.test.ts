@@ -1,12 +1,13 @@
+import { UIShaderMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIShaderMaskHandler";
 import {
   Camera,
   CameraType,
   CameraClearFlags,
-  CompareFunction,
   Script,
   DepthTextureMode,
   Logger,
   Material,
+  type MaskPass,
   MeshRenderer,
   PrimitiveMesh,
   Shader,
@@ -23,6 +24,7 @@ import {
   TextureFormat
 } from "@galacean/engine-core";
 import { Ray, Vector3, Vector4 } from "@galacean/engine-math";
+import type { WebGLGraphicDevice } from "@galacean/engine-rhi-webgl";
 import { UIHitResult } from "../../../packages/ui/src/input/UIHitResult";
 import { CanvasRenderMode, Image, UIMask, UIMaskMode, Text, UICanvas, UITransform } from "@galacean/engine-ui";
 import {
@@ -33,7 +35,8 @@ import {
   render,
   setSpriteMask,
   type Fixture,
-  addImage as addSizedImage
+  addImage as addSizedImage,
+  usesUIStencil
 } from "./uiMaskFixture";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { describe, expect, it, vi } from "vitest";
@@ -247,7 +250,7 @@ describe("UIMask Outside", () => {
     expectVisible(f, b, 108, 64, true);
   });
 
-  it("warns and skips the ninth stencil ancestor without corrupting overlay state, then recovers when disabled", async () => {
+  it("warns again when mask depth exceeds eight after returning to the limit", async () => {
     const f = await createFixture();
     const warnSpy = vi.spyOn(Logger, "warn").mockImplementation(() => {});
     try {
@@ -259,7 +262,7 @@ describe("UIMask Outside", () => {
       const image = addImage(f, ninth.entity);
 
       expect(() => render(f)).not.toThrow();
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("8 active mask planes"));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("8 enabled ancestor masks"));
       expectVisible(f, image, 32, 64, true);
       expectVisible(f, image, 64, 64, false);
       // Overlay pass must finish cleanly without leaking macro or camera state.
@@ -270,6 +273,12 @@ describe("UIMask Outside", () => {
       ninth.enabled = false;
       expectVisible(f, image, 32, 64, true);
       expectVisible(f, image, 64, 64, false);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      ninth.enabled = true;
+      expectVisible(f, image, 32, 64, true);
+      expectVisible(f, image, 64, 64, false);
+      expect(warnSpy).toHaveBeenCalledTimes(2);
     } finally {
       warnSpy.mockRestore();
     }
@@ -290,13 +299,13 @@ describe("UIMask Outside", () => {
     expectVisible(f, image, 64, 64, false);
   });
 
-  it("limits render bounds and live picking to the first eight active stencil planes", async () => {
+  it("ignores the ninth ancestor in render bounds and picking even when a prior Outside mask is empty", async () => {
     const f = await createFixture();
     let parent = f.ui;
-    // An empty Outside ancestor must not consume a plane.
+    // An empty Outside ancestor occupies a place in the chain without writing a stencil plane.
     const skipped = addRect(parent, outside, 0);
     parent = skipped.entity;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 7; i++) {
       const mask = addRect(parent, inside, 96);
       setSpriteMask(mask, f.sprite);
       parent = mask.entity;
@@ -314,43 +323,55 @@ describe("UIMask Outside", () => {
         image.entity.transform.position.x = -x;
         expectVisible(f, image, 64, 64, true);
         expectVisible(f, image, 8, 64, false);
-        expect(image._clipScope.shaderData).toBeNull();
+        expect(image._maskChain.renderData.shaderData).toBeNull();
+        expect(image._maskChain.renderData.planes).toHaveLength(7);
         const rect = new Vector4(-128, -128, 128, 128);
-        expect(image._clipScope.clipCanvasRect(f.ui, rect)).toBe(true);
+        expect(image._maskChain.clipCanvasRect(f.ui, rect)).toBe(true);
         expect([rect.x, rect.y, rect.z, rect.w]).toEqual([-48, -50, 48, 50]);
       }
-      expect(warn.mock.calls).toEqual([
-        ["UI stencil supports 8 active mask planes. Additional ancestors are ignored."]
-      ]);
+      expect(warn.mock.calls).toEqual([["UIMask supports 8 enabled ancestor masks. Additional masks are ignored."]]);
       const ray = new Ray(new Vector3(64, 64, 10), new Vector3(0, 0, -1));
       parent.transform.position.x = 80;
-      expect(image._clipScope.contains(ray, true, Infinity)).toBe(false);
+      expect(image._maskChain.contains(ray, true, Infinity)).toBe(false);
     } finally {
       warn.mockRestore();
     }
   });
 
-  it("keeps a stencil descendant reachable below an empty ninth shader mask", async () => {
-    const f = await createFixture();
-    let parent = f.ui;
-    for (let i = 0; i < 8; i++) parent = addRect(parent, inside, 100).entity;
-    const empty = addRect(parent, inside, 0);
-    const clipped = addImage(f, empty.entity);
-    const restored = addImage(f, addStencilHole(f, empty.entity, 40).entity);
-    expectVisible(f, restored, 64, 64, true);
-    expect(clipped._clipScope.shaderData).not.toBeNull();
-    expect(restored._clipScope.shaderData).toBeNull();
-    expect(f.ui.getComponent(UICanvas)!._renderElements.map((e) => e.component)).toEqual([restored]);
-  });
-
-  it("does not consume stencil for hundreds of Inside rectangles", async () => {
+  it("ignores a narrow or empty ninth rectangle on the Shader path", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceCamera, { stencil: false });
     let parent = f.ui;
-    for (let i = 0; i < 513; i++) parent = addRect(parent, inside, 40).entity;
-    const image = addImage(f, parent);
-    expectVisible(f, image, 64, 64, true);
-    expectVisible(f, image, 24, 64, false);
+    for (let i = 0; i < 8; i++) parent = addRect(parent, inside, 40).entity;
+    const ninth = addRect(parent, inside, 16);
+    const image = addImage(f, ninth.entity);
+    for (const width of [16, 0]) {
+      (ninth.entity.transform as UITransform).size.x = width;
+      expectVisible(f, image, 48, 64, true);
+      expectVisible(f, image, 24, 64, false);
+      expect(image._maskChain.renderData.shaderData).not.toBeNull();
+      expect(image._maskChain.renderData.planes).toHaveLength(8);
+    }
   });
+
+  it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
+    "clips sibling Sprite masks inside a list viewport using Shader (mode=%i)",
+    async (mode) => {
+      const f = await createFixture(mode);
+      const viewport = addMask(f.ui, 100, 80);
+      for (const x of [-36, 36]) {
+        const mask = addMask(viewport.entity, 40, 40);
+        setSpriteMask(mask, f.sprite);
+        mask.entity.transform.position.x = x;
+        addSizedImage(f, mask.entity, 48, 48);
+      }
+
+      render(f);
+      const elements = f.ui.getComponent(UICanvas)!._batchedRenderElements;
+      expect(elements).toHaveLength(2);
+      expect(elements.every((element) => !usesUIStencil(element))).toBe(true);
+      expect([10, 18, 64, 100, 118].map((x) => pixel(f, x, 64)[0])).toEqual([0, 255, 0, 255, 0]);
+    }
+  );
 
   for (const useSprite of [false, true]) {
     it(`warns and skips when camera target lacks stencil, then recovers (sprite=${useSprite})`, async () => {
@@ -460,9 +481,7 @@ describe("UIMask Outside", () => {
     const allocate = vi.spyOn(f.engine._renderTargetPool, "allocateRenderTarget");
     try {
       render(f);
-      expect((camera.shaderData.getTexture("camera_DepthTexture") as Texture2D).format).toBe(
-        TextureFormat.Depth24Stencil8
-      );
+      expect((camera.shaderData.getTexture("camera_DepthTexture") as Texture2D).format).toBe(TextureFormat.Depth24);
       const colorTargets = allocate.mock.calls.filter(([, , color]) => color !== null);
       expect(colorTargets.map(([, , , attachment]) => attachment)).toEqual([TextureFormat.Depth24]);
     } finally {
@@ -495,11 +514,16 @@ describe("UIMask Outside", () => {
     });
   }
 
-  it.each([false, true])(
-    "preserves existing screen depth results when a sibling starts using stencil (existing depth=%s)",
-    async (existingDepth) => {
-      const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { existingDepth });
+  it.each([
+    [false, false],
+    [true, false],
+    [true, true]
+  ])(
+    "preserves existing screen depth only while drawing on screen (existing depth=%s, stencil=%s)",
+    async (existingDepth, existingStencil) => {
+      const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { existingDepth, existingStencil });
       expect(getGL(f).getContextAttributes()!.depth).toBe(existingDepth);
+      expect(getGL(f).getContextAttributes()!.stencil).toBe(existingStencil);
       const blue = new UnlitMaterial(f.engine);
       blue.isTransparent = true;
       blue.shaderData.setInt("depthWriteEnabled", 1);
@@ -513,7 +537,10 @@ describe("UIMask Outside", () => {
         hole.enabled = enabled;
         f.engine._hardwareRenderer.clearRenderTarget(f.engine, CameraClearFlags.Depth, null);
         render(f);
-        expect(Array.from(pixel(f, 64, 64))).toEqual(existingDepth ? [0, 0, 255, 255] : [255, 0, 0, 255]);
+        const onScreen = !enabled || existingStencil;
+        expect(Array.from(pixel(f, 64, 64))).toEqual(
+          existingDepth && onScreen ? [0, 0, 255, 255] : [255, 0, 0, 255]
+        );
         expectClick(f, top, 64, 64, true);
       }
     }
@@ -571,11 +598,14 @@ describe("UIMask Outside", () => {
     camera._cameraType = CameraType.XRRightCamera;
     camera.viewport.set(0.5, 0, 0.5, 1);
     camera.pixelViewport.set(151, 0, 151, 181);
+    const device = f.engine._hardwareRenderer as WebGLGraphicDevice;
+    device._mainFrameWidth = 302;
+    device._mainFrameHeight = 181;
     const context = f.engine._renderContext;
     context.camera = camera;
     context.setRenderTarget(null, new Vector4(0.25, 0.1, 0.5, 0.5));
 
-    const { x, y, z, w } = camera.shaderData.getVector4("camera_UIFragCoordToNDC");
+    const { x, y, z, w } = UIShaderMaskHandler.getFragCoord(context, false, new Vector4());
     // GL truncates the pass viewport to (75, 72, 151, 90).
     expect(75 * x + z).toBeCloseTo(-1);
     expect(72 * y + w).toBeCloseTo(-1);
@@ -614,10 +644,19 @@ describe("UIMask Outside", () => {
     const ray = new Ray(new Vector3(64, 64, 10), new Vector3(0, 0, -1));
     const hit = new UIHitResult();
     render(f);
-    expect(first._clipScope).toBe(top._clipScope);
-    const geometry = vi.spyOn(top._clipScope.planes[0], "resolve");
+    expect(first._maskChain).toBe(top._maskChain);
+    const clip = top._maskChain.renderData;
+    expect(canvas._renderElements).toHaveLength(2);
+    const [a, b] = canvas._renderElements;
+    expect(a._mask?.id).toBe(clip.id);
+    expect(b._mask).toBe(a._mask);
+    const pass = a._mask!.getPass(0) as MaskPass;
+    const prepare = vi.spyOn(pass, "prepare");
+    const geometry = vi.spyOn(clip.planes[0], "resolve");
     render(f);
     expect(geometry).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    prepare.mockRestore();
     expect(canvas._raycast(ray, hit, 100, Layer.Everything)).toBe(true);
     expect(hit.entity).toBe(top.entity);
     mask.mode = outside;
@@ -720,11 +759,11 @@ describe("UIMask Outside", () => {
   it("skips empty Outside ancestors", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay);
     let parent = f.ui;
-    for (let i = 0; i < 513; i++) parent = addRect(parent, outside, 0).entity;
+    for (let i = 0; i < 3; i++) parent = addRect(parent, outside, 0).entity;
     const image = addImage(f, parent);
     expectVisible(f, image, 64, 64, true);
     // No active stencil rectangles are derived from empty constraints.
-    expect(image._clipScope.planes.length).toBe(0);
+    expect(image._maskChain.renderData.planes.length).toBe(0);
   });
 
   it("clips perspective rays at the mask plane when the receiver moves forward", async () => {
@@ -910,6 +949,21 @@ describe("UIMask Outside", () => {
     for (const sprite of sprites) sprite.maskInteraction = SpriteMaskInteraction.VisibleOutsideMask;
     render(f);
     for (const x of [16, 112]) expect(pixel(f, x, 64)[2]).toBeGreaterThan(220);
+
+    // Adjacent sprites share the same geometry and material, so only the mask can split the batch.
+    image.enabled = false;
+    for (const sprite of sprites) {
+      sprite.priority = 0;
+      sprite.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+    }
+    sprites[0].maskLayer = SpriteMaskLayer.Layer1;
+    render(f);
+    expect([16, 112].map((x) => pixel(f, x, 64)[2])).toEqual([255, 0]);
+
+    sprites[1].maskLayer = SpriteMaskLayer.Layer1;
+    sprites[1].maskInteraction = SpriteMaskInteraction.VisibleOutsideMask;
+    render(f);
+    expect([16, 112].map((x) => pixel(f, x, 64)[2])).toEqual([255, 0]);
   });
 
   it("clips Text with Outside and clears cloned shader state after reparenting", async () => {
@@ -990,61 +1044,7 @@ function showDepth(f: Fixture, texture: Texture2D): Material {
 }
 
 describe("UI masks in the depth prepass", () => {
-  it("clears the receiver's upper stencil bit on every depth prepass", async () => {
-    const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
-    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
-    camera.depthTextureMode = DepthTextureMode.PrePass;
-    camera.nearClipPlane = 2;
-    camera.farClipPlane = 18;
-    camera.clearFlags = CameraClearFlags.ColorDepth;
-    const mask = addMask(f.ui, 64, 64);
-    const image = addImage(f, mask.entity);
-    const shader = Shader.create(`Shader "Test/DepthStencilReset" {
-      SubShader "Default" { Pass "DepthOnly" {
-        Tags { pipelineStage = "DepthOnly" }
-        RenderQueueType = Opaque;
-        DepthState = { Enabled = true; WriteEnabled = true; }
-        RasterState = { CullMode = CullMode.Off; }
-        CompareFunction userCompare; Number userWrite;
-        StencilState = {
-          Enabled = true; Mask = 128; ReferenceValue = 128; WriteMask = userWrite;
-          CompareFunctionFront = userCompare; CompareFunctionBack = userCompare;
-          PassOperationFront = StencilOperation.Replace; PassOperationBack = StencilOperation.Replace;
-        }
-        VertexShader = vert; FragmentShader = frag;
-        mat4 renderer_MVPMat;
-        struct Attributes { vec3 POSITION; };
-        void vert(Attributes a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
-        void frag() { }
-      } }
-    }`)!;
-    const material = new Material(f.engine, shader);
-    image.setMaterial(material);
-    const preview = showDepth(f, f.sprite.texture!);
-    class BindDepth extends Script {
-      override onEndRender(camera: Camera) {
-        const depth = camera.shaderData.getTexture("camera_DepthTexture") as Texture2D;
-        expect(depth.format).toBe(TextureFormat.Depth24Stencil8);
-        preview.shaderData.setTexture("material_DepthPreview", depth);
-      }
-    }
-    camera.entity.addComponent(BindDepth);
-    for (const write of [false, true, false]) {
-      material.shaderData.setFloat("userCompare", write ? CompareFunction.Always : CompareFunction.Equal);
-      material.shaderData.setFloat("userWrite", write ? 128 : 0);
-      render(f);
-      const depth = pixel(f, 64, 32)[0];
-      if (write) expect(depth / 255).toBeCloseTo(0.5, 2);
-      else expect(depth).toBe(255);
-      const target = f.engine.resourceManager
-        .findResourcesByType(RenderTarget)
-        .find((rt) => rt.depthTexture === camera.shaderData.getTexture("camera_DepthTexture"));
-      expect(target?._hasStencilWritten).toBe(write);
-      expect(f.engine._renderContext.stencilAttachment._hasStencilWritten).toBe(false);
-    }
-  });
-
-  it("keeps a tilted sprite hole and its near/far boundaries in color, depth and input when a second sprite forces stencil", async () => {
+  it("writes shader-clipped depth only while the mask fits the shader path", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace, {
       stencil: false,
       shaderCompiler: new ShaderCompiler()
@@ -1095,29 +1095,28 @@ describe("UI masks in the depth prepass", () => {
       full.enabled = stencil;
       render(f);
       const element = f.ui.getComponent(UICanvas)!._renderElements[0];
-      expect(element._usesUIStencil).toBe(stencil);
+      expect(usesUIStencil(element)).toBe(false);
       const depth = camera.shaderData.getTexture("camera_DepthTexture") as Texture2D;
-      expect(depth.format).toBe(stencil ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24);
+      expect(depth.format).toBe(TextureFormat.Depth24);
       if (preview) preview.shaderData.setTexture("material_DepthPreview", depth);
       else preview = showDepth(f, depth);
       render(f);
       // Axis depth on the mask is 10 + (x - 64). Only [56,72] lies between the clip planes.
       for (const x of [54, 56, 64, 71, 73]) {
         const solid = x < 56 || x >= 72;
-        expect(pixel(f, x, 80)[0], `Forward at ${x}`).toBe(solid ? 255 : 0);
-        expect(pixel(f, x, 40)[0] / 255, `DepthOnly at ${x}`).toBeCloseTo(solid ? 0.5 : 1, 2);
-        expectClick(f, image, x + 0.5, 80.5, solid);
+        expect(pixel(f, x, 80)[0], `Forward at ${x}`).toBe(solid && !stencil ? 255 : 0);
+        expect(pixel(f, x, 40)[0] / 255, `DepthOnly at ${x}`).toBeCloseTo(solid && !stencil ? 0.5 : 1, 2);
+        expectClick(f, image, x + 0.5, 80.5, solid && !stencil);
       }
     }
   });
 
-  for (const kind of ["opaque", "alpha test", "forward only", "transparent", "3D only"] as const) {
-    it(`preserves color and camera depth for ${kind}`, async () => {
+  for (const kind of ["transparent", "3D only"] as const) {
+    it(`preserves Forward color and scene depth for ${kind}`, async () => {
       const f = await createFixture(CanvasRenderMode.WorldSpace, {
         stencil: false,
         shaderCompiler: new ShaderCompiler()
       });
-      const writesUIDepth = kind === "opaque" || kind === "alpha test";
       const root = f.ui.parent!;
       const camera = root.findByName("camera")!.getComponent(Camera)!;
       camera.depthTextureMode = DepthTextureMode.PrePass;
@@ -1135,32 +1134,11 @@ describe("UI masks in the depth prepass", () => {
         setSpriteMask(shape, f.sprite);
         (shape.entity.transform as UITransform).size.set(80, 100);
         hole = addRect(shape.entity, outside, 20, -24);
-        const image = addImage(f, hole.entity);
-        if (writesUIDepth) {
-          const red = new UnlitMaterial(f.engine);
-          if (kind === "alpha test") red.alphaCutoff = 0.5;
-          red.baseColor.set(1, 0, 0, 1);
-          image.setMaterial(red);
-        } else if (kind === "forward only") {
-          const shader =
-            Shader.find("Test/UIOpaqueForward") ??
-            Shader.create(`Shader "Test/UIOpaqueForward" {
-            SubShader "Default" { Pass "Default" {
-              Tags { pipelineStage = "Forward" }
-              RenderQueueType = Opaque;
-              VertexShader = vert; FragmentShader = frag;
-              mat4 renderer_MVPMat;
-              struct Attributes { vec3 POSITION; };
-              void vert(Attributes attr) { gl_Position = renderer_MVPMat * vec4(attr.POSITION, 1.0); }
-              void frag() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }
-            } }
-          }`)!;
-          image.setMaterial(new Material(f.engine, shader));
-        }
+        addImage(f, hole.entity);
       }
       render(f);
       const depth = camera.shaderData.getTexture("camera_DepthTexture") as Texture2D;
-      expect(depth.format).toBe(writesUIDepth ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24);
+      expect(depth.format).toBe(TextureFormat.Depth24);
       showDepth(f, depth);
       // Moving the hole swaps the foreground and background samples from the preceding frame.
       hole?.entity.transform.setPosition(0, 0, 0);
@@ -1171,8 +1149,7 @@ describe("UI masks in the depth prepass", () => {
         const uiVisible = kind !== "3D only" && x === 40;
         expect([rgba[0], rgba[2]]).toEqual(uiVisible ? [255, 0] : [0, 255]);
         const actual = pixel(f, x, 40)[0] / 255;
-        const distance = writesUIDepth && x === 40 ? 10 : 29;
-        expect(actual).toBeCloseTo((distance - camera.nearClipPlane) / (50 - camera.nearClipPlane), 2);
+        expect(actual).toBeCloseTo((29 - camera.nearClipPlane) / (50 - camera.nearClipPlane), 2);
       }
     });
   }

@@ -30,7 +30,8 @@ import {
   pixel,
   render,
   setSpriteMask,
-  type Fixture
+  type Fixture,
+  usesUIStencil
 } from "./uiMaskFixture";
 
 function addMask(f: Fixture, parent: Entity, width: number, height: number, x = 0): UIMask {
@@ -615,6 +616,6 @@ describe("UI Mask hierarchy", () => {
     expect(counts.uiBytes).toBe(12);
     expect(counts.d2Discard).toBe(1);
     expect(counts.d2Bytes).toBe(12);
-    expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(true);
+    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
   });
 });

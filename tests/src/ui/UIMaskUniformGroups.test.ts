@@ -2,7 +2,7 @@ import { Sprite, Texture2D } from "@galacean/engine-core";
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import { CanvasRenderMode, UICanvas } from "@galacean/engine-ui";
 import { expect, it } from "vitest";
-import { addImage, addMask, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
+import { addImage, addMask, createFixture, pixel, render, setSpriteMask, usesUIStencil } from "./uiMaskFixture";
 
 it("uploads stencil sprite uniforms shared with an unrelated material", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace);
@@ -19,6 +19,6 @@ it("uploads stencil sprite uniforms shared with an unrelated material", async ()
   unrelated.setVector4("renderElement_MaskSampling", new Vector4());
   unrelated.setTexture("renderElement_MaskTexture", f.sprite.texture);
   render(f);
-  expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(true);
+  expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
   expect([24, 44, 84].map((x) => pixel(f, x, 64)[0])).toEqual([0, 255, 0]);
 });

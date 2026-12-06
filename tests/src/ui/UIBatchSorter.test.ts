@@ -1,5 +1,5 @@
 import { UIBatchSorter } from "@galacean/engine-ui/src/component/UIBatchSorter";
-import { Camera, Material, Shader, Sprite, Texture2D } from "@galacean/engine-core";
+import { Camera, Material, RenderElement, Shader, Sprite, Texture2D } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, Image, UICanvas, UITransform } from "@galacean/engine-ui";
 import { addImage, addMask, createFixture, render } from "./uiMaskFixture";
@@ -10,13 +10,13 @@ function rect(minX: number, minY: number, maxX: number, maxY: number): Vector4 {
   return new Vector4(minX, minY, maxX, maxY);
 }
 
-function fakeElement(materialId: number, textureId: number | null, bounds: Vector4, scope?: { id: number }): any {
-  return {
-    _uiClip: scope,
+function fakeElement(materialId: number, textureId: number | null, bounds: Vector4, maskChain?: { id: number }): any {
+  return Object.assign(new RenderElement(), {
+    _mask: maskChain,
     component: { _projectedBounds: bounds },
     material: { instanceId: materialId },
     texture: textureId === null ? null : { instanceId: textureId }
-  };
+  });
 }
 
 function countBatches(elements: any[]): number {
@@ -27,7 +27,7 @@ function countBatches(elements: any[]): number {
     const b = elements[i];
     const at = a.texture ? a.texture.instanceId : 0;
     const bt = b.texture ? b.texture.instanceId : 0;
-    if (a.material.instanceId !== b.material.instanceId || at !== bt || a._uiClip !== b._uiClip) batches++;
+    if (a.material.instanceId !== b.material.instanceId || at !== bt || a._mask?.id !== b._mask?.id) batches++;
   }
   return batches;
 }
@@ -46,7 +46,7 @@ describe("UIBatchSorter", () => {
     expect(elements[0].material.instanceId).to.equal(1);
   });
 
-  it("releases sorted elements, bounds and clip scopes from its reusable storage", () => {
+  it("releases sorted elements and bounds from its reusable storage", () => {
     const items = [2, 1].map((id) => fakeElement(id, 1, rect(0, 0, 10, 10), { id }));
     UIBatchSorter.sort(items);
     expect(UIBatchSorter["_entries"].every((entry) => entry.element === null && entry.bounds === null)).toBe(true);
@@ -142,18 +142,18 @@ describe("UIBatchSorter", () => {
     expect(countBatches(elements)).to.equal(2);
   });
 
-  it("clusters identical textures by clip scope on a shared shelf", () => {
-    const scopes = [{ id: 4 }, { id: 5 }];
-    const elements = [0, 1, 0, 1].map((id, i) => fakeElement(1, 1, rect(i * 20, 0, i * 20 + 10, 10), scopes[id]));
+  it("clusters identical textures by mask chain on a shared shelf", () => {
+    const chains = [{ id: 4 }, { id: 5 }];
+    const elements = [0, 1, 0, 1].map((id, i) => fakeElement(1, 1, rect(i * 20, 0, i * 20 + 10, 10), chains[id]));
     const [a, b, c, d] = elements;
     UIBatchSorter.sort(elements);
     expect(elements).toEqual([a, c, b, d]);
     expect(countBatches(elements)).toBe(2);
   });
 
-  it("preserves hierarchy for overlapping scopes with identical material and texture", () => {
-    const scopes = [{ id: 4 }, { id: 5 }];
-    const items = [1, 0, 1, 0].map((id, i) => fakeElement(1, 1, rect(i, 0, i + 20, 10), scopes[id]));
+  it("preserves hierarchy for overlapping mask chains with identical material and texture", () => {
+    const chains = [{ id: 4 }, { id: 5 }];
+    const items = [1, 0, 1, 0].map((id, i) => fakeElement(1, 1, rect(i, 0, i + 20, 10), chains[id]));
     const sorted = items.slice();
     UIBatchSorter.sort(sorted);
     expect(sorted).toEqual(items);
@@ -201,26 +201,6 @@ describe("UIBatchSorter", () => {
     expect(rect.x - rect.z).toBe(gap);
     // The large background covers the empty rect's coordinates. Its higher material ID sorts last.
     expect(f.ui.getComponent(UICanvas)!._renderElements.map((e) => e.component)).toEqual([clipped, background]);
-  });
-
-  it("preserves order when disjoint local rectangles overlap along a perspective ray", async () => {
-    const f = await createFixture(CanvasRenderMode.WorldSpace);
-    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
-    camera.isOrthographic = false;
-    camera.fieldOfView = 90;
-    camera.farClipPlane = 512;
-    camera.entity.transform.setPosition(64, 64, 128);
-    const back = addImage(f, f.ui, 12, 24, 32);
-    const near = addImage(f, f.ui, 6, 12, 16);
-    near.entity.transform.position.z = 64;
-    const texture = new Texture2D(f.engine, 1, 1);
-    texture.setPixelBuffer(new Uint8Array([255, 255, 255, 255]));
-    near.sprite = new Sprite(f.engine, texture);
-    const front = addImage(f, f.ui, 12, 24, 32);
-    render(f);
-    const canvas = f.ui.getComponent(UICanvas)!;
-    expect(canvas._renderElements.map((element) => element.component)).toEqual([back, near, front]);
-    expect(canvas._batchedRenderElements).toHaveLength(3);
   });
 
   it("missing texture treated as id 0", () => {

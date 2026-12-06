@@ -1,11 +1,15 @@
+import { UIShaderMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIShaderMaskHandler";
+import type { UIStencilMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIStencilMaskHandler";
 import {
   Camera,
   DepthTextureMode,
   Logger,
+  type MaskPass,
   Loader,
   MSAASamples,
   RenderTarget,
-  UnlitMaterial,
+  ShaderData,
+  ShaderDataGroup,
   Sprite,
   Texture2D,
   TextureFormat
@@ -33,8 +37,15 @@ import {
   expectVisible,
   pixel,
   render,
-  setSpriteMask
+  setSpriteMask,
+  usesUIStencil,
+  type Fixture
 } from "./uiMaskFixture";
+
+function getStencilMask(f: Fixture): UIStencilMaskHandler {
+  const [element] = f.ui.getComponent(UICanvas)!._batchedRenderElements;
+  return (element._mask!.getPass(0) as MaskPass).stencil as UIStencilMaskHandler;
+}
 
 describe("UIMask", () => {
   for (const mode of [
@@ -52,7 +63,7 @@ describe("UIMask", () => {
         f.engine.resourceManager
           .findResourcesByType(RenderTarget)
           .filter((rt) => rt._depthFormat === TextureFormat.Stencil);
-      const needsStencil = () => f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil;
+      const needsStencil = () => usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0]);
       for (const shape of [UIMaskShape.Rect, UIMaskShape.Sprite]) {
         inner.shape = shape;
         inner.sprite = shape === UIMaskShape.Sprite ? f.sprite : null;
@@ -162,7 +173,7 @@ describe("UIMask", () => {
         outer.sprite = i === 2 ? f.sprite : null;
         expectVisible(f, image, 56, 64, true);
         expectVisible(f, image, 72, 64, false);
-        expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(i === 2);
+        expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(i === 2);
       }
     }
   });
@@ -196,10 +207,10 @@ describe("UIMask", () => {
     }
     const image = addImage(f, entity, 120, 120);
     expectVisible(f, image, 64, 64, true);
-    expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(false);
+    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
     for (const mask of masks) mask.entity.transform.setRotation(0, 0, 15);
     expectVisible(f, image, 64, 64, true);
-    expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(true);
+    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
   });
 
   it("uses three directional rectangle slots together with a sprite, and batches across receiver planes", async () => {
@@ -227,9 +238,9 @@ describe("UIMask", () => {
       expectVisible(f, b, x, 64, visible);
     }
     const canvas = f.ui.getComponent(UICanvas)!;
-    expect(canvas._renderElements.map((e) => e._usesUIStencil)).toEqual([false, false]);
+    expect(canvas._renderElements.map((e) => usesUIStencil(e))).toEqual([false, false]);
     expect(canvas._batchedRenderElements).toHaveLength(1);
-    expect(a._clipScope).toBe(b._clipScope);
+    expect(a._maskChain).toBe(b._maskChain);
   });
 
   it("matches trimmed bounds and alpha sampling on both backends while picking the full trimmed area", async () => {
@@ -291,22 +302,22 @@ describe("UIMask", () => {
     }
   });
 
-  it("allocates depth-stencil only for a masked depth writer", async () => {
+  it("keeps Depth24 when a masked material needs Forward stencil", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace);
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
     camera.depthTextureMode = DepthTextureMode.PrePass;
-    const mask = addMask(f.ui, 32, 80);
+    const outer = addMask(f.ui, 128, 128);
+    setSpriteMask(outer, f.sprite);
+    const mask = addMask(outer.entity, 32, 80);
+    setSpriteMask(mask, f.sprite);
     mask.mode = UIMaskMode.VisibleOutside;
     const image = addImage(f, mask.entity, 120, 100);
     const depthFormat = () => (camera.shaderData.getTexture("camera_DepthTexture") as Texture2D).format;
-    expectVisible(f, image, 32, 64, true);
-    expect(depthFormat()).toBe(TextureFormat.Depth24);
-    const custom = new UnlitMaterial(f.engine);
-    custom.baseColor.set(1, 0, 0, 1);
-    image.setMaterial(custom);
+    render(f);
+    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
     expectVisible(f, image, 32, 64, true);
     expectVisible(f, image, 64, 64, false);
-    expect(depthFormat()).toBe(TextureFormat.Depth24Stencil8);
+    expect(depthFormat()).toBe(TextureFormat.Depth24);
     mask.enabled = false;
     expectVisible(f, image, 64, 64, true);
     expect(depthFormat()).toBe(TextureFormat.Depth24);
@@ -353,7 +364,7 @@ describe("UIMask", () => {
       mask.sprite = shape === UIMaskShape.Sprite ? f.sprite : null;
       expectVisible(f, image, 64, 64, true);
       expectVisible(f, image, 32, 64, false);
-      const [plane] = image._clipScope.planes;
+      const [plane] = image._maskChain.renderData.planes;
       expect(Array.from(plane.inverse.elements).every(Number.isFinite)).toBe(true);
       expect([plane.bounds.x, plane.bounds.y, plane.bounds.z, plane.bounds.w].every(Number.isFinite)).toBe(true);
     }
@@ -374,7 +385,7 @@ describe("UIMask", () => {
     }
     const image = addImage(f, parent, 128, 100);
     expectVisible(f, image, 64, 64, true);
-    expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(true);
+    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
   });
 
   it("registers UIMask for prefab loading", () => {
@@ -394,7 +405,7 @@ describe("UIMask", () => {
     }
     const draw = vi.spyOn(f.engine._hardwareRenderer, "drawPrimitive");
     render(f);
-    const quad = f.engine._basicResources.uiMaskQuad._primitive;
+    const quad = getStencilMask(f).quad._primitive;
     expect(draw.mock.calls.filter((call) => call[0] === quad)).toHaveLength(3);
     draw.mockRestore();
   });
@@ -414,7 +425,7 @@ describe("UIMask", () => {
       for (let frame = 0; frame < 2; frame++) {
         draw.mockClear();
         render(f);
-        const quad = f.engine._basicResources.uiMaskQuad._primitive;
+        const quad = getStencilMask(f).quad._primitive;
         expect(draw.mock.calls.filter((call) => call[0] === quad)).toHaveLength(8);
         expect(pixel(f, 64, 64)[0]).toBe(255);
       }
@@ -426,30 +437,92 @@ describe("UIMask", () => {
     }
   });
 
-  it("clips text with its glyph atlas and the scope's sprite bound together", async () => {
+  it("clips text from multiple glyph atlases with a Sprite mask", async () => {
     const f = await createFixture();
-    f.ui.getComponent(UICanvas)!.referenceResolutionPerUnit = 100;
-    const mask = addMask(f.ui, 20, 100);
-    setSpriteMask(mask, f.sprite);
+    const canvas = f.ui.getComponent(UICanvas)!;
+    canvas.referenceResolutionPerUnit = 100;
+    const mask = addMask(f.ui, 60, 100);
+    const maskTexture = new Texture2D(f.engine, 1, 1, TextureFormat.R8G8B8A8_UNorm, false);
+    maskTexture.setPixelBuffer(new Uint8Array([255, 255, 255, 255]));
+    setSpriteMask(mask, new Sprite(f.engine, maskTexture));
     const text = mask.entity.createChild("text").addComponent(Text);
     (text.entity.transform as UITransform).size.set(120, 100);
-    text.text = "MMMM";
+    text.text = "M";
     text.fontSize = 40;
     text.color.set(1, 0, 0, 1);
+
+    const unrelated = text.getMaterial()!.clone();
+    unrelated.shaderData.setTexture("renderElement_TextTexture", maskTexture);
+    unrelated.shaderData.setTexture("renderElement_UIMaskTexture", f.sprite.texture);
     render(f);
+
+    // Force the next glyph onto a new atlas without relying on font metrics to fill the first.
+    const firstAtlas = text._getSubFont()["_fontAtlases"][0];
+    const upload = vi.spyOn(firstAtlas, "uploadCharTexture").mockReturnValue(false);
+    text.text = "MW";
+    render(f);
+    upload.mockRestore();
+
+    const elements = canvas._renderElements;
+    expect(elements).toHaveLength(2);
+    expect(elements[0].texture).not.toBe(elements[1].texture);
+    for (const element of elements) {
+      expect(usesUIStencil(element)).toBe(false);
+      expect(element.shaderData!.getTexture("renderElement_TextTexture")).toBe(element.texture);
+      expect(element.shaderData!.getTexture("renderElement_UIMaskTexture")).toBeUndefined();
+    }
+
     const rgba = new Uint8Array(128 * 128 * 4);
     const gl = f.engine._hardwareRenderer.gl;
     gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-    let glyphPixels = 0;
+    const glyphPixels = [0, 0];
     for (let i = 0; i < 128 * 128; i++) {
       if (rgba[i * 4] > 100) {
-        expect(i % 128).toBeGreaterThanOrEqual(54);
-        expect(i % 128).toBeLessThan(74);
-        glyphPixels++;
+        const x = i % 128;
+        expect(x).toBeGreaterThanOrEqual(34);
+        expect(x).toBeLessThan(94);
+        glyphPixels[x < 64 ? 0 : 1]++;
       }
     }
-    expect(glyphPixels).toBeGreaterThan(10);
-    expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(false);
+    expect(glyphPixels[0]).toBeGreaterThan(10);
+    expect(glyphPixels[1]).toBeGreaterThan(10);
+
+    maskTexture.setPixelBuffer(new Uint8Array([255, 255, 255, 0]));
+    render(f);
+    gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    expect(rgba.every((value, index) => index % 4 !== 0 || value === 0)).toBe(true);
+    unrelated.destroy();
+  });
+
+  it("restores clip values when the next element omits an override", async () => {
+    const f = await createFixture();
+    const shaderMask = UIShaderMaskHandler.get(f.engine);
+    const shared = new ShaderData(ShaderDataGroup.RenderElement);
+    const element = new ShaderData(ShaderDataGroup.RenderElement);
+    const clipValue = "renderElement_TestClipValue";
+    const glyphOnly = "renderElement_TestElementValue";
+    const clipTexture = "renderElement_TestClipTexture";
+    shared.setFloat(clipValue, 7);
+    shared.setTexture(clipTexture, f.sprite.texture);
+    element.setFloat(clipValue, 0);
+    element.setFloat(glyphOnly, 3);
+    element.setTexture(clipTexture, null);
+
+    const combined = shaderMask.combineElementShaderData(shared, element);
+    expect(combined.getFloat(clipValue)).toBe(0);
+    expect(combined.getFloat(glyphOnly)).toBe(3);
+    expect(combined.getTexture(clipTexture)).toBe(f.sprite.texture);
+
+    const next = new ShaderData(ShaderDataGroup.RenderElement);
+    expect(shaderMask.combineElementShaderData(shared, next)).toBe(combined);
+    expect(combined.getFloat(clipValue)).toBe(7);
+    expect(combined.getFloat(glyphOnly)).toBeUndefined();
+
+    shaderMask.clear();
+    expect(combined.getTexture(clipTexture)).toBeUndefined();
+    shared.setFloat(clipValue, 11);
+    expect(shaderMask.combineElementShaderData(shared, next).getFloat(clipValue)).toBe(11);
+    shaderMask.clear();
   });
 
   it("treats a sprite whose texture was removed as empty for rendering and picking", async () => {
@@ -488,55 +561,67 @@ describe("UIMask", () => {
     expect(f.sprite.refCount).toBe(initial);
   });
 
-  it("keeps template sprites through GC and releases mask resources after rendering both paths", async () => {
+  it("clears a force-destroyed sprite from a mask and its clone", async () => {
     const f = await createFixture();
-    const maskSprite = new Sprite(f.engine, f.sprite.texture);
+    const sprite = new Sprite(f.engine, f.sprite.texture);
+    const mask = setSpriteMask(addMask(f.ui, 64, 64), sprite);
+    const clone = mask.entity.clone().getComponent(UIMask)!;
+    const image = addImage(f, mask.entity, 96, 96);
+    expectVisible(f, image, 64, 64, true);
+
+    expect(sprite.destroy(true)).toBe(true);
+    expect(mask.sprite).toBeNull();
+    expect(clone.sprite).toBeNull();
+    expect(sprite.refCount).toBe(0);
+    expectVisible(f, image, 64, 64, false);
+  });
+
+  it("keeps a template mask sprite through GC and releases mask resources after rendering both paths", async () => {
+    const f = await createFixture();
+    const maskSprite = f.sprite;
     const mask = addMask(f.ui, 64, 64);
     setSpriteMask(mask, maskSprite);
-    addImage(f, mask.entity, 96, 96);
-    const counts = () => [maskSprite.refCount, f.sprite.refCount];
 
     const clone = mask.entity.clone();
-    expect(counts()).toEqual([2, 2]);
+    expect(maskSprite.refCount).toBe(2);
     const prefab = new PrefabResource(f.engine, "ui-mask.prefab");
     prefab.isGCIgnored = true;
     prefab._root = clone._clone(prefab);
-    expect(counts()).toEqual([2, 2]);
+    expect(maskSprite.refCount).toBe(2);
     clone.destroy();
     mask.entity.destroy();
-    expect(counts()).toEqual([0, 0]);
+    expect(maskSprite.refCount).toBe(0);
     f.engine.resourceManager.gc();
     expect(maskSprite.destroyed).toBe(false);
-    expect(f.sprite.destroyed).toBe(false);
-    expect(counts()).toEqual([0, 0]);
+    expect(maskSprite.refCount).toBe(0);
 
     const outer = addMask(f.ui, 96, 96);
     const instance = prefab.instantiate();
     outer.entity.addChild(instance);
-    expect(counts()).toEqual([1, 1]);
+    expect(maskSprite.refCount).toBe(1);
+    addImage(f, instance, 96, 96);
     const canvas = f.ui.getComponent(UICanvas)!;
     render(f);
-    expect(canvas._renderElements[0]._usesUIStencil).toBe(false);
+    expect(usesUIStencil(canvas._renderElements[0])).toBe(false);
     expect(pixel(f, 64, 64)[0]).toBe(255);
     setSpriteMask(outer, maskSprite);
     render(f);
-    expect(canvas._renderElements[0]._usesUIStencil).toBe(true);
-    const { uiMaskQuad, uiMaskStencilMaterial } = f.engine._basicResources;
+    expect(usesUIStencil(canvas._renderElements[0])).toBe(true);
+    const { quad, material } = getStencilMask(f);
     f.engine.resourceManager.gc();
-    expect(uiMaskQuad.destroyed).toBe(false);
-    expect(uiMaskStencilMaterial.destroyed).toBe(false);
+    expect(quad.destroyed).toBe(false);
+    expect(material.destroyed).toBe(false);
     render(f);
     expect(pixel(f, 64, 64)[0]).toBe(255);
     expect(pixel(f, 24, 64)[0]).toBe(0);
 
     outer.entity.destroy();
-    expect(counts()).toEqual([0, 0]);
+    expect(maskSprite.refCount).toBe(0);
     expect(prefab.destroy()).toBe(true);
     f.engine.resourceManager.gc();
     expect(maskSprite.destroyed).toBe(true);
-    expect(f.sprite.destroyed).toBe(true);
     f.engine.destroy();
-    expect(uiMaskQuad.destroyed).toBe(true);
-    expect(uiMaskStencilMaterial.destroyed).toBe(true);
+    expect(quad.destroyed).toBe(true);
+    expect(material.destroyed).toBe(true);
   });
 });

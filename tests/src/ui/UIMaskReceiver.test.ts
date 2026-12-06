@@ -5,7 +5,6 @@ import {
   CameraClearFlags,
   CompareFunction,
   DepthTextureMode,
-  Logger,
   Material,
   PostProcessPass,
   RenderTarget,
@@ -15,18 +14,25 @@ import {
   SpriteMask,
   SpriteMaskInteraction,
   SpriteRenderer,
-  StencilOperation,
   Texture2D,
-  TextureFormat,
-  UnlitMaterial
+  TextureFormat
 } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
 import { expect, it, vi } from "vitest";
-import { addImage, addMask, createFixture, expectClick, pixel, render, setSpriteMask } from "./uiMaskFixture";
+import {
+  addImage,
+  addMask,
+  createFixture,
+  expectClick,
+  pixel,
+  render,
+  setSpriteMask,
+  usesUIStencil
+} from "./uiMaskFixture";
 
 function displacedReceiverShader(shaderMask: boolean): Shader {
-  const name = `Test/DisplacedReceiver${shaderMask ? "Shader" : "Stencil"}`;
+  const name = `Test/DisplacedReceiver${shaderMask ? "Shader" : "Unclipped"}`;
   const shader =
     Shader.find(name) ??
     Shader.create(`Shader "${name}" { SubShader "Default" { Pass "Forward" {
@@ -62,9 +68,10 @@ function displacedReceiverShader(shaderMask: boolean): Shader {
 it.each([
   [CanvasRenderMode.ScreenSpaceOverlay, false],
   [CanvasRenderMode.ScreenSpaceOverlay, true],
-  [CanvasRenderMode.ScreenSpaceCamera, false],
+  [CanvasRenderMode.ScreenSpaceCamera, true],
+  [CanvasRenderMode.WorldSpace, false],
   [CanvasRenderMode.WorldSpace, true]
-])("clips displaced vertices after CPU culling (mode=%s, shader=%s)", async (mode, shaderMask) => {
+])("requires Shader clipping for displaced custom vertices (mode=%s, shader=%s)", async (mode, shaderMask) => {
   const f = await createFixture(mode, { shaderCompiler: new ShaderCompiler() });
   const mask = addMask(f.ui, 12, 80);
   const image = addImage(f, mask.entity, 20, 40, -40);
@@ -77,12 +84,12 @@ it.each([
 
   mask.enabled = true;
   render(f);
-  expect(pixel(f, 64, 64)[1]).toBe(255);
+  expect(pixel(f, 64, 64)[1]).toBe(shaderMask ? 255 : 0);
   expect(pixel(f, 72, 64)[1]).toBe(0);
-  expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(!shaderMask);
+  expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
 });
 
-it("keeps the full overlay viewport for displaced vertices in a stencil span", async () => {
+it("skips a custom pass when two Sprite masks exceed Shader capacity", async () => {
   const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
   const outer = addMask(f.ui, 112, 112);
   setSpriteMask(outer, f.sprite);
@@ -96,8 +103,8 @@ it("keeps the full overlay viewport for displaced vertices in a stencil span", a
   expect(pixel(f, 64, 64)[1]).toBe(255);
   inner.enabled = true;
   render(f);
-  expect(f.ui.getComponent(UICanvas)!._renderElements[0]._usesUIStencil).toBe(true);
-  expect(pixel(f, 64, 64)[1]).toBe(255);
+  expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
+  expect(pixel(f, 64, 64)[1]).toBe(0);
 });
 
 it.each([false, true])(
@@ -114,11 +121,12 @@ it.each([false, true])(
       Shader.find("Test/DisplacedUI") ??
       Shader.create(`Shader "Test/DisplacedUI" {
     SubShader "Default" { Pass "Forward" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", uiMask = "Shader" }
       RenderQueueType = Transparent;
       DepthState = { Enabled = false; WriteEnabled = false; }
       RasterState = { CullMode = CullMode.Off; }
       VertexShader = vert; FragmentShader = frag;
+      #include "ShaderLibrary/UI/MaskClip.glsl"
       struct Attributes { vec2 TEXCOORD_0; vec4 COLOR_0; };
       struct Varyings { vec4 color; };
       Varyings vert(Attributes a) {
@@ -127,7 +135,12 @@ it.each([false, true])(
         v.color = a.COLOR_0;
         return v;
       }
-      void frag(Varyings v) { gl_FragColor = v.color; }
+      void frag(Varyings v) {
+        #ifdef RENDERER_UI_MASK
+        clipUI();
+        #endif
+        gl_FragColor = v.color;
+      }
     } }
   }`)!;
     shader.subShaders[0].passes[0].setTag("spriteDisableBatching", true);
@@ -186,12 +199,8 @@ it.each([0, 1])("culls and sorts overflow text using the visible glyphs (local Z
   expect(positions).toHaveBeenCalledTimes(1);
 });
 
-function receiverStencilShader(operation = StencilOperation.Replace, shaderMask = false): Shader {
-  const name = shaderMask
-    ? `Test/UIShaderStencilReceiver${operation}`
-    : operation === StencilOperation.Replace
-      ? "Test/UIStencilReceiver"
-      : `Test/UIStencilReceiver${operation}`;
+function receiverStencilShader(shaderMask = false): Shader {
+  const name = shaderMask ? "Test/UIShaderStencilReceiver" : "Test/UIStencilReceiver";
   return (
     Shader.find(name) ??
     Shader.create(`Shader "${name}" {
@@ -208,8 +217,8 @@ function receiverStencilShader(operation = StencilOperation.Replace, shaderMask 
         Enabled = true;
         CompareFunctionFront = userCompare; CompareFunctionBack = userCompare;
         Mask = userMask; WriteMask = userWriteMask; ReferenceValue = userRef;
-        PassOperationFront = StencilOperation.${StencilOperation[operation]};
-        PassOperationBack = StencilOperation.${StencilOperation[operation]};
+        PassOperationFront = StencilOperation.Replace;
+        PassOperationBack = StencilOperation.Replace;
       }
       VertexShader = vert; FragmentShader = frag;
       #include "ShaderLibrary/UI/MaskClip.glsl"
@@ -228,7 +237,7 @@ function receiverStencilShader(operation = StencilOperation.Replace, shaderMask 
   );
 }
 
-it("bypasses material stencil for an unmasked draw on a screen without stencil", async () => {
+it("applies material stencil only while the draw is on the overlay stencil attachment", async () => {
   const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
   expect(f.engine._hardwareRenderer.gl.getContextAttributes()!.stencil).toBe(false);
   const start = addMask(f.ui, 96, 80);
@@ -251,84 +260,18 @@ it("bypasses material stencil for an unmasked draw on a screen without stencil",
   const last = addImage(f, endInner.entity, 100, 100, -30);
   last.color.set(0, 0, 1, 1);
 
+  startInner.enabled = false;
   last.enabled = false;
   render(f);
   expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
+  startInner.enabled = true;
   last.enabled = true;
   render(f);
-  expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
+  expect([...pixel(f, 64, 64)]).toEqual([255, 0, 0, 255]);
   expect([...pixel(f, 90, 64)]).toEqual([0, 0, 255, 255]);
 });
 
-it("composes the receiver stencil comparison with UI bits and preserves upper-bit writes", async () => {
-  const f = await createFixture(CanvasRenderMode.ScreenSpaceCamera, { shaderCompiler: new ShaderCompiler() });
-  const shader = receiverStencilShader();
-  // The upper bit covers the left half, including pixels outside the receiver's narrower mask.
-  const writer = addImage(f, addMask(f.ui, 128, 128).entity, 64, 120, -32);
-  const mask = addMask(f.ui, 64, 100);
-  const receiver = addImage(f, mask.entity, 128, 120);
-  for (const image of [writer, receiver]) {
-    const material = new Material(f.engine, shader);
-    image.setMaterial(material);
-    const data = material.shaderData;
-    data.setFloat("userCompare", image === writer ? CompareFunction.Always : CompareFunction.Equal);
-    data.setFloat("userRef", 128);
-    data.setFloat("userMask", 128);
-    data.setFloat("userWriteMask", image === writer ? 128 : 0);
-    image.color.set(image === writer ? 0 : 1, 0, 0, 1);
-    data.setColor("material_Color", image.color);
-  }
-  const data = receiver.getMaterial()!.shaderData;
-  for (const compare of [CompareFunction.Equal, CompareFunction.Never]) {
-    data.setFloat("userCompare", compare);
-    render(f);
-    expect(pixel(f, 24, 64)[0]).toBe(0);
-    expect(pixel(f, 48, 64)[0]).toBe(compare === CompareFunction.Equal ? 255 : 0);
-    expect(pixel(f, 80, 64)[0]).toBe(0);
-    expect(pixel(f, 104, 64)[0]).toBe(0);
-  }
-  data.setFloat("userMask", 0);
-  for (const [compare, pass] of [
-    [CompareFunction.Equal, true],
-    [CompareFunction.LessEqual, true],
-    [CompareFunction.GreaterEqual, true],
-    [CompareFunction.NotEqual, false],
-    [CompareFunction.Less, false],
-    [CompareFunction.Greater, false]
-  ] as const) {
-    data.setFloat("userCompare", compare);
-    render(f);
-    expect(pixel(f, 80, 64)[0]).toBe(pass ? 255 : 0);
-    expect(pixel(f, 24, 64)[0]).toBe(0);
-  }
-  writer.enabled = false;
-  // Exhaust all eight bits so the material really conflicts with a UI mask.
-  let parent = mask.entity;
-  for (let i = 1; i < 8; i++) parent = addMask(parent, 64, 100).entity;
-  receiver.entity.parent = parent;
-  data.setFloat("userCompare", CompareFunction.Equal);
-  data.setFloat("userMask", 1);
-  data.setFloat("userRef", 0);
-  data.setFloat("userWriteMask", 1);
-  const warn = vi.spyOn(Logger, "warn").mockImplementation(() => {});
-  try {
-    for (const compare of [CompareFunction.Equal, CompareFunction.NotEqual]) {
-      data.setFloat("userCompare", compare);
-      render(f);
-      expect(pixel(f, 64, 64)[0]).toBe(255);
-      expect(pixel(f, 24, 64)[0]).toBe(0);
-      const target = f.engine.resourceManager
-        .findResourcesByType(RenderTarget)
-        .find((rt) => rt._depthFormat === TextureFormat.Depth24Stencil8);
-      expect(target?._hasStencilWritten).toBe(false);
-    }
-    expect(warn.mock.calls).toEqual([[expect.stringContaining("writes")], [expect.stringContaining("comparison")]]);
-  } finally {
-    warn.mockRestore();
-  }
-});
-
-it("preserves a Shader pass's static stencil write across a SpriteMask and a UI stencil receiver", async () => {
+it("preserves a Shader pass's stencil writes across SpriteMask and Shader clipping", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   const shader = Shader.create(`Shader "Test/UIStaticStencilWriter" { SubShader "Default" { Pass "Write" {
     Tags { pipelineStage = "Forward", uiMask = "Shader" }
@@ -370,7 +313,8 @@ it("preserves a Shader pass's static stencil write across a SpriteMask and a UI 
   const receiverMask = addMask(f.ui, 64, 32);
   const image = addImage(f, receiverMask.entity, 128, 48);
   image.color.set(0, 0, 0, 1);
-  const readShader = receiverStencilShader();
+  const readShader = receiverStencilShader(true);
+  receiverStencilShader();
   // On the unmasked draw, the second pass also requires the SpriteMask count to be cleared.
   const twoPass = Shader.create(`Shader "Test/UIMultiPassStencilReader" { SubShader "Default" {
     UsePass "2D/UIDefault/Default/Default"
@@ -417,7 +361,7 @@ it("preserves camera stencil across an overlay span and the next frame's SpriteM
   setSpriteMask(inner, f.sprite);
   addImage(f, inner.entity, 32, 32);
   render(f);
-  expect(overlay._renderElements[0]._usesUIStencil).toBe(true);
+  expect(usesUIStencil(overlay._renderElements[0])).toBe(true);
   expect([...pixel(f, 64, 64)]).toEqual([255, 0, 0, 255]);
   const sample = new Uint8Array(4);
   color.getPixelBuffer(64, 64, 1, 1, sample);
@@ -463,59 +407,46 @@ class DownCounter extends Script {
   }
 }
 
-it("picks the new eighth mask on pointerdown before the next render", async () => {
-  const f = await createFixture();
-  const first = addMask(f.ui, 8, 8);
-  first.mode = UIMaskMode.VisibleOutside;
-  first.entity.transform.position.x = 32;
-  let parent = first.entity;
-  for (let i = 1; i < 8; i++) {
-    const mask = addMask(parent, 120, 120);
-    setSpriteMask(mask, f.sprite);
-    parent = mask.entity;
+it.each([false, true])(
+  "updates the capped chain before pointerdown when an ancestor is disabled (%s)",
+  async (disable) => {
+    const f = await createFixture();
+    const first = addMask(f.ui, 8, 8);
+    first.mode = UIMaskMode.VisibleOutside;
+    first.entity.transform.position.x = 32;
+    let parent = first.entity;
+    for (let i = 1; i < 8; i++) {
+      const mask = addMask(parent, 120, 120);
+      setSpriteMask(mask, f.sprite);
+      parent = mask.entity;
+    }
+    const ninth = addMask(parent, 16, 16);
+    ninth.mode = UIMaskMode.VisibleOutside;
+    ninth.entity.transform.position.x = -32;
+    const image = addImage(f, ninth.entity, 32, 32);
+    render(f);
+    expectClick(f, image, 64, 64, true);
+    if (disable) {
+      first.enabled = false;
+    } else {
+      (first.entity.transform as UITransform).size.x = 0;
+    }
+    const counter = image.entity.addComponent(DownCounter);
+    const rect = f.canvas.getBoundingClientRect();
+    f.canvas.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: ++f.pointerId,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+        button: 0,
+        buttons: 1
+      })
+    );
+    f.engine.update();
+    expect(counter.count).toBe(disable ? 0 : 1);
+    expect(pixel(f, 64, 64)[0]).toBe(disable ? 0 : 255);
   }
-  const ninth = addMask(parent, 16, 16);
-  ninth.mode = UIMaskMode.VisibleOutside;
-  ninth.entity.transform.position.x = -32;
-  const image = addImage(f, ninth.entity, 32, 32);
-  render(f);
-  expectClick(f, image, 64, 64, true);
-  // Empty Outside no longer consumes a bit, so the ninth mask now excludes the center.
-  (first.entity.transform as UITransform).size.x = 0;
-  const counter = image.entity.addComponent(DownCounter);
-  const rect = f.canvas.getBoundingClientRect();
-  f.canvas.dispatchEvent(
-    new PointerEvent("pointerdown", {
-      pointerId: ++f.pointerId,
-      clientX: rect.left + rect.width / 2,
-      clientY: rect.top + rect.height / 2,
-      button: 0,
-      buttons: 1
-    })
-  );
-  f.engine.update();
-  expect(counter.count).toBe(0);
-});
-
-it("keeps a custom receiver after a shader sibling is culled by the ninth folded rectangle", async () => {
-  const f = await createFixture();
-  let parent = f.ui;
-  for (let i = 0; i < 8; i++) parent = addMask(parent, 64, 64).entity;
-  const ninth = addMask(parent, 16, 16);
-  ninth.entity.transform.position.x = 48;
-  addImage(f, ninth.entity, 32, 32, -48);
-  const image = addImage(f, ninth.entity, 32, 32, -48);
-  render(f);
-  expect(pixel(f, 64, 64)[0]).toBe(0);
-  const material = new UnlitMaterial(f.engine);
-  material.isTransparent = true;
-  material.baseColor.set(1, 0, 0, 1);
-  image.setMaterial(material);
-  expectClick(f, image, 64, 64, true);
-  render(f);
-  expect(f.ui.getComponent(UICanvas)!._renderElements.map((e) => e.component)).toEqual([image]);
-  expect(pixel(f, 64, 64)[0]).toBe(255);
-});
+);
 
 it.each(["canvas", "mask"])("drops detached graphics after clearChildren on the %s", async (kind) => {
   const f = await createFixture();
@@ -539,96 +470,11 @@ it("round-trips the deprecated Text maskLayer accessor", async () => {
   expect(text._maskLayer).toBe(layer);
 });
 
-it.each(["fail replace", "increment at six bits", "increment at seven bits", "safe replace"])(
-  "isolates receiver stencil writes with %s",
-  async (kind) => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceCamera, { shaderCompiler: new ShaderCompiler() });
-    const shader =
-      Shader.find("Test/UIStencilWrites") ??
-      Shader.create(`Shader "Test/UIStencilWrites" {
-      SubShader "Default" { Pass "Forward" {
-        Tags { pipelineStage = "Forward" }
-        RenderQueueType = Transparent;
-        DepthState = { Enabled = false; WriteEnabled = false; }
-        RasterState = { CullMode = CullMode.Off; }
-        StencilOperation userFail; StencilOperation userPass; CompareFunction userCompare;
-        Number userMask; Number userWrite;
-        StencilState = {
-          Enabled = true; ReferenceValue = 128; Mask = userMask; WriteMask = userWrite;
-          CompareFunctionFront = userCompare; CompareFunctionBack = userCompare;
-          FailOperationFront = userFail; FailOperationBack = userFail;
-          PassOperationFront = userPass; PassOperationBack = userPass;
-        }
-        VertexShader = vert; FragmentShader = frag;
-        mat4 renderer_MVPMat; vec4 material_Color;
-        struct Attributes { vec3 POSITION; };
-        void vert(Attributes a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
-        void frag() { gl_FragColor = material_Color; }
-      } }
-    }`)!;
-    const safe = kind === "safe replace";
-    let parent = f.ui;
-    const depth = kind === "increment at six bits" ? 6 : 7;
-    for (let i = 0; i < depth; i++) parent = addMask(parent, 40, 64).entity;
-    // Use a second, broad UIMask to inspect the stored upper bit on both sides of the narrow mask.
-    if (safe) {
-      const seed = new Material(f.engine, shader);
-      seed.shaderData.setFloat("userCompare", CompareFunction.Always);
-      seed.shaderData.setFloat("userWrite", 128);
-      seed.shaderData.setFloat("userPass", StencilOperation.Replace);
-      seed.shaderData.setColor("material_Color", new Color(0, 0, 0, 1));
-      addImage(f, parent, 20, 64, -10).setMaterial(seed);
-    }
-    const writer = addImage(f, parent, 96, 64);
-    const reader = addImage(f, addMask(f.ui, 120, 100).entity, 96, 24);
-    for (const image of [writer, reader]) {
-      const material = new Material(f.engine, shader);
-      image.setMaterial(material);
-      const data = material.shaderData;
-      const writing = image === writer;
-      data.setFloat(
-        "userCompare",
-        writing ? (safe ? CompareFunction.Equal : CompareFunction.Always) : CompareFunction.Equal
-      );
-      data.setFloat("userMask", 128);
-      data.setFloat("userWrite", writing ? 128 : 0);
-      data.setFloat("userFail", writing && kind === "fail replace" ? StencilOperation.Replace : StencilOperation.Keep);
-      data.setFloat(
-        "userPass",
-        !writing || kind === "fail replace"
-          ? StencilOperation.Keep
-          : safe
-            ? StencilOperation.Replace
-            : StencilOperation.IncrementSaturate
-      );
-      image.color.set(writing ? 0 : 1, writing ? 1 : 0, 0, 1);
-      data.setColor("material_Color", image.color);
-    }
-    const warn = vi.spyOn(Logger, "warn").mockImplementation(() => {});
-    try {
-      for (let i = 0; i < 2; i++) {
-        render(f);
-        expect(pixel(f, 32, 64)[0]).toBe(0);
-        expect(pixel(f, 54, 64)[0]).toBe(safe ? 255 : 0);
-        expect(pixel(f, 74, 64)[0]).toBe(0);
-        if (safe) {
-          expect(pixel(f, 54, 86)[1]).toBe(255);
-          expect(pixel(f, 74, 86)[1]).toBe(0);
-        }
-      }
-      expect(warn).toHaveBeenCalledTimes(safe ? 0 : 1);
-      if (!safe) expect(warn).toHaveBeenCalledWith(expect.stringContaining("UI clipping takes precedence"));
-    } finally {
-      warn.mockRestore();
-    }
-  }
-);
-
 it("clamps receiver stencil references like WebGL with and without a UI mask", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   const mask = addMask(f.ui, 48, 48);
   const image = addImage(f, mask.entity, 64, 64);
-  const material = new Material(f.engine, receiverStencilShader());
+  const material = new Material(f.engine, receiverStencilShader(true));
   image.setMaterial(material);
   const data = material.shaderData;
   data.setColor("material_Color", image.color);
@@ -645,58 +491,40 @@ it("clamps receiver stencil references like WebGL with and without a UI mask", a
   }
 });
 
-function mixedMaskShader(queue: "Opaque" | "Transparent"): Shader {
-  const name = `Test/MixedUIMask${queue}`;
+function twoQueueMaskShader(): Shader {
+  const name = "Test/TwoQueueUIMask";
   return (
     Shader.find(name) ??
     Shader.create(`Shader "${name}" {
     SubShader "Default" {
       UsePass "2D/UIDefault/Default/Default"
       Pass "Custom" {
-        RenderQueueType = ${queue};
+        Tags { pipelineStage = "Forward", uiMask = "Shader" }
+        RenderQueueType = Opaque;
+        BlendState = {
+          Enabled = true;
+          SourceColorBlendFactor = BlendFactor.SourceAlpha;
+          DestinationColorBlendFactor = BlendFactor.OneMinusSourceAlpha;
+          SourceAlphaBlendFactor = BlendFactor.One;
+          DestinationAlphaBlendFactor = BlendFactor.OneMinusSourceAlpha;
+        }
         RasterState = { CullMode = CullMode.Off; }
         VertexShader = vert; FragmentShader = frag;
         mat4 renderer_MVPMat;
         struct Attributes { vec3 POSITION; };
         void vert(Attributes a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
-        void frag() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }
+        #include "ShaderLibrary/UI/MaskClip.glsl"
+        void frag() {
+          #ifdef RENDERER_UI_MASK
+          clipUI();
+          #endif
+          gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0);
+        }
       }
     }
   }`)!
   );
 }
-
-it("draws and picks a mixed Forward material through the first eight folded rectangles", async () => {
-  const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
-  const first = addMask(f.ui, 64, 64);
-  let parent = first.entity;
-  for (let i = 1; i < 8; i++) parent = addMask(parent, 64, 64).entity;
-  const ninth = addMask(parent, 16, 16);
-  ninth.entity.transform.position.x = 48;
-  const image = addImage(f, ninth.entity, 32, 32, -48);
-  image.setMaterial(new Material(f.engine, mixedMaskShader("Transparent")));
-  const size = (first.entity.transform as UITransform).size;
-  size.x = 0;
-  render(f);
-  expect(f.ui.getComponent(UICanvas)!._renderElements).toHaveLength(0);
-  size.x = 64;
-  render(f);
-  expect(f.ui.getComponent(UICanvas)!._renderElements.map((e) => e.component)).toEqual([image]);
-  expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
-  const counter = image.entity.addComponent(DownCounter);
-  expectClick(f, image, 64, 64, true);
-  expect(counter.count).toBe(1);
-  const custom = image.getMaterial()!.shader.subShaders[0].passes[1];
-  custom.deleteTag("pipelineStage");
-  try {
-    render(f);
-    expect(f.ui.getComponent(UICanvas)!._renderElements).toHaveLength(0);
-    expect(pixel(f, 64, 64)[1]).toBe(0);
-    expectClick(f, image, 64, 64, false);
-  } finally {
-    custom.setTag("pipelineStage", "Forward");
-  }
-});
 
 it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceCamera])(
   "renders and picks a small world-space basis in canvas mode %i",
@@ -726,23 +554,22 @@ it.each([
   [CanvasRenderMode.ScreenSpaceCamera, true],
   [CanvasRenderMode.WorldSpace, true]
 ] as const)(
-  "matches picking to the submitted Forward queues for nine folded masks (mode=%i, assigned camera=%s)",
+  "matches picking to the submitted Forward queues for eight folded masks (mode=%i, assigned camera=%s)",
   async (mode, assignedCamera) => {
     const f = await createFixture(mode, { shaderCompiler: new ShaderCompiler() });
     if (!assignedCamera) f.ui.getComponent(UICanvas)!.camera = null!;
     let parent = f.ui;
-    for (let i = 0; i < 8; i++) parent = addMask(parent, 100, 100).entity;
-    const ninth = addMask(parent, 32, 32);
-    const image = addImage(f, ninth.entity, 96, 96);
-    image.setMaterial(new Material(f.engine, mixedMaskShader("Opaque")));
+    for (let i = 0; i < 7; i++) parent = addMask(parent, 100, 100).entity;
+    const mask = addMask(parent, 32, 32);
+    const image = addImage(f, mask.entity, 96, 96);
+    image.setMaterial(new Material(f.engine, twoQueueMaskShader()));
     const counter = image.entity.addComponent(DownCounter);
-    const drawsOpaque = mode !== CanvasRenderMode.ScreenSpaceOverlay && assignedCamera;
     render(f);
-    expect([...pixel(f, 32, 64)]).toEqual(drawsOpaque ? [0, 255, 0, 255] : [0, 0, 0, 255]);
-    expectClick(f, image, 32, 64, drawsOpaque);
-    expect(counter.count).toBe(drawsOpaque ? 1 : 0);
-    const center = pixel(f, 64, 64);
-    expect(Math.max(center[0], center[1])).toBe(255);
+    expect([...pixel(f, 32, 64)]).toEqual([0, 0, 0, 255]);
+    expectClick(f, image, 32, 64, false);
+    expect(counter.count).toBe(0);
+    const drawsOpaque = assignedCamera && mode !== CanvasRenderMode.ScreenSpaceOverlay;
+    expect([...pixel(f, 64, 64)]).toEqual(drawsOpaque ? [0, 255, 0, 255] : [255, 0, 0, 255]);
     expectClick(f, image, 64, 64, true);
   }
 );
@@ -794,21 +621,21 @@ it("rejects an edge-on perspective mask on the center column of an odd viewport"
   expectClick(f, image, 64, 64, false);
 });
 
-it("renders and picks overflow rectangles with the camera's replacement shader", async () => {
+it("applies the Shader clip contract to camera replacement passes", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   const camera = f.root.findByName("camera")!.getComponent(Camera)!;
   const canvas = f.ui.getComponent(UICanvas)!;
   let parent = f.ui;
-  for (let i = 0; i < 8; i++) parent = addMask(parent, 100, 100).entity;
-  const ninth = addMask(parent, 16, 16);
-  const image = addImage(f, ninth.entity, 8, 32, 24);
+  for (let i = 0; i < 7; i++) parent = addMask(parent, 100, 100).entity;
+  const mask = addMask(parent, 16, 16);
+  const image = addImage(f, mask.entity, 8, 32, 24);
   camera.setReplacementShader(Shader.find("2D/Sprite")!);
   for (const width of [8, 64]) {
     (image.entity.transform as UITransform).size.x = width;
     render(f);
-    expect(canvas._batchedRenderElements).toHaveLength(1);
-    expect([...pixel(f, 88, 64)]).toEqual([255, 0, 0, 255]);
-    expectClick(f, image, 88, 64, true);
+    expect(canvas._batchedRenderElements).toHaveLength(width === 8 ? 0 : 1);
+    expect([...pixel(f, 88, 64)]).toEqual([0, 0, 0, 255]);
+    expectClick(f, image, 88, 64, false);
   }
 
   const replacement = Shader.create(`Shader "Test/TaggedUIReplacement" {
@@ -829,7 +656,7 @@ it("renders and picks overflow rectangles with the camera's replacement shader",
   expectClick(f, image, 88, 64, false);
 
   camera.setReplacementShader(replacement, "receiver", ReplacementFailureStrategy.DoNotRender);
-  expect(image._usesShaderUIMask(false, camera)).toBe(false);
+  expectClick(f, image, 64, 64, false);
 });
 
 it.each(["Sprite", "UIDefault"])(
@@ -838,7 +665,7 @@ it.each(["Sprite", "UIDefault"])(
     const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
     let parent = f.ui;
-    for (let i = 0; i < 8; i++) parent = addMask(parent, 100, 100).entity;
+    for (let i = 0; i < 7; i++) parent = addMask(parent, 100, 100).entity;
     const image = addImage(f, addMask(parent, 16, 16).entity, 64, 32, 24);
     const original = Shader.create(`Shader "Test/GroupU${first}" { SubShader "Default" {
       Tags { group = "U" }
@@ -854,17 +681,17 @@ it.each(["Sprite", "UIDefault"])(
     const queue = camera._renderPipeline._cullingResults.transparentQueue;
     expect(queue.elements).toHaveLength(1);
     expect(queue.elements[0].subShader).toBe(replacement.subShaders[0]);
-    expect(pixel(f, 64, 64)[0]).toBe(255);
-    expectClick(f, image, 64, 64, true);
-    expect(pixel(f, 88, 64)[0]).toBe(first === "Sprite" ? 255 : 0);
-    expectClick(f, image, 88, 64, first === "Sprite");
+    expect(pixel(f, 64, 64)[0]).toBe(first === "UIDefault" ? 255 : 0);
+    expectClick(f, image, 64, 64, first === "UIDefault");
+    expect(pixel(f, 88, 64)[0]).toBe(0);
+    expectClick(f, image, 88, 64, false);
   }
 );
 
-function forwardShaderWithStencilDepth(): Shader {
+function forwardShaderWithUnclippedDepth(): Shader {
   return (
-    Shader.find("Test/UIForwardStencilDepth") ??
-    Shader.create(`Shader "Test/UIForwardStencilDepth" { SubShader "Default" {
+    Shader.find("Test/UIForwardUnclippedDepth") ??
+    Shader.create(`Shader "Test/UIForwardUnclippedDepth" { SubShader "Default" {
     UsePass "2D/UIDefault/Default/Default"
     Pass "DepthOnly" {
       Tags { pipelineStage = "DepthOnly" }
@@ -887,29 +714,26 @@ class PreviewDepth extends PostProcessPass {
   }
 }
 
-it("keeps stencil depth outside the ninth shader-clipped rectangle when the receiver narrows", async () => {
+it("keeps Shader culling and picking when an unclipped depth pass is skipped", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   const camera = f.root.findByName("camera")!.getComponent(Camera)!;
   camera.depthTextureMode = DepthTextureMode.PrePass;
   camera.nearClipPlane = 2;
   camera.farClipPlane = 18;
   let parent = f.ui;
-  for (let i = 0; i < 8; i++) parent = addMask(parent, 100, 100).entity;
+  for (let i = 0; i < 7; i++) parent = addMask(parent, 100, 100).entity;
   const image = addImage(f, addMask(parent, 16, 16).entity, 8, 32, 24);
-  image.setMaterial(new Material(f.engine, forwardShaderWithStencilDepth()));
+  image.setMaterial(new Material(f.engine, forwardShaderWithUnclippedDepth()));
   f.engine.addPostProcessPass(new PreviewDepth(f.engine));
   camera.enablePostProcess = true;
-  const depths: number[] = [];
   for (const width of [8, 64]) {
     (image.entity.transform as UITransform).size.x = width;
     render(f);
-    depths.push(pixel(f, 88, 64)[0]);
+    expect(pixel(f, 88, 64)[0]).toBe(255);
     expect(pixel(f, 4, 64)[0]).toBe(255);
     expectClick(f, image, 88, 64, false);
     if (width === 64) expectClick(f, image, 64, 64, true);
   }
-  expect(Color.sRGBToLinearSpace(depths[0] / 255)).toBeCloseTo(0.5, 2);
-  expect(depths[1]).toBe(depths[0]);
 });
 
 it("picks an orthographic mask at a grazing angle and rejects an edge-on mask", async () => {
@@ -932,19 +756,19 @@ it("picks an orthographic mask at a grazing angle and rejects an edge-on mask", 
 });
 
 it.each(["zero width", "disjoint"])(
-  "clips Forward and picks with an empty ninth mask (%s) while preserving stencil depth",
+  "clips Forward and picking with an empty eighth mask (%s) without writing depth",
   async (kind) => {
     const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
     camera.nearClipPlane = 2;
     camera.farClipPlane = 18;
     let parent = f.ui;
-    for (let i = 0; i < 8; i++) parent = addMask(parent, 100, 100).entity;
-    const ninth = addMask(parent, kind === "zero width" ? 0 : 16, 16);
+    for (let i = 0; i < 7; i++) parent = addMask(parent, 100, 100).entity;
+    const mask = addMask(parent, kind === "zero width" ? 0 : 16, 16);
     const offset = kind === "disjoint" ? 60 : 0;
-    ninth.entity.transform.position.x = offset;
-    const image = addImage(f, ninth.entity, 128, 128, -offset);
-    image.setMaterial(new Material(f.engine, forwardShaderWithStencilDepth()));
+    mask.entity.transform.position.x = offset;
+    const image = addImage(f, mask.entity, 128, 128, -offset);
+    image.setMaterial(new Material(f.engine, forwardShaderWithUnclippedDepth()));
     for (const mode of [DepthTextureMode.None, DepthTextureMode.PrePass]) {
       camera.depthTextureMode = mode;
       render(f);
@@ -954,7 +778,7 @@ it.each(["zero width", "disjoint"])(
     f.engine.addPostProcessPass(new PreviewDepth(f.engine));
     camera.enablePostProcess = true;
     render(f);
-    expect(Color.sRGBToLinearSpace(pixel(f, 64, 64)[0] / 255)).toBeCloseTo(0.5, 2);
+    expect(pixel(f, 64, 64)[0]).toBe(255);
     expect(pixel(f, 4, 64)[0]).toBe(255);
   }
 );
@@ -962,12 +786,12 @@ it.each(["zero width", "disjoint"])(
 it("uses the default image material for drawing and picking after destroying its custom material", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace);
   let parent = f.ui;
-  for (let i = 0; i < 8; i++) parent = addMask(parent, 100, 100).entity;
+  for (let i = 0; i < 7; i++) parent = addMask(parent, 100, 100).entity;
   const image = addImage(f, addMask(parent, 16, 16).entity, 100, 100);
   const material = new Material(f.engine, Shader.find("2D/Sprite")!);
   image.setMaterial(material);
   render(f);
-  expect(pixel(f, 88, 64)[0]).toBe(255);
+  expect(pixel(f, 64, 64)[0]).toBe(0);
   material.destroy(true);
   render(f);
   expect([...pixel(f, 64, 64)]).toEqual([255, 0, 0, 255]);
@@ -1013,85 +837,22 @@ it("honors spriteDisableBatching and keeps hierarchy order for a custom replacem
   ]);
 });
 
-it("clips a stencil-only depth pass before a wider pass reads its upper bit", async () => {
-  const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
-  const camera = f.root.findByName("camera")!.getComponent(Camera)!;
-  camera.depthTextureMode = DepthTextureMode.PrePass;
-  camera.nearClipPlane = 2;
-  camera.farClipPlane = 18;
-  const shader = Shader.create(`Shader "Test/UIStencilOnlyDepth" { SubShader "Default" {
-    UsePass "2D/UIDefault/Default/Default"
-    Pass "DepthOnly" {
-      Tags { pipelineStage = "DepthOnly" }
-      RenderQueueType = Opaque;
-      Bool writeDepth; CompareFunction depthCompare;
-      DepthState = { Enabled = true; WriteEnabled = writeDepth; CompareFunction = depthCompare; }
-      CompareFunction compare; Number writeMask;
-      StencilState = {
-        Enabled = true; Mask = 128; WriteMask = writeMask; ReferenceValue = 128;
-        CompareFunctionFront = compare; CompareFunctionBack = compare;
-        PassOperationFront = StencilOperation.Replace; PassOperationBack = StencilOperation.Replace;
-      }
-      RasterState = { CullMode = CullMode.Off; }
-      VertexShader = vert; FragmentShader = frag;
-      mat4 renderer_MVPMat;
-      struct Attributes { vec3 POSITION; };
-      void vert(Attributes a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
-      void frag() {}
-    }
-  } }`)!;
-  const writer = addImage(f, addMask(f.ui, 32, 96).entity, 128, 120);
-  const reader = addImage(f, addMask(f.ui, 96, 96).entity, 128, 120);
-  for (const image of [writer, reader]) {
-    const material = new Material(f.engine, shader);
-    image.setMaterial(material);
-    material.shaderData.setFloat("compare", image === writer ? CompareFunction.Always : CompareFunction.Equal);
-    material.shaderData.setFloat("writeMask", image === writer ? 128 : 0);
-    material.shaderData.setFloat("writeDepth", image === writer ? 0 : 1);
-  }
-  f.engine.addPostProcessPass(new PreviewDepth(f.engine));
-  camera.enablePostProcess = true;
-  render(f);
-  expect.soft(pixel(f, 40, 64)[0]).toBe(255);
-  expect(Color.sRGBToLinearSpace(pixel(f, 64, 64)[0] / 255)).toBeCloseTo(0.5, 2);
-  expect(writer._usesShaderUIMask(false, camera, true)).toBe(false);
-  reader.enabled = false;
-  const data = writer.getMaterial()!.shaderData;
-  for (const [mask, compare, format] of [
-    [0, CompareFunction.Always, TextureFormat.Depth24],
-    [128, CompareFunction.Never, TextureFormat.Depth24],
-    [128, CompareFunction.Always, TextureFormat.Depth24Stencil8]
-  ]) {
-    data.setFloat("writeMask", mask);
-    data.setFloat("compare", compare);
-    render(f);
-    expect((camera.shaderData.getTexture("camera_DepthTexture") as Texture2D).format).toBe(format);
-    expect(writer._usesShaderUIMask(false, camera, true)).toBe(format === TextureFormat.Depth24);
-  }
-  // The depth test rejects both the depth write and the stencil pass operation.
-  data.setFloat("writeDepth", 1);
-  data.setFloat("depthCompare", CompareFunction.Never);
-  render(f);
-  expect((camera.shaderData.getTexture("camera_DepthTexture") as Texture2D).format).toBe(TextureFormat.Depth24);
-  expect(pixel(f, 64, 64)[0]).toBe(255);
-});
-
-it("reuses mask scopes and updates subtree ends as siblings are added and removed", async () => {
+it("reuses mask chains and updates subtree ends as siblings are added and removed", async () => {
   const f = await createFixture();
   const mask = addMask(f.ui, 64, 64);
   const image = addImage(f, mask.entity, 16, 16);
   render(f);
-  const scope = image._clipScope;
-  const end = scope.subtreeEnd;
+  const maskChain = image._maskChain;
+  const end = maskChain.subtreeEnd;
   const sibling = addImage(f, mask.entity, 8, 8);
   render(f);
-  expect(image._clipScope).toBe(scope);
-  expect(sibling._clipScope).toBe(scope);
-  expect(scope.subtreeEnd).toBe(end + 1);
+  expect(image._maskChain).toBe(maskChain);
+  expect(sibling._maskChain).toBe(maskChain);
+  expect(maskChain.subtreeEnd).toBe(end + 1);
   sibling.entity.destroy();
   render(f);
-  expect(image._clipScope).toBe(scope);
-  expect(scope.subtreeEnd).toBe(end);
+  expect(image._maskChain).toBe(maskChain);
+  expect(maskChain.subtreeEnd).toBe(end);
 });
 
 it("clears an unused rectangle uniform when two mask slots fold into one", async () => {
@@ -1101,11 +862,11 @@ it("clears an unused rectangle uniform when two mask slots fold into one", async
   inner.entity.transform.setRotation(0, 0, 30);
   const image = addImage(f, inner.entity, 48, 48);
   render(f);
-  const data = image._clipScope.shaderData!;
+  const data = image._maskChain.renderData.shaderData!;
   expect(data.getMatrix("renderElement_UIMaskRect1")).toBeInstanceOf(Matrix);
   inner.entity.transform.setRotation(0, 0, 0);
   render(f);
-  expect(image._clipScope.shaderData).toBe(data);
+  expect(image._maskChain.renderData.shaderData).toBe(data);
   expect(data.getMatrix("renderElement_UIMaskRect1")).toBeNull();
   expect(pixel(f, 64, 64)[0]).toBe(255);
 });

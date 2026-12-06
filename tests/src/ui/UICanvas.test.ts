@@ -1,4 +1,4 @@
-import { Camera } from "@galacean/engine-core";
+import { Camera, Scene } from "@galacean/engine-core";
 import { Vector2 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { CanvasRenderMode, Image, ResolutionAdaptationMode, UICanvas, UITransform } from "@galacean/engine-ui";
@@ -68,6 +68,33 @@ describe("UICanvas", async () => {
     expect(rootCanvas.distance).to.eq(100);
     rootCanvas.distance = 50;
     expect(rootCanvas.distance).to.eq(50);
+  });
+
+  it("creates Canvas lists on demand and keeps them local to the scene", () => {
+    const otherScene = new Scene(engine);
+    engine.sceneManager.addScene(otherScene);
+    otherScene.createRootEntity("camera").addComponent(Camera);
+    const manager = otherScene._componentsManager;
+    const sceneOverlays = scene._componentsManager._overlayCanvases!;
+    const overlayCount = sceneOverlays.length;
+
+    engine.update();
+    expect(manager._canvases).toBeUndefined();
+    expect(manager._overlayCanvases).toBeUndefined();
+
+    const canvas = otherScene.createRootEntity("canvas").addComponent(UICanvas);
+    canvas.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+    expect(manager._overlayCanvases!.get(0)).toBe(canvas);
+    expect(sceneOverlays.length).toBe(overlayCount);
+
+    canvas.renderMode = CanvasRenderMode.WorldSpace;
+    expect(manager._overlayCanvases!.length).toBe(0);
+    expect(manager._canvases!.get(0)).toBe(canvas);
+
+    canvas.enabled = false;
+    expect(manager._canvases!.length).toBe(0);
+    expect(canvas._canvasIndex).toBe(-1);
+    otherScene.destroy();
   });
 
   it("Resort overlay canvases after sort order changes", () => {

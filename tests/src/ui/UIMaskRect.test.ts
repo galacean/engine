@@ -71,7 +71,7 @@ describe("UIMask rectangle", () => {
     const child = entity.createChild().addComponent(Image);
     child.sprite = createSolidSprite(fixture.engine);
     renderFrames(fixture.engine);
-    expectVector4Close(child._clipScope.insideBounds, [190, 120, 290, 180]);
+    expectVector4Close(child._maskChain.insideBounds, [190, 120, 290, 180]);
   });
 
   it("should update contains result after transform changes", async () => {
@@ -81,7 +81,7 @@ describe("UIMask rectangle", () => {
     rectMaskTransform.setPosition(20, -10, 0);
     renderFrames(fixture.engine);
     const contains = (x: number, y: number) =>
-      image._clipScope.contains(new Ray(new Vector3(x, y, 1), new Vector3(0, 0, -1)), true, Infinity);
+      image._maskChain.contains(new Ray(new Vector3(x, y, 1), new Vector3(0, 0, -1)), true, Infinity);
     expect(contains(170, 140)).toBe(true);
     expect(contains(110, 90)).toBe(false);
     rectMaskTransform.setPosition(80, 0, 0);
@@ -161,9 +161,9 @@ describe("UIMask rectangle", () => {
     text.fontSize = 40;
 
     renderFrames(fixture.engine);
-    expect(text._clipScope).toBe(image._clipScope);
-    expectVector4Close(image._clipScope.insideBounds, [100, 100, 230, 200]);
-    expect(image._clipScope.shaderData!.getVector4("renderElement_UIMaskDirections").x).toBe(1);
+    expect(text._maskChain).toBe(image._maskChain);
+    expectVector4Close(image._maskChain.insideBounds, [100, 100, 230, 200]);
+    expect(image._maskChain.renderData.shaderData!.getVector4("renderElement_UIMaskDirections").x).toBe(1);
   });
 
   it("should clear clipping when every mask becomes inactive", async () => {
@@ -180,12 +180,12 @@ describe("UIMask rectangle", () => {
     image.sprite = createSolidSprite(fixture.engine);
 
     renderFrames(fixture.engine);
-    expectVector4Close(image._clipScope.insideBounds, [70, 70, 230, 230]);
+    expectVector4Close(image._maskChain.insideBounds, [70, 70, 230, 230]);
 
     rectMask.enabled = false;
     renderFrames(fixture.engine);
 
-    expect(image._clipScope.depth).toBe(0);
+    expect(image._maskChain.depth).toBe(0);
   });
 
   it("should keep translated child image visible after rect mask clipping", async () => {
@@ -315,15 +315,15 @@ describe("UIMask rectangle", () => {
     expect(sampleWorldPixel(fixture, 64, 64)[0]).toBeLessThan(20);
     expect(sampleWorldPixel(fixture, 20, 64)[0]).toBeLessThan(20);
 
-    const inner = image._clipScope;
+    const inner = image._maskChain;
     const outer = inner.parent!;
-    expect(outer.parent!.id).toBe(0);
-    expect(outer.id).toBeGreaterThan(0);
-    expect(inner.id).toBeGreaterThan(outer.id);
+    expect(outer.parent!.renderData.id).toBe(0);
+    expect(outer.renderData.id).toBeGreaterThan(0);
+    expect(inner.renderData.id).toBeGreaterThan(outer.renderData.id);
     expect(inner.subtreeEnd).toBe(1);
     expect(outer.subtreeEnd).toBe(1);
     fixture.canvasEntity.destroy();
-    expect(image._clipScope.depth).toBe(0);
+    expect(image._maskChain.depth).toBe(0);
   });
 });
 

@@ -1,7 +1,16 @@
 import { Camera, MSAASamples, Sprite, Texture2D } from "@galacean/engine-core";
 import { CanvasRenderMode, UICanvas, UITransform } from "@galacean/engine-ui";
 import { expect, it } from "vitest";
-import { addImage, addMask, createFixture, expectClick, pixel, render, setSpriteMask } from "./uiMaskFixture";
+import {
+  addImage,
+  addMask,
+  createFixture,
+  expectClick,
+  pixel,
+  render,
+  setSpriteMask,
+  usesUIStencil
+} from "./uiMaskFixture";
 
 for (const mode of [CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldSpace]) {
   it.each([0, 90, 180, 45])("partitions a shared edge rotated by %i degrees in canvas mode " + mode, async (angle) => {
@@ -51,7 +60,7 @@ for (const mode of [CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldS
           expect(covered.indexOf(true)).toBe(owner);
           for (const tile of tiles) tile.enabled = true;
           render(f);
-          expect(canvas._renderElements.every((element) => element._usesUIStencil === stencil)).toBe(true);
+          expect(canvas._renderElements.every((element) => usesUIStencil(element) === stencil)).toBe(true);
           expect(canvas._batchedRenderElements).toHaveLength(2);
           if (angle === 0) {
             expect(canvas._renderElements.map((e) => e.component)).toEqual(reverse ? [tiles[1], tiles[0]] : tiles);
@@ -82,7 +91,7 @@ it("preserves a subpixel edge and pointer coverage across a wide overlay", async
     for (const stencil of [false, true]) {
       outer.enabled = inner.enabled = stencil;
       render(f);
-      expect(canvas._renderElements[0]._usesUIStencil).toBe(stencil);
+      expect(usesUIStencil(canvas._renderElements[0])).toBe(stencil);
       expect.soft(pixel(f, x, 64)[0], `x=${x}, stencil=${stencil}`).toBe(255);
       expect(pixel(f, x + 1, 64)[0]).toBe(0);
       expectClick(f, image, x + 0.5, 64.5, true);

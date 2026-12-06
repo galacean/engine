@@ -1,4 +1,5 @@
-import { Camera, Entity, Script, Sprite, Texture2D } from "@galacean/engine-core";
+import { getForwardMaskMode, UIMaskClipMode } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskClipMode";
+import { Camera, Entity, type RenderElement, Script, Sprite, Texture2D } from "@galacean/engine-core";
 import type { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskShape, UITransform } from "@galacean/engine-ui";
@@ -116,6 +117,10 @@ export function addImage(f: Fixture, parent: Entity, width: number, height: numb
 export function render(f: Fixture): void {
   f.engine.update();
   f.engine._hardwareRenderer.gl.finish();
+}
+
+export function usesUIStencil(element: RenderElement): boolean {
+  return getForwardMaskMode(element) === UIMaskClipMode.Stencil;
 }
 
 export function pixel(f: Fixture, x: number, y: number): Uint8Array {
