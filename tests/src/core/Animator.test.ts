@@ -322,51 +322,67 @@ describe("Animator test", function () {
     }
   );
 
-  it("preserves lower array channels and vector updates under a zero-weight override layer", () => {
-    class LayerTarget extends Script {
-      weights = [10, 20, 30, 40];
-      offset = new Vector3();
+  it.each(["Override", "Additive"] as const)(
+    "preserves lower array, vector, and quaternion state under a zero-weight %s layer",
+    (mode) => {
+      class LayerTarget extends Script {
+        weights = [10, 20, 30, 40];
+        offset = new Vector3();
+        rotation = new Quaternion();
+      }
+
+      const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+      const target = entity.addComponent(LayerTarget);
+      const upperClip = new AnimationClip("muted");
+      const baseWeights = [1, 2, 3, 4];
+      const upperWeights = [7, 8];
+      const baseOffset = new Vector3(1, 2, 3);
+      const baseRotation = new Quaternion(0.5, -0.5, 0.5, 0.5);
+      for (const [clip, weights, offset] of [
+        [baseClip, baseWeights, baseOffset],
+        [upperClip, upperWeights, new Vector3(7, 8, 9)]
+      ] as const) {
+        const weightsCurve = new AnimationArrayCurve();
+        weightsCurve.addKey({ time: 1, value: weights });
+        clip.addCurveBinding("", LayerTarget, "weights", weightsCurve);
+        const offsetCurve = new AnimationVector3Curve();
+        offsetCurve.addKey({ time: 1, value: offset });
+        clip.addCurveBinding("", LayerTarget, "offset", offsetCurve);
+      }
+      const baseRotationCurve = new AnimationQuaternionCurve();
+      baseRotationCurve.addKey({ time: 1, value: baseRotation });
+      baseClip.addCurveBinding("", LayerTarget, "rotation", baseRotationCurve);
+      const upperRotationCurve = new AnimationQuaternionCurve();
+      upperRotationCurve.setKeys([
+        { time: 0, value: new Quaternion(0, 0, 0, 1) },
+        { time: 1, value: new Quaternion(0, Math.SQRT1_2, 0, -Math.SQRT1_2) }
+      ]);
+      upperClip.addCurveBinding("", LayerTarget, "rotation", upperRotationCurve);
+
+      const upperLayer = new AnimatorControllerLayer("muted");
+      upperLayer.blendingMode = AnimatorLayerBlendingMode[mode];
+      upperLayer.weight = 0;
+      upperLayer.stateMachine.addState("muted").clip = upperClip;
+      localAnimator.animatorController.addLayer(upperLayer);
+
+      try {
+        localAnimator.play("loop", 0);
+        localAnimator.play("muted", 1);
+        const onValueChanged = vi.fn();
+        target.offset._onValueChanged = onValueChanged;
+        updateAnimator(localAnimator, 0.5);
+
+        expect(target.weights).toEqual(baseWeights);
+        expect(target.offset).toMatchObject({ x: 1, y: 2, z: 3 });
+        expect(target.rotation).toMatchObject({ x: 0.5, y: -0.5, z: 0.5, w: 0.5 });
+        expect(onValueChanged).toHaveBeenCalledTimes(1);
+      } finally {
+        entity.destroy();
+        upperClip.destroy();
+        baseClip.destroy();
+      }
     }
-
-    const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
-    const target = entity.addComponent(LayerTarget);
-    const upperClip = new AnimationClip("muted");
-    const baseWeights = [1, 2, 3, 4];
-    const upperWeights = [7, 8];
-    const baseOffset = new Vector3(1, 2, 3);
-    for (const [clip, weights, offset] of [
-      [baseClip, baseWeights, baseOffset],
-      [upperClip, upperWeights, new Vector3(7, 8, 9)]
-    ] as const) {
-      const weightsCurve = new AnimationArrayCurve();
-      weightsCurve.addKey({ time: 1, value: weights });
-      clip.addCurveBinding("", LayerTarget, "weights", weightsCurve);
-      const offsetCurve = new AnimationVector3Curve();
-      offsetCurve.addKey({ time: 1, value: offset });
-      clip.addCurveBinding("", LayerTarget, "offset", offsetCurve);
-    }
-
-    const upperLayer = new AnimatorControllerLayer("muted");
-    upperLayer.weight = 0;
-    upperLayer.stateMachine.addState("muted").clip = upperClip;
-    localAnimator.animatorController.addLayer(upperLayer);
-
-    try {
-      localAnimator.play("loop", 0);
-      localAnimator.play("muted", 1);
-      const onValueChanged = vi.fn();
-      target.offset._onValueChanged = onValueChanged;
-      updateAnimator(localAnimator, 0.5);
-
-      expect(target.weights).toEqual(baseWeights);
-      expect(target.offset).toMatchObject({ x: 1, y: 2, z: 3 });
-      expect(onValueChanged).toHaveBeenCalledTimes(1);
-    } finally {
-      entity.destroy();
-      upperClip.destroy();
-      baseClip.destroy();
-    }
-  });
+  );
 
   it("constructor", () => {
     // Test default values

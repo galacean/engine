@@ -446,19 +446,15 @@ describe("AnimationCurve flat storage", () => {
     expect(rectCurve.evaluate(2)).toMatchObject({ x: 13, y: 14, width: 15, height: 16 });
   });
 
-  it.each([
-    { weight: 0, y: 1, w: 0 },
-    { weight: 1e-8, y: 1, w: 0 },
-    { weight: 0, y: Math.SQRT1_2, w: -Math.SQRT1_2 }
-  ])("preserves the quaternion output at additive weight $weight with delta w $w", ({ weight, y, w }) => {
-    const value = new Quaternion(0, y, 0, w);
+  it("preserves the quaternion output when weighted additive delta length collapses to zero", () => {
+    const value = new Quaternion(0, 1, 0, 0);
     const out = new Quaternion(0.5, -0.5, 0.5, 0.5);
     const onValueChanged = vi.fn();
     out._onValueChanged = onValueChanged;
 
-    expect(AnimationQuaternionCurve._additiveValue(value, weight, out)).toBe(out);
+    expect(AnimationQuaternionCurve._additiveValue(value, 1e-8, out)).toBe(out);
     expect(out).toMatchObject({ x: 0.5, y: -0.5, z: 0.5, w: 0.5 });
-    expect(value).toMatchObject({ x: 0, y, z: 0, w });
+    expect(value).toMatchObject({ x: 0, y: 1, z: 0, w: 0 });
     expect(onValueChanged).not.toHaveBeenCalled();
   });
 

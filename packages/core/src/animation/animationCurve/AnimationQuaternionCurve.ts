@@ -34,7 +34,6 @@ export class AnimationQuaternionCurve extends AnimationMathCurve<Quaternion> {
    * @internal
    */
   static override _additiveValue<T>(value: T & Quaternion, weight: number, out: T & Quaternion): T & Quaternion {
-    if (weight === 0) return out;
     const scaled = AnimationQuaternionCurve._tempValue;
     scaled.set(value.x * weight, value.y * weight, value.z * weight, value.w);
     const length = scaled.length();
