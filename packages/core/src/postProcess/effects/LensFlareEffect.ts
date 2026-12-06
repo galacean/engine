@@ -71,12 +71,12 @@ export class LensFlareEffect extends PostProcessEffect {
       this.enabled &&
       this.intensity.value > 0 &&
       this.threshold.value < LensFlareEffect._maxThreshold &&
-      this.ghostWeight.value + this.haloWeight.value + this._streakWeight > 0
+      this.ghostWeight.value + this.haloWeight.value + this._getEffectiveStreakWeight() > 0
     );
   }
 
   /** @internal */
-  get _streakWeight(): number {
+  _getEffectiveStreakWeight(): number {
     return this.streakLength.value > 0 ? this.streakWeight.value : 0;
   }
 }
