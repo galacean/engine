@@ -383,6 +383,50 @@ describe("AnimationClipDecoder", () => {
     }
   });
 
+  it("keeps non-zero tangents with their decoded numeric keys when reordering", async () => {
+    const bytes: number[] = [];
+    writeHeader(bytes, 2);
+    writeUint16(bytes, 1);
+    writeBindingHeader(bytes, 2, "value", InterpolationType.Hermite, 2, "AnimationFloatCurve");
+    const earlier = { time: 0, value: 2, inTangent: 3, outTangent: 5 };
+    const later = { time: 1, value: 7, inTangent: 11, outTangent: 13 };
+    for (const { time, value, inTangent, outTangent } of [later, earlier]) {
+      for (const number of [time, value, inTangent, outTangent]) writeFloat32(bytes, number);
+    }
+
+    const clip = await decode<AnimationClip>(finalizeHeader(bytes), engine);
+    try {
+      const curve = clip.curveBindings[0].curve!;
+      expect(curve.keyCount).toBe(2);
+      expect([curve.getKey(0), curve.getKey(1)]).toEqual([earlier, later]);
+    } finally {
+      clip.destroy();
+    }
+  });
+
+  it("decodes and evaluates an array curve with zero-width keys", async () => {
+    const bytes: number[] = [];
+    writeHeader(bytes, 2);
+    writeUint16(bytes, 1);
+    writeBindingHeader(bytes, 2, "arr", InterpolationType.Hermite, 2, "AnimationArrayCurve");
+    for (const time of [0, 1]) {
+      writeFloat32(bytes, time);
+      writeUint16(bytes, 0);
+    }
+
+    const clip = await decode<AnimationClip>(finalizeHeader(bytes), engine);
+    try {
+      const curve = clip.curveBindings[0].curve!;
+      expect(curve.keyCount).toBe(2);
+      expect(clip.length).toBe(1);
+      expect(curve.getKey(0)).toMatchObject({ time: 0, value: [] });
+      expect(curve.getKey(1)).toMatchObject({ time: 1, value: [] });
+      expect(curve.evaluate(0.5)).toEqual([]);
+    } finally {
+      clip.destroy();
+    }
+  });
+
   it("rejects unknown curve types by name", async () => {
     const curveType = "AnimationUnknownCurve";
     const bytes: number[] = [];

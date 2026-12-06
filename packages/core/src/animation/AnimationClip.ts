@@ -238,7 +238,7 @@ export class AnimationClip extends EngineObject {
         }
         const curveOwner = binding._getTempCurveOwner(targetEntity, component);
         const value = curveOwner.evaluateValue(curve, time, false);
-        curveOwner.applyValue(value!, 1, false);
+        curveOwner.applyValue(value, 1, false);
       }
     }
   }

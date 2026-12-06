@@ -141,6 +141,8 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   }
 
   applyValue(value: V, weight: number, additive: boolean): void {
+    if (weight === 0) return;
+
     const cureType = this.cureType;
 
     const directWrite = !additive && weight === 1.0;

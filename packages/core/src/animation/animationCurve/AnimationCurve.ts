@@ -82,7 +82,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * Numeric, math, and array values are copied into the curve.
    * @param key - The keyframe to add
    * @returns Index of the inserted keyframe in ascending time order
-   * @throws RangeError If `key.time` is `NaN`
+   * @throws RangeError If `key.time` is not a finite number
    * @throws Error If an array key changes length or a tangent length differs from its value
    */
   addKey(key: Keyframe<V>): number {
@@ -119,7 +119,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
    * @param index - Integer keyframe index in `[0, keyCount)`
    * @param key - Replacement keyframe (numeric, math, and array values are copied)
    * @returns Index of the keyframe after reordering
-   * @throws RangeError If `index` is not an integer in `[0, keyCount)` or `key.time` is `NaN`
+   * @throws RangeError If `index` is not an integer in `[0, keyCount)` or `key.time` is not a finite number
    * @throws Error If an array key changes length on a multi-key curve or a tangent length differs from its value
    */
   setKey(index: number, key: Keyframe<V>): number {
@@ -130,7 +130,7 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   /**
    * Replace all keyframes with copies sorted by ascending time. Keys with equal time keep their input order.
    * @param keys - Keyframes to copy into the curve
-   * @throws RangeError If any key time is `NaN`
+   * @throws RangeError If any key time is not a finite number
    * @throws Error If array keys or their tangents have inconsistent lengths
    */
   setKeys(keys: readonly Keyframe<V>[]): void {
@@ -420,7 +420,9 @@ export abstract class AnimationCurve<V extends KeyframeValueType> {
   }
 
   private _validateKey(key: Keyframe<V>): number {
-    if (Number.isNaN(key.time)) throw new RangeError("Keyframe time cannot be NaN.");
+    if (!Number.isFinite(key.time)) {
+      throw new RangeError("Keyframe time must be a finite number.");
+    }
     const fixedWidth = this._getType()._keyValueSize;
     if (fixedWidth !== 0) return fixedWidth ?? 1;
 

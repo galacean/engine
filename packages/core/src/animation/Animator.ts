@@ -324,12 +324,12 @@ export class Animator extends Component implements ICloneHook<Animator> {
     for (let i = 0, n = layersData.length; i < n; i++) {
       const layerData = layersData[i];
       if (!layerData) continue;
-      layerData.animatorStateDataMap.forEach((stateData) => {
+      for (const stateData of layerData.animatorStateDataMap.values()) {
         const layerOwners = stateData.curveLayerOwner;
         for (let k = 0, l = layerOwners.length; k < l; k++) {
           layerOwners[k]?.curveOwner?.revertDefaultValue();
         }
-      });
+      }
     }
 
     this._animatorLayersData.length = 0;
@@ -761,11 +761,11 @@ export class Animator extends Component implements ICloneHook<Animator> {
         }
 
         const curve = curveBindings[i].curve;
-        if (curve!.keyCount) {
+        if (curve?.keyCount) {
           this._checkRevertOwner(owner, additive);
 
-          const value = owner.evaluateValue(curve!, playData.clipTime, additive);
-          aniUpdate && owner.applyValue(value!, weight, additive);
+          const value = owner.evaluateValue(curve, playData.clipTime, additive);
+          aniUpdate && owner.applyValue(value, weight, additive);
           finished && layerOwner.saveFinalValue();
         }
       }

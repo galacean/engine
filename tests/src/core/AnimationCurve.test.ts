@@ -72,7 +72,7 @@ describe("AnimationCurve flat storage", () => {
     expect(curve.evaluate(1)).toBe(evaluated);
   });
 
-  it("rejects NaN key times without changing existing keys", () => {
+  it("rejects non-finite and uninitialized key times without changing existing keys", () => {
     const curve = new AnimationFloatCurve();
     const keys = [
       { time: 1, value: 2 },
@@ -83,6 +83,11 @@ describe("AnimationCurve flat storage", () => {
     expect(() => curve.addKey(invalid)).toThrow(RangeError);
     expect(() => curve.setKey(0, invalid)).toThrow(RangeError);
     expect(() => curve.setKeys([keys[1], invalid])).toThrow(RangeError);
+    expect(() => curve.addKey(new Keyframe())).toThrow(RangeError);
+    expect(() => curve.addKey({ time: Infinity, value: 9 })).toThrow(RangeError);
+    expect(() => curve.addKey({ time: -Infinity, value: 9 })).toThrow(RangeError);
+    expect(() => curve.setKey(0, { time: Infinity, value: 9 })).toThrow(RangeError);
+    expect(() => curve.setKeys([{ time: -Infinity, value: 9 }])).toThrow(RangeError);
     expect(curve.keyCount).toBe(2);
     expect(curve.length).toBe(3);
     expect([curve.getKey(0), curve.getKey(1)]).toEqual(keys);

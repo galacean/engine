@@ -141,17 +141,9 @@ export abstract class AnimationMathCurve<V extends MathValue> extends AnimationC
   }
 
   protected override _subtractFirstKey(out: V, offset: number): V {
-    const values = this._values;
-    const width = this._valueSize;
     const type = this.constructor as typeof AnimationMathCurve;
-    const base = type._tempValue;
-    base.set(
-      values[offset],
-      values[offset + 1],
-      width >= 3 ? values[offset + 2] : 0,
-      width === 4 ? values[offset + 3] : 0
-    );
-    return type._subtractValue(out, base as V, out);
+    const base = this._evaluateKey(offset, type._tempValue as V);
+    return type._subtractValue(out, base, out);
   }
 
   protected override _readKeyAt(offset: number, out: Keyframe<V>, inOffset: number, outOffset: number): void {

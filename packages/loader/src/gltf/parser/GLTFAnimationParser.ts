@@ -10,7 +10,12 @@ import {
   Transform,
   TypedArray
 } from "@galacean/engine-core";
-import { AnimationChannelTargetPath, AnimationSamplerInterpolation, IAnimation } from "../GLTFSchema";
+import {
+  AnimationChannelTargetPath,
+  AnimationSamplerInterpolation,
+  IAnimation,
+  IAnimationChannelTarget
+} from "../GLTFSchema";
 import { GLTFUtils } from "../GLTFUtils";
 import { GLTFParser } from "./GLTFParser";
 import { GLTFParserContext, GLTFParserType, registerGLTFParser } from "./GLTFParserContext";
@@ -34,11 +39,9 @@ export class GLTFAnimationParser extends GLTFParser {
       const sceneRoots = context.glTFResource.sceneRoots;
       const samples = new Map<number, TypedArray>();
       for (let j = 0, m = channels.length; j < m; j++) {
-        const {
-          sampler,
-          target: { node }
-        } = channels[j];
-        if (node === undefined) continue;
+        const { sampler, target } = channels[j];
+        if (!GLTFAnimationParser._isStandardTarget(target)) continue;
+        const { node } = target;
         if (paths[node] === undefined) {
           let entity = entities[node];
           let path = "";
@@ -114,6 +117,17 @@ export class GLTFAnimationParser extends GLTFParser {
     });
   }
 
+  private static _isStandardTarget(target: IAnimationChannelTarget): boolean {
+    if (target.node === undefined) return false;
+    const { path } = target;
+    return (
+      path === AnimationChannelTargetPath.TRANSLATION ||
+      path === AnimationChannelTargetPath.ROTATION ||
+      path === AnimationChannelTargetPath.SCALE ||
+      path === AnimationChannelTargetPath.WEIGHTS
+    );
+  }
+
   private static _loadSamplerAccessors(
     context: GLTFParserContext,
     { channels, samplers }: IAnimation,
@@ -148,9 +162,9 @@ export class GLTFAnimationParser extends GLTFParser {
     }
 
     for (let i = 0, n = channels.length; i < n; i++) {
-      const channel = channels[i];
-      if (channel.target.node === undefined) continue;
-      const { input, output } = samplers[channel.sampler];
+      const { sampler, target } = channels[i];
+      if (!GLTFAnimationParser._isStandardTarget(target)) continue;
+      const { input, output } = samplers[sampler];
       request(input);
       request(output);
     }

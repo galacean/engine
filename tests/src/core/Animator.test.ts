@@ -412,6 +412,52 @@ describe("Animator test", function () {
     }
   );
 
+  it("preserves lower array channels and vector updates under a zero-weight override layer", () => {
+    class LayerTarget extends Script {
+      weights = [10, 20, 30, 40];
+      offset = new Vector3();
+    }
+
+    const { animator: localAnimator, clip: baseClip, entity } = createLoopAnimator();
+    const target = entity.addComponent(LayerTarget);
+    const upperClip = new AnimationClip("muted");
+    const baseWeights = [1, 2, 3, 4];
+    const upperWeights = [7, 8];
+    const baseOffset = new Vector3(1, 2, 3);
+    for (const [clip, weights, offset] of [
+      [baseClip, baseWeights, baseOffset],
+      [upperClip, upperWeights, new Vector3(7, 8, 9)]
+    ] as const) {
+      const weightsCurve = new AnimationArrayCurve();
+      weightsCurve.addKey({ time: 1, value: weights });
+      clip.addCurveBinding("", LayerTarget, "weights", weightsCurve);
+      const offsetCurve = new AnimationVector3Curve();
+      offsetCurve.addKey({ time: 1, value: offset });
+      clip.addCurveBinding("", LayerTarget, "offset", offsetCurve);
+    }
+
+    const upperLayer = new AnimatorControllerLayer("muted");
+    upperLayer.weight = 0;
+    upperLayer.stateMachine.addState("muted").clip = upperClip;
+    localAnimator.animatorController.addLayer(upperLayer);
+
+    try {
+      localAnimator.play("loop", 0);
+      localAnimator.play("muted", 1);
+      const onValueChanged = vi.fn();
+      target.offset._onValueChanged = onValueChanged;
+      updateAnimator(localAnimator, 0.5);
+
+      expect(target.weights).toEqual(baseWeights);
+      expect(target.offset).toMatchObject({ x: 1, y: 2, z: 3 });
+      expect(onValueChanged).toHaveBeenCalledTimes(1);
+    } finally {
+      entity.destroy();
+      upperClip.destroy();
+      baseClip.destroy();
+    }
+  });
+
   it("constructor", () => {
     // Test default values
     expect(animator).not.to.be.undefined;
@@ -524,6 +570,75 @@ describe("Animator test", function () {
       entity.destroy();
       upperClip.destroy();
       baseClip.destroy();
+    }
+  });
+
+  it.each(["missing", "empty"])("saves the default discrete pose when cross-fading to %s tracks", (tracks) => {
+    class DiscreteTarget extends Script {
+      flag = false;
+      rect = new Rect(1, 2, 3, 4);
+    }
+
+    const { animator: localAnimator, clip: sourceClip, entity } = createLoopAnimator();
+    const target = entity.addComponent(DiscreteTarget);
+    const defaultRect = new Rect(1, 2, 3, 4);
+    const sourceRect = new Rect(5, 6, 7, 8);
+    const sourceFlagCurve = new AnimationBoolCurve();
+    sourceFlagCurve.addKey({ time: 0, value: true });
+    sourceClip.addCurveBinding("", DiscreteTarget, "flag", sourceFlagCurve);
+    const sourceRectCurve = new AnimationRectCurve();
+    sourceRectCurve.addKey({ time: 0, value: sourceRect });
+    sourceClip.addCurveBinding("", DiscreteTarget, "rect", sourceRectCurve);
+
+    const destClip = new AnimationClip("destination");
+    const durationCurve = new AnimationFloatCurve();
+    durationCurve.addKey({ time: 0.25, value: 0 });
+    destClip.addCurveBinding("", Transform, "position.x", durationCurve);
+    if (tracks === "empty") {
+      destClip.addCurveBinding("", DiscreteTarget, "flag", new AnimationBoolCurve());
+      destClip.addCurveBinding("", DiscreteTarget, "rect", new AnimationRectCurve());
+    }
+    const destState = localAnimator.animatorController.layers[0].stateMachine.addState("destination");
+    destState.clip = destClip;
+    destState.wrapMode = WrapMode.Once;
+
+    try {
+      localAnimator.play("loop");
+      updateAnimator(localAnimator, 0);
+      expect(target.flag).toBe(true);
+      expect(target.rect).toEqual(sourceRect);
+
+      localAnimator.crossFadeInFixedDuration("destination", 1);
+      const layerData = localAnimator["_animatorLayersData"][0];
+      const owners = layerData.crossLayerOwnerCollection;
+      const flagOwner = owners.find(({ curveOwner }) => curveOwner.property === "flag")!;
+      const rectOwner = owners.find(({ curveOwner }) => curveOwner.property === "rect")!;
+      const saveFlag = vi.spyOn(flagOwner, "saveFinalValue");
+      const saveRect = vi.spyOn(rectOwner, "saveFinalValue");
+
+      updateAnimator(localAnimator, 0.125);
+      expect(layerData.layerState).toBe(LayerState.CrossFading);
+      expect(target.flag).toBe(false);
+      expect(target.rect).toEqual(defaultRect);
+      expect(saveFlag).not.toHaveBeenCalled();
+      expect(saveRect).not.toHaveBeenCalled();
+
+      // The destination finishes while the fade is still running
+      updateAnimator(localAnimator, 0.125);
+      expect(saveFlag).toHaveBeenCalledTimes(1);
+      expect(saveRect).toHaveBeenCalledTimes(1);
+      expect(flagOwner.finalValue).toBe(false);
+      expect(rectOwner.finalValue).toEqual(defaultRect);
+
+      updateAnimator(localAnimator, 0.75);
+      expect(layerData.layerState).toBe(LayerState.Finished);
+      updateAnimator(localAnimator, 0.125);
+      expect(target.flag).toBe(false);
+      expect(target.rect).toEqual(defaultRect);
+    } finally {
+      entity.destroy();
+      destClip.destroy();
+      sourceClip.destroy();
     }
   });
 

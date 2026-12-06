@@ -39,6 +39,16 @@ import { Color, Quaternion, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { describe, beforeAll, afterAll, expect, it, vi } from "vitest";
 
+function createGLBBlob(glTF: object, bytes: ArrayBuffer): Blob {
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(glTF));
+  const jsonLength = Math.ceil(jsonBytes.length / 4) * 4;
+  const header = new Uint32Array([0x46546c67, 2, 28 + jsonLength + bytes.byteLength, jsonLength, 0x4e4f534a]);
+  const jsonChunk = new Uint8Array(jsonLength).fill(0x20);
+  jsonChunk.set(jsonBytes);
+  const binHeader = new Uint32Array([bytes.byteLength, 0x004e4942]);
+  return new Blob([header, jsonChunk, binHeader, bytes], { type: "model/gltf-binary" });
+}
+
 let engine: WebGLEngine;
 beforeAll(async function () {
   const canvasDOM = document.createElement("canvas");
@@ -864,19 +874,8 @@ describe("glTF Loader test", function () {
         }
       ]
     };
-    const json = JSON.stringify(glTF);
-    let source: Blob;
-    if (format === "glb") {
-      const jsonBytes = new TextEncoder().encode(json);
-      const jsonLength = Math.ceil(jsonBytes.length / 4) * 4;
-      const header = new Uint32Array([0x46546c67, 2, 28 + jsonLength + bytes.byteLength, jsonLength, 0x4e4f534a]);
-      const jsonChunk = new Uint8Array(jsonLength).fill(0x20);
-      jsonChunk.set(jsonBytes);
-      const binHeader = new Uint32Array([bytes.byteLength, 0x004e4942]);
-      source = new Blob([header, jsonChunk, binHeader, bytes], { type: "model/gltf-binary" });
-    } else {
-      source = new Blob([json], { type: "model/gltf+json" });
-    }
+    const source =
+      format === "glb" ? createGLBBlob(glTF, bytes) : new Blob([JSON.stringify(glTF)], { type: "model/gltf+json" });
     const url = URL.createObjectURL(source);
     let resource: GLTFResource | undefined;
     let instance: Entity | undefined;
@@ -967,6 +966,73 @@ describe("glTF Loader test", function () {
       resource?.destroy();
       URL.revokeObjectURL(url);
       if (bufferUrl) URL.revokeObjectURL(bufferUrl);
+    }
+  });
+
+  it("skips non-standard node animation channels when loading and packing GLB accessors", async () => {
+    const translation = new Float32Array([0, 1, 1, 2, 3, 5, 6, 7]);
+    const customKeyCount = 128;
+    const customTimes = Float32Array.from({ length: customKeyCount }, (_, index) => index);
+    const customValues = new Float32Array(customKeyCount * 3).fill(42);
+    const bytes = new Float32Array(translation.length + customTimes.length + customValues.length);
+    bytes.set(translation);
+    bytes.set(customTimes, translation.length);
+    bytes.set(customValues, translation.length + customTimes.length);
+
+    const glTF = {
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Actor" }],
+      buffers: [{ byteLength: bytes.byteLength }],
+      bufferViews: [
+        { buffer: 0, byteLength: translation.byteLength },
+        { buffer: 0, byteOffset: translation.byteLength, byteLength: customTimes.byteLength + customValues.byteLength }
+      ],
+      accessors: [
+        { bufferView: 0, type: "SCALAR", componentType: 5126, count: 2, min: [0], max: [1] },
+        { bufferView: 0, byteOffset: 8, type: "VEC3", componentType: 5126, count: 2 },
+        {
+          bufferView: 1,
+          type: "SCALAR",
+          componentType: 5126,
+          count: customKeyCount,
+          min: [0],
+          max: [customKeyCount - 1]
+        },
+        { bufferView: 1, byteOffset: customTimes.byteLength, type: "VEC3", componentType: 5126, count: customKeyCount }
+      ],
+      animations: [
+        {
+          samplers: [
+            { input: 0, output: 1 },
+            { input: 2, output: 3 }
+          ],
+          channels: [
+            { sampler: 0, target: { node: 0, path: "translation" } },
+            { sampler: 1, target: { node: 0, path: "custom" } }
+          ]
+        }
+      ]
+    };
+    const url = URL.createObjectURL(createGLBBlob(glTF, bytes.buffer));
+    const getParserResource = vi.spyOn(GLTFParserContext.prototype, "get");
+    let resource: GLTFResource | undefined;
+    try {
+      resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
+      const { curveBindings } = resource.animations![0];
+      expect(curveBindings.map(({ property }) => property)).toEqual(["position"]);
+
+      const curve = curveBindings[0].curve!;
+      const backing = curve["_times"].buffer;
+      expect((curve["_values"] as Float32Array).buffer).toBe(backing);
+      expect(backing.byteLength).toBe(translation.byteLength);
+      expect(curve.evaluate(0.5)).toMatchObject({ x: 3, y: 4, z: 5 });
+      expect(getParserResource).not.toHaveBeenCalledWith(GLTFParserType.BufferView, 1);
+    } finally {
+      getParserResource.mockRestore();
+      resource?.destroy();
+      URL.revokeObjectURL(url);
     }
   });
 
@@ -1869,7 +1935,9 @@ describe("glTF instance test", function () {
       await requested;
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      const inFlight = Object.values(referPool).find((r: any) => r instanceof GLTFResource && r.url === gltfUrl) as GLTFResource;
+      const inFlight = Object.values(referPool).find(
+        (r: any) => r instanceof GLTFResource && r.url === gltfUrl
+      ) as GLTFResource;
       expect(inFlight).to.exist;
       expect((inFlight as any)._isLoading).to.be.true;
       inFlight._addReferCount(1);

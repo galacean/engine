@@ -12,4 +12,5 @@ export class AnimationVector3Curve extends AnimationMathCurve<Vector3> {
   static override readonly _keyValueSize = 3;
 
   protected static override readonly _valueType = Vector3;
+  protected static override readonly _tempValue = new Vector3();
 }
