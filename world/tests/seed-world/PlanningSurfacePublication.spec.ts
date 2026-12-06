@@ -11,7 +11,9 @@ import {
 import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/IslandPlanModel";
 import { compilePlanningAuthoredTreeInstances } from "@galacean/engine-world-planning/spatial/runtime/PlanningPopulationData";
 import type { PublishedPlanningSeedScene } from "@galacean/engine-world-planning/spatial/runtime/PlanningSeedScenePublication";
-import { inheritPlanningHeightmap, planningHeightmap } from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
+import * as planningTerrain from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
+
+const { inheritPlanningHeightmap, planningHeightmap } = planningTerrain;
 
 it("admits real terrain patch addition/removal while retaining global-owner and mixed-edit guards", async () => {
   const initial = createSeedPlanningDocument(1);
@@ -614,4 +616,40 @@ it("rechecks authored tree capacity when a fixed-bed lake changes level", async 
   expect(compilePlanningAuthoredTreeInstances(withWaterLevel(height.decodeOffset - 1))).toHaveLength(1);
   expect(() => compilePlanningAuthoredTreeInstances(withWaterLevel(height.decodeOffset + height.decodeScale + 1)))
     .toThrow(/VEGETATION_CAPACITY_EXCEEDED/);
+}, 60_000);
+
+it("compiles a shrub-only area without reading the terrain heightmap", async () => {
+  const document = createSeedPlanningDocument(1);
+  const session = new PlanningSession(exportPlanningRecipe(document), undefined, document);
+  await session.initialize();
+  const base = session.result!.plan;
+  const center = base.parameters.width / 2;
+  const plan: IslandPlan = {
+    ...base,
+    authoredResources: [
+      {
+        resourceType: "vegetation-brush",
+        resourceId: "shrub-area",
+        properties: {
+          category: "shrub",
+          plantKind: "shrub",
+          distributionKind: "area",
+          x: center,
+          z: center,
+          radiusMetres: 16,
+          densityScale: 1,
+          requestedPlantCount: 8
+        }
+      }
+    ]
+  };
+  const readHeightmap = vi.spyOn(planningTerrain, "planningHeightmap");
+  try {
+    const instances = compilePlanningAuthoredTreeInstances(plan);
+    expect(instances).toHaveLength(8);
+    expect(instances.every((instance) => instance.authoringBrushId === "shrub-area")).toBe(true);
+    expect(readHeightmap).not.toHaveBeenCalled();
+  } finally {
+    readHeightmap.mockRestore();
+  }
 }, 60_000);

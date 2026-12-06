@@ -107,9 +107,21 @@ function planningTreeProjection(plan: IslandPlan) {
   return { species, projectTree };
 }
 
-/** Compile authored woody instances against the current plan's physical water coverage. */
+function hasAuthoredTreeArea(plan: IslandPlan): boolean {
+  return (plan.authoredResources ?? []).some(
+    (resource) =>
+      resource.resourceType === "vegetation-brush" &&
+      resource.properties.category === "tree" &&
+      resource.properties.distributionKind !== "single"
+  );
+}
+
+/** Compile authored woody instances, using physical water coverage for tree areas. */
 export function compilePlanningAuthoredTreeInstances(plan: IslandPlan): SeedWorldPopulationInstance[] {
-  const size = plan.parameters.width;
+  const { width: size, seed } = plan.parameters;
+  const resources = plan.authoredResources ?? [];
+  if (!hasAuthoredTreeArea(plan)) return compileAuthoredVegetation(resources, size, seed);
+
   const surfaceResolution = rules.surfaceResolution;
   const height = planningHeightmap(plan);
   const waterMask = compilePlanningPopulationWaterMask(plan, height);
@@ -127,13 +139,7 @@ export function compilePlanningAuthoredTreeInstances(plan: IslandPlan): SeedWorl
   )
     .filter((p) => p.kind === "tree")
     .map(projectTree);
-  return compileAuthoredVegetation(
-    plan.authoredResources ?? [],
-    size,
-    plan.parameters.seed,
-    baselineTrees,
-    treeEligible
-  );
+  return compileAuthoredVegetation(resources, size, seed, baselineTrees, treeEligible);
 }
 
 function compilePlanningPopulationWaterMask(plan: IslandPlan, height: PlanningHeightmap): Uint8Array {
@@ -325,12 +331,7 @@ export function compilePlanningPopulation(
   const treeInstances = (plan.landscapes ?? [])
     .filter((p) => p.kind === "tree" && p.assetRenderMode !== "prefab" && !removed.has(p.id))
     .map(projectTree);
-  const generatesTrees = plan.authoredResources?.some(
-    (resource) =>
-      resource.resourceType === "vegetation-brush" &&
-      resource.properties.category === "tree" &&
-      resource.properties.distributionKind !== "single"
-  );
+  const generatesTrees = hasAuthoredTreeArea(plan);
   const treeEligible = generatesTrees
     ? createPlanningTreeEligibility(plan, height.sample, { sizeMetres: size, surfaceResolution: resolution, waterMask })
     : undefined;

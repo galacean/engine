@@ -237,9 +237,10 @@ export function planningWaterImpactBounds(
     )
   };
 }
-function createWaterContactSampler(
-  query: ReturnType<typeof createPlanningWaterQuery>
-): (x: number, z: number) => boolean {
+
+/** The population retains this sampler after publication. Scope both callbacks to the accepted geometry. */
+function createWaterContactSampler(plan: IslandPlan, fields: SeedWorldFields): (x: number, z: number) => boolean {
+  const query = createPlanningWaterQuery(plan, (p) => sampleSeedWorldHeight(fields, p.x, p.z) ?? 0);
   return (x, z) => query(x, z).water;
 }
 
@@ -406,7 +407,6 @@ export async function preparePlanningWaterImpact(
       signal,
       previous.data.population
     );
-    const query = createPlanningWaterQuery(plan, (p) => sampleSeedWorldHeight(data.fields, p.x, p.z) ?? 0);
     const waterAreas = planningChangedWaterAreas(previous.plan, plan);
     const prevRiverBed = previous.data.surfaceIntent.riverBedCoverage;
     const nextRiverBed = data.surfaceIntent.riverBedCoverage;
@@ -434,7 +434,7 @@ export async function preparePlanningWaterImpact(
         population,
         bounds,
         signal,
-        createWaterContactSampler(query),
+        createWaterContactSampler(plan, data.fields),
         previous.world.waterGrassCoverage(data.fields, data.surfaceIntent),
         waterAreas
       )

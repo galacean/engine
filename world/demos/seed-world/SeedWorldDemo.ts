@@ -2244,7 +2244,7 @@ export async function mountSeedWorldDemo(
                     formations,
                     sourcePlan: result.plan,
                     rockColorBlend: readRockFormationSettings(document).colorBlend,
-                    registerGrassAppearance: (material) => previous.world.registerGrassAppearanceMaterial(material)
+                    registerGrassAppearance: bindGrassAppearanceRegistrar(previous.world)
                   });
                   await warmupSeedWorldRendererVariants(
                     engine!,
