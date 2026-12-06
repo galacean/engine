@@ -299,7 +299,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const flareShaderData = flareMaterial.shaderData;
     const ghosts = flareBlend.ghostWeight.value;
     const halo = flareBlend.haloWeight.value;
-    const streaks = flareBlend._streakWeight;
+    const streaks = flareBlend._getEffectiveStreakWeight();
     const total = ghosts + halo + streaks;
     this._setMacro(flareShaderData, LensFlareEffect._ghostMacro, ghosts > 0);
     this._setMacro(flareShaderData, LensFlareEffect._haloMacro, halo > 0);
