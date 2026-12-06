@@ -1,6 +1,5 @@
 import { ISphereShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
-import { Engine } from "../Engine";
 import { Collider } from "./Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
 
@@ -34,7 +33,7 @@ export class SphereCollider extends Collider {
       return null;
     }
     if (!shape) {
-      return Engine._nativePhysics.createSphereShape(this._id, radius, this._getNativeMaterial());
+      return this.engine._nativePhysics!.createSphereShape(this._id, radius, this._getNativeMaterial());
     }
     shape.setRadius(radius);
     return shape;

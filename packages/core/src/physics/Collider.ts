@@ -185,7 +185,7 @@ export class Collider extends Component {
    * @internal
    */
   constructor(entity: Entity) {
-    if (!entity.engine._physicsInitialized) {
+    if (!entity.engine._nativePhysics) {
       throw new Error("Physics is not initialized on this Engine.");
     }
     super(entity);
@@ -440,7 +440,7 @@ export class Collider extends Component {
       const engine = this.engine;
       material = Collider._defaultMaterials.get(engine);
       if (!material) {
-        material = Engine._nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+        material = engine._nativePhysics!.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
         Collider._defaultMaterials.set(engine, material);
       }
     }
@@ -468,7 +468,7 @@ export class Collider extends Component {
     }
     let actor = this._staticActor;
     if (!actor) {
-      this._staticActor = actor = Engine._nativePhysics.createStaticActor(position, rotation);
+      this._staticActor = actor = this.engine._nativePhysics!.createStaticActor(position, rotation);
       this._nativeWorldPosition = position.clone();
       this._nativeWorldRotation = rotation.clone();
       return actor;

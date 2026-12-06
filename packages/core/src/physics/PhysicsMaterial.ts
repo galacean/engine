@@ -117,10 +117,11 @@ export class PhysicsMaterial extends ReferResource {
    * @throws When physics is not initialized on the engine.
    */
   constructor(engine: Engine) {
-    if (!engine._physicsInitialized) {
+    const nativePhysics = engine._nativePhysics;
+    if (!nativePhysics) {
       throw new Error("Physics is not initialized on this Engine.");
     }
-    const nativeMaterial = Engine._nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+    const nativeMaterial = nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
     super(engine);
     this._nativeMaterial = nativeMaterial;
   }

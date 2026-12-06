@@ -78,10 +78,11 @@ Within a single physics step, all trigger events (`onTrigger*`) are dispatched b
 
 <Callout type="warning">
   During frame execution, `entity.destroy()` and `component.destroy()` are deferred until the end of the frame after
-  rendering. If you destroy an entity inside a physics callback and need it to exit **subsequent callbacks in the same
-  physics step, remaining physics substeps in the current frame, scene queries, and current-frame rendering**
-  immediately, set `entity.isActive = false` before calling `entity.destroy()` (or `component.enabled = false` before
-  `component.destroy()` for a single component).
+  rendering. Inside a physics callback, set `entity.isActive = false` before `entity.destroy()` if you need the entity
+  to immediately exit **subsequent callbacks in the same physics step, remaining physics substeps in the current frame,
+  scene queries, and current-frame rendering**. When removing a single component, set `component.enabled = false` before
+  `component.destroy()` so a physics or rendering component immediately exits **remaining physics substeps, scene
+  queries, and current-frame rendering** (or so a single `Script` skips subsequent callbacks).
 </Callout>
 
 When a Collider changes actors, its old trigger overlaps end silently. This happens when its owning Rigidbody is added or removed, or the Collider is reparented to another Rigidbody. If the Collider still overlaps a trigger on the new actor, both sides receive a fresh `onTriggerEnter` on the next physics step. Replacing geometry on the same actor preserves `onTriggerStay` while the shapes overlap. Separation produces `onTriggerExit`.

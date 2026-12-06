@@ -1,7 +1,6 @@
 import { IMeshShape, IPhysicsShape, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
-import { Engine } from "../Engine";
 import { ModelMesh } from "../mesh/ModelMesh";
 import { Collider } from "./Collider";
 
@@ -200,7 +199,7 @@ export class MeshCollider extends Collider {
     if (shape && this._nativeConvex === convex) {
       return shape.setMeshData(positions, indices, flags, scale) ? shape : null;
     }
-    return Engine._nativePhysics.createMeshShape(
+    return this.engine._nativePhysics!.createMeshShape(
       this._id,
       positions,
       indices,

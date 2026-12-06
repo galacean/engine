@@ -1688,8 +1688,9 @@ describe("Collider", () => {
 
       const events: string[] = [];
       const actor = capsule["_nativeActor"]!;
-      const origCreateSphere = Engine._nativePhysics.createSphereShape.bind(Engine._nativePhysics);
-      const createSpy = vi.spyOn(Engine._nativePhysics, "createSphereShape").mockImplementation((...args) => {
+      const nativePhysics = engine._nativePhysics!;
+      const origCreateSphere = nativePhysics.createSphereShape.bind(nativePhysics);
+      const createSpy = vi.spyOn(nativePhysics, "createSphereShape").mockImplementation((...args) => {
         const shape = origCreateSphere(...args);
         const origSetPose = shape.setLocalPose.bind(shape);
         vi.spyOn(shape, "setLocalPose").mockImplementation((pos, rot) => {

@@ -243,10 +243,11 @@ export class PhysicsScene {
   constructor(scene: Scene) {
     this._scene = scene;
 
-    if (scene.engine._physicsInitialized) {
+    const nativePhysics = scene.engine._nativePhysics;
+    if (nativePhysics) {
       this._gravity._onValueChanged = () =>
         PhysicsUtils.isFiniteVectorF32(this._gravity) && this._nativePhysicsScene.setGravity(this._gravity);
-      this._nativePhysicsScene = Engine._nativePhysics.createPhysicsScene();
+      this._nativePhysicsScene = nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
   }

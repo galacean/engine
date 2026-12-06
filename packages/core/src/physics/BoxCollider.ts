@@ -1,6 +1,5 @@
 import { IBoxShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
-import { Engine } from "../Engine";
 import { Entity } from "../Entity";
 import { Collider } from "./Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
@@ -46,7 +45,7 @@ export class BoxCollider extends Collider {
       return null;
     }
     if (!shape) {
-      return Engine._nativePhysics.createBoxShape(this._id, extents, this._getNativeMaterial());
+      return this.engine._nativePhysics!.createBoxShape(this._id, extents, this._getNativeMaterial());
     }
     shape.setHalfExtents(extents);
     return shape;

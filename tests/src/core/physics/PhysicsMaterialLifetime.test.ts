@@ -154,4 +154,43 @@ describe("PhysicsMaterial lifetime", () => {
       vi.restoreAllMocks();
     }
   });
+
+  it("isolates native physics backends across concurrent Engines and rejects creation after Engine.destroy", async () => {
+    const physicsA = createPhysics();
+    const physicsB = createPhysics();
+    const createOnA = vi.spyOn(physicsA, "createPhysicsMaterial");
+    const createOnB = vi.spyOn(physicsB, "createPhysicsMaterial");
+    let engineA: Engine | undefined;
+    let engineB: Engine | undefined;
+    try {
+      engineA = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: physicsA });
+      const colliderA = addBox(engineA);
+      expect(hitsBox(engineA)).toBe(true);
+      expect(createOnA).toHaveBeenCalledTimes(1);
+
+      engineB = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: physicsB });
+      addBox(engineB);
+      expect(hitsBox(engineB)).toBe(true);
+      expect(createOnB).toHaveBeenCalledTimes(1);
+
+      const materialA = new PhysicsMaterial(engineA);
+      expect(createOnA).toHaveBeenCalledTimes(2);
+      expect(createOnB).toHaveBeenCalledTimes(1);
+      colliderA.material = materialA;
+      expect(hitsBox(engineA)).toBe(true);
+
+      engineA.destroy();
+      expect(() => new PhysicsMaterial(engineA!)).toThrow(/Physics is not initialized/);
+      expect(createOnA).toHaveBeenCalledTimes(2);
+
+      new PhysicsMaterial(engineB);
+      expect(createOnB).toHaveBeenCalledTimes(2);
+    } finally {
+      engineA?.destroy();
+      engineB?.destroy();
+      physicsA.destroy();
+      physicsB.destroy();
+      vi.restoreAllMocks();
+    }
+  });
 });

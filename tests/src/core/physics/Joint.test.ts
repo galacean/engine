@@ -596,7 +596,7 @@ describe("Joint", function () {
 
     const otherEngine = await WebGLEngine.create({
       canvas: document.createElement("canvas"),
-      physics: (Engine as any)._nativePhysics
+      physics: engine._nativePhysics!
     });
     try {
       const foreignBody = otherEngine.sceneManager.activeScene.createRootEntity("foreign").addComponent(Rigidbody);

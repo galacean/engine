@@ -49,8 +49,6 @@ export class Engine extends EventDispatcher {
   static _pixelsPerUnit: number = 100;
   /** @internal */
   static _physicalObjectsMap: Record<number, Collider> = Object.create(null);
-  /** @internal */
-  static _nativePhysics: IPhysics;
 
   /** Input manager of Engine. */
   readonly inputManager: InputManager;
@@ -73,7 +71,7 @@ export class Engine extends EventDispatcher {
   /** @internal */
   _processingPendingDestroys = false;
   /** @internal */
-  _physicsInitialized: boolean = false;
+  _nativePhysics: IPhysics | null;
   /** @internal */
   _hardwareRenderer: IHardwareRenderer;
   /** @internal */
@@ -321,7 +319,7 @@ export class Engine extends EventDispatcher {
     this._textRenderElementPool.clear();
 
     this.xrManager?._update();
-    const { inputManager, _physicsInitialized: physicsInitialized } = this;
+    const { inputManager, _nativePhysics: nativePhysics } = this;
     inputManager._update();
 
     this._refreshActivePostProcessPasses();
@@ -338,7 +336,7 @@ export class Engine extends EventDispatcher {
     }
 
     // Update physics and fire `onPhysicsUpdate`
-    if (physicsInitialized) {
+    if (nativePhysics) {
       for (let i = 0; i < sceneCount; i++) {
         const scene = scenes[i];
         if (!scene.isActive || scene.destroyed) continue;
@@ -498,6 +496,7 @@ export class Engine extends EventDispatcher {
     Collider._clear(this);
     PhysicsScene._clearPools();
     this._resourceManager._destroy();
+    this._nativePhysics = null;
 
     this.inputManager._destroy();
     this._batcherManager.destroy();
@@ -633,15 +632,7 @@ export class Engine extends EventDispatcher {
     if (physics) {
       initializePromises.push(
         physics.initialize().then(() => {
-          if (Engine._nativePhysics !== physics) {
-            if (Engine._nativePhysics) {
-              console.warn(
-                "A physics engine has already been configured. All physics operations will now be handled by the newly specified physics engine."
-              );
-            }
-            Engine._nativePhysics = physics;
-          }
-          this._physicsInitialized = true;
+          this._nativePhysics = physics;
           return this;
         })
       );

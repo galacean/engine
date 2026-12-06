@@ -77,9 +77,9 @@ label: Physics
 
 <Callout type="warning">
   在引擎帧更新期间调用 `entity.destroy()` 或 `component.destroy()`
-  会延迟到整帧渲染结束后再真正销毁。如果在物理回调内销毁实体，需要立即退出**同一步后续回调、本帧剩余物理子步、场景查询与当帧渲染**，请先设置
-  `entity.isActive = false` 再调用 `entity.destroy()`（销毁单个组件时同理先设置 `component.enabled = false` 再调用
-  `component.destroy()`）。
+  会延迟到整帧渲染结束后再真正销毁。在物理回调内销毁实体时，如需让实体立即退出**同一步后续回调、本帧剩余物理子步、场景查询与当帧渲染**，请先设置
+  `entity.isActive = false` 再调用 `entity.destroy()`；移除单个组件时，先设置 `component.enabled = false` 再调用
+  `component.destroy()`，可让单个物理或渲染组件立即退出**本帧剩余物理子步、场景查询与当帧渲染**（或让单个脚本跳过后续回调）。
 </Callout>
 
 碰撞器的物理 Actor 改变时，旧的触发器重叠会静默结束。添加或移除所属刚体、将碰撞器重挂到另一个刚体下，都属于这种情况。如果新 Actor 上的形状仍然重叠，双方在下一物理步都会重新收到 `onTriggerEnter`。在同一个 Actor 上替换几何形状时，仍然重叠就继续派发 `onTriggerStay`，分离则派发 `onTriggerExit`。

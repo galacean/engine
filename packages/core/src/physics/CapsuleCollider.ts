@@ -1,7 +1,6 @@
 import { ICapsuleShape, IPhysicsShape, ISphereShape } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
-import { Engine } from "../Engine";
 import { Collider } from "./Collider";
 import { CapsuleColliderDirection } from "./enums/CapsuleColliderDirection";
 import { PhysicsUtils } from "./PhysicsUtils";
@@ -116,7 +115,7 @@ export class CapsuleCollider extends Collider {
     const isSphere = halfHeight === 0;
     if (!shape || this._nativeIsSphere !== isSphere) {
       this._nativeIsSphere = isSphere;
-      const physics = Engine._nativePhysics;
+      const physics = this.engine._nativePhysics!;
       const material = this._getNativeMaterial();
       return isSphere
         ? physics.createSphereShape(this._id, radius, material)

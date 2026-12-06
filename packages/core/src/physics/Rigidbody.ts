@@ -4,7 +4,6 @@ import { ignoreClone } from "../clone/CloneDecorators";
 import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
-import { Engine } from "../Engine";
 import { Entity } from "../Entity";
 import type { Scene } from "../Scene";
 import { Transform } from "../Transform";
@@ -408,7 +407,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @internal
    */
   constructor(entity: Entity) {
-    if (!entity.engine._physicsInitialized) {
+    if (!entity.engine._nativePhysics) {
       throw new Error("Physics is not initialized on this Engine.");
     }
     if (entity.getComponent(Rigidbody)) {
@@ -588,7 +587,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       const transform = this.entity.transform;
       const position = transform.worldPosition;
       const rotation = transform.worldRotationQuaternion;
-      this._nativeActor = actor = Engine._nativePhysics.createDynamicActor(position, rotation);
+      this._nativeActor = actor = this.engine._nativePhysics!.createDynamicActor(position, rotation);
       this._nativePosition = position.clone();
       this._nativeRotation = rotation.clone();
 
