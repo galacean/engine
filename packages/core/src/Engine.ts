@@ -603,7 +603,7 @@ export class Engine extends EventDispatcher {
         // Overlay UI 默认由管线的 "UIRender" 步骤绘制（BaseRenderPipeline.createUIRenderStep）。
         // 这里只在没有任何管线处理它时兜底，避免重复绘制：自定义管线覆写了 _drawRenderPass
         // 且没有装 UI 步骤时，行为退回改动前。
-        const lastCamera = cameras[cameras.length - 1];
+        const lastCamera = cameras.length > 0 ? cameras.get(cameras.length - 1) : undefined;
         const pipeline = lastCamera?._renderPipeline;
         const handledByPipeline =
           pipeline instanceof BaseRenderPipeline && pipeline.getStep("UIRender")?.enabled === true;

@@ -2,6 +2,7 @@ import { Vector2, Vector4 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
@@ -72,6 +73,8 @@ export abstract class BaseRenderPipeline {
   private _sort2DByY = false;
   private _castShadows = true;
   private _ambientOcclusionEnabled = true;
+  /** 相机还没挂到场景上时挂起的 asset，等首次渲染时再写入场景与相机 */
+  private _pendingAsset: RenderPipelineAsset | null = null;
 
   /**
    * 本管线是否渲染阴影贴图。
@@ -146,7 +149,18 @@ export abstract class BaseRenderPipeline {
   constructor(camera: Camera, asset?: RenderPipelineAsset) {
     this._camera = camera;
     this._asset = asset ?? new RenderPipelineAsset();
-    this._asset.applyTo(camera.scene!, camera);
+    // 只有调用方显式传入 asset 才写入场景与相机：默认 asset 只是配置容器，
+    // 在构造时无条件 apply 会把 Camera 自己的 enableHDR / msaaSamples 覆盖掉。
+    // 克隆等流程里相机尚未挂到场景上（camera.scene 为 undefined），此时先挂起，
+    // 等第一次真正渲染时再应用。
+    if (asset) {
+      const scene = camera.scene;
+      if (scene) {
+        asset.applyTo(scene, camera);
+      } else {
+        this._pendingAsset = asset;
+      }
+    }
     const { engine } = camera;
     const shaders = Engine._builtinShaders;
     this._cullingResults = new CullingResults();
@@ -189,6 +203,17 @@ export abstract class BaseRenderPipeline {
     }
     this._customPasses.length = 0;
 
+    // 内置 pass 也要一并销毁：它们各自持有材质、临时 RT 与场景级 shaderData 绑定，
+    // 相机销毁后不清理会让阴影图、AO 纹理继续留在场景的 shaderData 里，
+    // 对应材质也不会释放，下一次 gc 收不回来。
+    if (this._camera) {
+      this._finalPass.destroy();
+      this._saoPass.destroy(this._camera);
+      this._cascadedShadowCasterPass.release();
+      this._depthOnlyPass.release();
+      this._opaqueTexturePass.release();
+    }
+
     this._camera = null!;
   }
 
@@ -210,6 +235,9 @@ export abstract class BaseRenderPipeline {
     const scene = this._camera?.scene;
     if (scene) {
       value.applyTo(scene, this._camera);
+      this._pendingAsset = null;
+    } else {
+      this._pendingAsset = value;
     }
   }
 
@@ -316,6 +344,11 @@ export abstract class BaseRenderPipeline {
     const camera = this._camera;
     const { engine, renderTarget } = camera;
     const scene = camera.scene!;
+    // 挂起的 asset 在这里落地：此时相机一定已经属于某个场景
+    if (this._pendingAsset) {
+      this._pendingAsset.applyTo(scene, camera);
+      this._pendingAsset = null;
+    }
     const independentCanvasEnabled = camera._isIndependentCanvasEnabled();
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
@@ -346,6 +379,9 @@ export abstract class BaseRenderPipeline {
 
     if (this._castShadows && scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
+    } else {
+      // 阴影关掉后必须把上帧的阴影图还给池，否则它一直占着显存且不会被 gc 回收
+      this._cascadedShadowCasterPass.release();
     }
     this._runCustomPasses(context, cullingResults, PipelinePassOrder.ShadowCaster);
 
@@ -613,16 +649,31 @@ export abstract class BaseRenderPipeline {
           const { engine, renderTarget: cameraRenderTarget } = camera;
           const blitSource = frame.needFinalPass ? cameraRenderTarget : frame.outputTarget;
           if (blitSource && blitSource !== cameraRenderTarget) {
-            Blitter.blitTexture(
+            // 全视口输出会覆盖整个目标，可以直接丢弃旧内容；部分视口必须保留视口外的像素
+            const colorLoadAction = PipelineUtils.isDefaultViewport(camera.viewport)
+              ? RenderBufferLoadAction.DontCare
+              : RenderBufferLoadAction.Load;
+            Blitter._blitTexture(
               engine,
               <Texture2D>blitSource.getColorTexture(0),
               cameraRenderTarget,
               0,
-              camera.viewport
+              camera.viewport,
+              null,
+              0,
+              undefined,
+              colorLoadAction
             );
           }
-          cameraRenderTarget?._blitRenderTarget();
-          cameraRenderTarget?.generateMipmaps();
+          // 解析相机目标的 MSAA 并保留结果；这一步同时把深度/模板声明为不再需要
+          if (cameraRenderTarget) {
+            engine._hardwareRenderer.finishRenderTarget(
+              cameraRenderTarget,
+              RenderBufferStoreAction.StoreAndResolve,
+              RenderBufferStoreAction.StoreAndResolve
+            );
+            cameraRenderTarget.generateMipmaps();
+          }
         }
       },
       BaseRenderPipeline.createUIRenderStep(pipeline)
@@ -728,22 +779,9 @@ export abstract class BaseRenderPipeline {
 
     context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
 
-    // 清颜色
-    if (finalClearFlags !== CameraClearFlags.None) {
-      const premultiplyColor = Background._premultiplySolidColor;
-      const { solidColor } = background;
-      const { a } = solidColor;
-      premultiplyColor.set(solidColor.r * a, solidColor.g * a, solidColor.b * a, a);
-      rhi.clearRenderTarget(engine, finalClearFlags, premultiplyColor);
-    }
-
+    // 保留颜色时先把相机目标已有的画面搬进内部 RT，再执行清屏。
+    // 顺序不能反：清屏会清掉刚搬进来的内容；而两者互斥（blit 只在不清颜色时发生）。
     if (internalColorTarget) {
-      // 内部 RT 缺失深度/模板缓冲（后处理、HDR、sRGB 转换等原因），强制补清
-      const keepDSFlags = ~finalClearFlags & CameraClearFlags.DepthStencil;
-      if (keepDSFlags) {
-        rhi.clearRenderTarget(engine, keepDSFlags);
-      }
-
       const keepColorFlag = ~finalClearFlags & CameraClearFlags.Color;
       if (keepColorFlag) {
         if (this._shouldCopyBackgroundColor) {
@@ -764,8 +802,25 @@ export abstract class BaseRenderPipeline {
         }
         // 内部目标被 renderScale 缩放过时，后台缓冲与它尺寸不一致，
         // blitFramebuffer 在这种尺寸下是非法操作，背景直接交给本帧的 Background 步骤重画。
+        context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
       }
-      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
+    }
+
+    // 清颜色
+    if (finalClearFlags !== CameraClearFlags.None) {
+      const premultiplyColor = Background._premultiplySolidColor;
+      const { solidColor } = background;
+      const { a } = solidColor;
+      premultiplyColor.set(solidColor.r * a, solidColor.g * a, solidColor.b * a, a);
+      rhi.clearRenderTarget(engine, finalClearFlags, premultiplyColor);
+    }
+
+    if (internalColorTarget) {
+      // 内部 RT 缺失深度/模板缓冲（后处理、HDR、sRGB 转换等原因），强制补清
+      const keepDSFlags = ~finalClearFlags & CameraClearFlags.DepthStencil;
+      if (keepDSFlags) {
+        rhi.clearRenderTarget(engine, keepDSFlags);
+      }
     }
 
     return { colorTarget, colorViewport };
@@ -797,8 +852,12 @@ export abstract class BaseRenderPipeline {
     mipLevel?: number
   ): void {
     if (camera.opaqueTextureEnabled) {
-      // 先 blit 一次以解析 MSAA
-      colorTarget._blitRenderTarget();
+      // 先解析 MSAA（保留 MSAA 缓冲供透明阶段继续使用），再拷成不透明纹理
+      camera.engine._hardwareRenderer.finishRenderTarget(
+        colorTarget,
+        RenderBufferStoreAction.StoreAndResolve,
+        RenderBufferStoreAction.StoreAndResolve
+      );
 
       const opaqueTexturePass = this._opaqueTexturePass;
       opaqueTexturePass.onConfig(camera, colorTarget.getColorTexture(0)!);
@@ -807,7 +866,10 @@ export abstract class BaseRenderPipeline {
       // 切回原渲染目标
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
+      // 结果没画出来
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+      // 不透明纹理关掉后同样要把上一帧的临时 RT 还回池里
+      this._opaqueTexturePass.release();
     }
   }
 
@@ -823,6 +885,16 @@ export abstract class BaseRenderPipeline {
     const needFinalPass = camera._needFinalPass();
     const { postProcessManager } = camera.scene!;
 
+    // 透明阶段画完先解析内部目标并丢弃临时的深度/模板，后处理与最终 blit 都拿它当源图。
+    // 这一步同时负责向驱动声明深度/模板不再需要（invalidate），省掉一次无用的回写。
+    if (internalColorTarget) {
+      camera.engine._hardwareRenderer.finishRenderTarget(
+        internalColorTarget,
+        RenderBufferStoreAction.Resolve,
+        RenderBufferStoreAction.Discard
+      );
+    }
+
     // 内部颜色目标还没建出来时不能进后处理链：
     // 首帧 RT 尚未分配就把 null 当源图去采样，会得到整帧全黑。
     if (camera.enablePostProcess && internalColorTarget && postProcessManager._isValid()) {
@@ -831,9 +903,6 @@ export abstract class BaseRenderPipeline {
     } else {
       // 可能是内部 RT、相机目标或 null
       outputTarget = colorTarget;
-      if (internalColorTarget) {
-        internalColorTarget._blitRenderTarget();
-      }
       postProcessManager._releaseSwapRenderTarget();
       postProcessManager._releaseOutputRenderTarget();
     }
