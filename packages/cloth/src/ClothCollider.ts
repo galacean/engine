@@ -7,12 +7,18 @@ import {
   Entity,
   Quaternion,
   SphereColliderShape,
+  Transform,
   Vector3
 } from "@galacean/engine";
 
-abstract class BaseClothCollider extends Component {
-  private static _center = new Vector3();
+function worldScaleMax(m: Float32Array): number {
+  const sx = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+  const sy = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+  const sz = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+  return Math.sqrt(Math.max(sx, sy, sz));
+}
 
+abstract class BaseClothCollider extends Component {
   /** Tangential Coulomb friction coefficient. */
   friction = 0.2;
   /** @internal */
@@ -33,15 +39,28 @@ abstract class BaseClothCollider extends Component {
    */
   _writePose(data: Float32Array, offset: number): void {
     const transform = this.entity.transform;
-    const center = BaseClothCollider._center;
-    Vector3.transformCoordinate(this._offset, transform.worldMatrix, center);
-    center.copyToArray(data, offset);
+    const m = transform.worldMatrix.elements;
+    const o = this._offset;
+    const ox = o.x,
+      oy = o.y,
+      oz = o.z;
+    if (ox === 0 && oy === 0 && oz === 0) {
+      data[offset] = m[12];
+      data[offset + 1] = m[13];
+      data[offset + 2] = m[14];
+    } else {
+      data[offset] = ox * m[0] + oy * m[4] + oz * m[8] + m[12];
+      data[offset + 1] = ox * m[1] + oy * m[5] + oz * m[9] + m[13];
+      data[offset + 2] = ox * m[2] + oy * m[6] + oz * m[10] + m[14];
+    }
     transform.worldRotationQuaternion.copyToArray(data, offset + 3);
-    data.fill(0, offset + 7, offset + 10);
-    this._writeDimensions(transform.lossyWorldScale, data, offset + 7);
+    data[offset + 7] = 0;
+    data[offset + 8] = 0;
+    data[offset + 9] = 0;
+    this._writeDimensions(transform, m, data, offset + 7);
   }
 
-  protected abstract _writeDimensions(scale: Vector3, data: Float32Array, offset: number): void;
+  protected abstract _writeDimensions(transform: Transform, m: Float32Array, data: Float32Array, offset: number): void;
 }
 
 export class ClothSphereCollider extends BaseClothCollider {
@@ -49,14 +68,12 @@ export class ClothSphereCollider extends BaseClothCollider {
   /** @internal */
   readonly _kind = 0;
 
-  protected _writeDimensions(scale: Vector3, data: Float32Array, offset: number): void {
-    data[offset] = this.radius * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+  protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
+    data[offset] = this.radius * worldScaleMax(m);
   }
 }
 
 export class ClothCapsuleCollider extends BaseClothCollider {
-  private static _start = new Vector3();
-  private static _direction = new Vector3();
   private static _axis = new Vector3();
   private static _rotation = new Quaternion();
   private static _swing = new Quaternion();
@@ -91,29 +108,46 @@ export class ClothCapsuleCollider extends BaseClothCollider {
     }
     const start = this.entity.transform;
     const finish = end.transform;
-    const a = ClothCapsuleCollider._start;
-    const direction = ClothCapsuleCollider._direction;
-    Vector3.transformCoordinate(this.offset, start.worldMatrix, a);
-    Vector3.transformCoordinate(this._endOffset, finish.worldMatrix, direction);
-    data[offset] = (a.x + direction.x) * 0.5;
-    data[offset + 1] = (a.y + direction.y) * 0.5;
-    data[offset + 2] = (a.z + direction.z) * 0.5;
-    direction.subtract(a);
-    const length = direction.length();
+    const sm = start.worldMatrix.elements;
+    const fm = finish.worldMatrix.elements;
+    const so = this.offset;
+    const sox = so.x,
+      soy = so.y,
+      soz = so.z;
+    const ax = sox === 0 && soy === 0 && soz === 0 ? sm[12] : sox * sm[0] + soy * sm[4] + soz * sm[8] + sm[12];
+    const ay = sox === 0 && soy === 0 && soz === 0 ? sm[13] : sox * sm[1] + soy * sm[5] + soz * sm[9] + sm[13];
+    const az = sox === 0 && soy === 0 && soz === 0 ? sm[14] : sox * sm[2] + soy * sm[6] + soz * sm[10] + sm[14];
+    const eo = this._endOffset;
+    const eox = eo.x,
+      eoy = eo.y,
+      eoz = eo.z;
+    const bx = eox === 0 && eoy === 0 && eoz === 0 ? fm[12] : eox * fm[0] + eoy * fm[4] + eoz * fm[8] + fm[12];
+    const by = eox === 0 && eoy === 0 && eoz === 0 ? fm[13] : eox * fm[1] + eoy * fm[5] + eoz * fm[9] + fm[13];
+    const bz = eox === 0 && eoy === 0 && eoz === 0 ? fm[14] : eox * fm[2] + eoy * fm[6] + eoz * fm[10] + fm[14];
+
+    data[offset] = (ax + bx) * 0.5;
+    data[offset + 1] = (ay + by) * 0.5;
+    data[offset + 2] = (az + bz) * 0.5;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const length = Math.hypot(dx, dy, dz);
 
     const q = ClothCapsuleCollider._rotation;
     if (prevRotOffset >= 0) q.copyFromArray(data, prevRotOffset);
     else q.copyFrom(start.worldRotationQuaternion);
     q.normalize();
     if (length > 1e-6) {
-      direction.scale(1 / length);
+      const invLen = 1 / length;
+      const nx = dx * invLen,
+        ny = dy * invLen,
+        nz = dz * invLen;
       const axis = ClothCapsuleCollider._axis;
       Vector3.transformByQuat(axis.set(0, 1, 0), q, axis);
-      const dot = Vector3.dot(axis, direction);
+      const dot = axis.x * nx + axis.y * ny + axis.z * nz;
       const swing = ClothCapsuleCollider._swing;
       if (dot > -1 + 1e-6) {
-        Vector3.cross(axis, direction, axis);
-        swing.set(axis.x, axis.y, axis.z, 1 + dot).normalize();
+        swing.set(axis.y * nz - axis.z * ny, axis.z * nx - axis.x * nz, axis.x * ny - axis.y * nx, 1 + dot).normalize();
       } else {
         if (Math.abs(axis.x) < 0.9) axis.set(0, axis.z, -axis.y);
         else axis.set(axis.y, -axis.x, 0);
@@ -124,11 +158,8 @@ export class ClothCapsuleCollider extends BaseClothCollider {
       q.normalize();
     }
     q.copyToArray(data, offset + 3);
-    const startScale = start.lossyWorldScale;
-    const endScale = finish.lossyWorldScale;
-    data[offset + 7] = this.radius * Math.max(Math.abs(startScale.x), Math.abs(startScale.y), Math.abs(startScale.z));
-    data[offset + 8] =
-      (this.endRadius ?? this.radius) * Math.max(Math.abs(endScale.x), Math.abs(endScale.y), Math.abs(endScale.z));
+    data[offset + 7] = this.radius * worldScaleMax(sm);
+    data[offset + 8] = (this.endRadius ?? this.radius) * worldScaleMax(fm);
     data[offset + 9] = length > 1e-6 ? 0.5 * length : 0;
   }
 
@@ -137,7 +168,13 @@ export class ClothCapsuleCollider extends BaseClothCollider {
     this.endEntity = null;
   }
 
-  protected override _writeDimensions(scale: Vector3, data: Float32Array, offset: number): void {
+  protected override _writeDimensions(
+    transform: Transform,
+    _m: Float32Array,
+    data: Float32Array,
+    offset: number
+  ): void {
+    const scale = transform.lossyWorldScale;
     const radial = Math.max(Math.abs(scale.x), Math.abs(scale.z));
     const end = this.endRadius ?? this.radius;
     data[offset] = radial * (scale.y < 0 ? end : this.radius);
@@ -160,10 +197,10 @@ export class ClothBoxCollider extends BaseClothCollider {
     if (this._size !== value) this._size.copyFrom(value);
   }
 
-  protected _writeDimensions(scale: Vector3, data: Float32Array, offset: number): void {
-    data[offset] = 0.5 * this._size.x * Math.abs(scale.x);
-    data[offset + 1] = 0.5 * this._size.y * Math.abs(scale.y);
-    data[offset + 2] = 0.5 * this._size.z * Math.abs(scale.z);
+  protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
+    data[offset] = 0.5 * this._size.x * Math.hypot(m[0], m[1], m[2]);
+    data[offset + 1] = 0.5 * this._size.y * Math.hypot(m[4], m[5], m[6]);
+    data[offset + 2] = 0.5 * this._size.z * Math.hypot(m[8], m[9], m[10]);
   }
 }
 

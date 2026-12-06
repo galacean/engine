@@ -228,7 +228,6 @@ export function writeTargetConfigs(
 
 export function samplePins(views: ClothMemoryViews, pins: BoundPin[], snap: boolean): boolean {
   const { words, floats, addresses } = views;
-  const point = _point;
   let moved = false;
   for (let i = 0, n = pins.length, offset = addresses[ClothSlot.Pins] >>> 2; i < n; i++, offset += ClothStride.Pin) {
     const pin = pins[i];
@@ -237,8 +236,20 @@ export function samplePins(views: ClothMemoryViews, pins: BoundPin[], snap: bool
       floats[offset + 1] = pin.weight;
     }
     if (!pin.target.destroyed) {
-      Vector3.transformCoordinate(pin.local, pin.target.transform.worldMatrix, point);
-      point.copyToArray(floats, offset + 5);
+      const m = pin.target.transform.worldMatrix.elements;
+      const local = pin.local;
+      const lx = local.x,
+        ly = local.y,
+        lz = local.z;
+      if (lx === 0 && ly === 0 && lz === 0) {
+        floats[offset + 5] = m[12];
+        floats[offset + 6] = m[13];
+        floats[offset + 7] = m[14];
+      } else {
+        floats[offset + 5] = lx * m[0] + ly * m[4] + lz * m[8] + m[12];
+        floats[offset + 6] = lx * m[1] + ly * m[5] + lz * m[9] + m[13];
+        floats[offset + 7] = lx * m[2] + ly * m[6] + lz * m[10] + m[14];
+      }
     } else if (snap) {
       const rest = (addresses[ClothSlot.Rest] >>> 2) + pin.particle * 3;
       floats.copyWithin(offset + 5, rest, rest + 3);

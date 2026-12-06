@@ -326,14 +326,20 @@ export class Cloth extends Component {
     }
     const vertices = surface.memory.views.vertices;
     const stride = surface.render.tangents ? 10 : 6;
-    for (let i = 0, src = 0, dst = 0; i < count; i++, src += stride, dst += 3) {
-      outPositions[dst] = vertices[src];
-      outPositions[dst + 1] = vertices[src + 1];
-      outPositions[dst + 2] = vertices[src + 2];
-      if (outNormals) {
+    if (outNormals) {
+      for (let i = 0, src = 0, dst = 0; i < count; i++, src += stride, dst += 3) {
+        outPositions[dst] = vertices[src];
+        outPositions[dst + 1] = vertices[src + 1];
+        outPositions[dst + 2] = vertices[src + 2];
         outNormals[dst] = vertices[src + 3];
         outNormals[dst + 1] = vertices[src + 4];
         outNormals[dst + 2] = vertices[src + 5];
+      }
+    } else {
+      for (let i = 0, src = 0, dst = 0; i < count; i++, src += stride, dst += 3) {
+        outPositions[dst] = vertices[src];
+        outPositions[dst + 1] = vertices[src + 1];
+        outPositions[dst + 2] = vertices[src + 2];
       }
     }
     return count;
