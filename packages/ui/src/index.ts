@@ -1,5 +1,17 @@
-import { Engine, Entity, Loader, Material } from "@galacean/engine";
+import {
+  BasicRenderPipeline,
+  ComponentsManager,
+  DisorderedArray,
+  Engine,
+  Entity,
+  Loader,
+  Material,
+  type Scene
+} from "@galacean/engine";
 import * as GUIComponent from "./component";
+import type { UICanvas } from "./component/UICanvas";
+import { getForwardMaskMode, UIMaskClipMode } from "./component/advanced/mask/UIMaskClipMode";
+import { UIOverlayPass } from "./rendering/UIOverlayPass";
 export * from "./component";
 export { UIMaskMode } from "./enums/UIMaskMode";
 export { UIMaskShape } from "./enums/UIMaskShape";
@@ -14,6 +26,11 @@ export { UIPointerEventEmitter } from "./input/UIPointerEventEmitter";
  */
 export class EngineExtension {
   _uiDefaultMaterial: Material;
+
+  _drawOverlay(this: Engine, scene: Scene): void {
+    UIOverlayPass.render(this, scene);
+  }
+
   _getUIDefaultMaterial(this: Engine): Material {
     if (!this._uiDefaultMaterial) {
       const material = new Material(this, Engine._builtinShaders.ui);
@@ -38,7 +55,70 @@ export class EntityExtension {
   }
 }
 
+class ComponentsManagerExtension {
+  addUICanvas(this: ComponentsManager, canvas: UICanvas, isOverlay: boolean): void {
+    const canvases = isOverlay
+      ? (this._overlayCanvases ??= new DisorderedArray<UICanvas>())
+      : (this._canvases ??= new DisorderedArray<UICanvas>());
+    if (isOverlay) this._overlayCanvasesSortingDirty = true;
+    canvas._canvasIndex = canvases.length;
+    canvases.add(canvas);
+  }
+
+  removeUICanvas(this: ComponentsManager, canvas: UICanvas, isOverlay: boolean): void {
+    const canvases = isOverlay ? this._overlayCanvases! : this._canvases!;
+    if (isOverlay) this._overlayCanvasesSortingDirty = true;
+    const replaced = canvases.deleteByIndex(canvas._canvasIndex);
+    if (replaced) replaced._canvasIndex = canvas._canvasIndex;
+    canvas._canvasIndex = -1;
+    canvases.garbageCollection();
+  }
+
+  sortOverlayUICanvases(this: ComponentsManager): void {
+    if (this._overlayCanvasesSortingDirty) {
+      const canvases = this._overlayCanvases!;
+      canvases.sort((a, b) => a.sortOrder - b.sortOrder);
+      for (let i = 0, n = canvases.length; i < n; i++) {
+        canvases.get(i)._canvasIndex = i;
+      }
+      this._overlayCanvasesSortingDirty = false;
+    }
+  }
+}
+
+class BasicRenderPipelineExtension {
+  _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"]): void {
+    const camera = context.camera;
+    const canvases = camera.scene!._componentsManager._canvases;
+    if (!canvases) return;
+
+    const elements = canvases._elements;
+    const { cullingMask } = camera;
+    for (let i = canvases.length - 1; i >= 0; i--) {
+      const canvas = elements[i];
+      if (!(cullingMask & canvas.entity.layer) || !canvas._canRender(camera)) continue;
+
+      canvas._prepareRender(context);
+      const canvasElements = canvas._batchedRenderElements;
+      for (let j = 0, n = canvasElements.length; j < n; j++) {
+        const element = canvasElements[j];
+        this._cullingResults.forwardNeedsStencil ||= getForwardMaskMode(element) === UIMaskClipMode.Stencil;
+        this._pushRenderElementByType(element, element.subShader);
+      }
+    }
+  }
+}
+
 declare module "@galacean/engine" {
+  /** @internal */
+  interface ComponentsManager {
+    _canvases?: DisorderedArray<UICanvas>;
+    _overlayCanvases?: DisorderedArray<UICanvas>;
+    _overlayCanvasesSortingDirty?: boolean;
+    addUICanvas(canvas: UICanvas, isOverlay: boolean): void;
+    removeUICanvas(canvas: UICanvas, isOverlay: boolean): void;
+    sortOverlayUICanvases(): void;
+  }
   interface Engine {
     /** @internal */
     _uiDefaultMaterial: Material;
@@ -56,6 +136,7 @@ declare module "@galacean/engine" {
 function ApplyMixins(derivedCtor: any, baseCtors: any[]): void {
   baseCtors.forEach((baseCtor) => {
     Object.getOwnPropertyNames(baseCtor.prototype).forEach((name) => {
+      if (name === "constructor") return;
       Object.defineProperty(
         derivedCtor.prototype,
         name,
@@ -66,6 +147,8 @@ function ApplyMixins(derivedCtor: any, baseCtors: any[]): void {
 }
 
 ApplyMixins(Engine, [EngineExtension]);
+ApplyMixins(BasicRenderPipeline, [BasicRenderPipelineExtension]);
+ApplyMixins(ComponentsManager, [ComponentsManagerExtension]);
 ApplyMixins(Entity, [EntityExtension]);
 
 /**
