@@ -36,7 +36,8 @@ import {
   writeTopologyBuffers,
   writeZones
 } from "./ClothAbi";
-import { ClothMemory, ClothRuntime, getBatchKernel, getFabricKernel } from "./ClothRuntime";
+import { ClothMemory, ClothRuntime, getBatchKernel, getExtendedKernel, getFabricKernel } from "./ClothRuntime";
+import { ClothConvexCollider } from "./ClothCollider";
 import {
   ClothSurface,
   PreparedSurface,
@@ -47,6 +48,7 @@ import {
   registerSceneCloth,
   releaseFabric,
   retainFabric,
+  submitSceneInterCollision,
   unregisterSceneCloth
 } from "./ClothScheduler";
 import { ClothWindZone } from "./ClothWindZone";
@@ -234,6 +236,20 @@ export class Cloth extends Component {
   angularInertia = 1;
   /** Multiplier on outward centrifugal flare under frame rotation relative to angular transport. */
   centrifugalInertia = 1;
+  /** Free-particle speed threshold (world units/s) below which the cloth auto-sleeps after 0.4 s of stillness. 0 disables. */
+  sleepThreshold = 0;
+  /** Minimum separation distance between non-adjacent particles for self-collision. 0 disables. */
+  selfCollisionDistance = 0;
+  /** Self-collision projection stiffness in `[0, 1]`. */
+  selfCollisionStiffness = 0.5;
+  /** Minimum separation distance for collision against other Cloth components in the same group. 0 disables. */
+  interCollisionDistance = 0;
+  /** Inter-cloth collision projection stiffness in `[0, 1]`. */
+  interCollisionStiffness = 0.5;
+  /** Group identifier restricting inter-cloth collisions to matching groups. */
+  interCollisionGroup = 0;
+  /** Swept TOI continuous collision detection for fast spheres and capsules. */
+  continuousCollision = false;
 
   private _renderer: MeshRenderer | null = null;
   private _proxyMesh: ModelMesh | null = null;
@@ -362,6 +378,25 @@ export class Cloth extends Component {
     if (this._linearInertia !== value) this._linearInertia.copyFrom(value);
   }
 
+  /** Whether the solver is currently suspended due to frustum culling or stillness auto-sleep. */
+  get isSleeping(): boolean {
+    const surface = this._binding;
+    if (!(surface instanceof ClothSurface)) return false;
+    return surface.wakeRemaining === null || surface.stillAsleep;
+  }
+
+  /** Resume a sleeping cloth solver immediately. */
+  wakeUp(): void {
+    const surface = this._binding;
+    if (!(surface instanceof ClothSurface)) return;
+    if (surface.stillAsleep) {
+      surface.leaveBatch();
+      ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
+      surface.stillAsleep = false;
+    }
+    surface.wakeRemaining = Math.max(surface.wakeRemaining ?? 0, 1 / this.solverFrequency);
+  }
+
   /** Replace anchors. Per-vertex weights also pin vertices without explicit entries to the renderer entity. */
   setPins(pins: readonly ClothPin[], weights: Weights = null): void {
     const owned: ClothPin[] = [];
@@ -447,6 +482,7 @@ export class Cloth extends Component {
     }
     samplePins(surface.memory.views, surface.pins, true);
     surface.wakeRemaining = 1 / this.solverFrequency;
+    surface.stillAsleep = false;
     surface.publish();
   }
 
@@ -456,6 +492,7 @@ export class Cloth extends Component {
     if (!(surface instanceof ClothSurface)) return;
     surface.leaveBatch();
     ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
+    surface.stillAsleep = false;
     surface.reference = null;
     this._sampleReference(surface);
     this._snapMotionSamples(surface);
@@ -466,6 +503,7 @@ export class Cloth extends Component {
     const surface = this._binding;
     if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
     surface.leaveBatch();
+    surface.stillAsleep = false;
     const ref = this._resolveReference(surface);
     const api = ClothRuntime._api;
     const memory = surface.memory;
@@ -624,6 +662,11 @@ export class Cloth extends Component {
       !surface.inertiaActive &&
       !(this.collisionMassScale > 0) &&
       (this.compressionCompliance === null || this.compressionCompliance === this.stretchCompliance) &&
+      !(this.sleepThreshold > 0) &&
+      !(this.selfCollisionDistance > 0) &&
+      !(this.interCollisionDistance > 0) &&
+      !this.continuousCollision &&
+      !surface.hasConvexColliders &&
       getBatchKernel(ClothRuntime._api)
     ) {
       scene.submit(surface, count);
@@ -640,12 +683,23 @@ export class Cloth extends Component {
       zones
     );
     this._finishStep(surface, count, consumed, created);
+    if (this.interCollisionDistance > 0 && this.interCollisionStiffness > 0) {
+      submitSceneInterCollision(
+        this.scene!,
+        surface,
+        this.interCollisionDistance,
+        this.interCollisionStiffness,
+        this.interCollisionGroup
+      );
+    }
   }
 
   /**
    * @internal
    */
   _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean): void {
+    const ext = this.sleepThreshold > 0 ? getExtendedKernel(ClothRuntime._api) : undefined;
+    surface.stillAsleep = ext ? ext.cloth_is_sleeping(surface.memory.handle) !== 0 : false;
     if (consumed > 0) {
       advanceHistory(
         surface.memory.views,
@@ -1102,10 +1156,12 @@ export class Cloth extends Component {
 
   private _sampleColliders(surface: ClothSurface): number {
     let cap = 0;
+    let planeCap = 0;
     const owners = this._colliders;
     for (let i = 0, n = owners.length; i < n; i++) {
       const owner = owners[i];
       cap += "shapes" in owner ? owner.shapes.length : 1;
+      if (owner instanceof ClothConvexCollider) planeCap += owner.planes.length;
     }
     const memory = surface.memory;
     if (cap > surface.colliderCapacity) {
@@ -1113,6 +1169,14 @@ export class Cloth extends Component {
       ClothRuntime._api.cloth_reserve(memory.handle, cap, 0, 0);
       surface.colliderCapacity = cap;
     }
+    if (planeCap > surface.convexPlaneCapacity) {
+      const ext = getExtendedKernel(ClothRuntime._api);
+      if (!ext) throw new Error("ClothConvexCollider requires a cloth WASM binary with convex plane support.");
+      surface.leaveBatch();
+      ext.cloth_reserve_planes(memory.handle, planeCap);
+      surface.convexPlaneCapacity = planeCap;
+    }
+    surface.hasConvexColliders = planeCap > 0;
     return writeColliders(memory.views, owners, this.scene!, surface.colliderOwners, surface.colliderSources);
   }
 

@@ -13,7 +13,14 @@ import {
   SetDataOptions
 } from "@galacean/engine";
 import { BoundPin, SceneCollider } from "./ClothAbi";
-import { BatchKernel, ClothMemory, ClothRuntime, FabricKernel, getBatchKernel } from "./ClothRuntime";
+import {
+  BatchKernel,
+  ClothMemory,
+  ClothRuntime,
+  FabricKernel,
+  getBatchKernel,
+  getExtendedKernel
+} from "./ClothRuntime";
 import { ClothTopology } from "./TopologyBaker";
 
 export interface ClothStepOwner {
@@ -81,6 +88,8 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   bounds = new BoundingBox();
   pins: BoundPin[] = [];
   colliderCapacity = 0;
+  convexPlaneCapacity = 0;
+  hasConvexColliders = false;
   zoneCapacity = 0;
   pinCapacity = 0;
   sharedFabric: SharedFabricEntry | null = null;
@@ -94,6 +103,7 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   cullObservedFrame = -1;
   /** Remaining motion to simulate before culling can suspend the solver, or null while asleep. */
   wakeRemaining: number | null = 0;
+  stillAsleep = false;
   winding = 1;
   batch: ClothBatch | null = null;
 
@@ -138,8 +148,14 @@ const sceneCloths = new WeakMap<Scene, SceneCloths>();
 export class SceneCloths {
   readonly members = new DisorderedArray<ClothStepOwner>();
   private readonly _pending = new Array<ClothSurface>(4);
+  private readonly _interSurfaces: ClothSurface[] = [];
+  private readonly _interDistances: number[] = [];
+  private readonly _interStiffnesses: number[] = [];
+  private readonly _interGroups: number[] = [];
+  private readonly _interDirty: boolean[] = [];
   private readonly _visit = (owner: ClothStepOwner) => owner._onPreRenderUpdate(this._dt);
   private _count = 0;
+  private _interCount = 0;
   private _colliders = 0;
   private _dt = 0;
 
@@ -152,11 +168,76 @@ export class SceneCloths {
 
   _onPreRenderUpdate(dt: number): void {
     this._dt = dt;
+    this._interCount = 0;
     try {
       this.members.forEach(this._visit);
     } finally {
       this.flush();
+      this._solveInterCollision();
       if (!this.members.length) this._unregister();
+    }
+  }
+
+  submitInterCollision(surface: ClothSurface, distance: number, stiffness: number, group: number): void {
+    const idx = this._interCount++;
+    this._interSurfaces[idx] = surface;
+    this._interDistances[idx] = distance;
+    this._interStiffnesses[idx] = stiffness;
+    this._interGroups[idx] = group;
+    this._interDirty[idx] = false;
+  }
+
+  private _solveInterCollision(): void {
+    const n = this._interCount;
+    this._interCount = 0;
+    if (!n) return;
+    const surfaces = this._interSurfaces;
+    try {
+      if (n < 2) return;
+      const ext = getExtendedKernel(ClothRuntime._api);
+      if (!ext) return;
+      const distances = this._interDistances;
+      const stiffnesses = this._interStiffnesses;
+      const groups = this._interGroups;
+      const dirty = this._interDirty;
+      for (let i = 0; i < n - 1; i++) {
+        const a = surfaces[i];
+        const aMin = a.bounds.min;
+        const aMax = a.bounds.max;
+        const groupA = groups[i];
+        const distA = distances[i];
+        const stiffA = stiffnesses[i];
+        for (let j = i + 1; j < n; j++) {
+          if (groupA !== groups[j]) continue;
+          const d = 0.5 * (distA + distances[j]);
+          const s = Math.min(stiffA, stiffnesses[j]);
+          if (!(d > 0) || !(s > 0)) continue;
+          const b = surfaces[j];
+          const bMin = b.bounds.min;
+          const bMax = b.bounds.max;
+          if (
+            aMax.x + d < bMin.x ||
+            bMax.x + d < aMin.x ||
+            aMax.y + d < bMin.y ||
+            bMax.y + d < aMin.y ||
+            aMax.z + d < bMin.z ||
+            bMax.z + d < aMin.z
+          ) {
+            continue;
+          }
+          if (ext.cloth_inter_collide(a.memory.handle, b.memory.handle, d, s) !== 0) {
+            a.stillAsleep = false;
+            b.stillAsleep = false;
+            dirty[i] = true;
+            dirty[j] = true;
+          }
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        if (dirty[i]) surfaces[i].publish();
+      }
+    } finally {
+      for (let i = 0; i < n; i++) surfaces[i] = null!;
     }
   }
 
@@ -266,4 +347,15 @@ export function unregisterSceneCloth(scene: Scene, owner: ClothStepOwner): void 
 export function getActiveSceneBatcher(scene: Scene): SceneCloths | undefined {
   const members = sceneCloths.get(scene);
   return members && members.members.length >= 4 && members.members.isLopping ? members : undefined;
+}
+
+export function submitSceneInterCollision(
+  scene: Scene,
+  surface: ClothSurface,
+  distance: number,
+  stiffness: number,
+  group: number
+): void {
+  const members = sceneCloths.get(scene);
+  if (members?.members.isLopping) members.submitInterCollision(surface, distance, stiffness, group);
 }

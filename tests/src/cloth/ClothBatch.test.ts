@@ -1,9 +1,9 @@
-import { Component, Entity, MeshRenderer, ModelMesh, Vector3 } from "@galacean/engine";
+import { Component, Entity, MeshRenderer, ModelMesh, Plane, Vector3 } from "@galacean/engine";
 import { Cloth as ReferenceCloth, ClothRuntime as ReferenceRuntime } from "@galacean/engine-cloth";
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
 import { expect, it, vi } from "vitest";
 import { Cloth } from "../../../packages/cloth/src/Cloth";
-import { ClothSphereCollider } from "../../../packages/cloth/src/ClothCollider";
+import { ClothConvexCollider, ClothSphereCollider } from "../../../packages/cloth/src/ClothCollider";
 import { ClothRuntime, type BatchKernel, type FabricKernel } from "../../../packages/cloth/src/ClothRuntime";
 
 type TestedCloth = Component &
@@ -369,6 +369,34 @@ it("keeps virtualParticles and tetherStiffness in batch4 and falls back for unsu
     actors[0].compressionCompliance = 0.05;
     tick();
     expect(singleStep.mock.calls.length).toBeGreaterThan(singleBeforeComp);
+
+    // Phase 4 options (sleepThreshold, selfCollisionDistance, continuousCollision, ClothConvexCollider)
+    // route cleanly out of batch4 onto cloth_step.
+    actors[0].compressionCompliance = null;
+    for (const apply of [
+      () => {
+        actors[0].sleepThreshold = 0.05;
+      },
+      () => {
+        actors[0].sleepThreshold = 0;
+        actors[0].selfCollisionDistance = 0.1;
+      },
+      () => {
+        actors[0].selfCollisionDistance = 0;
+        actors[0].continuousCollision = true;
+      },
+      () => {
+        actors[0].continuousCollision = false;
+        const convex = scene.createRootEntity().addComponent(ClothConvexCollider);
+        convex.setPlanes([new Plane(new Vector3(0, 1, 0), -0.1)]);
+        actors[0].colliders = [convex];
+      }
+    ]) {
+      const before = singleStep.mock.calls.length;
+      apply();
+      tick();
+      expect(singleStep.mock.calls.length).toBeGreaterThan(before);
+    }
   } finally {
     engine.destroy();
     timer.mockRestore();

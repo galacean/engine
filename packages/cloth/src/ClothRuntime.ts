@@ -68,6 +68,13 @@ export interface FabricKernel extends Kernel {
   cloth_fabric_destroy(fabric: number): void;
 }
 
+/** @internal Phase 4 extensions: convex planes, stillness sleep query, and inter-cloth collision. */
+export interface ExtendedKernel extends Kernel {
+  cloth_reserve_planes(handle: number, planes: number): void;
+  cloth_is_sleeping(handle: number): number;
+  cloth_inter_collide(a: number, b: number, distance: number, stiffness: number): number;
+}
+
 /** @internal */
 export function getBatchKernel(kernel: Kernel | BatchKernel): BatchKernel | undefined {
   return "cloth_batch4_create" in kernel ? kernel : undefined;
@@ -76,6 +83,11 @@ export function getBatchKernel(kernel: Kernel | BatchKernel): BatchKernel | unde
 /** @internal */
 export function getFabricKernel(kernel: Kernel | FabricKernel): FabricKernel | undefined {
   return "cloth_fabric_create" in kernel ? kernel : undefined;
+}
+
+/** @internal */
+export function getExtendedKernel(kernel: Kernel | ExtendedKernel): ExtendedKernel | undefined {
+  return "cloth_reserve_planes" in kernel ? kernel : undefined;
 }
 
 /** Shared WebAssembly instance. Each active Cloth owns a separate allocation in its linear memory. */
@@ -146,6 +158,11 @@ export class ClothRuntime {
         "cloth_fabric_destroy"
       ]) {
         if (typeof exports[name] !== "function") throw new Error(`Missing cloth fabric WASM export: ${name}`);
+      }
+    }
+    if ("cloth_reserve_planes" in exports) {
+      for (const name of ["cloth_reserve_planes", "cloth_is_sleeping", "cloth_inter_collide"]) {
+        if (typeof exports[name] !== "function") throw new Error(`Missing cloth extended WASM export: ${name}`);
       }
     }
     this._kernel = exports as unknown as Kernel;

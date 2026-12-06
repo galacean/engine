@@ -12,7 +12,7 @@ import {
   StaticCollider,
   Vector3
 } from "@galacean/engine";
-import { ClothCapsuleCollider, ClothCollider, writePhysicsShape } from "./ClothCollider";
+import { ClothCapsuleCollider, ClothCollider, ClothConvexCollider, writePhysicsShape } from "./ClothCollider";
 import { ClothWindZone } from "./ClothWindZone";
 import { ClothTopology, bindProxy } from "./TopologyBaker";
 
@@ -36,7 +36,8 @@ export const ClothSlot = {
   SimTriangles: 15,
   Targets: 16,
   Zones: 17,
-  Count: 18
+  ConvexPlanes: 18,
+  Count: 19
 } as const;
 
 export const ClothStride = {
@@ -85,6 +86,10 @@ export interface ClothParamsSource {
   readonly angularInertia: number;
   readonly centrifugalInertia: number;
   readonly virtualParticles: boolean;
+  readonly sleepThreshold: number;
+  readonly selfCollisionDistance: number;
+  readonly selfCollisionStiffness: number;
+  readonly continuousCollision: boolean;
 }
 
 export interface ClothTargetSamples {
@@ -388,6 +393,7 @@ export function writeColliders(
 ): number {
   const { words, floats, addresses } = views;
   let count = 0;
+  let planeOffset = 0;
   for (let i = 0, n = owners.length; i < n; i++) {
     const owner = owners[i];
     if (!isActiveInScene(owner, scene)) continue;
@@ -407,6 +413,13 @@ export function writeColliders(
         words[p] = collider._kind;
         floats[p + 1] = collider.friction;
         collider._writePose(floats, p + 12, sameSlot ? p + 5 : -1);
+        if (collider instanceof ClothConvexCollider) {
+          const planeBase = addresses[ClothSlot.ConvexPlanes] >>> 2;
+          const written = collider._writePlanes(collider.entity.transform, floats, planeBase + planeOffset * 4);
+          floats[p + 19] = planeOffset;
+          floats[p + 20] = written;
+          planeOffset += written;
+        }
       }
       if (!sameSlot) {
         floats.copyWithin(p + 2, p + 12, p + 22);
@@ -464,6 +477,10 @@ export function writeParams(views: ClothMemoryViews, params: ClothParamsSource, 
     floats[base + 35] = floats[base + 36] = floats[base + 37] = floats[base + 38] = floats[base + 39] = 1;
   }
   floats[base + 40] = params.virtualParticles ? 1 : 0;
+  floats[base + 41] = params.sleepThreshold;
+  floats[base + 42] = params.selfCollisionDistance;
+  floats[base + 43] = params.selfCollisionStiffness;
+  floats[base + 44] = params.continuousCollision ? 1 : 0;
 }
 
 export function advanceHistory(
@@ -474,7 +491,7 @@ export function advanceHistory(
   colliderCount: number,
   t: number
 ): void {
-  const { floats, addresses } = views;
+  const { floats, words, addresses } = views;
   if (t === 1) {
     if (inertiaActive) {
       const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset;
@@ -520,7 +537,15 @@ export function advanceHistory(
   for (let i = 0, p = (addresses[ClothSlot.Colliders] >>> 2) + 2; i < colliderCount; i++, p += ClothStride.Collider) {
     for (let j = 0; j < 3; j++) {
       floats[p + j] += (floats[p + 10 + j] - floats[p + j]) * t;
-      floats[p + 7 + j] += (floats[p + 17 + j] - floats[p + 7 + j]) * t;
+    }
+    if (words[p - 2] === 4) {
+      floats[p + 7] = floats[p + 17];
+      floats[p + 8] = floats[p + 18];
+      floats[p + 9] = floats[p + 19];
+    } else {
+      for (let j = 7; j < 10; j++) {
+        floats[p + j] += (floats[p + 10 + j] - floats[p + j]) * t;
+      }
     }
     q0.copyFromArray(floats, p + 3);
     q1.copyFromArray(floats, p + 13);

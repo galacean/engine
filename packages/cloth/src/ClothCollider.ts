@@ -5,6 +5,7 @@ import {
   ColliderShapeUpAxis,
   Component,
   Entity,
+  Plane,
   Quaternion,
   SphereColliderShape,
   Transform,
@@ -212,7 +213,69 @@ export class ClothPlaneCollider extends BaseClothCollider {
   protected _writeDimensions(): void {}
 }
 
-export type ClothCollider = ClothSphereCollider | ClothCapsuleCollider | ClothBoxCollider | ClothPlaneCollider;
+/** Convex polyhedron defined as the intersection of local-space half-spaces (`normal · p + distance <= 0`). */
+export class ClothConvexCollider extends BaseClothCollider {
+  /** Optional local-space bounding sphere radius for broad-phase culling. */
+  boundingRadius = Infinity;
+  /** @internal */
+  readonly _kind = 4;
+  private _planes: Plane[] = [];
+
+  /** Normalized local-space boundary planes (`normal` points outward). */
+  get planes(): readonly Plane[] {
+    return this._planes;
+  }
+
+  /** Replace the convex polyhedron boundary planes, cloning and normalizing valid planes. */
+  setPlanes(planes: readonly Plane[]): void {
+    const next: Plane[] = [];
+    for (let i = 0, n = planes.length; i < n; i++) {
+      const src = planes[i];
+      const len = src.normal.length();
+      if (!(len > 1e-8)) continue;
+      const inv = 1 / len;
+      next.push(new Plane(new Vector3(src.normal.x * inv, src.normal.y * inv, src.normal.z * inv), src.distance * inv));
+    }
+    this._planes = next;
+  }
+
+  /** @internal */
+  _writePlanes(transform: Transform, data: Float32Array, offset: number): number {
+    const s = transform.lossyWorldScale;
+    if (Math.abs(s.x) <= 1e-8 || Math.abs(s.y) <= 1e-8 || Math.abs(s.z) <= 1e-8) return 0;
+    const ix = 1 / s.x;
+    const iy = 1 / s.y;
+    const iz = 1 / s.z;
+    let written = 0;
+    for (let i = 0, n = this._planes.length; i < n; i++) {
+      const plane = this._planes[i];
+      const ux = plane.normal.x * ix;
+      const uy = plane.normal.y * iy;
+      const uz = plane.normal.z * iz;
+      const len = Math.hypot(ux, uy, uz);
+      if (!(len > 1e-8)) continue;
+      const inv = 1 / len;
+      const p = offset + written * 4;
+      data[p] = ux * inv;
+      data[p + 1] = uy * inv;
+      data[p + 2] = uz * inv;
+      data[p + 3] = plane.distance * inv;
+      written++;
+    }
+    return written;
+  }
+
+  protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
+    data[offset + 2] = Number.isFinite(this.boundingRadius) ? this.boundingRadius * worldScaleMax(m) : Infinity;
+  }
+}
+
+export type ClothCollider =
+  | ClothSphereCollider
+  | ClothCapsuleCollider
+  | ClothBoxCollider
+  | ClothPlaneCollider
+  | ClothConvexCollider;
 
 const center = new Vector3();
 const rotation = new Quaternion();

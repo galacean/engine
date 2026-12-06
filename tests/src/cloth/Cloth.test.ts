@@ -6,6 +6,7 @@ import {
   MeshRenderer,
   MeshTopology,
   ModelMesh,
+  Plane,
   PrimitiveMesh,
   SkinnedMeshRenderer,
   Vector2,
@@ -21,7 +22,8 @@ import {
   ClothPlaneCollider,
   ClothSphereCollider,
   ClothCapsuleCollider,
-  ClothBoxCollider
+  ClothBoxCollider,
+  ClothConvexCollider
 } from "@galacean/engine-cloth";
 import { bakeTopology } from "../../../packages/cloth/src/TopologyBaker";
 import { beforeAll, beforeEach, afterEach, expect, it, vi } from "vitest";
@@ -694,4 +696,262 @@ it("exposes phase 3 physical controls through the public Cloth component", () =>
   const rotated = vertices(spin.renderer);
   expect(Math.abs(rotated[0])).toBeLessThan(0.1);
   expect(Math.abs(rotated[1])).toBeGreaterThan(0.9);
+});
+
+it("supports stillness auto-sleep, skips uploads while asleep, and wakes on wakeup or input changes", () => {
+  const m = mesh(
+    [
+      [0, 0, 0],
+      [0, -1, 0],
+      [1, 0, 0]
+    ],
+    new Uint8Array([0, 1, 2])
+  );
+  const { component, renderer } = cloth(m);
+  component.sleepWhenCulled = false;
+  component.setPins([{ vertex: 0 }, { vertex: 2 }]);
+  component.damping = 12;
+  component.sleepThreshold = 0.05;
+  expect(component.isSleeping).toBe(false);
+
+  // Settle for > 0.4 s at 60 Hz steps (dt = 1/60).
+  for (let i = 0; i < 45; i++) {
+    clock += 1000 / 60;
+    engine.update();
+  }
+  expect(component.isSleeping).toBe(true);
+
+  const primitive = renderer["_overridePrimitive"]!;
+  const buffer = primitive.vertexBufferBindings[primitive._vertexElementMap.POSITION.bindingIndex]!.buffer;
+  const uploadSpy = vi.spyOn(buffer, "setData");
+  clock += 1000 / 60;
+  engine.update();
+  expect(uploadSpy).not.toHaveBeenCalled();
+  expect(component.isSleeping).toBe(true);
+
+  // Explicit wakeUp immediately clears sleeping and resumes simulation.
+  component.wakeUp();
+  expect(component.isSleeping).toBe(false);
+  clock += 1000 / 60;
+  engine.update();
+  expect(uploadSpy).toHaveBeenCalledTimes(1);
+
+  // Re-sleep, then wake automatically when changing gravity or colliders.
+  for (let i = 0; i < 40; i++) {
+    clock += 1000 / 60;
+    engine.update();
+  }
+  expect(component.isSleeping).toBe(true);
+  uploadSpy.mockClear();
+  component.gravity.set(0, -15, 0);
+  clock += 1000 / 60;
+  engine.update();
+  expect(component.isSleeping).toBe(false);
+  expect(uploadSpy).toHaveBeenCalledTimes(1);
+});
+
+it("resolves self-collision while respecting rest distances and pins", () => {
+  // Hinge strip along X: (0,0)-(1,0)-(0.1,0.04) folded via rest length 1.0 on edge (1,2).
+  const m = mesh(
+    [
+      [0, 0, 0],
+      [0.12, 0, 0],
+      [1.12, 0, 0],
+      [0.5, 1, 0]
+    ],
+    new Uint8Array([0, 1, 3, 1, 2, 3])
+  );
+  // Start with compliant springs so particle 2 folds near particle 1 if posed at rest,
+  // or better: compare a cloth with high rest separation forced together by gravity + plane.
+  const withoutSelf = cloth(m);
+  const withSelf = cloth(m);
+  for (const actor of [withoutSelf.component, withSelf.component]) {
+    actor.sleepWhenCulled = false;
+    actor.stretchCompliance = 1;
+    actor.bendCompliance = 1;
+    actor.tetherSlack = 10;
+    actor.gravity.set(0, 0, 0);
+    actor.setPins([{ vertex: 0 }]);
+  }
+  withSelf.component.selfCollisionDistance = 0.25;
+  withSelf.component.selfCollisionStiffness = 1;
+
+  // Use a moving pin at vertex 2 to sweep vertex 2 close to vertex 1 after creation.
+  // Actually pin vertex 2 with a soft weight or move via sphere collider onto vertex 1!
+  const pusher = entity().addComponent(ClothSphereCollider);
+  pusher.radius = 0.4;
+  pusher.entity.transform.setPosition(1.48, 0.02, 0);
+  withoutSelf.component.colliders = [pusher];
+  withSelf.component.colliders = [pusher];
+  tick();
+  for (let x = 1.4; x >= 0.5; x -= 0.1) {
+    pusher.entity.transform.setPosition(x, 0.02, 0);
+    tick();
+  }
+  pusher.entity.transform.setPosition(5, 5, 0);
+  tick();
+
+  const a = vertices(withoutSelf.renderer);
+  const b = vertices(withSelf.renderer);
+  const distA = Math.hypot(a[12] - a[6], a[13] - a[7], a[14] - a[8]);
+  const distB = Math.hypot(b[12] - b[6], b[13] - b[7], b[14] - b[8]);
+  expect(distA).toBeLessThan(0.15);
+  expect(distB).toBeGreaterThan(0.2);
+  // Pinned vertex 0 stayed at origin.
+  expect(b[0]).toBeCloseTo(0, 5);
+  expect(b[1]).toBeCloseTo(0, 5);
+});
+
+it("resolves inter-cloth collision within matching groups and wakes sleeping cloths", () => {
+  const sheetA = mesh(
+    [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 0, 1]
+    ],
+    new Uint8Array([0, 1, 2])
+  );
+  const sheetB = mesh(
+    [
+      [0, 0.05, 0],
+      [1, 0.05, 0],
+      [0, 0.05, 1]
+    ],
+    new Uint8Array([0, 1, 2])
+  );
+
+  // Matching group separates A and B and wakes sleeping B.
+  const a = cloth(sheetA).component;
+  const b = cloth(sheetB).component;
+  a.sleepWhenCulled = b.sleepWhenCulled = false;
+  a.gravity.set(0, 0, 0);
+  b.gravity.set(0, 0, 0);
+  b.sleepThreshold = 0.1;
+  for (let i = 0; i < 30; i++) {
+    clock += 1000 / 60;
+    engine.update();
+  }
+  expect(b.isSleeping).toBe(true);
+
+  a.interCollisionDistance = 0.3;
+  a.interCollisionStiffness = 1;
+  a.interCollisionGroup = 7;
+  b.interCollisionDistance = 0.3;
+  b.interCollisionStiffness = 1;
+  b.interCollisionGroup = 7;
+
+  clock += 1000 / 60;
+  engine.update();
+  expect(b.isSleeping).toBe(false);
+  const pa = vertices(a.renderer!);
+  const pb = vertices(b.renderer!);
+  expect(pb[1] - pa[1]).toBeGreaterThan(0.28);
+
+  // Mismatched groups do not collide.
+  const c = cloth(sheetA).component;
+  const d = cloth(sheetB).component;
+  c.sleepWhenCulled = d.sleepWhenCulled = false;
+  c.gravity.set(0, 0, 0);
+  d.gravity.set(0, 0, 0);
+  c.interCollisionDistance = 0.3;
+  c.interCollisionStiffness = 1;
+  c.interCollisionGroup = 1;
+  d.interCollisionDistance = 0.3;
+  d.interCollisionStiffness = 1;
+  d.interCollisionGroup = 2;
+  clock += 1000 / 60;
+  engine.update();
+  expect(vertices(c.renderer!)[1]).toBeCloseTo(0, 5);
+  expect(vertices(d.renderer!)[1]).toBeCloseTo(0.05, 5);
+});
+
+it("stops fast spheres from tunneling when continuousCollision is enabled", () => {
+  const tri = mesh(
+    [
+      [0, 0, 0],
+      [0.5, 0, 0],
+      [0, 0, 0.5]
+    ],
+    new Uint8Array([0, 1, 2])
+  );
+  const makeTest = (ccd: boolean) => {
+    const actor = cloth(tri);
+    actor.component.sleepWhenCulled = false;
+    actor.component.gravity.set(0, 0, 0);
+    actor.component.solverFrequency = 60;
+    actor.component.continuousCollision = ccd;
+    const s = entity().addComponent(ClothSphereCollider);
+    s.radius = 0.1;
+    s.entity.transform.setPosition(0, 1, 0);
+    actor.component.colliders = [s];
+    return { actor, s };
+  };
+
+  const discrete = makeTest(false);
+  const ccd = makeTest(true);
+  clock += 1000 / 60;
+  engine.update();
+
+  // Sweep both spheres from y = +1 to y = -1 straight through y = 0 in a single 60 Hz substep.
+  discrete.s.entity.transform.setPosition(0, -1, 0);
+  ccd.s.entity.transform.setPosition(0, -1, 0);
+  clock += 1000 / 60;
+  engine.update();
+
+  const discreteY = vertices(discrete.actor.renderer)[1];
+  const ccdY = vertices(ccd.actor.renderer)[1];
+  expect(Math.abs(discreteY)).toBeLessThan(0.01);
+  expect(ccdY).toBeLessThan(-1.05);
+});
+
+it("supports ClothConvexCollider with non-uniform scale, moving friction, and partial substeps", () => {
+  const pt = mesh(
+    [
+      [0.1, 0.2, 0],
+      [2, 2, 0],
+      [2, 2.5, 0]
+    ],
+    new Uint8Array([0, 1, 2])
+  );
+  const { component, renderer } = cloth(pt);
+  component.sleepWhenCulled = false;
+  component.gravity.set(0, 0, 0);
+  component.stretchCompliance = 10;
+  component.tetherSlack = 10;
+  component.solverFrequency = 40;
+  component.setPins([{ vertex: 1 }, { vertex: 2 }]);
+
+  const convex = entity().addComponent(ClothConvexCollider);
+  convex.friction = 0.8;
+  convex.setPlanes([
+    new Plane(new Vector3(1, 0, 0), -0.5),
+    new Plane(new Vector3(-1, 0, 0), -0.5),
+    new Plane(new Vector3(0, 1, 0), -0.5),
+    new Plane(new Vector3(0, -1, 0), -0.5),
+    new Plane(new Vector3(0, 0, 1), -0.5),
+    new Plane(new Vector3(0, 0, -1), -0.5)
+  ]);
+  expect(convex.planes).toHaveLength(6);
+  expect(convex.boundingRadius).toBe(Infinity);
+  // Scale Y by 0.5 so +Y face moves from y = 0.5 to y = 0.25.
+  convex.entity.transform.setScale(1, 0.5, 1);
+  component.colliders = [convex];
+
+  // Step 1/30 s at 40 Hz -> 1 step with t = 0.75 < 1 (exercises advanceHistory with boundingRadius = Infinity).
+  clock += 1000 / 30;
+  engine.update();
+  let out = vertices(renderer);
+  expect(out.every(Number.isFinite)).toBe(true);
+  expect(out[1]).toBeCloseTo(0.25 + component.collisionMargin, 4);
+
+  // Move collider along +X and slightly +Y on partial substep so contact persists and friction drags particle 0.
+  convex.entity.transform.setPosition(0.3, 0.05, 0);
+  clock += 1000 / 30;
+  engine.update();
+  out = vertices(renderer);
+  expect(out.every(Number.isFinite)).toBe(true);
+  expect(out[0]).toBeGreaterThan(0.11);
+  // Far vertices outside convex half-spaces remain untouched.
+  expect(out[6]).toBeCloseTo(2, 5);
+  expect(out[7]).toBeCloseTo(2, 5);
 });
