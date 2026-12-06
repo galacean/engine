@@ -15,13 +15,14 @@ import {
 import { BoundPin, SceneCollider } from "./ClothAbi";
 import { ClothGpuContext } from "./ClothGpuContext";
 import { ClothGpuProxyBatcher, ClothGpuProxyHandle, getProxyBatcher } from "./ClothGpuProxyBaker";
-import { ClothGpuAtlas, ClothGpuDirectHandle } from "./ClothGpuSolver";
+import { ClothGpuAtlas, ClothGpuDirectHandle, DirectAtlasKey } from "./ClothGpuSolver";
 import { BatchKernel, ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
 import { ClothTopology } from "./TopologyBaker";
 
 export interface ClothStepOwner {
   _onPreRenderUpdate(deltaTime: number): void;
   _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean): void;
+  _matchesGpuDirectBatch(mesh: ModelMesh, weld: boolean, scaleKey: string): boolean;
 }
 
 export type PreparedSurface = {
@@ -174,8 +175,27 @@ export class SceneCloths {
     sceneCloths.delete(this._scene);
   }
 
+  private _atlasKey(key: DirectAtlasKey): string {
+    return `${key.meshId}:${key.weld ? 1 : 0}:${key.hasTangents ? 1 : 0}:${key.scaleKey}`;
+  }
+
+  hasGpuDirectAtlas(key: DirectAtlasKey): boolean {
+    const list = this._atlases.get(this._atlasKey(key));
+    return !!list && list.length > 0;
+  }
+
+  countDirectCandidates(mesh: ModelMesh, weld: boolean, scaleKey: string): number {
+    const elems = this.members._elements;
+    let count = 0;
+    for (let i = 0, n = this.members.length; i < n; i++) {
+      const owner = elems[i];
+      if (owner?._matchesGpuDirectBatch(mesh, weld, scaleKey)) count++;
+    }
+    return count;
+  }
+
   attachGpuDirect(handle: ClothGpuDirectHandle, ctx: ClothGpuContext): ClothGpuAtlas {
-    const keyStr = `${handle.key.meshId}:${handle.key.weld ? 1 : 0}:${handle.key.hasTangents ? 1 : 0}:${handle.key.scaleKey}`;
+    const keyStr = this._atlasKey(handle.key);
     let list = this._atlases.get(keyStr);
     if (!list) {
       list = [];
@@ -208,7 +228,7 @@ export class SceneCloths {
       if (!pending.surfaces.length) this._pendingDirect.delete(atlas);
     }
     if (atlas.activeCount === 0) {
-      const keyStr = `${atlas.key.meshId}:${atlas.key.weld ? 1 : 0}:${atlas.key.hasTangents ? 1 : 0}:${atlas.key.scaleKey}`;
+      const keyStr = this._atlasKey(atlas.key);
       const list = this._atlases.get(keyStr);
       if (list) {
         const idx = list.indexOf(atlas);

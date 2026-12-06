@@ -38,7 +38,14 @@ import {
 } from "./ClothAbi";
 import { ClothGpuContext } from "./ClothGpuContext";
 import { ClothGpuProxyHandle, GPU_PROXY_MIN_VERTICES } from "./ClothGpuProxyBaker";
-import { ClothGpuAtlas, ClothGpuDirectHandle, GPU_DIRECT_MIN_PARTICLES, computeRestScaleKey } from "./ClothGpuSolver";
+import {
+  ClothGpuAtlas,
+  ClothGpuDirectHandle,
+  DirectAtlasKey,
+  GPU_DIRECT_MIN_BATCH_PARTICLES,
+  GPU_DIRECT_MIN_PARTICLES,
+  computeRestScaleKey
+} from "./ClothGpuSolver";
 import { ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
 import {
   ClothSurface,
@@ -291,6 +298,31 @@ export class Cloth extends Component {
   override _onDisableInScene(): void {
     this._release();
     unregisterSceneCloth(this.scene!, this);
+  }
+
+  /**
+   * @internal
+   */
+  _matchesGpuDirectBatch(mesh: ModelMesh, weld: boolean, scaleKey: string): boolean {
+    if (this._proxyMesh || this._weldVertices !== weld) return false;
+    if (this._binding instanceof ClothSurface) {
+      const g = this._binding.gpuDirect;
+      return !!g && g.key.meshId === mesh.instanceId && g.key.scaleKey === scaleKey;
+    }
+    const renderer = this.renderer;
+    if (
+      !renderer ||
+      renderer.destroyed ||
+      renderer.mesh !== mesh ||
+      !renderer.enabled ||
+      !renderer.entity.isActiveInHierarchy ||
+      renderer.scene !== this.scene
+    ) {
+      return false;
+    }
+    const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
+    const restWorld = (skin?.rootBone ?? renderer.entity).transform.worldMatrix;
+    return computeRestScaleKey(restWorld) === scaleKey;
   }
 
   /**
@@ -571,51 +603,53 @@ export class Cloth extends Component {
       particleCount >= GPU_DIRECT_MIN_PARTICLES &&
       Math.ceil(Math.sqrt(particleCount)) <= gpuCtx.maxTextureSize
     ) {
-      let primitive: Primitive | undefined;
-      let buffer: Buffer | undefined;
-      let gpuDirect: ClothGpuDirectHandle | undefined;
+      const scaleKey = computeRestScaleKey(restWorld);
+      const atlasKey: DirectAtlasKey = {
+        meshId: mesh.instanceId,
+        weld: this._weldVertices,
+        hasTangents: !!tangents,
+        scaleKey
+      };
       const scheduler = getSceneCloths(this.scene ?? null);
-      try {
-        ({ buffer, primitive } = this._buildRenderPrimitive(mesh, !!tangents));
-        gpuDirect = new ClothGpuDirectHandle(
-          gpuCtx,
-          {
-            meshId: mesh.instanceId,
-            weld: this._weldVertices,
-            hasTangents: !!tangents,
-            scaleKey: computeRestScaleKey(restWorld)
-          },
-          topology,
-          render,
-          restWorld,
-          winding,
-          skin
-        );
-        if (scheduler) {
-          scheduler.attachGpuDirect(gpuDirect, gpuCtx);
-        } else {
-          const standalone = new ClothGpuAtlas(gpuCtx, gpuDirect.key, gpuDirect.shared);
-          standalone.addHandle(gpuDirect);
+      const useGpuDirect =
+        particleCount >= GPU_DIRECT_MIN_BATCH_PARTICLES ||
+        (scheduler !== undefined &&
+          (scheduler.hasGpuDirectAtlas(atlasKey) ||
+            scheduler.countDirectCandidates(mesh, this._weldVertices, scaleKey) * particleCount >=
+              GPU_DIRECT_MIN_BATCH_PARTICLES));
+      if (useGpuDirect) {
+        let primitive: Primitive | undefined;
+        let buffer: Buffer | undefined;
+        let gpuDirect: ClothGpuDirectHandle | undefined;
+        try {
+          ({ buffer, primitive } = this._buildRenderPrimitive(mesh, !!tangents));
+          gpuDirect = new ClothGpuDirectHandle(gpuCtx, atlasKey, topology, render, restWorld, winding, skin);
+          if (scheduler) {
+            scheduler.attachGpuDirect(gpuDirect, gpuCtx);
+          } else {
+            const standalone = new ClothGpuAtlas(gpuCtx, gpuDirect.key, gpuDirect.shared);
+            standalone.addHandle(gpuDirect);
+          }
+          const surface = new ClothSurface(buffer, this, primitive, null, renderer, mesh, null, topology, render);
+          surface.gpuCtx = gpuCtx;
+          surface.gpuDirect = gpuDirect;
+          surface.pins = pins;
+          surface.winding = winding;
+          this._configureTargets(surface, this._constraints, pins);
+          gpuDirect.resetRest(skin, restWorld, winding, this, pins);
+          gpuDirect.sampleSkinnedBones(renderer, true);
+          gpuDirect.sampleReference(this, renderer);
+          this.engine.resourceManager.addContentRestorer(surface);
+          this._addResourceReferCount(primitive, 1);
+          return (this._binding = surface);
+        } catch (error) {
+          if (gpuDirect) {
+            this._detachGpuDirect(gpuDirect, scheduler);
+          }
+          primitive?.destroy();
+          buffer?.destroy();
+          throw error;
         }
-        const surface = new ClothSurface(buffer, this, primitive, null, renderer, mesh, null, topology, render);
-        surface.gpuCtx = gpuCtx;
-        surface.gpuDirect = gpuDirect;
-        surface.pins = pins;
-        surface.winding = winding;
-        this._configureTargets(surface, this._constraints, pins);
-        gpuDirect.resetRest(skin, restWorld, winding, this, pins);
-        gpuDirect.sampleSkinnedBones(renderer, true);
-        gpuDirect.sampleReference(this, renderer);
-        this.engine.resourceManager.addContentRestorer(surface);
-        this._addResourceReferCount(primitive, 1);
-        return (this._binding = surface);
-      } catch (error) {
-        if (gpuDirect) {
-          this._detachGpuDirect(gpuDirect, scheduler);
-        }
-        primitive?.destroy();
-        buffer?.destroy();
-        throw error;
       }
     }
 

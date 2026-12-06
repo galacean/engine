@@ -34,6 +34,7 @@ import { ClothWindZone } from "./ClothWindZone";
 import { ClothTopology, UniformGridInfo, bakeTethers, detectUniformGrid } from "./TopologyBaker";
 
 export const GPU_DIRECT_MIN_PARTICLES = 2000;
+export const GPU_DIRECT_MIN_BATCH_PARTICLES = 10000;
 
 const DYN_TEX_WIDTH = 8;
 const MAX_ATLAS_TILES = 16;

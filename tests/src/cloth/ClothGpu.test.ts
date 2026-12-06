@@ -87,6 +87,13 @@ function addClothMesh(scene: Scene, engine: WebGLEngine, mesh: ModelMesh, name: 
   return { entity, renderer, cloth };
 }
 
+function expectPath(cloth: Cloth, expected: "cpu-wasm" | "gpu-proxy" | "gpu-direct"): void {
+  const b = (cloth as unknown as { _binding: { gpuDirect?: unknown; gpuProxy?: unknown } | null })._binding;
+  expect(b).not.toBeNull();
+  const actual = b?.gpuDirect ? "gpu-direct" : b?.gpuProxy ? "gpu-proxy" : "cpu-wasm";
+  expect(actual).toBe(expected);
+}
+
 async function simulateDeviceLossRecovery(engine: WebGLEngine, gl: WebGL2RenderingContext): Promise<void> {
   const lost = new Promise<void>((resolve) => engine.once(EngineEventType.DeviceLost, () => resolve()));
   engine.forceLoseDevice();
@@ -256,6 +263,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
 
       clock.step(engine, 20);
       expect(gl.getError()).toBe(0);
+      expectPath(cloth, "gpu-proxy");
 
       const { data, stride, vertexCount } = readClothVertices(renderer);
       expect(stride).toBe(10);
@@ -338,6 +346,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
 
       clock.step(engine, 25);
       expect(gl.getError()).toBe(0);
+      expectPath(cloths[0], "gpu-proxy");
 
       // Sleep threshold: move camera closer to origin? Look from +Z toward -Z, so z=40 is behind camera at z=6.
       const culledBefore = readClothVertices(renderers[3]).data.slice();
@@ -366,15 +375,15 @@ describe("Cloth WebGL2 GPU acceleration", () => {
     }
   });
 
-  it("Path B: 48x48 grid over Sphere/Capsule/Box/Plane colliders + moving collider friction (0.000mm penetration)", async () => {
+  it("Path B: 100x100 grid over Sphere/Capsule/Box/Plane colliders + moving collider friction (0.000mm penetration)", async () => {
     const { engine, scene, gl } = await createClothTestEngine();
     const clock = createClock();
     try {
-      const planeMesh = PrimitiveMesh.createPlane(engine, 2, 2, { widthSegments: 47, depthSegments: 47 });
+      const planeMesh = PrimitiveMesh.createPlane(engine, 2, 2, { widthSegments: 99, depthSegments: 99 });
       const { entity, renderer, cloth } = addClothMesh(scene, engine, planeMesh, "grid-colliders");
       entity.transform.setPosition(0, 1.2, 0);
       cloth.collisionMargin = 0.02;
-      cloth.setPins([{ vertex: 0 }, { vertex: 47 }]);
+      cloth.setPins([{ vertex: 0 }, { vertex: 99 }]);
 
       const colParent = scene.createRootEntity("colliders");
       const sphereEnt = colParent.createChild("sphere");
@@ -405,13 +414,14 @@ describe("Cloth WebGL2 GPU acceleration", () => {
 
       clock.step(engine, 45);
       expect(gl.getError()).toBe(0);
+      expectPath(cloth, "gpu-direct");
 
       const { data, stride, vertexCount } = readClothVertices(renderer);
-      expect(vertexCount).toBe(48 * 48);
+      expect(vertexCount).toBe(100 * 100);
 
       // Top pinned vertices stay locked
       expect(data[0 * stride + 1]).toBeCloseTo(1.2, 2);
-      expect(data[47 * stride + 1]).toBeCloseTo(1.2, 2);
+      expect(data[99 * stride + 1]).toBeCloseTo(1.2, 2);
 
       // Verify zero penetration against sphere, floor plane, and box
       const margin = cloth.collisionMargin;
@@ -462,12 +472,12 @@ describe("Cloth WebGL2 GPU acceleration", () => {
     }
   });
 
-  it("Path B: non-grid >=2000-vert mesh with UV seam, tangents, aero, and ClothWindZones", async () => {
+  it("Path B: non-grid >=10000-vert mesh with UV seam, tangents, aero, and ClothWindZones", async () => {
     const { engine, scene, gl } = await createClothTestEngine();
     const clock = createClock();
     try {
-      const { mesh, topRow } = buildWarpedSeamMesh(engine, 46, 46, true);
-      expect(mesh.vertexCount).toBeGreaterThanOrEqual(2000);
+      const { mesh, topRow } = buildWarpedSeamMesh(engine, 100, 100, true);
+      expect(mesh.vertexCount).toBeGreaterThanOrEqual(10000);
       const { renderer, cloth } = addClothMesh(scene, engine, mesh, "nongrid-aero");
       cloth.windVelocity.set(2.5, 0, 1.5);
       cloth.drag = 1.6;
@@ -493,6 +503,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
 
       clock.step(engine, 25);
       expect(gl.getError()).toBe(0);
+      expectPath(cloth, "gpu-direct");
 
       const { data, stride, vertexCount } = readClothVertices(renderer);
       expect(stride).toBe(10);
@@ -527,8 +538,8 @@ describe("Cloth WebGL2 GPU acceleration", () => {
     const { engine, scene, gl } = await createClothTestEngine();
     const clock = createClock();
     try {
-      const { mesh, vertexCount, strideCols } = buildSkinnedPlane(engine, 47, true);
-      expect(vertexCount).toBe(48 * 48);
+      const { mesh, vertexCount, strideCols } = buildSkinnedPlane(engine, 99, true);
+      expect(vertexCount).toBe(100 * 100);
       const { renderer, cloth } = addClothMesh(scene, engine, mesh, "pins-inertia");
       const targetEnt = scene.createRootEntity("pin-target");
       targetEnt.transform.setPosition(0, 1, 0);
@@ -548,13 +559,14 @@ describe("Cloth WebGL2 GPU acceleration", () => {
 
       clock.step(engine, 12);
       expect(gl.getError()).toBe(0);
+      expectPath(cloth, "gpu-direct");
 
       // Now re-pin mid-simulation WITHOUT localPosition -> triggers 12-byte Buffer.getData live readback
       const dynamicTarget = scene.createRootEntity("live-pin");
       cloth.setPins(
         [
           { vertex: 0, weight: 1, target: targetEnt },
-          { vertex: 47, weight: 1, target: dynamicTarget }
+          { vertex: 99, weight: 1, target: dynamicTarget }
         ],
         "colorRed"
       );
@@ -576,33 +588,49 @@ describe("Cloth WebGL2 GPU acceleration", () => {
     }
   });
 
-  it("Path B: multi-cloth atlas resize (1->5), sleeping subset, mid-run reset, member removal, and DeviceLost", async () => {
+  it("Path B: multi-cloth batch threshold (solo cpu-wasm, >=10k gpu-direct) + atlas resize, sleep, reset, removal, DeviceLost", async () => {
     const { engine, scene, gl } = await createClothTestEngine();
     const clock = createClock();
     try {
-      const sharedPlane = PrimitiveMesh.createPlane(engine, 1.5, 1.5, { widthSegments: 47, depthSegments: 47 });
+      const sharedPlane = PrimitiveMesh.createPlane(engine, 1.5, 1.5, { widthSegments: 63, depthSegments: 63 });
+
+      // Solo 64x64 (4,225 < 10,000) stays on cpu-wasm to avoid single-cloth TBDR overhead.
+      const solo = addClothMesh(scene, engine, sharedPlane, "solo-medium");
+      solo.cloth.setPins([{ vertex: 0 }, { vertex: 63 }]);
+      clock.step(engine, 2);
+      expectPath(solo.cloth, "cpu-wasm");
+      solo.entity.destroy();
+      clock.step(engine, 1);
+
+      // Spawning 3 identical 64x64 cloths (12,675 >= 10,000) triggers gpu-direct atlas batching from frame 1.
       const items: ReturnType<typeof addClothMesh>[] = [];
-
-      // Start with 1 cloth (1x1 atlas) and step it so state texture holds live simulation
-      const first = addClothMesh(scene, engine, sharedPlane, "crowd-0");
-      first.entity.transform.setPosition(0, 0, 0);
-      first.cloth.setPins([{ vertex: 0 }, { vertex: 47 }]);
-      items.push(first);
+      for (let i = 0; i < 3; i++) {
+        const item = addClothMesh(scene, engine, sharedPlane, `crowd-${i}`);
+        item.entity.transform.setPosition((i - 1) * 0.4, 0, 0);
+        item.cloth.sleepWhenCulled = true;
+        item.cloth.setPins([{ vertex: 0 }, { vertex: 63 }]);
+        if (i === 1) item.cloth.drag = 0.6;
+        items.push(item);
+      }
       clock.step(engine, 10);
+      expectPath(items[0].cloth, "gpu-direct");
+      expectPath(items[1].cloth, "gpu-direct");
+      expectPath(items[2].cloth, "gpu-direct");
 
-      // Grow to 5 cloths on same mesh -> triggers _resizeAtlas (4x2) + blitFboRegion
-      for (let i = 1; i < 5; i++) {
+      // Grow from 3 to 5 cloths on same mesh -> triggers _resizeAtlas (4x1 -> 4x2) + blitFboRegion
+      for (let i = 3; i < 5; i++) {
         const item = addClothMesh(scene, engine, sharedPlane, `crowd-${i}`);
         // Member 4 behind camera so sleepWhenCulled stops it while 0..3 stay awake
-        item.entity.transform.setPosition(i === 4 ? 0 : (i - 2) * 0.4, 0, i === 4 ? 40 : 0);
+        item.entity.transform.setPosition(i === 4 ? 0 : 0.8, 0, i === 4 ? 40 : 0);
         item.cloth.sleepWhenCulled = true;
-        item.cloth.setPins([{ vertex: 0 }, { vertex: 47 }]);
-        if (i === 1) item.cloth.drag = 0.6;
+        item.cloth.setPins([{ vertex: 0 }, { vertex: 63 }]);
         items.push(item);
       }
 
       clock.step(engine, 25);
       expect(gl.getError()).toBe(0);
+      expectPath(items[3].cloth, "gpu-direct");
+      expectPath(items[4].cloth, "gpu-direct");
 
       // Verify member 4 sleeps while member 0 keeps moving
       const sleepBefore = readClothVertices(items[4].renderer).data.slice();
@@ -637,11 +665,11 @@ describe("Cloth WebGL2 GPU acceleration", () => {
     }
   });
 
-  it("Path B: skinned 48x48 cloth with maxDistances, backstopDistances, and backstopRadii", async () => {
+  it("Path B: skinned 100x100 cloth with maxDistances, backstopDistances, and backstopRadii", async () => {
     const { engine, scene, gl } = await createClothTestEngine();
     const clock = createClock();
     try {
-      const { mesh, vertexCount, strideCols } = buildSkinnedPlane(engine, 47, true);
+      const { mesh, vertexCount, strideCols } = buildSkinnedPlane(engine, 99, true);
       const rootEnt = scene.createRootEntity("char-root");
       const bone0 = rootEnt.createChild("bone0");
       const bone1 = bone0.createChild("bone1");
@@ -677,6 +705,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
       cloth.setSkinnedConstraints({ maxDistances, backstopDistances, backstopRadii });
 
       clock.step(engine, 5);
+      expectPath(cloth, "gpu-direct");
       // Bend lower bone forward & down -> verify cloth tracks maxDistance + obeys backstop
       bone1.transform.setPosition(0, -0.5, 1.2);
       bone1.transform.setRotation(25, 0, 0);
@@ -688,7 +717,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
 
       // Compute skinned target pose for last vertex
       const last = vertexCount - 1;
-      const lp = new Vector3((47 / 47 - 0.5) * 2, 0, (47 / 47 - 0.5) * 2);
+      const lp = new Vector3((99 / 99 - 0.5) * 2, 0, (99 / 99 - 0.5) * 2);
       const boneMat = new Matrix();
       Matrix.multiply(bone1.transform.worldMatrix, inv1, boneMat);
       const targetPos = new Vector3();
