@@ -1,0 +1,28 @@
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  h_bd4dd7d663e619 10
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_bd4dd7d663e619 98,122,208,304,354,477,541
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  h_bd4dd7d663e619 70-71
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  h_bd4dd7d663e619 82-90,92-93
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  h_bd4dd7d663e619 33
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  h_bd4dd7d663e619 199
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  h_bd4dd7d663e619 107
+tests/src/core/AnimationCurve.test.ts
+  h_bd4dd7d663e619 582,587,589-595,602-605,735,743-745
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9956b15262345909a77a9ee6f44aff60a7593c4",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

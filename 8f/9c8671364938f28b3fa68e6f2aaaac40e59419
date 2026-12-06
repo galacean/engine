@@ -1,0 +1,51 @@
+tests/src/core/AnimationCurve.test.ts
+  s_efa23a7d23a13c::t_dc60a448830183 75,86-90
+tests/src/core/Animator.test.ts
+  s_efa23a7d23a13c::t_dc60a448830183 415-424,426-428,430-460,576-625,627-643
+  s_efa23a7d23a13c::t_e4716fe9154010 425,429,626
+  s_efa23a7d23a13c::t_fc7f295cf5c9f1 644
+tests/src/loader/GLTFLoader.test.ts
+  s_efa23a7d23a13c::t_dc60a448830183 42-51,877-878,972-994,1003-1006,1011-1018,1020-1027,1029-1030,1032,1034-1035
+  s_efa23a7d23a13c::t_e4716fe9154010 995-1002,1007-1010,1019,1028,1031,1033,1938-1940
+  s_efa23a7d23a13c::t_17688d37b7f307 1036-1038
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_efa23a7d23a13c::t_15ff620203360b 85,122,133,423-425
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_efa23a7d23a13c::t_15ff620203360b 144-145
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  s_efa23a7d23a13c::t_e4716fe9154010 13-18
+  s_efa23a7d23a13c::t_15ff620203360b 42-44,120-130,165-167
+packages/core/src/animation/AnimationClip.ts
+  s_efa23a7d23a13c::t_15ff620203360b 241
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_efa23a7d23a13c::t_15ff620203360b 15-16
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_efa23a7d23a13c::t_15ff620203360b 15-16
+packages/core/src/animation/Animator.ts
+  s_efa23a7d23a13c::t_15ff620203360b 327,332,344-349,764,767-768
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_efa23a7d23a13c::t_15ff620203360b 145-146
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_efa23a7d23a13c::t_dc60a448830183 386-429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8f9c8671364938f28b3fa68e6f2aaaac40e59419",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15ff620203360b": 217,
+    "t_dc60a448830183": 217,
+    "t_e4716fe9154010": 217
+  }
+}

@@ -1,0 +1,77 @@
+packages/terrain/src/terrain/clipmap/TerrainNormalAtlas.ts
+  s_65733be44ecfc3::t_44449d440ec091 51,57-58
+  s_65733be44ecfc3::t_d319e2d369f772 66-67,69-71,74-94
+packages/runtime-editor/tests/runtime-incremental-projection.spec.ts
+  s_65733be44ecfc3::t_8e1ca572179270 839-880
+packages/terrain/src/terrain/clipmap/TerrainClipmapMaterial.ts
+  s_65733be44ecfc3::t_d319e2d369f772 206,644,803,807-814,818,821,845,866-869,874-879,913-914,917-919,939-940,943-945,971-972,984-985
+world/demos/seed-world/SeedWorldDemo.ts
+  s_65733be44ecfc3::t_ae58845b328b61 222
+world/tests/seed-world/PlanningSurfacePublication.spec.ts
+  s_65733be44ecfc3::t_6f2db22d65c19e 575-576,580-617
+  s_65733be44ecfc3::t_8e1ca572179270 2,11-12,14,553-574,577-579
+world/demos/seed-world/src/planning/spatial/farming/PlanningFarmingRuntime.ts
+  s_65733be44ecfc3::t_af139d30d1a126 391,393-395,399,535,581,753,771-774
+  s_65733be44ecfc3::t_4f8b5c6b6da792 392,396-398,765-766
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  s_65733be44ecfc3::t_ae58845b328b61 594-599
+world/tests/seed-world/PlanningPublishedFarmingGround.spec.ts
+  s_65733be44ecfc3::t_1fccb7b7561eb7 341-374
+packages/building/src/building/parts/architecture/BuildingManager.ts
+  s_65733be44ecfc3::t_ae58845b328b61 150,152
+packages/terrain/src/rock-formation/GrassPatches.ts
+  s_65733be44ecfc3::t_ae58845b328b61 130,147
+packages/building/src/building/parts/architecture/BuildingGroupComponent.ts
+  s_65733be44ecfc3::t_ae58845b328b61 36,38,61,64-67,69
+packages/world-planning/src/spatial/runtime/PlanningPopulationData.ts
+  s_65733be44ecfc3::t_44449d440ec091 8,76-80,108-116,139,141-143,207-263
+  s_65733be44ecfc3::t_49d69d0d85cc40 71,107,121,324
+world/tests/seed-world/TerrainPreparedUpdate.spec.ts
+  s_65733be44ecfc3::t_8e1ca572179270 311-344
+packages/rhi-webgl/tests/GLPrimitive.spec.ts
+  s_65733be44ecfc3::t_dc92c69a0b91be 1-52
+packages/world-planning/src/spatial/runtime/PlanningWaterPublication.ts
+  s_65733be44ecfc3::t_3d5e68678a087f 510-512,519-531,533-539,542-546,548,554
+packages/world-planning/src/spatial/runtime/PlanningSeedScenePublication.ts
+  s_65733be44ecfc3::t_ae58845b328b61 387-388,470,491-497,709
+packages/building/src/building/parts/architecture/BuildingPartComponent.ts
+  s_65733be44ecfc3::t_ae58845b328b61 42,44,92,95-98,101
+packages/building/tests/BuildingSceneLifecycle.spec.ts
+  s_65733be44ecfc3::t_dc92c69a0b91be 661-686
+world/tests/seed-world/PlanningSeedScenePublication.spec.ts
+  s_65733be44ecfc3::t_8e1ca572179270 1449-1452,1459,1485,1489,1496
+world/demos/seed-world/agent-adapter/SeedWorldPlanningResources.ts
+  s_65733be44ecfc3::t_44449d440ec091 35-43,57,175,202
+packages/rhi-webgl/src/GLPrimitive.ts
+  s_65733be44ecfc3::t_ae58845b328b61 15,36-38,150
+packages/runtime-editor/src/runtime-editor/scene/runtime-scene-projection.ts
+  s_65733be44ecfc3::t_af139d30d1a126 658-670,672-673,677-680
+  s_65733be44ecfc3::t_bd9c661a497e54 681-683
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c7f98d4a1372844ca53686823a10f6491ec2db79",
+  "prompts": {},
+  "sessions": {
+    "s_65733be44ecfc3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248f9-84c3-73c2-8f0a-9410b43b4a18",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_44449d440ec091": 10,
+    "t_49d69d0d85cc40": 10,
+    "t_4f8b5c6b6da792": 10,
+    "t_8e1ca572179270": 10,
+    "t_ae58845b328b61": 10,
+    "t_af139d30d1a126": 10,
+    "t_bd9c661a497e54": 10,
+    "t_d319e2d369f772": 10,
+    "t_dc92c69a0b91be": 10
+  }
+}
