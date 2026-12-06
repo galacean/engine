@@ -39,8 +39,9 @@ export class BuildingPartComponent extends Component {
   set frame(value: Entity | null) {
     if (value && (value.destroyed || value.engine !== this.engine))
       throw Error("Building frame belongs to another engine or is destroyed");
+    const previousFrame = this.inputFrame;
     this._frame = value;
-    this.changed();
+    this.changed(previousFrame);
   }
   private _definition: BuildingPartDef | null = null;
   private _connections: ConnectionDef[] = [];
@@ -88,13 +89,16 @@ export class BuildingPartComponent extends Component {
   protected override _onDestroy(): void {
     this._definition = null;
     if (this.entity.scene && !isInGeneratedBuildingOutput(this.entity))
-      BuildingManager.existing(this.entity.scene!)?.invalidate(this.entity);
+      BuildingManager.existing(this.entity.scene!)?.invalidate(this.inputFrame);
     super._onDestroy();
   }
-  private changed(): void {
+  private get inputFrame(): Entity {
+    return this._frame ?? this.entity.parent ?? this.entity;
+  }
+  private changed(previousFrame?: Entity): void {
     this._inputRevision++;
     if (this.entity.scene && !isInGeneratedBuildingOutput(this.entity))
-      BuildingManager.existing(this.entity.scene!)?.invalidate(this.entity);
+      BuildingManager.existing(this.entity.scene!)?.invalidate(this.inputFrame, previousFrame);
   }
 }
 Loader.registerClass("BuildingPartComponent", BuildingPartComponent);

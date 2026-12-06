@@ -127,7 +127,7 @@ export class RockGrassPatches<B> {
       if (state !== "committed" || !base || !next) return;
       retire(next, base);
       this.entries = base;
-      this.allowed = oldAllowed;
+      this.allowed = oldAllowed!;
       this.lastEdit = oldEdit;
       this.error = oldError;
       this.dirty = true;
@@ -144,7 +144,7 @@ export class RockGrassPatches<B> {
           throw Error("Stale rock grass publication");
         state = "committed";
         this.entries = next;
-        this.allowed = nextAllowed;
+        this.allowed = nextAllowed!;
         this.dirty = true;
         this.error = undefined;
         this.lastEdit = { changed, retained, removed };

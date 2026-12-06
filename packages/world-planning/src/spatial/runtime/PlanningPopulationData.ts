@@ -5,7 +5,7 @@ import { planningRemovedObjectIds } from "../PlanningResources";
 import { rasterizePolygonGrid } from "../../geometry/V2Geometry";
 import { profileHeight } from "../../semantic-study/WorldPlanningTerrain";
 import type { IslandPlan, PlanLandscape } from "../../semantic-study/IslandPlanModel";
-import { planningGroundSurface, type PlanningHeightmap } from "../../semantic-study/PlanningHeightmap";
+import { planningHeightmap, type PlanningHeightmap } from "../../semantic-study/PlanningHeightmap";
 import type { PlanningAlphamap } from "../../semantic-study/PlanningAlphamap";
 import { vegetationCoverage } from "../ecology/VegetationCoverage";
 import { naturalVegetationAt } from "../../planning-data/NaturalVegetationProfile";
@@ -68,16 +68,16 @@ function sample(bytes: Uint8Array, resolution: number, u: number, v: number, cha
     d = bytes[(jz * resolution + jx) * stride + channel];
   return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
 }
-/** Lightweight authored woody tree-instance compilation when waterMask is already available. */
-export function compilePlanningAuthoredTreeInstances(
-  plan: IslandPlan,
-  waterMask: Uint8Array,
-  surfaceResolution = rules.surfaceResolution
-): SeedWorldPopulationInstance[] {
+function planningTreeProjection(plan: IslandPlan) {
   const size = plan.parameters.width;
   const species = SEED_WORLD_TREE_SPECIES_PROFILES.filter((s) => rules.treeSpecies.includes(s.key));
   if (!species.length) throw new Error("Planning vegetation requires at least one configured Seed tree species");
   const projectTree = (p: Omit<PlanLandscape, "baseHeight">, ordinal: number): SeedWorldPopulationInstance => {
+    if (
+      ![p.width, p.depth, p.height].every((v) => Number.isFinite(v) && v > 0) ||
+      ![p.center.x, p.center.z, p.yaw].every(Number.isFinite)
+    )
+      throw new RangeError(`Planned tree ${p.id} has invalid dimensions or position`);
     const rank = hashText(`${plan.parameters.seed}:${p.id}`),
       s = species[rank % species.length];
     return {
@@ -104,12 +104,21 @@ export function compilePlanningAuthoredTreeInstances(
       colorVariation: 0
     };
   };
-  const ground = planningGroundSurface(plan);
-  const treeEligible = createPlanningTreeEligibility(plan, ground.sample, {
+  return { species, projectTree };
+}
+
+/** Compile authored woody instances against the current plan's physical water coverage. */
+export function compilePlanningAuthoredTreeInstances(plan: IslandPlan): SeedWorldPopulationInstance[] {
+  const size = plan.parameters.width;
+  const surfaceResolution = rules.surfaceResolution;
+  const height = planningHeightmap(plan);
+  const waterMask = compilePlanningPopulationWaterMask(plan, height);
+  const treeEligible = createPlanningTreeEligibility(plan, height.sample, {
     sizeMetres: size,
     surfaceResolution,
     waterMask
   });
+  const { projectTree } = planningTreeProjection(plan);
   const base = plan.spatialLayout?.landscapeBase;
   const baselineTrees = (
     base
@@ -127,63 +136,15 @@ export function compilePlanningAuthoredTreeInstances(
   );
 }
 
-/** Adapt one published planner snapshot; never invoke the Root-Seed world/population generator. */
-export function compilePlanningPopulation(
-  plan: IslandPlan,
-  terrain: PlanningPopulationTerrain
-): PlanningPopulationData {
+function compilePlanningPopulationWaterMask(plan: IslandPlan, height: PlanningHeightmap): Uint8Array {
   const size = plan.parameters.width;
-  if (!Number.isFinite(size) || size <= 0 || size !== plan.parameters.depth)
-    throw new Error("Seed population adapter currently requires a square planning domain");
-  const { height, alpha } = terrain,
-    resolution = rules.surfaceResolution,
-    n = resolution * resolution;
-  if (
-    !Number.isInteger(height.resolution) ||
-    height.resolution < 2 ||
-    !Number.isInteger(alpha.resolution) ||
-    alpha.resolution < 2 ||
-    !Number.isFinite(height.decodeOffset) ||
-    !Number.isFinite(height.decodeScale) ||
-    height.decodeScale <= 0 ||
-    height.encoded.length !== height.resolution ** 2 ||
-    alpha.weights.length !== alpha.resolution ** 2 * 4 ||
-    alpha.coverage.length !== alpha.resolution ** 2 ||
-    alpha.width !== size ||
-    alpha.depth !== size
-  )
-    throw new Error("Invalid published terrain buffers");
-  const grassAt = naturalVegetationAt(plan);
-  const coverage = vegetationCoverage(plan),
-    materialWeights = new Uint8Array(n * 4),
-    waterMask = new Uint8Array(n),
-    habitat = new Uint8Array(n);
-  const flowerBrushCount = (plan.authoredResources ?? []).filter(
-    (resource) => resource.resourceType === "vegetation-brush" && resource.properties.category === "flower"
-  ).length;
-  const flowerOwners = createOwnerSamples(coverage.ownership.ids.length + flowerBrushCount, n);
-  const grass = new Uint8Array(n),
-    flowers = new Uint8Array(n),
-    road = rasterizeCoverageRegions(
-      roadSurfaces(plan)
-        .filter((r) => r.outline?.length)
-        .map((r) => [r.outline!]),
-      resolution,
-      size,
-      size
-    );
-  const occupied = rasterizeCoverageRegions(
-    [...plan.buildings.map((b) => [b.outline]), ...plan.rocks.map((r) => [r.outline])],
-    resolution,
-    size,
-    size
-  );
+  const resolution = rules.surfaceResolution;
+  const n = resolution * resolution;
+  const waterMask = new Uint8Array(n);
   // Natural and authored water share the same physical predicate, including before the first authored pond.
   // Scanline-rasterize land & water footprints to avoid >1M point-in-polygon queries per compilation.
   const spacing = size / (resolution - 1);
   const directHeight = height.resolution === resolution;
-  const directAlpha = alpha.resolution === resolution;
-  const directFlowers = coverage.resolution === resolution;
   const samplePt = { x: 0, z: 0 };
   const sampleGroundAt = (col: number, row: number, idx: number): number => {
     if (directHeight) return height.heights[idx];
@@ -243,6 +204,63 @@ export function compilePlanningPopulation(
       }
     }
   }
+  return waterMask;
+}
+
+/** Adapt one published planner snapshot; never invoke the Root-Seed world/population generator. */
+export function compilePlanningPopulation(
+  plan: IslandPlan,
+  terrain: PlanningPopulationTerrain
+): PlanningPopulationData {
+  const size = plan.parameters.width;
+  if (!Number.isFinite(size) || size <= 0 || size !== plan.parameters.depth)
+    throw new Error("Seed population adapter currently requires a square planning domain");
+  const { height, alpha } = terrain,
+    resolution = rules.surfaceResolution,
+    n = resolution * resolution;
+  if (
+    !Number.isInteger(height.resolution) ||
+    height.resolution < 2 ||
+    !Number.isInteger(alpha.resolution) ||
+    alpha.resolution < 2 ||
+    !Number.isFinite(height.decodeOffset) ||
+    !Number.isFinite(height.decodeScale) ||
+    height.decodeScale <= 0 ||
+    height.encoded.length !== height.resolution ** 2 ||
+    alpha.weights.length !== alpha.resolution ** 2 * 4 ||
+    alpha.coverage.length !== alpha.resolution ** 2 ||
+    alpha.width !== size ||
+    alpha.depth !== size
+  )
+    throw new Error("Invalid published terrain buffers");
+  const grassAt = naturalVegetationAt(plan);
+  const coverage = vegetationCoverage(plan),
+    materialWeights = new Uint8Array(n * 4),
+    waterMask = compilePlanningPopulationWaterMask(plan, height),
+    habitat = new Uint8Array(n);
+  const flowerBrushCount = (plan.authoredResources ?? []).filter(
+    (resource) => resource.resourceType === "vegetation-brush" && resource.properties.category === "flower"
+  ).length;
+  const flowerOwners = createOwnerSamples(coverage.ownership.ids.length + flowerBrushCount, n);
+  const grass = new Uint8Array(n),
+    flowers = new Uint8Array(n),
+    road = rasterizeCoverageRegions(
+      roadSurfaces(plan)
+        .filter((r) => r.outline?.length)
+        .map((r) => [r.outline!]),
+      resolution,
+      size,
+      size
+    );
+  const occupied = rasterizeCoverageRegions(
+    [...plan.buildings.map((b) => [b.outline]), ...plan.rocks.map((r) => [r.outline])],
+    resolution,
+    size,
+    size
+  );
+  const directAlpha = alpha.resolution === resolution;
+  const directFlowers = coverage.resolution === resolution;
+  const samplePt = { x: 0, z: 0 };
   const alphaCoverage = alpha.coverage;
   const alphaWeights = alpha.weights;
   const alphaRes = alpha.resolution;
@@ -302,41 +320,8 @@ export function compilePlanningPopulation(
       habitat[i] = isWater ? SeedWorldLandCover.Wetland : SeedWorldLandCover.Grassland;
     }
   }
-  const species = SEED_WORLD_TREE_SPECIES_PROFILES.filter((s) => rules.treeSpecies.includes(s.key));
-  if (!species.length) throw new Error("Planning vegetation requires at least one configured Seed tree species");
   const removed = planningRemovedObjectIds(plan.authoredResources ?? []);
-  const projectTree = (p: Omit<PlanLandscape, "baseHeight">, ordinal: number): SeedWorldPopulationInstance => {
-    if (
-      ![p.width, p.depth, p.height].every((v) => Number.isFinite(v) && v > 0) ||
-      ![p.center.x, p.center.z, p.yaw].every(Number.isFinite)
-    )
-      throw new RangeError(`Planned tree ${p.id} has invalid dimensions or position`);
-    const rank = hashText(`${plan.parameters.seed}:${p.id}`),
-      s = species[rank % species.length];
-    return {
-      id: p.id,
-      category: "tree",
-      sourceCellId: `cell-${Math.min(Math.ceil(size / 64) - 1, Math.floor(p.center.x / 64))}-${Math.min(Math.ceil(size / 64) - 1, Math.floor(p.center.z / 64))}`,
-      ordinal,
-      normalizedPosition: { x: p.center.x / size, y: p.center.z / size },
-      intent: {
-        profileKey: "tree",
-        role: p.role === "poi" ? "hero" : "field",
-        sizeRank: 0.5,
-        shapeVariationKey: rank
-      },
-      profileVersion: SEED_WORLD_ASSET_PLACEMENT_PROFILE_VERSION,
-      prototypeFamily: "tree",
-      prototypeRank: rank,
-      treeSpeciesProfileKey: s.key,
-      assetRecipeId: s.assetRecipeId,
-      treePaletteKey: s.palettes[0].key,
-      scale: planningTreeAssetScale(s.assetRecipeId, p.width, p.height, p.depth),
-      footprintMetres: [p.width, p.depth],
-      yawRadians: p.yaw,
-      colorVariation: 0
-    };
-  };
+  const { species, projectTree } = planningTreeProjection(plan);
   const treeInstances = (plan.landscapes ?? [])
     .filter((p) => p.kind === "tree" && p.assetRenderMode !== "prefab" && !removed.has(p.id))
     .map(projectTree);

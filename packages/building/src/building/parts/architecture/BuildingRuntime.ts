@@ -591,18 +591,12 @@ export class BuildingRuntime extends Script {
     runtime.inputCacheRevision = -1;
   }
 
-  invalidate(sourceEntity?: Entity): void {
-    if (sourceEntity && this.inputCacheRevision === this.revision && this.inputCache.size > 0) {
-      let current: Entity | null = sourceEntity;
-      while (current) {
-        if (this.inputCache.has(current)) {
-          this.inputCache.delete(current);
-          this.revision++;
-          this.inputCacheRevision = this.revision;
-          return;
-        }
-        current = current.parent;
-      }
+  invalidate(frame?: Entity, previousFrame?: Entity): void {
+    if (frame && this.inputCacheRevision === this.revision) {
+      this.inputCache.delete(frame);
+      if (previousFrame && previousFrame !== frame) this.inputCache.delete(previousFrame);
+      this.inputCacheRevision = ++this.revision;
+      return;
     }
     this.revision++;
     BuildingRuntime.clearInputCache(this);

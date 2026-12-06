@@ -48,12 +48,14 @@ export function bakeTerrainNormalSamples(source: TerrainClipmapHeightSource): Ui
  * Packs Worker-provided normals into the Height Atlas layout or derives a compatible fallback.
  * @param sources Active Region sources matching the supplied Height Atlas.
  * @param heightPacking Deterministic Height Atlas placement used by the shader.
+ * @param previous Optional RG8 pixels for the same Region layout. Reused when the baked samples match.
  * @returns Same-size RG8 Normal Atlas pixels.
  * @throws {RangeError} When normal payloads are partial or have invalid dimensions.
  */
 export function packTerrainNormalAtlas(
   sources: readonly TerrainClipmapRegionSource[],
-  heightPacking: TerrainHeightAtlasPacking
+  heightPacking: TerrainHeightAtlasPacking,
+  previous?: Uint8Array
 ): Uint8Array {
   const providedCount = sources.reduce((count, source) => count + Number(source.normalSamples !== undefined), 0);
   if (providedCount === 0) return bakeTerrainNormalAtlas(heightPacking);
@@ -61,20 +63,35 @@ export function packTerrainNormalAtlas(
     throw new RangeError("Terrain active Regions must either all provide baked normals or all omit them");
   }
   const sourcesById = new Map(sources.map((source) => [source.id, source] as const));
-  const result = new Uint8Array(heightPacking.width * heightPacking.height * NORMAL_CHANNELS);
-  result.fill(128);
+  const byteLength = heightPacking.width * heightPacking.height * NORMAL_CHANNELS;
+  let unchanged = previous?.length === byteLength;
   for (const region of heightPacking.regions) {
-    const source = sourcesById.get(region.id);
-    if (!source?.normalSamples || source.normalSamples.length !== region.width * region.height * NORMAL_CHANNELS) {
+    const normals = sourcesById.get(region.id)?.normalSamples;
+    const rowBytes = region.width * NORMAL_CHANNELS;
+    if (!normals || normals.length !== rowBytes * region.height) {
       throw new RangeError(`Terrain Region "${region.id}" baked normal payload does not match its Heightmap`);
     }
-    for (let localZ = 0; localZ < region.height; localZ++) {
-      const sourceOffset = localZ * region.width * NORMAL_CHANNELS;
-      const atlasOffset = ((region.y + localZ) * heightPacking.width + region.x) * NORMAL_CHANNELS;
-      result.set(
-        source.normalSamples.subarray(sourceOffset, sourceOffset + region.width * NORMAL_CHANNELS),
-        atlasOffset
-      );
+    for (let z = 0; unchanged && z < region.height; z++) {
+      const sourceOffset = z * rowBytes;
+      const atlasOffset = ((region.y + z) * heightPacking.width + region.x) * NORMAL_CHANNELS;
+      for (let i = 0; i < rowBytes; i++) {
+        if (normals[sourceOffset + i] !== previous![atlasOffset + i]) {
+          unchanged = false;
+          break;
+        }
+      }
+    }
+  }
+  if (unchanged) return previous!;
+  const result = new Uint8Array(byteLength);
+  result.fill(128);
+  for (const region of heightPacking.regions) {
+    const normals = sourcesById.get(region.id)!.normalSamples!;
+    const rowBytes = region.width * NORMAL_CHANNELS;
+    for (let z = 0; z < region.height; z++) {
+      const sourceOffset = z * rowBytes;
+      const atlasOffset = ((region.y + z) * heightPacking.width + region.x) * NORMAL_CHANNELS;
+      result.set(normals.subarray(sourceOffset, sourceOffset + rowBytes), atlasOffset);
     }
   }
   return result;

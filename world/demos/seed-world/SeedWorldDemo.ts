@@ -219,7 +219,7 @@ import {
   type PlanningPlayerCameraPose
 } from "@galacean/engine-world-planning/spatial/runtime/PlanningPlayerState";
 import { preparePlanningPopulationResources } from "@galacean/engine-world-planning/spatial/runtime/PlanningPopulationRuntime";
-import { PlanningSeedScenePublication } from "@galacean/engine-world-planning/spatial/runtime/PlanningSeedScenePublication";
+import { PlanningSeedScenePublication, type PublishedPlanningSeedScene } from "@galacean/engine-world-planning/spatial/runtime/PlanningSeedScenePublication";
 import { createPlanningSeedSolids } from "@galacean/engine-world-planning/spatial/runtime/PlanningSeedSolids";
 import {
   preparePlanningSeedWorldData,

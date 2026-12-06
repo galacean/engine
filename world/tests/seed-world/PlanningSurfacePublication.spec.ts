@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { planningSpatialSnapshotReader } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningSpatialQueries";
 import { createSeedPlanningDocument } from "@galacean/engine-world-planning/spatial/PlanningInitialization";
 import { PlanningSession } from "@galacean/engine-world-planning/spatial/PlanningSession";
 import { exportPlanningRecipe } from "@galacean/engine-world-planning/spatial/PlanningDocument";
@@ -7,8 +8,10 @@ import {
   planningWaterImpactBounds,
   preparePlanningWaterImpact
 } from "@galacean/engine-world-planning/spatial/runtime/PlanningWaterPublication";
+import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/IslandPlanModel";
+import { compilePlanningAuthoredTreeInstances } from "@galacean/engine-world-planning/spatial/runtime/PlanningPopulationData";
 import type { PublishedPlanningSeedScene } from "@galacean/engine-world-planning/spatial/runtime/PlanningSeedScenePublication";
-import { planningHeightmap } from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
+import { inheritPlanningHeightmap, planningHeightmap } from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
 
 it("admits real terrain patch addition/removal while retaining global-owner and mixed-edit guards", async () => {
   const initial = createSeedPlanningDocument(1);
@@ -547,3 +550,68 @@ it("updates PlanningFarmLandLayer chunks on every mid-tween frame while sharing 
   expect(rebuiltHeights[1]!).toBeLessThan(rebuiltHeights[2]!);
   expect(rebuiltHeights[2]!).toBeLessThan(rebuiltHeights[3]!);
 });
+
+it("publishes a newly added single tree in the draft population snapshot", async () => {
+  const document = createSeedPlanningDocument(1);
+  const session = new PlanningSession(exportPlanningRecipe(document), undefined, document);
+  await session.initialize();
+  const draft = session.forkAuthoringDraft();
+  const read = planningSpatialSnapshotReader(draft);
+  const treeId = "draft-single-tree";
+  const hasTree = () => read().population.treeInstances.some((tree) => tree.id === treeId);
+  expect(hasTree()).toBe(false);
+  const edit = draft.export();
+  const { x, z } = draft.result!.plan.spawn;
+  edit.authoredResources = [...(edit.authoredResources ?? []), {
+    resourceType: "vegetation-brush", resourceId: treeId,
+    properties: { category: "tree", plantKind: "tree", distributionKind: "single",
+      x, z, radiusMetres: 1, densityScale: 1, requestedPlantCount: 1 }
+  }];
+  expect((await draft.load(edit)).status).toBe("accepted");
+  expect(draft.result!.contentUpdate).toBe("instance");
+  expect(draft.result!.plan.authoredResources?.some((resource) => resource.resourceId === treeId)).toBe(true);
+  expect(hasTree()).toBe(true);
+}, 60000);
+
+it("rechecks authored tree capacity when a fixed-bed lake changes level", async () => {
+  const document = createSeedPlanningDocument(1);
+  const session = new PlanningSession(exportPlanningRecipe(document), undefined, document);
+  await session.initialize();
+  const base = session.result!.plan;
+  const height = planningHeightmap(base);
+  const size = base.parameters.width;
+  const center = { x: size / 2, z: size / 2 };
+  const outline = [{ x: 0, z: 0 }, { x: size, z: 0 }, { x: size, z: size }, { x: 0, z: size }];
+  const withWaterLevel = (y: number): IslandPlan => {
+    const plan: IslandPlan = {
+      ...base,
+      parameters: { ...base.parameters, landMode: "continuous" },
+      routes: [],
+      roadGraph: undefined,
+      roadApproaches: [],
+      rocks: [],
+      landscapes: [],
+      spatialLayout: undefined,
+      waters: [{ id: "lake", label: "Lake", kind: "lake", outline }],
+      planning: {
+        ...base.planning!,
+        profiles: [{ id: "surface", ownerId: "lake", kind: "water", points: [{ ...center, y }], width: size, supportIds: [] }]
+      },
+      authoredResources: [{
+        resourceType: "vegetation-brush",
+        resourceId: "grove",
+        properties: {
+          category: "tree", plantKind: "tree", distributionKind: "area",
+          ...center, radiusMetres: 16, densityScale: 1, requestedPlantCount: 1
+        }
+      }]
+    };
+    expect(inheritPlanningHeightmap(plan, base)).toBe(true);
+    expect(planningHeightmap(plan)).toBe(height);
+    return plan;
+  };
+
+  expect(compilePlanningAuthoredTreeInstances(withWaterLevel(height.decodeOffset - 1))).toHaveLength(1);
+  expect(() => compilePlanningAuthoredTreeInstances(withWaterLevel(height.decodeOffset + height.decodeScale + 1)))
+    .toThrow(/VEGETATION_CAPACITY_EXCEEDED/);
+}, 60_000);

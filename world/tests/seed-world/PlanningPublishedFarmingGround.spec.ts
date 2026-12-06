@@ -338,3 +338,37 @@ it("height-only raycast keeps marching past boundary samples whose finite-differ
   expect(hit!.position[0]).toBeGreaterThanOrEqual(2.25);
   expect(hit!.position[1]).toBe(1);
 });
+
+it("keeps the retained farm activation current across local terrain publications", async () => {
+  const { PlanningFarmingRuntime } = await import(
+    "../../demos/seed-world/src/planning/spatial/farming/PlanningFarmingRuntime"
+  );
+  const world = {};
+  const masonry = {};
+  const initial = { world, masonry, plan, data: { fields }, revision: 1 };
+  let accepted = initial;
+  const controller = new AbortController();
+  const refreshTerrain = vi.fn();
+  const runtime = Object.assign(Object.create(PlanningFarmingRuntime.prototype), {
+    current: initial,
+    masonry,
+    options: { readCurrent: () => accepted },
+    area: {},
+    land: { refreshTerrain }
+  });
+  const isCurrent = () => runtime.isCurrent(controller.signal);
+  expect(isCurrent()).toBe(true);
+
+  accepted = { ...initial, revision: 2 };
+  // A live tween delays the farm's terrain refresh until its final frame.
+  expect(isCurrent()).toBe(true);
+  runtime.refreshTerrain(accepted);
+  expect(refreshTerrain).toHaveBeenCalledWith(fields);
+  expect(isCurrent()).toBe(true);
+
+  accepted = { ...initial, world: {}, revision: 3 };
+  expect(isCurrent()).toBe(false);
+  accepted = initial;
+  controller.abort();
+  expect(isCurrent()).toBe(false);
+});

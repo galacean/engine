@@ -384,8 +384,8 @@ export class PlanningSeedScenePublication {
           authoringRevision: authoringRevision ?? previous.authoringRevision,
           heightTransition: undefined
         };
-        let prepared: typeof frame = frame,
-          preparedWater: typeof water = water,
+        let prepared: typeof frame | undefined = frame,
+          preparedWater: typeof water | undefined = water,
           nextScene: PublishedPlanningSeedScene | undefined = next,
           prevScene: PublishedPlanningSeedScene | undefined = previous,
           nextAudio: typeof audio | undefined = audio;
@@ -467,7 +467,7 @@ export class PlanningSeedScenePublication {
             }
             const published = nextScene;
             const retiredPrev = prevScene;
-            const updates = prepared.updates;
+            const { updates, startPresentation } = prepared;
             this.published = published;
             this.publishedAudio = nextAudio;
             consumed = true;
@@ -488,6 +488,13 @@ export class PlanningSeedScenePublication {
                 if (errors.length) throw new AggregateError(errors, "Water-impact retirement failed");
               })
             );
+            // Presentation writes live heights across frames. Both reversible updates and water
+            // must have accepted the candidate before those writes can begin.
+            try {
+              startPresentation?.();
+            } catch (error) {
+              this.cleanupErrors.push(String(error));
+            }
             return published;
           }
         };
@@ -699,7 +706,7 @@ export class PlanningSeedScenePublication {
               try {
                 action();
               } catch (error) {
-                this.cleanupErrors.push(error);
+                this.cleanupErrors.push(String(error));
               }
             };
             notify(() => preparedCandidate.masonry?.activate());

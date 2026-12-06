@@ -147,9 +147,9 @@ export class BuildingManager extends BuildingRuntime {
   unregister(part: BuildingPartComponent | BuildingGroupComponent) {
     if (this.members.has(part)) super.removeMember(part);
   }
-  override invalidate() {
+  override invalidate(frame?: Entity, previousFrame?: Entity) {
     this.indexDirty = true;
-    super.invalidate();
+    super.invalidate(frame, previousFrame);
   }
   list(): BuildingPartComponent[] {
     return [...this.members.keys()].filter((p): p is BuildingPartComponent => p instanceof BuildingPartComponent);

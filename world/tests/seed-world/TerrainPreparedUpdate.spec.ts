@@ -308,3 +308,37 @@ it("finds the exact rectangle across sparse/dense multichannel changes and valid
       expect(() => terrainChangedRectangle(before, after, width, height, channels)).toThrow("Non-finite");
     }
 });
+
+it("updates explicit normals with identical heights and reuses an unchanged normal atlas", () => {
+  const f = fixture();
+  const normalKey = "material_TerrainNormalAtlas";
+  const puddleKey = "material_TerrainPuddleAtlas";
+  const previous = f.data.get(normalKey);
+  const puddles = f.data.get(puddleKey);
+  const sources = [{ ...f.sources[0], normalSamples: new Uint8Array(50).fill(8) }];
+  const expected = packTerrainNormalAtlas(sources, packTerrainHeightAtlas(sources, 1024));
+  const invalid = [{ ...sources[0], normalSamples: new Uint8Array(49) }];
+  expect(() => f.binding.prepareRegionUpdate!({ sources: invalid })).toThrow(/baked normal payload/);
+  const update = f.binding.prepareRegionUpdate!({ sources });
+  update.commit();
+  const updated = f.data.get(normalKey) as { pixels: Uint8Array };
+  expect(updated.pixels).toEqual(expected);
+  expect(f.data.get(puddleKey)).toBe(puddles);
+  update.rollback();
+  expect(f.data.get(normalKey)).toBe(previous);
+  update.commit();
+  update.finalize();
+
+  const same = f.binding.prepareRegionUpdate!({ sources });
+  same.commit();
+  same.finalize();
+  expect(f.data.get(normalKey)).toBe(updated);
+
+  const derived = f.binding.prepareRegionUpdate!({ sources: f.sources });
+  derived.commit();
+  expect((f.data.get(normalKey) as { pixels: Uint8Array }).pixels).toEqual(
+    packTerrainNormalAtlas(f.sources, packTerrainHeightAtlas(f.sources, 1024))
+  );
+  derived.finalize();
+  f.binding.destroy();
+});

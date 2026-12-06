@@ -507,60 +507,51 @@ export async function preparePlanningWaterImpact(
         discard() {}
       });
     }
-    if (heightsChanged && typeof previous.world.playLocalHeightTransition === "function") {
+    let startPresentation: (() => void) | undefined;
+    const world = previous.world;
+    if (heightsChanged && typeof world.playLocalHeightTransition === "function") {
       const previousFields = previous.data.fields;
       const finalFields = data.fields;
       const vegetation = previous.vegetation;
       const activeSolids = solids;
       const durationSeconds = dependencies?.terrainTransitionDurationSeconds;
       const onTerrainTweenComplete = dependencies?.onTerrainTweenComplete;
-      updates.push({
-        commit: () =>
-          previous.world.playLocalHeightTransition(
-            previousFields,
-            finalFields,
-            bounds,
-            durationSeconds,
-            (fields) => {
-              if (vegetation) {
-                try {
-                  vegetation.prepareGrounding(fields, undefined, undefined, bounds).commit();
-                } catch {
-                  /* Ignore if vegetation is disposed or concurrently staging another grounding transaction. */
-                }
+      const onTerrainTweenFrame = dependencies?.onTerrainTweenFrame;
+      startPresentation = () =>
+        world.playLocalHeightTransition(
+          previousFields,
+          finalFields,
+          bounds,
+          durationSeconds,
+          (fields) => {
+            if (vegetation) {
+              try {
+                vegetation.prepareGrounding(fields, undefined, undefined, bounds).commit();
+              } catch {
+                /* Ignore if vegetation is disposed or concurrently staging another grounding transaction. */
               }
-              if (activeSolids && typeof activeSolids.prepare === "function" && activeSolids.sourcePlan) {
-                try {
-                  const presented = planningPresentedSolids(activeSolids.sourcePlan, fields, finalFields);
-                  activeSolids.prepare(presented).commit();
-                } catch {
-                  /* Ignore if solids were replaced or disposed during an in-flight tween. */
-                }
-              }
-              dependencies?.onTerrainTweenFrame?.(fields);
-            },
-            () => {
-              if (templateNeedsGrounding) groundTemplateOnFields(finalFields);
-              onTerrainTweenComplete?.();
             }
-          ),
-        rollback() {},
-        finalize() {},
-        discard() {}
-      });
-    } else if (heightsChanged && typeof previous.world.playTerrainEditWave === "function") {
+            if (activeSolids && typeof activeSolids.prepare === "function" && activeSolids.sourcePlan) {
+              try {
+                const presented = planningPresentedSolids(activeSolids.sourcePlan, fields, finalFields);
+                activeSolids.prepare(presented).commit();
+              } catch {
+                /* Ignore if solids were replaced or disposed during an in-flight tween. */
+              }
+            }
+            onTerrainTweenFrame?.(fields);
+          },
+          onTerrainTweenComplete
+        );
+    } else if (heightsChanged && typeof world.playTerrainEditWave === "function") {
       const previousFields = previous.data.fields;
-      updates.push({
-        commit: () => previous.world.playTerrainEditWave(previousFields, data.fields),
-        rollback() {},
-        finalize() {},
-        discard() {}
-      });
+      startPresentation = () => world.playTerrainEditWave(previousFields, data.fields);
     }
     signal.throwIfAborted();
     return {
       data,
       updates,
+      ...(startPresentation ? { startPresentation } : {}),
       bounds,
       timings,
       ...(replacement ? { solids: replacement.solids } : {}),
