@@ -1,0 +1,84 @@
+packages/building/src/building/parts/architecture/BuildingGroupComponent.ts
+  h_433b01aec45ff7 60,65
+packages/building/src/building/parts/architecture/BuildingPartCollection.ts
+  h_433b01aec45ff7 180-181
+packages/building/src/building/parts/architecture/BuildingPartComponent.ts
+  h_433b01aec45ff7 91,97
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  h_433b01aec45ff7 594-606
+packages/building/src/building/runtime/BuildingFarProxy.ts
+  h_433b01aec45ff7 1159-1167
+packages/core/src/renderingHardwareInterface/IPlatformShaderProgram.ts
+  h_433b01aec45ff7 3
+packages/core/src/shader/ShaderProgram.ts
+  h_433b01aec45ff7 20-21,56,419,690,692-694,696-703
+packages/rhi-webgl/src/GLPrimitive.ts
+  h_433b01aec45ff7 36
+packages/runtime-editor/src/project/runtime-project-history.ts
+  h_433b01aec45ff7 154
+packages/runtime-editor/src/runtime-editor/scene/runtime-scene-projection.ts
+  h_433b01aec45ff7 659-681
+packages/terrain/src/rock-formation/GrassPatches.ts
+  h_433b01aec45ff7 78-81,114,116-122,127,143-144,147,163,165,171
+packages/terrain/src/terrain/clipmap/TerrainClipmap.ts
+  h_433b01aec45ff7 134,275,305-307,311-316,735-737,741-746
+packages/terrain/src/terrain/clipmap/TerrainClipmapMaterial.ts
+  h_433b01aec45ff7 798-840,859-877,879-880,882-899,902,904-912,921,927-936,953-959,968-974
+packages/vegetation/src/asset-assembly/ProceduralPlantMeshes.ts
+  h_433b01aec45ff7 176,181-183,206-210,212-213,226-228,246-248
+packages/world-planning/src/runtime/SeedWorldPopulationRuntime.ts
+  h_433b01aec45ff7 1777-1778,1821,2358-2371,2373-2379,2396,2399,2402,2413,2430-2431,2433-2448,2465-2467,2474,2488,2490,2493,2497-2498,2500-2501,2506,2518-2520,2526-2528
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  h_433b01aec45ff7 1111-1112,1114-1122
+packages/world-planning/src/spatial/PlanningSession.ts
+  h_433b01aec45ff7 14,299,1056
+packages/world-planning/src/spatial/hydrology/PlanningWaterOverlay.ts
+  h_433b01aec45ff7 8,86
+packages/world-planning/src/spatial/layout/SpatialInstanceEdits.ts
+  h_433b01aec45ff7 4,503
+packages/world-planning/src/spatial/runtime/NaturalUnderstoryInstancedPool.ts
+  h_433b01aec45ff7 1387-1391,1396-1400
+packages/world-planning/src/spatial/runtime/PlanningNaturalVegetationRuntime.ts
+  h_433b01aec45ff7 1404-1406,1411-1417,1433-1435,1444-1446,2431-2435,3120-3127,3136-3143
+packages/world-planning/src/spatial/runtime/PlanningPopulationData.ts
+  h_433b01aec45ff7 8,71-129
+packages/world-planning/src/spatial/runtime/PlanningSeedScenePublication.ts
+  h_433b01aec45ff7 96,119,387-392,395-396,409-418,426-429,431,436,440,452-453,468-472,476,481,487,491,803,830-831
+packages/world-planning/src/spatial/runtime/PlanningWaterPublication.ts
+  h_433b01aec45ff7 218-223,338-349,352,364,415,439-440,444,476-479,488,494,520-523,529
+packages/world-planning/src/spatial/runtime/PlanningWaterRuntime.ts
+  h_433b01aec45ff7 116-136,926-932,939,983,1052,1170
+packages/world-planning/src/spatial/runtime/TemplateProceduralPlants.ts
+  h_433b01aec45ff7 1292,1353,1416,1517,1615-1620,1622-1623
+packages/world-planning/src/world/SeedWorldShaderVariantCoverage.ts
+  h_433b01aec45ff7 217-228
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_433b01aec45ff7 55
+packages/world-planning/src/world/SeedWorldVisualQuery.ts
+  h_433b01aec45ff7 21-22,71-72,76-82,319-320
+world/demos/seed-world/SeedWorldDemo.ts
+  h_433b01aec45ff7 2203,2208-2259,2261-2266,2270-2272,2274-2312,3271,3273,3275
+world/demos/seed-world/agent-adapter/SeedWorldPlanningResources.ts
+  h_433b01aec45ff7 7,23-25,35,39-40,47,49-73,182-194,198-203,208-228,231
+world/demos/seed-world/src/DesertVegetation.ts
+  h_433b01aec45ff7 342-347,349,487,534
+world/demos/seed-world/src/SeedWorldMojavePreview.ts
+  h_433b01aec45ff7 119-123
+world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
+  h_433b01aec45ff7 10-11,532,538-541,548-550,698-702,709-737
+world/demos/seed-world/src/planning/spatial/farming/PlanningFarmingRuntime.ts
+  h_433b01aec45ff7 330,650,653-654,659,661
+world/demos/seed-world/src/planning/spatial/runtime/PlanningSeedWorldSession.ts
+  h_433b01aec45ff7 205-206,208-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d279e48f666b8b8758d89e37e0cfa9730e8a418",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
