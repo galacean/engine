@@ -656,9 +656,29 @@ export class RuntimeSceneProjection {
           runtime,
           (path) => Loader.getClass(path)?.prototype instanceof UnavailableProjectScript
         );
-        await new SceneParser(rebindComponentReferences(instanceRuntime), context, this.scene).instantiateInstances(
-          instanceIndices
-        );
+        // Only rebind component references inside the instantiated prefab subtrees instead of
+        // recursively deep-cloning the entire SceneFile (which includes all unrelated scene entities).
+        const selectedInstanceIndices = new Set<number>();
+        const collectSelected = (idx: number) => {
+          if (selectedInstanceIndices.has(idx)) return;
+          const rec = instanceRuntime.entities?.[idx];
+          if (!rec) return;
+          selectedInstanceIndices.add(idx);
+          const added = (rec as { instance?: { overrides?: { addedEntities?: Array<{ entity: number }> } } }).instance
+            ?.overrides?.addedEntities;
+          if (added) {
+            for (const item of added) collectSelected(item.entity);
+          } else {
+            for (const child of (rec as { children?: number[] }).children ?? []) collectSelected(child);
+          }
+        };
+        for (const index of instanceIndices) collectSelected(index);
+        const reboundEntities = instanceRuntime.entities.slice();
+        for (const idx of selectedInstanceIndices) {
+          reboundEntities[idx] = rebindComponentReferences(reboundEntities[idx]);
+        }
+        const reboundRuntime = { ...instanceRuntime, entities: reboundEntities };
+        await new SceneParser(reboundRuntime, context, this.scene).instantiateInstances(instanceIndices);
         for (const index of instanceIndices) {
           const record = source.entities[index],
             previousEntity = this.entities.get(record.id)!;

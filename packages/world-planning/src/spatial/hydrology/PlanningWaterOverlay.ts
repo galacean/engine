@@ -5,6 +5,7 @@ import {
   inheritPlanningHeightmap,
   type PlanningHeightBounds
 } from "../../semantic-study/PlanningHeightmap";
+import { inheritPlanningQueryData } from "../PlanningQueryDataOwner";
 import { exportPlanningRecipe, type PlanningDocument } from "../PlanningDocument";
 import { generateSpatialWorld } from "../layout/SpatialWorld";
 
@@ -82,6 +83,7 @@ export function generateWaterOverlay(
       planning: base.plan.planning && { ...base.plan.planning, revision: document.revision, checks }
     };
   inheritPlanningHeightmap(plan, base.plan);
+  inheritPlanningQueryData(plan, base.plan);
   const ids = new Set([...plan.waters, ...(previous?.plan.waters ?? [])].map((water) => water.id));
   const dirtyWaterIds = [...ids].filter(
     (id) => JSON.stringify(bodyInput(previous?.plan, id)) !== JSON.stringify(bodyInput(plan, id))

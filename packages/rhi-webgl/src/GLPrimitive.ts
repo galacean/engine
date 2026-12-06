@@ -33,7 +33,7 @@ export class GLPrimitive implements IPlatformPrimitive {
       if (primitive._bufferStructChanged) {
         this._clearVAO();
       }
-      const vaoKey = shaderProgram.id * 16 + primitive._vaoSlotKey;
+      const vaoKey = (shaderProgram.attributeLayoutId || shaderProgram.id) * 16 + primitive._vaoSlotKey;
       let vao = this._vaoMap.get(vaoKey);
       if (vao === undefined) {
         vao = this._registerVAO(shaderProgram, vaoKey);

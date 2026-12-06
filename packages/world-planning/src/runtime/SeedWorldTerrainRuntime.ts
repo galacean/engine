@@ -1108,14 +1108,18 @@ export class SeedWorldTerrainRuntime {
       throw error;
     }
     const grass = [...this._grassAppearanceMaterials.keys()].map((material) => {
-      const old = material.shaderData.getTexture("material_GrassTerrainNormalAtlas");
+      const oldGrass = material.shaderData.getTexture("material_GrassTerrainNormalAtlas");
+      const oldTerrain = material.shaderData.getTexture("material_TerrainNormalAtlas");
       return {
-        commit: () =>
-          material.shaderData.setTexture(
-            "material_GrassTerrainNormalAtlas",
-            this.clipmap.renderMaterials[0].shaderData.getTexture("material_TerrainNormalAtlas")
-          ),
-        rollback: () => material.shaderData.setTexture("material_GrassTerrainNormalAtlas", old)
+        commit: () => {
+          const nextNormal = this.clipmap.renderMaterials[0].shaderData.getTexture("material_TerrainNormalAtlas");
+          material.shaderData.setTexture("material_GrassTerrainNormalAtlas", nextNormal);
+          if (oldTerrain) material.shaderData.setTexture("material_TerrainNormalAtlas", nextNormal);
+        },
+        rollback: () => {
+          material.shaderData.setTexture("material_GrassTerrainNormalAtlas", oldGrass);
+          if (oldTerrain) material.shaderData.setTexture("material_TerrainNormalAtlas", oldTerrain);
+        }
       };
     });
     const transaction = reversibleTerrainSteps([terrain, relief, ...grass]);

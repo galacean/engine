@@ -339,7 +339,14 @@ const speciesTuning = {
 class DesertVegetationResources extends Script {
   readonly release: Array<() => void> = [];
   override onDestroy(): void {
+    for (const renderer of this.entity.getComponentsIncludeChildren(MeshRenderer, [])) {
+      if (!renderer.destroyed) {
+        renderer.mesh = null!;
+        renderer.setMaterials([]);
+      }
+    }
     for (const destroy of this.release.reverse()) destroy();
+    this.release.length = 0;
   }
 }
 
@@ -477,7 +484,7 @@ function renderProceduralVegetation(
       Object.keys(palette[species]).map((slot) => {
         const material = createSurfaceMaterial(owner.engine, { baseColor: new Color(1, 1, 1, 1) });
         material.renderFace = RenderFace.Double;
-        resources.release.push(() => material.destroy());
+        resources.release.push(() => material.destroy(true));
         return [slot, material];
       })
     );
@@ -524,7 +531,7 @@ function renderProceduralVegetation(
           storage.staging.set([...color, 1], offset + 12);
         });
         const view = createTreeAssemblyInstancedMesh(owner.engine, source.mesh, points.length, bounds, name, storage);
-        resources.release.push(() => view.mesh.destroy());
+        resources.release.push(() => view.mesh.destroy(true));
         uploadTreeAssemblyInstances(view, points.length);
         const renderer = owner.createChild(name).addComponent(MeshRenderer);
         renderer.mesh = view.mesh;

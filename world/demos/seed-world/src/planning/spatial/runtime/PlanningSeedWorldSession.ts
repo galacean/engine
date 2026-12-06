@@ -202,20 +202,29 @@ export class PlanningSeedWorldSession {
         templateCatalog: (plan) =>
           plan === options.planning.result?.plan ? options.readPublished()?.templateVegetation : undefined,
         nativeCatalog: (plan, revision, population) => {
-          const runtime = options.readPublished()?.vegetation;
+          const published = options.readPublished();
+          const runtime = published?.vegetation;
           if (!runtime) return undefined;
-          const snapshot = {
-            trees: planningEditablePlants(plan, planningGroundSurface(plan), runtime.plantAssets, population),
-            authoredPlantIds: (plan.authoredResources ?? [])
-              .filter(
-                (resource) =>
-                  resource.resourceType === "vegetation-brush" &&
-                  ["tree", "shrub", "flower"].includes(resource.properties.category)
-              )
-              .map((resource) => resource.resourceId),
-            flowers: plan.flowerRegions ?? [],
-            seed: plan.parameters.seed
-          };
+          const snapshot =
+            plan === published.sourcePlan && typeof runtime.getAuthoringSnapshot === "function"
+              ? runtime.getAuthoringSnapshot()
+              : {
+                  trees: planningEditablePlants(
+                    plan,
+                    planningGroundSurface(plan),
+                    runtime.plantAssets,
+                    typeof population === "function" ? population() : population
+                  ),
+                  authoredPlantIds: (plan.authoredResources ?? [])
+                    .filter(
+                      (resource) =>
+                        resource.resourceType === "vegetation-brush" &&
+                        ["tree", "shrub", "flower"].includes(resource.properties.category)
+                    )
+                    .map((resource) => resource.resourceId),
+                  flowers: plan.flowerRegions ?? [],
+                  seed: plan.parameters.seed
+                };
           return {
             assets: planningVegetationCatalog({ getAuthoringSnapshot: () => snapshot }),
             objects: planningVegetationObjects(snapshot, revision)

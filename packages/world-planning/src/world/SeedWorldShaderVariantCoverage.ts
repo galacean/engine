@@ -214,6 +214,18 @@ export function withSeedWorldIblBlendVariants(
   );
 }
 
+/** Rain/snow disables SCENE_SURFACE_CLIMATE_DRY scene-wide; prewarm wet variants alongside dry ones. */
+export function withSeedWorldWetClimateVariants(
+  entries: readonly SeedWorldShaderVariantEntry[]
+): readonly SeedWorldShaderVariantEntry[] {
+  return normalizeSeedWorldShaderVariants(
+    entries.flatMap((entry) => {
+      if (!entry.macros.some((macro) => macro.n === "SCENE_SURFACE_CLIMATE_DRY")) return [entry];
+      return [entry, { ...entry, macros: entry.macros.filter((macro) => macro.n !== "SCENE_SURFACE_CLIMATE_DRY") }];
+    })
+  );
+}
+
 const MASONRY_RESIDENT_SHADER_PATTERN = /^Masonry\/[0-9a-f]{64}$/;
 
 function masonryDitherMacroForShader(shader: string): string | undefined {

@@ -57,12 +57,12 @@ export class BuildingGroupComponent extends Component {
     retainBuildingResource(this._assetLibrary, -1);
     this._assetLibrary = null;
     if (this.entity.scene && !isInGeneratedBuildingOutput(this.entity))
-      BuildingManager.existing(this.entity.scene!)?.invalidate();
+      BuildingManager.existing(this.entity.scene!)?.invalidate(this.entity);
     super._onDestroy();
   }
   private changed(): void {
     if (this.entity.scene && !isInGeneratedBuildingOutput(this.entity))
-      BuildingManager.existing(this.entity.scene!)?.invalidate();
+      BuildingManager.existing(this.entity.scene!)?.invalidate(this.entity);
   }
 }
 Loader.registerClass("BuildingGroupComponent", BuildingGroupComponent);

@@ -116,7 +116,11 @@ export class MojaveRockLodRuntime extends Script {
     this.scheduler?.update(this.elapsed);
   }
   override onDestroy(): void {
-    for (const material of this.materials) material.destroy();
+    for (const renderer of this.entity.getComponentsIncludeChildren(MeshRenderer, [])) {
+      if (!renderer.destroyed) renderer.setMaterials([]);
+    }
+    for (const material of this.materials) material.destroy(true);
+    this.materials.length = 0;
   }
 }
 

@@ -113,6 +113,27 @@ export interface PreparedPlanningWater {
 }
 
 /** Owns production river/ocean rendering. Geometry, water levels and river widths stay in IslandPlan. */
+function makeOceanRuntimeContextFactory(engine: Engine, camera: Camera) {
+  return (root: Entity) => ({
+    engine,
+    root,
+    cameraPositionProvider: () => camera.entity.transform.worldPosition,
+    sceneFogEnabled: false
+  });
+}
+
+function makeRiverRuntimeContextFactory(engine: Engine) {
+  return (root: Entity) => ({
+    engine,
+    root,
+    logicalBodyOrigin: [0, 0] as [number, number]
+  });
+}
+
+function makeLakeRuntimeContextFactory(engine: Engine) {
+  return (root: Entity) => ({ engine, root });
+}
+
 export class PlanningWaterRuntime {
   private get host(): WaterSceneRuntimeHost {
     return this.system.runtimeHost;
@@ -902,13 +923,20 @@ export class PlanningWaterRuntime {
     const { engine, camera } = this.options;
     // Plan objects can receive new authoring or a newly adopted terrain. Compare
     // exact source values plus the owned bed snapshot, not just plan identity.
+    const waterRelevantResources = plan.authoredResources?.filter(
+      (r) =>
+        r.resourceType !== "vegetation-brush" &&
+        r.resourceType !== "vegetation-color" &&
+        r.resourceType !== "tree-variation" &&
+        r.resourceType !== "object-removal"
+    );
     const inputs = {
       bed: planningHeightmap(plan),
       source: hashCanonicalKey(
         JSON.stringify([
           plan.parameters,
           plan.waters,
-          plan.authoredResources,
+          waterRelevantResources,
           plan.planning?.profiles,
           plan.land,
           plan.islands
@@ -952,12 +980,7 @@ export class PlanningWaterRuntime {
         }),
         bodyOrigin: [0, 0],
         canonicalDescriptorHash: asset.sourceHash,
-        createRuntimeContext: (root) => ({
-          engine,
-          root,
-          cameraPositionProvider: () => camera.entity.transform.worldPosition,
-          sceneFogEnabled: false
-        })
+        createRuntimeContext: makeOceanRuntimeContextFactory(engine, camera)
       };
     };
     const requests: WaterSceneBodyRequest[] = [];
@@ -1026,11 +1049,7 @@ export class PlanningWaterRuntime {
           maxZ: points.reduce((max, p) => Math.max(max, p.position[2] + reach(p)), -Infinity)
         },
         canonicalDescriptorHash: asset.sourceHash,
-        createRuntimeContext: (root) => ({
-          engine,
-          root,
-          logicalBodyOrigin: [0, 0]
-        })
+        createRuntimeContext: makeRiverRuntimeContextFactory(engine)
       });
     }
     if (changed.size) {
@@ -1148,7 +1167,7 @@ export class PlanningWaterRuntime {
             interaction: { query: true, buoyancy: false, wake: false }
           }),
           canonicalDescriptorHash: asset.sourceHash,
-          createRuntimeContext: (root) => ({ engine, root })
+          createRuntimeContext: makeLakeRuntimeContextFactory(engine)
         });
       }
     }

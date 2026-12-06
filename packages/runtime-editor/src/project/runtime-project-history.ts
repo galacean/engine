@@ -151,6 +151,7 @@ export class RuntimeProjectHistory {
         runtime: "pending",
         runtimeErrors: []
       });
+      if (this.undo.length > 50) this.undo.splice(0, this.undo.length - 50);
       this.redo = [];
     }
   }

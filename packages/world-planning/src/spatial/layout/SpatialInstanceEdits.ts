@@ -1,6 +1,7 @@
 import type { IslandPlan, PlanLandscape, PlanPoint, PlanRock } from "../../semantic-study/IslandPlanModel";
 import { envelope } from "../../semantic-study/IslandPlanAtoms";
 import { inheritPlanningHeightmap, planningGroundSurface } from "../../semantic-study/PlanningHeightmap";
+import { inheritPlanningQueryData } from "../PlanningQueryDataOwner";
 import type { SemanticResult } from "../../semantic-study/WorldPlanningContract";
 import { exportPlanningRecipe, type PlanningDocument } from "../PlanningDocument";
 import { PLANNING_COMPONENTS, planningRegistry } from "../PlanningComponents";
@@ -499,6 +500,7 @@ export function tryEditSpatialInstances(
     planning: previous.plan.planning && { ...previous.plan.planning, changedIds }
   };
   inheritPlanningHeightmap(plan, previous.plan);
+  inheritPlanningQueryData(plan, previous.plan);
   const editedRocks = projectInstances(plan, edits, changedInstances, (point) =>
     planningGroundSurface(plan).sample(point)
   );

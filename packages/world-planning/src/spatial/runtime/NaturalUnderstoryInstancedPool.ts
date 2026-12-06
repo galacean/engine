@@ -1384,12 +1384,20 @@ export class NaturalUnderstoryInstancedPool implements RenderViewCullingSource {
     this.disposed = true;
     this.cullingRegistration?.unregister();
     for (const bucket of this.buckets.values()) {
-      bucket.view?.mesh.destroy();
+      if (!bucket.renderer.destroyed) {
+        bucket.renderer.mesh = null!;
+        bucket.renderer.setMaterials([]);
+      }
+      bucket.view?.mesh.destroy(true);
       bucket.storage?.instanceBuffer.destroy(true);
       for (let c = 0; c < MAX_SHADOW_CASCADES; c++) {
         const sv = bucket.shadowViews[c];
         if (sv) {
-          sv.view?.mesh.destroy();
+          if (!sv.renderer.destroyed) {
+            sv.renderer.mesh = null!;
+            sv.renderer.setMaterials([]);
+          }
+          sv.view?.mesh.destroy(true);
           sv.storage?.instanceBuffer.destroy(true);
         }
       }

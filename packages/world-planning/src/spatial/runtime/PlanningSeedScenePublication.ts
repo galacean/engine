@@ -93,7 +93,7 @@ export class PlanningSeedScenePublication {
   private readonly staged = new Set<() => Promise<void>>();
   private readonly pending = new Set<Promise<unknown>>();
   private readonly retired = new Set<Promise<void>>();
-  private readonly cleanupErrors: unknown[] = [];
+  private readonly cleanupErrors: string[] = [];
   private readonly exposures = new Set<TerrainWindGpuExposureProvider>();
   private destroyed = false;
   private destroyTask?: Promise<void>;
@@ -116,7 +116,7 @@ export class PlanningSeedScenePublication {
       publishedRevision: this.current?.revision ?? 0,
       pendingCount: this.pending.size,
       retiredCount: this.retired.size,
-      cleanupErrors: this.cleanupErrors.map(String)
+      cleanupErrors: [...this.cleanupErrors]
     };
   }
 
@@ -384,13 +384,16 @@ export class PlanningSeedScenePublication {
           authoringRevision: authoringRevision ?? previous.authoringRevision,
           heightTransition: undefined
         };
-        const prepared = frame,
-          preparedWater = water,
-          oldRevision = this.options.canvas.dataset.publicationRevision;
+        let prepared: typeof frame = frame,
+          preparedWater: typeof water = water,
+          nextScene: PublishedPlanningSeedScene | undefined = next,
+          prevScene: PublishedPlanningSeedScene | undefined = previous,
+          nextAudio: typeof audio | undefined = audio;
+        const oldRevision = this.options.canvas.dataset.publicationRevision;
         const provider = this.options.navigation.prepareGroundProvider(navigation),
           acoustic = this.options.audio.prepareWorldPublication(audio);
-        const transaction = reversibleTerrainSteps([
-          ...prepared.updates,
+        let transaction: ReturnType<typeof reversibleTerrainSteps> | undefined = reversibleTerrainSteps([
+          ...prepared!.updates,
           provider,
           acoustic,
           {
@@ -403,6 +406,16 @@ export class PlanningSeedScenePublication {
             }
           }
         ]);
+        const releaseStaged = () => {
+          frame = undefined;
+          water = undefined;
+          prepared = undefined;
+          preparedWater = undefined;
+          transaction = undefined;
+          nextScene = undefined;
+          prevScene = undefined;
+          nextAudio = undefined;
+        };
         let consumed = false;
         const discard = async () => {
           if (consumed) return;
@@ -410,17 +423,21 @@ export class PlanningSeedScenePublication {
           detach();
           this.staged.delete(discard);
           const errors: unknown[] = [];
+          const tx = transaction;
+          const pw = preparedWater;
+          const updates = prepared?.updates ? [...prepared.updates].reverse() : [];
+          releaseStaged();
           try {
-            transaction.rollback();
+            tx?.rollback();
           } catch (error) {
             errors.push(error);
           }
           try {
-            await preparedWater.rollback();
+            await pw?.rollback();
           } catch (error) {
             errors.push(error);
           }
-          for (const update of [...prepared.updates].reverse())
+          for (const update of updates)
             try {
               update.discard();
             } catch (error) {
@@ -432,7 +449,8 @@ export class PlanningSeedScenePublication {
         return {
           discard,
           commit: () => {
-            if (consumed) throw Error("Water-impact candidate consumed");
+            if (consumed || !transaction || !preparedWater || !nextScene || !prepared)
+              throw Error("Water-impact candidate consumed");
             check();
             let publication: ReturnType<PreparedPlanningWater["commit"]>;
             try {
@@ -447,26 +465,30 @@ export class PlanningSeedScenePublication {
               }
               throw error;
             }
-            this.published = next;
-            this.publishedAudio = audio;
+            const published = nextScene;
+            const retiredPrev = prevScene;
+            const updates = prepared.updates;
+            this.published = published;
+            this.publishedAudio = nextAudio;
             consumed = true;
             detach();
             this.staged.delete(discard);
+            releaseStaged();
             this.trackCleanup(publication.retiredCleanup);
             this.trackCleanup(
               Promise.resolve().then(() => {
                 const errors: unknown[] = [];
-                for (const update of prepared.updates)
+                for (const update of updates)
                   try {
                     update.finalize();
                   } catch (error) {
                     errors.push(error);
                   }
-                previous.heightTransition?.dispose();
+                retiredPrev?.heightTransition?.dispose();
                 if (errors.length) throw new AggregateError(errors, "Water-impact retirement failed");
               })
             );
-            return next;
+            return published;
           }
         };
       } catch (error) {
@@ -778,7 +800,7 @@ export class PlanningSeedScenePublication {
     try {
       candidate.world.root.isActive = false;
     } catch (error) {
-      this.cleanupErrors.push(error);
+      this.cleanupErrors.push(String(error));
     }
     const cleanup = (async () => {
       try {
@@ -805,7 +827,8 @@ export class PlanningSeedScenePublication {
 
   private trackCleanup(task: Promise<void>): Promise<void> {
     const settled = task.catch((error) => {
-      this.cleanupErrors.push(error);
+      // Store formatted strings only; retaining raw Error objects pins V8 CallSiteInfo closure contexts.
+      this.cleanupErrors.push(String(error));
     });
     this.retired.add(settled);
     void settled.then(() => this.retired.delete(settled));

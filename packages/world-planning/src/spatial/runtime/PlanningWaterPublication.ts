@@ -215,6 +215,12 @@ export function planningWaterImpactBounds(
     )
   };
 }
+function createWaterContactSampler(
+  query: ReturnType<typeof createPlanningWaterQuery>
+): (x: number, z: number) => boolean {
+  return (x, z) => query(x, z).water;
+}
+
 export async function preparePlanningWaterImpact(
   previous: PublishedPlanningSeedScene,
   result: SemanticResult,
@@ -329,9 +335,21 @@ export async function preparePlanningWaterImpact(
     mark("nativeFieldsMs");
     await yieldSeedWorldPreparationTask();
     signal.throwIfAborted();
+    const heightsChanged =
+      previous.data.fields.heightDecode?.offset !== data.fields.heightDecode?.offset ||
+      previous.data.fields.heightDecode?.scale !== data.fields.heightDecode?.scale ||
+      terrainChangedRectangle(
+        previous.data.fields.heightSamples,
+        data.fields.heightSamples,
+        data.fields.heightResolution,
+        data.fields.heightResolution
+      ) !== undefined;
+    const waterMaskChanged =
+      terrainChangedRectangle(previous.data.fields.waterMask, data.fields.waterMask, resolution, resolution) !==
+      undefined;
     // Settle any in-flight local height tween to its final canonical state before staging a new
     // TerrainClipmap prepareRegionUpdate so patchEpoch and oldSamples stay strictly consistent.
-    previous.world.settleLocalHeightTransition?.();
+    if (heightsChanged) previous.world.settleLocalHeightTransition?.();
     updates.push(
       previous.world.prepareWaterTerrain(
         data.fields,
@@ -343,6 +361,7 @@ export async function preparePlanningWaterImpact(
     );
     terrainNormalSamples = undefined;
     if (
+      heightsChanged &&
       previous.world.exactPrefabs?.exactInstances.length &&
       typeof previous.world.applyAuthoringHeightPatch === "function"
     ) {
@@ -393,7 +412,7 @@ export async function preparePlanningWaterImpact(
         population,
         bounds,
         signal,
-        (x, z) => query(x, z).water,
+        createWaterContactSampler(query),
         previous.world.waterGrassCoverage(data.fields, data.surfaceIntent),
         waterAreas
       )
@@ -417,11 +436,12 @@ export async function preparePlanningWaterImpact(
         previous.world.population.prepareRockGrass(
           rockGrassPlacements(plan, solids.formations),
           rockGrassExclusions(plan, data.fields, dependencies.submerged),
-          true
+          true,
+          heightsChanged || waterMaskChanged || waterAreas.length > 0 || Boolean(replacement)
         )
       );
     mark("rockGrassMs");
-    if (previous.masonry)
+    if (previous.masonry && (heightsChanged || Boolean(replacement)))
       updates.push(await previous.masonry.prepareTerrain({ data, revision }, signal, replacement?.solids.formations));
     mark("masonryTerrainMs");
     const prevTreeVariations = JSON.stringify(
@@ -453,7 +473,10 @@ export async function preparePlanningWaterImpact(
         /* Ignore if template runtime was disposed during an in-flight tween. */
       }
     };
-    if (previous.template && typeof previous.template.prepareRockGrounding === "function") {
+    const templateNeedsGrounding =
+      (heightsChanged || Boolean(replacement)) &&
+      Boolean(previous.template && typeof previous.template.prepareRockGrounding === "function");
+    if (templateNeedsGrounding) {
       const prevFields = previous.data.fields;
       updates.push({
         commit: () => groundTemplateOnFields(data.fields),
@@ -462,12 +485,13 @@ export async function preparePlanningWaterImpact(
         discard() {}
       });
     }
-    if (typeof previous.world.playLocalHeightTransition === "function") {
+    if (heightsChanged && typeof previous.world.playLocalHeightTransition === "function") {
       const previousFields = previous.data.fields;
       const finalFields = data.fields;
       const vegetation = previous.vegetation;
       const activeSolids = solids;
       const durationSeconds = dependencies?.terrainTransitionDurationSeconds;
+      const onTerrainTweenComplete = dependencies?.onTerrainTweenComplete;
       updates.push({
         commit: () =>
           previous.world.playLocalHeightTransition(
@@ -491,16 +515,18 @@ export async function preparePlanningWaterImpact(
                   /* Ignore if solids were replaced or disposed during an in-flight tween. */
                 }
               }
-              groundTemplateOnFields(fields);
               dependencies?.onTerrainTweenFrame?.(fields);
             },
-            dependencies?.onTerrainTweenComplete
+            () => {
+              if (templateNeedsGrounding) groundTemplateOnFields(finalFields);
+              onTerrainTweenComplete?.();
+            }
           ),
         rollback() {},
         finalize() {},
         discard() {}
       });
-    } else if (typeof previous.world.playTerrainEditWave === "function") {
+    } else if (heightsChanged && typeof previous.world.playTerrainEditWave === "function") {
       const previousFields = previous.data.fields;
       updates.push({
         commit: () => previous.world.playTerrainEditWave(previousFields, data.fields),

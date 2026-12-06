@@ -2200,107 +2200,116 @@ export async function mountSeedWorldDemo(
       );
       if (!context.contentOnly && !context.worldUnchanged && !waterFallback) {
         const started = performance.now();
-        let timings: Record<string, number> | undefined;
+        const timingBox: { value?: Record<string, number> } = {};
         canvas.dataset.waterImpact = JSON.stringify({
           mode: "local-native",
           phase: "preparing"
         });
-        const staged = await publication!.prepareWaterImpact(
-          result.plan,
-          async (previous, signal, revision) => {
-            const frame = await preparePlanningWaterImpact(
-              previous,
-              result,
-              raster,
-              signal,
-              planningNaturalGrassDensity(library),
-              revision,
-              {
-                submerged: rockGrassWaterTest(water!),
-                terrainTransitionDurationSeconds: context.terrainTransitionDurationSeconds,
-                onTerrainTweenFrame: (fields) => farmingHost?.runtime?.refreshLiveTerrain(fields),
-                onTerrainTweenComplete: () => {
-                  const accepted = publication?.current;
-                  if (accepted && accepted.revision === revision) {
-                    farmingHost?.runtime?.refreshTerrain(accepted, source?.session.document.revision);
-                  }
-                },
-                prepareSolids: async () => {
-                  const formations = await rockFormations.prepare(result.plan, signal, previous.solids.formations);
+        // Keep the prepare callback in a separate scope from `staged` so V8's shared BlockContext
+        // cannot pin `staged` (and its previous-turn rollback graph) through `dependencies` closures.
+        const prepareFrame = async (
+          previous: PublishedPlanningSeedScene,
+          signal: AbortSignal,
+          revision: number
+        ) => {
+          const frame = await preparePlanningWaterImpact(
+            previous,
+            result,
+            raster,
+            signal,
+            planningNaturalGrassDensity(library),
+            revision,
+            {
+              submerged: rockGrassWaterTest(water!),
+              terrainTransitionDurationSeconds: context.terrainTransitionDurationSeconds,
+              onTerrainTweenFrame: (fields) => farmingHost?.runtime?.refreshLiveTerrain(fields),
+              onTerrainTweenComplete: () => {
+                const accepted = publication?.current;
+                if (accepted && accepted.revision === revision) {
+                  farmingHost?.runtime?.refreshTerrain(accepted, source?.session.document.revision);
+                }
+              },
+              prepareSolids: async () => {
+                const formations = await rockFormations.prepare(result.plan, signal, previous.solids.formations);
+                signal.throwIfAborted();
+                const stage = previous.world.root.createChild("Prepared surface solids");
+                stage.isActive = false;
+                let solids: Awaited<ReturnType<typeof createPlanningSeedSolids>> | undefined;
+                try {
+                  solids = await createPlanningSeedSolids(engine!, stage, result.plan, {
+                    camera,
+                    terrainOcclusion: previous.world.terrainOcclusion,
+                    signal,
+                    previous: previous.solids,
+                    formations,
+                    sourcePlan: result.plan,
+                    rockColorBlend: readRockFormationSettings(document).colorBlend,
+                    registerGrassAppearance: (material) => previous.world.registerGrassAppearanceMaterial(material)
+                  });
+                  await warmupSeedWorldRendererVariants(
+                    engine!,
+                    scene!,
+                    camera,
+                    [solids.root, solids.bridgesView.root],
+                    {
+                      enabled: precompileShaders,
+                      strict: true,
+                      signal
+                    }
+                  );
                   signal.throwIfAborted();
-                  const stage = previous.world.root.createChild("Prepared surface solids");
-                  stage.isActive = false;
-                  let solids: Awaited<ReturnType<typeof createPlanningSeedSolids>> | undefined;
-                  try {
-                    solids = await createPlanningSeedSolids(engine!, stage, result.plan, {
-                      camera,
-                      terrainOcclusion: previous.world.terrainOcclusion,
-                      signal,
-                      previous: previous.solids,
-                      formations,
-                      sourcePlan: result.plan,
-                      rockColorBlend: readRockFormationSettings(document).colorBlend,
-                      registerGrassAppearance: (material) => previous.world.registerGrassAppearanceMaterial(material)
-                    });
-                    await warmupSeedWorldRendererVariants(
-                      engine!,
-                      scene!,
-                      camera,
-                      [solids.root, solids.bridgesView.root],
-                      {
-                        enabled: precompileShaders,
-                        strict: true,
-                        signal
-                      }
-                    );
-                    signal.throwIfAborted();
-                    return { solids, update: preparePlanningSurfaceSolidsSwap(previous.solids, solids, stage) };
-                  } catch (error) {
-                    solids?.rollbackCommit();
-                    solids?.dispose();
-                    stage.destroy();
-                    throw error;
-                  }
+                  return { solids, update: preparePlanningSurfaceSolidsSwap(previous.solids, solids, stage) };
+                } catch (error) {
+                  solids?.rollbackCommit();
+                  solids?.dispose();
+                  stage.destroy();
+                  throw error;
                 }
               }
-            );
-            timings = frame.timings;
-            return frame;
-          },
-          context.signal,
-          document.revision
-        );
-        return {
-          discard: () => staged.discard(),
-          commit: () => {
-            staged.commit();
-          },
-          afterCommit: async () => {
-            const accepted = publication!.current!;
-            if (!accepted.world.getLiveTerrainFields?.()) {
-              farmingHost?.runtime?.refreshTerrain(accepted, source?.session.document.revision);
             }
-            animals!.synchronize(
-              accepted.plan,
-              readAnimalPopulationConfig(source!.session.document),
-              accepted.navigation,
-              {
-                preservePopulation: true,
-                change: accepted.animalChange,
-                surface: accepted.data.surfaceIntent
-              }
-            );
-            canvas.dataset.waterImpact = JSON.stringify({
-              publicationMs: performance.now() - started,
-              mode: "local-native",
-              phase: "published",
-              timings
-            });
-            await obbDebug?.synchronize(accepted.plan);
-            await runtimeDebug?.synchronize();
-            if (ready && !context.projectTransaction) await source!.save();
-          }
+          );
+          timingBox.value = frame.timings;
+          return frame;
         };
+        return (async () => {
+          const staged = await publication!.prepareWaterImpact(
+            result.plan,
+            prepareFrame,
+            context.signal,
+            document.revision
+          );
+          return {
+            discard: () => staged.discard(),
+            commit: () => {
+              staged.commit();
+            },
+            afterCommit: async () => {
+              const accepted = publication!.current!;
+              if (!accepted.world.getLiveTerrainFields?.()) {
+                farmingHost?.runtime?.refreshTerrain(accepted, source?.session.document.revision);
+              }
+              animals!.synchronize(
+                accepted.plan,
+                readAnimalPopulationConfig(source!.session.document),
+                accepted.navigation,
+                {
+                  preservePopulation: true,
+                  change: accepted.animalChange,
+                  surface: accepted.data.surfaceIntent
+                }
+              );
+              canvas.dataset.waterImpact = JSON.stringify({
+                publicationMs: performance.now() - started,
+                mode: "local-native",
+                phase: "published",
+                timings: timingBox.value
+              });
+              await obbDebug?.synchronize(accepted.plan);
+              await runtimeDebug?.synchronize();
+              if (ready && !context.projectTransaction) await source!.save();
+            }
+          };
+        })();
       }
       if (!context.contentOnly && !context.worldUnchanged && waterFallback)
         canvas.dataset.waterImpact = JSON.stringify({
@@ -3259,10 +3268,11 @@ export async function mountSeedWorldDemo(
     const publish = async (restorePlayerState: boolean, projectTransaction = false) => {
       const accepted = publication!.current!;
       const plan = accepted.plan;
+      const terrainOcclusion = accepted.world.terrainOcclusion;
       water?.setTerrainOcclusionProvider({
-        isOccluded: (candidateId, bounds) => accepted.world.terrainOcclusion.isWaterBoundsOccluded(candidateId, bounds),
+        isOccluded: (candidateId, bounds) => terrainOcclusion.isWaterBoundsOccluded(candidateId, bounds),
         get revision() {
-          return accepted.world.terrainOcclusion.visibilityRevision;
+          return terrainOcclusion.visibilityRevision;
         }
       });
       water?.update(0);

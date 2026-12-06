@@ -4,6 +4,7 @@ import { planningResourceSnapshot, parsePlanningResources } from "@galacean/engi
 import { planningGroundSurface } from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
 import { type WaterEditOptions } from "@galacean/engine-world-planning/spatial/hydrology/PlanningWaterEdits";
 import { compileAuthoredVegetation } from "@galacean/engine-world-planning/spatial/ecology/AuthoredVegetation";
+import { compilePlanningAuthoredTreeInstances } from "@galacean/engine-world-planning/spatial/runtime/PlanningPopulationData";
 import { planningSpatialSnapshotReader } from "../src/planning/spatial/runtime/PlanningSpatialQueries.ts";
 import { planningSolidObjects } from "../src/planning/spatial/runtime/PlanningObjectCatalog.ts";
 import { treeVariationKey } from "@galacean/engine-vegetation/world/SeedWorldTreeShapeControls";
@@ -19,7 +20,9 @@ export interface PlanningResourcePortOptions {
   nativeCatalog?(
     plan: IslandPlan,
     revision: number,
-    population?: Pick<import("@galacean/engine-world-planning/runtime/SeedWorldPopulationPlan").SeedWorldPopulationPreview, "treeInstances">
+    population?:
+      | Pick<import("@galacean/engine-world-planning/runtime/SeedWorldPopulationPlan").SeedWorldPopulationPreview, "treeInstances">
+      | (() => Pick<import("@galacean/engine-world-planning/runtime/SeedWorldPopulationPlan").SeedWorldPopulationPreview, "treeInstances">)
   ): { assets: readonly SeedWorldAssetCandidate[]; objects: readonly SeedWorldObject[] } | undefined;
 }
 
@@ -29,19 +32,45 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
   let serial = 0;
   let nativeResult: PlanningSession["result"], nativeCatalog: ReturnType<NonNullable<PlanningResourcePortOptions["nativeCatalog"]>>;
   const readSpatial = planningSpatialSnapshotReader(session);
+  let cachedWaterMask: { width: number; watersCount: number; surfaceResolution: number; waterMask: Uint8Array } | undefined;
   const readNative = () => {
     if (!session.result || !options.nativeCatalog) return undefined;
     if (nativeResult !== session.result || !nativeCatalog) {
-      const hasAreaPlants = (session.result.plan.authoredResources ?? []).some(
+      const currentPlan = session.result.plan;
+      const hasAreaPlants = (currentPlan.authoredResources ?? []).some(
         (resource) =>
           resource.resourceType === "vegetation-brush" &&
           ["tree", "shrub"].includes(resource.properties.category) &&
           resource.properties.distributionKind !== "single"
       );
       nativeCatalog = options.nativeCatalog(
-        session.result.plan,
+        currentPlan,
         session.document.revision,
-        hasAreaPlants ? readSpatial().population : undefined
+        hasAreaPlants
+          ? () => {
+              if (
+                cachedWaterMask &&
+                cachedWaterMask.width === currentPlan.parameters.width &&
+                cachedWaterMask.watersCount === currentPlan.waters.length
+              ) {
+                return {
+                  treeInstances: compilePlanningAuthoredTreeInstances(
+                    currentPlan,
+                    cachedWaterMask.waterMask,
+                    cachedWaterMask.surfaceResolution
+                  )
+                };
+              }
+              const snap = readSpatial();
+              cachedWaterMask = {
+                width: currentPlan.parameters.width,
+                watersCount: currentPlan.waters.length,
+                surfaceResolution: snap.fields.surfaceResolution,
+                waterMask: snap.fields.waterMask
+              };
+              return snap.population;
+            }
+          : undefined
       );
       nativeResult = session.result;
     }
@@ -150,17 +179,56 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
     }
     // Validate the complete candidate before accepting any author state. In particular, a water
     // edit and a plant edit in one batch must use the same resulting terrain and water mask.
+    const previousPlan = session.result?.plan;
+    const terrainOrWaterMutated = mutations.some(
+      (mutation) => mutation.resourceType === "terrain-patch" || mutation.resourceType === "terrain-feature"
+    ) || Boolean(edit);
+    if (!terrainOrWaterMutated && previousPlan && !cachedWaterMask) {
+      const prevSnap = readSpatial();
+      cachedWaterMask = {
+        width: previousPlan.parameters.width,
+        watersCount: previousPlan.waters.length,
+        surfaceResolution: prevSnap.fields.surfaceResolution,
+        waterMask: prevSnap.fields.waterMask
+      };
+    }
     let realized = results;
     const receipt = await session.load(document, signal, duration, edit, (candidateDocument, candidateResult) => {
       if (!results.some(result => result.resource?.resourceType === "vegetation-brush")) return;
-      const readPopulation = planningSpatialSnapshotReader({ result: candidateResult });
+      const hasAreaWoody = results.some(
+        (result) =>
+          result.resource?.resourceType === "vegetation-brush" &&
+          ["tree", "shrub"].includes(result.resource.properties.category) &&
+          result.resource.properties.distributionKind !== "single"
+      );
       const atomic = compileAuthoredVegetation((candidateDocument.authoredResources ?? []).filter(resource =>
         resource.resourceType === "object-removal" || (resource.resourceType === "vegetation-brush" &&
           resource.properties.distributionKind === "single")), candidateResult.plan.parameters.width,
         candidateResult.plan.parameters.seed);
+      let areaInstances: readonly { readonly authoringBrushId?: string }[] | undefined;
+      const getAreaInstances = () => {
+        if (areaInstances) return areaInstances;
+        if (
+          !terrainOrWaterMutated &&
+          previousPlan &&
+          previousPlan.parameters.width === candidateResult.plan.parameters.width &&
+          previousPlan.waters.length === candidateResult.plan.waters.length
+        ) {
+          const prevFields = readSpatial().fields;
+          areaInstances = compilePlanningAuthoredTreeInstances(
+            candidateResult.plan,
+            prevFields.waterMask,
+            prevFields.surfaceResolution
+          );
+          return areaInstances;
+        }
+        const readPopulation = planningSpatialSnapshotReader({ result: candidateResult });
+        areaInstances = readPopulation().population.treeInstances;
+        return areaInstances;
+      };
       realized = results.map(result => ({ ...result,
         ...(result.resource?.resourceType === "vegetation-brush" && ["tree", "shrub"].includes(result.resource.properties.category)
-          ? { realizedPlantCount: (result.resource.properties.distributionKind === "single" ? atomic : readPopulation().population.treeInstances)
+          ? { realizedPlantCount: (result.resource.properties.distributionKind === "single" ? atomic : hasAreaWoody ? getAreaInstances() : [])
             .filter(instance => instance.authoringBrushId === result.resourceId).length } : {}) }));
     });
     if (receipt.status !== "accepted") throw new Error(receipt.message ?? "Planning resource mutation was rejected");

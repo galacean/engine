@@ -88,13 +88,13 @@ export class BuildingPartComponent extends Component {
   protected override _onDestroy(): void {
     this._definition = null;
     if (this.entity.scene && !isInGeneratedBuildingOutput(this.entity))
-      BuildingManager.existing(this.entity.scene!)?.invalidate();
+      BuildingManager.existing(this.entity.scene!)?.invalidate(this.entity);
     super._onDestroy();
   }
   private changed(): void {
     this._inputRevision++;
     if (this.entity.scene && !isInGeneratedBuildingOutput(this.entity))
-      BuildingManager.existing(this.entity.scene!)?.invalidate();
+      BuildingManager.existing(this.entity.scene!)?.invalidate(this.entity);
   }
 }
 Loader.registerClass("BuildingPartComponent", BuildingPartComponent);

@@ -5,7 +5,7 @@ import { planningRemovedObjectIds } from "../PlanningResources";
 import { rasterizePolygonGrid } from "../../geometry/V2Geometry";
 import { profileHeight } from "../../semantic-study/WorldPlanningTerrain";
 import type { IslandPlan, PlanLandscape } from "../../semantic-study/IslandPlanModel";
-import type { PlanningHeightmap } from "../../semantic-study/PlanningHeightmap";
+import { planningGroundSurface, type PlanningHeightmap } from "../../semantic-study/PlanningHeightmap";
 import type { PlanningAlphamap } from "../../semantic-study/PlanningAlphamap";
 import { vegetationCoverage } from "../ecology/VegetationCoverage";
 import { naturalVegetationAt } from "../../planning-data/NaturalVegetationProfile";
@@ -68,6 +68,65 @@ function sample(bytes: Uint8Array, resolution: number, u: number, v: number, cha
     d = bytes[(jz * resolution + jx) * stride + channel];
   return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
 }
+/** Lightweight authored woody tree-instance compilation when waterMask is already available. */
+export function compilePlanningAuthoredTreeInstances(
+  plan: IslandPlan,
+  waterMask: Uint8Array,
+  surfaceResolution = rules.surfaceResolution
+): SeedWorldPopulationInstance[] {
+  const size = plan.parameters.width;
+  const species = SEED_WORLD_TREE_SPECIES_PROFILES.filter((s) => rules.treeSpecies.includes(s.key));
+  if (!species.length) throw new Error("Planning vegetation requires at least one configured Seed tree species");
+  const projectTree = (p: Omit<PlanLandscape, "baseHeight">, ordinal: number): SeedWorldPopulationInstance => {
+    const rank = hashText(`${plan.parameters.seed}:${p.id}`),
+      s = species[rank % species.length];
+    return {
+      id: p.id,
+      category: "tree",
+      sourceCellId: `cell-${Math.min(Math.ceil(size / 64) - 1, Math.floor(p.center.x / 64))}-${Math.min(Math.ceil(size / 64) - 1, Math.floor(p.center.z / 64))}`,
+      ordinal,
+      normalizedPosition: { x: p.center.x / size, y: p.center.z / size },
+      intent: {
+        profileKey: "tree",
+        role: p.role === "poi" ? "hero" : "field",
+        sizeRank: 0.5,
+        shapeVariationKey: rank
+      },
+      profileVersion: SEED_WORLD_ASSET_PLACEMENT_PROFILE_VERSION,
+      prototypeFamily: "tree",
+      prototypeRank: rank,
+      treeSpeciesProfileKey: s.key,
+      assetRecipeId: s.assetRecipeId,
+      treePaletteKey: s.palettes[0].key,
+      scale: planningTreeAssetScale(s.assetRecipeId, p.width, p.height, p.depth),
+      footprintMetres: [p.width, p.depth],
+      yawRadians: p.yaw,
+      colorVariation: 0
+    };
+  };
+  const ground = planningGroundSurface(plan);
+  const treeEligible = createPlanningTreeEligibility(plan, ground.sample, {
+    sizeMetres: size,
+    surfaceResolution,
+    waterMask
+  });
+  const base = plan.spatialLayout?.landscapeBase;
+  const baselineTrees = (
+    base
+      ? [...(plan.spatialLayout?.baselineLandscapes ?? []).filter((p) => p.role === "poi"), ...base.slots]
+      : (plan.spatialLayout?.baselineLandscapes ?? plan.landscapes ?? [])
+  )
+    .filter((p) => p.kind === "tree")
+    .map(projectTree);
+  return compileAuthoredVegetation(
+    plan.authoredResources ?? [],
+    size,
+    plan.parameters.seed,
+    baselineTrees,
+    treeEligible
+  );
+}
+
 /** Adapt one published planner snapshot; never invoke the Root-Seed world/population generator. */
 export function compilePlanningPopulation(
   plan: IslandPlan,

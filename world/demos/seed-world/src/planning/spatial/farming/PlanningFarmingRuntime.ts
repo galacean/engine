@@ -327,6 +327,7 @@ export class PlanningFarmingRuntime {
       this.publish(current, planningRevision);
       return;
     }
+    this.current = current;
     this.groundingCurrent = current;
     this.waterCurrent = current;
     this.masonry = current.masonry;
@@ -646,16 +647,18 @@ export class PlanningFarmingRuntime {
       };
     }
     const groundId = saved?.storage.layout?.groundId ?? farm.groundId;
-    const rawPlan = { ...current.plan, farming: { ...farm, groundId } } as IslandPlan;
+    const farmWithGround = { ...farm, groundId };
     const storageRules = storageDefinitions(this.definitions);
     this.createGroundView = (revision) => {
-      const groundScene = this.groundingCurrent ?? current;
+      const groundScene = this.groundingCurrent ?? this.current;
+      if (!groundScene) throw new Error("Planning farming runtime has no active published scene");
       const water = this.options.water.captureGrounding();
       let accepted: FarmingGroundView | undefined, physical: FarmingGroundView | undefined;
       const readPhysical = () => {
         if (!physical) {
+          const activePlan = { ...groundScene.plan, farming: farmWithGround } as IslandPlan;
           const raw = publishedPlanningFarmingGround(
-            rawPlan,
+            activePlan,
             groundScene.data.fields,
             revision,
             water.underwater,
