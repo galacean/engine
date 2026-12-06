@@ -310,3 +310,68 @@ it("shares one cooked ClothFabric across 16 proxy cloths through stepping, reset
     access.mockRestore();
   }
 });
+
+it("keeps virtualParticles and tetherStiffness in batch4 and falls back for unsupported phase 3 options", async () => {
+  const batch = new URL("../../../packages/cloth/libs/cloth.batch.v1.simd.wasm", import.meta.url);
+  await ClothRuntime.initialize({ wasmUrl: batch.href });
+  const kernel = ClothRuntime._api as BatchKernel;
+  const batchStep = vi.fn(kernel.cloth_batch4_step);
+  const singleStep = vi.fn(kernel.cloth_step);
+  const spy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
+    ...kernel,
+    cloth_batch4_step: batchStep,
+    cloth_step: singleStep
+  });
+
+  const engine = await HeadlessEngine.create();
+  let clock = 1000;
+  const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const tick = () => {
+    clock += 1000 / 240;
+    engine.update();
+  };
+  try {
+    const scene = engine.sceneManager.activeScene!;
+    const proxyMesh = patch(engine, 0);
+    const renderMesh = patch(engine, 0);
+    const sphere = scene.createRootEntity().addComponent(ClothSphereCollider);
+    sphere.radius = 0.08;
+    sphere.entity.transform.setPosition(0.2, 0.02, 0.2);
+
+    const actors: Cloth[] = [];
+    for (let i = 0; i < 4; i++) {
+      const e = scene.createRootEntity();
+      const r = e.addComponent(MeshRenderer);
+      r.mesh = renderMesh;
+      const c = e.addComponent(Cloth);
+      c.proxyMesh = proxyMesh;
+      c.drag = c.lift = 0;
+      c.sleepWhenCulled = false;
+      c.tetherStiffness = 0.5;
+      c.virtualParticles = true;
+      c.colliders = [sphere];
+      actors.push(c);
+    }
+    tick();
+    const singleBefore = singleStep.mock.calls.length;
+    tick();
+    expect(batchStep).toHaveBeenCalledTimes(1);
+    expect(singleStep.mock.calls.length).toBe(singleBefore);
+
+    // Enabling collisionMassScale drops actor[0] cleanly out of batch4 submission onto cloth_step.
+    actors[0].collisionMassScale = 5;
+    tick();
+    expect(singleStep.mock.calls.length).toBeGreaterThan(singleBefore);
+
+    // Enabling asymmetric compressionCompliance also routes safely out of batch4.
+    const singleBeforeComp = singleStep.mock.calls.length;
+    actors[0].collisionMassScale = 0;
+    actors[0].compressionCompliance = 0.05;
+    tick();
+    expect(singleStep.mock.calls.length).toBeGreaterThan(singleBeforeComp);
+  } finally {
+    engine.destroy();
+    timer.mockRestore();
+    spy.mockRestore();
+  }
+});

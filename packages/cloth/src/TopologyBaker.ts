@@ -99,7 +99,8 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
   const stretch: number[] = [];
   const bend: number[] = [];
   const opposites = new Map<number, number>();
-  const bendPairs = new Set<number>();
+  const stretchPairs = new Set<number>();
+  const edgeOpposites: number[] = [];
   const particlesCount = localPositions.length / 3;
   function edge(a: number, b: number, opposite: number): void {
     const key = Math.min(a, b) * particlesCount + Math.max(a, b);
@@ -107,12 +108,9 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
     if (other === undefined) {
       opposites.set(key, opposite);
       stretch.push(a, b);
+      stretchPairs.add(key);
     } else if (other !== opposite) {
-      const pair = Math.min(opposite, other) * particlesCount + Math.max(opposite, other);
-      if (!bendPairs.has(pair)) {
-        bendPairs.add(pair);
-        bend.push(other, opposite);
-      }
+      edgeOpposites.push(a, b, other, opposite);
     }
   }
   const restart = indices ? 2 ** (8 * indices.BYTES_PER_ELEMENT) - 1 : -1;
@@ -158,6 +156,115 @@ export function bakeTopology(mesh: ModelMesh, weld: boolean, skinned = false, ba
         second = vertex;
       }
       run++;
+    }
+  }
+  for (let i = 0; i < edgeOpposites.length; i += 4) {
+    const a = edgeOpposites[i];
+    const b = edgeOpposites[i + 1];
+    const c = edgeOpposites[i + 2];
+    const d = edgeOpposites[i + 3];
+    const pair = Math.min(c, d) * particlesCount + Math.max(c, d);
+    if (stretchPairs.has(pair)) continue;
+    const ax = localPositions[3 * a],
+      ay = localPositions[3 * a + 1],
+      az = localPositions[3 * a + 2];
+    const bx = localPositions[3 * b],
+      by = localPositions[3 * b + 1],
+      bz = localPositions[3 * b + 2];
+    const cx = localPositions[3 * c],
+      cy = localPositions[3 * c + 1],
+      cz = localPositions[3 * c + 2];
+    const dx = localPositions[3 * d],
+      dy = localPositions[3 * d + 1],
+      dz = localPositions[3 * d + 2];
+    const abx = bx - ax,
+      aby = by - ay,
+      abz = bz - az;
+    const acx = cx - ax,
+      acy = cy - ay,
+      acz = cz - az;
+    const adx = dx - ax,
+      ady = dy - ay,
+      adz = dz - az;
+    const n1x = aby * acz - abz * acy,
+      n1y = abz * acx - abx * acz,
+      n1z = abx * acy - aby * acx;
+    const n2x = ady * abz - adz * aby,
+      n2y = adz * abx - adx * abz,
+      n2z = adx * aby - ady * abx;
+    const nDot = n1x * n2x + n1y * n2y + n1z * n2z;
+    const n1Sq = n1x * n1x + n1y * n1y + n1z * n1z;
+    const n2Sq = n2x * n2x + n2y * n2y + n2z * n2z;
+    if (!(nDot > 0 && n1Sq > 0 && n2Sq > 0 && nDot * nDot > 0.81 * n1Sq * n2Sq)) continue;
+    const cax = ax - cx,
+      cay = ay - cy,
+      caz = az - cz;
+    const cbx = bx - cx,
+      cby = by - cy,
+      cbz = bz - cz;
+    const cDot = cax * cbx + cay * cby + caz * cbz;
+    if (cDot > 0.25 * Math.sqrt((cax * cax + cay * cay + caz * caz) * (cbx * cbx + cby * cby + cbz * cbz))) continue;
+    const dax = ax - dx,
+      day = ay - dy,
+      daz = az - dz;
+    const dbx = bx - dx,
+      dby = by - dy,
+      dbz = bz - dz;
+    const dDot = dax * dbx + day * dby + daz * dbz;
+    if (dDot > 0.25 * Math.sqrt((dax * dax + day * day + daz * daz) * (dbx * dbx + dby * dby + dbz * dbz))) continue;
+    stretchPairs.add(pair);
+    stretch.push(c, d);
+  }
+  const adj: number[][] = Array.from({ length: particlesCount }, () => []);
+  for (let i = 0; i < stretch.length; i += 2) {
+    const a = stretch[i],
+      b = stretch[i + 1];
+    adj[a].push(b);
+    adj[b].push(a);
+  }
+  const bendPairs = new Set<number>();
+  const bendDegree = new Int32Array(particlesCount);
+  for (let v = 0; v < particlesCount; v++) {
+    const nbrs = adj[v];
+    const vx = localPositions[3 * v],
+      vy = localPositions[3 * v + 1],
+      vz = localPositions[3 * v + 2];
+    for (let i = 0, n = nbrs.length; i < n; i++) {
+      const a = nbrs[i];
+      const ux = vx - localPositions[3 * a],
+        uy = vy - localPositions[3 * a + 1],
+        uz = vz - localPositions[3 * a + 2];
+      const uSq = ux * ux + uy * uy + uz * uz;
+      for (let j = i + 1; j < n; j++) {
+        const b = nbrs[j];
+        const wx = localPositions[3 * b] - vx,
+          wy = localPositions[3 * b + 1] - vy,
+          wz = localPositions[3 * b + 2] - vz;
+        const dot = ux * wx + uy * wy + uz * wz;
+        if (dot <= 0) continue;
+        const wSq = wx * wx + wy * wy + wz * wz;
+        const crossX = uy * wz - uz * wy,
+          crossY = uz * wx - ux * wz,
+          crossZ = ux * wy - uy * wx;
+        const crossSq = crossX * crossX + crossY * crossY + crossZ * crossZ;
+        if (crossSq >= 0.0256 * uSq * wSq) continue;
+        const pair = Math.min(a, b) * particlesCount + Math.max(a, b);
+        if (stretchPairs.has(pair) || bendPairs.has(pair)) continue;
+        bendPairs.add(pair);
+        bend.push(a, b);
+        bendDegree[a]++;
+        bendDegree[b]++;
+        bendDegree[v]++;
+      }
+    }
+  }
+  for (let i = 0; i < edgeOpposites.length; i += 4) {
+    const c = edgeOpposites[i + 2];
+    const d = edgeOpposites[i + 3];
+    const pair = Math.min(c, d) * particlesCount + Math.max(c, d);
+    if (!stretchPairs.has(pair) && !bendPairs.has(pair) && (bendDegree[c] === 0 || bendDegree[d] === 0)) {
+      bendPairs.add(pair);
+      bend.push(c, d);
     }
   }
   return {

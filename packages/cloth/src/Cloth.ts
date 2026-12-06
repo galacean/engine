@@ -215,13 +215,25 @@ export class Cloth extends Component {
   /** Maximum free prediction speed in world units per second. Infinity leaves prediction uncapped. */
   maxSpeed = Infinity;
   stretchCompliance = 0;
+  /** Separate compliance when edges are shorter than rest length, or null to match `stretchCompliance`. */
+  compressionCompliance: number | null = null;
   bendCompliance = 0.002;
   tetherSlack = 0.05;
+  /** Projection stiffness in `[0, 1]` applied when particles exceed tether limits. */
+  tetherStiffness = 1;
   collisionMargin = 0.01;
+  /** Increases effective mass of vertices in collider contact (`w_eff = w / (1 + scale * w * density * depth²)`). */
+  collisionMassScale = 0;
+  /** Generates virtual collision particles at stretch edge midpoints and triangle centroids. */
+  virtualParticles = false;
   /** Fixed steps per second. At most 16 steps are taken per rendered frame. */
   solverFrequency = 240;
   inertiaReference: Entity | null = null;
   inertiaScale = 1;
+  /** Multiplier in `[0, 1]` on frame angular inertia around the reference rotation axis. */
+  angularInertia = 1;
+  /** Multiplier on outward centrifugal flare under frame rotation relative to angular transport. */
+  centrifugalInertia = 1;
 
   private _renderer: MeshRenderer | null = null;
   private _proxyMesh: ModelMesh | null = null;
@@ -231,6 +243,7 @@ export class Cloth extends Component {
   private _weldVertices = true;
   private _gravity = new Vector3(0, -9.81, 0);
   private _windVelocity = new Vector3();
+  private _linearInertia = new Vector3(1, 1, 1);
   private _pins: ClothPin[] = [];
   private _weights: Weights = null;
   @ignoreClone
@@ -338,6 +351,15 @@ export class Cloth extends Component {
 
   set windVelocity(value: Vector3) {
     if (this._windVelocity !== value) this._windVelocity.copyFrom(value);
+  }
+
+  /** Local-space linear inertia per reference axis (`0` follows rigidly, `1` keeps full world inertia). */
+  get linearInertia(): Vector3 {
+    return this._linearInertia;
+  }
+
+  set linearInertia(value: Vector3) {
+    if (this._linearInertia !== value) this._linearInertia.copyFrom(value);
   }
 
   /** Replace anchors. Per-vertex weights also pin vertices without explicit entries to the renderer entity. */
@@ -475,7 +497,7 @@ export class Cloth extends Component {
         dq.z,
         dq.w
       );
-      surface.inertiaActive = this.inertiaScale < 1;
+      surface.inertiaActive = this._hasCustomInertia();
     } else {
       api.cloth_clear_inertia(memory.handle);
       surface.reference = null;
@@ -600,6 +622,8 @@ export class Cloth extends Component {
       !this.drag &&
       !this.lift &&
       !surface.inertiaActive &&
+      !(this.collisionMassScale > 0) &&
+      (this.compressionCompliance === null || this.compressionCompliance === this.stretchCompliance) &&
       getBatchKernel(ClothRuntime._api)
     ) {
       scene.submit(surface, count);
@@ -1043,6 +1067,18 @@ export class Cloth extends Component {
     return ref.destroyed ? null : ref;
   }
 
+  private _hasCustomInertia(): boolean {
+    const lin = this._linearInertia;
+    return (
+      this.inertiaScale < 1 ||
+      lin.x !== 1 ||
+      lin.y !== 1 ||
+      lin.z !== 1 ||
+      this.angularInertia !== 1 ||
+      this.centrifugalInertia !== 1
+    );
+  }
+
   private _sampleReference(surface: ClothSurface): boolean {
     const ref = this._resolveReference(surface);
     if (!ref) {
@@ -1050,7 +1086,7 @@ export class Cloth extends Component {
       surface.inertiaActive = false;
       return false;
     }
-    const active = this.inertiaScale < 1;
+    const active = this._hasCustomInertia();
     const continuous = surface.reference === ref && surface.inertiaActive && active;
     surface.reference = ref;
     surface.inertiaActive = active;

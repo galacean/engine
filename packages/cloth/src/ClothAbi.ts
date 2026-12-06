@@ -78,6 +78,13 @@ export interface ClothParamsSource {
   readonly solverFrequency: number;
   readonly inertiaScale: number;
   readonly maxSpeed: number;
+  readonly collisionMassScale: number;
+  readonly compressionCompliance: number | null;
+  readonly tetherStiffness: number;
+  readonly linearInertia: Vector3;
+  readonly angularInertia: number;
+  readonly centrifugalInertia: number;
+  readonly virtualParticles: boolean;
 }
 
 export interface ClothTargetSamples {
@@ -446,6 +453,17 @@ export function writeParams(views: ClothMemoryViews, params: ClothParamsSource, 
   floats[base + 15] = params.solverFrequency;
   floats[base + 16] = inertiaActive ? params.inertiaScale : 1;
   floats[base + 31] = params.maxSpeed;
+  floats[base + 32] = params.collisionMassScale;
+  floats[base + 33] = params.compressionCompliance ?? -1;
+  floats[base + 34] = params.tetherStiffness;
+  if (inertiaActive) {
+    params.linearInertia.copyToArray(floats, base + 35);
+    floats[base + 38] = params.angularInertia;
+    floats[base + 39] = params.centrifugalInertia;
+  } else {
+    floats[base + 35] = floats[base + 36] = floats[base + 37] = floats[base + 38] = floats[base + 39] = 1;
+  }
+  floats[base + 40] = params.virtualParticles ? 1 : 0;
 }
 
 export function advanceHistory(

@@ -23,6 +23,7 @@ import {
   ClothCapsuleCollider,
   ClothBoxCollider
 } from "@galacean/engine-cloth";
+import { bakeTopology } from "../../../packages/cloth/src/TopologyBaker";
 import { beforeAll, beforeEach, afterEach, expect, it, vi } from "vitest";
 
 let engine: HeadlessEngine;
@@ -625,4 +626,72 @@ it("preserves pin and collider history across skipped sub-frequency frames", () 
   // Friction against the moving plane must drag particle 0 along +X (only possible if pre-Frame-1 history was preserved).
   expect(out[0]).toBeGreaterThan(0.005);
   expect(out[12 + 2]).toBeCloseTo(4.5, 5);
+});
+
+it("bakes symmetric quad cross-diagonals with collinear 2-hop bending and unstructured fallback", () => {
+  const flat3x3 = PrimitiveMesh.createPlane(engine, 2, 2, { widthSegments: 2, depthSegments: 2 });
+  const topo = bakeTopology(flat3x3, true);
+  // 12 grid edges + 8 symmetric cross-diagonals = 20 stretch edges; 3+3+2 = 8 collinear 2-hop bends.
+  expect(topo.stretch.length / 2).toBe(20);
+  expect(topo.bend.length / 2).toBe(8);
+
+  const foldedDiamond = mesh(
+    [
+      [-1, 0, 0],
+      [0, 1, 0],
+      [0, -1, 0],
+      [0, 0, 1]
+    ],
+    new Uint8Array([0, 2, 1, 1, 2, 3])
+  );
+  const foldedTopo = bakeTopology(foldedDiamond, true);
+  expect(foldedTopo.stretch.length / 2).toBe(5);
+  expect(foldedTopo.bend).toEqual([0, 3]);
+});
+
+it("exposes phase 3 physical controls through the public Cloth component", () => {
+  const quad = mesh(
+    [
+      [-1, 0, 0],
+      [1, 0, 0],
+      [0, 0, 1],
+      [0, 0, -1]
+    ],
+    new Uint8Array([0, 1, 2, 0, 3, 1])
+  );
+
+  const defaults = cloth(quad).component;
+  expect(defaults.collisionMassScale).toBe(0);
+  expect(defaults.compressionCompliance).toBeNull();
+  expect(defaults.tetherStiffness).toBe(1);
+  expect(defaults.angularInertia).toBe(1);
+  expect(defaults.centrifugalInertia).toBe(1);
+  expect(defaults.virtualParticles).toBe(false);
+  expect(defaults.linearInertia).toEqual(new Vector3(1, 1, 1));
+
+  // Virtual particles catch a small sphere at the quad center without touching vertices.
+  const withoutVp = cloth(quad);
+  const withVp = cloth(quad);
+  withoutVp.component.gravity.set(0, 0, 0);
+  withVp.component.gravity.set(0, 0, 0);
+  withVp.component.virtualParticles = true;
+  const s = entity().addComponent(ClothSphereCollider);
+  s.radius = 0.1;
+  s.entity.transform.setPosition(0, 0.02, 0);
+  withoutVp.component.colliders = [s];
+  withVp.component.colliders = [s];
+  tick();
+  expect(vertices(withoutVp.renderer)[1]).toBeCloseTo(0, 5);
+  expect(vertices(withVp.renderer)[1]).toBeLessThan(-0.02);
+
+  // Decoupled angularInertia tracks reference rotation even when inertiaScale === 1.
+  const spin = cloth(quad);
+  spin.component.gravity.set(0, 0, 0);
+  spin.component.angularInertia = 0;
+  tick();
+  spin.root.transform.setRotation(0, 0, 90);
+  tick();
+  const rotated = vertices(spin.renderer);
+  expect(Math.abs(rotated[0])).toBeLessThan(0.1);
+  expect(Math.abs(rotated[1])).toBeGreaterThan(0.9);
 });
