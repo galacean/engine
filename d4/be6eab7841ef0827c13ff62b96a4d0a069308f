@@ -1,13 +1,13 @@
 packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
-  h_dd004f51a3e5ec 98-107
+  h_dd004f51a3e5ec 98-107,98-100,101-105,106-107
 packages/core/src/shader/state/RenderState.ts
   h_dd004f51a3e5ec 5-6,74-108
 packages/rhi-null/src/NullGraphicDevice.ts
-  h_dd004f51a3e5ec 100-101
+  h_dd004f51a3e5ec 100-101,100,101
 packages/rhi-webgl/src/GLBuffer.ts
   h_dd004f51a3e5ec 97
 packages/rhi-webgl/src/WebGLGraphicDevice.ts
-  h_dd004f51a3e5ec 304-333
+  h_dd004f51a3e5ec 304-333,304-306,307-322,323-333
 tests/src/rhi-webgl/WebGLGraphicDevice.test.ts
   h_dd004f51a3e5ec 1-151
 ---
