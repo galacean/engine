@@ -1,48 +1,89 @@
-import { Entity, Matrix, Ray, ShaderData, ShaderDataGroup, Vector2, Vector4 } from "@galacean/engine";
+import { Entity, Matrix, Ray, Vector2, Vector3, Vector4 } from "@galacean/engine";
 import { UIMaskMode } from "../../../enums/UIMaskMode";
 import type { UIMask } from "../UIMask";
-import { containsMaskPoint, maskCanvasRect, ResolvedUIMask } from "./ResolvedUIMask";
-import { UIMaskRenderData } from "./UIMaskRenderData";
+import { intersectRayXYBasis, toCanvasRect } from "../../UIBounds";
+import { getMaskLocalRect, ResolvedUIMask } from "./ResolvedUIMask";
+import { UIMaskRenderData } from "./UIMaskClipMode";
+import { UIShaderMaskHandler } from "./UIShaderMaskHandler";
 
-/** A shader slot maps the screen sample to the unit square of an effective mask rectangle. */
-class RectSlot {
-  readonly inverse = new Matrix();
-  foldable = false;
-  outside = false;
+const epsilon = 1e-12;
+const pickLocalRect = new Vector4();
+const pickClipMatrix = new Matrix();
+const pickOffset = new Vector3();
+const pickClipPoint = new Vector4();
 
-  /** Intersect in this slot's axes only if both projected rectangles have matching edge directions. */
-  fold(plane: ResolvedUIMask, insideBounds: Vector4): boolean {
-    if (!this.foldable || !plane.rectangular || plane.outside) return false;
-    const m = this.inverse.elements;
-    const p = plane.corners;
-    const projectX = (i: number) => (m[0] * p[i].x + m[4] * p[i].y + m[8] * p[i].w) / (m[10] * p[i].w);
-    const projectY = (i: number) => (m[1] * p[i].x + m[5] * p[i].y + m[9] * p[i].w) / (m[10] * p[i].w);
-    const x = projectX(0),
-      y = projectY(0);
-    const dx = projectX(1) - x,
-      dy = projectY(1) - y,
-      ex = projectX(2) - x,
-      ey = projectY(2) - y;
-    // Compare residuals relative to each coordinate's scale (the two slot axes can differ in length).
-    if (
-      !(Math.abs(dx) <= 1e-7 * Math.abs(ex) && Math.abs(ey) <= 1e-7 * Math.abs(dy)) &&
-      !(Math.abs(ex) <= 1e-7 * Math.abs(dx) && Math.abs(dy) <= 1e-7 * Math.abs(ey))
-    )
+// Same sample-space roundoff and inward-normal tie-break as MaskClip.glsl.
+function insideInterval(
+  value: number,
+  low: number,
+  high: number,
+  gx: number,
+  gy: number,
+  tolX: number,
+  tolY: number,
+  overlay: boolean
+): boolean {
+  const tol = Math.abs(gx) * tolX + Math.abs(gy) * tolY;
+  const ownsLow = Math.abs(gx) > 1e-7 * Math.abs(gy) ? gx > 0 : overlay ? gy > 0 : gy < 0;
+  return ownsLow ? value >= low - tol && value < high - tol : value > low + tol && value <= high + tol;
+}
+
+/** Raw shape coverage for picking. The receiver's hit point never sets the mask depth. */
+function containsMaskPoint(
+  mask: UIMask,
+  ray: Ray,
+  overlay: boolean,
+  maxDistance: number,
+  vp?: Matrix,
+  overlayOrigin?: Vector2
+): boolean {
+  if (!getMaskLocalRect(mask, pickLocalRect)) return false;
+  const world = mask.entity.transform.worldMatrix;
+  let u: number, v: number;
+  if (overlay) {
+    const e = world.elements;
+    const nz = e[0] * e[5] - e[1] * e[4];
+    if (nz === 0) return false;
+    const dx = ray.origin.x - e[12];
+    const dy = ray.origin.y - e[13];
+    u = (dx * e[5] - dy * e[4]) / nz;
+    v = (e[0] * dy - e[1] * dx) / nz;
+  } else {
+    const t = intersectRayXYBasis(ray, world, pickOffset, epsilon * epsilon);
+    if (t === null) return false;
+    u = pickOffset.x;
+    v = pickOffset.y;
+    if (vp) {
+      Vector3.transformToVec4(ray.getPoint(t, pickOffset), vp, pickClipPoint);
+      if (pickClipPoint.w <= 0 || Math.abs(pickClipPoint.z) > pickClipPoint.w) return false;
+    } else if (t < 0 || t > maxDistance) {
       return false;
-    const left = Math.max(0, x + Math.min(dx, 0) + Math.min(ex, 0));
-    const right = Math.min(1, x + Math.max(dx, 0) + Math.max(ex, 0));
-    const bottom = Math.max(0, y + Math.min(dy, 0) + Math.min(ey, 0));
-    const top = Math.min(1, y + Math.max(dy, 0) + Math.max(ey, 0));
-    if (left >= right || bottom >= top) {
-      insideBounds.set(Infinity, Infinity, -Infinity, -Infinity);
-      return true;
     }
-    for (let i = 0; i < 12; i += 4) {
-      m[i] = (m[i] - left * m[i + 2]) / (right - left);
-      m[i + 1] = (m[i + 1] - bottom * m[i + 2]) / (top - bottom);
-    }
-    return true;
   }
+  // Invert the projected XY basis at the hit. Its inverse rows are the gradients of local U and V.
+  if (vp) Matrix.multiply(vp, world, pickClipMatrix);
+  const m = (vp ? pickClipMatrix : world).elements;
+  const w = vp ? pickClipPoint.w : 1;
+  const x = vp ? pickClipPoint.x / w : ray.origin.x - (overlayOrigin?.x ?? 0);
+  const y = vp ? pickClipPoint.y / w : ray.origin.y - (overlayOrigin?.y ?? 0);
+  const ax = m[0] - x * m[3],
+    ay = m[1] - y * m[3];
+  const bx = m[4] - x * m[7],
+    by = m[5] - y * m[7];
+  const det = ax * by - ay * bx;
+  if (det === 0) {
+    // A direct 3D ray can hit a vertical mask without supplying a camera projection.
+    return (
+      !vp && !overlay && u >= pickLocalRect.x && u < pickLocalRect.z && v >= pickLocalRect.y && v < pickLocalRect.w
+    );
+  }
+  const scale = w / det;
+  const tolX = overlay ? 1 / 1024 : (1 + Math.abs(x)) * 4.7683716e-7;
+  const tolY = overlay ? 1 / 1024 : (1 + Math.abs(y)) * 4.7683716e-7;
+  return (
+    insideInterval(u, pickLocalRect.x, pickLocalRect.z, by * scale, -bx * scale, tolX, tolY, overlay) &&
+    insideInterval(v, pickLocalRect.y, pickLocalRect.w, -ay * scale, ax * scale, tolX, tolY, overlay)
+  );
 }
 
 export class UIMaskChain {
@@ -57,9 +98,6 @@ export class UIMaskChain {
   /** Exclusive renderer index after this branch in the canvas traversal. */
   subtreeEnd = 0;
   private readonly _plane = new ResolvedUIMask();
-  private readonly _slots: RectSlot[] = [];
-  private readonly _directions = new Vector4();
-  private _sprite: ResolvedUIMask | null = null;
   private _planeVersion = -1;
   private _validPlane = false;
   private _version = -1;
@@ -67,8 +105,6 @@ export class UIMaskChain {
   private _coplanar = false;
   private readonly _canvasBounds = new Vector4();
   private static readonly _maskRect = new Vector4();
-  private _rectCount = 0;
-  private _uploadedRectCount = 0;
 
   constructor(
     readonly parent: UIMaskChain | null,
@@ -86,10 +122,8 @@ export class UIMaskChain {
     const planes = clip.planes;
     planes.length = 0;
     this.culledEnd = 0;
-    this._sprite = null;
-    this._rectCount = 0;
-    let sprites = 0;
     const ancestors = traversal;
+    const activeAncestors = planeAncestors;
     for (let chain: UIMaskChain = this; chain.parent; chain = chain.parent) ancestors.push(chain);
     for (let i = ancestors.length - 1; i >= 0; i--) {
       const ancestor = ancestors[i];
@@ -105,65 +139,24 @@ export class UIMaskChain {
         break;
       }
       planes.push(plane);
+      activeAncestors.push(ancestor);
       if (!plane.outside) this._intersectInside(plane);
-      if (plane.texture) {
-        this._sprite = plane;
-        sprites++;
-      } else {
-        let folded = false;
-        if (plane.rectangular && !plane.outside) {
-          for (let i = 0; i < this._rectCount; i++) {
-            if (this._slots[i].fold(plane, bounds)) {
-              folded = true;
-              break;
-            }
-          }
-        }
-        if (!folded) {
-          const slot = (this._slots[this._rectCount++] ??= new RectSlot());
-          slot.inverse.copyFrom(plane.inverse);
-          slot.outside = plane.outside;
-          slot.foldable = !slot.outside && plane.rectangular;
-        }
-      }
       if (bounds.x >= bounds.z || bounds.y >= bounds.w) {
         bounds.set(Infinity, Infinity, -Infinity, -Infinity);
         this.culledEnd = ancestor.subtreeEnd;
         break;
       }
     }
+    const emptyIndex = UIShaderMaskHandler.updateRenderData(clip, bounds);
+    if (emptyIndex >= 0) this.culledEnd = activeAncestors[emptyIndex].subtreeEnd;
     ancestors.length = 0;
-    if (planes.length && bounds.x <= bounds.z && this._rectCount <= 3 && sprites <= 1) {
-      const data = (clip.shaderData ??= new ShaderData(ShaderDataGroup.RenderElement));
-      this._updateShaderData(data);
-      for (let i = this._rectCount; i < this._uploadedRectCount; i++) data.setMatrix(rectProperties[i], null!);
-      this._uploadedRectCount = this._rectCount;
-    } else {
-      clip.shaderData = null;
-      this._uploadedRectCount = 0;
-    }
+    activeAncestors.length = 0;
   }
 
   private _intersectInside(plane: ResolvedUIMask): void {
     const b = plane.bounds;
     const bounds = this.insideBounds;
     bounds.set(Math.max(bounds.x, b.x), Math.max(bounds.y, b.y), Math.min(bounds.z, b.z), Math.min(bounds.w, b.w));
-  }
-
-  private _updateShaderData(data: ShaderData): void {
-    const direction = (index: number) => (index < this._rectCount ? (this._slots[index].outside ? -1 : 1) : 0);
-    this._directions.set(direction(0), direction(1), direction(2), this._sprite ? (this._sprite.outside ? -1 : 1) : 0);
-    for (let i = 0; i < this._rectCount; i++) {
-      data.setMatrix(rectProperties[i], this._slots[i].inverse);
-    }
-    const sprite = this._sprite;
-    if (sprite) {
-      data.setMatrix("renderElement_UIMaskSprite", sprite.inverse);
-      data.setVector4("renderElement_UIMaskUV", sprite.uv);
-      data.setVector4("renderElement_UIMaskSampling", sprite.sampling);
-    }
-    data.setTexture("renderElement_UIMaskTexture", sprite?.texture ?? null);
-    data.setVector4("renderElement_UIMaskDirections", this._directions);
   }
 
   isCoplanar(canvas: Matrix, receiver: Matrix): boolean {
@@ -199,7 +192,7 @@ export class UIMaskChain {
       for (let chain: UIMaskChain = this; chain.parent; chain = chain.parent) {
         const mask = chain._mask!;
         if (mask.mode === UIMaskMode.VisibleOutside) continue;
-        if (!maskCanvasRect(mask, canvas, rect)) {
+        if (!(getMaskLocalRect(mask, rect) && toCanvasRect(mask.entity, canvas, rect))) {
           this._coplanar = false;
           break;
         }
@@ -240,5 +233,4 @@ export class UIMaskChain {
 }
 
 const traversal: UIMaskChain[] = [];
-
-const rectProperties = ["renderElement_UIMaskRect0", "renderElement_UIMaskRect1", "renderElement_UIMaskRect2"];
+const planeAncestors: UIMaskChain[] = [];

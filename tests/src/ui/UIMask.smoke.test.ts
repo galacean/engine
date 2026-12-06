@@ -365,7 +365,7 @@ describe("UIMask", () => {
       expectVisible(f, image, 64, 64, true);
       expectVisible(f, image, 32, 64, false);
       const [plane] = image._maskChain.renderData.planes;
-      expect(Array.from(plane.inverse.elements).every(Number.isFinite)).toBe(true);
+      expect(Array.from(plane.getInverse()!.elements).every(Number.isFinite)).toBe(true);
       expect([plane.bounds.x, plane.bounds.y, plane.bounds.z, plane.bounds.w].every(Number.isFinite)).toBe(true);
     }
   });

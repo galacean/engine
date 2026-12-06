@@ -1,6 +1,86 @@
-import { BoundingBox, Matrix, Vector2, Vector4 } from "@galacean/engine";
+import { BoundingBox, Entity, Matrix, Ray, Vector2, Vector3, Vector4 } from "@galacean/engine";
 
 const vertices = Array.from({ length: 8 }, () => new Vector4());
+const canvasMatrix = new Matrix();
+const axisX = new Vector3();
+const axisY = new Vector3();
+const normal = new Vector3();
+const offset = new Vector3();
+
+function readBasis(world: Matrix): void {
+  const e = world.elements;
+  axisX.set(e[0], e[1], e[2]);
+  axisY.set(e[4], e[5], e[6]);
+  Vector3.cross(axisX, axisY, normal);
+}
+
+/** Intersect using only the world XY basis so a flattened Z scale still supports picking. */
+export function intersectRayXYBasis(
+  ray: Ray,
+  world: Matrix,
+  outLocal: Vector3,
+  parallelTolerance: number
+): number | null {
+  const e = world.elements;
+  readBasis(world);
+  const det = normal.lengthSquared();
+  const denominator = Vector3.dot(ray.direction, normal);
+  if (!(det > 0) || denominator * denominator <= parallelTolerance * ray.direction.lengthSquared() * det) return null;
+
+  offset.set(ray.origin.x - e[12], ray.origin.y - e[13], ray.origin.z - e[14]);
+  const t = -Vector3.dot(offset, normal) / denominator;
+  const d = ray.direction;
+  offset.set(offset.x + t * d.x, offset.y + t * d.y, offset.z + t * d.z);
+  // Invert the Gram matrix of the XY basis. Its determinant is |axisX × axisY|².
+  const dx = Vector3.dot(axisX, offset);
+  const dy = Vector3.dot(axisY, offset);
+  const xy = Vector3.dot(axisX, axisY);
+  outLocal.set((axisY.lengthSquared() * dx - xy * dy) / det, (axisX.lengthSquared() * dy - xy * dx) / det, 0);
+  return t;
+}
+
+export function intersectRayXYPlane(
+  ray: Ray,
+  world: Matrix,
+  minDistance: number,
+  maxDistance: number,
+  outLocal: Vector3,
+  outNormal: Vector3
+): number | null {
+  const t = intersectRayXYBasis(ray, world, outLocal, 0);
+  if (t === null || !(t >= minDistance && t <= maxDistance)) return null;
+  const e = world.elements;
+  // Match local forward (-Z) under reflections and use the XY winding when Z is flat.
+  const sign = normal.x * e[8] + normal.y * e[9] + normal.z * e[10] < 0 ? 1 : -1;
+  Vector3.scale(normal, sign / normal.length(), outNormal);
+  return t;
+}
+
+/** Transform the original quad into canvas XY without inflating it to a world AABB first. */
+export function toCanvasRect(entity: Entity, canvas: Entity, rect: Vector4): boolean {
+  const matrix = canvasMatrix;
+  matrix.identity();
+  for (let node = entity; node !== canvas; node = node.parent!) {
+    Matrix.multiply(node.transform.localMatrix, matrix, matrix);
+  }
+  const m = matrix.elements;
+  if (m[2] !== 0 || m[6] !== 0 || m[14] !== 0) return false;
+  const x = rect.x * m[0] + rect.y * m[4] + m[12];
+  const y = rect.x * m[1] + rect.y * m[5] + m[13];
+  const w = rect.z - rect.x,
+    h = rect.w - rect.y;
+  const dx = w * m[0],
+    dy = w * m[1],
+    ex = h * m[4],
+    ey = h * m[5];
+  rect.set(
+    x + Math.min(0, dx) + Math.min(0, ex),
+    y + Math.min(0, dy) + Math.min(0, ey),
+    x + Math.max(0, dx) + Math.max(0, ex),
+    y + Math.max(0, dy) + Math.max(0, ey)
+  );
+  return true;
+}
 
 export function includePoint(x: number, y: number, w: number, out: Vector4): void {
   if (w <= 0) return;

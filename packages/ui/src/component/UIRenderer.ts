@@ -20,7 +20,7 @@ import {
 } from "@galacean/engine";
 import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import { Utils } from "../Utils";
-import { intersectRayXYPlane } from "./advanced/mask/ResolvedUIMask";
+import { intersectRayXYPlane } from "./UIBounds";
 import { UIMaskChain } from "./advanced/mask/UIMaskChain";
 import { getForwardUIClipSupport, UIClipSupport } from "./advanced/mask/UIMaskClipMode";
 import { UIHitResult } from "../input/UIHitResult";
