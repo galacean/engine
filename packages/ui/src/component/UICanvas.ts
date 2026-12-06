@@ -346,7 +346,11 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
 
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
-    UIBatchSorter.sort(renderElements, this.entity.transform.worldMatrix);
+    const sortProjection =
+      mode !== CanvasRenderMode.ScreenSpaceOverlay && !virtualCamera.isOrthographic
+        ? virtualCamera.viewProjectionMatrix
+        : undefined;
+    UIBatchSorter.sort(renderElements, this.entity.transform.worldMatrix, sortProjection);
     (engine as any)._batcherManager.batch(renderElements, batchedRenderElements);
     for (let i = 0, n = batchedRenderElements.length; i < n; i++) {
       batchedRenderElements[i].subDistancePriority = i;

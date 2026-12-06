@@ -1,4 +1,5 @@
-import { BoundingBox, Matrix, RenderElement, Utils } from "@galacean/engine";
+import { BoundingBox, Matrix, RenderElement, Utils, Vector4 } from "@galacean/engine";
+import { projectBounds } from "./UIBounds";
 
 /**
  * @internal
@@ -14,11 +15,7 @@ import { BoundingBox, Matrix, RenderElement, Utils } from "@galacean/engine";
  * (depth, material, texture, hierarchyIndex) — visual order is locked, batching is the
  * by-product of materials clustering within each depth band.
  *
- * Overlap detection is accelerated by a 10×10 spatial grid. Grid origin and cell size
- * are derived from the union AABB of input elements (the bounds transform itself is the
- * work the loop must do anyway, so the union accumulation just piggybacks). This stays
- * correct across SS/WS canvases, any pivot, and any element distribution — no dependency
- * on canvas configuration.
+ * A 10×10 spatial grid indexes the union of the bounds in the selected sort space.
  */
 export class UIBatchSorter {
   // Spatial-hash is fastest when cell size ≈ typical element size (one element per cell).
@@ -31,13 +28,15 @@ export class UIBatchSorter {
   private static readonly _dirtyCells = new Array<number>();
   private static readonly _localBoundsPool = new Array<BoundingBox>();
   private static readonly _worldToLocal = new Matrix();
+  private static readonly _projectedBounds = new Vector4();
 
   /**
    * Reorders `elements` in place for optimal batching.
    * @param elements - in hierarchy order (depth-first traversal); mutated in place
    * @param canvasWorldMatrix - reduces world bounds to canvas-local for precise overlap
+   * @param viewProjection - uses projected overlap for perspective cameras
    */
-  static sort(elements: RenderElement[], canvasWorldMatrix: Matrix): void {
+  static sort(elements: RenderElement[], canvasWorldMatrix: Matrix, viewProjection?: Matrix): void {
     const count = elements.length;
     if (count <= 1) return;
 
@@ -47,7 +46,7 @@ export class UIBatchSorter {
     const dirtyCells = this._dirtyCells;
     const localBoundsPool = this._localBoundsPool;
     const worldToLocal = this._worldToLocal;
-    Matrix.invert(canvasWorldMatrix, worldToLocal);
+    if (!viewProjection) Matrix.invert(canvasWorldMatrix, worldToLocal);
     while (entries.length < count) entries.push(new SortEntry());
 
     // Allocate grid once, reuse forever (each cell must be a real [], not a sparse hole)
@@ -65,7 +64,7 @@ export class UIBatchSorter {
     }
     dirtyCells.length = 0;
 
-    // Pass 1: transform world bounds to canvas-local + accumulate the union AABB.
+    // Pass 1: express bounds in a common space and accumulate the union AABB.
     // Transform is already required to do precise overlap, so the union accumulation
     // is essentially free — just a few minmax compares riding on the existing pass
     let unionMinX = Infinity;
@@ -74,7 +73,21 @@ export class UIBatchSorter {
     let unionMaxY = -Infinity;
     for (let i = 0; i < count; i++) {
       const localBounds = (localBoundsPool[i] ||= new BoundingBox());
-      BoundingBox.transform(elements[i].component.bounds, worldToLocal, localBounds);
+      const worldBounds = elements[i].component.bounds;
+      if (viewProjection) {
+        const projected = UIBatchSorter._projectedBounds;
+        projectBounds(worldBounds, viewProjection, projected);
+        const { x, y, z, w } = projected;
+        if (x <= z && y <= w) {
+          localBounds.min.set(x, y, 0);
+          localBounds.max.set(z, w, 0);
+        } else {
+          localBounds.min.set(0, 0, 0);
+          localBounds.max.set(0, 0, 0);
+        }
+      } else {
+        BoundingBox.transform(worldBounds, worldToLocal, localBounds);
+      }
       const { min, max } = localBounds;
       if (min.x < unionMinX) unionMinX = min.x;
       if (min.y < unionMinY) unionMinY = min.y;
