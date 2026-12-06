@@ -1,0 +1,16 @@
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_bd4dd7d663e619 195-198,263,274,296,323,330,332,334
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  h_bd4dd7d663e619 73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "65f54e989069fd95af369ff116e1c1d5496c8df8",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

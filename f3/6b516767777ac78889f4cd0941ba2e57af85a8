@@ -1,0 +1,22 @@
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_efa23a7d23a13c::t_baca3c64e6b517 84,89-90,99,109,146-148,184-195,197,201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f36b516767777ac78889f4cd0941ba2e57af85a8",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_baca3c64e6b517": 216
+  }
+}
