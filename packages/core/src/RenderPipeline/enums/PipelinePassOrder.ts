@@ -29,7 +29,12 @@ export enum PipelinePassOrder {
   AfterOpaque = 40,
   /** 半透明队列之前的自定义插入点 */
   BeforeTransparent = 50,
-  /** 半透明队列 */
+  /**
+   * 半透明队列。
+   * @remarks
+   * 同时是可分发的自定义槽位：注册在该 order 的 pass 在透明队列画完之后、掩码清理之前执行。
+   * 想在透明内容之前插入请用 {@link BeforeTransparent}，想在掩码清理之后用 {@link AfterTransparent}。
+   */
   Transparent = 60,
   /** 半透明之后、后处理之前 */
   AfterTransparent = 70,

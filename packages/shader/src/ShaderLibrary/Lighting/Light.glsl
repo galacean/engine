@@ -40,7 +40,8 @@ ivec2 lightTexelCullingMask(int lightIndex) {
     }
 #endif
 
-bool isRendererCulledByLight(ivec2 rendererLayer, ivec2 lightCullingMask){    #ifdef GRAPHICS_API_WEBGL2
+bool isRendererCulledByLight(ivec2 rendererLayer, ivec2 lightCullingMask){
+    #ifdef GRAPHICS_API_WEBGL2
     return !((rendererLayer.x & lightCullingMask.x) != 0 || (rendererLayer.y & lightCullingMask.y) != 0);
     #else
     for (int i = 0; i < 16; i++) {

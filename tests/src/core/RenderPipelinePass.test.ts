@@ -60,3 +60,29 @@ describe("RenderPipeline pass 注册/注销", function () {
     expect(pass.released).to.equal(false);
   });
 });
+
+describe("自定义 pass 槽位分发", function () {
+  it("注册在 Transparent 槽位的 pass 在透明队列之后被执行", async () => {
+    const engine = await WebGLEngine.create({ canvas: new OffscreenCanvas(64, 64) });
+    const camera = engine.sceneManager.scenes[0].createRootEntity().addComponent(Camera);
+    // @ts-ignore 访问内部注册表与步骤列表
+    const pipeline: any = camera.renderPipeline;
+
+    const calls: string[] = [];
+    class OrderPass extends PipelinePass {
+      override onRender(): void {
+        calls.push("pass");
+      }
+    }
+    pipeline.registerPass(new OrderPass(engine), PipelinePassOrder.Transparent);
+
+    // 屏蔽真实绘制，只观察分发顺序：队列先跑，注册在该槽位的 pass 紧随其后
+    const originalRenderTransparentQueue = pipeline._renderTransparentQueue;
+    pipeline._renderTransparentQueue = () => calls.push("queue");
+    const step = pipeline._steps.find((s: any) => s.order === PipelinePassOrder.Transparent);
+    step.run({}, { camera: { scene: { _maskManager: { clearMask() {} } } } });
+    pipeline._renderTransparentQueue = originalRenderTransparentQueue;
+
+    expect(calls).to.deep.equal(["queue", "pass"]);
+  });
+});

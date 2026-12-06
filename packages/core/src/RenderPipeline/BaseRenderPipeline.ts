@@ -349,6 +349,10 @@ export abstract class BaseRenderPipeline {
     }
     this._runCustomPasses(context, cullingResults, PipelinePassOrder.ShadowCaster);
 
+    // 排序发生在 cullingResults.reset() 内部的 sortBatch 里，必须在那之前就把本管线的
+    // 排序开关写进队列级静态状态：叠加相机与基相机各自持有独立的管线实例，
+    // 晚一步设置会让这台相机沿用上一台相机留下的 sort2DByY。
+    RenderQueue.sort2DByY = this._sort2DByY;
     cullingResults.reset();
 
     // Depth use camera's view and projection matrix
@@ -473,8 +477,8 @@ export abstract class BaseRenderPipeline {
     frame.finalClearFlags = finalClearFlags;
     frame.cubeFace = cubeFace;
     frame.mipLevel = mipLevel;
-    // 排序是队列级静态开关，每帧按本管线的配置同步一次
-    RenderQueue.sort2DByY = this._sort2DByY;
+    // 排序开关已在 _render 里、cullingResults.reset() 之前同步过，这里不再重复设置：
+    // 顺序一旦挪到这里就晚于 sortBatch，等于不起作用。
     this._runSteps(context, frame);
   }
 
@@ -568,6 +572,9 @@ export abstract class BaseRenderPipeline {
           // 延迟路径复用的就是这个步骤，因此这里不需要任何分支。
           pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.BeforeTransparent);
           pipeline._renderTransparentQueue(context);
+          // 透明队列本身占的就是 Transparent(60) 这一档：队列画完立刻分发一次，
+          // 让注册在该槽位的 pass 能紧接透明内容执行（此时掩码尚未清理）。
+          pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.Transparent);
           frame.camera.scene!._maskManager.clearMask(context, PipelineStage.Forward);
           pipeline._runCustomPasses(context, pipeline._cullingResults, PipelinePassOrder.AfterTransparent);
         }
