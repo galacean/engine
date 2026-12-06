@@ -192,7 +192,7 @@ export class CharacterController extends Collider {
     const controller = this._controller;
     const capsulePosition = CharacterController._tempWorldPosition;
     let center = this.center;
-    if (center.x !== 0 || center.y !== 0 || center.z !== 0) {
+    if (PhysicsUtils.hasNonZeroComponents(center)) {
       Vector3.transformNormal(center, worldMatrix, capsulePosition);
       center = capsulePosition;
     }

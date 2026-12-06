@@ -295,13 +295,7 @@ export class Collider extends Component {
     const actor = body ? (attachedActor ?? body._getNativeActor()) : this._syncStaticActor(transform);
     if (!actor || !this._syncShapePose(shape, body)) {
       this._detach();
-      if (replaced) {
-        this._native = shape;
-        previousShape?.destroy();
-      }
-      return;
-    }
-    if (!attachedActor) {
+    } else if (!attachedActor) {
       actor.addShape(shape);
       body ? body._attachCollider(this) : scene.physics._nativePhysicsScene.addActor(actor);
       this._nativeActor = actor;
@@ -489,10 +483,7 @@ export class Collider extends Component {
     }
     const nativePosition = this._nativeWorldPosition;
     const nativeRotation = this._nativeWorldRotation;
-    if (
-      PhysicsUtils.differsF32(position, nativePosition) ||
-      PhysicsUtils.rotationDiffersF32(rotation, nativeRotation)
-    ) {
+    if (PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) {
       actor.setWorldTransform(position, rotation);
       nativePosition.copyFrom(position);
       nativeRotation.copyFrom(rotation);
@@ -511,7 +502,7 @@ export class Collider extends Component {
       Vector3.transformToVec3(position, transform.localMatrix, position);
       Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
     }
-    if (position.x !== 0 || position.y !== 0 || position.z !== 0) {
+    if (PhysicsUtils.hasNonZeroComponents(position)) {
       Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
     }
     if (!PhysicsUtils.isValidPose(position, rotation)) {
@@ -520,10 +511,7 @@ export class Collider extends Component {
 
     const nativePosition = this._nativePosition ?? Vector3._zero;
     const nativeRotation = this._nativeRotation ?? Collider._identityRotation;
-    if (
-      PhysicsUtils.differsF32(position, nativePosition) ||
-      PhysicsUtils.rotationDiffersF32(rotation, nativeRotation)
-    ) {
+    if (PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) {
       (this._nativePosition ||= new Vector3()).copyFrom(position);
       (this._nativeRotation ||= new Quaternion()).copyFrom(rotation);
       shape.setLocalPose(position, rotation);

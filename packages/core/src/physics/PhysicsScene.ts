@@ -49,17 +49,22 @@ export class PhysicsScene {
     PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
   }
   private static _snapshotReceivers(
-    event: { shape0Id: number; shape1Id: number },
+    events: readonly ITriggerEvent[],
+    first: number,
+    count: number,
     out: (Rigidbody | Collider)[],
     offset: number
   ): void {
     const objects = Engine._physicalObjectsMap;
-    const collider0 = objects[event.shape0Id];
-    const collider1 = objects[event.shape1Id];
-    out[offset] = collider0;
-    out[offset + 1] = collider0._attachedBody ?? collider0;
-    out[offset + 2] = collider1;
-    out[offset + 3] = collider1._attachedBody ?? collider1;
+    for (let i = first; i < count; i++, offset += 4) {
+      const event = events[i];
+      const collider0 = objects[event.shape0Id];
+      const collider1 = objects[event.shape1Id];
+      out[offset] = collider0;
+      out[offset + 1] = collider0._attachedBody ?? collider0;
+      out[offset + 2] = collider1;
+      out[offset + 3] = collider1._attachedBody ?? collider1;
+    }
   }
 
   private static _firstTriggerStayScript(scripts: DisorderedArray<Script>): number {
@@ -121,13 +126,6 @@ export class PhysicsScene {
     return result;
   }
 
-  private static _capsuleHalfHeight(radius: number, height: number): number {
-    const halfHeight = (height - 2 * radius) * 0.5;
-    return PhysicsUtils.isValidPositiveFloat32(radius) && height >= 0 && Number.isFinite(Math.fround(halfHeight))
-      ? halfHeight
-      : NaN;
-  }
-
   private static _parseCastArgs(
     distanceOrResult?: number | HitResult,
     layerMaskOrResult?: Layer | HitResult,
@@ -154,19 +152,16 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ) {
-    let args: typeof PhysicsScene._parsedCastArgs;
     if (orientationOrDistanceOrResult instanceof Quaternion || orientationOrDistanceOrResult === undefined) {
-      args = PhysicsScene._parseCastArgs(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult);
+      const args = PhysicsScene._parseCastArgs(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult);
       args.orientation = orientationOrDistanceOrResult ?? PhysicsScene._identityQuaternion;
-    } else {
-      args = PhysicsScene._parseCastArgs(
-        orientationOrDistanceOrResult,
-        distanceOrLayerMaskOrResult,
-        layerMaskOrResult as HitResult | undefined
-      );
-      args.orientation = PhysicsScene._identityQuaternion;
+      return args;
     }
-    return args;
+    return PhysicsScene._parseCastArgs(
+      orientationOrDistanceOrResult,
+      distanceOrLayerMaskOrResult,
+      layerMaskOrResult as HitResult | undefined
+    );
   }
 
   private static _writeHitResult(hits: Readonly<Float64Array>, offset: number, outHitResult: HitResult): void {
@@ -179,14 +174,11 @@ export class PhysicsScene {
   }
 
   private static _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
-    if (hits) {
-      if (outHitResult) {
-        PhysicsScene._writeHitResult(hits.values, hits.offset, outHitResult);
-      }
-      return true;
+    if (outHitResult) {
+      if (hits) PhysicsScene._writeHitResult(hits.values, hits.offset, outHitResult);
+      else PhysicsScene._clearHitResult(outHitResult);
     }
-    if (outHitResult) PhysicsScene._clearHitResult(outHitResult);
-    return false;
+    return !!hits;
   }
 
   private static _clearHitResult(hitResult: HitResult): void {
@@ -288,42 +280,27 @@ export class PhysicsScene {
 
   /**
    * Tests whether a world-space ray hits a collider.
-   */
-  raycast(ray: Ray): boolean;
-
-  /**
-   * Tests whether a world-space ray hits a collider.
+   * @param ray - World-space ray. The direction is normalized internally.
    * @param outHitResult - Receives the closest hit.
    */
-  raycast(ray: Ray, outHitResult: HitResult): boolean;
+  raycast(ray: Ray, outHitResult?: HitResult): boolean;
 
   /**
    * Tests whether a world-space ray hits a collider.
-   * @param distance - Maximum distance in world units.
-   */
-  raycast(ray: Ray, distance: number): boolean;
-
-  /**
-   * Tests whether a world-space ray hits a collider.
+   * @param ray - World-space ray. The direction is normalized internally.
    * @param distance - Maximum distance in world units.
    * @param outHitResult - Receives the closest hit.
    */
-  raycast(ray: Ray, distance: number, outHitResult: HitResult): boolean;
+  raycast(ray: Ray, distance: number, outHitResult?: HitResult): boolean;
 
   /**
    * Tests whether a world-space ray hits a collider.
-   * @param distance - Maximum distance in world units.
-   * @param layerMask - Collision layers to include.
-   */
-  raycast(ray: Ray, distance: number, layerMask: Layer): boolean;
-
-  /**
-   * Tests whether a world-space ray hits a collider.
+   * @param ray - World-space ray. The direction is normalized internally.
    * @param distance - Maximum distance in world units.
    * @param layerMask - Collision layers to include.
    * @param outHitResult - Receives the closest hit.
    */
-  raycast(ray: Ray, distance: number, layerMask: Layer, outHitResult: HitResult): boolean;
+  raycast(ray: Ray, distance: number, layerMask: Layer, outHitResult?: HitResult): boolean;
 
   raycast(
     ray: Ray,
@@ -415,22 +392,9 @@ export class PhysicsScene {
   /**
    * Tests whether sweeping a box hits a collider.
    * @param halfExtents - Half the box size along each of its axes, in world units.
-   */
-  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3): boolean;
-
-  /**
-   * Tests whether sweeping a box hits a collider.
-   * @param halfExtents - Half the box size along each of its axes, in world units.
    * @param outHitResult - Receives the closest hit.
    */
-  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3, outHitResult: HitResult): boolean;
-
-  /**
-   * Tests whether sweeping a box hits a collider.
-   * @param halfExtents - Half the box size along each of its axes, in world units.
-   * @param distance - Maximum distance in world units.
-   */
-  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3, distance: number): boolean;
+  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3, outHitResult?: HitResult): boolean;
 
   /**
    * Tests whether sweeping a box hits a collider.
@@ -443,7 +407,7 @@ export class PhysicsScene {
     halfExtents: Vector3,
     direction: Vector3,
     distance: number,
-    outHitResult: HitResult
+    outHitResult?: HitResult
   ): boolean;
 
   /**
@@ -541,27 +505,16 @@ export class PhysicsScene {
 
   /**
    * Tests whether sweeping a sphere hits a collider.
-   */
-  sphereCast(center: Vector3, radius: number, direction: Vector3): boolean;
-
-  /**
-   * Tests whether sweeping a sphere hits a collider.
    * @param outHitResult - Receives the closest hit.
    */
-  sphereCast(center: Vector3, radius: number, direction: Vector3, outHitResult: HitResult): boolean;
-
-  /**
-   * Tests whether sweeping a sphere hits a collider.
-   * @param distance - Maximum distance in world units.
-   */
-  sphereCast(center: Vector3, radius: number, direction: Vector3, distance: number): boolean;
+  sphereCast(center: Vector3, radius: number, direction: Vector3, outHitResult?: HitResult): boolean;
 
   /**
    * Tests whether sweeping a sphere hits a collider.
    * @param distance - Maximum distance in world units.
    * @param outHitResult - Receives the closest hit.
    */
-  sphereCast(center: Vector3, radius: number, direction: Vector3, distance: number, outHitResult: HitResult): boolean;
+  sphereCast(center: Vector3, radius: number, direction: Vector3, distance: number, outHitResult?: HitResult): boolean;
 
   /**
    * Tests whether sweeping a sphere hits a collider.
@@ -604,22 +557,9 @@ export class PhysicsScene {
   /**
    * Tests whether sweeping a capsule hits a collider.
    * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
-   */
-  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3): boolean;
-
-  /**
-   * Tests whether sweeping a capsule hits a collider.
-   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
    * @param outHitResult - Receives the closest hit.
    */
-  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3, outHitResult: HitResult): boolean;
-
-  /**
-   * Tests whether sweeping a capsule hits a collider.
-   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
-   * @param distance - Maximum distance in world units.
-   */
-  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3, distance: number): boolean;
+  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3, outHitResult?: HitResult): boolean;
 
   /**
    * Tests whether sweeping a capsule hits a collider.
@@ -633,7 +573,7 @@ export class PhysicsScene {
     height: number,
     direction: Vector3,
     distance: number,
-    outHitResult: HitResult
+    outHitResult?: HitResult
   ): boolean;
 
   /**
@@ -727,22 +667,15 @@ export class PhysicsScene {
     parsed.hitResult = undefined;
     parsed.orientation = PhysicsScene._identityQuaternion;
 
-    const halfCylinderHeight = PhysicsScene._capsuleHalfHeight(radius, height);
-    const normalizedDirection =
-      distance > 0 && !Number.isNaN(halfCylinderHeight) ? this._syncCastDirection(direction) : null;
+    const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
+    const normalizedDirection = distance > 0 && halfHeight >= 0 ? this._syncCastDirection(direction) : null;
     if (!normalizedDirection) return PhysicsScene._finishCast(undefined, hitResult);
 
-    const hits = PhysicsUtils.isValidPositiveFloat32(halfCylinderHeight)
-      ? this._nativePhysicsScene.capsuleCast(
-          center,
-          radius,
-          halfCylinderHeight,
-          orientation,
-          normalizedDirection,
-          distance,
-          mask
-        )
-      : this._nativePhysicsScene.sphereCast(center, radius, normalizedDirection, distance, mask);
+    const nativeScene = this._nativePhysicsScene;
+    const hits =
+      halfHeight > 0
+        ? nativeScene.capsuleCast(center, radius, halfHeight, orientation, normalizedDirection, distance, mask)
+        : nativeScene.sphereCast(center, radius, normalizedDirection, distance, mask);
     return PhysicsScene._finishCast(hits, hitResult);
   }
 
@@ -810,13 +743,15 @@ export class PhysicsScene {
     layerMask: Layer = Layer.Everything,
     colliders?: Collider[]
   ): Collider[] {
-    const halfCylinderHeight = PhysicsScene._capsuleHalfHeight(radius, height);
+    const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
-    if (!Number.isNaN(halfCylinderHeight)) {
+    if (halfHeight >= 0) {
       this._syncColliders();
-      ids = PhysicsUtils.isValidPositiveFloat32(halfCylinderHeight)
-        ? this._nativePhysicsScene.overlapCapsuleAll(center, radius, halfCylinderHeight, orientation, layerMask)
-        : this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
+      const nativeScene = this._nativePhysicsScene;
+      ids =
+        halfHeight > 0
+          ? nativeScene.overlapCapsuleAll(center, radius, halfHeight, orientation, layerMask)
+          : nativeScene.overlapSphereAll(center, radius, layerMask);
     }
     return PhysicsScene._collectColliders(ids, colliders);
   }
@@ -1041,15 +976,10 @@ export class PhysicsScene {
 
     // A callback can change the owner of a collider in a later event of this step.
     const receivers = PhysicsScene._dispatchReceivers.pop() ?? [];
-    let offset = 0;
-    for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
-      PhysicsScene._snapshotReceivers(triggerEvents[i], receivers, offset);
-    }
-    for (let i = 0; i < contactEventCount; i++, offset += 4) {
-      PhysicsScene._snapshotReceivers(contactEvents[i], receivers, offset);
-    }
+    PhysicsScene._snapshotReceivers(triggerEvents, firstTrigger, triggerCount, receivers, 0);
+    PhysicsScene._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, (triggerCount - firstTrigger) * 4);
 
-    offset = 0;
+    let offset = 0;
     for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
       this._dispatchPair(triggerEvents[i].state, receivers, offset);
     }

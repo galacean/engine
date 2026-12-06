@@ -15,7 +15,6 @@ export class PhysXCapsuleShape extends PhysXShape implements ICapsuleShape {
     new Quaternion(0, Math.SQRT1_2, 0, Math.SQRT1_2)
   ];
 
-  private _axis: Quaternion | null;
   private readonly _localPosition = new Vector3();
   private readonly _localRotation = new Quaternion();
 
@@ -27,10 +26,13 @@ export class PhysXCapsuleShape extends PhysXShape implements ICapsuleShape {
     material: PhysXPhysicsMaterial,
     upAxis: CapsuleColliderDirection
   ) {
-    super();
-    this._axis = PhysXCapsuleShape._axes[upAxis];
-    this._pxGeometry = new physXPhysics._physX.PxCapsuleGeometry(radius, halfHeight);
-    this._initialize(physXPhysics, material, uniqueID, this._axis);
+    super(
+      physXPhysics,
+      new physXPhysics._physX.PxCapsuleGeometry(radius, halfHeight),
+      material,
+      uniqueID,
+      PhysXCapsuleShape._axes[upAxis]
+    );
   }
 
   /**
@@ -39,7 +41,7 @@ export class PhysXCapsuleShape extends PhysXShape implements ICapsuleShape {
   override setLocalPose(position: Vector3, rotation: Quaternion): void {
     this._localPosition.copyFrom(position);
     this._localRotation.copyFrom(rotation);
-    this._setLocalPose(position, rotation, this._axis);
+    super.setLocalPose(position, rotation);
   }
 
   /**
@@ -53,7 +55,7 @@ export class PhysXCapsuleShape extends PhysXShape implements ICapsuleShape {
     const axis = PhysXCapsuleShape._axes[upAxis];
     if (axis !== this._axis) {
       this._axis = axis;
-      this._setLocalPose(this._localPosition, this._localRotation, axis);
+      super.setLocalPose(this._localPosition, this._localRotation);
     }
   }
 }

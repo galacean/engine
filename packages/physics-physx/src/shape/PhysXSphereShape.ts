@@ -8,10 +8,7 @@ import { PhysXShape } from "./PhysXShape";
  */
 export class PhysXSphereShape extends PhysXShape implements ISphereShape {
   constructor(physXPhysics: PhysXPhysics, uniqueID: number, radius: number, material: PhysXPhysicsMaterial) {
-    super();
-
-    this._pxGeometry = new physXPhysics._physX.PxSphereGeometry(radius);
-    this._initialize(physXPhysics, material, uniqueID);
+    super(physXPhysics, new physXPhysics._physX.PxSphereGeometry(radius), material, uniqueID);
   }
 
   /**

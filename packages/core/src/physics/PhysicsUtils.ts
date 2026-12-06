@@ -5,6 +5,12 @@ import type { Layer } from "../Layer";
  * @internal
  */
 export class PhysicsUtils {
+  private static readonly _minNormalFloat32 = 2 ** -126;
+
+  static hasNonZeroComponents(value: Vector3): boolean {
+    return value.x !== 0 || value.y !== 0 || value.z !== 0;
+  }
+
   static isFiniteVectorF32(value: Vector3): boolean {
     return (
       Number.isFinite(Math.fround(value.x)) &&
@@ -40,10 +46,19 @@ export class PhysicsUtils {
     );
   }
 
+  static poseDiffersF32(
+    position: Vector3,
+    rotation: Quaternion,
+    previous: Vector3,
+    previousRotation: Quaternion
+  ): boolean {
+    return PhysicsUtils.differsF32(position, previous) || PhysicsUtils.rotationDiffersF32(rotation, previousRotation);
+  }
+
   /** Whether the value is a positive, normal, finite Float32 extent safe for native physics geometry. */
   static isValidPositiveFloat32(value: number): boolean {
     const f = Math.fround(value);
-    return f >= 1.17549435e-38 && Number.isFinite(f);
+    return f >= PhysicsUtils._minNormalFloat32 && Number.isFinite(f);
   }
 
   static isValidBoxExtents(halfExtents: Vector3): boolean {
@@ -52,6 +67,15 @@ export class PhysicsUtils {
       PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
       PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
     );
+  }
+
+  /** Returns the cylindrical half-height, zero for a sphere, or NaN for invalid dimensions. */
+  static getCapsuleHalfHeight(radius: number, totalHeight: number): number {
+    if (totalHeight < 0 || !PhysicsUtils.isValidPositiveFloat32(radius)) return NaN;
+    const halfHeight = totalHeight * 0.5 - radius;
+    const nativeHeight = Math.fround(halfHeight);
+    if (!Number.isFinite(nativeHeight)) return NaN;
+    return nativeHeight >= PhysicsUtils._minNormalFloat32 ? halfHeight : 0;
   }
 
   /** Validate that a scalar parameter is finite and clamp negative values to 0. */

@@ -74,11 +74,7 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
   setMassProperties(mass?: number, centerOfMass?: Vector3, inertiaTensor?: Vector3): void {
     const actor = this._pxActor;
     mass !== undefined && actor.setMass(mass);
-    centerOfMass && actor.setCMassLocalPose(centerOfMass);
-    if (inertiaTensor) {
-      actor.setMassSpaceInertiaTensor(inertiaTensor);
-      actor.setInertiaTensorRotation(PhysXDynamicActor._identityRotation);
-    }
+    this._applyMassFrame(centerOfMass, inertiaTensor);
   }
 
   /** {@inheritDoc IDynamicActor.updateMassAndInertia } */
@@ -103,11 +99,7 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
         actor.setMassSpaceInertiaTensor(diagonal);
       }
     }
-    centerOfMass && actor.setCMassLocalPose(centerOfMass);
-    if (inertiaTensor) {
-      actor.setMassSpaceInertiaTensor(inertiaTensor);
-      actor.setInertiaTensorRotation(PhysXDynamicActor._identityRotation);
-    }
+    this._applyMassFrame(centerOfMass, inertiaTensor);
   }
 
   /**
@@ -238,5 +230,14 @@ export class PhysXDynamicActor extends PhysXActor implements IDynamicActor {
    */
   wakeUp(): void {
     this._pxActor.wakeUp();
+  }
+
+  private _applyMassFrame(centerOfMass?: Vector3 | null, inertiaTensor?: Vector3 | null): void {
+    const actor = this._pxActor;
+    if (centerOfMass) actor.setCMassLocalPose(centerOfMass);
+    if (inertiaTensor) {
+      actor.setMassSpaceInertiaTensor(inertiaTensor);
+      actor.setInertiaTensorRotation(PhysXDynamicActor._identityRotation);
+    }
   }
 }

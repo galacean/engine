@@ -99,24 +99,19 @@ export class CapsuleCollider extends Collider {
       }
     }
     const radius = this._radius * radialScale;
-    const halfHeight = this._height * heightScale * 0.5 - radius;
-    if (!PhysicsUtils.isValidPositiveFloat32(radius) || !Number.isFinite(Math.fround(halfHeight))) {
-      return null;
+    const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, this._height * heightScale);
+    if (Number.isNaN(halfHeight)) return null;
+    const isSphere = halfHeight === 0;
+    if (!shape || this._nativeIsSphere !== isSphere) {
+      this._nativeIsSphere = isSphere;
+      const physics = Engine._nativePhysics;
+      const material = this._getNativeMaterial();
+      return isSphere
+        ? physics.createSphereShape(this._id, radius, material)
+        : physics.createCapsuleShape(this._id, radius, halfHeight, material, direction);
     }
-    const isSphere = !PhysicsUtils.isValidPositiveFloat32(halfHeight);
-    if (isSphere) {
-      if (shape && this._nativeIsSphere) {
-        (<ISphereShape>shape).setRadius(radius);
-        return shape;
-      }
-      this._nativeIsSphere = true;
-      return Engine._nativePhysics.createSphereShape(this._id, radius, this._getNativeMaterial());
-    }
-    if (shape && !this._nativeIsSphere) {
-      (<ICapsuleShape>shape).setDimensions(radius, halfHeight, direction);
-      return shape;
-    }
-    this._nativeIsSphere = false;
-    return Engine._nativePhysics.createCapsuleShape(this._id, radius, halfHeight, this._getNativeMaterial(), direction);
+    if (isSphere) (shape as ISphereShape).setRadius(radius);
+    else (shape as ICapsuleShape).setDimensions(radius, halfHeight, direction);
+    return shape;
   }
 }

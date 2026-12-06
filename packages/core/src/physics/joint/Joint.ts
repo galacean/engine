@@ -119,11 +119,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set connectedMassScale(value: number) {
-    Joint._validateMassScale(value, "connectedMassScale");
-    if (value !== this._connectedBodyInfo.massScale) {
-      this._connectedBodyInfo.massScale = value;
-      this._setNativeParameter(this._nativeJoint?.setConnectedMassScale, value);
-    }
+    this._setMassScale(this._connectedBodyInfo, value);
   }
 
   /**
@@ -137,11 +133,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set massScale(value: number) {
-    Joint._validateMassScale(value, "massScale");
-    if (value !== this._bodyInfo.massScale) {
-      this._bodyInfo.massScale = value;
-      this._setNativeParameter(this._nativeJoint?.setMassScale, value);
-    }
+    this._setMassScale(this._bodyInfo, value);
   }
 
   /**
@@ -305,6 +297,16 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     body && body.scene === this.scene && (!onlyIfSleeping || body.isSleeping()) && body.wakeUp();
   }
 
+  private _setMassScale(info: JointBodyInfo, value: number): void {
+    const self = info === this._bodyInfo;
+    Joint._validateMassScale(value, self ? "massScale" : "connectedMassScale");
+    if (info.massScale !== value) {
+      info.massScale = value;
+      const native = this._nativeJoint;
+      this._setNativeParameter(self ? native?.setMassScale : native?.setConnectedMassScale, value);
+    }
+  }
+
   private _syncBreakForce(): void {
     const joint = this._nativeJoint;
     if (joint) {
@@ -340,7 +342,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       Quaternion.invert(inverse, inverse);
       if (automatic) {
         point.subtract(position);
-        if (point.x !== 0 || point.y !== 0 || point.z !== 0) {
+        if (PhysicsUtils.hasNonZeroComponents(point)) {
           point.transformByQuat(inverse).divide(body.entity.transform.lossyWorldScale);
         }
       }
@@ -389,7 +391,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const nativeJoint = this._nativeJoint;
     if (!nativeJoint) return;
     const anchor = info.anchor;
-    if (anchor.x === 0 && anchor.y === 0 && anchor.z === 0) return;
+    if (!PhysicsUtils.hasNonZeroComponents(anchor)) return;
     if (this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
   }
 
@@ -398,7 +400,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const entity = self ? this.entity : this._connectedBody?.entity;
     const scaled = Joint._tempVector3;
     const anchor = info.anchor;
-    if (entity && (anchor.x !== 0 || anchor.y !== 0 || anchor.z !== 0)) {
+    if (entity && PhysicsUtils.hasNonZeroComponents(anchor)) {
       Vector3.multiply(anchor, entity.transform.lossyWorldScale, scaled);
     } else {
       scaled.copyFrom(anchor);

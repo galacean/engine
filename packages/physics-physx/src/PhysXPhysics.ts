@@ -21,7 +21,7 @@ import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
 import { PhysXBoxShape } from "./shape/PhysXBoxShape";
 import { PhysXCapsuleShape } from "./shape/PhysXCapsuleShape";
 import { PhysXMeshShape } from "./shape/PhysXMeshShape";
-import { PhysXPlaneShape } from "./shape/PhysXPlaneShape";
+import { PhysXShape } from "./shape/PhysXShape";
 import { PhysXSphereShape } from "./shape/PhysXSphereShape";
 
 /**
@@ -123,7 +123,7 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createPlaneShape }
    */
   createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
-    return new PhysXPlaneShape(this, uniqueID, material);
+    return new PhysXShape(this, new this._physX.PxPlaneGeometry(), material, uniqueID, PhysXShape._yAxis);
   }
 
   /**

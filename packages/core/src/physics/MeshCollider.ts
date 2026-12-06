@@ -41,12 +41,10 @@ export class MeshCollider extends Collider {
   }
 
   set mesh(value: ModelMesh | null) {
-    if (this._mesh !== value) {
-      this._setMesh(value);
-      if (!this._registeredScene) this._destroyNative();
-      this._rejection = MeshSyncRejection.None;
-      this._setGeometryDirty();
-    }
+    if (this._mesh === value) return;
+    this._setMesh(value);
+    if (!this._registeredScene) this._destroyNative();
+    this._markMeshDirty();
   }
 
   /**
@@ -58,11 +56,9 @@ export class MeshCollider extends Collider {
   }
 
   set convex(value: boolean) {
-    if (this._convex !== value) {
-      this._convex = value;
-      this._rejection = MeshSyncRejection.None;
-      this._setGeometryDirty();
-    }
+    if (this._convex === value) return;
+    this._convex = value;
+    this._markMeshDirty();
   }
 
   /**
@@ -74,13 +70,9 @@ export class MeshCollider extends Collider {
   }
 
   set cookingFlags(value: MeshColliderCookingFlag) {
-    if (this._cookingFlags !== value) {
-      this._cookingFlags = value;
-      if (!this._convex) {
-        this._rejection = MeshSyncRejection.None;
-        this._setGeometryDirty();
-      }
-    }
+    if (this._cookingFlags === value) return;
+    this._cookingFlags = value;
+    if (!this._convex) this._markMeshDirty();
   }
 
   /**
@@ -176,6 +168,11 @@ export class MeshCollider extends Collider {
     this._setMesh(null);
   }
 
+  private _markMeshDirty(): void {
+    this._rejection = MeshSyncRejection.None;
+    this._setGeometryDirty();
+  }
+
   private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {
     const convex = this._convex;
     if (!mesh.accessible) {
@@ -217,11 +214,9 @@ export class MeshCollider extends Collider {
   }
 
   private _setMesh(value: ModelMesh | null): void {
-    if (this._mesh !== value) {
-      this._mesh && this._addResourceReferCount(this._mesh, -1);
-      value && this._addResourceReferCount(value, 1);
-      this._mesh = value;
-    }
+    this._mesh && this._addResourceReferCount(this._mesh, -1);
+    value && this._addResourceReferCount(value, 1);
+    this._mesh = value;
   }
 }
 

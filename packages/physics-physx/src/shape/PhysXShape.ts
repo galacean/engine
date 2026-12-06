@@ -4,10 +4,11 @@ import { PhysXPhysics } from "../PhysXPhysics";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 
 /**
- * Abstract base class for PhysX shapes.
+ * Native PhysX shape wrapper.
  */
-export abstract class PhysXShape implements IPhysicsShape {
-  protected static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
+export class PhysXShape implements IPhysicsShape {
+  /** @internal */
+  static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
   private static readonly _tempRotation = new Quaternion();
 
   /** @internal */
@@ -16,13 +17,33 @@ export abstract class PhysXShape implements IPhysicsShape {
   _id: number;
 
   protected _pxGeometry: any;
+  protected _axis: Quaternion | null = null;
   private _physX: any;
+
+  constructor(
+    physXPhysics?: PhysXPhysics,
+    geometry?: any,
+    material?: PhysXPhysicsMaterial,
+    id?: number,
+    axis: Quaternion | null = null
+  ) {
+    if (physXPhysics) {
+      this._pxGeometry = geometry;
+      this._initialize(physXPhysics, material!, id!, axis);
+    }
+  }
 
   /**
    * {@inheritDoc IPhysicsShape.setLocalPose }
    */
   setLocalPose(position: Vector3, rotation: Quaternion): void {
-    this._setLocalPose(position, rotation);
+    const axis = this._axis;
+    if (axis) {
+      const composed = PhysXShape._tempRotation;
+      Quaternion.multiply(rotation, axis, composed);
+      rotation = composed;
+    }
+    this._pxShape.setLocalPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
   }
 
   /**
@@ -78,26 +99,18 @@ export abstract class PhysXShape implements IPhysicsShape {
     this._pxGeometry.delete();
   }
 
-  protected _setLocalPose(position: Vector3, rotation: Quaternion, axis?: Quaternion | null): void {
-    if (axis) {
-      const composed = PhysXShape._tempRotation;
-      Quaternion.multiply(rotation, axis, composed);
-      rotation = composed;
-    }
-    this._pxShape.setLocalPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
-  }
-
   protected _initialize(
     physXPhysics: PhysXPhysics,
     material: PhysXPhysicsMaterial,
     id: number,
-    axis?: Quaternion | null
+    axis: Quaternion | null = null
   ): void {
     const shape = physXPhysics._pxPhysics.createExclusiveShape(this._pxGeometry, material._pxMaterial);
     this._physX = physXPhysics._physX;
     this._id = id;
     this._pxShape = shape;
+    this._axis = axis;
     shape.setUUID(id);
-    if (axis) this._setLocalPose(Vector3._zero, axis);
+    if (axis) shape.setLocalPose(0, 0, 0, axis.x, axis.y, axis.z, axis.w);
   }
 }

@@ -38,7 +38,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   private static _hasNonZeroComponents(value: Vector3 | undefined): value is Vector3 {
-    return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
+    return !!value && PhysicsUtils.hasNonZeroComponents(value);
   }
 
   /** @internal */
@@ -674,10 +674,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     const rotation = transform.worldRotationQuaternion;
     const nativePosition = this._nativePosition;
     const nativeRotation = this._nativeRotation;
-    if (
-      PhysicsUtils.differsF32(position, nativePosition) ||
-      PhysicsUtils.rotationDiffersF32(rotation, nativeRotation)
-    ) {
+    if (PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) {
       this._poseSynced = false;
       nativePosition.copyFrom(position);
       nativeRotation.copyFrom(rotation);
