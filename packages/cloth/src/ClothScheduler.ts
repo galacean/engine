@@ -13,7 +13,7 @@ import {
   SetDataOptions
 } from "@galacean/engine";
 import { BoundPin, SceneCollider } from "./ClothAbi";
-import { BatchKernel, ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
+import { BatchKernel, ClothMemory, ClothRuntime, FabricKernel, getBatchKernel } from "./ClothRuntime";
 import { ClothTopology } from "./TopologyBaker";
 
 export interface ClothStepOwner {
@@ -31,12 +31,60 @@ export type PreparedSurface = {
 
 export type ClothBatch = { kernel: BatchKernel; surfaces: ClothSurface[]; handle: number; consumed: number };
 
+export interface SharedFabricEntry {
+  readonly kernel: FabricKernel;
+  readonly key: string;
+  readonly handle: number;
+  readonly winding: number;
+  readonly scaleKey: string;
+  refCount: number;
+}
+
+const fabricCaches = new WeakMap<WebAssembly.Memory, Map<string, SharedFabricEntry>>();
+const meshIds = new WeakMap<ModelMesh, number>();
+let nextMeshId = 1;
+
+/** Returns an identity-stable ID per ModelMesh for shared ClothFabric keying. */
+export function getMeshId(mesh: ModelMesh): number {
+  let id = meshIds.get(mesh);
+  if (id === undefined) {
+    id = nextMeshId++;
+    meshIds.set(mesh, id);
+  }
+  return id;
+}
+
+/** Returns the per-WASM-memory shared ClothFabric map. */
+export function getFabricCache(kernel: FabricKernel): Map<string, SharedFabricEntry> {
+  let cache = fabricCaches.get(kernel.memory);
+  if (!cache) {
+    cache = new Map();
+    fabricCaches.set(kernel.memory, cache);
+  }
+  return cache;
+}
+
+export function retainFabric(entry: SharedFabricEntry): SharedFabricEntry {
+  entry.refCount++;
+  return entry;
+}
+
+export function releaseFabric(entry: SharedFabricEntry): void {
+  if (--entry.refCount > 0) return;
+  const cache = fabricCaches.get(entry.kernel.memory);
+  if (cache?.get(entry.key) === entry) cache.delete(entry.key);
+  entry.kernel.cloth_fabric_destroy(entry.handle);
+}
+
 /** Restores the exclusive stream directly from the current solver output, including during culling sleep. */
 export class ClothSurface extends ContentRestorer<Buffer> {
   bounds = new BoundingBox();
   pins: BoundPin[] = [];
   colliderCapacity = 0;
   zoneCapacity = 0;
+  pinCapacity = 0;
+  sharedFabric: SharedFabricEntry | null = null;
+  tetherKey = "";
   colliderOwners: SceneCollider[] = [];
   colliderSources: (ColliderShape | Entity | null)[] = [];
   reference: Entity | null = null;

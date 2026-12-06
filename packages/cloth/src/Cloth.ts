@@ -36,16 +36,147 @@ import {
   writeTopologyBuffers,
   writeZones
 } from "./ClothAbi";
-import { ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
+import { ClothMemory, ClothRuntime, getBatchKernel, getFabricKernel } from "./ClothRuntime";
 import {
   ClothSurface,
   PreparedSurface,
+  SharedFabricEntry,
   getActiveSceneBatcher,
+  getFabricCache,
+  getMeshId,
   registerSceneCloth,
+  releaseFabric,
+  retainFabric,
   unregisterSceneCloth
 } from "./ClothScheduler";
 import { ClothWindZone } from "./ClothWindZone";
 import { bakeTethers, bakeTopology } from "./TopologyBaker";
+
+interface DecomposedRest {
+  scaleMatrix: Matrix;
+  winding: number;
+  scaleKey: string;
+  pos: Vector3;
+  rot: Quaternion;
+  isZeroPos: boolean;
+  isIdentityRot: boolean;
+}
+
+const _f32 = new Float32Array(1);
+const _u32 = new Uint32Array(_f32.buffer);
+const _scaleMatrix = new Matrix();
+const _decompPos = new Vector3();
+const _decompRot = new Quaternion();
+
+function f32Bits(value: number): number {
+  _f32[0] = value === 0 ? 0 : value;
+  return _u32[0];
+}
+
+function sortedRigidPinIds(pins: readonly BoundPin[]): number[] {
+  const sources: number[] = [];
+  for (let i = 0, n = pins.length; i < n; i++) {
+    if (pins[i].weight === 1) sources.push(pins[i].particle);
+  }
+  sources.sort((a, b) => a - b);
+  return sources;
+}
+
+/**
+ * Factors a shear-free non-skinned world matrix into `T * R * diag(sx, sy, sz)` with `det(R) = +1`.
+ * Returns `null` when degenerate, sheared, or rotating a mesh that carries tangent streams.
+ */
+function decomposeRestTransform(world: Matrix, hasTangents: boolean): DecomposedRest | null {
+  const e = world.elements;
+  const lx = Math.hypot(e[0], e[1], e[2]);
+  const ly = Math.hypot(e[4], e[5], e[6]);
+  const lz = Math.hypot(e[8], e[9], e[10]);
+  if (lx <= 1e-6 || ly <= 1e-6 || lz <= 1e-6) return null;
+
+  const u0x = e[0] / lx,
+    u0y = e[1] / lx,
+    u0z = e[2] / lx;
+  const u1x = e[4] / ly,
+    u1y = e[5] / ly,
+    u1z = e[6] / ly;
+  const u2x = e[8] / lz,
+    u2y = e[9] / lz,
+    u2z = e[10] / lz;
+  if (
+    Math.abs(u0x * u1x + u0y * u1y + u0z * u1z) > 1e-4 ||
+    Math.abs(u0x * u2x + u0y * u2y + u0z * u2z) > 1e-4 ||
+    Math.abs(u1x * u2x + u1y * u2y + u1z * u2z) > 1e-4
+  ) {
+    return null;
+  }
+
+  const winding = world.determinant() < 0 ? -1 : 1;
+  const sx = winding * lx;
+  const m00 = winding * u0x,
+    m10 = winding * u0y,
+    m20 = winding * u0z;
+  const m01 = u1x,
+    m11 = u1y,
+    m21 = u1z;
+  const m02 = u2x,
+    m12 = u2y,
+    m22 = u2z;
+
+  let qx: number, qy: number, qz: number, qw: number;
+  const trace = m00 + m11 + m22;
+  if (trace > 0) {
+    const s = 2 * Math.sqrt(1 + trace);
+    qw = 0.25 * s;
+    qx = (m21 - m12) / s;
+    qy = (m02 - m20) / s;
+    qz = (m10 - m01) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+    qw = (m21 - m12) / s;
+    qx = 0.25 * s;
+    qy = (m01 + m10) / s;
+    qz = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+    qw = (m02 - m20) / s;
+    qx = (m01 + m10) / s;
+    qy = 0.25 * s;
+    qz = (m12 + m21) / s;
+  } else {
+    const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+    qw = (m10 - m01) / s;
+    qx = (m02 + m20) / s;
+    qy = (m12 + m21) / s;
+    qz = 0.25 * s;
+  }
+  const qLen = Math.hypot(qx, qy, qz, qw);
+  if (qLen <= 0) return null;
+  const sign = qw < 0 ? -1 / qLen : 1 / qLen;
+  qx *= sign;
+  qy *= sign;
+  qz *= sign;
+  qw *= sign;
+  const nearlyIdentityRot = Math.abs(qx) < 1e-6 && Math.abs(qy) < 1e-6 && Math.abs(qz) < 1e-6;
+  if (hasTangents && !nearlyIdentityRot) return null;
+
+  _decompPos.set(e[12], e[13], e[14]);
+  _decompRot.set(qx, qy, qz, qw);
+  const se = _scaleMatrix.elements;
+  se.fill(0);
+  se[0] = sx;
+  se[5] = ly;
+  se[10] = lz;
+  se[15] = 1;
+  return {
+    scaleMatrix: _scaleMatrix,
+    winding,
+    scaleKey: `${winding}:${f32Bits(sx)}:${f32Bits(ly)}:${f32Bits(lz)}`,
+    pos: _decompPos,
+    rot: _decompRot,
+    isZeroPos: e[12] === 0 && e[13] === 0 && e[14] === 0,
+    isIdentityRot: qx === 0 && qy === 0 && qz === 0
+  };
+}
 
 export interface ClothPin {
   /** Simulation mesh vertex index, before welding. */
@@ -171,6 +302,7 @@ export class Cloth extends Component {
     const needsNormals = next?.backstopRadii?.some((r) => r > 0) ?? false;
     if (
       binding instanceof ClothSurface &&
+      !binding.sharedFabric &&
       binding.mesh === binding.renderer.mesh &&
       needsNormals === !!binding.topology.normals
     ) {
@@ -219,14 +351,31 @@ export class Cloth extends Component {
     const binding = !this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null;
     if (binding) {
       const resolved = this._resolvePins(binding, owned, weights);
+      this._pins = owned;
+      this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
+      if (binding instanceof ClothSurface && binding.sharedFabric) {
+        const nextTetherKey = sortedRigidPinIds(resolved).join(",");
+        if (resolved.length > binding.pinCapacity || nextTetherKey !== binding.tetherKey) {
+          this._release();
+          if (renderer && renderer.enabled && renderer.entity.isActiveInHierarchy) {
+            const prepared = this._prepare(renderer);
+            prepared.pins = resolved;
+            const recreated = this._createSurface(prepared);
+            recreated.wakeRemaining = 1 / this.solverFrequency;
+            recreated.publish();
+          }
+          return;
+        }
+      }
       if (binding instanceof ClothSurface) this._configureTargets(binding, this._constraints, resolved);
       binding.pins = resolved;
       if (binding instanceof ClothSurface) {
         this._sampleTargets(binding, true);
-        this._updateTethers(binding);
+        if (!binding.sharedFabric) this._updateTethers(binding);
         samplePins(binding.memory.views, binding.pins, true);
         binding.wakeRemaining = 1 / this.solverFrequency;
       }
+      return;
     }
     this._pins = owned;
     this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
@@ -236,8 +385,44 @@ export class Cloth extends Component {
   reset(): void {
     const surface = this._binding;
     if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
-    this._resetRest(surface);
-    this._updateTethers(surface);
+    if (surface.sharedFabric) {
+      const skin = surface.renderer instanceof SkinnedMeshRenderer ? surface.renderer.skin : null;
+      const decomp = !skin
+        ? decomposeRestTransform(surface.renderer.entity.transform.worldMatrix, !!surface.render.tangents)
+        : null;
+      if (!decomp || decomp.scaleKey !== surface.sharedFabric.scaleKey) {
+        const renderer = surface.renderer;
+        const wake = 1 / this.solverFrequency;
+        this._release();
+        const prepared = this._prepare(renderer);
+        const next = this._createSurface(prepared);
+        next.wakeRemaining = wake;
+        next.publish();
+        return;
+      }
+      surface.leaveBatch();
+      const api = ClothRuntime._api;
+      api.cloth_reset(surface.memory.handle, surface.winding);
+      if (!decomp.isZeroPos || !decomp.isIdentityRot) {
+        api.cloth_transport(
+          surface.memory.handle,
+          0,
+          0,
+          0,
+          decomp.pos.x,
+          decomp.pos.y,
+          decomp.pos.z,
+          decomp.rot.x,
+          decomp.rot.y,
+          decomp.rot.z,
+          decomp.rot.w
+        );
+      }
+      this._finishReset(surface);
+    } else {
+      this._resetRest(surface);
+      this._updateTethers(surface);
+    }
     samplePins(surface.memory.views, surface.pins, true);
     surface.wakeRemaining = 1 / this.solverFrequency;
     surface.publish();
@@ -503,23 +688,98 @@ export class Cloth extends Component {
     const { renderer, mesh, topology, render } = prepared;
     const pins = prepared.pins ?? this._resolvePins(prepared, this._pins, this._weights);
     const api = ClothRuntime._api;
+    const fabricApi = getFabricKernel(api);
+    const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
     const { localPositions, stretch, bend } = topology;
     const { triangles, tangents } = render;
     const stride = tangents ? 10 : 6;
-    const handle = api.cloth_create_v2(
-      localPositions.length / 3,
-      mesh.vertexCount,
-      topology.triangles.length / 3,
-      triangles.length / 3,
-      stretch.length / 2,
-      bend.length / 2,
-      (tangents ? ClothFlags.Tangents : 0) | (this._proxyMesh ? ClothFlags.Proxy : 0)
-    );
+    const flags = (tangents ? ClothFlags.Tangents : 0) | (this._proxyMesh ? ClothFlags.Proxy : 0);
+    const decomp =
+      fabricApi && !skin ? decomposeRestTransform(renderer.entity.transform.worldMatrix, !!tangents) : null;
+
+    const pinCapacity = pins.length > 0 ? localPositions.length / 3 : 0;
+
+    let sharedFabric: SharedFabricEntry | null = null;
+    let tetherKey = "";
+    let handle = 0;
     let primitive: Primitive | undefined;
     let buffer: Buffer | undefined;
     try {
+      if (fabricApi && decomp) {
+        const sources = sortedRigidPinIds(pins);
+        tetherKey = sources.join(",");
+        const simMesh = this._proxyMesh ?? mesh;
+        const key = `${getMeshId(simMesh)}:${getMeshId(mesh)}:${this._weldVertices ? 1 : 0}:${mesh.vertexCount}:${localPositions.length}:${triangles.length}:${flags}:${decomp.scaleKey}:${tetherKey}`;
+        const cache = getFabricCache(fabricApi);
+        const existing = cache.get(key);
+        if (existing) {
+          sharedFabric = retainFabric(existing);
+        } else {
+          const fabricHandle = fabricApi.cloth_fabric_create(
+            localPositions.length / 3,
+            mesh.vertexCount,
+            topology.triangles.length / 3,
+            triangles.length / 3,
+            stretch.length / 2,
+            bend.length / 2,
+            flags
+          );
+          try {
+            const fabricViews = new ClothMemory(fabricHandle, 0).views;
+            writeTopologyBuffers(fabricViews, topology, render, !!this._proxyMesh);
+            writeRestPose(
+              fabricViews,
+              topology,
+              render,
+              null,
+              [],
+              decomp.scaleMatrix,
+              decomp.winding,
+              !!this._proxyMesh
+            );
+            const { addresses, words, floats } = fabricViews;
+            const count = localPositions.length / 3;
+            const edgeStart = addresses[ClothSlot.StretchEdges] >>> 2;
+            const restStart = addresses[ClothSlot.Rest] >>> 2;
+            const anchorStart = addresses[ClothSlot.Anchors] >>> 2;
+            const lenStart = addresses[ClothSlot.TetherLengths] >>> 2;
+            bakeTethers(
+              floats.subarray(restStart, restStart + count * 3),
+              words.subarray(edgeStart, edgeStart + stretch.length),
+              sources,
+              words.subarray(anchorStart, anchorStart + count),
+              floats.subarray(lenStart, lenStart + count)
+            );
+            fabricApi.cloth_fabric_cook(fabricHandle, decomp.winding);
+          } catch (error) {
+            fabricApi.cloth_fabric_destroy(fabricHandle);
+            throw error;
+          }
+          sharedFabric = {
+            kernel: fabricApi,
+            key,
+            handle: fabricHandle,
+            winding: decomp.winding,
+            scaleKey: decomp.scaleKey,
+            refCount: 1
+          };
+          cache.set(key, sharedFabric);
+        }
+        handle = fabricApi.cloth_create_from_fabric(sharedFabric.handle, pinCapacity);
+        if (!handle) throw new Error("Failed to create cloth from cooked fabric.");
+      } else {
+        handle = api.cloth_create_v2(
+          localPositions.length / 3,
+          mesh.vertexCount,
+          topology.triangles.length / 3,
+          triangles.length / 3,
+          stretch.length / 2,
+          bend.length / 2,
+          flags
+        );
+      }
       const memory = new ClothMemory(handle, mesh.vertexCount * stride);
-      writeTopologyBuffers(memory.views, topology, render, !!this._proxyMesh);
+      if (!sharedFabric) writeTopologyBuffers(memory.views, topology, render, !!this._proxyMesh);
       buffer = new Buffer(this.engine, BufferBindFlag.VertexBuffer, mesh.vertexCount * stride * 4, BufferUsage.Dynamic);
       primitive = new Primitive(this.engine);
       primitive.setVertexBufferBindings(mesh._primitive.vertexBufferBindings);
@@ -554,8 +814,31 @@ export class Cloth extends Component {
       );
       surface.pins = pins;
       this._configureTargets(surface, this._constraints, pins);
-      this._resetRest(surface);
-      this._updateTethers(surface);
+      if (sharedFabric && decomp) {
+        surface.sharedFabric = sharedFabric;
+        surface.pinCapacity = pinCapacity;
+        surface.tetherKey = tetherKey;
+        surface.winding = decomp.winding;
+        if (!decomp.isZeroPos || !decomp.isIdentityRot) {
+          api.cloth_transport(
+            handle,
+            0,
+            0,
+            0,
+            decomp.pos.x,
+            decomp.pos.y,
+            decomp.pos.z,
+            decomp.rot.x,
+            decomp.rot.y,
+            decomp.rot.z,
+            decomp.rot.w
+          );
+        }
+        this._finishReset(surface);
+      } else {
+        this._resetRest(surface);
+        this._updateTethers(surface);
+      }
       samplePins(surface.memory.views, surface.pins, true);
       this.engine.resourceManager.addContentRestorer(surface);
       this._addResourceReferCount(primitive, 1);
@@ -563,7 +846,8 @@ export class Cloth extends Component {
     } catch (error) {
       primitive?.destroy();
       buffer?.destroy();
-      api.cloth_destroy(handle);
+      if (handle) api.cloth_destroy(handle);
+      if (sharedFabric) releaseFabric(sharedFabric);
       throw error;
     }
   }
@@ -578,6 +862,18 @@ export class Cloth extends Component {
     surface.primitive.destroy();
     surface.resource.destroy();
     ClothRuntime._api.cloth_destroy(surface.memory.handle);
+    if (surface.sharedFabric) {
+      releaseFabric(surface.sharedFabric);
+      surface.sharedFabric = null;
+    }
+  }
+
+  private _finishReset(surface: ClothSurface): void {
+    surface.reference = null;
+    this._sampleReference(surface);
+    writeParams(surface.memory.views, this, surface.inertiaActive);
+    surface.colliderOwners.length = surface.colliderSources.length = 0;
+    this._sampleTargets(surface, true);
   }
 
   private _resetRest(surface: ClothSurface): void {
@@ -596,12 +892,8 @@ export class Cloth extends Component {
       surface.winding,
       !!this._proxyMesh
     );
-    surface.reference = null;
-    this._sampleReference(surface);
-    writeParams(memory.views, this, surface.inertiaActive);
     ClothRuntime._api.cloth_reset(memory.handle, surface.winding);
-    surface.colliderOwners.length = surface.colliderSources.length = 0;
-    this._sampleTargets(surface, true);
+    this._finishReset(surface);
   }
 
   private _resolvePins(binding: PreparedSurface | ClothSurface, pins: ClothPin[], weights: Weights): BoundPin[] {

@@ -4,7 +4,7 @@ import { HeadlessEngine } from "@galacean/engine-rhi-null";
 import { expect, it, vi } from "vitest";
 import { Cloth } from "../../../packages/cloth/src/Cloth";
 import { ClothSphereCollider } from "../../../packages/cloth/src/ClothCollider";
-import { ClothRuntime, type BatchKernel } from "../../../packages/cloth/src/ClothRuntime";
+import { ClothRuntime, type BatchKernel, type FabricKernel } from "../../../packages/cloth/src/ClothRuntime";
 
 type TestedCloth = Component &
   Pick<Cloth, "renderer" | "proxyMesh" | "gravity" | "drag" | "lift" | "solverFrequency" | "sleepWhenCulled" | "reset">;
@@ -192,6 +192,121 @@ it("resumes actual batch4 projection after a temporary 1/0/0/0 divergence follow
     expect(point.x).toBe(Math.fround(0.45));
   } finally {
     engine.destroy();
+    access.mockRestore();
+  }
+});
+
+it("shares one cooked ClothFabric across 16 proxy cloths through stepping, reset, teleport, and setPins", async () => {
+  const batch = new URL("../../../packages/cloth/libs/cloth.batch.v1.simd.wasm", import.meta.url);
+  await ClothRuntime.initialize({ wasmUrl: batch.href });
+  const kernel = ClothRuntime._api as FabricKernel;
+  const fabricCreate = vi.fn(kernel.cloth_fabric_create);
+  const fabricCook = vi.fn(kernel.cloth_fabric_cook);
+  const fromFabric = vi.fn(kernel.cloth_create_from_fabric);
+  const fabricDestroy = vi.fn(kernel.cloth_fabric_destroy);
+  const createV2 = vi.fn(kernel.cloth_create_v2);
+
+  let useShared = true;
+  const access = vi.spyOn(ClothRuntime, "_api", "get").mockImplementation(() => {
+    if (!useShared) {
+      const {
+        cloth_fabric_create: _fc,
+        cloth_fabric_cook: _fk,
+        cloth_create_from_fabric: _cf,
+        cloth_fabric_destroy: _fd,
+        ...unshared
+      } = kernel;
+      return { ...unshared, cloth_create_v2: createV2 } as unknown as FabricKernel;
+    }
+    return {
+      ...kernel,
+      cloth_create_v2: createV2,
+      cloth_fabric_create: fabricCreate,
+      cloth_fabric_cook: fabricCook,
+      cloth_create_from_fabric: fromFabric,
+      cloth_fabric_destroy: fabricDestroy
+    };
+  });
+
+  const run16 = async () => {
+    let clock = 1000;
+    const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const engine = await HeadlessEngine.create();
+    const scene = engine.sceneManager.activeScene!;
+    const tick = () => {
+      clock += 1000 / 60;
+      engine.update();
+    };
+    try {
+      const renderMesh = patch(engine, 0.4);
+      const proxyMesh = patch(engine, 0.39);
+      const renderers: MeshRenderer[] = [];
+      const cloths: Cloth[] = [];
+      for (let i = 0; i < 16; i++) {
+        const owner = scene.createRootEntity();
+        owner.transform.position.set(0.5 * (i % 4), 0, 0.5 * Math.floor(i / 4));
+        const renderer = owner.addComponent(MeshRenderer);
+        renderer.mesh = renderMesh;
+        const c = owner.addComponent(Cloth);
+        c.proxyMesh = proxyMesh;
+        c.drag = c.lift = 0;
+        c.solverFrequency = 240;
+        c.sleepWhenCulled = false;
+        c.setPins([{ vertex: 0, weight: 1 }]);
+        renderers.push(renderer);
+        cloths.push(c);
+      }
+      tick();
+      tick();
+      const stepped = renderers.map(published);
+      cloths[0].entity.transform.position.y = 1.25;
+      cloths[0].teleport();
+      cloths[1].setPins([
+        { vertex: 0, weight: 1 },
+        { vertex: 1, weight: 0.5 }
+      ]);
+      tick();
+      cloths[2].entity.transform.position.set(2, 0, 0);
+      cloths[2].reset();
+      tick();
+      const afterOps = renderers.map(published);
+      return { stepped, afterOps };
+    } finally {
+      engine.destroy();
+      timer.mockRestore();
+    }
+  };
+
+  try {
+    useShared = true;
+    const sharedOut = await run16();
+    expect(fabricCreate).toHaveBeenCalledTimes(1);
+    expect(fabricCook).toHaveBeenCalledTimes(1);
+    expect(fromFabric).toHaveBeenCalledTimes(16);
+    expect(createV2).toHaveBeenCalledTimes(0);
+    expect(fabricDestroy).toHaveBeenCalledTimes(1);
+
+    useShared = false;
+    const unsharedOut = await run16();
+    expect(createV2).toHaveBeenCalledTimes(16);
+    expect(sharedOut.stepped[0]).toEqual(unsharedOut.stepped[0]);
+    for (const key of ["stepped", "afterOps"] as const) {
+      for (let i = 0; i < 16; i++) {
+        const a = sharedOut[key][i];
+        const b = unsharedOut[key][i];
+        expect(a).not.toBeNull();
+        expect(b).not.toBeNull();
+        for (const field of ["stream", "bounds"] as const) {
+          const af = new Float32Array(a![field].buffer, a![field].byteOffset, a![field].length);
+          const bf = new Float32Array(b![field].buffer, b![field].byteOffset, b![field].length);
+          expect(af.length).toBe(bf.length);
+          for (let j = 0; j < af.length; j++) {
+            expect(Math.abs(af[j] - bf[j])).toBeLessThan(1e-5);
+          }
+        }
+      }
+    }
+  } finally {
     access.mockRestore();
   }
 });

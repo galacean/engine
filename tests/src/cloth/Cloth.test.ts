@@ -247,7 +247,7 @@ it("reacquires detached readback views when binding more cloths grows shared mem
   const expected = vertices(renderer);
   const memory = ClothRuntime._api.memory;
   const old = memory.buffer;
-  const dense = PrimitiveMesh.createPlane(engine, 1, 1, 32, 32);
+  const dense = PrimitiveMesh.createPlane(engine, 1, 1, { widthSegments: 32, depthSegments: 32 });
   for (let i = 0; i < 32 && memory.buffer === old; i++) {
     cloth(dense);
     engine.sceneManager.activeScene!._updateRendering(0);

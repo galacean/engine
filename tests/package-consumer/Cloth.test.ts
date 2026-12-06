@@ -82,11 +82,13 @@ it("packs ABI v2 and the separate batch v1 kernel, embedding the default for eac
     "memory"
   ];
   const batch = ["cloth_batch4_create", "cloth_batch4_step", "cloth_batch4_consumed", "cloth_batch4_destroy"];
+  const fabric = ["cloth_create_from_fabric", "cloth_fabric_cook", "cloth_fabric_create", "cloth_fabric_destroy"];
+  const base = [...v2, ...fabric].sort();
   for (const name of ["cloth.wasm", "cloth.simd.wasm", "cloth.batch.v1.simd.wasm"]) {
     const actual = WebAssembly.Module.exports(new WebAssembly.Module(bytes(name)))
       .map((entry) => entry.name)
       .sort();
-    expect(actual).toEqual(name === "cloth.batch.v1.simd.wasm" ? [...v2, ...batch].sort() : v2);
+    expect(actual).toEqual(name === "cloth.batch.v1.simd.wasm" ? [...base, ...batch].sort() : base);
   }
   expect(bytes("cloth.wasm").equals(Buffer.from(standard, "base64"))).toBe(true);
   expect(bytes("cloth.batch.v1.simd.wasm").equals(Buffer.from(batchV1, "base64"))).toBe(true);

@@ -52,9 +52,30 @@ export interface BatchKernel extends Kernel {
   cloth_batch4_destroy(batch: number): void;
 }
 
+/** @internal Immutable cooked mesh/topology shared across compatible Cloth instances. */
+export interface FabricKernel extends Kernel {
+  cloth_fabric_create(
+    particles: number,
+    vertices: number,
+    simTriangles: number,
+    triangles: number,
+    stretch: number,
+    bend: number,
+    flags: number
+  ): number;
+  cloth_fabric_cook(fabric: number, winding: number): void;
+  cloth_create_from_fabric(fabric: number, pinCapacity: number): number;
+  cloth_fabric_destroy(fabric: number): void;
+}
+
 /** @internal */
 export function getBatchKernel(kernel: Kernel | BatchKernel): BatchKernel | undefined {
   return "cloth_batch4_create" in kernel ? kernel : undefined;
+}
+
+/** @internal */
+export function getFabricKernel(kernel: Kernel | FabricKernel): FabricKernel | undefined {
+  return "cloth_fabric_create" in kernel ? kernel : undefined;
 }
 
 /** Shared WebAssembly instance. Each active Cloth owns a separate allocation in its linear memory. */
@@ -115,6 +136,16 @@ export class ClothRuntime {
         "cloth_batch4_destroy"
       ]) {
         if (typeof exports[name] !== "function") throw new Error(`Missing cloth batch v1 WASM export: ${name}`);
+      }
+    }
+    if ("cloth_fabric_create" in exports) {
+      for (const name of [
+        "cloth_fabric_create",
+        "cloth_fabric_cook",
+        "cloth_create_from_fabric",
+        "cloth_fabric_destroy"
+      ]) {
+        if (typeof exports[name] !== "function") throw new Error(`Missing cloth fabric WASM export: ${name}`);
       }
     }
     this._kernel = exports as unknown as Kernel;
