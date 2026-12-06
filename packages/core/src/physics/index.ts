@@ -12,11 +12,11 @@ export { PlaneCollider } from "./PlaneCollider";
 export { Rigidbody } from "./Rigidbody";
 export { SphereCollider } from "./SphereCollider";
 export {
-  CapsuleColliderDirection,
   ControllerCollisionFlag,
   ControllerNonWalkableMode,
   MeshColliderCookingFlag,
   PhysicsMaterialCombineMode,
   RigidbodyConstraints
 } from "@galacean/engine-design";
+export { CapsuleColliderDirection } from "./enums/CapsuleColliderDirection";
 export * from "./joint";

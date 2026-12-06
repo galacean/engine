@@ -1,4 +1,3 @@
-export { CapsuleColliderDirection } from "./CapsuleColliderDirection";
 export { ControllerCollisionFlag } from "./ControllerCollisionFlag";
 export { ControllerNonWalkableMode } from "./ControllerNonWalkableMode";
 export { MeshColliderCookingFlag } from "./MeshColliderCookingFlag";

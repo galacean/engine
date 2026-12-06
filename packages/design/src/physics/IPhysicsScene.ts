@@ -258,7 +258,7 @@ export interface PhysicsQueryResult<T extends ArrayLike<number> = Readonly<Float
  * @internal
  */
 export interface PhysicsBodyPoses {
-  // Current memory, which may change on WASM growth during writeback.
+  // Current memory, which may change on WASM growth between steps.
   readonly values: Float32Array;
   // Float32 offset; valid until the next capture or scene destruction.
   offset: number;

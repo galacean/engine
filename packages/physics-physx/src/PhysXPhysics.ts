@@ -1,6 +1,5 @@
 import { Quaternion, SystemInfo, Vector3 } from "@galacean/engine";
 import {
-  CapsuleColliderDirection,
   IBoxShape,
   ICapsuleShape,
   IDynamicActor,
@@ -27,7 +26,6 @@ import { PhysXSphereShape } from "./shape/PhysXSphereShape";
 /**
  * PhysX object creation.
  */
-
 export class PhysXPhysics implements IPhysics {
   /** @internal */
   _physX: any;
@@ -123,7 +121,7 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createPlaneShape }
    */
   createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
-    return new PhysXShape(this, new this._physX.PxPlaneGeometry(), material, uniqueID, PhysXShape._yAxis);
+    return new PhysXShape(this, new this._physX.PxPlaneGeometry(), material, uniqueID, true);
   }
 
   /**
@@ -133,10 +131,9 @@ export class PhysXPhysics implements IPhysics {
     uniqueID: number,
     radius: number,
     halfHeight: number,
-    material: PhysXPhysicsMaterial,
-    upAxis: CapsuleColliderDirection
+    material: PhysXPhysicsMaterial
   ): ICapsuleShape {
-    return new PhysXCapsuleShape(this, uniqueID, radius, halfHeight, material, upAxis);
+    return new PhysXCapsuleShape(this, uniqueID, radius, halfHeight, material);
   }
 
   /**
@@ -151,8 +148,7 @@ export class PhysXPhysics implements IPhysics {
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
   ): IMeshShape | null {
-    const shape = new PhysXMeshShape(this, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
-    return shape._pxShape ? shape : null;
+    return PhysXMeshShape._create(this, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
   }
 
   private async _initialize(): Promise<void> {

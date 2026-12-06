@@ -812,7 +812,7 @@ export class PhysicsScene {
    */
   _removeCollider(collider: Collider): void {
     PhysicsScene._removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
-    collider._detach(this);
+    collider._detach();
   }
 
   /**

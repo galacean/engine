@@ -31,7 +31,7 @@ export class CharacterController extends Collider {
   @ignoreClone
   private _controller: ICharacterController | null;
   @ignoreClone
-  private _syncedCenter = new Vector3();
+  private readonly _syncedCenter = new Vector3();
   @ignoreClone
   private readonly _syncedWorldPosition = new Vector3();
   @ignoreClone
@@ -202,12 +202,14 @@ export class CharacterController extends Collider {
       !controller ||
       CharacterController._positionDiffers(center, this._syncedCenter) ||
       CharacterController._positionDiffers(position, this._syncedWorldPosition);
-    const { x: centerX, y: centerY, z: centerZ } = center;
-    const capsuleX = position.x + centerX;
-    const capsuleY = position.y + centerY;
-    const capsuleZ = position.z + centerZ;
     if (poseChanged) {
-      if (!PhysicsUtils.isFiniteVectorF32(capsulePosition.set(capsuleX, capsuleY, capsuleZ))) {
+      // Destructure before mutating capsulePosition since non-zero center aliases it.
+      const { x: centerX, y: centerY, z: centerZ } = center;
+      if (
+        !PhysicsUtils.isFiniteVectorF32(
+          capsulePosition.set(position.x + centerX, position.y + centerY, position.z + centerZ)
+        )
+      ) {
         this._detach();
         return;
       }
@@ -241,7 +243,7 @@ export class CharacterController extends Collider {
           nonWalkableMode: this._nonWalkableMode,
           upDirection: this._nativeUpDirection.copyFrom(upDirection),
           slopeLimit: this._slopeLimit,
-          position: capsulePosition.set(capsuleX, capsuleY, capsuleZ)
+          position: capsulePosition
         });
         return;
       }
@@ -250,7 +252,7 @@ export class CharacterController extends Collider {
     if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
       controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
     }
-    if (poseChanged) controller.setPosition(capsulePosition.set(capsuleX, capsuleY, capsuleZ));
+    if (poseChanged) controller.setPosition(capsulePosition);
   }
 
   /**

@@ -24,7 +24,7 @@ export class PhysicsUtils {
     return PhysicsUtils.isFiniteVectorF32(position) && length > 1e-6 && Number.isFinite(length);
   }
 
-  /** Compare positions submitted directly as native Float32 vectors. */
+  // Compare positions submitted directly as native Float32 vectors.
   static differsF32(a: Vector3, b: Vector3): boolean {
     return (
       PhysicsUtils._componentDiffersF32(a.x, b.x) ||
@@ -33,7 +33,7 @@ export class PhysicsUtils {
     );
   }
 
-  /** Compare orientations after the same normalization and Float32 conversion as the native pose. */
+  // Compare orientations after the same normalization and Float32 conversion as the native pose.
   static rotationDiffersF32(a: Quaternion, b: Quaternion): boolean {
     if (a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w) return false;
     const scaleA = 1 / a.length();
@@ -55,7 +55,7 @@ export class PhysicsUtils {
     return PhysicsUtils.differsF32(position, previous) || PhysicsUtils.rotationDiffersF32(rotation, previousRotation);
   }
 
-  /** Whether the value is a positive, normal, finite Float32 extent safe for native physics geometry. */
+  // Whether the value is a positive, normal, finite Float32 extent safe for native physics geometry.
   static isValidPositiveFloat32(value: number): boolean {
     const f = Math.fround(value);
     return f >= PhysicsUtils._minNormalFloat32 && Number.isFinite(f);
@@ -69,7 +69,7 @@ export class PhysicsUtils {
     );
   }
 
-  /** Returns the cylindrical half-height, zero for a sphere, or NaN for invalid dimensions. */
+  // Returns the cylindrical half-height, zero for a sphere, or NaN for invalid dimensions.
   static getCapsuleHalfHeight(radius: number, totalHeight: number): number {
     if (totalHeight < 0 || !PhysicsUtils.isValidPositiveFloat32(radius)) return NaN;
     const halfHeight = totalHeight * 0.5 - radius;
@@ -78,7 +78,7 @@ export class PhysicsUtils {
     return nativeHeight >= PhysicsUtils._minNormalFloat32 ? halfHeight : 0;
   }
 
-  /** Validate that a scalar parameter is finite and clamp negative values to 0. */
+  // Validate that a scalar parameter is finite and clamp negative values to 0.
   static clampNonNegative(value: number, property: string): number {
     if (!Number.isFinite(value)) {
       throw new Error(`${property} must be finite.`);
@@ -86,14 +86,14 @@ export class PhysicsUtils {
     return Math.max(0, value);
   }
 
-  /** Validate nonnegative values that cross the physics Float32 boundary. */
+  // Validate nonnegative values that cross the physics Float32 boundary.
   static validateNonNegativeFloat32(value: number, property: string, allowInfinity = false): void {
     if (!(value >= 0 && (Number.isFinite(Math.fround(value)) || (allowInfinity && value === Infinity)))) {
       throw new Error(`${property} must be nonnegative and fit in Float32${allowInfinity ? " or be Infinity" : ""}.`);
     }
   }
 
-  /** Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set. */
+  // Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set.
   static getLayerIndex(layer: Layer): number {
     const index = 31 - Math.clz32(layer);
     if ((1 << index) >>> 0 !== layer) {

@@ -1,8 +1,9 @@
-import { CapsuleColliderDirection, ICapsuleShape, IPhysicsShape, ISphereShape } from "@galacean/engine-design";
-import { Vector3 } from "@galacean/engine-math";
+import { ICapsuleShape, IPhysicsShape, ISphereShape } from "@galacean/engine-design";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Engine } from "../Engine";
 import { Collider } from "./Collider";
+import { CapsuleColliderDirection } from "./enums/CapsuleColliderDirection";
 import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
@@ -12,6 +13,13 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * degenerates to a sphere of the scaled radius.
  */
 export class CapsuleCollider extends Collider {
+  // Rotate the canonical +Y capsule onto the selected local axis.
+  private static readonly _directionRotations: readonly (Quaternion | null)[] = [
+    new Quaternion(0, 0, -Math.SQRT1_2, Math.SQRT1_2),
+    null,
+    new Quaternion(Math.SQRT1_2, 0, 0, Math.SQRT1_2)
+  ];
+
   private _radius = 0.5;
   private _height = 2;
   private _direction = CapsuleColliderDirection.Y;
@@ -76,6 +84,10 @@ export class CapsuleCollider extends Collider {
     }
   }
 
+  protected override _getLocalRotation(): Quaternion | null {
+    return this._nativeIsSphere ? null : CapsuleCollider._directionRotations[this._direction];
+  }
+
   protected override _syncGeometry(shape: IPhysicsShape | null, scale: Vector3): IPhysicsShape | null {
     const direction = this._direction;
     let radialScale: number;
@@ -108,10 +120,10 @@ export class CapsuleCollider extends Collider {
       const material = this._getNativeMaterial();
       return isSphere
         ? physics.createSphereShape(this._id, radius, material)
-        : physics.createCapsuleShape(this._id, radius, halfHeight, material, direction);
+        : physics.createCapsuleShape(this._id, radius, halfHeight, material);
     }
     if (isSphere) (shape as ISphereShape).setRadius(radius);
-    else (shape as ICapsuleShape).setDimensions(radius, halfHeight, direction);
+    else (shape as ICapsuleShape).setDimensions(radius, halfHeight);
     return shape;
   }
 }

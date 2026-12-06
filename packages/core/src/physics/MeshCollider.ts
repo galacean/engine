@@ -4,7 +4,6 @@ import { ignoreClone } from "../clone/CloneDecorators";
 import { Engine } from "../Engine";
 import { ModelMesh } from "../mesh/ModelMesh";
 import { Collider } from "./Collider";
-import type { PhysicsScene } from "./PhysicsScene";
 
 /**
  * A collider based on a triangle mesh or a convex hull.
@@ -109,8 +108,8 @@ export class MeshCollider extends Collider {
   /**
    * @internal
    */
-  override _detach(physicsScene?: PhysicsScene): void {
-    super._detach(physicsScene);
+  override _detach(): void {
+    super._detach();
     if (!this._mesh || this._geometryDirty) {
       this._destroyNative();
     }

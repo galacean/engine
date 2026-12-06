@@ -9,7 +9,6 @@ import { Layer } from "../Layer";
 import type { Scene } from "../Scene";
 import { Transform, TransformModifyFlags } from "../Transform";
 import { PhysicsMaterial } from "./PhysicsMaterial";
-import type { PhysicsScene } from "./PhysicsScene";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -238,8 +237,8 @@ export class Collider extends Component {
   override _onDisableInScene(): void {
     const scene = this._registeredScene;
     if (!scene) return;
-    this._registeredScene = null;
     scene.physics._removeCollider(this);
+    this._registeredScene = null;
     delete Engine._physicalObjectsMap[this._id];
   }
 
@@ -308,13 +307,13 @@ export class Collider extends Component {
   /**
    * @internal
    */
-  _detach(physicsScene?: PhysicsScene): void {
+  _detach(): void {
     const actor = this._nativeActor;
     if (actor) {
       actor.removeShape(this._native!);
       const body = this._attachedBody;
       if (body) body._detachCollider(this);
-      else (physicsScene ?? this._registeredScene!.physics)._nativePhysicsScene.removeActor(actor);
+      else this._registeredScene!.physics._nativePhysicsScene.removeActor(actor);
       this._nativeActor = null;
       this._attachedBody = null;
     }
@@ -374,6 +373,8 @@ export class Collider extends Component {
     this._geometryDirty = true;
     this._markDirty();
   }
+
+  protected _getLocalRotation?(): Quaternion | null;
 
   /**
    * Apply the final scaled geometry, or create the shape when absent.
@@ -486,7 +487,10 @@ export class Collider extends Component {
     const entity = this.entity;
     const actorEntity = body?.entity ?? entity;
     const position = Collider._tempPosition.copyFrom(this._center);
-    const rotation = Collider._tempRotation.set(0, 0, 0, 1);
+    const localRotation = this._getLocalRotation?.();
+    const rotation = localRotation
+      ? Collider._tempRotation.copyFrom(localRotation)
+      : Collider._tempRotation.set(0, 0, 0, 1);
     // Carry the local center through the same transforms as a child placed at that point.
     for (let current = entity; current !== actorEntity; current = current.parent!) {
       const transform = current.transform;

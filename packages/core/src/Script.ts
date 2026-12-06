@@ -219,7 +219,7 @@ export class Script extends Component {
       componentsManager.addOnPhysicsUpdateScript(this);
     }
 
-    for (let i = 0; i < pointerMethods.length; i++) {
+    for (let i = 0, n = pointerMethods.length; i < n; i++) {
       const pointerMethod = pointerMethods[i];
       if (this[pointerMethod] === prototype[pointerMethod]) {
         this[pointerMethod] = null!;

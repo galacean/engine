@@ -10,12 +10,10 @@ import { PhysXShape } from "./PhysXShape";
 export class PhysXMeshShape extends PhysXShape implements IMeshShape {
   private static readonly _tightBoundsFlag = 1; // eTIGHT_BOUNDS = 1 (1<<0)
 
-  private readonly _physXPhysics: PhysXPhysics;
-  // Keep the creator reference while setGeometry replaces the shape's reference during a scale change.
-  private _pxMesh: { release(): void };
-  private readonly _isConvex: boolean;
-
-  constructor(
+  /**
+   * @internal
+   */
+  static _create(
     physXPhysics: PhysXPhysics,
     uniqueID: number,
     positions: Vector3[],
@@ -24,74 +22,34 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     material: PhysXPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
-  ) {
-    super();
-    this._physXPhysics = physXPhysics;
-    this._isConvex = isConvex;
+  ): PhysXMeshShape | null {
+    const pxMesh = PhysXMeshShape._cookMesh(physXPhysics, positions, indices, isConvex, cookingFlags);
+    if (!pxMesh) return null;
 
-    const pxMesh = this._cookMesh(positions, indices, cookingFlags);
-    if (!pxMesh) {
-      return;
-    }
-
-    this._pxMesh = pxMesh;
-    this._pxGeometry = this._createGeometry(pxMesh, scale);
-    this._initialize(physXPhysics, material, uniqueID);
+    const geometry = PhysXMeshShape._createGeometry(physXPhysics._physX, pxMesh, isConvex, scale);
+    return new PhysXMeshShape(physXPhysics, uniqueID, pxMesh, geometry, isConvex, material);
   }
 
-  /**
-   * {@inheritDoc IMeshShape.setMeshData }
-   */
-  setMeshData(
+  private static _cookMesh(
+    physXPhysics: PhysXPhysics,
     positions: Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | null,
-    cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3
-  ): boolean {
-    const pxMesh = this._cookMesh(positions, indices, cookingFlags);
-    if (!pxMesh) {
-      return false;
-    }
-
-    this._updateGeometry(pxMesh, scale);
-    this._pxMesh.release();
-    this._pxMesh = pxMesh;
-    return true;
-  }
-
-  /**
-   * {@inheritDoc IMeshShape.setScale }
-   */
-  setScale(scale: Vector3): void {
-    this._updateGeometry(this._pxMesh, scale);
-  }
-
-  /**
-   * {@inheritDoc IPhysicsShape.destroy }
-   */
-  override destroy(): void {
-    super.destroy();
-    this._pxMesh.release();
-  }
-
-  private _cookMesh(
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
+    isConvex: boolean,
     cookingFlags: MeshColliderCookingFlag
-  ): any | null {
-    const { _physX: physX, _pxPhysics: physics, _pxCooking: cooking } = this._physXPhysics;
+  ): { release(): void } | null {
+    const { _physX: physX, _pxPhysics: physics, _pxCooking: cooking } = physXPhysics;
 
-    const verticesPtr = this._allocatePositions(positions);
+    const verticesPtr = PhysXMeshShape._allocatePositions(physX, positions);
     if (!verticesPtr) return null;
     let indicesPtr = 0;
-    let pxMesh: any = null;
+    let pxMesh: { release(): void } | null = null;
 
-    if (this._isConvex) {
+    if (isConvex) {
       pxMesh = cooking.createConvexMesh(verticesPtr, positions.length, physics);
       !pxMesh && console.error("PhysXMeshShape: Failed to create convex mesh. The input geometry may be invalid.");
     } else {
       const isU32 = indices instanceof Uint32Array;
-      indicesPtr = this._allocateIndices(indices!, isU32);
+      indicesPtr = PhysXMeshShape._allocateIndices(physX, indices!, isU32);
       if (indicesPtr) {
         let preprocessFlags = 0;
         if (!(cookingFlags & MeshColliderCookingFlag.Cleaning)) {
@@ -111,8 +69,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     return pxMesh;
   }
 
-  private _allocatePositions(positions: readonly Vector3[]): number {
-    const physX = this._physXPhysics._physX;
+  private static _allocatePositions(physX: any, positions: readonly Vector3[]): number {
     const length = positions.length;
     const ptr = physX._malloc(length * 3 * 4);
     if (!ptr) {
@@ -139,8 +96,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     return 0;
   }
 
-  private _allocateIndices(indices: Uint8Array | Uint16Array | Uint32Array, isU32: boolean): number {
-    const physX = this._physXPhysics._physX;
+  private static _allocateIndices(physX: any, indices: Uint8Array | Uint16Array | Uint32Array, isU32: boolean): number {
     // PhysX accepts 16- or 32-bit indices, so widen 8-bit input to 16 bits.
     const bytesPerIndex = isU32 ? Uint32Array.BYTES_PER_ELEMENT : Uint16Array.BYTES_PER_ELEMENT;
     const ptr = physX._malloc(indices.length * bytesPerIndex);
@@ -154,18 +110,71 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     return ptr;
   }
 
-  private _createGeometry(pxMesh: any, scale: Vector3): any {
-    const physX = this._physXPhysics._physX;
+  private static _createGeometry(physX: any, pxMesh: { release(): void }, isConvex: boolean, scale: Vector3): any {
     const { x: scaleX, y: scaleY, z: scaleZ } = scale;
-    const meshFlag = this._isConvex ? PhysXMeshShape._tightBoundsFlag : 0;
+    const meshFlag = isConvex ? PhysXMeshShape._tightBoundsFlag : 0;
 
-    return this._isConvex
+    return isConvex
       ? physX.createConvexMeshGeometry(pxMesh, scaleX, scaleY, scaleZ, meshFlag)
       : physX.createTriMeshGeometry(pxMesh, scaleX, scaleY, scaleZ, meshFlag);
   }
 
-  private _updateGeometry(pxMesh: any, scale: Vector3): void {
-    const newGeometry = this._createGeometry(pxMesh, scale);
+  private readonly _physXPhysics: PhysXPhysics;
+  // Keep the creator reference while setGeometry replaces the shape's reference during a scale change.
+  private _pxMesh: { release(): void };
+  private readonly _isConvex: boolean;
+
+  private constructor(
+    physXPhysics: PhysXPhysics,
+    uniqueID: number,
+    pxMesh: { release(): void },
+    geometry: any,
+    isConvex: boolean,
+    material: PhysXPhysicsMaterial
+  ) {
+    super(physXPhysics, geometry, material, uniqueID);
+    this._physXPhysics = physXPhysics;
+    this._pxMesh = pxMesh;
+    this._isConvex = isConvex;
+  }
+
+  /**
+   * {@inheritDoc IMeshShape.setMeshData }
+   */
+  setMeshData(
+    positions: Vector3[],
+    indices: Uint8Array | Uint16Array | Uint32Array | null,
+    cookingFlags: MeshColliderCookingFlag,
+    scale: Vector3
+  ): boolean {
+    const pxMesh = PhysXMeshShape._cookMesh(this._physXPhysics, positions, indices, this._isConvex, cookingFlags);
+    if (!pxMesh) {
+      return false;
+    }
+
+    this._updateGeometry(pxMesh, scale);
+    this._pxMesh.release();
+    this._pxMesh = pxMesh;
+    return true;
+  }
+
+  /**
+   * {@inheritDoc IMeshShape.setScale }
+   */
+  setScale(scale: Vector3): void {
+    this._updateGeometry(this._pxMesh, scale);
+  }
+
+  /**
+   * {@inheritDoc IPhysicsShape.destroy }
+   */
+  override destroy(): void {
+    super.destroy();
+    this._pxMesh.release();
+  }
+
+  private _updateGeometry(pxMesh: { release(): void }, scale: Vector3): void {
+    const newGeometry = PhysXMeshShape._createGeometry(this._physXPhysics._physX, pxMesh, this._isConvex, scale);
     this._pxShape.setGeometry(newGeometry);
     this._pxGeometry.delete();
     this._pxGeometry = newGeometry;

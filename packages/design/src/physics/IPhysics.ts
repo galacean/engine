@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { CapsuleColliderDirection, MeshColliderCookingFlag } from "./enums/index";
+import { MeshColliderCookingFlag } from "./enums/index";
 import { IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
@@ -70,20 +70,14 @@ export interface IPhysics {
   createPlaneShape(uniqueID: number, material: IPhysicsMaterial): IPhysicsShape;
 
   /**
-   * Create a capsule shape.
+   * Create a capsule shape aligned with the local +Y axis.
+   * @remarks Backends with a different native axis must apply the axis offset when setting the local pose.
    * @param uniqueID - The collider ID reported by queries and events
    * @param radius - Strictly positive radius with entity scale applied
    * @param halfHeight - Strictly positive half cylindrical height with entity scale applied; degenerate spheres use {@link createSphereShape}
    * @param material - The material of this shape
-   * @param upAxis - The local up axis
    */
-  createCapsuleShape(
-    uniqueID: number,
-    radius: number,
-    halfHeight: number,
-    material: IPhysicsMaterial,
-    upAxis: CapsuleColliderDirection
-  ): ICapsuleShape;
+  createCapsuleShape(uniqueID: number, radius: number, halfHeight: number, material: IPhysicsMaterial): ICapsuleShape;
 
   /**
    * Create a shape from mesh data.
