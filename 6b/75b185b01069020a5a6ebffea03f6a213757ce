@@ -1,0 +1,22 @@
+packages/shader-compiler/src/bundler/precompile.ts
+  s_f0c3f218f38338::t_077e63fc916ef4 232,249-251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6b75b185b01069020a5a6ebffea03f6a213757ce",
+  "prompts": {},
+  "sessions": {
+    "s_f0c3f218f38338": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2327b-203d-7d80-bccc-a11067bce212",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_077e63fc916ef4": 152
+  }
+}
