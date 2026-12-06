@@ -33,6 +33,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 const STEP_MS = 1000 / 60;
 
 async function createClothTestEngine() {
+  const clock = createClock();
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
@@ -45,12 +46,12 @@ async function createClothTestEngine() {
   cameraEntity.transform.setPosition(0, 0.5, 6);
   cameraEntity.addComponent(Camera);
   const gl = (engine._hardwareRenderer as unknown as { gl: WebGL2RenderingContext }).gl;
-  return { engine, scene, gl, cameraEntity };
+  return { engine, scene, gl, cameraEntity, clock };
 }
 
-function createClock(start = 1000) {
-  let now = start;
+function createClock() {
   const orig = performance.now.bind(performance);
+  let now = orig();
   performance.now = () => now;
   return {
     step(engine: WebGLEngine, frames: number) {
@@ -88,10 +89,9 @@ function addClothMesh(scene: Scene, engine: WebGLEngine, mesh: ModelMesh, name: 
 }
 
 function expectPath(cloth: Cloth, expected: "cpu-wasm" | "gpu-proxy" | "gpu-direct"): void {
-  const b = (cloth as unknown as { _binding: { gpuDirect?: unknown; gpuProxy?: unknown } | null })._binding;
+  const b = (cloth as unknown as { _binding: { backend?: { kind: string } } | null })._binding;
   expect(b).not.toBeNull();
-  const actual = b?.gpuDirect ? "gpu-direct" : b?.gpuProxy ? "gpu-proxy" : "cpu-wasm";
-  expect(actual).toBe(expected);
+  expect(b?.backend?.kind).toBe(expected);
 }
 
 async function simulateDeviceLossRecovery(engine: WebGLEngine, gl: WebGL2RenderingContext): Promise<void> {
@@ -223,8 +223,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
   });
 
   it("Path A: proxy TF skinning with tangents, UV seam, mirrored scale, reset, and clearInertia", async () => {
-    const { engine, scene, gl } = await createClothTestEngine();
-    const clock = createClock();
+    const { engine, scene, gl, clock } = await createClothTestEngine();
     try {
       const { mesh: renderMesh, topRow } = buildWarpedSeamMesh(engine, 32, 32, true);
       const { entity, renderer, cloth } = addClothMesh(scene, engine, renderMesh, "proxy-tan");
@@ -309,8 +308,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
   });
 
   it("Path A: 4x batched proxy cloths with tangents, sleepWhenCulled, and DeviceLost/DeviceRestored", async () => {
-    const { engine, scene, gl } = await createClothTestEngine();
-    const clock = createClock();
+    const { engine, scene, gl, clock } = await createClothTestEngine();
     try {
       const renderMesh = PrimitiveMesh.createPlane(engine, 2, 2, {
         keepMeshData: true,
@@ -376,8 +374,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
   });
 
   it("Path B: 100x100 grid over Sphere/Capsule/Box/Plane colliders + moving collider friction (0.000mm penetration)", async () => {
-    const { engine, scene, gl } = await createClothTestEngine();
-    const clock = createClock();
+    const { engine, scene, gl, clock } = await createClothTestEngine();
     try {
       const planeMesh = PrimitiveMesh.createPlane(engine, 2, 2, { widthSegments: 99, depthSegments: 99 });
       const { entity, renderer, cloth } = addClothMesh(scene, engine, planeMesh, "grid-colliders");
@@ -473,8 +470,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
   });
 
   it("Path B: non-grid >=10000-vert mesh with UV seam, tangents, aero, and ClothWindZones", async () => {
-    const { engine, scene, gl } = await createClothTestEngine();
-    const clock = createClock();
+    const { engine, scene, gl, clock } = await createClothTestEngine();
     try {
       const { mesh, topRow } = buildWarpedSeamMesh(engine, 100, 100, true);
       expect(mesh.vertexCount).toBeGreaterThanOrEqual(10000);
@@ -535,8 +531,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
   });
 
   it("Path B: dynamic setPins (colorRed, target follow, live getData readback), inertiaScale=0, reset & clearInertia", async () => {
-    const { engine, scene, gl } = await createClothTestEngine();
-    const clock = createClock();
+    const { engine, scene, gl, clock } = await createClothTestEngine();
     try {
       const { mesh, vertexCount, strideCols } = buildSkinnedPlane(engine, 99, true);
       expect(vertexCount).toBe(100 * 100);
@@ -589,8 +584,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
   });
 
   it("Path B: multi-cloth batch threshold (solo cpu-wasm, >=10k gpu-direct) + atlas resize, sleep, reset, removal, DeviceLost", async () => {
-    const { engine, scene, gl } = await createClothTestEngine();
-    const clock = createClock();
+    const { engine, scene, gl, clock } = await createClothTestEngine();
     try {
       const sharedPlane = PrimitiveMesh.createPlane(engine, 1.5, 1.5, { widthSegments: 63, depthSegments: 63 });
 
@@ -666,8 +660,7 @@ describe("Cloth WebGL2 GPU acceleration", () => {
   });
 
   it("Path B: skinned 100x100 cloth with maxDistances, backstopDistances, and backstopRadii", async () => {
-    const { engine, scene, gl } = await createClothTestEngine();
-    const clock = createClock();
+    const { engine, scene, gl, clock } = await createClothTestEngine();
     try {
       const { mesh, vertexCount, strideCols } = buildSkinnedPlane(engine, 99, true);
       const rootEnt = scene.createRootEntity("char-root");
@@ -728,6 +721,65 @@ describe("Cloth WebGL2 GPU acceleration", () => {
         pz = data[last * stride + 2];
       const distFromTarget = Math.hypot(px - targetPos.x, py - targetPos.y, pz - targetPos.z);
       expect(distFromTarget).toBeLessThanOrEqual(0.155);
+    } finally {
+      clock.restore();
+      engine.destroy();
+    }
+  });
+
+  it("promotes staggered multi-frame 64x64 cloths seamlessly from CPU WASM to shared GPU-Direct atlas", async () => {
+    const { engine, scene, gl, clock } = await createClothTestEngine();
+    try {
+      const mesh = PrimitiveMesh.createPlane(engine, 1.5, 1.5, { widthSegments: 63, depthSegments: 63 });
+      const midHemVertex = 63 * 64 + 32;
+
+      const c1 = addClothMesh(scene, engine, mesh, "stagger-1");
+      c1.cloth.setPins([{ vertex: 0 }, { vertex: 63 }]);
+      clock.step(engine, 10);
+      expectPath(c1.cloth, "cpu-wasm");
+      const c1VertsPre = readClothVertices(c1.renderer);
+      expect(c1VertsPre.data[midHemVertex * c1VertsPre.stride + 1]).toBeLessThan(-0.02);
+
+      const c2 = addClothMesh(scene, engine, mesh, "stagger-2");
+      c2.entity.transform.setPosition(0.5, 0, 0);
+      c2.cloth.setPins([{ vertex: 0 }, { vertex: 63 }]);
+      clock.step(engine, 5);
+      expectPath(c1.cloth, "cpu-wasm");
+      expectPath(c2.cloth, "cpu-wasm");
+
+      const c1VertsJustBefore = readClothVertices(c1.renderer);
+      const c1YBefore = c1VertsJustBefore.data[midHemVertex * c1VertsJustBefore.stride + 1];
+
+      // Adding a 3rd 64x64 cloth pushes total candidates >= 10,000 -> promotes c1 & c2 into same atlas.
+      const c3 = addClothMesh(scene, engine, mesh, "stagger-3");
+      c3.entity.transform.setPosition(-0.5, 0, 0);
+      c3.cloth.setPins([{ vertex: 0 }, { vertex: 63 }]);
+      clock.step(engine, 1);
+
+      expectPath(c1.cloth, "gpu-direct");
+      expectPath(c2.cloth, "gpu-direct");
+      expectPath(c3.cloth, "gpu-direct");
+      const atlas1 = (c1.cloth as unknown as { _binding: { backend: { atlas: unknown } } })._binding.backend.atlas;
+      const atlas2 = (c2.cloth as unknown as { _binding: { backend: { atlas: unknown } } })._binding.backend.atlas;
+      const atlas3 = (c3.cloth as unknown as { _binding: { backend: { atlas: unknown } } })._binding.backend.atlas;
+      expect(atlas1).toBeTruthy();
+      expect(atlas1).toBe(atlas2);
+      expect(atlas1).toBe(atlas3);
+      expect(gl.getError()).toBe(0);
+
+      // Verify c1 preserved its deformed fallen pose instead of snapping back to rest.
+      const c1VertsAfterPromo = readClothVertices(c1.renderer);
+      const c1YAfter = c1VertsAfterPromo.data[midHemVertex * c1VertsAfterPromo.stride + 1];
+      expect(Math.abs(c1YAfter - c1YBefore)).toBeLessThan(0.05);
+
+      clock.step(engine, 20);
+      expect(gl.getError()).toBe(0);
+      for (const item of [c1, c2, c3]) {
+        const verts = readClothVertices(item.renderer);
+        const y = verts.data[midHemVertex * verts.stride + 1];
+        expect(Number.isFinite(y)).toBe(true);
+        expect(y).toBeLessThan(-0.02);
+      }
     } finally {
       clock.restore();
       engine.destroy();

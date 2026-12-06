@@ -1,13 +1,9 @@
-import { Buffer, Matrix } from "@galacean/engine";
+import { Buffer, Matrix, MeshTopology } from "@galacean/engine";
 import { ClothGpuContext } from "./ClothGpuContext";
+import { GLSL_SAFE_UNIT, TF_EMPTY_FS } from "./ClothGpuShaders";
 import { ClothTopology, bakeProxyGpuAttributes } from "./TopologyBaker";
 
 export const GPU_PROXY_MIN_VERTICES = 256;
-
-const PROXY_FS = `#version 300 es
-precision highp float;
-out vec4 fragColor;
-void main() { fragColor = vec4(0.0); }`;
 
 function buildProxyVS(hasTangents: boolean): string {
   return `#version 300 es
@@ -22,11 +18,7 @@ uniform float uWinding;
 out vec3 v_OutPos;
 out vec3 v_OutNorm;
 ${hasTangents ? "out vec4 v_OutTan;" : ""}
-
-vec3 safeUnit(vec3 v, vec3 fallback) {
-  float l2 = dot(v, v);
-  return l2 > 1e-24 ? v * inversesqrt(l2) : fallback;
-}
+${GLSL_SAFE_UNIT}
 
 void main() {
   ivec3 rows = ivec3(a_ProxyIds.xyz) + ivec3(uActorBaseRow);
@@ -268,14 +260,11 @@ export class ClothGpuProxyBatcher {
       rowCursor += simCount;
     }
 
-    ctx.beginPass(false);
-    gl.enable(gl.RASTERIZER_DISCARD);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this._tex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, totalRows, gl.RGBA, gl.FLOAT, staging.subarray(0, neededFloats));
 
-    const tf = ctx.transformFeedback;
-    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf);
+    const tf = ctx.beginTransformFeedbackPass();
 
     let lastTanMode = -1;
     let locs: Record<"uProxyTex" | "uActorBaseRow" | "uWinding", WebGLUniformLocation | null> | null = null;
@@ -284,14 +273,13 @@ export class ClothGpuProxyBatcher {
     for (let i = start; i < end; i++) {
       const target = targets[i];
       const proxy = target.proxy;
-      const glBuffer = ctx.getGLBuffer(target.resource);
-      if (glBuffer) {
+      if (target.resource.byteLength > 0) {
         const tanMode = proxy.hasTangents ? 1 : 0;
         if (tanMode !== lastTanMode) {
           lastTanMode = tanMode;
           const key = tanMode ? "proxy-bake-tan" : "proxy-bake";
           const varyings = tanMode ? ["v_OutPos", "v_OutNorm", "v_OutTan"] : ["v_OutPos", "v_OutNorm"];
-          const prog = ctx.getProgram(key, buildProxyVS(!!tanMode), PROXY_FS, varyings);
+          const prog = ctx.getProgram(key, buildProxyVS(!!tanMode), TF_EMPTY_FS, varyings);
           gl.useProgram(prog);
           locs = ctx.getUniformLocations(prog, ["uProxyTex", "uActorBaseRow", "uWinding"]);
           gl.uniform1i(locs.uProxyTex, 0);
@@ -300,14 +288,14 @@ export class ClothGpuProxyBatcher {
         gl.bindVertexArray(vao);
         gl.uniform1i(locs!.uActorBaseRow, baseRow);
         gl.uniform1f(locs!.uWinding, target.winding);
-        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, glBuffer);
-        gl.beginTransformFeedback(gl.POINTS);
+        tf.bindBufferRange(0, target.resource._platformBuffer, 0, target.resource.byteLength);
+        tf.begin(MeshTopology.Points);
         gl.drawArrays(gl.POINTS, 0, proxy.renderCount);
-        gl.endTransformFeedback();
+        tf.end();
       }
       baseRow += proxy.simCount;
     }
 
-    ctx.endPass(1, false);
+    ctx.endTransformFeedbackPass(1);
   }
 }

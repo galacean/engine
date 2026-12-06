@@ -12,11 +12,13 @@ precision highp float;
 out vec4 fragColor;
 void main() { fragColor = vec4(0.0); }`;
 
-const GLSL_COMMON = `
+export const GLSL_SAFE_UNIT = `
 vec3 safeUnit(vec3 v, vec3 fallback) {
   float l2 = dot(v, v);
   return l2 > 1e-24 ? v * inversesqrt(l2) : fallback;
-}
+}`;
+
+const GLSL_COMMON = `${GLSL_SAFE_UNIT}
 
 float nonzeroSign(float v) {
   return v < 0.0 ? -1.0 : 1.0;

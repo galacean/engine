@@ -82,8 +82,8 @@ function near(point: Vector3, expected: number[]) {
 
 function bindingWords(cloth: Cloth): Uint32Array {
   const surface = cloth["_binding"]!;
-  if (!("memory" in surface)) throw new Error("Expected a bound cloth surface.");
-  const { words, addresses } = surface.memory.views;
+  if (!("backend" in surface)) throw new Error("Expected a bound cloth surface.");
+  const { words, addresses } = surface.backend["memory"].views;
   const base = addresses[1] >>> 2;
   return words.slice(base, base + surface.mesh.vertexCount * 4);
 }
@@ -480,8 +480,8 @@ it("drops tangential motion history when a shape changes owner, moves slots or r
   step();
   const check = () => {
     step(0.001);
-    const { addresses, floats } = c["_binding"]["memory"].views;
-    const n = c["_binding"]["colliderOwners"].length;
+    const { addresses, floats } = c["_binding"]["backend"]["memory"].views;
+    const n = c["_binding"]["backend"]["colliderOwners"].length;
     for (let i = 0, p = (addresses[11] >>> 2) + 2; i < n; i++, p += 22)
       expect([...floats.slice(p, p + 10)]).toEqual([...floats.slice(p + 10, p + 20)]);
     return n;
@@ -600,7 +600,7 @@ it("advances explicit pins, rigid skin targets and collider history by the consu
   step(0.01);
   near(positions(r)[0], [2, 0, 0]);
   near(positions(r)[1], [5, 0, 0]);
-  const { floats, addresses } = c["_binding"]["memory"].views;
+  const { floats, addresses } = c["_binding"]["backend"]["memory"].views;
   expect(floats[(addresses[11] >>> 2) + 2]).toBeCloseTo(6);
   step(0.005);
   near(positions(r)[0], [3, 0, 0]);

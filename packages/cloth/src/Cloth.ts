@@ -9,6 +9,7 @@ import {
   MeshRenderer,
   ModelMesh,
   Primitive,
+  Skin,
   SkinnedMeshRenderer,
   Vector3,
   VertexAttribute,
@@ -18,48 +19,29 @@ import {
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import {
-  BoundPin,
-  ClothFlags,
-  ClothSlot,
-  ClothStride,
-  SceneCollider,
-  advanceHistory,
-  samplePins,
-  sampleReferencePose,
-  sampleTargets,
-  writeColliders,
-  writeParams,
-  writeRestPose,
-  writeSimIdentityProxyBuffers,
-  writeTargetConfigs,
-  writeTopologyBuffers,
-  writeZones
-} from "./ClothAbi";
+import { BoundPin, ClothFlags, SceneCollider, writeSimIdentityProxyBuffers, writeTopologyBuffers } from "./ClothAbi";
+import { ClothSceneQueue, CpuClothBackend } from "./ClothBackend";
+import { ClothGpuAtlas } from "./ClothGpuAtlas";
 import { ClothGpuContext } from "./ClothGpuContext";
-import { ClothGpuProxyHandle, GPU_PROXY_MIN_VERTICES } from "./ClothGpuProxyBaker";
 import {
-  ClothGpuAtlas,
-  ClothGpuDirectHandle,
-  DirectAtlasKey,
+  ClothGpuDirectBackend,
   GPU_DIRECT_MIN_BATCH_PARTICLES,
   GPU_DIRECT_MIN_PARTICLES,
   computeRestScaleKey
-} from "./ClothGpuSolver";
-import { ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
+} from "./ClothGpuDirectBackend";
+import { ClothGpuProxyHandle, GPU_PROXY_MIN_VERTICES } from "./ClothGpuProxyBaker";
+import { DirectAtlasKey, SharedMeshTopology } from "./ClothGpuTopology";
+import { ClothMemory, ClothRuntime } from "./ClothRuntime";
 import {
   ClothSurface,
   PreparedSurface,
-  SceneCloths,
   getActiveSceneScheduler,
   getSceneCloths,
   registerSceneCloth,
   unregisterSceneCloth
 } from "./ClothScheduler";
 import { ClothWindZone } from "./ClothWindZone";
-import { bakeTethers, bakeTopology } from "./TopologyBaker";
-
-const _pinReadScratch = new Float32Array(3);
+import { bakeTopology } from "./TopologyBaker";
 
 export interface ClothPin {
   /** Simulation mesh vertex index, before welding. */
@@ -183,9 +165,10 @@ export class Cloth extends Component {
       binding.mesh === binding.renderer.mesh &&
       needsNormals === !!binding.topology.normals
     ) {
-      this._configureTargets(binding, next, binding.pins);
-      this._updateTethers(binding);
-      this._sampleTargets(binding, true);
+      const backend = binding.backend;
+      backend.configureSkinnedTargets(binding.renderer, next, binding.pins);
+      backend.updateTethers(binding.pins);
+      backend.sampleTargets(binding.renderer, true);
       binding.wakeRemaining = 1 / this.solverFrequency;
     } else this._release();
     this._constraints = next;
@@ -228,17 +211,17 @@ export class Cloth extends Component {
     const binding = !this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null;
     if (binding) {
       const resolved = this._resolvePins(binding, owned, weights);
-      if (binding instanceof ClothSurface) this._configureTargets(binding, this._constraints, resolved);
-      binding.pins = resolved;
       if (binding instanceof ClothSurface) {
-        if (binding.gpuDirect) {
-          binding.gpuDirect.configurePins(resolved);
-          binding.gpuDirect.samplePins(true);
-        }
-        this._sampleTargets(binding, true);
-        this._updateTethers(binding);
-        if (!binding.gpuDirect && binding.memory) samplePins(binding.memory.views, binding.pins, true);
+        const backend = binding.backend;
+        backend.configureSkinnedTargets(binding.renderer, this._constraints, resolved);
+        binding.pins = resolved;
+        backend.configurePins(resolved);
+        backend.sampleTargets(binding.renderer, true);
+        backend.updateTethers(resolved);
+        backend.samplePins(true, resolved);
         binding.wakeRemaining = 1 / this.solverFrequency;
+      } else {
+        binding.pins = resolved;
       }
     }
     this._pins = owned;
@@ -249,39 +232,15 @@ export class Cloth extends Component {
   reset(): void {
     const surface = this._binding;
     if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
-    if (surface.gpuDirect) {
-      this._resetRest(surface);
-      surface.wakeRemaining = 1 / this.solverFrequency;
-      surface.gpuDirect.atlas?.bakeSurfaces([surface as ClothSurface & { gpuDirect: ClothGpuDirectHandle }], false);
-      surface.publish();
-      return;
-    }
-    this._resetRest(surface);
-    this._updateTethers(surface);
-    samplePins(surface.memory!.views, surface.pins, true);
+    surface.backend.resetAndPublish(surface, this);
     surface.wakeRemaining = 1 / this.solverFrequency;
-    surface.publish();
   }
 
   /** Keep the simulated pose and discard velocity, accumulated time and previous collider poses. */
   clearInertia(): void {
     const surface = this._binding;
     if (!(surface instanceof ClothSurface)) return;
-    if (surface.gpuDirect) {
-      surface.gpuDirect.clearInertia();
-      surface.gpuDirect.samplePins(true);
-      surface.gpuDirect.sampleSkinnedBones(surface.renderer, true);
-      this._sampleReference(surface);
-      surface.wakeRemaining = 1 / this.solverFrequency;
-      return;
-    }
-    surface.leaveBatch();
-    ClothRuntime._api.cloth_clear_inertia(surface.memory!.handle);
-    surface.colliderOwners.length = 0;
-    surface.reference = null;
-    this._sampleReference(surface);
-    this._sampleTargets(surface, true);
-    samplePins(surface.memory!.views, surface.pins, true);
+    surface.backend.clearInertia(this, surface.renderer, surface.pins, true);
     surface.wakeRemaining = 1 / this.solverFrequency;
   }
 
@@ -305,24 +264,64 @@ export class Cloth extends Component {
    */
   _matchesGpuDirectBatch(mesh: ModelMesh, weld: boolean, scaleKey: string): boolean {
     if (this._proxyMesh || this._weldVertices !== weld) return false;
-    if (this._binding instanceof ClothSurface) {
-      const g = this._binding.gpuDirect;
-      return !!g && g.key.meshId === mesh.instanceId && g.key.scaleKey === scaleKey;
+    return this._resolveMatchingDirectState(this.renderer, mesh, scaleKey) !== null;
+  }
+
+  /**
+   * @internal
+   */
+  _promoteToGpuDirect(
+    mesh: ModelMesh,
+    weld: boolean,
+    scaleKey: string,
+    ctx: ClothGpuContext,
+    shared: SharedMeshTopology,
+    scene: ClothSceneQueue
+  ): void {
+    const surface = this._binding;
+    if (!(surface instanceof ClothSurface) || surface.backend.kind !== "cpu-wasm") return;
+    if (this._proxyMesh || this._weldVertices !== weld) return;
+    const match = this._resolveMatchingDirectState(surface.renderer, mesh, scaleKey);
+    if (!match) return;
+
+    const oldBackend = surface.backend as CpuClothBackend;
+    const particleCount = surface.topology.localPositions.length / 3;
+    const livePos = new Float32Array(particleCount * 3);
+    oldBackend.extractLiveParticlePositions(livePos);
+
+    const atlasKey: DirectAtlasKey = {
+      meshId: mesh.instanceId,
+      weld,
+      hasTangents: !!surface.render.tangents,
+      scaleKey
+    };
+    const winding = match.restWorld.determinant() < 0 ? -1 : 1;
+    const newBackend = new ClothGpuDirectBackend(
+      ctx,
+      atlasKey,
+      surface.topology,
+      surface.render,
+      match.restWorld,
+      winding,
+      match.skin,
+      shared
+    );
+    try {
+      const attachedAtlas = scene.attachGpuDirect(newBackend, ctx);
+      newBackend.configureSkinnedTargets(surface.renderer, this._constraints, surface.pins);
+      newBackend.resetRest(surface.renderer, this, surface.pins);
+      attachedAtlas.uploadTileLivePositions(newBackend, livePos);
+      newBackend.steps = 0;
+      newBackend.hasInertia = false;
+      newBackend.bounds.min.copyFrom(oldBackend.bounds.min);
+      newBackend.bounds.max.copyFrom(oldBackend.bounds.max);
+    } catch (error) {
+      newBackend.destroy(scene);
+      throw error;
     }
-    const renderer = this.renderer;
-    if (
-      !renderer ||
-      renderer.destroyed ||
-      renderer.mesh !== mesh ||
-      !renderer.enabled ||
-      !renderer.entity.isActiveInHierarchy ||
-      renderer.scene !== this.scene
-    ) {
-      return false;
-    }
-    const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
-    const restWorld = (skin?.rootBone ?? renderer.entity).transform.worldMatrix;
-    return computeRestScaleKey(restWorld) === scaleKey;
+    surface.replaceBackend(newBackend);
+    oldBackend.destroy();
+    newBackend.publish(surface);
   }
 
   /**
@@ -351,103 +350,23 @@ export class Cloth extends Component {
     const culled = this.sleepWhenCulled && (renderer.isCulled || neverRenderedCulled);
     if (canRender && surface.cullObservedFrame === -1) surface.cullObservedFrame = frame;
 
-    const gpuDirect = surface.gpuDirect;
-    if (gpuDirect) {
-      const pinsMoved = gpuDirect.samplePins(false);
-      const targetsMoved = gpuDirect.sampleSkinnedBones(surface.renderer, false);
-      const referenceMoved = this._sampleReference(surface);
-      const anchorsMoved = pinsMoved || targetsMoved || referenceMoved;
-      if (culled && !created && !anchorsMoved && !surface.wakeRemaining) {
-        if (surface.wakeRemaining !== null) {
-          gpuDirect.clearInertia();
-          surface.wakeRemaining = null;
-        }
-        return;
-      }
-      gpuDirect.sampleColliders(this._colliders, this.scene!);
-      gpuDirect.sampleZones(this._windZones, this.scene!);
-      surface.wakeRemaining = Math.max(
-        0,
-        (anchorsMoved ? 1 / this.solverFrequency : (surface.wakeRemaining ?? 0)) - deltaTime
-      );
-      gpuDirect.prepareFrame(deltaTime, this);
-      if (scene) {
-        scene.submitGpuDirect(surface, created);
-        return;
-      }
-      gpuDirect.atlas!.stepAndBake([surface as ClothSurface & { gpuDirect: ClothGpuDirectHandle }], created);
-      if (gpuDirect.consumed > 0 || created) surface.publish();
-      return;
-    }
-
-    const memory = surface.memory!;
-    const pinsMoved = samplePins(memory.views, surface.pins, false);
-    const targetsMoved = this._sampleTargets(surface, false);
-    const referenceMoved = this._sampleReference(surface);
+    const backend = surface.backend;
+    const pinsMoved = backend.samplePins(false, surface.pins);
+    const targetsMoved = backend.sampleTargets(surface.renderer, false);
+    const referenceMoved = backend.sampleReference(this, surface.renderer);
     const anchorsMoved = pinsMoved || targetsMoved || referenceMoved;
     if (culled && !created && !anchorsMoved && !surface.wakeRemaining) {
       if (surface.wakeRemaining !== null) {
-        surface.leaveBatch();
-        ClothRuntime._api.cloth_clear_inertia(memory.handle);
+        backend.clearInertia(this, surface.renderer, surface.pins, false);
         surface.wakeRemaining = null;
-        surface.colliderOwners.length = 0;
       }
       return;
     }
-    const count = this._sampleColliders(surface);
-    const zones = this._sampleZones(surface);
     surface.wakeRemaining = Math.max(
       0,
       (anchorsMoved ? 1 / this.solverFrequency : (surface.wakeRemaining ?? 0)) - deltaTime
     );
-    writeParams(memory.views, this, !!surface.reference);
-    if (
-      scene &&
-      scene.canBatch4 &&
-      !created &&
-      this._proxyMesh &&
-      (surface.gpuProxy || !surface.render.tangents) &&
-      !surface.pins.length &&
-      !zones &&
-      !this.drag &&
-      !this.lift &&
-      !surface.reference &&
-      getBatchKernel(ClothRuntime._api)
-    ) {
-      scene.submit(surface, count);
-      return;
-    }
-    scene?.flushCpuBatch();
-    surface.leaveBatch();
-    const consumed = ClothRuntime._api.cloth_step(
-      memory.handle,
-      deltaTime,
-      surface.pins.length,
-      count,
-      surface.targets.length,
-      zones
-    );
-    this._finishStep(surface, count, consumed, created);
-  }
-
-  /**
-   * @internal
-   */
-  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean): void {
-    const scene = this.scene ? getActiveSceneScheduler(this.scene) : undefined;
-    if (consumed > 0) {
-      advanceHistory(
-        surface.memory!.views,
-        !!surface.reference,
-        surface.pins.length,
-        surface.targets.length,
-        count,
-        consumed
-      );
-      surface.publish(scene);
-    } else if (created) {
-      surface.publish(scene);
-    }
+    backend.step(surface, this, deltaTime, created, scene);
   }
 
   protected override _onDestroy(): void {
@@ -462,6 +381,27 @@ export class Cloth extends Component {
     this._windZones.length = 0;
     this._constraints = null;
     this.inertiaReference = null;
+  }
+
+  private _resolveMatchingDirectState(
+    renderer: MeshRenderer | null,
+    mesh: ModelMesh,
+    scaleKey: string
+  ): { skin: Skin | null; restWorld: Matrix } | null {
+    if (
+      !renderer ||
+      renderer.destroyed ||
+      renderer.mesh !== mesh ||
+      !renderer.enabled ||
+      !renderer.entity.isActiveInHierarchy ||
+      renderer.scene !== this.scene
+    ) {
+      return null;
+    }
+    const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
+    const restWorld = (skin?.rootBone ?? renderer.entity).transform.worldMatrix;
+    if (computeRestScaleKey(restWorld) !== scaleKey) return null;
+    return { skin, restWorld };
   }
 
   private _resolveRenderer(): MeshRenderer | null {
@@ -541,7 +481,7 @@ export class Cloth extends Component {
     // Path A: GPU Transform Feedback proxy skinning (keeps WASM solving only coarse proxy particles).
     if (
       this._proxyMesh &&
-      gpuCtx?.canTransformFeedback &&
+      gpuCtx &&
       mesh.vertexCount >= GPU_PROXY_MIN_VERTICES &&
       particleCount <= gpuCtx.maxTextureSize
     ) {
@@ -561,35 +501,36 @@ export class Cloth extends Component {
         let primitive: Primitive | undefined;
         let buffer: Buffer | undefined;
         let gpuProxy: ClothGpuProxyHandle | undefined;
+        let backend: CpuClothBackend | undefined;
         try {
           ({ buffer, primitive } = this._buildRenderPrimitive(mesh, !!tangents));
           gpuProxy = new ClothGpuProxyHandle(gpuCtx, render, topology, restWorld, winding);
+          backend = new CpuClothBackend(memory, topology, render, true, gpuCtx, gpuProxy);
           const surface = new ClothSurface(
             buffer,
             this,
             primitive,
-            memory,
             renderer,
             mesh,
             this._proxyMesh,
             topology,
-            render
+            render,
+            backend
           );
-          surface.gpuCtx = gpuCtx;
-          surface.gpuProxy = gpuProxy;
           surface.pins = pins;
-          this._configureTargets(surface, this._constraints, pins);
-          this._resetRest(surface);
-          this._updateTethers(surface);
-          samplePins(memory.views, surface.pins, true);
+          backend.configureSkinnedTargets(renderer, this._constraints, pins);
+          backend.resetRest(renderer, this, pins);
           this.engine.resourceManager.addContentRestorer(surface);
           this._addResourceReferCount(primitive, 1);
           return (this._binding = surface);
         } catch (error) {
-          gpuProxy?.destroy();
+          backend?.destroy();
+          if (!backend) {
+            gpuProxy?.destroy();
+            api.cloth_destroy(handle);
+          }
           primitive?.destroy();
           buffer?.destroy();
-          api.cloth_destroy(handle);
           throw error;
         }
       }
@@ -611,41 +552,40 @@ export class Cloth extends Component {
         scaleKey
       };
       const scheduler = getSceneCloths(this.scene ?? null);
+      const existingAtlas = scheduler?.hasGpuDirectAtlas(atlasKey) ?? false;
       const useGpuDirect =
         particleCount >= GPU_DIRECT_MIN_BATCH_PARTICLES ||
         (scheduler !== undefined &&
-          (scheduler.hasGpuDirectAtlas(atlasKey) ||
+          (existingAtlas ||
             scheduler.countDirectCandidates(mesh, this._weldVertices, scaleKey) * particleCount >=
               GPU_DIRECT_MIN_BATCH_PARTICLES));
       if (useGpuDirect) {
         let primitive: Primitive | undefined;
         let buffer: Buffer | undefined;
-        let gpuDirect: ClothGpuDirectHandle | undefined;
+        let backend: ClothGpuDirectBackend | undefined;
         try {
           ({ buffer, primitive } = this._buildRenderPrimitive(mesh, !!tangents));
-          gpuDirect = new ClothGpuDirectHandle(gpuCtx, atlasKey, topology, render, restWorld, winding, skin);
+          const shared = scheduler?.getSharedTopology(atlasKey);
+          backend = new ClothGpuDirectBackend(gpuCtx, atlasKey, topology, render, restWorld, winding, skin, shared);
           if (scheduler) {
-            scheduler.attachGpuDirect(gpuDirect, gpuCtx);
+            scheduler.attachGpuDirect(backend, gpuCtx);
           } else {
-            const standalone = new ClothGpuAtlas(gpuCtx, gpuDirect.key, gpuDirect.shared);
-            standalone.addHandle(gpuDirect);
+            const standalone = new ClothGpuAtlas(gpuCtx, backend.key, backend.shared);
+            standalone.addHandle(backend);
           }
-          const surface = new ClothSurface(buffer, this, primitive, null, renderer, mesh, null, topology, render);
-          surface.gpuCtx = gpuCtx;
-          surface.gpuDirect = gpuDirect;
+          const surface = new ClothSurface(buffer, this, primitive, renderer, mesh, null, topology, render, backend);
           surface.pins = pins;
-          surface.winding = winding;
-          this._configureTargets(surface, this._constraints, pins);
-          gpuDirect.resetRest(skin, restWorld, winding, this, pins);
-          gpuDirect.sampleSkinnedBones(renderer, true);
-          gpuDirect.sampleReference(this, renderer);
+          backend.configureSkinnedTargets(renderer, this._constraints, pins);
+          backend.resetRest(renderer, this, pins);
           this.engine.resourceManager.addContentRestorer(surface);
           this._addResourceReferCount(primitive, 1);
-          return (this._binding = surface);
-        } catch (error) {
-          if (gpuDirect) {
-            this._detachGpuDirect(gpuDirect, scheduler);
+          this._binding = surface;
+          if (!existingAtlas && scheduler) {
+            scheduler.promoteEligibleCpuCloths(mesh, this._weldVertices, scaleKey, gpuCtx, backend.shared);
           }
+          return surface;
+        } catch (error) {
+          backend?.destroy(scheduler);
           primitive?.destroy();
           buffer?.destroy();
           throw error;
@@ -667,34 +607,34 @@ export class Cloth extends Component {
     );
     let primitive: Primitive | undefined;
     let buffer: Buffer | undefined;
+    let backend: CpuClothBackend | undefined;
     try {
       const memory = new ClothMemory(handle, mesh.vertexCount * stride);
       writeTopologyBuffers(memory.views, topology, render, !!this._proxyMesh);
       ({ buffer, primitive } = this._buildRenderPrimitive(mesh, !!tangents));
-
+      backend = new CpuClothBackend(memory, topology, render, !!this._proxyMesh, null, null);
       const surface = new ClothSurface(
         buffer,
         this,
         primitive,
-        memory,
         renderer,
         mesh,
         this._proxyMesh,
         topology,
-        render
+        render,
+        backend
       );
       surface.pins = pins;
-      this._configureTargets(surface, this._constraints, pins);
-      this._resetRest(surface);
-      this._updateTethers(surface);
-      samplePins(surface.memory!.views, surface.pins, true);
+      backend.configureSkinnedTargets(renderer, this._constraints, pins);
+      backend.resetRest(renderer, this, pins);
       this.engine.resourceManager.addContentRestorer(surface);
       this._addResourceReferCount(primitive, 1);
       return (this._binding = surface);
     } catch (error) {
+      backend?.destroy();
+      if (!backend) api.cloth_destroy(handle);
       primitive?.destroy();
       buffer?.destroy();
-      api.cloth_destroy(handle);
       throw error;
     }
   }
@@ -703,60 +643,11 @@ export class Cloth extends Component {
     const surface = this._binding;
     this._binding = null;
     if (!(surface instanceof ClothSurface)) return;
-    surface.leaveBatch();
-    if (surface.gpuDirect) {
-      this._detachGpuDirect(surface.gpuDirect, getSceneCloths(this.scene ?? null));
-    }
-    surface.gpuProxy?.destroy();
+    surface.backend.destroy(getSceneCloths(this.scene ?? null));
     surface.renderer._setRenderOverride(null, null);
     this._addResourceReferCount(surface.primitive, -1);
     surface.primitive.destroy();
     surface.resource.destroy();
-    if (surface.memory) ClothRuntime._api.cloth_destroy(surface.memory.handle);
-  }
-
-  private _detachGpuDirect(handle: ClothGpuDirectHandle, scheduler: SceneCloths | undefined): void {
-    const atlas = handle.atlas;
-    if (scheduler) {
-      scheduler.detachGpuDirect(handle);
-    } else if (atlas) {
-      handle.atlas = null;
-      atlas.removeHandle(handle);
-      if (atlas.activeCount === 0) atlas.destroy();
-    }
-    handle.destroy();
-  }
-
-  private _resetRest(surface: ClothSurface): void {
-    surface.leaveBatch();
-    const { memory, renderer } = surface;
-    const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
-    const restWorld = (skin?.rootBone ?? renderer.entity).transform.worldMatrix;
-    surface.winding = restWorld.determinant() < 0 ? -1 : 1;
-    if (surface.gpuDirect) {
-      surface.gpuDirect.resetRest(skin, restWorld, surface.winding, this, surface.pins);
-      surface.reference = null;
-      this._sampleReference(surface);
-      this._sampleTargets(surface, true);
-      return;
-    }
-    surface.gpuProxy?.rebuildRest(surface.render, surface.topology, restWorld, surface.winding);
-    writeRestPose(
-      memory!.views,
-      surface.topology,
-      surface.render,
-      skin,
-      surface.skinMatrices,
-      restWorld,
-      surface.winding,
-      !!this._proxyMesh && !surface.gpuProxy
-    );
-    writeParams(memory!.views, this, !!surface.reference);
-    ClothRuntime._api.cloth_reset(memory!.handle, surface.winding);
-    surface.colliderOwners.length = 0;
-    surface.reference = null;
-    this._sampleReference(surface);
-    this._sampleTargets(surface, true);
   }
 
   private _resolvePins(binding: PreparedSurface | ClothSurface, pins: ClothPin[], weights: Weights): BoundPin[] {
@@ -765,7 +656,6 @@ export class Cloth extends Component {
     const count = map.length;
     const owner = binding.renderer.entity;
     const liveSurface = binding instanceof ClothSurface && !this._proxyMesh ? binding : null;
-    const vertices = liveSurface?.memory ? liveSurface.memory.views.vertices : null;
     const painted = weights === "colorRed" ? rest.red : weights;
     if (weights === "colorRed" && !painted) throw new Error("Cloth colorRed weights require COLOR_0.");
     if (painted && painted.length !== count)
@@ -781,12 +671,7 @@ export class Cloth extends Component {
       const local = new Vector3();
       if (pin.localPosition) local.copyFrom(pin.localPosition);
       else if (pin.target) {
-        if (vertices) local.copyFromArray(vertices, v * (vertices.length / count));
-        else if (liveSurface?.gpuDirect) {
-          const strideBytes = (liveSurface.render.tangents ? 10 : 6) * 4;
-          liveSurface.resource.getData(_pinReadScratch, v * strideBytes, 0, 3);
-          local.copyFromArray(_pinReadScratch, 0);
-        } else {
+        if (!liveSurface?.backend.readLiveVertexPosition(v, liveSurface.resource, liveSurface.render, local)) {
           local.copyFromArray(rest.localPositions, particle * 3);
           Vector3.transformCoordinate(local, owner.transform.worldMatrix, local);
         }
@@ -825,137 +710,5 @@ export class Cloth extends Component {
       if (pin.weight > 0) resolved.push(pin);
     });
     return resolved;
-  }
-
-  private _updateTethers(surface: ClothSurface): void {
-    if (surface.gpuDirect) {
-      surface.gpuDirect.updateTethers(surface.pins);
-      return;
-    }
-    const { words, floats, addresses } = surface.memory!.views;
-    const count = surface.topology.localPositions.length / 3;
-    const start = addresses[ClothSlot.StretchEdges] >>> 2;
-    const edges = words.subarray(start, start + surface.topology.stretch.length);
-    const sources: number[] = [];
-    for (let i = 0, n = surface.pins.length; i < n; i++) {
-      const pin = surface.pins[i];
-      if (pin.weight === 1) sources.push(pin.particle);
-    }
-    for (let i = 0; i < surface.targets.length; i++) {
-      const offset = (addresses[ClothSlot.Targets] >>> 2) + ClothStride.Target * i;
-      if (floats[offset + 1] === 0) sources.push(words[offset]);
-    }
-    const restStart = addresses[ClothSlot.Rest] >>> 2;
-    const rest = floats.subarray(restStart, restStart + count * 3);
-    bakeTethers(
-      rest,
-      edges,
-      sources,
-      words.subarray(addresses[ClothSlot.Anchors] >>> 2, (addresses[ClothSlot.Anchors] >>> 2) + count),
-      floats.subarray(addresses[ClothSlot.TetherLengths] >>> 2, (addresses[ClothSlot.TetherLengths] >>> 2) + count)
-    );
-  }
-
-  private _configureTargets(surface: ClothSurface, config: ClothSkinnedConstraints | null, pins: BoundPin[]): void {
-    if (surface.gpuDirect) {
-      surface.targets = surface.gpuDirect.configureSkinnedTargets(surface.renderer, config, pins);
-      return;
-    }
-    surface.leaveBatch();
-    if (!config) {
-      surface.targets.length = 0;
-      return;
-    }
-    const targets: number[] = [];
-    const { renderMap, joints, weights, normals } = surface.topology;
-    for (const values of [config.maxDistances, config.backstopDistances, config.backstopRadii]) {
-      if (values && values.length !== renderMap.length)
-        throw new Error("Cloth skinned samples must match the simulation mesh vertex count.");
-    }
-    const first = new Int32Array(surface.topology.localPositions.length / 3).fill(-1);
-    const pinned = new Set(pins.map((pin) => pin.particle));
-    for (let i = 0; i < renderMap.length; i++) {
-      const id = renderMap[i],
-        previous = first[id];
-      const max = config.maxDistances?.[i] ?? Infinity,
-        distance = config.backstopDistances?.[i] ?? 0,
-        radius = config.backstopRadii?.[i] ?? 0;
-      if (!(max >= 0) || !Number.isFinite(distance) || !Number.isFinite(radius))
-        throw new Error(`Invalid cloth constraint at vertex ${i}.`);
-      if (previous !== -1) {
-        if (
-          (config.maxDistances?.[previous] ?? Infinity) !== max ||
-          (config.backstopDistances?.[previous] ?? 0) !== distance ||
-          (config.backstopRadii?.[previous] ?? 0) !== radius
-        )
-          throw new Error(`Conflicting cloth constraints on welded vertices ${previous} and ${i}.`);
-      } else {
-        first[id] = i;
-        if (!pinned.has(id) && (max !== Infinity || radius > 0)) targets.push(i);
-      }
-    }
-    if (!targets.length) {
-      surface.targets.length = 0;
-      return;
-    }
-    if (!(surface.renderer instanceof SkinnedMeshRenderer) || !surface.renderer.skin || !weights || !joints)
-      throw new Error("Cloth skinned constraints require a skin, JOINTS_0 and WEIGHTS_0.");
-    if (config.backstopRadii?.some((r) => r > 0) && !normals) throw new Error("Cloth backstops require NORMAL.");
-    surface.targets = targets;
-    ClothRuntime._api.cloth_reserve(surface.memory!.handle, 0, targets.length, 0);
-    writeTargetConfigs(surface.memory!.views, targets, renderMap, config);
-  }
-
-  private _sampleTargets(surface: ClothSurface, snap: boolean): boolean {
-    if (surface.gpuDirect) return surface.gpuDirect.sampleSkinnedBones(surface.renderer, snap);
-    if (!surface.targets.length) return false;
-    const skin = (surface.renderer as SkinnedMeshRenderer).skin;
-    if (!skin) throw new Error("Cloth skinned targets require a skin.");
-    return sampleTargets(surface.memory!.views, surface.targets, surface.topology, skin, surface.skinMatrices, snap);
-  }
-
-  private _sampleReference(surface: ClothSurface): boolean {
-    if (surface.gpuDirect) return surface.gpuDirect.sampleReference(this, surface.renderer);
-    if (!(this.inertiaScale < 1)) {
-      surface.reference = null;
-      return false;
-    }
-    const r = surface.renderer;
-    const ref = this.inertiaReference ?? ((r instanceof SkinnedMeshRenderer && r.skin?.rootBone) || r.entity);
-    if (ref.destroyed) {
-      surface.reference = null;
-      return false;
-    }
-    const same = surface.reference === ref;
-    if (!same) surface.reference = ref;
-    return sampleReferencePose(surface.memory!.views, ref, same);
-  }
-
-  private _sampleColliders(surface: ClothSurface): number {
-    let cap = 0;
-    const owners = this._colliders;
-    for (let i = 0, n = owners.length; i < n; i++) {
-      const owner = owners[i];
-      cap += "shapes" in owner ? owner.shapes.length : 1;
-    }
-    const memory = surface.memory!;
-    if (cap > surface.colliderCapacity) {
-      surface.leaveBatch();
-      ClothRuntime._api.cloth_reserve(memory.handle, cap, 0, 0);
-      surface.colliderCapacity = cap;
-    }
-    return writeColliders(memory.views, owners, this.scene!, surface.colliderOwners, surface.colliderShapes);
-  }
-
-  private _sampleZones(surface: ClothSurface): number {
-    const windZones = this._windZones;
-    if (!windZones.length) return 0;
-    const memory = surface.memory!;
-    if (surface.zoneCapacity < windZones.length) {
-      surface.leaveBatch();
-      surface.zoneCapacity = windZones.length;
-      ClothRuntime._api.cloth_reserve(memory.handle, 0, 0, surface.zoneCapacity);
-    }
-    return writeZones(memory.views, windZones, this.scene!);
   }
 }

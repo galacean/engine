@@ -5,6 +5,7 @@ import {
   Entity,
   Matrix,
   MeshColliderShape,
+  MeshRenderer,
   PhysicsMaterial,
   Quaternion,
   Scene,
@@ -90,8 +91,134 @@ const _blend = new Matrix();
 const _q0 = new Quaternion();
 const _q1 = new Quaternion();
 
-function isActiveInScene(component: Component, scene: Scene): boolean {
+export function isActiveInScene(component: Component, scene: Scene): boolean {
   return !component.destroyed && component.enabled && component.scene === scene && component.entity.isActiveInHierarchy;
+}
+
+export function resolveReferenceEntity(
+  inertiaScale: number,
+  inertiaReference: Entity | null,
+  renderer: MeshRenderer
+): Entity | null {
+  if (!(inertiaScale < 1)) return null;
+  const ref =
+    inertiaReference ?? ((renderer instanceof SkinnedMeshRenderer && renderer.skin?.rootBone) || renderer.entity);
+  return ref.destroyed ? null : ref;
+}
+
+export function resolveSkinnedTargets(
+  renderer: MeshRenderer,
+  topology: ClothTopology,
+  config: ClothTargetSamples | null,
+  pins: readonly BoundPin[]
+): { targets: number[]; hasBackstop: boolean } {
+  if (!config) return { targets: [], hasBackstop: false };
+  const { renderMap, joints, weights, normals } = topology;
+  for (const values of [config.maxDistances, config.backstopDistances, config.backstopRadii]) {
+    if (values && values.length !== renderMap.length) {
+      throw new Error("Cloth skinned samples must match the simulation mesh vertex count.");
+    }
+  }
+  const first = new Int32Array(topology.localPositions.length / 3).fill(-1);
+  const pinned = new Set<number>();
+  for (let i = 0; i < pins.length; i++) pinned.add(pins[i].particle);
+  const targets: number[] = [];
+  for (let i = 0; i < renderMap.length; i++) {
+    const id = renderMap[i];
+    const previous = first[id];
+    const max = config.maxDistances?.[i] ?? Infinity;
+    const distance = config.backstopDistances?.[i] ?? 0;
+    const radius = config.backstopRadii?.[i] ?? 0;
+    if (!(max >= 0) || !Number.isFinite(distance) || !Number.isFinite(radius)) {
+      throw new Error(`Invalid cloth constraint at vertex ${i}.`);
+    }
+    if (previous !== -1) {
+      if (
+        (config.maxDistances?.[previous] ?? Infinity) !== max ||
+        (config.backstopDistances?.[previous] ?? 0) !== distance ||
+        (config.backstopRadii?.[previous] ?? 0) !== radius
+      ) {
+        throw new Error(`Conflicting cloth constraints on welded vertices ${previous} and ${i}.`);
+      }
+    } else {
+      first[id] = i;
+      if (!pinned.has(id) && (max !== Infinity || radius > 0)) targets.push(i);
+    }
+  }
+  if (!targets.length) return { targets, hasBackstop: false };
+  if (!(renderer instanceof SkinnedMeshRenderer) || !renderer.skin || !weights || !joints) {
+    throw new Error("Cloth skinned constraints require a skin, JOINTS_0 and WEIGHTS_0.");
+  }
+  const hasBackstop = config.backstopRadii?.some((r) => r > 0) ?? false;
+  if (hasBackstop && !normals) throw new Error("Cloth backstops require NORMAL.");
+  return { targets, hasBackstop };
+}
+
+export function countColliderCapacity(owners: readonly SceneCollider[]): number {
+  let cap = 0;
+  for (let i = 0, n = owners.length; i < n; i++) {
+    const owner = owners[i];
+    cap += "shapes" in owner ? owner.shapes.length : 1;
+  }
+  return cap;
+}
+
+export type ColliderSlotWriter = (
+  index: number,
+  kind: number,
+  friction: number,
+  snapped: boolean,
+  shape: ColliderShape | null,
+  collider: ClothCollider | null
+) => void;
+
+export function collectActiveColliders(
+  owners: readonly SceneCollider[],
+  scene: Scene,
+  colliderOwners: SceneCollider[],
+  colliderShapes: (ColliderShape | null)[],
+  writeSlot: ColliderSlotWriter
+): number {
+  let count = 0;
+  for (let i = 0, n = owners.length; i < n; i++) {
+    const owner = owners[i];
+    if (!isActiveInScene(owner, scene)) continue;
+    const shapes = "shapes" in owner ? owner.shapes : null;
+    for (let j = 0, m = shapes?.length ?? 1; j < m; j++) {
+      const shape = shapes?.[j] ?? null;
+      if (shape && (shape.isTrigger || shape instanceof MeshColliderShape)) continue;
+      const snapped = colliderOwners[count] !== owner || colliderShapes[count] !== shape;
+      if (shape) {
+        const friction = shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
+        writeSlot(count, -1, friction, snapped, shape, null);
+      } else {
+        const collider = owner as ClothCollider;
+        writeSlot(count, collider._kind, collider.friction, snapped, null, collider);
+      }
+      if (snapped) {
+        colliderOwners[count] = owner;
+        colliderShapes[count] = shape;
+      }
+      count++;
+    }
+  }
+  colliderOwners.length = colliderShapes.length = count;
+  return count;
+}
+
+export type WindZoneSlotWriter = (index: number, zone: ClothWindZone) => void;
+
+export function collectActiveZones(
+  windZones: readonly ClothWindZone[],
+  scene: Scene,
+  writeSlot: WindZoneSlotWriter
+): number {
+  let count = 0;
+  for (let i = 0, n = windZones.length; i < n; i++) {
+    const zone = windZones[i];
+    if (isActiveInScene(zone, scene)) writeSlot(count++, zone);
+  }
+  return count;
 }
 
 export function writeTopologyBuffers(
@@ -436,6 +563,36 @@ export function sampleReferencePose(views: ClothMemoryViews, ref: Entity, sameRe
   return false;
 }
 
+let _wasmViews: ClothMemoryViews | null = null;
+
+function writeWasmColliderSlot(
+  index: number,
+  kind: number,
+  friction: number,
+  snapped: boolean,
+  shape: ColliderShape | null,
+  collider: ClothCollider | null
+): void {
+  const { words, floats, addresses } = _wasmViews!;
+  const p = (addresses[ClothSlot.Colliders] >>> 2) + index * ClothStride.Collider;
+  if (shape) {
+    words[p] = writePhysicsShape(shape, floats, p + 12);
+    floats[p + 1] = friction;
+  } else {
+    words[p] = kind;
+    floats[p + 1] = friction;
+    collider!._writePose(floats, p + 12);
+  }
+  if (snapped) floats.copyWithin(p + 2, p + 12, p + 22);
+}
+
+function writeWasmZoneSlot(index: number, zone: ClothWindZone): void {
+  const { addresses, floats, words } = _wasmViews!;
+  const p = (addresses[ClothSlot.Zones] >>> 2) + ClothStride.Zone * index;
+  words[p] = zone.mode;
+  zone._write(floats, p);
+}
+
 export function writeColliders(
   views: ClothMemoryViews,
   owners: readonly SceneCollider[],
@@ -443,49 +600,21 @@ export function writeColliders(
   colliderOwners: SceneCollider[],
   colliderShapes: (ColliderShape | null)[]
 ): number {
-  const { words, floats, addresses } = views;
-  let count = 0;
-  for (let i = 0, n = owners.length; i < n; i++) {
-    const owner = owners[i];
-    if (!isActiveInScene(owner, scene)) continue;
-    const shapes = "shapes" in owner ? owner.shapes : null;
-    for (let j = 0, m = shapes?.length ?? 1; j < m; j++) {
-      const shape = shapes?.[j] ?? null;
-      if (shape && (shape.isTrigger || shape instanceof MeshColliderShape)) continue;
-      const p = (addresses[ClothSlot.Colliders] >>> 2) + count * ClothStride.Collider;
-      if (shape) {
-        words[p] = writePhysicsShape(shape, floats, p + 12);
-        floats[p + 1] = shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
-      } else {
-        const collider = owner as ClothCollider;
-        words[p] = collider._kind;
-        floats[p + 1] = collider.friction;
-        collider._writePose(floats, p + 12);
-      }
-      if (colliderOwners[count] !== owner || colliderShapes[count] !== shape) {
-        floats.copyWithin(p + 2, p + 12, p + 22);
-        colliderOwners[count] = owner;
-        colliderShapes[count] = shape;
-      }
-      count++;
-    }
+  _wasmViews = views;
+  try {
+    return collectActiveColliders(owners, scene, colliderOwners, colliderShapes, writeWasmColliderSlot);
+  } finally {
+    _wasmViews = null;
   }
-  colliderOwners.length = colliderShapes.length = count;
-  return count;
 }
 
 export function writeZones(views: ClothMemoryViews, windZones: readonly ClothWindZone[], scene: Scene): number {
-  const { addresses, floats, words } = views;
-  let count = 0;
-  for (let i = 0, n = windZones.length; i < n; i++) {
-    const zone = windZones[i];
-    if (isActiveInScene(zone, scene)) {
-      const p = (addresses[ClothSlot.Zones] >>> 2) + ClothStride.Zone * count++;
-      words[p] = zone.mode;
-      zone._write(floats, p);
-    }
+  _wasmViews = views;
+  try {
+    return collectActiveZones(windZones, scene, writeWasmZoneSlot);
+  } finally {
+    _wasmViews = null;
   }
-  return count;
 }
 
 export function writeParams(views: ClothMemoryViews, params: ClothParamsSource, hasReference: boolean): void {

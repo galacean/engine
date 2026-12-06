@@ -1,29 +1,20 @@
+import { Buffer, ContentRestorer, DisorderedArray, MeshRenderer, ModelMesh, Primitive, Scene } from "@galacean/engine";
+import { BoundPin } from "./ClothAbi";
 import {
-  BoundingBox,
-  Buffer,
-  ColliderShape,
-  ContentRestorer,
-  DisorderedArray,
-  Entity,
-  Matrix,
-  MeshRenderer,
-  ModelMesh,
-  Primitive,
-  Scene,
-  SetDataOptions
-} from "@galacean/engine";
-import { BoundPin, SceneCollider } from "./ClothAbi";
+  ClothBatch,
+  ClothSceneQueue,
+  ClothSolverBackend,
+  ClothStepOwner,
+  ClothStepSurface,
+  CpuClothBackend
+} from "./ClothBackend";
+import { ClothGpuAtlas, GpuDirectTile } from "./ClothGpuAtlas";
 import { ClothGpuContext } from "./ClothGpuContext";
-import { ClothGpuProxyBatcher, ClothGpuProxyHandle, getProxyBatcher } from "./ClothGpuProxyBaker";
-import { ClothGpuAtlas, ClothGpuDirectHandle, DirectAtlasKey } from "./ClothGpuSolver";
-import { BatchKernel, ClothMemory, ClothRuntime, getBatchKernel } from "./ClothRuntime";
+import { ClothGpuDirectBackend } from "./ClothGpuDirectBackend";
+import { ClothGpuProxyBatcher, GpuProxyBakeTarget, getProxyBatcher } from "./ClothGpuProxyBaker";
+import { DirectAtlasKey, SharedMeshTopology } from "./ClothGpuTopology";
+import { BatchKernel, ClothRuntime, getBatchKernel } from "./ClothRuntime";
 import { ClothTopology } from "./TopologyBaker";
-
-export interface ClothStepOwner {
-  _onPreRenderUpdate(deltaTime: number): void;
-  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean): void;
-  _matchesGpuDirectBatch(mesh: ModelMesh, weld: boolean, scaleKey: string): boolean;
-}
 
 export type PreparedSurface = {
   renderer: MeshRenderer;
@@ -33,109 +24,60 @@ export type PreparedSurface = {
   pins?: BoundPin[];
 };
 
-export type ClothBatch = { kernel: BatchKernel; surfaces: ClothSurface[]; handle: number; consumed: number };
-
-/** Restores the exclusive stream directly from CPU memory, GPU proxy TF, or GPU direct atlas. */
-export class ClothSurface extends ContentRestorer<Buffer> {
-  bounds = new BoundingBox();
+/** Restores the exclusive stream and publishes render overrides through the active backend. */
+export class ClothSurface extends ContentRestorer<Buffer> implements ClothStepSurface {
   pins: BoundPin[] = [];
-  colliderCapacity = 0;
-  zoneCapacity = 0;
-  colliderOwners: SceneCollider[] = [];
-  colliderShapes: (ColliderShape | null)[] = [];
-  reference: Entity | null = null;
-  targets: number[] = [];
-  skinMatrices: Matrix[] = [];
   cullObservedFrame = -1;
   /** Remaining motion to simulate before culling can suspend the solver, or null while asleep. */
   wakeRemaining: number | null = 0;
-  winding = 1;
-  batch: ClothBatch | null = null;
-  gpuCtx: ClothGpuContext | null = null;
-  gpuProxy: ClothGpuProxyHandle | null = null;
-  gpuDirect: ClothGpuDirectHandle | null = null;
+
+  private _backend: ClothSolverBackend;
 
   constructor(
     buffer: Buffer,
     readonly owner: ClothStepOwner,
     readonly primitive: Primitive,
-    readonly memory: ClothMemory | null,
     readonly renderer: MeshRenderer,
     readonly mesh: ModelMesh,
     readonly proxyMesh: ModelMesh | null,
     readonly topology: ClothTopology,
-    readonly render: ClothTopology
+    readonly render: ClothTopology,
+    backend: ClothSolverBackend
   ) {
     super(buffer);
+    this._backend = backend;
   }
 
-  get simVertices(): Float32Array {
-    return this.memory!.views.vertices;
+  get backend(): ClothSolverBackend {
+    return this._backend;
   }
 
-  get proxy(): ClothGpuProxyHandle {
-    return this.gpuProxy!;
-  }
-
-  leaveBatch(): void {
-    const group = this.batch;
-    if (!group) return;
-    for (const surface of group.surfaces) surface.batch = null;
-    if (group.handle) group.kernel.cloth_batch4_destroy(group.handle);
+  replaceBackend(next: ClothSolverBackend): void {
+    this._backend = next;
   }
 
   override restoreContent(): void {
-    if (this.gpuDirect) {
-      this.gpuDirect.atlas?.bakeSurfaces([this as ClothSurface & { gpuDirect: ClothGpuDirectHandle }], false);
-      return;
-    }
-    if (this.gpuProxy && this.gpuCtx) {
-      getProxyBatcher(this.gpuCtx).flush([this as ClothSurface & { gpuProxy: ClothGpuProxyHandle }]);
-      return;
-    }
-    this.resource.setData(this.memory!.views.vertices, 0, 0, undefined, SetDataOptions.Discard);
+    this._backend.restoreContent(this);
   }
 
   publish(scene?: SceneCloths): void {
-    if (this.gpuDirect) {
-      this.bounds.min.copyFrom(this.gpuDirect.bounds.min);
-      this.bounds.max.copyFrom(this.gpuDirect.bounds.max);
-      this.renderer._setRenderOverride(this.primitive, this.bounds, this.winding < 0);
-      this.renderer._markOverrideBoundsDirty();
-      return;
-    }
-
-    const memory = this.memory!;
-    const bounds = memory.views.bounds;
-    if (this.gpuProxy) {
-      const pad = this.gpuProxy.padding;
-      this.bounds.min.set(bounds[0] - pad, bounds[1] - pad, bounds[2] - pad);
-      this.bounds.max.set(bounds[3] + pad, bounds[4] + pad, bounds[5] + pad);
-      this.renderer._setRenderOverride(this.primitive, this.bounds, this.winding < 0);
-      this.renderer._markOverrideBoundsDirty();
-      if (scene) scene.queueProxyBake(this);
-      else if (this.gpuCtx)
-        getProxyBatcher(this.gpuCtx).flush([this as ClothSurface & { gpuProxy: ClothGpuProxyHandle }]);
-      return;
-    }
-
-    this.restoreContent();
-    this.bounds.min.copyFromArray(bounds);
-    this.bounds.max.copyFromArray(bounds, 3);
-    this.renderer._setRenderOverride(this.primitive, this.bounds, this.winding < 0);
-    this.renderer._markOverrideBoundsDirty();
+    this._backend.publish(this, scene);
   }
 }
 
 const sceneCloths = new WeakMap<Scene, SceneCloths>();
 
 /** Visits components in add/remove order and batches CPU quartets, GPU direct atlases, and GPU proxy TF bakes. */
-export class SceneCloths {
+export class SceneCloths implements ClothSceneQueue {
   readonly members = new DisorderedArray<ClothStepOwner>();
-  private readonly _pending = new Array<ClothSurface>(4);
-  private readonly _pendingProxy: ClothSurface[] = [];
+  private readonly _pending = new Array<ClothStepSurface>(4);
+  private readonly _pendingProxy: ClothStepSurface[] = [];
+  private readonly _proxyTargetScratch: GpuProxyBakeTarget[] = [];
   private readonly _atlases = new Map<string, ClothGpuAtlas[]>();
-  private readonly _pendingDirect = new Map<ClothGpuAtlas, { surfaces: ClothSurface[]; forceBake: boolean }>();
+  private readonly _pendingDirect = new Map<
+    ClothGpuAtlas,
+    { surfaces: (ClothStepSurface & { backend: ClothGpuDirectBackend })[]; forceBake: boolean }
+  >();
   private _proxyBatcher: ClothGpuProxyBatcher | null = null;
   private readonly _visit = (owner: ClothStepOwner) => owner._onPreRenderUpdate(this._dt);
   private _count = 0;
@@ -184,6 +126,10 @@ export class SceneCloths {
     return !!list && list.length > 0;
   }
 
+  getSharedTopology(key: DirectAtlasKey): SharedMeshTopology | undefined {
+    return this._atlases.get(this._atlasKey(key))?.[0]?.shared;
+  }
+
   countDirectCandidates(mesh: ModelMesh, weld: boolean, scaleKey: string): number {
     const elems = this.members._elements;
     let count = 0;
@@ -194,7 +140,22 @@ export class SceneCloths {
     return count;
   }
 
-  attachGpuDirect(handle: ClothGpuDirectHandle, ctx: ClothGpuContext): ClothGpuAtlas {
+  promoteEligibleCpuCloths(
+    mesh: ModelMesh,
+    weld: boolean,
+    scaleKey: string,
+    ctx: ClothGpuContext,
+    shared: SharedMeshTopology
+  ): void {
+    // Drain any queued CPU quartets first so promotion captures their latest deformed positions.
+    this.flushCpuBatch();
+    const elems = this.members._elements;
+    for (let i = 0, n = this.members.length; i < n; i++) {
+      elems[i]?._promoteToGpuDirect(mesh, weld, scaleKey, ctx, shared, this);
+    }
+  }
+
+  attachGpuDirect(handle: GpuDirectTile, ctx: ClothGpuContext): ClothGpuAtlas {
     const keyStr = this._atlasKey(handle.key);
     let list = this._atlases.get(keyStr);
     if (!list) {
@@ -216,14 +177,14 @@ export class SceneCloths {
     return atlas;
   }
 
-  detachGpuDirect(handle: ClothGpuDirectHandle): void {
+  detachGpuDirect(handle: GpuDirectTile): void {
     const atlas = handle.atlas;
     if (!atlas) return;
     handle.atlas = null;
     atlas.removeHandle(handle);
     const pending = this._pendingDirect.get(atlas);
     if (pending) {
-      const idx = pending.surfaces.findIndex((s) => s.gpuDirect === handle);
+      const idx = pending.surfaces.findIndex((s) => s.backend === handle);
       if (idx !== -1) pending.surfaces.splice(idx, 1);
       if (!pending.surfaces.length) this._pendingDirect.delete(atlas);
     }
@@ -239,18 +200,20 @@ export class SceneCloths {
     }
   }
 
-  queueProxyBake(surface: ClothSurface): void {
+  queueProxyBake(surface: ClothStepSurface): void {
     this._pendingProxy.push(surface);
   }
 
-  submitGpuDirect(surface: ClothSurface, forceBake: boolean): void {
-    const atlas = surface.gpuDirect!.atlas!;
+  submitGpuDirect(surface: ClothStepSurface, forceBake: boolean): void {
+    const backend = surface.backend;
+    if (!(backend instanceof ClothGpuDirectBackend) || !backend.atlas) return;
+    const atlas = backend.atlas;
     let entry = this._pendingDirect.get(atlas);
     if (!entry) {
       entry = { surfaces: [], forceBake: false };
       this._pendingDirect.set(atlas, entry);
     }
-    entry.surfaces.push(surface);
+    entry.surfaces.push(surface as ClothStepSurface & { backend: ClothGpuDirectBackend });
     if (forceBake) entry.forceBake = true;
   }
 
@@ -284,17 +247,18 @@ export class SceneCloths {
     }
   }
 
-  submit(surface: ClothSurface, colliders: number): void {
+  submitCpu(surface: ClothStepSurface, colliders: number): void {
     const pending = this._pending;
     if (this._count) {
       const first = pending[0];
       if (
         surface.mesh !== first.mesh ||
         surface.proxyMesh !== first.proxyMesh ||
-        surface.targets.length !== first.targets.length ||
+        surface.backend.targets.length !== first.backend.targets.length ||
         colliders !== this._colliders
-      )
+      ) {
         this.flushCpuBatch();
+      }
     }
     this._colliders = colliders;
     pending[this._count++] = surface;
@@ -311,17 +275,19 @@ export class SceneCloths {
     try {
       const group = n === 4 ? this._getBatch(getBatchKernel(api)!) : null;
       if (group?.handle) {
-        group.kernel.cloth_batch4_step(group.handle, this._dt, 0, count, surfaces[0].targets.length, 0);
+        group.kernel.cloth_batch4_step(group.handle, this._dt, 0, count, surfaces[0].backend.targets.length, 0);
         for (let i = 0; i < n; i++) {
           const surface = surfaces[i];
-          surface.owner._finishStep(surface, count, surface.memory!.views.floats[group.consumed + i], false);
+          const cpu = surface.backend as CpuClothBackend;
+          cpu.finishStep(surface, count, cpu.memory.views.floats[group.consumed + i], false, this);
         }
       } else {
         for (let i = 0; i < n; i++) {
           const surface = surfaces[i];
-          if (!group) surface.leaveBatch();
-          const consumed = api.cloth_step(surface.memory!.handle, this._dt, 0, count, surface.targets.length, 0);
-          surface.owner._finishStep(surface, count, consumed, false);
+          const cpu = surface.backend as CpuClothBackend;
+          if (!group) cpu.leaveBatch();
+          const consumed = api.cloth_step(cpu.memory.handle, this._dt, 0, count, cpu.targets.length, 0);
+          cpu.finishStep(surface, count, consumed, false, this);
         }
       }
     } finally {
@@ -336,21 +302,36 @@ export class SceneCloths {
       for (const [atlas, entry] of this._pendingDirect) {
         const surfaces = entry.surfaces;
         if (!surfaces.length) continue;
-        atlas.stepAndBake(surfaces as (ClothSurface & { gpuDirect: ClothGpuDirectHandle })[], entry.forceBake);
+        atlas.stepAndBake(surfaces, entry.forceBake);
         for (let i = 0; i < surfaces.length; i++) {
           const s = surfaces[i];
-          if (s.gpuDirect!.consumed > 0 || entry.forceBake) s.publish();
+          if (s.backend.consumed > 0 || entry.forceBake) s.backend.publish(s);
         }
       }
       this._pendingDirect.clear();
     }
 
     if (this._pendingProxy.length) {
-      const ctx = this._pendingProxy[0].gpuCtx;
+      const ctx = (this._pendingProxy[0].backend as CpuClothBackend).gpuCtx;
       if (ctx) {
-        (this._proxyBatcher ??= getProxyBatcher(ctx)).flush(
-          this._pendingProxy as (ClothSurface & { gpuProxy: ClothGpuProxyHandle })[]
-        );
+        const targets = this._proxyTargetScratch;
+        targets.length = 0;
+        for (let i = 0, n = this._pendingProxy.length; i < n; i++) {
+          const s = this._pendingProxy[i];
+          const cpu = s.backend as CpuClothBackend;
+          if (cpu.gpuProxy) {
+            targets.push({
+              resource: s.resource,
+              winding: cpu.winding,
+              simVertices: cpu.memory.views.vertices,
+              proxy: cpu.gpuProxy
+            });
+          }
+        }
+        if (targets.length) {
+          (this._proxyBatcher ??= getProxyBatcher(ctx)).flush(targets);
+        }
+        targets.length = 0;
       }
       this._pendingProxy.length = 0;
     }
@@ -358,27 +339,34 @@ export class SceneCloths {
 
   private _getBatch(kernel: BatchKernel): ClothBatch {
     const [a, b, c, d] = this._pending;
-    const current = a.batch;
+    const cpuA = a.backend as CpuClothBackend;
+    const current = cpuA.batch;
     if (current) {
       const lanes = current.surfaces;
       if (lanes[0] === a && lanes[1] === b && lanes[2] === c && lanes[3] === d) return current;
     }
-    for (const surface of this._pending) surface.leaveBatch();
+    for (let i = 0; i < 4; i++) {
+      const backend = this._pending[i].backend;
+      if (backend instanceof CpuClothBackend) backend.leaveBatch();
+    }
+    const cpuB = b.backend as CpuClothBackend;
+    const cpuC = c.backend as CpuClothBackend;
+    const cpuD = d.backend as CpuClothBackend;
     const handle = kernel.cloth_batch4_create(
-      a.memory!.handle,
-      b.memory!.handle,
-      c.memory!.handle,
-      d.memory!.handle,
-      a.targets.length
+      cpuA.memory.handle,
+      cpuB.memory.handle,
+      cpuC.memory.handle,
+      cpuD.memory.handle,
+      cpuA.targets.length
     );
     // Remember rejected quartets until their membership or baked configuration changes.
-    const group = {
+    const group: ClothBatch = {
       kernel,
       surfaces: [a, b, c, d],
       handle,
       consumed: handle ? kernel.cloth_batch4_consumed(handle) >>> 2 : 0
     };
-    for (const surface of group.surfaces) surface.batch = group;
+    cpuA.batch = cpuB.batch = cpuC.batch = cpuD.batch = group;
     return group;
   }
 }
