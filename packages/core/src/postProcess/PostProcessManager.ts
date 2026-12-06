@@ -212,12 +212,12 @@ export class PostProcessManager {
    * @internal
    */
   _getOutputRenderTarget(camera: Camera): RenderTarget {
-    const { z: width, w: height } = camera.engine._renderContext.cameraPixelViewport;
+    const { pixelViewport } = camera;
     this._outputRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       camera.engine,
       this._outputRenderTarget,
-      width,
-      height,
+      pixelViewport.width,
+      pixelViewport.height,
       camera._getTargetColorTextureFormat(),
       null,
       false,
@@ -257,12 +257,12 @@ export class PostProcessManager {
 
   private _initSwapRenderTarget(camera: Camera): void {
     if (this._remainActivePassCount > 1) {
-      const { z: width, w: height } = camera.engine._renderContext.cameraPixelViewport;
+      const viewport = camera.pixelViewport;
       const swapRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
         this.scene.engine,
         this._swapRenderTarget,
-        width,
-        height,
+        viewport.width,
+        viewport.height,
         camera._getInternalColorTextureFormat(),
         TextureFormat.Depth24Stencil8,
         false,

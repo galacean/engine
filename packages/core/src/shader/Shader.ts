@@ -2,8 +2,6 @@ import { IShaderCompiler, IPrecompiledShader } from "@galacean/engine-design";
 import { Color } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import { IReferable } from "../asset/IReferable";
-import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
-import type { ShaderTagKey } from "./ShaderTagKey";
 import { ShaderMacro } from "./ShaderMacro";
 import { ShaderMacroCollection } from "./ShaderMacroCollection";
 import { ShaderPass } from "./ShaderPass";
@@ -381,20 +379,6 @@ export class Shader implements IReferable {
    */
   get subShaders(): ReadonlyArray<SubShader> {
     return this._subShaders;
-  }
-
-  /** @internal Select the first subshader matching the original material's replacement tag. */
-  _getReplacementSubShader(
-    original: SubShader,
-    tag: ShaderTagKey | null | undefined,
-    failure: ReplacementFailureStrategy | null
-  ): SubShader | null {
-    if (!tag) return this._subShaders[0];
-    const value = original.getTagValue(tag);
-    for (const candidate of this._subShaders) {
-      if (candidate.getTagValue(tag) === value) return candidate;
-    }
-    return failure === ReplacementFailureStrategy.KeepOriginalShader ? original : null;
   }
 
   /**

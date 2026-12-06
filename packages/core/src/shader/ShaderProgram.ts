@@ -40,12 +40,10 @@ export class ShaderProgram implements IPlatformShaderProgram {
     cameraData: ShaderData | undefined,
     rendererData: ShaderData | undefined,
     materialData: ShaderData | undefined,
-    renderElementData: ShaderData | undefined,
-    inheritedElementData?: ShaderData
+    renderElementData: ShaderData | undefined
   ): ShaderPropertyValueType | undefined {
     let value: ShaderPropertyValueType | undefined;
     if (renderElementData && (value = renderElementData._propertyValueMap[id]) != null) return value;
-    if (inheritedElementData && (value = inheritedElementData._propertyValueMap[id]) != null) return value;
     if (rendererData && (value = rendererData._propertyValueMap[id]) != null) return value;
     if (materialData && (value = materialData._propertyValueMap[id]) != null) return value;
     if (cameraData && (value = cameraData._propertyValueMap[id]) != null) return value;
@@ -111,13 +109,12 @@ export class ShaderProgram implements IPlatformShaderProgram {
 
   /**
    * Upload all shader data in shader uniform block.
-   * @param inheritedData - Optional scope defaults for properties absent from this draw element.
    * @param uniformBlock - shader Uniform block
    * @param shaderData - shader data
    */
-  uploadAll(uniformBlock: ShaderUniformBlock, shaderData: ShaderData, inheritedData?: ShaderData): void {
-    this.uploadUniforms(uniformBlock, shaderData, inheritedData);
-    this.uploadTextures(uniformBlock, shaderData, inheritedData);
+  uploadAll(uniformBlock: ShaderUniformBlock, shaderData: ShaderData): void {
+    this.uploadUniforms(uniformBlock, shaderData);
+    this.uploadTextures(uniformBlock, shaderData);
   }
 
   /**
@@ -125,13 +122,13 @@ export class ShaderProgram implements IPlatformShaderProgram {
    * @param uniformBlock - shader Uniform block
    * @param shaderData - shader data
    */
-  uploadUniforms(uniformBlock: ShaderUniformBlock, shaderData: ShaderData, inheritedData?: ShaderData): void {
+  uploadUniforms(uniformBlock: ShaderUniformBlock, shaderData: ShaderData): void {
     const propertyValueMap = shaderData._propertyValueMap;
     const constUniforms = uniformBlock.constUniforms;
 
     for (let i = 0, n = constUniforms.length; i < n; i++) {
       const uniform = constUniforms[i];
-      const data = propertyValueMap[uniform.propertyId] ?? inheritedData?._propertyValueMap[uniform.propertyId];
+      const data = propertyValueMap[uniform.propertyId];
       data != null && uniform.applyFunc(uniform, data);
     }
   }
@@ -141,17 +138,14 @@ export class ShaderProgram implements IPlatformShaderProgram {
    * @param uniformBlock - shader Uniform block
    * @param shaderData - shader data
    */
-  uploadTextures(uniformBlock: ShaderUniformBlock, shaderData: ShaderData, inheritedData?: ShaderData): void {
+  uploadTextures(uniformBlock: ShaderUniformBlock, shaderData: ShaderData): void {
     const propertyValueMap = shaderData._propertyValueMap;
     const textureUniforms = uniformBlock.textureUniforms;
     // textureUniforms property maybe null if ShaderUniformBlock not contain any texture.
     if (textureUniforms) {
       for (let i = 0, n = textureUniforms.length; i < n; i++) {
         const uniform = textureUniforms[i];
-        this._uploadTexture(
-          uniform,
-          propertyValueMap[uniform.propertyId] ?? inheritedData?._propertyValueMap[uniform.propertyId]
-        );
+        this._uploadTexture(uniform, propertyValueMap[uniform.propertyId]);
       }
     }
   }
@@ -164,8 +158,7 @@ export class ShaderProgram implements IPlatformShaderProgram {
     cameraData: ShaderData | undefined,
     rendererData: ShaderData | undefined,
     materialData: ShaderData | undefined,
-    renderElementData: ShaderData | undefined,
-    inheritedElementData?: ShaderData
+    renderElementData: ShaderData | undefined
   ): void {
     const { constUniforms, textureUniforms } = this.multiGroupUniformBlock;
     for (let i = 0, n = constUniforms.length; i < n; i++) {
@@ -176,8 +169,7 @@ export class ShaderProgram implements IPlatformShaderProgram {
         cameraData,
         rendererData,
         materialData,
-        renderElementData,
-        inheritedElementData
+        renderElementData
       );
       value != null && uniform.applyFunc(uniform, value);
     }
@@ -189,8 +181,7 @@ export class ShaderProgram implements IPlatformShaderProgram {
         cameraData,
         rendererData,
         materialData,
-        renderElementData,
-        inheritedElementData
+        renderElementData
       );
       this._uploadTexture(uniform, value);
     }

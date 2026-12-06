@@ -21,13 +21,13 @@ export class OpaqueTexturePass extends PipelinePass<Texture2D> {
     const downsampling = camera.opaqueTextureDownsampling;
     const isNoDownsampling = downsampling === Downsampling.None;
 
-    const { z: width, w: height } = context.cameraPixelViewport;
+    const viewport = camera.pixelViewport;
     const sizeScale = isNoDownsampling ? 1.0 : downsampling === Downsampling.TwoX ? 0.5 : 0.25;
     const opaqueRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       this.engine,
       this._renderTarget,
-      Math.max(1, Math.trunc(width * sizeScale)),
-      Math.max(1, Math.trunc(height * sizeScale)),
+      viewport.width * sizeScale,
+      viewport.height * sizeScale,
       camera._getInternalColorTextureFormat(),
       null,
       false,

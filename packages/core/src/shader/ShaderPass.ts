@@ -159,13 +159,6 @@ export class ShaderPass extends ShaderPart {
     let vertexSource = ShaderMacroProcessor.evaluate(this._vertexShaderInstructions, macroMap);
     let fragmentSource = ShaderMacroProcessor.evaluate(this._fragmentShaderInstructions, macroMap);
 
-    // A cropped Overlay target starts at (0, 0). Expose screen pixel coordinates to UI fragment shaders.
-    if (macroMap.has("CAMERA_UI_OVERLAY") && fragmentSource.includes("gl_FragCoord")) {
-      fragmentSource =
-        "uniform vec2 camera_OverlayPixelOffset;\n" +
-        fragmentSource.replace(/\bgl_FragCoord\b/g, "(gl_FragCoord + vec4(camera_OverlayPixelOffset, 0.0, 0.0))");
-    }
-
     let instanceLayout: InstanceBufferLayout | null = null;
     if (isGPUInstance) {
       const injected = ShaderFactory.injectInstanceUBO(engine, vertexSource, fragmentSource);

@@ -12,8 +12,7 @@ export class CullingResults {
   readonly transparentQueue: RenderQueue;
   readonly alphaTestQueue: RenderQueue;
 
-  forwardNeedsUIStencil = false;
-  depthNeedsUIStencil = false;
+  forwardNeedsStencil = false;
 
   constructor() {
     this.opaqueQueue = new RenderQueue(RenderQueueType.Opaque);
@@ -22,8 +21,7 @@ export class CullingResults {
   }
 
   reset(): void {
-    this.forwardNeedsUIStencil = false;
-    this.depthNeedsUIStencil = false;
+    this.forwardNeedsStencil = false;
     this.opaqueQueue.clear();
     this.transparentQueue.clear();
     this.alphaTestQueue.clear();

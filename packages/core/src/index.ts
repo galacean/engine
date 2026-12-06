@@ -10,11 +10,14 @@ export { SceneManager } from "./SceneManager";
 
 export { Entity } from "./Entity";
 export { Component } from "./Component";
+/** @internal */
+export { ComponentsManager } from "./ComponentsManager";
 export { Script } from "./Script";
 export { Signal } from "./Signal";
 export { Renderer, RendererUpdateFlags } from "./Renderer";
 export { dependentComponents, DependentMode } from "./ComponentsDependencies";
 export { Camera } from "./Camera";
+export { VirtualCamera } from "./VirtualCamera";
 export { Transform, TransformModifyFlags } from "./Transform";
 export { BoolUpdateFlag } from "./BoolUpdateFlag";
 export type { EngineConfiguration } from "./Engine";

@@ -1,7 +1,5 @@
 import { Utils } from "../Utils";
-import { CameraType } from "../enums/CameraType";
-import { ColorWriteMask } from "../shader/enums/ColorWriteMask";
-import { Matrix, Vector2, Vector4 } from "@galacean/engine-math";
+import { Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { VirtualCamera } from "../VirtualCamera";
@@ -27,11 +25,8 @@ export class RenderContext {
   private static _flipYProjectionMatrix = new Matrix();
   private static _flipYViewProjectionMatrix = new Matrix();
 
-  private static readonly _uiFragCoordProperty = ShaderProperty.getByName("camera_UIFragCoordToNDC");
-  private readonly _pixelViewport = new Vector4(0, 0, 1, 1);
-  private readonly _cameraPixelViewport = new Vector4();
-  private readonly _uiFragCoord = new Vector4();
-  private readonly _overlayPixelOffset = new Vector2();
+  /** Pixel bounds of the viewport on the bound target. */
+  readonly pixelViewport = new Vector4(0, 0, 1, 1);
   private _projectionParams: Vector4 = new Vector4();
 
   camera: Camera;
@@ -47,16 +42,10 @@ export class RenderContext {
   readonly screenStencil = { _hasStencilWritten: false };
   stencilAttachment: Pick<RenderTarget, "_hasStencilWritten"> = this.screenStencil;
 
-  colorWriteMask = ColorWriteMask.All;
-
   flipProjection: boolean | null = false;
   viewMatrix: Matrix;
   projectionMatrix: Matrix;
   viewProjectionMatrix: Matrix;
-  /** Maps canvas-relative mask planes into the active Overlay stencil viewport. */
-  overlayMaskViewProjection: Matrix | null = null;
-
-  constructor(private readonly _engine: Engine) {}
 
   applyVirtualCamera(virtualCamera: VirtualCamera, flipProjection: boolean | null): void {
     this.virtualCamera = virtualCamera;
@@ -86,24 +75,6 @@ export class RenderContext {
     shaderData.setVector4(RenderContext._cameraProjectionProperty, projectionParams);
   }
 
-  get mainFrameWidth(): number {
-    const { _hardwareRenderer: rhi, canvas } = this._engine;
-    const screen = rhi as typeof rhi & { _mainFrameWidth?: number };
-    return screen._mainFrameWidth || (rhi.supportsRendering !== false && rhi.gl?.drawingBufferWidth) || canvas.width;
-  }
-
-  get mainFrameHeight(): number {
-    const { _hardwareRenderer: rhi, canvas } = this._engine;
-    const screen = rhi as typeof rhi & { _mainFrameHeight?: number };
-    return screen._mainFrameHeight || (rhi.supportsRendering !== false && rhi.gl?.drawingBufferHeight) || canvas.height;
-  }
-
-  get cameraPixelViewport(): Vector4 {
-    const { renderTarget, viewport } = this.camera;
-    this._getPixelViewport(renderTarget, viewport, 0, this._cameraPixelViewport);
-    return this._cameraPixelViewport;
-  }
-
   setRenderTarget(
     destination: RenderTarget | null,
     viewport: Vector4,
@@ -111,13 +82,22 @@ export class RenderContext {
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
   ) {
-    const engine = this._engine;
-    const rhi = engine._hardwareRenderer;
+    const engine = this.camera.engine;
+    // WebGL can present into an external framebuffer (e.g. XR) with its own dimensions.
+    const rhi = engine._hardwareRenderer as typeof engine._hardwareRenderer & {
+      getMainFrameBufferWidth?(): number;
+      getMainFrameBufferHeight?(): number;
+    };
     rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
 
     this.stencilAttachment = destination ?? this.screenStencil;
-    this._getPixelViewport(destination, viewport, mipLevel, this._pixelViewport);
-    this._updateUIFragCoord();
+    const bufferWidth = destination
+      ? destination.width >> mipLevel
+      : (rhi.getMainFrameBufferWidth?.() ?? rhi.gl.drawingBufferWidth);
+    const bufferHeight = destination
+      ? destination.height >> mipLevel
+      : (rhi.getMainFrameBufferHeight?.() ?? rhi.gl.drawingBufferHeight);
+    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, this.flipProjection, this.pixelViewport);
     const format = destination?._depthFormat;
     // The WebGL screen framebuffer has no depth/stencil; camera and overlay passes use internal targets.
     this.hasStencil =
@@ -131,51 +111,6 @@ export class RenderContext {
     } else {
       engine._macroCollection.enable(Engine._outputSRGBCorrectMacro);
     }
-  }
-
-  private _getPixelViewport(destination: RenderTarget | null, viewport: Vector4, mipLevel: number, out: Vector4): void {
-    const camera = this.camera;
-    let bufferWidth: number, bufferHeight: number;
-    if (destination) {
-      bufferWidth = destination.width >> mipLevel;
-      bufferHeight = destination.height >> mipLevel;
-    } else if (
-      camera?.pixelViewport &&
-      camera._cameraType !== CameraType.Normal &&
-      !camera.renderTarget &&
-      camera.viewport.z > 0 &&
-      camera.viewport.w > 0
-    ) {
-      // An XR eye's viewport can cover only part of a framebuffer with a different size than the canvas.
-      bufferWidth = Math.round(camera.pixelViewport.width / camera.viewport.z);
-      bufferHeight = Math.round(camera.pixelViewport.height / camera.viewport.w);
-    } else {
-      bufferWidth = this.mainFrameWidth;
-      bufferHeight = this.mainFrameHeight;
-    }
-    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, this.flipProjection, out);
-  }
-
-  /** Camera masks consume unflipped NDC. */
-  private _updateUIFragCoord(): void {
-    const vp = this._pixelViewport;
-    const sign = this.flipProjection ? -1 : 1;
-    const sx = 2 / Math.max(1, vp.z);
-    const sy = (2 * sign) / Math.max(1, vp.w);
-    this.camera?.shaderData.setVector4(
-      RenderContext._uiFragCoordProperty,
-      this._uiFragCoord.set(sx, sy, -1 - vp.x * sx, -sign - vp.y * sy)
-    );
-  }
-
-  /** Map fragments in the active viewport to logical pixels from the canvas's lower-left corner. */
-  updateOverlayFragCoord(sx: number, sy: number, left = 0, bottom = 0): void {
-    const vp = this._pixelViewport;
-    this.camera.shaderData.setVector2(
-      "camera_OverlayPixelOffset",
-      this._overlayPixelOffset.set(left - vp.x, bottom - vp.y)
-    );
-    this.camera.shaderData.setVector4(RenderContext._uiFragCoordProperty, this._uiFragCoord.set(sx, sy, 0, 0));
   }
 
   garbageCollection(): void {

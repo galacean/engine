@@ -1,6 +1,6 @@
 #ifdef RENDERER_UI_MASK
 #include "ShaderLibrary/UI/MaskSampling.glsl"
-vec4 camera_UIFragCoordToNDC;
+vec4 renderElement_UIFragCoordToNDC;
 vec4 renderElement_UIMaskDirections;
 mat4 renderElement_UIMaskRect0;
 mat4 renderElement_UIMaskRect1;
@@ -14,7 +14,7 @@ sampler2D renderElement_UIMaskTexture;
 // Allow for float roundoff in the shared sample coordinates, independent of either tile's size.
 bool insideUIEdge(float e, vec2 g, vec2 sampleTolerance) {
   if (abs(e) > dot(abs(g), sampleTolerance)) return e > 0.0;
-  return abs(g.x) > 1.0e-7 * abs(g.y) ? g.x > 0.0 : g.y * camera_UIFragCoordToNDC.y > 0.0;
+  return abs(g.x) > 1.0e-7 * abs(g.y) ? g.x > 0.0 : g.y * renderElement_UIFragCoordToNDC.y > 0.0;
 }
 
 // q = (unit.x/w, unit.y/w, 1/w, clip.z/w). Overlay has w=1 and clip.z=0.
@@ -30,7 +30,7 @@ bool insideUIQuad(mat4 m, vec4 q, vec2 sampleTolerance) {
 }
 
 void clipUI() {
-  vec3 p = vec3(gl_FragCoord.xy * camera_UIFragCoordToNDC.xy + camera_UIFragCoordToNDC.zw, 1.0);
+  vec3 p = vec3(gl_FragCoord.xy * renderElement_UIFragCoordToNDC.xy + renderElement_UIFragCoordToNDC.zw, 1.0);
   vec4 samplePoint = vec4(p, 0.0);
   #ifdef CAMERA_UI_OVERLAY
     // Canvas pixels: keep the edge tie band smaller than half a 1/256-pixel raster step.

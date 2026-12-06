@@ -26,11 +26,6 @@ export class WebGLEngine extends Engine {
   override get canvas(): WebCanvas {
     return this._canvas as WebCanvas;
   }
-
-  protected override _gc(): void {
-    super._gc();
-    (this._hardwareRenderer as WebGLGraphicDevice)._releaseCopyBuffers();
-  }
 }
 
 /**

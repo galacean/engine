@@ -1,33 +1,17 @@
-import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
-import { BasicResources, RenderStateElementMap } from "../BasicResources";
 import { Utils } from "../Utils";
-import type { ShaderData, ShaderPass } from "../shader";
-import {
-  BlendFactor,
-  BlendOperation,
-  ColorWriteMask,
-  RenderQueueType,
-  RenderStateElementKey,
-  Shader,
-  ShaderMacro
-} from "../shader";
+import { RenderQueueType, Shader } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
-import { RenderElement } from "./RenderElement";
+import type { RenderElement } from "./RenderElement";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 
 /**
  * @internal
  */
 export class RenderQueue {
-  private static readonly _uiMaskMacro = ShaderMacro.getByName("RENDERER_UI_MASK");
-  private static readonly _disabledStencil = {
-    [RenderStateElementKey.StencilStateEnabled]: false
-  } as RenderStateElementMap;
-
   static compareForOpaque(a: RenderElement, b: RenderElement): number {
     return (
       a.priority - b.priority ||
@@ -60,62 +44,14 @@ export class RenderQueue {
     batcherManager.batch(this.elements, this.batchedElements);
   }
 
-  needsUIStencil(stage: string, element: RenderElement, firstPass = 0, endPass = Infinity): boolean {
-    if (!element._uiClip?.planes.length) return false;
-    const passes = element.subShader.passes;
-    for (let i = firstPass; i < Math.min(endPass, passes.length); i++) {
-      const pass = passes[i];
-      if (this._matchesPass(pass, stage, element.material.shaderData) && element._needsUIStencil(pass)) return true;
-    }
-    return false;
-  }
-
-  isSourceOver(
-    element: RenderElement,
-    stage: string,
-    firstPass = 0,
-    endPass = element.subShader.passes.length
-  ): boolean {
-    const data = element.material.shaderData;
-    const passes = element.subShader.passes;
-    for (let i = firstPass; i < endPass; i++) {
-      const pass = passes[i];
-      if (!this._matchesPass(pass, stage, data)) continue;
-      const blend = pass._renderState.blendState;
-      blend._applyShaderDataValue(
-        pass._renderStateDataMap,
-        data,
-        element.shaderData ?? element._uiClip?.shaderData ?? undefined
-      );
-      const target = blend.targetBlendState;
-      if (
-        !target.enabled ||
-        target.colorWriteMask !== ColorWriteMask.All ||
-        target.colorBlendOperation !== BlendOperation.Add ||
-        target.alphaBlendOperation !== BlendOperation.Add ||
-        target.destinationColorBlendFactor !== BlendFactor.OneMinusSourceAlpha ||
-        target.sourceAlphaBlendFactor !== BlendFactor.One ||
-        target.destinationAlphaBlendFactor !== BlendFactor.OneMinusSourceAlpha ||
-        // BlendFactor.One does not bound the source RGB by its alpha.
-        target.sourceColorBlendFactor !== BlendFactor.SourceAlpha
-      )
-        return false;
-    }
-    return true;
-  }
-
   render(
     context: RenderContext,
     pipelineStageTagValue: string,
-    maskType: RenderQueueMaskType = RenderQueueMaskType.No,
-    start = 0,
-    end = this.batchedElements.length,
-    ignoreMaterialStencil = false,
-    firstPass = 0,
-    endPass = Infinity
+    maskType: RenderQueueMaskType = RenderQueueMaskType.No
   ): void {
     const batchedElements = this.batchedElements;
-    if (start >= end) {
+    const length = batchedElements.length;
+    if (length === 0) {
       return;
     }
 
@@ -124,8 +60,11 @@ export class RenderQueue {
     const { instanceId: sceneId, shaderData: sceneData, _maskManager: maskManager } = scene;
     const renderCount = engine._renderCount;
     const rhi = engine._hardwareRenderer;
+    const pipelineStageKey = RenderContext.pipelineStageKey;
+    const renderQueueType = this.renderQueueType;
     const needMaskType = maskType !== RenderQueueMaskType.No;
-    for (let i = start; i < end; i++) {
+
+    for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
       const { component, material } = curElement;
       const isInstanced = curElement.instancedRenderers.length > 0;
@@ -140,44 +79,28 @@ export class RenderQueue {
         }
       }
 
-      // A text draw supplies its glyph atlas; the scope supplies shared mask uniforms.
-      const clipData = curElement._uiClip?.shaderData;
-      const inheritedData = curElement.shaderData ? (clipData ?? undefined) : undefined;
-      const renderElementShaderData = curElement.shaderData ?? clipData ?? undefined;
       const shaderPasses = curElement.subShader.passes;
       const { shaderData: rendererData, instanceId: rendererId } = component;
       const { shaderData: materialData, instanceId: materialId } = material;
 
       const compileMacros = Shader._compileMacros;
 
-      const passEnd = i === end - 1 ? Math.min(endPass, shaderPasses.length) : shaderPasses.length;
-      for (let j = i === start ? firstPass : 0; j < passEnd; j++) {
+      for (let j = 0, m = shaderPasses.length; j < m; j++) {
         const shaderPass = shaderPasses[j];
-        if (!this._matchesPass(shaderPass, pipelineStageTagValue, materialData, needMaskType)) continue;
-        const renderState = shaderPass._renderState;
-        let customStates: RenderStateElementMap | null = null;
-        // Resolve mask render states
-        const maskInteraction = component._maskInteraction;
-        const needMaskInteraction = maskInteraction !== SpriteMaskInteraction.None;
-
-        if (needMaskType) {
-          customStates = BasicResources.getMaskTypeRenderStates(maskType);
-        } else if (curElement._needsUIStencil(shaderPass)) {
-          customStates = maskManager.drawUIMasks(context, pipelineStageTagValue, curElement, shaderPass);
-          if (!customStates) continue;
-        } else {
-          if (curElement._uiClip === null && needMaskInteraction) {
-            maskManager.drawMask(context, pipelineStageTagValue, component._maskLayer);
-            customStates = BasicResources.getMaskInteractionRenderStates(maskInteraction);
-          } else {
-            maskManager.clearUIMasks(context);
-            if (!ignoreMaterialStencil && maskManager.isReadStencil(shaderPass, materialData)) {
-              maskManager.clearMask(context, pipelineStageTagValue);
-            }
-          }
-          context.stencilAttachment._hasStencilWritten ||=
-            !ignoreMaterialStencil && maskManager.isStencilWritten(shaderPass, materialData);
+        if (shaderPass.getTagValue(pipelineStageKey) !== pipelineStageTagValue) {
+          continue;
         }
+
+        const renderState = shaderPass._renderState;
+        if (!needMaskType) {
+          const passQueueType = renderState._getRenderQueueByShaderData(shaderPass._renderStateDataMap, materialData);
+          if (passQueueType !== renderQueueType) {
+            continue;
+          }
+        }
+
+        const mask = maskManager._prepareMask(context, pipelineStageTagValue, curElement, shaderPass, j, maskType);
+        if (mask === false) continue;
 
         // Build compile macros
         ShaderMacroCollection.unionCollection(
@@ -187,9 +110,7 @@ export class RenderQueue {
         );
         ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
 
-        if (clipData && shaderPass.getTagValue(RenderElement._uiMaskTag) === "Shader") {
-          compileMacros.enable(RenderQueue._uiMaskMacro);
-        }
+        if (mask?.shaderMacro) compileMacros.enable(mask.shaderMacro);
         if (isInstanced) {
           compileMacros.enable(InstanceBuffer.gpuInstanceMacro);
         }
@@ -198,6 +119,9 @@ export class RenderQueue {
         if (!program.isValid) {
           continue;
         }
+
+        const renderElementShaderData = mask?.shaderData ?? curElement.shaderData;
+        const renderStateData = mask?.renderStateData ?? curElement.shaderData;
 
         const switchProgram = program.bind();
         const switchRenderCount = renderCount !== program._uploadRenderCount;
@@ -212,8 +136,7 @@ export class RenderQueue {
           program.uploadAll(program.rendererUniformBlock, rendererData);
           program._uploadRendererId = isInstanced ? -1 : rendererId;
           program.uploadAll(program.materialUniformBlock, materialData);
-          renderElementShaderData &&
-            program.uploadAll(program.renderElementUniformBlock, renderElementShaderData, inheritedData);
+          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
           // UnGroup textures should upload default value, texture uint maybe change by logic of texture bind
           program.uploadUnGroupTextures();
           program._uploadSceneId = sceneId;
@@ -253,22 +176,14 @@ export class RenderQueue {
             program.uploadTextures(program.materialUniformBlock, materialData);
           }
 
-          renderElementShaderData &&
-            program.uploadAll(program.renderElementUniformBlock, renderElementShaderData, inheritedData);
+          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
 
           // We only consider switchProgram case, because UnGroup texture's value is always default
           if (switchProgram) {
             program.uploadUnGroupTextures();
           }
         }
-        program.uploadMultiGroupUniforms(
-          sceneData,
-          cameraData,
-          rendererData,
-          materialData,
-          renderElementShaderData,
-          inheritedData
-        );
+        program.uploadMultiGroupUniforms(sceneData, cameraData, rendererData, materialData, renderElementShaderData);
 
         // Apply render state
         renderState._applyStates(
@@ -276,8 +191,8 @@ export class RenderQueue {
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          customStates ?? (ignoreMaterialStencil ? RenderQueue._disabledStencil : null),
-          renderElementShaderData
+          mask?.renderStates,
+          renderStateData
         );
         // Draw
         const layout = program._instanceLayout;
@@ -303,14 +218,6 @@ export class RenderQueue {
     }
 
     this.rendererUpdateFlag = ContextRendererUpdateFlag.None;
-  }
-
-  private _matchesPass(pass: ShaderPass, stage: string, materialData: ShaderData, maskWriter = false): boolean {
-    return (
-      pass.getTagValue(RenderContext.pipelineStageKey) === stage &&
-      (maskWriter ||
-        pass._renderState._getRenderQueueByShaderData(pass._renderStateDataMap, materialData) === this.renderQueueType)
-    );
   }
 
   clear(): void {

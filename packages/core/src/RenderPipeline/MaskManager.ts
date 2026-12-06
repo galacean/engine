@@ -1,15 +1,13 @@
-import { Matrix } from "@galacean/engine-math";
 import { BasicResources, RenderStateElementMap } from "../BasicResources";
-import { Logger } from "../base/Logger";
-import type { RenderElement, UIStencilPlane } from "./RenderElement";
+import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
+import type { RenderElement } from "./RenderElement";
 import type { SpriteMask } from "../2d";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { SpriteMaskLayer } from "../enums/SpriteMaskLayer";
-import { CompareFunction, Shader, ShaderData, ShaderDataGroup, ShaderMacro } from "../shader";
+import { CompareFunction, type ShaderData, type ShaderMacro } from "../shader";
 import type { ShaderPass } from "../shader";
 import type { StencilState } from "../shader/state/StencilState";
 import { RenderStateElementKey as Key } from "../shader/enums/RenderStateElementKey";
-import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { RenderQueueType } from "../shader/enums/RenderQueueType";
 import { StencilOperation } from "../shader/enums/StencilOperation";
 import { DisorderedArray } from "../utils/DisorderedArray";
@@ -17,11 +15,37 @@ import { RenderContext } from "./RenderContext";
 import { RenderQueue } from "./RenderQueue";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 
+/** @internal Mask dependency supplied by the producer of a render element. */
+export interface RenderMask {
+  readonly id: number;
+  getPass(passIndex: number): MaskPass | false | undefined;
+}
+
+/** @internal Preparation for the mask used by the selected Shader Pass. */
+export interface MaskPass {
+  readonly stencil?: StencilMask;
+  prepare(context: RenderContext, element: RenderElement): MaskDrawState | false;
+}
+
+/** @internal Temporary Stencil state installed by a mask implementation. */
+export interface StencilMask {
+  clear(context: RenderContext): void;
+  reset(): void;
+}
+
+/** @internal Consumed immediately by the current draw. */
+export interface MaskDrawState {
+  renderStates?: RenderStateElementMap;
+  shaderData?: ShaderData;
+  renderStateData?: ShaderData;
+  shaderMacro?: ShaderMacro;
+  releaseShaderData?: () => void;
+}
+
 /**
  * @internal
  */
 export class MaskManager {
-  private static readonly _spriteMacro = ShaderMacro.getByName("UI_MASK_STENCIL_SPRITE");
   private static _maskIncrementRenderQueue: RenderQueue;
   private static _maskDecrementRenderQueue: RenderQueue;
 
@@ -35,15 +59,9 @@ export class MaskManager {
 
   private _preMaskLayer = SpriteMaskLayer.Nothing;
   private _allSpriteMasks = new DisorderedArray<SpriteMask>();
-  private readonly _uiMasks: UIStencilPlane[] = [];
-  private _activeUIBits = 0;
-  private readonly _uiData = new ShaderData(ShaderDataGroup.RenderElement);
-  private readonly _maskMVP = new Matrix();
-  private readonly _receiverStates = {} as RenderStateElementMap;
-  private _warnedWriteMask = false;
-  private _warnedReceiver = false;
-  private _warnedLimit = false;
-  private _warnedAttachment = false;
+  private readonly _drawState: MaskDrawState = {};
+  private _activeStencil?: StencilMask;
+  private _releaseMaskShaderData?: () => void;
 
   addSpriteMask(mask: SpriteMask): void {
     mask._maskIndex = this._allSpriteMasks.length;
@@ -56,172 +74,78 @@ export class MaskManager {
     mask._maskIndex = -1;
   }
 
-  /** A set bit means the sample passes that ancestor. Retain the common prefix across draws. */
-  drawUIMasks(
+  /** Prepare masking after the queue selects the Shader Pass and before it binds its program. */
+  _prepareMask(
     context: RenderContext,
     stage: string,
-    receiver: RenderElement,
-    pass: ShaderPass
-  ): RenderStateElementMap | null {
-    const planes = receiver._uiClip!.planes;
-    if ((receiver._uiClip!.stencilOverflow || planes.length > 8) && !this._warnedLimit) {
-      Logger.warn("UI stencil supports 8 active mask planes. Additional ancestors are ignored.");
-      this._warnedLimit = true;
-    }
-    if (!context.hasStencil) {
-      if (!this._warnedAttachment) {
-        Logger.warn("UI stencil clipping requires a stencil attachment on the camera render target.");
-        this._warnedAttachment = true;
-      }
-      return null;
-    }
-    if (this._preMaskLayer !== SpriteMaskLayer.Nothing) this.clearMask(context, stage);
-
-    const previous = this._uiMasks;
-    const count = Math.min(8, planes.length);
-    let common = 0;
-    while (common < previous.length && common < count && previous[common] === planes[common]) common++;
-    const prefix = (1 << common) - 1;
-    const bits = (1 << count) - 1;
-    let outsideBits = 0;
-    for (let i = common; i < count; i++) {
-      if (planes[i].outside) outsideBits |= 1 << i;
-    }
-    const suffix = (this._activeUIBits | bits) & ~prefix;
-    if (suffix) this._drawUIBits(context, suffix, outsideBits);
-    for (let i = common; i < count; i++) {
-      const plane = (previous[i] = planes[i]);
-      const bit = 1 << i;
-      this._drawUIBits(context, bit, plane.outside ? 0 : bit, plane);
-    }
-    previous.length = count;
-    this._activeUIBits = bits;
-    return this._getReceiverStates(context, pass, receiver.material.shaderData, bits);
-  }
-
-  private _getReceiverStates(
-    context: RenderContext,
+    element: RenderElement,
     pass: ShaderPass,
-    data: ShaderData,
-    bits: number
-  ): RenderStateElementMap {
-    const stencil = this._getEnabledStencil(pass, data);
-    if (!stencil) return BasicResources.getUIMaskReadStates(bits);
-
-    const combinable = this._mergeReceiverStencil(stencil, bits);
-    const states = this._receiverStates;
-    if (stencil.writeMask & bits && !this._warnedWriteMask) {
-      Logger.warn("UI mask stencil bits are reserved. Receiver writes to those bits are ignored.");
-      this._warnedWriteMask = true;
+    passIndex: number,
+    maskType: RenderQueueMaskType
+  ): MaskDrawState | false | undefined {
+    const state = this._drawState;
+    // SpriteMask's increment/decrement draws must leave the outer mask preparation alone.
+    if (maskType !== RenderQueueMaskType.No) {
+      state.renderStates = BasicResources.getMaskTypeRenderStates(maskType);
+      return state;
     }
-    if (!combinable && !this._warnedReceiver) {
-      Logger.warn(
-        "Receiver stencil comparison or operations cannot be safely combined with UIMask. UI clipping takes precedence."
-      );
-      this._warnedReceiver = true;
-    }
-    if (
-      states[Key.StencilStateWriteMask] &&
-      ((states[Key.StencilStateCompareFunctionFront] !== CompareFunction.Never &&
-        (stencil.passOperationFront !== StencilOperation.Keep ||
-          stencil.zFailOperationFront !== StencilOperation.Keep)) ||
-        (states[Key.StencilStateCompareFunctionBack] !== CompareFunction.Never &&
-          (stencil.passOperationBack !== StencilOperation.Keep ||
-            stencil.zFailOperationBack !== StencilOperation.Keep)))
-    ) {
-      context.stencilAttachment._hasStencilWritten = true;
-    }
-    return states;
-  }
 
-  private _mergeReceiverStencil(stencil: StencilState, bits: number): boolean {
-    const writeMask = stencil.writeMask & ~bits & 0xff;
-    const userMask = stencil.mask & 0xff;
-    const front = normalizeCompare(stencil.compareFunctionFront, userMask);
-    const back = normalizeCompare(stencil.compareFunctionBack, userMask);
-    const { Always, Equal, Never } = CompareFunction;
-    const compare = front === Never ? back : front;
-    const sharedCompare = front === back || front === Never || back === Never;
-    const keep = StencilOperation.Keep;
-    const combinable =
-      sharedCompare &&
-      (compare === Always || compare === Never || (compare === Equal && !(userMask & bits))) &&
-      (!writeMask ||
-        (stencil.failOperationFront === keep &&
-          stencil.failOperationBack === keep &&
-          isBitIndependent(stencil.passOperationFront) &&
-          isBitIndependent(stencil.passOperationBack) &&
-          isBitIndependent(stencil.zFailOperationFront) &&
-          isBitIndependent(stencil.zFailOperationBack)));
-    const mask = combinable && compare === Equal ? bits | userMask : bits;
-    const writable = combinable ? writeMask : 0;
-    const states = this._receiverStates;
-    states[Key.StencilStateMask] = mask;
-    states[Key.StencilStateWriteMask] = writable;
-    const userRef = Math.max(0, Math.min(255, stencil.referenceValue | 0));
-    states[Key.StencilStateReferenceValue] = bits | (userRef & (mask | writable) & ~bits);
-    states[Key.StencilStateCompareFunctionFront] = front === Never ? Never : Equal;
-    states[Key.StencilStateCompareFunctionBack] = back === Never ? Never : Equal;
-    states[Key.StencilStateFailOperationFront] = states[Key.StencilStateFailOperationBack] = keep;
-    states[Key.StencilStatePassOperationFront] = writable ? stencil.passOperationFront : keep;
-    states[Key.StencilStatePassOperationBack] = writable ? stencil.passOperationBack : keep;
-    states[Key.StencilStateZFailOperationFront] = writable ? stencil.zFailOperationFront : keep;
-    states[Key.StencilStateZFailOperationBack] = writable ? stencil.zFailOperationBack : keep;
-    return combinable;
-  }
-
-  resetUIMasks(): void {
-    this._uiMasks.length = 0;
-    this._activeUIBits = 0;
-  }
-
-  clearUIMasks(context: RenderContext): void {
-    if (this._activeUIBits) {
-      this._drawUIBits(context, this._activeUIBits, 0);
-      this.resetUIMasks();
-    }
-  }
-
-  /** Draw either the mask's effective quad or a fullscreen triangle initializing the suffix bits. */
-  private _drawUIBits(context: RenderContext, bits: number, reference: number, plane?: UIStencilPlane): void {
-    const engine = context.camera.engine;
-    const resources = engine._basicResources;
-    const material = resources.uiMaskStencilMaterial;
-    const pass = material.shader.subShaders[0].passes[plane ? 0 : 1];
-    const data = this._uiData;
-    const macros = Shader._compileMacros;
-    ShaderMacroCollection.unionCollection(material.shaderData._macroCollection, engine._macroCollection, macros);
-    if (plane) {
-      Matrix.multiply(context.overlayMaskViewProjection ?? context.viewProjectionMatrix, plane.world, this._maskMVP);
-      data.setMatrix("renderElement_MaskMVP", this._maskMVP);
-      if (plane.texture) {
-        macros.enable(MaskManager._spriteMacro);
-        data.setVector4("renderElement_MaskUV", plane.uv);
-        data.setVector4("renderElement_MaskSampling", plane.sampling);
-        data.setTexture("renderElement_MaskTexture", plane.texture);
+    const mask = element._mask?.getPass(passIndex);
+    if (mask === false) return false;
+    const stencil = mask?.stencil;
+    if (stencil) {
+      if (context.hasStencil && this._activeStencil !== stencil) {
+        this.clearMask(context, stage);
       }
+      const prepared = mask.prepare(context, element);
+      if (prepared !== false) this._activeStencil = stencil;
+      return prepared;
     }
-    const program = pass._getShaderProgram(engine, macros);
-    if (!program.isValid) return;
-    program.bind();
-    program.regroupUniformBlocks();
-    program.uploadAll(program.renderElementUniformBlock, data);
-    program.uploadMultiGroupUniforms(undefined, undefined, undefined, material.shaderData, data);
-    pass._renderState._applyStates(
-      engine,
-      false,
-      pass._renderStateDataMap,
-      material.shaderData,
-      BasicResources.getUIMaskWriteStates(bits, reference),
-      data
-    );
-    const mesh = plane ? resources.uiMaskQuad : resources.blitMesh;
-    engine._hardwareRenderer.drawPrimitive(mesh._primitive, mesh.subMesh, program);
-    if (plane?.texture) data.setTexture("renderElement_MaskTexture", null);
+
+    const { maskInteraction } = element;
+    if (
+      maskInteraction !== SpriteMaskInteraction.None ||
+      pass._renderState.stencilState.enabled ||
+      pass._renderStateDataMap[Key.StencilStateEnabled]
+    ) {
+      const data = element.material.shaderData;
+      if (maskInteraction !== SpriteMaskInteraction.None) {
+        this.drawMask(context, stage, element.maskLayer);
+        state.renderStates = BasicResources.getMaskInteractionRenderStates(maskInteraction);
+      } else if (this._getEnabledStencil(pass, data)) {
+        this._clearActiveStencil(context);
+        if (this.isReadStencil(pass, data)) this.clearMask(context, stage);
+      }
+      context.stencilAttachment._hasStencilWritten ||= this.isStencilWritten(pass, data);
+      if (maskInteraction !== SpriteMaskInteraction.None) return state;
+    }
+
+    if (!mask) return;
+    const prepared = mask.prepare(context, element);
+    if (prepared && prepared.releaseShaderData) this._releaseMaskShaderData = prepared.releaseShaderData;
+    return prepared;
+  }
+
+  /** The bound target keeps its Stencil contents after this view. */
+  _finishMasks(context: RenderContext, stage: string): void {
+    this.clearMask(context, stage);
+    this._releaseMaskShaderData?.();
+    this._releaseMaskShaderData = undefined;
+  }
+
+  /** The caller discards the bound attachment, so only the CPU state needs resetting. */
+  _discardMaskStencil(): void {
+    this._activeStencil?.reset();
+    this._activeStencil = undefined;
+  }
+
+  private _clearActiveStencil(context: RenderContext): void {
+    this._activeStencil?.clear(context);
+    this._activeStencil = undefined;
   }
 
   drawMask(context: RenderContext, pipelineStageTagValue: string, maskLayer: SpriteMaskLayer): void {
-    this.clearUIMasks(context);
+    this._clearActiveStencil(context);
     const incrementMaskQueue = MaskManager.getMaskIncrementRenderQueue();
     const decrementMaskQueue = MaskManager.getMaskDecrementRenderQueue();
 
@@ -239,7 +163,7 @@ export class MaskManager {
   }
 
   clearMask(context: RenderContext, pipelineStageTagValue: string): void {
-    this.clearUIMasks(context);
+    this._clearActiveStencil(context);
     const preMaskLayer = this._preMaskLayer;
     if (preMaskLayer !== SpriteMaskLayer.Nothing) {
       if (context.stencilAttachment._hasStencilWritten) {
@@ -266,17 +190,7 @@ export class MaskManager {
     }
   }
 
-  depthOnlyHasEffect(pass: ShaderPass, data: ShaderData): boolean {
-    const depth = pass._renderState.depthState;
-    depth._applyShaderDataValue(pass._renderStateDataMap, data);
-    const compare = depth.enabled ? depth.compareFunction : CompareFunction.Always;
-    return (
-      (depth.enabled && depth.writeEnabled && compare !== CompareFunction.Never) ||
-      this.isStencilWritten(pass, data, compare)
-    );
-  }
-
-  isStencilWritten(pass: ShaderPass, data: ShaderData, depthCompare?: CompareFunction): boolean {
+  isStencilWritten(pass: ShaderPass, data: ShaderData): boolean {
     const stencil = this._getEnabledStencil(pass, data);
     if (!stencil || !(stencil.writeMask & 0xff)) return false;
     const mask = stencil.mask & 0xff;
@@ -285,15 +199,13 @@ export class MaskManager {
         normalizeCompare(stencil.compareFunctionFront, mask),
         stencil.failOperationFront,
         stencil.zFailOperationFront,
-        stencil.passOperationFront,
-        depthCompare
+        stencil.passOperationFront
       ) ||
       canWriteStencil(
         normalizeCompare(stencil.compareFunctionBack, mask),
         stencil.failOperationBack,
         stencil.zFailOperationBack,
-        stencil.passOperationBack,
-        depthCompare
+        stencil.passOperationBack
       )
     );
   }
@@ -321,7 +233,9 @@ export class MaskManager {
     const allSpriteMasks = this._allSpriteMasks;
     allSpriteMasks.length = 0;
     allSpriteMasks.garbageCollection();
-    this._uiMasks.length = 0;
+    this._discardMaskStencil();
+    this._releaseMaskShaderData?.();
+    this._releaseMaskShaderData = undefined;
   }
 
   private _queueSpriteMask(mask: SpriteMask, queue: RenderQueue): void {
@@ -381,23 +295,11 @@ function canWriteStencil(
   compare: CompareFunction,
   fail: StencilOperation,
   zFail: StencilOperation,
-  pass: StencilOperation,
-  depthCompare?: CompareFunction
+  pass: StencilOperation
 ): boolean {
   const keep = StencilOperation.Keep;
   return (
     (compare !== CompareFunction.Always && fail !== keep) ||
-    (compare !== CompareFunction.Never &&
-      ((depthCompare !== CompareFunction.Always && zFail !== keep) ||
-        (depthCompare !== CompareFunction.Never && pass !== keep)))
-  );
-}
-
-function isBitIndependent(op: StencilOperation): boolean {
-  return (
-    op === StencilOperation.Keep ||
-    op === StencilOperation.Zero ||
-    op === StencilOperation.Replace ||
-    op === StencilOperation.Invert
+    (compare !== CompareFunction.Never && (zFail !== keep || pass !== keep))
   );
 }

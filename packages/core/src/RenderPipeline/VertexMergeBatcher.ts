@@ -1,4 +1,4 @@
-import { SpriteMask, SpriteMaskInteraction, SpriteRenderer } from "../2d";
+import { SpriteMask } from "../2d";
 import { ShaderTagKey, type SubShader } from "../shader";
 import { RenderElement } from "./RenderElement";
 
@@ -13,20 +13,18 @@ export class VertexMergeBatcher {
   }
 
   static canBatchSprite(preElement: RenderElement, curElement: RenderElement): boolean {
-    const preRenderer = <SpriteRenderer>preElement.component;
-    const renderer = <SpriteRenderer>curElement.component;
-    const clip = preElement._uiClip;
-    if (clip !== curElement._uiClip) return false;
+    return (
+      preElement.maskInteraction === curElement.maskInteraction &&
+      preElement.maskLayer === curElement.maskLayer &&
+      VertexMergeBatcher.canBatch(preElement, curElement)
+    );
+  }
 
-    // UI coverage belongs to the shared ancestor scope; scene sprites use layer/interaction.
+  static canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
     return (
       preElement.subChunk!.chunk === curElement.subChunk!.chunk &&
       preElement.texture === curElement.texture &&
       preElement.material === curElement.material &&
-      (clip !== null ||
-        (preRenderer.maskInteraction === renderer.maskInteraction &&
-          (preRenderer.maskInteraction === SpriteMaskInteraction.None ||
-            preRenderer.maskLayer === renderer.maskLayer))) &&
       !VertexMergeBatcher.disablesBatching(curElement.subShader)
     );
   }
