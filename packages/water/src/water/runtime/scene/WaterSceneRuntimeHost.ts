@@ -113,6 +113,7 @@ export interface WaterSceneRuntimeHostOptions {
   readonly root: Entity;
   readonly cacheEntryLimit?: number;
   readonly cacheBudgetBytes?: number;
+  readonly cacheIdleEntryLimit?: number;
   readonly waterLayer?: Layer;
   /** Bounds CPU/GPU staging pressure for scenes that prepare several large Bodies at once. */
   readonly maximumConcurrentBodyPreparations?: number;
@@ -459,7 +460,8 @@ export class WaterSceneRuntimeHost {
       createLookAuthoringPort: (lookId) => this._createLookAuthoringPort(lookId),
       readEnvironmentSnapshot: () => this._environmentSnapshot,
       compileCacheEntryLimit: options.cacheEntryLimit,
-      compileCacheBudgetBytes: options.cacheBudgetBytes
+      compileCacheBudgetBytes: options.cacheBudgetBytes,
+      compileCacheIdleEntryLimit: options.cacheIdleEntryLimit
     });
     const loader = this._loader;
     this.loader = Object.freeze({

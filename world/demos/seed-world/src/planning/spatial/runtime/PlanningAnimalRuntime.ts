@@ -441,7 +441,7 @@ export class PlanningAnimalRuntime implements SeedWorldAnimalService {
       const root = this.parent.createChild("Seed animals");
       const system = new AnimalSystem(12, 0.8, 192),
         crowd = new GroundAnimalCrowd();
-      system.addMotionStep((dt) => crowd.advance(dt));
+      bindAnimalCrowdMotionStep(system, crowd);
       candidate = {
         root,
         system,
@@ -2313,4 +2313,8 @@ function animalWakeDistance(visibleDistance: number, asset: ResolvedAnimalAsset)
     asset.config.scale *
     Math.max(1, ...Object.values(asset.profile.skills).map((skill) => pace(skill.tree)));
   return visibleDistance + Math.max(Math.min(64, visibleDistance * 0.25), speed * DISTANT_ANIMAL_UPDATE_SECONDS);
+}
+
+function bindAnimalCrowdMotionStep(system: AnimalSystem, crowd: GroundAnimalCrowd): void {
+  system.addMotionStep((dt) => crowd.advance(dt));
 }

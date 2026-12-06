@@ -747,10 +747,14 @@ export class BuildingRuntime extends Script {
       this.entries.length = 0;
       this.residency!.desired.clear();
       this.publishedTerrain = terrain;
+      if (this.host) (this.host as { terrain?: ConstructionTerrainSource }).terrain = terrain;
       this.applied = appliedRevision;
       BuildingRuntime.clearInputCache(this);
       for (const entry of entries) {
         entry.signature = signatures.get(entry)!;
+        if (entry.kind === "profile" && entry.detailInput && terrain) {
+          entry.detailInput.terrain = terrain;
+        }
         this.views.set(entry.frame, entry);
         if (entry.kind === "profile") this.entries.push(entry);
         this.acceptEntrance(entry);

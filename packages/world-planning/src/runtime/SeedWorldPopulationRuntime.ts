@@ -2101,6 +2101,18 @@ export class SeedWorldPopulationRuntime {
     }
   }
 
+  /** Materials owned by population that may borrow Terrain normal atlases. */
+  getTerrainBoundMaterials(): readonly Material[] {
+    const materials: Material[] = [];
+    for (const material of this._detailMaterials.values()) {
+      if (!material.destroyed) materials.push(material);
+    }
+    if (this._forwardGrassMaterial && !this._forwardGrassMaterial.destroyed) {
+      materials.push(this._forwardGrassMaterial);
+    }
+    return materials;
+  }
+
   /**
    * Returns immutable Producer-owned sparse instances for semantic world queries.
    * Dense grass and flower fields intentionally remain addressable as Brush resources rather than per-blade objects.

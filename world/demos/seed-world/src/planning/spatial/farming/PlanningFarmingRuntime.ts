@@ -309,6 +309,22 @@ export class PlanningFarmingRuntime {
     if (this.disposed || !this.land) return;
     this.land.refreshTerrain(fields);
   }
+  /** Release references to the previous published scene immediately while a local terrain tween animates. */
+  rebindPublishedScene(current: PublishedPlanningSeedScene): void {
+    const previous = this.waterCurrent ?? this.current;
+    if (
+      this.disposed ||
+      !previous ||
+      this.options.readCurrent() !== current ||
+      previous.world !== current.world ||
+      previous.masonry !== current.masonry
+    )
+      return;
+    this.current = current;
+    this.groundingCurrent = current;
+    this.waterCurrent = current;
+    this.revision = current.revision;
+  }
   /** Rebind an accepted local terrain/water view without recreating the farm or its save state. */
   refreshTerrain(
     current: PublishedPlanningSeedScene,
@@ -361,6 +377,8 @@ export class PlanningFarmingRuntime {
     )
       return;
     // The initialization/vegetation tasks still own the same retained world.
+    this.current = current;
+    this.groundingCurrent = current;
     this.waterCurrent = current;
     this.revision = current.revision;
     const waterKey = `${this.options.water.system.revision}:${this.options.water.system.runtimeState.effectiveEnabled}`;

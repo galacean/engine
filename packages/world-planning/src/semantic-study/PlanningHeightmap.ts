@@ -52,7 +52,7 @@ interface GroundSurface extends PlanningGroundSurface {
   raster?: Float32Array;
   published?: PlanningHeightmap;
   materializing: boolean;
-  releaseSparseBackground(): void;
+  releaseSparseBackground(published?: PlanningHeightmap): void;
 }
 const groundSurfaces = new Map<string, GroundSurface>();
 const surfaceSnapshots = new WeakMap<IslandPlan, GroundSurface>();
@@ -96,9 +96,9 @@ function groundSurface(plan: IslandPlan): GroundSurface {
   }
   const spacingX = plan.parameters.width / (resolution - 1),
     spacingZ = plan.parameters.depth / (resolution - 1),
-    ground = createPlanningGroundSampler(plan),
     sparse = new Map<number, number | (() => number)>(),
     measured = { backgroundSamples: 0 };
+  let ground: ReturnType<typeof createPlanningGroundSampler> | undefined = createPlanningGroundSampler(plan);
   seedBridgeLandingVertices(plan, ground, sparse, resolution, spacingX, spacingZ, () => measured.backgroundSamples++);
   const scratchPoint = { x: 0, z: 0 };
   const surface: GroundSurface = {
@@ -107,9 +107,10 @@ function groundSurface(plan: IslandPlan): GroundSurface {
     work: measured,
     materializing: false,
     prepareBounds: (bounds) => {
-      ground.prepareBounds?.(bounds);
+      ground?.prepareBounds?.(bounds);
     },
     materializeFullGrid: (out: Float32Array) => {
+      if (!ground) return;
       for (let z = 0; z < resolution; z++) {
         const row = z * resolution;
         scratchPoint.z = z * spacingZ;
@@ -124,8 +125,15 @@ function groundSurface(plan: IslandPlan): GroundSurface {
         }
       }
     },
-    releaseSparseBackground: () => {
+    releaseSparseBackground: (published?: PlanningHeightmap) => {
       sparse.clear();
+      if (published) {
+        surface.published = published;
+        surface.raster = published.heights;
+        ground = undefined;
+      } else if (surface.published && surface.raster) {
+        ground = undefined;
+      }
     },
     vertex(x, z) {
       const index = z * resolution + x;
@@ -135,9 +143,9 @@ function groundSurface(plan: IslandPlan): GroundSurface {
         if (surface.materializing) {
           scratchPoint.x = x * spacingX;
           scratchPoint.z = z * spacingZ;
-          value = Math.fround(ground(scratchPoint));
+          value = Math.fround(ground!(scratchPoint));
         } else {
-          value = Math.fround(ground({ x: x * spacingX, z: z * spacingZ }));
+          value = Math.fround(ground!({ x: x * spacingX, z: z * spacingZ }));
           sparse.set(index, value);
         }
         measured.backgroundSamples++;
@@ -153,7 +161,7 @@ function groundSurface(plan: IslandPlan): GroundSurface {
     background = (p: PlanPoint) => sampleTerrainGrid(grid, p.x, p.z, surface.vertex);
   groundSurfaces.set(key, surface);
   surfaceSnapshots.set(plan, surface);
-  if (groundSurfaces.size > 2) groundSurfaces.delete(groundSurfaces.keys().next().value!);
+  if (groundSurfaces.size > 1) groundSurfaces.delete(groundSurfaces.keys().next().value!);
   return surface;
 }
 
@@ -270,7 +278,7 @@ function lakeDepthBounds(before: IslandPlan, after: IslandPlan, resolution: numb
 function retain(key: string, map: PlanningHeightmap): void {
   terrains.delete(key);
   terrains.set(key, map);
-  if (terrains.size > 2) terrains.delete(terrains.keys().next().value!);
+  if (terrains.size > 1) terrains.delete(terrains.keys().next().value!);
 }
 
 /** Read an already compiled raster without turning a cached 2D restore into terrain work. */
@@ -387,7 +395,7 @@ export function planningHeightmap(plan: IslandPlan): PlanningHeightmap {
       decodeScale
     };
     const map = { ...data, sample: heightSampler(data) };
-    surface.releaseSparseBackground();
+    surface.releaseSparseBackground(map);
     measured.timings.encoding = performance.now() - stageStarted;
     measured.timings.total = performance.now() - started;
     rawSources.set(map, { plan, heights: rawHeights });
@@ -581,9 +589,7 @@ export function adoptPlanningHeightmap(plan: IslandPlan, data: Omit<PlanningHeig
   retain(key, map);
   const surface = surfaceSnapshots.get(plan);
   if (surface) {
-    surface.published = map;
-    surface.raster = map.heights;
-    surface.releaseSparseBackground();
+    surface.releaseSparseBackground(map);
   }
   return map;
 }

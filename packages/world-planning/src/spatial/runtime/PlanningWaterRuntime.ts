@@ -207,6 +207,7 @@ export class PlanningWaterRuntime {
         waterLayer: WorldLayer.Water,
         cacheEntryLimit: 24,
         cacheBudgetBytes: 128 * 1024 * 1024,
+        cacheIdleEntryLimit: 0,
         maximumConcurrentBodyPreparations: 4,
         yieldBetweenBodyPreparationBatches: true,
         reflection: {

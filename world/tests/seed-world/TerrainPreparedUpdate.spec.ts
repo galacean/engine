@@ -460,3 +460,51 @@ it("keeps a frame's decode temporary until that Region is formally submitted", (
   expect(f.binding.heightSamplingSource!.regionHeightDecode[1]).toBe(20);
   f.binding.destroy();
 });
+
+it("does not retain TerrainClipmapRegionSource payloads inside TerrainPuddleHydrologyCompiler mappings", () => {
+  const regionSource = {
+    ...source("region"),
+    normalSamples: new Uint8Array(25 * 2).fill(128)
+  };
+  const compiler = new TerrainPuddleHydrologyCompiler([regionSource], 1024);
+  const grid = (compiler as unknown as { _grid: { sourceMappings: readonly Record<string, unknown>[] } })._grid;
+  expect(grid.sourceMappings).toHaveLength(1);
+  expect("source" in grid.sourceMappings[0]!).toBe(false);
+  expect(grid.sourceMappings[0]!.regionId).toBe("region");
+  expect(grid.sourceMappings[0]!.heightDecodeOffset).toBe(regionSource.heightDecodeOffset);
+  expect(grid.sourceMappings[0]!.heightDecodeScale).toBe(regionSource.heightDecodeScale);
+
+  const patch = {
+    regionId: "region",
+    sampleOrigin: [2, 2] as const,
+    sampleSize: [1, 1] as const,
+    samples: new Uint16Array([0])
+  };
+  const updated = compiler.updateHeightRegions([patch]);
+  expect(updated.regions).toHaveLength(1);
+  expect(updated.regions[0]!.id).toBe("region");
+});
+
+it("destroys retired normal and puddle textures on finalize so no zombie atlas textures accumulate", () => {
+  const f = fixture();
+  const initialNormal = f.binding.material.shaderData.getTexture("material_TerrainNormalAtlas")!;
+  const initialPuddle = f.binding.material.shaderData.getTexture("material_TerrainPuddleAtlas")!;
+  expect(initialNormal.destroyed).toBe(false);
+  expect(initialPuddle.destroyed).toBe(false);
+
+  const next = { ...f.sources[0], heightSamples: f.sources[0].heightSamples.slice() };
+  next.heightSamples[12] = 0;
+  const update = f.binding.prepareRegionUpdate!({ sources: [next] });
+  update.commit();
+  update.finalize();
+
+  expect(initialNormal.destroyed).toBe(true);
+  expect(initialPuddle.destroyed).toBe(true);
+  const activeNormal = f.binding.material.shaderData.getTexture("material_TerrainNormalAtlas")!;
+  const activePuddle = f.binding.material.shaderData.getTexture("material_TerrainPuddleAtlas")!;
+  expect(activeNormal).not.toBe(initialNormal);
+  expect(activePuddle).not.toBe(initialPuddle);
+  expect(activeNormal.destroyed).toBe(false);
+  expect(activePuddle.destroyed).toBe(false);
+  f.binding.destroy();
+});

@@ -2287,6 +2287,8 @@ export async function mountSeedWorldDemo(
               const accepted = publication!.current!;
               if (!accepted.world.getLiveTerrainFields?.()) {
                 farmingHost?.runtime?.refreshTerrain(accepted, source?.session.document.revision);
+              } else {
+                farmingHost?.runtime?.rebindPublishedScene(accepted);
               }
               animals!.synchronize(
                 accepted.plan,

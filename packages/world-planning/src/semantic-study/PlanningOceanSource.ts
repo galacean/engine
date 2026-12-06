@@ -21,16 +21,21 @@ const domainMasks = new Map<string, Uint8Array>();
 function retain<T>(cache: Map<string, T>, key: string, value: T): T {
   cache.delete(key);
   cache.set(key, value);
-  if (cache.size > 2) cache.delete(cache.keys().next().value!);
+  if (cache.size > 1) cache.delete(cache.keys().next().value!);
   return value;
 }
 const cache = new WeakMap<PlanningHeightmap, OceanWaterCompiledTransferV1>();
 const descriptors = new WeakMap<PlanningHeightmap, OceanWaterBodyDescriptorV1>();
-/** Ocean has one datum; inland rivers keep their own longitudinal water profiles. */
-export function planningOceanDescriptor(plan: IslandPlan): OceanWaterBodyDescriptorV1 {
-  const height = planningHeightmap(plan);
-  const previous = descriptors.get(height);
-  if (previous) return previous;
+function oceanContentKey(nearshore: OceanWaterBodyDescriptorV1["config"]["nearshoreDescriptor"]): string {
+  return JSON.stringify([
+    nearshore.grid,
+    nearshore.waterLevel,
+    nearshore.outsidePolicy,
+    numericContentIdentity(nearshore.bedHeights),
+    nearshore.wetSource.kind === "mask" && numericContentIdentity(nearshore.wetSource.mask)
+  ]);
+}
+function buildPlanningOceanDescriptor(plan: IslandPlan, height: PlanningHeightmap): OceanWaterBodyDescriptorV1 {
   const resolution = height.resolution;
   const bedHeights = height.heights.slice(),
     mask = new Uint8Array(bedHeights.length);
@@ -50,7 +55,7 @@ export function planningOceanDescriptor(plan: IslandPlan): OceanWaterBodyDescrip
     if (!mask[i]) bedHeights[i] = 0;
   }
   const ocean = OceanNearshoreOutsidePolicy.DeepOcean;
-  const descriptor: OceanWaterBodyDescriptorV1 = createImmutableWaterSnapshot({
+  return createImmutableWaterSnapshot({
     schemaVersion: 2,
     id: "planning-ocean",
     config: {
@@ -77,6 +82,13 @@ export function planningOceanDescriptor(plan: IslandPlan): OceanWaterBodyDescrip
       }
     }
   });
+}
+/** Ocean has one datum; inland rivers keep their own longitudinal water profiles. */
+export function planningOceanDescriptor(plan: IslandPlan): OceanWaterBodyDescriptorV1 {
+  const height = planningHeightmap(plan);
+  const previous = descriptors.get(height);
+  if (previous) return previous;
+  const descriptor = buildPlanningOceanDescriptor(plan, height);
   descriptors.set(height, descriptor);
   return descriptor;
 }
@@ -96,15 +108,9 @@ export function compilePlanningOcean(plan: IslandPlan): OceanWaterCompiledTransf
   const height = planningHeightmap(plan);
   let result = cache.get(height);
   if (!result) {
-    const descriptor = planningOceanDescriptor(plan);
-    const nearshore = descriptor.config.nearshoreDescriptor;
-    const key = JSON.stringify([
-      nearshore.grid,
-      nearshore.waterLevel,
-      nearshore.outsidePolicy,
-      numericContentIdentity(nearshore.bedHeights),
-      nearshore.wetSource.kind === "mask" && numericContentIdentity(nearshore.wetSource.mask)
-    ]);
+    // Build the transient descriptor without pinning 5 MB (bedHeights + mask) in `descriptors` WeakMap.
+    const descriptor = descriptors.get(height) ?? buildPlanningOceanDescriptor(plan, height);
+    const key = oceanContentKey(descriptor.config.nearshoreDescriptor);
     result = compiledByContent.get(key);
     if (!result) result = createImmutableWaterSnapshot(OceanWaterCompiledResource.compileForTransfer(descriptor));
     retain(compiledByContent, key, result);
@@ -115,7 +121,12 @@ export function compilePlanningOcean(plan: IslandPlan): OceanWaterCompiledTransf
 /** Publish worker output under the same canonical terrain snapshot. */
 export function adoptPlanningOcean(plan: IslandPlan, data: OceanWaterCompiledTransferV1): void {
   const height = planningHeightmap(plan);
-  if (!cache.has(height)) cache.set(height, createImmutableWaterSnapshot(data));
+  const snapshot = cache.get(height) ?? createImmutableWaterSnapshot(data);
+  if (!cache.has(height)) cache.set(height, snapshot);
+  const nearshore = snapshot.data?.config?.nearshoreDescriptor;
+  if (nearshore) {
+    retain(compiledByContent, oceanContentKey(nearshore), snapshot);
+  }
 }
 export function preparedPlanningOcean(plan: IslandPlan): OceanWaterCompiledTransferV1 {
   const data = cache.get(planningHeightmap(plan));

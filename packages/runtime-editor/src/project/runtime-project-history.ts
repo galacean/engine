@@ -26,11 +26,88 @@ export interface HistoryMove {
   direction: HistoryDirection;
   transactionIds: readonly string[];
 }
+export interface RuntimeProjectHistoryOptions {
+  readonly maxEntries?: number;
+  readonly maxBytes?: number;
+}
+
+const DEFAULT_MAX_HISTORY_ENTRIES = 50;
+const DEFAULT_MAX_HISTORY_BYTES = 16 * 1024 * 1024;
+
+function cloneProjectContent(content: string | Uint8Array | undefined): string | Uint8Array | undefined {
+  if (content === undefined || typeof content === "string") return content;
+  return content.slice();
+}
+
+function cloneUndoItem(item: RuntimeProjectUndo[number], stripGuards = false): RuntimeProjectUndo[number] {
+  if ("directories" in item) {
+    return { directories: item.directories?.slice() };
+  }
+  if ("document" in item && item.document !== undefined) {
+    return { document: item.document, content: item.content };
+  }
+  const clonedFile = item.file && structuredClone(item.file);
+  const clonedContent = cloneProjectContent(item.content);
+  if (stripGuards || !item.sceneChanges) {
+    return {
+      path: item.path,
+      file: clonedFile,
+      content: clonedContent
+    };
+  }
+  return {
+    path: item.path,
+    file: clonedFile,
+    content: clonedContent,
+    sceneChanges: {
+      fromContent: item.sceneChanges.fromContent,
+      entities: item.sceneChanges.entities?.slice(),
+      components: item.sceneChanges.components?.slice(),
+      roots: item.sceneChanges.roots
+    }
+  };
+}
+
+function cloneUndoPatch(patch: RuntimeProjectUndo, stripGuards = false): RuntimeProjectUndo {
+  return patch.map((item) => cloneUndoItem(item, stripGuards));
+}
+
+function measureHistoryBytes(entries: readonly RecordEntry[]): number {
+  let bytes = 0;
+  const seenStrings = new Set<string>();
+  const addContent = (content: string | Uint8Array | undefined): void => {
+    if (content === undefined) return;
+    if (typeof content === "string") {
+      if (seenStrings.has(content)) return;
+      seenStrings.add(content);
+      // UTF-16 worst-case V8 TwoByteString footprint (matches Scene JSON containing non-ASCII names).
+      bytes += content.length * 2;
+      return;
+    }
+    bytes += content.byteLength;
+  };
+  for (const entry of entries) {
+    for (const item of entry.before) {
+      if ("content" in item) addContent(item.content);
+    }
+    for (const item of entry.after) {
+      if ("content" in item) addContent(item.content);
+    }
+  }
+  return bytes;
+}
 
 /** Session authoring history. Simulation writes and resource-cache fills are not edits. */
 export class RuntimeProjectHistory {
+  private readonly maxEntries: number;
+  private readonly maxBytes: number;
   private undo: RecordEntry[] = [];
   private redo: RecordEntry[] = [];
+
+  constructor(options: RuntimeProjectHistoryOptions = {}) {
+    this.maxEntries = options.maxEntries ?? DEFAULT_MAX_HISTORY_ENTRIES;
+    this.maxBytes = options.maxBytes ?? DEFAULT_MAX_HISTORY_BYTES;
+  }
   query() {
     const view = (entries: RecordEntry[]) =>
       entries
@@ -69,7 +146,7 @@ export class RuntimeProjectHistory {
       throw new Error(
         `History ${move.direction} requires the contiguous next transaction IDs in execution order; query history first`
       );
-    return structuredClone(
+    return cloneUndoPatch(
       compact(
         move.transactionIds.flatMap((_, i) => {
           const entry = stack[stack.length - 1 - i]!;
@@ -134,24 +211,64 @@ export class RuntimeProjectHistory {
       }
       // The paired snapshots already retain both versions. Store only IDs in
       // history; construct the source guard lazily when producing an undo patch.
-      const withoutGuards = (patch: RuntimeProjectUndo): RuntimeProjectUndo =>
+      // Preserve immutable string references and deduplicate against existing
+      // undo snapshots for the same path/document so sequential or oscillating
+      // edits never retain duplicate multi-megabyte scene JSON allocations.
+      const reuseString = (kind: "path" | "document", key: string, value: string): string => {
+        for (let i = this.undo.length - 1; i >= 0; i--) {
+          const entry = this.undo[i]!;
+          for (const side of [entry.after, entry.before]) {
+            for (const item of side) {
+              if (
+                kind === "path" &&
+                "path" in item &&
+                item.path === key &&
+                typeof item.content === "string" &&
+                item.content === value
+              ) {
+                return item.content;
+              }
+              if (
+                kind === "document" &&
+                "document" in item &&
+                item.document === key &&
+                typeof item.content === "string" &&
+                item.content === value
+              ) {
+                return item.content;
+              }
+            }
+          }
+        }
+        return value;
+      };
+      const deduplicateStrings = (patch: RuntimeProjectUndo): RuntimeProjectUndo =>
         patch.map((item) => {
-          if (!("path" in item)) return item;
-          const { sceneChanges, ...snapshot } = item;
-          return snapshot;
+          if ("path" in item && typeof item.content === "string") {
+            return { ...item, content: reuseString("path", item.path, item.content) };
+          }
+          if ("document" in item && item.document !== undefined && typeof item.content === "string") {
+            return { ...item, content: reuseString("document", item.document, item.content) };
+          }
+          return item;
         });
+      const storedBefore = deduplicateStrings(cloneUndoPatch(before, true));
+      const storedAfter = deduplicateStrings(cloneUndoPatch(after, true));
       this.undo.push({
         transactionId,
         paths: before.map((entry) =>
           "path" in entry ? entry.path : "document" in entry ? entry.document : "project.directories"
         ),
-        before: structuredClone(withoutGuards(before)),
-        after: structuredClone(withoutGuards(after)),
+        before: storedBefore,
+        after: storedAfter,
         mutations: structuredClone(mutations),
         runtime: "pending",
         runtimeErrors: []
       });
-      if (this.undo.length > 50) this.undo.splice(0, this.undo.length - 50);
+      if (this.undo.length > this.maxEntries) this.undo.splice(0, this.undo.length - this.maxEntries);
+      while (this.undo.length > 1 && measureHistoryBytes(this.undo) > this.maxBytes) {
+        this.undo.shift();
+      }
       this.redo = [];
     }
   }
@@ -246,7 +363,7 @@ export function projectHistoryPatches(
         : {}),
       path,
       file: prevFile && structuredClone(prevFile),
-      content: prevContent === undefined ? undefined : structuredClone(prevContent)
+      content: cloneProjectContent(prevContent)
     });
     after.push({
       ...(tracked
@@ -261,7 +378,7 @@ export function projectHistoryPatches(
         : {}),
       path,
       file: candFile && structuredClone(candFile),
-      content: candContent === undefined ? undefined : structuredClone(candContent)
+      content: cloneProjectContent(candContent)
     });
   }
   for (const document of new Set([
@@ -318,7 +435,7 @@ export function projectHistoryPatch(
         : {}),
       path,
       file: b.get(path) && structuredClone(b.get(path)!),
-      content: right === undefined ? undefined : structuredClone(right)
+      content: cloneProjectContent(right)
     });
   }
   for (const document of new Set([...Object.keys(from.documents ?? {}), ...Object.keys(to.documents ?? {})]))

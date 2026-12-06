@@ -46,6 +46,6 @@ export function vegetationCoverage(
     )
   };
   cache.set(key, result);
-  if (cache.size > 3) cache.delete(cache.keys().next().value!);
+  if (cache.size > 2) cache.delete(cache.keys().next().value!);
   return result;
 }
