@@ -1,13 +1,15 @@
 import {
   CameraClearFlags,
-  DisorderedArray,
+  type Camera,
   Entity,
   Layer,
   Pointer,
   PointerEventData,
   PointerEventEmitter,
   Scene,
+  type Ray,
   Vector2,
+  Vector4,
   registerPointerEventEmitter
 } from "@galacean/engine";
 import { UICanvas } from "..";
@@ -25,6 +27,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
 
   private static _MAX_PATH_DEPTH = 2048;
   private static _viewportPoint = new Vector2();
+  private static readonly _rayFar = new Vector4();
   private static _tempSet: Set<number> = new Set();
   private static _path: Entity[] = [];
   private static _tempArray0: Entity[] = [];
@@ -47,16 +50,19 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
       const scene = scenes[i];
       if (!scene.isActive || scene.destroyed) continue;
       const componentsManager = scene._componentsManager;
-      let canvasElements = componentsManager._overlayCanvases as DisorderedArray<UICanvas>;
-      // Overlay projects onto XY. Its picking line passes through every Z at this screen point.
-      ray.origin.set(position.x, scene.engine.canvas.height - position.y, 0);
-      ray.direction.set(0, 0, -1);
-      for (let j = canvasElements.length - 1; j >= 0; j--) {
-        if (canvasElements.get(j)._raycast(ray, hitResult, Infinity, Layer.Everything)) {
-          this._updateRaycast(hitResult.component, pointer);
-          return;
+      const overlayCanvases = componentsManager._overlayCanvases;
+      if (overlayCanvases?.length) {
+        // Overlay projects onto XY. Its picking line passes through every Z at this screen point.
+        ray.origin.set(position.x, scene.engine.canvas.height - position.y, 0);
+        ray.direction.set(0, 0, -1);
+        for (let j = overlayCanvases.length - 1; j >= 0; j--) {
+          if (overlayCanvases.get(j)._raycast(ray, hitResult, Infinity, Layer.Everything)) {
+            this._updateRaycast(hitResult.component, pointer);
+            return;
+          }
         }
       }
+      const canvasElements = componentsManager._canvases;
 
       const cameras = componentsManager._activeCameras;
       for (let j = cameras.length - 1; j >= 0; j--) {
@@ -71,27 +77,28 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
         ) {
           continue;
         }
-        const viewportPoint = camera.screenToViewportPoint(position, UIPointerEventEmitter._viewportPoint);
-        const rayLength = camera._viewportPointToRaySegment(viewportPoint, ray);
+        if (canvasElements?.length) {
+          const viewportPoint = camera.screenToViewportPoint(position, UIPointerEventEmitter._viewportPoint);
+          const rayLength = this._viewportPointToRaySegment(camera, viewportPoint, ray);
 
-        canvasElements = componentsManager._canvases as DisorderedArray<UICanvas>;
-        const { isOrthographic, cullingMask } = camera;
-        const { worldPosition, worldForward } = camera.entity.transform;
-        for (let k = 0, n = canvasElements.length; k < n; k++) {
-          canvasElements.get(k)._updateSortDistance(isOrthographic, worldPosition, worldForward);
-        }
-        canvasElements.sort(UIPointerEventEmitter._compareRaycastOrder);
-        // Update registry indices after sorting.
-        for (let k = 0, n = canvasElements.length; k < n; k++) {
-          canvasElements.get(k)._canvasIndex = k;
-        }
-        // Fully tied canvases may differ in hit and draw order.
-        for (let k = 0, n = canvasElements.length; k < n; k++) {
-          const canvas = canvasElements.get(k);
-          if (!canvas._canDispatchEvent(camera)) continue;
-          if (canvas._raycast(ray, hitResult, rayLength, cullingMask, camera)) {
-            this._updateRaycast(hitResult.component, pointer);
-            return;
+          const { isOrthographic, cullingMask } = camera;
+          const { worldPosition, worldForward } = camera.entity.transform;
+          for (let k = 0, n = canvasElements.length; k < n; k++) {
+            canvasElements.get(k)._updateSortDistance(isOrthographic, worldPosition, worldForward);
+          }
+          canvasElements.sort(UIPointerEventEmitter._compareRaycastOrder);
+          // Update registry indices after sorting.
+          for (let k = 0, n = canvasElements.length; k < n; k++) {
+            canvasElements.get(k)._canvasIndex = k;
+          }
+          // Fully tied canvases may differ in hit and draw order.
+          for (let k = 0, n = canvasElements.length; k < n; k++) {
+            const canvas = canvasElements.get(k);
+            if (!canvas._canDispatchEvent(camera)) continue;
+            if (canvas._raycast(ray, hitResult, rayLength, cullingMask, camera)) {
+              this._updateRaycast(hitResult.component, pointer);
+              return;
+            }
           }
         }
         if (camera.clearFlags & CameraClearFlags.Color) {
@@ -172,6 +179,22 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
 
   override dispose(): void {
     this._enteredPath.length = this._pressedPath.length = this._draggedPath.length = 0;
+  }
+
+  private _viewportPointToRaySegment(camera: Camera, point: Vector2, ray: Ray): number {
+    const inverse = camera._getInvViewProjMat();
+    const x = 2 * point.x - 1;
+    const y = 1 - 2 * point.y;
+    const origin = ray.origin.set(x, y, -1).transformCoordinate(inverse);
+    const far = UIPointerEventEmitter._rayFar.set(x, y, 1, 1);
+    Vector4.transform(far, inverse, far);
+    // Keep the far point homogeneous so an infinite far plane still yields a finite direction.
+    const { w } = far;
+    const direction = ray.direction.set(far.x - w * origin.x, far.y - w * origin.y, far.z - w * origin.z);
+    const length = direction.length();
+    if (length === 0) return 0;
+    direction.scale(1 / length);
+    return w > 0 ? length / w : Infinity;
   }
 
   private _updateRaycast(element: UIRenderer | null, pointer: Pointer | null = null): void {

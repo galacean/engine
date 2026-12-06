@@ -1,7 +1,8 @@
 import { Entity, Matrix, Ray, ShaderData, ShaderDataGroup, Vector2, Vector4 } from "@galacean/engine";
-import { UIMaskMode } from "../enums/UIMaskMode";
-import type { UIMask } from "./advanced/UIMask";
-import { containsMaskPoint, maskCanvasRect, MaskPlane } from "./mask/MaskPlane";
+import { UIMaskMode } from "../../../enums/UIMaskMode";
+import type { UIMask } from "../UIMask";
+import { containsMaskPoint, maskCanvasRect, ResolvedUIMask } from "./ResolvedUIMask";
+import { UIMaskRenderData } from "./UIMaskRenderData";
 
 /** A shader slot maps the screen sample to the unit square of an effective mask rectangle. */
 class RectSlot {
@@ -10,7 +11,7 @@ class RectSlot {
   outside = false;
 
   /** Intersect in this slot's axes only if both projected rectangles have matching edge directions. */
-  fold(plane: MaskPlane, insideBounds: Vector4): boolean {
+  fold(plane: ResolvedUIMask, insideBounds: Vector4): boolean {
     if (!this.foldable || !plane.rectangular || plane.outside) return false;
     const m = this.inverse.elements;
     const p = plane.corners;
@@ -33,7 +34,6 @@ class RectSlot {
     const bottom = Math.max(0, y + Math.min(dy, 0) + Math.min(ey, 0));
     const top = Math.min(1, y + Math.max(dy, 0) + Math.max(ey, 0));
     if (left >= right || bottom >= top) {
-      // An empty intersection still fits this slot. Keep its axes for classifying deeper masks.
       insideBounds.set(Infinity, Infinity, -Infinity, -Infinity);
       return true;
     }
@@ -45,30 +45,25 @@ class RectSlot {
   }
 }
 
-export class UIClipScope {
+export class UIMaskChain {
   private static _pickVersion = -1;
   private static _nextId = 0;
-  static readonly empty = new UIClipScope(null);
-  readonly id = UIClipScope._nextId++;
+  static readonly empty = new UIMaskChain(null);
   readonly depth: number;
-  readonly planes: MaskPlane[] = [];
+  // Draws with this mask chain share the resolved clip for the current view.
+  readonly renderData = new UIMaskRenderData(UIMaskChain._nextId++);
   readonly insideBounds = new Vector4(-Infinity, -Infinity, Infinity, Infinity);
-  readonly stencilInsideBounds = new Vector4(-Infinity, -Infinity, Infinity, Infinity);
-  stencilCulledEnd = 0;
-  stencilOverflow = false;
-  private _stencilMasks?: UIMask[];
-  shaderData: ShaderData | null = null;
+  culledEnd = 0;
   /** Exclusive renderer index after this branch in the canvas traversal. */
   subtreeEnd = 0;
-  private readonly _plane = new MaskPlane();
+  private readonly _plane = new ResolvedUIMask();
   private readonly _slots: RectSlot[] = [];
   private readonly _directions = new Vector4();
-  private _sprite: MaskPlane | null = null;
+  private _sprite: ResolvedUIMask | null = null;
   private _planeVersion = -1;
   private _validPlane = false;
   private _version = -1;
   private _canvasVersion = -1;
-  private _canvasUsesStencil = false;
   private _coplanar = false;
   private readonly _canvasBounds = new Vector4();
   private static readonly _maskRect = new Vector4();
@@ -76,30 +71,26 @@ export class UIClipScope {
   private _uploadedRectCount = 0;
 
   constructor(
-    readonly parent: UIClipScope | null,
+    readonly parent: UIMaskChain | null,
     private readonly _mask?: UIMask
   ) {
     this.depth = parent ? parent.depth + 1 : 0;
   }
 
   resolve(vp: Matrix | null, aspect: number, version: number, overlayOrigin?: Vector2): void {
-    if (this === UIClipScope.empty || this._version === version) return;
+    if (this === UIMaskChain.empty || this._version === version) return;
     this._version = version;
     const bounds = this.insideBounds;
     bounds.set(-Infinity, -Infinity, Infinity, Infinity);
-    this.planes.length = 0;
-    let culledEnd = 0;
-    this.stencilCulledEnd = 0;
-    this.stencilOverflow = false;
-    const capped = this.stencilInsideBounds;
-    capped.copyFrom(bounds);
-    const active = this.depth > 8 ? (this._stencilMasks ??= []) : undefined;
-    if (active) active.length = 0;
+    const clip = this.renderData;
+    const planes = clip.planes;
+    planes.length = 0;
+    this.culledEnd = 0;
     this._sprite = null;
     this._rectCount = 0;
     let sprites = 0;
     const ancestors = traversal;
-    for (let scope: UIClipScope = this; scope.parent; scope = scope.parent) ancestors.push(scope);
+    for (let chain: UIMaskChain = this; chain.parent; chain = chain.parent) ancestors.push(chain);
     for (let i = ancestors.length - 1; i >= 0; i--) {
       const ancestor = ancestors[i];
       const plane = ancestor._plane;
@@ -110,18 +101,11 @@ export class UIClipScope {
       if (!ancestor._validPlane) {
         if (plane.outside) continue;
         bounds.set(Infinity, Infinity, -Infinity, -Infinity);
-        culledEnd ||= ancestor.subtreeEnd;
-        if (this.planes.length < 8) {
-          capped.copyFrom(bounds);
-          this.stencilCulledEnd = ancestor.subtreeEnd;
-          break;
-        }
-        this.stencilOverflow = true;
-        continue;
+        this.culledEnd = ancestor.subtreeEnd;
+        break;
       }
-      this.planes.push(plane);
+      planes.push(plane);
       if (!plane.outside) this._intersectInside(plane);
-      if (this.planes.length <= 8) active?.push(ancestor._mask!);
       if (plane.texture) {
         this._sprite = plane;
         sprites++;
@@ -144,40 +128,23 @@ export class UIClipScope {
       }
       if (bounds.x >= bounds.z || bounds.y >= bounds.w) {
         bounds.set(Infinity, Infinity, -Infinity, -Infinity);
-        culledEnd ||= ancestor.subtreeEnd;
-      }
-      if (this.planes.length <= 8) {
-        capped.copyFrom(bounds);
-        if (culledEnd) {
-          this.stencilCulledEnd = culledEnd;
-          break;
-        }
-      } else {
-        this.stencilOverflow = true;
-        if (this._rectCount > 3 || sprites > 1) break;
+        this.culledEnd = ancestor.subtreeEnd;
+        break;
       }
     }
     ancestors.length = 0;
-    if ((culledEnd || this.planes.length) && this._rectCount <= 3 && sprites <= 1) {
-      const data = (this.shaderData ??= new ShaderData(ShaderDataGroup.RenderElement));
-      if (culledEnd) {
-        // A stencil-only pass can still submit the first eight masks of an empty shader intersection.
-        data.setMatrix(rectProperties[0], emptyRect);
-        data.setVector4("renderElement_UIMaskDirections", this._directions.set(1, 0, 0, 0));
-        data.setTexture("renderElement_UIMaskTexture", null);
-      } else {
-        this._updateShaderData(data);
-      }
-      const used = culledEnd ? 1 : this._rectCount;
-      for (let i = used; i < this._uploadedRectCount; i++) data.setMatrix(rectProperties[i], null!);
-      this._uploadedRectCount = used;
+    if (planes.length && bounds.x <= bounds.z && this._rectCount <= 3 && sprites <= 1) {
+      const data = (clip.shaderData ??= new ShaderData(ShaderDataGroup.RenderElement));
+      this._updateShaderData(data);
+      for (let i = this._rectCount; i < this._uploadedRectCount; i++) data.setMatrix(rectProperties[i], null!);
+      this._uploadedRectCount = this._rectCount;
     } else {
-      this.shaderData = null;
+      clip.shaderData = null;
       this._uploadedRectCount = 0;
     }
   }
 
-  private _intersectInside(plane: MaskPlane): void {
+  private _intersectInside(plane: ResolvedUIMask): void {
     const b = plane.bounds;
     const bounds = this.insideBounds;
     bounds.set(Math.max(bounds.x, b.x), Math.max(bounds.y, b.y), Math.min(bounds.z, b.z), Math.min(bounds.w, b.w));
@@ -213,28 +180,24 @@ export class UIClipScope {
       );
     };
     return (
-      this.planes.length > 0 &&
+      this.renderData.planes.length > 0 &&
       (nx !== 0 || ny !== 0 || nz !== 0) &&
       onCanvas(receiver) &&
-      this.planes.every((plane) => plane.outside || onCanvas(plane.world))
+      this.renderData.planes.every((plane) => plane.outside || onCanvas(plane.world))
     );
   }
 
   /** Intersect with Inside ancestors in the same plane as the canvas and receiver. */
-  clipCanvasRect(canvas: Entity, bounds: Vector4, usesStencil = !this.shaderData): boolean {
-    if (this === UIClipScope.empty) return true;
+  clipCanvasRect(canvas: Entity, bounds: Vector4): boolean {
+    if (this === UIMaskChain.empty) return true;
     const clip = this._canvasBounds;
-    const capped = usesStencil && this.stencilOverflow;
-    if (this._canvasVersion !== this._version || this._canvasUsesStencil !== capped) {
-      this._canvasUsesStencil = capped;
+    if (this._canvasVersion !== this._version) {
       this._canvasVersion = this._version;
       this._coplanar = true;
       clip.set(-Infinity, -Infinity, Infinity, Infinity);
-      const rect = UIClipScope._maskRect;
-      let scope: UIClipScope = this;
-      for (let i = capped ? this._stencilMasks!.length : this.depth; i > 0; i--) {
-        const mask = capped ? this._stencilMasks![i - 1] : scope._mask!;
-        scope = scope.parent!;
+      const rect = UIMaskChain._maskRect;
+      for (let chain: UIMaskChain = this; chain.parent; chain = chain.parent) {
+        const mask = chain._mask!;
         if (mask.mode === UIMaskMode.VisibleOutside) continue;
         if (!maskCanvasRect(mask, canvas, rect)) {
           this._coplanar = false;
@@ -258,28 +221,14 @@ export class UIClipScope {
     return true;
   }
 
-  contains(
-    ray: Ray,
-    overlay: boolean,
-    maxDistance: number,
-    vp?: Matrix,
-    usesShaderMask = true,
-    aspect = 1,
-    overlayOrigin?: Vector2
-  ): boolean {
-    let capped: UIMask[] | undefined;
-    if (this.depth > 8) {
-      // Input runs before rendering. Reclassify this view with a version distinct from canvas traversals.
-      this.resolve(vp ?? null, aspect, --UIClipScope._pickVersion, overlayOrigin);
-      const stencil = !usesShaderMask || !this.shaderData;
-      const bounds = stencil ? this.stencilInsideBounds : this.insideBounds;
-      if (bounds.x > bounds.z || bounds.y > bounds.w) return false;
-      if (stencil && this.stencilOverflow) capped = this._stencilMasks;
-    }
-    let scope: UIClipScope = this;
-    for (let i = capped ? capped.length : this.depth; i > 0; i--) {
-      const mask = capped ? capped[i - 1] : scope._mask!;
-      scope = scope.parent!;
+  resolveForPicking(vp: Matrix | undefined, aspect: number, overlayOrigin?: Vector2): void {
+    // Input may run before the canvas has prepared this view for rendering.
+    this.resolve(vp ?? null, aspect, --UIMaskChain._pickVersion, overlayOrigin);
+  }
+
+  contains(ray: Ray, overlay: boolean, maxDistance: number, vp?: Matrix, overlayOrigin?: Vector2): boolean {
+    for (let chain: UIMaskChain = this; chain.parent; chain = chain.parent) {
+      const mask = chain._mask!;
       if (
         containsMaskPoint(mask, ray, overlay, maxDistance, vp, overlayOrigin) ===
         (mask.mode === UIMaskMode.VisibleOutside)
@@ -290,8 +239,6 @@ export class UIClipScope {
   }
 }
 
-const traversal: UIClipScope[] = [];
+const traversal: UIMaskChain[] = [];
 
-// Every sample maps to (-1, 0, 1, 0), outside the left edge with zero gradient.
-const emptyRect = new Matrix(0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0);
 const rectProperties = ["renderElement_UIMaskRect0", "renderElement_UIMaskRect1", "renderElement_UIMaskRect2"];

@@ -1,6 +1,5 @@
 import { RenderElement, Utils, Vector4 } from "@galacean/engine";
 
-import type { UIClipScope } from "./UIClipScope";
 import type { UIRenderer } from "./UIRenderer";
 
 /**
@@ -14,7 +13,7 @@ import type { UIRenderer } from "./UIRenderer";
  *
  * `depth` is a global tag, not a spatial group: distant elements at the same visual layer
  * share the same depth and get clustered together. Once depth is assigned, sort by
- * (depth, material, texture, clip scope, hierarchyIndex) — visual order is locked, batching is the
+ * (depth, material, texture, clip ID, hierarchyIndex) — visual order is locked, batching is the
  * by-product of materials clustering within each depth band.
  *
  * A 10×10 grid indexes the projected receiver bounds for the current view.
@@ -76,7 +75,7 @@ export class UIBatchSorter {
       const element = elements[i];
       const bounds = (element.component as UIRenderer)[boundsKey];
       const materialId = element.material.instanceId;
-      const clipId = (element._uiClip as UIClipScope | null)?.id ?? 0;
+      const clipId = element._mask?.id ?? 0;
       const textureId = element.texture ? element.texture.instanceId : 0;
 
       const entry = entries[i];
@@ -163,7 +162,7 @@ export class UIBatchSorter {
 
 type GridCell = SortEntry[];
 
-// materialId/textureId/bounds are flattened from RenderElement to avoid
+// Material, texture, clip ID and bounds are flattened to avoid
 // multi-hop property access in the hot inner loop and the sort comparator.
 class SortEntry {
   element: RenderElement;

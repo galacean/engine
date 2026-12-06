@@ -111,7 +111,7 @@ export class Image extends UIRenderer implements ISpriteRenderer {
       }
       this._dirtyUpdateFlag |= ImageUpdateFlags.WorldVolumeUVAndColor;
       if (value) {
-        this._retainOwnedResource(value);
+        this._addResourceReferCount(value, 1);
         value._updateFlagManager.addListener(this._onSpriteChange);
         this.shaderData.setTexture(UIRenderer._textureProperty, value.texture);
       } else {
@@ -193,7 +193,8 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     }
   }
 
-  protected override _getEffectiveMaterial(): Material | null {
+  /** @internal */
+  override _getEffectiveMaterial(): Material | null {
     const material = this.getMaterial();
     if (material?.destroyed) return this._engine._getUIDefaultMaterial();
     return material?.shader ? material : null;

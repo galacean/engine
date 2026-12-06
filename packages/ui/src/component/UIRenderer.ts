@@ -5,11 +5,10 @@ import {
   Entity,
   EntityModifyFlags,
   Matrix,
-  PipelineStage,
+  ReplacementFailureStrategy,
   Ray,
   Renderer,
   RendererUpdateFlags,
-  RenderQueueType,
   RenderElement,
   type Vector2,
   ShaderMacroCollection,
@@ -19,10 +18,11 @@ import {
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import type { BoundingBox, Camera, Material, PrimitiveChunkManager, Scene, SubShader } from "@galacean/engine";
+import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import { Utils } from "../Utils";
-import { intersectRayXYPlane } from "./mask/MaskPlane";
-import { UIClipScope } from "./UIClipScope";
+import { intersectRayXYPlane } from "./advanced/mask/ResolvedUIMask";
+import { UIMaskChain } from "./advanced/mask/UIMaskChain";
+import { getForwardUIClipSupport, UIClipSupport } from "./advanced/mask/UIMaskClipMode";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
@@ -86,7 +86,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   _subChunk;
   /** @internal */
   @ignoreClone
-  _clipScope = UIClipScope.empty;
+  _maskChain = UIMaskChain.empty;
   private _raycastEnabled: boolean = true;
   protected _color: Color = new Color(1, 1, 1, 1);
 
@@ -131,7 +131,7 @@ export class UIRenderer extends Renderer implements IGraphics {
    * @internal
    */
   override _canBatch(preElement, curElement): boolean {
-    return VertexMergeBatcher.canBatchSprite(preElement, curElement);
+    return preElement._mask?.id === curElement._mask?.id && VertexMergeBatcher.canBatch(preElement, curElement);
   }
 
   /**
@@ -184,7 +184,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   override _onDisableInScene(): void {
     this._overrideUpdate && this.scene!._componentsManager.removeOnUpdateRenderers(this);
     this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
-    this._clipScope = UIClipScope.empty;
+    this._maskChain = UIMaskChain.empty;
     this._rootCanvas?.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
     Utils.cleanRootCanvas(this);
     Utils.cleanGroup(this);
@@ -265,31 +265,23 @@ export class UIRenderer extends Renderer implements IGraphics {
     super._render(context);
   }
 
-  /**
-   * @internal
-   */
-  _usesShaderUIMask(overlay: boolean, camera?: Camera | null, depthPassEnabled = false): boolean {
-    const material = this._getEffectiveMaterial();
-    if (!material) return false;
-    const subShader = this._getRenderSubShader(overlay ? null : camera, material);
-    return !!subShader && shaderMaskSupport(subShader, material, overlay, depthPassEnabled, this.scene!);
-  }
-
   /** @internal Select the subshader used to classify this receiver before preparing its geometry. */
   _getRenderSubShader(camera?: Camera | null, material = this._getEffectiveMaterial()): SubShader | null {
     if (!material) return null;
     const original = material.shader.subShaders[0];
     const replacement = camera?._replacementShader;
-    return replacement
-      ? replacement._getReplacementSubShader(
-          original,
-          camera._replacementSubShaderTag,
-          camera._replacementFailureStrategy
-        )
-      : original;
+    if (!replacement) return original;
+    const tag = camera._replacementSubShaderTag;
+    if (!tag) return replacement.subShaders[0];
+    const value = original.getTagValue(tag);
+    for (const candidate of replacement.subShaders) {
+      if (candidate.getTagValue(tag) === value) return candidate;
+    }
+    return camera._replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader ? original : null;
   }
 
-  protected _getEffectiveMaterial(): Material | null {
+  /** @internal */
+  _getEffectiveMaterial(): Material | null {
     const material = this.getMaterial();
     return material && !material.destroyed && material.shader ? material : null;
   }
@@ -319,25 +311,26 @@ export class UIRenderer extends Renderer implements IGraphics {
     if (curDistance !== null) {
       const hitPointWorld = ray.getPoint(curDistance, UIRenderer._tempVec30);
       const overlay = minDistance === -Infinity;
-      if (
-        this._hitTest(localPosition) &&
-        this._clipScope.contains(
-          ray,
-          overlay,
-          maxDistance,
-          vp,
-          this._clipScope.depth <= 8 || this._usesShaderUIMask(overlay, camera),
-          aspect,
-          overlayOrigin
-        )
-      ) {
-        out.component = this;
-        out.distance = Math.abs(curDistance);
-        out.entity = this.entity;
-        out.normal.copyFrom(normal);
-        out.point.copyFrom(hitPointWorld);
-        return true;
+      if (!this._hitTest(localPosition)) return false;
+      const maskChain = this._maskChain;
+      if (maskChain.depth) {
+        const material = this._getEffectiveMaterial();
+        const subShader = this._getRenderSubShader(camera, material);
+        const support =
+          material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
+        if (!(support & UIClipSupport.Stencil)) {
+          maskChain.resolveForPicking(vp, aspect, overlayOrigin);
+          const clip = maskChain.renderData;
+          if (clip.planes.length && (!clip.shaderData || !(support & UIClipSupport.Shader))) return false;
+        }
+        if (!maskChain.contains(ray, overlay, maxDistance, vp, overlayOrigin)) return false;
       }
+      out.component = this;
+      out.distance = Math.abs(curDistance);
+      out.entity = this.entity;
+      out.normal.copyFrom(normal);
+      out.point.copyFrom(hitPointWorld);
+      return true;
     }
     return false;
   }
@@ -365,7 +358,7 @@ export class UIRenderer extends Renderer implements IGraphics {
     //@ts-ignore
     this._color._onValueChanged = null;
     this._color = null!;
-    this._clipScope = UIClipScope.empty;
+    this._maskChain = UIMaskChain.empty;
   }
 }
 
@@ -374,27 +367,4 @@ export class UIRenderer extends Renderer implements IGraphics {
  */
 export enum UIRendererUpdateFlags {
   Color = 0x2
-}
-
-function shaderMaskSupport(
-  subShader: SubShader,
-  material: Material,
-  overlay: boolean,
-  depthPassEnabled: boolean,
-  scene: Scene
-): boolean {
-  let hasForward = false;
-  for (const pass of subShader.passes) {
-    const stage = pass.getTagValue("pipelineStage");
-    if (stage !== PipelineStage.Forward && !(depthPassEnabled && stage === PipelineStage.DepthOnly)) continue;
-    const queue = pass._renderState._getRenderQueueByShaderData(pass._renderStateDataMap, material.shaderData);
-    if (
-      (overlay && queue !== RenderQueueType.Transparent) ||
-      (stage === PipelineStage.DepthOnly && queue === RenderQueueType.Transparent)
-    )
-      continue;
-    if (RenderElement._passNeedsUIStencil(pass, material, scene, true)) return false;
-    hasForward ||= stage === PipelineStage.Forward;
-  }
-  return hasForward;
 }
