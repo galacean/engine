@@ -1,4 +1,4 @@
-import { Buffer, MeshTopology, ModelMesh, VertexAttribute } from "@galacean/engine";
+import { Buffer, MeshTopology, ModelMesh, Vector3, VertexAttribute } from "@galacean/engine";
 
 export interface ClothTopology {
   localPositions: number[];
@@ -17,12 +17,16 @@ export interface ClothTopology {
   normals: Float32Array | null;
 }
 
-export function readBufferBytes(buffer: Buffer, cache?: Map<Buffer, Uint8Array>): Uint8Array {
-  let bytes = cache?.get(buffer);
+const [_v0, _v1, _v2, _v3, _n1, _n2] = Array.from({ length: 6 }, () => new Vector3());
+const loadV = (p: number[], i: number, out: Vector3) => out.set(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
+const pairKey = (a: number, b: number, n: number): number => Math.min(a, b) * n + Math.max(a, b);
+
+function readBufferBytes(buf: Buffer, cache?: Map<Buffer, Uint8Array>): Uint8Array {
+  let bytes = cache?.get(buf);
   if (!bytes) {
-    bytes = buffer.readable && buffer.data ? buffer.data : new Uint8Array(buffer.byteLength);
-    if (!(buffer.readable && buffer.data)) buffer.getData(bytes);
-    cache?.set(buffer, bytes);
+    bytes = buf.readable && buf.data ? buf.data : new Uint8Array(buf.byteLength);
+    if (!(buf.readable && buf.data)) buf.getData(bytes);
+    cache?.set(buf, bytes);
   }
   return bytes;
 }
@@ -30,42 +34,76 @@ export function readBufferBytes(buffer: Buffer, cache?: Map<Buffer, Uint8Array>)
 export function readMeshAttribute(
   mesh: ModelMesh,
   name: VertexAttribute,
-  components: number,
+  comps: number,
   cache?: Map<Buffer, Uint8Array>
 ): Float32Array | null {
-  const el = mesh.getVertexElement(name),
-    count = mesh.vertexCount;
+  const el = mesh.getVertexElement(name);
+  const count = mesh.vertexCount;
   if (!el || !count) return null;
-  const binding = mesh.vertexBufferBindings[el.bindingIndex]!,
-    bytes = readBufferBytes(binding.buffer, cache);
+  const binding = mesh.vertexBufferBindings[el.bindingIndex]!;
+  const bytes = readBufferBytes(binding.buffer, cache);
   const { type, normalized, normalizedScaleFactor, size } = el._formatMetaInfo;
-  const data = mesh._getVertexTypedArray(bytes.buffer, type)!,
-    width = data.BYTES_PER_ELEMENT;
-  const offset = (el.offset + bytes.byteOffset) / width,
-    stride = binding.stride / width;
-  const result = new Float32Array(count * components);
+  const data = mesh._getVertexTypedArray(bytes.buffer, type)!;
+  const width = data.BYTES_PER_ELEMENT;
+  const off = (el.offset + bytes.byteOffset) / width;
+  const stride = binding.stride / width;
+  const out = new Float32Array(count * comps);
   for (let i = 0; i < count; i++) {
-    for (let k = 0, n = Math.min(components, size); k < n; k++) {
-      const value = data[offset + i * stride + k];
-      result[i * components + k] = normalized ? Math.max(-1, value * normalizedScaleFactor) : value;
+    for (let k = 0, n = Math.min(comps, size); k < n; k++) {
+      const v = data[off + i * stride + k];
+      out[i * comps + k] = normalized ? Math.max(-1, v * normalizedScaleFactor) : v;
     }
   }
-  return result;
+  return out;
 }
 
 export function readMeshIndices(
   mesh: ModelMesh,
   cache?: Map<Buffer, Uint8Array>
 ): Uint8Array | Uint16Array | Uint32Array | undefined {
-  const indexBinding = mesh._primitive.indexBufferBinding;
-  if (!indexBinding) return undefined;
-  const bytes = readBufferBytes(indexBinding.buffer, cache),
-    Type = [Uint8Array, Uint16Array, Uint32Array][indexBinding.format];
-  return new Type(bytes.buffer, bytes.byteOffset, bytes.byteLength / Type.BYTES_PER_ELEMENT);
+  const b = mesh._primitive.indexBufferBinding;
+  if (!b) return undefined;
+  const bytes = readBufferBytes(b.buffer, cache);
+  const T = [Uint8Array, Uint16Array, Uint32Array][b.format];
+  return new T(bytes.buffer, bytes.byteOffset, bytes.byteLength / T.BYTES_PER_ELEMENT);
 }
 
-function pairKey(a: number, b: number, count: number): number {
-  return Math.min(a, b) * count + Math.max(a, b);
+export function eachSubMeshTri(
+  mesh: ModelMesh,
+  strict: boolean,
+  cb: (sub: number, a: number, b: number, c: number) => void,
+  idx?: Uint8Array | Uint16Array | Uint32Array,
+  count = 0
+): void {
+  const restart = idx ? 2 ** (8 * idx.BYTES_PER_ELEMENT) - 1 : -1;
+  for (let i = 0, n = mesh.subMeshes.length; i < n; i++) {
+    const { start, count: len, topology: top } = mesh.subMeshes[i];
+    if (top !== MeshTopology.Triangles && top !== MeshTopology.TriangleStrip && top !== MeshTopology.TriangleFan) {
+      if (strict) throw new Error("Cloth requires triangle, triangle strip or triangle fan submeshes.");
+      continue;
+    }
+    for (let k = start, end = start + len, first = 0, second = 0, run = 0; k < end; k++) {
+      const v = idx ? idx[k] : k;
+      if (v === restart) {
+        run = 0;
+        continue;
+      }
+      if (strict && !(v < count)) throw new Error("Cloth triangle index exceeds the mesh vertex count.");
+      if (run === 0) first = v;
+      else if (run === 1) second = v;
+      else {
+        const flip = top === MeshTopology.TriangleStrip && run % 2 === 1;
+        cb(i, flip ? second : first, flip ? first : second, v);
+        if (top === MeshTopology.Triangles) {
+          run = 0;
+          continue;
+        }
+        if (top === MeshTopology.TriangleStrip) first = second;
+        second = v;
+      }
+      run++;
+    }
+  }
 }
 
 /** Read the uploaded layout, including meshes whose CPU vertex arrays were released. */
@@ -78,221 +116,141 @@ export function bakeTopology(
 ): ClothTopology {
   if (subMeshIndex >= mesh.subMeshes.length || subMeshIndex < -1)
     throw new RangeError(`Cloth subMeshIndex ${subMeshIndex} is out of bounds.`);
-  const count = mesh.vertexCount,
-    cache = new Map<Buffer, Uint8Array>(),
-    attr = (name: VertexAttribute, n: number) => readMeshAttribute(mesh, name, n, cache);
-  const positions = attr(VertexAttribute.Position, 3);
-  if (!positions || !count) throw new Error("Cloth requires an uploaded ModelMesh with POSITION vertices.");
-  const normals = attr(VertexAttribute.Normal, 3),
-    joints = skinned ? attr(VertexAttribute.BoneIndex, 4) : null,
-    weights = skinned ? attr(VertexAttribute.BoneWeight, 4) : null;
-
-  const localPositions: number[] = [],
-    renderMap = new Uint32Array(count),
-    normalGroups = new Uint32Array(count),
-    particles = new Map<string, number>(),
-    groups = new Map<string, number>();
+  const count = mesh.vertexCount;
+  const cache = new Map<Buffer, Uint8Array>();
+  const attr = (n: VertexAttribute, c: number) => readMeshAttribute(mesh, n, c, cache);
+  const pos = attr(VertexAttribute.Position, 3);
+  if (!pos || !count) throw new Error("Cloth requires an uploaded ModelMesh with POSITION vertices.");
+  const normals = attr(VertexAttribute.Normal, 3);
+  const joints = skinned ? attr(VertexAttribute.BoneIndex, 4) : null;
+  const weights = skinned ? attr(VertexAttribute.BoneWeight, 4) : null;
+  const localPositions: number[] = [];
+  const renderMap = new Uint32Array(count);
+  const normalGroups = new Uint32Array(count);
+  const particles = new Map<string, number>();
+  const groups = new Map<string, number>();
   for (let i = 0; i < count; i++) {
-    const j = 3 * i,
-      x = positions[j],
-      y = positions[j + 1],
-      z = positions[j + 2];
-    let key = weld ? `${x},${y},${z}` : "";
+    const j = 3 * i;
+    let key = weld ? `${pos[j]},${pos[j + 1]},${pos[j + 2]}` : "";
     if (weld && weights && joints) {
       const inf: string[] = [];
       for (let k = i * 4; k < i * 4 + 4; k++) if (weights[k]) inf.push(`${joints[k]}:${weights[k]}`);
       key += "|" + inf.sort().join(",");
     }
     if (weld && backstop && normals) key += `|${normals[j]},${normals[j + 1]},${normals[j + 2]}`;
-    let particle = weld ? particles.get(key) : undefined;
-    if (particle === undefined) {
-      particle = localPositions.length / 3;
-      localPositions.push(x, y, z);
-      if (weld) particles.set(key, particle);
+    let p = weld ? particles.get(key) : undefined;
+    if (p === undefined) {
+      p = localPositions.length / 3;
+      localPositions.push(pos[j], pos[j + 1], pos[j + 2]);
+      if (weld) particles.set(key, p);
     }
-    renderMap[i] = particle;
-    if (normals && weld) {
-      const gKey = `${particle}:${normals[j]},${normals[j + 1]},${normals[j + 2]}`;
-      let group = groups.get(gKey);
-      if (group === undefined) groups.set(gKey, (group = groups.size));
-      normalGroups[i] = group;
-    } else normalGroups[i] = particle;
+    renderMap[i] = p;
+    const gk = normals && weld ? `${p}:${normals[j]},${normals[j + 1]},${normals[j + 2]}` : "";
+    normalGroups[i] = gk ? (groups.get(gk) ?? groups.set(gk, groups.size).get(gk)!) : p;
   }
 
-  const indices = readMeshIndices(mesh, cache),
-    triangles: number[] = [],
-    stretch: number[] = [],
-    bend: number[] = [],
-    opposites = new Map<number, number>(),
-    stretchPairs = new Set<number>(),
-    edgeOpposites: number[] = [],
-    particlesCount = localPositions.length / 3,
-    activeMask = subMeshIndex >= 0 ? new Uint8Array(particlesCount) : null;
-  const edge = (a: number, b: number, opp: number) => {
-    const key = pairKey(a, b, particlesCount),
-      other = opposites.get(key);
+  const pCount = localPositions.length / 3;
+  const triangles: number[] = [];
+  const stretch: number[] = [];
+  const bend: number[] = [];
+  const opposites = new Map<number, number>();
+  const stretchPairs = new Set<number>();
+  const edgeOpposites: number[] = [];
+  const activeMask = subMeshIndex >= 0 ? new Uint8Array(pCount) : null;
+  const addEdge = (a: number, b: number, opp: number) => {
+    const key = pairKey(a, b, pCount);
+    const other = opposites.get(key);
     if (other === undefined) {
       opposites.set(key, opp);
       stretch.push(a, b);
       stretchPairs.add(key);
     } else if (other !== opp) edgeOpposites.push(a, b, other, opp);
   };
-  const restart = indices ? 2 ** (8 * indices.BYTES_PER_ELEMENT) - 1 : -1;
-  for (let i = 0, n = mesh.subMeshes.length; i < n; i++) {
-    const { start, count: length, topology } = mesh.subMeshes[i];
-    if (
-      topology !== MeshTopology.Triangles &&
-      topology !== MeshTopology.TriangleStrip &&
-      topology !== MeshTopology.TriangleFan
-    ) {
-      throw new Error("Cloth requires triangle, triangle strip or triangle fan submeshes.");
-    }
-    const simActive = subMeshIndex < 0 || i === subMeshIndex;
-    let first = 0,
-      second = 0,
-      run = 0;
-    for (let k = start, end = start + length; k < end; k++) {
-      const vertex = indices ? indices[k] : k;
-      if (vertex === restart) {
-        run = 0;
-        continue;
+  eachSubMeshTri(
+    mesh,
+    true,
+    (sub, a, b, c) => {
+      const [pa, pb, pc] = [renderMap[a], renderMap[b], renderMap[c]];
+      if (pa === pb || pb === pc || pc === pa) return;
+      triangles.push(a, b, c);
+      if (subMeshIndex < 0 || sub === subMeshIndex) {
+        if (activeMask) activeMask[pa] = activeMask[pb] = activeMask[pc] = 1;
+        addEdge(pa, pb, pc);
+        addEdge(pb, pc, pa);
+        addEdge(pc, pa, pb);
       }
-      if (!(vertex < count)) throw new Error("Cloth triangle index exceeds the mesh vertex count.");
-      if (run === 0) first = vertex;
-      else if (run === 1) second = vertex;
-      else {
-        const flip = topology === MeshTopology.TriangleStrip && run % 2 === 1,
-          a = flip ? second : first,
-          b = flip ? first : second,
-          pa = renderMap[a],
-          pb = renderMap[b],
-          pc = renderMap[vertex];
-        if (pa !== pb && pb !== pc && pc !== pa) {
-          triangles.push(a, b, vertex);
-          if (simActive) {
-            if (activeMask) activeMask[pa] = activeMask[pb] = activeMask[pc] = 1;
-            edge(pa, pb, pc);
-            edge(pb, pc, pa);
-            edge(pc, pa, pb);
-          }
-        }
-        if (topology === MeshTopology.Triangles) {
-          run = 0;
-          continue;
-        }
-        if (topology === MeshTopology.TriangleStrip) first = second;
-        second = vertex;
-      }
-      run++;
-    }
-  }
+    },
+    readMeshIndices(mesh, cache),
+    count
+  );
 
   const cornerWide = (p: number, a: number, b: number) => {
-    const ax = localPositions[3 * a] - localPositions[3 * p],
-      ay = localPositions[3 * a + 1] - localPositions[3 * p + 1],
-      az = localPositions[3 * a + 2] - localPositions[3 * p + 2];
-    const bx = localPositions[3 * b] - localPositions[3 * p],
-      by = localPositions[3 * b + 1] - localPositions[3 * p + 1],
-      bz = localPositions[3 * b + 2] - localPositions[3 * p + 2];
-    return (
-      ax * bx + ay * by + az * bz > 0.25 * Math.sqrt((ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz))
-    );
+    loadV(localPositions, p, _v0);
+    Vector3.subtract(loadV(localPositions, a, _v1), _v0, _v1);
+    Vector3.subtract(loadV(localPositions, b, _v2), _v0, _v2);
+    return Vector3.dot(_v1, _v2) > 0.25 * Math.sqrt(_v1.lengthSquared() * _v2.lengthSquared());
   };
-
   const shearKeys = new Set<number>();
   for (let i = 0; i < edgeOpposites.length; i += 4) {
-    const a = edgeOpposites[i],
-      b = edgeOpposites[i + 1],
-      c = edgeOpposites[i + 2],
-      d = edgeOpposites[i + 3],
-      pair = pairKey(c, d, particlesCount);
+    const [a, b, c, d] = [edgeOpposites[i], edgeOpposites[i + 1], edgeOpposites[i + 2], edgeOpposites[i + 3]];
+    const pair = pairKey(c, d, pCount);
     if (stretchPairs.has(pair)) continue;
-    const ax = localPositions[3 * a],
-      ay = localPositions[3 * a + 1],
-      az = localPositions[3 * a + 2];
-    const abx = localPositions[3 * b] - ax,
-      aby = localPositions[3 * b + 1] - ay,
-      abz = localPositions[3 * b + 2] - az;
-    const acx = localPositions[3 * c] - ax,
-      acy = localPositions[3 * c + 1] - ay,
-      acz = localPositions[3 * c + 2] - az;
-    const adx = localPositions[3 * d] - ax,
-      ady = localPositions[3 * d + 1] - ay,
-      adz = localPositions[3 * d + 2] - az;
-    const n1x = aby * acz - abz * acy,
-      n1y = abz * acx - abx * acz,
-      n1z = abx * acy - aby * acx;
-    const n2x = ady * abz - adz * aby,
-      n2y = adz * abx - adx * abz,
-      n2z = adx * aby - ady * abx;
-    const nDot = n1x * n2x + n1y * n2y + n1z * n2z,
-      n1Sq = n1x * n1x + n1y * n1y + n1z * n1z,
-      n2Sq = n2x * n2x + n2y * n2y + n2z * n2z;
+    loadV(localPositions, a, _v0);
+    Vector3.subtract(loadV(localPositions, b, _v1), _v0, _v1);
+    Vector3.subtract(loadV(localPositions, c, _v2), _v0, _v2);
+    Vector3.subtract(loadV(localPositions, d, _v3), _v0, _v3);
+    Vector3.cross(_v1, _v2, _n1);
+    Vector3.cross(_v3, _v1, _n2);
+    const [nDot, n1Sq, n2Sq] = [Vector3.dot(_n1, _n2), _n1.lengthSquared(), _n2.lengthSquared()];
     if (
       !(nDot > 0 && n1Sq > 0 && n2Sq > 0 && nDot * nDot > 0.81 * n1Sq * n2Sq) ||
       cornerWide(c, a, b) ||
       cornerWide(d, a, b)
-    ) {
+    )
       continue;
-    }
     stretchPairs.add(pair);
-    shearKeys.add(pairKey(a, b, particlesCount));
+    shearKeys.add(pairKey(a, b, pCount));
     shearKeys.add(pair);
     stretch.push(c, d);
   }
   let shearStart = stretch.length / 2;
   if (shearKeys.size > 0) {
-    const primary: number[] = [],
-      shear: number[] = [];
-    for (let i = 0; i < stretch.length; i += 2) {
-      const u = stretch[i],
-        v = stretch[i + 1];
-      (shearKeys.has(pairKey(u, v, particlesCount)) ? shear : primary).push(u, v);
-    }
+    const primary: number[] = [];
+    const shear: number[] = [];
+    for (let i = 0; i < stretch.length; i += 2)
+      (shearKeys.has(pairKey(stretch[i], stretch[i + 1], pCount)) ? shear : primary).push(stretch[i], stretch[i + 1]);
     shearStart = primary.length / 2;
     stretch.length = 0;
-    for (let i = 0; i < primary.length; i++) stretch.push(primary[i]);
-    for (let i = 0; i < shear.length; i++) stretch.push(shear[i]);
+    for (const v of primary) stretch.push(v);
+    for (const v of shear) stretch.push(v);
   }
   let inactiveParticles: Uint32Array | null = null;
   if (activeMask) {
-    let inactiveCount = 0;
-    for (let i = 0; i < particlesCount; i++) if (!activeMask[i]) inactiveCount++;
-    if (inactiveCount > 0) {
-      inactiveParticles = new Uint32Array(inactiveCount);
-      for (let i = 0, dst = 0; i < particlesCount; i++) if (!activeMask[i]) inactiveParticles[dst++] = i;
-    }
+    const inactive: number[] = [];
+    for (let i = 0; i < pCount; i++) if (!activeMask[i]) inactive.push(i);
+    if (inactive.length) inactiveParticles = new Uint32Array(inactive);
   }
-
-  const adj: number[][] = Array.from({ length: particlesCount }, () => []);
+  const adj: number[][] = Array.from({ length: pCount }, () => []);
   for (let i = 0; i < stretch.length; i += 2) {
     adj[stretch[i]].push(stretch[i + 1]);
     adj[stretch[i + 1]].push(stretch[i]);
   }
-  const bendPairs = new Set<number>(),
-    bendDegree = new Int32Array(particlesCount);
-  for (let v = 0; v < particlesCount; v++) {
-    const nbrs = adj[v],
-      vx = localPositions[3 * v],
-      vy = localPositions[3 * v + 1],
-      vz = localPositions[3 * v + 2];
+  const bendPairs = new Set<number>();
+  const bendDegree = new Int32Array(pCount);
+  for (let v = 0; v < pCount; v++) {
+    const nbrs = adj[v];
+    loadV(localPositions, v, _v0);
     for (let i = 0, n = nbrs.length; i < n; i++) {
-      const a = nbrs[i],
-        ux = vx - localPositions[3 * a],
-        uy = vy - localPositions[3 * a + 1],
-        uz = vz - localPositions[3 * a + 2],
-        uSq = ux * ux + uy * uy + uz * uz;
+      const a = nbrs[i];
+      Vector3.subtract(_v0, loadV(localPositions, a, _v1), _v1);
+      const uSq = _v1.lengthSquared();
       for (let j = i + 1; j < n; j++) {
-        const b = nbrs[j],
-          wx = localPositions[3 * b] - vx,
-          wy = localPositions[3 * b + 1] - vy,
-          wz = localPositions[3 * b + 2] - vz;
-        if (ux * wx + uy * wy + uz * wz <= 0) continue;
-        const cx = uy * wz - uz * wy,
-          cy = uz * wx - ux * wz,
-          cz = ux * wy - uy * wx;
-        if (cx * cx + cy * cy + cz * cz >= 0.0256 * uSq * (wx * wx + wy * wy + wz * wz)) continue;
-        const pair = pairKey(a, b, particlesCount);
+        const b = nbrs[j];
+        Vector3.subtract(loadV(localPositions, b, _v2), _v0, _v2);
+        if (Vector3.dot(_v1, _v2) <= 0) continue;
+        Vector3.cross(_v1, _v2, _n1);
+        if (_n1.lengthSquared() >= 0.0256 * uSq * _v2.lengthSquared()) continue;
+        const pair = pairKey(a, b, pCount);
         if (stretchPairs.has(pair) || bendPairs.has(pair)) continue;
         bendPairs.add(pair);
         bend.push(a, b);
@@ -303,9 +261,8 @@ export function bakeTopology(
     }
   }
   for (let i = 0; i < edgeOpposites.length; i += 4) {
-    const c = edgeOpposites[i + 2],
-      d = edgeOpposites[i + 3],
-      pair = pairKey(c, d, particlesCount);
+    const [c, d] = [edgeOpposites[i + 2], edgeOpposites[i + 3]];
+    const pair = pairKey(c, d, pCount);
     if (!stretchPairs.has(pair) && !bendPairs.has(pair) && (bendDegree[c] === 0 || bendDegree[d] === 0)) {
       bendPairs.add(pair);
       bend.push(c, d);

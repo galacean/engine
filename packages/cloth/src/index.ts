@@ -1,40 +1,45 @@
-export { Cloth } from "./Cloth";
-export type { ClothPin } from "./Cloth";
-export { ClothSimulationSpace } from "./ClothFrame";
-export { ClothRuntime } from "./ClothRuntime";
-export type { ClothRuntimeOptions } from "./ClothRuntime";
-export {
-  ClothSphereCollider,
-  ClothCapsuleCollider,
+import { Loader } from "@galacean/engine";
+import { Cloth, ClothPin, ClothSkinnedConstraints, Samples } from "./Cloth";
+import {
   ClothBoxCollider,
-  ClothPlaneCollider,
+  ClothCapsuleCollider,
+  ClothCollider,
   ClothConvexCollider,
   ClothHeightfieldCollider,
-  ClothMeshCollider
+  ClothMeshCollider,
+  ClothPlaneCollider,
+  ClothSphereCollider,
+  ClothWindZone,
+  ClothWindZoneMode
 } from "./ClothCollider";
-export type { ClothCollider } from "./ClothCollider";
-export { ClothWindZone, ClothWindZoneMode } from "./ClothWindZone";
-export type { ClothSkinnedConstraints, Samples } from "./Cloth";
+import { ClothSimulationSpace } from "./ClothFrame";
+import { ClothRuntime, ClothRuntimeOptions } from "./ClothRuntime";
 
-import { Loader } from "@galacean/engine";
-import { Cloth } from "./Cloth";
-import {
+export {
+  Cloth,
   ClothBoxCollider,
   ClothCapsuleCollider,
   ClothConvexCollider,
   ClothHeightfieldCollider,
   ClothMeshCollider,
   ClothPlaneCollider,
-  ClothSphereCollider
-} from "./ClothCollider";
-import { ClothWindZone } from "./ClothWindZone";
+  ClothRuntime,
+  ClothSimulationSpace,
+  ClothSphereCollider,
+  ClothWindZone,
+  ClothWindZoneMode
+};
+export type { ClothCollider, ClothPin, ClothRuntimeOptions, ClothSkinnedConstraints, Samples };
 
-Loader.registerClass("Cloth", Cloth);
-Loader.registerClass("ClothSphereCollider", ClothSphereCollider);
-Loader.registerClass("ClothCapsuleCollider", ClothCapsuleCollider);
-Loader.registerClass("ClothBoxCollider", ClothBoxCollider);
-Loader.registerClass("ClothPlaneCollider", ClothPlaneCollider);
-Loader.registerClass("ClothConvexCollider", ClothConvexCollider);
-Loader.registerClass("ClothHeightfieldCollider", ClothHeightfieldCollider);
-Loader.registerClass("ClothMeshCollider", ClothMeshCollider);
-Loader.registerClass("ClothWindZone", ClothWindZone);
+const CLASSES = {
+  Cloth,
+  ClothSphereCollider,
+  ClothCapsuleCollider,
+  ClothBoxCollider,
+  ClothPlaneCollider,
+  ClothConvexCollider,
+  ClothHeightfieldCollider,
+  ClothMeshCollider,
+  ClothWindZone
+};
+for (const [name, cls] of Object.entries(CLASSES)) Loader.registerClass(name, cls);
