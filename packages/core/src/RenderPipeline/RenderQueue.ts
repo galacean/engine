@@ -1,5 +1,5 @@
 import { Utils } from "../Utils";
-import { RenderQueueType, Shader } from "../shader";
+import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { BatcherManager } from "./BatcherManager";
@@ -29,6 +29,8 @@ export class RenderQueue {
   readonly elements = new Array<RenderElement>();
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
+  private readonly _compileMacros = new ShaderMacroCollection();
+
   constructor(public renderQueueType: RenderQueueType) {}
 
   pushRenderElement(element: RenderElement): void {
@@ -83,7 +85,13 @@ export class RenderQueue {
       const { shaderData: rendererData, instanceId: rendererId } = component;
       const { shaderData: materialData, instanceId: materialId } = material;
 
-      const compileMacros = Shader._compileMacros;
+      // Build compile macros once per element using this queue's own scratch collection so nested mask draws cannot clobber it.
+      const compileMacros = this._compileMacros;
+      ShaderMacroCollection.unionCollection(component._globalShaderMacro, materialData._macroCollection, compileMacros);
+      ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
+      if (isInstanced) {
+        compileMacros.enable(InstanceBuffer.gpuInstanceMacro);
+      }
 
       for (let j = 0, m = shaderPasses.length; j < m; j++) {
         const shaderPass = shaderPasses[j];
@@ -102,26 +110,16 @@ export class RenderQueue {
         const mask = maskManager._prepareMask(context, pipelineStageTagValue, curElement, shaderPass, j, maskType);
         if (mask === false) continue;
 
-        // Build compile macros
-        ShaderMacroCollection.unionCollection(
-          component._globalShaderMacro,
-          materialData._macroCollection,
-          compileMacros
-        );
-        ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
-
-        if (mask?.shaderMacro) compileMacros.enable(mask.shaderMacro);
-        if (isInstanced) {
-          compileMacros.enable(InstanceBuffer.gpuInstanceMacro);
-        }
-
+        const maskMacro = mask?.shaderMacro;
+        const addedMaskMacro = maskMacro != null && !compileMacros.isEnable(maskMacro);
+        if (addedMaskMacro) compileMacros.enable(maskMacro);
         const program = shaderPass._getShaderProgram(engine, compileMacros);
+        if (addedMaskMacro) compileMacros.disable(maskMacro);
         if (!program.isValid) {
           continue;
         }
 
         const renderElementShaderData = mask?.shaderData ?? curElement.shaderData;
-        const renderStateData = mask?.renderStateData ?? curElement.shaderData;
 
         const switchProgram = program.bind();
         const switchRenderCount = renderCount !== program._uploadRenderCount;
@@ -192,7 +190,7 @@ export class RenderQueue {
           shaderPass._renderStateDataMap,
           material.shaderData,
           mask?.renderStates,
-          renderStateData
+          curElement.shaderData
         );
         // Draw
         const layout = program._instanceLayout;

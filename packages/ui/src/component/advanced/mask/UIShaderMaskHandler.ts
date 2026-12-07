@@ -185,7 +185,6 @@ export class UIShaderMaskHandler {
       "renderElement_UIFragCoordToNDC",
       UIShaderMaskHandler.getFragCoord(context, overlay, UIShaderMaskHandler._fragCoord)
     );
-    state.renderStateData = elementData ?? clip;
     state.shaderData = elementData ? this.combineElementShaderData(clip, elementData) : clip;
     state.releaseShaderData = this.clear;
     return state;
@@ -219,7 +218,7 @@ export class UIShaderMaskHandler {
   }
 
   readonly clear = (): void => {
-    this._state.shaderData = this._state.renderStateData = undefined;
+    this._state.shaderData = undefined;
     this._clearCombinedElementData();
   };
 

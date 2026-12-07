@@ -33,7 +33,6 @@ export interface StencilMask {
 export interface MaskDrawState {
   renderStates?: RenderStateElementMap;
   shaderData?: ShaderData;
-  renderStateData?: ShaderData;
   shaderMacro?: ShaderMacro;
   releaseShaderData?: () => void;
 }

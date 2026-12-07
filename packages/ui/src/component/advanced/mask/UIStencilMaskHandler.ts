@@ -7,7 +7,6 @@ import {
   Material,
   Matrix,
   RenderStateElementKey as Key,
-  Shader,
   ShaderData,
   ShaderDataGroup,
   ShaderMacro,
@@ -88,6 +87,7 @@ export class UIStencilMaskHandler implements StencilMask {
   private readonly _uiMasks: ResolvedUIMask[] = [];
   private _activeUIBits = 0;
   private readonly _uiData = new ShaderData(ShaderDataGroup.RenderElement);
+  private readonly _compileMacros = new ShaderMacroCollection();
   private readonly _maskMVP = new Matrix();
   private _warnedAttachment = false;
 
@@ -148,7 +148,7 @@ export class UIStencilMaskHandler implements StencilMask {
     const material = this.material;
     const pass = material.shader.subShaders[0].passes[plane ? 0 : 1];
     const data = this._uiData;
-    const macros = Shader._compileMacros;
+    const macros = this._compileMacros;
     ShaderMacroCollection.unionCollection(material.shaderData._macroCollection, engine._macroCollection, macros);
     if (plane) {
       Matrix.multiply(this.overlayViewProjection ?? context.viewProjectionMatrix, plane.world, this._maskMVP);
