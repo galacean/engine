@@ -68,7 +68,9 @@ export function applySessionImpulse(
   const frame = s.localSpace ? (s.prevFrame ?? s.simFrame) : null;
   if (frame) {
     worldDirToSim(ix, iy, iz, frame, _cmdDir, 0);
-    [ix, iy, iz] = _cmdDir;
+    ix = _cmdDir[0];
+    iy = _cmdDir[1];
+    iz = _cmdDir[2];
     if (position !== undefined && radius >= 0) {
       worldPointToSim(px, py, pz, frame, _cmdVec);
       ({ x: px, y: py, z: pz } = _cmdVec);
@@ -149,7 +151,9 @@ export function teleportSession(s: ClothSession): void {
     if (ref && s.ref === ref) {
       const views = s.memory.views;
       const p = (views.addresses[A.SLOT_PARAMS] >>> 2) + A.PARAM_CURRENT_PIVOT;
-      const [x, y, z] = [views.floats[p], views.floats[p + 1], views.floats[p + 2]];
+      const x = views.floats[p];
+      const y = views.floats[p + 1];
+      const z = views.floats[p + 2];
       const dq = _tpDelta.copyFromArray(views.floats, p + 3).conjugate();
       sampleReferencePose(views, ref, false);
       const pos = _tpPos.copyFromArray(views.floats, p);

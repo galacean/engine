@@ -213,7 +213,9 @@ export function computeActiveRestArea(topology: ClothTopology, renderer: MeshRen
   const m = renderer?.entity.transform.worldMatrix;
   let total = 0;
   for (let t = 0; t < tris.length; t += 3) {
-    const [a, b, c] = [tris[t] * 3, tris[t + 1] * 3, tris[t + 2] * 3];
+    const a = tris[t] * 3;
+    const b = tris[t + 1] * 3;
+    const c = tris[t + 2] * 3;
     _v0.set(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]);
     _v1.set(p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]);
     if (m) {
@@ -236,7 +238,10 @@ export function sortedRigidPinIds(pins: readonly BoundPin[]): number[] {
 export function decomposeRestTransform(world: Matrix, hasTan: boolean): DecomposedRest | null {
   const e = world.elements;
   if (!world.decompose(_decompPos, _decompRot, _decompScale)) return null;
-  const [sx, lx, ly, lz] = [_decompScale.x, Math.abs(_decompScale.x), _decompScale.y, _decompScale.z];
+  const sx = _decompScale.x;
+  const lx = Math.abs(sx);
+  const ly = _decompScale.y;
+  const lz = _decompScale.z;
   if (lx <= 1e-6 || ly <= 1e-6 || lz <= 1e-6) return null;
   if (
     Math.abs(e[0] * e[4] + e[1] * e[5] + e[2] * e[6]) > 1e-4 * lx * ly ||

@@ -290,7 +290,9 @@ export class ClothConvexCollider extends BaseClothCollider {
     if (Math.abs(s.x) <= 1e-8 || Math.abs(s.y) <= 1e-8 || Math.abs(s.z) <= 1e-8) return 0;
     let written = 0;
     for (const plane of this._planes) {
-      const [ux, uy, uz] = [plane.normal.x / s.x, plane.normal.y / s.y, plane.normal.z / s.z];
+      const ux = plane.normal.x / s.x;
+      const uy = plane.normal.y / s.y;
+      const uz = plane.normal.z / s.z;
       const len = Math.hypot(ux, uy, uz);
       if (!(len > 1e-8)) continue;
       const p = offset + written++ * 4;
@@ -387,7 +389,9 @@ export class ClothHeightfieldCollider extends BaseBlobCollider {
   }
   protected _resolveBlobEntry() {
     const s = this.entity.transform.lossyWorldScale;
-    const [sx, sy, sz] = [Math.abs(s.x), s.y, Math.abs(s.z)];
+    const sx = Math.abs(s.x);
+    const sy = s.y;
+    const sz = Math.abs(s.z);
     return this._ensureOwnBlob(sx, sy, sz, this.thickness, () =>
       buildHeightfieldBlob(this._spec, this.thickness, sx, sy, sz)
     );

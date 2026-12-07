@@ -40,7 +40,9 @@ export function writePhysicsShape(
   const entity = shape.collider!.entity;
   const t = entity.transform;
   const s = t.lossyWorldScale;
-  const [x, y, z] = [Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)];
+  const x = Math.abs(s.x);
+  const y = Math.abs(s.y);
+  const z = Math.abs(s.z);
   if (frame)
     entityOffsetToSim(entity, shape.position.x * x, shape.position.y * y, shape.position.z * z, frame, data, offset);
   else {
@@ -179,7 +181,9 @@ export function writeZones(
 }
 
 function readVecScaled(f: Float32Array, o: number, s: number, frame: ClothSimFrame | null, out: Vector3): boolean {
-  const [x, y, z] = [f[o], f[o + 1], f[o + 2]];
+  const x = f[o];
+  const y = f[o + 1];
+  const z = f[o + 2];
   if (!x && !y && !z) return false;
   simToWorld(x * s, y * s, z * s, frame, out);
   return true;

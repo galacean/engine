@@ -221,14 +221,18 @@ export function sampleTargets(
     const v = targets[i];
     const me = (resolveSkinMatrix(mats, top.joints!, top.weights!, v) ?? _blend).elements;
     const li = 3 * top.renderMap[v];
-    const [lx, ly, lz] = [top.localPositions[li], top.localPositions[li + 1], top.localPositions[li + 2]];
+    const lx = top.localPositions[li];
+    const ly = top.localPositions[li + 1];
+    const lz = top.localPositions[li + 2];
     floats[p + A.TARGET_CURRENT] = lx * me[0] + ly * me[4] + lz * me[8] + me[12];
     floats[p + A.TARGET_CURRENT + 1] = lx * me[1] + ly * me[5] + lz * me[9] + me[13];
     floats[p + A.TARGET_CURRENT + 2] = lx * me[2] + ly * me[6] + lz * me[10] + me[14];
     const backstop = floats[p + A.TARGET_BACKSTOP_RADIUS] > 0;
     if (backstop) {
       const ni = 3 * v;
-      const [nx, ny, nz] = [top.normals![ni], top.normals![ni + 1], top.normals![ni + 2]];
+      const nx = top.normals![ni];
+      const ny = top.normals![ni + 1];
+      const nz = top.normals![ni + 2];
       const det3 = mulAdj3(me, nx, ny, nz, true, _adjOut);
       const s = det3 < 0 ? -1 : 1;
       const rx = det3 !== 0 ? _adjOut[0] * s : nx * me[0] + ny * me[4] + nz * me[8];

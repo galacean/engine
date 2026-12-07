@@ -61,8 +61,11 @@ export function getModelMeshBlob(mesh: ModelMesh, sx: number, sy: number, sz: nu
   }
   const hitIdx = entries.findIndex((e) => e.sx === sx && e.sy === sy && e.sz === sz);
   if (hitIdx >= 0) {
-    const [hit] = hitIdx > 0 ? entries.splice(hitIdx, 1) : entries;
-    if (hitIdx > 0) entries.unshift(hit);
+    const hit = entries[hitIdx];
+    if (hitIdx > 0) {
+      entries.splice(hitIdx, 1);
+      entries.unshift(hit);
+    }
     return hit;
   }
   const bvh = buildModelMeshColliderBvh(mesh, sx, sy, sz);

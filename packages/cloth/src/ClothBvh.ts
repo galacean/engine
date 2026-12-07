@@ -42,13 +42,21 @@ export function buildMeshColliderBvh(
   const triBounds = new Float32Array(rawTris * 6);
   let triCount = 0;
   for (let t = 0; t < rawTris; t++) {
-    const [a, b, c] = [idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]];
+    const a = idx[3 * t];
+    const b = idx[3 * t + 1];
+    const c = idx[3 * t + 2];
     if (a >= vertCount || b >= vertCount || c >= vertCount || a === b || b === c || c === a) continue;
-    triIdx.set([a, b, c], triCount * 3);
+    const t3 = triCount * 3;
+    const b6 = triCount * 6;
+    triIdx[t3] = a;
+    triIdx[t3 + 1] = b;
+    triIdx[t3 + 2] = c;
     for (let k = 0; k < 3; k++) {
-      const [va, vb, vc] = [verts[3 * a + k], verts[3 * b + k], verts[3 * c + k]];
-      triBounds[triCount * 6 + k] = Math.min(va, vb, vc);
-      triBounds[triCount * 6 + k + 3] = Math.max(va, vb, vc);
+      const va = verts[3 * a + k];
+      const vb = verts[3 * b + k];
+      const vc = verts[3 * c + k];
+      triBounds[b6 + k] = Math.min(va, vb, vc);
+      triBounds[b6 + k + 3] = Math.max(va, vb, vc);
     }
     triCount++;
   }
@@ -70,7 +78,8 @@ export function buildMeshColliderBvh(
     for (let i = start, end = start + count; i < end; i++) {
       const b6 = order[i] * 6;
       for (let k = 0; k < 3; k++) {
-        const [lo, hi] = [triBounds[b6 + k], triBounds[b6 + k + 3]];
+        const lo = triBounds[b6 + k];
+        const hi = triBounds[b6 + k + 3];
         const mid = 0.5 * (lo + hi);
         nodes[base + k] = Math.min(nodes[base + k], lo);
         nodes[base + k + 3] = Math.max(nodes[base + k + 3], hi);
@@ -78,7 +87,9 @@ export function buildMeshColliderBvh(
         cm[k + 3] = Math.max(cm[k + 3], mid);
       }
     }
-    const [dx, dy, dz] = [cm[3] - cm[0], cm[4] - cm[1], cm[5] - cm[2]];
+    const dx = cm[3] - cm[0];
+    const dy = cm[4] - cm[1];
+    const dz = cm[5] - cm[2];
     let leftCount = 0;
     if (count > 4 && Math.max(dx, dy, dz) > 1e-8) {
       const axis = dx >= dy && dx >= dz ? 0 : dy >= dz ? 1 : 2;
@@ -117,7 +128,10 @@ export function buildMeshColliderBvh(
   data.set(nodes, nodesOff);
   for (let i = 0; i < triCount; i++) {
     const t3 = order[i] * 3;
-    data.set([triIdx[t3], triIdx[t3 + 1], triIdx[t3 + 2]], trisOff + 3 * i);
+    const dst = trisOff + 3 * i;
+    data[dst] = triIdx[t3];
+    data[dst + 1] = triIdx[t3 + 1];
+    data[dst + 2] = triIdx[t3 + 2];
   }
   data.set(verts, vertsOff);
   const r = (i: number) => Math.max(Math.abs(nodes[i]), Math.abs(nodes[i + 3]));
@@ -133,7 +147,10 @@ export function buildModelMeshColliderBvh(mesh: ModelMesh, sx: number, sy: numbe
   if (!idx) {
     const seq: number[] = [];
     if (mesh.subMeshes.length) eachSubMeshTri(mesh, false, (_i, a, b, c) => seq.push(a, b, c));
-    else for (let i = 0, n = Math.floor(pos.length / 9) * 3; i < n; i++) seq.push(i);
+    else {
+      const vertCount = Array.isArray(pos) ? pos.length : pos.length / 3;
+      for (let i = 0, n = Math.floor(vertCount / 3) * 3; i < n; i++) seq.push(i);
+    }
     idx = seq;
   }
   return buildMeshColliderBvh(pos, idx, sx, sy, sz);
@@ -151,7 +168,8 @@ export function bakeTethers(
   if (!sources.length) return;
   const nbrs: number[][] = Array.from({ length: anchors.length }, () => []);
   for (let i = 0, n = edges.length; i < n; i += 2) {
-    const [a, b] = [edges[i], edges[i + 1]];
+    const a = edges[i];
+    const b = edges[i + 1];
     const d = Math.hypot(
       rest[3 * a] - rest[3 * b],
       rest[3 * a + 1] - rest[3 * b + 1],
@@ -246,10 +264,12 @@ export function bindProxy(
     Vector3.cross(_n, _ab, _v);
     const min = new Vector3(Infinity, Infinity, Infinity);
     const max = new Vector3(-Infinity, -Infinity, -Infinity);
-    for (const q of [a, b, c]) {
-      Vector3.min(min, q, min);
-      Vector3.max(max, q, max);
-    }
+    Vector3.min(min, a, min);
+    Vector3.max(max, a, max);
+    Vector3.min(min, b, min);
+    Vector3.max(max, b, max);
+    Vector3.min(min, c, min);
+    Vector3.max(max, c, max);
     faces.push({
       id: i / 3,
       a,
@@ -268,14 +288,14 @@ export function bindProxy(
     const offset = base + 4 * i;
     let best = Infinity;
     for (const f of faces) {
-      const [dx, dy, dz] = [
-        Math.max(f.min.x - p.x, p.x - f.max.x, 0),
-        Math.max(f.min.y - p.y, p.y - f.max.y, 0),
-        Math.max(f.min.z - p.z, p.z - f.max.z, 0)
-      ];
+      const dx = Math.max(f.min.x - p.x, p.x - f.max.x, 0);
+      const dy = Math.max(f.min.y - p.y, p.y - f.max.y, 0);
+      const dz = Math.max(f.min.z - p.z, p.z - f.max.z, 0);
       if (dx * dx + dy * dy + dz * dz >= best) continue;
       Vector3.subtract(p, f.a, _r);
-      const [u, v, h] = [Vector3.dot(_r, f.u), Vector3.dot(_r, f.v), Vector3.dot(_r, f.n)];
+      const u = Vector3.dot(_r, f.u);
+      const v = Vector3.dot(_r, f.v);
+      const h = Vector3.dot(_r, f.n);
       const d =
         u >= 0 && v >= 0 && u + v <= 1
           ? h * h
@@ -301,7 +321,10 @@ export function buildHeightfieldBlob(
 ): PackedMeshBvh {
   const count = s.nx * s.nz;
   const data = new Float32Array(8 + count);
-  const [ox, oz, cx, cz] = [s.originX * sx, s.originZ * sz, s.cellSizeX * sx, s.cellSizeZ * sz];
+  const ox = s.originX * sx;
+  const oz = s.originZ * sz;
+  const cx = s.cellSizeX * sx;
+  const cz = s.cellSizeZ * sz;
   const minY = (sy >= 0 ? s.minY : s.maxY) * sy;
   const maxY = (sy >= 0 ? s.maxY : s.minY) * sy;
   data.set([s.nx, s.nz, cx, cz, ox, oz, minY, maxY]);

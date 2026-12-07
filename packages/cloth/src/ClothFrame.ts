@@ -160,10 +160,24 @@ export function simToWorld(
 
 /** Multiply `x, y, z` by `adj(M)` (`!t`) or cofactor matrix `C` (`t`) of column-major upper-left 3x3 `m`. */
 export function mulAdj3(m: ArrayLike<number>, x: number, y: number, z: number, t: boolean, out: Float64Array): number {
-  const [a00, a10, a20, , a01, a11, a21, , a02, a12, a22] = m as number[];
-  const [c00, c01, c02] = [a11 * a22 - a21 * a12, a20 * a12 - a10 * a22, a10 * a21 - a20 * a11];
-  const [c10, c11, c12] = [a21 * a02 - a01 * a22, a00 * a22 - a20 * a02, a20 * a01 - a00 * a21];
-  const [c20, c21, c22] = [a01 * a12 - a11 * a02, a10 * a02 - a00 * a12, a00 * a11 - a10 * a01];
+  const a00 = m[0];
+  const a10 = m[1];
+  const a20 = m[2];
+  const a01 = m[4];
+  const a11 = m[5];
+  const a21 = m[6];
+  const a02 = m[8];
+  const a12 = m[9];
+  const a22 = m[10];
+  const c00 = a11 * a22 - a21 * a12;
+  const c01 = a20 * a12 - a10 * a22;
+  const c02 = a10 * a21 - a20 * a11;
+  const c10 = a21 * a02 - a01 * a22;
+  const c11 = a00 * a22 - a20 * a02;
+  const c12 = a20 * a01 - a00 * a21;
+  const c20 = a01 * a12 - a11 * a02;
+  const c21 = a10 * a02 - a00 * a12;
+  const c22 = a00 * a11 - a10 * a01;
   out[0] = t ? c00 * x + c01 * y + c02 * z : c00 * x + c10 * y + c20 * z;
   out[1] = t ? c10 * x + c11 * y + c12 * z : c01 * x + c11 * y + c21 * z;
   out[2] = t ? c20 * x + c21 * y + c22 * z : c02 * x + c12 * y + c22 * z;
@@ -174,11 +188,9 @@ export function entityPointToOtherLocal64(src: Entity, srcLocal: Readonly<Vector
   composeWorldMatrix64(src, _world64);
   const w = _world64;
   const { x: lx, y: ly, z: lz } = srcLocal;
-  const [wx, wy, wz] = [
-    w[0] * lx + w[4] * ly + w[8] * lz + w[12],
-    w[1] * lx + w[5] * ly + w[9] * lz + w[13],
-    w[2] * lx + w[6] * ly + w[10] * lz + w[14]
-  ];
+  const wx = w[0] * lx + w[4] * ly + w[8] * lz + w[12];
+  const wy = w[1] * lx + w[5] * ly + w[9] * lz + w[13];
+  const wz = w[2] * lx + w[6] * ly + w[10] * lz + w[14];
   composeWorldMatrix64(dst, w);
   const det = mulAdj3(w, wx - w[12], wy - w[13], wz - w[14], false, _adj);
   if (Math.abs(det) <= 1e-18) out.set(0, 0, 0);

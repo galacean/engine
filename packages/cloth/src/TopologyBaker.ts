@@ -170,7 +170,9 @@ export function bakeTopology(
     mesh,
     true,
     (sub, a, b, c) => {
-      const [pa, pb, pc] = [renderMap[a], renderMap[b], renderMap[c]];
+      const pa = renderMap[a];
+      const pb = renderMap[b];
+      const pc = renderMap[c];
       if (pa === pb || pb === pc || pc === pa) return;
       triangles.push(a, b, c);
       if (subMeshIndex < 0 || sub === subMeshIndex) {
@@ -192,7 +194,10 @@ export function bakeTopology(
   };
   const shearKeys = new Set<number>();
   for (let i = 0; i < edgeOpposites.length; i += 4) {
-    const [a, b, c, d] = [edgeOpposites[i], edgeOpposites[i + 1], edgeOpposites[i + 2], edgeOpposites[i + 3]];
+    const a = edgeOpposites[i];
+    const b = edgeOpposites[i + 1];
+    const c = edgeOpposites[i + 2];
+    const d = edgeOpposites[i + 3];
     const pair = pairKey(c, d, pCount);
     if (stretchPairs.has(pair)) continue;
     loadV(localPositions, a, _v0);
@@ -201,7 +206,9 @@ export function bakeTopology(
     Vector3.subtract(loadV(localPositions, d, _v3), _v0, _v3);
     Vector3.cross(_v1, _v2, _n1);
     Vector3.cross(_v3, _v1, _n2);
-    const [nDot, n1Sq, n2Sq] = [Vector3.dot(_n1, _n2), _n1.lengthSquared(), _n2.lengthSquared()];
+    const nDot = Vector3.dot(_n1, _n2);
+    const n1Sq = _n1.lengthSquared();
+    const n2Sq = _n2.lengthSquared();
     if (
       !(nDot > 0 && n1Sq > 0 && n2Sq > 0 && nDot * nDot > 0.81 * n1Sq * n2Sq) ||
       cornerWide(c, a, b) ||
@@ -261,7 +268,8 @@ export function bakeTopology(
     }
   }
   for (let i = 0; i < edgeOpposites.length; i += 4) {
-    const [c, d] = [edgeOpposites[i + 2], edgeOpposites[i + 3]];
+    const c = edgeOpposites[i + 2];
+    const d = edgeOpposites[i + 3];
     const pair = pairKey(c, d, pCount);
     if (!stretchPairs.has(pair) && !bendPairs.has(pair) && (bendDegree[c] === 0 || bendDegree[d] === 0)) {
       bendPairs.add(pair);
