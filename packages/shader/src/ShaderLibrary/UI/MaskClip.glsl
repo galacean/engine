@@ -39,6 +39,9 @@ void clipUI() {
     vec2 sampleTolerance = (vec2(1.0) + abs(p.xy)) * 4.7683716e-7;
   #endif
   vec4 modes = renderElement_UIMaskDirections;
+  if (modes.x != 0.0 && insideUIQuad(renderElement_UIMaskRect0, renderElement_UIMaskRect0 * samplePoint, sampleTolerance) != (modes.x > 0.0)) discard;
+  if (modes.y != 0.0 && insideUIQuad(renderElement_UIMaskRect1, renderElement_UIMaskRect1 * samplePoint, sampleTolerance) != (modes.y > 0.0)) discard;
+  if (modes.z != 0.0 && insideUIQuad(renderElement_UIMaskRect2, renderElement_UIMaskRect2 * samplePoint, sampleTolerance) != (modes.z > 0.0)) discard;
   if (modes.w != 0.0) {
     vec4 q = renderElement_UIMaskSprite * samplePoint;
     vec2 unitXY = q.xy;
@@ -48,8 +51,5 @@ void clipUI() {
     bool covered = sampleUIMask(renderElement_UIMaskTexture, unitXY, renderElement_UIMaskUV, renderElement_UIMaskSampling, insideUIQuad(renderElement_UIMaskSprite, q, sampleTolerance));
     if (covered != (modes.w > 0.0)) discard;
   }
-  if (modes.x != 0.0 && insideUIQuad(renderElement_UIMaskRect0, renderElement_UIMaskRect0 * samplePoint, sampleTolerance) != (modes.x > 0.0)) discard;
-  if (modes.y != 0.0 && insideUIQuad(renderElement_UIMaskRect1, renderElement_UIMaskRect1 * samplePoint, sampleTolerance) != (modes.y > 0.0)) discard;
-  if (modes.z != 0.0 && insideUIQuad(renderElement_UIMaskRect2, renderElement_UIMaskRect2 * samplePoint, sampleTolerance) != (modes.z > 0.0)) discard;
 }
 #endif
