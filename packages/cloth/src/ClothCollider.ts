@@ -1,7 +1,8 @@
 import { Component, Entity, ModelMesh, Plane, Quaternion, Transform, Vector3 } from "@galacean/engine";
 import { ClothSlot, type ClothMemoryViews } from "./ClothAbi";
 import { ClothSimFrame, entityPointToSim, worldQuatToSim } from "./ClothFrame";
-import { buildMeshColliderBvh, getModelMeshColliderBvh } from "./TopologyBaker";
+import { ClothBlobHandle, ClothRuntime, getModelMeshBlob, releaseClothBlob, uploadClothBlob } from "./ClothRuntime";
+import { buildMeshColliderBvh } from "./TopologyBaker";
 
 function worldScaleMax(m: Float32Array): number {
   const sx = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
@@ -339,6 +340,8 @@ export class ClothHeightfieldCollider extends BaseClothCollider {
   private _cacheKey = "";
   private _cachedData = new Float32Array(0);
   private _cachedRadius = 0;
+  private _blob: ClothBlobHandle | null = null;
+  private _blobKey = "";
 
   get nx(): number {
     return this._nx;
@@ -406,6 +409,7 @@ export class ClothHeightfieldCollider extends BaseClothCollider {
     this._minY = minY;
     this._maxY = maxY;
     this._cacheKey = "";
+    this._releaseBlob();
   }
 
   /** @internal */
@@ -448,21 +452,37 @@ export class ClothHeightfieldCollider extends BaseClothCollider {
     return { data: out, boundingRadius: this._cachedRadius };
   }
 
-  /** @internal */
-  override _measureAux(caps: Int32Array): void {
-    caps[ClothSlot.Heightfields] += this._getPackedData(this.entity.transform).data.length;
+  private _releaseBlob(): void {
+    releaseClothBlob(this._blob);
+    this._blob = null;
+    this._blobKey = "";
+  }
+
+  private _ensureBlob(): ClothBlobHandle | null {
+    const t = this.entity.transform;
+    const s = t.lossyWorldScale;
+    const key = `${Math.abs(s.x)},${s.y},${Math.abs(s.z)},${this.thickness}`;
+    const memory = ClothRuntime._api.memory;
+    if (!this._blob || this._blob.memory !== memory || this._blobKey !== key) {
+      this._releaseBlob();
+      const packed = this._getPackedData(t);
+      if (packed.data.length) this._blob = uploadClothBlob(packed.data);
+      this._blobKey = key;
+    }
+    return this._blob;
   }
 
   /** @internal */
-  override _writeAux(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
-    const packed = this._getPackedData(this.entity.transform);
-    if (!packed.data.length) return false;
-    const hfOffset = offsets[ClothSlot.Heightfields];
-    const base = views.addresses[ClothSlot.Heightfields] >>> 2;
-    floats.set(packed.data, base + hfOffset);
-    floats[dimOffset] = hfOffset;
-    floats[dimOffset + 2] = packed.boundingRadius;
-    offsets[ClothSlot.Heightfields] = hfOffset + packed.data.length;
+  override _measureAux(): void {
+    this._ensureBlob();
+  }
+
+  /** @internal */
+  override _writeAux(_views: ClothMemoryViews, _offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
+    const blob = this._ensureBlob();
+    if (!blob) return false;
+    floats[dimOffset] = blob.id;
+    floats[dimOffset + 2] = this._cachedRadius;
     return true;
   }
 
@@ -470,6 +490,11 @@ export class ClothHeightfieldCollider extends BaseClothCollider {
     const s = Math.abs(m[5]);
     const scaleY = Math.hypot(m[4], s, m[6]);
     data[offset + 1] = Math.max(0, this.thickness * scaleY);
+  }
+
+  protected override _onDestroy(): void {
+    this._releaseBlob();
+    super._onDestroy();
   }
 }
 
@@ -484,6 +509,8 @@ export class ClothMeshCollider extends BaseClothCollider {
   private _indices: Uint8Array | Uint16Array | Uint32Array | readonly number[] | null = null;
   private _customCacheScale = "";
   private _customBvh: { data: Float32Array; boundingRadius: number } | null = null;
+  private _customBlob: ClothBlobHandle | null = null;
+  private _customBlobKey = "";
 
   get mesh(): ModelMesh | null {
     return this._mesh;
@@ -496,6 +523,7 @@ export class ClothMeshCollider extends BaseClothCollider {
       this._indices = null;
       this._customBvh = null;
       this._customCacheScale = "";
+      this._releaseBlob();
     }
   }
 
@@ -509,42 +537,57 @@ export class ClothMeshCollider extends BaseClothCollider {
     this._indices = indices;
     this._customBvh = null;
     this._customCacheScale = "";
+    this._releaseBlob();
   }
 
-  /** @internal */
-  _getPackedBvh(transform: Transform): { data: Float32Array; boundingRadius: number } | null {
-    const s = transform.lossyWorldScale;
-    if (this._mesh) return getModelMeshColliderBvh(this._mesh, s.x, s.y, s.z);
+  private _releaseBlob(): void {
+    releaseClothBlob(this._customBlob);
+    this._customBlob = null;
+    this._customBlobKey = "";
+  }
+
+  private _ensureBlobEntry(): { blob: ClothBlobHandle; boundingRadius: number } | null {
+    const s = this.entity.transform.lossyWorldScale;
+    if (this._mesh) return getModelMeshBlob(this._mesh, s.x, s.y, s.z);
     if (!this._positions || !this._indices) return null;
     const key = `${s.x},${s.y},${s.z}`;
+    const memory = ClothRuntime._api.memory;
     if (this._customCacheScale !== key || !this._customBvh) {
       this._customBvh = buildMeshColliderBvh(this._positions, this._indices, s.x, s.y, s.z);
       this._customCacheScale = key;
+      this._releaseBlob();
     }
-    return this._customBvh;
+    if (!this._customBvh.data.length) return null;
+    if (!this._customBlob || this._customBlob.memory !== memory || this._customBlobKey !== key) {
+      this._releaseBlob();
+      this._customBlob = uploadClothBlob(this._customBvh.data);
+      this._customBlobKey = key;
+    }
+    return { blob: this._customBlob, boundingRadius: this._customBvh.boundingRadius };
   }
 
   /** @internal */
-  override _measureAux(caps: Int32Array): void {
-    caps[ClothSlot.MeshColliders] += this._getPackedBvh(this.entity.transform)?.data.length ?? 0;
+  override _measureAux(): void {
+    this._ensureBlobEntry();
   }
 
   /** @internal */
-  override _writeAux(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
-    const bvh = this._getPackedBvh(this.entity.transform);
-    if (!bvh || !bvh.data.length) return false;
-    const meshOffset = offsets[ClothSlot.MeshColliders];
-    const base = views.addresses[ClothSlot.MeshColliders] >>> 2;
-    floats.set(bvh.data, base + meshOffset);
-    floats[dimOffset] = meshOffset;
-    floats[dimOffset + 2] = bvh.boundingRadius;
-    offsets[ClothSlot.MeshColliders] = meshOffset + bvh.data.length;
+  override _writeAux(_views: ClothMemoryViews, _offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
+    const entry = this._ensureBlobEntry();
+    if (!entry) return false;
+    floats[dimOffset] = entry.blob.id;
+    floats[dimOffset + 2] = entry.boundingRadius;
     return true;
   }
 
   protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
     const sy = Math.hypot(m[4], m[5], m[6]);
     data[offset + 1] = Math.max(0, this.thickness * sy);
+  }
+
+  protected override _onDestroy(): void {
+    this._releaseBlob();
+    super._onDestroy();
   }
 }
 

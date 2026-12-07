@@ -5,66 +5,26 @@ import {
   MeshRenderer,
   ModelMesh,
   Primitive,
-  Quaternion,
   SkinnedMeshRenderer,
   Vector3,
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import {
-  ClothParamsOffset,
-  ClothSlot,
-  SceneCollider,
-  advanceHistory,
-  applyCouplingFeedback,
-  samplePins,
-  sampleReferencePose,
-  writeParams
-} from "./ClothAbi";
+import type { SceneCollider } from "./ClothAbi";
+import { ClothSimulationSpace } from "./ClothFrame";
+import { registerSceneCloth, submitSceneInterCollision, unregisterSceneCloth } from "./ClothScheduler";
 import {
   ClothPinInput,
   ClothSamples,
+  ClothSession,
   ClothSkinnedConstraints,
   ClothWeights,
-  computeActiveRestArea,
-  configureSurfaceTargets,
-  createClothSurface,
-  hasCustomInertia,
-  packSelfCollisionMask,
-  pushSimulationFrame,
-  releaseClothSurface,
-  resetClothSurface,
-  resolveClothPins,
-  resolveFrameEntity,
-  resolveSurfaceReference,
-  sampleClothColliders,
-  sampleClothZones,
-  sampleSurfaceReference,
-  sampleSurfaceTargets,
-  snapSurfaceMotionSamples,
-  sortedRigidPinIds,
-  syncSurfaceSimulationFrame,
-  updateSurfaceTethers,
-  uploadSelfCollisionMask
-} from "./ClothBinding";
-import { ClothRuntime, getExtendedKernel } from "./ClothRuntime";
-import {
-  ClothSimulationSpace,
-  copySimFrame,
-  lerpSimFrame,
-  sampleSimFrame,
-  simFramesEqual,
-  worldDirToSim,
-  worldPointToSim
-} from "./ClothFrame";
-import {
-  ClothSurface,
   PreparedSurface,
-  registerSceneCloth,
-  submitSceneInterCollision,
-  unregisterSceneCloth
-} from "./ClothScheduler";
-import { ClothWindZone } from "./ClothWindZone";
+  computeActiveRestArea,
+  packSelfCollisionMask,
+  resolveClothPins
+} from "./ClothSession";
+import type { ClothWindZone } from "./ClothWindZone";
 import { bakeTopology } from "./TopologyBaker";
 
 export type ClothPin = ClothPinInput;
@@ -74,12 +34,6 @@ export type { ClothSkinnedConstraints };
 /** World-space XPBD simulation for an uploaded ModelMesh. */
 @dependentComponents(MeshRenderer, DependentMode.CheckOnly)
 export class Cloth extends Component {
-  private static _teleportPosition = new Vector3();
-  private static _teleportRotation = new Quaternion();
-  private static _teleportDelta = new Quaternion();
-  private static _cmdVec = new Vector3();
-  private static _cmdDir = new Float32Array(3);
-
   sleepWhenCulled = true;
   turbulence = 0;
   drag = 0.05;
@@ -155,7 +109,7 @@ export class Cloth extends Component {
   private _weights: ClothWeights = null;
   private _selfMask: Uint8Array | null = null;
   @ignoreClone
-  private _binding: PreparedSurface | ClothSurface | null = null;
+  private _binding: PreparedSurface | ClothSession | null = null;
   private readonly _addPrimitiveRef = (primitive: Primitive, delta: number) =>
     this._addResourceReferCount(primitive, delta);
 
@@ -229,22 +183,22 @@ export class Cloth extends Component {
     const binding = this._binding;
     if (binding && binding.renderer.mesh === binding.mesh) {
       const count = binding.topology.renderMap.length;
-      for (const samples of [next?.maxDistances, next?.backstopDistances, next?.backstopRadii])
+      for (const samples of [next?.maxDistances, next?.backstopDistances, next?.backstopRadii]) {
         if (samples && samples.length !== count)
           throw new Error("Cloth skinned samples must match the simulation mesh vertex count.");
+      }
     }
     const needsNormals = next?.backstopRadii?.some((r) => r > 0) ?? false;
     if (
-      binding instanceof ClothSurface &&
-      !binding.sharedFabric &&
+      binding instanceof ClothSession &&
       binding.mesh === binding.renderer.mesh &&
+      !binding.sharedFabric &&
       needsNormals === !!binding.topology.normals
     ) {
-      configureSurfaceTargets(binding, next, binding.pins);
-      updateSurfaceTethers(binding);
-      sampleSurfaceTargets(binding, true);
-      binding.wakeRemaining = 1 / this.solverFrequency;
-    } else this._release();
+      binding.configureSkinnedTargets(next, this.rigidBodyCoupling, this.solverFrequency);
+    } else {
+      this._release();
+    }
     this._constraints = next;
   }
 
@@ -268,17 +222,9 @@ export class Cloth extends Component {
     this._shearCompliance = value;
     const nextCustom = value >= 0;
     if (prevCustom === nextCustom) return;
-    const binding = this._binding;
-    if (!(binding instanceof ClothSurface)) return;
-    if (binding.sharedFabric) {
+    if (this._binding instanceof ClothSession && !this._binding.setShearSplit(nextCustom)) {
       this._release();
-      return;
     }
-    const ext = getExtendedKernel(ClothRuntime._api);
-    ext?.cloth_set_shear_split?.(
-      binding.memory.handle,
-      nextCustom ? binding.topology.shearStart : binding.topology.stretch.length / 2
-    );
   }
 
   /** Restrict simulation edges & collision to a single subMesh (`-1` simulates all subMeshes). */
@@ -299,19 +245,13 @@ export class Cloth extends Component {
 
   /** Number of simulated particles (after vertex welding). */
   get particleCount(): number {
-    const renderer = this._resolveRenderer();
-    const binding =
-      this._binding ??
-      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    const binding = this._activeOrPrepared();
     return binding ? binding.topology.localPositions.length / 3 : 0;
   }
 
   /** Copy active structural, shear and bend constraint edge vertex pairs `[a0, b0, ...]` for wireframe inspection. */
   getConstraintEdges(): Uint32Array {
-    const renderer = this._resolveRenderer();
-    const binding =
-      this._binding ??
-      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    const binding = this._activeOrPrepared();
     if (!binding) return new Uint32Array(0);
     const { stretch, bend } = binding.topology;
     const out = new Uint32Array(stretch.length + bend.length);
@@ -328,65 +268,12 @@ export class Cloth extends Component {
 
   /** Apply an instantaneous world-space momentum impulse (`N*s`), optionally localized around `position` within `radius`. */
   addImpulse(impulse: Readonly<Vector3>, position?: Readonly<Vector3>, radius = -1): void {
-    const surface = this._ensureSurface();
-    if (!surface) return;
-    const ext = getExtendedKernel(ClothRuntime._api);
-    if (!ext?.cloth_apply_impulse) {
-      throw new Error("Cloth impulse requires a WASM binary with Phase 6 extensions.");
-    }
-    let ix = impulse.x,
-      iy = impulse.y,
-      iz = impulse.z;
-    let px = position?.x ?? 0,
-      py = position?.y ?? 0,
-      pz = position?.z ?? 0;
-    if (surface.localSpace) {
-      const frame = surface.prevSimFrame ?? surface.simFrame;
-      if (frame) {
-        worldDirToSim(ix, iy, iz, frame, Cloth._cmdDir, 0);
-        ix = Cloth._cmdDir[0];
-        iy = Cloth._cmdDir[1];
-        iz = Cloth._cmdDir[2];
-        if (position !== undefined && radius >= 0) {
-          worldPointToSim(px, py, pz, frame, Cloth._cmdVec);
-          px = Cloth._cmdVec.x;
-          py = Cloth._cmdVec.y;
-          pz = Cloth._cmdVec.z;
-        }
-      }
-    }
-    ext.cloth_apply_impulse(surface.memory.handle, ix, iy, iz, px, py, pz, radius);
-    this.wakeUp();
+    this._ensureSession()?.applyImpulse(impulse, position, radius, this.solverFrequency);
   }
 
   /** Set the world-space position of a vertex (e.g. for mouse dragging or pinned handle manipulation). */
   setVertexPosition(index: number, position: Readonly<Vector3>, resetVelocity = true): boolean {
-    const surface = this._ensureSurface();
-    if (!surface) return false;
-    const renderMap = surface.topology.renderMap;
-    if (!Number.isInteger(index) || index < 0 || index >= renderMap.length) return false;
-    const ext = getExtendedKernel(ClothRuntime._api);
-    if (!ext?.cloth_set_particle) {
-      throw new Error("Cloth setVertexPosition requires a WASM binary with Phase 6 extensions.");
-    }
-    let px = position.x,
-      py = position.y,
-      pz = position.z;
-    if (surface.localSpace) {
-      const frame = surface.prevSimFrame ?? surface.simFrame;
-      if (frame) {
-        worldPointToSim(px, py, pz, frame, Cloth._cmdVec);
-        px = Cloth._cmdVec.x;
-        py = Cloth._cmdVec.y;
-        pz = Cloth._cmdVec.z;
-      }
-    }
-    const ok = ext.cloth_set_particle(surface.memory.handle, renderMap[index], px, py, pz, resetVelocity ? 1 : 0);
-    if (ok) {
-      this.wakeUp();
-      return true;
-    }
-    return false;
+    return this._ensureSession()?.setVertexPosition(index, position, resetVelocity, this.solverFrequency) ?? false;
   }
 
   /** Set `surfaceDensity` so that the total cloth rest mass equals `totalMass` (kg). */
@@ -395,12 +282,10 @@ export class Cloth extends Component {
       throw new RangeError("Cloth setTotalMass requires a finite positive mass.");
     }
     const renderer = this._resolveRenderer();
-    const binding =
-      this._binding ??
-      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    const binding = this._activeOrPrepared(renderer);
     if (!binding) return;
     const totalArea = computeActiveRestArea(binding.topology, renderer);
-    if (binding instanceof ClothSurface) binding.restArea = totalArea;
+    if (binding instanceof ClothSession) binding.restArea = totalArea;
     this.surfaceDensity = totalMass / Math.max(totalArea, 1e-6);
   }
 
@@ -408,24 +293,14 @@ export class Cloth extends Component {
   setSelfCollisionMask(mask: Uint8Array | readonly boolean[] | Samples | null): void {
     if (mask === null) {
       this._selfMask = null;
-      const binding = this._binding;
-      if (binding instanceof ClothSurface && binding.hasSelfMask) {
-        const { addresses, bytes } = binding.memory.views;
-        const addr = addresses[ClothSlot.SelfMask];
-        const count = binding.topology.localPositions.length / 3;
-        if (addr) bytes.fill(1, addr, addr + count);
-        binding.hasSelfMask = false;
-      }
+      if (this._binding instanceof ClothSession) this._binding.setSelfCollisionMask(null);
       return;
     }
-    const renderer = this._resolveRenderer();
-    const binding =
-      this._binding ??
-      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null);
+    const binding = this._activeOrPrepared();
     if (!binding) return;
     const packed = packSelfCollisionMask(binding.topology, mask);
     this._selfMask = packed;
-    if (binding instanceof ClothSurface) uploadSelfCollisionMask(binding, packed);
+    if (binding instanceof ClothSession) binding.setSelfCollisionMask(packed);
   }
 
   get gravity(): Vector3 {
@@ -455,20 +330,12 @@ export class Cloth extends Component {
 
   /** Whether the solver is currently suspended due to frustum culling or stillness auto-sleep. */
   get isSleeping(): boolean {
-    const surface = this._binding;
-    if (!(surface instanceof ClothSurface)) return false;
-    return surface.wakeRemaining === null || surface.stillAsleep;
+    return this._binding instanceof ClothSession ? this._binding.isSleeping() : false;
   }
 
   /** Resume a sleeping cloth solver immediately. */
   wakeUp(): void {
-    const surface = this._binding;
-    if (!(surface instanceof ClothSurface)) return;
-    if (surface.stillAsleep) {
-      ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
-      surface.stillAsleep = false;
-    }
-    surface.wakeRemaining = Math.max(surface.wakeRemaining ?? 0, 1 / this.solverFrequency);
+    if (this._binding instanceof ClothSession) this._binding.wakeUp(this.solverFrequency);
   }
 
   /** Replace anchors. Per-vertex weights also pin vertices without explicit entries to the renderer entity. */
@@ -480,48 +347,35 @@ export class Cloth extends Component {
     }
     const renderer = this.renderer;
     const binding = !this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null;
-    if (binding) {
-      const resolved = resolveClothPins(binding, owned, weights, !!this._proxyMesh);
-      this._pins = owned;
-      this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
-      if (binding instanceof ClothSurface && binding.sharedFabric) {
-        const nextTetherKey = sortedRigidPinIds(resolved).join(",");
-        if (resolved.length > binding.pinCapacity || nextTetherKey !== binding.tetherKey) {
-          this._release();
-          if (renderer && renderer.enabled && renderer.entity.isActiveInHierarchy) {
-            const prepared = this._prepare(renderer);
-            prepared.pins = resolved;
-            const recreated = this._createSurface(prepared);
-            recreated.wakeRemaining = 1 / this.solverFrequency;
-            recreated.publish();
-          }
-          return;
-        }
-      }
-      if (binding instanceof ClothSurface) configureSurfaceTargets(binding, this._constraints, resolved);
-      binding.pins = resolved;
-      if (binding instanceof ClothSurface) {
-        sampleSurfaceTargets(binding, true);
-        if (!binding.sharedFabric) updateSurfaceTethers(binding);
-        samplePins(binding.memory.views, binding.pins, true, this.rigidBodyCoupling);
-        binding.wakeRemaining = 1 / this.solverFrequency;
-      }
-      return;
-    }
     this._pins = owned;
     this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
+    if (!binding) return;
+    const resolved = resolveClothPins(binding, owned, weights, !!this._proxyMesh);
+    if (binding instanceof ClothSession) {
+      if (!binding.updatePins(resolved, this._constraints, this.rigidBodyCoupling, this.solverFrequency)) {
+        this._release();
+        if (renderer && renderer.enabled && renderer.entity.isActiveInHierarchy) {
+          const prepared = this._prepare(renderer);
+          prepared.pins = resolved;
+          const recreated = this._createSession(prepared);
+          recreated.wakeRemaining = 1 / this.solverFrequency;
+          recreated.publish();
+        }
+      }
+    } else {
+      binding.pins = resolved;
+    }
   }
 
   /** Return to the source mesh in its current world transform, recomputing rest lengths and mass. */
   reset(): void {
-    const surface = this._binding;
-    if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
-    if (!resetClothSurface(surface, this, this.inertiaReference, !!this._proxyMesh)) {
-      const renderer = surface.renderer;
+    const session = this._binding;
+    if (!(session instanceof ClothSession) || session.mesh !== session.renderer.mesh) return;
+    if (!session.reset(this, this.inertiaReference, !!this._proxyMesh)) {
+      const renderer = session.renderer;
       const wake = 1 / this.solverFrequency;
       this._release();
-      const prepared = this._prepare(renderer);
-      const next = this._createSurface(prepared);
+      const next = this._createSession(this._prepare(renderer));
       next.wakeRemaining = wake;
       next.publish();
     }
@@ -529,139 +383,36 @@ export class Cloth extends Component {
 
   /** Keep the simulated pose and discard velocity, accumulated time and previous collider poses. */
   clearInertia(): void {
-    const surface = this._binding;
-    if (!(surface instanceof ClothSurface)) return;
-    ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
-    surface.stillAsleep = false;
-    surface.reference = null;
-    if (surface.localSpace && surface.simFrame && surface.prevSimFrame) {
-      sampleSimFrame(resolveFrameEntity(surface.renderer, this.inertiaReference), surface.simFrame);
-      copySimFrame(surface.prevSimFrame, surface.simFrame);
-      pushSimulationFrame(surface, false);
-      surface.inertiaActive = hasCustomInertia(this);
-    } else {
-      sampleSurfaceReference(surface, this, this.inertiaReference);
-    }
-    snapSurfaceMotionSamples(surface, this.rigidBodyCoupling, this.solverFrequency);
+    if (this._binding instanceof ClothSession) this._binding.clearInertia(this, this.inertiaReference);
   }
 
   /** Carry the current cloth shape with its reference's motion and discard inertia. */
   teleport(): void {
-    const surface = this._binding;
-    if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
-    surface.stillAsleep = false;
-    const api = ClothRuntime._api;
-    const memory = surface.memory;
-    if (surface.localSpace && surface.simFrame && surface.prevSimFrame) {
-      sampleSimFrame(resolveFrameEntity(surface.renderer, this.inertiaReference), surface.simFrame);
-      copySimFrame(surface.prevSimFrame, surface.simFrame);
-      api.cloth_clear_inertia(memory.handle);
-      pushSimulationFrame(surface, true);
-      surface.inertiaActive = hasCustomInertia(this);
-    } else {
-      const ref = resolveSurfaceReference(surface, this.inertiaReference);
-      if (ref && surface.reference === ref) {
-        const views = memory.views;
-        const { floats, addresses } = views;
-        const p = (addresses[ClothSlot.Params] >>> 2) + ClothParamsOffset.CurrentPivot;
-        const x = floats[p],
-          y = floats[p + 1],
-          z = floats[p + 2];
-        const dq = Cloth._teleportDelta.copyFromArray(floats, p + 3).conjugate();
-        // Sample at the same precision as the previous pose so an unchanged pose yields identity.
-        sampleReferencePose(views, ref, false);
-        const position = Cloth._teleportPosition.copyFromArray(floats, p);
-        const rotation = Cloth._teleportRotation.copyFromArray(floats, p + 3);
-        Quaternion.multiply(rotation, dq, dq);
-        if (dq.w < 0) Quaternion.scale(dq, -1, dq);
-        dq.normalize();
-        api.cloth_transport(
-          memory.handle,
-          x,
-          y,
-          z,
-          position.x - x,
-          position.y - y,
-          position.z - z,
-          dq.x,
-          dq.y,
-          dq.z,
-          dq.w
-        );
-        surface.inertiaActive = hasCustomInertia(this);
-      } else {
-        api.cloth_clear_inertia(memory.handle);
-        surface.reference = null;
-        sampleSurfaceReference(surface, this, this.inertiaReference);
-      }
-    }
-    snapSurfaceMotionSamples(surface, this.rigidBodyCoupling, this.solverFrequency);
-    surface.publish();
+    if (this._binding instanceof ClothSession) this._binding.teleport(this, this.inertiaReference);
   }
 
   /** Read the latest published world-space position and optional normal of a render mesh vertex. */
   readVertex(index: number, outPosition: Vector3, outNormal?: Vector3): boolean {
-    const surface = this._binding;
-    if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return false;
-    if (!Number.isInteger(index) || index < 0 || index >= surface.mesh.vertexCount) return false;
-    const vertices = surface.memory.views.vertices;
-    const offset = index * (surface.render.tangents ? 10 : 6);
-    outPosition.copyFromArray(vertices, offset);
-    outNormal?.copyFromArray(vertices, offset + 3);
-    return true;
+    return this._binding instanceof ClothSession ? this._binding.readVertex(index, outPosition, outNormal) : false;
   }
 
-  /**
-   * Copy the latest published world-space render vertex positions and optional normals into tightly packed buffers.
-   * @returns The number of render vertices written.
-   */
+  /** Copy the latest published world-space render vertex positions and optional normals into packed buffers. */
   readVertices(outPositions: Float32Array, outNormals?: Float32Array): number {
-    const surface = this._binding;
-    if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return 0;
-    const count = surface.mesh.vertexCount;
-    const needed = count * 3;
-    if (outPositions.length < needed || (outNormals !== undefined && outNormals.length < needed)) {
-      throw new RangeError("Cloth vertex readback requires three floats per render vertex.");
-    }
-    const vertices = surface.memory.views.vertices;
-    const stride = surface.render.tangents ? 10 : 6;
-    if (outNormals) {
-      for (let i = 0, src = 0, dst = 0; i < count; i++, src += stride, dst += 3) {
-        outPositions[dst] = vertices[src];
-        outPositions[dst + 1] = vertices[src + 1];
-        outPositions[dst + 2] = vertices[src + 2];
-        outNormals[dst] = vertices[src + 3];
-        outNormals[dst + 1] = vertices[src + 4];
-        outNormals[dst + 2] = vertices[src + 5];
-      }
-    } else {
-      for (let i = 0, src = 0, dst = 0; i < count; i++, src += stride, dst += 3) {
-        outPositions[dst] = vertices[src];
-        outPositions[dst + 1] = vertices[src + 1];
-        outPositions[dst + 2] = vertices[src + 2];
-      }
-    }
-    return count;
+    return this._binding instanceof ClothSession ? this._binding.readVertices(outPositions, outNormals) : 0;
   }
 
-  /**
-   * @internal
-   */
+  /** @internal */
   override _onEnableInScene(): void {
     registerSceneCloth(this.scene!, this);
   }
 
-  /**
-   * @internal
-   */
+  /** @internal */
   override _onDisableInScene(): void {
     unregisterSceneCloth(this.scene!, this);
     this._release();
   }
 
-  /**
-   * @internal
-   */
+  /** @internal */
   _onPreRenderUpdate(deltaTime: number): void {
     const renderer = this._resolveRenderer();
     if (!renderer?.mesh || renderer.destroyed || renderer.mesh.destroyed || renderer.scene !== this.scene) {
@@ -670,55 +421,25 @@ export class Cloth extends Component {
     }
     if (!renderer.enabled || !renderer.entity.isActiveInHierarchy) return;
     const binding = this._prepare(renderer);
-    const created = !(binding instanceof ClothSurface);
-    const surface = binding instanceof ClothSurface ? binding : this._createSurface(binding);
-    const canRender = this._canRender();
-    const frame = this.engine.time.frameCount;
-    if (!canRender) surface.cullObservedFrame = -1;
-    const neverRenderedCulled =
-      renderer._renderFrameCount === undefined &&
-      canRender &&
-      surface.cullObservedFrame !== -1 &&
-      surface.cullObservedFrame < frame;
-    const culled = this.sleepWhenCulled && (renderer.isCulled || neverRenderedCulled);
-    if (canRender && surface.cullObservedFrame === -1) surface.cullObservedFrame = frame;
-    const simFrame = syncSurfaceSimulationFrame(surface, this, this.inertiaReference);
-    const pinsMoved = samplePins(surface.memory.views, surface.pins, false, this.rigidBodyCoupling, simFrame);
-    const targetsMoved = sampleSurfaceTargets(surface, false);
-    const referenceMoved = surface.localSpace
-      ? !simFramesEqual(surface.prevSimFrame!, simFrame!)
-      : sampleSurfaceReference(surface, this, this.inertiaReference);
-    const hasExtForce = this._externalForce.x !== 0 || this._externalForce.y !== 0 || this._externalForce.z !== 0;
-    const anchorsMoved = pinsMoved || targetsMoved || referenceMoved || hasExtForce;
-    if (culled && !created && !anchorsMoved && !surface.wakeRemaining) {
-      if (surface.wakeRemaining !== null) {
-        ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
-        surface.wakeRemaining = null;
-        surface.colliderOwners.length = surface.colliderSources.length = surface.colliderBodies.length = 0;
-      }
-      return;
-    }
-    const count = sampleClothColliders(surface, this._colliders, this.scene!, this.rigidBodyCoupling);
-    const zones = sampleClothZones(surface, this._windZones, this.scene!);
-    surface.wakeRemaining = Math.max(
-      0,
-      (anchorsMoved ? 1 / this.solverFrequency : (surface.wakeRemaining ?? 0)) - deltaTime
-    );
-    writeParams(surface.memory.views, this, surface.inertiaActive, simFrame);
-    const consumed = ClothRuntime._api.cloth_step(
-      surface.memory.handle,
+    const created = !(binding instanceof ClothSession);
+    const session = binding instanceof ClothSession ? binding : this._createSession(binding);
+    session.step(
+      this,
+      this._colliders,
+      this._windZones,
+      this.scene!,
+      this.engine.time.frameCount,
       deltaTime,
-      surface.pins.length,
-      count,
-      surface.targets.length,
-      zones
+      this._canRender(),
+      this.sleepWhenCulled,
+      created,
+      this.inertiaReference
     );
     this._externalForce.set(0, 0, 0);
-    this._finishStep(surface, count, consumed, created, deltaTime);
     if (this.interCollisionDistance > 0 && this.interCollisionStiffness > 0) {
       submitSceneInterCollision(
         this.scene!,
-        surface,
+        session,
         this.interCollisionDistance,
         this.interCollisionStiffness,
         this.interCollisionGroup
@@ -740,47 +461,18 @@ export class Cloth extends Component {
     this.inertiaReference = null;
   }
 
-  private _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean, dt: number): void {
-    const ext = this.sleepThreshold > 0 ? getExtendedKernel(ClothRuntime._api) : undefined;
-    surface.stillAsleep = ext ? ext.cloth_is_sleeping(surface.memory.handle) !== 0 : false;
-    if (consumed > 0) {
-      if (surface.hasDynamicCoupling) {
-        applyCouplingFeedback(
-          surface.memory.views,
-          dt,
-          count,
-          surface.colliderBodies,
-          surface.pins,
-          surface.restArea * this.surfaceDensity,
-          surface.simFrame
-        );
-      }
-      advanceHistory(
-        surface.memory.views,
-        surface.inertiaActive,
-        surface.pins.length,
-        surface.targets.length,
-        count,
-        consumed
-      );
-      surface.publish();
-    } else if (created) {
-      surface.publish();
-    }
-    if (surface.localSpace && surface.simFrame && surface.prevSimFrame) {
-      if (consumed >= 1 || created) {
-        copySimFrame(surface.prevSimFrame, surface.simFrame);
-      } else if (consumed > 0) {
-        lerpSimFrame(surface.prevSimFrame, surface.simFrame, consumed, surface.prevSimFrame);
-      }
-    }
-  }
-
   private _resolveRenderer(): MeshRenderer | null {
     const renderer = this.renderer;
     if (!renderer && this.entity.getComponent(MeshRenderer))
       throw new Error("Multiple MeshRenderers on this entity. Set Cloth.renderer explicitly.");
     return renderer;
+  }
+
+  private _activeOrPrepared(renderer = this._resolveRenderer()): PreparedSurface | ClothSession | null {
+    return (
+      this._binding ??
+      (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null)
+    );
   }
 
   private _canRender(): boolean {
@@ -793,7 +485,7 @@ export class Cloth extends Component {
     return false;
   }
 
-  private _prepare(renderer: MeshRenderer): PreparedSurface | ClothSurface {
+  private _prepare(renderer: MeshRenderer): PreparedSurface | ClothSession {
     const mesh = renderer.mesh;
     if (mesh instanceof ModelMesh && (mesh.blendShapeCount || this._proxyMesh?.blendShapeCount)) {
       this._release();
@@ -815,17 +507,17 @@ export class Cloth extends Component {
     return (this._binding = { renderer, mesh, topology, render });
   }
 
-  private _ensureSurface(): ClothSurface | null {
-    if (this._binding instanceof ClothSurface) return this._binding;
+  private _ensureSession(): ClothSession | null {
+    if (this._binding instanceof ClothSession) return this._binding;
     const renderer = this._resolveRenderer();
     if (!renderer?.mesh || renderer.destroyed || renderer.mesh.destroyed) return null;
     const prepared = this._prepare(renderer);
-    return prepared instanceof ClothSurface ? prepared : this._createSurface(prepared);
+    return prepared instanceof ClothSession ? prepared : this._createSession(prepared);
   }
 
-  private _createSurface(prepared: PreparedSurface): ClothSurface {
+  private _createSession(prepared: PreparedSurface): ClothSession {
     const pins = prepared.pins ?? resolveClothPins(prepared, this._pins, this._weights, !!this._proxyMesh);
-    return (this._binding = createClothSurface({
+    return (this._binding = ClothSession.create({
       owner: this,
       engine: this.engine,
       prepared,
@@ -843,8 +535,8 @@ export class Cloth extends Component {
   }
 
   private _release(): void {
-    const surface = this._binding;
+    const session = this._binding;
     this._binding = null;
-    if (surface instanceof ClothSurface) releaseClothSurface(surface, this._addPrimitiveRef);
+    if (session instanceof ClothSession) session.release(this._addPrimitiveRef);
   }
 }

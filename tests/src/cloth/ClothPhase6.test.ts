@@ -27,7 +27,7 @@ import {
   ClothRuntime,
   ClothSphereCollider
 } from "@galacean/engine-cloth";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPhysics } from "../utils/physics";
 
 let engine: WebGLEngine;
@@ -206,6 +206,40 @@ describe("Cloth Phase 6 & Three.js Parity", () => {
     c2.readVertices(v2);
     for (let i = 0; i < v2.length; i += 3) {
       expect(v2[i + 1]).toBeGreaterThanOrEqual(0.015);
+    }
+  });
+
+  it("reuses static ClothBlob handles with zero per-frame re-upload and frees on destroy", () => {
+    const api = ClothRuntime._api;
+    const blobCreate = vi.fn(api.cloth_blob_create);
+    const blobDestroy = vi.fn(api.cloth_blob_destroy);
+    const spy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
+      ...api,
+      cloth_blob_create: blobCreate,
+      cloth_blob_destroy: blobDestroy
+    });
+    try {
+      const hfEntity = root.createChild("staticHf");
+      const hf = hfEntity.addComponent(ClothHeightfieldCollider);
+      hf.setHeights([0, 1, 0, 1], 2, 2, 2, 2, -1, -1);
+
+      const mcEntity = root.createChild("staticMesh");
+      const mc = mcEntity.addComponent(ClothMeshCollider);
+      mc.setGeometry(new Float32Array([-1, 0, 1, 1, 0, 1, 0, 0, -1]), new Uint16Array([0, 1, 2]));
+
+      const drape = makeQuadGridMesh(2, 2, 1, 1, 0.3);
+      const { cloth } = createCloth(drape);
+      cloth.colliders = [hf, mc];
+
+      for (let i = 0; i < 5; i++) stepScene(1 / 60);
+      expect(blobCreate).toHaveBeenCalledTimes(2);
+      expect(blobDestroy).toHaveBeenCalledTimes(0);
+
+      hfEntity.destroy();
+      mcEntity.destroy();
+      expect(blobDestroy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
     }
   });
 

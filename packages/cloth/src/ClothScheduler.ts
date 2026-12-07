@@ -1,137 +1,11 @@
-import {
-  BoundingBox,
-  Buffer,
-  ColliderShape,
-  ContentRestorer,
-  DisorderedArray,
-  DynamicCollider,
-  Entity,
-  Matrix,
-  MeshRenderer,
-  ModelMesh,
-  Primitive,
-  Scene,
-  SetDataOptions
-} from "@galacean/engine";
+import { DisorderedArray, Scene } from "@galacean/engine";
 import type { Cloth } from "./Cloth";
-import { BoundPin, ClothSlot, SceneCollider } from "./ClothAbi";
-import { ClothSimFrame } from "./ClothFrame";
-import { ClothMemory, ClothRuntime, FabricKernel, getExtendedKernel } from "./ClothRuntime";
-import { ClothTopology } from "./TopologyBaker";
+import { ClothRuntime } from "./ClothRuntime";
+import type { ClothSession } from "./ClothSession";
 
 export interface ClothStepOwner {
   readonly interCollisionFilter: ((other: Cloth) => boolean) | null;
   _onPreRenderUpdate(deltaTime: number): void;
-}
-
-export type PreparedSurface = {
-  renderer: MeshRenderer;
-  mesh: ModelMesh;
-  topology: ClothTopology;
-  render: ClothTopology;
-  pins?: BoundPin[];
-};
-
-export interface SharedFabricEntry {
-  readonly kernel: FabricKernel;
-  readonly key: string;
-  readonly handle: number;
-  readonly winding: number;
-  readonly scaleKey: string;
-  refCount: number;
-}
-
-const fabricCaches = new WeakMap<WebAssembly.Memory, Map<string, SharedFabricEntry>>();
-const meshIds = new WeakMap<ModelMesh, number>();
-let nextMeshId = 1;
-
-/** Returns an identity-stable ID per ModelMesh for shared ClothFabric keying. */
-export function getMeshId(mesh: ModelMesh): number {
-  let id = meshIds.get(mesh);
-  if (id === undefined) {
-    id = nextMeshId++;
-    meshIds.set(mesh, id);
-  }
-  return id;
-}
-
-/** Returns the per-WASM-memory shared ClothFabric map. */
-export function getFabricCache(kernel: FabricKernel): Map<string, SharedFabricEntry> {
-  let cache = fabricCaches.get(kernel.memory);
-  if (!cache) {
-    cache = new Map();
-    fabricCaches.set(kernel.memory, cache);
-  }
-  return cache;
-}
-
-export function retainFabric(entry: SharedFabricEntry): SharedFabricEntry {
-  entry.refCount++;
-  return entry;
-}
-
-export function releaseFabric(entry: SharedFabricEntry): void {
-  if (--entry.refCount > 0) return;
-  const cache = fabricCaches.get(entry.kernel.memory);
-  if (cache?.get(entry.key) === entry) cache.delete(entry.key);
-  entry.kernel.cloth_fabric_destroy(entry.handle);
-}
-
-/** Restores the exclusive stream directly from the current solver output, including during culling sleep. */
-export class ClothSurface extends ContentRestorer<Buffer> {
-  bounds = new BoundingBox();
-  pins: BoundPin[] = [];
-  colliderCapacity = 0;
-  readonly slotCapacities = new Int32Array(ClothSlot.Count);
-  hasSelfMask = false;
-  hasDynamicCoupling = false;
-  colliderBodies: (DynamicCollider | null)[] = [];
-  zoneCapacity = 0;
-  pinCapacity = 0;
-  sharedFabric: SharedFabricEntry | null = null;
-  tetherKey = "";
-  colliderOwners: SceneCollider[] = [];
-  colliderSources: (ColliderShape | Entity | null)[] = [];
-  reference: Entity | null = null;
-  inertiaActive = false;
-  targets: number[] = [];
-  skinMatrices: Matrix[] = [];
-  cullObservedFrame = -1;
-  restArea = 0;
-  /** Remaining motion to simulate before culling can suspend the solver, or null while asleep. */
-  wakeRemaining: number | null = 0;
-  stillAsleep = false;
-  winding = 1;
-  localSpace = false;
-  simFrame: ClothSimFrame | null = null;
-  prevSimFrame: ClothSimFrame | null = null;
-
-  constructor(
-    buffer: Buffer,
-    readonly owner: ClothStepOwner,
-    readonly primitive: Primitive,
-    readonly memory: ClothMemory,
-    readonly renderer: MeshRenderer,
-    readonly mesh: ModelMesh,
-    readonly proxyMesh: ModelMesh | null,
-    readonly topology: ClothTopology,
-    readonly render: ClothTopology
-  ) {
-    super(buffer);
-  }
-
-  override restoreContent(): void {
-    this.resource.setData(this.memory.views.vertices, 0, 0, undefined, SetDataOptions.Discard);
-  }
-
-  publish(): void {
-    this.restoreContent();
-    const bounds = this.memory.views.bounds;
-    this.bounds.min.copyFromArray(bounds);
-    this.bounds.max.copyFromArray(bounds, 3);
-    this.renderer._setRenderOverride(this.primitive, this.bounds, this.winding < 0);
-    this.renderer._markOverrideBoundsDirty();
-  }
 }
 
 const sceneCloths = new WeakMap<Scene, SceneCloths>();
@@ -139,7 +13,7 @@ const sceneCloths = new WeakMap<Scene, SceneCloths>();
 /** Coordinates per-frame cloth updates and post-step inter-cloth collision passes within a Scene. */
 export class SceneCloths {
   readonly members = new DisorderedArray<ClothStepOwner>();
-  private readonly _interSurfaces: ClothSurface[] = [];
+  private readonly _interSessions: ClothSession[] = [];
   private readonly _interDistances: number[] = [];
   private readonly _interStiffnesses: number[] = [];
   private readonly _interGroups: number[] = [];
@@ -166,9 +40,9 @@ export class SceneCloths {
     }
   }
 
-  submitInterCollision(surface: ClothSurface, distance: number, stiffness: number, group: number): void {
+  submitInterCollision(session: ClothSession, distance: number, stiffness: number, group: number): void {
     const idx = this._interCount++;
-    this._interSurfaces[idx] = surface;
+    this._interSessions[idx] = session;
     this._interDistances[idx] = distance;
     this._interStiffnesses[idx] = stiffness;
     this._interGroups[idx] = group;
@@ -179,17 +53,16 @@ export class SceneCloths {
     const n = this._interCount;
     this._interCount = 0;
     if (!n) return;
-    const surfaces = this._interSurfaces;
+    const sessions = this._interSessions;
     try {
       if (n < 2) return;
-      const ext = getExtendedKernel(ClothRuntime._api);
-      if (!ext) return;
+      const api = ClothRuntime._api;
       const distances = this._interDistances;
       const stiffnesses = this._interStiffnesses;
       const groups = this._interGroups;
       const dirty = this._interDirty;
       for (let i = 0; i < n - 1; i++) {
-        const a = surfaces[i];
+        const a = sessions[i];
         const aMin = a.bounds.min;
         const aMax = a.bounds.max;
         const groupA = groups[i];
@@ -200,7 +73,7 @@ export class SceneCloths {
           const d = 0.5 * (distA + distances[j]);
           const s = Math.min(stiffA, stiffnesses[j]);
           if (!(d > 0) || !(s > 0)) continue;
-          const b = surfaces[j];
+          const b = sessions[j];
           const fA = a.owner.interCollisionFilter;
           const fB = b.owner.interCollisionFilter;
           if ((fA && !fA(b.owner as Cloth)) || (fB && !fB(a.owner as Cloth))) continue;
@@ -216,19 +89,17 @@ export class SceneCloths {
           ) {
             continue;
           }
-          if (ext.cloth_inter_collide(a.memory.handle, b.memory.handle, d, s) !== 0) {
-            a.stillAsleep = false;
-            b.stillAsleep = false;
+          if (api.cloth_inter_collide(a.memory.handle, b.memory.handle, d, s) !== 0) {
             dirty[i] = true;
             dirty[j] = true;
           }
         }
       }
       for (let i = 0; i < n; i++) {
-        if (dirty[i]) surfaces[i].publish();
+        if (dirty[i]) sessions[i].publish();
       }
     } finally {
-      for (let i = 0; i < n; i++) surfaces[i] = null!;
+      for (let i = 0; i < n; i++) sessions[i] = null!;
     }
   }
 
@@ -254,11 +125,11 @@ export function unregisterSceneCloth(scene: Scene, owner: ClothStepOwner): void 
 
 export function submitSceneInterCollision(
   scene: Scene,
-  surface: ClothSurface,
+  session: ClothSession,
   distance: number,
   stiffness: number,
   group: number
 ): void {
   const members = sceneCloths.get(scene);
-  if (members?.members.isLopping) members.submitInterCollision(surface, distance, stiffness, group);
+  if (members?.members.isLopping) members.submitInterCollision(session, distance, stiffness, group);
 }

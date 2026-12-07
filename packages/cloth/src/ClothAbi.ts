@@ -16,6 +16,24 @@ import {
   StaticCollider,
   Vector3
 } from "@galacean/engine";
+import {
+  CLOTH_WASM_EXPORTS,
+  COLLIDER_DYNAMIC_FLAG,
+  COLLIDER_KIND_MASK,
+  ClothColliderKind,
+  ClothColliderOffset,
+  ClothFlags,
+  ClothParamsOffset,
+  ClothPinOffset,
+  ClothSlot,
+  ClothStateOffset,
+  ClothStride,
+  ClothTargetOffset,
+  ClothWindMode,
+  ClothZoneOffset,
+  PIN_DYNAMIC_FLAG,
+  PIN_INDEX_MASK
+} from "./ClothAbiLayout";
 import type { ClothCollider } from "./ClothCollider";
 import {
   ClothSimFrame,
@@ -27,143 +45,65 @@ import {
   worldDirToSim,
   worldQuatToSim
 } from "./ClothFrame";
+import { getModelMeshBlob } from "./ClothRuntime";
 import type { ClothWindZone } from "./ClothWindZone";
-import { ClothTopology, bindProxy, getModelMeshColliderBvh } from "./TopologyBaker";
+import { ClothTopology, bindProxy } from "./TopologyBaker";
 
-/** Byte/word slot indices inside `ClothInstance.addresses` matching `cloth-wasm/src/abi.rs`. */
-export const ClothSlot = {
-  Rest: 0,
-  RenderMap: 1,
-  NormalGroups: 2,
-  Triangles: 3,
-  StretchEdges: 4,
-  BendEdges: 5,
-  Uv: 6,
-  RestTangents: 7,
-  Anchors: 8,
-  TetherLengths: 9,
-  Pins: 10,
-  Colliders: 11,
-  Params: 12,
-  Output: 13,
-  Bounds: 14,
-  SimTriangles: 15,
-  Targets: 16,
-  Zones: 17,
-  ConvexPlanes: 18,
-  Heightfields: 19,
-  MeshColliders: 20,
-  ColliderImpulses: 21,
-  PinImpulses: 22,
-  SelfMask: 23,
-  Count: 24
-} as const;
-
-export const COLLIDER_KIND_MASK = 0xff;
-export const COLLIDER_DYNAMIC_FLAG = 0x100;
-export const PIN_DYNAMIC_FLAG = 0x80000000;
-
-export const ClothStride = {
-  Pin: 8,
-  Target: 16,
-  Zone: 17,
-  Collider: 22,
-  Params: 55,
-  ParamsRefOffset: 17
-} as const;
-
-export const ClothParamsOffset = {
-  Gravity: 0,
-  Wind: 3,
-  Turbulence: 6,
-  Drag: 7,
-  Lift: 8,
-  Damping: 9,
-  Density: 10,
-  StretchCompliance: 11,
-  BendCompliance: 12,
-  TetherSlack: 13,
-  Margin: 14,
-  Frequency: 15,
-  InertiaScale: 16,
-  PreviousPivot: 17,
-  PreviousRotation: 20,
-  CurrentPivot: 24,
-  CurrentRotation: 27,
-  MaxSpeed: 31,
-  CollisionMassScale: 32,
-  CompressionCompliance: 33,
-  TetherStiffness: 34,
-  LinearInertia: 35,
-  AngularInertia: 38,
-  CentrifugalInertia: 39,
-  VirtualParticles: 40,
-  SleepThreshold: 41,
-  SelfCollisionDistance: 42,
-  SelfCollisionStiffness: 43,
-  ContinuousCollision: 44,
-  ShearCompliance: 45,
-  AnimDriveStiffness: 46,
-  BlendWeight: 47,
-  MaxUpwardSpeed: 48,
-  SelfCollisionFriction: 49,
-  RigidBodyCoupling: 50,
-  ExternalForce: 51,
-  ConstraintIterations: 54
-} as const;
-
-export const ClothColliderOffset = {
-  Kind: 0,
-  Friction: 1,
-  PreviousCenter: 2,
-  PreviousRotation: 5,
-  PreviousDims: 9,
-  CurrentCenter: 12,
-  CurrentRotation: 15,
-  CurrentDims: 19
-} as const;
-
-export const ClothPinOffset = {
-  Particle: 0,
-  Weight: 1,
-  Previous: 2,
-  Current: 5
-} as const;
-
-export const ClothTargetOffset = {
-  Particle: 0,
-  MaxDistance: 1,
-  BackstopDistance: 2,
-  BackstopRadius: 3,
-  Previous: 4,
-  Current: 7,
-  PreviousNormal: 10,
-  CurrentNormal: 13
-} as const;
-
-export const ClothZoneOffset = {
-  Mode: 0,
-  Center: 1,
-  Rotation: 4,
-  Dimensions: 8,
-  Forward: 11,
-  Strength: 14,
-  Turbulence: 15,
-  Falloff: 16
-} as const;
-
-export const ClothFlags = {
-  Tangents: 1,
-  Proxy: 2
-} as const;
+export {
+  CLOTH_WASM_EXPORTS,
+  COLLIDER_DYNAMIC_FLAG,
+  COLLIDER_KIND_MASK,
+  ClothColliderKind,
+  ClothColliderOffset,
+  ClothFlags,
+  ClothParamsOffset,
+  ClothPinOffset,
+  ClothSlot,
+  ClothStateOffset,
+  ClothStride,
+  ClothTargetOffset,
+  ClothWindMode,
+  ClothZoneOffset,
+  PIN_DYNAMIC_FLAG,
+  PIN_INDEX_MASK
+};
 
 export interface ClothMemoryViews {
   addresses: Uint32Array;
   bytes: Uint8Array;
   floats: Float32Array;
   words: Uint32Array;
+  doubles: Float64Array;
   vertices: Float32Array;
   bounds: Float32Array;
+}
+
+export function writeSimFrame(
+  views: ClothMemoryViews,
+  frame: ClothSimFrame,
+  prevFrame: ClothSimFrame,
+  localSpace: boolean
+): void {
+  const { addresses, doubles, floats, words } = views;
+  const stateByte = addresses[ClothSlot.State];
+  if (!stateByte) return;
+  const d = stateByte >>> 3;
+  doubles[d + ClothStateOffset.OriginF64] = frame.ox;
+  doubles[d + ClothStateOffset.OriginF64 + 1] = frame.oy;
+  doubles[d + ClothStateOffset.OriginF64 + 2] = frame.oz;
+  doubles[d + ClothStateOffset.PrevOriginF64] = prevFrame.ox;
+  doubles[d + ClothStateOffset.PrevOriginF64 + 1] = prevFrame.oy;
+  doubles[d + ClothStateOffset.PrevOriginF64 + 2] = prevFrame.oz;
+  const f = stateByte >>> 2;
+  floats[f + ClothStateOffset.Rotation] = frame.qx;
+  floats[f + ClothStateOffset.Rotation + 1] = frame.qy;
+  floats[f + ClothStateOffset.Rotation + 2] = frame.qz;
+  floats[f + ClothStateOffset.Rotation + 3] = frame.qw;
+  floats[f + ClothStateOffset.PrevRotation] = prevFrame.qx;
+  floats[f + ClothStateOffset.PrevRotation + 1] = prevFrame.qy;
+  floats[f + ClothStateOffset.PrevRotation + 2] = prevFrame.qz;
+  floats[f + ClothStateOffset.PrevRotation + 3] = prevFrame.qw;
+  words[f + ClothStateOffset.LocalSpace] = localSpace ? 1 : 0;
 }
 
 export type SceneCollider = ClothCollider | StaticCollider | DynamicCollider;
@@ -608,12 +548,7 @@ export function measureColliderAux(
       for (let j = 0; j < shapes.length; j++) {
         const shape = shapes[j];
         if (shape instanceof MeshColliderShape && shape.mesh && !shape.isTrigger) {
-          caps[ClothSlot.MeshColliders] += getModelMeshColliderBvh(
-            shape.mesh,
-            Math.abs(s.x),
-            Math.abs(s.y),
-            Math.abs(s.z)
-          ).data.length;
+          getModelMeshBlob(shape.mesh, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
         }
       }
     } else {
@@ -657,14 +592,10 @@ export function writeColliders(
           shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
         if (shape instanceof MeshColliderShape) {
           const s = shape.collider!.entity.transform.lossyWorldScale;
-          const bvh = getModelMeshColliderBvh(shape.mesh!, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
-          if (!bvh.data.length) continue;
-          const meshOffset = _auxOffsets[ClothSlot.MeshColliders];
-          const base = addresses[ClothSlot.MeshColliders] >>> 2;
-          floats.set(bvh.data, base + meshOffset);
-          floats[p + ClothColliderOffset.CurrentDims] = meshOffset;
-          floats[p + ClothColliderOffset.CurrentDims + 2] = bvh.boundingRadius;
-          _auxOffsets[ClothSlot.MeshColliders] = meshOffset + bvh.data.length;
+          const cached = getModelMeshBlob(shape.mesh!, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+          if (!cached) continue;
+          floats[p + ClothColliderOffset.CurrentDims] = cached.blob.id;
+          floats[p + ClothColliderOffset.CurrentDims + 2] = cached.boundingRadius;
         }
       } else {
         const collider = owner as ClothCollider;

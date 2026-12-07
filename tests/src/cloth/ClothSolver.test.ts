@@ -4,6 +4,7 @@ import {
   ClothColliderOffset,
   ClothParamsOffset,
   ClothPinOffset,
+  ClothSlot,
   ClothStride,
   ClothTargetOffset,
   ClothZoneOffset
@@ -55,7 +56,7 @@ function fixture(api: Kernel, mesh: Mesh) {
     bend.length / 2,
     tangents ? 1 : 0
   );
-  api.cloth_reserve(handle, 1, 0, 0);
+  api.cloth_reserve_slot(handle, ClothSlot.Colliders, 1);
   const heap = api.memory.buffer;
   const address = new Uint32Array(heap, handle, 18);
   const u = new Uint32Array(heap);
@@ -207,7 +208,7 @@ describe("shipped XPBD kernels", () => {
       c.step(2);
       expect(c.output[1]).toBeCloseTo((-10 * 16 * 17) / 2 / 240 ** 2, 6);
       const y = c.output[1];
-      kernels[0].cloth_clear_inertia(c.handle);
+      kernels[0].cloth_transport(c.handle, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0);
       c.params[1] = 0;
       c.step();
       expect(c.output[1]).toBe(y);
