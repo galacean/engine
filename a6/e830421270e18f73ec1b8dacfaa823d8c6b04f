@@ -1,0 +1,23 @@
+packages/cloth/src/ClothAbi.ts
+  s_183a15f0af1ecc::t_5c81efe4a2b9ad 195-198,209-215,380-381
+tests/src/cloth/Cloth.test.ts
+  s_183a15f0af1ecc::t_9d7ead4bcd2a2f 26-27,959-1015
+tests/src/cloth/ClothPhase6.test.ts
+  s_183a15f0af1ecc::t_d1cc054d394b9e 95-101,126,591-713
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a6e830421270e18f73ec1b8dacfaa823d8c6b04f",
+  "prompts": {},
+  "sessions": {
+    "s_183a15f0af1ecc": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a23ccb-5fbd-7596-adf7-d75e17c497a4",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
