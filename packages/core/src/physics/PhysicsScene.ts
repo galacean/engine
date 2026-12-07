@@ -200,6 +200,7 @@ export class PhysicsScene {
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _pendingBodyUpdates: Rigidbody[] = [];
+  private _postWriteBack?: (() => void)[];
   private _collision: Collision;
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
@@ -770,8 +771,15 @@ export class PhysicsScene {
       }
       nativePhysicsScene.update(fixedTimeStep);
       this._writeBackPoses();
+      const callbacks = this._postWriteBack;
+      while (callbacks?.length) callbacks.pop()!();
       this._dispatchEvents(nativePhysicsScene.updateEvents());
     }
+  }
+
+  /** @internal Queue work that needs the final poses of this physics step. */
+  _deferPostWriteBack(callback: () => void): void {
+    (this._postWriteBack ??= []).push(callback);
   }
 
   /**
