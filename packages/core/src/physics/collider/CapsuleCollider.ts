@@ -1,8 +1,9 @@
 import { ICapsuleShape, IPhysicsShape, ISphereShape } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { ignoreClone } from "../clone/CloneDecorators";
+import { ignoreClone } from "../../clone/CloneDecorators";
+import { CapsuleColliderDirection } from "../enums/CapsuleColliderDirection";
+import { PhysicsUtils } from "../PhysicsUtils";
 import { Collider } from "./Collider";
-import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * A capsule-shaped collider.
@@ -124,16 +125,4 @@ export class CapsuleCollider extends Collider {
     else (shape as ICapsuleShape).setDimensions(radius, halfHeight);
     return shape;
   }
-}
-
-/**
- * The local axis along which a capsule collider is oriented.
- */
-export enum CapsuleColliderDirection {
-  /** Aligned along the X axis. */
-  X,
-  /** Aligned along the Y axis. */
-  Y,
-  /** Aligned along the Z axis. */
-  Z
 }

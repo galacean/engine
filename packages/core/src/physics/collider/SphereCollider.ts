@@ -1,7 +1,7 @@
 import { ISphereShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
+import { PhysicsUtils } from "../PhysicsUtils";
 import { Collider } from "./Collider";
-import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * A sphere-shaped collider.

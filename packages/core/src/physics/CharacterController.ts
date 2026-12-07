@@ -2,7 +2,7 @@ import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterControlle
 import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Entity } from "../Entity";
-import { Collider } from "./Collider";
+import { Collider } from "./collider/Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 

@@ -1,4 +1,6 @@
 import { Vector3 } from "@galacean/engine-math";
+import { ControllerCollisionFlag } from "./enums/ControllerCollisionFlag";
+import { ControllerNonWalkableMode } from "./enums/ControllerNonWalkableMode";
 import { IPhysicsMaterial } from "./IPhysicsMaterial";
 
 /**
@@ -87,28 +89,4 @@ export interface CharacterControllerOptions {
   readonly nonWalkableMode: ControllerNonWalkableMode;
   readonly upDirection: Vector3;
   readonly slopeLimit: number;
-}
-
-/**
- * Collision sides reported by a character controller move.
- */
-export enum ControllerCollisionFlag {
-  /** No collision was reported. */
-  None = 0,
-  /** Character is colliding to the sides. */
-  Sides = 1,
-  /** Character has collision above. */
-  Up = 2,
-  /** Character has collision below. */
-  Down = 4
-}
-
-/**
- * How a character controller behaves on slopes steeper than the slope limit.
- */
-export enum ControllerNonWalkableMode {
-  /** Stops character from climbing up non-walkable slopes, but doesn't move it otherwise. */
-  PreventClimbing,
-  /** Stops character from climbing up non-walkable slopes, and forces it to slide down those slopes. */
-  PreventClimbingAndForceSliding
 }

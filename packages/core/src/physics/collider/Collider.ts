@@ -1,16 +1,16 @@
 import { ICharacterController, IPhysicsActor, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { ignoreClone } from "../clone/CloneDecorators";
-import { Component } from "../Component";
-import { DependentMode, dependentComponents } from "../ComponentsDependencies";
-import { Engine } from "../Engine";
-import { Entity } from "../Entity";
-import { Layer } from "../Layer";
-import type { Scene } from "../Scene";
-import { Transform, TransformModifyFlags } from "../Transform";
-import { PhysicsMaterial } from "./PhysicsMaterial";
-import { PhysicsUtils } from "./PhysicsUtils";
-import { Rigidbody } from "./Rigidbody";
+import { ignoreClone } from "../../clone/CloneDecorators";
+import { Component } from "../../Component";
+import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
+import { Engine } from "../../Engine";
+import { Entity } from "../../Entity";
+import { Layer } from "../../Layer";
+import type { Scene } from "../../Scene";
+import { Transform, TransformModifyFlags } from "../../Transform";
+import { PhysicsMaterial } from "../PhysicsMaterial";
+import { PhysicsUtils } from "../PhysicsUtils";
+import { Rigidbody } from "../Rigidbody";
 
 /**
  * A collision shape attached to an Entity.

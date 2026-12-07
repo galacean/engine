@@ -18,7 +18,7 @@ import { ResourceManager } from "./asset/ResourceManager";
 import { EngineObject, EventDispatcher, Logger, Time } from "./base";
 import { InputManager } from "./input";
 import { ParticleBufferUtils } from "./particle/ParticleBufferUtils";
-import { Collider } from "./physics/Collider";
+import { Collider } from "./physics/collider/Collider";
 import { PhysicsScene } from "./physics/PhysicsScene";
 import { PostProcessPass } from "./postProcess/PostProcessPass";
 import { PostProcessUberPass } from "./postProcess/PostProcessUberPass";

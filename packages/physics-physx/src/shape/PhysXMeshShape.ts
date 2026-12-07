@@ -1,7 +1,7 @@
 import { Vector3 } from "@galacean/engine";
 import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
-import { PhysXPhysics } from "./PhysXPhysics";
-import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
+import { PhysXPhysics } from "../PhysXPhysics";
+import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 import { PhysXShape } from "./PhysXShape";
 
 /**

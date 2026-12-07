@@ -1,15 +1,15 @@
-import { DataObject } from "../base/DataObject";
+import { DataObject } from "../../base/DataObject";
 import { IDynamicActor, IJoint, IPhysicsScene } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { Component } from "../Component";
-import { DependentMode, dependentComponents } from "../ComponentsDependencies";
-import { Entity } from "../Entity";
-import type { Scene } from "../Scene";
-import { TransformModifyFlags } from "../Transform";
-import { ignoreClone } from "../clone/CloneDecorators";
-import type { ICloneHook } from "../clone/ICloneHook";
-import { PhysicsUtils } from "./PhysicsUtils";
-import { Rigidbody } from "./Rigidbody";
+import { Component } from "../../Component";
+import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
+import { Entity } from "../../Entity";
+import type { Scene } from "../../Scene";
+import { TransformModifyFlags } from "../../Transform";
+import { ignoreClone } from "../../clone/CloneDecorators";
+import type { ICloneHook } from "../../clone/ICloneHook";
+import { PhysicsUtils } from "../PhysicsUtils";
+import { Rigidbody } from "../Rigidbody";
 
 /**
  * A constraint between the Entity's Rigidbody and another body or the world.
@@ -407,19 +407,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (self) nativeJoint.setAnchor(actual);
     else nativeJoint.setConnectedAnchor(actual, rotation);
     return true;
-  }
-}
-
-/**
- * Locks the relative position and rotation of the connected bodies.
- */
-export class FixedJoint extends Joint {
-  protected override _createJoint(
-    physicsScene: IPhysicsScene,
-    actor: IDynamicActor,
-    connectedActor: IDynamicActor | null
-  ): IJoint {
-    return physicsScene.createFixedJoint(actor, connectedActor);
   }
 }
 

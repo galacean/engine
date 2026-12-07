@@ -1,17 +1,10 @@
-export { BoxCollider } from "./BoxCollider";
-export { CapsuleCollider, CapsuleColliderDirection } from "./CapsuleCollider";
 export { CharacterController } from "./CharacterController";
-export { Collider } from "./Collider";
-export { Collision, ContactPoint } from "./Collision";
-export { HingeJoint, JointLimits, JointMotor } from "./HingeJoint";
-export { FixedJoint, Joint } from "./Joint";
-export { MeshCollider } from "./MeshCollider";
+export { Collision } from "./Collision";
+export { ContactPoint } from "./ContactPoint";
+export { HitResult } from "./HitResult";
 export { PhysicsMaterial } from "./PhysicsMaterial";
-export { HitResult, PhysicsScene } from "./PhysicsScene";
-export { PlaneCollider } from "./PlaneCollider";
+export { PhysicsScene } from "./PhysicsScene";
 export { Rigidbody } from "./Rigidbody";
-export { SphereCollider } from "./SphereCollider";
-export { SpringJoint } from "./SpringJoint";
 export {
   ControllerCollisionFlag,
   ControllerNonWalkableMode,
@@ -19,3 +12,6 @@ export {
   PhysicsMaterialCombineMode,
   RigidbodyConstraints
 } from "@galacean/engine-design";
+export * from "./collider";
+export { CapsuleColliderDirection } from "./enums/CapsuleColliderDirection";
+export * from "./joint";

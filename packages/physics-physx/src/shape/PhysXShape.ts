@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "@galacean/engine";
 import { IBoxShape, ICapsuleShape, ISphereShape } from "@galacean/engine-design";
-import { PhysXPhysics } from "./PhysXPhysics";
-import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
+import { PhysXPhysics } from "../PhysXPhysics";
+import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 
 /**
  * Native PhysX shape wrapper.

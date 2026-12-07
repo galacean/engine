@@ -12,11 +12,13 @@ import {
   ISphereShape,
   MeshColliderCookingFlag
 } from "@galacean/engine-design";
-import { PhysXActor, PhysXDynamicActor } from "./PhysXActor";
-import { PhysXMeshShape } from "./PhysXMeshShape";
+import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
+import { PhysXActor } from "./PhysXActor";
+import { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXShape } from "./PhysXShape";
+import { PhysXMeshShape } from "./shape/PhysXMeshShape";
+import { PhysXShape } from "./shape/PhysXShape";
 
 /**
  * PhysX object creation.
@@ -255,18 +257,6 @@ type PhysXFactory = (options?: { locateFile: (file: string) => string }) => Prom
  * lazily (for example after loading a mini-game subpackage).
  */
 export type PhysXRuntimeLoader = () => Promise<any>;
-
-/**
- * PhysX runtime mode.
- */
-export enum PhysXRuntimeMode {
-  /** Use WebAssembly SIMD mode first, then WebAssembly as fallback. */
-  Auto,
-  /** WebAssembly mode. */
-  WebAssembly,
-  /** WebAssembly SIMD mode. */
-  WebAssemblySIMD
-}
 
 /**
  * Custom script URLs for the standard and SIMD PhysX runtimes.

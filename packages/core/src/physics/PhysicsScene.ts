@@ -8,13 +8,13 @@ import {
 } from "@galacean/engine-design";
 import { Ray, Vector3, Quaternion } from "@galacean/engine-math";
 import { Engine } from "../Engine";
-import { Entity } from "../Entity";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
 import type { DisorderedArray } from "../utils/DisorderedArray";
-import { Collider } from "./Collider";
+import { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
+import { HitResult } from "./HitResult";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -1041,20 +1041,4 @@ export class PhysicsScene {
     this._syncColliders();
     return out;
   }
-}
-
-/**
- * The hit data written by a raycast or shape cast.
- */
-export class HitResult {
-  /** The entity that was hit. */
-  entity: Entity | null = null;
-  /** The distance the ray or cast shape traveled before impact, in world units. */
-  distance: number = 0;
-  /** The impact point in world space. */
-  point: Vector3 = new Vector3();
-  /** The surface normal at the impact point, in world space. */
-  normal: Vector3 = new Vector3();
-  /** The collider that was hit. */
-  collider: Collider | null = null;
 }

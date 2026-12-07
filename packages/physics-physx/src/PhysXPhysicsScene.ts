@@ -16,7 +16,9 @@ import {
 } from "@galacean/engine-design";
 import { PhysXActor } from "./PhysXActor";
 import { PhysXCharacterController } from "./PhysXCharacterController";
-import { PhysXHingeJoint, PhysXJoint, PhysXSpringJoint } from "./PhysXJoint";
+import { PhysXHingeJoint } from "./joint/PhysXHingeJoint";
+import { PhysXJoint } from "./joint/PhysXJoint";
+import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
 import { PhysXPhysics } from "./PhysXPhysics";
 
 /**

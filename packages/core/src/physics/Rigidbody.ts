@@ -8,8 +8,8 @@ import { Entity } from "../Entity";
 import type { Scene } from "../Scene";
 import { Transform } from "../Transform";
 import { Utils } from "../Utils";
-import { Collider } from "./Collider";
-import type { Joint } from "./Joint";
+import { Collider } from "./collider/Collider";
+import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
 
 /**

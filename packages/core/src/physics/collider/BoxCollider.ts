@@ -1,8 +1,8 @@
 import { IBoxShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
-import { Entity } from "../Entity";
+import { Entity } from "../../Entity";
+import { PhysicsUtils } from "../PhysicsUtils";
 import { Collider } from "./Collider";
-import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * A box-shaped collider.

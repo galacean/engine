@@ -1,4 +1,5 @@
-export { PhysXPhysics, PhysXRuntimeMode } from "./PhysXPhysics";
+export { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
+export { PhysXPhysics } from "./PhysXPhysics";
 export type { PhysXRuntimeLoader, PhysXRuntimeUrls } from "./PhysXPhysics";
 
 //@ts-ignore
