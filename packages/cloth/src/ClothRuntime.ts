@@ -6,10 +6,46 @@ export type ClothRuntimeOptions =
   | { wasmBinary: BufferSource; wasmUrl?: never; wasmSIMDUrl?: never }
   | { wasmUrl: string; wasmSIMDUrl?: string; wasmBinary?: never };
 /** @internal Unified 16-export WebAssembly contract generated from `abi-schema.json`. */
-export type ClothKernel = { readonly memory: WebAssembly.Memory } & Record<
-  Exclude<(typeof A.CLOTH_WASM_EXPORTS)[number], "memory">,
-  (...args: number[]) => number
->;
+export interface ClothKernel {
+  readonly memory: WebAssembly.Memory;
+  cloth_create_v2(p: number, v: number, st: number, t: number, s: number, b: number, flags: number): number;
+  cloth_reset(handle: number, winding: number): void;
+  cloth_transport(
+    handle: number,
+    c0x: number,
+    c0y: number,
+    c0z: number,
+    dpx: number,
+    dpy: number,
+    dpz: number,
+    dqx: number,
+    dqy: number,
+    dqz: number,
+    dqw: number,
+    republish: number
+  ): void;
+  cloth_reserve_slot(handle: number, slot: number, count: number): void;
+  cloth_step(h: number, dt: number, pins: number, colliders: number, targets: number, zones: number): number;
+  cloth_destroy(handle: number): void;
+  cloth_fabric_create(p: number, v: number, st: number, t: number, s: number, b: number, flags: number): number;
+  cloth_fabric_cook(fabric: number, winding: number): void;
+  cloth_create_from_fabric(fabric: number, pinCapacity: number): number;
+  cloth_fabric_destroy(fabric: number): void;
+  cloth_blob_create(len: number): number;
+  cloth_blob_destroy(handle: number): void;
+  cloth_inter_collide(a: number, b: number, distance: number, stiffness: number): number;
+  cloth_apply_impulse(
+    h: number,
+    ix: number,
+    iy: number,
+    iz: number,
+    px: number,
+    py: number,
+    pz: number,
+    r: number
+  ): void;
+  cloth_set_particle(h: number, index: number, x: number, y: number, z: number, resetVelocity: number): number;
+}
 /** @internal Immutable shared static float buffer in WASM linear memory. */
 export interface ClothBlobHandle {
   readonly handle: number;
@@ -162,7 +198,8 @@ export class ClothRuntime {
       for (const name of A.CLOTH_WASM_EXPORTS)
         if (name !== "memory" && typeof exports[name] !== "function")
           throw new Error(`Missing cloth v2 WASM export: ${name}`);
-      this._kernel = exports as unknown as ClothKernel;
+      const kernel = exports as unknown as Pick<ClothKernel, (typeof A.CLOTH_WASM_EXPORTS)[number]>;
+      this._kernel = kernel;
     });
   }
   private constructor() {}
