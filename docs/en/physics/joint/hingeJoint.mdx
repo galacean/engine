@@ -45,7 +45,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Rotation Settings
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  The hinge's rotation axis in local space. You can edit the components individually. The property retains the values you write, and the joint uses their unit direction. If the length is non-finite or at most `MathUtil.zeroTolerance` (`1e-6`), the joint uses local +X.
+  The hinge's rotation axis in local space. You can edit the components individually. Non-finite components throw immediately. For finite components, the property retains the values you write and uses their unit direction, falling back to local +X when the length is at most `MathUtil.zeroTolerance` (`1e-6`).
 
 ### Motion Limits
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  

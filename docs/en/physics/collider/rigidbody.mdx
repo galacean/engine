@@ -60,7 +60,7 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 
 Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or frozen diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
 
-Manual components must fit in finite Float32 values. Inertia must be nonnegative, and zero locks the corresponding axis. The Rigidbody retains invalid edits without applying them, and defers automatic mass-property updates until the manual values are valid again.
+Manual components must fit in finite Float32 values. Inertia must be nonnegative, and zero locks the corresponding axis. Invalid edits throw immediately.
 
 ### Performance
 

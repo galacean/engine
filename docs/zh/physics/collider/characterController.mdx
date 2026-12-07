@@ -63,7 +63,7 @@ label: Physics
 | [**stepOffset**](/apis/core/#CharacterController-stepOffset) | 请求的台阶高度，使用世界单位。非有限值会抛出异常，负值会限制为 0。组件会保留声明值，并在同步时将实际生效的步高限幅至缩放后的有效胶囊总高内。 | 0.5 |
 | [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | 角色可以行走的最大斜坡角度（度）。<ul><li>超过此角度的斜面将被视为不可行走的墙壁</li><li>影响角色的爬坡能力</li></ul> | 45° |
 | [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | 定义如何处理不可行走的表面。<ul><li>PreventClimbing：阻止角色攀爬不可行走的斜坡，但不会强制其他移动（默认）</li><li>PreventClimbingAndForceSliding：阻止角色攀爬不可行走的斜坡，并强制角色沿斜坡滑下</li></ul> | PreventClimbing |
-| [**upDirection**](/apis/core/#CharacterController-upDirection) | 移动和碰撞检测使用的世界空间向上方向。可以逐个编辑分量，属性保留写入的值。下次物理同步时使用归一化方向。如果向量长度非有限或不大于 `MathUtil.zeroTolerance`（`1e-6`），控制器使用世界 +Y 轴。 | (0, 1, 0) |
+| [**upDirection**](/apis/core/#CharacterController-upDirection) | 移动和碰撞检测使用的世界空间向上方向。可以逐个编辑分量，属性保留写入的值。下次物理同步时使用归一化方向。如果向量长度非有限或不大于 `MathUtil.zeroTolerance`（`1e-6`），同步时会将控制器移出模拟与查询，待恢复有效方向后重新参与。 | (0, 1, 0) |
 
 ## 公开方法
 

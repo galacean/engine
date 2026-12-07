@@ -45,7 +45,7 @@ label: Physics
 
 ### 旋转设置
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  铰链在本地空间中的旋转轴。可以逐个编辑分量，属性保留写入的值，关节使用归一化方向。如果向量长度非有限或不大于 `MathUtil.zeroTolerance`（`1e-6`），关节使用本地 +X 轴。
+  铰链在本地空间中的旋转轴。可以逐个编辑分量；非有限分量会立即抛出异常。有效有限分量会保留写入值并按归一化方向生效，若长度不大于 `MathUtil.zeroTolerance`（`1e-6`），关节使用本地 +X 轴。
 
 ### 运动限制
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  

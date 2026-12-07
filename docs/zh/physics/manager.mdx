@@ -46,7 +46,7 @@ export class Script extends Component {
 2. 应用待处理的组件改动：将被修改的 [实体](/apis/core/#Entity) `Transform` 数据、[碰撞器](/docs/physics/collider/overview)的归属和属性同步给物理后端
 3. 模拟一个固定步长
 4. 将本步模拟得到的[刚体](/docs/physics/collider/rigidbody)位姿写回各自的实体，先写父刚体，再写子刚体。
-5. 更新待适配的关节锚点，再派发碰撞和触发器事件。脚本在这些回调中可以读到本步完成后的刚体位姿。
+5. 先派发触发器事件，再派发碰撞事件。脚本在这些回调中可以读到本步完成后的刚体位姿。
 
 `onUpdate` 在当帧所有固定步结束后执行。脚本修改刚体的 `Transform` 后，下一次场景查询就会使用新位姿，在同一回调中发起的射线检测也会生效。
 
