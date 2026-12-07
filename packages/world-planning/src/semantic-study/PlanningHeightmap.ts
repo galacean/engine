@@ -336,8 +336,15 @@ export function planningHeightmap(plan: IslandPlan): PlanningHeightmap {
   }
   const raw = previous && rawSources.get(previous);
   const started = performance.now();
-  const surface = groundSurface(plan),
-    heights = raw ? raw.heights.slice() : new Float32Array(resolution * resolution);
+  const surface = groundSurface(plan);
+  if (surface.published) {
+    // The sparse sampler may already have been released. The completed surface
+    // remains canonical even if the separate raster cache has evicted it.
+    snapshots.set(plan, surface.published);
+    retain(key, surface.published);
+    return surface.published;
+  }
+  const heights = raw ? raw.heights.slice() : new Float32Array(resolution * resolution);
   surface.materializing = true;
   let stageStarted = performance.now();
   const measured: PlanningHeightmapWork = {

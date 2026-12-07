@@ -715,11 +715,7 @@ export async function runSeedWorldStartupShaderWarmup(
         // warmup so runtime time/weather edits avoid synchronous linkProgram freezes without slowing boot.
         const envVariants = withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(startupVariants));
         appendDeferred(envVariants);
-        if (
-          !fullWarmupOptions.includeOpaqueScreenSpaceReflection &&
-          (deps.warmupOperations?.collectSeedWorldRendererVariants !== undefined ||
-            typeof (deps.camera as unknown as { _updateShaderData?: unknown })?._updateShaderData === "function")
-        ) {
+        if (!fullWarmupOptions.includeOpaqueScreenSpaceReflection) {
           const opaqueSsrVariants = ops.collectSeedWorldRendererVariants(
             deps.engine,
             deps.scene,
@@ -730,7 +726,7 @@ export async function runSeedWorldStartupShaderWarmup(
               includeOpaqueScreenSpaceReflection: true
             }
           );
-          appendDeferred(withSeedWorldWetClimateVariants(opaqueSsrVariants));
+          appendDeferred(withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(opaqueSsrVariants)));
         }
       }
       if (!parallelCompile) {

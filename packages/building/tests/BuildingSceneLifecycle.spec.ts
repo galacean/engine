@@ -506,6 +506,9 @@ it("clears a failed build on an empty terrain commit and restores it on rollback
   const previousErrors = manager.errors();
   frame.destroy();
 
+  expect(manager.terrainSource).toBe(originalTerrain);
+  expect(manager).not.toHaveProperty("host.terrain");
+
   const nextTerrain = { ...originalTerrain, revision: 2 };
   const candidate = await manager.prepareTerrain(nextTerrain);
   candidate.commit();

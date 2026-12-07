@@ -118,15 +118,10 @@ export function compilePlanningOcean(plan: IslandPlan): OceanWaterCompiledTransf
   }
   return result;
 }
-/** Publish worker output under the same canonical terrain snapshot. */
+/** Publish worker output by terrain identity. Content indexing belongs to compilation. */
 export function adoptPlanningOcean(plan: IslandPlan, data: OceanWaterCompiledTransferV1): void {
   const height = planningHeightmap(plan);
-  const snapshot = cache.get(height) ?? createImmutableWaterSnapshot(data);
-  if (!cache.has(height)) cache.set(height, snapshot);
-  const nearshore = snapshot.data?.config?.nearshoreDescriptor;
-  if (nearshore) {
-    retain(compiledByContent, oceanContentKey(nearshore), snapshot);
-  }
+  if (!cache.has(height)) cache.set(height, createImmutableWaterSnapshot(data));
 }
 export function preparedPlanningOcean(plan: IslandPlan): OceanWaterCompiledTransferV1 {
   const data = cache.get(planningHeightmap(plan));

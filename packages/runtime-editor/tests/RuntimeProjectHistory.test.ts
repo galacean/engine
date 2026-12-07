@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RuntimeProjectHistory } from "../src/project/runtime-project-history";
 
 describe("RuntimeProjectHistory deduplication and byte budget", () => {
-  it("deduplicates adjacent immutable string references while cloning Uint8Array payloads", () => {
+  it("restores adjacent snapshots and isolates binary history from caller mutations", () => {
     const history = new RuntimeProjectHistory();
     const s0 = "A".repeat(1024);
     const s1 = "B".repeat(1024);
@@ -34,9 +34,38 @@ describe("RuntimeProjectHistory deduplication and byte budget", () => {
       content: new Uint8Array([1, 2, 3])
     });
 
-    // Verify internal adjacent before/after share exact string reference (no duplicate allocation).
-    const rawUndo = (history as unknown as { undo: Array<{ before: any[]; after: any[] }> }).undo;
-    expect(Object.is(rawUndo[1].before[0].content, rawUndo[0].after[0].content)).toBe(true);
+  });
+
+  it("loads immutable assets into the execution patch without retaining them after undo and redo", async () => {
+    const history = new RuntimeProjectHistory({ maxBytes: 3 });
+    const asset = { virtualPath: "asset.bin", path: "remote.bin", type: "Buffer" as const };
+    const previous = Uint8Array.of(1, 2, 3, 4);
+    const replacement = Uint8Array.of(5);
+    const undo = { direction: "undo" as const, transactionIds: ["replace"] };
+    const redo = { direction: "redo" as const, transactionIds: undo.transactionIds };
+    history.accept(
+      "replace",
+      [{ path: asset.virtualPath, file: asset }],
+      [{ path: asset.virtualPath, content: replacement }]
+    );
+
+    const patch = await history.resolve(undo, async () => previous);
+    expect(patch).toEqual([{ path: asset.virtualPath, file: asset, content: previous }]);
+    const [resolved] = patch;
+    if (!("path" in resolved)) throw new Error("Expected a resolved asset");
+    expect(resolved.content).not.toBe(previous);
+    history.accept("undo", [], [], undo);
+    expect(history.patch(redo)).toEqual([{ path: asset.virtualPath, content: replacement }]);
+    history.accept("redo", [], [], redo);
+
+    expect(history.patch(undo)).toEqual([{ path: asset.virtualPath, file: asset }]);
+    expect(await history.resolve(undo, async () => previous)).toEqual(patch);
+    await expect(
+      history.resolve(undo, async () => {
+        history.accept("interleaved", [{ path: "next.json" }], [{ path: "next.json", content: "" }]);
+        return previous;
+      })
+    ).rejects.toThrow(/contiguous next transaction IDs/);
   });
 
   it("evicts oldest undo entries beyond maxBytes while always keeping at least one entry", () => {

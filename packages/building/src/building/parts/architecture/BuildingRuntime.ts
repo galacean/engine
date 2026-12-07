@@ -502,12 +502,16 @@ export class BuildingRuntime extends Script {
   }
 
   bind(host: BuildingRuntimeHost): void {
+    this.bindHost(host, host.terrain);
+  }
+
+  protected bindHost(host: BuildingRuntimeHost, terrain?: ConstructionTerrainSource): void {
     this.terrainUpdate?.discard();
     for (const build of this.activeBuilds) build.controller.abort();
     this.detailBuild?.controller.abort();
     this.clearExitingViews();
-    if (host.terrain) validateConstructionTerrain(host.terrain.grid);
-    this.publishedTerrain = host.terrain;
+    if (terrain) validateConstructionTerrain(terrain.grid);
+    this.publishedTerrain = terrain;
     this.host = host;
     BuildingRuntime.clearInputCache(this);
     this.lightsDirty = true;
@@ -747,7 +751,6 @@ export class BuildingRuntime extends Script {
       this.entries.length = 0;
       this.residency!.desired.clear();
       this.publishedTerrain = terrain;
-      if (this.host) (this.host as { terrain?: ConstructionTerrainSource }).terrain = terrain;
       this.applied = appliedRevision;
       BuildingRuntime.clearInputCache(this);
       for (const entry of entries) {

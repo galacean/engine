@@ -11,7 +11,7 @@ import { validateBuildingDraft } from "./BuildingCpu";
 import { validateBuildingPartEdit } from "./BuildingPartAuthoring";
 import type { BuildingCoreDraft, BuildingPartDef, ConnectionDef } from "../../core";
 import { placeBuildingGroup } from "../../partTypes";
-import { BuildingRuntime, buildingInstanceKey } from "./BuildingRuntime";
+import { BuildingRuntime, buildingInstanceKey, type BuildingRuntimeHost } from "./BuildingRuntime";
 import {
   authoredBuildingMembers,
   collectBuildingParts,
@@ -96,9 +96,8 @@ export class BuildingManager extends BuildingRuntime {
   }): void {
     if (options.camera.destroyed || options.camera.engine !== this.engine) throw Error("Invalid building camera");
     this.activeCamera = options.camera;
-    super.bind({
+    const host: BuildingRuntimeHost = {
       camera: options.camera,
-      terrain: options.terrain,
       precompileDetailRenderers: options.precompileDetailRenderers,
       frame: (part) => partFrame(part as BuildingPartComponent | BuildingGroupComponent),
       isBody: (part) => part instanceof BuildingGroupComponent && !!part._rawDefinition,
@@ -139,7 +138,8 @@ export class BuildingManager extends BuildingRuntime {
         input.signature += "/terrain:" + this.terrainVersion;
         return input;
       }
-    });
+    };
+    this.bindHost(host, options.terrain);
   }
   register(part: BuildingPartComponent | BuildingGroupComponent) {
     if (!isInGeneratedBuildingOutput(part.entity)) this.add(part);

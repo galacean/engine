@@ -85,3 +85,22 @@ it("applies user terrain-patch above natural water basin carving without being f
   expect(bedAfter - bedBefore).toBeGreaterThan(3.5);
   expect(bedAfter - bedBefore).toBeLessThan(4.5);
 }, 120000);
+
+it("reuses a published height grid after the raster cache evicts it", async () => {
+  const { planningHeightmap } = await import("../src/semantic-study/PlanningHeightmap");
+  const load = async (seed: number) => {
+    const document = createSeedPlanningDocument(seed);
+    const session = new PlanningSession(exportPlanningRecipe(document), undefined, document);
+    await session.initialize();
+    return session.result!.plan;
+  };
+  const a = await load(1);
+  const b = await load(2);
+  planningHeightmap(a);
+  const original = planningHeightmap(b);
+  planningHeightmap(a);
+
+  const replayed = planningHeightmap(structuredClone(b));
+  expect(replayed).toBe(original);
+  expect(replayed.sample(b.spawn)).not.toBe(0);
+}, 120000);

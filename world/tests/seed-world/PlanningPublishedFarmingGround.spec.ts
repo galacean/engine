@@ -372,3 +372,49 @@ it("keeps the retained farm activation current across local terrain publications
   controller.abort();
   expect(isCurrent()).toBe(false);
 });
+
+it("initializes a newly eligible farm when the terrain tween finishes after a scene rebind", async () => {
+  const { PlanningFarmingRuntime } = await import(
+    "../../demos/seed-world/src/planning/spatial/farming/PlanningFarmingRuntime"
+  );
+  const initial = {
+    world: {},
+    masonry: {},
+    revision: 1,
+    data: { fields },
+    plan: {
+      ...plan,
+      farming: {
+        ...plan.farming!,
+        placementCheck: { state: "blocked", issues: [] },
+        accessCheck: { state: "blocked", issues: [] }
+      }
+    }
+  };
+  const edited = { ...initial, plan, revision: 2 };
+  let accepted = initial;
+  const initialize = vi.fn(async () => {});
+  const runtime = Object.assign(Object.create(PlanningFarmingRuntime.prototype), {
+    options: { readCurrent: () => accepted },
+    system: { diagnostics: { get: () => ({ farms: [] }), publish: vi.fn() } },
+    waterSupply: { cancel: vi.fn() },
+    task: Promise.resolve(),
+    initialize
+  });
+  runtime.publish(initial);
+  await runtime.task;
+  initialize.mockClear();
+
+  accepted = edited;
+  runtime.rebindPublishedScene(edited);
+  expect(runtime.current).toBe(edited);
+  expect(initialize).not.toHaveBeenCalled();
+
+  runtime.refreshTerrain(edited);
+  await runtime.task;
+  expect(initialize).toHaveBeenCalledExactlyOnceWith(edited, expect.any(AbortSignal));
+
+  runtime.refreshTerrain(edited);
+  await runtime.task;
+  expect(initialize).toHaveBeenCalledTimes(1);
+});

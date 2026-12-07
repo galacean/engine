@@ -328,10 +328,10 @@ export async function preparePlanningWaterImpact(
     // Habitat/distance propagation can extend beyond the edited shoreline. Include exact changed ecology texels.
     const resolution = data.fields.surfaceResolution;
     const include = (before: ArrayLike<number> | undefined, after: ArrayLike<number> | undefined, channels = 1) => {
-      if (!before?.length && !after?.length) return;
+      if (!before?.length && !after?.length) return false;
       if (!before || !after) throw Error("Terrain patch lattice mismatch");
       const rectangle = terrainChangedRectangle(before, after, resolution, resolution, channels);
-      if (!rectangle) return;
+      if (!rectangle) return false;
       const step = data.fields.sizeMetres / (resolution - 1);
       bounds.minimumX = Math.min(bounds.minimumX, Math.max(0, (rectangle.x - 1) * step));
       bounds.minimumZ = Math.min(bounds.minimumZ, Math.max(0, (rectangle.z - 1) * step));
@@ -343,9 +343,12 @@ export async function preparePlanningWaterImpact(
         bounds.maximumZ,
         Math.min(plan.parameters.depth, (rectangle.z + rectangle.height) * step)
       );
+      return true;
     };
+    let waterMaskChanged = false;
     for (const key of ["waterMask", "wetness", "habitat", "wetlandWeight", "rockySlopeWeight"] as const) {
-      include(previous.data.fields[key], data.fields[key]);
+      const changed = include(previous.data.fields[key], data.fields[key]);
+      if (key === "waterMask") waterMaskChanged = changed;
       await yieldSeedWorldPreparationTask();
       signal.throwIfAborted();
     }
@@ -367,9 +370,6 @@ export async function preparePlanningWaterImpact(
         data.fields.heightResolution,
         data.fields.heightResolution
       ) !== undefined;
-    const waterMaskChanged =
-      terrainChangedRectangle(previous.data.fields.waterMask, data.fields.waterMask, resolution, resolution) !==
-      undefined;
     // Settle any in-flight local height tween to its final canonical state before staging a new
     // TerrainClipmap prepareRegionUpdate so patchEpoch and oldSamples stay strictly consistent.
     previous.world.settleLocalHeightTransition?.();

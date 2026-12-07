@@ -304,6 +304,7 @@ export class PlanningFarmingRuntime {
   }
 
   private groundingCurrent?: PublishedPlanningSeedScene;
+  private terrainRefreshPending = false;
   /** Re-mesh farm soil chunks in-place during a local terrain height tween without rebuilding the farm. */
   refreshLiveTerrain(fields: Parameters<PlanningFarmLandLayer["refreshTerrain"]>[0]): void {
     if (this.disposed || !this.land) return;
@@ -324,6 +325,7 @@ export class PlanningFarmingRuntime {
     this.groundingCurrent = current;
     this.waterCurrent = current;
     this.revision = current.revision;
+    this.terrainRefreshPending = true;
   }
   /** Rebind an accepted local terrain/water view without recreating the farm or its save state. */
   refreshTerrain(
@@ -349,6 +351,7 @@ export class PlanningFarmingRuntime {
     this.masonry = current.masonry;
     this.buildingRevision = current.masonry?.publicationRevision;
     this.revision = current.revision;
+    this.terrainRefreshPending = false;
     this.land?.refreshTerrain(current.data.fields);
     if (this.createGroundView && this.provider) {
       const view = this.createGroundView(++this.groundRevision);
@@ -438,6 +441,7 @@ export class PlanningFarmingRuntime {
     if (!this.available) return;
     const requestId = this.options.readInitializationRequest?.();
     if (
+      !this.terrainRefreshPending &&
       (this.current === current || this.waterCurrent === current) &&
       this.masonry === current.masonry &&
       this.buildingRevision === current.masonry?.publicationRevision &&
@@ -462,6 +466,7 @@ export class PlanningFarmingRuntime {
     this.waterCurrent = undefined;
     this.createGroundView = undefined;
     const controller = (this.controller = new AbortController());
+    this.terrainRefreshPending = false;
     const previousFarmId = this.current?.plan.farming?.farmId ?? this.record?.farmId;
     this.current = current;
     this.groundingCurrent = current;
