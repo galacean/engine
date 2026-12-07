@@ -40,6 +40,19 @@ import {
   writeZones
 } from "./ClothAbi";
 import { ClothMemory, ClothRuntime, getBatchKernel, getExtendedKernel, getFabricKernel } from "./ClothRuntime";
+import {
+  ClothSimFrame,
+  ClothSimulationSpace,
+  copySimFrame,
+  createSimFrame,
+  entityPointToOtherLocal64,
+  lerpSimFrame,
+  sampleSimFrame,
+  simFramesEqual,
+  worldDirToSim,
+  worldMatrix64ToSimMatrix,
+  worldPointToSim
+} from "./ClothFrame";
 import { ClothConvexCollider, ClothHeightfieldCollider, ClothMeshCollider } from "./ClothCollider";
 import {
   ClothSurface,
@@ -239,6 +252,8 @@ export class Cloth extends Component {
   private static _teleportPosition = new Vector3();
   private static _teleportRotation = new Quaternion();
   private static _teleportDelta = new Quaternion();
+  private static _cmdVec = new Vector3();
+  private static _cmdDir = new Float32Array(3);
 
   sleepWhenCulled = true;
   turbulence = 0;
@@ -295,6 +310,8 @@ export class Cloth extends Component {
   selfCollisionFriction = 0;
   /** Scale multiplier (`>= 0`, `0` disables) for two-way impulse feedback onto dynamic rigid bodies. */
   rigidBodyCoupling = 1;
+  /** Position constraint solver iterations per substep (`1..8`). Higher values tighten stretch at extra CPU cost. */
+  constraintIterations = 1;
 
   private _renderer: MeshRenderer | null = null;
   private _proxyMesh: ModelMesh | null = null;
@@ -304,6 +321,7 @@ export class Cloth extends Component {
   private _weldVertices = true;
   private _shearCompliance = -1;
   private _subMeshIndex = -1;
+  private _simulationSpace = ClothSimulationSpace.World;
   private _gravity = new Vector3(0, -9.81, 0);
   private _windVelocity = new Vector3();
   private _linearInertia = new Vector3(1, 1, 1);
@@ -334,6 +352,17 @@ export class Cloth extends Component {
     if (this._renderer === value) return;
     this._release();
     this._renderer = value;
+  }
+
+  /** Simulation coordinate space (`World` default, or floating-origin `Local` for large-world stability). */
+  get simulationSpace(): ClothSimulationSpace {
+    return this._simulationSpace;
+  }
+
+  set simulationSpace(value: ClothSimulationSpace) {
+    if (this._simulationSpace === value) return;
+    this._release();
+    this._simulationSpace = value;
   }
 
   get colliders(): readonly SceneCollider[] {
@@ -479,16 +508,28 @@ export class Cloth extends Component {
       throw new Error("Cloth impulse requires a WASM binary with Phase 6 extensions.");
     }
     surface.leaveBatch();
-    ext.cloth_apply_impulse(
-      surface.memory.handle,
-      impulse.x,
-      impulse.y,
-      impulse.z,
-      position?.x ?? 0,
-      position?.y ?? 0,
-      position?.z ?? 0,
-      radius
-    );
+    let ix = impulse.x,
+      iy = impulse.y,
+      iz = impulse.z;
+    let px = position?.x ?? 0,
+      py = position?.y ?? 0,
+      pz = position?.z ?? 0;
+    if (surface.localSpace) {
+      const frame = surface.prevSimFrame ?? surface.simFrame;
+      if (frame) {
+        worldDirToSim(ix, iy, iz, frame, Cloth._cmdDir, 0);
+        ix = Cloth._cmdDir[0];
+        iy = Cloth._cmdDir[1];
+        iz = Cloth._cmdDir[2];
+        if (position !== undefined && radius >= 0) {
+          worldPointToSim(px, py, pz, frame, Cloth._cmdVec);
+          px = Cloth._cmdVec.x;
+          py = Cloth._cmdVec.y;
+          pz = Cloth._cmdVec.z;
+        }
+      }
+    }
+    ext.cloth_apply_impulse(surface.memory.handle, ix, iy, iz, px, py, pz, radius);
     this.wakeUp();
   }
 
@@ -503,14 +544,19 @@ export class Cloth extends Component {
       throw new Error("Cloth setVertexPosition requires a WASM binary with Phase 6 extensions.");
     }
     surface.leaveBatch();
-    const ok = ext.cloth_set_particle(
-      surface.memory.handle,
-      renderMap[index],
-      position.x,
-      position.y,
-      position.z,
-      resetVelocity ? 1 : 0
-    );
+    let px = position.x,
+      py = position.y,
+      pz = position.z;
+    if (surface.localSpace) {
+      const frame = surface.prevSimFrame ?? surface.simFrame;
+      if (frame) {
+        worldPointToSim(px, py, pz, frame, Cloth._cmdVec);
+        px = Cloth._cmdVec.x;
+        py = Cloth._cmdVec.y;
+        pz = Cloth._cmdVec.z;
+      }
+    }
+    const ok = ext.cloth_set_particle(surface.memory.handle, renderMap[index], px, py, pz, resetVelocity ? 1 : 0);
     if (ok) {
       this.wakeUp();
       return true;
@@ -683,11 +729,13 @@ export class Cloth extends Component {
   reset(): void {
     const surface = this._binding;
     if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
+    if (surface.localSpace && surface.simFrame && surface.prevSimFrame) {
+      sampleSimFrame(this._resolveFrameEntityForRenderer(surface.renderer), surface.simFrame);
+      copySimFrame(surface.prevSimFrame, surface.simFrame);
+    }
     if (surface.sharedFabric) {
       const skin = surface.renderer instanceof SkinnedMeshRenderer ? surface.renderer.skin : null;
-      const decomp = !skin
-        ? decomposeRestTransform(surface.renderer.entity.transform.worldMatrix, !!surface.render.tangents)
-        : null;
+      const decomp = !skin ? this._decomposeRest(surface.renderer, surface.simFrame, !!surface.render.tangents) : null;
       if (!decomp || decomp.scaleKey !== surface.sharedFabric.scaleKey) {
         const renderer = surface.renderer;
         const wake = 1 / this.solverFrequency;
@@ -699,6 +747,7 @@ export class Cloth extends Component {
         return;
       }
       surface.leaveBatch();
+      if (surface.localSpace) this._pushSimulationFrame(surface, false);
       const api = ClothRuntime._api;
       api.cloth_reset(surface.memory.handle, surface.winding);
       if (!decomp.isZeroPos || !decomp.isIdentityRot) {
@@ -718,10 +767,11 @@ export class Cloth extends Component {
       }
       this._finishReset(surface);
     } else {
+      if (surface.localSpace) this._pushSimulationFrame(surface, false);
       this._resetRest(surface);
       this._updateTethers(surface);
     }
-    samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling);
+    samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling, surface.simFrame);
     surface.wakeRemaining = 1 / this.solverFrequency;
     surface.stillAsleep = false;
     surface.publish();
@@ -735,7 +785,14 @@ export class Cloth extends Component {
     ClothRuntime._api.cloth_clear_inertia(surface.memory.handle);
     surface.stillAsleep = false;
     surface.reference = null;
-    this._sampleReference(surface);
+    if (surface.localSpace && surface.simFrame && surface.prevSimFrame) {
+      sampleSimFrame(this._resolveFrameEntityForRenderer(surface.renderer), surface.simFrame);
+      copySimFrame(surface.prevSimFrame, surface.simFrame);
+      this._pushSimulationFrame(surface, false);
+      surface.inertiaActive = this._hasCustomInertia();
+    } else {
+      this._sampleReference(surface);
+    }
     this._snapMotionSamples(surface);
   }
 
@@ -745,42 +802,50 @@ export class Cloth extends Component {
     if (!(surface instanceof ClothSurface) || surface.mesh !== surface.renderer.mesh) return;
     surface.leaveBatch();
     surface.stillAsleep = false;
-    const ref = this._resolveReference(surface);
     const api = ClothRuntime._api;
     const memory = surface.memory;
-    if (ref && surface.reference === ref) {
-      const views = memory.views;
-      const { floats, addresses } = views;
-      const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset + 7;
-      const x = floats[p],
-        y = floats[p + 1],
-        z = floats[p + 2];
-      const dq = Cloth._teleportDelta.copyFromArray(floats, p + 3).conjugate();
-      // Sample at the same precision as the previous pose so an unchanged pose yields identity.
-      sampleReferencePose(views, ref, false);
-      const position = Cloth._teleportPosition.copyFromArray(floats, p);
-      const rotation = Cloth._teleportRotation.copyFromArray(floats, p + 3);
-      Quaternion.multiply(rotation, dq, dq);
-      if (dq.w < 0) Quaternion.scale(dq, -1, dq);
-      dq.normalize();
-      api.cloth_transport(
-        memory.handle,
-        x,
-        y,
-        z,
-        position.x - x,
-        position.y - y,
-        position.z - z,
-        dq.x,
-        dq.y,
-        dq.z,
-        dq.w
-      );
+    if (surface.localSpace && surface.simFrame && surface.prevSimFrame) {
+      sampleSimFrame(this._resolveFrameEntityForRenderer(surface.renderer), surface.simFrame);
+      copySimFrame(surface.prevSimFrame, surface.simFrame);
+      api.cloth_clear_inertia(memory.handle);
+      this._pushSimulationFrame(surface, true);
       surface.inertiaActive = this._hasCustomInertia();
     } else {
-      api.cloth_clear_inertia(memory.handle);
-      surface.reference = null;
-      this._sampleReference(surface);
+      const ref = this._resolveReference(surface);
+      if (ref && surface.reference === ref) {
+        const views = memory.views;
+        const { floats, addresses } = views;
+        const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset + 7;
+        const x = floats[p],
+          y = floats[p + 1],
+          z = floats[p + 2];
+        const dq = Cloth._teleportDelta.copyFromArray(floats, p + 3).conjugate();
+        // Sample at the same precision as the previous pose so an unchanged pose yields identity.
+        sampleReferencePose(views, ref, false);
+        const position = Cloth._teleportPosition.copyFromArray(floats, p);
+        const rotation = Cloth._teleportRotation.copyFromArray(floats, p + 3);
+        Quaternion.multiply(rotation, dq, dq);
+        if (dq.w < 0) Quaternion.scale(dq, -1, dq);
+        dq.normalize();
+        api.cloth_transport(
+          memory.handle,
+          x,
+          y,
+          z,
+          position.x - x,
+          position.y - y,
+          position.z - z,
+          dq.x,
+          dq.y,
+          dq.z,
+          dq.w
+        );
+        surface.inertiaActive = this._hasCustomInertia();
+      } else {
+        api.cloth_clear_inertia(memory.handle);
+        surface.reference = null;
+        this._sampleReference(surface);
+      }
     }
     this._snapMotionSamples(surface);
     surface.publish();
@@ -871,9 +936,12 @@ export class Cloth extends Component {
       surface.cullObservedFrame < frame;
     const culled = this.sleepWhenCulled && (renderer.isCulled || neverRenderedCulled);
     if (canRender && surface.cullObservedFrame === -1) surface.cullObservedFrame = frame;
-    const pinsMoved = samplePins(surface.memory.views, surface.pins, false, this.rigidBodyCoupling);
+    const simFrame = this._syncSimulationFrame(surface);
+    const pinsMoved = samplePins(surface.memory.views, surface.pins, false, this.rigidBodyCoupling, simFrame);
     const targetsMoved = this._sampleTargets(surface, false);
-    const referenceMoved = this._sampleReference(surface);
+    const referenceMoved = surface.localSpace
+      ? !simFramesEqual(surface.prevSimFrame!, simFrame!)
+      : this._sampleReference(surface);
     const hasExtForce = this._externalForce.x !== 0 || this._externalForce.y !== 0 || this._externalForce.z !== 0;
     const anchorsMoved = pinsMoved || targetsMoved || referenceMoved || hasExtForce;
     if (culled && !created && !anchorsMoved && !surface.wakeRemaining) {
@@ -891,7 +959,7 @@ export class Cloth extends Component {
       0,
       (anchorsMoved ? 1 / this.solverFrequency : (surface.wakeRemaining ?? 0)) - deltaTime
     );
-    writeParams(surface.memory.views, this, surface.inertiaActive);
+    writeParams(surface.memory.views, this, surface.inertiaActive, simFrame);
     const customShear =
       this._shearCompliance >= 0 &&
       this._shearCompliance !== this.stretchCompliance &&
@@ -899,6 +967,8 @@ export class Cloth extends Component {
     if (
       scene &&
       !created &&
+      !surface.localSpace &&
+      this.constraintIterations <= 1 &&
       this._proxyMesh &&
       !surface.render.tangents &&
       !surface.pins.length &&
@@ -962,7 +1032,8 @@ export class Cloth extends Component {
           count,
           surface.colliderBodies,
           surface.pins,
-          surface.restArea * this.surfaceDensity
+          surface.restArea * this.surfaceDensity,
+          surface.simFrame
         );
       }
       advanceHistory(
@@ -976,6 +1047,15 @@ export class Cloth extends Component {
       surface.publish();
     } else if (created) {
       surface.publish();
+    }
+    if (surface.localSpace && surface.simFrame && surface.prevSimFrame) {
+      if (consumed >= 1) {
+        copySimFrame(surface.prevSimFrame, surface.simFrame);
+      } else if (consumed > 0) {
+        lerpSimFrame(surface.prevSimFrame, surface.simFrame, consumed, surface.prevSimFrame);
+      } else if (created) {
+        copySimFrame(surface.prevSimFrame, surface.simFrame);
+      }
     }
   }
 
@@ -1032,6 +1112,18 @@ export class Cloth extends Component {
     return (this._binding = { renderer, mesh, topology, render });
   }
 
+  private _decomposeRest(
+    renderer: MeshRenderer,
+    frame: ClothSimFrame | null,
+    hasTangents: boolean
+  ): DecomposedRest | null {
+    if (frame) {
+      worldMatrix64ToSimMatrix(renderer.entity, frame, Cloth._inverse);
+      return decomposeRestTransform(Cloth._inverse, hasTangents);
+    }
+    return decomposeRestTransform(renderer.entity.transform.worldMatrix, hasTangents);
+  }
+
   private _createSurface(prepared: PreparedSurface): ClothSurface {
     const { renderer, mesh, topology, render } = prepared;
     const pins = prepared.pins ?? this._resolvePins(prepared, this._pins, this._weights);
@@ -1042,8 +1134,16 @@ export class Cloth extends Component {
     const { triangles, tangents } = render;
     const stride = tangents ? 10 : 6;
     const flags = (tangents ? ClothFlags.Tangents : 0) | (this._proxyMesh ? ClothFlags.Proxy : 0);
-    const decomp =
-      fabricApi && !skin ? decomposeRestTransform(renderer.entity.transform.worldMatrix, !!tangents) : null;
+    const localSpace = this._simulationSpace === ClothSimulationSpace.Local;
+    let localFrame: ClothSimFrame | null = null;
+    if (localSpace) {
+      if (!getExtendedKernel(api)?.cloth_set_simulation_frame) {
+        throw new Error("Cloth local simulation space requires a WASM binary with Phase 7 extensions.");
+      }
+      localFrame = createSimFrame();
+      sampleSimFrame(this._resolveFrameEntityForRenderer(renderer), localFrame);
+    }
+    const decomp = fabricApi && !skin ? this._decomposeRest(renderer, localFrame, !!tangents) : null;
 
     const pinCapacity = pins.length > 0 ? localPositions.length / 3 : 0;
     const customShear = this._shearCompliance >= 0 && topology.shearStart < stretch.length / 2;
@@ -1169,6 +1269,13 @@ export class Cloth extends Component {
       );
       surface.restArea = computeActiveRestArea(topology, renderer);
       surface.pins = pins;
+      surface.localSpace = localFrame !== null;
+      if (localFrame) {
+        surface.simFrame = localFrame;
+        surface.prevSimFrame = createSimFrame();
+        copySimFrame(surface.prevSimFrame, localFrame);
+        this._pushSimulationFrame(surface, Boolean(sharedFabric && decomp));
+      }
       this._configureTargets(surface, this._constraints, pins);
       if (sharedFabric && decomp) {
         surface.sharedFabric = sharedFabric;
@@ -1195,7 +1302,7 @@ export class Cloth extends Component {
         this._resetRest(surface);
         this._updateTethers(surface);
       }
-      samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling);
+      samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling, surface.simFrame);
       if (this._selfMask && this._selfMask.length === localPositions.length / 3) {
         this._uploadSelfMask(surface, this._selfMask);
       }
@@ -1229,8 +1336,12 @@ export class Cloth extends Component {
 
   private _finishReset(surface: ClothSurface): void {
     surface.reference = null;
-    this._sampleReference(surface);
-    writeParams(surface.memory.views, this, surface.inertiaActive);
+    if (surface.localSpace) {
+      surface.inertiaActive = this._hasCustomInertia();
+    } else {
+      this._sampleReference(surface);
+    }
+    writeParams(surface.memory.views, this, surface.inertiaActive, surface.simFrame);
     surface.colliderOwners.length = surface.colliderSources.length = 0;
     this._sampleTargets(surface, true);
   }
@@ -1239,7 +1350,10 @@ export class Cloth extends Component {
     surface.leaveBatch();
     const { memory, renderer } = surface;
     const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
-    const restWorld = (skin?.rootBone ?? renderer.entity).transform.worldMatrix;
+    const restEntity = skin?.rootBone ?? renderer.entity;
+    const restWorld = surface.simFrame
+      ? (worldMatrix64ToSimMatrix(restEntity, surface.simFrame, Cloth._inverse), Cloth._inverse)
+      : restEntity.transform.worldMatrix;
     surface.winding = restWorld.determinant() < 0 ? -1 : 1;
     surface.restArea = computeActiveRestArea(surface.topology, renderer);
     writeRestPose(
@@ -1250,7 +1364,8 @@ export class Cloth extends Component {
       surface.skinMatrices,
       restWorld,
       surface.winding,
-      !!this._proxyMesh
+      !!this._proxyMesh,
+      surface.simFrame
     );
     ClothRuntime._api.cloth_reset(memory.handle, surface.winding);
     this._finishReset(surface);
@@ -1277,13 +1392,14 @@ export class Cloth extends Component {
       const local = new Vector3();
       if (pin.localPosition) local.copyFrom(pin.localPosition);
       else if (pin.target) {
-        if (vertices) local.copyFromArray(vertices, v * (vertices.length / count));
-        else {
+        if (vertices) {
+          local.copyFromArray(vertices, v * (vertices.length / count));
+          Matrix.invert(target.transform.worldMatrix, Cloth._inverse);
+          Vector3.transformCoordinate(local, Cloth._inverse, local);
+        } else {
           local.copyFromArray(rest.localPositions, particle * 3);
-          Vector3.transformCoordinate(local, owner.transform.worldMatrix, local);
+          entityPointToOtherLocal64(owner, local, target, local);
         }
-        Matrix.invert(target.transform.worldMatrix, Cloth._inverse);
-        Vector3.transformCoordinate(local, Cloth._inverse, local);
         pin.localPosition = local;
       } else local.copyFromArray(rest.localPositions, particle * 3);
       const existing = byParticle.get(particle);
@@ -1425,13 +1541,63 @@ export class Cloth extends Component {
     if (!surface.targets.length) return false;
     const skin = (surface.renderer as SkinnedMeshRenderer).skin;
     if (!skin) throw new Error("Cloth skinned targets require a skin.");
-    return sampleTargets(surface.memory.views, surface.targets, surface.topology, skin, surface.skinMatrices, snap);
+    return sampleTargets(
+      surface.memory.views,
+      surface.targets,
+      surface.topology,
+      skin,
+      surface.skinMatrices,
+      snap,
+      surface.simFrame
+    );
+  }
+
+  private _resolveFrameEntityForRenderer(renderer: MeshRenderer): Entity {
+    const ref =
+      this.inertiaReference ??
+      ((renderer instanceof SkinnedMeshRenderer && renderer.skin?.rootBone) || renderer.entity);
+    return ref.destroyed ? renderer.entity : ref;
   }
 
   private _resolveReference(surface: ClothSurface): Entity | null {
     const r = surface.renderer;
     const ref = this.inertiaReference ?? ((r instanceof SkinnedMeshRenderer && r.skin?.rootBone) || r.entity);
     return ref.destroyed ? null : ref;
+  }
+
+  private _pushSimulationFrame(surface: ClothSurface, republish: boolean): void {
+    const frame = surface.simFrame;
+    const prev = surface.prevSimFrame;
+    if (!frame || !prev) return;
+    getExtendedKernel(ClothRuntime._api)?.cloth_set_simulation_frame?.(
+      surface.memory.handle,
+      1,
+      frame.ox,
+      frame.oy,
+      frame.oz,
+      frame.qx,
+      frame.qy,
+      frame.qz,
+      frame.qw,
+      prev.ox,
+      prev.oy,
+      prev.oz,
+      prev.qx,
+      prev.qy,
+      prev.qz,
+      prev.qw,
+      republish ? 1 : 0
+    );
+  }
+
+  private _syncSimulationFrame(surface: ClothSurface): ClothSimFrame | null {
+    if (!surface.localSpace) return null;
+    const frame = (surface.simFrame ||= createSimFrame());
+    surface.prevSimFrame ||= createSimFrame();
+    sampleSimFrame(this._resolveFrameEntityForRenderer(surface.renderer), frame);
+    surface.inertiaActive = this._hasCustomInertia();
+    this._pushSimulationFrame(surface, false);
+    return frame;
   }
 
   private _hasCustomInertia(): boolean {
@@ -1463,7 +1629,7 @@ export class Cloth extends Component {
   private _snapMotionSamples(surface: ClothSurface): void {
     surface.colliderOwners.length = surface.colliderSources.length = surface.colliderBodies.length = 0;
     this._sampleTargets(surface, true);
-    samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling);
+    samplePins(surface.memory.views, surface.pins, true, this.rigidBodyCoupling, surface.simFrame);
     surface.wakeRemaining = 1 / this.solverFrequency;
   }
 
@@ -1549,7 +1715,8 @@ export class Cloth extends Component {
       surface.colliderOwners,
       surface.colliderSources,
       surface.colliderBodies,
-      this.rigidBodyCoupling
+      this.rigidBodyCoupling,
+      surface.simFrame
     );
   }
 
@@ -1562,6 +1729,6 @@ export class Cloth extends Component {
       surface.zoneCapacity = windZones.length;
       ClothRuntime._api.cloth_reserve(memory.handle, 0, 0, surface.zoneCapacity);
     }
-    return writeZones(memory.views, windZones, this.scene!);
+    return writeZones(memory.views, windZones, this.scene!, surface.simFrame);
   }
 }

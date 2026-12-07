@@ -15,6 +15,7 @@ import {
 } from "@galacean/engine";
 import type { Cloth } from "./Cloth";
 import { BoundPin, SceneCollider } from "./ClothAbi";
+import { ClothSimFrame } from "./ClothFrame";
 import {
   BatchKernel,
   ClothMemory,
@@ -119,6 +120,9 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   stillAsleep = false;
   winding = 1;
   batch: ClothBatch | null = null;
+  localSpace = false;
+  simFrame: ClothSimFrame | null = null;
+  prevSimFrame: ClothSimFrame | null = null;
 
   constructor(
     buffer: Buffer,

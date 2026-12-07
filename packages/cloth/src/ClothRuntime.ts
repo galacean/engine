@@ -90,6 +90,25 @@ export interface ExtendedKernel extends Kernel {
     radius: number
   ): void;
   cloth_set_particle?(handle: number, index: number, x: number, y: number, z: number, resetVelocity: number): number;
+  cloth_set_simulation_frame?(
+    handle: number,
+    localSpace: number,
+    ox: number,
+    oy: number,
+    oz: number,
+    qx: number,
+    qy: number,
+    qz: number,
+    qw: number,
+    prevOx: number,
+    prevOy: number,
+    prevOz: number,
+    prevQx: number,
+    prevQy: number,
+    prevQz: number,
+    prevQw: number,
+    republish: number
+  ): void;
 }
 
 /** @internal */

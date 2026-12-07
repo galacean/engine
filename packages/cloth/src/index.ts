@@ -1,5 +1,6 @@
 export { Cloth } from "./Cloth";
 export type { ClothPin } from "./Cloth";
+export { ClothSimulationSpace } from "./ClothFrame";
 export { ClothRuntime } from "./ClothRuntime";
 export type { ClothRuntimeOptions } from "./ClothRuntime";
 export {

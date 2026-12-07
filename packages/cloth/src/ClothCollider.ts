@@ -13,6 +13,7 @@ import {
   Transform,
   Vector3
 } from "@galacean/engine";
+import { ClothSimFrame, entityOffsetToSim, entityPointToSim, worldQuatToSim } from "./ClothFrame";
 import { buildMeshColliderBvh, getModelMeshColliderBvh } from "./TopologyBaker";
 
 function worldScaleMax(m: Float32Array): number {
@@ -41,23 +42,28 @@ abstract class BaseClothCollider extends Component {
   /**
    * @internal
    */
-  _writePose(data: Float32Array, offset: number): void {
+  _writePose(data: Float32Array, offset: number, _prevRotOffset?: number, frame: ClothSimFrame | null = null): void {
     const transform = this.entity.transform;
     const m = transform.worldMatrix.elements;
     const o = this._offset;
-    const ox = o.x,
-      oy = o.y,
-      oz = o.z;
-    if (ox === 0 && oy === 0 && oz === 0) {
-      data[offset] = m[12];
-      data[offset + 1] = m[13];
-      data[offset + 2] = m[14];
+    if (frame) {
+      entityPointToSim(this.entity, o, frame, data, offset);
+      worldQuatToSim(transform.worldRotationQuaternion, frame, data, offset + 3);
     } else {
-      data[offset] = ox * m[0] + oy * m[4] + oz * m[8] + m[12];
-      data[offset + 1] = ox * m[1] + oy * m[5] + oz * m[9] + m[13];
-      data[offset + 2] = ox * m[2] + oy * m[6] + oz * m[10] + m[14];
+      const ox = o.x,
+        oy = o.y,
+        oz = o.z;
+      if (ox === 0 && oy === 0 && oz === 0) {
+        data[offset] = m[12];
+        data[offset + 1] = m[13];
+        data[offset + 2] = m[14];
+      } else {
+        data[offset] = ox * m[0] + oy * m[4] + oz * m[8] + m[12];
+        data[offset + 1] = ox * m[1] + oy * m[5] + oz * m[9] + m[13];
+        data[offset + 2] = ox * m[2] + oy * m[6] + oz * m[10] + m[14];
+      }
+      transform.worldRotationQuaternion.copyToArray(data, offset + 3);
     }
-    transform.worldRotationQuaternion.copyToArray(data, offset + 3);
     data[offset + 7] = 0;
     data[offset + 8] = 0;
     data[offset + 9] = 0;
@@ -81,6 +87,8 @@ export class ClothCapsuleCollider extends BaseClothCollider {
   private static _axis = new Vector3();
   private static _rotation = new Quaternion();
   private static _swing = new Quaternion();
+  private static _capPts = new Float32Array(6);
+  private static _capQ = new Float32Array(4);
 
   /** Radius at the local -Y end. */
   radius = 0.5;
@@ -104,30 +112,48 @@ export class ClothCapsuleCollider extends BaseClothCollider {
   }
 
   /** @internal */
-  override _writePose(data: Float32Array, offset: number, prevRotOffset = -1): void {
+  override _writePose(
+    data: Float32Array,
+    offset: number,
+    prevRotOffset = -1,
+    frame: ClothSimFrame | null = null
+  ): void {
     const end = this.endEntity;
     if (!end || end.destroyed) {
-      super._writePose(data, offset);
+      super._writePose(data, offset, prevRotOffset, frame);
       return;
     }
     const start = this.entity.transform;
     const finish = end.transform;
     const sm = start.worldMatrix.elements;
     const fm = finish.worldMatrix.elements;
-    const so = this.offset;
-    const sox = so.x,
-      soy = so.y,
-      soz = so.z;
-    const ax = sox === 0 && soy === 0 && soz === 0 ? sm[12] : sox * sm[0] + soy * sm[4] + soz * sm[8] + sm[12];
-    const ay = sox === 0 && soy === 0 && soz === 0 ? sm[13] : sox * sm[1] + soy * sm[5] + soz * sm[9] + sm[13];
-    const az = sox === 0 && soy === 0 && soz === 0 ? sm[14] : sox * sm[2] + soy * sm[6] + soz * sm[10] + sm[14];
-    const eo = this._endOffset;
-    const eox = eo.x,
-      eoy = eo.y,
-      eoz = eo.z;
-    const bx = eox === 0 && eoy === 0 && eoz === 0 ? fm[12] : eox * fm[0] + eoy * fm[4] + eoz * fm[8] + fm[12];
-    const by = eox === 0 && eoy === 0 && eoz === 0 ? fm[13] : eox * fm[1] + eoy * fm[5] + eoz * fm[9] + fm[13];
-    const bz = eox === 0 && eoy === 0 && eoz === 0 ? fm[14] : eox * fm[2] + eoy * fm[6] + eoz * fm[10] + fm[14];
+    let ax: number, ay: number, az: number, bx: number, by: number, bz: number;
+    if (frame) {
+      const pts = ClothCapsuleCollider._capPts;
+      entityPointToSim(this.entity, this.offset, frame, pts, 0);
+      entityPointToSim(end, this._endOffset, frame, pts, 3);
+      ax = pts[0];
+      ay = pts[1];
+      az = pts[2];
+      bx = pts[3];
+      by = pts[4];
+      bz = pts[5];
+    } else {
+      const so = this.offset;
+      const sox = so.x,
+        soy = so.y,
+        soz = so.z;
+      ax = sox === 0 && soy === 0 && soz === 0 ? sm[12] : sox * sm[0] + soy * sm[4] + soz * sm[8] + sm[12];
+      ay = sox === 0 && soy === 0 && soz === 0 ? sm[13] : sox * sm[1] + soy * sm[5] + soz * sm[9] + sm[13];
+      az = sox === 0 && soy === 0 && soz === 0 ? sm[14] : sox * sm[2] + soy * sm[6] + soz * sm[10] + sm[14];
+      const eo = this._endOffset;
+      const eox = eo.x,
+        eoy = eo.y,
+        eoz = eo.z;
+      bx = eox === 0 && eoy === 0 && eoz === 0 ? fm[12] : eox * fm[0] + eoy * fm[4] + eoz * fm[8] + fm[12];
+      by = eox === 0 && eoy === 0 && eoz === 0 ? fm[13] : eox * fm[1] + eoy * fm[5] + eoz * fm[9] + fm[13];
+      bz = eox === 0 && eoy === 0 && eoz === 0 ? fm[14] : eox * fm[2] + eoy * fm[6] + eoz * fm[10] + fm[14];
+    }
 
     data[offset] = (ax + bx) * 0.5;
     data[offset + 1] = (ay + by) * 0.5;
@@ -139,7 +165,10 @@ export class ClothCapsuleCollider extends BaseClothCollider {
 
     const q = ClothCapsuleCollider._rotation;
     if (prevRotOffset >= 0) q.copyFromArray(data, prevRotOffset);
-    else q.copyFrom(start.worldRotationQuaternion);
+    else if (frame) {
+      worldQuatToSim(start.worldRotationQuaternion, frame, ClothCapsuleCollider._capQ, 0);
+      q.copyFromArray(ClothCapsuleCollider._capQ, 0);
+    } else q.copyFrom(start.worldRotationQuaternion);
     q.normalize();
     if (length > 1e-6) {
       const invLen = 1 / length;
@@ -476,18 +505,28 @@ export type ClothCollider =
 const center = new Vector3();
 const rotation = new Quaternion();
 
-/** Pack a supported scene shape into the solver's world-space pose. */
-export function writePhysicsShape(shape: ColliderShape, data: Float32Array, offset: number): number {
-  const transform = shape.collider!.entity.transform;
+/** Pack a supported scene shape into the solver's pose (`frame` or world space). */
+export function writePhysicsShape(
+  shape: ColliderShape,
+  data: Float32Array,
+  offset: number,
+  frame: ClothSimFrame | null = null
+): number {
+  const entity = shape.collider!.entity;
+  const transform = entity.transform;
   const scale = transform.lossyWorldScale,
     x = Math.abs(scale.x),
     y = Math.abs(scale.y),
     z = Math.abs(scale.z);
   const position = shape.position,
     angles = shape.rotation;
-  center.set(position.x * x, position.y * y, position.z * z);
-  Vector3.transformByQuat(center, transform.worldRotationQuaternion, center);
-  center.add(transform.worldPosition).copyToArray(data, offset);
+  if (frame) {
+    entityOffsetToSim(entity, position.x * x, position.y * y, position.z * z, frame, data, offset);
+  } else {
+    center.set(position.x * x, position.y * y, position.z * z);
+    Vector3.transformByQuat(center, transform.worldRotationQuaternion, center);
+    center.add(transform.worldPosition).copyToArray(data, offset);
+  }
   const rad = Math.PI / 180;
   Quaternion.rotationYawPitchRoll(angles.y * rad, angles.x * rad, angles.z * rad, rotation);
   let kind: number;
@@ -513,6 +552,7 @@ export function writePhysicsShape(shape: ColliderShape, data: Float32Array, offs
     data[offset + 8] = 0.05;
   } else kind = 3;
   Quaternion.multiply(transform.worldRotationQuaternion, rotation, rotation);
-  rotation.copyToArray(data, offset + 3);
+  if (frame) worldQuatToSim(rotation, frame, data, offset + 3);
+  else rotation.copyToArray(data, offset + 3);
   return kind;
 }
