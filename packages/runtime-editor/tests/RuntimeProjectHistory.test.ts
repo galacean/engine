@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild-wasm";
 import { describe, expect, it } from "vitest";
 import { RuntimeProjectHistory } from "../src/project/runtime-project-history";
 
@@ -66,6 +69,45 @@ describe("RuntimeProjectHistory deduplication and byte budget", () => {
         return previous;
       })
     ).rejects.toThrow(/contiguous next transaction IDs/);
+  });
+
+  it("shares heap storage for independently parsed equal strings across asset paths", async () => {
+    const { outputFiles } = await build({
+      stdin: {
+        resolveDir: fileURLToPath(new URL(".", import.meta.url)),
+        contents: `
+          import { RuntimeProjectHistory } from "../src/project/runtime-project-history.ts";
+
+          const history = new RuntimeProjectHistory();
+          const assetCount = 40;
+          const payload = JSON.stringify("x".repeat(1024 * 1024));
+          global.gc();
+          const baseline = process.memoryUsage().heapUsed;
+          for (let i = 0; i < assetCount; i++) {
+            const path = "asset-" + i + ".json";
+            history.accept("tx-" + i, [{ path }], [{ path, content: JSON.parse(payload) }]);
+          }
+          global.gc();
+          const retainedBytes = process.memoryUsage().heapUsed - baseline;
+          const total = history.query().undo.length;
+          process.stdout.write(JSON.stringify({ total, retainedBytes }));
+        `
+      },
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      write: false
+    });
+    const result = execFileSync(process.execPath, ["--expose-gc", "--input-type=module"], {
+      input: outputFiles![0]!.text,
+      encoding: "utf8",
+      timeout: 10_000
+    });
+    const { total, retainedBytes } = JSON.parse(result) as { total: number; retainedBytes: number };
+
+    // All entries must survive. The heap ceiling allows GC noise but rules out 40 separate 1 MiB allocations.
+    expect(total).toBe(40);
+    expect(retainedBytes).toBeLessThan(8 * 1024 * 1024);
   });
 
   it("evicts oldest undo entries beyond maxBytes while always keeping at least one entry", () => {
