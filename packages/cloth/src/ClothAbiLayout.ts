@@ -20,156 +20,134 @@ export const CLOTH_WASM_EXPORTS = [
 ] as const;
 
 /** Byte/word slot indices inside `ClothInstance.addresses` matching `cloth-wasm/src/abi_schema.rs`. */
-export const ClothSlot = {
-  Rest: 0,
-  RenderMap: 1,
-  NormalGroups: 2,
-  Triangles: 3,
-  StretchEdges: 4,
-  BendEdges: 5,
-  Uv: 6,
-  RestTangents: 7,
-  Anchors: 8,
-  TetherLengths: 9,
-  Pins: 10,
-  Colliders: 11,
-  Params: 12,
-  Output: 13,
-  Bounds: 14,
-  SimTriangles: 15,
-  Targets: 16,
-  Zones: 17,
-  ConvexPlanes: 18,
-  State: 19,
-  ColliderImpulses: 20,
-  PinImpulses: 21,
-  SelfMask: 22,
-  Count: 23
-} as const;
+export const SLOT_REST = 0;
+export const SLOT_RENDER_MAP = 1;
+export const SLOT_NORMAL_GROUPS = 2;
+export const SLOT_TRIANGLES = 3;
+export const SLOT_STRETCH_EDGES = 4;
+export const SLOT_BEND_EDGES = 5;
+export const SLOT_UV = 6;
+export const SLOT_REST_TANGENTS = 7;
+export const SLOT_ANCHORS = 8;
+export const SLOT_TETHER_LENGTHS = 9;
+export const SLOT_PINS = 10;
+export const SLOT_COLLIDERS = 11;
+export const SLOT_PARAMS = 12;
+export const SLOT_OUTPUT = 13;
+export const SLOT_BOUNDS = 14;
+export const SLOT_SIM_TRIANGLES = 15;
+export const SLOT_TARGETS = 16;
+export const SLOT_ZONES = 17;
+export const SLOT_CONVEX_PLANES = 18;
+export const SLOT_STATE = 19;
+export const SLOT_COLLIDER_IMPULSES = 20;
+export const SLOT_PIN_IMPULSES = 21;
+export const SLOT_SELF_MASK = 22;
+export const SLOT_COUNT = 23;
 
 export const COLLIDER_KIND_MASK = 0xff;
 export const COLLIDER_DYNAMIC_FLAG = 0x100;
 export const PIN_INDEX_MASK = 0x7fffffff;
 export const PIN_DYNAMIC_FLAG = 0x80000000;
 
-export const ClothStride = {
-  Pin: 8,
-  Target: 16,
-  Zone: 17,
-  Collider: 22,
-  Params: 55,
-  State: 24,
-  ParamsRefOffset: 17
-} as const;
+export const STRIDE_PIN = 8;
+export const STRIDE_TARGET = 16;
+export const STRIDE_ZONE = 17;
+export const STRIDE_COLLIDER = 22;
+export const STRIDE_PARAMS = 55;
+export const STRIDE_STATE = 24;
+export const STRIDE_PARAMS_REF_OFFSET = 17;
 
-export const ClothFlags = {
-  Tangents: 1,
-  Proxy: 2
-} as const;
+export const FLAG_TANGENTS = 1;
+export const FLAG_PROXY = 2;
 
-export const ClothColliderKind = {
-  Sphere: 0,
-  Capsule: 1,
-  Box: 2,
-  Plane: 3,
-  Convex: 4,
-  Heightfield: 5,
-  Mesh: 6
-} as const;
+export const COLLIDER_KIND_SPHERE = 0;
+export const COLLIDER_KIND_CAPSULE = 1;
+export const COLLIDER_KIND_BOX = 2;
+export const COLLIDER_KIND_PLANE = 3;
+export const COLLIDER_KIND_CONVEX = 4;
+export const COLLIDER_KIND_HEIGHTFIELD = 5;
+export const COLLIDER_KIND_MESH = 6;
 
-export const ClothWindMode = {
-  Directional: 0,
-  Spherical: 1
-} as const;
+export const WIND_MODE_DIRECTIONAL = 0;
+export const WIND_MODE_SPHERICAL = 1;
 
-export const ClothParamsOffset = {
-  Gravity: 0,
-  Wind: 3,
-  Turbulence: 6,
-  Drag: 7,
-  Lift: 8,
-  Damping: 9,
-  Density: 10,
-  StretchCompliance: 11,
-  BendCompliance: 12,
-  TetherSlack: 13,
-  Margin: 14,
-  Frequency: 15,
-  InertiaScale: 16,
-  PreviousPivot: 17,
-  PreviousRotation: 20,
-  CurrentPivot: 24,
-  CurrentRotation: 27,
-  MaxSpeed: 31,
-  CollisionMassScale: 32,
-  CompressionCompliance: 33,
-  TetherStiffness: 34,
-  LinearInertia: 35,
-  AngularInertia: 38,
-  CentrifugalInertia: 39,
-  VirtualParticles: 40,
-  SleepThreshold: 41,
-  SelfCollisionDistance: 42,
-  SelfCollisionStiffness: 43,
-  ContinuousCollision: 44,
-  ShearCompliance: 45,
-  AnimDriveStiffness: 46,
-  BlendWeight: 47,
-  MaxUpwardSpeed: 48,
-  SelfCollisionFriction: 49,
-  RigidBodyCoupling: 50,
-  ExternalForce: 51,
-  ConstraintIterations: 54
-} as const;
+export const PARAM_GRAVITY = 0;
+export const PARAM_WIND = 3;
+export const PARAM_TURBULENCE = 6;
+export const PARAM_DRAG = 7;
+export const PARAM_LIFT = 8;
+export const PARAM_DAMPING = 9;
+export const PARAM_DENSITY = 10;
+export const PARAM_STRETCH_COMPLIANCE = 11;
+export const PARAM_BEND_COMPLIANCE = 12;
+export const PARAM_TETHER_SLACK = 13;
+export const PARAM_MARGIN = 14;
+export const PARAM_FREQUENCY = 15;
+export const PARAM_INERTIA_SCALE = 16;
+export const PARAM_PREVIOUS_PIVOT = 17;
+export const PARAM_PREVIOUS_ROTATION = 20;
+export const PARAM_CURRENT_PIVOT = 24;
+export const PARAM_CURRENT_ROTATION = 27;
+export const PARAM_MAX_SPEED = 31;
+export const PARAM_COLLISION_MASS_SCALE = 32;
+export const PARAM_COMPRESSION_COMPLIANCE = 33;
+export const PARAM_TETHER_STIFFNESS = 34;
+export const PARAM_LINEAR_INERTIA = 35;
+export const PARAM_ANGULAR_INERTIA = 38;
+export const PARAM_CENTRIFUGAL_INERTIA = 39;
+export const PARAM_VIRTUAL_PARTICLES = 40;
+export const PARAM_SLEEP_THRESHOLD = 41;
+export const PARAM_SELF_COLLISION_DISTANCE = 42;
+export const PARAM_SELF_COLLISION_STIFFNESS = 43;
+export const PARAM_CONTINUOUS_COLLISION = 44;
+export const PARAM_SHEAR_COMPLIANCE = 45;
+export const PARAM_ANIM_DRIVE_STIFFNESS = 46;
+export const PARAM_BLEND_WEIGHT = 47;
+export const PARAM_MAX_UPWARD_SPEED = 48;
+export const PARAM_SELF_COLLISION_FRICTION = 49;
+export const PARAM_RIGID_BODY_COUPLING = 50;
+export const PARAM_EXTERNAL_FORCE = 51;
+export const PARAM_CONSTRAINT_ITERATIONS = 54;
 
-export const ClothColliderOffset = {
-  Kind: 0,
-  Friction: 1,
-  PreviousCenter: 2,
-  PreviousRotation: 5,
-  PreviousDims: 9,
-  CurrentCenter: 12,
-  CurrentRotation: 15,
-  CurrentDims: 19
-} as const;
+export const COLLIDER_KIND = 0;
+export const COLLIDER_FRICTION = 1;
+export const COLLIDER_PREVIOUS_CENTER = 2;
+export const COLLIDER_PREVIOUS_ROTATION = 5;
+export const COLLIDER_PREVIOUS_DIMS = 9;
+export const COLLIDER_CURRENT_CENTER = 12;
+export const COLLIDER_CURRENT_ROTATION = 15;
+export const COLLIDER_CURRENT_DIMS = 19;
 
-export const ClothPinOffset = {
-  Particle: 0,
-  Weight: 1,
-  Previous: 2,
-  Current: 5
-} as const;
+export const PIN_PARTICLE = 0;
+export const PIN_WEIGHT = 1;
+export const PIN_PREVIOUS = 2;
+export const PIN_CURRENT = 5;
 
-export const ClothTargetOffset = {
-  Particle: 0,
-  MaxDistance: 1,
-  BackstopDistance: 2,
-  BackstopRadius: 3,
-  Previous: 4,
-  Current: 7,
-  PreviousNormal: 10,
-  CurrentNormal: 13
-} as const;
+export const TARGET_PARTICLE = 0;
+export const TARGET_MAX_DISTANCE = 1;
+export const TARGET_BACKSTOP_DISTANCE = 2;
+export const TARGET_BACKSTOP_RADIUS = 3;
+export const TARGET_PREVIOUS = 4;
+export const TARGET_CURRENT = 7;
+export const TARGET_PREVIOUS_NORMAL = 10;
+export const TARGET_CURRENT_NORMAL = 13;
 
-export const ClothZoneOffset = {
-  Mode: 0,
-  Center: 1,
-  Rotation: 4,
-  Dimensions: 8,
-  Forward: 11,
-  Strength: 14,
-  Turbulence: 15,
-  Falloff: 16
-} as const;
+export const ZONE_MODE = 0;
+export const ZONE_CENTER = 1;
+export const ZONE_ROTATION = 4;
+export const ZONE_DIMENSIONS = 8;
+export const ZONE_FORWARD = 11;
+export const ZONE_STRENGTH = 14;
+export const ZONE_TURBULENCE = 15;
+export const ZONE_FALLOFF = 16;
 
-export const ClothStateOffset = {
-  Origin: 0,
-  PrevOrigin: 6,
-  OriginF64: 0,
-  PrevOriginF64: 3,
-  Rotation: 12,
-  PrevRotation: 16,
-  Sleeping: 20,
-  ShearSplit: 21,
-  LocalSpace: 22
-} as const;
+export const STATE_ORIGIN = 0;
+export const STATE_PREV_ORIGIN = 6;
+export const STATE_ORIGIN_F64 = 0;
+export const STATE_PREV_ORIGIN_F64 = 3;
+export const STATE_ROTATION = 12;
+export const STATE_PREV_ROTATION = 16;
+export const STATE_SLEEPING = 20;
+export const STATE_SHEAR_SPLIT = 21;
+export const STATE_LOCAL_SPACE = 22;

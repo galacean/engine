@@ -13,6 +13,7 @@ import {
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
+import { gzipSync } from "node:zlib";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import { rollup } from "rollup";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -77,11 +78,66 @@ async function exercise(pkg: ClothPackage) {
   }
 }
 
+function inspectWasmBinary(buf: Buffer) {
+  expect(buf.subarray(0, 8).toString("hex")).toBe("0061736d01000000");
+  let p = 8;
+  const readU = () => {
+    let v = 0,
+      s = 0;
+    while (true) {
+      const b = buf[p++];
+      v |= (b & 0x7f) << s;
+      if ((b & 0x80) === 0) return v >>> 0;
+      s += 7;
+    }
+  };
+  const skipInitExpr = () => {
+    while (p < buf.length) {
+      const op = buf[p++];
+      if (op === 0x0b) return;
+      if (op === 0x41 || op === 0x42) while ((buf[p++] & 0x80) !== 0) {}
+      else if (op === 0x43) p += 4;
+      else if (op === 0x44) p += 8;
+      else if (op === 0x23 || op === 0xd2) readU();
+    }
+  };
+  let dataSectionBytes = 0,
+    dataPayloadBytes = 0;
+  const dataSegments: string[] = [];
+  while (p < buf.length) {
+    const id = buf[p++],
+      len = readU(),
+      end = p + len;
+    if (id === 11) {
+      dataSectionBytes = len;
+      const cnt = readU();
+      for (let i = 0; i < cnt; i++) {
+        const flags = readU();
+        if (flags === 0) skipInitExpr();
+        else if (flags === 2) {
+          readU();
+          skipInitExpr();
+        }
+        const dl = readU();
+        dataPayloadBytes += dl;
+        dataSegments.push(buf.subarray(p, p + dl).toString("latin1"));
+        p += dl;
+      }
+    }
+    p = end;
+  }
+  return { dataSectionBytes, dataPayloadBytes, dataSegments };
+}
+
 it("packs only cloth.wasm and cloth.simd.wasm with clean ABI v2 exports and lightweight JS bundles", () => {
   expect(readFileSync(join(packed, manifest.types), "utf8")).toContain("ClothRuntimeOptions");
   expect(readdirSync(join(packed, "libs")).sort()).toEqual(["cloth.simd.wasm", "cloth.wasm"]);
   expect(statSync(join(packed, manifest.module)).size).toBeLessThan(220 * 1024);
-  expect(statSync(join(packed, "dist/browser.min.js")).size).toBeLessThan(100 * 1024);
+
+  // Verified zero-feature-loss ES5 UMD floor: ~68 KB raw / ~24.5 KB gzip9 (down from 85.1 KB baseline).
+  const minJs = readFileSync(join(packed, "dist/browser.min.js"));
+  expect(minJs.length).toBeLessThanOrEqual(70_000);
+  expect(gzipSync(minJs, { level: 9 }).length).toBeLessThanOrEqual(25_500);
 
   const expectedExports = [
     "cloth_apply_impulse",
@@ -101,12 +157,36 @@ it("packs only cloth.wasm and cloth.simd.wasm with clean ABI v2 exports and ligh
     "cloth_transport",
     "memory"
   ];
-  for (const name of ["cloth.wasm", "cloth.simd.wasm"]) {
-    const actual = WebAssembly.Module.exports(new WebAssembly.Module(bytes(name)))
+  const wasmLimits = {
+    "cloth.wasm": { rawMax: 130_000, gzipMax: 55_000 },
+    "cloth.simd.wasm": { rawMax: 229_000, gzipMax: 93_000 }
+  } as const;
+  const forbiddenDataRe = /panic|core::|alloc::|src\/|sort|unreachable|assertion|divide by zero|unwrap|\.rs\b/i;
+  for (const name of ["cloth.wasm", "cloth.simd.wasm"] as const) {
+    const raw = bytes(name);
+    const actual = WebAssembly.Module.exports(new WebAssembly.Module(raw))
       .map((entry) => entry.name)
       .sort();
     expect(actual).toEqual(expectedExports);
+    expect(raw.length).toBeLessThanOrEqual(wasmLimits[name].rawMax);
+    expect(gzipSync(raw, { level: 9 }).length).toBeLessThanOrEqual(wasmLimits[name].gzipMax);
+    const { dataSectionBytes, dataPayloadBytes, dataSegments } = inspectWasmBinary(raw);
+    expect(dataSectionBytes).toBeLessThanOrEqual(512);
+    expect(dataPayloadBytes).toBeLessThanOrEqual(512);
+    for (const seg of dataSegments) expect(seg).not.toMatch(forbiddenDataRe);
   }
+
+  const clothSrcDir = join(root, "packages/cloth/src");
+  const tsFiles = readdirSync(clothSrcDir).filter((f) => f.endsWith(".ts"));
+  let totalLoc = 0;
+  for (const file of tsFiles) {
+    const text = readFileSync(join(clothSrcDir, file), "utf8");
+    const lines = text.length === 0 ? 0 : text.split(/\r?\n/).length - (text.endsWith("\n") ? 1 : 0);
+    expect(lines).toBeLessThanOrEqual(500);
+    totalLoc += lines;
+  }
+  // Enforce <= 500 LOC per module and guard the ~4.4k LOC zero-feature-loss total (down from 5.9k baseline).
+  expect(totalLoc).toBeLessThanOrEqual(4_600);
 });
 
 it("uses the packed CJS entry, shares initialization and loads packaged external WASM by default", async () => {

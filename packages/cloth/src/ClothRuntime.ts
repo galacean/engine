@@ -1,7 +1,7 @@
 import { ModelMesh, SystemInfo } from "@galacean/engine";
 import type { ClothMemoryViews } from "./ClothAbi";
-import { CLOTH_WASM_EXPORTS, ClothSlot } from "./ClothAbiLayout";
-import { getModelMeshColliderBvh } from "./TopologyBaker";
+import * as A from "./ClothAbiLayout";
+import { getModelMeshColliderBvh } from "./ClothBvh";
 
 export type ClothRuntimeOptions =
   | { wasmBinary: BufferSource; wasmUrl?: never; wasmSIMDUrl?: never }
@@ -10,15 +10,7 @@ export type ClothRuntimeOptions =
 /** @internal Unified 16-export WebAssembly contract generated from `abi-schema.json`. */
 export interface ClothKernel {
   readonly memory: WebAssembly.Memory;
-  cloth_create_v2(
-    particles: number,
-    vertices: number,
-    simTriangles: number,
-    triangles: number,
-    stretch: number,
-    bend: number,
-    flags: number
-  ): number;
+  cloth_create_v2(p: number, v: number, st: number, t: number, s: number, b: number, flags: number): number;
   cloth_reset(handle: number, winding: number): void;
   cloth_transport(
     handle: number,
@@ -35,24 +27,9 @@ export interface ClothKernel {
     republish: number
   ): void;
   cloth_reserve_slot(handle: number, slot: number, count: number): void;
-  cloth_step(
-    handle: number,
-    deltaTime: number,
-    pins: number,
-    colliders: number,
-    targets: number,
-    zones: number
-  ): number;
+  cloth_step(h: number, dt: number, pins: number, colliders: number, targets: number, zones: number): number;
   cloth_destroy(handle: number): void;
-  cloth_fabric_create(
-    particles: number,
-    vertices: number,
-    simTriangles: number,
-    triangles: number,
-    stretch: number,
-    bend: number,
-    flags: number
-  ): number;
+  cloth_fabric_create(p: number, v: number, st: number, t: number, s: number, b: number, flags: number): number;
   cloth_fabric_cook(fabric: number, winding: number): void;
   cloth_create_from_fabric(fabric: number, pinCapacity: number): number;
   cloth_fabric_destroy(fabric: number): void;
@@ -60,16 +37,16 @@ export interface ClothKernel {
   cloth_blob_destroy(handle: number): void;
   cloth_inter_collide(a: number, b: number, distance: number, stiffness: number): number;
   cloth_apply_impulse(
-    handle: number,
+    h: number,
     ix: number,
     iy: number,
     iz: number,
     px: number,
     py: number,
     pz: number,
-    radius: number
+    r: number
   ): void;
-  cloth_set_particle(handle: number, index: number, x: number, y: number, z: number, resetVelocity: number): number;
+  cloth_set_particle(h: number, index: number, x: number, y: number, z: number, resetVelocity: number): number;
 }
 
 /** @internal Immutable shared static float buffer in WASM linear memory. */
@@ -86,13 +63,11 @@ interface CachedMeshBlob {
   readonly boundingRadius: number;
 }
 
-type FinalizedBlobRef = { memory: WebAssembly.Memory; blobs: ClothBlobHandle[] };
-
 const modelMeshBlobs = new WeakMap<WebAssembly.Memory, WeakMap<ModelMesh, Map<string, CachedMeshBlob>>>();
 const trackedMeshBlobs = new WeakMap<WebAssembly.Memory, Set<ClothBlobHandle>>();
 const meshCleanup =
   typeof FinalizationRegistry !== "undefined"
-    ? new FinalizationRegistry<FinalizedBlobRef>((ref) => {
+    ? new FinalizationRegistry<{ memory: WebAssembly.Memory; blobs: ClothBlobHandle[] }>((ref) => {
         const api = ClothRuntime._currentApi;
         if (!api || api.memory !== ref.memory) return;
         const active = trackedMeshBlobs.get(ref.memory);
@@ -105,14 +80,14 @@ const meshCleanup =
 
 /** @internal Upload an immutable `Float32Array` blob into WASM memory and return its handle/ID. */
 export function uploadClothBlob(data: Float32Array): ClothBlobHandle {
-  const api = ClothRuntime._api;
-  const handle = api.cloth_blob_create(data.length);
-  const buf = api.memory.buffer;
-  const words = new Uint32Array(buf);
-  const base = handle >>> 2;
-  const ptr = words[base];
-  const len = words[base + 1];
-  const id = words[base + 2];
+  const api = ClothRuntime._api,
+    handle = api.cloth_blob_create(data.length),
+    buf = api.memory.buffer;
+  const words = new Uint32Array(buf),
+    base = handle >>> 2,
+    ptr = words[base],
+    len = words[base + 1],
+    id = words[base + 2];
   if (data.length > 0 && ptr) new Float32Array(buf, ptr, len).set(data);
   return { handle, id, len, ptr, memory: api.memory };
 }
@@ -126,18 +101,11 @@ export function releaseClothBlob(blob: ClothBlobHandle | null | undefined): void
 
 /** @internal Upload (once) and reuse an immutable mesh collider BVH blob per `(memory, mesh, scale)`. */
 export function getModelMeshBlob(mesh: ModelMesh, sx: number, sy: number, sz: number): CachedMeshBlob | null {
-  const api = ClothRuntime._api;
-  const memory = api.memory;
+  const memory = ClothRuntime._api.memory;
   let perMesh = modelMeshBlobs.get(memory);
-  if (!perMesh) {
-    perMesh = new WeakMap();
-    modelMeshBlobs.set(memory, perMesh);
-  }
+  if (!perMesh) modelMeshBlobs.set(memory, (perMesh = new WeakMap()));
   let byScale = perMesh.get(mesh);
-  if (!byScale) {
-    byScale = new Map();
-    perMesh.set(mesh, byScale);
-  }
+  if (!byScale) perMesh.set(mesh, (byScale = new Map()));
   const key = `${sx},${sy},${sz}`;
   let entry = byScale.get(key);
   if (!entry) {
@@ -147,10 +115,7 @@ export function getModelMeshBlob(mesh: ModelMesh, sx: number, sy: number, sz: nu
     entry = { blob, boundingRadius: bvh.boundingRadius };
     byScale.set(key, entry);
     let set = trackedMeshBlobs.get(memory);
-    if (!set) {
-      set = new Set();
-      trackedMeshBlobs.set(memory, set);
-    }
+    if (!set) trackedMeshBlobs.set(memory, (set = new Set()));
     set.add(blob);
     meshCleanup?.register(mesh, { memory, blobs: [blob] });
   }
@@ -158,36 +123,34 @@ export function getModelMeshBlob(mesh: ModelMesh, sx: number, sy: number, sz: nu
 }
 
 function getPackagedWasmUrl(simd: boolean): string {
-  return simd
-    ? new URL("../libs/cloth.simd.wasm", import.meta.url).href
-    : new URL("../libs/cloth.wasm", import.meta.url).href;
+  return new URL(simd ? "../libs/cloth.simd.wasm" : "../libs/cloth.wasm", import.meta.url).href;
 }
 
-// A classic script's URL is available only while its module is evaluating.
 const capturedRuntimeUrls =
   typeof document !== "undefined" && document.currentScript?.getAttribute("src")
     ? [getPackagedWasmUrl(false), getPackagedWasmUrl(true)]
     : undefined;
 
-async function loadWasmFromUrl(url: string): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
+function loadWasmFromUrl(url: string): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
   if (url.startsWith("file:")) {
     const getBuiltin = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
       ?.getBuiltinModule;
     if (getBuiltin) {
       const fs = getBuiltin("node:fs") as { promises: { readFile(path: string): Promise<Uint8Array> } };
       const nodeUrl = getBuiltin("node:url") as { fileURLToPath(u: string): string };
-      return WebAssembly.instantiate(await fs.promises.readFile(nodeUrl.fileURLToPath(url)));
+      return fs.promises.readFile(nodeUrl.fileURLToPath(url)).then((bytes) => WebAssembly.instantiate(bytes));
     }
   }
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Failed to load cloth WASM (${response.status}): ${response.url || url}`);
-  if (
-    typeof WebAssembly.instantiateStreaming === "function" &&
-    response.headers?.get("content-type")?.includes("application/wasm")
-  ) {
-    return WebAssembly.instantiateStreaming(response);
-  }
-  return WebAssembly.instantiate(await response.arrayBuffer());
+  return fetch(url).then((res) => {
+    if (!res.ok) throw new Error(`Failed to load cloth WASM (${res.status}): ${res.url || url}`);
+    if (
+      typeof WebAssembly.instantiateStreaming === "function" &&
+      res.headers?.get("content-type")?.includes("application/wasm")
+    ) {
+      return WebAssembly.instantiateStreaming(res);
+    }
+    return res.arrayBuffer().then((buffer) => WebAssembly.instantiate(buffer));
+  });
 }
 
 /** Shared WebAssembly instance. Each active Cloth owns a separate allocation in its linear memory. */
@@ -223,8 +186,7 @@ export class ClothRuntime {
   /** Tear down the active WebAssembly kernel and cached runtime resources so it can be re-initialized. */
   static dispose(): void {
     const kernel = this._kernel;
-    this._initialization = null;
-    this._kernel = null;
+    this._initialization = this._kernel = null;
     if (!kernel) return;
     for (let i = 0; i < this._disposers.length; i++) this._disposers[i](kernel);
     const blobs = trackedMeshBlobs.get(kernel.memory);
@@ -236,26 +198,29 @@ export class ClothRuntime {
     modelMeshBlobs.delete(kernel.memory);
   }
 
-  private static async _load(options?: ClothRuntimeOptions): Promise<void> {
-    let source: WebAssembly.WebAssemblyInstantiatedSource;
-    if (options?.wasmBinary !== undefined) {
-      source = await WebAssembly.instantiate(options.wasmBinary);
-    } else {
-      const supportsSIMD = SystemInfo._detectSIMDSupported();
-      const url = options
-        ? (supportsSIMD && options.wasmSIMDUrl) || options.wasmUrl
-        : (capturedRuntimeUrls?.[supportsSIMD ? 1 : 0] ?? getPackagedWasmUrl(supportsSIMD));
-      source = await loadWasmFromUrl(url);
-    }
-    const exports = source.instance.exports;
-    if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth v2 WASM memory.");
-    for (let i = 0, n = CLOTH_WASM_EXPORTS.length; i < n; i++) {
-      const name = CLOTH_WASM_EXPORTS[i];
-      if (name !== "memory" && typeof exports[name] !== "function") {
-        throw new Error(`Missing cloth v2 WASM export: ${name}`);
+  private static _load(options?: ClothRuntimeOptions): Promise<void> {
+    const loader =
+      options?.wasmBinary !== undefined
+        ? WebAssembly.instantiate(options.wasmBinary)
+        : loadWasmFromUrl(
+            (() => {
+              const simd = SystemInfo._detectSIMDSupported();
+              return options
+                ? (simd && options.wasmSIMDUrl) || options.wasmUrl
+                : (capturedRuntimeUrls?.[simd ? 1 : 0] ?? getPackagedWasmUrl(simd));
+            })()
+          );
+    return loader.then((source) => {
+      const exports = source.instance.exports;
+      if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth v2 WASM memory.");
+      for (let i = 0, n = A.CLOTH_WASM_EXPORTS.length; i < n; i++) {
+        const name = A.CLOTH_WASM_EXPORTS[i];
+        if (name !== "memory" && typeof exports[name] !== "function") {
+          throw new Error(`Missing cloth v2 WASM export: ${name}`);
+        }
       }
-    }
-    this._kernel = exports as unknown as ClothKernel;
+      this._kernel = exports as unknown as ClothKernel;
+    });
   }
 
   private constructor() {}
@@ -268,15 +233,15 @@ export class ClothMemory {
   get views(): ClothMemoryViews {
     const buffer = ClothRuntime._api.memory.buffer;
     if (this._views?.addresses.buffer !== buffer) {
-      const addresses = new Uint32Array(buffer, this.handle, ClothSlot.Count);
+      const addresses = new Uint32Array(buffer, this.handle, A.SLOT_COUNT);
       this._views = {
         addresses,
         bytes: new Uint8Array(buffer),
         floats: new Float32Array(buffer),
         words: new Uint32Array(buffer),
         doubles: new Float64Array(buffer),
-        vertices: new Float32Array(buffer, addresses[ClothSlot.Output], this._vertexFloats),
-        bounds: new Float32Array(buffer, addresses[ClothSlot.Bounds], 6)
+        vertices: new Float32Array(buffer, addresses[A.SLOT_OUTPUT], this._vertexFloats),
+        bounds: new Float32Array(buffer, addresses[A.SLOT_BOUNDS], 6)
       };
     }
     return this._views;

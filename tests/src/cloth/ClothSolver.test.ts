@@ -1,14 +1,23 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { ClothRuntime } from "@galacean/engine-cloth";
 import {
-  ClothColliderOffset,
-  ClothParamsOffset,
-  ClothPinOffset,
-  ClothSlot,
-  ClothStride,
-  ClothTargetOffset,
-  ClothZoneOffset
-} from "../../../packages/cloth/src/ClothAbi";
+  COLLIDER_CURRENT_CENTER,
+  COLLIDER_CURRENT_DIMS,
+  COLLIDER_PREVIOUS_CENTER,
+  PARAM_CONSTRAINT_ITERATIONS,
+  PARAM_CURRENT_PIVOT,
+  PARAM_PREVIOUS_PIVOT,
+  PIN_CURRENT,
+  SLOT_COLLIDERS,
+  STRIDE_COLLIDER,
+  STRIDE_PARAMS,
+  STRIDE_PARAMS_REF_OFFSET,
+  STRIDE_PIN,
+  STRIDE_TARGET,
+  STRIDE_ZONE,
+  TARGET_CURRENT_NORMAL,
+  ZONE_FALLOFF
+} from "../../../packages/cloth/src/ClothAbiLayout";
 
 type Kernel = typeof ClothRuntime._api;
 const kernels: Kernel[] = [];
@@ -56,7 +65,7 @@ function fixture(api: Kernel, mesh: Mesh) {
     bend.length / 2,
     tangents ? 1 : 0
   );
-  api.cloth_reserve_slot(handle, ClothSlot.Colliders, 1);
+  api.cloth_reserve_slot(handle, SLOT_COLLIDERS, 1);
   const heap = api.memory.buffer;
   const address = new Uint32Array(heap, handle, 18);
   const u = new Uint32Array(heap);
@@ -353,23 +362,23 @@ describe("shipped XPBD kernels", () => {
   });
 
   it("matches Rust ABI struct strides and field offsets across declarative tables", () => {
-    expect(ClothStride.Params).toBe(55);
-    expect(ClothParamsOffset.PreviousPivot).toBe(ClothStride.ParamsRefOffset);
-    expect(ClothParamsOffset.CurrentPivot).toBe(ClothStride.ParamsRefOffset + 7);
-    expect(ClothParamsOffset.ConstraintIterations + 1).toBe(ClothStride.Params);
+    expect(STRIDE_PARAMS).toBe(55);
+    expect(PARAM_PREVIOUS_PIVOT).toBe(STRIDE_PARAMS_REF_OFFSET);
+    expect(PARAM_CURRENT_PIVOT).toBe(STRIDE_PARAMS_REF_OFFSET + 7);
+    expect(PARAM_CONSTRAINT_ITERATIONS + 1).toBe(STRIDE_PARAMS);
 
-    expect(ClothStride.Collider).toBe(22);
-    expect(ClothColliderOffset.PreviousCenter).toBe(2);
-    expect(ClothColliderOffset.CurrentCenter).toBe(12);
-    expect(ClothColliderOffset.CurrentDims + 3).toBe(ClothStride.Collider);
+    expect(STRIDE_COLLIDER).toBe(22);
+    expect(COLLIDER_PREVIOUS_CENTER).toBe(2);
+    expect(COLLIDER_CURRENT_CENTER).toBe(12);
+    expect(COLLIDER_CURRENT_DIMS + 3).toBe(STRIDE_COLLIDER);
 
-    expect(ClothStride.Pin).toBe(8);
-    expect(ClothPinOffset.Current + 3).toBe(ClothStride.Pin);
+    expect(STRIDE_PIN).toBe(8);
+    expect(PIN_CURRENT + 3).toBe(STRIDE_PIN);
 
-    expect(ClothStride.Target).toBe(16);
-    expect(ClothTargetOffset.CurrentNormal + 3).toBe(ClothStride.Target);
+    expect(STRIDE_TARGET).toBe(16);
+    expect(TARGET_CURRENT_NORMAL + 3).toBe(STRIDE_TARGET);
 
-    expect(ClothStride.Zone).toBe(17);
-    expect(ClothZoneOffset.Falloff + 1).toBe(ClothStride.Zone);
+    expect(STRIDE_ZONE).toBe(17);
+    expect(ZONE_FALLOFF + 1).toBe(STRIDE_ZONE);
   });
 });

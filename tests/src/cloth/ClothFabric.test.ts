@@ -208,3 +208,68 @@ it("applies Phase 3 and Phase 4 options consistently across multiple cloths with
     spy.mockRestore();
   }
 });
+
+it("shares cooked ClothFabric across rotated instances with exact world vertices", async () => {
+  await ClothRuntime.initialize();
+  const kernel = ClothRuntime._api as ClothKernel;
+  const fabricCreate = vi.fn(kernel.cloth_fabric_create);
+  const fromFabric = vi.fn(kernel.cloth_create_from_fabric);
+  const access = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
+    ...kernel,
+    cloth_fabric_create: fabricCreate,
+    cloth_create_from_fabric: fromFabric
+  });
+
+  let clock = 1000;
+  const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const engine = await HeadlessEngine.create();
+  try {
+    const scene = engine.sceneManager.activeScene!;
+    const mesh = patch(engine, 0.2);
+    const localCorners = [
+      new Vector3(0, 0.2, 0),
+      new Vector3(0.4, 0.2, 0),
+      new Vector3(0, 0.2, 0.4),
+      new Vector3(0.4, 0.2, 0.4)
+    ];
+    const poses = [
+      { pos: [0, 0, 0], rot: [0, 0, 0] },
+      { pos: [1, 0.5, -2], rot: [15, 90, -25] }
+    ];
+    const cloths: Cloth[] = [];
+    for (const pose of poses) {
+      const entity = scene.createRootEntity();
+      entity.transform.position.set(pose.pos[0], pose.pos[1], pose.pos[2]);
+      entity.transform.rotation.set(pose.rot[0], pose.rot[1], pose.rot[2]);
+      const renderer = entity.addComponent(MeshRenderer);
+      renderer.mesh = mesh;
+      const cloth = entity.addComponent(Cloth);
+      cloth.gravity.set(0, 0, 0);
+      cloth.drag = cloth.lift = 0;
+      cloth.sleepWhenCulled = false;
+      cloth.setPins([{ vertex: 0, weight: 1 }]);
+      cloths.push(cloth);
+    }
+    clock += 1000 / 60;
+    engine.update();
+
+    expect(fabricCreate).toHaveBeenCalledTimes(1);
+    expect(fromFabric).toHaveBeenCalledTimes(2);
+    const actual = new Float32Array(4 * 3);
+    const expected = new Vector3();
+    for (const cloth of cloths) {
+      expect(cloth.readVertices(actual)).toBe(4);
+      const world = cloth.entity.transform.worldMatrix;
+      for (let v = 0; v < 4; v++) {
+        Vector3.transformCoordinate(localCorners[v], world, expected);
+        expect(actual[v * 3]).toBeCloseTo(expected.x, 4);
+        expect(actual[v * 3 + 1]).toBeCloseTo(expected.y, 4);
+        expect(actual[v * 3 + 2]).toBeCloseTo(expected.z, 4);
+      }
+    }
+  } finally {
+    engine.destroy();
+    timer.mockRestore();
+    access.mockRestore();
+  }
+});

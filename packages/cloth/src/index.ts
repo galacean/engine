@@ -19,13 +19,13 @@ export type { ClothSkinnedConstraints, Samples } from "./Cloth";
 import { Loader } from "@galacean/engine";
 import { Cloth } from "./Cloth";
 import {
-  ClothSphereCollider,
-  ClothCapsuleCollider,
   ClothBoxCollider,
-  ClothPlaneCollider,
+  ClothCapsuleCollider,
   ClothConvexCollider,
   ClothHeightfieldCollider,
-  ClothMeshCollider
+  ClothMeshCollider,
+  ClothPlaneCollider,
+  ClothSphereCollider
 } from "./ClothCollider";
 import { ClothWindZone } from "./ClothWindZone";
 

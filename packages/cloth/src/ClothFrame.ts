@@ -2,24 +2,12 @@ import { Entity, Matrix, Quaternion, Vector3 } from "@galacean/engine";
 
 /** Reference coordinate frame in which a Cloth component simulates particles and constraints. */
 export enum ClothSimulationSpace {
-  /** Simulates directly in world space. Best for stationary or origin-centered cloths. */
   World = 0,
-  /** Simulates in a floating-origin local space around the cloth reference entity, eliminating large-coordinate jitter. */
   Local = 1
 }
 
-/** Rigid pose representing the local simulation frame origin (`f64`) and orientation (`Q`), with precomputed inverse 3x3 rotation. */
-export interface ClothSimFrame {
-  ox: number;
-  oy: number;
-  oz: number;
-  qx: number;
-  qy: number;
-  qz: number;
-  qw: number;
-  /** Columns of R(Q) in f64 (rows of R(Q)^T), supporting both inverse world->local and forward local->world transforms. */
-  invR: Float64Array;
-}
+/** Packed 16-float64 simulation frame: `[ox, oy, oz, qx, qy, qz, qw, invR(9 col-major)]`. */
+export type ClothSimFrame = Float64Array;
 
 const _chain: Entity[] = [];
 const _matA = new Float64Array(16);
@@ -29,36 +17,50 @@ const _tmpQ0 = new Quaternion();
 const _tmpQ1 = new Quaternion();
 
 export function createSimFrame(): ClothSimFrame {
-  return {
-    ox: 0,
-    oy: 0,
-    oz: 0,
-    qx: 0,
-    qy: 0,
-    qz: 0,
-    qw: 1,
-    invR: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1])
-  };
-}
-
-export function copySimFrame(dst: ClothSimFrame, src: ClothSimFrame): void {
-  dst.ox = src.ox;
-  dst.oy = src.oy;
-  dst.oz = src.oz;
-  dst.qx = src.qx;
-  dst.qy = src.qy;
-  dst.qz = src.qz;
-  dst.qw = src.qw;
-  dst.invR.set(src.invR);
+  return new Float64Array([0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
 }
 
 export function simFramesEqual(a: ClothSimFrame, b: ClothSimFrame): boolean {
-  return (
-    a.ox === b.ox && a.oy === b.oy && a.oz === b.oz && a.qx === b.qx && a.qy === b.qy && a.qz === b.qz && a.qw === b.qw
-  );
+  for (let i = 0; i < 7; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
-function updateFrameBasis(frame: ClothSimFrame, qx: number, qy: number, qz: number, qw: number): void {
+function writeQuatCols(
+  qx: number,
+  qy: number,
+  qz: number,
+  qw: number,
+  out: Float64Array,
+  o: number,
+  stride: number,
+  sx = 1,
+  sy = 1,
+  sz = 1
+): void {
+  const x2 = qx + qx,
+    y2 = qy + qy,
+    z2 = qz + qz,
+    xx = qx * x2,
+    xy = qx * y2,
+    xz = qx * z2,
+    yy = qy * y2,
+    yz = qy * z2,
+    zz = qz * z2,
+    wx = qw * x2,
+    wy = qw * y2,
+    wz = qw * z2;
+  out[o] = (1 - (yy + zz)) * sx;
+  out[o + 1] = (xy + wz) * sx;
+  out[o + 2] = (xz - wy) * sx;
+  out[o + stride] = (xy - wz) * sy;
+  out[o + stride + 1] = (1 - (xx + zz)) * sy;
+  out[o + stride + 2] = (yz + wx) * sy;
+  out[o + stride * 2] = (xz + wy) * sz;
+  out[o + stride * 2 + 1] = (yz - wx) * sz;
+  out[o + stride * 2 + 2] = (1 - (xx + yy)) * sz;
+}
+
+function updateFrameBasis(f: ClothSimFrame, qx: number, qy: number, qz: number, qw: number): void {
   const len = Math.hypot(qx, qy, qz, qw);
   if (len > 0 && Number.isFinite(len)) {
     const inv = qw < 0 ? -1 / len : 1 / len;
@@ -67,151 +69,78 @@ function updateFrameBasis(frame: ClothSimFrame, qx: number, qy: number, qz: numb
     qz *= inv;
     qw *= inv;
   } else {
-    qx = 0;
-    qy = 0;
-    qz = 0;
+    qx = qy = qz = 0;
     qw = 1;
   }
-  frame.qx = qx;
-  frame.qy = qy;
-  frame.qz = qz;
-  frame.qw = qw;
-
-  const x2 = qx + qx,
-    y2 = qy + qy,
-    z2 = qz + qz;
-  const xx = qx * x2,
-    xy = qx * y2,
-    xz = qx * z2;
-  const yy = qy * y2,
-    yz = qy * z2,
-    zz = qz * z2;
-  const wx = qw * x2,
-    wy = qw * y2,
-    wz = qw * z2;
-  const r = frame.invR;
-  // Column 0 of R / Row 0 of R^T
-  r[0] = 1 - (yy + zz);
-  r[1] = xy + wz;
-  r[2] = xz - wy;
-  // Column 1 of R / Row 1 of R^T
-  r[3] = xy - wz;
-  r[4] = 1 - (xx + zz);
-  r[5] = yz + wx;
-  // Column 2 of R / Row 2 of R^T
-  r[6] = xz + wy;
-  r[7] = yz - wx;
-  r[8] = 1 - (xx + yy);
+  f[3] = qx;
+  f[4] = qy;
+  f[5] = qz;
+  f[6] = qw;
+  writeQuatCols(qx, qy, qz, qw, f, 7, 3);
 }
 
 export function lerpSimFrame(prev: ClothSimFrame, cur: ClothSimFrame, t: number, out: ClothSimFrame): void {
-  out.ox = prev.ox + (cur.ox - prev.ox) * t;
-  out.oy = prev.oy + (cur.oy - prev.oy) * t;
-  out.oz = prev.oz + (cur.oz - prev.oz) * t;
-  _tmpQ0.set(prev.qx, prev.qy, prev.qz, prev.qw);
-  _tmpQ1.set(cur.qx, cur.qy, cur.qz, cur.qw);
-  Quaternion.slerp(_tmpQ0, _tmpQ1, t, _tmpQ0);
+  out[0] = prev[0] + (cur[0] - prev[0]) * t;
+  out[1] = prev[1] + (cur[1] - prev[1]) * t;
+  out[2] = prev[2] + (cur[2] - prev[2]) * t;
+  Quaternion.slerp(
+    _tmpQ0.set(prev[3], prev[4], prev[5], prev[6]),
+    _tmpQ1.set(cur[3], cur[4], cur[5], cur[6]),
+    t,
+    _tmpQ0
+  );
   updateFrameBasis(out, _tmpQ0.x, _tmpQ0.y, _tmpQ0.z, _tmpQ0.w);
 }
 
 function writeLocalAffine64(entity: Entity, out: Float64Array): void {
-  const tr = entity.transform;
-  const s = tr.scale;
-  const q = tr.rotationQuaternion;
-  const p = tr.position;
-  const qx = q.x,
-    qy = q.y,
-    qz = q.z,
-    qw = q.w;
-  const x2 = qx + qx,
-    y2 = qy + qy,
-    z2 = qz + qz;
-  const xx = qx * x2,
-    xy = qx * y2,
-    xz = qx * z2;
-  const yy = qy * y2,
-    yz = qy * z2,
-    zz = qz * z2;
-  const wx = qw * x2,
-    wy = qw * y2,
-    wz = qw * z2;
-  const sx = s.x,
-    sy = s.y,
-    sz = s.z;
-
-  out[0] = (1 - (yy + zz)) * sx;
-  out[1] = (xy + wz) * sx;
-  out[2] = (xz - wy) * sx;
-  out[3] = 0;
-
-  out[4] = (xy - wz) * sy;
-  out[5] = (1 - (xx + zz)) * sy;
-  out[6] = (yz + wx) * sy;
-  out[7] = 0;
-
-  out[8] = (xz + wy) * sz;
-  out[9] = (yz - wx) * sz;
-  out[10] = (1 - (xx + yy)) * sz;
-  out[11] = 0;
-
+  const tr = entity.transform,
+    s = tr.scale,
+    q = tr.rotationQuaternion,
+    p = tr.position;
+  writeQuatCols(q.x, q.y, q.z, q.w, out, 0, 4, s.x, s.y, s.z);
+  out[3] = out[7] = out[11] = 0;
   out[12] = p.x;
   out[13] = p.y;
   out[14] = p.z;
   out[15] = 1;
 }
 
-function multiplyMat64(l: Float64Array, r: Float64Array, out: Float64Array): void {
-  const l0 = l[0],
-    l1 = l[1],
-    l2 = l[2],
-    l4 = l[4],
-    l5 = l[5],
-    l6 = l[6],
-    l8 = l[8],
-    l9 = l[9],
-    l10 = l[10],
-    l12 = l[12],
-    l13 = l[13],
-    l14 = l[14];
-
-  out[0] = l0 * r[0] + l4 * r[1] + l8 * r[2];
-  out[1] = l1 * r[0] + l5 * r[1] + l9 * r[2];
-  out[2] = l2 * r[0] + l6 * r[1] + l10 * r[2];
-  out[3] = 0;
-
-  out[4] = l0 * r[4] + l4 * r[5] + l8 * r[6];
-  out[5] = l1 * r[4] + l5 * r[5] + l9 * r[6];
-  out[6] = l2 * r[4] + l6 * r[5] + l10 * r[6];
-  out[7] = 0;
-
-  out[8] = l0 * r[8] + l4 * r[9] + l8 * r[10];
-  out[9] = l1 * r[8] + l5 * r[9] + l9 * r[10];
-  out[10] = l2 * r[8] + l6 * r[9] + l10 * r[10];
-  out[11] = 0;
-
-  out[12] = l0 * r[12] + l4 * r[13] + l8 * r[14] + l12;
-  out[13] = l1 * r[12] + l5 * r[13] + l9 * r[14] + l13;
-  out[14] = l2 * r[12] + l6 * r[13] + l10 * r[14] + l14;
-  out[15] = 1;
+function mulMat64(l: Float64Array, r: ArrayLike<number>, out: ArrayLike<number> & { [i: number]: number }): void {
+  for (let c = 0; c < 16; c += 4) {
+    const r0 = r[c],
+      r1 = r[c + 1],
+      r2 = r[c + 2],
+      r3 = r[c + 3];
+    out[c] = l[0] * r0 + l[4] * r1 + l[8] * r2 + l[12] * r3;
+    out[c + 1] = l[1] * r0 + l[5] * r1 + l[9] * r2 + l[13] * r3;
+    out[c + 2] = l[2] * r0 + l[6] * r1 + l[10] * r2 + l[14] * r3;
+    out[c + 3] = r3;
+  }
 }
 
-/** Composes an entity's world matrix in JS float64 precision across parent chains. */
+function applyRot(f: ClothSimFrame, x: number, y: number, z: number, ox: number, oy: number, oz: number, out: Vector3) {
+  out.set(
+    ox + f[7] * x + f[10] * y + f[13] * z,
+    oy + f[8] * x + f[11] * y + f[14] * z,
+    oz + f[9] * x + f[12] * y + f[15] * z
+  );
+}
+
+function applyRotT(f: ClothSimFrame, x: number, y: number, z: number, out: Float32Array, o: number): void {
+  out[o] = f[7] * x + f[8] * y + f[9] * z;
+  out[o + 1] = f[10] * x + f[11] * y + f[12] * z;
+  out[o + 2] = f[13] * x + f[14] * y + f[15] * z;
+}
+
 export function composeWorldMatrix64(entity: Entity, out: Float64Array): void {
-  if (!entity.parent) {
-    writeLocalAffine64(entity, out);
-    return;
-  }
+  if (!entity.parent) return writeLocalAffine64(entity, out);
   _chain.length = 0;
-  let cur: Entity | null = entity;
-  while (cur) {
-    _chain.push(cur);
-    cur = cur.parent;
-  }
+  for (let cur: Entity | null = entity; cur; cur = cur.parent) _chain.push(cur);
   let idx = _chain.length - 1;
   writeLocalAffine64(_chain[idx--], out);
   while (idx >= 0) {
     writeLocalAffine64(_chain[idx--], _matA);
-    multiplyMat64(out, _matA, _matB);
+    mulMat64(out, _matA, _matB);
     out.set(_matB);
   }
   _chain.length = 0;
@@ -219,49 +148,28 @@ export function composeWorldMatrix64(entity: Entity, out: Float64Array): void {
 
 export function sampleSimFrame(ref: Entity, out: ClothSimFrame): void {
   composeWorldMatrix64(ref, _world64);
-  out.ox = _world64[12];
-  out.oy = _world64[13];
-  out.oz = _world64[14];
+  out[0] = _world64[12];
+  out[1] = _world64[13];
+  out[2] = _world64[14];
   const wq = ref.transform.worldRotationQuaternion;
   updateFrameBasis(out, wq.x, wq.y, wq.z, wq.w);
 }
 
-/** Computes `M_frame^-1 * M_world(entity)` in f64 before any f32 rounding. */
 export function entityToSimMatrix64(
   entity: Entity,
-  frame: ClothSimFrame,
+  f: ClothSimFrame,
   out: ArrayLike<number> & { [i: number]: number }
 ): void {
   composeWorldMatrix64(entity, _world64);
-  const w = _world64;
-  const r = frame.invR;
-  const dx = w[12] - frame.ox;
-  const dy = w[13] - frame.oy;
-  const dz = w[14] - frame.oz;
-
-  out[0] = r[0] * w[0] + r[1] * w[1] + r[2] * w[2];
-  out[1] = r[3] * w[0] + r[4] * w[1] + r[5] * w[2];
-  out[2] = r[6] * w[0] + r[7] * w[1] + r[8] * w[2];
-  out[3] = 0;
-
-  out[4] = r[0] * w[4] + r[1] * w[5] + r[2] * w[6];
-  out[5] = r[3] * w[4] + r[4] * w[5] + r[5] * w[6];
-  out[6] = r[6] * w[4] + r[7] * w[5] + r[8] * w[6];
-  out[7] = 0;
-
-  out[8] = r[0] * w[8] + r[1] * w[9] + r[2] * w[10];
-  out[9] = r[3] * w[8] + r[4] * w[9] + r[5] * w[10];
-  out[10] = r[6] * w[8] + r[7] * w[9] + r[8] * w[10];
-  out[11] = 0;
-
-  out[12] = r[0] * dx + r[1] * dy + r[2] * dz;
-  out[13] = r[3] * dx + r[4] * dy + r[5] * dz;
-  out[14] = r[6] * dx + r[7] * dy + r[8] * dz;
-  out[15] = 1;
-}
-
-export function worldMatrix64ToSimMatrix(entity: Entity, frame: ClothSimFrame, out: Matrix): void {
-  entityToSimMatrix64(entity, frame, out.elements);
+  for (let c = 0; c < 16; c += 4) {
+    const wx = c === 12 ? _world64[12] - f[0] : _world64[c],
+      wy = c === 12 ? _world64[13] - f[1] : _world64[c + 1],
+      wz = c === 12 ? _world64[14] - f[2] : _world64[c + 2];
+    out[c] = f[7] * wx + f[8] * wy + f[9] * wz;
+    out[c + 1] = f[10] * wx + f[11] * wy + f[12] * wz;
+    out[c + 2] = f[13] * wx + f[14] * wy + f[15] * wz;
+    out[c + 3] = c === 12 ? 1 : 0;
+  }
 }
 
 export function skinBoneToSimMatrix(bone: Entity | null, bind: Matrix, frame: ClothSimFrame, out: Matrix): void {
@@ -270,185 +178,125 @@ export function skinBoneToSimMatrix(bone: Entity | null, bind: Matrix, frame: Cl
     return;
   }
   entityToSimMatrix64(bone, frame, _matA);
-  const re = bind.elements;
-  const oe = out.elements;
-  const l0 = _matA[0],
-    l1 = _matA[1],
-    l2 = _matA[2],
-    l4 = _matA[4],
-    l5 = _matA[5],
-    l6 = _matA[6],
-    l8 = _matA[8],
-    l9 = _matA[9],
-    l10 = _matA[10],
-    l12 = _matA[12],
-    l13 = _matA[13],
-    l14 = _matA[14];
-
-  oe[0] = l0 * re[0] + l4 * re[1] + l8 * re[2] + l12 * re[3];
-  oe[1] = l1 * re[0] + l5 * re[1] + l9 * re[2] + l13 * re[3];
-  oe[2] = l2 * re[0] + l6 * re[1] + l10 * re[2] + l14 * re[3];
-  oe[3] = re[3];
-
-  oe[4] = l0 * re[4] + l4 * re[5] + l8 * re[6] + l12 * re[7];
-  oe[5] = l1 * re[4] + l5 * re[5] + l9 * re[6] + l13 * re[7];
-  oe[6] = l2 * re[4] + l6 * re[5] + l10 * re[6] + l14 * re[7];
-  oe[7] = re[7];
-
-  oe[8] = l0 * re[8] + l4 * re[9] + l8 * re[10] + l12 * re[11];
-  oe[9] = l1 * re[8] + l5 * re[9] + l9 * re[10] + l13 * re[11];
-  oe[10] = l2 * re[8] + l6 * re[9] + l10 * re[10] + l14 * re[11];
-  oe[11] = re[11];
-
-  oe[12] = l0 * re[12] + l4 * re[13] + l8 * re[14] + l12 * re[15];
-  oe[13] = l1 * re[12] + l5 * re[13] + l9 * re[14] + l13 * re[15];
-  oe[14] = l2 * re[12] + l6 * re[13] + l10 * re[14] + l14 * re[15];
-  oe[15] = re[15];
+  mulMat64(_matA, bind.elements, out.elements);
 }
 
-export function entityPointToSim(
+export function writeEntityPoint(
   entity: Entity,
   local: Readonly<Vector3>,
-  frame: ClothSimFrame,
+  frame: ClothSimFrame | null,
   out: Float32Array,
   offset: number
 ): void {
-  composeWorldMatrix64(entity, _world64);
-  const w = _world64;
   const lx = local.x,
     ly = local.y,
-    lz = local.z;
-  const dx = (lx === 0 && ly === 0 && lz === 0 ? w[12] : lx * w[0] + ly * w[4] + lz * w[8] + w[12]) - frame.ox;
-  const dy = (lx === 0 && ly === 0 && lz === 0 ? w[13] : lx * w[1] + ly * w[5] + lz * w[9] + w[13]) - frame.oy;
-  const dz = (lx === 0 && ly === 0 && lz === 0 ? w[14] : lx * w[2] + ly * w[6] + lz * w[10] + w[14]) - frame.oz;
-  const r = frame.invR;
-  out[offset] = r[0] * dx + r[1] * dy + r[2] * dz;
-  out[offset + 1] = r[3] * dx + r[4] * dy + r[5] * dz;
-  out[offset + 2] = r[6] * dx + r[7] * dy + r[8] * dz;
+    lz = local.z,
+    zero = lx === 0 && ly === 0 && lz === 0;
+  if (frame) {
+    composeWorldMatrix64(entity, _world64);
+    const w = _world64;
+    applyRotT(
+      frame,
+      (zero ? w[12] : lx * w[0] + ly * w[4] + lz * w[8] + w[12]) - frame[0],
+      (zero ? w[13] : lx * w[1] + ly * w[5] + lz * w[9] + w[13]) - frame[1],
+      (zero ? w[14] : lx * w[2] + ly * w[6] + lz * w[10] + w[14]) - frame[2],
+      out,
+      offset
+    );
+    return;
+  }
+  const m = entity.transform.worldMatrix.elements;
+  out[offset] = zero ? m[12] : lx * m[0] + ly * m[4] + lz * m[8] + m[12];
+  out[offset + 1] = zero ? m[13] : lx * m[1] + ly * m[5] + lz * m[9] + m[13];
+  out[offset + 2] = zero ? m[14] : lx * m[2] + ly * m[6] + lz * m[10] + m[14];
 }
 
-export function worldPointToSim(wx: number, wy: number, wz: number, frame: ClothSimFrame, out: Vector3): void {
-  const dx = wx - frame.ox;
-  const dy = wy - frame.oy;
-  const dz = wz - frame.oz;
-  const r = frame.invR;
-  out.set(r[0] * dx + r[1] * dy + r[2] * dz, r[3] * dx + r[4] * dy + r[5] * dz, r[6] * dx + r[7] * dy + r[8] * dz);
-}
-
-export function simPointToWorld(lx: number, ly: number, lz: number, frame: ClothSimFrame, out: Vector3): void {
-  const r = frame.invR;
+export function worldPointToSim(wx: number, wy: number, wz: number, f: ClothSimFrame, out: Vector3): void {
+  const dx = wx - f[0],
+    dy = wy - f[1],
+    dz = wz - f[2];
   out.set(
-    frame.ox + r[0] * lx + r[3] * ly + r[6] * lz,
-    frame.oy + r[1] * lx + r[4] * ly + r[7] * lz,
-    frame.oz + r[2] * lx + r[5] * ly + r[8] * lz
+    f[7] * dx + f[8] * dy + f[9] * dz,
+    f[10] * dx + f[11] * dy + f[12] * dz,
+    f[13] * dx + f[14] * dy + f[15] * dz
   );
+}
+
+export function simPointToWorld(lx: number, ly: number, lz: number, f: ClothSimFrame, out: Vector3): void {
+  applyRot(f, lx, ly, lz, f[0], f[1], f[2], out);
 }
 
 export function worldDirToSim(
   dx: number,
   dy: number,
   dz: number,
-  frame: ClothSimFrame,
+  f: ClothSimFrame,
   out: Float32Array,
-  offset: number
+  o: number
 ): void {
-  const r = frame.invR;
-  out[offset] = r[0] * dx + r[1] * dy + r[2] * dz;
-  out[offset + 1] = r[3] * dx + r[4] * dy + r[5] * dz;
-  out[offset + 2] = r[6] * dx + r[7] * dy + r[8] * dz;
+  applyRotT(f, dx, dy, dz, out, o);
 }
 
-export function simDirToWorld(dx: number, dy: number, dz: number, frame: ClothSimFrame, out: Vector3): void {
-  const r = frame.invR;
-  out.set(r[0] * dx + r[3] * dy + r[6] * dz, r[1] * dx + r[4] * dy + r[7] * dz, r[2] * dx + r[5] * dy + r[8] * dz);
+export function simDirToWorld(dx: number, dy: number, dz: number, f: ClothSimFrame, out: Vector3): void {
+  applyRot(f, dx, dy, dz, 0, 0, 0, out);
 }
 
-export function worldQuatToSim(
-  wq: Readonly<Quaternion>,
-  frame: ClothSimFrame,
-  out: Float32Array,
-  offset: number
-): void {
-  _tmpQ0.set(-frame.qx, -frame.qy, -frame.qz, frame.qw);
-  _tmpQ1.copyFrom(wq);
-  Quaternion.multiply(_tmpQ0, _tmpQ1, _tmpQ0);
-  _tmpQ0.normalize();
-  _tmpQ0.copyToArray(out, offset);
+export function worldQuatToSim(wq: Readonly<Quaternion>, f: ClothSimFrame, out: Float32Array, o: number): void {
+  Quaternion.multiply(_tmpQ0.set(-f[3], -f[4], -f[5], f[6]), _tmpQ1.copyFrom(wq), _tmpQ0);
+  _tmpQ0.normalize().copyToArray(out, o);
 }
 
-/** Transforms a point from `src` local space into `dst` local space using f64 world matrices. */
 export function entityPointToOtherLocal64(src: Entity, srcLocal: Readonly<Vector3>, dst: Entity, out: Vector3): void {
   composeWorldMatrix64(src, _world64);
-  const lx = srcLocal.x,
+  const w = _world64,
+    lx = srcLocal.x,
     ly = srcLocal.y,
     lz = srcLocal.z;
-  const wx = _world64[0] * lx + _world64[4] * ly + _world64[8] * lz + _world64[12];
-  const wy = _world64[1] * lx + _world64[5] * ly + _world64[9] * lz + _world64[13];
-  const wz = _world64[2] * lx + _world64[6] * ly + _world64[10] * lz + _world64[14];
-  composeWorldMatrix64(dst, _world64);
-  // Compute dst^-1 * (worldPos - dstOrigin) where upper 3x3 inverse of dst is adj/det
-  const a00 = _world64[0],
-    a10 = _world64[1],
-    a20 = _world64[2];
-  const a01 = _world64[4],
-    a11 = _world64[5],
-    a21 = _world64[6];
-  const a02 = _world64[8],
-    a12 = _world64[9],
-    a22 = _world64[10];
-  const c00 = a11 * a22 - a21 * a12;
-  const c10 = a20 * a12 - a10 * a22;
-  const c20 = a10 * a21 - a20 * a11;
-  const det = a00 * c00 + a01 * c10 + a02 * c20;
+  const wx = w[0] * lx + w[4] * ly + w[8] * lz + w[12],
+    wy = w[1] * lx + w[5] * ly + w[9] * lz + w[13],
+    wz = w[2] * lx + w[6] * ly + w[10] * lz + w[14];
+  composeWorldMatrix64(dst, w);
+  const [a00, a10, a20, , a01, a11, a21, , a02, a12, a22] = w;
+  const c00 = a11 * a22 - a21 * a12,
+    c10 = a20 * a12 - a10 * a22,
+    c20 = a10 * a21 - a20 * a11,
+    det = a00 * c00 + a01 * c10 + a02 * c20;
   if (Math.abs(det) <= 1e-18) {
     out.set(0, 0, 0);
     return;
   }
-  const invDet = 1 / det;
-  const dx = wx - _world64[12];
-  const dy = wy - _world64[13];
-  const dz = wz - _world64[14];
-  const c01 = a21 * a02 - a01 * a22;
-  const c11 = a00 * a22 - a20 * a02;
-  const c21 = a20 * a01 - a00 * a21;
-  const c02 = a01 * a12 - a11 * a02;
-  const c12 = a10 * a02 - a00 * a12;
-  const c22 = a00 * a11 - a10 * a01;
+  const inv = 1 / det,
+    dx = wx - w[12],
+    dy = wy - w[13],
+    dz = wz - w[14];
   out.set(
-    (c00 * dx + c01 * dy + c02 * dz) * invDet,
-    (c10 * dx + c11 * dy + c12 * dz) * invDet,
-    (c20 * dx + c21 * dy + c22 * dz) * invDet
+    (c00 * dx + (a21 * a02 - a01 * a22) * dy + (a01 * a12 - a11 * a02) * dz) * inv,
+    (c10 * dx + (a00 * a22 - a20 * a02) * dy + (a10 * a02 - a00 * a12) * dz) * inv,
+    (c20 * dx + (a20 * a01 - a00 * a21) * dy + (a00 * a11 - a10 * a01) * dz) * inv
   );
 }
 
-/** Transforms a world-space entity position + local scaled offset into `frame` using f64. */
 export function entityOffsetToSim(
   entity: Entity,
-  scaledX: number,
-  scaledY: number,
-  scaledZ: number,
+  sx: number,
+  sy: number,
+  sz: number,
   frame: ClothSimFrame,
   out: Float32Array,
   offset: number
 ): void {
   composeWorldMatrix64(entity, _world64);
-  const q = entity.transform.worldRotationQuaternion;
-  const qx = q.x,
-    qy = q.y,
-    qz = q.z,
-    qw = q.w;
-  const ix = qw * scaledX + qy * scaledZ - qz * scaledY;
-  const iy = qw * scaledY + qz * scaledX - qx * scaledZ;
-  const iz = qw * scaledZ + qx * scaledY - qy * scaledX;
-  const iw = -qx * scaledX - qy * scaledY - qz * scaledZ;
-  const rx = ix * qw + iw * -qx + iy * -qz - iz * -qy;
-  const ry = iy * qw + iw * -qy + iz * -qx - ix * -qz;
-  const rz = iz * qw + iw * -qz + ix * -qy - iy * -qx;
-  const dx = _world64[12] + rx - frame.ox;
-  const dy = _world64[13] + ry - frame.oy;
-  const dz = _world64[14] + rz - frame.oz;
-  const r = frame.invR;
-  out[offset] = r[0] * dx + r[1] * dy + r[2] * dz;
-  out[offset + 1] = r[3] * dx + r[4] * dy + r[5] * dz;
-  out[offset + 2] = r[6] * dx + r[7] * dy + r[8] * dz;
+  const { x: qx, y: qy, z: qz, w: qw } = entity.transform.worldRotationQuaternion;
+  const ix = qw * sx + qy * sz - qz * sy,
+    iy = qw * sy + qz * sx - qx * sz,
+    iz = qw * sz + qx * sy - qy * sx,
+    iw = -qx * sx - qy * sy - qz * sz;
+  applyRotT(
+    frame,
+    _world64[12] + (ix * qw - iw * qx - iy * qz + iz * qy) - frame[0],
+    _world64[13] + (iy * qw - iw * qy - iz * qx + ix * qz) - frame[1],
+    _world64[14] + (iz * qw - iw * qz - ix * qy + iy * qx) - frame[2],
+    out,
+    offset
+  );
 }
