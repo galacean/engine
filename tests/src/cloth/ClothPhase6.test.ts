@@ -92,7 +92,13 @@ function makeQuadGridMesh(
   return m;
 }
 
-function makeVerticalGridMesh(nx: number, ny: number, width: number, height: number): ModelMesh {
+function makeVerticalGridMesh(
+  nx: number,
+  ny: number,
+  width: number,
+  height: number,
+  noLongerAccessible = true
+): ModelMesh {
   const m = new ModelMesh(engine);
   const positions: Vector3[] = [];
   const normals: Vector3[] = [];
@@ -117,7 +123,7 @@ function makeVerticalGridMesh(nx: number, ny: number, width: number, height: num
   m.setNormals(normals);
   m.setIndices(new Uint16Array(indices));
   m.addSubMesh(0, indices.length, MeshTopology.Triangles);
-  m.uploadData(true);
+  m.uploadData(noLongerAccessible);
   return m;
 }
 
@@ -581,5 +587,128 @@ describe("Cloth Phase 6 & Three.js Parity", () => {
     const midTop = new Vector3();
     cloth.readVertex(2, midTop);
     expect(midTop.y).toBeCloseTo(2, 2);
+  });
+
+  it("preserves addForce() across short sub-step frames and handles sheared setTotalMass()", () => {
+    const parent = root.createChild("shearMassParent");
+    parent.transform.setScale(2, 1, 1);
+    const child = parent.createChild("shearMassChild");
+    child.transform.setRotation(0, 0, 45);
+    const r = child.addComponent(MeshRenderer);
+    r.mesh = makeVerticalGridMesh(1, 1, 1, 1);
+    const c = child.addComponent(Cloth);
+    // Parent scale (2,1,1) * RotZ(45) maps unit 1x1 XY square to sheared parallelogram of exact area 2.0 (column lengths give sqrt(2.5)^2 = 2.5).
+    c.setTotalMass(1);
+    expect(c.surfaceDensity).toBeCloseTo(0.5, 4);
+
+    // Non-stepping frame must preserve externalForce until the next solver substep consumes it.
+    const free = makeQuadGridMesh(1, 1, 1, 1, 0);
+    const { cloth: fc } = createCloth(free);
+    fc.gravity.set(0, 0, 0);
+    fc.solverFrequency = 40;
+    stepScene(1 / 30);
+    fc.addForce(new Vector3(10, 0, 0));
+    stepScene(0.005); // 0.005 < 0.025 -> 0 substeps
+    expect(fc.externalForce.x).toBeCloseTo(10, 5);
+    stepScene(1 / 30);
+    expect(fc.externalForce.length()).toBe(0);
+    const out = new Vector3();
+    fc.readVertex(0, out);
+    expect(out.x).toBeGreaterThan(-0.49);
+  });
+
+  it("updates skinned tethers on live setSkinnedConstraints() and protects ClothMeshCollider.mesh from GC", () => {
+    const buildRig = (liveUpdate: boolean) => {
+      const m = makeVerticalGridMesh(1, 3, 1, 3, false);
+      const vCount = m.vertexCount;
+      const bi: Vector4[] = [];
+      const bw: Vector4[] = [];
+      for (let i = 0; i < vCount; i++) {
+        bi.push(new Vector4(0, 0, 0, 0));
+        bw.push(new Vector4(1, 0, 0, 0));
+      }
+      m.setBoneIndices(bi);
+      m.setBoneWeights(bw);
+      m.uploadData(true);
+
+      const ent = root.createChild(`rig_${liveUpdate}`);
+      const r = ent.addComponent(SkinnedMeshRenderer);
+      r.mesh = m;
+      const bone = ent.createChild("bone");
+      const skin = new Skin("rig");
+      skin.bones = [bone];
+      skin.inverseBindMatrices = [new Matrix()];
+      r.skin = skin;
+      const c = ent.addComponent(Cloth);
+      c.sleepWhenCulled = false;
+      c.gravity.set(0, 0, 0);
+      c.stretchCompliance = 0.01;
+      c.tetherStiffness = 1;
+      c.tetherSlack = 0;
+      const maxDistances = Array.from({ length: vCount }, () => Infinity);
+      maxDistances[0] = 0;
+      if (!liveUpdate) c.setSkinnedConstraints({ maxDistances });
+      stepScene(1 / 60);
+      if (liveUpdate) c.setSkinnedConstraints({ maxDistances });
+      bone.transform.position.set(5, 0, 0);
+      for (let i = 0; i < 5; i++) stepScene(1 / 60);
+      const p = new Vector3();
+      c.readVertex(6, p);
+      ent.destroy();
+      return p.x;
+    };
+    const before = buildRig(false);
+    const after = buildRig(true);
+    expect(after).toBeCloseTo(before, 4);
+    expect(after).toBeGreaterThan(1.5);
+
+    // ClothMeshCollider.mesh refcounts asset across GC, supports non-indexed ModelMesh, and bounds animated-scale BVH cache.
+    const nonIdx = new ModelMesh(engine);
+    nonIdx.setPositions([
+      new Vector3(-2, 0, -2),
+      new Vector3(-2, 0, 2),
+      new Vector3(2, 0, -2),
+      new Vector3(2, 0, -2),
+      new Vector3(-2, 0, 2),
+      new Vector3(2, 0, 2)
+    ]);
+    nonIdx.addSubMesh(0, 6, MeshTopology.Triangles);
+    nonIdx.uploadData(true);
+
+    const colEnt = root.createChild("meshCol");
+    const mc = colEnt.addComponent(ClothMeshCollider);
+    mc.mesh = nonIdx;
+    mc.thickness = 0.2;
+    engine.resourceManager.gc();
+    expect(nonIdx.destroyed).toBe(false);
+    const colClone = colEnt.clone();
+    colClone.destroy();
+    engine.resourceManager.gc();
+    expect(nonIdx.destroyed).toBe(false);
+
+    const { cloth: sheet } = createCloth(makeQuadGridMesh(1, 1, 1, 1, 0.5));
+    sheet.colliders = [mc];
+    stepScene(1 / 60);
+    const p0 = new Vector3();
+    sheet.readVertex(0, p0);
+    expect(p0.y).toBeGreaterThanOrEqual(-0.02);
+
+    const api = ClothRuntime._api;
+    const blobDestroy = vi.fn(api.cloth_blob_destroy);
+    const apiSpy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
+      ...api,
+      cloth_blob_destroy: blobDestroy
+    });
+    const baseMem = api.memory.buffer.byteLength;
+    try {
+      for (let i = 1; i <= 20; i++) {
+        colEnt.transform.setScale(1 + i * 0.01, 1, 1);
+        stepScene(1 / 60);
+      }
+      expect(blobDestroy).toHaveBeenCalled();
+      expect(api.memory.buffer.byteLength - baseMem).toBeLessThan(256 * 1024);
+    } finally {
+      apiSpy.mockRestore();
+    }
   });
 });

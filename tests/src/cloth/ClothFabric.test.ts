@@ -273,3 +273,108 @@ it("shares cooked ClothFabric across rotated instances with exact world vertices
     access.mockRestore();
   }
 });
+
+it("immediately republishes world vertices after reset(), handles destroyed pin targets on shared fabric, and detects in-place mesh edits", async () => {
+  await ClothRuntime.initialize();
+  let clock = 1000;
+  const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const engine = await HeadlessEngine.create();
+  try {
+    const scene = engine.sceneManager.activeScene!;
+    const mesh = new ModelMesh(engine);
+    mesh.setPositions([new Vector3(0, 0, 0), new Vector3(0.4, 0, 0), new Vector3(0, 0, 0.4), new Vector3(0.4, 0, 0.4)]);
+    mesh.setIndices(new Uint16Array([0, 2, 1, 1, 2, 3]));
+    mesh.addSubMesh(0, 6);
+    mesh.uploadData(false);
+
+    const ent = scene.createRootEntity();
+    ent.transform.position.set(5, 0, 0);
+    const renderer = ent.addComponent(MeshRenderer);
+    renderer.mesh = mesh;
+    const targetEnt = scene.createRootEntity();
+    targetEnt.transform.position.set(5, 0, 0);
+    const cloth = ent.addComponent(Cloth);
+    cloth.gravity.set(0, 0, 0);
+    cloth.drag = cloth.lift = 0;
+    cloth.sleepWhenCulled = false;
+    cloth.setPins([{ vertex: 0, weight: 1, target: targetEnt }]);
+
+    clock += 1000 / 60;
+    engine.update();
+    targetEnt.destroy();
+    cloth.reset();
+
+    // Immediately after reset(), BEFORE any subsequent step(), bounds and vertices reflect x=5.
+    const pos = new Vector3();
+    expect(cloth.readVertex(0, pos)).toBe(true);
+    expect(pos.x).toBeCloseTo(5, 4);
+    expect(renderer.bounds.min.x).toBeCloseTo(5, 4);
+    expect(renderer.bounds.max.x).toBeCloseTo(5.4, 4);
+
+    // Mutate mesh vertices in-place while keeping vertex count unchanged: a new Cloth must not reuse stale x=0 fabric.
+    mesh.setPositions([
+      new Vector3(10, 0, 0),
+      new Vector3(10.4, 0, 0),
+      new Vector3(10, 0, 0.4),
+      new Vector3(10.4, 0, 0.4)
+    ]);
+    mesh.uploadData(false);
+    const ent2 = scene.createRootEntity();
+    ent2.addComponent(MeshRenderer).mesh = mesh;
+    const cloth2 = ent2.addComponent(Cloth);
+    cloth2.sleepWhenCulled = false;
+    clock += 1000 / 60;
+    engine.update();
+    expect(cloth2.readVertex(0, pos)).toBe(true);
+    expect(pos.x).toBeCloseTo(10, 4);
+  } finally {
+    engine.destroy();
+    timer.mockRestore();
+  }
+});
+
+it("safely invalidates live sessions on ClothRuntime.dispose() across re-init and rejects in-flight init race", async () => {
+  await ClothRuntime.initialize();
+  let clock = 1000;
+  const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  let engine = await HeadlessEngine.create();
+  try {
+    const ent = engine.sceneManager.activeScene!.createRootEntity();
+    ent.addComponent(MeshRenderer).mesh = patch(engine, 0.4);
+    const c = ent.addComponent(Cloth);
+    c.sleepWhenCulled = false;
+    clock += 1000 / 60;
+    engine.update();
+
+    // Disposing while Cloth is active must not throw on subsequent disable, destroy, or re-initialization.
+    ClothRuntime.dispose();
+    expect(c.readVertex(0, new Vector3())).toBe(false);
+    expect(() => {
+      c.enabled = false;
+      engine.destroy();
+    }).not.toThrow();
+
+    await ClothRuntime.initialize();
+    engine = await HeadlessEngine.create();
+    const ent2 = engine.sceneManager.activeScene!.createRootEntity();
+    ent2.addComponent(MeshRenderer).mesh = patch(engine, 0.4);
+    const c2 = ent2.addComponent(Cloth);
+    c2.sleepWhenCulled = false;
+    clock += 1000 / 60;
+    engine.update();
+    const p = new Vector3();
+    expect(c2.readVertex(0, p)).toBe(true);
+    expect(Number.isFinite(p.y)).toBe(true);
+    engine.destroy();
+
+    // Pending initialize() resolved after dispose() must not reactivate kernel.
+    ClothRuntime.dispose();
+    const pending = ClothRuntime.initialize();
+    ClothRuntime.dispose();
+    await pending;
+    expect(ClothRuntime._currentApi).toBeNull();
+  } finally {
+    await ClothRuntime.initialize();
+    timer.mockRestore();
+  }
+});

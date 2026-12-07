@@ -4,7 +4,6 @@ import {
   Entity,
   MeshRenderer,
   ModelMesh,
-  Primitive,
   SkinnedMeshRenderer,
   Vector3,
   dependentComponents,
@@ -21,6 +20,7 @@ import {
   resolveClothPins
 } from "./ClothFabric";
 import { ClothSimulationSpace } from "./ClothFrame";
+import type { ClothKernel } from "./ClothRuntime";
 import { registerSceneCloth, submitSceneInterCollision, unregisterSceneCloth } from "./ClothScheduler";
 import {
   ClothSession,
@@ -96,6 +96,7 @@ export class Cloth extends Component {
   constraintIterations = 1;
 
   private _renderer: MeshRenderer | null = null;
+  @ignoreClone
   private _proxyMesh: ModelMesh | null = null;
   private _constraints: ClothTargetSamples | null = null;
   private _windZones: ClothWindZone[] = [];
@@ -113,8 +114,6 @@ export class Cloth extends Component {
   private _selfMask: Uint8Array | null = null;
   @ignoreClone
   private _binding: PreparedSurface | ClothSession | null = null;
-  private readonly _addPrimitiveRef = (primitive: Primitive, delta: number) =>
-    this._addResourceReferCount(primitive, delta);
 
   get renderer(): MeshRenderer | null {
     if (this._renderer) return this._renderer;
@@ -162,7 +161,7 @@ export class Cloth extends Component {
   set proxyMesh(value: ModelMesh | null) {
     if (value === this._proxyMesh) return;
     this._release();
-    if (this._proxyMesh) this._addResourceReferCount(this._proxyMesh, -1);
+    if (this._proxyMesh && !this._proxyMesh.destroyed) this._addResourceReferCount(this._proxyMesh, -1);
     this._proxyMesh = value;
     if (value) this._addResourceReferCount(value, 1);
   }
@@ -375,6 +374,16 @@ export class Cloth extends Component {
   }
 
   /** @internal */
+  _invalidateSession(kernel?: ClothKernel | null): void {
+    this._release(kernel);
+  }
+
+  /** @internal */
+  _onClone(target: Cloth): void {
+    target.proxyMesh = this._proxyMesh;
+  }
+
+  /** @internal */
   _onPreRenderUpdate(deltaTime: number): void {
     const renderer = this._resolveRenderer();
     if (!renderer?.mesh || renderer.destroyed || renderer.mesh.destroyed || renderer.scene !== this.scene) {
@@ -385,8 +394,7 @@ export class Cloth extends Component {
     const binding = this._prepare(renderer),
       created = !(binding instanceof ClothSession),
       session = binding instanceof ClothSession ? binding : this._createSession(binding);
-    stepSession(session, deltaTime, this._canRender(), created);
-    this._externalForce.set(0, 0, 0);
+    if (stepSession(session, deltaTime, this._canRender(), created)) this._externalForce.set(0, 0, 0);
     if (this.interCollisionDistance > 0 && this.interCollisionStiffness > 0) {
       submitSceneInterCollision(
         this.scene!,
@@ -472,19 +480,17 @@ export class Cloth extends Component {
 
   private _createSession(prepared: PreparedSurface): ClothSession {
     const pins = prepared.pins ?? resolveClothPins(prepared, this._pins, this._weights, !!this._proxyMesh);
-    return (this._binding = createSession(
-      this,
-      prepared,
-      pins,
-      this._constraints,
-      this._selfMask,
-      this._addPrimitiveRef
-    ));
+    const s = createSession(this, prepared, pins, this._constraints, this._selfMask);
+    this._addResourceReferCount(s.primitive, 1);
+    return (this._binding = s);
   }
 
-  private _release(): void {
+  private _release(kernel?: ClothKernel | null): void {
     const session = this._binding;
     this._binding = null;
-    if (session instanceof ClothSession) releaseSession(session, this._addPrimitiveRef);
+    if (session instanceof ClothSession) {
+      this._addResourceReferCount(session.primitive, -1);
+      releaseSession(session, kernel);
+    }
   }
 }

@@ -1,12 +1,19 @@
 import {
+  Buffer,
   DynamicCollider,
+  Engine,
   Entity,
   Matrix,
   MeshRenderer,
   ModelMesh,
+  Primitive,
   Quaternion,
   SkinnedMeshRenderer,
-  Vector3
+  Vector3,
+  VertexAttribute,
+  VertexBufferBinding,
+  VertexElement,
+  VertexElementFormat
 } from "@galacean/engine";
 import {
   BoundPin,
@@ -51,6 +58,7 @@ export interface SharedFabricEntry {
   readonly winding: number;
   readonly scaleKey: string;
   refCount: number;
+  destroyed?: boolean;
 }
 
 const fabricCaches = new WeakMap<WebAssembly.Memory, Map<string, SharedFabricEntry>>();
@@ -60,7 +68,10 @@ let nextMeshId = 1;
 ClothRuntime._onDispose((kernel) => {
   const cache = fabricCaches.get(kernel.memory);
   if (!cache) return;
-  cache.forEach((entry) => kernel.cloth_fabric_destroy(entry.handle));
+  cache.forEach((entry) => {
+    entry.destroyed = true;
+    kernel.cloth_fabric_destroy(entry.handle);
+  });
   cache.clear();
   fabricCaches.delete(kernel.memory);
 });
@@ -100,11 +111,52 @@ export function bakeSlotTethers(views: ClothMemoryViews, topology: ClothTopology
   );
 }
 
-export function releaseFabric(entry: SharedFabricEntry): void {
-  if (--entry.refCount > 0) return;
+function hashPositions(positions: number[]): string {
+  let h1 = 0x811c9dc5,
+    h2 = 0x01000193;
+  for (let i = 0; i < positions.length; i++) {
+    const bits = f32Bits(positions[i]);
+    h1 = Math.imul(h1 ^ bits, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (bits + i), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(36)}:${h2.toString(36)}`;
+}
+
+export function buildOutputPrimitive(
+  engine: Engine,
+  mesh: ModelMesh,
+  buffer: Buffer,
+  stride: number,
+  hasTangents: boolean
+): Primitive {
+  const primitive = new Primitive(engine);
+  primitive.setVertexBufferBindings(mesh._primitive.vertexBufferBindings);
+  primitive.setIndexBufferBinding(mesh._primitive.indexBufferBinding);
+  const stream = primitive.vertexBufferBindings.length;
+  primitive.setVertexBufferBinding(stream, new VertexBufferBinding(buffer, stride * 4));
+  for (let i = 0, els = mesh.vertexElements, n = els.length; i < n; i++) {
+    const el = els[i];
+    if (
+      el.attribute !== VertexAttribute.Position &&
+      el.attribute !== VertexAttribute.Normal &&
+      el.attribute !== VertexAttribute.Tangent
+    ) {
+      primitive.addVertexElement(el);
+    }
+  }
+  primitive.addVertexElement(new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, stream));
+  primitive.addVertexElement(new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.Vector3, stream));
+  if (hasTangents)
+    primitive.addVertexElement(new VertexElement(VertexAttribute.Tangent, 24, VertexElementFormat.Vector4, stream));
+  return primitive;
+}
+
+export function releaseFabric(entry: SharedFabricEntry, kernel = ClothRuntime._currentApi): void {
+  if (--entry.refCount > 0 || entry.destroyed) return;
+  entry.destroyed = true;
   const cache = fabricCaches.get(entry.kernel.memory);
   if (cache?.get(entry.key) === entry) cache.delete(entry.key);
-  entry.kernel.cloth_fabric_destroy(entry.handle);
+  if (kernel && kernel.memory === entry.kernel.memory) kernel.cloth_fabric_destroy(entry.handle);
 }
 
 export function acquireSharedFabric(
@@ -124,7 +176,7 @@ export function acquireSharedFabric(
     tetherKey = sources.join(","),
     { localPositions, stretch, bend } = topology,
     simMesh = proxyMesh ?? mesh;
-  const key = `${getMeshId(simMesh)}:${getMeshId(mesh)}:${weldVertices ? 1 : 0}:${subMeshIndex}:${customShear ? topology.shearStart : -1}:${mesh.vertexCount}:${localPositions.length}:${render.triangles.length}:${flags}:${decomp.scaleKey}:${tetherKey}`;
+  const key = `${getMeshId(simMesh)}:${getMeshId(mesh)}:${hashPositions(localPositions)}:${weldVertices ? 1 : 0}:${subMeshIndex}:${customShear ? topology.shearStart : -1}:${mesh.vertexCount}:${localPositions.length}:${render.triangles.length}:${flags}:${decomp.scaleKey}:${tetherKey}`;
   let cache = fabricCaches.get(api.memory);
   if (!cache) fabricCaches.set(api.memory, (cache = new Map()));
   const existing = cache.get(key);
@@ -142,6 +194,7 @@ export function acquireSharedFabric(
     bend.length / 2,
     flags
   );
+  if (!fabricHandle) throw new RangeError("Cloth mesh exceeds WASM fabric capacity.");
   try {
     const views = new ClothMemory(fabricHandle, 0).views;
     writeTopologyBuffers(views, topology, render, !!proxyMesh);
@@ -170,20 +223,32 @@ export function computeActiveRestArea(topology: ClothTopology, renderer: MeshRen
   const pos = topology.localPositions,
     tris = topology.triangles,
     m = renderer?.entity.transform.worldMatrix.elements;
-  const ax = m ? Math.hypot(m[0], m[1], m[2]) : 1,
-    ay = m ? Math.hypot(m[4], m[5], m[6]) : 1,
-    az = m ? Math.hypot(m[8], m[9], m[10]) : 1;
+  const e0 = m ? m[0] : 1,
+    e1 = m ? m[1] : 0,
+    e2 = m ? m[2] : 0,
+    e4 = m ? m[4] : 0,
+    e5 = m ? m[5] : 1,
+    e6 = m ? m[6] : 0,
+    e8 = m ? m[8] : 0,
+    e9 = m ? m[9] : 0,
+    e10 = m ? m[10] : 1;
   let total = 0;
   for (let t = 0; t < tris.length; t += 3) {
     const i0 = tris[t] * 3,
       i1 = tris[t + 1] * 3,
       i2 = tris[t + 2] * 3;
-    const e1x = (pos[i1] - pos[i0]) * ax,
-      e1y = (pos[i1 + 1] - pos[i0 + 1]) * ay,
-      e1z = (pos[i1 + 2] - pos[i0 + 2]) * az;
-    const e2x = (pos[i2] - pos[i0]) * ax,
-      e2y = (pos[i2 + 1] - pos[i0 + 1]) * ay,
-      e2z = (pos[i2 + 2] - pos[i0 + 2]) * az;
+    const dx1 = pos[i1] - pos[i0],
+      dy1 = pos[i1 + 1] - pos[i0 + 1],
+      dz1 = pos[i1 + 2] - pos[i0 + 2];
+    const dx2 = pos[i2] - pos[i0],
+      dy2 = pos[i2 + 1] - pos[i0 + 1],
+      dz2 = pos[i2 + 2] - pos[i0 + 2];
+    const e1x = dx1 * e0 + dy1 * e4 + dz1 * e8,
+      e1y = dx1 * e1 + dy1 * e5 + dz1 * e9,
+      e1z = dx1 * e2 + dy1 * e6 + dz1 * e10;
+    const e2x = dx2 * e0 + dy2 * e4 + dz2 * e8,
+      e2y = dx2 * e1 + dy2 * e5 + dz2 * e9,
+      e2z = dx2 * e2 + dy2 * e6 + dz2 * e10;
     total += 0.5 * Math.hypot(e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x);
   }
   return total;

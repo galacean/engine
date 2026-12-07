@@ -85,6 +85,7 @@ export function writePhysicsShape(
 
 export function measureColliderAux(
   owners: readonly SceneCollider[],
+  scene: Scene,
   caps: Int32Array
 ): { colliderCount: number; hasDynamicCollider: boolean } {
   caps.fill(0);
@@ -92,6 +93,7 @@ export function measureColliderAux(
     hasDynamicCollider = false;
   for (let i = 0, n = owners.length; i < n; i++) {
     const owner = owners[i];
+    if (!isActiveInScene(owner, scene)) continue;
     if (owner instanceof DynamicCollider && !owner.isKinematic) hasDynamicCollider = true;
     if ("shapes" in owner) {
       const shapes = owner.shapes,

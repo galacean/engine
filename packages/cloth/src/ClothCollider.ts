@@ -1,7 +1,7 @@
-import { Component, Entity, ModelMesh, Plane, Quaternion, Transform, Vector3 } from "@galacean/engine";
+import { Component, Entity, ModelMesh, Plane, Quaternion, Transform, Vector3, ignoreClone } from "@galacean/engine";
 import type { ClothMemoryViews } from "./ClothAbi";
 import * as A from "./ClothAbiLayout";
-import { buildMeshColliderBvh } from "./ClothBvh";
+import { HeightfieldSpec, buildHeightfieldBlob, buildMeshColliderBvh } from "./ClothBvh";
 import { ClothSimFrame, worldQuatToSim, writeEntityPoint } from "./ClothFrame";
 import { ClothBlobHandle, ClothRuntime, getModelMeshBlob, releaseClothBlob, uploadClothBlob } from "./ClothRuntime";
 
@@ -55,27 +55,39 @@ abstract class BaseClothCollider extends Component {
 }
 
 abstract class BaseBlobCollider extends BaseClothCollider {
-  private _blob: ClothBlobHandle | null = null;
-  private _blobKey = "";
-  private _blobRadius = 0;
+  @ignoreClone
+  private _blobState: {
+    blob: ClothBlobHandle;
+    sx: number;
+    sy: number;
+    sz: number;
+    extra: number;
+    boundingRadius: number;
+  } | null = null;
 
   protected _releaseBlob(): void {
-    releaseClothBlob(this._blob);
-    this._blob = null;
-    this._blobKey = "";
+    releaseClothBlob(this._blobState?.blob);
+    this._blobState = null;
   }
 
-  protected _ensureOwnBlob(key: string, build: () => { data: Float32Array; boundingRadius: number } | null) {
-    const memory = ClothRuntime._api.memory;
-    if (!this._blob || this._blob.memory !== memory || this._blobKey !== key) {
-      this._releaseBlob();
-      const built = build();
-      if (!built || !built.data.length) return null;
-      this._blob = uploadClothBlob(built.data);
-      this._blobRadius = built.boundingRadius;
-      this._blobKey = key;
+  protected _ensureOwnBlob(
+    sx: number,
+    sy: number,
+    sz: number,
+    extra: number,
+    build: () => { data: Float32Array; boundingRadius: number } | null
+  ): { blob: ClothBlobHandle; boundingRadius: number } | null {
+    const memory = ClothRuntime._api.memory,
+      cur = this._blobState;
+    if (cur && cur.blob.memory === memory && cur.sx === sx && cur.sy === sy && cur.sz === sz && cur.extra === extra) {
+      return cur;
     }
-    return { blob: this._blob, boundingRadius: this._blobRadius };
+    this._releaseBlob();
+    const built = build();
+    if (!built || !built.data.length) return null;
+    const next = { blob: uploadClothBlob(built.data), sx, sy, sz, extra, boundingRadius: built.boundingRadius };
+    this._blobState = next;
+    return next;
   }
 
   protected abstract _resolveBlobEntry(): { blob: ClothBlobHandle; boundingRadius: number } | null;
@@ -318,36 +330,38 @@ export class ClothHeightfieldCollider extends BaseBlobCollider {
   readonly _kind = A.COLLIDER_KIND_HEIGHTFIELD;
   thickness = 0;
 
-  private _nx = 2;
-  private _nz = 2;
-  private _cellSizeX = 1;
-  private _cellSizeZ = 1;
-  private _originX = -0.5;
-  private _originZ = -0.5;
-  private _heights = new Float32Array(4);
-  private _minY = 0;
-  private _maxY = 0;
+  private _spec: HeightfieldSpec = {
+    nx: 2,
+    nz: 2,
+    cellSizeX: 1,
+    cellSizeZ: 1,
+    originX: -0.5,
+    originZ: -0.5,
+    heights: new Float32Array(4),
+    minY: 0,
+    maxY: 0
+  };
 
   get nx(): number {
-    return this._nx;
+    return this._spec.nx;
   }
   get nz(): number {
-    return this._nz;
+    return this._spec.nz;
   }
   get cellSizeX(): number {
-    return this._cellSizeX;
+    return this._spec.cellSizeX;
   }
   get cellSizeZ(): number {
-    return this._cellSizeZ;
+    return this._spec.cellSizeZ;
   }
   get originX(): number {
-    return this._originX;
+    return this._spec.originX;
   }
   get originZ(): number {
-    return this._originZ;
+    return this._spec.originZ;
   }
   get heights(): Float32Array {
-    return this._heights;
+    return this._spec.heights;
   }
 
   /** Replace grid height samples (`nx * nz`, row-major over `z` then `x`). */
@@ -376,15 +390,7 @@ export class ClothHeightfieldCollider extends BaseBlobCollider {
       if (h < minY) minY = h;
       if (h > maxY) maxY = h;
     }
-    this._nx = nx;
-    this._nz = nz;
-    this._cellSizeX = cellSizeX;
-    this._cellSizeZ = cellSizeZ;
-    this._originX = originX;
-    this._originZ = originZ;
-    this._heights = copy;
-    this._minY = minY;
-    this._maxY = maxY;
+    this._spec = { nx, nz, cellSizeX, cellSizeZ, originX, originZ, heights: copy, minY, maxY };
     this._releaseBlob();
   }
 
@@ -393,30 +399,9 @@ export class ClothHeightfieldCollider extends BaseBlobCollider {
       sx = Math.abs(s.x),
       sy = s.y,
       sz = Math.abs(s.z);
-    return this._ensureOwnBlob(`${sx},${sy},${sz},${this.thickness}`, () => {
-      const count = this._nx * this._nz,
-        data = new Float32Array(8 + count);
-      const ox = this._originX * sx,
-        oz = this._originZ * sz,
-        cx = this._cellSizeX * sx,
-        cz = this._cellSizeZ * sz;
-      const minY = (sy >= 0 ? this._minY : this._maxY) * sy,
-        maxY = (sy >= 0 ? this._maxY : this._minY) * sy;
-      data[0] = this._nx;
-      data[1] = this._nz;
-      data[2] = cx;
-      data[3] = cz;
-      data[4] = ox;
-      data[5] = oz;
-      data[6] = minY;
-      data[7] = maxY;
-      for (let i = 0; i < count; i++) data[8 + i] = this._heights[i] * sy;
-      const th = this.thickness > 0 ? this.thickness * Math.abs(sy) : 0;
-      const rx = Math.max(Math.abs(ox), Math.abs(ox + (this._nx - 1) * cx));
-      const ry = this.thickness > 0 ? Math.max(Math.abs(minY - th), Math.abs(maxY)) : Infinity;
-      const rz = Math.max(Math.abs(oz), Math.abs(oz + (this._nz - 1) * cz));
-      return { data, boundingRadius: Number.isFinite(ry) ? Math.hypot(rx, ry, rz) : Infinity };
-    });
+    return this._ensureOwnBlob(sx, sy, sz, this.thickness, () =>
+      buildHeightfieldBlob(this._spec, this.thickness, sx, sy, sz)
+    );
   }
 
   protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
@@ -429,6 +414,7 @@ export class ClothMeshCollider extends BaseBlobCollider {
   readonly _kind = A.COLLIDER_KIND_MESH;
   thickness = 0.05;
 
+  @ignoreClone
   private _mesh: ModelMesh | null = null;
   private _positions: Float32Array | readonly Vector3[] | null = null;
   private _indices: Uint8Array | Uint16Array | Uint32Array | readonly number[] | null = null;
@@ -439,7 +425,9 @@ export class ClothMeshCollider extends BaseBlobCollider {
 
   set mesh(value: ModelMesh | null) {
     if (this._mesh !== value) {
+      if (this._mesh && !this._mesh.destroyed) this._addResourceReferCount(this._mesh, -1);
       this._mesh = value;
+      if (value) this._addResourceReferCount(value, 1);
       this._positions = this._indices = null;
       this._releaseBlob();
     }
@@ -450,19 +438,29 @@ export class ClothMeshCollider extends BaseBlobCollider {
     positions: Float32Array | readonly Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | readonly number[]
   ): void {
-    this._mesh = null;
+    this.mesh = null;
     this._positions = positions;
     this._indices = indices;
     this._releaseBlob();
+  }
+
+  /** @internal */
+  _onClone(target: ClothMeshCollider): void {
+    if (this._mesh) target.mesh = this._mesh;
   }
 
   protected _resolveBlobEntry(): { blob: ClothBlobHandle; boundingRadius: number } | null {
     const s = this.entity.transform.lossyWorldScale;
     if (this._mesh) return getModelMeshBlob(this._mesh, s.x, s.y, s.z);
     if (!this._positions || !this._indices) return null;
-    return this._ensureOwnBlob(`${s.x},${s.y},${s.z}`, () =>
+    return this._ensureOwnBlob(s.x, s.y, s.z, 0, () =>
       buildMeshColliderBvh(this._positions!, this._indices!, s.x, s.y, s.z)
     );
+  }
+
+  protected override _onDestroy(): void {
+    this.mesh = null;
+    super._onDestroy();
   }
 
   protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {

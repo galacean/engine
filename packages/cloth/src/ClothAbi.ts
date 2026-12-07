@@ -192,8 +192,10 @@ export function samplePins(
   views: ClothMemoryViews,
   pins: BoundPin[],
   snap: boolean,
-  coupling = 1,
-  frame: ClothSimFrame | null = null
+  coupling: number,
+  frame: ClothSimFrame | null,
+  ownerEntity: Entity,
+  localPositions: number[]
 ): boolean {
   const { words, floats, addresses } = views;
   let moved = false;
@@ -204,8 +206,13 @@ export function samplePins(
     if (snap) floats[offset + A.PIN_WEIGHT] = pin.weight;
     if (!pin.target.destroyed) writeEntityPoint(pin.target, pin.local, frame, floats, offset + A.PIN_CURRENT);
     else if (snap) {
-      const rest = (addresses[A.SLOT_REST] >>> 2) + pin.particle * 3;
-      floats.copyWithin(offset + A.PIN_CURRENT, rest, rest + 3);
+      writeEntityPoint(
+        ownerEntity,
+        _point.copyFromArray(localPositions, pin.particle * 3),
+        frame,
+        floats,
+        offset + A.PIN_CURRENT
+      );
     }
     if (syncFloats(floats, offset + A.PIN_PREVIOUS, offset + A.PIN_CURRENT, 3, snap)) moved = true;
   }
@@ -370,7 +377,8 @@ export function advanceHistory(
     i++, p += A.STRIDE_COLLIDER
   ) {
     stepVec(p, 10, 3);
-    if (!snap && (words[p - A.COLLIDER_PREVIOUS_CENTER] & A.COLLIDER_KIND_MASK) < 4) stepVec(p + 7, 10, 3);
+    if (!snap && (words[p - A.COLLIDER_PREVIOUS_CENTER] & A.COLLIDER_KIND_MASK) < A.COLLIDER_KIND_CONVEX)
+      stepVec(p + 7, 10, 3);
     else floats.copyWithin(p + 7, p + 17, p + 20);
     stepQuat(p + 3, 10);
   }

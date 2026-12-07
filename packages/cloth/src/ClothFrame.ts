@@ -25,18 +25,7 @@ export function simFramesEqual(a: ClothSimFrame, b: ClothSimFrame): boolean {
   return true;
 }
 
-function writeQuatCols(
-  qx: number,
-  qy: number,
-  qz: number,
-  qw: number,
-  out: Float64Array,
-  o: number,
-  stride: number,
-  sx = 1,
-  sy = 1,
-  sz = 1
-): void {
+function writeQuatCols(qx: number, qy: number, qz: number, qw: number, out: Float64Array, o: number): void {
   const x2 = qx + qx,
     y2 = qy + qy,
     z2 = qz + qz,
@@ -49,15 +38,15 @@ function writeQuatCols(
     wx = qw * x2,
     wy = qw * y2,
     wz = qw * z2;
-  out[o] = (1 - (yy + zz)) * sx;
-  out[o + 1] = (xy + wz) * sx;
-  out[o + 2] = (xz - wy) * sx;
-  out[o + stride] = (xy - wz) * sy;
-  out[o + stride + 1] = (1 - (xx + zz)) * sy;
-  out[o + stride + 2] = (yz + wx) * sy;
-  out[o + stride * 2] = (xz + wy) * sz;
-  out[o + stride * 2 + 1] = (yz - wx) * sz;
-  out[o + stride * 2 + 2] = (1 - (xx + yy)) * sz;
+  out[o] = 1 - (yy + zz);
+  out[o + 1] = xy + wz;
+  out[o + 2] = xz - wy;
+  out[o + 3] = xy - wz;
+  out[o + 4] = 1 - (xx + zz);
+  out[o + 5] = yz + wx;
+  out[o + 6] = xz + wy;
+  out[o + 7] = yz - wx;
+  out[o + 8] = 1 - (xx + yy);
 }
 
 function updateFrameBasis(f: ClothSimFrame, qx: number, qy: number, qz: number, qw: number): void {
@@ -76,7 +65,7 @@ function updateFrameBasis(f: ClothSimFrame, qx: number, qy: number, qz: number, 
   f[4] = qy;
   f[5] = qz;
   f[6] = qw;
-  writeQuatCols(qx, qy, qz, qw, f, 7, 3);
+  writeQuatCols(qx, qy, qz, qw, f, 7);
 }
 
 export function lerpSimFrame(prev: ClothSimFrame, cur: ClothSimFrame, t: number, out: ClothSimFrame): void {
@@ -94,11 +83,8 @@ export function lerpSimFrame(prev: ClothSimFrame, cur: ClothSimFrame, t: number,
 
 function writeLocalAffine64(entity: Entity, out: Float64Array): void {
   const tr = entity.transform,
-    s = tr.scale,
-    q = tr.rotationQuaternion,
     p = tr.position;
-  writeQuatCols(q.x, q.y, q.z, q.w, out, 0, 4, s.x, s.y, s.z);
-  out[3] = out[7] = out[11] = 0;
+  out.set(tr.localMatrix.elements);
   out[12] = p.x;
   out[13] = p.y;
   out[14] = p.z;

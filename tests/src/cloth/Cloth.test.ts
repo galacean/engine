@@ -23,7 +23,8 @@ import {
   ClothSphereCollider,
   ClothCapsuleCollider,
   ClothBoxCollider,
-  ClothConvexCollider
+  ClothConvexCollider,
+  ClothHeightfieldCollider
 } from "@galacean/engine-cloth";
 import { bakeTopology } from "../../../packages/cloth/src/TopologyBaker";
 import { beforeAll, beforeEach, afterEach, expect, it, vi } from "vitest";
@@ -954,4 +955,61 @@ it("supports ClothConvexCollider with non-uniform scale, moving friction, and pa
   // Far vertices outside convex half-spaces remain untouched.
   expect(out[6]).toBeCloseTo(2, 5);
   expect(out[7]).toBeCloseTo(2, 5);
+});
+
+it("clones ClothHeightfieldCollider without double-freeing WASM blobs and ignores destroyed colliders", () => {
+  const { component, renderer } = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
+  component.sleepWhenCulled = false;
+  component.gravity.set(0, -9.81, 0);
+
+  const hfEntity = entity();
+  const hf = hfEntity.addComponent(ClothHeightfieldCollider);
+  hf.setHeights([0, 0, 0, 0], 2, 2, 4, 4);
+  component.colliders = [hf];
+  tick();
+
+  // Cloning a used heightfield must give the clone an independent WASM blob so destroying the clone keeps original working.
+  const hfCloneEnt = hfEntity.clone();
+  engine.sceneManager.activeScene!.addRootEntity(hfCloneEnt);
+  const hfClone = hfCloneEnt.getComponent(ClothHeightfieldCollider)!;
+  component.colliders = [hf, hfClone];
+  tick();
+  hfCloneEnt.destroy();
+
+  component.colliders = [hf];
+  for (let i = 0; i < 4; i++) tick();
+  expect(vertices(renderer)[1]).toBeGreaterThanOrEqual(-0.02);
+
+  // Keeping a destroyed heightfield in cloth.colliders must not re-allocate a WASM blob on later ticks.
+  hfEntity.destroy();
+  const api = ClothRuntime._api;
+  const blobCreate = vi.fn(api.cloth_blob_create);
+  const spy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
+    ...api,
+    cloth_blob_create: blobCreate
+  });
+  try {
+    tick();
+    tick();
+    expect(blobCreate).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("handles interCollisionFilter destroying or disabling the peer Cloth mid-callback", () => {
+  const a = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
+  const b = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
+  a.component.sleepWhenCulled = b.component.sleepWhenCulled = false;
+  a.component.interCollisionDistance = b.component.interCollisionDistance = 0.2;
+  a.component.interCollisionStiffness = b.component.interCollisionStiffness = 0.5;
+  a.component.interCollisionFilter = (other) => {
+    other.enabled = false;
+    return true;
+  };
+  expect(() => {
+    tick();
+    tick();
+  }).not.toThrow();
+  expect(b.renderer["_overridePrimitive"]).toBeNull();
 });

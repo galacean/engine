@@ -59,21 +59,27 @@ function createSceneClothGroup(scene: Scene): SceneClothGroup {
             if (n >= 2) {
               const api = ClothRuntime._api;
               for (let i = 0; i < n - 1; i++) {
-                const a = interSessions[i],
-                  aMin = a.bounds.min,
+                const a = interSessions[i];
+                if (a.released) continue;
+                const aMin = a.bounds.min,
                   aMax = a.bounds.max,
                   groupA = interGroups[i],
                   distA = interDistances[i],
                   stiffA = interStiffnesses[i];
                 for (let j = i + 1; j < n; j++) {
-                  if (groupA !== interGroups[j]) continue;
+                  const b = interSessions[j];
+                  if (b.released || groupA !== interGroups[j]) continue;
                   const d = 0.5 * (distA + interDistances[j]),
                     s = Math.min(stiffA, interStiffnesses[j]);
                   if (!(d > 0 && s > 0)) continue;
-                  const b = interSessions[j],
-                    fA = a.owner.interCollisionFilter,
+                  const fA = a.owner.interCollisionFilter,
                     fB = b.owner.interCollisionFilter;
-                  if ((fA && !fA(b.owner)) || (fB && !fB(a.owner))) continue;
+                  if (fA && !fA(b.owner)) continue;
+                  if (a.released) break;
+                  if (b.released) continue;
+                  if (fB && !fB(a.owner)) continue;
+                  if (a.released) break;
+                  if (b.released) continue;
                   const bMin = b.bounds.min,
                     bMax = b.bounds.max;
                   if (
@@ -90,15 +96,12 @@ function createSceneClothGroup(scene: Scene): SceneClothGroup {
                     interDirty[i] = interDirty[j] = true;
                 }
               }
-              for (let i = 0; i < n; i++) if (interDirty[i]) publishSession(interSessions[i]);
+              for (let i = 0; i < n; i++)
+                if (interDirty[i] && !interSessions[i].released) publishSession(interSessions[i]);
             }
           } finally {
             for (let i = 0; i < n; i++) interSessions[i] = null!;
           }
-        }
-        if (!members.length) {
-          scene._componentsManager._removePreRenderUpdate(group);
-          sceneCloths.delete(scene);
         }
       }
     }

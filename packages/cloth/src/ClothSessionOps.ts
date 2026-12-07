@@ -26,7 +26,15 @@ const _cmdDir = new Float32Array(3);
 function snapMotionSamples(s: ClothSession): void {
   s.colliderOwners.length = s.colSources.length = s.colBodies.length = 0;
   sampleSessionTargets(s, true);
-  samplePins(s.memory.views, s.pins, true, s.owner.rigidBodyCoupling, s.simFrame);
+  samplePins(
+    s.memory.views,
+    s.pins,
+    true,
+    s.owner.rigidBodyCoupling,
+    s.simFrame,
+    s.renderer.entity,
+    s.topology.localPositions
+  );
   s.wakeRemaining = 1 / s.owner.solverFrequency;
 }
 
@@ -102,9 +110,8 @@ export function setSessionVertex(
 
 export function configureSessionTargets(s: ClothSession, constraints: ClothTargetSamples | null): void {
   configureTargets(s, constraints);
-  sampleSessionTargets(s, true);
-  samplePins(s.memory.views, s.pins, true, s.owner.rigidBodyCoupling, s.simFrame);
-  s.wakeRemaining = 1 / s.owner.solverFrequency;
+  updateTethers(s);
+  snapMotionSamples(s);
 }
 
 export function updateSessionPins(
@@ -117,9 +124,7 @@ export function updateSessionPins(
   configureTargets(s, constraints, resolved);
   s.pins = resolved;
   if (!s.sharedFabric) updateTethers(s);
-  sampleSessionTargets(s, true);
-  samplePins(s.memory.views, s.pins, true, s.owner.rigidBodyCoupling, s.simFrame);
-  s.wakeRemaining = 1 / s.owner.solverFrequency;
+  snapMotionSamples(s);
   return true;
 }
 
@@ -131,7 +136,7 @@ export function resetSession(s: ClothSession): boolean {
     decomp = !skin ? decomposeSurfaceRest(s.renderer, s.simFrame, !!s.render.tangents) : null;
     if (!decomp || decomp.scaleKey !== s.sharedFabric.scaleKey) return false;
   }
-  applyPoseInit(s, decomp, 0, true);
+  applyPoseInit(s, decomp, 1, true);
   s.wakeRemaining = 1 / s.owner.solverFrequency;
   publishSession(s);
   return true;

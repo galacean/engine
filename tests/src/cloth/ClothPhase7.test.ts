@@ -2,6 +2,7 @@ import {
   BoxColliderShape,
   DynamicCollider,
   Entity,
+  Matrix,
   MeshRenderer,
   MeshTopology,
   ModelMesh,
@@ -584,5 +585,45 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     const crowd4 = measureCrowdStretch(4, 4);
     expect(crowd4).toBeCloseTo(single4, 4);
     expect(crowd4).not.toBeCloseTo(crowd1, 3);
+  });
+
+  it("preserves explicit sheared localMatrix and clamps world +Y maxUpwardSpeed in rotated Local space", () => {
+    const carrier = root.createChild("carrier");
+
+    // Sheared localMatrix maps local (0, 1, 0) -> (0.5, 1, 0).
+    const attached = carrier.createChild("attached");
+    const m = new Matrix();
+    m.elements.set([1, 0, 0, 0, 0.5, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    attached.transform.localMatrix = m;
+
+    const pinMesh = makeVerticalGridMesh(1, 1, 0.2, 0.2);
+    const pEnt = root.createChild("pinCloth");
+    pEnt.addComponent(MeshRenderer).mesh = pinMesh;
+    const pCloth = pEnt.addComponent(Cloth);
+    pCloth.simulationSpace = ClothSimulationSpace.Local;
+    pCloth.inertiaReference = carrier;
+    pCloth.sleepWhenCulled = false;
+    pCloth.gravity.set(0, 0, 0);
+    pCloth.setPins([{ vertex: 0, weight: 1, target: attached, localPosition: new Vector3(0, 1, 0) }]);
+    stepScene(1 / 60);
+    const out = new Vector3();
+    expect(pCloth.readVertex(0, out)).toBe(true);
+    expect(out.x).toBeCloseTo(0.5, 4);
+    expect(out.y).toBeCloseTo(1, 4);
+
+    // Rotated Local reference frame (Z=90 deg) with upward gravity and maxUpwardSpeed=0 must block world +Y drift.
+    const freeMesh = makeQuadGridMesh(1, 1, 0.5, 0.5, 0);
+    const rotEnt = root.createChild("rotLocalUp");
+    rotEnt.transform.setRotation(0, 0, 90);
+    rotEnt.addComponent(MeshRenderer).mesh = freeMesh;
+    const rotCloth = rotEnt.addComponent(Cloth);
+    rotCloth.simulationSpace = ClothSimulationSpace.Local;
+    rotCloth.sleepWhenCulled = false;
+    rotCloth.gravity.set(0, 9.81, 0);
+    rotCloth.damping = 0;
+    rotCloth.maxUpwardSpeed = 0;
+    for (let i = 0; i < 6; i++) stepScene(1 / 60);
+    rotCloth.readVertex(0, out);
+    expect(out.y).toBeLessThanOrEqual(0.01);
   });
 });

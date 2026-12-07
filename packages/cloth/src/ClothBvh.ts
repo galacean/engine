@@ -1,4 +1,4 @@
-import { Matrix, ModelMesh, Vector3, VertexAttribute } from "@galacean/engine";
+import { Matrix, MeshTopology, ModelMesh, Vector3, VertexAttribute } from "@galacean/engine";
 import { ClothTopology, readMeshAttribute, readMeshIndices } from "./TopologyBaker";
 
 export interface PackedMeshBvh {
@@ -6,7 +6,6 @@ export interface PackedMeshBvh {
   readonly boundingRadius: number;
 }
 
-const modelBvhCache = new WeakMap<ModelMesh, Map<string, PackedMeshBvh>>();
 const _cMinMax = new Float64Array(6);
 
 /** Build a flat 8-float-per-node BVH matching `mesh_contact` in Rust (`kind == 6`). */
@@ -152,22 +151,48 @@ export function buildMeshColliderBvh(
   };
 }
 
-/** Read geometry from a ModelMesh and cache its scaled BVH for collider collision. */
-export function getModelMeshColliderBvh(mesh: ModelMesh, sx: number, sy: number, sz: number): PackedMeshBvh {
-  const key = `${sx},${sy},${sz}`;
-  let byScale = modelBvhCache.get(mesh);
-  const cached = byScale?.get(key);
-  if (cached) return cached;
+function sequentialTriangleIndices(mesh: ModelMesh, vertCount: number): Uint32Array {
+  if (!mesh.subMeshes.length) {
+    const tris = Math.floor(vertCount / 3) * 3,
+      out = new Uint32Array(tris);
+    for (let i = 0; i < tris; i++) out[i] = i;
+    return out;
+  }
+  const out: number[] = [];
+  for (let i = 0, n = mesh.subMeshes.length; i < n; i++) {
+    const { start, count, topology } = mesh.subMeshes[i];
+    if (
+      topology !== MeshTopology.Triangles &&
+      topology !== MeshTopology.TriangleStrip &&
+      topology !== MeshTopology.TriangleFan
+    )
+      continue;
+    for (let run = 2; run < count; ) {
+      const flip = topology === MeshTopology.TriangleStrip && run % 2 === 1;
+      const a =
+        topology === MeshTopology.TriangleStrip
+          ? start + run - (flip ? 1 : 2)
+          : topology === MeshTopology.Triangles
+            ? start + run - 2
+            : start;
+      const b = topology === MeshTopology.TriangleStrip ? start + run - (flip ? 2 : 1) : start + run - 1;
+      out.push(a, b, start + run);
+      run += topology === MeshTopology.Triangles ? 3 : 1;
+    }
+  }
+  return new Uint32Array(out);
+}
+
+/** Read geometry from a ModelMesh and build a scaled BVH for collider collision. */
+export function buildModelMeshColliderBvh(mesh: ModelMesh, sx: number, sy: number, sz: number): PackedMeshBvh {
   const positions =
     (mesh.accessible ? mesh.getPositions() : null) ?? readMeshAttribute(mesh, VertexAttribute.Position, 3);
-  const indices = (mesh.accessible ? mesh.getIndices() : null) ?? readMeshIndices(mesh);
-  const bvh =
-    !positions || !indices
-      ? { data: new Float32Array(0), boundingRadius: 0 }
-      : buildMeshColliderBvh(positions, indices, sx, sy, sz);
-  if (!byScale) modelBvhCache.set(mesh, (byScale = new Map()));
-  byScale.set(key, bvh);
-  return bvh;
+  if (!positions) return { data: new Float32Array(0), boundingRadius: 0 };
+  const indices =
+    (mesh.accessible ? mesh.getIndices() : null) ??
+    readMeshIndices(mesh) ??
+    sequentialTriangleIndices(mesh, positions.length / 3);
+  return buildMeshColliderBvh(positions, indices, sx, sy, sz);
 }
 
 type Neighbor = { particle: number; distance: number };
@@ -420,4 +445,48 @@ export function bindProxy(
       }
     }
   }
+}
+
+export interface HeightfieldSpec {
+  readonly nx: number;
+  readonly nz: number;
+  readonly cellSizeX: number;
+  readonly cellSizeZ: number;
+  readonly originX: number;
+  readonly originZ: number;
+  readonly heights: Float32Array;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+/** Pack scaled heightfield samples into the flat f32 layout consumed by `cloth_blob_create`. */
+export function buildHeightfieldBlob(
+  spec: HeightfieldSpec,
+  thickness: number,
+  sx: number,
+  sy: number,
+  sz: number
+): PackedMeshBvh {
+  const count = spec.nx * spec.nz,
+    data = new Float32Array(8 + count);
+  const ox = spec.originX * sx,
+    oz = spec.originZ * sz,
+    cx = spec.cellSizeX * sx,
+    cz = spec.cellSizeZ * sz;
+  const minY = (sy >= 0 ? spec.minY : spec.maxY) * sy,
+    maxY = (sy >= 0 ? spec.maxY : spec.minY) * sy;
+  data[0] = spec.nx;
+  data[1] = spec.nz;
+  data[2] = cx;
+  data[3] = cz;
+  data[4] = ox;
+  data[5] = oz;
+  data[6] = minY;
+  data[7] = maxY;
+  for (let i = 0; i < count; i++) data[8 + i] = spec.heights[i] * sy;
+  const th = thickness > 0 ? thickness * Math.abs(sy) : 0;
+  const rx = Math.max(Math.abs(ox), Math.abs(ox + (spec.nx - 1) * cx));
+  const ry = thickness > 0 ? Math.max(Math.abs(minY - th), Math.abs(maxY)) : Infinity;
+  const rz = Math.max(Math.abs(oz), Math.abs(oz + (spec.nz - 1) * cz));
+  return { data, boundingRadius: Number.isFinite(ry) ? Math.hypot(rx, ry, rz) : Infinity };
 }
