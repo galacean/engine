@@ -14,6 +14,7 @@ import {
   StencilOperation
 } from "@galacean/engine";
 import type { MaskDrawState, ModelMesh, RenderStateElementMap, StencilMask } from "@galacean/engine";
+import { UIMaskShape } from "../../../enums/UIMaskShape";
 import type { ResolvedUIMask } from "./ResolvedUIMask";
 
 type RenderContext = Engine["_renderContext"];
@@ -153,15 +154,28 @@ export class UIStencilMaskHandler implements StencilMask {
     if (plane) {
       Matrix.multiply(this.overlayViewProjection ?? context.viewProjectionMatrix, plane.world, this._maskMVP);
       data.setMatrix("renderElement_MaskMVP", this._maskMVP);
-      if (plane.texture) {
-        macros.enable(UIStencilMaskHandler._spriteMacro);
-        data.setVector4("renderElement_MaskUV", plane.uv);
-        data.setVector4("renderElement_MaskSampling", plane.sampling);
-        data.setTexture("renderElement_MaskTexture", plane.texture);
+      switch (plane.shape) {
+        case UIMaskShape.Rect:
+          break;
+        case UIMaskShape.Sprite: {
+          const sprite = plane.sprite!;
+          macros.enable(UIStencilMaskHandler._spriteMacro);
+          data.setVector4("renderElement_MaskUV", sprite.uv);
+          data.setVector4("renderElement_MaskSampling", sprite.sampling);
+          data.setTexture("renderElement_MaskTexture", sprite.texture);
+          break;
+        }
+        default: {
+          const unreachable: never = plane.shape;
+          return unreachable;
+        }
       }
     }
     const program = pass._getShaderProgram(engine, macros);
-    if (!program.isValid) return;
+    if (!program.isValid) {
+      if (plane?.shape === UIMaskShape.Sprite) data.setTexture("renderElement_MaskTexture", null);
+      return;
+    }
     program.bind();
     program.regroupUniformBlocks();
     program.uploadAll(program.renderElementUniformBlock, data);
@@ -176,6 +190,6 @@ export class UIStencilMaskHandler implements StencilMask {
     );
     const mesh = plane ? this.quad : resources.blitMesh;
     engine._hardwareRenderer.drawPrimitive(mesh._primitive, mesh.subMesh, program);
-    if (plane?.texture) data.setTexture("renderElement_MaskTexture", null);
+    if (plane?.shape === UIMaskShape.Sprite) data.setTexture("renderElement_MaskTexture", null);
   }
 }

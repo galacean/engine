@@ -8,35 +8,11 @@ import { UIShaderMaskHandler } from "./UIShaderMaskHandler";
 
 const epsilon = 1e-12;
 const pickLocalRect = new Vector4();
-const pickClipMatrix = new Matrix();
 const pickOffset = new Vector3();
 const pickClipPoint = new Vector4();
 
-// Same sample-space roundoff and inward-normal tie-break as MaskClip.glsl.
-function insideInterval(
-  value: number,
-  low: number,
-  high: number,
-  gx: number,
-  gy: number,
-  tolX: number,
-  tolY: number,
-  overlay: boolean
-): boolean {
-  const tol = Math.abs(gx) * tolX + Math.abs(gy) * tolY;
-  const ownsLow = Math.abs(gx) > 1e-7 * Math.abs(gy) ? gx > 0 : overlay ? gy > 0 : gy < 0;
-  return ownsLow ? value >= low - tol && value < high - tol : value > low + tol && value <= high + tol;
-}
-
 /** Raw shape coverage for picking. The receiver's hit point never sets the mask depth. */
-function containsMaskPoint(
-  mask: UIMask,
-  ray: Ray,
-  overlay: boolean,
-  maxDistance: number,
-  vp?: Matrix,
-  overlayOrigin?: Vector2
-): boolean {
+function containsMaskPoint(mask: UIMask, ray: Ray, overlay: boolean, maxDistance: number, vp?: Matrix): boolean {
   if (!getMaskLocalRect(mask, pickLocalRect)) return false;
   const world = mask.entity.transform.worldMatrix;
   let u: number, v: number;
@@ -60,30 +36,7 @@ function containsMaskPoint(
       return false;
     }
   }
-  // Invert the projected XY basis at the hit. Its inverse rows are the gradients of local U and V.
-  if (vp) Matrix.multiply(vp, world, pickClipMatrix);
-  const m = (vp ? pickClipMatrix : world).elements;
-  const w = vp ? pickClipPoint.w : 1;
-  const x = vp ? pickClipPoint.x / w : ray.origin.x - (overlayOrigin?.x ?? 0);
-  const y = vp ? pickClipPoint.y / w : ray.origin.y - (overlayOrigin?.y ?? 0);
-  const ax = m[0] - x * m[3],
-    ay = m[1] - y * m[3];
-  const bx = m[4] - x * m[7],
-    by = m[5] - y * m[7];
-  const det = ax * by - ay * bx;
-  if (det === 0) {
-    // A direct 3D ray can hit a vertical mask without supplying a camera projection.
-    return (
-      !vp && !overlay && u >= pickLocalRect.x && u < pickLocalRect.z && v >= pickLocalRect.y && v < pickLocalRect.w
-    );
-  }
-  const scale = w / det;
-  const tolX = overlay ? 1 / 1024 : (1 + Math.abs(x)) * 4.7683716e-7;
-  const tolY = overlay ? 1 / 1024 : (1 + Math.abs(y)) * 4.7683716e-7;
-  return (
-    insideInterval(u, pickLocalRect.x, pickLocalRect.z, by * scale, -bx * scale, tolX, tolY, overlay) &&
-    insideInterval(v, pickLocalRect.y, pickLocalRect.w, -ay * scale, ax * scale, tolX, tolY, overlay)
-  );
+  return u >= pickLocalRect.x && u < pickLocalRect.z && v >= pickLocalRect.y && v < pickLocalRect.w;
 }
 
 export class UIMaskChain {
@@ -103,7 +56,7 @@ export class UIMaskChain {
   private _version = -1;
   private _canvasVersion = -1;
   private _coplanar = false;
-  private readonly _canvasBounds = new Vector4();
+  private _canvasBounds?: Vector4;
   private static readonly _maskRect = new Vector4();
 
   constructor(
@@ -123,7 +76,6 @@ export class UIMaskChain {
     planes.length = 0;
     this.culledEnd = 0;
     const ancestors = traversal;
-    const activeAncestors = planeAncestors;
     for (let chain: UIMaskChain = this; chain.parent; chain = chain.parent) ancestors.push(chain);
     for (let i = ancestors.length - 1; i >= 0; i--) {
       const ancestor = ancestors[i];
@@ -139,7 +91,6 @@ export class UIMaskChain {
         break;
       }
       planes.push(plane);
-      activeAncestors.push(ancestor);
       if (!plane.outside) this._intersectInside(plane);
       if (bounds.x >= bounds.z || bounds.y >= bounds.w) {
         bounds.set(Infinity, Infinity, -Infinity, -Infinity);
@@ -147,10 +98,9 @@ export class UIMaskChain {
         break;
       }
     }
-    const emptyIndex = UIShaderMaskHandler.updateRenderData(clip, bounds);
-    if (emptyIndex >= 0) this.culledEnd = activeAncestors[emptyIndex].subtreeEnd;
+    UIShaderMaskHandler.updateRenderData(clip, bounds);
+    if (bounds.x > bounds.z || bounds.y > bounds.w) this.culledEnd ||= this.subtreeEnd;
     ancestors.length = 0;
-    activeAncestors.length = 0;
   }
 
   private _intersectInside(plane: ResolvedUIMask): void {
@@ -183,7 +133,7 @@ export class UIMaskChain {
   /** Intersect with Inside ancestors in the same plane as the canvas and receiver. */
   clipCanvasRect(canvas: Entity, bounds: Vector4): boolean {
     if (this === UIMaskChain.empty) return true;
-    const clip = this._canvasBounds;
+    const clip = (this._canvasBounds ??= new Vector4());
     if (this._canvasVersion !== this._version) {
       this._canvasVersion = this._version;
       this._coplanar = true;
@@ -219,13 +169,10 @@ export class UIMaskChain {
     this.resolve(vp ?? null, aspect, --UIMaskChain._pickVersion, overlayOrigin);
   }
 
-  contains(ray: Ray, overlay: boolean, maxDistance: number, vp?: Matrix, overlayOrigin?: Vector2): boolean {
+  contains(ray: Ray, overlay: boolean, maxDistance: number, vp?: Matrix): boolean {
     for (let chain: UIMaskChain = this; chain.parent; chain = chain.parent) {
       const mask = chain._mask!;
-      if (
-        containsMaskPoint(mask, ray, overlay, maxDistance, vp, overlayOrigin) ===
-        (mask.mode === UIMaskMode.VisibleOutside)
-      )
+      if (containsMaskPoint(mask, ray, overlay, maxDistance, vp) === (mask.mode === UIMaskMode.VisibleOutside))
         return false;
     }
     return true;
@@ -233,4 +180,3 @@ export class UIMaskChain {
 }
 
 const traversal: UIMaskChain[] = [];
-const planeAncestors: UIMaskChain[] = [];

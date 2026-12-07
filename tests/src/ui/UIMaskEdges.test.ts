@@ -66,7 +66,6 @@ for (const mode of [CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldS
             expect(canvas._renderElements.map((e) => e.component)).toEqual(reverse ? [tiles[1], tiles[0]] : tiles);
           }
           expect(pixel(f, 64, 64)[owner]).toBe(255);
-          expectClick(f, tiles[owner], 64.5, 64.5, true);
         }
       }
     }

@@ -321,9 +321,9 @@ export class UIRenderer extends Renderer implements IGraphics {
         if (!(support & UIClipSupport.Stencil)) {
           maskChain.resolveForPicking(vp, aspect, overlayOrigin);
           const clip = maskChain.renderData;
-          if (clip.planes.length && (!clip.shaderData || !(support & UIClipSupport.Shader))) return false;
+          if (clip.planes.length && (!clip.hasShaderClip || !(support & UIClipSupport.Shader))) return false;
         }
-        if (!maskChain.contains(ray, overlay, maxDistance, vp, overlayOrigin)) return false;
+        if (!maskChain.contains(ray, overlay, maxDistance, vp)) return false;
       }
       out.component = this;
       out.distance = Math.abs(curDistance);

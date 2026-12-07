@@ -38,34 +38,38 @@ export class UIMaskRenderData {
   readonly planes: ResolvedUIMask[] = [];
   shaderData: ShaderData | null = null;
   shaderCache?: UIShaderMaskCache;
-  private readonly _cameraMasks: UIMaskDraw[] = [];
-  private readonly _overlayMasks: UIMaskDraw[] = [];
-  private _cameraShaderPass?: MaskPass;
-  private _overlayShaderPass?: MaskPass;
+  private readonly _masks: UIMaskDraw[] = [];
+  private _shaderPass?: MaskPass;
   private _stencilPass?: MaskPass;
 
   constructor(readonly id: number) {}
 
-  forForward(engine: Engine, mode: UIMaskClipMode, overlay: boolean): UIMaskDraw {
-    const plans = overlay ? this._overlayMasks : this._cameraMasks;
-    let plan = plans[mode];
+  get hasShaderClip(): boolean {
+    return this.shaderData !== null;
+  }
+
+  forForward(engine: Engine, mode: UIMaskClipMode): UIMaskDraw {
+    let plan = this._masks[mode];
     if (!plan) {
-      const pass = this._getPass(engine, mode, overlay);
-      plans[mode] = plan = { id: this.id, forwardMode: mode, getPass: () => pass };
+      const pass = this._getPass(engine, mode);
+      this._masks[mode] = plan = { id: this.id, forwardMode: mode, getPass: () => pass };
     }
     return plan;
   }
 
   forCameraPasses(engine: Engine, forwardMode: UIMaskClipMode, modes: readonly UIMaskClipMode[]): UIMaskDraw {
-    const passes = modes.map((mode) => this._getPass(engine, mode, false));
+    const passes = modes.map((mode) => this._getPass(engine, mode));
     return { id: this.id, forwardMode, getPass: (index) => passes[index] };
   }
 
-  private _getPass(engine: Engine, mode: UIMaskClipMode, overlay: boolean): MaskPass | false | undefined {
+  private _getPass(engine: Engine, mode: UIMaskClipMode): MaskPass | false | undefined {
     switch (mode) {
       case UIMaskClipMode.Shader:
-        if (overlay) return (this._overlayShaderPass ??= this._createShaderPass(engine, true));
-        return (this._cameraShaderPass ??= this._createShaderPass(engine, false));
+        if (!this._shaderPass) {
+          const handler = UIShaderMaskHandler.get(engine);
+          this._shaderPass = { prepare: (context, element) => handler.prepare(context, element, this.shaderData!) };
+        }
+        return this._shaderPass;
       case UIMaskClipMode.Stencil:
         if (!this._stencilPass) {
           const stencil = UIStencilMaskHandler.get(engine);
@@ -75,13 +79,6 @@ export class UIMaskRenderData {
       case UIMaskClipMode.Skip:
         return false;
     }
-  }
-
-  private _createShaderPass(engine: Engine, overlay: boolean): MaskPass {
-    const handler = UIShaderMaskHandler.get(engine);
-    return {
-      prepare: (context, element) => handler.prepare(context, element, this.shaderData!, overlay)
-    };
   }
 }
 
@@ -132,16 +129,16 @@ export function prepareUIMask(
   if (!clip.planes.length) return;
   const { component, subShader, material } = element;
   const { engine } = component;
-  const hasShaderClip = !!clip.shaderData;
+  const hasShaderClip = clip.hasShaderClip;
   if (overlay) {
     const mode = selectUIClipMode(getForwardUIClipSupport(subShader, material, true), hasShaderClip);
-    return clip.forForward(engine, mode, true);
+    return clip.forForward(engine, mode);
   }
 
   const { passes } = subShader;
   if (passes.length === 1 && passes[0].getTagValue(pipelineStageTag) === PipelineStage.Forward) {
     const mode = selectUIClipMode(getPassSupport(passes[0], true), hasShaderClip);
-    return clip.forForward(engine, mode, false);
+    return clip.forForward(engine, mode);
   }
 
   const passModes: UIMaskClipMode[] = [];
