@@ -12,7 +12,7 @@ export class GLPrimitive implements IPlatformPrimitive {
 
   private _rhi: WebGLGraphicDevice;
   private _gl: WebGL2RenderingContext;
-  private _vaoMap: Map<number, WebGLVertexArrayObject | null> = new Map();
+  private _vaoMap: Map<number | string, WebGLVertexArrayObject | null> = new Map();
 
   constructor(rhi: WebGLGraphicDevice, primitive: Primitive) {
     this._rhi = rhi;
@@ -33,7 +33,9 @@ export class GLPrimitive implements IPlatformPrimitive {
       if (primitive._bufferStructChanged) {
         this._clearVAO();
       }
-      const vaoKey = shaderProgram.id * 16 + primitive._vaoSlotKey;
+      const slot = primitive._vaoSlotKey;
+      const layout = shaderProgram.attributeLayoutId;
+      const vaoKey = layout ? layout * 16 + slot : `program:${shaderProgram.id}:${slot}`;
       let vao = this._vaoMap.get(vaoKey);
       if (vao === undefined) {
         vao = this._registerVAO(shaderProgram, vaoKey);
@@ -145,7 +147,7 @@ export class GLPrimitive implements IPlatformPrimitive {
     }
   }
 
-  private _registerVAO(shaderProgram: IPlatformShaderProgram, vaoKey: number): WebGLVertexArrayObject | null {
+  private _registerVAO(shaderProgram: IPlatformShaderProgram, vaoKey: number | string): WebGLVertexArrayObject | null {
     const gl = this._gl;
     const rhi = this._rhi;
     const vao = gl.createVertexArray();

@@ -1289,7 +1289,7 @@ export function mountTemplateProceduralPlants(
     if (kind === "dead-wood") {
       const material = createSurfaceMaterial(root.engine, { baseColor: new Color(1, 1, 1, 1), normalStrength: 0.75 });
       material.renderFace = RenderFace.Double;
-      disposals.push(() => material.destroy());
+      disposals.push(() => material.destroy(true));
       bindDeadTreeBarkTextures(root.engine, material, () => disposed, plantResources);
 
       const variants = getDeadTreeVariantMeshes(root.engine);
@@ -1350,7 +1350,7 @@ export function mountTemplateProceduralPlants(
 
         const name = `dead-wood/variant-${variantIndex}`;
         const view = createTreeAssemblyInstancedMesh(root.engine, variantMesh, subset.length, bounds, name, storage);
-        disposals.push(() => view.mesh.destroy());
+        disposals.push(() => view.mesh.destroy(true));
         uploadTreeAssemblyInstances(view, subset.length);
         const renderer = owner.createChild(name).addComponent(MeshRenderer);
         renderer.mesh = view.mesh;
@@ -1413,7 +1413,7 @@ export function mountTemplateProceduralPlants(
           desaturation,
           shading
         );
-        disposals.push(() => material.destroy());
+        disposals.push(() => material.destroy(true));
         return [slot, material];
       })
     );
@@ -1514,7 +1514,7 @@ export function mountTemplateProceduralPlants(
             name,
             storage
           );
-          disposals.push(() => view.mesh.destroy());
+          disposals.push(() => view.mesh.destroy(true));
           const partEntity = kindOwner.createChild(name);
           const renderer = partEntity.addComponent(MeshRenderer);
           renderer.mesh = view.mesh;
@@ -1612,7 +1612,15 @@ export function mountTemplateProceduralPlants(
     },
     dispose() {
       disposed = true;
+      for (const draw of draws) {
+        if (!draw.renderer.destroyed) {
+          draw.renderer.mesh = null!;
+          draw.renderer.setMaterials([]);
+        }
+      }
       for (const destroy of disposals.reverse()) destroy();
+      disposals.length = 0;
+      draws.length = 0;
     }
   };
 }

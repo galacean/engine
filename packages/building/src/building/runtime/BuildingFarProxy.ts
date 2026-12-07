@@ -1156,16 +1156,16 @@ export function createBuildingFarProxy(
       renderer.shaderData.setVector4(PROP_FAR_LOD_DEBUG_COLOR, debugColor);
     },
     destroy() {
-      const release = () => {
-        mesh.destroy();
-        geomBuffer.destroy(true);
-        colorBuffer.destroy(true);
-        pickBuffer?.destroy(true);
-        indexBuffer.destroy(true);
-      };
+      if (!renderer.destroyed) {
+        renderer.mesh = null!;
+        renderer.setMaterials([]);
+      }
+      mesh.destroy(true);
+      geomBuffer.destroy(true);
+      colorBuffer.destroy(true);
+      pickBuffer?.destroy(true);
+      indexBuffer.destroy(true);
       if (!root.destroyed) root.destroy();
-      if (root.pendingDestroy) queueMicrotask(release);
-      else release();
     }
   };
 }

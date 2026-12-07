@@ -304,10 +304,28 @@ export class PlanningFarmingRuntime {
   }
 
   private groundingCurrent?: PublishedPlanningSeedScene;
+  private terrainRefreshPending = false;
   /** Re-mesh farm soil chunks in-place during a local terrain height tween without rebuilding the farm. */
   refreshLiveTerrain(fields: Parameters<PlanningFarmLandLayer["refreshTerrain"]>[0]): void {
     if (this.disposed || !this.land) return;
     this.land.refreshTerrain(fields);
+  }
+  /** Release references to the previous published scene immediately while a local terrain tween animates. */
+  rebindPublishedScene(current: PublishedPlanningSeedScene): void {
+    const previous = this.waterCurrent ?? this.current;
+    if (
+      this.disposed ||
+      !previous ||
+      this.options.readCurrent() !== current ||
+      previous.world !== current.world ||
+      previous.masonry !== current.masonry
+    )
+      return;
+    this.current = current;
+    this.groundingCurrent = current;
+    this.waterCurrent = current;
+    this.revision = current.revision;
+    this.terrainRefreshPending = true;
   }
   /** Rebind an accepted local terrain/water view without recreating the farm or its save state. */
   refreshTerrain(
@@ -327,11 +345,13 @@ export class PlanningFarmingRuntime {
       this.publish(current, planningRevision);
       return;
     }
+    this.current = current;
     this.groundingCurrent = current;
     this.waterCurrent = current;
     this.masonry = current.masonry;
     this.buildingRevision = current.masonry?.publicationRevision;
     this.revision = current.revision;
+    this.terrainRefreshPending = false;
     this.land?.refreshTerrain(current.data.fields);
     if (this.createGroundView && this.provider) {
       const view = this.createGroundView(++this.groundRevision);
@@ -360,6 +380,8 @@ export class PlanningFarmingRuntime {
     )
       return;
     // The initialization/vegetation tasks still own the same retained world.
+    this.current = current;
+    this.groundingCurrent = current;
     this.waterCurrent = current;
     this.revision = current.revision;
     const waterKey = `${this.options.water.system.revision}:${this.options.water.system.runtimeState.effectiveEnabled}`;
@@ -387,8 +409,15 @@ export class PlanningFarmingRuntime {
 
   private acceptedWaterRevision?: string;
 
-  private isCurrent(current: PublishedPlanningSeedScene): boolean {
-    return this.current === current && this.options.readCurrent() === (this.waterCurrent ?? current);
+  private isCurrent(signal: AbortSignal): boolean {
+    const accepted = this.options.readCurrent();
+    return (
+      !signal.aborted &&
+      !this.disposed &&
+      !!accepted &&
+      accepted.world === this.current?.world &&
+      accepted.masonry === this.masonry
+    );
   }
 
   /** Candidate checks are evidence only; they cannot initialize, pause or replace the published farm. */
@@ -412,6 +441,7 @@ export class PlanningFarmingRuntime {
     if (!this.available) return;
     const requestId = this.options.readInitializationRequest?.();
     if (
+      !this.terrainRefreshPending &&
       (this.current === current || this.waterCurrent === current) &&
       this.masonry === current.masonry &&
       this.buildingRevision === current.masonry?.publicationRevision &&
@@ -436,6 +466,7 @@ export class PlanningFarmingRuntime {
     this.waterCurrent = undefined;
     this.createGroundView = undefined;
     const controller = (this.controller = new AbortController());
+    this.terrainRefreshPending = false;
     const previousFarmId = this.current?.plan.farming?.farmId ?? this.record?.farmId;
     this.current = current;
     this.groundingCurrent = current;
@@ -524,7 +555,7 @@ export class PlanningFarmingRuntime {
         try {
           await this.initialize(current, controller.signal);
         } catch (error) {
-          if (controller.signal.aborted || this.disposed || this.current !== current) return;
+          if (!this.isCurrent(controller.signal)) return;
           const message = error instanceof Error ? error.message : String(error);
           const waterIssue = /^(WATER_[A-Z_]+):/.exec(message)?.[1];
           if (waterIssue) {
@@ -570,7 +601,7 @@ export class PlanningFarmingRuntime {
     }
     const guard = () => {
       signal.throwIfAborted();
-      if (this.disposed || !this.isCurrent(current)) throw new Error("Stale farm publication");
+      if (!this.isCurrent(signal)) throw new Error("Stale farm publication");
     };
     guard();
     if (
@@ -646,16 +677,18 @@ export class PlanningFarmingRuntime {
       };
     }
     const groundId = saved?.storage.layout?.groundId ?? farm.groundId;
-    const rawPlan = { ...current.plan, farming: { ...farm, groundId } } as IslandPlan;
+    const farmWithGround = { ...farm, groundId };
     const storageRules = storageDefinitions(this.definitions);
     this.createGroundView = (revision) => {
-      const groundScene = this.groundingCurrent ?? current;
+      const groundScene = this.groundingCurrent ?? this.current;
+      if (!groundScene) throw new Error("Planning farming runtime has no active published scene");
       const water = this.options.water.captureGrounding();
       let accepted: FarmingGroundView | undefined, physical: FarmingGroundView | undefined;
       const readPhysical = () => {
         if (!physical) {
+          const activePlan = { ...groundScene.plan, farming: farmWithGround } as IslandPlan;
           const raw = publishedPlanningFarmingGround(
-            rawPlan,
+            activePlan,
             groundScene.data.fields,
             revision,
             water.underwater,
@@ -740,27 +773,28 @@ export class PlanningFarmingRuntime {
         throw error;
       }
     } else if (!this.area.initialized && this.area.canRetryInitialization) await this.area.retryInitialization();
+    guard();
     // Restored user state has no dependency on a newly generated management area or road access.
     this.report("placement", "ready");
     if (saved) {
       this.record = { ...this.record!, access: { state: "ready", issues: [] } };
     }
-    guard();
     if (!this.area.initialized) throw new Error(this.area.lastError ?? "Farm region is not initialized");
     this.unsubscribeWaterLayout?.();
     if (this.groundedView) this.requestWaterSupply(this.groundedView);
     this.unsubscribeWaterLayout = subscribePlanningFarmWaterLayout(this.area.service, this.waterSupply, () =>
       this.disposed ? undefined : this.groundedView
     );
-    this.land = new PlanningFarmLandLayer(this.area.entity, current.data.fields);
+    const { data, world, vegetation } = this.options.readCurrent()!;
+    this.land = new PlanningFarmLandLayer(this.area.entity, world.getLiveTerrainFields?.() ?? data.fields);
     this.vegetation = new PlanningFarmingVegetation({
       service: this.area.service,
       definitions: storageDefinitions(this.definitions),
       land: this.land,
-      groundCover: current.world.population,
-      vegetation: current.vegetation,
-      isWorldCurrent: () => this.options.readCurrent()?.world === current.world,
-      isCurrent: () => !signal.aborted && !this.disposed && this.isCurrent(current)
+      groundCover: world.population,
+      vegetation,
+      isWorldCurrent: () => this.options.readCurrent()?.world === world,
+      isCurrent: () => this.isCurrent(signal)
     });
     await this.vegetation.whenSettled;
     guard();

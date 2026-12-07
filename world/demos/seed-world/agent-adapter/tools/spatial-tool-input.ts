@@ -57,9 +57,9 @@ export const kernelSpatialRelationSchema = z.discriminatedUnion("kind", [
 export const spatialTargetSchema = z
   .strictObject({
     anchor: kernelSpatialAnchorSchema.describe("空间关系的参照物"),
-    frame: z.enum(["world", "anchor-local"]).optional()
+    frame: z.enum(["world", "anchor-local", "viewer"]).optional()
       .describe(
-        "关系向量使用的坐标系；anchor-local 跟随锚点朝向，world 使用世界轴；省略时为 anchor-local。front 始终使用锚点的水平方向，不受 frame 覆盖"
+        "关系向量使用的坐标系；anchor-local 跟随锚点朝向，viewer 跟随玩家视角水平朝向（用于描述画面中物体左右等视角相对方向），world 使用世界轴；省略时为 anchor-local。front 始终使用锚点的水平方向，不受 frame 覆盖"
       ),
     origin: z
       .enum(["feet", "eyes", "center", "surface", "bounds-nearest", "bounds-center"])

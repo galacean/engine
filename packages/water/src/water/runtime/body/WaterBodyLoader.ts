@@ -368,6 +368,8 @@ export interface WaterBodyLoaderOptions {
   readonly compileCacheEntryLimit?: number;
   /** Maximum retained immutable compiled bytes. */
   readonly compileCacheBudgetBytes?: number;
+  /** Maximum unreferenced (idle) compiled entries retained after lease release. */
+  readonly compileCacheIdleEntryLimit?: number;
 }
 
 interface MutableActivationState {
@@ -545,7 +547,8 @@ export class WaterBodyLoader {
     this._readEnvironmentSnapshot = options.readEnvironmentSnapshot ?? (() => DEFAULT_WATER_ENVIRONMENT_SNAPSHOT);
     this._compileCache = new WaterCompileCache({
       entryLimit: options.compileCacheEntryLimit ?? 32,
-      budgetBytes: options.compileCacheBudgetBytes ?? 256 * 1024 * 1024
+      budgetBytes: options.compileCacheBudgetBytes ?? 256 * 1024 * 1024,
+      idleEntryLimit: options.compileCacheIdleEntryLimit
     });
     this._leaseCoordinator = new WaterRuntimeLeaseCoordinator(this._cameraFeatures, this._resources);
   }

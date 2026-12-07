@@ -26,11 +26,88 @@ export interface HistoryMove {
   direction: HistoryDirection;
   transactionIds: readonly string[];
 }
+export interface RuntimeProjectHistoryOptions {
+  readonly maxEntries?: number;
+  readonly maxBytes?: number;
+}
+
+const DEFAULT_MAX_HISTORY_ENTRIES = 50;
+const DEFAULT_MAX_HISTORY_BYTES = 16 * 1024 * 1024;
+
+function cloneProjectContent(content: string | Uint8Array | undefined): string | Uint8Array | undefined {
+  if (content === undefined || typeof content === "string") return content;
+  return content.slice();
+}
+
+function cloneUndoItem(item: RuntimeProjectUndo[number], stripGuards = false): RuntimeProjectUndo[number] {
+  if ("directories" in item) {
+    return { directories: item.directories?.slice() };
+  }
+  if ("document" in item && item.document !== undefined) {
+    return { document: item.document, content: item.content };
+  }
+  const clonedFile = item.file && structuredClone(item.file);
+  const clonedContent = cloneProjectContent(item.content);
+  if (stripGuards || !item.sceneChanges) {
+    return {
+      path: item.path,
+      file: clonedFile,
+      content: clonedContent
+    };
+  }
+  return {
+    path: item.path,
+    file: clonedFile,
+    content: clonedContent,
+    sceneChanges: {
+      fromContent: item.sceneChanges.fromContent,
+      entities: item.sceneChanges.entities?.slice(),
+      components: item.sceneChanges.components?.slice(),
+      roots: item.sceneChanges.roots
+    }
+  };
+}
+
+function cloneUndoPatch(patch: RuntimeProjectUndo, stripGuards = false): RuntimeProjectUndo {
+  return patch.map((item) => cloneUndoItem(item, stripGuards));
+}
+
+function measureHistoryBytes(entries: readonly RecordEntry[]): number {
+  let bytes = 0;
+  const seenStrings = new Set<string>();
+  const addContent = (content: string | Uint8Array | undefined): void => {
+    if (content === undefined) return;
+    if (typeof content === "string") {
+      if (seenStrings.has(content)) return;
+      seenStrings.add(content);
+      // UTF-16 worst-case V8 TwoByteString footprint (matches Scene JSON containing non-ASCII names).
+      bytes += content.length * 2;
+      return;
+    }
+    bytes += content.byteLength;
+  };
+  for (const entry of entries) {
+    for (const item of entry.before) {
+      if ("content" in item) addContent(item.content);
+    }
+    for (const item of entry.after) {
+      if ("content" in item) addContent(item.content);
+    }
+  }
+  return bytes;
+}
 
 /** Session authoring history. Simulation writes and resource-cache fills are not edits. */
 export class RuntimeProjectHistory {
+  private readonly maxEntries: number;
+  private readonly maxBytes: number;
   private undo: RecordEntry[] = [];
   private redo: RecordEntry[] = [];
+
+  constructor(options: RuntimeProjectHistoryOptions = {}) {
+    this.maxEntries = options.maxEntries ?? DEFAULT_MAX_HISTORY_ENTRIES;
+    this.maxBytes = options.maxBytes ?? DEFAULT_MAX_HISTORY_BYTES;
+  }
   query() {
     const view = (entries: RecordEntry[]) =>
       entries
@@ -60,7 +137,7 @@ export class RuntimeProjectHistory {
     const { before, after, mutations, ...details } = entry;
     return structuredClone(details);
   }
-  patch(move: HistoryMove): RuntimeProjectUndo {
+  private checkedMoveStack(move: HistoryMove): RecordEntry[] {
     const stack = this[move.direction];
     if (
       !move.transactionIds.length ||
@@ -69,7 +146,11 @@ export class RuntimeProjectHistory {
       throw new Error(
         `History ${move.direction} requires the contiguous next transaction IDs in execution order; query history first`
       );
-    return structuredClone(
+    return stack;
+  }
+  patch(move: HistoryMove): RuntimeProjectUndo {
+    const stack = this.checkedMoveStack(move);
+    return cloneUndoPatch(
       compact(
         move.transactionIds.flatMap((_, i) => {
           const entry = stack[stack.length - 1 - i]!;
@@ -98,22 +179,20 @@ export class RuntimeProjectHistory {
     move: HistoryMove,
     load: (file: RuntimeProjectManifest["files"][number]) => Promise<string | Uint8Array>
   ): Promise<RuntimeProjectUndo> {
-    this.patch(move);
-    const entries = move.transactionIds.map((_, i) => this[move.direction][this[move.direction].length - 1 - i]!);
-    for (const item of compact(
-      entries.flatMap((entry) => (move.direction === "undo" ? entry.before : entry.after)),
-      false
-    )) {
-      // Unloaded sources retain their original immutable VFS location. Resolve
-      // only when needed; replacing a source must not wait for its obsolete load.
-      if ("path" in item && item.file && item.content === undefined) item.content = await load(item.file);
+    const patch = this.patch(move);
+    for (const item of patch) {
+      // The immutable VFS address stays in history. Only this execution patch
+      // owns the loaded content, including across retries and redo moves.
+      if ("path" in item && item.file && item.content === undefined) {
+        item.content = cloneProjectContent(await load(item.file));
+      }
     }
-    return this.patch(move);
+    this.checkedMoveStack(move);
+    return patch;
   }
   accept(transactionId: string, before: RuntimeProjectUndo, after: RuntimeProjectUndo, move?: HistoryMove): void {
     if (move) {
-      this.patch(move);
-      const from = this[move.direction],
+      const from = this.checkedMoveStack(move),
         to = this[move.direction === "undo" ? "redo" : "undo"];
       for (const _ of move.transactionIds) to.push(from.pop()!);
     } else if (before.length) {
@@ -132,25 +211,41 @@ export class RuntimeProjectHistory {
           mutations[item.path] = mutation;
         }
       }
-      // The paired snapshots already retain both versions. Store only IDs in
-      // history; construct the source guard lazily when producing an undo patch.
-      const withoutGuards = (patch: RuntimeProjectUndo): RuntimeProjectUndo =>
-        patch.map((item) => {
-          if (!("path" in item)) return item;
-          const { sceneChanges, ...snapshot } = item;
-          return snapshot;
-        });
+      // Canonicalize string values across the same snapshots the budget counts.
+      // The index is temporary so evicted entries do not retain their strings.
+      const strings = new Map<string, string>();
+      for (const entry of this.undo) {
+        for (const side of [entry.before, entry.after]) {
+          for (const item of side) {
+            if ("content" in item && typeof item.content === "string") strings.set(item.content, item.content);
+          }
+        }
+      }
+      const store = (patch: RuntimeProjectUndo): RuntimeProjectUndo => {
+        const stored = cloneUndoPatch(patch, true);
+        for (const item of stored) {
+          if (!("content" in item) || typeof item.content !== "string") continue;
+          const shared = strings.get(item.content);
+          if (shared === undefined) strings.set(item.content, item.content);
+          else item.content = shared;
+        }
+        return stored;
+      };
       this.undo.push({
         transactionId,
         paths: before.map((entry) =>
           "path" in entry ? entry.path : "document" in entry ? entry.document : "project.directories"
         ),
-        before: structuredClone(withoutGuards(before)),
-        after: structuredClone(withoutGuards(after)),
+        before: store(before),
+        after: store(after),
         mutations: structuredClone(mutations),
         runtime: "pending",
         runtimeErrors: []
       });
+      if (this.undo.length > this.maxEntries) this.undo.splice(0, this.undo.length - this.maxEntries);
+      while (this.undo.length > 1 && measureHistoryBytes(this.undo) > this.maxBytes) {
+        this.undo.shift();
+      }
       this.redo = [];
     }
   }
@@ -245,7 +340,7 @@ export function projectHistoryPatches(
         : {}),
       path,
       file: prevFile && structuredClone(prevFile),
-      content: prevContent === undefined ? undefined : structuredClone(prevContent)
+      content: cloneProjectContent(prevContent)
     });
     after.push({
       ...(tracked
@@ -260,7 +355,7 @@ export function projectHistoryPatches(
         : {}),
       path,
       file: candFile && structuredClone(candFile),
-      content: candContent === undefined ? undefined : structuredClone(candContent)
+      content: cloneProjectContent(candContent)
     });
   }
   for (const document of new Set([
@@ -317,7 +412,7 @@ export function projectHistoryPatch(
         : {}),
       path,
       file: b.get(path) && structuredClone(b.get(path)!),
-      content: right === undefined ? undefined : structuredClone(right)
+      content: cloneProjectContent(right)
     });
   }
   for (const document of new Set([...Object.keys(from.documents ?? {}), ...Object.keys(to.documents ?? {})]))
@@ -326,13 +421,13 @@ export function projectHistoryPatch(
   return patch;
 }
 
-function compact(patch: RuntimeProjectUndo, mergeChanges = true): RuntimeProjectUndo {
+function compact(patch: RuntimeProjectUndo): RuntimeProjectUndo {
   const entries = new Map<string, RuntimeProjectUndo[number]>();
   for (const item of patch) {
     const key =
       "path" in item ? `asset:${item.path}` : "document" in item ? `document:${item.document}` : "directories";
     const previous = entries.get(key);
-    if (mergeChanges && previous && "path" in previous && "path" in item) {
+    if (previous && "path" in previous && "path" in item) {
       const a = previous.sceneChanges,
         b = item.sceneChanges;
       // A contiguous history move restores several snapshots of one Scene. The

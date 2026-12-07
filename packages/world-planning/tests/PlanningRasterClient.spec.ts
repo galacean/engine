@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PlanningRasterClient } from "../src/semantic-study/PlanningRasterClient";
 import { PlanningRasterTransfer } from "../src/semantic-study/PlanningRasterTransfer";
 import { adoptPlanningHeightmap } from "../src/semantic-study/PlanningHeightmap";
+import { compilePlanningOcean, preparedPlanningOcean } from "../src/semantic-study/PlanningOceanSource";
+import * as numericIdentity from "@galacean/engine-water/water/compiler/shared/numericIdentity";
 
 class FakeRasterWorker {
   static instances: FakeRasterWorker[] = [];
@@ -37,11 +39,10 @@ function makePlan(seed: number): any {
   };
 }
 
-function makeRasterPacket(id: number, seed: number) {
-  const transfer = new PlanningRasterTransfer();
+function makeRasterSnapshot(seed: number) {
   const heights = new Float32Array([seed, seed + 1, seed + 2, seed + 3]);
   const encoded = new Uint16Array([10, 20, 30, 40]);
-  return transfer.encode(id, {
+  return {
     height: {
       resolution: 2,
       spacingX: 1024,
@@ -53,11 +54,17 @@ function makeRasterPacket(id: number, seed: number) {
     },
     alpha: {
       resolution: 2,
-      spacingX: 1024,
-      spacingZ: 1024,
-      weights: new Uint8Array(16)
+      width: 1024,
+      depth: 1024,
+      weights: new Uint8Array(16),
+      coverage: new Uint8Array(4),
+      sdf: new Uint8Array(4)
     }
-  });
+  };
+}
+
+function makeRasterPacket(id: number, seed: number) {
+  return new PlanningRasterTransfer().encode(id, makeRasterSnapshot(seed));
 }
 
 afterEach(() => {
@@ -147,4 +154,41 @@ describe("PlanningRasterClient.waitForHeight", () => {
     });
     expect(FakeRasterWorker.instances).toHaveLength(0);
   });
+});
+
+it("adopts full and reused worker ocean data without hashing its grids on the receiving thread", async () => {
+  vi.stubGlobal("Worker", FakeRasterWorker);
+  const client = new PlanningRasterClient();
+  const source = makePlan(100);
+  const first = makeRasterSnapshot(-5);
+  adoptPlanningHeightmap(source, first.height);
+  const ocean = compilePlanningOcean(source);
+  const transfer = new PlanningRasterTransfer();
+  const hash = vi.spyOn(numericIdentity, "numericContentIdentity");
+  try {
+    const original = makePlan(101);
+    const pending = client.run(original, true);
+    const worker = FakeRasterWorker.instances[0];
+    const id = worker.sent[0].id;
+    const raster = structuredClone(transfer.encode(id, { ...first, ocean }));
+    worker.emit({ id, raster, elapsedMs: 1 });
+
+    expect(await pending).toBe(1);
+    expect(preparedPlanningOcean(original)).toEqual(ocean);
+
+    const edited = makePlan(102);
+    const changed = client.run(edited, true);
+    const nextId = worker.sent[1].id;
+    const patch = transfer.encode(nextId, { ...makeRasterSnapshot(-4), ocean }, id);
+    expect(patch).toMatchObject({ kind: "patch", ocean: undefined, hasOcean: true });
+    worker.emit({ id: nextId, raster: structuredClone(patch), elapsedMs: 2 });
+
+    expect(await changed).toBe(2);
+    expect(compilePlanningOcean(edited)).toBe(preparedPlanningOcean(edited));
+    expect(preparedPlanningOcean(edited)).toEqual(ocean);
+    expect(hash).not.toHaveBeenCalled();
+  } finally {
+    hash.mockRestore();
+    client.dispose();
+  }
 });

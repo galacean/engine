@@ -75,9 +75,10 @@ export class RockGrassPatches<B> {
   /** Keep retired buffers alive until every owner in the publication has committed. */
   prepareReversible(placements: readonly RockGrassPlacement[], allowed: RockGrassSampling["allowed"], refresh = false) {
     if (this.disposed) throw Error("Rock grass disposed");
-    const base = this.entries,
-      next = new Map<string, Entry<B>>();
-    const oldAllowed = this.allowed,
+    let base: Map<string, Entry<B>> | undefined = this.entries,
+      next: Map<string, Entry<B>> | undefined = new Map<string, Entry<B>>();
+    let oldAllowed: RockGrassSampling["allowed"] | undefined = this.allowed,
+      nextAllowed: RockGrassSampling["allowed"] | undefined = allowed,
       oldEdit = this.lastEdit,
       oldError = this.error;
     let changed = 0,
@@ -110,16 +111,23 @@ export class RockGrassPatches<B> {
         changed++;
       }
     }
-    const removed = [...base.keys()].filter((id) => !next.has(id)).length;
+    const removed = [...base.keys()].filter((id) => !next!.has(id)).length;
     let state: "prepared" | "committed" | "finished" = "prepared";
+    const clearRefs = () => {
+      base = undefined;
+      next = undefined;
+      oldAllowed = undefined;
+      nextAllowed = undefined;
+      oldError = undefined;
+    };
     const retire = (from: Map<string, Entry<B>>, to: Map<string, Entry<B>>) => {
       for (const [id, entry] of from) if (to.get(id) !== entry) for (const patch of entry.patches) this.release(patch);
     };
     const rollback = () => {
-      if (state !== "committed") return;
+      if (state !== "committed" || !base || !next) return;
       retire(next, base);
       this.entries = base;
-      this.allowed = oldAllowed;
+      this.allowed = oldAllowed!;
       this.lastEdit = oldEdit;
       this.error = oldError;
       this.dirty = true;
@@ -132,10 +140,11 @@ export class RockGrassPatches<B> {
     return {
       metrics: { grassFormationsChanged: changed, grassFormationsRetained: retained, grassFormationsRemoved: removed },
       commit: () => {
-        if (state !== "prepared" || this.disposed || this.entries !== base) throw Error("Stale rock grass publication");
+        if (state !== "prepared" || this.disposed || this.entries !== base || !next)
+          throw Error("Stale rock grass publication");
         state = "committed";
         this.entries = next;
-        this.allowed = allowed;
+        this.allowed = nextAllowed!;
         this.dirty = true;
         this.error = undefined;
         this.lastEdit = { changed, retained, removed };
@@ -151,13 +160,15 @@ export class RockGrassPatches<B> {
       rollback,
       finalize: () => {
         if (state !== "committed") throw Error("Rock grass publication not committed");
-        retire(base, next);
+        if (base && next) retire(base, next);
         state = "finished";
+        clearRefs();
       },
       discard: () => {
         if (state !== "finished") {
           rollback();
           state = "finished";
+          clearRefs();
         }
       }
     };

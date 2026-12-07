@@ -177,8 +177,8 @@ export function collectBuildingParts(
       if (part.entity !== group.entity && !identity(partFrameMatrix(part.entity, group.entity)))
         throw Error(`Move the group "${rawGroupDef.id}", not its part "${part._rawDefinition!.id}"`);
     const placed = placeBuildingGroup(
-      structuredClone(rawGroupDef),
-      own.map((p) => p.definition!),
+      rawGroupDef,
+      own.map((p) => p._rawDefinition!),
       matrix.elements
     );
     draft.groups.push(placed.group);

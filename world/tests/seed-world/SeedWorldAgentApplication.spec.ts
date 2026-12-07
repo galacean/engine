@@ -995,6 +995,50 @@ describe("SeedWorldAgentApplication final architecture", () => {
     expect(engine.queryWorldObjects).not.toHaveBeenCalled();
   });
 
+  it("resolves viewer-frame left/right/offset relative to the active viewer horizontal forward", () => {
+    const { engine, setCamera } = createHarness();
+    const application = new SeedWorldAgentApplication(engine);
+    setCamera({ mode: "roam", position: [0, 10, -20], forward: [0, 0.25, 1] });
+    const treeRef = { id: "population:tree:0", domain: "vegetation" as const, kind: "tree" as const, source: "natural" as const };
+
+    // Default anchor-local preserves existing orientation-less fallback (-Z forward -> left is -X).
+    expect(
+      application.resolveSpatialTarget({
+        anchor: { kind: "world-ref", ref: treeRef },
+        relation: { kind: "left", distanceMetres: 10 },
+        placement: { snapTo: "terrain" }
+      })
+    ).toMatchObject({ anchor: { kind: "position", x: -6, z: 8 }, relation: { kind: "at" } });
+
+    // Viewer frame projects the +Z camera forward horizontally so screen-left is +X and screen-right is -X.
+    expect(
+      application.resolveSpatialTarget({
+        anchor: { kind: "world-ref", ref: treeRef },
+        frame: "viewer",
+        relation: { kind: "left", distanceMetres: 10 },
+        placement: { snapTo: "terrain" }
+      })
+    ).toMatchObject({ anchor: { kind: "position", x: 14, z: 8 }, relation: { kind: "at" } });
+
+    expect(
+      application.resolveSpatialTarget({
+        anchor: { kind: "world-ref", ref: treeRef },
+        frame: "viewer",
+        relation: { kind: "right", distanceMetres: 10 },
+        placement: { snapTo: "terrain" }
+      })
+    ).toMatchObject({ anchor: { kind: "position", x: -6, z: 8 }, relation: { kind: "at" } });
+
+    expect(
+      application.resolveSpatialTarget({
+        anchor: { kind: "position", x: 100, z: 200 },
+        frame: "viewer",
+        relation: { kind: "offset", forwardMetres: 5, rightMetres: -3 },
+        placement: { snapTo: "terrain" }
+      })
+    ).toMatchObject({ anchor: { kind: "position", x: 103, z: 205 }, relation: { kind: "at" } });
+  });
+
   it("models one tree as an atomic asset and a forest as one aggregate asset", async () => {
     const { engine } = createHarness();
     const application = new SeedWorldAgentApplication(engine);

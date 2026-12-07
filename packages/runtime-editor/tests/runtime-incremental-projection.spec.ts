@@ -836,3 +836,45 @@ it("rejects a new binding drift during activation and repairs it on retry", asyn
   expect(f.component(f.c).value).toBe(6);
   expect(f.projection.requiresRecovery).toBe(false);
 });
+
+it("rebinds stable references in components added to a replaced linked prefab", async () => {
+  const prefabPath = "linked.prefab";
+  const format = {
+    validate(text: string) { JSON.parse(text); },
+    references() { return []; }
+  };
+  const f = await historyFixture(new Map([["Prefab", format]]));
+  cleanups.push(f.dispose);
+  vi.spyOn(f.scene.engine.resourceManager, "getResourceByRef").mockImplementation(async () => ({
+    instantiateSceneRoot: () => new Entity(f.scene.engine, "Linked")
+  }) as any);
+  let first = "", second = "", linked = "";
+  const seed = f.editor.beginEdit("seed", f.signal);
+  await seed.run(({ draft, edited }) => {
+    draft.create({ virtualPath: prefabPath, path: prefabPath, type: "Prefab" }, JSON.stringify({
+      asset: { version: "2.0" }, root: "root", entities: [{ id: "root" }], components: []
+    }));
+    const edit = new RuntimeSceneEdit(draft, scenePath);
+    const host = edit.create({ name: "Host" }).id;
+    first = edit.addComponent(host, { type: "IncrementalProbe", props: { value: 2 } }).id;
+    second = edit.addComponent(host, { type: "IncrementalProbe", props: { value: 3 } }).id;
+    linked = edit.create({ name: "Linked", prefab: prefabPath }).id;
+    edit.addComponent(linked, { type: "IncrementalProbe", props: { target: { $component: first } } });
+    edited();
+  });
+  await f.commit(seed);
+  const projection = f.editor.projection;
+  const reference = () => projection.entity(linked)!.getComponent(Probe)!.target;
+  expect(reference()).toBe(projection.component(first));
+
+  const replace = f.editor.beginEdit("replace-first", f.signal);
+  await replace.run(({ draft, edited }) => {
+    new RuntimeSceneEdit(draft, scenePath).reconcileComponent(first, {}, ["value"]);
+    edited();
+  });
+  await f.commit(replace);
+  expect(projection.component(first)!.entity.getComponents(Probe, [])).toEqual([
+    projection.component(second), projection.component(first)
+  ]);
+  expect(reference()).toBe(projection.component(first));
+});

@@ -18,7 +18,8 @@ export class SeedWorldVisualQuery {
   private pending?: Promise<boolean>;
   private readonly cached = new Map<string, { distance: number; at: number; generation: number }>();
   private generation = 0;
-  private cachedWorld?: unknown;
+  private cachedWorldRef?: WeakRef<object>;
+  private cachedWorldPrimitive?: unknown;
   private cachedRevision?: number | string;
   private lastHintSubmit = -Infinity;
   private readonly hints = new Map<string, { blocked: boolean; at: number; origin: Ray["origin"] }>();
@@ -67,11 +68,18 @@ export class SeedWorldVisualQuery {
   private synchronizeWorld(): void {
     const world = this.world();
     const revision = this.revision();
-    if (world !== this.cachedWorld || revision !== this.cachedRevision) {
+    const prevWorld = this.cachedWorldRef ? this.cachedWorldRef.deref() : this.cachedWorldPrimitive;
+    if (world !== prevWorld || revision !== this.cachedRevision) {
       this.cached.clear();
       this.hints.clear();
       this.hintRequests.clear();
-      this.cachedWorld = world;
+      if (world && (typeof world === "object" || typeof world === "function")) {
+        this.cachedWorldRef = new WeakRef(world as object);
+        this.cachedWorldPrimitive = undefined;
+      } else {
+        this.cachedWorldRef = undefined;
+        this.cachedWorldPrimitive = world;
+      }
       this.cachedRevision = revision;
     }
   }
@@ -308,7 +316,8 @@ export class SeedWorldVisualQuery {
     this.cached.clear();
     this.hints.clear();
     this.hintRequests.clear();
-    this.cachedWorld = undefined;
+    this.cachedWorldRef = undefined;
+    this.cachedWorldPrimitive = undefined;
     this.picker.dispose();
   }
 }

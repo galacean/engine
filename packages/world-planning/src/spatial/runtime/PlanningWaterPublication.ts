@@ -33,13 +33,35 @@ function nonSurfaceIntent(document: PlanningDocument, includeAuthoringContent = 
   delete value.waterAuthoringVersion;
   delete value.layoutOverrides;
   delete value.placementState;
+  const referencedIds = new Set<string>();
   for (const entity of Object.values(value.entities)) {
+    if (entity.parent) referencedIds.add(entity.parent);
+    for (const component of Object.values(entity.components)) {
+      if (component?.base?.entity) referencedIds.add(component.base.entity);
+    }
+  }
+  for (const [id, entity] of Object.entries(value.entities)) {
+    const hadWaterComponent = Boolean(entity.components.lakes || entity.components.rivers);
     delete entity.components.lakes;
     delete entity.components.rivers;
+    // Creating, editing, or removing a pure water entity (authored or lazily materialized
+    // generated river/lake) adds or removes an entity shell under "world" whose only components
+    // were `rivers` / `lakes`. Drop that empty shell so water-only transactions stay local-native.
+    if (
+      hadWaterComponent &&
+      id !== "world" &&
+      entity.parent === "world" &&
+      !referencedIds.has(id) &&
+      Object.keys(entity.components).length === 0
+    ) {
+      delete value.entities[id];
+    }
   }
-  for (const edit of Object.values(value.passthrough.edits)) {
+  for (const [id, edit] of Object.entries(value.passthrough.edits)) {
+    const hadWaterEdit = Boolean(edit.lakes || edit.rivers);
     delete edit.lakes;
     delete edit.rivers;
+    if (hadWaterEdit && Object.keys(edit).length === 0) delete value.passthrough.edits[id];
   }
   delete value.passthrough.parameters.lakes;
   delete value.passthrough.parameters.rivers;
@@ -215,6 +237,13 @@ export function planningWaterImpactBounds(
     )
   };
 }
+
+/** The population retains this sampler after publication. Scope both callbacks to the accepted geometry. */
+function createWaterContactSampler(plan: IslandPlan, fields: SeedWorldFields): (x: number, z: number) => boolean {
+  const query = createPlanningWaterQuery(plan, (p) => sampleSeedWorldHeight(fields, p.x, p.z) ?? 0);
+  return (x, z) => query(x, z).water;
+}
+
 export async function preparePlanningWaterImpact(
   previous: PublishedPlanningSeedScene,
   result: SemanticResult,
@@ -299,10 +328,10 @@ export async function preparePlanningWaterImpact(
     // Habitat/distance propagation can extend beyond the edited shoreline. Include exact changed ecology texels.
     const resolution = data.fields.surfaceResolution;
     const include = (before: ArrayLike<number> | undefined, after: ArrayLike<number> | undefined, channels = 1) => {
-      if (!before?.length && !after?.length) return;
+      if (!before?.length && !after?.length) return false;
       if (!before || !after) throw Error("Terrain patch lattice mismatch");
       const rectangle = terrainChangedRectangle(before, after, resolution, resolution, channels);
-      if (!rectangle) return;
+      if (!rectangle) return false;
       const step = data.fields.sizeMetres / (resolution - 1);
       bounds.minimumX = Math.min(bounds.minimumX, Math.max(0, (rectangle.x - 1) * step));
       bounds.minimumZ = Math.min(bounds.minimumZ, Math.max(0, (rectangle.z - 1) * step));
@@ -314,9 +343,12 @@ export async function preparePlanningWaterImpact(
         bounds.maximumZ,
         Math.min(plan.parameters.depth, (rectangle.z + rectangle.height) * step)
       );
+      return true;
     };
+    let waterMaskChanged = false;
     for (const key of ["waterMask", "wetness", "habitat", "wetlandWeight", "rockySlopeWeight"] as const) {
-      include(previous.data.fields[key], data.fields[key]);
+      const changed = include(previous.data.fields[key], data.fields[key]);
+      if (key === "waterMask") waterMaskChanged = changed;
       await yieldSeedWorldPreparationTask();
       signal.throwIfAborted();
     }
@@ -329,6 +361,15 @@ export async function preparePlanningWaterImpact(
     mark("nativeFieldsMs");
     await yieldSeedWorldPreparationTask();
     signal.throwIfAborted();
+    const heightsChanged =
+      previous.data.fields.heightDecode?.offset !== data.fields.heightDecode?.offset ||
+      previous.data.fields.heightDecode?.scale !== data.fields.heightDecode?.scale ||
+      terrainChangedRectangle(
+        previous.data.fields.heightSamples,
+        data.fields.heightSamples,
+        data.fields.heightResolution,
+        data.fields.heightResolution
+      ) !== undefined;
     // Settle any in-flight local height tween to its final canonical state before staging a new
     // TerrainClipmap prepareRegionUpdate so patchEpoch and oldSamples stay strictly consistent.
     previous.world.settleLocalHeightTransition?.();
@@ -343,6 +384,7 @@ export async function preparePlanningWaterImpact(
     );
     terrainNormalSamples = undefined;
     if (
+      heightsChanged &&
       previous.world.exactPrefabs?.exactInstances.length &&
       typeof previous.world.applyAuthoringHeightPatch === "function"
     ) {
@@ -365,7 +407,6 @@ export async function preparePlanningWaterImpact(
       signal,
       previous.data.population
     );
-    const query = createPlanningWaterQuery(plan, (p) => sampleSeedWorldHeight(data.fields, p.x, p.z) ?? 0);
     const waterAreas = planningChangedWaterAreas(previous.plan, plan);
     const prevRiverBed = previous.data.surfaceIntent.riverBedCoverage;
     const nextRiverBed = data.surfaceIntent.riverBedCoverage;
@@ -393,7 +434,7 @@ export async function preparePlanningWaterImpact(
         population,
         bounds,
         signal,
-        (x, z) => query(x, z).water,
+        createWaterContactSampler(plan, data.fields),
         previous.world.waterGrassCoverage(data.fields, data.surfaceIntent),
         waterAreas
       )
@@ -417,11 +458,12 @@ export async function preparePlanningWaterImpact(
         previous.world.population.prepareRockGrass(
           rockGrassPlacements(plan, solids.formations),
           rockGrassExclusions(plan, data.fields, dependencies.submerged),
-          true
+          true,
+          heightsChanged || waterMaskChanged || waterAreas.length > 0 || Boolean(replacement)
         )
       );
     mark("rockGrassMs");
-    if (previous.masonry)
+    if (previous.masonry && (heightsChanged || Boolean(replacement)))
       updates.push(await previous.masonry.prepareTerrain({ data, revision }, signal, replacement?.solids.formations));
     mark("masonryTerrainMs");
     const prevTreeVariations = JSON.stringify(
@@ -453,7 +495,10 @@ export async function preparePlanningWaterImpact(
         /* Ignore if template runtime was disposed during an in-flight tween. */
       }
     };
-    if (previous.template && typeof previous.template.prepareRockGrounding === "function") {
+    const templateNeedsGrounding =
+      (heightsChanged || Boolean(replacement)) &&
+      Boolean(previous.template && typeof previous.template.prepareRockGrounding === "function");
+    if (templateNeedsGrounding) {
       const prevFields = previous.data.fields;
       updates.push({
         commit: () => groundTemplateOnFields(data.fields),
@@ -462,57 +507,51 @@ export async function preparePlanningWaterImpact(
         discard() {}
       });
     }
-    if (typeof previous.world.playLocalHeightTransition === "function") {
+    let startPresentation: (() => void) | undefined;
+    const world = previous.world;
+    if (heightsChanged && typeof world.playLocalHeightTransition === "function") {
       const previousFields = previous.data.fields;
       const finalFields = data.fields;
       const vegetation = previous.vegetation;
       const activeSolids = solids;
       const durationSeconds = dependencies?.terrainTransitionDurationSeconds;
-      updates.push({
-        commit: () =>
-          previous.world.playLocalHeightTransition(
-            previousFields,
-            finalFields,
-            bounds,
-            durationSeconds,
-            (fields) => {
-              if (vegetation) {
-                try {
-                  vegetation.prepareGrounding(fields, undefined, undefined, bounds).commit();
-                } catch {
-                  /* Ignore if vegetation is disposed or concurrently staging another grounding transaction. */
-                }
+      const onTerrainTweenComplete = dependencies?.onTerrainTweenComplete;
+      const onTerrainTweenFrame = dependencies?.onTerrainTweenFrame;
+      startPresentation = () =>
+        world.playLocalHeightTransition(
+          previousFields,
+          finalFields,
+          bounds,
+          durationSeconds,
+          (fields) => {
+            if (vegetation) {
+              try {
+                vegetation.prepareGrounding(fields, undefined, undefined, bounds).commit();
+              } catch {
+                /* Ignore if vegetation is disposed or concurrently staging another grounding transaction. */
               }
-              if (activeSolids && typeof activeSolids.prepare === "function" && activeSolids.sourcePlan) {
-                try {
-                  const presented = planningPresentedSolids(activeSolids.sourcePlan, fields, finalFields);
-                  activeSolids.prepare(presented).commit();
-                } catch {
-                  /* Ignore if solids were replaced or disposed during an in-flight tween. */
-                }
+            }
+            if (activeSolids && typeof activeSolids.prepare === "function" && activeSolids.sourcePlan) {
+              try {
+                const presented = planningPresentedSolids(activeSolids.sourcePlan, fields, finalFields);
+                activeSolids.prepare(presented).commit();
+              } catch {
+                /* Ignore if solids were replaced or disposed during an in-flight tween. */
               }
-              groundTemplateOnFields(fields);
-              dependencies?.onTerrainTweenFrame?.(fields);
-            },
-            dependencies?.onTerrainTweenComplete
-          ),
-        rollback() {},
-        finalize() {},
-        discard() {}
-      });
-    } else if (typeof previous.world.playTerrainEditWave === "function") {
+            }
+            onTerrainTweenFrame?.(fields);
+          },
+          onTerrainTweenComplete
+        );
+    } else if (heightsChanged && typeof world.playTerrainEditWave === "function") {
       const previousFields = previous.data.fields;
-      updates.push({
-        commit: () => previous.world.playTerrainEditWave(previousFields, data.fields),
-        rollback() {},
-        finalize() {},
-        discard() {}
-      });
+      startPresentation = () => world.playTerrainEditWave(previousFields, data.fields);
     }
     signal.throwIfAborted();
     return {
       data,
       updates,
+      ...(startPresentation ? { startPresentation } : {}),
       bounds,
       timings,
       ...(replacement ? { solids: replacement.solids } : {}),

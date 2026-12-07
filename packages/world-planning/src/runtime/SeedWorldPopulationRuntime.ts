@@ -1774,7 +1774,8 @@ export class SeedWorldPopulationRuntime {
   prepareRockGrass(
     placements: readonly RockGrassPlacement[],
     allowed: RockGrassSampling["allowed"],
-    reversible = false
+    reversible = false,
+    refresh = reversible
   ) {
     this._generatedRockGrass ??= new RockGrassPatches<DetailPopulationBatch>({
       create: (transforms, key, origin, patch) => {
@@ -1817,7 +1818,7 @@ export class SeedWorldPopulationRuntime {
       destroy: (batch) => this._retireRockSurfaceGrassBatch(batch)
     });
     const grass = reversible
-      ? this._generatedRockGrass.prepareReversible(placements, allowed, true)
+      ? this._generatedRockGrass.prepareReversible(placements, allowed, refresh)
       : this._generatedRockGrass.prepare(placements, allowed);
     const changed =
       placements.length !== this._grassRockPlacements.length ||
@@ -2100,6 +2101,18 @@ export class SeedWorldPopulationRuntime {
     }
   }
 
+  /** Materials owned by population that may borrow Terrain normal atlases. */
+  getTerrainBoundMaterials(): readonly Material[] {
+    const materials: Material[] = [];
+    for (const material of this._detailMaterials.values()) {
+      if (!material.destroyed) materials.push(material);
+    }
+    if (this._forwardGrassMaterial && !this._forwardGrassMaterial.destroyed) {
+      materials.push(this._forwardGrassMaterial);
+    }
+    return materials;
+  }
+
   /**
    * Returns immutable Producer-owned sparse instances for semantic world queries.
    * Dense grass and flower fields intentionally remain addressable as Brush resources rather than per-blade objects.
@@ -2354,17 +2367,28 @@ export class SeedWorldPopulationRuntime {
     validateDetailCompactionInputs(layout, fields);
     if (layout.treeInstances.length || this._populationLayout.treeInstances.length)
       throw Error("Water patch requires independently owned woody vegetation");
-    const baseLayout = layout,
-      oldBase = this._groundCoverBase;
-    layout = excludeSeedWorldGroundCover(layout, fields, [...this._groundCoverExclusions.values()].flat());
-    const oldFields = { ...this._fields },
-      oldLayout = this._populationLayout;
-    const oldCoverage = this._grassSurfaceCoverage,
-      oldWater = this._grassContactIsWater;
+    let baseLayout: SeedWorldPopulationPreview | undefined = layout,
+      oldBase: SeedWorldPopulationPreview | undefined = this._groundCoverBase;
+    let nextLayout: SeedWorldPopulationPreview | undefined = excludeSeedWorldGroundCover(
+      layout,
+      fields,
+      [...this._groundCoverExclusions.values()].flat()
+    );
+    let nextFields: SeedWorldFields | undefined = fields;
+    let nextWaterContact: ((x: number, z: number) => boolean) | undefined = waterContact;
+    let nextCoverage: SeedWorldGrassCoverageSampler | undefined = coverage;
+    let oldFields: SeedWorldFields | undefined = { ...this._fields },
+      oldLayout: SeedWorldPopulationPreview | undefined = this._populationLayout;
+    let oldCoverage: SeedWorldGrassCoverageSampler | undefined = this._grassSurfaceCoverage,
+      oldWater: ((x: number, z: number) => boolean) | undefined = this._grassContactIsWater;
     const dirty = populationCellIdsForBounds(this._fields, bounds);
-    const residency = [...this._detailCells.cells];
-    const activity = new Map(residency.map((cell) => [cell, cell.resource.root.isActive]));
-    const staged: {
+    let residency: SeedWorldResidentPopulationCell<DetailPopulationCellResource>[] | undefined = [
+      ...this._detailCells.cells
+    ];
+    let activity: Map<SeedWorldResidentPopulationCell<DetailPopulationCellResource>, boolean> | undefined = new Map(
+      residency.map((cell) => [cell, cell.resource.root.isActive])
+    );
+    let staged: {
       cell: SeedWorldResidentPopulationCell<DetailPopulationCellResource>;
       next: SeedWorldResidentPopulationCell<DetailPopulationCellResource>;
     }[] = [];
@@ -2381,13 +2405,13 @@ export class SeedWorldPopulationRuntime {
         if (
           waterAreas &&
           !waterContactChanged &&
-          !seedWorldWaterDetailCellChanged(cell.data, this._fields, fields, this._populationLayout, layout)
+          !seedWorldWaterDetailCellChanged(cell.data, this._fields, fields, this._populationLayout, nextLayout)
         )
           continue;
-        const resource = this._createDetailCellResource(cell.data, fields, layout, true);
+        const resource = this._createDetailCellResource(cell.data, fields, nextLayout, true);
         const next = { data: cell.data, resource };
         staged.push({ cell, next });
-        resource.compactionTask = this._createDetailCompactionTask(layout);
+        resource.compactionTask = this._createDetailCompactionTask(nextLayout);
         while (!resource.compactionTask.ready) {
           const deadline = performance.now() + WATER_PREPARATION_SLICE_MILLISECONDS;
           // The small chunk bounds cancellation/CPU work, not scheduling. Yield once per time slice;
@@ -2398,7 +2422,7 @@ export class SeedWorldPopulationRuntime {
               next,
               DETAIL_COMPACTION_CHUNK_CANDIDATES,
               fields,
-              layout,
+              nextLayout,
               waterContact,
               coverage
             );
@@ -2415,10 +2439,25 @@ export class SeedWorldPopulationRuntime {
       for (const c of staged) this._disposeDetailCellResource(c.next.resource);
       throw error;
     }
-    const swap = this._detailCells.prepareResidentResources(
-      new Map(staged.map((c) => [c.cell.data.id, c.next.resource]))
-    );
+    let swap: ReturnType<typeof this._detailCells.prepareResidentResources> | undefined =
+      this._detailCells.prepareResidentResources(new Map(staged.map((c) => [c.cell.data.id, c.next.resource])));
     let state: "prepared" | "committed" | "finished" = "prepared";
+    const clearReferences = () => {
+      staged = [];
+      residency = undefined;
+      activity = undefined;
+      swap = undefined;
+      baseLayout = undefined;
+      oldBase = undefined;
+      nextLayout = undefined;
+      nextFields = undefined;
+      nextWaterContact = undefined;
+      nextCoverage = undefined;
+      oldFields = undefined;
+      oldLayout = undefined;
+      oldCoverage = undefined;
+      oldWater = undefined;
+    };
     const setVisible = (entry: SeedWorldResidentPopulationCell<DetailPopulationCellResource>, active: boolean) => {
       entry.resource.root.isActive = active;
       if (active) this._updateDetailBatchVisibility(entry, this._camera.entity.transform.worldPosition);
@@ -2435,16 +2474,16 @@ export class SeedWorldPopulationRuntime {
         } catch (error) {
           errors.push(error);
         }
-      swap.rollback();
-      Object.assign(this._fields, oldFields);
-      this._populationLayout = oldLayout;
+      swap?.rollback();
+      if (oldFields) Object.assign(this._fields, oldFields);
+      if (oldLayout) this._populationLayout = oldLayout;
       this._groundCoverBase = oldBase;
       this._grassSurfaceCoverage = oldCoverage;
       this._grassContactIsWater = oldWater;
       this._forwardGrass?.invalidateMask();
       for (const c of staged)
         try {
-          setVisible(c.cell, activity.get(c.cell) ?? false);
+          setVisible(c.cell, activity?.get(c.cell) ?? false);
         } catch (error) {
           errors.push(error);
         }
@@ -2458,24 +2497,25 @@ export class SeedWorldPopulationRuntime {
           throw Error("Stale water population");
         signal.throwIfAborted();
         if (
+          !residency ||
           this._detailCells.cells.length !== residency.length ||
-          this._detailCells.cells.some((cell, i) => cell !== residency[i])
+          this._detailCells.cells.some((cell, i) => cell !== residency![i])
         )
           throw Error("Water population residency changed during preparation");
-        swap.commit();
+        swap!.commit();
         this._detailCells.invalidatePending();
         state = "committed";
         try {
-          Object.assign(this._fields, fields);
-          this._populationLayout = layout;
+          if (nextFields) Object.assign(this._fields, nextFields);
+          if (nextLayout) this._populationLayout = nextLayout;
           this._groundCoverBase = baseLayout;
-          this._grassSurfaceCoverage = coverage;
-          this._grassContactIsWater = waterContact;
+          this._grassSurfaceCoverage = nextCoverage;
+          this._grassContactIsWater = nextWaterContact;
           this._forwardGrass?.invalidateMask();
           for (const c of staged) {
             setVisible(c.cell, false);
             c.next.resource.detailsActive = c.cell.resource.detailsActive;
-            setVisible(c.next, activity.get(c.cell) ?? false);
+            setVisible(c.next, activity?.get(c.cell) ?? false);
           }
           this._terrainOcclusionCuller.invalidate();
         } catch (error) {
@@ -2487,13 +2527,17 @@ export class SeedWorldPopulationRuntime {
       finalize: () => {
         if (state !== "committed") throw Error("Population patch not committed");
         state = "finished";
-        for (const c of staged) this._disposeDetailCellResource(c.cell.resource);
+        const retired = staged;
+        clearReferences();
+        for (const c of retired) this._disposeDetailCellResource(c.cell.resource);
       },
       discard: () => {
         if (state === "finished") return;
         rollback();
         state = "finished";
-        for (const c of staged) this._disposeDetailCellResource(c.next.resource);
+        const aborted = staged;
+        clearReferences();
+        for (const c of aborted) this._disposeDetailCellResource(c.next.resource);
       }
     };
   }

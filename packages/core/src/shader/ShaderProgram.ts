@@ -17,6 +17,8 @@ import { InstanceBufferLayout, ShaderFactory } from "./ShaderFactory";
  */
 export class ShaderProgram implements IPlatformShaderProgram {
   private static _counter: number = 0;
+  private static _attributeLayoutCounter: number = 1;
+  private static _attributeLayoutMap: Map<string, number> = new Map();
 
   private static _addLineNum(str: string) {
     const lines = str.split("\n");
@@ -51,6 +53,7 @@ export class ShaderProgram implements IPlatformShaderProgram {
   }
 
   id: number;
+  attributeLayoutId: number = 0;
 
   readonly sceneUniformBlock: ShaderUniformBlock = new ShaderUniformBlock();
   readonly cameraUniformBlock: ShaderUniformBlock = new ShaderUniformBlock();
@@ -408,12 +411,12 @@ export class ShaderProgram implements IPlatformShaderProgram {
     }
 
     gl.linkProgram(program);
-    if (!this._pendingCompilation) gl.validateProgram(program);
 
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
 
     if (!this._pendingCompilation && !gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+      gl.validateProgram(program);
       const log = this._collectProgramErrorLog(program);
       this._errorLog = log;
       if (Logger.isEnabled) {
@@ -684,9 +687,20 @@ export class ShaderProgram implements IPlatformShaderProgram {
     });
     this._groupConflictVersion = ShaderProperty._groupConflictVersion;
 
+    const layoutParts: string[] = [];
     attributeInfos.forEach(({ name }) => {
-      this.attributeLocation[name] = gl.getAttribLocation(program, name);
+      const loc = gl.getAttribLocation(program, name);
+      this.attributeLocation[name] = loc;
+      if (loc >= 0) layoutParts.push(`${name}:${loc}`);
     });
+    layoutParts.sort();
+    const layoutKey = layoutParts.join("|");
+    let layoutId = ShaderProgram._attributeLayoutMap.get(layoutKey);
+    if (layoutId === undefined) {
+      layoutId = ShaderProgram._attributeLayoutCounter++;
+      ShaderProgram._attributeLayoutMap.set(layoutKey, layoutId);
+    }
+    this.attributeLayoutId = layoutId;
 
     // Record uniform block indices and bind binding points
     if (needsUniformBlockReflection) {

@@ -633,7 +633,7 @@ export class SeedWorldTerrainRuntime {
           firstLod: farLod,
           nearTransitionMacro: "MATERIAL_TERRAIN_DETAIL_TRANSITION",
           farMacro: "MATERIAL_TERRAIN_FAR",
-          configureMaterial: (material) => bindSeedTerrainMaterialState(material, terrainMaterialState)
+          configureMaterial: createTerrainMaterialStateConfigurer(terrainMaterialState)
         }
       );
       const decorationsRoot = root.createChild("Decorations");
@@ -1107,15 +1107,28 @@ export class SeedWorldTerrainRuntime {
       terrain.discard();
       throw error;
     }
-    const grass = [...this._grassAppearanceMaterials.keys()].map((material) => {
-      const old = material.shaderData.getTexture("material_GrassTerrainNormalAtlas");
+    const grassMaterials = new Set<Material>(this._grassAppearanceMaterials.keys());
+    for (const material of this.population.getTerrainBoundMaterials()) {
+      if (
+        material.shaderData.getTexture("material_GrassTerrainNormalAtlas") ||
+        material.shaderData.getTexture("material_TerrainNormalAtlas")
+      ) {
+        grassMaterials.add(material);
+      }
+    }
+    const grass = [...grassMaterials].map((material) => {
+      const oldGrass = material.shaderData.getTexture("material_GrassTerrainNormalAtlas");
+      const oldTerrain = material.shaderData.getTexture("material_TerrainNormalAtlas");
       return {
-        commit: () =>
-          material.shaderData.setTexture(
-            "material_GrassTerrainNormalAtlas",
-            this.clipmap.renderMaterials[0].shaderData.getTexture("material_TerrainNormalAtlas")
-          ),
-        rollback: () => material.shaderData.setTexture("material_GrassTerrainNormalAtlas", old)
+        commit: () => {
+          const nextNormal = this.clipmap.renderMaterials[0].shaderData.getTexture("material_TerrainNormalAtlas");
+          if (oldGrass) material.shaderData.setTexture("material_GrassTerrainNormalAtlas", nextNormal);
+          if (oldTerrain) material.shaderData.setTexture("material_TerrainNormalAtlas", nextNormal);
+        },
+        rollback: () => {
+          if (oldGrass) material.shaderData.setTexture("material_GrassTerrainNormalAtlas", oldGrass);
+          if (oldTerrain) material.shaderData.setTexture("material_TerrainNormalAtlas", oldTerrain);
+        }
       };
     });
     const transaction = reversibleTerrainSteps([terrain, relief, ...grass]);
@@ -1814,6 +1827,10 @@ export function applySeedWorldTerrainAppearance(material: Material, field: SeedW
     roadColor: SEED_WORLD_ROAD_COLOR_DEFAULT,
     farLod: 2
   });
+}
+
+function createTerrainMaterialStateConfigurer(state: SeedWorldTerrainMaterialState): (material: Material) => void {
+  return (material) => bindSeedTerrainMaterialState(material, state);
 }
 
 function bindSeedTerrainMaterialState(material: Material, state: SeedWorldTerrainMaterialState): void {

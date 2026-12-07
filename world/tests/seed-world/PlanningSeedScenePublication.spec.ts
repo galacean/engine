@@ -1446,13 +1446,17 @@ it("publishes complex local terrain with retained native owners, new navigation/
   const candidate = await f.owner.prepareWaterImpact(f.plan(2), async () => ({
     data,
     updates: [update],
+    startPresentation: () => {
+      expect(f.owner.current?.data).toBe(data);
+      events.push("presentation");
+    },
     bounds: { minimumX: 0, minimumZ: 0, maximumX: 100, maximumZ: 100 },
     preparationMs: 0
   }));
   expect(f.owner.current).toBe(previous);
   expect(terrain).toBe(1);
   const next = candidate.commit();
-  expect(events).toEqual(["terrain", "water"]);
+  expect(events).toEqual(["terrain", "water", "presentation"]);
   for (const key of ["world", "solids", "masonry", "vegetation", "playerBookmark"] as const)
     expect(next[key]).toBe(previous[key]);
   expect(next.data).toBe(data);
@@ -1478,15 +1482,18 @@ it.each(["terrain", "water"])("restores the entire complex scene when %s mutates
     discard: vi.fn(),
     finalize: vi.fn()
   };
+  const startPresentation = vi.fn();
   const candidate = await f.owner.prepareWaterImpact(f.plan(2), async () => ({
     data,
     updates: [update],
+    startPresentation,
     bounds: { minimumX: 0, minimumZ: 0, maximumX: 100, maximumZ: 100 },
     preparationMs: 0
   }));
   if (stage === "water") f.state.failVisibility = true;
   expect(() => candidate.commit()).toThrow();
   expect(terrain).toBe(1);
+  expect(startPresentation).not.toHaveBeenCalled();
   expect(f.owner.current).toBe(previous);
   f.assertScene(1);
   f.state.failVisibility = false;

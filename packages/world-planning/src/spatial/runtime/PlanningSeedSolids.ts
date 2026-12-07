@@ -89,39 +89,78 @@ export async function createPlanningSeedSolids(
   }
   const ownedBridge = bridgesView;
   const pickMaterials: Material[] = [];
-  const bridgeBatches = (() => {
-    try {
-      return plan.bridges.flatMap((bridge) => {
-        const entity = ownedBridge.root.findByName(bridge.id);
-        return (entity?.getComponentsIncludeChildren(MeshRenderer, []) ?? []).map((renderer) => {
-          const original = renderer.getMaterial()!;
-          const picking = original.clone();
-          pickMaterials.push(picking);
-          picking.shader = Shader.find("Planning/BridgePick") ?? Shader.create(bridgePickShader);
-          picking.shaderData.setFloat("material_WorldPickDepthCompare", CompareFunction.LessEqual);
-          const batch = new SeedWorldArrayPickBatch(renderer);
-          batch.id = bridge.id;
-          batch.count = 1;
-          return Object.assign(batch, {
-            prepare: () => renderer.setMaterial(picking),
-            restore: () => renderer.setMaterial(original)
-          });
+  const bridgeBatches = createBridgePickBatches(plan.bridges, ownedBridge, pickMaterials, rocks, root);
+  const ownedRocks = rocks;
+  const bridgeTransfer = preparePlanningBridgeTransfer(ownedBridge, root);
+  return createPlanningSeedSolidsHandle(
+    root,
+    bridgeKey,
+    ownedBridge,
+    ownedRocks,
+    pickMaterials,
+    bridgeBatches,
+    bridgeTransfer,
+    plan,
+    options.sourcePlan ?? plan,
+    options.formations ?? []
+  );
+}
+
+type BridgePickBatch = SeedWorldArrayPickBatch & {
+  prepare(): void;
+  restore(): void;
+};
+
+function createBridgePickBatches(
+  bridges: IslandPlan["bridges"],
+  ownedBridge: SuspensionBridgeView,
+  pickMaterials: Material[],
+  rocks: RockFormationView,
+  root: Entity
+): BridgePickBatch[] {
+  try {
+    return bridges.flatMap((bridge) => {
+      const entity = ownedBridge.root.findByName(bridge.id);
+      return (entity?.getComponentsIncludeChildren(MeshRenderer, []) ?? []).map((renderer) => {
+        const original = renderer.getMaterial()!;
+        const picking = original.clone();
+        pickMaterials.push(picking);
+        picking.shader = Shader.find("Planning/BridgePick") ?? Shader.create(bridgePickShader);
+        picking.shaderData.setFloat("material_WorldPickDepthCompare", CompareFunction.LessEqual);
+        const batch = new SeedWorldArrayPickBatch(renderer);
+        batch.id = bridge.id;
+        batch.count = 1;
+        return Object.assign(batch, {
+          prepare: () => renderer.setMaterial(picking),
+          restore: () => renderer.setMaterial(original)
         });
       });
-    } catch (error) {
-      for (const material of pickMaterials) material.destroy();
-      rocks.dispose();
-      ownedBridge.dispose();
-      root.destroy();
-      throw error;
-    }
-  })();
-  const ownedRocks = rocks;
-  let acceptedFormations = options.formations ?? [];
-  let acceptedPlan = plan,
-    canonicalPlan = options.sourcePlan ?? plan,
+    });
+  } catch (error) {
+    for (const material of pickMaterials) material.destroy();
+    rocks.dispose();
+    ownedBridge.dispose();
+    root.destroy();
+    throw error;
+  }
+}
+
+function createPlanningSeedSolidsHandle(
+  root: Entity,
+  bridgeKey: string,
+  ownedBridge: SuspensionBridgeView,
+  ownedRocks: RockFormationView,
+  pickMaterials: Material[],
+  bridgeBatches: readonly BridgePickBatch[],
+  bridgeTransfer: ReturnType<typeof preparePlanningBridgeTransfer>,
+  initialPlan: IslandPlan,
+  initialSourcePlan: IslandPlan,
+  initialFormations: readonly RockFormationMesh[]
+) {
+  let acceptedFormations = initialFormations;
+  let acceptedPlan = initialPlan,
+    canonicalPlan = initialSourcePlan,
     disposed = false;
-  const bridgeTransfer = preparePlanningBridgeTransfer(ownedBridge, root);
   return {
     root,
     bridgeKey,
@@ -153,19 +192,20 @@ export async function createPlanningSeedSolids(
       ownedRocks.setGrassCoveragePreview(enabled);
     },
     prepareWaterPlan(next: IslandPlan): PreparedTerrainUpdate {
-      const oldPlan = acceptedPlan,
-        oldCanonical = canonicalPlan;
+      let oldPlan: IslandPlan | undefined = acceptedPlan,
+        oldCanonical: IslandPlan | undefined = canonicalPlan,
+        nextPlan: IslandPlan | undefined = next;
       let committed = false,
         finished = false;
       return {
         commit() {
-          if (disposed || finished || committed || acceptedPlan !== oldPlan)
+          if (disposed || finished || committed || acceptedPlan !== oldPlan || !nextPlan)
             throw Error("Stale solid metadata candidate");
-          acceptedPlan = canonicalPlan = next;
+          acceptedPlan = canonicalPlan = nextPlan;
           committed = true;
         },
         rollback() {
-          if (committed) {
+          if (committed && oldPlan && oldCanonical) {
             acceptedPlan = oldPlan;
             canonicalPlan = oldCanonical;
             committed = false;
@@ -173,14 +213,20 @@ export async function createPlanningSeedSolids(
         },
         finalize() {
           finished = true;
+          oldPlan = undefined;
+          oldCanonical = undefined;
+          nextPlan = undefined;
         },
         discard() {
-          if (!finished && committed) {
+          if (!finished && committed && oldPlan && oldCanonical) {
             acceptedPlan = oldPlan;
             canonicalPlan = oldCanonical;
           }
           committed = false;
           finished = true;
+          oldPlan = undefined;
+          oldCanonical = undefined;
+          nextPlan = undefined;
         }
       };
     },

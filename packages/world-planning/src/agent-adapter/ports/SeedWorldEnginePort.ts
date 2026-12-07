@@ -167,7 +167,7 @@ export type SeedWorldKernelSpatialRelation =
 /** Shared coordinate language. Mutation Tools may read it, but only navigation may write viewer pose. */
 export interface SeedWorldKernelSpatialTarget {
   readonly anchor: SeedWorldKernelSpatialAnchor;
-  readonly frame?: "world" | "anchor-local";
+  readonly frame?: "world" | "anchor-local" | "viewer";
   readonly origin?: "feet" | "eyes" | "center" | "surface" | "bounds-nearest" | "bounds-center";
   readonly relation: SeedWorldKernelSpatialRelation;
   readonly placement?: Readonly<{
@@ -188,7 +188,7 @@ export interface SeedWorldKernelResolvedSpatialTarget {
   readonly resolvedFrom: Readonly<{
     anchor: SeedWorldKernelSpatialAnchor["kind"];
     relation: SeedWorldKernelSpatialRelation["kind"];
-    frame: "world" | "anchor-local";
+    frame: "world" | "anchor-local" | "viewer";
     origin: NonNullable<SeedWorldKernelSpatialTarget["origin"]>;
     snappedTo: "terrain" | "water-surface" | "none";
   }>;

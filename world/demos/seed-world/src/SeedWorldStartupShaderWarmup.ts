@@ -7,6 +7,8 @@ import {
   warmupSeedWorldRendererVariants,
   warmupSeedWorldShaderVariants,
   withSeedWorldGenerationRevealVariants,
+  withSeedWorldIblBlendVariants,
+  withSeedWorldWetClimateVariants,
   type SeedWorldRendererWarmupOptions,
   type SeedWorldShaderVariantEntry,
   type SeedWorldShaderWarmupReport
@@ -527,19 +529,25 @@ export async function runSeedWorldStartupShaderWarmup(
       const computeSecondaryVariants = (
         fullOpts: ReturnType<typeof buildFullWarmupOptions>
       ): readonly SeedWorldShaderVariantEntry[] => {
-        const allVariants = [
+        const baseSecondary = [
           ...ops.collectSeedWorldRendererVariants(
             deps.engine,
             deps.scene,
             deps.camera,
             deps.scene.rootEntities,
-            fullOpts
+            {
+              ...fullOpts,
+              includeOpaqueScreenSpaceReflection: true
+            }
           ),
           ...(coreMasonryInPrimary
             ? steadyMasonryPointLightVariants(deps.scene, primaryVariants, fullOpts.buildingPointLights)
             : []),
           ...collectDeferredBackgroundVariants()
         ];
+        // Expand IBL transition blend + wet climate (rain/snow) variants for idle background warmup
+        // so runtime time-of-day and weather edits never stall on synchronous shader compilation.
+        const allVariants = withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(baseSecondary));
         const missing = ops.findMissingSeedWorldShaderVariants(primaryVariants, allVariants);
         // Post-ready secondary collection warms steady-state exploration variants; skip offscreen
         // masonry entrance-ON variants because startup entrance never replays on offscreen LOD views.
@@ -687,26 +695,42 @@ export async function runSeedWorldStartupShaderWarmup(
           })
         )
       );
-      if (!parallelCompile) {
-        const variantKey = (entry: SeedWorldShaderVariantEntry) =>
-          `${entry.shader}/${entry.si}/${entry.pi}?${entry.macros.map((m) => `${m.n}=${m.v ?? ""}`).join(";")}`;
-        const seen = new Set(startupVariants.map(variantKey));
-        if (startupVariants.length > 0) {
-          for (const variant of withSeedWorldGenerationRevealVariants(startupVariants)) {
-            const key = variantKey(variant);
-            if (!seen.has(key)) {
-              seen.add(key);
-              deferredShaderVariants.push(variant);
-            }
-          }
-        }
-        for (const variant of collectDeferredBackgroundVariants()) {
+      const variantKey = (entry: SeedWorldShaderVariantEntry) =>
+        `${entry.shader}/${entry.si}/${entry.pi}?${entry.macros.map((m) => `${m.n}=${m.v ?? ""}`).join(";")}`;
+      const seen = new Set(startupVariants.map(variantKey));
+      const appendDeferred = (candidates: readonly SeedWorldShaderVariantEntry[]) => {
+        for (const variant of candidates) {
           const key = variantKey(variant);
           if (!seen.has(key)) {
             seen.add(key);
             deferredShaderVariants.push(variant);
           }
         }
+      };
+      if (startupVariants.length > 0) {
+        if (!parallelCompile) {
+          appendDeferred(withSeedWorldGenerationRevealVariants(startupVariants));
+        }
+        // Defer IBL blend, wet-climate (rain/snow), and opaque-SSR variants to post-ready background
+        // warmup so runtime time/weather edits avoid synchronous linkProgram freezes without slowing boot.
+        const envVariants = withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(startupVariants));
+        appendDeferred(envVariants);
+        if (!fullWarmupOptions.includeOpaqueScreenSpaceReflection) {
+          const opaqueSsrVariants = ops.collectSeedWorldRendererVariants(
+            deps.engine,
+            deps.scene,
+            deps.camera,
+            deps.scene.rootEntities,
+            {
+              ...fullWarmupOptions,
+              includeOpaqueScreenSpaceReflection: true
+            }
+          );
+          appendDeferred(withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(opaqueSsrVariants)));
+        }
+      }
+      if (!parallelCompile) {
+        appendDeferred(collectDeferredBackgroundVariants());
       }
     }
   } finally {

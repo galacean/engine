@@ -214,6 +214,29 @@ export function withSeedWorldIblBlendVariants(
   );
 }
 
+const SURFACE_CLIMATE_DRY = "SCENE_SURFACE_CLIMATE_DRY";
+const CLIMATE_TERRAIN_SHADER_PATTERN = /^Terrain\/(?:Terrain|Surface|Grass|Vegetation|Billboard)$/;
+const CLIMATE_WATER_SHADER_PATTERN = /^(?:Water|AIWorld)\/(?:HeightfieldWater|Lake)/;
+
+/** Prewarm both surface climates, including when the saved world starts wet. */
+export function withSeedWorldWetClimateVariants(
+  entries: readonly SeedWorldShaderVariantEntry[]
+): readonly SeedWorldShaderVariantEntry[] {
+  return normalizeSeedWorldShaderVariants(
+    entries.flatMap((entry) => {
+      if (entry.macros.some((macro) => macro.n === SURFACE_CLIMATE_DRY)) {
+        return [entry, { ...entry, macros: entry.macros.filter((macro) => macro.n !== SURFACE_CLIMATE_DRY) }];
+      }
+      // Only the climate-aware Forward/SSRReceiver passes need a dry variant.
+      const usesClimate =
+        (CLIMATE_TERRAIN_SHADER_PATTERN.test(entry.shader) &&
+          (entry.pi === 0 || (entry.shader === "Terrain/Terrain" && entry.pi === 1))) ||
+        (CLIMATE_WATER_SHADER_PATTERN.test(entry.shader) && entry.pi <= 1);
+      return usesClimate ? [entry, { ...entry, macros: [...entry.macros, { n: SURFACE_CLIMATE_DRY }] }] : [entry];
+    })
+  );
+}
+
 const MASONRY_RESIDENT_SHADER_PATTERN = /^Masonry\/[0-9a-f]{64}$/;
 
 function masonryDitherMacroForShader(shader: string): string | undefined {

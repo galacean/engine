@@ -1401,12 +1401,20 @@ export class PlanningNaturalVegetationRuntime {
     };
   }
   setLocalColors(colors: VegetationColors): void {
-    if (this.localColors === colors || (!this.localColors?.records.length && !colors.records.length)) return;
-    const changed = colors.changedSamples(this.localColors);
+    const previousColors = this.localColors;
+    if (previousColors === colors || (!previousColors?.records.length && !colors.records.length)) return;
+    const changed = colors.changedSamples(previousColors);
     const affected = (instance: LandscapePlantInstance) => {
       const sample = this.colorSample(instance);
       return !!sample && changed(sample);
     };
+    const touchesUnderstory = (record: (typeof colors.records)[number]) => {
+      const t = record.properties.target;
+      if (t.kind === "area") return t.targetKinds.some((k) => k === "shrub" || k === "flower");
+      return t.assetKind !== "tree" && t.assetKind !== "forest";
+    };
+    const understoryMayChange =
+      colors.records.some(touchesUnderstory) || (previousColors?.records.some(touchesUnderstory) ?? false);
     this.localColors = colors;
     const refresh = (plant: Plant) => {
       if (!affected(plant.instance)) return;
@@ -1422,7 +1430,9 @@ export class PlanningNaturalVegetationRuntime {
       }
     };
     for (const plant of this.treePool.values()) refresh(plant);
-    for (const cell of this.cells.values()) for (const plant of cell.plants) refresh(plant);
+    if (understoryMayChange) {
+      for (const cell of this.cells.values()) for (const plant of cell.plants) refresh(plant);
+    }
     for (const { plant } of this.instancedTreeEffects.values()) refresh(plant);
     // Retired woody records may be restored by undo after an edit to their pigment.
     const activeRecords = new Set(this.treeRecords);
@@ -1431,7 +1441,9 @@ export class PlanningNaturalVegetationRuntime {
     }
     const resolve = (instance: LandscapePlantInstance, materialId: string) => this.pigmentCode(instance, materialId);
     this.instancedTrees.refreshLocalColors(affected, resolve);
-    this.instancedUnderstory.refreshLocalColors(affected, resolve);
+    if (understoryMayChange) {
+      this.instancedUnderstory.refreshLocalColors(affected, resolve);
+    }
   }
 
   private colorSample(instance: LandscapePlantInstance): VegetationColorSample | undefined {
@@ -2416,7 +2428,11 @@ export class PlanningNaturalVegetationRuntime {
                   renderer.mesh = view.mesh;
                   applyUnderstoryBucketSpecToRenderer(renderer, spec);
                   warmupDisposables.push(() => {
-                    view.mesh.destroy();
+                    if (!renderer.destroyed) {
+                      renderer.mesh = null!;
+                      renderer.setMaterials([]);
+                    }
+                    view.mesh.destroy(true);
                     storage.instanceBuffer.destroy(true);
                   });
                   extraRenderers.push(renderer);
@@ -3101,6 +3117,14 @@ export class PlanningNaturalVegetationRuntime {
           }
         }
         destroyTree(stage);
+        previous.cells.clear();
+        previous.pool.clear();
+        previous.treeRecordPool.clear();
+        previous.trees.length = 0;
+        previous.treeRecords.length = 0;
+        replacements.clear();
+        created.length = 0;
+        retiredTrees.length = 0;
       },
       discard: () => {
         if (state === "finished") return;
@@ -3109,6 +3133,14 @@ export class PlanningNaturalVegetationRuntime {
         for (const tree of created) destroyTree(tree.root);
         for (const cell of replacements.values()) destroyTree(cell.root);
         destroyTree(stage);
+        previous.cells.clear();
+        previous.pool.clear();
+        previous.treeRecordPool.clear();
+        previous.trees.length = 0;
+        previous.treeRecords.length = 0;
+        replacements.clear();
+        created.length = 0;
+        retiredTrees.length = 0;
       }
     };
   }

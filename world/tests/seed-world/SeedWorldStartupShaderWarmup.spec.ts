@@ -17,7 +17,8 @@ import {
 } from "@galacean/engine-world-planning/world/SeedWorldShaderWarmup";
 import {
   findMissingSeedWorldShaderVariants,
-  withSeedWorldMasonryDitherVariants
+  withSeedWorldMasonryDitherVariants,
+  withSeedWorldWetClimateVariants
 } from "@galacean/engine-world-planning/world/SeedWorldShaderVariantCoverage";
 import { PlanningAnimalHost } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHost";
 import { runSeedWorldStartupShaderWarmup } from "../../demos/seed-world/src/SeedWorldStartupShaderWarmup";
@@ -285,7 +286,10 @@ describe("startup shader publication boundary", () => {
     expect(disposeMasonry).toHaveBeenCalledOnce();
     expect(disposeVegetation).toHaveBeenCalledOnce();
     expect(f.warmupVariants.mock.calls[0][2].signal).toBe(f.editorLifetime.signal);
-    expect(result.deferredShaderVariants).toEqual([{ shader: "Masonry/Brick", si: 0, pi: 0, macros: [] }]);
+    expect(result.deferredShaderVariants).toEqual([
+      { shader: "Terrain/Terrain", si: 0, pi: 0, macros: [{ n: "SCENE_SURFACE_CLIMATE_DRY" }] },
+      { shader: "Masonry/Brick", si: 0, pi: 0, macros: [] }
+    ]);
   });
   it("compiles all template variants synchronously before reveal when agentTrace=1 is requested", async () => {
     const disposeMasonry = vi.fn();
@@ -385,7 +389,10 @@ describe("startup shader publication boundary", () => {
     });
     expect(disposeMasonry).toHaveBeenCalledOnce();
     expect(disposeVegetation).toHaveBeenCalledOnce();
-    expect(result.deferredShaderVariants).toEqual([{ shader: "Masonry/Brick", si: 0, pi: 0, macros: [] }]);
+    expect(result.deferredShaderVariants).toEqual([
+      { shader: "Terrain/Terrain", si: 0, pi: 0, macros: [{ n: "SCENE_SURFACE_CLIMATE_DRY" }] },
+      { shader: "Masonry/Brick", si: 0, pi: 0, macros: [] }
+    ]);
   });
   it("promotes steady-state masonry variants paired with spawn-visible entrance variants and GlobalProxy ShadowCaster ahead of offscreen secondary variants when !parallelCompile", async () => {
     const entranceOn = {
@@ -439,12 +446,13 @@ describe("startup shader publication boundary", () => {
     f.animal.resolve();
     const result = await task;
 
-    expect(result.deferredShaderVariants.map((v) => `${v.shader}#${v.pi}`)).toEqual([
-      "Masonry/DistanceSurface#0",
-      "Masonry/GlobalProxy#0",
-      "Masonry/GlobalProxy#2",
-      "SeedWorld/PhotoCopy#0",
-      "Terrain/Vegetation#0"
+    expect(result.deferredShaderVariants).toEqual([
+      steadyState,
+      globalProxyShadow,
+      globalProxySteady,
+      photoCopy,
+      vegetation,
+      { ...vegetation, macros: [{ n: "SCENE_SURFACE_CLIMATE_DRY" }] }
     ]);
   });
 
@@ -772,8 +780,24 @@ describe("startup shader publication boundary", () => {
     expect(dispose).toHaveBeenCalledOnce();
     expect(f.warmup).not.toHaveBeenCalled();
   });
-  it("defers CRUD reveal/wave variants to deferredShaderVariants when KHR_parallel_shader_compile is unavailable", async () => {
+  it("expands both climates for affected passes without adding dry variants to unrelated shaders", () => {
+    const wetGrass = { shader: "Terrain/Grass", si: 0, pi: 0, macros: [] };
+    const dryGrass = { ...wetGrass, macros: [{ n: "SCENE_SURFACE_CLIMATE_DRY" }] };
+    const unrelated = { shader: "pbr", si: 0, pi: 0, macros: [] };
+    expect(withSeedWorldWetClimateVariants([wetGrass, dryGrass, unrelated])).toEqual(
+      expect.arrayContaining([wetGrass, dryGrass, unrelated])
+    );
+    expect(withSeedWorldWetClimateVariants([wetGrass, unrelated])).toHaveLength(3);
+  });
+  it("defers weather/SSR/IBL variants on Trace startup and CRUD reveal on synchronous GPUs", async () => {
     const capturedOptions: any[] = [];
+    const terrainWetSsr = {
+      shader: "Terrain/Terrain",
+      si: 0,
+      pi: 0,
+      macros: [{ n: "CAMERA_ENABLE_SSR" }, { n: "SCENE_USE_SPECULAR_ENV" }]
+    };
+    const collect = vi.fn<typeof collectSeedWorldRendererVariants>(() => [terrainWetSsr]);
     const run = (parallel: boolean) =>
       runSeedWorldStartupShaderWarmup({
         precompileShaders: true,
@@ -791,6 +815,7 @@ describe("startup shader publication boundary", () => {
         additionalBackgroundMaterials: [],
         warmupOperations: {
           hasParallelShaderCompile: () => parallel,
+          collectSeedWorldRendererVariants: collect,
           warmupSeedWorldRendererVariants: vi.fn(async (_engine, _scene, _camera, _roots, options: any) => {
             capturedOptions.push(options);
             options.onVariants?.([
@@ -824,7 +849,21 @@ describe("startup shader publication boundary", () => {
 
     const desktop = await run(true);
     expect(capturedOptions[1].includeGenerationReveal).toBe(true);
-    expect(desktop.deferredShaderVariants).toEqual([]);
+    expect(collect).toHaveBeenCalledTimes(2);
+    expect(collect.mock.calls.every((call) => call[4]?.includeOpaqueScreenSpaceReflection)).toBe(true);
+    expect(desktop.deferredShaderVariants).toContainEqual({
+      ...terrainWetSsr,
+      macros: [...terrainWetSsr.macros, { n: "SCENE_USE_SPECULAR_ENV_BLEND" }]
+    });
+    expect(desktop.deferredShaderVariants).toContainEqual({
+      ...terrainWetSsr,
+      macros: [{ n: "CAMERA_ENABLE_SSR" }, { n: "SCENE_SURFACE_CLIMATE_DRY" }, { n: "SCENE_USE_SPECULAR_ENV" }]
+    });
+    expect(
+      desktop.deferredShaderVariants.some((v) =>
+        v.macros.some((m) => m.n === "TERRAIN_PROJECT_ENTRANCE_WAVE" || m.n === "RENDERER_GENERATION_REVEAL")
+      )
+    ).toBe(false);
   });
   it("collects deferredBackgroundMaterials without leaking mismatched postProcess variants when parallelCompile is false", async () => {
     const fakeMaterial = (shaderName: string) =>
@@ -959,7 +998,7 @@ describe("startup shader publication boundary", () => {
         {
           subShaders: [
             {
-              passes: [{ getTagValue: () => PipelineStage.ShadowCaster }, { getTagValue: () => PipelineStage.Forward }]
+              passes: [{ getTagValue: () => PipelineStage.Forward }, { getTagValue: () => PipelineStage.ShadowCaster }]
             }
           ]
         } as unknown as Shader
@@ -984,14 +1023,14 @@ describe("startup shader publication boundary", () => {
       let orderedPrimary: readonly { shader: string; pi: number }[] = [];
       const primaryPool = [
         { shader: "Masonry/SupportSurface", si: 0, pi: 1, macros: [{ n: "RENDERER_MASONRY_ENTRANCE" }] },
-        { shader: "Terrain/Vegetation", si: 0, pi: 1, macros: [] },
+        { shader: "Terrain/Vegetation", si: 0, pi: 0, macros: [] },
         { shader: "WaterFar/test-uuid", si: 0, pi: 0, macros: [] },
         { shader: "AIWorld/OceanFar", si: 0, pi: 0, macros: [] },
         { shader: "Water/Ocean.v1", si: 0, pi: 0, macros: [] }
       ];
       const allPool = [
         ...primaryPool,
-        { shader: "Terrain/Vegetation", si: 0, pi: 0, macros: [] },
+        { shader: "Terrain/Vegetation", si: 0, pi: 1, macros: [] },
         { shader: "Masonry/GlobalProxyShadowOnly", si: 0, pi: 0, macros: [] }
       ];
       const result = await runSeedWorldStartupShaderWarmup({
@@ -1037,7 +1076,8 @@ describe("startup shader publication boundary", () => {
       ]);
       expect(result.deferredShaderVariants.map((v) => `${v.shader}:${v.pi}`)).toEqual([
         "Masonry/GlobalProxyShadowOnly:0",
-        "Terrain/Vegetation:0"
+        "Terrain/Vegetation:0",
+        "Terrain/Vegetation:1"
       ]);
     } finally {
       spy.mockRestore();
@@ -1934,7 +1974,11 @@ describe("animal presentation preparation", () => {
     expect(result.report?.compiled).toBe(2);
     // Secondary collection does not duplicate the late-caught entrance variant and promotes its steady-state twin first.
     const secondary = await result.collectDeferredVariants!();
-    expect(secondary.map((v) => v.shader)).toEqual([lateMasonrySteady.shader, otherSecondary.shader]);
+    expect(secondary).toEqual([
+      lateMasonrySteady,
+      otherSecondary,
+      { ...otherSecondary, macros: [{ n: "SCENE_SURFACE_CLIMATE_DRY" }] }
+    ]);
   });
 
   it("awaits prepareMasonryPresentation before collecting primary shader variants so spawn-close LOD0 buildings never miss reveal", async () => {

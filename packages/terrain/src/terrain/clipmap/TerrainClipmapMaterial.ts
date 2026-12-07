@@ -203,6 +203,7 @@ export function createTerrainClipmapMaterialBinding(
   const maxTextureSize = Number(context.getParameter(context.MAX_TEXTURE_SIZE));
   let heightPacking = packTerrainHeightAtlas(sources, maxTextureSize);
   let normalPixels = packTerrainNormalAtlas(sources, heightPacking);
+  let normalsProvided = sources.some((source) => source.normalSamples !== undefined);
   let puddleCompiler = new TerrainPuddleHydrologyCompiler(sources, maxTextureSize, puddleHydrologyOptions);
   let puddleHydrology = puddleCompiler.compile();
   const gridOrigin = retainedGridOrigin
@@ -493,6 +494,8 @@ export function createTerrainClipmapMaterialBinding(
   const ownedLayerResources = layerResources;
   let heightRevision = 0;
   let patchEpoch = 0;
+  // Shares the live pixel buffer until a frame overrides heights without rebuilding the derived atlases.
+  let derivedHeightPacking = heightPacking;
   const preparedUpdates = new Set<PreparedTerrainUpdate>();
   const heightSamplingSource: TerrainHeightGpuSamplingSource = {
     texture: ownedHeightAtlas,
@@ -507,6 +510,10 @@ export function createTerrainClipmapMaterialBinding(
   };
   const heightRegionsById = new Map(heightPacking.regions.map((region) => [region.id, region] as const));
   const heightRegionIndices = new Map(heightPacking.regions.map((region, index) => [region.id, index] as const));
+  const setHeightRegions = (regions: readonly TerrainHeightAtlasRegion[]) => {
+    heightPacking = { ...heightPacking, regions };
+    for (const region of regions) heightRegionsById.set(region.id, region);
+  };
   const frameDecode = (patch: TerrainHeightAtlasFrame) => {
     const index = heightRegionIndices.get(patch.regionId)!;
     return resolveTerrainHeightFrameDecode(
@@ -625,23 +632,55 @@ export function createTerrainClipmapMaterialBinding(
       if (destroyed) throw new Error("Terrain Clipmap material binding has been destroyed");
       validateHeightPatch(patch, heightRegionsById);
       const decode = frameDecode(patch);
+      if (derivedHeightPacking.pixels === heightPacking.pixels) {
+        derivedHeightPacking = { ...derivedHeightPacking, pixels: heightPacking.pixels.slice() };
+      }
+      patchEpoch++;
       uploadHeightPatch(patch, heightRegionsById, heightPacking, ownedHeightAtlas);
       bindFrameDecode(patch, decode);
       heightRevision++;
-      patchEpoch++;
     },
     updateHeightRegions(patches): void {
       if (destroyed) throw new Error("Terrain Clipmap material binding has been destroyed");
       if (!patches.length) return;
       for (const patch of patches) validateHeightPatch(patch, heightRegionsById);
       const decodes = patches.map(frameDecode);
+      const rebuildHydrology =
+        derivedHeightPacking.pixels !== heightPacking.pixels ||
+        patches.some((patch, index) => {
+          const offset = heightRegionIndices.get(patch.regionId)! * 2;
+          const [nextOffset, nextScale] = decodes[index];
+          return heightDecode[offset] !== nextOffset || heightDecode[offset + 1] !== nextScale;
+        });
+      patchEpoch++;
       for (const [index, patch] of patches.entries()) {
         uploadHeightPatch(patch, heightRegionsById, heightPacking, ownedHeightAtlas);
         bindFrameDecode(patch, decodes[index]);
       }
-      bakeTerrainNormalAtlas(heightPacking, normalPixels);
+      let nextPacking = derivedHeightPacking;
+      let nextCompiler = puddleCompiler;
+      if (rebuildHydrology) {
+        // A direct edit also adopts any height samples already uploaded by animation.
+        const regions = heightPacking.regions.map((region, index) => ({
+          ...region,
+          heightDecodeOffset: heightDecode[index * 2],
+          heightDecodeScale: heightDecode[index * 2 + 1]
+        }));
+        nextPacking = { ...heightPacking, regions };
+        nextCompiler = new TerrainPuddleHydrologyCompiler(
+          regions.map((region) => ({
+            ...region,
+            heightSampleSize: [region.width, region.height],
+            heightSamples: readHeightRegionSamples(nextPacking, region)
+          })),
+          maxTextureSize,
+          puddleHydrologyOptions
+        );
+      }
+      bakeTerrainNormalAtlas(nextPacking, normalPixels);
+      normalsProvided = false;
       ownedNormalAtlas.setPixelBuffer(normalPixels);
-      const nextHydrology = puddleCompiler.updateHeightRegions(patches);
+      const nextHydrology = rebuildHydrology ? nextCompiler.compile() : nextCompiler.updateHeightRegions(patches);
       const nextPuddleAtlas = createAtlasTexture(
         engine,
         "Terrain puddle hydrology atlas",
@@ -658,9 +697,10 @@ export function createTerrainClipmapMaterialBinding(
       const previousPuddleAtlas = ownedPuddleAtlas;
       ownedPuddleAtlas = nextPuddleAtlas;
       puddleHydrology = nextHydrology;
+      puddleCompiler = nextCompiler;
+      derivedHeightPacking = nextPacking;
       previousPuddleAtlas.destroy();
       heightRevision++;
-      patchEpoch++;
     },
     updateAlphamapRegion(patch): void {
       if (destroyed) throw new Error("Terrain Clipmap material binding has been destroyed");
@@ -713,6 +753,10 @@ export function createTerrainClipmapMaterialBinding(
       if (nextPacking.width !== heightPacking.width || nextPacking.height !== heightPacking.height)
         throw Error("Terrain packing changed");
       const patches: { next: TerrainHeightAtlasFrame; old: TerrainHeightAtlasFrame }[] = [];
+      let previousDerivedPacking: TerrainHeightAtlasPacking | undefined = derivedHeightPacking;
+      const hasTransientHeights = derivedHeightPacking.pixels !== heightPacking.pixels;
+      let canonicalDecodeChanged = false;
+      let derivedDecodeChanged = false;
       for (const region of heightPacking.regions) {
         const source = update.sources.find((s) => s.id === region.id),
           nextRegion = nextPacking.regions.find((r) => r.id === region.id);
@@ -728,12 +772,7 @@ export function createTerrainClipmapMaterialBinding(
         )
           throw Error("Terrain Region grid changed");
         const index = heightRegionIndices.get(region.id)!;
-        const oldSamples = new Uint16Array(region.width * region.height);
-        for (let z = 0; z < region.height; z++)
-          for (let x = 0; x < region.width; x++) {
-            const offset = ((z + region.y) * heightPacking.width + x + region.x) * 2;
-            oldSamples[z * region.width + x] = heightPacking.pixels[offset] | (heightPacking.pixels[offset + 1] << 8);
-          }
+        const oldSamples = readHeightRegionSamples(heightPacking, region);
         const oldDecode = { offset: heightDecode[index * 2], scale: heightDecode[index * 2 + 1] };
         const decode = { offset: Math.fround(source.heightDecodeOffset), scale: Math.fround(source.heightDecodeScale) };
         if (
@@ -743,6 +782,15 @@ export function createTerrainClipmapMaterialBinding(
           !Number.isFinite(Math.fround(decode.offset + decode.scale))
         )
           throw Error("Invalid Terrain decode");
+        canonicalDecodeChanged ||=
+          Math.fround(region.heightDecodeOffset) !== decode.offset ||
+          Math.fround(region.heightDecodeScale) !== decode.scale;
+        if (hasTransientHeights) {
+          const derived = derivedHeightPacking.regions[index];
+          derivedDecodeChanged ||=
+            Math.fround(derived.heightDecodeOffset) !== decode.offset ||
+            Math.fround(derived.heightDecodeScale) !== decode.scale;
+        }
         const changed =
           oldDecode.offset !== decode.offset || oldDecode.scale !== decode.scale
             ? { x: 0, z: 0, width: region.width, height: region.height }
@@ -795,38 +843,57 @@ export function createTerrainClipmapMaterialBinding(
           });
         }
       }
-      const previousNormal = ownedNormalAtlas,
-        previousPuddle = ownedPuddleAtlas,
-        previousNormals = normalPixels;
-      const previousHydrology = puddleHydrology,
-        previousCompiler = puddleCompiler,
-        previousRegions = heightPacking.regions;
-      const nextNormals = packTerrainNormalAtlas(update.sources, nextPacking);
-      const nextCompiler = new TerrainPuddleHydrologyCompiler(update.sources, maxTextureSize, puddleHydrologyOptions);
-      const nextHydrology = nextCompiler.compile();
-      const nextNormal = createAtlasTexture(
-        engine,
-        "Prepared Terrain normals",
-        nextPacking.width,
-        nextPacking.height,
-        TextureFormat.R8G8_UNorm,
-        nextNormals,
-        TextureFilterMode.Bilinear
-      );
-      let nextPuddle: Texture2D;
-      try {
-        nextPuddle = createAtlasTexture(
-          engine,
-          "Prepared Terrain puddles",
-          nextHydrology.width,
-          nextHydrology.height,
-          TextureFormat.R8G8_UNorm,
-          nextHydrology.pixels,
-          TextureFilterMode.Bilinear
-        );
-      } catch (error) {
-        nextNormal.destroy();
-        throw error;
+      let previousNormal: Texture2D | undefined = ownedNormalAtlas,
+        previousPuddle: Texture2D | undefined = ownedPuddleAtlas,
+        previousNormals: Uint8Array | undefined = normalPixels;
+      let previousHydrology: TerrainPuddleHydrologyField | undefined = puddleHydrology,
+        previousCompiler: TerrainPuddleHydrologyCompiler | undefined = puddleCompiler,
+        previousRegions: readonly TerrainHeightAtlasRegion[] | undefined = heightPacking.regions;
+      const derivedHeightsChanged = hasTransientHeights
+        ? derivedDecodeChanged || heightAtlasPixelsDiffer(derivedHeightPacking.pixels, nextPacking.pixels)
+        : patches.length > 0;
+      const heightRegionsChanged = canonicalDecodeChanged || derivedHeightsChanged;
+      const previousNormalsProvided = normalsProvided;
+      const nextNormalsProvided = update.sources.some((source) => source.normalSamples !== undefined);
+      let nextNormals: Uint8Array | undefined = nextNormalsProvided
+        ? packTerrainNormalAtlas(update.sources, nextPacking, normalPixels)
+        : derivedHeightsChanged || previousNormalsProvided
+          ? bakeTerrainNormalAtlas(nextPacking)
+          : normalPixels;
+      const normalsChanged = nextNormals !== normalPixels;
+      let nextCompiler: TerrainPuddleHydrologyCompiler | undefined = derivedHeightsChanged
+        ? new TerrainPuddleHydrologyCompiler(update.sources, maxTextureSize, puddleHydrologyOptions)
+        : puddleCompiler;
+      let nextHydrology: TerrainPuddleHydrologyField | undefined = derivedHeightsChanged
+        ? nextCompiler!.compile()
+        : puddleHydrology;
+      let nextNormal: Texture2D | undefined = normalsChanged
+        ? createAtlasTexture(
+            engine,
+            "Prepared Terrain normals",
+            nextPacking.width,
+            nextPacking.height,
+            TextureFormat.R8G8_UNorm,
+            nextNormals!,
+            TextureFilterMode.Bilinear
+          )
+        : ownedNormalAtlas;
+      let nextPuddle: Texture2D | undefined = ownedPuddleAtlas;
+      if (derivedHeightsChanged) {
+        try {
+          nextPuddle = createAtlasTexture(
+            engine,
+            "Prepared Terrain puddles",
+            nextHydrology!.width,
+            nextHydrology!.height,
+            TextureFormat.R8G8_UNorm,
+            nextHydrology!.pixels,
+            TextureFilterMode.Bilinear
+          );
+        } catch (error) {
+          if (normalsChanged) nextNormal!.destroy(true);
+          throw error;
+        }
       }
       const steps: { commit(): void; rollback(): void }[] = [];
       for (const patch of patches)
@@ -845,29 +912,66 @@ export function createTerrainClipmapMaterialBinding(
           commit: () => this.updateAlphamapRegion(patch.next),
           rollback: () => this.updateAlphamapRegion(patch.old)
         });
-      for (const material of [ownedMaterial, ...(ownedFarMaterial ? [ownedFarMaterial] : [])]) {
-        steps.push({
-          commit: () => material.shaderData.setTexture("material_TerrainNormalAtlas", nextNormal),
-          rollback: () => material.shaderData.setTexture("material_TerrainNormalAtlas", previousNormal)
-        });
-        steps.push({
-          commit: () => bindTerrainPuddleHydrology(material, nextPuddle, nextHydrology, heightPacking.regions),
-          rollback: () => bindTerrainPuddleHydrology(material, previousPuddle, previousHydrology, heightPacking.regions)
-        });
+      for (const material of ownedFarMaterial ? [ownedMaterial, ownedFarMaterial] : [ownedMaterial]) {
+        if (normalsChanged) {
+          const committedNormal = nextNormal!;
+          const rolledBackNormal = previousNormal!;
+          steps.push({
+            commit: () => material.shaderData.setTexture("material_TerrainNormalAtlas", committedNormal),
+            rollback: () => material.shaderData.setTexture("material_TerrainNormalAtlas", rolledBackNormal)
+          });
+        }
+        if (derivedHeightsChanged) {
+          const committedPuddle = nextPuddle!;
+          const rolledBackPuddle = previousPuddle!;
+          const committedHydrology = nextHydrology!;
+          const rolledBackHydrology = previousHydrology!;
+          steps.push({
+            commit: () =>
+              bindTerrainPuddleHydrology(material, committedPuddle, committedHydrology, heightPacking.regions),
+            rollback: () =>
+              bindTerrainPuddleHydrology(material, rolledBackPuddle, rolledBackHydrology, heightPacking.regions)
+          });
+        }
       }
-      const transaction = reversibleTerrainSteps(steps);
+      let transaction: ReturnType<typeof reversibleTerrainSteps> | undefined = reversibleTerrainSteps(steps);
+      let nextRegionList: readonly TerrainHeightAtlasRegion[] | undefined = nextPacking.regions;
       let state: "prepared" | "committed" | "finished" = "prepared";
+      const clearRefs = () => {
+        transaction = undefined;
+        previousNormal = undefined;
+        previousPuddle = undefined;
+        previousNormals = undefined;
+        previousHydrology = undefined;
+        previousCompiler = undefined;
+        previousRegions = undefined;
+        previousDerivedPacking = undefined;
+        nextNormal = undefined;
+        nextPuddle = undefined;
+        nextNormals = undefined;
+        nextHydrology = undefined;
+        nextCompiler = undefined;
+        nextRegionList = undefined;
+        patches.length = 0;
+        alpha.length = 0;
+        steps.length = 0;
+      };
       const restore = () => {
         try {
-          transaction.rollback();
+          transaction?.rollback();
         } finally {
-          ownedNormalAtlas = previousNormal;
-          ownedPuddleAtlas = previousPuddle;
-          normalPixels = previousNormals;
-          puddleHydrology = previousHydrology;
-          puddleCompiler = previousCompiler;
-          heightPacking = { ...heightPacking, regions: previousRegions };
-          for (const region of previousRegions) heightRegionsById.set(region.id, region);
+          derivedHeightPacking = previousDerivedPacking!;
+          normalsProvided = previousNormalsProvided;
+          if (normalsChanged) {
+            ownedNormalAtlas = previousNormal!;
+            normalPixels = previousNormals!;
+          }
+          if (derivedHeightsChanged) {
+            ownedPuddleAtlas = previousPuddle!;
+            puddleHydrology = previousHydrology!;
+            puddleCompiler = previousCompiler!;
+          }
+          if (heightRegionsChanged) setHeightRegions(previousRegions!);
           heightRevision = oldRevision;
           patchEpoch = epoch;
         }
@@ -876,20 +980,25 @@ export function createTerrainClipmapMaterialBinding(
         commit: () => {
           if (state !== "prepared" || destroyed || patchEpoch !== epoch) throw Error("Stale Terrain prepared update");
           try {
-            transaction.commit();
+            transaction!.commit();
           } catch (error) {
             heightRevision = oldRevision;
             patchEpoch = epoch;
             throw error;
           }
-          ownedNormalAtlas = nextNormal;
-          ownedPuddleAtlas = nextPuddle;
-          normalPixels = nextNormals;
-          puddleHydrology = nextHydrology;
-          puddleCompiler = nextCompiler;
-          heightPacking = { ...heightPacking, regions: nextPacking.regions };
-          for (const region of nextPacking.regions) heightRegionsById.set(region.id, region);
-          heightRevision++;
+          normalsProvided = nextNormalsProvided;
+          if (normalsChanged) {
+            ownedNormalAtlas = nextNormal!;
+            normalPixels = nextNormals!;
+          }
+          if (derivedHeightsChanged) {
+            ownedPuddleAtlas = nextPuddle!;
+            puddleHydrology = nextHydrology!;
+            puddleCompiler = nextCompiler!;
+          }
+          if (heightRegionsChanged) setHeightRegions(nextRegionList!);
+          derivedHeightPacking = heightPacking;
+          if (patches.length) heightRevision++;
           patchEpoch++;
           state = "committed";
         },
@@ -906,8 +1015,11 @@ export function createTerrainClipmapMaterialBinding(
           if (state !== "committed") throw Error("Terrain update is not committed");
           state = "finished";
           preparedUpdates.delete(candidate);
-          previousNormal.destroy();
-          previousPuddle.destroy();
+          const retiredNormal = previousNormal;
+          const retiredPuddle = previousPuddle;
+          clearRefs();
+          if (normalsChanged) retiredNormal?.destroy();
+          if (derivedHeightsChanged) retiredPuddle?.destroy();
         },
         discard: () => {
           if (state === "finished") return;
@@ -916,8 +1028,11 @@ export function createTerrainClipmapMaterialBinding(
           } finally {
             state = "finished";
             preparedUpdates.delete(candidate);
-            nextNormal.destroy();
-            nextPuddle.destroy();
+            const abortedNormal = nextNormal;
+            const abortedPuddle = nextPuddle;
+            clearRefs();
+            if (normalsChanged) abortedNormal?.destroy();
+            if (derivedHeightsChanged) abortedPuddle?.destroy();
           }
         }
       };
@@ -928,6 +1043,7 @@ export function createTerrainClipmapMaterialBinding(
       if (destroyed) return;
       for (const update of [...preparedUpdates]) update.discard();
       destroyed = true;
+      derivedHeightPacking = heightPacking;
       ownedFarMaterial?.destroy();
       ownedMaterial.destroy();
       ownedLayerResources?.destroy();
@@ -1006,6 +1122,23 @@ function validateHeightPatch(
   if (patch.samples.length !== width * height) {
     throw new Error(`Terrain height atlas patch for Region "${patch.regionId}" has an invalid payload size`);
   }
+}
+
+function heightAtlasPixelsDiffer(before: Uint8Array, after: Uint8Array): boolean {
+  for (let i = 0; i < before.length; i++) if (before[i] !== after[i]) return true;
+  return false;
+}
+
+function readHeightRegionSamples(packing: TerrainHeightAtlasPacking, region: TerrainHeightAtlasRegion): Uint16Array {
+  const samples = new Uint16Array(region.width * region.height);
+  for (let z = 0; z < region.height; z++) {
+    const rowOffset = ((region.y + z) * packing.width + region.x) * 2;
+    for (let x = 0; x < region.width; x++) {
+      const offset = rowOffset + x * 2;
+      samples[z * region.width + x] = packing.pixels[offset] | (packing.pixels[offset + 1] << 8);
+    }
+  }
+  return samples;
 }
 
 function uploadHeightPatch(

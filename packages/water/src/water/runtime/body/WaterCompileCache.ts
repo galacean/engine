@@ -4,6 +4,8 @@ import type { WaterCompiledResource } from "../../compiler/body/WaterCompiledRes
 export interface WaterCompileCacheOptions {
   readonly entryLimit: number;
   readonly budgetBytes: number;
+  /** Maximum number of unreferenced (consumerCount === 0) compiled resources retained in the cache. */
+  readonly idleEntryLimit?: number;
 }
 
 export interface WaterCompileCacheRequest {
@@ -38,13 +40,18 @@ function requirePositiveInteger(value: number, label: string): number {
   return value;
 }
 
+function requireNonNegativeInteger(value: number, label: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError(`${label} must be a non-negative integer.`);
+  return value;
+}
+
 interface WaterCompileCacheEntry {
   readonly resource: WaterCompiledResource;
   consumerCount: number;
   cached: boolean;
 }
 
-function createLease(entry: WaterCompileCacheEntry): WaterCompiledResourceLease {
+function createLease(entry: WaterCompileCacheEntry, onUnused?: () => void): WaterCompiledResourceLease {
   const { resource } = entry;
   resource.retain();
   entry.consumerCount++;
@@ -56,7 +63,11 @@ function createLease(entry: WaterCompileCacheEntry): WaterCompiledResourceLease 
       active = false;
       resource.release();
       entry.consumerCount--;
-      if (!entry.cached && entry.consumerCount === 0) resource.dispose();
+      if (!entry.cached && entry.consumerCount === 0) {
+        resource.dispose();
+      } else if (entry.cached && entry.consumerCount === 0) {
+        onUnused?.();
+      }
     }
   });
 }
@@ -69,9 +80,14 @@ function releaseCacheEntry(entry: WaterCompileCacheEntry): void {
   if (entry.consumerCount === 0) entry.resource.dispose();
 }
 
+function makePruneUnusedCallback(cache: WaterCompileCache, limit: number): () => void {
+  return () => cache.pruneUnused(limit);
+}
+
 export class WaterCompileCache {
   private readonly _entryLimit: number;
   private readonly _budgetBytes: number;
+  private readonly _onEntryUnused: (() => void) | undefined;
   private readonly _cache = new Map<string, WaterCompileCacheEntry>();
   private readonly _pending = new Map<string, PendingWaterCompile>();
   private readonly _compilations = new Set<Promise<void>>();
@@ -80,6 +96,30 @@ export class WaterCompileCache {
   constructor(options: Readonly<WaterCompileCacheOptions>) {
     this._entryLimit = requirePositiveInteger(options.entryLimit, "Water body compile-cache entry limit");
     this._budgetBytes = requirePositiveInteger(options.budgetBytes, "Water body compile-cache byte budget");
+    if (options.idleEntryLimit !== undefined) {
+      const idleEntryLimit = requireNonNegativeInteger(
+        options.idleEntryLimit,
+        "Water body compile-cache idle entry limit"
+      );
+      this._onEntryUnused = makePruneUnusedCallback(this, idleEntryLimit);
+    }
+  }
+
+  /** Evicts oldest unreferenced (consumerCount === 0) cache entries beyond `maxIdle`. */
+  pruneUnused(maxIdle = 0): void {
+    const limit = requireNonNegativeInteger(maxIdle, "Water body compile-cache idle entry limit");
+    const idleKeys: string[] = [];
+    for (const [key, entry] of this._cache) {
+      if (entry.consumerCount === 0) idleKeys.push(key);
+    }
+    const excess = idleKeys.length - limit;
+    for (let i = 0; i < excess; i++) {
+      const key = idleKeys[i]!;
+      const entry = this._cache.get(key);
+      if (!entry || entry.consumerCount !== 0) continue;
+      this._cache.delete(key);
+      releaseCacheEntry(entry);
+    }
   }
 
   acquire(request: Readonly<WaterCompileCacheRequest>): Promise<WaterCompiledResourceLease> {
@@ -90,7 +130,7 @@ export class WaterCompileCache {
     if (cached && !cached.resource.isDisposed && !cached.resource.disposeRequested) {
       this._cache.delete(request.key);
       this._cache.set(request.key, cached);
-      return Promise.resolve(createLease(cached));
+      return Promise.resolve(createLease(cached, this._onEntryUnused));
     }
     if (cached) {
       this._cache.delete(request.key);
@@ -128,7 +168,7 @@ export class WaterCompileCache {
             throw request.createBudgetExceededError(resource.memory.totalBytes, this._budgetBytes);
           // Reserve every consumer's ownership before LRU eviction can request disposal.
           // Promise reactions run later and must never be responsible for this handoff.
-          for (const consumer of pending.consumers) leases.push(createLease(entry));
+          for (const consumer of pending.consumers) leases.push(createLease(entry, this._onEntryUnused));
           resource.retain();
           entry.cached = true;
           this._cache.set(request.key, entry);

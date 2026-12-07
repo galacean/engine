@@ -2051,7 +2051,12 @@ export class SeedWorldAgentApplication {
     const origin = target.origin ?? "surface";
     const anchor = this._resolveKernelAnchor(target.anchor, origin);
     const placement = target.placement ?? { snapTo: "terrain" as const };
-    const forward = frame === "world" ? ([0, 0, -1] as const) : anchor.forward;
+    const forward =
+      frame === "world"
+        ? ([0, 0, -1] as const)
+        : frame === "viewer"
+          ? this._viewerCamera().forward
+          : anchor.forward;
     const horizontal = normalizeHorizontal(forward);
     const right = Object.freeze([-horizontal[1], 0, horizontal[0]] as const);
     let x = anchor.position[0];

@@ -131,6 +131,7 @@ export class TerrainClipmap {
   private _resourceOwner: TerrainClipmapResourceOwner;
   private _follower: TerrainClipmapFollower;
   private _resourceEntity: Entity;
+  private _ownedMeshes: BufferMesh[] = [];
   private _snapStateValid = false;
   private _destroyed = false;
   private _heightFrameBounds?: ReadonlyMap<BufferMesh, readonly [number, number]>;
@@ -271,6 +272,7 @@ export class TerrainClipmap {
     let resources: Entity | undefined;
     try {
       const meshes = createMeshTypes(engine, meshSize, heightGrid.minHeight, heightGrid.maxHeight);
+      this._ownedMeshes = Object.values(meshes);
       for (let lod = 0; lod < meshLods; lod++) {
         const lodMaterial = materialForClipmapLod(materialBinding, lod);
         this._createGroup(
@@ -300,9 +302,18 @@ export class TerrainClipmap {
       resources?.destroy();
       follower?.destroy();
       for (const segment of this._segments) {
+        if (!segment.renderer.destroyed) {
+          segment.renderer.mesh = null!;
+        }
         segment.entity.destroy();
       }
       this._segments.length = 0;
+      for (const mesh of this._ownedMeshes) {
+        for (const binding of mesh.vertexBufferBindings ?? []) binding?.buffer?.destroy?.(true);
+        mesh.indexBufferBinding?.buffer?.destroy?.(true);
+        mesh.destroy?.(true);
+      }
+      this._ownedMeshes.length = 0;
       materialBinding.destroy();
       throw error;
     }
@@ -721,9 +732,18 @@ export class TerrainClipmap {
     this._destroyed = true;
     this._follower.destroy();
     for (const segment of this._segments) {
+      if (!segment.renderer.destroyed) {
+        segment.renderer.mesh = null!;
+      }
       segment.entity.destroy();
     }
     this._segments.length = 0;
+    for (const mesh of this._ownedMeshes) {
+      for (const binding of mesh.vertexBufferBindings ?? []) binding?.buffer?.destroy?.(true);
+      mesh.indexBufferBinding?.buffer?.destroy?.(true);
+      mesh.destroy?.(true);
+    }
+    this._ownedMeshes.length = 0;
     this._resourceEntity.destroy();
   }
 

@@ -11,6 +11,7 @@ import {
 import { tryRevealSpatialWorld } from "./layout/SpatialWorld";
 import { refreshSpatialInstanceInputs, tryEditSpatialInstances } from "./layout/SpatialInstanceEdits";
 import { inheritPlanningHeightmap } from "../semantic-study/PlanningHeightmap";
+import { inheritPlanningQueryData } from "./PlanningQueryDataOwner";
 import { planningWaterCreation, type PlanningWaterCreation } from "./PlanningWaterAuthoring";
 import { awaitPlanningPreparation } from "./PlanningPreparationCancellation";
 import { isRockFormationOnlyEdit, prepareRockFormationEdit } from "../integrations/terrain/rock-formation/Edit.ts";
@@ -295,6 +296,7 @@ export class PlanningSession {
     const originalPlan = result.plan;
     result = { ...result, plan: { ...originalPlan } };
     inheritPlanningHeightmap(result.plan, originalPlan);
+    inheritPlanningQueryData(result.plan, originalPlan);
     refreshSpatialInstanceInputs(result.plan, document);
     const publication = await this.preparePublication(document, result);
     try {
@@ -1051,6 +1053,7 @@ export class PlanningSession {
           const originalPlan = result.plan;
           result.plan = { ...originalPlan };
           inheritPlanningHeightmap(result.plan, originalPlan);
+          inheritPlanningQueryData(result.plan, originalPlan);
           refreshSpatialInstanceInputs(result.plan, draft);
         }
         validateCandidate?.(draft, result);

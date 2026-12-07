@@ -173,11 +173,14 @@ export function uploadProceduralPlantGeometry(
 ): ProceduralPlantMeshes {
   const parts: { partId: string; materialId: string; mesh: ModelMesh }[] = [];
   const owned: ModelMesh[] = [];
+  const extraBuffers: Buffer[] = [];
   let destroyed = false;
   const destroy = () => {
     if (destroyed) return;
     destroyed = true;
-    for (const mesh of owned) mesh.destroy();
+    for (const mesh of owned) mesh.destroy(true);
+    for (const buffer of extraBuffers) buffer.destroy(true);
+    extraBuffers.length = 0;
   };
   try {
     for (const { partId, materialId, mesh: data } of geometry) {
@@ -200,16 +203,14 @@ export function uploadProceduralPlantGeometry(
         )
           throw new Error("Canopy optical depths must cover every vertex with finite non-negative values");
         const binding = mesh.vertexBufferBindings.length;
-        mesh.setVertexBufferBinding(
-          new Buffer(
-            engine,
-            BufferBindFlag.VertexBuffer,
-            new Float32Array(data.canopyOpticalDepths),
-            BufferUsage.Static
-          ),
-          4,
-          binding
+        const depthBuffer = new Buffer(
+          engine,
+          BufferBindFlag.VertexBuffer,
+          new Float32Array(data.canopyOpticalDepths),
+          BufferUsage.Static
         );
+        extraBuffers.push(depthBuffer);
+        mesh.setVertexBufferBinding(depthBuffer, 4, binding);
         (mesh as unknown as { _addVertexElement(element: VertexElement): void })._addVertexElement(
           new VertexElement("PLANT_CANOPY_DEPTH", 0, VertexElementFormat.Float, binding)
         );
@@ -222,11 +223,9 @@ export function uploadProceduralPlantGeometry(
           values.set([x, y, z, x, y, z, 1, 0, rank, 0, 0], vertex * 11);
         });
         const binding = mesh.vertexBufferBindings.length;
-        mesh.setVertexBufferBinding(
-          new Buffer(engine, BufferBindFlag.VertexBuffer, values, BufferUsage.Static),
-          44,
-          binding
-        );
+        const leafBuffer = new Buffer(engine, BufferBindFlag.VertexBuffer, values, BufferUsage.Static);
+        extraBuffers.push(leafBuffer);
+        mesh.setVertexBufferBinding(leafBuffer, 44, binding);
         const extensible = mesh as unknown as { _addVertexElement(element: VertexElement): void };
         extensible._addVertexElement(new VertexElement("LEAF_PIVOT", 0, VertexElementFormat.Vector3, binding));
         extensible._addVertexElement(
@@ -244,11 +243,9 @@ export function uploadProceduralPlantGeometry(
           ? (data.windFrames as Float32Array)
           : new Float32Array((data.windFrames as readonly (readonly [number, number, number, number])[]).flat());
         const binding = mesh.vertexBufferBindings.length;
-        mesh.setVertexBufferBinding(
-          new Buffer(engine, BufferBindFlag.VertexBuffer, values, BufferUsage.Static),
-          16,
-          binding
-        );
+        const windBuffer = new Buffer(engine, BufferBindFlag.VertexBuffer, values, BufferUsage.Static);
+        extraBuffers.push(windBuffer);
+        mesh.setVertexBufferBinding(windBuffer, 16, binding);
         (mesh as unknown as { _addVertexElement(element: VertexElement): void })._addVertexElement(
           new VertexElement("PLANT_WIND", 0, VertexElementFormat.Vector4, binding)
         );

@@ -161,7 +161,11 @@ interface TerrainPuddleHydrologyGrid {
 }
 
 interface TerrainPuddleSourceMapping {
-  readonly source: TerrainClipmapRegionSource;
+  readonly regionId: string;
+  readonly heightDecodeOffset: number;
+  readonly heightDecodeScale: number;
+  readonly worldPosition: readonly [number, number, number];
+  readonly worldSize: readonly [number, number, number];
   readonly width: number;
   readonly height: number;
   readonly originX: number;
@@ -251,7 +255,7 @@ export class TerrainPuddleHydrologyCompiler {
    * @returns Updated static fill-threshold atlas
    */
   updateHeightRegions(patches: readonly TerrainPuddleHydrologyHeightPatch[]): TerrainPuddleHydrologyField {
-    const mappings = new Map(this._grid.sourceMappings.map((mapping) => [mapping.source.id, mapping] as const));
+    const mappings = new Map(this._grid.sourceMappings.map((mapping) => [mapping.regionId, mapping] as const));
     for (const patch of patches) {
       const mapping = mappings.get(patch.regionId);
       if (!mapping) throw new Error(`Terrain puddle hydrology does not contain active Region "${patch.regionId}"`);
@@ -321,7 +325,11 @@ function createHydrologyGrid(
     const gridOriginX = Math.round((source.worldPosition[0] - originX) / spacing);
     const gridOriginZ = Math.round((source.worldPosition[2] - originZ) / spacing);
     sourceMappings.push({
-      source,
+      regionId: source.id,
+      heightDecodeOffset: source.heightDecodeOffset,
+      heightDecodeScale: source.heightDecodeScale,
+      worldPosition: [...source.worldPosition],
+      worldSize: [...source.worldSize],
       width: coarseWidth,
       height: coarseHeight,
       originX: gridOriginX,
@@ -364,8 +372,7 @@ function applyHeightPatch(
       const patchIndex = (sourceZ - patchZ) * patchWidth + sourceX - patchX;
       const sample = patch.samples[patchIndex];
       const globalIndex = (mapping.originZ + coarseZ) * grid.width + mapping.originX + coarseX;
-      grid.elevations[globalIndex] =
-        mapping.source.heightDecodeOffset + (sample / 65535) * mapping.source.heightDecodeScale;
+      grid.elevations[globalIndex] = mapping.heightDecodeOffset + (sample / 65535) * mapping.heightDecodeScale;
     }
   }
 }
@@ -694,10 +701,10 @@ function packHydrologyField(
   feathered = false
 ): TerrainPuddleHydrologyField {
   const layout = packTerrainAtlasRectangles(
-    grid.sourceMappings.map((mapping) => ({ id: mapping.source.id, width: mapping.width, height: mapping.height })),
+    grid.sourceMappings.map((mapping) => ({ id: mapping.regionId, width: mapping.width, height: mapping.height })),
     maxTextureSize
   );
-  const mappingById = new Map(grid.sourceMappings.map((mapping) => [mapping.source.id, mapping] as const));
+  const mappingById = new Map(grid.sourceMappings.map((mapping) => [mapping.regionId, mapping] as const));
   const pixels = new Uint8Array(layout.width * layout.height * 2);
   const regions = layout.rectangles.map((rectangle): TerrainPuddleHydrologyRegion => {
     const mapping = mappingById.get(rectangle.id)!;
@@ -711,8 +718,8 @@ function packHydrologyField(
     }
     return {
       ...rectangle,
-      worldPosition: [...mapping.source.worldPosition],
-      worldSize: [...mapping.source.worldSize]
+      worldPosition: [...mapping.worldPosition],
+      worldSize: [...mapping.worldSize]
     };
   });
   return new TerrainPuddleHydrologyField(

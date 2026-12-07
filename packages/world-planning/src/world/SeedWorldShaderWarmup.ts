@@ -52,6 +52,7 @@ export {
   withSeedWorldGenerationRevealVariants,
   withSeedWorldInstanceEntranceVariants,
   withSeedWorldIblBlendVariants,
+  withSeedWorldWetClimateVariants,
   withSeedWorldLodDitherVariants,
   withSeedWorldMasonryDitherVariants,
   withSeedWorldMasonryEntranceVariants,

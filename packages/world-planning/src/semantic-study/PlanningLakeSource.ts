@@ -101,7 +101,11 @@ export function planningLakeAssets(plan: IslandPlan, ids?: ReadonlySet<string>) 
 
 import { planningLakeBoundary } from "./PlanningLakeBoundary";
 import type { WaterSceneRuntimeHost, WaterSceneBodyRequest } from "@galacean/engine-water/water/runtime/index";
-import type { Engine } from "@galacean/engine";
+import type { Engine, Entity } from "@galacean/engine";
+
+function createLakeRuntimeContext(engine: Engine): (root: Entity) => { engine: Engine; root: Entity } {
+  return (root) => ({ engine, root });
+}
 
 /** Lake reads the same accepted terrain as River; no private basin mesh or hidden carving. */
 export function planningLakeRequests(
@@ -169,7 +173,7 @@ export function planningLakeRequests(
           transform: { position: [0, 0, 0], yawDegrees: 0, scaleXZ: [1, 1] },
           interaction: { query: true, buoyancy: false, wake: false }
         }),
-        createRuntimeContext: (root) => ({ engine, root })
+        createRuntimeContext: createLakeRuntimeContext(engine)
       };
     });
 }

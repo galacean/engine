@@ -502,12 +502,16 @@ export class BuildingRuntime extends Script {
   }
 
   bind(host: BuildingRuntimeHost): void {
+    this.bindHost(host, host.terrain);
+  }
+
+  protected bindHost(host: BuildingRuntimeHost, terrain?: ConstructionTerrainSource): void {
     this.terrainUpdate?.discard();
     for (const build of this.activeBuilds) build.controller.abort();
     this.detailBuild?.controller.abort();
     this.clearExitingViews();
-    if (host.terrain) validateConstructionTerrain(host.terrain.grid);
-    this.publishedTerrain = host.terrain;
+    if (terrain) validateConstructionTerrain(terrain.grid);
+    this.publishedTerrain = terrain;
     this.host = host;
     BuildingRuntime.clearInputCache(this);
     this.lightsDirty = true;
@@ -591,7 +595,13 @@ export class BuildingRuntime extends Script {
     runtime.inputCacheRevision = -1;
   }
 
-  invalidate(): void {
+  invalidate(frame?: Entity, previousFrame?: Entity): void {
+    if (frame && this.inputCacheRevision === this.revision) {
+      this.inputCache.delete(frame);
+      if (previousFrame && previousFrame !== frame) this.inputCache.delete(previousFrame);
+      this.inputCacheRevision = ++this.revision;
+      return;
+    }
     this.revision++;
     BuildingRuntime.clearInputCache(this);
   }
@@ -745,6 +755,9 @@ export class BuildingRuntime extends Script {
       BuildingRuntime.clearInputCache(this);
       for (const entry of entries) {
         entry.signature = signatures.get(entry)!;
+        if (entry.kind === "profile" && entry.detailInput && terrain) {
+          entry.detailInput.terrain = terrain;
+        }
         this.views.set(entry.frame, entry);
         if (entry.kind === "profile") this.entries.push(entry);
         this.acceptEntrance(entry);

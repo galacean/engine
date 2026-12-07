@@ -655,8 +655,30 @@ export class RuntimeSceneProjection {
         const instanceRuntime = suppressUnavailableScriptPayloads(
           runtime,
           (path) => Loader.getClass(path)?.prototype instanceof UnavailableProjectScript
-        );
-        await new SceneParser(rebindComponentReferences(instanceRuntime), context, this.scene).instantiateInstances(
+        ) as SceneFile;
+        // Instantiate reads the chosen entities and their entries in the shared component table.
+        const selectedEntities = new Set<number>();
+        const selectedComponents = new Set<number>();
+        const collectSelected = (index: number) => {
+          if (selectedEntities.has(index)) return;
+          const record = instanceRuntime.entities[index];
+          if (!record) return;
+          selectedEntities.add(index);
+          if ("instance" in record) {
+            for (const { component } of record.instance.overrides?.addedComponents ?? [])
+              selectedComponents.add(component);
+            for (const { entity } of record.instance.overrides?.addedEntities ?? []) collectSelected(entity);
+          } else {
+            for (const component of record.components ?? []) selectedComponents.add(component);
+            for (const child of record.children ?? []) collectSelected(child);
+          }
+        };
+        for (const index of instanceIndices) collectSelected(index);
+        const entities = instanceRuntime.entities.slice();
+        const components = instanceRuntime.components.slice();
+        for (const index of selectedEntities) entities[index] = rebindComponentReferences(entities[index]);
+        for (const index of selectedComponents) components[index] = rebindComponentReferences(components[index]);
+        await new SceneParser({ ...instanceRuntime, entities, components }, context, this.scene).instantiateInstances(
           instanceIndices
         );
         for (const index of instanceIndices) {

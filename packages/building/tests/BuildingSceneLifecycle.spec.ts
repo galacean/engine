@@ -506,6 +506,9 @@ it("clears a failed build on an empty terrain commit and restores it on rollback
   const previousErrors = manager.errors();
   frame.destroy();
 
+  expect(manager.terrainSource).toBe(originalTerrain);
+  expect(manager).not.toHaveProperty("host.terrain");
+
   const nextTerrain = { ...originalTerrain, revision: 2 };
   const candidate = await manager.prepareTerrain(nextTerrain);
   candidate.commit();
@@ -657,4 +660,30 @@ it("collects group diagnostics without cloning author definitions", () => {
   } finally {
     reads.forEach((spy) => spy.mockRestore());
   }
+});
+
+it("invalidates both frame caches when an explicitly scoped member moves", () => {
+  const s = scene();
+  const outer = s.createRootEntity("outer");
+  const inner = outer.createChild("inner");
+  const other = s.createRootEntity("other");
+  const part = inner.createChild().addComponent(BuildingPartComponent);
+  part.frame = outer;
+  const manager = BuildingManager.forScene(s);
+  const runtime = manager as unknown as { inputCache: Map<Entity, object>; inputCacheRevision: number; revision: number };
+  const otherInput = {};
+  const cacheInputs = () => {
+    runtime.inputCacheRevision = runtime.revision;
+    runtime.inputCache.set(outer, {});
+    runtime.inputCache.set(inner, {});
+    runtime.inputCache.set(other, otherInput);
+  };
+  cacheInputs();
+  part.connections = [];
+  expect([...runtime.inputCache.keys()]).toEqual([inner, other]);
+  cacheInputs();
+
+  part.frame = null;
+  expect([...runtime.inputCache.entries()]).toEqual([[other, otherInput]]);
+  expect(runtime.inputCacheRevision).toBe(runtime.revision);
 });
