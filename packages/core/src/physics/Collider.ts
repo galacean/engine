@@ -144,7 +144,7 @@ export class Collider extends Component {
    * The assigned material, or null to use the shared default material.
    * @defaultValue null
    * @remarks Retains an assigned material until replaced or the Collider is destroyed.
-   * @throws When the material belongs to another engine.
+   * @throws When the material has been destroyed or belongs to another engine.
    */
   get material(): PhysicsMaterial | null {
     return this._material;
@@ -152,8 +152,9 @@ export class Collider extends Component {
 
   set material(value: PhysicsMaterial | null) {
     if (this._material !== value) {
-      if (value && value.engine !== this.engine) {
-        throw new Error("The physics material belongs to another engine.");
+      if (value) {
+        if (value.destroyed) throw new Error("The physics material has been destroyed.");
+        if (value.engine !== this.engine) throw new Error("The physics material belongs to another engine.");
       }
       this._material && this._addResourceReferCount(this._material, -1);
       value && this._addResourceReferCount(value, 1);
@@ -427,10 +428,13 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    let material = this._material?._nativeMaterial;
-    if (material) return material;
+    if (this._material) {
+      const material = this._material._nativeMaterial;
+      if (!material) throw new Error("The physics material has been destroyed.");
+      return material;
+    }
     const engine = this.engine;
-    material = Collider._defaultMaterials.get(engine);
+    let material = Collider._defaultMaterials.get(engine);
     if (!material) {
       material = engine._nativePhysics!.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
       Collider._defaultMaterials.set(engine, material);

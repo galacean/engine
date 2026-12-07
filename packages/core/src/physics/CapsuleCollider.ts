@@ -113,9 +113,9 @@ export class CapsuleCollider extends Collider {
     if (Number.isNaN(halfHeight)) return null;
     const isSphere = halfHeight === 0;
     if (!shape || this._nativeIsSphere !== isSphere) {
+      const material = this._getNativeMaterial();
       this._nativeIsSphere = isSphere;
       const physics = this.engine._nativePhysics!;
-      const material = this._getNativeMaterial();
       return isSphere
         ? physics.createSphereShape(this._id, radius, material)
         : physics.createCapsuleShape(this._id, radius, halfHeight, material);

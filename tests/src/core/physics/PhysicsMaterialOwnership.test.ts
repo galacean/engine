@@ -171,8 +171,18 @@ describe("PhysicsMaterial ownership", () => {
     expect(material.refCount).toBe(0);
   });
 
-  it("falls back to the default native material when creating or rebuilding shapes after forced destruction", () => {
+  it("throws when assigning or syncing a destroyed material without creating a native shape", () => {
     const scene = engine.sceneManager.activeScene;
+    const assignedEntity = scene.createRootEntity();
+    const box = assignedEntity.addComponent(BoxCollider);
+    const validMaterial = new PhysicsMaterial(engine);
+    const destroyedMaterial = new PhysicsMaterial(engine);
+    expect(destroyedMaterial.destroy()).toBe(true);
+    box.material = validMaterial;
+    expect(() => (box.material = destroyedMaterial)).toThrow(/has been destroyed/);
+    expect(box.material).toBe(validMaterial);
+    expect(validMaterial.refCount).toBe(1);
+
     const rebuiltEntity = scene.createRootEntity();
     const capsule = rebuiltEntity.addComponent(CapsuleCollider);
     const rebuiltMaterial = new PhysicsMaterial(engine);
@@ -183,7 +193,9 @@ describe("PhysicsMaterial ownership", () => {
     expect(rebuiltMaterial.destroy(true)).toBe(true);
     expect(rebuiltMaterial.destroyed).toBe(true);
     capsule.height = 0.5;
-    expect(scene.physics.raycast(originRay)).toBe(true);
+    const createSphereShape = vi.spyOn(physics, "createSphereShape");
+    expect(() => scene.physics.raycast(originRay)).toThrow(/has been destroyed/);
+    expect(createSphereShape).not.toHaveBeenCalled();
 
     const preSyncEntity = scene.createRootEntity();
     preSyncEntity.transform.setPosition(5, 0, 0);
@@ -192,12 +204,11 @@ describe("PhysicsMaterial ownership", () => {
     expect(preSyncMaterial.destroy(true)).toBe(true);
     expect(preSyncMaterial.destroyed).toBe(true);
 
-    const cloned = preSyncEntity.clone();
-    cloned.transform.setPosition(10, 0, 0);
-    scene.addRootEntity(cloned);
-
-    expect(scene.physics.raycast(new Ray(new Vector3(5, 0, 5), new Vector3(0, 0, -1)))).toBe(true);
-    expect(scene.physics.raycast(new Ray(new Vector3(10, 0, 5), new Vector3(0, 0, -1)))).toBe(true);
+    const createBoxShape = vi.spyOn(physics, "createBoxShape");
+    expect(() => scene.physics.raycast(new Ray(new Vector3(5, 0, 5), new Vector3(0, 0, -1)))).toThrow(
+      /has been destroyed/
+    );
+    expect(createBoxShape).not.toHaveBeenCalled();
   });
 
   it("allows reassigning and replacing a material after resetting to the default", () => {
