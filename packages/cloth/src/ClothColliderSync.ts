@@ -90,15 +90,19 @@ export function measureColliderAux(
   caps.fill(0);
   let colliderCount = 0;
   let hasDynamicCollider = false;
-  for (const owner of owners) {
+  for (let i = 0, n = owners.length; i < n; i++) {
+    const owner = owners[i];
     if (!isActiveInScene(owner, scene)) continue;
     if (owner instanceof DynamicCollider && !owner.isKinematic) hasDynamicCollider = true;
     if ("shapes" in owner) {
       const s = owner.entity.transform.lossyWorldScale;
-      colliderCount += owner.shapes.length;
-      for (const shape of owner.shapes)
+      const shapes = owner.shapes;
+      colliderCount += shapes.length;
+      for (let j = 0, m = shapes.length; j < m; j++) {
+        const shape = shapes[j];
         if (shape instanceof MeshColliderShape && shape.mesh && !shape.isTrigger)
           getModelMeshBlob(shape.mesh, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+      }
     } else {
       colliderCount++;
       owner._measureAux?.(caps);
@@ -120,7 +124,8 @@ export function writeColliders(
   const { words, floats, addresses } = views;
   let count = 0;
   _auxOffsets.fill(0);
-  for (const owner of owners) {
+  for (let i = 0, n = owners.length; i < n; i++) {
+    const owner = owners[i];
     if (!isActiveInScene(owner, scene)) continue;
     const shapes = "shapes" in owner ? owner.shapes : null;
     const dynBody = owner instanceof DynamicCollider && !owner.isKinematic && coupling > 0 ? owner : null;
@@ -171,7 +176,8 @@ export function writeZones(
   frame: ClothSimFrame | null = null
 ): number {
   let count = 0;
-  for (const zone of windZones) {
+  for (let i = 0, n = windZones.length; i < n; i++) {
+    const zone = windZones[i];
     if (!isActiveInScene(zone, scene)) continue;
     const p = (views.addresses[A.SLOT_ZONES] >>> 2) + A.STRIDE_ZONE * count++;
     views.words[p + A.ZONE_MODE] = zone.mode;

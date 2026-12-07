@@ -21,6 +21,7 @@ import {
   ClothParamsSource,
   ClothTargetSamples,
   writeRestPose,
+  writeShearSplit,
   writeTopologyBuffers
 } from "./ClothAbi";
 import * as A from "./ClothAbiLayout";
@@ -189,8 +190,7 @@ export function acquireSharedFabric(
     writeTopologyBuffers(views, topology, render, !!proxyMesh);
     writeRestPose(views, topology, render, null, [], decomp.scaleMatrix, decomp.winding, !!proxyMesh);
     bakeSlotTethers(views, topology, sources);
-    if (customShear && views.addresses[A.SLOT_STATE])
-      views.words[(views.addresses[A.SLOT_STATE] >>> 2) + A.STATE_SHEAR_SPLIT] = topology.shearStart;
+    if (customShear) writeShearSplit(views, topology, true);
     api.cloth_fabric_cook(handle, decomp.winding);
   } catch (e) {
     api.cloth_fabric_destroy(handle);

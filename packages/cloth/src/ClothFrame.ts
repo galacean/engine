@@ -16,7 +16,6 @@ const _world64 = new Float64Array(16);
 const _adj = new Float64Array(3);
 const _tmpQ0 = new Quaternion();
 const _tmpQ1 = new Quaternion();
-const _tmpM = new Matrix();
 const _tmpV = new Vector3();
 
 export const createSimFrame = (): ClothSimFrame => new Float64Array([0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
@@ -29,10 +28,35 @@ export function simFramesEqual(a: ClothSimFrame, b: ClothSimFrame): boolean {
 function updateFrameBasis(f: ClothSimFrame, qx: number, qy: number, qz: number, qw: number): void {
   const len = Math.hypot(qx, qy, qz, qw);
   const s = len > 0 && Number.isFinite(len) ? (qw < 0 ? -1 / len : 1 / len) : 0;
-  _tmpQ0.set(qx * s, qy * s, qz * s, s ? qw * s : 1).copyToArray(f, 3);
-  Matrix.rotationQuaternion(_tmpQ0, _tmpM);
-  const e = _tmpM.elements;
-  for (let i = 0; i < 9; i++) f[7 + i] = e[i + ((i / 3) | 0)];
+  const x = qx * s,
+    y = qy * s,
+    z = qz * s,
+    w = s ? qw * s : 1;
+  f[3] = x;
+  f[4] = y;
+  f[5] = z;
+  f[6] = w;
+  const x2 = x + x,
+    y2 = y + y,
+    z2 = z + z;
+  const xx = x * x2,
+    xy = x * y2,
+    xz = x * z2;
+  const yy = y * y2,
+    yz = y * z2,
+    zz = z * z2;
+  const wx = w * x2,
+    wy = w * y2,
+    wz = w * z2;
+  f[7] = 1 - (yy + zz);
+  f[8] = xy + wz;
+  f[9] = xz - wy;
+  f[10] = xy - wz;
+  f[11] = 1 - (xx + zz);
+  f[12] = yz + wx;
+  f[13] = xz + wy;
+  f[14] = yz - wx;
+  f[15] = 1 - (xx + yy);
 }
 
 export function lerpSimFrame(prev: ClothSimFrame, cur: ClothSimFrame, t: number, out: ClothSimFrame): void {

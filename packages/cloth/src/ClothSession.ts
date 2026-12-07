@@ -407,7 +407,14 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
   const { colliderCount, hasDynamicCollider } = measureColliderAux(o.colliders, scene, _auxCaps);
   reserveSlot(s, A.SLOT_COLLIDERS, colliderCount);
   reserveSlot(s, A.SLOT_CONVEX_PLANES, _auxCaps[A.SLOT_CONVEX_PLANES]);
-  const hasDynPin = s.pins.some((p) => p.dynamicBody && !p.dynamicBody.destroyed && !p.dynamicBody.isKinematic);
+  let hasDynPin = false;
+  for (let i = 0; i < s.pins.length; i++) {
+    const db = s.pins[i].dynamicBody;
+    if (db && !db.destroyed && !db.isKinematic) {
+      hasDynPin = true;
+      break;
+    }
+  }
   s.dynCoupling = coupling > 0 && (hasDynamicCollider || hasDynPin);
   if (s.dynCoupling) {
     reserveSlot(s, A.SLOT_COLLIDER_IMPULSES, colliderCount);
