@@ -8,13 +8,13 @@ import {
 } from "@galacean/engine-design";
 import { MathUtil, Ray, Vector3, Quaternion } from "@galacean/engine-math";
 import { Engine } from "../Engine";
+import { Entity } from "../Entity";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
 import type { DisorderedArray } from "../utils/DisorderedArray";
 import { Collider } from "./Collider";
 import { Collision } from "./Collision";
-import { HitResult } from "./HitResult";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -35,12 +35,9 @@ export class PhysicsScene {
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static readonly _dispatchReceivers: (Rigidbody | Collider)[][] = [];
-  private static readonly _parsedCastArgs = {
-    orientation: PhysicsScene._identityQuaternion,
-    distance: Number.MAX_VALUE,
-    layerMask: Layer.Everything,
-    hitResult: undefined as HitResult | undefined
-  };
+  private static _castDistance = Number.MAX_VALUE;
+  private static _castLayerMask = Layer.Everything;
+  private static _castOrientation = PhysicsScene._identityQuaternion;
   private static readonly _scriptIndexSetter = (element: Script, index: number) => {
     element._entityScriptsIndex = index;
   };
@@ -128,24 +125,22 @@ export class PhysicsScene {
     return result;
   }
 
-  private static _parseCastArgs(
-    distanceOrResult?: number | HitResult,
-    layerMaskOrResult?: Layer | HitResult,
-    outHitResult?: HitResult
-  ) {
+  private static _parseCastArgs<T extends HitResult | HitResult[]>(
+    distanceOrResult?: number | T,
+    layerMaskOrResult?: Layer | T,
+    outResult?: T
+  ): T | undefined {
     if (typeof layerMaskOrResult !== "number") {
-      outHitResult ??= layerMaskOrResult;
+      outResult ??= layerMaskOrResult;
       layerMaskOrResult = Layer.Everything;
     }
     if (typeof distanceOrResult !== "number") {
-      outHitResult ??= distanceOrResult;
+      outResult ??= distanceOrResult;
       distanceOrResult = Number.MAX_VALUE;
     }
-    const args = PhysicsScene._parsedCastArgs;
-    args.distance = distanceOrResult;
-    args.layerMask = layerMaskOrResult;
-    args.hitResult = outHitResult;
-    return args;
+    PhysicsScene._castDistance = distanceOrResult;
+    PhysicsScene._castLayerMask = layerMaskOrResult;
+    return outResult;
   }
 
   private static _parseOrientedCastArgs(
@@ -153,13 +148,13 @@ export class PhysicsScene {
     distanceOrLayerMaskOrResult?: number | Layer | HitResult,
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
-  ) {
+  ): HitResult | undefined {
     if (orientationOrDistanceOrResult instanceof Quaternion || orientationOrDistanceOrResult === undefined) {
-      const args = PhysicsScene._parseCastArgs(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult);
-      args.orientation = orientationOrDistanceOrResult ?? PhysicsScene._identityQuaternion;
-      return args;
+      PhysicsScene._castOrientation = orientationOrDistanceOrResult ?? PhysicsScene._identityQuaternion;
+      return PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult);
     }
-    return PhysicsScene._parseCastArgs(
+    PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
+    return PhysicsScene._parseCastArgs<HitResult>(
       orientationOrDistanceOrResult,
       distanceOrLayerMaskOrResult,
       layerMaskOrResult as HitResult | undefined
@@ -219,10 +214,7 @@ export class PhysicsScene {
   }
 
   set gravity(value: Vector3) {
-    const gravity = this._gravity;
-    if (gravity !== value) {
-      gravity.copyFrom(value);
-    }
+    if (this._gravity !== value) this._gravity.copyFrom(value);
   }
 
   /**
@@ -234,9 +226,7 @@ export class PhysicsScene {
   }
 
   set fixedTimeStep(value: number) {
-    if (!Number.isFinite(value)) {
-      throw new Error("PhysicsScene fixedTimeStep must be finite.");
-    }
+    if (!Number.isFinite(value)) throw new Error("PhysicsScene fixedTimeStep must be finite.");
     this._fixedTimeStep = Math.max(value, MathUtil.zeroTolerance);
   }
 
@@ -311,9 +301,9 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    const parsed = PhysicsScene._parseCastArgs(distanceOrResult, layerMaskOrResult, outHitResult);
-    const { distance, layerMask, hitResult } = parsed;
-    parsed.hitResult = undefined;
+    const hitResult = PhysicsScene._parseCastArgs(distanceOrResult, layerMaskOrResult, outHitResult);
+    const distance = PhysicsScene._castDistance;
+    const layerMask = PhysicsScene._castLayerMask;
 
     const normalizedDirection = distance > 0 ? this._syncCastDirection(ray.direction) : null;
     const hits = normalizedDirection
@@ -351,21 +341,14 @@ export class PhysicsScene {
 
   raycastAll(
     ray: Ray,
-    distance: number | HitResult[] = Number.MAX_VALUE,
-    layerMask: Layer | HitResult[] = Layer.Everything,
-    outHitResults?: HitResult[]
+    distanceOrResults?: number | HitResult[],
+    layerMaskOrResults?: Layer | HitResult[],
+    outResults?: HitResult[]
   ): boolean {
-    if (typeof layerMask !== "number") {
-      outHitResults ||= layerMask;
-      layerMask = Layer.Everything;
-    }
-    if (typeof distance !== "number") {
-      outHitResults ||= distance;
-      distance = Number.MAX_VALUE;
-    }
-    if (!outHitResults) {
-      return this.raycast(ray, distance, layerMask);
-    }
+    const outHitResults = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults);
+    const distance = PhysicsScene._castDistance;
+    const layerMask = PhysicsScene._castLayerMask;
+    if (!outHitResults) return this.raycast(ray, distance, layerMask);
 
     const pool = PhysicsScene._raycastHitPool;
     let hitCount = 0;
@@ -488,15 +471,16 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    const parsed = PhysicsScene._parseOrientedCastArgs(
+    const hitResult = PhysicsScene._parseOrientedCastArgs(
       orientationOrDistanceOrResult,
       distanceOrLayerMaskOrResult,
       layerMaskOrResult,
       outHitResult
     );
-    const { orientation, distance, layerMask: mask, hitResult } = parsed;
-    parsed.hitResult = undefined;
-    parsed.orientation = PhysicsScene._identityQuaternion;
+    const distance = PhysicsScene._castDistance;
+    const mask = PhysicsScene._castLayerMask;
+    const orientation = PhysicsScene._castOrientation;
+    PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
 
     const normalizedDirection =
       distance > 0 && PhysicsUtils.isValidBoxExtents(halfExtents) ? this._syncCastDirection(direction) : null;
@@ -545,9 +529,9 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    const parsed = PhysicsScene._parseCastArgs(distanceOrResult, layerMaskOrResult, outHitResult);
-    const { distance, layerMask, hitResult } = parsed;
-    parsed.hitResult = undefined;
+    const hitResult = PhysicsScene._parseCastArgs(distanceOrResult, layerMaskOrResult, outHitResult);
+    const distance = PhysicsScene._castDistance;
+    const layerMask = PhysicsScene._castLayerMask;
 
     const normalizedDirection =
       distance > 0 && PhysicsUtils.isValidPositiveFloat32(radius) ? this._syncCastDirection(direction) : null;
@@ -660,15 +644,16 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    const parsed = PhysicsScene._parseOrientedCastArgs(
+    const hitResult = PhysicsScene._parseOrientedCastArgs(
       orientationOrDistanceOrResult,
       distanceOrLayerMaskOrResult,
       layerMaskOrResult,
       outHitResult
     );
-    const { orientation, distance, layerMask: mask, hitResult } = parsed;
-    parsed.hitResult = undefined;
-    parsed.orientation = PhysicsScene._identityQuaternion;
+    const distance = PhysicsScene._castDistance;
+    const mask = PhysicsScene._castLayerMask;
+    const orientation = PhysicsScene._castOrientation;
+    PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
 
     const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
     const normalizedDirection = distance > 0 && halfHeight >= 0 ? this._syncCastDirection(direction) : null;
@@ -829,9 +814,7 @@ export class PhysicsScene {
   _addRigidbody(body: Rigidbody, actor: IDynamicActor): void {
     this._nativePhysicsScene.addActor(actor);
     this._setBodySlot(this._bodies.length, body, actor);
-    if (body.entity._children.length > 0) {
-      this._bodyOrderDirty = true;
-    }
+    if (body.entity._children.length > 0) this._bodyOrderDirty = true;
     PhysicsScene._addDirty(this._dirtyBodies, body);
   }
 
@@ -887,7 +870,7 @@ export class PhysicsScene {
    * @internal
    */
   _queueBodyUpdate(body: Rigidbody): void {
-    body._pendingUpdateIndex = this._pendingBodyUpdates.push(body) - 1;
+    if (body._pendingUpdateIndex === -1) body._pendingUpdateIndex = this._pendingBodyUpdates.push(body) - 1;
   }
 
   /**
@@ -908,9 +891,7 @@ export class PhysicsScene {
     if (!native) return;
     native.gc();
     const bodies = this._bodies;
-    for (let i = 0, n = bodies.length; i < n; i++) {
-      native._setBodyPoseActor(i, bodies[i]._getNativeActor());
-    }
+    for (let i = 0, n = bodies.length; i < n; i++) native._setBodyPoseActor(i, bodies[i]._getNativeActor());
   }
 
   /**
@@ -1055,4 +1036,20 @@ export class PhysicsScene {
     this._syncColliders();
     return out;
   }
+}
+
+/**
+ * The hit data written by a raycast or shape cast.
+ */
+export class HitResult {
+  /** The entity that was hit. */
+  entity: Entity | null = null;
+  /** The distance the ray or cast shape traveled before impact, in world units. */
+  distance: number = 0;
+  /** The impact point in world space. */
+  point: Vector3 = new Vector3();
+  /** The surface normal at the impact point, in world space. */
+  normal: Vector3 = new Vector3();
+  /** The collider that was hit. */
+  collider: Collider | null = null;
 }

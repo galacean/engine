@@ -1,10 +1,15 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { MeshColliderCookingFlag } from "./enums/index";
-import { IDynamicActor } from "./IDynamicActor";
-import { IPhysicsActor } from "./IPhysicsActor";
+import { IDynamicActor, IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 import { IPhysicsScene } from "./IPhysicsScene";
-import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } from "./shape";
+import {
+  IBoxShape,
+  ICapsuleShape,
+  IMeshShape,
+  IPhysicsShape,
+  ISphereShape,
+  MeshColliderCookingFlag
+} from "./IPhysicsShape";
 
 /**
  * Creates and configures objects for the physics backend.

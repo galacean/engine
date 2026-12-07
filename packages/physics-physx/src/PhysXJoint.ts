@@ -1,8 +1,96 @@
-import { IHingeJoint } from "@galacean/engine-design";
+import { IHingeJoint, IJoint, ISpringJoint } from "@galacean/engine-design";
 import { MathUtil, Quaternion, Vector3 } from "@galacean/engine";
-import { PhysXActor } from "../PhysXActor";
-import { PhysXPhysics } from "../PhysXPhysics";
-import { PhysXJoint } from "./PhysXJoint";
+import { PhysXActor } from "./PhysXActor";
+import { PhysXPhysics } from "./PhysXPhysics";
+
+/**
+ * Shared actor frames and constraint settings for PhysX joints.
+ */
+export class PhysXJoint implements IJoint {
+  protected static readonly _maxFloat32 = 3.4028234663852886e38;
+  private static readonly _identity = new Quaternion();
+
+  protected _pxJoint: any;
+  protected readonly _connectedRotation = new Quaternion();
+
+  constructor(
+    physics: PhysXPhysics,
+    actor: PhysXActor,
+    connectedActor: PhysXActor | null,
+    create: "createFixedJoint" | "createRevoluteJoint" | "createDistanceJoint"
+  ) {
+    this._pxJoint = physics._pxPhysics[create](
+      actor._pxActor,
+      Vector3._zero,
+      PhysXJoint._identity,
+      connectedActor?._pxActor ?? null,
+      Vector3._zero,
+      PhysXJoint._identity
+    );
+  }
+
+  setAnchor(value: Vector3): void {
+    this._pxJoint.setLocalPose(0, value, PhysXJoint._identity);
+  }
+
+  setConnectedAnchor(value: Vector3, rotation?: Quaternion): void {
+    if (rotation) this._connectedRotation.copyFrom(rotation);
+    this._pxJoint.setLocalPose(1, value, this._connectedRotation);
+  }
+
+  setMassScale(value: number): void {
+    const inverse = 1 / value;
+    this._pxJoint.setInvMassScale0(inverse);
+    this._pxJoint.setInvInertiaScale0(inverse);
+  }
+
+  setConnectedMassScale(value: number): void {
+    const inverse = 1 / value;
+    this._pxJoint.setInvMassScale1(inverse);
+    this._pxJoint.setInvInertiaScale1(inverse);
+  }
+
+  setBreakForce(force: number, torque: number): void {
+    this._pxJoint.setBreakForce(Math.min(force, PhysXJoint._maxFloat32), Math.min(torque, PhysXJoint._maxFloat32));
+  }
+
+  destroy(): void {
+    this._pxJoint.release();
+    this._pxJoint = null;
+  }
+}
+
+/**
+ * PhysX distance joint with a spring response.
+ */
+export class PhysXSpringJoint extends PhysXJoint implements ISpringJoint {
+  constructor(physXPhysics: PhysXPhysics, actor: PhysXActor, connectedActor: PhysXActor | null) {
+    super(physXPhysics, actor, connectedActor, "createDistanceJoint");
+    this._pxJoint.setDistanceJointFlag(2, true); // eMAX_DISTANCE_ENABLED
+    this._pxJoint.setDistanceJointFlag(4, true); // eMIN_DISTANCE_ENABLED
+    this._pxJoint.setDistanceJointFlag(8, true); // eSPRING_ENABLED
+  }
+
+  setMinDistance(distance: number): void {
+    this._pxJoint.setMinDistance(distance);
+  }
+
+  setMaxDistance(distance: number): void {
+    this._pxJoint.setMaxDistance(Math.min(distance, PhysXJoint._maxFloat32));
+  }
+
+  setTolerance(tolerance: number): void {
+    this._pxJoint.setTolerance(tolerance);
+  }
+
+  setStiffness(stiffness: number): void {
+    this._pxJoint.setStiffness(stiffness);
+  }
+
+  setDamping(damping: number): void {
+    this._pxJoint.setDamping(damping);
+  }
+}
 
 /**
  * PhysX revolute joint.
@@ -23,9 +111,6 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     super(physXPhysics, actor, connectedActor, "createRevoluteJoint");
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setAxis }
-   */
   setAxis(value: Vector3): void {
     const { x, y, z } = value;
     const axisRotationQuaternion = this._axisRotationQuaternion;
@@ -46,17 +131,11 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     this.setConnectedAnchor(this._connectedAnchor);
   }
 
-  /**
-   * {@inheritDoc IJoint.setAnchor }
-   */
   override setAnchor(value: Vector3): void {
     this._pxJoint.setLocalPose(0, value, this._axisRotationQuaternion);
     this._anchor = value;
   }
 
-  /**
-   * {@inheritDoc IJoint.setConnectedAnchor }
-   */
   override setConnectedAnchor(value: Vector3, rotation?: Quaternion): void {
     if (rotation) {
       this._connectedRotation.copyFrom(rotation);
@@ -66,23 +145,14 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     this._connectedAnchor = value;
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.getAngle }
-   */
   getAngle(): number {
     return MathUtil.radianToDegree(this._pxJoint.getAngle());
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.getVelocity }
-   */
   getVelocity(): number {
     return this._pxJoint.getVelocity();
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setHardLimit }
-   */
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void {
     this._pxJoint.setHardLimit(
       PhysXHingeJoint._toLimitRadians(lowerLimit),
@@ -91,9 +161,6 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     );
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setSoftLimit }
-   */
   setSoftLimit(lowerLimit: number, upperLimit: number, stiffness: number, damping: number): void {
     this._pxJoint.setSoftLimit(
       PhysXHingeJoint._toLimitRadians(lowerLimit),
@@ -103,44 +170,26 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     );
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveVelocity }
-   */
   setDriveVelocity(velocity: number): void {
     this._pxJoint.setDriveVelocity(MathUtil.clamp(velocity, -PhysXJoint._maxFloat32, PhysXJoint._maxFloat32), false);
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveForceLimit }
-   */
   setDriveForceLimit(limit: number): void {
     this._pxJoint.setDriveForceLimit(Math.min(limit, PhysXJoint._maxFloat32));
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveGearRatio }
-   */
   setDriveGearRatio(ratio: number): void {
     this._pxJoint.setDriveGearRatio(ratio);
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setLimitEnabled }
-   */
   setLimitEnabled(enabled: boolean): void {
     this._pxJoint.setRevoluteJointFlag(1, enabled); // eLIMIT_ENABLED
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveEnabled }
-   */
   setDriveEnabled(enabled: boolean): void {
     this._pxJoint.setRevoluteJointFlag(2, enabled); // eDRIVE_ENABLED
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveFreeSpin }
-   */
   setDriveFreeSpin(enabled: boolean): void {
     this._pxJoint.setRevoluteJointFlag(4, enabled); // eDRIVE_FREESPIN
   }

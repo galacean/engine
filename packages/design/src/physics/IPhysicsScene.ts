@@ -1,9 +1,8 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ICharacterController, CharacterControllerOptions } from "./ICharacterController";
-import { IDynamicActor } from "./IDynamicActor";
-import { IPhysicsActor } from "./IPhysicsActor";
+import { IHingeJoint, IJoint, ISpringJoint } from "./IJoint";
+import { IDynamicActor, IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsEvents } from "./IPhysicsEvents";
-import { IHingeJoint, IJoint, ISpringJoint } from "./joints";
 
 /**
  * A native simulation scene with joints, scene queries, and buffered events.

@@ -12,16 +12,11 @@ import {
   ISphereShape,
   MeshColliderCookingFlag
 } from "@galacean/engine-design";
-import { PhysXActor } from "./PhysXActor";
-import { PhysXDynamicActor } from "./PhysXDynamicActor";
+import { PhysXActor, PhysXDynamicActor } from "./PhysXActor";
+import { PhysXMeshShape } from "./PhysXMeshShape";
 import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
-import { PhysXBoxShape } from "./shape/PhysXBoxShape";
-import { PhysXCapsuleShape } from "./shape/PhysXCapsuleShape";
-import { PhysXMeshShape } from "./shape/PhysXMeshShape";
-import { PhysXShape } from "./shape/PhysXShape";
-import { PhysXSphereShape } from "./shape/PhysXSphereShape";
+import { PhysXShape } from "./PhysXShape";
 
 /**
  * PhysX object creation.
@@ -107,14 +102,19 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createBoxShape }
    */
   createBoxShape(uniqueID: number, halfExtents: Vector3, material: PhysXPhysicsMaterial): IBoxShape {
-    return new PhysXBoxShape(this, uniqueID, halfExtents, material);
+    return new PhysXShape(
+      this,
+      new this._physX.PxBoxGeometry(halfExtents.x, halfExtents.y, halfExtents.z),
+      material,
+      uniqueID
+    );
   }
 
   /**
    * {@inheritDoc IPhysics.createSphereShape }
    */
   createSphereShape(uniqueID: number, radius: number, material: PhysXPhysicsMaterial): ISphereShape {
-    return new PhysXSphereShape(this, uniqueID, radius, material);
+    return new PhysXShape(this, new this._physX.PxSphereGeometry(radius), material, uniqueID);
   }
 
   /**
@@ -133,7 +133,7 @@ export class PhysXPhysics implements IPhysics {
     halfHeight: number,
     material: PhysXPhysicsMaterial
   ): ICapsuleShape {
-    return new PhysXCapsuleShape(this, uniqueID, radius, halfHeight, material);
+    return new PhysXShape(this, new this._physX.PxCapsuleGeometry(radius, halfHeight), material, uniqueID, true);
   }
 
   /**
@@ -255,6 +255,18 @@ type PhysXFactory = (options?: { locateFile: (file: string) => string }) => Prom
  * lazily (for example after loading a mini-game subpackage).
  */
 export type PhysXRuntimeLoader = () => Promise<any>;
+
+/**
+ * PhysX runtime mode.
+ */
+export enum PhysXRuntimeMode {
+  /** Use WebAssembly SIMD mode first, then WebAssembly as fallback. */
+  Auto,
+  /** WebAssembly mode. */
+  WebAssembly,
+  /** WebAssembly SIMD mode. */
+  WebAssemblySIMD
+}
 
 /**
  * Custom script URLs for the standard and SIMD PhysX runtimes.

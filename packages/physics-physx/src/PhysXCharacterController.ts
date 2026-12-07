@@ -70,9 +70,6 @@ export class PhysXCharacterController implements ICharacterController {
     private _height: number
   ) {}
 
-  /**
-   * {@inheritDoc ICharacterController.setCapsule }
-   */
   setCapsule(radius: number, halfHeight: number, stepOffset: number): void {
     radius = Math.fround(radius);
     const height = PhysXCharacterController._getNativeHeight(radius, halfHeight);
@@ -85,32 +82,20 @@ export class PhysXCharacterController implements ICharacterController {
     this._height = height;
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setContactOffset }
-   */
   setContactOffset(offset: number): void {
     this._pxController.setContactOffset(offset);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setMaterial }
-   */
   setMaterial(material: PhysXPhysicsMaterial): void {
     this._pxController.setMaterial(material._pxMaterial);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setCollisionLayer }
-   */
   setCollisionLayer(layer: number): void {
     const actor = this._pxController.getActor();
     this._physX.setGroup(actor, layer);
     actor.delete();
   }
 
-  /**
-   * {@inheritDoc ICharacterController.move }
-   */
   move(disp: Vector3, minDist: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag {
     const offset = this._pxController.move(disp.x, disp.y, disp.z, minDist, elapsedTime) >>> 3;
     const heap: Float64Array = this._physX.HEAPF64;
@@ -119,9 +104,6 @@ export class PhysXCharacterController implements ICharacterController {
     return flags;
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setPosition }
-   */
   setPosition(position: Vector3): void {
     const controller = this._pxController;
     if (!controller.setPosition(position)) return;
@@ -131,16 +113,10 @@ export class PhysXCharacterController implements ICharacterController {
     actor.delete();
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setNonWalkableMode }
-   */
   setNonWalkableMode(flag: ControllerNonWalkableMode): void {
     this._pxController.setNonWalkableMode(flag);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setUpDirection }
-   */
   setUpDirection(up: Vector3): void {
     const controller = this._pxController;
     controller.setUpDirection(up);
@@ -148,16 +124,10 @@ export class PhysXCharacterController implements ICharacterController {
     this.setPosition(controller.getPosition());
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setSlopeLimit }
-   */
   setSlopeLimit(slopeLimit: number): void {
     this._pxController.setSlopeLimit(Math.cos((slopeLimit * Math.PI) / 180));
   }
 
-  /**
-   * {@inheritDoc ICharacterController.destroy }
-   */
   destroy(): void {
     this._scene._removeShape(this._id);
     this._pxController.release();

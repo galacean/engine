@@ -2,6 +2,7 @@ import { IPhysicsMaterial, IPhysicsMaterialProperties, PhysicsMaterialCombineMod
 import { MathUtil } from "@galacean/engine-math";
 import { ReferResource } from "../asset/ReferResource";
 import { Engine } from "../Engine";
+import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * Surface friction, bounciness, and combine modes for colliders.
@@ -17,9 +18,7 @@ export class PhysicsMaterial extends ReferResource {
   };
 
   private static _clampNonNegativeFloat32(value: number, property: string): number {
-    if (!Number.isFinite(Math.fround(value))) {
-      throw new Error(`PhysicsMaterial ${property} must be a finite Float32.`);
-    }
+    if (!Number.isFinite(Math.fround(value))) throw new Error(`PhysicsMaterial ${property} must be a finite Float32.`);
     return Math.max(0, value);
   }
 
@@ -41,9 +40,7 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   set bounciness(value: number) {
-    if (!Number.isFinite(value)) {
-      throw new Error("PhysicsMaterial bounciness must be finite.");
-    }
+    if (!Number.isFinite(value)) throw new Error("PhysicsMaterial bounciness must be finite.");
     value = MathUtil.clamp(value, 0, 1);
     if (this._bounciness !== value) {
       this._bounciness = value;
@@ -117,11 +114,9 @@ export class PhysicsMaterial extends ReferResource {
    * @throws When physics is not initialized on the engine.
    */
   constructor(engine: Engine) {
-    const nativePhysics = engine._nativePhysics;
-    if (!nativePhysics) {
-      throw new Error("Physics is not initialized on this Engine.");
-    }
-    const nativeMaterial = nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+    const nativeMaterial = PhysicsUtils.requireNativePhysics(engine).createPhysicsMaterial(
+      PhysicsMaterial._defaultProperties
+    );
     super(engine);
     this._nativeMaterial = nativeMaterial;
   }

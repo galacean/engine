@@ -1,4 +1,6 @@
+import { IPhysics } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
+import type { Engine } from "../Engine";
 import type { Layer } from "../Layer";
 
 /**
@@ -6,6 +8,20 @@ import type { Layer } from "../Layer";
  */
 export class PhysicsUtils {
   private static readonly _minNormalFloat32 = 2 ** -126;
+
+  static requireNativePhysics(engine: Engine): IPhysics {
+    const nativePhysics = engine._nativePhysics;
+    if (!nativePhysics) throw new Error("Physics is not initialized on this Engine.");
+    return nativePhysics;
+  }
+
+  static copySilent(target: Vector3 | undefined, source: Vector3): void {
+    if (!target) return;
+    const notify = target._onValueChanged;
+    target._onValueChanged = null;
+    target.copyFrom(source);
+    target._onValueChanged = notify;
+  }
 
   static hasNonZeroComponents(value: Vector3): boolean {
     return value.x !== 0 || value.y !== 0 || value.z !== 0;
@@ -46,13 +62,8 @@ export class PhysicsUtils {
     );
   }
 
-  static poseDiffersF32(
-    position: Vector3,
-    rotation: Quaternion,
-    previous: Vector3,
-    previousRotation: Quaternion
-  ): boolean {
-    return PhysicsUtils.differsF32(position, previous) || PhysicsUtils.rotationDiffersF32(rotation, previousRotation);
+  static poseDiffersF32(pos: Vector3, rot: Quaternion, prevPos: Vector3, prevRot: Quaternion): boolean {
+    return PhysicsUtils.differsF32(pos, prevPos) || PhysicsUtils.rotationDiffersF32(rot, prevRot);
   }
 
   // Whether the value is a positive, normal, finite Float32 extent safe for native physics geometry.
@@ -80,9 +91,7 @@ export class PhysicsUtils {
 
   // Validate that a scalar parameter is finite and clamp negative values to 0.
   static clampNonNegative(value: number, property: string): number {
-    if (!Number.isFinite(value)) {
-      throw new Error(`${property} must be finite.`);
-    }
+    if (!Number.isFinite(value)) throw new Error(`${property} must be finite.`);
     return Math.max(0, value);
   }
 

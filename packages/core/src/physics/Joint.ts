@@ -1,15 +1,15 @@
-import { DataObject } from "../../base/DataObject";
+import { DataObject } from "../base/DataObject";
 import { IDynamicActor, IJoint, IPhysicsScene } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { Component } from "../../Component";
-import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
-import { Entity } from "../../Entity";
-import type { Scene } from "../../Scene";
-import { TransformModifyFlags } from "../../Transform";
-import { ignoreClone } from "../../clone/CloneDecorators";
-import type { ICloneHook } from "../../clone/ICloneHook";
-import { PhysicsUtils } from "../PhysicsUtils";
-import { Rigidbody } from "../Rigidbody";
+import { Component } from "../Component";
+import { DependentMode, dependentComponents } from "../ComponentsDependencies";
+import { Entity } from "../Entity";
+import type { Scene } from "../Scene";
+import { TransformModifyFlags } from "../Transform";
+import { ignoreClone } from "../clone/CloneDecorators";
+import type { ICloneHook } from "../clone/ICloneHook";
+import { PhysicsUtils } from "./PhysicsUtils";
+import { Rigidbody } from "./Rigidbody";
 
 /**
  * A constraint between the Entity's Rigidbody and another body or the world.
@@ -21,12 +21,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static _tempConnectedAnchor = new Vector3();
   private static _tempQuat = new Quaternion();
   private static _tempConnectedRotation = new Quaternion();
-
-  private static _validateMassScale(value: number, name: string): void {
-    if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
-      throw new Error(`Joint ${name} must be positive with a finite Float32 inverse.`);
-    }
-  }
 
   @ignoreClone
   protected _nativeJoint: IJoint | null;
@@ -54,13 +48,9 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   set connectedBody(value: Rigidbody | null) {
     if (value) {
-      if (value.destroyed) {
-        throw new Error("Joint: connectedBody has been destroyed.");
-      } else if (value.engine !== this.engine) {
-        throw new Error("Joint: connectedBody belongs to another engine.");
-      } else if (value.entity === this.entity) {
-        throw new Error("Joint: cannot connect a Rigidbody to itself.");
-      }
+      if (value.destroyed) throw new Error("Joint: connectedBody has been destroyed.");
+      else if (value.engine !== this.engine) throw new Error("Joint: connectedBody belongs to another engine.");
+      else if (value.entity === this.entity) throw new Error("Joint: cannot connect a Rigidbody to itself.");
     }
     if (value !== this._connectedBody) {
       this._trackConnectedBody(value);
@@ -228,10 +218,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const actor = this.entity.getComponent(Rigidbody)?._getRegisteredActor(scene);
     const connectedBody = this._connectedBody;
     const connectedActor = connectedBody?._getRegisteredActor(scene) ?? null;
-    if (!actor || (connectedBody && !connectedActor)) {
-      this._destroyNativeJoint();
-      return;
-    }
+    if (!actor || (connectedBody && !connectedActor)) return this._destroyNativeJoint();
 
     const replacing = !!this._nativeJoint;
     if (replacing) this._destroyNativeJoint();
@@ -299,7 +286,11 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   private _setMassScale(info: JointBodyInfo, value: number): void {
     const self = info === this._bodyInfo;
-    Joint._validateMassScale(value, self ? "massScale" : "connectedMassScale");
+    if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
+      throw new Error(
+        `Joint ${self ? "massScale" : "connectedMassScale"} must be positive with a finite Float32 inverse.`
+      );
+    }
     if (info.massScale !== value) {
       info.massScale = value;
       const native = this._nativeJoint;
@@ -350,10 +341,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
     if (automatic) {
       if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
-      const anchor = this._connectedBodyInfo.anchor;
-      anchor._onValueChanged = null;
-      anchor.copyFrom(point);
-      anchor._onValueChanged = this._applyAnchorMode;
+      PhysicsUtils.copySilent(this._connectedBodyInfo.anchor, point);
     }
     return rotation;
   }
@@ -389,9 +377,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   private _resyncAnchorOnScale(info: JointBodyInfo): void {
     const nativeJoint = this._nativeJoint;
-    if (!nativeJoint) return;
-    const anchor = info.anchor;
-    if (!PhysicsUtils.hasNonZeroComponents(anchor)) return;
+    if (!nativeJoint || !PhysicsUtils.hasNonZeroComponents(info.anchor)) return;
     if (this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
   }
 
@@ -415,6 +401,19 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (self) nativeJoint.setAnchor(actual);
     else nativeJoint.setConnectedAnchor(actual, rotation);
     return true;
+  }
+}
+
+/**
+ * Locks the relative position and rotation of the connected bodies.
+ */
+export class FixedJoint extends Joint {
+  protected override _createJoint(
+    physicsScene: IPhysicsScene,
+    actor: IDynamicActor,
+    connectedActor: IDynamicActor | null
+  ): IJoint {
+    return physicsScene.createFixedJoint(actor, connectedActor);
   }
 }
 

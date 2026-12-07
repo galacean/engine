@@ -1,7 +1,7 @@
 import { Vector3 } from "@galacean/engine";
 import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
-import { PhysXPhysics } from "../PhysXPhysics";
-import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
+import { PhysXPhysics } from "./PhysXPhysics";
+import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXShape } from "./PhysXShape";
 
 /**
@@ -138,9 +138,6 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     this._isConvex = isConvex;
   }
 
-  /**
-   * {@inheritDoc IMeshShape.setMeshData }
-   */
   setMeshData(
     positions: Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | null,
@@ -148,9 +145,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     scale: Vector3
   ): boolean {
     const pxMesh = PhysXMeshShape._cookMesh(this._physXPhysics, positions, indices, this._isConvex, cookingFlags);
-    if (!pxMesh) {
-      return false;
-    }
+    if (!pxMesh) return false;
 
     this._updateGeometry(pxMesh, scale);
     this._pxMesh.release();
@@ -158,16 +153,10 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     return true;
   }
 
-  /**
-   * {@inheritDoc IMeshShape.setScale }
-   */
   setScale(scale: Vector3): void {
     this._updateGeometry(this._pxMesh, scale);
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.destroy }
-   */
   override destroy(): void {
     super.destroy();
     this._pxMesh.release();

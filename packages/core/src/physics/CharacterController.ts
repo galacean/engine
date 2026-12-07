@@ -130,9 +130,7 @@ export class CharacterController extends Collider {
   }
 
   set slopeLimit(value: number) {
-    if (!Number.isFinite(value)) {
-      throw new Error("CharacterController slopeLimit must be finite.");
-    }
+    if (!Number.isFinite(value)) throw new Error("CharacterController slopeLimit must be finite.");
     value = MathUtil.clamp(value, 0, 90);
     if (this._slopeLimit !== value) {
       this._slopeLimit = value;
@@ -205,14 +203,8 @@ export class CharacterController extends Collider {
     if (poseChanged) {
       // Destructure before mutating capsulePosition since non-zero center aliases it.
       const { x: centerX, y: centerY, z: centerZ } = center;
-      if (
-        !PhysicsUtils.isFiniteVectorF32(
-          capsulePosition.set(position.x + centerX, position.y + centerY, position.z + centerZ)
-        )
-      ) {
-        this._detach();
-        return;
-      }
+      capsulePosition.set(position.x + centerX, position.y + centerY, position.z + centerZ);
+      if (!PhysicsUtils.isFiniteVectorF32(capsulePosition)) return this._detach();
       this._syncedCenter.set(centerX, centerY, centerZ);
       this._syncedWorldPosition.copyFrom(position);
     }
@@ -224,8 +216,7 @@ export class CharacterController extends Collider {
       const radius = this._radius * Math.max(absScale.x, absScale.z);
       const scaledHeight = this._height * absScale.y;
       if (!PhysicsUtils.isValidPositiveFloat32(radius) || !Number.isFinite(Math.fround(scaledHeight))) {
-        this._detach();
-        return;
+        return this._detach();
       }
       this._geometryDirty = false;
       this._nativeScale.copyFrom(absScale);

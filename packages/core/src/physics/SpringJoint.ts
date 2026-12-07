@@ -1,6 +1,6 @@
 import { IDynamicActor, IPhysicsScene, ISpringJoint } from "@galacean/engine-design";
-import { PhysicsUtils } from "../PhysicsUtils";
 import { Joint } from "./Joint";
+import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * A joint that maintains an upper or lower bound (or both) on the distance between two points on different objects.

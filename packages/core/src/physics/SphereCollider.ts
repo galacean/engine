@@ -29,12 +29,8 @@ export class SphereCollider extends Collider {
 
   protected override _syncGeometry(shape: ISphereShape | null, scale: Vector3): ISphereShape | null {
     const radius = this._radius * Math.max(scale.x, scale.y, scale.z);
-    if (!PhysicsUtils.isValidPositiveFloat32(radius)) {
-      return null;
-    }
-    if (!shape) {
-      return this.engine._nativePhysics!.createSphereShape(this._id, radius, this._getNativeMaterial());
-    }
+    if (!PhysicsUtils.isValidPositiveFloat32(radius)) return null;
+    if (!shape) return this.engine._nativePhysics!.createSphereShape(this._id, radius, this._getNativeMaterial());
     shape.setRadius(radius);
     return shape;
   }

@@ -14,12 +14,10 @@ import {
   PhysicsEventState,
   PhysicsQueryResult
 } from "@galacean/engine-design";
-import { PhysXCharacterController } from "./PhysXCharacterController";
 import { PhysXActor } from "./PhysXActor";
+import { PhysXCharacterController } from "./PhysXCharacterController";
+import { PhysXHingeJoint, PhysXJoint, PhysXSpringJoint } from "./PhysXJoint";
 import { PhysXPhysics } from "./PhysXPhysics";
-import { PhysXHingeJoint } from "./joint/PhysXHingeJoint";
-import { PhysXJoint } from "./joint/PhysXJoint";
-import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
 
 /**
  * Simulates actors and runs scene queries through PhysX.
@@ -55,10 +53,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   // Both endpoints count live events. Only the smaller collider ID stores the pair.
   private _triggerPairs: Record<number, TriggerPairs> = Object.create(null);
 
-  /**
-   * Creates a PhysX scene with buffered collision and trigger events.
-   * @param physXPhysics - The native physics implementation
-   */
   constructor(physXPhysics: PhysXPhysics) {
     this._physXPhysics = physXPhysics;
 
@@ -96,81 +90,49 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._pxSceneQueries = new physX.PxSceneQueries(this._pxScene);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.setGravity }
-   */
   setGravity(value: Vector3): void {
     this._pxScene.setGravity(value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.addActor }
-   */
   addActor(actor: PhysXActor): void {
     actor._scene = this;
     this._pxScene.addActor(actor._pxActor, null);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.removeActor }
-   */
   removeActor(actor: PhysXActor): void {
     actor._scene = null;
     this._pxScene.removeActor(actor._pxActor, true);
     const ids = actor._shapeIds;
-    for (let i = 0, n = ids.length; i < n; i++) {
-      this._removeShape(ids[i]);
-    }
+    for (let i = 0, n = ids.length; i < n; i++) this._removeShape(ids[i]);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.createCharacterController }
-   */
   createCharacterController(options: CharacterControllerOptions): PhysXCharacterController | null {
     const manager = (this._pxControllerManager ??= this._pxScene.createControllerManager());
     return PhysXCharacterController._create(this, this._physXPhysics._physX, manager, options);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.createFixedJoint }
-   */
   createFixedJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IJoint {
     return new PhysXJoint(this._physXPhysics, actor, connectedActor, "createFixedJoint");
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.createHingeJoint }
-   */
   createHingeJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IHingeJoint {
     return new PhysXHingeJoint(this._physXPhysics, actor, connectedActor);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.createSpringJoint }
-   */
   createSpringJoint(actor: PhysXActor, connectedActor: PhysXActor | null): ISpringJoint {
     return new PhysXSpringJoint(this._physXPhysics, actor, connectedActor);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.update }
-   */
   update(elapsedTime: number): void {
     this._physicsEvents.contactEventCount = 0;
     const header = this._pxSceneEvents.step(this._pxScene, elapsedTime) >>> 2;
     if (header) this._readEvents(header);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.setContactEventEnabled }
-   */
   setContactEventEnabled(enabled: boolean): void {
     this._pxScene.setContactEventEnabled(enabled);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.updateEvents }
-   */
   updateEvents(): IPhysicsEvents {
     const physicsEvents = this._physicsEvents;
     const triggerEvents = physicsEvents.triggerEvents;
@@ -190,23 +152,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     return physicsEvents;
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.getColliderLayerCollision }
-   */
   getColliderLayerCollision(layer1: number, layer2: number): boolean {
     return this._pxScene.getGroupCollisionFlag(layer1, layer2);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.setColliderLayerCollision }
-   */
   setColliderLayerCollision(layer1: number, layer2: number, isCollide: boolean): void {
     this._pxScene.setGroupCollisionFlag(layer1, layer2, isCollide);
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.raycast }
-   */
   raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
     return this._readQuery(
       this._pxSceneQueries.raycast(
@@ -223,9 +176,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.raycastAll }
-   */
   raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
     return this._readQuery(
       this._pxSceneQueries.raycastAll(
@@ -242,9 +192,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.boxCast }
-   */
   boxCast(
     center: Vector3,
     orientation: Quaternion,
@@ -275,9 +222,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.sphereCast }
-   */
   sphereCast(
     center: Vector3,
     radius: number,
@@ -301,9 +245,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.capsuleCast }
-   */
   capsuleCast(
     center: Vector3,
     radius: number,
@@ -334,9 +275,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.overlapBoxAll }
-   */
   overlapBoxAll(
     center: Vector3,
     orientation: Quaternion,
@@ -361,9 +299,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.overlapSphereAll }
-   */
   overlapSphereAll(center: Vector3, radius: number, layerMask: number): PhysicsQueryResult<Uint32Array> | undefined {
     return this._readQuery(
       this._pxSceneQueries.overlapSphere(center.x, center.y, center.z, radius, layerMask),
@@ -371,9 +306,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.overlapCapsuleAll }
-   */
   overlapCapsuleAll(
     center: Vector3,
     radius: number,
@@ -398,9 +330,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     );
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.gc }
-   */
   gc(): void {
     this._triggerEventPool.length = 0;
     const events = this._physicsEvents;
@@ -410,9 +339,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._pxSceneEvents.releaseMemory();
   }
 
-  /**
-   * {@inheritDoc IPhysicsScene.destroy }
-   */
   destroy(): void {
     this._pxSceneQueries.delete();
     this._pxBodyPoses?.delete();
@@ -548,9 +474,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 }
 
-/**
- * Tracks a trigger pair by collider ID.
- */
 class TriggerEvent implements ITriggerEvent {
   shape0Id: number;
   shape1Id: number;

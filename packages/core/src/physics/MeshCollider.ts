@@ -91,10 +91,7 @@ export class MeshCollider extends Collider {
    * @internal
    */
   override _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
-    if (!this._convex) {
-      return -1;
-    }
-    return super._getVolumeDistance(point, outClosestPoint);
+    return this._convex ? super._getVolumeDistance(point, outClosestPoint) : -1;
   }
 
   /**
@@ -109,9 +106,7 @@ export class MeshCollider extends Collider {
    */
   override _detach(): void {
     super._detach();
-    if (!this._mesh || this._geometryDirty) {
-      this._destroyNative();
-    }
+    if (!this._mesh || this._geometryDirty) this._destroyNative();
   }
 
   protected override _supportsDynamicBody(): boolean {
@@ -137,16 +132,12 @@ export class MeshCollider extends Collider {
       }
       return null;
     }
-    if (this._rejection === MeshSyncRejection.TriggerOnNonConvex) {
-      this._rejection = MeshSyncRejection.None;
-    }
+    if (this._rejection === MeshSyncRejection.TriggerOnNonConvex) this._rejection = MeshSyncRejection.None;
     return super._syncNativeShape(scale);
   }
 
   protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
-    if (!MeshCollider._isValidScale(scale) || this._rejection === MeshSyncRejection.CookFailed) {
-      return null;
-    }
+    if (!MeshCollider._isValidScale(scale) || this._rejection === MeshSyncRejection.CookFailed) return null;
     if (previous && !this._geometryDirty) {
       previous.setScale(scale);
       return previous;

@@ -1,6 +1,6 @@
-import { ContactPoint } from "./ContactPoint";
-import { Collider } from "./Collider";
 import { ICollision } from "@galacean/engine-design";
+import { Vector3 } from "@galacean/engine-math";
+import { Collider } from "./Collider";
 
 /**
  * Contact data reported to a script during a collision callback.
@@ -39,4 +39,18 @@ export class Collision {
     }
     return length;
   }
+}
+
+/**
+ * Describes a contact point where the collision occurs.
+ */
+export class ContactPoint {
+  /** The position of the contact point between the shapes, in world space. */
+  readonly position = new Vector3();
+  /** The normal of the contacting surfaces at the contact point. The normal direction points from the other shape to the self shape. */
+  readonly normal = new Vector3();
+  /** The impulse applied at the contact point, in world space. Divide by the simulation time step to get a force value. */
+  readonly impulse = new Vector3();
+  /** The separation of the shapes at the contact point.  A negative separation denotes a penetration. */
+  separation: number;
 }

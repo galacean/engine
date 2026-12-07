@@ -1,12 +1,12 @@
 import { Quaternion, Vector3 } from "@galacean/engine";
-import { IPhysicsShape } from "@galacean/engine-design";
-import { PhysXPhysics } from "../PhysXPhysics";
-import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
+import { IBoxShape, ICapsuleShape, ISphereShape } from "@galacean/engine-design";
+import { PhysXPhysics } from "./PhysXPhysics";
+import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 
 /**
  * Native PhysX shape wrapper.
  */
-export class PhysXShape implements IPhysicsShape {
+export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
   private static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
   private static readonly _tempRotation = new Quaternion();
 
@@ -34,9 +34,6 @@ export class PhysXShape implements IPhysicsShape {
     }
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.setLocalPose }
-   */
   setLocalPose(position: Vector3, rotation: Quaternion): void {
     if (this._useYAxis) {
       const composed = PhysXShape._tempRotation;
@@ -46,37 +43,41 @@ export class PhysXShape implements IPhysicsShape {
     this._pxShape.setLocalPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.setContactOffset }
-   */
   setContactOffset(offset: number): void {
     this._pxShape.setContactOffset(offset);
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.setMaterial }
-   */
   setMaterial(value: PhysXPhysicsMaterial): void {
     this._pxShape.setMaterial(value._pxMaterial);
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.setCollisionLayer }
-   */
   setCollisionLayer(layer: number): void {
     this._pxShape.setGroup(layer);
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.setIsTrigger }
-   */
   setIsTrigger(value: boolean): void {
     this._pxShape.setIsTrigger(value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.pointDistance }
-   */
+  setHalfExtents(halfExtents: Vector3): void {
+    const geometry = this._pxGeometry;
+    geometry.halfExtents = halfExtents;
+    this._pxShape.setGeometry(geometry);
+  }
+
+  setRadius(radius: number): void {
+    const geometry = this._pxGeometry;
+    geometry.radius = radius;
+    this._pxShape.setGeometry(geometry);
+  }
+
+  setDimensions(radius: number, halfHeight: number): void {
+    const geometry = this._pxGeometry;
+    geometry.radius = radius;
+    geometry.halfHeight = halfHeight;
+    this._pxShape.setGeometry(geometry);
+  }
+
   pointDistance(point: Vector3, out?: Vector3): number {
     const address = this._pxShape.pointDistance(point.x, point.y, point.z);
     if (!address) return -1;
@@ -91,9 +92,6 @@ export class PhysXShape implements IPhysicsShape {
     return Math.sqrt(squaredDistance);
   }
 
-  /**
-   * {@inheritDoc IPhysicsShape.destroy }
-   */
   destroy(): void {
     this._pxShape.release();
     this._pxGeometry.delete();

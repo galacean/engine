@@ -185,9 +185,7 @@ export class Collider extends Component {
    * @internal
    */
   constructor(entity: Entity) {
-    if (!entity.engine._nativePhysics) {
-      throw new Error("Physics is not initialized on this Engine.");
-    }
+    PhysicsUtils.requireNativePhysics(entity.engine);
     super(entity);
     this._id = Collider._idGenerator++;
 
@@ -270,8 +268,7 @@ export class Collider extends Component {
           `${this.constructor.name}: this geometry cannot belong to a non-kinematic Rigidbody, it is excluded from simulation until the Rigidbody is kinematic.`
         );
       }
-      this._detach();
-      return;
+      return this._detach();
     }
     this._rejectedBodyId = 0;
 
@@ -280,10 +277,7 @@ export class Collider extends Component {
 
     const previousShape = this._native;
     const shape = this._syncNativeShape(Collider._getAbsoluteScale(lossyScale));
-    if (!shape) {
-      this._detach();
-      return;
-    }
+    if (!shape) return this._detach();
 
     const replaced = shape !== previousShape;
     const attachedActor = this._nativeActor;
@@ -355,9 +349,7 @@ export class Collider extends Component {
   _findRigidbody(): Rigidbody | null {
     for (let entity: Entity | null = this.entity; entity; entity = entity.parent) {
       const body = entity.getComponent(Rigidbody);
-      if (body) {
-        return body;
-      }
+      if (body) return body;
     }
     return null;
   }
@@ -435,14 +427,12 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    let material = this._material?._nativeMaterial;
+    if (this._material) return this._material._nativeMaterial;
+    const engine = this.engine;
+    let material = Collider._defaultMaterials.get(engine);
     if (!material) {
-      const engine = this.engine;
-      material = Collider._defaultMaterials.get(engine);
-      if (!material) {
-        material = engine._nativePhysics!.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
-        Collider._defaultMaterials.set(engine, material);
-      }
+      material = engine._nativePhysics!.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+      Collider._defaultMaterials.set(engine, material);
     }
     return material;
   }
@@ -463,9 +453,7 @@ export class Collider extends Component {
   private _syncStaticActor(transform: Transform): IPhysicsActor | null {
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
-    if (!PhysicsUtils.isValidPose(position, rotation)) {
-      return null;
-    }
+    if (!PhysicsUtils.isValidPose(position, rotation)) return null;
     let actor = this._staticActor;
     if (!actor) {
       this._staticActor = actor = this.engine._nativePhysics!.createStaticActor(position, rotation);
@@ -500,9 +488,7 @@ export class Collider extends Component {
     if (PhysicsUtils.hasNonZeroComponents(position)) {
       Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
     }
-    if (!PhysicsUtils.isValidPose(position, rotation)) {
-      return false;
-    }
+    if (!PhysicsUtils.isValidPose(position, rotation)) return false;
 
     const nativePosition = this._nativePosition ?? Vector3._zero;
     const nativeRotation = this._nativeRotation ?? Collider._identityRotation;

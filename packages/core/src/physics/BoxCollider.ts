@@ -41,12 +41,8 @@ export class BoxCollider extends Collider {
       size.y * scale.y * 0.5,
       size.z * scale.z * 0.5
     );
-    if (!PhysicsUtils.isValidBoxExtents(extents)) {
-      return null;
-    }
-    if (!shape) {
-      return this.engine._nativePhysics!.createBoxShape(this._id, extents, this._getNativeMaterial());
-    }
+    if (!PhysicsUtils.isValidBoxExtents(extents)) return null;
+    if (!shape) return this.engine._nativePhysics!.createBoxShape(this._id, extents, this._getNativeMaterial());
     shape.setHalfExtents(extents);
     return shape;
   }
