@@ -1,5 +1,8 @@
 import {
+  BoxColliderShape,
+  CapsuleColliderShape,
   ColliderShape,
+  ColliderShapeUpAxis,
   Component,
   DynamicCollider,
   Entity,
@@ -9,26 +12,22 @@ import {
   Quaternion,
   Scene,
   SkinnedMeshRenderer,
+  SphereColliderShape,
   StaticCollider,
   Vector3
 } from "@galacean/engine";
-import {
-  ClothCapsuleCollider,
-  ClothCollider,
-  ClothConvexCollider,
-  ClothHeightfieldCollider,
-  ClothMeshCollider,
-  writePhysicsShape
-} from "./ClothCollider";
+import type { ClothCollider } from "./ClothCollider";
 import {
   ClothSimFrame,
+  entityOffsetToSim,
   entityPointToSim,
   simDirToWorld,
   simPointToWorld,
   skinBoneToSimMatrix,
-  worldDirToSim
+  worldDirToSim,
+  worldQuatToSim
 } from "./ClothFrame";
-import { ClothWindZone } from "./ClothWindZone";
+import type { ClothWindZone } from "./ClothWindZone";
 import { ClothTopology, bindProxy, getModelMeshColliderBvh } from "./TopologyBaker";
 
 /** Byte/word slot indices inside `ClothInstance.addresses` matching `cloth-wasm/src/abi.rs`. */
@@ -69,7 +68,88 @@ export const ClothStride = {
   Target: 16,
   Zone: 17,
   Collider: 22,
+  Params: 55,
   ParamsRefOffset: 17
+} as const;
+
+export const ClothParamsOffset = {
+  Gravity: 0,
+  Wind: 3,
+  Turbulence: 6,
+  Drag: 7,
+  Lift: 8,
+  Damping: 9,
+  Density: 10,
+  StretchCompliance: 11,
+  BendCompliance: 12,
+  TetherSlack: 13,
+  Margin: 14,
+  Frequency: 15,
+  InertiaScale: 16,
+  PreviousPivot: 17,
+  PreviousRotation: 20,
+  CurrentPivot: 24,
+  CurrentRotation: 27,
+  MaxSpeed: 31,
+  CollisionMassScale: 32,
+  CompressionCompliance: 33,
+  TetherStiffness: 34,
+  LinearInertia: 35,
+  AngularInertia: 38,
+  CentrifugalInertia: 39,
+  VirtualParticles: 40,
+  SleepThreshold: 41,
+  SelfCollisionDistance: 42,
+  SelfCollisionStiffness: 43,
+  ContinuousCollision: 44,
+  ShearCompliance: 45,
+  AnimDriveStiffness: 46,
+  BlendWeight: 47,
+  MaxUpwardSpeed: 48,
+  SelfCollisionFriction: 49,
+  RigidBodyCoupling: 50,
+  ExternalForce: 51,
+  ConstraintIterations: 54
+} as const;
+
+export const ClothColliderOffset = {
+  Kind: 0,
+  Friction: 1,
+  PreviousCenter: 2,
+  PreviousRotation: 5,
+  PreviousDims: 9,
+  CurrentCenter: 12,
+  CurrentRotation: 15,
+  CurrentDims: 19
+} as const;
+
+export const ClothPinOffset = {
+  Particle: 0,
+  Weight: 1,
+  Previous: 2,
+  Current: 5
+} as const;
+
+export const ClothTargetOffset = {
+  Particle: 0,
+  MaxDistance: 1,
+  BackstopDistance: 2,
+  BackstopRadius: 3,
+  Previous: 4,
+  Current: 7,
+  PreviousNormal: 10,
+  CurrentNormal: 13
+} as const;
+
+export const ClothZoneOffset = {
+  Mode: 0,
+  Center: 1,
+  Rotation: 4,
+  Dimensions: 8,
+  Forward: 11,
+  Strength: 14,
+  Turbulence: 15,
+  Falloff: 16
 } as const;
 
 export const ClothFlags = {
@@ -278,10 +358,10 @@ export function writeTargetConfigs(
   for (let i = 0, p = addresses[ClothSlot.Targets] >>> 2; i < targets.length; i++, p += ClothStride.Target) {
     const v = targets[i];
     const id = renderMap[v];
-    words[p] = id;
-    floats[p + 1] = inactive?.has(id) ? 0 : (config?.maxDistances?.[v] ?? Infinity);
-    floats[p + 2] = inactive?.has(id) ? 0 : (config?.backstopDistances?.[v] ?? 0);
-    floats[p + 3] = inactive?.has(id) ? 0 : (config?.backstopRadii?.[v] ?? 0);
+    words[p + ClothTargetOffset.Particle] = id;
+    floats[p + ClothTargetOffset.MaxDistance] = inactive?.has(id) ? 0 : (config?.maxDistances?.[v] ?? Infinity);
+    floats[p + ClothTargetOffset.BackstopDistance] = inactive?.has(id) ? 0 : (config?.backstopDistances?.[v] ?? 0);
+    floats[p + ClothTargetOffset.BackstopRadius] = inactive?.has(id) ? 0 : (config?.backstopRadii?.[v] ?? 0);
   }
 }
 
@@ -297,13 +377,13 @@ export function samplePins(
   for (let i = 0, n = pins.length, offset = addresses[ClothSlot.Pins] >>> 2; i < n; i++, offset += ClothStride.Pin) {
     const pin = pins[i];
     const dyn = pin.dynamicBody && !pin.dynamicBody.destroyed && !pin.dynamicBody.isKinematic && coupling > 0;
-    words[offset] = dyn ? (pin.particle | PIN_DYNAMIC_FLAG) >>> 0 : pin.particle;
+    words[offset + ClothPinOffset.Particle] = dyn ? (pin.particle | PIN_DYNAMIC_FLAG) >>> 0 : pin.particle;
     if (snap) {
-      floats[offset + 1] = pin.weight;
+      floats[offset + ClothPinOffset.Weight] = pin.weight;
     }
     if (!pin.target.destroyed) {
       if (frame) {
-        entityPointToSim(pin.target, pin.local, frame, floats, offset + 5);
+        entityPointToSim(pin.target, pin.local, frame, floats, offset + ClothPinOffset.Current);
       } else {
         const m = pin.target.transform.worldMatrix.elements;
         const local = pin.local;
@@ -311,24 +391,25 @@ export function samplePins(
           ly = local.y,
           lz = local.z;
         if (lx === 0 && ly === 0 && lz === 0) {
-          floats[offset + 5] = m[12];
-          floats[offset + 6] = m[13];
-          floats[offset + 7] = m[14];
+          floats[offset + ClothPinOffset.Current] = m[12];
+          floats[offset + ClothPinOffset.Current + 1] = m[13];
+          floats[offset + ClothPinOffset.Current + 2] = m[14];
         } else {
-          floats[offset + 5] = lx * m[0] + ly * m[4] + lz * m[8] + m[12];
-          floats[offset + 6] = lx * m[1] + ly * m[5] + lz * m[9] + m[13];
-          floats[offset + 7] = lx * m[2] + ly * m[6] + lz * m[10] + m[14];
+          floats[offset + ClothPinOffset.Current] = lx * m[0] + ly * m[4] + lz * m[8] + m[12];
+          floats[offset + ClothPinOffset.Current + 1] = lx * m[1] + ly * m[5] + lz * m[9] + m[13];
+          floats[offset + ClothPinOffset.Current + 2] = lx * m[2] + ly * m[6] + lz * m[10] + m[14];
         }
       }
     } else if (snap) {
       const rest = (addresses[ClothSlot.Rest] >>> 2) + pin.particle * 3;
-      floats.copyWithin(offset + 5, rest, rest + 3);
+      floats.copyWithin(offset + ClothPinOffset.Current, rest, rest + 3);
     }
-    if (snap) floats.copyWithin(offset + 2, offset + 5, offset + 8);
-    else if (
-      floats[offset + 2] !== floats[offset + 5] ||
-      floats[offset + 3] !== floats[offset + 6] ||
-      floats[offset + 4] !== floats[offset + 7]
+    if (snap) {
+      floats.copyWithin(offset + ClothPinOffset.Previous, offset + ClothPinOffset.Current, offset + ClothStride.Pin);
+    } else if (
+      floats[offset + ClothPinOffset.Previous] !== floats[offset + ClothPinOffset.Current] ||
+      floats[offset + ClothPinOffset.Previous + 1] !== floats[offset + ClothPinOffset.Current + 1] ||
+      floats[offset + ClothPinOffset.Previous + 2] !== floats[offset + ClothPinOffset.Current + 2]
     ) {
       moved = true;
     }
@@ -366,10 +447,10 @@ export function sampleTargets(
     const lx = localPositions[li],
       ly = localPositions[li + 1],
       lz = localPositions[li + 2];
-    floats[p + 7] = lx * e0 + ly * e4 + lz * e8 + me[12];
-    floats[p + 8] = lx * e1 + ly * e5 + lz * e9 + me[13];
-    floats[p + 9] = lx * e2 + ly * e6 + lz * e10 + me[14];
-    const backstop = floats[p + 3] > 0;
+    floats[p + ClothTargetOffset.Current] = lx * e0 + ly * e4 + lz * e8 + me[12];
+    floats[p + ClothTargetOffset.Current + 1] = lx * e1 + ly * e5 + lz * e9 + me[13];
+    floats[p + ClothTargetOffset.Current + 2] = lx * e2 + ly * e6 + lz * e10 + me[14];
+    const backstop = floats[p + ClothTargetOffset.BackstopRadius] > 0;
     if (backstop) {
       const c00 = e5 * e10 - e6 * e9;
       const c10 = e6 * e8 - e4 * e10;
@@ -399,30 +480,32 @@ export function sampleTargets(
       const len = Math.hypot(rx, ry, rz);
       if (len > 0) {
         const inv = 1 / len;
-        floats[p + 13] = rx * inv;
-        floats[p + 14] = ry * inv;
-        floats[p + 15] = rz * inv;
+        floats[p + ClothTargetOffset.CurrentNormal] = rx * inv;
+        floats[p + ClothTargetOffset.CurrentNormal + 1] = ry * inv;
+        floats[p + ClothTargetOffset.CurrentNormal + 2] = rz * inv;
       } else {
-        floats[p + 13] = 0;
-        floats[p + 14] = 0;
-        floats[p + 15] = 0;
+        floats[p + ClothTargetOffset.CurrentNormal] = 0;
+        floats[p + ClothTargetOffset.CurrentNormal + 1] = 0;
+        floats[p + ClothTargetOffset.CurrentNormal + 2] = 0;
       }
     }
     if (snap) {
-      floats[p + 4] = floats[p + 7];
-      floats[p + 5] = floats[p + 8];
-      floats[p + 6] = floats[p + 9];
+      floats[p + ClothTargetOffset.Previous] = floats[p + ClothTargetOffset.Current];
+      floats[p + ClothTargetOffset.Previous + 1] = floats[p + ClothTargetOffset.Current + 1];
+      floats[p + ClothTargetOffset.Previous + 2] = floats[p + ClothTargetOffset.Current + 2];
       if (backstop) {
-        floats[p + 10] = floats[p + 13];
-        floats[p + 11] = floats[p + 14];
-        floats[p + 12] = floats[p + 15];
+        floats[p + ClothTargetOffset.PreviousNormal] = floats[p + ClothTargetOffset.CurrentNormal];
+        floats[p + ClothTargetOffset.PreviousNormal + 1] = floats[p + ClothTargetOffset.CurrentNormal + 1];
+        floats[p + ClothTargetOffset.PreviousNormal + 2] = floats[p + ClothTargetOffset.CurrentNormal + 2];
       }
     } else if (
-      floats[p + 4] !== floats[p + 7] ||
-      floats[p + 5] !== floats[p + 8] ||
-      floats[p + 6] !== floats[p + 9] ||
+      floats[p + ClothTargetOffset.Previous] !== floats[p + ClothTargetOffset.Current] ||
+      floats[p + ClothTargetOffset.Previous + 1] !== floats[p + ClothTargetOffset.Current + 1] ||
+      floats[p + ClothTargetOffset.Previous + 2] !== floats[p + ClothTargetOffset.Current + 2] ||
       (backstop &&
-        (floats[p + 10] !== floats[p + 13] || floats[p + 11] !== floats[p + 14] || floats[p + 12] !== floats[p + 15]))
+        (floats[p + ClothTargetOffset.PreviousNormal] !== floats[p + ClothTargetOffset.CurrentNormal] ||
+          floats[p + ClothTargetOffset.PreviousNormal + 1] !== floats[p + ClothTargetOffset.CurrentNormal + 1] ||
+          floats[p + ClothTargetOffset.PreviousNormal + 2] !== floats[p + ClothTargetOffset.CurrentNormal + 2]))
     ) {
       moved = true;
     }
@@ -432,15 +515,113 @@ export function sampleTargets(
 
 export function sampleReferencePose(views: ClothMemoryViews, ref: Entity, continuous: boolean): boolean {
   const { floats, addresses } = views;
-  const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset;
-  ref.transform.worldPosition.copyToArray(floats, p + 7);
-  ref.transform.worldRotationQuaternion.copyToArray(floats, p + 10);
+  const p = addresses[ClothSlot.Params] >>> 2;
+  ref.transform.worldPosition.copyToArray(floats, p + ClothParamsOffset.CurrentPivot);
+  ref.transform.worldRotationQuaternion.copyToArray(floats, p + ClothParamsOffset.CurrentRotation);
   if (!continuous) {
-    floats.copyWithin(p, p + 7, p + 14);
+    floats.copyWithin(
+      p + ClothParamsOffset.PreviousPivot,
+      p + ClothParamsOffset.CurrentPivot,
+      p + ClothParamsOffset.CurrentPivot + 7
+    );
     return false;
   }
-  for (let i = 0; i < 7; i++) if (floats[p + i] !== floats[p + 7 + i]) return true;
+  for (let i = 0; i < 7; i++) {
+    if (floats[p + ClothParamsOffset.PreviousPivot + i] !== floats[p + ClothParamsOffset.CurrentPivot + i]) {
+      return true;
+    }
+  }
   return false;
+}
+
+const _shapeCenter = new Vector3();
+const _shapeRotation = new Quaternion();
+const _auxOffsets = new Int32Array(ClothSlot.Count);
+
+/** Pack a supported scene shape into the solver's pose (`frame` or world space). */
+export function writePhysicsShape(
+  shape: ColliderShape,
+  data: Float32Array,
+  offset: number,
+  frame: ClothSimFrame | null = null
+): number {
+  const entity = shape.collider!.entity;
+  const transform = entity.transform;
+  const scale = transform.lossyWorldScale,
+    x = Math.abs(scale.x),
+    y = Math.abs(scale.y),
+    z = Math.abs(scale.z);
+  const position = shape.position,
+    angles = shape.rotation;
+  if (frame) {
+    entityOffsetToSim(entity, position.x * x, position.y * y, position.z * z, frame, data, offset);
+  } else {
+    _shapeCenter.set(position.x * x, position.y * y, position.z * z);
+    Vector3.transformByQuat(_shapeCenter, transform.worldRotationQuaternion, _shapeCenter);
+    _shapeCenter.add(transform.worldPosition).copyToArray(data, offset);
+  }
+  const rad = Math.PI / 180;
+  Quaternion.rotationYawPitchRoll(angles.y * rad, angles.x * rad, angles.z * rad, _shapeRotation);
+  let kind: number;
+  data.fill(0, offset + 7, offset + 10);
+  if (shape instanceof SphereColliderShape) {
+    kind = 0;
+    data[offset + 7] = shape.radius * Math.max(x, y, z);
+  } else if (shape instanceof CapsuleColliderShape) {
+    kind = 1;
+    const axis = shape.upAxis;
+    if (axis === ColliderShapeUpAxis.X) _shapeRotation.rotateZ(-Math.PI / 2);
+    else if (axis === ColliderShapeUpAxis.Z) _shapeRotation.rotateX(Math.PI / 2);
+    data[offset + 7] = data[offset + 8] =
+      shape.radius * (axis === 0 ? Math.max(y, z) : axis === 1 ? Math.max(x, z) : Math.max(x, y));
+    data[offset + 9] = 0.5 * shape.height * (axis === 0 ? x : axis === 1 ? y : z);
+  } else if (shape instanceof BoxColliderShape) {
+    kind = 2;
+    data[offset + 7] = 0.5 * shape.size.x * x;
+    data[offset + 8] = 0.5 * shape.size.y * y;
+    data[offset + 9] = 0.5 * shape.size.z * z;
+  } else if (shape instanceof MeshColliderShape) {
+    kind = 6;
+    data[offset + 8] = 0.05;
+  } else kind = 3;
+  Quaternion.multiply(transform.worldRotationQuaternion, _shapeRotation, _shapeRotation);
+  if (frame) worldQuatToSim(_shapeRotation, frame, data, offset + 3);
+  else _shapeRotation.copyToArray(data, offset + 3);
+  return kind;
+}
+
+/** Measure total collider records, dynamic bodies, and auxiliary slot capacities into `caps`. */
+export function measureColliderAux(
+  owners: readonly SceneCollider[],
+  caps: Int32Array
+): { colliderCount: number; hasDynamicCollider: boolean } {
+  caps.fill(0);
+  let colliderCount = 0;
+  let hasDynamicCollider = false;
+  for (let i = 0, n = owners.length; i < n; i++) {
+    const owner = owners[i];
+    if (owner instanceof DynamicCollider && !owner.isKinematic) hasDynamicCollider = true;
+    if ("shapes" in owner) {
+      const shapes = owner.shapes;
+      colliderCount += shapes.length;
+      const s = owner.entity.transform.lossyWorldScale;
+      for (let j = 0; j < shapes.length; j++) {
+        const shape = shapes[j];
+        if (shape instanceof MeshColliderShape && shape.mesh && !shape.isTrigger) {
+          caps[ClothSlot.MeshColliders] += getModelMeshColliderBvh(
+            shape.mesh,
+            Math.abs(s.x),
+            Math.abs(s.y),
+            Math.abs(s.z)
+          ).data.length;
+        }
+      }
+    } else {
+      colliderCount += 1;
+      owner._measureAux?.(caps);
+    }
+  }
+  return { colliderCount, hasDynamicCollider };
 }
 
 export function writeColliders(
@@ -455,9 +636,7 @@ export function writeColliders(
 ): number {
   const { words, floats, addresses } = views;
   let count = 0;
-  let planeOffset = 0;
-  let hfOffset = 0;
-  let meshOffset = 0;
+  _auxOffsets.fill(0);
   for (let i = 0, n = owners.length; i < n; i++) {
     const owner = owners[i];
     if (!isActiveInScene(owner, scene)) continue;
@@ -468,56 +647,50 @@ export function writeColliders(
       if (shape && shape.isTrigger) continue;
       if (shape instanceof MeshColliderShape && !shape.mesh) continue;
       const p = (addresses[ClothSlot.Colliders] >>> 2) + count * ClothStride.Collider;
-      const end = owner instanceof ClothCapsuleCollider ? owner.endEntity : null;
+      const end = shape ? null : (owner as ClothCollider)._getSourceEntity();
       const source = shape ?? (end && !end.destroyed ? end : null);
       const sameSlot = colliderOwners[count] === owner && colliderSources[count] === source;
       let kind: number;
       if (shape) {
-        kind = writePhysicsShape(shape, floats, p + 12, frame);
-        floats[p + 1] = shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
+        kind = writePhysicsShape(shape, floats, p + ClothColliderOffset.CurrentCenter, frame);
+        floats[p + ClothColliderOffset.Friction] =
+          shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
         if (shape instanceof MeshColliderShape) {
           const s = shape.collider!.entity.transform.lossyWorldScale;
           const bvh = getModelMeshColliderBvh(shape.mesh!, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
           if (!bvh.data.length) continue;
+          const meshOffset = _auxOffsets[ClothSlot.MeshColliders];
           const base = addresses[ClothSlot.MeshColliders] >>> 2;
           floats.set(bvh.data, base + meshOffset);
-          floats[p + 19] = meshOffset;
-          floats[p + 21] = bvh.boundingRadius;
-          meshOffset += bvh.data.length;
+          floats[p + ClothColliderOffset.CurrentDims] = meshOffset;
+          floats[p + ClothColliderOffset.CurrentDims + 2] = bvh.boundingRadius;
+          _auxOffsets[ClothSlot.MeshColliders] = meshOffset + bvh.data.length;
         }
       } else {
         const collider = owner as ClothCollider;
         kind = collider._kind;
-        floats[p + 1] = collider.friction;
-        collider._writePose(floats, p + 12, sameSlot ? p + 5 : -1, frame);
-        if (collider instanceof ClothConvexCollider) {
-          const planeBase = addresses[ClothSlot.ConvexPlanes] >>> 2;
-          const written = collider._writePlanes(collider.entity.transform, floats, planeBase + planeOffset * 4);
-          floats[p + 19] = planeOffset;
-          floats[p + 20] = written;
-          planeOffset += written;
-        } else if (collider instanceof ClothHeightfieldCollider) {
-          const packed = collider._getPackedData(collider.entity.transform);
-          if (!packed.data.length) continue;
-          const base = addresses[ClothSlot.Heightfields] >>> 2;
-          floats.set(packed.data, base + hfOffset);
-          floats[p + 19] = hfOffset;
-          floats[p + 21] = packed.boundingRadius;
-          hfOffset += packed.data.length;
-        } else if (collider instanceof ClothMeshCollider) {
-          const bvh = collider._getPackedBvh(collider.entity.transform);
-          if (!bvh || !bvh.data.length) continue;
-          const base = addresses[ClothSlot.MeshColliders] >>> 2;
-          floats.set(bvh.data, base + meshOffset);
-          floats[p + 19] = meshOffset;
-          floats[p + 21] = bvh.boundingRadius;
-          meshOffset += bvh.data.length;
+        floats[p + ClothColliderOffset.Friction] = collider.friction;
+        collider._writePose(
+          floats,
+          p + ClothColliderOffset.CurrentCenter,
+          sameSlot ? p + ClothColliderOffset.PreviousRotation : -1,
+          frame
+        );
+        if (
+          collider._writeAux &&
+          !collider._writeAux(views, _auxOffsets, floats, p + ClothColliderOffset.CurrentDims)
+        ) {
+          continue;
         }
       }
-      words[p] = dynBody ? (kind | COLLIDER_DYNAMIC_FLAG) >>> 0 : kind;
+      words[p + ClothColliderOffset.Kind] = dynBody ? (kind | COLLIDER_DYNAMIC_FLAG) >>> 0 : kind;
       dynamicBodies[count] = dynBody;
       if (!sameSlot) {
-        floats.copyWithin(p + 2, p + 12, p + 22);
+        floats.copyWithin(
+          p + ClothColliderOffset.PreviousCenter,
+          p + ClothColliderOffset.CurrentCenter,
+          p + ClothStride.Collider
+        );
         colliderOwners[count] = owner;
         colliderSources[count] = source;
       }
@@ -540,7 +713,7 @@ export function writeZones(
     const zone = windZones[i];
     if (isActiveInScene(zone, scene)) {
       const p = (addresses[ClothSlot.Zones] >>> 2) + ClothStride.Zone * count++;
-      words[p] = zone.mode;
+      words[p + ClothZoneOffset.Mode] = zone.mode;
       zone._write(floats, p, frame);
     }
   }
@@ -558,52 +731,73 @@ export function writeParams(
   const { floats, addresses } = views;
   const base = addresses[ClothSlot.Params] >>> 2;
   if (frame) {
-    worldDirToSim(params.gravity.x, params.gravity.y, params.gravity.z, frame, floats, base);
-    worldDirToSim(params.windVelocity.x, params.windVelocity.y, params.windVelocity.z, frame, floats, base + 3);
+    worldDirToSim(
+      params.gravity.x,
+      params.gravity.y,
+      params.gravity.z,
+      frame,
+      floats,
+      base + ClothParamsOffset.Gravity
+    );
+    worldDirToSim(
+      params.windVelocity.x,
+      params.windVelocity.y,
+      params.windVelocity.z,
+      frame,
+      floats,
+      base + ClothParamsOffset.Wind
+    );
   } else {
-    params.gravity.copyToArray(floats, base);
-    params.windVelocity.copyToArray(floats, base + 3);
+    params.gravity.copyToArray(floats, base + ClothParamsOffset.Gravity);
+    params.windVelocity.copyToArray(floats, base + ClothParamsOffset.Wind);
   }
-  floats[base + 6] = params.turbulence;
-  floats[base + 7] = params.drag;
-  floats[base + 8] = params.lift;
-  floats[base + 9] = params.damping;
-  floats[base + 10] = params.surfaceDensity;
-  floats[base + 11] = params.stretchCompliance;
-  floats[base + 12] = params.bendCompliance;
-  floats[base + 13] = params.tetherSlack;
-  floats[base + 14] = params.collisionMargin;
-  floats[base + 15] = params.solverFrequency;
+  floats[base + ClothParamsOffset.Turbulence] = params.turbulence;
+  floats[base + ClothParamsOffset.Drag] = params.drag;
+  floats[base + ClothParamsOffset.Lift] = params.lift;
+  floats[base + ClothParamsOffset.Damping] = params.damping;
+  floats[base + ClothParamsOffset.Density] = params.surfaceDensity;
+  floats[base + ClothParamsOffset.StretchCompliance] = params.stretchCompliance;
+  floats[base + ClothParamsOffset.BendCompliance] = params.bendCompliance;
+  floats[base + ClothParamsOffset.TetherSlack] = params.tetherSlack;
+  floats[base + ClothParamsOffset.Margin] = params.collisionMargin;
+  floats[base + ClothParamsOffset.Frequency] = params.solverFrequency;
   const applyInertia = inertiaActive || frame !== null;
-  floats[base + 16] = applyInertia ? params.inertiaScale : 1;
-  floats[base + 31] = params.maxSpeed;
-  floats[base + 32] = params.collisionMassScale;
-  floats[base + 33] = params.compressionCompliance ?? -1;
-  floats[base + 34] = params.tetherStiffness;
+  floats[base + ClothParamsOffset.InertiaScale] = applyInertia ? params.inertiaScale : 1;
+  floats[base + ClothParamsOffset.MaxSpeed] = params.maxSpeed;
+  floats[base + ClothParamsOffset.CollisionMassScale] = params.collisionMassScale;
+  floats[base + ClothParamsOffset.CompressionCompliance] = params.compressionCompliance ?? -1;
+  floats[base + ClothParamsOffset.TetherStiffness] = params.tetherStiffness;
   if (applyInertia) {
-    params.linearInertia.copyToArray(floats, base + 35);
-    floats[base + 38] = params.angularInertia;
-    floats[base + 39] = params.centrifugalInertia;
+    params.linearInertia.copyToArray(floats, base + ClothParamsOffset.LinearInertia);
+    floats[base + ClothParamsOffset.AngularInertia] = params.angularInertia;
+    floats[base + ClothParamsOffset.CentrifugalInertia] = params.centrifugalInertia;
   } else {
-    floats[base + 35] = floats[base + 36] = floats[base + 37] = floats[base + 38] = floats[base + 39] = 1;
+    floats.fill(1, base + ClothParamsOffset.LinearInertia, base + ClothParamsOffset.CentrifugalInertia + 1);
   }
-  floats[base + 40] = params.virtualParticles ? 1 : 0;
-  floats[base + 41] = params.sleepThreshold;
-  floats[base + 42] = params.selfCollisionDistance;
-  floats[base + 43] = params.selfCollisionStiffness;
-  floats[base + 44] = params.continuousCollision ? 1 : 0;
-  floats[base + 45] = params.shearCompliance;
-  floats[base + 46] = params.animDriveStiffness;
-  floats[base + 47] = params.blendWeight;
-  floats[base + 48] = params.maxUpwardSpeed;
-  floats[base + 49] = params.selfCollisionFriction;
-  floats[base + 50] = params.rigidBodyCoupling;
+  floats[base + ClothParamsOffset.VirtualParticles] = params.virtualParticles ? 1 : 0;
+  floats[base + ClothParamsOffset.SleepThreshold] = params.sleepThreshold;
+  floats[base + ClothParamsOffset.SelfCollisionDistance] = params.selfCollisionDistance;
+  floats[base + ClothParamsOffset.SelfCollisionStiffness] = params.selfCollisionStiffness;
+  floats[base + ClothParamsOffset.ContinuousCollision] = params.continuousCollision ? 1 : 0;
+  floats[base + ClothParamsOffset.ShearCompliance] = params.shearCompliance;
+  floats[base + ClothParamsOffset.AnimDriveStiffness] = params.animDriveStiffness;
+  floats[base + ClothParamsOffset.BlendWeight] = params.blendWeight;
+  floats[base + ClothParamsOffset.MaxUpwardSpeed] = params.maxUpwardSpeed;
+  floats[base + ClothParamsOffset.SelfCollisionFriction] = params.selfCollisionFriction;
+  floats[base + ClothParamsOffset.RigidBodyCoupling] = params.rigidBodyCoupling;
   if (frame) {
-    worldDirToSim(params.externalForce.x, params.externalForce.y, params.externalForce.z, frame, floats, base + 51);
+    worldDirToSim(
+      params.externalForce.x,
+      params.externalForce.y,
+      params.externalForce.z,
+      frame,
+      floats,
+      base + ClothParamsOffset.ExternalForce
+    );
   } else {
-    params.externalForce.copyToArray(floats, base + 51);
+    params.externalForce.copyToArray(floats, base + ClothParamsOffset.ExternalForce);
   }
-  floats[base + 54] = params.constraintIterations;
+  floats[base + ClothParamsOffset.ConstraintIterations] = params.constraintIterations;
 }
 
 const _couplingForce = new Vector3();
@@ -663,7 +857,7 @@ export function applyCouplingFeedback(
         jy = floats[off + 1],
         jz = floats[off + 2];
       if (jx !== 0 || jy !== 0 || jz !== 0) {
-        const pOff = pinData + i * ClothStride.Pin + 5;
+        const pOff = pinData + i * ClothStride.Pin + ClothPinOffset.Current;
         if (frame) {
           simDirToWorld(jx * scale, jy * scale, jz * scale, frame, _couplingForce);
           simPointToWorld(floats[pOff], floats[pOff + 1], floats[pOff + 2], frame, _point);
@@ -688,15 +882,23 @@ export function advanceHistory(
   const { floats, words, addresses } = views;
   if (t === 1) {
     if (inertiaActive) {
-      const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset;
+      const p = (addresses[ClothSlot.Params] >>> 2) + ClothParamsOffset.PreviousPivot;
       for (let j = 0; j < 7; j++) floats[p + j] = floats[p + 7 + j];
     }
-    for (let i = 0, p = (addresses[ClothSlot.Pins] >>> 2) + 2; i < pinCount; i++, p += ClothStride.Pin) {
+    for (
+      let i = 0, p = (addresses[ClothSlot.Pins] >>> 2) + ClothPinOffset.Previous;
+      i < pinCount;
+      i++, p += ClothStride.Pin
+    ) {
       floats[p] = floats[p + 3];
       floats[p + 1] = floats[p + 4];
       floats[p + 2] = floats[p + 5];
     }
-    for (let i = 0, p = (addresses[ClothSlot.Targets] >>> 2) + 4; i < targetCount; i++, p += ClothStride.Target) {
+    for (
+      let i = 0, p = (addresses[ClothSlot.Targets] >>> 2) + ClothTargetOffset.Previous;
+      i < targetCount;
+      i++, p += ClothStride.Target
+    ) {
       floats[p] = floats[p + 3];
       floats[p + 1] = floats[p + 4];
       floats[p + 2] = floats[p + 5];
@@ -704,7 +906,11 @@ export function advanceHistory(
       floats[p + 7] = floats[p + 10];
       floats[p + 8] = floats[p + 11];
     }
-    for (let i = 0, p = (addresses[ClothSlot.Colliders] >>> 2) + 2; i < colliderCount; i++, p += ClothStride.Collider) {
+    for (
+      let i = 0, p = (addresses[ClothSlot.Colliders] >>> 2) + ClothColliderOffset.PreviousCenter;
+      i < colliderCount;
+      i++, p += ClothStride.Collider
+    ) {
       for (let j = 0; j < 10; j++) floats[p + j] = floats[p + 10 + j];
     }
     return;
@@ -712,27 +918,39 @@ export function advanceHistory(
   const q0 = _q0;
   const q1 = _q1;
   if (inertiaActive) {
-    const p = (addresses[ClothSlot.Params] >>> 2) + ClothStride.ParamsRefOffset;
+    const p = (addresses[ClothSlot.Params] >>> 2) + ClothParamsOffset.PreviousPivot;
     for (let j = 0; j < 3; j++) floats[p + j] += (floats[p + 7 + j] - floats[p + j]) * t;
     q0.copyFromArray(floats, p + 3);
     q1.copyFromArray(floats, p + 10);
     Quaternion.slerp(q0, q1, t, q0);
     q0.copyToArray(floats, p + 3);
   }
-  for (let i = 0, p = (addresses[ClothSlot.Pins] >>> 2) + 2; i < pinCount; i++, p += ClothStride.Pin) {
+  for (
+    let i = 0, p = (addresses[ClothSlot.Pins] >>> 2) + ClothPinOffset.Previous;
+    i < pinCount;
+    i++, p += ClothStride.Pin
+  ) {
     for (let j = 0; j < 3; j++) floats[p + j] += (floats[p + 3 + j] - floats[p + j]) * t;
   }
-  for (let i = 0, p = (addresses[ClothSlot.Targets] >>> 2) + 4; i < targetCount; i++, p += ClothStride.Target) {
+  for (
+    let i = 0, p = (addresses[ClothSlot.Targets] >>> 2) + ClothTargetOffset.Previous;
+    i < targetCount;
+    i++, p += ClothStride.Target
+  ) {
     for (let j = 0; j < 3; j++) {
       floats[p + j] += (floats[p + 3 + j] - floats[p + j]) * t;
       floats[p + 6 + j] += (floats[p + 9 + j] - floats[p + 6 + j]) * t;
     }
   }
-  for (let i = 0, p = (addresses[ClothSlot.Colliders] >>> 2) + 2; i < colliderCount; i++, p += ClothStride.Collider) {
+  for (
+    let i = 0, p = (addresses[ClothSlot.Colliders] >>> 2) + ClothColliderOffset.PreviousCenter;
+    i < colliderCount;
+    i++, p += ClothStride.Collider
+  ) {
     for (let j = 0; j < 3; j++) {
       floats[p + j] += (floats[p + 10 + j] - floats[p + j]) * t;
     }
-    if ((words[p - 2] & COLLIDER_KIND_MASK) >= 4) {
+    if ((words[p - ClothColliderOffset.PreviousCenter] & COLLIDER_KIND_MASK) >= 4) {
       floats[p + 7] = floats[p + 17];
       floats[p + 8] = floats[p + 18];
       floats[p + 9] = floats[p + 19];

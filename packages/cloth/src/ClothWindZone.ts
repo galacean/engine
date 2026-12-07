@@ -1,4 +1,5 @@
 import { Component, Vector3 } from "@galacean/engine";
+import { ClothZoneOffset } from "./ClothAbi";
 import { ClothSimFrame, entityPointToSim, worldDirToSim, worldQuatToSim } from "./ClothFrame";
 
 export enum ClothWindZoneMode {
@@ -27,23 +28,25 @@ export class ClothWindZone extends Component {
   _write(data: Float32Array, offset: number, frame: ClothSimFrame | null = null): void {
     const t = this.entity.transform;
     if (frame) {
-      entityPointToSim(this.entity, ClothWindZone._zero, frame, data, offset + 1);
-      worldQuatToSim(t.worldRotationQuaternion, frame, data, offset + 4);
+      entityPointToSim(this.entity, ClothWindZone._zero, frame, data, offset + ClothZoneOffset.Center);
+      worldQuatToSim(t.worldRotationQuaternion, frame, data, offset + ClothZoneOffset.Rotation);
       const fwd = t.worldForward;
-      worldDirToSim(fwd.x, fwd.y, fwd.z, frame, data, offset + 11);
+      worldDirToSim(fwd.x, fwd.y, fwd.z, frame, data, offset + ClothZoneOffset.Forward);
     } else {
-      t.worldPosition.copyToArray(data, offset + 1);
-      t.worldRotationQuaternion.copyToArray(data, offset + 4);
-      t.worldForward.copyToArray(data, offset + 11);
+      t.worldPosition.copyToArray(data, offset + ClothZoneOffset.Center);
+      t.worldRotationQuaternion.copyToArray(data, offset + ClothZoneOffset.Rotation);
+      t.worldForward.copyToArray(data, offset + ClothZoneOffset.Forward);
     }
     const s = t.lossyWorldScale;
     if (this.mode === ClothWindZoneMode.Directional) {
-      data[offset + 8] = this.size.x * Math.abs(s.x) * 0.5;
-      data[offset + 9] = this.size.y * Math.abs(s.y) * 0.5;
-      data[offset + 10] = this.size.z * Math.abs(s.z) * 0.5;
-    } else data[offset + 8] = this.radius * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
-    data[offset + 14] = this.strength;
-    data[offset + 15] = this.turbulence;
-    data[offset + 16] = this.falloff;
+      data[offset + ClothZoneOffset.Dimensions] = this.size.x * Math.abs(s.x) * 0.5;
+      data[offset + ClothZoneOffset.Dimensions + 1] = this.size.y * Math.abs(s.y) * 0.5;
+      data[offset + ClothZoneOffset.Dimensions + 2] = this.size.z * Math.abs(s.z) * 0.5;
+    } else {
+      data[offset + ClothZoneOffset.Dimensions] = this.radius * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    }
+    data[offset + ClothZoneOffset.Strength] = this.strength;
+    data[offset + ClothZoneOffset.Turbulence] = this.turbulence;
+    data[offset + ClothZoneOffset.Falloff] = this.falloff;
   }
 }

@@ -1,19 +1,6 @@
-import {
-  BoxColliderShape,
-  CapsuleColliderShape,
-  ColliderShape,
-  ColliderShapeUpAxis,
-  Component,
-  Entity,
-  MeshColliderShape,
-  ModelMesh,
-  Plane,
-  Quaternion,
-  SphereColliderShape,
-  Transform,
-  Vector3
-} from "@galacean/engine";
-import { ClothSimFrame, entityOffsetToSim, entityPointToSim, worldQuatToSim } from "./ClothFrame";
+import { Component, Entity, ModelMesh, Plane, Quaternion, Transform, Vector3 } from "@galacean/engine";
+import { ClothSlot, type ClothMemoryViews } from "./ClothAbi";
+import { ClothSimFrame, entityPointToSim, worldQuatToSim } from "./ClothFrame";
 import { buildMeshColliderBvh, getModelMeshColliderBvh } from "./TopologyBaker";
 
 function worldScaleMax(m: Float32Array): number {
@@ -70,6 +57,17 @@ abstract class BaseClothCollider extends Component {
     this._writeDimensions(transform, m, data, offset + 7);
   }
 
+  /** @internal Additional entity contributing to collider identity (e.g. capsule second cap). */
+  _getSourceEntity(): Entity | null {
+    return null;
+  }
+
+  /** @internal Accumulate auxiliary slot capacity required by this collider into `caps` indexed by `ClothSlot`. */
+  _measureAux?(caps: Int32Array): void;
+
+  /** @internal Write auxiliary slot data and update `(offset, countOrThickness, boundingRadius)` in `dims`. */
+  _writeAux?(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean;
+
   protected abstract _writeDimensions(transform: Transform, m: Float32Array, data: Float32Array, offset: number): void;
 }
 
@@ -109,6 +107,11 @@ export class ClothCapsuleCollider extends BaseClothCollider {
 
   set endOffset(value: Vector3) {
     if (this._endOffset !== value) this._endOffset.copyFrom(value);
+  }
+
+  /** @internal */
+  override _getSourceEntity(): Entity | null {
+    return this.endEntity;
   }
 
   /** @internal */
@@ -297,6 +300,22 @@ export class ClothConvexCollider extends BaseClothCollider {
     return written;
   }
 
+  /** @internal */
+  override _measureAux(caps: Int32Array): void {
+    caps[ClothSlot.ConvexPlanes] += this._planes.length;
+  }
+
+  /** @internal */
+  override _writeAux(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
+    const planeOffset = offsets[ClothSlot.ConvexPlanes];
+    const planeBase = views.addresses[ClothSlot.ConvexPlanes] >>> 2;
+    const written = this._writePlanes(this.entity.transform, floats, planeBase + planeOffset * 4);
+    floats[dimOffset] = planeOffset;
+    floats[dimOffset + 1] = written;
+    offsets[ClothSlot.ConvexPlanes] = planeOffset + written;
+    return true;
+  }
+
   protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
     data[offset + 2] = Number.isFinite(this.boundingRadius) ? this.boundingRadius * worldScaleMax(m) : Infinity;
   }
@@ -429,6 +448,24 @@ export class ClothHeightfieldCollider extends BaseClothCollider {
     return { data: out, boundingRadius: this._cachedRadius };
   }
 
+  /** @internal */
+  override _measureAux(caps: Int32Array): void {
+    caps[ClothSlot.Heightfields] += this._getPackedData(this.entity.transform).data.length;
+  }
+
+  /** @internal */
+  override _writeAux(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
+    const packed = this._getPackedData(this.entity.transform);
+    if (!packed.data.length) return false;
+    const hfOffset = offsets[ClothSlot.Heightfields];
+    const base = views.addresses[ClothSlot.Heightfields] >>> 2;
+    floats.set(packed.data, base + hfOffset);
+    floats[dimOffset] = hfOffset;
+    floats[dimOffset + 2] = packed.boundingRadius;
+    offsets[ClothSlot.Heightfields] = hfOffset + packed.data.length;
+    return true;
+  }
+
   protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
     const s = Math.abs(m[5]);
     const scaleY = Math.hypot(m[4], s, m[6]);
@@ -487,6 +524,24 @@ export class ClothMeshCollider extends BaseClothCollider {
     return this._customBvh;
   }
 
+  /** @internal */
+  override _measureAux(caps: Int32Array): void {
+    caps[ClothSlot.MeshColliders] += this._getPackedBvh(this.entity.transform)?.data.length ?? 0;
+  }
+
+  /** @internal */
+  override _writeAux(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
+    const bvh = this._getPackedBvh(this.entity.transform);
+    if (!bvh || !bvh.data.length) return false;
+    const meshOffset = offsets[ClothSlot.MeshColliders];
+    const base = views.addresses[ClothSlot.MeshColliders] >>> 2;
+    floats.set(bvh.data, base + meshOffset);
+    floats[dimOffset] = meshOffset;
+    floats[dimOffset + 2] = bvh.boundingRadius;
+    offsets[ClothSlot.MeshColliders] = meshOffset + bvh.data.length;
+    return true;
+  }
+
   protected _writeDimensions(_transform: Transform, m: Float32Array, data: Float32Array, offset: number): void {
     const sy = Math.hypot(m[4], m[5], m[6]);
     data[offset + 1] = Math.max(0, this.thickness * sy);
@@ -501,58 +556,3 @@ export type ClothCollider =
   | ClothConvexCollider
   | ClothHeightfieldCollider
   | ClothMeshCollider;
-
-const center = new Vector3();
-const rotation = new Quaternion();
-
-/** Pack a supported scene shape into the solver's pose (`frame` or world space). */
-export function writePhysicsShape(
-  shape: ColliderShape,
-  data: Float32Array,
-  offset: number,
-  frame: ClothSimFrame | null = null
-): number {
-  const entity = shape.collider!.entity;
-  const transform = entity.transform;
-  const scale = transform.lossyWorldScale,
-    x = Math.abs(scale.x),
-    y = Math.abs(scale.y),
-    z = Math.abs(scale.z);
-  const position = shape.position,
-    angles = shape.rotation;
-  if (frame) {
-    entityOffsetToSim(entity, position.x * x, position.y * y, position.z * z, frame, data, offset);
-  } else {
-    center.set(position.x * x, position.y * y, position.z * z);
-    Vector3.transformByQuat(center, transform.worldRotationQuaternion, center);
-    center.add(transform.worldPosition).copyToArray(data, offset);
-  }
-  const rad = Math.PI / 180;
-  Quaternion.rotationYawPitchRoll(angles.y * rad, angles.x * rad, angles.z * rad, rotation);
-  let kind: number;
-  data.fill(0, offset + 7, offset + 10);
-  if (shape instanceof SphereColliderShape) {
-    kind = 0;
-    data[offset + 7] = shape.radius * Math.max(x, y, z);
-  } else if (shape instanceof CapsuleColliderShape) {
-    kind = 1;
-    const axis = shape.upAxis;
-    if (axis === ColliderShapeUpAxis.X) rotation.rotateZ(-Math.PI / 2);
-    else if (axis === ColliderShapeUpAxis.Z) rotation.rotateX(Math.PI / 2);
-    data[offset + 7] = data[offset + 8] =
-      shape.radius * (axis === 0 ? Math.max(y, z) : axis === 1 ? Math.max(x, z) : Math.max(x, y));
-    data[offset + 9] = 0.5 * shape.height * (axis === 0 ? x : axis === 1 ? y : z);
-  } else if (shape instanceof BoxColliderShape) {
-    kind = 2;
-    data[offset + 7] = 0.5 * shape.size.x * x;
-    data[offset + 8] = 0.5 * shape.size.y * y;
-    data[offset + 9] = 0.5 * shape.size.z * z;
-  } else if (shape instanceof MeshColliderShape) {
-    kind = 6;
-    data[offset + 8] = 0.05;
-  } else kind = 3;
-  Quaternion.multiply(transform.worldRotationQuaternion, rotation, rotation);
-  if (frame) worldQuatToSim(rotation, frame, data, offset + 3);
-  else rotation.copyToArray(data, offset + 3);
-  return kind;
-}

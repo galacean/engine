@@ -1,17 +1,21 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { ClothRuntime } from "@galacean/engine-cloth";
-import { standard, batchV1 } from "../../../packages/cloth/src/wasm.generated";
+import {
+  ClothColliderOffset,
+  ClothParamsOffset,
+  ClothPinOffset,
+  ClothStride,
+  ClothTargetOffset,
+  ClothZoneOffset
+} from "../../../packages/cloth/src/ClothAbi";
 
 type Kernel = typeof ClothRuntime._api;
 const kernels: Kernel[] = [];
 beforeAll(async () => {
-  const v2 = await fetch(new URL("../../../packages/cloth/libs/cloth.simd.wasm", import.meta.url)).then((r) =>
-    r.arrayBuffer()
-  );
-  for (const binary of [
-    v2,
-    ...[standard, batchV1].map((encoded) => Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)))
-  ]) {
+  for (const file of ["cloth.wasm", "cloth.simd.wasm"]) {
+    const binary = await fetch(new URL(`../../../packages/cloth/libs/${file}`, import.meta.url)).then((r) =>
+      r.arrayBuffer()
+    );
     const { instance } = await WebAssembly.instantiate(binary);
     kernels.push(instance.exports as unknown as Kernel);
   }
@@ -345,5 +349,26 @@ describe("shipped XPBD kernels", () => {
         });
       }
     }
+  });
+
+  it("matches Rust ABI struct strides and field offsets across declarative tables", () => {
+    expect(ClothStride.Params).toBe(55);
+    expect(ClothParamsOffset.PreviousPivot).toBe(ClothStride.ParamsRefOffset);
+    expect(ClothParamsOffset.CurrentPivot).toBe(ClothStride.ParamsRefOffset + 7);
+    expect(ClothParamsOffset.ConstraintIterations + 1).toBe(ClothStride.Params);
+
+    expect(ClothStride.Collider).toBe(22);
+    expect(ClothColliderOffset.PreviousCenter).toBe(2);
+    expect(ClothColliderOffset.CurrentCenter).toBe(12);
+    expect(ClothColliderOffset.CurrentDims + 3).toBe(ClothStride.Collider);
+
+    expect(ClothStride.Pin).toBe(8);
+    expect(ClothPinOffset.Current + 3).toBe(ClothStride.Pin);
+
+    expect(ClothStride.Target).toBe(16);
+    expect(ClothTargetOffset.CurrentNormal + 3).toBe(ClothStride.Target);
+
+    expect(ClothStride.Zone).toBe(17);
+    expect(ClothZoneOffset.Falloff + 1).toBe(ClothStride.Zone);
   });
 });

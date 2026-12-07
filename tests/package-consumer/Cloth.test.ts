@@ -1,13 +1,21 @@
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import { rollup } from "rollup";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { standard, batchV1 } from "../../packages/cloth/src/wasm.generated";
 
 const root = resolve(__dirname, "../..");
 const temp = join(root, "tmp");
@@ -69,35 +77,44 @@ async function exercise(pkg: ClothPackage) {
   }
 }
 
-it("packs ABI v2 and the separate batch v1 kernel, embedding the default for each runtime", () => {
+it("packs only cloth.wasm and cloth.simd.wasm with clean ABI v2 exports and lightweight JS bundles", () => {
   expect(readFileSync(join(packed, manifest.types), "utf8")).toContain("ClothRuntimeOptions");
-  const v2 = [
+  expect(readdirSync(join(packed, "libs")).sort()).toEqual(["cloth.simd.wasm", "cloth.wasm"]);
+  expect(statSync(join(packed, manifest.module)).size).toBeLessThan(220 * 1024);
+  expect(statSync(join(packed, "dist/browser.min.js")).size).toBeLessThan(100 * 1024);
+
+  const expectedExports = [
+    "cloth_apply_impulse",
     "cloth_clear_inertia",
+    "cloth_create_from_fabric",
     "cloth_create_v2",
     "cloth_destroy",
+    "cloth_fabric_cook",
+    "cloth_fabric_create",
+    "cloth_fabric_destroy",
+    "cloth_fabric_set_shear_split",
     "cloth_inter_collide",
     "cloth_is_sleeping",
     "cloth_reserve",
     "cloth_reserve_planes",
+    "cloth_reserve_slot",
     "cloth_reset",
+    "cloth_set_particle",
+    "cloth_set_shear_split",
+    "cloth_set_simulation_frame",
     "cloth_step",
     "cloth_transport",
     "memory"
   ];
-  const batch = ["cloth_batch4_create", "cloth_batch4_step", "cloth_batch4_consumed", "cloth_batch4_destroy"];
-  const fabric = ["cloth_create_from_fabric", "cloth_fabric_cook", "cloth_fabric_create", "cloth_fabric_destroy"];
-  const base = [...v2, ...fabric].sort();
-  for (const name of ["cloth.wasm", "cloth.simd.wasm", "cloth.batch.v1.simd.wasm"]) {
+  for (const name of ["cloth.wasm", "cloth.simd.wasm"]) {
     const actual = WebAssembly.Module.exports(new WebAssembly.Module(bytes(name)))
       .map((entry) => entry.name)
       .sort();
-    expect(actual).toEqual(name === "cloth.batch.v1.simd.wasm" ? [...base, ...batch].sort() : base);
+    expect(actual).toEqual(expectedExports);
   }
-  expect(bytes("cloth.wasm").equals(Buffer.from(standard, "base64"))).toBe(true);
-  expect(bytes("cloth.batch.v1.simd.wasm").equals(Buffer.from(batchV1, "base64"))).toBe(true);
 });
 
-it("uses the packed CJS entry, shares initialization and selects the embedded kernel for this runtime", async () => {
+it("uses the packed CJS entry, shares initialization and loads packaged external WASM by default", async () => {
   const pkg = freshPackage();
   const instantiate = vi.spyOn(WebAssembly, "instantiate");
   const first = pkg.ClothRuntime.initialize();
@@ -106,9 +123,7 @@ it("uses the packed CJS entry, shares initialization and selects the embedded ke
   expect(instantiate).toHaveBeenCalledTimes(1);
   const compiled = instantiate.mock.calls[0][0] as Uint8Array;
   expect(
-    Buffer.from(compiled).equals(
-      bytes(peer.SystemInfo._detectSIMDSupported() ? "cloth.batch.v1.simd.wasm" : "cloth.wasm")
-    )
+    Buffer.from(compiled).equals(bytes(peer.SystemInfo._detectSIMDSupported() ? "cloth.simd.wasm" : "cloth.wasm"))
   ).toBe(true);
   await exercise(pkg);
 });
@@ -154,13 +169,27 @@ it("loads a standard-only URL and selects the supplied SIMD URL on a capable hos
   }
 });
 
-it("resolves the packed module entry through an ESM consumer's bundler", async () => {
+it("runs packed ESM directly and through an ESM consumer's bundler", async () => {
+  const direct = join(consumer, "direct.mjs");
+  writeFileSync(
+    direct,
+    `import { ClothRuntime, Cloth } from "./node_modules/@galacean/engine-cloth/dist/module.js";
+    import { Component } from "@galacean/engine";
+    await ClothRuntime.initialize();
+    if (!(Cloth.prototype instanceof Component)) throw Error("engine peer identity");
+    console.log("cloth esm ready");`
+  );
+  expect(execFileSync(process.execPath, [direct], { cwd: consumer, encoding: "utf8" })).toContain("cloth esm ready");
+
   const entry = join(consumer, "app.mjs");
   writeFileSync(
     entry,
     `import { ClothRuntime, Cloth } from "@galacean/engine-cloth";
     import { Component } from "@galacean/engine";
-    await ClothRuntime.initialize();
+    await ClothRuntime.initialize({
+      wasmUrl: new URL("./node_modules/@galacean/engine-cloth/libs/cloth.wasm", import.meta.url).href,
+      wasmSIMDUrl: new URL("./node_modules/@galacean/engine-cloth/libs/cloth.simd.wasm", import.meta.url).href
+    });
     if (!(Cloth.prototype instanceof Component)) throw Error("engine peer identity");
     console.log("cloth ready");`
   );
@@ -179,10 +208,38 @@ it("resolves the packed module entry through an ESM consumer's bundler", async (
   }
 });
 
-it("runs the packed UMD global with the host engine and default embedded kernel", async () => {
-  const context = { Galacean: { ...peer }, WebAssembly, atob };
-  runInNewContext(readFileSync(join(packed, "dist/browser.min.js"), "utf8"), context);
-  const pkg = context.Galacean.Cloth as ClothPackage;
-  await pkg.ClothRuntime.initialize();
-  await exercise(pkg);
+it("runs the packed UMD global with the host engine and loads external WASM from its script URL", async () => {
+  const hits: string[] = [];
+  const server = createServer((request, response) => {
+    const file = request.url!.replace(/^\/libs\//, "");
+    hits.push(request.url!);
+    response.writeHead(200, { "Content-Type": "application/wasm" });
+    response.end(bytes(file));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+    const scriptUrl = `${base}dist/browser.min.js`;
+    const context = {
+      Galacean: { ...peer },
+      WebAssembly,
+      URL,
+      fetch,
+      document: {
+        baseURI: base,
+        currentScript: {
+          tagName: "SCRIPT",
+          src: scriptUrl,
+          getAttribute: (name: string) => (name === "src" ? scriptUrl : null)
+        }
+      }
+    };
+    runInNewContext(readFileSync(join(packed, "dist/browser.min.js"), "utf8"), context);
+    const pkg = context.Galacean.Cloth as ClothPackage;
+    await pkg.ClothRuntime.initialize();
+    expect(hits).toEqual([`/libs/${peer.SystemInfo._detectSIMDSupported() ? "cloth.simd.wasm" : "cloth.wasm"}`]);
+    await exercise(pkg);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

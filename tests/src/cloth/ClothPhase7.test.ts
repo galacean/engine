@@ -505,7 +505,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(afterImp.z).toBeGreaterThan(afterSet.z + 0.05);
   });
 
-  it("tightens stretch with constraintIterations, preserves soft bend, and opts out of batch4", () => {
+  it("tightens stretch with constraintIterations and preserves soft bend across multiple cloths", () => {
     const hangMesh = makeVerticalGridMesh(1, 6, 0.2, 1.2);
     const measureHangStretch = (iters: number): number => {
       const { entity, cloth } = createCloth(hangMesh);
@@ -548,16 +548,16 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(d4).toBeGreaterThan(0.01);
     expect(Math.abs(d1 - d4)).toBeLessThan(Math.max(d1, 0.01) * 0.35);
 
-    // 4 identical proxy-mesh cloths with constraintIterations = 4 must opt out of batch4 and apply 4 iterations.
-    const measureBatchEligibleStretch = (iters: number, batchSize: number): number => {
-      const sphereEnt = root.createChild(`sphere_${iters}_${batchSize}`);
+    // 4 identical proxy-mesh cloths with constraintIterations = 4 apply all 4 iterations consistently.
+    const measureCrowdStretch = (iters: number, crowdSize: number): number => {
+      const sphereEnt = root.createChild(`sphere_${iters}_${crowdSize}`);
       sphereEnt.transform.setPosition(0, -0.35, 0);
       const sphere = sphereEnt.addComponent(ClothSphereCollider);
       sphere.radius = 0.3;
 
       const sheet = makeQuadGridMesh(4, 4, 1.4, 1.4, 0.1, false);
       const cloths: Cloth[] = [];
-      for (let i = 0; i < batchSize; i++) {
+      for (let i = 0; i < crowdSize; i++) {
         const { cloth } = createCloth(sheet);
         cloth.proxyMesh = sheet;
         cloth.solverFrequency = 120;
@@ -571,17 +571,17 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
       for (let f = 0; f < 10; f++) stepScene(1 / 60);
       const p0 = new Vector3();
       const p1 = new Vector3();
-      cloths[batchSize - 1].readVertex(0, p0);
-      cloths[batchSize - 1].readVertex(2, p1);
+      cloths[crowdSize - 1].readVertex(0, p0);
+      cloths[crowdSize - 1].readVertex(2, p1);
       const midSag = p0.y - p1.y;
       for (const c of cloths) c.entity.destroy();
       sphereEnt.destroy();
       return midSag;
     };
 
-    const single4 = measureBatchEligibleStretch(4, 1);
-    const crowd1 = measureBatchEligibleStretch(1, 4);
-    const crowd4 = measureBatchEligibleStretch(4, 4);
+    const single4 = measureCrowdStretch(4, 1);
+    const crowd1 = measureCrowdStretch(1, 4);
+    const crowd4 = measureCrowdStretch(4, 4);
     expect(crowd4).toBeCloseTo(single4, 4);
     expect(crowd4).not.toBeCloseTo(crowd1, 3);
   });

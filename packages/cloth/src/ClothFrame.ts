@@ -2,7 +2,7 @@ import { Entity, Matrix, Quaternion, Vector3 } from "@galacean/engine";
 
 /** Reference coordinate frame in which a Cloth component simulates particles and constraints. */
 export enum ClothSimulationSpace {
-  /** Simulates directly in world space. Best for batched ambient/static cloths near origin. */
+  /** Simulates directly in world space. Best for stationary or origin-centered cloths. */
   World = 0,
   /** Simulates in a floating-origin local space around the cloth reference entity, eliminating large-coordinate jitter. */
   Local = 1

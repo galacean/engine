@@ -14,22 +14,14 @@ import {
   SetDataOptions
 } from "@galacean/engine";
 import type { Cloth } from "./Cloth";
-import { BoundPin, SceneCollider } from "./ClothAbi";
+import { BoundPin, ClothSlot, SceneCollider } from "./ClothAbi";
 import { ClothSimFrame } from "./ClothFrame";
-import {
-  BatchKernel,
-  ClothMemory,
-  ClothRuntime,
-  FabricKernel,
-  getBatchKernel,
-  getExtendedKernel
-} from "./ClothRuntime";
+import { ClothMemory, ClothRuntime, FabricKernel, getExtendedKernel } from "./ClothRuntime";
 import { ClothTopology } from "./TopologyBaker";
 
 export interface ClothStepOwner {
   readonly interCollisionFilter: ((other: Cloth) => boolean) | null;
   _onPreRenderUpdate(deltaTime: number): void;
-  _finishStep(surface: ClothSurface, count: number, consumed: number, created: boolean, dt?: number): void;
 }
 
 export type PreparedSurface = {
@@ -39,8 +31,6 @@ export type PreparedSurface = {
   render: ClothTopology;
   pins?: BoundPin[];
 };
-
-export type ClothBatch = { kernel: BatchKernel; surfaces: ClothSurface[]; handle: number; consumed: number };
 
 export interface SharedFabricEntry {
   readonly kernel: FabricKernel;
@@ -92,15 +82,8 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   bounds = new BoundingBox();
   pins: BoundPin[] = [];
   colliderCapacity = 0;
-  convexPlaneCapacity = 0;
-  hasConvexColliders = false;
-  heightfieldCapacity = 0;
-  meshColliderCapacity = 0;
-  couplingColliderCapacity = 0;
-  couplingPinCapacity = 0;
-  selfMaskCapacity = 0;
+  readonly slotCapacities = new Int32Array(ClothSlot.Count);
   hasSelfMask = false;
-  hasPhase6Colliders = false;
   hasDynamicCoupling = false;
   colliderBodies: (DynamicCollider | null)[] = [];
   zoneCapacity = 0;
@@ -119,7 +102,6 @@ export class ClothSurface extends ContentRestorer<Buffer> {
   wakeRemaining: number | null = 0;
   stillAsleep = false;
   winding = 1;
-  batch: ClothBatch | null = null;
   localSpace = false;
   simFrame: ClothSimFrame | null = null;
   prevSimFrame: ClothSimFrame | null = null;
@@ -138,13 +120,6 @@ export class ClothSurface extends ContentRestorer<Buffer> {
     super(buffer);
   }
 
-  leaveBatch(): void {
-    const group = this.batch;
-    if (!group) return;
-    for (const surface of group.surfaces) surface.batch = null;
-    if (group.handle) group.kernel.cloth_batch4_destroy(group.handle);
-  }
-
   override restoreContent(): void {
     this.resource.setData(this.memory.views.vertices, 0, 0, undefined, SetDataOptions.Discard);
   }
@@ -161,19 +136,16 @@ export class ClothSurface extends ContentRestorer<Buffer> {
 
 const sceneCloths = new WeakMap<Scene, SceneCloths>();
 
-/** Visits components in the manager's add/remove order and only combines consecutive independent surfaces. */
+/** Coordinates per-frame cloth updates and post-step inter-cloth collision passes within a Scene. */
 export class SceneCloths {
   readonly members = new DisorderedArray<ClothStepOwner>();
-  private readonly _pending = new Array<ClothSurface>(4);
   private readonly _interSurfaces: ClothSurface[] = [];
   private readonly _interDistances: number[] = [];
   private readonly _interStiffnesses: number[] = [];
   private readonly _interGroups: number[] = [];
   private readonly _interDirty: boolean[] = [];
   private readonly _visit = (owner: ClothStepOwner) => owner._onPreRenderUpdate(this._dt);
-  private _count = 0;
   private _interCount = 0;
-  private _colliders = 0;
   private _dt = 0;
 
   constructor(private readonly _scene: Scene) {}
@@ -189,7 +161,6 @@ export class SceneCloths {
     try {
       this.members.forEach(this._visit);
     } finally {
-      this.flush();
       this._solveInterCollision();
       if (!this.members.length) this._unregister();
     }
@@ -265,89 +236,6 @@ export class SceneCloths {
     this._scene._componentsManager._removePreRenderUpdate(this);
     sceneCloths.delete(this._scene);
   }
-
-  before(binding: PreparedSurface | null, renderer: MeshRenderer | null): void {
-    // A new binding can release the old override. Another cloth on the same
-    // renderer must see its predecessor's upload and bounds before it samples.
-    for (let i = 0; i < this._count; i++) {
-      const previous = this._pending[i].renderer;
-      if (previous === renderer || previous === binding?.renderer) {
-        this.flush();
-        return;
-      }
-    }
-  }
-
-  submit(surface: ClothSurface, colliders: number): void {
-    const pending = this._pending;
-    if (this._count) {
-      const first = pending[0];
-      if (
-        surface.mesh !== first.mesh ||
-        surface.proxyMesh !== first.proxyMesh ||
-        surface.targets.length !== first.targets.length ||
-        colliders !== this._colliders
-      )
-        this.flush();
-    }
-    this._colliders = colliders;
-    pending[this._count++] = surface;
-    if (this._count === 4) this.flush();
-  }
-
-  flush(): void {
-    const n = this._count;
-    if (!n) return;
-    this._count = 0;
-    const surfaces = this._pending,
-      api = ClothRuntime._api,
-      count = this._colliders;
-    try {
-      const group = n === 4 ? this._getBatch(getBatchKernel(api)!) : null;
-      if (group?.handle) {
-        group.kernel.cloth_batch4_step(group.handle, this._dt, 0, count, surfaces[0].targets.length, 0);
-        for (let i = 0; i < n; i++) {
-          const surface = surfaces[i];
-          surface.owner._finishStep(surface, count, surface.memory.views.floats[group.consumed + i], false, this._dt);
-        }
-      } else {
-        for (let i = 0; i < n; i++) {
-          const surface = surfaces[i];
-          if (!group) surface.leaveBatch();
-          const consumed = api.cloth_step(surface.memory.handle, this._dt, 0, count, surface.targets.length, 0);
-          surface.owner._finishStep(surface, count, consumed, false, this._dt);
-        }
-      }
-    } finally {
-      for (let i = 0; i < n; i++) surfaces[i] = null!;
-    }
-  }
-
-  private _getBatch(kernel: BatchKernel): ClothBatch {
-    const [a, b, c, d] = this._pending;
-    const current = a.batch;
-    if (current) {
-      const lanes = current.surfaces;
-      if (lanes[0] === a && lanes[1] === b && lanes[2] === c && lanes[3] === d) return current;
-    }
-    for (const surface of this._pending) surface.leaveBatch();
-    const handle = kernel.cloth_batch4_create(
-      a.memory.handle,
-      b.memory.handle,
-      c.memory.handle,
-      d.memory.handle,
-      a.targets.length
-    );
-    // Remember rejected quartets until their membership or baked configuration changes.
-    const group = {
-      kernel,
-      surfaces: [a, b, c, d],
-      handle,
-      consumed: handle ? kernel.cloth_batch4_consumed(handle) >>> 2 : 0
-    };
-    for (const surface of group.surfaces) surface.batch = group;
-    return group;
-  }
 }
 
 export function registerSceneCloth(scene: Scene, owner: ClothStepOwner): void {
@@ -362,11 +250,6 @@ export function registerSceneCloth(scene: Scene, owner: ClothStepOwner): void {
 
 export function unregisterSceneCloth(scene: Scene, owner: ClothStepOwner): void {
   sceneCloths.get(scene)!.remove(owner);
-}
-
-export function getActiveSceneBatcher(scene: Scene): SceneCloths | undefined {
-  const members = sceneCloths.get(scene);
-  return members && members.members.length >= 4 && members.members.isLopping ? members : undefined;
 }
 
 export function submitSceneInterCollision(
