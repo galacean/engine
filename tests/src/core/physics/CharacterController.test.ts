@@ -503,13 +503,17 @@ describe("CharacterController", () => {
     expect(physics.raycast(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), 20, Layer.Layer3)).toBe(false);
   });
 
-  it.each([0, MathUtil.zeroTolerance, NaN])("moves with world +Y when initial upDirection is (%s, 0, 0)", (x) => {
+  it.each([0, MathUtil.zeroTolerance, NaN])("excludes the controller when initial upDirection is (%s, 0, 0)", (x) => {
     controller.upDirection = new Vector3(x, 0, 0);
     role.transform.setPosition(0, 3, 0);
+    expect(move(new Vector3(0, -5, 0))).toBe(0);
+    expect(role.transform.position.y).toBe(3);
+    expect(controller.upDirection).toMatchObject({ x, y: 0, z: 0 });
+
+    controller.upDirection = new Vector3(0, 1, 0);
     const flags = move(new Vector3(0, -5, 0));
     expect(Boolean(flags & ControllerCollisionFlag.Down)).toBe(true);
     expect(role.transform.position.y).toBeCloseTo(1.02, 2);
-    expect(controller.upDirection).toMatchObject({ x, y: 0, z: 0 });
   });
 
   it("clamps slopeLimit to [0, 90] and rejects non-finite values", () => {
@@ -877,9 +881,12 @@ describe("CharacterController", () => {
 
     up.x = NaN;
     expect(physics.raycast(rayAtX, 10, hit)).toBe(false);
+    expect(physics.raycast(rayAtY, 10, hit)).toBe(false);
+    expect(up.x).toBeNaN();
+
+    up.set(0, 1, 0);
     expect(physics.raycast(rayAtY, 10, hit)).toBe(true);
     expect(hit.collider).toBe(cc);
-    expect(up.x).toBeNaN();
   });
 
   it("syncs sub-1e-6 scale, position, and center edits without dropping updates", () => {

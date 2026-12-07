@@ -109,8 +109,8 @@ export class CharacterController extends Collider {
   /**
    * The editable up direction in world space.
    * @defaultValue `(0, 1, 0)`
-   * @remarks Retains the assigned components. Physics uses the unit direction, or world +Y when the length
-   * is non-finite or at most `MathUtil.zeroTolerance`.
+   * @remarks Retains the assigned components. Physics excludes the controller when the normalized direction is
+   * non-finite or at most `MathUtil.zeroTolerance`.
    */
   get upDirection(): Vector3 {
     return this._upDirection;
@@ -210,7 +210,7 @@ export class CharacterController extends Collider {
     }
 
     const upDirection = CharacterController._tempUpDirection;
-    if (!Vector3.normalize(this._upDirection, upDirection)) upDirection.set(0, 1, 0);
+    if (!Vector3.normalize(this._upDirection, upDirection)) return this._detach();
     const absScale = Collider._getAbsoluteScale(lossyScale);
     if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
       const radius = this._radius * Math.max(absScale.x, absScale.z);

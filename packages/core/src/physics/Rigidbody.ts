@@ -23,8 +23,10 @@ import { PhysicsUtils } from "./PhysicsUtils";
 export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   private static readonly _tempVec0 = new Vector3();
 
-  private static _isValidInertiaTensor(value: Vector3): boolean {
-    return value.x >= 0 && value.y >= 0 && value.z >= 0 && PhysicsUtils.isFiniteVectorF32(value);
+  private static _validateInertiaTensor(value: Vector3): void {
+    if (!(value.x >= 0 && value.y >= 0 && value.z >= 0 && PhysicsUtils.isFiniteVectorF32(value))) {
+      throw new Error("Rigidbody inertiaTensor must have nonnegative, finite Float32 components.");
+    }
   }
 
   private static _hasNonZeroComponents(value: Vector3 | undefined): value is Vector3 {
@@ -114,8 +116,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * Linear velocity in world space, in world units per second.
-   * @remarks Before native actor creation, edits retain their components. Only vectors with finite Float32
-   * components are applied to a dynamic actor. Switching motion modes discards pending velocities.
+   * @remarks Before native actor creation, edits retain their components. Switching motion modes discards pending velocities.
+   * @throws When any component is not a finite Float32.
    */
   get linearVelocity(): Vector3 {
     const velocity = (this._linearVelocity ??= this._createVelocity(false));
@@ -125,12 +127,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set linearVelocity(value: Vector3) {
+    PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody linearVelocity");
     (this._linearVelocity ??= this._createVelocity(false)).copyFrom(value);
   }
 
   /**
    * Angular velocity in world space, in radians per second.
    * @remarks Initial and kinematic velocities follow the same rules as {@link linearVelocity}.
+   * @throws When any component is not a finite Float32.
    */
   get angularVelocity(): Vector3 {
     const velocity = (this._angularVelocity ??= this._createVelocity(true));
@@ -140,6 +144,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set angularVelocity(value: Vector3) {
+    PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody angularVelocity");
     (this._angularVelocity ??= this._createVelocity(true)).copyFrom(value);
   }
 
@@ -183,8 +188,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   /**
    * The center of mass relative to the transform's origin.
-   * @remarks Writing disables {@link automaticCenterOfMass}. Edits retain their components, but only vectors
-   * with finite Float32 components are applied. An invalid manual value postpones automatic mass-property updates.
+   * @remarks Writing disables {@link automaticCenterOfMass}.
+   * @throws When any component is not a finite Float32.
    */
   get centerOfMass(): Vector3 {
     this._automaticCenterOfMass && this._readMassProperty(false);
@@ -192,6 +197,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set centerOfMass(value: Vector3) {
+    PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody centerOfMass");
     (this._centerOfMass ??= this._createMassVector(false)).copyFrom(value);
   }
 
@@ -218,8 +224,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * The diagonal inertia tensor of mass relative to the center of mass.
    * @remarks Writing disables {@link automaticInertiaTensor} and applies along the Rigidbody's local axes.
-   * Edits retain their components, but only nonnegative, finite Float32 components are applied. Zero locks
-   * rotation around the corresponding axis. An invalid manual value postpones automatic mass-property updates.
+   * Zero locks rotation around the corresponding axis.
+   * @throws When any component is negative or not a finite Float32.
    */
   get inertiaTensor(): Vector3 {
     this._automaticInertiaTensor && this._readMassProperty(true);
@@ -227,6 +233,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   }
 
   set inertiaTensor(value: Vector3) {
+    Rigidbody._validateInertiaTensor(value);
     (this._inertiaTensor ??= this._createMassVector(true)).copyFrom(value);
   }
 
@@ -400,27 +407,34 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * Applies a world-space force at the center of mass.
    * @param force - World-space force.
+   * @throws When any component is not a finite Float32.
    */
   applyForce(force: Vector3): void {
+    PhysicsUtils.validateFiniteVectorF32(force, "Rigidbody force");
     // The current mass properties convert the force, so pending Collider changes are applied first
-    this._getForceActor(force)?.addForce(force);
+    this._getForceActor()?.addForce(force);
   }
 
   /**
    * Applies a world-space force at a world-space position.
    * @param force - World-space force.
    * @param position - Point in world space where the force is applied.
+   * @throws When any component of force or position is not a finite Float32.
    */
   applyForceAtPosition(force: Vector3, position: Vector3): void {
-    if (PhysicsUtils.isFiniteVectorF32(position)) this._getForceActor(force)?.addForceAtPosition(force, position);
+    PhysicsUtils.validateFiniteVectorF32(force, "Rigidbody force");
+    PhysicsUtils.validateFiniteVectorF32(position, "Rigidbody position");
+    this._getForceActor()?.addForceAtPosition(force, position);
   }
 
   /**
    * Applies a world-space torque.
    * @param torque - World-space torque.
+   * @throws When any component is not a finite Float32.
    */
   applyTorque(torque: Vector3): void {
-    this._getForceActor(torque)?.addTorque(torque);
+    PhysicsUtils.validateFiniteVectorF32(torque, "Rigidbody torque");
+    this._getForceActor()?.addTorque(torque);
   }
 
   /**
@@ -573,20 +587,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       if (!kinematic) {
         const linear = this._linearVelocity;
         const angular = this._angularVelocity;
-        if (Rigidbody._hasNonZeroComponents(linear) && PhysicsUtils.isFiniteVectorF32(linear)) {
-          actor.setLinearVelocity(linear);
-        }
-        if (Rigidbody._hasNonZeroComponents(angular) && PhysicsUtils.isFiniteVectorF32(angular)) {
-          actor.setAngularVelocity(angular);
-        }
+        if (Rigidbody._hasNonZeroComponents(linear)) actor.setLinearVelocity(linear);
+        if (Rigidbody._hasNonZeroComponents(angular)) actor.setAngularVelocity(angular);
       }
       const mass = this._mass === 1 ? undefined : this._mass;
       const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
       const inertia = this._automaticInertiaTensor ? undefined : this._inertiaTensor;
-      const validCenter = center && PhysicsUtils.isFiniteVectorF32(center) ? center : undefined;
-      const validInertia = inertia && Rigidbody._isValidInertiaTensor(inertia) ? inertia : undefined;
-      if (mass !== undefined || validCenter || validInertia) {
-        actor.setMassProperties(mass, validCenter, validInertia);
+      if (mass !== undefined || center || inertia) {
+        actor.setMassProperties(mass, center, inertia);
       }
       if (this._maxAngularVelocity !== 100) actor.setMaxAngularVelocity(this._maxAngularVelocity);
       actor.setMaxDepenetrationVelocity(this._maxDepenetrationVelocity);
@@ -694,7 +702,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     const joints = this._joints;
     if (joints) {
       this._joints = null;
-      for (let i = joints.length - 1; i >= 0; i--) joints[i]._onBodyDestroyed(this);
+      for (let i = joints.length - 1; i >= 0; i--) joints[i]._onBodyDestroyed();
     }
     const actor = this._nativeActor;
     if (actor) {
@@ -730,11 +738,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     const mass = this._mass;
     const center = this._automaticCenterOfMass ? null : (this._centerOfMass ?? Vector3._zero);
     const inertia = this._automaticInertiaTensor ? null : (this._inertiaTensor ?? Vector3._one);
-    if ((center && !PhysicsUtils.isFiniteVectorF32(center)) || (inertia && !Rigidbody._isValidInertiaTensor(inertia))) {
-      // Keep the current mass frame until the invalid override is corrected.
-      actor.setMassProperties(mass);
-      return;
-    }
     this._massDirty = false;
     if (center === null || inertia === null) {
       const colliders = this._attachedColliders;
@@ -768,7 +771,11 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   private _createVelocity(angular: boolean): Vector3 {
     const velocity = new Vector3();
     velocity._onValueChanged = () => {
-      if (!this._isKinematic && PhysicsUtils.isFiniteVectorF32(velocity)) {
+      PhysicsUtils.validateFiniteVectorF32(
+        velocity,
+        angular ? "Rigidbody angularVelocity" : "Rigidbody linearVelocity"
+      );
+      if (!this._isKinematic) {
         if (angular) this._nativeActor?.setAngularVelocity(velocity);
         else this._nativeActor?.setLinearVelocity(velocity);
       }
@@ -779,14 +786,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   private _createMassVector(inertia: boolean): Vector3 {
     const vector = inertia ? new Vector3(1, 1, 1) : new Vector3();
     vector._onValueChanged = () => {
+      if (inertia) Rigidbody._validateInertiaTensor(vector);
+      else PhysicsUtils.validateFiniteVectorF32(vector, "Rigidbody centerOfMass");
       if (inertia) this._automaticInertiaTensor = false;
       else this._automaticCenterOfMass = false;
       const actor = this._nativeActor;
-      const valid = inertia ? Rigidbody._isValidInertiaTensor(vector) : PhysicsUtils.isFiniteVectorF32(vector);
-      if (actor && valid) {
+      if (actor) {
         if (inertia) actor.setMassProperties(undefined, undefined, vector);
         else actor.setMassProperties(undefined, vector);
-        if (this._massDirty) this._queueMassUpdate();
       }
     };
     return vector;
@@ -818,10 +825,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     return this._nativeActor;
   }
 
-  private _getForceActor(vector: Vector3): IDynamicActor | null {
-    return this._index !== -1 && !this._isKinematic && PhysicsUtils.isFiniteVectorF32(vector)
-      ? this._getSyncedActor()
-      : null;
+  private _getForceActor(): IDynamicActor | null {
+    return this._index !== -1 && !this._isKinematic ? this._getSyncedActor() : null;
   }
 
   private _onTransformChanged(): void {

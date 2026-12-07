@@ -342,7 +342,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   destroy(): void {
     this._pxSceneQueries.delete();
     this._pxBodyPoses?.delete();
-    this._pxBodyPoses = null;
     // The controller manager releases its controllers through the scene.
     this._pxControllerManager?.release();
     this._pxScene.release();

@@ -1473,7 +1473,7 @@ describe("Joint", function () {
     expect(Vector3.distance(owner.transform.worldPosition, new Vector3(7, 4, 2))).toBeLessThan(0.001);
   });
 
-  it("retains invalid live anchors on a world joint without corrupting connectedAnchor or waking the body", () => {
+  it("rejects non-finite anchor edits on a world joint without corrupting connectedAnchor or waking the body", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
     const owner = rootEntity.createChild();
@@ -1484,17 +1484,18 @@ describe("Joint", function () {
     expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
 
     body.sleep();
-    joint.anchor.x = NaN;
-    expect(Number.isNaN(joint.anchor.x)).toBe(true);
+    expect(() => (joint.anchor = new Vector3(NaN, 0, 0))).toThrow(/finite Float32/);
+    expect(joint.anchor.x).toBe(1);
     expect(joint.automaticConnectedAnchor).toBe(true);
     expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
     expect(body.isSleeping()).toBe(true);
 
-    joint.anchor.set(1e39, 0, 0);
-    expect(joint.anchor.x).toBe(1e39);
+    expect(() => (joint.anchor = new Vector3(1e39, 0, 0))).toThrow(/finite Float32/);
+    expect(joint.anchor.x).toBe(1);
     expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
     expect(body.isSleeping()).toBe(true);
 
+    expect(() => (joint.anchor.x = NaN)).toThrow(/finite Float32/);
     joint.anchor.set(1, 0, 0);
     expect(body.isSleeping()).toBe(true);
     owner.transform.setScale(1e39, 1, 1);
@@ -1514,7 +1515,7 @@ describe("Joint", function () {
   });
 
   it.each([NaN, 1e39])(
-    "preserves connected rotation when activating with invalid manual connectedAnchor (%s)",
+    "rejects non-finite connectedAnchor (%s) without leaving automatic mode or corrupting activation",
     (invalidX) => {
       const physics = engine.sceneManager.activeScene.physics;
       physics.gravity.set(0, 0, 0);
@@ -1528,19 +1529,13 @@ describe("Joint", function () {
       owner.addComponent(Rigidbody);
       const joint = owner.addComponent(FixedJoint);
       joint.connectedBody = targetBody;
-      joint.connectedAnchor.set(invalidX, 0, 0);
+      expect(() => (joint.connectedAnchor = new Vector3(invalidX, 0, 0))).toThrow(/finite Float32/);
+      expect(() => joint.connectedAnchor.set(invalidX, 0, 0)).toThrow(/finite Float32/);
+      joint.connectedAnchor.set(2, 0, 0);
       owner.isActive = true;
 
-      physics._update(physics.fixedTimeStep);
-      expect(joint.automaticConnectedAnchor).toBe(false);
-      expect(
-        Number.isNaN(invalidX) ? Number.isNaN(joint.connectedAnchor.x) : joint.connectedAnchor.x === invalidX
-      ).toBe(true);
-      expect(owner.transform.rotation.z).toBeCloseTo(90, 2);
-      expect(Vector3.distance(owner.transform.worldPosition, Vector3._zero)).toBeLessThan(0.001);
-
-      joint.connectedAnchor.set(2, 0, 0);
       physics._update(0.2);
+      expect(joint.automaticConnectedAnchor).toBe(false);
       expect(owner.transform.worldPosition.x).toBeCloseTo(2, 3);
       expect(owner.transform.rotation.z).toBeCloseTo(90, 2);
     }

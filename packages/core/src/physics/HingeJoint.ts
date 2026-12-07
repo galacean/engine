@@ -13,6 +13,12 @@ import { PhysicsUtils } from "./PhysicsUtils";
 export class HingeJoint extends Joint {
   private static readonly _tempAxis = new Vector3();
 
+  private static _validateAxis(value: Vector3): void {
+    if (!(Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z))) {
+      throw new Error("HingeJoint axis must have finite components.");
+    }
+  }
+
   protected declare _nativeJoint: IHingeJoint | null;
 
   private readonly _axis = new Vector3(1, 0, 0);
@@ -28,13 +34,15 @@ export class HingeJoint extends Joint {
    * The editable hinge axis in this Entity's local space.
    * @defaultValue `(1, 0, 0)`
    * @remarks Retains the assigned components. Physics uses the unit direction, or local +X when the length
-   * is non-finite or at most `MathUtil.zeroTolerance`.
+   * is at most `MathUtil.zeroTolerance`.
+   * @throws When any component is not finite.
    */
   get axis(): Vector3 {
     return this._axis;
   }
 
   set axis(value: Vector3) {
+    HingeJoint._validateAxis(value);
     if (value !== this._axis) this._axis.copyFrom(value);
   }
 
@@ -170,6 +178,7 @@ export class HingeJoint extends Joint {
   }
 
   private _syncAxis(): void {
+    HingeJoint._validateAxis(this._axis);
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._applyAxis(nativeJoint)) this._wakeBodies();
   }
@@ -333,6 +342,8 @@ export class JointMotor extends DataObject {
 
   /**
    * The target angular velocity in radians per second that the motor tries to achieve.
+   * @remarks Supports `Infinity` and `-Infinity` to drive continuously up to {@link forceLimit}.
+   * @throws When the value is NaN.
    */
   get targetVelocity(): number {
     return this._targetVelocity;

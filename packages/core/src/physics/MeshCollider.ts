@@ -33,6 +33,7 @@ export class MeshCollider extends Collider {
    * @remarks Cooking requires readable positions, and triangle meshes also need readable indices.
    * Simulation and queries exclude a mesh if cooking fails.
    * After editing a mesh with its data setters, clear and reassign it to refresh an existing collider.
+   * @throws When the mesh has been destroyed.
    */
   get mesh(): ModelMesh | null {
     return this._mesh;
@@ -40,6 +41,7 @@ export class MeshCollider extends Collider {
 
   set mesh(value: ModelMesh | null) {
     if (this._mesh === value) return;
+    if (value?.destroyed) throw new Error("The mesh has been destroyed.");
     this._setMesh(value);
     if (!this._registeredScene) this._destroyNative();
     this._markMeshDirty();
@@ -162,6 +164,7 @@ export class MeshCollider extends Collider {
   }
 
   private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {
+    if (mesh.destroyed) throw new Error("The mesh has been destroyed.");
     const convex = this._convex;
     if (!mesh.accessible) {
       console.warn(
@@ -170,10 +173,8 @@ export class MeshCollider extends Collider {
       return null;
     }
     let positions: Vector3[] | null;
-    let indices: Uint8Array | Uint16Array | Uint32Array | null;
     try {
       positions = mesh.getPositions();
-      indices = convex ? null : mesh.getIndices();
     } catch (error) {
       console.error(`MeshCollider: mesh data is not readable (${error}).`);
       return null;
@@ -182,6 +183,7 @@ export class MeshCollider extends Collider {
       console.warn("MeshCollider: mesh has no position data.");
       return null;
     }
+    const indices = convex ? null : mesh.getIndices();
     if (!convex && !indices) {
       console.warn("MeshCollider: a non-convex mesh requires indices.");
       return null;

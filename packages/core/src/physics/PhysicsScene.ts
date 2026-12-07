@@ -6,7 +6,7 @@ import {
   PhysicsEventState,
   PhysicsQueryResult
 } from "@galacean/engine-design";
-import { MathUtil, Ray, Vector3, Quaternion } from "@galacean/engine-math";
+import { Ray, Vector3, Quaternion } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import { Entity } from "../Entity";
 import { Layer } from "../Layer";
@@ -34,7 +34,6 @@ export class PhysicsScene {
   private static readonly _raycastHitPool: HitResult[] = [];
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
-  private static readonly _dispatchReceivers: (Rigidbody | Collider)[][] = [];
   private static _castDistance = Number.MAX_VALUE;
   private static _castLayerMask = Layer.Everything;
   private static _castOrientation = PhysicsScene._identityQuaternion;
@@ -45,7 +44,7 @@ export class PhysicsScene {
    * @internal
    */
   static _clearPools(): void {
-    PhysicsScene._raycastHitPool.length = PhysicsScene._dispatchReceivers.length = 0;
+    PhysicsScene._raycastHitPool.length = 0;
   }
   private static _snapshotReceivers(
     events: readonly ITriggerEvent[],
@@ -70,7 +69,7 @@ export class PhysicsScene {
     const count = scripts.length;
     const elements = scripts._elements;
     let first = 0;
-    while (first < count && elements[first]?.onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
+    while (first < count && elements[first].onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
     return first;
   }
 
@@ -201,42 +200,48 @@ export class PhysicsScene {
   private _dirtyColliders: Collider[] = [];
   private _pendingBodyUpdates: Rigidbody[] = [];
   private _collision: Collision;
+  private _dispatchReceivers: (Rigidbody | Collider)[] = [];
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
 
   /**
    * The gravity of physics scene.
-   * @remarks Edits retain their components, but only vectors with finite Float32 components are applied.
+   * @throws When any component is not a finite Float32.
    */
   get gravity(): Vector3 {
     return this._gravity;
   }
 
   set gravity(value: Vector3) {
+    PhysicsUtils.validateFiniteVectorF32(value, "PhysicsScene gravity");
     if (this._gravity !== value) this._gravity.copyFrom(value);
   }
 
   /**
    * The fixed time step in seconds at which physics are performed.
-   * @throws When the value is not finite.
+   * @throws When the value does not round to a positive, normal Float32.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
-    if (!Number.isFinite(value)) throw new Error("PhysicsScene fixedTimeStep must be finite.");
-    this._fixedTimeStep = Math.max(value, MathUtil.zeroTolerance);
+    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
+      throw new Error("PhysicsScene fixedTimeStep must round to a positive, normal Float32.");
+    }
+    this._fixedTimeStep = value;
   }
 
   constructor(scene: Scene) {
     this._scene = scene;
+    this._gravity._onValueChanged = () => {
+      PhysicsUtils.validateFiniteVectorF32(this._gravity, "PhysicsScene gravity");
+      this._nativePhysicsScene?.setGravity(this._gravity);
+    };
 
     const nativePhysics = scene.engine._nativePhysics;
     if (nativePhysics) {
-      this._gravity._onValueChanged = () =>
-        PhysicsUtils.isFiniteVectorF32(this._gravity) && this._nativePhysicsScene.setGravity(this._gravity);
       this._nativePhysicsScene = nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
@@ -887,6 +892,7 @@ export class PhysicsScene {
    * @internal
    */
   _gc(): void {
+    this._dispatchReceivers.length = 0;
     const native = this._nativePhysicsScene;
     if (!native) return;
     native.gc();
@@ -898,6 +904,7 @@ export class PhysicsScene {
    * @internal
    */
   _destroy(): void {
+    this._dispatchReceivers.length = 0;
     this._gravity._onValueChanged = null;
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
@@ -961,7 +968,7 @@ export class PhysicsScene {
     if (firstTrigger === triggerCount && !contactEventCount) return;
 
     // A callback can change the owner of a collider in a later event of this step.
-    const receivers = PhysicsScene._dispatchReceivers.pop() ?? [];
+    const receivers = this._dispatchReceivers;
     PhysicsScene._snapshotReceivers(triggerEvents, firstTrigger, triggerCount, receivers, 0);
     PhysicsScene._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, (triggerCount - firstTrigger) * 4);
 
@@ -978,7 +985,6 @@ export class PhysicsScene {
       }
       collision._nativeCollision = collision.collider = collision.selfCollider = null!;
     }
-    PhysicsScene._dispatchReceivers.push(receivers);
   }
 
   private _dispatchPair(
@@ -1003,7 +1009,6 @@ export class PhysicsScene {
     other: Collider,
     collision?: Collision
   ): void {
-    if (receiver.destroyed) return;
     const entity = receiver.entity;
     const scripts = entity._scripts;
     const count = scripts.length;

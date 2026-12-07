@@ -60,27 +60,31 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * The anchor in this Entity's local space.
-   * @remarks Edits retain their components, but only finite Float32 native offsets (after Entity scale) are applied.
+   * @remarks Native offsets scale by Entity scale; non-finite scaled offsets skip native updates.
+   * @throws When any component is not a finite Float32.
    */
   get anchor(): Vector3 {
     return this._bodyInfo.anchor;
   }
 
   set anchor(value: Vector3) {
+    PhysicsUtils.validateFiniteVectorF32(value, "Joint anchor");
     const anchor = this._bodyInfo.anchor;
     value !== anchor && anchor.copyFrom(value);
   }
 
   /**
    * The anchor in the connected body's local space, or in world space when {@link connectedBody} is null.
-   * @remarks Writing disables {@link automaticConnectedAnchor}. Edits retain their components, but only finite Float32
-   * native offsets (after connected body scale) are applied; non-finite automatic results fall back to `(0, 0, 0)`.
+   * @remarks Writing disables {@link automaticConnectedAnchor}. Native offsets scale by connected body scale;
+   * non-finite scaled or automatic results fall back to `(0, 0, 0)`.
+   * @throws When any component is not a finite Float32.
    */
   get connectedAnchor(): Vector3 {
     return this._connectedBodyInfo.anchor;
   }
 
   set connectedAnchor(value: Vector3) {
+    PhysicsUtils.validateFiniteVectorF32(value, "Joint connectedAnchor");
     const anchor = this._connectedBodyInfo.anchor;
     value !== anchor && anchor.copyFrom(value);
   }
@@ -186,7 +190,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   override _onDisableInScene(): void {
     if (!this._registeredScene) return;
     this._registeredScene = null;
-    this.entity.getComponent(Rigidbody)?._detachJoint(this);
+    this.entity.getComponent(Rigidbody)!._detachJoint(this);
     this._destroyNativeJoint();
   }
 
@@ -205,8 +209,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   /**
    * @internal
    */
-  _onBodyDestroyed(body: Rigidbody): void {
-    if (this._connectedBody === body) this.connectedBody = null;
+  _onBodyDestroyed(): void {
+    this.connectedBody = null;
   }
 
   /**
@@ -215,7 +219,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   _syncActiveJoint(): void {
     const scene = this._registeredScene;
     if (!scene) return;
-    const actor = this.entity.getComponent(Rigidbody)?._getRegisteredActor(scene);
+    const actor = this.entity.getComponent(Rigidbody)!._getRegisteredActor(scene);
     const connectedBody = this._connectedBody;
     const connectedActor = connectedBody?._getRegisteredActor(scene) ?? null;
     if (!actor || (connectedBody && !connectedActor)) return this._destroyNativeJoint();
@@ -278,8 +282,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   protected _wakeBodies(onlyIfSleeping = false): void {
-    const selfBody = this.entity.getComponent(Rigidbody);
-    selfBody && (!onlyIfSleeping || selfBody.isSleeping()) && selfBody.wakeUp();
+    const selfBody = this.entity.getComponent(Rigidbody)!;
+    (!onlyIfSleeping || selfBody.isSleeping()) && selfBody.wakeUp();
     const body = this._connectedBody;
     body && body.scene === this.scene && (!onlyIfSleeping || body.isSleeping()) && body.wakeUp();
   }
@@ -347,6 +351,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   private _onAnchorChanged(): void {
+    PhysicsUtils.validateFiniteVectorF32(this._bodyInfo.anchor, "Joint anchor");
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._bodyInfo)) {
       if (this._automaticConnectedAnchor) {
@@ -359,6 +364,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /** Writing the connected anchor selects manual mode. */
   private _applyAnchorMode(automatic = false): void {
+    if (!automatic) PhysicsUtils.validateFiniteVectorF32(this._connectedBodyInfo.anchor, "Joint connectedAnchor");
     this._automaticConnectedAnchor = automatic;
     const nativeJoint = this._nativeJoint;
     if (nativeJoint) {

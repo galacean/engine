@@ -56,7 +56,6 @@ export class PhysXJoint implements IJoint {
 
   destroy(): void {
     this._pxJoint.release();
-    this._pxJoint = null;
   }
 }
 

@@ -822,7 +822,7 @@ describe("HingeJoint", function () {
     setAxis.mockRestore();
   });
 
-  it("uses local +X for an invalid axis and reapplies the authored direction on reactivation", function () {
+  it("rejects non-finite axis edits, uses local +X for zero axis, and reapplies the authored direction on reactivation", function () {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -835,8 +835,12 @@ describe("HingeJoint", function () {
     joint.useMotor = true;
 
     const axis = joint.axis.set(0, 2, 0);
-    axis.x = NaN;
-    expect(joint.axis).toMatchObject({ x: NaN, y: 2, z: 0 });
+    expect(() => (joint.axis = new Vector3(NaN, 2, 0))).toThrow(/finite/);
+    expect(() => (joint.axis = new Vector3(Infinity, 2, 0))).toThrow(/finite/);
+    expect(joint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
+    expect(() => (axis.x = NaN)).toThrow(/finite/);
+
+    axis.set(0, 0, 0);
     physics._update(physics.fixedTimeStep);
     expect(Math.abs(body.angularVelocity.x)).toBeGreaterThan(1);
     expect(body.angularVelocity.y).toBeCloseTo(0);
@@ -866,7 +870,7 @@ describe("HingeJoint", function () {
     expect(Math.abs(childJoint.angle)).toBeLessThan(1);
   });
 
-  it("keeps hinge axis aligned on +Y when axis changes after an invalid anchor edit", () => {
+  it("keeps hinge axis aligned on +Y when axis changes after a rejected anchor edit", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -875,8 +879,8 @@ describe("HingeJoint", function () {
     joint.anchor.set(1, 0, 0);
     expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
 
-    joint.anchor.set(NaN, 0, 0);
-    expect(Number.isNaN(joint.anchor.x)).toBe(true);
+    expect(() => (joint.anchor = new Vector3(NaN, 0, 0))).toThrow(/finite Float32/);
+    expect(joint.anchor).toMatchObject({ x: 1, y: 0, z: 0 });
     expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
 
     joint.axis = new Vector3(0, 1, 0);

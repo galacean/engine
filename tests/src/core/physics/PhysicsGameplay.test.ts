@@ -227,6 +227,8 @@ describe("Physics gameplay integration", () => {
     const verticalCC = wrapper.children[2].getComponent(CharacterController)!;
     verticalCC.entity.transform.setPosition(8, 0, 0);
     expect(verticalCC.upDirection).toMatchObject({ x: 0, y: 0, z: 0 });
+    expect(physics.overlapSphereAll(new Vector3(8, 1.5, 0), 0.01)).toEqual([]);
+    verticalCC.upDirection.y = 1;
     expect(physics.overlapSphereAll(new Vector3(8, 1.5, 0), 0.01)).toContain(verticalCC);
     expect(overriddenCC.upDirection).toMatchObject({ x: 1, y: 2, z: 1 });
     expect(siblingCC.upDirection).toMatchObject({ x: 2, y: 2, z: 0 });

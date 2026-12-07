@@ -17,11 +17,6 @@ export class PhysicsMaterial extends ReferResource {
     bounceCombine: PhysicsMaterialCombineMode.Average
   };
 
-  private static _clampNonNegativeFloat32(value: number, property: string): number {
-    if (!Number.isFinite(Math.fround(value))) throw new Error(`PhysicsMaterial ${property} must be a finite Float32.`);
-    return Math.max(0, value);
-  }
-
   /** @internal */
   _nativeMaterial: IPhysicsMaterial;
 
@@ -49,15 +44,15 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of dynamic friction. Finite negative values are clamped to 0.
-   * @throws When the value is not finite within Float32 range.
+   * The coefficient of dynamic friction.
+   * @throws When assigned a negative or non-finite Float32 value.
    */
   get dynamicFriction(): number {
     return this._dynamicFriction;
   }
 
   set dynamicFriction(value: number) {
-    value = PhysicsMaterial._clampNonNegativeFloat32(value, "dynamicFriction");
+    PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial dynamicFriction");
     if (this._dynamicFriction !== value) {
       this._dynamicFriction = value;
       this._nativeMaterial.setDynamicFriction(value);
@@ -65,15 +60,15 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of static friction. Finite negative values are clamped to 0.
-   * @throws When the value is not finite within Float32 range.
+   * The coefficient of static friction.
+   * @throws When assigned a negative or non-finite Float32 value.
    */
   get staticFriction(): number {
     return this._staticFriction;
   }
 
   set staticFriction(value: number) {
-    value = PhysicsMaterial._clampNonNegativeFloat32(value, "staticFriction");
+    PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial staticFriction");
     if (this._staticFriction !== value) {
       this._staticFriction = value;
       this._nativeMaterial.setStaticFriction(value);

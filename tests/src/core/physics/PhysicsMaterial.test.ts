@@ -773,9 +773,9 @@ describe("PhysicsMaterial", () => {
       expect(() => (material.dynamicFriction = invalid)).toThrow();
       expect(() => (material.staticFriction = invalid)).toThrow();
     }
-    for (const overflow of [1e39, -1e39]) {
-      expect(() => (material.dynamicFriction = overflow)).toThrow();
-      expect(() => (material.staticFriction = overflow)).toThrow();
+    for (const invalid of [-1, -2, -1e38, 1e39, -1e39]) {
+      expect(() => (material.dynamicFriction = invalid)).toThrow();
+      expect(() => (material.staticFriction = invalid)).toThrow();
     }
 
     expect(material.bounciness).toBe(0.5);
@@ -786,11 +786,6 @@ describe("PhysicsMaterial", () => {
     expect(material.bounciness).toBe(0);
     material.bounciness = 2.5;
     expect(material.bounciness).toBe(1);
-
-    material.dynamicFriction = -1;
-    expect(material.dynamicFriction).toBe(0);
-    material.staticFriction = -2;
-    expect(material.staticFriction).toBe(0);
 
     material.destroy();
   });

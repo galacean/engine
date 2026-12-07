@@ -1271,4 +1271,24 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(body.inertiaTensor.x).toBeGreaterThan(inertia);
     expect(massSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("throws when assigning or syncing a destroyed ModelMesh without swallowing it as unreadable", () => {
+    const collider = root.createChild("destroyed-mesh").addComponent(MeshCollider);
+    const destroyedMesh = createCubeMesh(engine, 1);
+    destroyedMesh.destroy();
+    expect(() => (collider.mesh = destroyedMesh)).toThrow(/has been destroyed/);
+    expect(collider.mesh).toBeNull();
+
+    const boundMesh = createCubeMesh(engine, 1);
+    collider.mesh = boundMesh;
+    expect(boundMesh.destroy(true)).toBe(true);
+    expect(boundMesh.destroyed).toBe(true);
+
+    const errors = vi.spyOn(console, "error");
+    expect(() => physics.raycast(rayAt(0))).toThrow(/has been destroyed/);
+    expect(errors).not.toHaveBeenCalled();
+
+    collider.mesh = createCubeMesh(engine, 1);
+    expect(physics.raycast(rayAt(0))).toBe(true);
+  });
 });

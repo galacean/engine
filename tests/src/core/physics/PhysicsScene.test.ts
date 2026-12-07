@@ -155,7 +155,7 @@ describe("Physics Test", () => {
       }).not.toThrow();
     });
 
-    it("ignores non-finite or Float32-overflowing gravity without corrupting active bodies and applies subsequent valid edits", () => {
+    it("rejects non-finite or Float32-overflowing gravity without corrupting active bodies and applies subsequent valid edits", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const root = scene.createRootEntity("invalid-gravity");
       root.transform.setPosition(0, 10, 0);
@@ -163,15 +163,15 @@ describe("Physics Test", () => {
       const body = root.addComponent(Rigidbody);
       try {
         physicsScene.gravity = new Vector3(0, -10, 0);
-        physicsScene.gravity = new Vector3(0, NaN, 0);
-        expect(Number.isNaN(physicsScene.gravity.y)).toBe(true);
+        expect(() => (physicsScene.gravity = new Vector3(0, NaN, 0))).toThrow(/finite Float32/);
+        expect(physicsScene.gravity.y).toBe(-10);
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);
         expect(root.transform.position.y).toBeLessThan(10);
         expect(body.linearVelocity.y).toBeLessThan(0);
 
-        physicsScene.gravity.y = 1e39;
-        expect(physicsScene.gravity.y).toBe(1e39);
+        expect(() => (physicsScene.gravity = new Vector3(0, 1e39, 0))).toThrow(/finite Float32/);
+        expect(physicsScene.gravity.y).toBe(-10);
         const beforeOverflow = root.transform.position.y;
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);
@@ -430,12 +430,10 @@ describe("Physics Test", () => {
       physics.fixedTimeStep = fixedTimeStep;
       expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
 
-      for (const invalid of [NaN, Infinity, -Infinity]) {
-        expect(() => (physics.fixedTimeStep = invalid)).toThrow();
+      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 1e39]) {
+        expect(() => (physics.fixedTimeStep = invalid)).toThrow(/positive, normal Float32/);
         expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
       }
-      physics.fixedTimeStep = -1;
-      expect(physics.fixedTimeStep).to.be.greaterThan(0);
     });
 
     it("keeps nested rigidbody poses independent after reparenting, disabling a body, and changing scenes", () => {
@@ -3120,10 +3118,9 @@ describe("Physics Test", () => {
       };
       const triggerPool = native._triggerEventPool;
 
-      const dispatchPool = (PhysicsScene as any)._dispatchReceivers as (Rigidbody | Collider | null)[][];
-      expect(dispatchPool).toHaveLength(1);
-      expect(dispatchPool[0].length).toBeGreaterThanOrEqual(8);
-      expect(dispatchPool[0].every((slot) => slot === null)).toBe(true);
+      const dispatchPool = (physicsScene as any)._dispatchReceivers as (Rigidbody | Collider | null)[];
+      expect(dispatchPool.length).toBeGreaterThanOrEqual(8);
+      expect(dispatchPool.every((slot) => slot === null)).toBe(true);
 
       // Silently retire one pair while the other stays active.
       transient.enabled = false;

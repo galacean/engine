@@ -35,6 +35,12 @@ export class PhysicsUtils {
     );
   }
 
+  static validateFiniteVectorF32(value: Vector3, property: string): void {
+    if (!PhysicsUtils.isFiniteVectorF32(value)) {
+      throw new Error(`${property} must have finite Float32 components.`);
+    }
+  }
+
   static isValidPose(position: Vector3, rotation: Quaternion): boolean {
     const length = rotation.length();
     return PhysicsUtils.isFiniteVectorF32(position) && length > 1e-6 && Number.isFinite(length);
