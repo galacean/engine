@@ -9,8 +9,8 @@ import type { Relation } from "./Relation";
 export type Target = {
   /** 空间关系的参照物。 */
   anchor: Anchor;
-  /** 关系向量使用的坐标系；anchor-local 跟随锚点朝向，world 使用世界轴；省略时为 anchor-local。front 始终使用锚点的水平方向，不受 frame 覆盖。 */
-  frame?: "world" | "anchor-local";
+  /** 关系向量使用的坐标系；anchor-local 跟随锚点朝向，viewer 跟随玩家视角水平朝向（用于描述画面中物体左右等视角相对方向），world 使用世界轴；省略时为 anchor-local。front 始终使用锚点的水平方向，不受 frame 覆盖。 */
+  frame?: "world" | "anchor-local" | "viewer";
   /** 默认 surface；对象通常使用 center 或 bounds-nearest。 */
   origin?: "feet" | "eyes" | "center" | "surface" | "bounds-nearest" | "bounds-center";
   /** 目标相对于锚点的位置关系。 */
