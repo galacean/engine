@@ -5,8 +5,10 @@ import {
   MeshCollider,
   PhysicsMaterial,
   PlaneCollider,
+  Ray,
   Script,
   SphereCollider,
+  Vector3,
   WebGLEngine
 } from "@galacean/engine";
 import { createPhysics } from "../../utils/physics";
@@ -167,6 +169,35 @@ describe("PhysicsMaterial ownership", () => {
     expect(material.refCount).toBe(0);
     entity.destroy();
     expect(material.refCount).toBe(0);
+  });
+
+  it("falls back to the default native material when creating or rebuilding shapes after forced destruction", () => {
+    const scene = engine.sceneManager.activeScene;
+    const rebuiltEntity = scene.createRootEntity();
+    const capsule = rebuiltEntity.addComponent(CapsuleCollider);
+    const rebuiltMaterial = new PhysicsMaterial(engine);
+    capsule.material = rebuiltMaterial;
+    const originRay = new Ray(new Vector3(0, 0, 5), new Vector3(0, 0, -1));
+    expect(scene.physics.raycast(originRay)).toBe(true);
+
+    expect(rebuiltMaterial.destroy(true)).toBe(true);
+    expect(rebuiltMaterial.destroyed).toBe(true);
+    capsule.height = 0.5;
+    expect(scene.physics.raycast(originRay)).toBe(true);
+
+    const preSyncEntity = scene.createRootEntity();
+    preSyncEntity.transform.setPosition(5, 0, 0);
+    const preSyncMaterial = new PhysicsMaterial(engine);
+    preSyncEntity.addComponent(BoxCollider).material = preSyncMaterial;
+    expect(preSyncMaterial.destroy(true)).toBe(true);
+    expect(preSyncMaterial.destroyed).toBe(true);
+
+    const cloned = preSyncEntity.clone();
+    cloned.transform.setPosition(10, 0, 0);
+    scene.addRootEntity(cloned);
+
+    expect(scene.physics.raycast(new Ray(new Vector3(5, 0, 5), new Vector3(0, 0, -1)))).toBe(true);
+    expect(scene.physics.raycast(new Ray(new Vector3(10, 0, 5), new Vector3(0, 0, -1)))).toBe(true);
   });
 
   it("allows reassigning and replacing a material after resetting to the default", () => {

@@ -427,9 +427,10 @@ export class Collider extends Component {
   }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
-    if (this._material) return this._material._nativeMaterial;
+    let material = this._material?._nativeMaterial;
+    if (material) return material;
     const engine = this.engine;
-    let material = Collider._defaultMaterials.get(engine);
+    material = Collider._defaultMaterials.get(engine);
     if (!material) {
       material = engine._nativePhysics!.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
       Collider._defaultMaterials.set(engine, material);
