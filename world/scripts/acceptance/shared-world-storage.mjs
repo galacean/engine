@@ -87,6 +87,7 @@ function openInstance(id) {
 const browser = await chromium.launch({ args: ["--ignore-gpu-blocklist", "--use-angle=metal"] });
 try {
   let sourceHead;
+  let sourceSeed;
   for (const step of [
     "empty visitor", "create", "share", "recall", "reopen", "older visitor", "planner publication race", "reconciliation failure",
     "incompatible visitor", "incompatible owner", "mismatched template visitor", "unreadable checkpoint owner", "retired template",
@@ -123,7 +124,8 @@ try {
       "incompatible visitor", "incompatible owner", "mismatched template visitor", "unreadable checkpoint owner", "retired template"
     ].includes(step);
     const preservedSave = fallback ? rows.all() : undefined;
-    const seed = step === "recall" || step === "planner" ? "124" : "123";
+    const seed = step === "recall" || step === "planner" ? "124" :
+      step === "retired template" || step === "browser" ? "123" : sourceSeed;
     const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
     try {
       const page = await context.newPage();
@@ -216,20 +218,9 @@ try {
         { role, localDb, version, id }
       );
       const query = step === "planner" || step === "planner publication race" ? "?seed=123&debug=1" :
-        step === "create" || step === "recall" || step === "retired template" || step === "browser" ? "?seed=" + seed : "?seed=999";
+        step === "empty visitor" || step === "create" ? "" :
+          step === "recall" || step === "retired template" || step === "browser" ? "?seed=" + seed : "?seed=999";
       await page.goto(new URL(query, origin).href);
-      if (step === "empty visitor") {
-        await page.getByText("作者尚未保存这个世界。").waitFor();
-        const api = await page.evaluate(async () => ({
-          methods: Object.keys(window.lingguang.db).sort(),
-          role: (await window.lingguang.db.role()).role,
-          namespace: Object.keys(window.lingguang)
-        }));
-        assert.deepEqual(api, { methods: ["execute", "query", "role"], role: "USER", namespace: ["db"] });
-        assert.equal(writes, 0);
-        console.log(step, "passed");
-        continue;
-      }
       if (step === "planner publication race") {
         await page.locator('button[data-tab="world"]').click({ timeout: 90000 });
         const seedInput = page.locator('input[data-component="world"][data-field="seed"]');
@@ -261,7 +252,14 @@ try {
         await generateBtn.click();
       }
       await waitForWorld(page);
-      assert.equal(new URL(page.url()).searchParams.get("seed"), seed);
+      const loadedSeed = new URL(page.url()).searchParams.get("seed");
+      if (step === "empty visitor") {
+        assert.match(loadedSeed, /^\d+$/);
+        assert.deepEqual(rows.all(), []);
+        sourceSeed = loadedSeed;
+      } else {
+        assert.equal(loadedSeed, seed);
+      }
       assert.equal(await page.evaluate(() => Boolean(window.seedWorldAI)), role === "MANAGER");
       const hasLocalProject = await page.evaluate(async () =>
         (await indexedDB.databases()).some((db) => db.name === 'lingguang-world-save:"original"')

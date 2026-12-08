@@ -17,6 +17,16 @@ it("draws a Seed for a new entry and reuses explicit shared Seeds", async () => 
   }
 });
 
+it("derives each unsaved Flash App world's seed from its instance ID", async () => {
+  const { planningStartupSeed } = await import("../../demos/seed-world/src/planning/spatial/PlanningStartupSeed.ts");
+  const empty = new URLSearchParams();
+  const instanceId = "flashapp-source";
+  const seed = planningStartupSeed(empty, instanceId);
+  expect(planningStartupSeed(new URLSearchParams({ seed: "4294967296" }), instanceId)).toBe(seed);
+  expect(planningStartupSeed(empty, "flashapp-clone")).not.toBe(seed);
+  expect(planningStartupSeed(new URLSearchParams({ seed: "0" }), instanceId)).toBe(0);
+});
+
 it("initializes the app's single bound template only when no matching saved world exists", async () => {
   const { initialPlanningTemplate } = await import("../../demos/seed-world/src/planning/spatial/PlanningStartupTemplate.ts");
   expect(initialPlanningTemplate(undefined, "titan-wasteland")).toBe("titan-wasteland");

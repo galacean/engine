@@ -149,19 +149,21 @@ async function start(): Promise<void> {
   }
   const saved = selection?.raw === undefined ? undefined : selection;
   const readOnly = storage?.readOnly || saved?.olderApp;
-  const seed = (saved?.identity ?? selection?.legacyPreview?.identity)?.seed ?? planningStartupSeed(page.url.searchParams);
+  const artifactId = storage?.source === "sdk" ? window.artifactId?.trim() : undefined;
+  const seed = (saved?.identity ?? selection?.legacyPreview?.identity)?.seed ??
+    planningStartupSeed(page.url.searchParams, artifactId);
   seedWorldMonitor.setContext({
     seed: String(seed),
     readOnly: Boolean(readOnly),
     role: storage ? (storage.readOnly ? "GUEST" : "MANAGER") : "local"
   });
   let updateUrl = page.url.searchParams.get("seed") !== String(seed);
-  if (readOnly && !selection?.restoreFailed && (!saved || (saved.olderApp && !saved.identity))) {
+  if (saved?.olderApp && !saved.identity && !saved.restoreFailed) {
     const message = document.createElement("p");
     message.style.color = "white";
-    message.textContent = saved?.olderApp ? "世界已更新，请从最新版本打开。" : "作者尚未保存这个世界。";
+    message.textContent = "世界已更新，请从最新版本打开。";
     document.body.append(message);
-    seedWorldMonitor.reportBootBlocked(saved?.olderApp ? "older_app" : "readonly_empty", message.textContent);
+    seedWorldMonitor.reportBootBlocked("older_app", message.textContent);
     return;
   }
   if (readOnly) {
