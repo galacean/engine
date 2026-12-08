@@ -504,6 +504,15 @@ describe("SeedWorldMonitorController", () => {
 
     // Storage & Photo & ASR & LLM counters
     monitor.reportStorageEvent({ action: "save_failed", commitSeq: 4, savedSeq: 3, error: new Error("DB 503") });
+    monitor.reportStorageEvent({
+      action: "save_failed",
+      commitSeq: 4,
+      savedSeq: 3,
+      error: Object.assign(new Error("Permission denied"), { code: "PERMISSION_DENIED" }),
+      countInSession: false
+    });
+    expect(env.calls.filter((c) => c.rawLog.action === "save_failed").map((c) => c.rawLog.errorCode))
+      .toEqual([undefined, "PERMISSION_DENIED"]);
     monitor.reportStorageEvent({ action: "save_retry_succeeded", commitSeq: 4, savedSeq: 4, durationMs: 180 });
     monitor.reportPhotoEvent({ action: "capture_open", isEditExisting: false, photoCount: 1, durationMs: 42 });
     monitor.reportAsrResult({ enabled: true, recognized: true, outcome: "recognized", recognizedText: "放一棵樱花树" });

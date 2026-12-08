@@ -3,9 +3,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SharedWorldStorage, type WorldDb } from "../../demos/seed-world/storage/SharedWorldStorage";
+import {
+  isRetryableSharedWorldSaveError,
+  SharedWorldStorage,
+  type WorldDb
+} from "../../demos/seed-world/storage/SharedWorldStorage";
 import { PublishedWorldAssets } from "../../demos/seed-world/storage/PublishedWorldAssets";
 import { resolveStorageHost } from "../../demos/seed-world/storage/SeedWorldStorageHost";
+import { RuntimeProjectPersistence } from "@galacean/engine-project/runtime-editor/project/runtime-project-persistence";
 import { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 import {
   RUNTIME_PROJECT_SAVE_VERSION,
@@ -304,11 +309,15 @@ describe("Lingguang shared world checkpoints", () => {
       else expect(after.get(key)).toEqual(ref);
     }
     expect(vi.mocked(db.execute).mock.calls.filter(([r]) => r.sql.startsWith("INSERT") && !String(r.binds[0]).startsWith("gc-"))).toHaveLength(2);
+    writer.close();
     const again = await open();
     const restored = (await again.load())!;
     vi.mocked(db.execute).mockClear();
     await again.save("", restored);
-    expect(db.execute).not.toHaveBeenCalled();
+    // An unchanged save publishes no checkpoint; background GC can still update its cursor.
+    expect(vi.mocked(db.execute).mock.calls.filter(([r]) => !r.binds.some(
+      (value) => typeof value === "string" && value.startsWith("gc-")
+    ))).toHaveLength(0);
     restored.project.files[1].virtualPath = "外部/#x %?.bin";
     restored.contents["外部/#x %?.bin"] = restored.contents["tile.bin"];
     delete restored.contents["tile.bin"];
@@ -320,6 +329,7 @@ describe("Lingguang shared world checkpoints", () => {
     const keys = refs(sql);
     expect(keys.has("lingguang://world/files/tile.bin")).toBe(false);
     expect(keys.has("document:tile.bin.meta")).toBe(false);
+    again.close();
   });
 
   it("publishes a matching manifest and file set when a visitor opens between independent DB requests", async () => {
@@ -1388,5 +1398,286 @@ describe("Lingguang shared world checkpoints", () => {
       action: "role_read_failed", readOnly: true, error
     });
     expect(db.role).not.toHaveBeenCalled();
+  });
+
+  it("treats replayed duplicate block inserts as idempotent only when stored block content matches exactly", async () => {
+    const { open, sql, db } = instance();
+    const writer = await open();
+    await writer.load();
+    await writer.save("", project("v1"));
+
+    // Simulate gateway replay: the first INSERT actually commits the block row, then returns MySQL 1062.
+    const realExecute = db.execute;
+    let replayedOnce = false;
+    db.execute = vi.fn(async (request) => {
+      if (
+        !replayedOnce &&
+        request.sql.startsWith("INSERT INTO world_save") &&
+        typeof request.binds[2] === "number" &&
+        request.binds[2] >= 0
+      ) {
+        replayedOnce = true;
+        await realExecute(request);
+        return { success: false, message: "数据写入失败: (1062) 主键对应的数据已存在" };
+      }
+      return realExecute(request);
+    });
+    await writer.save("", project("v2-replayed"));
+    expect(replayedOnce).toBe(true);
+    expect(await (await open(true)).load()).toEqual(stored(project("v2-replayed")));
+
+    // If an existing row with the same id holds different payload, stage must fail closed and clean up.
+    let corruptedOnce = false;
+    db.execute = vi.fn(async (request) => {
+      if (
+        !corruptedOnce &&
+        request.sql.startsWith("INSERT INTO world_save") &&
+        typeof request.binds[2] === "number" &&
+        request.binds[2] >= 0
+      ) {
+        corruptedOnce = true;
+        const [id, generation, partNo] = request.binds;
+        sql.prepare("INSERT INTO world_save (id, generation, part_no, payload) VALUES (?, ?, ?, ?)").run(
+          id,
+          generation,
+          partNo,
+          "Y29ycnVwdGVk"
+        );
+        return { success: false, message: "数据写入失败: (1062) 主键对应的数据已存在" };
+      }
+      return realExecute(request);
+    });
+    await expect(writer.save("", project("v3-mismatched"))).rejects.toThrow("1062");
+    expect(corruptedOnce).toBe(true);
+    expect(await (await open(true)).load()).toEqual(stored(project("v2-replayed")));
+    writer.close();
+  });
+
+  it("recovers cleanly when gc cursor insert hits a replayed duplicate-key error", async () => {
+    useStorageClock();
+    const { open, sql, db } = instance();
+    const writer = await open();
+    await writer.load();
+    await writer.save("", project("first"));
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const beforeGenerations = new Set(
+      (
+        sql
+          .prepare("SELECT DISTINCT generation FROM world_save WHERE part_no = 0 AND generation <> 'archive'")
+          .all() as Array<{ generation: string }>
+      ).map((row) => row.generation)
+    );
+    await writer.save("", project("second"));
+
+    const realExecute = db.execute;
+    let replayedGcInsert = false;
+    db.execute = vi.fn(async (request) => {
+      const firstBind = request.binds[0];
+      if (!replayedGcInsert && request.sql.startsWith("INSERT INTO world_save") && typeof firstBind === "string" && firstBind.startsWith("gc-")) {
+        replayedGcInsert = true;
+        await realExecute(request);
+        return { success: false, message: "数据写入失败: (1062) 主键对应的数据已存在" };
+      }
+      // Also mimic MySQL returning rowsAffected=0 when UPDATE sets identical payload.
+      if (replayedGcInsert && request.sql.startsWith("UPDATE world_save SET payload = ? WHERE id = ?")) {
+        const [payload, id] = request.binds;
+        const existing = sql.prepare("SELECT payload FROM world_save WHERE id = ?").get(id) as
+          | { payload?: string }
+          | undefined;
+        if (existing?.payload === payload) return { success: true, data: { rowsAffected: 0 } };
+      }
+      return realExecute(request);
+    });
+
+    await vi.advanceTimersByTimeAsync(300_005);
+    expect(replayedGcInsert).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+    const gcRows = sql.prepare("SELECT payload FROM world_save WHERE id LIKE 'gc-%'").all() as Array<{ payload: string }>;
+    expect(gcRows).toHaveLength(1);
+    const remainingGenerations = new Set(
+      (
+        sql
+          .prepare("SELECT DISTINCT generation FROM world_save WHERE part_no = 0 AND generation <> 'archive'")
+          .all() as Array<{ generation: string }>
+      ).map((row) => row.generation)
+    );
+    const retiredCount = [...beforeGenerations].filter((g) => !remainingGenerations.has(g)).length;
+    expect(retiredCount).toBe(2);
+    expect(JSON.parse(gcRows[0].payload).count).toBe(retiredCount);
+    writer.close();
+  });
+
+  it("marks competing-session conflict and closed-storage errors as non-retryable while keeping transient DB errors retryable", async () => {
+    const { open, db } = instance();
+    const sessionA = await open();
+    await sessionA.load();
+    await sessionA.save("", project("v1"));
+
+    const sessionB = await open();
+    await sessionB.load();
+    await sessionB.save("", project("v2"));
+
+    // Competing-session optimistic-lock conflict must not be retried automatically.
+    let conflictError: unknown;
+    try {
+      await sessionA.save("", project("stale-A"));
+    } catch (error) {
+      conflictError = error;
+    }
+    expect(conflictError).toBeInstanceOf(Error);
+    expect((conflictError as Error).message).toContain("另一会话已保存世界");
+    expect(isRetryableSharedWorldSaveError(conflictError)).toBe(false);
+
+    // Closed storage errors are also non-retryable.
+    sessionA.close();
+    let closedError: unknown;
+    try {
+      await sessionA.save("", project("after-close"));
+    } catch (error) {
+      closedError = error;
+    }
+    expect(isRetryableSharedWorldSaveError(closedError)).toBe(false);
+
+    // Transient DB errors (unsuccessful response or thrown transport failure) remain retryable.
+    const realExecute = db.execute;
+    db.execute = vi.fn(async () => ({ success: false, message: "database temporarily unavailable" }));
+    let transientError: unknown;
+    try {
+      await sessionB.save("", project("v3"));
+    } catch (error) {
+      transientError = error;
+    } finally {
+      db.execute = realExecute;
+    }
+    expect(transientError).toBeInstanceOf(Error);
+    expect(isRetryableSharedWorldSaveError(transientError)).toBe(true);
+    sessionB.close();
+  });
+
+  it.each(["query", "publish", "rejected execute"] as const)(
+    "preserves a permission error from %s and disables automatic saves",
+    async (boundary) => {
+      const { open, db } = instance();
+      const writer = await open();
+      await writer.load();
+      const denied = { success: false, code: "PERMISSION_DENIED", message: "权限不足" };
+      if (boundary === "query") {
+        vi.mocked(db.query).mockResolvedValueOnce(denied);
+      } else {
+        const execute = db.execute.bind(db);
+        db.execute = vi.fn(async (request) => {
+          if (boundary === "rejected execute") throw Object.assign(new Error(denied.message), { code: denied.code });
+          // Refuse the final head write. A failed verification query must not mask this response.
+          if (request.binds[0] === "world") {
+            vi.mocked(db.query).mockRejectedValueOnce(new Error("bridge unavailable"));
+            return denied;
+          }
+          return execute(request);
+        });
+      }
+
+      vi.useFakeTimers();
+      const save = vi.fn(() => writer.save("", project()));
+      const persistence = new RuntimeProjectPersistence(save, {
+        retryIntervalMs: 5_000,
+        maxRetryIntervalMs: 30_000,
+        shouldRetry: isRetryableSharedWorldSaveError
+      });
+      try {
+        persistence.committed();
+        await expect(persistence.flush()).rejects.toMatchObject({ code: denied.code, message: denied.message });
+        expect(persistence.status).toMatchObject({ state: "failed", error: { code: denied.code } });
+        expect(isRetryableSharedWorldSaveError(persistence.status.error)).toBe(false);
+        persistence.committed();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(save).toHaveBeenCalledOnce();
+      } finally {
+        persistence.dispose();
+      }
+    }
+  );
+
+  it.each([
+    ["(1054) 字段不存在，请核对表结构和 SQL 中的列名。", false],
+    ["(1406) 字段内容超过允许长度，请核对表结构和写入参数。", false],
+    ["SQL 解析失败，请检查语法及当前支持的 SQL 写法。", false],
+    ["(4012) 数据库执行超时，请检查查询条件和数据量。", true]
+  ])("uses the public DB response to classify %s", async (message, retryable) => {
+    const { open, db } = instance();
+    const writer = await open();
+    await writer.load();
+    vi.mocked(db.query).mockResolvedValueOnce({ success: false, message });
+    vi.useFakeTimers();
+    const save = vi.fn(() => writer.save("", project()));
+    const persistence = new RuntimeProjectPersistence(save, {
+      retryIntervalMs: 5_000,
+      shouldRetry: isRetryableSharedWorldSaveError
+    });
+    try {
+      persistence.committed();
+      await expect(persistence.flush()).rejects.toThrow(message);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(save).toHaveBeenCalledTimes(retryable ? 2 : 1);
+    } finally {
+      persistence.dispose();
+      writer.close();
+    }
+  });
+
+  it("retains a DB error code that can be transient and retries the save", async () => {
+    const { open, db } = instance();
+    const writer = await open();
+    await writer.load();
+    // ASAP also returns this code when its policy lookup fails temporarily.
+    vi.mocked(db.query).mockResolvedValueOnce({ success: false, code: "POLICY_NOT_FOUND", message: "策略获取失败" });
+    vi.useFakeTimers();
+    const save = vi.fn(() => writer.save("", project()));
+    const persistence = new RuntimeProjectPersistence(save, {
+      retryIntervalMs: 5_000,
+      maxRetryIntervalMs: 30_000,
+      shouldRetry: isRetryableSharedWorldSaveError
+    });
+    try {
+      persistence.committed();
+      await expect(persistence.flush()).rejects.toMatchObject({ code: "POLICY_NOT_FOUND" });
+      expect(isRetryableSharedWorldSaveError(persistence.status.error)).toBe(true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(save).toHaveBeenCalledTimes(2);
+      await persistence.flush();
+      expect(persistence.status.state).toBe("saved");
+    } finally {
+      persistence.dispose();
+    }
+  });
+
+  it("marks missing pinned archive blocks as non-retryable so background persistence stops immediately", async () => {
+    const { sql, open } = instance();
+    const v1 = await open(false, "1");
+    await v1.load();
+    await v1.save("", project("v1-scene"));
+    v1.close();
+
+    const v2 = await open(false, "2");
+    await v2.load();
+    await v2.save("", project("v2-scene"));
+    v2.close();
+
+    const headRow = sql.prepare("SELECT payload FROM world_save WHERE id = 'world'").get() as { payload: string };
+    const head = JSON.parse(headRow.payload) as { pinned?: { revision: string } };
+    expect(head.pinned?.revision).toBeTruthy();
+    sql.prepare("DELETE FROM world_save WHERE generation = ?").run(head.pinned!.revision);
+
+    const reopened = await open(false, "2");
+    expect((await reopened.load())?.contents["entry.scene"]).toBe("v2-scene");
+    let missingPinError: unknown;
+    try {
+      await reopened.save("", project("v2-next"));
+    } catch (error) {
+      missingPinError = error;
+    }
+    expect(missingPinError).toBeInstanceOf(Error);
+    expect((missingPinError as Error).message).toContain("世界存档分块缺失");
+    expect(isRetryableSharedWorldSaveError(missingPinError)).toBe(false);
+    reopened.close();
   });
 });

@@ -453,4 +453,229 @@ describe("approximate offline settlement", () => {
       repository.dispose();
     }
   });
+
+  it("preserves foreground rain moisture across a 120s checkpoint equal to backgroundApproximateThresholdMs while still approximating real background sleep", async () => {
+    const repository = new MemoryFarmRepository();
+    const startMs = 1_700_000_000_000;
+    const clock = new ManualFarmClock(startMs);
+    vi.useFakeTimers({ toFake: ["clearInterval", "setInterval"] });
+    vi.stubGlobal("window", { setInterval, clearInterval });
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("document", doc);
+    try {
+      const rainingEnv = () => ({
+        availability: "live" as const,
+        season: "spring" as const,
+        baseTemperatureCelsius: 20,
+        snowing: false,
+        airTemperatureTenths: 200,
+        lightUnits: 80,
+        dayFactor: 1,
+        cloudCoverage: 0.9,
+        rainRate: 1,
+        rainWaterPerMinute: 2
+      });
+      const service = new FarmingService({
+        repository,
+        groundProvider: TEST_GROUND_PROVIDER,
+        definitions: FARM_DEFINITIONS,
+        farmId: "rain-checkpoint-farm",
+        layoutId: "rain-v1",
+        layoutVersion: 1,
+        plots: [{ id: "plot-1", label: "Plot 1", target: { groundId: "soil", cellX: 0, cellZ: 0 } }],
+        clock,
+        autoAdvance: true,
+        checkpointIntervalMs: 120_000,
+        sampleEnvironment: rainingEnv,
+        offlineCatchUp: {
+          mode: "approximate",
+          maximumCatchUpMs: FARM_APPROXIMATE_OFFLINE_MAX_CATCH_UP_MS,
+          preserveSavedEnvironment: true,
+          backgroundApproximateThresholdMs: 120_000
+        }
+      });
+      await service.initialize();
+      const initialRevision = service.getSnapshot().revision;
+      const initialMoisture = service.getSnapshot().plots[0].soil.moistureUnits;
+      expect(initialMoisture).toBeCloseTo(25, 6);
+      let subscribedRevision = initialRevision;
+      const unsubscribe = service.subscribe((change) => {
+        subscribedRevision = change.snapshot.revision;
+      });
+
+      // Step foreground 40 times x 3s = 120s under steady rain.
+      let moistureAt117s = 0;
+      for (let step = 1; step <= 40; step++) {
+        clock.advanceBy(3_000);
+        await vi.advanceTimersByTimeAsync(3_000);
+        await service.whenIdle();
+        if (step === 39) {
+          moistureAt117s = service.getSnapshot().plots[0].soil.moistureUnits;
+          // No checkpoint commit should have persisted before 120s.
+          expect((await repository.read("rain-checkpoint-farm"))?.revision).toBe(initialRevision);
+        }
+      }
+
+      const memAt120s = service.getSnapshot();
+      const storedAt120s = await repository.read("rain-checkpoint-farm");
+      expect(storedAt120s).not.toBeNull();
+      // Exactly one checkpoint revision persisted at 120s, preserving foreground rain moisture (not reverted to ~22.6).
+      expect(storedAt120s!.revision).toBe(initialRevision + 1);
+      // Subscriber must also observe the bumped checkpoint revision (B5).
+      expect(subscribedRevision).toBe(memAt120s.revision);
+      expect(memAt120s.plots[0].soil.moistureUnits).toBeGreaterThan(moistureAt117s);
+      expect(memAt120s.plots[0].soil.moistureUnits).toBeCloseTo(26.6, 2);
+      expect(storedAt120s!.plots[0].soil.moistureUnits).toBeCloseTo(memAt120s.plots[0].soil.moistureUnits, 8);
+      clock.advanceBy(3_000);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await service.whenIdle();
+      const flushed = await service.execute({
+        type: "advance-time",
+        farmId: "rain-checkpoint-farm",
+        commandId: "flush-foreground",
+        expectedRevision: subscribedRevision,
+        targetSystemTimeMs: clock.nowMs()
+      });
+      expect(flushed).toMatchObject({ ok: true, revision: memAt120s.revision + 1, changes: [] });
+      expect((await repository.read("rain-checkpoint-farm"))?.revision).toBe(flushed.revision);
+      expect(subscribedRevision).toBe(flushed.revision);
+      const moistureBeforeSleep = service.getSnapshot().plots[0].soil.moistureUnits;
+      unsubscribe();
+
+      // Now simulate an actual 2-minute background suspend: approximate settlement runs without foreground rain credit.
+      clock.advanceBy(120_000);
+      doc.visibilityState = "visible";
+      doc.dispatchEvent(new Event("visibilitychange"));
+      await service.whenIdle();
+      const afterBackgroundSleep = service.getSnapshot();
+      expect(afterBackgroundSleep.plots[0].soil.moistureUnits).toBeLessThan(moistureBeforeSleep);
+
+      service.dispose();
+      await service.whenIdle();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      repository.dispose();
+    }
+  });
+
+  it("preserves foreground simulation across water/ground refreshes and keeps failed-command receipts aligned with authoritative revision", async () => {
+    const repository = new MemoryFarmRepository();
+    const startMs = 1_700_000_000_000;
+    const clock = new ManualFarmClock(startMs);
+    vi.useFakeTimers({ toFake: ["clearInterval", "setInterval"] });
+    vi.stubGlobal("window", { setInterval, clearInterval });
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("document", doc);
+    let raining = true;
+    let groundRevision = 1;
+    const groundListeners = new Set<(change: { readonly groundId: string; readonly revision: number }) => void>();
+    const groundProvider = {
+      capture: () => ({ ...TEST_GROUND_PROVIDER.capture(), revision: groundRevision }),
+      subscribe: (listener: (change: { readonly groundId: string; readonly revision: number }) => void) => {
+        groundListeners.add(listener);
+        return () => groundListeners.delete(listener);
+      }
+    };
+    try {
+      const service = new FarmingService({
+        repository,
+        groundProvider,
+        definitions: FARM_DEFINITIONS,
+        farmId: "refresh-invariant-farm",
+        layoutId: "refresh-v1",
+        layoutVersion: 1,
+        plots: [{ id: "plot-1", label: "Plot 1", target: { groundId: "soil", cellX: 0, cellZ: 0 } }],
+        clock,
+        autoAdvance: true,
+        checkpointIntervalMs: 120_000,
+        sampleEnvironment: () => ({
+          availability: "live",
+          season: "spring",
+          baseTemperatureCelsius: 20,
+          snowing: false,
+          airTemperatureTenths: 200,
+          lightUnits: 80,
+          dayFactor: 1,
+          cloudCoverage: raining ? 0.9 : 0.1,
+          rainRate: raining ? 1 : 0,
+          rainWaterPerMinute: raining ? 2 : 0
+        }),
+        offlineCatchUp: {
+          mode: "approximate",
+          maximumCatchUpMs: FARM_APPROXIMATE_OFFLINE_MAX_CATCH_UP_MS,
+          preserveSavedEnvironment: true,
+          backgroundApproximateThresholdMs: 120_000
+        }
+      });
+      await service.initialize();
+
+      // 1) Water-only refreshItemsGround() at 117s must NOT roll back foreground rain moisture to T0.
+      for (let step = 1; step <= 39; step++) {
+        clock.advanceBy(3_000);
+        await vi.advanceTimersByTimeAsync(3_000);
+        await service.whenIdle();
+      }
+      const moistureBeforeWaterRefresh = service.getSnapshot().plots[0].soil.moistureUnits;
+      expect(moistureBeforeWaterRefresh).toBeCloseTo(26.56, 2);
+      await service.refreshItemsGround();
+      expect(service.getSnapshot().plots[0].soil.moistureUnits).toBeCloseTo(moistureBeforeWaterRefresh, 8);
+
+      // Step 40 (120s) reaches 26.60 rather than falling back to approximate 22.60.
+      clock.advanceBy(3_000);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await service.whenIdle();
+      expect(service.getSnapshot().plots[0].soil.moistureUnits).toBeCloseTo(26.6, 2);
+
+      // 2) Terrain refreshGroundNow() after 114s rain + 3s dry must NOT recompute the whole window as dry.
+      for (let step = 1; step <= 38; step++) {
+        clock.advanceBy(3_000);
+        await vi.advanceTimersByTimeAsync(3_000);
+        await service.whenIdle();
+      }
+      raining = false;
+      clock.advanceBy(3_000);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await service.whenIdle();
+      const moistureBeforeGroundRefresh = service.getSnapshot().plots[0].soil.moistureUnits;
+      groundRevision++;
+      for (const listener of groundListeners) listener({ groundId: "soil", revision: groundRevision });
+      await service.whenIdle();
+      expect(service.getSnapshot().plots[0].soil.moistureUnits).toBeCloseTo(moistureBeforeGroundRefresh, 6);
+
+      // 3) Failed command after elapsed time must keep returned revision, service revision, and repo revision aligned.
+      clock.advanceBy(3_000);
+      const revBeforeFail = service.getSnapshot().revision;
+      const failed = await service.execute({
+        type: "irrigate",
+        farmId: "refresh-invariant-farm",
+        plotId: "missing-plot",
+        commandId: "fail-after-elapsed",
+        expectedRevision: revBeforeFail
+      });
+      expect(failed.ok).toBe(false);
+      expect(failed.error?.code).toBe("PLOT_NOT_FOUND");
+      const storedAfterFail = await repository.read("refresh-invariant-farm");
+      expect(service.getSnapshot().revision).toBe(failed.revision);
+      expect(storedAfterFail!.revision).toBe(failed.revision);
+
+      // Follow-up command using the failed receipt's revision must NOT hit VERSION_CONFLICT.
+      const planted = await service.execute({
+        type: "plant",
+        farmId: "refresh-invariant-farm",
+        plotId: "plot-1",
+        seedId: "tomato-seed",
+        commandId: "plant-after-failed-receipt",
+        expectedRevision: failed.revision
+      });
+      expect(planted.ok).toBe(true);
+
+      service.dispose();
+      await service.whenIdle();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      repository.dispose();
+    }
+  });
 });

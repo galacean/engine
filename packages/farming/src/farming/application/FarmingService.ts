@@ -197,6 +197,7 @@ export class FarmingService {
     changes: Object.freeze([])
   });
   private disposed = false;
+  private localStateDirty = false;
   private readonly lifetime = new AbortController();
   private readonly initialSnapshot?: FarmSnapshot;
   private readonly validateSnapshotPlacement: boolean;
@@ -861,25 +862,45 @@ export class FarmingService {
   refreshItemsGround(): Promise<void> {
     const task = this.queue.then(async () => {
       if (!this.snapshot || this.disposed) return;
-      const previousRevision = this.snapshot.revision;
+      const previousSnapshot = this.snapshot;
+      const previousRevision = previousSnapshot.revision;
+      const localSnapshot = this.snapshot;
+      const localDirty = this.localStateDirty;
       const view = this.groundProvider.capture();
       const result = await this.transact(
         this.farmId,
         () => this.createInitial(this.clock.nowMs()),
         (current) => {
           const validated = this.validatedSnapshot(current);
-          const grounded = regroundFarmItems(validated, this.definitions, view);
-          const snapshot = grounded.changes.length
-            ? freezeSnapshot({ ...validated, items: grounded.items, revision: validated.revision + 1 })
+          const { snapshot: base } = this.resolveTransactionBase(
+            current,
+            validated,
+            localSnapshot,
+            localDirty,
+            localSnapshot.simulation.lastSystemTimeMs
+          );
+          const grounded = regroundFarmItems(base, this.definitions, view);
+          const persistedChange = grounded.changes.length > 0;
+          const snapshot = persistedChange
+            ? freezeSnapshot({ ...base, items: grounded.items, revision: validated.revision + 1 })
             : validated;
-          return { snapshot, userEdit: false, value: { snapshot, ...grounded } };
+          return { snapshot, userEdit: false, value: { snapshot, persistedChange, ...grounded } };
         },
         this.lifetime.signal
       );
-      this.adoptRepositorySnapshot(result.snapshot);
-      if (result.changes.length || result.snapshot.revision !== previousRevision)
+      if (this.disposed) return;
+      const preserveLocal =
+        !result.persistedChange &&
+        result.snapshot.revision === previousSnapshot.revision &&
+        result.snapshot.simulation.lastSystemTimeMs <= previousSnapshot.simulation.lastSystemTimeMs;
+      if (!preserveLocal) {
+        if (result.persistedChange && result.snapshot.revision >= this.replacementRevision)
+          this.lastCheckpointSystemTimeMs = result.snapshot.simulation.lastSystemTimeMs;
+        this.adoptRepositorySnapshot(result.snapshot);
+      }
+      if (result.changes.length || this.snapshot.revision !== previousRevision)
         this.publish({
-          snapshot: result.snapshot,
+          snapshot: this.snapshot,
           changes: result.changes,
           source: result.changes.length ? "local" : "external"
         });
@@ -945,6 +966,7 @@ export class FarmingService {
     const advanced = this.settleTickTime(this.snapshot, nowMs, timeOptions);
     if (advanced.snapshot !== this.snapshot) {
       this.snapshot = advanced.snapshot;
+      if (advanced.stateChanged) this.localStateDirty = true;
       if (advanced.changes.length)
         this.publish({ snapshot: this.snapshot, changes: advanced.changes, source: "clock" });
     }
@@ -960,14 +982,23 @@ export class FarmingService {
   ): Promise<FarmSnapshot> {
     if (!this.snapshot || this.disposed) throw new Error("Farming service has not been initialized.");
     const observedRevision = this.snapshot.revision;
+    const localSnapshot = this.snapshot;
+    const localDirty = this.localStateDirty;
     const committed = await this.transact(
       this.farmId,
       () => this.createInitial(time()),
       (current) => {
         const targetSystemTimeMs = time();
         const validated = this.validatedSnapshot(current);
-        const refreshed = refreshPlotGround(
+        const { snapshot: base, reusedForeground } = this.resolveTransactionBase(
+          current,
           validated,
+          localSnapshot,
+          localDirty,
+          targetSystemTimeMs
+        );
+        const refreshed = refreshPlotGround(
+          base,
           this.groundProvider.capture(),
           targetSystemTimeMs,
           undefined,
@@ -976,7 +1007,11 @@ export class FarmingService {
         );
         const settled = this.settleTickTime(refreshed.snapshot, targetSystemTimeMs, timeOptions);
         const advanced = { ...settled, changes: [...refreshed.changes, ...settled.changes] };
-        const changed = validated !== current || refreshed.changes.length > 0 || settled.stateChanged;
+        const changed =
+          validated !== current ||
+          refreshed.changes.length > 0 ||
+          settled.stateChanged ||
+          (reusedForeground && localDirty);
         const snapshot = changed
           ? freezeSnapshot({ ...advanced.snapshot, revision: current.revision + 1 })
           : advanced.snapshot;
@@ -997,7 +1032,8 @@ export class FarmingService {
       this.lastCheckpointSystemTimeMs = committed.snapshot.simulation.lastSystemTimeMs;
     const previous = this.snapshot;
     this.adoptRepositorySnapshot(freezeSnapshot(committed.snapshot));
-    if (this.snapshot !== previous && (committed.changes.length || !committed.clockOnly)) {
+    const revisionChanged = this.snapshot.revision !== previous.revision;
+    if (this.snapshot !== previous && (committed.changes.length || !committed.clockOnly || revisionChanged)) {
       this.publish({
         snapshot: this.snapshot,
         changes: committed.changes,
@@ -1033,6 +1069,8 @@ export class FarmingService {
     }
     const timeOptions = this.timeOptions();
     const time = this.captureSettlementTime(command.type === "advance-time" ? command.targetSystemTimeMs : undefined);
+    const localSnapshot = this.snapshot;
+    const localDirty = this.localStateDirty;
     let committed: ApplyFarmCommandResult & { readonly persistedChange: boolean };
     try {
       committed = await this.transact(
@@ -1047,25 +1085,25 @@ export class FarmingService {
           const binding = validated.recentReceipts.find((r) => r.commandId === command.commandId)?.binding;
           const resolved =
             requestSignature && binding?.requestSignature === requestSignature ? binding.command : command;
+          const { snapshot: base, reusedForeground } = this.resolveTransactionBase(
+            current,
+            validated,
+            localSnapshot,
+            localDirty,
+            targetSystemTimeMs
+          );
           const view = this.groundProvider.capture();
           if (resolved.type === "damage-crop" || resolved.type === "consume-basket") {
-            const preflight = applyFarmCommand(validated, resolved, this.definitions, {
+            const preflight = applyFarmCommand(base, resolved, this.definitions, {
               groundView: view,
               createCropInstanceId: this.createCropInstanceId,
-              targetSystemTimeMs: validated.simulation.lastSystemTimeMs,
+              targetSystemTimeMs: base.simulation.lastSystemTimeMs,
               simulationConfig: this.simulationConfig
             });
-            if (!preflight.result.ok || preflight.result.replayed || preflight.snapshot === validated)
-              return { snapshot: validated, value: { ...preflight, persistedChange: false } };
+            if (!preflight.result.ok || preflight.result.replayed || preflight.snapshot === base)
+              return { snapshot: validated, value: { ...preflight, snapshot: validated, persistedChange: false } };
           }
-          const refreshed = refreshPlotGround(
-            validated,
-            view,
-            targetSystemTimeMs,
-            undefined,
-            false,
-            this.groundInspections
-          );
+          const refreshed = refreshPlotGround(base, view, targetSystemTimeMs, undefined, false, this.groundInspections);
           let applied = applyFarmCommand(refreshed.snapshot, resolved, this.definitions, {
             groundView: view,
             createCropInstanceId: this.createCropInstanceId,
@@ -1101,11 +1139,25 @@ export class FarmingService {
               value: { snapshot: next, result: { ...result, revision: next.revision }, persistedChange: true }
             };
           }
-          const next = applied.result.replayed ? validated : applied.snapshot;
+          if (applied.result.replayed) {
+            this.validatedSnapshot(validated);
+            return {
+              snapshot: validated,
+              value: { snapshot: validated, result: applied.result, persistedChange: false }
+            };
+          }
+          const commandMutated = applied.snapshot !== base;
+          const next = commandMutated
+            ? applied.snapshot
+            : applied.result.ok && reusedForeground && localDirty
+              ? freezeSnapshot({ ...applied.snapshot, revision: validated.revision + 1 })
+              : validated;
+          const result =
+            next.revision !== applied.result.revision ? { ...applied.result, revision: next.revision } : applied.result;
           this.validatedSnapshot(next);
           return {
             snapshot: next,
-            value: { snapshot: next, result: applied.result, persistedChange: next !== validated }
+            value: { snapshot: next, result, persistedChange: next !== validated }
           };
         },
         signal
@@ -1132,7 +1184,8 @@ export class FarmingService {
       committed.snapshot.simulation.lastSystemTimeMs <= previousSnapshot.simulation.lastSystemTimeMs;
     if (!preserveLocal) this.adoptRepositorySnapshot(freezeSnapshot(committed.snapshot));
     if (committed.result.ok) this.pendingBindings.delete(command.commandId);
-    if (!committed.result.replayed && committed.result.changes.length) {
+    const revisionCommitted = committed.persistedChange && this.snapshot.revision !== previousSnapshot.revision;
+    if (!committed.result.replayed && (committed.result.changes.length || revisionCommitted)) {
       this.publish({ snapshot: this.snapshot, changes: committed.result.changes, source: "local" });
     } else if (!committed.persistedChange && this.snapshot !== previousSnapshot) {
       this.publish({ snapshot: this.snapshot, changes: [], source: "external" });
@@ -1144,7 +1197,29 @@ export class FarmingService {
 
   private adoptRepositorySnapshot(snapshot: FarmSnapshot): void {
     this.snapshot = snapshot;
+    this.localStateDirty = false;
     if (snapshot.revision >= this.replacementRevision) this.replacementRevision = 0;
+  }
+
+  /** Reuse foreground ticks that already settled ahead of the last checkpoint without external divergence. */
+  private resolveTransactionBase(
+    current: FarmSnapshot,
+    validated: FarmSnapshot,
+    localSnapshot: FarmSnapshot | null,
+    localDirty: boolean,
+    targetSystemTimeMs: number
+  ): { readonly snapshot: FarmSnapshot; readonly reusedForeground: boolean } {
+    if (
+      validated === current &&
+      localSnapshot !== null &&
+      localSnapshot.revision === validated.revision &&
+      localSnapshot.simulation.lastSystemTimeMs >= validated.simulation.lastSystemTimeMs &&
+      localSnapshot.simulation.lastSystemTimeMs <= targetSystemTimeMs &&
+      (localSnapshot.simulation.lastSystemTimeMs > validated.simulation.lastSystemTimeMs || localDirty)
+    ) {
+      return { snapshot: localSnapshot, reusedForeground: true };
+    }
+    return { snapshot: validated, reusedForeground: false };
   }
 
   private async refreshFromRepository(external = false, replacementRevision?: number): Promise<void> {
@@ -1190,6 +1265,8 @@ export class FarmingService {
   ): Promise<void> {
     if (!this.snapshot || this.disposed) return;
     const previousRevision = this.snapshot.revision;
+    const localSnapshot = this.snapshot;
+    const localDirty = this.localStateDirty;
     const timeOptions = this.timeOptions();
     const result = await this.transact(
       this.farmId,
@@ -1197,14 +1274,22 @@ export class FarmingService {
       (current) => {
         const time = readTime();
         const validated = this.validatedSnapshot(current);
-        const settled = this.settleTickTime(validated, time, timeOptions);
+        const { snapshot: base, reusedForeground } = this.resolveTransactionBase(
+          current,
+          validated,
+          localSnapshot,
+          localDirty,
+          time
+        );
+        const settled = this.settleTickTime(base, time, timeOptions);
         const refreshed = refreshPlotGround(settled.snapshot, view, time, change, false, this.groundInspections);
         const regrounded = regroundFarmItems(refreshed.snapshot, this.definitions, view);
         const changed =
           validated !== current ||
           settled.stateChanged ||
           refreshed.changes.length > 0 ||
-          regrounded.changes.length > 0;
+          regrounded.changes.length > 0 ||
+          (reusedForeground && localDirty);
         const snapshot = changed
           ? freezeSnapshot({ ...refreshed.snapshot, items: regrounded.items, revision: validated.revision + 1 })
           : settled.snapshot;
@@ -1218,6 +1303,8 @@ export class FarmingService {
       }
     );
     if (this.disposed) return;
+    if (result.snapshot.revision >= this.replacementRevision)
+      this.lastCheckpointSystemTimeMs = result.snapshot.simulation.lastSystemTimeMs;
     this.adoptRepositorySnapshot(result.snapshot);
     if (result.changes.length || result.snapshot.revision !== previousRevision)
       this.publish({

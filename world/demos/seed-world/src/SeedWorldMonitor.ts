@@ -344,6 +344,12 @@ function safeReadProp(record: Record<string, unknown>, key: string): unknown {
   }
 }
 
+export function getMonitorErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const code = safeReadProp(error as Record<string, unknown>, "code");
+  return typeof code === "string" && code ? code : undefined;
+}
+
 function safeToString(value: unknown): string {
   try {
     return String(value);
@@ -1457,6 +1463,7 @@ export class SeedWorldMonitorController {
       }
       const err = input.error !== undefined ? formatMonitorError(input.error) : undefined;
       const errMsg = err ? truncateMonitorText(err.message, 300).text : undefined;
+      const errorCode = getMonitorErrorCode(input.error);
       const durationMs = roundMs(input.durationMs);
 
       this.emit("storage", "storage_event", {
@@ -1469,7 +1476,8 @@ export class SeedWorldMonitorController {
         ...(input.isPersistent !== undefined ? { isPersistent: input.isPersistent } : {}),
         ...(input.readOnly !== undefined ? { readOnly: input.readOnly } : {}),
         ...(durationMs !== undefined ? { durationMs, sum: durationMs } : {}),
-        ...(errMsg ? { errorMessage: errMsg } : {})
+        ...(errMsg ? { errorMessage: errMsg } : {}),
+        ...(errorCode ? { errorCode: truncateMonitorText(errorCode, 80).text } : {})
       });
     });
   }

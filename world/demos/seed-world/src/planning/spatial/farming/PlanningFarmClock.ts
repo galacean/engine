@@ -4,6 +4,8 @@ import type { FarmSnapshot } from "@galacean/engine-farming/farming/domain/FarmS
 
 export const PLANNING_FARM_OFFLINE_MAX_CATCH_UP_MS = FARM_APPROXIMATE_OFFLINE_MAX_CATCH_UP_MS;
 export const PLANNING_FARM_BACKGROUND_APPROXIMATE_THRESHOLD_MS = 120_000;
+/** Durable interval for passive evaporation/growth ticks; player actions and visibility-hide still commit immediately. */
+export const PLANNING_FARM_CHECKPOINT_INTERVAL_MS = 120_000;
 
 export interface FarmWallClockAnchor {
   readonly savedAtWallMs: number;

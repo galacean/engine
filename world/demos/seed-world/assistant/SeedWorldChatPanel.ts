@@ -682,7 +682,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
         });
         this._pressPointerId = undefined;
         this._releaseWorldInputForVoice();
-        this._showFeedback("asr-error", "语音识别失败，请重试。");
+        this._showFeedback("asr-error", getAsrStartFailureDisplayMessage(failedTrace.error?.code));
         return;
       }
       if (!this._isCurrentVoiceAttempt(attempt)) return;
@@ -1218,7 +1218,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     }
     finishTrace();
     if (outcome.status === "failed" && !this._destroyed) {
-      this._showFeedback("asr-error", "麦克风清理失败，请刷新页面后重试。");
+      this._showFeedback("asr-error", "麦克风清理异常，请重新按住重试。");
     }
   }
 
@@ -2894,7 +2894,13 @@ export function createSeedWorldVoiceHudView(options: Pick<SeedWorldChatPanelOpti
   };
 }
 
+function getAsrStartFailureDisplayMessage(code?: string): string {
+  if (code === "ASR_CLEANUP_PENDING") return "上一轮麦克风仍在清理，请稍候重试。";
+  return "语音识别失败，请重试。";
+}
+
 function getAsrDisplayMessage(value: AsrError): string {
+  if (value.code === "ASR_CLEANUP_PENDING") return "上一轮麦克风仍在清理，请稍候重试。";
   if (value.error === "no-speech") return "未识别到文字";
   if (value.error === "unsupported") return "暂不支持语音";
   if (value.error === "not-allowed") return "请允许麦克风权限后重试。";

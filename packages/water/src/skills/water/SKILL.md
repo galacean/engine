@@ -37,7 +37,10 @@ await editor.component.update({...target, props:{authoring:{...authoring, visibl
 ## 外观与质量
 
 - 一份原生 `.mat` 定义外观，纹理使用原生引用；不创建私有 Look 或 Quality 资产。Quality 是组件的类型化值，修改不应改变 shape、terrain 或 Material。
-- 用 `tools.water.capabilities({target:{scene,id}})` 获取当前材质路径、公开参数和纹理槽。根据字段语义匹配用户要求的效果：材质提供独立浅水/深水颜色字段（如 `DepthShallowColor` / `DepthDeepColor`）时直接修改对应字段；若材质采用单色深度着色模型（如 `Water/Lake.v1` 只暴露 `material_AppearanceV2DepthColor` 与光学散射/吸收参数，不含独立浅水色字段），则直接按共享范围克隆或修改对应的深度/散射颜色参数，并在回复中说明该调整作用于整体水体深度色调过渡。目标字段明确后，可在一次 `execute` 中读取材质、写入修改，并按共享范围更新组件的材质引用。
+- 修改水体外观（含调色、变清澈、看清水底）的最小直查路径：先用 `editor.component.query({scene, type:"WaterBodyComponent"})` 定位目标 Source 的 `{scene, id}`（不要全量翻 `editor.entity.list`，也不要把资产 Ref 或运行时 `waterId` 传给 `tools.water.*`），再调 `tools.water.capabilities({target:{scene,id}})` 获取当前 `material.path`、`material.properties`（公开参数）和纹理槽。
+- 根据字段语义匹配用户要求的效果：
+  - 调色：材质提供独立浅水/深水颜色字段（如 `DepthShallowColor` / `DepthDeepColor`）时直接修改对应字段；若材质采用单色深度着色模型（如 `Water/Lake.v1` 使用 `LitSceneColorDepthRamp`，只通过 `material_AppearanceV2DepthColor` 控制深度色调，不含独立浅水色字段），则直接按共享范围克隆或修改对应的深度颜色参数，并在回复中说明该调整作用于整体水体深度色调过渡。
+  - 变清澈/看清水底：对默认湖泊等深度渐变着色材质（如 `Water/Lake.v1`），调大深度衰减距离（如 `material_AppearanceV2DepthDistance`）并保持折射开启（`material_Water_appearance_appearance_refraction_enabled`），不要修改该着色路径未读取的吸收/散射光学系数（`material_Water_optics_profile_absorptionCoefficient`、`material_Water_optics_profile_scatteringCoefficient` 仅在物理体散射着色路径生效）；目标字段明确后，在一次 `execute` 中读取材质、写入修改，并按共享范围更新组件的材质引用。
 - 通过 `editor.asset.read({paths:[materialPath]})` 批量读取 `.mat`（结果在 `items[0]`），检查 `kind === "structured"` 后使用返回的 `data`；只修改目标 shaderData entry 并保留其 type。参数值使用原生类型；纹理值是 `{url:资产虚拟路径}` 或 `null`。湖/河/海分别有 2/3/5 个公开纹理槽。
 - 共享修改：`asset.update` 原材质。实例独立修改：`asset.create` 复制完整材质，再在同一次 execute 中修改目标组件的 `authoring.material.{$ref}`。调用前明确共享范围；不修改其他引用相同纹理的槽或共享 Texture 的采样设置。
 - `0`、`false`、空纹理是明确值，不可用 truthy 判断丢弃。资源引用、色彩空间和能力由真实准备阶段校验。

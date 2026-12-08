@@ -615,7 +615,7 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
     fixture.controller.destroy();
   });
 
-  it("defers native abort across Android permission prompt and lets the second long-press recognize and submit", async () => {
+  it("defers native cancellation across Android permission prompt and lets the second long-press recognize and submit", async () => {
     const firstStart = createDeferredWithReject<void>();
     const firstAbort = createDeferredWithReject<void>();
     let firstOptions:
@@ -642,11 +642,11 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
       secondOptions?.onText({ text: "把天色改成傍晚", sessionId: "native-2", isFinal: true });
       secondOptions?.onEnd?.("stop", "native-2");
     });
-    const abort = vi.fn(() => firstAbort.promise);
+    stop.mockImplementationOnce(() => firstAbort.promise);
 
     const host = {
       location: new URL("https://render.lingguangcontent.com/seed-world/"),
-      lingguang: { asr: { start, stop, abort } }
+      lingguang: { asr: { start, stop } }
     } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>;
 
     const fixture = await createControllerFixture(undefined, undefined, createAsrClient(host));
@@ -654,7 +654,7 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
       // 1. First long press triggers OS permission prompt (start stays pending)
       fixture.controller.handlePointerDown(401);
       await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
-      expect(abort).toHaveBeenCalledTimes(0);
+      expect(stop).toHaveBeenCalledTimes(0);
       expect(
         fixture.traceStore.getCurrentTrace()?.asr?.interactionEvents?.some((event) => event.type === "asr.ready")
       ).toBe(false);
@@ -662,17 +662,18 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
       // 2. User releases finger before clicking Allow -> abort is deferred (0 SDK calls so far)
       fixture.controller.handlePointerUp(401);
       await flushMicrotasks();
-      expect(abort).toHaveBeenCalledTimes(0);
+      expect(stop).toHaveBeenCalledTimes(0);
       expect(fixture.controller.busy).toBe(true);
 
-      // 3. User clicks Allow -> SDK start resolves -> exactly 1 SDK abort, late text discarded, no Agent submit
+      // 3. User clicks Allow -> SDK start resolves -> exactly 1 SDK stop, late text discarded, no Agent submit
       firstStart.resolve();
-      await vi.waitFor(() => expect(abort).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
       firstOptions?.onText({ text: "首次误录文字", sessionId: "native-1", isFinal: true });
       firstAbort.resolve();
+      firstOptions?.onEnd?.("stop", "native-1");
       await vi.waitFor(() => expect(fixture.controller.busy).toBe(false));
 
-      expect(abort).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledTimes(1);
       expect(fixture.runAgent).not.toHaveBeenCalled();
 
       // 4. Same-page second long press starts cleanly, enters listening, recognizes text, and submits to Agent
@@ -699,7 +700,7 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
         expect.objectContaining({ inputSource: "voice" }),
         "next-step"
       );
-      expect(abort).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledTimes(2);
     } finally {
       fixture.controller.destroy();
     }
@@ -708,11 +709,11 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
   it("sends text after the cancellation deadline while the native microphone is still starting", async () => {
     const pendingStart = createDeferred<void>();
     const pendingAbort = createDeferred<void>();
-    const start = vi.fn(() => pendingStart.promise);
-    const abort = vi.fn(() => pendingAbort.promise);
+    const start = vi.fn((_options: { onEnd?: (reason: "stop", sessionId: string) => void }) => pendingStart.promise);
+    const stop = vi.fn(() => pendingAbort.promise);
     const voice = createAsrClient({
       location: new URL("https://render.lingguangcontent.com/seed-world/"),
-      lingguang: { asr: { start, abort, stop: async () => undefined } }
+      lingguang: { asr: { start, stop } }
     } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>);
     const request = vi.mocked(requestAsapChat);
     request.mockReset();
@@ -739,13 +740,14 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
       await submission;
       expect(request).toHaveBeenCalledOnce();
       expect(session.snapshot.current?.outcome?.status).toBe("completed");
-      expect(abort).not.toHaveBeenCalled();
+      expect(stop).not.toHaveBeenCalled();
       expect(() => voice.start({ onText: vi.fn() })).toThrow(/仍在清理/);
 
       pendingStart.resolve();
       await vi.advanceTimersByTimeAsync(0);
-      expect(abort).toHaveBeenCalledOnce();
+      expect(stop).toHaveBeenCalledOnce();
       pendingAbort.resolve();
+      start.mock.calls[0][0].onEnd?.("stop", "native-1");
       await vi.advanceTimersByTimeAsync(0);
     } finally {
       fixture.controller.destroy();
@@ -833,10 +835,10 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
     const stop = vi.fn(async () => {
       currentOptions?.onEnd?.("stop", "native-long");
     });
-    const abort = vi.fn(() => firstAbort.promise);
+    stop.mockImplementationOnce(() => firstAbort.promise);
     const host = {
       location: new URL("https://render.lingguangcontent.com/seed-world/"),
-      lingguang: { asr: { start, stop, abort } }
+      lingguang: { asr: { start, stop } }
     } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>;
 
     seedWorldMonitor.clear();
@@ -852,6 +854,7 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
       fixture.controller.handlePointerDown(2);
       fixture.controller.handlePointerCancel(2);
       firstAbort.resolve();
+      currentOptions?.onEnd?.("stop", "native-long");
       await flushMicrotasks();
       await new Promise((r) => setTimeout(r, 20));
 
@@ -872,7 +875,7 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
         }
         offset = 1_200;
         fixture.controller.handlePointerUp(3);
-        await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(2));
         await flushMicrotasks();
       } finally {
         nowSpy.mockRestore();
@@ -961,12 +964,11 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
 
     // 2. Three consecutive presses reusing pointerId=0 during pending cleanup must still report press 2 as cancelled_during_cleanup and start press 3
     const firstAbort = createDeferredWithReject<void>();
-    const start = vi.fn(async () => undefined);
-    const stop = vi.fn(async () => undefined);
-    const abort = vi.fn(() => firstAbort.promise);
+    const start = vi.fn(async (_options: { onEnd?: (reason: "stop", sessionId: string) => void }) => undefined);
+    const stop = vi.fn(() => firstAbort.promise);
     const host = {
       location: new URL("https://render.lingguangcontent.com/seed-world/"),
-      lingguang: { asr: { start, stop, abort } }
+      lingguang: { asr: { start, stop } }
     } as unknown as NonNullable<Parameters<typeof createAsrClient>[0]>;
     const reuseFixture = await createControllerFixture(undefined, undefined, createAsrClient(host));
     try {
@@ -982,6 +984,7 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
       reuseFixture.controller.handlePointerDown(0);
 
       firstAbort.resolve();
+      start.mock.calls[0][0].onEnd?.("stop", "native-1");
       await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
       await flushMicrotasks();
 
@@ -991,6 +994,98 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
       expect(cancelledDuringCleanup).toHaveLength(1);
     } finally {
       reuseFixture.controller.destroy();
+    }
+  });
+
+  it("shows cleanup recovery guidance when asrClient.start rejects with ASR_CLEANUP_PENDING", async () => {
+    const cleanupPendingClient: AsrClient = {
+      availability: Promise.resolve({ available: true, provider: "native", protocolVersion: 1 }),
+      getDiagnostics: () => ({
+        capturedAt: new Date().toISOString(),
+        runtime: {
+          isSecureContext: true,
+          isTopLevel: false,
+          hasCandyJarCall: false,
+          hasLingguang: true,
+          hasNativeAsr: true,
+          hasNativeStart: true,
+          hasNativeStop: true,
+          hasNativeAbort: true,
+          hasCanIUse: true
+        },
+        events: []
+      }),
+      subscribeDiagnostics: () => () => undefined,
+      start: () => {
+        throw Object.assign(new Error("上一轮语音识别仍在清理"), { code: "ASR_CLEANUP_PENDING" });
+      },
+      destroy: () => undefined
+    };
+    const fixture = await createControllerFixture(undefined, undefined, cleanupPendingClient);
+    try {
+      fixture.controller.handlePointerDown(404);
+      await flushMicrotasks();
+      expect(fixture.view.layout.setTranscript).toHaveBeenLastCalledWith("上一轮麦克风仍在清理，请稍候重试。");
+    } finally {
+      fixture.controller.destroy();
+    }
+  });
+
+  it("shows cleanup recovery guidance when an async quarantine recovery fails with ASR_CLEANUP_PENDING", async () => {
+    const recoveryTimeoutError = {
+      error: "engine" as const,
+      message: "上一轮麦克风仍在清理，请稍候重试。",
+      fatal: true,
+      sessionId: "asr_async_cleanup",
+      code: "ASR_CLEANUP_PENDING"
+    };
+    const asyncRecoveryTimeoutClient: AsrClient = {
+      availability: Promise.resolve({ available: true, provider: "native", protocolVersion: 1 }),
+      getDiagnostics: () => ({
+        capturedAt: new Date().toISOString(),
+        runtime: {
+          isSecureContext: true,
+          isTopLevel: false,
+          hasCandyJarCall: false,
+          hasLingguang: true,
+          hasNativeAsr: true,
+          hasNativeStart: true,
+          hasNativeStop: true,
+          hasNativeAbort: true,
+          hasCanIUse: true
+        },
+        events: []
+      }),
+      subscribeDiagnostics: () => () => undefined,
+      start: () => {
+        const outcome = {
+          status: "failed" as const,
+          sessionId: "asr_async_cleanup",
+          text: "",
+          reason: "error" as const,
+          error: recoveryTimeoutError
+        };
+        const ready = Promise.reject(recoveryTimeoutError);
+        void ready.catch(() => undefined);
+        return {
+          id: "asr_async_cleanup",
+          ready,
+          done: Promise.resolve(outcome),
+          released: Promise.resolve(),
+          stop: () => Promise.resolve(outcome),
+          abort: () => Promise.resolve(outcome)
+        };
+      },
+      destroy: () => undefined
+    };
+    const fixture = await createControllerFixture(undefined, undefined, asyncRecoveryTimeoutClient);
+    try {
+      fixture.controller.handlePointerDown(405);
+      await flushMicrotasks();
+      await flushMicrotasks();
+      expect(fixture.view.layout.setTranscript).toHaveBeenLastCalledWith("上一轮麦克风仍在清理，请稍候重试。");
+    } finally {
+      fixture.controller.destroy();
     }
   });
 });
@@ -1054,6 +1149,7 @@ async function createControllerFixture(
       })() };
     },
     cancel: vi.fn(),
+    prefetchAgent: vi.fn(),
     stop: vi.fn(async () => undefined),
     continue: vi.fn(async () => ({ id: "input", completion: Promise.resolve(undefined) })),
     dispose: vi.fn()

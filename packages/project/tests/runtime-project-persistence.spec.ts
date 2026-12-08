@@ -145,3 +145,107 @@ it("coalesces observer delivery and preserves ordering when an observer flushes"
   expect(states.at(-1)).toBe("saved");
   p.dispose();
 });
+
+it("retries mid-session failures with bounded exponential backoff and shortens wait on fresh edits", async () => {
+  vi.useFakeTimers();
+  const error = Error("transient gateway failure");
+  const save = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(error)
+    .mockRejectedValueOnce(error)
+    .mockRejectedValueOnce(error)
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(error)
+    .mockResolvedValueOnce(undefined);
+  const persistence = new RuntimeProjectPersistence(save, {
+    debounceMs: 250,
+    maxWaitMs: 2000,
+    initialRetryIntervalMs: 5000,
+    retryIntervalMs: 5000,
+    maxRetryIntervalMs: 15000
+  });
+
+  // Establish a saved baseline (savedSeq === 1).
+  persistence.committed();
+  await persistence.flush();
+  expect(persistence.status).toEqual({ state: "saved", commitSeq: 1, savedSeq: 1 });
+
+  // Failure 1 after savedSeq > 0 -> retries after 5s.
+  persistence.committed();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(persistence.status).toMatchObject({ state: "failed", commitSeq: 2, savedSeq: 1, error });
+
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(save).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  // Failure 2 -> backs off to 10s.
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(persistence.status).toMatchObject({ state: "failed", commitSeq: 2, savedSeq: 1 });
+
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(save).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(1);
+  // Failure 3 -> capped at maxRetryIntervalMs (15s).
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(persistence.status).toMatchObject({ state: "failed", commitSeq: 2, savedSeq: 1 });
+
+  // A fresh edit 1s into a 15s backoff clamps the retry wait to retryIntervalMs (5s from the edit).
+  await vi.advanceTimersByTimeAsync(1000);
+  persistence.committed();
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(save).toHaveBeenCalledTimes(4);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(save).toHaveBeenCalledTimes(5);
+  expect(persistence.status).toEqual({ state: "saved", commitSeq: 3, savedSeq: 3 });
+
+  // After recovery, consecutive failure backoff resets back to 5s.
+  persistence.committed();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(save).toHaveBeenCalledTimes(6);
+  expect(persistence.status).toMatchObject({ state: "failed", commitSeq: 4, savedSeq: 3 });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(save).toHaveBeenCalledTimes(7);
+  expect(persistence.status).toEqual({ state: "saved", commitSeq: 4, savedSeq: 4 });
+  persistence.dispose();
+});
+
+it("validates retryIntervalMs and maxRetryIntervalMs options", () => {
+  const save = vi.fn(async () => {});
+  expect(() => new RuntimeProjectPersistence(save, { retryIntervalMs: 0 })).toThrow("Invalid project persistence timing");
+  expect(() => new RuntimeProjectPersistence(save, { maxRetryIntervalMs: 10000 })).toThrow(
+    "Invalid project persistence timing"
+  );
+  expect(() => new RuntimeProjectPersistence(save, { retryIntervalMs: 5000, maxRetryIntervalMs: 4000 })).toThrow(
+    "Invalid project persistence timing"
+  );
+});
+
+it("stops automatic retries immediately when shouldRetry returns false", async () => {
+  vi.useFakeTimers();
+  const conflict = new Error("另一会话已保存世界，请重新打开");
+  const save = vi.fn(async () => {
+    throw conflict;
+  });
+  const persistence = new RuntimeProjectPersistence(save, {
+    debounceMs: 250,
+    maxWaitMs: 2000,
+    initialRetryIntervalMs: 5000,
+    retryIntervalMs: 5000,
+    maxRetryIntervalMs: 30000,
+    shouldRetry: (error) => error !== conflict
+  });
+
+  persistence.committed();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(persistence.status).toEqual({ state: "failed", commitSeq: 1, savedSeq: 0, error: conflict });
+
+  // Even after an hour and subsequent commits, terminal conflict does not re-poll in the background.
+  persistence.committed();
+  await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(persistence.status).toEqual({ state: "failed", commitSeq: 2, savedSeq: 0, error: conflict });
+  persistence.dispose();
+});
