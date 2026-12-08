@@ -34,27 +34,29 @@ function solveInter(slots: InterSlot[], n: number): void {
       const slotB = slots[j];
       const b = slotB.session!;
       if (b.released || slotA.group !== slotB.group) continue;
-      const d = 0.5 * (slotA.distance + slotB.distance);
-      const s = Math.min(slotA.stiffness, slotB.stiffness);
-      if (!(d > 0 && s > 0)) continue;
+      const distance = 0.5 * (slotA.distance + slotB.distance);
+      const stiffness = Math.min(slotA.stiffness, slotB.stiffness);
+      if (!(distance > 0 && stiffness > 0)) continue;
       const fA = a.owner.interCollisionFilter;
       const fB = b.owner.interCollisionFilter;
       if (fA && !fA(b.owner)) continue;
+      // Re-check released state after each user filter callback in case it destroys either Cloth.
       if (a.released) break;
       if (b.released || (fB && !fB(a.owner))) continue;
       if (a.released) break;
       if (b.released) continue;
       const { min: bMin, max: bMax } = b.bounds;
       if (
-        aMax.x + d < bMin.x ||
-        bMax.x + d < aMin.x ||
-        aMax.y + d < bMin.y ||
-        bMax.y + d < aMin.y ||
-        aMax.z + d < bMin.z ||
-        bMax.z + d < aMin.z
+        aMax.x + distance < bMin.x ||
+        bMax.x + distance < aMin.x ||
+        aMax.y + distance < bMin.y ||
+        bMax.y + distance < aMin.y ||
+        aMax.z + distance < bMin.z ||
+        bMax.z + distance < aMin.z
       )
         continue;
-      if (api.cloth_inter_collide(a.memory.handle, b.memory.handle, d, s) !== 0) slotA.dirty = slotB.dirty = true;
+      if (api.cloth_inter_collide(a.memory.handle, b.memory.handle, distance, stiffness) !== 0)
+        slotA.dirty = slotB.dirty = true;
     }
   }
   for (let i = 0; i < n; i++) {

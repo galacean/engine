@@ -13,6 +13,7 @@ import { ClothRuntime } from "./ClothRuntime";
 import {
   ClothSession,
   applyPoseInit,
+  clearColliderHistory,
   configureTargets,
   publishSession,
   resolveRef,
@@ -29,23 +30,23 @@ const _tpRot = new Quaternion();
 const _tpDelta = new Quaternion();
 const _cmdDir = new Float32Array(3);
 
-function snapMotion(s: ClothSession): void {
-  s.colliderOwners.length = s.colSources.length = s.colBodies.length = 0;
-  sampleSessionTargets(s, true);
-  sampleSessionPins(s, true);
-  s.wakeRemaining = 1 / s.owner.solverFrequency;
+function snapMotion(session: ClothSession): void {
+  clearColliderHistory(session);
+  sampleSessionTargets(session, true);
+  sampleSessionPins(session, true);
+  session.wakeRemaining = 1 / session.owner.solverFrequency;
 }
 
-function resetRefTracking(s: ClothSession): void {
-  s.ref = null;
-  if (s.simFrame) {
-    syncLocalFrame(s);
-    s.inertia = hasCustomInertia(s.owner);
-  } else sampleRef(s);
+function resetRefTracking(session: ClothSession): void {
+  session.ref = null;
+  if (session.simFrame) {
+    syncLocalFrame(session);
+    session.inertia = hasCustomInertia(session.owner);
+  } else sampleRef(session);
 }
 
 export function applySessionImpulse(
-  s: ClothSession,
+  session: ClothSession,
   impulse: Readonly<Vector3>,
   position: Readonly<Vector3> | undefined,
   radius: number
@@ -54,7 +55,7 @@ export function applySessionImpulse(
   let px = position?.x ?? 0;
   let py = position?.y ?? 0;
   let pz = position?.z ?? 0;
-  const frame = s.prevFrame;
+  const frame = session.prevFrame;
   if (frame) {
     worldDirToSim(ix, iy, iz, frame, _cmdDir, 0);
     ix = _cmdDir[0];
@@ -65,118 +66,130 @@ export function applySessionImpulse(
       ({ x: px, y: py, z: pz } = _vec);
     }
   }
-  ClothRuntime._api.cloth_apply_impulse(s.memory.handle, ix, iy, iz, px, py, pz, radius);
-  wakeSession(s);
+  ClothRuntime._api.cloth_apply_impulse(session.memory.handle, ix, iy, iz, px, py, pz, radius);
+  wakeSession(session);
 }
 
 export function setSessionVertex(
-  s: ClothSession,
+  session: ClothSession,
   index: number,
   position: Readonly<Vector3>,
   resetVelocity: boolean
 ): boolean {
-  const rm = s.topology.renderMap;
+  const rm = session.topology.renderMap;
   if (!Number.isInteger(index) || index < 0 || index >= rm.length) return false;
   let { x: px, y: py, z: pz } = position;
-  const frame = s.prevFrame;
+  const frame = session.prevFrame;
   if (frame) {
     worldPointToSim(px, py, pz, frame, _vec);
     ({ x: px, y: py, z: pz } = _vec);
   }
-  if (!ClothRuntime._api.cloth_set_particle(s.memory.handle, rm[index], px, py, pz, resetVelocity ? 1 : 0))
+  if (!ClothRuntime._api.cloth_set_particle(session.memory.handle, rm[index], px, py, pz, resetVelocity ? 1 : 0))
     return false;
-  wakeSession(s);
+  wakeSession(session);
   return true;
 }
 
-export function configureSessionTargets(s: ClothSession, constraints: ClothTargetSamples | null): void {
-  configureTargets(s, constraints);
-  updateSlotTethers(s.memory.views, s.topology, s.pins, s.targets.length);
-  snapMotion(s);
+export function configureSessionTargets(session: ClothSession, constraints: ClothTargetSamples | null): void {
+  configureTargets(session, constraints);
+  updateSlotTethers(session.memory.views, session.topology, session.pins, session.targets.length);
+  snapMotion(session);
 }
 
 export function updateSessionPins(
-  s: ClothSession,
+  session: ClothSession,
   resolved: BoundPin[],
   constraints: ClothTargetSamples | null
 ): boolean {
-  if (s.sharedFabric && (resolved.length > s.pinCapacity || sortedRigidPinIds(resolved).join(",") !== s.tetherKey))
+  if (
+    session.sharedFabric &&
+    (resolved.length > session.pinCapacity || sortedRigidPinIds(resolved).join(",") !== session.tetherKey)
+  )
     return false;
-  configureTargets(s, constraints, resolved);
-  s.pins = resolved;
-  if (!s.sharedFabric) updateSlotTethers(s.memory.views, s.topology, resolved, s.targets.length);
-  snapMotion(s);
+  configureTargets(session, constraints, resolved);
+  session.pins = resolved;
+  if (!session.sharedFabric)
+    updateSlotTethers(session.memory.views, session.topology, resolved, session.targets.length);
+  snapMotion(session);
   return true;
 }
 
-export function resetSession(s: ClothSession): boolean {
-  if (s.simFrame) syncLocalFrame(s);
+export function resetSession(session: ClothSession): boolean {
+  if (session.simFrame) syncLocalFrame(session);
   let decomp: DecomposedRest | null = null;
-  if (s.sharedFabric) {
-    const skin = s.renderer instanceof SkinnedMeshRenderer ? s.renderer.skin : null;
-    decomp = !skin ? decomposeSurfaceRest(s.renderer, s.simFrame, !!s.render.tangents) : null;
-    if (!decomp || decomp.scaleKey !== s.sharedFabric.scaleKey) return false;
+  if (session.sharedFabric) {
+    const skin = session.renderer instanceof SkinnedMeshRenderer ? session.renderer.skin : null;
+    decomp = !skin ? decomposeSurfaceRest(session.renderer, session.simFrame, !!session.render.tangents) : null;
+    if (!decomp || decomp.scaleKey !== session.sharedFabric.scaleKey) return false;
   }
-  applyPoseInit(s, decomp, 1, true);
-  s.wakeRemaining = 1 / s.owner.solverFrequency;
-  publishSession(s);
+  applyPoseInit(session, decomp, 1, true);
+  session.wakeRemaining = 1 / session.owner.solverFrequency;
+  publishSession(session);
   return true;
 }
 
-export function clearSessionInertia(s: ClothSession): void {
-  transport(s, 0);
-  resetRefTracking(s);
-  snapMotion(s);
+export function clearSessionInertia(session: ClothSession): void {
+  transport(session, 0);
+  resetRefTracking(session);
+  snapMotion(session);
 }
 
-export function teleportSession(s: ClothSession): void {
-  if (s.mesh !== s.renderer.mesh) return;
-  if (s.simFrame) {
-    syncLocalFrame(s);
-    transport(s, 1);
-    s.inertia = hasCustomInertia(s.owner);
+export function teleportSession(session: ClothSession): void {
+  if (session.mesh !== session.renderer.mesh) return;
+  if (session.simFrame) {
+    syncLocalFrame(session);
+    transport(session, 1);
+    session.inertia = hasCustomInertia(session.owner);
   } else {
-    const ref = resolveRef(s);
-    if (ref && s.ref === ref) {
-      const views = s.memory.views;
-      const p = (views.addresses[AbiLayout.SLOT_PARAMS] >>> 2) + AbiLayout.PARAM_CURRENT_PIVOT;
-      const x = views.floats[p];
-      const y = views.floats[p + 1];
-      const z = views.floats[p + 2];
-      const dq = _tpDelta.copyFromArray(views.floats, p + 3).conjugate();
+    const ref = resolveRef(session);
+    if (ref && session.ref === ref) {
+      const views = session.memory.views;
+      const base = views.addresses[AbiLayout.SLOT_PARAMS] >>> 2;
+      const pivotOff = base + AbiLayout.PARAM_CURRENT_PIVOT;
+      const rotOff = base + AbiLayout.PARAM_CURRENT_ROTATION;
+      const x = views.floats[pivotOff];
+      const y = views.floats[pivotOff + 1];
+      const z = views.floats[pivotOff + 2];
+      const dq = _tpDelta.copyFromArray(views.floats, rotOff).conjugate();
       sampleReferencePose(views, ref, false);
-      const pos = _vec.copyFromArray(views.floats, p);
-      Quaternion.multiply(_tpRot.copyFromArray(views.floats, p + 3), dq, dq);
+      const pos = _vec.copyFromArray(views.floats, pivotOff);
+      Quaternion.multiply(_tpRot.copyFromArray(views.floats, rotOff), dq, dq);
       if (dq.w < 0) Quaternion.scale(dq, -1, dq);
       dq.normalize();
-      transport(s, 1, x, y, z, pos.x - x, pos.y - y, pos.z - z, dq.x, dq.y, dq.z, dq.w);
-      s.inertia = hasCustomInertia(s.owner);
+      transport(session, 1, x, y, z, pos.x - x, pos.y - y, pos.z - z, dq.x, dq.y, dq.z, dq.w);
+      session.inertia = hasCustomInertia(session.owner);
     } else {
-      transport(s, 0);
-      resetRefTracking(s);
+      transport(session, 0);
+      resetRefTracking(session);
     }
   }
-  snapMotion(s);
-  publishSession(s);
+  snapMotion(session);
+  publishSession(session);
 }
 
-export function readSessionVertex(s: ClothSession, i: number, outPos: Vector3, outNorm?: Vector3): boolean {
-  if (s.mesh !== s.renderer.mesh || !Number.isInteger(i) || i < 0 || i >= s.mesh.vertexCount) return false;
-  const v = s.memory.views.vertices;
-  const off = i * (s.render.tangents ? 10 : 6);
+export function readSessionVertex(session: ClothSession, index: number, outPos: Vector3, outNorm?: Vector3): boolean {
+  if (
+    session.mesh !== session.renderer.mesh ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= session.mesh.vertexCount
+  )
+    return false;
+  const v = session.memory.views.vertices;
+  const off = index * (session.render.tangents ? 10 : 6);
   outPos.copyFromArray(v, off);
   outNorm?.copyFromArray(v, off + 3);
   return true;
 }
 
-export function readSessionVertices(s: ClothSession, outPos: Float32Array, outNorm?: Float32Array): number {
-  if (s.mesh !== s.renderer.mesh) return 0;
-  const count = s.mesh.vertexCount;
+export function readSessionVertices(session: ClothSession, outPos: Float32Array, outNorm?: Float32Array): number {
+  if (session.mesh !== session.renderer.mesh) return 0;
+  const count = session.mesh.vertexCount;
   const needed = count * 3;
   if (outPos.length < needed || (outNorm !== undefined && outNorm.length < needed))
     throw new RangeError("Cloth vertex readback requires three floats per render vertex.");
-  const v = s.memory.views.vertices;
-  const stride = s.render.tangents ? 10 : 6;
+  const v = session.memory.views.vertices;
+  const stride = session.render.tangents ? 10 : 6;
   for (let i = 0, src = 0, dst = 0; i < count; i++, src += stride, dst += 3) {
     outPos[dst] = v[src];
     outPos[dst + 1] = v[src + 1];

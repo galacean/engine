@@ -241,7 +241,7 @@ export function sortedRigidPinIds(pins: readonly BoundPin[]): number[] {
 }
 
 /** Factors shear-free world matrix into `T * R * diag(sx, sy, sz)` with `det(R) = +1`. */
-export function decomposeRestTransform(world: Matrix, hasTan: boolean): DecomposedRest | null {
+function decomposeRestTransform(world: Matrix, hasTan: boolean): DecomposedRest | null {
   const e = world.elements;
   if (!world.decompose(_decompPos, _decompRot, _decompScale)) return null;
   const sx = _decompScale.x;
@@ -275,11 +275,17 @@ export function decomposeRestTransform(world: Matrix, hasTan: boolean): Decompos
   };
 }
 
-export function decomposeSurfaceRest(r: MeshRenderer, f: ClothSimFrame | null, hasTan: boolean) {
-  return decomposeRestTransform(
-    f ? (entityToSimMatrix64(r.entity, f, _inverse.elements), _inverse) : r.entity.transform.worldMatrix,
-    hasTan
-  );
+export function decomposeSurfaceRest(
+  renderer: MeshRenderer,
+  frame: ClothSimFrame | null,
+  hasTan: boolean
+): DecomposedRest | null {
+  let world: Matrix;
+  if (frame) {
+    entityToSimMatrix64(renderer.entity, frame, _inverse.elements);
+    world = _inverse;
+  } else world = renderer.entity.transform.worldMatrix;
+  return decomposeRestTransform(world, hasTan);
 }
 
 export function packSelfCollisionMask(
@@ -297,9 +303,13 @@ export function packSelfCollisionMask(
   return packed;
 }
 
-export function resolveFrameEntity(r: MeshRenderer, inertiaRef: Entity | null): Entity {
-  const ref = inertiaRef ?? ((r instanceof SkinnedMeshRenderer && r.skin?.rootBone) || r.entity);
-  return ref.destroyed ? r.entity : ref;
+export function pickInertiaReference(renderer: MeshRenderer, inertiaRef: Entity | null): Entity {
+  return inertiaRef ?? ((renderer instanceof SkinnedMeshRenderer && renderer.skin?.rootBone) || renderer.entity);
+}
+
+export function resolveFrameEntity(renderer: MeshRenderer, inertiaRef: Entity | null): Entity {
+  const ref = pickInertiaReference(renderer, inertiaRef);
+  return ref.destroyed ? renderer.entity : ref;
 }
 
 export function hasCustomInertia(p: Cloth): boolean {

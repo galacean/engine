@@ -84,10 +84,17 @@ function mulMat64(l: Float64Array, r: ArrayLike<number>, out: NumBuf): void {
   }
 }
 
-export function worldDirToSim(x: number, y: number, z: number, f: ClothSimFrame, out: NumBuf, o: number): void {
-  out[o] = f[7] * x + f[8] * y + f[9] * z;
-  out[o + 1] = f[10] * x + f[11] * y + f[12] * z;
-  out[o + 2] = f[13] * x + f[14] * y + f[15] * z;
+export function worldDirToSim(
+  x: number,
+  y: number,
+  z: number,
+  frame: ClothSimFrame,
+  out: NumBuf,
+  offset: number
+): void {
+  out[offset] = frame[7] * x + frame[8] * y + frame[9] * z;
+  out[offset + 1] = frame[10] * x + frame[11] * y + frame[12] * z;
+  out[offset + 2] = frame[13] * x + frame[14] * y + frame[15] * z;
 }
 
 function composeWorldMatrix64(entity: Entity, out: Float64Array): void {
@@ -110,77 +117,106 @@ export function sampleSimFrame(ref: Entity, out: ClothSimFrame): void {
   updateFrameBasis(out, x, y, z, w);
 }
 
-export function entityToSimMatrix64(entity: Entity, f: ClothSimFrame, out: NumBuf): void {
+export function entityToSimMatrix64(entity: Entity, frame: ClothSimFrame, out: NumBuf): void {
   composeWorldMatrix64(entity, _world64);
   for (let c = 0; c < 16; c += 4) {
     const o = c === 12 ? 1 : 0;
-    worldDirToSim(_world64[c] - o * f[0], _world64[c + 1] - o * f[1], _world64[c + 2] - o * f[2], f, out, c);
+    worldDirToSim(
+      _world64[c] - o * frame[0],
+      _world64[c + 1] - o * frame[1],
+      _world64[c + 2] - o * frame[2],
+      frame,
+      out,
+      c
+    );
     out[c + 3] = o;
   }
 }
 
-export function skinBoneToSimMatrix(bone: Entity | null, bind: Matrix, f: ClothSimFrame, out: Matrix): void {
-  if (!bone) return void out.copyFrom(bind);
-  entityToSimMatrix64(bone, f, _matA);
+export function skinBoneToSimMatrix(bone: Entity | null, bind: Matrix, frame: ClothSimFrame, out: Matrix): void {
+  if (!bone) {
+    out.copyFrom(bind);
+    return;
+  }
+  entityToSimMatrix64(bone, frame, _matA);
   mulMat64(_matA, bind.elements, out.elements);
 }
 
 export function writeEntityPoint(
   entity: Entity,
-  l: Readonly<Vector3>,
-  f: ClothSimFrame | null,
+  local: Readonly<Vector3>,
+  frame: ClothSimFrame | null,
   out: Float32Array,
-  o: number
+  offset: number
 ): void {
-  const w = f ? (composeWorldMatrix64(entity, _world64), _world64) : entity.transform.worldMatrix.elements;
-  const zero = l.x === 0 && l.y === 0 && l.z === 0;
-  const x = (zero ? w[12] : l.x * w[0] + l.y * w[4] + l.z * w[8] + w[12]) - (f ? f[0] : 0);
-  const y = (zero ? w[13] : l.x * w[1] + l.y * w[5] + l.z * w[9] + w[13]) - (f ? f[1] : 0);
-  const z = (zero ? w[14] : l.x * w[2] + l.y * w[6] + l.z * w[10] + w[14]) - (f ? f[2] : 0);
-  if (f) worldDirToSim(x, y, z, f, out, o);
+  let w: ArrayLike<number>;
+  if (frame) {
+    composeWorldMatrix64(entity, _world64);
+    w = _world64;
+  } else w = entity.transform.worldMatrix.elements;
+  const zero = local.x === 0 && local.y === 0 && local.z === 0;
+  const x = (zero ? w[12] : local.x * w[0] + local.y * w[4] + local.z * w[8] + w[12]) - (frame ? frame[0] : 0);
+  const y = (zero ? w[13] : local.x * w[1] + local.y * w[5] + local.z * w[9] + w[13]) - (frame ? frame[1] : 0);
+  const z = (zero ? w[14] : local.x * w[2] + local.y * w[6] + local.z * w[10] + w[14]) - (frame ? frame[2] : 0);
+  if (frame) worldDirToSim(x, y, z, frame, out, offset);
   else {
-    out[o] = x;
-    out[o + 1] = y;
-    out[o + 2] = z;
+    out[offset] = x;
+    out[offset + 1] = y;
+    out[offset + 2] = z;
   }
 }
 
-export function worldPointToSim(x: number, y: number, z: number, f: ClothSimFrame, out: Vector3): void {
-  worldDirToSim(x - f[0], y - f[1], z - f[2], f, _adj, 0);
+export function worldPointToSim(x: number, y: number, z: number, frame: ClothSimFrame, out: Vector3): void {
+  worldDirToSim(x - frame[0], y - frame[1], z - frame[2], frame, _adj, 0);
   out.set(_adj[0], _adj[1], _adj[2]);
 }
 
-export function writeDir(v: Readonly<Vector3>, f: ClothSimFrame | null, out: Float32Array, o: number): void {
-  if (f) worldDirToSim(v.x, v.y, v.z, f, out, o);
-  else v.copyToArray(out, o);
+export function writeDir(dir: Readonly<Vector3>, frame: ClothSimFrame | null, out: Float32Array, offset: number): void {
+  if (frame) worldDirToSim(dir.x, dir.y, dir.z, frame, out, offset);
+  else dir.copyToArray(out, offset);
 }
 
-export function writeQuat(q: Readonly<Quaternion>, f: ClothSimFrame | null, out: Float32Array, o: number): void {
-  if (f) {
-    Quaternion.multiply(_tmpQ0.set(-f[3], -f[4], -f[5], f[6]), _tmpQ1.copyFrom(q), _tmpQ0);
-    _tmpQ0.normalize().copyToArray(out, o);
-  } else q.copyToArray(out, o);
+export function writeQuat(
+  quat: Readonly<Quaternion>,
+  frame: ClothSimFrame | null,
+  out: Float32Array,
+  offset: number
+): void {
+  if (frame) {
+    Quaternion.multiply(_tmpQ0.set(-frame[3], -frame[4], -frame[5], frame[6]), _tmpQ1.copyFrom(quat), _tmpQ0);
+    _tmpQ0.normalize().copyToArray(out, offset);
+  } else quat.copyToArray(out, offset);
 }
 
 export function simToWorld(
   x: number,
   y: number,
   z: number,
-  f: ClothSimFrame | null,
+  frame: ClothSimFrame | null,
   out: Vector3,
   addOrigin = false
 ): void {
-  if (!f) return void out.set(x, y, z);
+  if (!frame) {
+    out.set(x, y, z);
+    return;
+  }
   const o = addOrigin ? 1 : 0;
   out.set(
-    o * f[0] + f[7] * x + f[10] * y + f[13] * z,
-    o * f[1] + f[8] * x + f[11] * y + f[14] * z,
-    o * f[2] + f[9] * x + f[12] * y + f[15] * z
+    o * frame[0] + frame[7] * x + frame[10] * y + frame[13] * z,
+    o * frame[1] + frame[8] * x + frame[11] * y + frame[14] * z,
+    o * frame[2] + frame[9] * x + frame[12] * y + frame[15] * z
   );
 }
 
-/** Multiply `x, y, z` by `adj(M)` (`!t`) or cofactor matrix `C` (`t`) of column-major upper-left 3x3 `m`. */
-export function mulAdj3(m: ArrayLike<number>, x: number, y: number, z: number, t: boolean, out: Float64Array): number {
+/** Multiply `x, y, z` by `adj(M)` (`!transpose`) or cofactor matrix `C` (`transpose`) of column-major upper-left 3x3 `m`. */
+export function mulAdj3(
+  m: ArrayLike<number>,
+  x: number,
+  y: number,
+  z: number,
+  transpose: boolean,
+  out: Float64Array
+): number {
   const a00 = m[0];
   const a10 = m[1];
   const a20 = m[2];
@@ -199,9 +235,9 @@ export function mulAdj3(m: ArrayLike<number>, x: number, y: number, z: number, t
   const c20 = a01 * a12 - a11 * a02;
   const c21 = a10 * a02 - a00 * a12;
   const c22 = a00 * a11 - a10 * a01;
-  out[0] = t ? c00 * x + c01 * y + c02 * z : c00 * x + c10 * y + c20 * z;
-  out[1] = t ? c10 * x + c11 * y + c12 * z : c01 * x + c11 * y + c21 * z;
-  out[2] = t ? c20 * x + c21 * y + c22 * z : c02 * x + c12 * y + c22 * z;
+  out[0] = transpose ? c00 * x + c01 * y + c02 * z : c00 * x + c10 * y + c20 * z;
+  out[1] = transpose ? c10 * x + c11 * y + c12 * z : c01 * x + c11 * y + c21 * z;
+  out[2] = transpose ? c20 * x + c21 * y + c22 * z : c02 * x + c12 * y + c22 * z;
   return a00 * c00 + a01 * c01 + a02 * c02;
 }
 

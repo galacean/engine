@@ -5,46 +5,69 @@ import { buildModelMeshColliderBvh } from "./ClothBvh";
 export type ClothRuntimeOptions =
   | { wasmBinary: BufferSource; wasmUrl?: never; wasmSIMDUrl?: never }
   | { wasmUrl: string; wasmSIMDUrl?: string; wasmBinary?: never };
-/** @internal Unified 16-export WebAssembly contract generated from `abi-schema.json`. */
+/** @internal Unified 16-export WebAssembly contract matching `ClothAbiLayout.CLOTH_WASM_EXPORTS`. */
 export interface ClothKernel {
   readonly memory: WebAssembly.Memory;
-  cloth_create_v2(p: number, v: number, st: number, t: number, s: number, b: number, flags: number): number;
+  cloth_create_v2(
+    particleCount: number,
+    vertexCount: number,
+    simTriCount: number,
+    renderTriCount: number,
+    stretchEdgeCount: number,
+    bendEdgeCount: number,
+    flags: number
+  ): number;
   cloth_reset(handle: number, winding: number): void;
   cloth_transport(
     handle: number,
-    c0x: number,
-    c0y: number,
-    c0z: number,
-    dpx: number,
-    dpy: number,
-    dpz: number,
-    dqx: number,
-    dqy: number,
-    dqz: number,
-    dqw: number,
+    pivotX: number,
+    pivotY: number,
+    pivotZ: number,
+    deltaX: number,
+    deltaY: number,
+    deltaZ: number,
+    deltaQx: number,
+    deltaQy: number,
+    deltaQz: number,
+    deltaQw: number,
     republish: number
   ): void;
   cloth_reserve_slot(handle: number, slot: number, count: number): void;
-  cloth_step(h: number, dt: number, pins: number, colliders: number, targets: number, zones: number): number;
+  cloth_step(handle: number, dt: number, pins: number, colliders: number, targets: number, zones: number): number;
   cloth_destroy(handle: number): void;
-  cloth_fabric_create(p: number, v: number, st: number, t: number, s: number, b: number, flags: number): number;
+  cloth_fabric_create(
+    particleCount: number,
+    vertexCount: number,
+    simTriCount: number,
+    renderTriCount: number,
+    stretchEdgeCount: number,
+    bendEdgeCount: number,
+    flags: number
+  ): number;
   cloth_fabric_cook(fabric: number, winding: number): void;
   cloth_create_from_fabric(fabric: number, pinCapacity: number): number;
   cloth_fabric_destroy(fabric: number): void;
   cloth_blob_create(len: number): number;
   cloth_blob_destroy(handle: number): void;
-  cloth_inter_collide(a: number, b: number, distance: number, stiffness: number): number;
+  cloth_inter_collide(clothA: number, clothB: number, distance: number, stiffness: number): number;
   cloth_apply_impulse(
-    h: number,
-    ix: number,
-    iy: number,
-    iz: number,
-    px: number,
-    py: number,
-    pz: number,
-    r: number
+    handle: number,
+    impulseX: number,
+    impulseY: number,
+    impulseZ: number,
+    posX: number,
+    posY: number,
+    posZ: number,
+    radius: number
   ): void;
-  cloth_set_particle(h: number, index: number, x: number, y: number, z: number, resetVelocity: number): number;
+  cloth_set_particle(
+    handle: number,
+    index: number,
+    posX: number,
+    posY: number,
+    posZ: number,
+    resetVelocity: number
+  ): number;
 }
 /** @internal Immutable shared static float buffer in WASM linear memory. */
 export interface ClothBlobHandle {
@@ -95,7 +118,14 @@ export function getModelMeshBlob(mesh: ModelMesh, sx: number, sy: number, sz: nu
     perMesh.set(mesh, (entries = []));
     meshCleanup?.register(mesh, { memory: mem, entries });
   }
-  const hitIdx = entries.findIndex((e) => e.sx === sx && e.sy === sy && e.sz === sz);
+  let hitIdx = -1;
+  for (let i = 0, n = entries.length; i < n; i++) {
+    const entry = entries[i];
+    if (entry.sx === sx && entry.sy === sy && entry.sz === sz) {
+      hitIdx = i;
+      break;
+    }
+  }
   if (hitIdx >= 0) {
     const hit = entries[hitIdx];
     if (hitIdx > 0) {

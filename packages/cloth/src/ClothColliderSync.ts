@@ -35,7 +35,7 @@ function writePhysicsShape(
   shape: ColliderShape,
   data: Float32Array,
   offset: number,
-  frame: ClothSimFrame | null = null
+  frame: ClothSimFrame | null
 ): number {
   const entity = shape.collider!.entity;
   const t = entity.transform;
@@ -55,30 +55,39 @@ function writePhysicsShape(
   }
   const rad = Math.PI / 180;
   Quaternion.rotationYawPitchRoll(shape.rotation.y * rad, shape.rotation.x * rad, shape.rotation.z * rad, _shapeRot);
+  const rotOff = offset + (AbiLayout.COLLIDER_CURRENT_ROTATION - AbiLayout.COLLIDER_CURRENT_CENTER);
+  const dimsOff = offset + (AbiLayout.COLLIDER_CURRENT_DIMS - AbiLayout.COLLIDER_CURRENT_CENTER);
+  const dimsEnd = offset + (AbiLayout.STRIDE_COLLIDER - AbiLayout.COLLIDER_CURRENT_CENTER);
   let kind = AbiLayout.COLLIDER_KIND_PLANE;
-  data.fill(0, offset + 7, offset + 10);
+  data.fill(0, dimsOff, dimsEnd);
   if (shape instanceof SphereColliderShape) {
     kind = AbiLayout.COLLIDER_KIND_SPHERE;
-    data[offset + 7] = shape.radius * Math.max(x, y, z);
+    data[dimsOff] = shape.radius * Math.max(x, y, z);
   } else if (shape instanceof CapsuleColliderShape) {
     kind = AbiLayout.COLLIDER_KIND_CAPSULE;
     const axis = shape.upAxis;
     if (axis === ColliderShapeUpAxis.X) _shapeRot.rotateZ(-Math.PI / 2);
     else if (axis === ColliderShapeUpAxis.Z) _shapeRot.rotateX(Math.PI / 2);
-    data[offset + 7] = data[offset + 8] =
-      shape.radius * (axis === 0 ? Math.max(y, z) : axis === 1 ? Math.max(x, z) : Math.max(x, y));
-    data[offset + 9] = 0.5 * shape.height * (axis === 0 ? x : axis === 1 ? y : z);
+    data[dimsOff] = data[dimsOff + 1] =
+      shape.radius *
+      (axis === ColliderShapeUpAxis.X
+        ? Math.max(y, z)
+        : axis === ColliderShapeUpAxis.Y
+          ? Math.max(x, z)
+          : Math.max(x, y));
+    data[dimsOff + 2] =
+      0.5 * shape.height * (axis === ColliderShapeUpAxis.X ? x : axis === ColliderShapeUpAxis.Y ? y : z);
   } else if (shape instanceof BoxColliderShape) {
     kind = AbiLayout.COLLIDER_KIND_BOX;
-    data[offset + 7] = 0.5 * shape.size.x * x;
-    data[offset + 8] = 0.5 * shape.size.y * y;
-    data[offset + 9] = 0.5 * shape.size.z * z;
+    data[dimsOff] = 0.5 * shape.size.x * x;
+    data[dimsOff + 1] = 0.5 * shape.size.y * y;
+    data[dimsOff + 2] = 0.5 * shape.size.z * z;
   } else if (shape instanceof MeshColliderShape) {
     kind = AbiLayout.COLLIDER_KIND_MESH;
-    data[offset + 8] = 0.05;
+    data[dimsOff + 1] = 0.05;
   }
   Quaternion.multiply(t.worldRotationQuaternion, _shapeRot, _shapeRot);
-  writeQuat(_shapeRot, frame, data, offset + 3);
+  writeQuat(_shapeRot, frame, data, rotOff);
   return kind;
 }
 
@@ -115,8 +124,8 @@ export function writeColliders(
   colOwners: SceneCollider[],
   colSources: (ColliderShape | Entity | null)[],
   dynBodies: (DynamicCollider | null)[],
-  coupling = 1,
-  frame: ClothSimFrame | null = null
+  coupling: number,
+  frame: ClothSimFrame | null
 ): number {
   const { words, floats, addresses } = views;
   let count = 0;
@@ -179,7 +188,7 @@ export function writeZones(
   views: ClothMemoryViews,
   windZones: readonly ClothWindZone[],
   scene: Scene,
-  frame: ClothSimFrame | null = null
+  frame: ClothSimFrame | null
 ): number {
   let count = 0;
   for (let i = 0, n = windZones.length; i < n; i++) {
@@ -210,18 +219,18 @@ function couplingScale(body: DynamicCollider | null, clothMass: number, invDt: n
 export function applyCouplingFeedback(
   views: ClothMemoryViews,
   dt: number,
-  colC: number,
+  colliderCount: number,
   colBodies: readonly (DynamicCollider | null)[],
   pins: readonly BoundPin[],
-  clothMass = 0,
-  frame: ClothSimFrame | null = null
+  clothMass: number,
+  frame: ClothSimFrame | null
 ): void {
   if (!(dt > 0)) return;
   const invDt = 1 / Math.max(dt, 1e-4);
   const { floats, addresses } = views;
   const colAddr = addresses[AbiLayout.SLOT_COLLIDER_IMPULSES];
   if (colAddr) {
-    for (let i = 0, base = colAddr >>> 2; i < colC; i++) {
+    for (let i = 0, base = colAddr >>> 2; i < colliderCount; i++) {
       const body = colBodies[i];
       const scale = couplingScale(body, clothMass, invDt);
       if (!scale) continue;

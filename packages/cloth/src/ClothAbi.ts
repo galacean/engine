@@ -258,17 +258,23 @@ export function sampleTargets(
 
 export function sampleReferencePose(views: ClothMemoryViews, ref: Entity, continuous: boolean): boolean {
   const base = views.addresses[AbiLayout.SLOT_PARAMS] >>> 2;
-  const p = base + AbiLayout.PARAM_CURRENT_PIVOT;
-  ref.transform.worldPosition.copyToArray(views.floats, p);
-  ref.transform.worldRotationQuaternion.copyToArray(views.floats, p + 3);
-  return syncFloats(views.floats, base + AbiLayout.PARAM_PREVIOUS_PIVOT, p, 7, !continuous);
+  const pivotOff = base + AbiLayout.PARAM_CURRENT_PIVOT;
+  ref.transform.worldPosition.copyToArray(views.floats, pivotOff);
+  ref.transform.worldRotationQuaternion.copyToArray(views.floats, base + AbiLayout.PARAM_CURRENT_ROTATION);
+  return syncFloats(
+    views.floats,
+    base + AbiLayout.PARAM_PREVIOUS_PIVOT,
+    pivotOff,
+    AbiLayout.PARAM_CURRENT_PIVOT - AbiLayout.PARAM_PREVIOUS_PIVOT,
+    !continuous
+  );
 }
 
 export function writeParams(
   views: ClothMemoryViews,
   params: Cloth,
   inertiaActive: boolean,
-  frame: ClothSimFrame | null = null
+  frame: ClothSimFrame | null
 ): void {
   if (!(params.solverFrequency > 0 && Number.isFinite(params.solverFrequency)))
     throw new Error("Cloth solverFrequency must be finite and positive.");
@@ -328,43 +334,54 @@ function stepQuat(floats: Float32Array, dst: number, curOff: number, t: number):
 export function advanceHistory(
   views: ClothMemoryViews,
   inertiaActive: boolean,
-  pinC: number,
-  tgtC: number,
-  colC: number,
+  pinCount: number,
+  targetCount: number,
+  colliderCount: number,
   t: number
 ): void {
   const { floats, words, addresses } = views;
   if (inertiaActive) {
     const p = (addresses[AbiLayout.SLOT_PARAMS] >>> 2) + AbiLayout.PARAM_PREVIOUS_PIVOT;
-    stepVec(floats, p, 7, 3, t);
-    stepQuat(floats, p + 3, 7, t);
+    const pivotDelta = AbiLayout.PARAM_CURRENT_PIVOT - AbiLayout.PARAM_PREVIOUS_PIVOT;
+    const pivotRotOff = AbiLayout.PARAM_PREVIOUS_ROTATION - AbiLayout.PARAM_PREVIOUS_PIVOT;
+    stepVec(floats, p, pivotDelta, 3, t);
+    stepQuat(floats, p + pivotRotOff, pivotDelta, t);
   }
+  const pinDelta = AbiLayout.PIN_CURRENT - AbiLayout.PIN_PREVIOUS;
   for (
     let i = 0, p = (addresses[AbiLayout.SLOT_PINS] >>> 2) + AbiLayout.PIN_PREVIOUS;
-    i < pinC;
+    i < pinCount;
     i++, p += AbiLayout.STRIDE_PIN
   )
-    stepVec(floats, p, 3, 3, t);
+    stepVec(floats, p, pinDelta, 3, t);
+  const targetDelta = AbiLayout.TARGET_CURRENT - AbiLayout.TARGET_PREVIOUS;
+  const normalOff = AbiLayout.TARGET_PREVIOUS_NORMAL - AbiLayout.TARGET_PREVIOUS;
+  const normalDelta = AbiLayout.TARGET_CURRENT_NORMAL - AbiLayout.TARGET_PREVIOUS_NORMAL;
   for (
     let i = 0, p = (addresses[AbiLayout.SLOT_TARGETS] >>> 2) + AbiLayout.TARGET_PREVIOUS;
-    i < tgtC;
+    i < targetCount;
     i++, p += AbiLayout.STRIDE_TARGET
   ) {
-    stepVec(floats, p, 3, 3, t);
-    stepVec(floats, p + 6, 3, 3, t);
+    stepVec(floats, p, targetDelta, 3, t);
+    stepVec(floats, p + normalOff, normalDelta, 3, t);
   }
+  const colDelta = AbiLayout.COLLIDER_CURRENT_CENTER - AbiLayout.COLLIDER_PREVIOUS_CENTER;
+  const colRotOff = AbiLayout.COLLIDER_PREVIOUS_ROTATION - AbiLayout.COLLIDER_PREVIOUS_CENTER;
+  const colDimsOff = AbiLayout.COLLIDER_PREVIOUS_DIMS - AbiLayout.COLLIDER_PREVIOUS_CENTER;
+  const colCurDimsOff = AbiLayout.COLLIDER_CURRENT_DIMS - AbiLayout.COLLIDER_PREVIOUS_CENTER;
+  const colEndOff = AbiLayout.STRIDE_COLLIDER - AbiLayout.COLLIDER_PREVIOUS_CENTER;
   for (
     let i = 0, p = (addresses[AbiLayout.SLOT_COLLIDERS] >>> 2) + AbiLayout.COLLIDER_PREVIOUS_CENTER;
-    i < colC;
+    i < colliderCount;
     i++, p += AbiLayout.STRIDE_COLLIDER
   ) {
-    stepVec(floats, p, 10, 3, t);
+    stepVec(floats, p, colDelta, 3, t);
     if (
       t !== 1 &&
       (words[p - AbiLayout.COLLIDER_PREVIOUS_CENTER] & AbiLayout.COLLIDER_KIND_MASK) < AbiLayout.COLLIDER_KIND_CONVEX
     )
-      stepVec(floats, p + 7, 10, 3, t);
-    else floats.copyWithin(p + 7, p + 17, p + 20);
-    stepQuat(floats, p + 3, 10, t);
+      stepVec(floats, p + colDimsOff, colDelta, 3, t);
+    else floats.copyWithin(p + colDimsOff, p + colCurDimsOff, p + colEndOff);
+    stepQuat(floats, p + colRotOff, colDelta, t);
   }
 }
