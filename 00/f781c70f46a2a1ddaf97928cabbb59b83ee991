@@ -1,0 +1,62 @@
+packages/ai-chat/src/ai-chat/README.md
+  s_65a341bd85523c::t_b4654de422300b 450-452
+  s_65a341bd85523c::t_7b99b656899852 448
+  s_65a341bd85523c::t_1752b88907174b 453-454
+packages/ai-chat/src/ai-chat/asr.ts
+  s_65a341bd85523c::t_2e021e403bc1d5 104-118,120-121,162-163,179,215,217-219,221-222,225-229,232-233,260-261,273-274,290-327,390,599,813,819,826-839,842,862-864,866,871-873
+  s_65a341bd85523c::t_7b99b656899852 392,865,867-870,882
+  s_65a341bd85523c::t_b4654de422300b 493-495,806-807,809-812,820-825,857-858
+  s_65a341bd85523c::t_f8359e1cfb6aae 328-330
+  s_65a341bd85523c::t_d03eee8f127583 387-389
+  s_65a341bd85523c::t_9b21ce40681f5a 391
+  s_65a341bd85523c::t_6eb6c5049843d1 393-395
+  s_65a341bd85523c::t_519e6be3665685 496
+  s_65a341bd85523c::t_f06dc36cbf0630 596-598
+  s_65a341bd85523c::t_58446ca2b6e789 600-602
+  s_65a341bd85523c::t_56eeec4cf7cf00 843
+  s_65a341bd85523c::t_5ac2dfe3909263 859
+  s_65a341bd85523c::t_83a844ad07247c 874
+  s_65a341bd85523c::t_be7a6c13aa3f73 883
+world/tests/seed-world/SeedWorldVoiceHudController.spec.ts
+  s_65a341bd85523c::t_bb026ade5ae80e 618,645,649,657,665,668,670,673,676,703,712-713,716,743,748,750,838,841,857,878,967-968,971,987
+world/demos/seed-world/storage/SharedWorldStorage.ts
+  s_65a341bd85523c::t_b4654de422300b 37-39,41-43,45-46,49-51,53
+  s_65a341bd85523c::t_150f1876691d4b 24-36,47,58-86,88-89,136,276-283,336-341,344,484-496,503,505-510,529,531,548,618-636,886,888
+  s_65a341bd85523c::t_d44ed576732025 22-23
+  s_65a341bd85523c::t_61ac0a5085fb1e 40
+  s_65a341bd85523c::t_46ece5e0c5130b 44
+  s_65a341bd85523c::t_6a7833f48820f0 48
+  s_65a341bd85523c::t_3dcff19a9bd461 52
+  s_65a341bd85523c::t_9d70307822c887 54-57
+packages/ai-chat/tests/asr-native.spec.ts
+  s_65a341bd85523c::t_bb23d382f52ea8 10-12,86,96,122,134,142-145,148,163-164,168,181,190,195,203,209,213,228,234,258,262,275,287,290,292,304,308,322,329,332,348,355,372,383,391,409,416,421-681
+  s_65a341bd85523c::t_f4925d08924bf3 682-684
+packages/farming/src/farming/application/FarmingService.ts
+  s_65a341bd85523c::t_b4654de422300b 1187
+  s_65a341bd85523c::t_25a07b4af22e69 1188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "00f781c70f46a2a1ddaf97928cabbb59b83ee991",
+  "prompts": {},
+  "sessions": {
+    "s_65a341bd85523c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e82-8393-7a32-9c17-def76596ca67",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_150f1876691d4b": 12,
+    "t_2e021e403bc1d5": 12,
+    "t_7b99b656899852": 32,
+    "t_b151e7f66d4771": 40,
+    "t_b4654de422300b": 43,
+    "t_bb026ade5ae80e": 32,
+    "t_bb23d382f52ea8": 32
+  }
+}
