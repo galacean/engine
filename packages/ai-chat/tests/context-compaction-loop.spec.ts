@@ -287,39 +287,39 @@ it("applies telemetry-adaptive session compaction budgets and steps up only on a
   expect(request.mock.calls[1][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 120_000,
-    targetTokens: 50_000
+    triggerTokens: 64_000,
+    targetTokens: 24_000
   });
   expect(request.mock.calls[2][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 160_000,
-    targetTokens: 50_000
+    triggerTokens: 88_000,
+    targetTokens: 24_000
   });
 
-  // 128K window: adaptive budget and post-compaction step-up clamp strictly to floor(128_000 * 0.8) = 102_400.
+  // 64K window: adaptive budget and post-compaction step-up clamp strictly to floor(64_000 * 0.8) = 51_200.
   request.mockReset();
-  request.mockResolvedValueOnce({ ...tool("a"), telemetry: { inputLimitTokens: 128_000 } });
+  request.mockResolvedValueOnce({ ...tool("a"), telemetry: { inputLimitTokens: 64_000 } });
   request.mockResolvedValueOnce({
     ...tool("b"),
-    telemetry: { inputLimitTokens: 128_000 },
-    contextCompaction: compact(3, "128k summary")
+    telemetry: { inputLimitTokens: 64_000 },
+    contextCompaction: compact(3, "64k summary")
   });
   request.mockResolvedValueOnce(final());
-  const session128 = new AIChatSession({ agent: createTestAgentLoop({ tools: [], definition }) });
-  await session128.run("128k task");
+  const session64 = new AIChatSession({ agent: createTestAgentLoop({ tools: [], definition }) });
+  await session64.run("64k task");
   expect(request.mock.calls[0][0].contextCompaction).toEqual({ version: 2, protectedPrefixLength: 3 });
   expect(request.mock.calls[1][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 102_400,
-    targetTokens: 50_000
+    triggerTokens: 51_200,
+    targetTokens: 24_000
   });
   expect(request.mock.calls[2][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 102_400,
-    targetTokens: 50_000
+    triggerTokens: 51_200,
+    targetTokens: 24_000
   });
 });
 

@@ -19,9 +19,74 @@ import {
 import { WorldSaveCompression } from "./WorldSaveCompression";
 import type { PublishedWorldAssets } from "./PublishedWorldAssets";
 
+const RETRYABLE_STORAGE_ERROR = Symbol("shared-world-retryable-save-error");
+
+// ASAP rejects these requests during SQL validation, before attempting a database write.
+const NON_RETRYABLE_DB_CODES = new Set([
+  "PERMISSION_DENIED",
+  "INVALID_SQL_SYNTAX",
+  "FORBIDDEN_OPERATION",
+  "TABLE_NOT_FOUND",
+  "COLUMN_NOT_MODIFIABLE",
+  "INSERT_CHECK_FAILED",
+  "VERSION_INCOMPATIBLE",
+  "UNSUPPORTED_OPERATION",
+  "MISSING_DEFAULT_VALUE"
+]);
+
+function isPermanentPublicDbError(message: string): boolean {
+  // ASAP's public SDK errors may omit code and put the driver number at the start of message.
+  // Duplicate keys (1062) still need a read-back to reconcile an uncertain INSERT.
+  return (
+    /^\((?:1048|1054|1064|1406)\) /.test(message) ||
+    message === "SQL 解析失败，请检查语法及当前支持的 SQL 写法。" ||
+    message === "数据表已存在，请读取并复用当前表结构。"
+  );
+}
+
+function classifyDbError(error: unknown): unknown {
+  if (typeof error === "object" && error !== null) {
+    if (
+      ("code" in error && typeof error.code === "string" && NON_RETRYABLE_DB_CODES.has(error.code)) ||
+      ("message" in error && typeof error.message === "string" && isPermanentPublicDbError(error.message))
+    ) {
+      return error;
+    }
+    (error as Record<symbol, unknown>)[RETRYABLE_STORAGE_ERROR] = true;
+    return error;
+  }
+  return createRetryableSaveError(String(error));
+}
+
+function createDbError(message: string, code?: string): unknown {
+  const error = new Error(message);
+  return classifyDbError(code ? Object.assign(error, { code }) : error);
+}
+
+function createRetryableSaveError(message: string): Error {
+  return Object.assign(new Error(message), { [RETRYABLE_STORAGE_ERROR]: true });
+}
+
+/**
+ * Opt-in retry classification: only transient DB/transport I/O failures and
+ * unconfirmed write counts are marked retryable. Deterministic integrity,
+ * missing-part, checksum, schema, optimistic-lock, read-only, and sequence-cap
+ * errors stop automatic background retries immediately.
+ */
+export function isRetryableSharedWorldSaveError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    RETRYABLE_STORAGE_ERROR in error &&
+    (error as Record<symbol, unknown>)[RETRYABLE_STORAGE_ERROR] === true
+  );
+}
+
+type WorldDbResult<T> = { success: boolean; data?: T; message?: string; code?: string };
+
 export interface WorldDb {
-  query(input: Statement, signal?: AbortSignal): Promise<{ success: boolean; data?: Record<string, unknown>[]; message?: string }>;
-  execute(input: Statement): Promise<{ success: boolean; data?: { rowsAffected?: number }; message?: string }>;
+  query(input: Statement, signal?: AbortSignal): Promise<WorldDbResult<Record<string, unknown>[]>>;
+  execute(input: Statement): Promise<WorldDbResult<{ rowsAffected?: number }>>;
   role(): Promise<{ success?: boolean; role?: string; data?: { role?: string }; message?: string }>;
   /** Shared database time, in Unix milliseconds. Standalone previews use session time. */
   persistentTime?(): Promise<number>;
@@ -68,6 +133,7 @@ const selectArchive =
   "SELECT payload AS payload FROM world_save WHERE generation = ? AND id <= ? AND part_no > ? ORDER BY id DESC LIMIT 1";
 const sealArchive = "UPDATE world_save SET payload = ?, part_no = ? WHERE id = ? AND part_no < ?";
 const selectHead = "SELECT payload AS payload FROM world_save WHERE id = ? LIMIT 2";
+const selectPart = "SELECT generation AS generation, part_no AS partNo, payload AS payload FROM world_save WHERE id = ? LIMIT 2";
 const insert = "INSERT INTO world_save (id, generation, part_no, payload) VALUES (?, ?, ?, ?)";
 const removeParts = "DELETE FROM world_save WHERE generation = ?";
 
@@ -207,8 +273,14 @@ export class SharedWorldStorage implements RuntimeProjectBackend {
 
   private static async rows(db: WorldDb, sql: string, binds: Statement["binds"], signal?: AbortSignal) {
     signal?.throwIfAborted();
-    const r = await abortable(db.query({ sql, binds, timeoutMs: 30000 }, signal), signal);
-    if (!r?.success || !Array.isArray(r.data)) throw new Error(r?.message || "读取世界存档失败");
+    let r: Awaited<ReturnType<WorldDb["query"]>>;
+    try {
+      r = await abortable(db.query({ sql, binds, timeoutMs: 30000 }, signal), signal);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      throw classifyDbError(error);
+    }
+    if (!r?.success || !Array.isArray(r.data)) throw createDbError(r?.message || "读取世界存档失败", r?.code);
     return r.data;
   }
   private static async readHead(db: WorldDb, signal?: AbortSignal) {
@@ -261,10 +333,15 @@ export class SharedWorldStorage implements RuntimeProjectBackend {
     );
   }
   private async execute(sql: string, binds: Statement["binds"]) {
-    const r = await this.db.execute({ sql, binds, timeoutMs: 30000 });
+    let r: Awaited<ReturnType<WorldDb["execute"]>>;
+    try {
+      r = await this.db.execute({ sql, binds, timeoutMs: 30000 });
+    } catch (error) {
+      throw classifyDbError(error);
+    }
     const n = r?.data?.rowsAffected;
     if (!r?.success || typeof n !== "number" || !Number.isSafeInteger(n) || n < 0)
-      throw new Error(r?.message || "世界存档写入失败");
+      throw createDbError(r?.message || "世界存档写入失败", r?.code);
     return n;
   }
   async load(id?: string): Promise<RuntimeProjectPackage | undefined> {
@@ -404,15 +481,33 @@ export class SharedWorldStorage implements RuntimeProjectBackend {
     if ((await sha256(decoded)) !== h.digest) throw new Error("世界存档校验失败");
     return decoded;
   }
+  private async hasExactPart(id: string, generation: string, partNo: number, payload: string): Promise<boolean> {
+    try {
+      const rows = await SharedWorldStorage.rows(this.db, selectPart, [id]);
+      return (
+        rows.length === 1 &&
+        rows[0].generation === generation &&
+        rows[0].partNo === partNo &&
+        rows[0].payload === payload
+      );
+    } catch {
+      return false;
+    }
+  }
   private async stage(bytes: Uint8Array, digest: string, staged: string[], text?: string): Promise<BlockRef> {
     const revision = crypto.randomUUID();
     const compressed = await this.compression.compress(bytes, text);
     const parts = Math.ceil(compressed.length / bytesPerPart);
     staged.push(revision);
     for (let i = 0; i < parts; i++) {
+      const id = revision + "-" + i;
       const payload = toBase64(compressed.subarray(i * bytesPerPart, (i + 1) * bytesPerPart));
-      if ((await this.execute(insert, [revision + "-" + i, revision, i, payload])) !== 1)
-        throw new Error("存档分块未写入");
+      try {
+        if ((await this.execute(insert, [id, revision, i, payload])) !== 1)
+          throw createRetryableSaveError("存档分块未写入");
+      } catch (error) {
+        if (!isRetryableSharedWorldSaveError(error) || !(await this.hasExactPart(id, revision, i, payload))) throw error;
+      }
     }
     return { revision, parts, digest };
   }
@@ -431,8 +526,9 @@ export class SharedWorldStorage implements RuntimeProjectBackend {
     const id = archiveId(version);
     try {
       if (await this.execute(insert, [id, archiveGeneration, 0, "{}"]) !== 1)
-        throw new Error("世界版本入口未写入");
+        throw createRetryableSaveError("世界版本入口未写入");
     } catch (error) {
+      if (!isRetryableSharedWorldSaveError(error)) throw error;
       const rows = await SharedWorldStorage.rows(this.db, selectHead, [id]);
       if (rows.length !== 1) throw error;
     }
@@ -449,7 +545,7 @@ export class SharedWorldStorage implements RuntimeProjectBackend {
       const rows = await SharedWorldStorage.rows(this.db, selectHead, [archiveId(version)]);
       if (rows.length !== 1 || typeof rows[0].payload !== "string" ||
           (parseStoredHead(rows[0].payload).sequence ?? 0) < sequence)
-        throw new Error("旧版世界存档未封存");
+        throw createRetryableSaveError("旧版世界存档未封存");
     }
     const pinned = new Set(existingPins);
     pinned.add(head.revision);
@@ -519,8 +615,25 @@ export class SharedWorldStorage implements RuntimeProjectBackend {
     const id = "gc-" + state.revision;
     const payload = JSON.stringify({ count, notBefore: this.db.persistentTime ? state.notBefore : undefined });
     const updated = await this.execute("UPDATE world_save SET payload = ? WHERE id = ?", [payload, id]);
-    if (!updated && !this.closed && this.collection === state)
-      await this.execute(insert, [id, state.revision, -1, payload]);
+    if (!updated && !this.closed && this.collection === state) {
+      try {
+        await this.execute(insert, [id, state.revision, -1, payload]);
+      } catch (error) {
+        if (this.closed || this.collection !== state) return;
+        let recovered = false;
+        try {
+          if (await this.execute("UPDATE world_save SET payload = ? WHERE id = ?", [payload, id])) {
+            recovered = true;
+          } else {
+            const rows = await SharedWorldStorage.rows(this.db, selectHead, [id]);
+            recovered = rows.length === 1 && rows[0].payload === payload;
+          }
+        } catch {
+          recovered = false;
+        }
+        if (!recovered) throw error;
+      }
+    }
   }
 
   private setCollection(revision: string, retired: RetiredGeneration[], restoreCursor: boolean, collected = 0) {
@@ -770,8 +883,9 @@ export class SharedWorldStorage implements RuntimeProjectBackend {
               "world",
               previous
             ]);
-      if (changed !== 1) throw new Error("世界存档索引未更新");
+      if (changed !== 1) throw createRetryableSaveError("世界存档索引未更新");
     } catch (error) {
+      if (!isRetryableSharedWorldSaveError(error)) throw error;
       // A zero-row retry or duplicate initial INSERT can mean the first request already committed.
       const actual = await SharedWorldStorage.readHead(this.db);
       if (actual !== next) {

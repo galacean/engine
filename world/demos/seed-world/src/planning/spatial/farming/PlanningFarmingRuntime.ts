@@ -15,6 +15,7 @@ import {
 } from "./PlanningFarmWaterSupply.ts";
 import {
   PLANNING_FARM_BACKGROUND_APPROXIMATE_THRESHOLD_MS,
+  PLANNING_FARM_CHECKPOINT_INTERVAL_MS,
   PLANNING_FARM_OFFLINE_MAX_CATCH_UP_MS,
   PlanningFarmClock,
   resolvePlanningOfflineElapsedMs
@@ -213,6 +214,7 @@ export class PlanningFarmingRuntime {
           captureWaterSupply: () => this.waterSupply.capture(area.farmId),
           sampleEnvironment: () => planningFarmEnvironment(this.options.readEnvironment?.()),
           autoAdvance: true,
+          checkpointIntervalMs: PLANNING_FARM_CHECKPOINT_INTERVAL_MS,
           offlineCatchUp: {
             mode: "approximate",
             maximumCatchUpMs: PLANNING_FARM_OFFLINE_MAX_CATCH_UP_MS,

@@ -5,6 +5,12 @@ export interface RuntimeProjectPersistenceOptions {
   maxWaitMs?: number;
   /** Retry a failed checkpoint at this interval until the first successful save. */
   initialRetryIntervalMs?: number;
+  /** Retry any failed checkpoint automatically, backing off exponentially from this interval. */
+  retryIntervalMs?: number;
+  /** Upper bound for automatic failure retry backoff. Defaults to retryIntervalMs. */
+  maxRetryIntervalMs?: number;
+  /** Return false to stop automatic retries for terminal/unrecoverable errors such as optimistic-lock conflicts. */
+  shouldRetry?: (error: unknown) => boolean;
 }
 
 export interface RuntimeProjectPersistenceStatus {
@@ -17,7 +23,7 @@ export interface RuntimeProjectPersistenceStatus {
 /** Schedules checkpoints of the owner's current state, without retaining queued packages.
  * The save callback must synchronously capture its input before its first await.
  * At most one save is in flight. Later commits coalesce in the owner's current state.
- * Failures pause automatic saves unless the host enables initial checkpoint retries.
+ * Failures pause automatic saves unless the host enables initial or automatic checkpoint retries.
  */
 export class RuntimeProjectPersistence {
   private commitSeq = 0;
@@ -27,12 +33,16 @@ export class RuntimeProjectPersistence {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private active: Promise<void> | undefined;
   private failure: { error: unknown; retryAt?: number } | undefined;
+  private consecutiveFailures = 0;
   private disposed = false;
   private notificationPending = false;
   private readonly listeners = new Set<(status: RuntimeProjectPersistenceStatus) => void>();
   private readonly debounceMs: number;
   private readonly maxWaitMs: number;
   private readonly initialRetryIntervalMs?: number;
+  private readonly retryIntervalMs?: number;
+  private readonly maxRetryIntervalMs?: number;
+  private readonly shouldRetry?: (error: unknown) => boolean;
 
   constructor(
     private readonly save: () => Promise<void>,
@@ -41,6 +51,9 @@ export class RuntimeProjectPersistence {
     this.debounceMs = options.debounceMs ?? 250;
     this.maxWaitMs = options.maxWaitMs ?? 2000;
     this.initialRetryIntervalMs = options.initialRetryIntervalMs;
+    this.retryIntervalMs = options.retryIntervalMs;
+    this.maxRetryIntervalMs = options.maxRetryIntervalMs ?? options.retryIntervalMs;
+    this.shouldRetry = options.shouldRetry;
     if (
       !Number.isFinite(this.debounceMs) ||
       !Number.isFinite(this.maxWaitMs) ||
@@ -50,7 +63,14 @@ export class RuntimeProjectPersistence {
       (this.initialRetryIntervalMs !== undefined &&
         (!Number.isFinite(this.initialRetryIntervalMs) ||
           this.initialRetryIntervalMs < 1 ||
-          this.initialRetryIntervalMs > 0x7fffffff))
+          this.initialRetryIntervalMs > 0x7fffffff)) ||
+      (this.retryIntervalMs !== undefined &&
+        (!Number.isFinite(this.retryIntervalMs) || this.retryIntervalMs < 1 || this.retryIntervalMs > 0x7fffffff)) ||
+      (options.maxRetryIntervalMs !== undefined &&
+        (this.retryIntervalMs === undefined ||
+          !Number.isFinite(options.maxRetryIntervalMs) ||
+          options.maxRetryIntervalMs < this.retryIntervalMs ||
+          options.maxRetryIntervalMs > 0x7fffffff))
     ) {
       throw new Error("Invalid project persistence timing");
     }
@@ -86,6 +106,9 @@ export class RuntimeProjectPersistence {
     this.commitSeq++;
     this.lastDirtyAt = performance.now();
     this.firstDirtyAt ??= this.lastDirtyAt;
+    if (this.failure?.retryAt !== undefined && this.retryIntervalMs !== undefined) {
+      this.failure.retryAt = Math.min(this.failure.retryAt, this.lastDirtyAt + this.retryIntervalMs);
+    }
     this.schedule();
     this.notify();
     return this.commitSeq;
@@ -141,12 +164,13 @@ export class RuntimeProjectPersistence {
         this.firstDirtyAt = undefined;
         await this.save();
         this.savedSeq = target;
+        this.consecutiveFailures = 0;
       })
       .catch((error) => {
-        const retryAt =
-          this.savedSeq === 0 && this.initialRetryIntervalMs !== undefined
-            ? performance.now() + this.initialRetryIntervalMs
-            : undefined;
+        this.consecutiveFailures++;
+        const retryable = this.shouldRetry === undefined ? true : this.shouldRetry(error);
+        const retryDelayMs = retryable ? this.retryDelayMs() : undefined;
+        const retryAt = retryDelayMs === undefined ? undefined : performance.now() + retryDelayMs;
         this.failure = { error, retryAt };
         throw error;
       })
@@ -158,6 +182,15 @@ export class RuntimeProjectPersistence {
     this.active = task;
     this.notify();
     return task;
+  }
+
+  private retryDelayMs(): number | undefined {
+    if (this.savedSeq === 0 && this.initialRetryIntervalMs !== undefined) {
+      return this.initialRetryIntervalMs;
+    }
+    if (this.retryIntervalMs === undefined) return undefined;
+    const exponent = Math.min(this.consecutiveFailures - 1, 30);
+    return Math.min(this.maxRetryIntervalMs ?? this.retryIntervalMs, this.retryIntervalMs * 2 ** exponent);
   }
 
   private clearTimer(): void {

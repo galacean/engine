@@ -101,15 +101,24 @@ export interface AsrClient {
   destroy(): void;
 }
 
+type NativeAsrStartOptions = {
+  lang?: string;
+  interim?: boolean;
+  continuous?: boolean;
+  onText: (payload: AsrTextPayload) => void;
+  onError?: (error: AsrError) => void;
+  onEnd?: (reason: "stop" | "abort" | "error", sessionId: string) => void;
+};
+
+type NativeAsrSession = {
+  started: Promise<void>;
+  stop(): Promise<void>;
+  abort(): Promise<boolean>;
+};
+
 type NativeAsrApi = {
-  start(options: {
-    lang?: string;
-    interim?: boolean;
-    continuous?: boolean;
-    onText: (payload: AsrTextPayload) => void;
-    onError?: (error: AsrError) => void;
-    onEnd?: (reason: "stop" | "abort" | "error", sessionId: string) => void;
-  }): Promise<void>;
+  start(options: NativeAsrStartOptions): Promise<void>;
+  startSession?(options: NativeAsrStartOptions): NativeAsrSession;
   stop(): Promise<void>;
   abort?(): Promise<void>;
 };
@@ -150,6 +159,8 @@ type ProviderSession = {
   readonly released: Promise<ProviderRelease>;
   requestStop(): Promise<void>;
   requestAbort(): Promise<void>;
+  /** Reissues cleanup against the same session while awaiting confirmed release. */
+  retryAbort?(): Promise<void>;
 };
 
 type AsrProvider = {
@@ -165,6 +176,7 @@ type TimedPromiseResult<T> =
 
 const ASR_FINALIZATION_TIMEOUT_MILLISECONDS = 20_000;
 const ASR_ABORT_TIMEOUT_MILLISECONDS = 5_000;
+const ASR_RECOVERY_ABORT_TIMEOUT_MILLISECONDS = 2_000;
 const MAX_ASR_DIAGNOSTIC_EVENTS = 96;
 let nextSessionId = 0;
 
@@ -200,17 +212,25 @@ class DefaultAsrClient implements AsrClient {
 
   start(options: AsrStartOptions): AsrSession {
     if (this._destroyed) throw new Error("ASR client has been destroyed");
+    let recoveringSession: ManagedAsrSession | undefined;
     if (this._activeSession) {
-      if (this._activeSession.settled) {
+      if (this._activeSession.canRecoverFromFailedCleanup) {
+        recoveringSession = this._activeSession;
+      } else if (this._activeSession.settled) {
         throw createError("ASR_CLEANUP_PENDING", "上一轮语音识别仍在清理，暂时不能开始新会话");
+      } else {
+        throw createError("ASR_BUSY", "已有语音识别正在进行");
       }
-      throw createError("ASR_BUSY", "已有语音识别正在进行");
     }
-    const session = new ManagedAsrSession(this._providerResolution, options, this._diagnostics);
-    this._diagnostics.record("session.created", { sessionId: session.id });
+    const session = new ManagedAsrSession(this._providerResolution, options, this._diagnostics, recoveringSession);
+    this._diagnostics.record("session.created", {
+      sessionId: session.id,
+      recoveringFromSessionId: recoveringSession?.id
+    });
     this._activeSession = session;
     void session.released.then(() => {
-      if (this._activeSession === session) this._activeSession = undefined;
+      if (this._activeSession !== session) return;
+      this._activeSession = recoveringSession && !recoveringSession.releasedSettled ? recoveringSession : undefined;
     });
     return session;
   }
@@ -237,6 +257,8 @@ class ManagedAsrSession implements AsrSession {
   private _providerStartState: "pending" | "started" | "failed" = "pending";
   private _nativeAbortRequested = false;
   private _pendingLateTimeoutCleanup = false;
+  private _cleanupFailed = false;
+  private _recoveryPromise: Promise<boolean> | undefined;
   private _released = false;
   private _abortFailure: AsrError | undefined;
   private _providerFailure: AsrError | undefined;
@@ -248,7 +270,8 @@ class ManagedAsrSession implements AsrSession {
   constructor(
     providerResolution: Promise<ProviderResolution>,
     private readonly _options: AsrStartOptions,
-    private readonly _diagnostics: AsrDiagnosticsRecorder
+    private readonly _diagnostics: AsrDiagnosticsRecorder,
+    private readonly _recoveringSession?: ManagedAsrSession
   ) {
     this.ready = this._readyDeferred.promise;
     this.done = this._doneDeferred.promise;
@@ -262,6 +285,53 @@ class ManagedAsrSession implements AsrSession {
 
   get settled(): boolean {
     return this._state === "terminal";
+  }
+
+  get releasedSettled(): boolean {
+    return this._released;
+  }
+
+  get recoveryInFlight(): Promise<boolean> | undefined {
+    return this._recoveryPromise;
+  }
+
+  get canRecoverFromFailedCleanup(): boolean {
+    return this.settled && !this._released && this._cleanupFailed && !!this._providerSession?.retryAbort;
+  }
+
+  recoverCleanup(): Promise<boolean> {
+    if (this._released) return Promise.resolve(true);
+    if (this._recoveryPromise) return this._recoveryPromise;
+    const providerSession = this._providerSession;
+    if (!providerSession?.retryAbort) return Promise.resolve(false);
+    const retryAbort = providerSession.retryAbort;
+
+    this._diagnostics.record("session.quarantine_recovery_started", { sessionId: this.id });
+    const recovery = (async () => {
+      void Promise.resolve()
+        .then(retryAbort)
+        .catch((error) => {
+          this._diagnostics.record("session.quarantine_recovery_abort_failed", {
+            sessionId: this.id,
+            error: serializeDiagnosticError(error)
+          });
+        });
+      const result = await settlePromiseWithTimeout(providerSession.released, ASR_RECOVERY_ABORT_TIMEOUT_MILLISECONDS);
+      if (result.status !== "fulfilled") {
+        this._recoveryPromise = undefined;
+        this._diagnostics.record(
+          result.status === "timed-out"
+            ? "session.quarantine_recovery_timed_out"
+            : "session.quarantine_recovery_release_failed",
+          { sessionId: this.id }
+        );
+        return false;
+      }
+      this._diagnostics.record("session.quarantine_recovered", { sessionId: this.id });
+      return true;
+    })();
+    this._recoveryPromise = recovery;
+    return recovery;
   }
 
   async stop(): Promise<AsrSessionOutcome> {
@@ -287,7 +357,7 @@ class ManagedAsrSession implements AsrSession {
     const providerSession = this._providerSession;
     if (!providerSession) {
       this._settle({ status: "aborted", sessionId: this.id, text: "", reason: "abort" });
-      this._markReleased();
+      this._markReleasedAfterRecovery();
       return this.done;
     }
     this._abortProvider(providerSession);
@@ -304,10 +374,25 @@ class ManagedAsrSession implements AsrSession {
         error: serializeDiagnosticError(error)
       });
       this._fail(normalizeAsrError(error, this.id));
-      this._markReleased();
+      this._markReleasedAfterRecovery();
       return;
     }
-    if (this._state === "terminal" || this._state === "aborting") return;
+    if (this._isCancelledOrTerminal()) return;
+    if (this._recoveringSession) {
+      const recovered = await this._recoveringSession.recoverCleanup();
+      if (this._isCancelledOrTerminal()) return;
+      if (!recovered) {
+        this._fail({
+          error: "engine",
+          message: "上一轮麦克风仍在清理，请稍候重试。",
+          fatal: true,
+          sessionId: this.id,
+          code: "ASR_CLEANUP_PENDING"
+        });
+        this._markReleased();
+        return;
+      }
+    }
     if (resolution.available === false) {
       this._diagnostics.record("session.provider_unavailable", {
         sessionId: this.id,
@@ -355,7 +440,7 @@ class ManagedAsrSession implements AsrSession {
         this._providerStartState = "started";
         if (this._state === "terminal") {
           if (this._pendingLateTimeoutCleanup && !this._released) {
-            void this._invokeNativeAbortOnce(providerSession).catch(() => undefined);
+            void this._runLateTimeoutAbortCleanup(providerSession);
           }
           return;
         }
@@ -405,15 +490,10 @@ class ManagedAsrSession implements AsrSession {
     this._markReleased();
     if (this._state === "terminal") return;
     if (this._state === "aborting") {
-      if (this._providerStartState !== "started" && !this._abortFailure) {
-        this._settle({ status: "aborted", sessionId: this.id, text: "", reason: "abort" });
-        return;
-      }
-      const failure = this._abortFailure ?? this._providerFailure ?? release.error;
-      if (failure) {
-        this._fail(failure, true);
-      } else if (release.reason === "error") {
-        this._fail(this._createUnexpectedEndError(), true);
+      // A terminal recognition error can follow a successful cancellation. Release is
+      // confirmed here; preserve only a failure that made us enter cleanup.
+      if (this._abortFailure) {
+        this._fail(this._abortFailure, true);
       } else {
         this._settle({ status: "aborted", sessionId: this.id, text: "", reason: "abort" });
       }
@@ -466,7 +546,7 @@ class ManagedAsrSession implements AsrSession {
         // Provider resolution has not crossed begin(), so this session never
         // acquired a microphone resource. A late resolution observes the
         // terminal state and cannot acquire one afterwards.
-        this._markReleased();
+        this._markReleasedAfterRecovery();
         return;
       }
       if (this._providerStartState === "pending") {
@@ -508,8 +588,21 @@ class ManagedAsrSession implements AsrSession {
       return;
     }
     if (cleanupResult.status === "rejected" && abortRejection === undefined) abortRejection = cleanupResult.reason;
+    this._cleanupFailed = true;
     const cleanupError = this._createAbortCleanupError(abortRejection);
     this._fail(cleanupError, true);
+  }
+
+  private async _runLateTimeoutAbortCleanup(providerSession: ProviderSession): Promise<void> {
+    const abortRequest = this._invokeNativeAbortOnce(providerSession);
+    void abortRequest.catch(() => undefined);
+    const cleanupResult = await settlePromiseWithTimeout(providerSession.released, ASR_ABORT_TIMEOUT_MILLISECONDS);
+    if (this._released) return;
+    if (cleanupResult.status === "fulfilled") {
+      this._handleProviderRelease(cleanupResult.value);
+      return;
+    }
+    this._cleanupFailed = true;
   }
 
   private _abortProvider(providerSession: ProviderSession, failure?: AsrError): void {
@@ -552,6 +645,7 @@ class ManagedAsrSession implements AsrSession {
 
   private _handleProviderReleaseContractFailure(error: unknown): void {
     if (this._state === "terminal") return;
+    this._cleanupFailed = true;
     const normalized = normalizeAsrError(error, this.id);
     this._fail(
       {
@@ -570,8 +664,8 @@ class ManagedAsrSession implements AsrSession {
       sessionId: this.id,
       error: serializeDiagnosticError(error)
     });
-    this._providerFailure = normalizeAsrError(error, this.id);
     if (this._state === "aborting") return;
+    this._providerFailure = normalizeAsrError(error, this.id);
     if (this._state !== "stopping") this._state = "stopping";
     this._startFinalizationTimeout();
   }
@@ -648,6 +742,19 @@ class ManagedAsrSession implements AsrSession {
     this._doneDeferred.resolve(outcome);
   }
 
+  private _isCancelledOrTerminal(): boolean {
+    return this._state === "terminal" || this._state === "aborting";
+  }
+
+  private _markReleasedAfterRecovery(): void {
+    const pending = this._recoveringSession?.recoveryInFlight;
+    if (!pending) {
+      this._markReleased();
+      return;
+    }
+    void pending.finally(() => this._markReleased());
+  }
+
   private _markReleased(): void {
     this._released = true;
     this._releasedDeferred.resolve(undefined);
@@ -696,79 +803,84 @@ function createNativeProvider(nativeAsr: NativeAsrApi, diagnostics: AsrDiagnosti
     begin(_id, options, callbacks) {
       diagnostics.record("native.start_invoked", { sessionId: _id });
       const released = createDeferred<ProviderRelease>();
+      const started = createDeferred<void>();
+      let startConfirmed = false;
       let releasePublished = false;
+      const confirmStart = () => {
+        if (startConfirmed) return;
+        startConfirmed = true;
+        started.resolve();
+      };
       const publishRelease = (reason: ProviderRelease["reason"], error?: AsrError) => {
         if (releasePublished) return;
         releasePublished = true;
         released.resolve({ reason, error });
       };
+      const nativeOptions: NativeAsrStartOptions = {
+        ...options,
+        onText: ({ text, seq, isFinal }) => {
+          if (releasePublished) return;
+          // A result proves this recording started, even if its bridge reply is lost.
+          confirmStart();
+          callbacks.onText({ text, seq, isFinal });
+        },
+        onError: (error) => {
+          diagnostics.record("native.on_error", {
+            sessionId: _id,
+            error: serializeDiagnosticError(error)
+          });
+          callbacks.onError(error);
+        },
+        onEnd: (reason) => {
+          diagnostics.record("native.on_end", { sessionId: _id, reason });
+          publishRelease(reason);
+        }
+      };
+      let nativeSession: NativeAsrSession | undefined;
       let startCall: Promise<void>;
       try {
-        startCall = nativeAsr.start({
-          ...options,
-          onText: ({ text, seq, isFinal }) => callbacks.onText({ text, seq, isFinal }),
-          onError: (error) => {
-            diagnostics.record("native.on_error", {
-              sessionId: _id,
-              error: serializeDiagnosticError(error)
-            });
-            callbacks.onError(error);
-          },
-          onEnd: (reason) => {
-            diagnostics.record("native.on_end", { sessionId: _id, reason });
-            publishRelease(reason);
-          }
-        });
+        nativeSession = nativeAsr.startSession?.(nativeOptions);
+        startCall = nativeSession ? nativeSession.started : nativeAsr.start(nativeOptions);
       } catch (error) {
-        const normalized = normalizeAsrError(error, _id);
-        publishRelease("error", normalized);
-        return {
-          started: Promise.reject(error),
-          released: released.promise,
-          requestStop: () => nativeAsr.stop(),
-          requestAbort: () => (nativeAsr.abort ? nativeAsr.abort() : nativeAsr.stop())
-        };
+        startCall = Promise.reject(error);
       }
-      // `lingguang.asr.start()` resolves once microphone permission is granted and native
-      // recording actually starts, or rejects on permission/startup failure. Expose that
-      // real promise as `started` so cancellation during permission prompts waits for
-      // startup to settle before issuing native `abort()`.
-      const started = Promise.resolve(startCall).then(
+      void Promise.resolve(startCall).then(
         () => {
           diagnostics.record("native.start_resolved", { sessionId: _id });
+          confirmStart();
         },
         (error) => {
           diagnostics.record("native.start_rejected", {
             sessionId: _id,
             error: serializeDiagnosticError(error)
           });
-          const normalized = normalizeAsrError(error, _id);
-          publishRelease("error", normalized);
-          throw error;
+          if (startConfirmed) return;
+          publishRelease("error", normalizeAsrError(error, _id));
+          started.reject(error);
         }
       );
+      const requestAbort = async () => {
+        if (releasePublished) return;
+        diagnostics.record("native.abort_invoked", {
+          sessionId: _id,
+          fallbackToStop: !nativeSession
+        });
+        // Both legacy methods cancel recognition. stop() keeps the session callback
+        // on rejection, so we can retry and wait for onEnd before starting again.
+        if (!nativeSession) return nativeAsr.stop();
+        if (!(await nativeSession.abort())) return;
+        diagnostics.record("native.abort_resolved", { sessionId: _id });
+        publishRelease("abort");
+      };
       return {
-        started,
+        started: started.promise,
         released: released.promise,
         requestStop: () => {
           diagnostics.record("native.stop_invoked", { sessionId: _id });
-          return nativeAsr.stop();
+          return nativeSession ? nativeSession.stop() : nativeAsr.stop();
         },
-        requestAbort: () => {
-          diagnostics.record("native.abort_invoked", {
-            sessionId: _id,
-            fallbackToStop: !nativeAsr.abort
-          });
-          if (!nativeAsr.abort) return nativeAsr.stop();
-          return nativeAsr.abort().then(() => {
-            // The deployed public bridge removes this session's callbacks after
-            // a successful abort, so no later onEnd("abort") can reach us.
-            // Its abort Promise is therefore the authoritative native release
-            // boundary; rejection still leaves the session quarantined.
-            diagnostics.record("native.abort_resolved", { sessionId: _id });
-            publishRelease("abort");
-          });
-        }
+        requestAbort,
+        retryAbort: requestAbort
       };
     }
   };

@@ -266,7 +266,7 @@ import {
 } from "./src/planning/spatial/runtime/PlanningWorldSource.ts";
 import { PlanningWorkerClient } from "./src/planning/semantic-study/PlanningWorkerClient.ts";
 import { seedWorldBootTrace } from "./src/SeedWorldBootTrace.ts";
-import { seedWorldMonitor } from "./src/SeedWorldMonitor.ts";
+import { formatMonitorError, getMonitorErrorCode, seedWorldMonitor } from "./src/SeedWorldMonitor.ts";
 
 /** Explicit opt-in host interface for acceptance & benchmark harnesses (registered via globalThis.__seedWorldOnDiagnosticHost). */
 export interface SeedWorldDiagnosticHost {
@@ -699,14 +699,13 @@ export async function mountSeedWorldDemo(
   const editorRestore: { pending?: { resumeWrites: () => void; migratingLegacy: boolean } } = {};
   let closeStage: "stop" | "save" | "release" = "stop";
   let closeSaveErrorReported = false;
-  let lastReportedFailedCommitSeq: number | undefined;
+  let lastReportedSaveFailure: { commitSeq: number; errorKey: string } | undefined;
   const reportCloseSaveFailure = (error: unknown) => {
     const status = runtimeProject?.persistenceStatus;
     const alreadyCounted =
       status !== undefined &&
       status.state === "failed" &&
-      lastReportedFailedCommitSeq !== undefined &&
-      status.commitSeq === lastReportedFailedCommitSeq;
+      status.commitSeq === lastReportedSaveFailure?.commitSeq;
     seedWorldMonitor.reportStorageEvent({
       action: "close_save_failed",
       commitSeq: status?.commitSeq,
@@ -1082,6 +1081,9 @@ export async function mountSeedWorldDemo(
             seedWorldMonitor.recordSaveSuccess();
           }
           prevSavedSeq = status.savedSeq;
+          if (lastReportedSaveFailure && status.savedSeq >= lastReportedSaveFailure.commitSeq) {
+            lastReportedSaveFailure = undefined;
+          }
           savingStartedAt = status.state === "saving" ? performance.now() : undefined;
         }
         if (status.state === "saving") {
@@ -1090,18 +1092,26 @@ export async function mountSeedWorldDemo(
           }
           if (prevSaveState === "failed") wasRetryingFailedSave = true;
         } else if (status.state === "failed" && prevSaveState !== "failed") {
-          lastReportedFailedCommitSeq = status.commitSeq;
-          seedWorldMonitor.reportStorageEvent({
-            action: "save_failed",
-            commitSeq: status.commitSeq,
-            savedSeq: status.savedSeq,
-            isPersistent: trackedProject.isPersistent,
-            readOnly: !trackedProject.canSave,
-            durationMs: savingStartedAt !== undefined ? performance.now() - savingStartedAt : undefined,
-            error: status.error
-          });
+          const error = status.error;
+          const { name, message } = formatMonitorError(error);
+          const errorKey = JSON.stringify([getMonitorErrorCode(error), name, message]);
+          const alreadyCounted = lastReportedSaveFailure?.commitSeq === status.commitSeq;
+          if (!alreadyCounted || lastReportedSaveFailure?.errorKey !== errorKey) {
+            lastReportedSaveFailure = { commitSeq: status.commitSeq, errorKey };
+            seedWorldMonitor.reportStorageEvent({
+              action: "save_failed",
+              commitSeq: status.commitSeq,
+              savedSeq: status.savedSeq,
+              isPersistent: trackedProject.isPersistent,
+              readOnly: !trackedProject.canSave,
+              durationMs: savingStartedAt !== undefined ? performance.now() - savingStartedAt : undefined,
+              error,
+              countInSession: !alreadyCounted
+            });
+          }
           savingStartedAt = undefined;
         } else if (status.state === "saved") {
+          lastReportedSaveFailure = undefined;
           savingStartedAt = undefined;
         }
         prevSaveState = status.state;
