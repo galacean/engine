@@ -28,24 +28,24 @@ import {
   ClothSession,
   ClothSkinnedConstraints,
   createSession,
+  isSessionSleeping,
   publishSession,
   releaseSession,
   setSessionSelfMask,
-  stepSession
+  setSessionShearSplit,
+  stepSession,
+  wakeSession
 } from "./ClothSession";
 import {
   applySessionImpulse,
   clearSessionInertia,
   configureSessionTargets,
-  isSessionSleeping,
   readSessionVertex,
   readSessionVertices,
   resetSession,
-  setSessionShearSplit,
   setSessionVertex,
   teleportSession,
-  updateSessionPins,
-  wakeSession
+  updateSessionPins
 } from "./ClothSessionOps";
 import { bakeTopology } from "./TopologyBaker";
 

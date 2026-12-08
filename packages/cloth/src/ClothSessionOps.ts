@@ -1,7 +1,13 @@
 import { Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
-import { BoundPin, ClothTargetSamples, sampleReferencePose, writeShearSplit } from "./ClothAbi";
+import { BoundPin, ClothTargetSamples, sampleReferencePose } from "./ClothAbi";
 import * as A from "./ClothAbiLayout";
-import { DecomposedRest, decomposeSurfaceRest, hasCustomInertia, sortedRigidPinIds } from "./ClothFabric";
+import {
+  DecomposedRest,
+  decomposeSurfaceRest,
+  hasCustomInertia,
+  sortedRigidPinIds,
+  updateSlotTethers
+} from "./ClothFabric";
 import { worldDirToSim, worldPointToSim } from "./ClothFrame";
 import { ClothRuntime } from "./ClothRuntime";
 import {
@@ -14,17 +20,16 @@ import {
   sampleSessionPins,
   sampleSessionTargets,
   syncLocalFrame,
-  transportIdentity,
-  updateTethers
+  transport,
+  wakeSession
 } from "./ClothSession";
 
-const _tpPos = new Vector3();
+const _vec = new Vector3();
 const _tpRot = new Quaternion();
 const _tpDelta = new Quaternion();
-const _cmdVec = new Vector3();
 const _cmdDir = new Float32Array(3);
 
-function snapMotionSamples(s: ClothSession): void {
+function snapMotion(s: ClothSession): void {
   s.colliderOwners.length = s.colSources.length = s.colBodies.length = 0;
   sampleSessionTargets(s, true);
   sampleSessionPins(s, true);
@@ -33,26 +38,10 @@ function snapMotionSamples(s: ClothSession): void {
 
 function resetRefTracking(s: ClothSession): void {
   s.ref = null;
-  if (s.localSpace && s.simFrame && s.prevFrame) {
+  if (s.simFrame) {
     syncLocalFrame(s);
     s.inertia = hasCustomInertia(s.owner);
   } else sampleRef(s);
-}
-
-export function isSessionSleeping(s: ClothSession): boolean {
-  const addr = s.memory.views.addresses[A.SLOT_STATE];
-  return s.wakeRemaining === null || (addr ? s.memory.views.words[(addr >>> 2) + A.STATE_SLEEPING] !== 0 : false);
-}
-
-export function wakeSession(s: ClothSession): void {
-  if (isSessionSleeping(s) && s.wakeRemaining !== null) transportIdentity(s, 0);
-  s.wakeRemaining = Math.max(s.wakeRemaining ?? 0, 1 / s.owner.solverFrequency);
-}
-
-export function setSessionShearSplit(s: ClothSession, customShear: boolean): boolean {
-  if (s.sharedFabric) return false;
-  writeShearSplit(s.memory.views, s.topology, customShear);
-  return true;
 }
 
 export function applySessionImpulse(
@@ -65,15 +54,15 @@ export function applySessionImpulse(
   let px = position?.x ?? 0;
   let py = position?.y ?? 0;
   let pz = position?.z ?? 0;
-  const frame = s.localSpace ? (s.prevFrame ?? s.simFrame) : null;
+  const frame = s.prevFrame ?? s.simFrame;
   if (frame) {
     worldDirToSim(ix, iy, iz, frame, _cmdDir, 0);
     ix = _cmdDir[0];
     iy = _cmdDir[1];
     iz = _cmdDir[2];
     if (position !== undefined && radius >= 0) {
-      worldPointToSim(px, py, pz, frame, _cmdVec);
-      ({ x: px, y: py, z: pz } = _cmdVec);
+      worldPointToSim(px, py, pz, frame, _vec);
+      ({ x: px, y: py, z: pz } = _vec);
     }
   }
   ClothRuntime._api.cloth_apply_impulse(s.memory.handle, ix, iy, iz, px, py, pz, radius);
@@ -89,10 +78,10 @@ export function setSessionVertex(
   const rm = s.topology.renderMap;
   if (!Number.isInteger(index) || index < 0 || index >= rm.length) return false;
   let { x: px, y: py, z: pz } = position;
-  const frame = s.localSpace ? (s.prevFrame ?? s.simFrame) : null;
+  const frame = s.prevFrame ?? s.simFrame;
   if (frame) {
-    worldPointToSim(px, py, pz, frame, _cmdVec);
-    ({ x: px, y: py, z: pz } = _cmdVec);
+    worldPointToSim(px, py, pz, frame, _vec);
+    ({ x: px, y: py, z: pz } = _vec);
   }
   if (!ClothRuntime._api.cloth_set_particle(s.memory.handle, rm[index], px, py, pz, resetVelocity ? 1 : 0))
     return false;
@@ -102,8 +91,8 @@ export function setSessionVertex(
 
 export function configureSessionTargets(s: ClothSession, constraints: ClothTargetSamples | null): void {
   configureTargets(s, constraints);
-  updateTethers(s);
-  snapMotionSamples(s);
+  updateSlotTethers(s.memory.views, s.topology, s.pins, s.targets.length);
+  snapMotion(s);
 }
 
 export function updateSessionPins(
@@ -115,13 +104,13 @@ export function updateSessionPins(
     return false;
   configureTargets(s, constraints, resolved);
   s.pins = resolved;
-  if (!s.sharedFabric) updateTethers(s);
-  snapMotionSamples(s);
+  if (!s.sharedFabric) updateSlotTethers(s.memory.views, s.topology, resolved, s.targets.length);
+  snapMotion(s);
   return true;
 }
 
 export function resetSession(s: ClothSession): boolean {
-  if (s.simFrame && s.prevFrame) syncLocalFrame(s);
+  if (s.simFrame) syncLocalFrame(s);
   let decomp: DecomposedRest | null = null;
   if (s.sharedFabric) {
     const skin = s.renderer instanceof SkinnedMeshRenderer ? s.renderer.skin : null;
@@ -135,16 +124,16 @@ export function resetSession(s: ClothSession): boolean {
 }
 
 export function clearSessionInertia(s: ClothSession): void {
-  transportIdentity(s, 0);
+  transport(s, 0);
   resetRefTracking(s);
-  snapMotionSamples(s);
+  snapMotion(s);
 }
 
 export function teleportSession(s: ClothSession): void {
   if (s.mesh !== s.renderer.mesh) return;
-  if (s.localSpace && s.simFrame && s.prevFrame) {
+  if (s.simFrame) {
     syncLocalFrame(s);
-    transportIdentity(s, 1);
+    transport(s, 1);
     s.inertia = hasCustomInertia(s.owner);
   } else {
     const ref = resolveRef(s);
@@ -156,31 +145,18 @@ export function teleportSession(s: ClothSession): void {
       const z = views.floats[p + 2];
       const dq = _tpDelta.copyFromArray(views.floats, p + 3).conjugate();
       sampleReferencePose(views, ref, false);
-      const pos = _tpPos.copyFromArray(views.floats, p);
+      const pos = _vec.copyFromArray(views.floats, p);
       Quaternion.multiply(_tpRot.copyFromArray(views.floats, p + 3), dq, dq);
       if (dq.w < 0) Quaternion.scale(dq, -1, dq);
       dq.normalize();
-      ClothRuntime._api.cloth_transport(
-        s.memory.handle,
-        x,
-        y,
-        z,
-        pos.x - x,
-        pos.y - y,
-        pos.z - z,
-        dq.x,
-        dq.y,
-        dq.z,
-        dq.w,
-        1
-      );
+      transport(s, 1, x, y, z, pos.x - x, pos.y - y, pos.z - z, dq.x, dq.y, dq.z, dq.w);
       s.inertia = hasCustomInertia(s.owner);
     } else {
-      transportIdentity(s, 0);
+      transport(s, 0);
       resetRefTracking(s);
     }
   }
-  snapMotionSamples(s);
+  snapMotion(s);
   publishSession(s);
 }
 

@@ -19,6 +19,7 @@ import {
   BoundPin,
   ClothTargetSamples,
   advanceHistory,
+  isActiveDynamicBody,
   samplePins,
   sampleReferencePose,
   sampleTargets,
@@ -42,14 +43,14 @@ import {
   PreparedSurface,
   SharedFabricEntry,
   acquireSharedFabric,
-  bakeSlotTethers,
   buildOutputPrimitive,
   buildTargetList,
   computeActiveRestArea,
   decomposeSurfaceRest,
   hasCustomInertia,
   releaseFabric,
-  resolveFrameEntity
+  resolveFrameEntity,
+  updateSlotTethers
 } from "./ClothFabric";
 import {
   ClothSimFrame,
@@ -90,12 +91,10 @@ export class ClothSession extends ContentRestorer<Buffer> {
   ref: Entity | null = null;
   inertia = false;
   selfMask = false;
-  dynCoupling = false;
   cullFrame = -1;
   winding = 1;
   released = false;
-  simFrame: ClothSimFrame | null = null;
-  prevFrame: ClothSimFrame | null = null;
+  readonly prevFrame: ClothSimFrame | null;
   readonly renderer: MeshRenderer;
   readonly mesh: ModelMesh;
   readonly topology: ClothTopology;
@@ -106,7 +105,7 @@ export class ClothSession extends ContentRestorer<Buffer> {
     readonly primitive: Primitive,
     readonly memory: ClothMemory,
     prepared: PreparedSurface,
-    readonly localSpace: boolean,
+    readonly simFrame: ClothSimFrame | null,
     readonly sharedFabric: SharedFabricEntry | null,
     readonly pinCapacity: number,
     readonly tetherKey: string
@@ -116,6 +115,7 @@ export class ClothSession extends ContentRestorer<Buffer> {
     this.mesh = prepared.mesh;
     this.topology = prepared.topology;
     this.render = prepared.render;
+    this.prevFrame = simFrame ? createSimFrame() : null;
   }
   override restoreContent(): void {
     this.resource.setData(this.memory.views.vertices, 0, 0, undefined, SetDataOptions.Discard);
@@ -128,8 +128,21 @@ function reserveSlot(s: ClothSession, slot: number, count: number): void {
   s.slotCaps[slot] = count;
 }
 
-export function transportIdentity(s: ClothSession, republish: 0 | 1): void {
-  ClothRuntime._api.cloth_transport(s.memory.handle, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, republish);
+export function transport(
+  s: ClothSession,
+  republish: 0 | 1,
+  cx = 0,
+  cy = 0,
+  cz = 0,
+  dx = 0,
+  dy = 0,
+  dz = 0,
+  qx = 0,
+  qy = 0,
+  qz = 0,
+  qw = 1
+): void {
+  ClothRuntime._api.cloth_transport(s.memory.handle, cx, cy, cz, dx, dy, dz, qx, qy, qz, qw, republish);
 }
 
 export function resolveRef(s: ClothSession): Entity | null {
@@ -155,7 +168,7 @@ export function sampleRef(s: ClothSession): boolean {
 export function syncLocalFrame(s: ClothSession): void {
   sampleSimFrame(resolveFrameEntity(s.renderer, s.owner.inertiaReference), s.simFrame!);
   s.prevFrame!.set(s.simFrame!);
-  writeSimFrame(s.memory.views, s.simFrame!, s.prevFrame!, true);
+  writeSimFrame(s.memory.views, s.simFrame!, s.prevFrame!);
 }
 
 export function sampleSessionPins(s: ClothSession, snap: boolean): boolean {
@@ -175,17 +188,6 @@ export function sampleSessionTargets(s: ClothSession, snap: boolean): boolean {
   const skin = (s.renderer as SkinnedMeshRenderer).skin;
   if (!skin) throw new Error("Cloth skinned targets require a skin.");
   return sampleTargets(s.memory.views, s.targets, s.topology, skin, s.skinMats, snap, s.simFrame);
-}
-
-export function updateTethers(s: ClothSession): void {
-  const { words, floats, addresses } = s.memory.views;
-  const sources: number[] = [];
-  for (const pin of s.pins) if (pin.weight === 1) sources.push(pin.particle);
-  for (let i = 0; i < s.targets.length; i++) {
-    const off = (addresses[A.SLOT_TARGETS] >>> 2) + A.STRIDE_TARGET * i;
-    if (floats[off + A.TARGET_MAX_DISTANCE] === 0) sources.push(words[off]);
-  }
-  bakeSlotTethers(s.memory.views, s.topology, sources);
 }
 
 export function configureTargets(s: ClothSession, config: ClothTargetSamples | null, pins: BoundPin[] = s.pins): void {
@@ -208,20 +210,7 @@ export function applyPoseInit(
     if (resetShared) ClothRuntime._api.cloth_reset(s.memory.handle, s.winding);
     if (!decomp.isZeroPos || !decomp.isIdentityRot) {
       const { pos, rot } = decomp;
-      ClothRuntime._api.cloth_transport(
-        s.memory.handle,
-        0,
-        0,
-        0,
-        pos.x,
-        pos.y,
-        pos.z,
-        rot.x,
-        rot.y,
-        rot.z,
-        rot.w,
-        republish
-      );
+      transport(s, republish, 0, 0, 0, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w);
     }
   } else {
     const skin = s.renderer instanceof SkinnedMeshRenderer ? s.renderer.skin : null;
@@ -245,13 +234,23 @@ export function applyPoseInit(
     ClothRuntime._api.cloth_reset(s.memory.handle, s.winding);
   }
   s.ref = null;
-  if (s.localSpace) s.inertia = hasCustomInertia(o);
+  if (s.simFrame) s.inertia = hasCustomInertia(o);
   else sampleRef(s);
   writeParams(s.memory.views, o, s.inertia, s.simFrame);
   s.colliderOwners.length = s.colSources.length = 0;
   sampleSessionTargets(s, true);
-  if (!s.sharedFabric) updateTethers(s);
+  if (!s.sharedFabric) updateSlotTethers(s.memory.views, s.topology, s.pins, s.targets.length);
   sampleSessionPins(s, true);
+}
+
+export function isSessionSleeping(s: ClothSession): boolean {
+  const addr = s.memory.views.addresses[A.SLOT_STATE];
+  return s.wakeRemaining === null || (addr ? s.memory.views.words[(addr >>> 2) + A.STATE_SLEEPING] !== 0 : false);
+}
+
+export function wakeSession(s: ClothSession): void {
+  if (isSessionSleeping(s) && s.wakeRemaining !== null) transport(s, 0);
+  s.wakeRemaining = Math.max(s.wakeRemaining ?? 0, 1 / s.owner.solverFrequency);
 }
 
 export function setSessionSelfMask(s: ClothSession, mask: Uint8Array | null): void {
@@ -267,6 +266,12 @@ export function setSessionSelfMask(s: ClothSession, mask: Uint8Array | null): vo
   s.selfMask = true;
 }
 
+export function setSessionShearSplit(s: ClothSession, customShear: boolean): boolean {
+  if (s.sharedFabric) return false;
+  writeShearSplit(s.memory.views, s.topology, customShear);
+  return true;
+}
+
 export function createSession(
   owner: Cloth,
   prepared: PreparedSurface,
@@ -279,10 +284,9 @@ export function createSession(
   const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
   const pCount = topology.localPositions.length / 3;
   const flags = (render.tangents ? A.FLAG_TANGENTS : 0) | (owner.proxyMesh ? A.FLAG_PROXY : 0);
-  const localSpace = owner.simulationSpace === ClothSimulationSpace.Local;
-  const localFrame = localSpace ? createSimFrame() : null;
-  if (localFrame) sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), localFrame);
-  const decomp = !skin ? decomposeSurfaceRest(renderer, localFrame, !!render.tangents) : null;
+  const simFrame = owner.simulationSpace === ClothSimulationSpace.Local ? createSimFrame() : null;
+  if (simFrame) sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
+  const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, !!render.tangents) : null;
   const pinCapacity = pins.length > 0 ? pCount : 0;
   const customShear = owner.shearCompliance >= 0 && topology.shearStart < topology.stretch.length / 2;
 
@@ -293,19 +297,7 @@ export function createSession(
   let buffer: Buffer | undefined;
   try {
     if (decomp) {
-      ({ sharedFabric, tetherKey } = acquireSharedFabric(
-        api,
-        mesh,
-        owner.proxyMesh,
-        topology,
-        render,
-        pins,
-        decomp,
-        owner.weldVertices,
-        owner.subMeshIndex,
-        customShear,
-        flags
-      ));
+      ({ sharedFabric, tetherKey } = acquireSharedFabric(api, owner, prepared, pins, decomp, customShear, flags));
       handle = api.cloth_create_from_fabric(sharedFabric.handle, pinCapacity);
       if (!handle) throw new Error("Failed to create cloth from cooked fabric.");
     } else {
@@ -334,18 +326,17 @@ export function createSession(
       primitive,
       memory,
       prepared,
-      localSpace,
+      simFrame,
       sharedFabric,
       pinCapacity,
       tetherKey
     );
     s.restArea = computeActiveRestArea(topology, renderer);
     s.pins = pins;
-    if (localFrame) {
-      s.simFrame = localFrame;
-      (s.prevFrame = createSimFrame()).set(localFrame);
-      writeSimFrame(memory.views, localFrame, s.prevFrame, true);
-      if (sharedFabric) transportIdentity(s, 1);
+    if (simFrame) {
+      s.prevFrame!.set(simFrame);
+      writeSimFrame(memory.views, simFrame, s.prevFrame!);
+      if (sharedFabric) transport(s, 1);
     }
     configureTargets(s, constraints);
     applyPoseInit(s, decomp, 1, false);
@@ -382,41 +373,39 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
     o.sleepWhenCulled &&
     (r.isCulled || (r._renderFrameCount === undefined && canRender && s.cullFrame !== -1 && s.cullFrame < frameCount));
   if (canRender && s.cullFrame === -1) s.cullFrame = frameCount;
-  if (s.localSpace) {
-    const frame = (s.simFrame ||= createSimFrame());
-    const prev = (s.prevFrame ||= createSimFrame());
-    sampleSimFrame(resolveFrameEntity(r, o.inertiaReference), frame);
+  const simFrame = s.simFrame;
+  if (simFrame) {
+    sampleSimFrame(resolveFrameEntity(r, o.inertiaReference), simFrame);
     s.inertia = hasCustomInertia(o);
-    writeSimFrame(s.memory.views, frame, prev, true);
+    writeSimFrame(s.memory.views, simFrame, s.prevFrame!);
   }
-  const simFrame = s.localSpace ? s.simFrame : null;
   const pinsMoved = sampleSessionPins(s, false);
   const targetsMoved = sampleSessionTargets(s, false);
-  const refMoved = s.localSpace ? !simFramesEqual(s.prevFrame!, simFrame!) : sampleRef(s);
+  const refMoved = simFrame ? !simFramesEqual(s.prevFrame!, simFrame) : sampleRef(s);
   const ext = o.externalForce;
   const anchorsMoved = pinsMoved || targetsMoved || refMoved || ext.x !== 0 || ext.y !== 0 || ext.z !== 0;
   if (culled && !created && !anchorsMoved && !s.wakeRemaining) {
     if (s.wakeRemaining !== null) {
-      transportIdentity(s, 0);
+      transport(s, 0);
       s.wakeRemaining = null;
       s.colliderOwners.length = s.colSources.length = s.colBodies.length = 0;
     }
     return false;
   }
 
-  const { colliderCount, hasDynamicCollider } = measureColliderAux(o.colliders, scene, _auxCaps);
+  let dynCoupling = measureColliderAux(o.colliders, scene, _auxCaps) && coupling > 0;
+  const colliderCount = _auxCaps[A.SLOT_COLLIDERS];
   reserveSlot(s, A.SLOT_COLLIDERS, colliderCount);
   reserveSlot(s, A.SLOT_CONVEX_PLANES, _auxCaps[A.SLOT_CONVEX_PLANES]);
-  let hasDynPin = false;
-  for (let i = 0; i < s.pins.length; i++) {
-    const db = s.pins[i].dynamicBody;
-    if (db && !db.destroyed && !db.isKinematic) {
-      hasDynPin = true;
-      break;
+  if (!dynCoupling && coupling > 0) {
+    for (let i = 0; i < s.pins.length; i++) {
+      if (isActiveDynamicBody(s.pins[i].dynamicBody)) {
+        dynCoupling = true;
+        break;
+      }
     }
   }
-  s.dynCoupling = coupling > 0 && (hasDynamicCollider || hasDynPin);
-  if (s.dynCoupling) {
+  if (dynCoupling) {
     reserveSlot(s, A.SLOT_COLLIDER_IMPULSES, colliderCount);
     reserveSlot(s, A.SLOT_PIN_IMPULSES, s.pins.length);
   }
@@ -428,13 +417,14 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
     s.colSources,
     s.colBodies,
     coupling,
-    s.simFrame
+    simFrame
   );
   const zoneCount = o.windZones.length
     ? (reserveSlot(s, A.SLOT_ZONES, o.windZones.length), writeZones(s.memory.views, o.windZones, scene, simFrame))
     : 0;
+  const stepViews = s.memory.views;
   s.wakeRemaining = Math.max(0, (anchorsMoved ? 1 / o.solverFrequency : (s.wakeRemaining ?? 0)) - dt);
-  writeParams(s.memory.views, o, s.inertia, simFrame);
+  writeParams(stepViews, o, s.inertia, simFrame);
   const consumed = ClothRuntime._api.cloth_step(
     s.memory.handle,
     dt,
@@ -444,22 +434,14 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
     zoneCount
   );
   if (consumed > 0) {
-    if (s.dynCoupling)
-      applyCouplingFeedback(
-        s.memory.views,
-        dt,
-        activeCols,
-        s.colBodies,
-        s.pins,
-        s.restArea * o.surfaceDensity,
-        s.simFrame
-      );
-    advanceHistory(s.memory.views, s.inertia, s.pins.length, s.targets.length, activeCols, consumed);
+    if (dynCoupling)
+      applyCouplingFeedback(stepViews, dt, activeCols, s.colBodies, s.pins, s.restArea * o.surfaceDensity, simFrame);
+    advanceHistory(stepViews, s.inertia, s.pins.length, s.targets.length, activeCols, consumed);
     publishSession(s);
   } else if (created) publishSession(s);
-  if (s.localSpace && s.simFrame && s.prevFrame) {
-    if (consumed >= 1 || created) s.prevFrame.set(s.simFrame);
-    else if (consumed > 0) lerpSimFrame(s.prevFrame, s.simFrame, consumed, s.prevFrame);
+  if (simFrame && s.prevFrame) {
+    if (consumed >= 1 || created) s.prevFrame.set(simFrame);
+    else if (consumed > 0) lerpSimFrame(s.prevFrame, simFrame, consumed, s.prevFrame);
   }
   return consumed > 0;
 }

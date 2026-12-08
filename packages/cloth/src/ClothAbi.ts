@@ -6,7 +6,6 @@ import { ClothSimFrame, mulAdj3, skinBoneToSimMatrix, writeDir, writeEntityPoint
 import type { ClothMemoryViews } from "./ClothRuntime";
 import type { ClothTopology } from "./TopologyBaker";
 
-export type { ClothMemoryViews };
 export type BoundPin = {
   particle: number;
   weight: number;
@@ -14,12 +13,14 @@ export type BoundPin = {
   local: Vector3;
   dynamicBody: DynamicCollider | null;
 };
-export type ClothParamsSource = Cloth;
 export interface ClothTargetSamples {
   maxDistances?: readonly number[] | Float32Array;
   backstopDistances?: readonly number[] | Float32Array;
   backstopRadii?: readonly number[] | Float32Array;
 }
+
+export const isActiveDynamicBody = (body: DynamicCollider | null): body is DynamicCollider =>
+  !!body && !body.destroyed && !body.isKinematic;
 
 const _point = new Vector3();
 const _blend = new Matrix();
@@ -41,12 +42,7 @@ export function writeShearSplit(views: ClothMemoryViews, top: ClothTopology, cus
   if (addr) views.words[(addr >>> 2) + A.STATE_SHEAR_SPLIT] = customShear ? top.shearStart : top.stretch.length / 2;
 }
 
-export function writeSimFrame(
-  views: ClothMemoryViews,
-  frame: ClothSimFrame,
-  prev: ClothSimFrame,
-  localSpace: boolean
-): void {
+export function writeSimFrame(views: ClothMemoryViews, frame: ClothSimFrame, prev: ClothSimFrame): void {
   const stateByte = views.addresses[A.SLOT_STATE];
   if (!stateByte) return;
   const d = stateByte >>> 3;
@@ -59,7 +55,7 @@ export function writeSimFrame(
     views.floats[f + A.STATE_ROTATION + i] = frame[3 + i];
     views.floats[f + A.STATE_PREV_ROTATION + i] = prev[3 + i];
   }
-  views.words[f + A.STATE_LOCAL_SPACE] = localSpace ? 1 : 0;
+  views.words[f + A.STATE_LOCAL_SPACE] = 1;
 }
 
 export function writeTopologyBuffers(
@@ -188,7 +184,7 @@ export function samplePins(
   let moved = false;
   for (let i = 0, n = pins.length, off = addresses[A.SLOT_PINS] >>> 2; i < n; i++, off += A.STRIDE_PIN) {
     const pin = pins[i];
-    const dyn = pin.dynamicBody && !pin.dynamicBody.destroyed && !pin.dynamicBody.isKinematic && coupling > 0;
+    const dyn = coupling > 0 && isActiveDynamicBody(pin.dynamicBody);
     words[off + A.PIN_PARTICLE] = dyn ? (pin.particle | A.PIN_DYNAMIC_FLAG) >>> 0 : pin.particle;
     if (snap) floats[off + A.PIN_WEIGHT] = pin.weight;
     if (!pin.target.destroyed) writeEntityPoint(pin.target, pin.local, frame, floats, off + A.PIN_CURRENT);
@@ -261,7 +257,7 @@ export function sampleReferencePose(views: ClothMemoryViews, ref: Entity, contin
 
 export function writeParams(
   views: ClothMemoryViews,
-  params: ClothParamsSource,
+  params: Cloth,
   inertiaActive: boolean,
   frame: ClothSimFrame | null = null
 ): void {
@@ -307,6 +303,19 @@ export function writeParams(
   floats[base + A.PARAM_CONSTRAINT_ITERATIONS] = params.constraintIterations;
 }
 
+function stepVec(floats: Float32Array, dst: number, curOff: number, n: number, t: number): void {
+  if (t === 1) floats.copyWithin(dst, dst + curOff, dst + curOff + n);
+  else for (let j = 0; j < n; j++) floats[dst + j] += (floats[dst + curOff + j] - floats[dst + j]) * t;
+}
+
+function stepQuat(floats: Float32Array, dst: number, curOff: number, t: number): void {
+  if (t === 1) floats.copyWithin(dst, dst + curOff, dst + curOff + 4);
+  else {
+    Quaternion.slerp(_q0.copyFromArray(floats, dst), _q1.copyFromArray(floats, dst + curOff), t, _q0);
+    _q0.copyToArray(floats, dst);
+  }
+}
+
 export function advanceHistory(
   views: ClothMemoryViews,
   inertiaActive: boolean,
@@ -316,38 +325,26 @@ export function advanceHistory(
   t: number
 ): void {
   const { floats, words, addresses } = views;
-  const snap = t === 1;
-  const stepVec = (dst: number, curOff: number, n: number) => {
-    if (snap) floats.copyWithin(dst, dst + curOff, dst + curOff + n);
-    else for (let j = 0; j < n; j++) floats[dst + j] += (floats[dst + curOff + j] - floats[dst + j]) * t;
-  };
-  const stepQuat = (dst: number, curOff: number) => {
-    if (snap) floats.copyWithin(dst, dst + curOff, dst + curOff + 4);
-    else {
-      Quaternion.slerp(_q0.copyFromArray(floats, dst), _q1.copyFromArray(floats, dst + curOff), t, _q0);
-      _q0.copyToArray(floats, dst);
-    }
-  };
   if (inertiaActive) {
     const p = (addresses[A.SLOT_PARAMS] >>> 2) + A.PARAM_PREVIOUS_PIVOT;
-    stepVec(p, 7, 3);
-    stepQuat(p + 3, 7);
+    stepVec(floats, p, 7, 3, t);
+    stepQuat(floats, p + 3, 7, t);
   }
   for (let i = 0, p = (addresses[A.SLOT_PINS] >>> 2) + A.PIN_PREVIOUS; i < pinC; i++, p += A.STRIDE_PIN)
-    stepVec(p, 3, 3);
+    stepVec(floats, p, 3, 3, t);
   for (let i = 0, p = (addresses[A.SLOT_TARGETS] >>> 2) + A.TARGET_PREVIOUS; i < tgtC; i++, p += A.STRIDE_TARGET) {
-    stepVec(p, 3, 3);
-    stepVec(p + 6, 3, 3);
+    stepVec(floats, p, 3, 3, t);
+    stepVec(floats, p + 6, 3, 3, t);
   }
   for (
     let i = 0, p = (addresses[A.SLOT_COLLIDERS] >>> 2) + A.COLLIDER_PREVIOUS_CENTER;
     i < colC;
     i++, p += A.STRIDE_COLLIDER
   ) {
-    stepVec(p, 10, 3);
-    if (!snap && (words[p - A.COLLIDER_PREVIOUS_CENTER] & A.COLLIDER_KIND_MASK) < A.COLLIDER_KIND_CONVEX)
-      stepVec(p + 7, 10, 3);
+    stepVec(floats, p, 10, 3, t);
+    if (t !== 1 && (words[p - A.COLLIDER_PREVIOUS_CENTER] & A.COLLIDER_KIND_MASK) < A.COLLIDER_KIND_CONVEX)
+      stepVec(floats, p + 7, 10, 3, t);
     else floats.copyWithin(p + 7, p + 17, p + 20);
-    stepQuat(p + 3, 10);
+    stepQuat(floats, p + 3, 10, t);
   }
 }

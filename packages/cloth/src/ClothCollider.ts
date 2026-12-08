@@ -13,6 +13,13 @@ import {
 
 const colLen = (m: Float32Array, o: number) => Math.hypot(m[o], m[o + 1], m[o + 2]);
 const worldScaleMax = (m: Float32Array) => Math.max(colLen(m, 0), colLen(m, 4), colLen(m, 8));
+const _capAxis = new Vector3();
+const _capDir = new Vector3();
+const _capCross = new Vector3();
+const _capRot = new Quaternion();
+const _capSwing = new Quaternion();
+const _capPts = new Float32Array(6);
+const _capQ = new Float32Array(4);
 
 export enum ClothWindZoneMode {
   Directional,
@@ -159,13 +166,6 @@ export class ClothSphereCollider extends BaseClothCollider {
 }
 
 export class ClothCapsuleCollider extends BaseClothCollider {
-  private static _axis = new Vector3();
-  private static _dir = new Vector3();
-  private static _cross = new Vector3();
-  private static _rotation = new Quaternion();
-  private static _swing = new Quaternion();
-  private static _capPts = new Float32Array(6);
-  private static _capQ = new Float32Array(4);
   radius = 0.5;
   endRadius: number | null = null;
   height = 1;
@@ -193,36 +193,32 @@ export class ClothCapsuleCollider extends BaseClothCollider {
     const end = this.endEntity;
     if (!end || end.destroyed) return super._writePose(data, offset, prevRotOffset, frame);
     const start = this.entity.transform;
-    const pts = ClothCapsuleCollider._capPts;
-    writeEntityPoint(this.entity, this.offset, frame, pts, 0);
-    writeEntityPoint(end, this._endOffset, frame, pts, 3);
-    const dir = ClothCapsuleCollider._dir.set(pts[3] - pts[0], pts[4] - pts[1], pts[5] - pts[2]);
-    for (let k = 0; k < 3; k++) data[offset + k] = (pts[k] + pts[k + 3]) * 0.5;
+    writeEntityPoint(this.entity, this.offset, frame, _capPts, 0);
+    writeEntityPoint(end, this._endOffset, frame, _capPts, 3);
+    const dir = _capDir.set(_capPts[3] - _capPts[0], _capPts[4] - _capPts[1], _capPts[5] - _capPts[2]);
+    for (let k = 0; k < 3; k++) data[offset + k] = (_capPts[k] + _capPts[k + 3]) * 0.5;
     const len = dir.length();
-    const q = ClothCapsuleCollider._rotation;
+    const q = _capRot;
     if (prevRotOffset >= 0) q.copyFromArray(data, prevRotOffset);
     else {
-      writeQuat(start.worldRotationQuaternion, frame, ClothCapsuleCollider._capQ, 0);
-      q.copyFromArray(ClothCapsuleCollider._capQ, 0);
+      writeQuat(start.worldRotationQuaternion, frame, _capQ, 0);
+      q.copyFromArray(_capQ, 0);
     }
     q.normalize();
     if (len > 1e-6) {
       dir.scale(1 / len);
-      const axis = ClothCapsuleCollider._axis;
-      Vector3.transformByQuat(axis.set(0, 1, 0), q, axis);
-      const dot = Vector3.dot(axis, dir);
-      const swing = ClothCapsuleCollider._swing;
+      Vector3.transformByQuat(_capAxis.set(0, 1, 0), q, _capAxis);
+      const dot = Vector3.dot(_capAxis, dir);
       if (dot > -1 + 1e-6) {
-        Vector3.cross(axis, dir, ClothCapsuleCollider._cross);
-        const c = ClothCapsuleCollider._cross;
-        swing.set(c.x, c.y, c.z, 1 + dot).normalize();
+        Vector3.cross(_capAxis, dir, _capCross);
+        _capSwing.set(_capCross.x, _capCross.y, _capCross.z, 1 + dot).normalize();
       } else {
-        if (Math.abs(axis.x) < 0.9) axis.set(0, axis.z, -axis.y);
-        else axis.set(axis.y, -axis.x, 0);
-        axis.normalize();
-        swing.set(axis.x, axis.y, axis.z, 0);
+        if (Math.abs(_capAxis.x) < 0.9) _capAxis.set(0, _capAxis.z, -_capAxis.y);
+        else _capAxis.set(_capAxis.y, -_capAxis.x, 0);
+        _capAxis.normalize();
+        _capSwing.set(_capAxis.x, _capAxis.y, _capAxis.z, 0);
       }
-      Quaternion.multiply(swing, q, q);
+      Quaternion.multiply(_capSwing, q, q);
       q.normalize();
     }
     q.copyToArray(data, offset + 3);
@@ -285,36 +281,29 @@ export class ClothConvexCollider extends BaseClothCollider {
     this._planes = next;
   }
   /** @internal */
-  _writePlanes(transform: Transform, data: Float32Array, offset: number): number {
-    const s = transform.lossyWorldScale;
-    if (Math.abs(s.x) <= 1e-8 || Math.abs(s.y) <= 1e-8 || Math.abs(s.z) <= 1e-8) return 0;
-    let written = 0;
-    for (const plane of this._planes) {
-      const ux = plane.normal.x / s.x;
-      const uy = plane.normal.y / s.y;
-      const uz = plane.normal.z / s.z;
-      const len = Math.hypot(ux, uy, uz);
-      if (!(len > 1e-8)) continue;
-      const p = offset + written++ * 4;
-      data[p] = ux / len;
-      data[p + 1] = uy / len;
-      data[p + 2] = uz / len;
-      data[p + 3] = plane.distance / len;
-    }
-    return written;
-  }
-  /** @internal */
   override _measureAux(caps: Int32Array): void {
     caps[A.SLOT_CONVEX_PLANES] += this._planes.length;
   }
   /** @internal */
   override _writeAux(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
     const planeOff = offsets[A.SLOT_CONVEX_PLANES];
-    const written = this._writePlanes(
-      this.entity.transform,
-      floats,
-      (views.addresses[A.SLOT_CONVEX_PLANES] >>> 2) + planeOff * 4
-    );
+    const s = this.entity.transform.lossyWorldScale;
+    let written = 0;
+    if (Math.abs(s.x) > 1e-8 && Math.abs(s.y) > 1e-8 && Math.abs(s.z) > 1e-8) {
+      const base = (views.addresses[A.SLOT_CONVEX_PLANES] >>> 2) + planeOff * 4;
+      for (const plane of this._planes) {
+        const ux = plane.normal.x / s.x;
+        const uy = plane.normal.y / s.y;
+        const uz = plane.normal.z / s.z;
+        const len = Math.hypot(ux, uy, uz);
+        if (!(len > 1e-8)) continue;
+        const p = base + written++ * 4;
+        floats[p] = ux / len;
+        floats[p + 1] = uy / len;
+        floats[p + 2] = uz / len;
+        floats[p + 3] = plane.distance / len;
+      }
+    }
     floats[dimOffset] = planeOff;
     floats[dimOffset + 1] = written;
     offsets[A.SLOT_CONVEX_PLANES] = planeOff + written;

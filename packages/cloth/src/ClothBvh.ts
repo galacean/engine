@@ -62,7 +62,7 @@ export function buildMeshColliderBvh(
   if (!triCount) return { data: new Float32Array(0), boundingRadius: 0 };
   const order = new Uint32Array(triCount);
   for (let i = 0; i < triCount; i++) order[i] = i;
-  const nodes: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  const nodes = new Float32Array((2 * triCount - 1) * 8);
   const stack: number[] = [0, 0, triCount];
   const cm = new Float64Array(6);
   let nextNode = 1;
@@ -113,7 +113,6 @@ export function buildMeshColliderBvh(
     }
     const left = nextNode++;
     const right = nextNode++;
-    for (let z = 0; z < 16; z++) nodes.push(0);
     nodes[base + 6] = left;
     nodes[base + 7] = -right;
     stack.push(right, start + leftCount, count - leftCount, left, start, leftCount);
@@ -124,7 +123,7 @@ export function buildMeshColliderBvh(
   const data = new Float32Array(vertsOff + vertCount * 3);
   data.set([nextNode, triCount, vertCount, nodesOff, trisOff, vertsOff]);
   for (let i = 0; i < 6; i++) data[6 + i] = nodes[i];
-  data.set(nodes, nodesOff);
+  data.set(nodes.subarray(0, nextNode * 8), nodesOff);
   for (let i = 0; i < triCount; i++) {
     const t3 = order[i] * 3;
     const dst = trisOff + 3 * i;
@@ -177,25 +176,31 @@ export function bakeTethers(
     nbrs[a].push(b, d);
     nbrs[b].push(a, d);
   }
-  const heap: [number, number][] = [];
+  const heapN: number[] = [];
+  const heapD: number[] = [];
   lengths.fill(Infinity);
   for (const p of sources) {
     anchors[p] = p;
     lengths[p] = 0;
-    heap.push([p, 0]);
+    heapN.push(p);
+    heapD.push(0);
   }
-  while (heap.length) {
-    const [p, d] = heap[0];
-    const last = heap.pop()!;
-    if (heap.length) {
+  while (heapN.length) {
+    const p = heapN[0];
+    const d = heapD[0];
+    const lastN = heapN.pop()!;
+    const lastD = heapD.pop()!;
+    if (heapN.length) {
       let i = 0;
-      for (let c = 1; c < heap.length; c = 2 * i + 1) {
-        if (c + 1 < heap.length && heap[c + 1][1] < heap[c][1]) c++;
-        if (last[1] <= heap[c][1]) break;
-        heap[i] = heap[c];
+      for (let c = 1; c < heapN.length; c = 2 * i + 1) {
+        if (c + 1 < heapN.length && heapD[c + 1] < heapD[c]) c++;
+        if (lastD <= heapD[c]) break;
+        heapN[i] = heapN[c];
+        heapD[i] = heapD[c];
         i = c;
       }
-      heap[i] = last;
+      heapN[i] = lastN;
+      heapD[i] = lastD;
     }
     if (d > lengths[p]) continue;
     for (let i = 0, adj = nbrs[p]; i < adj.length; i += 2) {
@@ -204,30 +209,26 @@ export function bakeTethers(
       if (next >= lengths[other]) continue;
       anchors[other] = anchors[p];
       lengths[other] = next;
-      let j = heap.length;
-      while (j > 0 && heap[(j - 1) >> 1][1] > next) {
-        heap[j] = heap[(j - 1) >> 1];
-        j = (j - 1) >> 1;
+      let j = heapN.length;
+      while (j > 0 && heapD[(j - 1) >> 1] > next) {
+        const par = (j - 1) >> 1;
+        heapN[j] = heapN[par];
+        heapD[j] = heapD[par];
+        j = par;
       }
-      heap[j] = [other, next];
+      heapN[j] = other;
+      heapD[j] = next;
     }
   }
 }
 
-function segDistSq(
-  px: number,
-  py: number,
-  pz: number,
-  ax: number,
-  ay: number,
-  az: number,
-  bx: number,
-  by: number,
-  bz: number
-): number {
-  const dx = bx - ax,
-    dy = by - ay,
-    dz = bz - az;
+function segDistSq(px: number, py: number, pz: number, f: Float64Array, oa: number, ob: number): number {
+  const ax = f[oa],
+    ay = f[oa + 1],
+    az = f[oa + 2];
+  const dx = f[ob] - ax,
+    dy = f[ob + 1] - ay,
+    dz = f[ob + 2] - az;
   const t = Math.max(
     0,
     Math.min(1, ((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / (dx * dx + dy * dy + dz * dz))
@@ -279,21 +280,12 @@ export function bindProxy(
     const ia = sim.renderMap[sim.triangles[i]] * 3,
       ib = sim.renderMap[sim.triangles[i + 1]] * 3,
       ic = sim.renderMap[sim.triangles[i + 2]] * 3;
-    const ax = vertices[ia],
-      ay = vertices[ia + 1],
-      az = vertices[ia + 2],
-      bx = vertices[ib],
-      by = vertices[ib + 1],
-      bz = vertices[ib + 2],
-      cx = vertices[ic],
-      cy = vertices[ic + 1],
-      cz = vertices[ic + 2];
-    const abx = bx - ax,
-      aby = by - ay,
-      abz = bz - az,
-      acx = cx - ax,
-      acy = cy - ay,
-      acz = cz - az;
+    const abx = vertices[ib] - vertices[ia],
+      aby = vertices[ib + 1] - vertices[ia + 1],
+      abz = vertices[ib + 2] - vertices[ia + 2],
+      acx = vertices[ic] - vertices[ia],
+      acy = vertices[ic + 1] - vertices[ia + 1],
+      acz = vertices[ic + 2] - vertices[ia + 2];
     const nx = aby * acz - abz * acy,
       ny = abz * acx - abx * acz,
       nz = abx * acy - aby * acx,
@@ -303,15 +295,13 @@ export function bindProxy(
       inv2 = inv * inv,
       o = faceCount * 24;
     fIds[faceCount++] = i / 3;
-    fData[o] = ax;
-    fData[o + 1] = ay;
-    fData[o + 2] = az;
-    fData[o + 3] = bx;
-    fData[o + 4] = by;
-    fData[o + 5] = bz;
-    fData[o + 6] = cx;
-    fData[o + 7] = cy;
-    fData[o + 8] = cz;
+    for (let k = 0; k < 3; k++) {
+      const va = (fData[o + k] = vertices[ia + k]);
+      const vb = (fData[o + 3 + k] = vertices[ib + k]);
+      const vc = (fData[o + 6 + k] = vertices[ic + k]);
+      fData[o + 18 + k] = Math.min(va, vb, vc);
+      fData[o + 21 + k] = Math.max(va, vb, vc);
+    }
     fData[o + 9] = nx * inv;
     fData[o + 10] = ny * inv;
     fData[o + 11] = nz * inv;
@@ -321,12 +311,6 @@ export function bindProxy(
     fData[o + 15] = (ny * abz - nz * aby) * inv2;
     fData[o + 16] = (nz * abx - nx * abz) * inv2;
     fData[o + 17] = (nx * aby - ny * abx) * inv2;
-    fData[o + 18] = Math.min(ax, bx, cx);
-    fData[o + 19] = Math.min(ay, by, cy);
-    fData[o + 20] = Math.min(az, bz, cz);
-    fData[o + 21] = Math.max(ax, bx, cx);
-    fData[o + 22] = Math.max(ay, by, cy);
-    fData[o + 23] = Math.max(az, bz, cz);
   }
   if (!faceCount) throw new Error("Cloth proxy needs a non-degenerate triangle.");
 
@@ -362,12 +346,9 @@ export function bindProxy(
       for (let k = c * chunkSize, end = Math.min(k + chunkSize, faceCount); k < end; k++) {
         const o = k * 24;
         if (boxDistSq(px, py, pz, fData, o + 18) >= best) continue;
-        const ax = fData[o],
-          ay = fData[o + 1],
-          az = fData[o + 2],
-          rx = px - ax,
-          ry = py - ay,
-          rz = pz - az;
+        const rx = px - fData[o],
+          ry = py - fData[o + 1],
+          rz = pz - fData[o + 2];
         const u = rx * fData[o + 12] + ry * fData[o + 13] + rz * fData[o + 14],
           v = rx * fData[o + 15] + ry * fData[o + 16] + rz * fData[o + 17],
           h = rx * fData[o + 9] + ry * fData[o + 10] + rz * fData[o + 11];
@@ -375,19 +356,9 @@ export function bindProxy(
           u >= 0 && v >= 0 && u + v <= 1
             ? h * h
             : Math.min(
-                segDistSq(px, py, pz, ax, ay, az, fData[o + 3], fData[o + 4], fData[o + 5]),
-                segDistSq(
-                  px,
-                  py,
-                  pz,
-                  fData[o + 3],
-                  fData[o + 4],
-                  fData[o + 5],
-                  fData[o + 6],
-                  fData[o + 7],
-                  fData[o + 8]
-                ),
-                segDistSq(px, py, pz, fData[o + 6], fData[o + 7], fData[o + 8], ax, ay, az)
+                segDistSq(px, py, pz, fData, o, o + 3),
+                segDistSq(px, py, pz, fData, o + 3, o + 6),
+                segDistSq(px, py, pz, fData, o + 6, o)
               );
         if (d < best) {
           best = d;

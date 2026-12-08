@@ -14,11 +14,11 @@ import {
   StaticCollider,
   Vector3
 } from "@galacean/engine";
-import type { BoundPin, ClothMemoryViews } from "./ClothAbi";
+import { BoundPin, isActiveDynamicBody } from "./ClothAbi";
 import * as A from "./ClothAbiLayout";
 import type { ClothCollider, ClothWindZone } from "./ClothCollider";
 import { ClothSimFrame, entityOffsetToSim, simToWorld, writeQuat } from "./ClothFrame";
-import { getModelMeshBlob } from "./ClothRuntime";
+import { ClothMemoryViews, getModelMeshBlob } from "./ClothRuntime";
 
 export type SceneCollider = ClothCollider | StaticCollider | DynamicCollider;
 
@@ -31,7 +31,7 @@ const isActiveInScene = (c: Component, scene: Scene) =>
   !c.destroyed && c.enabled && c.scene === scene && c.entity.isActiveInHierarchy;
 
 /** Pack a supported scene shape into the solver's pose (`frame` or world space). */
-export function writePhysicsShape(
+function writePhysicsShape(
   shape: ColliderShape,
   data: Float32Array,
   offset: number,
@@ -82,11 +82,7 @@ export function writePhysicsShape(
   return kind;
 }
 
-export function measureColliderAux(
-  owners: readonly SceneCollider[],
-  scene: Scene,
-  caps: Int32Array
-): { colliderCount: number; hasDynamicCollider: boolean } {
+export function measureColliderAux(owners: readonly SceneCollider[], scene: Scene, caps: Int32Array): boolean {
   caps.fill(0);
   let colliderCount = 0;
   let hasDynamicCollider = false;
@@ -108,7 +104,8 @@ export function measureColliderAux(
       owner._measureAux?.(caps);
     }
   }
-  return { colliderCount, hasDynamicCollider };
+  caps[A.SLOT_COLLIDERS] = colliderCount;
+  return hasDynamicCollider;
 }
 
 export function writeColliders(
@@ -196,7 +193,7 @@ function readVecScaled(f: Float32Array, o: number, s: number, frame: ClothSimFra
 }
 
 function couplingScale(body: DynamicCollider | null, clothMass: number, invDt: number): number {
-  if (!body || body.destroyed || body.isKinematic) return 0;
+  if (!isActiveDynamicBody(body)) return 0;
   const m = body.mass;
   return (m > 0 && clothMass > 0 ? m / (m + clothMass) : 1) * invDt;
 }

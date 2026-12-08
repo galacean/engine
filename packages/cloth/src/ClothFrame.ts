@@ -90,7 +90,7 @@ export function worldDirToSim(x: number, y: number, z: number, f: ClothSimFrame,
   out[o + 2] = f[13] * x + f[14] * y + f[15] * z;
 }
 
-export function composeWorldMatrix64(entity: Entity, out: Float64Array): void {
+function composeWorldMatrix64(entity: Entity, out: Float64Array): void {
   if (!entity.parent) return writeLocalAffine64(entity, out);
   _chain.length = 0;
   for (let cur: Entity | null = entity; cur; cur = cur.parent) _chain.push(cur);
@@ -170,10 +170,7 @@ export function simToWorld(
   out: Vector3,
   addOrigin = false
 ): void {
-  if (!f) {
-    out.set(x, y, z);
-    return;
-  }
+  if (!f) return void out.set(x, y, z);
   const o = addOrigin ? 1 : 0;
   out.set(
     o * f[0] + f[7] * x + f[10] * y + f[13] * z,

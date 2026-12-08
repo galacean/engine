@@ -15,20 +15,12 @@ import {
   VertexElement,
   VertexElementFormat
 } from "@galacean/engine";
-import {
-  BoundPin,
-  ClothMemoryViews,
-  ClothParamsSource,
-  ClothTargetSamples,
-  writeRestPose,
-  writeShearSplit,
-  writeTopologyBuffers
-} from "./ClothAbi";
+import type { Cloth } from "./Cloth";
+import { BoundPin, ClothTargetSamples, writeRestPose, writeShearSplit, writeTopologyBuffers } from "./ClothAbi";
 import * as A from "./ClothAbiLayout";
 import { bakeTethers } from "./ClothBvh";
 import { ClothSimFrame, entityPointToOtherLocal64, entityToSimMatrix64 } from "./ClothFrame";
-import { ClothKernel, ClothMemory, ClothRuntime } from "./ClothRuntime";
-import type { ClothSession } from "./ClothSession";
+import { ClothKernel, ClothMemory, ClothMemoryViews, ClothRuntime } from "./ClothRuntime";
 import type { ClothTopology } from "./TopologyBaker";
 
 export type ClothSamples = readonly number[] | Float32Array;
@@ -91,7 +83,7 @@ const f32Bits = (v: number): number => {
 };
 const getMeshId = (m: ModelMesh): number => meshIds.get(m) ?? meshIds.set(m, nextMeshId++).get(m)!;
 
-export function bakeSlotTethers(views: ClothMemoryViews, top: ClothTopology, sources: number[]): void {
+function bakeSlotTethers(views: ClothMemoryViews, top: ClothTopology, sources: number[]): void {
   const { addresses, words, floats } = views;
   const count = top.localPositions.length / 3;
   const restAddr = addresses[A.SLOT_REST] >>> 2;
@@ -105,6 +97,22 @@ export function bakeSlotTethers(views: ClothMemoryViews, top: ClothTopology, sou
     words.subarray(anchorsAddr, anchorsAddr + count),
     floats.subarray(lengthsAddr, lengthsAddr + count)
   );
+}
+
+export function updateSlotTethers(
+  views: ClothMemoryViews,
+  top: ClothTopology,
+  pins: readonly BoundPin[],
+  targetCount: number
+): void {
+  const { words, floats, addresses } = views;
+  const sources: number[] = [];
+  for (const pin of pins) if (pin.weight === 1) sources.push(pin.particle);
+  for (let i = 0; i < targetCount; i++) {
+    const off = (addresses[A.SLOT_TARGETS] >>> 2) + A.STRIDE_TARGET * i;
+    if (floats[off + A.TARGET_MAX_DISTANCE] === 0) sources.push(words[off]);
+  }
+  bakeSlotTethers(views, top, sources);
 }
 
 function hashPositions(positions: number[]): string {
@@ -154,21 +162,19 @@ export function releaseFabric(entry: SharedFabricEntry, kernel = ClothRuntime._c
 
 export function acquireSharedFabric(
   api: ClothKernel,
-  mesh: ModelMesh,
-  proxyMesh: ModelMesh | null,
-  topology: ClothTopology,
-  render: ClothTopology,
+  owner: Cloth,
+  prepared: PreparedSurface,
   pins: BoundPin[],
   decomp: DecomposedRest,
-  weld: boolean,
-  subMeshIdx: number,
   customShear: boolean,
   flags: number
 ): { sharedFabric: SharedFabricEntry; tetherKey: string } {
+  const { mesh, topology, render } = prepared;
+  const proxyMesh = owner.proxyMesh;
   const sources = sortedRigidPinIds(pins);
   const tetherKey = sources.join(",");
   const { localPositions, stretch, bend } = topology;
-  const key = `${getMeshId(proxyMesh ?? mesh)}:${getMeshId(mesh)}:${hashPositions(localPositions)}:${weld ? 1 : 0}:${subMeshIdx}:${customShear ? topology.shearStart : -1}:${mesh.vertexCount}:${localPositions.length}:${render.triangles.length}:${flags}:${decomp.scaleKey}:${tetherKey}`;
+  const key = `${getMeshId(proxyMesh ?? mesh)}:${getMeshId(mesh)}:${hashPositions(localPositions)}:${owner.weldVertices ? 1 : 0}:${owner.subMeshIndex}:${customShear ? topology.shearStart : -1}:${mesh.vertexCount}:${localPositions.length}:${render.triangles.length}:${flags}:${decomp.scaleKey}:${tetherKey}`;
   const cache = fabricCaches.get(api.memory) ?? fabricCaches.set(api.memory, new Map()).get(api.memory)!;
   const existing = cache.get(key);
   if (existing) {
@@ -296,7 +302,7 @@ export function resolveFrameEntity(r: MeshRenderer, inertiaRef: Entity | null): 
   return ref.destroyed ? r.entity : ref;
 }
 
-export function hasCustomInertia(p: ClothParamsSource): boolean {
+export function hasCustomInertia(p: Cloth): boolean {
   const lin = p.linearInertia;
   return (
     p.inertiaScale < 1 ||
@@ -315,7 +321,7 @@ export function checkTargetLengths(cfg: ClothTargetSamples | null | undefined, c
 }
 
 export function resolveClothPins(
-  binding: PreparedSurface | ClothSession,
+  binding: PreparedSurface & { memory?: ClothMemory },
   pins: readonly { vertex: number; weight?: number; target?: Entity; localPosition?: Vector3 }[],
   weights: ClothWeights,
   hasProxy: boolean
@@ -324,7 +330,7 @@ export function resolveClothPins(
   const map = rest.renderMap;
   const count = map.length;
   const owner = binding.renderer.entity;
-  const vertices = "memory" in binding && !hasProxy ? binding.memory.views.vertices : null;
+  const vertices = binding.memory && !hasProxy ? binding.memory.views.vertices : null;
   const painted = weights === "colorRed" ? rest.red : weights;
   if (weights === "colorRed" && !painted) throw new Error("Cloth colorRed weights require COLOR_0.");
   if (painted && painted.length !== count)
@@ -379,7 +385,7 @@ export function resolveClothPins(
       upsert(particle, weight, owner, new Vector3().copyFromArray(rest.localPositions, 3 * particle), true);
     }
   }
-  const isSkinned = binding.renderer instanceof SkinnedMeshRenderer && !!(binding.renderer as SkinnedMeshRenderer).skin;
+  const isSkinned = binding.renderer instanceof SkinnedMeshRenderer && !!binding.renderer.skin;
   if (rest.inactiveParticles && !isSkinned)
     for (const p of rest.inactiveParticles)
       if (!byParticle.has(p)) upsert(p, 1, owner, new Vector3().copyFromArray(rest.localPositions, 3 * p), false);

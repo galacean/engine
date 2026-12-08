@@ -7,29 +7,70 @@ export interface ClothStepOwner {
   readonly interCollisionFilter: ((other: Cloth) => boolean) | null;
   _onPreRenderUpdate(deltaTime: number): void;
 }
+interface InterSlot {
+  session: ClothSession | null;
+  distance: number;
+  stiffness: number;
+  group: number;
+  dirty: boolean;
+}
 interface SceneClothGroup {
   readonly members: DisorderedArray<ClothStepOwner>;
-  _interCount: number;
   _onPreRenderUpdate(dt: number): void;
-  submitInterCollision(session: ClothSession, distance: number, stiffness: number, group: number): void;
+  submit(session: ClothSession, distance: number, stiffness: number, group: number): void;
   remove(owner: ClothStepOwner): void;
 }
 
 const sceneCloths = new WeakMap<Scene, SceneClothGroup>();
 
+function solveInter(slots: InterSlot[], n: number): void {
+  const api = ClothRuntime._api;
+  for (let i = 0; i < n - 1; i++) {
+    const slotA = slots[i];
+    const a = slotA.session!;
+    if (a.released) continue;
+    const { min: aMin, max: aMax } = a.bounds;
+    for (let j = i + 1; j < n; j++) {
+      const slotB = slots[j];
+      const b = slotB.session!;
+      if (b.released || slotA.group !== slotB.group) continue;
+      const d = 0.5 * (slotA.distance + slotB.distance);
+      const s = Math.min(slotA.stiffness, slotB.stiffness);
+      if (!(d > 0 && s > 0)) continue;
+      const fA = a.owner.interCollisionFilter;
+      const fB = b.owner.interCollisionFilter;
+      if (fA && !fA(b.owner)) continue;
+      if (a.released) break;
+      if (b.released || (fB && !fB(a.owner))) continue;
+      if (a.released) break;
+      if (b.released) continue;
+      const { min: bMin, max: bMax } = b.bounds;
+      if (
+        aMax.x + d < bMin.x ||
+        bMax.x + d < aMin.x ||
+        aMax.y + d < bMin.y ||
+        bMax.y + d < aMin.y ||
+        aMax.z + d < bMin.z ||
+        bMax.z + d < aMin.z
+      )
+        continue;
+      if (api.cloth_inter_collide(a.memory.handle, b.memory.handle, d, s) !== 0) slotA.dirty = slotB.dirty = true;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const slot = slots[i];
+    if (slot.dirty && !slot.session!.released) publishSession(slot.session!);
+  }
+}
+
 function createSceneClothGroup(scene: Scene): SceneClothGroup {
   const members = new DisorderedArray<ClothStepOwner>();
-  const interSessions: ClothSession[] = [];
-  const interDistances: number[] = [];
-  const interStiffnesses: number[] = [];
-  const interGroups: number[] = [];
-  const interDirty: boolean[] = [];
+  const inter: InterSlot[] = [];
+  let interCount = 0;
   let curDt = 0;
   const visit = (owner: ClothStepOwner) => owner._onPreRenderUpdate(curDt);
-
   const group: SceneClothGroup = {
     members,
-    _interCount: 0,
     remove(owner: ClothStepOwner) {
       members.delete(owner);
       if (!members.length) {
@@ -37,63 +78,27 @@ function createSceneClothGroup(scene: Scene): SceneClothGroup {
         sceneCloths.delete(scene);
       }
     },
-    submitInterCollision(session: ClothSession, distance: number, stiffness: number, grp: number) {
-      const idx = group._interCount++;
-      interSessions[idx] = session;
-      interDistances[idx] = distance;
-      interStiffnesses[idx] = stiffness;
-      interGroups[idx] = grp;
-      interDirty[idx] = false;
+    submit(session: ClothSession, distance: number, stiffness: number, grp: number) {
+      const idx = interCount++;
+      const slot = (inter[idx] ??= { session: null, distance: 0, stiffness: 0, group: 0, dirty: false });
+      slot.session = session;
+      slot.distance = distance;
+      slot.stiffness = stiffness;
+      slot.group = grp;
+      slot.dirty = false;
     },
     _onPreRenderUpdate(dt: number) {
       curDt = dt;
-      group._interCount = 0;
+      interCount = 0;
       try {
         members.forEach(visit);
       } finally {
-        const n = group._interCount;
-        group._interCount = 0;
-        if (n) {
-          try {
-            if (n >= 2) {
-              const api = ClothRuntime._api;
-              for (let i = 0; i < n - 1; i++) {
-                const a = interSessions[i];
-                if (a.released) continue;
-                const { min: aMin, max: aMax } = a.bounds;
-                for (let j = i + 1; j < n; j++) {
-                  const b = interSessions[j];
-                  if (b.released || interGroups[i] !== interGroups[j]) continue;
-                  const d = 0.5 * (interDistances[i] + interDistances[j]);
-                  const s = Math.min(interStiffnesses[i], interStiffnesses[j]);
-                  if (!(d > 0 && s > 0)) continue;
-                  const fA = a.owner.interCollisionFilter;
-                  const fB = b.owner.interCollisionFilter;
-                  if (fA && !fA(b.owner)) continue;
-                  if (a.released) break;
-                  if (b.released || (fB && !fB(a.owner))) continue;
-                  if (a.released) break;
-                  if (b.released) continue;
-                  const { min: bMin, max: bMax } = b.bounds;
-                  if (
-                    aMax.x + d < bMin.x ||
-                    bMax.x + d < aMin.x ||
-                    aMax.y + d < bMin.y ||
-                    bMax.y + d < aMin.y ||
-                    aMax.z + d < bMin.z ||
-                    bMax.z + d < aMin.z
-                  )
-                    continue;
-                  if (api.cloth_inter_collide(a.memory.handle, b.memory.handle, d, s) !== 0)
-                    interDirty[i] = interDirty[j] = true;
-                }
-              }
-              for (let i = 0; i < n; i++)
-                if (interDirty[i] && !interSessions[i].released) publishSession(interSessions[i]);
-            }
-          } finally {
-            for (let i = 0; i < n; i++) interSessions[i] = null!;
-          }
+        const n = interCount;
+        interCount = 0;
+        try {
+          if (n >= 2) solveInter(inter, n);
+        } finally {
+          for (let i = 0; i < n; i++) inter[i].session = null;
         }
       }
     }
@@ -102,14 +107,12 @@ function createSceneClothGroup(scene: Scene): SceneClothGroup {
 }
 
 export function registerSceneCloth(scene: Scene, owner: ClothStepOwner): void {
-  const group =
-    sceneCloths.get(scene) ??
-    (() => {
-      const g = createSceneClothGroup(scene);
-      sceneCloths.set(scene, g);
-      scene._componentsManager._addPreRenderUpdate(g);
-      return g;
-    })();
+  let group = sceneCloths.get(scene);
+  if (!group) {
+    group = createSceneClothGroup(scene);
+    sceneCloths.set(scene, group);
+    scene._componentsManager._addPreRenderUpdate(group);
+  }
   group.members.add(owner);
 }
 
@@ -125,5 +128,5 @@ export function submitSceneInterCollision(
   groupId: number
 ): void {
   const group = sceneCloths.get(scene);
-  if (group?.members.isLopping) group.submitInterCollision(session, distance, stiffness, groupId);
+  if (group?.members.isLopping) group.submit(session, distance, stiffness, groupId);
 }
