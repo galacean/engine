@@ -1,5 +1,6 @@
 import "./src/installInsecureContextCryptoFallback.ts";
 import "./page.css";
+import { resolveCandyJar } from "@galacean/engine-ai-chat/ai-chat/candyjar-bridge";
 import { seedWorldStorageHost, selectSeedWorldSave, type SeedWorldSaveSelection } from "./storage/SeedWorldStorageHost";
 import type { PlanningWorldHandoff } from "./src/planning/spatial/runtime/PlanningWorldSource.ts";
 import { planningStartupSeed } from "./src/planning/spatial/PlanningStartupSeed.ts";
@@ -11,6 +12,39 @@ import {
 } from "./src/planning/spatial/PlanningPageUrl.ts";
 import { seedWorldBootTrace } from "./src/SeedWorldBootTrace.ts";
 import { seedWorldMonitor } from "./src/SeedWorldMonitor.ts";
+
+const LOW_DEVICE_LEVEL = 3;
+const DEVICE_GRADE_TIMEOUT_MS = 1_000;
+const HARMONY_OS_USER_AGENT = /openharmony|harmonyos|\bharmony\b|\barkweb\b/i;
+
+function hasLowDevicePerformance(): Promise<boolean> {
+  const candyJar = resolveCandyJar();
+  if (!candyJar) return Promise.resolve(false);
+
+  return new Promise((resolve) => {
+    const finish = (isLow: boolean) => {
+      clearTimeout(timeout);
+      resolve(isLow);
+    };
+    const timeout = setTimeout(() => finish(false), DEVICE_GRADE_TIMEOUT_MS);
+
+    try {
+      candyJar.call(
+        "Env",
+        "getGradeInfo",
+        {},
+        (result) => {
+          const grade = result as { performanceResult?: { deviceLevel?: number } } | null | undefined;
+          finish(grade?.performanceResult?.deviceLevel === LOW_DEVICE_LEVEL);
+        },
+        () => finish(false),
+        DEVICE_GRADE_TIMEOUT_MS
+      );
+    } catch {
+      finish(false);
+    }
+  });
+}
 
 /** The planning preview and native Seed page have independent renderer lifetimes. */
 async function enterSeedWorld(handoff?: PlanningWorldHandoff, selection?: SeedWorldSaveSelection): Promise<void> {
@@ -69,6 +103,15 @@ async function enterSeedWorld(handoff?: PlanningWorldHandoff, selection?: SeedWo
 }
 
 async function start(): Promise<void> {
+  if (HARMONY_OS_USER_AGENT.test(navigator.userAgent) || (await hasLowDevicePerformance())) {
+    const message = document.createElement("p");
+    message.id = "seed-world-device-unsupported";
+    message.setAttribute("role", "status");
+    message.textContent = "抱歉，您的手机型号不符合要求，欢迎体验灵光上其他AI功能吧！";
+    document.body.append(message);
+    return;
+  }
+
   const page = planningPageUrl();
   const appTemplate = resolveAppTemplate();
   const willEnter3D = page.url.searchParams.get("debug") !== "1" || page.url.searchParams.get("view") === "3d";
