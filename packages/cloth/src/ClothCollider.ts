@@ -1,5 +1,5 @@
 import { Component, Entity, ModelMesh, Plane, Quaternion, Transform, Vector3, ignoreClone } from "@galacean/engine";
-import * as A from "./ClothAbiLayout";
+import * as AbiLayout from "./ClothAbiLayout";
 import { HeightfieldSpec, buildHeightfieldBlob, buildMeshColliderBvh } from "./ClothBvh";
 import { ClothSimFrame, writeDir, writeEntityPoint, writeQuat } from "./ClothFrame";
 import {
@@ -44,17 +44,18 @@ export class ClothWindZone extends Component {
   _write(data: Float32Array, offset: number, frame: ClothSimFrame | null = null): void {
     const t = this.entity.transform;
     const s = t.lossyWorldScale;
-    writeEntityPoint(this.entity, ClothWindZone._zero, frame, data, offset + A.ZONE_CENTER);
-    writeQuat(t.worldRotationQuaternion, frame, data, offset + A.ZONE_ROTATION);
-    writeDir(t.worldForward, frame, data, offset + A.ZONE_FORWARD);
-    if (this.mode === A.WIND_MODE_DIRECTIONAL) {
-      data[offset + A.ZONE_DIMENSIONS] = 0.5 * this.size.x * Math.abs(s.x);
-      data[offset + A.ZONE_DIMENSIONS + 1] = 0.5 * this.size.y * Math.abs(s.y);
-      data[offset + A.ZONE_DIMENSIONS + 2] = 0.5 * this.size.z * Math.abs(s.z);
-    } else data[offset + A.ZONE_DIMENSIONS] = this.radius * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
-    data[offset + A.ZONE_STRENGTH] = this.strength;
-    data[offset + A.ZONE_TURBULENCE] = this.turbulence;
-    data[offset + A.ZONE_FALLOFF] = this.falloff;
+    writeEntityPoint(this.entity, ClothWindZone._zero, frame, data, offset + AbiLayout.ZONE_CENTER);
+    writeQuat(t.worldRotationQuaternion, frame, data, offset + AbiLayout.ZONE_ROTATION);
+    writeDir(t.worldForward, frame, data, offset + AbiLayout.ZONE_FORWARD);
+    if (this.mode === AbiLayout.WIND_MODE_DIRECTIONAL) {
+      data[offset + AbiLayout.ZONE_DIMENSIONS] = 0.5 * this.size.x * Math.abs(s.x);
+      data[offset + AbiLayout.ZONE_DIMENSIONS + 1] = 0.5 * this.size.y * Math.abs(s.y);
+      data[offset + AbiLayout.ZONE_DIMENSIONS + 2] = 0.5 * this.size.z * Math.abs(s.z);
+    } else
+      data[offset + AbiLayout.ZONE_DIMENSIONS] = this.radius * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    data[offset + AbiLayout.ZONE_STRENGTH] = this.strength;
+    data[offset + AbiLayout.ZONE_TURBULENCE] = this.turbulence;
+    data[offset + AbiLayout.ZONE_FALLOFF] = this.falloff;
   }
 }
 
@@ -159,7 +160,7 @@ abstract class BaseBlobCollider extends BaseClothCollider {
 export class ClothSphereCollider extends BaseClothCollider {
   radius = 0.5;
   /** @internal */
-  readonly _kind = A.COLLIDER_KIND_SPHERE;
+  readonly _kind = AbiLayout.COLLIDER_KIND_SPHERE;
   protected _writeDimensions(_t: Transform, m: Float32Array, data: Float32Array, offset: number): void {
     data[offset] = this.radius * worldScaleMax(m);
   }
@@ -171,7 +172,7 @@ export class ClothCapsuleCollider extends BaseClothCollider {
   height = 1;
   endEntity: Entity | null = null;
   /** @internal */
-  readonly _kind = A.COLLIDER_KIND_CAPSULE;
+  readonly _kind = AbiLayout.COLLIDER_KIND_CAPSULE;
   private _endOffset = new Vector3();
   get endOffset(): Vector3 {
     return this._endOffset;
@@ -242,7 +243,7 @@ export class ClothCapsuleCollider extends BaseClothCollider {
 
 export class ClothBoxCollider extends BaseClothCollider {
   /** @internal */
-  readonly _kind = A.COLLIDER_KIND_BOX;
+  readonly _kind = AbiLayout.COLLIDER_KIND_BOX;
   private _size = new Vector3(1, 1, 1);
   get size(): Vector3 {
     return this._size;
@@ -259,14 +260,14 @@ export class ClothBoxCollider extends BaseClothCollider {
 
 export class ClothPlaneCollider extends BaseClothCollider {
   /** @internal */
-  readonly _kind = A.COLLIDER_KIND_PLANE;
+  readonly _kind = AbiLayout.COLLIDER_KIND_PLANE;
   protected _writeDimensions(): void {}
 }
 
 export class ClothConvexCollider extends BaseClothCollider {
   boundingRadius = Infinity;
   /** @internal */
-  readonly _kind = A.COLLIDER_KIND_CONVEX;
+  readonly _kind = AbiLayout.COLLIDER_KIND_CONVEX;
   private _planes: Plane[] = [];
   get planes(): readonly Plane[] {
     return this._planes;
@@ -282,15 +283,15 @@ export class ClothConvexCollider extends BaseClothCollider {
   }
   /** @internal */
   override _measureAux(caps: Int32Array): void {
-    caps[A.SLOT_CONVEX_PLANES] += this._planes.length;
+    caps[AbiLayout.SLOT_CONVEX_PLANES] += this._planes.length;
   }
   /** @internal */
   override _writeAux(views: ClothMemoryViews, offsets: Int32Array, floats: Float32Array, dimOffset: number): boolean {
-    const planeOff = offsets[A.SLOT_CONVEX_PLANES];
+    const planeOff = offsets[AbiLayout.SLOT_CONVEX_PLANES];
     const s = this.entity.transform.lossyWorldScale;
     let written = 0;
     if (Math.abs(s.x) > 1e-8 && Math.abs(s.y) > 1e-8 && Math.abs(s.z) > 1e-8) {
-      const base = (views.addresses[A.SLOT_CONVEX_PLANES] >>> 2) + planeOff * 4;
+      const base = (views.addresses[AbiLayout.SLOT_CONVEX_PLANES] >>> 2) + planeOff * 4;
       for (const plane of this._planes) {
         const ux = plane.normal.x / s.x;
         const uy = plane.normal.y / s.y;
@@ -306,7 +307,7 @@ export class ClothConvexCollider extends BaseClothCollider {
     }
     floats[dimOffset] = planeOff;
     floats[dimOffset + 1] = written;
-    offsets[A.SLOT_CONVEX_PLANES] = planeOff + written;
+    offsets[AbiLayout.SLOT_CONVEX_PLANES] = planeOff + written;
     return true;
   }
   protected _writeDimensions(_t: Transform, m: Float32Array, data: Float32Array, offset: number): void {
@@ -316,7 +317,7 @@ export class ClothConvexCollider extends BaseClothCollider {
 
 export class ClothHeightfieldCollider extends BaseBlobCollider {
   /** @internal */
-  readonly _kind = A.COLLIDER_KIND_HEIGHTFIELD;
+  readonly _kind = AbiLayout.COLLIDER_KIND_HEIGHTFIELD;
   private _spec: HeightfieldSpec = {
     nx: 2,
     nz: 2,
@@ -389,7 +390,7 @@ export class ClothHeightfieldCollider extends BaseBlobCollider {
 
 export class ClothMeshCollider extends BaseBlobCollider {
   /** @internal */
-  readonly _kind = A.COLLIDER_KIND_MESH;
+  readonly _kind = AbiLayout.COLLIDER_KIND_MESH;
   override thickness = 0.05;
   @ignoreClone
   private _mesh: ModelMesh | null = null;

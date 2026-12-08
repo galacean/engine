@@ -1,5 +1,5 @@
 import { ModelMesh, SystemInfo } from "@galacean/engine";
-import * as A from "./ClothAbiLayout";
+import * as AbiLayout from "./ClothAbiLayout";
 import { buildModelMeshColliderBvh } from "./ClothBvh";
 
 export type ClothRuntimeOptions =
@@ -195,10 +195,10 @@ export class ClothRuntime {
       if (gen !== this._generation) return;
       const exports = source.instance.exports;
       if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth v2 WASM memory.");
-      for (const name of A.CLOTH_WASM_EXPORTS)
+      for (const name of AbiLayout.CLOTH_WASM_EXPORTS)
         if (name !== "memory" && typeof exports[name] !== "function")
           throw new Error(`Missing cloth v2 WASM export: ${name}`);
-      const kernel = exports as unknown as Pick<ClothKernel, (typeof A.CLOTH_WASM_EXPORTS)[number]>;
+      const kernel = exports as unknown as Pick<ClothKernel, (typeof AbiLayout.CLOTH_WASM_EXPORTS)[number]>;
       this._kernel = kernel;
     });
   }
@@ -222,15 +222,15 @@ export class ClothMemory {
     if (!api || api.memory !== this.memory) throw new Error("Cloth session was invalidated by ClothRuntime.dispose().");
     const buffer = this.memory.buffer;
     if (this._views?.addresses.buffer !== buffer) {
-      const addresses = new Uint32Array(buffer, this.handle, A.SLOT_COUNT);
+      const addresses = new Uint32Array(buffer, this.handle, AbiLayout.SLOT_COUNT);
       this._views = {
         addresses,
         bytes: new Uint8Array(buffer),
         floats: new Float32Array(buffer),
         words: new Uint32Array(buffer),
         doubles: new Float64Array(buffer),
-        vertices: new Float32Array(buffer, addresses[A.SLOT_OUTPUT], this._vertexFloats),
-        bounds: new Float32Array(buffer, addresses[A.SLOT_BOUNDS], 6)
+        vertices: new Float32Array(buffer, addresses[AbiLayout.SLOT_OUTPUT], this._vertexFloats),
+        bounds: new Float32Array(buffer, addresses[AbiLayout.SLOT_BOUNDS], 6)
       };
     }
     return this._views;

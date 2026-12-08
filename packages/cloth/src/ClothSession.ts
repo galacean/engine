@@ -30,7 +30,7 @@ import {
   writeTargetConfigs,
   writeTopologyBuffers
 } from "./ClothAbi";
-import * as A from "./ClothAbiLayout";
+import * as AbiLayout from "./ClothAbiLayout";
 import {
   SceneCollider,
   applyCouplingFeedback,
@@ -67,7 +67,7 @@ import type { ClothTopology } from "./TopologyBaker";
 export type ClothSkinnedConstraints = ClothTargetSamples;
 
 const _inverse = new Matrix();
-const _auxCaps = new Int32Array(A.SLOT_COUNT);
+const _auxCaps = new Int32Array(AbiLayout.SLOT_COUNT);
 const liveSessions = new Set<ClothSession>();
 
 ClothRuntime._onDispose((kernel) => {
@@ -83,7 +83,7 @@ export class ClothSession extends ContentRestorer<Buffer> {
   colliderOwners: SceneCollider[] = [];
   restArea = 0;
   wakeRemaining: number | null = 0;
-  readonly slotCaps = new Int32Array(A.SLOT_COUNT);
+  readonly slotCaps = new Int32Array(AbiLayout.SLOT_COUNT);
   readonly colSources: (ColliderShape | Entity | null)[] = [];
   readonly colBodies: (DynamicCollider | null)[] = [];
   readonly skinMats: Matrix[] = [];
@@ -194,7 +194,7 @@ export function configureTargets(s: ClothSession, config: ClothTargetSamples | n
   const { targets, inactiveSet } = buildTargetList(s.renderer, s.topology, config, pins);
   s.targets = targets;
   if (!targets.length) return;
-  reserveSlot(s, A.SLOT_TARGETS, targets.length);
+  reserveSlot(s, AbiLayout.SLOT_TARGETS, targets.length);
   writeTargetConfigs(s.memory.views, targets, s.topology.renderMap, config, inactiveSet);
 }
 
@@ -244,8 +244,10 @@ export function applyPoseInit(
 }
 
 export function isSessionSleeping(s: ClothSession): boolean {
-  const addr = s.memory.views.addresses[A.SLOT_STATE];
-  return s.wakeRemaining === null || (addr ? s.memory.views.words[(addr >>> 2) + A.STATE_SLEEPING] !== 0 : false);
+  const addr = s.memory.views.addresses[AbiLayout.SLOT_STATE];
+  return (
+    s.wakeRemaining === null || (addr ? s.memory.views.words[(addr >>> 2) + AbiLayout.STATE_SLEEPING] !== 0 : false)
+  );
 }
 
 export function wakeSession(s: ClothSession): void {
@@ -256,13 +258,13 @@ export function wakeSession(s: ClothSession): void {
 export function setSessionSelfMask(s: ClothSession, mask: Uint8Array | null): void {
   if (mask === null) {
     if (!s.selfMask) return;
-    const addr = s.memory.views.addresses[A.SLOT_SELF_MASK];
+    const addr = s.memory.views.addresses[AbiLayout.SLOT_SELF_MASK];
     if (addr) s.memory.views.bytes.fill(1, addr, addr + s.topology.localPositions.length / 3);
     s.selfMask = false;
     return;
   }
-  reserveSlot(s, A.SLOT_SELF_MASK, mask.length);
-  s.memory.views.bytes.set(mask, s.memory.views.addresses[A.SLOT_SELF_MASK]);
+  reserveSlot(s, AbiLayout.SLOT_SELF_MASK, mask.length);
+  s.memory.views.bytes.set(mask, s.memory.views.addresses[AbiLayout.SLOT_SELF_MASK]);
   s.selfMask = true;
 }
 
@@ -283,7 +285,7 @@ export function createSession(
   const api = ClothRuntime._api;
   const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
   const pCount = topology.localPositions.length / 3;
-  const flags = (render.tangents ? A.FLAG_TANGENTS : 0) | (owner.proxyMesh ? A.FLAG_PROXY : 0);
+  const flags = (render.tangents ? AbiLayout.FLAG_TANGENTS : 0) | (owner.proxyMesh ? AbiLayout.FLAG_PROXY : 0);
   const simFrame = owner.simulationSpace === ClothSimulationSpace.Local ? createSimFrame() : null;
   if (simFrame) sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
   const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, !!render.tangents) : null;
@@ -394,9 +396,9 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
   }
 
   let dynCoupling = measureColliderAux(o.colliders, scene, _auxCaps) && coupling > 0;
-  const colliderCount = _auxCaps[A.SLOT_COLLIDERS];
-  reserveSlot(s, A.SLOT_COLLIDERS, colliderCount);
-  reserveSlot(s, A.SLOT_CONVEX_PLANES, _auxCaps[A.SLOT_CONVEX_PLANES]);
+  const colliderCount = _auxCaps[AbiLayout.SLOT_COLLIDERS];
+  reserveSlot(s, AbiLayout.SLOT_COLLIDERS, colliderCount);
+  reserveSlot(s, AbiLayout.SLOT_CONVEX_PLANES, _auxCaps[AbiLayout.SLOT_CONVEX_PLANES]);
   if (!dynCoupling && coupling > 0) {
     for (let i = 0; i < s.pins.length; i++) {
       if (isActiveDynamicBody(s.pins[i].dynamicBody)) {
@@ -406,8 +408,8 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
     }
   }
   if (dynCoupling) {
-    reserveSlot(s, A.SLOT_COLLIDER_IMPULSES, colliderCount);
-    reserveSlot(s, A.SLOT_PIN_IMPULSES, s.pins.length);
+    reserveSlot(s, AbiLayout.SLOT_COLLIDER_IMPULSES, colliderCount);
+    reserveSlot(s, AbiLayout.SLOT_PIN_IMPULSES, s.pins.length);
   }
   const activeCols = writeColliders(
     s.memory.views,
@@ -420,7 +422,8 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
     simFrame
   );
   const zoneCount = o.windZones.length
-    ? (reserveSlot(s, A.SLOT_ZONES, o.windZones.length), writeZones(s.memory.views, o.windZones, scene, simFrame))
+    ? (reserveSlot(s, AbiLayout.SLOT_ZONES, o.windZones.length),
+      writeZones(s.memory.views, o.windZones, scene, simFrame))
     : 0;
   s.wakeRemaining = Math.max(0, (anchorsMoved ? 1 / o.solverFrequency : (s.wakeRemaining ?? 0)) - dt);
   writeParams(s.memory.views, o, s.inertia, simFrame);

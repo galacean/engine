@@ -1,6 +1,6 @@
 import { Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
 import { BoundPin, ClothTargetSamples, sampleReferencePose } from "./ClothAbi";
-import * as A from "./ClothAbiLayout";
+import * as AbiLayout from "./ClothAbiLayout";
 import {
   DecomposedRest,
   decomposeSurfaceRest,
@@ -139,7 +139,7 @@ export function teleportSession(s: ClothSession): void {
     const ref = resolveRef(s);
     if (ref && s.ref === ref) {
       const views = s.memory.views;
-      const p = (views.addresses[A.SLOT_PARAMS] >>> 2) + A.PARAM_CURRENT_PIVOT;
+      const p = (views.addresses[AbiLayout.SLOT_PARAMS] >>> 2) + AbiLayout.PARAM_CURRENT_PIVOT;
       const x = views.floats[p];
       const y = views.floats[p + 1];
       const z = views.floats[p + 2];

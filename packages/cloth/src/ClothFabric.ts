@@ -17,7 +17,7 @@ import {
 } from "@galacean/engine";
 import type { Cloth } from "./Cloth";
 import { BoundPin, ClothTargetSamples, writeRestPose, writeShearSplit, writeTopologyBuffers } from "./ClothAbi";
-import * as A from "./ClothAbiLayout";
+import * as AbiLayout from "./ClothAbiLayout";
 import { bakeTethers } from "./ClothBvh";
 import { ClothSimFrame, entityPointToOtherLocal64, entityToSimMatrix64 } from "./ClothFrame";
 import { ClothKernel, ClothMemory, ClothMemoryViews, ClothRuntime } from "./ClothRuntime";
@@ -86,10 +86,10 @@ const getMeshId = (m: ModelMesh): number => meshIds.get(m) ?? meshIds.set(m, nex
 function bakeSlotTethers(views: ClothMemoryViews, top: ClothTopology, sources: number[]): void {
   const { addresses, words, floats } = views;
   const count = top.localPositions.length / 3;
-  const restAddr = addresses[A.SLOT_REST] >>> 2;
-  const stretchAddr = addresses[A.SLOT_STRETCH_EDGES] >>> 2;
-  const anchorsAddr = addresses[A.SLOT_ANCHORS] >>> 2;
-  const lengthsAddr = addresses[A.SLOT_TETHER_LENGTHS] >>> 2;
+  const restAddr = addresses[AbiLayout.SLOT_REST] >>> 2;
+  const stretchAddr = addresses[AbiLayout.SLOT_STRETCH_EDGES] >>> 2;
+  const anchorsAddr = addresses[AbiLayout.SLOT_ANCHORS] >>> 2;
+  const lengthsAddr = addresses[AbiLayout.SLOT_TETHER_LENGTHS] >>> 2;
   bakeTethers(
     floats.subarray(restAddr, restAddr + count * 3),
     words.subarray(stretchAddr, stretchAddr + top.stretch.length),
@@ -109,8 +109,8 @@ export function updateSlotTethers(
   const sources: number[] = [];
   for (const pin of pins) if (pin.weight === 1) sources.push(pin.particle);
   for (let i = 0; i < targetCount; i++) {
-    const off = (addresses[A.SLOT_TARGETS] >>> 2) + A.STRIDE_TARGET * i;
-    if (floats[off + A.TARGET_MAX_DISTANCE] === 0) sources.push(words[off]);
+    const off = (addresses[AbiLayout.SLOT_TARGETS] >>> 2) + AbiLayout.STRIDE_TARGET * i;
+    if (floats[off + AbiLayout.TARGET_MAX_DISTANCE] === 0) sources.push(words[off]);
   }
   bakeSlotTethers(views, top, sources);
 }

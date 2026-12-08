@@ -1,6 +1,6 @@
 import { DynamicCollider, Entity, Matrix, Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
 import type { Cloth } from "./Cloth";
-import * as A from "./ClothAbiLayout";
+import * as AbiLayout from "./ClothAbiLayout";
 import { bindProxy } from "./ClothBvh";
 import { ClothSimFrame, mulAdj3, skinBoneToSimMatrix, writeDir, writeEntityPoint } from "./ClothFrame";
 import type { ClothMemoryViews } from "./ClothRuntime";
@@ -38,24 +38,25 @@ function syncFloats(floats: Float32Array, prev: number, cur: number, n: number, 
 }
 
 export function writeShearSplit(views: ClothMemoryViews, top: ClothTopology, customShear: boolean): void {
-  const addr = views.addresses[A.SLOT_STATE];
-  if (addr) views.words[(addr >>> 2) + A.STATE_SHEAR_SPLIT] = customShear ? top.shearStart : top.stretch.length / 2;
+  const addr = views.addresses[AbiLayout.SLOT_STATE];
+  if (addr)
+    views.words[(addr >>> 2) + AbiLayout.STATE_SHEAR_SPLIT] = customShear ? top.shearStart : top.stretch.length / 2;
 }
 
 export function writeSimFrame(views: ClothMemoryViews, frame: ClothSimFrame, prev: ClothSimFrame): void {
-  const stateByte = views.addresses[A.SLOT_STATE];
+  const stateByte = views.addresses[AbiLayout.SLOT_STATE];
   if (!stateByte) return;
   const d = stateByte >>> 3;
   const f = stateByte >>> 2;
   for (let i = 0; i < 3; i++) {
-    views.doubles[d + A.STATE_ORIGIN_F64 + i] = frame[i];
-    views.doubles[d + A.STATE_PREV_ORIGIN_F64 + i] = prev[i];
+    views.doubles[d + AbiLayout.STATE_ORIGIN_F64 + i] = frame[i];
+    views.doubles[d + AbiLayout.STATE_PREV_ORIGIN_F64 + i] = prev[i];
   }
   for (let i = 0; i < 4; i++) {
-    views.floats[f + A.STATE_ROTATION + i] = frame[3 + i];
-    views.floats[f + A.STATE_PREV_ROTATION + i] = prev[3 + i];
+    views.floats[f + AbiLayout.STATE_ROTATION + i] = frame[3 + i];
+    views.floats[f + AbiLayout.STATE_PREV_ROTATION + i] = prev[3 + i];
   }
-  views.words[f + A.STATE_LOCAL_SPACE] = 1;
+  views.words[f + AbiLayout.STATE_LOCAL_SPACE] = 1;
 }
 
 export function writeTopologyBuffers(
@@ -67,14 +68,14 @@ export function writeTopologyBuffers(
   const { words, addresses, floats } = views;
   if (isProxy) {
     const simTris = topology.triangles;
-    const dst = addresses[A.SLOT_SIM_TRIANGLES] >>> 2;
+    const dst = addresses[AbiLayout.SLOT_SIM_TRIANGLES] >>> 2;
     for (let i = 0, n = simTris.length; i < n; i++) words[dst + i] = topology.renderMap[simTris[i]];
-  } else words.set(topology.renderMap, addresses[A.SLOT_RENDER_MAP] >>> 2);
-  words.set(render.normalGroups, addresses[A.SLOT_NORMAL_GROUPS] >>> 2);
-  words.set(render.triangles, addresses[A.SLOT_TRIANGLES] >>> 2);
-  words.set(topology.stretch, addresses[A.SLOT_STRETCH_EDGES] >>> 2);
-  words.set(topology.bend, addresses[A.SLOT_BEND_EDGES] >>> 2);
-  if (render.uv && render.tangents) floats.set(render.uv, addresses[A.SLOT_UV] >>> 2);
+  } else words.set(topology.renderMap, addresses[AbiLayout.SLOT_RENDER_MAP] >>> 2);
+  words.set(render.normalGroups, addresses[AbiLayout.SLOT_NORMAL_GROUPS] >>> 2);
+  words.set(render.triangles, addresses[AbiLayout.SLOT_TRIANGLES] >>> 2);
+  words.set(topology.stretch, addresses[AbiLayout.SLOT_STRETCH_EDGES] >>> 2);
+  words.set(topology.bend, addresses[AbiLayout.SLOT_BEND_EDGES] >>> 2);
+  if (render.uv && render.tangents) floats.set(render.uv, addresses[AbiLayout.SLOT_UV] >>> 2);
 }
 
 function updateSkinMatrices(
@@ -122,9 +123,10 @@ export function writeRestPose(
   frame: ClothSimFrame | null = null
 ): void {
   const { words, floats, addresses } = views;
-  if (isProxy) bindProxy(render, topology, restWorld, winding, words, floats, addresses[A.SLOT_RENDER_MAP] >>> 2);
+  if (isProxy)
+    bindProxy(render, topology, restWorld, winding, words, floats, addresses[AbiLayout.SLOT_RENDER_MAP] >>> 2);
   const { localPositions, renderMap, joints, weights } = topology;
-  const start = addresses[A.SLOT_REST] >>> 2;
+  const start = addresses[AbiLayout.SLOT_REST] >>> 2;
   const count = localPositions.length / 3;
   let mats: Matrix[] | null = null;
   let first: Int32Array | null = null;
@@ -143,7 +145,7 @@ export function writeRestPose(
   }
   const localTan = render.tangents;
   if (localTan) {
-    const tanStart = addresses[A.SLOT_REST_TANGENTS] >>> 2;
+    const tanStart = addresses[AbiLayout.SLOT_REST_TANGENTS] >>> 2;
     for (let i = 0, n = localTan.length; i < n; i += 4) {
       Vector3.transformNormal(_point.copyFromArray(localTan, i), restWorld, _point);
       _point.normalize().copyToArray(floats, tanStart + i);
@@ -160,14 +162,14 @@ export function writeTargetConfigs(
   inactive?: Set<number> | null
 ): void {
   const { words, floats, addresses } = views;
-  for (let i = 0, p = addresses[A.SLOT_TARGETS] >>> 2; i < targets.length; i++, p += A.STRIDE_TARGET) {
+  for (let i = 0, p = addresses[AbiLayout.SLOT_TARGETS] >>> 2; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
     const v = targets[i];
     const id = renderMap[v];
     const locked = inactive?.has(id);
-    words[p + A.TARGET_PARTICLE] = id;
-    floats[p + A.TARGET_MAX_DISTANCE] = locked ? 0 : (cfg?.maxDistances?.[v] ?? Infinity);
-    floats[p + A.TARGET_BACKSTOP_DISTANCE] = locked ? 0 : (cfg?.backstopDistances?.[v] ?? 0);
-    floats[p + A.TARGET_BACKSTOP_RADIUS] = locked ? 0 : (cfg?.backstopRadii?.[v] ?? 0);
+    words[p + AbiLayout.TARGET_PARTICLE] = id;
+    floats[p + AbiLayout.TARGET_MAX_DISTANCE] = locked ? 0 : (cfg?.maxDistances?.[v] ?? Infinity);
+    floats[p + AbiLayout.TARGET_BACKSTOP_DISTANCE] = locked ? 0 : (cfg?.backstopDistances?.[v] ?? 0);
+    floats[p + AbiLayout.TARGET_BACKSTOP_RADIUS] = locked ? 0 : (cfg?.backstopRadii?.[v] ?? 0);
   }
 }
 
@@ -182,21 +184,25 @@ export function samplePins(
 ): boolean {
   const { words, floats, addresses } = views;
   let moved = false;
-  for (let i = 0, n = pins.length, off = addresses[A.SLOT_PINS] >>> 2; i < n; i++, off += A.STRIDE_PIN) {
+  for (
+    let i = 0, n = pins.length, off = addresses[AbiLayout.SLOT_PINS] >>> 2;
+    i < n;
+    i++, off += AbiLayout.STRIDE_PIN
+  ) {
     const pin = pins[i];
     const dyn = coupling > 0 && isActiveDynamicBody(pin.dynamicBody);
-    words[off + A.PIN_PARTICLE] = dyn ? (pin.particle | A.PIN_DYNAMIC_FLAG) >>> 0 : pin.particle;
-    if (snap) floats[off + A.PIN_WEIGHT] = pin.weight;
-    if (!pin.target.destroyed) writeEntityPoint(pin.target, pin.local, frame, floats, off + A.PIN_CURRENT);
+    words[off + AbiLayout.PIN_PARTICLE] = dyn ? (pin.particle | AbiLayout.PIN_DYNAMIC_FLAG) >>> 0 : pin.particle;
+    if (snap) floats[off + AbiLayout.PIN_WEIGHT] = pin.weight;
+    if (!pin.target.destroyed) writeEntityPoint(pin.target, pin.local, frame, floats, off + AbiLayout.PIN_CURRENT);
     else if (snap)
       writeEntityPoint(
         ownerEntity,
         _point.copyFromArray(localPos, pin.particle * 3),
         frame,
         floats,
-        off + A.PIN_CURRENT
+        off + AbiLayout.PIN_CURRENT
       );
-    if (syncFloats(floats, off + A.PIN_PREVIOUS, off + A.PIN_CURRENT, 3, snap)) moved = true;
+    if (syncFloats(floats, off + AbiLayout.PIN_PREVIOUS, off + AbiLayout.PIN_CURRENT, 3, snap)) moved = true;
   }
   return moved;
 }
@@ -213,17 +219,17 @@ export function sampleTargets(
   const mats = updateSkinMatrices(skinMats, skin, f);
   const { floats, addresses } = views;
   let moved = false;
-  for (let i = 0, p = addresses[A.SLOT_TARGETS] >>> 2; i < targets.length; i++, p += A.STRIDE_TARGET) {
+  for (let i = 0, p = addresses[AbiLayout.SLOT_TARGETS] >>> 2; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
     const v = targets[i];
     const me = (resolveSkinMatrix(mats, top.joints!, top.weights!, v) ?? _blend).elements;
     const li = 3 * top.renderMap[v];
     const lx = top.localPositions[li];
     const ly = top.localPositions[li + 1];
     const lz = top.localPositions[li + 2];
-    floats[p + A.TARGET_CURRENT] = lx * me[0] + ly * me[4] + lz * me[8] + me[12];
-    floats[p + A.TARGET_CURRENT + 1] = lx * me[1] + ly * me[5] + lz * me[9] + me[13];
-    floats[p + A.TARGET_CURRENT + 2] = lx * me[2] + ly * me[6] + lz * me[10] + me[14];
-    const backstop = floats[p + A.TARGET_BACKSTOP_RADIUS] > 0;
+    floats[p + AbiLayout.TARGET_CURRENT] = lx * me[0] + ly * me[4] + lz * me[8] + me[12];
+    floats[p + AbiLayout.TARGET_CURRENT + 1] = lx * me[1] + ly * me[5] + lz * me[9] + me[13];
+    floats[p + AbiLayout.TARGET_CURRENT + 2] = lx * me[2] + ly * me[6] + lz * me[10] + me[14];
+    const backstop = floats[p + AbiLayout.TARGET_BACKSTOP_RADIUS] > 0;
     if (backstop) {
       const ni = 3 * v;
       const nx = top.normals![ni];
@@ -236,23 +242,26 @@ export function sampleTargets(
       const rz = det3 !== 0 ? _adjOut[2] * s : nx * me[2] + ny * me[6] + nz * me[10];
       const len = Math.hypot(rx, ry, rz);
       const inv = len > 0 ? 1 / len : 0;
-      floats[p + A.TARGET_CURRENT_NORMAL] = rx * inv;
-      floats[p + A.TARGET_CURRENT_NORMAL + 1] = ry * inv;
-      floats[p + A.TARGET_CURRENT_NORMAL + 2] = rz * inv;
+      floats[p + AbiLayout.TARGET_CURRENT_NORMAL] = rx * inv;
+      floats[p + AbiLayout.TARGET_CURRENT_NORMAL + 1] = ry * inv;
+      floats[p + AbiLayout.TARGET_CURRENT_NORMAL + 2] = rz * inv;
     }
-    if (syncFloats(floats, p + A.TARGET_PREVIOUS, p + A.TARGET_CURRENT, 3, snap)) moved = true;
-    if (backstop && syncFloats(floats, p + A.TARGET_PREVIOUS_NORMAL, p + A.TARGET_CURRENT_NORMAL, 3, snap))
+    if (syncFloats(floats, p + AbiLayout.TARGET_PREVIOUS, p + AbiLayout.TARGET_CURRENT, 3, snap)) moved = true;
+    if (
+      backstop &&
+      syncFloats(floats, p + AbiLayout.TARGET_PREVIOUS_NORMAL, p + AbiLayout.TARGET_CURRENT_NORMAL, 3, snap)
+    )
       moved = true;
   }
   return moved;
 }
 
 export function sampleReferencePose(views: ClothMemoryViews, ref: Entity, continuous: boolean): boolean {
-  const base = views.addresses[A.SLOT_PARAMS] >>> 2;
-  const p = base + A.PARAM_CURRENT_PIVOT;
+  const base = views.addresses[AbiLayout.SLOT_PARAMS] >>> 2;
+  const p = base + AbiLayout.PARAM_CURRENT_PIVOT;
   ref.transform.worldPosition.copyToArray(views.floats, p);
   ref.transform.worldRotationQuaternion.copyToArray(views.floats, p + 3);
-  return syncFloats(views.floats, base + A.PARAM_PREVIOUS_PIVOT, p, 7, !continuous);
+  return syncFloats(views.floats, base + AbiLayout.PARAM_PREVIOUS_PIVOT, p, 7, !continuous);
 }
 
 export function writeParams(
@@ -264,43 +273,43 @@ export function writeParams(
   if (!(params.solverFrequency > 0 && Number.isFinite(params.solverFrequency)))
     throw new Error("Cloth solverFrequency must be finite and positive.");
   const { floats, addresses } = views;
-  const base = addresses[A.SLOT_PARAMS] >>> 2;
-  writeDir(params.gravity, frame, floats, base + A.PARAM_GRAVITY);
-  writeDir(params.windVelocity, frame, floats, base + A.PARAM_WIND);
-  floats[base + A.PARAM_TURBULENCE] = params.turbulence;
-  floats[base + A.PARAM_DRAG] = params.drag;
-  floats[base + A.PARAM_LIFT] = params.lift;
-  floats[base + A.PARAM_DAMPING] = params.damping;
-  floats[base + A.PARAM_DENSITY] = params.surfaceDensity;
-  floats[base + A.PARAM_STRETCH_COMPLIANCE] = params.stretchCompliance;
-  floats[base + A.PARAM_BEND_COMPLIANCE] = params.bendCompliance;
-  floats[base + A.PARAM_TETHER_SLACK] = params.tetherSlack;
-  floats[base + A.PARAM_MARGIN] = params.collisionMargin;
-  floats[base + A.PARAM_FREQUENCY] = params.solverFrequency;
+  const base = addresses[AbiLayout.SLOT_PARAMS] >>> 2;
+  writeDir(params.gravity, frame, floats, base + AbiLayout.PARAM_GRAVITY);
+  writeDir(params.windVelocity, frame, floats, base + AbiLayout.PARAM_WIND);
+  floats[base + AbiLayout.PARAM_TURBULENCE] = params.turbulence;
+  floats[base + AbiLayout.PARAM_DRAG] = params.drag;
+  floats[base + AbiLayout.PARAM_LIFT] = params.lift;
+  floats[base + AbiLayout.PARAM_DAMPING] = params.damping;
+  floats[base + AbiLayout.PARAM_DENSITY] = params.surfaceDensity;
+  floats[base + AbiLayout.PARAM_STRETCH_COMPLIANCE] = params.stretchCompliance;
+  floats[base + AbiLayout.PARAM_BEND_COMPLIANCE] = params.bendCompliance;
+  floats[base + AbiLayout.PARAM_TETHER_SLACK] = params.tetherSlack;
+  floats[base + AbiLayout.PARAM_MARGIN] = params.collisionMargin;
+  floats[base + AbiLayout.PARAM_FREQUENCY] = params.solverFrequency;
   const applyInertia = inertiaActive || frame !== null;
-  floats[base + A.PARAM_INERTIA_SCALE] = applyInertia ? params.inertiaScale : 1;
-  floats[base + A.PARAM_MAX_SPEED] = params.maxSpeed;
-  floats[base + A.PARAM_COLLISION_MASS_SCALE] = params.collisionMassScale;
-  floats[base + A.PARAM_COMPRESSION_COMPLIANCE] = params.compressionCompliance ?? -1;
-  floats[base + A.PARAM_TETHER_STIFFNESS] = params.tetherStiffness;
+  floats[base + AbiLayout.PARAM_INERTIA_SCALE] = applyInertia ? params.inertiaScale : 1;
+  floats[base + AbiLayout.PARAM_MAX_SPEED] = params.maxSpeed;
+  floats[base + AbiLayout.PARAM_COLLISION_MASS_SCALE] = params.collisionMassScale;
+  floats[base + AbiLayout.PARAM_COMPRESSION_COMPLIANCE] = params.compressionCompliance ?? -1;
+  floats[base + AbiLayout.PARAM_TETHER_STIFFNESS] = params.tetherStiffness;
   if (applyInertia) {
-    params.linearInertia.copyToArray(floats, base + A.PARAM_LINEAR_INERTIA);
-    floats[base + A.PARAM_ANGULAR_INERTIA] = params.angularInertia;
-    floats[base + A.PARAM_CENTRIFUGAL_INERTIA] = params.centrifugalInertia;
-  } else floats.fill(1, base + A.PARAM_LINEAR_INERTIA, base + A.PARAM_CENTRIFUGAL_INERTIA + 1);
-  floats[base + A.PARAM_VIRTUAL_PARTICLES] = params.virtualParticles ? 1 : 0;
-  floats[base + A.PARAM_SLEEP_THRESHOLD] = params.sleepThreshold;
-  floats[base + A.PARAM_SELF_COLLISION_DISTANCE] = params.selfCollisionDistance;
-  floats[base + A.PARAM_SELF_COLLISION_STIFFNESS] = params.selfCollisionStiffness;
-  floats[base + A.PARAM_CONTINUOUS_COLLISION] = params.continuousCollision ? 1 : 0;
-  floats[base + A.PARAM_SHEAR_COMPLIANCE] = params.shearCompliance;
-  floats[base + A.PARAM_ANIM_DRIVE_STIFFNESS] = params.animDriveStiffness;
-  floats[base + A.PARAM_BLEND_WEIGHT] = params.blendWeight;
-  floats[base + A.PARAM_MAX_UPWARD_SPEED] = params.maxUpwardSpeed;
-  floats[base + A.PARAM_SELF_COLLISION_FRICTION] = params.selfCollisionFriction;
-  floats[base + A.PARAM_RIGID_BODY_COUPLING] = params.rigidBodyCoupling;
-  writeDir(params.externalForce, frame, floats, base + A.PARAM_EXTERNAL_FORCE);
-  floats[base + A.PARAM_CONSTRAINT_ITERATIONS] = params.constraintIterations;
+    params.linearInertia.copyToArray(floats, base + AbiLayout.PARAM_LINEAR_INERTIA);
+    floats[base + AbiLayout.PARAM_ANGULAR_INERTIA] = params.angularInertia;
+    floats[base + AbiLayout.PARAM_CENTRIFUGAL_INERTIA] = params.centrifugalInertia;
+  } else floats.fill(1, base + AbiLayout.PARAM_LINEAR_INERTIA, base + AbiLayout.PARAM_CENTRIFUGAL_INERTIA + 1);
+  floats[base + AbiLayout.PARAM_VIRTUAL_PARTICLES] = params.virtualParticles ? 1 : 0;
+  floats[base + AbiLayout.PARAM_SLEEP_THRESHOLD] = params.sleepThreshold;
+  floats[base + AbiLayout.PARAM_SELF_COLLISION_DISTANCE] = params.selfCollisionDistance;
+  floats[base + AbiLayout.PARAM_SELF_COLLISION_STIFFNESS] = params.selfCollisionStiffness;
+  floats[base + AbiLayout.PARAM_CONTINUOUS_COLLISION] = params.continuousCollision ? 1 : 0;
+  floats[base + AbiLayout.PARAM_SHEAR_COMPLIANCE] = params.shearCompliance;
+  floats[base + AbiLayout.PARAM_ANIM_DRIVE_STIFFNESS] = params.animDriveStiffness;
+  floats[base + AbiLayout.PARAM_BLEND_WEIGHT] = params.blendWeight;
+  floats[base + AbiLayout.PARAM_MAX_UPWARD_SPEED] = params.maxUpwardSpeed;
+  floats[base + AbiLayout.PARAM_SELF_COLLISION_FRICTION] = params.selfCollisionFriction;
+  floats[base + AbiLayout.PARAM_RIGID_BODY_COUPLING] = params.rigidBodyCoupling;
+  writeDir(params.externalForce, frame, floats, base + AbiLayout.PARAM_EXTERNAL_FORCE);
+  floats[base + AbiLayout.PARAM_CONSTRAINT_ITERATIONS] = params.constraintIterations;
 }
 
 function stepVec(floats: Float32Array, dst: number, curOff: number, n: number, t: number): void {
@@ -326,23 +335,34 @@ export function advanceHistory(
 ): void {
   const { floats, words, addresses } = views;
   if (inertiaActive) {
-    const p = (addresses[A.SLOT_PARAMS] >>> 2) + A.PARAM_PREVIOUS_PIVOT;
+    const p = (addresses[AbiLayout.SLOT_PARAMS] >>> 2) + AbiLayout.PARAM_PREVIOUS_PIVOT;
     stepVec(floats, p, 7, 3, t);
     stepQuat(floats, p + 3, 7, t);
   }
-  for (let i = 0, p = (addresses[A.SLOT_PINS] >>> 2) + A.PIN_PREVIOUS; i < pinC; i++, p += A.STRIDE_PIN)
+  for (
+    let i = 0, p = (addresses[AbiLayout.SLOT_PINS] >>> 2) + AbiLayout.PIN_PREVIOUS;
+    i < pinC;
+    i++, p += AbiLayout.STRIDE_PIN
+  )
     stepVec(floats, p, 3, 3, t);
-  for (let i = 0, p = (addresses[A.SLOT_TARGETS] >>> 2) + A.TARGET_PREVIOUS; i < tgtC; i++, p += A.STRIDE_TARGET) {
+  for (
+    let i = 0, p = (addresses[AbiLayout.SLOT_TARGETS] >>> 2) + AbiLayout.TARGET_PREVIOUS;
+    i < tgtC;
+    i++, p += AbiLayout.STRIDE_TARGET
+  ) {
     stepVec(floats, p, 3, 3, t);
     stepVec(floats, p + 6, 3, 3, t);
   }
   for (
-    let i = 0, p = (addresses[A.SLOT_COLLIDERS] >>> 2) + A.COLLIDER_PREVIOUS_CENTER;
+    let i = 0, p = (addresses[AbiLayout.SLOT_COLLIDERS] >>> 2) + AbiLayout.COLLIDER_PREVIOUS_CENTER;
     i < colC;
-    i++, p += A.STRIDE_COLLIDER
+    i++, p += AbiLayout.STRIDE_COLLIDER
   ) {
     stepVec(floats, p, 10, 3, t);
-    if (t !== 1 && (words[p - A.COLLIDER_PREVIOUS_CENTER] & A.COLLIDER_KIND_MASK) < A.COLLIDER_KIND_CONVEX)
+    if (
+      t !== 1 &&
+      (words[p - AbiLayout.COLLIDER_PREVIOUS_CENTER] & AbiLayout.COLLIDER_KIND_MASK) < AbiLayout.COLLIDER_KIND_CONVEX
+    )
       stepVec(floats, p + 7, 10, 3, t);
     else floats.copyWithin(p + 7, p + 17, p + 20);
     stepQuat(floats, p + 3, 10, t);
