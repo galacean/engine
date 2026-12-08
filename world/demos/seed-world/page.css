@@ -7,6 +7,22 @@ body {
   touch-action: none;
 }
 
+#seed-world-device-unsupported {
+  position: fixed;
+  inset: max(24px, env(safe-area-inset-top, 0px), var(--flash-app-safe-area-inset-top, 0px))
+    max(24px, env(safe-area-inset-right, 0px), var(--flash-app-safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px), var(--flash-app-safe-area-inset-bottom, 0px))
+    max(24px, env(safe-area-inset-left, 0px), var(--flash-app-safe-area-inset-left, 0px));
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #e8f4ee;
+  font:
+    16px/1.6 system-ui,
+    sans-serif;
+  text-align: center;
+}
+
 #seed-world-app-version {
   position: fixed;
   z-index: 20;
