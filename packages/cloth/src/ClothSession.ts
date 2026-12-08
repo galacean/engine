@@ -422,9 +422,8 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
   const zoneCount = o.windZones.length
     ? (reserveSlot(s, A.SLOT_ZONES, o.windZones.length), writeZones(s.memory.views, o.windZones, scene, simFrame))
     : 0;
-  const stepViews = s.memory.views;
   s.wakeRemaining = Math.max(0, (anchorsMoved ? 1 / o.solverFrequency : (s.wakeRemaining ?? 0)) - dt);
-  writeParams(stepViews, o, s.inertia, simFrame);
+  writeParams(s.memory.views, o, s.inertia, simFrame);
   const consumed = ClothRuntime._api.cloth_step(
     s.memory.handle,
     dt,
@@ -434,9 +433,10 @@ export function stepSession(s: ClothSession, dt: number, canRender: boolean, cre
     zoneCount
   );
   if (consumed > 0) {
+    const views = s.memory.views;
     if (dynCoupling)
-      applyCouplingFeedback(stepViews, dt, activeCols, s.colBodies, s.pins, s.restArea * o.surfaceDensity, simFrame);
-    advanceHistory(stepViews, s.inertia, s.pins.length, s.targets.length, activeCols, consumed);
+      applyCouplingFeedback(views, dt, activeCols, s.colBodies, s.pins, s.restArea * o.surfaceDensity, simFrame);
+    advanceHistory(views, s.inertia, s.pins.length, s.targets.length, activeCols, consumed);
     publishSession(s);
   } else if (created) publishSession(s);
   if (simFrame && s.prevFrame) {

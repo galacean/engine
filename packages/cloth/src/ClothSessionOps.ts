@@ -54,7 +54,7 @@ export function applySessionImpulse(
   let px = position?.x ?? 0;
   let py = position?.y ?? 0;
   let pz = position?.z ?? 0;
-  const frame = s.prevFrame ?? s.simFrame;
+  const frame = s.prevFrame;
   if (frame) {
     worldDirToSim(ix, iy, iz, frame, _cmdDir, 0);
     ix = _cmdDir[0];
@@ -78,7 +78,7 @@ export function setSessionVertex(
   const rm = s.topology.renderMap;
   if (!Number.isInteger(index) || index < 0 || index >= rm.length) return false;
   let { x: px, y: py, z: pz } = position;
-  const frame = s.prevFrame ?? s.simFrame;
+  const frame = s.prevFrame;
   if (frame) {
     worldPointToSim(px, py, pz, frame, _vec);
     ({ x: px, y: py, z: pz } = _vec);
