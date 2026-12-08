@@ -14,9 +14,9 @@ import { seedWorldScriptModules } from "../../demos/seed-world/systems/SeedWorld
 import { createRuntimeScriptEnvironment } from "@galacean/engine-runtime-editor/runtime-editor/scripts/runtime-script-environment.ts";
 
 describe("Seed World progressive knowledge", () => {
-  it("describes frozen input anchors consistently in the declarations read by the model", () => {
+  it("describes frozen input anchors consistently in the declarations read by the model", async () => {
     const files = createAgentProjectFiles(seedWorldNativeKnowledge(seedWorldKnowledge), []);
-    for (const name of ["common/Anchor.d.ts", "tools/vegetation.query.d.ts", "tools/terrain.query.d.ts"]) {
+    for (const name of ["common/Anchor.d.ts", "common/SpatialFilter.d.ts"]) {
       const path = files.list().find(path => path.endsWith("/" + name))!;
       const declaration = files.read(path);
       expect(declaration).toContain("用户输入提交时的位置和朝向");
@@ -24,6 +24,11 @@ describe("Seed World progressive knowledge", () => {
       expect(declaration).toContain("无活动输入时使用实时位姿");
       expect(declaration).toContain("不是图片拍摄位姿");
       expect(declaration).not.toContain("使用当前玩家位置和朝向");
+    }
+    for (const name of ["tools/vegetation.query.d.ts", "tools/terrain.query.d.ts"]) {
+      const path = files.list().find(path => path.endsWith("/" + name))!;
+      const declaration = files.read(path);
+      expect(declaration).toContain('import type { SpatialFilter } from "../common/SpatialFilter"');
     }
     const search = files.read(files.list().find(path => path.endsWith("/tools/spatial.search.d.ts"))!);
     expect(search).toContain("活动输入提交时的位置");
@@ -200,4 +205,29 @@ it("injects the active project scene path into hostNotes instead of hardcoding a
   // Water extension knowledge must not re-emit fallback hostNotes that contradict base defaultScenePath.
   const waterExtension = createSeedWorldWaterAgentKnowledge(["water.capabilities"], { includeDigRiver: true });
   expect(waterExtension.hostNotes).toBe("");
+});
+
+it("gates high-frequency API quick-refs in hostNotes strictly on available tools and native editor presence", () => {
+  const minimal = createSeedWorldKnowledge(["vegetation.query"]);
+  expect(minimal.hostNotes).not.toContain("API速查(");
+  expect(minimal.hostNotes).not.toContain("time.update(");
+  expect(minimal.hostNotes).not.toContain("spatial.check(");
+  expect(minimal.hostNotes).not.toContain("runtime.entity.*");
+  expect(minimal.hostNotes).not.toContain("原生编辑(editor.*)");
+
+  const worldOnly = createSeedWorldKnowledge([
+    "time.get", "time.update", "atmosphere.get", "atmosphere.update",
+    "spatial.viewer", "spatial.check", "spatial.resolve",
+    "runtime.entity.children", "runtime.entity.inspect"
+  ]);
+  expect(worldOnly.hostNotes).toContain("time.update(");
+  expect(worldOnly.hostNotes).toContain("atmosphere.update(");
+  expect(worldOnly.hostNotes).toContain("spatial.check(");
+  expect(worldOnly.hostNotes).toContain("spatial.resolve(");
+  expect(worldOnly.hostNotes).toContain("tools.runtime.entity.*");
+  expect(worldOnly.hostNotes).not.toContain("原生编辑(editor.*)");
+
+  const withNative = seedWorldNativeKnowledge(worldOnly);
+  expect(withNative.hostNotes).toContain("原生编辑(editor.*)");
+  expect(withNative.hostNotes).toContain('item.kind==="structured"');
 });

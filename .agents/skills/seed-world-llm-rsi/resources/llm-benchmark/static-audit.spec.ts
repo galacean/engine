@@ -15,7 +15,7 @@ import { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/r
 import { RuntimeProjectStorage, RUNTIME_PROJECT_SAVE_VERSION, type RuntimeProjectPackage } from "@galacean/engine-project/runtime-editor/project/runtime-project.ts";
 import { RuntimeScriptWorker } from "@galacean/engine-runtime-editor/runtime-editor/scripts/runtime-script-worker.ts";
 import { Scene, type Engine } from "@galacean/engine";
-import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatPanel.ts";
+import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatAgentRuntime.ts";
 import { createSeedWorldWaterAgentKnowledge } from "../../../demos/seed-world/agent-adapter/SeedWorldKnowledge.ts";
 import { SeedWorldAgentApplication } from "../../../demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts";
 import { seedWorldProjectFormats } from "../../../demos/seed-world/SeedWorldProjectFormats.ts";

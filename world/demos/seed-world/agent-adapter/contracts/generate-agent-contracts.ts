@@ -7,9 +7,14 @@ import {
   SEED_WORLD_ASSET_TYPE_CATALOG
 } from "@galacean/engine-world-planning/agent-adapter/contracts/SeedWorldAssetContracts";
 import { treeShapePatchSchema } from "@galacean/engine-world-planning/agent-adapter/contracts/SeedWorldTreeShapeContract";
+import { vegetationColorPatchSchema } from "@galacean/engine-world-planning/spatial/VegetationColors";
 import { SEED_WORLD_API_CONTRACTS } from "./SeedWorldContractRegistry.ts";
 import {
+  appliedAuthoringResultSchema,
+  authoredTerrainRefSchema,
+  authoredVegetationRefSchema,
   authoringResultSchema,
+  authoringResultSummarySchema,
   assetDomainSchema,
   assetKindSchema,
   assetSourceSchema,
@@ -20,12 +25,15 @@ import {
   inspectedWorldAssetSchema,
   jsonObjectSchema,
   liveWorldStateSchema,
+  previewAuthoringResultSchema,
   queriedTerrainAssetSchema,
   queriedVegetationAssetSchema,
   queriedWorldAssetSchema,
   seasonSchema,
   terrainInspectAssetSchema,
   terrainInspectKindSchema,
+  unchangedAuthoringResultSchema,
+  updatableVegetationRefSchema,
   vegetationInspectAssetSchema,
   vegetationInspectKindSchema,
   worldBoundsSchema,
@@ -35,7 +43,12 @@ import {
   worldRefSchema
 } from "../tools/tool-contract.ts";
 import { kernelSpatialAnchorSchema, kernelSpatialRelationSchema, spatialTargetSchema } from "../tools/spatial-tool-input.ts";
-import { worldSelectorSchema } from "../tools/spatial-tools.ts";
+import {
+  filterSchema,
+  relatedToItemSchema,
+  selectorSpatialSchema,
+  worldSelectorSchema
+} from "../tools/spatial-tools.ts";
 
 type JsonSchema = Record<string, unknown>;
 type GeneratedModule = Readonly<{
@@ -76,7 +89,15 @@ for (const [kind, { typeSymbol }] of Object.entries(SEED_WORLD_ASSET_TYPE_CATALO
   concreteAssetKindByTypeName.set(typeSymbol, kind);
   registerPublic(typeSymbol, worldAssetSchemaByKind[kind as keyof typeof worldAssetSchemaByKind]);
 }
+registerPublic("MutationResultSummary", authoringResultSummarySchema);
+registerPublic("AppliedMutationResult", appliedAuthoringResultSchema);
+registerPublic("PreviewMutationResult", previewAuthoringResultSchema);
+registerPublic("UnchangedMutationResult", unchangedAuthoringResultSchema);
 registerPublic("MutationResult", authoringResultSchema);
+registerPublic("AuthoredVegetationRef", authoredVegetationRefSchema);
+registerPublic("UpdatableVegetationRef", updatableVegetationRefSchema);
+registerPublic("AuthoredTerrainRef", authoredTerrainRefSchema);
+registerPublic("VegetationColorPatch", vegetationColorPatchSchema);
 registerPublic("ImpactBudget", impactBudgetSchema);
 registerPublic("TreeShapePatch", treeShapePatchSchema);
 
@@ -86,6 +107,9 @@ registerPublic("EnvironmentUpdateResult", environmentUpdateOutputSchema);
 registerPublic("Anchor", kernelSpatialAnchorSchema);
 registerPublic("Relation", kernelSpatialRelationSchema);
 registerPublic("Target", spatialTargetSchema);
+registerPublic("AttributeFilter", filterSchema);
+registerPublic("SpatialFilter", selectorSpatialSchema);
+registerPublic("RelatedFilter", relatedToItemSchema);
 registerPublic("Selector", worldSelectorSchema);
 register("EmptyInput", emptyToolInputSchema);
 
@@ -389,7 +413,45 @@ function renderSchema(schema: JsonSchema, depth: number, documentInputConstraint
   }
 }
 
+function factorExtendedBaseObject(schema: JsonSchema): { baseName: string; remainder: JsonSchema } | undefined {
+  if (schema.type !== "object" || !schema.properties || typeof schema.properties !== "object") return undefined;
+  const props = schema.properties as Record<string, JsonSchema>;
+  const propKeys = Object.keys(props);
+  const req = new Set(Array.isArray(schema.required) ? (schema.required as string[]) : []);
+  for (const baseName of ["AppliedMutationResult", "PreviewMutationResult", "MutationResultSummary"] as const) {
+    const base = schemas[baseName];
+    if (!base || base.type !== "object" || !base.properties || typeof base.properties !== "object") continue;
+    const baseProps = base.properties as Record<string, JsonSchema>;
+    const baseKeys = Object.keys(baseProps);
+    if (propKeys.length <= baseKeys.length) continue;
+    const baseReq = new Set(Array.isArray(base.required) ? (base.required as string[]) : []);
+    const matches = baseKeys.every(
+      (key) =>
+        Object.hasOwn(props, key) &&
+        req.has(key) === baseReq.has(key) &&
+        JSON.stringify(props[key]) === JSON.stringify(baseProps[key])
+    );
+    if (!matches) continue;
+    const baseKeySet = new Set(baseKeys);
+    const remainingProps = Object.fromEntries(Object.entries(props).filter(([key]) => !baseKeySet.has(key)));
+    const remainingReq = [...req].filter((key) => !baseKeySet.has(key));
+    return {
+      baseName,
+      remainder: {
+        ...schema,
+        properties: remainingProps,
+        required: remainingReq
+      }
+    };
+  }
+  return undefined;
+}
+
 function renderObject(schema: JsonSchema, depth: number, documentInputConstraints: boolean): string {
+  const factored = factorExtendedBaseObject(schema);
+  if (factored) {
+    return `${factored.baseName} & ${renderObject(factored.remainder, depth, documentInputConstraints)}`;
+  }
   const properties = (schema.properties ?? {}) as Record<string, JsonSchema>;
   const required = new Set(Array.isArray(schema.required) ? schema.required as string[] : []);
   const indent = "  ".repeat(depth + 1);
@@ -900,6 +962,12 @@ function schemaRefs(value: unknown, refs = new Set<string>()): Set<string> {
     return refs;
   }
   if (!value || typeof value !== "object") return refs;
+  const factored = factorExtendedBaseObject(value as JsonSchema);
+  if (factored) {
+    refs.add(factored.baseName);
+    schemaRefs(factored.remainder, refs);
+    return refs;
+  }
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
     if (key === "$ref" && typeof entry === "string" && !entry.includes("#/$defs/")) refs.add(localRefName(entry));
     else schemaRefs(entry, refs);

@@ -15,7 +15,7 @@ import {
   worldRefSchema
 } from "./tool-contract.ts";
 
-const filterSchema = z.strictObject({
+export const filterSchema = z.strictObject({
   field: z.string().trim().min(1).max(120).describe("WorldAsset 公共字段或 properties 中已声明的语义属性名"),
   operator: z.enum(["eq", "in", "gt", "lt", "contains"])
     .describe("属性比较方式：eq 相等、in 属于 value 数组、gt/lt 数值比较、contains 检查字符串或数组包含"),
@@ -56,18 +56,19 @@ const baseSelectorShape = {
     .describe("结果排序方式；省略时按稳定资产 id 排序")
 };
 
-const relatedSelectorSchema = z.strictObject(baseSelectorShape).superRefine(validateFilterScope);
+export const relatedSelectorSchema = z.strictObject(baseSelectorShape)
+  .superRefine(validateFilterScope)
+  .describe("用于寻找关联资产的嵌套选择条件");
+export const relatedToItemSchema = z.strictObject({
+  selector: relatedSelectorSchema.describe("用于寻找关联资产的嵌套选择条件"),
+  relation: z.enum(["near", "inside", "intersects", "connected-to"])
+    .describe("当前候选和关联资产的关系：inside 要求候选水平占地边界完全包含于关联资产，intersects 只要求水平占地边界相交"),
+  maxDistanceMetres: z.number().positive().optional().describe("near 关系的最大水平距离，单位为米；省略时为 5 米，其他关系忽略")
+}).describe("按父子、相交、邻近或连接关系筛选的关联条件");
 const selectorShape = {
   ...baseSelectorShape,
   relatedTo: z
-    .array(
-      z.strictObject({
-        selector: relatedSelectorSchema.describe("用于寻找关联资产的嵌套选择条件"),
-        relation: z.enum(["near", "inside", "intersects", "connected-to"])
-          .describe("当前候选和关联资产的关系：inside 要求候选水平占地边界完全包含于关联资产，intersects 只要求水平占地边界相交"),
-        maxDistanceMetres: z.number().positive().optional().describe("near 关系的最大水平距离，单位为米；省略时为 5 米，其他关系忽略")
-      })
-    )
+    .array(relatedToItemSchema)
     .max(8)
     .optional()
     .describe("按父子、相交、邻近或连接关系继续筛选")

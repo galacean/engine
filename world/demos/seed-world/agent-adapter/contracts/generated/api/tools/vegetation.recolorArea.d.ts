@@ -4,6 +4,7 @@
 import type { AgentToolsDeclaration } from "../common/AgentTools";
 import type { ImpactBudget } from "../common/ImpactBudget";
 import type { MutationResult } from "../common/MutationResult";
+import type { VegetationColorPatch } from "../common/VegetationColorPatch";
 declare global {
   namespace AgentTools {
     interface VegetationApi {
@@ -39,10 +40,7 @@ declare global {
           /** 最小值：0。 */
           featherMetres: number;
         };
-        colorOverride: ({
-          foliageColorRgb?: [number, number, number] | null;
-          barkColorRgb?: [number, number, number] | null;
-        }) | null;
+        colorOverride: VegetationColorPatch;
         /** 默认 apply；preview 只返回影响估算。 */
         executionMode?: "apply" | "preview";
         impactBudget?: ImpactBudget;

@@ -114,6 +114,10 @@ const authoringResultSummaryShape = {
   resolvedEffect: jsonObjectSchema.nullable().describe("引擎实际采用的语义参数或效果摘要；没有时为 null")
 };
 
+export const authoringResultSummarySchema = z
+  .strictObject(authoringResultSummaryShape)
+  .describe("世界编辑成功结果的公共摘要字段。");
+
 export const appliedAuthoringResultSchema = z.strictObject({
   status: z.literal("applied").describe("修改已应用到本次 execute 草稿；以 execute.receipt 判断是否提交"),
   transactionId: z.string().trim().min(1).describe("本次操作的事务标识；整次编辑的撤销使用 execute.receipt.transactionId"),

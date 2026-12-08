@@ -70,6 +70,11 @@ import {
 } from "@galacean/engine-project/runtime-editor/project/runtime-project.ts";
 import type { PlanningParameterCommand } from "@galacean/engine-world-planning/spatial/PlanningSession.ts";
 import { PLANT_MATERIAL_SLOTS, plantMaterialField } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters.ts";
+import {
+  patchVegetationColor,
+  vegetationColorKey,
+  type VegetationColorResource
+} from "@galacean/engine-world-planning/spatial/VegetationColors.ts";
 import type { PlanningWaterCreation } from "@galacean/engine-world-planning/spatial/PlanningWaterAuthoring.ts";
 import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/IslandPlanModel.ts";
 import * as planningHeightmaps from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
@@ -92,7 +97,7 @@ import * as planningResources from "../../../demos/seed-world/agent-adapter/Seed
 import type { SeedWorldPlanningService } from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningService.ts";
 import type { SeedWorldAnimalService } from "../../../demos/seed-world/agent-adapter/ports/SeedWorldAnimalService.ts";
 import type { SeedWorldParameterAuthoring } from "../../../demos/seed-world/agent-adapter/tools/parameter-tools.ts";
-import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatPanel.ts";
+import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatAgentRuntime.ts";
 import { seedWorldProjectFormats } from "../../../demos/seed-world/SeedWorldProjectFormats.ts";
 import { seedWorldScriptModules } from "../../../demos/seed-world/systems/SeedWorldScriptModules.ts";
 import { installAsap8082WindowShim } from "./asap-8082-transport.ts";
@@ -648,6 +653,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       }
     }
   ];
+  const vegetationColors: VegetationColorResource[] = [];
 
   const objects: SeedWorldObject[] = [
     {
@@ -900,6 +906,15 @@ export async function createHeadlessSeedWorldFixture(options: {
   const mutateResources = async (mutations: readonly Readonly<SeedWorldResourceMutation>[]) => {
     revision += 1;
     const results = mutations.map((mutation) => {
+      if (mutation.resourceType === "vegetation-color") {
+        const resourceId = vegetationColorKey(mutation.target);
+        const index = vegetationColors.findIndex((resource) => resource.resourceId === resourceId);
+        const previous = vegetationColors[index];
+        const color = patchVegetationColor(previous, mutation.target, mutation.patch);
+        if (index >= 0) vegetationColors.splice(index, 1, ...(color ? [color] : []));
+        else if (color) vegetationColors.push(color);
+        return { action: "update" as const, resourceType: mutation.resourceType, resourceId };
+      }
       if (mutation.resourceType === "tree-variation") {
         const val = mutation.value as { recipeId?: string; variationIndex?: number; controls?: Record<string, unknown> };
         for (const obj of objects) {
@@ -995,6 +1010,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       draftRevision: revision,
       authoringStateHash: hash64(revision),
       resources: structuredClone(resources),
+      vegetationColors: structuredClone(vegetationColors),
       removedObjectIds: [...removedIds]
     }),
     queryWorldPoints: (input) => {

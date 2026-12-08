@@ -570,6 +570,26 @@ describe("SeedWorldAgentApplication final architecture", () => {
     ).rejects.toThrow(/NOT_SUPPORTED.*SM_BirchTree_07.*vegetation\.materials\.inspect\/apply/);
   });
 
+  it("distinguishes non-planning worlds from recipe trees when rejecting local colorOverride updates", async () => {
+    const tree = naturalTree(0, "recipe");
+    Object.assign(tree.properties, { treeRecipeId: "pine", treeEffectIndex: 1 });
+    const { engine } = createHarness([tree]);
+    const application = new SeedWorldAgentApplication(engine);
+    const ref = application.selectWorld({ domains: ["vegetation"], kinds: ["tree"], limit: 1 }).items[0]!.ref;
+
+    // Non-planning world (readAuthoringSnapshot().vegetationColors === undefined) aligns with recolorArea.
+    await expect(
+      application.updateVegetation(ref, { colorOverride: { foliageColorRgb: [220, 180, 40] } }, {}, signal)
+    ).rejects.toThrow("Local plant colors require a planning world");
+
+    // Planning world with vegetationColors enabled rejects recipe trees with actionable fallback guidance.
+    const baseSnapshot = engine.readAuthoringSnapshot;
+    engine.readAuthoringSnapshot = () => ({ ...baseSnapshot(), vegetationColors: [] });
+    await expect(
+      application.updateVegetation(ref, { colorOverride: { foliageColorRgb: [220, 180, 40] } }, {}, signal)
+    ).rejects.toThrow(/NOT_SUPPORTED.*local color authoring.*pine.*vegetation\.materials\.inspect\/apply/);
+  });
+
   it("queries natural and authored assets through one index with source and parent relations", () => {
     const { engine } = createHarness();
     const application = new SeedWorldAgentApplication(engine);

@@ -1621,8 +1621,12 @@ export class SeedWorldAgentApplication {
       if (ref.domain !== "vegetation") throw new Error("A plant color requires a vegetation reference");
       const asset = this._assets.get(ref);
       if (!asset) throw new Error(`WorldRef '${ref.id}' no longer exists`);
-      if (asset.properties.treeRecipeId || !this._engine.readAuthoringSnapshot().vegetationColors)
-        throw new Error("NOT_SUPPORTED: This population renderer has no local color authoring");
+      if (!this._engine.readAuthoringSnapshot().vegetationColors)
+        throw new Error("Local plant colors require a planning world");
+      if (asset.properties.treeRecipeId)
+        throw new Error(
+          `NOT_SUPPORTED: This population renderer has no local color authoring for recipe tree '${String(asset.properties.treeRecipeId)}'; use vegetation.materials.inspect/apply for shared species color or vegetation.update with treeShape (treeShapeScope: "shared-effect") instead.`
+        );
       const target = vegetationColorTargetSchema.parse({ kind: "asset", id: ref.id, assetKind: ref.kind });
       if (target.kind !== "asset") throw new Error("Expected a vegetation asset");
       const color = vegetationColorPatchSchema.parse(patch.colorOverride);
