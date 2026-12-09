@@ -2,6 +2,7 @@
 #define UBER_POST
 
 #include "ShaderLibrary/PostProcess/PostCommon.glsl"
+#include "ShaderLibrary/PostProcess/ExposureCommon.glsl"
 #include "ShaderLibrary/PostProcess/Filtering.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/NeutralTonemapping.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl"
@@ -18,6 +19,10 @@ mediump sampler2D renderer_BlitTexture;
 
 void frag(Varyings v) {
 	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+
+	#ifdef ENABLE_EFFECT_EXPOSURE
+		color.rgb = min(color.rgb * getExposure(), vec3(HDR_SAFE_MAX));
+	#endif
 
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
