@@ -11,6 +11,7 @@ import {
   PostProcess,
   PostProcessUberPass,
   PrimitiveMesh,
+  RenderBufferLoadAction,
   RenderTarget,
   Scene,
   Texture2D,
@@ -239,6 +240,22 @@ describe("LensFlareEffect", () => {
     engine.update();
     expect(releasedFlareTargets()).toHaveLength(0);
     expect(shaderData._macroCollection.isEnable(macro)).toBe(false);
+
+    // A tall Quarter target exercises both ghost and streak downsampling.
+    useTarget(width / 2, height * 6);
+    flare.intensity.value = 1;
+    flare.streakWeight.value = 1;
+    flare.streakLength.value = flare.streakLength.max;
+    blit.mockClear();
+    engine.update();
+
+    const flareBlits = blit.mock.calls.filter(
+      ([, , , , , material]) => material?.shader === Engine._builtinShaders.lensFlare
+    );
+    expect(new Set(flareBlits.map((call) => call[6])).size).toBe(
+      Engine._builtinShaders.lensFlare.subShaders[0].passes.length
+    );
+    expect(flareBlits.map((call) => call[8])).toEqual(flareBlits.map(() => RenderBufferLoadAction.DontCare));
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 

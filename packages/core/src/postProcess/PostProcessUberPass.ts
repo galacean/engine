@@ -294,9 +294,7 @@ export class PostProcessUberPass extends PostProcessPass {
   }
 
   private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): void {
-    const engine = this.engine;
-    const flareMaterial = this._lensFlareMaterial;
-    const flareShaderData = flareMaterial.shaderData;
+    const flareShaderData = this._lensFlareMaterial.shaderData;
     const ghosts = flareBlend.ghostWeight.value;
     const halo = flareBlend.haloWeight.value;
     const streaks = flareBlend._getEffectiveStreakWeight();
@@ -311,7 +309,7 @@ export class PostProcessUberPass extends PostProcessPass {
     flareShaderData.getVector2(LensFlareEffect._shapeProp).set(aspect, flareBlend.chromaticAberration.value);
     flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
 
-    const pool = engine._renderTargetPool;
+    const pool = this.engine._renderTargetPool;
     const sourceFormat = srcTexture.format;
     const isSRGB = srcTexture.isSRGBColorSpace;
     // The flare contributes only RGB, so use the packed HDR format when available.
@@ -321,7 +319,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const halfHeight = Math.max(1, srcTexture.height >> 1);
     const halfRenderTarget = this._allocateLensFlareRenderTarget(halfWidth, halfHeight, format, isSRGB);
     // Karis downsample
-    Blitter.blitTexture(engine, srcTexture, halfRenderTarget, 0, undefined, flareMaterial, 0);
+    this._blitLensFlare(srcTexture, halfRenderTarget, 0);
 
     let highlightRenderTarget = halfRenderTarget;
     if (flareBlend.resolution.value !== LensFlareResolution.Half) {
@@ -332,7 +330,7 @@ export class PostProcessUberPass extends PostProcessPass {
         isSRGB
       );
       const halfTexture = halfRenderTarget.getColorTexture(0) as Texture2D;
-      Blitter.blitTexture(engine, halfTexture, highlightRenderTarget, 0, undefined, flareMaterial, 4);
+      this._blitLensFlare(halfTexture, highlightRenderTarget, 4);
       pool.freeRenderTarget(halfRenderTarget);
     }
 
@@ -354,7 +352,7 @@ export class PostProcessUberPass extends PostProcessPass {
         const downsampleRenderTarget = this._allocateLensFlareRenderTarget(targetWidth, height, format, isSRGB);
         flareShaderData.setFloat(LensFlareEffect._streakStepProp, 0.25 / targetWidth);
         // Streak downsample
-        Blitter.blitTexture(engine, streakInput, downsampleRenderTarget, 0, undefined, flareMaterial, 1);
+        this._blitLensFlare(streakInput, downsampleRenderTarget, 1);
         pool.freeRenderTarget(streakInputRenderTarget);
         streakInputRenderTarget = downsampleRenderTarget;
         streakInput = downsampleRenderTarget.getColorTexture(0) as Texture2D;
@@ -363,7 +361,7 @@ export class PostProcessUberPass extends PostProcessPass {
       streakRenderTarget = this._allocateLensFlareRenderTarget(streakInput.width, height, format, isSRGB);
       flareShaderData.setFloat(LensFlareEffect._streakStepProp, blurStep);
       // Streak blur
-      Blitter.blitTexture(engine, streakInput, streakRenderTarget, 0, undefined, flareMaterial, 2);
+      this._blitLensFlare(streakInput, streakRenderTarget, 2);
       pool.freeRenderTarget(streakInputRenderTarget);
     }
 
@@ -381,7 +379,7 @@ export class PostProcessUberPass extends PostProcessPass {
         flareShaderData.setTexture(LensFlareEffect._streakTextureProp, streakRenderTarget.getColorTexture(0));
       }
       // Lens flare
-      Blitter.blitTexture(engine, highlightTexture, swapRenderTarget, 0, undefined, flareMaterial, 3);
+      this._blitLensFlare(highlightTexture, swapRenderTarget, 3);
       if (ghostRenderTarget) {
         flareShaderData.setTexture(LensFlareEffect._ghostTextureProp, null);
         pool.freeRenderTarget(ghostRenderTarget);
@@ -391,15 +389,7 @@ export class PostProcessUberPass extends PostProcessPass {
         pool.freeRenderTarget(streakRenderTarget);
       }
       // Soft lens flare
-      Blitter.blitTexture(
-        engine,
-        swapRenderTarget.getColorTexture(0) as Texture2D,
-        highlightRenderTarget,
-        0,
-        undefined,
-        flareMaterial,
-        4
-      );
+      this._blitLensFlare(swapRenderTarget.getColorTexture(0) as Texture2D, highlightRenderTarget, 4);
       pool.freeRenderTarget(swapRenderTarget);
     }
 
@@ -410,9 +400,7 @@ export class PostProcessUberPass extends PostProcessPass {
   }
 
   private _blurLensFlareGhosts(source: Texture2D): RenderTarget {
-    const engine = this.engine;
-    const pool = engine._renderTargetPool;
-    const flareMaterial = this._lensFlareMaterial;
+    const pool = this.engine._renderTargetPool;
     const { format, isSRGBColorSpace } = source;
     const maxGhostHeight = PostProcessUberPass._lensFlareMaxGhostHeight;
     const downsampleCount = source.height > maxGhostHeight ? Math.ceil(Math.log2(source.height / maxGhostHeight)) : 0;
@@ -425,32 +413,38 @@ export class PostProcessUberPass extends PostProcessPass {
         format,
         isSRGBColorSpace
       );
-      Blitter.blitTexture(engine, input, downsampleRenderTarget, 0, undefined, flareMaterial, 4);
+      this._blitLensFlare(input, downsampleRenderTarget, 4);
       pool.freeRenderTarget(inputRenderTarget);
       inputRenderTarget = downsampleRenderTarget;
       input = downsampleRenderTarget.getColorTexture(0) as Texture2D;
     }
 
     const { width, height } = input;
-    const ghostStep = flareMaterial.shaderData.getVector2(LensFlareEffect._ghostStepProp);
+    const ghostStep = this._lensFlareMaterial.shaderData.getVector2(LensFlareEffect._ghostStepProp);
     const ghostSwapRenderTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGBColorSpace);
     ghostStep.set(1 / width, 0);
-    Blitter.blitTexture(engine, input, ghostSwapRenderTarget, 0, undefined, flareMaterial, 5);
+    this._blitLensFlare(input, ghostSwapRenderTarget, 5);
     pool.freeRenderTarget(inputRenderTarget);
 
     const ghostRenderTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGBColorSpace);
     ghostStep.set(0, 1 / height);
-    Blitter.blitTexture(
-      engine,
-      ghostSwapRenderTarget.getColorTexture(0) as Texture2D,
-      ghostRenderTarget,
-      0,
-      undefined,
-      flareMaterial,
-      5
-    );
+    this._blitLensFlare(ghostSwapRenderTarget.getColorTexture(0) as Texture2D, ghostRenderTarget, 5);
     pool.freeRenderTarget(ghostSwapRenderTarget);
     return ghostRenderTarget;
+  }
+
+  private _blitLensFlare(source: Texture2D, destination: RenderTarget, passIndex: number): void {
+    Blitter._blitTexture(
+      this.engine,
+      source,
+      destination,
+      0,
+      PipelineUtils.defaultViewport,
+      this._lensFlareMaterial,
+      passIndex,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
   }
 
   private _releaseLensFlareRenderTarget(): void {
