@@ -191,3 +191,53 @@ it("tracks vegetationColors in planning transactions (commit/discard) and follow
     await fixture.dispose();
   }
 });
+
+it("restores vegetation resources and collision objects together on undo and redo", async () => {
+  const fixture = await createHeadlessSeedWorldFixture({ caseId: "fixture_vegetation_history" });
+  try {
+    const signal = new AbortController().signal;
+    const beginEdit = fixture.configuration.definition.beginEdit!;
+    const run = async (id: string, name: string, input: Record<string, unknown>) => {
+      const edit = await beginEdit(id, signal);
+      try {
+        const tool = edit.tools.find((entry) => entry.name === name)!;
+        const result = await tool.execute(tool.parseInput(input), { signal });
+        await edit.prepare(signal);
+        await edit.commit();
+        await edit.activate?.(signal);
+        return result;
+      } finally {
+        await edit.complete?.();
+      }
+    };
+    const target = {
+      anchor: { kind: "position", x: 12, z: 12 },
+      relation: { kind: "at" }
+    } as const;
+    const resolvePlacement = () =>
+      fixture.application.resolveSpatialTarget({ ...target, placement: { collision: "avoid" } });
+    const readResources = () => fixture.application.planning!.document().authoredResources ?? [];
+    const originalObjects = fixture.state.getObjects();
+    const originalResources = readResources();
+    expect(resolvePlacement).not.toThrow();
+
+    expect(await run("create-tree", "vegetation.create", {
+      plant: "tree", distribution: { kind: "single" }, target
+    })).toMatchObject({ status: "applied" });
+    expect(readResources()).toHaveLength(originalResources.length + 1);
+    expect(fixture.state.getObjects()).toHaveLength(originalObjects.length + 1);
+    expect(resolvePlacement).toThrow(/冲突/);
+
+    await run("undo-tree", "history.undo", { transactionIds: ["create-tree"] });
+    expect(readResources()).toEqual(originalResources);
+    expect(fixture.state.getObjects()).toEqual(originalObjects);
+    expect(resolvePlacement).not.toThrow();
+
+    await run("redo-tree", "history.redo", { transactionIds: ["create-tree"] });
+    expect(readResources()).toHaveLength(originalResources.length + 1);
+    expect(fixture.state.getObjects()).toHaveLength(originalObjects.length + 1);
+    expect(resolvePlacement).toThrow(/冲突/);
+  } finally {
+    await fixture.dispose();
+  }
+});

@@ -960,11 +960,15 @@ export async function createHeadlessSeedWorldFixture(options: {
     return h;
   };
 
-  const realizeVegetation = (resourceId: string, val: any): number => {
+  const removeRealizedVegetation = (resourceId: string): void => {
     for (let i = objects.length - 1; i >= 0; i--) {
       const s = objects[i]!.source;
       if (s.kind === "authoring" && s.sourceId === resourceId) objects.splice(i, 1);
     }
+  };
+
+  const realizeVegetation = (resourceId: string, val: any): number => {
+    removeRealizedVegetation(resourceId);
     const count = val.requestedPlantCount ?? (val.distributionKind === "area" ? 10 : 1);
     for (let i = 0; i < count; i++) {
       const px = count === 1 ? val.x : val.x + (i % 4) - 1.5;
@@ -1046,6 +1050,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       const idx = resources.findIndex((r) => r.resourceId === mutation.resourceId);
       if (idx < 0) throw new Error(`Missing resource '${mutation.resourceId}'`);
       if (mutation.action === "delete") {
+        if (mutation.resourceType === "vegetation-brush") removeRealizedVegetation(mutation.resourceId);
         resources.splice(idx, 1);
         return { action: mutation.action, resourceType: mutation.resourceType, resourceId: mutation.resourceId };
       }
@@ -1394,11 +1399,21 @@ export async function createHeadlessSeedWorldFixture(options: {
                 vegetationColors.length,
                 ...(authored.filter((item) => item.resourceType === "vegetation-color") as VegetationColorResource[])
               );
+              for (const resource of resources) {
+                if (resource.resourceType === "vegetation-brush") removeRealizedVegetation(resource.resourceId);
+              }
               resources.splice(
                 0,
                 resources.length,
                 ...(authored.filter((item) => item.resourceType !== "vegetation-color") as SeedWorldAuthoringResource[])
               );
+              for (const resource of resources) {
+                if (resource.resourceType !== "vegetation-brush") continue;
+                const { category } = resource.properties;
+                if (category === "tree" || category === "shrub") {
+                  realizeVegetation(resource.resourceId, resource.properties);
+                }
+              }
             }
             const loadedRivers = Array.isArray(doc.rivers)
               ? doc.rivers

@@ -21,6 +21,8 @@ import type {
   AgentToolResult
 } from "./agent-types";
 
+export const MAX_LOOKUP_EXECUTE_API_INPUTS = 12;
+
 const MAX_SINGLE_DEPENDENCY_BYTES = 16 * 1024;
 const MAX_INLINE_DEPENDENCY_BYTES = 18 * 1024;
 const MAX_OMITTED_DEPENDENCY_LINES = 12;
@@ -102,7 +104,7 @@ export const nativeFileSchemas = {
     apis: z
       .array(z.string().min(1).max(120))
       .min(1)
-      .max(12)
+      .max(MAX_LOOKUP_EXECUTE_API_INPUTS)
       .describe("API names, e.g. ['tools.vegetation.create', 'editor.entity.create'].")
   })
 };

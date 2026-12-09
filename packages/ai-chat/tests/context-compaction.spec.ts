@@ -1,3 +1,4 @@
+import { nativeFileSchemas } from "../src/ai-chat/agent-native-files";
 import { fixtureBlob } from "./image-fixture";
 import { describe, expect, it } from "vitest";
 import { AgentContextTranscript, createContextCompactionRequest, parseContextCompaction } from "../src/ai-chat/context-compaction";
@@ -348,6 +349,29 @@ describe("compaction contract", () => {
       replacement: { prefixLength: 2, cutIndex: 2, summary: "summary" }
     });
     expect(srvCtx.compactedAnchors?.readPaths).toEqual(["declare/editor/world/tools/vegetation.create.d.ts"]);
+  });
+
+  it("splits expanded lookup recovery into schema-valid calls", () => {
+    const context = new AgentContextTranscript();
+    const apis = [
+      "editor.entity.create", "editor.entity.update", "editor.entity.delete", "editor.entity.list", "editor.entity.read",
+      "editor.component.query", "editor.component.read", "editor.component.add", "editor.component.update", "editor.component.remove",
+      "editor.history.query", "editor.history.undo", "editor.history.redo"
+    ];
+    context.push(
+      { role: "user", content: "history ".repeat(10_000) },
+      {
+        role: "tool",
+        toolCallId: "lookup",
+        content: `<lookup_execute_api apis="${apis.join(", ")}">\n<dependency path="declare/editor/native/api.d.ts#editor.entity.create">\n1: ${"a".repeat(4_000)}\n</dependency>`
+      }
+    );
+    context.completeTurn();
+
+    const batches = [...String(context.active[1].content).matchAll(/lookup_execute_api\(\{ apis: (\[[^\n]+\]) \}\)/g)]
+      .map((match) => nativeFileSchemas.lookup_execute_api.parse({ apis: JSON.parse(match[1]) }).apis);
+    expect(batches).toHaveLength(2);
+    expect(batches.flat()).toEqual(apis);
   });
 
   it("strips active reasoningContent on demand without touching canonical history", () => {

@@ -1,5 +1,6 @@
 import type { AgentMessage } from "./agent-types";
 import { withoutReasoningContent } from "./agent-message-state";
+import { MAX_LOOKUP_EXECUTE_API_INPUTS } from "./agent-native-files";
 import { readSystemInjection } from "./agent-protocol";
 
 export type ContextCompactionBudget = { triggerTokens?: number; targetTokens?: number };
@@ -293,10 +294,15 @@ export class AgentContextTranscript {
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean);
+        const recoveryCalls: string[] = [];
+        for (let offset = 0; offset < apisList.length; offset += MAX_LOOKUP_EXECUTE_API_INPUTS) {
+          const batch = apisList.slice(offset, offset + MAX_LOOKUP_EXECUTE_API_INPUTS);
+          recoveryCalls.push(`lookup_execute_api({ apis: ${JSON.stringify(batch)} })`);
+        }
         compacted++;
         return {
           ...message,
-          content: `<lookup_execute_api apis="${lookupMatch[1]}">\n[Omitted large execute API lookup (${message.content.length} chars) from an earlier completed turn to preserve context budget. Re-query with lookup_execute_api({ apis: ${JSON.stringify(apisList)} }) if needed.]\n</lookup_execute_api>`
+          content: `<lookup_execute_api apis="${lookupMatch[1]}">\n[Omitted large execute API lookup (${message.content.length} chars) from an earlier completed turn to preserve context budget. Re-query if needed using separate calls:\n${recoveryCalls.join("\n")}]\n</lookup_execute_api>`
         };
       }
       const match = message.content.match(FULL_FILE_READ_HEADER_RE);
