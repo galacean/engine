@@ -207,7 +207,7 @@ it("injects the active project scene path into hostNotes instead of hardcoding a
   expect(waterExtension.hostNotes).toBe("");
 });
 
-it("gates 1:1 hotpath intent routing rows in hostNotes strictly on available tools and native editor presence", () => {
+it("gates hotpath intent routing rows in hostNotes strictly on available tools, native editor, and composed extensions", () => {
   const minimal = createSeedWorldKnowledge(["vegetation.query"]);
   expect(minimal.hostNotes).toContain("热路径意图路由表");
   expect(minimal.hostNotes).toContain("lookup_execute_api");
@@ -217,18 +217,25 @@ it("gates 1:1 hotpath intent routing rows in hostNotes strictly on available too
   expect(minimal.hostNotes).not.toContain("tools.runtime.entity.inspect");
   expect(minimal.hostNotes).not.toContain("editor.entity.create");
   expect(minimal.hostNotes).not.toContain("|building|");
+  expect(minimal.hostNotes).not.toContain("|water|");
 
   const worldOnly = createSeedWorldKnowledge([
     "time.get", "time.update", "atmosphere.get", "atmosphere.update",
     "spatial.viewer", "spatial.check", "spatial.resolve",
     "runtime.entity.children", "runtime.entity.inspect"
   ]);
-  expect(worldOnly.hostNotes).toContain("tools.time.get/tools.time.update");
-  expect(worldOnly.hostNotes).toContain("tools.atmosphere.get/tools.atmosphere.update");
-  expect(worldOnly.hostNotes).toContain("tools.spatial.check");
-  expect(worldOnly.hostNotes).toContain("tools.spatial.resolve");
-  expect(worldOnly.hostNotes).toContain("tools.runtime.entity.children/tools.runtime.entity.inspect");
+  expect(worldOnly.hostNotes).toContain("tools.time.get/update");
+  expect(worldOnly.hostNotes).toContain("tools.atmosphere.get/update");
+  expect(worldOnly.hostNotes).toContain("tools.spatial.viewer/resolve/check");
+  expect(worldOnly.hostNotes).toContain("tools.runtime.entity.children/inspect");
   expect(worldOnly.hostNotes).not.toContain("editor.entity.create");
+  expect(worldOnly.hostNotes).not.toContain("|water|");
+
+  // Composed extension skills (e.g. Water package mounted in SeedWorldChatAgentRuntime) restore the water routing row.
+  const withComposedWater = createSeedWorldKnowledge(["vegetation.query"], undefined, {
+    extraSkillNames: ["water"]
+  });
+  expect(withComposedWater.hostNotes).toContain("|水体/挖河/湖海|-|water|");
 
   const withNative = seedWorldNativeKnowledge(worldOnly);
   expect(withNative.hostNotes).toContain("editor.entity.create/update/delete/list/read");

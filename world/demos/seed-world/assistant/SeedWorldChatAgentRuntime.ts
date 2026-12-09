@@ -27,7 +27,10 @@ export interface SeedWorldChatAgentConfigurationOptions {
 export function createSeedWorldChatAgentConfiguration(
   options: Pick<SeedWorldChatAgentConfigurationOptions, "application" | "nativeEditor" | "projectFiles" | "editorExtensions">
 ): ReturnType<typeof composeAgentConfiguration> {
-  const baseDefinition = createSeedWorldAgentDefinition(options.application, options.nativeEditor);
+  const extraSkillNames = (options.editorExtensions ?? [])
+    .flatMap((extension) => extension.definition.scriptApi.skills ?? [])
+    .map((skill) => skill.name);
+  const baseDefinition = createSeedWorldAgentDefinition(options.application, options.nativeEditor, { extraSkillNames });
   const baseTools = [...createSeedWorldTools(options.application), ...(options.nativeEditor?.tools ?? [])];
   baseDefinition.projectFiles = [...(baseDefinition.projectFiles ?? []), ...(options.projectFiles ?? [])];
   baseDefinition.captureSnapshot = async (signal) => {

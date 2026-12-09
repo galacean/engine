@@ -8,8 +8,6 @@ import type { PreviewMutationResult } from "../common/PreviewMutationResult";
 import type { Ref } from "../common/Ref";
 import type { Target } from "../common/Target";
 type VegetationCreateCommon = {
-  /** 植被中心的空间目标；不会改变玩家 Pose。 */
-  target: Target;
   /** 控制实例分布的无符号 32 位随机种子；省略时使用运行时默认随机序列。 取值范围：0 到 4294967295。 */
   seed?: number;
   /** 默认 apply；preview 只返回影响估算。 */
@@ -83,32 +81,46 @@ declare global {
        * @returns 返回新植被资产和可复用稳定引用；created.realizedPlantCount 是树或灌木实际创建的株数，也是对外反馈数量的唯一事实来源。明确提供灌木 count 时会完整创建该数量并允许重叠。草地和花地的 realizedPlantCount 为 null，因为它们是区域覆盖资产；相同位置的重复笔刷会叠加覆盖。地形高度只用于最终落地。
        */
       create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {
+        /** 植被中心的空间目标；不会改变玩家 Pose。 */
+        target: Target;
         /** 要创建的单株或区域植被种类。 */
         plant: P;
         /** 植被资产的空间分布方式。 */
         distribution: VegetationSingleDistribution;
       }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single">, "single">>;
       create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {
+        /** 植被中心的空间目标；不会改变玩家 Pose。 */
+        target: Target;
         /** 要创建的单株或区域植被种类。 */
         plant: P;
         /** 植被资产的空间分布方式。 */
         distribution: VegetationWoodyAreaDistribution;
       }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area">>;
       create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {
+        /** 植被中心的空间目标；不会改变玩家 Pose。 */
+        target: Target;
         /** 要创建的单株或区域植被种类。 */
         plant: P;
         /** 植被资产的空间分布方式。 */
         distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution;
       }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single" | "area">, "single" | "area">>;
       create<P extends "grass" | "flower" | "aquatic-grass">(input: VegetationCreateCommon & {
+        /** 植被区域中心的空间目标；aquatic-grass 必须要求真实水域。 */
+        target: Target;
         /** 要创建的区域植被种类；这些种类不支持单株资产。 */
         plant: P;
         /** 区域覆盖物的范围；玩家创建的草和花按明确范围直接生成并允许与已有内容重叠；水草仍要求真实水域。 */
         distribution: VegetationCoverageAreaDistribution;
       }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area">>;
       create(input: VegetationCreateCommon & (
-        | { plant: "tree" | "shrub"; distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution }
-        | { plant: "grass" | "flower" | "aquatic-grass"; distribution: VegetationCoverageAreaDistribution }
+        | ({ plant: "tree" | "shrub"; distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution } & {
+  /** 植被中心的空间目标；不会改变玩家 Pose。 */
+  target: Target;
+})
+        | ({ plant: "grass" | "flower" | "aquatic-grass"; distribution: VegetationCoverageAreaDistribution } & {
+  /** 植被区域中心的空间目标；aquatic-grass 必须要求真实水域。 */
+  target: Target;
+})
       )): Promise<VegetationCreateOutcome<"tree" | "shrub" | "grass" | "flower" | "aquatic-grass", "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed", "single" | "area">>;
     }
   }

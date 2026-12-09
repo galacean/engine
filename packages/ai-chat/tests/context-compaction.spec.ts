@@ -308,6 +308,48 @@ describe("compaction contract", () => {
     expect(context.active[3].content).toBe(bigNote);
   });
 
+  it("compacts oversized lookup_execute_api batches with executable recovery hints and omits virtual # slice anchors", () => {
+    const context = new AgentContextTranscript();
+    const lookupReply = [
+      '<lookup_execute_api apis="editor.entity.read, tools.vegetation.create">',
+      `<dependency path="declare/editor/native/api.d.ts#editor.entity.read">\n1: ${"a".repeat(2500)}\n</dependency>`,
+      `<dependency path="declare/editor/world/tools/vegetation.create.d.ts">\n1: ${"b".repeat(2500)}\n</dependency>`
+    ].join("\n");
+    context.push(
+      { role: "user", content: "turn 1" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "l1", type: "function", function: { name: "lookup_execute_api", arguments: '{"apis":["editor.entity.read","tools.vegetation.create"]}' } }]
+      },
+      { role: "tool", toolCallId: "l1", content: lookupReply },
+      { role: "assistant", content: "done" }
+    );
+    context.completeTurn();
+    const trimmed = context.compactCompletedTurnReads(2000, 1000);
+    expect(trimmed).toBe(1);
+    const compactedContent = String(context.active[2].content);
+    expect(compactedContent).toContain("editor.entity.read, tools.vegetation.create");
+    expect(compactedContent).toContain('lookup_execute_api({ apis: ["editor.entity.read","tools.vegetation.create"] })');
+    expect(compactedContent).not.toContain("Re-read with read(");
+    expect(compactedContent).not.toContain("#editor.entity.read");
+
+    // Server-side compaction anchors must keep real VFS paths and never leak unreadable # virtual slice paths
+    const { context: srvCtx, request: srvReq, sent: srvSent } = prepare([
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "l2", type: "function", function: { name: "lookup_execute_api", arguments: "{}" } }]
+      },
+      { role: "tool", toolCallId: "l2", content: lookupReply }
+    ]);
+    srvCtx.applyResponse(srvReq, srvSent, {
+      ...compacted,
+      replacement: { prefixLength: 2, cutIndex: 2, summary: "summary" }
+    });
+    expect(srvCtx.compactedAnchors?.readPaths).toEqual(["declare/editor/world/tools/vegetation.create.d.ts"]);
+  });
+
   it("strips active reasoningContent on demand without touching canonical history", () => {
     const context = new AgentContextTranscript();
     context.push(

@@ -112,6 +112,7 @@ type ContextRequest = {
 const MAX_COMPACTED_READ_PATHS = 24;
 const MAX_COMPACTED_COMMITTED = 12;
 const FULL_FILE_READ_HEADER_RE = /^<path>([^<\n]+)<\/path>\n<type>file<\/type>\n<content>\n(?:1: |\n<\/content>)/;
+const LOOKUP_EXECUTE_API_HEADER_RE = /^<lookup_execute_api apis="([^"\n]+)">\n<dependency path="/;
 const FILE_MUTATION_RECEIPT_RE = /^(?:Created|Updated|Deleted) file: [^\n]+(?:\nFull result[^\n]*)?\n(\{[\s\S]*\})$/;
 const COMPACTION_UNREDUCIBLE_REASON_RE =
   /did not reduce the estimated token count|no replaceable messages are available/i;
@@ -286,6 +287,18 @@ export class AgentContextTranscript {
     this.#active = this.#active.map((message) => {
       if (message.role !== "tool" || typeof message.content !== "string") return message;
       if (message.content.length < minMessageChars) return message;
+      const lookupMatch = message.content.match(LOOKUP_EXECUTE_API_HEADER_RE);
+      if (lookupMatch) {
+        const apisList = lookupMatch[1]
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+        compacted++;
+        return {
+          ...message,
+          content: `<lookup_execute_api apis="${lookupMatch[1]}">\n[Omitted large execute API lookup (${message.content.length} chars) from an earlier completed turn to preserve context budget. Re-query with lookup_execute_api({ apis: ${JSON.stringify(apisList)} }) if needed.]\n</lookup_execute_api>`
+        };
+      }
       const match = message.content.match(FULL_FILE_READ_HEADER_RE);
       const path = match?.[1];
       if (!path || (!path.startsWith("skills/") && !path.startsWith("declare/"))) return message;
@@ -402,7 +415,7 @@ export class AgentContextTranscript {
 
   #recordCompactedAnchors(dropped: readonly AgentMessage[]): void {
     const pushReadPath = (path: string) => {
-      if (!path.startsWith("skills/") && !path.startsWith("declare/")) return;
+      if (path.includes("#") || (!path.startsWith("skills/") && !path.startsWith("declare/"))) return;
       this.#compactedReadPaths.delete(path);
       this.#compactedReadPaths.add(path);
       while (this.#compactedReadPaths.size > MAX_COMPACTED_READ_PATHS) {

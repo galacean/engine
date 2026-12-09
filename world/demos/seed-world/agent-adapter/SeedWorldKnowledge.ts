@@ -44,7 +44,7 @@ const SKILL_ASSET_MODULES: Readonly<Record<string, { inspectTool: string; module
   }
 };
 export const INTENT_ROUTING_TABLE_HEADER =
-  "热路径意图路由表（用 `lookup_execute_api({apis})` 查下表 API 声明，需要流程约束时并行 `read` 对应 `skills/<skill>/SKILL.md`；本会话仍在上下文的声明不重查；`-` 项直接读对应 skill）:\n|action|api|skill|\n|---|---|---|";
+  "热路径意图路由表（`lookup_execute_api` 查 API，需约束并行 `read` `skills/<skill>/SKILL.md`，`-` 直接读 skill）:\n|action|api|skill|\n|---|---|---|";
 
 type IntentRouteSpec = {
   readonly action: string;
@@ -54,36 +54,37 @@ type IntentRouteSpec = {
 
 const WORLD_INTENT_ROUTES: readonly IntentRouteSpec[] = [
   { action: "时间/季节", tools: ["time.get", "time.update"], skill: "environment" },
-  { action: "天气/风/降水/天空", tools: ["atmosphere.get", "atmosphere.update"], skill: "environment" },
-  { action: "视角/朝向", tools: ["spatial.viewer"], skill: "spatial" },
-  { action: "解析相对位置/选点", tools: ["spatial.resolve"], skill: "spatial" },
-  { action: "查点位地形/水体", tools: ["spatial.check"], skill: "spatial" },
-  { action: "传送相机", tools: ["spatial.teleport"], skill: "spatial" },
-  { action: "种树/灌木/草/花", tools: ["vegetation.create"], skill: "vegetation" },
-  { action: "改/染植被", tools: ["vegetation.update"], skill: "vegetation" },
-  { action: "查植被", tools: ["vegetation.query"], skill: "vegetation" },
-  { action: "删植被", tools: ["vegetation.delete"], skill: "vegetation" },
-  { action: "区域植被改色", tools: ["vegetation.recolorArea"], skill: "vegetation" },
-  { action: "建山/地形特征", tools: ["terrain.create"], skill: "terrain" },
-  { action: "局部地形变形", tools: ["terrain.patch"], skill: "terrain" },
-  { action: "查/改/删地形", tools: ["terrain.query", "terrain.update", "terrain.delete"], skill: "terrain" },
-  { action: "动物目录", tools: ["animals.catalog"], skill: "animals" },
-  { action: "查动物", tools: ["animals.query"], skill: "animals" },
-  { action: "召唤动物", tools: ["animals.spawn"], skill: "animals" },
-  { action: "指挥动物", tools: ["animals.command"], skill: "animals" },
-  { action: "改/删动物", tools: ["animals.update", "animals.delete"], skill: "animals" },
-  { action: "运行时实体/详情", tools: ["runtime.entity.children", "runtime.entity.inspect"], skill: "runtime" },
-  { action: "水体/挖河/湖海材质", skill: "water" }
+  { action: "天气/风/天空", tools: ["atmosphere.get", "atmosphere.update"], skill: "environment" },
+  { action: "视角/选点/查点/传送", tools: ["spatial.viewer", "spatial.resolve", "spatial.check", "spatial.teleport"], skill: "spatial" },
+  { action: "种/查/改/删/染植被", tools: ["vegetation.create", "vegetation.query", "vegetation.update", "vegetation.delete", "vegetation.recolorArea"], skill: "vegetation" },
+  { action: "建/改/查/删/变形地形", tools: ["terrain.create", "terrain.patch", "terrain.query", "terrain.update", "terrain.delete"], skill: "terrain" },
+  { action: "目录/查/召/指挥/改删动物", tools: ["animals.catalog", "animals.query", "animals.spawn", "animals.command", "animals.update", "animals.delete"], skill: "animals" },
+  { action: "运行时实体", tools: ["runtime.entity.children", "runtime.entity.inspect"], skill: "runtime" },
+  { action: "水体/挖河/湖海", skill: "water" }
 ];
+
+function formatRouteTools(names: readonly string[]): string {
+  const full = names.map((name) => `tools.${name}`);
+  if (full.length <= 1) return full[0] ?? "";
+  const first = full[0]!;
+  const lastDot = first.lastIndexOf(".");
+  if (lastDot > 0) {
+    const prefix = first.slice(0, lastDot + 1);
+    if (full.every((item) => item.startsWith(prefix) && !item.slice(prefix.length).includes("."))) {
+      return `${prefix}${full.map((item) => item.slice(prefix.length)).join("/")}`;
+    }
+  }
+  return full.join("/");
+}
 
 function buildIntentRoutingTable(available: ReadonlySet<string>, skillNames: ReadonlySet<string>): string {
   const rows: string[] = [];
   for (const route of WORLD_INTENT_ROUTES) {
     const skillCell = skillNames.has(route.skill) ? route.skill : "-";
     if (route.tools) {
-      const matched = route.tools.filter((name) => available.has(name)).map((name) => `tools.${name}`);
+      const matched = route.tools.filter((name) => available.has(name));
       if (!matched.length) continue;
-      rows.push(`|${route.action}|${matched.join("/")}|${skillCell}|`);
+      rows.push(`|${route.action}|${formatRouteTools(matched)}|${skillCell}|`);
     } else if (skillCell !== "-") {
       rows.push(`|${route.action}|-|${skillCell}|`);
     }
@@ -112,7 +113,7 @@ function buildHostNotes(
 export function createSeedWorldKnowledge(
   toolNames: readonly string[],
   componentTypes?: Iterable<string>,
-  options: { guides?: boolean; defaultScenePath?: string } = {}
+  options: { guides?: boolean; defaultScenePath?: string; extraSkillNames?: Iterable<string> } = {}
 ) {
   const available = new Set(toolNames);
   const declared = new Map(SEED_WORLD_API_DECLARATION_MODULES.map(module => [module.id, module]));
@@ -186,6 +187,9 @@ export function createSeedWorldKnowledge(
       .replace("<!-- ASSET_TYPES: generated from inspectable asset declarations at load time. -->", assetEntries.length ? `资产详细字段见[资产类型](${assetTypesPath})。` : "")));
   }
   const skillNames = new Set(skills.map((skill) => skill.name));
+  for (const name of options.extraSkillNames ?? []) {
+    if (name) skillNames.add(name);
+  }
   return { hostNotes: buildHostNotes(available, skillNames, options.defaultScenePath), skills, documents, ...api };
 }
 

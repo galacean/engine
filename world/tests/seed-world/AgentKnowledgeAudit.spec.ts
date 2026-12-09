@@ -238,6 +238,53 @@ describe("Seed World Agent Knowledge Static Audit (Offline CI Gate)", () => {
       }
     };
     const systemPrompt = buildAgentSystemPrompt(def);
+    const representativeWorldThumbnail = {
+      world: { id: "seed-world-2657255921", rootSeed: 2657255921, sizeMetres: 1024 },
+      viewer: {
+        atSubmission: {
+          capturedAt: "2026-01-01T00:00:00.000Z",
+          inputId: "audit",
+          mode: "avatar",
+          position: [0, 12.5, 0],
+          forward: [0, 0, -1]
+        },
+        current: {
+          source: "published",
+          mode: "avatar",
+          position: [0, 12.5, 0],
+          forward: [0, 0, -1],
+          headingDegrees: 0,
+          pitchDegrees: 0,
+          nearestHorizontalAxis: "-Z"
+        }
+      },
+      time: { hours: 10.5, phase: "day", playing: true, season: "spring" },
+      weather: {
+        precipitation: "none",
+        rainIntensity: 0,
+        snowIntensity: 0,
+        cloudCoverage: 0.25,
+        fogIntensity: 0.1,
+        windSpeed: 3.5,
+        windIntensity: 0.2,
+        windDirectionDegrees: 45,
+        lightningFrequency: 0,
+        lightningIntensity: 0
+      },
+      scene: {
+        summitCount: 3,
+        riverReachCount: 2,
+        roadCount: 4,
+        poiCount: 5,
+        authoredFeatureCount: 0,
+        residentVegetation: {
+          scope: "currently-resident-instances",
+          description: "当前驻留的植被实例数量；不是整个世界的总数，0 不代表项目中不存在该植被。",
+          counts: { trees: 120, grass: 800, shrubs: 45, flowers: 30 }
+        },
+        decorations: {}
+      }
+    };
     const messages = buildAgentMessages({
       systemPrompt,
       skills: catalog.skills,
@@ -245,13 +292,13 @@ describe("Seed World Agent Knowledge Static Audit (Offline CI Gate)", () => {
       taskId: "audit",
       userInput: "test",
       inputSource: "text",
-      worldThumbnail: {}
+      worldThumbnail: representativeWorldThumbnail
     });
     const tools = buildAgentToolDefinitions(def);
     const messageBytes = messages.reduce((sum, m) => sum + Buffer.byteLength(String(m.content ?? ""), "utf8"), 0);
     const toolBytes = tools.reduce((sum, t) => sum + Buffer.byteLength(JSON.stringify(t), "utf8"), 0);
 
-    // M3 tightened: full toolset including snapshot + slimmed pick stays under 27KB
+    // M3 tightened: full non-retrieval toolset including realistic worldThumbnail + snapshot + slimmed pick stays under 27KB
     expect(messageBytes + toolBytes).toBeLessThanOrEqual(27_000);
   });
 

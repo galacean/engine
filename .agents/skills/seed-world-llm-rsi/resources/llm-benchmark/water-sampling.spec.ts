@@ -141,10 +141,52 @@ it("tracks vegetationColors in planning transactions (commit/discard) and follow
       return res.environment.precipitation;
     };
 
-    expect(await runAtmo("tx-snow", { weatherPreset: "snow" })).toBe("snow");
-    expect(await runAtmo("tx-mixed", { precipitation: { rainIntensity: 0.8, snowIntensity: 0.2 } })).toBe("snow");
+    expect(await runAtmo("tx-snow", { weatherPreset: "snow" })).toMatch(/^snow(?::\d+\.\d{2})?$/);
+    expect(await runAtmo("tx-mixed", { precipitation: { rainIntensity: 0.8, snowIntensity: 0.2 } })).toBe("snow:0.20");
     expect(await runAtmo("tx-clear", { precipitation: { rainIntensity: 0, snowIntensity: 0 } })).toBe("none");
-    expect(await runAtmo("tx-rain", { precipitation: { rainIntensity: 0.6, snowIntensity: 0 } })).toBe("rain");
+    expect(await runAtmo("tx-rain", { precipitation: { rainIntensity: 0.6, snowIntensity: 0 } })).toBe("rain:0.60");
+
+    // 4. Undoing a dug river via history.undo must sync planning rivers/waters back to 0 across commit
+    const readWaterCount = () => {
+      const thumb = fixture.application.getWorldThumbnail() as { scene: { riverReachCount: number } };
+      return thumb.scene.riverReachCount;
+    };
+    const readDocWaters = () =>
+      (fixture.application.planning.document() as { plan: { waters: unknown[] } }).plan.waters.length;
+    expect(readWaterCount()).toBe(0);
+    expect(fixture.state.getRiversCreated()).toHaveLength(0);
+    expect(readDocWaters()).toBe(0);
+
+    const digEdit = await beginEdit("tx-dig-river", signal);
+    const digRiver = digEdit.tools.find((t) => t.name === "water.digRiver")!;
+    await digRiver.execute(digRiver.parseInput({}), { signal });
+    await digEdit.prepare(signal);
+    await digEdit.commit();
+    await digEdit.activate?.(signal);
+    await digEdit.complete?.();
+    expect(readWaterCount()).toBe(1);
+    expect(fixture.state.getRiversCreated()).toHaveLength(1);
+    expect(readDocWaters()).toBe(1);
+
+    const undoEdit = await beginEdit("tx-undo-river", signal);
+    const undoTool = undoEdit.tools.find((t) => t.name === "history.undo")!;
+    await undoTool.execute(undoTool.parseInput({ transactionIds: ["tx-dig-river"] }), { signal });
+    await undoEdit.prepare(signal);
+    await undoEdit.commit();
+    await undoEdit.activate?.(signal);
+    await undoEdit.complete?.();
+    expect(readWaterCount()).toBe(0);
+    expect(fixture.state.getRiversCreated()).toHaveLength(0);
+    expect(readDocWaters()).toBe(0);
+
+    // Subsequent edit must still observe 0 rivers (no stale riversCreated resurrection on commit)
+    const noopEdit = await beginEdit("tx-post-undo-check", signal);
+    await noopEdit.prepare(signal);
+    await noopEdit.commit();
+    await noopEdit.complete?.();
+    expect(readWaterCount()).toBe(0);
+    expect(fixture.state.getRiversCreated()).toHaveLength(0);
+    expect(readDocWaters()).toBe(0);
   } finally {
     await fixture.dispose();
   }

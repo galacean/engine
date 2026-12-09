@@ -613,17 +613,62 @@ function renderVegetationCreateApiFunctionModule(
   const coverageProps = (coverageBranch.properties ?? {}) as Record<string, JsonSchema>;
   const commonProperties: Record<string, JsonSchema> = {};
   const commonRequired: string[] = [];
+  const woodyExtraProperties: Record<string, JsonSchema> = {};
+  const woodyExtraRequired: string[] = [];
+  const coverageExtraProperties: Record<string, JsonSchema> = {};
+  const coverageExtraRequired: string[] = [];
   const woodyReq = new Set(Array.isArray(woodyBranch.required) ? (woodyBranch.required as string[]) : []);
+  const coverageReq = new Set(Array.isArray(coverageBranch.required) ? (coverageBranch.required as string[]) : []);
+
   for (const [key, propSchema] of Object.entries(woodyProps)) {
     if (key === "plant" || key === "distribution") continue;
-    commonProperties[key] = propSchema;
-    if (woodyReq.has(key)) commonRequired.push(key);
+    const coverageSchema = coverageProps[key];
+    const sameSchema = coverageSchema !== undefined && JSON.stringify(propSchema) === JSON.stringify(coverageSchema);
+    const sameRequired = woodyReq.has(key) === coverageReq.has(key);
+    if (sameSchema && sameRequired) {
+      commonProperties[key] = propSchema;
+      if (woodyReq.has(key)) commonRequired.push(key);
+    } else {
+      woodyExtraProperties[key] = propSchema;
+      if (woodyReq.has(key)) woodyExtraRequired.push(key);
+    }
   }
+  for (const [key, propSchema] of Object.entries(coverageProps)) {
+    if (key === "plant" || key === "distribution" || key in commonProperties) continue;
+    coverageExtraProperties[key] = propSchema;
+    if (coverageReq.has(key)) coverageExtraRequired.push(key);
+  }
+
   const commonType = renderObject(
     { type: "object", properties: commonProperties, required: commonRequired },
     0,
     true
   );
+  const renderExtraPropsLines = (
+    extraProps: Record<string, JsonSchema>,
+    extraReq: readonly string[],
+    depth: number
+  ): string[] => {
+    const reqSet = new Set(extraReq);
+    const indent = "  ".repeat(depth);
+    const lines: string[] = [];
+    for (const [key, propSchema] of Object.entries(extraProps)) {
+      const propDoc = propertyDocumentation(propSchema, true);
+      if (propDoc) lines.push(`${indent}${doc(propDoc, depth)}`);
+      lines.push(`${indent}${propertyName(key)}${reqSet.has(key) ? "" : "?"}: ${renderSchema(propSchema, depth, true)};`);
+    }
+    return lines;
+  };
+  const woodyExtraLines = renderExtraPropsLines(woodyExtraProperties, woodyExtraRequired, 4);
+  const coverageExtraLines = renderExtraPropsLines(coverageExtraProperties, coverageExtraRequired, 4);
+  const woodyExtraType =
+    Object.keys(woodyExtraProperties).length > 0
+      ? ` & ${renderObject({ type: "object", properties: woodyExtraProperties, required: woodyExtraRequired }, 0, true)}`
+      : "";
+  const coverageExtraType =
+    Object.keys(coverageExtraProperties).length > 0
+      ? ` & ${renderObject({ type: "object", properties: coverageExtraProperties, required: coverageExtraRequired }, 0, true)}`
+      : "";
 
   const woodyDistBranches = Array.isArray(woodyProps.distribution?.anyOf)
     ? (woodyProps.distribution.anyOf as JsonSchema[])
@@ -717,33 +762,37 @@ function renderVegetationCreateApiFunctionModule(
     "  namespace AgentTools {",
     "    interface VegetationApi {",
     jsdoc,
-    '      create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {',
+      '      create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {',
+    ...woodyExtraLines,
     ...(woodyPlantDoc ? [`        ${doc(woodyPlantDoc, 4)}`] : []),
     "        plant: P;",
     ...(woodyDistDoc ? [`        ${doc(woodyDistDoc, 4)}`] : []),
     "        distribution: VegetationSingleDistribution;",
     '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single">, "single">>;',
     '      create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {',
+    ...woodyExtraLines,
     ...(woodyPlantDoc ? [`        ${doc(woodyPlantDoc, 4)}`] : []),
     "        plant: P;",
     ...(woodyDistDoc ? [`        ${doc(woodyDistDoc, 4)}`] : []),
     "        distribution: VegetationWoodyAreaDistribution;",
     '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area">>;',
     '      create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {',
+    ...woodyExtraLines,
     ...(woodyPlantDoc ? [`        ${doc(woodyPlantDoc, 4)}`] : []),
     "        plant: P;",
     ...(woodyDistDoc ? [`        ${doc(woodyDistDoc, 4)}`] : []),
     "        distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution;",
     '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single" | "area">, "single" | "area">>;',
     '      create<P extends "grass" | "flower" | "aquatic-grass">(input: VegetationCreateCommon & {',
+    ...coverageExtraLines,
     ...(coveragePlantDoc ? [`        ${doc(coveragePlantDoc, 4)}`] : []),
     "        plant: P;",
     ...(coverageDistDoc ? [`        ${doc(coverageDistDoc, 4)}`] : []),
     "        distribution: VegetationCoverageAreaDistribution;",
     '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area">>;',
     "      create(input: VegetationCreateCommon & (",
-    '        | { plant: "tree" | "shrub"; distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution }',
-    '        | { plant: "grass" | "flower" | "aquatic-grass"; distribution: VegetationCoverageAreaDistribution }',
+    `        | ({ plant: "tree" | "shrub"; distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution }${woodyExtraType})`,
+    `        | ({ plant: "grass" | "flower" | "aquatic-grass"; distribution: VegetationCoverageAreaDistribution }${coverageExtraType})`,
     '      )): Promise<VegetationCreateOutcome<"tree" | "shrub" | "grass" | "flower" | "aquatic-grass", "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed", "single" | "area">>;',
     "    }",
     "  }",
@@ -968,6 +1017,41 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "const _checkOut1: Awaited<ReturnType<typeof tools.vegetation.create>> = _zodOut;",
     "const _checkOut2: ZodVegCreateOutput = _declOut;",
     "void [_checkIn1, _checkIn2, _checkOut1, _checkOut2];",
+    "type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;",
+    "async function verifyAllVegetationCreateOverloads(): Promise<void> {",
+    '  const target: Target = { anchor: { kind: "viewer" }, relation: { kind: "at" } };',
+    '  const rTreeSingle = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target });',
+    '  const rTreeArea = await tools.vegetation.create({ plant: "tree", distribution: { kind: "area", count: 4 }, target });',
+    '  const rShrubSingle = await tools.vegetation.create({ plant: "shrub", distribution: { kind: "single" }, target });',
+    '  const rShrubArea = await tools.vegetation.create({ plant: "shrub", distribution: { kind: "area", count: 4 }, target });',
+    '  const rGrassArea = await tools.vegetation.create({ plant: "grass", distribution: { kind: "area" }, target });',
+    '  const rFlowerArea = await tools.vegetation.create({ plant: "flower", distribution: { kind: "area" }, target });',
+    '  const rAquaticArea = await tools.vegetation.create({ plant: "aquatic-grass", distribution: { kind: "area" }, target });',
+    '  const dynDist = Math.random() > 0.5 ? ({ kind: "single" } as const) : ({ kind: "area", count: 4 } as const);',
+    '  const rTreeDyn = await tools.vegetation.create({ plant: "tree", distribution: dynDist, target });',
+    '  const rShrubDyn = await tools.vegetation.create({ plant: "shrub", distribution: dynDist, target });',
+    '  const _k1: AssertExact<typeof rTreeSingle.created.assetKind, "tree"> = true;',
+    '  const _k2: AssertExact<typeof rTreeArea.created.assetKind, "forest"> = true;',
+    '  const _k3: AssertExact<typeof rShrubSingle.created.assetKind, "shrub"> = true;',
+    '  const _k4: AssertExact<typeof rShrubArea.created.assetKind, "shrubland"> = true;',
+    '  const _k5: AssertExact<typeof rGrassArea.created.assetKind, "grassland"> = true;',
+    '  const _k6: AssertExact<typeof rFlowerArea.created.assetKind, "flower-field"> = true;',
+    '  const _k7: AssertExact<typeof rAquaticArea.created.assetKind, "aquatic-grass-bed"> = true;',
+    '  const _k8: AssertExact<typeof rTreeDyn.created.assetKind, "tree" | "forest"> = true;',
+    '  const _k9: AssertExact<typeof rShrubDyn.created.assetKind, "shrub" | "shrubland"> = true;',
+    '  if (rTreeSingle.status === "applied") { const _a: AssertExact<typeof rTreeSingle.assetRef.kind, "tree"> = true; void _a; }',
+    '  if (rTreeArea.status === "applied") { const _a: AssertExact<typeof rTreeArea.assetRef.kind, "forest"> = true; void _a; }',
+    '  if (rShrubSingle.status === "applied") { const _a: AssertExact<typeof rShrubSingle.assetRef.kind, "shrub"> = true; void _a; }',
+    '  if (rShrubArea.status === "applied") { const _a: AssertExact<typeof rShrubArea.assetRef.kind, "shrubland"> = true; void _a; }',
+    '  if (rGrassArea.status === "applied") { const _a: AssertExact<typeof rGrassArea.assetRef.kind, "grassland"> = true; void _a; }',
+    '  if (rFlowerArea.status === "applied") { const _a: AssertExact<typeof rFlowerArea.assetRef.kind, "flower-field"> = true; void _a; }',
+    '  if (rAquaticArea.status === "applied") { const _a: AssertExact<typeof rAquaticArea.assetRef.kind, "aquatic-grass-bed"> = true; void _a; }',
+    '  if (rTreeDyn.status === "applied") { const _a: AssertExact<typeof rTreeDyn.assetRef.kind, "tree" | "forest"> = true; void _a; }',
+    '  if (rShrubDyn.status === "applied") { const _a: AssertExact<typeof rShrubDyn.assetRef.kind, "shrub" | "shrubland"> = true; void _a; }',
+    "  const _allOutputs: ZodVegCreateOutput[] = [rTreeSingle, rTreeArea, rShrubSingle, rShrubArea, rGrassArea, rFlowerArea, rAquaticArea, rTreeDyn, rShrubDyn];",
+    "  void [_k1, _k2, _k3, _k4, _k5, _k6, _k7, _k8, _k9, _allOutputs];",
+    "}",
+    "void verifyAllVegetationCreateOverloads;",
     "declare const queriedAsset: QueriedAsset;",
     "async function verifyQueryToInspectEvidenceChain(): Promise<void> {",
     '  if (queriedAsset.type === "tree") {',

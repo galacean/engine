@@ -866,9 +866,13 @@ export async function createHeadlessSeedWorldFixture(options: {
       }
     }
     if (!explicitPrecipKind && touchedPrecipChannels) {
-      // Match production SeedWorldRuntimeEnginePort: non-zero snow takes priority over rain.
+      // Match production SeedWorldRuntimeEnginePort: non-zero snow takes priority over rain with formatted intensity.
       environment.precipitation =
-        environment.snowIntensity > 0 ? "snow" : environment.rainIntensity > 0 ? "rain" : "none";
+        environment.snowIntensity > 0
+          ? `snow:${environment.snowIntensity.toFixed(2)}`
+          : environment.rainIntensity > 0
+            ? `rain:${environment.rainIntensity.toFixed(2)}`
+            : "none";
     }
     const wind = input.wind as Record<string, number> | undefined;
     if (wind) {
@@ -1383,7 +1387,6 @@ export async function createHeadlessSeedWorldFixture(options: {
         },
         load: async (doc?: Record<string, unknown>) => {
           if (doc) {
-            planningDocState = { ...makePlanningDoc(), ...structuredClone(doc) };
             if (Array.isArray(doc.authoredResources)) {
               const authored = structuredClone(doc.authoredResources) as Array<Record<string, unknown>>;
               vegetationColors.splice(
@@ -1397,6 +1400,26 @@ export async function createHeadlessSeedWorldFixture(options: {
                 ...(authored.filter((item) => item.resourceType !== "vegetation-color") as SeedWorldAuthoringResource[])
               );
             }
+            const loadedRivers = Array.isArray(doc.rivers)
+              ? doc.rivers
+              : Array.isArray((doc.plan as { waters?: unknown } | undefined)?.waters)
+                ? (doc.plan as { waters: unknown[] }).waters
+                : undefined;
+            if (loadedRivers) {
+              riversCreated.splice(
+                0,
+                riversCreated.length,
+                ...(structuredClone(loadedRivers) as PlanningWaterCreation[])
+              );
+              liveState = {
+                ...liveState,
+                plan: {
+                  ...liveState.plan,
+                  riverReachCount: riversCreated.filter((item) => item.kind === "river").length
+                }
+              };
+            }
+            planningDocState = { ...makePlanningDoc(), ...structuredClone(doc) };
           }
           return { status: "accepted", revision, changedIds: [], diagnostics: [] };
         },

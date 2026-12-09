@@ -15,7 +15,8 @@ import { createSeedWorldKnowledge, INTENT_ROUTING_TABLE_HEADER } from "./SeedWor
 
 export function createSeedWorldAgentDefinition(
   application: SeedWorldAgentApplication,
-  nativeEditor?: RuntimeNativeEditor
+  nativeEditor?: RuntimeNativeEditor,
+  options: { extraSkillNames?: Iterable<string> } = {}
 ): AgentApplicationDefinition {
   const toolNames = createSeedWorldTools(application).map(tool => tool.name);
   const components = application.parameterAuthoring?.describe() as { type: string }[] | undefined;
@@ -23,10 +24,13 @@ export function createSeedWorldAgentDefinition(
     scriptApi: nativeEditor
       ? seedWorldNativeKnowledge(
           createSeedWorldKnowledge(toolNames, components?.map(component => component.type), {
-            defaultScenePath: nativeEditor.defaultScenePath
+            defaultScenePath: nativeEditor.defaultScenePath,
+            extraSkillNames: options.extraSkillNames
           })
         )
-      : createSeedWorldKnowledge(toolNames, components?.map(component => component.type)),
+      : createSeedWorldKnowledge(toolNames, components?.map(component => component.type), {
+          extraSkillNames: options.extraSkillNames
+        }),
     projectFiles: [engineRuntimeFiles(nativeEditor?.scriptEnvironment), ...(nativeEditor?.projectFiles ?? [])],
     runtimeDiagnostics: nativeEditor ? () => nativeEditor.runtimeDiagnostics() : undefined,
     toolNames: [...toolNames, ...(nativeEditor?.tools.map(tool => tool.name) ?? [])],
@@ -43,11 +47,11 @@ function buildNativeIntentRouteRows(catalog: typeof seedWorldKnowledge): string[
     rows.push("|生成/编辑建筑|-|building|");
   }
   rows.push(
-    "|场景节点增删改查|editor.entity.create/update/delete/list/read|scene-nodes|",
-    "|组件增删改查|editor.component.query/read/add/update/remove|components|",
-    "|撤销/重做历史|editor.history.query/undo/redo|history|",
-    "|导入摆放外部模型|-|assets/use-model|",
-    "|创建/编辑Prefab|-|assets/use-prefab|"
+    "|场景节点|editor.entity.create/update/delete/list/read|scene-nodes|",
+    "|组件|editor.component.query/read/add/update/remove|components|",
+    "|撤销/重做|editor.history.query/undo/redo|history|",
+    "|外部模型|-|assets/use-model|",
+    "|Prefab|-|assets/use-prefab|"
   );
   return rows;
 }
