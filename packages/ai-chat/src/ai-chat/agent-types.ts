@@ -229,7 +229,7 @@ export type AgentFinalDecision = {
 };
 
 export type AgentPickDecision = { type: "pick"; input: import("./agent-snapshots").SnapshotPickInput };
-export type AgentFileToolName = "read" | "write" | "edit" | "delete" | "glob" | "grep";
+export type AgentFileToolName = "read" | "write" | "edit" | "delete" | "glob" | "grep" | "lookup_execute_api";
 export type AgentFileDecision = { type: "file"; name: AgentFileToolName; input: Record<string, unknown> };
 export type AgentInvalidToolDecision = { type: "invalid_tool"; name: string; message: string };
 export type AgentNativeReadDecision = { type: "native_read"; name: string; input: Record<string, unknown> };

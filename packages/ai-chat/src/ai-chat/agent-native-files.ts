@@ -38,7 +38,7 @@ type OmittedDependencyReason = "size" | "budget" | "paginated";
 type OmittedDependency = { path: string; bytes: number; reason: OmittedDependencyReason };
 
 const FULL_FILE_READ_BLOCK_RE =
-  /^<path>([^<\n]+)<\/path>\n<type>file<\/type>\n<content>\n(1: [\s\S]*|)\n<\/content>(?=\n<(?:dependency|omitted_dependencies)|$)/;
+  /^<path>([^<\n]+)<\/path>\n<type>file<\/type>\n<content>\n(1: [\s\S]*|)\n<\/content>(?=\n<(?:dependency|omitted_dependencies|lookup_notes)|$)/;
 
 export function collectActiveReadContents(messages: readonly AgentMessage[]): Map<string, string> {
   const contents = new Map<string, string>();
@@ -97,7 +97,16 @@ export const nativeFileSchemas = {
   }),
   delete: z.strictObject({ file_path: filePath }),
   glob: z.strictObject({ pattern, path: rootPath.nullish() }),
-  grep: z.strictObject({ pattern, path: rootPath.nullish(), include: z.string().min(1).max(120).nullish() })
+  grep: z.strictObject({ pattern, path: rootPath.nullish(), include: z.string().min(1).max(120).nullish() }),
+  lookup_execute_api: z.strictObject({
+    apis: z
+      .array(z.string().min(1).max(120))
+      .min(1)
+      .max(12)
+      .describe(
+        "API names for execute scripts to look up in batch, e.g. ['tools.vegetation.create', 'editor.entity.create']."
+      )
+  })
 };
 const descriptions: Record<AgentFileToolName, string> = {
   read: [
@@ -113,10 +122,13 @@ const descriptions: Record<AgentFileToolName, string> = {
   delete:
     "Delete one project-owned ordinary file and its metadata. Missing files fail. Does not recursively delete directories, registered assets, mounted libraries or host knowledge. Registered assets use editor.asset.delete in execute. Commits independently and participates in save/undo.",
   glob: 'Find files, not directories, by glob pattern. path defaults to the project root ("."). Supports *, ?, **, character classes and {a,b}; a pattern without / matches basenames at any depth. Includes hidden files except VCS metadata. Virtual files have no mtime; results use stable path order. Returns up to 100 paths and a read locator for overflow.',
-  grep: 'Search file contents with a regular expression. path defaults to the project root (".") and may name a file or directory. include is one positive glob (e.g. *.ts or *.{js,ts}), not a comma-separated list or negation. Uses RE2 syntax (no lookaround/backreferences) in this browser VFS. Returns matching lines grouped by file; use read for context. Partial searches explicitly report limits/errors; no matches in a partial search does not prove absence.'
+  grep: 'Search file contents with a regular expression. path defaults to the project root (".") and may name a file or directory. include is one positive glob (e.g. *.ts or *.{js,ts}), not a comma-separated list or negation. Uses RE2 syntax (no lookaround/backreferences) in this browser VFS. Returns matching lines grouped by file; use read for context. Partial searches explicitly report limits/errors; no matches in a partial search does not prove absence.',
+  lookup_execute_api:
+    "Look up TypeScript declaration contracts for APIs used inside execute scripts (e.g. tools.<domain>.<method>, editor.<namespace>.<method>, or asset type symbols). Accepts a batch of API names, slices individual editor.* methods when requested, automatically inlines unread small dependencies, and skips declarations already present in context."
 };
 export const isNativeFileTool = (name: string): name is AgentFileToolName => Object.hasOwn(nativeFileSchemas, name);
-export const isParallelFileTool = (name: AgentFileToolName) => name === "read" || name === "glob" || name === "grep";
+export const isParallelFileTool = (name: AgentFileToolName) =>
+  name === "read" || name === "glob" || name === "grep" || name === "lookup_execute_api";
 export function nativeFileDefinitions(): AgentModelToolDefinition[] {
   return (Object.keys(nativeFileSchemas) as AgentFileToolName[]).map((name) => {
     const parameters = z.toJSONSchema(nativeFileSchemas[name], { io: "input" });
@@ -323,6 +335,9 @@ export class AgentNativeFiles {
           : `\nPartial search: ${result.stopReason ?? "unavailable files"}; unavailable=${result.unavailableFiles}. ${result.errors.map((error) => `${error.path}: ${error.message}`).join("; ")}`;
         return this.success(result, body + partial);
       }
+      if (name === "lookup_execute_api") {
+        return this.executeLookupExecuteApi(input.apis as string[]);
+      }
       const transaction = await this.definition().beginEdit?.(id, signal);
       if (!transaction) throw new Error("Host does not support ordinary file editing");
       let publishing = false;
@@ -451,9 +466,10 @@ export class AgentNativeFiles {
     snapshot: ProjectFileSnapshot,
     rootPath: string,
     primaryContent: string,
-    options: { paginated?: boolean; rootSourceFallback?: string } = {}
+    options: { paginated?: boolean; rootSourceFallback?: string; claimRoot?: boolean } = {}
   ): { blocks: string[]; paths: string[]; omitted: OmittedDependency[] } {
     const paginated = Boolean(options.paginated);
+    const claimRoot = options.claimRoot ?? true;
     const modules = this.definition().scriptApi.modules;
     const byId = new Map<string, AgentApiDeclarationModule>();
     const byPath = new Map<string, AgentApiDeclarationModule>();
@@ -511,7 +527,7 @@ export class AgentNativeFiles {
 
     if (rootModule) {
       if (!rootModule.imports.length) return { blocks: [], paths: [], omitted: [] };
-      if (!paginated) claimed.add(rootPath);
+      if (!paginated && claimRoot) claimed.add(rootPath);
       const visitedIds = new Set<string>([rootModule.id, ...rootModule.imports]);
       const queue = [...rootModule.imports];
       while (queue.length > 0) {
@@ -538,7 +554,7 @@ export class AgentNativeFiles {
     const allowRootCache = !(paginated && snapshotRootSource === undefined);
     const initialImports = resolveRelativeDeclarationImports(files, snapshot, rootPath, rootSource, allowRootCache);
     if (!initialImports.length) return { blocks: [], paths: [], omitted: [] };
-    if (!paginated) claimed.add(rootPath);
+    if (!paginated && claimRoot) claimed.add(rootPath);
     const visitedPaths = new Set<string>([rootPath, ...initialImports]);
     const queue = [...initialImports];
     while (queue.length > 0) {
@@ -557,6 +573,335 @@ export class AgentNativeFiles {
     }
     return { blocks, paths, omitted };
   }
+
+  private executeLookupExecuteApi(rawApis: readonly string[]): NativeFileOutcome {
+    const files = this.files();
+    const snapshot = files.snapshot();
+    const scriptApi = this.definition().scriptApi;
+    const byId = new Map<string, AgentApiDeclarationModule>();
+    const pathById = new Map<string, string>();
+    const byLookupKey = new Map<string, AgentApiDeclarationModule>();
+    let nativeApiModule: AgentApiDeclarationModule | undefined;
+
+    for (const module of scriptApi.modules) {
+      const candidate = declarationPath(module.id);
+      const resolvedPath =
+        snapshot.kind(candidate) === "file" ? candidate : snapshot.kind(module.id) === "file" ? module.id : candidate;
+      byId.set(module.id, module);
+      pathById.set(module.id, resolvedPath);
+      if (
+        !nativeApiModule &&
+        (module.id === "declare/native/api.d.ts" ||
+          module.id === "native/api.d.ts" ||
+          module.id.endsWith("/native/api.d.ts"))
+      ) {
+        nativeApiModule = module;
+      }
+      for (const toolName of module.toolNames ?? []) {
+        if (!byLookupKey.has(toolName)) byLookupKey.set(toolName, module);
+        if (!byLookupKey.has(`tools.${toolName}`)) byLookupKey.set(`tools.${toolName}`, module);
+      }
+      const toolPathMatch = module.id.match(/(?:^|\/)tools\/(.+)\.d\.ts$/);
+      if (toolPathMatch) {
+        const toolName = toolPathMatch[1]!;
+        byLookupKey.set(toolName, module);
+        byLookupKey.set(`tools.${toolName}`, module);
+      }
+    }
+    for (const entry of scriptApi.entries) {
+      if (entry.name.startsWith("editor.")) continue;
+      const module = byId.get(entry.moduleId);
+      if (!module) continue;
+      if (!byLookupKey.has(entry.name)) byLookupKey.set(entry.name, module);
+      if (module.id.includes("tools/") && !byLookupKey.has(`tools.${entry.name}`)) {
+        byLookupKey.set(`tools.${entry.name}`, module);
+      }
+    }
+
+    const nativeApiPath = nativeApiModule ? pathById.get(nativeApiModule.id) : undefined;
+    const nativeApiSource = nativeApiModule
+      ? ((nativeApiPath ? readDeclarationText(snapshot, nativeApiPath) : undefined) ?? nativeApiModule.source)
+      : undefined;
+
+    const claimed = this.claimedDeclarations?.() ?? this.#defaultClaimed;
+    const activeContents = this.activeReadContents?.();
+    const encoder = new TextEncoder();
+    const maxBytes = MAX_READ_RESULT_BYTES - 1024;
+    let totalBytes = 0;
+
+    type EmittedEntry = {
+      api: string;
+      path: string;
+      numbered: string;
+      source: string;
+      isNativeSlice: boolean;
+    };
+    const emitted: EmittedEntry[] = [];
+    const alreadyPresent: string[] = [];
+    const notFound: string[] = [];
+    const omitted: OmittedDependency[] = [];
+    const seenRequested = new Set<string>();
+
+    for (const rawName of rawApis) {
+      const apiName = rawName.trim();
+      if (!apiName || seenRequested.has(apiName)) continue;
+      seenRequested.add(apiName);
+
+      const nativeMatch = apiName.match(/^editor\.([a-zA-Z_][a-zA-Z0-9_]*)(?:\.([a-zA-Z_][a-zA-Z0-9_]*))?$/);
+      if (nativeMatch) {
+        const [, ns, method] = nativeMatch;
+        if (!nativeApiPath || !nativeApiSource) {
+          notFound.push(apiName);
+          continue;
+        }
+        const sliced = extractNativeApiSlice(nativeApiSource, ns!, method);
+        if (!sliced) {
+          notFound.push(apiName);
+          continue;
+        }
+        const slicePath = method ? `${nativeApiPath}#editor.${ns}.${method}` : `${nativeApiPath}#editor.${ns}`;
+        const nsPath = `${nativeApiPath}#editor.${ns}`;
+        const numbered = formatNumberedFile(sliced);
+        if (
+          claimed.has(nativeApiPath) ||
+          activeContents?.has(nativeApiPath) ||
+          claimed.has(slicePath) ||
+          activeContents?.get(slicePath) === numbered ||
+          (method && (claimed.has(nsPath) || activeContents?.has(nsPath)))
+        ) {
+          alreadyPresent.push(apiName);
+          continue;
+        }
+        const blockBytes = encoder.encode(numbered).byteLength + slicePath.length + 64;
+        if (emitted.length > 0 && totalBytes + blockBytes > maxBytes) {
+          omitted.push({ path: slicePath, bytes: encoder.encode(sliced).byteLength, reason: "budget" });
+          continue;
+        }
+        claimed.add(slicePath);
+        totalBytes += blockBytes;
+        emitted.push({ api: apiName, path: slicePath, numbered, source: sliced, isNativeSlice: true });
+        continue;
+      }
+
+      const mod = byLookupKey.get(apiName) ?? byLookupKey.get(apiName.replace(/^tools\./, ""));
+      if (!mod) {
+        notFound.push(apiName);
+        continue;
+      }
+      const modPath = pathById.get(mod.id)!;
+      const modSource = readDeclarationText(snapshot, modPath) ?? mod.source;
+      const numbered = formatNumberedFile(modSource);
+      if (claimed.has(modPath) || activeContents?.get(modPath) === numbered) {
+        alreadyPresent.push(apiName);
+        continue;
+      }
+      const blockBytes = encoder.encode(numbered).byteLength + modPath.length + 64;
+      if (emitted.length > 0 && totalBytes + blockBytes > maxBytes) {
+        omitted.push({ path: modPath, bytes: encoder.encode(modSource).byteLength, reason: "budget" });
+        continue;
+      }
+      claimed.add(modPath);
+      totalBytes += blockBytes;
+      emitted.push({ api: apiName, path: modPath, numbered, source: modSource, isNativeSlice: false });
+    }
+
+    let content = "";
+    const inlinedDependencies: string[] = [];
+    if (emitted.length > 0) {
+      content = formatReadContent(emitted[0]!.path, emitted[0]!.numbered);
+      for (const entry of emitted.slice(1)) {
+        content += `\n<dependency path="${entry.path}">\n${entry.numbered}\n</dependency>`;
+      }
+      let inlinedNativeDeps = false;
+      for (const entry of emitted) {
+        if (entry.isNativeSlice) {
+          if (
+            !inlinedNativeDeps &&
+            nativeApiPath &&
+            nativeApiSource &&
+            /\b(?:GalaceanSource\w*|GalaceanAssetRef|QueryPage)\b/.test(entry.source)
+          ) {
+            inlinedNativeDeps = true;
+            const deps = this.collectInlineDependencies(files, snapshot, nativeApiPath, content, {
+              rootSourceFallback: nativeApiSource,
+              claimRoot: false
+            });
+            if (deps.blocks.length) {
+              content += deps.blocks.join("");
+              inlinedDependencies.push(...deps.paths);
+            }
+            omitted.push(...deps.omitted);
+          }
+          continue;
+        }
+        const deps = this.collectInlineDependencies(files, snapshot, entry.path, content, {
+          rootSourceFallback: entry.source
+        });
+        if (deps.blocks.length) {
+          content += deps.blocks.join("");
+          inlinedDependencies.push(...deps.paths);
+        }
+        omitted.push(...deps.omitted);
+      }
+    }
+
+    const { block: omittedBlock, paths: emittedOmitted } = formatOmittedDependencies(omitted, content);
+    content += omittedBlock;
+
+    const notes: string[] = [];
+    if (alreadyPresent.length) {
+      notes.push(`Already present in context (reuse existing copy): ${alreadyPresent.join(", ")}`);
+    }
+    if (notFound.length) {
+      notes.push(`Not found in execute API declarations: ${notFound.join(", ")}`);
+    }
+    if (notes.length) {
+      content = content ? `${content}\n<lookup_notes>\n${notes.join("\n")}\n</lookup_notes>` : notes.join("\n");
+    }
+
+    return this.success(
+      {
+        apis: emitted.map((entry) => entry.api),
+        paths: emitted.map((entry) => entry.path),
+        ...(inlinedDependencies.length ? { inlinedDependencies } : {}),
+        ...(emittedOmitted.length ? { omittedDependencies: emittedOmitted } : {}),
+        ...(alreadyPresent.length ? { alreadyPresent } : {}),
+        ...(notFound.length ? { notFound } : {})
+      },
+      content || "No matching execute API declarations found."
+    );
+  }
+}
+
+function extractBraceBlock(source: string, openBraceIndex: number): string | null {
+  let depth = 0;
+  for (let i = openBraceIndex; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return source.slice(openBraceIndex, i + 1);
+    }
+  }
+  return null;
+}
+
+function extractNamedTypeBlock(source: string, kind: "interface" | "type", name: string): string | null {
+  if (kind === "type") {
+    const match = source.match(new RegExp(`^[ \\t]*type\\s+${name}\\b[^;]*;`, "m"));
+    return match ? match[0].trim() : null;
+  }
+  const match = source.match(new RegExp(`^[ \\t]*interface\\s+${name}\\s*\\{`, "m"));
+  if (!match || match.index === undefined) return null;
+  const openIdx = source.indexOf("{", match.index);
+  const body = extractBraceBlock(source, openIdx);
+  return body ? `interface ${name} ${body}` : null;
+}
+
+function extractMethodDeclarations(blockBody: string, method: string): string[] {
+  const lines = blockBody.split("\n");
+  const matched: string[] = [];
+  const methodRe = new RegExp(`^(?:"${method}"|function\\s+${method}|${method})\\s*(?:<|\\()`);
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+    if (!methodRe.test(trimmed)) continue;
+
+    // Collect immediately preceding JSDoc block (single-line or multi-line).
+    let docStart = i;
+    if (i > 0 && lines[i - 1]!.trim().endsWith("*/")) {
+      let k = i - 1;
+      while (k >= 0) {
+        if (lines[k]!.trim().startsWith("/**")) {
+          docStart = k;
+          break;
+        }
+        k--;
+      }
+    }
+    const docLines = lines.slice(docStart, i);
+    const prevBlock = docLines.join("\n");
+    if (prevBlock && matched.at(-1) !== prevBlock) {
+      matched.push(prevBlock);
+    }
+
+    // Collect full signature until top-level `;`.
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let j = i;
+    const sigLines: string[] = [];
+    while (j < lines.length) {
+      const line = lines[j]!;
+      sigLines.push(line);
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+        else if (ch === "(") parenDepth++;
+        else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+      }
+      if (braceDepth === 0 && parenDepth === 0 && line.trim().endsWith(";")) break;
+      j++;
+    }
+    matched.push(sigLines.join("\n"));
+    i = j;
+  }
+  return matched;
+}
+
+function extractNativeApiSlice(nativeApiSource: string, ns: string, method?: string): string | null {
+  // 1. Inline object or namespace form: `const entity: { ... };` or `namespace component { ... }`
+  const inlineConstMatch = nativeApiSource.match(new RegExp(`const\\s+${ns}\\s*:\\s*\\{`));
+  const inlineNsMatch = nativeApiSource.match(new RegExp(`namespace\\s+${ns}\\s*\\{`));
+  const inlineMatch = inlineConstMatch ?? inlineNsMatch;
+  if (inlineMatch && inlineMatch.index !== undefined) {
+    const openIdx = nativeApiSource.indexOf("{", inlineMatch.index);
+    const body = extractBraceBlock(nativeApiSource, openIdx);
+    if (!body) return null;
+    if (!method) {
+      const header = inlineConstMatch ? `const ${ns}: ${body};` : `namespace ${ns} ${body}`;
+      return `declare global { namespace editor {\n${header}\n} }`;
+    }
+    const methods = extractMethodDeclarations(body.slice(1, -1), method);
+    if (!methods.length) return null;
+    if (ns === "component" && method === "query") {
+      methods.unshift("interface RegisteredComponentEditors {}");
+    }
+    return `// Exact slice: editor.${ns}.${method}\ndeclare global { namespace editor { namespace ${ns} {\n${methods.join("\n")}\n} } }`;
+  }
+
+  // 2. Interface-typed form: `const asset: AgentTools.NativeAssetApi;` / `const history: AgentTools.NativeHistoryApi;`
+  const refMatch = nativeApiSource.match(
+    new RegExp(`const\\s+${ns}\\s*:\\s*(?:AgentTools\\.)?([A-Za-z_][A-Za-z0-9_]*)\\s*;`)
+  );
+  if (!refMatch) return null;
+  const ifaceName = refMatch[1]!;
+  const ifaceBlock = extractNamedTypeBlock(nativeApiSource, "interface", ifaceName);
+  if (!ifaceBlock) return null;
+
+  let bodyText: string;
+  if (!method) {
+    bodyText = `interface ${ifaceName} ${ifaceBlock.slice(ifaceBlock.indexOf("{"))}`;
+  } else {
+    const inner = ifaceBlock.slice(ifaceBlock.indexOf("{") + 1, ifaceBlock.lastIndexOf("}"));
+    const methods = extractMethodDeclarations(inner, method);
+    if (!methods.length) return null;
+    bodyText = `interface ${ifaceName} {\n${methods.join("\n")}\n}`;
+  }
+
+  const helpers: string[] = [];
+  for (const [kind, typeName] of [
+    ["type", "NativeAssetType"],
+    ["interface", "NativeAsset"],
+    ["interface", "NativeHistoryEntry"]
+  ] as const) {
+    if (new RegExp(`\\b${typeName}\\b`).test(bodyText)) {
+      const helper = extractNamedTypeBlock(nativeApiSource, kind, typeName);
+      if (helper) helpers.push(helper);
+    }
+  }
+  const helperBlock = helpers.length ? `${helpers.join("\n")}\n` : "";
+  const label = method ? `editor.${ns}.${method}` : `editor.${ns}`;
+  return `// Exact slice: ${label}\ndeclare global {\n  namespace editor { const ${ns}: AgentTools.${ifaceName}; }\n  namespace AgentTools {\n${helperBlock}${bodyText}\n  }\n}`;
 }
 
 function readDeclarationText(snapshot: ProjectFileSnapshot, path: string): string | undefined {

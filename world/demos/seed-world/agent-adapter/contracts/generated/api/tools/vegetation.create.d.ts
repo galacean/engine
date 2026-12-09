@@ -3,10 +3,76 @@
 
 import type { AgentToolsDeclaration } from "../common/AgentTools";
 import type { AppliedMutationResult } from "../common/AppliedMutationResult";
-import type { AuthoredVegetationRef } from "../common/AuthoredVegetationRef";
 import type { ImpactBudget } from "../common/ImpactBudget";
 import type { PreviewMutationResult } from "../common/PreviewMutationResult";
+import type { Ref } from "../common/Ref";
 import type { Target } from "../common/Target";
+type VegetationCreateCommon = {
+  /** 植被中心的空间目标；不会改变玩家 Pose。 */
+  target: Target;
+  /** 控制实例分布的无符号 32 位随机种子；省略时使用运行时默认随机序列。 取值范围：0 到 4294967295。 */
+  seed?: number;
+  /** 默认 apply；preview 只返回影响估算。 */
+  executionMode?: "apply" | "preview";
+  impactBudget?: ImpactBudget;
+};
+type VegetationSingleDistribution = {
+  /** 创建一个可独立引用的单株资产。 */
+  kind: "single";
+};
+type VegetationWoodyAreaDistribution = {
+  /** 创建树林或灌木丛区域；Runtime 根据范围、可选精确株数和地表约束生成自然布局。 */
+  kind: "area";
+  /** 区域半径，单位为米；用户未明确范围时必须省略，由 Runtime 按 plant 使用语义默认半径。 取值范围：0.5 到 500。 */
+  radiusMetres?: number;
+  /** 仅当用户明确给出株数时填写；Runtime 必须完整物化该数量，否则整个事务失败且不保留部分结果。 取值范围：2 到 512。 */
+  count?: number;
+};
+type VegetationCoverageAreaDistribution = {
+  /** 草、花和水草的最小资产单位固定为区域。 */
+  kind: "area";
+  /** 区域半径，单位为米；用户未明确范围时必须省略，由 Runtime 使用 grass 35 米、flower 25 米、aquatic-grass 20 米。 取值范围：0.5 到 500。 */
+  radiusMetres?: number;
+};
+type VegetationAssetKindFor<
+  P extends "tree" | "shrub" | "grass" | "flower" | "aquatic-grass",
+  D extends "single" | "area"
+> = D extends "single"
+  ? (P extends "tree" | "shrub" ? P : never)
+  : P extends "tree"
+    ? "forest"
+    : P extends "shrub"
+      ? "shrubland"
+      : P extends "flower"
+        ? "flower-field"
+        : P extends "grass"
+          ? "grassland"
+          : "aquatic-grass-bed";
+type VegetationCreateOutcome<
+  Plant extends "tree" | "shrub" | "grass" | "flower" | "aquatic-grass",
+  Kind extends "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed",
+  Distribution extends "single" | "area"
+> = (AppliedMutationResult & {
+  /** 本次 vegetation.create 返回的稳定引用；assetRef.kind 已按 plant 与 distribution 自动窄化，可直接传给 vegetation.inspect、vegetation.update 或 vegetation.delete。 */
+  assetRef: Kind extends string ? Ref & { domain: "vegetation"; kind: Kind; source: "authored" } : never;
+  created: {
+    plant: Plant;
+    assetKind: Kind;
+    distribution: Distribution;
+    requestedPlantCount: number | null;
+    realizedPlantCount: number | null;
+  };
+}) | (PreviewMutationResult & {
+  /** preview 没有已创建或更新的资产引用。 */
+  assetRef: null;
+  created: {
+    plant: Plant;
+    assetKind: Kind;
+    distribution: Distribution;
+    requestedPlantCount: number | null;
+    realizedPlantCount: number | null;
+  };
+});
 declare global {
   namespace AgentTools {
     interface VegetationApi {
@@ -16,72 +82,34 @@ declare global {
        * @param input - 树和灌木支持 single 或 area；single 在解析出的目标位置直接创建，允许重叠或移出生成区域，不执行生成布局的避让、坡度或适生性约束。area 可选精确 count 和范围；成片树仍使用自然布局约束。玩家创建的草、花和灌木按指定范围直接生成，允许与岩石、道路、水域和已有植被重叠，不按海拔、坡度或自然适生性过滤。草、花和水草的最小资产单位是 area。
        * @returns 返回新植被资产和可复用稳定引用；created.realizedPlantCount 是树或灌木实际创建的株数，也是对外反馈数量的唯一事实来源。明确提供灌木 count 时会完整创建该数量并允许重叠。草地和花地的 realizedPlantCount 为 null，因为它们是区域覆盖资产；相同位置的重复笔刷会叠加覆盖。地形高度只用于最终落地。
        */
-      create(input: ({
+      create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {
         /** 要创建的单株或区域植被种类。 */
-        plant: "tree" | "shrub";
-        /** 植被中心的空间目标；不会改变玩家 Pose。 */
-        target: Target;
+        plant: P;
         /** 植被资产的空间分布方式。 */
-        distribution: {
-          /** 创建一个可独立引用的单株资产。 */
-          kind: "single";
-        } | {
-          /** 创建树林或灌木丛区域；Runtime 根据范围、可选精确株数和地表约束生成自然布局。 */
-          kind: "area";
-          /** 区域半径，单位为米；用户未明确范围时必须省略，由 Runtime 按 plant 使用语义默认半径。 取值范围：0.5 到 500。 */
-          radiusMetres?: number;
-          /** 仅当用户明确给出株数时填写；Runtime 必须完整物化该数量，否则整个事务失败且不保留部分结果。 取值范围：2 到 512。 */
-          count?: number;
-        };
-        /** 控制实例分布的无符号 32 位随机种子；省略时使用运行时默认随机序列。 取值范围：0 到 4294967295。 */
-        seed?: number;
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      }) | ({
+        distribution: VegetationSingleDistribution;
+      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single">, "single">>;
+      create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {
+        /** 要创建的单株或区域植被种类。 */
+        plant: P;
+        /** 植被资产的空间分布方式。 */
+        distribution: VegetationWoodyAreaDistribution;
+      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area">>;
+      create<P extends "tree" | "shrub">(input: VegetationCreateCommon & {
+        /** 要创建的单株或区域植被种类。 */
+        plant: P;
+        /** 植被资产的空间分布方式。 */
+        distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution;
+      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single" | "area">, "single" | "area">>;
+      create<P extends "grass" | "flower" | "aquatic-grass">(input: VegetationCreateCommon & {
         /** 要创建的区域植被种类；这些种类不支持单株资产。 */
-        plant: "grass" | "flower" | "aquatic-grass";
-        /** 植被区域中心的空间目标；aquatic-grass 必须要求真实水域。 */
-        target: Target;
+        plant: P;
         /** 区域覆盖物的范围；玩家创建的草和花按明确范围直接生成并允许与已有内容重叠；水草仍要求真实水域。 */
-        distribution: {
-          /** 草、花和水草的最小资产单位固定为区域。 */
-          kind: "area";
-          /** 区域半径，单位为米；用户未明确范围时必须省略，由 Runtime 使用 grass 35 米、flower 25 米、aquatic-grass 20 米。 取值范围：0.5 到 500。 */
-          radiusMetres?: number;
-        };
-        /** 控制实例分布的无符号 32 位随机种子；省略时使用运行时默认随机序列。 取值范围：0 到 4294967295。 */
-        seed?: number;
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      })): Promise<(AppliedMutationResult & {
-        /** 本次 vegetation.create 返回的稳定引用；可直接复用给 vegetation.inspect、vegetation.update（按 kind 收窄后）或 vegetation.delete。 */
-        assetRef: AuthoredVegetationRef;
-        created: {
-          plant: "tree" | "shrub" | "grass" | "flower" | "aquatic-grass";
-          /** 本次调用创建的唯一公共资产类型。 */
-          assetKind: "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed";
-          distribution: "single" | "area";
-          /** 调用方明确要求的精确株数；未明确数量时为 null。 */
-          requestedPlantCount: number | null;
-          /** 树或灌木实际生成的株数；草地和花地是区域覆盖资产，因此为 null；preview 或没有公共单株数量时为 null。 */
-          realizedPlantCount: number | null;
-        };
-      }) | (PreviewMutationResult & {
-        /** preview 没有已创建或更新的资产引用。 */
-        assetRef: null;
-        created: {
-          plant: "tree" | "shrub" | "grass" | "flower" | "aquatic-grass";
-          /** 本次调用创建的唯一公共资产类型。 */
-          assetKind: "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed";
-          distribution: "single" | "area";
-          /** 调用方明确要求的精确株数；未明确数量时为 null。 */
-          requestedPlantCount: number | null;
-          /** 树或灌木实际生成的株数；草地和花地是区域覆盖资产，因此为 null；preview 或没有公共单株数量时为 null。 */
-          realizedPlantCount: number | null;
-        };
-      })>;
+        distribution: VegetationCoverageAreaDistribution;
+      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area">>;
+      create(input: VegetationCreateCommon & (
+        | { plant: "tree" | "shrub"; distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution }
+        | { plant: "grass" | "flower" | "aquatic-grass"; distribution: VegetationCoverageAreaDistribution }
+      )): Promise<VegetationCreateOutcome<"tree" | "shrub" | "grass" | "flower" | "aquatic-grass", "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed", "single" | "area">>;
     }
   }
 }

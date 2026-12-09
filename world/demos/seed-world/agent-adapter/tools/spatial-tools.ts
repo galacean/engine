@@ -60,7 +60,7 @@ export const relatedSelectorSchema = z.strictObject(baseSelectorShape)
   .superRefine(validateFilterScope)
   .describe("用于寻找关联资产的嵌套选择条件");
 export const relatedToItemSchema = z.strictObject({
-  selector: relatedSelectorSchema.describe("用于寻找关联资产的嵌套选择条件"),
+  selector: relatedSelectorSchema,
   relation: z.enum(["near", "inside", "intersects", "connected-to"])
     .describe("当前候选和关联资产的关系：inside 要求候选水平占地边界完全包含于关联资产，intersects 只要求水平占地边界相交"),
   maxDistanceMetres: z.number().positive().optional().describe("near 关系的最大水平距离，单位为米；省略时为 5 米，其他关系忽略")

@@ -668,7 +668,7 @@ describe("Seed World final API contracts", () => {
       "tools/vegetation.query.d.ts"
     ]));
     expect(queryClosure.filter((id) => id.startsWith("assets/"))).toHaveLength(0);
-    expect([...modules.keys()].filter((id) => id.startsWith("common/"))).toHaveLength(37);
+    expect([...modules.keys()].filter((id) => id.startsWith("common/"))).toHaveLength(36);
     for (const removed of [
       "WorldAssetSummary", "Selection", "WorldQueryInput", "WorldInspectInput",
       "TerrainRef", "WaterRef", "VegetationRef", "ObjectRef", "InfrastructureRef", "PoiRef"

@@ -68,3 +68,84 @@ it("samples the restored lake using its current runtime water ID", async () => {
     await fixture.dispose();
   }
 });
+
+it("tracks vegetationColors in planning transactions (commit/discard) and follows snow-priority mixed precipitation", async () => {
+  const fixture = await createHeadlessSeedWorldFixture({ caseId: "fixture_tx_and_weather" });
+  try {
+    const signal = new AbortController().signal;
+    const beginEdit = fixture.configuration.definition.beginEdit!;
+    const areaInput = {
+      areaId: "meadow-zone",
+      area: {
+        shape: { kind: "circle", center: { x: 10, z: 10 }, radiusMetres: 12 },
+        targetKinds: ["tree", "flower"],
+        featherMetres: 2
+      },
+      colorOverride: { foliageColorRgb: [240, 180, 40] }
+    };
+
+    // 1. Discarded recolorArea must roll back vegetationColors cleanly
+    const abortedEdit = await beginEdit("tx-color-abort", signal);
+    const recolorAbort = abortedEdit.tools.find((t) => t.name === "vegetation.recolorArea")!;
+    expect(await recolorAbort.execute(recolorAbort.parseInput(areaInput), { signal })).toMatchObject({ status: "applied" });
+    expect(abortedEdit.hasChanges()).toBe(true);
+    await abortedEdit.discard();
+    await abortedEdit.complete?.();
+
+    const checkClearAfterDiscard = await beginEdit("tx-color-check-discard", signal);
+    const recolorCheck = checkClearAfterDiscard.tools.find((t) => t.name === "vegetation.recolorArea")!;
+    expect(
+      await recolorCheck.execute(
+        recolorCheck.parseInput({ areaId: "meadow-zone", colorOverride: null }),
+        { signal }
+      )
+    ).toMatchObject({ status: "unchanged" });
+    await checkClearAfterDiscard.discard();
+    await checkClearAfterDiscard.complete?.();
+
+    // 2. Standalone committed recolorArea marks hasChanges() === true and persists for subsequent clear
+    const commitEdit = await beginEdit("tx-color-commit", signal);
+    const recolorCommit = commitEdit.tools.find((t) => t.name === "vegetation.recolorArea")!;
+    expect(await recolorCommit.execute(recolorCommit.parseInput(areaInput), { signal })).toMatchObject({ status: "applied" });
+    expect(commitEdit.hasChanges()).toBe(true);
+    await commitEdit.prepare(signal);
+    await commitEdit.commit();
+    await commitEdit.activate?.(signal);
+    await commitEdit.complete?.();
+
+    const clearCommitted = await beginEdit("tx-color-clear", signal);
+    const recolorClear = clearCommitted.tools.find((t) => t.name === "vegetation.recolorArea")!;
+    expect(
+      await recolorClear.execute(
+        recolorClear.parseInput({ areaId: "meadow-zone", colorOverride: null }),
+        { signal }
+      )
+    ).toMatchObject({ status: "applied" });
+    expect(clearCommitted.hasChanges()).toBe(true);
+    await clearCommitted.prepare(signal);
+    await clearCommitted.commit();
+    await clearCommitted.activate?.(signal);
+    await clearCommitted.complete?.();
+
+    // 3. Mixed rain + snow follows production snow-priority rule; zeroing both clears to "none"
+    const runAtmo = async (txId: string, input: Record<string, unknown>) => {
+      const edit = await beginEdit(txId, signal);
+      const update = edit.tools.find((t) => t.name === "atmosphere.update")!;
+      const get = edit.tools.find((t) => t.name === "atmosphere.get")!;
+      await update.execute(update.parseInput(input), { signal });
+      const res = (await get.execute(get.parseInput({}), { signal })) as { environment: { precipitation: string } };
+      await edit.prepare(signal);
+      await edit.commit();
+      await edit.activate?.(signal);
+      await edit.complete?.();
+      return res.environment.precipitation;
+    };
+
+    expect(await runAtmo("tx-snow", { weatherPreset: "snow" })).toBe("snow");
+    expect(await runAtmo("tx-mixed", { precipitation: { rainIntensity: 0.8, snowIntensity: 0.2 } })).toBe("snow");
+    expect(await runAtmo("tx-clear", { precipitation: { rainIntensity: 0, snowIntensity: 0 } })).toBe("none");
+    expect(await runAtmo("tx-rain", { precipitation: { rainIntensity: 0.6, snowIntensity: 0 } })).toBe("rain");
+  } finally {
+    await fixture.dispose();
+  }
+});

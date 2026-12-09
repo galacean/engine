@@ -11,7 +11,7 @@ import type { RuntimeNativeEditor } from "@galacean/engine-runtime-editor/runtim
 import { withNativeEditingKnowledge } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-knowledge";
 import { beginSeedWorldProjectEdit } from "./SeedWorldProjectEdit.ts";
 import { createSeedWorldTools } from "./SeedWorldToolCatalog.ts";
-import { createSeedWorldKnowledge } from "./SeedWorldKnowledge.ts";
+import { createSeedWorldKnowledge, INTENT_ROUTING_TABLE_HEADER } from "./SeedWorldKnowledge.ts";
 
 export function createSeedWorldAgentDefinition(
   application: SeedWorldAgentApplication,
@@ -37,19 +37,32 @@ export function createSeedWorldAgentDefinition(
   };
 }
 
-const NATIVE_EDITOR_QUICK_REF =
-  '- 原生编辑(editor.*): entity.{list({scene,name?,parentEntityId?,limit?:1..100,cursor?}),read({scene,ids}),create({scene,name,position?,rotation?,scale?,isActive?,layer?,parentEntityId?,prefab?}),update({scene,id,patch}),delete({scene,id})}(rotation度;read无parentEntityId,父级见list); component.{query({scene,entityId?,id?,type?}),read({scene,ids}),add({scene,entityId,type,props?,script?:{$ref}}),update({scene,id,props}),remove({scene,id})}; asset.{list({search?,type?}?),read({paths}),create({path,type,content}),update({path,content})}(read先窄化item.kind==="structured"|"text"|"model"); history.{query({direction?:"undo"|"redo",limit?:1..100,cursor?}),undo({transactionIds}),redo({transactionIds})}(undo/redo独占execute)';
+function buildNativeIntentRouteRows(catalog: typeof seedWorldKnowledge): string[] {
+  const rows: string[] = [];
+  if (catalog.modules.some((mod) => mod.toolNames?.includes("building.generate"))) {
+    rows.push("|生成/编辑建筑|-|building|");
+  }
+  rows.push(
+    "|场景节点增删改查|editor.entity.create/update/delete/list/read|scene-nodes|",
+    "|组件增删改查|editor.component.query/read/add/update/remove|components|",
+    "|撤销/重做历史|editor.history.query/undo/redo|history|",
+    "|导入摆放外部模型|-|assets/use-model|",
+    "|创建/编辑Prefab|-|assets/use-prefab|"
+  );
+  return rows;
+}
 
 /** Application-owned composition of world and native editing declarations. */
 export function seedWorldNativeKnowledge(knowledge: typeof seedWorldKnowledge) {
   const catalog = withNativeEditingKnowledge(knowledge);
   const seedWorldReferences = "\n\n## Seed World\n\n- 脚本中使用预置系统：[预置系统](skills/scripting/references/preset-systems.md)\n- 日夜、天气、风等世界运行时模块：[世界运行时](skills/scripting/references/world-runtime.md)\n";
   const baseHostNotes = catalog.hostNotes ?? "";
-  const hostNotes = baseHostNotes.includes("API速查(")
-    ? `${baseHostNotes}\n${NATIVE_EDITOR_QUICK_REF}`
+  const nativeRows = buildNativeIntentRouteRows(knowledge).join("\n");
+  const hostNotes = baseHostNotes.includes("热路径意图路由表")
+    ? `${baseHostNotes}\n${nativeRows}`
     : baseHostNotes
-      ? `${baseHostNotes}\n\nAPI速查(可直接调用):\n${NATIVE_EDITOR_QUICK_REF}`
-      : NATIVE_EDITOR_QUICK_REF;
+      ? `${baseHostNotes}\n\n${INTENT_ROUTING_TABLE_HEADER}\n${nativeRows}`
+      : `${INTENT_ROUTING_TABLE_HEADER}\n${nativeRows}`;
   return { ...catalog,
     hostNotes,
     skills: [...(catalog.skills ?? []).map(skill => skill.name === "scripting" ? { ...skill, content: skill.content + seedWorldReferences } : skill), parseAgentSkill(buildingPartSkill)],

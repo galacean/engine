@@ -207,27 +207,37 @@ it("injects the active project scene path into hostNotes instead of hardcoding a
   expect(waterExtension.hostNotes).toBe("");
 });
 
-it("gates high-frequency API quick-refs in hostNotes strictly on available tools and native editor presence", () => {
+it("gates 1:1 hotpath intent routing rows in hostNotes strictly on available tools and native editor presence", () => {
   const minimal = createSeedWorldKnowledge(["vegetation.query"]);
-  expect(minimal.hostNotes).not.toContain("API速查(");
-  expect(minimal.hostNotes).not.toContain("time.update(");
-  expect(minimal.hostNotes).not.toContain("spatial.check(");
-  expect(minimal.hostNotes).not.toContain("runtime.entity.*");
-  expect(minimal.hostNotes).not.toContain("原生编辑(editor.*)");
+  expect(minimal.hostNotes).toContain("热路径意图路由表");
+  expect(minimal.hostNotes).toContain("lookup_execute_api");
+  expect(minimal.hostNotes).toContain("tools.vegetation.query");
+  expect(minimal.hostNotes).not.toContain("tools.time.update");
+  expect(minimal.hostNotes).not.toContain("tools.spatial.check");
+  expect(minimal.hostNotes).not.toContain("tools.runtime.entity.inspect");
+  expect(minimal.hostNotes).not.toContain("editor.entity.create");
+  expect(minimal.hostNotes).not.toContain("|building|");
 
   const worldOnly = createSeedWorldKnowledge([
     "time.get", "time.update", "atmosphere.get", "atmosphere.update",
     "spatial.viewer", "spatial.check", "spatial.resolve",
     "runtime.entity.children", "runtime.entity.inspect"
   ]);
-  expect(worldOnly.hostNotes).toContain("time.update(");
-  expect(worldOnly.hostNotes).toContain("atmosphere.update(");
-  expect(worldOnly.hostNotes).toContain("spatial.check(");
-  expect(worldOnly.hostNotes).toContain("spatial.resolve(");
-  expect(worldOnly.hostNotes).toContain("tools.runtime.entity.*");
-  expect(worldOnly.hostNotes).not.toContain("原生编辑(editor.*)");
+  expect(worldOnly.hostNotes).toContain("tools.time.get/tools.time.update");
+  expect(worldOnly.hostNotes).toContain("tools.atmosphere.get/tools.atmosphere.update");
+  expect(worldOnly.hostNotes).toContain("tools.spatial.check");
+  expect(worldOnly.hostNotes).toContain("tools.spatial.resolve");
+  expect(worldOnly.hostNotes).toContain("tools.runtime.entity.children/tools.runtime.entity.inspect");
+  expect(worldOnly.hostNotes).not.toContain("editor.entity.create");
 
   const withNative = seedWorldNativeKnowledge(worldOnly);
-  expect(withNative.hostNotes).toContain("原生编辑(editor.*)");
-  expect(withNative.hostNotes).toContain('item.kind==="structured"');
+  expect(withNative.hostNotes).toContain("editor.entity.create/update/delete/list/read");
+  expect(withNative.hostNotes).toContain("editor.component.query/read/add/update/remove");
+  expect(withNative.hostNotes).toContain("editor.history.query/undo/redo");
+  expect(withNative.hostNotes).toContain("|assets/use-model|");
+  expect(withNative.hostNotes).toContain("|assets/use-prefab|");
+  expect(withNative.hostNotes).not.toContain("|building|");
+
+  const withBuilding = seedWorldNativeKnowledge(createSeedWorldKnowledge(["building.generate"]));
+  expect(withBuilding.hostNotes).toContain("|生成/编辑建筑|-|building|");
 });

@@ -55,7 +55,8 @@ it("exposes native file tools and rejects removed entrypoints", () => {
     "edit",
     "delete",
     "glob",
-    "grep"
+    "grep",
+    "lookup_execute_api"
   ]);
   for (const name of ["read_tool", "list_tool", "search_tool"])
     expect(() => parseAgentToolCall(fileCall(name, {}))).toThrow("未注册");
@@ -754,4 +755,124 @@ it("emits union narrowing hints for TS2339, destructuring availableProperties, a
   } finally {
     checker.dispose();
   }
+});
+
+it("lookup_execute_api slices editor.* methods, inlines unread deps, deduplicates across turns, and integrates with read compaction", async () => {
+  const nativeApiSource = [
+    'import "./source";',
+    "export {};",
+    "declare global {",
+    "  namespace editor {",
+    "    const asset: AgentTools.NativeAssetApi;",
+    "    const history: AgentTools.NativeHistoryApi;",
+    "    const entity: {",
+    '      /** Create entity */\n      "create"(input: { scene: string; name: string }): Promise<{ id: string }>;',
+    '      /** Read entity */\n      "read"(input: { scene: string; ids: string[] }): Promise<{ items: GalaceanSourceEntitySchema[] }>;',
+    '      /** Delete entity */\n      "delete"(input: { scene: string; id: string }): Promise<{ updated: true }>;',
+    "    };",
+    "    namespace component {",
+    "      interface RegisteredComponentEditors {}",
+    "      /** Query components */",
+    "      function query<K extends string>(input: { scene: string; type: K }): Promise<{ items: Array<",
+    "        K extends keyof RegisteredComponentEditors ? RegisteredComponentEditors[K] : { id: string }",
+    "      > }>;",
+    "      function query(input: { scene: string; type?: string }): Promise<{ items: { id: string }[] }>;",
+    "      /** Remove component */",
+    "      function remove(input: { scene: string; id: string }): Promise<{ updated: true }>;",
+    "    }",
+    "  }",
+    "  namespace AgentTools {",
+    "    interface NativeAsset { path: string; type: string; }",
+    "    interface NativeHistoryEntry { transactionId: string; paths: string[]; }",
+    "    interface NativeAssetApi {",
+    "      /** Read assets */",
+    "      read(input: { paths: string[] }): Promise<{ items: Array<NativeAsset & (",
+    '        { kind: "text"; content: string } |',
+    '        { kind: "image"; format: string; width: number; height: number }',
+    "      )> }>;",
+    "    }",
+    "    interface NativeHistoryApi {",
+    "      /** Query history */",
+    "      query(input: { direction?: \"undo\" | \"redo\" }): Promise<{",
+    "        items: { transactionId: string; paths: string[] }[];",
+    "        total: number;",
+    "      }>;",
+    "      /** Undo history */",
+    "      undo(input: { transactionIds: string[] }): Promise<{ transactionIds: string[] }>;",
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+  const modules = [
+    { id: "declare/native/source.d.ts", source: "export type GalaceanSourceEntitySchema = { id: string; name: string };", imports: [] },
+    { id: "declare/native/api.d.ts", source: nativeApiSource, imports: ["declare/native/source.d.ts"] },
+    { id: "declare/world/common/Target.d.ts", source: "export type Target = { x: number; z: number };", imports: [] },
+    {
+      id: "declare/world/tools/vegetation.create.d.ts",
+      source: 'import type { Target } from "../common/Target";\ndeclare global { namespace AgentTools { interface VegetationApi { create(input: { target: Target }): Promise<{ ok: true }>; } } }',
+      imports: ["declare/world/common/Target.d.ts"]
+    }
+  ];
+  const lookupDef: AgentApplicationDefinition = {
+    scriptApi: { hostNotes: "# Host", entries: [], modules, documents: [] },
+    toolNames: []
+  };
+
+  request.mockReset();
+  request
+    .mockResolvedValueOnce({
+      content: "",
+      finishReason: "tool_calls",
+      toolCalls: [
+        fileCall(
+          "lookup_execute_api",
+          { apis: ["tools.vegetation.create", "editor.entity.read", "editor.entity.create", "editor.component.query", "editor.asset.read", "editor.history.query", "tools.missing.api"] },
+          "l1"
+        )
+      ]
+    })
+    .mockResolvedValueOnce({
+      content: "",
+      finishReason: "tool_calls",
+      toolCalls: [
+        fileCall("lookup_execute_api", { apis: ["tools.vegetation.create", "editor.entity.create", "editor.history.undo"] }, "l2")
+      ]
+    })
+    .mockResolvedValueOnce(final);
+
+  const loop = createTestAgentLoop({ definition: lookupDef, tools: [] });
+  await loop.run("lookup test", {});
+
+  const secondCallMessages = request.mock.calls[1][0].messages;
+  const firstLookupReply = String(secondCallMessages.find((m) => m.role === "tool")?.content ?? "");
+  // Primary block uses standard <path>declare/editor/... format so collectActiveReadContents & compactCompletedTurnReads recognize it
+  expect(firstLookupReply).toMatch(/^<path>declare\/editor\/world\/tools\/vegetation\.create\.d\.ts<\/path>\n<type>file<\/type>\n<content>\n1: /);
+  // Inlines Target.d.ts and native/source.d.ts (referenced by editor.entity.read)
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/world/common/Target.d.ts">');
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/source.d.ts">');
+  // Slices each requested editor.* method accurately without pulling unrelated methods like entity.delete or component.remove
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.entity.read">');
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.entity.create">');
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.component.query">');
+  expect(firstLookupReply).toContain("interface RegisteredComponentEditors {}");
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.asset.read">');
+  expect(firstLookupReply).toContain('kind: "image"');
+  expect(firstLookupReply).toContain("interface NativeAsset");
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.history.query">');
+  expect(firstLookupReply).toContain("total: number;");
+  expect(firstLookupReply).not.toContain('"delete"(input');
+  expect(firstLookupReply).not.toContain("function remove(");
+  expect(firstLookupReply).toContain("<lookup_notes>");
+  expect(firstLookupReply).toContain("tools.missing.api");
+
+  // Second call deduplicates vegetation.create & editor.entity.create, while still slicing new editor.history.undo
+  const thirdCallToolMessages = request.mock.calls[2][0].messages
+    .filter((m) => m.role === "tool")
+    .map((m) => String(m.content));
+  const secondLookupReply = thirdCallToolMessages[1] ?? "";
+  expect(secondLookupReply).toMatch(/^<path>declare\/editor\/native\/api\.d\.ts#editor\.history\.undo<\/path>/);
+  expect(secondLookupReply).toContain("Already present in context");
+  expect(secondLookupReply).toContain("tools.vegetation.create");
+  expect(secondLookupReply).toContain("editor.entity.create");
+  expect(secondLookupReply).not.toContain('<dependency path="declare/editor/native/source.d.ts">');
 });

@@ -19,7 +19,11 @@ import { FARMING_METHOD_DOCS } from "@galacean/engine-farming/farming/native/Far
 import { farmingSkill, farmingSkillDocuments } from "@galacean/engine-farming/farming/native/FarmingSkill";
 
 function buildFullKnowledgeCatalog() {
-  const base = seedWorldNativeKnowledge(createSeedWorldKnowledge([...SEED_WORLD_API_NAMES]));
+  const base = seedWorldNativeKnowledge(
+    createSeedWorldKnowledge([...SEED_WORLD_API_NAMES], undefined, {
+      defaultScenePath: "Scene/SeedWorld.scene"
+    })
+  );
   const waterKnowledge = createSeedWorldWaterAgentKnowledge(
     WATER_QUERY_CONTRACTS.map((item) => item.name),
     { includeDigRiver: true }
@@ -303,11 +307,20 @@ describe("Seed World Agent Knowledge Static Audit (Offline CI Gate)", () => {
       `const q = await tools.terrain.query({ limit: 1 }); const a = q.items[0]; if (a) await tools.terrain.inspect({ refs: [a.ref] });`,
       `const q = await tools.terrain.query({ kinds: ["terrain"], limit: 1 }); const a = q.items[0]; if (a && a.type === "terrain") await tools.terrain.inspect({ refs: [a.ref] });`,
       `const c = await tools.terrain.create({ kind: "hill", target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } }); if (c.status === "applied") { await tools.terrain.inspect({ refs: [c.assetRef] }); await tools.terrain.delete({ refs: [c.assetRef] }); if (c.assetRef.kind === "hill") await tools.terrain.update({ ref: c.assetRef, patch: { peakReliefMetres: 80 } }); }`,
-      `const c = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } }); if (c.status === "applied") { await tools.vegetation.inspect({ refs: [c.assetRef] }); await tools.vegetation.delete({ refs: [c.assetRef] }); if (c.assetRef.kind === "tree") await tools.vegetation.update({ ref: c.assetRef, patch: { seed: 42 } }); }`
+      `const c = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } }); if (c.status === "applied") { await tools.vegetation.inspect({ refs: [c.assetRef] }); await tools.vegetation.delete({ refs: [c.assetRef] }); await tools.vegetation.update({ ref: c.assetRef, patch: { seed: 42, colorOverride: { foliageColorRgb: [240, 190, 40] } } }); }`,
+      `const c = await tools.vegetation.create({ plant: "tree", distribution: Math.random() > 0.5 ? { kind: "single" } : { kind: "area", count: 6 }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } }); if (c.status === "applied") { await tools.vegetation.update({ ref: c.assetRef, patch: { colorOverride: { foliageColorRgb: [240, 190, 40] } } }); }`,
+      `const c = await tools.vegetation.create({ plant: "flower", distribution: { kind: "area", radiusMetres: 4 }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } }); if (c.status === "applied") { await tools.vegetation.update({ ref: c.assetRef, patch: { colorOverride: { foliageColorRgb: [255, 220, 60] } } }); }`
     ];
     for (const code of chains) {
       expect(checker.check(code, catalog.modules), code).toBeUndefined();
     }
+
+    expect(
+      checker.check(
+        `const c = await tools.vegetation.create({ plant: "grass", distribution: { kind: "area" }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } }); if (c.status === "applied") { await tools.vegetation.update({ ref: c.assetRef, patch: { colorOverride: { foliageColorRgb: [0, 255, 0] } } }); }`,
+        catalog.modules
+      )
+    ).toBeDefined();
 
     // Negative static-contract guards: multi-component *.config.reset requires component, and delete refs narrow domain
     expect(checker.check(`await tools.spatial.config.reset({ fields: ["seed"] });`, catalog.modules)).toBeDefined();
