@@ -18,7 +18,8 @@ export class AnimationClip extends EngineObject {
   /** @internal */
   _updateFlagManager: UpdateFlagManager = new UpdateFlagManager();
 
-  private _length: number = 0;
+  private _length = 0;
+  private _lengthVersion = -1;
   private _events: AnimationEvent[] = [];
 
   /**
@@ -39,6 +40,15 @@ export class AnimationClip extends EngineObject {
    * Animation length in seconds.
    */
   get length(): number {
+    if (this._lengthVersion !== AnimationCurve._lengthVersion) {
+      const bindings = this._curveBindings;
+      let length = 0;
+      for (let i = 0, n = bindings.length; i < n; i++) {
+        length = Math.max(length, bindings[i].curve?.length ?? 0);
+      }
+      this._length = length;
+      this._lengthVersion = AnimationCurve._lengthVersion;
+    }
     return this._length;
   }
 
@@ -192,8 +202,8 @@ export class AnimationClip extends EngineObject {
       }
     }
 
-    this._length = Math.max(this._length, curveBinding.curve!.length);
     this._curveBindings.push(curveBinding);
+    this._lengthVersion = -1;
   }
 
   /**
@@ -201,7 +211,7 @@ export class AnimationClip extends EngineObject {
    */
   clearCurveBindings(): void {
     this._curveBindings.length = 0;
-    this._length = 0;
+    this._lengthVersion = -1;
   }
 
   /**
@@ -213,23 +223,28 @@ export class AnimationClip extends EngineObject {
     const { _curveBindings: curveBindings } = this;
     const components = AnimationCurveOwner._components;
     for (let i = curveBindings.length - 1; i >= 0; i--) {
-      const curve = curveBindings[i];
-      const targetEntity = entity.findByPath(curve.relativePath);
+      const binding = curveBindings[i];
+      const curve = binding.curve;
+      if (!curve?.keyCount) continue;
+      const targetEntity = entity.findByPath(binding.relativePath);
       if (targetEntity) {
         const component =
-          curve.typeIndex > 0
-            ? targetEntity.getComponents(curve.type, components)[curve.typeIndex]
-            : targetEntity.getComponent(curve.type);
+          binding.typeIndex > 0
+            ? targetEntity.getComponents(binding.type, components)[binding.typeIndex]
+            : targetEntity.getComponent(binding.type);
         components.length = 0;
         if (!component) {
           continue;
         }
-        const curveOwner = curve._getTempCurveOwner(targetEntity, component);
-        if (curveOwner && curve.curve!.keys.length) {
-          const value = curveOwner.evaluateValue(curve.curve!, time, false);
-          curveOwner.applyValue(value!, 1, false);
-        }
+        const curveOwner = binding._getTempCurveOwner(targetEntity, component);
+        const value = curveOwner.evaluateValue(curve, time, false);
+        curveOwner.applyValue(value, 1, false);
       }
     }
+  }
+
+  protected override _onDestroy(): void {
+    this.clearCurveBindings();
+    super._onDestroy();
   }
 }
