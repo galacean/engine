@@ -1,0 +1,40 @@
+docs/en/graphics/texture/compression.mdx
+  h_dd004f51a3e5ec 10-14,21-24,28-31,35-38,61-62
+docs/zh/graphics/texture/compression.mdx
+  h_dd004f51a3e5ec 10-14,21-24,28-31,35-36,61-62
+packages/loader/package.json
+  h_dd004f51a3e5ec 18,20-39,42
+packages/loader/src/index.ts
+  h_dd004f51a3e5ec 33
+packages/loader/src/ktx2/KTX2Loader.ts
+  h_dd004f51a3e5ec 24,29,86-93,202-207,239-240,317-320
+packages/loader/src/ktx2/WorkerPool.ts
+  h_dd004f51a3e5ec 26,63
+packages/loader/src/ktx2/transcoder/AbstractTranscoder.ts
+  h_dd004f51a3e5ec 4-5,11-14,20-22,27,33-37,40,42,48-52,54,70
+packages/loader/src/ktx2/transcoder/BinomialLLCTranscoder.ts
+  h_dd004f51a3e5ec 1-2,5-15,19-24,26-27,30-51,53-58,63-64,66-70
+packages/loader/src/ktx2/transcoder/BinomialLLCWorkerCode.ts
+  h_dd004f51a3e5ec 3-31,36,38-40,50,59
+packages/loader/src/node.ts
+  h_dd004f51a3e5ec 1-19
+packages/loader/src/wasmLoader.ts
+  h_dd004f51a3e5ec 1-40
+rollup.config.js
+  h_dd004f51a3e5ec 52-57,293-296,302-305,346-349,362-379,381-401,403-409,414-420,428-431,435-445,457-459,484-493
+tests/package-consumer/HeadlessEngine.test.ts
+  h_dd004f51a3e5ec 665-672,677-679
+tests/src/loader/KTX2Loader.test.ts
+  h_dd004f51a3e5ec 2,4,102-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "525b93a4fbc993b730aba2a0a75cccafa05921ff",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
