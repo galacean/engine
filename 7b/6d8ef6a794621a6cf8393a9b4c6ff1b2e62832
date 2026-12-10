@@ -1,0 +1,42 @@
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  h_433b01aec45ff7 394-396,811-813
+packages/ai-chat/src/ai-chat/context-compaction.ts
+  h_433b01aec45ff7 337-340,346-351,359,365-384,386-387
+packages/ai-chat/tests/context-compaction.spec.ts
+  h_433b01aec45ff7 301,329,369,389-411
+packages/animals/src/skills/animals/SKILL.md
+  h_433b01aec45ff7 63,73
+packages/building/src/skills/building/references/planning.md
+  h_433b01aec45ff7 117,125
+packages/building/src/skills/building/references/roof.md
+  h_433b01aec45ff7 5
+packages/runtime-editor/src/runtime-inspection/runtime-inspection-contracts.ts
+  h_433b01aec45ff7 44-45,78
+packages/runtime-editor/src/runtime-inspection/runtime-scene-inspection.ts
+  h_433b01aec45ff7 39,192
+packages/runtime-editor/src/skills/assets/SKILL.md
+  h_433b01aec45ff7 8
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  h_433b01aec45ff7 4,144,174,949,959,1010
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.children.d.ts
+  h_433b01aec45ff7 36,38-39
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.inspect.d.ts
+  h_433b01aec45ff7 11,32,34-35
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/spatial.resolve.d.ts
+  h_433b01aec45ff7 11,13,19-39
+world/demos/seed-world/agent-adapter/tools/spatial-tools.ts
+  h_433b01aec45ff7 260-280,283,285,290
+world/tests/seed-world/RuntimeSceneInspection.spec.ts
+  h_433b01aec45ff7 63,72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b6d8ef6a794621a6cf8393a9b4c6ff1b2e62832",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
