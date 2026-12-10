@@ -1,0 +1,27 @@
+packages/physics-physx/libs/physx.release.js
+  s_a20fbf413cca3c::t_11a65c2b82a24d 1
+packages/physics-physx/libs/physx.release.mjs
+  s_a20fbf413cca3c::t_a5eade8f13e64c 1
+packages/physics-physx/libs/physx.release.simd.js
+  s_a20fbf413cca3c::t_e814b288286148 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_a20fbf413cca3c::t_7ac60f4ae5f8ec 1
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  s_a20fbf413cca3c::t_cc32e614fd3f9e 87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3eebeba20b3ff813352d2a188268ba21b8872bdd",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,128 @@
+packages/core/src/Engine.ts
+  h_dd004f51a3e5ec 21
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 5
+packages/core/src/physics/Collision.ts
+  h_dd004f51a3e5ec 2-3
+packages/core/src/physics/ContactPoint.ts
+  h_dd004f51a3e5ec 1-15
+packages/core/src/physics/HitResult.ts
+  h_dd004f51a3e5ec 1-19
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 15,17
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 11-12
+packages/core/src/physics/collider/BoxCollider.ts
+  h_dd004f51a3e5ec 3-4
+packages/core/src/physics/collider/CapsuleCollider.ts
+  h_dd004f51a3e5ec 3-5
+packages/core/src/physics/collider/Collider.ts
+  h_dd004f51a3e5ec 3-13
+packages/core/src/physics/collider/MeshCollider.ts
+  h_dd004f51a3e5ec 3-4
+packages/core/src/physics/collider/SphereCollider.ts
+  h_dd004f51a3e5ec 3
+packages/core/src/physics/collider/index.ts
+  h_dd004f51a3e5ec 1-6
+packages/core/src/physics/enums/CapsuleColliderDirection.ts
+  h_dd004f51a3e5ec 1-11
+packages/core/src/physics/index.ts
+  h_dd004f51a3e5ec 2-4,6,15-17
+packages/core/src/physics/joint/FixedJoint.ts
+  h_dd004f51a3e5ec 1-15
+packages/core/src/physics/joint/HingeJoint.ts
+  h_dd004f51a3e5ec 2-5,7-8
+packages/core/src/physics/joint/Joint.ts
+  h_dd004f51a3e5ec 1,4-12
+packages/core/src/physics/joint/JointLimits.ts
+  h_dd004f51a3e5ec 1-97
+packages/core/src/physics/joint/JointMotor.ts
+  h_dd004f51a3e5ec 1-80
+packages/core/src/physics/joint/SpringJoint.ts
+  h_dd004f51a3e5ec 3
+packages/core/src/physics/joint/index.ts
+  h_dd004f51a3e5ec 1-6
+packages/design/src/physics/ICharacterController.ts
+  h_dd004f51a3e5ec 2-3
+packages/design/src/physics/ICollision.ts
+  h_dd004f51a3e5ec 1-30
+packages/design/src/physics/IDynamicActor.ts
+  h_dd004f51a3e5ec 1-162
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 2-4,7
+packages/design/src/physics/IPhysicsActor.ts
+  h_dd004f51a3e5ec 2
+packages/design/src/physics/IPhysicsEvents.ts
+  h_dd004f51a3e5ec 1
+packages/design/src/physics/IPhysicsMaterial.ts
+  h_dd004f51a3e5ec 1-2
+packages/design/src/physics/IPhysicsScene.ts
+  h_dd004f51a3e5ec 3-4,6
+packages/design/src/physics/enums/ControllerCollisionFlag.ts
+  h_dd004f51a3e5ec 1-13
+packages/design/src/physics/enums/ControllerNonWalkableMode.ts
+  h_dd004f51a3e5ec 1-9
+packages/design/src/physics/enums/MeshColliderCookingFlag.ts
+  h_dd004f51a3e5ec 1-9
+packages/design/src/physics/enums/PhysicsMaterialCombineMode.ts
+  h_dd004f51a3e5ec 1-13
+packages/design/src/physics/enums/RigidbodyConstraints.ts
+  h_dd004f51a3e5ec 1-25
+packages/design/src/physics/enums/index.ts
+  h_dd004f51a3e5ec 1-5
+packages/design/src/physics/index.ts
+  h_dd004f51a3e5ec 2-3,5,7,10-12
+packages/design/src/physics/joints/IHingeJoint.ts
+  h_dd004f51a3e5ec 1-2
+packages/design/src/physics/joints/IJoint.ts
+  h_dd004f51a3e5ec 1-38
+packages/design/src/physics/joints/ISpringJoint.ts
+  h_dd004f51a3e5ec 1-36
+packages/design/src/physics/joints/index.ts
+  h_dd004f51a3e5ec 1-3
+packages/design/src/physics/shape/IBoxShape.ts
+  h_dd004f51a3e5ec 1-12
+packages/design/src/physics/shape/ICapsuleShape.ts
+  h_dd004f51a3e5ec 1-13
+packages/design/src/physics/shape/IMeshShape.ts
+  h_dd004f51a3e5ec 1-29
+packages/design/src/physics/shape/IPhysicsShape.ts
+  h_dd004f51a3e5ec 2
+packages/design/src/physics/shape/ISphereShape.ts
+  h_dd004f51a3e5ec 1-11
+packages/design/src/physics/shape/index.ts
+  h_dd004f51a3e5ec 1-5
+packages/physics-physx/src/PhysXActor.ts
+  h_dd004f51a3e5ec 1,5
+packages/physics-physx/src/PhysXDynamicActor.ts
+  h_dd004f51a3e5ec 1-168
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 15-17,20-21
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 19-21
+packages/physics-physx/src/enum/PhysXRuntimeMode.ts
+  h_dd004f51a3e5ec 1-11
+packages/physics-physx/src/index.ts
+  h_dd004f51a3e5ec 1-2
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  h_dd004f51a3e5ec 2-5
+packages/physics-physx/src/joint/PhysXJoint.ts
+  h_dd004f51a3e5ec 1-60
+packages/physics-physx/src/joint/PhysXSpringJoint.ts
+  h_dd004f51a3e5ec 1-36
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 3-4
+packages/physics-physx/src/shape/PhysXShape.ts
+  h_dd004f51a3e5ec 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "adebccbc04eef199b4760b457e11ba5554b0ae3a",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

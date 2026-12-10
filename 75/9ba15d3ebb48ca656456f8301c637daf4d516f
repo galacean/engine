@@ -1,0 +1,14 @@
+tests/src/cloth/ClothCharacter.test.ts
+  h_dd004f51a3e5ec 206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "759ba15d3ebb48ca656456f8301c637daf4d516f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

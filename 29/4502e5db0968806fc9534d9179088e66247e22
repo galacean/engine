@@ -1,0 +1,54 @@
+tests/src/core/mesh/BlendShapeManager.test.ts
+  s_12efa47e14d4db::t_3ceb987aab8bc3 7-8,14,268-300,305-312,314-315,317,319-331,333-351
+  s_12efa47e14d4db::t_03eacf300e9df7 301-304,313,316,318,332,352-353
+tests/src/core/mesh/SkinnedMeshRenderer.test.ts
+  s_12efa47e14d4db::t_45ff2359a42eaf 7-15,51,119-121,124-130,132-133,137-149,151,177-179,181-184,186,191-194
+  s_12efa47e14d4db::t_a356cbb66d4118 150,153-154,157-170,172-173,180,187-190
+  s_12efa47e14d4db::t_a198dcaae146e0 1,24-50,52-106,108-118,122-123,195
+  s_12efa47e14d4db::t_53cd50271b4370 19-20
+  s_12efa47e14d4db::t_9c3706d3aa8db0 131,134-136
+  s_12efa47e14d4db::t_3ceb987aab8bc3 2-6,17-18,21-23,107
+  s_12efa47e14d4db::t_2601513553c7ea 16,152,155-156,171,174-176
+  s_12efa47e14d4db::t_34de0d98ec891a 185
+packages/core/src/mesh/BlendShapeManager.ts
+  s_12efa47e14d4db::t_6d0d8150d4091e 27,105,112-128,130,135,148,162-165
+packages/core/src/mesh/Skin.ts
+  s_12efa47e14d4db::t_be147e7361c279 12-13,59,77-78,81-82,84-96
+packages/core/src/mesh/SkinnedMeshRenderer.ts
+  s_12efa47e14d4db::t_f44465fa960ed8 177-183,191,216-217
+packages/shader/src/ShaderLibrary/Skin/BlendShape.glsl
+  s_12efa47e14d4db::t_a58fac7fb5cedb 8-9,40-55
+packages/shader/src/ShaderLibrary/Skin/Skin.glsl
+  s_12efa47e14d4db::t_0c5ce4a64da7bd 7-8,11-14,17-21,24-35,38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "294502e5db0968806fc9534d9179088e66247e22",
+  "prompts": {},
+  "sessions": {
+    "s_12efa47e14d4db": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2400b-d1c3-79c3-a02d-822fb615a1b3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_17db65128866cb": 1,
+    "t_2601513553c7ea": 1,
+    "t_3ceb987aab8bc3": 1,
+    "t_45ff2359a42eaf": 1,
+    "t_53cd50271b4370": 1,
+    "t_6356a7cb80df82": 1,
+    "t_6f33b2a87245cc": 1,
+    "t_76fffccf0b4c0a": 1,
+    "t_7f68f03923cf00": 1,
+    "t_928fc700577866": 1,
+    "t_9c3706d3aa8db0": 1,
+    "t_a198dcaae146e0": 1,
+    "t_a356cbb66d4118": 1
+  }
+}

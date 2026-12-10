@@ -1,0 +1,20 @@
+packages/cloth/src/Cloth.ts
+  h_dd004f51a3e5ec 41-48,303-327,606-612,614-651
+packages/cloth/src/ClothGpuSolver.ts
+  h_dd004f51a3e5ec 37
+packages/cloth/src/ClothScheduler.ts
+  h_dd004f51a3e5ec 18,25,178-196,198,231
+tests/src/cloth/ClothGpu.test.ts
+  h_dd004f51a3e5ec 90-96,266,349,378,382,386,417,420,424,475,479-480,506,541-542,562,569,591,595,597-614,616-618,620-621,624,626,632-633,668,672,708,720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "57affddf291bd011e176004dd665fe5f481c9cef",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

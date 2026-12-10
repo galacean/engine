@@ -1,0 +1,82 @@
+packages/core/src/physics/joint/Joint.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 110-111,127-128,144,151,159,166,240-247
+  s_a20fbf413cca3c::t_796c141b3aba41 251-252,339-340
+tests/src/core/physics/Joint.test.ts
+  s_a20fbf413cca3c::t_c04b2ae6dcd0d2 312-325,327-332,335-347,349-354,1343,1357,1361
+docs/en/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_9e192cde10a504 49,87
+  s_a20fbf413cca3c::t_84d8c5fcf1af44 98
+tests/src/core/physics/HingeJoint.test.ts
+  s_a20fbf413cca3c::t_c04b2ae6dcd0d2 149-151,158,162,318-354,602,606-610,621,629-630,632-633,742-751,753,756-757,762-763,785-786,788-793,795
+  s_a20fbf413cca3c::t_f49c1e78095f6b 797-798
+packages/physics-physx/src/joint/PhysXJoint.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 51-53,60-62,69
+packages/core/src/physics/joint/SpringJoint.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 2,14-15,25,40,55,64,71,80,87
+packages/core/src/physics/joint/JointLimits.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 27,42,50-51,55,61,76,91
+  s_a20fbf413cca3c::t_461efe84c208e1 4
+docs/en/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_9e192cde10a504 61,65,77,94,101,126
+tests/src/core/physics/SpringJoint.test.ts
+  s_a20fbf413cca3c::t_c04b2ae6dcd0d2 41-53
+packages/design/src/physics/joints/IJoint.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 20,25
+packages/core/src/physics/joint/JointMotor.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 13,25,33,40,55-58
+  s_a20fbf413cca3c::t_3448401e2d1813 3
+packages/design/src/physics/joints/IHingeJoint.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 20
+  s_a20fbf413cca3c::t_0db5a95f8baa4e 28
+packages/core/src/physics/PhysicsUtils.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 60-66
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  s_a20fbf413cca3c::t_1d3851b5d2544b 87,114
+docs/en/physics/joint/fixedJoint.mdx
+  s_a20fbf413cca3c::t_d9edc82adbbc94 55,90-92
+docs/en/physics/joint/springJoint.mdx
+  s_a20fbf413cca3c::t_51b838f1310b77 61,64,75
+docs/zh/physics/joint/fixedJoint.mdx
+  s_a20fbf413cca3c::t_440636be4bde41 55,90-92
+docs/zh/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_a2b9f714ee2a6d 61,65,77,94,101,126
+docs/zh/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_327d0a5494836f 49,87,98
+docs/zh/physics/joint/springJoint.mdx
+  s_a20fbf413cca3c::t_b5fa626072dd7e 61,64,75
+packages/core/src/physics/joint/HingeJoint.ts
+  s_a20fbf413cca3c::t_56fa94f8fb45e8 42,45,49,52,65,67,81,83,97,112,127,140-142,166-167,184-185,189-190,193,195-196,198-204,207-210,212-218,221-225,228-232
+packages/physics-physx/libs/physx.release.js
+  s_a20fbf413cca3c::t_ac7ae94648feda 1
+packages/physics-physx/libs/physx.release.mjs
+  s_a20fbf413cca3c::t_fe3973d48f99b4 1
+packages/physics-physx/libs/physx.release.simd.js
+  s_a20fbf413cca3c::t_3ae3a0e09392dc 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_a20fbf413cca3c::t_8dac64db476cb1 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6e47e23ca377493dbb8f0260b1e303c1a20a5483",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1d3851b5d2544b": 117,
+    "t_50f28ffda511b8": 117,
+    "t_6d5803e09d7360": 117,
+    "t_78560d57ed3d68": 117,
+    "t_9e192cde10a504": 117,
+    "t_c04b2ae6dcd0d2": 117,
+    "t_f41200e374dfef": 117
+  }
+}

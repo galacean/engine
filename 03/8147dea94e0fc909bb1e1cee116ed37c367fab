@@ -1,0 +1,19 @@
+e2e/fixtures/originImage/Shadow_shadow-basic.jpg
+  s_c406c927274132::t_946b81694461fc 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "038147dea94e0fc909bb1e1cee116ed37c367fab",
+  "prompts": {},
+  "sessions": {
+    "s_c406c927274132": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24462-cc7e-7fd3-bfbf-933f66d39bd1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

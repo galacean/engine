@@ -1,0 +1,22 @@
+.github/workflows/ci.yml
+  s_c406c927274132::t_aa99de327ae775 57,59-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "efb66da07bf6ef0d9542c7359b7cff0f81a9bd50",
+  "prompts": {},
+  "sessions": {
+    "s_c406c927274132": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24462-cc7e-7fd3-bfbf-933f66d39bd1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_aa99de327ae775": 4
+  }
+}

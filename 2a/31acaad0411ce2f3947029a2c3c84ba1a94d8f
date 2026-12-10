@@ -1,0 +1,31 @@
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  s_e2208ffafafd91::t_c7647fa4d02a90 7-11
+packages/shader/src/Shaders/Pipeline/ShadowCaster.shader
+  s_e2208ffafafd91::t_c7647fa4d02a90 7-11
+packages/core/src/graphic/Primitive.ts
+  s_e2208ffafafd91::t_c7647fa4d02a90 163
+tests/src/core/RenderPipeline/PassCullMode.test.ts
+  s_e2208ffafafd91::t_c7647fa4d02a90 29-102,104
+  s_e2208ffafafd91::t_1607f8f4f5fdeb 1-28,103,105-110
+tests/src/rhi-webgl/WebGLEngine.test.ts
+  s_e2208ffafafd91::t_343081c6c7aab7 1,122-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2a31acaad0411ce2f3947029a2c3c84ba1a94d8f",
+  "prompts": {},
+  "sessions": {
+    "s_e2208ffafafd91": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2433f-4c2b-7561-ab76-4f454038e4d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c7647fa4d02a90": 1
+  }
+}

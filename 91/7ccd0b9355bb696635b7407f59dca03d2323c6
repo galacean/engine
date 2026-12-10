@@ -1,0 +1,18 @@
+packages/core/src/physics/joint/Joint.ts
+  h_dd004f51a3e5ec 73,86-87,250,348,405-410
+tests/src/core/physics/HingeJoint.test.ts
+  h_dd004f51a3e5ec 868-904
+tests/src/core/physics/Joint.test.ts
+  h_dd004f51a3e5ec 1475-1560
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "917ccd0b9355bb696635b7407f59dca03d2323c6",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/cloth/src/ClothBvh.ts
+  h_dd004f51a3e5ec 217-238,241-257,271-277,279-329,331-358,360-398
+packages/cloth/src/ClothRuntime.ts
+  h_dd004f51a3e5ec 9-48,201-202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8851aada259ab99dbd86dae3930f221350b5722c",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
