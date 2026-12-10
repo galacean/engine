@@ -31,12 +31,21 @@ const RESERVED_KEYS = new Set(["constructor", "prototype", "__proto__"]);
 const SENTINEL_KEYS = ["$ref", "$number", "$type", "$class", "$entity", "$component", "$signal"] as const;
 
 const protectedCoreClasses: ReadonlyArray<ClassProto> = [Engine, Scene, ResourceManager, SceneManager, Canvas];
-const hostGlobals = globalThis as Record<string, unknown>;
+const hostGlobal: Record<string, unknown> | undefined =
+  typeof globalThis !== "undefined"
+    ? (globalThis as Record<string, unknown>)
+    : typeof window !== "undefined"
+      ? (window as unknown as Record<string, unknown>)
+      : typeof self !== "undefined"
+        ? (self as unknown as Record<string, unknown>)
+        : undefined;
 const protectedPrototypes: ReadonlyArray<object> = [
   ...protectedCoreClasses,
-  ...["EventTarget", "Location", "Storage", "WebGLRenderingContext", "WebGL2RenderingContext"].map(
-    (name) => hostGlobals[name]
-  )
+  ...(hostGlobal
+    ? ["EventTarget", "Location", "Storage", "WebGLRenderingContext", "WebGL2RenderingContext"].map(
+        (name) => hostGlobal[name]
+      )
+    : [])
 ]
   .filter((ctor): ctor is ClassProto => typeof ctor === "function" && ctor.prototype != null)
   .map((ctor) => ctor.prototype);
@@ -82,7 +91,7 @@ function isAssignableClass(ctor: unknown, base: ClassProto): boolean {
 function isProtectedRuntimeObject(value: unknown): boolean {
   return (
     value === Object.prototype ||
-    value === globalThis ||
+    (hostGlobal !== undefined && value === hostGlobal) ||
     (isRecord(value) && protectedPrototypes.some((proto) => Object.prototype.isPrototypeOf.call(proto, value)))
   );
 }
@@ -195,7 +204,8 @@ export class ReflectionParser {
     if (!calls?.length) return instance;
     assertSafeTarget(instance, "Serialized calls require a safe object instance");
 
-    for (const call of calls) {
+    for (let i = 0, n = calls.length; i < n; i++) {
+      const call = calls[i];
       const result = await this._invokeCall(instance, call);
       if (call.result) await this.parseMutationBlock(result, call.result);
     }
@@ -229,7 +239,8 @@ export class ReflectionParser {
         const Class = requireSubclass(await this._resolveValue(call.args[0]), Component, "getComponent argument");
         return Entity.prototype.getComponent.call(instance.entity, Class);
       }
-      for (const key of path) {
+      for (let i = 0, n = path.length; i < n; i++) {
+        const key = path[i];
         if (isReservedMember(key)) throw new Error("Reserved serialized property: " + key);
         const next = target[key];
         assertSafeTarget(next, "Serialized call target is not a safe object instance");
@@ -241,7 +252,9 @@ export class ReflectionParser {
       const prefix = path?.length ? `${path.join(".")}.` : "";
       throw new Error(`Call target does not have method "${prefix}${name}"`);
     }
-    if (method === Function || method === globalThis.eval) throw new Error("Disallowed serialized method: " + name);
+    if (method === Function || (hostGlobal !== undefined && method === hostGlobal.eval)) {
+      throw new Error("Disallowed serialized method: " + name);
+    }
     const args = await Promise.all((call.args ?? []).map((arg) => this._resolveValue(arg)));
     return Reflect.apply(method, target, args);
   }
@@ -322,8 +335,8 @@ export class ReflectionParser {
     if (!Array.isArray(path)) throw new Error("Serialized $entity path must be an array");
     let entities: readonly Entity[] = this._context.entityInstances;
     let entity: Entity | null = null;
-    for (const index of path) {
-      entity = ReflectionParser._getEntityAt(entities, index);
+    for (let i = 0, n = path.length; i < n; i++) {
+      entity = ReflectionParser._getEntityAt(entities, path[i]);
       if (!entity) break;
       entities = entity.children;
     }

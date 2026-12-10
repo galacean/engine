@@ -523,7 +523,7 @@ export class ResourceManager {
       if (
         typeof subResource === "function" ||
         subResource instanceof Engine ||
-        subResource === globalThis ||
+        (hostGlobal !== undefined && subResource === hostGlobal) ||
         subResource === Object.prototype ||
         (typeof EventTarget !== "undefined" && subResource instanceof EventTarget)
       ) {
@@ -671,6 +671,14 @@ export function resourceLoader(assetType: string, extNames: string[], useCache: 
 
 const charCodeOfDot = ".".charCodeAt(0);
 const RESERVED_SUB_ASSET_KEYS = new Set(["constructor", "prototype", "__proto__"]);
+const hostGlobal: unknown =
+  typeof globalThis !== "undefined"
+    ? globalThis
+    : typeof window !== "undefined"
+      ? window
+      : typeof self !== "undefined"
+        ? self
+        : undefined;
 const reEscapeChar = /\\(\\)?/g;
 const rePropName = RegExp(
   // Match anything that isn't a dot or bracket.
