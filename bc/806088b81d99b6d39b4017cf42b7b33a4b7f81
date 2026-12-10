@@ -1,0 +1,24 @@
+tests/package-consumer/Cloth.test.ts
+  s_5586e29d0992d5::t_1af0657a97c0fe 205
+  s_5586e29d0992d5::t_923cf86e871d4f 20,133,153,198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bc806088b81d99b6d39b4017cf42b7b33a4b7f81",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1af0657a97c0fe": 50,
+    "t_923cf86e871d4f": 50
+  }
+}
