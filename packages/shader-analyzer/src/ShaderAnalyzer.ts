@@ -7,6 +7,7 @@ import {
   normalizeShaderSourceFile,
   parseShaderPass,
   ShaderCoreInfo,
+  validateInvariantTargets,
   ShaderSourceParser,
   type PreprocessSourceMapSegment
 } from "@galacean/engine-shader-parser/internal/analyzer";
@@ -130,7 +131,7 @@ export class ShaderAnalyzer {
     const passDiagnostics: Diagnostic[] = [];
     let shouldSkipSemanticValidation = false;
     const parsed = parseShaderPass(pass.contents, includeMap, chunkOutputCache, sourceFile, pass.contentScopeStarts);
-    const { ir, errors } = parsed;
+    const { ir } = parsed;
     const coreInfo = ir
       ? ShaderCoreInfo.create(
           ir,
@@ -140,8 +141,9 @@ export class ShaderAnalyzer {
           branchAnalysis.getBranchCoverage
         )
       : undefined;
-    parsedPasses?.push(createParsedShaderPass(parsed, vertexEntry, fragmentEntry, coreInfo));
-    for (const error of errors) {
+    const data = validateInvariantTargets(parsed, coreInfo);
+    parsedPasses?.push(createParsedShaderPass(data, coreInfo));
+    for (const error of data.errors) {
       const diagnostic = gseErrorToDiagnostic(error);
       if (diagnostic.code === DiagnosticType.PreprocessorError) shouldSkipSemanticValidation = true;
       if (

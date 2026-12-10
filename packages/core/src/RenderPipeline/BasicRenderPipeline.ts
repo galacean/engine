@@ -9,6 +9,7 @@ import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
+import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
@@ -71,19 +72,16 @@ export class BasicRenderPipeline {
    */
   destroy(): void {
     this._cullingResults.destroy();
+    this._cascadedShadowCasterPass.release();
+    const shaderData = this._camera.shaderData;
+    shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
+    shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    this._depthOnlyPass.release();
+    this._saoPass.destroy(this._camera);
+    this._opaqueTexturePass.release();
+    this._finalPass.destroy();
 
-    const pool = this._camera.engine._renderTargetPool;
-
-    if (this._internalColorTarget) {
-      pool.freeRenderTarget(this._internalColorTarget);
-      this._internalColorTarget = null;
-    }
-
-    if (this._copyBackgroundTexture) {
-      pool.freeTexture(this._copyBackgroundTexture);
-      this._copyBackgroundTexture = null;
-    }
-
+    this._releaseFrameTargets();
     this._camera = null!;
   }
 
@@ -124,6 +122,8 @@ export class BasicRenderPipeline {
 
     if (scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
+    } else {
+      this._cascadedShadowCasterPass.release();
     }
 
     cullingResults.reset();
@@ -138,11 +138,10 @@ export class BasicRenderPipeline {
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthOnlyPass.onConfig(camera);
       depthOnlyPass.onRender(context, cullingResults);
     } else {
-      depthOnlyPass.release();
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
+      depthOnlyPass.release();
     }
 
     const pool = engine._renderTargetPool;
@@ -193,23 +192,23 @@ export class BasicRenderPipeline {
     // Before opaque pass so materials can sample ambient occlusion in BRDF
     const saoPass = this._saoPass;
     if (ambientOcclusionEnabled) {
-      saoPass.onConfig(camera, this._depthOnlyPass.renderTarget!);
-      saoPass.onRender(context);
+      saoPass.onRender(context, depthOnlyPass.renderTarget!);
     } else {
-      this._saoPass.release();
+      saoPass.release(camera);
     }
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
-    if (this._internalColorTarget) {
-      pool.freeRenderTarget(this._internalColorTarget);
-      this._internalColorTarget = null;
-    }
-    if (this._copyBackgroundTexture) {
-      pool.freeTexture(this._copyBackgroundTexture);
-      this._copyBackgroundTexture = null;
-    }
+    this._releaseFrameTargets();
+  }
+
+  private _releaseFrameTargets(): void {
+    const pool = this._camera.engine._renderTargetPool;
+    pool.freeRenderTarget(this._internalColorTarget);
+    pool.freeTexture(this._copyBackgroundTexture);
+    this._internalColorTarget = null;
+    this._copyBackgroundTexture = null;
   }
 
   private _drawRenderPass(
@@ -231,6 +230,7 @@ export class BasicRenderPipeline {
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
     const needFlipProjection = !!internalColorTarget || (camera.renderTarget && cubeFace == undefined);
+    const keepColorFlag = !!internalColorTarget && !(finalClearFlags & CameraClearFlags.Color);
 
     if (context.flipProjection !== needFlipProjection) {
       // Just add projection matrix update type is enough
@@ -238,45 +238,40 @@ export class BasicRenderPipeline {
       context.applyVirtualCamera(camera._virtualCamera, needFlipProjection);
     }
 
+    if (keepColorFlag) {
+      if (this._shouldCopyBackgroundColor) {
+        rhi.copyRenderTargetToSubTexture(cameraRenderTarget, this._copyBackgroundTexture!, camera.viewport);
+        Blitter._blitTexture(
+          engine,
+          this._copyBackgroundTexture!,
+          internalColorTarget,
+          0,
+          PipelineUtils.defaultViewport,
+          cameraRenderTarget ? null : engine._basicResources.blitScreenMaterial,
+          0,
+          undefined,
+          RenderBufferLoadAction.DontCare
+        );
+      } else {
+        rhi.blitInternalRTByBlitFrameBuffer(
+          cameraRenderTarget,
+          internalColorTarget,
+          CameraClearFlags.DepthStencil,
+          camera.viewport
+        );
+      }
+    }
+
     context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
 
-    // Clear color
-    if (finalClearFlags !== CameraClearFlags.None) {
+    // Force-clear internal color target depth/stencil since pooled buffers are not preserved across cameras
+    const clearFlags = internalColorTarget ? finalClearFlags | CameraClearFlags.DepthStencil : finalClearFlags;
+    if (clearFlags !== CameraClearFlags.None) {
       const premultiplyColor = Background._premultiplySolidColor;
       const { solidColor } = background;
       const { a } = solidColor;
       premultiplyColor.set(solidColor.r * a, solidColor.g * a, solidColor.b * a, a);
-      rhi.clearRenderTarget(engine, finalClearFlags, premultiplyColor);
-    }
-
-    if (internalColorTarget) {
-      // Force clear internal color target depth and stencil buffer, because it already missed due to post process, HDR, sRGB covert, etc.
-      const keepDSFlags = ~finalClearFlags & CameraClearFlags.DepthStencil;
-      if (keepDSFlags) {
-        rhi.clearRenderTarget(engine, keepDSFlags);
-      }
-
-      const keepColorFlag = ~finalClearFlags & CameraClearFlags.Color;
-      if (keepColorFlag) {
-        if (this._shouldCopyBackgroundColor) {
-          // Copy RT's color buffer to grab texture
-          rhi.copyRenderTargetToSubTexture(camera.renderTarget, this._copyBackgroundTexture!, camera.viewport);
-          // Then blit grab texture to internal RT's color buffer
-          Blitter.blitTexture(
-            engine,
-            this._copyBackgroundTexture!,
-            internalColorTarget,
-            0,
-            undefined,
-            camera.renderTarget ? undefined : engine._basicResources.blitScreenMaterial
-          );
-        } else {
-          // Only blit color buffer from back buffer
-          const ignoreFlags = CameraClearFlags.DepthStencil;
-          rhi.blitInternalRTByBlitFrameBuffer(camera.renderTarget, internalColorTarget, ignoreFlags, camera.viewport);
-        }
-      }
-      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
+      rhi.clearRenderTarget(engine, clearFlags, premultiplyColor);
     }
 
     const maskManager = scene._maskManager;
@@ -296,22 +291,31 @@ export class BasicRenderPipeline {
 
     // Copy opaque texture
     if (camera.opaqueTextureEnabled) {
-      // Should blit to resolve the MSAA
-      colorTarget!._blitRenderTarget();
+      // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
+      rhi.finishRenderTarget(
+        colorTarget,
+        RenderBufferStoreAction.StoreAndResolve,
+        RenderBufferStoreAction.StoreAndResolve
+      );
 
-      const opaqueTexturePass = this._opaqueTexturePass;
-      opaqueTexturePass.onConfig(camera, colorTarget!.getColorTexture(0)!);
-      opaqueTexturePass.onRender(context);
+      this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
 
       // Should revert to original render target
+      context.flipProjection = needFlipProjection;
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+      this._opaqueTexturePass.release();
     }
 
     transparentQueue.render(context, PipelineStage.Forward);
     // Revert stencil buffer generated by mask
     maskManager.clearMask(context, PipelineStage.Forward);
+
+    // Resolve internal MSAA color and discard transient depth/stencil before post-processing or final blit
+    if (internalColorTarget) {
+      rhi.finishRenderTarget(internalColorTarget, RenderBufferStoreAction.Resolve, RenderBufferStoreAction.Discard);
+    }
 
     // Output render target of each stage
     let outputTarget: RenderTarget | null = null;
@@ -325,9 +329,6 @@ export class BasicRenderPipeline {
     } else {
       // Maybe internalColorTarget or camera.renderTarget or null
       outputTarget = colorTarget;
-      if (internalColorTarget) {
-        internalColorTarget._blitRenderTarget();
-      }
       postProcessManager._releaseSwapRenderTarget();
       postProcessManager._releaseOutputRenderTarget();
     }
@@ -344,10 +345,27 @@ export class BasicRenderPipeline {
 
     // If output target is not camera's render target(only enable HDR or opaqueTexture), we should blit it to camera's render target
     if (outputTarget !== cameraRenderTarget) {
-      Blitter.blitTexture(engine, <Texture2D>outputTarget!.getColorTexture(0), cameraRenderTarget, 0, camera.viewport);
+      const colorLoadAction = PipelineUtils.isDefaultViewport(camera.viewport)
+        ? RenderBufferLoadAction.DontCare
+        : RenderBufferLoadAction.Load;
+      Blitter._blitTexture(
+        engine,
+        <Texture2D>outputTarget!.getColorTexture(0),
+        cameraRenderTarget,
+        0,
+        camera.viewport,
+        null,
+        0,
+        undefined,
+        colorLoadAction
+      );
     }
 
-    cameraRenderTarget?._blitRenderTarget();
+    rhi.finishRenderTarget(
+      cameraRenderTarget,
+      RenderBufferStoreAction.StoreAndResolve,
+      RenderBufferStoreAction.StoreAndResolve
+    );
     cameraRenderTarget?.generateMipmaps();
   }
 
@@ -452,6 +470,7 @@ export class BasicRenderPipeline {
     program.bind();
     program.uploadAll(program.materialUniformBlock, material.shaderData);
     program.uploadAll(program.cameraUniformBlock, camera.shaderData);
+    program.uploadMultiGroupUniforms(undefined, camera.shaderData, undefined, material.shaderData, undefined);
     program.uploadUnGroupTextures();
 
     const renderState = pass._renderState;

@@ -1,6 +1,7 @@
 import { Vector4 } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import { Material } from "../material";
+import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { ShaderProperty } from "../shader";
 import { Shader } from "../shader/Shader";
 import { ShaderData } from "../shader/ShaderData";
@@ -43,6 +44,33 @@ export class Blitter {
     passIndex = 0,
     sourceScaleOffset?: Vector4
   ): void {
+    Blitter._blitTexture(
+      engine,
+      source,
+      destination,
+      mipLevel,
+      viewport,
+      material,
+      passIndex,
+      sourceScaleOffset,
+      RenderBufferLoadAction.Load
+    );
+  }
+
+  /**
+   * @internal
+   */
+  static _blitTexture(
+    engine: Engine,
+    source: Texture2D,
+    destination: RenderTarget | null,
+    mipLevel: number,
+    viewport: Vector4,
+    material: Material | null,
+    passIndex: number,
+    sourceScaleOffset: Vector4 | undefined,
+    colorLoadAction: RenderBufferLoadAction
+  ): void {
     const basicResources = engine._basicResources;
     const blitMesh = destination ? basicResources.flipYBlitMesh : basicResources.blitMesh;
     const blitMaterial = material || basicResources.blitMaterial;
@@ -53,7 +81,7 @@ export class Blitter {
     // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
     context.flipProjection = !!destination;
 
-    context.setRenderTarget(destination, viewport, 0);
+    context.setRenderTarget(destination, viewport, 0, undefined, colorLoadAction);
 
     const rendererShaderData = Blitter._rendererShaderData;
 
@@ -77,11 +105,18 @@ export class Blitter {
     const program = pass._getShaderProgram(engine, compileMacros);
 
     program.bind();
-    program.groupingOtherUniformBlock();
+    program.regroupUniformBlocks();
     program.uploadAll(program.sceneUniformBlock, camera.scene!.shaderData);
     program.uploadAll(program.cameraUniformBlock, camera.shaderData);
     program.uploadAll(program.rendererUniformBlock, rendererShaderData);
     program.uploadAll(program.materialUniformBlock, blitMaterial.shaderData);
+    program.uploadMultiGroupUniforms(
+      camera.scene!.shaderData,
+      camera.shaderData,
+      rendererShaderData,
+      blitMaterial.shaderData,
+      undefined
+    );
     program.uploadUnGroupTextures();
 
     const renderState = pass._renderState;

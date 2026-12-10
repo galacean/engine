@@ -119,12 +119,12 @@ export class RenderTargetPool {
     return texture;
   }
 
-  freeRenderTarget(renderTarget: RenderTarget): void {
+  freeRenderTarget(renderTarget: RenderTarget | null | undefined): void {
     if (!renderTarget || renderTarget.destroyed) return;
     this._freeRenderTargets.push(renderTarget);
   }
 
-  freeTexture(texture: Texture2D): void {
+  freeTexture(texture: Texture2D | null | undefined): void {
     if (!texture || texture.destroyed) return;
     this._freeTextures.push(texture);
   }
