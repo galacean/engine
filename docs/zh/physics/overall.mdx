@@ -25,23 +25,21 @@ const engine = await WebGLEngine.create({
 });
 ```
 
-UMD、ESM 和 CommonJS 入口默认从同级的 `./libs/` 加载包内运行时。自行托管时，将 `dist/libs/` 目录和入口文件放在一起。
+UMD、ESM 和 CommonJS 入口内置唯一一份共享 PhysX JavaScript 胶水，默认仅从同级 `./libs/` 加载配套的 `.wasm` 二进制，并按 URL 复用已编译的 `WebAssembly.Module`。自行托管时，将 `dist/libs/` 目录和入口文件放在一起即可。
 
-在 2.0 中，npm 直接导入和 jsDelivr 等 npm 镜像上的资源路径为 `@galacean/engine-physics-physx/dist/libs/*`。Galacean 官方 CDN 将 `dist/` 作为版本根目录，运行时路径为 `<version>/libs/*`。
+在 2.0 中，npm 直接导入和 jsDelivr 等 npm 镜像上的资源路径为 `@galacean/engine-physics-physx/dist/libs/*.wasm`。Galacean 官方 CDN 将 `dist/` 作为版本根目录，运行时路径为 `<version>/libs/*.wasm`。
 
-使用 Vite 开发时，将 `@galacean/engine-physics-physx` 加入 `optimizeDeps.exclude`，使资源按包内路径解析。
+使用 Vite 开发时，将 `@galacean/engine-physics-physx` 加入 `optimizeDeps.exclude`，使 `new URL("./libs/*.wasm", import.meta.url)` 按包内路径解析（Vite 生产构建、Node.js 和模块 Worker 均无需额外配置）。
 
-专用模块 Worker 和 Node.js 默认使用包内的 `.mjs` 加载器。网页和经典 Worker 使用 `.js` 加载器。经典 Worker 通过 `importScripts()` 加载 UMD 时需要显式指定加载器 URL。
+网页、模块 Worker、经典 Worker 与 Node.js 统一使用无 `<script>` 注入、无全局 `PHYSX` 污染的加载路径。若经典 Worker 通过 `importScripts()` 从其他目录加载 UMD，由于 HTML 经典 Worker 规范不提供类似 `document.currentScript` 或 `import.meta.url` 的脚本路径 API，需显式传入 `.wasm` 地址。
 
-要从其他位置加载运行时，在构造函数的第二个参数中用 `wasmModeUrl` 指定标准版，用 `wasmSIMDModeUrl` 指定 SIMD 版。将同一发行版的 `.wasm` 放在对应加载器的同一目录下。
+要从其他位置托管 WASM，在构造函数的第二个参数中用 `wasmModeUrl` 指定 `physx.release.wasm`，用 `wasmSIMDModeUrl` 指定 `physx.release.simd.wasm` 即可，无需额外托管 `.js`/`.mjs` 加载器。
 
-在模块 Worker 中覆写加载器地址时，请传入绝对 URL。例如，在 Worker 入口用 `new URL("./physx/physx.release.mjs", import.meta.url).href` 解析同目录下的相对路径。
-
-如需自定义装载方式（如小游戏分包、`WXWebAssembly` 或预加载的 `wasmBinary`），可将加载回调 `PhysXRuntimeLoader`（`() => Promise<any>`）作为构造函数的第二个参数传入。若工厂函数延后挂载到全局对象，建议包一层箭头函数（`() => ...`）；若加载的是 SIMD 构建，请显式传入 `PhysXRuntimeMode.WebAssemblySIMD`。
+如需自定义实例化（如小游戏分包 `WXWebAssembly`/`TTWebAssembly` 或预编译 `WebAssembly.Module`），可将 `PhysXRuntimeLoader`（`() => Promise<any>`）作为构造函数的第二个参数传入，通常直接复用 `PhysXPhysics.createRuntime(instantiateWasm)`；平台适配层也可通过 `PhysXPhysics.setDefaultRuntimeLoader(loader)` 注册全局默认加载器。若加载的是 SIMD 构建，请显式传入 `PhysXRuntimeMode.WebAssemblySIMD`。
 
 ## 后端说明
 
-PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则选择标准构建。启动时只加载所选模式的 JavaScript 加载器和配套的 WASM，压缩前合计约为标准版 2.5 MiB、SIMD 版 3.0 MiB。
+PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则选择标准构建。启动时仅请求所选模式的单个 `.wasm` 文件（未压缩约标准版 2.35 MiB、SIMD 版 2.81 MiB，gzip 后约 0.95 MiB）。
 
 | 功能           | physics-physx |
 | -------------- | ------------- |

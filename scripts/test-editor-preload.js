@@ -81,8 +81,6 @@ async function main() {
     if (buildOfficial) {
       assert.deepEqual([...officialAssets].sort(), [
         "browser.js",
-        "libs/physx.release.js",
-        "libs/physx.release.simd.js",
         "libs/physx.release.simd.wasm",
         "libs/physx.release.wasm"
       ]);

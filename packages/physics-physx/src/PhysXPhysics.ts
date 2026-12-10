@@ -33,11 +33,45 @@ import { PhysXMeshColliderShape } from "./shape/PhysXMeshColliderShape";
 import { PhysXPlaneColliderShape } from "./shape/PhysXPlaneColliderShape";
 import { PhysXSphereColliderShape } from "./shape/PhysXSphereColliderShape";
 
+import createPhysX from "../libs/physx.release.js";
+import { loadWasmModule } from "./wasmLoader";
+
 /**
  * PhysX object creation.
  */
 
 export class PhysXPhysics implements IPhysics {
+  private static _defaultRuntimeLoader: PhysXRuntimeLoader | null = null;
+
+  /**
+   * Instantiates the packaged PhysX JavaScript glue with a custom WebAssembly instantiator.
+   * @param instantiateWasm - Instantiator such as `WXWebAssembly.instantiate` or `WebAssembly.instantiate(module, imports)`
+   * @returns Promise resolving to the instantiated PhysX module
+   */
+  static createRuntime(instantiateWasm: PhysXWasmInstantiator): Promise<any> {
+    return new Promise<any>((resolve, reject) => {
+      (createPhysX as PhysXFactory)({
+        instantiateWasm(imports, receiveInstance) {
+          Promise.resolve()
+            .then(() => instantiateWasm(imports))
+            .then((result) => {
+              const instance = "instance" in result ? result.instance : result;
+              const module = "module" in result ? result.module : undefined;
+              receiveInstance(instance, module);
+            }, reject);
+          return {};
+        }
+      }).then(resolve, reject);
+    });
+  }
+
+  /**
+   * Registers or clears the default runtime loader used when `new PhysXPhysics()` omits the `runtime` argument.
+   * @param loader - Custom runtime loader, or `null` to restore the packaged WebAssembly loader
+   */
+  static setDefaultRuntimeLoader(loader: PhysXRuntimeLoader | null): void {
+    PhysXPhysics._defaultRuntimeLoader = loader;
+  }
   /** @internal PhysX wasm object */
   _physX: any;
   /** @internal PhysX Foundation SDK singleton class */
@@ -57,12 +91,11 @@ export class PhysXPhysics implements IPhysics {
 
   /**
    * Creates a PhysX backend.
-   * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported. When `runtime` is a custom
-   * loader function, pass `PhysXRuntimeMode.WebAssemblySIMD` if that loader returns the SIMD build.
-   * @param runtime - Overrides the packaged loaders with custom URLs or a custom loader function returning a PhysX
-   * factory Promise. Use a module with a default factory in module Workers and Node.js. Each URL override locates its
-   * own WebAssembly binary. For deferred global bindings (such as mini-game subpackages), wrap the call in an arrow
-   * function (`() => ...`).
+   * @param runtimeMode - Runtime mode. `Auto` prefers WebAssembly SIMD when supported. When a custom
+   * loader function is active, pass `PhysXRuntimeMode.WebAssemblySIMD` if that loader returns the SIMD build.
+   * @param runtime - Overrides the packaged `.wasm` binaries with custom WebAssembly URLs or a custom loader function
+   * returning a PhysX module Promise. Prefer `() => ...` when a platform binding is attached lazily, or pair
+   * `PhysXPhysics.createRuntime()` with a custom WebAssembly instantiator.
    */
   constructor(runtimeMode: PhysXRuntimeMode = PhysXRuntimeMode.Auto, runtime?: PhysXRuntimeUrls | PhysXRuntimeLoader) {
     this._runtimeMode = runtimeMode;
@@ -90,6 +123,7 @@ export class PhysXPhysics implements IPhysics {
     this._pxFoundation.release();
     this._defaultErrorCallback.delete();
     this._allocator.delete();
+    this._initializePromise = null;
   }
 
   /**
@@ -229,7 +263,7 @@ export class PhysXPhysics implements IPhysics {
   }
 
   private async _initialize(): Promise<void> {
-    const source = this._runtimeSource;
+    const source = this._runtimeSource ?? PhysXPhysics._defaultRuntimeLoader;
     if (typeof source === "function") {
       this._init(await source(), this._runtimeMode === PhysXRuntimeMode.WebAssemblySIMD);
       return;
@@ -238,47 +272,10 @@ export class PhysXPhysics implements IPhysics {
     const simd =
       mode === PhysXRuntimeMode.WebAssemblySIMD ||
       (mode === PhysXRuntimeMode.Auto && SystemInfo._detectSIMDSupported());
-    this._init(await this._loadRuntime(simd), simd);
-  }
-
-  private async _loadRuntime(simd: boolean): Promise<any> {
-    const source = this._runtimeSource as PhysXRuntimeUrls | undefined;
-    const host = globalThis as typeof globalThis & {
-      PHYSX: PhysXFactory;
-      importScripts?: (...urls: string[]) => void;
-    };
-    const hasDocument = typeof document !== "undefined";
-    const useModule = !hasDocument && !isClassicWorker(host);
     const override = simd ? source?.wasmSIMDModeUrl : source?.wasmModeUrl;
-    const [scriptUrl, wasmUrl] = override
-      ? ([override, undefined] as const)
-      : (capturedRuntimeUrls?.[simd ? 1 : 0] ?? getPackagedRuntimeUrls(simd, useModule));
-    let create: PhysXFactory;
-    let locateFile: ((file: string) => string) | undefined = wasmUrl ? () => wasmUrl : undefined;
-    if (useModule) {
-      create = (await import(/* @vite-ignore */ scriptUrl)).default;
-    } else if (!hasDocument) {
-      const runtimeUrl = new URL(scriptUrl, location.href).href;
-      host.importScripts!(runtimeUrl);
-      create = host.PHYSX;
-      locateFile ??= (file: string) => new URL(file, runtimeUrl).href;
-    } else {
-      create = await new Promise<PhysXFactory>((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = scriptUrl;
-        script.onload = () => {
-          script.remove();
-          resolve(host.PHYSX);
-        };
-        script.onerror = () => {
-          script.remove();
-          reject(new Error(`Failed to load PhysX runtime: ${scriptUrl}`));
-        };
-        document.head.appendChild(script);
-      });
-    }
-    if (typeof create !== "function") throw new Error(`No PhysX factory was exported by ${scriptUrl}.`);
-    return create(locateFile ? { locateFile } : undefined);
+    const wasmUrl = override ?? capturedWasmUrls?.[simd ? 1 : 0] ?? getPackagedWasmUrl(simd);
+    const wasmModule = await loadWasmModule(wasmUrl);
+    this._init(await PhysXPhysics.createRuntime((imports) => WebAssembly.instantiate(wasmModule, imports)), simd);
   }
 
   private _init(physX: any, simd: boolean): void {
@@ -314,55 +311,45 @@ export class PhysXPhysics implements IPhysics {
 }
 
 // A classic script's URL is available only while its module is evaluating.
-const capturedRuntimeUrls =
+const capturedWasmUrls =
   typeof document !== "undefined" && document.currentScript?.getAttribute("src")
-    ? [getPackagedRuntimeUrls(false), getPackagedRuntimeUrls(true)]
+    ? ([getPackagedWasmUrl(false), getPackagedWasmUrl(true)] as const)
     : undefined;
 
-function isClassicWorker(host: { importScripts?: (...urls: string[]) => void }): boolean {
-  if (!host.importScripts) return false;
-  try {
-    // Module Workers expose importScripts but reject even an empty call.
-    host.importScripts();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function getPackagedRuntimeUrls(simd: boolean, useModule = false): [script: string, wasm: string] {
+function getPackagedWasmUrl(simd: boolean): string {
   return simd
-    ? [
-        useModule
-          ? new URL("../libs/physx.release.simd.mjs", import.meta.url).href
-          : new URL("../libs/physx.release.simd.js", import.meta.url).href,
-        new URL("../libs/physx.release.simd.wasm", import.meta.url).href
-      ]
-    : [
-        useModule
-          ? new URL("../libs/physx.release.mjs", import.meta.url).href
-          : new URL("../libs/physx.release.js", import.meta.url).href,
-        new URL("../libs/physx.release.wasm", import.meta.url).href
-      ];
+    ? new URL("../libs/physx.release.simd.wasm", import.meta.url).href
+    : new URL("../libs/physx.release.wasm", import.meta.url).href;
 }
 
-type PhysXFactory = (options?: { locateFile: (file: string) => string }) => Promise<any>;
+type PhysXFactory = (options: {
+  instantiateWasm: (
+    imports: WebAssembly.Imports,
+    receiveInstance: (instance: WebAssembly.Instance, module?: WebAssembly.Module) => void
+  ) => Record<string, never>;
+}) => Promise<any>;
+
+/**
+ * Custom WebAssembly instantiator passed to `PhysXPhysics.createRuntime()`.
+ */
+export type PhysXWasmInstantiator = (
+  imports: WebAssembly.Imports
+) => Promise<WebAssembly.Instance | WebAssembly.WebAssemblyInstantiatedSource>;
 
 /**
  * Custom loader returning a Promise that resolves to an instantiated PhysX module.
  * @remarks
- * Invoked with zero arguments inside `initialize()`. Compatible with Emscripten factories (`PHYSX`) and wrappers
- * configuring `instantiateWasm`, `wasmBinary`, or `locateFile`. Prefer `() => ...` when the factory is attached
- * lazily (for example after loading a mini-game subpackage).
+ * Invoked with zero arguments inside `initialize()`. Compatible with `PhysXPhysics.createRuntime()`, custom
+ * Emscripten factories, and deferred mini-game subpackage loaders (`() => ...`).
  */
 export type PhysXRuntimeLoader = () => Promise<any>;
 
 /**
- * Custom script URLs for the standard and SIMD PhysX runtimes.
+ * Custom WebAssembly binary URLs for the standard and SIMD PhysX runtimes.
  */
 export interface PhysXRuntimeUrls {
-  /** The URL of `PhysXRuntimeMode.WebAssembly` mode. */
+  /** The `.wasm` URL of `PhysXRuntimeMode.WebAssembly` mode. */
   wasmModeUrl?: string;
-  /** The URL of `PhysXRuntimeMode.WebAssemblySIMD` mode. */
+  /** The `.wasm` URL of `PhysXRuntimeMode.WebAssemblySIMD` mode. */
   wasmSIMDModeUrl?: string;
 }

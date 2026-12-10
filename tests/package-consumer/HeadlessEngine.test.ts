@@ -658,10 +658,15 @@ it("installs and resolves the headless engine and its PhysX runtime independentl
     expect(install.status, install.stdout + install.stderr).toBe(0);
     const physXPackage = join(directory, "node_modules/@galacean/engine-physics-physx");
     expect(existsSync(join(physXPackage, "libs"))).toBe(false);
-    const runtimeFiles = ["", ".simd"].flatMap((variant) =>
-      ["js", "mjs", "wasm"].map((extension) => `physx.release${variant}.${extension}`)
-    );
-    expect(readdirSync(join(physXPackage, "dist/libs")).sort()).toEqual(runtimeFiles.sort());
+    expect(readdirSync(join(physXPackage, "dist/libs")).sort()).toEqual([
+      "physx.release.simd.wasm",
+      "physx.release.wasm"
+    ]);
+    const browserModuleSource = readdirSync(join(physXPackage, "dist"))
+      .filter((name) => name.endsWith(".js") && name !== "main.js" && name !== "node.module.js")
+      .map((name) => readFileSync(join(physXPackage, "dist", name), "utf8"))
+      .join("\n");
+    expect(browserModuleSource).not.toMatch(/import\s*\(|createElement\(["']script["']\)|importScripts|node:fs|node:url/);
     for (const [load, runtime] of [
       ["require", "WebAssembly"],
       ["await import", "WebAssemblySIMD"]
@@ -669,12 +674,16 @@ it("installs and resolves the headless engine and its PhysX runtime independentl
       const script = `const { HeadlessEngine } = ${load}("@galacean/engine-rhi-null");
         const { BoxColliderShape, PBRMaterial, PrimitiveMesh, Ray, StaticCollider, Vector3 } = ${load}("@galacean/engine");
         const { PhysXPhysics, PhysXRuntimeMode } = ${load}("@galacean/engine-physics-physx");
-        HeadlessEngine.create({ physics: new PhysXPhysics(PhysXRuntimeMode.${runtime}) }).then(engine => {
+        HeadlessEngine.create({ physics: new PhysXPhysics(PhysXRuntimeMode.${runtime}) }).then(async engine => {
           if (PrimitiveMesh.createCuboid(engine, 2, 4, 6).bounds.max.y !== 2) throw Error("bounds");
           if (new PBRMaterial(engine).shader.name !== "PBR") throw Error("shader");
           const scene = engine.sceneManager.activeScene;
           scene.createRootEntity().addComponent(StaticCollider).addShape(new BoxColliderShape());
           if (!scene.physics.raycast(new Ray(new Vector3(0, 0, 2), new Vector3(0, 0, -1)))) throw Error("raycast");
+          const second = new PhysXPhysics(PhysXRuntimeMode.${runtime});
+          await second.initialize();
+          second.destroy();
+          if ("PHYSX" in globalThis) throw Error("global PHYSX leaked");
           engine.destroy();
           console.log("Physics package consumer completed");
         }).catch(error => { console.error(error); process.exitCode = 1; });`;
@@ -694,8 +703,8 @@ it("installs and resolves the headless engine and its PhysX runtime independentl
       source,
       'import { MeshRenderer, PrimitiveMesh } from "@galacean/engine";\n' +
         'import { HeadlessEngine } from "@galacean/engine-rhi-null";\n' +
-        'import { PhysXPhysics, PhysXRuntimeMode, type PhysXRuntimeLoader, type PhysXRuntimeUrls } from "@galacean/engine-physics-physx";\n' +
-        'async function run() { const e = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } }); const r = e.sceneManager.activeScene!.createRootEntity().addComponent(MeshRenderer); r.mesh = PrimitiveMesh.createCuboid(e, 1, 2, 3); const loader: PhysXRuntimeLoader = () => Promise.resolve({}); const urls: PhysXRuntimeUrls = { wasmModeUrl: "physx.js" }; void new PhysXPhysics(PhysXRuntimeMode.Auto, loader); void new PhysXPhysics(PhysXRuntimeMode.WebAssembly, urls); e.destroy(); }'
+        'import { PhysXPhysics, PhysXRuntimeMode, type PhysXRuntimeLoader, type PhysXRuntimeUrls, type PhysXWasmInstantiator } from "@galacean/engine-physics-physx";\n' +
+        'async function run() { const e = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } }); const r = e.sceneManager.activeScene!.createRootEntity().addComponent(MeshRenderer); r.mesh = PrimitiveMesh.createCuboid(e, 1, 2, 3); const instantiator: PhysXWasmInstantiator = (imports) => WebAssembly.instantiate(new Uint8Array(), imports); const loader: PhysXRuntimeLoader = () => PhysXPhysics.createRuntime(instantiator); const urls: PhysXRuntimeUrls = { wasmModeUrl: "physx.wasm" }; PhysXPhysics.setDefaultRuntimeLoader(loader); PhysXPhysics.setDefaultRuntimeLoader(null); void new PhysXPhysics(PhysXRuntimeMode.Auto, loader); void new PhysXPhysics(PhysXRuntimeMode.WebAssembly, urls); e.destroy(); }'
     );
     for (const resolution of ["Node16", "Bundler", "Node10"] as const) {
       const config = {

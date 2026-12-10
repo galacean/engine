@@ -25,23 +25,21 @@ const engine = await WebGLEngine.create({
 });
 ```
 
-The UMD, ESM, and CommonJS entries load the packaged runtime from `./libs/` beside the entry file. When self-hosting, copy `dist/libs/` alongside that file.
+The UMD, ESM, and CommonJS entries bundle the single shared PhysX JavaScript glue and load the packaged `.wasm` binaries from `./libs/` beside the entry file. Compiled `WebAssembly.Module` instances are cached per URL across repeated initializations. When self-hosting, copy `dist/libs/` alongside that entry file.
 
-In 2.0, direct npm imports and URLs on npm mirrors such as jsDelivr use `@galacean/engine-physics-physx/dist/libs/*`. The Galacean CDN serves `dist/` as the version root, so its runtime URLs use `<version>/libs/*`.
+In 2.0, direct npm imports and URLs on npm mirrors such as jsDelivr use `@galacean/engine-physics-physx/dist/libs/*.wasm`. The Galacean CDN serves `dist/` as the version root, so its WebAssembly URLs use `<version>/libs/*.wasm`.
 
-In Vite development, add `@galacean/engine-physics-physx` to `optimizeDeps.exclude` so the assets resolve relative to the package.
+In Vite development, add `@galacean/engine-physics-physx` to `optimizeDeps.exclude` so `new URL("./libs/*.wasm", import.meta.url)` resolves relative to the package (Vite production builds, Node.js, and module Workers require no extra configuration).
 
-Dedicated module Workers and Node.js use the packaged `.mjs` loader by default. Web pages and classic Workers use the `.js` loader. A classic Worker loading UMD with `importScripts()` requires an explicit loader URL.
+Web pages, module Workers, classic Workers, and Node.js all use the same packaged `.wasm` loader with zero script injection or global `PHYSX` pollution. A classic Worker loading UMD from another directory via `importScripts()` requires an explicit `.wasm` URL because HTML classic Workers expose no script-origin API equivalent to `document.currentScript` or `import.meta.url`.
 
-To host the runtime separately, set `wasmModeUrl` for standard WASM and `wasmSIMDModeUrl` for SIMD in the second constructor argument. Keep the `.wasm` from the same release beside its loader.
+To host the WebAssembly binaries separately, set `wasmModeUrl` for `physx.release.wasm` and `wasmSIMDModeUrl` for `physx.release.simd.wasm` in the second constructor argument.
 
-In a module Worker, pass an absolute loader URL for an override. For example, resolve a local loader relative to the Worker entry with `new URL("./physx/physx.release.mjs", import.meta.url).href`.
-
-For custom loading (such as mini-game subpackages, `WXWebAssembly`, or a preloaded `wasmBinary`), pass a `PhysXRuntimeLoader` callback (`() => Promise<any>`) as the second constructor argument. Wrap lazily attached globals in an arrow function (`() => ...`), and pass `PhysXRuntimeMode.WebAssemblySIMD` explicitly when the loader supplies the SIMD build.
+For custom instantiation (such as mini-game subpackages with `WXWebAssembly`/`TTWebAssembly`, or precompiled `WebAssembly.Module`), pass a `PhysXRuntimeLoader` callback (`() => Promise<any>`) as the second constructor argument—typically calling `PhysXPhysics.createRuntime(instantiateWasm)`—or register a host-wide default via `PhysXPhysics.setDefaultRuntimeLoader(loader)`. Pass `PhysXRuntimeMode.WebAssemblySIMD` explicitly when the custom loader supplies the SIMD build.
 
 ## Backend Notes
 
-PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise uses the standard build. Startup loads one JavaScript loader and its matching WASM binary, about 2.5 MiB for the standard build or 3.0 MiB for SIMD before compression.
+PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise uses the standard build. Startup fetches only the selected `.wasm` binary (about 2.35 MiB for standard or 2.81 MiB for SIMD uncompressed; ~0.95 MiB gzipped).
 
 | Feature                        | physics-physx |
 | ------------------------------ | ------------- |
