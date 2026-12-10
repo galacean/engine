@@ -23,7 +23,7 @@ export class WorkerPool<T = any, U = any> {
     const count = this.limitedCount;
     const promises = new Array<Promise<Worker>>(count);
     for (let i = 0; i < count; i++) {
-      promises.push(this._initWorker(i));
+      promises[i] = this._initWorker(i);
     }
     return Promise.all(promises);
   }
@@ -60,6 +60,7 @@ export class WorkerPool<T = any, U = any> {
     const workerItems = this._workerItems;
     for (let i = 0, n = workerItems.length; i < n; i++) {
       const workerItem = workerItems[i];
+      if (!workerItem) continue;
       workerItem.worker.terminate();
       workerItem.reject = null;
       workerItem.resolve = null;

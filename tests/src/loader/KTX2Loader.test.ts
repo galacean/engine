@@ -1,7 +1,7 @@
 import { GLCapabilityType, Texture2D, TextureFormat } from "@galacean/engine-core";
-import { KTX2Loader } from "@galacean/engine-loader";
+import { KTX2Loader, type KTX2RuntimeLoader } from "@galacean/engine-loader";
 import { WebGLEngine } from "@galacean/engine";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 let engine: WebGLEngine;
 
@@ -98,6 +98,88 @@ describe("ktx2 Loader test", function () {
     expect(texture2d.mipmapCount).to.be.equal(6);
     expect(texture2d.format).to.be.equal(TextureFormat.BC1);
     texture2d.destroy();
+  });
+
+  it("reuses compiled WebAssembly.Module across release() without external CDN fetches or script tags", async () => {
+    const basisWasmUrl = `${new URL("../../../packages/loader/dist/libs/basis_transcoder.wasm", import.meta.url).href}?cache-check=${Date.now()}`;
+    const headAppendSpy = vi.spyOn(document.head, "appendChild");
+    const bodyAppendSpy = vi.spyOn(document.body, "appendChild");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    let firstEngine: WebGLEngine | undefined;
+    let secondEngine: WebGLEngine | undefined;
+
+    KTX2Loader.release();
+    try {
+      firstEngine = await WebGLEngine.create({
+        canvas: document.createElement("canvas"),
+        ktx2Loader: { workerCount: 1, wasmUrl: basisWasmUrl }
+      });
+      const firstTex = await firstEngine.resourceManager.load<Texture2D>(texture2dKtx2Url);
+      expect(firstTex.width).toBe(32);
+      expect(firstTex.height).toBe(32);
+      firstTex.destroy();
+
+      KTX2Loader.release();
+
+      secondEngine = await WebGLEngine.create({
+        canvas: document.createElement("canvas"),
+        ktx2Loader: { workerCount: 0, wasmUrl: basisWasmUrl }
+      });
+      const secondTex = await secondEngine.resourceManager.load<Texture2D>(texture2dKtx2Url);
+      expect(secondTex.width).toBe(32);
+      expect(secondTex.height).toBe(32);
+      secondTex.destroy();
+
+      const wasmFetches = fetchSpy.mock.calls.filter(([input]) => String(input) === basisWasmUrl);
+      expect(wasmFetches).toHaveLength(1);
+      expect("BASIS" in globalThis).toBe(false);
+      expect(
+        [...headAppendSpy.mock.calls, ...bodyAppendSpy.mock.calls].filter(([node]) => node instanceof HTMLScriptElement)
+      ).toHaveLength(0);
+      expect(fetchSpy.mock.calls.some(([input]) => String(input).includes("mdn.alipayobjects.com"))).toBe(false);
+    } finally {
+      KTX2Loader.release();
+      firstEngine?.destroy();
+      secondEngine?.destroy();
+      headAppendSpy.mockRestore();
+      bodyAppendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("supports custom runtime loader via setDefaultRuntimeLoader", async () => {
+    const basisWasmUrl = new URL("../../../packages/loader/dist/libs/basis_transcoder.wasm", import.meta.url).href;
+    const basisGlueUrl = new URL("../../../packages/loader/dist/libs/basis_transcoder.mjs", import.meta.url).href;
+    const wasmBytes = await fetch(basisWasmUrl).then((res) => res.arrayBuffer());
+    const compiledModule = await WebAssembly.compile(wasmBytes);
+    const loader = vi.fn<KTX2RuntimeLoader>(async () => {
+      const createBasis = (await import(/* @vite-ignore */ basisGlueUrl)).default;
+      return new Promise<any>((resolve, reject) => {
+        const BasisModule: any = {
+          instantiateWasm(imports: WebAssembly.Imports, receiveInstance: (instance: WebAssembly.Instance) => void) {
+            WebAssembly.instantiate(compiledModule, imports).then(receiveInstance, reject);
+            return {};
+          },
+          onRuntimeInitialized: () => resolve(BasisModule),
+          onAbort: reject
+        };
+        createBasis(BasisModule);
+      });
+    });
+
+    KTX2Loader.release();
+    KTX2Loader.setDefaultRuntimeLoader(loader);
+    try {
+      const texture2d = await engine.resourceManager.load<Texture2D>(texture2dKtx2Url);
+      expect(texture2d.width).toBe(32);
+      expect(texture2d.height).toBe(32);
+      expect(loader).toHaveBeenCalledTimes(1);
+      expect("BASIS" in globalThis).toBe(false);
+      texture2d.destroy();
+    } finally {
+      KTX2Loader.release();
+      KTX2Loader.setDefaultRuntimeLoader(null);
+    }
   });
 });
 

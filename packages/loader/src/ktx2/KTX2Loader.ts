@@ -21,10 +21,12 @@ import { ColorModel, DFDTransferFunction, KTX2Container } from "./KTX2Container"
 import { KTX2TargetFormat } from "./KTX2TargetFormat";
 import { TranscodeResult } from "./transcoder/AbstractTranscoder";
 import { BinomialLLCTranscoder } from "./transcoder/BinomialLLCTranscoder";
+import { KTX2RuntimeLoader } from "./transcoder/BinomialLLCWorkerCode";
 
 @resourceLoader(AssetType.KTX2, ["ktx2"])
 export class KTX2Loader extends Loader<Texture2D | TextureCube> {
   private static _binomialLLCTranscoder: BinomialLLCTranscoder | null;
+  private static _defaultRuntimeLoader: KTX2RuntimeLoader | null = null;
   private static _priorityFormats = {
     [ColorModel.ETC1S]: [
       KTX2TargetFormat.ETC,
@@ -79,6 +81,14 @@ export class KTX2Loader extends Loader<Texture2D | TextureCube> {
   static release(): void {
     if (this._binomialLLCTranscoder) this._binomialLLCTranscoder.destroy();
     this._binomialLLCTranscoder = null;
+  }
+
+  /**
+   * Registers or clears the default Basis runtime loader for KTX2 transcoding.
+   * @param loader - Custom loader returning a Promise that resolves to a Basis transcoder module, or `null` to restore the packaged loader
+   */
+  static setDefaultRuntimeLoader(loader: KTX2RuntimeLoader | null): void {
+    this._defaultRuntimeLoader = loader;
   }
 
   /** @internal */
@@ -189,8 +199,13 @@ export class KTX2Loader extends Loader<Texture2D | TextureCube> {
     return null;
   }
 
-  private static _getBinomialLLCTranscoder(workerCount: number = 4) {
-    return (this._binomialLLCTranscoder ??= new BinomialLLCTranscoder(workerCount));
+  private static _getBinomialLLCTranscoder(
+    workerCount: number = 4,
+    wasmUrl?: string,
+    glueUrl?: string,
+    runtimeLoader: KTX2RuntimeLoader | undefined = this._defaultRuntimeLoader ?? undefined
+  ) {
+    return (this._binomialLLCTranscoder ??= new BinomialLLCTranscoder(workerCount, wasmUrl, glueUrl, runtimeLoader));
   }
 
   private static _getEngineTextureFormat(
@@ -222,7 +237,8 @@ export class KTX2Loader extends Loader<Texture2D | TextureCube> {
 
   override initialize(_: Engine, configuration: EngineConfiguration): Promise<void> | void {
     if (configuration.ktx2Loader) {
-      return KTX2Loader._getBinomialLLCTranscoder(configuration.ktx2Loader.workerCount).init();
+      const { workerCount, wasmUrl, glueUrl, runtimeLoader } = configuration.ktx2Loader;
+      return KTX2Loader._getBinomialLLCTranscoder(workerCount, wasmUrl, glueUrl, runtimeLoader).init();
     }
   }
 
@@ -299,6 +315,12 @@ declare module "@galacean/engine-core" {
     ktx2Loader?: {
       /** Worker count for transcoder, default is 4. */
       workerCount?: number;
+      /** Custom URL for `basis_transcoder.wasm`. */
+      wasmUrl?: string;
+      /** Custom URL for the Basis JavaScript glue (`basis_transcoder.mjs` in ESM/Node, `basis_transcoder.js` in classic UMD). */
+      glueUrl?: string;
+      /** Custom loader returning a Promise that resolves to a Basis transcoder module. */
+      runtimeLoader?: KTX2RuntimeLoader;
     };
   }
 }

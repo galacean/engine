@@ -278,10 +278,11 @@ function sanitizeEmscriptenGlue(code, exportVar, parse) {
       }
     }
     if (node.type === "IfStatement") {
-      if (
-        node.test?.type === "Identifier" &&
-        (node.test.name === "ENVIRONMENT_IS_NODE" || node.test.name === "_scriptDir")
-      ) {
+      if (node.test?.type === "Identifier" && node.test.name === "_scriptDir" && !node.alternate) {
+        edits.push([node.start, node.end, ""]);
+        return;
+      }
+      if (node.test?.type === "Identifier" && node.test.name === "ENVIRONMENT_IS_NODE") {
         edits.push([node.consequent.start, node.consequent.end, "{}"]);
         if (node.alternate) walk(node.alternate);
         return;
@@ -326,23 +327,57 @@ function sanitizeEmscriptenGlue(code, exportVar, parse) {
   return { classic, esm };
 }
 
-function attachRuntimeAssets(build, { location, pkgJson, emitAssets }) {
-  const { assetDirectory, emscriptenGlue } = pkgJson;
-  if (!assetDirectory) return build;
-
-  const glueByPath = new Map();
-  if (emscriptenGlue) {
-    for (const [rel, exportVar] of Object.entries(emscriptenGlue)) {
-      glueByPath.set(path.resolve(location, rel), exportVar);
+function collectRuntimeAssetSources(location, pkgJson, type) {
+  const sources = [{ location, pkgJson }];
+  // UMD and bundled entries inline workspace dependencies (e.g. @galacean/engine inlining @galacean/engine-loader).
+  if (type === "umd" || type === "bundled") {
+    const depNames = Object.keys(pkgJson.dependencies ?? {});
+    for (let i = 0; i < depNames.length; i++) {
+      const depPkg = pkgs.find((item) => item.pkgJson.name === depNames[i]);
+      if (depPkg && depPkg.pkgJson.assetDirectory) {
+        sources.push(depPkg);
+      }
     }
   }
-  const sourceDirectory = path.join(location, assetDirectory);
-  const urlPattern = new RegExp(`new URL\\((["'])(?:\\.\\.\\/)+${assetDirectory}\\/`, "g");
+  return sources;
+}
+
+function attachRuntimeAssets(build, { location, pkgJson, type, emitAssets }) {
+  const sources = collectRuntimeAssetSources(location, pkgJson, type);
+  const glueByPath = new Map();
+  const assetDirs = [];
+
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i];
+    if (src.pkgJson.emscriptenGlue) {
+      for (const [rel, exportVar] of Object.entries(src.pkgJson.emscriptenGlue)) {
+        glueByPath.set(path.resolve(src.location, rel), exportVar);
+      }
+    }
+    if (src.pkgJson.assetDirectory) {
+      assetDirs.push({
+        assetDirectory: src.pkgJson.assetDirectory,
+        sourceDirectory: path.join(src.location, src.pkgJson.assetDirectory)
+      });
+    }
+  }
+  if (assetDirs.length === 0) return build;
+
+  const uniqueDirNames = [...new Set(assetDirs.map((d) => d.assetDirectory))];
+  const urlPatterns = uniqueDirNames.map((name) => ({
+    name,
+    pattern: new RegExp(`new URL\\((["'])(?:\\.\\.\\/)+${name}\\/`, "g")
+  }));
   build.plugins.push({
     name: "package-asset-urls",
     transform(code) {
-      if (!code.includes(`${assetDirectory}/`)) return null;
-      const next = code.replace(urlPattern, `new URL($1./${assetDirectory}/`);
+      let next = code;
+      for (let i = 0; i < urlPatterns.length; i++) {
+        const { name, pattern } = urlPatterns[i];
+        if (next.includes(`${name}/`)) {
+          next = next.replace(pattern, `new URL($1./${name}/`);
+        }
+      }
       return next === code ? null : { code: next, map: null };
     },
     renderDynamicImport({ format, targetModuleId }) {
@@ -357,27 +392,32 @@ function attachRuntimeAssets(build, { location, pkgJson, emitAssets }) {
     build.plugins.push({
       name: "package-assets",
       buildStart() {
-        this.addWatchFile(sourceDirectory);
-        fs.rmSync(path.join(location, "dist", assetDirectory), { recursive: true, force: true });
+        for (let i = 0; i < assetDirs.length; i++) {
+          this.addWatchFile(assetDirs[i].sourceDirectory);
+          fs.rmSync(path.join(location, "dist", assetDirs[i].assetDirectory), { recursive: true, force: true });
+        }
       },
       generateBundle({ format }) {
         if (format === "cjs") return;
-        for (const filename of fs.readdirSync(sourceDirectory)) {
-          const abs = path.resolve(sourceDirectory, filename);
-          const exportVar = glueByPath.get(abs);
-          if (exportVar) {
-            const stem = filename.replace(/\.js$/, "");
-            const { classic, esm } = sanitizeEmscriptenGlue(fs.readFileSync(abs, "utf8"), exportVar, (src) =>
-              this.parse(src)
-            );
-            this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.js`, source: classic });
-            this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.mjs`, source: esm });
-          } else {
-            this.emitFile({
-              type: "asset",
-              fileName: `${assetDirectory}/${filename}`,
-              source: fs.readFileSync(abs)
-            });
+        for (let i = 0; i < assetDirs.length; i++) {
+          const { assetDirectory, sourceDirectory } = assetDirs[i];
+          for (const filename of fs.readdirSync(sourceDirectory)) {
+            const abs = path.resolve(sourceDirectory, filename);
+            const exportVar = glueByPath.get(abs);
+            if (exportVar) {
+              const stem = filename.replace(/\.js$/, "");
+              const { classic, esm } = sanitizeEmscriptenGlue(fs.readFileSync(abs, "utf8"), exportVar, (src) =>
+                this.parse(src)
+              );
+              this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.js`, source: classic });
+              this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.mjs`, source: esm });
+            } else {
+              this.emitFile({
+                type: "asset",
+                fileName: `${assetDirectory}/${filename}`,
+                source: fs.readFileSync(abs)
+              });
+            }
           }
         }
       }
@@ -389,7 +429,9 @@ function attachRuntimeAssets(build, { location, pkgJson, emitAssets }) {
 function makeRollupConfig({ location, pkgJson, type, compress = true }) {
   const nodeEntryPath = path.join(location, "src/node.ts");
   const hasNodeEntry = type === "module" && fs.existsSync(nodeEntryPath);
-  const emitAssets = type === "module" || (BUILD_TYPE === "UMD" && compress);
+  const emitAssets =
+    type === "module" ||
+    (compress && (BUILD_TYPE === "UMD" || BUILD_TYPE === "BUNDLED" || (!pkgJson.assetDirectory && type === "umd")));
 
   if (!hasNodeEntry) {
     const build = config({ location, pkgJson })[type](compress);

@@ -30,6 +30,7 @@ export type { PrimitiveMeshAsset } from "./PrimitiveMeshAsset";
 export { parseSingleKTX } from "./compressed-texture";
 export * from "./gltf";
 export { KTX2Loader } from "./ktx2/KTX2Loader";
+export type { KTX2RuntimeLoader } from "./ktx2/transcoder/BinomialLLCWorkerCode";
 export { KTX2TargetFormat } from "./ktx2/KTX2TargetFormat";
 export * from "./resource-deserialize";
 export * from "./prefab/PrefabResource";
