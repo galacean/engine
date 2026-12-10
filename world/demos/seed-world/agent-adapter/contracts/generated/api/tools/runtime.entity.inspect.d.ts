@@ -8,7 +8,7 @@ declare global {
     interface RuntimeEntityApi {
       /**
        * 调用入口：await tools.runtime.entity.inspect(input)
-       * 按 Engine instanceId 批量读取 1 到 32 个节点的当前名称、父节点、组件 ID、局部变换、最多 16 级的 entityPath 及真实作者映射，按输入顺序返回 items。截图只冻结像素身份，不保存历史节点结构；alive 表示原对象当前是否存活。父子关系不是业务所有权，修改前依据实际组件契约确认目标。
+       * 按 Engine instanceId 批量读取 1 到 32 个节点的当前名称、父节点、组件 ID、局部与世界变换、最多 16 级的 entityPath 及真实作者映射，按输入顺序返回 items。截图只冻结像素身份，不保存历史节点结构；alive 表示原对象当前是否存活。父子关系不是业务所有权，修改前依据实际组件契约确认目标。
        * @param input - 使用命中或查询实际返回的 Engine instanceId（数值）。运行时 ID 与编辑态 ID 不可互换，不从名称猜测身份。
        * @returns 主线程 Engine 的可序列化事实，Worker 不持有 Engine 对象。运行时对象销毁后 ID 不复用；alive=false 时不得对替代对象执行原指令。authoring 仅在原生投影确有映射时返回；缺失不代表应改父节点或直接销毁渲染对象。
        */
@@ -29,7 +29,10 @@ declare global {
               childCount: number;
               components: Array<number>;
               active: boolean;
+              /** 相对父节点的局部坐标 [x, y, z]（米）。 */
               position: Array<number>;
+              /** 世界坐标 [x, y, z]（米）。 */
+              worldPosition: Array<number>;
               rotation: Array<number>;
               scale: Array<number>;
               /** 以当前节点结尾的运行时实体路径（entity.inspect 返回），最多返回 16 级，按祖先到后代排序。 */

@@ -60,6 +60,7 @@ it("uses Engine instanceId and discovers current hierarchy without a scene captu
       components: ["Behavior"]
     }
   ]);
+  f.root.transform.setPosition(10, 2, -5);
   f.child.transform.setPosition(3, 0, 0);
   const node = f.inspection.inspectEntity(target.entityId);
   expect(node).toMatchObject({
@@ -68,6 +69,7 @@ it("uses Engine instanceId and discovers current hierarchy without a scene captu
     entity: {
       parentId: f.root.instanceId,
       position: [3, 0, 0],
+      worldPosition: [13, 2, -5],
       entityPath: target.entityPath
     }
   });

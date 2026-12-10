@@ -114,7 +114,7 @@ for (let i = 0; i < entityIds.length; i += 32) {
 
 用户说的“墙的颜色”是抹灰面：例如“换成白墙”“刷成奶油黄”。在一次 execute 中完成：
 
-1. 先确定房屋组的 Source 身份。用 `pick` 命中墙体后，命中的运行时节点本身通常没有作者映射；用 `runtime.entity.inspect` 沿 `parentId` 向上找，直到找到带作者映射的建筑组节点，或者直接复用已有引用。构件不挂在组节点上，层级是：组节点 → 唯一子节点（group-node）→ 各构件节点（part-node）。抹灰节点 id 以 `-plaster"]` 结尾。对这个节点用 `editor.component.query` 找到 `BuildingPartComponent`，再用 `editor.component.read` 读出它的 `definition`。
+1. 先确定房屋组的 Source 身份。用 `pick` 命中墙体后，命中的运行时节点本身通常没有作者映射；用 `runtime.entity.inspect` 沿 `parentId` 向上找，直到找到带作者映射的外层建筑组帧实体（`building-group:[...]`），或者直接复用已有引用。`BuildingGroupComponent` 与构件均不挂在外层帧实体上，层级是：外层帧实体（`building-group:[...]`）→ 唯一子节点（`group-node`，挂载 `BuildingGroupComponent`）→ 各构件节点（`part-node`，挂载 `BuildingPartComponent`）。**不要手拼嵌套转义的节点 ID**，直接对帧实体调用 `editor.entity.read` 沿 `children` 逐级取精确 ID。抹灰节点 id 以 `-plaster"]` 结尾。对这个节点用 `editor.component.query` 找到 `BuildingPartComponent`，再用 `editor.component.read` 读出它的 `definition`。
 2. 只改 `definition.algorithm.params.unitParams`，写入 `{ wear: 0, color: 4, colorRgb: [r, g, b] }`；其余字段原样保留。用 `editor.component.update({ scene, id, props: { definition } })` 写回。
 3. 按[检查本次发布](#检查本次发布)确认生成完成后就汇报，不要逐档试色，也不要为了比色反复拍照。
 
@@ -122,7 +122,7 @@ for (let i = 0; i < entityIds.length; i += 32) {
 
 ## 修改已有建筑的屋顶高度、墙高或木墙
 
-- **修改屋顶高度、坡度或挑檐**。保留现有坡面时，在组节点的 `BuildingGroupComponent.definition.shared.house.roof` 修改共享参数。`roof.height` 是 `0..1` 的比例，默认 `0.35`。跨越平顶阈值（`0.1`），或进入、退出、旋转双坡人字顶时，先根据新参数生成匹配的屋顶构件与连接，再替换受影响的构件。双坡人字顶使用 `ridge_length: 1`，由 `ridge_direction` 决定哪两面有坡。整栋墙高使用组上的 `shared.house.height`（米）。
+- **修改屋顶高度、坡度或挑檐**。保留现有坡面时，在唯一子节点（`group-node`）的 `BuildingGroupComponent.definition.shared.house.roof` 修改共享参数。`roof.height` 是 `0..1` 的比例，默认 `0.35`。跨越平顶阈值（`0.1`），或进入、退出、旋转双坡人字顶时，先根据新参数生成匹配的屋顶构件与连接，再替换受影响的构件；替换构件时注意：`BuildingPartComponent` 的 `connections` 位于组件顶层 `props.connections`（不在 `definition` 内，删除 `parapet` 等构件时须同步清理 `plaster` 等关联构件顶层 `props.connections` 中的失效端点），新建构件的 `props.frame` 须指向外层帧实体 `{ $entity: "<building-group:[...]>" }`（非 `group-node`），且 `building.generate` 输出组件不含 `entity` 字段。双坡人字顶使用 `ridge_length: 1`，由 `ridge_direction` 决定哪两面有坡。整栋墙高使用 `group-node` 上的 `shared.house.height`（米）。
 - **把已有墙面换成木墙**。在房屋组的 `shared.brick` 使用 `{ source: "wooden_plank", bounds: { min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] }, scale: [0.32, 5, 0.3944], range: { min: [0.5, 0.001, 0.1], max: [1.5, 1, 3] } }`。若 `shared.house.wallUnit` 使用自定义尺寸 `{width, height, depth}`，将 `scale` 按顺序乘以 `depth / 0.1`、`width / 0.5`、`height / 0.4375`。`shared.courses` 使用 `{ type: "boardCourses", params: { footprint: shared.house.wallUnit } }`，颜色写入 `shared.appearance.wood`（`0..10`）。若抹灰遮住木墙，将抹灰节点上 `BuildingPartComponent.enabled` 设为 `false`。
 
 ## 完成判定与停止规则

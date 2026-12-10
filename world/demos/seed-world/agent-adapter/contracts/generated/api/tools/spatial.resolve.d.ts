@@ -8,15 +8,35 @@ declare global {
     interface SpatialApi {
       /**
        * 调用入口：await tools.spatial.resolve(input)
-       * 批量将相对空间描述解析成可直接传给其他 API 的确定 Target。
+       * 批量将相对空间描述解析成确定世界坐标 Target。
        * @param input - 1 到 16 个包含锚点、关系和放置规则的 Target。
-       * @returns 按输入顺序返回 items，每项均可直接作为后续地景或导航 API 的 target 参数；不要再包裹、拆解或改写。
+       * @returns 按输入顺序返回 items，每项既可直接作为后续地景或导航 API 的 target 参数，也可直接读取 item.anchor.{x,y,z} 取得已解析的世界坐标。
        */
       resolve(input: {
         /** 要解析的 1 到 16 个空间目标。 元素数量：1 到 16。 */
         targets: Array<Target>;
       }): Promise<{
-        items: Array<Target>;
+        items: Array<{
+            /** 已解析的确定世界坐标（米）；传给 spatial.check 或 editor.entity.create 等原生编辑时可直接读取 x、y、z。 */
+            anchor: {
+              kind: "position";
+              x: number;
+              y: number;
+              z: number;
+            };
+            frame: "world";
+            origin: "surface";
+            relation: {
+              kind: "at";
+            } | {
+              kind: "around";
+              radiusMetres: number;
+            };
+            placement: {
+              snapTo: "none";
+              collision: "avoid" | "allow";
+            };
+          }>;
       }>;
     }
   }

@@ -60,7 +60,7 @@ description: 查询、生成、控制世界中的动物，或调整动物种群�
 
 ## 生成新动物
 
-用户要一种新动物（例如狗）时，用名称或别名调用 `tools.animals.catalog`（结果位于 `items`），取得注册的 `typeId` 和可选的 `appearanceId`。目录包含全部 14 个 Cute Zoo 模型和 100 个低多边形模型，按 `speciesId` 分组。在目录中不代表场景中存在，也不代表有固定默认数量。系统停用时也能读取目录，读取不会下载模型。若目录中无匹配物种（如用户要求未收录的动物），直接如实说明目录暂无该动物，不要反复搜云端模型库或用其他动物替代。
+用户要一种新动物（例如狗）时，用名称或别名调用 `tools.animals.catalog({ search })`（结果位于 `items`），取得注册的 `typeId` 和可选的 `appearanceId`。目录包含全部 14 个 Cute Zoo 模型和 100 个低多边形模型，按 `speciesId` 分组。在目录中不代表场景中存在，也不代表有固定默认数量。系统停用时也能读取目录，读取不会下载模型。若目录中无匹配物种（如用户要求未收录的动物），直接如实说明目录暂无该动物，不要反复搜云端模型库或用其他动物替代。
 
 目录概览用 `tools.animals.catalog({view:"summary"})`，结果不含资源 URL。`summary` 中的 total、speciesCount 和 appearanceCount 覆盖所有匹配项，`returned` 只描述当前页。总结时不要截取序列化的 JSON。选取事实，并保留它们的范围和分页信息。
 
@@ -70,7 +70,7 @@ description: 查询、生成、控制世界中的动物，或调整动物种群�
 - 运行时自行解析 HTTPS 模型和共享贴图 URL。不要编造或传入 URL。
 - 重复请求是幂等的。意图不同时使用新的 `requestId`。
 - 这只增加一个动物身份，不会重新生成已有动物，也不会改变初始化数量。
-- 默认在观察者 12 米内查找，要求在地图内、栖息地兼容，避开地形障碍和动物占地。放置失败会被报告，不会扩大栖息地范围。
+- 默认在观察者 12 米内查找，也可传入可选 `position: { x, z }` 指定落点，要求在地图内、栖息地兼容，避开地形障碍和动物占地。放置失败会被报告，不会扩大栖息地范围。
 - accepted 表示已持久保存；仅需召唤且不立即用 `describe`/`command` 控制行为时可直接汇报完成，无需额外 `animals.query` 等待加载。需立即控制行为时，再查询返回的 id 等待 `loaded` 和 `visible`。
 - 宿主停用或未就绪时，生成请求会被拒绝。
 - `editor.history.undo`（见[原生编辑 API](declare/editor/native/api.d.ts)）不会撤销 spawn。持久的初始数量通过 `tools.animals.config.update` 配置。

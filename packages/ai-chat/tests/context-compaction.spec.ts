@@ -298,7 +298,7 @@ describe("compaction contract", () => {
       { role: "assistant", content: "done" }
     );
     // Below default 80k threshold, completeTurn leaves messages untouched.
-    context.completeTurn();
+    context.completeTurn(undefined, { protectRecentTurns: 0 });
     expect(context.active[2].content).toBe(bigDecl);
 
     // Above threshold, static declare/skills read is trimmed while user note stays intact.
@@ -326,7 +326,7 @@ describe("compaction contract", () => {
       { role: "tool", toolCallId: "l1", content: lookupReply },
       { role: "assistant", content: "done" }
     );
-    context.completeTurn();
+    context.completeTurn(undefined, { protectRecentTurns: 0 });
     const trimmed = context.compactCompletedTurnReads(2000, 1000);
     expect(trimmed).toBe(1);
     const compactedContent = String(context.active[2].content);
@@ -366,7 +366,7 @@ describe("compaction contract", () => {
         content: `<lookup_execute_api apis="${apis.join(", ")}">\n<dependency path="declare/editor/native/api.d.ts#editor.entity.create">\n1: ${"a".repeat(4_000)}\n</dependency>`
       }
     );
-    context.completeTurn();
+    context.completeTurn(undefined, { protectRecentTurns: 0 });
 
     const batches = [...String(context.active[1].content).matchAll(/lookup_execute_api\(\{ apis: (\[[^\n]+\]) \}\)/g)]
       .map((match) => nativeFileSchemas.lookup_execute_api.parse({ apis: JSON.parse(match[1]) }).apis);
@@ -385,5 +385,28 @@ describe("compaction contract", () => {
     expect(context.stripReasoningContent()).toBe(true);
     expect(context.active[1]).not.toHaveProperty("reasoningContent");
     expect(context.stripReasoningContent()).toBe(false);
+  });
+
+  it("protects the most recent completed turn's skill reads while trimming older turns and scales threshold by triggerTokens", () => {
+    const context = new AgentContextTranscript();
+    const turn1Read = `<path>skills/building/references/planning.md</path>\n<type>file</type>\n<content>\n1: ${"a".repeat(45_000)}\n</content>`;
+    const turn2Read = `<path>skills/spatial/SKILL.md</path>\n<type>file</type>\n<content>\n1: ${"b".repeat(45_000)}\n</content>`;
+    context.push(
+      { role: "user", content: "turn 1" },
+      { role: "tool", toolCallId: "r1", content: turn1Read },
+      { role: "assistant", content: "done 1" },
+      { role: "user", content: "turn 2" },
+      { role: "tool", toolCallId: "r2", content: turn2Read },
+      { role: "assistant", content: "done 2" }
+    );
+    // With 92k triggerTokens (~165.6k char threshold), 90k chars stays untouched.
+    context.completeTurn(undefined, { triggerTokens: 92_000 });
+    expect(context.active[1].content).toBe(turn1Read);
+    expect(context.active[4].content).toBe(turn2Read);
+
+    // With default 80k char threshold, older turn 1 is trimmed while the most recent turn 2 stays intact.
+    context.completeTurn();
+    expect(String(context.active[1].content)).toContain("Omitted large read from an earlier completed turn");
+    expect(context.active[4].content).toBe(turn2Read);
   });
 });

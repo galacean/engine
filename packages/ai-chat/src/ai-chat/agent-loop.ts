@@ -391,7 +391,9 @@ export class AgentLoop {
       if (sessionOwnedTranscript) {
         const hadPriorTurn = transcript.activeLength > 0;
         const previousTurnFallback = control?.previousTurnFallbackMessage;
-        transcript.completeTurn(previousTurnFallback ? `[任务已终止]\n${previousTurnFallback}` : undefined);
+        transcript.completeTurn(previousTurnFallback ? `[任务已终止]\n${previousTurnFallback}` : undefined, {
+          triggerTokens: contextCompaction.triggerTokens
+        });
         if (hadPriorTurn && previousTurnFallback) {
           appendTranscript({
             role: "user",
@@ -806,7 +808,9 @@ export class AgentLoop {
             };
             // Terminal consumers seal their trace here; include resource cleanup first.
             releaseImages();
-            if (sessionOwnedTranscript) transcript.completeTurn();
+            if (sessionOwnedTranscript) {
+              transcript.completeTurn(undefined, { triggerTokens: contextCompaction.triggerTokens });
+            }
             this.#emit({ type: "task_completed", taskId, result });
             return result;
           }

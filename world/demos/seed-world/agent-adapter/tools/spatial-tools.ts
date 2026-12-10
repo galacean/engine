@@ -257,16 +257,37 @@ export const spatialCheckContract = defineSeedWorldApiContract({
   })
 });
 
+const resolvedSpatialTargetSchema = z.strictObject({
+  anchor: z
+    .strictObject({
+      kind: z.literal("position"),
+      x: z.number(),
+      y: z.number(),
+      z: z.number()
+    })
+    .describe("已解析的确定世界坐标（米）；传给 spatial.check 或 editor.entity.create 等原生编辑时可直接读取 x、y、z。"),
+  frame: z.literal("world"),
+  origin: z.literal("surface"),
+  relation: z.union([
+    z.strictObject({ kind: z.literal("at") }),
+    z.strictObject({ kind: z.literal("around"), radiusMetres: z.number().positive() })
+  ]),
+  placement: z.strictObject({
+    snapTo: z.literal("none"),
+    collision: z.enum(["avoid", "allow"])
+  })
+});
+
 export const spatialResolveContract = defineSeedWorldApiContract({
   name: "spatial.resolve", effect: "read", domain: "spatial",
-  description: "批量将相对空间描述解析成可直接传给其他 API 的确定 Target。",
+  description: "批量将相对空间描述解析成确定世界坐标 Target。",
   inputDescription: "1 到 16 个包含锚点、关系和放置规则的 Target。",
-  outputDescription: "按输入顺序返回 items，每项均可直接作为后续地景或导航 API 的 target 参数；不要再包裹、拆解或改写。",
+  outputDescription: "按输入顺序返回 items，每项既可直接作为后续地景或导航 API 的 target 参数，也可直接读取 item.anchor.{x,y,z} 取得已解析的世界坐标。",
   input: z.strictObject({
     targets: z.array(spatialTargetSchema).min(1).max(16).describe("要解析的 1 到 16 个空间目标。")
   }),
   output: z.strictObject({
-    items: z.array(spatialTargetSchema)
+    items: z.array(resolvedSpatialTargetSchema)
   })
 });
 
