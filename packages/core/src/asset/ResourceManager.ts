@@ -347,8 +347,7 @@ export class ResourceManager {
     // Parse url
     const { assetBaseURL, queryPath } = this._parseURL(item.url);
     const paths = queryPath ? this._parseQueryPath(queryPath) : [];
-    const reserved =
-      queryPath && paths.find((key) => key === "constructor" || key === "prototype" || key === "__proto__");
+    const reserved = paths.find((key) => RESERVED_SUB_ASSET_KEYS.has(key));
     if (reserved)
       return new AssetPromise((_, reject) => reject(new Error("Reserved sub-asset path member: " + reserved)));
 
@@ -517,11 +516,10 @@ export class ResourceManager {
     }
   }
 
-  private _getResolveResource(resource: any, paths: string[]): any {
-    let subResource = resource;
+  private _getResolveResource<T>(resource: unknown, paths: string[]): T {
+    let subResource: unknown = resource;
     for (let i = 0, n = paths.length; i < n; i++) {
-      const path = paths[i];
-      subResource = subResource?.[path];
+      subResource = subResource != null ? Reflect.get(Object(subResource), paths[i]) : undefined;
       if (
         typeof subResource === "function" ||
         subResource instanceof Engine ||
@@ -535,7 +533,7 @@ export class ResourceManager {
         throw new Error(`Sub-asset path does not exist: ${paths.join(".")}`);
       }
     }
-    return subResource;
+    return subResource as T;
   }
 
   private _getLoadingKey(url: string): string {
@@ -672,6 +670,7 @@ export function resourceLoader(assetType: string, extNames: string[], useCache: 
 }
 
 const charCodeOfDot = ".".charCodeAt(0);
+const RESERVED_SUB_ASSET_KEYS = new Set(["constructor", "prototype", "__proto__"]);
 const reEscapeChar = /\\(\\)?/g;
 const rePropName = RegExp(
   // Match anything that isn't a dot or bracket.
