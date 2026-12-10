@@ -385,46 +385,48 @@ describe("Prefab instance overrides", () => {
     delete engine.resourceManager._objectPool["nested.prefab"];
   });
 
-  it("should override component props via componentProps", async () => {
-    const nestedPrefabData: PrefabFile = {
+  it("applies a nested component override only for a numeric selector index", async () => {
+    const toURL = (data: unknown) =>
+      URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+    const nestedPath = "nested-cp.prefab";
+    const nestedURL = toURL({
       version: "2.0",
       refs: [],
+      root: 0,
       entities: [{ name: "root", components: [0] }],
-      components: [{ type: "MeshRenderer" }],
-      root: 0
-    };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-cp.prefab", nestedPrefabData);
-    // @ts-ignore
-    engine.resourceManager._objectPool["nested-cp.prefab"] = nestedPrefab;
-
-    const outerPrefabData: PrefabFile = {
-      version: "2.0",
-      refs: [{ url: "nested-cp.prefab" }],
-      entities: [
-        { name: "outerRoot", children: [1] },
-        {
-          instance: {
-            asset: 0,
-            overrides: {
-              componentProps: [{ path: [], selector: { type: "MeshRenderer", index: 0 }, props: { enabled: false } }]
+      components: [{ type: "MeshRenderer" }]
+    });
+    const outerURL = (index: number | string) =>
+      toURL({
+        version: "2.0",
+        refs: [{ url: nestedPath }],
+        root: 0,
+        components: [],
+        entities: [
+          {
+            instance: {
+              asset: 0,
+              overrides: {
+                componentProps: [{ path: [], selector: { type: "MeshRenderer", index }, props: { enabled: false } }]
+              }
             }
           }
-        }
-      ],
-      components: [],
-      root: 0
-    };
-
-    const outerPrefab = await PrefabParser.parse(engine, "outer-cp.prefab", outerPrefabData);
-    const root = outerPrefab.instantiate();
-
-    const instanceEntity = root.children[0];
-    const meshRenderer = instanceEntity.getComponent(MeshRenderer);
-    expect(meshRenderer.enabled).toBe(false);
-
-    root.destroy();
-    // @ts-ignore
-    delete engine.resourceManager._objectPool["nested-cp.prefab"];
+        ]
+      });
+    const validURL = outerURL(0);
+    const invalidURL = outerURL("0");
+    const manager = engine.resourceManager;
+    try {
+      manager.registerVirtualResources([{ virtualPath: nestedPath, path: nestedURL, type: AssetType.Prefab }]);
+      await expect(manager.load({ type: AssetType.Prefab, url: invalidURL })).rejects.toThrow("non-negative integer");
+      const prefab = await manager.load<PrefabResource>({ type: AssetType.Prefab, url: validURL });
+      const root = prefab.instantiate();
+      expect(root.getComponent(MeshRenderer)!.enabled).toBe(false);
+      root.destroy();
+    } finally {
+      manager.unregisterVirtualResources([nestedPath]);
+      for (const url of [nestedURL, validURL, invalidURL]) URL.revokeObjectURL(url);
+    }
   });
 
   it("should apply component override props and calls from the same schema", async () => {

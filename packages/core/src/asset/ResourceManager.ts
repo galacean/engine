@@ -213,8 +213,8 @@ export class ResourceManager {
   _onSubAssetSuccess<T>(remoteAssetBaseURL: string, assetSubPath: string, value: T): void {
     const subAssetPromiseCallbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= Object.create(null));
     const subPromiseCallback = subAssetPromiseCallbacks[assetSubPath];
-    if (subPromiseCallback) {
-      subPromiseCallback.resolve!(value);
+    if (typeof subPromiseCallback === "function") {
+      subPromiseCallback(value);
     } else {
       subAssetPromiseCallbacks[assetSubPath] = {
         resolvedValue: value
@@ -346,14 +346,11 @@ export class ResourceManager {
     item.url = item.url ?? item.urls.join(",");
     // Parse url
     const { assetBaseURL, queryPath } = this._parseURL(item.url);
-    let paths: string[] = [];
-    if (queryPath) {
-      try {
-        paths = this._parseQueryPath(queryPath);
-      } catch (error) {
-        return new AssetPromise((_, reject) => reject(error));
-      }
-    }
+    const paths = queryPath ? this._parseQueryPath(queryPath) : [];
+    const reserved =
+      queryPath && paths.find((key) => key === "constructor" || key === "prototype" || key === "__proto__");
+    if (reserved)
+      return new AssetPromise((_, reject) => reject(new Error("Reserved sub-asset path member: " + reserved)));
 
     const virtualResourceEntry = this._virtualPathResourceMap[assetBaseURL];
     this._resolveLoadItemOptions(item, virtualResourceEntry);
@@ -410,12 +407,12 @@ export class ResourceManager {
 
     const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= Object.create(null));
     const subAssetCallback = callbacks[queryPath];
-    if (subAssetCallback && "resolvedValue" in subAssetCallback) {
+    if (subAssetCallback && typeof subAssetCallback !== "function") {
       return AssetPromise.resolve(subAssetCallback.resolvedValue);
     }
 
     const subPromise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-      callbacks[queryPath] = { resolve, reject };
+      callbacks[queryPath] = resolve;
       mainPromise
         .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
         .then((asset) => this._getResolveResource(asset, paths))
@@ -530,22 +527,20 @@ export class ResourceManager {
 
   private _getResolveResource(resource: any, paths: string[]): any {
     let subResource = resource;
-    if (paths) {
-      for (let i = 0, n = paths.length; i < n; i++) {
-        const path = paths[i];
-        subResource = subResource?.[path];
-        if (
-          typeof subResource === "function" ||
-          subResource instanceof Engine ||
-          subResource === globalThis ||
-          subResource === Object.prototype ||
-          (typeof EventTarget !== "undefined" && subResource instanceof EventTarget)
-        ) {
-          throw new Error("Disallowed sub-asset path target");
-        }
-        if (subResource === undefined) {
-          throw new Error(`Sub-asset path does not exist: ${paths.join(".")}`);
-        }
+    for (let i = 0, n = paths.length; i < n; i++) {
+      const path = paths[i];
+      subResource = subResource?.[path];
+      if (
+        typeof subResource === "function" ||
+        subResource instanceof Engine ||
+        subResource === globalThis ||
+        subResource === Object.prototype ||
+        (typeof EventTarget !== "undefined" && subResource instanceof EventTarget)
+      ) {
+        throw new Error("Disallowed sub-asset path target");
+      }
+      if (subResource === undefined) {
+        throw new Error(`Sub-asset path does not exist: ${paths.join(".")}`);
       }
     }
     return subResource;
@@ -600,9 +595,6 @@ export class ResourceManager {
         key = subString.replace(reEscapeChar, "$1");
       } else if (expression) {
         key = expression.trim();
-      }
-      if (key === "constructor" || key === "prototype" || key === "__proto__") {
-        throw new Error("Reserved sub-asset path member: " + key);
       }
       result.push(key);
       return match;
@@ -723,12 +715,6 @@ type SubAssetPromiseCallbacks<T> = Record<
   Record<
     // sub asset url, ie. "textures[0]"
     string,
-    {
-      // Already resolved
-      resolvedValue?: T;
-      // Pending
-      resolve?: (value: T) => void;
-      reject?: (reason: any) => void;
-    }
+    ((value: T) => void) | { resolvedValue: T }
   >
 >;

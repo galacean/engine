@@ -294,21 +294,17 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   private static _resolveEntity(root: Entity, path: number[]): Entity {
     let entity = root;
     for (let i = 0, n = path.length; i < n; i++) {
-      entity = entity.children[path[i]];
-      if (!entity)
+      const child = ReflectionParser._getEntityAt(entity.children, path[i]);
+      if (!child)
         throw new Error(`HierarchyParser: override target entity not found at path [${path}], failed at depth ${i}`);
+      entity = child;
     }
     return entity;
   }
 
   /** Resolve a component on an entity by type name + per-type index */
   private static _resolveComponent(entity: Entity, selector: ComponentSelector): Component {
-    const type = ReflectionParser._resolveClass(selector.type, Component);
-    const buffer = ReflectionParser._componentBuffer;
-    buffer.length = 0;
-    entity.getComponents(type, buffer);
-    const result = buffer[selector.index];
-    buffer.length = 0;
+    const result = ReflectionParser._findComponent(entity, selector);
     if (!result)
       throw new Error(`HierarchyParser: override target component not found: ${selector.type}/${selector.index}`);
     return result;
