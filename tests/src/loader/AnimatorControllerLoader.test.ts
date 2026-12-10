@@ -13,6 +13,42 @@ afterAll(() => {
 });
 
 describe("AnimatorControllerLoader", () => {
+  it("rejects the controller load when a referenced clip is missing from its asset", async () => {
+    const manager = engine.resourceManager;
+    const clipPath = "controller-clips.json";
+    const jsonURL = (value: unknown) =>
+      URL.createObjectURL(new Blob([JSON.stringify(value)], { type: "application/json" }));
+    const clipURL = jsonURL({});
+    const url = jsonURL({
+      parameters: [],
+      layers: [
+        {
+          name: "base",
+          stateMachine: {
+            states: [
+              { id: "idle", name: "idle", scripts: [], transitions: [], clip: { url: clipPath, key: "missingClip" } }
+            ],
+            transitions: [],
+            entryTransitions: [],
+            anyTransitions: []
+          }
+        }
+      ]
+    });
+    try {
+      manager.registerVirtualResources([{ virtualPath: clipPath, path: clipURL, type: AssetType.JSON }]);
+      const before = manager.findResourcesByType(AnimatorController).length;
+      await expect(manager.load({ type: AssetType.AnimatorController, url })).rejects.toThrow(
+        "Sub-asset path does not exist"
+      );
+      expect(manager.findResourcesByType(AnimatorController)).toHaveLength(before);
+    } finally {
+      manager.unregisterVirtualResources([clipPath]);
+      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(clipURL);
+    }
+  });
+
   it("constructs AnimatorController atomically after clips load and skips instantiation on cancel", async () => {
     const resourceManager = engine.resourceManager;
     const ctrlUrl = "mock/anim/hero.animCtrl";

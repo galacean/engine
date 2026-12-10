@@ -27,10 +27,7 @@ class MaterialLoader extends Loader<Material> {
     resourceManager: ResourceManager
   ): Promise<Material> {
     const properties = Object.entries(shaderData ?? {});
-    for (const [key, property] of properties) {
-      if (key === "constructor" || key === "prototype" || key === "__proto__") {
-        throw new Error("Reserved material property: " + key);
-      }
+    for (const [, property] of properties) {
       if (!materialLoaderTypes.has(property?.type)) {
         throw new Error(`MaterialLoader: unsupported shader data type "${property?.type}".`);
       }
@@ -95,7 +92,7 @@ class MaterialLoader extends Loader<Material> {
         }
       }
 
-      for (const { name, value } of macros ?? []) {
+      for (const { name, value } of macros) {
         if (value == undefined) {
           materialShaderData.enableMacro(name);
         } else {

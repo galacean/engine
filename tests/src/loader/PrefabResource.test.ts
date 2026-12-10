@@ -5,6 +5,7 @@ import {
   AssetType,
   AudioClip,
   AudioSource,
+  Camera,
   Entity,
   Loader,
   MeshRenderer,
@@ -15,6 +16,7 @@ import {
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
 import { PrefabParser } from "../../../packages/loader/src/prefab/PrefabParser";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
+import type { CallSpec } from "../../../packages/loader/src/schema/CommonSchema";
 import type { PrefabFile } from "../../../packages/loader/src/schema/PrefabSchema";
 
 let engine: WebGLEngine;
@@ -385,7 +387,7 @@ describe("Prefab instance overrides", () => {
     delete engine.resourceManager._objectPool["nested.prefab"];
   });
 
-  it("applies a nested component override only for a numeric selector index", async () => {
+  it("applies nested overrides and restricts entity calls to a sibling component lookup", async () => {
     const toURL = (data: unknown) =>
       URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
     const nestedPath = "nested-cp.prefab";
@@ -393,11 +395,18 @@ describe("Prefab instance overrides", () => {
       version: "2.0",
       refs: [],
       root: 0,
-      entities: [{ name: "root", components: [0] }],
-      components: [{ type: "MeshRenderer" }]
+      entities: [{ name: "root", components: [0, 1] }],
+      components: [{ type: "MeshRenderer" }, { type: "Camera" }]
     });
-    const outerURL = (index: number | string) =>
-      toURL({
+    const lookup: CallSpec = {
+      target: ["entity"],
+      method: "getComponent",
+      args: [{ $class: "Camera" }],
+      result: { props: { fieldOfView: 42 } }
+    };
+    const manager = engine.resourceManager;
+    async function loadOverride(index: number | string, call: CallSpec) {
+      const url = toURL({
         version: "2.0",
         refs: [{ url: nestedPath }],
         root: 0,
@@ -407,25 +416,37 @@ describe("Prefab instance overrides", () => {
             instance: {
               asset: 0,
               overrides: {
-                componentProps: [{ path: [], selector: { type: "MeshRenderer", index }, props: { enabled: false } }]
+                componentProps: [
+                  { path: [], selector: { type: "MeshRenderer", index }, props: { enabled: false }, calls: [call] }
+                ]
               }
             }
           }
         ]
       });
-    const validURL = outerURL(0);
-    const invalidURL = outerURL("0");
-    const manager = engine.resourceManager;
+      try {
+        return await manager.load<PrefabResource>({ type: AssetType.Prefab, url });
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
     try {
       manager.registerVirtualResources([{ virtualPath: nestedPath, path: nestedURL, type: AssetType.Prefab }]);
-      await expect(manager.load({ type: AssetType.Prefab, url: invalidURL })).rejects.toThrow("non-negative integer");
-      const prefab = await manager.load<PrefabResource>({ type: AssetType.Prefab, url: validURL });
-      const root = prefab.instantiate();
+      await expect(loadOverride("0", lookup)).rejects.toThrow("non-negative integer");
+      await expect(loadOverride(0, { target: ["entity"], method: "getChild", args: [0] })).rejects.toThrow(
+        "safe object instance"
+      );
+      await expect(loadOverride(0, { ...lookup, args: [{ $class: "Material" }] })).rejects.toThrow(
+        "not assignable to Component"
+      );
+      await expect(loadOverride(0, { ...lookup, args: [{ $class: "Animator" }] })).rejects.toThrow("unsafe value");
+      const root = (await loadOverride(0, lookup)).instantiate();
       expect(root.getComponent(MeshRenderer)!.enabled).toBe(false);
+      expect(root.getComponent(Camera)!.fieldOfView).toBe(42);
       root.destroy();
     } finally {
       manager.unregisterVirtualResources([nestedPath]);
-      for (const url of [nestedURL, validURL, invalidURL]) URL.revokeObjectURL(url);
+      URL.revokeObjectURL(nestedURL);
     }
   });
 

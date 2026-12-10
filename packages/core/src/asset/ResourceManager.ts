@@ -374,15 +374,7 @@ export class ResourceManager {
     let mainPromise: AssetPromise<T> | undefined;
     if (useCache) {
       const cachedAsset = this._assetUrlPool[remoteAssetBaseURL];
-      if (cachedAsset) {
-        return new AssetPromise((resolve, reject) => {
-          try {
-            resolve(this._getResolveResource(cachedAsset, paths));
-          } catch (error) {
-            reject(error);
-          }
-        });
-      }
+      if (cachedAsset) return new AssetPromise((resolve) => resolve(this._getResolveResource(cachedAsset, paths)));
 
       const loadingPromise = this._getLoadingPromise<T>(remoteAssetURL);
       if (loadingPromise) {

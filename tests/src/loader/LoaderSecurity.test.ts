@@ -21,35 +21,14 @@ describe("v2 resource deserialization & prototype security", () => {
     engine?.destroy();
   });
 
-  it("rejects reserved shaderData keys in MaterialLoader without leaking or polluting", async () => {
-    const beforeCount = engine.resourceManager.findResourcesByType(Material).length;
-    const badMaterial = {
-      name: "evil-material",
-      shader: "Unlit",
-      shaderData: {
-        ["__proto__"]: { pollutedByMaterial: true },
-        constructor: { pollutedByCtor: true }
-      },
-      macros: []
-    };
-    const url = blobUrl(JSON.stringify(badMaterial));
-    try {
-      await expect(engine.resourceManager.load({ type: AssetType.Material, url })).rejects.toThrow();
-      expect(({} as any).pollutedByMaterial).toBeUndefined();
-      expect(({} as any).pollutedByCtor).toBeUndefined();
-      expect(engine.resourceManager.findResourcesByType(Material)).toHaveLength(beforeCount);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  });
-
-  it("ignores Object.prototype keys in MaterialLoader shaderData and loads valid material", async () => {
+  it("loads own shader property names verbatim and ignores inherited entries", async () => {
     (Object.prototype as any).u_PollutedShaderUniform = 12345;
     const url = blobUrl(
       JSON.stringify({
         name: "valid-unlit-material",
         shader: "Unlit",
         shaderData: {
+          prototype: { type: "Float", value: 0.5 },
           material_BaseColor: { type: "Color", value: { r: 0.2, g: 0.4, b: 0.6, a: 1 } }
         },
         macros: []
@@ -58,7 +37,7 @@ describe("v2 resource deserialization & prototype security", () => {
     let material: Material | undefined;
     try {
       material = await engine.resourceManager.load<Material>({ type: AssetType.Material, url });
-      expect(material).toBeInstanceOf(Material);
+      expect(material.shaderData.getFloat("prototype")).toBe(0.5);
       expect(material.shaderData.getFloat("u_PollutedShaderUniform")).toBeUndefined();
     } finally {
       delete (Object.prototype as any).u_PollutedShaderUniform;

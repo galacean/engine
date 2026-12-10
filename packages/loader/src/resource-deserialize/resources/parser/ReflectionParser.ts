@@ -145,26 +145,31 @@ export class ReflectionParser {
    * Apply v2 props to a component/object instance.
    * Each prop value is resolved recursively (handling $ref, $number, $type, $class, $entity, $component, $signal).
    */
-  parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
-    if (!ReflectionParser._isSafeTarget(instance)) {
-      return Promise.reject(new Error("Cannot apply serialized properties to an unsafe value"));
-    }
-    if (!props) return Promise.resolve(instance);
-    const promises: Promise<void>[] = [];
-    for (const key of Object.keys(props)) {
-      if (ReflectionParser._isReservedKey(key)) {
-        return Promise.reject(new Error("Reserved serialized property: " + key));
+  async parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
+    if (!ReflectionParser._isSafeTarget(instance))
+      throw new Error("Cannot apply serialized properties to an unsafe value");
+    if (!props) return instance;
+
+    const keys = Object.keys(props);
+    // Validate every destination before starting asynchronous assignments.
+    const originals = keys.map((key) => {
+      if (ReflectionParser._isReservedKey(key)) throw new Error("Reserved serialized property: " + key);
+      const original = instance[key];
+      if (
+        (instance instanceof Component && key === "_entity") ||
+        typeof original === "function" ||
+        ReflectionParser._isProtectedRuntimeObject(original)
+      ) {
+        throw new Error("Protected serialized property: " + key);
       }
-      const originValue = instance[key];
-      if (typeof originValue === "function" || ReflectionParser._isProtectedRuntimeObject(originValue)) {
-        return Promise.reject(new Error("Protected serialized property: " + key));
-      }
-      const promise = this._resolveValue(props[key], originValue).then((v) => {
-        instance[key] = v;
-      });
-      promises.push(promise);
-    }
-    return Promise.all(promises).then(() => instance);
+      return original;
+    });
+    await Promise.all(
+      keys.map(async (key, i) => {
+        instance[key] = await this._resolveValue(props[key], originals[i]);
+      })
+    );
+    return instance;
   }
 
   /**
@@ -178,43 +183,12 @@ export class ReflectionParser {
     }
 
     let chain = Promise.resolve();
-    for (let i = 0, n = calls.length; i < n; i++) {
-      const call = calls[i];
+    for (const call of calls) {
       chain = chain.then(async () => {
-        if (typeof call.method !== "string" || !call.method)
-          throw new Error("Serialized method must be a non-empty string");
-        if (ReflectionParser._isReservedKey(call.method) || hasOwn.call(Object.prototype, call.method)) {
-          throw new Error("Reserved serialized method: " + call.method);
-        }
-        let target = instance;
-        if (call.target !== undefined) {
-          if (!Array.isArray(call.target) || call.target.some((key) => typeof key !== "string" || !key)) {
-            throw new Error(`Call "${call.method}" target must be an array of non-empty strings`);
-          }
-          for (const key of call.target) {
-            if (ReflectionParser._isReservedKey(key) || hasOwn.call(Object.prototype, key)) {
-              throw new Error("Reserved serialized property: " + key);
-            }
-            target = target[key];
-            if (!ReflectionParser._isSafeTarget(target)) {
-              throw new Error("Serialized call target is not a safe object instance");
-            }
-          }
-        }
-        const method = target[call.method];
-        if (typeof method !== "function") {
-          const path = call.target?.length ? `${call.target.join(".")}.` : "";
-          throw new Error(`Call target does not have method "${path}${call.method}"`);
-        }
-        if (method === Function || method === globalThis.eval) {
-          throw new Error("Disallowed serialized method: " + call.method);
-        }
-        const args = await Promise.all((call.args ?? []).map((arg) => this._resolveValue(arg)));
-        const result = await Reflect.apply(method, target, args);
+        const result = await this._invokeCall(instance, call);
         if (call.result) await this.parseMutationBlock(result, call.result);
       });
     }
-
     return chain.then(() => instance);
   }
 
@@ -224,6 +198,44 @@ export class ReflectionParser {
   parseMutationBlock(target: any, block?: MutationBlock): Promise<any> {
     if (!block) return Promise.resolve(target);
     return this.parseProps(target, block.props).then(() => this.parseCalls(target, block.calls));
+  }
+
+  private async _invokeCall(instance: any, call: CallSpec): Promise<unknown> {
+    const { method: name, target: path } = call;
+    if (typeof name !== "string" || !name) throw new Error("Serialized method must be a non-empty string");
+    if (ReflectionParser._isReservedKey(name) || hasOwn.call(Object.prototype, name)) {
+      throw new Error("Reserved serialized method: " + name);
+    }
+
+    let target = instance;
+    if (path !== undefined) {
+      if (!Array.isArray(path) || path.some((key) => typeof key !== "string" || !key)) {
+        throw new Error(`Call "${name}" target must be an array of non-empty strings`);
+      }
+      // Editor overrides use this read-only lookup to configure a sibling component.
+      if (name === "getComponent" && path.length === 1 && path[0] === "entity" && instance instanceof Component) {
+        if (!Array.isArray(call.args) || call.args.length !== 1)
+          throw new Error("Serialized getComponent requires one Component class");
+        const Class = requireSubclass(await this._resolveValue(call.args[0]), Component, "getComponent argument");
+        return Entity.prototype.getComponent.call(instance.entity, Class);
+      }
+      for (const key of path) {
+        if (ReflectionParser._isReservedKey(key) || hasOwn.call(Object.prototype, key)) {
+          throw new Error("Reserved serialized property: " + key);
+        }
+        target = target[key];
+        if (!ReflectionParser._isSafeTarget(target))
+          throw new Error("Serialized call target is not a safe object instance");
+      }
+    }
+    const method = target[name];
+    if (typeof method !== "function") {
+      const prefix = path?.length ? `${path.join(".")}.` : "";
+      throw new Error(`Call target does not have method "${prefix}${name}"`);
+    }
+    if (method === Function || method === globalThis.eval) throw new Error("Disallowed serialized method: " + name);
+    const args = await Promise.all((call.args ?? []).map((arg) => this._resolveValue(arg)));
+    return Reflect.apply(method, target, args);
   }
 
   /**
@@ -303,8 +315,7 @@ export class ReflectionParser {
     }
     await Promise.all(
       listeners.map(async (listener) => {
-        if (!listener?.target?.$component) throw new Error("$signal listener requires target.$component");
-        const target = this._resolveComponent(listener.target.$component);
+        const target = this._resolveComponent(listener?.target?.$component);
         if (target) {
           const args = await Promise.all((listener.args ?? []).map((arg) => this._resolveValue(arg)));
           signal.on(target, listener.methodName, ...args);

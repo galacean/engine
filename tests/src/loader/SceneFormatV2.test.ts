@@ -128,6 +128,15 @@ describe("ReflectionParser v2 props resolution", () => {
     expect(target.flag).to.equal(true);
   });
 
+  it("rejects a protected property before applying sibling assignments", async () => {
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, new Scene(engine)), []);
+    const target = { enabled: true, update() {} };
+    await expect(parser.parseProps(target, { enabled: false, update: 1 })).rejects.toThrow(
+      "Protected serialized property"
+    );
+    expect(target.enabled).toBe(true);
+  });
+
   it("should resolve nested plain objects recursively", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
