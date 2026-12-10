@@ -127,9 +127,6 @@ Shader "PostProcess/LensFlare" {
         color += sampleStreakPair(v.v_uv, 8.0 * stepUV, STREAK_WEIGHTS_5_TO_8.w);
         color += sampleStreakPair(v.v_uv, 9.0 * stepUV, STREAK_WEIGHTS_9_TO_10.x);
         color += sampleStreakPair(v.v_uv, 10.0 * stepUV, STREAK_WEIGHTS_9_TO_10.y);
-        #if !defined(LENS_FLARE_GHOST) && !defined(LENS_FLARE_HALO)
-          color = compressFlare(color) * viewportFeather(v.v_uv);
-        #endif
         gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
     }

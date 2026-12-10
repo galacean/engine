@@ -359,7 +359,7 @@ describe("LensFlareEffect", () => {
   });
 
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
-    "composites pure streaks directly and returns narrow targets in an odd tall viewport (%s)",
+    "composites pure streaks at flare resolution and returns narrow targets in an odd tall viewport (%s)",
     (resolution) => {
       const sourceWidth = width * 4 + 1;
       const sourceHeight = 960;
@@ -370,6 +370,7 @@ describe("LensFlareEffect", () => {
       flare.streakIntensity.value = 1;
       flare.streakLength.value = flare.streakLength.max;
 
+      const downScale = resolution === LensFlareResolution.Half ? 2 : 4;
       const pool = engine._renderTargetPool;
       const free = vi.spyOn(pool, "freeRenderTarget");
       const targets: RenderTarget[] = [];
@@ -389,9 +390,9 @@ describe("LensFlareEffect", () => {
           stepInTexels = material!.shaderData.getFloat(LensFlareEffect._streakStepProp) * input.width;
         }
         if (material?.shader.name === PostProcessUberPass.UBER_SHADER_NAME) {
-          expect(material.shaderData.getTexture(LensFlareEffect._textureProp)).toBe(
-            targets[targets.length - 1].getColorTexture(0)
-          );
+          const output = material.shaderData.getTexture(LensFlareEffect._textureProp);
+          expect(output?.width).toBe(Math.floor(sourceWidth / downScale));
+          expect(output?.height).toBe(Math.floor(sourceHeight / downScale));
         }
         blitTexture(...args);
       });
@@ -400,10 +401,10 @@ describe("LensFlareEffect", () => {
       expect(targets.length).toBeGreaterThan(2);
       expect(stepInTexels).toBeGreaterThan(0);
       expect(stepInTexels).toBeLessThanOrEqual(1.1);
-      expect(flarePassNames).not.toContain("Lens Flare");
+      expect(flarePassNames).toContain("Lens Flare");
       expect(flarePassNames).not.toContain("Ghost Blur");
       expect(flarePassNames.filter((name) => name === "Soft Lens Flare")).toHaveLength(
-        resolution === LensFlareResolution.Quarter ? 1 : 0
+        resolution === LensFlareResolution.Quarter ? 2 : 1
       );
       for (const target of targets) {
         expect(free.mock.calls.filter(([released]) => released === target)).toHaveLength(1);
@@ -436,7 +437,7 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("keeps pure streaks on the same rows across a horizontal downsample step", () => {
+  it("keeps pure streaks vertically aligned across a horizontal downsample step", () => {
     const u = 0.25;
     const v = 32.5 / height;
     createPatch(u, v, new Color(12, 0, 0, 1), 5, 6, 1);
@@ -450,9 +451,38 @@ describe("LensFlareEffect", () => {
     for (const length of [0.64, 0.72]) {
       flare.streakLength.value = length;
       engine.update();
-      expect(sample(streakU, v)[0]).toBeGreaterThan(0);
-      expect(sample(streakU, v + 3 / height)[0]).toBe(0);
+      const center = sample(streakU, v)[0];
+      const softenedEdge = sample(streakU, v + 3 / height)[0];
+      expect(softenedEdge).toBeGreaterThan(0);
+      expect(softenedEdge).toBeLessThan(center);
+      expect(sample(streakU, v + 5 / height)[0]).toBe(0);
     }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("keeps streaks continuous when ghost and halo intensities reach zero", () => {
+    const u = 0.25;
+    const v = 32.5 / height;
+    createPatch(u, v, new Color(12, 0, 0, 1), 5, 6, 1);
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.threshold.value = 0;
+    flare.intensity.value = 4;
+    flare.streakIntensity.value = 1;
+    flare.streakLength.value = 0.64;
+
+    const streakU = u + 12 / width;
+    const rows = [-3, -2, -1, 0, 1, 2, 3];
+    flare.ghostIntensity.value = 0.0001;
+    flare.haloIntensity.value = 0.0001;
+    engine.update();
+    const mixed = rows.map((row) => sample(streakU, v + row / height)[0]);
+    expect(mixed[3]).toBeGreaterThan(0);
+
+    flare.ghostIntensity.value = 0;
+    flare.haloIntensity.value = 0;
+    engine.update();
+    const pure = rows.map((row) => sample(streakU, v + row / height)[0]);
+    expect(Math.max(...pure.map((value, index) => Math.abs(value - mixed[index])))).toBeLessThanOrEqual(1);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 

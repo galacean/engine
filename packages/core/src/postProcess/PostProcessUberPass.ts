@@ -373,38 +373,32 @@ export class PostProcessUberPass extends PostProcessPass {
       pool.freeRenderTarget(streakInputRenderTarget);
     }
 
-    let flareRenderTarget = highlightRenderTarget;
-    if (streakRenderTarget && ghosts === 0 && halo === 0) {
-      pool.freeRenderTarget(highlightRenderTarget);
-      flareRenderTarget = streakRenderTarget;
-    } else {
-      const ghostRenderTarget = ghosts > 0 ? this._blurLensFlareGhosts(highlightTexture) : null;
-      const swapRenderTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
-      if (ghostRenderTarget) {
-        flareShaderData.setTexture(LensFlareEffect._ghostTextureProp, ghostRenderTarget.getColorTexture(0));
-      }
-      if (streakRenderTarget) {
-        flareShaderData.setTexture(LensFlareEffect._streakTextureProp, streakRenderTarget.getColorTexture(0));
-      }
-      // Lens flare
-      this._blitLensFlare(highlightTexture, swapRenderTarget, 3);
-      if (ghostRenderTarget) {
-        flareShaderData.setTexture(LensFlareEffect._ghostTextureProp, null);
-        pool.freeRenderTarget(ghostRenderTarget);
-      }
-      if (streakRenderTarget) {
-        flareShaderData.setTexture(LensFlareEffect._streakTextureProp, null);
-        pool.freeRenderTarget(streakRenderTarget);
-      }
-      // Soft lens flare
-      this._blitLensFlare(swapRenderTarget.getColorTexture(0) as Texture2D, highlightRenderTarget, 4);
-      pool.freeRenderTarget(swapRenderTarget);
+    const ghostRenderTarget = ghosts > 0 ? this._blurLensFlareGhosts(highlightTexture) : null;
+    const swapRenderTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
+    if (ghostRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._ghostTextureProp, ghostRenderTarget.getColorTexture(0));
     }
+    if (streakRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._streakTextureProp, streakRenderTarget.getColorTexture(0));
+    }
+    // Lens flare
+    this._blitLensFlare(highlightTexture, swapRenderTarget, 3);
+    if (ghostRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._ghostTextureProp, null);
+      pool.freeRenderTarget(ghostRenderTarget);
+    }
+    if (streakRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._streakTextureProp, null);
+      pool.freeRenderTarget(streakRenderTarget);
+    }
+    // Soft lens flare
+    this._blitLensFlare(swapRenderTarget.getColorTexture(0) as Texture2D, highlightRenderTarget, 4);
+    pool.freeRenderTarget(swapRenderTarget);
 
-    this._lensFlareRenderTarget = flareRenderTarget;
+    this._lensFlareRenderTarget = highlightRenderTarget;
     const uberShaderData = this._uberMaterial.shaderData;
     uberShaderData.setFloat(LensFlareEffect._intensityProp, flareBlend.intensity.value * total);
-    uberShaderData.setTexture(LensFlareEffect._textureProp, flareRenderTarget.getColorTexture(0));
+    uberShaderData.setTexture(LensFlareEffect._textureProp, highlightTexture);
   }
 
   private _blurLensFlareGhosts(source: Texture2D): RenderTarget {
