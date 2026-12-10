@@ -118,9 +118,9 @@ function setupLensFlareScene(scene: Scene, helmet: GLTFResource, ambientLight: A
   flare.intensity.value = new URLSearchParams(window.location.search).get("flare") === "off" ? 0 : 1;
   flare.threshold.value = 1.65;
   flare.chromaticAberration.value = 0.18;
-  flare.ghostWeight.value = 0.06;
-  flare.haloWeight.value = 1;
-  flare.streakWeight.value = 0.09;
+  flare.ghostIntensity.value = 0.06;
+  flare.haloIntensity.value = 1;
+  flare.streakIntensity.value = 0.09;
   flare.streakLength.value = 0.68;
   postProcess.addEffect(TonemappingEffect).mode.value = TonemappingMode.ACES;
 

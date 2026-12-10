@@ -46,25 +46,25 @@ export class LensFlareEffect extends PostProcessEffect {
   static readonly _intensityProp = ShaderProperty.getByName("material_LensFlareIntensity");
 
   // The lower bound of the 0.25 soft knee reaches HDR_SAFE_MAX (64512) at this threshold.
-  private static readonly _maxThreshold = 64512 / 0.75;
+  private static readonly _maxEffectiveThreshold = 64512 / 0.75;
 
   /** Overall intensity of the screen-space flare. */
   intensity = new PostProcessEffectFloatParameter(0, 0, 4);
   /** Resolution of the lens flare render targets. */
   resolution = new PostProcessEffectEnumParameter(LensFlareResolution, LensFlareResolution.Quarter);
-  /** Linear brightness threshold with a soft knee. Use a value below one for LDR cameras. */
-  threshold = new PostProcessEffectFloatParameter(2, 0, LensFlareEffect._maxThreshold);
+  /** Non-negative linear brightness threshold with a soft knee. Use a value below one for LDR cameras. */
+  threshold = new PostProcessEffectFloatParameter(2, 0);
   /**
    * Chromatic aberration in [0, 1].
    * At 1, each outer color channel shifts by up to 5% of the viewport's shorter side.
    */
   chromaticAberration = new PostProcessEffectFloatParameter(0.12, 0, 1);
-  /** Independent intensity multiplier for mirrored ghosts. */
-  ghostWeight = new PostProcessEffectFloatParameter(0.6, 0, 1);
-  /** Independent intensity multiplier for the annular halo. */
-  haloWeight = new PostProcessEffectFloatParameter(0.3, 0, 1);
-  /** Independent intensity multiplier for horizontal streaks. Defaults to 0, disabling streaks. */
-  streakWeight = new PostProcessEffectFloatParameter(0, 0, 1);
+  /** Intensity of the mirrored ghosts. */
+  ghostIntensity = new PostProcessEffectFloatParameter(0.6, 0, 1);
+  /** Intensity of the annular halo. */
+  haloIntensity = new PostProcessEffectFloatParameter(0.3, 0, 1);
+  /** Intensity of the horizontal streaks. Defaults to 0, disabling streaks. */
+  streakIntensity = new PostProcessEffectFloatParameter(0, 0, 1);
   /**
    * Horizontal streak length in [0, 1].
    * At 1, the streak extends up to 25% of the viewport's shorter side in each direction.
@@ -78,15 +78,15 @@ export class LensFlareEffect extends PostProcessEffect {
     return (
       this.enabled &&
       this.intensity.value > 0 &&
-      this.threshold.value < LensFlareEffect._maxThreshold &&
-      this.ghostWeight.value + this.haloWeight.value + this._getEffectiveStreakWeight() > 0
+      this.threshold.value < LensFlareEffect._maxEffectiveThreshold &&
+      this.ghostIntensity.value + this.haloIntensity.value + this._getEffectiveStreakIntensity() > 0
     );
   }
 
   /**
    * @internal
    */
-  _getEffectiveStreakWeight(): number {
-    return this.streakLength.value > 0 ? this.streakWeight.value : 0;
+  _getEffectiveStreakIntensity(): number {
+    return this.streakLength.value > 0 ? this.streakIntensity.value : 0;
   }
 }

@@ -298,9 +298,9 @@ export class PostProcessUberPass extends PostProcessPass {
   private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): void {
     const engine = this.engine;
     const flareShaderData = this._lensFlareMaterial.shaderData;
-    const ghosts = flareBlend.ghostWeight.value;
-    const halo = flareBlend.haloWeight.value;
-    const streaks = flareBlend._getEffectiveStreakWeight();
+    const ghosts = flareBlend.ghostIntensity.value;
+    const halo = flareBlend.haloIntensity.value;
+    const streaks = flareBlend._getEffectiveStreakIntensity();
     const total = ghosts + halo + streaks;
     this._setMacro(flareShaderData, LensFlareEffect._ghostMacro, ghosts > 0);
     this._setMacro(flareShaderData, LensFlareEffect._haloMacro, halo > 0);

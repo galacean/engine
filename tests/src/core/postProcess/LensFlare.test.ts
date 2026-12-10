@@ -79,7 +79,7 @@ describe("LensFlareEffect", () => {
     postProcess = scene.createRootEntity("Post-process").addComponent(PostProcess);
     flare = postProcess.addEffect(LensFlareEffect);
     flare.chromaticAberration.value = 0;
-    flare.haloWeight.value = 0;
+    flare.haloIntensity.value = 0;
   });
 
   afterEach(() => {
@@ -120,7 +120,8 @@ describe("LensFlareEffect", () => {
     flare.threshold.value = Number.POSITIVE_INFINITY;
     engine.update();
     const blend = scene.postProcessManager.getBlendEffect(LensFlareEffect);
-    const suppressedThreshold = blend.threshold.value;
+    expect(flare.threshold.max).toBe(Number.POSITIVE_INFINITY);
+    expect(blend.threshold.value).toBe(Number.POSITIVE_INFINITY);
     expect(blend.isValid()).toBe(false);
     expect(sample(0.75, 0.75)[0]).toBe(0);
 
@@ -128,8 +129,6 @@ describe("LensFlareEffect", () => {
     engine.update();
     expect(blend.threshold.value).toBe(threshold);
     expect(sample(0.75, 0.75)).toEqual(visible);
-    expect(suppressedThreshold).toBe(flare.threshold.max);
-    expect(Number.isFinite(suppressedThreshold)).toBe(true);
   });
 
   it("reuses the correct temporary targets when switching flare resolution between frames", () => {
@@ -140,7 +139,7 @@ describe("LensFlareEffect", () => {
     const halfHeight = Math.floor(sourceHeight / 2);
     useTarget(sourceWidth, sourceHeight);
     flare.intensity.value = 1;
-    flare.streakWeight.value = 1;
+    flare.streakIntensity.value = 1;
 
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
@@ -202,7 +201,7 @@ describe("LensFlareEffect", () => {
   it("reuses flare targets across cameras while keeping the Uber macro enabled", () => {
     postProcess.addEffect(TonemappingEffect);
     flare.intensity.value = 1;
-    flare.streakWeight.value = 1;
+    flare.streakIntensity.value = 1;
 
     const blit = vi.spyOn(Blitter, "_blitTexture");
     const free = vi.spyOn(engine._renderTargetPool, "freeRenderTarget");
@@ -243,7 +242,7 @@ describe("LensFlareEffect", () => {
     expect(flareMaterial!.shaderData.getTexture(LensFlareEffect._streakTextureProp)).toBeNull();
 
     secondCamera.enabled = false;
-    flare.streakWeight.value = 0;
+    flare.streakIntensity.value = 0;
     free.mockClear();
     engine.update();
     expect(releasedFlareTargets()).toHaveLength(5);
@@ -259,7 +258,7 @@ describe("LensFlareEffect", () => {
     // A tall Quarter target exercises both ghost and streak downsampling.
     useTarget(width, height * 6);
     flare.intensity.value = 1;
-    flare.streakWeight.value = 1;
+    flare.streakIntensity.value = 1;
     flare.streakLength.value = flare.streakLength.max;
     blit.mockClear();
     engine.update();
@@ -277,7 +276,7 @@ describe("LensFlareEffect", () => {
   it("allows pool GC when the only lens flare is skipped and renders again after enabling it", () => {
     createPatch(0.25, 0.25, new Color(4, 0, 0, 1));
     flare.intensity.value = 1;
-    flare.streakWeight.value = 1;
+    flare.streakIntensity.value = 1;
 
     const pool = engine._renderTargetPool;
     const allocate = vi.spyOn(pool, "allocateRenderTarget");
@@ -335,10 +334,10 @@ describe("LensFlareEffect", () => {
     }
   );
 
-  it.each(["the default weight", "zero length"])("skips streak blits and targets with %s", (configuration) => {
+  it.each(["the default intensity", "zero length"])("skips streak blits and targets with %s", (configuration) => {
     flare.intensity.value = 1;
     if (configuration === "zero length") {
-      flare.streakWeight.value = 1;
+      flare.streakIntensity.value = 1;
       flare.streakLength.value = 0;
     }
     const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
@@ -354,7 +353,7 @@ describe("LensFlareEffect", () => {
         material?.shader.subShaders[0].passes[passIndex ?? 0].name?.startsWith("Streak ")
       )
     ).toBe(false);
-    flare.ghostWeight.value = 0;
+    flare.ghostIntensity.value = 0;
     expect(flare.isValid()).toBe(false);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
@@ -367,8 +366,8 @@ describe("LensFlareEffect", () => {
       useTarget(sourceWidth, sourceHeight);
       flare.resolution.value = resolution;
       flare.intensity.value = 1;
-      flare.ghostWeight.value = 0;
-      flare.streakWeight.value = 1;
+      flare.ghostIntensity.value = 0;
+      flare.streakIntensity.value = 1;
       flare.streakLength.value = flare.streakLength.max;
 
       const pool = engine._renderTargetPool;
@@ -421,8 +420,8 @@ describe("LensFlareEffect", () => {
   it("keeps the normalized streak width at different render resolutions", () => {
     createPatch(0.25, 0.25, new Color(4, 0, 0, 1), 5, 6);
     flare.intensity.value = 1;
-    flare.ghostWeight.value = 0;
-    flare.streakWeight.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
     const radius = 0.16;
     flare.streakLength.value = radius / 0.25;
     for (const scale of [1, 3]) {
@@ -444,8 +443,8 @@ describe("LensFlareEffect", () => {
     flare.resolution.value = LensFlareResolution.Half;
     flare.threshold.value = 0;
     flare.intensity.value = 4;
-    flare.ghostWeight.value = 0;
-    flare.streakWeight.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
 
     const streakU = u + 12 / width;
     for (const length of [0.64, 0.72]) {
@@ -458,10 +457,10 @@ describe("LensFlareEffect", () => {
   });
 
   it.each([
-    { variant: "halo", haloWeight: 1, streakWeight: 0, v: 0.5 + haloRadius },
-    { variant: "pure streak", haloWeight: 0, streakWeight: 1, v: 0.5 },
-    { variant: "mixed streak", haloWeight: 1, streakWeight: 1, v: 0.5 }
-  ])("compresses the HDR $variant once and preserves its color", ({ haloWeight, streakWeight, v }) => {
+    { variant: "halo", haloIntensity: 1, streakIntensity: 0, v: 0.5 + haloRadius },
+    { variant: "pure streak", haloIntensity: 0, streakIntensity: 1, v: 0.5 },
+    { variant: "mixed streak", haloIntensity: 1, streakIntensity: 1, v: 0.5 }
+  ])("compresses the HDR $variant once and preserves its color", ({ haloIntensity, streakIntensity, v }) => {
     const format = TextureFormat.R16G16B16A16_SFloat;
     if (!engine._hardwareRenderer.supportsRenderTargetColorFormat(format)) {
       return;
@@ -475,9 +474,9 @@ describe("LensFlareEffect", () => {
     flare.resolution.value = LensFlareResolution.Half;
     flare.intensity.value = 1;
     flare.threshold.value = 0;
-    flare.ghostWeight.value = 0;
-    flare.haloWeight.value = haloWeight;
-    flare.streakWeight.value = streakWeight;
+    flare.ghostIntensity.value = 0;
+    flare.haloIntensity.value = haloIntensity;
+    flare.streakIntensity.value = streakIntensity;
     engine.update();
 
     const [r, g, b, alpha] = sample(0.5, v, new Float32Array(4));
@@ -498,8 +497,8 @@ describe("LensFlareEffect", () => {
     useTarget(width * scale, height * scale);
     createPatch(center, 0.5, new Color(4, 0, 0, 1), 5, downScale / scale);
     flare.intensity.value = 4;
-    flare.ghostWeight.value = 0;
-    flare.streakWeight.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
     flare.streakLength.value = 0.68;
     engine.update();
 
@@ -527,8 +526,8 @@ describe("LensFlareEffect", () => {
     }
     flare.threshold.value = 0;
     flare.intensity.value = 4;
-    flare.ghostWeight.value = 0;
-    flare.streakWeight.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
     flare.streakLength.value = 0.68;
     engine.update();
 
@@ -683,8 +682,8 @@ describe("LensFlareEffect", () => {
     camera.aspectRatio = 1;
     createPatch(0.5, 0.5, new Color(4, 0, 0, 1), 5, 12);
     flare.intensity.value = 1;
-    flare.ghostWeight.value = 0;
-    flare.haloWeight.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.haloIntensity.value = 1;
     engine.update();
     expect(sample(0.5 + (haloRadius * height) / width, 0.5)[0]).toBeGreaterThan(20);
     expect(sample(0.5, 0.5 + haloRadius)[0]).toBeGreaterThan(20);
@@ -697,8 +696,8 @@ describe("LensFlareEffect", () => {
     useTarget(portraitWidth, portraitHeight);
     createPatch(0.5, 0.5, new Color(4, 0, 0, 1), 5, 12);
     flare.intensity.value = 1;
-    flare.ghostWeight.value = 0;
-    flare.haloWeight.value = 1;
+    flare.ghostIntensity.value = 0;
+    flare.haloIntensity.value = 1;
     engine.update();
 
     const verticalRadius = (haloRadius * portraitWidth) / portraitHeight;
@@ -716,8 +715,8 @@ describe("LensFlareEffect", () => {
       createPatch(0.5, 0.5, new Color(4, 4, 4, 1), 5, 4);
       flare.intensity.value = 1;
       flare.resolution.value = resolution;
-      flare.ghostWeight.value = 0;
-      flare.haloWeight.value = 1;
+      flare.ghostIntensity.value = 0;
+      flare.haloIntensity.value = 1;
       flare.chromaticAberration.value = 1;
       engine.update();
 
@@ -744,7 +743,7 @@ describe("LensFlareEffect", () => {
     createPatch(0.22, 0.11, new Color(12, 10, 8, 1), 5, 12);
     flare.intensity.value = 2;
     expect(flare.threshold.value).toBe(2);
-    expect(flare.ghostWeight.value).toBe(0.6);
+    expect(flare.ghostIntensity.value).toBe(0.6);
 
     engine.update();
     expect(sample(0.5, 0.76)[0]).toBe(0);
@@ -879,7 +878,7 @@ describe("LensFlareEffect", () => {
     scene.background.solidColor.set(0, 0, blue / alpha, alpha);
     flare.threshold.value = 0;
     flare.intensity.value = 4;
-    flare.streakWeight.value = 1;
+    flare.streakIntensity.value = 1;
     flare.streakLength.value = flare.streakLength.max;
 
     const pool = engine._renderTargetPool;
@@ -903,9 +902,9 @@ describe("LensFlareEffect", () => {
       expect(result.every(Number.isFinite)).toBe(true);
     }
 
-    for (const threshold of [Number.MAX_VALUE, Number.POSITIVE_INFINITY]) {
+    for (const threshold of [sharedLimit / 0.75, Number.MAX_VALUE, Number.POSITIVE_INFINITY]) {
       flare.threshold.value = threshold;
-      expect(flare.threshold.value).toBe(sharedLimit / 0.75);
+      expect(flare.threshold.value).toBe(threshold);
       engine.update();
       texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
       expect(result[2]).toBe(blue);
