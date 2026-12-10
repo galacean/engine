@@ -1,6 +1,10 @@
 import {
   BoxColliderShape,
-  DynamicCollider,
+  Buffer,
+  BufferBindFlag,
+  BufferUsage,
+  CapsuleColliderShape,
+  CharacterController,
   Entity,
   Matrix,
   MeshColliderShape,
@@ -8,11 +12,9 @@ import {
   MeshTopology,
   ModelMesh,
   PBRMaterial,
-  Plane,
   RenderFace,
   Skin,
   SkinnedMeshRenderer,
-  SphereColliderShape,
   StaticCollider,
   Vector3,
   Vector4,
@@ -21,11 +23,15 @@ import {
 import {
   Cloth,
   ClothBoxCollider,
-  ClothConvexCollider,
-  ClothHeightfieldCollider,
-  ClothMeshCollider,
+  ClothFabricDescriptor,
   ClothRuntime,
-  ClothSphereCollider
+  ClothSimulationSpace,
+  ClothSphereCollider,
+  ClothStepViews,
+  ClothTopologyBuffers,
+  IClothBackend,
+  IClothFabric,
+  IClothInstance
 } from "@galacean/engine-cloth";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPhysics } from "../utils/physics";
@@ -140,152 +146,233 @@ function createCloth(mesh: ModelMesh, parent: Entity = root): { entity: Entity; 
   return { entity, renderer, cloth };
 }
 
-describe("Cloth Phase 6 & Three.js Parity", () => {
-  it("collides against ClothHeightfieldCollider slope and respects slab thickness", () => {
-    const hfEntity = root.createChild("terrain");
-    const hf = hfEntity.addComponent(ClothHeightfieldCollider);
-    hf.thickness = 0.4;
-    // Slope along X: x=-2 -> y=0, x=2 -> y=2 (x=0 -> y=1, x=1 -> y=1.5).
-    hf.setHeights([0, 2, 0, 2], 2, 2, 4, 4, -2, -2);
+describe("Cloth Phase 6 & 1.0 Backend Contracts", () => {
+  it("collides against PhysX CharacterController (unrotated shape offset + upDirection) and skips MeshColliderShape safely", () => {
+    // 1. CharacterController with rotated entity, non-zero shape.position, and custom upDirection (+X):
+    //    PhysXCharacterController keeps shape.position unrotated by entity rotation and aligns capsule to upDirection.
+    const ctrlEntity = root.createChild("controller");
+    ctrlEntity.transform.setPosition(0, 0, 0);
+    ctrlEntity.transform.setRotation(0, 0, 90);
+    ctrlEntity.transform.setScale(2, 1, 1);
+    const ctrl = ctrlEntity.addComponent(CharacterController);
+    ctrl.upDirection = new Vector3(1, 0, 0);
+    const capShape = new CapsuleColliderShape();
+    capShape.radius = 0.5;
+    capShape.height = 2.0; // halfHeight = 1.0 along +X (upDirection), radius along Y/Z = 0.5 * max(2, 1) = 1.0
+    capShape.position.set(1, 0, 0); // unrotated offset * abs(scale) -> center at (2, 0, 0), NOT (0, 2, 0)
+    ctrl.addShape(capShape);
 
-    const mesh = new ModelMesh(engine);
-    // Two disconnected triangles: Tri A above slope, Tri B strictly below slab (y = -1.5 < h - 0.4).
-    mesh.setPositions([
-      new Vector3(0, 1.3, 0),
-      new Vector3(1, 1.7, 0),
-      new Vector3(0, 1.3, 0.5),
-      new Vector3(0, -1.5, 0),
-      new Vector3(0.5, -1.5, 0),
-      new Vector3(0, -1.5, 0.5)
-    ]);
-    mesh.setIndices(new Uint16Array([0, 1, 2, 3, 4, 5]));
-    mesh.addSubMesh(0, 6);
-    mesh.uploadData(true);
+    const probe = new ModelMesh(engine);
+    probe.setPositions([new Vector3(2.9, 0.2, 0), new Vector3(2.9, 0.2, 0.2), new Vector3(2.7, 0.2, 0)]);
+    probe.setIndices(new Uint16Array([0, 1, 2]));
+    probe.addSubMesh(0, 3);
+    probe.uploadData(true);
 
-    const { cloth } = createCloth(mesh);
-    cloth.gravity.set(0, -10, 0);
-    cloth.colliders = [hf];
-    cloth.collisionMargin = 0.04;
+    const { cloth } = createCloth(probe);
+    cloth.gravity.set(0, 0, 0);
+    cloth.collisionMargin = 0;
+    cloth.colliders = [ctrl];
+    stepScene(1 / 60);
+
+    const out = new Vector3();
+    cloth.readVertex(0, out);
+    // Capsule spans x in [1, 3] with radius 1.0, so (2.9, 0.2, 0) is pushed outward in +Y to y ~= 1.0.
+    expect(out.y).toBeGreaterThan(0.95);
+
+    // 2. CharacterController with BoxColliderShape in Local simulation space at x = 1e5.
+    const farX = 100_000;
+    const farCtrlEntity = root.createChild("farController");
+    farCtrlEntity.transform.setPosition(farX, 0, 0);
+    farCtrlEntity.transform.setRotation(0, 45, 0);
+    const farCtrl = farCtrlEntity.addComponent(CharacterController);
+    const farBox = new BoxColliderShape();
+    farBox.size.set(2, 1, 2);
+    farBox.position.set(0.5, 0, 0);
+    farCtrl.addShape(farBox);
+
+    const farSheet = makeQuadGridMesh(1, 1, 0.4, 0.4, 0.7);
+    const { entity: farEnt, cloth: farCloth } = createCloth(farSheet);
+    farEnt.transform.setPosition(farX + 0.5, 0, 0);
+    farCloth.simulationSpace = ClothSimulationSpace.Local;
+    farCloth.gravity.set(0, -15, 0);
+    farCloth.collisionMargin = 0.02;
+    farCloth.colliders = [farCtrl];
     for (let i = 0; i < 20; i++) stepScene(1 / 60);
+    farCloth.readVertex(0, out);
+    expect(out.y).toBeGreaterThanOrEqual(0.5);
 
-    const out = new Float32Array(18);
-    cloth.readVertices(out);
-    // Vertex 0 (x~0) supported near sloped plane y>=1.0, Vertex 1 (x~1) near y>=1.5, Vertex 3 (out[10]) started below slab.
-    expect(out[1]).toBeGreaterThan(0.9);
-    expect(out[4]).toBeGreaterThan(1.3);
-    expect(out[10]).toBeLessThan(-2.0);
-  });
-
-  it("collides against ClothMeshCollider and PhysX MeshColliderShape bridge", () => {
-    // 1. ClothMeshCollider from GPU-released ModelMesh (readBufferBytes BVH fallback).
-    const plate = makeQuadGridMesh(2, 2, 4, 4, 0, true);
-    const mcEntity = root.createChild("meshCol");
-    const mc = mcEntity.addComponent(ClothMeshCollider);
-    mc.mesh = plate;
-    mc.thickness = 0.08;
+    // 3. StaticCollider containing a MeshColliderShape + sibling BoxColliderShape skips MeshColliderShape without throwing.
+    const accessiblePlate = makeQuadGridMesh(2, 2, 4, 4, 0, false);
+    const mixedEntity = root.createChild("mixedStatic");
+    const staticCol = mixedEntity.addComponent(StaticCollider);
+    const meshShape = new MeshColliderShape();
+    meshShape.mesh = accessiblePlate;
+    staticCol.addShape(meshShape);
+    const boxShape = new BoxColliderShape();
+    boxShape.size.set(4, 0.2, 4);
+    boxShape.position.set(0, -0.1, 0);
+    staticCol.addShape(boxShape);
 
     const drape = makeQuadGridMesh(2, 2, 1, 1, 0.25);
-    const { cloth: c1 } = createCloth(drape);
-    c1.colliders = [mc];
-    c1.collisionMargin = 0.02;
-    for (let i = 0; i < 30; i++) stepScene(1 / 60);
-    const v1 = new Float32Array(c1.particleCount * 3);
-    c1.readVertices(v1);
-    for (let i = 0; i < v1.length; i += 3) {
-      expect(v1[i + 1]).toBeGreaterThanOrEqual(0.015);
-    }
-
-    // 2. StaticCollider with PhysX MeshColliderShape bridge (PhysX requires accessible mesh).
-    const accessiblePlate = makeQuadGridMesh(2, 2, 4, 4, 0, false);
-    const physxPlateEntity = root.createChild("physxMeshCol");
-    const staticCol = physxPlateEntity.addComponent(StaticCollider);
-    const shape = new MeshColliderShape();
-    shape.mesh = accessiblePlate;
-    staticCol.addShape(shape);
-
-    const drape2 = makeQuadGridMesh(2, 2, 1, 1, 0.25);
-    const { cloth: c2 } = createCloth(drape2);
+    const { cloth: c2 } = createCloth(drape);
     c2.colliders = [staticCol];
     c2.collisionMargin = 0.02;
-    for (let i = 0; i < 30; i++) stepScene(1 / 60);
+    for (let i = 0; i < 25; i++) stepScene(1 / 60);
     const v2 = new Float32Array(c2.particleCount * 3);
     c2.readVertices(v2);
     for (let i = 0; i < v2.length; i += 3) {
-      expect(v2[i + 1]).toBeGreaterThanOrEqual(0.015);
+      expect(v2[i + 1]).toBeGreaterThanOrEqual(0.01);
     }
   });
 
-  it("reuses static ClothBlob handles with zero per-frame re-upload and frees on destroy", () => {
-    const api = ClothRuntime._api;
-    const blobCreate = vi.fn(api.cloth_blob_create);
-    const blobDestroy = vi.fn(api.cloth_blob_destroy);
-    const spy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
-      ...api,
-      cloth_blob_create: blobCreate,
-      cloth_blob_destroy: blobDestroy
-    });
+  it("supports custom IClothBackend via ClothRuntime.setBackend(), gpuVertexBuffer zero-upload hook, and LIFO teardown", async () => {
+    const events: string[] = [];
+    const gpuBuffers: Buffer[] = [];
+    const createViews = (vertexCount: number, hasTangents: boolean): ClothStepViews => {
+      const stride = hasTangents ? 10 : 6;
+      const stateBuf = new ArrayBuffer(24 * 4);
+      const pinsBuf = new ArrayBuffer(8 * 4 * 8);
+      const colsBuf = new ArrayBuffer(8 * 22 * 4);
+      const tgtsBuf = new ArrayBuffer(8 * 16 * 4);
+      const vertices = new Float32Array(vertexCount * stride);
+      const bounds = new Float32Array([-1, -2, -3, 4, 5, 6]);
+      return {
+        params: new Float32Array(49),
+        stateF64: new Float64Array(stateBuf),
+        stateF32: new Float32Array(stateBuf),
+        stateU32: new Uint32Array(stateBuf),
+        pins: new Float32Array(pinsBuf),
+        pinsU32: new Uint32Array(pinsBuf),
+        colliders: new Float32Array(colsBuf),
+        collidersU32: new Uint32Array(colsBuf),
+        targets: new Float32Array(tgtsBuf),
+        targetsU32: new Uint32Array(tgtsBuf),
+        vertices,
+        bounds
+      };
+    };
+    const createTopo = (desc: ClothFabricDescriptor): ClothTopologyBuffers => {
+      const rmLen = desc.hasProxy ? desc.vertexCount * 4 : desc.vertexCount;
+      const rmBuf = new ArrayBuffer(rmLen * 4);
+      return {
+        rest: new Float32Array(desc.particleCount * 3),
+        renderMap: new Uint32Array(rmBuf),
+        renderMapF32: new Float32Array(rmBuf),
+        normalGroups: new Uint32Array(desc.vertexCount),
+        triangles: new Uint32Array(desc.renderTriangleCount * 3),
+        simTriangles: new Uint32Array(desc.hasProxy ? desc.simTriangleCount * 3 : 0),
+        stretchEdges: new Uint32Array(desc.stretchEdgeCount * 2),
+        bendEdges: new Uint32Array(desc.bendEdgeCount * 2),
+        uv: new Float32Array(desc.hasTangents ? desc.vertexCount * 2 : 0),
+        restTangents: new Float32Array(desc.hasTangents ? desc.vertexCount * 4 : 0),
+        anchors: new Uint32Array(desc.particleCount),
+        tetherLengths: new Float32Array(desc.particleCount)
+      };
+    };
+
+    const customBackend: IClothBackend = {
+      createFabric(desc: ClothFabricDescriptor): IClothFabric {
+        const topo = createTopo(desc);
+        return {
+          acquireTopology: () => topo,
+          cook: () => {
+            events.push("fabric:cook");
+          },
+          destroy: () => {
+            events.push("fabric:destroy");
+          }
+        };
+      },
+      createInstance(desc: ClothFabricDescriptor): IClothInstance {
+        return this.createInstanceFromFabric(this.createFabric(desc), desc.particleCount);
+      },
+      createInstanceFromFabric(_fabric: IClothFabric, _pinCapacity: number): IClothInstance {
+        const views = createViews(4, false);
+        const gpuBuf = new Buffer(engine, BufferBindFlag.VertexBuffer, 4 * 6 * 4, BufferUsage.Dynamic);
+        gpuBuffers.push(gpuBuf);
+        return {
+          gpuVertexBuffer: gpuBuf,
+          acquireTopology: () => null,
+          acquireViews: () => views,
+          reserve: () => {},
+          reset: () => {},
+          step: () => {
+            views.vertices.set([7, 8, 9, 0, 1, 0], 0);
+            views.bounds.set([-2, -3, -4, 7, 8, 9]);
+            return 1;
+          },
+          transport: () => {},
+          applyImpulse: () => {},
+          setParticle: () => true,
+          destroy: () => {
+            events.push("instance:destroy");
+          }
+        };
+      },
+      dispose: () => {
+        events.push("backend:dispose");
+      }
+    };
+
     try {
-      const hfEntity = root.createChild("staticHf");
-      const hf = hfEntity.addComponent(ClothHeightfieldCollider);
-      hf.setHeights([0, 1, 0, 1], 2, 2, 2, 2, -1, -1);
+      ClothRuntime.setBackend(customBackend);
+      expect(ClothRuntime.backend).toBe(customBackend);
 
-      const mcEntity = root.createChild("staticMesh");
-      const mc = mcEntity.addComponent(ClothMeshCollider);
-      mc.setGeometry(new Float32Array([-1, 0, 1, 1, 0, 1, 0, 0, -1]), new Uint16Array([0, 1, 2]));
+      const sheet = makeQuadGridMesh(1, 1, 1, 1, 0);
+      const { renderer, cloth } = createCloth(sheet);
+      stepScene(1 / 60);
 
-      const drape = makeQuadGridMesh(2, 2, 1, 1, 0.3);
-      const { cloth } = createCloth(drape);
-      cloth.colliders = [hf, mc];
+      const gpuBuf = gpuBuffers[0]!;
+      const uploadSpy = vi.spyOn(gpuBuf, "setData");
+      const overridePrim = renderer["_overridePrimitive"]!;
+      const boundBuf = overridePrim.vertexBufferBindings[overridePrim._vertexElementMap.POSITION.bindingIndex]!.buffer;
+      expect(boundBuf).toBe(gpuBuf);
 
-      for (let i = 0; i < 5; i++) stepScene(1 / 60);
-      expect(blobCreate).toHaveBeenCalledTimes(2);
-      expect(blobDestroy).toHaveBeenCalledTimes(0);
+      stepScene(1 / 60);
+      // Backend-owned gpuVertexBuffer must skip CPU setData upload.
+      expect(uploadSpy).not.toHaveBeenCalled();
+      expect(renderer.bounds.max.x).toBe(7);
+      expect(renderer.bounds.max.y).toBe(8);
+      expect(renderer.bounds.max.z).toBe(9);
+      const v0 = new Vector3();
+      expect(cloth.readVertex(0, v0)).toBe(true);
+      expect(v0).toEqual(new Vector3(7, 8, 9));
 
-      hfEntity.destroy();
-      mcEntity.destroy();
-      expect(blobDestroy).toHaveBeenCalledTimes(2);
+      // Disposing runtime tears down live instances BEFORE shared fabrics BEFORE backend.dispose(),
+      // and must NOT destroy the backend-owned gpuVertexBuffer.
+      ClothRuntime.dispose();
+      expect(gpuBuf.destroyed).toBe(false);
+      expect(events).toEqual(["fabric:cook", "instance:destroy", "fabric:destroy", "backend:dispose"]);
     } finally {
-      spy.mockRestore();
+      for (const b of gpuBuffers) b.destroy();
+      ClothRuntime.dispose();
+      await ClothRuntime.initialize();
     }
   });
 
-  it("swept CCD catches fast BoxCollider and ConvexCollider pass-through", () => {
+  it("swept CCD catches fast BoxCollider pass-through", () => {
     const boxEntity = root.createChild("fastBox");
     const box = boxEntity.addComponent(ClothBoxCollider);
     box.size.set(2, 0.1, 2);
 
-    const convEntity = root.createChild("fastConvex");
-    const conv = convEntity.addComponent(ClothConvexCollider);
-    conv.setPlanes([
-      new Plane(new Vector3(1, 0, 0), -1),
-      new Plane(new Vector3(-1, 0, 0), -1),
-      new Plane(new Vector3(0, 1, 0), -0.05),
-      new Plane(new Vector3(0, -1, 0), -0.05),
-      new Plane(new Vector3(0, 0, 1), -1),
-      new Plane(new Vector3(0, 0, -1), -1)
-    ]);
-    conv.boundingRadius = 1.5;
+    const m = new ModelMesh(engine);
+    m.setPositions([new Vector3(0, 0.3, 0), new Vector3(0.2, 0.3, 0), new Vector3(0, 0.3, 0.2)]);
+    m.setIndices(new Uint16Array([0, 1, 2]));
+    m.addSubMesh(0, 3);
+    m.uploadData(true);
 
-    for (const col of [box, conv]) {
-      const m = new ModelMesh(engine);
-      m.setPositions([new Vector3(0, 0.3, 0), new Vector3(0.2, 0.3, 0), new Vector3(0, 0.3, 0.2)]);
-      m.setIndices(new Uint16Array([0, 1, 2]));
-      m.addSubMesh(0, 3);
-      m.uploadData(true);
+    const { cloth } = createCloth(m);
+    cloth.gravity.set(0, 0, 0);
+    cloth.continuousCollision = true;
+    cloth.colliders = [box];
+    stepScene(1 / 60);
+    // Launch fast downward through thin obstacle (0.3 -> -0.5).
+    cloth.addImpulse(new Vector3(0, -1.5, 0));
+    for (let s = 0; s < 10; s++) stepScene(1 / 60);
 
-      const { cloth } = createCloth(m);
-      cloth.gravity.set(0, 0, 0);
-      cloth.continuousCollision = true;
-      cloth.colliders = [col];
-      stepScene(1 / 60);
-      // Launch fast downward through thin obstacle (0.3 -> -0.5).
-      cloth.addImpulse(new Vector3(0, -1.5, 0));
-      for (let s = 0; s < 10; s++) stepScene(1 / 60);
-
-      const p = new Float32Array(9);
-      cloth.readVertices(p);
-      expect(p[1]).toBeGreaterThanOrEqual(0.04);
-    }
+    const p = new Float32Array(9);
+    cloth.readVertices(p);
+    expect(p[1]).toBeGreaterThanOrEqual(0.04);
   });
 
   it("decouples quad diagonal shearCompliance from structural stretchCompliance", () => {
@@ -310,7 +397,7 @@ describe("Cloth Phase 6 & Three.js Parity", () => {
     expect(looseX).toBeGreaterThan(stiffX + 0.05);
   });
 
-  it("supports blendWeight and animDriveStiffness on skinned meshes", () => {
+  it("supports blendWeight on skinned meshes", () => {
     const m = new ModelMesh(engine);
     // Horizontal cantilevered triangle so vertices 1 and 2 swing down freely under gravity.
     m.setPositions([new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 0, 1)]);
@@ -356,85 +443,12 @@ describe("Cloth Phase 6 & Three.js Parity", () => {
     expect(half.y).toBeLessThan(-0.15);
     expect(half.y).toBeGreaterThan(-0.7);
 
-    cloth.blendWeight = 1;
-    cloth.animDriveStiffness = 50;
-    for (let i = 0; i < 20; i++) stepScene(1 / 60);
-    const driven = new Vector3();
-    cloth.readVertex(1, driven);
-    expect(driven.y).toBeGreaterThan(-0.15);
-
     // blendWeight = 0 snaps rendered output back to target (0).
     cloth.blendWeight = 0;
     stepScene(1 / 60);
     const locked = new Vector3();
     cloth.readVertex(1, locked);
     expect(locked.y).toBeCloseTo(0, 3);
-  });
-
-  it("clamps upward velocity with maxUpwardSpeed without limiting downward fall", () => {
-    const m = makeQuadGridMesh(1, 1, 1, 1, 0);
-    const { cloth } = createCloth(m);
-    cloth.gravity.set(0, 0, 0);
-    cloth.damping = 0;
-    cloth.maxUpwardSpeed = 0.5;
-    stepScene(1 / 60);
-    cloth.addImpulse(new Vector3(0, 20, 0));
-    stepScene(1 / 60);
-    const up = new Vector3();
-    cloth.readVertex(0, up);
-    expect(up.y).toBeLessThanOrEqual(0.5 / 60 + 1e-4);
-
-    // Clear inertia and launch downward: -Y must remain unclamped.
-    cloth.clearInertia();
-    cloth.addImpulse(new Vector3(0, -20, 0));
-    stepScene(1 / 60);
-    const down = new Vector3();
-    cloth.readVertex(0, down);
-    expect(down.y - up.y).toBeLessThan(-2.0 / 60);
-  });
-
-  it("supports selfCollisionFriction and setSelfCollisionMask", () => {
-    const buildFolded = (friction: number, mask: boolean[] | null) => {
-      const m = new ModelMesh(engine);
-      // Two disconnected triangles (rest separation 2.0 >> 0.4 so non-adjacent & zero shared stretch edges).
-      m.setPositions([
-        new Vector3(0, 0, 0),
-        new Vector3(0.6, 0, 0),
-        new Vector3(0, 0, 0.6),
-        new Vector3(0, 2, 0),
-        new Vector3(0.6, 2, 0),
-        new Vector3(0, 2, 0.6)
-      ]);
-      m.setIndices(new Uint16Array([0, 1, 2, 3, 4, 5]));
-      m.addSubMesh(0, 6);
-      m.uploadData(true);
-      const { entity, cloth } = createCloth(m);
-      cloth.gravity.set(0, 0, 0);
-      cloth.damping = 0;
-      cloth.selfCollisionDistance = 0.4;
-      cloth.selfCollisionStiffness = 1.0;
-      cloth.selfCollisionFriction = friction;
-      cloth.setPins([{ vertex: 0 }, { vertex: 1 }, { vertex: 2 }]);
-      stepScene(1 / 60);
-      cloth.setVertexPosition(3, new Vector3(0.05, 0.1, 0), true);
-      cloth.setVertexPosition(4, new Vector3(0.65, 0.1, 0), true);
-      cloth.setVertexPosition(5, new Vector3(0.05, 0.1, 0.6), true);
-      cloth.addImpulse(new Vector3(0.02, 0, 0));
-      if (mask) cloth.setSelfCollisionMask(mask);
-      for (let i = 0; i < 6; i++) stepScene(1 / 60);
-      const out = new Vector3();
-      cloth.readVertex(3, out);
-      entity.destroy();
-      return out;
-    };
-
-    const slideNoFric = buildFolded(0, null);
-    const slideWithFric = buildFolded(1.5, null);
-    expect(slideNoFric.y).toBeGreaterThan(0.3);
-    expect(slideWithFric.x).toBeLessThan(slideNoFric.x - 0.01);
-
-    const masked = buildFolded(0, [false, false, false, false, false, false]);
-    expect(masked.y).toBeLessThan(0.2);
   });
 
   it("simulates only subMeshIndex while keeping other subMeshes intact", () => {
@@ -465,74 +479,6 @@ describe("Cloth Phase 6 & Three.js Parity", () => {
     cloth.readVertex(5, simFree);
     expect(rigid.y).toBeCloseTo(2, 5);
     expect(simFree.y).toBeLessThan(-0.3);
-  });
-
-  it("respects interCollisionFilter callback", () => {
-    const ma = makeQuadGridMesh(1, 1, 1, 1, 0);
-    const mb = makeQuadGridMesh(1, 1, 1, 1, 0.08);
-    const { cloth: ca } = createCloth(ma);
-    const { cloth: cb } = createCloth(mb);
-    for (const c of [ca, cb]) {
-      c.gravity.set(0, 0, 0);
-      c.interCollisionGroup = 1;
-      c.interCollisionDistance = 0.3;
-      c.interCollisionStiffness = 1;
-    }
-    ca.interCollisionFilter = () => false;
-    stepScene(1 / 60);
-    const pBlocked = new Vector3();
-    cb.readVertex(0, pBlocked);
-    expect(pBlocked.y).toBeCloseTo(0.08, 4);
-
-    ca.interCollisionFilter = () => true;
-    stepScene(1 / 60);
-    const pSep = new Vector3();
-    cb.readVertex(0, pSep);
-    expect(pSep.y).toBeGreaterThan(0.15);
-  });
-
-  it("Three.js physics_ammo_cloth parity: two-way dynamic collider + dynamic pin coupling + setTotalMass", () => {
-    // 1. Two-way dynamic sphere collider pushed & torqued by falling heavy cloth.
-    const boxEntity = root.createChild("dynBox");
-    boxEntity.transform.setPosition(0.5, -0.5, 0);
-    const dynBox = boxEntity.addComponent(DynamicCollider);
-    dynBox.isKinematic = false;
-    dynBox.mass = 2.0;
-    dynBox.useGravity = false;
-    const boxShape = new BoxColliderShape();
-    boxShape.size.set(2, 0.5, 2);
-    dynBox.addShape(boxShape);
-
-    const sheet = makeQuadGridMesh(2, 2, 2, 2, -0.1);
-    const { cloth } = createCloth(sheet);
-    cloth.entity.transform.setPosition(1, 0, 0); // off-center from dynBox center (x=0.5) to create torque!
-    cloth.setTotalMass(20.0);
-    cloth.gravity.set(0, -15, 0);
-    cloth.colliders = [dynBox];
-    for (let i = 0; i < 24; i++) stepScene(1 / 60, true);
-    expect(dynBox.linearVelocity.y).toBeLessThan(-0.05);
-    expect(Math.abs(dynBox.angularVelocity.z)).toBeGreaterThan(0.01);
-
-    // 2. Dynamic rigid pin pulling a hanging non-kinematic DynamicCollider downward.
-    const weightEntity = root.createChild("hangingBody");
-    weightEntity.transform.setPosition(0, 3, 0);
-    const dynBody = weightEntity.addComponent(DynamicCollider);
-    dynBody.isKinematic = false;
-    dynBody.mass = 1.0;
-    dynBody.useGravity = false;
-    dynBody.addShape(new SphereColliderShape());
-
-    const banner = makeVerticalGridMesh(2, 3, 1, 2);
-    const { cloth: cPin } = createCloth(banner);
-    cPin.setTotalMass(12.0);
-    cPin.gravity.set(0, -15, 0);
-    cPin.setPins([
-      { vertex: 0, target: weightEntity },
-      { vertex: 1, target: weightEntity },
-      { vertex: 2, target: weightEntity }
-    ]);
-    for (let i = 0; i < 24; i++) stepScene(1 / 60, true);
-    expect(dynBody.linearVelocity.y).toBeLessThan(-0.1);
   });
 
   it("Three.js webgpu_compute_cloth & webgl_animation_cloth parity: sheen, wind, moving sphere, wireframe & runtime drag", () => {
@@ -617,7 +563,7 @@ describe("Cloth Phase 6 & Three.js Parity", () => {
     expect(out.x).toBeGreaterThan(-0.49);
   });
 
-  it("updates skinned tethers on live setSkinnedConstraints() and protects ClothMeshCollider.mesh from GC", () => {
+  it("updates skinned tethers on live setSkinnedConstraints()", () => {
     const buildRig = (liveUpdate: boolean) => {
       const m = makeVerticalGridMesh(1, 3, 1, 3, false);
       const vCount = m.vertexCount;
@@ -661,54 +607,5 @@ describe("Cloth Phase 6 & Three.js Parity", () => {
     const after = buildRig(true);
     expect(after).toBeCloseTo(before, 4);
     expect(after).toBeGreaterThan(1.5);
-
-    // ClothMeshCollider.mesh refcounts asset across GC, supports non-indexed ModelMesh, and bounds animated-scale BVH cache.
-    const nonIdx = new ModelMesh(engine);
-    nonIdx.setPositions([
-      new Vector3(-2, 0, -2),
-      new Vector3(-2, 0, 2),
-      new Vector3(2, 0, -2),
-      new Vector3(2, 0, -2),
-      new Vector3(-2, 0, 2),
-      new Vector3(2, 0, 2)
-    ]);
-    nonIdx.addSubMesh(0, 6, MeshTopology.Triangles);
-    nonIdx.uploadData(true);
-
-    const colEnt = root.createChild("meshCol");
-    const mc = colEnt.addComponent(ClothMeshCollider);
-    mc.mesh = nonIdx;
-    mc.thickness = 0.2;
-    engine.resourceManager.gc();
-    expect(nonIdx.destroyed).toBe(false);
-    const colClone = colEnt.clone();
-    colClone.destroy();
-    engine.resourceManager.gc();
-    expect(nonIdx.destroyed).toBe(false);
-
-    const { cloth: sheet } = createCloth(makeQuadGridMesh(1, 1, 1, 1, 0.5));
-    sheet.colliders = [mc];
-    stepScene(1 / 60);
-    const p0 = new Vector3();
-    sheet.readVertex(0, p0);
-    expect(p0.y).toBeGreaterThanOrEqual(-0.02);
-
-    const api = ClothRuntime._api;
-    const blobDestroy = vi.fn(api.cloth_blob_destroy);
-    const apiSpy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
-      ...api,
-      cloth_blob_destroy: blobDestroy
-    });
-    const baseMem = api.memory.buffer.byteLength;
-    try {
-      for (let i = 1; i <= 20; i++) {
-        colEnt.transform.setScale(1 + i * 0.01, 1, 1);
-        stepScene(1 / 60);
-      }
-      expect(blobDestroy).toHaveBeenCalled();
-      expect(api.memory.buffer.byteLength - baseMem).toBeLessThan(256 * 1024);
-    } finally {
-      apiSpy.mockRestore();
-    }
   });
 });

@@ -1,17 +1,22 @@
 import { Loader } from "@galacean/engine";
 import { Cloth, ClothPin, ClothSkinnedConstraints, Samples } from "./Cloth";
+import type {
+  ClothDynamicSlot,
+  ClothFabricDescriptor,
+  ClothStepViews,
+  ClothTopologyBuffers,
+  IClothBackend,
+  IClothFabric,
+  IClothInstance
+} from "./ClothBackend";
 import {
   ClothBoxCollider,
   ClothCapsuleCollider,
   ClothCollider,
-  ClothConvexCollider,
-  ClothHeightfieldCollider,
-  ClothMeshCollider,
   ClothPlaneCollider,
-  ClothSphereCollider,
-  ClothWindZone,
-  ClothWindZoneMode
+  ClothSphereCollider
 } from "./ClothCollider";
+import type { SceneCollider } from "./ClothColliderSync";
 import { ClothSimulationSpace } from "./ClothFrame";
 import { ClothRuntime, ClothRuntimeOptions } from "./ClothRuntime";
 
@@ -19,27 +24,32 @@ export {
   Cloth,
   ClothBoxCollider,
   ClothCapsuleCollider,
-  ClothConvexCollider,
-  ClothHeightfieldCollider,
-  ClothMeshCollider,
   ClothPlaneCollider,
   ClothRuntime,
   ClothSimulationSpace,
-  ClothSphereCollider,
-  ClothWindZone,
-  ClothWindZoneMode
+  ClothSphereCollider
 };
-export type { ClothCollider, ClothPin, ClothRuntimeOptions, ClothSkinnedConstraints, Samples };
+export type {
+  ClothCollider,
+  ClothDynamicSlot,
+  ClothFabricDescriptor,
+  ClothPin,
+  ClothRuntimeOptions,
+  ClothSkinnedConstraints,
+  ClothStepViews,
+  ClothTopologyBuffers,
+  IClothBackend,
+  IClothFabric,
+  IClothInstance,
+  Samples,
+  SceneCollider
+};
 
 const CLASSES = {
   Cloth,
   ClothSphereCollider,
   ClothCapsuleCollider,
   ClothBoxCollider,
-  ClothPlaneCollider,
-  ClothConvexCollider,
-  ClothHeightfieldCollider,
-  ClothMeshCollider,
-  ClothWindZone
+  ClothPlaneCollider
 };
 for (const [name, cls] of Object.entries(CLASSES)) Loader.registerClass(name, cls);

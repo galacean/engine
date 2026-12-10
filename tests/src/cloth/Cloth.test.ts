@@ -6,7 +6,6 @@ import {
   MeshRenderer,
   MeshTopology,
   ModelMesh,
-  Plane,
   PrimitiveMesh,
   SkinnedMeshRenderer,
   Vector2,
@@ -22,11 +21,10 @@ import {
   ClothPlaneCollider,
   ClothSphereCollider,
   ClothCapsuleCollider,
-  ClothBoxCollider,
-  ClothConvexCollider,
-  ClothHeightfieldCollider
+  ClothBoxCollider
 } from "@galacean/engine-cloth";
 import { bakeTopology } from "../../../packages/cloth/src/TopologyBaker";
+import type { WasmClothBackend } from "../../../packages/cloth/src/WasmClothBackend";
 import { beforeAll, beforeEach, afterEach, expect, it, vi } from "vitest";
 
 let engine: HeadlessEngine;
@@ -166,8 +164,9 @@ it("reads each released buffer once, keeps static streams and survives shared WA
   expect(p._vertexElementMap.TEXCOORD_0).toBe(m._primitive._vertexElementMap.TEXCOORD_0);
   expect(p._vertexElementMap.POSITION.bindingIndex).not.toBe(m._primitive._vertexElementMap.POSITION.bindingIndex);
   expect(p._vertexElementMap.TANGENT).toBeTruthy();
-  const old = ClothRuntime._api.memory.buffer;
-  ClothRuntime._api.memory.grow(2);
+  const memory = (ClothRuntime.backend as WasmClothBackend)._kernel.memory;
+  const old = memory.buffer;
+  memory.grow(2);
   expect(old.byteLength).toBe(0);
   const gravity = component.gravity;
   component.gravity = new Vector3(0, -20, 0);
@@ -249,7 +248,7 @@ it("reacquires detached readback views when binding more cloths grows shared mem
   );
   tick();
   const expected = vertices(renderer);
-  const memory = ClothRuntime._api.memory;
+  const memory = (ClothRuntime.backend as WasmClothBackend)._kernel.memory;
   const old = memory.buffer;
   const dense = PrimitiveMesh.createPlane(engine, 1, 1, { widthSegments: 32, depthSegments: 32 });
   for (let i = 0; i < 32 && memory.buffer === old; i++) {
@@ -664,28 +663,11 @@ it("exposes phase 3 physical controls through the public Cloth component", () =>
   );
 
   const defaults = cloth(quad).component;
-  expect(defaults.collisionMassScale).toBe(0);
   expect(defaults.compressionCompliance).toBeNull();
   expect(defaults.tetherStiffness).toBe(1);
   expect(defaults.angularInertia).toBe(1);
   expect(defaults.centrifugalInertia).toBe(1);
-  expect(defaults.virtualParticles).toBe(false);
   expect(defaults.linearInertia).toEqual(new Vector3(1, 1, 1));
-
-  // Virtual particles catch a small sphere at the quad center without touching vertices.
-  const withoutVp = cloth(quad);
-  const withVp = cloth(quad);
-  withoutVp.component.gravity.set(0, 0, 0);
-  withVp.component.gravity.set(0, 0, 0);
-  withVp.component.virtualParticles = true;
-  const s = entity().addComponent(ClothSphereCollider);
-  s.radius = 0.1;
-  s.entity.transform.setPosition(0, 0.02, 0);
-  withoutVp.component.colliders = [s];
-  withVp.component.colliders = [s];
-  tick();
-  expect(vertices(withoutVp.renderer)[1]).toBeCloseTo(0, 5);
-  expect(vertices(withVp.renderer)[1]).toBeLessThan(-0.02);
 
   // Decoupled angularInertia tracks reference rotation even when inertiaScale === 1.
   const spin = cloth(quad);
@@ -803,69 +785,6 @@ it("resolves self-collision while respecting rest distances and pins", () => {
   expect(b[1]).toBeCloseTo(0, 5);
 });
 
-it("resolves inter-cloth collision within matching groups and wakes sleeping cloths", () => {
-  const sheetA = mesh(
-    [
-      [0, 0, 0],
-      [1, 0, 0],
-      [0, 0, 1]
-    ],
-    new Uint8Array([0, 1, 2])
-  );
-  const sheetB = mesh(
-    [
-      [0, 0.05, 0],
-      [1, 0.05, 0],
-      [0, 0.05, 1]
-    ],
-    new Uint8Array([0, 1, 2])
-  );
-
-  // Matching group separates A and B and wakes sleeping B.
-  const a = cloth(sheetA).component;
-  const b = cloth(sheetB).component;
-  a.sleepWhenCulled = b.sleepWhenCulled = false;
-  a.gravity.set(0, 0, 0);
-  b.gravity.set(0, 0, 0);
-  b.sleepThreshold = 0.1;
-  for (let i = 0; i < 30; i++) {
-    clock += 1000 / 60;
-    engine.update();
-  }
-  expect(b.isSleeping).toBe(true);
-
-  a.interCollisionDistance = 0.3;
-  a.interCollisionStiffness = 1;
-  a.interCollisionGroup = 7;
-  b.interCollisionDistance = 0.3;
-  b.interCollisionStiffness = 1;
-  b.interCollisionGroup = 7;
-
-  clock += 1000 / 60;
-  engine.update();
-  expect(b.isSleeping).toBe(false);
-  const pa = vertices(a.renderer!);
-  const pb = vertices(b.renderer!);
-  expect(pb[1] - pa[1]).toBeGreaterThan(0.28);
-
-  // Mismatched groups do not collide.
-  const c = cloth(sheetA).component;
-  const d = cloth(sheetB).component;
-  c.sleepWhenCulled = d.sleepWhenCulled = false;
-  c.gravity.set(0, 0, 0);
-  d.gravity.set(0, 0, 0);
-  c.interCollisionDistance = 0.3;
-  c.interCollisionStiffness = 1;
-  c.interCollisionGroup = 1;
-  d.interCollisionDistance = 0.3;
-  d.interCollisionStiffness = 1;
-  d.interCollisionGroup = 2;
-  clock += 1000 / 60;
-  engine.update();
-  expect(vertices(c.renderer!)[1]).toBeCloseTo(0, 5);
-  expect(vertices(d.renderer!)[1]).toBeCloseTo(0.05, 5);
-});
-
 it("stops fast spheres from tunneling when continuousCollision is enabled", () => {
   const tri = mesh(
     [
@@ -903,113 +822,4 @@ it("stops fast spheres from tunneling when continuousCollision is enabled", () =
   const ccdY = vertices(ccd.actor.renderer)[1];
   expect(Math.abs(discreteY)).toBeLessThan(0.01);
   expect(ccdY).toBeLessThan(-1.05);
-});
-
-it("supports ClothConvexCollider with non-uniform scale, moving friction, and partial substeps", () => {
-  const pt = mesh(
-    [
-      [0.1, 0.2, 0],
-      [2, 2, 0],
-      [2, 2.5, 0]
-    ],
-    new Uint8Array([0, 1, 2])
-  );
-  const { component, renderer } = cloth(pt);
-  component.sleepWhenCulled = false;
-  component.gravity.set(0, 0, 0);
-  component.stretchCompliance = 10;
-  component.tetherSlack = 10;
-  component.solverFrequency = 40;
-  component.setPins([{ vertex: 1 }, { vertex: 2 }]);
-
-  const convex = entity().addComponent(ClothConvexCollider);
-  convex.friction = 0.8;
-  convex.setPlanes([
-    new Plane(new Vector3(1, 0, 0), -0.5),
-    new Plane(new Vector3(-1, 0, 0), -0.5),
-    new Plane(new Vector3(0, 1, 0), -0.5),
-    new Plane(new Vector3(0, -1, 0), -0.5),
-    new Plane(new Vector3(0, 0, 1), -0.5),
-    new Plane(new Vector3(0, 0, -1), -0.5)
-  ]);
-  expect(convex.planes).toHaveLength(6);
-  expect(convex.boundingRadius).toBe(Infinity);
-  // Scale Y by 0.5 so +Y face moves from y = 0.5 to y = 0.25.
-  convex.entity.transform.setScale(1, 0.5, 1);
-  component.colliders = [convex];
-
-  // Step 1/30 s at 40 Hz -> 1 step with t = 0.75 < 1 (exercises advanceHistory with boundingRadius = Infinity).
-  clock += 1000 / 30;
-  engine.update();
-  let out = vertices(renderer);
-  expect(out.every(Number.isFinite)).toBe(true);
-  expect(out[1]).toBeCloseTo(0.25 + component.collisionMargin, 4);
-
-  // Move collider along +X and slightly +Y on partial substep so contact persists and friction drags particle 0.
-  convex.entity.transform.setPosition(0.3, 0.05, 0);
-  clock += 1000 / 30;
-  engine.update();
-  out = vertices(renderer);
-  expect(out.every(Number.isFinite)).toBe(true);
-  expect(out[0]).toBeGreaterThan(0.11);
-  // Far vertices outside convex half-spaces remain untouched.
-  expect(out[6]).toBeCloseTo(2, 5);
-  expect(out[7]).toBeCloseTo(2, 5);
-});
-
-it("clones ClothHeightfieldCollider without double-freeing WASM blobs and ignores destroyed colliders", () => {
-  const { component, renderer } = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
-  component.sleepWhenCulled = false;
-  component.gravity.set(0, -9.81, 0);
-
-  const hfEntity = entity();
-  const hf = hfEntity.addComponent(ClothHeightfieldCollider);
-  hf.setHeights([0, 0, 0, 0], 2, 2, 4, 4);
-  component.colliders = [hf];
-  tick();
-
-  // Cloning a used heightfield must give the clone an independent WASM blob so destroying the clone keeps original working.
-  const hfCloneEnt = hfEntity.clone();
-  engine.sceneManager.activeScene!.addRootEntity(hfCloneEnt);
-  const hfClone = hfCloneEnt.getComponent(ClothHeightfieldCollider)!;
-  component.colliders = [hf, hfClone];
-  tick();
-  hfCloneEnt.destroy();
-
-  component.colliders = [hf];
-  for (let i = 0; i < 4; i++) tick();
-  expect(vertices(renderer)[1]).toBeGreaterThanOrEqual(-0.02);
-
-  // Keeping a destroyed heightfield in cloth.colliders must not re-allocate a WASM blob on later ticks.
-  hfEntity.destroy();
-  const api = ClothRuntime._api;
-  const blobCreate = vi.fn(api.cloth_blob_create);
-  const spy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
-    ...api,
-    cloth_blob_create: blobCreate
-  });
-  try {
-    tick();
-    tick();
-    expect(blobCreate).not.toHaveBeenCalled();
-  } finally {
-    spy.mockRestore();
-  }
-});
-
-it("handles interCollisionFilter destroying or disabling the peer Cloth mid-callback", () => {
-  const a = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
-  const b = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
-  a.component.sleepWhenCulled = b.component.sleepWhenCulled = false;
-  a.component.interCollisionDistance = b.component.interCollisionDistance = 0.2;
-  a.component.interCollisionStiffness = b.component.interCollisionStiffness = 0.5;
-  a.component.interCollisionFilter = (other) => {
-    other.enabled = false;
-    return true;
-  };
-  expect(() => {
-    tick();
-    tick();
-  }).not.toThrow();
-  expect(b.renderer["_overridePrimitive"]).toBeNull();
 });

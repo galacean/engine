@@ -5,7 +5,6 @@ import {
   BufferUsage,
   ColliderShape,
   ContentRestorer,
-  DynamicCollider,
   Entity,
   Matrix,
   MeshRenderer,
@@ -19,7 +18,6 @@ import {
   BoundPin,
   ClothTargetSamples,
   advanceHistory,
-  isActiveDynamicBody,
   samplePins,
   sampleReferencePose,
   sampleTargets,
@@ -31,18 +29,14 @@ import {
   writeTopologyBuffers
 } from "./ClothAbi";
 import * as AbiLayout from "./ClothAbiLayout";
-import {
-  SceneCollider,
-  applyCouplingFeedback,
-  measureColliderAux,
-  writeColliders,
-  writeZones
-} from "./ClothColliderSync";
+import type { IClothBackend, IClothInstance } from "./ClothBackend";
+import { SceneCollider, countColliders, writeColliders } from "./ClothColliderSync";
 import {
   DecomposedRest,
   PreparedSurface,
   SharedFabricEntry,
   acquireSharedFabric,
+  buildFabricDescriptor,
   buildOutputPrimitive,
   buildTargetList,
   computeActiveRestArea,
@@ -62,36 +56,32 @@ import {
   sampleSimFrame,
   simFramesEqual
 } from "./ClothFrame";
-import { ClothKernel, ClothMemory, ClothRuntime } from "./ClothRuntime";
+import { ClothRuntime } from "./ClothRuntime";
 import type { ClothTopology } from "./TopologyBaker";
 
 export type ClothSkinnedConstraints = ClothTargetSamples;
 
 const _inverse = new Matrix();
-const _auxCaps = new Int32Array(AbiLayout.SLOT_COUNT);
 const liveSessions = new Set<ClothSession>();
 
-ClothRuntime._onDispose((kernel) => {
+ClothRuntime._onDispose((backend) => {
   liveSessions.forEach((s) => {
-    if (s.memory.memory === kernel.memory) s.owner._invalidateSession(kernel);
+    if (s.backend === backend) s.owner._invalidateSession(backend);
   });
 });
 
-/** Owns the live WASM cloth handle, shared-fabric lease, GPU output stream, and per-step host state sync. */
+/** Owns the live backend cloth instance, shared-fabric lease, GPU output stream, and per-step host state sync. */
 export class ClothSession extends ContentRestorer<Buffer> {
   bounds = new BoundingBox();
   pins: BoundPin[] = [];
   colliderOwners: SceneCollider[] = [];
   restArea = 0;
   wakeRemaining: number | null = 0;
-  readonly slotCaps = new Int32Array(AbiLayout.SLOT_COUNT);
   readonly colSources: (ColliderShape | Entity | null)[] = [];
-  readonly colBodies: (DynamicCollider | null)[] = [];
   readonly skinMats: Matrix[] = [];
   targets: number[] = [];
   ref: Entity | null = null;
   inertia = false;
-  selfMask = false;
   cullFrame = -1;
   winding = 1;
   released = false;
@@ -102,9 +92,11 @@ export class ClothSession extends ContentRestorer<Buffer> {
   readonly render: ClothTopology;
   constructor(
     buffer: Buffer,
+    readonly ownsBuffer: boolean,
     readonly owner: Cloth,
     readonly primitive: Primitive,
-    readonly memory: ClothMemory,
+    readonly backend: IClothBackend,
+    readonly instance: IClothInstance,
     prepared: PreparedSurface,
     readonly simFrame: ClothSimFrame | null,
     readonly sharedFabric: SharedFabricEntry | null,
@@ -124,22 +116,17 @@ export class ClothSession extends ContentRestorer<Buffer> {
 }
 
 function uploadSessionVertices(session: ClothSession): void {
-  session.resource.setData(session.memory.views.vertices, 0, 0, undefined, SetDataOptions.Discard);
+  if (!session.ownsBuffer) return;
+  session.resource.setData(session.instance.acquireViews().vertices, 0, 0, undefined, SetDataOptions.Discard);
 }
 
 export function clearColliderHistory(session: ClothSession): void {
-  session.colliderOwners.length = session.colSources.length = session.colBodies.length = 0;
-}
-
-function reserveSlot(session: ClothSession, slot: number, count: number): void {
-  if (count <= session.slotCaps[slot]) return;
-  ClothRuntime._api.cloth_reserve_slot(session.memory.handle, slot, count);
-  session.slotCaps[slot] = count;
+  session.colliderOwners.length = session.colSources.length = 0;
 }
 
 export function transport(
   session: ClothSession,
-  republish: 0 | 1,
+  republish: boolean,
   cx = 0,
   cy = 0,
   cz = 0,
@@ -151,7 +138,7 @@ export function transport(
   qz = 0,
   qw = 1
 ): void {
-  ClothRuntime._api.cloth_transport(session.memory.handle, cx, cy, cz, dx, dy, dz, qx, qy, qz, qw, republish);
+  session.instance.transport(cx, cy, cz, dx, dy, dz, qx, qy, qz, qw, republish);
 }
 
 export function resolveRef(session: ClothSession): Entity | null {
@@ -170,21 +157,20 @@ export function sampleRef(session: ClothSession): boolean {
   const continuous = session.ref === ref && session.inertia && active;
   session.ref = ref;
   session.inertia = active;
-  return sampleReferencePose(session.memory.views, ref, continuous);
+  return sampleReferencePose(session.instance.acquireViews(), ref, continuous);
 }
 
 export function syncLocalFrame(session: ClothSession): void {
   sampleSimFrame(resolveFrameEntity(session.renderer, session.owner.inertiaReference), session.simFrame!);
   session.prevFrame!.set(session.simFrame!);
-  writeSimFrame(session.memory.views, session.simFrame!, session.prevFrame!);
+  writeSimFrame(session.instance.acquireViews(), session.simFrame!, session.prevFrame!);
 }
 
 export function sampleSessionPins(session: ClothSession, snap: boolean): boolean {
   return samplePins(
-    session.memory.views,
+    session.instance.acquireViews(),
     session.pins,
     snap,
-    session.owner.rigidBodyCoupling,
     session.simFrame,
     session.renderer.entity,
     session.topology.localPositions
@@ -196,7 +182,7 @@ export function sampleSessionTargets(session: ClothSession, snap: boolean): bool
   const skin = (session.renderer as SkinnedMeshRenderer).skin;
   if (!skin) throw new Error("Cloth skinned targets require a skin.");
   return sampleTargets(
-    session.memory.views,
+    session.instance.acquireViews(),
     session.targets,
     session.topology,
     skin,
@@ -214,20 +200,20 @@ export function configureTargets(
   const { targets, inactiveSet } = buildTargetList(session.renderer, session.topology, config, pins);
   session.targets = targets;
   if (!targets.length) return;
-  reserveSlot(session, AbiLayout.SLOT_TARGETS, targets.length);
-  writeTargetConfigs(session.memory.views, targets, session.topology.renderMap, config, inactiveSet);
+  session.instance.reserve("targets", targets.length);
+  writeTargetConfigs(session.instance.acquireViews(), targets, session.topology.renderMap, config, inactiveSet);
 }
 
 export function applyPoseInit(
   session: ClothSession,
   decomp: DecomposedRest | null,
-  republish: 0 | 1,
+  republish: boolean,
   resetShared: boolean
 ): void {
   const owner = session.owner;
   if (session.sharedFabric && decomp) {
     session.winding = decomp.winding;
-    if (resetShared) ClothRuntime._api.cloth_reset(session.memory.handle, session.winding);
+    if (resetShared) session.instance.reset(session.winding);
     if (!decomp.isZeroPos || !decomp.isIdentityRot) {
       const { pos, rot } = decomp;
       transport(session, republish, 0, 0, 0, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w);
@@ -243,7 +229,7 @@ export function applyPoseInit(
     session.winding = restWorld.determinant() < 0 ? -1 : 1;
     session.restArea = computeActiveRestArea(session.topology, session.renderer);
     writeRestPose(
-      session.memory.views,
+      session.instance.acquireTopology()!,
       session.topology,
       session.render,
       skin,
@@ -253,48 +239,37 @@ export function applyPoseInit(
       !!owner.proxyMesh,
       session.simFrame
     );
-    ClothRuntime._api.cloth_reset(session.memory.handle, session.winding);
+    session.instance.reset(session.winding);
   }
   session.ref = null;
   if (session.simFrame) session.inertia = hasCustomInertia(owner);
   else sampleRef(session);
-  writeParams(session.memory.views, owner, session.inertia, session.simFrame);
+  writeParams(session.instance.acquireViews(), owner, session.inertia, session.simFrame);
   clearColliderHistory(session);
   sampleSessionTargets(session, true);
   if (!session.sharedFabric)
-    updateSlotTethers(session.memory.views, session.topology, session.pins, session.targets.length);
+    updateSlotTethers(
+      session.instance.acquireTopology()!,
+      session.instance.acquireViews(),
+      session.pins,
+      session.targets.length
+    );
   sampleSessionPins(session, true);
 }
 
 export function isSessionSleeping(session: ClothSession): boolean {
-  const addr = session.memory.views.addresses[AbiLayout.SLOT_STATE];
-  return (
-    session.wakeRemaining === null ||
-    (addr ? session.memory.views.words[(addr >>> 2) + AbiLayout.STATE_SLEEPING] !== 0 : false)
-  );
+  const state = session.instance.acquireViews().stateU32;
+  return session.wakeRemaining === null || (state.length ? state[AbiLayout.STATE_SLEEPING] !== 0 : false);
 }
 
 export function wakeSession(session: ClothSession): void {
-  if (isSessionSleeping(session) && session.wakeRemaining !== null) transport(session, 0);
+  if (isSessionSleeping(session) && session.wakeRemaining !== null) transport(session, false);
   session.wakeRemaining = Math.max(session.wakeRemaining ?? 0, 1 / session.owner.solverFrequency);
-}
-
-export function setSessionSelfMask(session: ClothSession, mask: Uint8Array | null): void {
-  if (mask === null) {
-    if (!session.selfMask) return;
-    const addr = session.memory.views.addresses[AbiLayout.SLOT_SELF_MASK];
-    if (addr) session.memory.views.bytes.fill(1, addr, addr + session.topology.localPositions.length / 3);
-    session.selfMask = false;
-    return;
-  }
-  reserveSlot(session, AbiLayout.SLOT_SELF_MASK, mask.length);
-  session.memory.views.bytes.set(mask, session.memory.views.addresses[AbiLayout.SLOT_SELF_MASK]);
-  session.selfMask = true;
 }
 
 export function setSessionShearSplit(session: ClothSession, customShear: boolean): boolean {
   if (session.sharedFabric) return false;
-  writeShearSplit(session.memory.views, session.topology, customShear);
+  writeShearSplit(session.instance.acquireViews(), session.topology, customShear);
   return true;
 }
 
@@ -302,55 +277,53 @@ export function createSession(
   owner: Cloth,
   prepared: PreparedSurface,
   pins: BoundPin[],
-  constraints: ClothTargetSamples | null,
-  selfMask: Uint8Array | null
+  constraints: ClothTargetSamples | null
 ): ClothSession {
   const { renderer, mesh, topology, render } = prepared;
-  const api = ClothRuntime._api;
+  const backend = ClothRuntime._requireBackend;
   const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
-  const pCount = topology.localPositions.length / 3;
-  const flags = (render.tangents ? AbiLayout.FLAG_TANGENTS : 0) | (owner.proxyMesh ? AbiLayout.FLAG_PROXY : 0);
+  const desc = buildFabricDescriptor(prepared, !!owner.proxyMesh);
   const simFrame = owner.simulationSpace === ClothSimulationSpace.Local ? createSimFrame() : null;
   if (simFrame) sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
-  const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, !!render.tangents) : null;
-  const pinCapacity = pins.length > 0 ? pCount : 0;
+  const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, desc.hasTangents) : null;
+  const pinCapacity = pins.length > 0 ? desc.particleCount : 0;
   const customShear = owner.shearCompliance >= 0 && topology.shearStart < topology.stretch.length / 2;
 
   let sharedFabric: SharedFabricEntry | null = null;
   let tetherKey = "";
-  let handle = 0;
+  let instance: IClothInstance | undefined;
   let primitive: Primitive | undefined;
   let buffer: Buffer | undefined;
+  let ownsBuffer = false;
   try {
     if (decomp) {
-      ({ sharedFabric, tetherKey } = acquireSharedFabric(api, owner, prepared, pins, decomp, customShear, flags));
-      handle = api.cloth_create_from_fabric(sharedFabric.handle, pinCapacity);
-      if (!handle) throw new Error("Failed to create cloth from cooked fabric.");
+      ({ sharedFabric, tetherKey } = acquireSharedFabric(backend, owner, prepared, desc, pins, decomp, customShear));
+      instance = backend.createInstanceFromFabric(sharedFabric.fabric, pinCapacity);
     } else {
-      handle = api.cloth_create_v2(
-        pCount,
-        mesh.vertexCount,
-        topology.triangles.length / 3,
-        render.triangles.length / 3,
-        topology.stretch.length / 2,
-        topology.bend.length / 2,
-        flags
+      instance = backend.createInstance(desc);
+      writeTopologyBuffers(instance.acquireTopology()!, topology, render, desc.hasProxy);
+      if (customShear) writeShearSplit(instance.acquireViews(), topology, true);
+    }
+    const stride = desc.hasTangents ? 10 : 6;
+    if (instance.gpuVertexBuffer) {
+      buffer = instance.gpuVertexBuffer;
+    } else {
+      buffer = new Buffer(
+        owner.engine,
+        BufferBindFlag.VertexBuffer,
+        mesh.vertexCount * stride * 4,
+        BufferUsage.Dynamic
       );
-      if (!handle) throw new RangeError("Cloth mesh exceeds WASM solver capacity.");
+      ownsBuffer = true;
     }
-    const stride = render.tangents ? 10 : 6;
-    const memory = new ClothMemory(handle, mesh.vertexCount * stride);
-    if (!sharedFabric) {
-      writeTopologyBuffers(memory.views, topology, render, !!owner.proxyMesh);
-      if (customShear) writeShearSplit(memory.views, topology, true);
-    }
-    buffer = new Buffer(owner.engine, BufferBindFlag.VertexBuffer, mesh.vertexCount * stride * 4, BufferUsage.Dynamic);
-    primitive = buildOutputPrimitive(owner.engine, mesh, buffer, stride, !!render.tangents);
+    primitive = buildOutputPrimitive(owner.engine, mesh, buffer, stride, desc.hasTangents);
     const session = new ClothSession(
       buffer,
+      ownsBuffer,
       owner,
       primitive,
-      memory,
+      backend,
+      instance,
       prepared,
       simFrame,
       sharedFabric,
@@ -361,19 +334,18 @@ export function createSession(
     session.pins = pins;
     if (simFrame) {
       session.prevFrame!.set(simFrame);
-      writeSimFrame(memory.views, simFrame, session.prevFrame!);
-      if (sharedFabric) transport(session, 1);
+      writeSimFrame(instance.acquireViews(), simFrame, session.prevFrame!);
+      if (sharedFabric) transport(session, true);
     }
     configureTargets(session, constraints);
-    applyPoseInit(session, decomp, 1, false);
-    if (selfMask && selfMask.length === pCount) setSessionSelfMask(session, selfMask);
-    owner.engine.resourceManager.addContentRestorer(session);
+    applyPoseInit(session, decomp, true, false);
+    if (ownsBuffer) owner.engine.resourceManager.addContentRestorer(session);
     liveSessions.add(session);
     return session;
   } catch (e) {
     primitive?.destroy();
-    buffer?.destroy();
-    if (handle) api.cloth_destroy(handle);
+    if (ownsBuffer) buffer?.destroy();
+    instance?.destroy();
     if (sharedFabric) releaseFabric(sharedFabric);
     throw e;
   }
@@ -381,7 +353,7 @@ export function createSession(
 
 export function publishSession(session: ClothSession): void {
   uploadSessionVertices(session);
-  const b = session.memory.views.bounds;
+  const b = session.instance.acquireViews().bounds;
   session.bounds.min.copyFromArray(b);
   session.bounds.max.copyFromArray(b, 3);
   session.renderer._setRenderOverride(session.primitive, session.bounds, session.winding < 0);
@@ -393,7 +365,6 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
   const renderer = session.renderer;
   const scene = owner.scene!;
   const frameCount = owner.engine.time.frameCount;
-  const coupling = owner.rigidBodyCoupling;
   if (!canRender) session.cullFrame = -1;
   const culled =
     owner.sleepWhenCulled &&
@@ -407,7 +378,7 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
   if (simFrame) {
     sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
     session.inertia = hasCustomInertia(owner);
-    writeSimFrame(session.memory.views, simFrame, session.prevFrame!);
+    writeSimFrame(session.instance.acquireViews(), simFrame, session.prevFrame!);
   }
   const pinsMoved = sampleSessionPins(session, false);
   const targetsMoved = sampleSessionTargets(session, false);
@@ -416,67 +387,30 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
   const anchorsMoved = pinsMoved || targetsMoved || refMoved || ext.x !== 0 || ext.y !== 0 || ext.z !== 0;
   if (culled && !created && !anchorsMoved && !session.wakeRemaining) {
     if (session.wakeRemaining !== null) {
-      transport(session, 0);
+      transport(session, false);
       session.wakeRemaining = null;
       clearColliderHistory(session);
     }
     return false;
   }
 
-  let dynCoupling = measureColliderAux(owner.colliders, scene, _auxCaps) && coupling > 0;
-  const colliderCount = _auxCaps[AbiLayout.SLOT_COLLIDERS];
-  reserveSlot(session, AbiLayout.SLOT_COLLIDERS, colliderCount);
-  reserveSlot(session, AbiLayout.SLOT_CONVEX_PLANES, _auxCaps[AbiLayout.SLOT_CONVEX_PLANES]);
-  if (!dynCoupling && coupling > 0) {
-    for (let i = 0; i < session.pins.length; i++) {
-      if (isActiveDynamicBody(session.pins[i].dynamicBody)) {
-        dynCoupling = true;
-        break;
-      }
-    }
-  }
-  if (dynCoupling) {
-    reserveSlot(session, AbiLayout.SLOT_COLLIDER_IMPULSES, colliderCount);
-    reserveSlot(session, AbiLayout.SLOT_PIN_IMPULSES, session.pins.length);
-  }
+  const colliderCount = countColliders(owner.colliders, scene);
+  session.instance.reserve("colliders", colliderCount);
+  const preViews = session.instance.acquireViews();
   const activeCols = writeColliders(
-    session.memory.views,
+    preViews,
     owner.colliders,
     scene,
     session.colliderOwners,
     session.colSources,
-    session.colBodies,
-    coupling,
     simFrame
   );
-  let zoneCount = 0;
-  if (owner.windZones.length) {
-    reserveSlot(session, AbiLayout.SLOT_ZONES, owner.windZones.length);
-    zoneCount = writeZones(session.memory.views, owner.windZones, scene, simFrame);
-  }
   session.wakeRemaining = Math.max(0, (anchorsMoved ? 1 / owner.solverFrequency : (session.wakeRemaining ?? 0)) - dt);
-  writeParams(session.memory.views, owner, session.inertia, simFrame);
-  const consumed = ClothRuntime._api.cloth_step(
-    session.memory.handle,
-    dt,
-    session.pins.length,
-    activeCols,
-    session.targets.length,
-    zoneCount
-  );
+  writeParams(preViews, owner, session.inertia, simFrame);
+  const consumed = session.instance.step(dt, session.pins.length, activeCols, session.targets.length);
   if (consumed > 0) {
-    const views = session.memory.views;
-    if (dynCoupling)
-      applyCouplingFeedback(
-        views,
-        dt,
-        activeCols,
-        session.colBodies,
-        session.pins,
-        session.restArea * owner.surfaceDensity,
-        simFrame
-      );
-    advanceHistory(views, session.inertia, session.pins.length, session.targets.length, activeCols, consumed);
+    const postViews = session.instance.acquireViews();
+    advanceHistory(postViews, session.inertia, session.pins.length, session.targets.length, activeCols, consumed);
     publishSession(session);
   } else if (created) publishSession(session);
   if (simFrame && session.prevFrame) {
@@ -486,13 +420,16 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
   return consumed > 0;
 }
 
-export function releaseSession(session: ClothSession, kernel: ClothKernel | null = ClothRuntime._currentApi): void {
+export function releaseSession(
+  session: ClothSession,
+  activeBackend: IClothBackend | null = ClothRuntime.backend
+): void {
   if (session.released) return;
   session.released = true;
   liveSessions.delete(session);
   session.renderer._setRenderOverride(null, null);
   session.primitive.destroy();
-  session.resource.destroy();
-  if (kernel && kernel.memory === session.memory.memory) kernel.cloth_destroy(session.memory.handle);
-  if (session.sharedFabric) releaseFabric(session.sharedFabric, kernel);
+  if (session.ownsBuffer) session.resource.destroy();
+  if (activeBackend === session.backend) session.instance.destroy();
+  if (session.sharedFabric) releaseFabric(session.sharedFabric, activeBackend);
 }

@@ -10,7 +10,7 @@ import {
   ignoreClone
 } from "@galacean/engine";
 import type { ClothTargetSamples } from "./ClothAbi";
-import type { ClothWindZone } from "./ClothCollider";
+import type { IClothBackend } from "./ClothBackend";
 import type { SceneCollider } from "./ClothColliderSync";
 import {
   ClothSamples,
@@ -18,12 +18,9 @@ import {
   PreparedSurface,
   checkTargetLengths,
   computeActiveRestArea,
-  packSelfCollisionMask,
   resolveClothPins
 } from "./ClothFabric";
 import { ClothSimulationSpace } from "./ClothFrame";
-import type { ClothKernel } from "./ClothRuntime";
-import { registerSceneCloth, submitSceneInterCollision, unregisterSceneCloth } from "./ClothScheduler";
 import {
   ClothSession,
   ClothSkinnedConstraints,
@@ -31,7 +28,6 @@ import {
   isSessionSleeping,
   publishSession,
   releaseSession,
-  setSessionSelfMask,
   setSessionShearSplit,
   stepSession,
   wakeSession
@@ -58,7 +54,7 @@ export interface ClothPin {
 export type Samples = ClothSamples;
 export type { ClothSkinnedConstraints };
 
-/** World-space XPBD simulation for an uploaded ModelMesh. */
+/** Substep XPBD cloth simulation for an uploaded ModelMesh. */
 @dependentComponents(MeshRenderer, DependentMode.CheckOnly)
 export class Cloth extends Component {
   sleepWhenCulled = true;
@@ -74,8 +70,6 @@ export class Cloth extends Component {
   tetherSlack = 0.05;
   tetherStiffness = 1;
   collisionMargin = 0.01;
-  collisionMassScale = 0;
-  virtualParticles = false;
   solverFrequency = 240;
   inertiaReference: Entity | null = null;
   inertiaScale = 1;
@@ -84,23 +78,14 @@ export class Cloth extends Component {
   sleepThreshold = 0;
   selfCollisionDistance = 0;
   selfCollisionStiffness = 0.5;
-  interCollisionDistance = 0;
-  interCollisionStiffness = 0.5;
-  interCollisionGroup = 0;
-  interCollisionFilter: ((other: Cloth) => boolean) | null = null;
   continuousCollision = false;
-  animDriveStiffness = 0;
   blendWeight = 1;
-  maxUpwardSpeed = Infinity;
-  selfCollisionFriction = 0;
-  rigidBodyCoupling = 1;
   constraintIterations = 1;
 
   private _renderer: MeshRenderer | null = null;
   @ignoreClone
   private _proxyMesh: ModelMesh | null = null;
   private _constraints: ClothTargetSamples | null = null;
-  private _windZones: ClothWindZone[] = [];
   private _colliders: SceneCollider[] = [];
   private _weldVertices = true;
   private _shearCompliance = -1;
@@ -112,7 +97,6 @@ export class Cloth extends Component {
   private _externalForce = new Vector3();
   private _pins: ClothPin[] = [];
   private _weights: ClothWeights = null;
-  private _selfMask: Uint8Array | null = null;
   @ignoreClone
   private _binding: PreparedSurface | ClothSession | null = null;
 
@@ -161,12 +145,6 @@ export class Cloth extends Component {
     if (this._proxyMesh && !this._proxyMesh.destroyed) this._addResourceReferCount(this._proxyMesh, -1);
     this._proxyMesh = value;
     if (value) this._addResourceReferCount(value, 1);
-  }
-  get windZones(): readonly ClothWindZone[] {
-    return this._windZones;
-  }
-  set windZones(value: readonly ClothWindZone[]) {
-    this._windZones = value.slice();
   }
   setSkinnedConstraints(value: ClothSkinnedConstraints | null): void {
     const next = value && {
@@ -252,18 +230,6 @@ export class Cloth extends Component {
     if (binding instanceof ClothSession) binding.restArea = totalArea;
     this.surfaceDensity = totalMass / Math.max(totalArea, 1e-6);
   }
-  setSelfCollisionMask(mask: Uint8Array | readonly boolean[] | Samples | null): void {
-    if (mask === null) {
-      this._selfMask = null;
-      if (this._session) setSessionSelfMask(this._session, null);
-      return;
-    }
-    const b = this._activeOrPrepared();
-    if (!b) return;
-    const packed = packSelfCollisionMask(b.topology, mask);
-    this._selfMask = packed;
-    if (b instanceof ClothSession) setSessionSelfMask(b, packed);
-  }
   get gravity(): Vector3 {
     return this._gravity;
   }
@@ -323,16 +289,16 @@ export class Cloth extends Component {
   }
   /** @internal */
   override _onEnableInScene(): void {
-    registerSceneCloth(this.scene!, this);
+    this.scene!._componentsManager._addPreRenderUpdate(this);
   }
   /** @internal */
   override _onDisableInScene(): void {
-    unregisterSceneCloth(this.scene!, this);
+    this.scene!._componentsManager._removePreRenderUpdate(this);
     this._release();
   }
   /** @internal */
-  _invalidateSession(kernel?: ClothKernel | null): void {
-    this._release(kernel);
+  _invalidateSession(backend?: IClothBackend | null): void {
+    this._release(backend);
   }
   /** @internal */
   _onClone(target: Cloth): void {
@@ -350,21 +316,13 @@ export class Cloth extends Component {
     const created = !(binding instanceof ClothSession);
     const session = binding instanceof ClothSession ? binding : this._createSession(binding);
     if (stepSession(session, deltaTime, this._canRender(), created)) this._externalForce.set(0, 0, 0);
-    if (this.interCollisionDistance > 0 && this.interCollisionStiffness > 0)
-      submitSceneInterCollision(
-        this.scene!,
-        session,
-        this.interCollisionDistance,
-        this.interCollisionStiffness,
-        this.interCollisionGroup
-      );
   }
   protected override _onDestroy(): void {
     this._release();
     this.proxyMesh = null;
     super._onDestroy();
     this._binding = this._renderer = this._weights = this._constraints = this.inertiaReference = null;
-    this._colliders.length = this._pins.length = this._windZones.length = 0;
+    this._colliders.length = this._pins.length = 0;
   }
   private _recreate(renderer: MeshRenderer | null, resolvedPins?: PreparedSurface["pins"]): void {
     this._release();
@@ -426,16 +384,16 @@ export class Cloth extends Component {
   }
   private _createSession(prepared: PreparedSurface): ClothSession {
     const pins = prepared.pins ?? resolveClothPins(prepared, this._pins, this._weights, !!this._proxyMesh);
-    const s = createSession(this, prepared, pins, this._constraints, this._selfMask);
+    const s = createSession(this, prepared, pins, this._constraints);
     this._addResourceReferCount(s.primitive, 1);
     return (this._binding = s);
   }
-  private _release(kernel?: ClothKernel | null): void {
+  private _release(backend?: IClothBackend | null): void {
     const session = this._binding;
     this._binding = null;
     if (session instanceof ClothSession) {
       this._addResourceReferCount(session.primitive, -1);
-      releaseSession(session, kernel);
+      releaseSession(session, backend);
     }
   }
 }

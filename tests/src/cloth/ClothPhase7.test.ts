@@ -1,6 +1,4 @@
 import {
-  BoxColliderShape,
-  DynamicCollider,
   Entity,
   Matrix,
   MeshRenderer,
@@ -11,14 +9,7 @@ import {
   Vector3,
   WebGLEngine
 } from "@galacean/engine";
-import {
-  Cloth,
-  ClothRuntime,
-  ClothSimulationSpace,
-  ClothSphereCollider,
-  ClothWindZone,
-  ClothWindZoneMode
-} from "@galacean/engine-cloth";
+import { Cloth, ClothRuntime, ClothSimulationSpace, ClothSphereCollider } from "@galacean/engine-cloth";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPhysics } from "../utils/physics";
 
@@ -319,7 +310,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(Math.abs(bottomAfterStep.z - bottomImmediately.z)).toBeLessThan(0.15);
   });
 
-  it("applies world gravity, ClothSphereCollider, ClothWindZone, and addForce in a rotated Local frame at x = 1e6", () => {
+  it("applies world gravity, ClothSphereCollider, windVelocity, and addForce in a rotated Local frame at x = 1e6", () => {
     const farX = 1_000_000;
     const grid = makeVerticalGridMesh(2, 2, 1.0, 1.0);
     const { entity, cloth } = createCloth(grid);
@@ -349,112 +340,25 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     cloth.readVertex(7, p);
     expect(p.x - farX).toBeLessThan(-0.15);
 
-    // World ClothWindZone blowing along +X against YZ cloth plane.
+    // World windVelocity blowing along +X against YZ cloth plane.
     cloth.colliders = [];
     cloth.gravity.set(0, 0, 0);
     cloth.drag = 1.0;
+    cloth.windVelocity.set(30, 0, 0);
     cloth.reset();
-    const zoneEnt = root.createChild("farWind");
-    zoneEnt.transform.setPosition(farX, 0.5, 0);
-    zoneEnt.transform.setRotation(0, -90, 0);
-    const zone = zoneEnt.addComponent(ClothWindZone);
-    zone.mode = ClothWindZoneMode.Directional;
-    zone.size.set(20, 20, 20);
-    zone.strength = 30;
-    cloth.windZones = [zone];
     for (let i = 0; i < 12; i++) stepScene(1 / 60);
 
     cloth.readVertex(7, p);
     expect(p.x - farX).toBeGreaterThan(0.2);
 
     // World addForce pushing along +Z.
-    cloth.windZones = [];
+    cloth.windVelocity.set(0, 0, 0);
     cloth.reset();
     stepScene(1 / 60);
     cloth.addForce(new Vector3(0, 0, 40));
     stepScene(1 / 60);
     cloth.readVertex(7, p);
     expect(p.z).toBeGreaterThan(0.01);
-  });
-
-  it("supports two-way DynamicCollider coupling in rotated Local space and respects rigidBodyCoupling = 0", () => {
-    const runCoupling = (coupling: number) => {
-      const boxEntity = root.createChild(`dynBox_${coupling}`);
-      boxEntity.transform.setPosition(0.4, -0.5, 0);
-      const dynBox = boxEntity.addComponent(DynamicCollider);
-      dynBox.isKinematic = false;
-      dynBox.mass = 2.0;
-      dynBox.useGravity = false;
-      const boxShape = new BoxColliderShape();
-      boxShape.size.set(2, 0.5, 2);
-      dynBox.addShape(boxShape);
-
-      const sheet = makeQuadGridMesh(2, 2, 2, 2, -0.1);
-      const { entity, cloth } = createCloth(sheet);
-      entity.transform.setPosition(0.9, 0, 0);
-      entity.transform.setRotation(0, 45, 0);
-      cloth.simulationSpace = ClothSimulationSpace.Local;
-      cloth.setTotalMass(20.0);
-      cloth.gravity.set(0, -15, 0);
-      cloth.rigidBodyCoupling = coupling;
-      cloth.colliders = [dynBox];
-      for (let i = 0; i < 24; i++) stepScene(1 / 60, true);
-
-      const linVel = dynBox.linearVelocity.clone();
-      const angVel = dynBox.angularVelocity.clone();
-      boxEntity.destroy();
-      entity.destroy();
-      return { linVel, angVel };
-    };
-
-    const coupled = runCoupling(1);
-    expect(coupled.linVel.y).toBeLessThan(-0.05);
-    expect(coupled.angVel.length()).toBeGreaterThan(0.01);
-
-    const uncoupled = runCoupling(0);
-    expect(uncoupled.linVel.length()).toBe(0);
-  });
-
-  it("resolves Local-Local collision at x = 1e5 and mixed Local-World inter-collision", () => {
-    // 1. Local-Local at (100_000, 0, 100_000).
-    const m = makeQuadGridMesh(1, 1, 1, 1, 0);
-    const { entity: ea, cloth: ca } = createCloth(m);
-    const { entity: eb, cloth: cb } = createCloth(m);
-    ea.transform.setPosition(100_000, 0, 100_000);
-    eb.transform.setPosition(100_000, 0.08, 100_000);
-    for (const c of [ca, cb]) {
-      c.simulationSpace = ClothSimulationSpace.Local;
-      c.gravity.set(0, 0, 0);
-      c.interCollisionGroup = 1;
-      c.interCollisionDistance = 0.3;
-      c.interCollisionStiffness = 1;
-    }
-    stepScene(1 / 60);
-    const pa = new Vector3();
-    const pb = new Vector3();
-    ca.readVertex(0, pa);
-    cb.readVertex(0, pb);
-    expect(pb.y).toBeGreaterThan(0.15);
-    expect(pa.y).toBeLessThan(-0.02);
-
-    // 2. Local-World near (100, 0, 0).
-    const { entity: ela, cloth: cla } = createCloth(m);
-    const { entity: ewb, cloth: cwb } = createCloth(m);
-    ela.transform.setPosition(100, 0, 0);
-    ewb.transform.setPosition(100, 0.08, 0);
-    cla.simulationSpace = ClothSimulationSpace.Local;
-    cwb.simulationSpace = ClothSimulationSpace.World;
-    for (const c of [cla, cwb]) {
-      c.gravity.set(0, 0, 0);
-      c.interCollisionGroup = 2;
-      c.interCollisionDistance = 0.3;
-      c.interCollisionStiffness = 1;
-    }
-    stepScene(1 / 60);
-    cla.readVertex(0, pa);
-    cwb.readVertex(0, pb);
-    expect(pb.y).toBeGreaterThan(0.15);
-    expect(pa.y).toBeLessThan(-0.02);
   });
 
   it("supports Local auto-sleep, wake on 1e-4 ref motion, setVertexPosition, and addImpulse", () => {
@@ -587,7 +491,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(crowd4).not.toBeCloseTo(crowd1, 3);
   });
 
-  it("preserves explicit sheared localMatrix and clamps world +Y maxUpwardSpeed in rotated Local space", () => {
+  it("preserves explicit sheared localMatrix in Local space", () => {
     const carrier = root.createChild("carrier");
 
     // Sheared localMatrix maps local (0, 1, 0) -> (0.5, 1, 0).
@@ -610,20 +514,5 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(pCloth.readVertex(0, out)).toBe(true);
     expect(out.x).toBeCloseTo(0.5, 4);
     expect(out.y).toBeCloseTo(1, 4);
-
-    // Rotated Local reference frame (Z=90 deg) with upward gravity and maxUpwardSpeed=0 must block world +Y drift.
-    const freeMesh = makeQuadGridMesh(1, 1, 0.5, 0.5, 0);
-    const rotEnt = root.createChild("rotLocalUp");
-    rotEnt.transform.setRotation(0, 0, 90);
-    rotEnt.addComponent(MeshRenderer).mesh = freeMesh;
-    const rotCloth = rotEnt.addComponent(Cloth);
-    rotCloth.simulationSpace = ClothSimulationSpace.Local;
-    rotCloth.sleepWhenCulled = false;
-    rotCloth.gravity.set(0, 9.81, 0);
-    rotCloth.damping = 0;
-    rotCloth.maxUpwardSpeed = 0;
-    for (let i = 0; i < 6; i++) stepScene(1 / 60);
-    rotCloth.readVertex(0, out);
-    expect(out.y).toBeLessThanOrEqual(0.01);
   });
 });

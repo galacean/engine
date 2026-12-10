@@ -188,26 +188,6 @@ export function writeQuat(
   } else quat.copyToArray(out, offset);
 }
 
-export function simToWorld(
-  x: number,
-  y: number,
-  z: number,
-  frame: ClothSimFrame | null,
-  out: Vector3,
-  addOrigin = false
-): void {
-  if (!frame) {
-    out.set(x, y, z);
-    return;
-  }
-  const o = addOrigin ? 1 : 0;
-  out.set(
-    o * frame[0] + frame[7] * x + frame[10] * y + frame[13] * z,
-    o * frame[1] + frame[8] * x + frame[11] * y + frame[14] * z,
-    o * frame[2] + frame[9] * x + frame[12] * y + frame[15] * z
-  );
-}
-
 /** Multiply `x, y, z` by `adj(M)` (`!transpose`) or cofactor matrix `C` (`transpose`) of column-major upper-left 3x3 `m`. */
 export function mulAdj3(
   m: ArrayLike<number>,
@@ -261,9 +241,15 @@ export function entityOffsetToSim(
   sz: number,
   f: ClothSimFrame,
   out: Float32Array,
-  o: number
+  o: number,
+  rotateOffset = true
 ): void {
   composeWorldMatrix64(entity, _world64);
-  Vector3.transformByQuat(_tmpV.set(sx, sy, sz), entity.transform.worldRotationQuaternion, _tmpV);
-  worldDirToSim(_world64[12] + _tmpV.x - f[0], _world64[13] + _tmpV.y - f[1], _world64[14] + _tmpV.z - f[2], f, out, o);
+  if (rotateOffset) {
+    Vector3.transformByQuat(_tmpV.set(sx, sy, sz), entity.transform.worldRotationQuaternion, _tmpV);
+    sx = _tmpV.x;
+    sy = _tmpV.y;
+    sz = _tmpV.z;
+  }
+  worldDirToSim(_world64[12] + sx - f[0], _world64[13] + sy - f[1], _world64[14] + sz - f[2], f, out, o);
 }

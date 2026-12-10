@@ -1,9 +1,9 @@
-import { MeshRenderer, ModelMesh, Plane, Vector3 } from "@galacean/engine";
+import { MeshRenderer, ModelMesh, Vector3 } from "@galacean/engine";
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
 import { expect, it, vi } from "vitest";
 import { Cloth } from "../../../packages/cloth/src/Cloth";
-import { ClothConvexCollider, ClothSphereCollider } from "../../../packages/cloth/src/ClothCollider";
-import { ClothRuntime, type ClothKernel } from "../../../packages/cloth/src/ClothRuntime";
+import { ClothBoxCollider, ClothSphereCollider } from "../../../packages/cloth/src/ClothCollider";
+import { ClothRuntime } from "../../../packages/cloth/src/ClothRuntime";
 
 function patch(engine: HeadlessEngine, y: number): ModelMesh {
   const mesh = new ModelMesh(engine);
@@ -29,21 +29,18 @@ function published(renderer: MeshRenderer) {
 
 it("shares one cooked ClothFabric across 16 proxy cloths and falls back cleanly on sheared rest", async () => {
   await ClothRuntime.initialize();
-  const kernel = ClothRuntime._api as ClothKernel;
-  const fabricCreate = vi.fn(kernel.cloth_fabric_create);
-  const fabricCook = vi.fn(kernel.cloth_fabric_cook);
-  const fromFabric = vi.fn(kernel.cloth_create_from_fabric);
-  const fabricDestroy = vi.fn(kernel.cloth_fabric_destroy);
-  const createV2 = vi.fn(kernel.cloth_create_v2);
-
-  const access = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
-    ...kernel,
-    cloth_create_v2: createV2,
-    cloth_fabric_create: fabricCreate,
-    cloth_fabric_cook: fabricCook,
-    cloth_create_from_fabric: fromFabric,
-    cloth_fabric_destroy: fabricDestroy
+  const backend = ClothRuntime.backend!;
+  const origCreateFabric = backend.createFabric.bind(backend);
+  const fabricCooks: ReturnType<typeof vi.spyOn>[] = [];
+  const fabricDestroys: ReturnType<typeof vi.spyOn>[] = [];
+  const fabricCreate = vi.spyOn(backend, "createFabric").mockImplementation((desc) => {
+    const f = origCreateFabric(desc);
+    fabricCooks.push(vi.spyOn(f, "cook"));
+    fabricDestroys.push(vi.spyOn(f, "destroy"));
+    return f;
   });
+  const fromFabric = vi.spyOn(backend, "createInstanceFromFabric");
+  const createDirect = vi.spyOn(backend, "createInstance");
 
   let clock = 1000;
   const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
@@ -75,9 +72,9 @@ it("shares one cooked ClothFabric across 16 proxy cloths and falls back cleanly 
     tick();
     tick();
     expect(fabricCreate).toHaveBeenCalledTimes(1);
-    expect(fabricCook).toHaveBeenCalledTimes(1);
+    expect(fabricCooks[0]).toHaveBeenCalledTimes(1);
     expect(fromFabric).toHaveBeenCalledTimes(16);
-    expect(createV2).toHaveBeenCalledTimes(0);
+    expect(createDirect).toHaveBeenCalledTimes(0);
 
     const stepped = renderers.map(published);
     for (let i = 1; i < 16; i++) {
@@ -106,7 +103,7 @@ it("shares one cooked ClothFabric across 16 proxy cloths and falls back cleanly 
     tick();
     expect(renderers.map(published).every(Boolean)).toBe(true);
 
-    // A non-orthogonal sheared hierarchy (non-uniform parent scale + rotated child) falls back to cloth_create_v2.
+    // A non-orthogonal sheared hierarchy (non-uniform parent scale + rotated child) falls back to createInstance.
     const shearParent = scene.createRootEntity();
     shearParent.transform.scale.set(2, 1, 1);
     const shearChild = shearParent.createChild();
@@ -116,23 +113,31 @@ it("shares one cooked ClothFabric across 16 proxy cloths and falls back cleanly 
     const shearCloth = shearChild.addComponent(Cloth);
     shearCloth.sleepWhenCulled = false;
     tick();
-    expect(createV2).toHaveBeenCalledTimes(1);
+    expect(createDirect).toHaveBeenCalledTimes(1);
     expect(published(shearRenderer)).not.toBeNull();
   } finally {
     engine.destroy();
     timer.mockRestore();
-    access.mockRestore();
+    fabricCreate.mockRestore();
+    fromFabric.mockRestore();
+    createDirect.mockRestore();
   }
-  expect(fabricDestroy).toHaveBeenCalledTimes(1);
+  expect(fabricDestroys[0]).toHaveBeenCalledTimes(1);
 });
 
 it("applies Phase 3 and Phase 4 options consistently across multiple cloths with canonical SIMD stepping", async () => {
   await ClothRuntime.initialize();
-  const kernel = ClothRuntime._api;
-  const stepSpy = vi.fn(kernel.cloth_step);
-  const spy = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
-    ...kernel,
-    cloth_step: stepSpy
+  const backend = ClothRuntime.backend!;
+  const origFromFabric = backend.createInstanceFromFabric.bind(backend);
+  let totalSteps = 0;
+  const fromFabricSpy = vi.spyOn(backend, "createInstanceFromFabric").mockImplementation((fabric, pinCap) => {
+    const inst = origFromFabric(fabric, pinCap);
+    const origStep = inst.step.bind(inst);
+    vi.spyOn(inst, "step").mockImplementation((dt, pins, cols, tgts) => {
+      totalSteps++;
+      return origStep(dt, pins, cols, tgts);
+    });
+    return inst;
   });
 
   const engine = await HeadlessEngine.create();
@@ -160,21 +165,16 @@ it("applies Phase 3 and Phase 4 options consistently across multiple cloths with
       c.drag = c.lift = 0;
       c.sleepWhenCulled = false;
       c.tetherStiffness = 0.5;
-      c.virtualParticles = true;
       c.colliders = [sphere];
       actors.push(c);
     }
     tick();
-    const baseCalls = stepSpy.mock.calls.length;
+    const baseCalls = totalSteps;
     tick();
-    expect(stepSpy.mock.calls.length - baseCalls).toBe(4);
+    expect(totalSteps - baseCalls).toBe(4);
 
     for (const apply of [
       () => {
-        actors[0].collisionMassScale = 5;
-      },
-      () => {
-        actors[0].collisionMassScale = 0;
         actors[0].compressionCompliance = 0.05;
       },
       () => {
@@ -191,34 +191,29 @@ it("applies Phase 3 and Phase 4 options consistently across multiple cloths with
       },
       () => {
         actors[0].continuousCollision = false;
-        const convex = scene.createRootEntity().addComponent(ClothConvexCollider);
-        convex.setPlanes([new Plane(new Vector3(0, 1, 0), -0.1)]);
-        actors[0].colliders = [convex];
+        const box = scene.createRootEntity().addComponent(ClothBoxCollider);
+        box.size.set(0.5, 0.1, 0.5);
+        actors[0].colliders = [box];
       }
     ]) {
-      const before = stepSpy.mock.calls.length;
+      const before = totalSteps;
       apply();
       tick();
-      expect(stepSpy.mock.calls.length - before).toBe(4);
+      expect(totalSteps - before).toBe(4);
       expect(published(actors[0].renderer!)).not.toBeNull();
     }
   } finally {
     engine.destroy();
     timer.mockRestore();
-    spy.mockRestore();
+    fromFabricSpy.mockRestore();
   }
 });
 
 it("shares cooked ClothFabric across rotated instances with exact world vertices", async () => {
   await ClothRuntime.initialize();
-  const kernel = ClothRuntime._api as ClothKernel;
-  const fabricCreate = vi.fn(kernel.cloth_fabric_create);
-  const fromFabric = vi.fn(kernel.cloth_create_from_fabric);
-  const access = vi.spyOn(ClothRuntime, "_api", "get").mockReturnValue({
-    ...kernel,
-    cloth_fabric_create: fabricCreate,
-    cloth_create_from_fabric: fromFabric
-  });
+  const backend = ClothRuntime.backend!;
+  const fabricCreate = vi.spyOn(backend, "createFabric");
+  const fromFabric = vi.spyOn(backend, "createInstanceFromFabric");
 
   let clock = 1000;
   const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
@@ -270,7 +265,8 @@ it("shares cooked ClothFabric across rotated instances with exact world vertices
   } finally {
     engine.destroy();
     timer.mockRestore();
-    access.mockRestore();
+    fabricCreate.mockRestore();
+    fromFabric.mockRestore();
   }
 });
 
@@ -372,7 +368,7 @@ it("safely invalidates live sessions on ClothRuntime.dispose() across re-init an
     const pending = ClothRuntime.initialize();
     ClothRuntime.dispose();
     await pending;
-    expect(ClothRuntime._currentApi).toBeNull();
+    expect(ClothRuntime.backend).toBeNull();
   } finally {
     await ClothRuntime.initialize();
     timer.mockRestore();

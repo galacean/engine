@@ -31,11 +31,11 @@ function readBufferBytes(buf: Buffer, cache?: Map<Buffer, Uint8Array>): Uint8Arr
   return bytes;
 }
 
-export function readMeshAttribute(
+function readMeshAttribute(
   mesh: ModelMesh,
   name: VertexAttribute,
   comps: number,
-  cache?: Map<Buffer, Uint8Array>
+  cache: Map<Buffer, Uint8Array>
 ): Float32Array | null {
   const el = mesh.getVertexElement(name);
   const count = mesh.vertexCount;
@@ -57,9 +57,9 @@ export function readMeshAttribute(
   return out;
 }
 
-export function readMeshIndices(
+function readMeshIndices(
   mesh: ModelMesh,
-  cache?: Map<Buffer, Uint8Array>
+  cache: Map<Buffer, Uint8Array>
 ): Uint8Array | Uint16Array | Uint32Array | undefined {
   const b = mesh._primitive.indexBufferBinding;
   if (!b) return undefined;
@@ -68,9 +68,8 @@ export function readMeshIndices(
   return new T(bytes.buffer, bytes.byteOffset, bytes.byteLength / T.BYTES_PER_ELEMENT);
 }
 
-export function eachSubMeshTri(
+function eachSubMeshTri(
   mesh: ModelMesh,
-  strict: boolean,
   cb: (sub: number, a: number, b: number, c: number) => void,
   idx?: Uint8Array | Uint16Array | Uint32Array,
   count = 0
@@ -79,8 +78,7 @@ export function eachSubMeshTri(
   for (let i = 0, n = mesh.subMeshes.length; i < n; i++) {
     const { start, count: len, topology: top } = mesh.subMeshes[i];
     if (top !== MeshTopology.Triangles && top !== MeshTopology.TriangleStrip && top !== MeshTopology.TriangleFan) {
-      if (strict) throw new Error("Cloth requires triangle, triangle strip or triangle fan submeshes.");
-      continue;
+      throw new Error("Cloth requires triangle, triangle strip or triangle fan submeshes.");
     }
     for (let k = start, end = start + len, first = 0, second = 0, run = 0; k < end; k++) {
       const v = idx ? idx[k] : k;
@@ -88,7 +86,7 @@ export function eachSubMeshTri(
         run = 0;
         continue;
       }
-      if (strict && !(v < count)) throw new Error("Cloth triangle index exceeds the mesh vertex count.");
+      if (!(v < count)) throw new Error("Cloth triangle index exceeds the mesh vertex count.");
       if (run === 0) first = v;
       else if (run === 1) second = v;
       else {
@@ -168,7 +166,6 @@ export function bakeTopology(
   };
   eachSubMeshTri(
     mesh,
-    true,
     (sub, a, b, c) => {
       const pa = renderMap[a];
       const pb = renderMap[b];

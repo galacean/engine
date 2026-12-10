@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import type { ClothRuntime } from "@galacean/engine-cloth";
+import type { WasmClothKernel } from "../../../packages/cloth/src/WasmClothBackend";
 import {
   COLLIDER_CURRENT_CENTER,
   COLLIDER_CURRENT_DIMS,
@@ -9,17 +9,17 @@ import {
   PARAM_PREVIOUS_PIVOT,
   PIN_CURRENT,
   SLOT_COLLIDERS,
+  STATE_LOCAL_SPACE,
   STRIDE_COLLIDER,
   STRIDE_PARAMS,
   STRIDE_PARAMS_REF_OFFSET,
   STRIDE_PIN,
+  STRIDE_STATE,
   STRIDE_TARGET,
-  STRIDE_ZONE,
-  TARGET_CURRENT_NORMAL,
-  ZONE_FALLOFF
+  TARGET_CURRENT_NORMAL
 } from "../../../packages/cloth/src/ClothAbiLayout";
 
-type Kernel = typeof ClothRuntime._api;
+type Kernel = WasmClothKernel;
 const kernels: Kernel[] = [];
 beforeAll(async () => {
   for (const file of ["cloth.wasm", "cloth.simd.wasm"]) {
@@ -42,7 +42,7 @@ interface Mesh {
   groups?: number[];
 }
 
-/** Exercise the shipped v2 ABI with the same layout a native consumer sees. */
+/** Exercise the shipped 1.0 ABI with the same layout a native consumer sees. */
 function solve(api: Kernel, mesh: Mesh, run: (c: ReturnType<typeof fixture>) => void) {
   const c = fixture(api, mesh);
   try {
@@ -56,7 +56,7 @@ function fixture(api: Kernel, mesh: Mesh) {
   const { positions, triangles = [], edges = [], bend = [], uv, tangents } = mesh;
   const particles = positions.length / 3;
   const map = mesh.map ?? Array.from({ length: particles }, (_, i) => i);
-  const handle = api.cloth_create_v2(
+  const handle = api.cloth_create(
     particles,
     map.length,
     triangles.length / 3,
@@ -89,7 +89,7 @@ function fixture(api: Kernel, mesh: Mesh) {
     reset,
     output: f.subarray(at(13), at(13) + map.length * (tangents ? 10 : 6)),
     bounds: f.subarray(at(14), at(14) + 6),
-    step: (dt = 1 / 240, pins = 0, colliders = 0) => api.cloth_step(handle, dt, pins, colliders, 0, 0),
+    step: (dt = 1 / 240, pins = 0, colliders = 0) => api.cloth_step(handle, dt, pins, colliders, 0),
     pin(i: number, particle: number, weight: number, previous: number[], current: number[]) {
       const offset = at(10) + i * 8;
       u[offset] = particle;
@@ -362,7 +362,7 @@ describe("shipped XPBD kernels", () => {
   });
 
   it("matches Rust ABI struct strides and field offsets across declarative tables", () => {
-    expect(STRIDE_PARAMS).toBe(55);
+    expect(STRIDE_PARAMS).toBe(49);
     expect(PARAM_PREVIOUS_PIVOT).toBe(STRIDE_PARAMS_REF_OFFSET);
     expect(PARAM_CURRENT_PIVOT).toBe(STRIDE_PARAMS_REF_OFFSET + 7);
     expect(PARAM_CONSTRAINT_ITERATIONS + 1).toBe(STRIDE_PARAMS);
@@ -378,7 +378,7 @@ describe("shipped XPBD kernels", () => {
     expect(STRIDE_TARGET).toBe(16);
     expect(TARGET_CURRENT_NORMAL + 3).toBe(STRIDE_TARGET);
 
-    expect(STRIDE_ZONE).toBe(17);
-    expect(ZONE_FALLOFF + 1).toBe(STRIDE_ZONE);
+    expect(STRIDE_STATE).toBe(24);
+    expect(STATE_LOCAL_SPACE).toBe(22);
   });
 });

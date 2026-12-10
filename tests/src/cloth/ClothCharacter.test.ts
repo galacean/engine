@@ -24,14 +24,7 @@ import {
   Vector4,
   WebGLEngine
 } from "@galacean/engine";
-import {
-  Cloth,
-  ClothBoxCollider,
-  ClothCapsuleCollider,
-  ClothRuntime,
-  ClothWindZone,
-  ClothWindZoneMode
-} from "@galacean/engine-cloth";
+import { Cloth, ClothBoxCollider, ClothCapsuleCollider, ClothRuntime } from "@galacean/engine-cloth";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createPhysics } from "../utils/physics";
 
@@ -91,19 +84,16 @@ function near(point: Vector3, expected: number[]) {
 }
 
 function bindingWords(cloth: Cloth): Uint32Array {
-  const surface = cloth["_binding"]!;
-  if (!("memory" in surface)) throw new Error("Expected a bound cloth surface.");
-  const { words, addresses } = surface.memory.views;
-  const base = addresses[1] >>> 2;
-  return words.slice(base, base + surface.mesh.vertexCount * 4);
+  const session = cloth["_session"]!;
+  const topo = session.sharedFabric
+    ? session.sharedFabric.fabric.acquireTopology()
+    : session.instance.acquireTopology()!;
+  return topo.renderMap.slice(0, session.mesh.vertexCount * 4);
 }
 
 function sampledCapsule(cloth: Cloth): Float32Array {
-  const surface = cloth["_binding"]!;
-  if (!("memory" in surface)) throw new Error("Expected a bound cloth surface.");
-  const { floats, addresses } = surface.memory.views;
-  const base = addresses[11] >>> 2;
-  return floats.slice(base + 2, base + 22);
+  const session = cloth["_session"]!;
+  return session.instance.acquireViews().colliders.slice(2, 22);
 }
 
 function closestBindings(points: number[][], triangles: number[][], world: Matrix): Uint32Array {
@@ -619,50 +609,6 @@ it("rejects conflicting welded targets and blend shapes on either mesh", () => {
   m.addBlendShape(new BlendShape("face"));
   expect(() => step()).toThrow("Cloth does not support ModelMesh with BlendShapes.");
 });
-it("uses a directional zone's world forward, falloff and spherical radial flow", () => {
-  const r = root.addComponent(MeshRenderer),
-    c = fabric(r, mesh());
-  const z = root.createChild().addComponent(ClothWindZone);
-  c.drag = 1;
-  c.windZones = [z];
-  z.size.set(4, 4, 4);
-  z.strength = 10;
-  z.entity.transform.position.z = 1;
-  z.falloff = 0.25;
-  step();
-  const full = positions(r)[0].z;
-  expect(full).toBeLessThan(0);
-  c.reset();
-  z.falloff = 1;
-  step();
-  const half = positions(r)[0].z;
-  expect(half).toBeLessThan(0);
-  expect(half).toBeGreaterThan(full);
-  c.reset();
-  z.falloff = 2;
-  step();
-  expect(positions(r)[0].z).toBeCloseTo(half, 6);
-  c.reset();
-  z.entity.transform.position.set(1 / 3, 1 / 3, 0);
-  step();
-  expect(positions(r)[0].z).toBeCloseTo(full, 6);
-  const radial = root.createChild().addComponent(ClothWindZone);
-  radial.mode = ClothWindZoneMode.Spherical;
-  radial.radius = 4;
-  radial.strength = 10;
-  radial.entity.transform.position.z = -1;
-  c.windZones = [radial];
-  c.reset();
-  step();
-  expect(positions(r)[0].z).toBeGreaterThan(0);
-  for (const disabled of [true, false]) {
-    radial.enabled = !disabled;
-    radial.entity.transform.position.z = disabled ? -1 : -5;
-    c.reset();
-    step();
-    expect(positions(r)[0].z).toBe(0);
-  }
-});
 it("loads prefab references and independent cloth configurations for two instances", async () => {
   const manager = engine.resourceManager,
     render = mesh(),
@@ -676,7 +622,7 @@ it("loads prefab references and independent cloth configurations for two instanc
     refs: [{ url: "cape-render.mesh" }, { url: "cape-proxy.mesh" }],
     entities: [
       { name: "cape", children: [1], components: [0, 1, 2] },
-      { name: "driver", components: [3, 4, 5] }
+      { name: "driver", components: [3, 4] }
     ],
     components: [
       { type: "MeshRenderer" },
@@ -687,7 +633,6 @@ it("loads prefab references and independent cloth configurations for two instanc
           solverFrequency: 100,
           renderer: component(0, "MeshRenderer", 1),
           proxyMesh: { $ref: 1 },
-          windZones: [component(1, "ClothWindZone")],
           colliders: [component(1, "ClothBoxCollider"), component(1, "ClothCapsuleCollider")],
           inertiaReference: { $entity: [1] }
         },
@@ -699,7 +644,6 @@ it("loads prefab references and independent cloth configurations for two instanc
           }
         ]
       },
-      { type: "ClothWindZone" },
       { type: "ClothBoxCollider" },
       {
         type: "ClothCapsuleCollider",
@@ -718,7 +662,6 @@ it("loads prefab references and independent cloth configurations for two instanc
       expect(c.renderer).toBe(instance.getComponents(MeshRenderer, [])[1]);
       expect(c.proxyMesh).toBe(proxy);
       expect(c.inertiaReference).toBe(child);
-      expect(c.windZones[0]).toBe(child.getComponent(ClothWindZone));
       expect(c.colliders[0]).toBe(child.getComponent(ClothBoxCollider));
       const capsule = child.getComponent(ClothCapsuleCollider)!;
       expect(c.colliders[1]).toBe(capsule);
@@ -788,9 +731,10 @@ it("drops tangential motion history when a shape changes owner, moves slots or r
   step();
   const check = () => {
     step(0.001);
-    const { addresses, floats } = c["_binding"]["memory"].views;
-    const n = c["_binding"]["colliderOwners"].length;
-    for (let i = 0, p = (addresses[11] >>> 2) + 2; i < n; i++, p += 22)
+    const session = c["_session"]!;
+    const floats = session.instance.acquireViews().colliders;
+    const n = session.colliderOwners.length;
+    for (let i = 0, p = 2; i < n; i++, p += 22)
       expect([...floats.slice(p, p + 10)]).toEqual([...floats.slice(p + 10, p + 20)]);
     return n;
   };
@@ -908,8 +852,7 @@ it("advances explicit pins, rigid skin targets and collider history by the consu
   step(0.01);
   near(positions(r)[0], [2, 0, 0]);
   near(positions(r)[1], [5, 0, 0]);
-  const { floats, addresses } = c["_binding"]["memory"].views;
-  expect(floats[(addresses[11] >>> 2) + 2]).toBeCloseTo(6);
+  expect(c["_session"]!.instance.acquireViews().colliders[2]).toBeCloseTo(6);
   step(0.005);
   near(positions(r)[0], [3, 0, 0]);
   near(positions(r)[1], [7, 0, 0]);
