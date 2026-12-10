@@ -18,6 +18,25 @@ import { describe, expect, it, vi } from "vitest";
 
 const standardWasmUrl = new URL("../../../../packages/physics-physx/dist/libs/physx.release.wasm", import.meta.url)
   .href;
+const moduleGlueUrl = new URL("../../../../packages/physics-physx/dist/libs/physx.release.mjs", import.meta.url).href;
+
+async function createRuntimeWithModule(compiledModule: WebAssembly.Module): Promise<any> {
+  const createPhysX = (await import(/* @vite-ignore */ moduleGlueUrl)).default;
+  return new Promise<any>((resolve, reject) => {
+    createPhysX({
+      instantiateWasm(
+        imports: WebAssembly.Imports,
+        receiveInstance: (instance: WebAssembly.Instance, module?: WebAssembly.Module) => void
+      ) {
+        WebAssembly.instantiate(compiledModule, imports).then(
+          (instance) => receiveInstance(instance, compiledModule),
+          reject
+        );
+        return {};
+      }
+    }).then(resolve, reject);
+  });
+}
 
 describe("PhysXRuntime", () => {
   it.each([
@@ -84,14 +103,12 @@ describe("PhysXRuntime", () => {
     }
   });
 
-  it("loads standard PhysX via createRuntime and setDefaultRuntimeLoader without SIMD detection or script injection", async () => {
+  it("loads standard PhysX via setDefaultRuntimeLoader without SIMD detection or script injection", async () => {
     const wasmBytes = await fetch(standardWasmUrl).then((res) => res.arrayBuffer());
     const compiledModule = await WebAssembly.compile(wasmBytes);
     const detectSIMDSpy = vi.spyOn(SystemInfo, "_detectSIMDSupported");
     const appendChildSpy = vi.spyOn(document.head, "appendChild");
-    const loader = vi.fn<PhysXRuntimeLoader>(() =>
-      PhysXPhysics.createRuntime((imports) => WebAssembly.instantiate(compiledModule, imports))
-    );
+    const loader = vi.fn<PhysXRuntimeLoader>(() => createRuntimeWithModule(compiledModule));
     PhysXPhysics.setDefaultRuntimeLoader(loader);
     const physics = new PhysXPhysics();
     let engine: WebGLEngine | undefined;
@@ -156,7 +173,7 @@ describe("PhysXRuntime", () => {
       if (attempt === 2) {
         return Promise.reject(new Error("async failure"));
       }
-      return PhysXPhysics.createRuntime((imports) => WebAssembly.instantiate(compiledModule, imports));
+      return createRuntimeWithModule(compiledModule);
     };
     const physics = new PhysXPhysics(PhysXRuntimeMode.WebAssembly, loader);
     let initialized = false;
@@ -186,8 +203,8 @@ describe("PhysXRuntime", () => {
     }
   });
 
-  it("loads custom .wasm URL via PhysXRuntimeUrls", async () => {
-    const urls: PhysXRuntimeUrls = { wasmModeUrl: standardWasmUrl };
+  it("loads custom .wasm and glue URLs via PhysXRuntimeUrls", async () => {
+    const urls: PhysXRuntimeUrls = { wasmModeUrl: standardWasmUrl, glueUrl: moduleGlueUrl };
     const physics = new PhysXPhysics(PhysXRuntimeMode.WebAssembly, urls);
     let initialized = false;
     try {

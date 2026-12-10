@@ -25,21 +25,21 @@ const engine = await WebGLEngine.create({
 });
 ```
 
-UMD、ESM 和 CommonJS 入口内置唯一一份共享 PhysX JavaScript 胶水，默认仅从同级 `./libs/` 加载配套的 `.wasm` 二进制，并按 URL 复用已编译的 `WebAssembly.Module`。自行托管时，将 `dist/libs/` 目录和入口文件放在一起即可。
+UMD、ESM 和 CommonJS 主包均不含 PhysX JavaScript 胶水，默认从同级 `./libs/` 并行按需加载共享胶水（标准与 SIMD 共用同一份 `physx.release.mjs` / `physx.release.js`）与所选 `.wasm` 二进制，并按 URL 复用胶水工厂和已编译的 `WebAssembly.Module`。自行托管时，将 `dist/libs/` 目录和入口文件放在一起即可。
 
-在 2.0 中，npm 直接导入和 jsDelivr 等 npm 镜像上的资源路径为 `@galacean/engine-physics-physx/dist/libs/*.wasm`。Galacean 官方 CDN 将 `dist/` 作为版本根目录，运行时路径为 `<version>/libs/*.wasm`。
+在 2.0 中，npm 直接导入和 jsDelivr 等 npm 镜像上的资源路径为 `@galacean/engine-physics-physx/dist/libs/*`。Galacean 官方 CDN 将 `dist/` 作为版本根目录，运行时路径为 `<version>/libs/*`。
 
-使用 Vite 开发时，将 `@galacean/engine-physics-physx` 加入 `optimizeDeps.exclude`，使 `new URL("./libs/*.wasm", import.meta.url)` 按包内路径解析（Vite 生产构建、Node.js 和模块 Worker 均无需额外配置）。
+使用 Vite 开发时，将 `@galacean/engine-physics-physx` 加入 `optimizeDeps.exclude`，使 `new URL("./libs/*", import.meta.url)` 按包内路径解析（Vite 生产构建、Node.js 和模块 Worker 均无需额外配置）。
 
-网页、模块 Worker、经典 Worker 与 Node.js 统一使用无 `<script>` 注入、无全局 `PHYSX` 污染的加载路径。若经典 Worker 通过 `importScripts()` 从其他目录加载 UMD，由于 HTML 经典 Worker 规范不提供类似 `document.currentScript` 或 `import.meta.url` 的脚本路径 API，需显式传入 `.wasm` 地址。
+ESM 网页、模块 Worker 和 Node.js 通过 `import()` 加载 `physx.release.mjs`（无 `<script>` 注入、无全局 `PHYSX` 污染，兼容 Trusted Types 与 Strict CSP）；经典 UMD `<script>` 与经典 Worker 加载 `physx.release.js`（因此自托管 UMD 仍可仅在 `.wasm` 上配置 CORS，并兼容非 JavaScript MIME 的静态文件服务）。若经典 Worker 通过 `importScripts()` 从其他目录加载 UMD，需显式传入 `glueUrl` 和 `.wasm` 地址。
 
-要从其他位置托管 WASM，在构造函数的第二个参数中用 `wasmModeUrl` 指定 `physx.release.wasm`，用 `wasmSIMDModeUrl` 指定 `physx.release.simd.wasm` 即可，无需额外托管 `.js`/`.mjs` 加载器。
+要从其他位置托管运行时资产，在构造函数的第二个参数中用 `wasmModeUrl` 指定 `physx.release.wasm`，用 `wasmSIMDModeUrl` 指定 `physx.release.simd.wasm`；如需同时自定义胶水托管地址，可额外设置 `glueUrl`。
 
-如需自定义实例化（如小游戏分包 `WXWebAssembly`/`TTWebAssembly` 或预编译 `WebAssembly.Module`），可将 `PhysXRuntimeLoader`（`() => Promise<any>`）作为构造函数的第二个参数传入，通常直接复用 `PhysXPhysics.createRuntime(instantiateWasm)`；平台适配层也可通过 `PhysXPhysics.setDefaultRuntimeLoader(loader)` 注册全局默认加载器。若加载的是 SIMD 构建，请显式传入 `PhysXRuntimeMode.WebAssemblySIMD`。
+如需自定义实例化（如小游戏分包 `WXWebAssembly`/`TTWebAssembly` 或预编译 `WebAssembly.Module`），可将 `PhysXRuntimeLoader`（`() => Promise<any>`）作为构造函数的第二个参数传入，或通过 `PhysXPhysics.setDefaultRuntimeLoader(loader)` 注册全局默认加载器。若加载的是 SIMD 构建，请显式传入 `PhysXRuntimeMode.WebAssemblySIMD`。
 
 ## 后端说明
 
-PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则选择标准构建。启动时仅请求所选模式的单个 `.wasm` 文件（未压缩约标准版 2.35 MiB、SIMD 版 2.81 MiB，gzip 后约 0.95 MiB）。
+PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则选择标准构建。启动时并行请求共享胶水（gzip 后约 14 KB）与所选模式的单个 `.wasm` 文件（未压缩约标准版 2.35 MiB、SIMD 版 2.81 MiB，gzip 后约 0.95 MiB）。
 
 | 功能           | physics-physx |
 | -------------- | ------------- |

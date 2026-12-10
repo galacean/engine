@@ -49,8 +49,7 @@ const commonPlugins = [
       // Transpile bundled @esotericsoftware/spine-core to es5 too, so spine core packages'
       // es5 subclasses (e.g. SpineTexture extends Texture) can extend it without the
       // "Class constructor cannot be invoked without 'new'" es5-extends-es6 error.
-      // Exclude pre-minified Emscripten glue under packages/*/libs/*.js.
-      exclude: [/node_modules\/(?!\.pnpm\/@esotericsoftware\+|@esotericsoftware\/)/, /\/libs\/[^/]+\.js$/],
+      exclude: /node_modules\/(?!\.pnpm\/@esotericsoftware\+|@esotericsoftware\/)/,
       jsc: {
         loose: true,
         externalHelpers: true,
@@ -263,124 +262,117 @@ function shaderParserModuleConfig() {
   };
 }
 
-function createEmscriptenGluePlugin(glueEntries) {
-  const byPath = new Map(glueEntries);
-  const glueBasenames = glueEntries.map(([abs]) => path.basename(abs));
-  return {
-    name: "emscripten-glue",
-    transform(code, id) {
-      const exportVar = byPath.get(path.resolve(id));
-      if (!exportVar) return null;
-      const ast = this.parse(code);
-      const edits = [];
-      const walk = (node) => {
-        if (!node || typeof node !== "object") return;
-        if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && node.init) {
-          if (node.id.name === "ENVIRONMENT_IS_NODE") {
-            edits.push([node.init.start, node.init.end, "false"]);
-            return;
-          }
-          if (node.id.name === "_scriptName" || node.id.name === "_scriptDir") {
-            edits.push([node.init.start, node.init.end, "undefined"]);
-            return;
-          }
-        }
-        if (node.type === "IfStatement") {
-          if (node.test?.type === "Identifier" && node.test.name === "ENVIRONMENT_IS_NODE") {
-            edits.push([node.consequent.start, node.consequent.end, "{}"]);
-            if (node.alternate) walk(node.alternate);
-            return;
-          }
-          const text = code.slice(node.start, node.end);
-          if (/^if\s*\(\s*typeof\s+(exports|define)\s*===?/.test(text) && text.includes(exportVar)) {
-            edits.push([node.start, node.end, ""]);
-            return;
-          }
-        }
-        for (const key of Object.keys(node)) {
-          if (key === "start" || key === "end" || key === "type") continue;
-          const child = node[key];
-          if (Array.isArray(child)) {
-            for (let i = 0; i < child.length; i++) walk(child[i]);
-          } else if (child && typeof child.type === "string") {
-            walk(child);
-          }
-        }
-      };
-      walk(ast);
-      edits.sort((a, b) => b[0] - a[0]);
-      let out = code;
-      for (let i = 0; i < edits.length; i++) {
-        const [start, end, replacement] = edits[i];
-        out = out.slice(0, start) + replacement + out.slice(end);
+function sanitizeEmscriptenGlue(code, exportVar, parse) {
+  const ast = parse(code);
+  const edits = [];
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && node.init) {
+      if (node.id.name === "ENVIRONMENT_IS_NODE") {
+        edits.push([node.init.start, node.init.end, "false"]);
+        return;
       }
-      out = out
-        .replace(
-          /new WebAssembly\.RuntimeError\(/g,
-          'new (typeof WebAssembly!=="undefined"&&WebAssembly.RuntimeError||Error)('
-        )
-        .replace(
-          /if\s*\(\s*typeof WebAssembly\s*!==\s*["']object["']\s*\)/g,
-          'if(!Module["instantiateWasm"]&&typeof WebAssembly!=="object")'
-        );
-      return { code: `${out}\nexport default ${exportVar};\n`, map: { mappings: "" } };
-    },
-    generateBundle(_options, bundle) {
-      // Omit pre-minified Emscripten glue from sourcemap sourcesContent to avoid repeating 57 KB+ per map.
-      for (const item of Object.values(bundle)) {
-        if (item.type !== "asset" || !item.fileName.endsWith(".map") || typeof item.source !== "string") continue;
-        const map = JSON.parse(item.source);
-        if (!Array.isArray(map.sources) || !Array.isArray(map.sourcesContent)) continue;
-        let changed = false;
-        for (let i = 0; i < map.sources.length; i++) {
-          if (glueBasenames.some((name) => map.sources[i].endsWith(`/${name}`))) {
-            map.sourcesContent[i] = "";
-            changed = true;
-          }
-        }
-        if (changed) {
-          item.source = JSON.stringify(map);
-        }
+      if (node.id.name === "_scriptName" || node.id.name === "_scriptDir") {
+        edits.push([node.init.start, node.init.end, "undefined"]);
+        return;
+      }
+    }
+    if (node.type === "IfStatement") {
+      if (
+        node.test?.type === "Identifier" &&
+        (node.test.name === "ENVIRONMENT_IS_NODE" || node.test.name === "_scriptDir")
+      ) {
+        edits.push([node.consequent.start, node.consequent.end, "{}"]);
+        if (node.alternate) walk(node.alternate);
+        return;
+      }
+      const text = code.slice(node.start, node.end);
+      if (
+        (/^if\s*\(\s*typeof\s+(exports|define)\s*===?/.test(text) && text.includes(exportVar)) ||
+        (/^if\s*\(\s*typeof\s+__filename\b/.test(text) && text.includes("_scriptDir"))
+      ) {
+        edits.push([node.start, node.end, ""]);
+        return;
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "start" || key === "end" || key === "type") continue;
+      const child = node[key];
+      if (Array.isArray(child)) {
+        for (let i = 0; i < child.length; i++) walk(child[i]);
+      } else if (child && typeof child.type === "string") {
+        walk(child);
       }
     }
   };
+  walk(ast);
+  edits.sort((a, b) => b[0] - a[0]);
+  let out = code;
+  for (let i = 0; i < edits.length; i++) {
+    const [start, end, replacement] = edits[i];
+    out = out.slice(0, start) + replacement + out.slice(end);
+  }
+  out = out
+    .replace(
+      /new WebAssembly\.RuntimeError\(/g,
+      'new (typeof WebAssembly!=="undefined"&&WebAssembly.RuntimeError||Error)('
+    )
+    .replace(
+      /if\s*\(\s*typeof WebAssembly\s*!==\s*["']object["']\s*\)/g,
+      'if(!Module["instantiateWasm"]&&typeof WebAssembly!=="object")'
+    );
+  const classic = out.replace(new RegExp(`\\bvar\\s+${exportVar}\\s*=`), `globalThis.${exportVar}=`);
+  const esm = `${out}\nexport default ${exportVar};\n`;
+  return { classic, esm };
 }
 
-function attachRuntimeAssets(build, { location, pkgJson, type, compress, emitAssets }) {
+function attachRuntimeAssets(build, { location, pkgJson, emitAssets }) {
   const { assetDirectory, emscriptenGlue } = pkgJson;
-  const bundledGlueFiles = new Set();
+  if (!assetDirectory) return build;
+
+  const glueByPath = new Map();
   if (emscriptenGlue) {
-    const entries = Object.entries(emscriptenGlue).map(([rel, exportVar]) => {
-      const abs = path.resolve(location, rel);
-      bundledGlueFiles.add(abs);
-      return [abs, exportVar];
-    });
-    build.plugins.unshift(createEmscriptenGluePlugin(entries));
+    for (const [rel, exportVar] of Object.entries(emscriptenGlue)) {
+      glueByPath.set(path.resolve(location, rel), exportVar);
+    }
   }
-  if (assetDirectory) {
-    const sourceDirectory = path.join(location, assetDirectory);
-    const urlPattern = new RegExp(`new URL\\((["'])(?:\\.\\.\\/)+${assetDirectory}\\/`, "g");
-    build.plugins.push({
-      name: "package-asset-urls",
-      transform(code, id) {
-        if (bundledGlueFiles.has(path.resolve(id))) return null;
-        if (!code.includes(`${assetDirectory}/`)) return null;
-        const next = code.replace(urlPattern, `new URL($1./${assetDirectory}/`);
-        return next === code ? null : { code: next, map: null };
+  const sourceDirectory = path.join(location, assetDirectory);
+  const urlPattern = new RegExp(`new URL\\((["'])(?:\\.\\.\\/)+${assetDirectory}\\/`, "g");
+  build.plugins.push({
+    name: "package-asset-urls",
+    transform(code) {
+      if (!code.includes(`${assetDirectory}/`)) return null;
+      const next = code.replace(urlPattern, `new URL($1./${assetDirectory}/`);
+      return next === code ? null : { code: next, map: null };
+    },
+    renderDynamicImport({ format, targetModuleId }) {
+      // Preserve native dynamic import() in Node CJS for external .mjs runtime glue.
+      if (format === "cjs" && targetModuleId === null) {
+        return { left: "import(", right: ")" };
       }
-    });
-    if (emitAssets) {
-      build.plugins.push({
-        name: "package-assets",
-        buildStart() {
-          this.addWatchFile(sourceDirectory);
-          fs.rmSync(path.join(location, "dist", assetDirectory), { recursive: true, force: true });
-        },
-        generateBundle({ format }) {
-          if (format === "cjs") return;
-          for (const filename of fs.readdirSync(sourceDirectory)) {
-            const abs = path.resolve(sourceDirectory, filename);
-            if (bundledGlueFiles.has(abs)) continue;
+      return null;
+    }
+  });
+  if (emitAssets) {
+    build.plugins.push({
+      name: "package-assets",
+      buildStart() {
+        this.addWatchFile(sourceDirectory);
+        fs.rmSync(path.join(location, "dist", assetDirectory), { recursive: true, force: true });
+      },
+      generateBundle({ format }) {
+        if (format === "cjs") return;
+        for (const filename of fs.readdirSync(sourceDirectory)) {
+          const abs = path.resolve(sourceDirectory, filename);
+          const exportVar = glueByPath.get(abs);
+          if (exportVar) {
+            const stem = filename.replace(/\.js$/, "");
+            const { classic, esm } = sanitizeEmscriptenGlue(fs.readFileSync(abs, "utf8"), exportVar, (src) =>
+              this.parse(src)
+            );
+            this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.js`, source: classic });
+            this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.mjs`, source: esm });
+          } else {
             this.emitFile({
               type: "asset",
               fileName: `${assetDirectory}/${filename}`,
@@ -388,8 +380,8 @@ function attachRuntimeAssets(build, { location, pkgJson, type, compress, emitAss
             });
           }
         }
-      });
-    }
+      }
+    });
   }
   return build;
 }
