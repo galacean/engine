@@ -1,0 +1,51 @@
+docs/en/graphics/texture/compression.mdx
+  s_5586e29d0992d5::t_dab449e35291d4 10-14,21-24,28-31,35-38,61-62
+docs/zh/graphics/texture/compression.mdx
+  s_5586e29d0992d5::t_e9509612f15997 10-14,21-24,28-31,35-36,61-62
+packages/loader/package.json
+  s_5586e29d0992d5::t_17ad6a0ac41af4 18,20-39,42
+packages/loader/src/index.ts
+  s_5586e29d0992d5::t_71d77b52ed016a 33
+packages/loader/src/ktx2/KTX2Loader.ts
+  s_5586e29d0992d5::t_dd4a433f8d2666 24,29,86-93,202-208,240-241,318-323
+packages/loader/src/ktx2/WorkerPool.ts
+  s_5586e29d0992d5::t_c45e0ac0ef31a2 26,63
+packages/loader/src/ktx2/transcoder/AbstractTranscoder.ts
+  s_5586e29d0992d5::t_09aabd8424b863 4-5,11-14,20-22,27,33-37,40,42,48-52,54,70
+packages/loader/src/ktx2/transcoder/BinomialLLCTranscoder.ts
+  s_b521df7152a4cf::t_db1de95ba894fe 1,4-67,71-77,79-90,93-99,101-102,104-107,109-114,116-120,122,126-127,129-133
+packages/loader/src/ktx2/transcoder/BinomialLLCWorkerCode.ts
+  s_5586e29d0992d5::t_f07a40143aae22 3-25,30,32,42,51
+packages/loader/src/node.ts
+  s_5586e29d0992d5::t_f4480b40409c6a 1-19
+packages/loader/src/wasmLoader.ts
+  s_5586e29d0992d5::t_25315ee294f964 1-40
+rollup.config.js
+  s_5586e29d0992d5::t_be42a44b3f9ff0 281-285,330-343,345-346,348-361,364-370,374-380,395-398,402-420,432-434
+tests/src/loader/KTX2Loader.test.ts
+  s_5586e29d0992d5::t_9f239e2f3874eb 2,4,102-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "53f22d38a16db48ad5425ae61abfddc00a375197",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_b521df7152a4cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ea6-3784-7931-a898-1aef133ededd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
