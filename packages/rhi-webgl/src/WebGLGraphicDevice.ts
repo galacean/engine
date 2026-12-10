@@ -472,10 +472,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     viewport: Vector4
   ) {
     const gl = this._gl;
-    // @ts-ignore
-    const srcFrameBuffer = srcRT ? srcRT._platformRenderTarget._frameBuffer : null;
-    // @ts-ignore
-    const destFrameBuffer = destRT ? destRT._platformRenderTarget._frameBuffer : null;
+    const srcPlatformRT = srcRT?._platformRenderTarget as GLRenderTarget | undefined;
+    const srcFrameBuffer = srcPlatformRT ? (srcPlatformRT._MSAAFrameBuffer ?? srcPlatformRT._frameBuffer) : null;
+    const destFrameBuffer = (destRT._platformRenderTarget as GLRenderTarget)._frameBuffer;
     const bufferWidth = this.getMainFrameBufferWidth();
     const bufferHeight = this.getMainFrameBufferHeight();
     const srcWidth = srcRT ? srcRT.width : bufferWidth;
@@ -525,7 +524,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
     const xStart = viewport.x * srcWidth;
     const xEnd = xStart + blitWidth;
-    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : srcHeight - viewport.y * srcHeight - blitHeight;
+    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : viewport.y * srcHeight;
     const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
 
     gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);

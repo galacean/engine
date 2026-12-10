@@ -2,6 +2,7 @@ import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { Logger } from "../base/Logger";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
@@ -43,6 +44,7 @@ export class BasicRenderPipeline {
   private _lastCanvasSize = new Vector2();
 
   private _internalColorTarget: RenderTarget | null = null;
+  private _copyDepthTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass;
@@ -50,6 +52,7 @@ export class BasicRenderPipeline {
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
   private _shouldCopyBackgroundColor = false;
+  private _hasWarnedCopyDepth = false;
 
   /**
    * Create a basic render pipeline.
@@ -77,6 +80,8 @@ export class BasicRenderPipeline {
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     this._depthOnlyPass.release();
+    this._camera.engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
+    this._copyDepthTarget = null;
     this._saoPass.destroy(this._camera);
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
@@ -105,7 +110,7 @@ export class BasicRenderPipeline {
     const depthOnlyPass = this._depthOnlyPass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
-    // Ambient occlusion enable will force enable depth prepass
+    // Pre-pass modes (including SAO's pre-opaque depth requirement) take precedence over CopyAfterOpaque
     const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
@@ -289,8 +294,9 @@ export class BasicRenderPipeline {
       }
     }
 
+    const opaqueTextureEnabled = camera.opaqueTextureEnabled;
     // Copy opaque texture
-    if (camera.opaqueTextureEnabled) {
+    if (opaqueTextureEnabled) {
       // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
       rhi.finishRenderTarget(
         colorTarget,
@@ -299,13 +305,58 @@ export class BasicRenderPipeline {
       );
 
       this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
-
-      // Should revert to original render target
-      context.flipProjection = needFlipProjection;
-      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
       this._opaqueTexturePass.release();
+    }
+
+    // Copy opaque depth
+    const copyDepthEnabled =
+      camera.depthTextureMode === DepthTextureMode.CopyAfterOpaque && !scene.ambientOcclusion._isValid();
+    if (copyDepthEnabled) {
+      const depthFormat = colorTarget?._depthFormat;
+      if (colorTarget && depthFormat != null && depthFormat !== TextureFormat.Stencil) {
+        const { width, height } = camera.pixelViewport;
+        this._hasWarnedCopyDepth = false;
+        this._copyDepthTarget = PipelineUtils.recreateRenderTargetIfNeeded(
+          engine,
+          this._copyDepthTarget,
+          width,
+          height,
+          null,
+          depthFormat,
+          true,
+          false,
+          false,
+          1,
+          TextureWrapMode.Clamp,
+          TextureFilterMode.Point
+        );
+        rhi.blitInternalRTByBlitFrameBuffer(
+          colorTarget,
+          this._copyDepthTarget,
+          CameraClearFlags.ColorStencil,
+          colorViewport
+        );
+        camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, this._copyDepthTarget.depthTexture);
+      } else {
+        if (!this._hasWarnedCopyDepth) {
+          Logger.warn("DepthTextureMode.CopyAfterOpaque skipped: active render target has no depth buffer.");
+          this._hasWarnedCopyDepth = true;
+        }
+        engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
+        this._copyDepthTarget = null;
+      }
+    } else {
+      engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
+      this._copyDepthTarget = null;
+      this._hasWarnedCopyDepth = false;
+    }
+
+    if (opaqueTextureEnabled || copyDepthEnabled) {
+      // Should revert to original render target
+      context.flipProjection = needFlipProjection;
+      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     }
 
     transparentQueue.render(context, PipelineStage.Forward);
