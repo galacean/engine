@@ -457,6 +457,39 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it.each([
+    { variant: "halo", haloWeight: 1, streakWeight: 0, v: 0.5 + haloRadius },
+    { variant: "pure streak", haloWeight: 0, streakWeight: 1, v: 0.5 },
+    { variant: "mixed streak", haloWeight: 1, streakWeight: 1, v: 0.5 }
+  ])("compresses the HDR $variant once and preserves its color", ({ haloWeight, streakWeight, v }) => {
+    const format = TextureFormat.R16G16B16A16_SFloat;
+    if (!engine._hardwareRenderer.supportsRenderTargetColorFormat(format)) {
+      return;
+    }
+    const texture = new Texture2D(engine, width, height, format, false, false);
+    camera.renderTarget = new RenderTarget(engine, width, height, texture);
+    camera.isAlphaOutputRequired = true;
+
+    const peak = 64;
+    scene.background.solidColor.set(peak, peak / 2, peak / 4, 1);
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.intensity.value = 1;
+    flare.threshold.value = 0;
+    flare.ghostWeight.value = 0;
+    flare.haloWeight.value = haloWeight;
+    flare.streakWeight.value = streakWeight;
+    engine.update();
+
+    const [r, g, b, alpha] = sample(0.5, v, new Float32Array(4));
+    const knee = 0.45;
+    const redContribution = r - peak;
+    expect(redContribution).toBeCloseTo(knee * Math.log1p(peak / knee), 0);
+    expect((g - peak / 2) / redContribution).toBeCloseTo(0.5, 1);
+    expect((b - peak / 4) / redContribution).toBeCloseTo(0.25, 1);
+    expect(alpha).toBe(1);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("keeps the streak profile from brightening away from a small highlight", () => {
     const scale = 4;
     const downScale = 4;
@@ -845,7 +878,8 @@ describe("LensFlareEffect", () => {
         expect(target.getColorTexture(0)!.format).toBe(flareFormat);
       }
       texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
-      expect(result[2]).toBe(sharedLimit);
+      // The compressed flare contributes less than half a B10 step at this brightness.
+      expect(result[2]).toBe(Math.min(blue, sharedLimit));
       expect(result[3]).toBe(alpha);
       expect(result.every(Number.isFinite)).toBe(true);
     }

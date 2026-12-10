@@ -3,6 +3,15 @@ Shader "PostProcess/LensFlare" {
     mediump sampler2D renderer_BlitTexture;
     vec4 renderer_texelSize;
 
+    const float FLARE_LOG_KNEE = 0.45;
+
+    vec3 compressFlare(vec3 color) {
+      float peak = max(max(color.r, color.g), color.b);
+      float logInput = 1.0 + peak / FLARE_LOG_KNEE;
+      // Reuse the rounded logarithm argument to keep the gain stable near zero.
+      return logInput > 1.0 ? color * (log(logInput) / (logInput - 1.0)) : color;
+    }
+
     float viewportFeather(vec2 uv) {
       vec2 clamped = clamp(2.0 * uv - 1.0, -1.0, 1.0);
       vec2 edge = 1.0 - clamped * clamped;
@@ -119,7 +128,7 @@ Shader "PostProcess/LensFlare" {
         color += sampleStreakPair(v.v_uv, 9.0 * stepUV, STREAK_WEIGHTS_9_TO_10.x);
         color += sampleStreakPair(v.v_uv, 10.0 * stepUV, STREAK_WEIGHTS_9_TO_10.y);
         #if !defined(LENS_FLARE_GHOST) && !defined(LENS_FLARE_HALO)
-          color *= viewportFeather(v.v_uv);
+          color = compressFlare(color) * viewportFeather(v.v_uv);
         #endif
         gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
       }
@@ -137,11 +146,8 @@ Shader "PostProcess/LensFlare" {
       FragmentShader = frag;
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
-      #include "ShaderLibrary/PostProcess/PostCommon.glsl"
 
       #ifdef LENS_FLARE_GHOST
-        // Karis's HDR compression preserves RGB ratios while limiting bright ghost peaks.
-        const float GHOST_SOFT_CAP = 1.6;
         mediump sampler2D material_LensFlareGhostTexture;
       #endif
       #ifdef LENS_FLARE_HALO
@@ -184,7 +190,7 @@ Shader "PostProcess/LensFlare" {
         } else {
           color = sampleGhost(uv);
         }
-        return color * (GHOST_SOFT_CAP / (GHOST_SOFT_CAP + max3(color)));
+        return compressFlare(color);
       }
 
       vec3 ghosts(vec2 uv, float aspect) {
@@ -221,16 +227,16 @@ Shader "PostProcess/LensFlare" {
             vec3 highlights = dispersion > 0.0
               ? sampleDispersedHighlights(haloUV, haloDirection * dispersion)
               : sampleHighlights(haloUV);
-            color += weights.y * ring * highlights;
+            color += weights.y * ring * compressFlare(highlights);
           }
         #endif
 
         #ifdef LENS_FLARE_STREAK
           mediump vec3 streak = texture2D(material_LensFlareStreakTexture, v.v_uv).rgb;
           mediump vec3 core = texture2D(renderer_BlitTexture, v.v_uv).rgb;
-          color += weights.z * mix(streak, core, STREAK_CORE_MIX) * viewportFeather(v.v_uv);
+          color += weights.z * compressFlare(mix(streak, core, STREAK_CORE_MIX)) * viewportFeather(v.v_uv);
         #endif
-        gl_FragColor = vec4(min(color, vec3(HDR_SAFE_MAX)), 0.0);
+        gl_FragColor = vec4(color, 0.0);
       }
     }
 
