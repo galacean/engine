@@ -148,7 +148,7 @@ Shader "PostProcess/LensFlare" {
         mediump sampler2D material_LensFlareGhostTexture;
       #endif
       #ifdef LENS_FLARE_HALO
-        // Halo dimensions are fractions of the viewport height.
+        // Halo dimensions are fractions of the shorter viewport dimension.
         const float HALO_RADIUS = 0.34;
         const float HALO_HALF_THICKNESS = HALO_RADIUS / 4.0;
       #endif
@@ -158,7 +158,7 @@ Shader "PostProcess/LensFlare" {
       #endif
 
       vec3 material_LensFlareWeights;
-      vec2 material_LensFlareShape; // aspect, chromatic aberration
+      vec2 material_LensFlareShape; // aspect ratio, dispersion as a fraction of the shorter viewport dimension
 
       #ifdef LENS_FLARE_HALO
       vec3 sampleHighlights(vec2 uv) {

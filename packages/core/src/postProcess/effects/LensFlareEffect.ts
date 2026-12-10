@@ -12,7 +12,7 @@ export enum LensFlareResolution {
 
 /**
  * Screen-space lens flare generated from bright pixels in the composited camera color.
- * When BloomEffect is enabled with a dirtTexture, the flare also illuminates the lens dirt.
+ * @remarks The flare is added before tone mapping. It also illuminates `BloomEffect.dirtTexture` when Bloom and lens dirt are enabled.
  */
 export class LensFlareEffect extends PostProcessEffect {
   // LensFlare shader properties
@@ -48,28 +48,61 @@ export class LensFlareEffect extends PostProcessEffect {
   // The lower bound of the 0.25 soft knee reaches HDR_SAFE_MAX (64512) at this threshold.
   private static readonly _maxEffectiveThreshold = 64512 / 0.75;
 
-  /** Overall intensity of the screen-space flare. */
-  intensity = new PostProcessEffectFloatParameter(0, 0, 4);
-  /** Resolution of the lens flare render targets. */
-  resolution = new PostProcessEffectEnumParameter(LensFlareResolution, LensFlareResolution.Quarter);
-  /** Non-negative linear brightness threshold with a soft knee. Use a value below one for LDR cameras. */
-  threshold = new PostProcessEffectFloatParameter(2, 0);
   /**
-   * Chromatic aberration in [0, 1].
-   * At 1, each outer color channel shifts by up to 5% of the viewport's shorter side.
+   * Overall intensity of the lens flare.
+   * @remarks Clamped to `[0, 4]`. Set to `0` to disable the effect.
+   * @defaultValue `0`
+   */
+  intensity = new PostProcessEffectFloatParameter(0, 0, 4);
+
+  /**
+   * Base resolution of the lens flare relative to the source texture.
+   * @defaultValue `LensFlareResolution.Quarter`
+   */
+  resolution = new PostProcessEffectEnumParameter(LensFlareResolution, LensFlareResolution.Quarter);
+
+  /**
+   * Linear brightness threshold for extracting flare highlights with a soft knee.
+   * @remarks Brightness is the largest RGB channel. The threshold is clamped to a minimum of `0`.
+   * Use a value below `1` for LDR cameras or set it to `Infinity` to disable the effect.
+   * @defaultValue `2`
+   */
+  threshold = new PostProcessEffectFloatParameter(2, 0);
+
+  /**
+   * Radial chromatic dispersion of the ghosts and halo.
+   * @remarks Clamped to `[0, 1]` and scaled by the shorter viewport dimension. Set to `0` to disable dispersion.
+   * @defaultValue `0.12`
    */
   chromaticAberration = new PostProcessEffectFloatParameter(0.12, 0, 1);
-  /** Intensity of the mirrored ghosts. */
-  ghostIntensity = new PostProcessEffectFloatParameter(0.6, 0, 1);
-  /** Intensity of the annular halo. */
-  haloIntensity = new PostProcessEffectFloatParameter(0.3, 0, 1);
-  /** Intensity of the horizontal streaks. Defaults to 0, disabling streaks. */
-  streakIntensity = new PostProcessEffectFloatParameter(0, 0, 1);
+
   /**
-   * Horizontal streak length in [0, 1].
-   * At 1, the streak extends up to 25% of the viewport's shorter side in each direction.
+   * Intensity of the mirrored ghosts, scaled by `intensity`.
+   * @remarks Clamped to `[0, 1]`. Set to `0` to disable ghosts.
+   * @defaultValue `0.6`
    */
-  streakLength = new PostProcessEffectFloatParameter(0.2, 0, 1);
+  ghostIntensity = new PostProcessEffectFloatParameter(0.6, 0, 1);
+
+  /**
+   * Intensity of the annular halo, scaled by `intensity`.
+   * @remarks Clamped to `[0, 1]`. Set to `0` to disable the halo.
+   * @defaultValue `0.3`
+   */
+  haloIntensity = new PostProcessEffectFloatParameter(0.3, 0, 1);
+
+  /**
+   * Intensity of the horizontal streaks, scaled by `intensity`.
+   * @remarks Clamped to `[0, 1]`. Streaks are disabled when this value or `streakLength` is `0`.
+   * @defaultValue `0`
+   */
+  streakIntensity = new PostProcessEffectFloatParameter(0, 0, 1);
+
+  /**
+   * Horizontal extent of the streaks.
+   * @remarks Clamped to `[0, 1]` and scaled by the shorter viewport dimension. Set to `0` to disable streaks.
+   * @defaultValue `0.5`
+   */
+  streakLength = new PostProcessEffectFloatParameter(0.5, 0, 1);
 
   /**
    * @inheritdoc
