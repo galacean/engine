@@ -348,6 +348,36 @@ describe("Cloth Phase 6 & 1.0 Backend Contracts", () => {
       ClothRuntime.dispose();
       await ClothRuntime.initialize();
     }
+
+    // Default WasmClothBackend guards against use-after-free on destroyed IClothFabric,
+    // and adding soft pins on a 0-pin shared-fabric cloth grows pins in-place without recreating the session.
+    const wasmBackend = ClothRuntime.backend!;
+    const tmpFabric = wasmBackend.createFabric({
+      particleCount: 3,
+      vertexCount: 3,
+      simTriangleCount: 1,
+      renderTriangleCount: 1,
+      stretchEdgeCount: 3,
+      bendEdgeCount: 0,
+      hasTangents: false,
+      hasProxy: false
+    });
+    tmpFabric.destroy();
+    expect(() => wasmBackend.createInstanceFromFabric(tmpFabric, 0)).toThrow(/invalidated/i);
+
+    const softMesh = makeQuadGridMesh(1, 1, 1, 1, 0);
+    const { renderer: softRenderer, cloth: softCloth } = createCloth(softMesh);
+    softCloth.gravity.set(0, 0, 0);
+    stepScene(1 / 60);
+    const initialPrim = softRenderer["_overridePrimitive"];
+    const anchor = root.createChild("softAnchor");
+    softCloth.setPins([{ vertex: 0, weight: 0.5, target: anchor }]);
+    expect(softRenderer["_overridePrimitive"]).toBe(initialPrim);
+    anchor.transform.position.x = 2;
+    stepScene(1 / 60);
+    const vSoft = new Vector3();
+    softCloth.readVertex(0, vSoft);
+    expect(vSoft.x).toBeGreaterThan(0);
   });
 
   it("swept CCD catches fast BoxCollider pass-through", () => {

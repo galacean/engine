@@ -93,7 +93,10 @@ export interface IClothInstance {
   acquireTopology(): ClothTopologyBuffers | null;
   /** Returns the persistent borrowed hot-path views object (zero allocations in steady state). */
   acquireViews(): ClothStepViews;
-  /** Ensure a dynamic slot can hold at least `count` elements (no-op if already sufficient). */
+  /**
+   * Ensure a dynamic slot can hold at least `count` elements (no-op if already sufficient).
+   * Must preserve existing `[0, oldCapacity)` entries when growing.
+   */
   reserve(slot: ClothDynamicSlot, count: number): void;
   /** Reset particles to rest pose, clear velocity, and republish initial surface output. */
   reset(winding: number): void;

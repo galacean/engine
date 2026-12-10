@@ -157,7 +157,8 @@ class WasmClothFabric implements IClothFabric {
     if (!this._backend._disposed) this._backend._kernel.cloth_fabric_destroy(this._handle);
   }
 
-  private _assertAlive(): void {
+  /** @internal */
+  _assertAlive(): void {
     if (this._destroyed || this._backend._disposed)
       throw new Error("Cloth fabric was invalidated by destroy() or ClothRuntime.dispose().");
   }
@@ -367,6 +368,7 @@ export class WasmClothBackend implements IClothBackend {
     if (this._disposed) throw new Error("Cloth backend has been disposed.");
     if (!(fabric instanceof WasmClothFabric) || fabric._backend !== this)
       throw new Error("Cloth fabric does not belong to this WasmClothBackend.");
+    fabric._assertAlive();
     const handle = this._kernel.cloth_create_from_fabric(fabric._handle, pinCapacity);
     if (!handle) throw new Error("Failed to create cloth from cooked fabric.");
     const stride = fabric._desc.hasTangents ? 10 : 6;

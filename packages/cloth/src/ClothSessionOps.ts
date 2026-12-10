@@ -100,13 +100,10 @@ export function updateSessionPins(
   resolved: BoundPin[],
   constraints: ClothTargetSamples | null
 ): boolean {
-  if (
-    session.sharedFabric &&
-    (resolved.length > session.pinCapacity || sortedRigidPinIds(resolved).join(",") !== session.tetherKey)
-  )
-    return false;
+  if (session.sharedFabric && sortedRigidPinIds(resolved).join(",") !== session.tetherKey) return false;
   configureTargets(session, constraints, resolved);
   session.pins = resolved;
+  if (resolved.length) session.instance.reserve("pins", resolved.length);
   const topo = session.instance.acquireTopology();
   if (topo) updateSlotTethers(topo, session.instance.acquireViews(), resolved, session.targets.length);
   snapMotion(session);

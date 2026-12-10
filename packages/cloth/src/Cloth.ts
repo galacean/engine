@@ -227,7 +227,6 @@ export class Cloth extends Component {
     const binding = this._activeOrPrepared(renderer);
     if (!binding) return;
     const totalArea = computeActiveRestArea(binding.topology, renderer);
-    if (binding instanceof ClothSession) binding.restArea = totalArea;
     this.surfaceDensity = totalMass / Math.max(totalArea, 1e-6);
   }
   get gravity(): Vector3 {

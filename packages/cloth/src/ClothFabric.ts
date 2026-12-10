@@ -55,7 +55,6 @@ export interface SharedFabricEntry {
   readonly backend: IClothBackend;
   readonly fabric: IClothFabric;
   readonly key: string;
-  readonly winding: number;
   readonly scaleKey: string;
   refCount: number;
   destroyed?: boolean;
@@ -204,7 +203,6 @@ export function acquireSharedFabric(
     backend,
     fabric,
     key,
-    winding: decomp.winding,
     scaleKey: decomp.scaleKey,
     refCount: 1
   };

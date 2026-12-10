@@ -58,7 +58,7 @@ export class ClothRuntime {
 
   /** Load the default WebAssembly backend once (SIMD when supported, scalar fallback otherwise). */
   static initialize(options?: ClothRuntimeOptions): Promise<void> {
-    if (this._backend && !this._initialization) return Promise.resolve();
+    if (this._backend) return Promise.resolve();
     const gen = this._generation;
     return (this._initialization ||= this._load(options, gen).catch((e) => {
       if (this._generation === gen) this._initialization = null;
@@ -71,7 +71,6 @@ export class ClothRuntime {
     if (this._backend === backend) return;
     this.dispose();
     this._backend = backend;
-    this._initialization = Promise.resolve();
   }
 
   /** Tear down the active backend and cached runtime resources so it can be re-initialized or swapped. */

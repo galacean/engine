@@ -39,7 +39,6 @@ import {
   buildFabricDescriptor,
   buildOutputPrimitive,
   buildTargetList,
-  computeActiveRestArea,
   decomposeSurfaceRest,
   hasCustomInertia,
   pickInertiaReference,
@@ -75,7 +74,6 @@ export class ClothSession extends ContentRestorer<Buffer> {
   bounds = new BoundingBox();
   pins: BoundPin[] = [];
   colliderOwners: SceneCollider[] = [];
-  restArea = 0;
   wakeRemaining: number | null = 0;
   readonly colSources: (ColliderShape | Entity | null)[] = [];
   readonly skinMats: Matrix[] = [];
@@ -100,7 +98,6 @@ export class ClothSession extends ContentRestorer<Buffer> {
     prepared: PreparedSurface,
     readonly simFrame: ClothSimFrame | null,
     readonly sharedFabric: SharedFabricEntry | null,
-    readonly pinCapacity: number,
     readonly tetherKey: string
   ) {
     super(buffer);
@@ -227,7 +224,6 @@ export function applyPoseInit(
       restWorld = _inverse;
     } else restWorld = restEntity.transform.worldMatrix;
     session.winding = restWorld.determinant() < 0 ? -1 : 1;
-    session.restArea = computeActiveRestArea(session.topology, session.renderer);
     writeRestPose(
       session.instance.acquireTopology()!,
       session.topology,
@@ -327,11 +323,10 @@ export function createSession(
       prepared,
       simFrame,
       sharedFabric,
-      pinCapacity,
       tetherKey
     );
-    session.restArea = computeActiveRestArea(topology, renderer);
     session.pins = pins;
+    if (pins.length) instance.reserve("pins", pins.length);
     if (simFrame) {
       session.prevFrame!.set(simFrame);
       writeSimFrame(instance.acquireViews(), simFrame, session.prevFrame!);
