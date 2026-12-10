@@ -80,6 +80,11 @@ void calculateBlinnPhongLighting(
                 #ifdef CAMERA_ATMOSPHERE
                     directionalLight.color = applyAtmosphereLightTransmittance(i, worldPos, directionalLight.direction, directionalLight.color);
                 #endif
+                #ifdef SCENE_CLOUD_SHADOW
+                    if (i == 0) {
+                        directionalLight.color *= sampleSceneCloudShadow(worldPos);
+                    }
+                #endif
                 #ifdef NEED_CALCULATE_SHADOWS
                     if (i == 0) {
                         directionalLight.color *= shadowAttenuation;

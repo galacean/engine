@@ -21,6 +21,9 @@
 #if defined(CAMERA_ATMOSPHERE) || defined(CAMERA_AERIAL_PERSPECTIVE)
     #include "ShaderLibrary/Environment/AtmosphereCommon.glsl"
 #endif
+#ifdef SCENE_CLOUD_SHADOW
+    #include "ShaderLibrary/Environment/CloudShadow.glsl"
+#endif
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Common/Attributes.glsl"
 #include "ShaderLibrary/Skin/Skin.glsl"
