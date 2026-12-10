@@ -1,0 +1,45 @@
+packages/core/src/asset/ResourceManager.ts
+  s_89efb58982df03::t_30098dc9a3a92a 377
+tests/src/loader/AnimatorControllerLoader.test.ts
+  s_89efb58982df03::t_d991bb4f3e7685 16-38
+  s_89efb58982df03::t_fed17577250fa7 39-51
+packages/loader/src/AnimatorControllerLoader.ts
+  s_89efb58982df03::t_30098dc9a3a92a 18,39-40,50,70,101,144
+  s_89efb58982df03::t_d991bb4f3e7685 35,99-100,102-110,112-113
+tests/src/loader/SceneFormatV2.test.ts
+  s_89efb58982df03::t_30098dc9a3a92a 131-137
+  s_89efb58982df03::t_71658dcad26608 138-139
+tests/src/loader/LoaderSecurity.test.ts
+  s_89efb58982df03::t_30098dc9a3a92a 24,31,40
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_89efb58982df03::t_30098dc9a3a92a 148-157,163,165-172
+  s_89efb58982df03::t_d991bb4f3e7685 158-162,186,188,203-237
+  s_89efb58982df03::t_132b05e47d1181 238-240,318
+packages/core/src/asset/Loader.ts
+  s_89efb58982df03::t_30098dc9a3a92a 15,25,37
+tests/src/loader/PrefabResource.test.ts
+  s_89efb58982df03::t_d991bb4f3e7685 8,19,390,398-399,401-409,419-421,437
+  s_89efb58982df03::t_bb476905eadea7 427-432,435-436,438-443,445,449
+packages/loader/src/MaterialLoader.ts
+  s_89efb58982df03::t_30098dc9a3a92a 30,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2b6394461e0eea09df2f2a6e8409ce6f81cfe316",
+  "prompts": {},
+  "sessions": {
+    "s_89efb58982df03": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e9a-4d17-7ad0-aa2c-d63c7115f4a6",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_30098dc9a3a92a": 1,
+    "t_d991bb4f3e7685": 2
+  }
+}
