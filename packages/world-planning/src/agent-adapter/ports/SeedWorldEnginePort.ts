@@ -765,6 +765,15 @@ export interface SeedWorldCapsuleMeasurements {
     import("@galacean/engine-building/building/runtime/ConstructionSurfaceQuery").ConstructionSurfaceQuery["intersectCapsule"]
   >[];
 }
+export interface SeedWorldTeleportInput {
+  readonly x: number;
+  readonly z: number;
+  readonly heightOffset: number;
+  readonly headingDegrees?: number;
+  readonly pitchDegrees?: number;
+  readonly lookAt?: readonly [x: number, y: number, z: number];
+}
+
 export interface SeedWorldEnginePort {
   /** Read-only queries over an isolated, CPU-compiled spatial publication. */
   createSpatialQueryPort?(
@@ -827,7 +836,7 @@ export interface SeedWorldEnginePort {
   getWorldObject(objectId: string): SeedWorldObject;
   resolveSpatialTarget(target: Readonly<SeedWorldSpatialTarget>): SeedWorldResolvedSpatialTarget;
   readTerrainPatchConstraints(): SeedWorldTerrainPatchConstraints;
-  teleport(input: Readonly<{ x: number; z: number; heightOffset: number }>): unknown;
+  teleport(input: Readonly<SeedWorldTeleportInput>): unknown;
   updateEnvironment(input: Readonly<SeedWorldEnvironmentUpdateInput>, signal: AbortSignal): Promise<unknown> | unknown;
   mutateWorldResource(
     input: Readonly<SeedWorldResourceMutation>,
@@ -848,7 +857,7 @@ export interface SeedWorldEnginePort {
 }
 
 export type SeedWorldEditorCommand =
-  | { kind: "teleport"; input: { x: number; z: number; heightOffset: number } }
+  | { kind: "teleport"; input: SeedWorldTeleportInput }
   | { kind: "camera"; camera: SeedWorldLiveState["camera"] }
   | { kind: "mount"; input: SeedWorldMountCommandInput };
 

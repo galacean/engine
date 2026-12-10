@@ -603,5 +603,8 @@ export const environmentUpdateOutputSchema = z.strictObject({
   state: liveWorldStateSchema.nullable()
 });
 export const teleportOutputSchema = z
-  .strictObject({ cameraPosition: worldPositionTupleSchema })
+  .strictObject({
+    cameraPosition: worldPositionTupleSchema,
+    cameraForward: worldPositionTupleSchema
+  })
   .catchall(z.json());

@@ -163,7 +163,21 @@ function validateFilterScope(
 
 export const navigationTeleportInputSchema = z.strictObject({
   target: spatialTargetSchema.describe("玩家要到达的空间目标；这是唯一允许修改玩家 Pose 的 API"),
-  heightOffset: z.number().min(0.5).max(100).describe("相对导航表面的相机或眼睛高度，单位为米")
+  heightOffset: z.number().min(0.5).max(100).describe("相对导航表面的相机或眼睛高度，单位为米"),
+  lookAt: spatialTargetSchema
+    .optional()
+    .describe("可选，传送后相机朝向的空间目标（与 headingDegrees 二选一）；省略时保持当前水平朝向"),
+  headingDegrees: z
+    .number()
+    .finite()
+    .optional()
+    .describe("可选，传送后的水平航向角（度，与 spatial.viewer 一致：0=-Z、90=+X、180=+Z、270=-X；与 lookAt 二选一）"),
+  pitchDegrees: z
+    .number()
+    .min(-85)
+    .max(85)
+    .optional()
+    .describe("可选，传送后的俯仰角（度，正数朝上、负数朝下、0 水平）；省略时由 lookAt 推算或保持当前俯仰")
 });
 
 export const spatialSearchInputSchema = z.strictObject({
@@ -275,9 +289,9 @@ export const spatialViewerContract = defineSeedWorldApiContract({
 
 export const navigationTeleportContract = defineSeedWorldApiContract({
   name: "spatial.teleport", domain: "spatial",
-  description: "将玩家传送到目标位置；这是唯一会修改玩家 Pose 的 API。",
-  inputDescription: "空间目标和 0.5 到 100 米的相机高度偏移。",
-  outputDescription: "草稿中预期的相机位置及附加状态；实际传送在 execute 提交后执行。",
+  description: "将玩家传送到目标位置并可选调整相机朝向；这是唯一会修改玩家 Pose 的 API。",
+  inputDescription: "空间目标、0.5 到 100 米的相机高度偏移，以及可选朝向（lookAt 或 headingDegrees 二选一，和可选 pitchDegrees）。",
+  outputDescription: "草稿中预期的相机位置、朝向及附加状态；实际传送在 execute 提交后执行。",
   input: navigationTeleportInputSchema, output: teleportOutputSchema
 });
 

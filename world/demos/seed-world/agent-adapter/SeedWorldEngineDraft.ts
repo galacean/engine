@@ -1,7 +1,7 @@
 import type {
   SeedWorldEngineChange, SeedWorldEngineEdit, SeedWorldEnginePort,
   SeedWorldEnvironmentUpdateInput, SeedWorldLiveState, SeedWorldRef,
-  SeedWorldEditorSettings
+  SeedWorldEditorSettings, SeedWorldTeleportInput
 } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort";
 import { applyEnvironmentChange, captureEnvironmentChange, environmentChangeInput,
   type SeedWorldEnvironmentChange } from "@galacean/engine-world-planning/agent-adapter/SeedWorldEnvironmentChange";
@@ -13,7 +13,12 @@ export interface SeedWorldDraftProjection {
     forward: SeedWorldEnvironmentUpdateInput;
     previous: Partial<SeedWorldEnvironmentUpdateInput>;
   };
-  teleport(input: { x: number; z: number; heightOffset: number }): { cameraPosition: readonly [number, number, number]; navigation?: SeedWorldLiveState["camera"]["navigation"]; [key: string]: unknown };
+  teleport(input: SeedWorldTeleportInput): {
+    cameraPosition: readonly [number, number, number];
+    cameraForward?: readonly [number, number, number];
+    navigation?: SeedWorldLiveState["camera"]["navigation"];
+    [key: string]: unknown;
+  };
   restoreCamera(camera: SeedWorldLiveState["camera"]): void;
   validateMount(): void;
 }
@@ -68,12 +73,21 @@ export function createSeedWorldEngineDraft(
         projected.cameraPosition = [projected.cameraPosition[0], projected.cameraPosition[1] + delta, projected.cameraPosition[2]];
         projected.navigationSurfaceHeight = ground;
         if (Array.isArray(projected.orbitTarget)) projected.orbitTarget = [projected.orbitTarget[0], projected.orbitTarget[1] + delta, projected.orbitTarget[2]];
+        if (input.lookAt && input.pitchDegrees === undefined && projected.mode !== "orbit") {
+          const dx = input.lookAt[0] - projected.cameraPosition[0];
+          const dy = input.lookAt[1] - projected.cameraPosition[1];
+          const dz = input.lookAt[2] - projected.cameraPosition[2];
+          const len = Math.hypot(dx, dy, dz);
+          if (len > 1e-6) projected.cameraForward = [dx / len, dy / len, dz / len];
+        }
       }
+      const cameraForward = projected.cameraForward ?? [...state.camera.forward];
       changes.push({ kind: "command", forward: { kind: "teleport", input: { ...input } } });
       state = { ...state, camera: { ...state.camera, position: [...projected.cameraPosition],
+        forward: [...cameraForward],
         ...(projected.navigation ? { navigation: projected.navigation } : {}) } };
       settings.camera = structuredClone(state.camera);
-      return { ...projected, appliedTo: "draft" };
+      return { ...projected, cameraForward, appliedTo: "draft" };
     },
     commandMount: (input, signal) => {
       check(signal); projection.validateMount();

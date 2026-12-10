@@ -1493,6 +1493,24 @@ describe("SeedWorldAgentApplication final architecture", () => {
     expect(engine.teleport).not.toHaveBeenCalled();
     application.teleport({ target: resolved, heightOffset: 2 });
     expect(engine.teleport).toHaveBeenCalledWith({ x: 2, z: 9, heightOffset: 2 });
+    application.teleport({
+      target: resolved,
+      heightOffset: 2,
+      lookAt: { anchor: { kind: "position", x: 12, y: 4, z: 19 }, relation: { kind: "at" }, placement: { snapTo: "none" } },
+      pitchDegrees: -10
+    });
+    expect(engine.teleport).toHaveBeenLastCalledWith({
+      x: 2,
+      z: 9,
+      heightOffset: 2,
+      lookAt: [12, 4, 19],
+      pitchDegrees: -10
+    });
+    application.teleport({ target: resolved, heightOffset: 2, headingDegrees: -90 });
+    expect(engine.teleport).toHaveBeenLastCalledWith({ x: 2, z: 9, heightOffset: 2, headingDegrees: 270 });
+    expect(() =>
+      application.teleport({ target: resolved, heightOffset: 2, lookAt: resolved, headingDegrees: 90 })
+    ).toThrow(/lookAt.*headingDegrees/);
   });
 
   it("freezes viewer-relative targets without freezing current model context", async () => {

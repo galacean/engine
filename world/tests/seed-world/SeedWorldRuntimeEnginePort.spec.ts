@@ -118,6 +118,51 @@ describe("SeedWorldRuntimeEnginePort", () => {
     expect(navigation.synchronizeView).toHaveBeenCalledOnce();
   });
 
+  it("applies headingDegrees, pitchDegrees, and lookAt orientation on teleport", () => {
+    const position = new Vector3(0, 2, 0);
+    const lookTargets: Vector3[] = [];
+    const transform = {
+      worldPosition: position,
+      worldForward: new Vector3(0, 0, -1),
+      setWorldPosition: (x: number, y: number, z: number) => position.set(x, y, z),
+      lookAt: vi.fn((target: Vector3) => {
+        lookTargets.push(target.clone());
+        const dir = target.clone().subtract(position).normalize();
+        transform.worldForward.set(dir.x, dir.y, dir.z);
+      })
+    };
+    const navigation = {
+      groundCollision: true,
+      locomotionOwner: null,
+      eyeHeight: 1.7,
+      verticalOffset: 0,
+      setVerticalOffset(value: number) { this.verticalOffset = value; },
+      setEyeHeight(value: number) { this.eyeHeight = value; },
+      synchronizeView: vi.fn()
+    };
+    const port = createPort(
+      { plan: createPlan(), fields: createFields(), cameraMode: "roam", camera: { entity: { transform } }, navigation, orbit: { target: new Vector3() } },
+      { sampleNavigationHeight: () => 10 }
+    );
+
+    const byHeading = port.teleport({ x: 20, z: 30, heightOffset: 2, headingDegrees: 90, pitchDegrees: -30 }) as {
+      cameraPosition: readonly [number, number, number];
+      cameraForward: readonly [number, number, number];
+    };
+    expect(byHeading.cameraPosition).toEqual([20, 12, 30]);
+    expect(byHeading.cameraForward[0]).toBeCloseTo(Math.cos((30 * Math.PI) / 180), 5);
+    expect(byHeading.cameraForward[1]).toBeCloseTo(-0.5, 5);
+    expect(byHeading.cameraForward[2]).toBeCloseTo(0, 5);
+
+    const byLookAt = port.teleport({ x: 20, z: 30, heightOffset: 2, lookAt: [20, 12, 50] }) as {
+      cameraForward: readonly [number, number, number];
+    };
+    expect(byLookAt.cameraForward[0]).toBeCloseTo(0, 5);
+    expect(byLookAt.cameraForward[1]).toBeCloseTo(0, 5);
+    expect(byLookAt.cameraForward[2]).toBeCloseTo(1, 5);
+    expect(lookTargets.at(-1)?.z).toBeGreaterThan(30);
+  });
+
   it("uses the published planner water catalogue without hydrology artifacts", () => {
     const output = { kind: "river", features: [{ id: "canyon-river", surfaceElevationMetres: 26 }] };
     const queryWaterRegions = vi.fn(() => output);

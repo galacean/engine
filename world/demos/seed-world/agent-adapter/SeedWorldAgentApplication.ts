@@ -1177,12 +1177,27 @@ export class SeedWorldAgentApplication {
     return this._engine.commandMount(input, signal);
   }
 
-  teleport(input: Readonly<{ target: SeedWorldKernelSpatialTarget; heightOffset: number }>): unknown {
+  teleport(
+    input: Readonly<{
+      target: SeedWorldKernelSpatialTarget;
+      heightOffset: number;
+      lookAt?: SeedWorldKernelSpatialTarget;
+      headingDegrees?: number;
+      pitchDegrees?: number;
+    }>
+  ): unknown {
+    if (input.lookAt !== undefined && input.headingDegrees !== undefined) {
+      throw new RangeError("spatial.teleport 不能同时指定 lookAt 和 headingDegrees");
+    }
     const resolved = this._resolveSpatialTarget(input.target);
+    const resolvedLookAt = input.lookAt !== undefined ? this._resolveSpatialTarget(input.lookAt) : undefined;
     return this._engine.teleport({
       x: resolved.position[0],
       z: resolved.position[2],
-      heightOffset: input.heightOffset
+      heightOffset: input.heightOffset,
+      ...(resolvedLookAt ? { lookAt: resolvedLookAt.position } : {}),
+      ...(input.headingDegrees !== undefined ? { headingDegrees: normalizeHeadingDegrees(input.headingDegrees) } : {}),
+      ...(input.pitchDegrees !== undefined ? { pitchDegrees: input.pitchDegrees } : {})
     });
   }
 
