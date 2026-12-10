@@ -519,7 +519,7 @@ export class ResourceManager {
   private _getResolveResource<T>(resource: unknown, paths: string[]): T {
     let subResource: unknown = resource;
     for (let i = 0, n = paths.length; i < n; i++) {
-      subResource = subResource != null ? Reflect.get(Object(subResource), paths[i]) : undefined;
+      subResource = subResource != null ? (subResource as Record<string, unknown>)[paths[i]] : undefined;
       if (
         typeof subResource === "function" ||
         subResource instanceof Engine ||
