@@ -576,7 +576,7 @@ export class ResourceManager {
     return { assetBaseURL, queryPath };
   }
 
-  private _parseQueryPath(string: string): string[] {
+  private _parseQueryPath(string): string[] {
     const result: string[] = [];
     if (string.charCodeAt(0) === charCodeOfDot) {
       result.push("");
@@ -589,7 +589,6 @@ export class ResourceManager {
         key = expression.trim();
       }
       result.push(key);
-      return match;
     });
     return result;
   }

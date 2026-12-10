@@ -25,6 +25,29 @@ import { ParserContext, ParserType } from "./ParserContext";
 const hasOwn = Object.prototype.hasOwnProperty;
 const componentBuffer: Component[] = [];
 
+const disallowedBaseClasses: ReadonlyArray<Function> = [
+  Engine,
+  Scene,
+  Entity,
+  ResourceManager,
+  SceneManager,
+  Canvas,
+  Loader,
+  AssetPromise,
+  ContentRestorer
+];
+
+const disallowedClasses = new Set<Function>([
+  Function,
+  registerPointerEventEmitter,
+  request,
+  resourceLoader,
+  dependentComponents,
+  ignoreClone,
+  assignmentClone,
+  deepClone
+]);
+
 function assertIndex(index: number): void {
   if (!Number.isInteger(index) || index < 0) {
     throw new Error("Serialized index must be a non-negative integer");
@@ -45,51 +68,44 @@ function requireSubclass(Class: ReturnType<typeof Loader.getClass>, baseClass: F
   return Class;
 }
 
+function isReservedKey(key: string): boolean {
+  return key === "constructor" || key === "prototype" || key === "__proto__";
+}
+
+function isProtectedRuntimeObject(value: unknown): boolean {
+  return (
+    value === Object.prototype ||
+    value === globalThis ||
+    value instanceof Engine ||
+    value instanceof Scene ||
+    value instanceof ResourceManager ||
+    value instanceof SceneManager ||
+    value instanceof Canvas ||
+    (typeof EventTarget !== "undefined" && value instanceof EventTarget) ||
+    (typeof Location !== "undefined" && value instanceof Location) ||
+    (typeof Storage !== "undefined" && value instanceof Storage) ||
+    (typeof WebGLRenderingContext !== "undefined" && value instanceof WebGLRenderingContext) ||
+    (typeof WebGL2RenderingContext !== "undefined" && value instanceof WebGL2RenderingContext)
+  );
+}
+
+function getValueClass(name: unknown, field: "$type" | "$class"): ReturnType<typeof Loader.getClass> {
+  const Class = getRegisteredClass(name, field);
+  if (
+    !Class.prototype ||
+    disallowedClasses.has(Class) ||
+    disallowedBaseClasses.some((base) => Class === base || Class.prototype instanceof base)
+  ) {
+    throw new Error(`Serialized class is not allowed: "${name}"`);
+  }
+  return Class;
+}
+
+function isSafeTarget(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !(value instanceof Entity) && !isProtectedRuntimeObject(value);
+}
+
 export class ReflectionParser {
-  private static readonly _disallowedBaseClasses: ReadonlyArray<Function> = [
-    Engine,
-    Scene,
-    Entity,
-    ResourceManager,
-    SceneManager,
-    Canvas,
-    Loader,
-    AssetPromise,
-    ContentRestorer
-  ];
-
-  private static readonly _disallowedClasses = new Set<Function>([
-    Function,
-    registerPointerEventEmitter,
-    request,
-    resourceLoader,
-    dependentComponents,
-    ignoreClone,
-    assignmentClone,
-    deepClone
-  ]);
-
-  private static _isReservedKey(key: string): boolean {
-    return key === "constructor" || key === "prototype" || key === "__proto__";
-  }
-
-  private static _isProtectedRuntimeObject(value: unknown): boolean {
-    return (
-      value === Object.prototype ||
-      value === globalThis ||
-      value instanceof Engine ||
-      value instanceof Scene ||
-      value instanceof ResourceManager ||
-      value instanceof SceneManager ||
-      value instanceof Canvas ||
-      (typeof EventTarget !== "undefined" && value instanceof EventTarget) ||
-      (typeof Location !== "undefined" && value instanceof Location) ||
-      (typeof Storage !== "undefined" && value instanceof Storage) ||
-      (typeof WebGLRenderingContext !== "undefined" && value instanceof WebGLRenderingContext) ||
-      (typeof WebGL2RenderingContext !== "undefined" && value instanceof WebGL2RenderingContext)
-    );
-  }
-
   /** @internal */
   static _resolveClass(className: string, baseClass: Function): ReturnType<typeof Loader.getClass> {
     return requireSubclass(getRegisteredClass(className, "Serialized class name"), baseClass, className);
@@ -115,27 +131,6 @@ export class ReflectionParser {
     return index < entities.length ? entities[index] : null;
   }
 
-  private static _getValueClass(name: unknown, field: "$type" | "$class"): ReturnType<typeof Loader.getClass> {
-    const Class = getRegisteredClass(name, field);
-    if (
-      !Class.prototype ||
-      ReflectionParser._disallowedClasses.has(Class) ||
-      ReflectionParser._disallowedBaseClasses.some((base) => Class === base || Class.prototype instanceof base)
-    ) {
-      throw new Error(`Serialized class is not allowed: "${name}"`);
-    }
-    return Class;
-  }
-
-  private static _isSafeTarget(value: unknown): boolean {
-    return (
-      value !== null &&
-      typeof value === "object" &&
-      !(value instanceof Entity) &&
-      !ReflectionParser._isProtectedRuntimeObject(value)
-    );
-  }
-
   constructor(
     private readonly _context: ParserContext,
     private readonly _refs: RefItem[]
@@ -146,19 +141,18 @@ export class ReflectionParser {
    * Each prop value is resolved recursively (handling $ref, $number, $type, $class, $entity, $component, $signal).
    */
   async parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
-    if (!ReflectionParser._isSafeTarget(instance))
-      throw new Error("Cannot apply serialized properties to an unsafe value");
+    if (!isSafeTarget(instance)) throw new Error("Cannot apply serialized properties to an unsafe value");
     if (!props) return instance;
 
     const keys = Object.keys(props);
     // Validate every destination before starting asynchronous assignments.
     const originals = keys.map((key) => {
-      if (ReflectionParser._isReservedKey(key)) throw new Error("Reserved serialized property: " + key);
+      if (isReservedKey(key)) throw new Error("Reserved serialized property: " + key);
       const original = instance[key];
       if (
         (instance instanceof Component && key === "_entity") ||
         typeof original === "function" ||
-        ReflectionParser._isProtectedRuntimeObject(original)
+        isProtectedRuntimeObject(original)
       ) {
         throw new Error("Protected serialized property: " + key);
       }
@@ -176,34 +170,30 @@ export class ReflectionParser {
    * Execute calls sequentially on a target instance.
    * Call args are resolved with the same v2 value rules as props.
    */
-  parseCalls(instance: any, calls?: CallSpec[]): Promise<any> {
-    if (!calls?.length) return Promise.resolve(instance);
-    if (!ReflectionParser._isSafeTarget(instance)) {
-      return Promise.reject(new Error("Serialized calls require a safe object instance"));
-    }
+  async parseCalls(instance: any, calls?: CallSpec[]): Promise<any> {
+    if (!calls?.length) return instance;
+    if (!isSafeTarget(instance)) throw new Error("Serialized calls require a safe object instance");
 
-    let chain = Promise.resolve();
     for (const call of calls) {
-      chain = chain.then(async () => {
-        const result = await this._invokeCall(instance, call);
-        if (call.result) await this.parseMutationBlock(result, call.result);
-      });
+      const result = await this._invokeCall(instance, call);
+      if (call.result) await this.parseMutationBlock(result, call.result);
     }
-    return chain.then(() => instance);
+    return instance;
   }
 
   /**
    * Apply props before executing calls from the same mutation block.
    */
-  parseMutationBlock(target: any, block?: MutationBlock): Promise<any> {
-    if (!block) return Promise.resolve(target);
-    return this.parseProps(target, block.props).then(() => this.parseCalls(target, block.calls));
+  async parseMutationBlock(target: any, block?: MutationBlock): Promise<any> {
+    if (!block) return target;
+    await this.parseProps(target, block.props);
+    return this.parseCalls(target, block.calls);
   }
 
   private async _invokeCall(instance: any, call: CallSpec): Promise<unknown> {
     const { method: name, target: path } = call;
     if (typeof name !== "string" || !name) throw new Error("Serialized method must be a non-empty string");
-    if (ReflectionParser._isReservedKey(name) || hasOwn.call(Object.prototype, name)) {
+    if (isReservedKey(name) || hasOwn.call(Object.prototype, name)) {
       throw new Error("Reserved serialized method: " + name);
     }
 
@@ -220,12 +210,11 @@ export class ReflectionParser {
         return Entity.prototype.getComponent.call(instance.entity, Class);
       }
       for (const key of path) {
-        if (ReflectionParser._isReservedKey(key) || hasOwn.call(Object.prototype, key)) {
+        if (isReservedKey(key) || hasOwn.call(Object.prototype, key)) {
           throw new Error("Reserved serialized property: " + key);
         }
         target = target[key];
-        if (!ReflectionParser._isSafeTarget(target))
-          throw new Error("Serialized call target is not a safe object instance");
+        if (!isSafeTarget(target)) throw new Error("Serialized call target is not a safe object instance");
       }
     }
     const method = target[name];
@@ -286,13 +275,13 @@ export class ReflectionParser {
     if (hasOwn.call(obj, "$type")) {
       const { $type, $args = [], ...rest } = obj;
       if (!Array.isArray($args)) throw new Error("$args must be an array when used with $type");
-      const Class = ReflectionParser._getValueClass($type, "$type");
+      const Class = getValueClass($type, "$type");
       const args = await Promise.all($args.map((arg) => this._resolveValue(arg)));
       const instance = new Class(...args);
       return Object.keys(rest).length ? this.parseProps(instance, rest) : instance;
     }
 
-    if (hasOwn.call(obj, "$class")) return ReflectionParser._getValueClass(obj.$class, "$class");
+    if (hasOwn.call(obj, "$class")) return getValueClass(obj.$class, "$class");
     if (hasOwn.call(obj, "$entity")) return this._resolveEntityRef(obj.$entity as number[]);
     if (hasOwn.call(obj, "$component")) return this._resolveComponent(obj.$component as ComponentRef);
 

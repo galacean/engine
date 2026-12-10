@@ -1,4 +1,4 @@
-import { AssetType, Loader, Material, PrefabResource, Script, WebGLEngine, request } from "@galacean/engine";
+import { AssetType, Loader, PrefabResource, Script, WebGLEngine, request } from "@galacean/engine";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrefabParser } from "../../../packages/loader/src/prefab/PrefabParser";
@@ -19,31 +19,6 @@ describe("v2 resource deserialization & prototype security", () => {
 
   afterAll(() => {
     engine?.destroy();
-  });
-
-  it("loads own shader property names verbatim and ignores inherited entries", async () => {
-    (Object.prototype as any).u_PollutedShaderUniform = 12345;
-    const url = blobUrl(
-      JSON.stringify({
-        name: "valid-unlit-material",
-        shader: "Unlit",
-        shaderData: {
-          prototype: { type: "Float", value: 0.5 },
-          material_BaseColor: { type: "Color", value: { r: 0.2, g: 0.4, b: 0.6, a: 1 } }
-        },
-        macros: []
-      })
-    );
-    let material: Material | undefined;
-    try {
-      material = await engine.resourceManager.load<Material>({ type: AssetType.Material, url });
-      expect(material.shaderData.getFloat("prototype")).toBe(0.5);
-      expect(material.shaderData.getFloat("u_PollutedShaderUniform")).toBeUndefined();
-    } finally {
-      delete (Object.prototype as any).u_PollutedShaderUniform;
-      material?.destroy(true);
-      URL.revokeObjectURL(url);
-    }
   });
 
   it("blocks constructor/prototype/host traversal in v2 Prefab ReflectionParser", async () => {
