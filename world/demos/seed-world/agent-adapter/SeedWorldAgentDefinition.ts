@@ -49,6 +49,7 @@ function buildNativeIntentRouteRows(catalog: typeof seedWorldKnowledge): string[
   rows.push(
     "|场景节点|editor.entity.create/update/delete/list/read|scene-nodes|",
     "|组件|editor.component.query/read/add/update/remove|components|",
+    "|资产|editor.asset.list/info/read/create/update/references/delete|assets|",
     "|撤销/重做|editor.history.query/undo/redo|history|",
     "|外部模型|-|assets/use-model|",
     "|Prefab|-|assets/use-prefab|"

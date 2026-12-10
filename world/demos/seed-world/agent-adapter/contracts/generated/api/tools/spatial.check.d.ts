@@ -31,7 +31,7 @@ declare global {
           minimumMoisture?: number;
           /** 地表最大湿度值；省略时不设上限。 */
           maximumMoisture?: number;
-          /** true 只搜索水面，false 只搜索陆地地形；省略时两者都可返回。验证地形高度变化时必须使用 false，水域位置的 elevationMetres 是水面而不是水底。 */
+          /** true 要求该点位于水面，false 要求该点位于陆地地形；省略时不限制。仅用于判定 matches/failedConstraints，不会改变返回高度——水域坐标的 surface.elevationMetres 始终是水面而非水底；测水底或陆地地形高度请用 tools.spatial.resolve(..., { placement: { snapTo: 'terrain' } })。 */
           water?: boolean;
           /** 到内陆水体（河道、湖泊、池塘）的最大水平距离，单位为米；不包含海洋；省略时不限制。 最小值：0。 */
           maximumRiverDistanceMetres?: number;
@@ -61,7 +61,7 @@ declare global {
               riverDistanceScope: "inland-water-excluding-ocean";
               /** 未计算到最近全部水体（含海洋、河流、湖泊、池塘）的距离，固定返回 null 表示未知；不是没有水或距离无限，不能用 riverDistanceMetres 代替。 */
               nearestWaterDistanceMetres: null;
-              /** 此点到最近道路的距离，单位为米。 */
+              /** 此点到最近道路中心线的水平距离，单位为米；不含路面半宽，位于路面上时仍可能大于 0。 */
               roadDistanceMetres: number;
             } | null;
           }>;

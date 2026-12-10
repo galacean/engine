@@ -36,6 +36,8 @@ export interface FlowerRegion {
   /** Preview cells from the same distribution field consumed by native planting. */
   patches: PlanPoint[][];
   eligibleAreaM2: number;
+  /** Explicit user-authored flower brush; bypasses natural ecology exclusions and suitability scaling. */
+  authored?: boolean;
 }
 export const FLOWER_DEFAULTS: FlowerConfig = {
   coverage: defaults.coverage,
@@ -388,6 +390,7 @@ export function planFlowerRegions(
       id: "flowers:" + owner,
       ownerId: owner,
       label: "花刷区域",
+      authored: true,
       config: {
         coverage: Math.max(0.05, Math.min(1, densityScale)),
         densityPerM2: Math.max(config?.densityPerM2 ?? FLOWER_DEFAULTS.densityPerM2, 2.5),

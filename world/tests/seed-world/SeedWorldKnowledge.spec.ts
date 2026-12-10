@@ -240,10 +240,28 @@ it("gates hotpath intent routing rows in hostNotes strictly on available tools, 
   const withNative = seedWorldNativeKnowledge(worldOnly);
   expect(withNative.hostNotes).toContain("editor.entity.create/update/delete/list/read");
   expect(withNative.hostNotes).toContain("editor.component.query/read/add/update/remove");
+  expect(withNative.hostNotes).toContain("editor.asset.list/info/read/create/update/references/delete");
   expect(withNative.hostNotes).toContain("editor.history.query/undo/redo");
   expect(withNative.hostNotes).toContain("|assets/use-model|");
   expect(withNative.hostNotes).toContain("|assets/use-prefab|");
   expect(withNative.hostNotes).not.toContain("|building|");
+  expect(withNative.hostNotes).not.toContain("不能写类型注解");
+  expect(withNative.hostNotes).toContain("可擦除 TypeScript 语法");
+
+  const fullRoutes = createSeedWorldKnowledge([
+    "spatial.viewer", "spatial.resolve", "spatial.check", "spatial.search",
+    "vegetation.query", "vegetation.inspect",
+    "terrain.query", "terrain.inspect"
+  ]);
+  expect(fullRoutes.hostNotes).toContain("tools.spatial.viewer/resolve/check/search");
+  expect(fullRoutes.hostNotes).toContain("tools.vegetation.query/inspect");
+  expect(fullRoutes.hostNotes).toContain("tools.terrain.query/inspect");
+
+  const nativeApiDecl = withNative.modules.find((m) => m.id === "declare/native/api.d.ts")!.source;
+  expect(nativeApiDecl).toContain("First call editor.asset.references");
+  expect(nativeApiDecl).toContain(".mat");
+  expect(nativeApiDecl).toContain("export interface QueryPage<T>");
+  expect(withNative.hostNotes).toContain("ids: string[]");
 
   const withBuilding = seedWorldNativeKnowledge(createSeedWorldKnowledge(["building.generate"]));
   expect(withBuilding.hostNotes).toContain("|生成/编辑建筑|-|building|");

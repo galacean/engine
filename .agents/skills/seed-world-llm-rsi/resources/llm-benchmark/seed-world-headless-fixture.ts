@@ -655,6 +655,20 @@ export async function createHeadlessSeedWorldFixture(options: {
   ];
   const vegetationColors: VegetationColorResource[] = [];
 
+  const createDefaultTreeShape = () => ({
+    horizontalScale: 1,
+    verticalScale: 1,
+    yawDegrees: 0,
+    trunkThicknessScale: 1,
+    branchLengthScale: 1,
+    branchCurvatureDegreesPerMeter: 10,
+    branchDensity: 0.85,
+    leafDensity: 0.8,
+    leafSizeScale: 1,
+    leafColorRgb: [78, 128, 66] as [number, number, number],
+    barkColorRgb: [108, 84, 62] as [number, number, number]
+  });
+
   const objects: SeedWorldObject[] = [
     {
       worldId: "seed-world-42",
@@ -664,7 +678,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       position: [6, 0, -9],
       footprintMetres: [2, 2],
       source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "pine", treeRecipeId: "pine", treeEffectIndex: 1, yawRadians: 0, scale: [1, 1, 1] }
+      properties: { treeSpeciesProfileKey: "pine", treeRecipeId: "pine", treeEffectIndex: 1, yawRadians: 0, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
     },
     {
       worldId: "seed-world-42",
@@ -674,7 +688,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       position: [14, 0, -20],
       footprintMetres: [2, 2],
       source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "oak", treeRecipeId: "oak", treeEffectIndex: 2, yawRadians: 0.5, scale: [1, 1, 1] }
+      properties: { treeSpeciesProfileKey: "oak", treeRecipeId: "oak", treeEffectIndex: 2, yawRadians: 0.5, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
     },
     {
       worldId: "seed-world-42",
@@ -684,7 +698,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       position: [-25, 0, 22],
       footprintMetres: [2, 2],
       source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "birch", treeRecipeId: "birch", treeEffectIndex: 3, yawRadians: 1.2, scale: [1, 1, 1] }
+      properties: { treeSpeciesProfileKey: "birch", treeRecipeId: "birch", treeEffectIndex: 3, yawRadians: 1.2, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
     },
     {
       worldId: "seed-world-42",
@@ -1012,7 +1026,11 @@ export async function createHeadlessSeedWorldFixture(options: {
             props.treeRecipeId === val.recipeId &&
             props.treeEffectIndex === Number(val.variationIndex ?? 0) + 1
           ) {
-            props.treeShape = { ...((props.treeShape as Record<string, unknown>) ?? {}), ...(val.controls ?? {}) };
+            props.treeShape = {
+              ...createDefaultTreeShape(),
+              ...((props.treeShape as Record<string, unknown>) ?? {}),
+              ...(val.controls ?? {})
+            };
           }
         }
         return {

@@ -1,7 +1,7 @@
 Shader "Terrain/Surface" {
   SubShader "Default" {
     Pass "Forward" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", runtimeMeshPick = "native" }
 
       CompareFunction material_WorldPickDepthCompare;
       DepthState = {

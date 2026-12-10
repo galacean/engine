@@ -429,4 +429,68 @@ describe("immediate tree appearance", () => {
     const rDelete = generatePlanningDocument(docDelete, rUpdate);
     expect((rDelete.plan.flowerRegions ?? []).some((region) => region.ownerId === brushId)).toBe(false);
   }, 60_000);
+
+  it("materializes authored flower-brush instances directly on a road and ignores natural exclusion/abundance scaling", async () => {
+    const { createTemplatePlanningDocument } = await import(
+      "@galacean/engine-world-planning/spatial/WorldTemplateAuthoring"
+    );
+    const { generatePlanningDocument } = await import("@galacean/engine-world-planning/spatial/PlanningRuntime");
+    const { planningHeightmap } = await import("@galacean/engine-world-planning/semantic-study/PlanningHeightmap");
+    const { planningSpatialSnapshotReader } = await import(
+      "../../demos/seed-world/src/planning/spatial/runtime/PlanningSpatialQueries"
+    );
+    const { PlanningNaturalVegetation } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation"
+    );
+    const { PlanningNaturalVegetationRuntime } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime"
+    );
+    const { PLANT_SPECIES_CATALOG } = await import("@galacean/engine-vegetation/asset-assembly/PlantSpeciesCatalog");
+    const { SEED_WORLD_POPULATION_CELL_METRES: cell } = await import(
+      "@galacean/engine-world-planning/runtime/SeedWorldPopulationPlan"
+    );
+
+    const doc = createTemplatePlanningDocument(432706310, "low-poly");
+    const brushId = "agent-road-center-flower-brush";
+    // Directly on the archway dirt road centerline (x≈512.5, z=514.3, r=1.2m -> entirely inside road width)
+    const x = 512.5,
+      z = 514.3,
+      radiusMetres = 1.2;
+    doc.authoredResources = [
+      ...(doc.authoredResources ?? []),
+      {
+        resourceId: brushId,
+        resourceType: "vegetation-brush",
+        contentHash: "road-center-flower-hash",
+        properties: { category: "flower", distributionKind: "area", x, z, radiusMetres, densityScale: 1 }
+      }
+    ];
+    const generated = generatePlanningDocument(doc);
+    const createdRegion = (generated.plan.flowerRegions ?? []).find((region) => region.ownerId === brushId);
+    expect(createdRegion).toBeDefined();
+    expect(createdRegion!.authored).toBe(true);
+
+    const native = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
+      plan: generated.plan,
+      metadataSources: new Map()
+    });
+    native.populateMetadataFromCatalog(PLANT_SPECIES_CATALOG);
+    const { fields, population } = planningSpatialSnapshotReader({ result: generated })();
+    const planner = new PlanningNaturalVegetation(
+      generated.plan,
+      planningHeightmap(generated.plan),
+      fields,
+      population,
+      native.buildPlantAssetsFromMetadata()
+    );
+    let flowerCount = 0;
+    for (let cz = Math.floor((z - radiusMetres) / cell); cz <= Math.floor((z + radiusMetres) / cell); cz++) {
+      for (let cx = Math.floor((x - radiusMetres) / cell); cx <= Math.floor((x + radiusMetres) / cell); cx++) {
+        for (const plant of planner.compileCell(cx, cz).instances) {
+          if (plant.layerId === "零星野花" && plant.scopeId === createdRegion!.id) flowerCount++;
+        }
+      }
+    }
+    expect(flowerCount).toBeGreaterThan(0);
+  }, 60_000);
 });

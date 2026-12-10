@@ -10,6 +10,33 @@ import type { Target } from "../common/Target";
 import type { TreeShapePatch } from "../common/TreeShapePatch";
 import type { UpdatableVegetationRef } from "../common/UpdatableVegetationRef";
 import type { VegetationColorPatch } from "../common/VegetationColorPatch";
+type VegetationUpdateAppliedOutcome = AppliedMutationResult & {
+  /** 本次 vegetation.update 返回的稳定引用；可直接复用给 vegetation.inspect、vegetation.update（按 kind/source 收窄后）或 vegetation.delete。 */
+  assetRef: UpdatableVegetationRef;
+  updated: {
+    /** 本次调用更新的植被种类。 */
+    plant: "tree" | "shrub" | "grass" | "flower" | "aquatic-grass";
+    /** 本次调用更新的唯一公共资产类型。 */
+    assetKind: "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed";
+    /** 树或灌木更新后的实际株数；preview 或没有公共单株数量时为 null。 */
+    realizedPlantCount: number | null;
+  };
+};
+type VegetationUpdatePreviewOutcome = PreviewMutationResult & {
+  /** preview 没有已创建或更新的资产引用。 */
+  assetRef: null;
+  updated: {
+    /** 本次调用更新的植被种类。 */
+    plant: "tree" | "shrub" | "grass" | "flower" | "aquatic-grass";
+    /** 本次调用更新的唯一公共资产类型。 */
+    assetKind: "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed";
+    /** 树或灌木更新后的实际株数；preview 或没有公共单株数量时为 null。 */
+    realizedPlantCount: number | null;
+  };
+};
+type VegetationUpdateOutcome<Mode extends "apply" | "preview" = "apply"> =
+  | ("apply" extends Mode ? VegetationUpdateAppliedOutcome : never)
+  | ("preview" extends Mode ? VegetationUpdatePreviewOutcome : never);
 declare global {
   namespace AgentTools {
     interface VegetationApi {
@@ -19,145 +46,111 @@ declare global {
        * @param input - 复用已有 assetRef 或 query 返回的 ref。colorOverride 可单独提交，也可与作者植被的位置或分布一起更新。foliageColorRgb 用于树冠、灌木叶或花瓣，barkColorRgb 用于木本树皮。位置和 seed 限 authored，区域可改范围，树林和灌木丛可改精确株数。treeShape 要求存在 treeRecipeId 和 shared-effect，修改同配方同效果的全部树。
        * @returns assetRef 是可复用的稳定引用。共享树形编辑的 updated.realizedPlantCount 为受影响树数，其他植被分布更新时为更新后的实际株数。preview 或没有公共单株数量时为 null。resolvedEffect 提供实际采用的语义参数或效果摘要，没有时为 null。execute 应保留判断任务结果所需的这些字段。结合最终 execute 回执判断是否完成。结果缺少必要证据或出现冲突时，再按 assetRef 查询当前状态。
        */
-      update(input: ({
-        ref: (Ref & {
-          domain: "vegetation";
-        }) & ({
-          kind: "tree" | "shrub" | "forest" | "shrubland" | "flower-field";
-        });
-        patch: {
-          /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
-          colorOverride: VegetationColorPatch;
-        };
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      }) | ({
-        /** vegetation.query 或 create 返回的树引用，用它解析共享配方与效果，支持 natural 和 authored。 */
-        ref: (Ref & {
-          domain: "vegetation";
-        }) & {
-          kind: "tree";
-        };
-        patch: {
-          treeShape: TreeShapePatch;
-          /** 复用面板共享参数，所有使用该配方及效果的树一起变化；不提供单树覆盖。 */
-          treeShapeScope: "shared-effect";
-          /** 可编辑共享效果槽位为 1–7（0 为只读基线，不可编辑）；引用树当前处于 1–7 时可省略沿用原槽位，若 inspect 显示当前为 0 则必须显式指定 1–7 中的槽位。 取值范围：1 到 7。 */
-          treeEffectIndex?: number;
-        };
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      }) | ({
-        /** vegetation.create 返回的玩家单棵树或单株灌木引用。 */
-        ref: (Ref & {
-          domain: "vegetation";
-        }) & ({
-          kind: "tree" | "shrub";
-          source: "authored";
-        });
-        /** 只包含需要修改的单棵树或单株灌木属性；未提供的属性保持不变。 */
-        patch: {
-          /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
-          colorOverride?: VegetationColorPatch;
-          /** 单株的新位置；省略时保持原位置。 */
-          target?: Target;
-          /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
-          seed?: number;
-        };
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      }) | ({
-        /** vegetation.create 返回的、可修改位置、范围或株数的玩家树林或灌木丛引用。 */
-        ref: (Ref & {
-          domain: "vegetation";
-        }) & ({
-          kind: "forest" | "shrubland";
-          source: "authored";
-        });
-        /** 只包含需要修改的树林或灌木丛属性；count 是新的精确株数。 */
-        patch: {
-          /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
-          colorOverride?: VegetationColorPatch;
-          /** 区域的新中心位置；省略时保持原位置。 */
-          target?: Target;
-          /** 新的区域半径，单位为米；省略时保持不变。 取值范围：0.5 到 500。 */
-          radiusMetres?: number;
-          /** 仅树林或灌木丛可用：新的精确株数；Runtime 无法完整物化时整个事务失败。 取值范围：2 到 512。 */
-          count?: number;
-          /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
-          seed?: number;
-        };
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      }) | ({
-        ref: ((Ref & {
-          domain: "vegetation";
-        }) & ({
-          kind: "grassland" | "flower-field" | "aquatic-grass-bed";
-          source: "authored";
-        })) & {
-          kind: "flower-field";
-        };
-        patch: {
-          /** 区域的新中心位置；省略时保持原位置。 */
-          target?: Target;
-          /** 新的区域半径，单位为米；省略时保持不变。 取值范围：0.5 到 500。 */
-          radiusMetres?: number;
-          /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
-          seed?: number;
-          /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
-          colorOverride: VegetationColorPatch;
-        };
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      }) | ({
-        /** vegetation.create 返回的、可修改位置或范围的玩家草地、花地或水草区引用。 */
-        ref: (Ref & {
-          domain: "vegetation";
-        }) & ({
-          kind: "grassland" | "flower-field" | "aquatic-grass-bed";
-          source: "authored";
-        });
-        /** 只包含需要修改的草地、花地或水草区属性。 */
-        patch: {
-          /** 区域的新中心位置；省略时保持原位置。 */
-          target?: Target;
-          /** 新的区域半径，单位为米；省略时保持不变。 取值范围：0.5 到 500。 */
-          radiusMetres?: number;
-          /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
-          seed?: number;
-        };
-        /** 默认 apply；preview 只返回影响估算。 */
-        executionMode?: "apply" | "preview";
-        impactBudget?: ImpactBudget;
-      })): Promise<(AppliedMutationResult & {
-        /** 本次 vegetation.update 返回的稳定引用；可直接复用给 vegetation.inspect、vegetation.update（按 kind/source 收窄后）或 vegetation.delete。 */
-        assetRef: UpdatableVegetationRef;
-        updated: {
-          /** 本次调用更新的植被种类。 */
-          plant: "tree" | "shrub" | "grass" | "flower" | "aquatic-grass";
-          /** 本次调用更新的唯一公共资产类型。 */
-          assetKind: "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed";
-          /** 树或灌木更新后的实际株数；preview 或没有公共单株数量时为 null。 */
-          realizedPlantCount: number | null;
-        };
-      }) | (PreviewMutationResult & {
-        /** preview 没有已创建或更新的资产引用。 */
-        assetRef: null;
-        updated: {
-          /** 本次调用更新的植被种类。 */
-          plant: "tree" | "shrub" | "grass" | "flower" | "aquatic-grass";
-          /** 本次调用更新的唯一公共资产类型。 */
-          assetKind: "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed";
-          /** 树或灌木更新后的实际株数；preview 或没有公共单株数量时为 null。 */
-          realizedPlantCount: number | null;
-        };
-      })>;
+      update<M extends "apply" | "preview" = "apply">(input: (({
+  ref: (Ref & {
+    domain: "vegetation";
+  }) & ({
+    kind: "tree" | "shrub" | "forest" | "shrubland" | "flower-field";
+  });
+  patch: {
+    /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
+    colorOverride: VegetationColorPatch;
+  };
+  impactBudget?: ImpactBudget;
+}) | ({
+  /** vegetation.query 或 create 返回的树引用，用它解析共享配方与效果，支持 natural 和 authored。 */
+  ref: (Ref & {
+    domain: "vegetation";
+  }) & {
+    kind: "tree";
+  };
+  patch: {
+    treeShape: TreeShapePatch;
+    /** 复用面板共享参数，所有使用该配方及效果的树一起变化；不提供单树覆盖。 */
+    treeShapeScope: "shared-effect";
+    /** 可编辑共享效果槽位为 1–7（0 为只读基线，不可编辑）；引用树当前处于 1–7 时可省略沿用原槽位，若 inspect 显示当前为 0 则必须显式指定 1–7 中的槽位。 取值范围：1 到 7。 */
+    treeEffectIndex?: number;
+  };
+  impactBudget?: ImpactBudget;
+}) | ({
+  /** vegetation.create 返回的玩家单棵树或单株灌木引用。 */
+  ref: (Ref & {
+    domain: "vegetation";
+  }) & ({
+    kind: "tree" | "shrub";
+    source: "authored";
+  });
+  /** 只包含需要修改的单棵树或单株灌木属性；未提供的属性保持不变。 */
+  patch: {
+    /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
+    colorOverride?: VegetationColorPatch;
+    /** 单株的新位置；省略时保持原位置。 */
+    target?: Target;
+    /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
+    seed?: number;
+  };
+  impactBudget?: ImpactBudget;
+}) | ({
+  /** vegetation.create 返回的、可修改位置、范围或株数的玩家树林或灌木丛引用。 */
+  ref: (Ref & {
+    domain: "vegetation";
+  }) & ({
+    kind: "forest" | "shrubland";
+    source: "authored";
+  });
+  /** 只包含需要修改的树林或灌木丛属性；count 是新的精确株数。 */
+  patch: {
+    /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
+    colorOverride?: VegetationColorPatch;
+    /** 区域的新中心位置；省略时保持原位置。 */
+    target?: Target;
+    /** 新的区域半径，单位为米；省略时保持不变。 取值范围：0.5 到 500。 */
+    radiusMetres?: number;
+    /** 仅树林或灌木丛可用：新的精确株数；Runtime 无法完整物化时整个事务失败。 取值范围：2 到 512。 */
+    count?: number;
+    /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
+    seed?: number;
+  };
+  impactBudget?: ImpactBudget;
+}) | ({
+  ref: ((Ref & {
+    domain: "vegetation";
+  }) & ({
+    kind: "grassland" | "flower-field" | "aquatic-grass-bed";
+    source: "authored";
+  })) & {
+    kind: "flower-field";
+  };
+  patch: {
+    /** 区域的新中心位置；省略时保持原位置。 */
+    target?: Target;
+    /** 新的区域半径，单位为米；省略时保持不变。 取值范围：0.5 到 500。 */
+    radiusMetres?: number;
+    /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
+    seed?: number;
+    /** 按部位设置 sRGB 0–255。单一部位为 null 时清除该部位，整个 colorOverride 为 null 时清除该资产的覆盖。 */
+    colorOverride: VegetationColorPatch;
+  };
+  impactBudget?: ImpactBudget;
+}) | ({
+  /** vegetation.create 返回的、可修改位置或范围的玩家草地、花地或水草区引用。 */
+  ref: (Ref & {
+    domain: "vegetation";
+  }) & ({
+    kind: "grassland" | "flower-field" | "aquatic-grass-bed";
+    source: "authored";
+  });
+  /** 只包含需要修改的草地、花地或水草区属性。 */
+  patch: {
+    /** 区域的新中心位置；省略时保持原位置。 */
+    target?: Target;
+    /** 新的区域半径，单位为米；省略时保持不变。 取值范围：0.5 到 500。 */
+    radiusMetres?: number;
+    /** 新的无符号 32 位分布随机种子；省略时保持不变。 取值范围：0 到 4294967295。 */
+    seed?: number;
+  };
+  impactBudget?: ImpactBudget;
+})) & { /** 默认 apply；preview 只返回影响估算。 */ executionMode?: M }): Promise<VegetationUpdateOutcome<M>>;
     }
   }
 }

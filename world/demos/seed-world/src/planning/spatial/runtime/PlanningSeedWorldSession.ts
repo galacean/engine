@@ -181,6 +181,7 @@ export class PlanningSeedWorldSession {
         const runtime = options.readPublished()?.vegetation;
         return runtime ? planningVegetationCatalog(runtime) : undefined;
       },
+      readAdditionalResidentVegetationCounts: () => options.readPublished()?.vegetation?.residentAcceptedCounts,
       isDestroyed: () => this.disposed,
       sampleNavigationHeight: (_plan, fields, x, z) => sampleSeedWorldHeight(fields, x, z),
       commandMount: (input, signal) => this.commandMount(input, signal),

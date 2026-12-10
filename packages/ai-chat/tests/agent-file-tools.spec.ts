@@ -974,3 +974,95 @@ it("lookup_execute_api rejects non-public toolNames, expands slash routes, surfa
   expect(compRes.content).toContain("declare/editor/farming/FarmingSystem.d.ts");
   expect(projectFiles.kind("declare/editor/farming/FarmingSystem.d.ts")).toBe("file");
 });
+
+it("lookup_execute_api lists sibling editor.* methods, resolves common/asset types, balances batch deps round-robin, and preserves omitted_dependencies", async () => {
+  const ts = await import("typescript");
+  const { AgentNativeFiles } = await import("../src/ai-chat/agent-native-files");
+  const { createAgentProjectFiles } = await import("../src/ai-chat/agent-project-files");
+
+  const nativeApiSource = [
+    "export {};",
+    "declare global {",
+    "  namespace editor {",
+    "    const asset: AgentTools.NativeAssetApi;",
+    "  }",
+    "  namespace AgentTools {",
+    "    interface NativeAssetApi {",
+    "      list(input?: { search?: string }): Promise<{ items: unknown[] }>;",
+    "      references(input: { paths: string[] }): Promise<{ items: unknown[] }>;",
+    "      delete(input: { path: string }): Promise<{ updated: true }>;",
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+
+  const filler = (prefix: string, lines: number) =>
+    Array.from({ length: lines }, (_, i) => `  ${prefix}_${i}: number;`).join("\n");
+  const scriptApi = {
+    hostNotes: "# Host",
+    documents: [],
+    entries: [
+      { name: "editor.asset.delete", description: "delete", moduleId: "declare/native/api.d.ts" },
+      { name: "vegetation.query", description: "query", moduleId: "declare/world/tools/vegetation.query.d.ts" },
+      { name: "vegetation.update", description: "update", moduleId: "declare/world/tools/vegetation.update.d.ts" }
+    ],
+    modules: [
+      { id: "declare/native/api.d.ts", source: nativeApiSource, imports: [] },
+      { id: "declare/world/common/HeavyDepA.d.ts", source: `export interface HeavyDepA {\n${filler("a", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/HeavyDepB.d.ts", source: `export interface HeavyDepB {\n${filler("b", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/HeavyDepC.d.ts", source: `export interface HeavyDepC {\n${filler("c", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/HeavyDepD.d.ts", source: `export interface HeavyDepD {\n${filler("d", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/TreeShapePatch.d.ts", source: "export type TreeShapePatch = { verticalScale?: number };", imports: [] },
+      {
+        id: "declare/world/tools/vegetation.query.d.ts",
+        source: "export interface QueryApi { query(): Promise<void>; }",
+        imports: [
+          "declare/world/common/HeavyDepA.d.ts",
+          "declare/world/common/HeavyDepB.d.ts",
+          "declare/world/common/HeavyDepC.d.ts",
+          "declare/world/common/HeavyDepD.d.ts"
+        ]
+      },
+      {
+        id: "declare/world/tools/vegetation.update.d.ts",
+        source: "export interface UpdateApi { update(p: TreeShapePatch): Promise<void>; }",
+        imports: ["declare/world/common/TreeShapePatch.d.ts", "declare/world/common/HeavyDepD.d.ts"]
+      }
+    ]
+  };
+
+  const projectFiles = createAgentProjectFiles(scriptApi, []);
+  const claimed = new Set<string>();
+  const nativeFiles = new AgentNativeFiles(
+    () => projectFiles,
+    () => ({ scriptApi, toolNames: [] }),
+    new Map(),
+    () => "",
+    60_000,
+    () => claimed
+  );
+  const runLookup = (apis: string[]) =>
+    nativeFiles.execute("lookup_execute_api", { apis }, "t1", new AbortController().signal);
+
+  // 1. Single-method slice includes sibling methods comment and remains valid TS
+  const sliceRes = await runLookup(["editor.asset.delete"]);
+  expect(sliceRes.content).toContain("Other editor.asset methods: list, references");
+  for (const match of sliceRes.content.matchAll(/<dependency path="declare\/editor\/native\/api\.d\.ts#editor\.asset\.delete">\n([\s\S]*?)\n<\/dependency>/g)) {
+    const rawTs = match[1]!.replace(/^\d+: /gm, "");
+    const sf = ts.createSourceFile("slice.d.ts", rawTs, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    expect((sf as unknown as { parseDiagnostics?: unknown[] }).parseDiagnostics ?? []).toEqual([]);
+  }
+
+  // 2. Round-robin batch inlining prevents Entry 0's heavy deps from starving Entry 1's TreeShapePatch
+  //    and preserves <omitted_dependencies> within the reserved footer budget
+  const batchRes = await runLookup(["tools.vegetation.query", "tools.vegetation.update"]);
+  expect(batchRes.content).toContain('<dependency path="declare/editor/world/common/TreeShapePatch.d.ts">');
+  expect(batchRes.content).toContain("<omitted_dependencies>");
+  expect(batchRes.content).toContain("declare/editor/world/common/HeavyDepD.d.ts");
+  expect(Buffer.byteLength(batchRes.content, "utf8")).toBeLessThan(32_768);
+
+  // 3. Omitted PascalCase common type can be looked up directly by symbol name
+  const typeRes = await runLookup(["HeavyDepD"]);
+  expect(typeRes.content).toContain('<dependency path="declare/editor/world/common/HeavyDepD.d.ts">');
+  expect(typeRes.result.ok && (typeRes.result.value as { notFound?: string[] }).notFound).toBeUndefined();
+});

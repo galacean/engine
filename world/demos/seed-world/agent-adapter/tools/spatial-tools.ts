@@ -195,7 +195,11 @@ export type SpatialConstraints = z.infer<typeof spatialSearchInputSchema>["const
 export const spatialCheckInputSchema = z.strictObject({
   positions: z.array(z.strictObject({ x: z.number(), z: z.number() })).min(1).max(32)
     .describe("精确检查的世界坐标，最多 32 个；不会寻找或替换成附近位置。"),
-  constraints: spatialSearchInputSchema.shape.constraints
+  constraints: spatialSearchInputSchema.shape.constraints.unwrap().extend({
+    water: z.boolean().optional().describe(
+      "true 要求该点位于水面，false 要求该点位于陆地地形；省略时不限制。仅用于判定 matches/failedConstraints，不会改变返回高度——水域坐标的 surface.elevationMetres 始终是水面而非水底；测水底或陆地地形高度请用 tools.spatial.resolve(..., { placement: { snapTo: 'terrain' } })。"
+    )
+  }).optional().describe("基于当前实时地表状态的约束")
 });
 
 export const locationCandidateSchema = z.strictObject({
@@ -210,7 +214,7 @@ export const locationCandidateSchema = z.strictObject({
     riverDistanceMetres: z.number().nonnegative().describe("兼容字段：此点到内陆水体（河道、湖泊、池塘）的水平距离，单位为米；不包含海洋，不能解释为最近水面距离。"),
     riverDistanceScope: z.literal("inland-water-excluding-ocean").describe("riverDistanceMetres 的实际测量范围；名称为兼容旧调用保留。"),
     nearestWaterDistanceMetres: z.null().describe("未计算到最近全部水体（含海洋、河流、湖泊、池塘）的距离，固定返回 null 表示未知；不是没有水或距离无限，不能用 riverDistanceMetres 代替。"),
-    roadDistanceMetres: z.number().nonnegative().describe("此点到最近道路的距离，单位为米。")
+    roadDistanceMetres: z.number().nonnegative().describe("此点到最近道路中心线的水平距离，单位为米；不含路面半宽，位于路面上时仍可能大于 0。")
   })
 });
 

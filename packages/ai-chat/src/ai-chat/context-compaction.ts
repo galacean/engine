@@ -126,6 +126,30 @@ export function isCompactionUnreducibleFailure(result: ContextCompactionResult |
   );
 }
 
+/**
+ * True when server compaction returned `compacted` by only re-summarizing the
+ * head message (`cutIndex <= 1`) with negligible token savings (<10%).
+ */
+export function isCompactionPseudoReduction(result: ContextCompactionResult | undefined): boolean {
+  if (result?.status !== "compacted" || !result.replacement) return false;
+  if (result.replacement.cutIndex > 1) return false;
+  const saved = result.beforeTokens - result.afterTokens;
+  return saved < Math.floor(result.beforeTokens * 0.1);
+}
+
+/**
+ * True when server compaction yielded negligible token savings (<10%) or left
+ * the active context above 80% of `triggerTokens` (e.g., because an earlier
+ * already-seen image in the head or middle of `#active` pinned the protected tail).
+ */
+export function isCompactionLowYield(result: ContextCompactionResult | undefined, triggerTokens?: number): boolean {
+  if (result?.status !== "compacted" || !result.replacement) return false;
+  const saved = result.beforeTokens - result.afterTokens;
+  if (saved < Math.floor(result.beforeTokens * 0.1)) return true;
+  if (triggerTokens !== undefined && result.afterTokens > Math.floor(triggerTokens * 0.8)) return true;
+  return false;
+}
+
 /** Canonical evidence is append-only; only the active request history is replaced. */
 export class AgentContextTranscript {
   readonly #canonical: AgentMessage[] = [];
@@ -178,6 +202,54 @@ export class AgentContextTranscript {
     }
     if (offloaded) this.#revision++;
     return offloaded;
+  }
+
+  /**
+   * True when `#active` contains any already-seen image (strictly preceding the
+   * latest assistant turn). Unseen fresh images after the latest assistant turn
+   * are excluded so multi-step visual continuity stays intact.
+   */
+  hasSeenImage(): boolean {
+    let latestAssistantIndex = -1;
+    for (let i = this.#active.length - 1; i >= 0; i--) {
+      if (this.#active[i]?.role === "assistant") {
+        latestAssistantIndex = i;
+        break;
+      }
+    }
+    if (latestAssistantIndex <= 0) return false;
+    for (let i = 0; i < latestAssistantIndex; i++) {
+      const message = this.#active[i];
+      if (message?.role === "user" && message.image) return true;
+    }
+    return false;
+  }
+
+  /**
+   * True when an already-seen image (preceding the latest assistant turn) sits
+   * at index `0` or immediately after a plain-text head/summary message at index
+   * `1`, where server compaction would pin `cutIndex <= 1` and fail to reduce
+   * the remaining tool history.
+   */
+  hasHeadPinnedSeenImage(): boolean {
+    let latestAssistantIndex = -1;
+    for (let i = this.#active.length - 1; i >= 0; i--) {
+      if (this.#active[i]?.role === "assistant") {
+        latestAssistantIndex = i;
+        break;
+      }
+    }
+    if (latestAssistantIndex <= 0) return false;
+    const head0 = this.#active[0];
+    if (head0?.role === "user" && head0.image) return true;
+    const head1 = this.#active[1];
+    return (
+      latestAssistantIndex > 1 &&
+      head0?.role === "user" &&
+      !head0.image &&
+      head1?.role === "user" &&
+      Boolean(head1.image)
+    );
   }
 
   /**

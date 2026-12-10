@@ -66,9 +66,47 @@ describe("execute preflight and draft lifecycle", () => {
 
   it("rolls back async-body edits and preserves logs and the original throw line", async () => {
     const test = harness('', {source:'await tools.create({name:"cube"});\nconsole.log("created draft");\nthrow new Error("broken");'});
-    expect(await test.run()).toMatchObject({ok:false,error:{location:{line:3}},console:[{args:["created draft"]}],receipt:{status:"aborted"}});
+    expect(await test.run()).toMatchObject({
+      ok: false,
+      error: {
+        location: { line: 3 },
+        execution: {
+          status: "draft_rolled_back",
+          successfulToolCalls: [],
+          successfulToolCallsTruncated: false,
+          failedToolMayHaveExecuted: false
+        }
+      },
+      console: [{ args: ["created draft"] }],
+      receipt: { status: "aborted" }
+    });
     expect(test.state.names).toEqual([]);
     expect(test.transaction.commit).not.toHaveBeenCalled();
+    expect(test.transaction.discard).toHaveBeenCalledOnce();
+  });
+
+  it("marks rolled-back draft mutations as draft_rolled_back when a subsequent read throws", async () => {
+    const test = harness('await tools.create({ name: "cube" });\nawait tools.list();');
+    test.bindings[1].invoke = async () => ({
+      ok: false,
+      error: { code: "TOOL_EXECUTION_FAILED", message: "Unknown entity", executed: false }
+    });
+    const outcome = await test.run();
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: {
+        code: "TOOL_EXECUTION_FAILED",
+        tool: "list",
+        execution: {
+          status: "draft_rolled_back",
+          successfulToolCalls: [],
+          successfulToolCallsTruncated: false,
+          failedToolMayHaveExecuted: false
+        }
+      },
+      receipt: { status: "aborted" }
+    });
+    expect(test.state.names).toEqual([]);
     expect(test.transaction.discard).toHaveBeenCalledOnce();
   });
 

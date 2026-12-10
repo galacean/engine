@@ -36,6 +36,8 @@ import { requestAsapChat, type AsapModelError } from "./asap-chat";
 import {
   AgentContextTranscript,
   createContextCompactionRequest,
+  isCompactionLowYield,
+  isCompactionPseudoReduction,
   isCompactionUnreducibleFailure,
   type ContextCompactionRequest
 } from "./context-compaction";
@@ -240,7 +242,11 @@ export class AgentLoop {
     if (this.running) throw new AgentBusyError();
 
     const contextCompaction = createContextCompactionRequest(options.contextCompaction);
-    const compactionState = { skipUntilActiveLength: 0, compactionsInTask: 0 };
+    const compactionState: {
+      skipUntilActiveLength: number;
+      compactionsInTask: number;
+      lastInputTokens?: number;
+    } = { skipUntilActiveLength: 0, compactionsInTask: 0 };
     const taskContext = options.context === undefined ? undefined : structuredClone(toAgentValue(options.context));
     const taskId = crypto.randomUUID();
     const controller = new AbortController();
@@ -1212,7 +1218,7 @@ export class AgentLoop {
     sessionOwnedTranscript: boolean;
     images: AgentImageStore;
     contextCompaction: ContextCompactionRequest;
-    compactionState: { skipUntilActiveLength: number; compactionsInTask: number };
+    compactionState: { skipUntilActiveLength: number; compactionsInTask: number; lastInputTokens?: number };
     systemPrompt: string;
     tools: AgentModelToolDefinition[];
     debugMode: boolean;
@@ -1225,6 +1231,44 @@ export class AgentLoop {
     let retriedEmptyOutput = false;
     for (let attemptNumber = 1; attemptNumber <= this.#maxModelAttempts; attemptNumber += 1) {
       if (input.signal.aborted) throw new AgentModelRequestFailure(new AgentCancelledError(), attempts);
+      const shouldSendCompaction = input.transcript.activeLength >= input.compactionState.skipUntilActiveLength;
+      const observedInputLimit = this.#modelInputLimit;
+      const maxServerTrigger = observedInputLimit !== undefined ? Math.floor(observedInputLimit * 0.8) : undefined;
+      const maxServerTarget = observedInputLimit !== undefined ? Math.floor(observedInputLimit * 0.5) : undefined;
+      let effectiveTriggerTokens = input.contextCompaction.triggerTokens;
+      let effectiveTargetTokens = input.contextCompaction.targetTokens;
+      const usingAdaptiveSessionBudget =
+        effectiveTriggerTokens === undefined &&
+        effectiveTargetTokens === undefined &&
+        input.sessionOwnedTranscript &&
+        maxServerTrigger !== undefined &&
+        maxServerTarget !== undefined &&
+        maxServerTrigger > 1;
+      if (usingAdaptiveSessionBudget) {
+        effectiveTriggerTokens = Math.min(DEFAULT_SESSION_SOFT_TRIGGER_TOKENS, maxServerTrigger);
+        effectiveTargetTokens = Math.min(
+          DEFAULT_SESSION_SOFT_TARGET_TOKENS,
+          maxServerTarget,
+          effectiveTriggerTokens - 1
+        );
+        if (effectiveTriggerTokens >= 48_000 && input.compactionState.compactionsInTask > 0) {
+          const stepped = Math.min(
+            COMPACTION_STEP_UP_CAP_TOKENS,
+            maxServerTrigger,
+            effectiveTriggerTokens + input.compactionState.compactionsInTask * COMPACTION_STEP_UP_TOKENS
+          );
+          effectiveTriggerTokens = Math.max(effectiveTriggerTokens, stepped);
+        }
+      }
+      if (
+        shouldSendCompaction &&
+        effectiveTriggerTokens !== undefined &&
+        input.compactionState.lastInputTokens !== undefined &&
+        input.compactionState.lastInputTokens >= Math.floor(effectiveTriggerTokens * 0.9) &&
+        input.transcript.hasSeenImage()
+      ) {
+        input.transcript.offloadSeenImagesForCompaction();
+      }
       const messages = buildAgentMessages({
         systemPrompt: input.systemPrompt,
         skills: this.#definition.scriptApi.skills,
@@ -1286,35 +1330,6 @@ export class AgentLoop {
           });
         throwIfAborted(input.signal);
         requestStarted = true;
-        const shouldSendCompaction = input.transcript.activeLength >= input.compactionState.skipUntilActiveLength;
-        const observedInputLimit = this.#modelInputLimit;
-        const maxServerTrigger = observedInputLimit !== undefined ? Math.floor(observedInputLimit * 0.8) : undefined;
-        const maxServerTarget = observedInputLimit !== undefined ? Math.floor(observedInputLimit * 0.5) : undefined;
-        let effectiveTriggerTokens = input.contextCompaction.triggerTokens;
-        let effectiveTargetTokens = input.contextCompaction.targetTokens;
-        const usingAdaptiveSessionBudget =
-          effectiveTriggerTokens === undefined &&
-          effectiveTargetTokens === undefined &&
-          input.sessionOwnedTranscript &&
-          maxServerTrigger !== undefined &&
-          maxServerTarget !== undefined &&
-          maxServerTrigger > 1;
-        if (usingAdaptiveSessionBudget) {
-          effectiveTriggerTokens = Math.min(DEFAULT_SESSION_SOFT_TRIGGER_TOKENS, maxServerTrigger);
-          effectiveTargetTokens = Math.min(
-            DEFAULT_SESSION_SOFT_TARGET_TOKENS,
-            maxServerTarget,
-            effectiveTriggerTokens - 1
-          );
-          if (effectiveTriggerTokens >= 48_000 && input.compactionState.compactionsInTask > 0) {
-            const stepped = Math.min(
-              COMPACTION_STEP_UP_CAP_TOKENS,
-              maxServerTrigger,
-              effectiveTriggerTokens + input.compactionState.compactionsInTask * COMPACTION_STEP_UP_TOKENS
-            );
-            effectiveTriggerTokens = Math.max(effectiveTriggerTokens, stepped);
-          }
-        }
         result = await requestAsapChat({
           timeoutMs: deadline - performance.now(),
           onRecovery,
@@ -1393,9 +1408,33 @@ export class AgentLoop {
         attempt.error = getErrorMessage(error, "Invalid contextCompaction");
         throw new AgentModelRequestFailure(normalizeError(error), [...attempts, attempt]);
       }
+      const observedInputTokens = Math.max(
+        result.telemetry?.inputEstimate?.inputTokens ?? 0,
+        attempt.contextCompaction?.beforeTokens ?? 0,
+        result.telemetry?.usage?.inputTokens ?? 0
+      );
+      if (Number.isFinite(observedInputTokens) && observedInputTokens > 0) {
+        input.compactionState.lastInputTokens = observedInputTokens;
+      }
       if (attempt.contextCompaction?.status === "compacted") {
-        input.compactionState.skipUntilActiveLength = 0;
-        input.compactionState.compactionsInTask += 1;
+        if (isCompactionLowYield(attempt.contextCompaction, effectiveTriggerTokens)) {
+          const unblocked = input.transcript.offloadSeenImagesForCompaction();
+          if (unblocked > 0) {
+            input.compactionState.skipUntilActiveLength = 0;
+            input.compactionState.lastInputTokens = attempt.contextCompaction.afterTokens;
+          } else if (isCompactionPseudoReduction(attempt.contextCompaction)) {
+            input.compactionState.skipUntilActiveLength = input.transcript.activeLength + 6;
+            input.compactionState.lastInputTokens = attempt.contextCompaction.afterTokens;
+          } else {
+            input.compactionState.skipUntilActiveLength = 0;
+            input.compactionState.compactionsInTask += 1;
+            input.compactionState.lastInputTokens = attempt.contextCompaction.afterTokens;
+          }
+        } else {
+          input.compactionState.skipUntilActiveLength = 0;
+          input.compactionState.compactionsInTask += 1;
+          input.compactionState.lastInputTokens = attempt.contextCompaction.afterTokens;
+        }
       } else if (attempt.contextCompaction?.status === "failed") {
         const unblocked = isCompactionUnreducibleFailure(attempt.contextCompaction)
           ? input.transcript.offloadSeenImagesForCompaction()

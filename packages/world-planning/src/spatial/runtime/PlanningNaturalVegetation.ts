@@ -468,10 +468,11 @@ export class PlanningNaturalVegetation {
             : layer.id === "零星野花"
               ? withStoneCompanion({
                   ...layer,
-                  density:
-                    this.flowerRegions.some((r) => r.config.densityPerM2 > 0) && hasPositiveLayerAbundance("零星野花")
-                      ? FLOWER_DEFAULTS.densityPerM2
-                      : 0,
+                  density: this.flowerRegions.some(
+                    (r) => r.config.densityPerM2 > 0 && (r.authored || hasPositiveLayerAbundance("零星野花"))
+                  )
+                    ? FLOWER_DEFAULTS.densityPerM2
+                    : 0,
                   maxSlopeDegrees: 90,
                   palette: layer.palette.map((member) => ({ ...member, weight: 1 }))
                 })
@@ -711,7 +712,8 @@ export class PlanningNaturalVegetation {
             return {
               scopeId: region.id,
               densityPerM2: (region.config.densityPerM2 * field.flowers[index]) / 255,
-              maxSlopeDegrees: region.config.maxSlopeDegrees
+              maxSlopeDegrees: region.config.maxSlopeDegrees,
+              ...(region.authored ? { authored: true } : {})
             };
           }
         }

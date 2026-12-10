@@ -816,7 +816,8 @@ export class SeedWorldAgentApplication {
           description: "当前驻留的植被实例数量；不是整个世界的总数，0 不代表项目中不存在该植被。",
           counts: freezeClone(state.population.residentAcceptedCounts)
         },
-        decorations: freezeClone(state.decorations)
+        decorations: freezeClone(state.decorations),
+        decorationsNote: "仅统计程序化装饰实例，不含世界模板自带的静态摆件；0 不代表画面中无此类物体。"
       })
     });
   }

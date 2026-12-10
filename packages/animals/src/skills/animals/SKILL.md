@@ -71,7 +71,7 @@ description: 查询、生成、控制世界中的动物，或调整动物种群�
 - 重复请求是幂等的。意图不同时使用新的 `requestId`。
 - 这只增加一个动物身份，不会重新生成已有动物，也不会改变初始化数量。
 - 默认在观察者 12 米内查找，要求在地图内、栖息地兼容，避开地形障碍和动物占地。放置失败会被报告，不会扩大栖息地范围。
-- accepted 不代表加载完成。查询返回的 id，等待 loaded 和 visible，再用 describe 和 command 控制行为。
+- accepted 表示已持久保存；仅需召唤且不立即用 `describe`/`command` 控制行为时可直接汇报完成，无需额外 `animals.query` 等待加载。需立即控制行为时，再查询返回的 id 等待 `loaded` 和 `visible`。
 - 宿主停用或未就绪时，生成请求会被拒绝。
 - `editor.history.undo`（见[原生编辑 API](declare/editor/native/api.d.ts)）不会撤销 spawn。持久的初始数量通过 `tools.animals.config.update` 配置。
 
@@ -81,8 +81,7 @@ description: 查询、生成、控制世界中的动物，或调整动物种群�
 - **修改单只动物属性**：调用 `tools.animals.update` 修改外观/配色（`appearanceId`，需先用 `tools.animals.catalog` 确认该 `typeId` 注册的外观 ID）、体型缩放（`scale`）、米制水平位置（`position`）或朝向（`heading` 弧度），不重建其他动物，刷新后持久保留。
 - 两者均按 `requestId` 幂等、独立于 `editor.history.undo`。
 
-- 动物由动物宿主独立管理，没有可编辑的场景 `Entity` / `Transform` / `Material` 组件（不要去查 `editor.entity` / `editor.component` / `runtime.*`）。
-- 收到删除、改色或缩放单只动物的请求时，直接如实说明当前不支持，不要私自停用动物系统或修改全局种群配置；仅在用户同意后，才通过 `tools.animals.config.update` 调整全局物种数量（例如将某物种 `min/max` 设为 `0/0` 排除该物种）。
+- 动物由动物宿主独立管理，没有可编辑的场景 `Entity` / `Transform` / `Material` 组件（不要去查 `editor.entity` / `editor.component` / `runtime.*`）；画面中的单只动物可直接用 `pick` 命中。
 
 ## 接口索引
 

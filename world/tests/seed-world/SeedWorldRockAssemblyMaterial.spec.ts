@@ -27,7 +27,22 @@ describe("Common Surface rock integration", () => {
       0
     );
     expect(result.name).toBe("Terrain/Surface");
-    expect(result.subShaders[0].passes.map((pass: { name: string }) => pass.name)).toEqual(["Forward", "ShadowCaster"]);
+    expect(result.subShaders[0].passes.map((pass: { name: string }) => pass.name)).toEqual([
+      "Forward",
+      "ShadowCaster",
+      "DepthOnly"
+    ]);
+    expect(result.subShaders[0].passes[0].tags).toEqual({
+      pipelineStage: "Forward",
+      runtimeMeshPick: "native"
+    });
+    const shipped = JSON.parse(
+      fs.readFileSync(path.join(root, "packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc"), "utf8")
+    );
+    expect(shipped.subShaders[0].passes[0].tags).toEqual({
+      pipelineStage: "Forward",
+      runtimeMeshPick: "native"
+    });
   }, 60000);
 
 

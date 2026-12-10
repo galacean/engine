@@ -559,3 +559,202 @@ it("injects low tool-call budget loop_guidance at most once per task", async () 
   expect(guidanceInRound2).toHaveLength(1);
   expect(guidanceInRound3).toHaveLength(1);
 });
+
+it("unblocks head-pinned pseudo-compaction (cutIndex<=1, <10% savings) without stepping up the adaptive trigger", async () => {
+  const image = { blob: fixtureBlob("data:image/png;base64,YQ=="), width: 1, height: 1 };
+  request.mockResolvedValueOnce({ ...tool("view", "snapshot"), telemetry: { inputLimitTokens: 500_000 } });
+  // After snapshot, active = [task(0), asst(view)(1), tool(view)(2), user(image)(3)].
+  // Round 1 compacts [0..3), placing user(image) right after summary at index 1.
+  request.mockResolvedValueOnce({
+    ...tool("a"),
+    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 30_000 } },
+    contextCompaction: {
+      version: 2,
+      status: "compacted",
+      strategy: "summary",
+      beforeTokens: 66_000,
+      afterTokens: 28_000,
+      durationMs: 2,
+      replacement: { prefixLength: 3, cutIndex: 3, summary: "summary-1" }
+    }
+  });
+  // Round 2 has active = [summary-1(0), user(image)(1), asst(a)(2), tool(a)(3)].
+  // Suppose a giant step jumps tokens to 88_425 and server returns pseudo-compaction (cutIndex=1, -107 tok).
+  request.mockResolvedValueOnce({
+    ...tool("b"),
+    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 88_318 } },
+    contextCompaction: {
+      version: 2,
+      status: "compacted",
+      strategy: "summary",
+      beforeTokens: 88_425,
+      afterTokens: 88_318,
+      durationMs: 3,
+      replacement: { prefixLength: 3, cutIndex: 1, summary: "summary-1-reworded" }
+    }
+  });
+  // Round 3 should have offloaded the seen image AND kept triggerTokens at 88_000 (not stepped up to 112_000).
+  request.mockResolvedValueOnce({
+    ...tool("c"),
+    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 24_000 } },
+    contextCompaction: {
+      version: 2,
+      status: "compacted",
+      strategy: "summary",
+      beforeTokens: 89_000,
+      afterTokens: 24_000,
+      durationMs: 3,
+      replacement: { prefixLength: 3, cutIndex: 6, summary: "summary-2" }
+    }
+  });
+  request.mockResolvedValueOnce(final());
+
+  const session = new AIChatSession({
+    agent: createTestAgentLoop({
+      tools: [],
+      definition: { ...definition, captureSnapshot: async () => ({ image, metadata: { view: 1 } }) }
+    })
+  });
+  await session.run("inspect and edit");
+
+  // Round 2 still kept the image while tokens were 28k (< 90% of 88k).
+  expect(messages(2).some((m) => m.role === "user" && m.image)).toBe(true);
+  // After pseudo-compaction in Round 2, Round 3 offloads the pinning image and keeps 88k trigger (not 112k).
+  expect(messages(3).some((m) => m.role === "user" && m.image)).toBe(false);
+  expect(messages(3).some((m) => m.role === "user" && m.content.includes("Image offloaded from this request"))).toBe(true);
+  expect(request.mock.calls[3][0].contextCompaction).toEqual({
+    version: 2,
+    protectedPrefixLength: 3,
+    triggerTokens: 88_000,
+    targetTokens: 24_000
+  });
+  // After real compaction in Round 3, Round 4 steps up to 112_000 and replaces the history with summary-2.
+  expect(request.mock.calls[4][0].contextCompaction).toEqual({
+    version: 2,
+    protectedPrefixLength: 3,
+    triggerTokens: 112_000,
+    targetTokens: 24_000
+  });
+  expect(messages(4)[3]).toEqual({ role: "user", content: "summary-2" });
+});
+
+it("proactively offloads a head-pinned seen image once observed input tokens approach the compaction trigger", async () => {
+  const image = { blob: fixtureBlob("data:image/png;base64,YQ=="), width: 1, height: 1 };
+  request.mockResolvedValueOnce({ ...tool("view", "snapshot"), telemetry: { inputLimitTokens: 500_000 } });
+  // Compaction #1 places user(image) at active[1] right after summary-1.
+  request.mockResolvedValueOnce({
+    ...tool("a"),
+    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 28_000 } },
+    contextCompaction: {
+      version: 2,
+      status: "compacted",
+      strategy: "summary",
+      beforeTokens: 66_000,
+      afterTokens: 28_000,
+      durationMs: 2,
+      replacement: { prefixLength: 3, cutIndex: 3, summary: "summary-1" }
+    }
+  });
+  // Round 2 reports usage reaching 82_000 (>= 90% of 88_000 trigger).
+  request.mockResolvedValueOnce({
+    ...tool("b"),
+    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 82_000 } }
+  });
+  request.mockResolvedValueOnce(final());
+
+  const session = new AIChatSession({
+    agent: createTestAgentLoop({
+      tools: [],
+      definition: { ...definition, captureSnapshot: async () => ({ image, metadata: { view: 1 } }) }
+    })
+  });
+  await session.run("proactive offload task");
+
+  // Round 2 (at 28k) still retains the image.
+  expect(messages(2).some((m) => m.role === "user" && m.image)).toBe(true);
+  // Round 3 (after observing 82k >= 0.9 * 88k) proactively offloads the head-pinned seen image BEFORE sending.
+  expect(messages(3).some((m) => m.role === "user" && m.image)).toBe(false);
+  expect(messages(3).some((m) => m.role === "user" && m.content.includes("Image offloaded from this request"))).toBe(true);
+});
+
+it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings) and honors inputEstimate over usage", async () => {
+  const image = { blob: fixtureBlob("data:image/png;base64,YQ=="), width: 1, height: 1 };
+  request.mockResolvedValueOnce({ ...tool("a"), telemetry: { inputLimitTokens: 500_000 } });
+  request.mockResolvedValueOnce({ ...tool("view", "snapshot"), telemetry: { inputLimitTokens: 500_000 } });
+  // Active now has [task(0), asst(a)(1), tool(a)(2), asst(view)(3), tool(view)(4), user(image)(5)].
+  // Round 2 has usage=40k (low) while inputEstimate=60k (>= 90% of 64k trigger).
+  // Wait: round 2 still has user(image) as UNSEEN (no assistant after index 5 yet), so it MUST stay intact.
+  request.mockResolvedValueOnce({
+    ...tool("b"),
+    telemetry: {
+      inputLimitTokens: 500_000,
+      usage: { inputTokens: 42_000 },
+      inputEstimate: {
+        source: "asap",
+        scope: "prepared-request",
+        modelName: "test",
+        method: "asap-utf8-v1",
+        inputTokens: 60_000,
+        requestTokens: 55_904,
+        imageTokens: 4_096,
+        messageCount: 9,
+        imageCount: 1,
+        tokensPerImage: 4_096
+      }
+    }
+  });
+  // Round 3 now sees asst(b) after user(image), AND lastInputTokens = max(60_000, 42_000) = 60_000 >= 0.9 * 64_000 = 57_600 ->
+  // proactively offloads the mid-transcript seen image at index 5 BEFORE sending!
+  request.mockResolvedValueOnce(final());
+
+  const session = new AIChatSession({
+    agent: createTestAgentLoop({
+      tools: [],
+      definition: { ...definition, captureSnapshot: async () => ({ image, metadata: { view: 1 } }) }
+    })
+  });
+  await session.run("mid-transcript proactive offload");
+
+  // Round 2 kept the freshly arrived unseen image.
+  expect(messages(2).some((m) => m.role === "user" && m.image)).toBe(true);
+  // Round 3 proactively offloaded the now-seen mid-transcript image based on inputEstimate (60k) even though usage was 42k.
+  expect(messages(3).some((m) => m.role === "user" && m.image)).toBe(false);
+  expect(messages(3).some((m) => m.role === "user" && m.content.includes("Image offloaded from this request"))).toBe(true);
+
+  // Also verify reactive low-yield compaction with cutIndex > 1 (<10% savings) offloads seen image without stepping up trigger.
+  request.mockReset();
+  request.mockResolvedValueOnce({ ...tool("a"), telemetry: { inputLimitTokens: 500_000 } });
+  request.mockResolvedValueOnce({ ...tool("view", "snapshot"), telemetry: { inputLimitTokens: 500_000 } });
+  request.mockResolvedValueOnce({ ...tool("b"), telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 40_000 } } });
+  request.mockResolvedValueOnce({
+    ...tool("c"),
+    telemetry: { inputLimitTokens: 500_000 },
+    contextCompaction: {
+      version: 2,
+      status: "compacted",
+      strategy: "summary",
+      beforeTokens: 66_247,
+      afterTokens: 63_791,
+      durationMs: 4,
+      replacement: { prefixLength: 3, cutIndex: 5, summary: "low-yield-summary" }
+    }
+  });
+  request.mockResolvedValueOnce(final());
+
+  const session2 = new AIChatSession({
+    agent: createTestAgentLoop({
+      tools: [],
+      definition: { ...definition, captureSnapshot: async () => ({ image, metadata: { view: 1 } }) }
+    })
+  });
+  await session2.run("mid-transcript reactive low-yield");
+
+  // After 3.7% low-yield compaction (cutIndex=5), round 4 offloaded the seen image AND kept trigger at 64_000 (not 88_000).
+  expect(messages(4).some((m) => m.role === "user" && m.image)).toBe(false);
+  expect(request.mock.calls[4][0].contextCompaction).toEqual({
+    version: 2,
+    protectedPrefixLength: 3,
+    triggerTokens: 64_000,
+    targetTokens: 24_000
+  });
+});

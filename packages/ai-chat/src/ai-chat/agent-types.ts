@@ -313,7 +313,7 @@ export type AgentScriptLocation =
   | Readonly<{ source: "execute.code"; target: "return" }>;
 
 export type AgentScriptExecutionEvidence = {
-  status: "tool_calls_completed_before_failure";
+  status: "tool_calls_completed_before_failure" | "draft_rolled_back";
   successfulToolCalls: readonly Readonly<{
     call: number;
     tool: string;

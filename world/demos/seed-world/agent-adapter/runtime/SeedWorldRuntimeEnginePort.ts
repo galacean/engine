@@ -101,6 +101,9 @@ export interface SeedWorldRuntimeEnginePortOptions {
   readonly querySubjectCapsules?: NonNullable<SeedWorldEnginePort["querySubjectCapsules"]>;
   readonly querySubjectSegments?: NonNullable<SeedWorldEnginePort["querySubjectSegments"]>;
   readonly readVegetationAssets?: SeedWorldEnginePort["readVegetationAssets"];
+  readonly readAdditionalResidentVegetationCounts?: () =>
+    | Readonly<{ tree: number; shrub: number; flower: number; grass: number }>
+    | undefined;
   /** Dispatches gameplay intent through the mounted scene host. */
   readonly commandMount?: (
     input: Readonly<SeedWorldMountCommandInput>,
@@ -526,7 +529,18 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
       population: {
         treeAppearanceRevision: world.population.treeAppearanceRevision ?? 0,
         residentCellCount: world.population.residentCellCount,
-        residentAcceptedCounts: { ...world.population.residentAcceptedCounts },
+        residentAcceptedCounts: (() => {
+          const base = world.population.residentAcceptedCounts;
+          const extra = this._options.readAdditionalResidentVegetationCounts?.();
+          return extra
+            ? {
+                tree: base.tree + extra.tree,
+                shrub: base.shrub + extra.shrub,
+                flower: base.flower + extra.flower,
+                grass: base.grass + extra.grass
+              }
+            : { ...base };
+        })(),
         submittedCounts: { ...world.population.submittedCounts }
       },
       decorations: {

@@ -436,9 +436,15 @@ export function summarizeExecutionEvidence(
   };
 }
 
+const MAX_EXECUTION_EVIDENCE_BYTES = 16 * 1024;
+
 function boundedExecutionResult(value: AgentValue, toolCalls: readonly AgentScriptToolTrace[]): AgentValue {
   try {
-    return toAgentScriptOutput(value);
+    const normalized = toAgentValue(value);
+    if (new TextEncoder().encode(JSON.stringify(normalized)).byteLength > MAX_EXECUTION_EVIDENCE_BYTES) {
+      throw new Error("Execution evidence exceeds display budget");
+    }
+    return normalized;
   } catch {
     return { availableFields: summarizeSuccessfulToolOutputShape(toolCalls) };
   }

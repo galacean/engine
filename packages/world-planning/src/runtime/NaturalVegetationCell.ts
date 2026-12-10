@@ -40,7 +40,7 @@ interface NaturalCellSampling {
         readonly at: (
           x: number,
           z: number
-        ) => { scopeId: string; densityPerM2: number; maxSlopeDegrees: number } | undefined;
+        ) => { scopeId: string; densityPerM2: number; maxSlopeDegrees: number; authored?: boolean } | undefined;
       }
     >
   >;
@@ -300,7 +300,9 @@ export function* compileNaturalVegetationCellSteps(
           return;
         }
         const resolvedScope = location?.scopeId ?? scopeId;
-        let suitability = sampling.density(p[0], p[1], layer.id) * (location ? location.densityPerM2 / density : 1);
+        let suitability =
+          (location?.authored ? 1 : sampling.density(p[0], p[1], layer.id)) *
+          (location ? location.densityPerM2 / density : 1);
         if (areaQueries) {
           let areaDensity = 0;
           for (const area of areaQueries)
@@ -402,28 +404,34 @@ export function* compileNaturalVegetationCellSteps(
           reject("region");
           return;
         }
-        const nearbyExclusions =
-          exclusionBins[
-            Math.floor((p[1] - min[1]) / exclusionStep) * exclusionColumns + Math.floor((p[0] - min[0]) / exclusionStep)
-          ];
-        if (
-          sampling.excludes?.(p, radius) ||
-          nearbyExclusions.some((exclusion) => {
-            const reach = radius + exclusion.clearance;
-            return (
-              p[0] >= exclusion.minX - reach &&
-              p[0] <= exclusion.maxX + reach &&
-              p[1] >= exclusion.minZ - reach &&
-              p[1] <= exclusion.maxZ + reach &&
-              landscapePolygonDistance(p, exclusion.polygon) >= -reach
-            );
-          })
-        ) {
-          reject("exclusion");
-          return;
+        if (!location?.authored) {
+          const nearbyExclusions =
+            exclusionBins[
+              Math.floor((p[1] - min[1]) / exclusionStep) * exclusionColumns +
+                Math.floor((p[0] - min[0]) / exclusionStep)
+            ];
+          if (
+            sampling.excludes?.(p, radius) ||
+            nearbyExclusions.some((exclusion) => {
+              const reach = radius + exclusion.clearance;
+              return (
+                p[0] >= exclusion.minX - reach &&
+                p[0] <= exclusion.maxX + reach &&
+                p[1] >= exclusion.minZ - reach &&
+                p[1] <= exclusion.maxZ + reach &&
+                landscapePolygonDistance(p, exclusion.polygon) >= -reach
+              );
+            })
+          ) {
+            reject("exclusion");
+            return;
+          }
         }
         const ground = surface(p[0], p[1]);
-        if (ground.slopeDegrees > Math.min(layer.maxSlopeDegrees, location?.maxSlopeDegrees ?? 90)) {
+        if (
+          !location?.authored &&
+          ground.slopeDegrees > Math.min(layer.maxSlopeDegrees, location?.maxSlopeDegrees ?? 90)
+        ) {
           reject("slope");
           return;
         }
@@ -473,6 +481,7 @@ export function* compileNaturalVegetationCellSteps(
             : {})
         };
         if (
+          !location?.authored &&
           !(layer.id === "零星野花" && request.focalTargets.every((target) => target.kind === "world-template")) &&
           occludes(instance)
         ) {

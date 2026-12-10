@@ -4,10 +4,18 @@ import { Component, Entity, Loader, PrefabResource } from "@galacean/engine";
 import { retainBuildingResource } from "../../resources/BuildingAssetKit";
 import type { BuildingGroupDef } from "../../core";
 import { BuildingManager } from "./BuildingManager";
+import { validateBuildingGroupEdit } from "./BuildingPartAuthoring";
 
 /** Independent author owner for a building group: a core group definition (identity, seed,
  * shared values such as the house shape and palette). Removing a part never removes it. */
 export class BuildingGroupComponent extends Component {
+  /** @internal Validate Source edits before commit so malformed refs never poison runtime projection. */
+  static _validateSourceEdit(props: Readonly<Record<string, unknown>>): void {
+    if (Object.hasOwn(props, "definition")) {
+      validateBuildingGroupEdit(props.definition as BuildingGroupDef | null);
+    }
+  }
+
   readonly [buildingAuthorMarker] = true;
   private _definition: BuildingGroupDef | null = null;
   private _frame: Entity | null = null;
@@ -24,6 +32,7 @@ export class BuildingGroupComponent extends Component {
     return this._definition !== undefined ? this._definition : this.definition;
   }
   set definition(value: BuildingGroupDef | null) {
+    validateBuildingGroupEdit(value);
     this._definition = structuredClone(value);
     this.changed();
   }

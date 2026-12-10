@@ -132,7 +132,7 @@ export class WorkerAgentScriptRuntime implements AgentScriptRuntime {
                   error: {
                     code: "TOOL_EXECUTION_FAILED",
                     message: error instanceof Error ? error.message : String(error),
-                    executed: true
+                    executed: binding.effect !== "read"
                   }
                 };
               }

@@ -3,7 +3,7 @@ import { buildingAuthorMarker } from "./BuildingAuthorMarker";
 import { Component, Loader, Entity } from "@galacean/engine";
 import type { BuildingPartDef, ConnectionDef } from "../../core";
 import { BuildingManager } from "./BuildingManager";
-import { validateBuildingPartEdit } from "./BuildingPartAuthoring";
+import { validateBuildingAuthorJson, validateBuildingPartSourceProps } from "./BuildingPartAuthoring";
 
 /** One flat building part: a core part definition and the author connections it starts.
  * Node hierarchy owns grouping; units are not recursively expanded. */
@@ -13,12 +13,7 @@ export class BuildingPartComponent extends Component {
     props: Readonly<Record<string, unknown>>,
     previous?: Readonly<Record<string, unknown>>
   ): void {
-    if (Object.hasOwn(props, "definition")) {
-      validateBuildingPartEdit(
-        props.definition as BuildingPartDef | null,
-        previous?.definition as BuildingPartDef | null
-      );
-    }
+    validateBuildingPartSourceProps(props, previous);
   }
 
   readonly [buildingAuthorMarker] = true;
@@ -65,6 +60,7 @@ export class BuildingPartComponent extends Component {
     return this._connections !== undefined ? this._connections : this.connections;
   }
   set definition(value: BuildingPartDef | null) {
+    validateBuildingAuthorJson(value, "BuildingPartComponent.definition");
     this._definition = structuredClone(value);
     this.changed();
   }
@@ -74,6 +70,7 @@ export class BuildingPartComponent extends Component {
     return structuredClone(this._connections);
   }
   set connections(value: ConnectionDef[]) {
+    validateBuildingAuthorJson(value ?? [], "BuildingPartComponent.connections");
     this._connections = structuredClone(value ?? []);
     this.changed();
   }
