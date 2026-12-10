@@ -76,12 +76,15 @@ void calculateBlinnPhongLighting(
         for (int i = 0; i < SCENE_DIRECT_LIGHT_COUNT; i++) {
             if (!isRendererCulledByLight(renderer_Layer.xy, scene_DirectLightCullingMask[i])) {
                 directionalLight.color = scene_DirectLightColor[i];
+                directionalLight.direction = scene_DirectLightDirection[i];
+                #ifdef CAMERA_ATMOSPHERE
+                    directionalLight.color = applyAtmosphereLightTransmittance(i, worldPos, directionalLight.direction, directionalLight.color);
+                #endif
                 #ifdef NEED_CALCULATE_SHADOWS
                     if (i == 0) {
                         directionalLight.color *= shadowAttenuation;
                     }
                 #endif
-                directionalLight.direction = scene_DirectLightDirection[i];
 
                 float d = max(dot(N, -directionalLight.direction), 0.0);
                 lightDiffuse += directionalLight.color * d;

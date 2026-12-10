@@ -8,6 +8,7 @@ import { SceneManager } from "./SceneManager";
 import { EngineObject, Logger } from "./base";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
 import { FogMode } from "./enums/FogMode";
+import { Environment } from "./environment/Environment";
 import { AmbientOcclusion, DirectLight } from "./lighting";
 import { AmbientLight } from "./lighting/AmbientLight";
 import { LightManager } from "./lighting/LightManager";
@@ -60,6 +61,11 @@ export class Scene extends EngineObject {
    * such as corners, crevices, and contact points between surfaces.
    */
   readonly ambientOcclusion = new AmbientOcclusion(this);
+
+  /**
+   * Scene environment configuration (planetary atmosphere, sky, and atmospheric scattering).
+   */
+  readonly environment = new Environment(this);
 
   /** @internal */
   _lightManager: LightManager = new LightManager();
@@ -475,7 +481,6 @@ export class Scene extends EngineObject {
     const lightManager = this._lightManager;
 
     engine.time._updateSceneShaderData(shaderData);
-    lightManager._updateShaderData(this.shaderData);
 
     const sunlight = (this._lightManager._sunlight = this._getSunlight());
 
@@ -487,6 +492,8 @@ export class Scene extends EngineObject {
       // @ts-ignore
       shaderData.setVector3(LightManager._sunlightDirectionProperty, Vector3._zero);
     }
+
+    lightManager._updateShaderData(this.shaderData);
 
     if (this.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       shaderData.enableMacro("SCENE_SHADOW_TYPE", sunlight.shadowType.toString());
@@ -510,6 +517,7 @@ export class Scene extends EngineObject {
     }
     this.background.destroy();
     this._ambientLight && this._ambientLight._removeFromScene(this);
+    this.environment._destroy();
     this.shaderData._addReferCount(-1);
     this._maskManager.destroy();
 

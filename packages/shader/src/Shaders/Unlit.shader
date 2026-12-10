@@ -63,6 +63,9 @@ Shader "Unlit" {
 
       #include "ShaderLibrary/Common/Transform.glsl"
       #include "ShaderLibrary/Common/Fog.glsl"
+      #ifdef CAMERA_AERIAL_PERSPECTIVE
+          #include "ShaderLibrary/Environment/AtmosphereCommon.glsl"
+      #endif
       #include "ShaderLibrary/Common/Attributes.glsl"
       #include "ShaderLibrary/Skin/Skin.glsl"
       #include "ShaderLibrary/Skin/BlendShape.glsl"
@@ -79,6 +82,10 @@ Shader "Unlit" {
           vec2 v_uv;
           #if SCENE_FOG_MODE != 0
               vec3 v_positionVS;
+          #endif
+          #ifdef CAMERA_AERIAL_PERSPECTIVE
+              vec3 v_positionWS;
+              vec4 v_positionCS;
           #endif
       };
 
@@ -125,6 +132,12 @@ Shader "Unlit" {
               v.v_positionVS = (renderer_MVMat * position).xyz;
           #endif
 
+          #ifdef CAMERA_AERIAL_PERSPECTIVE
+              vec4 worldPos = renderer_ModelMat * position;
+              v.v_positionWS = worldPos.xyz / worldPos.w;
+              v.v_positionCS = gl_Position;
+          #endif
+
           return v;
       }
 
@@ -145,6 +158,10 @@ Shader "Unlit" {
 
           #ifndef MATERIAL_IS_TRANSPARENT
               gl_FragColor.a = 1.0;
+          #endif
+
+          #ifdef CAMERA_AERIAL_PERSPECTIVE
+              gl_FragColor = applyAerialPerspective(gl_FragColor, v.v_positionWS, v.v_positionCS, camera_Position);
           #endif
 
           #if SCENE_FOG_MODE != 0

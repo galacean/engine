@@ -3,6 +3,9 @@
 
 #include "ShaderLibrary/Common/Common.glsl"
 #include "ShaderLibrary/Common/Fog.glsl"
+#if defined(CAMERA_ATMOSPHERE) || defined(CAMERA_AERIAL_PERSPECTIVE)
+    #include "ShaderLibrary/Environment/AtmosphereCommon.glsl"
+#endif
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Common/Attributes.glsl"
 #include "ShaderLibrary/Skin/Skin.glsl"
@@ -171,6 +174,9 @@ void BlinnPhongFragment(Varyings v) {
     #endif
 
     // Lighting
+    #ifdef SCENE_USE_DIFFUSE_ENV
+        ambient = vec4(textureLod(scene_EnvDiffuseSampler, N, 0.0).rgb * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #endif
     calculateBlinnPhongLighting(N, V, v.v_pos, shadowAttenuation, diffuse, specular);
 
     // Alpha cutoff
@@ -186,6 +192,10 @@ void BlinnPhongFragment(Varyings v) {
         color.a = diffuse.a;
     #else
         color.a = 1.0;
+    #endif
+
+    #ifdef CAMERA_AERIAL_PERSPECTIVE
+        color = applyAerialPerspective(color, v.v_pos, camera_VPMat * vec4(v.v_pos, 1.0), camera_Position);
     #endif
 
     // Fog

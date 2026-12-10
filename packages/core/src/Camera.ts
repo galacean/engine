@@ -11,6 +11,7 @@ import { VirtualCamera } from "./VirtualCamera";
 import { ignoreClone } from "./clone/CloneDecorators";
 import { AntiAliasing } from "./enums/AntiAliasing";
 import { CameraClearFlags } from "./enums/CameraClearFlags";
+import { CameraEnvironmentFlags } from "./enums/CameraEnvironmentFlags";
 import { CameraModifyFlags } from "./enums/CameraModifyFlags";
 import { CameraType } from "./enums/CameraType";
 import { DepthTextureMode } from "./enums/DepthTextureMode";
@@ -67,6 +68,12 @@ export class Camera extends Component {
    * @remarks Support bit manipulation, corresponding to `Layer`.
    */
   cullingMask: Layer = Layer.Everything;
+
+  /**
+   * Bitmask controlling which scene environment features (atmosphere, clouds, fog) are rendered by this camera.
+   * @defaultValue `CameraEnvironmentFlags.All`
+   */
+  environmentFlags: CameraEnvironmentFlags = CameraEnvironmentFlags.All;
 
   /**
    * Determines which PostProcess to use.
@@ -905,8 +912,9 @@ export class Camera extends Component {
 
   /**
    * The inverse matrix of view projection matrix.
+   * @internal
    */
-  private _getInvViewProjMat(): Matrix {
+  _getInvViewProjMat(): Matrix {
     if (this._isInvViewProjDirty.flag) {
       this._isInvViewProjDirty.flag = false;
       const matrix = this._invViewProjMat;
