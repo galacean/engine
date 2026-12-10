@@ -23,7 +23,8 @@ import {
   FinalSRGBSource,
   FinalAntiAliasingSource,
   BloomSource,
-  ScalableAmbientOcclusionSource
+  ScalableAmbientOcclusionSource,
+  FogVolumetricSource
 } from "@galacean/engine-shader";
 
 /**
@@ -63,7 +64,8 @@ export class ShaderPool {
       finalSRGB: Shader._createFromPrecompiled(FinalSRGBSource),
       finalAntiAliasing: Shader._createFromPrecompiled(FinalAntiAliasingSource),
       bloom: Shader._createFromPrecompiled(BloomSource),
-      scalableAmbientOcclusion: Shader._createFromPrecompiled(ScalableAmbientOcclusionSource)
+      scalableAmbientOcclusion: Shader._createFromPrecompiled(ScalableAmbientOcclusionSource),
+      fogVolumetric: Shader._createFromPrecompiled(FogVolumetricSource)
     };
   }
 }

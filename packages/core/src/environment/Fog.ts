@@ -1,4 +1,4 @@
-import { Color, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
 import type { Camera } from "../Camera";
 import type { Scene } from "../Scene";
 import { Logger } from "../base/Logger";
@@ -8,9 +8,10 @@ import { ShaderMacro } from "../shader/ShaderMacro";
 import { ShaderProperty } from "../shader/ShaderProperty";
 import { FogColorMode } from "./enums/FogColorMode";
 import { FogMode } from "./enums/FogMode";
+import { FogVolumetricQuality } from "./enums/FogVolumetricQuality";
 
 /**
- * Physical height fog settings for a scene.
+ * Physical fog settings for a scene.
  */
 export class Fog {
   private static _heightFogMacro = ShaderMacro.getByName("CAMERA_FOG_MODE", "1");
@@ -28,6 +29,12 @@ export class Fog {
   private _maxOpacity: number = 1;
   private _colorMode: FogColorMode = FogColorMode.Constant;
   private _color: Color = new Color(1, 1, 1, 1);
+
+  private _volumetricQuality: FogVolumetricQuality = FogVolumetricQuality.Medium;
+  private _volumetricMaxDistance: number = 80;
+  private _scatteringIntensity: number = 1;
+  private _scatteringAnisotropy: number = 0.55;
+  private _scatteringAlbedo: Color = new Color(1, 1, 1, 1);
 
   private _shaderParams: Vector4 | null = null;
   private _shaderColor: Vector4 | null = null;
@@ -145,6 +152,69 @@ export class Fog {
   }
 
   /**
+   * Quality tier for volumetric fog scattering when `mode` is `FogMode.Volumetric`.
+   * @defaultValue `FogVolumetricQuality.Medium`
+   */
+  get volumetricQuality(): FogVolumetricQuality {
+    return this._volumetricQuality;
+  }
+
+  set volumetricQuality(value: FogVolumetricQuality) {
+    this._volumetricQuality = value;
+  }
+
+  /**
+   * Maximum distance from the camera (meters) over which volumetric scattering is integrated.
+   * @defaultValue `80`
+   */
+  get volumetricMaxDistance(): number {
+    return this._volumetricMaxDistance;
+  }
+
+  set volumetricMaxDistance(value: number) {
+    this._volumetricMaxDistance = Number.isFinite(value) && value > 0 ? value : 0;
+  }
+
+  /**
+   * Global multiplier for volumetric light in-scattering intensity.
+   * @defaultValue `1`
+   */
+  get scatteringIntensity(): number {
+    return this._scatteringIntensity;
+  }
+
+  set scatteringIntensity(value: number) {
+    this._scatteringIntensity = Number.isFinite(value) && value > 0 ? value : 0;
+  }
+
+  /**
+   * Phase function anisotropy factor `g` in `[-0.85, 0.92]`.
+   * @remarks Positive values concentrate forward Mie scattering toward the light source.
+   * @defaultValue `0.55`
+   */
+  get scatteringAnisotropy(): number {
+    return this._scatteringAnisotropy;
+  }
+
+  set scatteringAnisotropy(value: number) {
+    this._scatteringAnisotropy = Number.isFinite(value) ? MathUtil.clamp(value, -0.85, 0.92) : 0;
+  }
+
+  /**
+   * Scattering albedo tint (linear RGB) applied to volumetric in-scattered light.
+   * @defaultValue `new Color(1, 1, 1, 1)`
+   */
+  get scatteringAlbedo(): Color {
+    return this._scatteringAlbedo;
+  }
+
+  set scatteringAlbedo(value: Color) {
+    if (this._scatteringAlbedo !== value) {
+      this._scatteringAlbedo.copyFrom(value);
+    }
+  }
+
+  /**
    * @internal
    */
   constructor(scene: Scene) {
@@ -155,7 +225,7 @@ export class Fog {
    * @internal
    */
   _updateCameraShaderData(camera: Camera): void {
-    const fogActive = this._mode === FogMode.Height && (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0;
+    const fogActive = this._mode !== FogMode.None && (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0;
     const isSkyColor = this._colorMode === FogColorMode.Sky;
     const targetState = fogActive ? (isSkyColor ? 2 : 1) : 0;
     const cameraShaderData = camera.shaderData;
