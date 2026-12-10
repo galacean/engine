@@ -19,7 +19,6 @@ export class PostProcessUberPass extends PostProcessPass {
   private static readonly _lensFlareMaxStreakStepInTexels = 1.1;
 
   private _uberMaterial: Material;
-  private readonly _supportsPackedHDR: boolean;
 
   // Bloom
   private _bloomMaterial: Material;
@@ -32,7 +31,6 @@ export class PostProcessUberPass extends PostProcessPass {
   constructor(engine: Engine) {
     super(engine);
     this.event = PostProcessPassEvent.AfterUber - 1;
-    this._supportsPackedHDR = engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat);
 
     // Uber Material
     const uberMaterial = new Material(engine, Engine._builtinShaders.uber);
@@ -189,7 +187,9 @@ export class PostProcessUberPass extends PostProcessPass {
     const isHDR = camera._isInternalFormatHDR();
     // Bloom only composites RGB, so prefer R11G11B10_UFloat even when scene HDR needs alpha
     const bloomColorFormat =
-      isHDR && this._supportsPackedHDR ? TextureFormat.R11G11B10_UFloat : camera._getInternalColorTextureFormat();
+      isHDR && engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
+        ? TextureFormat.R11G11B10_UFloat
+        : camera._getInternalColorTextureFormat();
     const isSRGB = !isHDR;
     const mipRT = this._mipRT;
     let mipWidth = tw;
@@ -294,6 +294,7 @@ export class PostProcessUberPass extends PostProcessPass {
   }
 
   private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): void {
+    const engine = this.engine;
     const flareShaderData = this._lensFlareMaterial.shaderData;
     const ghosts = flareBlend.ghostWeight.value;
     const halo = flareBlend.haloWeight.value;
@@ -309,12 +310,15 @@ export class PostProcessUberPass extends PostProcessPass {
     flareShaderData.getVector2(LensFlareEffect._shapeProp).set(aspect, flareBlend.chromaticAberration.value);
     flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
 
-    const pool = this.engine._renderTargetPool;
+    const pool = engine._renderTargetPool;
     const sourceFormat = srcTexture.format;
     const isSRGB = srcTexture.isSRGBColorSpace;
     // The flare contributes only RGB, so use the packed HDR format when available.
     const format =
-      TextureUtils.isHDRFormat(sourceFormat) && this._supportsPackedHDR ? TextureFormat.R11G11B10_UFloat : sourceFormat;
+      TextureUtils.isHDRFormat(sourceFormat) &&
+      engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
+        ? TextureFormat.R11G11B10_UFloat
+        : sourceFormat;
     const halfWidth = Math.max(1, srcTexture.width >> 1);
     const halfHeight = Math.max(1, srcTexture.height >> 1);
     const halfRenderTarget = this._allocateLensFlareRenderTarget(halfWidth, halfHeight, format, isSRGB);
@@ -403,10 +407,9 @@ export class PostProcessUberPass extends PostProcessPass {
     const pool = this.engine._renderTargetPool;
     const { format, isSRGBColorSpace } = source;
     const maxGhostHeight = PostProcessUberPass._lensFlareMaxGhostHeight;
-    const downsampleCount = source.height > maxGhostHeight ? Math.ceil(Math.log2(source.height / maxGhostHeight)) : 0;
     let input = source;
     let inputRenderTarget: RenderTarget | null = null;
-    for (let i = 0; i < downsampleCount; i++) {
+    while (input.height > maxGhostHeight) {
       const downsampleRenderTarget = this._allocateLensFlareRenderTarget(
         Math.max(1, input.width >> 1),
         Math.max(1, input.height >> 1),

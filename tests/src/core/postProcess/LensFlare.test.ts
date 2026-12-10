@@ -184,6 +184,21 @@ describe("LensFlareEffect", () => {
     }
   });
 
+  it("stops downsampling odd-height ghost highlights at the height limit", () => {
+    useTarget(width, 642);
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.intensity.value = 1;
+
+    const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
+    engine.update();
+
+    const heights = allocate.mock.results.map(({ value }) => (value as RenderTarget).height);
+    expect(heights).toContain(321);
+    expect(heights).toContain(160);
+    expect(heights).not.toContain(80);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("reuses flare targets across cameras while keeping the Uber macro enabled", () => {
     postProcess.addEffect(TonemappingEffect);
     flare.intensity.value = 1;
@@ -799,8 +814,6 @@ describe("LensFlareEffect", () => {
       vi.spyOn(rhi, "supportsRenderTargetColorFormat").mockImplementation(
         (candidate) => candidate !== packedFormat && supportsFormat(candidate)
       );
-      engine.postProcessPasses[0].destroy();
-      engine.addPostProcessPass(new PostProcessUberPass(engine));
     }
     const flareFormat = rhi.supportsRenderTargetColorFormat(packedFormat) ? packedFormat : format;
     const texture = new Texture2D(engine, width, height, format, false, false);
