@@ -1,11 +1,13 @@
-import { Color, SphericalHarmonics3 } from "@galacean/engine-math";
+import { Color, SphericalHarmonics3, Vector4 } from "@galacean/engine-math";
 import { ReferResource } from "../asset/ReferResource";
 import { Engine } from "../Engine";
 import { Scene } from "../Scene";
 import { ShaderData } from "../shader";
 import { ShaderMacro } from "../shader/ShaderMacro";
 import { ShaderProperty } from "../shader/ShaderProperty";
-import { TextureCube } from "../texture";
+import { Texture2D, TextureCube } from "../texture";
+import { EnvironmentQuality } from "../environment/enums/EnvironmentQuality";
+import { AmbientLightSource } from "./enums/AmbientLightSource";
 import { DiffuseMode } from "./enums/DiffuseMode";
 
 /**
@@ -13,10 +15,13 @@ import { DiffuseMode } from "./enums/DiffuseMode";
  */
 export class AmbientLight extends ReferResource {
   private static _shMacro: ShaderMacro = ShaderMacro.getByName("SCENE_USE_SH");
+  private static _shTexMacro: ShaderMacro = ShaderMacro.getByName("SCENE_USE_SH_TEXTURE");
   private static _specularMacro: ShaderMacro = ShaderMacro.getByName("SCENE_USE_SPECULAR_ENV");
 
   private static _diffuseColorProperty: ShaderProperty = ShaderProperty.getByName("scene_EnvMapLight.diffuse");
   private static _diffuseSHProperty: ShaderProperty = ShaderProperty.getByName("scene_EnvSH");
+  private static _shTexProperty: ShaderProperty = ShaderProperty.getByName("scene_EnvSHSampler");
+  private static _shDecodeProperty: ShaderProperty = ShaderProperty.getByName("scene_EnvSHDecode");
   private static _diffuseIntensityProperty: ShaderProperty = ShaderProperty.getByName(
     "scene_EnvMapLight.diffuseIntensity"
   );
@@ -32,8 +37,42 @@ export class AmbientLight extends ReferResource {
   private _specularTexture: TextureCube;
   private _specularIntensity: number = 1.0;
   private _diffuseMode: DiffuseMode = DiffuseMode.SolidColor;
+  private _source: AmbientLightSource = AmbientLightSource.Custom;
+  private _skyQuality: EnvironmentQuality = EnvironmentQuality.Medium;
   private _shArray: Float32Array = new Float32Array(27);
   private _scenes: Scene[] = [];
+
+  /**
+   * Source mode controlling whether ambient lighting comes from static properties (`Custom`) or realtime sky & clouds (`Sky`).
+   * @defaultValue `AmbientLightSource.Custom`
+   */
+  get source(): AmbientLightSource {
+    return this._source;
+  }
+
+  set source(value: AmbientLightSource) {
+    if (this._source !== value) {
+      this._source = value;
+      if (value === AmbientLightSource.Custom) {
+        const scenes = this._scenes;
+        for (let i = 0, n = scenes.length; i < n; i++) {
+          scenes[i].environment._releaseSkyIBL();
+        }
+      }
+    }
+  }
+
+  /**
+   * Quality budget preset for realtime sky ambient capture when `source === AmbientLightSource.Sky`.
+   * @defaultValue `EnvironmentQuality.Medium`
+   */
+  get skyQuality(): EnvironmentQuality {
+    return this._skyQuality;
+  }
+
+  set skyQuality(value: EnvironmentQuality) {
+    this._skyQuality = value;
+  }
 
   /**
    * Diffuse mode of ambient light.
@@ -44,6 +83,7 @@ export class AmbientLight extends ReferResource {
 
   set diffuseMode(value: DiffuseMode) {
     this._diffuseMode = value;
+    if (this._source === AmbientLightSource.Sky) return;
 
     const scenes = this._scenes;
     for (let i = 0, n = scenes.length; i < n; i++) {
@@ -116,6 +156,7 @@ export class AmbientLight extends ReferResource {
         value?._addReferCount(refCount);
       }
       this._specularTexture = value!;
+      if (this._source === AmbientLightSource.Sky) return;
 
       const scenes = this._scenes;
       for (let i = 0, n = scenes.length; i < n; i++) {
@@ -166,7 +207,42 @@ export class AmbientLight extends ReferResource {
     if (index !== -1) {
       scenes.splice(index, 1);
     }
+    scene.environment._releaseSkyIBL();
+    this._clearSkyIBLBindings(scene);
     this._clearSpecularTexture(scene.shaderData);
+  }
+
+  /**
+   * Bind realtime sky diffuse SH texture & specular cubemap without mutating user `Custom` properties.
+   * @internal
+   */
+  _bindSkyIBL(scene: Scene, diffuseSH: Texture2D, shDecode: Vector4, specularCube: TextureCube): void {
+    const sd = scene.shaderData;
+    sd.disableMacro(AmbientLight._shMacro);
+    sd.setTexture(AmbientLight._shTexProperty, diffuseSH);
+    sd.setVector4(AmbientLight._shDecodeProperty, shDecode);
+    sd.enableMacro(AmbientLight._shTexMacro);
+    sd.setTexture(AmbientLight._specularTextureProperty, specularCube);
+    sd.setFloat(AmbientLight._mipLevelProperty, specularCube.mipmapCount - 1);
+    sd.enableMacro(AmbientLight._specularMacro);
+  }
+
+  /**
+   * Unbind realtime sky buffers and restore user `Custom` ambient bindings.
+   * @internal
+   */
+  _unbindSkyIBL(scene: Scene): void {
+    this._clearSkyIBLBindings(scene);
+    const sd = scene.shaderData;
+    this._setDiffuseMode(sd);
+    this._setSpecularTexture(sd);
+  }
+
+  /** @internal */
+  _clearSkyIBLBindings(scene: Scene): void {
+    const sd = scene.shaderData;
+    sd.disableMacro(AmbientLight._shTexMacro);
+    sd.setTexture(AmbientLight._shTexProperty, null);
   }
 
   constructor(engine: Engine) {
@@ -187,6 +263,8 @@ export class AmbientLight extends ReferResource {
     super._onDestroy();
     const scenes = this._scenes;
     for (let i = 0, n = scenes.length; i < n; i++) {
+      scenes[i].environment._releaseSkyIBL();
+      this._clearSkyIBLBindings(scenes[i]);
       this._clearSpecularTexture(scenes[i].shaderData);
     }
     scenes.length = 0;

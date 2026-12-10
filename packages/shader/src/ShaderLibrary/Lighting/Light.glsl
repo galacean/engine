@@ -106,13 +106,14 @@ float getDistanceAttenuation(float distanceSq, float cutoffDistance) {
 #endif
 
 // Ambient light
+#ifndef ENV_MAP_LIGHT_INCLUDED
+#define ENV_MAP_LIGHT_INCLUDED
 struct EnvMapLight {
     vec3 diffuse;
     float mipMapLevel;
     float diffuseIntensity;
     float specularIntensity;
 };
-
 
 EnvMapLight scene_EnvMapLight;
 
@@ -122,6 +123,41 @@ EnvMapLight scene_EnvMapLight;
 
 #ifdef SCENE_USE_SPECULAR_ENV
     samplerCube scene_EnvSpecularSampler;
+#endif
+#endif
+
+#ifndef ENV_MAP_SH_TEXTURE_INCLUDED
+#define ENV_MAP_SH_TEXTURE_INCLUDED
+#ifdef SCENE_USE_SH_TEXTURE
+    sampler2D scene_EnvSHSampler;
+    vec4 scene_EnvSHDecode;
+
+    vec3 evaluateEnvSHTexture(vec3 n) {
+        vec3 s = vec3(scene_EnvSHDecode.x);
+        vec3 b = vec3(scene_EnvSHDecode.y);
+        vec3 c0 = texture2D(scene_EnvSHSampler, vec2(0.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c1 = texture2D(scene_EnvSHSampler, vec2(1.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c2 = texture2D(scene_EnvSHSampler, vec2(2.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c3 = texture2D(scene_EnvSHSampler, vec2(3.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c4 = texture2D(scene_EnvSHSampler, vec2(4.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c5 = texture2D(scene_EnvSHSampler, vec2(5.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c6 = texture2D(scene_EnvSHSampler, vec2(6.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c7 = texture2D(scene_EnvSHSampler, vec2(7.5 / 9.0, 0.5)).rgb * s + b;
+        vec3 c8 = texture2D(scene_EnvSHSampler, vec2(8.5 / 9.0, 0.5)).rgb * s + b;
+        return max(
+            c0 +
+            c1 * n.y +
+            c2 * n.z +
+            c3 * n.x +
+            c4 * (n.y * n.x) +
+            c5 * (n.y * n.z) +
+            c6 * (3.0 * n.z * n.z - 1.0) +
+            c7 * (n.z * n.x) +
+            c8 * (n.x * n.x - n.y * n.y),
+            vec3(0.0)
+        );
+    }
+#endif
 #endif
 
 

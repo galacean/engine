@@ -25,7 +25,8 @@ import {
   BloomSource,
   ScalableAmbientOcclusionSource,
   AtmosphereSource,
-  VolumetricCloudSource
+  VolumetricCloudSource,
+  SkyIBLSource
 } from "@galacean/engine-shader";
 
 /**
@@ -67,7 +68,8 @@ export class ShaderPool {
       bloom: Shader._createFromPrecompiled(BloomSource),
       scalableAmbientOcclusion: Shader._createFromPrecompiled(ScalableAmbientOcclusionSource),
       atmosphere: Shader._createFromPrecompiled(AtmosphereSource),
-      volumetricCloud: Shader._createFromPrecompiled(VolumetricCloudSource)
+      volumetricCloud: Shader._createFromPrecompiled(VolumetricCloudSource),
+      skyIBL: Shader._createFromPrecompiled(SkyIBLSource)
     };
   }
 }

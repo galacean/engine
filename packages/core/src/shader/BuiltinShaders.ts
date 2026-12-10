@@ -27,4 +27,5 @@ export interface BuiltinShaders {
   readonly scalableAmbientOcclusion: Shader;
   readonly atmosphere: Shader;
   readonly volumetricCloud: Shader;
+  readonly skyIBL: Shader;
 }

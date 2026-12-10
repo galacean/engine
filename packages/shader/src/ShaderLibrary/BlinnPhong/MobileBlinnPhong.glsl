@@ -49,7 +49,11 @@ void initBlinnPhongMaterial(vec2 uv, out vec4 ambient, out vec4 emission, out ve
         specular *= texture2D(material_SpecularTexture, uv);
     #endif
 
-    ambient = vec4(scene_EnvMapLight.diffuse * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #ifdef SCENE_USE_SH_TEXTURE
+        ambient = vec4(evaluateEnvSHTexture(vec3(0.0, 1.0, 0.0)) * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #else
+        ambient = vec4(scene_EnvMapLight.diffuse * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #endif
 }
 
 void accumulateBlinnPhongLight(

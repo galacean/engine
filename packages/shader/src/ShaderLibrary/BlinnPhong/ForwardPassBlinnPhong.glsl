@@ -177,8 +177,8 @@ void BlinnPhongFragment(Varyings v) {
     #endif
 
     // Lighting
-    #ifdef SCENE_USE_DIFFUSE_ENV
-        ambient = vec4(textureLod(scene_EnvDiffuseSampler, N, 0.0).rgb * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #ifdef SCENE_USE_SH_TEXTURE
+        ambient = vec4(evaluateEnvSHTexture(N) * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
     #endif
     calculateBlinnPhongLighting(N, V, v.v_pos, shadowAttenuation, diffuse, specular);
 

@@ -129,23 +129,35 @@ export class BasicRenderPipeline {
       !(finalClearFlags & CameraClearFlags.Color) &&
       (msaaSamples !== 1 || isSRGBBackground);
 
-    // Stage 1: Environment Pre-Pass (shared LUTs + per-camera SkyView/AP + VolumetricCloud cache) before main FBO bind
+    // Stage 1: Environment Pre-Pass (shared LUTs + per-camera SkyView/AP + VolumetricCloud + progressive Sky IBL)
     const atmosphereShared = scene.environment._updateAtmosphereShared(context);
+    let skyViewTexture: Texture2D | null = null;
+    let skyViewRevision = -1;
     if (atmosphereShared && (camera.environmentFlags & CameraEnvironmentFlags.Atmosphere) !== 0) {
-      (this._atmospherePass ||= new AtmospherePass()).onRender(context, atmosphereShared, scene.environment.atmosphere);
+      const atmospherePass = (this._atmospherePass ||= new AtmospherePass());
+      atmospherePass.onRender(context, atmosphereShared, scene.environment.atmosphere);
+      skyViewTexture = atmospherePass.skyViewTexture;
+      skyViewRevision = atmospherePass.skyViewRevision;
     } else if (this._atmospherePass) {
       this._atmospherePass.release(camera);
     }
 
+    let cloudCacheTexture: Texture2D | null = null;
+    let cloudRevision = -1;
     const activeCloud =
       (camera.environmentFlags & CameraEnvironmentFlags.Clouds) !== 0
         ? scene.environment._getActiveVolumetricCloud(camera)
         : null;
     if (activeCloud) {
-      (this._volumetricCloudPass ||= new VolumetricCloudPass()).onRender(context, activeCloud);
+      const cloudPass = (this._volumetricCloudPass ||= new VolumetricCloudPass());
+      cloudPass.onRender(context, activeCloud);
+      cloudCacheTexture = cloudPass.cacheTexture;
+      cloudRevision = cloudPass.revision;
     } else if (this._volumetricCloudPass) {
       this._volumetricCloudPass.release(camera);
     }
+
+    scene.environment._updateSkyIBL(context, skyViewTexture, skyViewRevision, cloudCacheTexture, cloudRevision);
 
     // Refresh unioned scene + camera macros so forward & sky shaders see Stage 1 macro changes on the same frame
     ShaderMacroCollection.unionCollection(
