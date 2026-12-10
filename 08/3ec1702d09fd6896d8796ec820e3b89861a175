@@ -1,0 +1,16 @@
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 557,559
+tests/src/core/physics/Rigidbody.test.ts
+  h_dd004f51a3e5ec 1325-1351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "083ec1702d09fd6896d8796ec820e3b89861a175",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

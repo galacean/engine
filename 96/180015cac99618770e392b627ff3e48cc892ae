@@ -1,0 +1,14 @@
+packages/core/src/asset/ResourceManager.ts
+  h_dd004f51a3e5ec 522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96180015cac99618770e392b627ff3e48cc892ae",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

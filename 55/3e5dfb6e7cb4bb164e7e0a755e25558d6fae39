@@ -1,0 +1,44 @@
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  s_ab985200ab0506::t_e5e68c311000dd 58
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_ab985200ab0506::t_291815d2286a3a 4,39,52
+  s_ab985200ab0506::t_eb1b894894cd80 9-12
+  s_ab985200ab0506::t_5207f85e6e1474 13,40,49
+packages/core/src/animation/AnimationClip.ts
+  s_ab985200ab0506::t_291815d2286a3a 21-22,43-44,46-47,49-50,52,206,213-214
+  s_ab985200ab0506::t_9387263ade1dbf 5,191,193,199,201
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_ab985200ab0506::t_bf4b60359288a7 87,110,174
+  s_ab985200ab0506::t_291815d2286a3a 20-22,86,101-102,135,160,194,209,296,311,324-325,394,403-410,490,500,503-504,508
+tests/src/core/Animator.test.ts
+  s_ab985200ab0506::t_ea2134a736152e 5,24,237-238,240,242-246,258,270-273,276-299
+  s_ab985200ab0506::t_eb1b894894cd80 263-268
+  s_ab985200ab0506::t_9daeed30d518d0 253-257,259-262,269,274-275,300-301
+tests/src/core/AnimationCurve.test.ts
+  s_ab985200ab0506::t_291815d2286a3a 81-82,88-89,95,109,113,441
+packages/core/src/animation/Animator.ts
+  s_ab985200ab0506::t_291815d2286a3a 327,332
+  s_ab985200ab0506::t_eb1b894894cd80 369-371
+  s_ab985200ab0506::t_65f56f02f8f254 372-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "553e5dfb6e7cb4bb164e7e0a755e25558d6fae39",
+  "prompts": {},
+  "sessions": {
+    "s_ab985200ab0506": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b1c-8583-7ff1-9d2f-d82ace160848",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_96da21155c120f": 7,
+    "t_bac6b5d050dae1": 7,
+    "t_bf4b60359288a7": 7
+  }
+}

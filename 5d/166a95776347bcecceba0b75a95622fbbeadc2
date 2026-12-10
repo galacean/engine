@@ -1,0 +1,44 @@
+packages/core/src/Script.ts
+  h_dd004f51a3e5ec 222
+packages/core/src/physics/CapsuleCollider.ts
+  h_dd004f51a3e5ec 1-2,6,16-22,87-90,123,126
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 34,206-212,246,255
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 241,310,316,377-378,490-493
+packages/core/src/physics/MeshCollider.ts
+  h_dd004f51a3e5ec 111-112
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 815
+packages/core/src/physics/PhysicsUtils.ts
+  h_dd004f51a3e5ec 27,36,58,72,81,89,96
+packages/core/src/physics/index.ts
+  h_dd004f51a3e5ec 21
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 2,73-74,80
+packages/design/src/physics/IPhysicsScene.ts
+  h_dd004f51a3e5ec 261
+packages/design/src/physics/shape/ICapsuleShape.ts
+  h_dd004f51a3e5ec 8,12
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 124,134,136,151
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  h_dd004f51a3e5ec 49-51
+packages/physics-physx/src/shape/PhysXCapsuleShape.ts
+  h_dd004f51a3e5ec 1,15,17,23
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 13-16,25-27,29-30,33-34,37,39-40,42,45,47,52,72,99,113,115,117,122-177
+packages/physics-physx/src/shape/PhysXShape.ts
+  h_dd004f51a3e5ec 10,14,16,20-33,41,43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5d166a95776347bcecceba0b75a95622fbbeadc2",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+packages/cloth/src/Cloth.ts
+  h_dd004f51a3e5ec 39,43,45-46,48-49,55-180,305,354-369,374,378,388-425,691-692,696-704,708-780,782,817-841,849-850,865-876,896
+packages/cloth/src/ClothRuntime.ts
+  h_dd004f51a3e5ec 55-70,76-80,141-150
+packages/cloth/src/ClothScheduler.ts
+  h_dd004f51a3e5ec 16,34-78,85-87
+packages/cloth/src/wasm.generated.ts
+  h_dd004f51a3e5ec 3,5
+tests/package-consumer/Cloth.test.ts
+  h_dd004f51a3e5ec 85-86,91
+tests/src/cloth/Cloth.test.ts
+  h_dd004f51a3e5ec 250
+tests/src/cloth/ClothBatch.test.ts
+  h_dd004f51a3e5ec 7,198-312
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2f6a8f0175e24e98f0be455f6e998faa048c7baf",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

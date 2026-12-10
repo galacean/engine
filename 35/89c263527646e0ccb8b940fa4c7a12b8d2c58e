@@ -1,0 +1,28 @@
+packages/ui/src/component/UIBounds.ts
+  h_ddbf152d31b140 1,4-83
+packages/ui/src/component/UICanvas.ts
+  h_ddbf152d31b140 34
+packages/ui/src/component/UIRenderer.ts
+  h_ddbf152d31b140 23
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  h_ddbf152d31b140 1,12,40-43,46,50,73-77,79-84,92,110-132
+packages/ui/src/component/advanced/mask/UIMaskChain.ts
+  h_ddbf152d31b140 1,4-7,9-13,15-59,63-86,126,142,150-151,153,195,236
+packages/ui/src/component/advanced/mask/UIMaskClipMode.ts
+  h_ddbf152d31b140 2-13,31-91
+packages/ui/src/component/advanced/mask/UIShaderMaskHandler.ts
+  h_ddbf152d31b140 1,3-4,8-62,67,75-163
+tests/src/ui/UIMask.smoke.test.ts
+  h_ddbf152d31b140 368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3589c263527646e0ccb8b940fa4c7a12b8d2c58e",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+packages/design/src/physics/IPhysics.ts
+  s_5d95f4b46de395::t_a4c4f705db0648 15
+packages/core/src/physics/Collider.ts
+  s_5d95f4b46de395::t_16cf6e6e5f9d3b 29
+  s_5d95f4b46de395::t_ea5344e29ee0d2 462-463,466,468
+  s_5d95f4b46de395::t_5ef7d272dd92d4 464-465,467,469-473
+tests/src/core/physics/PhysicsMaterialLifetime.test.ts
+  s_5d95f4b46de395::t_540202d9c0e1cf 54-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c569bc4d4a6165d25f682359620781fca617abb9",
+  "prompts": {},
+  "sessions": {
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

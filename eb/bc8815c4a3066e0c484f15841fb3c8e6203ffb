@@ -1,0 +1,20 @@
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 222,254-255
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 69
+tests/src/core/physics/PhysXRuntime.test.ts
+  h_dd004f51a3e5ec 66-85
+tests/src/core/physics/PhysicsScene.test.ts
+  h_dd004f51a3e5ec 158-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ebbc8815c4a3066e0c484f15841fb3c8e6203ffb",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

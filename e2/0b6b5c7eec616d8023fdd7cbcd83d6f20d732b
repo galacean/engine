@@ -1,0 +1,28 @@
+world/demos/seed-world/main.ts
+  s_1432629eb50ca0::t_611e45a9f58d84 18,106
+  s_1432629eb50ca0::t_90ef503481fd1c 3,16-17,19-48,107-114
+world/demos/seed-world/page.css
+  s_1432629eb50ca0::t_0a30947ab21a92 12,20-22
+  s_1432629eb50ca0::t_90ef503481fd1c 10-11,13-19,23-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e20b6b5c7eec616d8023fdd7cbcd83d6f20d732b",
+  "prompts": {},
+  "sessions": {
+    "s_1432629eb50ca0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25397-cd3d-73b2-b5c6-b5dd21b52c89",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a30947ab21a92": 3,
+    "t_611e45a9f58d84": 3,
+    "t_90ef503481fd1c": 2
+  }
+}

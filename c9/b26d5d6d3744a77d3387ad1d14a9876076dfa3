@@ -1,0 +1,50 @@
+tests/src/core/physics/Collider.test.ts
+  s_a20fbf413cca3c::t_fa7f43cc08d152 218-220,226,229-231,235
+tests/src/core/physics/MeshCollider.test.ts
+  s_a20fbf413cca3c::t_fa7f43cc08d152 167
+tests/src/core/physics/CharacterController.test.ts
+  s_a20fbf413cca3c::t_07469b29033b87 1136,1147-1148,1150,1157,1200,1202,1212-1217
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_a20fbf413cca3c::t_fa7f43cc08d152 258-260,262
+docs/en/physics/collider/characterController.mdx
+  s_a20fbf413cca3c::t_fbc9dc1ccefe71 51
+docs/en/physics/collider/overview.mdx
+  s_a20fbf413cca3c::t_45a549d81848e3 46,53
+docs/en/physics/query/raycast.mdx
+  s_a20fbf413cca3c::t_636489572a6c4a 220
+docs/zh/physics/collider/characterController.mdx
+  s_a20fbf413cca3c::t_131495e6519d2c 51
+docs/zh/physics/collider/overview.mdx
+  s_a20fbf413cca3c::t_36b8ae768e45a5 46,53
+docs/zh/physics/query/raycast.mdx
+  s_a20fbf413cca3c::t_7d76e94f77653f 220
+packages/core/src/physics/CharacterController.ts
+  s_a20fbf413cca3c::t_9b538021dfa141 15,212
+packages/core/src/physics/Collider.ts
+  s_a20fbf413cca3c::t_7b8ab765821d65 2,45-48,102,257,284
+packages/core/src/physics/joint/HingeJoint.ts
+  s_a20fbf413cca3c::t_dfc1551220769f 146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c9b26d5d6d3744a77d3387ad1d14a9876076dfa3",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_07469b29033b87": 112,
+    "t_1added65a5499d": 110,
+    "t_936445d42983ce": 112,
+    "t_d06dc102573e6d": 112,
+    "t_fa7f43cc08d152": 112
+  }
+}

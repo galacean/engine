@@ -1,0 +1,21 @@
+packages/core/src/asset/ResourceManager.ts
+  s_5586e29d0992d5::t_95284bf6197c6b 526,674-681
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_5586e29d0992d5::t_1ee230c5f5f895 34-41,44-48,94,207-208,242-243,255-257,338-339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b8a6bbee2430a07d3fedbaf8d68a6b29533b950e",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

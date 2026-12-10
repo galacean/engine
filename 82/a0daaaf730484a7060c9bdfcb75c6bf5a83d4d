@@ -1,0 +1,30 @@
+packages/cloth/src/ClothAbi.ts
+  h_dd004f51a3e5ec 224-226,233-235
+packages/cloth/src/ClothBvh.ts
+  h_dd004f51a3e5ec 45-47,49-53,55-59,81-82,90-92,131-134,150-153,171-172,267-272,291-293,296-298,324-327
+packages/cloth/src/ClothCollider.ts
+  h_dd004f51a3e5ec 293-295,392-394
+packages/cloth/src/ClothColliderSync.ts
+  h_dd004f51a3e5ec 43-45,184-186
+packages/cloth/src/ClothFabric.ts
+  h_dd004f51a3e5ec 216-218,241-244
+packages/cloth/src/ClothFrame.ts
+  h_dd004f51a3e5ec 163-180,191-193
+packages/cloth/src/ClothRuntime.ts
+  h_dd004f51a3e5ec 64-68
+packages/cloth/src/ClothSessionOps.ts
+  h_dd004f51a3e5ec 71-73,154-156
+packages/cloth/src/TopologyBaker.ts
+  h_dd004f51a3e5ec 173-175,197-200,209-211,271-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "82a0daaaf730484a7060c9bdfcb75c6bf5a83d4d",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

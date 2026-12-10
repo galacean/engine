@@ -1,0 +1,19 @@
+packages/core/src/physics/HingeJoint.ts
+  s_5f613da7cdd327::t_3c73aeb3c4c339 16-21,37-38,45,181,345-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "653b8211448d5d208f229e34555971083b178dc5",
+  "prompts": {},
+  "sessions": {
+    "s_5f613da7cdd327": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f5f-8efa-7e53-a357-a0171c1ac653",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

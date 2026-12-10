@@ -1,0 +1,14 @@
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 241-245,281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ea7a6e7d18abede26e984d9c2f52ac6ff564e167",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

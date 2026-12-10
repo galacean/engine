@@ -1,0 +1,29 @@
+world/demos/seed-world/agent-adapter/SeedWorldKnowledge.ts
+  s_65a341bd85523c::t_7a11aea2132d62 7-8,28,34-60
+world/demos/seed-world/assistant/SeedWorldChatAgentRuntime.ts
+  s_65a341bd85523c::t_7a11aea2132d62 6,39-43
+packages/ai-chat/src/ai-chat/agent-types.ts
+  s_65a341bd85523c::t_8ac463212f937e 145
+world/tests/seed-world/SeedWorldKnowledge.spec.ts
+  s_65a341bd85523c::t_8ac463212f937e 10-11,18-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e2f0153999ee772ad4669c793235a871b5707d83",
+  "prompts": {},
+  "sessions": {
+    "s_65a341bd85523c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e82-8393-7a32-9c17-def76596ca67",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7a11aea2132d62": 69,
+    "t_8ac463212f937e": 69
+  }
+}
