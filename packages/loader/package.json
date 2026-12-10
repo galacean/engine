@@ -15,11 +15,31 @@
   },
   "main": "dist/main.js",
   "module": "dist/module.js",
+  "browser": "dist/module.js",
   "debug": "src/index.ts",
+  "assetDirectory": "libs",
+  "emscriptenGlue": {
+    "libs/basis_transcoder.js": "BASIS"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "browser": "./dist/module.js",
+      "worker": "./dist/module.js",
+      "node": {
+        "import": "./dist/node.module.js",
+        "require": "./dist/main.js"
+      },
+      "import": "./dist/module.js",
+      "default": "./dist/module.js"
+    },
+    "./dist/libs/*": "./dist/libs/*",
+    "./types/*": "./types/*",
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist/**/*",
-    "types/**/*",
-    "libs/**/*"
+    "types/**/*"
   ],
   "dependencies": {
     "@galacean/engine-core": "workspace:*",

@@ -1,22 +1,35 @@
 import { IBinomialMessage, TranscodeResult } from "./AbstractTranscoder";
 
+/**
+ * Custom loader returning a Promise that resolves to a Basis transcoder module.
+ */
+export type KTX2RuntimeLoader = () => Promise<any>;
+
+/** @internal */
+export function instantiateBasis(createBasisFactory: any, wasmModule: WebAssembly.Module): Promise<any> {
+  return new Promise<any>((resolve, reject) => {
+    const BasisModule: any = {
+      instantiateWasm(imports: WebAssembly.Imports, receiveInstance: (instance: WebAssembly.Instance) => void) {
+        WebAssembly.instantiate(wasmModule, imports).then(receiveInstance, reject);
+        return {};
+      },
+      onRuntimeInitialized: () => resolve(BasisModule),
+      onAbort: reject
+    };
+    createBasisFactory(BasisModule);
+  }).then((BasisModule: any) => {
+    BasisModule.initializeBasis();
+    return BasisModule.KTX2File;
+  });
+}
+
 /** @internal */
 export function TranscodeWorkerCode() {
   let initPromise: any;
 
-  const init = function (wasmBinary?) {
+  const init = function (wasmModule?: WebAssembly.Module) {
     if (!initPromise) {
-      initPromise = new Promise((resolve, reject) => {
-        const BasisModule = {
-          wasmBinary,
-          onRuntimeInitialized: () => resolve(BasisModule),
-          onAbort: reject
-        };
-        self["BASIS"](BasisModule);
-      }).then((BasisModule: any) => {
-        BasisModule.initializeBasis();
-        return BasisModule.KTX2File;
-      });
+      initPromise = (self as any).__instantiateBasis((self as any).__createBasis, wasmModule!);
     }
     return initPromise;
   };
@@ -26,7 +39,7 @@ export function TranscodeWorkerCode() {
 
     switch (message.type) {
       case "init":
-        init(message.transcoderWasm)
+        init(message.transcoderModule)
           .then(() => {
             self.postMessage("init-completed");
           })
@@ -35,8 +48,7 @@ export function TranscodeWorkerCode() {
       case "transcode":
         init()
           .then((KTX2File) => {
-            const result = transcode(message.buffer, message.format, KTX2File);
-            // @ts-ignore
+            const result = (self as any).__transcode(message.buffer, message.format, KTX2File);
             result.type = "transcoded";
             self.postMessage(result);
           })
@@ -45,28 +57,6 @@ export function TranscodeWorkerCode() {
     }
   };
 }
-
-export const _init = function init() {
-  let initPromise: any;
-  return function init(wasmBinary?: ArrayBuffer) {
-    if (!initPromise) {
-      initPromise = new Promise((resolve, reject) => {
-        const BasisModule = {
-          wasmBinary,
-          onRuntimeInitialized: () => resolve(BasisModule),
-          onAbort: reject
-        };
-        self["BASIS"](BasisModule);
-      }).then((BasisModule: any) => {
-        BasisModule.initializeBasis();
-        return BasisModule.KTX2File;
-      });
-    }
-    return initPromise;
-  };
-};
-
-export const init = _init();
 
 export function transcode(buffer: Uint8Array, targetFormat: any, KTX2File: any): TranscodeResult {
   enum BasisFormat {

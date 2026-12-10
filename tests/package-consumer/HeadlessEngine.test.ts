@@ -664,6 +664,18 @@ it("installs and resolves the headless engine and its PhysX runtime independentl
       "physx.release.simd.wasm",
       "physx.release.wasm"
     ]);
+    const loaderPackage = join(directory, "node_modules/@galacean/engine-loader");
+    expect(existsSync(join(loaderPackage, "libs"))).toBe(false);
+    expect(readdirSync(join(loaderPackage, "dist/libs")).sort()).toEqual([
+      "basis_transcoder.js",
+      "basis_transcoder.mjs",
+      "basis_transcoder.wasm"
+    ]);
+    const loaderBrowserSource = readdirSync(join(loaderPackage, "dist"))
+      .filter((name) => name.endsWith(".js") && name !== "main.js" && name !== "node.module.js")
+      .map((name) => readFileSync(join(loaderPackage, "dist", name), "utf8"))
+      .join("\n");
+    expect(loaderBrowserSource).not.toMatch(/mdn\.alipayobjects\.com|node:fs|node:url|ENVIRONMENT_IS_WEB/);
     const browserModuleSource = readdirSync(join(physXPackage, "dist"))
       .filter((name) => name.endsWith(".js") && name !== "main.js" && name !== "node.module.js")
       .map((name) => readFileSync(join(physXPackage, "dist", name), "utf8"))
@@ -703,10 +715,10 @@ it("installs and resolves the headless engine and its PhysX runtime independentl
     const source = join(directory, "consumer.ts");
     writeFileSync(
       source,
-      'import { MeshRenderer, PrimitiveMesh } from "@galacean/engine";\n' +
+      'import { KTX2Loader, MeshRenderer, PrimitiveMesh, type KTX2RuntimeLoader } from "@galacean/engine";\n' +
         'import { HeadlessEngine } from "@galacean/engine-rhi-null";\n' +
         'import { PhysXPhysics, PhysXRuntimeMode, type PhysXRuntimeLoader, type PhysXRuntimeUrls } from "@galacean/engine-physics-physx";\n' +
-        'async function run() { const e = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } }); const r = e.sceneManager.activeScene!.createRootEntity().addComponent(MeshRenderer); r.mesh = PrimitiveMesh.createCuboid(e, 1, 2, 3); const loader: PhysXRuntimeLoader = () => Promise.resolve({}); const urls: PhysXRuntimeUrls = { wasmModeUrl: "physx.wasm", glueUrl: "physx.mjs" }; PhysXPhysics.setDefaultRuntimeLoader(loader); PhysXPhysics.setDefaultRuntimeLoader(null); void new PhysXPhysics(PhysXRuntimeMode.Auto, loader); void new PhysXPhysics(PhysXRuntimeMode.WebAssembly, urls); e.destroy(); }'
+        'async function run() { const ktx2Loader: KTX2RuntimeLoader = () => Promise.resolve({}); KTX2Loader.setDefaultRuntimeLoader(ktx2Loader); KTX2Loader.setDefaultRuntimeLoader(null); const e = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } }, ktx2Loader: { workerCount: 0, wasmUrl: "basis.wasm", glueUrl: "basis.mjs", runtimeLoader: ktx2Loader } }); const r = e.sceneManager.activeScene!.createRootEntity().addComponent(MeshRenderer); r.mesh = PrimitiveMesh.createCuboid(e, 1, 2, 3); const loader: PhysXRuntimeLoader = () => Promise.resolve({}); const urls: PhysXRuntimeUrls = { wasmModeUrl: "physx.wasm", glueUrl: "physx.mjs" }; PhysXPhysics.setDefaultRuntimeLoader(loader); PhysXPhysics.setDefaultRuntimeLoader(null); void new PhysXPhysics(PhysXRuntimeMode.Auto, loader); void new PhysXPhysics(PhysXRuntimeMode.WebAssembly, urls); e.destroy(); }'
     );
     for (const resolution of ["Node16", "Bundler", "Node10"] as const) {
       const config = {
