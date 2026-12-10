@@ -10,7 +10,10 @@ export enum LensFlareResolution {
   Quarter
 }
 
-/** Screen-space lens flare generated from bright pixels in the composited camera color. */
+/**
+ * Screen-space lens flare generated from bright pixels in the composited camera color.
+ * When BloomEffect is enabled with a dirtTexture, the flare also illuminates the lens dirt.
+ */
 export class LensFlareEffect extends PostProcessEffect {
   // LensFlare shader properties
   /** @internal */
@@ -42,8 +45,8 @@ export class LensFlareEffect extends PostProcessEffect {
   /** @internal */
   static readonly _intensityProp = ShaderProperty.getByName("material_LensFlareIntensity");
 
-  // Twice HDR_SAFE_MAX (64512) puts the soft knee above all supported highlights.
-  private static readonly _maxThreshold = 2 * 64512;
+  // The lower bound of the 0.25 soft knee reaches HDR_SAFE_MAX (64512) at this threshold.
+  private static readonly _maxThreshold = 64512 / 0.75;
 
   /** Overall intensity of the screen-space flare. */
   intensity = new PostProcessEffectFloatParameter(0, 0, 4);
@@ -51,19 +54,22 @@ export class LensFlareEffect extends PostProcessEffect {
   resolution = new PostProcessEffectEnumParameter(LensFlareResolution, LensFlareResolution.Quarter);
   /** Linear brightness threshold with a soft knee. Use a value below one for LDR cameras. */
   threshold = new PostProcessEffectFloatParameter(2, 0, LensFlareEffect._maxThreshold);
-  /** Maximum displacement of each outer color channel as a fraction of the viewport height. */
-  chromaticAberration = new PostProcessEffectFloatParameter(0.006, 0, 0.05);
-  /** Blend weight of the mirrored ghosts. */
+  /**
+   * Chromatic aberration in [0, 1].
+   * At 1, each outer color channel shifts by up to 5% of the viewport's shorter side.
+   */
+  chromaticAberration = new PostProcessEffectFloatParameter(0.12, 0, 1);
+  /** Independent intensity multiplier for mirrored ghosts. */
   ghostWeight = new PostProcessEffectFloatParameter(0.6, 0, 1);
-  /** Blend weight of the annular halo. */
+  /** Independent intensity multiplier for the annular halo. */
   haloWeight = new PostProcessEffectFloatParameter(0.3, 0, 1);
-  /** Blend weight of the horizontal streaks. */
+  /** Independent intensity multiplier for horizontal streaks. Defaults to 0, disabling streaks. */
   streakWeight = new PostProcessEffectFloatParameter(0, 0, 1);
   /**
-   * Horizontal streak radius as a fraction of the viewport height.
-   * @remarks The effective radius is capped at the viewport width.
+   * Horizontal streak length in [0, 1].
+   * At 1, the streak extends up to 25% of the viewport's shorter side in each direction.
    */
-  streakLength = new PostProcessEffectFloatParameter(0.05, 0, 0.25);
+  streakLength = new PostProcessEffectFloatParameter(0.2, 0, 1);
 
   /**
    * @inheritdoc

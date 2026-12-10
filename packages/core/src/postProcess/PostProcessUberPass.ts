@@ -15,6 +15,8 @@ export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
 
   private static readonly _lensFlareMaxGhostHeight = 160;
+  private static readonly _lensFlareMaxChromaticAberration = 0.05;
+  private static readonly _lensFlareMaxStreakLength = 0.25;
   private static readonly _lensFlareStreakTapRadius = 10;
   private static readonly _lensFlareMaxStreakStepInTexels = 1.1;
 
@@ -307,7 +309,9 @@ export class PostProcessUberPass extends PostProcessPass {
     // Keep the mix within the source range and apply the overall gain in Uber.
     flareShaderData.getVector3(LensFlareEffect._weightsProp).set(ghosts / total, halo / total, streaks / total);
     const aspect = srcTexture.width / srcTexture.height;
-    flareShaderData.getVector2(LensFlareEffect._shapeProp).set(aspect, flareBlend.chromaticAberration.value);
+    flareShaderData
+      .getVector2(LensFlareEffect._shapeProp)
+      .set(aspect, flareBlend.chromaticAberration.value * PostProcessUberPass._lensFlareMaxChromaticAberration);
     flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
 
     const pool = engine._renderTargetPool;
@@ -342,8 +346,8 @@ export class PostProcessUberPass extends PostProcessPass {
     const highlightTexture = highlightRenderTarget.getColorTexture(0) as Texture2D;
     let streakRenderTarget: RenderTarget | null = null;
     if (streaks > 0) {
-      const blurStep =
-        Math.min(flareBlend.streakLength.value / aspect, 1) / PostProcessUberPass._lensFlareStreakTapRadius;
+      const streakRadius = flareBlend.streakLength.value * PostProcessUberPass._lensFlareMaxStreakLength;
+      const blurStep = Math.min(streakRadius / Math.max(aspect, 1), 1) / PostProcessUberPass._lensFlareStreakTapRadius;
       const maxStep = PostProcessUberPass._lensFlareMaxStreakStepInTexels;
       const maxBlurWidth = Math.max(1, Math.floor(maxStep / blurStep));
       const downsampleCount = width > maxBlurWidth ? Math.ceil(Math.log2((width + 1) / (maxBlurWidth + 1)) / 2) : 0;

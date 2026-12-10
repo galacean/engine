@@ -60,7 +60,7 @@ Shader "PostProcess/LensFlare" {
         sum += karisWeightedSample(texture2D(renderer_BlitTexture, center + vec2(-t.x, t.y)).rgb);
         sum += karisWeightedSample(texture2D(renderer_BlitTexture, center + vec2(t.x, t.y)).rgb);
         mediump vec3 color = min(sum.rgb / sum.a, vec3(HDR_SAFE_MAX));
-        float threshold = min(material_LensFlareThreshold, 2.0 * HDR_SAFE_MAX);
+        float threshold = min(material_LensFlareThreshold, HDR_SAFE_MAX / (1.0 - SOFT_KNEE_RATIO));
         float knee = SOFT_KNEE_RATIO * threshold;
         gl_FragColor = vec4(color * softKneeScale(max3(color), threshold, knee), 0.0);
       }
@@ -180,12 +180,12 @@ Shader "PostProcess/LensFlare" {
         return feather > 0.0 ? texture2D(material_LensFlareGhostTexture, uv).rgb * feather : vec3(0.0);
       }
 
-      vec3 sampleGhostMip(vec2 uv, float aspect) {
+      vec3 sampleGhostMip(vec2 uv, vec2 aspectScale) {
         float dispersion = material_LensFlareShape.y;
         mediump vec3 color;
         if (dispersion > 0.0) {
           vec2 radial = uv - 0.5;
-          vec2 offset = radial * (dispersion / max(0.5, length(radial * vec2(aspect, 1.0))));
+          vec2 offset = radial * (dispersion / max(0.5, length(radial * aspectScale)));
           color = vec3(sampleGhost(uv + offset).r, sampleGhost(uv).g, sampleGhost(uv - offset).b);
         } else {
           color = sampleGhost(uv);
@@ -193,16 +193,16 @@ Shader "PostProcess/LensFlare" {
         return compressFlare(color);
       }
 
-      vec3 ghosts(vec2 uv, float aspect) {
-        float rNorm = length((uv - 0.5) * vec2(aspect, 1.0)) * 2.0;
+      vec3 ghosts(vec2 uv, vec2 aspectScale) {
+        float rNorm = length((uv - 0.5) * aspectScale) * 2.0;
         float innerMask = smoothstep(0.34, 0.74, rNorm);
         float softCenter = mix(0.10, 1.0, smoothstep(0.28, 0.78, rNorm));
 
         vec2 reflected = 0.5 - uv;
-        vec3 color = sampleGhostMip(0.5 + 1.42 * reflected, aspect) * vec3(0.84, 0.98, 1.14) * (0.45 * innerMask);
-        color += sampleGhostMip(0.5 + reflected, aspect) * vec3(1.00, 0.95, 0.88) * (0.95 * softCenter);
-        color += sampleGhostMip(0.5 + 0.72 * reflected, aspect) * vec3(1.06, 0.90, 0.86) * (0.72 * softCenter);
-        color += sampleGhostMip(0.5 - 0.72 * reflected, aspect) * vec3(0.84, 0.96, 1.08) * (0.45 * softCenter);
+        vec3 color = sampleGhostMip(0.5 + 1.42 * reflected, aspectScale) * vec3(0.84, 0.98, 1.14) * (0.45 * innerMask);
+        color += sampleGhostMip(0.5 + reflected, aspectScale) * vec3(1.00, 0.95, 0.88) * (0.95 * softCenter);
+        color += sampleGhostMip(0.5 + 0.72 * reflected, aspectScale) * vec3(1.06, 0.90, 0.86) * (0.72 * softCenter);
+        color += sampleGhostMip(0.5 - 0.72 * reflected, aspectScale) * vec3(0.84, 0.96, 1.08) * (0.45 * softCenter);
         return color / 2.25;
       }
       #endif
@@ -210,14 +210,15 @@ Shader "PostProcess/LensFlare" {
       void frag(Varyings v) {
         vec3 weights = material_LensFlareWeights;
         float aspect = material_LensFlareShape.x;
+        vec2 aspectScale = vec2(max(aspect, 1.0), max(1.0 / aspect, 1.0));
         vec3 color = vec3(0.0);
         #ifdef LENS_FLARE_GHOST
-          color += weights.x * ghosts(v.v_uv, aspect);
+          color += weights.x * ghosts(v.v_uv, aspectScale);
         #endif
 
         #ifdef LENS_FLARE_HALO
           vec2 radial = v.v_uv - 0.5;
-          float radius = length(radial * vec2(aspect, 1.0));
+          float radius = length(radial * aspectScale);
           float ring = 1.0 - smoothstep(0.0, HALO_HALF_THICKNESS, abs(radius - HALO_RADIUS));
           if (ring > 0.0) {
             // The output ray keeps the channel offsets continuous across the ring.

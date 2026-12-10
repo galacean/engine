@@ -117,11 +117,11 @@ function setupLensFlareScene(scene: Scene, helmet: GLTFResource, ambientLight: A
   const flare = postProcess.addEffect(LensFlareEffect);
   flare.intensity.value = new URLSearchParams(window.location.search).get("flare") === "off" ? 0 : 1;
   flare.threshold.value = 1.65;
-  flare.chromaticAberration.value = 0.009;
+  flare.chromaticAberration.value = 0.18;
   flare.ghostWeight.value = 0.06;
   flare.haloWeight.value = 1;
   flare.streakWeight.value = 0.09;
-  flare.streakLength.value = 0.17;
+  flare.streakLength.value = 0.68;
   postProcess.addEffect(TonemappingEffect).mode.value = TonemappingMode.ACES;
 
   return { camera, flare };

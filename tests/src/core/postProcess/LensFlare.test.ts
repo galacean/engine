@@ -257,7 +257,7 @@ describe("LensFlareEffect", () => {
     expect(shaderData._macroCollection.isEnable(macro)).toBe(false);
 
     // A tall Quarter target exercises both ghost and streak downsampling.
-    useTarget(width / 2, height * 6);
+    useTarget(width, height * 6);
     flare.intensity.value = 1;
     flare.streakWeight.value = 1;
     flare.streakLength.value = flare.streakLength.max;
@@ -362,7 +362,7 @@ describe("LensFlareEffect", () => {
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
     "composites pure streaks directly and returns narrow targets in an odd tall viewport (%s)",
     (resolution) => {
-      const sourceWidth = width + 1;
+      const sourceWidth = width * 4 + 1;
       const sourceHeight = 960;
       useTarget(sourceWidth, sourceHeight);
       flare.resolution.value = resolution;
@@ -424,7 +424,7 @@ describe("LensFlareEffect", () => {
     flare.ghostWeight.value = 0;
     flare.streakWeight.value = 1;
     const radius = 0.16;
-    flare.streakLength.value = radius;
+    flare.streakLength.value = radius / 0.25;
     for (const scale of [1, 3]) {
       useTarget(width * scale, height * scale);
       engine.update();
@@ -448,7 +448,7 @@ describe("LensFlareEffect", () => {
     flare.streakWeight.value = 1;
 
     const streakU = u + 12 / width;
-    for (const length of [0.16, 0.18]) {
+    for (const length of [0.64, 0.72]) {
       flare.streakLength.value = length;
       engine.update();
       expect(sample(streakU, v)[0]).toBeGreaterThan(0);
@@ -500,10 +500,10 @@ describe("LensFlareEffect", () => {
     flare.intensity.value = 4;
     flare.ghostWeight.value = 0;
     flare.streakWeight.value = 1;
-    flare.streakLength.value = 0.17;
+    flare.streakLength.value = 0.68;
     engine.update();
 
-    const radius = (flare.streakLength.value * height) / width;
+    const radius = (flare.streakLength.value * 0.25 * height) / width;
     let previous = sample(center + 2 * texel, 0.5)[0];
     expect(previous).toBeGreaterThan(0);
     for (let distance = 3 * texel; distance <= radius; distance += texel) {
@@ -529,10 +529,10 @@ describe("LensFlareEffect", () => {
     flare.intensity.value = 4;
     flare.ghostWeight.value = 0;
     flare.streakWeight.value = 1;
-    flare.streakLength.value = 0.17;
+    flare.streakLength.value = 0.68;
     engine.update();
 
-    const radius = (flare.streakLength.value * height) / width;
+    const radius = (flare.streakLength.value * 0.25 * height) / width;
     const distance = Math.round((0.5 * radius) / texel) * texel;
     const middleRight = sample(center + distance, 0.5)[0];
     const middleLeft = sample(center - distance, 0.5)[0];
@@ -670,7 +670,7 @@ describe("LensFlareEffect", () => {
     const leftWithoutDispersion = sample(left, left);
     const rightWithoutDispersion = sample(right, right);
 
-    flare.chromaticAberration.value = 0.05;
+    flare.chromaticAberration.value = 1;
     engine.update();
     const redEdge = sample(left, left);
     const blueEdge = sample(right, right);
@@ -691,6 +691,25 @@ describe("LensFlareEffect", () => {
     expect(sample(0.5, 0.5 + haloRadius * 0.5)[0]).toBe(0);
   });
 
+  it("renders a circular halo using the shorter side of a portrait viewport", () => {
+    const portraitWidth = 96;
+    const portraitHeight = 192;
+    useTarget(portraitWidth, portraitHeight);
+    createPatch(0.5, 0.5, new Color(4, 0, 0, 1), 5, 12);
+    flare.intensity.value = 1;
+    flare.ghostWeight.value = 0;
+    flare.haloWeight.value = 1;
+    engine.update();
+
+    const verticalRadius = (haloRadius * portraitWidth) / portraitHeight;
+    for (const direction of [-1, 1]) {
+      expect(sample(0.5 + direction * haloRadius, 0.5)[0]).toBeGreaterThan(20);
+      expect(sample(0.5, 0.5 + direction * verticalRadius)[0]).toBeGreaterThan(20);
+    }
+    expect(sample(0.5, 0.5 + verticalRadius * 0.5)[0]).toBe(0);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it.each([LensFlareResolution.Half, LensFlareResolution.Quarter])(
     "separates the halo color channels radially (%s)",
     (resolution) => {
@@ -699,10 +718,10 @@ describe("LensFlareEffect", () => {
       flare.resolution.value = resolution;
       flare.ghostWeight.value = 0;
       flare.haloWeight.value = 1;
-      flare.chromaticAberration.value = 0.05;
+      flare.chromaticAberration.value = 1;
       engine.update();
 
-      const dispersion = flare.chromaticAberration.value;
+      const dispersion = flare.chromaticAberration.value * 0.05;
       const innerRadius = haloRadius - dispersion;
       const outerRadius = haloRadius + dispersion;
       for (const [x, y] of [
@@ -886,7 +905,7 @@ describe("LensFlareEffect", () => {
 
     for (const threshold of [Number.MAX_VALUE, Number.POSITIVE_INFINITY]) {
       flare.threshold.value = threshold;
-      expect(flare.threshold.value).toBe(2 * sharedLimit);
+      expect(flare.threshold.value).toBe(sharedLimit / 0.75);
       engine.update();
       texture.getPixelBuffer(width / 2, height / 2, 1, 1, 0, result);
       expect(result[2]).toBe(blue);

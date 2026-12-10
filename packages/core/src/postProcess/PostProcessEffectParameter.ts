@@ -84,7 +84,10 @@ export class PostProcessEffectFloatParameter extends PostProcessEffectParameter<
    */
   override _lerp(to: number, factor: number) {
     if (factor > 0) {
-      this.value = this._needLerp && factor < 1 ? MathUtil.lerp(this.value, to, factor) : to;
+      this.value =
+        this._needLerp && factor < 1 && Number.isFinite(this.value) && Number.isFinite(to)
+          ? MathUtil.lerp(this.value, to, factor)
+          : to;
     }
   }
 }
