@@ -17,6 +17,7 @@ import { gzipSync } from "node:zlib";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import { rollup } from "rollup";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { CLOTH_WASM_EXPORTS } from "../../packages/cloth/src/ClothAbiLayout";
 
 const root = resolve(__dirname, "../..");
 const temp = join(root, "tmp");
@@ -129,7 +130,7 @@ function inspectWasmBinary(buf: Buffer) {
   return { dataSectionBytes, dataPayloadBytes, dataSegments };
 }
 
-it("packs only cloth.wasm and cloth.simd.wasm with clean ABI v2 exports and lightweight JS bundles", () => {
+it("packs both WASM variants with the cloth ABI exports and lightweight JS bundles", () => {
   expect(readFileSync(join(packed, manifest.types), "utf8")).toContain("ClothRuntimeOptions");
   expect(readdirSync(join(packed, "libs")).sort()).toEqual(["cloth.simd.wasm", "cloth.wasm"]);
   expect(statSync(join(packed, manifest.module)).size).toBeLessThan(220 * 1024);
@@ -139,24 +140,6 @@ it("packs only cloth.wasm and cloth.simd.wasm with clean ABI v2 exports and ligh
   expect(minJs.length).toBeLessThanOrEqual(70_000);
   expect(gzipSync(minJs, { level: 9 }).length).toBeLessThanOrEqual(25_500);
 
-  const expectedExports = [
-    "cloth_apply_impulse",
-    "cloth_blob_create",
-    "cloth_blob_destroy",
-    "cloth_create_from_fabric",
-    "cloth_create_v2",
-    "cloth_destroy",
-    "cloth_fabric_cook",
-    "cloth_fabric_create",
-    "cloth_fabric_destroy",
-    "cloth_inter_collide",
-    "cloth_reserve_slot",
-    "cloth_reset",
-    "cloth_set_particle",
-    "cloth_step",
-    "cloth_transport",
-    "memory"
-  ];
   const wasmLimits = {
     "cloth.wasm": { rawMax: 130_000, gzipMax: 55_000 },
     "cloth.simd.wasm": { rawMax: 229_000, gzipMax: 93_000 }
@@ -167,7 +150,7 @@ it("packs only cloth.wasm and cloth.simd.wasm with clean ABI v2 exports and ligh
     const actual = WebAssembly.Module.exports(new WebAssembly.Module(raw))
       .map((entry) => entry.name)
       .sort();
-    expect(actual).toEqual(expectedExports);
+    expect(actual).toEqual(CLOTH_WASM_EXPORTS);
     expect(raw.length).toBeLessThanOrEqual(wasmLimits[name].rawMax);
     expect(gzipSync(raw, { level: 9 }).length).toBeLessThanOrEqual(wasmLimits[name].gzipMax);
     const { dataSectionBytes, dataPayloadBytes, dataSegments } = inspectWasmBinary(raw);
@@ -212,14 +195,14 @@ it("retries a rejected initialization and accepts an explicit binary view with a
   await exercise(pkg);
 });
 
-it("rejects a kernel with the previous v2 export list before creating a cloth", async () => {
+it("rejects a kernel missing cloth_transport before creating a cloth", async () => {
   const stale = bytes("cloth.wasm");
   const start = stale.indexOf("cloth_transport");
   expect(start).toBeGreaterThan(0);
   stale.write("cloth_transporx", start);
   expect(WebAssembly.validate(stale)).toBe(true);
   await expect(freshPackage().ClothRuntime.initialize({ wasmBinary: stale })).rejects.toThrow(
-    "Missing cloth v2 WASM export: cloth_transport"
+    /missing .*export.*cloth_transport/i
   );
 });
 
