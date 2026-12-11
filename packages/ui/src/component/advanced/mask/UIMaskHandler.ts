@@ -31,7 +31,6 @@ export class UIMaskHandler implements MaskHandler {
   private readonly _read = maskReadStates(CompareFunction.Equal, 0, 0);
   private readonly _write = maskWriteStates(StencilOperation.Replace, 0, 0);
   private readonly _stencilDraw: MaskDrawState = { renderStates: this._read };
-  private readonly _elementDraw: MaskDrawState = {};
   private readonly _bitPlanes: (ResolvedUIMask | undefined)[] = [];
   private _activeBits = 0;
   private _quad?: ModelMesh;
@@ -96,25 +95,7 @@ export class UIMaskHandler implements MaskHandler {
       fragCoord.set(sx, sy, -1 - vp.x * sx, -sign - vp.y * sy);
     }
     data!.setVector4("renderElement_UIFragCoordToNDC", fragCoord);
-    return element.shaderData ? this._withElementData(data!, element.shaderData) : data!.draw;
-  }
-
-  /** Borrow the mask and element uniforms for this draw. Glyph textures and custom element values take priority. */
-  private _withElementData(clip: UIMaskShaderData, element: ShaderData): MaskDrawState {
-    const draw = this._elementDraw;
-    draw.shaderMacro = clip.draw.shaderMacro;
-    const combined = (draw.shaderData ??= new ShaderData(ShaderDataGroup.RenderElement));
-    const values = combined._propertyValueMap;
-    const maskValues = clip._propertyValueMap;
-    const elementValues = element._propertyValueMap;
-    for (const key in values) {
-      if (!(key in maskValues) && elementValues[key] == null) delete values[key];
-    }
-    Object.assign(values, maskValues);
-    for (const key in elementValues) {
-      if (elementValues[key] != null) values[key] = elementValues[key];
-    }
-    return draw;
+    return data!.draw;
   }
 
   drawStencil(context: RenderContext, _stage: string, element: RenderElement, bits: number): void {
@@ -152,10 +133,6 @@ export class UIMaskHandler implements MaskHandler {
 
   endView(): void {
     this._extended?.clearTextures();
-    const values = this._elementDraw.shaderData?._propertyValueMap;
-    if (values) {
-      for (const key in values) delete values[key];
-    }
   }
 
   destroy(): void {

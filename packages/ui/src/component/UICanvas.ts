@@ -364,11 +364,13 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       }
       const maskChain = renderer._maskChain;
       // 【Mask】 step 03 · 绘制准备时按当前视图解析祖先遮罩。
-      maskChain.resolve(vp, clipVersion, overlayOrigin);
-      const inside = maskChain.insideBounds;
-      if (inside.x > inside.z || inside.y > inside.w) {
-        i = Math.max(i, maskChain.culledEnd - 1);
-        continue;
+      const inside = maskChain.depth ? maskChain.insideBounds : null;
+      if (inside) {
+        maskChain.resolve(vp, clipVersion, overlayOrigin);
+        if (inside.x > inside.z || inside.y > inside.w) {
+          i = Math.max(i, maskChain.culledEnd - 1);
+          continue;
+        }
       }
       const material = renderer._getEffectiveMaterial();
       const subShader = renderer._getRenderSubShader(camera, material);
@@ -381,12 +383,14 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         projectBounds(worldBounds, vp, bounds, overlayOrigin);
         if (overlay && (bounds.x > width || bounds.z < 0 || bounds.y > height || bounds.w < 0)) continue;
 
-        const left = Math.max(bounds.x, inside.x),
-          bottom = Math.max(bounds.y, inside.y);
-        const right = Math.min(bounds.z, inside.z),
-          top = Math.min(bounds.w, inside.w);
-        if (left > right || bottom > top) continue;
-        bounds.set(left, bottom, right, top);
+        if (inside) {
+          const left = Math.max(bounds.x, inside.x),
+            bottom = Math.max(bounds.y, inside.y);
+          const right = Math.min(bounds.z, inside.z),
+            top = Math.min(bounds.w, inside.w);
+          if (left > right || bottom > top) continue;
+          bounds.set(left, bottom, right, top);
+        } else if (bounds.x > bounds.z || bounds.y > bounds.w) continue;
       }
       const start = renderElements.length;
       renderer._prepareRender(context, this);
@@ -399,7 +403,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           element.subShader = selected;
         }
         // 【Mask】 step 05 · 保存当前视图的遮罩数据和模式，由 UIMaskHandler 在实际绘制时消费。
-        element._mask = prepareUIMask(element, maskChain, overlay);
+        element._mask = inside ? prepareUIMask(element, maskChain, overlay) : undefined;
         element.priority = this.sortOrder;
         element.distanceForSort = this._sortDistance;
         renderElements[next++] = element;
@@ -411,6 +415,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           bounds.set(leftEdge, bottomEdge, rightEdge, topEdge);
         } else if (!enableFrustumCulling) {
           projectBounds(worldBounds, vp, bounds, overlayOrigin);
+          const inside = maskChain.insideBounds;
           bounds.set(
             Math.max(leftEdge, inside.x, bounds.x),
             Math.max(bottomEdge, inside.y, bounds.y),
@@ -424,7 +429,17 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
 
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
-    UIBatchSorter.sort(renderElements);
+    // Overlay receivers with one material, texture and mask plan already share a sort depth in hierarchy order.
+    const first = renderElements[0];
+    if (
+      !overlay ||
+      renderElements.some(
+        (element) =>
+          element.material !== first.material || element.texture !== first.texture || element._mask !== first._mask
+      )
+    ) {
+      UIBatchSorter.sort(renderElements);
+    }
     (engine as any)._batcherManager.batch(renderElements, batchedRenderElements);
     for (let i = 0, n = batchedRenderElements.length; i < n; i++) {
       batchedRenderElements[i].subDistancePriority = i;

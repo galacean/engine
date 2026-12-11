@@ -1,5 +1,7 @@
 import { Matrix, Vector2, Vector4 } from "@galacean/engine";
 import type { UIMask } from "../UIMask";
+import { UIMaskMode } from "../../../enums/UIMaskMode";
+import { UIMaskShape } from "../../../enums/UIMaskShape";
 import { ResolvedUIMask } from "./ResolvedUIMask";
 import type { UIMaskDraw, UIMaskPassPlan } from "./UIMaskPassPlan";
 import { UIMaskShaderData } from "./UIMaskShaderData";
@@ -21,6 +23,9 @@ export class UIMaskChain {
   private readonly _plane = new ResolvedUIMask();
   private _version = -1;
   private _shaderVersion = -1;
+  private _rectTransformVersion = -1;
+  private _rectOriginX = 0;
+  private _rectOriginY = 0;
 
   constructor(
     readonly parent: UIMaskChain | null,
@@ -45,7 +50,17 @@ export class UIMaskChain {
       this.culledEnd = parent.culledEnd;
       if (!this.culledEnd) {
         const plane = this._plane;
-        const valid = plane.resolve(this._mask!, vp, overlayOrigin);
+        const mask = this._mask!;
+        const reuse = overlayOrigin && this._hasOverlayRect(overlayOrigin);
+        const valid = reuse || plane.resolve(mask, vp, overlayOrigin);
+        if (!reuse) {
+          this._rectTransformVersion =
+            valid && overlayOrigin && mask.shape === UIMaskShape.Rect ? mask.entity._updateFlagManager.version : -1;
+          if (overlayOrigin) {
+            this._rectOriginX = overlayOrigin.x;
+            this._rectOriginY = overlayOrigin.y;
+          }
+        }
         if (!plane.outside) {
           const b = plane.bounds;
           bounds.set(
@@ -71,6 +86,23 @@ export class UIMaskChain {
       else this._shaderCache?.clearTextures();
       this._shaderVersion = version;
     }
+  }
+
+  /** Vertical overlay rays have the same projected XY at every depth. Reject on the nearest fresh rectangle. */
+  rejectsOverlayPoint(x: number, y: number, origin: Vector2): boolean {
+    return this._hasOverlayRect(origin) && this._plane.contains(x, y, null) === this._plane.outside;
+  }
+
+  private _hasOverlayRect(origin: Vector2): boolean {
+    const mask = this._mask!;
+    return (
+      this._rectTransformVersion >= 0 &&
+      this._rectOriginX === origin.x &&
+      this._rectOriginY === origin.y &&
+      mask.shape === UIMaskShape.Rect &&
+      this._plane.outside === (mask.mode === UIMaskMode.VisibleOutside) &&
+      this._rectTransformVersion === mask.entity._updateFlagManager.version
+    );
   }
 
   /** Picking uses the trimmed Sprite geometry. */

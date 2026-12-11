@@ -117,7 +117,9 @@ export class RenderQueue {
           continue;
         }
 
-        const renderElementShaderData = mask?.shaderData ?? curElement.shaderData;
+        const maskData = mask?.shaderData;
+        const renderElementShaderData = curElement.shaderData ?? maskData;
+        const maskFallback = curElement.shaderData && maskData;
 
         const switchProgram = program.bind();
         const switchRenderCount = renderCount !== program._uploadRenderCount;
@@ -132,7 +134,7 @@ export class RenderQueue {
           program.uploadAll(program.rendererUniformBlock, rendererData);
           program._uploadRendererId = isInstanced ? -1 : rendererId;
           program.uploadAll(program.materialUniformBlock, materialData);
-          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
+          renderElementShaderData && program.uploadRenderElement(renderElementShaderData, maskFallback);
           // UnGroup textures should upload default value, texture uint maybe change by logic of texture bind
           program.uploadUnGroupTextures();
           program._uploadSceneId = sceneId;
@@ -172,14 +174,21 @@ export class RenderQueue {
             program.uploadTextures(program.materialUniformBlock, materialData);
           }
 
-          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
+          renderElementShaderData && program.uploadRenderElement(renderElementShaderData, maskFallback);
 
           // We only consider switchProgram case, because UnGroup texture's value is always default
           if (switchProgram) {
             program.uploadUnGroupTextures();
           }
         }
-        program.uploadMultiGroupUniforms(sceneData, cameraData, rendererData, materialData, renderElementShaderData);
+        program.uploadMultiGroupUniforms(
+          sceneData,
+          cameraData,
+          rendererData,
+          materialData,
+          renderElementShaderData,
+          maskFallback
+        );
 
         // Apply render state
         renderState._applyStates(

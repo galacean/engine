@@ -47,7 +47,7 @@ export class UIRenderer extends Renderer implements IGraphics {
 
   /** @internal */
   override get _maskType(): MaskType {
-    return MaskType.UI;
+    return this._maskChain.depth ? MaskType.UI : MaskType.None;
   }
 
   /** @internal World bounds of the geometry submitted for this view. */
@@ -301,6 +301,15 @@ export class UIRenderer extends Renderer implements IGraphics {
     overlayOrigin: Vector2 | undefined,
     clipVersion: number
   ): boolean {
+    const maskChain = this._maskChain;
+    if (
+      maskChain.depth &&
+      overlayOrigin &&
+      ray.direction.x === 0 &&
+      ray.direction.y === 0 &&
+      maskChain.rejectsOverlayPoint(ray.origin.x - overlayOrigin.x, ray.origin.y - overlayOrigin.y, overlayOrigin)
+    )
+      return false;
     const transform = <UITransform>this._transformEntity!.transform;
     const normal = UIRenderer._tempNormal;
     const localPosition = UIRenderer._tempVec31;
@@ -318,7 +327,6 @@ export class UIRenderer extends Renderer implements IGraphics {
       const hitPointWorld = ray.getPoint(curDistance, UIRenderer._tempVec30);
       const overlay = minDistance === -Infinity;
       if (!this._hitTest(localPosition)) return false;
-      const maskChain = this._maskChain;
       if (maskChain.depth) {
         // 【Mask】 拾取路径同步检查 Forward 裁剪支持度与遮罩几何包含关系，保证被裁掉或跳过绘制的区域无法命中。
         const material = this._getEffectiveMaterial();

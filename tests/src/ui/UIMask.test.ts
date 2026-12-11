@@ -1,7 +1,9 @@
 import type { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskHandler";
+import { UIHitResult } from "@galacean/engine-ui/src/input/UIHitResult";
 import {
   Camera,
   Font,
+  Layer,
   Logger,
   MaskType,
   MSAASamples,
@@ -12,7 +14,7 @@ import {
   SpriteRenderer,
   Texture2D
 } from "@galacean/engine-core";
-import { Matrix, Vector4 } from "@galacean/engine-math";
+import { Matrix, Ray, Vector4 } from "@galacean/engine-math";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskMode, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -301,6 +303,36 @@ describe("UIMask core", () => {
       expect(covered.indexOf(true)).toBe(owner);
       for (const tile of tiles) tile.enabled = true;
     }
+  });
+
+  it("refreshes an Overlay mask between raycasts in the same frame", async () => {
+    const f = await createFixture();
+    const parent = f.ui.createChild("parent");
+    const mask = addMask(parent, 20, 20);
+    const image = addImage(f, mask.entity, 128, 128);
+    render(f);
+
+    const canvas = f.ui.getComponent(UICanvas)!;
+    const ray = new Ray();
+    const hit = new UIHitResult();
+    ray.direction.set(0, 0, -1);
+    const pick = (x: number) => {
+      ray.origin.set(x, 64, 0);
+      canvas._raycast(ray, hit, Infinity, Layer.Everything);
+      return hit.component;
+    };
+
+    expect(pick(90)).toBeNull();
+    parent.transform.setPosition(32, 0, 0);
+    expect(pick(90)).toBe(image);
+    expect(pick(64)).toBeNull();
+    (mask.entity.transform as UITransform).size.x = 8;
+    expect(pick(90)).toBeNull();
+    mask.mode = UIMaskMode.VisibleOutside;
+    expect(pick(90)).toBe(image);
+    expect(pick(96)).toBeNull();
+    setSpriteMask(mask, null);
+    expect(pick(96)).toBe(image);
   });
 
   it("picks the rendered horizontal edge of a tilted mask under perspective", async () => {

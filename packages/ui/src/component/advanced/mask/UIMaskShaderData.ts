@@ -1,8 +1,9 @@
 import {
+  Matrix,
   ShaderData,
   ShaderDataGroup,
-  ShaderProperty,
   ShaderMacro,
+  ShaderProperty,
   Vector4,
   type MaskDrawState
 } from "@galacean/engine";
@@ -10,17 +11,20 @@ import type { ResolvedUIMask } from "./ResolvedUIMask";
 
 export const maxUIMaskDepth = 8;
 const rectSlots = new Uint8Array(3);
+const rectAxes = ["x", "y", "z"] as const;
+const rectMatrices = rectAxes.map((_, i) => ShaderProperty.getByName(`renderElement_UIMaskRect${i}`));
 const folded = new Vector4();
 const compactTexture = ShaderProperty.getByName("renderElement_UIMaskTexture");
+const spriteMatrix = ShaderProperty.getByName("renderElement_UIMaskSprite");
 const textures = Array.from({ length: maxUIMaskDepth }, (_, i) =>
   ShaderProperty.getByName(`renderElement_UIExtendedTexture${i}`)
 );
 
-/** Both shader variants read the inverse homography and sampling parameters from the same packed plane. */
+/** Per-chain compact uniforms and the handler's reusable eight-plane fallback. */
 export class UIMaskShaderData extends ShaderData {
   readonly draw: MaskDrawState;
-  private readonly _planes: Float32Array;
-  private readonly _uvs?: Float32Array;
+  private readonly _compact?: { matrices: Matrix[]; directions: Vector4; rectCount: number };
+  private readonly _extended?: { matrices: Float32Array; uvs: Float32Array };
 
   constructor(extended = false) {
     super(ShaderDataGroup.RenderElement);
@@ -28,11 +32,16 @@ export class UIMaskShaderData extends ShaderData {
       shaderData: this,
       shaderMacro: ShaderMacro.getByName(extended ? "RENDERER_UI_MASK_EXTENDED" : "RENDERER_UI_MASK")
     };
-    this._planes = new Float32Array((extended ? maxUIMaskDepth : 4) * 16);
-    this.setFloatArray("renderElement_UIMaskPlanes", this._planes);
     if (extended) {
-      this._uvs = new Float32Array(maxUIMaskDepth * 4);
-      this.setFloatArray("renderElement_UIExtendedUVs", this._uvs);
+      const matrices = new Float32Array(maxUIMaskDepth * 16);
+      const uvs = new Float32Array(maxUIMaskDepth * 4);
+      this._extended = { matrices, uvs };
+      this.setFloatArray("renderElement_UIExtendedPlanes", matrices);
+      this.setFloatArray("renderElement_UIExtendedUVs", uvs);
+    } else {
+      const directions = new Vector4();
+      this._compact = { matrices: [], directions, rectCount: 0 };
+      this.setVector4("renderElement_UIMaskDirections", directions);
     }
   }
 
@@ -56,46 +65,65 @@ export class UIMaskShaderData extends ShaderData {
     const hasFolded = folded.x !== -Infinity;
     if (!planes.length || (hasFolded && rectCount === rectSlots.length)) return null;
     cache ??= new UIMaskShaderData();
-    for (let i = 0; i < rectSlots.length; i++) cache._setPlane(i, i < rectCount ? planes[rectSlots[i]] : undefined);
+    const compact = cache._compact!;
+    const { matrices, directions } = compact;
+    directions.set(0, 0, 0, sprite ? (sprite.outside ? -1 : 1) : 0);
+    let slot = 0;
     if (hasFolded) {
       const sx = 1 / (folded.z - folded.x),
         sy = 1 / (folded.w - folded.y);
+      const m = (matrices[0] ??= new Matrix());
       // Screen XY maps directly into the intersection of all axis-aligned Inside rectangles.
-      const offset = rectCount * 16;
-      const packed = cache._planes;
-      packed.fill(0, offset, offset + 16);
-      packed[offset] = sx;
-      packed[offset + 5] = sy;
-      packed[offset + 8] = -folded.x * sx;
-      packed[offset + 9] = -folded.y * sy;
-      packed[offset + 10] = packed[offset + 15] = 1;
+      // prettier-ignore
+      m.set(sx, 0, 0, 0, 0, sy, 0, 0, -folded.x * sx, -folded.y * sy, 1, 0, 0, 0, 0, 0);
+      cache.setMatrix(rectMatrices[0], m);
+      directions.x = 1;
+      slot++;
     }
-    cache._setPlane(3, sprite);
+    for (let i = 0; i < rectCount; i++, slot++) {
+      const plane = planes[rectSlots[i]];
+      const m = (matrices[slot] ??= new Matrix());
+      cache.setMatrix(rectMatrices[slot], m.copyFrom(plane.inverse));
+      directions[rectAxes[slot]] = plane.outside ? -1 : 1;
+    }
+    for (let i = slot; i < compact.rectCount; i++) cache.setMatrix(rectMatrices[i], null!);
+    compact.rectCount = slot;
+    const sampling = sprite?.sprite;
+    if (sampling) {
+      const m = (matrices[3] ??= new Matrix());
+      cache.setMatrix(spriteMatrix, m.copyFrom(sprite!.inverse));
+      cache.setVector4("renderElement_UIMaskUV", sampling.uv);
+      cache.setVector4("renderElement_UIMaskSampling", sampling.sampling);
+    } else if (cache.getMatrix(spriteMatrix)) {
+      cache.setMatrix(spriteMatrix, null!);
+      cache.setVector4("renderElement_UIMaskUV", null!);
+      cache.setVector4("renderElement_UIMaskSampling", null!);
+    }
+    cache.setTexture(compactTexture, sampling?.texture ?? null);
     return cache;
   }
 
   extended(planes: readonly ResolvedUIMask[]): this {
-    for (let i = 0; i < maxUIMaskDepth; i++) this._setPlane(i, planes[i]);
+    const { matrices, uvs } = this._extended!;
+    for (let slot = 0; slot < maxUIMaskDepth; slot++) {
+      const plane = planes[slot];
+      const sprite = plane?.sprite;
+      const offset = 16 * slot;
+      this.setTexture(textures[slot], sprite?.texture ?? null);
+      if (plane) matrices.set(plane.inverse.elements, offset);
+      if (sprite) {
+        sprite.uv.copyToArray(uvs, 4 * slot);
+        sprite.sampling.copyToArray(matrices, offset + 12);
+      }
+      const type = sprite ? 2 : 1;
+      matrices[offset + 15] = plane ? (plane.outside ? -type : type) : 0;
+    }
     return this;
   }
 
   clearTextures(): void {
-    if (this._uvs) {
+    if (this._extended) {
       for (const property of textures) this.setTexture(property, null);
     } else this.setTexture(compactTexture, null);
-  }
-
-  private _setPlane(slot: number, plane?: ResolvedUIMask): void {
-    const offset = 16 * slot;
-    const sprite = plane?.sprite;
-    if (this._uvs || slot === 3) this.setTexture(this._uvs ? textures[slot] : compactTexture, sprite?.texture ?? null);
-    if (plane) this._planes.set(plane.inverse.elements, offset);
-    if (sprite) {
-      if (this._uvs) sprite.uv.copyToArray(this._uvs, 4 * slot);
-      else this.setVector4("renderElement_UIMaskUV", sprite.uv);
-      sprite.sampling.copyToArray(this._planes, offset + 12);
-    }
-    const type = sprite ? 2 : 1;
-    this._planes[offset + 15] = plane ? (plane.outside ? -type : type) : 0;
   }
 }
