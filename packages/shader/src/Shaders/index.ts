@@ -18,6 +18,7 @@ import Pipeline_ShadowCaster from "./Pipeline/ShadowCaster.shader";
 import PostProcess_Bloom from "./PostProcess/Bloom.shader";
 import PostProcess_FinalAntiAliasing from "./PostProcess/FinalAntiAliasing.shader";
 import PostProcess_FinalSRGB from "./PostProcess/FinalSRGB.shader";
+import PostProcess_LensFlare from "./PostProcess/LensFlare.shader";
 import PostProcess_Uber from "./PostProcess/Uber.shader";
 import Sky_BackgroundTexture from "./Sky/BackgroundTexture.shader";
 import Sky_SkyProcedural from "./Sky/SkyProcedural.shader";
@@ -49,6 +50,7 @@ export const shaders: IShaderSource[] = [
   { source: PostProcess_Bloom, path: "Shaders/PostProcess/Bloom.shader" },
   { source: PostProcess_FinalAntiAliasing, path: "Shaders/PostProcess/FinalAntiAliasing.shader" },
   { source: PostProcess_FinalSRGB, path: "Shaders/PostProcess/FinalSRGB.shader" },
+  { source: PostProcess_LensFlare, path: "Shaders/PostProcess/LensFlare.shader" },
   { source: PostProcess_Uber, path: "Shaders/PostProcess/Uber.shader" },
   { source: Sky_BackgroundTexture, path: "Shaders/Sky/BackgroundTexture.shader" },
   { source: Sky_SkyProcedural, path: "Shaders/Sky/SkyProcedural.shader" },
