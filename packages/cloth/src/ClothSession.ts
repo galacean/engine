@@ -176,7 +176,7 @@ export function sampleSessionPins(session: ClothSession, snap: boolean): boolean
   );
 }
 
-export function sampleSessionTargets(session: ClothSession, snap: boolean, snapFrom = session.targets.length): boolean {
+export function sampleSessionTargets(session: ClothSession, snap: boolean): boolean {
   if (!session.targets.length) return false;
   const skin = (session.renderer as SkinnedMeshRenderer).skin;
   if (!skin) throw new Error("Cloth skinned targets require a skin.");
@@ -187,8 +187,7 @@ export function sampleSessionTargets(session: ClothSession, snap: boolean, snapF
     skin,
     session.skinMats,
     snap,
-    session.simFrame,
-    snapFrom
+    session.simFrame
   );
 }
 
@@ -228,21 +227,21 @@ export function configureTargets(
     session.topology.renderMap,
     config,
     inactiveSet,
-    writeFrom
+    writeFrom,
+    constrainedCount
   );
 }
 
-export function syncBlendTargets(session: ClothSession): number {
+export function syncBlendTargets(session: ClothSession): boolean {
   const wantFull = wantsFullBlendTargets(session);
-  if (wantFull === session.fullBlendTargets) return session.targets.length;
+  if (wantFull === session.fullBlendTargets) return false;
   if (wantFull) {
-    const prevLen = session.targets.length;
-    configureTargets(session, session.targetConfig, session.pins, prevLen);
-    return prevLen;
+    configureTargets(session, session.targetConfig, session.pins, session.targets.length);
+    return true;
   }
   session.targets.length = session.constrainedTargetCount;
   session.fullBlendTargets = false;
-  return session.targets.length;
+  return false;
 }
 
 export function applyPoseInit(
@@ -419,8 +418,8 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
     writeSimFrame(session.instance.acquireViews(), simFrame, session.prevFrame!);
   }
   const pinsMoved = sampleSessionPins(session, false);
-  const snapFrom = syncBlendTargets(session);
-  const targetsMoved = sampleSessionTargets(session, false, snapFrom);
+  const expandedTargets = syncBlendTargets(session);
+  const targetsMoved = sampleSessionTargets(session, expandedTargets) || expandedTargets;
   const refMoved = simFrame ? !simFramesEqual(session.prevFrame!, simFrame) : sampleRef(session);
   const ext = owner.externalForce;
   const anchorsMoved = pinsMoved || targetsMoved || refMoved || ext.x !== 0 || ext.y !== 0 || ext.z !== 0;

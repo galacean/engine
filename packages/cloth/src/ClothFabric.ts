@@ -391,7 +391,13 @@ export function buildTargetList(
   if (!cfg && !inactiveSet && !fillAll) return { targets: [], constrainedCount: 0, inactiveSet: null };
   checkTargetLengths(cfg, top.renderMap.length);
   const first = new Int32Array(top.localPositions.length / 3).fill(-1);
-  const pinned = new Set(pins.map((p) => p.particle));
+  const pinned = new Set<number>();
+  const hardPinned = new Set<number>();
+  for (let i = 0; i < pins.length; i++) {
+    const pin = pins[i];
+    pinned.add(pin.particle);
+    if (pin.weight >= 1) hardPinned.add(pin.particle);
+  }
   const targets: number[] = [];
   const freeTargets: number[] = [];
   for (let i = 0; i < top.renderMap.length; i++) {
@@ -413,10 +419,8 @@ export function buildTargetList(
         throw new Error(`Conflicting cloth constraints on welded vertices ${prev} and ${i}.`);
     } else {
       first[id] = i;
-      if (!pinned.has(id)) {
-        if (max !== Infinity || rad > 0) targets.push(i);
-        else if (fillAll) freeTargets.push(i);
-      }
+      if (!pinned.has(id) && (max !== Infinity || rad > 0)) targets.push(i);
+      else if (fillAll && !hardPinned.has(id)) freeTargets.push(i);
     }
   }
   const constrainedCount = targets.length;

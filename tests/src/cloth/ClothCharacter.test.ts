@@ -981,3 +981,88 @@ it("applies same-frame addImpulse immediately after releasing pins or rigid skin
   expect(pts[0].x).toBeCloseTo(1 / 240, 4);
   expect(pts[1].x - 1).toBeCloseTo(1 / 240, 4);
 });
+
+it("does not freeze soft-pinned vertices when blendWeight < 1 and keeps pin precedence at blendWeight === 1", () => {
+  const r = root.addComponent(SkinnedMeshRenderer),
+    c = fabric(r, mesh(xyz, [0, 0, 0]));
+  const bone = root.createChild(),
+    skin = new Skin("soft-pin-blend");
+  skin.bones = [bone];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.damping = 0;
+  c.setPins([
+    { vertex: 0, weight: 1 },
+    { vertex: 1, weight: 0.5 }
+  ]);
+  c.setSkinnedConstraints({ maxDistances: [Infinity, 0.01, Infinity] });
+  c.blendWeight = 0;
+  step();
+
+  bone.transform.position.x = 0.5;
+  step();
+  const atZero = positions(r);
+  expect(atZero[0].x).toBeCloseTo(0, 4);
+  expect(atZero[1].x).toBeCloseTo(1.5, 4);
+  expect(atZero[2].x).toBeCloseTo(0.5, 4);
+
+  c.blendWeight = 1;
+  bone.transform.position.x = 0.2;
+  step();
+  expect(c["_session"]!.targets.length).toBe(0);
+
+  bone.transform.position.x = 1.5;
+  step();
+  expect(positions(r)[1].x).toBeLessThan(1.1);
+});
+
+it("snaps all targets uniformly when switching blendWeight from 1 to < 1 on a partial frame", () => {
+  const r = root.addComponent(SkinnedMeshRenderer),
+    c = fabric(r, mesh(xyz, [0, 0, 0]));
+  const bone = root.createChild(),
+    skin = new Skin("blend-time-sync");
+  skin.bones = [bone];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.solverFrequency = 240;
+  c.damping = 0;
+  c.setSkinnedConstraints({ maxDistances: [0, 2, Infinity] });
+  c.blendWeight = 1;
+  step(1 / 60);
+
+  bone.transform.position.x = 0.8;
+  c.blendWeight = 0;
+  step(0.016);
+  const p1 = positions(r);
+  expect(p1[0].x).toBeCloseTo(0.8, 4);
+  expect(p1[1].x - 1).toBeCloseTo(0.8, 4);
+  expect(p1[2].x).toBeCloseTo(0.8, 4);
+  expect(Math.abs(p1[0].x - p1[2].x)).toBeLessThan(1e-4);
+
+  bone.transform.position.x = 1.6;
+  step(0.016);
+  const p2 = positions(r);
+  expect(p2[0].x).toBeGreaterThan(1.3);
+  expect(p2[0].x).toBeLessThan(1.59);
+  expect(Math.abs(p2[0].x - p2[2].x)).toBeLessThan(1e-4);
+  expect(Math.abs(p2[1].x - 1 - p2[0].x)).toBeLessThan(1e-4);
+});
+
+it("syncs same-frame setTotalMass and solverFrequency before addImpulse", () => {
+  const r = root.addComponent(MeshRenderer),
+    c = fabric(r, mesh());
+  c.solverFrequency = 240;
+  c.damping = 0;
+  c.setTotalMass(3);
+  step(1 / 240);
+
+  c.setTotalMass(30);
+  c.addImpulse(new Vector3(10, 0, 0));
+  step(1 / 240);
+  expect(positions(r)[0].x).toBeCloseTo(1 / 240, 4);
+
+  c.solverFrequency = 120;
+  c.addImpulse(new Vector3(10, 0, 0));
+  step(1 / 120);
+  expect(positions(r)[0].x).toBeCloseTo(1 / 240 + 2 / 120, 4);
+});

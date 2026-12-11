@@ -52,6 +52,12 @@ export function applySessionImpulse(
   position: Readonly<Vector3> | undefined,
   radius: number
 ): void {
+  const owner = session.owner;
+  if (!(owner.solverFrequency > 0 && Number.isFinite(owner.solverFrequency)))
+    throw new Error("Cloth solverFrequency must be finite and positive.");
+  const params = session.instance.acquireViews().params;
+  params[AbiLayout.PARAM_DENSITY] = owner.surfaceDensity;
+  params[AbiLayout.PARAM_FREQUENCY] = owner.solverFrequency;
   let { x: ix, y: iy, z: iz } = impulse;
   let px = position?.x ?? 0;
   let py = position?.y ?? 0;

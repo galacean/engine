@@ -11,6 +11,7 @@ import {
 } from "@galacean/engine";
 import {
   Cloth,
+  ClothBoxCollider,
   ClothCapsuleCollider,
   ClothRuntime,
   ClothSimulationSpace,
@@ -709,5 +710,63 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     e2.destroy();
     capEnt.destroy();
     m2.destroy();
+  });
+
+  it("catches an advancing 20 mm box front face on a sub-threshold cloth at an offset origin", () => {
+    const m = new ModelMesh(engine);
+    m.setPositions([new Vector3(0.123, 0, 0), new Vector3(0.123, 0.2, 0), new Vector3(0.123, 0, 0.2)]);
+    m.setIndices(new Uint16Array([0, 1, 2]));
+    m.addSubMesh(0, 3, MeshTopology.Triangles);
+    m.uploadData(true);
+
+    const { entity: clothEnt, cloth } = createCloth(m);
+    cloth.gravity.set(0, 0, 0);
+    cloth.damping = 0;
+    cloth.continuousCollision = true;
+    cloth.collisionMargin = 0;
+    cloth.solverFrequency = 240;
+
+    const boxEnt = root.createChild("offset-box");
+    boxEnt.transform.setPosition(0.1, 0, 0);
+    const box = boxEnt.addComponent(ClothBoxCollider);
+    box.size.set(0.02, 1, 1);
+    box.friction = 0;
+    cloth.colliders = [box];
+
+    stepScene(1 / 60);
+    boxEnt.transform.position.x = 0.102;
+    stepScene(1 / 60);
+    boxEnt.transform.position.x = 0.157;
+    stepScene(1 / 60);
+
+    expect(firstVertex(cloth).x).toBeGreaterThanOrEqual(0.167 - 1e-3);
+    clothEnt.destroy();
+    boxEnt.destroy();
+    m.destroy();
+  });
+
+  it("keeps world-space gravity aligned when a Local simulation frame rotates continuously", () => {
+    const m = new ModelMesh(engine);
+    m.setPositions([new Vector3(0, 0, 0), new Vector3(0.2, 0, 0), new Vector3(0, 0.2, 0)]);
+    m.setIndices(new Uint16Array([0, 1, 2]));
+    m.addSubMesh(0, 3, MeshTopology.Triangles);
+    m.uploadData(true);
+
+    const { entity, cloth } = createCloth(m);
+    cloth.simulationSpace = ClothSimulationSpace.Local;
+    cloth.gravity.set(0, -9.81, 0);
+    cloth.damping = 0;
+    cloth.solverFrequency = 240;
+
+    for (let i = 1; i <= 60; i++) {
+      entity.transform.setRotation(0, 0, i * 1.5);
+      stepScene(1 / 60);
+    }
+
+    const p0 = firstVertex(cloth);
+    expect(Math.abs(p0.x)).toBeLessThan(5e-4);
+    expect(p0.y).toBeLessThan(-4.5);
+    entity.destroy();
+    m.destroy();
   });
 });
