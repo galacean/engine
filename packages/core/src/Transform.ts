@@ -235,8 +235,15 @@ export class Transform extends Component implements ICloneHook<Transform> {
       if (parent) {
         // Clear ancestor WorldScale dirty flags on both paths.
         const parentLossyWorldScale = parent.lossyWorldScale;
-        if (parent._getWorldUniformScaling()) {
-          Vector3.multiply(parentLossyWorldScale, this._scale, this._lossyWorldScale);
+        const scale = this._scale;
+        if (
+          parent._getWorldUniformScaling() ||
+          (this._isLocalRotationIdentity() &&
+            Math.abs(scale.x) >= MathUtil.zeroTolerance &&
+            Math.abs(scale.y) >= MathUtil.zeroTolerance &&
+            Math.abs(scale.z) >= MathUtil.zeroTolerance)
+        ) {
+          Vector3.multiply(parentLossyWorldScale, scale, this._lossyWorldScale);
         } else {
           const scaleMat = this._getScaleMatrix();
           const e = scaleMat.elements;
@@ -807,6 +814,15 @@ export class Transform extends Component implements ICloneHook<Transform> {
         children[i].transform?._updateAllWorldFlag(flags);
       }
     }
+  }
+
+  private _isLocalRotationIdentity(): boolean {
+    if (this._isContainDirtyFlag(TransformModifyFlags.LocalQuat)) {
+      const rotation = this._rotation;
+      return rotation.x === 0 && rotation.y === 0 && rotation.z === 0;
+    }
+    const q = this._rotationQuaternion;
+    return q.x === 0 && q.y === 0 && q.z === 0 && (q.w === 1 || q.w === -1);
   }
 
   private _getScaleMatrix(): Matrix3x3 {
