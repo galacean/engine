@@ -34,9 +34,6 @@ export class SpriteMask extends Renderer implements ISpriteRenderer {
   /** @internal */
   @ignoreClone
   _subChunk: SubPrimitiveChunk;
-  /** @internal */
-  @ignoreClone
-  _maskIndex: number = -1;
 
   @ignoreClone
   private _sprite: Sprite | null = null;
@@ -214,7 +211,7 @@ export class SpriteMask extends Renderer implements ISpriteRenderer {
    */
   override _onEnableInScene(): void {
     super._onEnableInScene();
-    (this.scene!._maskManager.getMaskHandler(MaskType.Sprite) as SpriteMaskHandler).add(this);
+    (this.scene!._maskManager.getMaskHandler(MaskType.Sprite) as SpriteMaskHandler).masks.add(this);
   }
 
   /**
@@ -222,7 +219,7 @@ export class SpriteMask extends Renderer implements ISpriteRenderer {
    */
   override _onDisableInScene(): void {
     super._onDisableInScene();
-    (this.scene!._maskManager.getMaskHandler(MaskType.Sprite) as SpriteMaskHandler).remove(this);
+    (this.scene!._maskManager.getMaskHandler(MaskType.Sprite) as SpriteMaskHandler).masks.delete(this);
   }
 
   /**

@@ -225,15 +225,15 @@ describe("UIMask core", () => {
     text.color.set(0, 1, 0, 1);
 
     render(f);
-    const clip = image._maskChain.renderData;
-    expect(clip.shaderCache?.shaderData.getTexture("renderElement_UIMaskTexture")).toBe(sprite.texture);
+    const clip = image._maskChain;
+    expect(clip.shaderData?.getTexture("renderElement_UIMaskTexture")).toBe(sprite.texture);
 
     // Switch back to Rect -> stale texture reference cleared on both plane and shaderData,
     // and Text glyphs render strictly inside the 40x40 mask ([44..84]).
     mask.shape = UIMaskShape.Rect;
     render(f);
-    expect(clip.shaderCache?.shaderData.getTexture("renderElement_UIMaskTexture")).toBeNull();
-    expect(clip.planes[0].sprite?.texture).toBeNull();
+    expect(clip.shaderData?.getTexture("renderElement_UIMaskTexture")).toBeNull();
+    expect(clip.planes[0].sprite).toBeNull();
     const frame = new Uint8Array(128 * 128 * 4);
     const gl = f.engine._hardwareRenderer.gl;
     gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, frame);
@@ -348,7 +348,7 @@ describe("UIMask core", () => {
     const image = addImage(f, farOutside.entity, 60, 60);
     image.entity.transform.setPosition(0, 0, 16); // world z = -9 (axial depth 19 < far 20)
     render(f);
-    expect(image._maskChain.renderData.planes).toHaveLength(1);
+    expect(image._maskChain.planes).toHaveLength(1);
     expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
     expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
 
@@ -370,13 +370,13 @@ describe("UIMask core", () => {
     image.entity.parent = child.entity;
     image.entity.transform.setPosition(0, 0, 0);
     render(f);
-    const clip = image._maskChain.renderData;
+    const clip = image._maskChain;
     const uniforms = clip.shaderData!;
     expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(f.sprite.texture);
     (child.entity.transform as UITransform).size.set(0, 0);
     render(f);
-    expect(image._maskChain.renderData).toBe(clip);
-    expect(clip.hasShaderClip).toBe(false);
+    expect(image._maskChain).toBe(clip);
+    expect(clip.shaderData).toBeNull();
     expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBeNull();
   });
 });

@@ -14,13 +14,8 @@ import { UICanvas } from "../UICanvas";
 import { UITransform } from "../UITransform";
 
 /**
- * Intersects descendant graphics and pointer hits with a shape on this entity's XY plane.
- *
- * @remarks Built-in Image and Text passes use Shader clipping with a Stencil fallback in Forward.
- * Custom passes opt into Shader clipping with `uiMask = "Shader"` and call `clipUI()` from
- * `ShaderLibrary/UI/MaskClip.glsl` under `RENDERER_UI_MASK`. Keep custom clips within three
- * effective rectangles and one Sprite mask. All transparent Forward passes of an Overlay
- * element share one clipping mode. See the engine-ui README for the integration steps.
+ * Clips descendant graphics and pointer hits to a shape on this entity's XY plane.
+ * See the engine-ui README for integrating custom Forward and DepthOnly shader passes.
  */
 @dependentComponents(UITransform, DependentMode.AutoAdd)
 export class UIMask extends Component {
@@ -34,7 +29,9 @@ export class UIMask extends Component {
   @ignoreClone
   private _sprite: Sprite | null = null;
   @ignoreClone
-  private _onSpriteChange?: (flag?: number) => void;
+  private readonly _onSpriteChange = (flag?: number) => {
+    if (flag === SpriteModifyFlags.destroy) this.sprite = null;
+  };
   private _alphaThreshold = 0.5;
 
   /** Sprite used for alpha clipping when `shape` is `UIMaskShape.Sprite`. */
@@ -46,15 +43,12 @@ export class UIMask extends Component {
     const previous = this._sprite;
     if (previous === value) return;
     if (previous) {
-      previous._updateFlagManager.removeListener(this._onSpriteChange!);
+      previous._updateFlagManager.removeListener(this._onSpriteChange);
       this._addResourceReferCount(previous, -1);
     }
     if (value) {
       this._retainOwnedResource(value);
-      const onSpriteChange = (this._onSpriteChange ??= (flag) => {
-        if (flag === SpriteModifyFlags.destroy) this.sprite = null;
-      });
-      value._updateFlagManager.addListener(onSpriteChange);
+      value._updateFlagManager.addListener(this._onSpriteChange);
     }
     this._sprite = value;
   }

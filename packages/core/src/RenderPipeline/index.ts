@@ -11,3 +11,4 @@ export { RenderQueue } from "./RenderQueue";
 export { MaskType } from "./enums/MaskType";
 export { PipelineStage } from "./enums/PipelineStage";
 export { ContextRendererUpdateFlag } from "./RenderContext";
+export { maskReadStates, maskWriteStates } from "./MaskRenderStates";

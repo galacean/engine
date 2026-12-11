@@ -51,32 +51,33 @@ export function intersectRayXYPlane(
   return t;
 }
 
-/** Conservative receiver bounds in the same space as ResolvedUIMask.bounds. */
-export function projectBounds(box: BoundingBox, vp: Matrix | null, out: Vector4, overlayOrigin?: Vector2): void {
+/** Project a box or planar quad. Depth crossings conservatively cover the viewport. */
+export function projectBox(box: BoundingBox, matrix: Matrix, clipDepth: boolean, out: Vector4): boolean {
   const { min, max } = box;
-  if (!vp) {
-    const x = overlayOrigin?.x ?? 0,
-      y = overlayOrigin?.y ?? 0;
-    out.set(min.x - x, min.y - y, max.x - x, max.y - y);
-    return;
-  }
   out.set(Infinity, Infinity, -Infinity, -Infinity);
   let allOut = 7,
-    anyOut = false;
-  for (let i = 0; i < 8; i++) {
+    anyOut = 0;
+  const count = min.z === max.z ? 4 : 8;
+  for (let i = 0; i < count; i++) {
     vertex.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1);
-    Vector4.transform(vertex, vp, vertex);
+    Vector4.transform(vertex, matrix, vertex);
     const { x, y, z, w } = vertex;
-    const outCode = (w <= 0 ? 1 : 0) | (w + z < 0 ? 2 : 0) | (w - z < 0 ? 4 : 0);
-    allOut &= outCode;
-    if (outCode) {
-      anyOut = true;
-    } else if (!anyOut) {
-      const nx = x / w,
-        ny = y / w;
-      out.set(Math.min(out.x, nx), Math.min(out.y, ny), Math.max(out.z, nx), Math.max(out.w, ny));
-    }
+    const code = clipDepth ? (w <= 0 ? 1 : 0) | (w + z < 0 ? 2 : 0) | (w - z < 0 ? 4 : 0) : 0;
+    allOut &= code;
+    anyOut |= code;
+    if (!anyOut)
+      out.set(Math.min(out.x, x / w), Math.min(out.y, y / w), Math.max(out.z, x / w), Math.max(out.w, y / w));
   }
   if (allOut) out.set(Infinity, Infinity, -Infinity, -Infinity);
   else if (anyOut) out.set(-1, -1, 1, 1);
+  return !anyOut;
+}
+
+export function projectBounds(box: BoundingBox, vp: Matrix | null, out: Vector4, origin?: Vector2): void {
+  if (vp) projectBox(box, vp, true, out);
+  else {
+    const x = origin?.x ?? 0,
+      y = origin?.y ?? 0;
+    out.set(box.min.x - x, box.min.y - y, box.max.x - x, box.max.y - y);
+  }
 }

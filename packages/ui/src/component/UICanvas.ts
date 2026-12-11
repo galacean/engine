@@ -370,7 +370,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         i = Math.max(i, maskChain.culledEnd - 1);
         continue;
       }
-      const clip = maskChain.renderData;
       const material = renderer._getEffectiveMaterial();
       const subShader = renderer._getRenderSubShader(camera, material);
       const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
@@ -400,7 +399,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           element.subShader = selected;
         }
         // 【Mask】 step 05 · 保存当前视图的遮罩数据和模式，由 UIMaskHandler 在实际绘制时消费。
-        element._mask = prepareUIMask(element, clip, overlay);
+        element._mask = prepareUIMask(element, maskChain, overlay);
         element.priority = this.sortOrder;
         element.distanceForSort = this._sortDistance;
         renderElements[next++] = element;

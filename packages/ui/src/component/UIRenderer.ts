@@ -327,8 +327,7 @@ export class UIRenderer extends Renderer implements IGraphics {
           material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
         const needsShader = !(support & UIClipSupport.Stencil);
         maskChain.resolve(vp ?? null, clipVersion, overlayOrigin, needsShader);
-        const clip = maskChain.renderData;
-        if (needsShader && clip.planes.length && (!clip.hasShaderClip || !(support & UIClipSupport.Shader)))
+        if (needsShader && maskChain.planes.length && (!maskChain.shaderData || !(support & UIClipSupport.Shader)))
           return false;
         const screen = UIRenderer._pickScreenPoint;
         const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);
