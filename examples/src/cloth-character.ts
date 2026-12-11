@@ -21,7 +21,7 @@ import {
   WebGLEngine
 } from "@galacean/engine";
 import { Cloth, ClothRuntime } from "@galacean/engine-cloth";
-import { PhysXPhysics, PhysXRuntimeMode } from "../../packages/physics-physx";
+import { PhysXPhysics } from "@galacean/engine-physics-physx";
 
 class Walk extends Script {
   override onUpdate(): void {
@@ -35,10 +35,7 @@ async function main(): Promise<void> {
   await ClothRuntime.initialize();
   const engine = await WebGLEngine.create({
     canvas: "canvas",
-    physics: new PhysXPhysics(PhysXRuntimeMode.Auto, {
-      wasmModeUrl: "../physx.release.js",
-      wasmSIMDModeUrl: "../physx.release.simd.js"
-    })
+    physics: new PhysXPhysics()
   });
   const root = engine.sceneManager.activeScene!.createRootEntity();
   const camera = root.createChild();

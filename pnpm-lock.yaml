@@ -176,6 +176,9 @@ importers:
       '@galacean/engine-math':
         specifier: workspace:*
         version: link:../packages/math
+      '@galacean/engine-physics-physx':
+        specifier: workspace:*
+        version: link:../packages/physics-physx
       '@galacean/engine-rhi-webgl':
         specifier: workspace:*
         version: link:../packages/rhi-webgl
