@@ -42,7 +42,6 @@ export const STRIDE_TARGET = 16;
 export const STRIDE_COLLIDER = 22;
 export const STRIDE_PARAMS = 49;
 export const STRIDE_STATE = 24;
-export const STRIDE_PARAMS_REF_OFFSET = 17;
 
 export const FLAG_TANGENTS = 1;
 export const FLAG_PROXY = 2;

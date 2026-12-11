@@ -12,7 +12,6 @@ import {
   STATE_LOCAL_SPACE,
   STRIDE_COLLIDER,
   STRIDE_PARAMS,
-  STRIDE_PARAMS_REF_OFFSET,
   STRIDE_PIN,
   STRIDE_STATE,
   STRIDE_TARGET,
@@ -363,8 +362,8 @@ describe("shipped XPBD kernels", () => {
 
   it("matches Rust ABI struct strides and field offsets across declarative tables", () => {
     expect(STRIDE_PARAMS).toBe(49);
-    expect(PARAM_PREVIOUS_PIVOT).toBe(STRIDE_PARAMS_REF_OFFSET);
-    expect(PARAM_CURRENT_PIVOT).toBe(STRIDE_PARAMS_REF_OFFSET + 7);
+    expect(PARAM_PREVIOUS_PIVOT).toBe(17);
+    expect(PARAM_CURRENT_PIVOT).toBe(PARAM_PREVIOUS_PIVOT + 7);
     expect(PARAM_CONSTRAINT_ITERATIONS + 1).toBe(STRIDE_PARAMS);
 
     expect(STRIDE_COLLIDER).toBe(22);
