@@ -45,14 +45,16 @@ export class Font extends ReferResource {
   /**
    * @internal
    */
-  _getSubFont(fontSize: number, fontStyle: FontStyle): SubFont {
-    const key = `${fontSize}-${fontStyle}`;
+  _getSubFont(fontSize: number, fontStyle: FontStyle, isSDF: boolean = false): SubFont {
+    // SDF and plain glyphs must not share an atlas: one stores distance values, the other coverage.
+    const key = isSDF ? `${fontSize}-${fontStyle}-sdf` : `${fontSize}-${fontStyle}`;
     const subFontMap = this._subFontMap;
     let subFont = subFontMap[key];
     if (subFont) {
       return subFont;
     }
     subFont = new SubFont(this.engine);
+    subFont.isSDF = isSDF;
     subFontMap[key] = subFont;
     return subFont;
   }

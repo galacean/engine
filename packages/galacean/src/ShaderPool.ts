@@ -7,6 +7,7 @@ import {
   SpriteSource,
   SpriteMaskSource,
   TextSource,
+  TextSDFSource,
   TrailSource,
   UIDefaultSource,
   SpineSource,
@@ -15,6 +16,8 @@ import {
   SkyProceduralSource,
   DepthOnlySource,
   ShadowCasterSource,
+  GBufferSource,
+  DeferredLightingSource,
   BlitSource,
   BlitScreenSource,
   ParticleSource,
@@ -38,10 +41,14 @@ export class ShaderPool {
     }
   }
 
-  static createShaders(): BuiltinShaders {
-    // Material shaders resolve UsePass references during creation
+static createShaders(): BuiltinShaders {
+    // Pipeline / Blit shaders must be created first — material shaders UsePass from them
+    Shader._createFromPrecompiled(BlitSource);
+    Shader._createFromPrecompiled(BlitScreenSource);
     Shader._createFromPrecompiled(ShadowCasterSource);
     Shader._createFromPrecompiled(DepthOnlySource);
+    Shader._createFromPrecompiled(GBufferSource);
+    Shader._createFromPrecompiled(DeferredLightingSource);
 
     return {
       blit: Shader._createFromPrecompiled(BlitSource),
@@ -55,6 +62,7 @@ export class ShaderPool {
       sprite: Shader._createFromPrecompiled(SpriteSource),
       spriteMask: Shader._createFromPrecompiled(SpriteMaskSource),
       text: Shader._createFromPrecompiled(TextSource),
+      textSDF: Shader._createFromPrecompiled(TextSDFSource),
       trail: Shader._createFromPrecompiled(TrailSource),
       ui: Shader._createFromPrecompiled(UIDefaultSource),
       spine: Shader._createFromPrecompiled(SpineSource),

@@ -22,9 +22,12 @@ vec2 computeParticleUV(Attributes attributes, in vec2 uv, in float normalizedAge
 
         float frame = floor(normalizedFrame * renderer_TSATillingParams.z);
 
-        float tileRow = frame * renderer_TSATillingParams.x;
-        float tileRowIndex = floor(tileRow);
-        uv.x += tileRow - tileRowIndex;
+        // 用整数列数做行列拆分。直接用 subU(1/cols) 反乘会让 cols=7 这类
+        // 无法精确表示的值算出 6.9999995，floor 后落到上一行，取到黑块。
+        float columns = floor(1.0 / renderer_TSATillingParams.x + 0.5);
+        float tileRowIndex = floor(frame / columns);
+        float tileColumn = frame - tileRowIndex * columns;
+        uv.x += tileColumn * renderer_TSATillingParams.x;
         uv.y += tileRowIndex * renderer_TSATillingParams.y;
     #endif
 

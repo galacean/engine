@@ -1,0 +1,116 @@
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\core\src\index.ts[22m → [1mpackages/core/dist/module.js, packages/core/dist/main.js[22m...[39m
+[shader-compiler-bundler] Precompiling 26 shader(s)...
+  2D/Spine.shader -> 2D/Spine.shaderc
+  2D/Sprite.shader -> 2D/Sprite.shaderc
+  2D/SpriteMask.shader -> 2D/SpriteMask.shaderc
+  2D/Text.shader -> 2D/Text.shaderc
+  2D/TextSDF.shader -> 2D/TextSDF.shaderc
+  2D/UIDefault.shader -> 2D/UIDefault.shaderc
+  BlinnPhong.shader -> BlinnPhong.shaderc
+  Blit/Blit.shader -> Blit/Blit.shaderc
+  Blit/BlitScreen.shader -> Blit/BlitScreen.shaderc
+  Effect/Particle.shader -> Effect/Particle.shaderc
+  Effect/ParticleFeedback.shader -> Effect/ParticleFeedback.shaderc
+  Effect/Trail.shader -> Effect/Trail.shaderc
+  Lighting/ScalableAmbientOcclusion.shader -> Lighting/ScalableAmbientOcclusion.shaderc
+  PBR.shader -> PBR.shaderc
+  Pipeline/DeferredLighting.shader -> Pipeline/DeferredLighting.shaderc
+  Pipeline/DepthOnly.shader -> Pipeline/DepthOnly.shaderc
+  Pipeline/GBuffer.shader -> Pipeline/GBuffer.shaderc
+  Pipeline/ShadowCaster.shader -> Pipeline/ShadowCaster.shaderc
+  PostProcess/Bloom.shader -> PostProcess/Bloom.shaderc
+  PostProcess/FinalAntiAliasing.shader -> PostProcess/FinalAntiAliasing.shaderc
+  PostProcess/FinalSRGB.shader -> PostProcess/FinalSRGB.shaderc
+  PostProcess/Uber.shader -> PostProcess/Uber.shaderc
+  Sky/BackgroundTexture.shader -> Sky/BackgroundTexture.shaderc
+  Sky/Skybox.shader -> Sky/Skybox.shaderc
+  Sky/SkyProcedural.shader -> Sky/SkyProcedural.shaderc
+  Unlit.shader -> Unlit.shaderc
+[1m[33m(!) Circular dependencies[39m[22m
+packages/core/src/Engine.ts -> packages/core/src/BasicResources.ts -> packages/core/src/2d/index.ts -> packages/core/src/2d/sprite/index.ts -> packages/core/src/2d/sprite/Sprite.ts -> packages/core/src/Engine.ts
+packages/core/src/2d/index.ts -> packages/core/src/2d/sprite/index.ts -> packages/core/src/2d/sprite/SpriteMask.ts -> packages/core/src/RenderPipeline/VertexMergeBatcher.ts -> packages/core/src/2d/index.ts
+packages/core/src/shader/index.ts -> packages/core/src/shader/Shader.ts -> packages/core/src/shader/ShaderPass.ts -> packages/core/src/RenderPipeline/InstanceBuffer.ts -> packages/core/src/Renderer.ts -> packages/core/src/shader/index.ts
+...and 31 more
+[32mcreated [1mpackages/core/dist/module.js, packages/core/dist/main.js[22m in [1m13.8s[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\design\src\index.ts[22m → [1mpackages/design/dist/module.js, packages/design/dist/main.js[22m...[39m
+[32mcreated [1mpackages/design/dist/module.js, packages/design/dist/main.js[22m in [1m426ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\galacean\src\index.ts[22m → [1mpackages/galacean/dist/module.js, packages/galacean/dist/main.js[22m...[39m
+[32mcreated [1mpackages/galacean/dist/module.js, packages/galacean/dist/main.js[22m in [1m164ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\loader\src\index.ts[22m → [1mpackages/loader/dist/module.js, packages/loader/dist/main.js[22m...[39m
+[1m[33m(!) Circular dependencies[39m[22m
+packages/loader/src/GLTFContentRestorer.ts -> packages/loader/src/gltf/GLTFUtils.ts -> packages/loader/src/GLTFContentRestorer.ts
+packages/loader/src/gltf/parser/index.ts -> packages/loader/src/gltf/parser/GLTFSchemaParser.ts -> packages/loader/src/GLTFContentRestorer.ts -> packages/loader/src/gltf/GLTFUtils.ts -> packages/loader/src/gltf/parser/index.ts
+packages/loader/src/GLTFContentRestorer.ts -> packages/loader/src/gltf/GLTFUtils.ts -> packages/loader/src/gltf/parser/GLTFParserContext.ts -> packages/loader/src/GLTFContentRestorer.ts
+[32mcreated [1mpackages/loader/dist/module.js, packages/loader/dist/main.js[22m in [1m3.2s[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\math\src\index.ts[22m → [1mpackages/math/dist/module.js, packages/math/dist/main.js[22m...[39m
+[32mcreated [1mpackages/math/dist/module.js, packages/math/dist/main.js[22m in [1m942ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\physics-physx\src\index.ts[22m → [1mpackages/physics-physx/dist/module.js, packages/physics-physx/dist/main.js[22m...[39m
+[32mcreated [1mpackages/physics-physx/dist/module.js, packages/physics-physx/dist/main.js[22m in [1m639ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\rhi-null\src\index.ts[22m → [1mpackages/rhi-null/dist/module.js, packages/rhi-null/dist/main.js[22m...[39m
+[32mcreated [1mpackages/rhi-null/dist/module.js, packages/rhi-null/dist/main.js[22m in [1m183ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\rhi-webgl\src\index.ts[22m → [1mpackages/rhi-webgl/dist/module.js, packages/rhi-webgl/dist/main.js[22m...[39m
+[1m[33m(!) Circular dependency[39m[22m
+packages/rhi-webgl/src/index.ts -> packages/rhi-webgl/src/WebGLEngine.ts -> packages/rhi-webgl/src/index.ts
+[32mcreated [1mpackages/rhi-webgl/dist/module.js, packages/rhi-webgl/dist/main.js[22m in [1m581ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\shader\src\index.ts[22m → [1mpackages/shader/dist/module.js, packages/shader/dist/main.js[22m...[39m
+[1m[33m(!) Broken sourcemap[39m[22m
+[90mhttps://rollupjs.org/guide/en/#warning-sourcemap-is-likely-to-be-incorrect[39m
+Plugins that transform code (such as "shader-compiler") should generate accompanying sourcemaps
+[32mcreated [1mpackages/shader/dist/module.js, packages/shader/dist/main.js[22m in [1m1.7s[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\shader-analyzer\src\index.ts[22m → [1mpackages/shader-analyzer/dist/module.js, packages/shader-analyzer/dist/main.js[22m...[39m
+[32mcreated [1mpackages/shader-analyzer/dist/module.js, packages/shader-analyzer/dist/main.js[22m in [1m1.3s[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\shader-compiler\src\index.ts[22m → [1mpackages/shader-compiler/dist/module.js, packages/shader-compiler/dist/main.js[22m...[39m
+[32mcreated [1mpackages/shader-compiler/dist/module.js, packages/shader-compiler/dist/main.js[22m in [1m766ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\spine\src\index.ts[22m → [1mpackages/spine/dist/module.js, packages/spine/dist/main.js[22m...[39m
+[32mcreated [1mpackages/spine/dist/module.js, packages/spine/dist/main.js[22m in [1m755ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\spine-core-3.8\src\index.ts[22m → [1mpackages/spine-core-3.8/dist/module.js, packages/spine-core-3.8/dist/main.js[22m...[39m
+[32mcreated [1mpackages/spine-core-3.8/dist/module.js, packages/spine-core-3.8/dist/main.js[22m in [1m2.2s[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\spine-core-4.2\src\index.ts[22m → [1mpackages/spine-core-4.2/dist/module.js, packages/spine-core-4.2/dist/main.js[22m...[39m
+[1m[33m(!) Circular dependency[39m[22m
+node_modules/.pnpm/@esotericsoftware+spine-core@4.2.119/node_modules/@esotericsoftware/spine-core/dist/Skeleton.js -> node_modules/.pnpm/@esotericsoftware+spine-core@4.2.119/node_modules/@esotericsoftware/spine-core/dist/PhysicsConstraint.js -> node_modules/.pnpm/@esotericsoftware+spine-core@4.2.119/node_modules/@esotericsoftware/spine-core/dist/Skeleton.js
+[32mcreated [1mpackages/spine-core-4.2/dist/module.js, packages/spine-core-4.2/dist/main.js[22m in [1m3.1s[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\ui\src\index.ts[22m → [1mpackages/ui/dist/module.js, packages/ui/dist/main.js[22m...[39m
+[1m[33m(!) Circular dependencies[39m[22m
+packages/ui/src/component/UICanvas.ts -> packages/ui/src/Utils.ts -> packages/ui/src/component/UICanvas.ts
+packages/ui/src/Utils.ts -> packages/ui/src/component/UIGroup.ts -> packages/ui/src/Utils.ts
+packages/ui/src/component/UICanvas.ts -> packages/ui/src/Utils.ts -> packages/ui/src/component/UIGroup.ts -> packages/ui/src/component/UICanvas.ts
+packages/ui/src/component/UICanvas.ts -> packages/ui/src/component/UIRenderer.ts -> packages/ui/src/component/UICanvas.ts
+packages/ui/src/component/UICanvas.ts -> packages/ui/src/component/interactive/UIInteractive.ts -> packages/ui/src/component/UICanvas.ts
+[32mcreated [1mpackages/ui/dist/module.js, packages/ui/dist/main.js[22m in [1m869ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\xr\src\index.ts[22m → [1mpackages/xr/dist/module.js, packages/xr/dist/main.js[22m...[39m
+[32mcreated [1mpackages/xr/dist/module.js, packages/xr/dist/main.js[22m in [1m956ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\xr-webxr\src\index.ts[22m → [1mpackages/xr-webxr/dist/module.js, packages/xr-webxr/dist/main.js[22m...[39m
+[32mcreated [1mpackages/xr-webxr/dist/module.js, packages/xr-webxr/dist/main.js[22m in [1m335ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\shader-parser\src\runtime.ts, D:\chengmingxing\learn\galacean-engine\packages\shader-parser\src\index.ts, D:\chengmingxing\learn\galacean-engine\packages\shader-parser\src\shared.ts[22m → [1mpackages/shader-parser/dist, packages/shader-parser/dist[22m...[39m
+[1m[33m(!) Generated empty chunks[39m[22m
+shared, shared
+[1m[33m(!) Circular dependency[39m[22m
+packages/shader-parser/src/parser/AST.ts -> packages/shader-parser/src/ParserUtils.ts -> packages/shader-parser/src/parser/AST.ts
+[32mcreated [1mpackages/shader-parser/dist, packages/shader-parser/dist[22m in [1m3.6s[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\shader\src\sources.ts[22m → [1mpackages/shader/dist/sources.module.js, packages/shader/dist/sources.main.js[22m...[39m
+[1m[33m(!) Broken sourcemap[39m[22m
+[90mhttps://rollupjs.org/guide/en/#warning-sourcemap-is-likely-to-be-incorrect[39m
+Plugins that transform code (such as "shader-compiler") should generate accompanying sourcemaps
+[32mcreated [1mpackages/shader/dist/sources.module.js, packages/shader/dist/sources.main.js[22m in [1m603ms[22m[39m
+[36m
+[1mD:\chengmingxing\learn\galacean-engine\packages\shader-analyzer\src\cli.ts[22m → [1mpackages/shader-analyzer/dist/cli.js[22m...[39m
+[32mcreated [1mpackages/shader-analyzer/dist/cli.js[22m in [1m416ms[22m[39m

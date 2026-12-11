@@ -475,7 +475,7 @@ export class Scene extends EngineObject {
     const lightManager = this._lightManager;
 
     engine.time._updateSceneShaderData(shaderData);
-    lightManager._updateShaderData(this.shaderData);
+    lightManager._updateShaderData(this.shaderData, engine);
 
     const sunlight = (this._lightManager._sunlight = this._getSunlight());
 
