@@ -1,0 +1,28 @@
+packages/cloth/src/ClothAbi.ts
+  h_dd004f51a3e5ec 160-161,164,210-211,218,244,247
+packages/cloth/src/ClothBackend.ts
+  h_dd004f51a3e5ec 124-135
+packages/cloth/src/ClothFabric.ts
+  h_dd004f51a3e5ec 385-387,390-391,396,416-419,422-424,428
+packages/cloth/src/ClothSession.ts
+  h_dd004f51a3e5ec 80-82,179,190-201,208-209,211-219,221-222,225-245,422-423
+packages/cloth/src/ClothSessionOps.ts
+  h_dd004f51a3e5ec 22,35,70
+packages/cloth/src/WasmClothBackend.ts
+  h_dd004f51a3e5ec 62-64,308-318,320
+tests/src/cloth/ClothCharacter.test.ts
+  h_dd004f51a3e5ec 922-983
+tests/src/cloth/ClothPhase7.test.ts
+  h_dd004f51a3e5ec 602-712
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5d64be3689ad3bc42f6b5f36fb605d8f0b264133",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
