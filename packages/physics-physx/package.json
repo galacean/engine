@@ -11,10 +11,30 @@
   "license": "MIT",
   "main": "dist/main.js",
   "module": "dist/module.js",
+  "browser": "dist/module.js",
   "unpkg": "dist/browser.min.js",
   "jsdelivr": "dist/browser.min.js",
   "debug": "src/index.ts",
   "types": "types/index.d.ts",
+  "assetDirectory": "libs",
+  "emscriptenGlue": {
+    "libs/physx.release.js": "PHYSX"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "browser": "./dist/module.js",
+      "worker": "./dist/module.js",
+      "node": {
+        "import": "./dist/node.module.js",
+        "require": "./dist/main.js"
+      },
+      "import": "./dist/module.js",
+      "default": "./dist/module.js"
+    },
+    "./dist/libs/*": "./dist/libs/*",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "b:types": "tsc"
   },
@@ -26,7 +46,6 @@
   },
   "files": [
     "dist/**/*",
-    "libs/**/*",
     "types/**/*"
   ],
   "devDependencies": {
