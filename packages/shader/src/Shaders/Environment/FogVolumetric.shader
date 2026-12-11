@@ -485,14 +485,15 @@ Shader "Environment/FogVolumetric" {
             totalWeight += wp + wn;
           }
         #else
-          // Single-pass 3x3 (9-tap) Cauchy bilateral filter for Medium tier (1 fewer FBO pass on TBDR)
-          float w0 = 0.25;
+          // Single-pass 13-tap radius-2 Cauchy bilateral diamond for Medium tier (5x5 IGN footprint in 1 FBO pass)
+          float w0 = 0.12;
           sum *= w0;
           float totalWeight = w0;
-          for (int oy = -1; oy <= 1; oy++) {
-            for (int ox = -1; ox <= 1; ox++) {
-              if (ox == 0 && oy == 0) continue;
-              float spatialW = (ox == 0 || oy == 0) ? 0.125 : 0.0625;
+          for (int oy = -2; oy <= 2; oy++) {
+            for (int ox = -2; ox <= 2; ox++) {
+              int manhattan = (ox < 0 ? -ox : ox) + (oy < 0 ? -oy : oy);
+              if (manhattan == 0 || manhattan > 2) continue;
+              float spatialW = manhattan == 1 ? 0.10 : ((ox == 0 || oy == 0) ? 0.04 : 0.08);
               vec4 sp = texture2D(renderer_BlitTexture, uv + vec2(float(ox), float(oy)) * stepUV);
               #ifdef FOG_VL_LOCAL_LIGHTS
                 float w = spatialW * evalBilateralDepthWeight(centerDepth, sp.a);
