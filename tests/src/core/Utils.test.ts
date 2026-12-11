@@ -92,4 +92,37 @@ describe("Utils test", function () {
       expect(item.idx).to.equal(i);
     });
   });
+
+  it("DisorderedArray forEachAndClean clears vacated backing slots after compaction", () => {
+    const arr = new DisorderedArray<{ name: string }>();
+    const a = { name: "a" };
+    const b = { name: "b" };
+    const c = { name: "c" };
+    const d = { name: "d" };
+    arr.add(a);
+    arr.add(b);
+    arr.add(c);
+
+    arr.forEachAndClean((item) => {
+      if (item === a) {
+        arr.add(d);
+      }
+    });
+
+    expect(arr.length).to.equal(1);
+    expect(arr.get(0)).to.equal(d);
+    expect(arr._elements[1]).to.equal(null);
+    expect(arr._elements[2]).to.equal(null);
+    expect(arr._elements[3]).to.equal(null);
+
+    const e = { name: "e" };
+    const f = { name: "f" };
+    arr.add(e);
+    arr.add(f);
+    arr.forEachAndClean(() => {});
+
+    expect(arr.length).to.equal(0);
+    expect(arr._elements[0]).to.equal(null);
+    expect(arr._elements[1]).to.equal(null);
+  });
 });
