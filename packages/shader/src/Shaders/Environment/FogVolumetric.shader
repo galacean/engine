@@ -275,9 +275,19 @@ Shader "Environment/FogVolumetric" {
             vec3 scStep = vec3(0.0);
           #endif
 
+          bool uniformHeight = heightFalloff <= 1e-6;
+          float hArg0 = heightFalloff * (posWS.y - baseHeight);
+          float hArg1 = heightFalloff * (posWS.y + stepVec.y * float(VL_DIR_STEPS - 1) - baseHeight);
+          bool useGeometricHeight = !uniformHeight && min(hArg0, hArg1) > -35.0 && max(hArg0, hArg1) < 70.0;
+          float heightDecayStep = useGeometricHeight ? exp(-heightFalloff * stepVec.y) : 1.0;
+          float sigma = uniformHeight ? density : (useGeometricHeight ? density * exp(-hArg0) : 0.0);
+          float uniformStepExt = uniformHeight ? exp(-density * dt) : 1.0;
+
           for (int i = 0; i < VL_DIR_STEPS; i++) {
-            float sigma = evalHeightFogDensity(posWS.y, density, baseHeight, heightFalloff);
-            float stepExt = exp(-sigma * dt);
+            if (!uniformHeight && !useGeometricHeight) {
+              sigma = evalHeightFogDensity(posWS.y, density, baseHeight, heightFalloff);
+            }
+            float stepExt = uniformHeight ? uniformStepExt : exp(-sigma * dt);
 
             if (sigma > 1e-6) {
               #if SCENE_SHADOW_CASCADED_COUNT > 1
@@ -294,10 +304,16 @@ Shader "Environment/FogVolumetric" {
               float farFade = 1.0 - smoothstep(fadeStart, maxDist, t);
               dirScatter += transmittance * shadow * phase * farFade * (1.0 - stepExt);
               transmittance *= stepExt;
+              if (transmittance < 0.004) {
+                break;
+              }
             }
 
             t += dt;
             posWS += stepVec;
+            if (useGeometricHeight) {
+              sigma *= heightDecayStep;
+            }
             #if SCENE_SHADOW_CASCADED_COUNT == 1
               scPos += scStep;
             #else
@@ -449,35 +465,46 @@ Shader "Environment/FogVolumetric" {
           weights[0] = 0.18;
           weights[1] = 0.14;
           weights[2] = 0.08;
-          const int RADIUS = 3;
+
+          for (int i = 1; i <= 3; i++) {
+            vec2 offset = stepUV * float(i);
+            float spatialW = weights[i - 1];
+
+            vec4 sp = texture2D(renderer_BlitTexture, uv + offset);
+            vec4 sn = texture2D(renderer_BlitTexture, uv - offset);
+
+            #ifdef FOG_VL_LOCAL_LIGHTS
+              float wp = spatialW * evalBilateralDepthWeight(centerDepth, sp.a);
+              float wn = spatialW * evalBilateralDepthWeight(centerDepth, sn.a);
+              sum += sp.rgb * wp + sn.rgb * wn;
+            #else
+              float wp = spatialW * evalBilateralDepthWeight(centerDepth, sp.g);
+              float wn = spatialW * evalBilateralDepthWeight(centerDepth, sn.g);
+              sum += sp.r * wp + sn.r * wn;
+            #endif
+            totalWeight += wp + wn;
+          }
         #else
-          float w0 = 0.24;
+          // Single-pass 3x3 (9-tap) Cauchy bilateral filter for Medium tier (1 fewer FBO pass on TBDR)
+          float w0 = 0.25;
           sum *= w0;
           float totalWeight = w0;
-          float weights[2];
-          weights[0] = 0.22;
-          weights[1] = 0.16;
-          const int RADIUS = 2;
+          for (int oy = -1; oy <= 1; oy++) {
+            for (int ox = -1; ox <= 1; ox++) {
+              if (ox == 0 && oy == 0) continue;
+              float spatialW = (ox == 0 || oy == 0) ? 0.125 : 0.0625;
+              vec4 sp = texture2D(renderer_BlitTexture, uv + vec2(float(ox), float(oy)) * stepUV);
+              #ifdef FOG_VL_LOCAL_LIGHTS
+                float w = spatialW * evalBilateralDepthWeight(centerDepth, sp.a);
+                sum += sp.rgb * w;
+              #else
+                float w = spatialW * evalBilateralDepthWeight(centerDepth, sp.g);
+                sum += sp.r * w;
+              #endif
+              totalWeight += w;
+            }
+          }
         #endif
-
-        for (int i = 1; i <= RADIUS; i++) {
-          vec2 offset = stepUV * float(i);
-          float spatialW = weights[i - 1];
-
-          vec4 sp = texture2D(renderer_BlitTexture, uv + offset);
-          vec4 sn = texture2D(renderer_BlitTexture, uv - offset);
-
-          #ifdef FOG_VL_LOCAL_LIGHTS
-            float wp = spatialW * evalBilateralDepthWeight(centerDepth, sp.a);
-            float wn = spatialW * evalBilateralDepthWeight(centerDepth, sn.a);
-            sum += sp.rgb * wp + sn.rgb * wn;
-          #else
-            float wp = spatialW * evalBilateralDepthWeight(centerDepth, sp.g);
-            float wn = spatialW * evalBilateralDepthWeight(centerDepth, sn.g);
-            sum += sp.r * wp + sn.r * wn;
-          #endif
-          totalWeight += wp + wn;
-        }
 
         float invW = 1.0 / max(totalWeight, 1e-5);
         #ifdef FOG_VL_LOCAL_LIGHTS
