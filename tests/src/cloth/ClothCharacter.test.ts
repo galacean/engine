@@ -1066,3 +1066,71 @@ it("syncs same-frame setTotalMass and solverFrequency before addImpulse", () => 
   step(1 / 120);
   expect(positions(r)[0].x).toBeCloseTo(1 / 240 + 2 / 120, 4);
 });
+
+it("keeps hard pins aligned with skinned targets on 1 -> 0 blend transition and preserves history when no slots are added", () => {
+  const setup = (maxDistances: number[]) => {
+    const child = root.createChild();
+    const r = child.addComponent(SkinnedMeshRenderer),
+      c = fabric(r, mesh(xyz, [0, 0, 0]));
+    const bone = child.createChild(),
+      skin = new Skin("pin-target-blend");
+    skin.bones = [bone];
+    skin.inverseBindMatrices = [new Matrix()];
+    r.skin = skin;
+    c.solverFrequency = 240;
+    c.damping = 0;
+    c.setPins([{ vertex: 0, weight: 1, target: bone }]);
+    c.setSkinnedConstraints({ maxDistances });
+    c.blendWeight = 1;
+    step(1 / 60);
+    return { r, c, bone };
+  };
+
+  // Sparse -> full expansion: both hard pin and targets snap together to current pose (0.032 m).
+  const sparse = setup([Infinity, 0, Infinity]);
+  sparse.bone.transform.position.x = 0.032;
+  sparse.c.blendWeight = 0;
+  step(0.016);
+  const ps = positions(sparse.r);
+  expect(ps[0].x).toBeCloseTo(0.032, 4);
+  expect(ps[1].x - 1).toBeCloseTo(0.032, 4);
+  expect(ps[2].x).toBeCloseTo(0.032, 4);
+
+  // Already-full targets: no slots added, so pin and targets keep history and advance by consumed fraction (0.09375 m).
+  const full = setup([Infinity, 0, 2]);
+  full.bone.transform.position.x = 0.12;
+  full.c.blendWeight = 0;
+  step(0.016);
+  const pf = positions(full.r);
+  expect(pf[0].x).toBeCloseTo(0.09375, 4);
+  expect(pf[1].x - 1).toBeCloseTo(0.09375, 4);
+  expect(pf[2].x).toBeCloseTo(0.09375, 4);
+});
+
+it("sleeps stationary skinned cloth at blendWeight = 0 with zero GPU uploads and wakes immediately on bone motion", () => {
+  const r = root.addComponent(SkinnedMeshRenderer),
+    c = fabric(r, mesh(xyz, [0, 0, 0]));
+  const bone = root.createChild(),
+    skin = new Skin("zero-blend-sleep");
+  skin.bones = [bone];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.solverFrequency = 240;
+  c.sleepThreshold = 0.1;
+  c.blendWeight = 0;
+  for (let i = 0; i < 30; i++) step(1 / 60);
+  expect(c.isSleeping).toBe(true);
+
+  const gpuBuf = c["_session"]!.resource;
+  const uploadSpy = vi.spyOn(gpuBuf, "setData");
+  for (let i = 0; i < 15; i++) step(1 / 60);
+  expect(c.isSleeping).toBe(true);
+  expect(uploadSpy).toHaveBeenCalledTimes(0);
+
+  bone.transform.position.x = 0.25;
+  step(1 / 60);
+  expect(c.isSleeping).toBe(false);
+  expect(uploadSpy).toHaveBeenCalledTimes(1);
+  expect(positions(r)[0].x).toBeCloseTo(0.25, 4);
+  expect(positions(r)[1].x).toBeCloseTo(1.25, 4);
+});

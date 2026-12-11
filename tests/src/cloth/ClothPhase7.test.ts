@@ -769,4 +769,44 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     entity.destroy();
     m.destroy();
   });
+
+  it.each([0, 1])(
+    "preserves world pose when clearInertia() is called after moving or rotating a Local reference (inertiaScale=%s)",
+    (scale) => {
+      const run = (rotate: boolean) => {
+        const m = new ModelMesh(engine);
+        m.setPositions([new Vector3(1, 0, 0), new Vector3(1.2, 0, 0), new Vector3(1, 0.2, 0)]);
+        m.setIndices(new Uint16Array([0, 1, 2]));
+        m.addSubMesh(0, 3, MeshTopology.Triangles);
+        m.uploadData(true);
+
+        const ref = root.createChild("local-clear-ref");
+        const { entity, cloth } = createCloth(m);
+        cloth.simulationSpace = ClothSimulationSpace.Local;
+        cloth.inertiaReference = ref;
+        cloth.inertiaScale = scale;
+        cloth.gravity.set(0, 0, 0);
+        cloth.damping = 0;
+        cloth.drag = cloth.lift = 0;
+        cloth.solverFrequency = 240;
+
+        stepScene(1 / 60);
+        if (rotate) ref.transform.setRotation(0, 0, 30);
+        else ref.transform.setPosition(0.2, 0, 0);
+        cloth.clearInertia();
+
+        expect(Vector3.distance(firstVertex(cloth), new Vector3(1, 0, 0))).toBeLessThan(1e-3);
+        stepScene(1 / 60);
+        expect(Vector3.distance(firstVertex(cloth), new Vector3(1, 0, 0))).toBeLessThan(1e-3);
+        stepScene(1 / 60);
+        expect(Vector3.distance(firstVertex(cloth), new Vector3(1, 0, 0))).toBeLessThan(1e-3);
+
+        entity.destroy();
+        ref.destroy();
+        m.destroy();
+      };
+      run(false);
+      run(true);
+    }
+  );
 });

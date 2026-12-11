@@ -1,14 +1,15 @@
 import { Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
-import { BoundPin, ClothTargetSamples, sampleReferencePose } from "./ClothAbi";
+import { BoundPin, ClothTargetSamples, sampleReferencePose, writeSimFrame } from "./ClothAbi";
 import * as AbiLayout from "./ClothAbiLayout";
 import {
   DecomposedRest,
   decomposeSurfaceRest,
   hasCustomInertia,
+  resolveFrameEntity,
   sortedRigidPinIds,
   updateSlotTethers
 } from "./ClothFabric";
-import { worldDirToSim, worldPointToSim } from "./ClothFrame";
+import { sampleSimFrame, simFramesEqual, worldDirToSim, worldPointToSim } from "./ClothFrame";
 import {
   ClothSession,
   applyPoseInit,
@@ -40,10 +41,7 @@ function snapMotion(session: ClothSession): void {
 
 function resetRefTracking(session: ClothSession): void {
   session.ref = null;
-  if (session.simFrame) {
-    syncLocalFrame(session);
-    session.inertia = hasCustomInertia(session.owner);
-  } else sampleRef(session);
+  sampleRef(session);
 }
 
 export function applySessionImpulse(
@@ -133,8 +131,47 @@ export function resetSession(session: ClothSession): boolean {
 }
 
 export function clearSessionInertia(session: ClothSession): void {
-  transport(session, false);
-  resetRefTracking(session);
+  const simFrame = session.simFrame;
+  if (simFrame) {
+    const prevFrame = session.prevFrame!;
+    sampleSimFrame(resolveFrameEntity(session.renderer, session.owner.inertiaReference), simFrame);
+    if (!simFramesEqual(prevFrame, simFrame)) {
+      worldDirToSim(
+        prevFrame[0] - simFrame[0],
+        prevFrame[1] - simFrame[1],
+        prevFrame[2] - simFrame[2],
+        simFrame,
+        _cmdDir,
+        0
+      );
+      _tpRot.set(prevFrame[3], prevFrame[4], prevFrame[5], prevFrame[6]);
+      _tpDelta.set(simFrame[3], simFrame[4], simFrame[5], simFrame[6]).conjugate();
+      Quaternion.multiply(_tpDelta, _tpRot, _tpDelta);
+      if (_tpDelta.w < 0) Quaternion.scale(_tpDelta, -1, _tpDelta);
+      _tpDelta.normalize();
+      prevFrame.set(simFrame);
+      writeSimFrame(session.instance.acquireViews(), simFrame, prevFrame);
+      transport(
+        session,
+        false,
+        0,
+        0,
+        0,
+        _cmdDir[0],
+        _cmdDir[1],
+        _cmdDir[2],
+        _tpDelta.x,
+        _tpDelta.y,
+        _tpDelta.z,
+        _tpDelta.w
+      );
+    } else transport(session, false);
+    session.ref = null;
+    session.inertia = hasCustomInertia(session.owner);
+  } else {
+    transport(session, false);
+    resetRefTracking(session);
+  }
   snapMotion(session);
 }
 

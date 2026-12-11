@@ -236,8 +236,9 @@ export function syncBlendTargets(session: ClothSession): boolean {
   const wantFull = wantsFullBlendTargets(session);
   if (wantFull === session.fullBlendTargets) return false;
   if (wantFull) {
-    configureTargets(session, session.targetConfig, session.pins, session.targets.length);
-    return true;
+    const prevLen = session.targets.length;
+    configureTargets(session, session.targetConfig, session.pins, prevLen);
+    return session.targets.length > prevLen;
   }
   session.targets.length = session.constrainedTargetCount;
   session.fullBlendTargets = false;
@@ -417,8 +418,8 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
     session.inertia = hasCustomInertia(owner);
     writeSimFrame(session.instance.acquireViews(), simFrame, session.prevFrame!);
   }
-  const pinsMoved = sampleSessionPins(session, false);
   const expandedTargets = syncBlendTargets(session);
+  const pinsMoved = sampleSessionPins(session, expandedTargets) || expandedTargets;
   const targetsMoved = sampleSessionTargets(session, expandedTargets) || expandedTargets;
   const refMoved = simFrame ? !simFramesEqual(session.prevFrame!, simFrame) : sampleRef(session);
   const ext = owner.externalForce;
