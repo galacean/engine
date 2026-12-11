@@ -1,0 +1,32 @@
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_f4f765dd44997f 52,55,80,83,87,90,94,97,110-111,114-115,117-118
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_f65e11e052086a::t_018f5bdda9dd36 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2f05b3d502f9cab9d99920f0ec5dcb9a178eb72",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_f65e11e052086a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2358a-66b8-73c1-b9e9-ac2ff4ff2645",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f4f765dd44997f": 241
+  }
+}
