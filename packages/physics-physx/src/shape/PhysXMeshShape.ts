@@ -1,5 +1,5 @@
 import { Vector3 } from "@galacean/engine";
-import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshShape, IPhysicsMeshSource, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { PhysXPhysics } from "../PhysXPhysics";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 import { PhysXShape } from "./PhysXShape";
@@ -16,81 +16,99 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
   static _create(
     physXPhysics: PhysXPhysics,
     uniqueID: number,
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
+    source: IPhysicsMeshSource,
     isConvex: boolean,
     material: PhysXPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
   ): PhysXMeshShape | null {
-    const pxMesh = PhysXMeshShape._cookMesh(physXPhysics, positions, indices, isConvex, cookingFlags);
-    if (!pxMesh) return null;
+    const cookedMesh = PhysXMeshShape._cookMesh(physXPhysics, source, isConvex, cookingFlags);
+    if (!cookedMesh) return null;
 
-    const geometry = PhysXMeshShape._createGeometry(physXPhysics._physX, pxMesh, isConvex, scale);
-    return new PhysXMeshShape(physXPhysics, uniqueID, pxMesh, geometry, isConvex, material);
+    const geometry = PhysXMeshShape._createGeometry(physXPhysics._physX, cookedMesh.pxMesh, isConvex, scale);
+    return new PhysXMeshShape(physXPhysics, uniqueID, cookedMesh, geometry, isConvex, material);
   }
 
   private static _cookMesh(
     physXPhysics: PhysXPhysics,
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
+    source: IPhysicsMeshSource,
     isConvex: boolean,
     cookingFlags: MeshColliderCookingFlag
-  ): { release(): void } | null {
+  ): CookedMesh | null {
+    const variant = isConvex
+      ? 3 // Convex uses the fourth slot after the triangle preprocessing variants.
+      : !(cookingFlags & MeshColliderCookingFlag.Cleaning)
+        ? 2 // eDISABLE_CLEAN_MESH also disables welding.
+        : cookingFlags & MeshColliderCookingFlag.VertexWelding
+          ? 1 // eWELD_VERTICES
+          : 0;
+    const key = source._getGeometryVersion(!isConvex) * 4 + variant;
+    const cache = physXPhysics._meshCookCache;
+    let variants = cache.get(source);
+    const existing = variants?.get(key);
+    if (existing) {
+      existing.users++;
+      return existing;
+    }
+
+    if (!source.accessible) {
+      console.warn(
+        "PhysXMeshShape: mesh data is not accessible. Use mesh.uploadData(false) or enable keepMeshData at creation."
+      );
+      return null;
+    }
+    const vertexCount = source._getPositionCount();
+    if (vertexCount <= 0) {
+      if (vertexCount < 0) console.error("PhysXMeshShape: vertex buffer is not readable.");
+      else console.warn("PhysXMeshShape: mesh has no position data.");
+      return null;
+    }
+    const indices = isConvex ? null : source.getIndices();
+    if (!isConvex && !indices) {
+      console.warn("PhysXMeshShape: a non-convex mesh requires indices.");
+      return null;
+    }
+
     const { _physX: physX, _pxPhysics: physics, _pxCooking: cooking } = physXPhysics;
 
-    const verticesPtr = PhysXMeshShape._allocatePositions(physX, positions);
+    const verticesPtr = PhysXMeshShape._allocatePositions(physX, source, vertexCount);
     if (!verticesPtr) return null;
     let indicesPtr = 0;
     let pxMesh: { release(): void } | null = null;
 
     if (isConvex) {
-      pxMesh = cooking.createConvexMesh(verticesPtr, positions.length, physics);
-      !pxMesh && console.error("PhysXMeshShape: Failed to create convex mesh. The input geometry may be invalid.");
+      pxMesh = cooking.createConvexMesh(verticesPtr, vertexCount, physics);
+      if (!pxMesh) console.error("PhysXMeshShape: Failed to create convex mesh. The input geometry may be invalid.");
     } else {
       const isU32 = indices instanceof Uint32Array;
       indicesPtr = PhysXMeshShape._allocateIndices(physX, indices!, isU32);
       if (indicesPtr) {
-        let preprocessFlags = 0;
-        if (!(cookingFlags & MeshColliderCookingFlag.Cleaning)) {
-          preprocessFlags = 2; // eDISABLE_CLEAN_MESH also disables welding.
-        } else if (cookingFlags & MeshColliderCookingFlag.VertexWelding) {
-          preprocessFlags = 1; // eWELD_VERTICES
+        cooking.setMeshPreprocessFlags(variant);
+        pxMesh = cooking.createTriMesh(verticesPtr, vertexCount, indicesPtr, indices!.length / 3, !isU32, physics);
+        if (!pxMesh) {
+          console.error("PhysXMeshShape: Failed to create triangle mesh. The input geometry may be invalid.");
         }
-        cooking.setMeshPreprocessFlags(preprocessFlags);
-        pxMesh = cooking.createTriMesh(verticesPtr, positions.length, indicesPtr, indices!.length / 3, !isU32, physics);
-        !pxMesh && console.error("PhysXMeshShape: Failed to create triangle mesh. The input geometry may be invalid.");
       }
     }
 
     physX._free(verticesPtr);
-    indicesPtr && physX._free(indicesPtr);
+    if (indicesPtr) physX._free(indicesPtr);
+    if (!pxMesh) return null;
 
-    return pxMesh;
+    if (!variants) cache.set(source, (variants = new Map()));
+    const cookedMesh: CookedMesh = { source, key, pxMesh, users: 1 };
+    variants.set(key, cookedMesh);
+    return cookedMesh;
   }
 
-  private static _allocatePositions(physX: any, positions: readonly Vector3[]): number {
-    const length = positions.length;
-    const ptr = physX._malloc(length * 3 * 4);
+  private static _allocatePositions(physX: any, source: IPhysicsMeshSource, vertexCount: number): number {
+    const ptr = physX._malloc(vertexCount * 3 * 4);
     if (!ptr) {
       console.error("PhysXMeshShape: could not allocate vertex data.");
       return 0;
     }
     // Read HEAPF32 after _malloc because allocation can grow WASM memory and detach prior views.
-    const heap: Float32Array = physX.HEAPF32;
-    let i = 0;
-    for (let offset = ptr / Float32Array.BYTES_PER_ELEMENT; i < length; i++, offset += 3) {
-      const point = positions[i];
-      if (!point) break;
-      const x = Math.fround(point.x);
-      const y = Math.fround(point.y);
-      const z = Math.fround(point.z);
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) break;
-      heap[offset] = x;
-      heap[offset + 1] = y;
-      heap[offset + 2] = z;
-    }
-    if (i === length) return ptr;
+    if (source._copyPositions(physX.HEAPF32, ptr >>> 2)) return ptr;
     physX._free(ptr);
     console.error("PhysXMeshShape: vertex positions must be finite in Float32.");
     return 0;
@@ -120,46 +138,53 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
   }
 
   private readonly _physXPhysics: PhysXPhysics;
-  // Keep the creator reference while setGeometry replaces the shape's reference during a scale change.
-  private _pxMesh: { release(): void };
+  private _cookedMesh: CookedMesh;
   private readonly _isConvex: boolean;
 
   private constructor(
     physXPhysics: PhysXPhysics,
     uniqueID: number,
-    pxMesh: { release(): void },
+    cookedMesh: CookedMesh,
     geometry: any,
     isConvex: boolean,
     material: PhysXPhysicsMaterial
   ) {
     super(physXPhysics, geometry, material, uniqueID);
     this._physXPhysics = physXPhysics;
-    this._pxMesh = pxMesh;
+    this._cookedMesh = cookedMesh;
     this._isConvex = isConvex;
   }
 
-  setMeshData(
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
-    cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3
-  ): boolean {
-    const pxMesh = PhysXMeshShape._cookMesh(this._physXPhysics, positions, indices, this._isConvex, cookingFlags);
-    if (!pxMesh) return false;
+  setMeshData(source: IPhysicsMeshSource, cookingFlags: MeshColliderCookingFlag, scale: Vector3): boolean {
+    const cookedMesh = PhysXMeshShape._cookMesh(this._physXPhysics, source, this._isConvex, cookingFlags);
+    if (!cookedMesh) return false;
 
-    this._updateGeometry(pxMesh, scale);
-    this._pxMesh.release();
-    this._pxMesh = pxMesh;
+    this._updateGeometry(cookedMesh.pxMesh, scale);
+    this._releaseCookedMesh();
+    this._cookedMesh = cookedMesh;
     return true;
   }
 
   setScale(scale: Vector3): void {
-    this._updateGeometry(this._pxMesh, scale);
+    this._updateGeometry(this._cookedMesh.pxMesh, scale);
   }
 
   override destroy(): void {
     super.destroy();
-    this._pxMesh.release();
+    this._releaseCookedMesh();
+  }
+
+  private _releaseCookedMesh(): void {
+    const cookedMesh = this._cookedMesh;
+    if (--cookedMesh.users === 0) {
+      const { source, key, pxMesh } = cookedMesh;
+      const cache = this._physXPhysics._meshCookCache;
+      const variants = cache.get(source)!;
+      variants.delete(key);
+      if (variants.size === 0) cache.delete(source);
+      // Keep the creator reference until the last shape is done because PhysX drops the old geometry reference first.
+      pxMesh.release();
+    }
   }
 
   private _updateGeometry(pxMesh: { release(): void }, scale: Vector3): void {
@@ -168,4 +193,17 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     this._pxGeometry.delete();
     this._pxGeometry = newGeometry;
   }
+}
+
+// Shared cooks per source and input revision.
+/**
+ * @internal
+ */
+export type PhysXMeshCookCache = WeakMap<object, Map<number, CookedMesh>>;
+
+interface CookedMesh {
+  readonly source: object;
+  readonly key: number;
+  readonly pxMesh: { release(): void };
+  users: number;
 }
