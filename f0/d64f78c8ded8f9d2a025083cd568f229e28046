@@ -1,0 +1,20 @@
+packages/cloth/src/ClothSession.ts
+  h_dd004f51a3e5ec 239-241,422
+packages/cloth/src/ClothSessionOps.ts
+  h_dd004f51a3e5ec 2,8,12,44,134-174
+tests/src/cloth/ClothCharacter.test.ts
+  h_dd004f51a3e5ec 1069-1136
+tests/src/cloth/ClothPhase7.test.ts
+  h_dd004f51a3e5ec 772-811
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0d64f78c8ded8f9d2a025083cd568f229e28046",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
