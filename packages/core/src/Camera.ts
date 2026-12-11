@@ -75,7 +75,8 @@ export class Camera extends Component {
 
   /**
    * Depth texture mode.
-   * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
+   * When set to `DepthTextureMode.PrePass` or `DepthTextureMode.CopyAfterOpaque`, the depth texture can be accessed
+   * in shaders via `camera_DepthTexture`.
    *
    * @defaultValue `DepthTextureMode.None`
    */
@@ -743,6 +744,15 @@ export class Camera extends Component {
       } else {
         return true;
       }
+    }
+
+    // CopyAfterOpaque needs an offscreen render target when rendering to screen or an offset MSAA viewport
+    if (
+      this.depthTextureMode === DepthTextureMode.CopyAfterOpaque &&
+      !this.scene!.ambientOcclusion._isValid() &&
+      (!renderTarget || (renderTarget.antiAliasing > 1 && (this._viewport.x !== 0 || this._viewport.y !== 0)))
+    ) {
+      return true;
     }
 
     return false;

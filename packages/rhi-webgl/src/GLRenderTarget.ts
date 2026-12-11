@@ -22,12 +22,13 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   /** @internal */
   _hasIntegerColorAttachment: boolean = false;
   /** @internal */
+  _frameBuffer: WebGLFramebuffer | null;
+  /** @internal */
   _MSAAFrameBuffer: WebGLFramebuffer | null;
 
   private _rhi: WebGLGraphicDevice;
   private _gl: WebGL2RenderingContext;
   private _target: RenderTarget;
-  private _frameBuffer: WebGLFramebuffer | null;
   private _depthRenderBuffer: WebGLRenderbuffer | null;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
