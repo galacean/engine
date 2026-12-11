@@ -223,10 +223,9 @@ export class Cloth extends Component {
   setTotalMass(totalMass: number): void {
     if (!(totalMass > 0 && Number.isFinite(totalMass)))
       throw new RangeError("Cloth setTotalMass requires a finite positive mass.");
-    const renderer = this._resolveRenderer();
-    const binding = this._activeOrPrepared(renderer);
+    const binding = this._activeOrPrepared();
     if (!binding) return;
-    const totalArea = computeActiveRestArea(binding.topology, renderer);
+    const totalArea = computeActiveRestArea(binding);
     this.surfaceDensity = totalMass / Math.max(totalArea, 1e-6);
   }
   get gravity(): Vector3 {
@@ -338,7 +337,8 @@ export class Cloth extends Component {
       throw new Error("Multiple MeshRenderers on this entity. Set Cloth.renderer explicitly.");
     return renderer;
   }
-  private _activeOrPrepared(renderer = this._resolveRenderer()): PreparedSurface | ClothSession | null {
+  private _activeOrPrepared(): PreparedSurface | ClothSession | null {
+    const renderer = this._resolveRenderer();
     return (
       this._binding ??
       (!this.entity._templateOwner && renderer?.mesh instanceof ModelMesh ? this._prepare(renderer) : null)

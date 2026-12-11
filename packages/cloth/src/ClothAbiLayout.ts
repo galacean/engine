@@ -116,3 +116,4 @@ export const STATE_PREV_ROTATION = 16;
 export const STATE_SLEEPING = 20;
 export const STATE_SHEAR_SPLIT = 21;
 export const STATE_LOCAL_SPACE = 22;
+export const STATE_ACTIVE_TRIANGLE_RANGE = 23;

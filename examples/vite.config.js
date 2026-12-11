@@ -52,6 +52,7 @@ demoList.forEach(({ title, category, file }) => {
 fs.outputJSONSync(path.join(__dirname, OUT_PATH, ".demoList.json"), demoSorted);
 
 module.exports = {
+  publicDir: path.resolve(__dirname, "../packages/physics-physx/libs"),
   server: {
     open: true,
     host: "0.0.0.0",

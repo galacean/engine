@@ -8,7 +8,7 @@ export type ClothRuntimeOptions =
   | { wasmUrl: string; wasmSIMDUrl?: string; wasmBinary?: never };
 
 const wasmUrl = (simd: boolean) =>
-  new URL(simd ? "../libs/cloth.simd.wasm" : "../libs/cloth.wasm", import.meta.url).href;
+  (simd ? new URL("../libs/cloth.simd.wasm", import.meta.url) : new URL("../libs/cloth.wasm", import.meta.url)).href;
 const capturedUrls =
   typeof document !== "undefined" && document.currentScript?.getAttribute("src")
     ? [wasmUrl(false), wasmUrl(true)]

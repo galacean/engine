@@ -66,6 +66,11 @@ export function writeTopologyBuffers(
     const dst = topo.simTriangles;
     for (let i = 0, n = simTris.length; i < n; i++) dst[i] = topology.renderMap[simTris[i]];
   } else topo.renderMap.set(topology.renderMap);
+  const range = topo.activeTriangleRange;
+  if (range) {
+    range[0] = topology.activeTriangleStart;
+    range[1] = topology.activeTriangleEnd;
+  }
   topo.normalGroups.set(render.normalGroups);
   topo.triangles.set(render.triangles);
   topo.stretchEdges.set(topology.stretch);

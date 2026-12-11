@@ -150,6 +150,114 @@ it("welds UV seams, preserves hard normal groups and rejects competing welded an
   expect(vertices(renderer)[21 + 2]).not.toBeCloseTo(vertices(renderer)[3 + 2], 2);
 });
 
+it("sets total mass from welded, non-indexed simulation triangles", () => {
+  const a = new Vector3(0, 0, 0);
+  const b = new Vector3(1, 0, 0);
+  const c = new Vector3(0, 1, 0);
+  const d = new Vector3(1, 1, 0);
+  const patch = new ModelMesh(engine);
+  patch.setPositions([a, b, c, b, d, c]);
+  const uvOrigin = new Vector2();
+  const uvX = new Vector2(1, 0);
+  const uvY = new Vector2(0, 1);
+  patch.setUVs([uvOrigin, uvX, uvY, uvOrigin, uvY, uvX]);
+  patch.addSubMesh(0, 6);
+  patch.uploadData(true);
+  const { component } = cloth(patch);
+  expect(patch.vertexCount).toBe(6);
+  expect(component.particleCount).toBe(4);
+  component.setTotalMass(2);
+  expect(component.surfaceDensity).toBe(2);
+});
+
+it("sets total mass from the selected proxy submesh even when the other faces share its vertices", () => {
+  const proxy = mesh(
+    [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1]
+    ],
+    new Uint16Array([0, 2, 1, 0, 1, 3, 2, 1, 2, 3])
+  );
+  proxy.subMesh!.count = 3;
+  proxy.addSubMesh(3, 4, MeshTopology.TriangleFan);
+  proxy.addSubMesh(7, 3);
+  const { component } = cloth(PrimitiveMesh.createPlane(engine, 4, 4));
+  component.proxyMesh = proxy;
+  component.subMeshIndex = 1;
+  component.setTotalMass(2);
+  expect(component.surfaceDensity).toBe(2);
+});
+
+it.each([false, true])("applies impulses with the selected submesh mass (sheared proxy %s)", (shearedProxy) => {
+  const points = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0]
+  ];
+  const reference = cloth(mesh(points)).component;
+  const joined = mesh([...points, [0, -2, 0]], new Uint16Array([1, 0, 3, 0, 1, 2]));
+  joined.subMesh!.count = 3;
+  joined.addSubMesh(3, 3);
+  const selected = cloth(shearedProxy ? mesh(points) : joined).component;
+  selected.subMeshIndex = 1;
+  if (shearedProxy) {
+    selected.proxyMesh = joined;
+    const parent = entity();
+    parent.transform.setScale(2, 1, 1);
+    selected.entity.parent = parent;
+    selected.entity.transform.setRotation(0, 0, 45);
+  }
+  for (const component of [reference, selected]) {
+    component.setTotalMass(2);
+    component.damping = component.drag = component.lift = 0;
+  }
+  tick();
+  const impulse = new Vector3(0, 0, 1);
+  reference.addImpulse(impulse);
+  selected.addImpulse(impulse);
+  tick();
+  const point = new Vector3();
+  expect(reference.readVertex(0, point)).toBe(true);
+  const displacement = point.z;
+  expect(displacement).toBeCloseTo(1.5 / 240, 6);
+  expect(selected.readVertex(0, point)).toBe(true);
+  expect(point.z).toBeCloseTo(displacement, 6);
+});
+
+it("keeps a proxy vertex bound to the same closest face across submeshes", () => {
+  const proxy = mesh(
+    [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1]
+    ],
+    new Uint16Array([0, 1, 2, 0, 3, 1])
+  );
+  proxy.subMesh!.count = 3;
+  proxy.addSubMesh(3, 3);
+  const { component } = cloth(
+    mesh([
+      [0.25, 0.125, 0.125],
+      [0.5, 0.125, 0.125],
+      [0.25, 0.25, 0.25]
+    ])
+  );
+  component.proxyMesh = proxy;
+  component.subMeshIndex = 1;
+  component.setPins([{ vertex: 0 }, { vertex: 1 }]);
+  tick();
+  const before = new Vector3();
+  const after = new Vector3();
+  expect(component.readVertex(0, before)).toBe(true);
+  expect(component.setVertexPosition(3, new Vector3(0, 1, 1))).toBe(true);
+  tick();
+  expect(component.readVertex(0, after)).toBe(true);
+  expect(Vector3.distance(before, after)).toBeCloseTo(0, 6);
+});
+
 it("reads each released buffer once, keeps static streams and survives shared WASM memory growth", () => {
   const m = PrimitiveMesh.createPlane(engine, 2, 2);
   const buffers = new Set(m.vertexBufferBindings.map((b) => b!.buffer));

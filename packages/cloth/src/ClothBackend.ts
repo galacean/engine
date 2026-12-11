@@ -32,6 +32,8 @@ export interface ClothTopologyBuffers {
   readonly triangles: Uint32Array;
   /** Proxy length: `simTriangleCount * 3`; empty when `hasProxy` is false. */
   readonly simTriangles: Uint32Array;
+  /** Writable [start, end) range of simulation triangle indices contributing to particle mass. */
+  readonly activeTriangleRange?: Uint32Array;
   /** Length: `stretchEdgeCount * 2`. */
   readonly stretchEdges: Uint32Array;
   /** Length: `bendEdgeCount * 2`. */

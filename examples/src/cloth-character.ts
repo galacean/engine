@@ -20,7 +20,7 @@ import {
   Vector4,
   WebGLEngine
 } from "@galacean/engine";
-import { Cloth, ClothRuntime, ClothWindZone } from "@galacean/engine-cloth";
+import { Cloth, ClothRuntime } from "@galacean/engine-cloth";
 import { PhysXPhysics, PhysXRuntimeMode } from "../../packages/physics-physx";
 
 class Walk extends Script {
@@ -36,8 +36,8 @@ async function main(): Promise<void> {
   const engine = await WebGLEngine.create({
     canvas: "canvas",
     physics: new PhysXPhysics(PhysXRuntimeMode.Auto, {
-      wasmModeUrl: new URL("../../packages/physics-physx/libs/physx.release.js", import.meta.url).href,
-      wasmSIMDModeUrl: new URL("../../packages/physics-physx/libs/physx.release.simd.js", import.meta.url).href
+      wasmModeUrl: "../physx.release.js",
+      wasmSIMDModeUrl: "../physx.release.simd.js"
     })
   });
   const root = engine.sceneManager.activeScene!.createRootEntity();
@@ -79,14 +79,11 @@ async function main(): Promise<void> {
   material.renderFace = RenderFace.Double;
   material.baseColor.set(0.6, 0.03, 0.09, 1);
   renderer.setMaterial(material);
-  const wind = root.createChild("Wind").addComponent(ClothWindZone);
-  wind.entity.transform.setRotation(0, 165, 0);
-  wind.size.set(6, 4, 4);
-  wind.strength = 2;
   const cloth = cape.addComponent(Cloth);
   cloth.proxyMesh = fabric(8);
   cloth.inertiaScale = 0.45;
-  cloth.windZones = [wind];
+  const windYaw = (165 * Math.PI) / 180;
+  cloth.windVelocity.set(-Math.sin(windYaw), 0, -Math.cos(windYaw)).scale(2);
   cloth.colliders = [body];
   cloth.setSkinnedConstraints({ maxDistances: Array.from({ length: 81 }, (_, i) => (i < 9 ? 0 : Infinity)) });
   engine.run();

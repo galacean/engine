@@ -210,20 +210,18 @@ export function acquireSharedFabric(
   return { sharedFabric, tetherKey };
 }
 
-export function computeActiveRestArea(topology: ClothTopology, renderer: MeshRenderer | null): number {
-  const { localPositions: p, triangles: tris } = topology;
-  const m = renderer?.entity.transform.worldMatrix;
+export function computeActiveRestArea({ topology, renderer }: PreparedSurface): number {
+  const { localPositions: p, triangles, renderMap, activeTriangleStart, activeTriangleEnd } = topology;
+  const m = renderer.entity.transform.worldMatrix;
   let total = 0;
-  for (let t = 0; t < tris.length; t += 3) {
-    const a = tris[t] * 3;
-    const b = tris[t + 1] * 3;
-    const c = tris[t + 2] * 3;
+  for (let t = activeTriangleStart * 3, end = activeTriangleEnd * 3; t < end; t += 3) {
+    const a = renderMap[triangles[t]] * 3;
+    const b = renderMap[triangles[t + 1]] * 3;
+    const c = renderMap[triangles[t + 2]] * 3;
     _v0.set(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]);
     _v1.set(p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]);
-    if (m) {
-      Vector3.transformNormal(_v0, m, _v0);
-      Vector3.transformNormal(_v1, m, _v1);
-    }
+    Vector3.transformNormal(_v0, m, _v0);
+    Vector3.transformNormal(_v1, m, _v1);
     Vector3.cross(_v0, _v1, _v2);
     total += 0.5 * _v2.length();
   }

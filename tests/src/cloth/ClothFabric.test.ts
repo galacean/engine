@@ -73,7 +73,7 @@ it("shares one cooked ClothFabric across 16 proxy cloths and falls back cleanly 
     tick();
     expect(fabricCreate).toHaveBeenCalledTimes(1);
     expect(fabricCooks[0]).toHaveBeenCalledTimes(1);
-    expect(fromFabric).toHaveBeenCalledTimes(16);
+    expect(fromFabric.mock.calls.map(([, pinCapacity]) => pinCapacity)).toEqual(Array(16).fill(1));
     expect(createDirect).toHaveBeenCalledTimes(0);
 
     const stepped = renderers.map(published);
@@ -93,11 +93,19 @@ it("shares one cooked ClothFabric across 16 proxy cloths and falls back cleanly 
 
     cloths[0].entity.transform.position.y = 1.25;
     cloths[0].teleport();
+    const pinTarget = scene.createRootEntity();
+    const pinnedVertex = new Vector3();
+    expect(cloths[1].readVertex(1, pinnedVertex)).toBe(true);
+    const originalY = pinnedVertex.y;
     cloths[1].setPins([
       { vertex: 0, weight: 1 },
-      { vertex: 1, weight: 0.5 }
+      { vertex: 1, weight: 0.5, target: pinTarget }
     ]);
+    pinTarget.transform.position.y = 0.4;
     tick();
+    expect(cloths[1].readVertex(1, pinnedVertex)).toBe(true);
+    expect(pinnedVertex.y).toBeGreaterThan(originalY + 0.1);
+    expect(fromFabric).toHaveBeenCalledTimes(16);
     cloths[2].entity.transform.position.set(2, 0, 0);
     cloths[2].reset();
     tick();

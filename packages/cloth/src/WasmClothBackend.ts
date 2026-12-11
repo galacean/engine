@@ -87,6 +87,9 @@ function toFlags(desc: ClothFabricDescriptor): number {
 
 function buildTopologyBuffers(buffer: ArrayBuffer, handle: number, desc: ClothFabricDescriptor): ClothTopologyBuffers {
   const addr = new Uint32Array(buffer, handle, AbiLayout.SLOT_COUNT);
+  const stateAddr = addr[AbiLayout.SLOT_STATE];
+  const rangeAddr =
+    stateAddr && new Uint32Array(buffer, stateAddr, AbiLayout.STRIDE_STATE)[AbiLayout.STATE_ACTIVE_TRIANGLE_RANGE];
   const pCount = desc.particleCount;
   const vCount = desc.vertexCount;
   const rmLen = desc.hasProxy ? vCount * 4 : vCount;
@@ -106,6 +109,7 @@ function buildTopologyBuffers(buffer: ArrayBuffer, handle: number, desc: ClothFa
       desc.hasProxy && desc.simTriangleCount && simTriAddr
         ? new Uint32Array(buffer, simTriAddr, desc.simTriangleCount * 3)
         : EMPTY_U32,
+    activeTriangleRange: rangeAddr ? new Uint32Array(buffer, rangeAddr, 2) : undefined,
     stretchEdges: desc.stretchEdgeCount
       ? new Uint32Array(buffer, addr[AbiLayout.SLOT_STRETCH_EDGES], desc.stretchEdgeCount * 2)
       : EMPTY_U32,

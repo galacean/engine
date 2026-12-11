@@ -5,6 +5,8 @@ export interface ClothTopology {
   renderMap: Uint32Array;
   normalGroups: Uint32Array;
   triangles: number[];
+  activeTriangleStart: number;
+  activeTriangleEnd: number;
   stretch: number[];
   shearStart: number;
   bend: number[];
@@ -149,6 +151,8 @@ export function bakeTopology(
 
   const pCount = localPositions.length / 3;
   const triangles: number[] = [];
+  let activeIndexStart = 0;
+  let activeIndexEnd = 0;
   const stretch: number[] = [];
   const bend: number[] = [];
   const opposites = new Map<number, number>();
@@ -173,6 +177,8 @@ export function bakeTopology(
       if (pa === pb || pb === pc || pc === pa) return;
       triangles.push(a, b, c);
       if (subMeshIndex < 0 || sub === subMeshIndex) {
+        if (activeIndexEnd === 0) activeIndexStart = triangles.length - 3;
+        activeIndexEnd = triangles.length;
         if (activeMask) activeMask[pa] = activeMask[pb] = activeMask[pc] = 1;
         addEdge(pa, pb, pc);
         addEdge(pb, pc, pa);
@@ -278,6 +284,8 @@ export function bakeTopology(
     renderMap,
     normalGroups,
     triangles,
+    activeTriangleStart: activeIndexStart / 3,
+    activeTriangleEnd: activeIndexEnd / 3,
     stretch,
     shearStart,
     bend,

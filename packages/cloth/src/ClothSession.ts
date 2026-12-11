@@ -281,7 +281,6 @@ export function createSession(
   const simFrame = owner.simulationSpace === ClothSimulationSpace.Local ? createSimFrame() : null;
   if (simFrame) sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
   const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, desc.hasTangents) : null;
-  const pinCapacity = pins.length > 0 ? desc.particleCount : 0;
   const customShear = owner.shearCompliance >= 0 && topology.shearStart < topology.stretch.length / 2;
 
   let sharedFabric: SharedFabricEntry | null = null;
@@ -293,9 +292,10 @@ export function createSession(
   try {
     if (decomp) {
       ({ sharedFabric, tetherKey } = acquireSharedFabric(backend, owner, prepared, desc, pins, decomp, customShear));
-      instance = backend.createInstanceFromFabric(sharedFabric.fabric, pinCapacity);
+      instance = backend.createInstanceFromFabric(sharedFabric.fabric, pins.length);
     } else {
       instance = backend.createInstance(desc);
+      if (pins.length) instance.reserve("pins", pins.length);
       writeTopologyBuffers(instance.acquireTopology()!, topology, render, desc.hasProxy);
       if (customShear) writeShearSplit(instance.acquireViews(), topology, true);
     }
@@ -325,7 +325,6 @@ export function createSession(
       tetherKey
     );
     session.pins = pins;
-    if (pins.length) instance.reserve("pins", pins.length);
     if (simFrame) {
       session.prevFrame!.set(simFrame);
       writeSimFrame(instance.acquireViews(), simFrame, session.prevFrame!);
