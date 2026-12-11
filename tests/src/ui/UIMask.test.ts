@@ -1,4 +1,4 @@
-import { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskHandler";
+import type { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskHandler";
 import {
   Camera,
   Font,
@@ -24,7 +24,7 @@ import {
   pixel,
   render,
   setSpriteMask,
-  usesUIStencil,
+  requestsUIStencil,
   type Fixture
 } from "./uiMaskFixture";
 
@@ -51,13 +51,13 @@ describe("UIMask core", () => {
       expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
       const canvas = f.ui.getComponent(UICanvas)!;
       const childEl = canvas._renderElements.find((e) => e.component === child)!;
-      expect(usesUIStencil(childEl)).toBe(false);
+      expect(requestsUIStencil(childEl)).toBe(false);
 
       // Switch to Sprite mask with half-alpha texture: left visible, right transparent.
       setSpriteMask(mask, makeHalfAlphaSprite(f, 200, 50));
       mask.alphaThreshold = 0.5;
       render(f);
-      expect(usesUIStencil(canvas._renderElements.find((e) => e.component === child)!)).toBe(false);
+      expect(requestsUIStencil(canvas._renderElements.find((e) => e.component === child)!)).toBe(false);
       expect(pixel(f, 54, 64)[0]).toBeGreaterThan(220);
       expect(pixel(f, 74, 64)[0]).toBe(0);
       // Mask never clips graphics on its own entity (green selfImage stays visible on transparent right half).
@@ -81,7 +81,7 @@ describe("UIMask core", () => {
       const image = addImage(f, ninth.entity, 128, 128);
       render(f);
       const el = f.ui.getComponent(UICanvas)!._renderElements[0];
-      expect(usesUIStencil(el)).toBe(false);
+      expect(requestsUIStencil(el)).toBe(false);
       // 8th mask size is 64x64 ([32, 96]); 9th (8x8) is ignored.
       expectVisible(f, image, 50, 64, true);
       expectVisible(f, image, 20, 64, false);
@@ -105,14 +105,14 @@ describe("UIMask core", () => {
     const image = addImage(f, parent, 128, 128);
     masks[3].enabled = false;
     render(f);
-    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
+    expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 10, 64, false);
 
     // 4th rotated rect exceeds 3 Shader rect slots -> Stencil fallback.
     masks[3].enabled = true;
     render(f);
-    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
+    expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 10, 64, false);
 
@@ -121,7 +121,7 @@ describe("UIMask core", () => {
     setSpriteMask(masks[0], f.sprite);
     setSpriteMask(masks[1], makeHalfAlphaSprite(f));
     render(f);
-    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
+    expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
     expect(pixel(f, 54, 64)[0]).toBeGreaterThan(220);
     expect(pixel(f, 74, 64)[0]).toBe(0);
   });
@@ -138,18 +138,10 @@ describe("UIMask core", () => {
 
     const masks = f.root.scene!._maskManager;
     const handler = masks.getMaskHandler(MaskType.UI) as UIMaskHandler;
-    const handoff = vi.spyOn(masks, "_prepareElementStencil");
+    const stencil = vi.spyOn(handler, "drawStencil");
     render(f);
-    expect(handoff.mock.calls[0][2]).toBe(handler);
-    handoff.mockRestore();
-    const prepare = vi.spyOn(handler, "prepare");
-    const shader = vi.spyOn(handler, "prepareShader");
-    const stencil = vi.spyOn(handler, "prepareStencil");
-
-    render(f);
-    expect(prepare).toHaveBeenCalledTimes(2);
-    expect(shader).toHaveBeenCalledTimes(1);
     expect(stencil).toHaveBeenCalledTimes(1);
+    expect(stencil.mock.calls[0][3]).toBe(0b11);
     expect(pixel(f, 32, 64)[0]).toBe(255);
     expect(pixel(f, 48, 64)[0]).toBe(0);
     expect(pixel(f, 96, 64)[0]).toBe(255);
@@ -197,7 +189,7 @@ describe("UIMask core", () => {
     const stencil = f.root.scene!._maskManager.getMaskHandler(MaskType.UI) as UIMaskHandler;
     render(f);
     const els = f.ui.getComponent(UICanvas)!._renderElements;
-    expect(els.every((e) => usesUIStencil(e))).toBe(true);
+    expect(els.every((e) => requestsUIStencil(e))).toBe(true);
     const drawSpy = vi.spyOn(f.engine._hardwareRenderer, "drawPrimitive");
     for (const priority of [-1, 1]) {
       sr.priority = priority;
@@ -278,6 +270,8 @@ describe("UIMask core", () => {
   it.each([0, 90, 180, 45])("partitions a shared edge rotated by %i degrees identically in Shader and Stencil", async (angle) => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay);
     f.root.findByName("camera")!.getComponent(Camera)!.msaaSamples = MSAASamples.None;
+    // Keep the shared framebuffer sample center addressable using integer client coordinates.
+    f.canvas.style.width = f.canvas.style.height = "256px";
     const parent = addMask(f.ui, 512, 512);
     parent.entity.transform.setPosition(0.5, 0.5, 0);
     parent.entity.transform.setRotation(0, 0, angle);
@@ -299,7 +293,9 @@ describe("UIMask core", () => {
         tiles[1 - i].enabled = false;
         tile.enabled = true;
         render(f);
-        return pixel(f, 64, 64)[i] === 255;
+        const visible = pixel(f, 64, 64)[i] === 255;
+        expectClick(f, tile, 64.5, 64.5, visible);
+        return visible;
       });
       expect(covered.filter(Boolean)).toHaveLength(1);
       expect(covered.indexOf(true)).toBe(owner);
@@ -307,7 +303,34 @@ describe("UIMask core", () => {
     }
   });
 
-  it("culls off-frustum masks, clips perspective picking by VP depth, and retains no static mask refs", async () => {
+  it("picks the rendered horizontal edge of a tilted mask under perspective", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace);
+    f.canvas.style.width = f.canvas.style.height = "256px";
+    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
+    camera.entity.transform.setPosition(64, 64, 64);
+    camera.isOrthographic = false;
+    camera.fieldOfView = 90;
+    camera.msaaSamples = MSAASamples.None;
+
+    const outer = setSpriteMask(addMask(f.ui, 128, 128), f.sprite);
+    const inner = setSpriteMask(addMask(outer.entity, 128, 128), f.sprite);
+    const mask = addMask(inner.entity, 40, 40);
+    const transform = mask.entity.transform as UITransform;
+    transform.pivot.set(0.5, 0);
+    transform.setPosition(0.5, 0.5, 0);
+    transform.setRotation(25, 0, 0);
+    const image = addImage(f, mask.entity, 120, 120);
+
+    for (const stencil of [false, true]) {
+      outer.enabled = inner.enabled = stencil;
+      render(f);
+      expect(pixel(f, 64, 63)[0]).toBe(0);
+      expect(pixel(f, 64, 65)[0]).toBeGreaterThan(220);
+      expectClick(f, image, 64.5, 64.5, pixel(f, 64, 64)[0] > 220);
+    }
+  });
+
+  it("culls off-frustum masks, clips perspective picking by VP depth, and unbinds a culled chain's mask texture", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace);
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
     camera.isOrthographic = false;
@@ -326,7 +349,7 @@ describe("UIMask core", () => {
     image.entity.transform.setPosition(0, 0, 16); // world z = -9 (axial depth 19 < far 20)
     render(f);
     expect(image._maskChain.renderData.planes).toHaveLength(1);
-    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
+    expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
     expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
 
     // 2. Oblique visible pixel at depth 19 (ray distance 22.5 > far 20) must remain clickable;
@@ -340,18 +363,20 @@ describe("UIMask core", () => {
     expect(pixel(f, 64, 64)[0]).toBe(0);
     expectClick(f, image, 64, 64, false);
 
-    // 3. Static scratch in UIMaskHandler must never retain ResolvedUIMask / Texture2D refs.
+    // 3. A previously visible sprite chain must release its sampler when a descendant mask collapses.
     camera.nearClipPlane = 1;
-    image.entity.transform.setPosition(0, 0, 25); // world z = 0
     insideSprite.enabled = true;
-    insideSprite.shape = UIMaskShape.Rect;
-    insideSprite.entity.transform.setRotation(0, 0, 20);
+    const child = addMask(insideSprite.entity, 32, 32);
+    image.entity.parent = child.entity;
+    image.entity.transform.setPosition(0, 0, 0);
     render(f);
-    setSpriteMask(insideSprite, f.sprite);
-    const zeroChild = addMask(insideSprite.entity, 0, 0);
-    image.entity.parent = zeroChild.entity;
+    const clip = image._maskChain.renderData;
+    const uniforms = clip.shaderData!;
+    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(f.sprite.texture);
+    (child.entity.transform as UITransform).size.set(0, 0);
     render(f);
-    const staticRefs = Object.values(UIMaskHandler).flatMap((v) => (Array.isArray(v) ? v : []));
-    expect(staticRefs.some((v) => typeof v === "object" && v !== null)).toBe(false);
+    expect(image._maskChain.renderData).toBe(clip);
+    expect(clip.hasShaderClip).toBe(false);
+    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBeNull();
   });
 });

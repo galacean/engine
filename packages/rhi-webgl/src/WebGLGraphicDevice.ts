@@ -123,10 +123,12 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
   private _scissorEnable: boolean = false;
   private _activeRenderTarget: RenderTarget | null = null;
+  private _activeStencilAttachment?: ReturnType<RenderTarget["_getStencilAttachment"]>;
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
   private _activeIsFullViewport = false;
   private _defaultStencilBits = 0;
+  private readonly _externalStencilBits = new WeakMap<WebGLFramebuffer, number>();
   private _fboDepthAttachment: GLenum[];
   private _fboStencilAttachment: GLenum[];
   private _invalidateAttachments: GLenum[] = [];
@@ -395,8 +397,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         gl.stencilMask(0xff);
         stencilState.writeMask = 0xff;
       }
-      if (!this._scissorEnable) {
-        (this._activeRenderTarget ?? engine._renderContext.screenStencil)._hasStencilWritten = false;
+      if (!this._scissorEnable && this._activeTargetWidth > 0) {
+        (this._activeStencilAttachment ?? engine._renderContext.screenStencil).materialWriteMask = 0;
       }
     }
     gl.clear(clearFlag);
@@ -419,12 +421,16 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     return this._mainFrameHeight || this._gl.drawingBufferHeight;
   }
 
-  // 【Mask】 step 07a · 缓存默认主帧缓冲的 Stencil 位数，避免每帧同步查询 gl.getParameter(STENCIL_BITS)。
   getMainFrameBufferStencilBits(): number {
-    if (!this._mainFrameBuffer) return this._defaultStencilBits;
-    const gl = this._gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
-    return gl.getParameter(gl.STENCIL_BITS) ?? 0;
+    const framebuffer = this._mainFrameBuffer;
+    if (!framebuffer) return this._defaultStencilBits;
+    let bits = this._externalStencilBits.get(framebuffer);
+    if (bits === undefined) {
+      // An XR layer keeps its framebuffer format for its lifetime.
+      bits = this._getFramebufferStencilBits(framebuffer);
+      this._externalStencilBits.set(framebuffer, bits);
+    }
+    return bits;
   }
 
   activeRenderTarget(
@@ -452,6 +458,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
 
     this._activeRenderTarget = renderTarget;
+    this._activeStencilAttachment = renderTarget?._getStencilAttachment(mipLevel);
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
@@ -633,7 +640,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._lastViewport.set(null!, null!, null!, null!);
     this._lastScissor.set(null!, null!, null!, null!);
     this._lastClearColor.set(null!, null!, null!, null!);
-    this._scissorEnable = false;
 
     this._initGLState(this._gl);
   }
@@ -647,7 +653,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._capability = new GLCapability(this);
     // Make sure the active texture in gl context is on default, because gl context may be used in other webgl renderer.
     gl.activeTexture(gl.TEXTURE0);
-    this._defaultStencilBits = gl.getContextAttributes()?.stencil ? (gl.getParameter(gl.STENCIL_BITS) ?? 0) : 0;
+    this._defaultStencilBits = gl.getContextAttributes()?.stencil ? this._getFramebufferStencilBits(null) : 0;
+    gl.clearStencil(0);
+    gl.disable(gl.SCISSOR_TEST);
+    this._scissorEnable = false;
 
     const debugRenderInfo = gl.getExtension("WEBGL_debug_renderer_info");
     if (debugRenderInfo != null) {
@@ -739,6 +748,15 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
+  private _getFramebufferStencilBits(framebuffer: WebGLFramebuffer | null): number {
+    const gl = this._gl;
+    const previous = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer);
+    const bits = gl.getParameter(gl.STENCIL_BITS);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous);
+    return bits;
+  }
+
   private _disableScissorTest(): void {
     if (this._scissorEnable) {
       this._gl.disable(this._gl.SCISSOR_TEST);
@@ -785,6 +803,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   private _clearActiveRenderTargetState(): void {
     this._activeRenderTarget = null;
+    this._activeStencilAttachment = undefined;
     this._activeTargetWidth = 0;
     this._activeTargetHeight = 0;
     this._activeIsFullViewport = false;

@@ -11,6 +11,7 @@ import {
   ShaderData,
   ShaderDataGroup,
   ShaderProperty,
+  SpriteMaskLayer,
   SubFont,
   TextHorizontalAlignment,
   TextUtils,
@@ -29,6 +30,8 @@ import { UITransform, UITransformModifyFlags } from "../UITransform";
  * UI component used to render text.
  */
 export class Text extends UIRenderer implements ITextRenderer {
+  private _maskLayer = SpriteMaskLayer.Layer0;
+
   private static _textTextureProperty = ShaderProperty.getByName("renderElement_TextTexture");
   private static _worldPositions = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   private static _charRenderInfos: CharRenderInfo[] = [];

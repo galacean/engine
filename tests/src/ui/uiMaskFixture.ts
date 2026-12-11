@@ -1,5 +1,5 @@
-import { getForwardMaskMode, UIMaskClipMode } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskClipMode";
-import { Camera, Entity, type RenderElement, Script, Sprite, Texture2D } from "@galacean/engine-core";
+import { getForwardMaskPlan, UIMaskPassPlan } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskPassPlan";
+import { Camera, Entity, type RenderElement, Script, Shader, Sprite, Texture2D } from "@galacean/engine-core";
 import type { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskShape, UITransform } from "@galacean/engine-ui";
@@ -119,8 +119,8 @@ export function render(f: Fixture): void {
   f.engine._hardwareRenderer.gl.finish();
 }
 
-export function usesUIStencil(element: RenderElement): boolean {
-  return getForwardMaskMode(element) === UIMaskClipMode.Stencil;
+export function requestsUIStencil(element: RenderElement): boolean {
+  return getForwardMaskPlan(element) === UIMaskPassPlan.PreferStencil;
 }
 
 export function pixel(f: Fixture, x: number, y: number): Uint8Array {
@@ -149,4 +149,32 @@ export function expectClick(f: Fixture, graphic: Image | Text, x: number, y: num
     f.engine.update();
   }
   expect(counter.count - before, `click at (${x}, ${y})`).toBe(visible ? 1 : 0);
+}
+
+export function createCustomShader(name: string, tagged: boolean, extraPass = "", stencilBlock = ""): Shader {
+  return Shader.create(`Shader "${name}" {
+    SubShader "Default" {
+      Pass "Main" {
+        Tags { pipelineStage = "Forward"${tagged ? ', uiMask = "Shader"' : ""} }
+        BlendState = { Enabled = true; SourceColorBlendFactor = BlendFactor.SourceAlpha; DestinationColorBlendFactor = BlendFactor.OneMinusSourceAlpha; }
+        DepthState = { WriteEnabled = false; }
+        RasterState = { CullMode = CullMode.Off; }
+        ${stencilBlock}
+        RenderQueueType = Transparent;
+        VertexShader = v;
+        FragmentShader = f;
+        #include "ShaderLibrary/UI/MaskClip.glsl"
+        mat4 renderer_MVPMat;
+        struct A { vec3 POSITION; };
+        void v(A a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
+        void f() {
+          #ifdef RENDERER_UI_MASK
+          clipUI();
+          #endif
+          gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
+        }
+      }
+      ${extraPass}
+    }
+  }`)!;
 }

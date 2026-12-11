@@ -12,7 +12,7 @@ import {
 } from "@galacean/engine";
 import * as GUIComponent from "./component";
 import type { UICanvas } from "./component/UICanvas";
-import { getForwardMaskMode, UIMaskClipMode } from "./component/advanced/mask/UIMaskClipMode";
+import { getForwardMaskPlan, UIMaskPassPlan } from "./component/advanced/mask/UIMaskPassPlan";
 import { UIMaskHandler } from "./component/advanced/mask/UIMaskHandler";
 import { UIOverlayPass } from "./rendering/UIOverlayPass";
 export * from "./component";
@@ -31,7 +31,14 @@ export class EngineExtension {
   _uiDefaultMaterial: Material;
 
   _drawOverlay(this: Engine, scene: Scene): void {
-    UIOverlayPass.render(this, scene);
+    const canvases = scene._componentsManager._overlayCanvases;
+    if (canvases?.length && this.canvas.width && this.canvas.height) {
+      (this._uiOverlayPass ??= new UIOverlayPass(this)).render(scene, canvases);
+    }
+  }
+
+  _releaseOverlayResources(this: Engine, onlyIfIdle?: boolean): void {
+    this._uiOverlayPass?.releaseResources(onlyIfIdle);
   }
 
   _getUIDefaultMaterial(this: Engine): Material {
@@ -106,7 +113,7 @@ class BasicRenderPipelineExtension {
       const canvasElements = canvas._batchedRenderElements;
       for (let j = 0, n = canvasElements.length; j < n; j++) {
         const element = canvasElements[j];
-        this._cullingResults.forwardNeedsStencil ||= getForwardMaskMode(element) === UIMaskClipMode.Stencil;
+        this._cullingResults.forwardNeedsStencil ||= getForwardMaskPlan(element) === UIMaskPassPlan.PreferStencil;
         this._pushRenderElementByType(element, element.subShader);
       }
     }
@@ -124,6 +131,8 @@ declare module "@galacean/engine" {
     sortOverlayUICanvases(): void;
   }
   interface Engine {
+    /** @internal */
+    _uiOverlayPass?: UIOverlayPass;
     /** @internal */
     _uiDefaultMaterial: Material;
     /** @internal */
@@ -154,7 +163,7 @@ ApplyMixins(Engine, [EngineExtension]);
 ApplyMixins(BasicRenderPipeline, [BasicRenderPipelineExtension]);
 ApplyMixins(ComponentsManager, [ComponentsManagerExtension]);
 ApplyMixins(Entity, [EntityExtension]);
-registerMaskHandler(MaskType.UI, (engine) => UIMaskHandler.get(engine));
+registerMaskHandler(MaskType.UI, (engine) => new UIMaskHandler(engine));
 
 /**
  * Register GUI components for the editor.

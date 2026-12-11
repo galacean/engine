@@ -67,7 +67,9 @@ Easier operations in the [Editor](https://galacean.antgroup.com/editor/).
 
 Place a `UIMask` on a parent UI entity. Its `UITransform` defines the rectangle used by `UIMaskShape.Rect`. For `UIMaskShape.Sprite`, assign a `sprite` and set `alphaThreshold` to control which pixels count as inside. The default mode is `UIMaskMode.VisibleInside`. Use `VisibleOutside` to keep the area outside the shape. Each descendant uses the first eight enabled ancestor masks, counted from its root Canvas toward the descendant. Further masks are ignored. A change to a mask's shape or size does not free its place in the chain. Rendering and picking use the same ancestors. Sprite mask rendering tests alpha, while pointer picking uses the Sprite's trimmed rectangle.
 
-Built-in `Image` and `Text` passes choose Shader clipping automatically when the mask chain fits up to three effective rectangles and one Sprite. Compatible inside rectangles can share one slot. The built-in Forward passes use Stencil when the chain exceeds the Shader capacity. Keep their built-in render states for this path. ScreenSpaceOverlay uses a transparent layer for Stencil. A camera rendering to a supplied target needs a Stencil attachment on that target.
+Built-in `Image` and `Text` passes use Shader clipping for up to three effective rectangles and one Sprite. Compatible inside rectangles can share one slot. For larger chains, the built-in Forward passes request Stencil. They use available bits in the active attachment. If other draws already occupy too many bits, the built-in passes evaluate the chain in the fragment shader and preserve the other draws' values. Use the built-in render states for these passes. Supply a Stencil attachment when using a camera render target with a larger mask chain.
+
+ScreenSpaceOverlay draws to the main framebuffer when it can service the mask there. On a screen without eight stencil bits, consecutive Stencil draws share a transparent layer. The engine composites that layer before the next direct draw so custom materials blend with the current screen color.
 
 ### Custom shaders under UIMask
 

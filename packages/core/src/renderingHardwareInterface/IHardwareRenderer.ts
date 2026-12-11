@@ -64,6 +64,8 @@ export interface IHardwareRenderer {
   /** Size of the main framebuffer when it may differ from the drawing buffer. */
   getMainFrameBufferWidth?(): number;
   getMainFrameBufferHeight?(): number;
+  /** Stencil capacity of the current main framebuffer, including external framebuffers. */
+  getMainFrameBufferStencilBits?(): number;
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,

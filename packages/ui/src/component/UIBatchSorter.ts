@@ -1,7 +1,7 @@
 import { RenderElement, Utils, Vector4 } from "@galacean/engine";
 
 import type { UIRenderer } from "./UIRenderer";
-import type { UIMaskDraw } from "./advanced/mask/UIMaskClipMode";
+import type { UIMaskDraw } from "./advanced/mask/UIMaskPassPlan";
 
 /**
  * @internal

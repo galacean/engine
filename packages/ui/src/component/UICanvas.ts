@@ -11,7 +11,6 @@ import {
   EntityModifyFlags,
   Layer,
   Logger,
-  MaskType,
   MathUtil,
   Matrix,
   Ray,
@@ -30,15 +29,13 @@ import { UIHitResult } from "../input/UIHitResult";
 import { IElement } from "../interface/IElement";
 import { IGroupAble } from "../interface/IGroupAble";
 import { UIMaskChain } from "./advanced/mask/UIMaskChain";
-import { prepareUIMask } from "./advanced/mask/UIMaskClipMode";
+import { maxUIMaskDepth, prepareUIMask } from "./advanced/mask/UIMaskPassPlan";
 import { UIMask } from "./advanced/UIMask";
 import { projectBounds } from "./UIBounds";
 import { UIGroup } from "./UIGroup";
 import { UIRenderer } from "./UIRenderer";
 import { UITransform } from "./UITransform";
 import { UIInteractive } from "./interactive/UIInteractive";
-
-const MAX_UI_STENCIL_DEPTH = 8;
 
 /**
  * The UI Canvas component serves as the root node for UI elements,
@@ -278,10 +275,11 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
    * @internal
    */
   _raycast(ray: Ray, out: UIHitResult, distance: number, cullingMask: Layer, camera?: Camera): boolean {
-    const minDistance = this._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay ? -Infinity : 0;
-    camera ??= this._camera;
+    const overlay = this._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay;
+    const minDistance = overlay ? -Infinity : 0;
+    camera = overlay ? undefined : (camera ?? this._camera);
     let vp: Matrix | undefined;
-    const overlayOrigin = minDistance === -Infinity ? this._getOverlayOrigin() : undefined;
+    const overlayOrigin = overlay ? this._getOverlayOrigin() : undefined;
     if (overlayOrigin) {
       ray = UICanvas._overlayRay.copyFrom(ray);
       ray.origin.x += overlayOrigin.x;
@@ -292,10 +290,11 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, vp);
     }
     const renderers = this._getRenderers();
+    const clipVersion = ++UICanvas._clipVersion;
     for (let i = renderers.length - 1; i >= 0; i--) {
       const element = renderers[i];
       if (element._getRootCanvas() === this && (cullingMask & element.entity.layer) !== 0 && element.raycastEnabled) {
-        if (element._raycast(ray, out, distance, minDistance, vp, camera, overlayOrigin)) return true;
+        if (element._raycast(ray, out, distance, minDistance, vp, camera, overlayOrigin, clipVersion)) return true;
       }
     }
     out.component = null;
@@ -372,7 +371,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         continue;
       }
       const clip = maskChain.renderData;
-      renderer._maskType = clip.planes.length ? MaskType.UI : MaskType.None;
       const material = renderer._getEffectiveMaterial();
       const subShader = renderer._getRenderSubShader(camera, material);
       const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
@@ -517,7 +515,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       this._hierarchyVersion = uiHierarchyVersion;
       ++UICanvas._hierarchyCounter;
       if (this._hasMaskDepthOverflow && !hadMaskDepthOverflow) {
-        Logger.warn(`UIMask supports ${MAX_UI_STENCIL_DEPTH} enabled ancestor masks. Additional masks are ignored.`);
+        Logger.warn(`UIMask supports ${maxUIMaskDepth} enabled ancestor masks. Additional masks are ignored.`);
       }
     }
     return renderers;
@@ -628,7 +626,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           tempGroupAbleList[groupAbleCount++] = component;
         }
       } else if (component instanceof UIMask) {
-        if (childMaskChain.depth < MAX_UI_STENCIL_DEPTH) {
+        if (childMaskChain.depth < maxUIMaskDepth) {
           childMaskChain = component._getMaskChain(childMaskChain);
         } else {
           this._hasMaskDepthOverflow = true;

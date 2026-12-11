@@ -5,17 +5,17 @@ import {
   Logger,
   Material,
   RenderTarget,
-  Shader,
   Texture2D,
   TextureFormat
 } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, UICanvas } from "@galacean/engine-ui";
+import { CanvasRenderMode, UICanvas, UIMaskMode, UIMaskShape } from "@galacean/engine-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
   addImage,
   addMask,
   createFixture,
+  createCustomShader,
   expectClick,
   expectVisible,
   pixel,
@@ -23,34 +23,6 @@ import {
   setSpriteMask,
   type Fixture
 } from "./uiMaskFixture";
-
-function createCustomShader(name: string, tagged: boolean, extraPass = "", stencilBlock = ""): Shader {
-  return Shader.create(`Shader "${name}" {
-    SubShader "Default" {
-      Pass "Main" {
-        Tags { pipelineStage = "Forward"${tagged ? ', uiMask = "Shader"' : ""} }
-        BlendState = { Enabled = true; SourceColorBlendFactor = BlendFactor.SourceAlpha; DestinationColorBlendFactor = BlendFactor.OneMinusSourceAlpha; }
-        DepthState = { WriteEnabled = false; }
-        RasterState = { CullMode = CullMode.Off; }
-        ${stencilBlock}
-        RenderQueueType = Transparent;
-        VertexShader = v;
-        FragmentShader = f;
-        #include "ShaderLibrary/UI/MaskClip.glsl"
-        mat4 renderer_MVPMat;
-        struct A { vec3 POSITION; };
-        void v(A a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
-        void f() {
-          #ifdef RENDERER_UI_MASK
-          clipUI();
-          #endif
-          gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
-        }
-      }
-      ${extraPass}
-    }
-  }`)!;
-}
 
 describe("UIMask custom receivers and target fallbacks", () => {
   it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldSpace])(
@@ -66,6 +38,16 @@ describe("UIMask custom receivers and target fallbacks", () => {
       render(f);
       expect(pixel(f, 64, 64)[0]).toBe(0);
       expectClick(f, image, 64, 64, false);
+
+      // An empty Outside mask leaves the untagged draw unclipped. An empty Inside mask culls it.
+      outer.enabled = false;
+      setSpriteMask(inner, null);
+      inner.mode = UIMaskMode.VisibleOutside;
+      expectVisible(f, image, 64, 64, true);
+      inner.mode = UIMaskMode.VisibleInside;
+      expectVisible(f, image, 64, 64, false);
+      inner.shape = UIMaskShape.Rect;
+      outer.enabled = true;
 
       // Tagged custom pass -> Shader clipped in both rendering and picking.
       image.setMaterial(new Material(f.engine, createCustomShader(`Test/Tagged_${mode}`, true)));
@@ -117,6 +99,20 @@ describe("UIMask custom receivers and target fallbacks", () => {
     render(camFixture);
     expect(pixel(camFixture, 64, 64)[0]).toBe(0);
     expectClick(camFixture, camImg, 64, 64, false);
+  });
+
+  it("ignores the assigned camera's replacement shader when picking an Overlay", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
+    const mask = addMask(f.ui, 48, 48);
+    const image = addImage(f, mask.entity, 120, 120);
+    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
+    camera.setReplacementShader(createCustomShader("Test/OverlayReplacementUntagged", false));
+    expectVisible(f, image, 64, 64, true);
+
+    const canvas = f.ui.getComponent(UICanvas)!;
+    canvas.renderMode = CanvasRenderMode.ScreenSpaceCamera;
+    camera.enabled = false;
+    expectVisible(f, image, 64, 64, true);
   });
 
   it("preserves custom StencilState under Shader clipping and warns/skips Stencil when camera RT lacks stencil", async () => {

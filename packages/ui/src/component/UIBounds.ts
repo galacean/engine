@@ -7,19 +7,14 @@ const normal = new Vector3();
 const offset = new Vector3();
 
 /** Intersect using only the world XY basis so a flattened Z scale still supports picking. */
-export function intersectRayXYBasis(
-  ray: Ray,
-  world: Matrix,
-  outLocal: Vector3,
-  parallelTolerance: number
-): number | null {
+function intersectRayXYBasis(ray: Ray, world: Matrix, outLocal: Vector3): number | null {
   const e = world.elements;
   axisX.set(e[0], e[1], e[2]);
   axisY.set(e[4], e[5], e[6]);
   Vector3.cross(axisX, axisY, normal);
   const det = normal.lengthSquared();
   const denominator = Vector3.dot(ray.direction, normal);
-  if (!(det > 0) || denominator * denominator <= parallelTolerance * ray.direction.lengthSquared() * det) return null;
+  if (!(det > 0) || denominator === 0) return null;
 
   offset.set(ray.origin.x - e[12], ray.origin.y - e[13], ray.origin.z - e[14]);
   const t = -Vector3.dot(offset, normal) / denominator;
@@ -39,13 +34,14 @@ export function intersectRayXYPlane(
   maxDistance: number,
   outLocal: Vector3,
   outNormal: Vector3,
-  vp?: Matrix
+  vp: Matrix | undefined,
+  outScreen: Vector4
 ): number | null {
-  const t = intersectRayXYBasis(ray, world, outLocal, 0);
+  const t = intersectRayXYBasis(ray, world, outLocal);
   if (t === null) return null;
   if (vp) {
-    Vector3.transformToVec4(ray.getPoint(t, offset), vp, vertex);
-    if (!(vertex.w > 0 && Math.abs(vertex.z) <= vertex.w)) return null;
+    Vector3.transformToVec4(ray.getPoint(t, offset), vp, outScreen);
+    if (!(outScreen.w > 0 && Math.abs(outScreen.z) <= outScreen.w)) return null;
   } else if (!(t >= minDistance && t <= maxDistance)) {
     return null;
   }

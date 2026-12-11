@@ -97,7 +97,7 @@ export class Engine extends EventDispatcher {
 
   /** @internal Installed by the UI package. */
   declare _drawOverlay?: (scene: Scene) => void;
-  /** @internal Installed while the UI package owns an overlay target. */
+  /** @internal Release the UI package's cached overlay target. */
   declare _releaseOverlayResources?: (onlyIfIdle?: boolean) => void;
 
   /** @internal */
@@ -606,7 +606,6 @@ export class Engine extends EventDispatcher {
         );
       }
 
-      // 【Mask】 step 01 · 当前场景的相机全部绘制后，Engine 调用 UI 包注入的 _drawOverlay。
       this._drawOverlay?.(scene);
     }
   }

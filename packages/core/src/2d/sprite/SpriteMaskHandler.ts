@@ -1,34 +1,58 @@
-import { BasicResources } from "../../BasicResources";
-import { CameraClearFlags } from "../../enums/CameraClearFlags";
+import type { RenderStateElementMap } from "../../shader/enums/RenderStateElementKey";
 import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
-import { RenderQueueMaskType } from "../../RenderPipeline/enums/RenderQueueMaskType";
-import type { MaskDrawState } from "../../RenderPipeline/MaskManager";
+import type { MaskDrawState, MaskHandler } from "../../RenderPipeline/MaskManager";
 import type { RenderContext } from "../../RenderPipeline/RenderContext";
 import type { RenderElement } from "../../RenderPipeline/RenderElement";
 import { RenderQueue } from "../../RenderPipeline/RenderQueue";
+import { ColorWriteMask } from "../../shader/enums/ColorWriteMask";
+import { CompareFunction } from "../../shader/enums/CompareFunction";
+import { CullMode } from "../../shader/enums/CullMode";
 import { RenderQueueType } from "../../shader/enums/RenderQueueType";
+import { RenderStateElementKey as Key } from "../../shader/enums/RenderStateElementKey";
+import { StencilOperation } from "../../shader/enums/StencilOperation";
 import { DisorderedArray } from "../../utils/DisorderedArray";
+import { SpriteMaskInteraction } from "../enums/SpriteMaskInteraction";
 import type { SpriteMask } from "./SpriteMask";
+import type { SpriteMaskReceiver } from "./SpriteMaskReceiver";
 
-/**
- * Built-in Stencil mask handler for SpriteMask layer counting.
- * @internal
- */
-// 【Mask】 SpriteMask 按接收层差量增减模板计数，自己维护当前生效的层。
-export class SpriteMaskHandler {
-  private static _incrementQueue: RenderQueue;
-  private static _decrementQueue: RenderQueue;
+function readState(compare: CompareFunction): RenderStateElementMap {
+  return {
+    [Key.StencilStateEnabled]: true,
+    [Key.StencilStateWriteMask]: 0,
+    [Key.StencilStateReferenceValue]: 1,
+    [Key.StencilStateCompareFunctionFront]: compare,
+    [Key.StencilStateCompareFunctionBack]: compare
+  };
+}
 
-  private static _getIncrementQueue(): RenderQueue {
-    return (this._incrementQueue ||= new RenderQueue(RenderQueueType.Transparent));
-  }
+function counterState(operation: StencilOperation): RenderStateElementMap {
+  return {
+    [Key.StencilStateEnabled]: true,
+    [Key.StencilStatePassOperationFront]: operation,
+    [Key.StencilStatePassOperationBack]: operation,
+    [Key.StencilStateCompareFunctionFront]: CompareFunction.Always,
+    [Key.StencilStateCompareFunctionBack]: CompareFunction.Always,
+    [Key.StencilStateFailOperationFront]: StencilOperation.Keep,
+    [Key.StencilStateFailOperationBack]: StencilOperation.Keep,
+    [Key.StencilStateZFailOperationFront]: StencilOperation.Keep,
+    [Key.StencilStateZFailOperationBack]: StencilOperation.Keep,
+    [Key.BlendStateColorWriteMask0]: ColorWriteMask.None,
+    [Key.DepthStateEnabled]: false,
+    [Key.RasterStateCullMode]: CullMode.Off
+  };
+}
 
-  private static _getDecrementQueue(): RenderQueue {
-    return (this._decrementQueue ||= new RenderQueue(RenderQueueType.Transparent));
-  }
+/** @internal Accumulates registered SpriteMasks using the existing 8-bit stencil counter. */
+export class SpriteMaskHandler implements MaskHandler {
+  private static readonly _inside = readState(CompareFunction.LessEqual);
+  private static readonly _outside = readState(CompareFunction.Greater);
+  private static readonly _increment = counterState(StencilOperation.IncrementSaturate);
+  private static readonly _decrement = counterState(StencilOperation.DecrementSaturate);
 
+  private readonly _incrementQueue = new RenderQueue(RenderQueueType.Transparent);
+  private readonly _decrementQueue = new RenderQueue(RenderQueueType.Transparent);
   private _preMaskLayer = SpriteMaskLayer.Nothing;
-  private _allSpriteMasks = new DisorderedArray<SpriteMask>();
+  private readonly _allSpriteMasks = new DisorderedArray<SpriteMask>();
   private readonly _state: MaskDrawState = {};
 
   add(mask: SpriteMask): void {
@@ -42,44 +66,39 @@ export class SpriteMaskHandler {
     mask._maskIndex = -1;
   }
 
-  prepare(context: RenderContext, stage: string, element: RenderElement): MaskDrawState {
-    const renderer = element.component;
-    if (context.hasStencil) {
-      context.camera.scene!._maskManager._prepareElementStencil(context, stage, this);
-      this._drawMask(context, stage, renderer._maskLayer);
-    }
-    this._state.renderStates = BasicResources.getMaskInteractionRenderStates(renderer._maskInteraction);
+  prepare(context: RenderContext, element: RenderElement): MaskDrawState {
+    const renderer = element.component as SpriteMaskReceiver;
+    this._state.stencilBits = context.hasStencil ? 0xff : 0;
+    this._state.renderStates =
+      renderer.maskInteraction === SpriteMaskInteraction.VisibleInsideMask
+        ? SpriteMaskHandler._inside
+        : SpriteMaskHandler._outside;
     return this._state;
   }
 
-  clear(context: RenderContext, stage: string): void {
+  clearStencil(context: RenderContext, stage: string): void {
     const preMaskLayer = this._preMaskLayer;
     if (preMaskLayer === SpriteMaskLayer.Nothing) return;
 
-    if (context.stencilAttachment._hasStencilWritten) {
-      const decrementMaskQueue = SpriteMaskHandler._getDecrementQueue();
-      const masks = this._allSpriteMasks;
-      for (let i = 0, n = masks.length; i < n; i++) {
-        const mask = masks.get(i);
-        if (mask.influenceLayers & preMaskLayer) {
-          this._queueSpriteMask(mask, decrementMaskQueue);
-        }
+    const decrementMaskQueue = this._decrementQueue;
+    const masks = this._allSpriteMasks;
+    for (let i = 0, n = masks.length; i < n; i++) {
+      const mask = masks.get(i);
+      if (mask.influenceLayers & preMaskLayer) {
+        this._queueSpriteMask(mask, decrementMaskQueue);
       }
-
-      const batcherManager = context.camera.engine._batcherManager;
-      decrementMaskQueue.batch(batcherManager);
-      batcherManager.primitiveChunkManagerMask.uploadBuffer();
-      decrementMaskQueue.render(context, stage, RenderQueueMaskType.Decrement);
-      decrementMaskQueue.clear();
-    } else {
-      const engine = context.camera.engine;
-      engine._hardwareRenderer.clearRenderTarget(engine, CameraClearFlags.Stencil, null);
     }
+
+    const batcherManager = context.camera.engine._batcherManager;
+    decrementMaskQueue.batch(batcherManager);
+    batcherManager.primitiveChunkManagerMask.uploadBuffer();
+    decrementMaskQueue.render(context, stage, SpriteMaskHandler._decrement);
+    decrementMaskQueue.clear();
 
     this._preMaskLayer = SpriteMaskLayer.Nothing;
   }
 
-  reset(): void {
+  resetStencil(): void {
     this._preMaskLayer = SpriteMaskLayer.Nothing;
   }
 
@@ -87,23 +106,24 @@ export class SpriteMaskHandler {
     const allSpriteMasks = this._allSpriteMasks;
     allSpriteMasks.length = 0;
     allSpriteMasks.garbageCollection();
-    this.reset();
+    this.resetStencil();
   }
 
-  private _drawMask(context: RenderContext, stage: string, maskLayer: SpriteMaskLayer): void {
-    const incrementMaskQueue = SpriteMaskHandler._getIncrementQueue();
-    const decrementMaskQueue = SpriteMaskHandler._getDecrementQueue();
+  drawStencil(context: RenderContext, stage: string, element: RenderElement): void {
+    const { maskLayer } = element.component as SpriteMaskReceiver;
+    const incrementMaskQueue = this._incrementQueue;
+    const decrementMaskQueue = this._decrementQueue;
 
     this._buildMaskRenderElement(maskLayer, incrementMaskQueue, decrementMaskQueue);
 
     const batcherManager = context.camera.engine._batcherManager;
     incrementMaskQueue.batch(batcherManager);
     batcherManager.primitiveChunkManagerMask.uploadBuffer();
-    incrementMaskQueue.render(context, stage, RenderQueueMaskType.Increment);
+    incrementMaskQueue.render(context, stage, SpriteMaskHandler._increment);
     incrementMaskQueue.clear();
     decrementMaskQueue.batch(batcherManager);
     batcherManager.primitiveChunkManagerMask.uploadBuffer();
-    decrementMaskQueue.render(context, stage, RenderQueueMaskType.Decrement);
+    decrementMaskQueue.render(context, stage, SpriteMaskHandler._decrement);
     decrementMaskQueue.clear();
   }
 

@@ -4,6 +4,7 @@ import {
   DependentMode,
   Entity,
   EntityModifyFlags,
+  MaskType,
   Matrix,
   ReplacementFailureStrategy,
   Ray,
@@ -22,7 +23,7 @@ import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } 
 import { Utils } from "../Utils";
 import { intersectRayXYPlane } from "./UIBounds";
 import { UIMaskChain } from "./advanced/mask/UIMaskChain";
-import { getForwardUIClipSupport, UIClipSupport, type UIMaskDraw } from "./advanced/mask/UIMaskClipMode";
+import { getForwardUIClipSupport, UIClipSupport, type UIMaskDraw } from "./advanced/mask/UIMaskPassPlan";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
@@ -37,11 +38,17 @@ export class UIRenderer extends Renderer implements IGraphics {
   static _tempVec31: Vector3 = new Vector3();
   /** @internal */
   static _tempNormal: Vector3 = new Vector3();
+  private static readonly _pickScreenPoint = new Vector4();
   /** @internal */
   static _textureProperty: ShaderProperty = ShaderProperty.getByName("renderer_UITexture");
   /** @internal Conservative bounds for sorting in the current view. */
   @ignoreClone
   readonly _projectedBounds = new Vector4();
+
+  /** @internal */
+  override get _maskType(): MaskType {
+    return MaskType.UI;
+  }
 
   /** @internal World bounds of the geometry submitted for this view. */
   _getRenderBounds(_out: BoundingBox): BoundingBox | null {
@@ -288,10 +295,11 @@ export class UIRenderer extends Renderer implements IGraphics {
     ray: Ray,
     out: UIHitResult,
     maxDistance: number,
-    minDistance: number = 0,
-    vp?: Matrix,
-    camera?: Camera | null,
-    overlayOrigin?: Vector2
+    minDistance: number,
+    vp: Matrix | undefined,
+    camera: Camera | undefined,
+    overlayOrigin: Vector2 | undefined,
+    clipVersion: number
   ): boolean {
     const transform = <UITransform>this._transformEntity!.transform;
     const normal = UIRenderer._tempNormal;
@@ -303,7 +311,8 @@ export class UIRenderer extends Renderer implements IGraphics {
       maxDistance,
       localPosition,
       normal,
-      vp
+      vp,
+      UIRenderer._pickScreenPoint
     );
     if (curDistance !== null) {
       const hitPointWorld = ray.getPoint(curDistance, UIRenderer._tempVec30);
@@ -316,12 +325,15 @@ export class UIRenderer extends Renderer implements IGraphics {
         const subShader = this._getRenderSubShader(camera, material);
         const support =
           material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
-        if (!(support & UIClipSupport.Stencil)) {
-          maskChain.resolveForPicking(vp, overlayOrigin);
-          const clip = maskChain.renderData;
-          if (clip.planes.length && (!clip.hasShaderClip || !(support & UIClipSupport.Shader))) return false;
-        }
-        if (!maskChain.contains(ray, overlay, maxDistance, vp)) return false;
+        const needsShader = !(support & UIClipSupport.Stencil);
+        maskChain.resolve(vp ?? null, clipVersion, overlayOrigin, needsShader);
+        const clip = maskChain.renderData;
+        if (needsShader && clip.planes.length && (!clip.hasShaderClip || !(support & UIClipSupport.Shader)))
+          return false;
+        const screen = UIRenderer._pickScreenPoint;
+        const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);
+        const y = vp ? screen.y / screen.w : hitPointWorld.y - (overlayOrigin?.y ?? 0);
+        if (!maskChain.contains(x, y, vp ?? null)) return false;
       }
       out.component = this;
       out.distance = Math.abs(curDistance);

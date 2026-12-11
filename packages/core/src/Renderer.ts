@@ -1,6 +1,5 @@
 // @ts-ignore
 import { BoundingBox, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
-import { SpriteMaskInteraction } from "./2d/enums/SpriteMaskInteraction";
 import { Component } from "./Component";
 import { DependentMode, dependentComponents } from "./ComponentsDependencies";
 import { Entity } from "./Entity";
@@ -9,7 +8,6 @@ import { RenderElement } from "./RenderPipeline/RenderElement";
 import { Transform, TransformModifyFlags } from "./Transform";
 import { ignoreClone } from "./clone/CloneDecorators";
 import type { ICloneHook } from "./clone/ICloneHook";
-import { SpriteMaskLayer } from "./enums/SpriteMaskLayer";
 import { Material } from "./material";
 import { ShaderMacro, ShaderProperty } from "./shader";
 import { ShaderData } from "./shader/ShaderData";
@@ -50,13 +48,10 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
   /** @internal */
   @ignoreClone
   _renderFrameCount: number;
-  /** @internal */
-  _maskInteraction: SpriteMaskInteraction = SpriteMaskInteraction.None;
-  /** @internal */
-  _maskLayer: SpriteMaskLayer = SpriteMaskLayer.Layer0;
-  /** @internal */
-  _maskType: MaskType = MaskType.None;
-
+  /** @internal Identifies the mask handler used by this renderer. */
+  get _maskType(): MaskType {
+    return MaskType.None;
+  }
   @ignoreClone
   protected _overrideUpdate: boolean = false;
   @ignoreClone
@@ -292,7 +287,7 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
     }
   }
 
-  update(deltaTime: number): void { }
+  update(deltaTime: number): void {}
 
   /**
    * @internal
@@ -427,7 +422,7 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
   /**
    * @internal
    */
-  _batch(preElement: RenderElement | null, curElement: RenderElement): void { }
+  _batch(preElement: RenderElement | null, curElement: RenderElement): void {}
 
   /**
    * Update once per frame per renderer.
@@ -467,7 +462,7 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
     }
   }
 
-  protected _updateBounds(worldBounds: BoundingBox): void { }
+  protected _updateBounds(worldBounds: BoundingBox): void {}
 
   protected _render(context: RenderContext): void {
     throw "not implement";

@@ -2,10 +2,16 @@ import { GraphicsResource } from "../asset/GraphicsResource";
 import { Engine } from "../Engine";
 import { IPlatformRenderTarget } from "../renderingHardwareInterface";
 import { RenderBufferDepthFormat } from "./enums/RenderBufferDepthFormat";
+import { Texture2D } from "./Texture2D";
 import { TextureFormat } from "./enums/TextureFormat";
 import { Texture } from "./Texture";
 import { TextureCube } from "./TextureCube";
 import { TextureUtils } from "./TextureUtils";
+
+/** @internal Stencil bits that may contain application data in this attachment. */
+export interface StencilAttachment {
+  materialWriteMask: number;
+}
 
 /**
  * The render target used for off-screen rendering.
@@ -15,14 +21,13 @@ export class RenderTarget extends GraphicsResource {
   _platformRenderTarget: IPlatformRenderTarget;
 
   /** @internal */
-  _hasStencilWritten = false;
-  /** @internal */
   _depth: Texture | TextureFormat | null;
   /** @internal */
   _antiAliasing: number;
   /** @internal */
   _depthFormat: TextureFormat | null = null;
 
+  private readonly _stencilRenderBuffer: StencilAttachment = { materialWriteMask: 0 };
   private _autoGenerateMipmaps: boolean = true;
   private _width: number;
   private _height: number;
@@ -82,6 +87,19 @@ export class RenderTarget extends GraphicsResource {
    */
   get antiAliasing(): number {
     return this._antiAliasing;
+  }
+
+  /** @internal Single-sample targets can share the same texture image. MSAA draws use a private renderbuffer. */
+  _getStencilAttachment(mipLevel: number = 0): StencilAttachment {
+    const texture = this._depthTexture;
+    if (
+      texture instanceof Texture2D &&
+      TextureUtils.getStencilBits(texture.format) &&
+      Math.min(this._antiAliasing, this.engine._hardwareRenderer.capability.maxAntiAliasing) <= 1
+    ) {
+      return texture._getStencilAttachment(mipLevel);
+    }
+    return this._stencilRenderBuffer;
   }
 
   /**
@@ -274,7 +292,7 @@ export class RenderTarget extends GraphicsResource {
    * @internal
    */
   override _rebuild(): void {
-    this._hasStencilWritten = false;
+    this._stencilRenderBuffer.materialWriteMask = 0;
     this._platformRenderTarget = this._engine._hardwareRenderer.createPlatformRenderTarget(this);
     this._engine._renderingStatistics._textureMemory += this._memorySize;
   }

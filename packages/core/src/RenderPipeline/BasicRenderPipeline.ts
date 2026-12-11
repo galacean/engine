@@ -288,6 +288,7 @@ export class BasicRenderPipeline {
 
     // Copy opaque texture
     if (camera.opaqueTextureEnabled) {
+      maskManager._finishMasks(context, PipelineStage.Forward);
       // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
       rhi.finishRenderTarget(
         colorTarget,
@@ -462,6 +463,12 @@ export class BasicRenderPipeline {
     }
 
     const pass = material.shader.subShaders[0].passes[0];
+    camera.scene!._maskManager._prepareMaterialStencil(
+      camera.engine._renderContext,
+      PipelineStage.Forward,
+      pass,
+      material.shaderData
+    );
     const compileMacros = Shader._compileMacros;
     ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
     const program = pass._getShaderProgram(engine, compileMacros);

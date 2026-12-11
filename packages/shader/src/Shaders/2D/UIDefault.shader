@@ -55,7 +55,7 @@ Shader "2D/UIDefault" {
           vec4 baseColor = texture2D(renderer_UITexture, v.v_uv);
           vec4 finalColor = baseColor * v.v_color;
 
-          #ifdef RENDERER_UI_MASK
+          #if defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED)
           clipUI();
           #endif
 

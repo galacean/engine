@@ -6,7 +6,7 @@ import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import type { RenderElement } from "./RenderElement";
-import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
+import type { RenderStateElementMap } from "../shader/enums/RenderStateElementKey";
 
 /**
  * @internal
@@ -46,11 +46,8 @@ export class RenderQueue {
     batcherManager.batch(this.elements, this.batchedElements);
   }
 
-  render(
-    context: RenderContext,
-    pipelineStageTagValue: string,
-    maskType: RenderQueueMaskType = RenderQueueMaskType.No
-  ): void {
+  /** A mask geometry draw supplies its own transient states and bypasses receiver dispatch. */
+  render(context: RenderContext, pipelineStageTagValue: string, overrideStates?: RenderStateElementMap): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
     if (length === 0) {
@@ -64,7 +61,6 @@ export class RenderQueue {
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
-    const needMaskType = maskType !== RenderQueueMaskType.No;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -85,7 +81,6 @@ export class RenderQueue {
       const { shaderData: rendererData, instanceId: rendererId } = component;
       const { shaderData: materialData, instanceId: materialId } = material;
 
-      // 【Mask】 step 09 · 每个元素先用队列私有 _compileMacros 合并一次基础宏，避免遮罩嵌套绘制冲掉共享宏表。
       // Build compile macros once per element using this queue's own scratch collection so nested mask draws cannot clobber it.
       const compileMacros = this._compileMacros;
       ShaderMacroCollection.unionCollection(component._globalShaderMacro, materialData._macroCollection, compileMacros);
@@ -101,18 +96,18 @@ export class RenderQueue {
         }
 
         const renderState = shaderPass._renderState;
-        if (!needMaskType) {
+        if (!overrideStates) {
           const passQueueType = renderState._getRenderQueueByShaderData(shaderPass._renderStateDataMap, materialData);
           if (passQueueType !== renderQueueType) {
             continue;
           }
         }
 
-        // 【Mask】 step 10 · 筛出实际绘制的 Shader Pass 后，统一交给 MaskManager 调度 Shader / UIStencil / SpriteMask。
-        const mask = maskManager._prepareMask(context, pipelineStageTagValue, curElement, shaderPass, j, maskType);
+        const mask = overrideStates
+          ? undefined
+          : maskManager._prepareMask(context, pipelineStageTagValue, curElement, shaderPass, j);
         if (mask === false) continue;
 
-        // 【Mask】 step 10b · Shader 路径临时开启 mask.shaderMacro 取变体后立即还原，并上传 mask.shaderData 供片元直接 discard。
         const maskMacro = mask?.shaderMacro;
         const addedMaskMacro = maskMacro != null && !compileMacros.isEnable(maskMacro);
         if (addedMaskMacro) compileMacros.enable(maskMacro);
@@ -187,14 +182,12 @@ export class RenderQueue {
         program.uploadMultiGroupUniforms(sceneData, cameraData, rendererData, materialData, renderElementShaderData);
 
         // Apply render state
-        // 【Mask】 step 11 · 应用遮罩返回的状态覆盖（mask?.renderStates），随后绘制接收者。
-        // 【Mask】 Stencil 导读 07 · 应用 Image 的模板读取状态，两块祖先位满足测试时才画像素。
         renderState._applyStates(
           engine,
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          mask?.renderStates,
+          overrideStates ?? mask?.renderStates,
           curElement.shaderData
         );
         // Draw

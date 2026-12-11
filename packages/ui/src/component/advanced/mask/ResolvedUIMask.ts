@@ -16,7 +16,7 @@ export interface ResolvedUISprite {
   readonly sampling: Vector4;
 }
 
-export function getMaskLocalRect(mask: UIMask, out: Vector4): boolean {
+function getMaskLocalRect(mask: UIMask, out: Vector4): boolean {
   const { size, pivot } = mask.entity.transform as UITransform;
   let left = 0,
     bottom = 0,
@@ -32,6 +32,12 @@ export function getMaskLocalRect(mask: UIMask, out: Vector4): boolean {
   }
   out.set((left - pivot.x) * size.x, (bottom - pivot.y) * size.y, (right - pivot.x) * size.x, (top - pivot.y) * size.y);
   return out.x < out.z && out.y < out.w;
+}
+
+// Keep the screen-space edge ownership and precision band in sync with MaskClip.glsl.
+function insideEdge(edge: number, gx: number, gy: number, tolX: number, tolY: number, flipY: boolean): boolean {
+  if (Math.abs(edge) > Math.abs(gx) * tolX + Math.abs(gy) * tolY) return edge > 0;
+  return Math.abs(gx) > 1e-7 * Math.abs(gy) ? gx > 0 : flipY ? gy < 0 : gy > 0;
 }
 
 /** Resolved once for each ancestor and view. Unit XY spans the unshrunk effective quad. */
@@ -126,6 +132,35 @@ export class ResolvedUIMask {
         (a0 <= Math.min(1e-7 * a1, tol) && a5 <= Math.min(1e-7 * a4, tol));
     }
     return true;
+  }
+
+  /** Classify a screen sample against the same projected quad used for rendering. */
+  contains(x: number, y: number, vp: Matrix | null): boolean {
+    const toleranceX = vp ? (1 + Math.abs(x)) * 4.7683716e-7 : 1 / 1024;
+    const toleranceY = vp ? (1 + Math.abs(y)) * 4.7683716e-7 : 1 / 1024;
+    // Camera UI picked on the screen renders into a Y-flipped intermediate target.
+    const flipY = vp !== null;
+    if (this.axisAligned && !this.outside) {
+      const b = this.bounds;
+      return (
+        x >= b.x - toleranceX &&
+        x < b.z - toleranceX &&
+        (flipY ? y > b.y + toleranceY && y <= b.w + toleranceY : y >= b.y - toleranceY && y < b.w - toleranceY)
+      );
+    }
+    const inverse = this.getInverse(vp);
+    if (!inverse) return false;
+    const m = inverse.elements;
+    const u = m[0] * x + m[4] * y + m[8];
+    const v = m[1] * x + m[5] * y + m[9];
+    const w = m[2] * x + m[6] * y + m[10];
+    if (vp && (w <= 0 || Math.abs(m[3] * x + m[7] * y + m[11]) > 1)) return false;
+    return (
+      insideEdge(u, m[0], m[4], toleranceX, toleranceY, flipY) &&
+      insideEdge(w - u, m[2] - m[0], m[6] - m[4], toleranceX, toleranceY, flipY) &&
+      insideEdge(v, m[1], m[5], toleranceX, toleranceY, flipY) &&
+      insideEdge(w - v, m[2] - m[1], m[6] - m[5], toleranceX, toleranceY, flipY)
+    );
   }
 
   /** Lazily compute and cache the packed screen-to-unit-quad inverse homography for this view. */

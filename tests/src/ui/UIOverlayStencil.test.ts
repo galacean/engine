@@ -1,6 +1,7 @@
-import { Blitter, Camera, CameraClearFlags, RenderBufferStoreAction, Texture2D } from "@galacean/engine-core";
-import { CanvasRenderMode, UICanvas, UITransform } from "@galacean/engine-ui";
-import { describe, expect, it, vi } from "vitest";
+import { Blitter, CameraClearFlags, Material, RenderBufferStoreAction, Shader, Texture2D } from "@galacean/engine-core";
+import { ShaderCompiler } from "@galacean/engine-shader-compiler";
+import { CanvasRenderMode, UICanvas } from "@galacean/engine-ui";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addImage,
   addMask,
@@ -10,7 +11,7 @@ import {
   pixel,
   render,
   setSpriteMask,
-  usesUIStencil,
+  requestsUIStencil,
   type Fixture
 } from "./uiMaskFixture";
 
@@ -23,6 +24,8 @@ function addTwoSpriteMask(f: Fixture, parent = f.ui, size = 48) {
 }
 
 describe("UIOverlayPass 3-case routing and lifecycle", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("uses 0 RT and 0 Blit when Overlay masks fit in Shader", async () => {
     const f = await createFixture();
     const mask = addMask(f.ui, 40, 40);
@@ -30,7 +33,7 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     const blitSpy = vi.spyOn(Blitter, "blitTexture");
     render(f);
     expect(blitSpy).not.toHaveBeenCalled();
-    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
+    expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 10, 64, false);
   });
@@ -111,6 +114,58 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     expect(gcTex.destroyed).toBe(false);
     f.engine.resourceManager.gc();
     expect(gcTex.destroyed).toBe(true);
+
+    outer.enabled = inner.enabled = true;
+    render(f);
+    const finalTexture = blitSpy.mock.calls[blitSpy.mock.calls.length - 1][1];
+    f.engine.destroy();
+    expect(finalTexture.destroyed).toBe(true);
+  });
+
+  it("preserves destination color and draw order between stencil groups", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
+    f.engine.sceneManager.activeScene.background.solidColor.set(1, 1, 1, 1);
+
+    const left = addTwoSpriteMask(f, f.ui, 36);
+    left.outer.entity.transform.setPosition(-30, 0, 0);
+    addImage(f, left.inner.entity, 100, 100).color.set(0, 1, 0, 1);
+
+    const multiplyRed = Shader.create(`Shader "Test/OverlayMultiplyRed" {
+      SubShader "Default" {
+        Pass "Multiply" {
+          Tags { pipelineStage = "Forward" }
+          BlendState = {
+            Enabled = true;
+            SourceColorBlendFactor = BlendFactor.DestinationColor;
+            DestinationColorBlendFactor = BlendFactor.Zero;
+            SourceAlphaBlendFactor = BlendFactor.One;
+            DestinationAlphaBlendFactor = BlendFactor.Zero;
+          }
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          RasterState = { CullMode = CullMode.Off; }
+          RenderQueueType = Transparent;
+          VertexShader = vert;
+          FragmentShader = frag;
+          mat4 renderer_MVPMat;
+          struct Attributes { vec3 POSITION; };
+          void vert(Attributes attr) { gl_Position = renderer_MVPMat * vec4(attr.POSITION, 1.0); }
+          void frag() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }
+        }
+      }
+    }`)!;
+    addImage(f, f.ui, 120, 120).setMaterial(new Material(f.engine, multiplyRed));
+
+    const right = addTwoSpriteMask(f, f.ui, 36);
+    right.outer.entity.transform.setPosition(30, 0, 0);
+    addImage(f, right.inner.entity, 100, 100).color.set(0, 0, 1, 1);
+
+    const blit = vi.spyOn(Blitter, "blitTexture");
+    render(f);
+    expect(Array.from(pixel(f, 64, 64))).toEqual([255, 0, 0, 255]);
+    expect(Array.from(pixel(f, 34, 64))).toEqual([0, 0, 0, 255]);
+    expect(Array.from(pixel(f, 94, 64))).toEqual([0, 0, 255, 255]);
+    expect(blit).toHaveBeenCalledTimes(2);
+    expect(blit.mock.calls[0][1]).toBe(blit.mock.calls[1][1]);
   });
 
   it("handles scaled drawing buffer, multi-canvas sort order, and zero-width recovery", async () => {
@@ -134,6 +189,15 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     expect(pixel(f, 64, 64)[1]).toBeGreaterThan(220);
     expect(pixel(f, 44, 64)[0]).toBeGreaterThan(220);
     expect(pixel(f, 10, 64)[0]).toBe(0);
+
+    // A continuous stencil group crossing canvases still composites once.
+    const secondMask = addTwoSpriteMask(f, secondCanvas, 40);
+    green.entity.parent = secondMask.inner.entity;
+    const blit = vi.spyOn(Blitter, "blitTexture");
+    render(f);
+    expect(blit).toHaveBeenCalledTimes(1);
+    expect(pixel(f, 64, 64)[1]).toBeGreaterThan(220);
+    expect(pixel(f, 44, 64)[0]).toBeGreaterThan(220);
 
     // Zero-width drawing buffer does not throw and recovers on restore.
     f.canvas.width = 0;

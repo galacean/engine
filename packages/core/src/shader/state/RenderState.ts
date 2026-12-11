@@ -1,6 +1,6 @@
 import { DataObject } from "../../base/DataObject";
 import { ShaderData, ShaderProperty } from "..";
-import { RenderStateElementMap } from "../../BasicResources";
+import type { RenderStateElementMap } from "../enums/RenderStateElementKey";
 import { Engine } from "../../Engine";
 import { RenderQueueType } from "../enums/RenderQueueType";
 import { RenderStateElementKey } from "../enums/RenderStateElementKey";
@@ -47,6 +47,10 @@ export class RenderState extends DataObject {
     this.blendState._apply(hardwareRenderer, lastRenderState, customRenderStates);
     this.depthState._apply(hardwareRenderer, lastRenderState, customRenderStates);
     this.stencilState._apply(hardwareRenderer, lastRenderState, customRenderStates);
+    // Mask overrides are transient. Only material writes reserve bits on the attachment.
+    if (context.hasStencil && !customRenderStates && this.stencilState.enabled) {
+      context.stencilAttachment.materialWriteMask |= this.stencilState._getWriteMask();
+    }
     this.rasterState._apply(
       hardwareRenderer,
       lastRenderState,

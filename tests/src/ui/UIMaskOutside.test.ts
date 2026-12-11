@@ -22,7 +22,7 @@ import {
   pixel,
   render,
   setSpriteMask,
-  usesUIStencil,
+  requestsUIStencil,
   type Fixture
 } from "./uiMaskFixture";
 
@@ -54,7 +54,7 @@ describe("UIMask VisibleOutside", () => {
     const image = addImage(f, mask.entity, 120, 120);
 
     render(f);
-    expect(usesUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(forceStencil);
+    expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(forceStencil);
     expectVisible(f, image, 64, 64, false);
     expectVisible(f, image, 20, 64, true);
 

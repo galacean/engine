@@ -7,7 +7,9 @@ import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy"
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
-import { RenderTarget, TextureCubeFace, TextureFormat } from "../texture";
+import { RenderTarget, TextureCubeFace } from "../texture";
+import type { StencilAttachment } from "../texture/RenderTarget";
+import { TextureUtils } from "../texture/TextureUtils";
 
 /**
  * @internal
@@ -36,11 +38,15 @@ export class RenderContext {
   replacementTag: ShaderTagKey | null | undefined;
   replacementFailureStrategy: ReplacementFailureStrategy | null;
 
-  /** Whether the currently bound target has a stencil attachment. */
-  hasStencil = false;
+  /** Stencil capacity of the bound target. */
+  stencilBits = 0;
 
-  readonly screenStencil = { _hasStencilWritten: false };
-  stencilAttachment: Pick<RenderTarget, "_hasStencilWritten"> = this.screenStencil;
+  get hasStencil(): boolean {
+    return this.stencilBits > 0;
+  }
+
+  readonly screenStencil: StencilAttachment = { materialWriteMask: 0xff };
+  stencilAttachment: StencilAttachment = this.screenStencil;
 
   flipProjection: boolean | null = false;
   viewMatrix: Matrix;
@@ -84,13 +90,10 @@ export class RenderContext {
   ) {
     const engine = this.camera.engine;
     // WebGL can present into an external framebuffer (e.g. XR) with its own dimensions.
-    const rhi = engine._hardwareRenderer as typeof engine._hardwareRenderer & {
-      getMainFrameBufferWidth?(): number;
-      getMainFrameBufferHeight?(): number;
-    };
+    const rhi = engine._hardwareRenderer;
     rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
 
-    this.stencilAttachment = destination ?? this.screenStencil;
+    this.stencilAttachment = destination?._getStencilAttachment(mipLevel) ?? this.screenStencil;
     const bufferWidth = destination
       ? destination.width >> mipLevel
       : (rhi.getMainFrameBufferWidth?.() ?? rhi.gl.drawingBufferWidth);
@@ -98,13 +101,11 @@ export class RenderContext {
       ? destination.height >> mipLevel
       : (rhi.getMainFrameBufferHeight?.() ?? rhi.gl.drawingBufferHeight);
     Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, this.flipProjection, this.pixelViewport);
-    const format = destination?._depthFormat;
-    // The WebGL screen framebuffer has no depth/stencil; camera and overlay passes use internal targets.
-    this.hasStencil =
-      format === TextureFormat.Stencil ||
-      format === TextureFormat.DepthStencil ||
-      format === TextureFormat.Depth24Stencil8 ||
-      format === TextureFormat.Depth32Stencil8;
+    this.stencilBits = destination
+      ? TextureUtils.getStencilBits(destination._depthFormat)
+      : (rhi.getMainFrameBufferStencilBits?.() ?? 0);
+    // The application or XR compositor may have written any bit since the last bind.
+    if (!destination && this.hasStencil) this.screenStencil.materialWriteMask = 0xff;
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);
