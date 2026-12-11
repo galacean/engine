@@ -15,7 +15,7 @@ import {
   worldRefSchema
 } from "./tool-contract.ts";
 
-const filterSchema = z.strictObject({
+export const filterSchema = z.strictObject({
   field: z.string().trim().min(1).max(120).describe("WorldAsset 公共字段或 properties 中已声明的语义属性名"),
   operator: z.enum(["eq", "in", "gt", "lt", "contains"])
     .describe("属性比较方式：eq 相等、in 属于 value 数组、gt/lt 数值比较、contains 检查字符串或数组包含"),
@@ -56,18 +56,19 @@ const baseSelectorShape = {
     .describe("结果排序方式；省略时按稳定资产 id 排序")
 };
 
-const relatedSelectorSchema = z.strictObject(baseSelectorShape).superRefine(validateFilterScope);
+export const relatedSelectorSchema = z.strictObject(baseSelectorShape)
+  .superRefine(validateFilterScope)
+  .describe("用于寻找关联资产的嵌套选择条件");
+export const relatedToItemSchema = z.strictObject({
+  selector: relatedSelectorSchema,
+  relation: z.enum(["near", "inside", "intersects", "connected-to"])
+    .describe("当前候选和关联资产的关系：inside 要求候选水平占地边界完全包含于关联资产，intersects 只要求水平占地边界相交"),
+  maxDistanceMetres: z.number().positive().optional().describe("near 关系的最大水平距离，单位为米；省略时为 5 米，其他关系忽略")
+}).describe("按父子、相交、邻近或连接关系筛选的关联条件");
 const selectorShape = {
   ...baseSelectorShape,
   relatedTo: z
-    .array(
-      z.strictObject({
-        selector: relatedSelectorSchema.describe("用于寻找关联资产的嵌套选择条件"),
-        relation: z.enum(["near", "inside", "intersects", "connected-to"])
-          .describe("当前候选和关联资产的关系：inside 要求候选水平占地边界完全包含于关联资产，intersects 只要求水平占地边界相交"),
-        maxDistanceMetres: z.number().positive().optional().describe("near 关系的最大水平距离，单位为米；省略时为 5 米，其他关系忽略")
-      })
-    )
+    .array(relatedToItemSchema)
     .max(8)
     .optional()
     .describe("按父子、相交、邻近或连接关系继续筛选")
@@ -162,7 +163,21 @@ function validateFilterScope(
 
 export const navigationTeleportInputSchema = z.strictObject({
   target: spatialTargetSchema.describe("玩家要到达的空间目标；这是唯一允许修改玩家 Pose 的 API"),
-  heightOffset: z.number().min(0.5).max(100).describe("相对导航表面的相机或眼睛高度，单位为米")
+  heightOffset: z.number().min(0.5).max(100).describe("相对导航表面的相机或眼睛高度，单位为米"),
+  lookAt: spatialTargetSchema
+    .optional()
+    .describe("可选，传送后相机朝向的空间目标（与 headingDegrees 二选一）；省略时保持当前水平朝向"),
+  headingDegrees: z
+    .number()
+    .finite()
+    .optional()
+    .describe("可选，传送后的水平航向角（度，与 spatial.viewer 一致：0=-Z、90=+X、180=+Z、270=-X；与 lookAt 二选一）"),
+  pitchDegrees: z
+    .number()
+    .min(-85)
+    .max(85)
+    .optional()
+    .describe("可选，传送后的俯仰角（度，正数朝上、负数朝下、0 水平）；省略时由 lookAt 推算或保持当前俯仰")
 });
 
 export const spatialSearchInputSchema = z.strictObject({
@@ -194,7 +209,11 @@ export type SpatialConstraints = z.infer<typeof spatialSearchInputSchema>["const
 export const spatialCheckInputSchema = z.strictObject({
   positions: z.array(z.strictObject({ x: z.number(), z: z.number() })).min(1).max(32)
     .describe("精确检查的世界坐标，最多 32 个；不会寻找或替换成附近位置。"),
-  constraints: spatialSearchInputSchema.shape.constraints
+  constraints: spatialSearchInputSchema.shape.constraints.unwrap().extend({
+    water: z.boolean().optional().describe(
+      "true 要求该点位于水面，false 要求该点位于陆地地形；省略时不限制。仅用于判定 matches/failedConstraints，不会改变返回高度——水域坐标的 surface.elevationMetres 始终是水面而非水底；测地形高度时，调用 tools.spatial.resolve({ targets: [...] }) 并在各 target 的 placement 中设置 snapTo: 'terrain'。"
+    )
+  }).optional().describe("基于当前实时地表状态的约束")
 });
 
 export const locationCandidateSchema = z.strictObject({
@@ -209,7 +228,7 @@ export const locationCandidateSchema = z.strictObject({
     riverDistanceMetres: z.number().nonnegative().describe("兼容字段：此点到内陆水体（河道、湖泊、池塘）的水平距离，单位为米；不包含海洋，不能解释为最近水面距离。"),
     riverDistanceScope: z.literal("inland-water-excluding-ocean").describe("riverDistanceMetres 的实际测量范围；名称为兼容旧调用保留。"),
     nearestWaterDistanceMetres: z.null().describe("未计算到最近全部水体（含海洋、河流、湖泊、池塘）的距离，固定返回 null 表示未知；不是没有水或距离无限，不能用 riverDistanceMetres 代替。"),
-    roadDistanceMetres: z.number().nonnegative().describe("此点到最近道路的距离，单位为米。")
+    roadDistanceMetres: z.number().nonnegative().describe("此点到最近道路中心线的水平距离，单位为米；不含路面半宽，位于路面上时仍可能大于 0。")
   })
 });
 
@@ -238,16 +257,37 @@ export const spatialCheckContract = defineSeedWorldApiContract({
   })
 });
 
+const resolvedSpatialTargetSchema = z.strictObject({
+  anchor: z
+    .strictObject({
+      kind: z.literal("position"),
+      x: z.number(),
+      y: z.number(),
+      z: z.number()
+    })
+    .describe("已解析的确定世界坐标（米）；传给 spatial.check 或 editor.entity.create 等原生编辑时可直接读取 x、y、z。"),
+  frame: z.literal("world"),
+  origin: z.literal("surface"),
+  relation: z.union([
+    z.strictObject({ kind: z.literal("at") }),
+    z.strictObject({ kind: z.literal("around"), radiusMetres: z.number().positive() })
+  ]),
+  placement: z.strictObject({
+    snapTo: z.literal("none"),
+    collision: z.enum(["avoid", "allow"])
+  })
+});
+
 export const spatialResolveContract = defineSeedWorldApiContract({
   name: "spatial.resolve", effect: "read", domain: "spatial",
-  description: "批量将相对空间描述解析成可直接传给其他 API 的确定 Target。",
+  description: "批量将相对空间描述解析成确定世界坐标 Target。",
   inputDescription: "1 到 16 个包含锚点、关系和放置规则的 Target。",
-  outputDescription: "按输入顺序返回 items，每项均可直接作为后续地景或导航 API 的 target 参数；不要再包裹、拆解或改写。",
+  outputDescription: "按输入顺序返回 items，每项既可直接作为后续地景或导航 API 的 target 参数，也可直接读取 item.anchor.{x,y,z} 取得已解析的世界坐标。",
   input: z.strictObject({
     targets: z.array(spatialTargetSchema).min(1).max(16).describe("要解析的 1 到 16 个空间目标。")
   }),
   output: z.strictObject({
-    items: z.array(spatialTargetSchema)
+    items: z.array(resolvedSpatialTargetSchema)
   })
 });
 
@@ -270,9 +310,9 @@ export const spatialViewerContract = defineSeedWorldApiContract({
 
 export const navigationTeleportContract = defineSeedWorldApiContract({
   name: "spatial.teleport", domain: "spatial",
-  description: "将玩家传送到目标位置；这是唯一会修改玩家 Pose 的 API。",
-  inputDescription: "空间目标和 0.5 到 100 米的相机高度偏移。",
-  outputDescription: "草稿中预期的相机位置及附加状态；实际传送在 execute 提交后执行。",
+  description: "将玩家传送到目标位置并可选调整相机朝向；这是唯一会修改玩家 Pose 的 API。",
+  inputDescription: "空间目标、0.5 到 100 米的相机高度偏移，以及可选朝向（lookAt 或 headingDegrees 二选一，和可选 pitchDegrees）。",
+  outputDescription: "草稿中预期的相机位置、朝向及附加状态；实际传送在 execute 提交后执行。",
   input: navigationTeleportInputSchema, output: teleportOutputSchema
 });
 

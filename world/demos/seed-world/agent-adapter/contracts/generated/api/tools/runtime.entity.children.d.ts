@@ -33,7 +33,10 @@ declare global {
               childCount: number;
               components: Array<number>;
               active: boolean;
+              /** 相对父节点的局部坐标 [x, y, z]（米）。 */
               position: Array<number>;
+              /** 世界坐标 [x, y, z]（米）。 */
+              worldPosition: Array<number>;
               rotation: Array<number>;
               scale: Array<number>;
               /** 以当前节点结尾的运行时实体路径（entity.inspect 返回），最多返回 16 级，按祖先到后代排序。 */

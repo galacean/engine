@@ -1,3 +1,5 @@
+import { formatAgentTaskMessage, formatSystemInjection } from "../src/ai-chat/agent-protocol";
+import { nativeFileSchemas } from "../src/ai-chat/agent-native-files";
 import { fixtureBlob } from "./image-fixture";
 import { describe, expect, it } from "vitest";
 import { AgentContextTranscript, createContextCompactionRequest, parseContextCompaction } from "../src/ai-chat/context-compaction";
@@ -297,7 +299,7 @@ describe("compaction contract", () => {
       { role: "assistant", content: "done" }
     );
     // Below default 80k threshold, completeTurn leaves messages untouched.
-    context.completeTurn();
+    context.completeTurn(undefined, { protectRecentTurns: 0 });
     expect(context.active[2].content).toBe(bigDecl);
 
     // Above threshold, static declare/skills read is trimmed while user note stays intact.
@@ -306,6 +308,71 @@ describe("compaction contract", () => {
     expect(context.active[2]).toMatchObject({ role: "tool", toolCallId: "r1" });
     expect(context.active[2].content).toContain("Omitted large read from an earlier completed turn");
     expect(context.active[3].content).toBe(bigNote);
+  });
+
+  it("compacts oversized lookup_execute_api batches with executable recovery hints and omits virtual # slice anchors", () => {
+    const context = new AgentContextTranscript();
+    const lookupReply = [
+      '<lookup_execute_api apis="editor.entity.read, tools.vegetation.create">',
+      `<dependency path="declare/editor/native/api.d.ts#editor.entity.read">\n1: ${"a".repeat(2500)}\n</dependency>`,
+      `<dependency path="declare/editor/world/tools/vegetation.create.d.ts">\n1: ${"b".repeat(2500)}\n</dependency>`
+    ].join("\n");
+    context.push(
+      { role: "user", content: "turn 1" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "l1", type: "function", function: { name: "lookup_execute_api", arguments: '{"apis":["editor.entity.read","tools.vegetation.create"]}' } }]
+      },
+      { role: "tool", toolCallId: "l1", content: lookupReply },
+      { role: "assistant", content: "done" }
+    );
+    context.completeTurn(undefined, { protectRecentTurns: 0 });
+    const trimmed = context.compactCompletedTurnReads(2000, 1000);
+    expect(trimmed).toBe(1);
+    const compactedContent = String(context.active[2].content);
+    expect(compactedContent).toContain("editor.entity.read, tools.vegetation.create");
+    expect(compactedContent).toContain('lookup_execute_api({ apis: ["editor.entity.read","tools.vegetation.create"] })');
+    expect(compactedContent).not.toContain("Re-read with read(");
+    expect(compactedContent).not.toContain("#editor.entity.read");
+
+    // Server-side compaction anchors must keep real VFS paths and never leak unreadable # virtual slice paths
+    const { context: srvCtx, request: srvReq, sent: srvSent } = prepare([
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "l2", type: "function", function: { name: "lookup_execute_api", arguments: "{}" } }]
+      },
+      { role: "tool", toolCallId: "l2", content: lookupReply }
+    ]);
+    srvCtx.applyResponse(srvReq, srvSent, {
+      ...compacted,
+      replacement: { prefixLength: 2, cutIndex: 2, summary: "summary" }
+    });
+    expect(srvCtx.compactedAnchors?.readPaths).toEqual(["declare/editor/world/tools/vegetation.create.d.ts"]);
+  });
+
+  it("splits expanded lookup recovery into schema-valid calls", () => {
+    const context = new AgentContextTranscript();
+    const apis = [
+      "editor.entity.create", "editor.entity.update", "editor.entity.delete", "editor.entity.list", "editor.entity.read",
+      "editor.component.query", "editor.component.read", "editor.component.add", "editor.component.update", "editor.component.remove",
+      "editor.history.query", "editor.history.undo", "editor.history.redo"
+    ];
+    context.push(
+      { role: "user", content: "history ".repeat(10_000) },
+      {
+        role: "tool",
+        toolCallId: "lookup",
+        content: `<lookup_execute_api apis="${apis.join(", ")}">\n<dependency path="declare/editor/native/api.d.ts#editor.entity.create">\n1: ${"a".repeat(4_000)}\n</dependency>`
+      }
+    );
+    context.completeTurn(undefined, { protectRecentTurns: 0 });
+
+    const batches = [...String(context.active[1].content).matchAll(/lookup_execute_api\(\{ apis: (\[[^\n]+\]) \}\)/g)]
+      .map((match) => nativeFileSchemas.lookup_execute_api.parse({ apis: JSON.parse(match[1]) }).apis);
+    expect(batches).toHaveLength(2);
+    expect(batches.flat()).toEqual(apis);
   });
 
   it("strips active reasoningContent on demand without touching canonical history", () => {
@@ -319,5 +386,29 @@ describe("compaction contract", () => {
     expect(context.stripReasoningContent()).toBe(true);
     expect(context.active[1]).not.toHaveProperty("reasoningContent");
     expect(context.stripReasoningContent()).toBe(false);
+  });
+
+  it("protects the most recent completed turn's skill reads while trimming older turns and scales threshold by triggerTokens", () => {
+    const context = new AgentContextTranscript();
+    const turn1Read = `<path>skills/building/references/planning.md</path>\n<type>file</type>\n<content>\n1: ${"a".repeat(45_000)}\n</content>`;
+    const turn2Read = `<path>skills/spatial/SKILL.md</path>\n<type>file</type>\n<content>\n1: ${"b".repeat(45_000)}\n</content>`;
+    context.push(
+      { role: "user", content: formatAgentTaskMessage({ taskId: "1", inputSource: "text", instruction: "turn 1" }) },
+      { role: "tool", toolCallId: "r1", content: turn1Read },
+      { role: "assistant", content: "done 1" },
+      { role: "user", content: formatAgentTaskMessage({ taskId: "2", inputSource: "text", instruction: "turn 2" }) },
+      { role: "tool", toolCallId: "r2", content: turn2Read },
+      { role: "user", content: formatSystemInjection("view_observation", "photo metadata") },
+      { role: "assistant", content: "done 2" }
+    );
+    // With 92k triggerTokens (~165.6k char threshold), 90k chars stays untouched.
+    context.completeTurn(undefined, { triggerTokens: 92_000 });
+    expect(context.active[1].content).toBe(turn1Read);
+    expect(context.active[4].content).toBe(turn2Read);
+
+    // With default 80k char threshold, older turn 1 is trimmed while the most recent turn 2 stays intact.
+    context.completeTurn();
+    expect(String(context.active[1].content)).toContain("Omitted large read from an earlier completed turn");
+    expect(context.active[4].content).toBe(turn2Read);
   });
 });

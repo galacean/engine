@@ -59,7 +59,7 @@ describe("native Agent Tool Calling protocol", () => {
 
   it("publishes execute as the strict provider-native entrypoint", () => {
     const tools = buildAgentToolDefinitions(definition);
-    expect(tools.map(tool => tool.function.name)).toEqual(["execute", "read", "write", "edit", "delete", "glob", "grep"]);
+    expect(tools.map(tool => tool.function.name)).toEqual(["execute", "read", "write", "edit", "delete", "glob", "grep", "lookup_execute_api"]);
     expect(tools[0].function).toMatchObject({strict:true,parameters:{required:["code"],additionalProperties:false}});
     for (const {function: tool} of tools) {
       expect(tool.strict).toBe(true);

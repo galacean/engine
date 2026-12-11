@@ -29,15 +29,23 @@ export type RuntimeEntityPatch = Pick<
 >;
 const entityProperties = ["name", "position", "rotation", "scale", "isActive", "layer"] as const;
 
-function validateComponentEdit(
+export function validateComponentEdit(
   type: string,
   props: GalaceanSourceValueRecord,
-  previous?: GalaceanSourceValueRecord
+  previous?: GalaceanSourceValueRecord,
+  changedOnly = false
 ): void {
   const ctor = Loader.getClass(type) as
     | { _validateSourceEdit?(props: GalaceanSourceValueRecord, previous?: GalaceanSourceValueRecord): void }
     | undefined;
-  ctor?._validateSourceEdit?.(props, previous);
+  if (!ctor?._validateSourceEdit) return;
+  if (changedOnly && previous) {
+    props = Object.fromEntries(
+      Object.entries(props).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key]))
+    );
+    if (!Object.keys(props).length) return;
+  }
+  ctor._validateSourceEdit(props, previous);
 }
 
 function instanceEntityPatch(

@@ -931,7 +931,7 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
     expect(JSON.stringify(transcriptAt(2))).not.toContain("logs");
   });
 
-  it("preserves completed Tool evidence when later script output validation fails", async () => {
+  it("reports rollback when output validation fails after a draft write", async () => {
     const create = defineTool({
       name: "tree.create",
       input: z.strictObject({}),
@@ -960,12 +960,8 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
       error: {
         code: "INVALID_SCRIPT_OUTPUT",
         execution: {
-          status: "tool_calls_completed_before_failure",
-          successfulToolCalls: [{
-            call: 1,
-            tool: "tree.create",
-            result: { status: "applied", transactionId: "tx-1", assetRef: { id: "tree-1" } }
-          }],
+          status: "draft_rolled_back",
+          successfulToolCalls: [],
           successfulToolCallsTruncated: false,
           failedToolMayHaveExecuted: false
         }
@@ -973,8 +969,10 @@ describe("AgentLoop final AgentScriptCalling contract", () => {
     });
     expect(toolResultsAt(2)[1]).toMatchObject({
       ok: false,
+      receipt: { status: "aborted" },
       execution: {
-        successfulToolCalls: [{ tool: "tree.create", result: { transactionId: "tx-1" } }]
+        status: "draft_rolled_back",
+        successfulToolCalls: []
       }
     });
   });

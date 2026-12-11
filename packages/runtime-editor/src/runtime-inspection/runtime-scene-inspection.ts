@@ -36,6 +36,7 @@ export interface RuntimeEntityRecord {
   components: number[];
   active: boolean;
   position: number[];
+  worldPosition: number[];
   rotation: number[];
   scale: number[];
   entityPath?: RuntimeEntityPathNode[];
@@ -188,6 +189,7 @@ export class RuntimeSceneInspection {
         .map((component) => this.id(component)),
       active: entity.isActiveInHierarchy,
       position: v(t.position),
+      worldPosition: v(t.worldPosition),
       rotation: v(t.rotation),
       scale: v(t.scale),
       ...(includePath ? { entityPath: this.entityPath(entity) } : {}),

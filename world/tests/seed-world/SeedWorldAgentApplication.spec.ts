@@ -297,12 +297,12 @@ describe("SeedWorldAgentApplication final architecture", () => {
     const { engine } = createHarness();
     const plan = { bridges: [{ a: { x: 0, z: 0 }, b: { x: 10, z: 0 }, deckY: 4, width: 3 }] } as IslandPlan;
     const session = { result: { plan } } as PlanningSession;
-    const planning = { beginEdit: () => ({ session, discard() {} }) } as unknown as SeedWorldPlanningService;
+    const planning = { beginEdit: () => ({ session, hasEdits: () => false, discard() {} }) } as unknown as SeedWorldPlanningService;
     const map = vi.spyOn(heightmaps, "planningHeightmap").mockReturnValue({ sample: () => -2 } as unknown as heightmaps.PlanningHeightmap);
     const createDraft = engineDraft.createSeedWorldEngineDraft;
     const factory = vi.spyOn(engineDraft, "createSeedWorldEngineDraft").mockImplementation((base, projection, id, settings) =>
-      createDraft(base, { ...projection, teleport: input => ({
-        cameraPosition: [input.x, input.heightOffset, input.z], navigationSurfaceHeight: 0
+      createDraft(base, { ...projection, teleport: (input, _camera, ground = 0) => ({
+        cameraPosition: [input.x, ground + input.heightOffset, input.z], navigationSurfaceHeight: ground
       }) }, id, settings));
     const application = new SeedWorldAgentApplication(engine, planning);
     const edit = application.beginEdit("bridge-navigation", signal);
@@ -375,7 +375,7 @@ describe("SeedWorldAgentApplication final architecture", () => {
     const session = { result: undefined } as unknown as PlanningSession;
     const planningDiscard = vi.fn();
     const subjects = {
-      beginEdit: () => ({ session, discard: planningDiscard })
+      beginEdit: () => ({ session, hasEdits: () => false, discard: planningDiscard })
     } as unknown as SeedWorldPlanningService;
     const createResourcePort = vi.spyOn(planningResources, "createPlanningResourcePort");
     const application = new SeedWorldAgentApplication(engine, subjects, undefined, undefined, nativeResources, animals);
@@ -568,6 +568,26 @@ describe("SeedWorldAgentApplication final architecture", () => {
         signal
       )
     ).rejects.toThrow(/NOT_SUPPORTED.*SM_BirchTree_07.*vegetation\.materials\.inspect\/apply/);
+  });
+
+  it("distinguishes non-planning worlds from recipe trees when rejecting local colorOverride updates", async () => {
+    const tree = naturalTree(0, "recipe");
+    Object.assign(tree.properties, { treeRecipeId: "pine", treeEffectIndex: 1 });
+    const { engine } = createHarness([tree]);
+    const application = new SeedWorldAgentApplication(engine);
+    const ref = application.selectWorld({ domains: ["vegetation"], kinds: ["tree"], limit: 1 }).items[0]!.ref;
+
+    // Non-planning world (readAuthoringSnapshot().vegetationColors === undefined) aligns with recolorArea.
+    await expect(
+      application.updateVegetation(ref, { colorOverride: { foliageColorRgb: [220, 180, 40] } }, {}, signal)
+    ).rejects.toThrow("Local plant colors require a planning world");
+
+    // Planning world with vegetationColors enabled rejects recipe trees with actionable fallback guidance.
+    const baseSnapshot = engine.readAuthoringSnapshot;
+    engine.readAuthoringSnapshot = () => ({ ...baseSnapshot(), vegetationColors: [] });
+    await expect(
+      application.updateVegetation(ref, { colorOverride: { foliageColorRgb: [220, 180, 40] } }, {}, signal)
+    ).rejects.toThrow(/NOT_SUPPORTED.*local color authoring.*pine.*vegetation\.materials\.inspect\/apply/);
   });
 
   it("queries natural and authored assets through one index with source and parent relations", () => {
@@ -1473,6 +1493,24 @@ describe("SeedWorldAgentApplication final architecture", () => {
     expect(engine.teleport).not.toHaveBeenCalled();
     application.teleport({ target: resolved, heightOffset: 2 });
     expect(engine.teleport).toHaveBeenCalledWith({ x: 2, z: 9, heightOffset: 2 });
+    application.teleport({
+      target: resolved,
+      heightOffset: 2,
+      lookAt: { anchor: { kind: "position", x: 12, y: 4, z: 19 }, relation: { kind: "at" }, placement: { snapTo: "none" } },
+      pitchDegrees: -10
+    });
+    expect(engine.teleport).toHaveBeenLastCalledWith({
+      x: 2,
+      z: 9,
+      heightOffset: 2,
+      lookAt: [12, 4, 19],
+      pitchDegrees: -10
+    });
+    application.teleport({ target: resolved, heightOffset: 2, headingDegrees: -90 });
+    expect(engine.teleport).toHaveBeenLastCalledWith({ x: 2, z: 9, heightOffset: 2, headingDegrees: 270 });
+    expect(() =>
+      application.teleport({ target: resolved, heightOffset: 2, lookAt: resolved, headingDegrees: 90 })
+    ).toThrow(/lookAt.*headingDegrees/);
   });
 
   it("freezes viewer-relative targets without freezing current model context", async () => {

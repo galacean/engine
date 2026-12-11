@@ -14,9 +14,9 @@ import { seedWorldScriptModules } from "../../demos/seed-world/systems/SeedWorld
 import { createRuntimeScriptEnvironment } from "@galacean/engine-runtime-editor/runtime-editor/scripts/runtime-script-environment.ts";
 
 describe("Seed World progressive knowledge", () => {
-  it("describes frozen input anchors consistently in the declarations read by the model", () => {
+  it("describes frozen input anchors consistently in the declarations read by the model", async () => {
     const files = createAgentProjectFiles(seedWorldNativeKnowledge(seedWorldKnowledge), []);
-    for (const name of ["common/Anchor.d.ts", "tools/vegetation.query.d.ts", "tools/terrain.query.d.ts"]) {
+    for (const name of ["common/Anchor.d.ts", "common/SpatialFilter.d.ts"]) {
       const path = files.list().find(path => path.endsWith("/" + name))!;
       const declaration = files.read(path);
       expect(declaration).toContain("用户输入提交时的位置和朝向");
@@ -24,6 +24,11 @@ describe("Seed World progressive knowledge", () => {
       expect(declaration).toContain("无活动输入时使用实时位姿");
       expect(declaration).toContain("不是图片拍摄位姿");
       expect(declaration).not.toContain("使用当前玩家位置和朝向");
+    }
+    for (const name of ["tools/vegetation.query.d.ts", "tools/terrain.query.d.ts"]) {
+      const path = files.list().find(path => path.endsWith("/" + name))!;
+      const declaration = files.read(path);
+      expect(declaration).toContain('import type { SpatialFilter } from "../common/SpatialFilter"');
     }
     const search = files.read(files.list().find(path => path.endsWith("/tools/spatial.search.d.ts"))!);
     expect(search).toContain("活动输入提交时的位置");
@@ -200,4 +205,75 @@ it("injects the active project scene path into hostNotes instead of hardcoding a
   // Water extension knowledge must not re-emit fallback hostNotes that contradict base defaultScenePath.
   const waterExtension = createSeedWorldWaterAgentKnowledge(["water.capabilities"], { includeDigRiver: true });
   expect(waterExtension.hostNotes).toBe("");
+});
+
+it("gates hotpath intent routing rows in hostNotes strictly on available tools, native editor, and composed extensions", () => {
+  const minimal = createSeedWorldKnowledge(["vegetation.query"]);
+  expect(minimal.hostNotes).toContain("热路径意图路由表");
+  expect(minimal.hostNotes).toContain("lookup_execute_api");
+  expect(minimal.hostNotes).toContain("tools.vegetation.query");
+  expect(minimal.hostNotes).not.toContain("tools.time.update");
+  expect(minimal.hostNotes).not.toContain("tools.spatial.check");
+  expect(minimal.hostNotes).not.toContain("tools.runtime.entity.inspect");
+  expect(minimal.hostNotes).not.toContain("editor.entity.create");
+  expect(minimal.hostNotes).not.toContain("|building|");
+  expect(minimal.hostNotes).not.toContain("|water|");
+
+  const worldOnly = createSeedWorldKnowledge([
+    "time.get", "time.update", "atmosphere.get", "atmosphere.update",
+    "spatial.viewer", "spatial.check", "spatial.resolve",
+    "runtime.entity.children", "runtime.entity.inspect"
+  ]);
+  expect(worldOnly.hostNotes).toContain("tools.time.get/update");
+  expect(worldOnly.hostNotes).toContain("tools.atmosphere.get/update");
+  expect(worldOnly.hostNotes).toContain("tools.spatial.viewer/resolve/check");
+  expect(worldOnly.hostNotes).toContain("tools.runtime.entity.children/inspect");
+  expect(worldOnly.hostNotes).not.toContain("editor.entity.create");
+  expect(worldOnly.hostNotes).not.toContain("|water|");
+
+  // Composed extension skills (e.g. Water package mounted in SeedWorldChatAgentRuntime) restore the water routing row.
+  const withComposedWater = createSeedWorldKnowledge(["vegetation.query"], undefined, {
+    extraSkillNames: ["water"]
+  });
+  expect(withComposedWater.hostNotes).toContain("|水体/挖河/湖海|-|water|");
+
+  const withNative = seedWorldNativeKnowledge(worldOnly);
+  expect(withNative.hostNotes).toContain("editor.entity.create/update/delete/list/read");
+  expect(withNative.hostNotes).toContain("editor.component.query/read/add/update/remove");
+  expect(withNative.hostNotes).toContain("editor.asset.list/info/read/create/update/references/delete");
+  expect(withNative.hostNotes).toContain("editor.history.query/undo/redo");
+  expect(withNative.hostNotes).toContain("|assets/use-model|");
+  expect(withNative.hostNotes).toContain("|assets/use-prefab|");
+  expect(withNative.hostNotes).not.toContain("|building|");
+  expect(withNative.hostNotes).not.toContain("不能写类型注解");
+  expect(withNative.hostNotes).toContain("可擦除 TypeScript 语法");
+
+  const fullRoutes = createSeedWorldKnowledge([
+    "spatial.viewer", "spatial.resolve", "spatial.check", "spatial.search",
+    "vegetation.query", "vegetation.inspect",
+    "terrain.query", "terrain.inspect"
+  ]);
+  expect(fullRoutes.hostNotes).toContain("tools.spatial.viewer/resolve/check/search");
+  expect(fullRoutes.hostNotes).toContain("tools.vegetation.query/inspect");
+  expect(fullRoutes.hostNotes).toContain("tools.terrain.query/inspect");
+
+  const nativeApiDecl = withNative.modules.find((m) => m.id === "declare/native/api.d.ts")!.source;
+  expect(nativeApiDecl).toContain("First call editor.asset.references");
+  expect(nativeApiDecl).toContain(".mat");
+  expect(nativeApiDecl).toContain("export interface QueryPage<T>");
+  expect(withNative.hostNotes).toContain("ids: string[]");
+
+  const withBuilding = seedWorldNativeKnowledge(createSeedWorldKnowledge(["building.generate"]));
+  expect(withBuilding.hostNotes).toContain("|生成/编辑建筑|-|building|");
+});
+
+it("includes the pagination result contract in an editor.entity.list lookup", async () => {
+  const { AgentNativeFiles } = await import("@galacean/engine-ai-chat/ai-chat/agent-native-files");
+  const scriptApi = seedWorldNativeKnowledge(seedWorldKnowledge);
+  const files = createAgentProjectFiles(scriptApi);
+  const api = new AgentNativeFiles(() => files, () => ({ scriptApi, toolNames: [] }), new Map(), () => "unused");
+  const result = await api.execute("lookup_execute_api", { apis: ["editor.entity.list"] }, "page", new AbortController().signal);
+  expect(result.content).toContain("Promise<QueryPage<");
+  expect(result.content).toContain("interface QueryPage<T>");
+  for (const field of ["items", "total", "revision", "nextCursor"]) expect(result.content).toMatch(new RegExp(`\\b${field}:`));
 });

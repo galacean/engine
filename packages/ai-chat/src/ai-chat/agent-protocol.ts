@@ -144,11 +144,9 @@ export function buildAgentToolDefinitions(definition: AgentApplicationDefinition
       function: {
         name: "pick",
         description: [
-          "查询快照中指定像素的对象身份和估算表面位置。file_path 使用 .ai/snapshots/ 路径。",
-          "坐标按图片像素尺寸（左上角为原点）；points 与 region 二选一，另一项传 null；offset/limit 仅用于 region 分页（默认 limit=20，按可见像素降序）。",
-          "命中结果可附带裁剪子树 entityTree，节点的 entityId 与 hits/items 中的 ref.entityId 对应。分支起点的 parentId 指向树外的直接父节点。entityTreeTruncated 为 true 时省略子树并保留本页命中，可缩小分页或用 runtime.entity.inspect 查询所需节点。",
-          "仅需位置时用 points 命中的 estimatedPosition；需修改对象时先核对命中节点的 authoring 与组件契约。",
-          "region 返回每个可见对象的 visiblePixels、screenBounds 与 screenCenter，不返回估算 3D 位置；单点被草/前景遮挡或需区分同屏多个物体时改用 region；未命中不证明无物体；只读，不点击、不改选择、不移相机；不识别手绘箭头。"
+          "查询快照像素，使用 .ai/snapshots/ 路径与图片实际像素，左上为原点。points 与 region 二选一，另一项传 null。",
+          "points 返回 estimatedPosition。region 返回可见对象的像素数和屏幕范围，支持 offset/limit 分页。",
+          "修改前核对 authoring 与组件契约。前景遮挡时用 region。未命中只说明当前取样。查询不移动相机。"
         ].join("\n"),
         parameters,
         strict: true
@@ -183,7 +181,7 @@ export function buildAgentToolDefinitions(definition: AgentApplicationDefinition
         "失败结果与本次 execute.code 配对，不重复代码正文。结合原代码、error 和可选 location 修正。location.source=execute.code，line/column 指向原始代码，target=return 表示返回值。",
         "receipt 说明最终执行状态。中间 API 调用成功不等于草稿已提交。",
         "- rejected：未执行。",
-        "- aborted：草稿已丢弃，其中新建引用不可复用。",
+        "- aborted：草稿已整体回滚丢弃，本次 execute 中先前成功的草稿写入（新增、修改、删除）均未生效，新建引用不可复用。",
         "- committed：作者数据已提交。committedAt 是提交时间，不是运行生效时间。execute 返回时激活已结束。没有 runtimeErrors 时，execute 返回后拍的截图已包含这次提交。有 runtimeErrors 时，运行效果待确认，截图可能仍是旧状态；不能因此重复创建。",
         "- publication_failed：发布状态不确定，先检查现状。",
         "独立命令使用 completed/interrupted。commands 保留有界提交事实。unknown 表示命令可能已提交；本次代码停止后续写入但允许查询验证，Agent Loop 停止自动执行。确定未执行的拒绝可捕获后查询并重试。"

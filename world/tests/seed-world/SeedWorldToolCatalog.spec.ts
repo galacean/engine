@@ -631,7 +631,7 @@ describe("Seed World final API contracts", () => {
     expect(sourceForEntry("vegetation.create")).toContain("相同位置的重复笔刷会叠加覆盖");
     expect(sourceForEntry("vegetation.update")).toContain("realizedPlantCount: number | null");
     expect(sourceForEntry("vegetation.update")).toContain(
-      "update(input: ("
+      'executionMode: "preview" }): Promise<VegetationUpdatePreviewOutcome>'
     );
     expect(entries.has("AssetMutationResult")).toBe(false);
     expect(sourceForEntry("atmosphere.get")).toContain("windSpeed: number");
@@ -668,7 +668,7 @@ describe("Seed World final API contracts", () => {
       "tools/vegetation.query.d.ts"
     ]));
     expect(queryClosure.filter((id) => id.startsWith("assets/"))).toHaveLength(0);
-    expect([...modules.keys()].filter((id) => id.startsWith("common/"))).toHaveLength(26);
+    expect([...modules.keys()].filter((id) => id.startsWith("common/"))).toHaveLength(36);
     for (const removed of [
       "WorldAssetSummary", "Selection", "WorldQueryInput", "WorldInspectInput",
       "TerrainRef", "WaterRef", "VegetationRef", "ObjectRef", "InfrastructureRef", "PoiRef"

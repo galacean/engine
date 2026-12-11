@@ -349,6 +349,28 @@ export class PlanningNaturalVegetationRuntime {
     return this.detailRoot.isActive;
   }
 
+  /** Resident native planning vegetation counts grouped by Seed World category. */
+  get residentAcceptedCounts(): Readonly<{ tree: number; shrub: number; flower: number; grass: number }> {
+    let tree = 0;
+    let shrub = 0;
+    let flower = 0;
+    for (const plant of this.trees) {
+      if (plant.instance.layerId === "灌木" || plant.instance.layerId === "小灌木") shrub++;
+      else tree++;
+    }
+    for (const record of this.treeRecords) {
+      if (record.excluded) continue;
+      if (record.instance.layerId === "灌木" || record.instance.layerId === "小灌木") shrub++;
+      else tree++;
+    }
+    for (const cell of this.cells.values()) {
+      tree += cell.counts["乔木"] ?? 0;
+      shrub += (cell.counts["小灌木"] ?? 0) + (cell.counts["灌木"] ?? 0);
+      flower += cell.counts["零星野花"] ?? 0;
+    }
+    return { tree, shrub, flower, grass: 0 };
+  }
+
   setUnderstoryVisible(visible: boolean): void {
     this.detailRoot.isActive = visible;
     if (visible) {

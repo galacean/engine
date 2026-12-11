@@ -70,6 +70,11 @@ import {
 } from "@galacean/engine-project/runtime-editor/project/runtime-project.ts";
 import type { PlanningParameterCommand } from "@galacean/engine-world-planning/spatial/PlanningSession.ts";
 import { PLANT_MATERIAL_SLOTS, plantMaterialField } from "@galacean/engine-world-planning/spatial/PlantMaterialParameters.ts";
+import {
+  patchVegetationColor,
+  vegetationColorKey,
+  type VegetationColorResource
+} from "@galacean/engine-world-planning/spatial/VegetationColors.ts";
 import type { PlanningWaterCreation } from "@galacean/engine-world-planning/spatial/PlanningWaterAuthoring.ts";
 import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/IslandPlanModel.ts";
 import * as planningHeightmaps from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
@@ -86,13 +91,13 @@ import type {
   SeedWorldSpatialTarget
 } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort.ts";
 import { SeedWorldAgentApplication } from "../../../demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts";
-import { createSeedWorldEngineDraft } from "../../../demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts";
+import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../../../demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts";
 import { createSeedWorldWaterAgentKnowledge } from "../../../demos/seed-world/agent-adapter/SeedWorldKnowledge.ts";
 import * as planningResources from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningResources.ts";
 import type { SeedWorldPlanningService } from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningService.ts";
 import type { SeedWorldAnimalService } from "../../../demos/seed-world/agent-adapter/ports/SeedWorldAnimalService.ts";
 import type { SeedWorldParameterAuthoring } from "../../../demos/seed-world/agent-adapter/tools/parameter-tools.ts";
-import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatPanel.ts";
+import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatAgentRuntime.ts";
 import { seedWorldProjectFormats } from "../../../demos/seed-world/SeedWorldProjectFormats.ts";
 import { seedWorldScriptModules } from "../../../demos/seed-world/systems/SeedWorldScriptModules.ts";
 import { installAsap8082WindowShim } from "./asap-8082-transport.ts";
@@ -648,6 +653,21 @@ export async function createHeadlessSeedWorldFixture(options: {
       }
     }
   ];
+  const vegetationColors: VegetationColorResource[] = [];
+
+  const createDefaultTreeShape = () => ({
+    horizontalScale: 1,
+    verticalScale: 1,
+    yawDegrees: 0,
+    trunkThicknessScale: 1,
+    branchLengthScale: 1,
+    branchCurvatureDegreesPerMeter: 10,
+    branchDensity: 0.85,
+    leafDensity: 0.8,
+    leafSizeScale: 1,
+    leafColorRgb: [78, 128, 66] as [number, number, number],
+    barkColorRgb: [108, 84, 62] as [number, number, number]
+  });
 
   const objects: SeedWorldObject[] = [
     {
@@ -658,7 +678,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       position: [6, 0, -9],
       footprintMetres: [2, 2],
       source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "pine", treeRecipeId: "pine", treeEffectIndex: 1, yawRadians: 0, scale: [1, 1, 1] }
+      properties: { treeSpeciesProfileKey: "pine", treeRecipeId: "pine", treeEffectIndex: 1, yawRadians: 0, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
     },
     {
       worldId: "seed-world-42",
@@ -668,7 +688,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       position: [14, 0, -20],
       footprintMetres: [2, 2],
       source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "oak", treeRecipeId: "oak", treeEffectIndex: 2, yawRadians: 0.5, scale: [1, 1, 1] }
+      properties: { treeSpeciesProfileKey: "oak", treeRecipeId: "oak", treeEffectIndex: 2, yawRadians: 0.5, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
     },
     {
       worldId: "seed-world-42",
@@ -678,7 +698,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       position: [-25, 0, 22],
       footprintMetres: [2, 2],
       source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "birch", treeRecipeId: "birch", treeEffectIndex: 3, yawRadians: 1.2, scale: [1, 1, 1] }
+      properties: { treeSpeciesProfileKey: "birch", treeRecipeId: "birch", treeEffectIndex: 3, yawRadians: 1.2, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
     },
     {
       worldId: "seed-world-42",
@@ -768,8 +788,11 @@ export async function createHeadlessSeedWorldFixture(options: {
         fogIntensity: preset === "fog" ? 0.85 : environment.fogIntensity
       });
     }
+    let explicitPrecipKind = false;
+    let touchedPrecipChannels = false;
     if (typeof input.precipitation === "string") {
       environment.precipitation = input.precipitation as typeof environment.precipitation;
+      explicitPrecipKind = true;
     } else if (input.precipitation && typeof input.precipitation === "object") {
       const precip = input.precipitation as {
         type?: string;
@@ -781,6 +804,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       const precipKind = precip.type ?? precip.kind;
       if (typeof precipKind === "string") {
         environment.precipitation = precipKind as typeof environment.precipitation;
+        explicitPrecipKind = true;
       }
       if (typeof precip.intensity === "number") {
         if (precipKind === "snow") {
@@ -794,11 +818,23 @@ export async function createHeadlessSeedWorldFixture(options: {
           environment.snowIntensity = 0;
         }
       }
-      if (typeof precip.rainIntensity === "number") environment.rainIntensity = precip.rainIntensity;
-      if (typeof precip.snowIntensity === "number") environment.snowIntensity = precip.snowIntensity;
+      if (typeof precip.rainIntensity === "number") {
+        environment.rainIntensity = precip.rainIntensity;
+        touchedPrecipChannels = true;
+      }
+      if (typeof precip.snowIntensity === "number") {
+        environment.snowIntensity = precip.snowIntensity;
+        touchedPrecipChannels = true;
+      }
     }
-    if (typeof input.rainIntensity === "number") environment.rainIntensity = input.rainIntensity;
-    if (typeof input.snowIntensity === "number") environment.snowIntensity = input.snowIntensity;
+    if (typeof input.rainIntensity === "number") {
+      environment.rainIntensity = input.rainIntensity;
+      touchedPrecipChannels = true;
+    }
+    if (typeof input.snowIntensity === "number") {
+      environment.snowIntensity = input.snowIntensity;
+      touchedPrecipChannels = true;
+    }
     if (typeof input.cloudCoverage === "number") environment.cloudCoverage = input.cloudCoverage;
     if (typeof input.fogIntensity === "number") environment.fogIntensity = input.fogIntensity;
     const atmosphere = input.atmosphere as { cloudCoverage?: number; cloudiness?: number; fogIntensity?: number; skyColorRgb?: readonly [number, number, number] | null } | undefined;
@@ -839,15 +875,18 @@ export async function createHeadlessSeedWorldFixture(options: {
       for (const k of numericKeys) {
         if (typeof weatherChannels[k] === "number") {
           (environment as Record<string, unknown>)[k] = weatherChannels[k];
+          if (k === "rainIntensity" || k === "snowIntensity") touchedPrecipChannels = true;
         }
       }
-      if (typeof weatherChannels.snowIntensity === "number" && weatherChannels.snowIntensity > 0) {
-        environment.precipitation = "snow";
-      } else if (typeof weatherChannels.rainIntensity === "number" && weatherChannels.rainIntensity > 0) {
-        environment.precipitation = "rain";
-      } else if (weatherChannels.snowIntensity === 0 && weatherChannels.rainIntensity === 0 && preset === undefined && input.precipitation === undefined) {
-        environment.precipitation = "none";
-      }
+    }
+    if (!explicitPrecipKind && touchedPrecipChannels) {
+      // Match production SeedWorldRuntimeEnginePort: non-zero snow takes priority over rain with formatted intensity.
+      environment.precipitation =
+        environment.snowIntensity > 0
+          ? `snow:${environment.snowIntensity.toFixed(2)}`
+          : environment.rainIntensity > 0
+            ? `rain:${environment.rainIntensity.toFixed(2)}`
+            : "none";
     }
     const wind = input.wind as Record<string, number> | undefined;
     if (wind) {
@@ -872,19 +911,88 @@ export async function createHeadlessSeedWorldFixture(options: {
     };
   };
 
-  const realizeVegetation = (resourceId: string, val: any): number => {
+  const effectiveHeightAt = (x: number, z: number): number => {
+    let h = syntheticHeightAt(x, z);
+    for (const r of resources) {
+      const p = r.properties as Record<string, any> | undefined;
+      if (!p) continue;
+      const pos = Array.isArray((r as { position?: unknown }).position)
+        ? ((r as { position?: readonly number[] }).position as readonly number[])
+        : undefined;
+      const cx =
+        typeof p.x === "number"
+          ? p.x
+          : typeof p.centerX === "number"
+            ? p.centerX
+            : typeof pos?.[0] === "number"
+              ? pos[0]
+              : undefined;
+      const cz =
+        typeof p.z === "number"
+          ? p.z
+          : typeof p.centerZ === "number"
+            ? p.centerZ
+            : typeof pos?.[2] === "number"
+              ? pos[2]
+              : undefined;
+      if (cx === undefined || cz === undefined) continue;
+      const dist = Math.hypot(x - cx, z - cz);
+      if (r.resourceType === "terrain-feature") {
+        const halfSpan =
+          typeof p.lengthMetres === "number" || typeof p.widthMetres === "number"
+            ? Math.max(Number(p.lengthMetres ?? 0), Number(p.widthMetres ?? 0)) * 0.5
+            : undefined;
+        const radius = Number(
+          p.radiusMetres ?? p.radius ?? p.influenceMajorRadiusMetres ?? p.overallRadiusMetres ?? halfSpan ?? 20
+        );
+        const hillRelief =
+          typeof p.pedestalLiftMetres === "number" || typeof p.peakReliefMetres === "number"
+            ? Number(p.pedestalLiftMetres ?? 0) + Number(p.peakReliefMetres ?? 0)
+            : undefined;
+        const height = Number(
+          p.elevationDeltaMetres ??
+            hillRelief ??
+            p.peakHeightMetres ??
+            p.heightMetres ??
+            p.baseElevationMetres ??
+            p.amplitude ??
+            0
+        );
+        if (radius > 0 && dist < radius && Number.isFinite(height)) {
+          const t = 1 - dist / radius;
+          h += height * t * t * (3 - 2 * t);
+        }
+      } else if (r.resourceType === "terrain-patch") {
+        const radius = Number(p.radiusMetres ?? p.radius ?? 10);
+        const delta = Number(p.deltaMetres ?? p.delta ?? p.heightDeltaMetres ?? (p.operation === "lower" ? -2 : 2));
+        if (radius > 0 && dist < radius && Number.isFinite(delta)) {
+          const t = 1 - dist / radius;
+          h += delta * t * t * (3 - 2 * t);
+        }
+      }
+    }
+    return h;
+  };
+
+  const removeRealizedVegetation = (resourceId: string): void => {
     for (let i = objects.length - 1; i >= 0; i--) {
       const s = objects[i]!.source;
       if (s.kind === "authoring" && s.sourceId === resourceId) objects.splice(i, 1);
     }
+  };
+
+  const realizeVegetation = (resourceId: string, val: any): number => {
+    removeRealizedVegetation(resourceId);
     const count = val.requestedPlantCount ?? (val.distributionKind === "area" ? 10 : 1);
     for (let i = 0; i < count; i++) {
+      const px = count === 1 ? val.x : val.x + (i % 4) - 1.5;
+      const pz = count === 1 ? val.z : val.z + Math.floor(i / 4) - 1.5;
       objects.push({
         worldId: "seed-world-42",
         objectId: `pop:${resourceId}:${val.category}:${i}`,
         objectKind: val.category,
         worldRevision: revision,
-        position: [val.x + (i % 4) - 1.5, 0, val.z + Math.floor(i / 4) - 1.5],
+        position: [px, effectiveHeightAt(px, pz), pz],
         footprintMetres: [1.5, 1.5],
         source: { kind: "authoring", sourceId: resourceId },
         properties: {
@@ -900,6 +1008,15 @@ export async function createHeadlessSeedWorldFixture(options: {
   const mutateResources = async (mutations: readonly Readonly<SeedWorldResourceMutation>[]) => {
     revision += 1;
     const results = mutations.map((mutation) => {
+      if (mutation.resourceType === "vegetation-color") {
+        const resourceId = vegetationColorKey(mutation.target);
+        const index = vegetationColors.findIndex((resource) => resource.resourceId === resourceId);
+        const previous = vegetationColors[index];
+        const color = patchVegetationColor(previous, mutation.target, mutation.patch);
+        if (index >= 0) vegetationColors.splice(index, 1, ...(color ? [color] : []));
+        else if (color) vegetationColors.push(color);
+        return { action: "update" as const, resourceType: mutation.resourceType, resourceId };
+      }
       if (mutation.resourceType === "tree-variation") {
         const val = mutation.value as { recipeId?: string; variationIndex?: number; controls?: Record<string, unknown> };
         for (const obj of objects) {
@@ -909,7 +1026,11 @@ export async function createHeadlessSeedWorldFixture(options: {
             props.treeRecipeId === val.recipeId &&
             props.treeEffectIndex === Number(val.variationIndex ?? 0) + 1
           ) {
-            props.treeShape = { ...((props.treeShape as Record<string, unknown>) ?? {}), ...(val.controls ?? {}) };
+            props.treeShape = {
+              ...createDefaultTreeShape(),
+              ...((props.treeShape as Record<string, unknown>) ?? {}),
+              ...(val.controls ?? {})
+            };
           }
         }
         return {
@@ -947,6 +1068,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       const idx = resources.findIndex((r) => r.resourceId === mutation.resourceId);
       if (idx < 0) throw new Error(`Missing resource '${mutation.resourceId}'`);
       if (mutation.action === "delete") {
+        if (mutation.resourceType === "vegetation-brush") removeRealizedVegetation(mutation.resourceId);
         resources.splice(idx, 1);
         return { action: mutation.action, resourceType: mutation.resourceType, resourceId: mutation.resourceId };
       }
@@ -995,71 +1117,10 @@ export async function createHeadlessSeedWorldFixture(options: {
       draftRevision: revision,
       authoringStateHash: hash64(revision),
       resources: structuredClone(resources),
+      vegetationColors: structuredClone(vegetationColors),
       removedObjectIds: [...removedIds]
     }),
     queryWorldPoints: (input) => {
-      const effectiveHeightAt = (x: number, z: number): number => {
-        let h = syntheticHeightAt(x, z);
-        for (const r of resources) {
-          const p = r.properties as Record<string, any> | undefined;
-          if (!p) continue;
-          const pos = Array.isArray((r as { position?: unknown }).position)
-            ? ((r as { position?: readonly number[] }).position as readonly number[])
-            : undefined;
-          const cx =
-            typeof p.x === "number"
-              ? p.x
-              : typeof p.centerX === "number"
-                ? p.centerX
-                : typeof pos?.[0] === "number"
-                  ? pos[0]
-                  : undefined;
-          const cz =
-            typeof p.z === "number"
-              ? p.z
-              : typeof p.centerZ === "number"
-                ? p.centerZ
-                : typeof pos?.[2] === "number"
-                  ? pos[2]
-                  : undefined;
-          if (cx === undefined || cz === undefined) continue;
-          const dist = Math.hypot(x - cx, z - cz);
-          if (r.resourceType === "terrain-feature") {
-            const halfSpan =
-              typeof p.lengthMetres === "number" || typeof p.widthMetres === "number"
-                ? Math.max(Number(p.lengthMetres ?? 0), Number(p.widthMetres ?? 0)) * 0.5
-                : undefined;
-            const radius = Number(
-              p.radiusMetres ?? p.radius ?? p.influenceMajorRadiusMetres ?? p.overallRadiusMetres ?? halfSpan ?? 20
-            );
-            const hillRelief =
-              typeof p.pedestalLiftMetres === "number" || typeof p.peakReliefMetres === "number"
-                ? Number(p.pedestalLiftMetres ?? 0) + Number(p.peakReliefMetres ?? 0)
-                : undefined;
-            const height = Number(
-              p.elevationDeltaMetres ??
-                hillRelief ??
-                p.peakHeightMetres ??
-                p.heightMetres ??
-                p.baseElevationMetres ??
-                p.amplitude ??
-                0
-            );
-            if (radius > 0 && dist < radius && Number.isFinite(height)) {
-              const t = 1 - dist / radius;
-              h += height * t * t * (3 - 2 * t);
-            }
-          } else if (r.resourceType === "terrain-patch") {
-            const radius = Number(p.radiusMetres ?? p.radius ?? 10);
-            const delta = Number(p.deltaMetres ?? p.delta ?? p.heightDeltaMetres ?? (p.operation === "lower" ? -2 : 2));
-            if (radius > 0 && dist < radius && Number.isFinite(delta)) {
-              const t = 1 - dist / radius;
-              h += delta * t * t * (3 - 2 * t);
-            }
-          }
-        }
-        return h;
-      };
       const pointAt = (x: number, z: number) => {
         const height = effectiveHeightAt(x, z);
         const water = waterIdAt(x, z) !== undefined;
@@ -1188,7 +1249,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       const [x, z] = anchorPos;
       return {
         geometry: target.relation.kind === "around" ? "area" : "point",
-        position: [x, syntheticHeightAt(x, z), z],
+        position: [x, effectiveHeightAt(x, z), z],
         radiusMetres: target.relation.kind === "around" ? target.relation.radiusMetres : undefined,
         anchor: { kind: target.anchor.kind },
         relation: target.relation,
@@ -1196,11 +1257,14 @@ export async function createHeadlessSeedWorldFixture(options: {
       };
     },
     readTerrainPatchConstraints: () => ({ heightSampleSpacingMetres: 2, minimumRadiusMetres: 2 * Math.SQRT2 * 2 }),
-    teleport: ({ x, z, heightOffset }) => {
-      const y = syntheticHeightAt(x, z) + heightOffset;
-      liveState = { ...liveState, camera: { ...liveState.camera, position: [x, y, z] } };
-      teleports.push({ x, y, z, heightOffset });
-      return { cameraPosition: [x, y, z] };
+    teleport: (input) => {
+      const camera = liveState.camera;
+      const { x, z, heightOffset } = input;
+      const projected = projectSeedWorldTeleport(input, camera, camera.orbitTarget ?? [0, 0, 0], effectiveHeightAt(x, z));
+      liveState = { ...liveState, camera: { ...camera, position: projected.cameraPosition, forward: projected.cameraForward,
+        ...(camera.mode === "orbit" ? { orbitTarget: projected.orbitTarget } : {}) } };
+      teleports.push({ x, y: projected.cameraPosition[1], z, heightOffset });
+      return projected;
     },
     updateEnvironment: async (input) => {
       applyEnvironmentPatch(input as Record<string, unknown>);
@@ -1223,13 +1287,8 @@ export async function createHeadlessSeedWorldFixture(options: {
             previous: { timeHours: current.lighting.timeHours, transitionDuration: 0, waitForIbl: false }
           };
         },
-        teleport: ({ x, z, heightOffset }) => {
-          const groundY = syntheticHeightAt(x, z);
-          const y = groundY + heightOffset;
-          liveState = { ...liveState, camera: { ...liveState.camera, position: [x, y, z] } };
-          teleports.push({ x, y, z, heightOffset });
-          return { cameraPosition: [x, y, z], navigationSurfaceHeight: groundY };
-        },
+        teleport: (input, camera, ground) =>
+          projectSeedWorldTeleport(input, camera, camera.orbitTarget ?? [0, 0, 0], ground ?? effectiveHeightAt(input.x, input.z)),
         restoreCamera: (cam) => {
           liveState = { ...liveState, camera: structuredClone(cam) };
         },
@@ -1272,7 +1331,7 @@ export async function createHeadlessSeedWorldFixture(options: {
     revision,
     passthrough: {},
     entities: { world: { id: "world", components: {} } },
-    authoredResources: [],
+    authoredResources: [...structuredClone(resources), ...structuredClone(vegetationColors)],
     plan: {
       land: [
         { x: -200, z: -200 },
@@ -1300,7 +1359,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       landscapes: [],
       rocks: [],
       mountains: [],
-      authoredResources: [],
+      authoredResources: [...structuredClone(resources), ...structuredClone(vegetationColors)],
       raster: { heightSamples: 1024, alphaSamples: 1024, spacing: 1 },
       parameters: { width: 1024, depth: 1024, seed: 42, terrainPatches: [] },
       worldTemplateSite: { footprints: [] }
@@ -1329,6 +1388,7 @@ export async function createHeadlessSeedWorldFixture(options: {
     beginEdit() {
       const snapshotDoc = structuredClone(planningDocState);
       const snapshotResources = structuredClone(resources);
+      const snapshotVegetationColors = structuredClone(vegetationColors);
       const snapshotRemoved = [...removedIds];
       const snapshotObjects = structuredClone(objects);
       const snapshotRivers = structuredClone(riversCreated);
@@ -1342,9 +1402,54 @@ export async function createHeadlessSeedWorldFixture(options: {
         get document() {
           return planningDocState;
         },
-        export: () => structuredClone(planningDocState),
+        export: () => {
+          planningDocState = makePlanningDoc();
+          return structuredClone(planningDocState);
+        },
         load: async (doc?: Record<string, unknown>) => {
           if (doc) {
+            if (Array.isArray(doc.authoredResources)) {
+              const authored = structuredClone(doc.authoredResources) as Array<Record<string, unknown>>;
+              vegetationColors.splice(
+                0,
+                vegetationColors.length,
+                ...(authored.filter((item) => item.resourceType === "vegetation-color") as VegetationColorResource[])
+              );
+              for (const resource of resources) {
+                if (resource.resourceType === "vegetation-brush") removeRealizedVegetation(resource.resourceId);
+              }
+              resources.splice(
+                0,
+                resources.length,
+                ...(authored.filter((item) => item.resourceType !== "vegetation-color") as SeedWorldAuthoringResource[])
+              );
+              for (const resource of resources) {
+                if (resource.resourceType !== "vegetation-brush") continue;
+                const { category } = resource.properties;
+                if (category === "tree" || category === "shrub") {
+                  realizeVegetation(resource.resourceId, resource.properties);
+                }
+              }
+            }
+            const loadedRivers = Array.isArray(doc.rivers)
+              ? doc.rivers
+              : Array.isArray((doc.plan as { waters?: unknown } | undefined)?.waters)
+                ? (doc.plan as { waters: unknown[] }).waters
+                : undefined;
+            if (loadedRivers) {
+              riversCreated.splice(
+                0,
+                riversCreated.length,
+                ...(structuredClone(loadedRivers) as PlanningWaterCreation[])
+              );
+              liveState = {
+                ...liveState,
+                plan: {
+                  ...liveState.plan,
+                  riverReachCount: riversCreated.filter((item) => item.kind === "river").length
+                }
+              };
+            }
             planningDocState = { ...makePlanningDoc(), ...structuredClone(doc) };
           }
           return { status: "accepted", revision, changedIds: [], diagnostics: [] };
@@ -1364,6 +1469,8 @@ export async function createHeadlessSeedWorldFixture(options: {
         edited ||
         JSON.stringify(snapshotDoc) !== JSON.stringify(planningDocState) ||
         JSON.stringify(snapshotResources) !== JSON.stringify(resources) ||
+        JSON.stringify(snapshotVegetationColors) !== JSON.stringify(vegetationColors) ||
+        JSON.stringify(snapshotObjects) !== JSON.stringify(objects) ||
         snapshotRemoved.length !== removedIds.size ||
         snapshotRivers.length !== riversCreated.length;
       return {
@@ -1371,16 +1478,19 @@ export async function createHeadlessSeedWorldFixture(options: {
         service: editService,
         session: sessionObj,
         document: () => {
-          planningDocState.revision = revision;
+          planningDocState = makePlanningDoc();
           return structuredClone(planningDocState);
         },
         hasEdits: hasPlanningEdits,
         invalidateResources: () => {},
         prepare: async () => {},
-        commit: () => {},
+        commit: () => {
+          planningDocState = makePlanningDoc();
+        },
         activate: async () => {},
         discard: () => {
           resources.splice(0, resources.length, ...snapshotResources);
+          vegetationColors.splice(0, vegetationColors.length, ...snapshotVegetationColors);
           removedIds.clear();
           for (const id of snapshotRemoved) removedIds.add(id);
           objects.splice(0, objects.length, ...snapshotObjects);

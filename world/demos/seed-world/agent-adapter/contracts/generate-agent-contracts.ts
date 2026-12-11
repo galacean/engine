@@ -7,9 +7,13 @@ import {
   SEED_WORLD_ASSET_TYPE_CATALOG
 } from "@galacean/engine-world-planning/agent-adapter/contracts/SeedWorldAssetContracts";
 import { treeShapePatchSchema } from "@galacean/engine-world-planning/agent-adapter/contracts/SeedWorldTreeShapeContract";
+import { vegetationColorPatchSchema } from "@galacean/engine-world-planning/spatial/VegetationColors";
 import { SEED_WORLD_API_CONTRACTS } from "./SeedWorldContractRegistry.ts";
 import {
+  appliedAuthoringResultSchema,
+  authoredTerrainRefSchema,
   authoringResultSchema,
+  authoringResultSummarySchema,
   assetDomainSchema,
   assetKindSchema,
   assetSourceSchema,
@@ -20,12 +24,15 @@ import {
   inspectedWorldAssetSchema,
   jsonObjectSchema,
   liveWorldStateSchema,
+  previewAuthoringResultSchema,
   queriedTerrainAssetSchema,
   queriedVegetationAssetSchema,
   queriedWorldAssetSchema,
   seasonSchema,
   terrainInspectAssetSchema,
   terrainInspectKindSchema,
+  unchangedAuthoringResultSchema,
+  updatableVegetationRefSchema,
   vegetationInspectAssetSchema,
   vegetationInspectKindSchema,
   worldBoundsSchema,
@@ -35,7 +42,12 @@ import {
   worldRefSchema
 } from "../tools/tool-contract.ts";
 import { kernelSpatialAnchorSchema, kernelSpatialRelationSchema, spatialTargetSchema } from "../tools/spatial-tool-input.ts";
-import { worldSelectorSchema } from "../tools/spatial-tools.ts";
+import {
+  filterSchema,
+  relatedToItemSchema,
+  selectorSpatialSchema,
+  worldSelectorSchema
+} from "../tools/spatial-tools.ts";
 
 type JsonSchema = Record<string, unknown>;
 type GeneratedModule = Readonly<{
@@ -76,7 +88,14 @@ for (const [kind, { typeSymbol }] of Object.entries(SEED_WORLD_ASSET_TYPE_CATALO
   concreteAssetKindByTypeName.set(typeSymbol, kind);
   registerPublic(typeSymbol, worldAssetSchemaByKind[kind as keyof typeof worldAssetSchemaByKind]);
 }
+registerPublic("MutationResultSummary", authoringResultSummarySchema);
+registerPublic("AppliedMutationResult", appliedAuthoringResultSchema);
+registerPublic("PreviewMutationResult", previewAuthoringResultSchema);
+registerPublic("UnchangedMutationResult", unchangedAuthoringResultSchema);
 registerPublic("MutationResult", authoringResultSchema);
+registerPublic("UpdatableVegetationRef", updatableVegetationRefSchema);
+registerPublic("AuthoredTerrainRef", authoredTerrainRefSchema);
+registerPublic("VegetationColorPatch", vegetationColorPatchSchema);
 registerPublic("ImpactBudget", impactBudgetSchema);
 registerPublic("TreeShapePatch", treeShapePatchSchema);
 
@@ -86,6 +105,9 @@ registerPublic("EnvironmentUpdateResult", environmentUpdateOutputSchema);
 registerPublic("Anchor", kernelSpatialAnchorSchema);
 registerPublic("Relation", kernelSpatialRelationSchema);
 registerPublic("Target", spatialTargetSchema);
+registerPublic("AttributeFilter", filterSchema);
+registerPublic("SpatialFilter", selectorSpatialSchema);
+registerPublic("RelatedFilter", relatedToItemSchema);
 registerPublic("Selector", worldSelectorSchema);
 register("EmptyInput", emptyToolInputSchema);
 
@@ -170,7 +192,7 @@ const apiModules: GeneratedModule[] = SEED_WORLD_API_CONTRACTS.map((contract) =>
     ...(contract.inputMode === "none" ? [] : [types.input]),
     ...types.outputs
     ])
-  ])];
+  ])].sort();
   return createDeclarationModule(
     `tools/${contract.name}.d.ts`,
     renderApiFunctionModule(contract, dependencies),
@@ -389,7 +411,45 @@ function renderSchema(schema: JsonSchema, depth: number, documentInputConstraint
   }
 }
 
+function factorExtendedBaseObject(schema: JsonSchema): { baseName: string; remainder: JsonSchema } | undefined {
+  if (schema.type !== "object" || !schema.properties || typeof schema.properties !== "object") return undefined;
+  const props = schema.properties as Record<string, JsonSchema>;
+  const propKeys = Object.keys(props);
+  const req = new Set(Array.isArray(schema.required) ? (schema.required as string[]) : []);
+  for (const baseName of ["AppliedMutationResult", "PreviewMutationResult", "MutationResultSummary"] as const) {
+    const base = schemas[baseName];
+    if (!base || base.type !== "object" || !base.properties || typeof base.properties !== "object") continue;
+    const baseProps = base.properties as Record<string, JsonSchema>;
+    const baseKeys = Object.keys(baseProps);
+    if (propKeys.length <= baseKeys.length) continue;
+    const baseReq = new Set(Array.isArray(base.required) ? (base.required as string[]) : []);
+    const matches = baseKeys.every(
+      (key) =>
+        Object.hasOwn(props, key) &&
+        req.has(key) === baseReq.has(key) &&
+        JSON.stringify(props[key]) === JSON.stringify(baseProps[key])
+    );
+    if (!matches) continue;
+    const baseKeySet = new Set(baseKeys);
+    const remainingProps = Object.fromEntries(Object.entries(props).filter(([key]) => !baseKeySet.has(key)));
+    const remainingReq = [...req].filter((key) => !baseKeySet.has(key));
+    return {
+      baseName,
+      remainder: {
+        ...schema,
+        properties: remainingProps,
+        required: remainingReq
+      }
+    };
+  }
+  return undefined;
+}
+
 function renderObject(schema: JsonSchema, depth: number, documentInputConstraints: boolean): string {
+  const factored = factorExtendedBaseObject(schema);
+  if (factored) {
+    return `${factored.baseName} & ${renderObject(factored.remainder, depth, documentInputConstraints)}`;
+  }
   const properties = (schema.properties ?? {}) as Record<string, JsonSchema>;
   const required = new Set(Array.isArray(schema.required) ? schema.required as string[] : []);
   const indent = "  ".repeat(depth + 1);
@@ -490,6 +550,12 @@ function renderApiFunctionModule(
   if (inspectKind) {
     return renderInspectApiFunctionModule(contract, inspectKind, dependencies);
   }
+  if (contract.name === "vegetation.create") {
+    return renderVegetationCreateApiFunctionModule(contract, dependencies);
+  }
+  if (contract.name === "vegetation.update") {
+    return renderVegetationUpdateApiFunctionModule(contract, dependencies);
+  }
   const types = contractTypes.get(contract.name)!;
   const inputType = renderContractType(types.input, true);
   const input = contract.inputMode === "none" ? "" : `input${contract.inputMode === "optional" ? "?" : ""}: ${inputType}`;
@@ -525,6 +591,306 @@ function renderApiFunctionModule(
     "export {};"
   ].filter((part, index, values) => Boolean(part) || index === values.length - 2).join("\n")
     .replace(/\n{3,}/g, "\n\n");
+}
+
+function renderVegetationCreateApiFunctionModule(
+  contract: (typeof SEED_WORLD_API_CONTRACTS)[number],
+  dependencies: readonly string[]
+): string {
+  const types = contractTypes.get(contract.name)!;
+  const inputSchema = schemas[types.input];
+  const branches = Array.isArray(inputSchema?.anyOf) ? (inputSchema.anyOf as JsonSchema[]) : [];
+  const woodyBranch = branches.find((branch) => {
+    const plantEnum = (branch.properties as Record<string, JsonSchema> | undefined)?.plant?.enum;
+    return Array.isArray(plantEnum) && plantEnum.includes("tree");
+  });
+  const coverageBranch = branches.find((branch) => {
+    const plantEnum = (branch.properties as Record<string, JsonSchema> | undefined)?.plant?.enum;
+    return Array.isArray(plantEnum) && plantEnum.includes("grass");
+  });
+  if (!woodyBranch || !coverageBranch) {
+    throw new Error("Unexpected VegetationCreateInput schema shape: expected woody and coverage branches.");
+  }
+
+  const woodyProps = (woodyBranch.properties ?? {}) as Record<string, JsonSchema>;
+  const coverageProps = (coverageBranch.properties ?? {}) as Record<string, JsonSchema>;
+  const commonProperties: Record<string, JsonSchema> = {};
+  const commonRequired: string[] = [];
+  const woodyExtraProperties: Record<string, JsonSchema> = {};
+  const woodyExtraRequired: string[] = [];
+  const coverageExtraProperties: Record<string, JsonSchema> = {};
+  const coverageExtraRequired: string[] = [];
+  const woodyReq = new Set(Array.isArray(woodyBranch.required) ? (woodyBranch.required as string[]) : []);
+  const coverageReq = new Set(Array.isArray(coverageBranch.required) ? (coverageBranch.required as string[]) : []);
+
+  for (const [key, propSchema] of Object.entries(woodyProps)) {
+    if (key === "plant" || key === "distribution") continue;
+    const coverageSchema = coverageProps[key];
+    const sameSchema = coverageSchema !== undefined && JSON.stringify(propSchema) === JSON.stringify(coverageSchema);
+    const sameRequired = woodyReq.has(key) === coverageReq.has(key);
+    if (sameSchema && sameRequired) {
+      commonProperties[key] = propSchema;
+      if (woodyReq.has(key)) commonRequired.push(key);
+    } else {
+      woodyExtraProperties[key] = propSchema;
+      if (woodyReq.has(key)) woodyExtraRequired.push(key);
+    }
+  }
+  for (const [key, propSchema] of Object.entries(coverageProps)) {
+    if (key === "plant" || key === "distribution" || key in commonProperties) continue;
+    coverageExtraProperties[key] = propSchema;
+    if (coverageReq.has(key)) coverageExtraRequired.push(key);
+  }
+
+  const executionModeDoc = propertyDocumentation(commonProperties.executionMode ?? {}, true);
+  delete commonProperties.executionMode;
+  const commonType = renderObject(
+    { type: "object", properties: commonProperties, required: commonRequired.filter((k) => k !== "executionMode") },
+    0,
+    true
+  );
+  const woodyExtraType =
+    Object.keys(woodyExtraProperties).length > 0
+      ? ` & ${renderObject({ type: "object", properties: woodyExtraProperties, required: woodyExtraRequired }, 0, true)}`
+      : "";
+  const coverageExtraType =
+    Object.keys(coverageExtraProperties).length > 0
+      ? ` & ${renderObject({ type: "object", properties: coverageExtraProperties, required: coverageExtraRequired }, 0, true)}`
+      : "";
+
+  const woodyDistBranches = Array.isArray(woodyProps.distribution?.anyOf)
+    ? (woodyProps.distribution.anyOf as JsonSchema[])
+    : [];
+  const singleDistSchema = woodyDistBranches.find(
+    (entry) => (entry.properties as Record<string, JsonSchema> | undefined)?.kind?.const === "single"
+  );
+  const woodyAreaDistSchema = woodyDistBranches.find(
+    (entry) => (entry.properties as Record<string, JsonSchema> | undefined)?.kind?.const === "area"
+  );
+  const coverageAreaDistSchema = coverageProps.distribution;
+  if (!singleDistSchema || !woodyAreaDistSchema || !coverageAreaDistSchema) {
+    throw new Error("Unexpected VegetationCreateInput distribution schema shape.");
+  }
+
+  const singleDistType = renderSchema(singleDistSchema, 0, true);
+  const woodyAreaDistType = renderSchema(woodyAreaDistSchema, 0, true);
+  const coverageAreaDistType = renderSchema(coverageAreaDistSchema, 0, true);
+
+  const woodyPlantDoc = propertyDocumentation(woodyProps.plant!, true);
+  const coveragePlantDoc = propertyDocumentation(coverageProps.plant!, true);
+  const woodyDistDoc = propertyDocumentation(woodyProps.distribution!, true);
+  const coverageDistDoc = propertyDocumentation(coverageAreaDistSchema, true);
+
+  const outputSchema = schemas[types.outputs[0]!];
+  const outputBranches = Array.isArray(outputSchema?.anyOf) ? (outputSchema.anyOf as JsonSchema[]) : [];
+  const appliedBranch = outputBranches[0];
+  const appliedCreatedProps = ((appliedBranch?.properties as Record<string, JsonSchema> | undefined)?.created?.properties ??
+    {}) as Record<string, JsonSchema>;
+  const assetKindDoc = propertyDocumentation(appliedCreatedProps.assetKind ?? {}, false);
+  const requestedCountDoc = propertyDocumentation(appliedCreatedProps.requestedPlantCount ?? {}, false);
+  const realizedCountDoc = propertyDocumentation(appliedCreatedProps.realizedPlantCount ?? {}, false);
+
+  const jsdoc = [
+    "      /**",
+    `       * 调用入口：await tools.${contract.name}(input)`,
+    `       * ${contract.description}`,
+    `       * @param input - ${contract.inputDescription}`,
+    `       * @returns ${contract.outputDescription}`,
+    "       */"
+  ].join("\n");
+  return [
+    renderTypeImports(`tools/${contract.name}.d.ts`, dependencies),
+    `type VegetationCreateCommon = ${commonType};`,
+    `type VegetationSingleDistribution = ${singleDistType};`,
+    `type VegetationWoodyAreaDistribution = ${woodyAreaDistType};`,
+    `type VegetationCoverageAreaDistribution = ${coverageAreaDistType};`,
+    'type VegetationWoodyInput<P extends "tree" | "shrub", D extends "single" | "area"> = VegetationCreateCommon & {',
+    ...(woodyPlantDoc ? [`  ${doc(woodyPlantDoc, 1)}`] : []),
+    "  plant: P;",
+    ...(woodyDistDoc ? [`  ${doc(woodyDistDoc, 1)}`] : []),
+    "  distribution: (VegetationSingleDistribution | VegetationWoodyAreaDistribution) & { kind: D };",
+    `}${woodyExtraType};`,
+    'type VegetationCoverageInput<P extends "grass" | "flower" | "aquatic-grass"> = VegetationCreateCommon & {',
+    ...(coveragePlantDoc ? [`  ${doc(coveragePlantDoc, 1)}`] : []),
+    "  plant: P;",
+    ...(coverageDistDoc ? [`  ${doc(coverageDistDoc, 1)}`] : []),
+    "  distribution: VegetationCoverageAreaDistribution;",
+    `}${coverageExtraType};`,
+    "type VegetationAssetKindFor<",
+    '  P extends "tree" | "shrub" | "grass" | "flower" | "aquatic-grass",',
+    '  D extends "single" | "area"',
+    '> = D extends "single"',
+    '  ? (P extends "tree" | "shrub" ? P : never)',
+    '  : P extends "tree"',
+    '    ? "forest"',
+    '    : P extends "shrub"',
+    '      ? "shrubland"',
+    '      : P extends "flower"',
+    '        ? "flower-field"',
+    '        : P extends "grass"',
+    '          ? "grassland"',
+    '          : "aquatic-grass-bed";',
+    "type VegetationCreateAppliedOutcome<",
+    '  Plant extends "tree" | "shrub" | "grass" | "flower" | "aquatic-grass",',
+    '  Kind extends "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed",',
+    '  Distribution extends "single" | "area"',
+    "> = AppliedMutationResult & {",
+    "  /** 本次 vegetation.create 返回的稳定引用；assetRef.kind 已按 plant 与 distribution 自动窄化，可直接传给 vegetation.inspect、vegetation.update 或 vegetation.delete。 */",
+    '  assetRef: Kind extends string ? Ref & { domain: "vegetation"; kind: Kind; source: "authored" } : never;',
+    "  created: {",
+    "    plant: Plant;",
+    ...(assetKindDoc ? [`    ${doc(assetKindDoc, 2)}`] : []),
+    "    assetKind: Kind;",
+    "    distribution: Distribution;",
+    ...(requestedCountDoc ? [`    ${doc(requestedCountDoc, 2)}`] : []),
+    "    requestedPlantCount: number | null;",
+    ...(realizedCountDoc ? [`    ${doc(realizedCountDoc, 2)}`] : []),
+    "    realizedPlantCount: number | null;",
+    "  };",
+    "};",
+    "type VegetationCreatePreviewOutcome<",
+    '  Plant extends "tree" | "shrub" | "grass" | "flower" | "aquatic-grass",',
+    '  Kind extends "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed",',
+    '  Distribution extends "single" | "area"',
+    "> = PreviewMutationResult & {",
+    "  /** preview 没有已创建或更新的资产引用。 */",
+    "  assetRef: null;",
+    "  created: {",
+    "    plant: Plant;",
+    "    assetKind: Kind;",
+    "    distribution: Distribution;",
+    "    requestedPlantCount: number | null;",
+    "    realizedPlantCount: number | null;",
+    "  };",
+    "};",
+    "type VegetationCreateOutcome<",
+    '  Plant extends "tree" | "shrub" | "grass" | "flower" | "aquatic-grass",',
+    '  Kind extends "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed",',
+    '  Distribution extends "single" | "area",',
+    '  Mode extends "apply" | "preview" = "apply"',
+    '> = ("apply" extends Mode ? VegetationCreateAppliedOutcome<Plant, Kind, Distribution> : never)',
+    '  | ("preview" extends Mode ? VegetationCreatePreviewOutcome<Plant, Kind, Distribution> : never);',
+    "declare global {",
+    "  namespace AgentTools {",
+    "    interface VegetationApi {",
+    jsdoc,
+    ...renderVegetationModeOverloads(
+      "create",
+      'P extends "tree" | "shrub", D extends "single" | "area"',
+      "VegetationWoodyInput<P, D>",
+      'VegetationCreateOutcome<P, VegetationAssetKindFor<P, D>, D, $Mode>',
+      executionModeDoc
+    ),
+    ...renderVegetationModeOverloads(
+      "create",
+      'P extends "grass" | "flower" | "aquatic-grass"',
+      "VegetationCoverageInput<P>",
+      'VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area", $Mode>'
+    ),
+    ...renderVegetationModeOverloads(
+      "create",
+      "",
+      '(VegetationWoodyInput<"tree" | "shrub", "single" | "area"> | VegetationCoverageInput<"grass" | "flower" | "aquatic-grass">)',
+      'VegetationCreateOutcome<"tree" | "shrub" | "grass" | "flower" | "aquatic-grass", "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed", "single" | "area", $Mode>'
+    ),
+    "    }",
+    "  }",
+    "}",
+    "",
+    "export {};"
+  ].filter((part, index, values) => Boolean(part) || index === values.length - 2).join("\n");
+}
+
+/** Only a required preview value guarantees that the runtime skips mutation. */
+function renderVegetationModeOverloads(
+  name: string,
+  typeParameters: string,
+  input: string,
+  result: string,
+  executionModeDoc?: string
+): string[] {
+  const method = typeParameters ? `${name}<${typeParameters}>` : name;
+  const modeDoc = executionModeDoc ? ` /** ${executionModeDoc} */` : "";
+  return [
+    `      ${method}(input: ${input} & {${modeDoc} executionMode: "preview" }): Promise<${result.replace("$Mode", '"preview"')}>;`,
+    `      ${method}(input: ${input} & { executionMode?: "apply" }): Promise<${result.replace("$Mode", '"apply"')}>;`,
+    `      ${method}(input: ${input} & { executionMode?: "apply" | "preview" }): Promise<${result.replace("$Mode", '"apply" | "preview"')}>;`
+  ];
+}
+
+function renderVegetationUpdateApiFunctionModule(
+  contract: (typeof SEED_WORLD_API_CONTRACTS)[number],
+  dependencies: readonly string[]
+): string {
+  const types = contractTypes.get(contract.name)!;
+  const inputSchema = schemas[types.input];
+  const outputSchema = schemas[types.outputs[0]!];
+  const outputBranches =
+    types.outputs.length === 2
+      ? types.outputs.map((name) => schemas[name]!)
+      : Array.isArray(outputSchema?.anyOf)
+        ? (outputSchema.anyOf as JsonSchema[])
+        : Array.isArray(outputSchema?.oneOf)
+          ? (outputSchema.oneOf as JsonSchema[])
+          : [];
+  if (outputBranches.length !== 2) {
+    throw new Error("Unexpected VegetationUpdateOutput schema shape: expected applied and preview branches.");
+  }
+  const appliedType =
+    types.outputs.length === 2
+      ? renderContractType(types.outputs[0]!, false)
+      : renderSchema(outputBranches[0]!, 0, false);
+  const previewType =
+    types.outputs.length === 2
+      ? renderContractType(types.outputs[1]!, false)
+      : renderSchema(outputBranches[1]!, 0, false);
+  const inputUnionKey = Array.isArray(inputSchema?.anyOf)
+    ? "anyOf"
+    : Array.isArray(inputSchema?.oneOf)
+      ? "oneOf"
+      : null;
+  const inputBranches = inputUnionKey ? (inputSchema[inputUnionKey] as JsonSchema[]) : [inputSchema];
+  const strippedInput =
+    inputUnionKey
+      ? {
+          [inputUnionKey]: inputBranches.map((branch) => {
+            const props = { ...((branch.properties ?? {}) as Record<string, JsonSchema>) };
+            delete props.executionMode;
+            return {
+              ...branch,
+              properties: props,
+              required: Array.isArray(branch.required) ? branch.required.filter((k) => k !== "executionMode") : undefined
+            };
+          })
+        }
+      : inputSchema;
+  const inputBaseType = renderSchema(strippedInput, 0, true);
+  const jsdoc = [
+    "      /**",
+    `       * 调用入口：await tools.${contract.name}(input)`,
+    `       * ${contract.description}`,
+    `       * @param input - ${contract.inputDescription}`,
+    `       * @returns ${contract.outputDescription}`,
+    "       */"
+  ].join("\n");
+  return [
+    renderTypeImports(`tools/${contract.name}.d.ts`, dependencies),
+    `type VegetationUpdateAppliedOutcome = ${appliedType};`,
+    `type VegetationUpdatePreviewOutcome = ${previewType};`,
+    `type VegetationUpdateInput = ${inputBaseType};`,
+    "declare global {",
+    "  namespace AgentTools {",
+    "    interface VegetationApi {",
+    jsdoc,
+    `      update(input: VegetationUpdateInput & { executionMode: "preview" }): Promise<VegetationUpdatePreviewOutcome>;`,
+    `      update(input: VegetationUpdateInput & { executionMode?: "apply" }): Promise<VegetationUpdateAppliedOutcome>;`,
+    `      update(input: VegetationUpdateInput & { executionMode?: "apply" | "preview" }): Promise<VegetationUpdateAppliedOutcome | VegetationUpdatePreviewOutcome>;`,
+    "    }",
+    "  }",
+    "}",
+    "",
+    "export {};"
+  ].filter((part, index, values) => Boolean(part) || index === values.length - 2).join("\n");
 }
 
 function renderInspectApiFunctionModule(
@@ -718,10 +1084,77 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
   const sourceByFileName = new Map(
     modules.map((module) => [posix.join(virtualRoot, module.id), module.source] as const)
   );
+  const vegCreateTypes = contractTypes.get("vegetation.create")!;
+  const zodVegCreateInput = renderContractType(vegCreateTypes.input, true);
+  const zodVegCreateOutput = renderContractType(vegCreateTypes.outputs[0]!, false);
   sourceByFileName.set(posix.join(virtualRoot, "asset-inspect-contract.ts"), [
     'import type { QueriedAsset } from "./common/QueriedAsset";',
     'import type { TreeAsset } from "./assets/TreeAsset";',
     'import type { HillAsset } from "./assets/HillAsset";',
+    'import type { AppliedMutationResult } from "./common/AppliedMutationResult";',
+    'import type { ImpactBudget } from "./common/ImpactBudget";',
+    'import type { PreviewMutationResult } from "./common/PreviewMutationResult";',
+    'import type { Ref } from "./common/Ref";',
+    'import type { Target } from "./common/Target";',
+    `type ZodVegCreateInput = ${zodVegCreateInput};`,
+    `type ZodVegCreateOutput = ${zodVegCreateOutput};`,
+    "type VerifyVegCreateInputFromZod = Parameters<typeof tools.vegetation.create>[0];",
+    "declare const _zodIn: ZodVegCreateInput;",
+    "declare const _declIn: VerifyVegCreateInputFromZod;",
+    "const _checkIn1: VerifyVegCreateInputFromZod = _zodIn;",
+    "const _checkIn2: ZodVegCreateInput = _declIn;",
+    "declare const _zodOut: ZodVegCreateOutput;",
+    "declare const _declOut: Awaited<ReturnType<typeof tools.vegetation.create>>;",
+    "const _checkOut1: Awaited<ReturnType<typeof tools.vegetation.create>> = _zodOut;",
+    "const _checkOut2: ZodVegCreateOutput = _declOut;",
+    "void [_checkIn1, _checkIn2, _checkOut1, _checkOut2];",
+    "type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;",
+    "async function verifyAllVegetationCreateOverloads(): Promise<void> {",
+    '  const target: Target = { anchor: { kind: "viewer" }, relation: { kind: "at" } };',
+    '  const rTreeSingle = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target });',
+    '  const rTreeArea = await tools.vegetation.create({ plant: "tree", distribution: { kind: "area", count: 4 }, target });',
+    '  const rShrubSingle = await tools.vegetation.create({ plant: "shrub", distribution: { kind: "single" }, target });',
+    '  const rShrubArea = await tools.vegetation.create({ plant: "shrub", distribution: { kind: "area", count: 4 }, target });',
+    '  const rGrassArea = await tools.vegetation.create({ plant: "grass", distribution: { kind: "area" }, target });',
+    '  const rFlowerArea = await tools.vegetation.create({ plant: "flower", distribution: { kind: "area" }, target });',
+    '  const rAquaticArea = await tools.vegetation.create({ plant: "aquatic-grass", distribution: { kind: "area" }, target });',
+    '  const dynDist = Math.random() > 0.5 ? ({ kind: "single" } as const) : ({ kind: "area", count: 4 } as const);',
+    '  const rTreeDyn = await tools.vegetation.create({ plant: "tree", distribution: dynDist, target });',
+    '  const rShrubDyn = await tools.vegetation.create({ plant: "shrub", distribution: dynDist, target });',
+    '  const _k1: AssertExact<typeof rTreeSingle.created.assetKind, "tree"> = true;',
+    '  const _k2: AssertExact<typeof rTreeArea.created.assetKind, "forest"> = true;',
+    '  const _k3: AssertExact<typeof rShrubSingle.created.assetKind, "shrub"> = true;',
+    '  const _k4: AssertExact<typeof rShrubArea.created.assetKind, "shrubland"> = true;',
+    '  const _k5: AssertExact<typeof rGrassArea.created.assetKind, "grassland"> = true;',
+    '  const _k6: AssertExact<typeof rFlowerArea.created.assetKind, "flower-field"> = true;',
+    '  const _k7: AssertExact<typeof rAquaticArea.created.assetKind, "aquatic-grass-bed"> = true;',
+    '  const _k8: AssertExact<typeof rTreeDyn.created.assetKind, "tree" | "forest"> = true;',
+    '  const _k9: AssertExact<typeof rShrubDyn.created.assetKind, "shrub" | "shrubland"> = true;',
+    '  if (rTreeSingle.status === "applied") { const _a: AssertExact<typeof rTreeSingle.assetRef.kind, "tree"> = true; void _a; }',
+    '  if (rTreeArea.status === "applied") { const _a: AssertExact<typeof rTreeArea.assetRef.kind, "forest"> = true; void _a; }',
+    '  if (rShrubSingle.status === "applied") { const _a: AssertExact<typeof rShrubSingle.assetRef.kind, "shrub"> = true; void _a; }',
+    '  if (rShrubArea.status === "applied") { const _a: AssertExact<typeof rShrubArea.assetRef.kind, "shrubland"> = true; void _a; }',
+    '  if (rGrassArea.status === "applied") { const _a: AssertExact<typeof rGrassArea.assetRef.kind, "grassland"> = true; void _a; }',
+    '  if (rFlowerArea.status === "applied") { const _a: AssertExact<typeof rFlowerArea.assetRef.kind, "flower-field"> = true; void _a; }',
+    '  if (rAquaticArea.status === "applied") { const _a: AssertExact<typeof rAquaticArea.assetRef.kind, "aquatic-grass-bed"> = true; void _a; }',
+    '  if (rTreeDyn.status === "applied") { const _a: AssertExact<typeof rTreeDyn.assetRef.kind, "tree" | "forest"> = true; void _a; }',
+    '  if (rShrubDyn.status === "applied") { const _a: AssertExact<typeof rShrubDyn.assetRef.kind, "shrub" | "shrubland"> = true; void _a; }',
+    "  const _allOutputs: ZodVegCreateOutput[] = [rTreeSingle, rTreeArea, rShrubSingle, rShrubArea, rGrassArea, rFlowerArea, rAquaticArea, rTreeDyn, rShrubDyn];",
+    "  void [_k1, _k2, _k3, _k4, _k5, _k6, _k7, _k8, _k9, _allOutputs];",
+    "}",
+    "void verifyAllVegetationCreateOverloads;",
+    'async function verifyOptionalVegetationMode(executionMode?: "preview"): Promise<void> {',
+    '  const target: Target = { anchor: { kind: "viewer" }, relation: { kind: "at" } };',
+    '  const created = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target, executionMode });',
+    '  const _createMode: AssertExact<typeof created.status, "applied" | "preview"> = true;',
+    '  if (created.status === "applied") {',
+    '    const updated = await tools.vegetation.update({ ref: created.assetRef, patch: { seed: 42 }, executionMode });',
+    '    const _updateMode: AssertExact<typeof updated.status, "applied" | "preview"> = true;',
+    '    void _updateMode;',
+    '  }',
+    '  void _createMode;',
+    '}',
+    'void verifyOptionalVegetationMode;',
     "declare const queriedAsset: QueriedAsset;",
     "async function verifyQueryToInspectEvidenceChain(): Promise<void> {",
     '  if (queriedAsset.type === "tree") {',
@@ -759,12 +1192,36 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "void verifyQueryToUpdateEvidenceChain;",
     "async function verifyCreateAndDomainQueryChaining(): Promise<void> {",
     '  const created = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
+    "  await tools.vegetation.inspect({ refs: [created.assetRef] });",
+    "  const updated = await tools.vegetation.update({ ref: created.assetRef, patch: { seed: 42, colorOverride: { foliageColorRgb: [240, 190, 40] } } });",
+    "  await tools.vegetation.inspect({ refs: [updated.assetRef] });",
+    '  const previewed = await tools.vegetation.create({ plant: "flower", distribution: { kind: "area", radiusMetres: 3 }, executionMode: "preview", target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
+    "  const previewRef: null = previewed.assetRef;",
+    "  void previewRef;",
     '  if (created.status === "applied") {',
     "    await tools.vegetation.inspect({ refs: [created.assetRef] });",
     "    await tools.vegetation.delete({ refs: [created.assetRef] });",
-    '    if (created.assetRef.kind === "tree") {',
-    "      await tools.vegetation.update({ ref: created.assetRef, patch: { seed: 42 } });",
-    "    }",
+    "    await tools.vegetation.update({ ref: created.assetRef, patch: { seed: 42, colorOverride: { foliageColorRgb: [240, 190, 40] } } });",
+    "  }",
+    '  const createdForest = await tools.vegetation.create({ plant: "tree", distribution: { kind: "area", count: 6 }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
+    '  if (createdForest.status === "applied") {',
+    "    await tools.vegetation.update({ ref: createdForest.assetRef, patch: { count: 10, colorOverride: { foliageColorRgb: [240, 190, 40] } } });",
+    "  }",
+    '  const dynamicDistribution = Math.random() > 0.5 ? ({ kind: "single" } as const) : ({ kind: "area", count: 6 } as const);',
+    '  const createdDynamicTree = await tools.vegetation.create({ plant: "tree", distribution: dynamicDistribution, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
+    '  if (createdDynamicTree.status === "applied") {',
+    "    await tools.vegetation.update({ ref: createdDynamicTree.assetRef, patch: { colorOverride: { foliageColorRgb: [240, 190, 40] } } });",
+    "  }",
+    '  const createdFlower = await tools.vegetation.create({ plant: "flower", distribution: { kind: "area", radiusMetres: 4 }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
+    '  if (createdFlower.status === "applied") {',
+    "    await tools.vegetation.update({ ref: createdFlower.assetRef, patch: { colorOverride: { foliageColorRgb: [255, 220, 60] } } });",
+    "    await tools.vegetation.update({ ref: createdFlower.assetRef, patch: { radiusMetres: 8, colorOverride: { foliageColorRgb: [255, 220, 60] } } });",
+    "  }",
+    '  const createdGrass = await tools.vegetation.create({ plant: "grass", distribution: { kind: "area" }, target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
+    '  if (createdGrass.status === "applied") {',
+    "    await tools.vegetation.update({ ref: createdGrass.assetRef, patch: { radiusMetres: 20 } });",
+    "    // @ts-expect-error Grassland does not support local colorOverride.",
+    "    await tools.vegetation.update({ ref: createdGrass.assetRef, patch: { colorOverride: { foliageColorRgb: [0, 255, 0] } } });",
     "  }",
     '  const createdHill = await tools.terrain.create({ kind: "hill", target: { anchor: { kind: "viewer" }, relation: { kind: "at" } } });',
     '  if (createdHill.status === "applied") {',
@@ -900,6 +1357,12 @@ function schemaRefs(value: unknown, refs = new Set<string>()): Set<string> {
     return refs;
   }
   if (!value || typeof value !== "object") return refs;
+  const factored = factorExtendedBaseObject(value as JsonSchema);
+  if (factored) {
+    refs.add(factored.baseName);
+    schemaRefs(factored.remainder, refs);
+    return refs;
+  }
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
     if (key === "$ref" && typeof entry === "string" && !entry.includes("#/$defs/")) refs.add(localRefName(entry));
     else schemaRefs(entry, refs);

@@ -1,5 +1,6 @@
 import type { AgentMessage } from "./agent-types";
 import { withoutReasoningContent } from "./agent-message-state";
+import { MAX_LOOKUP_EXECUTE_API_INPUTS } from "./agent-native-files";
 import { readSystemInjection } from "./agent-protocol";
 
 export type ContextCompactionBudget = { triggerTokens?: number; targetTokens?: number };
@@ -112,6 +113,7 @@ type ContextRequest = {
 const MAX_COMPACTED_READ_PATHS = 24;
 const MAX_COMPACTED_COMMITTED = 12;
 const FULL_FILE_READ_HEADER_RE = /^<path>([^<\n]+)<\/path>\n<type>file<\/type>\n<content>\n(?:1: |\n<\/content>)/;
+const LOOKUP_EXECUTE_API_HEADER_RE = /^<lookup_execute_api apis="([^"\n]+)">\n<dependency path="/;
 const FILE_MUTATION_RECEIPT_RE = /^(?:Created|Updated|Deleted) file: [^\n]+(?:\nFull result[^\n]*)?\n(\{[\s\S]*\})$/;
 const COMPACTION_UNREDUCIBLE_REASON_RE =
   /did not reduce the estimated token count|no replaceable messages are available/i;
@@ -122,6 +124,30 @@ export function isCompactionUnreducibleFailure(result: ContextCompactionResult |
     typeof result.reason === "string" &&
     COMPACTION_UNREDUCIBLE_REASON_RE.test(result.reason)
   );
+}
+
+/**
+ * True when server compaction returned `compacted` by only re-summarizing the
+ * head message (`cutIndex <= 1`) with negligible token savings (<10%).
+ */
+export function isCompactionPseudoReduction(result: ContextCompactionResult | undefined): boolean {
+  if (result?.status !== "compacted" || !result.replacement) return false;
+  if (result.replacement.cutIndex > 1) return false;
+  const saved = result.beforeTokens - result.afterTokens;
+  return saved < Math.floor(result.beforeTokens * 0.1);
+}
+
+/**
+ * True when server compaction yielded negligible token savings (<10%) or left
+ * the active context above 80% of `triggerTokens` (e.g., because an earlier
+ * already-seen image in the head or middle of `#active` pinned the protected tail).
+ */
+export function isCompactionLowYield(result: ContextCompactionResult | undefined, triggerTokens?: number): boolean {
+  if (result?.status !== "compacted" || !result.replacement) return false;
+  const saved = result.beforeTokens - result.afterTokens;
+  if (saved < Math.floor(result.beforeTokens * 0.1)) return true;
+  if (triggerTokens !== undefined && result.afterTokens > Math.floor(triggerTokens * 0.8)) return true;
+  return false;
 }
 
 /** Canonical evidence is append-only; only the active request history is replaced. */
@@ -176,6 +202,54 @@ export class AgentContextTranscript {
     }
     if (offloaded) this.#revision++;
     return offloaded;
+  }
+
+  /**
+   * True when `#active` contains any already-seen image (strictly preceding the
+   * latest assistant turn). Unseen fresh images after the latest assistant turn
+   * are excluded so multi-step visual continuity stays intact.
+   */
+  hasSeenImage(): boolean {
+    let latestAssistantIndex = -1;
+    for (let i = this.#active.length - 1; i >= 0; i--) {
+      if (this.#active[i]?.role === "assistant") {
+        latestAssistantIndex = i;
+        break;
+      }
+    }
+    if (latestAssistantIndex <= 0) return false;
+    for (let i = 0; i < latestAssistantIndex; i++) {
+      const message = this.#active[i];
+      if (message?.role === "user" && message.image) return true;
+    }
+    return false;
+  }
+
+  /**
+   * True when an already-seen image (preceding the latest assistant turn) sits
+   * at index `0` or immediately after a plain-text head/summary message at index
+   * `1`, where server compaction would pin `cutIndex <= 1` and fail to reduce
+   * the remaining tool history.
+   */
+  hasHeadPinnedSeenImage(): boolean {
+    let latestAssistantIndex = -1;
+    for (let i = this.#active.length - 1; i >= 0; i--) {
+      if (this.#active[i]?.role === "assistant") {
+        latestAssistantIndex = i;
+        break;
+      }
+    }
+    if (latestAssistantIndex <= 0) return false;
+    const head0 = this.#active[0];
+    if (head0?.role === "user" && head0.image) return true;
+    const head1 = this.#active[1];
+    return (
+      latestAssistantIndex > 1 &&
+      head0?.role === "user" &&
+      !head0.image &&
+      head1?.role === "user" &&
+      Boolean(head1.image)
+    );
   }
 
   /**
@@ -260,15 +334,21 @@ export class AgentContextTranscript {
   }
 
   /** Strip completed-turn native reasoning state once so subsequent turns share an immutable prefix. */
-  completeTurn(fallbackAssistantMessage?: string): void {
+  completeTurn(
+    fallbackAssistantMessage?: string,
+    options?: { triggerTokens?: number; protectRecentTurns?: number }
+  ): void {
     if (!this.#active.length) return;
     this.stripReasoningContent();
     if (fallbackAssistantMessage && this.#active.at(-1)?.role !== "assistant") {
       this.push({ role: "assistant", content: fallbackAssistantMessage });
-      this.compactCompletedTurnReads();
-      return;
     }
-    this.compactCompletedTurnReads();
+    const minTotalChars =
+      typeof options?.triggerTokens === "number" && Number.isFinite(options.triggerTokens) && options.triggerTokens > 0
+        ? Math.max(80_000, Math.round(options.triggerTokens * 1.8))
+        : 80_000;
+    const protectRecentTurns = options?.protectRecentTurns ?? 1;
+    this.compactCompletedTurnReads(minTotalChars, 4_000, protectRecentTurns);
   }
 
   /**
@@ -276,16 +356,53 @@ export class AgentContextTranscript {
    * already-completed turns once active context grows large, keeping tool-call
    * pairing intact and avoiding premature mid-task LLM summary compaction.
    */
-  compactCompletedTurnReads(minTotalChars = 80_000, minMessageChars = 4_000): number {
+  compactCompletedTurnReads(minTotalChars = 80_000, minMessageChars = 4_000, protectRecentTurns = 0): number {
     let totalChars = 0;
     for (const message of this.#active) {
       if (typeof message.content === "string") totalChars += message.content.length;
     }
     if (totalChars < minTotalChars) return 0;
+    let protectedStartIndex = this.#active.length;
+    if (protectRecentTurns > 0) {
+      let seenTurns = 0;
+      for (let i = this.#active.length - 1; i >= 0; i--) {
+        const message = this.#active[i];
+        if (
+          message.role === "user" &&
+          typeof message.content === "string" &&
+          readSystemInjection(message.content)?.type === "task_context"
+        ) {
+          seenTurns++;
+          if (seenTurns >= protectRecentTurns) {
+            protectedStartIndex = i;
+            break;
+          }
+        }
+      }
+      if (seenTurns < protectRecentTurns) protectedStartIndex = 0;
+    }
     let compacted = 0;
-    this.#active = this.#active.map((message) => {
+    this.#active = this.#active.map((message, index) => {
+      if (index >= protectedStartIndex) return message;
       if (message.role !== "tool" || typeof message.content !== "string") return message;
       if (message.content.length < minMessageChars) return message;
+      const lookupMatch = message.content.match(LOOKUP_EXECUTE_API_HEADER_RE);
+      if (lookupMatch) {
+        const apisList = lookupMatch[1]
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+        const recoveryCalls: string[] = [];
+        for (let offset = 0; offset < apisList.length; offset += MAX_LOOKUP_EXECUTE_API_INPUTS) {
+          const batch = apisList.slice(offset, offset + MAX_LOOKUP_EXECUTE_API_INPUTS);
+          recoveryCalls.push(`lookup_execute_api({ apis: ${JSON.stringify(batch)} })`);
+        }
+        compacted++;
+        return {
+          ...message,
+          content: `<lookup_execute_api apis="${lookupMatch[1]}">\n[Omitted large execute API lookup (${message.content.length} chars) from an earlier completed turn to preserve context budget. Re-query if needed using separate calls:\n${recoveryCalls.join("\n")}]\n</lookup_execute_api>`
+        };
+      }
       const match = message.content.match(FULL_FILE_READ_HEADER_RE);
       const path = match?.[1];
       if (!path || (!path.startsWith("skills/") && !path.startsWith("declare/"))) return message;
@@ -402,7 +519,7 @@ export class AgentContextTranscript {
 
   #recordCompactedAnchors(dropped: readonly AgentMessage[]): void {
     const pushReadPath = (path: string) => {
-      if (!path.startsWith("skills/") && !path.startsWith("declare/")) return;
+      if (path.includes("#") || (!path.startsWith("skills/") && !path.startsWith("declare/"))) return;
       this.#compactedReadPaths.delete(path);
       this.#compactedReadPaths.add(path);
       while (this.#compactedReadPaths.size > MAX_COMPACTED_READ_PATHS) {

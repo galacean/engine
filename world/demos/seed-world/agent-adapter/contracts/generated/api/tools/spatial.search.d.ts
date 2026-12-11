@@ -81,7 +81,7 @@ declare global {
               riverDistanceScope: "inland-water-excluding-ocean";
               /** 未计算到最近全部水体（含海洋、河流、湖泊、池塘）的距离，固定返回 null 表示未知；不是没有水或距离无限，不能用 riverDistanceMetres 代替。 */
               nearestWaterDistanceMetres: null;
-              /** 此点到最近道路的距离，单位为米。 */
+              /** 此点到最近道路中心线的水平距离，单位为米；不含路面半宽，位于路面上时仍可能大于 0。 */
               roadDistanceMetres: number;
             };
           }>;

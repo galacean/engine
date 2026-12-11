@@ -24,26 +24,28 @@ import {
   type VegetationLandscapeRequest
 } from "@galacean/engine-vegetation/world/VegetationLandscapePlan";
 
+type NaturalCellBounds = { readonly min: LandscapePoint; readonly max: LandscapePoint };
+
+export interface NaturalPopulationField {
+  readonly scopeId: string;
+  readonly bounds?: NaturalCellBounds;
+  readonly authored?: boolean;
+  readonly ratePerM2: number;
+  readonly at: (
+    x: number,
+    z: number
+  ) => { scopeId: string; densityPerM2: number; maxSlopeDegrees?: number } | undefined;
+}
+
 interface NaturalCellSampling {
   /** Additional prepared footprint contacts; preserves the same exclusion rejection category. */
   readonly excludes?: (point: LandscapePoint, radius: number) => boolean;
-  readonly bounds: { readonly min: LandscapePoint; readonly max: LandscapePoint };
+  readonly bounds: NaturalCellBounds;
   readonly anchors: readonly VegetationCompanionAnchor[];
   readonly populationAreas: Readonly<Record<string, readonly LandscapePopulationArea[]>>;
   readonly populationAssetWeights: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>>;
-  /** One world-addressed proposal stream; rejected decorations are never replenished. */
-  readonly populationFields?: Readonly<
-    Record<
-      string,
-      {
-        readonly ratePerM2: number;
-        readonly at: (
-          x: number,
-          z: number
-        ) => { scopeId: string; densityPerM2: number; maxSlopeDegrees: number } | undefined;
-      }
-    >
-  >;
+  /** Independent world-addressed proposal streams; rejected decorations are never replenished. */
+  readonly populationFields?: Readonly<Record<string, readonly NaturalPopulationField[]>>;
   /** Published habitat and authored reveal fraction, independent of plant dimensions. */
   readonly density: (x: number, z: number, layerId: string) => number;
   /** World-wide proposal rates stay independent of which edges intersect this render cell. */
@@ -179,11 +181,11 @@ export function* compileNaturalVegetationCellSteps(
   for (const layer of request.layers) {
     layers[layer.id] = 0;
     if (layer.density === 0) continue;
-    const field = sampling.populationFields?.[layer.id];
-    const decoration = field
+    const fields = sampling.populationFields?.[layer.id];
+    const decoration = fields
       ? (decorations[layer.id] = { attempts: 0, placed: 0, rejected: {} as Record<string, number> })
       : undefined;
-    const areas = field ? undefined : sampling.populationAreas[layer.id];
+    const areas = fields ? undefined : sampling.populationAreas[layer.id];
     const scopes = new Map<string, LandscapePopulationArea[]>();
     if (areas)
       for (const area of areas) {
@@ -198,10 +200,10 @@ export function* compileNaturalVegetationCellSteps(
     // Decoration fields already contain source-bound roadside/plaza influence.
     // Do not multiply it by a second edge field or oversample the whole cell at
     // the strongest possible roadside multiplier just to reject most proposals.
-    const layerSeams = field ? [] : seams.filter((seam) => seam.layers.includes(layer.id));
+    const layerSeams = fields ? [] : seams.filter((seam) => seam.layers.includes(layer.id));
     const maximumEdgeBoost = Math.max(1, ...layerSeams.map((seam) => seam.densityMultiplier));
     // Authored flower polygons already define their patches; do not cluster them a second time.
-    const companion = !field && !areas && layer.companionPlanting?.strength ? layer.companionPlanting : undefined;
+    const companion = !fields && !areas && layer.companionPlanting?.strength ? layer.companionPlanting : undefined;
     const anchorPool =
       companion &&
       instances.length > 0 &&
@@ -210,7 +212,7 @@ export function* compileNaturalVegetationCellSteps(
         : sampling.anchors;
     const pockets = companion ? createVegetationCompanionPatches(seed, anchorPool, companion.patches) : undefined;
     const localCompanions = companion?.densityPerM2 !== undefined && !areas;
-    const envelope = field
+    const envelope = fields
       ? 1
       : Math.max(1, localCompanions ? 1 : (companion?.densityMultiplier ?? 1), sampling.edgeMultiplier(layer.id));
     // A fixed four-corner field replaces the all-cluster nearest-neighbour search.
@@ -238,9 +240,12 @@ export function* compileNaturalVegetationCellSteps(
       );
       return lerp(1, value * value, layer.clusterStrength);
     };
-    for (const [scopeId, scopeAreas] of areas
-      ? [...scopes].sort(([a], [b]) => a.localeCompare(b))
-      : [["", undefined] as const]) {
+    const streams = fields
+      ? fields.map((field) => ({ scopeId: field.scopeId, field, scopeAreas: undefined }))
+      : (areas ? [...scopes].sort(([a], [b]) => a.localeCompare(b)) : [["", undefined] as const]).map(
+          ([scopeId, scopeAreas]) => ({ scopeId, scopeAreas, field: undefined })
+        );
+    for (const { scopeId, scopeAreas, field } of streams) {
       const weights = sampling.populationAssetWeights[layer.id]?.[scopeId];
       const palette = layer.palette
         .map((member) => ({ ...member, weight: weights?.[member.assetId] ?? member.weight }))
@@ -300,7 +305,9 @@ export function* compileNaturalVegetationCellSteps(
           return;
         }
         const resolvedScope = location?.scopeId ?? scopeId;
-        let suitability = sampling.density(p[0], p[1], layer.id) * (location ? location.densityPerM2 / density : 1);
+        let suitability =
+          (field?.authored ? 1 : sampling.density(p[0], p[1], layer.id)) *
+          (location ? location.densityPerM2 / density : 1);
         if (areaQueries) {
           let areaDensity = 0;
           for (const area of areaQueries)
@@ -358,7 +365,7 @@ export function* compileNaturalVegetationCellSteps(
         // Species and geometry are resolved only for surviving proposals.
         let localPalette = palette,
           localSpecies = speciesAt;
-        if (field) {
+        if (field && resolvedScope !== scopeId) {
           const localWeights = sampling.populationAssetWeights[layer.id]?.[resolvedScope];
           if (localWeights) {
             let scoped = scopedPalettes.get(resolvedScope);
@@ -402,28 +409,34 @@ export function* compileNaturalVegetationCellSteps(
           reject("region");
           return;
         }
-        const nearbyExclusions =
-          exclusionBins[
-            Math.floor((p[1] - min[1]) / exclusionStep) * exclusionColumns + Math.floor((p[0] - min[0]) / exclusionStep)
-          ];
-        if (
-          sampling.excludes?.(p, radius) ||
-          nearbyExclusions.some((exclusion) => {
-            const reach = radius + exclusion.clearance;
-            return (
-              p[0] >= exclusion.minX - reach &&
-              p[0] <= exclusion.maxX + reach &&
-              p[1] >= exclusion.minZ - reach &&
-              p[1] <= exclusion.maxZ + reach &&
-              landscapePolygonDistance(p, exclusion.polygon) >= -reach
-            );
-          })
-        ) {
-          reject("exclusion");
-          return;
+        if (!field?.authored) {
+          const nearbyExclusions =
+            exclusionBins[
+              Math.floor((p[1] - min[1]) / exclusionStep) * exclusionColumns +
+                Math.floor((p[0] - min[0]) / exclusionStep)
+            ];
+          if (
+            sampling.excludes?.(p, radius) ||
+            nearbyExclusions.some((exclusion) => {
+              const reach = radius + exclusion.clearance;
+              return (
+                p[0] >= exclusion.minX - reach &&
+                p[0] <= exclusion.maxX + reach &&
+                p[1] >= exclusion.minZ - reach &&
+                p[1] <= exclusion.maxZ + reach &&
+                landscapePolygonDistance(p, exclusion.polygon) >= -reach
+              );
+            })
+          ) {
+            reject("exclusion");
+            return;
+          }
         }
         const ground = surface(p[0], p[1]);
-        if (ground.slopeDegrees > Math.min(layer.maxSlopeDegrees, location?.maxSlopeDegrees ?? 90)) {
+        if (
+          !field?.authored &&
+          ground.slopeDegrees > Math.min(layer.maxSlopeDegrees, location?.maxSlopeDegrees ?? 90)
+        ) {
           reject("slope");
           return;
         }
@@ -473,6 +486,7 @@ export function* compileNaturalVegetationCellSteps(
             : {})
         };
         if (
+          !field?.authored &&
           !(layer.id === "零星野花" && request.focalTargets.every((target) => target.kind === "world-template")) &&
           occludes(instance)
         ) {
@@ -490,19 +504,23 @@ export function* compileNaturalVegetationCellSteps(
       let workSteps = 0;
       if (rate > 0) {
         const step = 1 / Math.sqrt(rate);
-        const nx = Math.ceil(max[0] / step) - Math.floor(min[0] / step),
-          nz = Math.ceil(max[1] / step) - Math.floor(min[1] / step);
+        const left = Math.max(min[0], field?.bounds?.min[0] ?? min[0]);
+        const right = Math.min(max[0], field?.bounds?.max[0] ?? max[0]);
+        const bottom = Math.max(min[1], field?.bounds?.min[1] ?? min[1]);
+        const top = Math.min(max[1], field?.bounds?.max[1] ?? max[1]);
+        const nx = Math.ceil(right / step) - Math.floor(left / step);
+        const nz = Math.ceil(top / step) - Math.floor(bottom / step);
         if (!Number.isFinite(nx * nz) || nx * nz > request.budget.candidates)
           throw new Error("Natural vegetation candidate budget exceeded");
-        for (let z = Math.floor(min[1] / step); z < Math.ceil(max[1] / step); z++)
-          for (let x = Math.floor(min[0] / step); x < Math.ceil(max[0] / step); x++) {
+        for (let z = Math.floor(bottom / step); z < Math.ceil(top / step); z++)
+          for (let x = Math.floor(left / step); x < Math.ceil(right / step); x++) {
             const id = `natural/${layer.id}/${scopeId}/${x}/${z}`;
             const hash = vegetationKeyHash(seed, id);
             const p: LandscapePoint = [
               (x + vegetationRankFromHash(hash, "/x")) * step,
               (z + vegetationRankFromHash(hash, "/z")) * step
             ];
-            if (p[0] >= min[0] && p[0] < max[0] && p[1] >= min[1] && p[1] < max[1]) accept(id, hash, p);
+            if (p[0] >= left && p[0] < right && p[1] >= bottom && p[1] < top) accept(id, hash, p);
             if ((++workSteps & 511) === 0) yield;
           }
       }

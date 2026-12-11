@@ -283,7 +283,7 @@ export const vegetationCreateSchema = z.union([
           .max(500)
           .optional()
           .describe(
-            "区域半径，单位为米；用户未明确范围时必须省略，由 Runtime 使用 grass 35 米、flower 25 米、aquatic-grass 20 米"
+            "区域半径，单位为米；调用时按目标范围传入；省略时由 Runtime 使用默认半径（grass 35 米、flower 25 米、aquatic-grass 20 米）"
           )
       })
       .describe("区域覆盖物的范围；玩家创建的草和花按明确范围直接生成并允许与已有内容重叠；水草仍要求真实水域"),

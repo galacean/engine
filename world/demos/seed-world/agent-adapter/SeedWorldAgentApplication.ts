@@ -480,7 +480,7 @@ export class SeedWorldAgentApplication {
     draft.runtimeInspection = this.runtimeInspection;
     draft._lastTransactionId = this._lastTransactionId;
     let phase: "open" | "prepared" | "committed" | "discarded" = "open";
-    let preparedChanges = false;
+    let draftChanged = false;
     const hasChanges = () =>
       phase === "open"
         ? Boolean(
@@ -491,7 +491,7 @@ export class SeedWorldAgentApplication {
                 settings: engineEdit.settings
               }) !== initialState
           )
-        : preparedChanges;
+        : draftChanged;
     let publication: { memory: EditorMemory; settings: SeedWorldEditorSettings } | undefined;
     const check = () => {
       if (phase !== "open") throw new Error("Editor draft no longer accepts changes");
@@ -543,7 +543,7 @@ export class SeedWorldAgentApplication {
         // All data copying is done before changing the live presentation.
         const memory = draft._captureEditorMemory();
         const settings = engineEdit.settings;
-        preparedChanges = hasChanges();
+        draftChanged = hasChanges();
         publication = { memory, settings };
         phase = "prepared";
       },
@@ -560,7 +560,7 @@ export class SeedWorldAgentApplication {
         return structuredClone({
           format: "seed-world-editor",
           version: 2,
-          revision: this._editorRevision + Number(preparedChanges),
+          revision: this._editorRevision + Number(draftChanged),
           settings: publication.settings,
           memory: authoringMemory(publication.memory)
         });
@@ -572,8 +572,8 @@ export class SeedWorldAgentApplication {
         engineEdit.seal();
         this._restoreEditorMemory(memory);
         this._editorSettings = settings;
-        if (preparedChanges) this._lastTransactionId = executionId;
-        if (preparedChanges) this._editorRevision++;
+        if (draftChanged) this._lastTransactionId = executionId;
+        if (draftChanged) this._editorRevision++;
         phase = "committed";
         return { transactionId: executionId, revision: this._editorRevision };
       },
@@ -601,6 +601,8 @@ export class SeedWorldAgentApplication {
       },
       discard: () => {
         if (phase === "committed" || phase === "discarded") return;
+        // Abort can close this draft before the execution host reports rollback.
+        draftChanged = hasChanges();
         phase = "discarded";
         engineEdit.discard();
         void planningEdit?.discard();
@@ -816,7 +818,8 @@ export class SeedWorldAgentApplication {
           description: "当前驻留的植被实例数量；不是整个世界的总数，0 不代表项目中不存在该植被。",
           counts: freezeClone(state.population.residentAcceptedCounts)
         },
-        decorations: freezeClone(state.decorations)
+        decorations: freezeClone(state.decorations),
+        decorationsNote: "仅统计程序化装饰实例，不含世界模板自带的静态摆件；0 不代表画面中无此类物体。"
       })
     });
   }
@@ -1176,12 +1179,27 @@ export class SeedWorldAgentApplication {
     return this._engine.commandMount(input, signal);
   }
 
-  teleport(input: Readonly<{ target: SeedWorldKernelSpatialTarget; heightOffset: number }>): unknown {
+  teleport(
+    input: Readonly<{
+      target: SeedWorldKernelSpatialTarget;
+      heightOffset: number;
+      lookAt?: SeedWorldKernelSpatialTarget;
+      headingDegrees?: number;
+      pitchDegrees?: number;
+    }>
+  ): unknown {
+    if (input.lookAt !== undefined && input.headingDegrees !== undefined) {
+      throw new RangeError("spatial.teleport 不能同时指定 lookAt 和 headingDegrees");
+    }
     const resolved = this._resolveSpatialTarget(input.target);
+    const resolvedLookAt = input.lookAt !== undefined ? this._resolveSpatialTarget(input.lookAt) : undefined;
     return this._engine.teleport({
       x: resolved.position[0],
       z: resolved.position[2],
-      heightOffset: input.heightOffset
+      heightOffset: input.heightOffset,
+      ...(resolvedLookAt ? { lookAt: resolvedLookAt.position } : {}),
+      ...(input.headingDegrees !== undefined ? { headingDegrees: normalizeHeadingDegrees(input.headingDegrees) } : {}),
+      ...(input.pitchDegrees !== undefined ? { pitchDegrees: input.pitchDegrees } : {})
     });
   }
 
@@ -1621,8 +1639,12 @@ export class SeedWorldAgentApplication {
       if (ref.domain !== "vegetation") throw new Error("A plant color requires a vegetation reference");
       const asset = this._assets.get(ref);
       if (!asset) throw new Error(`WorldRef '${ref.id}' no longer exists`);
-      if (asset.properties.treeRecipeId || !this._engine.readAuthoringSnapshot().vegetationColors)
-        throw new Error("NOT_SUPPORTED: This population renderer has no local color authoring");
+      if (!this._engine.readAuthoringSnapshot().vegetationColors)
+        throw new Error("Local plant colors require a planning world");
+      if (asset.properties.treeRecipeId)
+        throw new Error(
+          `NOT_SUPPORTED: This population renderer has no local color authoring for recipe tree '${String(asset.properties.treeRecipeId)}'; use vegetation.materials.inspect/apply for shared species color or vegetation.update with treeShape (treeShapeScope: "shared-effect") instead.`
+        );
       const target = vegetationColorTargetSchema.parse({ kind: "asset", id: ref.id, assetKind: ref.kind });
       if (target.kind !== "asset") throw new Error("Expected a vegetation asset");
       const color = vegetationColorPatchSchema.parse(patch.colorOverride);

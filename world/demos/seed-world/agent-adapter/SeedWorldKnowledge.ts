@@ -43,22 +43,77 @@ const SKILL_ASSET_MODULES: Readonly<Record<string, { inspectTool: string; module
     modules: assetDeclarationModules(TERRAIN_INSPECT_KINDS)
   }
 };
-function buildHostNotes(defaultScenePath?: string): string {
+export const INTENT_ROUTING_TABLE_HEADER =
+  "热路径意图路由表（`lookup_execute_api` 查 API，需约束并行 `read` `skills/<skill>/SKILL.md`，`-` 直接读 skill）:\n|action|api|skill|\n|---|---|---|";
+
+type IntentRouteSpec = {
+  readonly action: string;
+  readonly tools?: readonly string[];
+  readonly skill: string;
+};
+
+const WORLD_INTENT_ROUTES: readonly IntentRouteSpec[] = [
+  { action: "时间/季节", tools: ["time.get", "time.update"], skill: "environment" },
+  { action: "天气/风/天空", tools: ["atmosphere.get", "atmosphere.update"], skill: "environment" },
+  { action: "视角/选点/搜点/传送", tools: ["spatial.viewer", "spatial.resolve", "spatial.check", "spatial.search", "spatial.teleport"], skill: "spatial" },
+  { action: "植被", tools: ["vegetation.create", "vegetation.query", "vegetation.inspect", "vegetation.update", "vegetation.delete", "vegetation.recolorArea"], skill: "vegetation" },
+  { action: "地形", tools: ["terrain.create", "terrain.patch", "terrain.query", "terrain.inspect", "terrain.update", "terrain.delete"], skill: "terrain" },
+  { action: "动物", tools: ["animals.catalog", "animals.query", "animals.spawn", "animals.command", "animals.update", "animals.delete"], skill: "animals" },
+  { action: "运行时实体", tools: ["runtime.entity.children", "runtime.entity.inspect"], skill: "runtime" },
+  { action: "水体/挖河/湖海", skill: "water" }
+];
+
+function formatRouteTools(names: readonly string[]): string {
+  const full = names.map((name) => `tools.${name}`);
+  if (full.length <= 1) return full[0] ?? "";
+  const first = full[0]!;
+  const lastDot = first.lastIndexOf(".");
+  if (lastDot > 0) {
+    const prefix = first.slice(0, lastDot + 1);
+    if (full.every((item) => item.startsWith(prefix) && !item.slice(prefix.length).includes("."))) {
+      return `${prefix}${full.map((item) => item.slice(prefix.length)).join("/")}`;
+    }
+  }
+  return full.join("/");
+}
+
+function buildIntentRoutingTable(available: ReadonlySet<string>, skillNames: ReadonlySet<string>): string {
+  const rows: string[] = [];
+  for (const route of WORLD_INTENT_ROUTES) {
+    const skillCell = skillNames.has(route.skill) ? route.skill : "-";
+    if (route.tools) {
+      const matched = route.tools.filter((name) => available.has(name));
+      if (!matched.length) continue;
+      rows.push(`|${route.action}|${formatRouteTools(matched)}|${skillCell}|`);
+    } else if (skillCell !== "-") {
+      rows.push(`|${route.action}|-|${skillCell}|`);
+    }
+  }
+  return rows.length ? `${INTENT_ROUTING_TABLE_HEADER}\n${rows.join("\n")}` : "";
+}
+
+function buildHostNotes(
+  available: ReadonlySet<string>,
+  skillNames: ReadonlySet<string>,
+  defaultScenePath?: string
+): string {
   const sceneHint =
     typeof defaultScenePath === "string" && defaultScenePath.trim().length > 0
       ? `（当前默认主场景虚拟路径为 ${JSON.stringify(defaultScenePath)}，无需先读 \`project.json\`）`
       : "（默认主场景路径见 `project.json` 的 `scene` 字段）";
+  const routingTable = buildIntentRoutingTable(available, skillNames);
   return [
     "world_state.snapshot.viewer.atSubmission 是当前 inputId 提交时冻结的位姿和拍摄时间，不是对话开始的时间。没有生效的输入时，它为 null。viewer.current 在每次模型请求时采样。用户可能在执行期间移动或转向。相对指令按提交时的参照解析。验证已创建的对象时，核对身份和目标位置。截图使用自己的 metadata.viewer 和 capturedAt。对象不在当前画面中，不能证明创建失败。不要为了验证而重新创建对象，也不要为了验证而移动用户的相机。",
     "execute 中的世界系统接口都在各自系统命名空间 `tools.<system>.*` 下，例如 `await tools.vegetation.query(...)`、`await tools.animals.config.get(...)`、`await tools.spatial.resolve(...)`。组件扩展使用 `await editor.component.query(...)` 和返回代理上声明的方法。按方法声明中打印的完整写法调用；Skill 目录只是主题，不是额外前缀。",
-    `区分三层身份，切勿混传：① \`tools.vegetation.*\` / \`tools.terrain.*\` 使用资产 Ref（直接复用查询返回的 \`item.ref\`，不要手工拼装），各系统规划配置通过 \`tools.<system>.config.{get,update,reset}\` 读写；② \`editor.*\` 使用 Source 身份 \`{scene, id: string}\`${sceneHint}；③ \`tools.runtime.*\` 使用运行时数字 \`entityId\`/\`componentId\`。三层所有列表与查询接口统一返回 \`{ items }\`。`,
-    "execute 的代码是 JavaScript，不能写类型注解。代码运行前会做类型检查：字段名以声明为准，可能为 null 的字段要先判断。只有 declare/editor/ 中声明的接口可以在当前宿主调用。read 返回 `next` 表示内容还没读完。依赖返回结构前，先按该 offset 继续读取。"
+    `区分三层身份，切勿混传：① \`tools.vegetation.*\` / \`tools.terrain.*\` 用资产 Ref（复用 \`item.ref\`，勿手拼），规划配置走 \`tools.<system>.config.{get,update,reset}\`；② \`editor.*\` 用 Source 身份（\`entity.read/component.read\` 用 \`{scene, ids: string[]}\`，其余用 \`{scene, id: string}\`）${sceneHint}；③ \`tools.runtime.*\` 用数字 \`entityId\`/\`componentId\`。三层列表/查询统一返回 \`{ items }\`。`,
+    "execute 支持可擦除 TypeScript 语法或 JS，运行前严格类型检查：字段名以声明为准，可空字段先判空，字面量/元组可内联或加类型注解。仅可调用 declare/editor/ 声明的接口。read 返回 `next` 时先续读再用。",
+    ...(routingTable ? [routingTable] : [])
   ].join("\n\n");
 }
 export function createSeedWorldKnowledge(
   toolNames: readonly string[],
   componentTypes?: Iterable<string>,
-  options: { guides?: boolean; defaultScenePath?: string } = {}
+  options: { guides?: boolean; defaultScenePath?: string; extraSkillNames?: Iterable<string> } = {}
 ) {
   const available = new Set(toolNames);
   const declared = new Map(SEED_WORLD_API_DECLARATION_MODULES.map(module => [module.id, module]));
@@ -131,7 +186,11 @@ export function createSeedWorldKnowledge(
       .replace("<!-- COMPONENT_KNOWLEDGE: provided by registered systems at load time. -->", owned.length ? `系统组件的用法见[组件知识](${componentPath})。` : "")
       .replace("<!-- ASSET_TYPES: generated from inspectable asset declarations at load time. -->", assetEntries.length ? `资产详细字段见[资产类型](${assetTypesPath})。` : "")));
   }
-  return { hostNotes: buildHostNotes(options.defaultScenePath), skills, documents, ...api };
+  const skillNames = new Set(skills.map((skill) => skill.name));
+  for (const name of options.extraSkillNames ?? []) {
+    if (name) skillNames.add(name);
+  }
+  return { hostNotes: buildHostNotes(available, skillNames, options.defaultScenePath), skills, documents, ...api };
 }
 
 /** Compose Water extension knowledge, keeping host-owned `water.digRiver` and `water.config.*` visible in water SKILL.md without duplicating modules owned by the base World catalog. */

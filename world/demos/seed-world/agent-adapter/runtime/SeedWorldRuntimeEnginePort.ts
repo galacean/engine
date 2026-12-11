@@ -33,6 +33,7 @@ import type {
   SeedWorldPointOrderField,
   SeedWorldPointQueryFilter,
   SeedWorldPointQueryInput,
+  SeedWorldTeleportInput,
   SeedWorldPrecipitationInput,
   SeedWorldRef,
   SeedWorldRegionKind,
@@ -64,7 +65,7 @@ import type { SeedWorldHydrologyArtifactV1 } from "@galacean/engine-world-planni
 import { SEED_WORLD_PRIMARY_OCEAN_SCENE_BODY_ID_V1 } from "@galacean/engine-world-planning/runtime/hydrology-v1/SeedWorldWaterRuntimeBridgeV1";
 import { SeedWorldLandCover, type SeedWorldPoint } from "@galacean/engine-world-planning/world/SeedWorldPlanner";
 import type { SeedWorldRuntimePlan as SeedWorldPlan } from "@galacean/engine-world-planning/world/SeedWorldRuntimePlan";
-import { createSeedWorldEngineDraft } from "../SeedWorldEngineDraft.ts";
+import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../SeedWorldEngineDraft.ts";
 
 const IBL_WAIT_TIMEOUT_MILLISECONDS = 70_000;
 const ENVIRONMENT_TRANSITION_GRACE_MILLISECONDS = 5_000;
@@ -101,6 +102,9 @@ export interface SeedWorldRuntimeEnginePortOptions {
   readonly querySubjectCapsules?: NonNullable<SeedWorldEnginePort["querySubjectCapsules"]>;
   readonly querySubjectSegments?: NonNullable<SeedWorldEnginePort["querySubjectSegments"]>;
   readonly readVegetationAssets?: SeedWorldEnginePort["readVegetationAssets"];
+  readonly readAdditionalResidentVegetationCounts?: () =>
+    | Readonly<{ tree: number; shrub: number; flower: number; grass: number }>
+    | undefined;
   /** Dispatches gameplay intent through the mounted scene host. */
   readonly commandMount?: (
     input: Readonly<SeedWorldMountCommandInput>,
@@ -220,7 +224,7 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
           weather = projected.weather;
           return projected;
         },
-        teleport: (input) => this._previewTeleport(input),
+        teleport: (input, camera, ground) => this._previewTeleport(input, camera, ground),
         restoreCamera: (snapshot) => {
           const { camera, navigation, orbit } = this._requireContext();
           const current = camera.entity.transform.worldPosition;
@@ -233,7 +237,9 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
           }
           camera.entity.transform.setWorldPosition(x, y, z);
           camera.entity.transform.lookAt(new Vector3(x + fx * 36, y + fy * 36, z + fz * 36));
-          if (snapshot.mode === "orbit") orbit.target.set(x + fx * distance, y + fy * distance, z + fz * distance);
+          if (snapshot.mode === "orbit") {
+            orbit.target.set(...(snapshot.orbitTarget ?? [x + fx * distance, y + fy * distance, z + fz * distance] as const));
+          }
           navigation.synchronizeView();
         },
         validateMount: () => {
@@ -349,29 +355,20 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
     };
   }
 
-  private _previewTeleport(input: Readonly<{ x: number; z: number; heightOffset: number }>) {
-    const { plan, fields, cameraMode, camera, orbit, navigation } = this._requireContext();
-    const surface = this._options.sampleNavigationHeight(plan, fields, input.x, input.z);
+  private _previewTeleport(
+    input: Readonly<SeedWorldTeleportInput>,
+    camera: SeedWorldLiveState["camera"],
+    ground?: number
+  ) {
+    const { plan, fields, orbit, navigation } = this._requireContext();
+    const surface = ground ?? this._options.sampleNavigationHeight(plan, fields, input.x, input.z);
     if (surface === undefined) throw new RangeError("传送坐标位于 Seed World 边界之外");
-    const previous = camera.entity.transform.worldPosition;
-    const cameraPosition: [number, number, number] =
-      cameraMode === "orbit"
-        ? [
-            input.x + previous.x - orbit.target.x,
-            surface + previous.y - orbit.target.y,
-            input.z + previous.z - orbit.target.z
-          ]
-        : [input.x, surface + input.heightOffset, input.z];
+    const projected = projectSeedWorldTeleport(input, camera, camera.orbitTarget ?? [orbit.target.x, orbit.target.y, orbit.target.z], surface);
     return {
-      mode: cameraMode,
-      requested: { ...input },
-      navigationSurfaceHeight: surface,
-      cameraPosition,
-      ...(cameraMode !== "orbit" && navigation?.groundCollision && !navigation.locomotionOwner
+      ...projected,
+      ...(camera.mode !== "orbit" && navigation?.groundCollision && !navigation.locomotionOwner
         ? { navigation: { eyeHeight: input.heightOffset, verticalOffset: 0 } }
-        : {}),
-      orbitTarget:
-        cameraMode === "orbit" ? [input.x, surface, input.z] : [orbit.target.x, orbit.target.y, orbit.target.z]
+        : {})
     };
   }
 
@@ -517,6 +514,7 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
         mode: cameraMode,
         position: [cameraPosition.x, cameraPosition.y, cameraPosition.z],
         forward: [cameraForward.x, cameraForward.y, cameraForward.z],
+        ...(cameraMode === "orbit" ? { orbitTarget: [context.orbit.target.x, context.orbit.target.y, context.orbit.target.z] } : {}),
         ...(context.navigation
           ? {
               navigation: { eyeHeight: context.navigation.eyeHeight, verticalOffset: context.navigation.verticalOffset }
@@ -526,7 +524,18 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
       population: {
         treeAppearanceRevision: world.population.treeAppearanceRevision ?? 0,
         residentCellCount: world.population.residentCellCount,
-        residentAcceptedCounts: { ...world.population.residentAcceptedCounts },
+        residentAcceptedCounts: (() => {
+          const base = world.population.residentAcceptedCounts;
+          const extra = this._options.readAdditionalResidentVegetationCounts?.();
+          return extra
+            ? {
+                tree: base.tree + extra.tree,
+                shrub: base.shrub + extra.shrub,
+                flower: base.flower + extra.flower,
+                grass: base.grass + extra.grass
+              }
+            : { ...base };
+        })(),
         submittedCounts: { ...world.population.submittedCounts }
       },
       decorations: {
@@ -935,45 +944,35 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
     return this._options.commandMount(input, signal);
   }
 
-  teleport(input: Readonly<{ x: number; z: number; heightOffset: number }>): unknown {
+  teleport(input: Readonly<SeedWorldTeleportInput>): unknown {
     const { plan, fields, cameraMode, camera, navigation, orbit } = this._requireContext();
     const surface = this._options.sampleNavigationHeight(plan, fields, input.x, input.z);
     if (surface === undefined) throw new RangeError("传送坐标位于 Seed World 边界之外");
+    const transform = camera.entity.transform;
+    const position = transform.worldPosition;
+    const forward = transform.worldForward;
+    const projected = projectSeedWorldTeleport(input, {
+      mode: cameraMode,
+      position: [position.x, position.y, position.z],
+      forward: [forward.x, forward.y, forward.z]
+    }, [orbit.target.x, orbit.target.y, orbit.target.z], surface);
+    const [x, y, z] = projected.cameraPosition;
+    transform.setWorldPosition(x, y, z);
     if (cameraMode === "orbit") {
-      const cameraPosition = camera.entity.transform.worldPosition;
-      const offset = new Vector3(
-        cameraPosition.x - orbit.target.x,
-        cameraPosition.y - orbit.target.y,
-        cameraPosition.z - orbit.target.z
-      );
-      orbit.target.set(input.x, surface, input.z);
-      camera.entity.transform.setWorldPosition(input.x + offset.x, surface + offset.y, input.z + offset.z);
-      camera.entity.transform.lookAt(orbit.target);
-      navigation.synchronizeView();
+      orbit.target.set(...projected.orbitTarget);
+      transform.lookAt(orbit.target);
     } else {
-      const forward = camera.entity.transform.worldForward.clone();
-      const eyeY = surface + input.heightOffset;
-      camera.entity.transform.setWorldPosition(input.x, eyeY, input.z);
       if (navigation.groundCollision && !navigation.locomotionOwner) {
-        // Ground contact runs every frame: persist the requested clearance in
-        // its owner instead of returning a camera height that lasts one frame.
+        // Ground contact consumes the clearance on the next frame.
         navigation.setVerticalOffset(0);
         navigation.setEyeHeight(input.heightOffset);
       }
-      camera.entity.transform.lookAt(
-        new Vector3(input.x + forward.x * 36, eyeY + forward.y * 36, input.z + forward.z * 36)
-      );
-      navigation.synchronizeView();
+      const [fx, fy, fz] = projected.cameraForward;
+      transform.lookAt(new Vector3(x + fx * 36, y + fy * 36, z + fz * 36));
     }
-    const position = camera.entity.transform.worldPosition;
+    navigation.synchronizeView();
     this._options.setStatus?.(`AI teleport (${Math.round(input.x)}, ${surface.toFixed(1)}, ${Math.round(input.z)})`);
-    return Object.freeze({
-      mode: cameraMode,
-      requested: Object.freeze({ ...input }),
-      navigationSurfaceHeight: surface,
-      cameraPosition: Object.freeze([position.x, position.y, position.z] as const),
-      orbitTarget: Object.freeze([orbit.target.x, orbit.target.y, orbit.target.z] as const)
-    });
+    return projected;
   }
 
   async updateEnvironment(input: Readonly<SeedWorldEnvironmentUpdateInput>, signal: AbortSignal): Promise<unknown> {

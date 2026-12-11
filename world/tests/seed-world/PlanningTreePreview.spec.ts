@@ -429,4 +429,70 @@ describe("immediate tree appearance", () => {
     const rDelete = generatePlanningDocument(docDelete, rUpdate);
     expect((rDelete.plan.flowerRegions ?? []).some((region) => region.ownerId === brushId)).toBe(false);
   }, 60_000);
+
+  it("materializes overlapping authored flower brushes directly on a road", async () => {
+    const { createTemplatePlanningDocument } = await import(
+      "@galacean/engine-world-planning/spatial/WorldTemplateAuthoring"
+    );
+    const { generatePlanningDocument } = await import("@galacean/engine-world-planning/spatial/PlanningRuntime");
+    const { planningHeightmap } = await import("@galacean/engine-world-planning/semantic-study/PlanningHeightmap");
+    const { planningSpatialSnapshotReader } = await import(
+      "../../demos/seed-world/src/planning/spatial/runtime/PlanningSpatialQueries"
+    );
+    const { PlanningNaturalVegetation } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation"
+    );
+    const { PlanningNaturalVegetationRuntime } = await import(
+      "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime"
+    );
+    const { PLANT_SPECIES_CATALOG } = await import("@galacean/engine-vegetation/asset-assembly/PlantSpeciesCatalog");
+    const { SEED_WORLD_POPULATION_CELL_METRES: cell } = await import(
+      "@galacean/engine-world-planning/runtime/SeedWorldPopulationPlan"
+    );
+
+    const doc = createTemplatePlanningDocument(432706310, "low-poly");
+    const brushIds = ["agent-road-center-flower-a", "agent-road-center-flower-b"];
+    // Directly on the archway dirt road centerline (x≈512.5, z=514.3, r=1.2m -> entirely inside road width)
+    const x = 512.5,
+      z = 514.3,
+      radiusMetres = 1.2;
+    doc.authoredResources = [
+      ...(doc.authoredResources ?? []),
+      ...brushIds.map((resourceId) => ({
+        resourceId,
+        resourceType: "vegetation-brush" as const,
+        contentHash: resourceId,
+        properties: { category: "flower" as const, distributionKind: "area" as const, x, z, radiusMetres, densityScale: 1 }
+      }))
+    ];
+    const generated = generatePlanningDocument(doc);
+    const regions = generated.plan.flowerRegions!.filter((region) => brushIds.includes(region.ownerId));
+    expect(regions.map((region) => region.ownerId)).toEqual(brushIds);
+    expect(regions.every((region) => region.authored)).toBe(true);
+
+    const native = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
+      plan: generated.plan,
+      metadataSources: new Map()
+    });
+    native.populateMetadataFromCatalog(PLANT_SPECIES_CATALOG);
+    const { fields, population } = planningSpatialSnapshotReader({ result: generated })();
+    const planner = new PlanningNaturalVegetation(
+      generated.plan,
+      planningHeightmap(generated.plan),
+      fields,
+      population,
+      native.buildPlantAssetsFromMetadata()
+    );
+    const flowers = new Map<string, number>();
+    for (let cz = Math.floor((z - radiusMetres) / cell); cz <= Math.floor((z + radiusMetres) / cell); cz++) {
+      for (let cx = Math.floor((x - radiusMetres) / cell); cx <= Math.floor((x + radiusMetres) / cell); cx++) {
+        for (const plant of planner.compileCell(cx, cz).instances) {
+          if (plant.layerId === "零星野花" && plant.scopeId) {
+            flowers.set(plant.scopeId, (flowers.get(plant.scopeId) ?? 0) + 1);
+          }
+        }
+      }
+    }
+    for (const region of regions) expect(flowers.get(region.id) ?? 0).toBeGreaterThan(0);
+  }, 60_000);
 });

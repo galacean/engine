@@ -49,11 +49,11 @@ declare global {
       )> }>;
       /** Path is canonical, e.g. Scripts/Rotate.ts. skills/, declare/, .ai/, remote/ and project.json are read-only. Type must be a registered asset format; extension-specific types and their content are documented by the owning system. Unknown types reject.  */
       create(input: { path: string; type: NativeAssetType; content: string }): Promise<{ path: string }>;
-      /** Replaces the entire text asset while retaining identity. */
+      /** Replaces the entire text or JSON/structured text asset (e.g. .ts, .mat, .prefab, .scene) while retaining identity. */
       update(input: { path: string; content: string }): Promise<{ updated: true }>;
       /** Query incoming authoring references before deletion for 1 to 64 paths in order; returns caller virtual paths per requested path, including statically resolved Script imports and assetUrl calls. Supports registered asset formats, including PNG/GLB, independently of content editing. Rejects when a potential caller cannot be inspected; computed runtime lookups are not discoverable. */
       references(input: { paths: string[] }): Promise<{ items: Array<{ path: string; references: string[] }> }>;
-      /** First call references and inspect its callers; unlink or replace their references before deleting. A live system owner must also be released by completing the component removal before deleting its asset in a separate execute. Supports binary assets such as PNG/GLB. Rechecks current references and rejects with caller paths if still used, even if an earlier query was empty. An empty result does not permit deleting registered Scenes or runtime-owned assets.  Removes the asset and its .meta in the project transaction. */
+      /** First call editor.asset.references and inspect its callers; unlink or replace their references before deleting. A live system owner must also be released by completing the component removal before deleting its asset in a separate execute. Supports binary assets such as PNG/GLB. Rechecks current references and rejects with caller paths if still used, even if an earlier query was empty. An empty result does not permit deleting registered Scenes or runtime-owned assets.  Removes the asset and its .meta in the project transaction. */
       delete(input: { path: string }): Promise<{ updated: true }>;
     }
 

@@ -4,6 +4,8 @@ vi.mock("@galacean/engine", async () => ({
   ...(await import("@galacean/engine-loader")),
   ...(await import("@galacean/engine-math"))
 }));
+import { BuildingGroupComponent } from "../src/building/parts/architecture/BuildingGroupComponent";
+import { BuildingPartComponent } from "../src/building/parts/architecture/BuildingPartComponent";
 import { buildingDraftSource } from "../src/building/parts/architecture/BuildingSource";
 import { European } from "../src/building/application/European";
 import type { BuildingCoreDraft } from "../src/building/core";
@@ -190,3 +192,66 @@ it.each(["home:group", "home:group-component", "home-roof:entity", '["frame","pa
     expect(new Set(objects.map((v) => v.id)).size).toBe(objects.length);
   }
 );
+
+it("rejects misplaced component props, source references, and runtime instances inside building definitions", () => {
+  const validGroup = { id: "home", seed: 17, shared: { house: { height: 5 } } };
+  expect(() => BuildingGroupComponent._validateSourceEdit({ definition: validGroup })).not.toThrow();
+  expect(() => BuildingGroupComponent._validateSourceEdit({ definition: null })).not.toThrow();
+
+  // Misplaced sibling component props (frame / assetLibrary) nested inside definition
+  expect(() =>
+    BuildingGroupComponent._validateSourceEdit({
+      definition: { ...validGroup, frame: { $entity: "frame-1" } }
+    })
+  ).toThrow(/cannot contain component property "frame"/);
+  expect(() =>
+    BuildingGroupComponent._validateSourceEdit({
+      definition: { ...validGroup, assetLibrary: { $ref: "Building/Units/building-kit.prefab" } }
+    })
+  ).toThrow(/cannot contain component property "assetLibrary"/);
+
+  // Nested {$entity} / {$ref} anywhere in definition or connections
+  expect(() =>
+    BuildingGroupComponent._validateSourceEdit({
+      definition: { ...validGroup, shared: { nested: { $entity: "e-1" } } }
+    })
+  ).toThrow(/cannot contain source reference "\$entity"/);
+  expect(() =>
+    BuildingPartComponent._validateSourceEdit({
+      definition: { id: "p1", group: "home", type: "wall", geometry: { generator: "wall", params: { target: { $entity: "e-1" } } } }
+    })
+  ).toThrow(/cannot contain source reference "\$entity"/);
+  expect(() =>
+    BuildingPartComponent._validateSourceEdit({
+      definition: { id: "p1", group: "home", type: "wall", geometry: { generator: "wall" }, frame: { $entity: "f-1" } }
+    })
+  ).toThrow(/cannot contain component property "frame"/);
+  expect(() =>
+    BuildingPartComponent._validateSourceEdit({
+      connections: [{ id: "c1", target: { $entity: "e-2" } }]
+    })
+  ).toThrow(/cannot contain source reference "\$entity"/);
+
+  for (const reference of [{ $component: "c1" }, { $type: "Vector3" }, { $number: "Infinity" }]) {
+    expect(() => BuildingGroupComponent._validateSourceEdit({
+      definition: { ...validGroup, shared: { nested: reference } }
+    })).toThrow(/cannot contain source reference/);
+    expect(() => BuildingPartComponent._validateSourceEdit({
+      connections: [{ nested: reference }]
+    })).toThrow(/cannot contain source reference/);
+  }
+  expect(() => BuildingGroupComponent._validateSourceEdit({
+    definition: validGroup,
+    frame: { $entity: "frame-1" },
+    assetLibrary: { $ref: "Building/Units/building-kit.prefab" }
+  })).not.toThrow();
+
+  // Runtime class instance (like a deserialized Entity holding closures) fails cleanly before structuredClone
+  class FakeEntity {
+    readonly fn = () => {};
+  }
+  const group = Object.create(BuildingGroupComponent.prototype) as BuildingGroupComponent;
+  expect(() => {
+    group.definition = { ...validGroup, shared: { leaked: new FakeEntity() } } as any;
+  }).toThrow(/plain JSON data without runtime FakeEntity instances/);
+});

@@ -92,6 +92,7 @@ export function validateSeedWorldEditorDocument(value: unknown): void {
   if (camera !== undefined && (
     !isRecord(camera) || (camera.mode !== "orbit" && camera.mode !== "roam") ||
     !isPosition(camera.position) || !isPosition(camera.forward) ||
+    (camera.orbitTarget !== undefined && !isPosition(camera.orbitTarget)) ||
     (camera.navigation !== undefined && (!isRecord(camera.navigation) ||
       !isFiniteNumber(camera.navigation.eyeHeight) || !isFiniteNumber(camera.navigation.verticalOffset)))
   )) throw new Error("Invalid world editor camera");

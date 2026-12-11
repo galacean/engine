@@ -377,7 +377,8 @@ export class RuntimeEditor {
             scenePreparation = this.projection.prepare(
               preview,
               draft!.changedAssetPaths(),
-              sceneChanges[preview.project.scene]
+              sceneChanges[preview.project.scene],
+              !historyMove && !restoring
             );
             await checkpoint(preparationSignal);
             prepareSignal.throwIfAborted();

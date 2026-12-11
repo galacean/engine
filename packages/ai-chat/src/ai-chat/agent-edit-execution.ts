@@ -285,6 +285,7 @@ export async function executeAgentEdit(
     stopDeadline();
     controller.abort();
   }
+  const hadDraftChanges = result.receipt?.status === "aborted" && Boolean(transaction?.hasChanges());
   if (result.receipt?.status !== "committed" && transaction) {
     try {
       await transaction.discard();
@@ -300,6 +301,20 @@ export async function executeAgentEdit(
         }
       };
     }
+  }
+  if (!result.ok && result.receipt?.status === "aborted" && hadDraftChanges) {
+    result = {
+      ...result,
+      error: {
+        ...result.error,
+        execution: {
+          status: "draft_rolled_back",
+          successfulToolCalls: [],
+          successfulToolCallsTruncated: false,
+          failedToolMayHaveExecuted: false
+        }
+      }
+    };
   }
   const cleanupError = await completeAgentEdit(transaction);
   if (cleanupError) {

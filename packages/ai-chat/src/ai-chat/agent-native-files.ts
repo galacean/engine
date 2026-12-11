@@ -21,8 +21,14 @@ import type {
   AgentToolResult
 } from "./agent-types";
 
+export const MAX_LOOKUP_EXECUTE_API_INPUTS = 12;
+const MAX_LOOKUP_EXPANDED_APIS = 24;
+const LOOKUP_HEADER = '<lookup_execute_api apis="">';
+const LOOKUP_END = "\n</lookup_execute_api>";
+
 const MAX_SINGLE_DEPENDENCY_BYTES = 16 * 1024;
 const MAX_INLINE_DEPENDENCY_BYTES = 18 * 1024;
+const OMITTED_FOOTER_RESERVE_BYTES = 1024;
 const MAX_OMITTED_DEPENDENCY_LINES = 12;
 const MAX_DEPENDENCY_SCAN = 48;
 const READ_ALREADY_PRESENT =
@@ -97,7 +103,14 @@ export const nativeFileSchemas = {
   }),
   delete: z.strictObject({ file_path: filePath }),
   glob: z.strictObject({ pattern, path: rootPath.nullish() }),
-  grep: z.strictObject({ pattern, path: rootPath.nullish(), include: z.string().min(1).max(120).nullish() })
+  grep: z.strictObject({ pattern, path: rootPath.nullish(), include: z.string().min(1).max(120).nullish() }),
+  lookup_execute_api: z.strictObject({
+    apis: z
+      .array(z.string().min(1).max(120))
+      .min(1)
+      .max(MAX_LOOKUP_EXECUTE_API_INPUTS)
+      .describe("API names, e.g. ['tools.vegetation.create', 'editor.entity.create'].")
+  })
 };
 const descriptions: Record<AgentFileToolName, string> = {
   read: [
@@ -113,10 +126,13 @@ const descriptions: Record<AgentFileToolName, string> = {
   delete:
     "Delete one project-owned ordinary file and its metadata. Missing files fail. Does not recursively delete directories, registered assets, mounted libraries or host knowledge. Registered assets use editor.asset.delete in execute. Commits independently and participates in save/undo.",
   glob: 'Find files, not directories, by glob pattern. path defaults to the project root ("."). Supports *, ?, **, character classes and {a,b}; a pattern without / matches basenames at any depth. Includes hidden files except VCS metadata. Virtual files have no mtime; results use stable path order. Returns up to 100 paths and a read locator for overflow.',
-  grep: 'Search file contents with a regular expression. path defaults to the project root (".") and may name a file or directory. include is one positive glob (e.g. *.ts or *.{js,ts}), not a comma-separated list or negation. Uses RE2 syntax (no lookaround/backreferences) in this browser VFS. Returns matching lines grouped by file; use read for context. Partial searches explicitly report limits/errors; no matches in a partial search does not prove absence.'
+  grep: 'Search file contents with a regular expression. path defaults to the project root (".") and may name a file or directory. include is one positive glob (e.g. *.ts or *.{js,ts}), not a comma-separated list or negation. Uses RE2 syntax (no lookaround/backreferences) in this browser VFS. Returns matching lines grouped by file; use read for context. Partial searches explicitly report limits/errors; no matches in a partial search does not prove absence.',
+  lookup_execute_api:
+    "Look up TypeScript declarations for execute APIs (tools.*, editor.<ns>.<method>, asset types). Slices editor.* methods, inlines unread deps, skips active ones."
 };
 export const isNativeFileTool = (name: string): name is AgentFileToolName => Object.hasOwn(nativeFileSchemas, name);
-export const isParallelFileTool = (name: AgentFileToolName) => name === "read" || name === "glob" || name === "grep";
+export const isParallelFileTool = (name: AgentFileToolName) =>
+  name === "read" || name === "glob" || name === "grep" || name === "lookup_execute_api";
 export function nativeFileDefinitions(): AgentModelToolDefinition[] {
   return (Object.keys(nativeFileSchemas) as AgentFileToolName[]).map((name) => {
     const parameters = z.toJSONSchema(nativeFileSchemas[name], { io: "input" });
@@ -323,6 +339,9 @@ export class AgentNativeFiles {
           : `\nPartial search: ${result.stopReason ?? "unavailable files"}; unavailable=${result.unavailableFiles}. ${result.errors.map((error) => `${error.path}: ${error.message}`).join("; ")}`;
         return this.success(result, body + partial);
       }
+      if (name === "lookup_execute_api") {
+        return this.executeLookupExecuteApi(input.apis as string[]);
+      }
       const transaction = await this.definition().beginEdit?.(id, signal);
       if (!transaction) throw new Error("Host does not support ordinary file editing");
       let publishing = false;
@@ -451,9 +470,11 @@ export class AgentNativeFiles {
     snapshot: ProjectFileSnapshot,
     rootPath: string,
     primaryContent: string,
-    options: { paginated?: boolean; rootSourceFallback?: string } = {}
+    options: { paginated?: boolean; rootSourceFallback?: string; claimRoot?: boolean; maxResponseBytes?: number } = {}
   ): { blocks: string[]; paths: string[]; omitted: OmittedDependency[] } {
     const paginated = Boolean(options.paginated);
+    const claimRoot = options.claimRoot ?? true;
+    const maxResponseBytes = options.maxResponseBytes ?? MAX_READ_RESULT_BYTES - 1024;
     const modules = this.definition().scriptApi.modules;
     const byId = new Map<string, AgentApiDeclarationModule>();
     const byPath = new Map<string, AgentApiDeclarationModule>();
@@ -496,7 +517,7 @@ export class AgentNativeFiles {
       }
       if (
         inlineBytes + blockBytes > MAX_INLINE_DEPENDENCY_BYTES ||
-        totalResponseBytes + blockBytes > MAX_READ_RESULT_BYTES - 1024
+        totalResponseBytes + blockBytes > maxResponseBytes
       ) {
         omitted.push({ path: depPath, bytes: rawBytes, reason: "budget" });
         return false;
@@ -511,7 +532,7 @@ export class AgentNativeFiles {
 
     if (rootModule) {
       if (!rootModule.imports.length) return { blocks: [], paths: [], omitted: [] };
-      if (!paginated) claimed.add(rootPath);
+      if (!paginated && claimRoot) claimed.add(rootPath);
       const visitedIds = new Set<string>([rootModule.id, ...rootModule.imports]);
       const queue = [...rootModule.imports];
       while (queue.length > 0) {
@@ -538,7 +559,7 @@ export class AgentNativeFiles {
     const allowRootCache = !(paginated && snapshotRootSource === undefined);
     const initialImports = resolveRelativeDeclarationImports(files, snapshot, rootPath, rootSource, allowRootCache);
     if (!initialImports.length) return { blocks: [], paths: [], omitted: [] };
-    if (!paginated) claimed.add(rootPath);
+    if (!paginated && claimRoot) claimed.add(rootPath);
     const visitedPaths = new Set<string>([rootPath, ...initialImports]);
     const queue = [...initialImports];
     while (queue.length > 0) {
@@ -557,6 +578,604 @@ export class AgentNativeFiles {
     }
     return { blocks, paths, omitted };
   }
+
+  private executeLookupExecuteApi(rawApis: readonly string[]): NativeFileOutcome {
+    const files = this.files();
+    const snapshot = files.snapshot();
+    const scriptApi = this.definition().scriptApi;
+    const byId = new Map<string, AgentApiDeclarationModule>();
+    const pathById = new Map<string, string>();
+    const byLookupKey = new Map<string, AgentApiDeclarationModule[]>();
+    const editorExtensionsByKey = new Map<string, AgentApiDeclarationModule[]>();
+    let nativeApiModule: AgentApiDeclarationModule | undefined;
+
+    const addModuleToMap = (
+      map: Map<string, AgentApiDeclarationModule[]>,
+      key: string,
+      module: AgentApiDeclarationModule
+    ) => {
+      const list = map.get(key);
+      if (!list) {
+        map.set(key, [module]);
+      } else if (!list.includes(module)) {
+        list.push(module);
+      }
+    };
+
+    for (const module of scriptApi.modules) {
+      const candidate = declarationPath(module.id);
+      const resolvedPath =
+        snapshot.kind(candidate) === "file" ? candidate : snapshot.kind(module.id) === "file" ? module.id : candidate;
+      byId.set(module.id, module);
+      pathById.set(module.id, resolvedPath);
+      if (
+        !nativeApiModule &&
+        (module.id === "declare/native/api.d.ts" ||
+          module.id === "native/api.d.ts" ||
+          module.id.endsWith("/native/api.d.ts"))
+      ) {
+        nativeApiModule = module;
+      }
+    }
+
+    // Index strictly from public scriptApi.entries (and tools/*.d.ts filenames for entryless fixtures).
+    // Also index public PascalCase common/asset type declarations (e.g. TreeShapePatch, SpatialFilter, TreeAsset)
+    // so the model can look up omitted or referenced parameter/asset types directly by symbol name.
+    // Never index raw internal module.toolNames, which include non-public Worker names (e.g. bare
+    // "entity.create" on native/api.d.ts or "editorComponents.<Type>.<method>" on extensions).
+    for (const module of scriptApi.modules) {
+      if (module === nativeApiModule) continue;
+      const toolPathMatch = module.id.match(/(?:^|\/)tools\/([^/]+)\.d\.ts$/);
+      if (toolPathMatch) {
+        const toolName = toolPathMatch[1]!;
+        addModuleToMap(byLookupKey, toolName, module);
+        addModuleToMap(byLookupKey, `tools.${toolName}`, module);
+      }
+    }
+    for (const entry of scriptApi.entries) {
+      const module = byId.get(entry.moduleId);
+      if (!module) continue;
+      if (entry.name.startsWith("editor.")) {
+        if (module !== nativeApiModule) {
+          addModuleToMap(editorExtensionsByKey, entry.name, module);
+        }
+        continue;
+      }
+      if (module === nativeApiModule) continue;
+      addModuleToMap(byLookupKey, entry.name, module);
+      if (module.id.includes("tools/")) {
+        addModuleToMap(byLookupKey, `tools.${entry.name}`, module);
+      }
+    }
+    for (const module of scriptApi.modules) {
+      if (module === nativeApiModule) continue;
+      const typePathMatch = module.id.match(/(?:^|\/)(?:common|assets)\/([A-Z][A-Za-z0-9_]*)\.d\.ts$/);
+      if (typePathMatch) {
+        const typeName = typePathMatch[1]!;
+        if (!byLookupKey.has(typeName)) {
+          addModuleToMap(byLookupKey, typeName, module);
+        }
+      }
+    }
+
+    const nativeApiPath = nativeApiModule ? pathById.get(nativeApiModule.id) : undefined;
+    const nativeApiSource = nativeApiModule
+      ? ((nativeApiPath ? readDeclarationText(snapshot, nativeApiPath) : undefined) ?? nativeApiModule.source)
+      : undefined;
+
+    const claimed = this.claimedDeclarations?.() ?? this.#defaultClaimed;
+    const activeContents = this.activeReadContents?.();
+    const encoder = new TextEncoder();
+    const maxBytes = MAX_READ_RESULT_BYTES - 1024;
+    let totalBytes = LOOKUP_HEADER.length + LOOKUP_END.length;
+
+    type EmittedEntry = {
+      api: string;
+      path: string;
+      numbered: string;
+      source: string;
+      isNativeSlice: boolean;
+    };
+    const emitted: EmittedEntry[] = [];
+    const alreadyPresent: string[] = [];
+    const notFound: string[] = [];
+    const budgetOmittedApis: string[] = [];
+    const omitted: OmittedDependency[] = [];
+    const blockSize = (api: string, path: string, numbered: string) => {
+      const headerSize = emitted.some((entry) => entry.api === api)
+        ? 0
+        : encoder.encode(api).byteLength + (emitted.length ? 2 : 0);
+      return headerSize + encoder.encode(declarationBlock(path, numbered)).byteLength;
+    };
+
+    const tryEmitModule = (apiLabel: string, mod: AgentApiDeclarationModule, trackAlreadyPresent: boolean): boolean => {
+      const modPath = pathById.get(mod.id)!;
+      const modSource = readDeclarationText(snapshot, modPath) ?? mod.source;
+      const numbered = formatNumberedFile(modSource);
+      if (claimed.has(modPath) || activeContents?.get(modPath) === numbered) {
+        if (trackAlreadyPresent) alreadyPresent.push(apiLabel);
+        return false;
+      }
+      const rawBytes = encoder.encode(modSource).byteLength;
+      const blockBytes = blockSize(apiLabel, modPath, numbered);
+      if (blockBytes > maxBytes) {
+        omitted.push({ path: modPath, bytes: rawBytes, reason: "size" });
+        return false;
+      }
+      if (totalBytes + blockBytes > maxBytes) {
+        omitted.push({ path: modPath, bytes: rawBytes, reason: "budget" });
+        return false;
+      }
+      claimed.add(modPath);
+      totalBytes += blockBytes;
+      emitted.push({ api: apiLabel, path: modPath, numbered, source: modSource, isNativeSlice: false });
+      return true;
+    };
+
+    const expandedApis = [...new Set(rawApis.flatMap(expandLookupApiSpec))];
+    const overflow = Math.max(0, expandedApis.length - MAX_LOOKUP_EXPANDED_APIS);
+    for (const apiName of expandedApis.slice(0, MAX_LOOKUP_EXPANDED_APIS)) {
+      const nativeMatch = apiName.match(/^editor\.([a-zA-Z_][a-zA-Z0-9_]*)(?:\.([a-zA-Z_][a-zA-Z0-9_]*))?$/);
+      if (nativeMatch) {
+        const [, ns, method] = nativeMatch;
+        if (!nativeApiPath || !nativeApiSource) {
+          notFound.push(apiName);
+          continue;
+        }
+        const sliced = extractNativeApiSlice(nativeApiSource, ns!, method);
+        if (!sliced) {
+          notFound.push(apiName);
+          continue;
+        }
+        const slicePath = method ? `${nativeApiPath}#editor.${ns}.${method}` : `${nativeApiPath}#editor.${ns}`;
+        const nsPath = `${nativeApiPath}#editor.${ns}`;
+        const numbered = formatNumberedFile(sliced);
+        const alreadyCovered =
+          claimed.has(nativeApiPath) ||
+          activeContents?.has(nativeApiPath) ||
+          claimed.has(slicePath) ||
+          activeContents?.get(slicePath) === numbered ||
+          Boolean(method && (claimed.has(nsPath) || activeContents?.has(nsPath)));
+        if (alreadyCovered) {
+          alreadyPresent.push(apiName);
+        } else {
+          const blockBytes = blockSize(apiName, slicePath, numbered);
+          if (blockBytes > maxBytes) {
+            omitted.push({ path: nativeApiPath, bytes: encoder.encode(nativeApiSource).byteLength, reason: "size" });
+          } else if (totalBytes + blockBytes > maxBytes) {
+            budgetOmittedApis.push(apiName);
+          } else {
+            claimed.add(slicePath);
+            totalBytes += blockBytes;
+            emitted.push({ api: apiName, path: slicePath, numbered, source: sliced, isNativeSlice: true });
+          }
+        }
+        // Attach any mounted extension modules registered under this public editor.* entrypoint
+        // (e.g. FarmingComponentEditor registering farming/FarmingSystem.d.ts for editor.component.query).
+        const extensionModules: AgentApiDeclarationModule[] = [];
+        const exactExts = editorExtensionsByKey.get(apiName);
+        if (exactExts) extensionModules.push(...exactExts);
+        if (!method) {
+          const nsPrefix = `editor.${ns}.`;
+          for (const [key, mods] of editorExtensionsByKey) {
+            if (key.startsWith(nsPrefix)) {
+              for (const m of mods) {
+                if (!extensionModules.includes(m)) extensionModules.push(m);
+              }
+            }
+          }
+        }
+        for (const extMod of extensionModules) {
+          tryEmitModule(apiName, extMod, false);
+        }
+        continue;
+      }
+
+      const mods = byLookupKey.get(apiName);
+      if (!mods || !mods.length) {
+        notFound.push(apiName);
+        continue;
+      }
+      for (let i = 0; i < mods.length; i++) {
+        tryEmitModule(apiName, mods[i]!, i === 0);
+      }
+    }
+
+    let content = "";
+    const inlinedDependencies: string[] = [];
+    if (emitted.length > 0) {
+      const headerApis = [...new Set(emitted.map((entry) => entry.api))];
+      content = `<lookup_execute_api apis="${headerApis.join(", ")}">`;
+      for (const entry of emitted) {
+        content += declarationBlock(entry.path, entry.numbered);
+      }
+      const inlineBudgetLimit = MAX_READ_RESULT_BYTES - 1024 - OMITTED_FOOTER_RESERVE_BYTES;
+      let inlinedNativeDeps = false;
+      const nonNativeEntries: EmittedEntry[] = [];
+      for (const entry of emitted) {
+        if (entry.isNativeSlice) {
+          if (
+            !inlinedNativeDeps &&
+            nativeApiPath &&
+            nativeApiSource &&
+            /\b(?:GalaceanSource\w*|GalaceanAssetRef)\b/.test(entry.source)
+          ) {
+            inlinedNativeDeps = true;
+            const deps = this.collectInlineDependencies(files, snapshot, nativeApiPath, content, {
+              rootSourceFallback: nativeApiSource,
+              claimRoot: false,
+              maxResponseBytes: inlineBudgetLimit
+            });
+            if (deps.blocks.length) {
+              content += deps.blocks.join("");
+              inlinedDependencies.push(...deps.paths);
+            }
+            omitted.push(...deps.omitted);
+          }
+          continue;
+        }
+        nonNativeEntries.push(entry);
+      }
+      if (nonNativeEntries.length === 1) {
+        const entry = nonNativeEntries[0]!;
+        const deps = this.collectInlineDependencies(files, snapshot, entry.path, content, {
+          rootSourceFallback: entry.source,
+          maxResponseBytes: inlineBudgetLimit
+        });
+        if (deps.blocks.length) {
+          content += deps.blocks.join("");
+          inlinedDependencies.push(...deps.paths);
+        }
+        omitted.push(...deps.omitted);
+      } else if (nonNativeEntries.length > 1) {
+        // Round-robin across batch roots so an early API's transitive graph cannot starve later APIs' direct imports.
+        const byPath = new Map<string, AgentApiDeclarationModule>();
+        for (const module of scriptApi.modules) {
+          const resolvedPath = pathById.get(module.id);
+          if (resolvedPath) byPath.set(resolvedPath, module);
+        }
+        let totalResponseBytes = encoder.encode(content).byteLength;
+        let inlineBytes = 0;
+        const batchOmittedSeen = new Set<string>();
+        const visitedPaths = new Set<string>();
+        const queues: Array<{ queue: string[] }> = [];
+        for (const entry of nonNativeEntries) {
+          visitedPaths.add(entry.path);
+          const rootModule = byPath.get(entry.path);
+          if (rootModule) {
+            const directPaths = rootModule.imports
+              .map((depId) => pathById.get(depId))
+              .filter((p): p is string => Boolean(p));
+            if (directPaths.length) {
+              claimed.add(entry.path);
+              queues.push({ queue: directPaths });
+            }
+          } else {
+            const snapshotRootSource = readDeclarationText(snapshot, entry.path);
+            const rootSource = snapshotRootSource ?? entry.source;
+            const directPaths = rootSource
+              ? resolveRelativeDeclarationImports(files, snapshot, entry.path, rootSource, true)
+              : [];
+            if (directPaths.length) {
+              claimed.add(entry.path);
+              queues.push({ queue: [...directPaths] });
+            }
+          }
+        }
+        let progressed = true;
+        while (progressed) {
+          progressed = false;
+          for (const slot of queues) {
+            let depPath: string | undefined;
+            while (slot.queue.length > 0) {
+              const candidate = slot.queue.shift()!;
+              if (!visitedPaths.has(candidate)) {
+                visitedPaths.add(candidate);
+                depPath = candidate;
+                break;
+              }
+            }
+            if (!depPath) continue;
+            progressed = true;
+            const depModule = byPath.get(depPath);
+            const depSource = readDeclarationText(snapshot, depPath) ?? depModule?.source;
+            if (depSource === undefined) continue;
+            if (claimed.has(depPath)) continue;
+            const activeBody = activeContents?.get(depPath);
+            const numbered =
+              activeBody !== undefined && depSource.length <= MAX_SINGLE_DEPENDENCY_BYTES
+                ? formatNumberedFile(depSource)
+                : undefined;
+            if (activeBody !== undefined && activeBody === numbered) continue;
+            const rawBytes = encoder.encode(depSource).byteLength;
+            const block = `\n<dependency path="${depPath}">\n${numbered ?? formatNumberedFile(depSource)}\n</dependency>`;
+            const blockBytes = encoder.encode(block).byteLength;
+            if (blockBytes > MAX_SINGLE_DEPENDENCY_BYTES) {
+              if (!batchOmittedSeen.has(depPath)) {
+                batchOmittedSeen.add(depPath);
+                omitted.push({ path: depPath, bytes: rawBytes, reason: "size" });
+              }
+              continue;
+            }
+            if (
+              inlineBytes + blockBytes > MAX_INLINE_DEPENDENCY_BYTES ||
+              totalResponseBytes + blockBytes > inlineBudgetLimit
+            ) {
+              if (!batchOmittedSeen.has(depPath)) {
+                batchOmittedSeen.add(depPath);
+                omitted.push({ path: depPath, bytes: rawBytes, reason: "budget" });
+              }
+              continue;
+            }
+            claimed.add(depPath);
+            inlineBytes += blockBytes;
+            totalResponseBytes += blockBytes;
+            content += block;
+            inlinedDependencies.push(depPath);
+            if (!isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
+              const childPaths = depModule
+                ? depModule.imports.map((childId) => pathById.get(childId)).filter((p): p is string => Boolean(p))
+                : resolveRelativeDeclarationImports(files, snapshot, depPath, depSource);
+              for (const childPath of childPaths) {
+                if (!visitedPaths.has(childPath)) {
+                  slot.queue.push(childPath);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const { block: omittedBlock, paths: emittedOmitted } = formatOmittedDependencies(omitted, content);
+    if (omittedBlock) {
+      content = content ? `${content}${omittedBlock}` : omittedBlock.trimStart();
+    }
+
+    if (emitted.length) content += LOOKUP_END;
+    const notes: string[] = [];
+    if (overflow) notes.push(`${overflow} API names omitted after expanding groups. Re-query in smaller batches.`);
+    if (budgetOmittedApis.length) {
+      notes.push(`Omitted due to response budget (re-query with lookup_execute_api): ${budgetOmittedApis.join(", ")}`);
+    }
+    if (alreadyPresent.length) {
+      notes.push(`Already present in context (reuse existing copy): ${alreadyPresent.join(", ")}`);
+    }
+    if (notFound.length) {
+      notes.push(`Not found in execute API declarations: ${notFound.join(", ")}`);
+    }
+    if (notes.length) {
+      const start = content ? "\n<lookup_notes>\n" : "";
+      const end = content ? "\n</lookup_notes>" : "";
+      const remaining = MAX_READ_RESULT_BYTES - encoder.encode(content).byteLength - start.length - end.length;
+      content += start + fitLookupNotes(notes.join("\n"), remaining) + end;
+    }
+
+    return this.success(
+      {
+        apis: [...new Set(emitted.map((entry) => entry.api))],
+        paths: emitted.map((entry) => entry.path),
+        ...(inlinedDependencies.length ? { inlinedDependencies } : {}),
+        ...(emittedOmitted.length ? { omittedDependencies: emittedOmitted } : {}),
+        ...(budgetOmittedApis.length ? { budgetOmittedApis } : {}),
+        ...(alreadyPresent.length ? { alreadyPresent } : {}),
+        ...(notFound.length ? { notFound } : {})
+      },
+      content || "No matching execute API declarations found."
+    );
+  }
+}
+
+function declarationBlock(path: string, numbered: string): string {
+  return `\n<dependency path="${path}">\n${numbered}\n</dependency>`;
+}
+
+function fitLookupNotes(notes: string, byteLimit: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(notes).byteLength <= byteLimit) return notes;
+  const suffix = "\n[Additional lookup notes omitted due to response budget.]";
+  const buffer = new Uint8Array(Math.max(0, byteLimit - suffix.length));
+  const { written } = encoder.encodeInto(notes, buffer);
+  return new TextDecoder().decode(buffer.subarray(0, written)) + suffix;
+}
+
+function expandLookupApiSpec(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (!trimmed.includes("/")) return [trimmed];
+  const parts = trimmed
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return [];
+  const first = parts[0]!;
+  const dotIdx = first.lastIndexOf(".");
+  const sharedPrefix = dotIdx >= 0 ? first.slice(0, dotIdx + 1) : "";
+  return parts.map((part, idx) => (idx === 0 || part.includes(".") || !sharedPrefix ? part : `${sharedPrefix}${part}`));
+}
+
+function extractBraceBlock(source: string, openBraceIndex: number): string | null {
+  let depth = 0;
+  for (let i = openBraceIndex; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return source.slice(openBraceIndex, i + 1);
+    }
+  }
+  return null;
+}
+
+function extractNamedTypeBlock(source: string, kind: "interface" | "type", name: string): string | null {
+  if (kind === "type") {
+    const match = source.match(new RegExp(`^[ \\t]*type\\s+${name}\\b[^;]*;`, "m"));
+    return match ? match[0].trim() : null;
+  }
+  const match = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+(${name}(?:<[^>]+>)?)\\s*\\{`, "m"));
+  if (!match || match.index === undefined) return null;
+  const openIdx = source.indexOf("{", match.index);
+  const body = extractBraceBlock(source, openIdx);
+  return body ? `interface ${match[1]} ${body}` : null;
+}
+
+function extractMethodDeclarations(blockBody: string, method: string): string[] {
+  const lines = blockBody.split("\n");
+  const matched: string[] = [];
+  const methodRe = new RegExp(`^(?:"${method}"|function\\s+${method}|${method})\\s*(?:<|\\()`);
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+    if (!methodRe.test(trimmed)) continue;
+
+    // Collect immediately preceding JSDoc block (single-line or multi-line).
+    let docStart = i;
+    if (i > 0 && lines[i - 1]!.trim().endsWith("*/")) {
+      let k = i - 1;
+      while (k >= 0) {
+        if (lines[k]!.trim().startsWith("/**")) {
+          docStart = k;
+          break;
+        }
+        k--;
+      }
+    }
+    const docLines = lines.slice(docStart, i);
+    const prevBlock = docLines.join("\n");
+    if (prevBlock && matched.at(-1) !== prevBlock) {
+      matched.push(prevBlock);
+    }
+
+    // Collect full signature until top-level `;`.
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let j = i;
+    const sigLines: string[] = [];
+    while (j < lines.length) {
+      const line = lines[j]!;
+      sigLines.push(line);
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+        else if (ch === "(") parenDepth++;
+        else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+      }
+      if (braceDepth === 0 && parenDepth === 0 && line.trim().endsWith(";")) break;
+      j++;
+    }
+    matched.push(sigLines.join("\n"));
+    i = j;
+  }
+  return matched;
+}
+
+function extractMethodNames(blockBody: string): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const lines = blockBody.split("\n");
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let inBlockComment = false;
+  const nameRe =
+    /^(?:"([A-Za-z_][A-Za-z0-9_]*)"|function\s+([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))\s*(?:<|\()/;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (inBlockComment) {
+      if (trimmed.includes("*/")) inBlockComment = false;
+      continue;
+    }
+    if (trimmed.startsWith("/*")) {
+      if (!trimmed.includes("*/")) inBlockComment = true;
+      continue;
+    }
+    if (trimmed.startsWith("//")) continue;
+    if (braceDepth === 0 && parenDepth === 0) {
+      const m = trimmed.match(nameRe);
+      const methodName = m?.[1] ?? m?.[2] ?? m?.[3];
+      if (methodName && !seen.has(methodName)) {
+        seen.add(methodName);
+        names.push(methodName);
+      }
+    }
+    for (const ch of line) {
+      if (ch === "{") braceDepth++;
+      else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+      else if (ch === "(") parenDepth++;
+      else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+    }
+  }
+  return names;
+}
+
+function formatSiblingMethodsComment(ns: string, allMethods: readonly string[], method?: string): string {
+  if (!method) return "";
+  const siblings = allMethods.filter((name) => name !== method);
+  if (!siblings.length) return "";
+  return `\n// Other editor.${ns} methods: ${siblings.join(", ")} (use lookup_execute_api to inspect)`;
+}
+
+function extractNativeApiSlice(nativeApiSource: string, ns: string, method?: string): string | null {
+  // 1. Inline object or namespace form: `const entity: { ... };` or `namespace component { ... }`
+  const inlineConstMatch = nativeApiSource.match(new RegExp(`const\\s+${ns}\\s*:\\s*\\{`));
+  const inlineNsMatch = nativeApiSource.match(new RegExp(`namespace\\s+${ns}\\s*\\{`));
+  const inlineMatch = inlineConstMatch ?? inlineNsMatch;
+  if (inlineMatch && inlineMatch.index !== undefined) {
+    const openIdx = nativeApiSource.indexOf("{", inlineMatch.index);
+    const body = extractBraceBlock(nativeApiSource, openIdx);
+    if (!body) return null;
+    const inner = body.slice(1, -1);
+    const methods = method ? extractMethodDeclarations(inner, method) : [inner.trimEnd()];
+    if (method && !methods.length) return null;
+    if (ns === "component" && method === "query") methods.unshift("interface RegisteredComponentEditors {}");
+    const declarations = methods.join("\n");
+    const blockHeader = inlineConstMatch
+      ? `const ${ns}: {\n${declarations}\n};`
+      : `namespace ${ns} {\n${declarations}\n}`;
+    const page = /\bQueryPage\b/.test(declarations)
+      ? extractNamedTypeBlock(nativeApiSource, "interface", "QueryPage")
+      : null;
+    const helpers = page ? `\n${page}` : "";
+    const siblingComment = method ? formatSiblingMethodsComment(ns, extractMethodNames(inner), method) : "";
+    const label = method ? `// Exact slice: editor.${ns}.${method}${siblingComment}\n` : "";
+    return `${label}declare global { namespace editor {\n${blockHeader}\n} }${helpers}`;
+  }
+
+  // 2. Interface-typed form: `const asset: AgentTools.NativeAssetApi;` / `const history: AgentTools.NativeHistoryApi;`
+  const refMatch = nativeApiSource.match(
+    new RegExp(`const\\s+${ns}\\s*:\\s*(?:AgentTools\\.)?([A-Za-z_][A-Za-z0-9_]*)\\s*;`)
+  );
+  if (!refMatch) return null;
+  const ifaceName = refMatch[1]!;
+  const ifaceBlock = extractNamedTypeBlock(nativeApiSource, "interface", ifaceName);
+  if (!ifaceBlock) return null;
+
+  let bodyText: string;
+  let siblingComment = "";
+  if (!method) {
+    bodyText = `interface ${ifaceName} ${ifaceBlock.slice(ifaceBlock.indexOf("{"))}`;
+  } else {
+    const inner = ifaceBlock.slice(ifaceBlock.indexOf("{") + 1, ifaceBlock.lastIndexOf("}"));
+    const methods = extractMethodDeclarations(inner, method);
+    if (!methods.length) return null;
+    siblingComment = formatSiblingMethodsComment(ns, extractMethodNames(inner), method);
+    bodyText = `interface ${ifaceName} {\n${methods.join("\n")}\n}`;
+  }
+
+  const helpers: string[] = [];
+  for (const [kind, typeName] of [
+    ["type", "NativeAssetType"],
+    ["interface", "NativeAsset"],
+    ["interface", "NativeHistoryEntry"]
+  ] as const) {
+    if (new RegExp(`\\b${typeName}\\b`).test(bodyText)) {
+      const helper = extractNamedTypeBlock(nativeApiSource, kind, typeName);
+      if (helper) helpers.push(helper);
+    }
+  }
+  const helperBlock = helpers.length ? `${helpers.join("\n")}\n` : "";
+  const label = method ? `editor.${ns}.${method}` : `editor.${ns}`;
+  return `// Exact slice: ${label}${siblingComment}\ndeclare global {\n  namespace editor { const ${ns}: AgentTools.${ifaceName}; }\n  namespace AgentTools {\n${helperBlock}${bodyText}\n  }\n}`;
 }
 
 function readDeclarationText(snapshot: ProjectFileSnapshot, path: string): string | undefined {
@@ -586,29 +1205,35 @@ function formatOmittedDependencies(
   currentContent: string
 ): { block: string; paths: string[] } {
   if (!omitted.length) return { block: "", paths: [] };
+  const uniqueOmitted: OmittedDependency[] = [];
+  const seenPaths = new Set<string>();
+  for (const item of omitted) {
+    if (!seenPaths.has(item.path)) {
+      seenPaths.add(item.path);
+      uniqueOmitted.push(item);
+    }
+  }
   const encoder = new TextEncoder();
-  const maxBytes = MAX_READ_RESULT_BYTES - 1024;
+  const maxBytes = MAX_READ_RESULT_BYTES - 512;
   const currentBytes = encoder.encode(currentContent).byteLength;
-  const displayed = omitted.slice(0, MAX_OMITTED_DEPENDENCY_LINES);
+  const displayed = uniqueOmitted.slice(0, MAX_OMITTED_DEPENDENCY_LINES);
   const items = displayed.map((item) => ({
     path: item.path,
     line: `- ${item.path} (${item.bytes}B, ${item.reason}; read if needed)`
   }));
   while (items.length > 0) {
-    const remaining = omitted.length - items.length;
+    const remaining = uniqueOmitted.length - items.length;
     const lines = items.map((item) => item.line);
     if (remaining > 0) lines.push(`(+${remaining} more omitted dependencies)`);
     const block = `\n<omitted_dependencies>\n${lines.join("\n")}\n</omitted_dependencies>`;
     if (currentBytes + encoder.encode(block).byteLength <= maxBytes) {
       return { block, paths: items.map((item) => item.path) };
     }
-    if (remaining > 0) {
-      const compactBlock = `\n<omitted_dependencies>\n${items.map((item) => item.line).join("\n")}\n</omitted_dependencies>`;
-      if (currentBytes + encoder.encode(compactBlock).byteLength <= maxBytes) {
-        return { block: compactBlock, paths: items.map((item) => item.path) };
-      }
-    }
     items.pop();
+  }
+  const fallbackBlock = `\n<omitted_dependencies>\n(+${uniqueOmitted.length} omitted dependencies; use lookup_execute_api or read as needed)\n</omitted_dependencies>`;
+  if (currentBytes + encoder.encode(fallbackBlock).byteLength <= MAX_READ_RESULT_BYTES - 128) {
+    return { block: fallbackBlock, paths: [] };
   }
   return { block: "", paths: [] };
 }

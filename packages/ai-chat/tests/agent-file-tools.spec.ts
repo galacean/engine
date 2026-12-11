@@ -55,7 +55,8 @@ it("exposes native file tools and rejects removed entrypoints", () => {
     "edit",
     "delete",
     "glob",
-    "grep"
+    "grep",
+    "lookup_execute_api"
   ]);
   for (const name of ["read_tool", "list_tool", "search_tool"])
     expect(() => parseAgentToolCall(fileCall(name, {}))).toThrow("未注册");
@@ -754,4 +755,331 @@ it("emits union narrowing hints for TS2339, destructuring availableProperties, a
   } finally {
     checker.dispose();
   }
+});
+
+it("lookup_execute_api slices editor.* methods, inlines unread deps, deduplicates across turns, and integrates with read compaction", async () => {
+  const nativeApiSource = [
+    'import "./source";',
+    "export {};",
+    "declare global {",
+    "  namespace editor {",
+    "    const asset: AgentTools.NativeAssetApi;",
+    "    const history: AgentTools.NativeHistoryApi;",
+    "    const entity: {",
+    '      /** Create entity */\n      "create"(input: { scene: string; name: string }): Promise<{ id: string }>;',
+    '      /** Read entity */\n      "read"(input: { scene: string; ids: string[] }): Promise<{ items: GalaceanSourceEntitySchema[] }>;',
+    '      /** Delete entity */\n      "delete"(input: { scene: string; id: string }): Promise<{ updated: true }>;',
+    "    };",
+    "    namespace component {",
+    "      interface RegisteredComponentEditors {}",
+    "      /** Query components */",
+    "      function query<K extends string>(input: { scene: string; type: K }): Promise<{ items: Array<",
+    "        K extends keyof RegisteredComponentEditors ? RegisteredComponentEditors[K] : { id: string }",
+    "      > }>;",
+    "      function query(input: { scene: string; type?: string }): Promise<{ items: { id: string }[] }>;",
+    "      /** Remove component */",
+    "      function remove(input: { scene: string; id: string }): Promise<{ updated: true }>;",
+    "    }",
+    "  }",
+    "  namespace AgentTools {",
+    "    interface NativeAsset { path: string; type: string; }",
+    "    interface NativeHistoryEntry { transactionId: string; paths: string[]; }",
+    "    interface NativeAssetApi {",
+    "      /** Read assets */",
+    "      read(input: { paths: string[] }): Promise<{ items: Array<NativeAsset & (",
+    '        { kind: "text"; content: string } |',
+    '        { kind: "image"; format: string; width: number; height: number }',
+    "      )> }>;",
+    "    }",
+    "    interface NativeHistoryApi {",
+    "      /** Query history */",
+    "      query(input: { direction?: \"undo\" | \"redo\" }): Promise<{",
+    "        items: { transactionId: string; paths: string[] }[];",
+    "        total: number;",
+    "      }>;",
+    "      /** Undo history */",
+    "      undo(input: { transactionIds: string[] }): Promise<{ transactionIds: string[] }>;",
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+  const modules = [
+    { id: "declare/native/source.d.ts", source: "export type GalaceanSourceEntitySchema = { id: string; name: string };", imports: [] },
+    { id: "declare/native/api.d.ts", source: nativeApiSource, imports: ["declare/native/source.d.ts"] },
+    { id: "declare/world/common/Target.d.ts", source: "export type Target = { x: number; z: number };", imports: [] },
+    {
+      id: "declare/world/tools/vegetation.create.d.ts",
+      source: 'import type { Target } from "../common/Target";\ndeclare global { namespace AgentTools { interface VegetationApi { create(input: { target: Target }): Promise<{ ok: true }>; } } }',
+      imports: ["declare/world/common/Target.d.ts"]
+    }
+  ];
+  const lookupDef: AgentApplicationDefinition = {
+    scriptApi: { hostNotes: "# Host", entries: [], modules, documents: [] },
+    toolNames: []
+  };
+
+  request.mockReset();
+  request
+    .mockResolvedValueOnce({
+      content: "",
+      finishReason: "tool_calls",
+      toolCalls: [
+        fileCall(
+          "lookup_execute_api",
+          { apis: ["tools.vegetation.create", "editor.entity.read", "editor.entity.create", "editor.component.query", "editor.asset.read", "editor.history.query", "tools.missing.api"] },
+          "l1"
+        )
+      ]
+    })
+    .mockResolvedValueOnce({
+      content: "",
+      finishReason: "tool_calls",
+      toolCalls: [
+        fileCall("lookup_execute_api", { apis: ["tools.vegetation.create", "editor.entity.create", "editor.history.undo"] }, "l2")
+      ]
+    })
+    .mockResolvedValueOnce(final);
+
+  const loop = createTestAgentLoop({ definition: lookupDef, tools: [] });
+  await loop.run("lookup test", {});
+
+  const secondCallMessages = request.mock.calls[1][0].messages;
+  const firstLookupReply = String(secondCallMessages.find((m) => m.role === "tool")?.content ?? "");
+  // Batch envelope uses <lookup_execute_api apis="..."> so compaction preserves all APIs and suggests executable recovery
+  expect(firstLookupReply).toMatch(/^<lookup_execute_api apis="tools\.vegetation\.create, editor\.entity\.read, editor\.entity\.create, editor\.component\.query, editor\.asset\.read, editor\.history\.query">\n<dependency path="declare\/editor\/world\/tools\/vegetation\.create\.d\.ts">/);
+  // Inlines Target.d.ts and native/source.d.ts (referenced by editor.entity.read)
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/world/common/Target.d.ts">');
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/source.d.ts">');
+  // Slices each requested editor.* method accurately without pulling unrelated methods like entity.delete or component.remove
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.entity.read">');
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.entity.create">');
+  expect(firstLookupReply).toContain("const entity: {");
+  expect(firstLookupReply).not.toContain("namespace entity {");
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.component.query">');
+  expect(firstLookupReply).toContain("interface RegisteredComponentEditors {}");
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.asset.read">');
+  expect(firstLookupReply).toContain('kind: "image"');
+  expect(firstLookupReply).toContain("interface NativeAsset");
+  expect(firstLookupReply).toContain('<dependency path="declare/editor/native/api.d.ts#editor.history.query">');
+  expect(firstLookupReply).toContain("total: number;");
+  expect(firstLookupReply).not.toContain('"delete"(input');
+  expect(firstLookupReply).not.toContain("function remove(");
+  expect(firstLookupReply).toContain("<lookup_notes>");
+  expect(firstLookupReply).toContain("tools.missing.api");
+
+  // Second call deduplicates vegetation.create & editor.entity.create, while still slicing new editor.history.undo
+  const thirdCallToolMessages = request.mock.calls[2][0].messages
+    .filter((m) => m.role === "tool")
+    .map((m) => String(m.content));
+  const secondLookupReply = thirdCallToolMessages[1] ?? "";
+  expect(secondLookupReply).toMatch(/^<lookup_execute_api apis="editor\.history\.undo">\n<dependency path="declare\/editor\/native\/api\.d\.ts#editor\.history\.undo">/);
+  expect(secondLookupReply).toContain("Already present in context");
+  expect(secondLookupReply).toContain("tools.vegetation.create");
+  expect(secondLookupReply).toContain("editor.entity.create");
+  expect(secondLookupReply).not.toContain('<dependency path="declare/editor/native/source.d.ts">');
+});
+
+it("lookup_execute_api rejects non-public toolNames, expands slash routes, surfaces editor extensions, enforces first-item byte cap, and emits syntactically valid TS slices", async () => {
+  const ts = await import("typescript");
+  const { AgentNativeFiles } = await import("../src/ai-chat/agent-native-files");
+  const { createAgentProjectFiles } = await import("../src/ai-chat/agent-project-files");
+
+  const nativeApiSource = [
+    "export {};",
+    "declare global {",
+    "  namespace editor {",
+    "    const entity: {",
+    '      /** Create entity */\n      "create"(input: { scene: string; name: string }): Promise<{ id: string }>;',
+    '      /** Update entity */\n      "update"(input: { scene: string; id: string }): Promise<{ updated: true }>;',
+    "    };",
+    "    namespace component {",
+    "      interface RegisteredComponentEditors {}",
+    "      function query<K extends string>(input: { scene: string; type: K }): Promise<{ items: Array<K extends keyof RegisteredComponentEditors ? RegisteredComponentEditors[K] : { id: string }> }>;",
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+  const smallExtSource =
+    'declare global { namespace editor { namespace component { interface RegisteredComponentEditors { SmallExt: { ping(): Promise<void> }; } } } }\nexport {};';
+  const hugeProps = Array.from({ length: 1400 }, (_, i) => `  prop_${i}: number;`).join("\n");
+  const hugeExtSource = `declare global { namespace editor { namespace component { interface RegisteredComponentEditors { BigFarming: {\n${hugeProps}\n}; } } } }\nexport {};`;
+  const hugeToolSource = `export interface HugeApi {\n${hugeProps}\n}\n`;
+
+  const scriptApi = {
+    hostNotes: "# Host",
+    documents: [],
+    entries: [
+      { name: "editor.entity.create", description: "create", moduleId: "declare/native/api.d.ts" },
+      { name: "editor.component.query", description: "small ext", moduleId: "ext/SmallExt.d.ts" },
+      { name: "editor.component.query", description: "huge farming ext", moduleId: "farming/FarmingSystem.d.ts" },
+      { name: "time.get", description: "get time", moduleId: "declare/world/tools/time.get.d.ts" },
+      { name: "time.update", description: "update time", moduleId: "declare/world/tools/time.update.d.ts" },
+      { name: "huge.tool", description: "huge", moduleId: "declare/world/tools/huge.tool.d.ts" }
+    ],
+    modules: [
+      { id: "declare/native/api.d.ts", source: nativeApiSource, imports: [], toolNames: ["entity.create", "component.query"] },
+      { id: "ext/SmallExt.d.ts", source: smallExtSource, imports: [], toolNames: ["editorComponents.SmallExt.ping"] },
+      { id: "farming/FarmingSystem.d.ts", source: hugeExtSource, imports: [], toolNames: ["editorComponents.BigFarming.get"] },
+      { id: "declare/world/tools/time.get.d.ts", source: "export type TimeGet = { hours: number };", imports: [], toolNames: ["time.get"] },
+      { id: "declare/world/tools/time.update.d.ts", source: "export type TimeUpdate = { hours: number };", imports: [], toolNames: ["time.update"] },
+      { id: "declare/world/tools/huge.tool.d.ts", source: hugeToolSource, imports: [], toolNames: ["huge.tool"] }
+    ]
+  };
+  const projectFiles = createAgentProjectFiles(scriptApi, []);
+  const claimed = new Set<string>();
+  const nativeFiles = new AgentNativeFiles(
+    () => projectFiles,
+    () => ({ scriptApi, toolNames: [] }),
+    new Map(),
+    () => "",
+    60_000,
+    () => claimed
+  );
+  const runLookup = (apis: string[]) =>
+    nativeFiles.execute("lookup_execute_api", { apis }, "t1", new AbortController().signal);
+
+  // 1. Reject internal/non-public prefixes (tools.entity.create, bare entity.create, editorComponents.*)
+  const badNames = await runLookup(["tools.entity.create", "entity.create", "editorComponents.SmallExt.ping"]);
+  expect(badNames.result.ok).toBe(true);
+  expect(badNames.result.ok && (badNames.result.value as { apis: string[]; notFound?: string[] })).toMatchObject({
+    apis: [],
+    notFound: ["tools.entity.create", "entity.create", "editorComponents.SmallExt.ping"]
+  });
+
+  // 2. First-item oversized module (>32KB) is blocked into <omitted_dependencies> (reason: "size") and NOT claimed
+  const hugeRes = await runLookup(["tools.huge.tool"]);
+  expect(Buffer.byteLength(hugeRes.content, "utf8")).toBeLessThan(32_768);
+  expect(hugeRes.content).toContain("<omitted_dependencies>");
+  expect(hugeRes.content).toContain("declare/editor/world/tools/huge.tool.d.ts");
+  expect(claimed.has("declare/editor/world/tools/huge.tool.d.ts")).toBe(false);
+
+  // 3. Slash-merged & shared-prefix route specs expand cleanly, and editor.entity slices parse with 0 TS syntax errors
+  const slashRes = await runLookup(["tools.time.get/update", "editor.entity.create/update"]);
+  expect(slashRes.content).toContain('<dependency path="declare/editor/world/tools/time.get.d.ts">');
+  expect(slashRes.content).toContain('<dependency path="declare/editor/world/tools/time.update.d.ts">');
+  expect(slashRes.content).toContain('<dependency path="declare/editor/native/api.d.ts#editor.entity.create">');
+  expect(slashRes.content).toContain('<dependency path="declare/editor/native/api.d.ts#editor.entity.update">');
+  for (const match of slashRes.content.matchAll(/<dependency path="declare\/editor\/native\/api\.d\.ts#editor\.entity\.[^"]+">\n([\s\S]*?)\n<\/dependency>/g)) {
+    const rawTs = match[1]!.replace(/^\d+: /gm, "");
+    const sf = ts.createSourceFile("slice.d.ts", rawTs, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const parseDiagnostics = (sf as unknown as { parseDiagnostics?: unknown[] }).parseDiagnostics ?? [];
+    expect(parseDiagnostics, rawTs).toEqual([]);
+  }
+
+  // 4. editor.component.query surfaces mounted extensions: small ext inlined, huge ext listed in <omitted_dependencies> with real readable VFS path
+  const compRes = await runLookup(["editor.component.query"]);
+  expect(compRes.content).toContain('<dependency path="declare/editor/native/api.d.ts#editor.component.query">');
+  expect(compRes.content).toContain('<dependency path="declare/editor/ext/SmallExt.d.ts">');
+  expect(compRes.content).toContain("<omitted_dependencies>");
+  expect(compRes.content).toContain("declare/editor/farming/FarmingSystem.d.ts");
+  expect(projectFiles.kind("declare/editor/farming/FarmingSystem.d.ts")).toBe("file");
+});
+
+it("lookup_execute_api lists sibling editor.* methods, resolves common/asset types, balances batch deps round-robin, and preserves omitted_dependencies", async () => {
+  const ts = await import("typescript");
+  const { AgentNativeFiles } = await import("../src/ai-chat/agent-native-files");
+  const { createAgentProjectFiles } = await import("../src/ai-chat/agent-project-files");
+
+  const nativeApiSource = [
+    "export {};",
+    "declare global {",
+    "  namespace editor {",
+    "    const asset: AgentTools.NativeAssetApi;",
+    "  }",
+    "  namespace AgentTools {",
+    "    interface NativeAssetApi {",
+    "      list(input?: { search?: string }): Promise<{ items: unknown[] }>;",
+    "      references(input: { paths: string[] }): Promise<{ items: unknown[] }>;",
+    "      delete(input: { path: string }): Promise<{ updated: true }>;",
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+
+  const filler = (prefix: string, lines: number) =>
+    Array.from({ length: lines }, (_, i) => `  ${prefix}_${i}: number;`).join("\n");
+  const scriptApi = {
+    hostNotes: "# Host",
+    documents: [],
+    entries: [
+      { name: "editor.asset.delete", description: "delete", moduleId: "declare/native/api.d.ts" },
+      { name: "vegetation.query", description: "query", moduleId: "declare/world/tools/vegetation.query.d.ts" },
+      { name: "vegetation.update", description: "update", moduleId: "declare/world/tools/vegetation.update.d.ts" }
+    ],
+    modules: [
+      { id: "declare/native/api.d.ts", source: nativeApiSource, imports: [] },
+      { id: "declare/world/common/HeavyDepA.d.ts", source: `export interface HeavyDepA {\n${filler("a", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/HeavyDepB.d.ts", source: `export interface HeavyDepB {\n${filler("b", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/HeavyDepC.d.ts", source: `export interface HeavyDepC {\n${filler("c", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/HeavyDepD.d.ts", source: `export interface HeavyDepD {\n${filler("d", 420)}\n}`, imports: [] },
+      { id: "declare/world/common/TreeShapePatch.d.ts", source: "export type TreeShapePatch = { verticalScale?: number };", imports: [] },
+      {
+        id: "declare/world/tools/vegetation.query.d.ts",
+        source: "export interface QueryApi { query(): Promise<void>; }",
+        imports: [
+          "declare/world/common/HeavyDepA.d.ts",
+          "declare/world/common/HeavyDepB.d.ts",
+          "declare/world/common/HeavyDepC.d.ts",
+          "declare/world/common/HeavyDepD.d.ts"
+        ]
+      },
+      {
+        id: "declare/world/tools/vegetation.update.d.ts",
+        source: "export interface UpdateApi { update(p: TreeShapePatch): Promise<void>; }",
+        imports: ["declare/world/common/TreeShapePatch.d.ts", "declare/world/common/HeavyDepD.d.ts"]
+      }
+    ]
+  };
+
+  const projectFiles = createAgentProjectFiles(scriptApi, []);
+  const claimed = new Set<string>();
+  const nativeFiles = new AgentNativeFiles(
+    () => projectFiles,
+    () => ({ scriptApi, toolNames: [] }),
+    new Map(),
+    () => "",
+    60_000,
+    () => claimed
+  );
+  const runLookup = (apis: string[]) =>
+    nativeFiles.execute("lookup_execute_api", { apis }, "t1", new AbortController().signal);
+
+  // 1. Single-method slice includes sibling methods comment and remains valid TS
+  const sliceRes = await runLookup(["editor.asset.delete"]);
+  expect(sliceRes.content).toContain("Other editor.asset methods: list, references");
+  for (const match of sliceRes.content.matchAll(/<dependency path="declare\/editor\/native\/api\.d\.ts#editor\.asset\.delete">\n([\s\S]*?)\n<\/dependency>/g)) {
+    const rawTs = match[1]!.replace(/^\d+: /gm, "");
+    const sf = ts.createSourceFile("slice.d.ts", rawTs, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    expect((sf as unknown as { parseDiagnostics?: unknown[] }).parseDiagnostics ?? []).toEqual([]);
+  }
+
+  // 2. Round-robin batch inlining prevents Entry 0's heavy deps from starving Entry 1's TreeShapePatch
+  //    and preserves <omitted_dependencies> within the reserved footer budget
+  const batchRes = await runLookup(["tools.vegetation.query", "tools.vegetation.update"]);
+  expect(batchRes.content).toContain('<dependency path="declare/editor/world/common/TreeShapePatch.d.ts">');
+  expect(batchRes.content).toContain("<omitted_dependencies>");
+  expect(batchRes.content).toContain("declare/editor/world/common/HeavyDepD.d.ts");
+  expect(Buffer.byteLength(batchRes.content, "utf8")).toBeLessThan(32_768);
+
+  // 3. Omitted PascalCase common type can be looked up directly by symbol name
+  const typeRes = await runLookup(["HeavyDepD"]);
+  expect(typeRes.content).toContain('<dependency path="declare/editor/world/common/HeavyDepD.d.ts">');
+  expect(typeRes.result.ok && (typeRes.result.value as { notFound?: string[] }).notFound).toBeUndefined();
+});
+
+it("bounds lookup replies including notes and discloses the group expansion limit", async () => {
+  const { AgentNativeFiles } = await import("../src/ai-chat/agent-native-files");
+  const { createAgentProjectFiles } = await import("../src/ai-chat/agent-project-files");
+  const scriptApi = { entries: [], modules: [{ id: "tools/example.read.d.ts", imports: [],
+    source: `/** ${"x".repeat(31_300)} */\nexport {};` }] };
+  const files = createAgentProjectFiles(scriptApi);
+  const makeFiles = () => new AgentNativeFiles(() => files, () => ({scriptApi, toolNames: []}), new Map(), () => "unused");
+  const signal = new AbortController().signal;
+  const unknown = Array.from({length: 11}, (_, i) => `${i}${"界".repeat(118)}`);
+  const long = await makeFiles().execute("lookup_execute_api", {apis:["tools.example.read", ...unknown]}, "long", signal);
+  expect(long.content).toContain("export {};");
+  expect(long.content).toContain("Not found in execute API declarations");
+  expect(Buffer.byteLength(long.content, "utf8")).toBeLessThanOrEqual(32_768);
+  const many = await makeFiles().execute("lookup_execute_api", {apis:["a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y", "tools.example.read"]}, "groups", signal);
+  expect(many.content).toContain("2 API names omitted after expanding groups");
 });

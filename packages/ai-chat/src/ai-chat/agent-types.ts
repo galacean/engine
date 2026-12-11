@@ -229,7 +229,7 @@ export type AgentFinalDecision = {
 };
 
 export type AgentPickDecision = { type: "pick"; input: import("./agent-snapshots").SnapshotPickInput };
-export type AgentFileToolName = "read" | "write" | "edit" | "delete" | "glob" | "grep";
+export type AgentFileToolName = "read" | "write" | "edit" | "delete" | "glob" | "grep" | "lookup_execute_api";
 export type AgentFileDecision = { type: "file"; name: AgentFileToolName; input: Record<string, unknown> };
 export type AgentInvalidToolDecision = { type: "invalid_tool"; name: string; message: string };
 export type AgentNativeReadDecision = { type: "native_read"; name: string; input: Record<string, unknown> };
@@ -313,7 +313,7 @@ export type AgentScriptLocation =
   | Readonly<{ source: "execute.code"; target: "return" }>;
 
 export type AgentScriptExecutionEvidence = {
-  status: "tool_calls_completed_before_failure";
+  status: "tool_calls_completed_before_failure" | "draft_rolled_back";
   successfulToolCalls: readonly Readonly<{
     call: number;
     tool: string;
