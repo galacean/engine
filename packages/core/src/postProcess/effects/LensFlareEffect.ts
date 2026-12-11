@@ -107,15 +107,11 @@ export class LensFlareEffect extends PostProcessEffect {
    * @inheritdoc
    */
   override isValid(): boolean {
-    const intensity = this.intensity.value;
-    const peak = Math.max(this.ghostIntensity.value, this.haloIntensity.value, this._getEffectiveStreakIntensity());
     return (
       this.enabled &&
-      Number.isFinite(intensity) &&
-      intensity > 0 &&
+      this.intensity.value > 0 &&
       this.threshold.value < LensFlareEffect._maxEffectiveThreshold &&
-      Number.isFinite(peak) &&
-      peak > 0
+      this.ghostIntensity.value + this.haloIntensity.value + this._getEffectiveStreakIntensity() > 0
     );
   }
 
