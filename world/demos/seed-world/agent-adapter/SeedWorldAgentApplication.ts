@@ -480,7 +480,7 @@ export class SeedWorldAgentApplication {
     draft.runtimeInspection = this.runtimeInspection;
     draft._lastTransactionId = this._lastTransactionId;
     let phase: "open" | "prepared" | "committed" | "discarded" = "open";
-    let preparedChanges = false;
+    let draftChanged = false;
     const hasChanges = () =>
       phase === "open"
         ? Boolean(
@@ -491,7 +491,7 @@ export class SeedWorldAgentApplication {
                 settings: engineEdit.settings
               }) !== initialState
           )
-        : preparedChanges;
+        : draftChanged;
     let publication: { memory: EditorMemory; settings: SeedWorldEditorSettings } | undefined;
     const check = () => {
       if (phase !== "open") throw new Error("Editor draft no longer accepts changes");
@@ -543,7 +543,7 @@ export class SeedWorldAgentApplication {
         // All data copying is done before changing the live presentation.
         const memory = draft._captureEditorMemory();
         const settings = engineEdit.settings;
-        preparedChanges = hasChanges();
+        draftChanged = hasChanges();
         publication = { memory, settings };
         phase = "prepared";
       },
@@ -560,7 +560,7 @@ export class SeedWorldAgentApplication {
         return structuredClone({
           format: "seed-world-editor",
           version: 2,
-          revision: this._editorRevision + Number(preparedChanges),
+          revision: this._editorRevision + Number(draftChanged),
           settings: publication.settings,
           memory: authoringMemory(publication.memory)
         });
@@ -572,8 +572,8 @@ export class SeedWorldAgentApplication {
         engineEdit.seal();
         this._restoreEditorMemory(memory);
         this._editorSettings = settings;
-        if (preparedChanges) this._lastTransactionId = executionId;
-        if (preparedChanges) this._editorRevision++;
+        if (draftChanged) this._lastTransactionId = executionId;
+        if (draftChanged) this._editorRevision++;
         phase = "committed";
         return { transactionId: executionId, revision: this._editorRevision };
       },
@@ -601,6 +601,8 @@ export class SeedWorldAgentApplication {
       },
       discard: () => {
         if (phase === "committed" || phase === "discarded") return;
+        // Abort can close this draft before the execution host reports rollback.
+        draftChanged = hasChanges();
         phase = "discarded";
         engineEdit.discard();
         void planningEdit?.discard();

@@ -11,6 +11,7 @@ import {
 } from "./runtime-component-identity";
 import { UnavailableProjectScript } from "../scripts/runtime-unavailable-script";
 import { applyRuntimeSceneSettings } from "./runtime-scene-settings";
+import { validateComponentEdit } from "./runtime-scene-edit";
 import {
   Component,
   Entity,
@@ -324,9 +325,35 @@ export class RuntimeSceneProjection {
   prepare(
     pack: RuntimeProjectPackage,
     changedAssets: readonly string[],
-    journal?: RuntimeSceneChangeSet
+    journal?: RuntimeSceneChangeSet,
+    validateSourceEdits = true
   ): RuntimeScenePreparation {
     const { source, runtime } = this.validate(pack);
+    if (validateSourceEdits) {
+      const sceneChanged = changedAssets.includes(this.path);
+      if (sceneChanged && !journal) {
+        const prior = new Map(this.previous.components.map((component) => [component.id, component]));
+        for (const { id, type, props } of source.components)
+          if (props) validateComponentEdit(type, props, prior.get(id)?.props, true);
+      }
+      // Raw Scene writes can edit overrides, and raw Prefab writes can change
+      // inherited props. Validate the effective Source before runtime resolution.
+      const prefabChanged = pack.project.files.some(
+        ({ type, virtualPath }) => type === "Prefab" && changedAssets.includes(virtualPath)
+      );
+      if ((sceneChanged || prefabChanged) && source.entities.some((entity) => entity.instance)) {
+        const members = new RuntimeInstanceSource(source, pack);
+        for (const [
+          id,
+          {
+            record: { type, props }
+          }
+        ] of members.components) {
+          const previous = this.previousMembers.components.get(id)?.record;
+          if (props) validateComponentEdit(type, props, previous?.type === type ? previous.props : undefined, true);
+        }
+      }
+    }
     const preparation = Object.freeze({ changedAssets: Object.freeze([...changedAssets]) });
     if (
       journal &&

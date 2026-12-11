@@ -297,12 +297,12 @@ describe("SeedWorldAgentApplication final architecture", () => {
     const { engine } = createHarness();
     const plan = { bridges: [{ a: { x: 0, z: 0 }, b: { x: 10, z: 0 }, deckY: 4, width: 3 }] } as IslandPlan;
     const session = { result: { plan } } as PlanningSession;
-    const planning = { beginEdit: () => ({ session, discard() {} }) } as unknown as SeedWorldPlanningService;
+    const planning = { beginEdit: () => ({ session, hasEdits: () => false, discard() {} }) } as unknown as SeedWorldPlanningService;
     const map = vi.spyOn(heightmaps, "planningHeightmap").mockReturnValue({ sample: () => -2 } as unknown as heightmaps.PlanningHeightmap);
     const createDraft = engineDraft.createSeedWorldEngineDraft;
     const factory = vi.spyOn(engineDraft, "createSeedWorldEngineDraft").mockImplementation((base, projection, id, settings) =>
-      createDraft(base, { ...projection, teleport: input => ({
-        cameraPosition: [input.x, input.heightOffset, input.z], navigationSurfaceHeight: 0
+      createDraft(base, { ...projection, teleport: (input, _camera, ground = 0) => ({
+        cameraPosition: [input.x, ground + input.heightOffset, input.z], navigationSurfaceHeight: ground
       }) }, id, settings));
     const application = new SeedWorldAgentApplication(engine, planning);
     const edit = application.beginEdit("bridge-navigation", signal);
@@ -375,7 +375,7 @@ describe("SeedWorldAgentApplication final architecture", () => {
     const session = { result: undefined } as unknown as PlanningSession;
     const planningDiscard = vi.fn();
     const subjects = {
-      beginEdit: () => ({ session, discard: planningDiscard })
+      beginEdit: () => ({ session, hasEdits: () => false, discard: planningDiscard })
     } as unknown as SeedWorldPlanningService;
     const createResourcePort = vi.spyOn(planningResources, "createPlanningResourcePort");
     const application = new SeedWorldAgentApplication(engine, subjects, undefined, undefined, nativeResources, animals);

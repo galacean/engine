@@ -285,7 +285,7 @@ export async function executeAgentEdit(
     stopDeadline();
     controller.abort();
   }
-  const hadDraftChanges = Boolean(transaction?.hasChanges());
+  const hadDraftChanges = result.receipt?.status === "aborted" && Boolean(transaction?.hasChanges());
   if (result.receipt?.status !== "committed" && transaction) {
     try {
       await transaction.discard();

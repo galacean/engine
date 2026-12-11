@@ -266,3 +266,14 @@ it("gates hotpath intent routing rows in hostNotes strictly on available tools, 
   const withBuilding = seedWorldNativeKnowledge(createSeedWorldKnowledge(["building.generate"]));
   expect(withBuilding.hostNotes).toContain("|生成/编辑建筑|-|building|");
 });
+
+it("includes the pagination result contract in an editor.entity.list lookup", async () => {
+  const { AgentNativeFiles } = await import("@galacean/engine-ai-chat/ai-chat/agent-native-files");
+  const scriptApi = seedWorldNativeKnowledge(seedWorldKnowledge);
+  const files = createAgentProjectFiles(scriptApi);
+  const api = new AgentNativeFiles(() => files, () => ({ scriptApi, toolNames: [] }), new Map(), () => "unused");
+  const result = await api.execute("lookup_execute_api", { apis: ["editor.entity.list"] }, "page", new AbortController().signal);
+  expect(result.content).toContain("Promise<QueryPage<");
+  expect(result.content).toContain("interface QueryPage<T>");
+  for (const field of ["items", "total", "revision", "nextCursor"]) expect(result.content).toMatch(new RegExp(`\\b${field}:`));
+});

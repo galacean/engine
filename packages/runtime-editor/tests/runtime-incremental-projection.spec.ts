@@ -878,3 +878,64 @@ it("rebinds stable references in components added to a replaced linked prefab", 
   ]);
   expect(reference()).toBe(projection.component(first));
 });
+
+it("rejects a raw Scene edit that would resolve a building definition to a runtime component", async () => {
+  const { BuildingGroupComponent } = await import("../../building/src/building/parts/architecture/BuildingGroupComponent");
+  Loader.registerClass("BuildingGroupComponent", BuildingGroupComponent);
+  const f = await setup();
+  const definition = { id: "house", seed: 17, shared: {} };
+  let buildingId = "";
+  const valid = await f.edit("add-building", (scene) => {
+    buildingId = scene.addComponent(f.root, { type: "BuildingGroupComponent", props: { definition } }).id;
+  });
+  await valid.commit();
+  await valid.activate(f.signal);
+
+  const source = f.project.projectPackage.contents[scenePath] as string;
+  const draft = JSON.parse(source) as GalaceanSceneFile;
+  const building = draft.components.find(({ id }) => id === buildingId)!;
+  const bad = f.editor.beginEdit("raw-building-update", f.signal);
+  building.props!.definition = { ...definition, shared: { nested: { $component: f.a } } };
+  await f.invoke(bad, "asset.update", { path: scenePath, content: JSON.stringify(draft) });
+  await expect(bad.prepare(f.signal)).rejects.toThrow(/cannot contain source reference "\$component"/);
+  bad.discard();
+  expect(f.project.projectPackage.contents[scenePath]).toBe(source);
+  expect(f.projection.requiresRecovery).toBe(false);
+});
+
+it("validates inherited building definitions changed through a raw linked Prefab edit", async () => {
+  const { BuildingGroupComponent } = await import("../../building/src/building/parts/architecture/BuildingGroupComponent");
+  Loader.registerClass("BuildingGroupComponent", BuildingGroupComponent);
+  const f = await setup();
+  const path = "building.prefab";
+  const definition = { id: "house", seed: 17, shared: {} };
+  const source: GalaceanPrefabFile = {
+    asset: { version: "2.0" },
+    root: "root",
+    entities: [{ id: "root", components: ["building"] }],
+    components: [{ id: "building", type: "BuildingGroupComponent", props: { definition } }]
+  };
+  vi.spyOn(f.scene.engine.resourceManager, "getResourceByRef").mockImplementation(async () => ({
+    instantiateSceneRoot: () => {
+      const entity = new Entity(f.scene.engine, "Building");
+      entity.addComponent(BuildingGroupComponent).definition = definition;
+      return entity;
+    }
+  }) as any);
+  const valid = f.editor.beginEdit("attach-building", f.signal);
+  const content = JSON.stringify(source);
+  await valid.run(({ draft, edited }) => {
+    draft.create({ virtualPath: path, path, type: "Prefab" }, content);
+    new RuntimeSceneEdit(draft, scenePath).create({ prefab: path });
+    edited();
+  });
+  await f.commit(valid);
+
+  const bad = f.editor.beginEdit("raw-prefab-update", f.signal);
+  source.components[0].props!.definition = { ...definition, shared: { nested: { $number: "Infinity" } } };
+  await f.invoke(bad, "asset.update", { path, content: JSON.stringify(source) });
+  await expect(bad.prepare(f.signal)).rejects.toThrow(/cannot contain source reference "\$number"/);
+  bad.discard();
+  expect(f.project.projectPackage.contents[path]).toBe(content);
+  expect(f.projection.requiresRecovery).toBe(false);
+});

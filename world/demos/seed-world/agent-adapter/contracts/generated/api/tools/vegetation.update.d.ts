@@ -34,19 +34,7 @@ type VegetationUpdatePreviewOutcome = PreviewMutationResult & {
     realizedPlantCount: number | null;
   };
 };
-type VegetationUpdateOutcome<Mode extends "apply" | "preview" = "apply"> =
-  | ("apply" extends Mode ? VegetationUpdateAppliedOutcome : never)
-  | ("preview" extends Mode ? VegetationUpdatePreviewOutcome : never);
-declare global {
-  namespace AgentTools {
-    interface VegetationApi {
-      /**
-       * 调用入口：await tools.vegetation.update(input)
-       * 按稳定引用修改原生单株或花地、树林、灌木丛配色，也可编辑玩家创建的植被分布和配方树共享树形。
-       * @param input - 复用已有 assetRef 或 query 返回的 ref。colorOverride 可单独提交，也可与作者植被的位置或分布一起更新。foliageColorRgb 用于树冠、灌木叶或花瓣，barkColorRgb 用于木本树皮。位置和 seed 限 authored，区域可改范围，树林和灌木丛可改精确株数。treeShape 要求存在 treeRecipeId 和 shared-effect，修改同配方同效果的全部树。
-       * @returns assetRef 是可复用的稳定引用。共享树形编辑的 updated.realizedPlantCount 为受影响树数，其他植被分布更新时为更新后的实际株数。preview 或没有公共单株数量时为 null。resolvedEffect 提供实际采用的语义参数或效果摘要，没有时为 null。execute 应保留判断任务结果所需的这些字段。结合最终 execute 回执判断是否完成。结果缺少必要证据或出现冲突时，再按 assetRef 查询当前状态。
-       */
-      update<M extends "apply" | "preview" = "apply">(input: (({
+type VegetationUpdateInput = ({
   ref: (Ref & {
     domain: "vegetation";
   }) & ({
@@ -150,7 +138,19 @@ declare global {
     seed?: number;
   };
   impactBudget?: ImpactBudget;
-})) & { /** 默认 apply；preview 只返回影响估算。 */ executionMode?: M }): Promise<VegetationUpdateOutcome<M>>;
+});
+declare global {
+  namespace AgentTools {
+    interface VegetationApi {
+      /**
+       * 调用入口：await tools.vegetation.update(input)
+       * 按稳定引用修改原生单株或花地、树林、灌木丛配色，也可编辑玩家创建的植被分布和配方树共享树形。
+       * @param input - 复用已有 assetRef 或 query 返回的 ref。colorOverride 可单独提交，也可与作者植被的位置或分布一起更新。foliageColorRgb 用于树冠、灌木叶或花瓣，barkColorRgb 用于木本树皮。位置和 seed 限 authored，区域可改范围，树林和灌木丛可改精确株数。treeShape 要求存在 treeRecipeId 和 shared-effect，修改同配方同效果的全部树。
+       * @returns assetRef 是可复用的稳定引用。共享树形编辑的 updated.realizedPlantCount 为受影响树数，其他植被分布更新时为更新后的实际株数。preview 或没有公共单株数量时为 null。resolvedEffect 提供实际采用的语义参数或效果摘要，没有时为 null。execute 应保留判断任务结果所需的这些字段。结合最终 execute 回执判断是否完成。结果缺少必要证据或出现冲突时，再按 assetRef 查询当前状态。
+       */
+      update(input: VegetationUpdateInput & { executionMode: "preview" }): Promise<VegetationUpdatePreviewOutcome>;
+      update(input: VegetationUpdateInput & { executionMode?: "apply" }): Promise<VegetationUpdateAppliedOutcome>;
+      update(input: VegetationUpdateInput & { executionMode?: "apply" | "preview" }): Promise<VegetationUpdateAppliedOutcome | VegetationUpdatePreviewOutcome>;
     }
   }
 }

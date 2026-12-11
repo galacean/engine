@@ -27,7 +27,7 @@ describe("SeedWorldRuntimeEnginePort", () => {
     vi.spyOn(port, "readWorldState").mockImplementation(state);
     const teleport = vi.spyOn(port, "teleport").mockReturnValue({});
     const edit = createSeedWorldEngineDraft(port, { environment: () => { throw new Error("unused"); },
-      teleport: input => ({ cameraPosition: [input.x, 10 + input.heightOffset, input.z], navigationSurfaceHeight: 10 }),
+      teleport: (input, _camera, ground = 10) => ({ cameraPosition: [input.x, ground + input.heightOffset, input.z], navigationSurfaceHeight: ground }),
       restoreCamera() {}, validateMount() {} }, "terrain-teleport");
     let height = 20;
     edit.setNavigationGround!(() => height);
@@ -161,6 +161,13 @@ describe("SeedWorldRuntimeEnginePort", () => {
     expect(byLookAt.cameraForward[1]).toBeCloseTo(0, 5);
     expect(byLookAt.cameraForward[2]).toBeCloseTo(1, 5);
     expect(lookTargets.at(-1)?.z).toBeGreaterThan(30);
+
+    const turn = { x: 20, z: 30, heightOffset: 2 };
+    const heading = Number.MAX_VALUE;
+    const wrapped = port.teleport({ ...turn, headingDegrees: heading % 360 });
+    expect(port.teleport({ ...turn, headingDegrees: heading })).toMatchObject({
+      cameraForward: wrapped.cameraForward
+    });
   });
 
   it("uses the published planner water catalogue without hydrology artifacts", () => {
@@ -185,28 +192,6 @@ describe("SeedWorldRuntimeEnginePort", () => {
       orderBy: [{ field: "elevation", direction: "desc" }], limit: 1, spacingMetres: 50 });
     expect(result).toMatchObject({ strategy: "authoritative-height-lattice", points: [{ x: 100, z: 100, elevation: 50 }] });
     expect(port.queryWorldRegions("summit", 1)).toMatchObject({ features: [{ position: [50, expect.any(Number), 50] }] });
-  });
-
-  it("keeps water color publication and its dirty notification inside the mutation boundary", async () => {
-    const events: string[] = [];
-    let finish!: () => void;
-    const publication = new Promise<void>((resolve) => { finish = resolve; });
-    const color = [12, 34, 56] as const;
-    const port = createPort({
-      hydrologyArtifact: { waterBodyCatalog: [{ bodyId: "lake-a", waterType: "lake" }] },
-      water: { colorAuthoring: { update: async () => { events.push("publish"); await publication; return color; } } }
-    }, {
-      runWorldAppearanceMutation: async (operation) => {
-        events.push("begin");
-        try { return await operation(); } finally { events.push("end"); }
-      },
-      onWorldAppearanceChanged: async () => { events.push("dirty"); }
-    });
-    const result = port.updateWaterColor({ id: "natural:lake:lake-a", domain: "water", kind: "lake", source: "natural" }, color, new AbortController().signal);
-    expect(events).toEqual(["begin", "publish"]);
-    finish();
-    await expect(result).resolves.toEqual(color);
-    expect(events).toEqual(["begin", "publish", "dirty", "end"]);
   });
 
   it("forwards mount intents to the scene host and does not dispatch after cancellation or disposal", async () => {
@@ -559,8 +544,7 @@ describe("SeedWorldRuntimeEnginePort", () => {
       },
       water: {
         getDiagnostics: () => ({ ready: true, visible: true, bodyCount: 2, chunkCount: 2, hostRevision: 1,
-          host: { bodies: [{ bodyId: "lake-1" }] } }),
-        colorAuthoring: { read: () => [80, 120, 160] }
+          host: { bodies: [{ bodyId: "lake-1" }] } })
       }
     });
     const world = context.world as Record<string, unknown>;
@@ -578,7 +562,6 @@ describe("SeedWorldRuntimeEnginePort", () => {
     const state = createPort(context).readWorldState();
     expect(state).toMatchObject({
       lighting: { timeHours: 20 },
-      water: { colors: [{ bodyId: "lake-1", colorRgb: [80, 120, 160] }] },
       decorations: { rocks: 1, mushrooms: 3, lotus: 0 },
       environment: { windSpeed: 7, windDirectionDegrees: 90 }
     });
@@ -966,7 +949,7 @@ it.each([0, 2.5])("restores teleport navigation through undo and real frame upda
     navigation: { eyeHeight: navigation.eyeHeight, verticalOffset: navigation.verticalOffset }
   } }));
   const signal = new AbortController().signal;
-  const initialSettings = {waterColors: [], camera: structuredClone(port.readWorldState()!.camera)};
+  const initialSettings = {camera: structuredClone(port.readWorldState()!.camera)};
   const first = port.beginEdit("first");
   first.port.teleport({ x: 20, z: 30, heightOffset: 7 });
   first.seal(); await first.activate(signal);
@@ -989,4 +972,95 @@ it.each([0, 2.5])("restores teleport navigation through undo and real frame upda
   expect(navigation.eyeHeight).toBe(1.8);
   expect(navigation.verticalOffset).toBe(offset);
   navigation.onDestroy();
+});
+
+describe("project teleport transactions", () => {
+  const target = (x: number, y: number, z: number) => ({ anchor: { kind: "position", x, y, z }, relation: { kind: "at" }, placement: { snapTo: "none" } });
+  const invoke = (x: number, z: number, extra: Record<string, unknown> = {}) =>
+    `await tools.spatial.teleport(${JSON.stringify({ target: target(x, 10, z), heightOffset: 2, ...extra })})`;
+  async function create(mode: "roam" | "orbit" = "roam") {
+    const { HeadlessEngine } = await import("../../../packages/rhi-null/src/HeadlessEngine");
+    const { setup } = await import("./editor/seed-world-edit-harness");
+    const engine = await HeadlessEngine.create();
+    const entity = engine.sceneManager.activeScene.createRootEntity("Camera");
+    const target = new Vector3(0, 10, -10);
+    entity.transform.setWorldPosition(0, mode === "roam" ? 12 : 10, 0);
+    const navigation = new TerrainNavigationRuntime(entity);
+    const port = createPort({ plan: createPlan(), fields: createFields(), cameraMode: mode,
+      camera: { entity }, navigation, orbit: { target },
+      environment: { weatherSystem: new WeatherSystem(), setTransitionDuration() {}, getSnapshot: () => ({wind:{baseDirection:[0,0,-1],baseSpeedMps:1}}) },
+      lighting: {system: new DayNightSystem()} }, { sampleNavigationHeight: () => 10 });
+    vi.spyOn(port, "readWorldState").mockImplementation(() => {
+      const p = entity.transform.worldPosition, f = entity.transform.worldForward;
+      return {...state(), camera: {mode, position: [p.x, p.y, p.z], forward: [f.x, f.y, f.z]} };
+    });
+    vi.spyOn(port, "readEditorDefaults").mockImplementation(() => ({camera: structuredClone(port.readWorldState()!.camera)}));
+    return { ...(await setup(undefined, port)), entity, engine };
+  }
+  it.each(["roam", "orbit"] as const)("keeps the chained %s pose consistent in the draft, live transform and redo", async mode => {
+    const f = await create(mode);
+    try {
+      const initial = await f.run(`return ${invoke(1,2,{ headingDegrees: 0 })};`);
+      expect(initial.receipt?.status).toBe("committed");
+      expect(initial.receipt?.runtimeErrors).toBeUndefined();
+      const orientation = { headingDegrees: 90 };
+      const outcome = await f.run(`${invoke(20, 30, orientation)}; return ${invoke(21, 31)};`);
+      expect(outcome.receipt?.status).toBe("committed");
+      expect(outcome.receipt?.runtimeErrors).toBeUndefined();
+      const saved = f.application.getEditorDocument().settings.camera!;
+      const live = f.entity.transform.worldForward.clone();
+      const preUndoPosition = f.entity.transform.worldPosition.clone();
+      const id = outcome.receipt!.transactionId!;
+      const undo = await f.run(`return await editor.history.undo({ transactionIds: [${JSON.stringify(id)}] });`);
+      const redo = await f.run(`return await editor.history.redo({ transactionIds: [${JSON.stringify(id)}] });`);
+      expect(live.x).toBeCloseTo(1);
+      expect(saved.forward[0]).toBeCloseTo(1);
+      expect(saved.position).toEqual([preUndoPosition.x, preUndoPosition.y, preUndoPosition.z]);
+      expect(outcome.ok && (outcome.output as { cameraForward: number[] }).cameraForward[0]).toBeCloseTo(1);
+      expect(undo.receipt?.status).toBe("committed");
+      expect(redo.receipt?.status).toBe("committed");
+      expect(undo.receipt?.runtimeErrors).toBeUndefined();
+      expect(redo.receipt?.runtimeErrors).toBeUndefined();
+      expect(f.entity.transform.worldForward.x).toBeCloseTo(1);
+      expect(Vector3.distance(f.entity.transform.worldPosition, preUndoPosition)).toBeCloseTo(0);
+    } finally { f.engine.destroy(); }
+  });
+  it.each([
+    {lookAt: target(20, 10, 30), expected: -Math.sin(85*Math.PI/180)},
+    {lookAt: target(20, 40, 30), expected: Math.sin(85*Math.PI/180)},
+    {lookAt: target(20.01, 10, 30), expected: -Math.sin(85*Math.PI/180)},
+    {lookAt: target(20, 10, 30), pitchDegrees: -85, expected: -Math.sin(85*Math.PI/180)}
+  ])("contrasts vertical lookAt inputs and a valid explicit pitch %#", async ({lookAt,pitchDegrees,expected}) => {
+    const f = await create();
+    try {
+      const outcome = await f.run(`return ${invoke(20, 30, {lookAt,pitchDegrees})};`);
+      expect(outcome.receipt?.status).toBe("committed");
+      expect(f.entity.transform.worldForward.y).toBeCloseTo(expected);
+      expect((outcome.ok && (outcome.output as {cameraForward:number[]}).cameraForward[1])).toBeCloseTo(expected);
+    } finally { f.engine.destroy(); }
+  });
+  it("reports rollback after an aborted world-only edit", async () => {
+    const f = await create();
+    try {
+      const before = f.entity.transform.worldPosition.clone();
+      const failed = await f.run(`${invoke(20, 30, {headingDegrees:90})}; throw new Error("failed after teleport");`);
+      expect(failed).toMatchObject({ ok:false, receipt: {status:"aborted"}, error: {execution:{status:"draft_rolled_back", successfulToolCalls:[]}} });
+      expect(Vector3.distance(f.entity.transform.worldPosition, before)).toBeCloseTo(0);
+      expect(f.application.getEditorDocument().settings.camera).toBeUndefined();
+      const success = await f.run(`return ${invoke(20,30,{headingDegrees:90})};`);
+      expect(success.receipt?.status).toBe("committed");
+      expect(f.entity.transform.worldPosition.x).toBeCloseTo(20);
+    } finally { f.engine.destroy(); }
+  });
+  it("distinguishes a real native rollback from a read-only failure", async () => {
+    const f = await create();
+    try {
+      const edit = await f.run('await editor.entity.create({scene:"main.scene",name:"temporary"}); throw new Error("failed after native edit");');
+      const read = await f.run('await editor.entity.list({scene:"main.scene"}); throw new Error("failed after read");');
+      expect(edit).toMatchObject({ok:false,receipt:{status:"aborted"},error:{execution:{status:"draft_rolled_back",successfulToolCalls:[]}}});
+      expect(read).toMatchObject({ok:false,receipt:{status:"aborted"},error:{execution:{status:"tool_calls_completed_before_failure",successfulToolCalls:[{tool:"entity.list"}]}}});
+      expect(f.native.project.projectPackage.contents["main.scene"]).not.toContain("temporary");
+    } finally { f.engine.destroy(); }
+  });
+
 });

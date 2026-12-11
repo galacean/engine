@@ -3,13 +3,12 @@ import type { BuildingGroupDef, BuildingPartDef } from "../../core";
 const sharedRoofGenerators = new Set(["houseRoofSlope", "houseRoofCone", "houseRoofDeck"]);
 const buildingGroupComponentPropKeys = new Set(["frame", "assetLibrary"]);
 const buildingPartComponentPropKeys = new Set(["frame", "connections"]);
+const nonJsonSourceKeys = new Set(["$entity", "$component", "$type", "$class", "$signal", "$number"]);
 
 /**
- * Reject Galacean source reference wrappers (`{$entity}`, and optionally `{$ref}`)
- * and non-JSON runtime instances (such as live `Entity` or `EngineObject`) inside
- * building author data (`definition` / `connections`).
- * Otherwise deserialization resolves them into live engine objects that throw
- * `DataCloneError` in `structuredClone` and poison scene projection resync.
+ * Reject Source wrappers that resolve to runtime values inside building author data.
+ * Part definitions may use asset references that resolve to plain data. Their
+ * resolved values still pass through this validator in the runtime setter.
  */
 export function validateBuildingAuthorJson(
   value: unknown,
@@ -58,7 +57,7 @@ export function validateBuildingAuthorJson(
         }
       }
       for (const key of keys) {
-        if (key === "$entity" || (rejectRefKey && key === "$ref")) {
+        if (nonJsonSourceKeys.has(key) || (rejectRefKey && key === "$ref")) {
           throw Error(
             `${label} cannot contain source reference "${key}" at ${path}.${key}; building definitions must be plain JSON data`
           );

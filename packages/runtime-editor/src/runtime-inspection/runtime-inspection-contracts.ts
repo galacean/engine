@@ -75,7 +75,7 @@ export const RUNTIME_INSPECTION_CONTRACTS = [
     ...common,
     name: "runtime.entity.inspect",
     description:
-      "按 Engine instanceId 批量读取 1 到 32 个节点的当前名称、父节点、组件 ID、局部与世界变换、最多 16 级的 entityPath 及真实作者映射，按输入顺序返回 items。截图只冻结像素身份，不保存历史节点结构；alive 表示原对象当前是否存活。父子关系不是业务所有权，修改前依据实际组件契约确认目标。",
+      "按 Engine instanceId 批量读取 1 到 32 个节点的当前名称、父节点、组件 ID、局部变换、世界位置、最多 16 级的 entityPath 及真实作者映射，按输入顺序返回 items。截图只冻结像素身份，不保存历史节点结构；alive 表示原对象当前是否存活。父子关系不是业务所有权，修改前依据实际组件契约确认目标。",
     input: z.strictObject({
       entityIds: z.array(id).min(1).max(32).describe("要读取的 1 到 32 个运行时实体 ID。")
     }),

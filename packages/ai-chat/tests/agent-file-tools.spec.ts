@@ -1066,3 +1066,20 @@ it("lookup_execute_api lists sibling editor.* methods, resolves common/asset typ
   expect(typeRes.content).toContain('<dependency path="declare/editor/world/common/HeavyDepD.d.ts">');
   expect(typeRes.result.ok && (typeRes.result.value as { notFound?: string[] }).notFound).toBeUndefined();
 });
+
+it("bounds lookup replies including notes and discloses the group expansion limit", async () => {
+  const { AgentNativeFiles } = await import("../src/ai-chat/agent-native-files");
+  const { createAgentProjectFiles } = await import("../src/ai-chat/agent-project-files");
+  const scriptApi = { entries: [], modules: [{ id: "tools/example.read.d.ts", imports: [],
+    source: `/** ${"x".repeat(31_300)} */\nexport {};` }] };
+  const files = createAgentProjectFiles(scriptApi);
+  const makeFiles = () => new AgentNativeFiles(() => files, () => ({scriptApi, toolNames: []}), new Map(), () => "unused");
+  const signal = new AbortController().signal;
+  const unknown = Array.from({length: 11}, (_, i) => `${i}${"界".repeat(118)}`);
+  const long = await makeFiles().execute("lookup_execute_api", {apis:["tools.example.read", ...unknown]}, "long", signal);
+  expect(long.content).toContain("export {};");
+  expect(long.content).toContain("Not found in execute API declarations");
+  expect(Buffer.byteLength(long.content, "utf8")).toBeLessThanOrEqual(32_768);
+  const many = await makeFiles().execute("lookup_execute_api", {apis:["a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y", "tools.example.read"]}, "groups", signal);
+  expect(many.content).toContain("2 API names omitted after expanding groups");
+});

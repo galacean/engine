@@ -370,8 +370,7 @@ export class AgentContextTranscript {
         if (
           message.role === "user" &&
           typeof message.content === "string" &&
-          !message.content.startsWith('<system_injection type="task_terminated">') &&
-          !message.content.startsWith('<system_injection type="task_continued">')
+          readSystemInjection(message.content)?.type === "task_context"
         ) {
           seenTurns++;
           if (seenTurns >= protectRecentTurns) {

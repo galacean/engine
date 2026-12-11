@@ -31,7 +31,7 @@ declare global {
           minimumMoisture?: number;
           /** 地表最大湿度值；省略时不设上限。 */
           maximumMoisture?: number;
-          /** true 要求该点位于水面，false 要求该点位于陆地地形；省略时不限制。仅用于判定 matches/failedConstraints，不会改变返回高度——水域坐标的 surface.elevationMetres 始终是水面而非水底；测水底或陆地地形高度请用 tools.spatial.resolve(..., { placement: { snapTo: 'terrain' } })。 */
+          /** true 要求该点位于水面，false 要求该点位于陆地地形；省略时不限制。仅用于判定 matches/failedConstraints，不会改变返回高度——水域坐标的 surface.elevationMetres 始终是水面而非水底；测地形高度时，调用 tools.spatial.resolve({ targets: [...] }) 并在各 target 的 placement 中设置 snapTo: 'terrain'。 */
           water?: boolean;
           /** 到内陆水体（河道、湖泊、池塘）的最大水平距离，单位为米；不包含海洋；省略时不限制。 最小值：0。 */
           maximumRiverDistanceMetres?: number;

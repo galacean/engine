@@ -1,3 +1,4 @@
+import { formatAgentTaskMessage, formatSystemInjection } from "../src/ai-chat/agent-protocol";
 import { nativeFileSchemas } from "../src/ai-chat/agent-native-files";
 import { fixtureBlob } from "./image-fixture";
 import { describe, expect, it } from "vitest";
@@ -392,11 +393,12 @@ describe("compaction contract", () => {
     const turn1Read = `<path>skills/building/references/planning.md</path>\n<type>file</type>\n<content>\n1: ${"a".repeat(45_000)}\n</content>`;
     const turn2Read = `<path>skills/spatial/SKILL.md</path>\n<type>file</type>\n<content>\n1: ${"b".repeat(45_000)}\n</content>`;
     context.push(
-      { role: "user", content: "turn 1" },
+      { role: "user", content: formatAgentTaskMessage({ taskId: "1", inputSource: "text", instruction: "turn 1" }) },
       { role: "tool", toolCallId: "r1", content: turn1Read },
       { role: "assistant", content: "done 1" },
-      { role: "user", content: "turn 2" },
+      { role: "user", content: formatAgentTaskMessage({ taskId: "2", inputSource: "text", instruction: "turn 2" }) },
       { role: "tool", toolCallId: "r2", content: turn2Read },
+      { role: "user", content: formatSystemInjection("view_observation", "photo metadata") },
       { role: "assistant", content: "done 2" }
     );
     // With 92k triggerTokens (~165.6k char threshold), 90k chars stays untouched.

@@ -649,23 +649,6 @@ function renderVegetationCreateApiFunctionModule(
     0,
     true
   );
-  const renderExtraPropsLines = (
-    extraProps: Record<string, JsonSchema>,
-    extraReq: readonly string[],
-    depth: number
-  ): string[] => {
-    const reqSet = new Set(extraReq);
-    const indent = "  ".repeat(depth);
-    const lines: string[] = [];
-    for (const [key, propSchema] of Object.entries(extraProps)) {
-      const propDoc = propertyDocumentation(propSchema, true);
-      if (propDoc) lines.push(`${indent}${doc(propDoc, depth)}`);
-      lines.push(`${indent}${propertyName(key)}${reqSet.has(key) ? "" : "?"}: ${renderSchema(propSchema, depth, true)};`);
-    }
-    return lines;
-  };
-  const woodyExtraLines = renderExtraPropsLines(woodyExtraProperties, woodyExtraRequired, 4);
-  const coverageExtraLines = renderExtraPropsLines(coverageExtraProperties, coverageExtraRequired, 4);
   const woodyExtraType =
     Object.keys(woodyExtraProperties).length > 0
       ? ` & ${renderObject({ type: "object", properties: woodyExtraProperties, required: woodyExtraRequired }, 0, true)}`
@@ -721,6 +704,18 @@ function renderVegetationCreateApiFunctionModule(
     `type VegetationSingleDistribution = ${singleDistType};`,
     `type VegetationWoodyAreaDistribution = ${woodyAreaDistType};`,
     `type VegetationCoverageAreaDistribution = ${coverageAreaDistType};`,
+    'type VegetationWoodyInput<P extends "tree" | "shrub", D extends "single" | "area"> = VegetationCreateCommon & {',
+    ...(woodyPlantDoc ? [`  ${doc(woodyPlantDoc, 1)}`] : []),
+    "  plant: P;",
+    ...(woodyDistDoc ? [`  ${doc(woodyDistDoc, 1)}`] : []),
+    "  distribution: (VegetationSingleDistribution | VegetationWoodyAreaDistribution) & { kind: D };",
+    `}${woodyExtraType};`,
+    'type VegetationCoverageInput<P extends "grass" | "flower" | "aquatic-grass"> = VegetationCreateCommon & {',
+    ...(coveragePlantDoc ? [`  ${doc(coveragePlantDoc, 1)}`] : []),
+    "  plant: P;",
+    ...(coverageDistDoc ? [`  ${doc(coverageDistDoc, 1)}`] : []),
+    "  distribution: VegetationCoverageAreaDistribution;",
+    `}${coverageExtraType};`,
     "type VegetationAssetKindFor<",
     '  P extends "tree" | "shrub" | "grass" | "flower" | "aquatic-grass",',
     '  D extends "single" | "area"',
@@ -779,52 +774,48 @@ function renderVegetationCreateApiFunctionModule(
     "  namespace AgentTools {",
     "    interface VegetationApi {",
     jsdoc,
-    '      create<P extends "tree" | "shrub", M extends "apply" | "preview" = "apply">(input: VegetationCreateCommon & {',
-    ...(executionModeDoc ? [`        ${doc(executionModeDoc, 4)}`] : []),
-    "        executionMode?: M;",
-    ...woodyExtraLines,
-    ...(woodyPlantDoc ? [`        ${doc(woodyPlantDoc, 4)}`] : []),
-    "        plant: P;",
-    ...(woodyDistDoc ? [`        ${doc(woodyDistDoc, 4)}`] : []),
-    "        distribution: VegetationSingleDistribution;",
-    '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single">, "single", M>>;',
-    '      create<P extends "tree" | "shrub", M extends "apply" | "preview" = "apply">(input: VegetationCreateCommon & {',
-    ...(executionModeDoc ? [`        ${doc(executionModeDoc, 4)}`] : []),
-    "        executionMode?: M;",
-    ...woodyExtraLines,
-    ...(woodyPlantDoc ? [`        ${doc(woodyPlantDoc, 4)}`] : []),
-    "        plant: P;",
-    ...(woodyDistDoc ? [`        ${doc(woodyDistDoc, 4)}`] : []),
-    "        distribution: VegetationWoodyAreaDistribution;",
-    '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area", M>>;',
-    '      create<P extends "tree" | "shrub", M extends "apply" | "preview" = "apply">(input: VegetationCreateCommon & {',
-    ...(executionModeDoc ? [`        ${doc(executionModeDoc, 4)}`] : []),
-    "        executionMode?: M;",
-    ...woodyExtraLines,
-    ...(woodyPlantDoc ? [`        ${doc(woodyPlantDoc, 4)}`] : []),
-    "        plant: P;",
-    ...(woodyDistDoc ? [`        ${doc(woodyDistDoc, 4)}`] : []),
-    "        distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution;",
-    '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "single" | "area">, "single" | "area", M>>;',
-    '      create<P extends "grass" | "flower" | "aquatic-grass", M extends "apply" | "preview" = "apply">(input: VegetationCreateCommon & {',
-    ...(executionModeDoc ? [`        ${doc(executionModeDoc, 4)}`] : []),
-    "        executionMode?: M;",
-    ...coverageExtraLines,
-    ...(coveragePlantDoc ? [`        ${doc(coveragePlantDoc, 4)}`] : []),
-    "        plant: P;",
-    ...(coverageDistDoc ? [`        ${doc(coverageDistDoc, 4)}`] : []),
-    "        distribution: VegetationCoverageAreaDistribution;",
-    '      }): Promise<VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area", M>>;',
-    '      create<M extends "apply" | "preview" = "apply">(input: VegetationCreateCommon & { executionMode?: M } & (',
-    `        | ({ plant: "tree" | "shrub"; distribution: VegetationSingleDistribution | VegetationWoodyAreaDistribution }${woodyExtraType})`,
-    `        | ({ plant: "grass" | "flower" | "aquatic-grass"; distribution: VegetationCoverageAreaDistribution }${coverageExtraType})`,
-    '      )): Promise<VegetationCreateOutcome<"tree" | "shrub" | "grass" | "flower" | "aquatic-grass", "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed", "single" | "area", M>>;',
+    ...renderVegetationModeOverloads(
+      "create",
+      'P extends "tree" | "shrub", D extends "single" | "area"',
+      "VegetationWoodyInput<P, D>",
+      'VegetationCreateOutcome<P, VegetationAssetKindFor<P, D>, D, $Mode>',
+      executionModeDoc
+    ),
+    ...renderVegetationModeOverloads(
+      "create",
+      'P extends "grass" | "flower" | "aquatic-grass"',
+      "VegetationCoverageInput<P>",
+      'VegetationCreateOutcome<P, VegetationAssetKindFor<P, "area">, "area", $Mode>'
+    ),
+    ...renderVegetationModeOverloads(
+      "create",
+      "",
+      '(VegetationWoodyInput<"tree" | "shrub", "single" | "area"> | VegetationCoverageInput<"grass" | "flower" | "aquatic-grass">)',
+      'VegetationCreateOutcome<"tree" | "shrub" | "grass" | "flower" | "aquatic-grass", "tree" | "forest" | "shrub" | "shrubland" | "grassland" | "flower-field" | "aquatic-grass-bed", "single" | "area", $Mode>'
+    ),
     "    }",
     "  }",
     "}",
     "",
     "export {};"
   ].filter((part, index, values) => Boolean(part) || index === values.length - 2).join("\n");
+}
+
+/** Only a required preview value guarantees that the runtime skips mutation. */
+function renderVegetationModeOverloads(
+  name: string,
+  typeParameters: string,
+  input: string,
+  result: string,
+  executionModeDoc?: string
+): string[] {
+  const method = typeParameters ? `${name}<${typeParameters}>` : name;
+  const modeDoc = executionModeDoc ? ` /** ${executionModeDoc} */` : "";
+  return [
+    `      ${method}(input: ${input} & {${modeDoc} executionMode: "preview" }): Promise<${result.replace("$Mode", '"preview"')}>;`,
+    `      ${method}(input: ${input} & { executionMode?: "apply" }): Promise<${result.replace("$Mode", '"apply"')}>;`,
+    `      ${method}(input: ${input} & { executionMode?: "apply" | "preview" }): Promise<${result.replace("$Mode", '"apply" | "preview"')}>;`
+  ];
 }
 
 function renderVegetationUpdateApiFunctionModule(
@@ -886,14 +877,14 @@ function renderVegetationUpdateApiFunctionModule(
     renderTypeImports(`tools/${contract.name}.d.ts`, dependencies),
     `type VegetationUpdateAppliedOutcome = ${appliedType};`,
     `type VegetationUpdatePreviewOutcome = ${previewType};`,
-    'type VegetationUpdateOutcome<Mode extends "apply" | "preview" = "apply"> =',
-    '  | ("apply" extends Mode ? VegetationUpdateAppliedOutcome : never)',
-    '  | ("preview" extends Mode ? VegetationUpdatePreviewOutcome : never);',
+    `type VegetationUpdateInput = ${inputBaseType};`,
     "declare global {",
     "  namespace AgentTools {",
     "    interface VegetationApi {",
     jsdoc,
-    `      update<M extends "apply" | "preview" = "apply">(input: (${inputBaseType}) & { /** 默认 apply；preview 只返回影响估算。 */ executionMode?: M }): Promise<VegetationUpdateOutcome<M>>;`,
+    `      update(input: VegetationUpdateInput & { executionMode: "preview" }): Promise<VegetationUpdatePreviewOutcome>;`,
+    `      update(input: VegetationUpdateInput & { executionMode?: "apply" }): Promise<VegetationUpdateAppliedOutcome>;`,
+    `      update(input: VegetationUpdateInput & { executionMode?: "apply" | "preview" }): Promise<VegetationUpdateAppliedOutcome | VegetationUpdatePreviewOutcome>;`,
     "    }",
     "  }",
     "}",
@@ -1152,6 +1143,18 @@ function assertDeclarationModulesTypeCheck(modules: readonly GeneratedModule[]):
     "  void [_k1, _k2, _k3, _k4, _k5, _k6, _k7, _k8, _k9, _allOutputs];",
     "}",
     "void verifyAllVegetationCreateOverloads;",
+    'async function verifyOptionalVegetationMode(executionMode?: "preview"): Promise<void> {',
+    '  const target: Target = { anchor: { kind: "viewer" }, relation: { kind: "at" } };',
+    '  const created = await tools.vegetation.create({ plant: "tree", distribution: { kind: "single" }, target, executionMode });',
+    '  const _createMode: AssertExact<typeof created.status, "applied" | "preview"> = true;',
+    '  if (created.status === "applied") {',
+    '    const updated = await tools.vegetation.update({ ref: created.assetRef, patch: { seed: 42 }, executionMode });',
+    '    const _updateMode: AssertExact<typeof updated.status, "applied" | "preview"> = true;',
+    '    void _updateMode;',
+    '  }',
+    '  void _createMode;',
+    '}',
+    'void verifyOptionalVegetationMode;',
     "declare const queriedAsset: QueriedAsset;",
     "async function verifyQueryToInspectEvidenceChain(): Promise<void> {",
     '  if (queriedAsset.type === "tree") {',

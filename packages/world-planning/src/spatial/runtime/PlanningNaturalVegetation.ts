@@ -31,7 +31,8 @@ import {
 } from "../../runtime/NaturalVegetationLayers.ts";
 import {
   compileNaturalVegetationCell,
-  compileNaturalVegetationCellSteps
+  compileNaturalVegetationCellSteps,
+  type NaturalPopulationField
 } from "../../runtime/NaturalVegetationCell.ts";
 import {
   type LandscapeBounds,
@@ -333,6 +334,7 @@ export class PlanningNaturalVegetation {
   private readonly densityAt: ReturnType<typeof naturalVegetationAt>;
   private readonly flowerCoverage: ReturnType<typeof vegetationCoverage>;
   private readonly flowerRegions: NonNullable<IslandPlan["flowerRegions"]>;
+  private readonly authoredFlowers: readonly NaturalPopulationField[];
   private readonly flowerAssetWeights: Readonly<Record<string, Readonly<Record<string, number>>>>;
   private readonly stoneCompanion: boolean;
   private readonly footprints: {
@@ -360,8 +362,28 @@ export class PlanningNaturalVegetation {
     excludedAssetIds: ReadonlySet<string> = SEED_WORLD_NATURAL_VEGETATION_EXCLUDED_ASSET_IDS
   ) {
     this.densityAt = naturalVegetationAt(plan);
-    this.flowerCoverage = vegetationCoverage(plan);
-    this.flowerRegions = plan.flowerRegions ?? [];
+    const flowerRegions = plan.flowerRegions ?? [];
+    this.flowerRegions = flowerRegions.filter((region) => !region.authored);
+    this.flowerCoverage =
+      flowerRegions.length === this.flowerRegions.length
+        ? vegetationCoverage(plan)
+        : vegetationCoverage({ ...plan, flowerRegions: this.flowerRegions });
+    // Authored brushes add independent plants over the natural coverage and over one another.
+    this.authoredFlowers = flowerRegions
+      .filter((region) => region.authored)
+      .map((region) => {
+        const queries = region.outlines.map((outline) => createLandscapeRingQuery(outline.map(point)));
+        const density = region.config.densityPerM2 * region.config.coverage;
+        const [minX, maxX, minZ, maxZ] = plantingFootprint(region.id, region.outline).bounds;
+        const location = { scopeId: region.id, densityPerM2: density };
+        return {
+          scopeId: region.id,
+          bounds: { min: [minX, minZ], max: [maxX, maxZ] },
+          authored: true,
+          ratePerM2: density,
+          at: (x, z) => (queries.some((query) => query.intersects([x, z], 0)) ? location : undefined)
+        };
+      });
     this.flowerAssetWeights = Object.fromEntries(
       (plan.flowerRegions ?? []).map((region) => [
         region.id,
@@ -468,11 +490,12 @@ export class PlanningNaturalVegetation {
             : layer.id === "零星野花"
               ? withStoneCompanion({
                   ...layer,
-                  density: this.flowerRegions.some(
-                    (r) => r.config.densityPerM2 > 0 && (r.authored || hasPositiveLayerAbundance("零星野花"))
-                  )
-                    ? FLOWER_DEFAULTS.densityPerM2
-                    : 0,
+                  density:
+                    this.authoredFlowers.length ||
+                    (hasPositiveLayerAbundance("零星野花") &&
+                      this.flowerRegions.some((region) => region.config.densityPerM2 > 0))
+                      ? FLOWER_DEFAULTS.densityPerM2
+                      : 0,
                   maxSlopeDegrees: 90,
                   palette: layer.palette.map((member) => ({ ...member, weight: 1 }))
                 })
@@ -566,12 +589,16 @@ export class PlanningNaturalVegetation {
         }
       }
     }
+    const flowerFields = this.authoredFlowers.filter(
+      ({ bounds }) =>
+        bounds && bounds.max[0] > min[0] && bounds.min[0] < max[0] && bounds.max[1] > min[1] && bounds.min[1] < max[1]
+    );
     const cellLayers = this.layers.map((layer) => {
       if (layer.density === 0) return layer;
       if (layer.id === "树脚石块") return cellHasTreeAnchors ? layer : { ...layer, density: 0 };
       if (this.stoneCompanion && layer.id === "小灌木")
         return cellHasStoneCompanionAnchors ? layer : { ...layer, density: 0 };
-      if (layer.id === "零星野花") return cellHasFlowers ? layer : { ...layer, density: 0 };
+      if (layer.id === "零星野花") return cellHasFlowers || flowerFields.length ? layer : { ...layer, density: 0 };
       return cellHasGrassSubstrate ? layer : { ...layer, density: 0 };
     });
     const plantRadius = Math.max(
@@ -682,6 +709,29 @@ export class PlanningNaturalVegetation {
         slopeDegrees: (Math.atan(Math.hypot(slopeX, slopeZ)) * 180) / Math.PI
       };
     };
+    if (cellHasFlowers) {
+      flowerFields.unshift({
+        scopeId: "",
+        ratePerM2: Math.max(
+          FLOWER_DEFAULTS.densityPerM2,
+          ...this.flowerRegions.map((region) => region.config.densityPerM2)
+        ),
+        at: (x, z) => {
+          const field = this.flowerCoverage,
+            n = field.resolution - 1;
+          const index =
+            Math.max(0, Math.min(n, Math.round((z / depth) * n))) * field.resolution +
+            Math.max(0, Math.min(n, Math.round((x / width) * n)));
+          const region = this.flowerRegions[field.ownership.samples[index] - 1];
+          if (!region || !field.flowers[index]) return;
+          return {
+            scopeId: region.id,
+            densityPerM2: (region.config.densityPerM2 * field.flowers[index]) / 255,
+            maxSlopeDegrees: region.config.maxSlopeDegrees
+          };
+        }
+      });
+    }
     return yield* compileNaturalVegetationCellSteps(request, this.assets, sample, {
       bounds: { min, max },
       anchors: nearbyAnchors,
@@ -696,28 +746,7 @@ export class PlanningNaturalVegetation {
             )
           : 1,
       populationAreas: {},
-      populationFields: {
-        零星野花: {
-          ratePerM2: cellHasFlowers
-            ? Math.max(FLOWER_DEFAULTS.densityPerM2, ...this.flowerRegions.map((region) => region.config.densityPerM2))
-            : 0,
-          at: (x, z) => {
-            const field = this.flowerCoverage,
-              n = field.resolution - 1;
-            const index =
-              Math.max(0, Math.min(n, Math.round((z / depth) * n))) * field.resolution +
-              Math.max(0, Math.min(n, Math.round((x / width) * n)));
-            const region = this.flowerRegions[field.ownership.samples[index] - 1];
-            if (!region || !field.flowers[index]) return;
-            return {
-              scopeId: region.id,
-              densityPerM2: (region.config.densityPerM2 * field.flowers[index]) / 255,
-              maxSlopeDegrees: region.config.maxSlopeDegrees,
-              ...(region.authored ? { authored: true } : {})
-            };
-          }
-        }
-      },
+      populationFields: { 零星野花: flowerFields },
       populationAssetWeights: { 零星野花: this.flowerAssetWeights }
     });
   }

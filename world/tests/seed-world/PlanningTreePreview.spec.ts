@@ -430,7 +430,7 @@ describe("immediate tree appearance", () => {
     expect((rDelete.plan.flowerRegions ?? []).some((region) => region.ownerId === brushId)).toBe(false);
   }, 60_000);
 
-  it("materializes authored flower-brush instances directly on a road and ignores natural exclusion/abundance scaling", async () => {
+  it("materializes overlapping authored flower brushes directly on a road", async () => {
     const { createTemplatePlanningDocument } = await import(
       "@galacean/engine-world-planning/spatial/WorldTemplateAuthoring"
     );
@@ -451,24 +451,24 @@ describe("immediate tree appearance", () => {
     );
 
     const doc = createTemplatePlanningDocument(432706310, "low-poly");
-    const brushId = "agent-road-center-flower-brush";
+    const brushIds = ["agent-road-center-flower-a", "agent-road-center-flower-b"];
     // Directly on the archway dirt road centerline (x≈512.5, z=514.3, r=1.2m -> entirely inside road width)
     const x = 512.5,
       z = 514.3,
       radiusMetres = 1.2;
     doc.authoredResources = [
       ...(doc.authoredResources ?? []),
-      {
-        resourceId: brushId,
-        resourceType: "vegetation-brush",
-        contentHash: "road-center-flower-hash",
-        properties: { category: "flower", distributionKind: "area", x, z, radiusMetres, densityScale: 1 }
-      }
+      ...brushIds.map((resourceId) => ({
+        resourceId,
+        resourceType: "vegetation-brush" as const,
+        contentHash: resourceId,
+        properties: { category: "flower" as const, distributionKind: "area" as const, x, z, radiusMetres, densityScale: 1 }
+      }))
     ];
     const generated = generatePlanningDocument(doc);
-    const createdRegion = (generated.plan.flowerRegions ?? []).find((region) => region.ownerId === brushId);
-    expect(createdRegion).toBeDefined();
-    expect(createdRegion!.authored).toBe(true);
+    const regions = generated.plan.flowerRegions!.filter((region) => brushIds.includes(region.ownerId));
+    expect(regions.map((region) => region.ownerId)).toEqual(brushIds);
+    expect(regions.every((region) => region.authored)).toBe(true);
 
     const native = Object.assign(Object.create(PlanningNaturalVegetationRuntime.prototype), {
       plan: generated.plan,
@@ -483,14 +483,16 @@ describe("immediate tree appearance", () => {
       population,
       native.buildPlantAssetsFromMetadata()
     );
-    let flowerCount = 0;
+    const flowers = new Map<string, number>();
     for (let cz = Math.floor((z - radiusMetres) / cell); cz <= Math.floor((z + radiusMetres) / cell); cz++) {
       for (let cx = Math.floor((x - radiusMetres) / cell); cx <= Math.floor((x + radiusMetres) / cell); cx++) {
         for (const plant of planner.compileCell(cx, cz).instances) {
-          if (plant.layerId === "零星野花" && plant.scopeId === createdRegion!.id) flowerCount++;
+          if (plant.layerId === "零星野花" && plant.scopeId) {
+            flowers.set(plant.scopeId, (flowers.get(plant.scopeId) ?? 0) + 1);
+          }
         }
       }
     }
-    expect(flowerCount).toBeGreaterThan(0);
+    for (const region of regions) expect(flowers.get(region.id) ?? 0).toBeGreaterThan(0);
   }, 60_000);
 });

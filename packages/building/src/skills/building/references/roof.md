@@ -2,7 +2,7 @@
 
 ## 欧式屋顶
 
-`roof` 参数决定屋顶形状，见[流程](planning.md)。修改已有建筑的屋顶高度、坡度或挑檐，见[修改已有建筑的屋顶高度、墙高或木墙](planning.md#修改已有建筑的屋顶高度墙高或木墙)（在唯一子节点 `group-node` 的 `BuildingGroupComponent.definition.shared.house.roof` 修改）。坡屋顶每个坡面是一个构件，坡面之间的斜脊和屋脊由连接规则派生。圆形房屋是圆锥屋顶。`roof.height` 为 0 时是平屋顶：一个屋面构件，`flat_rim` 为 0 时四周有女儿墙和城垛。圆屋顶和收成方顶的四坡屋顶自动加尖顶。
+`roof` 参数决定屋顶形状，见[流程](planning.md)。修改已有建筑的屋顶高度、坡度或挑檐，见[修改已有建筑的屋顶高度、墙高或木墙](planning.md)（在唯一子节点 `group-node` 的 `BuildingGroupComponent.definition.shared.house.roof` 修改）。坡屋顶每个坡面是一个构件，坡面之间的斜脊和屋脊由连接规则派生。圆形房屋是圆锥屋顶。`roof.height` 为 0 时是平屋顶：一个屋面构件，`flat_rim` 为 0 时四周有女儿墙和城垛。圆屋顶和收成方顶的四坡屋顶自动加尖顶。
 
 瓦片颜色用 `roof.color`（整数 0–12）。改颜色不改变放置和身份。
 

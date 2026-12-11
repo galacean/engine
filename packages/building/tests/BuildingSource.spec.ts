@@ -232,6 +232,20 @@ it("rejects misplaced component props, source references, and runtime instances 
     })
   ).toThrow(/cannot contain source reference "\$entity"/);
 
+  for (const reference of [{ $component: "c1" }, { $type: "Vector3" }, { $number: "Infinity" }]) {
+    expect(() => BuildingGroupComponent._validateSourceEdit({
+      definition: { ...validGroup, shared: { nested: reference } }
+    })).toThrow(/cannot contain source reference/);
+    expect(() => BuildingPartComponent._validateSourceEdit({
+      connections: [{ nested: reference }]
+    })).toThrow(/cannot contain source reference/);
+  }
+  expect(() => BuildingGroupComponent._validateSourceEdit({
+    definition: validGroup,
+    frame: { $entity: "frame-1" },
+    assetLibrary: { $ref: "Building/Units/building-kit.prefab" }
+  })).not.toThrow();
+
   // Runtime class instance (like a deserialized Entity holding closures) fails cleanly before structuredClone
   class FakeEntity {
     readonly fn = () => {};

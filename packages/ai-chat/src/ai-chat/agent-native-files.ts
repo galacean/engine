@@ -22,6 +22,9 @@ import type {
 } from "./agent-types";
 
 export const MAX_LOOKUP_EXECUTE_API_INPUTS = 12;
+const MAX_LOOKUP_EXPANDED_APIS = 24;
+const LOOKUP_HEADER = '<lookup_execute_api apis="">';
+const LOOKUP_END = "\n</lookup_execute_api>";
 
 const MAX_SINGLE_DEPENDENCY_BYTES = 16 * 1024;
 const MAX_INLINE_DEPENDENCY_BYTES = 18 * 1024;
@@ -664,7 +667,7 @@ export class AgentNativeFiles {
     const activeContents = this.activeReadContents?.();
     const encoder = new TextEncoder();
     const maxBytes = MAX_READ_RESULT_BYTES - 1024;
-    let totalBytes = 0;
+    let totalBytes = LOOKUP_HEADER.length + LOOKUP_END.length;
 
     type EmittedEntry = {
       api: string;
@@ -678,7 +681,12 @@ export class AgentNativeFiles {
     const notFound: string[] = [];
     const budgetOmittedApis: string[] = [];
     const omitted: OmittedDependency[] = [];
-    const seenRequested = new Set<string>();
+    const blockSize = (api: string, path: string, numbered: string) => {
+      const headerSize = emitted.some((entry) => entry.api === api)
+        ? 0
+        : encoder.encode(api).byteLength + (emitted.length ? 2 : 0);
+      return headerSize + encoder.encode(declarationBlock(path, numbered)).byteLength;
+    };
 
     const tryEmitModule = (apiLabel: string, mod: AgentApiDeclarationModule, trackAlreadyPresent: boolean): boolean => {
       const modPath = pathById.get(mod.id)!;
@@ -689,7 +697,7 @@ export class AgentNativeFiles {
         return false;
       }
       const rawBytes = encoder.encode(modSource).byteLength;
-      const blockBytes = encoder.encode(numbered).byteLength + modPath.length + 64;
+      const blockBytes = blockSize(apiLabel, modPath, numbered);
       if (blockBytes > maxBytes) {
         omitted.push({ path: modPath, bytes: rawBytes, reason: "size" });
         return false;
@@ -704,18 +712,9 @@ export class AgentNativeFiles {
       return true;
     };
 
-    const expandedApis: string[] = [];
-    for (const rawName of rawApis) {
-      for (const candidate of expandLookupApiSpec(rawName)) {
-        if (expandedApis.length >= 24) break;
-        if (candidate && !seenRequested.has(candidate)) {
-          seenRequested.add(candidate);
-          expandedApis.push(candidate);
-        }
-      }
-    }
-
-    for (const apiName of expandedApis) {
+    const expandedApis = [...new Set(rawApis.flatMap(expandLookupApiSpec))];
+    const overflow = Math.max(0, expandedApis.length - MAX_LOOKUP_EXPANDED_APIS);
+    for (const apiName of expandedApis.slice(0, MAX_LOOKUP_EXPANDED_APIS)) {
       const nativeMatch = apiName.match(/^editor\.([a-zA-Z_][a-zA-Z0-9_]*)(?:\.([a-zA-Z_][a-zA-Z0-9_]*))?$/);
       if (nativeMatch) {
         const [, ns, method] = nativeMatch;
@@ -740,7 +739,7 @@ export class AgentNativeFiles {
         if (alreadyCovered) {
           alreadyPresent.push(apiName);
         } else {
-          const blockBytes = encoder.encode(numbered).byteLength + slicePath.length + 64;
+          const blockBytes = blockSize(apiName, slicePath, numbered);
           if (blockBytes > maxBytes) {
             omitted.push({ path: nativeApiPath, bytes: encoder.encode(nativeApiSource).byteLength, reason: "size" });
           } else if (totalBytes + blockBytes > maxBytes) {
@@ -788,7 +787,7 @@ export class AgentNativeFiles {
       const headerApis = [...new Set(emitted.map((entry) => entry.api))];
       content = `<lookup_execute_api apis="${headerApis.join(", ")}">`;
       for (const entry of emitted) {
-        content += `\n<dependency path="${entry.path}">\n${entry.numbered}\n</dependency>`;
+        content += declarationBlock(entry.path, entry.numbered);
       }
       const inlineBudgetLimit = MAX_READ_RESULT_BYTES - 1024 - OMITTED_FOOTER_RESERVE_BYTES;
       let inlinedNativeDeps = false;
@@ -799,7 +798,7 @@ export class AgentNativeFiles {
             !inlinedNativeDeps &&
             nativeApiPath &&
             nativeApiSource &&
-            /\b(?:GalaceanSource\w*|GalaceanAssetRef|QueryPage)\b/.test(entry.source)
+            /\b(?:GalaceanSource\w*|GalaceanAssetRef)\b/.test(entry.source)
           ) {
             inlinedNativeDeps = true;
             const deps = this.collectInlineDependencies(files, snapshot, nativeApiPath, content, {
@@ -933,7 +932,9 @@ export class AgentNativeFiles {
       content = content ? `${content}${omittedBlock}` : omittedBlock.trimStart();
     }
 
+    if (emitted.length) content += LOOKUP_END;
     const notes: string[] = [];
+    if (overflow) notes.push(`${overflow} API names omitted after expanding groups. Re-query in smaller batches.`);
     if (budgetOmittedApis.length) {
       notes.push(`Omitted due to response budget (re-query with lookup_execute_api): ${budgetOmittedApis.join(", ")}`);
     }
@@ -944,7 +945,10 @@ export class AgentNativeFiles {
       notes.push(`Not found in execute API declarations: ${notFound.join(", ")}`);
     }
     if (notes.length) {
-      content = content ? `${content}\n<lookup_notes>\n${notes.join("\n")}\n</lookup_notes>` : notes.join("\n");
+      const start = content ? "\n<lookup_notes>\n" : "";
+      const end = content ? "\n</lookup_notes>" : "";
+      const remaining = MAX_READ_RESULT_BYTES - encoder.encode(content).byteLength - start.length - end.length;
+      content += start + fitLookupNotes(notes.join("\n"), remaining) + end;
     }
 
     return this.success(
@@ -960,6 +964,19 @@ export class AgentNativeFiles {
       content || "No matching execute API declarations found."
     );
   }
+}
+
+function declarationBlock(path: string, numbered: string): string {
+  return `\n<dependency path="${path}">\n${numbered}\n</dependency>`;
+}
+
+function fitLookupNotes(notes: string, byteLimit: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(notes).byteLength <= byteLimit) return notes;
+  const suffix = "\n[Additional lookup notes omitted due to response budget.]";
+  const buffer = new Uint8Array(Math.max(0, byteLimit - suffix.length));
+  const { written } = encoder.encodeInto(notes, buffer);
+  return new TextDecoder().decode(buffer.subarray(0, written)) + suffix;
 }
 
 function expandLookupApiSpec(raw: string): string[] {
@@ -995,11 +1012,11 @@ function extractNamedTypeBlock(source: string, kind: "interface" | "type", name:
     const match = source.match(new RegExp(`^[ \\t]*type\\s+${name}\\b[^;]*;`, "m"));
     return match ? match[0].trim() : null;
   }
-  const match = source.match(new RegExp(`^[ \\t]*interface\\s+${name}\\s*\\{`, "m"));
+  const match = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+(${name}(?:<[^>]+>)?)\\s*\\{`, "m"));
   if (!match || match.index === undefined) return null;
   const openIdx = source.indexOf("{", match.index);
   const body = extractBraceBlock(source, openIdx);
-  return body ? `interface ${name} ${body}` : null;
+  return body ? `interface ${match[1]} ${body}` : null;
 }
 
 function extractMethodDeclarations(blockBody: string, method: string): string[] {
@@ -1107,21 +1124,21 @@ function extractNativeApiSlice(nativeApiSource: string, ns: string, method?: str
     const openIdx = nativeApiSource.indexOf("{", inlineMatch.index);
     const body = extractBraceBlock(nativeApiSource, openIdx);
     if (!body) return null;
-    if (!method) {
-      const header = inlineConstMatch ? `const ${ns}: ${body};` : `namespace ${ns} ${body}`;
-      return `declare global { namespace editor {\n${header}\n} }`;
-    }
     const inner = body.slice(1, -1);
-    const methods = extractMethodDeclarations(inner, method);
-    if (!methods.length) return null;
-    if (ns === "component" && method === "query") {
-      methods.unshift("interface RegisteredComponentEditors {}");
-    }
-    const siblingComment = formatSiblingMethodsComment(ns, extractMethodNames(inner), method);
+    const methods = method ? extractMethodDeclarations(inner, method) : [inner.trimEnd()];
+    if (method && !methods.length) return null;
+    if (ns === "component" && method === "query") methods.unshift("interface RegisteredComponentEditors {}");
+    const declarations = methods.join("\n");
     const blockHeader = inlineConstMatch
-      ? `const ${ns}: {\n${methods.join("\n")}\n};`
-      : `namespace ${ns} {\n${methods.join("\n")}\n}`;
-    return `// Exact slice: editor.${ns}.${method}${siblingComment}\ndeclare global { namespace editor {\n${blockHeader}\n} }`;
+      ? `const ${ns}: {\n${declarations}\n};`
+      : `namespace ${ns} {\n${declarations}\n}`;
+    const page = /\bQueryPage\b/.test(declarations)
+      ? extractNamedTypeBlock(nativeApiSource, "interface", "QueryPage")
+      : null;
+    const helpers = page ? `\n${page}` : "";
+    const siblingComment = method ? formatSiblingMethodsComment(ns, extractMethodNames(inner), method) : "";
+    const label = method ? `// Exact slice: editor.${ns}.${method}${siblingComment}\n` : "";
+    return `${label}declare global { namespace editor {\n${blockHeader}\n} }${helpers}`;
   }
 
   // 2. Interface-typed form: `const asset: AgentTools.NativeAssetApi;` / `const history: AgentTools.NativeHistoryApi;`

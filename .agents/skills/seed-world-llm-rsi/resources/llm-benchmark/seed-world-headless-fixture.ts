@@ -91,7 +91,7 @@ import type {
   SeedWorldSpatialTarget
 } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort.ts";
 import { SeedWorldAgentApplication } from "../../../demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts";
-import { createSeedWorldEngineDraft } from "../../../demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts";
+import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../../../demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts";
 import { createSeedWorldWaterAgentKnowledge } from "../../../demos/seed-world/agent-adapter/SeedWorldKnowledge.ts";
 import * as planningResources from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningResources.ts";
 import type { SeedWorldPlanningService } from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningService.ts";
@@ -1257,11 +1257,14 @@ export async function createHeadlessSeedWorldFixture(options: {
       };
     },
     readTerrainPatchConstraints: () => ({ heightSampleSpacingMetres: 2, minimumRadiusMetres: 2 * Math.SQRT2 * 2 }),
-    teleport: ({ x, z, heightOffset }) => {
-      const y = syntheticHeightAt(x, z) + heightOffset;
-      liveState = { ...liveState, camera: { ...liveState.camera, position: [x, y, z] } };
-      teleports.push({ x, y, z, heightOffset });
-      return { cameraPosition: [x, y, z] };
+    teleport: (input) => {
+      const camera = liveState.camera;
+      const { x, z, heightOffset } = input;
+      const projected = projectSeedWorldTeleport(input, camera, camera.orbitTarget ?? [0, 0, 0], effectiveHeightAt(x, z));
+      liveState = { ...liveState, camera: { ...camera, position: projected.cameraPosition, forward: projected.cameraForward,
+        ...(camera.mode === "orbit" ? { orbitTarget: projected.orbitTarget } : {}) } };
+      teleports.push({ x, y: projected.cameraPosition[1], z, heightOffset });
+      return projected;
     },
     updateEnvironment: async (input) => {
       applyEnvironmentPatch(input as Record<string, unknown>);
@@ -1284,13 +1287,8 @@ export async function createHeadlessSeedWorldFixture(options: {
             previous: { timeHours: current.lighting.timeHours, transitionDuration: 0, waitForIbl: false }
           };
         },
-        teleport: ({ x, z, heightOffset }) => {
-          const groundY = syntheticHeightAt(x, z);
-          const y = groundY + heightOffset;
-          liveState = { ...liveState, camera: { ...liveState.camera, position: [x, y, z] } };
-          teleports.push({ x, y, z, heightOffset });
-          return { cameraPosition: [x, y, z], navigationSurfaceHeight: groundY };
-        },
+        teleport: (input, camera, ground) =>
+          projectSeedWorldTeleport(input, camera, camera.orbitTarget ?? [0, 0, 0], ground ?? effectiveHeightAt(input.x, input.z)),
         restoreCamera: (cam) => {
           liveState = { ...liveState, camera: structuredClone(cam) };
         },

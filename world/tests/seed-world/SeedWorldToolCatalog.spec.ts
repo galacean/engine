@@ -631,7 +631,7 @@ describe("Seed World final API contracts", () => {
     expect(sourceForEntry("vegetation.create")).toContain("相同位置的重复笔刷会叠加覆盖");
     expect(sourceForEntry("vegetation.update")).toContain("realizedPlantCount: number | null");
     expect(sourceForEntry("vegetation.update")).toContain(
-      'update<M extends "apply" | "preview" = "apply">(input: ('
+      'executionMode: "preview" }): Promise<VegetationUpdatePreviewOutcome>'
     );
     expect(entries.has("AssetMutationResult")).toBe(false);
     expect(sourceForEntry("atmosphere.get")).toContain("windSpeed: number");

@@ -691,6 +691,8 @@ export interface SeedWorldLiveState {
     readonly mode: SeedWorldCameraMode;
     readonly position: readonly [number, number, number];
     readonly forward: readonly [number, number, number];
+    /** World-space orbit focus, present on newer orbit snapshots. */
+    readonly orbitTarget?: readonly [number, number, number];
     /** Metres; optional for older saved camera snapshots and hosts without grounded navigation. */
     readonly navigation?: { readonly eyeHeight: number; readonly verticalOffset: number };
   };

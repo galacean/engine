@@ -376,19 +376,20 @@ it("inlines 13KB dependencies under the 16KB cap and reports omitted dependencie
 });
 
 it("keeps structured omittedDependencies aligned with rendered lines when trimmed by byte budget", async () => {
+  const longNameSuffix = "q".repeat(28);
   const filler = (prefix: string, lines: number) =>
     Array.from({ length: lines }, (_, i) => `export type ${prefix}_${i} = "${"x".repeat(48)}";`).join("\n");
   const rootSource =
-    `// ${"p".repeat(300)}\n` +
+    `// ${"p".repeat(44)}\n` +
     'import "./bigInlined";\nimport "./midInlined";\n' +
-    Array.from({ length: 12 }, (_, i) => `import "./huge${i}";`).join("\n") +
+    Array.from({ length: 12 }, (_, i) => `import "./huge${i}${longNameSuffix}";`).join("\n") +
     "\n" +
-    filler("R", 159);
+    filler("R", 158);
   const modules = [
     { id: "declare/native/bigInlined.d.ts", source: filler("INL", 190), imports: [] },
     { id: "declare/native/midInlined.d.ts", source: filler("MID", 45), imports: [] },
     ...Array.from({ length: 12 }, (_, i) => ({
-      id: `declare/native/huge${i}.d.ts`,
+      id: `declare/native/huge${i}${longNameSuffix}.d.ts`,
       source: filler(`H${i}`, 250),
       imports: []
     })),
@@ -398,7 +399,7 @@ it("keeps structured omittedDependencies aligned with rendered lines when trimme
       imports: [
         "declare/native/bigInlined.d.ts",
         "declare/native/midInlined.d.ts",
-        ...Array.from({ length: 12 }, (_, i) => `declare/native/huge${i}.d.ts`)
+        ...Array.from({ length: 12 }, (_, i) => `declare/native/huge${i}${longNameSuffix}.d.ts`)
       ]
     }
   ];
@@ -421,6 +422,7 @@ it("keeps structured omittedDependencies aligned with rendered lines when trimme
   expect(renderedPaths.length).toBeGreaterThan(0);
   expect(renderedPaths.length).toBeLessThan(12);
   expect(structuredOmitted).toEqual(renderedPaths);
+  expect(Buffer.byteLength(outcome.content, "utf8")).toBeLessThan(32 * 1024);
   expect(omittedBlock).toContain(`(+${12 - renderedPaths.length} more omitted dependencies)`);
 });
 

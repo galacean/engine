@@ -65,7 +65,7 @@ import type { SeedWorldHydrologyArtifactV1 } from "@galacean/engine-world-planni
 import { SEED_WORLD_PRIMARY_OCEAN_SCENE_BODY_ID_V1 } from "@galacean/engine-world-planning/runtime/hydrology-v1/SeedWorldWaterRuntimeBridgeV1";
 import { SeedWorldLandCover, type SeedWorldPoint } from "@galacean/engine-world-planning/world/SeedWorldPlanner";
 import type { SeedWorldRuntimePlan as SeedWorldPlan } from "@galacean/engine-world-planning/world/SeedWorldRuntimePlan";
-import { createSeedWorldEngineDraft } from "../SeedWorldEngineDraft.ts";
+import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../SeedWorldEngineDraft.ts";
 
 const IBL_WAIT_TIMEOUT_MILLISECONDS = 70_000;
 const ENVIRONMENT_TRANSITION_GRACE_MILLISECONDS = 5_000;
@@ -224,7 +224,7 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
           weather = projected.weather;
           return projected;
         },
-        teleport: (input) => this._previewTeleport(input),
+        teleport: (input, camera, ground) => this._previewTeleport(input, camera, ground),
         restoreCamera: (snapshot) => {
           const { camera, navigation, orbit } = this._requireContext();
           const current = camera.entity.transform.worldPosition;
@@ -237,7 +237,9 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
           }
           camera.entity.transform.setWorldPosition(x, y, z);
           camera.entity.transform.lookAt(new Vector3(x + fx * 36, y + fy * 36, z + fz * 36));
-          if (snapshot.mode === "orbit") orbit.target.set(x + fx * distance, y + fy * distance, z + fz * distance);
+          if (snapshot.mode === "orbit") {
+            orbit.target.set(...(snapshot.orbitTarget ?? [x + fx * distance, y + fy * distance, z + fz * distance] as const));
+          }
           navigation.synchronizeView();
         },
         validateMount: () => {
@@ -353,47 +355,20 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
     };
   }
 
-  private _previewTeleport(input: Readonly<SeedWorldTeleportInput>) {
-    const { plan, fields, cameraMode, camera, orbit, navigation } = this._requireContext();
-    const surface = this._options.sampleNavigationHeight(plan, fields, input.x, input.z);
+  private _previewTeleport(
+    input: Readonly<SeedWorldTeleportInput>,
+    camera: SeedWorldLiveState["camera"],
+    ground?: number
+  ) {
+    const { plan, fields, orbit, navigation } = this._requireContext();
+    const surface = ground ?? this._options.sampleNavigationHeight(plan, fields, input.x, input.z);
     if (surface === undefined) throw new RangeError("传送坐标位于 Seed World 边界之外");
-    const previous = camera.entity.transform.worldPosition;
-    const eyeY = surface + input.heightOffset;
-    const hasOrientation =
-      input.lookAt !== undefined || input.headingDegrees !== undefined || input.pitchDegrees !== undefined;
-    const referenceOrigin: readonly [number, number, number] =
-      cameraMode === "orbit" ? [input.x, surface, input.z] : [input.x, eyeY, input.z];
-    const cameraForward = resolveTeleportForward(camera.entity.transform.worldForward, referenceOrigin, input);
-    let cameraPosition: [number, number, number];
-    if (cameraMode === "orbit") {
-      if (hasOrientation) {
-        const distance = Math.max(1, Vector3.distance(previous, orbit.target));
-        cameraPosition = [
-          input.x - cameraForward[0] * distance,
-          surface - cameraForward[1] * distance,
-          input.z - cameraForward[2] * distance
-        ];
-      } else {
-        cameraPosition = [
-          input.x + previous.x - orbit.target.x,
-          surface + previous.y - orbit.target.y,
-          input.z + previous.z - orbit.target.z
-        ];
-      }
-    } else {
-      cameraPosition = [input.x, eyeY, input.z];
-    }
+    const projected = projectSeedWorldTeleport(input, camera, camera.orbitTarget ?? [orbit.target.x, orbit.target.y, orbit.target.z], surface);
     return {
-      mode: cameraMode,
-      requested: { ...input },
-      navigationSurfaceHeight: surface,
-      cameraPosition,
-      cameraForward,
-      ...(cameraMode !== "orbit" && navigation?.groundCollision && !navigation.locomotionOwner
+      ...projected,
+      ...(camera.mode !== "orbit" && navigation?.groundCollision && !navigation.locomotionOwner
         ? { navigation: { eyeHeight: input.heightOffset, verticalOffset: 0 } }
-        : {}),
-      orbitTarget:
-        cameraMode === "orbit" ? [input.x, surface, input.z] : [orbit.target.x, orbit.target.y, orbit.target.z]
+        : {})
     };
   }
 
@@ -539,6 +514,7 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
         mode: cameraMode,
         position: [cameraPosition.x, cameraPosition.y, cameraPosition.z],
         forward: [cameraForward.x, cameraForward.y, cameraForward.z],
+        ...(cameraMode === "orbit" ? { orbitTarget: [context.orbit.target.x, context.orbit.target.y, context.orbit.target.z] } : {}),
         ...(context.navigation
           ? {
               navigation: { eyeHeight: context.navigation.eyeHeight, verticalOffset: context.navigation.verticalOffset }
@@ -972,56 +948,31 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
     const { plan, fields, cameraMode, camera, navigation, orbit } = this._requireContext();
     const surface = this._options.sampleNavigationHeight(plan, fields, input.x, input.z);
     if (surface === undefined) throw new RangeError("传送坐标位于 Seed World 边界之外");
-    const hasOrientation =
-      input.lookAt !== undefined || input.headingDegrees !== undefined || input.pitchDegrees !== undefined;
-    let cameraForward: readonly [number, number, number];
+    const transform = camera.entity.transform;
+    const position = transform.worldPosition;
+    const forward = transform.worldForward;
+    const projected = projectSeedWorldTeleport(input, {
+      mode: cameraMode,
+      position: [position.x, position.y, position.z],
+      forward: [forward.x, forward.y, forward.z]
+    }, [orbit.target.x, orbit.target.y, orbit.target.z], surface);
+    const [x, y, z] = projected.cameraPosition;
+    transform.setWorldPosition(x, y, z);
     if (cameraMode === "orbit") {
-      const cameraPosition = camera.entity.transform.worldPosition;
-      cameraForward = resolveTeleportForward(camera.entity.transform.worldForward, [input.x, surface, input.z], input);
-      if (hasOrientation) {
-        const distance = Math.max(1, Vector3.distance(cameraPosition, orbit.target));
-        orbit.target.set(input.x, surface, input.z);
-        camera.entity.transform.setWorldPosition(
-          input.x - cameraForward[0] * distance,
-          surface - cameraForward[1] * distance,
-          input.z - cameraForward[2] * distance
-        );
-      } else {
-        const offset = new Vector3(
-          cameraPosition.x - orbit.target.x,
-          cameraPosition.y - orbit.target.y,
-          cameraPosition.z - orbit.target.z
-        );
-        orbit.target.set(input.x, surface, input.z);
-        camera.entity.transform.setWorldPosition(input.x + offset.x, surface + offset.y, input.z + offset.z);
-      }
-      camera.entity.transform.lookAt(orbit.target);
-      navigation.synchronizeView();
+      orbit.target.set(...projected.orbitTarget);
+      transform.lookAt(orbit.target);
     } else {
-      const eyeY = surface + input.heightOffset;
-      cameraForward = resolveTeleportForward(camera.entity.transform.worldForward, [input.x, eyeY, input.z], input);
-      camera.entity.transform.setWorldPosition(input.x, eyeY, input.z);
       if (navigation.groundCollision && !navigation.locomotionOwner) {
-        // Ground contact runs every frame: persist the requested clearance in
-        // its owner instead of returning a camera height that lasts one frame.
+        // Ground contact consumes the clearance on the next frame.
         navigation.setVerticalOffset(0);
         navigation.setEyeHeight(input.heightOffset);
       }
-      camera.entity.transform.lookAt(
-        new Vector3(input.x + cameraForward[0] * 36, eyeY + cameraForward[1] * 36, input.z + cameraForward[2] * 36)
-      );
-      navigation.synchronizeView();
+      const [fx, fy, fz] = projected.cameraForward;
+      transform.lookAt(new Vector3(x + fx * 36, y + fy * 36, z + fz * 36));
     }
-    const position = camera.entity.transform.worldPosition;
+    navigation.synchronizeView();
     this._options.setStatus?.(`AI teleport (${Math.round(input.x)}, ${surface.toFixed(1)}, ${Math.round(input.z)})`);
-    return Object.freeze({
-      mode: cameraMode,
-      requested: Object.freeze({ ...input }),
-      navigationSurfaceHeight: surface,
-      cameraPosition: Object.freeze([position.x, position.y, position.z] as const),
-      cameraForward: Object.freeze([...cameraForward] as const),
-      orbitTarget: Object.freeze([orbit.target.x, orbit.target.y, orbit.target.z] as const)
-    });
+    return projected;
   }
 
   async updateEnvironment(input: Readonly<SeedWorldEnvironmentUpdateInput>, signal: AbortSignal): Promise<unknown> {
@@ -1985,50 +1936,4 @@ function freezeJsonObject(value: Readonly<Record<string, unknown>>): Readonly<Re
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
-}
-
-const MAX_TELEPORT_PITCH_RAD = (85 * Math.PI) / 180;
-
-function resolveTeleportForward(
-  currentForward: Readonly<{ x: number; y: number; z: number }>,
-  origin: readonly [number, number, number],
-  input: Readonly<SeedWorldTeleportInput>
-): readonly [number, number, number] {
-  const currentLength = Math.hypot(currentForward.x, currentForward.y, currentForward.z);
-  const fallback: readonly [number, number, number] =
-    currentLength > 1e-8
-      ? [currentForward.x / currentLength, currentForward.y / currentLength, currentForward.z / currentLength]
-      : [0, 0, -1];
-  if (input.lookAt === undefined && input.headingDegrees === undefined && input.pitchDegrees === undefined) {
-    return fallback;
-  }
-  const currentHorizontal = Math.hypot(fallback[0], fallback[2]);
-  const currentHeadingRad = currentHorizontal > 1e-8 ? Math.atan2(fallback[0], -fallback[2]) : 0;
-  const currentPitchRad = Math.max(
-    -MAX_TELEPORT_PITCH_RAD,
-    Math.min(MAX_TELEPORT_PITCH_RAD, Math.atan2(fallback[1], currentHorizontal))
-  );
-  const clampPitchRad = (rad: number) => Math.max(-MAX_TELEPORT_PITCH_RAD, Math.min(MAX_TELEPORT_PITCH_RAD, rad));
-  let headingRad: number;
-  let pitchRad: number;
-  if (input.lookAt !== undefined) {
-    const dx = input.lookAt[0] - origin[0];
-    const dy = input.lookAt[1] - origin[1];
-    const dz = input.lookAt[2] - origin[2];
-    const horizontal = Math.hypot(dx, dz);
-    headingRad = horizontal > 1e-6 ? Math.atan2(dx, -dz) : currentHeadingRad;
-    pitchRad =
-      input.pitchDegrees !== undefined
-        ? clampPitchRad((input.pitchDegrees * Math.PI) / 180)
-        : horizontal > 1e-6
-          ? clampPitchRad(Math.atan2(dy, horizontal))
-          : currentPitchRad;
-  } else {
-    headingRad =
-      input.headingDegrees !== undefined ? (input.headingDegrees * Math.PI) / 180 : currentHeadingRad;
-    pitchRad =
-      input.pitchDegrees !== undefined ? clampPitchRad((input.pitchDegrees * Math.PI) / 180) : currentPitchRad;
-  }
-  const cosPitch = Math.cos(pitchRad);
-  return [Math.sin(headingRad) * cosPitch, Math.sin(pitchRad), -Math.cos(headingRad) * cosPitch];
 }
