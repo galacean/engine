@@ -1,0 +1,16 @@
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 453-474,482,489-507,752-758,805-807,1152-1153,1365-1397
+tests/src/core/ModelMesh.test.ts
+  h_dd004f51a3e5ec 713-877
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "78cc98735629e26d4300b744a95f9af9a0311c07",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

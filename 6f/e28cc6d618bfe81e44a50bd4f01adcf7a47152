@@ -1,0 +1,46 @@
+docs/en/physics/collider/event.mdx
+  h_dd004f51a3e5ec 81-85
+docs/zh/physics/collider/event.mdx
+  h_dd004f51a3e5ec 80-82
+packages/core/src/Engine.ts
+  h_dd004f51a3e5ec 74,322,339,499,635
+packages/core/src/input/pointer/PointerManager.ts
+  h_dd004f51a3e5ec 119
+packages/core/src/physics/BoxCollider.ts
+  h_dd004f51a3e5ec 48
+packages/core/src/physics/CapsuleCollider.ts
+  h_dd004f51a3e5ec 118
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 188,443,471
+packages/core/src/physics/MeshCollider.ts
+  h_dd004f51a3e5ec 202
+packages/core/src/physics/PhysicsMaterial.ts
+  h_dd004f51a3e5ec 120-121,124
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 246-247,250
+packages/core/src/physics/PlaneCollider.ts
+  h_dd004f51a3e5ec 33
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 410,590
+packages/core/src/physics/SphereCollider.ts
+  h_dd004f51a3e5ec 36
+packages/core/src/postProcess/PostProcess.ts
+  h_dd004f51a3e5ec 42
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 1691-1693
+tests/src/core/physics/Joint.test.ts
+  h_dd004f51a3e5ec 599
+tests/src/core/physics/PhysicsMaterialLifetime.test.ts
+  h_dd004f51a3e5ec 157-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6fe28cc6d618bfe81e44a50bd4f01adcf7a47152",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

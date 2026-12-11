@@ -1,0 +1,39 @@
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  s_ab985200ab0506::t_e5e68c311000dd 4,11,34-35
+packages/core/src/animation/animationCurve/AnimationFloatArrayCurve.ts
+  s_ab985200ab0506::t_e5e68c311000dd 4,11,45-46
+packages/core/src/animation/internal/AnimationCurvePack.ts
+  s_ab985200ab0506::t_e5e68c311000dd 22,62-63
+packages/core/src/animation/animationCurve/AnimationComponentCurve.ts
+  s_ab985200ab0506::t_eb1b894894cd80 7
+  s_ab985200ab0506::t_e5e68c311000dd 6,15-16,39-41,45,48-49,53-55,59-61,70-71,156-178
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_ab985200ab0506::t_eb1b894894cd80 90-91,95-96,133
+  s_ab985200ab0506::t_e5e68c311000dd 1-89,92-94,97-132,134-143
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  s_ab985200ab0506::t_e5e68c311000dd 15-16
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_ab985200ab0506::t_e5e68c311000dd 91
+  s_ab985200ab0506::t_69c7ed7daf668d 92
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  s_ab985200ab0506::t_e5e68c311000dd 47
+  s_ab985200ab0506::t_346cb80ff81143 48
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  s_ab985200ab0506::t_0e9be107bfe0c7 15-16,18-21,24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f3977f6da3a298c17ae5222276cc4bf160db49c8",
+  "prompts": {},
+  "sessions": {
+    "s_ab985200ab0506": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b1c-8583-7ff1-9d2f-d82ace160848",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

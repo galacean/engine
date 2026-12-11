@@ -1,0 +1,40 @@
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 48
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 64-69
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 191,194,203,206,209,226,240,243,245-248,252,254,260,263-264
+  s_a20fbf413cca3c::t_7b9d1b7a1f8588 265
+tests/src/core/Animator.test.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 3,7,9,29,1692,1701,1722,1724-1785,1813,1855-1907
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 4,15-18,20-27,29,32-35,37,39,42,46,48,53,55-66,69-70,73-80,96,98-99,105,111-115,117-123,128,130,135-137,139-145,150,155,160,165,168-175,177,190-196
+  s_a20fbf413cca3c::t_e55ef5e70f0b3a 197-198
+tests/src/loader/PrefabResource.test.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 88-95,107-109,112-114,585,589-590,606,613,621
+tests/src/loader/SceneFormatV2.test.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 20
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 47,142-151,173-181,183-193,195-207,209
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  s_a20fbf413cca3c::t_7ef0ad2e4be21e 48-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9ba435004eb021ced4956d90fa350d0e1112f638",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7ef0ad2e4be21e": 127
+  }
+}

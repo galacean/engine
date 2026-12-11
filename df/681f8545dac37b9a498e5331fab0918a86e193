@@ -1,0 +1,25 @@
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_b99eeef5573685 151,161
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_b99eeef5573685 15,51-55,57-61,63-69,71,73-75,78-83,85-90,92-97,99,101-103,105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "df681f8545dac37b9a498e5331fab0918a86e193",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b99eeef5573685": 228,
+    "t_e34f60511d7f39": 224
+  }
+}

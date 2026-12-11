@@ -1,0 +1,25 @@
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  s_ab985200ab0506::t_bac6b5d050dae1 196-204
+  s_ab985200ab0506::t_09afef47795164 29,54,56,59-84,86-99,101-104,106-107,110-111,129-130,153,159,162-163,167-170,172-175,178-179,182,190-195,207-220
+  s_ab985200ab0506::t_5798193633bd98 13
+tests/src/loader/GLTFLoader.test.ts
+  s_ab985200ab0506::t_96da21155c120f 740-743,753-757
+  s_ab985200ab0506::t_09afef47795164 784,806,826-827,860-863,886,897,926,960-963,1810
+  s_ab985200ab0506::t_4e38e601629b8d 281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "dfa1c9c6b05f659ef6734168ea70b2dfff007d8b",
+  "prompts": {},
+  "sessions": {
+    "s_ab985200ab0506": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b1c-8583-7ff1-9d2f-d82ace160848",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

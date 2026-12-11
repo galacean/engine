@@ -1,0 +1,44 @@
+docs/en/physics/collider/overview.mdx
+  h_dd004f51a3e5ec 71,77-78
+docs/zh/physics/collider/overview.mdx
+  h_dd004f51a3e5ec 71,75-79
+packages/core/src/physics/CapsuleCollider.ts
+  h_dd004f51a3e5ec 15-16,23,40
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 36-37,169,202,213
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 81-82,206-209,211,264-265,293,296-303,426,477,480-482,503,517-519,521,527,532
+packages/core/src/physics/MeshCollider.ts
+  h_dd004f51a3e5ec 44,46,48,64,69,77-82,93,123,143,154-155,157-158,161-163,165-171,208
+packages/core/src/physics/PhysicsMaterial.ts
+  h_dd004f51a3e5ec 2,19-25,36-37,44-47,55-56,63,71-72,79
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 154-155,158-168,236,243-245,448-493,519-520,525-526,638-686,715-716,721-722
+packages/core/src/physics/PhysicsUtils.ts
+  h_dd004f51a3e5ec 16-20
+packages/core/src/physics/SphereCollider.ts
+  h_dd004f51a3e5ec 11,15
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 21,524,1189,1192,1195,1211,1232,1825-1915
+tests/src/core/physics/Collision.test.ts
+  h_dd004f51a3e5ec 329,331,333
+tests/src/core/physics/MeshCollider.test.ts
+  h_dd004f51a3e5ec 600-601,603-608,616-617,622,721-724,726-729,1126,1131-1132
+tests/src/core/physics/PhysicsMaterial.test.ts
+  h_dd004f51a3e5ec 765-797
+tests/src/core/physics/PhysicsScene.test.ts
+  h_dd004f51a3e5ec 395,397-405,1568-1586,1875-1893
+tests/src/core/physics/RigidbodyOwnership.test.ts
+  h_dd004f51a3e5ec 1026
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "47c4ce156d5b8382d3d2cea3552cb53f61aec24f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

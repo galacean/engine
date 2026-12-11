@@ -1,0 +1,34 @@
+packages/world-planning/src/agent-adapter/ports/SeedWorldEnginePort.ts
+  h_433b01aec45ff7 768-776,839,860
+world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
+  h_433b01aec45ff7 1180-1191,1193,1197-1200
+world/demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts
+  h_433b01aec45ff7 4,16-21,76-82,84,87,90
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  h_433b01aec45ff7 4,184,1031
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/spatial.teleport.d.ts
+  h_433b01aec45ff7 13-15,22-27,30
+world/demos/seed-world/agent-adapter/runtime/SeedWorldRuntimeEnginePort.ts
+  h_433b01aec45ff7 36,356,361-385,391,971,975-977,980-997,1002,1011,1022,1989-2034
+world/demos/seed-world/agent-adapter/skills/spatial/SKILL.md
+  h_433b01aec45ff7 34
+world/demos/seed-world/agent-adapter/tools/spatial-tools.ts
+  h_433b01aec45ff7 166-180,292-294
+world/demos/seed-world/agent-adapter/tools/tool-contract.ts
+  h_433b01aec45ff7 606-609
+world/tests/seed-world/SeedWorldAgentApplication.spec.ts
+  h_433b01aec45ff7 1496-1513
+world/tests/seed-world/SeedWorldRuntimeEnginePort.spec.ts
+  h_433b01aec45ff7 121-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c9cd1295848c96a4baf77688f74b597813eb7b2c",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

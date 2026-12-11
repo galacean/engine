@@ -1,0 +1,21 @@
+packages/core/src/animation/animationCurve/AnimationComponentCurve.ts
+  s_a20fbf413cca3c::t_ed7bbc3a5aa45e 10-12,25-27,36-38,43-45,51-53,62-64,70-72,78-80,171-186
+tests/src/core/AnimationCurve.test.ts
+  s_a20fbf413cca3c::t_d148b10051bf56 76,360,427,436,453,588
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "426b181510dadaf6e3ef24f174d291d46e8b5b85",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

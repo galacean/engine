@@ -1,0 +1,100 @@
+tests/src/core/SceneManagerLoadScene.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 1-448
+packages/core/src/asset/ResourceManager.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 45,157-163,165,228-234,329,363-380,382-386,388-392,394,396-400,402-409,412-413,415-431,434-437,439-443,445,447-453,455-467
+tests/src/core/Transform.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 104,585-591,593
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 1-803
+tests/src/loader/PrefabResource.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 88-95,107-109,112-114,585,589-590,606,613,621
+packages/core/src/renderingHardwareInterface/RenderBufferStoreAction.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 1-9
+packages/rhi-null/src/NullGraphicDevice.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 81-84
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 7,81-95,198-208,212,216-217,219-221,225,227,231-232,234-236
+packages/core/src/Transform.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 238-239,902-913
+  s_a20fbf413cca3c::t_603124d8eae2cb 914-915
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 16-27,43,64-66,82-91,116-118,120-131,133-153,156-158,161,166,169-171,173-174,181,183,200-227,234,278,289,313
+packages/core/src/SceneManager.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 96-102,104-107
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 18-19,69-78
+packages/loader/src/resource-deserialize/resources/parser/ParserContext.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 42,44-46
+packages/core/src/RenderPipeline/Blitter.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 4,46-72,84
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 4,15-18,20-27,29,32-35,37,39,42,46,48,53,55-66,69-70,73-80,96,98-99,105,111-115,117-123,128,130,135-137,139-145,150,155,160,165,168-175,177,190-196
+  s_a20fbf413cca3c::t_46cac17f505f28 197-198
+packages/core/src/RenderPipeline/PipelineUtils.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 11-14
+packages/core/src/asset/AssetPromise.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 97,102-103,113,115-116,118-119,122,125-129,132-137,140-141,143-144,170-171,181,192,221-222,224,227-253,267-269
+packages/loader/src/SceneLoader.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 60,85,90,103,165,169-184,188,190-193,195-198
+packages/rhi-webgl/src/GLTexture2DArray.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 117,120
+tests/src/core/AssetPromise.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 31-52,89-91,93-114
+tests/src/core/postProcess/PostProcess.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 467
+tests/src/loader/SceneFormatV2.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 20
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 9,134-144,149-159,164-174
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 56-58
+tests/src/core/Animator.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 23
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 22-23,96-99,103-107,123-129,337-342,344-347,349,420-423,429,431-432,435,440-443,448-449,452-465,490-492,550,613,630-631,642-651,656,662-801
+  s_a20fbf413cca3c::t_ba8274c720b99d 802
+packages/core/src/renderingHardwareInterface/index.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 12-13
+packages/rhi-webgl/src/GLTexture.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 582,599
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 42,66-67,149-153,157-161,165-169,171-192
+packages/core/src/renderingHardwareInterface/RenderBufferLoadAction.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 1-7
+packages/core/src/postProcess/FinalPass.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 9,63-65,67-77,80-90
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 12,233,241-264,267-269,274,294-299,304,315-319,348-361,364-368
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 19-20,51-56,64
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 3,42-52
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 6,69-75,78
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 191,194,203,206,209,226,240,243,245-248,252,254,260,263-264
+  s_a20fbf413cca3c::t_1ea8817c9cc673 265
+packages/loader/src/ProjectLoader.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 15-46,48-51
+tests/src/core/resource/ResourceManager.test.ts
+  s_a20fbf413cca3c::t_5c360ebe88e800 12,80-132,166-173,175-185,190-499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b589da81f972fd84c35b3b64515f3b95f01c42e1",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5c360ebe88e800": 126
+  }
+}
