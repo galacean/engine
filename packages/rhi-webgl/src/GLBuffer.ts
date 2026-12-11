@@ -94,6 +94,7 @@ export class GLBuffer implements IPlatformBuffer {
   getData(data: ArrayBufferView, bufferByteOffset?: number, dataOffset?: number, dataLength?: number): void {
     this.bind();
     this._gl.getBufferSubData(this._glBindTarget, bufferByteOffset!, data, dataOffset, dataLength);
+    this._gl.bindBuffer(this._glBindTarget, null);
   }
 
   copyFromBuffer(srcBuffer: IPlatformBuffer, srcByteOffset: number, dstByteOffset: number, byteLength: number): void {
