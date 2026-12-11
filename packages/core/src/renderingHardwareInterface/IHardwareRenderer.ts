@@ -61,6 +61,9 @@ export interface IHardwareRenderer {
   createPlatformRenderTarget(target: RenderTarget): IPlatformRenderTarget;
   createPlatformTransformFeedback(): IPlatformTransformFeedback;
   createPlatformTransformFeedbackPrimitive(): IPlatformTransformFeedbackPrimitive;
+  /** Size of the main framebuffer when it may differ from the drawing buffer. */
+  getMainFrameBufferWidth?(): number;
+  getMainFrameBufferHeight?(): number;
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,
