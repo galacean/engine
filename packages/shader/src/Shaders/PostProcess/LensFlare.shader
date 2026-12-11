@@ -164,16 +164,19 @@ Shader "PostProcess/LensFlare" {
         return logInput > 1.0 ? color * (log(logInput) / (logInput - 1.0)) : color;
       }
 
+      float viewportFeather1D(float coord) {
+        float clamped = clamp(2.0 * coord - 1.0, -1.0, 1.0);
+        return 1.0 - clamped * clamped;
+      }
+
       float viewportFeather(vec2 uv) {
-        vec2 clamped = clamp(2.0 * uv - 1.0, -1.0, 1.0);
-        vec2 edge = 1.0 - clamped * clamped;
-        return edge.x * edge.y;
+        return viewportFeather1D(uv.x) * viewportFeather1D(uv.y);
       }
 
       #ifdef LENS_FLARE_HALO
       vec3 sampleHighlights(vec2 uv) {
         float feather = viewportFeather(uv);
-        return feather > 0.0 ? texture2D(renderer_BlitTexture, uv).rgb * feather : vec3(0.0);
+        return feather > 0.0 ? compressFlare(texture2D(renderer_BlitTexture, uv).rgb) * feather : vec3(0.0);
       }
 
       vec3 sampleDispersedHighlights(vec2 uv, vec2 offset) {
@@ -184,20 +187,17 @@ Shader "PostProcess/LensFlare" {
       #ifdef LENS_FLARE_GHOST
       vec3 sampleGhost(vec2 uv) {
         float feather = viewportFeather(uv);
-        return feather > 0.0 ? texture2D(material_LensFlareGhostTexture, uv).rgb * feather : vec3(0.0);
+        return feather > 0.0 ? compressFlare(texture2D(material_LensFlareGhostTexture, uv).rgb) * feather : vec3(0.0);
       }
 
       vec3 sampleGhostMip(vec2 uv, vec2 aspectScale) {
         float dispersion = material_LensFlareShape.y;
-        mediump vec3 color;
         if (dispersion > 0.0) {
           vec2 radial = uv - 0.5;
           vec2 offset = radial * (dispersion / max(0.5, length(radial * aspectScale)));
-          color = vec3(sampleGhost(uv + offset).r, sampleGhost(uv).g, sampleGhost(uv - offset).b);
-        } else {
-          color = sampleGhost(uv);
+          return vec3(sampleGhost(uv + offset).r, sampleGhost(uv).g, sampleGhost(uv - offset).b);
         }
-        return compressFlare(color);
+        return sampleGhost(uv);
       }
 
       vec3 ghosts(vec2 uv, vec2 aspectScale) {
@@ -235,14 +235,14 @@ Shader "PostProcess/LensFlare" {
             vec3 highlights = dispersion > 0.0
               ? sampleDispersedHighlights(haloUV, haloDirection * dispersion)
               : sampleHighlights(haloUV);
-            color += weights.y * ring * compressFlare(highlights);
+            color += weights.y * ring * highlights;
           }
         #endif
 
         #ifdef LENS_FLARE_STREAK
           mediump vec3 streak = texture2D(material_LensFlareStreakTexture, v.v_uv).rgb;
           mediump vec3 core = texture2D(renderer_BlitTexture, v.v_uv).rgb;
-          color += weights.z * compressFlare(mix(streak, core, STREAK_CORE_MIX)) * viewportFeather(v.v_uv);
+          color += weights.z * compressFlare(mix(streak, core, STREAK_CORE_MIX)) * viewportFeather1D(v.v_uv.y);
         #endif
         gl_FragColor = vec4(color, 0.0);
       }

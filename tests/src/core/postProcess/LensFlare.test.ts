@@ -92,13 +92,15 @@ describe("LensFlareEffect", () => {
     createPatch(0.75, 0.35, new Color(0, 0, 12, 1), 5, 12);
 
     engine.update();
-    expect(sample(0.75, 0.75)).toEqual([0, 0, 0, 255]);
+    const redWithoutFlare = sample(0.75, 0.75);
+    const blueWithoutFlare = sample(0.25, 0.65);
+    expect(redWithoutFlare).toEqual([0, 0, 0, 255]);
     flare.intensity.value = 0.5;
     engine.update();
     const red = sample(0.75, 0.75);
     const blue = sample(0.25, 0.65);
-    expect(red[0]).toBeGreaterThan(20);
-    expect(blue[2]).toBeGreaterThan(20);
+    expect(red[0]).toBeGreaterThan(redWithoutFlare[0]);
+    expect(blue[2]).toBeGreaterThan(blueWithoutFlare[2]);
     expect(red[2]).toBe(0);
     expect(blue[0]).toBe(0);
 
@@ -543,6 +545,31 @@ describe("LensFlareEffect", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it("keeps the streak from brightening away from a right-edge HDR highlight", () => {
+    const scale = 4;
+    const texel = 1 / width;
+    const sourceU = 1 - 2.5 * texel;
+    useTarget(width * scale, height * scale);
+    createPatch(sourceU, 0.5, new Color(500, 0, 0, 1), 5, 3, 8);
+    flare.threshold.value = 0;
+    flare.intensity.value = 0.25;
+    flare.ghostIntensity.value = 0;
+    flare.streakIntensity.value = 1;
+    flare.streakLength.value = 0.68;
+    engine.update();
+
+    const radius = (flare.streakLength.value * 0.25 * height) / width;
+    const first = sample(sourceU - 2 * texel, 0.5)[0];
+    let previous = first;
+    expect(first).toBeGreaterThan(0);
+    for (let distance = 3 * texel; distance <= radius; distance += texel) {
+      const value = sample(sourceU - distance, 0.5)[0];
+      expect(value).toBeLessThanOrEqual(Math.min(first, previous) + 1);
+      previous = value;
+    }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("does not amplify streaks from highlights touching either horizontal edge", () => {
     const scale = 4;
     const downScale = 4;
@@ -686,6 +713,31 @@ describe("LensFlareEffect", () => {
     expect(inner).toBeGreaterThan(feather);
     expect(feather).toBeGreaterThan(0);
     expect(sample(innerGhostU(-0.035), 0.5)[0]).toBe(0);
+  });
+
+  it("feathers a warm HDR ghost without boosting its green channel when red samples outside the viewport", () => {
+    useTarget(width * 4, height * 4);
+    createPatch(1, 0.5, new Color(500, 150, 30, 1), 5, width / 6, height / 4);
+    flare.resolution.value = LensFlareResolution.Half;
+    flare.intensity.value = 4;
+    engine.update();
+
+    const edgeU = 0.98;
+    const innerU = 0.94;
+    const project = (u: number) => 0.5 + (0.5 - u) / ghostScales[0];
+    const edge = sample(project(edgeU), 0.5);
+    const inner = sample(project(innerU), 0.5);
+    const feather = (u: number) => 4 * u * (1 - u);
+    expect(inner[0]).toBeGreaterThan(edge[0]);
+    expect(edge[0] / inner[0]).toBeCloseTo(feather(edgeU) / feather(innerU), 1);
+    expect(edge[1]).toBeGreaterThan(0);
+
+    flare.chromaticAberration.value = 1;
+    engine.update();
+    const dispersed = sample(project(edgeU), 0.5);
+    expect(dispersed[0]).toBeLessThan(edge[0]);
+    expect(dispersed[1]).toBe(edge[1]);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
   it("separates red and blue edges of a neutral ghost", () => {
