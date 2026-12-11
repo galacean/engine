@@ -22,7 +22,7 @@ import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } 
 import { Utils } from "../Utils";
 import { intersectRayXYPlane } from "./UIBounds";
 import { UIMaskChain } from "./advanced/mask/UIMaskChain";
-import { getForwardUIClipSupport, UIClipSupport } from "./advanced/mask/UIMaskClipMode";
+import { getForwardUIClipSupport, UIClipSupport, type UIMaskDraw } from "./advanced/mask/UIMaskClipMode";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
@@ -42,17 +42,11 @@ export class UIRenderer extends Renderer implements IGraphics {
   /** @internal Conservative bounds for sorting in the current view. */
   @ignoreClone
   readonly _projectedBounds = new Vector4();
-  /** @internal Bounds in the common plane when all draws are coplanar. */
-  @ignoreClone
-  readonly _canvasBounds = new Vector4();
 
   /** @internal World bounds of the geometry submitted for this view. */
   _getRenderBounds(_out: BoundingBox): BoundingBox | null {
     return this.bounds;
   }
-
-  /** @internal Planar geometry bounds, when available after render preparation. */
-  _getLocalSortRect?(out: Vector4): void;
 
   /**
    * Custom boundary for raycast detection.
@@ -130,8 +124,11 @@ export class UIRenderer extends Renderer implements IGraphics {
   /**
    * @internal
    */
-  override _canBatch(preElement, curElement): boolean {
-    return preElement._mask?.id === curElement._mask?.id && VertexMergeBatcher.canBatch(preElement, curElement);
+  override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
+    // 【Mask】 step 05b · UI 合批比较有效遮罩链、顶点缓冲、纹理和材质。
+    const previousMask = preElement._mask as UIMaskDraw | undefined;
+    const currentMask = curElement._mask as UIMaskDraw | undefined;
+    return previousMask?.clip === currentMask?.clip && VertexMergeBatcher.canBatch(preElement, curElement);
   }
 
   /**
@@ -293,7 +290,6 @@ export class UIRenderer extends Renderer implements IGraphics {
     maxDistance: number,
     minDistance: number = 0,
     vp?: Matrix,
-    aspect = 1,
     camera?: Camera | null,
     overlayOrigin?: Vector2
   ): boolean {
@@ -306,7 +302,8 @@ export class UIRenderer extends Renderer implements IGraphics {
       minDistance,
       maxDistance,
       localPosition,
-      normal
+      normal,
+      vp
     );
     if (curDistance !== null) {
       const hitPointWorld = ray.getPoint(curDistance, UIRenderer._tempVec30);
@@ -314,12 +311,13 @@ export class UIRenderer extends Renderer implements IGraphics {
       if (!this._hitTest(localPosition)) return false;
       const maskChain = this._maskChain;
       if (maskChain.depth) {
+        // 【Mask】 拾取路径同步检查 Forward 裁剪支持度与遮罩几何包含关系，保证被裁掉或跳过绘制的区域无法命中。
         const material = this._getEffectiveMaterial();
         const subShader = this._getRenderSubShader(camera, material);
         const support =
           material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
         if (!(support & UIClipSupport.Stencil)) {
-          maskChain.resolveForPicking(vp, aspect, overlayOrigin);
+          maskChain.resolveForPicking(vp, overlayOrigin);
           const clip = maskChain.renderData;
           if (clip.planes.length && (!clip.hasShaderClip || !(support & UIClipSupport.Shader))) return false;
         }

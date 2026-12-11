@@ -29,6 +29,7 @@ bool insideUIQuad(mat4 m, vec4 q, vec2 sampleTolerance) {
          insideUIEdge(q.y, gy, sampleTolerance) && insideUIEdge(q.z - q.y, gw - gy, sampleTolerance);
 }
 
+// 【Mask】 Shader 裁剪核心 · 先测 3 个低开销矩形算术槽，再做 Sprite 纹理 textureLod 采样，不满足则 discard。
 void clipUI() {
   vec3 p = vec3(gl_FragCoord.xy * renderElement_UIFragCoordToNDC.xy + renderElement_UIFragCoordToNDC.zw, 1.0);
   vec4 samplePoint = vec4(p, 0.0);

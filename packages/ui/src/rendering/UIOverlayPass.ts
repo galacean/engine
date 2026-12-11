@@ -6,6 +6,7 @@ import {
   Engine,
   EngineObject,
   Layer,
+  MaskType,
   Matrix,
   PipelineStage,
   RenderBufferStoreAction,
@@ -26,7 +27,7 @@ import {
 import type { Camera, Material, Scene } from "@galacean/engine";
 import type { UICanvas } from "../component/UICanvas";
 import { getForwardMaskMode, UIMaskClipMode } from "../component/advanced/mask/UIMaskClipMode";
-import { UIStencilMaskHandler } from "../component/advanced/mask/UIStencilMaskHandler";
+import type { UIMaskHandler } from "../component/advanced/mask/UIMaskHandler";
 
 type RenderContext = Engine["_renderContext"];
 interface OverlayLayer {
@@ -63,12 +64,14 @@ export class UIOverlayPass {
     const wasSRGBCorrect = macros.isEnable(this._shouldSRGBCorrect);
     macros.enable(this._shouldSRGBCorrect);
 
+    // 【Mask】 step 02 · Overlay 使用虚拟相机和 Forward 透明队列，null 表示主帧缓冲。
     context.setRenderTarget(null, viewport);
     const { z: width, w: height } = context.pixelViewport;
     const cached = this._layers.get(engine);
     if (cached && (cached.target.width !== width || cached.target.height !== height))
       engine._releaseOverlayResources!();
     if (width && height) {
+      // 【Mask】 step 06 · 准备全部 Canvas 并判断是否有元素走 Stencil，随后统一上传一次顶点与索引缓冲。
       let needsStencil = false;
       for (let i = 0; i < canvases.length; i++) {
         const ui = canvases.get(i);
@@ -82,12 +85,8 @@ export class UIOverlayPass {
       // All canvases can append indices to the same chunk. Upload once before drawing any of them.
       engine._batcherManager.uploadBuffer();
 
-      // 3-case routing:
-      // 1) No stencil needed -> draw directly to main framebuffer.
-      // 2) Stencil needed & main framebuffer has >= 8 stencil bits -> draw directly to main framebuffer
-      //    (Overlay runs at end-of-frame and clears only the UI stencil bits it used).
-      // 3) Stencil needed & main framebuffer lacks stencil -> draw the whole scene's Overlay UI into one
-      //    exact-size RGBA8 + Stencil layer (standard premultiplied SourceOver contract) and Blit once.
+      // 【Mask】 step 07 · 3 路分流：无 Stencil 或主画布自带 >=8 位 Stencil 时直画主画布（0 RT / 0 Blit）；主画布无 Stencil 时才用 1 张精确全屏 RT。
+      // 【Mask】 Stencil 导读 08 · 主画布自带 >=8 位 Stencil 时帧末仅清理 UI 占用的模板位；主画布无 Stencil 时全场景画入离屏 RT 后按预乘 SourceOver 统一 Blit 1 次。
       const stencilBits = needsStencil
         ? ((rhi as { getMainFrameBufferStencilBits?(): number }).getMainFrameBufferStencilBits?.() ?? 0)
         : 0;
@@ -96,13 +95,16 @@ export class UIOverlayPass {
       let layer: OverlayLayer | undefined;
       if (useLayer) {
         layer = this._getLayer(engine, width, height);
+        // 【Mask】 step 08 · 离屏分支绑定精确全屏目标并清透明颜色与模板；主画布自带模板分支标记 context.hasStencil = true。
         context.setRenderTarget(layer.target, viewport);
         macros.enable(Engine._outputSRGBCorrectMacro);
         rhi.clearRenderTarget(engine, CameraClearFlags.Color | CameraClearFlags.Stencil, this._transparent);
       } else if (screenHasStencil) {
         context.hasStencil = true;
       }
-      if (needsStencil) this._setMaskViewProjection(context);
+      // 【Mask】 step 08a · 有 Stencil 需求时，把遮罩平面投影到当前目标的逻辑左下角（循环外设一次即可）。
+      const maskHandler = needsStencil ? (masks.getMaskHandler(MaskType.UI) as UIMaskHandler) : undefined;
+      if (maskHandler) this._setMaskViewProjection(context, maskHandler);
 
       const queue = this._renderQueue;
       for (let i = 0; i < canvases.length; i++) {
@@ -121,6 +123,7 @@ export class UIOverlayPass {
 
       if (useLayer) {
         const { target, material } = layer!;
+        // 【Mask】 step 12 · 离屏分支：保留颜色并丢弃模板 Tile，复位 CPU 模板状态，再一次性预乘 SourceOver Blit 回主帧缓冲。
         rhi.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
         masks._discardMaskStencil();
         Blitter.blitTexture(
@@ -134,8 +137,9 @@ export class UIOverlayPass {
           this._screenScaleOffset
         );
       }
-      if (needsStencil) UIStencilMaskHandler.get(engine).overlayViewProjection = null;
+      if (maskHandler) maskHandler.overlayViewProjection = null;
     }
+    // 【Mask】 step 13 · 结束本场景 Overlay：主画布直画 Stencil 时在此清除 UI 占用的模板位，并释放 Shader 暂存状态。
     masks._finishMasks(context, PipelineStage.Forward);
     context.hasStencil = false;
     context.camera = null!;
@@ -143,6 +147,7 @@ export class UIOverlayPass {
     if (!wasSRGBCorrect) macros.disable(this._shouldSRGBCorrect);
   }
 
+  // 【Mask】 step 07b · 懒创建与主画布精确同尺寸的 RGBA8 + Stencil 目标，空闲 60 帧、resize 或销毁时自动释放。
   private static _getLayer(engine: Engine, width: number, height: number): OverlayLayer {
     const cached = this._layers.get(engine);
     if (cached) {
@@ -170,6 +175,7 @@ export class UIOverlayPass {
   }
 
   private static _setCanvasView(context: RenderContext, ui: UICanvas): void {
+    // 【Mask】 step 02a · 投影使用 Canvas 逻辑尺寸，Shader 参数在接收者绘制前按实际视口准备。
     const { width, height } = context.camera.engine.canvas;
     const { x, y } = ui.entity.transform.worldPosition;
     const camera = this._virtualCamera;
@@ -186,11 +192,11 @@ export class UIOverlayPass {
     context.camera.engine._renderCount++;
   }
 
-  private static _setMaskViewProjection(context: RenderContext): void {
+  private static _setMaskViewProjection(context: RenderContext, handler: UIMaskHandler): void {
     const maskVP = this._maskViewProjection;
     maskVP.copyFrom(context.projectionMatrix);
     maskVP.elements[12] = maskVP.elements[13] = -1;
-    UIStencilMaskHandler.get(context.camera.engine).overlayViewProjection = maskVP;
+    handler.overlayViewProjection = maskVP;
   }
 }
 

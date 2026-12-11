@@ -1,15 +1,11 @@
 import {
   CameraClearFlags,
-  type Camera,
   Entity,
   Layer,
   Pointer,
   PointerEventData,
   PointerEventEmitter,
   Scene,
-  type Ray,
-  Vector2,
-  Vector4,
   registerPointerEventEmitter
 } from "@galacean/engine";
 import { UICanvas } from "..";
@@ -26,8 +22,6 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
   }
 
   private static _MAX_PATH_DEPTH = 2048;
-  private static _viewportPoint = new Vector2();
-  private static readonly _rayFar = new Vector4();
   private static _tempSet: Set<number> = new Set();
   private static _path: Entity[] = [];
   private static _tempArray0: Entity[] = [];
@@ -78,10 +72,9 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
           continue;
         }
         if (canvasElements?.length) {
-          const viewportPoint = camera.screenToViewportPoint(position, UIPointerEventEmitter._viewportPoint);
-          const rayLength = this._viewportPointToRaySegment(camera, viewportPoint, ray);
+          camera.screenPointToRay(position, ray);
 
-          const { isOrthographic, cullingMask } = camera;
+          const { isOrthographic, farClipPlane, cullingMask } = camera;
           const { worldPosition, worldForward } = camera.entity.transform;
           for (let k = 0, n = canvasElements.length; k < n; k++) {
             canvasElements.get(k)._updateSortDistance(isOrthographic, worldPosition, worldForward);
@@ -95,7 +88,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
           for (let k = 0, n = canvasElements.length; k < n; k++) {
             const canvas = canvasElements.get(k);
             if (!canvas._canDispatchEvent(camera)) continue;
-            if (canvas._raycast(ray, hitResult, rayLength, cullingMask, camera)) {
+            if (canvas._raycast(ray, hitResult, farClipPlane, cullingMask, camera)) {
               this._updateRaycast(hitResult.component, pointer);
               return;
             }
@@ -179,22 +172,6 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
 
   override dispose(): void {
     this._enteredPath.length = this._pressedPath.length = this._draggedPath.length = 0;
-  }
-
-  private _viewportPointToRaySegment(camera: Camera, point: Vector2, ray: Ray): number {
-    const inverse = camera._getInvViewProjMat();
-    const x = 2 * point.x - 1;
-    const y = 1 - 2 * point.y;
-    const origin = ray.origin.set(x, y, -1).transformCoordinate(inverse);
-    const far = UIPointerEventEmitter._rayFar.set(x, y, 1, 1);
-    Vector4.transform(far, inverse, far);
-    // Keep the far point homogeneous so an infinite far plane still yields a finite direction.
-    const { w } = far;
-    const direction = ray.direction.set(far.x - w * origin.x, far.y - w * origin.y, far.z - w * origin.z);
-    const length = direction.length();
-    if (length === 0) return 0;
-    direction.scale(1 / length);
-    return w > 0 ? length / w : Infinity;
   }
 
   private _updateRaycast(element: UIRenderer | null, pointer: Pointer | null = null): void {

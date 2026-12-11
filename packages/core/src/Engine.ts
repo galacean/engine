@@ -606,6 +606,7 @@ export class Engine extends EventDispatcher {
         );
       }
 
+      // 【Mask】 step 01 · 当前场景的相机全部绘制后，Engine 调用 UI 包注入的 _drawOverlay。
       this._drawOverlay?.(scene);
     }
   }

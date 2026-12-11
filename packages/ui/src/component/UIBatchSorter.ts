@@ -1,6 +1,7 @@
 import { RenderElement, Utils, Vector4 } from "@galacean/engine";
 
 import type { UIRenderer } from "./UIRenderer";
+import type { UIMaskDraw } from "./advanced/mask/UIMaskClipMode";
 
 /**
  * @internal
@@ -32,11 +33,10 @@ export class UIBatchSorter {
    * Reorders `elements` in place for optimal batching.
    * @param elements - in hierarchy order (depth-first traversal); mutated in place
    */
-  static sort(elements: RenderElement[], canvasSpace = false): void {
+  static sort(elements: RenderElement[]): void {
     const count = elements.length;
     if (count <= 1) return;
 
-    const boundsKey = canvasSpace ? "_canvasBounds" : "_projectedBounds";
     const gridDim = this._gridDim;
     const entries = this._entries;
     const grid = this._grid;
@@ -58,7 +58,7 @@ export class UIBatchSorter {
     let unionMaxX = -Infinity;
     let unionMaxY = -Infinity;
     for (let i = 0; i < count; i++) {
-      const bounds = (elements[i].component as UIRenderer)[boundsKey];
+      const bounds = (elements[i].component as UIRenderer)._projectedBounds;
       if (bounds.x >= bounds.z || bounds.y >= bounds.w) continue;
       if (bounds.x < unionMinX) unionMinX = bounds.x;
       if (bounds.y < unionMinY) unionMinY = bounds.y;
@@ -73,9 +73,9 @@ export class UIBatchSorter {
     // Pass 2: register each element into grid cells and compute its depth
     for (let i = 0; i < count; i++) {
       const element = elements[i];
-      const bounds = (element.component as UIRenderer)[boundsKey];
+      const bounds = (element.component as UIRenderer)._projectedBounds;
       const materialId = element.material.instanceId;
-      const clipId = element._mask?.id ?? 0;
+      const clipId = (element._mask as UIMaskDraw | undefined)?.clip.id ?? 0;
       const textureId = element.texture ? element.texture.instanceId : 0;
 
       const entry = entries[i];

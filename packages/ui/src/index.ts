@@ -5,12 +5,15 @@ import {
   Engine,
   Entity,
   Loader,
+  MaskType,
   Material,
+  registerMaskHandler,
   type Scene
 } from "@galacean/engine";
 import * as GUIComponent from "./component";
 import type { UICanvas } from "./component/UICanvas";
 import { getForwardMaskMode, UIMaskClipMode } from "./component/advanced/mask/UIMaskClipMode";
+import { UIMaskHandler } from "./component/advanced/mask/UIMaskHandler";
 import { UIOverlayPass } from "./rendering/UIOverlayPass";
 export * from "./component";
 export { UIMaskMode } from "./enums/UIMaskMode";
@@ -88,6 +91,7 @@ class ComponentsManagerExtension {
 
 class BasicRenderPipelineExtension {
   _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"]): void {
+    // 【Mask】 相机路径入口 · 从 UI 登记表收集非 Overlay Canvas，提交时归并 forwardNeedsStencil 模板附件需求。
     const camera = context.camera;
     const canvases = camera.scene!._componentsManager._canvases;
     if (!canvases) return;
@@ -150,6 +154,7 @@ ApplyMixins(Engine, [EngineExtension]);
 ApplyMixins(BasicRenderPipeline, [BasicRenderPipelineExtension]);
 ApplyMixins(ComponentsManager, [ComponentsManagerExtension]);
 ApplyMixins(Entity, [EntityExtension]);
+registerMaskHandler(MaskType.UI, (engine) => UIMaskHandler.get(engine));
 
 /**
  * Register GUI components for the editor.

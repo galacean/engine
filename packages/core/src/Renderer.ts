@@ -15,6 +15,7 @@ import { ShaderMacro, ShaderProperty } from "./shader";
 import { ShaderData } from "./shader/ShaderData";
 import { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 import { ShaderDataGroup } from "./shader/enums/ShaderDataGroup";
+import { MaskType } from "./RenderPipeline/enums/MaskType";
 
 /**
  * Basis for all renderers.
@@ -53,6 +54,8 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
   _maskInteraction: SpriteMaskInteraction = SpriteMaskInteraction.None;
   /** @internal */
   _maskLayer: SpriteMaskLayer = SpriteMaskLayer.Layer0;
+  /** @internal */
+  _maskType: MaskType = MaskType.None;
 
   @ignoreClone
   protected _overrideUpdate: boolean = false;
@@ -289,7 +292,7 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
     }
   }
 
-  update(deltaTime: number): void {}
+  update(deltaTime: number): void { }
 
   /**
    * @internal
@@ -424,7 +427,7 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
   /**
    * @internal
    */
-  _batch(preElement: RenderElement | null, curElement: RenderElement): void {}
+  _batch(preElement: RenderElement | null, curElement: RenderElement): void { }
 
   /**
    * Update once per frame per renderer.
@@ -464,7 +467,7 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
     }
   }
 
-  protected _updateBounds(worldBounds: BoundingBox): void {}
+  protected _updateBounds(worldBounds: BoundingBox): void { }
 
   protected _render(context: RenderContext): void {
     throw "not implement";

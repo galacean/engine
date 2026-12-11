@@ -12,7 +12,7 @@ function rect(minX: number, minY: number, maxX: number, maxY: number): Vector4 {
 
 function fakeElement(materialId: number, textureId: number | null, bounds: Vector4, maskChain?: { id: number }): any {
   return Object.assign(new RenderElement(), {
-    _mask: maskChain,
+    _mask: maskChain ? { clip: maskChain } : undefined,
     component: { _projectedBounds: bounds },
     material: { instanceId: materialId },
     texture: textureId === null ? null : { instanceId: textureId }
@@ -27,7 +27,7 @@ function countBatches(elements: any[]): number {
     const b = elements[i];
     const at = a.texture ? a.texture.instanceId : 0;
     const bt = b.texture ? b.texture.instanceId : 0;
-    if (a.material.instanceId !== b.material.instanceId || at !== bt || a._mask?.id !== b._mask?.id) batches++;
+    if (a.material.instanceId !== b.material.instanceId || at !== bt || a._mask?.clip.id !== b._mask?.clip.id) batches++;
   }
   return batches;
 }
@@ -166,43 +166,6 @@ describe("UIBatchSorter", () => {
     expect(countBatches(tiles)).toBe(2);
   });
 
-  it("batches a coplanar button grid on a 30-degree rotated canvas in two draws", async () => {
-    const f = await createFixture(CanvasRenderMode.WorldSpace);
-    f.ui.transform.setRotation(0, 0, 30);
-    const parent = addMask(f.ui, 128, 128).entity;
-    const texture = new Texture2D(f.engine, 1, 1);
-    texture.setPixelBuffer(new Uint8Array([255, 255, 255, 255]));
-    const label = new Sprite(f.engine, texture);
-    for (const y of [-14, 14]) {
-      for (const x of [-22, 0, 22]) {
-        for (const sprite of [f.sprite, label]) {
-          const image = parent.createChild().addComponent(Image);
-          image.sprite = sprite;
-          (image.entity.transform as UITransform).size.set(sprite === label ? 18 : 20, sprite === label ? 24 : 26);
-          image.entity.transform.setPosition(x, y, 0);
-        }
-      }
-    }
-    render(f);
-    const canvas = f.ui.getComponent(UICanvas)!;
-    expect(canvas._renderElements).toHaveLength(12);
-    expect(canvas._batchedRenderElements).toHaveLength(2);
-  });
-
-  it.each([0, 1])("keeps a clipped canvas rect of width -%i on shelf zero", async (gap) => {
-    const f = await createFixture(CanvasRenderMode.WorldSpace);
-    f.ui.transform.setRotation(0, 0, 45);
-    const background = addImage(f, f.ui, 120, 120);
-    background.setMaterial(background.getMaterial()!.clone());
-    const mask = addMask(f.ui, 32, 80);
-    const clipped = addImage(f, mask.entity, 32, 80, 32 + gap);
-    render(f);
-    const rect = clipped._canvasBounds;
-    expect(rect.x - rect.z).toBe(gap);
-    // The large background covers the empty rect's coordinates. Its higher material ID sorts last.
-    expect(f.ui.getComponent(UICanvas)!._renderElements.map((e) => e.component)).toEqual([clipped, background]);
-  });
-
   it("missing texture treated as id 0", () => {
     const elements = [fakeElement(1, null, rect(0, 0, 50, 50)), fakeElement(1, null, rect(100, 0, 150, 50))];
     expect(() => UIBatchSorter.sort(elements)).to.not.throw();
@@ -256,15 +219,16 @@ it("keeps spatial sorting for 1024 ordinary images with frustum culling disabled
     return overlaps(a, b);
   };
   try {
-    UIBatchSorter.sort(elements, true);
+    UIBatchSorter.sort(elements);
     expect(comparisons).toBeGreaterThan(0);
     expect(comparisons).toBeLessThan(16000);
   } finally {
     sorter._rectOverlap = overlaps;
   }
-  // Computing bounds for sorting must still submit ordinary geometry behind the camera.
-  const offscreen = elements[0].component;
+  // Computing bounds for sorting must still submit ordinary geometry behind the camera, with empty sort bounds.
+  const offscreen = elements[0].component as Image;
   offscreen.entity.transform.position.z = 30;
   render(f);
   expect(canvas._renderElements.some((element) => element.component === offscreen)).toBe(true);
+  expect(offscreen._projectedBounds.x).toBeGreaterThan(offscreen._projectedBounds.z);
 });

@@ -13,7 +13,6 @@ import {
   SpriteModifyFlags,
   SpriteTileMode,
   TiledSpriteAssembler,
-  Vector4,
   ignoreClone
 } from "@galacean/engine";
 import { CanvasRenderMode } from "../../enums/CanvasRenderMode";
@@ -153,21 +152,6 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     super._onClone(target);
     target.sprite = this._sprite;
     target.drawMode = this._drawMode;
-  }
-
-  override _getLocalSortRect(out: Vector4): void {
-    const { pivot, size } = this.entity.transform as UITransform;
-    if (this._drawMode === SpriteDrawMode.Simple) {
-      const positions = this._sprite!._getPositions();
-      out.set(
-        (positions[0].x - pivot.x) * size.x,
-        (positions[0].y - pivot.y) * size.y,
-        (positions[3].x - pivot.x) * size.x,
-        (positions[3].y - pivot.y) * size.y
-      );
-    } else {
-      out.set(-pivot.x * size.x, -pivot.y * size.y, (1 - pivot.x) * size.x, (1 - pivot.y) * size.y);
-    }
   }
 
   protected override _updateBounds(worldBounds: BoundingBox): void {

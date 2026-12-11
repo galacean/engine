@@ -301,11 +301,6 @@ export class Text extends UIRenderer implements ITextRenderer {
     return out;
   }
 
-  override _getLocalSortRect(out: Vector4): void {
-    const { min, max } = this._localBounds;
-    out.set(min.x, min.y, max.x, max.y);
-  }
-
   protected override _updateBounds(worldBounds: BoundingBox): void {
     const transform = <UITransform>this._transformEntity!.transform;
     const { x: width, y: height } = transform.size;

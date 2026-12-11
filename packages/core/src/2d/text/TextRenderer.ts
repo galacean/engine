@@ -22,6 +22,7 @@ import { ITextRenderer } from "./ITextRenderer";
 import { SubFont } from "./SubFont";
 import { TextUtils } from "./TextUtils";
 import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
+import { MaskType } from "../../RenderPipeline/enums/MaskType";
 
 /**
  * Renders a text for 2D graphics.
@@ -251,6 +252,7 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   set maskInteraction(value: SpriteMaskInteraction) {
     if (this._maskInteraction !== value) {
       this._maskInteraction = value;
+      this._maskType = value === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
     }
   }
 

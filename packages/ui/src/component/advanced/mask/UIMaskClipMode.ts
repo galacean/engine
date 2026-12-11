@@ -1,16 +1,7 @@
 import { Engine, PipelineStage, RenderQueueType, ShaderTagKey } from "@galacean/engine";
-import type {
-  MaskPass,
-  Material,
-  RenderElement,
-  RenderMask,
-  ShaderData,
-  ShaderPass,
-  SubShader
-} from "@galacean/engine";
+import type { Material, RenderElement, ShaderData, ShaderPass, SubShader } from "@galacean/engine";
 import type { ResolvedUIMask } from "./ResolvedUIMask";
-import { UIShaderMaskHandler, type UIShaderMaskCache } from "./UIShaderMaskHandler";
-import { UIStencilMaskHandler } from "./UIStencilMaskHandler";
+import type { UIShaderMaskCache } from "./UIMaskHandler";
 
 const pipelineStageTag = ShaderTagKey.getByName("pipelineStage");
 const uiMaskTag = ShaderTagKey.getByName("uiMask");
@@ -29,18 +20,18 @@ export enum UIClipSupport {
 }
 
 /** The UI-specific mask plan attached to a submitted element. */
-export interface UIMaskDraw extends RenderMask {
+export interface UIMaskDraw {
+  readonly clip: UIMaskRenderData;
   readonly forwardMode: UIMaskClipMode;
+  readonly passModes?: readonly UIMaskClipMode[];
 }
 
-/** Per-chain resolved clip data and cached MaskPass adapters for core's RenderMask protocol. */
+/** Resolved clip data shared by receivers of the same mask chain. */
 export class UIMaskRenderData {
   readonly planes: ResolvedUIMask[] = [];
   shaderData: ShaderData | null = null;
   shaderCache?: UIShaderMaskCache;
-  private readonly _masks: UIMaskDraw[] = [];
-  private _shaderPass?: MaskPass;
-  private _stencilPass?: MaskPass;
+  private readonly _forwardDraws: UIMaskDraw[] = [];
 
   constructor(readonly id: number) {}
 
@@ -48,37 +39,8 @@ export class UIMaskRenderData {
     return this.shaderData !== null;
   }
 
-  forForward(engine: Engine, mode: UIMaskClipMode): UIMaskDraw {
-    let plan = this._masks[mode];
-    if (!plan) {
-      const pass = this._getPass(engine, mode);
-      this._masks[mode] = plan = { id: this.id, forwardMode: mode, getPass: () => pass };
-    }
-    return plan;
-  }
-
-  forCameraPasses(engine: Engine, forwardMode: UIMaskClipMode, modes: readonly UIMaskClipMode[]): UIMaskDraw {
-    const passes = modes.map((mode) => this._getPass(engine, mode));
-    return { id: this.id, forwardMode, getPass: (index) => passes[index] };
-  }
-
-  private _getPass(engine: Engine, mode: UIMaskClipMode): MaskPass | false | undefined {
-    switch (mode) {
-      case UIMaskClipMode.Shader:
-        if (!this._shaderPass) {
-          const handler = UIShaderMaskHandler.get(engine);
-          this._shaderPass = { prepare: (context, element) => handler.prepare(context, element, this.shaderData!) };
-        }
-        return this._shaderPass;
-      case UIMaskClipMode.Stencil:
-        if (!this._stencilPass) {
-          const stencil = UIStencilMaskHandler.get(engine);
-          this._stencilPass = { stencil, prepare: (context) => stencil.prepare(context, this.planes) };
-        }
-        return this._stencilPass;
-      case UIMaskClipMode.Skip:
-        return false;
-    }
+  forForward(mode: UIMaskClipMode): UIMaskDraw {
+    return (this._forwardDraws[mode] ??= { clip: this, forwardMode: mode });
   }
 }
 
@@ -86,7 +48,7 @@ export function getForwardMaskMode(element: RenderElement): UIMaskClipMode {
   return (element._mask as UIMaskDraw | undefined)?.forwardMode ?? UIMaskClipMode.None;
 }
 
-function selectUIClipMode(support: UIClipSupport, hasShaderClip: boolean): UIMaskClipMode {
+function selectMode(support: UIClipSupport, hasShaderClip: boolean): UIMaskClipMode {
   if (hasShaderClip && support & UIClipSupport.Shader) return UIMaskClipMode.Shader;
   return support & UIClipSupport.Stencil ? UIMaskClipMode.Stencil : UIMaskClipMode.Skip;
 }
@@ -95,9 +57,7 @@ function getPassSupport(pass: ShaderPass, forward: boolean): UIClipSupport {
   let support = pass.getTagValue(uiMaskTag) === "Shader" ? UIClipSupport.Shader : UIClipSupport.None;
   if (forward) {
     const { ui, text } = Engine._builtinShaders;
-    if (pass === ui.subShaders[0].passes[0] || pass === text.subShaders[0].passes[0]) {
-      support |= UIClipSupport.Stencil;
-    }
+    if (pass === ui.subShaders[0].passes[0] || pass === text.subShaders[0].passes[0]) support |= UIClipSupport.Stencil;
   }
   return support;
 }
@@ -121,32 +81,28 @@ export function getForwardUIClipSupport(subShader: SubShader, material: Material
 }
 
 /** Select masking after the canvas resolves the draw's SubShader. */
+// 【Mask】 step 05a · 按 Pass 的 uiMask = "Shader" Tag 与内置 Stencil 白名单选择 Shader / Stencil / Skip。
 export function prepareUIMask(
   element: RenderElement,
   clip: UIMaskRenderData,
   overlay: boolean
 ): UIMaskDraw | undefined {
   if (!clip.planes.length) return;
-  const { component, subShader, material } = element;
-  const { engine } = component;
-  const hasShaderClip = clip.hasShaderClip;
+  const { subShader, material } = element;
+  const { hasShaderClip } = clip;
   if (overlay) {
-    const mode = selectUIClipMode(getForwardUIClipSupport(subShader, material, true), hasShaderClip);
-    return clip.forForward(engine, mode);
+    return clip.forForward(selectMode(getForwardUIClipSupport(subShader, material, true), hasShaderClip));
   }
-
   const { passes } = subShader;
   if (passes.length === 1 && passes[0].getTagValue(pipelineStageTag) === PipelineStage.Forward) {
-    const mode = selectUIClipMode(getPassSupport(passes[0], true), hasShaderClip);
-    return clip.forForward(engine, mode);
+    return clip.forForward(selectMode(getPassSupport(passes[0], true), hasShaderClip));
   }
-
   const passModes: UIMaskClipMode[] = [];
   let forwardMode = UIMaskClipMode.None;
   for (const pass of passes) {
     const stage = pass.getTagValue(pipelineStageTag);
     const forward = stage === PipelineStage.Forward;
-    let mode = selectUIClipMode(getPassSupport(pass, forward), hasShaderClip);
+    let mode = selectMode(getPassSupport(pass, forward), hasShaderClip);
     if (forward) {
       if (
         mode === UIMaskClipMode.Stencil ||
@@ -160,5 +116,5 @@ export function prepareUIMask(
     }
     passModes.push(mode);
   }
-  return clip.forCameraPasses(engine, forwardMode, passModes);
+  return { clip, forwardMode, passModes };
 }

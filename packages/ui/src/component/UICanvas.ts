@@ -11,6 +11,7 @@ import {
   EntityModifyFlags,
   Layer,
   Logger,
+  MaskType,
   MathUtil,
   Matrix,
   Ray,
@@ -31,7 +32,7 @@ import { IGroupAble } from "../interface/IGroupAble";
 import { UIMaskChain } from "./advanced/mask/UIMaskChain";
 import { prepareUIMask } from "./advanced/mask/UIMaskClipMode";
 import { UIMask } from "./advanced/UIMask";
-import { projectBounds, toCanvasRect } from "./UIBounds";
+import { projectBounds } from "./UIBounds";
 import { UIGroup } from "./UIGroup";
 import { UIRenderer } from "./UIRenderer";
 import { UITransform } from "./UITransform";
@@ -290,12 +291,11 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       vp = UICanvas._pickingVP;
       Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, vp);
     }
-    const aspect = vp ? camera!.pixelViewport.width / camera!.pixelViewport.height : 1;
     const renderers = this._getRenderers();
     for (let i = renderers.length - 1; i >= 0; i--) {
       const element = renderers[i];
       if (element._getRootCanvas() === this && (cullingMask & element.entity.layer) !== 0 && element.raycastEnabled) {
-        if (element._raycast(ray, out, distance, minDistance, vp, aspect, camera, overlayOrigin)) return true;
+        if (element._raycast(ray, out, distance, minDistance, vp, camera, overlayOrigin)) return true;
       }
     }
     out.component = null;
@@ -356,9 +356,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const topEdge = overlay ? height : 1;
     const camera = overlay ? null : context.camera;
     const vp = overlay ? null : virtualCamera.viewProjectionMatrix;
-    const aspect = overlay ? 1 : context.camera.pixelViewport.width / context.camera.pixelViewport.height;
     const replacement = camera?._replacementShader;
-    let canvasSpace = true;
     const renderers = this._getRenderers();
     for (let i = 0, n = renderers.length; i < n; i++) {
       const renderer = renderers[i];
@@ -366,13 +364,15 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         continue;
       }
       const maskChain = renderer._maskChain;
-      maskChain.resolve(vp, aspect, clipVersion, overlayOrigin);
+      // 【Mask】 step 03 · 绘制准备时按当前视图解析祖先遮罩。
+      maskChain.resolve(vp, clipVersion, overlayOrigin);
       const inside = maskChain.insideBounds;
       if (inside.x > inside.z || inside.y > inside.w) {
         i = Math.max(i, maskChain.culledEnd - 1);
         continue;
       }
       const clip = maskChain.renderData;
+      renderer._maskType = clip.planes.length ? MaskType.UI : MaskType.None;
       const material = renderer._getEffectiveMaterial();
       const subShader = renderer._getRenderSubShader(camera, material);
       const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
@@ -389,13 +389,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         const right = Math.min(bounds.z, inside.z),
           top = Math.min(bounds.w, inside.w);
         if (left > right || bottom > top) continue;
-        if (
-          overlay ||
-          virtualCamera.isOrthographic ||
-          maskChain.isCoplanar(this.entity.transform.worldMatrix, renderer.entity.transform.worldMatrix)
-        ) {
-          bounds.set(left, bottom, right, top);
-        }
+        bounds.set(left, bottom, right, top);
       }
       const start = renderElements.length;
       renderer._prepareRender(context, this);
@@ -407,7 +401,8 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           if (!selected) continue;
           element.subShader = selected;
         }
-        element._setMask(prepareUIMask(element, clip, overlay));
+        // 【Mask】 step 05 · 保存当前视图的遮罩数据和模式，由 UIMaskHandler 在实际绘制时消费。
+        element._mask = prepareUIMask(element, clip, overlay);
         element.priority = this.sortOrder;
         element.distanceForSort = this._sortDistance;
         renderElements[next++] = element;
@@ -416,7 +411,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       if (renderElements.length > start) {
         if (displaced) {
           // The full viewport overlaps every visible draw on either side of this element.
-          canvasSpace = false;
           bounds.set(leftEdge, bottomEdge, rightEdge, topEdge);
         } else if (!enableFrustumCulling) {
           projectBounds(worldBounds, vp, bounds, overlayOrigin);
@@ -427,24 +421,13 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
             Math.min(topEdge, inside.w, bounds.w)
           );
         }
-        // Use one coordinate system for the entire sort. Non-coplanar draws can overlap in projection.
-        if (canvasSpace) {
-          const rect = renderer._canvasBounds;
-          if (renderer._getLocalSortRect) {
-            renderer._getLocalSortRect(rect);
-            canvasSpace =
-              toCanvasRect(renderer.entity, this.entity, rect) && maskChain.clipCanvasRect(this.entity, rect);
-          } else {
-            canvasSpace = false;
-          }
-        }
       }
       renderer._renderFrameCount = frameCount;
     }
 
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
-    UIBatchSorter.sort(renderElements, canvasSpace);
+    UIBatchSorter.sort(renderElements);
     (engine as any)._batcherManager.batch(renderElements, batchedRenderElements);
     for (let i = 0, n = batchedRenderElements.length; i < n; i++) {
       batchedRenderElements[i].subDistancePriority = i;
@@ -614,6 +597,8 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     transform.size.set(curWidth / expectX, curHeight / expectY);
   }
 
+  // 【Mask】 step 03a · 当前节点的 Renderer 使用传入的遮罩链。节点自身的遮罩加入传给子节点的链。
+  // 【Mask】 Stencil 导读 02 · 走进 A 时把它接到空遮罩链，走进 B 时把它接到 A。
   private _walk(
     entity: Entity,
     renderers: UIRenderer[],
@@ -776,6 +761,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     return this._center;
   }
 
+  // 【Mask】 step 00 · 根 Canvas 可显式选用 Overlay。未激活绑定相机的 ScreenSpaceCamera 也使用 Overlay。
   private _getRealRenderMode(): number {
     if (this._isRootCanvas) {
       const mode = this._renderMode;

@@ -1,20 +1,21 @@
-import { BasicResources } from "../BasicResources";
-import type { SpriteMask } from "../2d";
-import { CameraClearFlags } from "../enums/CameraClearFlags";
-import { SpriteMaskLayer } from "../enums/SpriteMaskLayer";
-import { RenderQueueType } from "../shader/enums/RenderQueueType";
-import { DisorderedArray } from "../utils/DisorderedArray";
-import type { MaskDrawState, StencilMask } from "./MaskManager";
-import type { RenderContext } from "./RenderContext";
-import type { RenderElement } from "./RenderElement";
-import { RenderQueue } from "./RenderQueue";
-import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
+import { BasicResources } from "../../BasicResources";
+import { CameraClearFlags } from "../../enums/CameraClearFlags";
+import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
+import { RenderQueueMaskType } from "../../RenderPipeline/enums/RenderQueueMaskType";
+import type { MaskDrawState } from "../../RenderPipeline/MaskManager";
+import type { RenderContext } from "../../RenderPipeline/RenderContext";
+import type { RenderElement } from "../../RenderPipeline/RenderElement";
+import { RenderQueue } from "../../RenderPipeline/RenderQueue";
+import { RenderQueueType } from "../../shader/enums/RenderQueueType";
+import { DisorderedArray } from "../../utils/DisorderedArray";
+import type { SpriteMask } from "./SpriteMask";
 
 /**
  * Built-in Stencil mask handler for SpriteMask layer counting.
  * @internal
  */
-export class SpriteMaskHandler implements StencilMask {
+// 【Mask】 SpriteMask 按接收层差量增减模板计数，自己维护当前生效的层。
+export class SpriteMaskHandler {
   private static _incrementQueue: RenderQueue;
   private static _decrementQueue: RenderQueue;
 
@@ -42,8 +43,12 @@ export class SpriteMaskHandler implements StencilMask {
   }
 
   prepare(context: RenderContext, stage: string, element: RenderElement): MaskDrawState {
-    this._drawMask(context, stage, element.maskLayer);
-    this._state.renderStates = BasicResources.getMaskInteractionRenderStates(element.maskInteraction);
+    const renderer = element.component;
+    if (context.hasStencil) {
+      context.camera.scene!._maskManager._prepareElementStencil(context, stage, this);
+      this._drawMask(context, stage, renderer._maskLayer);
+    }
+    this._state.renderStates = BasicResources.getMaskInteractionRenderStates(renderer._maskInteraction);
     return this._state;
   }
 

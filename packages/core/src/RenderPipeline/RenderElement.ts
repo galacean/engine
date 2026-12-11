@@ -1,29 +1,14 @@
-import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
-import { SpriteMaskLayer } from "../enums/SpriteMaskLayer";
-import { Renderer } from "../Renderer";
 import { Primitive, SubMesh } from "../graphic";
 import { Material } from "../material";
+import { Renderer } from "../Renderer";
 import { ShaderData, SubShader } from "../shader";
 import { Texture2D } from "../texture";
 import { IPoolElement } from "../utils/ObjectPool";
-import type { RenderMask } from "./MaskManager";
 import { SubPrimitiveChunk } from "./SubPrimitiveChunk";
 
 export class RenderElement implements IPoolElement {
-  /** @internal Optional mask dependency supplied by the renderer. */
-  _mask?: RenderMask;
-
-  /** @internal Effective scene SpriteMask state for this draw. */
-  maskInteraction = SpriteMaskInteraction.None;
-  /** @internal Only active SpriteMask interactions carry a layer. */
-  maskLayer = SpriteMaskLayer.Nothing;
-
-  /** @internal A submitted mask replaces the scene SpriteMask state of this draw. */
-  _setMask(mask: RenderMask | undefined): void {
-    this._mask = mask;
-    this.maskInteraction = SpriteMaskInteraction.None;
-    this.maskLayer = SpriteMaskLayer.Nothing;
-  }
+  /** @internal Mask data owned by the renderer and carried with this submission. */
+  _mask?: unknown;
 
   priority: number;
   distanceForSort: number;
@@ -52,9 +37,6 @@ export class RenderElement implements IPoolElement {
     shaderData?: ShaderData
   ): void {
     this._mask = undefined;
-    this.maskInteraction = component._maskInteraction;
-    this.maskLayer =
-      this.maskInteraction === SpriteMaskInteraction.None ? SpriteMaskLayer.Nothing : component._maskLayer;
     this.component = component;
     this.material = material;
     this.primitive = primitive;
@@ -84,8 +66,6 @@ export class RenderElement implements IPoolElement {
       source.shaderData
     );
     this._mask = source._mask;
-    this.maskInteraction = source.maskInteraction;
-    this.maskLayer = source.maskLayer;
     this.priority = source.priority;
     this.distanceForSort = source.distanceForSort;
     this.subShader = source.subShader;

@@ -19,6 +19,7 @@ import { SpriteModifyFlags } from "../enums/SpriteModifyFlags";
 import { SpriteTileMode } from "../enums/SpriteTileMode";
 import { Sprite } from "./Sprite";
 import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
+import { MaskType } from "../../RenderPipeline/enums/MaskType";
 
 /**
  * Renders a Sprite for 2D graphics.
@@ -252,6 +253,7 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
   set maskInteraction(value: SpriteMaskInteraction) {
     if (this._maskInteraction !== value) {
       this._maskInteraction = value;
+      this._maskType = value === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
     }
   }
 

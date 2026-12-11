@@ -419,6 +419,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     return this._mainFrameHeight || this._gl.drawingBufferHeight;
   }
 
+  // 【Mask】 step 07a · 缓存默认主帧缓冲的 Stencil 位数，避免每帧同步查询 gl.getParameter(STENCIL_BITS)。
   getMainFrameBufferStencilBits(): number {
     if (!this._mainFrameBuffer) return this._defaultStencilBits;
     const gl = this._gl;
@@ -535,12 +536,13 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       }
     }
 
-    const xStart = viewport.x * srcWidth;
-    const xEnd = xStart + blitWidth;
-    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : srcHeight - viewport.y * srcHeight - blitHeight;
-    const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !needFlipY, pixels);
+    const { x, y } = pixels;
+    const yStart = needFlipY ? y + blitHeight : y;
+    const yEnd = needFlipY ? y : y + blitHeight;
 
-    gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
+    gl.blitFramebuffer(x, yStart, x + blitWidth, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
   }
 
   copyRenderTargetToSubTexture(srcRT: RenderTarget | null, grabTexture: Texture2D, viewport: Vector4) {
@@ -551,10 +553,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const srcHeight = srcRT ? srcRT.height : bufferHeight;
     const copyWidth = grabTexture.width;
     const copyHeight = grabTexture.height;
-    const flipY = !srcRT;
-
-    const xStart = viewport.x * srcWidth;
-    const yStart = flipY ? srcHeight - viewport.y * srcHeight - copyHeight : viewport.y * srcHeight;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !!srcRT, pixels);
+    const { x, y } = pixels;
 
     // @ts-ignore
     const frameBuffer = srcRT?._platformRenderTarget._frameBuffer ?? this._mainFrameBuffer;
@@ -565,7 +566,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
     this.bindTexture(glTexture);
 
-    gl.copyTexSubImage2D(glTexture._target, 0, 0, 0, xStart, yStart, copyWidth, copyHeight);
+    gl.copyTexSubImage2D(glTexture._target, 0, 0, 0, x, y, copyWidth, copyHeight);
   }
 
   activeTexture(textureID: number): void {

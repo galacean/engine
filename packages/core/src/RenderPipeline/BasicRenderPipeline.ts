@@ -133,6 +133,7 @@ export class BasicRenderPipeline {
     this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.viewProjectionMatrix);
     context.applyVirtualCamera(camera._virtualCamera, depthPassEnabled);
     this._prepareRender(context);
+    this._prepareUIRender?.(context);
 
     const batcherManager = engine._batcherManager;
     cullingResults.sortBatch(batcherManager);
@@ -500,8 +501,6 @@ export class BasicRenderPipeline {
       renderer._prepareRender(context);
       renderer._renderFrameCount = engine.time.frameCount;
     }
-
-    this._prepareUIRender?.(context);
   }
 }
 
