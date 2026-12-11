@@ -1,0 +1,34 @@
+packages/cloth/src/ClothSession.ts
+  s_5586e29d0992d5::t_f68bcef3e9be7c 408-420
+  s_5586e29d0992d5::t_32465248247a1b 400-401
+packages/cloth/src/ClothAbi.ts
+  s_5586e29d0992d5::t_f68bcef3e9be7c 6,23-25,319-321,340-357,362-377
+packages/cloth/src/ClothColliderSync.ts
+  s_5586e29d0992d5::t_339236e49f1fad 45-47,50,54-55,57-58
+  s_5586e29d0992d5::t_df2ecb02b1a598 51-52,56,160,167-168
+  s_5586e29d0992d5::t_32465248247a1b 141-142,157-159,161-165,169-172,174
+  s_5586e29d0992d5::t_f5780836c67cbb 166
+tests/src/cloth/ClothPhase7.test.ts
+  s_5586e29d0992d5::t_d8f2b47bb5e988 287,306,312,334-352,354,356-357
+  s_5586e29d0992d5::t_60575eedc9d27b 314-328,330,332-333
+  s_5586e29d0992d5::t_9349c24425748a 12-18,132-137,286,288-305,307-311,313,329,331,353,355
+packages/cloth/src/ClothCollider.ts
+  s_5586e29d0992d5::t_df2ecb02b1a598 28-30,34,84,92-98
+  s_5586e29d0992d5::t_3f45d60ed58c75 31-33,80-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e449d730643d2f4eaf3beedb87c63c2bbe7adf2e",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

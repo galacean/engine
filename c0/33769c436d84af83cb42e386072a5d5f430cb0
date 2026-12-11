@@ -1,0 +1,55 @@
+packages/cloth/src/TopologyBaker.ts
+  s_5586e29d0992d5::t_0a7bc2b6959a3c 8-9,154-155,180-181,287-288
+packages/cloth/src/Cloth.ts
+  s_5586e29d0992d5::t_16d4449f941bd3 340-341
+  s_5586e29d0992d5::t_65a7db9f8f2d2f 226,228
+tests/src/cloth/Cloth.test.ts
+  s_5586e29d0992d5::t_137d3c64e998eb 193,200-211
+  s_5586e29d0992d5::t_1c08078f2a80b3 231-236,241-247
+  s_5586e29d0992d5::t_3dcc7ba0dac18c 181,184-185
+  s_5586e29d0992d5::t_96c4f35541261b 229-230,237-240,248-260
+  s_5586e29d0992d5::t_be1388ec645e97 160-163,183,213
+  s_5586e29d0992d5::t_b7ff33ca87ba19 153-159,164-174,182,186-192
+  s_5586e29d0992d5::t_e4ddc732c9a60a 199,212,214-228
+  s_5586e29d0992d5::t_49100fdb8e7176 175-180,194-198
+examples/src/cloth-character.ts
+  s_5586e29d0992d5::t_768cc9f3595bdd 39-40
+  s_5586e29d0992d5::t_fec9c38f5285e3 23,85-86
+packages/cloth/src/ClothBackend.ts
+  s_5586e29d0992d5::t_0a7bc2b6959a3c 35-36
+packages/cloth/src/ClothAbiLayout.ts
+  s_5586e29d0992d5::t_320c4b687d3627 119
+packages/cloth/src/ClothAbi.ts
+  s_5586e29d0992d5::t_0a7bc2b6959a3c 69-73
+packages/cloth/src/WasmClothBackend.ts
+  s_5586e29d0992d5::t_0a7bc2b6959a3c 90-92,112
+examples/vite.config.js
+  s_5586e29d0992d5::t_768cc9f3595bdd 55
+packages/cloth/src/ClothSession.ts
+  s_5586e29d0992d5::t_fec9c38f5285e3 295,298
+packages/cloth/src/ClothRuntime.ts
+  s_5586e29d0992d5::t_7aa2fb48baa4dc 11
+packages/cloth/src/ClothFabric.ts
+  s_5586e29d0992d5::t_0a7bc2b6959a3c 214,217
+  s_5586e29d0992d5::t_4bbd3d09e4827d 218-220
+  s_5586e29d0992d5::t_65a7db9f8f2d2f 213,215,223-224
+tests/src/cloth/ClothFabric.test.ts
+  s_5586e29d0992d5::t_fec9c38f5285e3 76
+  s_5586e29d0992d5::t_f46930fea8058d 96-99,102,104,106-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c033769c436d84af83cb42e386072a5d5f430cb0",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
