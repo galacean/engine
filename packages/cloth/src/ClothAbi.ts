@@ -157,10 +157,11 @@ export function writeTargetConfigs(
   targets: number[],
   renderMap: Uint32Array,
   cfg: ClothTargetSamples | null,
-  inactive?: Set<number> | null
+  inactive?: Set<number> | null,
+  start = 0
 ): void {
   const { targets: floats, targetsU32: words } = views;
-  for (let i = 0, p = 0; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
+  for (let i = start, p = start * AbiLayout.STRIDE_TARGET; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
     const v = targets[i];
     const id = renderMap[v];
     const locked = inactive?.has(id);
@@ -206,13 +207,15 @@ export function sampleTargets(
   skin: NonNullable<SkinnedMeshRenderer["skin"]>,
   skinMats: Matrix[],
   snap: boolean,
-  f: ClothSimFrame | null = null
+  f: ClothSimFrame | null = null,
+  snapFrom = targets.length
 ): boolean {
   const mats = updateSkinMatrices(skinMats, skin, f);
   const floats = views.targets;
   let moved = false;
   for (let i = 0, p = 0; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
     const v = targets[i];
+    const snapEntry = snap || i >= snapFrom;
     const me = (resolveSkinMatrix(mats, top.joints!, top.weights!, v) ?? _blend).elements;
     const li = 3 * top.renderMap[v];
     const lx = top.localPositions[li];
@@ -238,10 +241,10 @@ export function sampleTargets(
       floats[p + AbiLayout.TARGET_CURRENT_NORMAL + 1] = ry * inv;
       floats[p + AbiLayout.TARGET_CURRENT_NORMAL + 2] = rz * inv;
     }
-    if (syncFloats(floats, p + AbiLayout.TARGET_PREVIOUS, p + AbiLayout.TARGET_CURRENT, 3, snap)) moved = true;
+    if (syncFloats(floats, p + AbiLayout.TARGET_PREVIOUS, p + AbiLayout.TARGET_CURRENT, 3, snapEntry)) moved = true;
     if (
       backstop &&
-      syncFloats(floats, p + AbiLayout.TARGET_PREVIOUS_NORMAL, p + AbiLayout.TARGET_CURRENT_NORMAL, 3, snap)
+      syncFloats(floats, p + AbiLayout.TARGET_PREVIOUS_NORMAL, p + AbiLayout.TARGET_CURRENT_NORMAL, 3, snapEntry)
     )
       moved = true;
   }

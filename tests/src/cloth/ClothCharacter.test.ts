@@ -919,3 +919,65 @@ it("spawns and resets skinned cloth at the current bone pose without catapulting
   step();
   near(positions(r)[1], [9, 0, 0]);
 });
+
+it("blends unconstrained skinned vertices when blendWeight < 1 and stays sparse at blendWeight === 1", () => {
+  const r = root.addComponent(SkinnedMeshRenderer),
+    c = fabric(r, mesh(xyz, [0, 0, 0]));
+  const bone = root.createChild(),
+    skin = new Skin("blend");
+  skin.bones = [bone];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.gravity.set(0, 0, 0);
+  c.damping = 0;
+  c.setSkinnedConstraints({ maxDistances: [0, 2, Infinity] });
+  c.blendWeight = 0;
+  step();
+  expect(c["_session"]!.targets.length).toBe(3);
+  bone.transform.position.x = 0.2;
+  step();
+  const atZero = positions(r);
+  expect(atZero[0].x).toBeCloseTo(0.2, 4);
+  expect(atZero[1].x).toBeCloseTo(1.2, 4);
+  expect(atZero[2].x).toBeCloseTo(0.2, 4);
+
+  // Switching to blendWeight === 1 drops back to sparse constrained targets only.
+  c.blendWeight = 1;
+  step();
+  expect(c["_session"]!.targets.length).toBe(2);
+
+  // Switching back to intermediate blendWeight expands targets on demand and blends the free vertex smoothly.
+  c.blendWeight = 0.5;
+  bone.transform.position.x = 0.6;
+  step();
+  expect(c["_session"]!.targets.length).toBe(3);
+  const atHalf = positions(r);
+  expect(atHalf[2].x).toBeGreaterThan(0.35);
+  expect(atHalf[2].x).toBeLessThan(0.61);
+});
+
+it("applies same-frame addImpulse immediately after releasing pins or rigid skinned constraints", () => {
+  const r = root.addComponent(SkinnedMeshRenderer),
+    c = fabric(r, mesh(xyz, [0, 0, 0]));
+  const bone = root.createChild(),
+    skin = new Skin("impulse");
+  skin.bones = [bone];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.gravity.set(0, 0, 0);
+  c.damping = 0;
+  c.surfaceDensity = 6;
+  c.solverFrequency = 240;
+  c.setPins([{ vertex: 0, weight: 1 }]);
+  c.setSkinnedConstraints({ maxDistances: [Infinity, 0, Infinity] });
+  step(1 / 240);
+
+  // Release both the pin on vertex 0 and the rigid skinned constraint on vertex 1, then apply impulse same frame.
+  c.setPins([]);
+  c.setSkinnedConstraints(null);
+  c.addImpulse(new Vector3(1, 0, 0));
+  step(1 / 240);
+  const pts = positions(r);
+  expect(pts[0].x).toBeCloseTo(1 / 240, 4);
+  expect(pts[1].x - 1).toBeCloseTo(1 / 240, 4);
+});

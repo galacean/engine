@@ -599,4 +599,115 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(out.x).toBeCloseTo(0.5, 4);
     expect(out.y).toBeCloseTo(1, 4);
   });
+
+  it("catches advancing sphere and capsule CCD after natural skin contact and lets back-side cloth detach", () => {
+    const radius = 0.03125;
+    const run = (kind: "capsule" | "sphere", margin: number, startX: number, twoStage: boolean): number => {
+      const m = new ModelMesh(engine);
+      m.setPositions([new Vector3(startX, 0, 0), new Vector3(startX, 0.2, 0), new Vector3(startX, 0, 0.2)]);
+      m.setIndices(new Uint16Array([0, 1, 2]));
+      m.addSubMesh(0, 3, MeshTopology.Triangles);
+      m.uploadData(true);
+      const clothEnt = root.createChild(`ccd-${kind}-${margin}-${startX}`);
+      clothEnt.addComponent(MeshRenderer).mesh = m;
+      const cloth = clothEnt.addComponent(Cloth);
+      cloth.sleepWhenCulled = false;
+      cloth.gravity.set(0, 0, 0);
+      cloth.damping = 0;
+      cloth.collisionMargin = margin;
+      cloth.solverFrequency = 60;
+      cloth.continuousCollision = true;
+
+      const colEnt = root.createChild(`col-${kind}`);
+      const col =
+        kind === "capsule" ? colEnt.addComponent(ClothCapsuleCollider) : colEnt.addComponent(ClothSphereCollider);
+      if (col instanceof ClothCapsuleCollider) {
+        col.radius = radius;
+        col.height = 0.4;
+      } else {
+        col.radius = radius;
+      }
+      col.friction = 0;
+      cloth.colliders = [col];
+
+      stepScene(1 / 60);
+      if (twoStage) {
+        colEnt.transform.position.x = 0.002;
+        stepScene(1 / 60);
+      }
+      colEnt.transform.position.x = 0.09375;
+      stepScene(1 / 60);
+      const out = new Vector3();
+      expect(cloth.readVertex(0, out)).toBe(true);
+      clothEnt.destroy();
+      colEnt.destroy();
+      m.destroy();
+      return out.x;
+    };
+
+    expect(run("capsule", 0.01, radius + 0.01 + 0.001, true)).toBeGreaterThanOrEqual(0.09375 + radius + 0.01 - 1e-3);
+    expect(run("sphere", 0, radius + 0.001, true)).toBeGreaterThanOrEqual(0.09375 + radius - 1e-3);
+    expect(run("capsule", 0, radius, false)).toBeGreaterThanOrEqual(0.09375 + radius - 1e-3);
+    expect(run("capsule", 0, -radius, false)).toBeCloseTo(-radius, 4);
+    expect(run("sphere", 0, -radius, false)).toBeCloseTo(-radius, 4);
+  });
+
+  it("excludes inactive submesh triangles from wind and coarse capsule face contact", () => {
+    const m = new ModelMesh(engine);
+    m.setPositions([new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)]);
+    m.setIndices(new Uint16Array([0, 1, 2, 0, 1, 3]));
+    m.addSubMesh(0, 3, MeshTopology.Triangles);
+    m.addSubMesh(3, 3, MeshTopology.Triangles);
+    m.uploadData(true);
+    const e = root.createChild("submesh-wind");
+    e.addComponent(MeshRenderer).mesh = m;
+    const cloth = e.addComponent(Cloth);
+    cloth.subMeshIndex = 0;
+    cloth.sleepWhenCulled = false;
+    cloth.gravity.set(0, 0, 0);
+    cloth.damping = 0;
+    cloth.windVelocity.set(0, 5, 0);
+    cloth.drag = 0.5;
+    cloth.lift = 0.5;
+    cloth.solverFrequency = 60;
+    for (let i = 0; i < 8; i++) stepScene(1 / 60);
+    const p0 = new Vector3();
+    expect(cloth.readVertex(0, p0)).toBe(true);
+    expect(Math.abs(p0.y)).toBeLessThan(1e-5);
+    e.destroy();
+    m.destroy();
+
+    const m2 = new ModelMesh(engine);
+    m2.setPositions([
+      new Vector3(-0.4, 0, 0.02),
+      new Vector3(-0.6, 0.12, 0.02),
+      new Vector3(-0.6, -0.12, 0.02),
+      new Vector3(0.4, 0.3, 0.02),
+      new Vector3(0.4, -0.3, 0.02)
+    ]);
+    m2.setIndices(new Uint16Array([0, 1, 2, 0, 3, 4]));
+    m2.addSubMesh(0, 3, MeshTopology.Triangles);
+    m2.addSubMesh(3, 3, MeshTopology.Triangles);
+    m2.uploadData(true);
+    const e2 = root.createChild("submesh-coarse");
+    e2.addComponent(MeshRenderer).mesh = m2;
+    const cloth2 = e2.addComponent(Cloth);
+    cloth2.subMeshIndex = 0;
+    cloth2.sleepWhenCulled = false;
+    cloth2.gravity.set(0, 0, 0);
+    cloth2.damping = 0;
+    cloth2.solverFrequency = 240;
+    const capEnt = root.createChild("submesh-cap");
+    const cap = capEnt.addComponent(ClothCapsuleCollider);
+    cap.radius = 0.12;
+    cap.height = 0.8;
+    cloth2.colliders = [cap];
+    stepScene(1 / 240);
+    const out2 = new Vector3();
+    expect(cloth2.readVertex(0, out2)).toBe(true);
+    expect(Vector3.distance(out2, new Vector3(-0.4, 0, 0.02))).toBeLessThan(1e-5);
+    e2.destroy();
+    capEnt.destroy();
+    m2.destroy();
+  });
 });

@@ -382,15 +382,18 @@ export function buildTargetList(
   renderer: MeshRenderer,
   top: ClothTopology,
   cfg: ClothTargetSamples | null,
-  pins: readonly BoundPin[]
-): { targets: number[]; inactiveSet: Set<number> | null } {
+  pins: readonly BoundPin[],
+  includeUnconstrained = false
+): { targets: number[]; constrainedCount: number; inactiveSet: Set<number> | null } {
   const isSkinned = renderer instanceof SkinnedMeshRenderer && !!renderer.skin;
   const inactiveSet = isSkinned && top.inactiveParticles ? new Set(top.inactiveParticles) : null;
-  if (!cfg && !inactiveSet) return { targets: [], inactiveSet: null };
+  const fillAll = includeUnconstrained && isSkinned && !!top.joints && !!top.weights;
+  if (!cfg && !inactiveSet && !fillAll) return { targets: [], constrainedCount: 0, inactiveSet: null };
   checkTargetLengths(cfg, top.renderMap.length);
   const first = new Int32Array(top.localPositions.length / 3).fill(-1);
   const pinned = new Set(pins.map((p) => p.particle));
   const targets: number[] = [];
+  const freeTargets: number[] = [];
   for (let i = 0; i < top.renderMap.length; i++) {
     const id = top.renderMap[i];
     const prev = first[id];
@@ -410,12 +413,17 @@ export function buildTargetList(
         throw new Error(`Conflicting cloth constraints on welded vertices ${prev} and ${i}.`);
     } else {
       first[id] = i;
-      if (!pinned.has(id) && (max !== Infinity || rad > 0)) targets.push(i);
+      if (!pinned.has(id)) {
+        if (max !== Infinity || rad > 0) targets.push(i);
+        else if (fillAll) freeTargets.push(i);
+      }
     }
   }
-  if (!targets.length) return { targets: [], inactiveSet };
+  const constrainedCount = targets.length;
+  for (let i = 0; i < freeTargets.length; i++) targets.push(freeTargets[i]);
+  if (!targets.length) return { targets: [], constrainedCount: 0, inactiveSet };
   if (!(renderer instanceof SkinnedMeshRenderer) || !renderer.skin || !top.weights || !top.joints)
     throw new Error("Cloth skinned constraints require a skin, JOINTS_0 and WEIGHTS_0.");
   if (cfg?.backstopRadii?.some((r) => r > 0) && !top.normals) throw new Error("Cloth backstops require NORMAL.");
-  return { targets, inactiveSet };
+  return { targets, constrainedCount, inactiveSet };
 }

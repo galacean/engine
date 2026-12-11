@@ -59,7 +59,9 @@ export interface WasmClothKernel {
     posX: number,
     posY: number,
     posZ: number,
-    radius: number
+    radius: number,
+    pinCount: number,
+    targetCount: number
   ): void;
   cloth_set_particle(
     handle: number,
@@ -303,9 +305,19 @@ class WasmClothInstance implements IClothInstance {
     this._backend._kernel.cloth_transport(this._handle, cx, cy, cz, dx, dy, dz, qx, qy, qz, qw, republish ? 1 : 0);
   }
 
-  applyImpulse(ix: number, iy: number, iz: number, px: number, py: number, pz: number, radius: number): void {
+  applyImpulse(
+    ix: number,
+    iy: number,
+    iz: number,
+    px: number,
+    py: number,
+    pz: number,
+    radius: number,
+    pinCount: number,
+    targetCount: number
+  ): void {
     this._assertAlive();
-    this._backend._kernel.cloth_apply_impulse(this._handle, ix, iy, iz, px, py, pz, radius);
+    this._backend._kernel.cloth_apply_impulse(this._handle, ix, iy, iz, px, py, pz, radius, pinCount, targetCount);
   }
 
   setParticle(index: number, x: number, y: number, z: number, resetVelocity: boolean): boolean {

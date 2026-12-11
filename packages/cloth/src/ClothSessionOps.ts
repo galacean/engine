@@ -19,6 +19,7 @@ import {
   sampleRef,
   sampleSessionPins,
   sampleSessionTargets,
+  syncBlendTargets,
   syncLocalFrame,
   transport,
   wakeSession
@@ -31,6 +32,7 @@ const _cmdDir = new Float32Array(3);
 
 function snapMotion(session: ClothSession): void {
   clearColliderHistory(session);
+  syncBlendTargets(session);
   sampleSessionTargets(session, true);
   sampleSessionPins(session, true);
   session.wakeRemaining = 1 / session.owner.solverFrequency;
@@ -65,7 +67,7 @@ export function applySessionImpulse(
       ({ x: px, y: py, z: pz } = _vec);
     }
   }
-  session.instance.applyImpulse(ix, iy, iz, px, py, pz, radius);
+  session.instance.applyImpulse(ix, iy, iz, px, py, pz, radius, session.pins.length, session.targets.length);
   wakeSession(session);
 }
 

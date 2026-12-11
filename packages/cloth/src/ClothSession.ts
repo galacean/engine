@@ -77,6 +77,9 @@ export class ClothSession extends ContentRestorer<Buffer> {
   readonly colSources: (ColliderShape | Entity | null)[] = [];
   readonly skinMats: Matrix[] = [];
   targets: number[] = [];
+  constrainedTargetCount = 0;
+  fullBlendTargets = false;
+  targetConfig: ClothTargetSamples | null = null;
   ref: Entity | null = null;
   inertia = false;
   cullFrame = -1;
@@ -173,7 +176,7 @@ export function sampleSessionPins(session: ClothSession, snap: boolean): boolean
   );
 }
 
-export function sampleSessionTargets(session: ClothSession, snap: boolean): boolean {
+export function sampleSessionTargets(session: ClothSession, snap: boolean, snapFrom = session.targets.length): boolean {
   if (!session.targets.length) return false;
   const skin = (session.renderer as SkinnedMeshRenderer).skin;
   if (!skin) throw new Error("Cloth skinned targets require a skin.");
@@ -184,20 +187,62 @@ export function sampleSessionTargets(session: ClothSession, snap: boolean): bool
     skin,
     session.skinMats,
     snap,
-    session.simFrame
+    session.simFrame,
+    snapFrom
+  );
+}
+
+function wantsFullBlendTargets(session: ClothSession): boolean {
+  return (
+    session.owner.blendWeight < 1 &&
+    session.renderer instanceof SkinnedMeshRenderer &&
+    !!session.renderer.skin &&
+    !!session.topology.joints &&
+    !!session.topology.weights
   );
 }
 
 export function configureTargets(
   session: ClothSession,
   config: ClothTargetSamples | null,
-  pins: BoundPin[] = session.pins
+  pins: BoundPin[] = session.pins,
+  writeFrom = 0
 ): void {
-  const { targets, inactiveSet } = buildTargetList(session.renderer, session.topology, config, pins);
+  session.targetConfig = config;
+  const wantFull = wantsFullBlendTargets(session);
+  const { targets, constrainedCount, inactiveSet } = buildTargetList(
+    session.renderer,
+    session.topology,
+    config,
+    pins,
+    wantFull
+  );
   session.targets = targets;
+  session.constrainedTargetCount = constrainedCount;
+  session.fullBlendTargets = wantFull;
   if (!targets.length) return;
   session.instance.reserve("targets", targets.length);
-  writeTargetConfigs(session.instance.acquireViews(), targets, session.topology.renderMap, config, inactiveSet);
+  writeTargetConfigs(
+    session.instance.acquireViews(),
+    targets,
+    session.topology.renderMap,
+    config,
+    inactiveSet,
+    writeFrom
+  );
+}
+
+export function syncBlendTargets(session: ClothSession): number {
+  const wantFull = wantsFullBlendTargets(session);
+  if (wantFull === session.fullBlendTargets) return session.targets.length;
+  if (wantFull) {
+    const prevLen = session.targets.length;
+    configureTargets(session, session.targetConfig, session.pins, prevLen);
+    return prevLen;
+  }
+  session.targets.length = session.constrainedTargetCount;
+  session.fullBlendTargets = false;
+  return session.targets.length;
 }
 
 export function applyPoseInit(
@@ -374,7 +419,8 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
     writeSimFrame(session.instance.acquireViews(), simFrame, session.prevFrame!);
   }
   const pinsMoved = sampleSessionPins(session, false);
-  const targetsMoved = sampleSessionTargets(session, false);
+  const snapFrom = syncBlendTargets(session);
+  const targetsMoved = sampleSessionTargets(session, false, snapFrom);
   const refMoved = simFrame ? !simFramesEqual(session.prevFrame!, simFrame) : sampleRef(session);
   const ext = owner.externalForce;
   const anchorsMoved = pinsMoved || targetsMoved || refMoved || ext.x !== 0 || ext.y !== 0 || ext.z !== 0;

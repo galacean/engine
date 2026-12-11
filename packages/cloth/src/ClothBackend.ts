@@ -121,8 +121,18 @@ export interface IClothInstance {
     qw: number,
     republish: boolean
   ): void;
-  /** Apply a spherical radial impulse (wakes sleeping cloth). */
-  applyImpulse(ix: number, iy: number, iz: number, px: number, py: number, pz: number, radius: number): void;
+  /** Apply a spherical radial impulse (wakes sleeping cloth) against the current active constraint counts. */
+  applyImpulse(
+    ix: number,
+    iy: number,
+    iz: number,
+    px: number,
+    py: number,
+    pz: number,
+    radius: number,
+    pinCount: number,
+    targetCount: number
+  ): void;
   /** Override a particle position and optionally reset velocity; returns false if out of bounds or non-finite. */
   setParticle(index: number, x: number, y: number, z: number, resetVelocity: boolean): boolean;
   /** Idempotently release native instance resources. */
