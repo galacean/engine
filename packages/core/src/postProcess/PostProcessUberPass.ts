@@ -347,14 +347,12 @@ export class PostProcessUberPass extends PostProcessPass {
     let streakRenderTarget: RenderTarget | null = null;
     if (streaks > 0) {
       const streakRadius = flareBlend.streakLength.value * PostProcessUberPass._lensFlareMaxStreakLength;
-      const blurStep = Math.min(streakRadius / Math.max(aspect, 1), 1) / PostProcessUberPass._lensFlareStreakTapRadius;
-      const maxStep = PostProcessUberPass._lensFlareMaxStreakStepInTexels;
-      const maxBlurWidth = Math.max(1, Math.floor(maxStep / blurStep));
-      const downsampleCount = width > maxBlurWidth ? Math.ceil(Math.log2((width + 1) / (maxBlurWidth + 1)) / 2) : 0;
+      const blurStep = streakRadius / Math.max(aspect, 1) / PostProcessUberPass._lensFlareStreakTapRadius;
+      const maxBlurWidth = Math.max(1, Math.floor(PostProcessUberPass._lensFlareMaxStreakStepInTexels / blurStep));
       let streakInput = highlightTexture;
       let streakInputRenderTarget: RenderTarget | null = null;
 
-      for (let i = 0; i < downsampleCount; i++) {
+      while (streakInput.width > maxBlurWidth) {
         const nextWidth = Math.max(1, streakInput.width >> 1);
         const targetWidth = nextWidth > maxBlurWidth ? Math.max(1, streakInput.width >> 2) : nextWidth;
         const downsampleRenderTarget = this._allocateLensFlareRenderTarget(targetWidth, height, format, isSRGB);

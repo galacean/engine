@@ -3,19 +3,16 @@ Shader "PostProcess/LensFlare" {
     mediump sampler2D renderer_BlitTexture;
     vec4 renderer_texelSize;
 
-    const float FLARE_LOG_KNEE = 0.45;
+    float material_LensFlareStreakStep;
 
-    vec3 compressFlare(vec3 color) {
-      float peak = max(max(color.r, color.g), color.b);
-      float logInput = 1.0 + peak / FLARE_LOG_KNEE;
-      // Reuse the rounded logarithm argument to keep the gain stable near zero.
-      return logInput > 1.0 ? color * (log(logInput) / (logInput - 1.0)) : color;
+    mediump vec3 sampleStreak(vec2 uv, mediump float weight) {
+      // Blend with a virtual black texel beyond each horizontal edge.
+      mediump float coverage = clamp(min(uv.x, 1.0 - uv.x) * renderer_texelSize.z + 0.5, 0.0, 1.0);
+      return coverage > 0.0 ? texture2D(renderer_BlitTexture, uv).rgb * (coverage * weight) : vec3(0.0);
     }
 
-    float viewportFeather(vec2 uv) {
-      vec2 clamped = clamp(2.0 * uv - 1.0, -1.0, 1.0);
-      vec2 edge = 1.0 - clamped * clamped;
-      return edge.x * edge.y;
+    mediump vec3 sampleStreakPair(vec2 uv, vec2 offset, mediump float weight) {
+      return sampleStreak(uv - offset, weight) + sampleStreak(uv + offset, weight);
     }
 
     Pass "Karis Downsample" {
@@ -77,7 +74,6 @@ Shader "PostProcess/LensFlare" {
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
-      #include "ShaderLibrary/PostProcess/LensFlareStreak.glsl"
 
       // Normalized symmetric Gaussian weights for sigma = 1.8.
       const mediump float STREAK_DOWNSAMPLE_CENTER_WEIGHT = 0.224174;
@@ -106,7 +102,6 @@ Shader "PostProcess/LensFlare" {
 
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/PostProcess/PostCommon.glsl"
-      #include "ShaderLibrary/PostProcess/LensFlareStreak.glsl"
 
       // Normalized exp(-2.7 * t) * cos(0.5 * PI * t)^1.3 weights with t = tap / 11.
       const mediump float STREAK_CENTER_WEIGHT = 0.163187;
@@ -159,6 +154,21 @@ Shader "PostProcess/LensFlare" {
 
       vec3 material_LensFlareWeights;
       vec2 material_LensFlareShape; // aspect ratio, dispersion as a fraction of the shorter viewport dimension
+
+      const float FLARE_LOG_KNEE = 0.45;
+
+      vec3 compressFlare(vec3 color) {
+        float peak = max(max(color.r, color.g), color.b);
+        float logInput = 1.0 + peak / FLARE_LOG_KNEE;
+        // Reuse the rounded logarithm argument to keep the gain stable near zero.
+        return logInput > 1.0 ? color * (log(logInput) / (logInput - 1.0)) : color;
+      }
+
+      float viewportFeather(vec2 uv) {
+        vec2 clamped = clamp(2.0 * uv - 1.0, -1.0, 1.0);
+        vec2 edge = 1.0 - clamped * clamped;
+        return edge.x * edge.y;
+      }
 
       #ifdef LENS_FLARE_HALO
       vec3 sampleHighlights(vec2 uv) {
