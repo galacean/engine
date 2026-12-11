@@ -15,7 +15,6 @@ export enum LensFlareResolution {
  * @remarks The flare is added before tone mapping. It also illuminates `BloomEffect.dirtTexture` when Bloom and lens dirt are enabled.
  */
 export class LensFlareEffect extends PostProcessEffect {
-  // LensFlare shader properties
   /** @internal */
   static readonly _ghostMacro = ShaderMacro.getByName("LENS_FLARE_GHOST");
   /** @internal */
@@ -50,10 +49,10 @@ export class LensFlareEffect extends PostProcessEffect {
 
   /**
    * Overall intensity of the lens flare.
-   * @remarks Clamped to `[0, 4]`. Set to `0` to disable the effect.
+   * @remarks Use a finite, nonnegative intensity. Set to `0` to disable the effect.
    * @defaultValue `0`
    */
-  intensity = new PostProcessEffectFloatParameter(0, 0, 4);
+  intensity = new PostProcessEffectFloatParameter(0, 0);
 
   /**
    * Base resolution of the lens flare relative to the source texture.
@@ -78,24 +77,24 @@ export class LensFlareEffect extends PostProcessEffect {
 
   /**
    * Intensity of the mirrored ghosts, scaled by `intensity`.
-   * @remarks Clamped to `[0, 1]`. Set to `0` to disable ghosts.
+   * @remarks Use a finite, nonnegative intensity. Set to `0` to disable ghosts.
    * @defaultValue `0.6`
    */
-  ghostIntensity = new PostProcessEffectFloatParameter(0.6, 0, 1);
+  ghostIntensity = new PostProcessEffectFloatParameter(0.6, 0);
 
   /**
    * Intensity of the annular halo, scaled by `intensity`.
-   * @remarks Clamped to `[0, 1]`. Set to `0` to disable the halo.
+   * @remarks Use a finite, nonnegative intensity. Set to `0` to disable the halo.
    * @defaultValue `0.3`
    */
-  haloIntensity = new PostProcessEffectFloatParameter(0.3, 0, 1);
+  haloIntensity = new PostProcessEffectFloatParameter(0.3, 0);
 
   /**
    * Intensity of the horizontal streaks, scaled by `intensity`.
-   * @remarks Clamped to `[0, 1]`. Streaks are disabled when this value or `streakLength` is `0`.
+   * @remarks Use a finite, nonnegative intensity. Streaks are disabled when this value or `streakLength` is `0`.
    * @defaultValue `0`
    */
-  streakIntensity = new PostProcessEffectFloatParameter(0, 0, 1);
+  streakIntensity = new PostProcessEffectFloatParameter(0, 0);
 
   /**
    * Horizontal extent of the streaks.
@@ -108,11 +107,15 @@ export class LensFlareEffect extends PostProcessEffect {
    * @inheritdoc
    */
   override isValid(): boolean {
+    const intensity = this.intensity.value;
+    const peak = Math.max(this.ghostIntensity.value, this.haloIntensity.value, this._getEffectiveStreakIntensity());
     return (
       this.enabled &&
-      this.intensity.value > 0 &&
+      Number.isFinite(intensity) &&
+      intensity > 0 &&
       this.threshold.value < LensFlareEffect._maxEffectiveThreshold &&
-      this.ghostIntensity.value + this.haloIntensity.value + this._getEffectiveStreakIntensity() > 0
+      Number.isFinite(peak) &&
+      peak > 0
     );
   }
 

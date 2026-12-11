@@ -19,6 +19,8 @@ export class PostProcessUberPass extends PostProcessPass {
   private static readonly _lensFlareMaxStreakLength = 0.25;
   private static readonly _lensFlareStreakTapRadius = 10;
   private static readonly _lensFlareMaxStreakStepInTexels = 1.1;
+  // Leave enough Float32 range to multiply a finite FP16 sample.
+  private static readonly _maxLensFlareGain = (2 - 2 ** -23) * 2 ** (127 - 16);
 
   private _uberMaterial: Material;
 
@@ -301,13 +303,19 @@ export class PostProcessUberPass extends PostProcessPass {
     const ghosts = flareBlend.ghostIntensity.value;
     const halo = flareBlend.haloIntensity.value;
     const streaks = flareBlend._getEffectiveStreakIntensity();
-    const total = ghosts + halo + streaks;
+    const peak = Math.max(ghosts, halo, streaks);
+    const ghostWeight = ghosts / peak;
+    const haloWeight = halo / peak;
+    const streakWeight = streaks / peak;
+    const totalWeight = ghostWeight + haloWeight + streakWeight;
     this._setMacro(flareShaderData, LensFlareEffect._ghostMacro, ghosts > 0);
     this._setMacro(flareShaderData, LensFlareEffect._haloMacro, halo > 0);
     this._setMacro(flareShaderData, LensFlareEffect._streakMacro, streaks > 0);
 
     // Keep the mix within the source range and apply the overall gain in Uber.
-    flareShaderData.getVector3(LensFlareEffect._weightsProp).set(ghosts / total, halo / total, streaks / total);
+    flareShaderData
+      .getVector3(LensFlareEffect._weightsProp)
+      .set(ghostWeight / totalWeight, haloWeight / totalWeight, streakWeight / totalWeight);
     const aspect = srcTexture.width / srcTexture.height;
     flareShaderData
       .getVector2(LensFlareEffect._shapeProp)
@@ -395,7 +403,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     this._lensFlareRenderTarget = highlightRenderTarget;
     const uberShaderData = this._uberMaterial.shaderData;
-    uberShaderData.setFloat(LensFlareEffect._intensityProp, flareBlend.intensity.value * total);
+    const gain = flareBlend.intensity.value * peak * totalWeight;
+    uberShaderData.setFloat(LensFlareEffect._intensityProp, Math.min(gain, PostProcessUberPass._maxLensFlareGain));
     uberShaderData.setTexture(LensFlareEffect._textureProp, highlightTexture);
   }
 

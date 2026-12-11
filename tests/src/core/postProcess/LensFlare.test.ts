@@ -87,6 +87,43 @@ describe("LensFlareEffect", () => {
     engine.destroy();
   });
 
+  it("composites intensities above the old limits and keeps extreme HDR gains finite", () => {
+    const format = TextureFormat.R16G16B16A16_SFloat;
+    if (!engine._hardwareRenderer.supportsRenderTargetColorFormat(format)) {
+      return;
+    }
+    const texture = new Texture2D(engine, width, height, format, false, false);
+    camera.renderTarget = new RenderTarget(engine, width, height, texture);
+    camera.isAlphaOutputRequired = true;
+    createPatch(0.25, 0.25, new Color(12, 0, 0, 1), 5, 12);
+
+    const parameters = [flare.intensity, flare.ghostIntensity, flare.haloIntensity, flare.streakIntensity];
+    const oldLimits = [4, 1, 1, 1];
+    oldLimits.forEach((value, index) => (parameters[index].value = value));
+    const pixel = new Float32Array(4);
+    engine.update();
+    const reference = sample(0.75, 0.75, pixel)[0];
+    expect(reference).toBeGreaterThan(0);
+
+    const scale = 2;
+    const intensities = oldLimits.map((value) => value * scale);
+    intensities.forEach((value, index) => (parameters[index].value = value));
+    expect(parameters.map(({ value }) => value)).toEqual(intensities);
+    engine.update();
+    const brighter = sample(0.75, 0.75, pixel)[0];
+    expect(brighter).toBeCloseTo(reference * scale * scale, 1);
+
+    parameters.forEach((parameter) => (parameter.value = Number.MAX_VALUE));
+    expect(parameters.every(({ value }) => value === Number.MAX_VALUE)).toBe(true);
+    engine.update();
+    const [red, green, blue, alpha] = sample(0.75, 0.75, pixel);
+    expect(Number.isFinite(red)).toBe(true);
+    expect(red).toBeGreaterThan(brighter);
+    expect([green, blue, alpha]).toEqual([0, 0, 1]);
+    expect(sample(0.5, 0.5, pixel)).toEqual([0, 0, 0, 1]);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("creates ghosts from multiple composited highlights", () => {
     createPatch(0.25, 0.25, new Color(12, 0, 0, 1), 5, 12);
     createPatch(0.75, 0.35, new Color(0, 0, 12, 1), 5, 12);

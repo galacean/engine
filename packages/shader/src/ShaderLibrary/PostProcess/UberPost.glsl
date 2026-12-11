@@ -24,7 +24,7 @@ void frag(Varyings v) {
 	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
 
 	#ifdef ENABLE_EFFECT_LENS_FLARE
-		mediump vec3 flare = texture2D(material_LensFlareTexture, v.v_uv).rgb * material_LensFlareIntensity;
+		mediump vec3 flare = min(texture2D(material_LensFlareTexture, v.v_uv).rgb * material_LensFlareIntensity, vec3(HDR_SAFE_MAX));
 	#endif
 
 	#ifdef ENABLE_EFFECT_BLOOM
