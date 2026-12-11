@@ -12,8 +12,11 @@ import {
   AnimatorState,
   AnimatorConditionMode,
   AnimatorControllerParameterValue,
+  StateMachineScript,
   WrapMode
 } from "@galacean/engine-core";
+import type { RefItem } from "./schema/CommonSchema";
+import { ReflectionParser } from "./resource-deserialize/resources/parser/ReflectionParser";
 
 @resourceLoader(AssetType.AnimatorController, ["animCtrl"])
 class AnimatorControllerLoader extends Loader<AnimatorController> {
@@ -29,12 +32,12 @@ class AnimatorControllerLoader extends Loader<AnimatorController> {
         configPromise.cancel();
       });
       configPromise
-        .then((data) => {
+        .then(async (data) => {
           if (canceled) return;
           const { layers, parameters } = data;
           const controllerLayers: AnimatorControllerLayer[] = [];
-          const promises: Promise<{ layerIndex: number; stateIndex: number; clip: AnimationClip | null }>[] = [];
-          layers.forEach((layerData, layerIndex: number) => {
+          const clips: { state: AnimatorState; ref: RefItem }[] = [];
+          layers.forEach((layerData) => {
             const { name, blendingMode, weight, stateMachine: stateMachineData } = layerData;
             const layer = new AnimatorControllerLayer(name);
             layer.blendingMode = blendingMode;
@@ -44,7 +47,7 @@ class AnimatorControllerLoader extends Loader<AnimatorController> {
               const stateMachine = layer.stateMachine;
               const statesMap: Record<string, AnimatorState> = {};
               const transitionsMap: Record<string, AnimatorStateTransition> = {};
-              states.forEach((stateData: IStateData, stateIndex: number) => {
+              states.forEach((stateData: IStateData) => {
                 const {
                   id,
                   name,
@@ -61,22 +64,10 @@ class AnimatorControllerLoader extends Loader<AnimatorController> {
                 state.clipStartTime = clipStartNormalizedTime;
                 state.clipEndTime = clipEndNormalizedTime;
                 scripts.forEach((script) => {
-                  state.addStateMachineScript(Loader.getClass(script));
+                  state.addStateMachineScript(ReflectionParser._resolveClass(script, StateMachineScript));
                 });
                 statesMap[id!] = state;
-                if (clipData) {
-                  promises.push(
-                    new Promise((resolve) => {
-                      resourceManager.getResourceByRef<AnimationClip>(clipData).then((clip) => {
-                        resolve({
-                          layerIndex,
-                          stateIndex,
-                          clip
-                        });
-                      });
-                    })
-                  );
-                }
+                if (clipData) clips.push({ state, ref: clipData });
               });
               transitions.forEach((transitionData: ITransitionData) => {
                 const transition = this._createTransition(transitionData, statesMap[transitionData.destinationStateId]);
@@ -105,23 +96,21 @@ class AnimatorControllerLoader extends Loader<AnimatorController> {
             }
             controllerLayers.push(layer);
           });
-          Promise.all(promises).then((clipData) => {
-            if (canceled) return;
-            const animatorController = new AnimatorController(resourceManager.engine);
-            controllerLayers.forEach((layer) => animatorController.addLayer(layer));
-            parameters.forEach((parameterData) => {
-              if (parameterData.isTrigger) {
-                animatorController.addTriggerParameter(parameterData.name);
-              } else {
-                animatorController.addParameter(parameterData.name, parameterData.defaultValue);
-              }
-            });
-            clipData.forEach((data) => {
-              const { layerIndex, stateIndex, clip } = data;
-              animatorController.layers[layerIndex].stateMachine.states[stateIndex].clip = clip;
-            });
-            resolve(animatorController);
+          const assets = await Promise.all(
+            clips.map(({ ref }) => resourceManager.getResourceByRef<AnimationClip>(ref))
+          );
+          if (canceled) return;
+          const animatorController = new AnimatorController(resourceManager.engine);
+          controllerLayers.forEach((layer) => animatorController.addLayer(layer));
+          parameters.forEach((parameterData) => {
+            if (parameterData.isTrigger) {
+              animatorController.addTriggerParameter(parameterData.name);
+            } else {
+              animatorController.addParameter(parameterData.name, parameterData.defaultValue);
+            }
           });
+          clips.forEach(({ state }, index) => (state.clip = assets[index]));
+          resolve(animatorController);
         })
         .catch(reject);
     });
@@ -152,12 +141,9 @@ interface IStateData {
   wrapMode: WrapMode;
   clipStartNormalizedTime: number;
   clipEndNormalizedTime: number;
-  clip: any;
+  clip?: RefItem | null;
   transitions: string[];
   scripts: string[];
-  isEntryState: boolean;
-  isExitState: boolean;
-  isAnyState: boolean;
 }
 
 interface ITransitionData {

@@ -15,8 +15,8 @@ type LoadableResource = EngineObject | Shader;
  */
 export class ResourceManager {
   /** @internal */
-  static _loaders: { [key: string]: Loader<any> } = {};
-  private static _extTypeMapping: { [key: string]: string } = {};
+  static _loaders: { [key: string]: Loader<any> } = Object.create(null);
+  private static _extTypeMapping: { [key: string]: string } = Object.create(null);
 
   /**
    * @internal
@@ -55,7 +55,7 @@ export class ResourceManager {
   private _graphicResourcePool: Record<number, GraphicsResource> = Object.create(null);
   /** Restorable resource information pool, key is the `instanceID` of resource. */
   private _contentRestorerPool: Record<number, ContentRestorer<any>> = Object.create(null);
-  private _subAssetPromiseCallbacks: SubAssetPromiseCallbacks<any> = {};
+  private _subAssetPromiseCallbacks: SubAssetPromiseCallbacks<any> = Object.create(null);
 
   /**
    * Create a ResourceManager.
@@ -211,10 +211,10 @@ export class ResourceManager {
    * @internal
    */
   _onSubAssetSuccess<T>(remoteAssetBaseURL: string, assetSubPath: string, value: T): void {
-    const subAssetPromiseCallbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
+    const subAssetPromiseCallbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= Object.create(null));
     const subPromiseCallback = subAssetPromiseCallbacks[assetSubPath];
-    if (subPromiseCallback) {
-      subPromiseCallback.resolve!(value);
+    if (typeof subPromiseCallback === "function") {
+      subPromiseCallback(value);
     } else {
       subAssetPromiseCallbacks[assetSubPath] = {
         resolvedValue: value
@@ -347,6 +347,9 @@ export class ResourceManager {
     // Parse url
     const { assetBaseURL, queryPath } = this._parseURL(item.url);
     const paths = queryPath ? this._parseQueryPath(queryPath) : [];
+    const reserved = paths.find((key) => RESERVED_SUB_ASSET_KEYS.has(key));
+    if (reserved)
+      return new AssetPromise((_, reject) => reject(new Error("Reserved sub-asset path member: " + reserved)));
 
     const virtualResourceEntry = this._virtualPathResourceMap[assetBaseURL];
     this._resolveLoadItemOptions(item, virtualResourceEntry);
@@ -393,14 +396,14 @@ export class ResourceManager {
     }
     if (!queryPath) return mainPromise;
 
-    const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
+    const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= Object.create(null));
     const subAssetCallback = callbacks[queryPath];
-    if (subAssetCallback && "resolvedValue" in subAssetCallback) {
+    if (subAssetCallback && typeof subAssetCallback !== "function") {
       return AssetPromise.resolve(subAssetCallback.resolvedValue);
     }
 
     const subPromise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-      callbacks[queryPath] = { resolve, reject };
+      callbacks[queryPath] = resolve;
       mainPromise
         .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
         .then((asset) => this._getResolveResource(asset, paths))
@@ -513,18 +516,24 @@ export class ResourceManager {
     }
   }
 
-  private _getResolveResource(resource: any, paths: string[]): any {
-    let subResource = resource;
-    if (paths) {
-      for (let i = 0, n = paths.length; i < n; i++) {
-        const path = paths[i];
-        subResource = subResource?.[path];
-        if (subResource === undefined) {
-          throw new Error(`Sub-asset path does not exist: ${paths.join(".")}`);
-        }
+  private _getResolveResource<T>(resource: unknown, paths: string[]): T {
+    let subResource: unknown = resource;
+    for (let i = 0, n = paths.length; i < n; i++) {
+      subResource = subResource != null ? (subResource as Record<string, unknown>)[paths[i]] : undefined;
+      if (
+        typeof subResource === "function" ||
+        subResource instanceof Engine ||
+        (hostGlobal !== undefined && subResource === hostGlobal) ||
+        subResource === Object.prototype ||
+        (typeof EventTarget !== "undefined" && subResource instanceof EventTarget)
+      ) {
+        throw new Error("Disallowed sub-asset path target");
+      }
+      if (subResource === undefined) {
+        throw new Error(`Sub-asset path does not exist: ${paths.join(".")}`);
       }
     }
-    return subResource;
+    return subResource as T;
   }
 
   private _getLoadingKey(url: string): string {
@@ -661,6 +670,15 @@ export function resourceLoader(assetType: string, extNames: string[], useCache: 
 }
 
 const charCodeOfDot = ".".charCodeAt(0);
+const RESERVED_SUB_ASSET_KEYS = new Set(["constructor", "prototype", "__proto__"]);
+const hostGlobal: unknown =
+  typeof globalThis !== "undefined"
+    ? globalThis
+    : typeof window !== "undefined"
+      ? window
+      : typeof self !== "undefined"
+        ? self
+        : undefined;
 const reEscapeChar = /\\(\\)?/g;
 const rePropName = RegExp(
   // Match anything that isn't a dot or bracket.
@@ -695,12 +713,6 @@ type SubAssetPromiseCallbacks<T> = Record<
   Record<
     // sub asset url, ie. "textures[0]"
     string,
-    {
-      // Already resolved
-      resolvedValue?: T;
-      // Pending
-      resolve?: (value: T) => void;
-      reject?: (reason: any) => void;
-    }
+    ((value: T) => void) | { resolvedValue: T }
   >
 >;

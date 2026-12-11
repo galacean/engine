@@ -5,6 +5,7 @@ import {
   AssetType,
   AudioClip,
   AudioSource,
+  Camera,
   Entity,
   Loader,
   MeshRenderer,
@@ -15,6 +16,7 @@ import {
 import { HeadlessEngine } from "@galacean/engine-rhi-null";
 import { PrefabParser } from "../../../packages/loader/src/prefab/PrefabParser";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
+import type { CallSpec } from "../../../packages/loader/src/schema/CommonSchema";
 import type { PrefabFile } from "../../../packages/loader/src/schema/PrefabSchema";
 
 let engine: WebGLEngine;
@@ -385,46 +387,67 @@ describe("Prefab instance overrides", () => {
     delete engine.resourceManager._objectPool["nested.prefab"];
   });
 
-  it("should override component props via componentProps", async () => {
-    const nestedPrefabData: PrefabFile = {
+  it("applies nested overrides and restricts entity calls to a sibling component lookup", async () => {
+    const toURL = (data: unknown) =>
+      URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+    const nestedPath = "nested-cp.prefab";
+    const nestedURL = toURL({
       version: "2.0",
       refs: [],
-      entities: [{ name: "root", components: [0] }],
-      components: [{ type: "MeshRenderer" }],
-      root: 0
+      root: 0,
+      entities: [{ name: "root", components: [0, 1] }],
+      components: [{ type: "MeshRenderer" }, { type: "Camera" }]
+    });
+    const lookup: CallSpec = {
+      target: ["entity"],
+      method: "getComponent",
+      args: [{ $class: "Camera" }],
+      result: { props: { fieldOfView: 42 } }
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-cp.prefab", nestedPrefabData);
-    // @ts-ignore
-    engine.resourceManager._objectPool["nested-cp.prefab"] = nestedPrefab;
-
-    const outerPrefabData: PrefabFile = {
-      version: "2.0",
-      refs: [{ url: "nested-cp.prefab" }],
-      entities: [
-        { name: "outerRoot", children: [1] },
-        {
-          instance: {
-            asset: 0,
-            overrides: {
-              componentProps: [{ path: [], selector: { type: "MeshRenderer", index: 0 }, props: { enabled: false } }]
+    const manager = engine.resourceManager;
+    async function loadOverride(index: number | string, call: CallSpec) {
+      const url = toURL({
+        version: "2.0",
+        refs: [{ url: nestedPath }],
+        root: 0,
+        components: [],
+        entities: [
+          {
+            instance: {
+              asset: 0,
+              overrides: {
+                componentProps: [
+                  { path: [], selector: { type: "MeshRenderer", index }, props: { enabled: false }, calls: [call] }
+                ]
+              }
             }
           }
-        }
-      ],
-      components: [],
-      root: 0
-    };
-
-    const outerPrefab = await PrefabParser.parse(engine, "outer-cp.prefab", outerPrefabData);
-    const root = outerPrefab.instantiate();
-
-    const instanceEntity = root.children[0];
-    const meshRenderer = instanceEntity.getComponent(MeshRenderer);
-    expect(meshRenderer.enabled).toBe(false);
-
-    root.destroy();
-    // @ts-ignore
-    delete engine.resourceManager._objectPool["nested-cp.prefab"];
+        ]
+      });
+      try {
+        return await manager.load<PrefabResource>({ type: AssetType.Prefab, url });
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    try {
+      manager.registerVirtualResources([{ virtualPath: nestedPath, path: nestedURL, type: AssetType.Prefab }]);
+      await expect(loadOverride("0", lookup)).rejects.toThrow("non-negative integer");
+      await expect(loadOverride(0, { target: ["entity"], method: "getChild", args: [0] })).rejects.toThrow(
+        "safe object instance"
+      );
+      await expect(loadOverride(0, { ...lookup, args: [{ $class: "Material" }] })).rejects.toThrow(
+        "not assignable to Component"
+      );
+      await expect(loadOverride(0, { ...lookup, args: [{ $class: "Animator" }] })).rejects.toThrow("unsafe value");
+      const root = (await loadOverride(0, lookup)).instantiate();
+      expect(root.getComponent(MeshRenderer)!.enabled).toBe(false);
+      expect(root.getComponent(Camera)!.fieldOfView).toBe(42);
+      root.destroy();
+    } finally {
+      manager.unregisterVirtualResources([nestedPath]);
+      URL.revokeObjectURL(nestedURL);
+    }
   });
 
   it("should apply component override props and calls from the same schema", async () => {
