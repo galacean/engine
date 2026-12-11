@@ -42,13 +42,20 @@ function rotationFromUpDirection(up: Readonly<Vector3>, out: Quaternion): void {
 }
 
 /** Pack a supported scene shape into the solver's pose (`frame` or world space). */
-function writePhysicsShape(
-  owner: StaticCollider | DynamicCollider | CharacterController,
-  shape: ColliderShape,
+function writeColliderPose(
+  owner: SceneCollider,
+  shape: ColliderShape | null,
   data: Float32Array,
   offset: number,
-  frame: ClothSimFrame | null
+  prevRotOffset: number,
+  frame: ClothSimFrame | null,
+  movedFrom: ClothSimFrame | null
 ): number {
+  if (!shape) {
+    const collider = owner as ClothCollider;
+    collider._writePose(data, offset, prevRotOffset, frame, movedFrom);
+    return collider._kind;
+  }
   const entity = owner.entity;
   const t = entity.transform;
   const s = t.lossyWorldScale;
@@ -131,7 +138,8 @@ export function writeColliders(
   scene: Scene,
   colOwners: SceneCollider[],
   colSources: (ColliderShape | Entity | null)[],
-  frame: ClothSimFrame | null
+  frame: ClothSimFrame | null,
+  movedFrom: ClothSimFrame | null
 ): number {
   const { colliders: floats, collidersU32: words } = views;
   let count = 0;
@@ -146,35 +154,24 @@ export function writeColliders(
       const end = shape ? null : (owner as ClothCollider)._getSourceEntity();
       const source = shape ?? (end && !end.destroyed ? end : null);
       const sameSlot = colOwners[count] === owner && colSources[count] === source;
-      let kind: number;
-      if (shape) {
-        kind = writePhysicsShape(
-          owner as StaticCollider | DynamicCollider | CharacterController,
-          shape,
-          floats,
-          p + AbiLayout.COLLIDER_CURRENT_CENTER,
-          frame
-        );
-        floats[p + AbiLayout.COLLIDER_FRICTION] =
-          shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction;
-      } else {
-        const c = owner as ClothCollider;
-        kind = c._kind;
-        floats[p + AbiLayout.COLLIDER_FRICTION] = c.friction;
-        c._writePose(
-          floats,
-          p + AbiLayout.COLLIDER_CURRENT_CENTER,
-          sameSlot ? p + AbiLayout.COLLIDER_PREVIOUS_ROTATION : -1,
-          frame
-        );
-      }
-      words[p + AbiLayout.COLLIDER_KIND] = kind;
+      const prev = p + AbiLayout.COLLIDER_PREVIOUS_CENTER;
+      const cur = p + AbiLayout.COLLIDER_CURRENT_CENTER;
+      // A newly bound shape starts at its current world pose in both sampled frames.
+      if (!sameSlot && movedFrom) writeColliderPose(owner, shape, floats, prev, -1, movedFrom, null);
+      words[p + AbiLayout.COLLIDER_KIND] = writeColliderPose(
+        owner,
+        shape,
+        floats,
+        cur,
+        sameSlot || movedFrom ? p + AbiLayout.COLLIDER_PREVIOUS_ROTATION : -1,
+        frame,
+        movedFrom
+      );
+      floats[p + AbiLayout.COLLIDER_FRICTION] = shape
+        ? (shape.material?.dynamicFriction ?? PhysicsMaterial._defaultProperties.dynamicFriction)
+        : (owner as ClothCollider).friction;
       if (!sameSlot) {
-        floats.copyWithin(
-          p + AbiLayout.COLLIDER_PREVIOUS_CENTER,
-          p + AbiLayout.COLLIDER_CURRENT_CENTER,
-          p + AbiLayout.STRIDE_COLLIDER
-        );
+        if (!movedFrom) floats.copyWithin(prev, cur, p + AbiLayout.STRIDE_COLLIDER);
         colOwners[count] = owner;
         colSources[count] = source;
       }

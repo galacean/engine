@@ -25,7 +25,13 @@ abstract class BaseClothCollider extends Component {
     if (this._offset !== value) this._offset.copyFrom(value);
   }
   /** @internal */
-  _writePose(data: Float32Array, offset: number, _prevRotOffset?: number, frame: ClothSimFrame | null = null): void {
+  _writePose(
+    data: Float32Array,
+    offset: number,
+    _prevRotOffset = -1,
+    frame: ClothSimFrame | null = null,
+    _movedFrom: ClothSimFrame | null = null
+  ): void {
     const t = this.entity.transform;
     writeEntityPoint(this.entity, this._offset, frame, data, offset);
     writeQuat(t.worldRotationQuaternion, frame, data, offset + 3);
@@ -71,10 +77,11 @@ export class ClothCapsuleCollider extends BaseClothCollider {
     data: Float32Array,
     offset: number,
     prevRotOffset = -1,
-    frame: ClothSimFrame | null = null
+    frame: ClothSimFrame | null = null,
+    movedFrom: ClothSimFrame | null = null
   ): void {
     const end = this.endEntity;
-    if (!end || end.destroyed) return super._writePose(data, offset, prevRotOffset, frame);
+    if (!end || end.destroyed) return super._writePose(data, offset, prevRotOffset, frame, movedFrom);
     const start = this.entity.transform;
     writeEntityPoint(this.entity, this.offset, frame, _capPts, 0);
     writeEntityPoint(end, this._endOffset, frame, _capPts, 3);
@@ -82,8 +89,13 @@ export class ClothCapsuleCollider extends BaseClothCollider {
     for (let k = 0; k < 3; k++) data[offset + k] = (_capPts[k] + _capPts[k + 3]) * 0.5;
     const len = dir.length();
     const q = _capRot;
-    if (prevRotOffset >= 0) q.copyFromArray(data, prevRotOffset);
-    else {
+    if (prevRotOffset >= 0) {
+      q.copyFromArray(data, prevRotOffset);
+      if (movedFrom && frame) {
+        Quaternion.multiply(_capSwing.copyFromArray(movedFrom, 3), q, q);
+        Quaternion.multiply(_capSwing.copyFromArray(frame, 3).conjugate(), q, q);
+      }
+    } else {
       writeQuat(start.worldRotationQuaternion, frame, _capQ, 0);
       q.copyFromArray(_capQ, 0);
     }

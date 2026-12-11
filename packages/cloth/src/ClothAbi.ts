@@ -3,7 +3,7 @@ import type { Cloth } from "./Cloth";
 import * as AbiLayout from "./ClothAbiLayout";
 import type { ClothStepViews, ClothTopologyBuffers } from "./ClothBackend";
 import { bindProxy } from "./ClothBaking";
-import { ClothSimFrame, mulAdj3, skinBoneToSimMatrix, writeDir, writeEntityPoint } from "./ClothFrame";
+import { ClothSimFrame, lerpSimFrame, mulAdj3, skinBoneToSimMatrix, writeDir, writeEntityPoint } from "./ClothFrame";
 import type { ClothTopology } from "./TopologyBaker";
 
 export type BoundPin = {
@@ -20,6 +20,9 @@ export interface ClothTargetSamples {
 }
 
 const _point = new Vector3();
+const _currentPoint = new Vector3();
+const _previousToStep = new Quaternion();
+const _currentToStep = new Quaternion();
 const _blend = new Matrix();
 const _q0 = new Quaternion();
 const _q1 = new Quaternion();
@@ -313,7 +316,9 @@ export function advanceHistory(
   pinCount: number,
   targetCount: number,
   colliderCount: number,
-  t: number
+  t: number,
+  prevFrame: ClothSimFrame | null,
+  frame: ClothSimFrame | null
 ): void {
   if (inertiaActive) {
     const p = AbiLayout.PARAM_PREVIOUS_PIVOT;
@@ -332,12 +337,43 @@ export function advanceHistory(
     stepVec(views.targets, p, targetDelta, 3, t);
     stepVec(views.targets, p + normalOff, normalDelta, 3, t);
   }
+  const rotateColliders =
+    colliderCount > 0 &&
+    t < 1 &&
+    prevFrame &&
+    frame &&
+    (prevFrame[3] !== frame[3] || prevFrame[4] !== frame[4] || prevFrame[5] !== frame[5] || prevFrame[6] !== frame[6]);
+  if (prevFrame && frame) {
+    if (t === 1) prevFrame.set(frame);
+    else {
+      if (rotateColliders) _previousToStep.copyFromArray(prevFrame, 3);
+      lerpSimFrame(prevFrame, frame, t, prevFrame);
+      if (rotateColliders) {
+        const inverseStep = _q0.copyFromArray(prevFrame, 3).conjugate();
+        Quaternion.multiply(inverseStep, _previousToStep, _previousToStep);
+        Quaternion.multiply(inverseStep, _currentToStep.copyFromArray(frame, 3), _currentToStep);
+      }
+    }
+  }
   const colDelta = AbiLayout.COLLIDER_CURRENT_CENTER - AbiLayout.COLLIDER_PREVIOUS_CENTER;
   const colRotOff = AbiLayout.COLLIDER_PREVIOUS_ROTATION - AbiLayout.COLLIDER_PREVIOUS_CENTER;
   const colDimsOff = AbiLayout.COLLIDER_PREVIOUS_DIMS - AbiLayout.COLLIDER_PREVIOUS_CENTER;
   for (let i = 0, p = AbiLayout.COLLIDER_PREVIOUS_CENTER; i < colliderCount; i++, p += AbiLayout.STRIDE_COLLIDER) {
-    stepVec(views.colliders, p, colDelta, 3, t);
-    stepVec(views.colliders, p + colDimsOff, colDelta, 3, t);
-    stepQuat(views.colliders, p + colRotOff, colDelta, t);
+    const data = views.colliders;
+    if (rotateColliders) {
+      // Interpolate both poses in the consumed frame. The linearly interpolated origin cancels.
+      _point.copyFromArray(data, p).transformByQuat(_previousToStep);
+      _currentPoint.copyFromArray(data, p + colDelta).transformByQuat(_currentToStep);
+      Vector3.lerp(_point, _currentPoint, t, _point);
+      _point.copyToArray(data, p);
+      Quaternion.multiply(_previousToStep, _q0.copyFromArray(data, p + colRotOff), _q0);
+      Quaternion.multiply(_currentToStep, _q1.copyFromArray(data, p + colRotOff + colDelta), _q1);
+      Quaternion.slerp(_q0, _q1, t, _q0);
+      _q0.copyToArray(data, p + colRotOff);
+    } else {
+      stepVec(data, p, colDelta, 3, t);
+      stepQuat(data, p + colRotOff, colDelta, t);
+    }
+    stepVec(data, p + colDimsOff, colDelta, 3, t);
   }
 }

@@ -51,7 +51,6 @@ import {
   ClothSimulationSpace,
   createSimFrame,
   entityToSimMatrix64,
-  lerpSimFrame,
   sampleSimFrame,
   simFramesEqual
 } from "./ClothFrame";
@@ -398,19 +397,28 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
     scene,
     session.colliderOwners,
     session.colSources,
-    simFrame
+    simFrame,
+    refMoved ? session.prevFrame : null
   );
   session.wakeRemaining = Math.max(0, (anchorsMoved ? 1 / owner.solverFrequency : (session.wakeRemaining ?? 0)) - dt);
   writeParams(preViews, owner, session.inertia, simFrame);
   const consumed = session.instance.step(dt, session.pins.length, activeCols, session.targets.length);
   if (consumed > 0) {
     const postViews = session.instance.acquireViews();
-    advanceHistory(postViews, session.inertia, session.pins.length, session.targets.length, activeCols, consumed);
+    advanceHistory(
+      postViews,
+      session.inertia,
+      session.pins.length,
+      session.targets.length,
+      activeCols,
+      consumed,
+      session.prevFrame,
+      simFrame
+    );
     publishSession(session);
-  } else if (created) publishSession(session);
-  if (simFrame && session.prevFrame) {
-    if (consumed >= 1 || created) session.prevFrame.set(simFrame);
-    else if (consumed > 0) lerpSimFrame(session.prevFrame, simFrame, consumed, session.prevFrame);
+  } else if (created) {
+    if (simFrame) session.prevFrame!.set(simFrame);
+    publishSession(session);
   }
   return consumed > 0;
 }

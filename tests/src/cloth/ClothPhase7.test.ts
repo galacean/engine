@@ -9,7 +9,13 @@ import {
   Vector3,
   WebGLEngine
 } from "@galacean/engine";
-import { Cloth, ClothRuntime, ClothSimulationSpace, ClothSphereCollider } from "@galacean/engine-cloth";
+import {
+  Cloth,
+  ClothCapsuleCollider,
+  ClothRuntime,
+  ClothSimulationSpace,
+  ClothSphereCollider
+} from "@galacean/engine-cloth";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPhysics } from "../utils/physics";
 
@@ -121,6 +127,12 @@ function createCloth(mesh: ModelMesh, parent: Entity = root): { entity: Entity; 
   cloth.sleepWhenCulled = false;
   cloth.solverFrequency = 120;
   return { entity, renderer, cloth };
+}
+
+function firstVertex(cloth: Cloth): Vector3 {
+  const point = new Vector3();
+  expect(cloth.readVertex(0, point)).toBe(true);
+  return point;
 }
 
 describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => {
@@ -269,6 +281,78 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     const pSub2 = new Vector3();
     cSub.readVertex(0, pSub2);
     expect(Math.abs(pSub2.x)).toBeLessThan(1e-3);
+  });
+
+  it("preserves the surface motion of a stationary two-endpoint capsule in a spinning reference", () => {
+    const reference = root.createChild("reference");
+    const capsule = root.createChild("capsule").addComponent(ClothCapsuleCollider);
+    capsule.endEntity = root.createChild("end");
+    capsule.endEntity.transform.setPosition(0, 2, 0);
+    capsule.radius = 0.5;
+    capsule.friction = 1;
+    const sheet = makeQuadGridMesh(1, 1, 0.01, 0.01);
+    const bind = (space: ClothSimulationSpace) => {
+      const { entity, cloth } = createCloth(sheet);
+      entity.transform.setPosition(0.5, 1, 0);
+      cloth.simulationSpace = space;
+      cloth.inertiaReference = reference;
+      cloth.gravity.set(-100, 0, 0);
+      cloth.colliders = [capsule];
+      return cloth;
+    };
+    const world = bind(ClothSimulationSpace.World);
+    const local = bind(ClothSimulationSpace.Local);
+    const h = 1 / local.solverFrequency;
+    stepScene(h);
+    for (let i = 1; i <= 4; i++) {
+      reference.transform.setRotation(0, i * 10, 0);
+      stepScene(h);
+    }
+    expect(Vector3.distance(firstVertex(world), firstVertex(local))).toBeLessThan(1e-4);
+  });
+
+  it("adds a sphere in a moving reference frame without sweeping it through the cloth", () => {
+    const reference = root.createChild("reference");
+    const { entity, cloth } = createCloth(makeQuadGridMesh(1, 1, 0.01, 0.01));
+    entity.transform.setPosition(0.49, 0, 0);
+    cloth.simulationSpace = ClothSimulationSpace.Local;
+    cloth.inertiaReference = reference;
+    cloth.gravity.set(0, 0, 0);
+    const h = 1 / cloth.solverFrequency;
+    stepScene(h);
+
+    const sphere = root.createChild("sphere").addComponent(ClothSphereCollider);
+    sphere.entity.transform.setPosition(1, 0, 0);
+    sphere.radius = 0.04;
+    cloth.colliders = [sphere];
+    reference.transform.setPosition(1, 0, 0);
+    const before = firstVertex(cloth);
+    stepScene(2 * h);
+    expect(Vector3.distance(firstVertex(cloth), before)).toBeLessThan(1e-4);
+  });
+
+  it("keeps a stationary sphere clear of the cloth after a partially consumed reference rotation", () => {
+    const reference = root.createChild("reference");
+    const sphere = root.createChild("sphere").addComponent(ClothSphereCollider);
+    sphere.entity.transform.setPosition(1, 0, 0);
+    sphere.radius = 0.04;
+
+    const { entity, cloth } = createCloth(makeQuadGridMesh(1, 1, 0.01, 0.01));
+    entity.transform.setPosition(0.915, 0, 0);
+    cloth.simulationSpace = ClothSimulationSpace.Local;
+    cloth.inertiaReference = reference;
+    cloth.gravity.set(0, 0, 0);
+    cloth.collisionMargin = 0;
+    cloth.colliders = [sphere];
+    const h = 1 / cloth.solverFrequency;
+    stepScene(h);
+
+    reference.transform.setRotation(0, 0, 90);
+    stepScene(1.5 * h); // One fixed step consumes the rotation up to 60 degrees.
+    reference.transform.setRotation(0, 0, 60);
+    const before = firstVertex(cloth);
+    stepScene(h);
+    expect(Vector3.distance(firstVertex(cloth), before)).toBeLessThan(1e-4);
   });
 
   it("carries shape and discards sprint velocity on Local teleport() to far rotated pose", () => {
