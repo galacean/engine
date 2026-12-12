@@ -1,0 +1,25 @@
+packages/physics-physx/libs/physx.release.js
+  s_5f422dbe9166bb::t_6608d41ea4b96f 1
+packages/physics-physx/libs/physx.release.mjs
+  s_5f422dbe9166bb::t_c7e0332e4eeab9 1
+packages/physics-physx/libs/physx.release.simd.js
+  s_5f422dbe9166bb::t_064aa0018e0c37 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_5f422dbe9166bb::t_dc70149085c0ec 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "72d0193a8289a71c41e8a56c5638eda1a71e1c71",
+  "prompts": {},
+  "sessions": {
+    "s_5f422dbe9166bb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26870-4f23-72f0-b9cf-ef10aec9abbf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

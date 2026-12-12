@@ -1,0 +1,26 @@
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 31-36,138,440,445,510-512,732-764,1339-1340
+packages/core/src/physics/collider/MeshCollider.ts
+  h_dd004f51a3e5ec 1-7,19-53,211-227
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 7-15,93-94,103-104
+packages/design/src/physics/shape/IMeshShape.ts
+  h_dd004f51a3e5ec 5-31,38-39,45-46
+packages/design/src/physics/shape/index.ts
+  h_dd004f51a3e5ec 3
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 10,14-15,22,35-36,150-151,157
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 2,19-20,26-61,64-79,84,87,103,166,172,179,184-185,189-200,205,210,220-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "87c45c260061ccb3347645897af1ae5def8d2c0d",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
