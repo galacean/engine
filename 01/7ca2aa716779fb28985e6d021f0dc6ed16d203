@@ -1,0 +1,59 @@
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_7a74d1fb5855d2::t_479b149d0f4a5a 18,46,82-83,85-86,92,94-97,136,148-151,166-171
+  s_7a74d1fb5855d2::t_76d0ac22c3a5f2 57,177-190,208,210
+  s_7a74d1fb5855d2::t_fa36bfb0c692c0 15,218-223
+  s_7a74d1fb5855d2::t_cd7af4472d10de 172-176
+packages/loader/src/GLTFContentRestorer.ts
+  s_7a74d1fb5855d2::t_eff066f8956388 166-167,173-174
+  s_7a74d1fb5855d2::t_e221edafff35be 201-204,206-207,209-211
+  s_7a74d1fb5855d2::t_5d8cb0dcf74d5f 32,35-76,78-84,86,89-97,100-106,109
+  s_7a74d1fb5855d2::t_e825e1734d72c8 163-165,168-172,175-181,200,205,208,212
+tests/src/loader/Nullability.test.ts
+  s_7a74d1fb5855d2::t_e15e2de8e8e9cf 27-29
+  s_7a74d1fb5855d2::t_9127e266a2eec7 5,8,11,14,17-18,25,30-47
+packages/loader/src/gltf/GLTFUtils.ts
+  s_7a74d1fb5855d2::t_988d79e76f5620 238-244
+  s_7a74d1fb5855d2::t_f882c7f4185a38 153-164,167-171,245-246
+packages/core/src/mesh/ModelMesh.ts
+  s_7a74d1fb5855d2::t_d3467967843dd9 477-479,524,722,785-786,788-793,795-801,1069
+  s_7a74d1fb5855d2::t_a7f7ccf3092bc2 511
+  s_7a74d1fb5855d2::t_794254de55b83a 515,525,770-781
+  s_7a74d1fb5855d2::t_fc2bee113b8097 512,671-672,686-689,1258
+  s_7a74d1fb5855d2::t_b5ef7bc3894a3b 782-783
+packages/loader/src/gltf/extensions/MeshoptDecoder.ts
+  s_7a74d1fb5855d2::t_78620497e83b85 49-51,65-67,134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "017ca2aa716779fb28985e6d021f0dc6ed16d203",
+  "prompts": {},
+  "sessions": {
+    "s_7a74d1fb5855d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-533e-7613-913e-974bdc15adc6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_479b149d0f4a5a": 51,
+    "t_5d8cb0dcf74d5f": 51,
+    "t_76d0ac22c3a5f2": 51,
+    "t_78620497e83b85": 51,
+    "t_794254de55b83a": 51,
+    "t_9127e266a2eec7": 51,
+    "t_988d79e76f5620": 51,
+    "t_a7f7ccf3092bc2": 51,
+    "t_d3467967843dd9": 51,
+    "t_e15e2de8e8e9cf": 51,
+    "t_e221edafff35be": 51,
+    "t_e825e1734d72c8": 51,
+    "t_eff066f8956388": 51,
+    "t_f882c7f4185a38": 51,
+    "t_fa36bfb0c692c0": 51,
+    "t_fc2bee113b8097": 51
+  }
+}
