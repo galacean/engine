@@ -1,0 +1,28 @@
+packages/core/src/Engine.ts
+  h_bd4dd7d663e619 676-678,689-690
+packages/core/src/mesh/ModelMesh.ts
+  h_bd4dd7d663e619 529,559,814-816,818,823,827
+packages/core/src/shader/Shader.ts
+  h_bd4dd7d663e619 211,224
+packages/core/src/shader/ShaderProgram.ts
+  h_bd4dd7d663e619 238-240
+packages/core/src/shader/ShaderProgramMap.ts
+  h_bd4dd7d663e619 57-58,63,66,72
+packages/loader/src/GLTFContentRestorer.ts
+  h_bd4dd7d663e619 16,151
+packages/loader/src/gltf/extensions/EXT_meshopt_compression.ts
+  h_bd4dd7d663e619 8-25,31
+tests/src/core/ContextRestoreAndMesh.test.ts
+  h_bd4dd7d663e619 41,125,133,139,148-149,153,159,166,169,171,173,175-176,181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "da21a7a79badbe27f9c37f5f753c8660fdafe50a",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
