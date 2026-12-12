@@ -673,9 +673,8 @@ export class Engine extends EventDispatcher {
 
   private _onDeviceLost(): void {
     this._isDeviceLost = true;
-    // Programs die with the lost context, so drop them now while GL calls are no-ops
+    // Drop cached programs with their context
     Shader._clear(this);
-    this._shaderProgramMaps.length = 0;
     // Lose graphic resources
     this.resourceManager._lostGraphicResources();
     this._renderingStatistics._reset();
@@ -686,9 +685,6 @@ export class Engine extends EventDispatcher {
   private _onDeviceRestored(): void {
     this._hardwareRenderer.resetState();
     this._lastRenderState = new RenderState();
-    // Clear shader program maps
-    Shader._clear(this);
-    this._shaderProgramMaps.length = 0;
 
     const { resourceManager } = this;
     // Restore graphic resources

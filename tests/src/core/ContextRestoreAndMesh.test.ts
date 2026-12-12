@@ -102,7 +102,7 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     expect(Array.from(afterSecondRestore)).toEqual(Array.from(before));
   });
 
-  it("does not trigger GL_INVALID_OPERATION by deleting stale ShaderPrograms on context restore", async () => {
+  it.each([false, true])("restores programs and VAOs (render while lost: %s)", async (renderWhileLost) => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -121,15 +121,29 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     renderer.mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
     renderer.setMaterial(new UnlitMaterial(engine));
 
-    // Render once so ShaderProgram is created and cached on the initial context
+    // Populate the program and VAO caches on the initial context
     camera.render();
 
     const gl = canvas.getContext("webgl2")!;
+    const before = readCenterPixel(canvas);
+    expect(before[0]).toBeGreaterThan(0);
     expect(gl.getError()).toBe(gl.NO_ERROR);
 
+    const deleteProgram = vi.spyOn(gl, "deleteProgram");
+    if (renderWhileLost) {
+      engine.once("devicelost", () => camera.render());
+    }
     await loseAndRestoreDevice(engine);
 
-    // Restoring the device should not call deleteProgram on old-context handles
+    expect(deleteProgram).not.toHaveBeenCalled();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    camera.render();
+    expect(readCenterPixel(canvas)).toEqual(before);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    // Only programs and VAOs from the restored context may be deleted
+    engine.destroy();
+    expect(deleteProgram).toHaveBeenCalled();
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
