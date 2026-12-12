@@ -18,9 +18,12 @@ import {
   ShadowType,
   SpotLight,
   Texture2D,
+  TextureFilterMode,
   TextureFormat,
+  TextureWrapMode,
   UnlitMaterial,
   Vector3,
+  Vector4,
   WebGLEngine
 } from "@galacean/engine";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -531,6 +534,76 @@ describe("Physical Volumetric Light Shafts (Stage A2)", () => {
       expect(Math.abs(orthoMean[0] - expectedOrtho) / expectedOrtho).toBeLessThan(0.06);
     } finally {
       blocker.destroy();
+    }
+  });
+
+  it("carves 3D crepuscular god rays through SCENE_CLOUD_SHADOW gaps without requiring CSM shadows", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    scene.castShadows = false;
+    sunLight.shadowType = ShadowType.None;
+    sunLight.color.set(1, 0.85, 0.55, 1);
+    sunLight.volumetricScatteringIntensity = 2.5;
+    sunEntity.transform.setPosition(0, 10, 0);
+    sunEntity.transform.lookAt(new Vector3(0, 0, -2));
+
+    wallMat.baseColor.set(0, 0, 0, 1);
+    fog.mode = FogMode.Volumetric;
+    fog.volumetricQuality = FogVolumetricQuality.High;
+    fog.density = 0.08;
+    fog.heightFalloff = 0;
+    fog.startDistance = 0;
+    fog.maxOpacity = 0;
+    fog.volumetricMaxDistance = 40;
+    fog.scatteringIntensity = 2.0;
+    fog.scatteringAnisotropy = 0.2;
+    fog.scatteringAlbedo.set(1, 0.9, 0.7, 1);
+
+    // Build a 64x64 hemi-octahedron cloud direction cache: clear gap for relDir.x < 0, dense cloud for relDir.x > 0
+    const N = 64;
+    const pixels = new Uint8Array(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const u = (x + 0.5) / N;
+        const v = (y + 0.5) / N;
+        const dx = u + v - 1.0;
+        const cloudAlpha = dx > 0.0 ? 255 : 0;
+        const idx = (y * N + x) * 4;
+        pixels[idx] = 255;
+        pixels[idx + 1] = 255;
+        pixels[idx + 2] = 255;
+        pixels[idx + 3] = cloudAlpha;
+      }
+    }
+    const cloudCache = new Texture2D(engine, N, N, TextureFormat.R8G8B8A8, false, false);
+    cloudCache.setPixelBuffer(pixels);
+    cloudCache.wrapModeU = TextureWrapMode.Clamp;
+    cloudCache.wrapModeV = TextureWrapMode.Clamp;
+    cloudCache.filterMode = TextureFilterMode.Bilinear;
+
+    const camShaderData = camera.shaderData;
+    const sunToLight = new Vector3(-sunLight.direction.x, -sunLight.direction.y, -sunLight.direction.z).normalize();
+    try {
+      camShaderData.enableMacro("SCENE_CLOUD_SHADOW");
+      camShaderData.setTexture("scene_CloudDirectionCache", cloudCache);
+      camShaderData.setVector4("scene_CloudShadowOrigin", new Vector4(0, 0, 0, 0.95));
+      camShaderData.setVector4("scene_CloudShadowSunDir", new Vector4(sunToLight.x, sunToLight.y, sunToLight.z, 1 / N));
+      camShaderData.setVector4("scene_CloudLayerParams", new Vector4(6371000, 20, 10, 1));
+
+      const sunlitGap = readRegionMean(24, 64, 2);
+      const cloudShadowed = readRegionMean(104, 64, 2);
+
+      expect(sunlitGap[0]).toBeGreaterThan(0.35);
+      expect(cloudShadowed[0]).toBeLessThan(sunlitGap[0] * 0.25);
+
+      camShaderData.disableMacro("SCENE_CLOUD_SHADOW");
+      const disabledSample = readRegionMean(24, 64, 2);
+      expect(disabledSample[0]).toBeLessThan(0.02);
+    } finally {
+      camShaderData.disableMacro("SCENE_CLOUD_SHADOW");
+      camShaderData.setTexture("scene_CloudDirectionCache", null);
+      cloudCache.destroy();
     }
   });
 });
