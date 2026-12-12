@@ -28,8 +28,10 @@ const RADIAL_COARSE_DECAY = Math.pow(RADIAL_FINE_DECAY, 8);
 export class FogVolumetricPass {
   private static _qualityHighMacro = ShaderMacro.getByName("FOG_VL_QUALITY_HIGH");
   private static _directLightMacro = ShaderMacro.getByName("FOG_VL_DIRECT_LIGHT");
+  private static _directShadowMacro = ShaderMacro.getByName("FOG_VL_DIRECT_SHADOW");
   private static _localLightsMacro = ShaderMacro.getByName("FOG_VL_LOCAL_LIGHTS");
   private static _useDepthMacro = ShaderMacro.getByName("FOG_VL_USE_DEPTH");
+  private static _cloudShadowMacro = ShaderMacro.getByName("SCENE_CLOUD_SHADOW");
 
   private static _invViewProjMatProp = ShaderProperty.getByName("material_InvViewProjMat");
   private static _volumetricParamsProp = ShaderProperty.getByName("material_VolumetricParams");
@@ -77,6 +79,7 @@ export class FogVolumetricPass {
 
   private _appliedHighQuality = false;
   private _appliedDirectLight = false;
+  private _appliedDirectShadow = false;
   private _appliedLocalLights = false;
   private _appliedUseDepth = false;
 
@@ -330,10 +333,15 @@ export class FogVolumetricPass {
     this._depthWarned = false;
 
     const hasShadows = scene.castShadows && !!sunlight && sunlight.shadowType !== ShadowType.None;
-    let useDirect = wantDirect;
-    if (wantDirect && !hasShadows) {
-      useDirect = false;
-      if (!this._shadowWarned) {
+    const hasCloudShadow = camera.shaderData._macroCollection.isEnable(FogVolumetricPass._cloudShadowMacro);
+    let useDirect = false;
+    let useDirectShadow = false;
+    if (wantDirect) {
+      if (hasShadows || hasCloudShadow) {
+        useDirect = true;
+        useDirectShadow = hasShadows;
+        this._shadowWarned = false;
+      } else if (!this._shadowWarned) {
         this._shadowWarned = true;
         Logger.warn(
           "Directional volumetric light in Medium/High quality requires scene.castShadows = true and shadowType != ShadowType.None on the sun DirectLight; skipping directional shafts."
@@ -383,6 +391,7 @@ export class FogVolumetricPass {
     const { shaderData } = this._material;
     this._syncMacro(FogVolumetricPass._qualityHighMacro, isHigh, "_appliedHighQuality");
     this._syncMacro(FogVolumetricPass._directLightMacro, useDirect, "_appliedDirectLight");
+    this._syncMacro(FogVolumetricPass._directShadowMacro, useDirectShadow, "_appliedDirectShadow");
     this._syncMacro(FogVolumetricPass._localLightsMacro, hasLocalLights, "_appliedLocalLights");
 
     shaderData.setMatrix(FogVolumetricPass._invViewProjMatProp, this._invViewProjMat);
@@ -651,7 +660,12 @@ export class FogVolumetricPass {
   private _syncMacro(
     macro: ShaderMacro,
     enabled: boolean,
-    flag: "_appliedHighQuality" | "_appliedDirectLight" | "_appliedLocalLights" | "_appliedUseDepth"
+    flag:
+      | "_appliedHighQuality"
+      | "_appliedDirectLight"
+      | "_appliedDirectShadow"
+      | "_appliedLocalLights"
+      | "_appliedUseDepth"
   ): void {
     if (this[flag] !== enabled) {
       this[flag] = enabled;
