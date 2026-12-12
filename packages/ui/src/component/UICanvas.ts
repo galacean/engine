@@ -342,155 +342,20 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
    * @internal
    */
   _prepareRender(context): void {
-    const { engine, _realRenderMode: mode } = this;
-    const { enableFrustumCulling, cullingMask, _frustum: frustum } = context.camera;
-    const { frameCount } = engine.time;
-    const renderElements = this._renderElements;
-    const pendingProjections = this._pendingSortProjections;
-    pendingProjections.length = renderElements.length = 0;
-    const virtualCamera = context.virtualCamera;
+    const { engine } = this;
+    const { virtualCamera } = context;
     this._updateSortDistance(virtualCamera.isOrthographic, virtualCamera.position, virtualCamera.forward);
-    const { width, height } = engine.canvas;
+    const renderElements = this._renderElements;
+    renderElements.length = 0;
     const clipVersion = ++UICanvas._clipVersion;
-    const overlay = mode === CanvasRenderMode.ScreenSpaceOverlay;
-    const overlayOrigin = overlay ? this._getOverlayOrigin() : undefined;
-    const leftEdge = overlay ? 0 : -1;
-    const bottomEdge = overlay ? 0 : -1;
-    const rightEdge = overlay ? width : 1;
-    const topEdge = overlay ? height : 1;
-    const camera = overlay ? null : context.camera;
-    const vp = overlay ? null : virtualCamera.viewProjectionMatrix;
-    const replacement = camera?._replacementShader;
-    const worldXY = vp && enableFrustumCulling && preservesWorldXYOverlap(vp);
-    const view = vp?.elements;
-    const frustumBounds =
-      worldXY && view[2] === 0 && view[6] === 0 && view[10] !== 0
-        ? getAxisAlignedFrustumBounds(frustum, UICanvas._frustumBounds)
-        : null;
-    let sortInWorldXY = worldXY;
-    let worldXYEnd = 0;
-    const renderers = this._getRenderers();
-    for (let i = 0, n = renderers.length; i < n; i++) {
-      const renderer = renderers[i];
-      if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) {
-        continue;
-      }
-      const maskChain = renderer._maskChain;
-      // 【Mask】 step 03 · 绘制准备时按当前视图解析祖先遮罩。
-      const inside = maskChain.depth ? maskChain.insideBounds : null;
-      if (inside) {
-        maskChain.resolve(vp, clipVersion, overlayOrigin);
-        if (inside.x > inside.z || inside.y > inside.w) {
-          i = Math.max(i, maskChain.culledEnd - 1);
-          continue;
-        }
-      }
-      const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
-      if (!worldBounds) continue;
-      const bounds = renderer._projectedBounds;
-      const plainCameraDraw = !overlay && !inside;
-      const outsideFrustum =
-        enableFrustumCulling &&
-        !overlay &&
-        (frustumBounds
-          ? !CollisionUtil.intersectsBoxAndBox(frustumBounds, worldBounds)
-          : !frustum.intersectsBox(worldBounds) || (!inside && !worldXY && isBehindEye(worldBounds, vp)));
-      let displaced = false;
-      if (!plainCameraDraw || outsideFrustum) {
-        const subShader = renderer._getRenderSubShader(camera);
-        displaced = !!subShader && VertexMergeBatcher.disablesBatching(subShader);
-        if (outsideFrustum && !displaced) continue;
-      }
-      if (enableFrustumCulling && !displaced && !plainCameraDraw) {
-        projectBounds(worldBounds, vp, bounds, overlayOrigin);
-        if (overlay && (bounds.x > width || bounds.z < 0 || bounds.y > height || bounds.w < 0)) continue;
-
-        if (inside) {
-          const left = Math.max(bounds.x, inside.x),
-            bottom = Math.max(bounds.y, inside.y);
-          const right = Math.min(bounds.z, inside.z),
-            top = Math.min(bounds.w, inside.w);
-          if (left > right || bottom > top) continue;
-          bounds.set(left, bottom, right, top);
-        } else if (bounds.x > bounds.z || bounds.y > bounds.w) continue;
-      }
-      const start = renderElements.length;
-      renderer._prepareRender(context, this);
-      let next = start;
-      for (let j = start; j < renderElements.length; j++) {
-        const element = renderElements[j];
-        if (replacement) {
-          const selected = renderer._getRenderSubShader(camera, element.material);
-          if (!selected) continue;
-          element.subShader = selected;
-          renderElements[next] = element;
-        }
-        // 【Mask】 step 05 · 保存当前视图的遮罩数据和模式，由 UIMaskHandler 在实际绘制时消费。
-        element._mask = inside ? prepareUIMask(element, maskChain, overlay) : undefined;
-        element.priority = this.sortOrder;
-        element.distanceForSort = this._sortDistance;
-        next++;
-      }
-      if (replacement) renderElements.length = next;
-      if (next > start) {
-        if (plainCameraDraw && !outsideFrustum)
-          displaced = VertexMergeBatcher.disablesBatching(renderElements[start].subShader);
-        if (displaced || inside) sortInWorldXY = false;
-        if (displaced) {
-          // The full viewport overlaps every visible draw on either side of this element.
-          bounds.set(leftEdge, bottomEdge, rightEdge, topEdge);
-        } else if (!overlay && !inside) {
-          // Use world XY if every submission can sort in this space. A clip or displaced draw needs screen bounds.
-          if (sortInWorldXY) {
-            bounds.set(worldBounds.min.x, worldBounds.min.y, worldBounds.max.x, worldBounds.max.y);
-            worldXYEnd = next;
-          } else {
-            pendingProjections.push(renderer);
-          }
-        } else if (!enableFrustumCulling) {
-          projectBounds(worldBounds, vp, bounds, overlayOrigin);
-          const inside = maskChain.insideBounds;
-          bounds.set(
-            Math.max(leftEdge, inside.x, bounds.x),
-            Math.max(bottomEdge, inside.y, bounds.y),
-            Math.min(rightEdge, inside.z, bounds.z),
-            Math.min(topEdge, inside.w, bounds.w)
-          );
-        }
-      }
-      renderer._renderFrameCount = frameCount;
+    if (this._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay) {
+      this._collectOverlay(context, clipVersion);
+      if (this._needsBatchSort()) UIBatchSorter.sort(renderElements);
+    } else {
+      this._collectCamera(context, clipVersion);
     }
-
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
-    // Matching sort keys leave all elements at the same depth in hierarchy order.
-    const first = renderElements[0];
-    if (
-      renderElements.some(
-        (element) =>
-          element.material !== first.material || element.texture !== first.texture || element._mask !== first._mask
-      )
-    ) {
-      if (!sortInWorldXY) {
-        // A later mask or displaced draw requires the preceding world-space bounds in screen space too.
-        for (let i = 0; i < worldXYEnd; i++) {
-          const renderer = renderElements[i].component as UIRenderer;
-          if (!i || renderer !== renderElements[i - 1].component) pendingProjections.push(renderer);
-        }
-        for (const renderer of pendingProjections) {
-          const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
-          if (worldBounds) {
-            const bounds = renderer._projectedBounds;
-            projectBounds(worldBounds, vp, bounds);
-            if (!enableFrustumCulling) {
-              bounds.set(Math.max(-1, bounds.x), Math.max(-1, bounds.y), Math.min(1, bounds.z), Math.min(1, bounds.w));
-            }
-          }
-        }
-      }
-      UIBatchSorter.sort(renderElements);
-    }
-    pendingProjections.length = 0;
     (engine as any)._batcherManager.batch(renderElements, batchedRenderElements);
     for (let i = 0, n = batchedRenderElements.length; i < n; i++) {
       batchedRenderElements[i].subDistancePriority = i;
@@ -567,6 +432,210 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
    */
   _onClone(target: UICanvas): void {
     target.renderMode = this._renderMode;
+  }
+
+  private _collectOverlay(context, clipVersion: number): void {
+    const origin = this._getOverlayOrigin();
+    const { width, height } = this.engine.canvas;
+    const { frameCount } = this.engine.time;
+    const { cullingMask, enableFrustumCulling } = context.camera;
+    const renderers = this._getRenderers();
+    for (let i = 0, n = renderers.length; i < n; i++) {
+      const renderer = renderers[i];
+      if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) continue;
+      const chain = renderer._maskChain;
+      if (chain.depth) {
+        chain.resolve(null, clipVersion, origin);
+        const b = chain.insideBounds;
+        if (b.x > b.z || b.y > b.w) {
+          i = Math.max(i, chain.culledEnd - 1);
+          continue;
+        }
+      }
+      const box = renderer._getRenderBounds(UICanvas._renderBounds);
+      if (!box) continue;
+      const subShader = renderer._getRenderSubShader(null);
+      const bounds = renderer._projectedBounds;
+      if (subShader && VertexMergeBatcher.disablesBatching(subShader)) {
+        bounds.set(0, 0, width, height);
+      } else {
+        const left = box.min.x - origin.x,
+          bottom = box.min.y - origin.y;
+        const right = box.max.x - origin.x,
+          top = box.max.y - origin.y;
+        if (enableFrustumCulling && (left > width || right < 0 || bottom > height || top < 0)) continue;
+        const b = chain.insideBounds;
+        if (enableFrustumCulling) {
+          if (chain.depth) {
+            const x = Math.max(left, b.x),
+              y = Math.max(bottom, b.y);
+            const z = Math.min(right, b.z),
+              w = Math.min(top, b.w);
+            if (x > z || y > w) continue;
+            bounds.set(x, y, z, w);
+          } else {
+            if (left > right || bottom > top) continue;
+            bounds.set(left, bottom, right, top);
+          }
+        } else {
+          bounds.set(
+            Math.max(0, left, b.x),
+            Math.max(0, bottom, b.y),
+            Math.min(width, right, b.z),
+            Math.min(height, top, b.w)
+          );
+        }
+      }
+      this._submitRenderer(context, renderer, null, false);
+      renderer._renderFrameCount = frameCount;
+    }
+  }
+
+  private _collectCamera(context, clipVersion: number): void {
+    const { camera } = context;
+    const { enableFrustumCulling, cullingMask, _frustum: frustum } = camera;
+    const { frameCount } = this.engine.time;
+    const { _renderElements: renderElements, _pendingSortProjections: pendingProjections } = this;
+    pendingProjections.length = 0;
+    const vp = context.virtualCamera.viewProjectionMatrix;
+    const replacement = camera._replacementShader;
+    const worldXY = enableFrustumCulling && preservesWorldXYOverlap(vp);
+    const view = vp.elements;
+    const frustumBounds =
+      worldXY && view[2] === 0 && view[6] === 0 && view[10] !== 0
+        ? getAxisAlignedFrustumBounds(frustum, UICanvas._frustumBounds)
+        : null;
+    let sortInWorldXY = worldXY;
+    let worldXYEnd = 0;
+    const renderers = this._getRenderers();
+    for (let i = 0, n = renderers.length; i < n; i++) {
+      const renderer = renderers[i];
+      if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) {
+        continue;
+      }
+      const maskChain = renderer._maskChain;
+      // 【Mask】 step 03 · 绘制准备时按当前视图解析祖先遮罩。
+      const inside = maskChain.depth ? maskChain.insideBounds : null;
+      if (inside) {
+        maskChain.resolve(vp, clipVersion);
+        if (inside.x > inside.z || inside.y > inside.w) {
+          i = Math.max(i, maskChain.culledEnd - 1);
+          continue;
+        }
+      }
+      const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
+      if (!worldBounds) continue;
+      const bounds = renderer._projectedBounds;
+      const plainCameraDraw = !inside;
+      const outsideFrustum =
+        enableFrustumCulling &&
+        (frustumBounds
+          ? !CollisionUtil.intersectsBoxAndBox(frustumBounds, worldBounds)
+          : !frustum.intersectsBox(worldBounds) || (!inside && !worldXY && isBehindEye(worldBounds, vp)));
+      let displaced = false;
+      if (!plainCameraDraw || outsideFrustum) {
+        const subShader = renderer._getRenderSubShader(camera);
+        displaced = !!subShader && VertexMergeBatcher.disablesBatching(subShader);
+        if (outsideFrustum && !displaced) continue;
+      }
+      if (enableFrustumCulling && !displaced && !plainCameraDraw) {
+        projectBounds(worldBounds, vp, bounds);
+
+        if (inside) {
+          const left = Math.max(bounds.x, inside.x),
+            bottom = Math.max(bounds.y, inside.y);
+          const right = Math.min(bounds.z, inside.z),
+            top = Math.min(bounds.w, inside.w);
+          if (left > right || bottom > top) continue;
+          bounds.set(left, bottom, right, top);
+        } else if (bounds.x > bounds.z || bounds.y > bounds.w) continue;
+      }
+      const start = renderElements.length;
+      this._submitRenderer(context, renderer, camera, !!replacement);
+      const next = renderElements.length;
+      if (next > start) {
+        if (plainCameraDraw && !outsideFrustum)
+          displaced = VertexMergeBatcher.disablesBatching(renderElements[start].subShader);
+        if (displaced || inside) sortInWorldXY = false;
+        if (displaced) {
+          // The full viewport overlaps every visible draw on either side of this element.
+          bounds.set(-1, -1, 1, 1);
+        } else if (!inside) {
+          // Use world XY if every submission can sort in this space. A clip or displaced draw needs screen bounds.
+          if (sortInWorldXY) {
+            bounds.set(worldBounds.min.x, worldBounds.min.y, worldBounds.max.x, worldBounds.max.y);
+            worldXYEnd = next;
+          } else {
+            pendingProjections.push(renderer);
+          }
+        } else if (!enableFrustumCulling) {
+          projectBounds(worldBounds, vp, bounds);
+          const inside = maskChain.insideBounds;
+          bounds.set(
+            Math.max(-1, inside.x, bounds.x),
+            Math.max(-1, inside.y, bounds.y),
+            Math.min(1, inside.z, bounds.z),
+            Math.min(1, inside.w, bounds.w)
+          );
+        }
+      }
+      renderer._renderFrameCount = frameCount;
+    }
+
+    if (this._needsBatchSort()) {
+      if (!sortInWorldXY) {
+        // A later mask or displaced draw requires the preceding world-space bounds in screen space too.
+        for (let i = 0; i < worldXYEnd; i++) {
+          const renderer = renderElements[i].component as UIRenderer;
+          if (!i || renderer !== renderElements[i - 1].component) pendingProjections.push(renderer);
+        }
+        for (const renderer of pendingProjections) {
+          const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
+          if (worldBounds) {
+            const bounds = renderer._projectedBounds;
+            projectBounds(worldBounds, vp, bounds);
+            if (!enableFrustumCulling) {
+              bounds.set(Math.max(-1, bounds.x), Math.max(-1, bounds.y), Math.min(1, bounds.z), Math.min(1, bounds.w));
+            }
+          }
+        }
+      }
+      UIBatchSorter.sort(renderElements);
+    }
+    pendingProjections.length = 0;
+  }
+
+  private _submitRenderer(context, renderer: UIRenderer, camera: Camera | null, replacement: boolean): void {
+    const elements = this._renderElements;
+    const start = elements.length;
+    const chain = renderer._maskChain;
+    renderer._prepareRender(context, this);
+    let next = start;
+    for (let i = start; i < elements.length; i++) {
+      const element = elements[i];
+      if (replacement) {
+        const selected = renderer._getRenderSubShader(camera, element.material);
+        if (!selected) continue;
+        element.subShader = selected;
+        elements[next] = element;
+      }
+      element._mask = chain.depth ? prepareUIMask(element, chain, !camera) : undefined;
+      element.priority = this.sortOrder;
+      element.distanceForSort = this._sortDistance;
+      next++;
+    }
+    if (replacement) elements.length = next;
+  }
+
+  private _needsBatchSort(): boolean {
+    const elements = this._renderElements;
+    const first = elements[0];
+    for (let i = 1, n = elements.length; i < n; i++) {
+      const element = elements[i];
+      if (element.material !== first.material || element.texture !== first.texture || element._mask !== first._mask)
+        return true;
+    }
+    return false;
   }
 
   private _getRenderers(): UIRenderer[] {

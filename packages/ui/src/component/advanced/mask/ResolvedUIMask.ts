@@ -87,6 +87,15 @@ export class ResolvedUIMask {
     }
     world.translate(local.set((left - pivot.x) * size.x, (bottom - pivot.y) * size.y, 0));
     world.scale(local.set(width, height, 1));
+    // A rotated atlas maps unit V to texture U. Share that basis with clipping and stencil geometry.
+    if (sprite?.atlasRotated) {
+      const m = world.elements;
+      for (let row = 0; row < 4; row++) {
+        const x = m[row];
+        m[row] = m[row + 4];
+        m[row + 4] = x;
+      }
+    }
     if (vp) Matrix.multiply(vp, world, projected);
     const matrix = vp ? projected : world;
     const affine = !vp && projectOverlay(matrix.elements, this.bounds);
