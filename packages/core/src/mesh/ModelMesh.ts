@@ -49,7 +49,6 @@ export class ModelMesh extends Mesh {
   private _advancedDataSyncToBuffer: boolean = false;
 
   private _internalVertexBufferStride: number = 0;
-  private _internalVertexBufferCreatedInfo: Vector3 = new Vector3(0, 0, -1); // x:vertexCount, y:vertexStride, z:bufferIndex
   private _internalVertexElementsOffset: number = 0;
   private _internalVertexElementsFlags: VertexElementFlags = VertexElementFlags.None;
 
@@ -475,9 +474,9 @@ export class ModelMesh extends Mesh {
     vertexElementMap[VertexAttribute.UV7] || this.setUVs(null, 7);
 
     // Destroy internal vertex buffer immediately
-    const internalVertexBufferIndex = this._internalVertexBufferCreatedInfo.z;
-    if (internalVertexBufferIndex !== -1) {
-      this._setVertexBufferBinding(internalVertexBufferIndex, null);
+    if (this._internalVertexBufferIndex !== -1) {
+      this._setVertexBufferBinding(this._internalVertexBufferIndex, null);
+      this._internalVertexBufferIndex = -1;
     }
 
     this._internalVertexBufferStride = 0;
@@ -509,31 +508,11 @@ export class ModelMesh extends Mesh {
     strideOrIndex: number = 0,
     indexOrNull: number = 0
   ): void {
-    let binding = <VertexBufferBinding>bufferOrBinding;
-    const isBinding = binding.buffer !== undefined;
-    isBinding || (binding = new VertexBufferBinding(<Buffer>bufferOrBinding, strideOrIndex));
+    const isBinding = "buffer" in bufferOrBinding;
+    const binding = isBinding ? bufferOrBinding : new VertexBufferBinding(bufferOrBinding, strideOrIndex);
     const index = isBinding ? strideOrIndex : indexOrNull;
 
-    const bindings = this._primitive.vertexBufferBindings;
-    const updateInfos = this._vertexBufferInfos;
-
-    const needLength = index + 1;
-    if (bindings.length < needLength) {
-      bindings.length = needLength;
-      updateInfos.length = needLength;
-    }
-
-    this._setVertexBufferBinding(index, binding);
-
-    // Reset internal vertex buffer index if by custom buffer binding
-    if (index === this._internalVertexBufferIndex) {
-      this._internalVertexBufferIndex = -1;
-    }
-    // Reset blend shape buffer binding offset if by custom buffer binding
-    if (index === this._blendShapeManager._bufferBindingOffset) {
-      this._blendShapeManager._bufferBindingOffset = -1;
-    }
-    this._vertexCountDirty = true;
+    this._setCustomVertexBufferBinding(index, binding);
   }
 
   /**
@@ -542,29 +521,9 @@ export class ModelMesh extends Mesh {
    * @param firstIndex - First vertex buffer index, the default value is 0
    */
   setVertexBufferBindings(vertexBufferBindings: VertexBufferBinding[], firstIndex: number = 0): void {
-    const count = vertexBufferBindings.length;
-    const bindings = this._primitive.vertexBufferBindings;
-    const updateInfos = this._vertexBufferInfos;
-
-    const needLength = firstIndex + count;
-    if (bindings.length < needLength) {
-      bindings.length = needLength;
-      updateInfos.length = needLength;
+    for (let i = 0, n = vertexBufferBindings.length; i < n; i++) {
+      this._setCustomVertexBufferBinding(firstIndex + i, vertexBufferBindings[i] ?? null);
     }
-
-    for (let i = 0; i < count; i++) {
-      const index = firstIndex + i;
-      this._setVertexBufferBinding(index, vertexBufferBindings[i]);
-      // Reset internal vertex buffer index if by custom buffer binding
-      if (index === this._internalVertexBufferIndex) {
-        this._internalVertexBufferIndex = -1;
-      }
-      // Reset blend shape buffer binding offset if by custom buffer binding
-      if (index === this._blendShapeManager._bufferBindingOffset) {
-        this._blendShapeManager._bufferBindingOffset = -1;
-      }
-    }
-    this._vertexCountDirty = true;
   }
 
   /**
@@ -709,10 +668,10 @@ export class ModelMesh extends Mesh {
 
     super._setVertexBufferBinding(index, binding);
 
-    if (previousBuffer && index === this._internalVertexBufferCreatedInfo.z && previousBuffer !== binding?.buffer) {
+    const isInternal = index === this._internalVertexBufferIndex;
+    if (isInternal && previousBuffer && previousBuffer !== binding?.buffer) {
       previousBuffer._disassociationSuperResource(this);
       previousBuffer.destroy();
-      this._internalVertexBufferCreatedInfo.set(0, 0, -1);
     }
 
     if (binding) {
@@ -724,8 +683,10 @@ export class ModelMesh extends Mesh {
         });
       }
       binding.buffer._dataUpdateManager.addListener(updateInfo.onBufferChanged);
-      updateInfo.reset();
-      updateInfo.onBufferChanged();
+      if (!isInternal || previousBuffer !== binding.buffer) {
+        updateInfo.reset();
+        updateInfo.onBufferChanged();
+      }
     } else if (index + 1 == vertexBufferBindings.length) {
       vertexBufferBindings.length--;
     }
@@ -758,7 +719,7 @@ export class ModelMesh extends Mesh {
       bindings[i]?.buffer._dataUpdateManager.removeListener(this._vertexBufferInfos[i].onBufferChanged);
     }
     super._onDestroy();
-    bindings[this._internalVertexBufferCreatedInfo.z]?.buffer.destroy();
+    bindings[this._internalVertexBufferIndex]?.buffer.destroy();
     this._primitive.indexBufferBinding?._buffer.destroy();
     this._releaseCache(true);
     this._blendShapeManager._clearBlendShapes();
@@ -806,33 +767,38 @@ export class ModelMesh extends Mesh {
     this._advancedVertexDataVersions[elementIndex] = this._dataVersionCounter++;
   }
 
-  private _updateInternalVertexBuffer(releaseData: boolean): void {
-    const bufferStride = this._internalVertexBufferStride;
-    const vertexCount = this.vertexCount;
-    const bufferCreatedInfo = this._internalVertexBufferCreatedInfo;
+  private _setCustomVertexBufferBinding(index: number, binding: VertexBufferBinding | null): void {
+    const previousBuffer = this._primitive.vertexBufferBindings[index]?.buffer;
+    this._setVertexBufferBinding(index, binding);
 
-    // If need recreate internal vertex buffer
-    const needByteLength = bufferStride * vertexCount;
-    if (bufferCreatedInfo.x * bufferCreatedInfo.y !== needByteLength) {
-      // Destroy old internal vertex buffer
-      const createdInternalBufferIndex = bufferCreatedInfo.z;
-      if (createdInternalBufferIndex !== -1) {
-        this._setVertexBufferBinding(createdInternalBufferIndex, null);
-      }
-
-      const vertexBufferIndex = this._internalVertexBufferIndex;
-      const isCreate = bufferStride * this.vertexCount > 0;
-      if (isCreate) {
-        // No matter the internal buffer is stride change or vertex count change, we need set to internal buffer again
-        this._advancedDataUpdateFlag |= this._internalVertexElementsFlags;
-
-        const bufferUsage = releaseData ? BufferUsage.Static : BufferUsage.Dynamic;
-        const vertexBuffer = new Buffer(this._engine, BufferBindFlag.VertexBuffer, needByteLength, bufferUsage, true);
-        vertexBuffer._associationSuperResource(this);
-        this._setVertexBufferBinding(vertexBufferIndex, new VertexBufferBinding(vertexBuffer, bufferStride));
-      }
-      bufferCreatedInfo.set(bufferStride, vertexCount, isCreate ? vertexBufferIndex : -1);
+    // Rebinding the same buffer does not transfer ownership
+    if (index === this._internalVertexBufferIndex && previousBuffer !== binding?.buffer) {
+      this._internalVertexBufferIndex = -1;
     }
+    if (index === this._blendShapeManager._bufferBindingOffset) {
+      this._blendShapeManager._bufferBindingOffset = -1;
+    }
+    this._vertexCountDirty = true;
+  }
+
+  private _updateInternalVertexBuffer(releaseData: boolean): void {
+    const index = this._internalVertexBufferIndex;
+    if (index === -1) return;
+
+    const stride = this._internalVertexBufferStride;
+    const byteLength = stride * this.vertexCount;
+    const binding = this._primitive.vertexBufferBindings[index];
+    if (binding) {
+      if (binding.stride === stride && binding.buffer.byteLength === byteLength) return;
+      this._setVertexBufferBinding(index, null);
+    }
+    if (!byteLength) return;
+
+    const usage = releaseData ? BufferUsage.Static : BufferUsage.Dynamic;
+    const buffer = new Buffer(this._engine, BufferBindFlag.VertexBuffer, byteLength, usage, true);
+    buffer._associationSuperResource(this);
+    this._setVertexBufferBinding(index, new VertexBufferBinding(buffer, stride));
+    this._advancedDataUpdateFlag |= this._internalVertexElementsFlags;
   }
 
   private _readVector2VertexData(attributeType: string): Vector2[] | null {
@@ -1100,7 +1066,7 @@ export class ModelMesh extends Mesh {
       const { BYTES_PER_ELEMENT } = typedArray;
 
       const { normalized, size, normalizedScaleFactor } = formatMetaInfo;
-      for (let i = 0, n = this._vertexCount; i < n; i++) {
+      for (let i = 0, n = this.vertexCount; i < n; i++) {
         const offset = (i * byteStride + byteOffset) / BYTES_PER_ELEMENT;
         onVertexWrite(typedArray, offset, i);
         if (normalized) {
@@ -1289,6 +1255,7 @@ class BufferUpdateInfo {
   constructor(readonly onBufferChanged: () => void) {}
 
   reset(): void {
+    this.dataVersion = -1;
     this.uploadAdvancedData = false;
   }
 }
