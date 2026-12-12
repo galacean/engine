@@ -9,11 +9,11 @@ import {
   TypedArray,
   request
 } from "@galacean/engine-core";
-import { Vector2 } from "@galacean/engine-math";
+import { Vector2, Vector3 } from "@galacean/engine-math";
 import { GLTFResource } from "./gltf/GLTFResource";
 import type { AccessorComponentType, IBufferView } from "./gltf/GLTFSchema";
 import { GLTFUtils } from "./gltf/GLTFUtils";
-import { decodeMeshoptBufferView } from "./gltf/extensions/EXT_meshopt_compression";
+import { EXT_meshopt_compression } from "./gltf/extensions/EXT_meshopt_compression";
 import type { IEXTMeshoptCompressionSchema } from "./gltf/extensions/GLTFExtensionSchema";
 import { ImageDecoder } from "./ImageDecoder";
 import { KTX2Loader } from "./ktx2/KTX2Loader";
@@ -59,14 +59,10 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
 
     const decoded = new Map<IBufferView, Uint8Array>();
     await Promise.all(
-      Array.from(this._getMeshoptViews(), async (view) => {
-        const schema: IEXTMeshoptCompressionSchema = view.extensions!.EXT_meshopt_compression;
-        decoded.set(view, await decodeMeshoptBufferView(schema, buffers[schema.buffer]));
+      Array.from(this._getMeshoptViews(), async (source) => {
+        decoded.set(source, await EXT_meshopt_compression.decodeBufferView(source, buffers[source.buffer]));
       })
     );
-
-    const readDelta = ({ buffer, byteOffset, count, normalized, componentType }: BlendShapeDataRestoreInfo) =>
-      GLTFUtils.bufferToVector3Array(buffer.read(buffers, decoded), byteOffset, count, normalized, componentType);
 
     for (const { mesh, vertexBuffers, indexBuffer, blendShapes } of this.meshes) {
       for (const { buffer, data } of vertexBuffers) {
@@ -77,33 +73,24 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
       }
       for (const { blendShape, position, normal, tangent } of blendShapes) {
         const frame = blendShape.frames[0];
-        frame.deltaPositions = readDelta(position);
-        if (normal) frame.deltaNormals = readDelta(normal);
-        if (tangent) frame.deltaTangents = readDelta(tangent);
+        frame.deltaPositions = position.read(buffers, decoded);
+        if (normal) frame.deltaNormals = normal.read(buffers, decoded);
+        if (tangent) frame.deltaTangents = tangent.read(buffers, decoded);
       }
       mesh.uploadData(true);
     }
     return this.resource;
   }
 
-  private _getMeshoptViews(): Set<IBufferView> {
-    const views = new Set<IBufferView>();
-    function add(view?: IBufferView) {
-      if (view?.extensions?.EXT_meshopt_compression) views.add(view);
-    }
-    function collect(info: BufferDataRestoreInfo) {
-      add(info.main.bufferView);
-      add(info.sparseIndices?.bufferView);
-      add(info.sparseValues?.bufferView);
-    }
-
+  private _getMeshoptViews(): Set<IEXTMeshoptCompressionSchema> {
+    const views = new Set<IEXTMeshoptCompressionSchema>();
     for (const { vertexBuffers, indexBuffer, blendShapes } of this.meshes) {
-      for (const { data } of vertexBuffers) collect(data);
-      if (indexBuffer) collect(indexBuffer);
+      for (const { data } of vertexBuffers) data.collectMeshoptViews(views);
+      indexBuffer?.collectMeshoptViews(views);
       for (const { position, normal, tangent } of blendShapes) {
-        collect(position.buffer);
-        if (normal) collect(normal.buffer);
-        if (tangent) collect(tangent.buffer);
+        position.buffer.collectMeshoptViews(views);
+        normal?.buffer.collectMeshoptViews(views);
+        tangent?.buffer.collectMeshoptViews(views);
       }
     }
     return views;
@@ -161,6 +148,12 @@ export class BufferDataRestoreInfo {
     public sparseValues?: RestoreDataAccessor
   ) {}
 
+  collectMeshoptViews(views: Set<IEXTMeshoptCompressionSchema>): void {
+    this.main.collectMeshoptView(views);
+    this.sparseIndices?.collectMeshoptView(views);
+    this.sparseValues?.collectMeshoptView(views);
+  }
+
   read(buffers: ArrayBuffer[], decoded: Map<IBufferView, Uint8Array>): TypedArray {
     const data = this.main.read(buffers, decoded);
     if (!this.sparseIndices) return data;
@@ -169,7 +162,7 @@ export class BufferDataRestoreInfo {
 
   applySparse(data: TypedArray, indices: TypedArray, values: TypedArray): TypedArray {
     // A backed accessor may share its bufferView with other accessors
-    const result = this.main.bufferView ? data.slice() : data;
+    const result = this.main.source ? data.slice() : data;
     const size = values.length / indices.length;
     for (let i = 0; i < indices.length; i++) {
       const offset = indices[i] * size;
@@ -186,7 +179,7 @@ export class BufferDataRestoreInfo {
  */
 export class RestoreDataAccessor {
   constructor(
-    public bufferView: IBufferView | undefined,
+    public source: IBufferView | IEXTMeshoptCompressionSchema | undefined,
     public TypedArray:
       | Uint8ArrayConstructor
       | Int8ArrayConstructor
@@ -198,17 +191,22 @@ export class RestoreDataAccessor {
     public length: number
   ) {}
 
+  collectMeshoptView(views: Set<IEXTMeshoptCompressionSchema>): void {
+    const { source } = this;
+    if (source && "mode" in source) views.add(source);
+  }
+
   createView(buffer: ArrayBufferLike, viewOffset = 0): TypedArray {
     return new this.TypedArray(buffer, viewOffset + (this.byteOffset ?? 0), this.length);
   }
 
   read(buffers: ArrayBuffer[], decoded: Map<IBufferView, Uint8Array>): TypedArray {
-    const { bufferView } = this;
-    if (!bufferView) return new this.TypedArray(this.length);
-    const view = decoded.get(bufferView);
+    const { source } = this;
+    if (!source) return new this.TypedArray(this.length);
+    const view = decoded.get(source);
     return view
       ? this.createView(view.buffer, view.byteOffset)
-      : this.createView(buffers[bufferView.buffer], bufferView.byteOffset);
+      : this.createView(buffers[source.buffer], source.byteOffset);
   }
 }
 
@@ -235,4 +233,9 @@ export class BlendShapeDataRestoreInfo {
     public normalized: boolean | undefined,
     public componentType: AccessorComponentType
   ) {}
+
+  read(buffers: ArrayBuffer[], decoded: Map<IBufferView, Uint8Array>): Vector3[] {
+    const { buffer, byteOffset, count, normalized, componentType } = this;
+    return GLTFUtils.bufferToVector3Array(buffer.read(buffers, decoded), byteOffset, count, normalized, componentType);
+  }
 }

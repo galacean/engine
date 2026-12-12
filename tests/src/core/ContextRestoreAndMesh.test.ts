@@ -1,19 +1,27 @@
 import {
   AssetType,
+  BlendShape,
   Buffer,
   BufferBindFlag,
   BufferUsage,
   Camera,
   Color,
+  GLTFExtensionMode,
+  GLTFExtensionParser,
   GLTFLoader,
+  GLTFParserContext,
+  GLTFParserType,
   GLTFResource,
   MeshRenderer,
   ModelMesh,
   PrimitiveMesh,
   UnlitMaterial,
+  Vector2,
   Vector3,
+  VertexAttribute,
   VertexBufferBinding,
-  WebGLEngine
+  WebGLEngine,
+  registerGLTFExtension
 } from "@galacean/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -145,6 +153,187 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     engine.destroy();
     expect(deleteProgram).toHaveBeenCalled();
     expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("restores the uncompressed buffer selected by a custom buffer view parser", async () => {
+    @registerGLTFExtension("TEST_use_fallback", GLTFExtensionMode.CreateAndParse)
+    class FallbackParser extends GLTFExtensionParser {
+      override createAndParse(context: GLTFParserContext, { buffer }: { buffer: number }) {
+        return context.get<ArrayBuffer>(GLTFParserType.Buffer, buffer).then((data) => new Uint8Array(data));
+      }
+    }
+
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const gltf = await engine.resourceManager.load<GLTFResource>({
+      url: new URL("./fixtures/meshopt-fallback.gltf", import.meta.url).href,
+      type: AssetType.GLTF
+    });
+    const buffer = gltf.meshes![0][0].vertexBufferBindings[0]!.buffer;
+    const positions = new Int16Array(12);
+    buffer.getData(positions);
+    expect(positions[0]).toBe(-32767);
+
+    const dispatch = vi.spyOn(Worker.prototype, "postMessage");
+    await loseAndRestoreDevice(engine);
+    expect(dispatch).not.toHaveBeenCalled();
+    const restored = new Int16Array(12);
+    buffer.getData(restored);
+    expect(restored).toEqual(positions);
+  });
+
+  it.each(["single", "batch"])(
+    "rereads attributes when rebinding the same buffer with a new stride (%s)",
+    async (mode) => {
+      engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      const mesh = new ModelMesh(engine);
+      try {
+        const positions = [0, 1, 2, 3].map((x) => new Vector3(x, 0, 0));
+        mesh.setPositions(positions);
+        mesh.setNormals(positions.map(() => new Vector3(0, 0, 1)));
+        mesh.uploadData(false);
+        const buffer = mesh.vertexBufferBindings[0]!.buffer;
+
+        if (mode === "single") mesh.setVertexBufferBinding(buffer, 48);
+        else mesh.setVertexBufferBindings([new VertexBufferBinding(buffer, 48)]);
+
+        if (mode === "single") {
+          expect(mesh.getPositions()).toEqual([positions[0], positions[2]]);
+        } else {
+          mesh.setNormals([new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+        }
+        mesh.uploadData(false);
+        expect(mesh.vertexBufferBindings[0]!.stride).toBe(48);
+        expect(buffer.destroyed).toBe(false);
+        expect(mesh.vertexCount).toBe(2);
+        expect(mesh.getPositions()).toEqual([positions[0], positions[2]]);
+        expect(mesh.getNormals()).toHaveLength(2);
+      } finally {
+        mesh.destroy();
+      }
+    }
+  );
+
+  it("keeps UVs next to positions when removing the middle attribute", async () => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
+      mesh.setNormals([new Vector3(0, 0, 1), new Vector3(0, 0, 1)]);
+      mesh.setUVs([new Vector2(0, 1), new Vector2(1, 0)]);
+      mesh.uploadData(false);
+
+      mesh.setNormals(null);
+      mesh.uploadData(false);
+      const data = new Float32Array(10);
+      mesh.vertexBufferBindings[0]!.buffer.getData(data);
+      expect(Array.from(data)).toEqual([1, 2, 3, 0, 1, 4, 5, 6, 1, 0]);
+    } finally {
+      mesh.destroy();
+    }
+  });
+
+  it.each(["mesh", "buffer", "blend shape"])("moves retained UVs when reusing the same buffer (%s)", async (mode) => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3)]);
+      mesh.setUVs([new Vector2(1, 2)], 0);
+      mesh.setUVs([new Vector2(3, 4)], 1);
+      if (mode === "blend shape") {
+        const shape = new BlendShape("test");
+        shape.addFrame(1, [new Vector3(0, 1, 0)]);
+        mesh.addBlendShape(shape);
+      }
+      mesh.uploadData(false);
+      const buffer = mesh.vertexBufferBindings[0]!.buffer;
+      if (mode === "buffer") buffer.setData(new Float32Array([7, 8]), 20);
+
+      mesh.setUVs(null, 0);
+      mesh.setUVs([new Vector2(5, 6)], 2);
+      mesh.uploadData(false);
+
+      expect(mesh.vertexBufferBindings[0]!.buffer).toBe(buffer);
+      expect(mesh.getVertexElement(VertexAttribute.UV1)!.offset).toBe(12);
+      expect(mesh.getVertexElement(VertexAttribute.UV2)!.offset).toBe(20);
+      if (mode === "blend shape") {
+        expect(mesh.vertexElements[3]).toMatchObject({ bindingIndex: 1, offset: 0 });
+      }
+      const data = new Float32Array(7);
+      buffer.getData(data);
+      expect(Array.from(data)).toEqual([1, 2, 3, ...(mode === "buffer" ? [7, 8] : [3, 4]), 5, 6]);
+    } finally {
+      mesh.destroy();
+    }
+  });
+
+  it.each([false, true])("uses the last position write when removing normals (buffer last: %s)", async (bufferLast) => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3)]);
+      mesh.setNormals([new Vector3(0, 0, 1)]);
+      mesh.uploadData(false);
+      const buffer = mesh.vertexBufferBindings[0]!.buffer;
+      const positions = [new Vector3(4, 5, 6)];
+      if (bufferLast) mesh.setPositions(positions);
+      buffer.setData(new Float32Array([7, 8, 9]));
+      if (!bufferLast) mesh.setPositions(positions);
+
+      mesh.setNormals(null);
+      mesh.uploadData(false);
+      const data = new Float32Array(3);
+      mesh.vertexBufferBindings[0]!.buffer.getData(data);
+      expect(Array.from(data)).toEqual(bufferLast ? [7, 8, 9] : [4, 5, 6]);
+    } finally {
+      mesh.destroy();
+    }
+  });
+
+  it("preserves the external layout after a custom buffer takes the internal slot", async () => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    const data = new Float32Array([1, 2, 3, 0, 0, 1, 4, 5]);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3)]);
+      mesh.setNormals([new Vector3(0, 0, 1)]);
+      mesh.setUVs([new Vector2(4, 5)]);
+      mesh.uploadData(false);
+
+      mesh.setVertexBufferBinding(buffer, 32);
+      mesh.setNormals(null);
+      mesh.setUVs([new Vector2(6, 7)], 1);
+      mesh.uploadData(false);
+
+      expect(mesh.getVertexElement(VertexAttribute.UV)).toMatchObject({ bindingIndex: 0, offset: 24 });
+      expect(mesh.getUVs()).toEqual([new Vector2(4, 5)]);
+      expect(mesh.getVertexElement(VertexAttribute.UV1)).toMatchObject({ bindingIndex: 1, offset: 0 });
+      expect(mesh.vertexBufferBindings[1]!.stride).toBe(8);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it("repacks from the active stride even when no attributes were read after rebinding", async () => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    try {
+      const positions = [0, 1, 2, 3].map((x) => new Vector3(x, 0, 0));
+      mesh.setPositions(positions);
+      mesh.setNormals(positions.map(() => new Vector3(0, 0, 1)));
+      mesh.uploadData(false);
+      mesh.setVertexBufferBinding(mesh.vertexBufferBindings[0]!.buffer, 48);
+      mesh.setNormals(null);
+      mesh.uploadData(false);
+
+      const data = new Float32Array(6);
+      mesh.vertexBufferBindings[0]!.buffer.getData(data);
+      expect(Array.from(data)).toEqual([0, 0, 0, 2, 0, 0]);
+      expect(mesh.getPositions()).toEqual([positions[0], positions[2]]);
+    } finally {
+      mesh.destroy();
+    }
   });
 
   it.each(["original", "same buffer", "same binding"])("updates stride at constant byte length (%s)", async (mode) => {

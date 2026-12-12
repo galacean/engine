@@ -63,7 +63,8 @@ export function getMeshoptDecoder() {
       },
       release() {
         // Busy workers finish the requests they have already accepted
-        for (const worker of workers) {
+        for (let i = 0; i < workers.length; i++) {
+          const worker = workers[i];
           if (!worker.pending) worker.object.terminate();
         }
         workers.length = 0;

@@ -165,7 +165,7 @@ export class GLTFUtils {
           }
 
           const count = accessorCount * (stride / dataElementBytes);
-          const main = new RestoreDataAccessor(bufferView, TypedArray, offset, count);
+          const main = new RestoreDataAccessor(context.getBufferViewSource(bufferView), TypedArray, offset, count);
           const bufferInfo = new BufferInfo(main.createView(view.buffer, view.byteOffset), interleaved, stride);
           bufferInfo.restoreInfo = new BufferDataRestoreInfo(main);
           if (cacheKey) context.accessorBufferCache[cacheKey] = bufferInfo;
@@ -228,9 +228,6 @@ export class GLTFUtils {
     const TypedArray = GLTFUtils.getComponentType(accessor.componentType);
     const { count, indices, values } = accessor.sparse!;
 
-    const indicesBufferView = bufferViews![indices.bufferView];
-    const valuesBufferView = bufferViews![values.bufferView];
-
     return AssetPromise.all([
       context.get<Uint8Array>(GLTFParserType.BufferView, indices.bufferView),
       context.get<Uint8Array>(GLTFParserType.BufferView, values.bufferView)
@@ -238,8 +235,10 @@ export class GLTFUtils {
       .then(([indexView, valueView]) => {
         const IndexArray = GLTFUtils.getComponentType(indices.componentType);
         const valueCount = count * accessorTypeSize;
-        restoreInfo.sparseIndices = new RestoreDataAccessor(indicesBufferView, IndexArray, indices.byteOffset, count);
-        restoreInfo.sparseValues = new RestoreDataAccessor(valuesBufferView, TypedArray, values.byteOffset, valueCount);
+        const indexSource = context.getBufferViewSource(bufferViews![indices.bufferView]);
+        const valueSource = context.getBufferViewSource(bufferViews![values.bufferView]);
+        restoreInfo.sparseIndices = new RestoreDataAccessor(indexSource, IndexArray, indices.byteOffset, count);
+        restoreInfo.sparseValues = new RestoreDataAccessor(valueSource, TypedArray, values.byteOffset, valueCount);
         bufferInfo.data = restoreInfo.applySparse(
           bufferInfo.data,
           restoreInfo.sparseIndices.createView(indexView.buffer, indexView.byteOffset),

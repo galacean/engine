@@ -49,7 +49,6 @@ export class ModelMesh extends Mesh {
   private _advancedDataSyncToBuffer: boolean = false;
 
   private _internalVertexBufferStride: number = 0;
-  private _internalVertexElementsOffset: number = 0;
   private _internalVertexElementsFlags: VertexElementFlags = VertexElementFlags.None;
 
   private _vertexBufferInfos: BufferUpdateInfo[] = [];
@@ -476,11 +475,9 @@ export class ModelMesh extends Mesh {
     // Destroy internal vertex buffer immediately
     if (this._internalVertexBufferIndex !== -1) {
       this._setVertexBufferBinding(this._internalVertexBufferIndex, null);
-      this._internalVertexBufferIndex = -1;
+      this._clearInternalVertexLayout();
     }
 
-    this._internalVertexBufferStride = 0;
-    this._internalVertexElementsOffset = count;
     this._advancedElementUpdateFlag = VertexElementFlags.None;
     this._vertexCountDirty = true;
     this._blendShapeManager._destroyGPUResources();
@@ -661,17 +658,17 @@ export class ModelMesh extends Mesh {
     const updateInfos = this._vertexBufferInfos;
     let updateInfo = updateInfos[index];
 
-    const previousBuffer = vertexBufferBindings[index]?.buffer;
-    if (previousBuffer) {
-      previousBuffer._dataUpdateManager.removeListener(updateInfo.onBufferChanged);
+    const previousBinding = vertexBufferBindings[index];
+    if (previousBinding) {
+      previousBinding.buffer._dataUpdateManager.removeListener(updateInfo.onBufferChanged);
     }
 
     super._setVertexBufferBinding(index, binding);
 
     const isInternal = index === this._internalVertexBufferIndex;
-    if (isInternal && previousBuffer && previousBuffer !== binding?.buffer) {
-      previousBuffer._disassociationSuperResource(this);
-      previousBuffer.destroy();
+    if (isInternal && previousBinding && previousBinding.buffer !== binding?.buffer) {
+      previousBinding.buffer._disassociationSuperResource(this);
+      previousBinding.buffer.destroy();
     }
 
     if (binding) {
@@ -683,10 +680,12 @@ export class ModelMesh extends Mesh {
         });
       }
       binding.buffer._dataUpdateManager.addListener(updateInfo.onBufferChanged);
-      if (!isInternal || previousBuffer !== binding.buffer) {
-        updateInfo.reset();
-        updateInfo.onBufferChanged();
+      if (isInternal && previousBinding?.buffer === binding.buffer) {
+        if (previousBinding.stride === binding.stride) return;
+        this._internalVertexBufferStride = binding.stride;
       }
+      updateInfo.reset();
+      updateInfo.onBufferChanged();
     } else if (index + 1 == vertexBufferBindings.length) {
       vertexBufferBindings.length--;
     }
@@ -750,7 +749,8 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex
   ): void {
     if (vertices) {
-      if (vertices.length !== this._vertexCount) {
+      const count = this._advancedDataUpdateFlag & VertexElementFlags.Position ? this._vertexCount : this.vertexCount;
+      if (vertices.length !== count) {
         throw "The array provided needs to be the same size as vertex count.";
       }
     }
@@ -773,7 +773,7 @@ export class ModelMesh extends Mesh {
 
     // Rebinding the same buffer does not transfer ownership
     if (index === this._internalVertexBufferIndex && previousBuffer !== binding?.buffer) {
-      this._internalVertexBufferIndex = -1;
+      this._clearInternalVertexLayout();
     }
     if (index === this._blendShapeManager._bufferBindingOffset) {
       this._blendShapeManager._bufferBindingOffset = -1;
@@ -866,36 +866,60 @@ export class ModelMesh extends Mesh {
     attribute: VertexAttribute,
     flag: VertexElementFlags
   ): void {
-    const primitive = this._primitive;
-    const vertexElementMap = primitive._vertexElementMap;
-
+    const element = this._primitive._vertexElementMap[attribute];
     if (vertices) {
-      if (!vertexElementMap[attribute]) {
-        const format = this._getAttributeFormat(attribute);
-        const offset = this._internalVertexBufferStride;
-        const bufferIndex = this._getInternalVertexBufferIndex();
-        this._addVertexElement(new VertexElement(attribute, offset, format, bufferIndex));
-
-        this._internalVertexBufferStride += this._getAttributeByteLength(attribute);
-        this._internalVertexElementsFlags |= flag;
-        this._blendShapeManager._vertexElementOffset++;
-      }
-    } else {
-      const vertexElement = vertexElementMap[attribute];
-      if (vertexElement) {
-        const index = this._primitive.vertexElements.indexOf(vertexElement);
-        if (index >= this._internalVertexElementsOffset) {
-          this._internalVertexBufferStride -= this._getAttributeByteLength(attribute);
-          this._internalVertexElementsFlags &= ~flag;
-        } else {
-          // If custom element should be removed
-          this._internalVertexElementsOffset--;
-        }
-
-        this._blendShapeManager._vertexElementOffset--;
-        this._removeVertexElement(index);
-      }
+      if (element) return;
+      const bufferIndex = this._getInternalVertexBufferIndex();
+      const elementIndex = this._blendShapeManager._vertexElementOffset++;
+      this._setVertexElement(
+        elementIndex,
+        new VertexElement(attribute, 0, this._getAttributeFormat(attribute), bufferIndex)
+      );
+      this._internalVertexElementsFlags |= flag;
+    } else if (element) {
+      this._internalVertexElementsFlags &= ~flag;
+      this._blendShapeManager._vertexElementOffset--;
+      this._removeVertexElement(this._primitive.vertexElements.indexOf(element));
     }
+  }
+
+  private _clearInternalVertexLayout(): void {
+    this._internalVertexBufferIndex = -1;
+    this._internalVertexBufferStride = 0;
+    this._internalVertexElementsFlags = VertexElementFlags.None;
+  }
+
+  private _updateInternalVertexLayout(previousFlags: VertexElementFlags): void {
+    const index = this._internalVertexBufferIndex;
+    const info = this._vertexBufferInfos[index];
+    const flags = this._internalVertexElementsFlags;
+
+    // Read retained attributes using the old offsets and stride before invalidating the old layout
+    if (this._primitive.vertexBufferBindings[index]?.buffer.readable && info.dataVersion >= 0) {
+      const retained = previousFlags & flags;
+      if (retained & VertexElementFlags.Position) this.getPositions();
+      if (retained & VertexElementFlags.Normal) this.getNormals();
+      if (retained & VertexElementFlags.Color) this.getColors();
+      if (retained & VertexElementFlags.Tangent) this.getTangents();
+      if (retained & VertexElementFlags.BoneWeight) this.getBoneWeights();
+      if (retained & VertexElementFlags.BoneIndex) this.getBoneIndices();
+      for (let i = 0; i < 8; i++) {
+        if (retained & (VertexElementFlags.UV << i)) this.getUVs(i);
+      }
+      info.reset();
+    }
+
+    const elements = this._primitive.vertexElements;
+    let stride = 0;
+    for (let i = 0, n = this._blendShapeManager._vertexElementOffset; i < n; i++) {
+      const element = elements[i];
+      if (element.bindingIndex !== index) continue;
+      element.offset = stride;
+      const { size, type } = element._formatMetaInfo;
+      stride += size * (type === DataType.UNSIGNED_BYTE ? 1 : 4);
+    }
+    this._internalVertexBufferStride = stride;
+    this._advancedDataUpdateFlag |= flags;
   }
 
   private _updateAdvancedVertexElements(): void {
@@ -963,13 +987,17 @@ export class ModelMesh extends Mesh {
     const bsManager = this._blendShapeManager;
     const previousCount = vertexElements.length;
     const previousBSOffset = bsManager._vertexElementOffset;
+    const previousFlags = this._internalVertexElementsFlags;
 
     if (this._advancedElementUpdateFlag & VertexElementFlags.All) {
       this._updateAdvancedVertexElements();
       this._advancedElementUpdateFlag = VertexElementFlags.None;
     }
 
-    const bsUpdate = !bsManager._useTextureMode() && bsManager._vertexElementsNeedUpdate();
+    const layoutChanged = previousFlags !== this._internalVertexElementsFlags;
+    if (layoutChanged) this._updateInternalVertexLayout(previousFlags);
+
+    const bsUpdate = !bsManager._useTextureMode() && (layoutChanged || bsManager._vertexElementsNeedUpdate());
     if (previousBSOffset !== bsManager._vertexElementOffset || (bsUpdate && bsManager._blendShapeCount > 0)) {
       const length = bsManager._addVertexElements(this);
       if (length < previousCount) {
@@ -1179,29 +1207,6 @@ export class ModelMesh extends Mesh {
       case VertexAttribute.UV6:
       case VertexAttribute.UV7:
         return VertexElementFormat.Vector2;
-    }
-  }
-
-  private _getAttributeByteLength(attribute: VertexAttribute): number {
-    switch (attribute) {
-      case VertexAttribute.Position:
-      case VertexAttribute.Normal:
-        return 12;
-      case VertexAttribute.Color:
-      case VertexAttribute.BoneWeight:
-      case VertexAttribute.Tangent:
-        return 16;
-      case VertexAttribute.BoneIndex:
-        return 4;
-      case VertexAttribute.UV:
-      case VertexAttribute.UV1:
-      case VertexAttribute.UV2:
-      case VertexAttribute.UV3:
-      case VertexAttribute.UV4:
-      case VertexAttribute.UV5:
-      case VertexAttribute.UV6:
-      case VertexAttribute.UV7:
-        return 8;
     }
   }
 
