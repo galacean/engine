@@ -4,7 +4,7 @@ import { IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 import { IPhysicsScene } from "./IPhysicsScene";
-import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } from "./shape/index";
+import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsMeshSource, IPhysicsShape, ISphereShape } from "./shape/index";
 
 /**
  * Creates and configures objects for the physics backend.
@@ -82,8 +82,7 @@ export interface IPhysics {
   /**
    * Create a shape from mesh data.
    * @param uniqueID - The collider ID reported by queries and events
-   * @param positions - Unscaled vertices in mesh-local space
-   * @param indices - Triangle indices, or null for a convex mesh
+   * @param source - Mesh geometry source for cooking and reuse
    * @param isConvex - Whether to create convex mesh (true) or triangle mesh (false)
    * @param material - The material of this shape
    * @param cookingFlags - Cooking flags
@@ -92,8 +91,7 @@ export interface IPhysics {
    */
   createMeshShape(
     uniqueID: number,
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
+    source: IPhysicsMeshSource,
     isConvex: boolean,
     material: IPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,

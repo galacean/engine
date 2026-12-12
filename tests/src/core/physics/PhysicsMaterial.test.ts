@@ -124,7 +124,7 @@ describe("PhysicsMaterial", () => {
       ["createSphereShape", 2],
       ["createCapsuleShape", 3],
       ["createPlaneShape", 1],
-      ["createMeshShape", 4]
+      ["createMeshShape", 3]
     ] as const;
     const createColliders = factories.map(([method, materialIndex]) => ({
       spy: vi.spyOn(physics, method),
@@ -226,7 +226,7 @@ describe("PhysicsMaterial", () => {
     expect(createMaterial).not.toHaveBeenCalled();
     expect(collider.material).toBeNull();
     expect(createMesh).toHaveBeenCalledTimes(1);
-    const defaultNative = createMesh.mock.calls[0][4];
+    const defaultNative = createMesh.mock.calls[0][3];
     const material = new PhysicsMaterial(engine);
     material.bounciness = 0.8;
     collider.material = material;
@@ -234,8 +234,8 @@ describe("PhysicsMaterial", () => {
     sync();
     expect(createMaterial).toHaveBeenCalledTimes(1);
     expect(createMesh).toHaveBeenCalledTimes(2);
-    expect(createMesh.mock.calls[1][4]).toBe(createMaterial.mock.results[0].value);
-    expect(createMesh.mock.calls[1][4]).not.toBe(defaultNative);
+    expect(createMesh.mock.calls[1][3]).toBe(createMaterial.mock.results[0].value);
+    expect(createMesh.mock.calls[1][3]).not.toBe(defaultNative);
     expect(collider.material).toBe(material);
     expect(material.refCount).toBe(1);
   });

@@ -1,5 +1,4 @@
 import { createPhysics } from "../../utils/physics";
-import type { IMeshShape } from "@galacean/engine-design";
 import {
   BoxCollider,
   Buffer,
@@ -22,7 +21,7 @@ import {
   VertexElementFormat
 } from "@galacean/engine-core";
 import { Ray, Vector3 } from "@galacean/engine-math";
-import { WebGLEngine } from "@galacean/engine";
+import { AssetType, type PrefabResource, WebGLEngine } from "@galacean/engine";
 import { PhysXRuntimeMode } from "@galacean/engine-physics-physx";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -108,9 +107,126 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     return entity.addComponent(CollisionRecorder);
   }
 
-  function watchCooking(convex: boolean) {
-    return vi.spyOn(backend._pxCooking, convex ? "createConvexMesh" : "createTriMesh");
+  function watchCooking(convex: boolean, physicsBackend = backend) {
+    return vi.spyOn(physicsBackend._pxCooking, convex ? "createConvexMesh" : "createTriMesh");
   }
+
+  it.each([false, true])(
+    "shares one cook across cloned shapes without re-reading mesh data and releases it after the last use (convex=%s)",
+    (convex) => {
+      const cook = watchCooking(convex);
+      const collider = addMesh(convex);
+      const mesh = collider.mesh!;
+      const hit = new HitResult();
+      expect(physics.raycast(rayAt(0), hit) && hit.collider === collider).toBe(true);
+      const release = vi.spyOn(cook.mock.results[0].value, "release");
+
+      // Uploading new render attributes rewrites the vertex buffer without changing the positions.
+      mesh.setNormals(Array(mesh.vertexCount).fill(new Vector3(0, 1, 0)));
+      mesh.uploadData(false);
+      const getPositionCount = vi.spyOn(mesh, "_getPositionCount");
+      const copyPositions = vi.spyOn(mesh, "_copyPositions");
+      const getIndices = vi.spyOn(mesh, "getIndices");
+      const cloneEntity = collider.entity.clone();
+      root.addChild(cloneEntity);
+      cloneEntity.transform.setPosition(6, 0, 0);
+      cloneEntity.transform.setScale(2, 1, 1);
+      const clone = cloneEntity.getComponent(MeshCollider)!;
+      expect(clone.mesh).toBe(mesh);
+      expect(physics.raycast(rayAt(7.5), hit) && hit.collider === clone).toBe(true);
+      expect(physics.raycast(rayAt(1.5))).toBe(false);
+      expect(cook).toHaveBeenCalledOnce();
+      expect(getPositionCount).not.toHaveBeenCalled();
+      expect(copyPositions).not.toHaveBeenCalled();
+      expect(getIndices).not.toHaveBeenCalled();
+
+      cloneEntity.destroy();
+      expect(release).not.toHaveBeenCalled();
+      collider.entity.transform.setScale(2, 1, 1);
+      expect(physics.raycast(rayAt(1.5), hit) && hit.collider === collider).toBe(true);
+      expect(cook).toHaveBeenCalledOnce();
+      const probe = root.createChild("contact after rescale");
+      probe.transform.setPosition(1.5, 1.25, 0);
+      probe.addComponent(SphereCollider).radius = 0.5;
+      probe.addComponent(Rigidbody).useGravity = false;
+      const recorder = probe.addComponent(CollisionRecorder);
+      update();
+      expect(recorder.onCollisionEnter).toHaveBeenCalledOnce();
+      probe.destroy();
+
+      collider.enabled = false;
+      collider.mesh = null;
+      expect(release).toHaveBeenCalledOnce();
+      expect(mesh.refCount).toBe(0);
+
+      const rebound = addMesh(convex, mesh);
+      expect(physics.raycast(rayAt(0), hit) && hit.collider === rebound).toBe(true);
+      expect(cook).toHaveBeenCalledTimes(2);
+      const reboundRelease = vi.spyOn(cook.mock.results[1].value, "release");
+      rebound.destroy();
+      expect(reboundRelease).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("shares a cook across instances of a loaded prefab without re-reading positions", async () => {
+    const meshUrl = URL.createObjectURL(
+      new Blob(
+        [
+          JSON.stringify({
+            type: "cuboid",
+            cuboidWidth: 2,
+            cuboidHeight: 2,
+            cuboidDepth: 2,
+            cuboidOptions: { keepMeshData: true }
+          })
+        ],
+        { type: "application/json" }
+      )
+    );
+    const prefabUrl = URL.createObjectURL(
+      new Blob(
+        [
+          JSON.stringify({
+            version: "2.0",
+            refs: [{ url: "shared-cook.mesh" }],
+            root: 0,
+            entities: [{ name: "shared cook", components: [0] }],
+            components: [{ type: "MeshCollider", props: { mesh: { $ref: 0 } } }]
+          })
+        ],
+        { type: "application/json" }
+      )
+    );
+    try {
+      const resources = engine.resourceManager;
+      resources.registerVirtualResources([
+        { virtualPath: "shared-cook.mesh", path: meshUrl, type: AssetType.PrimitiveMesh }
+      ]);
+      const prefab = await resources.load<PrefabResource>({ url: prefabUrl, type: AssetType.Prefab });
+      const cook = watchCooking(false);
+      const a = prefab.instantiate();
+      const b = prefab.instantiate();
+      root.addChild(a);
+      const hit = new HitResult();
+      expect(physics.raycast(rayAt(0), hit) && hit.entity === a).toBe(true);
+      const mesh = a.getComponent(MeshCollider)!.mesh!;
+      const getPositionCount = vi.spyOn(mesh, "_getPositionCount");
+      const copyPositions = vi.spyOn(mesh, "_copyPositions");
+      const getIndices = vi.spyOn(mesh, "getIndices");
+
+      root.addChild(b);
+      b.transform.setPosition(6, 0, 0);
+      b.transform.setScale(2, 1, 1);
+      expect(physics.raycast(rayAt(7.5), hit) && hit.entity === b).toBe(true);
+      expect(cook).toHaveBeenCalledOnce();
+      expect(getPositionCount).not.toHaveBeenCalled();
+      expect(copyPositions).not.toHaveBeenCalled();
+      expect(getIndices).not.toHaveBeenCalled();
+    } finally {
+      URL.revokeObjectURL(prefabUrl);
+      URL.revokeObjectURL(meshUrl);
+    }
+  });
 
   it("keeps a pending mesh queryable after an onDisable callback reparents it", () => {
     const group = root.createChild("group");
@@ -191,6 +307,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
   );
 
   it("uses new position and index data while existing colliders retain their snapshots", () => {
+    const cook = watchCooking(false);
     const mesh = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1, 3, 0, -1, 5, 0, -1, 4, 0, 1], [0, 2, 1]);
     const first = addMesh(false, mesh);
     const hit = new HitResult();
@@ -215,6 +332,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     first.destroy();
     const third = addMesh(false, mesh);
     expect(physics.raycast(rayAt(6), hit) && hit.collider === third).toBe(true);
+    expect(cook).toHaveBeenCalledTimes(3);
   });
 
   it("recooks after position buffer writes, layout changes, and buffer rebindings", () => {
@@ -260,22 +378,113 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(physics.raycast(rayAt(16.5), hit) && hit.collider === updated).toBe(true);
     expect(physics.raycast(rayAt(1.5))).toBe(false);
     expect(cook).toHaveBeenCalledTimes(5);
+
+    // Mutating a separate non-position vertex buffer slot must not trigger recooking.
+    const extraBuffer = vertexBuffer(9, 9);
+    mesh.setVertexBufferBinding(extraBuffer, 24, 1);
+    extraBuffer.setData(vertexData(8, 8));
+    const shared = addMesh(false, mesh);
+    shared.entity.transform.setPosition(30, 0, 0);
+    expect(physics.raycast(rayAt(34.5), hit) && hit.collider === shared).toBe(true);
+    expect(cook).toHaveBeenCalledTimes(5);
   });
 
-  it("uses the selected position buffer even when the indices were committed later", () => {
-    const makeBinding = (x: number) =>
+  it("separates convex and triangle cooks and shares equivalent triangle cooking flags", () => {
+    const triangle = watchCooking(false);
+    const convex = watchCooking(true);
+    const mesh = createCubeMesh(engine);
+    const hit = new HitResult();
+    const expectHit = (collider: MeshCollider) => {
+      expect(physics.raycast(rayAt(collider.entity.transform.position.x), hit) && hit.collider === collider).toBe(true);
+    };
+
+    const raw = addMesh(false, mesh);
+    raw.cookingFlags = 0 as MeshColliderCookingFlag;
+    expectHit(raw);
+    expect(triangle).toHaveBeenCalledOnce();
+    const rawRelease = vi.spyOn(triangle.mock.results[0].value, "release");
+
+    // Switching to an equivalent variant on the same shape preserves the live refcount.
+    raw.cookingFlags = MeshColliderCookingFlag.VertexWelding;
+    expectHit(raw);
+    expect(triangle).toHaveBeenCalledOnce();
+    expect(rawRelease).not.toHaveBeenCalled();
+
+    const noCleaning = addMesh(false, mesh);
+    noCleaning.cookingFlags = 0 as MeshColliderCookingFlag;
+    noCleaning.entity.transform.setPosition(4, 0, 0);
+    expectHit(noCleaning);
+    expect(triangle).toHaveBeenCalledOnce();
+
+    const cleaned = addMesh(false, mesh);
+    cleaned.cookingFlags = MeshColliderCookingFlag.Cleaning;
+    cleaned.entity.transform.setPosition(8, 0, 0);
+    expectHit(cleaned);
+    expect(triangle).toHaveBeenCalledTimes(2);
+
+    const hull = addMesh(true, mesh);
+    hull.entity.transform.setPosition(12, 0, 0);
+    const secondHull = addMesh(true, mesh);
+    secondHull.cookingFlags = MeshColliderCookingFlag.Cleaning;
+    secondHull.entity.transform.setPosition(16, 0, 0);
+    expectHit(hull);
+    expectHit(secondHull);
+    expect(convex).toHaveBeenCalledOnce();
+
+    raw.destroy();
+    expect(rawRelease).not.toHaveBeenCalled();
+    noCleaning.destroy();
+    expect(rawRelease).toHaveBeenCalledOnce();
+  });
+
+  it("shares a convex cook across index edits until positions change", () => {
+    const cook = watchCooking(true);
+    const first = addMesh(true);
+    const mesh = first.mesh!;
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
+
+    mesh.setIndices(new Uint16Array([0, 3, 2]));
+    const getPositionCount = vi.spyOn(mesh, "_getPositionCount");
+    const copyPositions = vi.spyOn(mesh, "_copyPositions");
+    const second = addMesh(true, mesh);
+    second.entity.transform.setPosition(4, 0, 0);
+    expect(physics.raycast(rayAt(4), hit) && hit.collider === second).toBe(true);
+    expect(cook).toHaveBeenCalledOnce();
+    expect(getPositionCount).not.toHaveBeenCalled();
+    expect(copyPositions).not.toHaveBeenCalled();
+    getPositionCount.mockRestore();
+    copyPositions.mockRestore();
+
+    const positions = mesh.getPositions()!;
+    for (const position of positions) position.x *= 2;
+    mesh.setPositions(positions);
+    const wider = addMesh(true, mesh);
+    wider.entity.transform.setPosition(8, 0, 0);
+    expect(physics.raycast(rayAt(9.5), hit) && hit.collider === wider).toBe(true);
+    expect(physics.raycast(rayAt(1.5))).toBe(false);
+    expect(cook).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the selected position buffer even when the indices were committed later and across layout switches", () => {
+    const makeBinding = (x1: number, x2 = x1, extraVertex = false) =>
       new VertexBufferBinding(
         new Buffer(
           engine,
           BufferBindFlag.VertexBuffer,
-          new Float32Array([x - 1, 0, -1, x + 1, 0, -1, x, 0, 1]),
+          new Float32Array(
+            extraVertex
+              ? [x1 - 1, 0, -1, x2 - 1, 0, -1, x1 + 1, 0, -1, x2 + 1, 0, -1, x1, 0, 1, x2, 0, 1, x1, 1, 0, x2, 1, 0]
+              : [x1 - 1, 0, -1, x2 - 1, 0, -1, x1 + 1, 0, -1, x2 + 1, 0, -1, x1, 0, 1, x2, 0, 1]
+          ),
           BufferUsage.Static,
           true
         ),
-        12
+        24
       );
     const mesh = new ModelMesh(engine);
-    mesh.setVertexBufferBindings([makeBinding(0), makeBinding(4)]);
+    // Slot 0 has 4 vertices while slot 1 has 3 vertices to guard against stale cached vertexCount.
+    mesh.setVertexBufferBindings([makeBinding(0, 8, true), makeBinding(4, 4, false)]);
     const position = new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0);
     mesh.setVertexElements([position]);
     mesh.setIndices(new Uint16Array([0, 2, 1]));
@@ -283,26 +492,489 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const first = addMesh(false, mesh);
     const hit = new HitResult();
     expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
+
     position.bindingIndex = 1;
     const second = addMesh(false, mesh);
     expect(physics.raycast(rayAt(4), hit) && hit.collider === second).toBe(true);
     expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
+
+    // Switch back to slot 0 (lower dataVersion), mutate offset in-place and re-submit the same element instance.
+    mesh.setVertexElements([position]);
+    position.bindingIndex = 0;
+    position.offset = 0;
+    mesh.setVertexElements([position]);
+    const third = addMesh(false, mesh);
+    third.entity.transform.setPosition(20, 0, 0);
+    expect(physics.raycast(rayAt(20), hit) && hit.collider === third).toBe(true);
+    expect(physics.raycast(rayAt(24))).toBe(false);
+
+    position.offset = 12;
+    mesh.setVertexElements([position]);
+    const fourth = addMesh(false, mesh);
+    fourth.entity.transform.setPosition(40, 0, 0);
+    expect(physics.raycast(rayAt(48), hit) && hit.collider === fourth).toBe(true);
+    expect(physics.raycast(rayAt(40))).toBe(false);
+
+    position.offset = 0;
+    mesh.setVertexElements([position]);
+    const fifth = addMesh(false, mesh);
+    fifth.entity.transform.setPosition(60, 0, 0);
+    expect(physics.raycast(rayAt(60), hit) && hit.collider === fifth).toBe(true);
+    expect(physics.raycast(rayAt(68))).toBe(false);
+
+    // Moving an internal-buffer Position element to an unbound slot and re-submitting invalidates the cached cook.
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const internalMesh = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1], [0, 2, 1]);
+    const internalFirst = addMesh(false, internalMesh);
+    internalFirst.entity.transform.setPosition(80, 0, 0);
+    expect(physics.raycast(rayAt(80), hit) && hit.collider === internalFirst).toBe(true);
+    const internalPos = internalMesh.getVertexElement(VertexAttribute.Position)!;
+    internalPos.bindingIndex = 1;
+    internalMesh.setVertexElements([internalPos]);
+    const internalSecond = addMesh(false, internalMesh);
+    internalSecond.entity.transform.setPosition(90, 0, 0);
+    expect(physics.raycast(rayAt(90))).toBe(false);
+    expect(warnings).toHaveBeenCalledOnce();
   });
 
-  it("rejects an inaccessible source even while another collider uses its existing cook", () => {
-    const cook = watchCooking(false);
-    const first = addMesh();
-    const mesh = first.mesh!;
-    expect(physics.raycast(rayAt(0))).toBe(true);
-    mesh.uploadData(true);
+  it.each([false, true])(
+    "reuses a live cook across uploadData(true) and enforces cache-transparency hard limits (convex=%s)",
+    (convex) => {
+      const cook = watchCooking(convex);
+      const prototype = addMesh(convex);
+      const mesh = prototype.mesh!;
+      const hit = new HitResult();
+      expect(physics.raycast(rayAt(0), hit) && hit.collider === prototype).toBe(true);
+      const release = vi.spyOn(cook.mock.results[0].value, "release");
+
+      mesh.uploadData(true);
+      expect(mesh.accessible).toBe(false);
+
+      const getPositionCount = vi.spyOn(mesh, "_getPositionCount");
+      const copyPositions = vi.spyOn(mesh, "_copyPositions");
+      const getIndices = vi.spyOn(mesh, "getIndices");
+      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      // Both entity.clone() and direct assignment reuse the live cooked mesh without touching CPU data.
+      const cloneEntity = prototype.entity.clone();
+      root.addChild(cloneEntity);
+      cloneEntity.transform.setPosition(6, 0, 0);
+      const clone = cloneEntity.getComponent(MeshCollider)!;
+      const peer = addMesh(convex, mesh);
+      peer.entity.transform.setPosition(12, 0, 0);
+
+      expect(physics.raycast(rayAt(6), hit) && hit.collider === clone).toBe(true);
+      expect(physics.raycast(rayAt(12), hit) && hit.collider === peer).toBe(true);
+      expect(cook).toHaveBeenCalledOnce();
+      expect(getPositionCount).not.toHaveBeenCalled();
+      expect(copyPositions).not.toHaveBeenCalled();
+      expect(getIndices).not.toHaveBeenCalled();
+      expect(warnings).not.toHaveBeenCalled();
+
+      // Destroying the prototype leaves clones alive and hittable.
+      prototype.entity.destroy();
+      expect(release).not.toHaveBeenCalled();
+      expect(physics.raycast(rayAt(6), hit) && hit.collider === clone).toBe(true);
+
+      // Hard limit 1: an uncached variant (opposite convex mode) cannot cook without CPU data.
+      const opposite = addMesh(!convex, mesh);
+      opposite.entity.transform.setPosition(18, 0, 0);
+      expect(physics.raycast(rayAt(18))).toBe(false);
+      expect(warnings).toHaveBeenCalledOnce();
+
+      // Hard limit 2: releasing the last user evicts the native mesh immediately (0 leaks),
+      // so a subsequent collider cannot conjure geometry from released CPU memory.
+      cloneEntity.destroy();
+      expect(release).not.toHaveBeenCalled();
+      peer.destroy();
+      expect(release).toHaveBeenCalledOnce();
+
+      const afterEviction = addMesh(convex, mesh);
+      afterEviction.entity.transform.setPosition(24, 0, 0);
+      expect(physics.raycast(rayAt(24))).toBe(false);
+      expect(warnings).toHaveBeenCalledTimes(2);
+      expect(cook).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("prevents stale hits when geometry mutates before or after uploadData(true), and preserves pre-upload cooks", () => {
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const second = addMesh(false, mesh);
-    second.entity.transform.setPosition(5, 0, 0);
     const hit = new HitResult();
-    expect(physics.raycast(rayAt(5))).toBe(false);
-    expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
+
+    // Pre-upload cook followed by uploadData(true) keeps the same revision for reuse.
+    const preUpload = new ModelMesh(engine);
+    preUpload.setPositions([new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(0, 0, 1)]);
+    preUpload.setIndices(new Uint16Array([0, 2, 1]));
+    const preFirst = addMesh(false, preUpload);
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === preFirst).toBe(true);
+    preUpload.uploadData(true);
+    const preSecond = addMesh(false, preUpload);
+    preSecond.entity.transform.setPosition(10, 0, 0);
+    expect(physics.raycast(rayAt(10), hit) && hit.collider === preSecond).toBe(true);
+    expect(warnings).not.toHaveBeenCalled();
+
+    // Mutate before uploadData(true) without cooking V2 -> must not reuse V1.
+    const meshA = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1], [0, 2, 1]);
+    const a1 = addMesh(false, meshA);
+    a1.entity.transform.setPosition(20, 0, 0);
+    expect(physics.raycast(rayAt(20), hit) && hit.collider === a1).toBe(true);
+    meshA.setPositions([new Vector3(3, 0, -1), new Vector3(5, 0, -1), new Vector3(4, 0, 1)]);
+    meshA.uploadData(true);
+    const a2 = addMesh(false, meshA);
+    a2.entity.transform.setPosition(30, 0, 0);
+    expect(physics.raycast(rayAt(30))).toBe(false);
+    expect(physics.raycast(rayAt(34))).toBe(false);
+
+    // Mutate after uploadData(true) via setPositions -> must not reuse V1.
+    const meshB = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1], [0, 2, 1]);
+    const b1 = addMesh(false, meshB);
+    b1.entity.transform.setPosition(40, 0, 0);
+    expect(physics.raycast(rayAt(40), hit) && hit.collider === b1).toBe(true);
+    meshB.uploadData(true);
+    meshB.setPositions([new Vector3(3, 0, -1), new Vector3(5, 0, -1), new Vector3(4, 0, 1)]);
+    const b2 = addMesh(false, meshB);
+    b2.entity.transform.setPosition(50, 0, 0);
+    expect(physics.raycast(rayAt(50))).toBe(false);
+
+    // Mutate after uploadData(true) via setIndices -> triangle misses, convex still shares.
+    const meshC = createModelMesh(
+      engine,
+      [-1, 0, -1, 1, 0, -1, 0, 0, 1, 0, 1, 0, 3, 0, -1, 5, 0, -1, 4, 0, 1],
+      [0, 2, 1]
+    );
+    const c1 = addMesh(false, meshC);
+    c1.entity.transform.setPosition(60, 0, 0);
+    const c1Convex = addMesh(true, meshC);
+    c1Convex.entity.transform.setPosition(65, 0, 0);
+    expect(physics.raycast(rayAt(60), hit) && hit.collider === c1).toBe(true);
+    expect(physics.raycast(rayAt(65), hit) && hit.collider === c1Convex).toBe(true);
+    const convexCook = watchCooking(true);
+    meshC.uploadData(true);
+    meshC.setIndices(new Uint16Array([4, 6, 5]));
+    const c2 = addMesh(false, meshC);
+    c2.entity.transform.setPosition(70, 0, 0);
+    const c2Convex = addMesh(true, meshC);
+    c2Convex.entity.transform.setPosition(75, 0, 0);
+    expect(physics.raycast(rayAt(70))).toBe(false);
+    expect(physics.raycast(rayAt(75), hit) && hit.collider === c2Convex).toBe(true);
+    expect(convexCook).not.toHaveBeenCalled();
+
+    // Mutate external vertex buffer via buffer.setData after uploadData(true) -> must not reuse V1.
+    const vb = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([-1, 0, -1, 0, 1, 0, 1, 0, -1, 0, 1, 0, 0, 0, 1, 0, 1, 0]),
+      BufferUsage.Static,
+      true
+    );
+    const meshD = new ModelMesh(engine);
+    meshD.setVertexBufferBinding(vb, 24, 0);
+    meshD.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+    meshD.setIndices(new Uint16Array([0, 2, 1]));
+    const d1 = addMesh(false, meshD);
+    d1.entity.transform.setPosition(80, 0, 0);
+    expect(physics.raycast(rayAt(80), hit) && hit.collider === d1).toBe(true);
+    meshD.uploadData(true);
+    vb.setData(new Float32Array([3, 0, -1, 0, 1, 0, 5, 0, -1, 0, 1, 0, 4, 0, 1, 0, 1, 0]));
+    const d2 = addMesh(false, meshD);
+    d2.entity.transform.setPosition(90, 0, 0);
+    expect(physics.raycast(rayAt(90))).toBe(false);
+
+    // Clear layout via setVertexElements([]) after uploadData(true) -> must not reuse V1.
+    const meshE = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1], [0, 2, 1]);
+    const e1 = addMesh(false, meshE);
+    e1.entity.transform.setPosition(100, 0, 0);
+    expect(physics.raycast(rayAt(100), hit) && hit.collider === e1).toBe(true);
+    meshE.uploadData(true);
+    meshE.setVertexElements([]);
+    const e2 = addMesh(false, meshE);
+    e2.entity.transform.setPosition(110, 0, 0);
+    expect(physics.raycast(rayAt(110))).toBe(false);
+
+    expect(warnings).toHaveBeenCalledTimes(5);
+  });
+
+  it("updates refcounts cleanly on cross-mesh setMeshData hits and failures with shared siblings", () => {
+    const cook = watchCooking(false);
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const meshA = createCubeMesh(engine, 1);
+    const meshB = createCubeMesh(engine, 2);
+    const uncached = createCubeMesh(engine, 1);
+    uncached.uploadData(true);
+
+    const holderA = addMesh(false, meshA);
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === holderA).toBe(true);
+    const releaseA = vi.spyOn(cook.mock.results[0].value, "release");
+
+    const switcher = addMesh(false, meshB);
+    switcher.entity.transform.setPosition(10, 0, 0);
+    expect(physics.raycast(rayAt(11.5), hit) && hit.collider === switcher).toBe(true);
+    expect(cook).toHaveBeenCalledTimes(2);
+    const releaseB = vi.spyOn(cook.mock.results[1].value, "release");
+
+    // Switching meshB -> meshA via setMeshData reuses meshA without reading positions and evicts meshB immediately.
+    const getPosCountA = vi.spyOn(meshA, "_getPositionCount");
+    const copyPosA = vi.spyOn(meshA, "_copyPositions");
+    switcher.mesh = meshA;
+    expect(physics.raycast(rayAt(10), hit) && hit.collider === switcher).toBe(true);
+    expect(physics.raycast(rayAt(11.5))).toBe(false);
+    expect(cook).toHaveBeenCalledTimes(2);
+    expect(getPosCountA).not.toHaveBeenCalled();
+    expect(copyPosA).not.toHaveBeenCalled();
+    expect(releaseB).toHaveBeenCalledOnce();
+    expect(releaseA).not.toHaveBeenCalled();
+
+    // Failing setMeshData on switcher tears down only switcher's reference, leaving holderA intact.
+    switcher.mesh = uncached;
+    expect(physics.raycast(rayAt(10))).toBe(false);
     expect(warnings).toHaveBeenCalledOnce();
+    expect(releaseA).not.toHaveBeenCalled();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === holderA).toBe(true);
+
+    holderA.destroy();
+    expect(releaseA).toHaveBeenCalledOnce();
+  });
+
+  it("streams raw vertex buffers directly to PhysX without calling getPositions or retaining Vector3 caches", () => {
+    const interleaved = new Float32Array([-1, 0, -1, 0, 1, 0, 1, 0, -1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+    const vb = new Buffer(engine, BufferBindFlag.VertexBuffer, interleaved, BufferUsage.Static, true);
+    const mesh = new ModelMesh(engine);
+    mesh.setVertexBufferBinding(vb, 24, 0);
+    mesh.setVertexElements([
+      new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+      new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.Vector3, 0)
+    ]);
+    mesh.setIndices(new Uint16Array([0, 2, 1]));
+    mesh.uploadData(false);
+
+    const getPositions = vi.spyOn(mesh, "getPositions");
+    const tri = addMesh(false, mesh);
+    const hull = addMesh(true, mesh);
+    hull.entity.transform.setPosition(6, 0, 0);
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === tri).toBe(true);
+    expect(physics.raycast(rayAt(6), hit) && hit.collider === hull).toBe(true);
+    expect(getPositions).not.toHaveBeenCalled();
+    expect((mesh as any)._positions).toBeNull();
+
+    // Normalized integer position buffers decode with the exact scale factor and zero Vector3 boxing.
+    const normalized = new Int16Array([-32767, 0, -32767, 0, 32767, 0, -32767, 0, 0, 0, 32767, 0]);
+    const normBuf = new Buffer(engine, BufferBindFlag.VertexBuffer, normalized, BufferUsage.Static, true);
+    const normMesh = new ModelMesh(engine);
+    normMesh.setVertexBufferBinding(normBuf, 8, 0);
+    normMesh.setVertexElements([
+      new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.NormalizedShort4, 0)
+    ]);
+    normMesh.setIndices(new Uint16Array([0, 2, 1]));
+    const normGetPositions = vi.spyOn(normMesh, "getPositions");
+    const normCollider = addMesh(false, normMesh);
+    normCollider.entity.transform.setPosition(12, 0, 0);
+    expect(physics.raycast(rayAt(12), hit) && hit.collider === normCollider).toBe(true);
+    expect(physics.raycast(rayAt(13.5))).toBe(false);
+    expect(normGetPositions).not.toHaveBeenCalled();
+    expect((normMesh as any)._positions).toBeNull();
+
+    // Non-finite values in a raw Float32 vertex buffer are rejected cleanly.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const badBuf = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([-1, 0, -1, Number.NaN, 0, -1, 0, 0, 1]),
+      BufferUsage.Static,
+      true
+    );
+    const badMesh = new ModelMesh(engine);
+    badMesh.setVertexBufferBinding(badBuf, 12, 0);
+    badMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+    badMesh.setIndices(new Uint16Array([0, 2, 1]));
+    const badCollider = addMesh(false, badMesh);
+    badCollider.entity.transform.setPosition(20, 0, 0);
+    expect(physics.raycast(rayAt(20))).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+
+    // Padded vertex buffers (non-multiple byteLength/stride) stream only complete vertices without heap overflow.
+    const paddedBytes = new Uint8Array(148); // 3 * 48-byte stride + 4 trailing padding bytes
+    const paddedView = new Float32Array(paddedBytes.buffer, 0, 36);
+    paddedView.set([-1, 0, -1], 0);
+    paddedView.set([1, 0, -1], 12);
+    paddedView.set([0, 0, 1], 24);
+    const paddedBuf = new Buffer(engine, BufferBindFlag.VertexBuffer, paddedBytes, BufferUsage.Static, true);
+    const paddedMesh = new ModelMesh(engine);
+    paddedMesh.setVertexBufferBinding(paddedBuf, 48, 0);
+    paddedMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+    paddedMesh.setIndices(new Uint16Array([0, 2, 1]));
+    const paddedCollider = addMesh(false, paddedMesh);
+    paddedCollider.entity.transform.setPosition(30, 0, 0);
+    expect(physics.raycast(rayAt(30), hit) && hit.collider === paddedCollider).toBe(true);
+
+    // Unaligned byteLength buffers reject cleanly without throwing or leaking WASM allocations.
+    const physX = (backend as any)._physX;
+    const mallocSpy = vi.spyOn(physX, "_malloc");
+    const freeSpy = vi.spyOn(physX, "_free");
+    const unalignedBuf = new Buffer(engine, BufferBindFlag.VertexBuffer, new Uint8Array(10), BufferUsage.Static, true);
+    const unalignedMesh = new ModelMesh(engine);
+    unalignedMesh.setVertexBufferBinding(unalignedBuf, 10, 0);
+    unalignedMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+    unalignedMesh.setIndices(new Uint16Array([0, 0, 0]));
+    const unalignedCollider = addMesh(false, unalignedMesh);
+    unalignedCollider.entity.transform.setPosition(40, 0, 0);
+    expect(physics.raycast(rayAt(40))).toBe(false);
+    expect(freeSpy).toHaveBeenCalledTimes(mallocSpy.mock.calls.length);
+    expect(errors).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears raw-buffer positions via setPositions(null) without stale hits on new colliders", () => {
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const vb = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([-1, 0, -1, 1, 0, -1, 0, 0, 1]),
+      BufferUsage.Static,
+      true
+    );
+    const mesh = new ModelMesh(engine);
+    mesh.setVertexBufferBinding(vb, 12, 0);
+    mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+    mesh.setIndices(new Uint16Array([0, 2, 1]));
+    mesh.uploadData(false);
+
+    const first = addMesh(false, mesh);
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
+    expect((mesh as any)._positions).toBeNull();
+
+    // Clearing without any prior getPositions() must remove POSITION and advance revision before and after uploadData(false).
+    mesh.setPositions(null);
+    expect(mesh.vertexCount).toBe(0);
+    expect(mesh.getPositions()).toBeNull();
+    const beforeUpload = addMesh(false, mesh);
+    beforeUpload.entity.transform.setPosition(10, 0, 0);
+    expect(physics.raycast(rayAt(10))).toBe(false);
+
+    mesh.uploadData(false);
+    expect(mesh.vertexCount).toBe(0);
+    const afterUpload = addMesh(false, mesh);
+    afterUpload.entity.transform.setPosition(20, 0, 0);
+    expect(physics.raycast(rayAt(20))).toBe(false);
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
+
+    // Same raw-VB clear after uploadData(true) must also invalidate live cook reuse.
+    const releasedVb = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([-1, 0, -1, 1, 0, -1, 0, 0, 1]),
+      BufferUsage.Static,
+      true
+    );
+    const releasedMesh = new ModelMesh(engine);
+    releasedMesh.setVertexBufferBinding(releasedVb, 12, 0);
+    releasedMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+    releasedMesh.setIndices(new Uint16Array([0, 2, 1]));
+    const live = addMesh(false, releasedMesh);
+    live.entity.transform.setPosition(30, 0, 0);
+    expect(physics.raycast(rayAt(30), hit) && hit.collider === live).toBe(true);
+    expect((releasedMesh as any)._positions).toBeNull();
+
+    releasedMesh.uploadData(true);
+    releasedMesh.setPositions(null);
+    expect(releasedMesh.vertexCount).toBe(0);
+    const afterRelease = addMesh(false, releasedMesh);
+    afterRelease.entity.transform.setPosition(40, 0, 0);
+    expect(physics.raycast(rayAt(40))).toBe(false);
+    expect(physics.raycast(rayAt(30), hit) && hit.collider === live).toBe(true);
+    expect(warnings).toHaveBeenCalledTimes(3);
+  });
+
+  it("cooks 2D Vector2 POSITION vertex buffers consistently with or without prior getPositions", () => {
+    const cook = watchCooking(false);
+    const vb = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([-1, -1, 1, -1, 0, 1]),
+      BufferUsage.Static,
+      true
+    );
+    const mesh = new ModelMesh(engine);
+    mesh.setVertexBufferBinding(vb, 8, 0);
+    mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector2, 0)]);
+    mesh.setIndices(new Uint16Array([0, 1, 2]));
+    mesh.uploadData(false);
+
+    const first = addMesh(false, mesh);
+    const hit = new HitResult();
+    expect(physics.raycast(new Ray(new Vector3(0, 0, 5), new Vector3(0, 0, -1)), hit)).toBe(true);
+    expect(hit.collider).toBe(first);
+    expect(hit.point.z).toBeCloseTo(0);
+    expect((mesh as any)._positions).toBeNull();
+
+    const positions = mesh.getPositions()!;
+    expect(positions).toHaveLength(3);
+    expect(positions[0]).toMatchObject({ x: -1, y: -1, z: 0 });
+    expect(positions[1]).toMatchObject({ x: 1, y: -1, z: 0 });
+    expect(positions[2]).toMatchObject({ x: 0, y: 1, z: 0 });
+
+    const second = addMesh(false, mesh);
+    second.entity.transform.setPosition(6, 0, 0);
+    expect(physics.raycast(new Ray(new Vector3(6, 0, 5), new Vector3(0, 0, -1)), hit)).toBe(true);
+    expect(hit.collider).toBe(second);
+    expect(hit.point.z).toBeCloseTo(0);
     expect(cook).toHaveBeenCalledOnce();
+
+    first.destroy();
+    second.destroy();
+    const third = addMesh(false, mesh);
+    third.entity.transform.setPosition(12, 0, 0);
+    expect(physics.raycast(new Ray(new Vector3(12, 0, 5), new Vector3(0, 0, -1)), hit)).toBe(true);
+    expect(hit.collider).toBe(third);
+    expect(hit.point.z).toBeCloseTo(0);
+    expect(cook).toHaveBeenCalledTimes(2);
+
+    // Non-finite values in Vector2 POSITION are rejected cleanly.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const badVb = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([Number.NaN, -1, 1, -1, 0, 1]),
+      BufferUsage.Static,
+      true
+    );
+    const badMesh = new ModelMesh(engine);
+    badMesh.setVertexBufferBinding(badVb, 8, 0);
+    badMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector2, 0)]);
+    badMesh.setIndices(new Uint16Array([0, 1, 2]));
+    const bad = addMesh(false, badMesh);
+    bad.entity.transform.setPosition(18, 0, 0);
+    expect(physics.raycast(new Ray(new Vector3(18, 0, 5), new Vector3(0, 0, -1)))).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+  });
+
+  it("cooks the same source independently in two PhysX instances", async () => {
+    const cook = watchCooking(true);
+    const first = addMesh(true);
+    expect(physics.raycast(rayAt(0))).toBe(true);
+    const mesh = first.mesh!;
+    const other = createPhysics();
+    await other.initialize();
+    const material = other.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
+    try {
+      const otherCook = watchCooking(true, other);
+      const shape = other.createMeshShape(0, mesh, true, material, first.cookingFlags, new Vector3(1, 1, 1));
+      try {
+        const closest = new Vector3();
+        expect(shape?.pointDistance(new Vector3(3, 0, 0), closest)).toBeCloseTo(2);
+        expect(closest.x).toBeCloseTo(1);
+        expect(otherCook).toHaveBeenCalledOnce();
+        expect(cook).toHaveBeenCalledOnce();
+      } finally {
+        shape?.destroy();
+      }
+    } finally {
+      material.destroy();
+      other.destroy();
+    }
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(0), hit) && hit.collider === first).toBe(true);
   });
 
   it("creates a triangle mesh lazily for raycasts", () => {

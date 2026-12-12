@@ -31,6 +31,7 @@ export class MeshCollider extends Collider {
   /**
    * The mesh used for collision detection, or null to remove the shape.
    * @remarks Cooking requires readable positions, and triangle meshes also need readable indices.
+   * An already-cooked mesh with matching options is reused while another collider holds it, even after `uploadData(true)`.
    * Simulation and queries exclude a mesh if cooking fails.
    * After editing a mesh with its data setters, clear and reassign it to refresh an existing collider.
    * @throws When the mesh has been destroyed.
@@ -144,12 +145,21 @@ export class MeshCollider extends Collider {
       previous.setScale(scale);
       return previous;
     }
-    const updated = this._cook(previous, this._mesh!, scale);
+    const mesh = this._mesh!;
+    if (mesh.destroyed) throw new Error("The mesh has been destroyed.");
+    const convex = this._convex;
+    const flags = this._cookingFlags;
+    const updated =
+      previous && this._nativeConvex === convex
+        ? previous.setMeshData(mesh, flags, scale)
+          ? previous
+          : null
+        : this.engine._nativePhysics!.createMeshShape(this._id, mesh, convex, this._getNativeMaterial(), flags, scale);
     if (!updated) {
       this._rejection = MeshSyncRejection.CookFailed;
       return null;
     }
-    this._nativeConvex = this._convex;
+    this._nativeConvex = convex;
     return updated;
   }
 
@@ -161,46 +171,6 @@ export class MeshCollider extends Collider {
   private _markMeshDirty(): void {
     this._rejection = MeshSyncRejection.None;
     this._setGeometryDirty();
-  }
-
-  private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {
-    if (mesh.destroyed) throw new Error("The mesh has been destroyed.");
-    const convex = this._convex;
-    if (!mesh.accessible) {
-      console.warn(
-        "MeshCollider: mesh data is not accessible. Use mesh.uploadData(false) or enable keepMeshData at creation."
-      );
-      return null;
-    }
-    let positions: Vector3[] | null;
-    try {
-      positions = mesh.getPositions();
-    } catch (error) {
-      console.error(`MeshCollider: mesh data is not readable (${error}).`);
-      return null;
-    }
-    if (!positions || positions.length === 0) {
-      console.warn("MeshCollider: mesh has no position data.");
-      return null;
-    }
-    const indices = convex ? null : mesh.getIndices();
-    if (!convex && !indices) {
-      console.warn("MeshCollider: a non-convex mesh requires indices.");
-      return null;
-    }
-    const flags = this._cookingFlags;
-    if (shape && this._nativeConvex === convex) {
-      return shape.setMeshData(positions, indices, flags, scale) ? shape : null;
-    }
-    return this.engine._nativePhysics!.createMeshShape(
-      this._id,
-      positions,
-      indices,
-      convex,
-      this._getNativeMaterial(),
-      flags,
-      scale
-    );
   }
 
   private _setMesh(value: ModelMesh | null): void {

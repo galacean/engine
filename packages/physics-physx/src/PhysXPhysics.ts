@@ -7,6 +7,7 @@ import {
   IPhysics,
   IPhysicsActor,
   IPhysicsMaterialProperties,
+  IPhysicsMeshSource,
   IPhysicsScene,
   IPhysicsShape,
   ISphereShape,
@@ -17,7 +18,7 @@ import { PhysXActor } from "./PhysXActor";
 import { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXMeshShape } from "./shape/PhysXMeshShape";
+import { PhysXMeshShape, type PhysXMeshCookCache } from "./shape/PhysXMeshShape";
 import { PhysXShape } from "./shape/PhysXShape";
 
 /**
@@ -30,6 +31,8 @@ export class PhysXPhysics implements IPhysics {
   _pxPhysics: any;
   /** @internal */
   _pxCooking: any;
+  /** @internal */
+  readonly _meshCookCache: PhysXMeshCookCache = new WeakMap();
 
   private readonly _runtimeMode: PhysXRuntimeMode;
   private readonly _runtimeSource?: PhysXRuntimeUrls | PhysXRuntimeLoader;
@@ -143,14 +146,13 @@ export class PhysXPhysics implements IPhysics {
    */
   createMeshShape(
     uniqueID: number,
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
+    source: IPhysicsMeshSource,
     isConvex: boolean,
     material: PhysXPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
   ): IMeshShape | null {
-    return PhysXMeshShape._create(this, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
+    return PhysXMeshShape._create(this, uniqueID, source, isConvex, material, cookingFlags, scale);
   }
 
   private async _initialize(): Promise<void> {
