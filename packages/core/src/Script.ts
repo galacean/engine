@@ -2,7 +2,7 @@ import { Camera } from "./Camera";
 import { Component } from "./Component";
 import { ignoreClone } from "./clone/CloneDecorators";
 import { PointerEventData } from "./input/pointer/PointerEventData";
-import { ColliderShape } from "./physics";
+import { Collider } from "./physics";
 import { Collision } from "./physics/Collision";
 
 /**
@@ -24,12 +24,6 @@ export class Script extends Component {
   /** @internal */
   @ignoreClone
   _onPhysicsUpdateIndex: number = -1;
-  /** @internal */
-  @ignoreClone
-  _onPreRenderIndex: number = -1;
-  /** @internal */
-  @ignoreClone
-  _onPostRenderIndex: number = -1;
   /** @internal */
   @ignoreClone
   _entityScriptsIndex: number = -1;
@@ -74,100 +68,119 @@ export class Script extends Component {
   onEndRender(camera: Camera): void {}
 
   /**
-   * Called before physics calculations, the number of times is related to the physical update frequency.
+   * Called before each fixed physics step. A rendered frame may contain zero or more steps.
    */
   onPhysicsUpdate(): void {}
 
   /**
-   * Called when the trigger enter.
-   * @param other - ColliderShape
+   * Called when a trigger overlap begins.
+   * @param other - The collider on the other side of the overlap
+   * @param self - The receiving collider on this entity or owned by its Rigidbody
    */
-  onTriggerEnter(other: ColliderShape): void {}
+  onTriggerEnter(other: Collider, self: Collider): void {}
 
   /**
-   * Called when the trigger exit.
-   * @param other - ColliderShape
+   * Called when a trigger overlap ends. Disabling or removing a collider ends its pairs silently.
+   * An overlap detected after the collider rejoins the scene starts with a new Enter.
+   * @param other - The collider on the other side of the overlap
+   * @param self - The receiving collider on this entity or owned by its Rigidbody
    */
-  onTriggerExit(other: ColliderShape): void {}
+  onTriggerExit(other: Collider, self: Collider): void {}
 
   /**
-   * Called when the trigger stay.
-   * @remarks onTriggerStay is called every frame while the trigger stay.
-   * @param other - ColliderShape
+   * Called on subsequent physics steps while a trigger overlap continues.
+   * @param other - The collider on the other side of the overlap
+   * @param self - The receiving collider on this entity or owned by its Rigidbody
    */
-  onTriggerStay(other: ColliderShape): void {}
+  onTriggerStay(other: Collider, self: Collider): void {}
 
   /**
-   * Called when the collision enter.
-   * @param other - The Collision data associated with this collision event
-   * @remarks The Collision data will be invalid after this call, you should copy the data if needed.
+   * Called when contact begins on a collider owned by this entity or its Rigidbody.
+   * @param other - Contact data for the receiving collider and the other collider
+   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * copy any values you need after the callback.
    */
   onCollisionEnter(other: Collision): void {}
 
   /**
-   * Called when the collision exit.
-   * @param other - The Collision data associated with this collision event
-   * @remarks The Collision data will be invalid after this call, you should copy the data if needed.
+   * Called when contact ends on a collider owned by this entity or its Rigidbody.
+   * @param other - Contact data for the receiving collider and the other collider
+   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * copy any values you need after the callback.
    */
   onCollisionExit(other: Collision): void {}
 
   /**
-   * Called when the collision stay.
-   * @param other - The Collision data associated with this collision event
-   * @remarks The Collision data will be invalid after this call, you should copy the data if needed.
+   * Called when contact persists across physics steps on a collider owned by this entity or its Rigidbody.
+   * @param other - Contact data for the receiving collider and the other collider
+   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * copy any values you need after the callback.
    */
   onCollisionStay(other: Collision): void {}
 
   /**
-   * Called when the pointer is down while over the ColliderShape.
+   * Called when a pointer press is dispatched to this entity.
+   * @remarks In UI, bubbles from the hit element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDown(eventData: PointerEventData): void {}
 
   /**
-   * Called when the pointer is up while over the ColliderShape.
+   * Called when a pointer release is dispatched to this entity.
+   * @remarks In UI, bubbles from the hit element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerUp(eventData: PointerEventData): void {}
 
   /**
-   * Called when the pointer is down and up with the same collider.
+   * Called when the press and release hit the same entity.
+   * @remarks In UI, each entity common to the press and release paths receives a click.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerClick(eventData: PointerEventData): void {}
 
   /**
-   *  Called when the pointer enters the ColliderShape.
+   * Called when the pointer enters this entity.
+   * @remarks Physics sends Enter only to the hit collider's entity, even if a parent owns the Rigidbody.
+   * UI requires no collider. Enter goes to entities added to the path from the hit element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerEnter(eventData: PointerEventData): void {}
 
   /**
-   * Called when the pointer exits the ColliderShape.
+   * Called when the pointer leaves this entity.
+   * @remarks Physics sends Exit only to the previous collider's entity when the ray misses, hits another entity,
+   * or when the pointer leaves or cancels input. UI sends Exit to entities that leave the path from the hit element
+   * to the root canvas; moving directly between siblings keeps their common ancestors on the path.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerExit(eventData: PointerEventData): void {}
 
   /**
-   * This function will be called when the pointer is pressed on the collider.
+   * Called when a pointer press starts a drag on this entity.
+   * @remarks In UI, bubbles from the pressed element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerBeginDrag(eventData: PointerEventData): void {}
 
   /**
-   *  When a drag collision occurs on the pointer, this function will be called every time it moves.
+   * Called on the original drag target when the pointer moves, even outside the target.
+   * @remarks In UI, bubbles from the drag target to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDrag(eventData: PointerEventData): void {}
 
   /**
-   *  When dragging ends, this function will be called (Dragged object).
+   * Called on the original drag target on release, cancellation, or leaving the input area.
+   * @remarks In UI, bubbles from the drag target to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerEndDrag(eventData: PointerEventData): void {}
 
   /**
-   *  When dragging ends, this function will be called (Receiving object).
+   * Called on the target under the pointer at release as the drop receiver.
+   * @remarks Fires on release over a target even if no drag started elsewhere. In UI, bubbles from the release target
+   * to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDrop(eventData: PointerEventData): void {}
@@ -222,7 +235,8 @@ export class Script extends Component {
       componentsManager.addOnPhysicsUpdateScript(this);
     }
 
-    for (const pointerMethod of Object.values(PointerMethods)) {
+    for (let i = 0, n = pointerMethods.length; i < n; i++) {
+      const pointerMethod = pointerMethods[i];
       if (this[pointerMethod] === prototype[pointerMethod]) {
         this[pointerMethod] = null!;
       }
@@ -260,9 +274,6 @@ export class Script extends Component {
     }
   }
 
-  /**
-   * @internal
-   */
   protected override _onDestroy(): void {
     super._onDestroy();
     this.onDestroy();
@@ -278,14 +289,14 @@ export class Script extends Component {
   }
 }
 
-export enum PointerMethods {
-  onPointerDown = "onPointerDown",
-  onPointerUp = "onPointerUp",
-  onPointerClick = "onPointerClick",
-  onPointerEnter = "onPointerEnter",
-  onPointerExit = "onPointerExit",
-  onPointerBeginDrag = "onPointerBeginDrag",
-  onPointerDrag = "onPointerDrag",
-  onPointerEndDrag = "onPointerEndDrag",
-  onPointerDrop = "onPointerDrop"
-}
+const pointerMethods = [
+  "onPointerDown",
+  "onPointerUp",
+  "onPointerClick",
+  "onPointerEnter",
+  "onPointerExit",
+  "onPointerBeginDrag",
+  "onPointerDrag",
+  "onPointerEndDrag",
+  "onPointerDrop"
+] as const;

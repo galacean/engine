@@ -19,16 +19,17 @@ Galacean 提供了基本的输入系统，基于跨端跨平台的特性，交�
 <Image src="https://mdn.alipayobjects.com/huamei_yo47yq/afts/img/A*GbQ_QLO0kjYAAAAAAAAAAAAADhuCAQ/original" alt="image.png" style={{ zoom: "100%" }} />
 
 ```typescript
-// 将触控事件的监听源设置为 document
+import { WebGLEngine } from "@galacean/engine";
+
 const engine = await WebGLEngine.create({
-  canvas,
+  canvas: htmlCanvas,
   input: {
     pointerTarget: document,
   },
 });
 ```
 
-> ⚠️ 不要将触控的监听源设置为 `window` ，因为 `window` 无法接收 `PointerLevel` 事件，会导致触控信息紊乱。
+> 避免将 `window` 设为触控监听源。请使用能接收 `pointerleave` 的元素，例如画布。离开监听区域时，引擎会结束拖动并派发退出事件。
 
 > ⚠️ 若将键盘的监听源设置为某个 `HtmlElement`，需要设置它的 `tabIndex` 从而可以 focus ，例如您可以调用一次 `canvas.tabIndex = canvas.tabIndex;`
 

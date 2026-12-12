@@ -5,73 +5,85 @@ type: Physics
 label: Physics
 ---
 
-Joint components are used to simulate connections between colliders or between a collider and an arbitrary point in world space. By applying forces to restrict degrees of freedom, they achieve specific physical effects. Currently, Galacean supports three types of joint components:
+Joint components are used to simulate connections between Rigidbodies or between a Rigidbody and an arbitrary point in world space. By applying forces to restrict degrees of freedom, they achieve specific physical effects. Currently, Galacean supports three types of joint components:
 
-1. [Fixed Joint](/en/docs/physics/joint/fixedJoint)  
-   A fixed joint completely restricts the relative motion between two colliders, maintaining their fixed relative position and orientation. This type of joint is particularly useful when you need separable objects or synchronized motion without a hierarchical structure.
+1. [Fixed Joint](/en/docs/physics/joint/fixedJoint) ([FixedJoint](/apis/core/#FixedJoint))  
+   A fixed joint completely restricts the relative motion between two Rigidbodies, maintaining their fixed relative position and orientation. This type of joint is particularly useful when you need separable objects or synchronized motion without a hierarchical structure.
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*h050RoMxg8sAAAAAAAAAAAAAesJ_AQ/original" />
 
-2. [Spring Joint](/en/docs/physics/joint/springJoint)  
+2. [Spring Joint](/en/docs/physics/joint/springJoint) ([SpringJoint](/apis/core/#SpringJoint))  
    A spring joint uses spring force and damping to maintain the distance between two objects. It allows objects to move freely within a certain range and applies elastic constraint forces when they exceed that range, similar to having a spring between them.
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*eWoxQ57nWeEAAAAAAAAAAAAAesJ_AQ/original" />
 
-3. [Hinge Joint](/en/docs/physics/joint/hingeJoint)  
+3. [Hinge Joint](/en/docs/physics/joint/hingeJoint) ([HingeJoint](/apis/core/#HingeJoint))  
    A hinge joint allows objects to rotate freely around a fixed axis, commonly used for implementing door hinges, wheels, pendulums, and other physical effects requiring rotation around a fixed axis.
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*yZPrRohs-VcAAAAAAAAAAAAAesJ_AQ/original" />
 
-## Basic Concepts
+## Property Description
 
 All joint types share the following common characteristics:
 
 1. **Joint Endpoints**: Each joint involves two acting objects:
-   - Main collider: The collider with the joint component attached
-   - Connected object: The target collider specified by the `connectedCollider` property or a point in world space
+
+   - Own Rigidbody: The Rigidbody on the entity the joint is attached to
+   - Connected object: The target Rigidbody specified by `connectedBody`. Set it to `null` to constrain against the world.
+
+   A body-to-body constraint is active while both bodies are enabled in the same scene. The joint retains the configured body while either body is unavailable, then reconnects when both are active again.
 
 2. **Anchor Settings**:
-   - `anchor`: The connection point on the main collider
+
+   - `anchor`: The connection point on the joint's own Rigidbody
    - `connectedAnchor`: The connection point on the target object
 
+   When `automaticConnectedAnchor` is `false`, the joint uses the manual `connectedAnchor` coordinates.
+
 3. **Break Thresholds**:
+
    - `breakForce`: Maximum force the joint can withstand
    - `breakTorque`: Maximum torque the joint can withstand
 
 4. **Physics Calculation Intervention**:
-    - `connectedMassScale` and `massScale`: Used to adjust the mass influence of connected and main colliders
+   - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
 ## Script Usage
 
 ### Creating Joints
 
-You can dynamically create and configure joint components through scripts:
+An entity can have one Rigidbody. Adding a joint creates the body if it is missing. Configure the body first or retrieve the one created for you. The following example uses a fixed joint. Spring and hinge joints connect the same way.
 
 ```typescript
-// Create a fixed joint
-const fixedJoint = entity.addComponent(FixedJoint);
+import { FixedJoint } from "@galacean/engine";
 
-// Create a spring joint
-const springJoint = entity.addComponent(SpringJoint);
-
-// Create a hinge joint
-const hingeJoint = entity.addComponent(HingeJoint);
+const joint = entity.addComponent(FixedJoint);
 ```
 
 ### Setting Connection Objects
 
-All joints can set connection targets and anchor points:
+Make sure the target entity has a Rigidbody. If `getComponent(Rigidbody)` returns `null`, assigning it directly to `connectedBody` connects the joint to the world.
 
 ```typescript
-// Set the target collider to connect to
-joint.connectedCollider = targetEntity.getComponent(Collider);
+import { Rigidbody } from "@galacean/engine";
 
-// Set the joint's anchor point on the main collider
-joint.anchor.setValue(0, 1, 0);
+const targetBody = targetEntity.getComponent(Rigidbody);
+if (!targetBody) throw new Error("The target needs a Rigidbody.");
+joint.connectedBody = targetBody;
 
-// Set the joint's connection point on the target collider
-joint.connectedAnchor.setValue(0, 0, 0);
+// Coordinates in the joint's own Rigidbody space.
+joint.anchor.set(0, 1, 0);
+
+// Disable automatic placement to use the connected Rigidbody's local coordinates.
+joint.automaticConnectedAnchor = false;
+joint.connectedAnchor.set(0, 0, 0);
 ```
+
+Assigning or mutating `connectedAnchor` disables `automaticConnectedAnchor`. While the joint is active, setting `automaticConnectedAnchor` to `true` recalculates the connected anchor from the current transforms; disabling it preserves the current value.
+
+Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. During automatic capture, if any scale axis on the connected body is zero (so local offset conversion is undefined), the anchor falls back to the connected body's local origin; an already-captured local anchor continues to scale with the entity.
+
+Destroying the connected body has the same effect as setting `connectedBody = null`: in automatic mode, the joint pins its own anchor at its current world position; in manual mode, `connectedAnchor` keeps its numeric values as world coordinates. Changing the connection creates a new constraint, even if the previous one has broken.
 
 ### Common Property Configuration
 
@@ -82,7 +94,7 @@ All joint types support the following settings:
 joint.breakForce = 1000;
 joint.breakTorque = 1000;
 
-// Set mass influence
+// Scale mass and inertia for this joint
 joint.massScale = 1.0;
 joint.connectedMassScale = 1.0;
 
@@ -90,7 +102,10 @@ joint.connectedMassScale = 1.0;
 joint.automaticConnectedAnchor = true;
 ```
 
+## More Information
+
 For detailed script usage of each joint type, please refer to their respective documentation:
+
 - [FixedJoint](/en/docs/physics/joint/fixedJoint)
 - [SpringJoint](/en/docs/physics/joint/springJoint)
 - [HingeJoint](/en/docs/physics/joint/hingeJoint)

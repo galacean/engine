@@ -5,10 +5,10 @@ type: 物理
 label: Physics
 ---
 
-关节组件用于模拟碰撞体之间或碰撞体与世界空间任意点之间的连接关系。通过施加力来限制运动自由度，从而实现特定的物理效果。目前，Galacean支持以下三种关节组件：
+关节组件用于模拟刚体之间或刚体与世界空间任意点之间的连接关系。通过施加力来限制运动自由度，从而实现特定的物理效果。目前，Galacean支持以下三种关节组件：
 
 1. [固定关节](/docs/physics/joint/fixedJoint)（[FixedJoint](/apis/core/#FixedJoint)）  
-   固定关节完全限制了两个碰撞体之间的相对运动，使其保持固定的相对位置和方向。当需要实现能够分离的物体，或在无需层级父子结构的情况下实现同步移动时，这种关节十分适用。
+   固定关节完全限制了两个刚体之间的相对运动，使其保持固定的相对位置和方向。当需要实现能够分离的物体，或在无需层级父子结构的情况下实现同步移动时，这种关节十分适用。
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*h050RoMxg8sAAAAAAAAAAAAAesJ_AQ/original" />
 
@@ -28,13 +28,17 @@ label: Physics
 
 1. **关节端点**：每个关节都包含两个作用对象：
 
-   - 主体碰撞体：挂载关节组件的碰撞体
-   - 连接对象：通过 `connectedCollider` 属性指定的目标碰撞体或世界空间中的点
+   - 主体刚体：挂载关节组件的实体上的刚体
+   - 连接对象：`connectedBody` 指定目标刚体，设为 `null` 时连接到世界空间。
+
+   两个刚体都在同一场景中启用时，关节约束生效。刚体暂时不可用时，关节保留连接设置，等两个刚体再次生效后自动重连。
 
 2. **锚点设置**：
 
-   - `anchor`：在主体碰撞体上的连接点
+   - `anchor`：在主体刚体上的连接点
    - `connectedAnchor`：在目标对象上的连接点
+
+   将 `automaticConnectedAnchor` 设为 `false` 时，关节按手动设置的 `connectedAnchor` 连接。
 
 3. **断裂阈值**：
 
@@ -42,40 +46,44 @@ label: Physics
    - `breakTorque`：关节能承受的最大扭矩
 
 4. **质量计算干预**：
-   - `connectedMassScale` 和 `massScale`：用于调整连接碰撞体和主体碰撞体的质量影响
+   - `connectedMassScale` 和 `massScale`：用于调整连接刚体和主体刚体在约束求解中的质量与转动惯量。大于 1 时，关节求解会把对应刚体视为更重。Unity 使用逆质量倍率，迁移时取倒数（`1 / unityValue`）。
 
 ## 脚本使用
 
 ### 创建关节
 
-通过脚本可以动态创建和配置关节组件：
+一个实体最多有一个刚体。添加关节时如果还没有刚体，引擎会自动添加。需要自定义刚体属性时，先配置刚体，或从实体上获取自动添加的刚体。下面以固定关节为例，弹性关节和铰链关节的连接方法相同。
 
 ```typescript
-// 创建固定关节
-const fixedJoint = entity.addComponent(FixedJoint);
+import { FixedJoint } from "@galacean/engine";
 
-// 创建弹性关节
-const springJoint = entity.addComponent(SpringJoint);
-
-// 创建铰链关节
-const hingeJoint = entity.addComponent(HingeJoint);
+const joint = entity.addComponent(FixedJoint);
 ```
 
 ### 设置连接对象
 
-所有关节都可以设置连接目标和锚点:
+确认目标实体已有刚体。若 `getComponent(Rigidbody)` 返回 `null`，直接赋给 `connectedBody` 会让关节连接到世界空间。
 
 ```typescript
-// 设置连接的目标碰撞体
-joint.connectedCollider = targetEntity.getComponent(Collider);
+import { Rigidbody } from "@galacean/engine";
 
-// 设置关节在自身碰撞体上的锚点
-joint.anchor.setValue(0, 1, 0);
+const targetBody = targetEntity.getComponent(Rigidbody);
+if (!targetBody) throw new Error("目标实体需要挂载 Rigidbody 组件。");
+joint.connectedBody = targetBody;
 
-// 手动设置关节在目标碰撞体上的连接点
-fixedJoint.automaticConnectedAnchor = false;
-joint.connectedAnchor.setValue(0, 0, 0);
+// 锚点使用关节自身刚体的局部坐标。
+joint.anchor.set(0, 1, 0);
+
+// 关闭自动计算后，使用目标刚体的局部坐标设置连接点。
+joint.automaticConnectedAnchor = false;
+joint.connectedAnchor.set(0, 0, 0);
 ```
+
+设置或修改 `connectedAnchor` 会自动关闭 `automaticConnectedAnchor`。关节生效时，将 `automaticConnectedAnchor` 重新设为 `true` 会按当前位姿重新计算连接点；设为 `false` 时保留当前值。
+
+关节锚点使用双方刚体带符号的 `Transform.lossyWorldScale`。层级存在错切时，物理锚点可能与渲染网格上的对应点不同。自动计算连接点时，若目标刚体某个轴的缩放为 0（导致无法换算局部坐标），连接点会退回到目标刚体局部原点；已计算好的局部锚点之后仍会随缩放同步变化。
+
+销毁所连接的 `connectedBody` 等同于设置 `connectedBody = null`：在自动模式下会把连接固定到自身锚点当前所在的世界位置；在手动模式下保留 `connectedAnchor` 数值作为世界坐标。重新设置连接目标会建立新约束，即使旧约束此前已断裂也是如此。
 
 ### 通用属性配置
 
@@ -86,7 +94,7 @@ joint.connectedAnchor.setValue(0, 0, 0);
 joint.breakForce = 1000;
 joint.breakTorque = 1000;
 
-// 设置质量影响
+// 设置关节约束中的质量与转动惯量倍率
 joint.massScale = 1.0;
 joint.connectedMassScale = 1.0;
 

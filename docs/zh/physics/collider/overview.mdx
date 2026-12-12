@@ -5,102 +5,248 @@ type: 物理
 label: Physics
 ---
 
-碰撞器（[Collider](/apis/core/#Collider)）是一种用于检测和响应物理碰撞的组件。引擎提供以下几种碰撞器：
+碰撞器（[Collider](/apis/core/#Collider)）是为实体提供碰撞形状的组件。每种形状都是一个独立的组件：
 
-| 类型 | 描述 | 适用场景 |
-| --- | --- | --- |
-| [**StaticCollider**](/apis/core/#StaticCollider) | 静态碰撞器，不会移动但可与其他物体碰撞 | 地面、墙壁等静态物体 |
-| [**DynamicCollider**](/apis/core/#DynamicCollider) | 动态碰撞器，受物理引擎影响可自由运动 | 可移动物体、射弹等 |
-| [**CharacterController**](/apis/core/#CharacterController) | 专门用于角色控制的碰撞器 | 玩家角色、NPC等 |
+| 组件 | 形状 | 说明 |
+| :-- | :-- | :-- |
+| [**BoxCollider**](/apis/core/#BoxCollider) | 盒 |  |
+| [**SphereCollider**](/apis/core/#SphereCollider) | 球 |  |
+| [**CapsuleCollider**](/apis/core/#CapsuleCollider) | 胶囊 |  |
+| [**PlaneCollider**](/apis/core/#PlaneCollider) | 朝向实体局部 +Y 轴的无限平面 | 只能是静态或运动学 |
+| [**MeshCollider**](/apis/core/#MeshCollider) | 由网格生成的凸包或三角网格 | 三角网格（`convex = false`）只能是静态或运动学 |
+| [**CharacterController**](/apis/core/#CharacterController) | 自带移动算法的胶囊 | 见[角色控制器](/docs/physics/collider/characterController) |
 
-碰撞器组件用于定义物体的物理属性和碰撞行为。Galacean 物理系统提供了三种类型的碰撞器:
+## 静态还是受物理驱动
 
-1. [动态碰撞器](/docs/physics/collider/dynamicCollider)  
-   动态碰撞器可以自由运动并受物理力的影响,适用于需要物理模拟的可移动物体,如投掷物、可推动的箱子等。
+普通碰撞器按层级确定归属。`CharacterController` 独立移动，其 `attachedRigidbody` 始终为 `null`，不归任何刚体管理，也不能设为触发器。
 
-2. [静态碰撞器](/docs/physics/collider/staticCollider)  
-   静态碰撞器固定在场景中不会移动,通常用于创建固定的物理障碍物,如地面、墙壁等。
+- **静态**：所在实体及其祖先上都没有[刚体](/docs/physics/collider/rigidbody)的碰撞器是静态的。它跟随自身实体，修改实体的变换会把它直接移动（瞬移）到新位置。
+- **归属刚体**：碰撞器所在实体或其祖先中最近的刚体拥有该碰撞器，碰撞器随该刚体运动。`collider.attachedRigidbody` 返回这个刚体，静态碰撞器返回 `null`。
 
-3. [角色控制器](/docs/physics/collider/characterController)  
-   角色控制器是专门为角色移动设计的碰撞器,支持斜坡行走、台阶攀爬等特性,适用于第一人称或第三人称游戏中的角色控制。
+要组合出复合形状，可以在同一实体上添加多个碰撞器组件，或把它们放在同一个刚体下的子实体上。嵌套的刚体会单独成组：它下面的碰撞器属于它，而不属于外层刚体。
 
-## 基本概念
+[PlaneCollider](/apis/core/#PlaneCollider) 和 `convex = false` 的 [MeshCollider](/apis/core/#MeshCollider) 只能是静态的，或属于运动学刚体。放在非运动学刚体下时，它们会退出模拟和查询并输出控制台错误，直到刚体变为运动学。
 
-所有碰撞器类型都具有以下共同特征：
+### 禁用与移除
 
-1. **形状管理**：每个碰撞器可以包含多个[碰撞形状](/docs/physics/collider/colliderShape) (角色控制器只能添加一个)。关于碰撞形状的详细说明请参考[碰撞形状](/docs/physics/collider/colliderShape)文档。
+| 操作                 | 结果                                                                                        |
+| :------------------- | :------------------------------------------------------------------------------------------ |
+| 禁用碰撞器           | 该碰撞器退出模拟和查询，重新启用后恢复                                                      |
+| 禁用所属刚体         | 刚体及其拥有的所有碰撞器退出模拟和查询；它们**不会**变成静态碰撞器，各自的 `enabled` 值不变 |
+| 移除（销毁）所属刚体 | 它拥有的碰撞器变为静态，或归属层级更上方的下一个刚体                                        |
 
-目前内置 PhysX 后端支持以下 `碰撞形状`：
+在物理步或场景查询前，引擎会同步碰撞器与刚体的归属。先添加碰撞器再添加刚体，也能在下一次查询时命中该刚体下的碰撞器。
 
-| 名称                                                     | 解释             |
-| :------------------------------------------------------- | :--------------- |
-| [BoxColliderShape](/apis/core/#BoxColliderShape)         | 盒形碰撞外形     |
-| [SphereColliderShape](/apis/core/#SphereColliderShape)   | 球形碰撞外形     |
-| [PlaneColliderShape](/apis/core/#PlaneColliderShape)     | 无界平面碰撞外形 |
-| [CapsuleColliderShape](/apis/core/#CapsuleColliderShape) | 胶囊碰撞外形     |
+## 通用属性
 
-2. **变换同步**：
+所有碰撞器组件都具有以下属性：
 
-   - 碰撞器会自动同步实体的世界变换，包括位置、旋转和缩放的同步
-   - `碰撞形状` 可以设置相对于实体的局部偏移和旋转
+| 属性 | 描述 | 默认值 |
+| :-- | :-- | :-- |
+| [**center**](/apis/core/#Collider-center) | 相对实体原点的局部偏移，负缩放会镜像该偏移 | (0, 0, 0) |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | 是否为触发器。触发器只报告重叠，不产生碰撞响应。见[碰撞事件](/docs/physics/collider/event) | false |
+| [**material**](/apis/core/#Collider-material) | 指定的[物理材质](#物理材质)，为 `null` 时使用共享默认材质 | null |
+| [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 碰撞器所属的碰撞层，只能是单个层。见[碰撞层](/docs/physics/collider/collisionLayer) | Layer.Layer0 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移（世界单位）。须为大于 0 的有限正数（不支持 `0`，过小下溢或过大溢出时抛出异常） | 0.02 |
+| [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | 只读。拥有该碰撞器的刚体，没有时为 `null` | - |
 
-3. **碰撞/触发事件**：碰撞器在与其他碰撞器交互时可以生成碰撞和触发器事件。有关这些事件的详细信息以及如何处理它们，请参阅[碰撞事件](/docs/physics/collider/event)文档。
+形状尺寸取 `Transform.lossyWorldScale` 各分量的绝对值；中心偏移按所属刚体所在实体（静态时按自身实体）的带符号缩放计算。非等比缩放的祖先与旋转的子节点组合时可能产生错切，物理中心可能与渲染中的对应点不同。在单轴镜像的父节点下旋转子节点，也可能使某个缩放分量降为零。仅需翻转外观时，可将镜像缩放设在单独的渲染子节点上。
 
-4. **碰撞层**：每个碰撞器可以被分配到一个碰撞层（Layer0 到 Layer31），用于控制不同物体之间的碰撞关系。通过设置碰撞层，可以灵活地控制哪些物体之间可以发生碰撞，哪些物体之间不能发生碰撞。更多信息请参考[碰撞层](/docs/physics/collider/collisionLayer)文档。
+| 方法 | 描述 |
+| :-- | :-- |
+| [**getClosestPoint**](/apis/core/#Collider-getClosestPoint) | 返回世界空间中某点到碰撞器的距离并写出最近点。碰撞器不在模拟中时返回 -1。PlaneCollider、CharacterController 与非凸 MeshCollider 不支持 |
 
-## 最佳实践
+## 形状属性
 
-1. **合理使用形状**
+### BoxCollider
 
-- 保持碰撞形状数量最小化，仅在必要时添加额外形状，以减少性能开销
-- 避免使用过多的碰撞形状
-- 对于复杂模型，使用简化的碰撞形状代替精确网格
-- 角色控制器推荐使用胶囊体形状，可以更好地处理台阶和斜坡
+| 属性                                     | 描述                     | 默认值    |
+| :--------------------------------------- | :----------------------- | :-------- |
+| [**size**](/apis/core/#BoxCollider-size) | 盒在实体局部空间中的尺寸 | (1, 1, 1) |
 
-2. **性能优化**
+### SphereCollider
 
-   - 将不会移动的物体设置为静态碰撞器
-   - 合并相邻的静态碰撞器
-   - 适当调整动态碰撞器的 solverIterations，在性能和精度间取得平衡
-   - 合理使用 CollisionDetectionMode，只在必要时启用连续碰撞检测
+| 属性                                            | 描述                     | 默认值 |
+| :---------------------------------------------- | :----------------------- | :----- |
+| [**radius**](/apis/core/#SphereCollider-radius) | 球在实体局部空间中的半径 | 0.5    |
 
-3. **动态碰撞器设置**
+### CapsuleCollider
 
-   - 根据物体质量调整 linearDamping 和 angularDamping，避免物体运动不自然
-   - 使用 constraints 限制不需要的自由度，提高稳定性
-   - 适当设置 sleepThreshold，让静止物体及时进入休眠状态
+| 属性                                                   | 描述                       | 默认值                     |
+| :----------------------------------------------------- | :------------------------- | :------------------------- |
+| [**radius**](/apis/core/#CapsuleCollider-radius)       | 胶囊在实体局部空间中的半径 | 0.5                        |
+| [**height**](/apis/core/#CapsuleCollider-height)       | 总高度，包含两端半球       | 2                          |
+| [**direction**](/apis/core/#CapsuleCollider-direction) | 胶囊对齐的局部轴           | CapsuleColliderDirection.Y |
 
-4. **角色控制器配置**
+胶囊长轴方向的世界缩放绝对值决定总高度，另外两轴中较大的缩放绝对值决定半径；若缩放后的总高度不超过直径（`2 * 半径`），胶囊体退化为同半径的球体。
 
-   - 根据游戏类型设置合适的 stepOffset，避免卡住或跨越不合理
-   - 设置适当的 slopeLimit，需要考虑游戏场景中的斜坡角度
-   - 选择合适的 nonWalkableMode，考虑是否需要滑落效果
-   - 保持碰撞形状与角色视觉模型的合理匹配
+### PlaneCollider
 
-5. **使用场景**
-   - 静态碰撞器：场景边界、地形、建筑等固定物体
-   - 动态碰撞器：可推动物体、物理道具、破坏物等
-   - 角色控制器：玩家角色、NPC 等需要特殊移动控制的对象
+PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平面，可通过实体旋转调整朝向。它只能是静态的或归属于运动学刚体，不支持 `getClosestPoint()`（返回 `-1`），也不能用作局部后处理范围。
+
+### MeshCollider
+
+| 属性 | 描述 | 默认值 |
+| :-- | :-- | :-- |
+| [**mesh**](/apis/core/#MeshCollider-mesh) | 用于碰撞的 [ModelMesh](/apis/core/#ModelMesh)。烘焙需要可读的顶点位置，三角网格还需要索引。修改网格数据后，将此属性设为 `null` 再重新赋值即可刷新碰撞器。无效网格在同步时会移出模拟与查询，修正后恢复。 | null |
+| [**convex**](/apis/core/#MeshCollider-convex) | 是否使用由网格顶点生成的凸包。非凸网格不可作为触发器，也不可挂在非运动学刚体下；非法组合会在同步时移出模拟与查询，修正后自动恢复 | false |
+| [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | 三角网格的烘焙标志（`MeshColliderCookingFlag`）。开启 `Cleaning` 后，`VertexWelding` 才会生效。 | Cleaning \| VertexWelding |
+
+## 物理材质
+
+[`collider.material`](/apis/core/#Collider-material) 为 `null` 时使用引擎共享的默认材质。读取这个属性不会创建材质。要单独调整一个碰撞器的弹性，可复制现有材质，或在使用默认材质时新建一个：
+
+```typescript
+import { PhysicsMaterial } from "@galacean/engine";
+
+const material = collider.material?.clone() ?? new PhysicsMaterial(collider.engine);
+material.bounciness = 0.8;
+collider.material = material;
+```
+
+先为引擎[初始化物理后端](/docs/physics/overall)。[PhysicsMaterial](/apis/core/#PhysicsMaterial) 由创建它的引擎管理，`clone()` 创建的副本仍属于同一引擎。赋给其他引擎的碰撞器或赋入已销毁的材质都会抛出异常。
+
+**共享与释放**
+
+克隆实体时，新碰撞器会引用同一份材质。修改共享材质会影响所有使用者。替换材质、设为 `null` 或销毁碰撞器会释放它持有的引用。没有引用的材质可由资源管理器回收，也可以手动调用 `destroy()`。共享默认材质无需手动释放。
+
+**加载材质文件**
+
+`.physMat` 是 JSON 对象，可用 `engine.resourceManager.load<PhysicsMaterial>(".../bounce.physMat")` 加载。下表字段均可省略，未填写时使用默认值；组合方式使用 `PhysicsMaterialCombineMode` 的数值，`Average`、`Minimum`、`Multiply`、`Maximum` 分别为 `0`、`1`、`2`、`3`。通过资源管理器加载时，同一 URL 默认复用缓存，销毁资源后再次加载会创建新材质。
+
+| 属性 | 描述 | 默认值 |
+| :-- | :-- | :-- |
+| [**staticFriction**](/apis/core/#PhysicsMaterial-staticFriction) | 物体静止时的摩擦系数 | 0.6 |
+| [**dynamicFriction**](/apis/core/#PhysicsMaterial-dynamicFriction) | 物体运动时的摩擦系数 | 0.6 |
+| [**bounciness**](/apis/core/#PhysicsMaterial-bounciness) | 弹性系数，范围 0（不反弹）到 1 | 0 |
+| [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | 两个物体弹性系数的组合方式：Average、Minimum、Multiply 或 Maximum | Average |
+| [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | 两个物体摩擦系数的组合方式：Average、Minimum、Multiply 或 Maximum | Average |
 
 ## 脚本使用
 
-### 添加碰撞器
+### 静态碰撞器
 
 ```typescript
-// 添加静态碰撞器
-const staticCollider = entity.addComponent(StaticCollider);
+import { BoxCollider, PlaneCollider, Vector3 } from "@galacean/engine";
 
-// 添加动态碰撞器
-const dynamicCollider = entity.addComponent(DynamicCollider);
+// 墙体及其祖先没有刚体，因此墙体是静态的。
+const wall = rootEntity.createChild("wall");
+const wallCollider = wall.addComponent(BoxCollider);
+wallCollider.size = new Vector3(5, 3, 0.5);
 
-// 添加角色控制器
-const characterController = entity.addComponent(CharacterController);
+const ground = rootEntity.createChild("ground");
+ground.addComponent(PlaneCollider);
 ```
+
+### 受物理驱动的碰撞器
+
+```typescript
+import { BoxCollider, Rigidbody, SphereCollider, Vector3 } from "@galacean/engine";
+
+const box = rootEntity.createChild("box");
+box.transform.setPosition(0, 5, 0);
+box.addComponent(Rigidbody);
+box.addComponent(BoxCollider);
+
+// 机器人刚体同时拥有躯干和头部的碰撞器。
+const robot = rootEntity.createChild("robot");
+robot.addComponent(Rigidbody);
+const body = robot.addComponent(BoxCollider);
+body.size = new Vector3(1, 2, 1);
+const head = robot.createChild("head");
+head.transform.setPosition(0, 1.5, 0);
+head.addComponent(SphereCollider).radius = 0.5;
+```
+
+### 触发器
+
+这里的区域是静态触发器。让带有刚体和碰撞器的物体进入区域，即可在物理步中收到回调。两个静态碰撞器之间不会产生事件。
+
+```typescript
+import { BoxCollider, Collider, Script, Vector3 } from "@galacean/engine";
+
+const zone = rootEntity.createChild("zone");
+const zoneCollider = zone.addComponent(BoxCollider);
+zoneCollider.size = new Vector3(4, 2, 4);
+zoneCollider.isTrigger = true;
+
+class ZoneScript extends Script {
+  onTriggerEnter(other: Collider, self: Collider) {
+    console.log(`${other.entity.name} 进入了 ${self.entity.name}`);
+  }
+}
+zone.addComponent(ZoneScript);
+```
+
+### 在碰撞器之间共享材质
+
+```typescript
+import { BoxCollider, PhysicsMaterial, SphereCollider } from "@galacean/engine";
+
+const sharedMaterial = new PhysicsMaterial(engine);
+sharedMaterial.dynamicFriction = 0.4;
+
+const box = entity.addComponent(BoxCollider);
+const sphere = entity.addComponent(SphereCollider);
+box.material = sharedMaterial;
+sphere.material = sharedMaterial;
+
+// 盒子使用独立材质，球体继续使用共享材质。
+const customMaterial = sharedMaterial.clone();
+customMaterial.bounciness = 0.8;
+box.material = customMaterial;
+```
+
+## 最佳实践
+
+- 优先使用能满足需求的最简单形状：盒、球、胶囊的开销都低于网格碰撞器。
+- 运动的物体使用凸包 MeshCollider；三角网格（`convex = false`）只用于静态或运动学几何体。
+- 永远不会移动的物体不要添加刚体，让它保持静态。
+- 只需要检测重叠时，使用触发器代替物理碰撞。
+
+## 从碰撞形状迁移
+
+早期版本把形状对象添加到 `StaticCollider` 或 `DynamicCollider` 组件上。现在形状本身就是碰撞器组件，运动由独立的刚体组件负责，且没有兼容层。
+
+| 旧写法 | 新写法 |
+| :-- | :-- |
+| `DynamicCollider` | [`Rigidbody`](/docs/physics/collider/rigidbody)，管理刚体属性和运动 |
+| `DynamicColliderConstraints` | `RigidbodyConstraints` |
+| `collisionDetectionMode` / `CollisionDetectionMode` | 改用 [`rigidbody.useCCD`](/apis/core/#Rigidbody-useCCD) 开关。具体算法由物理后端根据刚体类型选择，旧枚举值无法一一映射 |
+| `StaticCollider` | 已移除：实体及其祖先上没有刚体的碰撞器就是静态的 |
+| `new BoxColliderShape()` + `collider.addShape(shape)` | `entity.addComponent(BoxCollider)`；`SphereCollider`、`CapsuleCollider`、`PlaneCollider`、`MeshCollider` 同理 |
+| 一个碰撞器上添加多个形状 | 在同一实体上添加多个碰撞器组件，或放在刚体下的子实体上 |
+| `removeShape()` / `clearShapes()` | 已移除：禁用或销毁碰撞器组件 |
+| `collider.shapes` | 用 `entity.getComponents(Collider, [])` 获取当前实体上的碰撞器，包含子实体时用 `getComponentsIncludeChildren` |
+| `shape.position` | `collider.center` |
+| `shape.collider` / `shape.id` | 形状本身就是组件。用 `collider.entity` 找实体、`collider.attachedRigidbody` 找刚体、`collider.instanceId` 标识组件实例 |
+| `shape.contactOffset` | `collider.contactOffset` 须为大于 0 的有限正数，旧值 `0` 不再有效 |
+| `shape.rotation` | 使用实体或子实体的 `Transform.rotation` |
+| `meshShape.isConvex` | `meshCollider.convex` |
+| `capsuleShape.upAxis` | `capsuleCollider.direction` |
+| `ColliderShapeUpAxis` | `CapsuleColliderDirection` |
+| `MeshColliderShapeCookingFlag` | `MeshColliderCookingFlag` |
+| `new PhysicsMaterial()` | `new PhysicsMaterial(engine)`。场景和预制体中的内联 `$type: "PhysicsMaterial"` 无法自动获得引擎，改用 `$ref` 引用材质文件 |
+| `shape.material` / `shape.getInstanceMaterial()` | `collider.material`。需要独立副本时，按[物理材质](#物理材质)示例复制或新建并赋回 |
+| `shape.isSceneQuery = false` | 已移除。可用[碰撞层](/docs/physics/collider/collisionLayer)和查询的 `layerMask` 排除指定层。没有单独关闭某个碰撞器全部查询的开关，禁用组件也会停止模拟 |
+| `shape.isTrigger` | `collider.isTrigger` |
+| `joint.connectedCollider` | `joint.connectedBody`（`Rigidbody` 或 `null`） |
+| `joint.inertiaScale` / `joint.connectedInertiaScale` | [`massScale` 和 `connectedMassScale`](/docs/physics/joint/overview) 同时缩放质量和转动惯量，不能单独缩放惯量 |
+| `onTriggerEnter(other: ColliderShape)`（Stay/Exit 同理） | `onTriggerEnter(other: Collider, self: Collider)` |
+| `collision.shape` | `collision.collider`（另一个碰撞器）和 `collision.selfCollider` |
+| `hitResult.shape` | `hitResult.collider` |
+| 返回 `ColliderShape[]` 的 `overlap*All()` | 返回 `Collider[]` 的 `overlap*All()` |
+| `characterController.addShape(capsule)` | `characterController.radius`、`height` 和 `center` |
+
+胶囊高度现包含两端半球。要在固定且非零的轴向缩放下保留碰撞器或 Y 轴角色控制器原有的形状，请将局部高度设为 `旧高度 + 2 * 半径 * 径向缩放 / 轴向缩放`。轴向缩放取胶囊长轴缩放的绝对值，径向缩放取另外两轴缩放绝对值中的较大值。例如，Y 轴胶囊半径为 1、旧高度为 2、缩放为 (2, 1, 2) 时，新局部高度为 6。均匀缩放时可简化为 `旧高度 + 2 * 半径`。
+
+`PhysicsScene.capsuleCast` 和 `overlapCapsuleAll` 使用世界空间尺寸，迁移时将旧查询高度加上两倍查询半径。默认胶囊长轴由局部 X 轴变为 Y 轴，需要相应调整查询旋转以保持原方向。
+
+刚体角速度和最大角速度请乘以 `Math.PI / 180` 换算为弧度/秒。负世界缩放现在会镜像 `Collider.center` 的偏移。`SphereCollider` 和 `CapsuleCollider` 的默认 `radius` 由 `1` 改为 `0.5`，`Rigidbody.maxDepenetrationVelocity` 默认值由近无限大改为 `10`，`CharacterController` 现仅支持内置胶囊体（不再支持盒形）。
 
 ## 更多信息
 
-- [动态碰撞器文档](/docs/physics/collider/dynamicCollider)
-- [静态碰撞器文档](/docs/physics/collider/staticCollider)
-- [角色控制器文档](/docs/physics/collider/characterController)
-- [碰撞事件文档](/docs/physics/collider/event)
-- [碰撞层文档](/docs/physics/collider/collisionLayer)
+- [刚体](/docs/physics/collider/rigidbody)
+- [角色控制器](/docs/physics/collider/characterController)
+- [碰撞事件](/docs/physics/collider/event)
+- [碰撞层](/docs/physics/collider/collisionLayer)

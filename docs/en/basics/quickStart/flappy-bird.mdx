@@ -26,7 +26,7 @@ Flappy Bird relies on a set of images. You can download the image package to you
 
 ### Upload Resources
 
-Go back to the scene editor, click the upload button on the resource panel <img src="https://gw.alipayobjects.com/zos/OasisHub/07b876d3-462b-4a06-a2da-ce68d2932034/image-20231007145111353.png" alt="image-20231007145111353" />, and select `Sprite`. This will open the file viewer of your operating system. Choose all the images from the FlappyBird directory. After uploading, as shown in the image below, the editor creates a [Texture](/en/docs/graphics-texture) resource and a [Sprite](/en/docs/graphics/2D/sprite) resource for each image (Sprites are distinguished from Texture resources by a gray rounded rectangle background). In the following steps, we will only focus on Sprite resources.
+Go back to the scene editor, click the upload button on the resource panel <img src="https://gw.alipayobjects.com/zos/OasisHub/07b876d3-462b-4a06-a2da-ce68d2932034/image-20231007145111353.png" alt="image-20231007145111353" />, and select `Sprite`. This will open the file viewer of your operating system. Choose all the images from the FlappyBird directory. After uploading, as shown in the image below, the editor creates a [Texture](/en/docs/graphics/texture/texture) resource and a [Sprite](/en/docs/graphics/2D/sprite) resource for each image (Sprites are distinguished from Texture resources by a gray rounded rectangle background). In the following steps, we will only focus on Sprite resources.
 
 <Image src="https://gw.alipayobjects.com/zos/OasisHub/7f13679f-de18-4621-81b1-5834b5d00bd7/image-20231007145451371.png" alt="image-20231007145451371" style={{zoom:"50%"}} />
 
@@ -58,7 +58,7 @@ Select the `Camera` node in the hierarchy panel to preview how the scene will re
 
 ### Add the Bird
 
-Similarly, drag the Sprite of the bird (`bird3-spr.png`) into the scene. The bird's "flying" animation is achieved through frame-by-frame animation, see [Sprite Sheet Animation](/en/docs/animation/sprite-sheet/) for details.
+Similarly, drag the Sprite of the bird (`bird3-spr.png`) into the scene. The bird's "flying" animation is achieved through frame-by-frame animation, see [Sprite Sheet Animation](/en/docs/animation/examples/sprite-sheet) for details.
 
 ### Add the Pipes
 
@@ -112,14 +112,13 @@ With this, the interface is set up! Take a look at the complete structure of the
 
 ### Adding Physical Feedback
 
-In this project, we need to add physical feedback when **the bird touches the pipes or the ground** and **the player clicks the restart button**. Adding physical feedback only requires two steps:
-
-- Adding colliders
-- Handling collision callbacks
+[Enable physics](/en/docs/physics/overall) in the project. The bird detects obstacles through [trigger events](/en/docs/physics/collider/event). The restart button uses [pointer picking](/en/docs/input/pointer/#touch-callbacks).
 
 #### Adding Colliders
 
-Colliders describe the pose and shape of objects, so when adding colliders, they should closely match the actual size of the objects being displayed. See [Colliders](/en/docs/physics-collider) for more information on using colliders. Here, we demonstrate adding a collider to the bird.
+- Add a `Rigidbody` and a `BoxCollider` to the bird. Enable `isKinematic` on the body so the script controls flight, and `isTrigger` on the collider. Attach `Bird` to this entity.
+- Add one `BoxCollider` to the ground. On the pipe prefab root, add the upper and lower `BoxCollider` components in that order so the script can resize them separately. These obstacles need no body. Without a body on the bird either, both sides would be static and `onTriggerEnter` would never fire.
+- Add a `BoxCollider` and the `Restart` script to the restart sprite. Fit the [collider](/en/docs/physics/collider/overview) to the sprite and include its collision layer in the camera's `cullingMask`.
 
 <Image src="https://mdn.alipayobjects.com/huamei_jvf0dp/afts/img/A*_szwQL3V1AQAAAAAAAAAAAAADleLAQ/original" />
 
@@ -130,7 +129,7 @@ Colliders describe the pose and shape of objects, so when adding colliders, they
  * 挂载在小鸟节点上的脚本组件
  */
 class Bird extends Script {
-  onTriggerEnter(other: ColliderShape): void {
+  onTriggerEnter(other: Collider): void {
     // 与水管或地面发生了碰撞
   }
 }
@@ -164,7 +163,7 @@ stateDiagram
     Result --> [*]
 ```
 
-We enumerate the **global states** and **transition conditions**, which can be imagined as an `information flow` shuttling between different instances. When the bird is in the preparation stage and **the screen is touched**, the information is parsed and passed to other instance objects. At this point, the ground starts playing a looping movement animation, the pipes start appearing and disappearing alternately. The transmission of the `information flow` can be achieved through an [event system](/en/docs/script-communication). Next, we simplify the logic by listening for screen touch events in `Bird`. Once a touch occurs, the `Idle` state switches to `Flying`, and other instances also listen for the corresponding state change.
+We enumerate the **global states** and **transition conditions**, which can be imagined as an `information flow` shuttling between different instances. When the bird is in the preparation stage and **the screen is touched**, the information is parsed and passed to other instance objects. At this point, the ground starts playing a looping movement animation, the pipes start appearing and disappearing alternately. The transmission of the `information flow` can be achieved through an [event system](/en/docs/script/communication). Next, we simplify the logic by listening for screen touch events in `Bird`. Once a touch occurs, the `Idle` state switches to `Flying`, and other instances also listen for the corresponding state change.
 
 ```typescript
 /**
@@ -309,7 +308,7 @@ class Bird extends Script {
     }
   }
 
-  onTriggerEnter(other: ColliderShape): void {
+  onTriggerEnter(other: Collider): void {
     GameCtrl.ins.gameState = EnumState.Crash;
   }
 
@@ -541,21 +540,20 @@ class Pipe extends Script {
     const center =
       Math.random() * (this._upLimit - this._downLimit) + this._downLimit;
 
-    const [upColliderShape, downColliderShape] = <BoxColliderShape[]>(
-      pipe.getComponent(StaticCollider).shapes
-    );
+    // Add the upper collider first so the prefab order matches this lookup.
+    const [upCollider, downCollider] = pipe.getComponents(BoxCollider, []);
 
     const upPipe = pipe.findByName("up_pipe");
     const upRenderer = upPipe.getComponent(SpriteRenderer);
     const upHeight = this._up - center - this._inv / 2;
-    upColliderShape.size.set(1.2, upHeight, 1);
-    upColliderShape.position.set(0, 4.48 - upHeight / 2, 0);
+    upCollider.size.set(1.2, upHeight, 1);
+    upCollider.center.set(0, 4.48 - upHeight / 2, 0);
     upRenderer.height = upHeight;
     const downPipe = pipe.findByName("down_pipe");
     const downRenderer = downPipe.getComponent(SpriteRenderer);
     const downHeight = center - this._down - this._inv / 2;
-    downColliderShape.size.set(1.2, downHeight, 1);
-    downColliderShape.position.set(0, downHeight / 2 - 3.2, 0);
+    downCollider.size.set(1.2, downHeight, 1);
+    downCollider.center.set(0, downHeight / 2 - 3.2, 0);
     downRenderer.height = downHeight;
     pipe.transform.position.x = 4.53;
     this.entity.addChild(pipe);
@@ -742,13 +740,13 @@ The Restart button is relatively simple:
 
 ```typescript
 class Restart extends Script {
-  private collider: StaticCollider;
+  private collider: Collider;
   private spriteRenderer: SpriteRenderer;
 
   onAwake() {
     const { entity } = this;
-    this.collider = entity.getComponent(StaticCollider);
-    this.spriteRenderer = entity.getComponent(SpriteRenderer);
+    this.collider = entity.getComponent(BoxCollider)!;
+    this.spriteRenderer = entity.getComponent(SpriteRenderer)!;
     GameCtrl.ins.on("State_Change", (state: EnumState) => {
       switch (state) {
         case EnumState.Result:

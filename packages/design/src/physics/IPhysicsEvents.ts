@@ -1,28 +1,38 @@
 import { ICollision } from "./ICollision";
 
+/** The phase of a buffered collision or trigger event. */
+export enum PhysicsEventState {
+  Enter = 0,
+  Stay = 1,
+  Exit = 2
+}
+
 /**
  * A buffered contact event from the physics backend.
  */
 export interface IContactEvent extends ICollision {
-  /** 0 = Enter, 1 = Stay, 2 = Exit */
-  state: number;
+  readonly state: PhysicsEventState;
 }
 
 /**
  * A buffered trigger event from the physics backend.
+ * @remarks Detaching a shape from its actor ends the pair silently. Replacing geometry on the same actor preserves overlaps.
  */
 export interface ITriggerEvent {
-  index1: number;
-  index2: number;
-  /** The state snapshot for dispatch. 0 = Enter, 1 = Stay, 2 = Exit */
-  dispatchState: number;
+  readonly shape0Id: number;
+  readonly shape1Id: number;
+  readonly state: PhysicsEventState;
 }
 
 /**
- * Physics events returned by IPhysicsScene.updateEvents().
+ * Borrowed event buffers for dispatch after a simulation step.
+ * @remarks Consume event records and contact points before the next scene update or event collection.
  */
 export interface IPhysicsEvents {
-  contactEvents: ReadonlyArray<IContactEvent>;
-  contactEventCount: number;
-  triggerEvents: ReadonlyArray<ITriggerEvent>;
+  /** Buffered contact events for the step; only `[0, contactEventCount)` hold valid records. */
+  readonly contactEvents: ReadonlyArray<IContactEvent>;
+  /** The number of valid records at the start of the contact event buffer. */
+  readonly contactEventCount: number;
+  /** Trigger events for the step; all entries up to `triggerEvents.length` are valid. */
+  readonly triggerEvents: ReadonlyArray<ITriggerEvent>;
 }

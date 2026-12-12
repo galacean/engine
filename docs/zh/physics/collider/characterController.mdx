@@ -7,23 +7,22 @@ label: Physics
 
 角色控制器（[CharacterController](/apis/core/#CharacterController)）是一种特殊的碰撞器组件，专门用于处理角色的物理运动。它提供了专门的移动算法和碰撞检测，能够处理台阶、斜坡等复杂地形，特别适合第一人称或第三人称游戏中的角色控制。
 
-## 与动态碰撞器的区别
+## 与刚体的区别
 
-角色控制器和[动态碰撞器](/docs/physics/collider/dynamicCollider)虽然都可以实现物体的移动，但它们有着显著的区别：
+角色控制器和[刚体](/docs/physics/collider/rigidbody)虽然都可以实现物体的移动，但它们有着显著的区别：
 
-| 特性 | 角色控制器 | 动态碰撞器 |
-|------|------------|------------|
-| 移动方式 | 通过 `move()` 方法直接控制位移 | 通过施加力或冲量来移动 |
-| 碰撞响应 | 手动处理碰撞响应，自动处理台阶和斜坡 | 基于物理模拟的碰撞响应 |
-| 重力处理 | 需要手动实现重力效果 | 自动应用场景重力 |
-| 形状限制 | 只能使用一个碰撞形状 | 可以使用多个碰撞形状 |
-| 适用场景 | 角色控制、第一/第三人称游戏 | 物理模拟、刚体运动 |
-| 性能开销 | 较低 | 较高 |
+| 特性     | 角色控制器                           | 刚体                               |
+| -------- | ------------------------------------ | ---------------------------------- |
+| 移动方式 | 通过 `move()` 方法直接控制位移       | 通过施加力或设置速度来移动         |
+| 碰撞响应 | 手动处理碰撞响应，自动处理台阶和斜坡 | 基于物理模拟的碰撞响应             |
+| 重力处理 | 需要手动实现重力效果                 | 自动应用场景重力                   |
+| 形状     | 内置胶囊体                           | 所在实体及子实体上的任意碰撞器组件 |
+| 适用场景 | 角色控制、第一/第三人称游戏          | 物理模拟、刚体运动                 |
 
 <Callout type="positive">
 选择建议：
 - 如果需要精确控制角色的移动和碰撞响应，使用角色控制器
-- 如果需要真实的物理模拟效果，使用动态碰撞器
+- 如果需要真实的物理模拟效果，使用刚体
 </Callout>
 
 ## 使用方法
@@ -32,138 +31,104 @@ label: Physics
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*nEMXRKiqpy8AAAAAAAAAAAAAesJ_AQ/original" />
 
-2. 设置控制器的碰撞形状，使碰撞形状与角色的外形相尽量匹配。关于碰撞形状的详细说明请参考[碰撞形状](/docs/physics/collider/colliderShape)文档。
+2. 设置胶囊体的 `radius`、`height` 和 `center`，使其与角色的外形尽量匹配。
 
-<Callout type="positive">
-与其他碰撞器不同，角色控制器只能添加一个碰撞形状。通常建议使用胶囊体（CapsuleColliderShape）作为角色的碰撞形状。
-</Callout>
+<Callout type="positive">角色控制器自带胶囊几何形状，不使用其他碰撞器组件，也不会被任何刚体拥有。</Callout>
 
-<Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*4QvUTI4D89EAAAAAAAAAAAAAesJ_AQ/original" />
-
-<Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*aRGqSIMqDmsAAAAAAAAAAAAAesJ_AQ/original" />
-
-3. 根据需要设置碰撞器的属性调整物体的物理行为，各属性的含义和作用请参考下文。
-
-
+3. 根据需要设置控制器的属性，各属性的含义和作用请参考下文。
 
 ## 属性说明
 
+### 几何形状
+
+| 属性                                                 | 描述                           | 默认值    |
+| ---------------------------------------------------- | ------------------------------ | --------- |
+| [**radius**](/apis/core/#CharacterController-radius) | 胶囊体在实体局部空间中的半径   | 0.5       |
+| [**height**](/apis/core/#CharacterController-height) | 胶囊总高度，包含两端半球       | 2         |
+| [**center**](/apis/core/#Collider-center)            | 几何形状在实体局部空间中的中心 | (0, 0, 0) |
+
+世界 Y 轴缩放绝对值决定总高度，X/Z 轴中较大的缩放绝对值决定半径；若缩放后的总高度不超过直径（`2 * 半径`），胶囊体退化为同半径的球体。局部中心点 `center` 通过实体的世界变换定位，胶囊朝向由 `upDirection` 决定。详见[碰撞器的缩放限制](/docs/physics/collider/overview#通用属性)。
+
 ### 继承自 Collider 的属性
-| 属性                                      | 描述         |
-| ----------------------------------------- | ------------ |
-| [**shapes**](/apis/core/#Collider-shapes) | 碰撞形状集合 |
+
+| 属性 | 描述 | 默认值 |
+| --- | --- | --- |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移（世界单位）。须为大于 0 的有限正数（不支持 `0`，过小下溢或过大溢出时抛出异常） | 0.02 |
+| [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 控制器所属的碰撞层 | Layer.Layer0 |
+| [**material**](/apis/core/#Collider-material) | 物理材质，`null` 表示共享默认材质 | null |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | 始终为 false，设置为 true 会抛出异常 | false |
 
 ### 特有属性
+
 | 属性 | 描述 | 默认值 |
-| ---- | ---- | ------ |
-| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | 角色可以自动跨越的最大台阶高度。<ul><li>必须大于等于 0</li><li>实际可跨越高度 = stepOffset + 碰撞形状的接触偏移</li></ul> | 0.5 |
-| [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | 角色可以行走的最大斜坡角度（度）。<ul><li>超过此角度的斜面将被视为不可行走的墙壁</li><li>影响角色的爬坡能力</li></ul> | 45° |
-| [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | 定义如何处理不可行走的表面。<ul><li>PreventClimbing：阻止角色攀爬不可行走的斜坡，但不会强制其他移动（默认）</li><li>PreventClimbingAndForceSliding：阻止角色攀爬不可行走的斜坡，并强制角色沿斜坡滑下</li></ul> | PreventClimbing |
-| [**upDirection**](/apis/core/#CharacterController-upDirection) | 定义角色的向上方向。默认为 (0, 1, 0)，即世界空间的 Y 轴向上。影响移动和碰撞检测的方向判定 | (0, 1, 0) |
+| --- | --- | --- |
+| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | 可跨越的最大台阶高度（世界单位）。设为负值会限制为 0，非有限值抛出异常；保留设定值，但实际生效高度不会超过当前胶囊总高。 | 0.5 |
+| [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | 角色可以行走的最大斜坡角度（度）。超过此角度的斜面会被视为不可行走的墙壁，用于限制爬坡能力 | 45° |
+| [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | 定义如何处理不可行走的表面：`PreventClimbing` 阻止向上攀爬（默认）；`PreventClimbingAndForceSliding` 还会强制沿斜坡滑下 | PreventClimbing |
+| [**upDirection**](/apis/core/#CharacterController-upDirection) | 移动和碰撞检测使用的世界空间向上方向。可逐个修改分量（保留写入值），模拟时按单位方向生效；若向量无效或接近零向量，控制器将暂停参与模拟与查询，恢复有效方向后自动生效。 | (0, 1, 0) |
 
 ## 公开方法
 
-### 继承自 Collider 的方法
-| 方法名                                              | 描述             |
-| --------------------------------------------------- | ---------------- |
-| [**addShape**](/apis/core/#Collider-addShape)       | 添加碰撞形状     |
-| [**removeShape**](/apis/core/#Collider-removeShape) | 移除指定碰撞形状 |
-| [**clearShapes**](/apis/core/#Collider-clearShapes) | 清空所有碰撞形状 |
+[`move(disp, minDist, elapsedTime)`](/apis/core/#CharacterController-move) 接收世界空间位移、停止扫掠的剩余距离阈值（世界单位），以及距上次移动的时间（秒）。它立即更新实体的世界位置，后续场景查询可以命中新位置。触发器事件在物理步中派发。
 
-### 特有方法
-| 方法名 | 描述 |
-| ---- | ---- |
-| [**move**](/apis/core/#CharacterController-move) | 移动角色控制器。返回一个碰撞标志值，标识碰撞状态。<ul><li>displacement：移动向量</li><li>minDist：最小移动距离</li><li>elapsedTime：经过的时间</li></ul> |
+控制器未激活或没有发生碰撞时，`move` 返回 `ControllerCollisionFlag.None`。控制器不支持 `getClosestPoint`，调用时返回 `-1`。
 
 ### 碰撞标志说明
 
 移动函数 `move()` 会返回一个碰撞标志值，用于表示角色控制器与环境的碰撞状态。这些标志可以通过按位与运算(&)来检测：
 
-| 标志名称 | 值 | 说明 |
-|---------|----|----|
-| None | 0 | 没有发生任何碰撞 |
-| Sides | 1 | 与侧面发生碰撞 |
-| Up | 2 | 与上方发生碰撞（如天花板） |
-| Down | 4 | 与下方发生碰撞（如地面） |
+| 标志名称 | 值  | 说明                       |
+| -------- | --- | -------------------------- |
+| None     | 0   | 没有发生任何碰撞           |
+| Sides    | 1   | 与侧面发生碰撞             |
+| Up       | 2   | 与上方发生碰撞（如天花板） |
+| Down     | 4   | 与下方发生碰撞（如地面）   |
 
 ## 脚本使用
 
 ### 基础配置
-```typescript
-// 创建角色控制器
-const controller = entity.addComponent(CharacterController);
 
-// 添加胶囊体形状
-const capsule = new CapsuleColliderShape();
-capsule.radius = 0.5;
-capsule.height = 2;
-controller.addShape(capsule);
+```typescript
+import { CharacterController, Vector3 } from "@galacean/engine";
+
+const controller = entity.addComponent(CharacterController);
+controller.radius = 0.5;
+controller.height = 2;
+controller.center = new Vector3(0, 1, 0);
 
 // 配置控制器属性
-controller.stepOffset = 0.5;      // 设置台阶高度
-controller.slopeLimit = 45;       // 设置最大可行走斜坡角度
+controller.stepOffset = 0.5; // 设置台阶高度
+controller.slopeLimit = 45; // 设置最大可行走斜坡角度
 controller.upDirection = new Vector3(0, 1, 0); // 设置向上方向
 ```
 
 ### 使用移动函数
+
+`move` 接收本次位移。把速度乘以本帧秒数即可得到位移。返回值可以同时包含多个方向标志，例如角色贴地时也可以碰到墙。
+
 ```typescript
-class CharacterMovement extends Script {
-  private _velocity = new Vector3();
-  
-  onUpdate(deltaTime: number) {
-    const controller = this.entity.getComponent(CharacterController);
+import { CharacterController, ControllerCollisionFlag, Vector3 } from "@galacean/engine";
 
-    // 创建位移向量
-    const displacement = new Vector3();
-    Vector3.scale(this._velocity, deltaTime, displacement);
-
-    // 执行移动并获取碰撞标志
-    // minDist: 最小移动距离，通常设为0
-    // deltaTime: 经过的时间，用于物理计算
-    const collisionFlags = controller.move(displacement, 0, deltaTime);
-    
-    // 处理碰撞响应
-    if (collisionFlags & ControllerCollisionFlag.Down) {
-      // 角色接触地面
-    }
-  }
-}
-```
-
-使用示例：
-```typescript
-const flags = controller.move(displacement, 0, deltaTime);
-
-// 检查是否接触地面
-if (flags & ControllerCollisionFlag.Down) {
-    // 角色在地面上
-    this._isGrounded = true;
-}
-
-// 检查是否撞到天花板
-if (flags & ControllerCollisionFlag.Up) {
-    // 角色撞到头部
-    this._velocity.y = 0;
-}
-
-// 检查是否撞到墙壁
-if (flags & ControllerCollisionFlag.Sides) {
-    // 角色撞到墙壁
-    this._handleWallCollision();
-}
-
-// 可以同时检查多个标志
-if ((flags & ControllerCollisionFlag.Down) && 
-    (flags & ControllerCollisionFlag.Sides)) {
-    // 角色同时接触地面和墙壁
+function moveCharacter(controller: CharacterController, velocity: Vector3, deltaTime: number) {
+  const displacement = new Vector3();
+  Vector3.scale(velocity, deltaTime, displacement);
+  const flags = controller.move(displacement, 0, deltaTime);
+  return {
+    grounded: (flags & ControllerCollisionFlag.Down) !== 0,
+    ceiling: (flags & ControllerCollisionFlag.Up) !== 0,
+    wall: (flags & ControllerCollisionFlag.Sides) !== 0
+  };
 }
 ```
 
 ### 斜坡/台阶行走
 
 1. **斜坡行走**
+
 ```typescript
 // 通过设置 slopeLimit 控制可行走的斜坡角度
+import { ControllerNonWalkableMode } from "@galacean/engine";
+
 controller.slopeLimit = 60; // 允许更陡的斜坡
 
 // 设置不可行走斜面的处理方式
@@ -171,6 +136,7 @@ controller.nonWalkableMode = ControllerNonWalkableMode.PreventClimbingAndForceSl
 ```
 
 2. **台阶行走调整**
+
 ```typescript
 // 调整 stepOffset 来控制可跨越的台阶高度
 controller.stepOffset = 0.3; // 较低的台阶
@@ -179,70 +145,46 @@ controller.stepOffset = 0.5; // 较高的台阶
 
 ### 重力处理
 
-角色控制器本身不包含重力处理，需要在脚本中手动实现重力效果。以下是一个完整的重力处理示例：
+先添加 `CharacterController`，再把下面的脚本挂到同一实体。示例使用 Y 轴向上，按 WASD 移动，空格跳跃。控制器不会自动施加重力，即使站立时也要向下检测，才能持续判断是否接地。
 
 ```typescript
+import { CharacterController, ControllerCollisionFlag, Keys, Script, Vector3 } from "@galacean/engine";
+
 class CharacterMovement extends Script {
-  private _controller: CharacterController;
-  private _velocity = new Vector3();
-  private _isGrounded = false;
-  private _moveSpeed = 5;
-  private _jumpForce = 5;
-  private _gravity: Vector3;
+  private controller!: CharacterController;
+  private displacement = new Vector3();
+  private verticalSpeed = 0;
+  private grounded = false;
 
   onAwake() {
-    this._controller = this.entity.getComponent(CharacterController);
-    this._gravity = this.scene.physics.gravity;
+    this.controller = this.entity.getComponent(CharacterController)!;
   }
 
   onUpdate(deltaTime: number) {
-    const inputManager = this.engine.inputManager;
+    const input = this.engine.inputManager;
+    const x = Number(input.isKeyHeldDown(Keys.KeyD)) - Number(input.isKeyHeldDown(Keys.KeyA));
+    const z = Number(input.isKeyHeldDown(Keys.KeyS)) - Number(input.isKeyHeldDown(Keys.KeyW));
+    const step = this.displacement.set(x, 0, z);
+    if (x || z) step.normalize().scale(5 * deltaTime);
 
-    // 获取输入
-    const horizontal = inputManager.isKeyHeldDown(Keys.KeyA) ? -1 : inputManager.isKeyHeldDown(Keys.KeyD) ? 1 : 0;
-    const vertical = inputManager.isKeyHeldDown(Keys.KeyS) ? -1 : inputManager.isKeyHeldDown(Keys.KeyW) ? 1 : 0;
-    const jump = inputManager.isKeyDown(Keys.Space);
-    // 计算移动方向
-    const moveDirection = new Vector3(horizontal, 0, vertical);
-    moveDirection.normalize();
+    if (this.grounded && input.isKeyDown(Keys.Space)) this.verticalSpeed = 5;
+    this.verticalSpeed += this.scene!.physics.gravity.y * deltaTime;
+    step.y = this.verticalSpeed * deltaTime;
 
-    // 应用移动速度
-    this._velocity.x = moveDirection.x * this._moveSpeed;
-    this._velocity.z = moveDirection.z * this._moveSpeed;
-
-    // 应用重力
-    if (!this._isGrounded) {
-      this._velocity.y += this._gravity.y * deltaTime;
-    }
-
-    // 处理跳跃
-    if (this._isGrounded && jump) {
-      this._velocity.y = this._jumpForce;
-      this._isGrounded = false;
-    }
-
-    // 执行移动
-    const displacement = new Vector3();
-    Vector3.scale(this._velocity, deltaTime, displacement);
-    const collisionFlags = this._controller.move(displacement, 0, deltaTime);
-
-    // 更新地面状态
-    this._isGrounded = (collisionFlags & ControllerCollisionFlag.Down) !== 0;
-    if (this._isGrounded) {
-      this._velocity.y = 0;
-    }
+    const flags = this.controller.move(step, 0, deltaTime);
+    this.grounded = (flags & ControllerCollisionFlag.Down) !== 0;
+    if (this.grounded || (flags & ControllerCollisionFlag.Up)) this.verticalSpeed = 0;
   }
 }
 ```
 
 ## 限制和注意事项
 
-1. **形状限制**
-   - 只能使用一个碰撞形状
-   - 建议使用胶囊体（CapsuleColliderShape）作为碰撞形状
+1. **几何形状**
+
+   - 控制器只有一个内置胶囊体；实体上的其他碰撞器组件是独立的碰撞器
+   - 控制器不能作为触发器，也不支持 `getClosestPoint`
 
 2. **性能考虑**
-   - 角色控制器比动态碰撞器性能更好
-   - 但每个角色控制器都会占用一定的物理计算资源
+   - 每个角色控制器都会占用一定的物理计算资源
    - 建议在场景中控制角色控制器的数量
-

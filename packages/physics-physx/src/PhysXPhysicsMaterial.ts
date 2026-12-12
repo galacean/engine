@@ -1,4 +1,4 @@
-import { IPhysicsMaterial, IPhysicsMaterialProperties } from "@galacean/engine-design";
+import { IPhysicsMaterial, IPhysicsMaterialProperties, PhysicsMaterialCombineMode } from "@galacean/engine-design";
 import { PhysXPhysics } from "./PhysXPhysics";
 
 /**
@@ -16,44 +16,26 @@ export class PhysXPhysicsMaterial implements IPhysicsMaterial {
     this._pxMaterial = pxMaterial;
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setBounciness }
-   */
   setBounciness(value: number) {
     this._pxMaterial.setRestitution(value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setDynamicFriction }
-   */
   setDynamicFriction(value: number) {
     this._pxMaterial.setDynamicFriction(value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setStaticFriction }
-   */
   setStaticFriction(value: number) {
     this._pxMaterial.setStaticFriction(value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setBounceCombine }
-   */
-  setBounceCombine(value: number) {
+  setBounceCombine(value: PhysicsMaterialCombineMode) {
     this._pxMaterial.setRestitutionCombineMode(value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setFrictionCombine }
-   */
-  setFrictionCombine(value: number) {
+  setFrictionCombine(value: PhysicsMaterialCombineMode) {
     this._pxMaterial.setFrictionCombineMode(value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.destroy }
-   */
   destroy(): void {
     this._pxMaterial.release();
   }

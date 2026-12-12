@@ -5,11 +5,28 @@ type: 物理
 label: Physics
 ---
 
-物理碰撞器由基础物理外形复合而成，包括了球，盒，胶囊和无限大的平面。在实际应用中，这些碰撞器外形很少与渲染的物体刚好是完全重合的，这为可视化调试带来了很大的困难。
+本页用于排查拾取、碰撞层和事件接收异常，以及确认可视化线框工具的版本兼容。
 
-我们提供了轻量级的[辅助线工具](https://github.com/galacean/engine-toolkit/tree/main/packages/auxiliary-lines)，该工具根据物理组件的配置绘制对应的线框，辅助配置和调试物理组件。
-使用起来也非常容易，只需要在挂载 `WireframeManager` 脚本，然后设置其关联各种物理组件，或者直接关联节点即可：
+物体能看见却点不到时，先检查实体及其子节点上的[碰撞器](/docs/physics/collider/overview)。下面的代码列出每个碰撞器所在的实体激活状态、组件启用状态、碰撞层以及所属刚体。一个实体可以有多个碰撞器，`getComponent` 只返回第一个。
+
 ```typescript
-const wireframe = rootEntity.addComponent(WireframeManager);
-wireframe.addCollideWireframe(collider);
+import { Collider } from "@galacean/engine";
+
+const colliders = entity.getComponentsIncludeChildren(Collider, []);
+for (const collider of colliders) {
+  console.log(
+    collider.entity.name,
+    collider.entity.isActiveInHierarchy,
+    collider.enabled,
+    collider.collisionLayer,
+    collider.attachedRigidbody,
+    collider.attachedRigidbody?.enabled
+  );
+}
 ```
+
+再用[屏幕拾取示例](/docs/physics/query/raycast#从屏幕拾取物体)查看实际命中的实体。
+
+- 没命中时，先检查[物理初始化](/docs/physics/overall)、实体是否激活、碰撞器及所属刚体是否启用，再检查[相机掩码和碰撞层](/docs/physics/collider/collisionLayer)。
+- 命中子实体时，[指针回调](/docs/input/pointer/#触控回调)由子实体接收，[碰撞与触发器事件](/docs/physics/collider/event)由所属刚体的实体接收。没有刚体时，两者都由碰撞器的实体接收。
+- 需要可视化线框时，请确认所用的 [辅助线工具](https://github.com/galacean/engine-toolkit/tree/main/packages/auxiliary-lines) 支持独立碰撞器组件。读取 `collider.shapes` 的旧版工具不适用于此版本。

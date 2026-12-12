@@ -1,37 +1,29 @@
 ---
 order: 2
-title: Physics Manager
+title: Physics Scene
 type: Physics
 label: Physics
 ---
 
-The PhysicsScene ([PhysicsScene](/apis/core/#PhysicsScene)) manages all physics components in the scene and communicates with the physics backend, implementing global operations related to the PhysicsScene, such as updates and ray casting. In multi-scene projects, each [Scene](/apis/core/Scene) has its own PhysicsScene, and physics systems between Scenes are isolated and do not affect each other.
+Each [Scene](/apis/core/#Scene) has its own [PhysicsScene](/apis/core/#PhysicsScene). Use `scene.physics` to set gravity, adjust the simulation step or run queries. Scene queries only hit colliders in the scene you query.
 
 ## Physics Update
 
-The PhysicsScene and rendering scene are independent but continuously synchronize their data during program execution. Therefore, like [scripts](/en/docs/script/script), the timing of synchronization is also very important. The update frequency of the PhysicsScene differs from the rendering scene and is controlled by the following parameter:
-```typescript
-/** The fixed update time step (seconds) of the PhysicsScene */
-fixedTimeStep: number = 1 / 60;
-```
-
-### Update Mechanism
-
-- In each rendering frame, the physics engine updates according to the fixed time step [fixedTimeStep](/apis/core/#PhysicsScene-fixedTimeStep)
-- If the actual frame interval is greater than `fixedTimeStep`:
-  - Multiple physics updates will be performed until catching up with the actual time
-  - The maximum update time per frame is limited by `engine.time.maximumDeltaTime`
-- If the actual frame interval is less than `fixedTimeStep`, it accumulates to the next frame
+[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) controls how many seconds each simulation step advances. It defaults to `1 / 60`. The engine accumulates elapsed time, runs one step for each full interval and carries the remainder to the next frame. A frame can contain zero, one or multiple steps.
 
 ### Physics Update Callback
 
-For physics component updates, you need to use a dedicated callback function in [scripts](/en/docs/script/script):
+Use `onPhysicsUpdate` for work that runs once per step, such as applying a force to a [Rigidbody](/en/docs/physics/collider/rigidbody).
+
 ```typescript
-export class Script extends Component {
-  /**
-   * Called before physics calculations, the number of calls depends on the physics update frequency
-   */
-  onPhysicsUpdate(): void {}
+import { Rigidbody, Script, Vector3 } from "@galacean/engine";
+
+class Lift extends Script {
+  private readonly force = new Vector3(0, 15, 0);
+
+  onPhysicsUpdate() {
+    this.entity.getComponent(Rigidbody)?.applyForce(this.force);
+  }
 }
 ```
 
@@ -44,13 +36,16 @@ The position of the physics update in the entire update process can be referred 
 The execution order when the PhysicsScene is updated:
 
 1. Execute user logic in `onPhysicsUpdate`
-2. `callColliderOnUpdate` synchronizes the modified [Entity](/apis/core/#Entity) `Transform` data to the physics collider
-3. Update the PhysicsScene
-4. `callColliderOnLateUpdate` synchronizes the updated positions of all [colliders](/en/docs/physics/collider/overview) to the corresponding `Entity`
+2. Apply pending component changes: modified [Entity](/apis/core/#Entity) `Transform` data, [Collider](/en/docs/physics/collider/overview) ownership and properties are synchronized to the physics backend
+3. Simulate one fixed step
+4. Write all simulated [Rigidbody](/en/docs/physics/collider/rigidbody) poses back to their entities, parents first using the hierarchy at the start of writeback (reparent bodies in `Script.onPhysicsUpdate()` when a new hierarchy must apply to the current step).
+5. Dispatch trigger events first, then collision events. These script callbacks can read the poses from the completed step.
+
+`onUpdate` runs after all fixed steps for the frame. Setting a Collider's or Rigidbody's `Transform` in a script takes effect in the next scene query, including a query in the same callback.
 
 ## Setting Scene Gravity
 
-The PhysicsScene allows customization of gravity direction and magnitude. Gravity affects all [dynamic colliders](/en/docs/physics/collider/dynamicCollider) with gravity enabled in the scene.
+The PhysicsScene allows customization of gravity direction and magnitude. Gravity affects all [Rigidbodies](/en/docs/physics/collider/rigidbody) with gravity enabled in the scene.
 
 ```typescript
 // Get the gravity value of the PhysicsScene

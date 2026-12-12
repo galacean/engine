@@ -5,34 +5,25 @@ type: Interact
 label: Interact
 ---
 
-In 3D applications, it is often necessary to pick objects in the scene. [Ray-box intersection](/en/docs/physics/query/raycast) is a common method for picking on the CPU. **It has good performance but poor accuracy** because bounding boxes are simple and cannot pick complex models.
-
-When the picking frequency is not high, you can consider using the `FramebufferPicker` component with **pixel-level accuracy**. When the picking frequency is too high, developers need to evaluate whether the performance overhead is suitable for the business scenario, as this component involves CPU-GPU communication at the underlying level, i.e., calling `gl.readPixels`.
+[Physics raycasts](/en/docs/physics/query/raycast) hit colliders. Their accuracy depends on how closely the collision shape fits the rendered object. Use `FramebufferPicker` to pick a renderer at a screen pixel. It reads back GPU data through `gl.readPixels`, so pick on demand.
 
 ## Create Framebuffer Picking
 
+Add `FramebufferPicker` to an entity that already has a `Camera`. This example uses canvas coordinates to pick a renderer on a single touch or primary mouse press.
+
 ```typescript
+import { PointerButton, Script } from "@galacean/engine";
 import { FramebufferPicker } from "@galacean/engine-toolkit-framebuffer-picker";
 
-const framebufferPicker = rootEntity.addComponent(FramebufferPicker);
-framebufferPicker.camera = camera;
-```
+const picker = cameraEntity.addComponent(FramebufferPicker);
 
-## Register Picking Event
-
-```typescript
 class ClickScript extends Script {
-  onUpdate(): void {
-    const inputManager = this.engine.inputManager;
-    if (inputManager.isPointerDown(PointerButton.Primary)) {
-      const pointerPosition = inputManager.pointerPosition;
-      framebufferPicker.pick(pointerPosition.x, pointerPosition.y).then((renderElement) => {
-        if (renderElement) {
-          // ...
-        } else {
-          // ...
-        }
-      });
+  onUpdate() {
+    const input = this.engine.inputManager;
+    const pointer = input.pointers[0];
+    if (pointer && input.isPointerDown(PointerButton.Primary)) {
+      const { x, y } = pointer.position;
+      picker.pick(x, y).then(renderer => console.log(renderer?.entity));
     }
   }
 }

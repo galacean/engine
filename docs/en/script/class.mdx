@@ -72,31 +72,31 @@ onUpdate() {
 
 ### onPhysicsUpdate
 
-The `onPhysicsUpdate` callback function is called at the same frequency as the physics engine update rate. It may be called multiple times per render frame.
+Runs before each fixed physics step. A rendered frame may contain zero or more steps. After simulation, collision and trigger events go to scripts on the owning Rigidbody entity, or on the collider entity if there is no owner. See [collision events](/en/docs/physics/collider/event).
 
 ### onTriggerEnter
 
-The `onTriggerEnter` callback function is called when triggers come into contact to handle the logic when triggers meet, such as deleting an entity when the trigger occurs.
+Called when a trigger starts overlapping another collider. `other` is the other collider and `self` is the receiving collider.
 
 ### onTriggerStay
 
-The `onTriggerStay` callback function is called **continuously** during the trigger contact process, once per frame.
+Called on subsequent physics steps while the overlap continues.
 
 ### onTriggerExit
 
-The `onTriggerExit` callback function is called when two triggers separate, i.e., when the trigger relationship changes, and it is called only once.
+Called when separation is detected. Disabling or removing a collider ends the overlap without an Exit callback.
 
 ### onCollisionEnter
 
-The `onCollisionEnter` callback function is called when colliders collide to handle the logic when colliders meet, such as deleting an entity when the collision occurs.
+Called when contact begins. `collision.collider` identifies the other collider and `collision.selfCollider` identifies yours. Copy any contact data needed after the callback.
 
 ### onCollisionStay
 
-The `onCollisionStay` callback function is called **continuously** during the collider collision process, once per frame.
+Called when a physics step reports continued contact.
 
 ### onCollisionExit
 
-The `onCollisionExit` callback function is called when two colliders separate, i.e., when the collision relationship changes, and it is called only once.
+Called when the end of contact is reported.
 
 ### onUpdate
 
@@ -144,7 +144,7 @@ When a component or its entity calls [destroy](/apis/core/#Entity-destroy), the 
 
 ### onPointerXXX
 
-For input system interfaces, see [Input Interaction](/en/docs/input).
+Physics picking targets the hit collider’s own entity. UI uses the hit path. See [touch callbacks](/en/docs/input/pointer/#touch-callbacks).
 
 ## Entity Operations
 

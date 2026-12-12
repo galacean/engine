@@ -5,325 +5,68 @@ type: 物理
 label: Physics
 ---
 
-重叠检测（Overlap Detection）是物理引擎中用于检测指定区域内所有重叠碰撞器的功能。与 [形状投射](/docs/physics/query/sweep) 沿方向进行动态检测不同，重叠检测在静态位置检查与指定几何形状重叠的所有物体。
+重叠检测用来回答“这个区域现在有哪些碰撞器？”例如检查建筑能否放下，或找出感知范围内的角色。要检查移动过程中的阻挡，使用[形状投射](/docs/physics/query/sweep)。
 
-## 概述
-
-Galacean 物理引擎提供三种重叠检测功能：
-
-- **overlapBoxAll** - 盒子重叠：检测与立方体区域重叠的所有碰撞器
-- **overlapSphereAll** - 球体重叠：检测与球形区域重叠的所有碰撞器
-- **overlapCapsuleAll** - 胶囊重叠：检测与胶囊区域重叠的所有碰撞器
+三个方法都返回 `Collider[]`，顺序不固定。一个实体可以有多个碰撞器，一个刚体也可以拥有多个子实体上的碰撞器。**命中数量不一定等于角色数量**。
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*VDrBSajmuW8AAAAAWeAAAAgAesJ_AQ/original" />
 
-## 应用场景
-
-重叠检测在游戏开发中的常见应用：
-
-- **区域触发器** - 检测进入特定区域的所有物体
-- **爆炸伤害计算** - 确定爆炸范围内的所有目标
-- **收集道具检测** - 检测玩家周围可收集的物品
-- **AI感知系统** - 实现敌人的视野或听力范围检测
-- **建造系统验证** - 检查建造区域是否被其他物体占用
-- **范围攻击判定** - 计算技能或法术的作用范围
+以下示例使用已[初始化物理](/docs/physics/overall)的 `scene`。中心点和尺寸使用世界坐标和世界单位。默认检测所有[碰撞层](/docs/physics/collider/collisionLayer)，包含触发器。若从旧版迁移，`overlap*All()` 现返回 `Collider[]`，`overlapCapsuleAll` 的高度包含两端半球且默认沿 Y 轴，详见[从碰撞形状迁移](/docs/physics/collider/overview#从碰撞形状迁移)。
 
 ## 盒子重叠检测 (overlapBoxAll)
 
-检测与指定立方体区域重叠的所有碰撞器。
-
-### 函数签名
+[`overlapBoxAll`](/apis/core/#PhysicsScene-overlapBoxAll) 的 `halfExtents` 是三个方向的半尺寸。下面检查一个宽 3、高 2、深 3 的建筑位置，绕 Y 轴旋转 45°。不传尾部参数时（`overlapBoxAll(center, halfExtents)`）默认与世界坐标轴对齐；若不旋转但要传 `layerMask` 或输出数组，`orientation` 位请传 `undefined` 占位。
 
 ```typescript
-overlapBoxAll(
-  center: Vector3,
-  halfExtents: Vector3,
-  orientation: Quaternion = new Quaternion(),
-  layerMask: Layer = Layer.Everything,
-  shapes: ColliderShape[] = []
-): ColliderShape[]
-```
+import { Layer, Quaternion, Vector3 } from "@galacean/engine";
 
-### 使用示例
-
-```typescript
-import { Vector3, Quaternion, Layer, ColliderShape } from "@galacean/engine";
-
-// 获取物理场景
-const physicsScene = scene.physics;
-
-// 示例1: 基础重叠检测
-const center = new Vector3(0, 0, 0);
-const halfExtents = new Vector3(2, 1, 2); // 盒子半尺寸
-
-const allOverlapping = physicsScene.overlapBoxAll(center, halfExtents);
-console.log(`检测到 ${allOverlapping.length} 个重叠物体`);
-
-allOverlapping.forEach((shape, index) => {
-  console.log(`${index + 1}. ${shape.collider.entity.name}`);
-});
-
-// 示例2: 建造系统 - 检查区域是否被占用
-const buildCenter = new Vector3(5, 0, 3);
-const buildSize = new Vector3(1.5, 1, 1.5);
-const buildingLayerMask = Layer.Layer0 | Layer.Layer1; // 使用实际存在的层
-
-const obstacleShapes: ColliderShape[] = [];
-const obstacles = physicsScene.overlapBoxAll(
-  buildCenter, 
-  buildSize, 
-  new Quaternion(), // 使用新四元数实例代替不存在的 IDENTITY
-  buildingLayerMask, 
-  obstacleShapes
-);
-
-if (obstacles.length === 0) {
-  console.log("区域空闲，可以建造");
-  placeBuildingAt(buildCenter);
-} else {
-  console.log("区域被占用，无法建造");
-  obstacles.forEach(shape => {
-    console.log(`障碍物: ${shape.collider.entity.name}`);
-  });
-}
-
-// 示例3: 旋转盒子检测
-const rotatedOrientation = new Quaternion();
-Quaternion.rotationY(Math.PI / 4, rotatedOrientation); // 使用正确的 API
-const rotatedOverlap = physicsScene.overlapBoxAll(
-  center, 
-  halfExtents, 
-  rotatedOrientation, 
-  Layer.Everything
-);
+const center = new Vector3(5, 1, 3);
+const halfExtents = new Vector3(1.5, 1, 1.5);
+const rotation = new Quaternion();
+Quaternion.rotationY(Math.PI / 4, rotation);
+const obstacles = scene.physics.overlapBoxAll(center, halfExtents, rotation, Layer.Layer1);
+const canBuild = obstacles.length === 0;
+console.log(canBuild, obstacles.map(collider => collider.entity.name));
 ```
 
 ## 球体重叠检测 (overlapSphereAll)
 
-检测与指定球形区域重叠的所有碰撞器。
-
-### 函数签名
+[`overlapSphereAll`](/apis/core/#PhysicsScene-overlapSphereAll) 适合范围感知和道具收集。若每个角色对应一个刚体，先找到所属刚体的实体，再去重。没有刚体的碰撞器按自身实体计。
 
 ```typescript
-overlapSphereAll(
-  center: Vector3,
-  radius: number,
-  layerMask: Layer = Layer.Everything,
-  shapes: ColliderShape[] = []
-): ColliderShape[]
-```
+import { Entity, Layer, Vector3 } from "@galacean/engine";
 
-### 使用示例
-
-```typescript
-// 示例1: 爆炸伤害检测
-const explosionCenter = new Vector3(0, 1, 0);
-const explosionRadius = 5.0;
-const targetLayer = Layer.Layer0; // 使用实际存在的层
-
-const affectedTargets = physicsScene.overlapSphereAll(
-  explosionCenter, 
-  explosionRadius, 
-  targetLayer
-);
-
-affectedTargets.forEach(shape => {
-  const entity = shape.collider.entity;
-  const distance = Vector3.distance(explosionCenter, entity.transform.position);
-  const damage = calculateExplosionDamage(distance, explosionRadius);
-  
-  console.log(`${entity.name} 受到 ${damage} 点爆炸伤害`);
-  applyDamage(entity, damage);
-});
-
-// 示例2: 收集道具系统
-const playerPosition = new Vector3(2, 0, 1);
-const collectRadius = 1.5;
-const itemLayer = Layer.Layer2; // 使用实际存在的层
-
-const collectibleItems = physicsScene.overlapSphereAll(
-  playerPosition, 
-  collectRadius, 
-  itemLayer
-);
-
-collectibleItems.forEach(shape => {
-  const item = shape.collider.entity;
-  console.log(`收集道具: ${item.name}`);
-  collectItem(item);
-});
-
-// 示例3: AI 感知系统
-class AIPerception {
-  private readonly _detectedShapes: ColliderShape[] = [];
-  
-  checkVisionRange(aiPosition: Vector3, visionRadius: number): Entity[] {
-    this._detectedShapes.length = 0; // 清空数组
-    
-    const detectedShapes = physicsScene.overlapSphereAll(
-      aiPosition,
-      visionRadius,
-      Layer.Layer0 | Layer.Layer1, // 使用实际层组合
-      this._detectedShapes
-    );
-    
-    return detectedShapes.map(shape => shape.collider.entity);
-  }
+const targets = new Set<Entity>();
+const nearby = scene.physics.overlapSphereAll(new Vector3(0, 1, 0), 5, Layer.Layer2);
+for (const collider of nearby) {
+  targets.add(collider.attachedRigidbody?.entity ?? collider.entity);
 }
+console.log(targets.size);
 ```
 
 ## 胶囊重叠检测 (overlapCapsuleAll)
 
-检测与指定胶囊区域重叠的所有碰撞器，特别适合人形角色的范围检测。
-
-### 函数签名
+[`overlapCapsuleAll`](/apis/core/#PhysicsScene-overlapCapsuleAll) 默认沿 Y 轴。高度包含两端半球。高度不超过直径时，查询形状退化为同半径的球体。下例用直立胶囊检测传送区域。
 
 ```typescript
-overlapCapsuleAll(
-  center: Vector3,
-  radius: number,
-  height: number,
-  orientation: Quaternion = new Quaternion(),
-  layerMask: Layer = Layer.Everything,
-  shapes: ColliderShape[] = []
-): ColliderShape[]
-```
+import { Layer, Vector3 } from "@galacean/engine";
 
-### 使用示例
-
-```typescript
-// 示例1: 角色攻击范围检测
-const characterCenter = new Vector3(0, 1, 0);
-const attackRadius = 1.0;
-const attackHeight = 2.0;
-const enemyLayer = Layer.Layer3; // 使用实际存在的层
-
-const attackTargets = physicsScene.overlapCapsuleAll(
-  characterCenter,
-  attackRadius,
-  attackHeight,
-  new Quaternion(), // 使用新四元数实例
-  enemyLayer
-);
-
-if (attackTargets.length > 0) {
-  console.log(`攻击命中 ${attackTargets.length} 个目标`);
-  attackTargets.forEach(shape => {
-    const enemy = shape.collider.entity;
-    applyMeleeDamage(enemy, 50);
-  });
-}
-
-// 示例2: 传送门检测
-const portalCenter = new Vector3(10, 0, 5);
-const portalRadius = 0.8;
-const portalHeight = 2.5;
-const characterLayer = Layer.Layer0; // 使用实际存在的层
-
-const charactersInPortal = physicsScene.overlapCapsuleAll(
-  portalCenter,
-  portalRadius,
-  portalHeight,
-  new Quaternion(), // 使用新四元数实例
-  characterLayer
-);
-
-charactersInPortal.forEach(shape => {
-  const character = shape.collider.entity;
-  console.log(`${character.name} 进入传送门`);
-  teleportCharacter(character, destinationPosition);
-});
-
-// 示例3: 电梯检测系统
-class ElevatorDetector {
-  private readonly _passengersBuffer: ColliderShape[] = [];
-  
-  detectPassengers(elevatorCenter: Vector3): Entity[] {
-    this._passengersBuffer.length = 0;
-    
-    const passengers = physicsScene.overlapCapsuleAll(
-      elevatorCenter,
-      1.2,  // 电梯宽度
-      2.0,  // 电梯高度
-      new Quaternion(), // 使用新四元数实例
-      Layer.Layer0 | Layer.Layer4, // 使用实际层组合
-      this._passengersBuffer
-    );
-    
-    return passengers.map(shape => shape.collider.entity);
-  }
+const portal = new Vector3(10, 1.25, 5);
+const hits = scene.physics.overlapCapsuleAll(portal, 0.8, 2.5, undefined, Layer.Layer0);
+for (const collider of hits) {
+  console.log(collider.entity.name);
 }
 ```
 
-## 参数说明
+## 复用结果数组
 
-### 通用参数
-
-- **center** - 检测区域的中心位置（世界坐标）
-- **layerMask** - 层遮罩，用于过滤特定层的碰撞器（默认为 `Layer.Everything`）
-- **shapes** - 可选的输出数组，用于存储结果以避免内存分配
-
-### 形状特定参数
-
-- **halfExtents** (overlapBoxAll) - 盒子的半尺寸
-- **radius** (overlapSphereAll/overlapCapsuleAll) - 球体/胶囊的半径
-- **height** (overlapCapsuleAll) - 胶囊的高度
-- **orientation** (overlapBoxAll/overlapCapsuleAll) - 形状的旋转（默认为无旋转）
-
-## 返回值说明
-
-所有检测函数都返回 `ColliderShape[]` 数组，包含所有重叠的碰撞器形状。
-
-## 性能优化建议
-
-1. **重用结果数组** - 使用预分配的数组来避免垃圾回收
-2. **合理使用层遮罩** - 通过 `layerMask` 只检测相关的碰撞器层
-3. **选择合适的检测形状** - 根据实际需求选择最简单的几何形状
-4. **避免频繁调用** - 在适当的时机进行检测，而不是每帧都检测
+将可复用数组放在完整参数列表最后传入（先占齐前面的 `orientation`、`layerMask` 等位置，保持默认时传 `undefined`），查询会覆盖它并返回同一个数组，无需提前清空。没有命中时数组长度变为零。需要跨查询保留列表时，在下次查询前用 `slice()` 复制数组。数组中的元素是场景里的碰撞器，和 [`raycastAll` 的临时命中数据](/docs/physics/query/raycast#获取全部命中与复用结果)不同。
 
 ```typescript
-// 性能优化示例
-class OverlapDetector {
-  private static readonly _resultBuffer: ColliderShape[] = [];
-  private static readonly _targetLayer = Layer.Layer0 | Layer.Layer3;
-  
-  static detectTargetsInRange(center: Vector3, radius: number): Entity[] {
-    // 清空复用数组
-    this._resultBuffer.length = 0;
-    
-    // 使用预分配数组和层过滤
-    const shapes = physicsScene.overlapSphereAll(
-      center,
-      radius,
-      this._targetLayer,
-      this._resultBuffer
-    );
-    
-    // 转换为实体数组
-    return shapes.map(shape => shape.collider.entity);
-  }
+import { Collider, Layer, Scene, Vector3 } from "@galacean/engine";
+
+const results: Collider[] = [];
+function countNearbyColliders(scene: Scene, center: Vector3): number {
+  return scene.physics.overlapSphereAll(center, 10, Layer.Layer0 | Layer.Layer1, results).length;
 }
-
-// 使用示例
-const nearbyTargets = OverlapDetector.detectTargetsInRange(playerPosition, 10.0);
 ```
-
-## 注意事项
-
-1. **世界坐标系统** - 所有位置参数都基于世界坐标系
-2. **碰撞器要求** - 只有添加了[碰撞器组件](/docs/physics/collider/overview)的实体才能被检测到
-3. **静态检测** - 重叠检测是瞬时的，不考虑物体的运动
-4. **结果顺序** - 检测结果的顺序是不确定的，不应依赖特定顺序
-5. **层遮罩使用** - 使用实际存在的层枚举值（Layer.Layer0 到 Layer.Layer31）进行层过滤
-
-## 与形状投射的区别
-
-| 特性 | 重叠检测 | 形状投射 |
-|------|----------|----------|
-| 检测方式 | 静态区域检测 | 动态方向投射 |
-| 返回结果 | 所有重叠物体 | 第一个碰撞物体 |
-| 适用场景 | 区域触发、范围攻击 | 移动预测、路径检测 |
-| 性能消耗 | 中等 | 中等 |
-| 结果数量 | 多个 | 单个 |
-
-重叠检测为区域性的游戏逻辑提供了强大的支持，特别适合实现触发器、范围攻击、收集系统等功能。结合合适的性能优化策略，可以高效地处理复杂的空间查询需求。

@@ -1,39 +1,99 @@
-import { ICharacterController } from "@galacean/engine-design";
-import { Vector3 } from "@galacean/engine-math";
-import { Engine } from "../Engine";
-import { Entity } from "../Entity";
-import { Collider } from "./Collider";
-import { ControllerNonWalkableMode } from "./enums/ControllerNonWalkableMode";
-import { BoxColliderShape, CapsuleColliderShape } from "./shape";
+import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterController } from "@galacean/engine-design";
+import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
+import { Entity } from "../Entity";
+import { Collider } from "./collider/Collider";
+import { PhysicsUtils } from "./PhysicsUtils";
+import { Rigidbody } from "./Rigidbody";
 
 /**
- * The character controllers.
+ * A capsule that moves and slides along obstacles through {@link move}.
+ * @remarks The Entity's world scale sizes the shape, {@link center} transforms with the Entity's world rotation and
+ * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
+ * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
 export class CharacterController extends Collider {
+  private static readonly _tempWorldPosition = new Vector3();
+  private static readonly _tempUpDirection = new Vector3();
+
+  /** Compare the world position at the native controller's Float64 precision. */
+  private static _positionDiffers(a: Vector3, b: Vector3): boolean {
+    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
+  }
+
+  private _radius = 0.5;
+  private _height = 2;
   private _stepOffset = 0.5;
   private _nonWalkableMode: ControllerNonWalkableMode = ControllerNonWalkableMode.PreventClimbing;
-  private _upDirection = new Vector3(0, 1, 0);
+  private readonly _upDirection = new Vector3(0, 1, 0);
   private _slopeLimit = 45;
 
+  @ignoreClone
+  private _controller: ICharacterController | null;
+  @ignoreClone
+  private readonly _syncedCenter = new Vector3();
+  @ignoreClone
+  private readonly _syncedWorldPosition = new Vector3();
+  @ignoreClone
+  private readonly _nativeUpDirection = new Vector3(0, 1, 0);
+
   /**
-   * The step offset for the controller, the value must be greater than or equal to 0.
-   * @remarks Character can overcome obstacle less than the height(stepOffset + contactOffset of the shape).
+   * The capsule radius in the Entity's local space. Finite negative values are clamped to 0.
+   * @defaultValue 0.5
+   * @throws When the value is not finite.
+   */
+  get radius(): number {
+    return this._radius;
+  }
+
+  set radius(value: number) {
+    value = PhysicsUtils.clampNonNegative(value, "CharacterController radius");
+    if (this._radius !== value) {
+      this._radius = value;
+      this._setGeometryDirty();
+    }
+  }
+
+  /**
+   * The total capsule height in local units, including both caps. Finite negative values are clamped to 0.
+   * @defaultValue 2
+   * @remarks The absolute world Y scale scales the total height, and the larger X/Z scale scales the radius. If the
+   * scaled total height is at or below twice the scaled radius, the controller degenerates to a sphere of the scaled radius.
+   * @throws When the value is not finite.
+   */
+  get height(): number {
+    return this._height;
+  }
+
+  set height(value: number) {
+    value = PhysicsUtils.clampNonNegative(value, "CharacterController height");
+    if (this._height !== value) {
+      this._height = value;
+      this._setGeometryDirty();
+    }
+  }
+
+  /**
+   * The step height used when climbing obstacles, in world units. Finite negative values are clamped to 0.
+   * @defaultValue 0.5
+   * @remarks At synchronization time, the effective step height is clamped to the scaled capsule's total height while
+   * preserving the assigned value.
+   * @throws When the value is not finite.
    */
   get stepOffset(): number {
     return this._stepOffset;
   }
 
   set stepOffset(value: number) {
-    value = Math.max(0, value);
+    value = PhysicsUtils.clampNonNegative(value, "CharacterController stepOffset");
     if (this._stepOffset !== value) {
       this._stepOffset = value;
-      (<ICharacterController>this._nativeCollider).setStepOffset(value);
+      this._setGeometryDirty();
     }
   }
 
   /**
-   * The value of the non-walkable mode.
+   * How the controller behaves on slopes steeper than {@link slopeLimit}.
    */
   get nonWalkableMode(): ControllerNonWalkableMode {
     return this._nonWalkableMode;
@@ -42,35 +102,39 @@ export class CharacterController extends Collider {
   set nonWalkableMode(value: ControllerNonWalkableMode) {
     if (this._nonWalkableMode !== value) {
       this._nonWalkableMode = value;
-      (<ICharacterController>this._nativeCollider).setNonWalkableMode(value);
+      this._controller?.setNonWalkableMode(value);
     }
   }
 
   /**
-   * The up direction for the controller.
+   * The editable up direction in world space.
+   * @defaultValue `(0, 1, 0)`
+   * @remarks Retains the assigned components. Physics excludes the controller when the vector length is
+   * non-finite or at most `MathUtil.zeroTolerance`.
    */
   get upDirection(): Vector3 {
     return this._upDirection;
   }
 
   set upDirection(value: Vector3) {
-    if (this._upDirection !== value) {
-      this._upDirection.copyFrom(value);
-    }
+    if (value !== this._upDirection) this._upDirection.copyFrom(value);
   }
 
   /**
-   * The slope limit in degrees for the controller, the value is the cosine value of the maximum slope angle.
-   * @defaultValue 45 degrees
+   * The slope limit in degrees, clamped to the range 0 to 90.
+   * @defaultValue 45
+   * @throws When the value is non-finite.
    */
   get slopeLimit(): number {
     return this._slopeLimit;
   }
 
   set slopeLimit(value: number) {
+    if (!Number.isFinite(value)) throw new Error("CharacterController slopeLimit must be finite.");
+    value = MathUtil.clamp(value, 0, 90);
     if (this._slopeLimit !== value) {
       this._slopeLimit = value;
-      (<ICharacterController>this._nativeCollider).setSlopeLimit(value);
+      this._controller?.setSlopeLimit(value);
     }
   }
 
@@ -79,100 +143,135 @@ export class CharacterController extends Collider {
    */
   constructor(entity: Entity) {
     super(entity);
-    (<ICharacterController>this._nativeCollider) = Engine._nativePhysics.createCharacterController();
-
-    this._setUpDirection = this._setUpDirection.bind(this);
-    //@ts-ignore
-    this._upDirection._onValueChanged = this._setUpDirection;
-
-    // Sync world position to physical space
-    (<ICharacterController>this._nativeCollider).setWorldPosition(this.entity.transform.worldPosition);
+    this._upDirection._onValueChanged = this._markDirty;
   }
 
   /**
-   * Moves the character using a "collide-and-slide" algorithm.
-   * @param disp - Displacement vector
-   * @param minDist - The minimum travelled distance to consider.
-   * @param elapsedTime - Time elapsed since last call
-   * @return flags - The ControllerCollisionFlag
+   * Moves the controller and immediately updates the Entity's world position and scene query pose.
+   * @remarks Trigger callbacks are still dispatched by physics simulation steps.
+   * @param disp - Requested displacement in world space.
+   * @param minDist - Stop sweeping when the remaining displacement reaches this distance or less, in world units.
+   * @param elapsedTime - Time since the previous move, in seconds.
+   * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if inactive or no collision is reported.
    */
-  move(disp: Vector3, minDist: number, elapsedTime: number): number {
-    const flags = (<ICharacterController>this._nativeCollider).move(disp, minDist, elapsedTime);
-    this._syncWorldPositionFromPhysicalSpace();
+  move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
+    this._registeredScene?.physics._syncColliders();
+    const controller = this._controller;
+    if (!controller) return ControllerCollisionFlag.None;
+    const position = CharacterController._tempWorldPosition;
+    const flags = controller.move(disp, minDist, elapsedTime, position);
+    position.subtract(this._syncedCenter);
+    const transform = this.entity.transform;
+    const worldPosition = transform.worldPosition;
+    if (CharacterController._positionDiffers(position, worldPosition)) {
+      transform.worldPosition = position;
+      // Cache the published position so the next sync does not teleport over a rounding difference.
+      this._syncedWorldPosition.copyFrom(transform.worldPosition);
+    }
     return flags;
   }
 
   /**
-   * Add collider shape on this controller.
-   * @param shape - Collider shape
+   * Not supported by character controllers.
+   * @returns -1
    */
-  override addShape(shape: BoxColliderShape | CapsuleColliderShape): void {
-    if (this._shapes.length > 0) {
-      throw "only allow single shape on controller!";
-    }
-    if (!(shape instanceof BoxColliderShape || shape instanceof CapsuleColliderShape)) {
-      throw new Error("CharacterController only supports BoxColliderShape or CapsuleColliderShape.");
-    }
-    if (shape.contactOffset <= 0) {
-      throw new Error("CharacterController contactOffset must be positive.");
-    }
-    super.addShape(shape);
-    this._updateFlag.flag = true;
+  override getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
+    console.error("CharacterController does not support getClosestPoint.");
+    return -1;
   }
 
   /**
    * @internal
    */
-  override _onUpdate() {
-    if (this._updateFlag.flag) {
-      const { transform } = this.entity;
-      const shapes = this.shapes;
-      (<ICharacterController>this._nativeCollider).setWorldPosition(transform.worldPosition);
+  override _sync(): void {
+    const transform = this.entity.transform;
+    // Reading the world matrix re-arms transform change notifications that are only sent from a clean state.
+    const worldMatrix = transform.worldMatrix;
+    const lossyScale = transform.lossyWorldScale;
+    const position = transform.worldPosition;
+    const controller = this._controller;
+    const capsulePosition = CharacterController._tempWorldPosition;
+    let center = this.center;
+    if (PhysicsUtils.hasNonZeroComponents(center)) {
+      Vector3.transformNormal(center, worldMatrix, capsulePosition);
+      center = capsulePosition;
+    }
+    const poseChanged =
+      !controller ||
+      CharacterController._positionDiffers(center, this._syncedCenter) ||
+      CharacterController._positionDiffers(position, this._syncedWorldPosition);
+    if (poseChanged) {
+      // Destructure before mutating capsulePosition since non-zero center aliases it.
+      const { x: centerX, y: centerY, z: centerZ } = center;
+      capsulePosition.set(position.x + centerX, position.y + centerY, position.z + centerZ);
+      if (!PhysicsUtils.isFiniteVectorF32(capsulePosition)) return this._detach();
+      this._syncedCenter.set(centerX, centerY, centerZ);
+      this._syncedWorldPosition.copyFrom(position);
+    }
 
-      const worldScale = transform.lossyWorldScale;
-      for (let i = 0, n = shapes.length; i < n; i++) {
-        shapes[i]._nativeShape!.setWorldScale(worldScale);
+    const upDirection = CharacterController._tempUpDirection;
+    if (!Vector3.normalize(this._upDirection, upDirection)) return this._detach();
+    const absScale = Collider._getAbsoluteScale(lossyScale);
+    if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
+      const radius = this._radius * Math.max(absScale.x, absScale.z);
+      const scaledHeight = this._height * absScale.y;
+      if (!PhysicsUtils.isValidPositiveFloat32(radius) || !Number.isFinite(Math.fround(scaledHeight))) {
+        return this._detach();
       }
-      this._updateFlag.flag = false;
+      this._geometryDirty = false;
+      this._nativeScale.copyFrom(absScale);
+      const halfHeight = Math.max(0, scaledHeight * 0.5 - radius);
+      const stepOffset = Math.min(this._stepOffset, Math.max(scaledHeight, 2 * radius));
+      if (!controller) {
+        this._controller = this._registeredScene!.physics._nativePhysicsScene.createCharacterController({
+          uniqueID: this._id,
+          material: this._getNativeMaterial(),
+          radius,
+          halfHeight,
+          stepOffset,
+          contactOffset: this.contactOffset,
+          collisionLayer: this._collisionLayerIndex,
+          nonWalkableMode: this._nonWalkableMode,
+          upDirection: this._nativeUpDirection.copyFrom(upDirection),
+          slopeLimit: this._slopeLimit,
+          position: capsulePosition
+        });
+        return;
+      }
+      controller.setCapsule(radius, halfHeight, stepOffset);
     }
+    if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
+      controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
+    }
+    if (poseChanged) controller.setPosition(capsulePosition);
   }
 
   /**
    * @internal
    */
-  override _onLateUpdate() {
-    this._syncWorldPositionFromPhysicalSpace();
-    this._updateFlag.flag = false;
+  override _detach(): void {
+    const controller = this._controller;
+    this._controller = null;
+    controller?.destroy();
   }
 
   /**
    * @internal
    */
-  override _onEnableInScene() {
-    this.scene!.physics._addCharacterController(this);
+  override _findRigidbody(): Rigidbody | null {
+    return null;
   }
 
-  /**
-   * @internal
-   */
-  override _onDisableInScene() {
-    this.scene!.physics._removeCharacterController(this);
+  protected override _onDestroy(): void {
+    this._upDirection._onValueChanged = null;
+    super._onDestroy();
   }
 
-  protected override _syncNative(): void {
-    super._syncNative();
-    (<ICharacterController>this._nativeCollider).setStepOffset(this._stepOffset);
-    (<ICharacterController>this._nativeCollider).setNonWalkableMode(this._nonWalkableMode);
-    (<ICharacterController>this._nativeCollider).setUpDirection(this._upDirection);
-    (<ICharacterController>this._nativeCollider).setSlopeLimit(this._slopeLimit);
+  protected override _setIsTrigger(value: boolean): void {
+    if (value) throw new Error("CharacterController cannot be a trigger.");
   }
 
-  private _syncWorldPositionFromPhysicalSpace(): void {
-    (<ICharacterController>this._nativeCollider).getWorldPosition(this.entity.transform.worldPosition);
-  }
-
-  @ignoreClone
-  private _setUpDirection(): void {
-    (<ICharacterController>this._nativeCollider).setUpDirection(this._upDirection);
+  protected override _getNative(): ICharacterController | null {
+    return this._controller;
   }
 }

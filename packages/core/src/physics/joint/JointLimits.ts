@@ -1,8 +1,10 @@
+import { MathUtil } from "@galacean/engine-math";
 import { DataObject } from "../../base/DataObject";
 import { UpdateFlagManager } from "../../UpdateFlagManager";
+import { PhysicsUtils } from "../PhysicsUtils";
 
 /**
- * JointLimits is used to limit the joints angle.
+ * The angular limits and spring settings of a hinge.
  */
 export class JointLimits extends DataObject {
   /** @internal */
@@ -22,10 +24,8 @@ export class JointLimits extends DataObject {
   }
 
   set max(value: number) {
+    if (!Number.isFinite(value)) throw new Error("JointLimits max must be finite.");
     if (this._max !== value) {
-      if (value < this._min) {
-        this._min = value;
-      }
       this._max = value;
       this._updateFlagManager.dispatch();
     }
@@ -39,27 +39,26 @@ export class JointLimits extends DataObject {
   }
 
   set min(value: number) {
+    if (!Number.isFinite(value)) throw new Error("JointLimits min must be finite.");
     if (this._min !== value) {
-      if (value > this._max) {
-        this._max = value;
-      }
       this._min = value;
       this._updateFlagManager.dispatch();
     }
   }
 
   /**
-   * Distance inside the limit value at which the limit will be considered to be active by the solver.
-   * Default is the lesser of 0.1 radians, and 0.49 * (upperLimit - lowerLimit)
+   * How far inside a hard limit the solver starts enforcing it, in degrees.
+   * @remarks Assign -1 to use 49% of the angular range, capped at about 5.73 degrees.
    */
   get contactDistance(): number {
     if (this._contactDistance === -1) {
-      return Math.min(0.1, 0.49 * (this._max - this._min));
+      return Math.min(MathUtil.radianToDegree(0.1), 0.49 * Math.max(0, this._max - this._min));
     }
     return this._contactDistance;
   }
 
   set contactDistance(value: number) {
+    if (value !== -1) PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits contactDistance");
     if (this._contactDistance !== value) {
       this._contactDistance = value;
       this._updateFlagManager.dispatch();
@@ -74,6 +73,7 @@ export class JointLimits extends DataObject {
   }
 
   set stiffness(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits stiffness");
     if (this._stiffness !== value) {
       this._stiffness = value;
       this._updateFlagManager.dispatch();
@@ -88,6 +88,7 @@ export class JointLimits extends DataObject {
   }
 
   set damping(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits damping");
     if (this._damping !== value) {
       this._damping = value;
       this._updateFlagManager.dispatch();
