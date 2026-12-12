@@ -83,17 +83,28 @@ export class StencilState extends DataObject {
   /** specifying the function to use for back face when the stencil test passes, but the depth test fails. */
   zFailOperationBack: StencilOperation = StencilOperation.Keep;
 
-  /** @internal Bits that this resolved material state can modify. */
-  _getWriteMask(): number {
-    const { Keep } = StencilOperation;
-    const writes =
-      this.passOperationFront !== Keep ||
-      this.passOperationBack !== Keep ||
-      this.failOperationFront !== Keep ||
-      this.failOperationBack !== Keep ||
-      this.zFailOperationFront !== Keep ||
-      this.zFailOperationBack !== Keep;
-    return writes ? this.writeMask & 0xff : 0;
+  /** @internal Whether the result of either face's resolved stencil test depends on the attachment. */
+  _getReadMask(): number {
+    const { Always, Never } = CompareFunction;
+    const { compareFunctionFront: front, compareFunctionBack: back } = this;
+    return (front !== Always && front !== Never) || (back !== Always && back !== Never) ? this.mask & 0xff : 0;
+  }
+
+  /** @internal A zero-only write still requires a handoff, but leaves cleared attachment bits available. */
+  _getWriteMask(trackNonzeroContents = false): number {
+    const operation = Math.max(
+      this.passOperationFront,
+      this.passOperationBack,
+      this.failOperationFront,
+      this.failOperationBack,
+      this.zFailOperationFront,
+      this.zFailOperationBack
+    );
+    if (operation === StencilOperation.Keep) return 0;
+    if (trackNonzeroContents && operation <= StencilOperation.Replace) {
+      if (operation === StencilOperation.Zero || (this.referenceValue | 0) <= 0) return 0;
+    }
+    return this.writeMask & 0xff;
   }
 
   /**

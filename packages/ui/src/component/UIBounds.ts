@@ -1,4 +1,4 @@
-import { BoundingBox, Matrix, Ray, Vector2, Vector3, Vector4 } from "@galacean/engine";
+import { BoundingBox, type BoundingFrustum, Matrix, Ray, Vector2, Vector3, Vector4 } from "@galacean/engine";
 
 const vertex = new Vector4();
 const axisX = new Vector3();
@@ -49,6 +49,47 @@ export function intersectRayXYPlane(
   const sign = normal.x * e[8] + normal.y * e[9] + normal.z * e[10] < 0 ? 1 : -1;
   Vector3.scale(normal, sign / normal.length(), outNormal);
   return t;
+}
+
+/** A shared translation and independent nonzero XY scales preserve rectangle overlap. */
+export function preservesWorldXYOverlap(vp: Matrix): boolean {
+  const e = vp.elements;
+  return (
+    e[0] !== 0 &&
+    e[5] !== 0 &&
+    e[15] > 0 &&
+    e[1] === 0 &&
+    e[4] === 0 &&
+    e[8] === 0 &&
+    e[9] === 0 &&
+    e[3] === 0 &&
+    e[7] === 0 &&
+    e[11] === 0
+  );
+}
+
+/** A view with independent clip axes has six world-axis limits. Use the camera's normalized planes. */
+export function getAxisAlignedFrustumBounds(frustum: BoundingFrustum, out: BoundingBox): BoundingBox {
+  const { left, right, bottom, top, near, far } = frustum;
+  const x1 = -left.distance / left.normal.x,
+    x2 = -right.distance / right.normal.x;
+  const y1 = -bottom.distance / bottom.normal.y,
+    y2 = -top.distance / top.normal.y;
+  const z1 = -near.distance / near.normal.z,
+    z2 = -far.distance / far.normal.z;
+  out.min.set(Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2));
+  out.max.set(Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2));
+  return out;
+}
+
+/** All corners have nonpositive clip W when the corner furthest in its gradient does. */
+export function isBehindEye(box: BoundingBox, vp: Matrix): boolean {
+  const { min, max } = box;
+  const e = vp.elements;
+  const x = e[3] >= 0 ? max.x : min.x;
+  const y = e[7] >= 0 ? max.y : min.y;
+  const z = e[11] >= 0 ? max.z : min.z;
+  return x * e[3] + y * e[7] + z * e[11] + e[15] <= 0;
 }
 
 /** Project a box or planar quad. Depth crossings conservatively cover the viewport. */

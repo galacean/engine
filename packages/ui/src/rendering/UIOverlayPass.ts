@@ -25,7 +25,7 @@ import {
 } from "@galacean/engine";
 import type { Camera, DisorderedArray, Material, Scene } from "@galacean/engine";
 import type { UICanvas } from "../component/UICanvas";
-import { getForwardMaskPlan, UIMaskPassPlan } from "../component/advanced/mask/UIMaskPassPlan";
+import { type UIMaskDraw, UIMaskPassPlan } from "../component/advanced/mask/UIMaskPassPlan";
 
 type RenderContext = Engine["_renderContext"];
 interface OverlayLayer {
@@ -75,22 +75,28 @@ export class UIOverlayPass {
 
       let layer: OverlayLayer | undefined;
       const screenHasStencil = context.stencilBits >= 8;
+      const screenSamples = context.targetSamples || 1;
       for (let i = 0; i < canvases.length; i++) {
         const ui = canvases.get(i);
         this._setCanvasView(context, ui);
         for (const element of ui._batchedRenderElements) {
-          const mode = getForwardMaskPlan(element);
+          const mask = element._mask as UIMaskDraw | undefined;
+          const mode = mask?.forwardPlan;
           if (mode === UIMaskPassPlan.Skip) continue;
           // Only built-in SourceOver draws can be composited on transparent black.
           // Direct draws must see every preceding group's result in the main framebuffer.
-          const needsLayer = mode === UIMaskPassPlan.PreferStencil && !screenHasStencil;
+          // A single multisampled receiver can clip directly. Shared chains amortize stencil writes.
+          const needsLayer =
+            mode === UIMaskPassPlan.PreferStencil &&
+            !screenHasStencil &&
+            (screenSamples === 1 || mask!.clip.receiverCount > 1);
           if (needsLayer !== !!layer) {
             this._flushQueue(context);
             if (layer) {
               this._compositeLayer(scene, layer);
               layer = undefined;
             } else {
-              layer = this._getLayer(width, height);
+              layer = this._getLayer(width, height, screenSamples);
               context.setRenderTarget(layer.target, UIOverlayPass._viewport);
               macros.enable(Engine._outputSRGBCorrectMacro);
               rhi.clearRenderTarget(
@@ -134,7 +140,11 @@ export class UIOverlayPass {
   private _compositeLayer(scene: Scene, layer: OverlayLayer): void {
     const engine = this._engine;
     const { target, material } = layer;
-    engine._hardwareRenderer.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
+    engine._hardwareRenderer.finishRenderTarget(
+      target,
+      target.antiAliasing > 1 ? RenderBufferStoreAction.Resolve : RenderBufferStoreAction.Store,
+      RenderBufferStoreAction.Discard
+    );
     scene._maskManager._discardMaskStencil();
     Blitter.blitTexture(
       engine,
@@ -148,17 +158,18 @@ export class UIOverlayPass {
     );
   }
 
-  private _getLayer(width: number, height: number): OverlayLayer {
+  private _getLayer(width: number, height: number, samples: number): OverlayLayer {
     const engine = this._engine;
     const cached = this._layer;
-    if (cached) {
+    if (cached?.target.antiAliasing === samples) {
       cached.lastUsedFrame = engine.time.frameCount;
       return cached;
     }
+    if (cached) this.releaseResources();
     const color = new Texture2D(engine, width, height, TextureFormat.R8G8B8A8_UNorm, false, false);
     color.wrapModeU = color.wrapModeV = TextureWrapMode.Clamp;
     color.filterMode = TextureFilterMode.Point;
-    const target = new RenderTarget(engine, width, height, color, TextureFormat.Stencil, 1);
+    const target = new RenderTarget(engine, width, height, color, TextureFormat.Stencil, samples);
     const material = engine._basicResources.blitMaterial.clone();
     material.shaderData.setFloat("premultipliedSourceOver", 1);
     target.isGCIgnored = color.isGCIgnored = material.isGCIgnored = true;

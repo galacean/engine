@@ -66,6 +66,8 @@ export interface IHardwareRenderer {
   getMainFrameBufferHeight?(): number;
   /** Stencil capacity of the current main framebuffer, including external framebuffers. */
   getMainFrameBufferStencilBits?(): number;
+  /** Raster sample count of the current main framebuffer, with 1 for single-sample rendering. */
+  getMainFrameBufferSamples?(): number;
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,

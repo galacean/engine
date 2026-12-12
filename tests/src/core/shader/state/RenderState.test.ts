@@ -167,6 +167,21 @@ describe("RenderState per-property priority", () => {
   });
 
   describe("StencilState", () => {
+    it("hands off zero-only operations without reserving cleared bits", () => {
+      const state = new StencilState();
+      state.writeMask = 0x81;
+      for (const operation of [StencilOperation.Zero, StencilOperation.Replace]) {
+        state.passOperationFront = operation;
+        expect(state._getWriteMask()).toBe(0x81);
+        expect(state._getWriteMask(true)).toBe(0);
+      }
+      state.referenceValue = 255;
+      expect(state._getWriteMask(true)).toBe(0x81);
+      state.referenceValue = 0;
+      state.zFailOperationBack = StencilOperation.Invert;
+      expect(state._getWriteMask(true)).toBe(0x81);
+    });
+
     it("applies a temporary stencil read mask and restores the material mask", () => {
       const state = new StencilState();
       state.enabled = true;

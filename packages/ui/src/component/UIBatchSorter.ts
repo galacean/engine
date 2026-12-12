@@ -104,10 +104,11 @@ export class UIBatchSorter {
       for (let cellY = minCellY; cellY <= maxCellY; cellY++) {
         for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
           const cell = grid[cellX][cellY];
-          for (let j = 0, m = cell.length; j < m; j++) {
+          for (let j = cell.length - 1; j >= 0; j--) {
             const other = cell[j];
-            if (!UIBatchSorter._rectOverlap(bounds, other.bounds)) continue;
             const otherDepth = other.depth;
+            if (otherDepth < maxDepth || (otherDepth === maxDepth && maxDepthIncompatible)) continue;
+            if (!UIBatchSorter._rectOverlap(bounds, other.bounds)) continue;
             const otherIncompatible =
               other.materialId !== materialId || other.textureId !== textureId || other.clipId !== clipId;
             if (otherDepth > maxDepth) {

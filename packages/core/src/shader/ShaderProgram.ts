@@ -85,6 +85,7 @@ export class ShaderProgram implements IPlatformShaderProgram {
   private _gl: WebGL2RenderingContext;
   private _glProgram: WebGLProgram | null;
   private _activeTextureUint: number = 0;
+  private _fragmentBlockCount?: number;
   private _groupConflictVersion: number = 0;
 
   /**
@@ -92,6 +93,23 @@ export class ShaderProgram implements IPlatformShaderProgram {
    */
   get isValid(): boolean {
     return this._isValid;
+  }
+
+  get fragmentBlockCount(): number {
+    if (this._fragmentBlockCount === undefined) {
+      const gl = this._gl;
+      let count = 0;
+      for (let i = 0; i < this.uniformBlockIds.length; i++) {
+        if (gl.getActiveUniformBlockParameter(this._glProgram!, i, gl.UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER))
+          count++;
+      }
+      this._fragmentBlockCount = count;
+    }
+    return this._fragmentBlockCount;
+  }
+
+  get textureUnitCount(): number {
+    return this._activeTextureUint;
   }
 
   constructor(engine: Engine, vertexSource: string, fragmentSource: string, transformFeedbackVaryings?: string[]) {

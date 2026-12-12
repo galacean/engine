@@ -17,6 +17,8 @@ export class UIMaskChain {
   private readonly _forwardDraws: UIMaskDraw[] = [];
 
   readonly insideBounds = new Vector4(-Infinity, -Infinity, Infinity, Infinity);
+  /** Renderers sharing this exact chain, counted when the canvas hierarchy is rebuilt. */
+  receiverCount = 0;
   culledEnd = 0;
   /** Exclusive renderer index after this branch in the canvas traversal. */
   subtreeEnd = 0;

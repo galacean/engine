@@ -15,6 +15,11 @@ interface ResolvedUISprite {
   readonly sampling: Vector4;
 }
 
+/** NDC roundoff band shared with the camera clip shader. */
+export function cameraMaskEdgeTolerance(coordinate: number): number {
+  return (1 + Math.abs(coordinate)) * 4.7683716e-7;
+}
+
 // Matches the screen-space edge ownership and precision band in MaskClip.glsl.
 function insideEdge(edge: number, gx: number, gy: number, tolX: number, tolY: number, flipY: boolean): boolean {
   if (Math.abs(edge) > Math.abs(gx) * tolX + Math.abs(gy) * tolY) return edge > 0;
@@ -118,10 +123,9 @@ export class ResolvedUIMask {
     this.axisAligned = false;
     if (sprite) {
       const texture = sprite.texture!;
-      const uv = sprite._getUVs();
       const data = (this.sprite = previous ?? { texture, uv: new Vector4(), sampling: new Vector4() });
       data.texture = texture;
-      data.uv.set(uv[0].x, uv[0].y, uv[3].x, uv[3].y);
+      sprite._getAtlasUVRect(data.uv);
       data.sampling.set(0.5 / texture.width, 0.5 / texture.height, mask.alphaThreshold, 0);
     } else if (flat && m[3] === 0 && m[7] === 0) {
       const tol = (vp ? 2e-7 : 4e-4) * Math.abs(m[15]);
@@ -133,8 +137,8 @@ export class ResolvedUIMask {
   }
 
   contains(x: number, y: number, vp: Matrix | null): boolean {
-    const tx = vp ? (1 + Math.abs(x)) * 4.7683716e-7 : 1 / 1024;
-    const ty = vp ? (1 + Math.abs(y)) * 4.7683716e-7 : 1 / 1024;
+    const tx = vp ? cameraMaskEdgeTolerance(x) : 1 / 1024;
+    const ty = vp ? cameraMaskEdgeTolerance(y) : 1 / 1024;
     if (this.axisAligned && !this.outside) {
       const b = this.bounds;
       return x >= b.x - tx && x < b.z - tx && (vp ? y > b.y + ty && y <= b.w + ty : y >= b.y - ty && y < b.w - ty);

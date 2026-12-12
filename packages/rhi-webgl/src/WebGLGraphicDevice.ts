@@ -75,6 +75,11 @@ export interface WebGLGraphicDeviceOptions {
   xrCompatible?: boolean;
 }
 
+interface FramebufferInfo {
+  stencilBits: number;
+  samples: number;
+}
+
 /**
  * WebGL graphic device, using WebGL2.0.
  */
@@ -127,8 +132,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
   private _activeIsFullViewport = false;
-  private _defaultStencilBits = 0;
-  private readonly _externalStencilBits = new WeakMap<WebGLFramebuffer, number>();
+  private _defaultFramebufferInfo: FramebufferInfo;
+  private _externalFramebufferInfo: WeakMap<WebGLFramebuffer, FramebufferInfo>;
   private _fboDepthAttachment: GLenum[];
   private _fboStencilAttachment: GLenum[];
   private _invalidateAttachments: GLenum[] = [];
@@ -422,15 +427,11 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   getMainFrameBufferStencilBits(): number {
-    const framebuffer = this._mainFrameBuffer;
-    if (!framebuffer) return this._defaultStencilBits;
-    let bits = this._externalStencilBits.get(framebuffer);
-    if (bits === undefined) {
-      // An XR layer keeps its framebuffer format for its lifetime.
-      bits = this._getFramebufferStencilBits(framebuffer);
-      this._externalStencilBits.set(framebuffer, bits);
-    }
-    return bits;
+    return this._getMainFramebufferInfo().stencilBits;
+  }
+
+  getMainFrameBufferSamples(): number {
+    return this._getMainFramebufferInfo().samples;
   }
 
   activeRenderTarget(
@@ -653,7 +654,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._capability = new GLCapability(this);
     // Make sure the active texture in gl context is on default, because gl context may be used in other webgl renderer.
     gl.activeTexture(gl.TEXTURE0);
-    this._defaultStencilBits = gl.getContextAttributes()?.stencil ? this._getFramebufferStencilBits(null) : 0;
+    const attributes = gl.getContextAttributes();
+    this._defaultFramebufferInfo =
+      attributes?.stencil || attributes?.antialias ? this._readFramebufferInfo(null) : { stencilBits: 0, samples: 1 };
+    this._externalFramebufferInfo = new WeakMap();
     gl.clearStencil(0);
     gl.disable(gl.SCISSOR_TEST);
     this._scissorEnable = false;
@@ -748,13 +752,26 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
-  private _getFramebufferStencilBits(framebuffer: WebGLFramebuffer | null): number {
+  private _getMainFramebufferInfo(): FramebufferInfo {
+    const framebuffer = this._mainFrameBuffer;
+    if (!framebuffer) return this._defaultFramebufferInfo;
+    let info = this._externalFramebufferInfo.get(framebuffer);
+    if (!info) {
+      // XR layers keep the same attachment formats and sample count for their lifetime.
+      info = this._readFramebufferInfo(framebuffer);
+      this._externalFramebufferInfo.set(framebuffer, info);
+    }
+    return info;
+  }
+
+  private _readFramebufferInfo(framebuffer: WebGLFramebuffer | null): FramebufferInfo {
     const gl = this._gl;
     const previous = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer);
-    const bits = gl.getParameter(gl.STENCIL_BITS);
+    const stencilBits = gl.getParameter(gl.STENCIL_BITS);
+    const samples = gl.getParameter(gl.SAMPLES) || 1;
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous);
-    return bits;
+    return { stencilBits, samples };
   }
 
   private _disableScissorTest(): void {

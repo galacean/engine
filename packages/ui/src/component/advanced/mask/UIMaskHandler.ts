@@ -14,7 +14,7 @@ import {
   maskWriteStates
 } from "@galacean/engine";
 import type { MaskDrawState, MaskHandler, ModelMesh, RenderElement } from "@galacean/engine";
-import type { ResolvedUIMask } from "./ResolvedUIMask";
+import { cameraMaskEdgeTolerance, type ResolvedUIMask } from "./ResolvedUIMask";
 import { UIMaskPassPlan, type UIMaskDraw } from "./UIMaskPassPlan";
 import { UIMaskShaderData } from "./UIMaskShaderData";
 
@@ -25,6 +25,16 @@ const fragCoord = new Vector4();
 const maskMVP = new Matrix();
 const overlayVP = new Matrix();
 const compileMacros = new ShaderMacroCollection();
+
+/** A matching lower and upper edge include and exclude the same first pixel center. */
+function snappedEdge(edge: number, pixels: number): number {
+  if (edge <= -1 || pixels === 0) return -1;
+  if (edge >= 1) return 1;
+  const pixel = Math.floor((edge + 1) * 0.5 * pixels);
+  const center = (2 * pixel + 1) / pixels - 1;
+  const boundary = center + cameraMaskEdgeTolerance(center) >= edge ? pixel : pixel + 1;
+  return (2 * boundary) / pixels - 1;
+}
 
 /** @internal Selects the shader variant or renders the UI chain into its granted stencil bits. */
 export class UIMaskHandler implements MaskHandler {
@@ -58,7 +68,7 @@ export class UIMaskHandler implements MaskHandler {
     const mode = mask.passPlans?.[passIndex] ?? mask.forwardPlan;
     let data = mask.clip.shaderData;
     if (mode === UIMaskPassPlan.PreferStencil) {
-      if (!context.hasStencil) {
+      if (!context.hasStencil && !context.camera._globalShaderMacro.isEnable(overlayMacro)) {
         if (!this._warnedAttachment)
           Logger.warn("UI stencil clipping requires a stencil attachment on the camera render target.");
         this._warnedAttachment = true;
@@ -151,12 +161,25 @@ export class UIMaskHandler implements MaskHandler {
     compileMacros.clear();
     compileMacros.unionCollection(engine._macroCollection);
     if (plane) {
-      let vp = context.viewProjectionMatrix;
-      if (context.camera._globalShaderMacro.isEnable(overlayMacro)) {
-        vp = overlayVP.copyFrom(context.projectionMatrix);
-        vp.elements[12] = vp.elements[13] = -1;
+      const overlay = context.camera._globalShaderMacro.isEnable(overlayMacro);
+      if (plane.axisAligned && !overlay && context.singleSampleTarget) {
+        const { z: width, w: height } = context.pixelViewport;
+        const b = plane.bounds;
+        const left = snappedEdge(b.x, width);
+        const right = snappedEdge(b.z, width);
+        const bottom = snappedEdge(context.flipProjection ? -b.w : b.y, height);
+        const top = snappedEdge(context.flipProjection ? -b.y : b.w, height);
+        // The stencil writer has no depth test. axisAligned guarantees the entire plane passes depth clipping.
+        // prettier-ignore
+        maskMVP.set(right - left, 0, 0, 0, 0, top - bottom, 0, 0, 0, 0, 0, 0, left, bottom, 0, 1);
+      } else {
+        let vp = context.viewProjectionMatrix;
+        if (overlay) {
+          vp = overlayVP.copyFrom(context.projectionMatrix);
+          vp.elements[12] = vp.elements[13] = -1;
+        }
+        Matrix.multiply(vp, plane.world, maskMVP);
       }
-      Matrix.multiply(vp, plane.world, maskMVP);
       data.setMatrix("renderElement_MaskMVP", maskMVP);
       if (sprite) {
         compileMacros.enable(spriteMacro);

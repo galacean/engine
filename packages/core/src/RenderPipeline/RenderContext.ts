@@ -31,6 +31,11 @@ export class RenderContext {
   readonly pixelViewport = new Vector4(0, 0, 1, 1);
   private _projectionParams: Vector4 = new Vector4();
 
+  private _activeTarget: RenderTarget | null;
+  private _activeViewport: Vector4;
+  private _activeMipLevel: number;
+  private _activeFace?: TextureCubeFace;
+
   camera: Camera;
   virtualCamera: VirtualCamera;
 
@@ -40,6 +45,14 @@ export class RenderContext {
 
   /** Stencil capacity of the bound target. */
   stencilBits = 0;
+  /** Whether the bound target has a single coverage sample per pixel. */
+  get singleSampleTarget(): boolean {
+    return this.targetSamples === 1;
+  }
+
+  targetSamples = 0;
+  targetWidth = 0;
+  targetHeight = 0;
 
   get hasStencil(): boolean {
     return this.stencilBits > 0;
@@ -88,6 +101,10 @@ export class RenderContext {
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
   ) {
+    this._activeTarget = destination;
+    this._activeViewport = viewport;
+    this._activeMipLevel = mipLevel;
+    this._activeFace = faceIndex;
     const engine = this.camera.engine;
     // WebGL can present into an external framebuffer (e.g. XR) with its own dimensions.
     const rhi = engine._hardwareRenderer;
@@ -101,6 +118,12 @@ export class RenderContext {
       ? destination.height >> mipLevel
       : (rhi.getMainFrameBufferHeight?.() ?? rhi.gl.drawingBufferHeight);
     Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, this.flipProjection, this.pixelViewport);
+    this.targetWidth = bufferWidth;
+    this.targetHeight = bufferHeight;
+    this.targetSamples = destination
+      ? (destination._platformRenderTarget.samples ??
+        Math.min(destination.antiAliasing, rhi.capability.maxAntiAliasing))
+      : (rhi.getMainFrameBufferSamples?.() ?? 0);
     this.stencilBits = destination
       ? TextureUtils.getStencilBits(destination._depthFormat)
       : (rhi.getMainFrameBufferStencilBits?.() ?? 0);
@@ -112,6 +135,21 @@ export class RenderContext {
     } else {
       engine._macroCollection.enable(Engine._outputSRGBCorrectMacro);
     }
+  }
+
+  /** Bind a temporary buffer over the same pixel rectangle without transferring stencil ownership. */
+  bindMaskTarget(target: RenderTarget): void {
+    this.camera.engine._hardwareRenderer.activeRenderTarget(target, this._activeViewport, this.flipProjection);
+  }
+
+  restoreTargetAfterMask(): void {
+    this.camera.engine._hardwareRenderer.activeRenderTarget(
+      this._activeTarget,
+      this._activeViewport,
+      this.flipProjection,
+      this._activeMipLevel,
+      this._activeFace
+    );
   }
 
   garbageCollection(): void {

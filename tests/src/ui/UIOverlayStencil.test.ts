@@ -1,4 +1,12 @@
-import { Blitter, CameraClearFlags, Material, RenderBufferStoreAction, Shader, Texture2D } from "@galacean/engine-core";
+import {
+  Blitter,
+  CameraClearFlags,
+  Material,
+  RenderBufferStoreAction,
+  Shader,
+  Texture2D,
+  TextureFormat
+} from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, UICanvas } from "@galacean/engine-ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -120,6 +128,83 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     const finalTexture = blitSpy.mock.calls[blitSpy.mock.calls.length - 1][1];
     f.engine.destroy();
     expect(finalTexture.destroyed).toBe(true);
+  });
+
+  it.each([1, 0.5])("preserves multisample edges and color at image alpha %f", async (alpha) => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const { gl } = f.engine._hardwareRenderer;
+    f.engine.sceneManager.activeScene.background.solidColor.set(0, 0, 1, 1);
+    const { inner } = addTwoSpriteMask(f, f.ui, 112);
+    const image = addImage(f, inner.entity, 64, 64);
+    image.entity.transform.setRotation(0, 0, 25);
+    image.color.a = alpha;
+
+    const readEdges = (): number => {
+      const pixels = new Uint8Array(128 * 128 * 4);
+      gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const interiorRed = pixels[(64 * 128 + 64) * 4];
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 0 && pixels[i] < interiorRed) count++;
+      }
+      return count;
+    };
+    inner.enabled = false;
+    render(f);
+    expect(gl.getParameter(gl.STENCIL_BITS)).toBe(0);
+    expect(gl.getParameter(gl.SAMPLES)).toBeGreaterThan(1);
+    const directEdges = readEdges();
+    expect(directEdges).toBeGreaterThan(0);
+    const directColor = pixel(f, 64, 64);
+
+    inner.enabled = true;
+    const blit = vi.spyOn(Blitter, "blitTexture");
+    render(f);
+    expect(readEdges()).toBe(directEdges);
+    expect(pixel(f, 64, 64)).toEqual(directColor);
+    expect(blit).not.toHaveBeenCalled();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("shares a matching multisample stencil layer only across receivers of the same clip", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const { gl } = f.engine._hardwareRenderer;
+    const { outer, inner } = addTwoSpriteMask(f, f.ui, 72);
+    outer.entity.transform.setRotation(0, 0, 24);
+    inner.entity.transform.setRotation(0, 0, -48);
+    addImage(f, inner.entity, 120, 120);
+    const blit = vi.spyOn(Blitter, "blitTexture");
+    const finish = vi.spyOn(f.engine._hardwareRenderer, "finishRenderTarget");
+    const samples = gl.getParameter(gl.SAMPLES);
+    expect(samples).toBeGreaterThan(1);
+
+    const shared = addImage(f, inner.entity, 120, 120);
+    shared.enabled = false;
+    const nested = addMask(inner.entity, 12, 12);
+    addImage(f, nested.entity, 120, 120);
+    render(f);
+    // Each receiver has its own exact clip, although both descend from the outer mask.
+    expect(blit).not.toHaveBeenCalled();
+
+    shared.enabled = true;
+    render(f);
+    expect(blit).toHaveBeenCalledTimes(1);
+    expect(finish).toHaveBeenCalledWith(
+      expect.objectContaining({ _depthFormat: TextureFormat.Stencil, antiAliasing: samples }),
+      RenderBufferStoreAction.Resolve,
+      RenderBufferStoreAction.Discard
+    );
+    const pixels = new Uint8Array(128 * 128 * 4);
+    gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    expect(pixels.some((v, i) => i % 4 === 0 && v > 0 && v < 255)).toBe(true);
+    expect(pixel(f, 64, 64)[0]).toBe(255);
+    expect(pixel(f, 10, 10)[0]).toBe(0);
+
+    shared.enabled = false;
+    blit.mockClear();
+    render(f);
+    expect(blit).not.toHaveBeenCalled();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
   it("preserves destination color and draw order between stencil groups", async () => {

@@ -3,6 +3,8 @@ import type { Engine } from "../Engine";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import type { ShaderData, ShaderMacro, ShaderPass } from "../shader";
 import { RenderStateElementKey } from "../shader/enums/RenderStateElementKey";
+import type { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
+import type { ShaderProgram } from "../shader/ShaderProgram";
 import type { RenderContext } from "./RenderContext";
 import type { RenderElement } from "./RenderElement";
 import { MaskType } from "./enums/MaskType";
@@ -14,6 +16,7 @@ export interface MaskDrawState {
   renderStates?: RenderStateElementMap;
   shaderData?: ShaderData;
   shaderMacro?: ShaderMacro;
+  draw?(context: RenderContext, element: RenderElement, program: ShaderProgram): void;
 }
 
 /** @internal One instance per scene and renderer mask type. */
@@ -23,7 +26,8 @@ export interface MaskHandler {
     context: RenderContext,
     element: RenderElement,
     passIndex: number,
-    availableStencilBits: number
+    availableStencilBits: number,
+    macros: ShaderMacroCollection
   ): MaskDrawState | false | undefined;
   /** The previous stencil owner has released the attachment before this call. */
   drawStencil(context: RenderContext, stage: string, element: RenderElement, bits: number): void;
@@ -65,7 +69,8 @@ export class MaskManager {
     stage: string,
     element: RenderElement,
     pass: ShaderPass,
-    passIndex: number
+    passIndex: number,
+    macros: ShaderMacroCollection
   ): MaskDrawState | false | undefined {
     let draw: MaskDrawState | undefined;
     const type = element.component._maskType;
@@ -73,7 +78,7 @@ export class MaskManager {
       const handler = this.getMaskHandler(type);
       const availableBits =
         ((1 << Math.min(context.stencilBits, 8)) - 1) & ~context.stencilAttachment.materialWriteMask;
-      const prepared = handler.prepare(context, element, passIndex, availableBits);
+      const prepared = handler.prepare(context, element, passIndex, availableBits, macros);
       if (prepared === false) return false;
       draw = prepared;
       if (draw?.stencilBits) {
@@ -93,10 +98,12 @@ export class MaskManager {
   /** Ordinary draws and shader-clipped draws both use their material's stencil state. */
   _prepareMaterialStencil(context: RenderContext, stage: string, pass: ShaderPass, data: ShaderData): void {
     if (!this._stencilOwner) return;
-    const enabled = pass._renderStateDataMap[RenderStateElementKey.StencilStateEnabled];
-    if (enabled ? data.getFloat(enabled) : pass._renderState.stencilState.enabled) {
-      this._releaseStencil(context, stage);
-    }
+    const state = pass._renderState.stencilState;
+    const bindings = pass._renderStateDataMap;
+    const enabled = bindings[RenderStateElementKey.StencilStateEnabled];
+    if (!(enabled ? data.getFloat(enabled) : state.enabled)) return;
+    state._applyShaderDataValue(bindings, data);
+    if (state._getReadMask() || state._getWriteMask()) this._releaseStencil(context, stage);
   }
 
   /** Finish while the retained attachment and its view are still bound. */

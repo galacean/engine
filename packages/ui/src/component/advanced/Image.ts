@@ -296,7 +296,8 @@ export class Image extends UIRenderer implements ISpriteRenderer {
         this._dirtyUpdateFlag |= ImageUpdateFlags.WorldVolumeAndUV;
         break;
       case SpriteModifyFlags.atlasRegion:
-        this._dirtyUpdateFlag |= ImageUpdateFlags.UV;
+        this._dirtyUpdateFlag |=
+          this._drawMode === SpriteDrawMode.Tiled ? ImageUpdateFlags.WorldVolumeUVAndColor : ImageUpdateFlags.UV;
         break;
       case SpriteModifyFlags.destroy:
         this.sprite = null;

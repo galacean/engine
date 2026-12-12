@@ -27,7 +27,8 @@ function countBatches(elements: any[]): number {
     const b = elements[i];
     const at = a.texture ? a.texture.instanceId : 0;
     const bt = b.texture ? b.texture.instanceId : 0;
-    if (a.material.instanceId !== b.material.instanceId || at !== bt || a._mask?.clip.id !== b._mask?.clip.id) batches++;
+    if (a.material.instanceId !== b.material.instanceId || at !== bt || a._mask?.clip.id !== b._mask?.clip.id)
+      batches++;
   }
   return batches;
 }
@@ -160,6 +161,28 @@ describe("UIBatchSorter", () => {
     expect(countBatches(sorted)).toBe(4);
   });
 
+  it("preserves every overlapping pair in a shuffled layout with different textures and masks", () => {
+    let seed = 19;
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+    const items = Array.from({ length: 64 }, (_, i) => {
+      const x = random() % 43,
+        y = random() % 47;
+      return fakeElement(1, i % 3, rect(x, y, x + 13, y + 13), { id: i % 4 });
+    });
+    const sorted = items.slice();
+    UIBatchSorter.sort(sorted);
+    const order = new Map(sorted.map((element, i) => [element, i]));
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i].component._projectedBounds;
+      for (let j = i + 1; j < items.length; j++) {
+        const b = items[j].component._projectedBounds;
+        if (a.x < b.z && a.z > b.x && a.y < b.w && a.w > b.y) {
+          expect(order.get(items[i])).toBeLessThan(order.get(items[j])!);
+        }
+      }
+    }
+  });
+
   it("batches alternating textures of edge-adjacent tiles in two draws", () => {
     const tiles = [1, 2, 1, 2].map((texture, i) => fakeElement(1, texture, rect(i * 50, 0, (i + 1) * 50, 50)));
     UIBatchSorter.sort(tiles);
@@ -199,17 +222,52 @@ it("keeps sorting the canvas when a material imports the built-in UI pass", asyn
   expect(canvas._batchedRenderElements).toHaveLength(3);
 });
 
+it("keeps axis-aligned camera frustum boundaries inclusive after a camera move", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  const camera = f.root.findByName("camera")!.getComponent(Camera)!;
+  const image = addImage(f, f.ui, 20, 20, 74);
+  const canvas = f.ui.getComponent(UICanvas)!;
+  render(f);
+  expect(canvas._renderElements).toHaveLength(1);
+  camera.entity.transform.position.x -= 1;
+  render(f);
+  expect(canvas._renderElements).toHaveLength(0);
+  camera.entity.transform.position.x += 1;
+  image.entity.transform.position.z = 20;
+  render(f);
+  expect(canvas._renderElements).toHaveLength(0);
+});
+
+it("keeps earlier camera draws in the same sort space as a masked draw", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  const back = addImage(f, f.ui, 40, 40);
+  const middle = addImage(f, f.ui, 40, 40);
+  const texture = new Texture2D(f.engine, 1, 1);
+  texture.setPixelBuffer(new Uint8Array([255, 255, 255, 255]));
+  middle.sprite = new Sprite(f.engine, texture);
+  const mask = addMask(f.ui, 20, 20);
+  const front = addImage(f, mask.entity, 40, 40);
+  render(f);
+  const order = f.ui.getComponent(UICanvas)!._renderElements.map((element) => element.component.instanceId);
+  expect(order).toEqual([back.instanceId, middle.instanceId, front.instanceId]);
+});
+
 it("keeps spatial sorting for 1024 ordinary images with frustum culling disabled", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace);
   f.root.findByName("camera")!.getComponent(Camera)!.enableFrustumCulling = false;
+  const texture = new Texture2D(f.engine, 1, 1);
+  texture.setPixelBuffer(new Uint8Array([255, 255, 255, 255]));
+  const alternate = new Sprite(f.engine, texture);
   for (let i = 0; i < 1024; i++) {
     const image = addImage(f, f.ui, 2, 2, 4 * (i % 32) - 62);
+    if (i % 2) image.sprite = alternate;
     image.entity.transform.position.y = 4 * Math.floor(i / 32) - 62;
   }
   render(f);
   const canvas = f.ui.getComponent(UICanvas)!;
   const elements = canvas._renderElements.slice();
   expect(elements).toHaveLength(1024);
+  expect(canvas._batchedRenderElements).toHaveLength(2);
   // Replay the grid search using the coplanar bounds prepared by this camera.
   const sorter = UIBatchSorter as unknown as { _rectOverlap(a: Vector4, b: Vector4): boolean };
   const overlaps = sorter._rectOverlap;
