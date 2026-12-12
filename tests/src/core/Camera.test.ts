@@ -1,8 +1,12 @@
 import {
   Camera,
   CameraClearFlags,
+  DepthTextureMode,
   Entity,
   Layer,
+  MeshRenderer,
+  PBRMaterial,
+  PrimitiveMesh,
   ReplacementFailureStrategy,
   Shader,
   ShaderLanguage,
@@ -138,6 +142,82 @@ describe("camera test", function () {
     } finally {
       spy.mockRestore();
       camera.enableHDR = false;
+    }
+  });
+
+  it("runs screen-space ambient occlusion only for cameras that enable it", () => {
+    const scene = camera.scene!;
+    const main = scene.createRootEntity("SAO camera").addComponent(Camera);
+    const ui = scene.createRootEntity("UI camera").addComponent(Camera);
+    ui.cullingMask = Layer.Nothing;
+    const model = scene.createRootEntity("PBR model");
+    model.transform.setPosition(0, 0, -5);
+    const renderer = model.addComponent(MeshRenderer);
+    const material = new PBRMaterial(engine);
+    renderer.mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+    renderer.setMaterial(material);
+    const forward = material.shader.subShaders[0].passes.find(
+      (pass) => pass.getTagValue("pipelineStage") === "Forward"
+    )!;
+    const getForwardProgram = vi.spyOn(forward, "_getShaderProgram");
+    const mainDepthPass = main._renderPipeline["_depthOnlyPass"];
+    const mainSaoPass = main._renderPipeline["_saoPass"];
+    const uiPipeline = ui._renderPipeline;
+    const mainDepth = vi.spyOn(mainDepthPass, "onRender");
+    const mainSao = vi.spyOn(mainSaoPass, "onRender");
+    const uiDepth = vi.spyOn(uiPipeline["_depthOnlyPass"], "onRender");
+    const uiSao = vi.spyOn(uiPipeline["_saoPass"], "onRender");
+    const macro = "CAMERA_ENABLE_AMBIENT_OCCLUSION";
+    const aoTexture = Camera._cameraAOTextureProperty;
+    const white = engine._basicResources.whiteTexture2D;
+    const intensity = scene.ambientOcclusion.intensity;
+
+    try {
+      expect(ui.enableAmbientOcclusion).toBe(false);
+      main.enableAmbientOcclusion = true;
+      main.render();
+      ui.render();
+
+      expect(mainDepth).toHaveBeenCalledTimes(1);
+      expect(mainSao).toHaveBeenCalledTimes(1);
+      expect(uiDepth).not.toHaveBeenCalled();
+      expect(uiSao).not.toHaveBeenCalled();
+      expect(main.shaderData.getMacros().map(({ name }) => name)).toContain(macro);
+      expect(ui.shaderData.getMacros().map(({ name }) => name)).not.toContain(macro);
+      expect(main.shaderData.getTexture(aoTexture)).toBe(mainSaoPass["_saoRenderTarget"]!.getColorTexture());
+      const aoProgram = getForwardProgram.mock.results.at(-1)!.value;
+      expect(aoProgram.isValid).toBe(true);
+      expect(aoProgram.cameraUniformBlock.textureUniforms.map(({ name }) => name)).toContain(aoTexture.name);
+
+      scene.ambientOcclusion.intensity = 0;
+      main.render();
+
+      expect(mainDepth).toHaveBeenCalledTimes(1);
+      expect(mainSao).toHaveBeenCalledTimes(1);
+      expect(mainDepthPass.renderTarget).toBeNull();
+      expect(mainSaoPass["_saoRenderTarget"]).toBeNull();
+      expect(mainSaoPass["_blurRenderTarget"]).toBeNull();
+      expect(main.shaderData.getMacros().map(({ name }) => name)).toContain(macro);
+      expect(main.shaderData.getTexture(aoTexture)).toBe(white);
+      expect(getForwardProgram.mock.results.at(-1)!.value).toBe(aoProgram);
+
+      main.depthTextureMode = DepthTextureMode.PrePass;
+      main.enableAmbientOcclusion = false;
+      main.render();
+
+      expect(mainDepth).toHaveBeenCalledTimes(2);
+      expect(mainSao).toHaveBeenCalledTimes(1);
+      expect(main.shaderData.getMacros().map(({ name }) => name)).not.toContain(macro);
+      expect(main.shaderData.getTexture(aoTexture)).toBeNull();
+      const plainProgram = getForwardProgram.mock.results.at(-1)!.value;
+      expect(plainProgram.isValid).toBe(true);
+      expect(plainProgram.cameraUniformBlock.textureUniforms.map(({ name }) => name)).not.toContain(aoTexture.name);
+    } finally {
+      getForwardProgram.mockRestore();
+      scene.ambientOcclusion.intensity = intensity;
+      main.entity.destroy();
+      ui.entity.destroy();
+      model.destroy();
     }
   });
 

@@ -1,6 +1,7 @@
 import "@galacean/engine-loader";
 import {
   AssetPromise,
+  AssetType,
   BackgroundTextureFillMode,
   BackgroundMode,
   Camera,
@@ -547,6 +548,30 @@ describe("SceneParser v2 entity tree", () => {
     expect(scene.rootEntities[1].name).to.equal("Root2");
     expect(scene.rootEntities[0].childCount).to.equal(1);
     expect(scene.rootEntities[0].children[0].name).to.equal("Child");
+  });
+
+  it("migrates legacy scene AO to loaded cameras without an explicit setting", async () => {
+    const data = createSceneData(
+      [
+        { name: "Root", components: [0], children: [1] },
+        { name: "UI", components: [1] }
+      ],
+      [{ type: "Camera" }, { type: "Camera", props: { enableAmbientOcclusion: false } }],
+      [0]
+    );
+    data.scene.ambientOcclusion = { enabledAmbientOcclusion: true };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+
+    try {
+      const scene = await engine.resourceManager.load<Scene>({ url, type: AssetType.Scene });
+      const root = scene.rootEntities[0];
+      expect(root.getComponent(Camera)!.enableAmbientOcclusion).toBe(true);
+      expect(root.children[0].getComponent(Camera)!.enableAmbientOcclusion).toBe(false);
+      expect(root.createChild("New camera").addComponent(Camera).enableAmbientOcclusion).toBe(false);
+      scene.destroy();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   });
 
   it("notifies the parser when a nested prefab entity is created", async () => {
@@ -1303,7 +1328,6 @@ describe("applySceneData scene property parsing", () => {
         rootEntities: [0],
         background: { mode: BackgroundMode.SolidColor, color: [0, 0, 0, 1] },
         ambientOcclusion: {
-          enabledAmbientOcclusion: true,
           intensity: 0.8,
           radius: 0.5,
           bias: 0.02,
@@ -1318,7 +1342,6 @@ describe("applySceneData scene property parsing", () => {
     );
 
     const ao = scene.ambientOcclusion;
-    expect(ao.enabled).to.equal(true);
     expect(ao.intensity).to.equal(0.8);
     expect(ao.radius).to.equal(0.5);
     expect(ao.bias).to.equal(0.02);
@@ -1364,6 +1387,6 @@ describe("applySceneData scene property parsing", () => {
 
     expect(scene.castShadows).to.equal(true);
     expect(scene.fogMode).to.equal(FogMode.None);
-    expect(scene.ambientOcclusion.enabled).to.equal(false);
+    expect(scene.ambientOcclusion.intensity).to.equal(1);
   });
 });
