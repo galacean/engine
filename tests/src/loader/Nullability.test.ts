@@ -14,7 +14,7 @@ describe("glTF nullable data", () => {
     const restorer = new GLTFContentRestorer({} as GLTFResource);
     const info = new BufferDataRestoreInfo(new RestoreDataAccessor(undefined, Float32Array, undefined, 6));
 
-    expect(Array.from(await restorer["_getBufferData"]([], info))).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(Array.from(await restorer["_getBufferData"]([], info, new Map()))).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   it("applies sparse values to a zero-filled accessor and accepts buffer index zero", async () => {
@@ -31,13 +31,13 @@ describe("glTF nullable data", () => {
       new RestoreDataAccessor(valuesView, Float32Array, 0, 3)
     );
 
-    expect(Array.from(await restorer["_getBufferData"]([indices.buffer, values.buffer], info))).toEqual([
+    expect(Array.from(await restorer["_getBufferData"]([indices.buffer, values.buffer], info, new Map()))).toEqual([
       0, 0, 0, 2, 3, 4
     ]);
 
     const backedView = { buffer: 0, byteOffset: 0, byteLength: values.byteLength };
     const backed = new BufferDataRestoreInfo(new RestoreDataAccessor(backedView, Float32Array, 0, 3));
-    expect(Array.from(await restorer["_getBufferData"]([values.buffer], backed))).toEqual([2, 3, 4]);
+    expect(Array.from(await restorer["_getBufferData"]([values.buffer], backed, new Map()))).toEqual([2, 3, 4]);
   });
 
   it.each([

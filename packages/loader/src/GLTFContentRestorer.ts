@@ -23,29 +23,24 @@ import { KTX2Loader } from "./ktx2/KTX2Loader";
  */
 export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
   isGLB: boolean;
-  bufferRequests: (BufferRequestInfo | undefined)[] = [];
+  bufferRequests: BufferRequestInfo[] = [];
   glbBufferSlices: Vector2[] = [];
   bufferTextures: BufferTextureRestoreInfo[] = [];
   meshes: ModelMeshRestoreInfo[] = [];
 
   override restoreContent(): AssetPromise<GLTFResource> {
     return new AssetPromise((resolve, reject) => {
-      const bufferRequests = this.bufferRequests;
-      const bufferRequestCount = bufferRequests.length;
-      const bufferPromises = new Array<Promise<ArrayBuffer> | undefined>(bufferRequestCount);
-      for (let i = 0; i < bufferRequestCount; i++) {
-        const bufferRequestInfo = bufferRequests[i];
-        bufferPromises[i] = bufferRequestInfo
-          ? request<ArrayBuffer>(bufferRequestInfo.url, bufferRequestInfo.config)
-          : undefined;
-      }
-
-      Promise.all(bufferPromises)
-        .then((buffers: (ArrayBuffer | undefined)[]) => {
+      // Unrequested buffers (e.g. meshopt fallbacks) stay as holes so indices keep matching glTF buffers
+      Promise.all(
+        this.bufferRequests.map((bufferRequestInfo) => {
+          return request<ArrayBuffer>(bufferRequestInfo.url, bufferRequestInfo.config);
+        })
+      )
+        .then((buffers: ArrayBuffer[]) => {
           // Buffer parse
           if (this.isGLB) {
             const glbBufferSlice = this.glbBufferSlices;
-            const bigBuffer = buffers[0]!;
+            const bigBuffer = buffers[0];
             const bufferCount = glbBufferSlice.length;
             buffers.length = bufferCount;
             for (let i = 0; i < bufferCount; i++) {
@@ -54,36 +49,35 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
             }
           }
 
-          const bufferViewCache = new Map<IBufferView, Promise<Uint8Array>>();
-
           // Restore texture
-          Promise.all(
+          AssetPromise.all(
             this.bufferTextures.map((textureRestoreInfo) => {
               const { bufferView } = textureRestoreInfo;
+              const buffer = buffers[bufferView.buffer];
+              const bufferData = new Uint8Array(buffer, bufferView.byteOffset ?? 0, bufferView.byteLength);
               const texture = textureRestoreInfo.texture;
-              return this._getBufferViewData(buffers, bufferView, bufferViewCache).then((bufferData) => {
-                if (textureRestoreInfo.mimeType === "image/ktx2") {
-                  return KTX2Loader._parseBuffer(bufferData, texture.engine).then(({ result }) => {
-                    const { faces } = result;
-                    const mipmaps = faces[0];
-                    for (let i = 0; i < mipmaps.length; i++) {
-                      texture.setPixelBuffer(mipmaps[i].data, i);
-                    }
-                  });
-                } else {
-                  return ImageDecoder._decode(bufferData, this.resource.url, textureRestoreInfo.mimeType).then(
-                    (image) => {
-                      texture.setImageSource(image);
-                      texture.generateMipmaps();
-                    }
-                  );
-                }
-              });
+              if (textureRestoreInfo.mimeType === "image/ktx2") {
+                return KTX2Loader._parseBuffer(bufferData, texture.engine).then(({ result }) => {
+                  const { faces } = result;
+                  const mipmaps = faces[0];
+                  for (let i = 0; i < mipmaps.length; i++) {
+                    texture.setPixelBuffer(mipmaps[i].data, i);
+                  }
+                });
+              } else {
+                return ImageDecoder._decode(bufferData, this.resource.url, textureRestoreInfo.mimeType).then(
+                  (image) => {
+                    texture.setImageSource(image);
+                    texture.generateMipmaps();
+                  }
+                );
+              }
             })
           )
-            .then(() =>
-              // Restore mesh
-              Promise.all(
+            .then(() => {
+              // Restore mesh, decoding each meshopt bufferView once for all accessors that share it
+              const bufferViewCache = new Map<IBufferView, Promise<Uint8Array>>();
+              return Promise.all(
                 this.meshes.map(async (meshInfo) => {
                   const mesh = meshInfo.mesh;
                   for (const bufferRestoreInfo of meshInfo.vertexBuffers) {
@@ -134,23 +128,19 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
                   }
                   mesh.uploadData(true);
                 })
-              )
-            )
+              );
+            })
             .then(() => {
-              bufferViewCache.clear();
               resolve(this.resource);
             })
-            .catch((e) => {
-              bufferViewCache.clear();
-              reject(e);
-            });
+            .catch(reject);
         })
         .catch(reject);
     });
   }
 
   private _getBufferViewData(
-    buffers: (ArrayBuffer | undefined)[],
+    buffers: ArrayBuffer[],
     bufferView: IBufferView,
     cache: Map<IBufferView, Promise<Uint8Array>>
   ): Promise<Uint8Array> {
@@ -158,13 +148,13 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
     if (!promise) {
       const meshopt = bufferView.extensions?.EXT_meshopt_compression as IEXTMeshoptCompressionSchema | undefined;
       if (meshopt) {
-        const sourceBuffer = buffers[meshopt.buffer]!;
+        const sourceBuffer = buffers[meshopt.buffer];
         const sourceBytes = new Uint8Array(sourceBuffer, meshopt.byteOffset ?? 0, meshopt.byteLength);
         promise = getMeshoptDecoder().then((decoder) =>
           decoder.decodeGltfBuffer(meshopt.count, meshopt.byteStride, sourceBytes, meshopt.mode, meshopt.filter)
         );
       } else {
-        const buffer = buffers[bufferView.buffer]!;
+        const buffer = buffers[bufferView.buffer];
         promise = Promise.resolve(new Uint8Array(buffer, bufferView.byteOffset ?? 0, bufferView.byteLength));
       }
       cache.set(bufferView, promise);
@@ -173,9 +163,9 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
   }
 
   private async _getBufferData(
-    buffers: (ArrayBuffer | undefined)[],
+    buffers: ArrayBuffer[],
     restoreInfo: BufferDataRestoreInfo,
-    bufferViewCache: Map<IBufferView, Promise<Uint8Array>> = new Map()
+    bufferViewCache: Map<IBufferView, Promise<Uint8Array>>
   ): Promise<TypedArray> {
     const main = restoreInfo.main;
     let data: TypedArray;
