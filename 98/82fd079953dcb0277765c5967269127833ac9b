@@ -1,0 +1,20 @@
+tests/src/core/lighting/ScreenSpaceReflection.test.ts
+  s_2f6fe904c002e3::t_fa49958ba75140 777
+  s_2f6fe904c002e3::t_fc93f59b905292 780
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9882fd079953dcb0277765c5967269127833ac9b",
+  "prompts": {},
+  "sessions": {
+    "s_2f6fe904c002e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216ba-e901-7c62-b178-dfd0f67d14d8",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  h_ddbf152d31b140 82-84,88,185,293-307,314-316,318,320,325,328,403,422-424,465-470,532-541,650-652,655-657,664-669
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  h_ddbf152d31b140 665-667,756-843
+packages/ai-chat/tests/agent-worker-preflight.spec.ts
+  h_ddbf152d31b140 153-158,161,168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "989e2131fd6ea19a3af9938f3f02a18d4914d41a",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

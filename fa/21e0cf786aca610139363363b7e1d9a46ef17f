@@ -1,0 +1,16 @@
+packages/world-planning/src/spatial/runtime/PlanningWaterPublication.ts
+  h_433b01aec45ff7 36,38-44,47-58,60-61,64,374
+packages/world-planning/tests/PlanningWaterPublication.spec.ts
+  h_433b01aec45ff7 156-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa21e0cf786aca610139363363b7e1d9a46ef17f",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

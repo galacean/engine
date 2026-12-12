@@ -1,0 +1,44 @@
+packages/shader-compiler/src/bundler/precompile.ts
+  s_c8cebd5c74180d::t_4274e9cb603d22 232-233,250,257-264
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_5afd181e9a15d1 1,6-17,20,30-53
+packages/shader/src/ShaderLibrary/PostProcess/FinalSRGB.glsl
+  s_c8cebd5c74180d::t_4274e9cb603d22 11-19
+packages/shader-compiler/src/codeGen/GLES300.ts
+  s_c8cebd5c74180d::t_4274e9cb603d22 53
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  s_c8cebd5c74180d::t_4274e9cb603d22 18
+packages/shader/src/Shaders/PostProcess/Uber.shader
+  s_c8cebd5c74180d::t_4274e9cb603d22 9
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_26465d0d04be71 1,45,79,101,109-113,115
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_26465d0d04be71 45,50-52,54,57-59
+docs/en/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_0432cb37fb2c3c 94,96
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_26465d0d04be71 5,20-22
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_c8cebd5c74180d::t_4274e9cb603d22 55,60,71-72,79,81-82
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_0c588aa7b7bee3 44-47,94,97,118,231,409,426,429-430,432-434,436-439,442,444,463-464,467-468,478-479,481-482,490,537,540-542
+  s_c8cebd5c74180d::t_0432cb37fb2c3c 226,445-449,465-466,469-477
+docs/zh/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_0432cb37fb2c3c 94,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d0f8d06cda98c69729ee270152447717dca698cd",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+packages/core/src/Camera.ts
+  s_824aaacca9b3a9::t_06688015442a87 22,50,135-136,401,403-417,419
+  s_824aaacca9b3a9::t_ab6b26fe101377 402
+  s_1ed1c5e2854986::t_447293ea77b83e 418,420
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  s_824aaacca9b3a9::t_06688015442a87 418,466
+packages/core/src/lighting/ambientOcclusion/AmbientOcclusion.ts
+  s_824aaacca9b3a9::t_06688015442a87 51
+packages/loader/src/SceneLoader.ts
+  s_824aaacca9b3a9::t_06688015442a87 5,155-165
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_824aaacca9b3a9::t_06688015442a87 149,151
+packages/loader/src/schema/SceneSchema.ts
+  s_824aaacca9b3a9::t_06688015442a87 49
+packages/shader/src/ShaderLibrary/PBR/LightIndirectFunctions.glsl
+  s_824aaacca9b3a9::t_06688015442a87 38,44
+tests/src/loader/SceneFormatV2.test.ts
+  s_824aaacca9b3a9::t_ab6b26fe101377 4,553-554,559-576,1390
+  s_824aaacca9b3a9::t_a312064f4c1a56 555-558
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_824aaacca9b3a9::t_06688015442a87 105-106,108-109,194,197-198
+packages/shader-compiler/src/bundler/precompile.ts
+  s_824aaacca9b3a9::t_b4d62cb8927540 116,232-233,250-252,261-263
+e2e/case/camera-ssao.ts
+  s_824aaacca9b3a9::t_06688015442a87 41
+packages/core/src/Scene.ts
+  s_824aaacca9b3a9::t_06688015442a87 60-61,63
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_824aaacca9b3a9::t_06688015442a87 718,730
+tests/src/core/Camera.test.ts
+  s_824aaacca9b3a9::t_ab6b26fe101377 4,148-152,165,168-186,191-196,200-201,203-211,215,217-219
+  s_824aaacca9b3a9::t_b4d62cb8927540 7-9,153-158,162,188-190,202,212-214,216,220
+  s_824aaacca9b3a9::t_2a7e7e499a4a56 159-161
+  s_824aaacca9b3a9::t_a312064f4c1a56 163-164,166-167,187,197-199
+  s_824aaacca9b3a9::t_9cf58d44f7a472 221-223
+packages/core/src/env-probe/CubeProbe.ts
+  s_824aaacca9b3a9::t_06688015442a87 30-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4839f154b2624ae503852e454f98003d8d2b41b5",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_824aaacca9b3a9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23088-f67b-70c3-ba5d-946f9bb5ac8b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

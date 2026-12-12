@@ -1,0 +1,60 @@
+packages/core/src/physics/BoxCollider.ts
+  s_2180d985f4e67c::t_8783796ae293d1 40-44
+  s_2180d985f4e67c::t_0979780e1056ff 45
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_0979780e1056ff 53-60
+  s_2180d985f4e67c::t_fc03938aca8f03 13-16
+  s_2180d985f4e67c::t_bdfe9490c01f5e 18-22
+  s_2180d985f4e67c::t_e5f8a67ad9bdb6 17,23-24
+tests/src/core/physics/Rigidbody.test.ts
+  s_2180d985f4e67c::t_89c0a240746b72 775-795
+packages/core/src/physics/PhysicsScene.ts
+  s_2180d985f4e67c::t_62ca9a6c31dc98 285,858-862,949,987-988
+  s_2180d985f4e67c::t_3e50252084cae7 598,780
+  s_2180d985f4e67c::t_890a83519a90ee 885-887
+  s_2180d985f4e67c::t_4c9074ff0ffa98 158
+  s_2180d985f4e67c::t_47cf84297abf58 937,953,1019-1024,1038-1039
+  s_2180d985f4e67c::t_ec10a4cf9bb246 161-162,167,169,321,920,948
+packages/design/src/physics/IPhysicsEvents.ts
+  s_2180d985f4e67c::t_bf3857200b7bc4 5-7
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_fc03938aca8f03 436
+packages/core/src/physics/joint/Joint.ts
+  s_2180d985f4e67c::t_349967f6e5be22 24-29,128,131,145,148,162,176,190,204,210,341-348,356-362
+  s_2180d985f4e67c::t_010f4d53b8fd37 363
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_2180d985f4e67c::t_4f5a61224dc056 649,651
+  s_2180d985f4e67c::t_668c00386e9a12 508
+packages/core/src/physics/joint/HingeJoint.ts
+  s_2180d985f4e67c::t_349967f6e5be22 185
+packages/core/src/physics/Rigidbody.ts
+  s_2180d985f4e67c::t_57d1b4e78b44ee 51,53,357,503,519,571-572,745-754,844-845,912,928,936
+  s_2180d985f4e67c::t_daa134f9382f5e 448,911,927,935
+  s_2180d985f4e67c::t_890a83519a90ee 709
+  s_2180d985f4e67c::t_bacce0618453d6 201-203,231,239,539
+packages/design/src/physics/IDynamicActor.ts
+  s_2180d985f4e67c::t_daa134f9382f5e 7
+packages/core/src/physics/joint/SpringJoint.ts
+  s_2180d985f4e67c::t_349967f6e5be22 26,40,54,68,82
+packages/core/src/physics/CharacterController.ts
+  s_2180d985f4e67c::t_fc03938aca8f03 154,181-185,201
+  s_2180d985f4e67c::t_8789b1ae18167d 191,200
+  s_2180d985f4e67c::t_a34b69b1ec697a 196,228,234
+  s_2180d985f4e67c::t_8783796ae293d1 189-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e14ad8d11411fa0a1fa9422a1709db076483aa45",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

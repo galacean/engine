@@ -1,0 +1,23 @@
+world/demos/seed-world/main.ts
+  s_76cb5707b43ecb::t_d97dfe6276df3b 2
+world/demos/seed-world/src/installAbortSignalCompat.ts
+  s_76cb5707b43ecb::t_9d7704bd8dd67e 1-77
+world/tests/seed-world/AbortSignalCompat.spec.ts
+  s_76cb5707b43ecb::t_0cba2588652b05 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "baa15647e44df075f974a16ad17e7ab487a08425",
+  "prompts": {},
+  "sessions": {
+    "s_76cb5707b43ecb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f10-af84-7c50-9d53-4087268aa316",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

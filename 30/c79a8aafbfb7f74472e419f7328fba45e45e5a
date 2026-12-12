@@ -1,0 +1,50 @@
+packages/terrain/src/data/seed-world/public/Shader/Grass.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/shaders/Surface.shader
+  h_171a11afaf879a 22-24,99
+packages/terrain/src/shaders/shared/FoliageLighting.glsl
+  h_171a11afaf879a 4-9,13-67,96-99,198-256,293-296,308-314,318-319,338-364,366,370-401,416-419,428-432
+packages/terrain/src/shaders/shared/TerrainLayerEvaluation.glsl
+  h_171a11afaf879a 125,134,262,308,335-351,555,557-558,564,594-604,611-619,656,658,663,686,690-699,705,707-714,719-722
+packages/terrain/src/shaders/surface/SurfaceCoverage.glsl
+  h_171a11afaf879a 8-18,22-26,58,60-61,69-70,83,88,96,99-100,107,111,113-141,144-145,147-182,184,193-196,198-247,264-278,285,290-306,308-324,327-345,348-349,351-357,376
+packages/terrain/src/shaders/surface/SurfaceEvaluation.glsl
+  h_171a11afaf879a 11,20-22,25-26,38-42,44-46,61,97-107,159,166-169,174-178
+packages/terrain/src/shaders/surface/SurfaceProjection.glsl
+  h_171a11afaf879a 24-30,33-34,37-62,66-67,70-91
+packages/terrain/src/surface/SurfaceShader.ts
+  h_171a11afaf879a 19,29
+packages/world-planning/src/integrations/terrain/rock-formation/View.ts
+  h_171a11afaf879a 90,110-111,184-185,187
+packages/world-planning/src/runtime/SeedWorldPanoramaVistaRuntime.ts
+  h_171a11afaf879a 92
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  h_171a11afaf879a 337-343
+packages/world-planning/src/spatial/WorldTemplateArtDirection.ts
+  h_171a11afaf879a 769-770
+packages/world-planning/src/spatial/WorldTemplateCatalog.ts
+  h_171a11afaf879a 17-18
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_171a11afaf879a 2429-2432
+world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
+  h_171a11afaf879a 444-452,486
+world/tests/seed-world/TerrainFarShader.spec.ts
+  h_171a11afaf879a 21,70-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "30c79a8aafbfb7f74472e419f7328fba45e45e5a",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

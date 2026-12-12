@@ -1,0 +1,39 @@
+packages/core/src/physics/Rigidbody.ts
+  s_2180d985f4e67c::t_88a0699519744f 2,28,98,558,645,793,920
+  s_2180d985f4e67c::t_40432c8d216fbb 1,17,338,449,451,453,457-458,461,463,469,471-472,652
+packages/math/src/index.ts
+  s_2180d985f4e67c::t_8a4368a06e572b 11
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_2180d985f4e67c::t_1fb2c7c7e01997 190,198
+tests/src/core/physics/Rigidbody.test.ts
+  s_2180d985f4e67c::t_5d68609da2bcc2 366,380-381,393,410,422,435,748-750,797,805,1255-1257,1781,1795,1797,1803,2228,2247,2273,2278-2279,2288
+  s_2180d985f4e67c::t_4e33230a0c4a13 867
+  s_2180d985f4e67c::t_1fb2c7c7e01997 23,184,411-412,796,808-809,812-814,866,873,1380,1780,1793-1794,2272
+  s_2180d985f4e67c::t_b5d70f696cb72d 2204,2217,2234,2236-2237
+docs/zh/physics/collider/rigidbody.mdx
+  s_2180d985f4e67c::t_6f0fd4d3d7b116 61,101-103,126,129
+docs/en/physics/collider/rigidbody.mdx
+  s_2180d985f4e67c::t_6f0fd4d3d7b116 61,101-103,126,129
+packages/math/src/Quaternion.ts
+  s_2180d985f4e67c::t_8a4368a06e572b 813
+packages/design/src/physics/IDynamicActor.ts
+  s_2180d985f4e67c::t_40432c8d216fbb 2,112,115,137,139,142-143,146,150,152
+packages/physics-physx/src/PhysXDynamicActor.ts
+  s_2180d985f4e67c::t_40432c8d216fbb 1,159-160,194-195,201,203,209-210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ab69efb353d5658c99e9e30ca7eae833ffeb07fd",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

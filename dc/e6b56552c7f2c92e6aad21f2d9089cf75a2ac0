@@ -1,0 +1,27 @@
+packages/core/src/physics/PhysicsScene.ts
+  s_a906facbc0e1c1::t_a879e52ce94b4e 1028-1029,1051-1052,1062-1113
+  s_a906facbc0e1c1::t_1800d074bfa03d 1114
+docs/en/physics/collider/event.mdx
+  s_a906facbc0e1c1::t_a879e52ce94b4e 42-43
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a906facbc0e1c1::t_2c1bc119d628e2 343
+  s_a906facbc0e1c1::t_a879e52ce94b4e 263-342,344-350
+docs/zh/physics/collider/event.mdx
+  s_a906facbc0e1c1::t_a879e52ce94b4e 42-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "dce6b56552c7f2c92e6aad21f2d9089cf75a2ac0",
+  "prompts": {},
+  "sessions": {
+    "s_a906facbc0e1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210ed-3fc5-7302-b74d-8f2376b79692",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

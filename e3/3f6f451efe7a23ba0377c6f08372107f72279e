@@ -1,0 +1,33 @@
+tests/src/loader/SceneFormatV2.test.ts
+  s_2180d985f4e67c::t_b5f127a9dfe322 12-13,22-23
+  s_2180d985f4e67c::t_27e278c5d43909 419-424,428,431-457
+  s_2180d985f4e67c::t_0d7304b04d8f0c 425-427,429-430
+tests/src/loader/PrefabResource.test.ts
+  s_2180d985f4e67c::t_a0ec82db3dce34 43
+  s_2180d985f4e67c::t_0a99ac060324e5 528-529,535,539-543,559-567,680,684-685,701,710,718,726-727,738-740
+  s_2180d985f4e67c::t_0d7304b04d8f0c 530-534,536-538,544-558,702-709,711
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_2180d985f4e67c::t_ab4775c30cb491 122-123,127
+  s_2180d985f4e67c::t_bb03e33722666b 16-18,20-24,26,29,31-32,34-38,41,67,70,72-74,93-94,99,105-107,110,115,117,124,126,128,133,138,143,148,151-159
+  s_2180d985f4e67c::t_a0ec82db3dce34 2,56,71,92,108
+  s_2180d985f4e67c::t_91f50f93a6639d 42-45,47-55
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_2180d985f4e67c::t_bb03e33722666b 234-235
+  s_2180d985f4e67c::t_91f50f93a6639d 236-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e33f6f451efe7a23ba0377c6f08372107f72279e",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

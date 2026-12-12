@@ -1,0 +1,14 @@
+.agents/skills/seed-world-flash-publish/SKILL.md
+  h_ddbf152d31b140 31,34-42,62,65,67-69,92-93,102,110,131-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7a462a19be72272129fd1c34cc4345fdceac00e4",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

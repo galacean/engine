@@ -1,0 +1,20 @@
+docs/en/physics/manager.mdx
+  h_dd004f51a3e5ec 50
+docs/zh/physics/manager.mdx
+  h_dd004f51a3e5ec 49
+packages/ui/src/component/UICanvas.ts
+  h_dd004f51a3e5ec 86-87,250,444,558,598-612,696
+tests/src/ui/UICanvasPhysics.test.ts
+  h_dd004f51a3e5ec 1-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4d0bd9cbaf34c5e8256a156b1c4e7f769f1aad8e",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

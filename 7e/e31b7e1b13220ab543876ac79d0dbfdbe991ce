@@ -1,0 +1,112 @@
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/water-sampling.spec.ts
+  h_ddbf152d31b140 15,27-35,50,56,62-63
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  h_ddbf152d31b140 356,1079-1099
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_ddbf152d31b140 30
+packages/ai-chat/tests/context-compaction-loop.spec.ts
+  h_ddbf152d31b140 426-482
+packages/building/src/skills/building/references/planning.md
+  h_ddbf152d31b140 37-42,44-45,74-83
+packages/farming/src/skills/farming/references/saves-and-assets.md
+  h_ddbf152d31b140 13
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-editor.ts
+  h_ddbf152d31b140 72-77,97-101
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-knowledge.ts
+  h_ddbf152d31b140 30-31,42-45,49,54-55
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-tools.ts
+  h_ddbf152d31b140 22,32-33,36,108,110,113-118
+packages/runtime-editor/src/runtime-editor-agent/runtime-scene-api.generated.ts
+  h_ddbf152d31b140 3
+packages/runtime-editor/src/runtime-editor-agent/runtime-scene-api.ts
+  h_ddbf152d31b140 45,47-51,117,119-123
+packages/runtime-editor/src/runtime-inspection/runtime-inspection-contracts.ts
+  h_ddbf152d31b140 26,39-41,62-69,93-101,107-119
+packages/runtime-editor/src/skills/assets/inspect/SKILL.md
+  h_ddbf152d31b140 8
+packages/runtime-editor/src/skills/history/SKILL.md
+  h_ddbf152d31b140 11
+packages/runtime-editor/src/skills/scene-nodes/SKILL.md
+  h_ddbf152d31b140 19
+packages/runtime-editor/tests/asset-inspection.spec.ts
+  h_ddbf152d31b140 13-14,18,20
+packages/runtime-editor/tests/runtime-native-knowledge.spec.ts
+  h_ddbf152d31b140 32-33,40,65
+packages/runtime-editor/tests/virtual-path-contract.spec.ts
+  h_ddbf152d31b140 20,24
+packages/water/src/skills/water/SKILL.md
+  h_ddbf152d31b140 25,41
+packages/world-planning/src/spatial/runtime/NativeWaterAgent.ts
+  h_ddbf152d31b140 60,109-115,120-126
+packages/world-planning/src/spatial/runtime/WaterQueryContract.ts
+  h_ddbf152d31b140 78-85,88-101,106-122
+packages/world-planning/tests/WaterMaterialMetadata.spec.ts
+  h_ddbf152d31b140 39-48
+packages/world-planning/tests/WaterPublicEditing.test.ts
+  h_ddbf152d31b140 82,85,89,103-104,109
+world/demos/seed-world/agent-adapter/contracts/generate-agent-contracts.ts
+  h_ddbf152d31b140 92-94,103,164,489,550-551,728-730,733-735,737,749,763,771,780,783,805-809,811,816
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  h_ddbf152d31b140 4,144,154,159,174,214,219,249,279,409,419,864,874,884,894,925,1013,1023,1093,1183,1485,1505
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/animals.describe.d.ts
+  h_ddbf152d31b140 10-12,15-16,18,20-31,33-34,36-42
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/animals.receipt.d.ts
+  h_ddbf152d31b140 10-12,15-21,23-39
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.component.query.d.ts
+  h_ddbf152d31b140 11,16-17,24-44
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.component.read.d.ts
+  h_ddbf152d31b140 12,17-22,24-47,49
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.children.d.ts
+  h_ddbf152d31b140 29
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/runtime.entity.inspect.d.ts
+  h_ddbf152d31b140 11,16-17,20-47
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/spatial.resolve.d.ts
+  h_ddbf152d31b140 11-13,15-20
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/terrain.inspect.d.ts
+  h_ddbf152d31b140 12-14,17-18
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.inspect.d.ts
+  h_ddbf152d31b140 12-14,17-18
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/water.sample.d.ts
+  h_ddbf152d31b140 10,21-25,28-54
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/water.sampleDrops.d.ts
+  h_ddbf152d31b140 10,21-26,29-37
+world/demos/seed-world/agent-adapter/skills/runtime/SKILL.md
+  h_ddbf152d31b140 12
+world/demos/seed-world/agent-adapter/skills/spatial/SKILL.md
+  h_ddbf152d31b140 14
+world/demos/seed-world/agent-adapter/tools/animal-tools.ts
+  h_ddbf152d31b140 76-77,79-82,84,86-114,137-138,140-148,288,290-295,311,313-318
+world/demos/seed-world/agent-adapter/tools/landscape-tools.ts
+  h_ddbf152d31b140 580-587,597-604,628-630,632,661-663,665,720,756
+world/demos/seed-world/agent-adapter/tools/runtime-tools.ts
+  h_ddbf152d31b140 15-24,33-42,45-53
+world/demos/seed-world/agent-adapter/tools/spatial-tools.ts
+  h_ddbf152d31b140 243-251,304
+world/tests/seed-world/AgentKnowledgeAudit.spec.ts
+  h_ddbf152d31b140 303-306
+world/tests/seed-world/RuntimeSceneInspection.spec.ts
+  h_ddbf152d31b140 87,91,97-100,124-126,130-131,133-134,136-137
+world/tests/seed-world/SeedWorldAgentApplication.spec.ts
+  h_ddbf152d31b140 108-110,202,1504-1505,2013,2162,2164
+world/tests/seed-world/SeedWorldAnimalTools.spec.ts
+  h_ddbf152d31b140 45-62,152,154
+world/tests/seed-world/SeedWorldToolCatalog.spec.ts
+  h_ddbf152d31b140 263,290,295,355-370,373,392-406,436-437,617,715
+world/tests/seed-world/component-query-declarations.spec.ts
+  h_ddbf152d31b140 40,42-44,47,159-160,176
+world/tests/seed-world/configured-assets.spec.ts
+  h_ddbf152d31b140 196,198,211
+world/tests/seed-world/runtime-editor/native-tools.integration.spec.ts
+  h_ddbf152d31b140 42,53-54,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7ee31b7e1b13220ab543876ac79d0dbfdbe991ce",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

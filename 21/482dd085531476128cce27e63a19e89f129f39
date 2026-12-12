@@ -1,0 +1,39 @@
+tests/src/core/physics/Joint.test.ts
+  s_2180d985f4e67c::t_2d15fa9dd2fbf8 1345-1352,1354-1364,1366-1370
+  s_2180d985f4e67c::t_23e266402c41d8 1600-1617,1619,1626-1629,1631-1632
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_2d15fa9dd2fbf8 192
+  s_2180d985f4e67c::t_2b47c039965c37 193,197-199
+  s_2180d985f4e67c::t_23e19965daa1d2 1,10-11,121,124,128-129,142-179,181,188-191,194-196,200-202
+packages/core/src/physics/joint/Joint.ts
+  s_2180d985f4e67c::t_23e266402c41d8 21
+  s_2180d985f4e67c::t_2d15fa9dd2fbf8 66,114
+docs/en/physics/joint/overview.mdx
+  s_2180d985f4e67c::t_23e266402c41d8 85
+docs/zh/physics/joint/overview.mdx
+  s_2180d985f4e67c::t_23e266402c41d8 85
+packages/core/src/Transform.ts
+  s_2180d985f4e67c::t_fa3b9910919d12 31,39,238,240-244,246,291-297,607-617,645,713-714,753,884,903,924,926-932
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_925552837def2e 507-508,525-529
+packages/ui/src/component/UITransform.ts
+  s_2180d985f4e67c::t_7d6f57f96399dc 385-386,409-410
+tests/src/core/Transform.test.ts
+  s_2180d985f4e67c::t_0c58990c5ef697 190-193,195-200,202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "21482dd085531476128cce27e63a19e89f129f39",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": null
+    }
+  }
+}

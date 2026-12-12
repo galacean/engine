@@ -1,0 +1,59 @@
+packages/core/src/RenderPipeline/OverlayPass.ts
+  s_3b519e90c39ada::t_6996697740f952 181-182
+  s_3b519e90c39ada::t_34256fa65d82c9 60,73,190-193,222
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_3b519e90c39ada::t_797cff13a1f089 358,364-365
+  s_3b519e90c39ada::t_6996697740f952 359-363
+packages/ui/src/component/advanced/Image.ts
+  s_3b519e90c39ada::t_797cff13a1f089 6,196-201,214
+packages/ui/src/component/UICanvas.ts
+  s_3b519e90c39ada::t_797cff13a1f089 52,265-270,278-279,281-282,293,347-351,362,383-384,435-437,444-445
+  s_3b519e90c39ada::t_6996697740f952 438-443
+  s_3b519e90c39ada::t_a81acd75f41161 382
+packages/ui/src/component/UIRenderer.ts
+  s_3b519e90c39ada::t_6996697740f952 276-280
+  s_3b519e90c39ada::t_797cff13a1f089 13,271,273,275,281-287,298-299,323-324
+packages/ui/src/component/mask/MaskPlane.ts
+  s_3b519e90c39ada::t_6996697740f952 1-11,123-130,224-225,285-286
+  s_3b519e90c39ada::t_797cff13a1f089 158-159,221,226,258,280-284,287-288
+tests/src/ui/UIMaskReceiver.test.ts
+  s_3b519e90c39ada::t_6996697740f952 578-581,594-600,602-613,647-703,707-716,718-719,722
+  s_3b519e90c39ada::t_ae17895ffd0bc8 704-705,721
+  s_3b519e90c39ada::t_deb6a8f1eba52b 706,717,720
+packages/ui/src/component/UIClipScope.ts
+  s_3b519e90c39ada::t_797cff13a1f089 1,86,105,159-164,263,277-278
+  s_3b519e90c39ada::t_6996697740f952 251-259,270-271
+  s_3b519e90c39ada::t_5135728c61f3bb 158,165-167
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_3b519e90c39ada::t_34256fa65d82c9 110,149-150,153-154,159-163
+  s_3b519e90c39ada::t_6996697740f952 155-158,164-167
+tests/src/ui/UIOverlayStencil.test.ts
+  s_3b519e90c39ada::t_6996697740f952 69-84,89-92
+  s_3b519e90c39ada::t_ae17895ffd0bc8 85-88
+packages/core/src/shader/Shader.ts
+  s_3b519e90c39ada::t_6996697740f952 387-391
+  s_3b519e90c39ada::t_797cff13a1f089 5-6,386,392-397
+  s_3b519e90c39ada::t_11d31cd39ba348 398-399
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "656466b25640785ff3fea50c84d4e5dce831c801",
+  "prompts": {},
+  "sessions": {
+    "s_3b519e90c39ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23946-dae1-7d52-95be-b446b985343d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_34256fa65d82c9": 2,
+    "t_6996697740f952": 2,
+    "t_797cff13a1f089": 2,
+    "t_ae17895ffd0bc8": 3
+  }
+}

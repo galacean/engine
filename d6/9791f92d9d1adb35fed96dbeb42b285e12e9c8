@@ -1,0 +1,21 @@
+scripts/test-editor-preload.js
+  s_a20fbf413cca3c::t_d9a57b52943c91 46-48,62
+rollup.config.js
+  s_a20fbf413cca3c::t_d9a57b52943c91 128,265-285,292-301,335-336,339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d69791f92d9d1adb35fed96dbeb42b285e12e9c8",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

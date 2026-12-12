@@ -1,0 +1,46 @@
+packages/terrain/src/data/seed-world/public/Shader/Billboard.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/data/seed-world/public/Shader/Grass.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/shaders/Billboard.shader
+  h_171a11afaf879a 18-20,60-61,63,69,128-130,154-159
+packages/terrain/src/shaders/billboard/BillboardEvaluation.glsl
+  h_171a11afaf879a 7-9,56,75-77
+packages/terrain/src/shaders/grass/GrassForwardPass.glsl
+  h_171a11afaf879a 110-112,115-117,400-404,420,426-434,522-528,714-720,722-751
+packages/terrain/src/shaders/shared/FoliageLighting.glsl
+  h_171a11afaf879a 111-112,124,139,142,148,153,159,167,435-448
+packages/terrain/src/shaders/shared/GrassGroundAppearance.glsl
+  h_171a11afaf879a 5-7,34-40
+packages/terrain/src/shaders/terrain/TerrainEvaluation.glsl
+  h_171a11afaf879a 4-8,31,43
+packages/terrain/src/shaders/terrain/TerrainForwardPass.glsl
+  h_171a11afaf879a 51,60-64,68-70,105
+packages/terrain/src/shaders/terrain/TerrainSandGlints.glsl
+  h_171a11afaf879a 35-40
+packages/terrain/src/shaders/vegetation/VegetationEvaluation.glsl
+  h_171a11afaf879a 7-11,67-72,77,150,152,165
+packages/terrain/src/shaders/vegetation/VegetationInput.glsl
+  h_171a11afaf879a 9-43,64-68
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_171a11afaf879a 2432-2433
+world/tests/seed-world/TerrainFarShader.spec.ts
+  h_171a11afaf879a 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d49bbd694ecdc13c78a783b4d3aeabdf436b8f03",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

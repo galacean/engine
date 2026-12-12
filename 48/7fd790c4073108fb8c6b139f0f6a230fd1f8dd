@@ -1,0 +1,21 @@
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_a1d24beaf4a29a::t_989eb93b45ad41 206-207,219,245-250
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_a1d24beaf4a29a::t_ee5527167e1fbe 488-496,501
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "487fd790c4073108fb8c6b139f0f6a230fd1f8dd",
+  "prompts": {},
+  "sessions": {
+    "s_a1d24beaf4a29a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cc1-3564-79b3-9daf-3af2348f0aac",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

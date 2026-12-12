@@ -1,0 +1,26 @@
+e2e/config.ts
+  s_1ed1c5e2854986::t_93246f3df681bd 558-563
+e2e/case/postProcess-lens-flare.ts
+  s_1ed1c5e2854986::t_353c7edc0f7b30 24-25,27,80
+  s_1ed1c5e2854986::t_8c3f06a276870b 45,69-72,75-76
+  s_1ed1c5e2854986::t_93246f3df681bd 1-14,16-23,26,28-40,46-49,52-53,55-60,63-68,73-74,77-79,81-83
+  s_1ed1c5e2854986::t_026cdc3312a476 15,41-44,50-51,54,61-62
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare.jpg
+  s_1ed1c5e2854986::t_04bc6bc3b0e6e8 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "eebf212f7ceeffb282298d94d257e8b8a51ba425",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

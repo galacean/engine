@@ -1,0 +1,62 @@
+packages/core/src/Camera.ts
+  h_171a11afaf879a 14,77-83,141-143,652
+packages/core/src/Scene.ts
+  h_171a11afaf879a 1,10,62-66,429
+packages/core/src/enums/CameraEnvironmentFlags.ts
+  h_171a11afaf879a 1-16
+packages/core/src/environment/Environment.ts
+  h_171a11afaf879a 1-32
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 1-214
+packages/core/src/environment/enums/FogColorMode.ts
+  h_171a11afaf879a 1-9
+packages/core/src/environment/enums/FogMode.ts
+  h_171a11afaf879a 2,5-11
+packages/core/src/environment/index.ts
+  h_171a11afaf879a 1-4
+packages/core/src/index.ts
+  h_171a11afaf879a 46-47
+packages/core/src/material/BaseMaterial.ts
+  h_171a11afaf879a 19,155,162
+packages/loader/src/SceneLoader.ts
+  h_171a11afaf879a 131-142
+packages/loader/src/schema/SceneSchema.ts
+  h_171a11afaf879a 5,42-52
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_171a11afaf879a 183-184
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 4-58,60,62,64-71,73-124,128-148
+packages/shader/src/ShaderLibrary/Lighting/Light.glsl
+  h_171a11afaf879a 109-110,127
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  h_171a11afaf879a 122-123
+packages/shader/src/ShaderLibrary/Particle/ParticleVert.glsl
+  h_171a11afaf879a 33,113-115
+packages/shader/src/Shaders/Effect/Particle.shader
+  h_171a11afaf879a 61,75-77,103-106
+packages/shader/src/Shaders/Effect/Trail.shader
+  h_171a11afaf879a 62,73-75,81-83,130-132,156-158
+packages/shader/src/Shaders/Sky/SkyProcedural.shader
+  h_171a11afaf879a 40-41,89-91,95-97,258-261,285-289
+packages/shader/src/Shaders/Sky/Skybox.shader
+  h_171a11afaf879a 31-32,39-41,45-47,65-69,76-78
+packages/shader/src/Shaders/Unlit.shader
+  h_171a11afaf879a 80-81,124-126,151-152
+tests/src/core/environment/Fog.test.ts
+  h_171a11afaf879a 1-694
+tests/src/loader/SceneFormatV2.test.ts
+  h_171a11afaf879a 10,1270,1277-1287,1294-1305,1376
+tests/src/shader-compiler/PrecompileABTest.test.ts
+  h_171a11afaf879a 293-297,300-305,308-314,318-321,463-467,620
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "77ef79dde8a8cd4a7a7e410ea0d44cf0e0556e57",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
