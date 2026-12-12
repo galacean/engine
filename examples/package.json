@@ -13,10 +13,12 @@
   },
   "dependencies": {
     "@galacean/engine": "workspace:*",
+    "@galacean/engine-cloth": "workspace:*",
     "@galacean/engine-core": "workspace:*",
     "@galacean/engine-design": "workspace:*",
     "@galacean/engine-loader": "workspace:*",
     "@galacean/engine-math": "workspace:*",
+    "@galacean/engine-physics-physx": "workspace:*",
     "@galacean/engine-rhi-webgl": "workspace:*",
     "@galacean/engine-shader": "workspace:*",
     "@galacean/engine-shader-analyzer": "workspace:*",
