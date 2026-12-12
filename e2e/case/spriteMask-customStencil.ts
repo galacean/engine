@@ -183,7 +183,7 @@ WebGLEngine.create({ canvas: "canvas", shaderCompiler: new ShaderCompiler() }).t
       readStencilData.setInt("stencilCompareFunctionFront", CompareFunction.LessEqual);
       readStencilData.setInt("stencilCompareFunctionBack", CompareFunction.LessEqual);
 
-      // Create a sprite renderer with mask interaction (does not need custom stencil).
+      // Only the registered SpriteMask clips this green sprite. It stays visible over the stencil writer.
       pos.set(5, -3, 0);
       const maskSR = addSpriteRenderer(
         pos,
