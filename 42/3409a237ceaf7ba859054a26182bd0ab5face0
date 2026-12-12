@@ -1,0 +1,21 @@
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_248a4a712071a8 1,11-19
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_248a4a712071a8 46-48,106,109,112,117,120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "423409a237ceaf7ba859054a26182bd0ab5face0",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

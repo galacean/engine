@@ -1,0 +1,36 @@
+packages/shader/src/ShaderLibrary/PostProcess/Tonemapping/ACES/RRT.glsl
+  s_c8cebd5c74180d::t_cf61f195926a08 16
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_ffc40e703fc861 29,31-45,47,49,51,54-56,58-63,65-66
+  s_c8cebd5c74180d::t_8600c2830d893e 5-9
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_8600c2830d893e 4-5
+packages/shader/src/ShaderLibrary/PostProcess/Filtering.glsl
+  s_c8cebd5c74180d::t_cf61f195926a08 33
+packages/shader/src/ShaderLibrary/PostProcess/Tonemapping/ACES/ColorTransform.glsl
+  s_c8cebd5c74180d::t_cf61f195926a08 51,53-54,58,74-81,84
+packages/shader/src/ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl
+  s_c8cebd5c74180d::t_cf61f195926a08 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d85aecaa7d70031b665a70cb04181192f91cda4d",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8600c2830d893e": 71,
+    "t_cf61f195926a08": 74,
+    "t_fc4c5cdc24f4f9": 71,
+    "t_ffc40e703fc861": 74
+  }
+}

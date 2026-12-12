@@ -1,0 +1,23 @@
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_cf2fc0ea4a3cb5::t_0590da1325889e 82-83,469-470,472,773-786,792-793
+  s_cf2fc0ea4a3cb5::t_bda16640e04d3d 787-791
+  s_cf2fc0ea4a3cb5::t_d541c7eb27d98f 794-795
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_cf2fc0ea4a3cb5::t_0590da1325889e 161,166,169-170,186-188,191-198,200-203,205-215,220,224-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc65fb8b1a48b7de6b60baca91bb4fb8993f1814",
+  "prompts": {},
+  "sessions": {
+    "s_cf2fc0ea4a3cb5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ce2-2cf6-7e00-82ae-bae95f2324fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

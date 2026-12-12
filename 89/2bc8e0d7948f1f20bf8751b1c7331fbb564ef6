@@ -1,0 +1,39 @@
+world/demos/seed-world/src/SeedWorldBootTrace.ts
+  s_461b3c86e99fba::t_e73781705b9016 406-409
+world/tests/seed-world/SeedWorldMonitor.spec.ts
+  s_e22cdccb2abc53::t_dc6210a99b5a9f 1-1277
+world/tests/seed-world/SeedWorldVoiceHudController.spec.ts
+  s_6ef8b76e636079::t_91ec7109375d5c 617-947,950-959
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "892bc8e0d7948f1f20bf8751b1c7331fbb564ef6",
+  "prompts": {},
+  "sessions": {
+    "s_461b3c86e99fba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a237c8-aa85-7940-81ec-91d2917e8a40",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_6ef8b76e636079": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b00-94ef-77a3-8cec-42f9cd24569f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_e22cdccb2abc53": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d3-672a-7f81-be1b-5deb20f89fb1",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

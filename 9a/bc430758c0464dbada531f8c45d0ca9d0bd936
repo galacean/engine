@@ -1,0 +1,28 @@
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_b2f64a5c00cf32 10,51,62-63,65,69-70,109-110,112,117,122-123
+  s_2180d985f4e67c::t_797db7d8c39221 64,66-68
+packages/core/src/physics/joint/Joint.ts
+  s_2180d985f4e67c::t_b2f64a5c00cf32 385
+packages/core/src/physics/CapsuleCollider.ts
+  s_2180d985f4e67c::t_b2f64a5c00cf32 102-104
+packages/core/src/physics/PhysicsScene.ts
+  s_2180d985f4e67c::t_f285ed3392260e 742-743,817-820
+  s_2180d985f4e67c::t_797db7d8c39221 737-738,813,815
+  s_2180d985f4e67c::t_e06a2f98012e35 741,744-745
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9abc430758c0464dbada531f8c45d0ca9d0bd936",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+packages/core/src/particle/ParticleGenerator.ts
+  h_bd4dd7d663e619 763-765,767-770,772-773,792-793,865,871-873,875-876,879-880,883-890
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90e0f065acd57331b9fa425e1af4d3b6dc6acdc2",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/core/src/lighting/screenSpaceReflection/SSRConfig.ts
+  h_a3c79ce84ffdc2 119,162
+packages/core/src/lighting/screenSpaceReflection/SSRResourceManager.ts
+  h_a3c79ce84ffdc2 39-46,60,62,101-108,113-120
+packages/core/src/lighting/screenSpaceReflection/SSRTraceExecutor.ts
+  h_a3c79ce84ffdc2 305
+tests/src/core/lighting/ScreenSpaceReflection.test.ts
+  h_a3c79ce84ffdc2 518,646-647,1052,1056-1064,1297,1379,1389,1391,1397,1402-1412,1610,1614,1801,1943-2026
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e70b9dc3dd5d800fe7ba9de85f7b478da3fe86d7",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

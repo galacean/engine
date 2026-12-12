@@ -1,0 +1,27 @@
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_2105948a7672bc 49
+  s_1ed1c5e2854986::t_482094b5d56a20 15,17,19,21,23,25,27,29,31,33,35,41-43,54
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_482094b5d56a20 73-76,92,112-114,116,131,155,167,174,185-188,197-198,206,216,219,255-257,265
+tests/src/core/postProcess/PostProcess.test.ts
+  s_1ed1c5e2854986::t_482094b5d56a20 381,406,417,423
+packages/core/src/postProcess/ScreenSpaceLensFlareRenderer.ts
+  s_1ed1c5e2854986::t_482094b5d56a20 69,81,101,132
+  s_1ed1c5e2854986::t_2105948a7672bc 78-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8f5af10ef3950c43dba0bfbe6da43d356cc9ade7",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

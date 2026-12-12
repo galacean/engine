@@ -1,0 +1,32 @@
+world/demos/seed-world/FLASH_APP_PUBLISH.md
+  s_145028cd02292e::t_48f3e28a83f042 62
+world/tests/seed-world/SeedWorldFlashApps.spec.ts
+  s_145028cd02292e::t_68775e3847b524 5,786,788-791,810-811,814-817
+  s_145028cd02292e::t_30e516ee98b669 794
+world/scripts/publish-seed-world-flash-apps.mjs
+  s_145028cd02292e::t_30e516ee98b669 451
+world/scripts/deploy-seed-world-flash-app.mjs
+  s_145028cd02292e::t_30e516ee98b669 46-49,58-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "97ae491fbf48b05f29d37f76bfa552833157c6ea",
+  "prompts": {},
+  "sessions": {
+    "s_145028cd02292e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ee6-b6fb-7142-bf2e-36add6de24cb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1dd3464d992e62": 40,
+    "t_30e516ee98b669": 40,
+    "t_48f3e28a83f042": 40,
+    "t_68775e3847b524": 40
+  }
+}

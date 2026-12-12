@@ -1,0 +1,100 @@
+packages/core/src/animation/animationCurve/AnimationFloatArrayCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 2,9-10
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  s_527ca02147e78d::t_21cf42049dc379 17,34,36-50,52,55-61,63,65-67,69-70,73,77,81,85,89,92-105,108-110,113,120-190,192-196,198-221,223,225-236,238-240,242,245-247,266-268
+tests/src/loader/GLTFLoader.test.ts
+  s_527ca02147e78d::t_21cf42049dc379 2-7,12,23-24,38,42-51,291,298-303,531,719-1315,1938-1940
+packages/core/src/animation/animationCurve/AnimationBoolCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 11,13
+packages/core/src/animation/animationCurve/AnimationRefCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 12,14
+tests/src/math/Rect.test.ts
+  s_527ca02147e78d::t_21cf42049dc379 32-55
+packages/core/src/animation/AnimationClip.ts
+  s_527ca02147e78d::t_21cf42049dc379 21-22,43-51,206,214,226-229,232-234,239-241,245-248
+  s_527ca02147e78d::t_be88210223cbd2 249
+tests/src/core/Animator.test.ts
+  s_527ca02147e78d::t_21cf42049dc379 2-3,5,8-12,23,34,156-412,426-733
+  s_527ca02147e78d::t_c721e7ba440f5f 734
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_527ca02147e78d::t_21cf42049dc379 4,34-49,57,68-69,78-79,82
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 1,3,10,12,14-16,18,23-29,36-43,50-51,53,60,65-68,72-78,81-92,94
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_527ca02147e78d::t_21cf42049dc379 25-37,41-53,64,68,73,75,78-92,95,98,100,102,104,106-109,112-123,127-222
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 1,3,10,12,14-16
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  s_527ca02147e78d::t_21cf42049dc379 3,8-10,12-14,16-33
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 1-175
+packages/runtime-editor/tests/engine-runtime-files.spec.ts
+  s_527ca02147e78d::t_033b20aa634630 38,45-46,60-64
+  s_527ca02147e78d::t_3b8ffb3479726f 65
+packages/runtime-editor/src/runtime-editor/generated/engine-runtime-index.json
+  s_527ca02147e78d::t_6e7b0d45c3ac7a 1
+tests/src/core/AnimationCurve.test.ts
+  s_527ca02147e78d::t_21cf42049dc379 1-769
+packages/core/src/animation/animationCurve/AnimationStringCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 11,13
+packages/loader/src/AnimationClipLoader.ts
+  s_527ca02147e78d::t_21cf42049dc379 2,5,8,15-17
+packages/math/src/Rect.ts
+  s_527ca02147e78d::t_21cf42049dc379 117-143
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_527ca02147e78d::t_21cf42049dc379 3,10,12,14-15
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 1,12,14-16,18,23-24,30-31,37-38,48-51,54-60,62-72,75-76
+packages/animals/src/gameplay/animal/AnimalAnimationBasis.ts
+  s_527ca02147e78d::t_dcda4b5f2091ff 3,8,66-74,76-78,99-102,125-128,132-133,152-155,178-182,185,190-191,195,214,216,224-226,231-233,276-278,281,283-289,291,293,295-299,309-312,324-329,334-338
+  s_527ca02147e78d::t_6e7b0d45c3ac7a 292,294
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 1-189
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 3,10,12,14,16
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 1,7-8,13-17,19-20,22-40,43,50,59,62-70,74,76-77,81-86,88-90,92-111,113-114,118-123,125-127,131-134,136-141,143-148,150-179,182,186-188,190-191,195-203,205-215,218-221,223-243,245-247,251,253-282,295-543
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_527ca02147e78d::t_21cf42049dc379 71,84,86,89-91,99,101,105-107,109-111,144,146,148-150,156-163,165,167-196,198-200,203
+packages/runtime-editor/src/runtime-editor/generated/engine-runtime-files.json
+  s_527ca02147e78d::t_6e7b0d45c3ac7a 1
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  s_527ca02147e78d::t_21cf42049dc379 3,10,12,14
+packages/animals/src/gameplay/animal/AnimalAnimationCycle.ts
+  s_527ca02147e78d::t_dcda4b5f2091ff 3,7,40-43,47
+  s_527ca02147e78d::t_6e7b0d45c3ac7a 19-20,35-37
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_527ca02147e78d::t_21cf42049dc379 1-2,4,9,12-22,58-63,72-73,75-83,87,89-96,98,103-104,134-174,196-452
+  s_527ca02147e78d::t_1e8138ee844b72 64,69,71,106-121
+packages/core/src/animation/Animator.ts
+  s_527ca02147e78d::t_21cf42049dc379 38-44,333,370-375,765,768-769
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  s_527ca02147e78d::t_21cf42049dc379 2,9-10
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_527ca02147e78d::t_21cf42049dc379 3,10,12,14-15
+packages/galacean/tests/EntityLookupTypes.test.ts
+  s_527ca02147e78d::t_21cf42049dc379 10,34,36-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9e9b6ba471f0f33943582498fc2954446adf4201",
+  "prompts": {},
+  "sessions": {
+    "s_527ca02147e78d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a15-9c2d-7f03-bf4d-dbdedaad16ef",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_033b20aa634630": 1,
+    "t_1e8138ee844b72": 1,
+    "t_21cf42049dc379": 1,
+    "t_6e7b0d45c3ac7a": 1,
+    "t_dcda4b5f2091ff": 1
+  }
+}

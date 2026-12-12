@@ -1,0 +1,63 @@
+packages/core/src/physics/PhysicsScene.ts
+  s_3754ebc6b108f2::t_24dfe176cf5ebd 183,185-191,249,269-271,476,485-486,495,497,781,803,830
+  s_3754ebc6b108f2::t_869ed2ad8289ad 1-8,67-70
+  s_3754ebc6b108f2::t_0647bfde604dce 15,51-52,55,59,71-107,111,115,136,1069-1070,1072-1073,1076,1100,1102,1108-1109,1116
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_3754ebc6b108f2::t_24dfe176cf5ebd 14-15,104,135,325-328,334-337,350,369,390,419-420,432-433,436,556-557,572-587,722-738
+  s_3754ebc6b108f2::t_869ed2ad8289ad 403-409,412,558-568
+  s_3754ebc6b108f2::t_bde02bcc85701b 739-740
+packages/physics-physx/src/PhysXPhysics.ts
+  s_3754ebc6b108f2::t_7481722e775d4a 37-38,76,242
+packages/physics-physx/src/shape/PhysXPlaneShape.ts
+  s_3754ebc6b108f2::t_7481722e775d4a 14
+tests/src/core/physics/Collider.test.ts
+  s_3754ebc6b108f2::t_869ed2ad8289ad 413-423,449
+packages/design/src/physics/IPhysicsScene.ts
+  s_3754ebc6b108f2::t_869ed2ad8289ad 183-188
+  s_3754ebc6b108f2::t_24dfe176cf5ebd 104,106,114,116,126,135,144,152,163,173,181,195,197,206,214,234-241
+  s_3754ebc6b108f2::t_bbfc1305db46e1 242-243
+tests/src/core/physics/PhysicsScene.test.ts
+  s_3754ebc6b108f2::t_869ed2ad8289ad 263-306,1257-1261,1263-1270,1272-1274,1292-1305,1340,1342-1344,1357-1358,1360-1362,1364-1371
+  s_3754ebc6b108f2::t_9c8eb8cef14afe 753-760
+  s_3754ebc6b108f2::t_164893069310e2 1262,1271,1359,1363
+tests/src/core/physics/Rigidbody.test.ts
+  s_3754ebc6b108f2::t_869ed2ad8289ad 194-195
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_3754ebc6b108f2::t_0647bfde604dce 95
+  s_3754ebc6b108f2::t_7481722e775d4a 91-94,96,106
+  s_3754ebc6b108f2::t_869ed2ad8289ad 97-102
+packages/design/src/physics/index.ts
+  s_3754ebc6b108f2::t_24dfe176cf5ebd 6
+packages/core/src/physics/Collider.ts
+  s_3754ebc6b108f2::t_7481722e775d4a 38-39,111,291,330,455-459,571,587
+packages/physics-physx/src/shape/PhysXCapsuleShape.ts
+  s_3754ebc6b108f2::t_0647bfde604dce 33
+packages/design/src/physics/shape/IPhysicsShape.ts
+  s_3754ebc6b108f2::t_0647bfde604dce 6-7
+packages/core/src/physics/Rigidbody.ts
+  s_3754ebc6b108f2::t_4f39ed9c35cf2e 28,108,1138
+packages/physics-physx/libs/physx.release.js
+  s_3754ebc6b108f2::t_4687f34ee385a8 1
+packages/physics-physx/libs/physx.release.mjs
+  s_3754ebc6b108f2::t_724d56cabfe037 1
+packages/physics-physx/libs/physx.release.simd.js
+  s_3754ebc6b108f2::t_007a396e666208 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_3754ebc6b108f2::t_200b6fc4df08de 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ef98100e8a08f59738c4ab3925fbc2c294a80597",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

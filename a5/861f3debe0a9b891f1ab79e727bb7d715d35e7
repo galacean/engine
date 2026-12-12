@@ -1,0 +1,63 @@
+packages/core/src/graphic/TransformFeedbackSimulator.ts
+  s_1ed1c5e2854986::t_c4bc7f981096e1 79-81
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_1ed1c5e2854986::t_ff309be864701f 496-500
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_1ed1c5e2854986::t_d3a0b483f42d5e 138
+  s_1ed1c5e2854986::t_552ec2d0fb9bf6 415-417,424-433
+  s_1ed1c5e2854986::t_ff309be864701f 1,12-13,22,44-58,70,106-107,131-137,139-143,177-179,239-256,264,335-341,407-414,418-423,434-438
+  s_1ed1c5e2854986::t_55efd86b0fec15 439-440
+tests/src/core/postProcess/SunLensFlare.test.ts
+  s_1ed1c5e2854986::t_ec042a2837acef 1-225
+packages/shader/src/Shaders/PostProcess/SunLensFlareVisibility.shader
+  s_1ed1c5e2854986::t_009eec3a64b7cf 1-12
+packages/core/src/postProcess/effects/SunLensFlareEffect.ts
+  s_1ed1c5e2854986::t_009eec3a64b7cf 1-77,79-170
+  s_1ed1c5e2854986::t_d3a0b483f42d5e 78
+packages/galacean/src/ShaderPool.ts
+  s_1ed1c5e2854986::t_c4bc7f981096e1 23-24,65-66
+packages/rhi-null/src/NullGraphicDevice.ts
+  s_1ed1c5e2854986::t_ff309be864701f 84
+packages/core/src/postProcess/SunLensFlareRenderer.ts
+  s_1ed1c5e2854986::t_fdaeddc9100569 55-57
+  s_1ed1c5e2854986::t_a2955f960b71ae 1-54,58-151,163-213,216-218,225-228,232-267,271-281
+  s_1ed1c5e2854986::t_552ec2d0fb9bf6 152-162,214-215,219-224,229-231,268-270
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_1ed1c5e2854986::t_c4bc7f981096e1 18-20,43-44
+  s_1ed1c5e2854986::t_33c149fdfe5a72 45-46
+packages/shader/src/Shaders/PostProcess/SunLensFlare.shader
+  s_1ed1c5e2854986::t_009eec3a64b7cf 1-27
+packages/core/src/shader/BuiltinShaders.ts
+  s_1ed1c5e2854986::t_c4bc7f981096e1 24-25
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_1ed1c5e2854986::t_ff309be864701f 166-174
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_552ec2d0fb9bf6 93-99,103-112
+  s_1ed1c5e2854986::t_c4bc7f981096e1 8,11,21,55-56,67-68,70,85-92,100-102,113-132,142-143
+packages/core/src/postProcess/effects/index.ts
+  s_1ed1c5e2854986::t_c4bc7f981096e1 2
+packages/shader/src/ShaderLibrary/PostProcess/SunLensFlare.glsl
+  s_1ed1c5e2854986::t_009eec3a64b7cf 1-209
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_1ed1c5e2854986::t_ff309be864701f 77-78
+packages/shader/src/ShaderLibrary/index.ts
+  s_1ed1c5e2854986::t_e09cf9453683f9 51,113
+packages/shader/src/Shaders/index.ts
+  s_1ed1c5e2854986::t_39865ec257ebb0 21-22,54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a5861f3debe0a9b891f1ab79e727bb7d715d35e7",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

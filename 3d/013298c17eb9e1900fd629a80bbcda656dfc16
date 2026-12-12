@@ -1,0 +1,47 @@
+world/demos/tree-billboard/Octahedral.glsl
+  s_95634ff3d50f3a::t_6109236f249606 48-51,329-330
+world/demos/tree-billboard/index.html
+  s_95634ff3d50f3a::t_baa588e09877ab 68-69
+  s_95634ff3d50f3a::t_6109236f249606 70-79
+world/demos/tree-billboard/TEXTURE-FORMATS.md
+  s_95634ff3d50f3a::t_7800bf1c63927d 50-59
+world/demos/tree-billboard/Billboard.ts
+  s_95634ff3d50f3a::t_6109236f249606 23,34,243-244
+  s_95634ff3d50f3a::t_0c944b1025fab5 245
+world/demos/tree-billboard/Billboard.glsl
+  s_95634ff3d50f3a::t_6109236f249606 47-50,187-188
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_6109236f249606 26,87-96,138,161
+  s_95634ff3d50f3a::t_86c86fc0444580 301-303
+world/demos/tree-billboard/CaptureFormats.ts
+  s_95634ff3d50f3a::t_baa588e09877ab 20
+  s_95634ff3d50f3a::t_6109236f249606 18-19
+world/demos/tree-billboard/TreeColors.ts
+  s_95634ff3d50f3a::t_baa588e09877ab 17-26,30-32,57-60,70-77,86-90
+  s_95634ff3d50f3a::t_6109236f249606 1-16,27-29,33-56,61-69,78-85,91
+world/demos/tree-billboard/Octahedral.ts
+  s_95634ff3d50f3a::t_6109236f249606 39,42,206-207
+  s_95634ff3d50f3a::t_b8fcaa6a3a3e7b 208
+world/demos/tree-billboard/Tree.ts
+  s_95634ff3d50f3a::t_86c86fc0444580 81
+  s_95634ff3d50f3a::t_baa588e09877ab 62-66
+  s_95634ff3d50f3a::t_6109236f249606 1-2,8,16-18,51-57,67-69,71-74,79-80,82-89,93
+world/demos/tree-billboard/TreeCapture.ts
+  s_95634ff3d50f3a::t_6109236f249606 1-2,114-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3d013298c17eb9e1900fd629a80bbcda656dfc16",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}

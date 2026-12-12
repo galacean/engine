@@ -1,0 +1,54 @@
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  h_171a11afaf879a 42-49
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  h_171a11afaf879a 1640-1645
+packages/core/src/postProcess/FinalPass.ts
+  h_171a11afaf879a 67,77,85,92
+packages/core/src/postProcess/PostProcessUberPass.ts
+  h_171a11afaf879a 23,28,66-72,84-89,322-327,1002-1041,1044,1102-1121,1123,1133-1134,1141-1266,1279
+packages/core/src/renderingHardwareInterface/IPlatformBuffer.ts
+  h_171a11afaf879a 23-30
+packages/core/src/renderingHardwareInterface/RenderPassDescriptor.ts
+  h_171a11afaf879a 46-47,87
+packages/core/src/shader/BuiltinShaders.ts
+  h_171a11afaf879a 77,91
+packages/core/src/shader/GlobalUniformBlock.ts
+  h_171a11afaf879a 72,74-75,219-220,224,226,228-230,232
+packages/core/src/shader/ShaderTextureLayout.ts
+  h_171a11afaf879a 100-105,119-130,141
+packages/core/src/shader/Std140FieldWriter.ts
+  h_171a11afaf879a 6-14,19,44-57,61-138,141,144,150-154
+packages/rhi-webgpu/src/WebGPUAttachmentOps.ts
+  h_171a11afaf879a 12-14,20-33,36-145,155,169,174,176,204,209-219,267-298,354-364,387,408,426,433-436,438-445,447,451,453-456,460-470,477-478,483,485-489,502,505-516
+packages/rhi-webgpu/src/WebGPUBuffer.ts
+  h_171a11afaf879a 4-6,52,54,61-67,70,72-77,141-144,200-202,204-205,339,345
+packages/rhi-webgpu/src/WebGPUComputeProgram.ts
+  h_171a11afaf879a 18,22-25,37-46,83-85,99,105,120-140,142,215-219,221,224-242,251-255,258,272,275,289,293,297,310,313-371,374-378,386-389,395
+packages/rhi-webgpu/src/WebGPUDrawBundles.ts
+  h_171a11afaf879a 36-37,72,76-84,129-136,239-241
+packages/rhi-webgpu/src/WebGPUGraphicDevice.ts
+  h_171a11afaf879a 272,275,762-763,773-777,970-971,1009,1110-1112,1464,1496-1504,1542-1546
+packages/rhi-webgpu/src/WebGPUMipmapGenerator.ts
+  h_171a11afaf879a 3-5,18-23,25-30,96-104,146-327
+packages/rhi-webgpu/src/WebGPURenderTarget.ts
+  h_171a11afaf879a 23-31,64,73-76,79,83,85,144-148,153,155,186-200,213,219-228
+packages/shader-compiler/src/webgpu/WGSLProgramLinker.ts
+  h_171a11afaf879a 132-244,819,1210,1217-1218,1247,1253-1308,1357,1359-1374,1378,1381,1391-1399,1726-1728
+packages/shader/src/Shaders/PostProcess/BloomCompute.shader
+  h_171a11afaf879a 1-201
+packages/shader/src/Shaders/index.ts
+  h_171a11afaf879a 29,79
+tests/src/rhi-webgpu/SparseUniformArray.test.ts
+  h_171a11afaf879a 119-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b0e1de157f38d1c8d67387693ae7ff75c8e509b4",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

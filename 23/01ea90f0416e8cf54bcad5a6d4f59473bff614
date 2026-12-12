@@ -1,0 +1,26 @@
+packages/core/src/material/BaseMaterial.ts
+  h_a3c79ce84ffdc2 206
+packages/core/src/material/PBRMaterial.ts
+  h_a3c79ce84ffdc2 565-567
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  h_a3c79ce84ffdc2 410
+packages/shader/src/Shaders/Pipeline/DepthNormals.shader
+  h_a3c79ce84ffdc2 6,13,24,31
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  h_a3c79ce84ffdc2 6,13
+tests/src/core/material/BaseMaterial.test.ts
+  h_a3c79ce84ffdc2 116-125,133,139,146-152,170,177,184,193
+tests/src/core/material/PBRMaterial.test.ts
+  h_a3c79ce84ffdc2 2,46-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2301ea90f0416e8cf54bcad5a6d4f59473bff614",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
