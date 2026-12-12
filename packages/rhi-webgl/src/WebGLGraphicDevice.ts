@@ -28,7 +28,8 @@ import {
   Texture2DArray,
   TextureCube,
   TextureCubeFace,
-  TextureFormat
+  TextureFormat,
+  Utils
 } from "@galacean/engine-core";
 import { Color, Vector4 } from "@galacean/engine-math";
 import { GLBuffer } from "./GLBuffer";
@@ -74,6 +75,11 @@ export interface WebGLGraphicDeviceOptions {
   xrCompatible?: boolean;
 }
 
+interface FramebufferInfo {
+  stencilBits: number;
+  samples: number;
+}
+
 /**
  * WebGL graphic device, using WebGL2.0.
  */
@@ -116,14 +122,18 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _activeTextureID: number;
   private _activeTextures: (GLTexture | null)[] = new Array(32);
 
+  private readonly _pixelViewport = new Vector4();
   private _lastViewport: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
   private _scissorEnable: boolean = false;
   private _activeRenderTarget: RenderTarget | null = null;
+  private _activeStencilAttachment?: ReturnType<RenderTarget["_getStencilAttachment"]>;
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
   private _activeIsFullViewport = false;
+  private _defaultFramebufferInfo: FramebufferInfo;
+  private _externalFramebufferInfo: WeakMap<WebGLFramebuffer, FramebufferInfo>;
   private _fboDepthAttachment: GLenum[];
   private _fboStencilAttachment: GLenum[];
   private _invalidateAttachments: GLenum[] = [];
@@ -392,6 +402,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         gl.stencilMask(0xff);
         stencilState.writeMask = 0xff;
       }
+      if (!this._scissorEnable && this._activeTargetWidth > 0) {
+        (this._activeStencilAttachment ?? engine._renderContext.screenStencil).materialWriteMask = 0;
+      }
     }
     gl.clear(clearFlag);
   }
@@ -411,6 +424,14 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   getMainFrameBufferHeight(): number {
     return this._mainFrameHeight || this._gl.drawingBufferHeight;
+  }
+
+  getMainFrameBufferStencilBits(): number {
+    return this._getMainFramebufferInfo().stencilBits;
+  }
+
+  getMainFrameBufferSamples(): number {
+    return this._getMainFramebufferInfo().samples;
   }
 
   activeRenderTarget(
@@ -438,13 +459,13 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
 
     this._activeRenderTarget = renderTarget;
+    this._activeStencilAttachment = renderTarget?._getStencilAttachment(mipLevel);
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
-    const width = bufferWidth * viewport.z;
-    const height = bufferHeight * viewport.w;
-    const x = viewport.x * bufferWidth;
-    const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, isFlipProjection, pixels);
+    const { x, y, z: width, w: height } = pixels;
     const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
     this._activeIsFullViewport = isFullViewport;
     this.viewport(x, y, width, height);
@@ -523,12 +544,13 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       }
     }
 
-    const xStart = viewport.x * srcWidth;
-    const xEnd = xStart + blitWidth;
-    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : srcHeight - viewport.y * srcHeight - blitHeight;
-    const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !needFlipY, pixels);
+    const { x, y } = pixels;
+    const yStart = needFlipY ? y + blitHeight : y;
+    const yEnd = needFlipY ? y : y + blitHeight;
 
-    gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
+    gl.blitFramebuffer(x, yStart, x + blitWidth, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
   }
 
   copyRenderTargetToSubTexture(srcRT: RenderTarget | null, grabTexture: Texture2D, viewport: Vector4) {
@@ -539,10 +561,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const srcHeight = srcRT ? srcRT.height : bufferHeight;
     const copyWidth = grabTexture.width;
     const copyHeight = grabTexture.height;
-    const flipY = !srcRT;
-
-    const xStart = viewport.x * srcWidth;
-    const yStart = flipY ? srcHeight - viewport.y * srcHeight - copyHeight : viewport.y * srcHeight;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !!srcRT, pixels);
+    const { x, y } = pixels;
 
     // @ts-ignore
     const frameBuffer = srcRT?._platformRenderTarget._frameBuffer ?? this._mainFrameBuffer;
@@ -553,7 +574,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
     this.bindTexture(glTexture);
 
-    gl.copyTexSubImage2D(glTexture._target, 0, 0, 0, xStart, yStart, copyWidth, copyHeight);
+    gl.copyTexSubImage2D(glTexture._target, 0, 0, 0, x, y, copyWidth, copyHeight);
   }
 
   activeTexture(textureID: number): void {
@@ -620,7 +641,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._lastViewport.set(null!, null!, null!, null!);
     this._lastScissor.set(null!, null!, null!, null!);
     this._lastClearColor.set(null!, null!, null!, null!);
-    this._scissorEnable = false;
 
     this._initGLState(this._gl);
   }
@@ -634,6 +654,13 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._capability = new GLCapability(this);
     // Make sure the active texture in gl context is on default, because gl context may be used in other webgl renderer.
     gl.activeTexture(gl.TEXTURE0);
+    const attributes = gl.getContextAttributes();
+    this._defaultFramebufferInfo =
+      attributes?.stencil || attributes?.antialias ? this._readFramebufferInfo(null) : { stencilBits: 0, samples: 1 };
+    this._externalFramebufferInfo = new WeakMap();
+    gl.clearStencil(0);
+    gl.disable(gl.SCISSOR_TEST);
+    this._scissorEnable = false;
 
     const debugRenderInfo = gl.getExtension("WEBGL_debug_renderer_info");
     if (debugRenderInfo != null) {
@@ -725,6 +752,28 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
+  private _getMainFramebufferInfo(): FramebufferInfo {
+    const framebuffer = this._mainFrameBuffer;
+    if (!framebuffer) return this._defaultFramebufferInfo;
+    let info = this._externalFramebufferInfo.get(framebuffer);
+    if (!info) {
+      // XR layers keep the same attachment formats and sample count for their lifetime.
+      info = this._readFramebufferInfo(framebuffer);
+      this._externalFramebufferInfo.set(framebuffer, info);
+    }
+    return info;
+  }
+
+  private _readFramebufferInfo(framebuffer: WebGLFramebuffer | null): FramebufferInfo {
+    const gl = this._gl;
+    const previous = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer);
+    const stencilBits = gl.getParameter(gl.STENCIL_BITS);
+    const samples = gl.getParameter(gl.SAMPLES) || 1;
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous);
+    return { stencilBits, samples };
+  }
+
   private _disableScissorTest(): void {
     if (this._scissorEnable) {
       this._gl.disable(this._gl.SCISSOR_TEST);
@@ -771,6 +820,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   private _clearActiveRenderTargetState(): void {
     this._activeRenderTarget = null;
+    this._activeStencilAttachment = undefined;
     this._activeTargetWidth = 0;
     this._activeTargetHeight = 0;
     this._activeIsFullViewport = false;

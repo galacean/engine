@@ -1,6 +1,5 @@
 // @ts-ignore
 import { BoundingBox, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
-import { SpriteMaskInteraction } from "./2d/enums/SpriteMaskInteraction";
 import { Component } from "./Component";
 import { DependentMode, dependentComponents } from "./ComponentsDependencies";
 import { Entity } from "./Entity";
@@ -9,12 +8,12 @@ import { RenderElement } from "./RenderPipeline/RenderElement";
 import { Transform, TransformModifyFlags } from "./Transform";
 import { ignoreClone } from "./clone/CloneDecorators";
 import type { ICloneHook } from "./clone/ICloneHook";
-import { SpriteMaskLayer } from "./enums/SpriteMaskLayer";
 import { Material } from "./material";
 import { ShaderMacro, ShaderProperty } from "./shader";
 import { ShaderData } from "./shader/ShaderData";
 import { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 import { ShaderDataGroup } from "./shader/enums/ShaderDataGroup";
+import { MaskType } from "./RenderPipeline/enums/MaskType";
 
 /**
  * Basis for all renderers.
@@ -49,11 +48,10 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
   /** @internal */
   @ignoreClone
   _renderFrameCount: number;
-  /** @internal */
-  _maskInteraction: SpriteMaskInteraction = SpriteMaskInteraction.None;
-  /** @internal */
-  _maskLayer: SpriteMaskLayer = SpriteMaskLayer.Layer0;
-
+  /** @internal Identifies the mask handler used by this renderer. */
+  get _maskType(): MaskType {
+    return MaskType.None;
+  }
   @ignoreClone
   protected _overrideUpdate: boolean = false;
   @ignoreClone

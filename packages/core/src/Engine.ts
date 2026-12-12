@@ -30,7 +30,6 @@ import { ShaderFactory } from "./shader/ShaderFactory";
 import { RenderState } from "./shader/state/RenderState";
 import { Texture2D, TextureFormat } from "./texture";
 import type { IHardwareRenderer } from "./renderingHardwareInterface";
-import { UIUtils } from "./ui/UIUtils";
 import { ClearableObjectPool } from "./utils/ClearableObjectPool";
 import { ReturnableObjectPool } from "./utils/ReturnableObjectPool";
 import { XRManager } from "./xr/XRManager";
@@ -96,6 +95,11 @@ export class Engine extends EventDispatcher {
   /** @internal */
   _renderContext: RenderContext = new RenderContext();
 
+  /** @internal Installed by the UI package. */
+  declare _drawOverlay?: (scene: Scene) => void;
+  /** @internal Release the UI package's cached overlay target. */
+  declare _releaseOverlayResources?: (onlyIfIdle?: boolean) => void;
+
   /** @internal */
   _depthTexture2D: Texture2D;
 
@@ -131,7 +135,10 @@ export class Engine extends EventDispatcher {
   private _postProcessPasses = new Array<PostProcessPass>();
   private _activePostProcessPasses = new Array<PostProcessPass>();
 
-  private _onCanvasResize = (): void => this._renderTargetPool.gc();
+  private _onCanvasResize = (): void => {
+    this._renderTargetPool.gc();
+    this._releaseOverlayResources?.();
+  };
 
   private _animate = () => {
     const raf = this._vSyncCount ? this._getRequestAnimationFrame() : undefined;
@@ -376,6 +383,8 @@ export class Engine extends EventDispatcher {
       this._render(scenes);
     }
 
+    this._releaseOverlayResources?.(true);
+
     // Process pending destroys
     this._processPendingDestroyObjects();
 
@@ -495,6 +504,7 @@ export class Engine extends EventDispatcher {
     this._canvas._sizeUpdateFlagManager.removeListener(this._onCanvasResize);
     this._canvas._destroy();
 
+    this._releaseOverlayResources?.();
     this._sceneManager._destroyAllScene();
     this._resourceManager._destroy();
 
@@ -596,11 +606,7 @@ export class Engine extends EventDispatcher {
         );
       }
 
-      const uiCanvas = componentsManager._overlayCanvases;
-      if (uiCanvas.length > 0) {
-        componentsManager.sortOverlayUICanvases();
-        UIUtils.renderOverlay(this, scene, uiCanvas);
-      }
+      this._drawOverlay?.(scene);
     }
   }
 
@@ -706,6 +712,7 @@ export class Engine extends EventDispatcher {
   }
 
   private _gc(): void {
+    this._releaseOverlayResources?.();
     this._renderElementPool.garbageCollection();
     this._textRenderElementPool.garbageCollection();
     this._renderContext.garbageCollection();

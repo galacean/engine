@@ -1,19 +1,16 @@
+import { SpriteMaskReceiver } from "../sprite/SpriteMaskReceiver";
 import { BoundingBox, Color, Vector3 } from "@galacean/engine-math";
 import { Engine } from "../../Engine";
 import { Entity } from "../../Entity";
-import { VertexMergeBatcher } from "../../RenderPipeline/VertexMergeBatcher";
 import { PrimitiveChunkManager } from "../../RenderPipeline/PrimitiveChunkManager";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { SubPrimitiveChunk } from "../../RenderPipeline/SubPrimitiveChunk";
-import { RenderElement } from "../../RenderPipeline/RenderElement";
-import { Renderer } from "../../Renderer";
 import { TransformModifyFlags } from "../../Transform";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ShaderData, ShaderProperty } from "../../shader";
 import { ShaderDataGroup } from "../../shader/enums/ShaderDataGroup";
 import { Texture2D } from "../../texture";
 import { FontStyle } from "../enums/FontStyle";
-import { SpriteMaskInteraction } from "../enums/SpriteMaskInteraction";
 import { TextHorizontalAlignment, TextVerticalAlignment } from "../enums/TextAlignment";
 import { OverflowMode } from "../enums/TextOverflow";
 import { CharRenderInfo } from "./CharRenderInfo";
@@ -21,12 +18,11 @@ import { Font } from "./Font";
 import { ITextRenderer } from "./ITextRenderer";
 import { SubFont } from "./SubFont";
 import { TextUtils } from "./TextUtils";
-import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
 
 /**
  * Renders a text for 2D graphics.
  */
-export class TextRenderer extends Renderer implements ITextRenderer {
+export class TextRenderer extends SpriteMaskReceiver implements ITextRenderer {
   private static _textureProperty = ShaderProperty.getByName("renderElement_TextTexture");
   private static _tempVec30 = new Vector3();
   private static _tempVec31 = new Vector3();
@@ -242,30 +238,6 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   }
 
   /**
-   * Interacts with the masks.
-   */
-  get maskInteraction(): SpriteMaskInteraction {
-    return this._maskInteraction;
-  }
-
-  set maskInteraction(value: SpriteMaskInteraction) {
-    if (this._maskInteraction !== value) {
-      this._maskInteraction = value;
-    }
-  }
-
-  /**
-   * The mask layer the sprite renderer belongs to.
-   */
-  get maskLayer(): SpriteMaskLayer {
-    return this._maskLayer;
-  }
-
-  set maskLayer(value: SpriteMaskLayer) {
-    this._maskLayer = value;
-  }
-
-  /**
    * The bounding volume of the TextRenderer.
    */
   override get bounds(): BoundingBox {
@@ -353,20 +325,6 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   override _updateTransformShaderData(context: RenderContext, onlyMVP: boolean): void {
     //@todo: Always update world positions to buffer, should opt
     this._updateWorldSpaceTransformShaderData(context, onlyMVP);
-  }
-
-  /**
-   * @internal
-   */
-  override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
-    return VertexMergeBatcher.canBatchSprite(preElement, curElement);
-  }
-
-  /**
-   * @internal
-   */
-  override _batch(preElement: RenderElement | null, curElement: RenderElement): void {
-    VertexMergeBatcher.batch(preElement, curElement);
   }
 
   /**

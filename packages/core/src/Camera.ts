@@ -903,10 +903,8 @@ export class Camera extends Component {
     shaderData.setVector4(Camera._cameraDepthBufferParamsProperty, depthBufferParams);
   }
 
-  /**
-   * The inverse matrix of view projection matrix.
-   */
-  private _getInvViewProjMat(): Matrix {
+  /** @internal The cached inverse view-projection matrix. */
+  _getInvViewProjMat(): Matrix {
     if (this._isInvViewProjDirty.flag) {
       this._isInvViewProjDirty.flag = false;
       const matrix = this._invViewProjMat;

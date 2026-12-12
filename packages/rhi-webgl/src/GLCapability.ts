@@ -260,6 +260,7 @@ export class GLCapability {
       colorBufferHalfFloat,
       textureFilterAnisotropic
     } = GLCapabilityType;
+    cap.set(GLCapabilityType.sampleVariables, !!requireExtension(GLCapabilityType.sampleVariables));
     cap.set(textureNorm16, !!requireExtension(textureNorm16));
     cap.set(textureFloatLinear, !!requireExtension(textureFloatLinear));
     cap.set(colorBufferFloat, !!requireExtension(colorBufferFloat));

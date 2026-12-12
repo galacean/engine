@@ -1,11 +1,10 @@
+import { SpriteMaskReceiver } from "./SpriteMaskReceiver";
 import { BoundingBox, Color, MathUtil } from "@galacean/engine-math";
 import { Entity } from "../../Entity";
-import { VertexMergeBatcher } from "../../RenderPipeline/VertexMergeBatcher";
 import { PrimitiveChunkManager } from "../../RenderPipeline/PrimitiveChunkManager";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { SubPrimitiveChunk } from "../../RenderPipeline/SubPrimitiveChunk";
-import { RenderElement } from "../../RenderPipeline/RenderElement";
-import { Renderer, RendererUpdateFlags } from "../../Renderer";
+import { RendererUpdateFlags } from "../../Renderer";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ShaderProperty } from "../../shader/ShaderProperty";
 import { ISpriteAssembler } from "../assembler/ISpriteAssembler";
@@ -14,16 +13,14 @@ import { SimpleSpriteAssembler } from "../assembler/SimpleSpriteAssembler";
 import { SlicedSpriteAssembler } from "../assembler/SlicedSpriteAssembler";
 import { TiledSpriteAssembler } from "../assembler/TiledSpriteAssembler";
 import { SpriteDrawMode } from "../enums/SpriteDrawMode";
-import { SpriteMaskInteraction } from "../enums/SpriteMaskInteraction";
 import { SpriteModifyFlags } from "../enums/SpriteModifyFlags";
 import { SpriteTileMode } from "../enums/SpriteTileMode";
 import { Sprite } from "./Sprite";
-import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
 
 /**
  * Renders a Sprite for 2D graphics.
  */
-export class SpriteRenderer extends Renderer implements ISpriteRenderer {
+export class SpriteRenderer extends SpriteMaskReceiver implements ISpriteRenderer {
   /** @internal */
   static _textureProperty: ShaderProperty = ShaderProperty.getByName("renderer_SpriteTexture");
 
@@ -232,30 +229,6 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
   }
 
   /**
-   * The mask layer the sprite renderer belongs to.
-   */
-  get maskLayer(): SpriteMaskLayer {
-    return this._maskLayer;
-  }
-
-  set maskLayer(value: SpriteMaskLayer) {
-    this._maskLayer = value;
-  }
-
-  /**
-   * Interacts with the masks.
-   */
-  get maskInteraction(): SpriteMaskInteraction {
-    return this._maskInteraction;
-  }
-
-  set maskInteraction(value: SpriteMaskInteraction) {
-    if (this._maskInteraction !== value) {
-      this._maskInteraction = value;
-    }
-  }
-
-  /**
    * @internal
    */
   constructor(entity: Entity) {
@@ -284,20 +257,6 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
     super._onClone(target);
     target.sprite = this._sprite;
     target.drawMode = this._drawMode;
-  }
-
-  /**
-   * @internal
-   */
-  override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
-    return VertexMergeBatcher.canBatchSprite(preElement, curElement);
-  }
-
-  /**
-   * @internal
-   */
-  override _batch(preElement: RenderElement | null, curElement: RenderElement): void {
-    VertexMergeBatcher.batch(preElement, curElement);
   }
 
   /**
@@ -450,7 +409,10 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
         this._dirtyUpdateFlag |= SpriteRendererUpdateFlags.WorldVolumeAndUV;
         break;
       case SpriteModifyFlags.atlasRegion:
-        this._dirtyUpdateFlag |= SpriteRendererUpdateFlags.UV;
+        this._dirtyUpdateFlag |=
+          this._drawMode === SpriteDrawMode.Tiled
+            ? SpriteRendererUpdateFlags.WorldVolumeUVAndColor
+            : SpriteRendererUpdateFlags.UV;
         break;
       case SpriteModifyFlags.pivot:
         this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;

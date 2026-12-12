@@ -1,7 +1,7 @@
 Shader "2D/UIDefault" {
   SubShader "Default" {
     Pass "Default" {
-      Tags { pipelineStage = "Forward" }
+      Tags { pipelineStage = "Forward", uiMask = "Shader" }
 
       BlendState = {
         Enabled = true;
@@ -24,6 +24,8 @@ Shader "2D/UIDefault" {
       FragmentShader = frag;
 
       #include "ShaderLibrary/Common/Common.glsl"
+
+      #include "ShaderLibrary/UI/MaskClip.glsl"
 
       mat4 renderer_MVPMat;
       sampler2D renderer_UITexture;
@@ -52,6 +54,10 @@ Shader "2D/UIDefault" {
       void frag(Varyings v) {
           vec4 baseColor = texture2D(renderer_UITexture, v.v_uv);
           vec4 finalColor = baseColor * v.v_color;
+
+          #if defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED)
+          clipUI();
+          #endif
 
           #ifdef ENGINE_SHOULD_SRGB_CORRECT
               finalColor = outputSRGBCorrection(finalColor);

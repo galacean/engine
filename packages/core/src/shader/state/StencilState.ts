@@ -1,6 +1,6 @@
 import { DataObject } from "../../base/DataObject";
 import type { IHardwareRenderer } from "../../renderingHardwareInterface";
-import { RenderStateElementMap } from "../../BasicResources";
+import type { RenderStateElementMap } from "../enums/RenderStateElementKey";
 import { ShaderData } from "../ShaderData";
 import { ShaderProperty } from "../ShaderProperty";
 import { CompareFunction } from "../enums/CompareFunction";
@@ -82,6 +82,30 @@ export class StencilState extends DataObject {
   zFailOperationFront: StencilOperation = StencilOperation.Keep;
   /** specifying the function to use for back face when the stencil test passes, but the depth test fails. */
   zFailOperationBack: StencilOperation = StencilOperation.Keep;
+
+  /** @internal Whether the result of either face's resolved stencil test depends on the attachment. */
+  _getReadMask(): number {
+    const { Always, Never } = CompareFunction;
+    const { compareFunctionFront: front, compareFunctionBack: back } = this;
+    return (front !== Always && front !== Never) || (back !== Always && back !== Never) ? this.mask & 0xff : 0;
+  }
+
+  /** @internal A zero-only write still requires a handoff, but leaves cleared attachment bits available. */
+  _getWriteMask(trackNonzeroContents = false): number {
+    const operation = Math.max(
+      this.passOperationFront,
+      this.passOperationBack,
+      this.failOperationFront,
+      this.failOperationBack,
+      this.zFailOperationFront,
+      this.zFailOperationBack
+    );
+    if (operation === StencilOperation.Keep) return 0;
+    if (trackNonzeroContents && operation <= StencilOperation.Replace) {
+      if (operation === StencilOperation.Zero || (this.referenceValue | 0) <= 0) return 0;
+    }
+    return this.writeMask & 0xff;
+  }
 
   /**
    * @internal
@@ -173,6 +197,8 @@ export class StencilState extends DataObject {
     if (customStates) {
       const enabledState = customStates[RenderStateElementKey.StencilStateEnabled];
       enabledState !== undefined && (enabled = <boolean>enabledState);
+      const maskState = customStates[RenderStateElementKey.StencilStateMask];
+      maskState !== undefined && (mask = <number>maskState);
       const writeMaskState = customStates[RenderStateElementKey.StencilStateWriteMask];
       writeMaskState !== undefined && (writeMask = <number>writeMaskState);
       const referenceValueState = customStates[RenderStateElementKey.StencilStateReferenceValue];

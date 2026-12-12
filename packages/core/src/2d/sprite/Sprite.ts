@@ -118,6 +118,9 @@ export class Sprite extends ReferResource {
   set atlasRotated(value: boolean) {
     if (this._atlasRotated != value) {
       this._atlasRotated = value;
+      this._dispatchSpriteChange(SpriteModifyFlags.atlasRegion);
+      if (this._customWidth === undefined || this._customHeight === undefined)
+        this._dispatchSpriteChange(SpriteModifyFlags.size);
     }
   }
 
@@ -247,12 +250,21 @@ export class Sprite extends ReferResource {
     return this._positions;
   }
 
-  /**
-   * @internal
+  /** @internal Atlas coordinates along the sprite's horizontal and vertical axes, including its slice borders.
+   * For a clockwise-packed sprite the horizontal axis writes V and the vertical axis writes U.
    */
   _getUVs(): Vector2[] {
     this._dirtyUpdateFlag & SpriteUpdateFlags.uvs && this._updateUVs();
     return this._uvs;
+  }
+
+  /** @internal Atlas UVs at the logical bottom-left and top-right corners. */
+  _getAtlasUVRect(out: Vector4): void {
+    const uvs = this._getUVs();
+    const lo = uvs[0],
+      hi = uvs[3];
+    if (this._atlasRotated) out.set(lo.y, lo.x, hi.y, hi.x);
+    else out.set(lo.x, lo.y, hi.x, hi.y);
   }
 
   /**
@@ -294,13 +306,15 @@ export class Sprite extends ReferResource {
   private _calDefaultSize(): void {
     if (this._texture) {
       const { _texture, _atlasRegion, _atlasRegionOffset, _region } = this;
+      const packedWidth = _texture.width * _atlasRegion.width;
+      const packedHeight = _texture.height * _atlasRegion.height;
       const pixelsPerUnitReciprocal = 1.0 / Engine._pixelsPerUnit;
       this._automaticWidth =
-        ((_texture.width * _atlasRegion.width) / (1 - _atlasRegionOffset.x - _atlasRegionOffset.z)) *
+        ((this._atlasRotated ? packedHeight : packedWidth) / (1 - _atlasRegionOffset.x - _atlasRegionOffset.z)) *
         _region.width *
         pixelsPerUnitReciprocal;
       this._automaticHeight =
-        ((_texture.height * _atlasRegion.height) / (1 - _atlasRegionOffset.y - _atlasRegionOffset.w)) *
+        ((this._atlasRotated ? packedWidth : packedHeight) / (1 - _atlasRegionOffset.y - _atlasRegionOffset.w)) *
         _region.height *
         pixelsPerUnitReciprocal;
     } else {
@@ -342,7 +356,13 @@ export class Sprite extends ReferResource {
     const { x: regionX, y: regionY, width: regionW, height: regionH } = this._region;
     const regionRight = 1 - regionX - regionW;
     const regionBottom = 1 - regionY - regionH;
-    const { x: atlasRegionX, y: atlasRegionY, width: atlasRegionW, height: atlasRegionH } = this._atlasRegion;
+    const atlas = this._atlasRegion;
+    const rotated = this._atlasRotated;
+    // Evaluate crop and border divisions in source axes. Clockwise packing sends +X to +V and +Y to +U.
+    const atlasRegionX = rotated ? atlas.y : atlas.x;
+    const atlasRegionY = rotated ? atlas.x + atlas.width : atlas.y;
+    const atlasRegionW = rotated ? atlas.height : atlas.width;
+    const atlasRegionH = rotated ? -atlas.width : atlas.height;
     const { x: offsetLeft, y: offsetTop, z: offsetRight, w: offsetBottom } = atlasRegionOffset;
     const realWidth = atlasRegionW / (1 - offsetLeft - offsetRight);
     const realHeight = atlasRegionH / (1 - offsetTop - offsetBottom);

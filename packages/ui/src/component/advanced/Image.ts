@@ -3,6 +3,7 @@ import {
   Entity,
   ISpriteAssembler,
   ISpriteRenderer,
+  type Material,
   MathUtil,
   RendererUpdateFlags,
   SimpleSpriteAssembler,
@@ -176,7 +177,18 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     }
   }
 
-  protected override _render(context): void {
+  /** @internal */
+  override _getEffectiveMaterial(): Material | null {
+    const material = this.getMaterial();
+    if (material?.destroyed) return this._engine._getUIDefaultMaterial();
+    return material?.shader ? material : null;
+  }
+
+  protected override _render(
+    context,
+    renderElements = this._getRootCanvas()!._renderElements,
+    referenceResolutionPerUnit = this._getRootCanvas()!.referenceResolutionPerUnit
+  ): void {
     const { _sprite: sprite } = this;
     const transform = <UITransform>this._transformEntity!.transform;
     const { x: width, y: height } = transform.size;
@@ -184,13 +196,9 @@ export class Image extends UIRenderer implements ISpriteRenderer {
       return;
     }
 
-    let material = this.getMaterial();
+    const material = this._getEffectiveMaterial();
     if (!material) {
       return;
-    }
-    // @todo: This question needs to be raised rather than hidden.
-    if (material.destroyed) {
-      material = this._engine._getUIDefaultMaterial();
     }
 
     const alpha = this._getGlobalAlpha();
@@ -199,7 +207,6 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     }
 
     let { _dirtyUpdateFlag: dirtyUpdateFlag } = this;
-    const canvas = this._getRootCanvas()!;
     // Update position
     if (dirtyUpdateFlag & RendererUpdateFlags.WorldVolume) {
       this._assembler.updatePositions(
@@ -210,7 +217,7 @@ export class Image extends UIRenderer implements ISpriteRenderer {
         transform.pivot,
         false,
         false,
-        canvas.referenceResolutionPerUnit
+        referenceResolutionPerUnit
       );
       dirtyUpdateFlag &= ~RendererUpdateFlags.WorldVolume;
     }
@@ -233,9 +240,7 @@ export class Image extends UIRenderer implements ISpriteRenderer {
     const subChunk = this._subChunk;
     renderElement.set(this, material, subChunk.chunk.primitive, subChunk.subMesh, this.sprite!.texture, subChunk);
     renderElement.subShader = material.shader.subShaders[0];
-    renderElement.priority = canvas.sortOrder;
-    renderElement.distanceForSort = canvas._sortDistance;
-    canvas._renderElements.push(renderElement);
+    renderElements.push(renderElement);
   }
 
   @ignoreClone
@@ -291,7 +296,8 @@ export class Image extends UIRenderer implements ISpriteRenderer {
         this._dirtyUpdateFlag |= ImageUpdateFlags.WorldVolumeAndUV;
         break;
       case SpriteModifyFlags.atlasRegion:
-        this._dirtyUpdateFlag |= ImageUpdateFlags.UV;
+        this._dirtyUpdateFlag |=
+          this._drawMode === SpriteDrawMode.Tiled ? ImageUpdateFlags.WorldVolumeUVAndColor : ImageUpdateFlags.UV;
         break;
       case SpriteModifyFlags.destroy:
         this.sprite = null;

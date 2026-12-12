@@ -1,6 +1,4 @@
-import { SpriteMaskInteraction } from "./2d";
 import { Engine } from "./Engine";
-import { RenderQueueMaskType } from "./RenderPipeline/enums/RenderQueueMaskType";
 import { ContentRestorer } from "./asset/ContentRestorer";
 import { Buffer } from "./graphic/Buffer";
 import { VertexElement } from "./graphic/VertexElement";
@@ -14,12 +12,7 @@ import { ModelMesh } from "./mesh";
 import { PhysicsMaterial } from "./physics/PhysicsMaterial";
 import { Shader } from "./shader/Shader";
 import type { BuiltinShaders } from "./shader/BuiltinShaders";
-import { ColorWriteMask } from "./shader/enums/ColorWriteMask";
-import { CompareFunction } from "./shader/enums/CompareFunction";
-import { CullMode } from "./shader/enums/CullMode";
 import { RenderQueueType } from "./shader/enums/RenderQueueType";
-import { RenderStateElementKey } from "./shader/enums/RenderStateElementKey";
-import { StencilOperation } from "./shader/enums/StencilOperation";
 import { Texture, Texture2D, TextureCube, TextureCubeFace } from "./texture";
 import { Texture2DArray } from "./texture/Texture2DArray";
 import { TextureFormat } from "./texture/enums/TextureFormat";
@@ -30,84 +23,12 @@ import { Color } from "@galacean/engine-math";
  */
 export class BasicResources {
   static physicsDefaultMaterial: PhysicsMaterial;
-  private static _maskReadInsideRenderStates: RenderStateElementMap | null = null;
-  private static _maskReadOutsideRenderStates: RenderStateElementMap | null = null;
-  private static _maskWriteIncrementRenderStates: RenderStateElementMap | null = null;
-  private static _maskWriteDecrementRenderStates: RenderStateElementMap | null = null;
 
   /**
    * @internal
    */
   static _initializePhysics(): void {
     BasicResources.physicsDefaultMaterial = new PhysicsMaterial();
-  }
-
-  static getMaskInteractionRenderStates(maskInteraction: SpriteMaskInteraction): RenderStateElementMap {
-    const visibleInsideMask = maskInteraction === SpriteMaskInteraction.VisibleInsideMask;
-    let renderStates: RenderStateElementMap | null;
-    let compareFunction: CompareFunction;
-
-    if (visibleInsideMask) {
-      renderStates = BasicResources._maskReadInsideRenderStates;
-      if (renderStates) {
-        return renderStates;
-      }
-      BasicResources._maskReadInsideRenderStates = renderStates = <RenderStateElementMap>{};
-      compareFunction = CompareFunction.LessEqual;
-    } else {
-      renderStates = BasicResources._maskReadOutsideRenderStates;
-      if (renderStates) {
-        return renderStates;
-      }
-      BasicResources._maskReadOutsideRenderStates = renderStates = <RenderStateElementMap>{};
-      compareFunction = CompareFunction.Greater;
-    }
-
-    renderStates[RenderStateElementKey.StencilStateEnabled] = true;
-    renderStates[RenderStateElementKey.StencilStateWriteMask] = 0x00;
-    renderStates[RenderStateElementKey.StencilStateReferenceValue] = 1;
-    renderStates[RenderStateElementKey.StencilStateCompareFunctionFront] = compareFunction;
-    renderStates[RenderStateElementKey.StencilStateCompareFunctionBack] = compareFunction;
-
-    return renderStates;
-  }
-
-  static getMaskTypeRenderStates(maskType: RenderQueueMaskType): RenderStateElementMap {
-    const isIncrement = maskType === RenderQueueMaskType.Increment;
-    let renderStates: RenderStateElementMap | null;
-    let passOperation: StencilOperation;
-
-    if (isIncrement) {
-      renderStates = BasicResources._maskWriteIncrementRenderStates;
-      if (renderStates) {
-        return renderStates;
-      }
-      BasicResources._maskWriteIncrementRenderStates = renderStates = <RenderStateElementMap>{};
-      passOperation = StencilOperation.IncrementSaturate;
-    } else {
-      renderStates = BasicResources._maskWriteDecrementRenderStates;
-      if (renderStates) {
-        return renderStates;
-      }
-      BasicResources._maskWriteDecrementRenderStates = renderStates = <RenderStateElementMap>{};
-      passOperation = StencilOperation.DecrementSaturate;
-    }
-
-    renderStates[RenderStateElementKey.StencilStateEnabled] = true;
-    renderStates[RenderStateElementKey.StencilStatePassOperationFront] = passOperation;
-    renderStates[RenderStateElementKey.StencilStatePassOperationBack] = passOperation;
-    renderStates[RenderStateElementKey.StencilStateCompareFunctionFront] = CompareFunction.Always;
-    renderStates[RenderStateElementKey.StencilStateCompareFunctionBack] = CompareFunction.Always;
-    const failStencilOperation = StencilOperation.Keep;
-    renderStates[RenderStateElementKey.StencilStateFailOperationFront] = failStencilOperation;
-    renderStates[RenderStateElementKey.StencilStateFailOperationBack] = failStencilOperation;
-    renderStates[RenderStateElementKey.StencilStateZFailOperationFront] = failStencilOperation;
-    renderStates[RenderStateElementKey.StencilStateZFailOperationBack] = failStencilOperation;
-    renderStates[RenderStateElementKey.BlendStateColorWriteMask0] = ColorWriteMask.None;
-    renderStates[RenderStateElementKey.DepthStateEnabled] = false;
-    renderStates[RenderStateElementKey.RasterStateCullMode] = CullMode.Off;
-
-    return renderStates;
   }
 
   /**
@@ -231,13 +152,14 @@ export class BasicResources {
     });
   }
 
-  private _createBlitMesh(engine: Engine, vertices: Float32Array): ModelMesh {
+  /** @internal */
+  _createBlitMesh(engine: Engine, vertices: Float32Array): ModelMesh {
     const mesh = new ModelMesh(engine);
     mesh._addReferCount(1);
     mesh.setVertexElements([new VertexElement("POSITION_UV", 0, VertexElementFormat.Vector4, 0)]);
     const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, true);
     mesh.setVertexBufferBinding(buffer, 16);
-    mesh.addSubMesh(0, 3, MeshTopology.Triangles);
+    mesh.addSubMesh(0, vertices.length / 4, MeshTopology.Triangles);
     engine.resourceManager.addContentRestorer(
       new (class extends ContentRestorer<ModelMesh> {
         constructor() {
@@ -327,5 +249,3 @@ enum TextureType {
   TextureCube,
   Texture2DArray
 }
-
-export type RenderStateElementMap = Record<RenderStateElementKey, number | boolean>;

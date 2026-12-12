@@ -61,6 +61,13 @@ export interface IHardwareRenderer {
   createPlatformRenderTarget(target: RenderTarget): IPlatformRenderTarget;
   createPlatformTransformFeedback(): IPlatformTransformFeedback;
   createPlatformTransformFeedbackPrimitive(): IPlatformTransformFeedbackPrimitive;
+  /** Size of the main framebuffer when it may differ from the drawing buffer. */
+  getMainFrameBufferWidth?(): number;
+  getMainFrameBufferHeight?(): number;
+  /** Stencil capacity of the current main framebuffer, including external framebuffers. */
+  getMainFrameBufferStencilBits?(): number;
+  /** Raster sample count of the current main framebuffer, with 1 for single-sample rendering. */
+  getMainFrameBufferSamples?(): number;
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,

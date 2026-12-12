@@ -1,4 +1,13 @@
-import { RendererUpdateFlags, Sprite, SpriteMask, SpriteMaskLayer, Texture2D } from "@galacean/engine-core";
+import {
+  Camera,
+  RendererUpdateFlags,
+  Sprite,
+  SpriteMask,
+  SpriteMaskInteraction,
+  SpriteMaskLayer,
+  SpriteRenderer,
+  Texture2D
+} from "@galacean/engine-core";
 import { Rect, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -82,6 +91,45 @@ describe("SpriteMask", async () => {
     const spriteMask = rootEntity.addComponent(SpriteMask);
     spriteMask.influenceLayers = SpriteMaskLayer.Layer10;
     expect(spriteMask.influenceLayers).to.eq(SpriteMaskLayer.Layer10);
+  });
+
+  it("counts a mask only once across receivers using different layers that it influences", async () => {
+    const engine = await WebGLEngine.create({
+      canvas: document.createElement("canvas"),
+      graphicDeviceOptions: { stencil: true }
+    });
+    try {
+      engine.canvas.setResolution(32, 32);
+      const root = engine.sceneManager.activeScene.createRootEntity();
+      const camera = root.createChild().addComponent(Camera);
+      camera.isOrthographic = true;
+      camera.orthographicSize = 1;
+      camera.entity.transform.setPosition(0, 0, 10);
+      const texture = new Texture2D(engine, 1, 1);
+      texture.setPixelBuffer(new Uint8Array([255, 255, 255, 255]));
+      const sprite = new Sprite(engine, texture);
+      const mask = root.createChild().addComponent(SpriteMask);
+      mask.sprite = sprite;
+      mask.width = mask.height = 2;
+      mask.influenceLayers = SpriteMaskLayer.Layer0 | SpriteMaskLayer.Layer1;
+
+      for (let i = 0; i < 3; i++) {
+        const receiver = root.createChild().addComponent(SpriteRenderer);
+        receiver.sprite = sprite;
+        receiver.width = receiver.height = 2;
+        receiver.priority = i;
+        receiver.maskLayer = 1 << i;
+        receiver.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+        receiver.color.set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0, 1);
+      }
+      engine.update();
+      const gl = engine._hardwareRenderer.gl;
+      const pixel = new Uint8Array(4);
+      gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      expect(Array.from(pixel)).toEqual([0, 255, 0, 255]);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it("get spriteMask bounds", () => {
