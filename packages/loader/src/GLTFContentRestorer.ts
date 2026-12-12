@@ -74,63 +74,59 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
               }
             })
           )
-            .then(() => {
+            .then(async () => {
               // Restore mesh, decoding each meshopt bufferView once for all accessors that share it
               const bufferViewCache = new Map<IBufferView, Promise<Uint8Array>>();
-              return Promise.all(
-                this.meshes.map(async (meshInfo) => {
-                  const mesh = meshInfo.mesh;
-                  for (const bufferRestoreInfo of meshInfo.vertexBuffers) {
-                    const vertexData = await this._getBufferData(buffers, bufferRestoreInfo.data, bufferViewCache);
-                    bufferRestoreInfo.buffer.setData(vertexData);
-                  }
+              for (const meshInfo of this.meshes) {
+                const mesh = meshInfo.mesh;
+                for (const bufferRestoreInfo of meshInfo.vertexBuffers) {
+                  const vertexData = await this._getBufferData(buffers, bufferRestoreInfo.data, bufferViewCache);
+                  bufferRestoreInfo.buffer.setData(vertexData);
+                }
 
-                  if (meshInfo.indexBuffer) {
-                    const indexData = await this._getBufferData(buffers, meshInfo.indexBuffer, bufferViewCache);
-                    mesh.setIndices(<Uint8Array | Uint16Array | Uint32Array>indexData);
-                  }
+                if (meshInfo.indexBuffer) {
+                  const indexData = await this._getBufferData(buffers, meshInfo.indexBuffer, bufferViewCache);
+                  mesh.setIndices(<Uint8Array | Uint16Array | Uint32Array>indexData);
+                }
 
-                  for (const restoreInfo of meshInfo.blendShapes) {
-                    const frame = restoreInfo.blendShape.frames[0];
-                    const position = restoreInfo.position;
-                    const positionData = await this._getBufferData(buffers, position.buffer, bufferViewCache);
-                    frame.deltaPositions = GLTFUtils.bufferToVector3Array(
-                      positionData,
-                      position.byteOffset,
-                      position.count,
-                      position.normalized,
-                      position.componentType
+                for (const restoreInfo of meshInfo.blendShapes) {
+                  const frame = restoreInfo.blendShape.frames[0];
+                  const position = restoreInfo.position;
+                  const positionData = await this._getBufferData(buffers, position.buffer, bufferViewCache);
+                  frame.deltaPositions = GLTFUtils.bufferToVector3Array(
+                    positionData,
+                    position.byteOffset,
+                    position.count,
+                    position.normalized,
+                    position.componentType
+                  );
+
+                  if (restoreInfo.normal) {
+                    const normal = restoreInfo.normal;
+                    const normalData = await this._getBufferData(buffers, normal.buffer, bufferViewCache);
+                    frame.deltaNormals = GLTFUtils.bufferToVector3Array(
+                      normalData,
+                      normal.byteOffset,
+                      normal.count,
+                      normal.normalized,
+                      normal.componentType
                     );
-
-                    if (restoreInfo.normal) {
-                      const normal = restoreInfo.normal;
-                      const normalData = await this._getBufferData(buffers, normal.buffer, bufferViewCache);
-                      frame.deltaNormals = GLTFUtils.bufferToVector3Array(
-                        normalData,
-                        normal.byteOffset,
-                        normal.count,
-                        normal.normalized,
-                        normal.componentType
-                      );
-                    }
-
-                    if (restoreInfo.tangent) {
-                      const tangent = restoreInfo.tangent;
-                      const tangentData = await this._getBufferData(buffers, tangent.buffer, bufferViewCache);
-                      frame.deltaTangents = GLTFUtils.bufferToVector3Array(
-                        tangentData,
-                        tangent.byteOffset,
-                        tangent.count,
-                        tangent.normalized,
-                        tangent.componentType
-                      );
-                    }
                   }
-                  mesh.uploadData(true);
-                })
-              );
-            })
-            .then(() => {
+
+                  if (restoreInfo.tangent) {
+                    const tangent = restoreInfo.tangent;
+                    const tangentData = await this._getBufferData(buffers, tangent.buffer, bufferViewCache);
+                    frame.deltaTangents = GLTFUtils.bufferToVector3Array(
+                      tangentData,
+                      tangent.byteOffset,
+                      tangent.count,
+                      tangent.normalized,
+                      tangent.componentType
+                    );
+                  }
+                }
+                mesh.uploadData(true);
+              }
               resolve(this.resource);
             })
             .catch(reject);
@@ -178,6 +174,7 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
 
     const sparseCount = restoreInfo.sparseCount;
     if (sparseCount) {
+      // Copy first so sparse writes do not leak into the bufferView data shared by other accessors
       if (main.bufferView !== undefined) {
         data = data.slice();
       }
