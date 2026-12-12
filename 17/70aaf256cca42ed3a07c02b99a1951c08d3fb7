@@ -1,0 +1,46 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 8,11-12,52,85-86,206,224,299-316
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 1,11,14,33-38,154-216,228
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 1-649
+packages/core/src/environment/enums/FogMode.ts
+  h_171a11afaf879a 11-16
+packages/core/src/environment/enums/FogVolumetricQuality.ts
+  h_171a11afaf879a 1-17
+packages/core/src/environment/index.ts
+  h_171a11afaf879a 5
+packages/core/src/lighting/Light.ts
+  h_171a11afaf879a 43,59-71
+packages/core/src/shader/BuiltinShaders.ts
+  h_171a11afaf879a 28
+packages/galacean/src/ShaderPool.ts
+  h_171a11afaf879a 26-27,67-68
+packages/loader/src/SceneLoader.ts
+  h_171a11afaf879a 143-154
+packages/loader/src/schema/SceneSchema.ts
+  h_171a11afaf879a 7,53-57
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  h_171a11afaf879a 1-121
+packages/shader/src/ShaderLibrary/index.ts
+  h_171a11afaf879a 12,74
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 1-559
+packages/shader/src/Shaders/index.ts
+  h_171a11afaf879a 14,46
+tests/src/core/BuiltinShaderIdentity.test.ts
+  h_171a11afaf879a 164
+tests/src/core/environment/FogVolumetric.test.ts
+  h_171a11afaf879a 1-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1770aaf256cca42ed3a07c02b99a1951c08d3fb7",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

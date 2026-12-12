@@ -1,0 +1,102 @@
+packages/core/src/lighting/screenSpaceReflection/SSRResourceManager.ts
+  s_2f6fe904c002e3::t_be4f5b8ffbb9c9 26
+packages/core/src/lighting/screenSpaceReflection/SSRPyramidBuilder.ts
+  s_2f6fe904c002e3::t_24bffd0f1d3694 60
+tests/src/core/lighting/ScreenSpaceReflection.test.ts
+  s_8cb6b63ef57c23::t_dcbdedede90aa9 473,651,712,744,864,896-897,910,960,962-963,1087,1525,1528,1549,1643,1646,1724,1727
+  s_2f6fe904c002e3::t_0dc2ff78b46001 928
+  s_2f6fe904c002e3::t_53f6cddaacb55e 940
+  s_2f6fe904c002e3::t_03d4499ed0f1a7 856,858
+  s_2f6fe904c002e3::t_fa49958ba75140 367,624,1075,1077-1081,1088,1879,1956
+  s_2f6fe904c002e3::t_31e40b3c4905ed 474,478,652,713,964,1728
+  s_2f6fe904c002e3::t_e6c8f10c17ea2d 861
+  s_2f6fe904c002e3::t_9e08eb9cbb99af 862
+  s_2f6fe904c002e3::t_419cc3d348ee7b 443,471,710,955-959,961,1273,1526,1644,1725
+  s_2f6fe904c002e3::t_b931dae3a0a19a 1006
+  s_2f6fe904c002e3::t_89a0d4dcf7b1ff 893,898-903,912-918
+  s_2f6fe904c002e3::t_ee145a89d28043 489,559,575,740,747,755,779,801,865-866,946,951,1447,1519,1550,1581,1973-1974
+  s_2f6fe904c002e3::t_1a7ca8a940ee2b 590,654,966-973,976-985
+  s_2f6fe904c002e3::t_6f0bdfc81e9d35 366
+  s_2f6fe904c002e3::t_b5ec28d846e558 442
+  s_2f6fe904c002e3::t_6e4baeaf12b9e7 444-446
+  s_2f6fe904c002e3::t_13ea94f8914dd5 470
+  s_2f6fe904c002e3::t_d09b0595ede418 479
+  s_2f6fe904c002e3::t_2e5d8881b353f1 486-488
+  s_2f6fe904c002e3::t_6d1f98115cfbb8 490-492
+  s_2f6fe904c002e3::t_934282318a2e5f 558
+  s_2f6fe904c002e3::t_dcebcb3915dcfc 560-562
+  s_2f6fe904c002e3::t_25e9a2ea2d176e 574
+  s_2f6fe904c002e3::t_390fd30f1bd35f 589
+  s_2f6fe904c002e3::t_22e05958f1c20a 623
+  s_8cb6b63ef57c23::t_7bdc57ac9efeb1 650
+  s_2f6fe904c002e3::t_a8bfbb8d31a13b 653
+  s_2f6fe904c002e3::t_b33e564d4b0be3 655-657
+  s_2f6fe904c002e3::t_086876e11627e0 707-709
+  s_2f6fe904c002e3::t_0cfecad796fdc9 714-716
+  s_2f6fe904c002e3::t_604eade87585b8 737-739
+  s_2f6fe904c002e3::t_48e635b357a14b 741
+  s_8cb6b63ef57c23::t_9b6cfa9e2ef85d 743
+  s_2f6fe904c002e3::t_4faba70c6b304f 748-750
+  s_2f6fe904c002e3::t_93393978e99d0c 754
+  s_2f6fe904c002e3::t_4d201203e0abdd 756-758
+  s_2f6fe904c002e3::t_60c6e3cdd50095 798-800
+  s_2f6fe904c002e3::t_793c7bc72e0b3c 859-860
+  s_2f6fe904c002e3::t_63d358994d59e0 892
+  s_8cb6b63ef57c23::t_5e6acc599fcc16 909
+  s_2f6fe904c002e3::t_c25dfb4057fc49 954
+  s_2f6fe904c002e3::t_bd6013f35d7520 965
+  s_8cb6b63ef57c23::t_1f43568913a44b 1529-1531,1546-1548
+  s_2f6fe904c002e3::t_70ba1034d82557 1551-1553
+  s_2f6fe904c002e3::t_246805a892864c 1578-1580
+  s_2f6fe904c002e3::t_49e89fa8ebf6e1 1582-1584
+  s_8cb6b63ef57c23::t_5bf68d6724f3b0 1721-1723
+  s_2f6fe904c002e3::t_7b2f8814cbfb0d 1729
+  s_2f6fe904c002e3::t_29fc4ed863d887 1876-1878
+  s_2f6fe904c002e3::t_8e587b178ec531 1880-1882
+  s_2f6fe904c002e3::t_c1aefc0964a395 1955
+  s_2f6fe904c002e3::t_939851ffe50793 1970-1972
+  s_2f6fe904c002e3::t_9f89fb77fadaa6 1975
+packages/core/src/lighting/screenSpaceReflection/SSRTraceExecutor.ts
+  s_2f6fe904c002e3::t_8a2eb01fbd1d95 52-56,60,62
+  s_2f6fe904c002e3::t_5a16fbe8b13ba8 117,153
+  s_2f6fe904c002e3::t_3be0df5b884f81 49-50
+  s_2f6fe904c002e3::t_e20b96895b2d15 42
+  s_2f6fe904c002e3::t_31e40b3c4905ed 51,118
+  s_2f6fe904c002e3::t_ac17b628420686 63
+  s_2f6fe904c002e3::t_15864af260dd50 114-116
+  s_2f6fe904c002e3::t_8d737f7cf6d2fa 119-121
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  s_369b744b6e0a4a::t_bd434e664292ae 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4ba493102efd86ed04c75baeae8290d9043df0ed",
+  "prompts": {},
+  "sessions": {
+    "s_2f6fe904c002e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216ba-e901-7c62-b178-dfd0f67d14d8",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_369b744b6e0a4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b2d-6e03-71e1-81a4-f4c150ff94db",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_8cb6b63ef57c23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b33-38fd-7dd1-9225-c44a97a9eaf5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+tests/src/loader/PrefabResource.test.ts
+  s_a906facbc0e1c1::t_61d098645d993c 44,573,579-582,609-610,1081,1083,1091-1099,1103,1115,1148-1151,1177
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_a906facbc0e1c1::t_61d098645d993c 191,194-195,204,207-209,212-217,234-235,249,253,263
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_a906facbc0e1c1::t_61d098645d993c 6-9,25-29,39-40,43-48,50-68,70,78-92,108,110,112,152-155,160,165,170,175-177,181-183,186-188,190-193,196,206,207-208
+  s_a906facbc0e1c1::t_faa7f1a245eab8 4
+  s_a906facbc0e1c1::t_2e47afdc6d1a13 5
+tests/src/loader/SceneFormatV2.test.ts
+  s_a906facbc0e1c1::t_61d098645d993c 31,544-553,562-584,589-598,601,603-612,616-618
+  s_a906facbc0e1c1::t_d9f122b630f138 619-620
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "fe8882e62c9ace796fc9978eb7af91241f4d9b0e",
+  "prompts": {},
+  "sessions": {
+    "s_a906facbc0e1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210ed-3fc5-7302-b74d-8f2376b79692",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

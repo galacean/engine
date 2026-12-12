@@ -1,0 +1,128 @@
+packages/terrain/src/data/seed-world/project.json
+  h_a3c79ce84ffdc2 235,241,247,253
+packages/terrain/src/data/seed-world/public/Shader/Water/WaterAotManifest.ded353d4fb68c108ac0d62665a711044559c5aa72f8a85c7c0676b450d6f101d.json
+  h_a3c79ce84ffdc2 23,32-36,75,84-88,122,131-135,164
+packages/terrain/src/data/seed-world/public/Shader/Water/lake-heightfield-high-hybrid-v2.8b5508a0b99d266799ab2a8cd8b5ce269900aebb0223b5fb430b98bb4fbf5ea5.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Water/ocean-far-graded.18b2e3481e91dc42116d558b037aa53da02088d2b2bf9f4959ab28513ea1a0fc.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.e5843ffd5993215d1fea9fb2d37acd9e57038df598f2b1d3fc6624c959f3da3e.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/source/Shader/Water/LakeHeightfieldHighHybrid.shader
+  h_a3c79ce84ffdc2 79,106,108,168,170,174,194,309,315,317,352,444,841-842,845,918,925,935,937,940,963-971,974-976,978-985,1031,1041-1046,1048-1052,1058,1068-1070,1073-1086,1153-1154,1158,1162-1163,1171-1179,1739,1748-1756,1819,1834-1842,1884-1899,1902,1908,1917,1947,2047,2049
+packages/terrain/src/data/seed-world/source/Shader/Water/OceanFarGraded.shader
+  h_a3c79ce84ffdc2 31,33,37,57,105,110-112,114,256-257,260,302,309,319,321,324,384,390,410-415,417-443,447-448,472-480,482-490
+packages/terrain/src/data/seed-world/source/Shader/Water/OceanNearDetailed.shader
+  h_a3c79ce84ffdc2 26,28,32,35-36,38,42,62,78,80-81,83,87,89,285,287-288,290-291,293-294,296-297,299,318,321-322,324-326,330-331,334,339,344-346,348,371,377,379,414,506,643-644,647,689,696,706,708,711,734-737,741-743,749,753-756,759-761,763,832-833,860-870,872,888-890,892-893,898-899,901-903,945,951,971-976,978-1004,1008-1009,1033-1041,1043-1051,1070,1089,1112,1151,1510-1541,1543,1545-1547,1549-1554,1556-1557,1674-1680,1720,1722-1760,1762-1763,1795,1826,1859-1870,1891,1896-1898,1918,1941-1942,1974-1975,1985,2001,2010-2033,2038,2051,2059,2061-2064
+packages/water/src/water/native/assets/Water/Shaders/builtin/lake.json
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/builtin/ocean.json
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/builtin/river.json
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/builtin/sources.json
+  h_a3c79ce84ffdc2 2-4
+packages/water/src/water/native/assets/Water/Shaders/lake-heightfield-high-hybrid-v2.shaderc
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/lake.shader
+  h_a3c79ce84ffdc2 246,273,275,335,337,341,361,469,475,477,512,604,845-846,849,922,929,939,941,944,967-975,978-980,982-989,1035,1045-1050,1052-1056,1062,1072-1074,1077-1090,1157-1158,1162,1166-1167,1175-1183,1696,1705-1713,1776,1791-1799,1841-1856,1859,1865,1874,1904,2004,2006
+packages/water/src/water/native/assets/Water/Shaders/ocean-near-detailed.shaderc
+  h_a3c79ce84ffdc2 1
+packages/water/src/water/native/assets/Water/Shaders/ocean.shader
+  h_a3c79ce84ffdc2 174,176,180,183-184,186,190,210,226,228-229,231,235,237,321,323-324,326-327,329-330,332-333,335,354,357-358,360-362,366-367,370,375,380-382,384,407,413,415,450,542,710,717,727,729,732,755-758,762-764,770,774-777,780-782,784,853-854,881-891,893,909-911,913-914,919-920,922-924,966,972,992-997,999-1025,1029-1030,1053-1062,1064-1072,1087,1106,1129,1168,1524-1555,1557,1559-1561,1563-1568,1570-1571,1688-1694,1734,1736-1774,1776-1777,1809,1840,1873-1884,1905,1910-1912,1932,1955-1956,1988-1989,1999,2015,2024-2047,2052,2065,2073,2075-2078,2145,2147,2151,2171,2219,2224-2226,2228,2438,2444,2464-2469,2471-2497,2501-2502,2525-2534,2536-2544
+packages/water/src/water/native/assets/Water/Shaders/river.shader
+  h_a3c79ce84ffdc2 263,265-266,268,296,298,303,305,309,329,353,355,456,462,464,499,591,674-675,678,780,787,797,799,802,825-828,832-834,840,844-852,855-857,859-866,912,922-933,939,949-951,954-967,1481-1482,1748-1752,1781,1784-1785,1788-1791,1833,1880,1882,1903,1944-1949,1951-1963,1985-2013,2016,2018,2021,2027,2030-2031,2036,2043,2094,2096,2133,2135
+packages/water/src/water/native/assets/conversion.json
+  h_a3c79ce84ffdc2 275,277-278,282,284-285
+packages/water/src/water/runtime/heightfield/HeightfieldWaterMaterialFactory.ts
+  h_a3c79ce84ffdc2 354,389-392,402-403,413-414,421-423,472-477,598,653,721
+packages/water/src/water/runtime/ocean/OceanFarMaterial.ts
+  h_a3c79ce84ffdc2 1,20,41-42,51-52,91,100,120,204-205,215
+packages/water/src/water/runtime/ocean/OceanMaterial.ts
+  h_a3c79ce84ffdc2 1,56,71-78,219,301-305,313-317,422,434-436,476-477,514
+packages/water/src/water/runtime/ocean/OceanSurfaceShaderAssembly.ts
+  h_a3c79ce84ffdc2 76-81,89-90
+packages/water/src/water/runtime/ocean/OceanSurfaceUniformBinding.ts
+  h_a3c79ce84ffdc2 8,16-23,27,43-46,49-52
+packages/water/src/water/runtime/ocean/OceanWaterBackend.ts
+  h_a3c79ce84ffdc2 414-415,417,477,496
+packages/water/src/water/runtime/ocean/OceanWaterRuntimeController.ts
+  h_a3c79ce84ffdc2 213-215,554-556
+packages/water/src/water/runtime/optics/WaterSurfaceOpticsBinding.ts
+  h_a3c79ce84ffdc2 44-45,464-469,475,482-484,646-650
+packages/water/src/water/runtime/river/RiverSurfaceShader.ts
+  h_a3c79ce84ffdc2 10,169-171,180-183,223,228-233,242-245,250-255,322-326,344-345,389-397,400-402,406,483-485
+packages/water/src/water/runtime/surface/WaterSurfaceAppearanceV2Shader.ts
+  h_a3c79ce84ffdc2 122-128,130-131,141-144,341-342,372,396-397,399-406,421,433-434,446-454
+packages/water/src/water/runtime/surface/WaterSurfaceBrdfShader.ts
+  h_a3c79ce84ffdc2 2,7,9-12
+packages/water/src/water/runtime/surface/WaterSurfaceClosureShader.ts
+  h_a3c79ce84ffdc2 16-22,26-27,29-33,35-37,43-47
+packages/water/src/water/runtime/surface/WaterSurfaceRawContributionShader.ts
+  h_a3c79ce84ffdc2 4-9,11-17,19-21
+packages/water/src/water/runtime/surface/WaterSurfaceShaderAssembler.ts
+  h_a3c79ce84ffdc2 2-5,10-14,53-74,80-90
+packages/water/src/water/shaders/heightfield/DirectionalLighting.glsl
+  h_a3c79ce84ffdc2 40
+packages/water/src/water/shaders/heightfield/FinalClosure.glsl
+  h_a3c79ce84ffdc2 1-16,19-20,22,27,31,33-47,56,61,72,74,83
+packages/water/src/water/shaders/heightfield/ForwardPass.glsl
+  h_a3c79ce84ffdc2 29,31,47,51,60,62,273,275-277
+packages/water/src/water/shaders/heightfield/HeightfieldSceneColorRefraction.glsl
+  h_a3c79ce84ffdc2 1-17,149,164-172
+packages/water/src/water/shaders/heightfield/SurfaceLightingFunctions.glsl
+  h_a3c79ce84ffdc2 37-38,42,46-47,55-74
+packages/water/src/water/shaders/library/ocean/OceanFarField.glsl
+  h_a3c79ce84ffdc2 12,18,38-43,45-71,75-76,99-108,110-118
+packages/water/src/water/shaders/library/ocean/OceanSceneFogDeclarations.glsl
+  h_a3c79ce84ffdc2 3,8-10,12
+packages/water/src/water/shaders/library/optics/WaterEnvironmentReflection.glsl
+  h_a3c79ce84ffdc2 4,10,12,47,139
+packages/water/src/water/shaders/library/optics/WaterEnvironmentReflectionUniforms.glsl
+  h_a3c79ce84ffdc2 4,24
+packages/water/src/water/shaders/library/surface/WaterSurfaceAppearanceV2NormalDetail.glsl
+  h_a3c79ce84ffdc2 107,132
+packages/water/src/water/shaders/library/surface/WaterSurfaceAppearanceV2Uniforms.glsl
+  h_a3c79ce84ffdc2 12,14,16,19-20,22-23,25-26,28-29,31,202,205
+packages/water/src/water/shaders/library/surface/WaterSurfaceBrdf.glsl
+  h_a3c79ce84ffdc2 21-22,25,28,89,111,143
+packages/water/src/water/shaders/library/surface/WaterSurfaceClosure.glsl
+  h_a3c79ce84ffdc2 51-96,102,104,108,110-111,115-116,118-119,122,133,137-138,140,142-143,145,153-183,189-190,192,199,201-257,261,269-270,281-288,290-299,305,313-314,316-346,358
+packages/water/src/water/shaders/library/surface/WaterSurfaceRawContribution.glsl
+  h_a3c79ce84ffdc2 13,20,30,32,35,57-58,60-63,67-69,75,80-90,93-95,97-105,107,110
+packages/water/src/water/shaders/ocean/FarForwardPass.glsl
+  h_a3c79ce84ffdc2 6,8
+packages/water/src/water/shaders/ocean/ForwardPass.glsl
+  h_a3c79ce84ffdc2 5,7,11,14-15,17,21,23-24,26-27,29-30,32-33,35,54,57-58,60-62,66-67,70,288-294,334,336-374,376-377,409,420-431,452,457-459,479,502-503,535-536,546,562,571-594,599,612,620,622-625
+packages/water/src/water/shaders/ocean/OceanRefraction.glsl
+  h_a3c79ce84ffdc2 5,24,26,65
+packages/water/src/water/shaders/ocean/OceanSurfaceDetail.glsl
+  h_a3c79ce84ffdc2 25-56,58,60-62,64-69,71-72
+packages/water/src/water/shaders/ocean/SurfaceUniforms.glsl
+  h_a3c79ce84ffdc2 4,6-7,9
+packages/water/src/water/shaders/river/FinalOutput.glsl
+  h_a3c79ce84ffdc2 2-7,9-31,33-61,64-65,67,69,71,75,77-91,97,100-101,105,107,110
+packages/water/src/water/shaders/river/ForwardPass.glsl
+  h_a3c79ce84ffdc2 19,21-22,24,33,35,54,58,62,64,69,71,136-137,207-215,221-222,256,262-274,277-281,300
+packages/water/src/water/shaders/river/SSRReceiver.glsl
+  h_a3c79ce84ffdc2 8,10,60,62-63,65,67,69,93,95-96,98,100,102
+packages/water/tests/WaterBuiltinShaders.test.ts
+  h_a3c79ce84ffdc2 140-142
+packages/water/tests/WaterPerformanceOptimizations.test.ts
+  h_a3c79ce84ffdc2 601-605,610,613-617,828-879,906-908,936,1808-1812,1814-1818,1821,1826-1831,1837,1847-1848,1860-1863,1866,1870-1884,1888-1898,1902-1913,1917-1928,1933,1943,1967,1971-1973,1975,2006-2008,2051-2053
+packages/world-planning/src/world/SeedWorldShaderVariantCoverage.ts
+  h_a3c79ce84ffdc2 170-187,189-191
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  h_a3c79ce84ffdc2 1950,1958,1976-1979,1982,1988-1996,1999,2005-2006,2013-2017
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "fc1e5d1536d3318d9c5879edc519b3aed4a4f77f",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  s_7a5b883b032428::t_2e739c0a4d9795 281,283-284,294,360-381,383-384,436-445,450-451,459-461,484,527-530,533-537,595-597,675-677,757-764,768-769,776-779
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "81ff6b25ade43440d1d27cdfe909ed3acc6423ff",
+  "prompts": {},
+  "sessions": {
+    "s_7a5b883b032428": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631d-c6a1-77f3-a30f-fcbd0f1ffa9f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

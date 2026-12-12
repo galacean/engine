@@ -1,0 +1,174 @@
+examples/src/ui-mask.ts
+  s_7b9de2103fbd76::t_5c873cdef252ce 16-25,62-72,74,80,86
+tests/src/ui/uiMaskFixture.ts
+  s_7b9de2103fbd76::t_18d3bd2204889f 2,58-59,105,110
+  s_7b9de2103fbd76::t_5c873cdef252ce 38-53
+  s_7b9de2103fbd76::t_dff91e75597bbe 1,3-37,54-57,60-104,106-109,111-134
+packages/ui/src/component/UIBatchSorter.ts
+  s_7b9de2103fbd76::t_f3569a4a4ee231 3,17,85,123,125,140-141,149,165
+  s_2891c4a58b279d::t_3042ae5066654e 4
+  s_7b9de2103fbd76::t_5c873cdef252ce 36,40,62,68-72,83,105-106
+  s_7b9de2103fbd76::t_0d6aa21dbee481 1-2,20,90-93,103,166
+packages/core/src/RenderPipeline/VertexMergeBatcher.ts
+  s_2891c4a58b279d::t_9ae04ccc5c544a 17,23-25
+tests/src/ui/UIMask.smoke.test.ts
+  s_2891c4a58b279d::t_9ae04ccc5c544a 1-4,7-12,144,197-275,277-306
+  s_2891c4a58b279d::t_982a42e2d53941 5,22-24,74,103,135,137,307-308,335,371-446,449,475
+  s_2891c4a58b279d::t_e9102fd8436a36 14-21,25-26,41-73,154-195,460-465
+  s_7b9de2103fbd76::t_dff91e75597bbe 27,39
+  s_7b9de2103fbd76::t_5c873cdef252ce 29-38,112-131
+  s_2891c4a58b279d::t_6df2fa3fead0d5 141-142,196,309-333,338,343-344,350-357,359-370
+  s_7b9de2103fbd76::t_fa711c0ab908cd 6,13,28,40,75-102,104-111,132-134,136,138-140,143,145-153,276,334,336-337,339-342,345-349,358,447-448,450-459,466-474,476
+packages/ui/src/component/UICanvas.ts
+  s_2891c4a58b279d::t_e9102fd8436a36 361-363,366-369,371-375
+  s_2891c4a58b279d::t_9ae04ccc5c544a 50,266-272
+  s_7b9de2103fbd76::t_5c873cdef252ce 31,391-408
+  s_7b9de2103fbd76::t_f3569a4a4ee231 617
+  s_2891c4a58b279d::t_6df2fa3fead0d5 360
+  s_2891c4a58b279d::t_3042ae5066654e 30,264,277,330-332,358-359,364-365,370,376-377,601
+packages/ui/src/input/UIPointerEventEmitter.ts
+  s_2891c4a58b279d::t_3042ae5066654e 92
+packages/ui/src/component/mask/SpriteMaskShape.ts
+  s_2891c4a58b279d::t_c3826d59eeaba7 1-23,25-26
+  s_2891c4a58b279d::t_36524dd823a211 24
+packages/core/src/RenderPipeline/RenderElement.ts
+  s_2891c4a58b279d::t_e9102fd8436a36 1,33,40-46
+  s_2891c4a58b279d::t_c381aa2ed65216 2,6,12-19,21-22,26-27,31,34-37
+  s_2891c4a58b279d::t_224f7dff1981ce 39
+packages/core/src/shader/ShaderProgram.ts
+  s_2891c4a58b279d::t_982a42e2d53941 151-154,167-168,179-180,192-193
+  s_2891c4a58b279d::t_9ee56800f3b216 43-44,48,114,118-120,128,134,144
+tests/src/ui/UIMaskHierarchy.test.ts
+  s_7b9de2103fbd76::t_5c873cdef252ce 12-21,24-34
+  s_7b9de2103fbd76::t_dff91e75597bbe 1-11,22-23,35-571
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2891c4a58b279d::t_c381aa2ed65216 402
+packages/ui/src/index.ts
+  s_2891c4a58b279d::t_c3826d59eeaba7 4
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_2891c4a58b279d::t_e9102fd8436a36 102-105
+  s_2891c4a58b279d::t_0c01cf9d18770f 27-29,81-82,98-101,106-115
+packages/ui/src/component/advanced/Text.ts
+  s_7b9de2103fbd76::t_5c873cdef252ce 20,287-289
+  s_7b9de2103fbd76::t_0a64d3d3af01de 290-291
+packages/ui/src/component/UIRenderer.ts
+  s_7b9de2103fbd76::t_5c873cdef252ce 41-46
+  s_2891c4a58b279d::t_3042ae5066654e 8,19,38-40,125,261
+  s_2891c4a58b279d::t_9ae04ccc5c544a 275
+packages/ui/src/component/mask/MaskPlane.ts
+  s_2891c4a58b279d::t_6df2fa3fead0d5 237
+  s_2891c4a58b279d::t_7def0437eb96ba 2-9,24-28,33-42,73-75,77,82-83,87,90,93,98,106-118,121,124-128,132-143,145-148,151,153-174,176-183,194-197,213-223,232-233,238-239
+  s_2891c4a58b279d::t_9ae04ccc5c544a 76,92,96-97,99
+  s_2891c4a58b279d::t_e9102fd8436a36 10-23,29-32,78-81,85-86,88-89,91,94-95,100-105,119-120,122-123,129-131,144,149-150,152,175,184,188-193,198-199,202-212,224-231,234-236
+  s_7b9de2103fbd76::t_5c873cdef252ce 1,43-72
+  s_7b9de2103fbd76::t_b379fe09a7acd6 84,185-187,200-201
+packages/core/src/BasicResources.ts
+  s_2891c4a58b279d::t_e9102fd8436a36 156-159
+  s_2891c4a58b279d::t_c381aa2ed65216 75,79-80,82-89,153-155,160,173,252,287
+packages/ui/src/component/mask/RectMaskShape.ts
+  s_2891c4a58b279d::t_c3826d59eeaba7 1-4
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_2891c4a58b279d::t_982a42e2d53941 100,172-173,213-214,221-228
+  s_2891c4a58b279d::t_e9102fd8436a36 127,230-254,256-258
+  s_2891c4a58b279d::t_c381aa2ed65216 55,58,116-117,125-126
+  s_2891c4a58b279d::t_60fcd9e96de0b0 5,18-19,98-99,101,146,229
+tests/src/ui/UIMaskOutside.test.ts
+  s_7b9de2103fbd76::t_18d3bd2204889f 36,1058,1074-1078
+  s_7b9de2103fbd76::t_5c873cdef252ce 24-34,70,198,275-995,1053,1066
+  s_7b9de2103fbd76::t_9d3d7d6fd7ba09 38-39,41,165-166,180-181,183-187,190-193,195,214-215,228-229,234-235,253-254,259-260,1008,1010-1011,1057,1064-1065,1067-1070,1073
+packages/ui/src/component/advanced/Image.ts
+  s_7b9de2103fbd76::t_5c873cdef252ce 15,157-169
+  s_7b9de2103fbd76::t_b25b5f4a250e5a 170-171
+packages/ui/src/component/mask/UIMaskShape.ts
+  s_2891c4a58b279d::t_c3826d59eeaba7 1-9
+packages/ui/src/enums/UIMaskMode.ts
+  s_2891c4a58b279d::t_c3826d59eeaba7 1-5
+packages/ui/src/component/UIClipScope.ts
+  s_7b9de2103fbd76::t_f3569a4a4ee231 45-47,70
+  s_2891c4a58b279d::t_9ae04ccc5c544a 133,140,206,208
+  s_2891c4a58b279d::t_3042ae5066654e 152-153,157-158,164
+  s_2891c4a58b279d::t_6df2fa3fead0d5 104
+  s_7b9de2103fbd76::t_5c873cdef252ce 1,4,63-66,173-201,203
+  s_2891c4a58b279d::t_982a42e2d53941 130,137
+  s_2891c4a58b279d::t_842fc2106cad23 2-3,6-10,12-16,25,35,39-42,48-49,55-61,67,73-74,77,80-82,84-95,97-101,103,108-110,112-113,119-121,123-126,141-143,147,210,213
+  s_2891c4a58b279d::t_e9102fd8436a36 17-24,26-34,36-38,50,52-54,71,83,96,102,105-107,114-118,122,139,154-156,159-163,166-169
+  s_7b9de2103fbd76::t_a5347613170425 44,51,129,131-132,136,138,144-146,148-149,214
+tests/src/ui/UIMaskRect.test.ts
+  s_7b9de2103fbd76::t_18d3bd2204889f 331
+  s_7b9de2103fbd76::t_f36a68b055eb35 2-317,325-329,332-484
+  s_7b9de2103fbd76::t_5c873cdef252ce 1,318-324,330
+tests/src/ui/UIBatchSorter.test.ts
+  s_7b9de2103fbd76::t_5c873cdef252ce 2-5,8-9,12,14-15,29,37,43,60,70,79,88,97,110,117,132,136-143,145-174,177-181,183-200
+  s_7b9de2103fbd76::t_d9d92222a723ba 205
+packages/ui/src/component/advanced/UIMask.ts
+  s_2891c4a58b279d::t_e9102fd8436a36 1-9,40-43
+  s_2891c4a58b279d::t_c3826d59eeaba7 10-39,44-89
+packages/ui/src/component/index.ts
+  s_2891c4a58b279d::t_c3826d59eeaba7 3-6
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_2891c4a58b279d::t_c381aa2ed65216 1,4,9,34,50-54,67-70,72,75-78,84,86-91,93-94,96,98-99,103-107,110-112,114-116,118-128,132-133,142-144
+  s_2891c4a58b279d::t_e9102fd8436a36 95,140
+  s_2891c4a58b279d::t_1b63c1d1ca1b3e 71
+e2e/case/ui-mask.ts
+  s_7b9de2103fbd76::t_5c873cdef252ce 5-15,37,42,46-49,51,65,69,74,78-82,84,98
+e2e/case/ui-rectMask.ts
+  s_7b9de2103fbd76::t_e151edad804e6d 2,6,28,45,103
+e2e/config.ts
+  s_7b9de2103fbd76::t_5693ba75b4ccf0 608,614
+e2e/fixtures/originImage/UI_ui-mask.jpg
+  s_7b9de2103fbd76::t_cb5e46e58895ef 2-3
+e2e/fixtures/originImage/UI_ui-rectMask.jpg
+  s_7b9de2103fbd76::t_65cdcf5db5b02e 2-3
+examples/src/ui-rect-mask.ts
+  s_7b9de2103fbd76::t_a595f7b634925b 2,9-10,48,76,109-110,118,121,150,152-153,155-156,158-159,169,171-172,175-176,179-180
+packages/core/src/RenderPipeline/OverlayPass.ts
+  s_2891c4a58b279d::t_29577f0748f039 85,126-129
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_2891c4a58b279d::t_245879c76401c5 71-72
+packages/core/src/shader/BuiltinShaders.ts
+  s_2891c4a58b279d::t_8065f387558227 19
+packages/galacean/src/ShaderPool.ts
+  s_2891c4a58b279d::t_6706606f00f4f3 12,59
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_2891c4a58b279d::t_85b768b5453a76 417-418,440-441
+packages/shader-compiler/src/bundler/precompile.ts
+  s_2891c4a58b279d::t_ffba8ef59ba54d 232,249-251
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  s_2891c4a58b279d::t_9590b0262b81ca 1-40
+packages/shader/src/ShaderLibrary/UI/MaskSampling.glsl
+  s_2891c4a58b279d::t_1760e992f93a81 1-13
+packages/shader/src/ShaderLibrary/index.ts
+  s_7b9de2103fbd76::t_51e2e2e3e9175e 62-63,125-126
+packages/shader/src/Shaders/2D/Text.shader
+  s_2891c4a58b279d::t_8963202b21562d 4,35,52-53
+packages/shader/src/Shaders/2D/UIDefault.shader
+  s_2891c4a58b279d::t_7adb3d82e7ca35 4,28,58-59
+packages/shader/src/Shaders/2D/UIMaskStencil.shader
+  s_2891c4a58b279d::t_6bee7395e9c456 1,3,7-15,18-19,23-25
+packages/shader/src/Shaders/index.ts
+  s_7b9de2103fbd76::t_0d6e50679f6a8e 8,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4afa0b3473370e6c679baafa4a4b0bb3c8e98e48",
+  "prompts": {},
+  "sessions": {
+    "s_2891c4a58b279d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226cb-b80a-70b2-ae2e-d6e4ffdd8a8b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_7b9de2103fbd76": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226ea-9bd6-7901-bfec-c63174702b8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

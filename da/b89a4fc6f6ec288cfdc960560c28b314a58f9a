@@ -1,0 +1,16 @@
+packages/terrain/src/terrain/audio/EnvironmentAudioAssets.ts
+  h_ddbf152d31b140 24,26,31,36,41,46,51,56,61,66,71,76,81,85-86,88,92-94,96,101,106,111,115,117,122,127,132
+packages/terrain/src/terrain/audio/EnvironmentAudioRuntime.ts
+  h_ddbf152d31b140 85-87,163,166-167,180-182,188-227,230-231,396-397,402,454-457,612-613
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "dab89a4fc6f6ec288cfdc960560c28b314a58f9a",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

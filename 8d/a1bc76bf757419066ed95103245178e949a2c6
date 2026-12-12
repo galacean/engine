@@ -1,0 +1,22 @@
+tests/src/core/resource/ResourceManager.test.ts
+  s_5aefc7bb726cf6::t_333f5da3dc1aea 235,241,263
+packages/core/src/asset/ResourceManager.ts
+  s_5aefc7bb726cf6::t_333f5da3dc1aea 408,419,422-426,428-441,443-446
+  s_5aefc7bb726cf6::t_0d8b5b73fcd121 45-47,159-165,167,327,361-365,367-372,375-383,385,387-389,391-405,447-448,566,676-680
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8da1bc76bf757419066ed95103245178e949a2c6",
+  "prompts": {},
+  "sessions": {
+    "s_5aefc7bb726cf6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c0f-3edd-7e32-95ea-24caa36bcc7c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

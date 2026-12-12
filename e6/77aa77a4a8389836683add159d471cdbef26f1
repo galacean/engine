@@ -1,0 +1,25 @@
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_a20fbf413cca3c::t_c2d913078fa674 138-139,531,559,612-613
+packages/core/src/physics/PhysicsScene.ts
+  s_a20fbf413cca3c::t_c2d913078fa674 89-90,96-97,1065-1066,1100-1102
+packages/design/src/physics/IPhysicsEvents.ts
+  s_a20fbf413cca3c::t_c2d913078fa674 27,29
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a20fbf413cca3c::t_c2d913078fa674 3227-3228,3242-3244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e677aa77a4a8389836683add159d471cdbef26f1",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

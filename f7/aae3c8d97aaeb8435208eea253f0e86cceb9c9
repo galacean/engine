@@ -1,0 +1,146 @@
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/seed-world-headless-fixture.ts
+  h_a3c79ce84ffdc2 2035
+packages/ai-chat/package.json
+  h_a3c79ce84ffdc2 68-69
+packages/ai-chat/src/ai-chat/AgentChecker.worker.ts
+  h_a3c79ce84ffdc2 8-9
+packages/ai-chat/src/ai-chat/AgentScript.worker.ts
+  h_a3c79ce84ffdc2 27-28
+packages/ai-chat/src/ai-chat/README.md
+  h_a3c79ce84ffdc2 328,334-336
+packages/ai-chat/src/ai-chat/agent-edit-execution.ts
+  h_a3c79ce84ffdc2 18,38,40-45,196-198
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  h_a3c79ce84ffdc2 803,805,812-813
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_a3c79ce84ffdc2 164-165,171
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  h_a3c79ce84ffdc2 1-2,5,12-17,21-67,70,72-73,78-81,84,93-94,99-103,110-117,119-123,125-131,134-137,139-147,150-151,153-156,177,183,196,198-214,219-224,226-228,233-373,436,481-484,492-497,544,579,597,601,605
+packages/ai-chat/src/ai-chat/agent-script-runtime.ts
+  h_a3c79ce84ffdc2 2,75-88,124,126,136,146
+packages/ai-chat/src/ai-chat/agent-script-syntax.ts
+  h_a3c79ce84ffdc2 4-6
+packages/ai-chat/src/ai-chat/agent-types.ts
+  h_a3c79ce84ffdc2 383-386
+packages/ai-chat/src/ai-chat/agent-worker-checker.ts
+  h_a3c79ce84ffdc2 8-15,17,24-28,36,42,47,50-55,58,63,68,72,76,87-89,105
+packages/ai-chat/src/ai-chat/agent-worker-protocol.ts
+  h_a3c79ce84ffdc2 16-17
+packages/ai-chat/src/ai-chat/agent-worker-runtime.ts
+  h_a3c79ce84ffdc2 156-157
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  h_a3c79ce84ffdc2 507-857
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  h_a3c79ce84ffdc2 668-671,699-727
+packages/ai-chat/tests/agent-worker-preflight.spec.ts
+  h_a3c79ce84ffdc2 20,25,28,46,56,64,71,93,101,120-133
+packages/building/src/building/runtime/BuildingDistanceView.ts
+  h_a3c79ce84ffdc2 1074-1077,1465-1469
+packages/building/src/building/runtime/BuildingFarProxy.ts
+  h_a3c79ce84ffdc2 1154-1155
+packages/building/src/building/runtime/ConstructionSceneLighting.glsl
+  h_a3c79ce84ffdc2 58,72-76,164,178,215-216,218,220-225,257-261,305-307
+packages/building/src/building/runtime/EngineResidentScene.ts
+  h_a3c79ce84ffdc2 257-259,268,272,1409-1410,1415-1416
+packages/building/src/building/runtime/MasonryDistanceSurface.shader
+  h_a3c79ce84ffdc2 60-62,67-78,96-98,136-138,202-207,212-214,229-233,240-242
+packages/building/src/building/runtime/MasonryFarProxy.shader
+  h_a3c79ce84ffdc2 48-50,64-66,76-78,106-108,180-184,204-208
+packages/shader-compiler/src/codeGen/GLESVisitor.ts
+  h_a3c79ce84ffdc2 38-39,94,128,145,247,358-362,396-417
+packages/terrain/src/data/seed-world/public/Shader/Billboard.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Grass.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc
+  h_a3c79ce84ffdc2 1
+packages/terrain/src/shaders/Billboard.shader
+  h_a3c79ce84ffdc2 18-20,60-61,63,69,128-130,154-159
+packages/terrain/src/shaders/Surface.shader
+  h_a3c79ce84ffdc2 22-24,99
+packages/terrain/src/shaders/Vegetation.shader
+  h_a3c79ce84ffdc2 20-22,97-99,110,295-297,356-364,390-391,422
+packages/terrain/src/shaders/billboard/BillboardEvaluation.glsl
+  h_a3c79ce84ffdc2 7-9,56,75-77
+packages/terrain/src/shaders/grass/GrassForwardPass.glsl
+  h_a3c79ce84ffdc2 105,113-115,118-120,122,124,419-423,504-508,560-564,621-625,734-750,810-814
+packages/terrain/src/shaders/shared/FoliageLighting.glsl
+  h_a3c79ce84ffdc2 1-449
+packages/terrain/src/shaders/shared/GrassGroundAppearance.glsl
+  h_a3c79ce84ffdc2 5-7,34-40
+packages/terrain/src/shaders/shared/SurfaceRelief.glsl
+  h_a3c79ce84ffdc2 4,81-97
+packages/terrain/src/shaders/shared/TerrainLayerEvaluation.glsl
+  h_a3c79ce84ffdc2 125,134,262,308,335-351,555,557-558,564,594-604,611-619,656,658,663,686,690-699,705,707-714,719-722
+packages/terrain/src/shaders/surface/SurfaceCoverage.glsl
+  h_a3c79ce84ffdc2 8-18,22-26,58,60-61,69-70,83,88,96,99-100,107,111,113-141,144-145,147-182,184,193-196,198-247,264-278,285,290-306,308-324,327-345,348-349,351-357,376
+packages/terrain/src/shaders/surface/SurfaceEvaluation.glsl
+  h_a3c79ce84ffdc2 11,20-22,25-26,38-42,44-46,61,97-107,159,166-169,174-178
+packages/terrain/src/shaders/surface/SurfaceProjection.glsl
+  h_a3c79ce84ffdc2 24-30,33-34,37-62,66-67,70-91
+packages/terrain/src/shaders/terrain/TerrainEvaluation.glsl
+  h_a3c79ce84ffdc2 4-8,31,43
+packages/terrain/src/shaders/terrain/TerrainForwardPass.glsl
+  h_a3c79ce84ffdc2 9,51,60-64,68-70,105,174-190,192,200-203,205,214-233,235,242-259,354
+packages/terrain/src/shaders/terrain/TerrainSandGlints.glsl
+  h_a3c79ce84ffdc2 35-40,68-74
+packages/terrain/src/shaders/vegetation/VegetationEvaluation.glsl
+  h_a3c79ce84ffdc2 7-11,67-72,77,150,152,165,277
+packages/terrain/src/shaders/vegetation/VegetationInput.glsl
+  h_a3c79ce84ffdc2 9-43,64-68
+packages/terrain/src/shaders/vegetation/VegetationTranslucency.glsl
+  h_a3c79ce84ffdc2 26-27,78,126-128
+packages/terrain/src/surface/SurfaceShader.ts
+  h_a3c79ce84ffdc2 19,29
+packages/terrain/src/terrain/project/TerrainPostProcessRuntime.ts
+  h_a3c79ce84ffdc2 256
+packages/world-planning/src/integrations/terrain/rock-formation/View.ts
+  h_a3c79ce84ffdc2 90,110-111,184-185,187
+packages/world-planning/src/runtime/SeedWorldForwardGrass.ts
+  h_a3c79ce84ffdc2 783-784
+packages/world-planning/src/runtime/SeedWorldPanoramaVistaRuntime.ts
+  h_a3c79ce84ffdc2 92
+packages/world-planning/src/runtime/SeedWorldPopulationRuntime.ts
+  h_a3c79ce84ffdc2 620-621
+packages/world-planning/src/runtime/SeedWorldSurfaceReliefRuntime.ts
+  h_a3c79ce84ffdc2 39,273,294-295
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  h_a3c79ce84ffdc2 337-343
+packages/world-planning/src/spatial/WorldTemplateArtDirection.ts
+  h_a3c79ce84ffdc2 769-770
+packages/world-planning/src/spatial/WorldTemplateCatalog.ts
+  h_a3c79ce84ffdc2 17-18
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_a3c79ce84ffdc2 187-188,276,822-831,2431-2440
+pnpm-lock.yaml
+  h_a3c79ce84ffdc2 222-227
+tests/src/shader-compiler/InterfaceValueSemantics.test.ts
+  h_a3c79ce84ffdc2 65-66,70-100,531-533
+world/scripts/acceptance/worker-api-audit/check-cases.cjs
+  h_a3c79ce84ffdc2 11,37
+world/scripts/acceptance/worker-api-audit/instrument.cjs
+  h_a3c79ce84ffdc2 107,111,113,116-117,121
+world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
+  h_a3c79ce84ffdc2 426-454,463,484-488,492
+world/tests/seed-world/TerrainFarShader.spec.ts
+  h_a3c79ce84ffdc2 25,44-138,262,453-455,457,568-571,575-576,595,597-602,606-607,745-748,751-763
+world/tests/seed-world/component-query-declarations.spec.ts
+  h_a3c79ce84ffdc2 189-240
+world/tests/seed-world/runtime-editor/agent-loop.integration.spec.ts
+  h_a3c79ce84ffdc2 462,492-495,498-514,523-525,529,1366,1382,1388-1390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f7aae3c8d97aaeb8435208eea253f0e86cceb9c9",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

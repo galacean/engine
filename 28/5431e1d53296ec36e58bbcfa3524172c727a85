@@ -1,0 +1,19 @@
+packages/core/src/Transform.ts
+  s_5d95f4b46de395::t_206039c81fa982 596-612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "285431e1d53296ec36e58bbcfa3524172c727a85",
+  "prompts": {},
+  "sessions": {
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,56 @@
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 41,79,81-82,84
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 92-93,117-121,153
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  h_a3c79ce84ffdc2 4,18,36-40,45,53,56-60,67,87-89,100,104-107
+packages/core/src/RenderPipeline/RenderQueue.ts
+  h_a3c79ce84ffdc2 85-88,92-93,103,105,230
+packages/core/src/enums/DepthTextureMode.ts
+  h_a3c79ce84ffdc2 9,11-12
+packages/core/src/material/BaseMaterial.ts
+  h_a3c79ce84ffdc2 12-13,111,209,214-215,221-222,241-242,252-253
+packages/core/src/material/PBRMaterial.ts
+  h_a3c79ce84ffdc2 565-571
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_a3c79ce84ffdc2 79-81,103,105-110
+packages/shader/src/ShaderLibrary/Common/Normal.glsl
+  h_a3c79ce84ffdc2 4-8
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  h_a3c79ce84ffdc2 410
+packages/shader/src/ShaderLibrary/PBR/FragmentPBR.glsl
+  h_a3c79ce84ffdc2 187,189-192,194-195,205
+packages/shader/src/ShaderLibrary/PBR/VertexPBR.glsl
+  h_a3c79ce84ffdc2 4-5,69-71,80-85
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  h_a3c79ce84ffdc2 12,24,41,54,102-104,112-117,132,138,156,173,179,181,184
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormalsCommon.glsl
+  h_a3c79ce84ffdc2 4,9-10
+packages/shader/src/ShaderLibrary/Skin/Skin.glsl
+  h_a3c79ce84ffdc2 42-52
+packages/shader/src/Shaders/PBR.shader
+  h_a3c79ce84ffdc2 139,177-195
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  h_a3c79ce84ffdc2 6-44,47
+packages/shader/src/Shaders/Unlit.shader
+  h_a3c79ce84ffdc2 29,156-173
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 43-47,90,139-140,204-206,212-220,223-224,231,233,242,245,250-257,265,268,271-273,278,281,285,292-293,295-296,298-300,302-303,305-307,309,312-319,321-338,341-343,349-350,353,362-370,372-405,407-413,416,420,423-449,467-490
+tests/src/core/material/BaseMaterial.test.ts
+  h_a3c79ce84ffdc2 119,124,130,137,144,156,163,170,179
+tests/src/core/material/PBRMaterial.test.ts
+  h_a3c79ce84ffdc2 2
+tests/src/shader-compiler/ShaderCompiler.test.ts
+  h_a3c79ce84ffdc2 12,304,308,310-312,353-469
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "334ca5a36f61378d2c0fdcef5ce488d940bb4ff2",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

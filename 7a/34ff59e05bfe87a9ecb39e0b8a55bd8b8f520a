@@ -1,0 +1,52 @@
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  h_433b01aec45ff7 750,755-757
+packages/runtime-editor/src/project/runtime-project-history.ts
+  h_433b01aec45ff7 29-98,102-103,106-110,149,214-245,247-253,255-256,262-263,268-271,366,381,438
+packages/runtime-editor/tests/RuntimeProjectHistory.test.ts
+  h_433b01aec45ff7 1-62
+packages/terrain/src/terrain/clipmap/TerrainPuddleHydrology.ts
+  h_433b01aec45ff7 164-168,258,328-332,375,704,707,721-722
+packages/water/src/water/runtime/body/WaterBodyLoader.ts
+  h_433b01aec45ff7 371-372,550-551
+packages/water/src/water/runtime/body/WaterCompileCache.ts
+  h_433b01aec45ff7 7-8,43-47,54,66-70,83-86,90,99-122,133,171
+packages/water/src/water/runtime/scene/WaterSceneRuntimeHost.ts
+  h_433b01aec45ff7 116,463-464
+packages/water/tests/WaterCompileCache.test.ts
+  h_433b01aec45ff7 1-142
+packages/world-planning/src/runtime/SeedWorldPopulationRuntime.ts
+  h_433b01aec45ff7 2104-2115
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  h_433b01aec45ff7 636,1110-1119,1125,1129,1832-1835
+packages/world-planning/src/semantic-study/PlanningHeightmap.ts
+  h_433b01aec45ff7 55,101,110,113,128,130-136,146,148,164,281,398,592
+packages/world-planning/src/semantic-study/PlanningLakeSource.ts
+  h_433b01aec45ff7 104-108,176
+packages/world-planning/src/semantic-study/PlanningOceanSource.ts
+  h_433b01aec45ff7 24,29-38,58,85-91,111-113,124-129
+packages/world-planning/src/spatial/ecology/VegetationCoverage.ts
+  h_433b01aec45ff7 49
+packages/world-planning/src/spatial/runtime/PlanningSeedSolids.ts
+  h_433b01aec45ff7 92-135,138-162,195-197,202,204,208,216-218,221,227-229
+packages/world-planning/src/spatial/runtime/PlanningWaterRuntime.ts
+  h_433b01aec45ff7 210
+world/demos/seed-world/SeedWorldDemo.ts
+  h_433b01aec45ff7 2290-2291
+world/demos/seed-world/src/planning/spatial/farming/PlanningFarmingRuntime.ts
+  h_433b01aec45ff7 312-327,380-381
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
+  h_433b01aec45ff7 444,2317-2320
+world/tests/seed-world/TerrainPreparedUpdate.spec.ts
+  h_433b01aec45ff7 463-510
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a34ff59e05bfe87a9ecb39e0b8a55bd8b8f520a",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

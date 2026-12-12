@@ -1,0 +1,36 @@
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 758-764
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 105-117
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  h_a3c79ce84ffdc2 179-185
+packages/shader/src/ShaderLibrary/Common/Normal.glsl
+  h_a3c79ce84ffdc2 10-11
+packages/shader/src/ShaderLibrary/PBR/FragmentPBR.glsl
+  h_a3c79ce84ffdc2 189,200
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  h_a3c79ce84ffdc2 57,76,78,84-91,141,159,171,178
+packages/shader/src/ShaderLibrary/Pipeline/DepthOnly.glsl
+  h_a3c79ce84ffdc2 1-92
+packages/shader/src/ShaderLibrary/index.ts
+  h_a3c79ce84ffdc2 50,119
+packages/shader/src/Shaders/Pipeline/DepthNormals.shader
+  h_a3c79ce84ffdc2 18-36,55
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  h_a3c79ce84ffdc2 15-16,18-20,22-23,25-26,28-30,32,34-35,37
+packages/shader/src/Shaders/Unlit.shader
+  h_a3c79ce84ffdc2 29,156
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 2,11,24,26,359-360,363-372,375,795-1014,1019-1021,1028-1030,1035,1038,1040,1044-1049,1051-1054,1056-1066,1070-1075,1077-1078,1083-1084
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a5474a030982f7db2ede648a9a24df21dde88231",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

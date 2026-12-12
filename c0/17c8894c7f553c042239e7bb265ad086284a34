@@ -1,0 +1,27 @@
+packages/core/src/physics/CharacterController.ts
+  s_2180d985f4e67c::t_7fa82c4e8f7e9e 146
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_ddcf8dcf5bbce0 225
+packages/core/src/physics/PhysicsScene.ts
+  s_2180d985f4e67c::t_a306087a1ce3a7 795,817,844,872-877,918,920,1161
+packages/core/src/physics/Rigidbody.ts
+  s_2180d985f4e67c::t_87aa68899edc4f 928
+packages/core/src/postProcess/PostProcessManager.ts
+  s_2180d985f4e67c::t_de3d7373d5aa86 90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c017c8894c7f553c042239e7bb265ad086284a34",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/core/src/physics/joint/Joint.ts
+  s_a20fbf413cca3c::t_563ee8e73b848a 293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "51c802ffbd8c2787a6ac0bc4ca1ece5ef3113217",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

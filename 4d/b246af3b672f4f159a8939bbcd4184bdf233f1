@@ -1,0 +1,22 @@
+tests/src/core/Animator.test.ts
+  s_ab985200ab0506::t_8ad0bbb077348d 193-213
+  s_ab985200ab0506::t_c3dd73ad4d183e 214-216
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_ab985200ab0506::t_1dfb1bc5cb6318 315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4db246af3b672f4f159a8939bbcd4184bdf233f1",
+  "prompts": {},
+  "sessions": {
+    "s_ab985200ab0506": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b1c-8583-7ff1-9d2f-d82ace160848",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+packages/ai-chat/src/ai-chat/agent-edit-execution.ts
+  s_ee46a773c677b1::t_ad6062e138381d 18,38,41,196-198
+packages/ai-chat/src/ai-chat/AgentChecker.worker.ts
+  s_ee46a773c677b1::t_ad6062e138381d 13
+packages/ai-chat/src/ai-chat/agent-script-syntax.ts
+  s_ee46a773c677b1::t_ad6062e138381d 4-6
+world/scripts/acceptance/worker-api-audit/instrument.cjs
+  s_ee46a773c677b1::t_ad6062e138381d 107,111,121,125
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  s_ee46a773c677b1::t_ad6062e138381d 1,35-36,72,114,116,120,194,216,324,400-401,423-427,436-441,443,445-446
+  s_ee46a773c677b1::t_7a45943095b6a8 421-422,428-430,432
+  s_ee46a773c677b1::t_f35ff283eee47a 402-409,411-419,431,433-434
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  s_ee46a773c677b1::t_7a45943095b6a8 607,617,634-637,665,676-685
+  s_ee46a773c677b1::t_a8a9e998cb8478 689-690,698
+packages/ai-chat/src/ai-chat/agent-script-runtime.ts
+  s_ee46a773c677b1::t_ad6062e138381d 2-3,75-77,79-88,126
+  s_ee46a773c677b1::t_2f2f8e5dbef031 78
+packages/ai-chat/tests/agent-worker-preflight.spec.ts
+  s_ee46a773c677b1::t_7a45943095b6a8 177-179
+  s_ee46a773c677b1::t_3cca947807b989 180-182
+packages/ai-chat/src/ai-chat/agent-worker-runtime.ts
+  s_ee46a773c677b1::t_ad6062e138381d 156-157
+packages/ai-chat/src/ai-chat/AgentScript.worker.ts
+  s_ee46a773c677b1::t_ad6062e138381d 27-28
+packages/ai-chat/src/ai-chat/agent-worker-checker.ts
+  s_ee46a773c677b1::t_ad6062e138381d 12,14,95-97
+packages/ai-chat/src/ai-chat/agent-types.ts
+  s_ee46a773c677b1::t_ad6062e138381d 383,385
+packages/ai-chat/src/ai-chat/agent-worker-protocol.ts
+  s_ee46a773c677b1::t_ad6062e138381d 17
+packages/ai-chat/src/ai-chat/README.md
+  s_ee46a773c677b1::t_7a45943095b6a8 334
+packages/ai-chat/package.json
+  s_ee46a773c677b1::t_280ad324ce30de 68
+pnpm-lock.yaml
+  s_ee46a773c677b1::t_9ef5f5d384846e 222-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "25bcce51e71796461cb160b9f0982e1dd470b74e",
+  "prompts": {},
+  "sessions": {
+    "s_ee46a773c677b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22615-0075-72f3-a977-ac8cfb5aaeac",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

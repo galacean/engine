@@ -1,0 +1,16 @@
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  h_bd4dd7d663e619 41,64,85-86,151-153,170,178,204,207,209
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  h_bd4dd7d663e619 165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7219c1bf205c66d0a5311516afc52cb02428f853",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}
