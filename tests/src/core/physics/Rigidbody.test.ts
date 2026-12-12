@@ -2221,6 +2221,56 @@ describe("Rigidbody", function () {
     expect(nativeScene._pxBodyPoses).toBeNull();
   });
 
+  it("reads slot-0 offsets from _readBodyPoses when skipping leading settled kinematic bodies (first > 0, offset != 0)", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const settled = [10, 20].map((x, index) => {
+      const entity = rootEntity.createChild(`settled-kinematic-${index}`);
+      entity.transform.setPosition(x, 0, 0);
+      entity.addComponent(BoxCollider);
+      const body = entity.addComponent(Rigidbody);
+      body.isKinematic = true;
+      return body;
+    });
+
+    const movingEntity = rootEntity.createChild("moving-after-kinematic");
+    movingEntity.transform.setPosition(0, 30, 0);
+    movingEntity.addComponent(BoxCollider);
+    const movingBody = movingEntity.addComponent(Rigidbody);
+    movingBody.useGravity = false;
+    movingBody.linearVelocity = new Vector3(4, 0, 0);
+
+    // First step settles slots 0 and 1 so subsequent steps start pose readback at first = 2.
+    physics._update(physics.fixedTimeStep);
+    const prevX = movingEntity.transform.worldPosition.x;
+    expect(prevX).toBeGreaterThan(0);
+
+    const nativeScene = physics._nativePhysicsScene;
+    const readPoses = vi.spyOn(nativeScene, "_readBodyPoses");
+    const settledWriteBack = settled.map((body) => vi.spyOn(body, "_writeBack"));
+    try {
+      physics._update(physics.fixedTimeStep);
+
+      expect(readPoses).toHaveBeenCalledTimes(1);
+      expect(readPoses).toHaveBeenCalledWith(2);
+
+      const captured = readPoses.mock.results[0].value;
+      expect(captured.offset).toBeGreaterThan(0);
+
+      const slot2Start = captured.offset + 2 * 8;
+      expect(captured.values[slot2Start]).toBeGreaterThan(prevX);
+      expect(movingEntity.transform.worldPosition.x).toBeCloseTo(captured.values[slot2Start], 5);
+      expect(movingEntity.transform.worldPosition.x).toBeLessThan(5);
+      expect(captured.values[slot2Start + 7]).toBe(0);
+
+      for (const spy of settledWriteBack) expect(spy).not.toHaveBeenCalled();
+      expect(settled[0].entity.transform.worldPosition.x).toBeCloseTo(10, 5);
+      expect(settled[1].entity.transform.worldPosition.x).toBeCloseTo(20, 5);
+    } finally {
+      readPoses.mockRestore();
+      for (const spy of settledWriteBack) spy.mockRestore();
+    }
+  });
+
   it("does not re-dirty moving bodies during write-back while still syncing subsequent user Transform edits", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const entity = rootEntity.createChild("writeback-dirty-check");

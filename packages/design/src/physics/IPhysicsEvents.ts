@@ -29,8 +29,10 @@ export interface ITriggerEvent {
  * @remarks Consume event records and contact points before the next scene update or event collection.
  */
 export interface IPhysicsEvents {
+  /** Buffered contact events for the step; only `[0, contactEventCount)` hold valid records. */
   readonly contactEvents: ReadonlyArray<IContactEvent>;
   /** The number of valid records at the start of the contact event buffer. */
   readonly contactEventCount: number;
+  /** Trigger events for the step; all entries up to `triggerEvents.length` are valid. */
   readonly triggerEvents: ReadonlyArray<ITriggerEvent>;
 }

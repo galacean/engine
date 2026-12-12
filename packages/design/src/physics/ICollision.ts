@@ -23,8 +23,12 @@ export interface ICollision {
  * Contact point data populated by {@link ICollision.getContact}.
  */
 export interface IContactPoint {
+  /** Contact position in world space. */
   readonly position: Vector3;
+  /** Contact normal in world space, pointing from the second shape toward the first. */
   readonly normal: Vector3;
+  /** Contact impulse in world space, oriented along {@link normal}. */
   readonly impulse: Vector3;
+  /** Signed separation distance in world units (negative when penetrating). */
   separation: number;
 }

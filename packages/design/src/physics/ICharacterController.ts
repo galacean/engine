@@ -76,17 +76,26 @@ export interface ICharacterController {
 
 /** Initial settings for a scene-owned capsule character controller. */
 export interface CharacterControllerOptions {
+  /** Unique collider ID reported by queries and trigger events. */
   readonly uniqueID: number;
+  /** Physics material bound to the controller. */
   readonly material: IPhysicsMaterial;
   /** World-space center of the capsule. */
   readonly position: Vector3;
+  /** Strictly positive capsule radius in world units, with entity scale applied. */
   readonly radius: number;
   /** Half the cylindrical height in world units, excluding both caps. */
   readonly halfHeight: number;
+  /** Requested step height in world units. */
   readonly stepOffset: number;
+  /** Contact offset in world units. */
   readonly contactOffset: number;
+  /** Collision layer index, from 0 to 31. */
   readonly collisionLayer: number;
+  /** Handling mode for slopes steeper than {@link slopeLimit}. */
   readonly nonWalkableMode: ControllerNonWalkableMode;
+  /** Normalized world-space up direction. */
   readonly upDirection: Vector3;
+  /** Maximum walkable slope angle in degrees. */
   readonly slopeLimit: number;
 }
