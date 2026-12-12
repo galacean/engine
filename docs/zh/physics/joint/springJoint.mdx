@@ -45,16 +45,13 @@ label: Physics
 
 ### 距离约束
 - [**minDistance**](/apis/core/#SpringJoint-minDistance)  
-  允许的最小距离。当物体间距离小于此值时，关节会施加推开力。
+  允许的最小距离，默认 0。当物体间距离小于此值时，关节会施加推开力。
 
 - [**maxDistance**](/apis/core/#SpringJoint-maxDistance)  
-  允许的最大距离。当物体间距离大于此值时，关节会施加拉近力。设为 `Infinity` 可以解除距离上限。
+  允许的最大距离，默认 0。当物体间距离大于此值时，关节会施加拉近力。设为 `Infinity` 可以解除距离上限。
 
 - [**tolerance**](/apis/core/#SpringJoint-tolerance)  
-  容差范围值，默认为 0.25。这个值决定了关节开始产生约束力的时机：
-  - 当物体实际距离超出允许范围的 tolerance 值时，关节才会开始施加约束力
-  - 例如：如果 maxDistance = 10，tolerance = 0.25，则只有当距离超过 10.25 时才会开始施加拉近力
-  - 较大的容差值可以让关节的约束表现更柔和，较小的值则会使约束更严格
+  超出允许范围后的静区（死区）缓冲阈值，默认 0.25。只有当距离低于 `minDistance - tolerance` 或高于 `maxDistance + tolerance` 时，关节才开始施加推力或拉力（例如 `maxDistance = 10`、`tolerance = 0.25` 时，距离超过 `10.25` 才开始拉近）。需要调节弹簧软硬时请调整 `stiffness` 和 `damping`。
 
 ### 弹簧特性
 - [**stiffness**](/apis/core/#SpringJoint-stiffness)  

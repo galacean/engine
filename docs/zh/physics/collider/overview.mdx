@@ -18,7 +18,7 @@ label: Physics
 
 ## 静态还是受物理驱动
 
-普通碰撞器按层级确定归属。`CharacterController` 独立移动，不归任何刚体管理，也不能设为触发器。
+普通碰撞器按层级确定归属。`CharacterController` 独立移动，其 `attachedRigidbody` 始终为 `null`，不归任何刚体管理，也不能设为触发器。
 
 - **静态**：所在实体及其祖先上都没有[刚体](/docs/physics/collider/rigidbody)的碰撞器是静态的。它跟随自身实体，修改实体的变换会把它直接移动（瞬移）到新位置。
 - **归属刚体**：碰撞器所在实体或其祖先中最近的刚体拥有该碰撞器，碰撞器随该刚体运动。`collider.attachedRigidbody` 返回这个刚体，静态碰撞器返回 `null`。
@@ -47,10 +47,10 @@ label: Physics
 | [**isTrigger**](/apis/core/#Collider-isTrigger) | 是否为触发器。触发器只报告重叠，不产生碰撞响应。见[碰撞事件](/docs/physics/collider/event) | false |
 | [**material**](/apis/core/#Collider-material) | 指定的[物理材质](#物理材质)，为 `null` 时使用共享默认材质 | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 碰撞器所属的碰撞层，只能是单个层。见[碰撞层](/docs/physics/collider/collisionLayer) | Layer.Layer0 |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移，使用世界单位。取值转为 Float32 后必须是正的正规数，否则赋值时抛出异常 | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移（世界单位）。须为大于 0 的有限正数（不支持 `0`，过小下溢或过大溢出时抛出异常） | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | 只读。拥有该碰撞器的刚体，没有时为 `null` | - |
 
-形状尺寸取 `Transform.lossyWorldScale` 各分量的绝对值。有刚体的碰撞体和静态碰撞体在物理 Actor 的局部坐标中使用带符号的缩放计算中心偏移。非等比缩放的祖先与旋转的子节点组合时可能产生错切，物理中心可能与渲染中的对应点不同。在单轴镜像的父节点下旋转子节点，也可能使某个缩放分量降为零。仅需翻转外观时，可将镜像缩放设在单独的渲染子节点上。
+形状尺寸取 `Transform.lossyWorldScale` 各分量的绝对值；中心偏移按所属刚体所在实体（静态时按自身实体）的带符号缩放计算。非等比缩放的祖先与旋转的子节点组合时可能产生错切，物理中心可能与渲染中的对应点不同。在单轴镜像的父节点下旋转子节点，也可能使某个缩放分量降为零。仅需翻转外观时，可将镜像缩放设在单独的渲染子节点上。
 
 | 方法 | 描述 |
 | :-- | :-- |
@@ -78,9 +78,11 @@ label: Physics
 | [**height**](/apis/core/#CapsuleCollider-height)       | 总高度，包含两端半球       | 2                          |
 | [**direction**](/apis/core/#CapsuleCollider-direction) | 胶囊对齐的局部轴           | CapsuleColliderDirection.Y |
 
+胶囊长轴方向的世界缩放绝对值决定总高度，另外两轴中较大的缩放绝对值决定半径；若缩放后的总高度不超过直径（`2 * 半径`），胶囊体退化为同半径的球体。
+
 ### PlaneCollider
 
-PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平面，可通过实体旋转调整朝向。它只能是静态的或归属于运动学刚体，且不支持 `getClosestPoint()`（返回 `-1`）和体积距离查询。
+PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平面，可通过实体旋转调整朝向。它只能是静态的或归属于运动学刚体，不支持 `getClosestPoint()`（返回 `-1`），也不能用作局部后处理范围。
 
 ### MeshCollider
 
@@ -110,15 +112,15 @@ collider.material = material;
 
 **加载材质文件**
 
-`.physMat` 是 JSON 对象，下表字段均可省略，未填写的字段使用默认值。组合方式使用 `PhysicsMaterialCombineMode` 的数值，`Average`、`Minimum`、`Multiply`、`Maximum` 分别为 `0`、`1`、`2`、`3`。通过资源管理器加载时，同一 URL 默认复用缓存。销毁资源后再次加载会创建新材质。场景和预制体通过 `$ref` 引用 `refs` 中的 `.physMat` 资源，预制体会保留该依赖。
+`.physMat` 是 JSON 对象，可用 `engine.resourceManager.load<PhysicsMaterial>(".../bounce.physMat")` 加载。下表字段均可省略，未填写时使用默认值；组合方式使用 `PhysicsMaterialCombineMode` 的数值，`Average`、`Minimum`、`Multiply`、`Maximum` 分别为 `0`、`1`、`2`、`3`。通过资源管理器加载时，同一 URL 默认复用缓存，销毁资源后再次加载会创建新材质。
 
 | 属性 | 描述 | 默认值 |
 | :-- | :-- | :-- |
 | [**staticFriction**](/apis/core/#PhysicsMaterial-staticFriction) | 物体静止时的摩擦系数 | 0.6 |
 | [**dynamicFriction**](/apis/core/#PhysicsMaterial-dynamicFriction) | 物体运动时的摩擦系数 | 0.6 |
 | [**bounciness**](/apis/core/#PhysicsMaterial-bounciness) | 弹性系数，范围 0（不反弹）到 1 | 0 |
-| [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | 两个物体弹性系数的组合方式：Average、Minimum、Maximum 或 Multiply | Average |
-| [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | 两个物体摩擦系数的组合方式：Average、Minimum、Maximum 或 Multiply | Average |
+| [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | 两个物体弹性系数的组合方式：Average、Minimum、Multiply 或 Maximum | Average |
+| [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | 两个物体摩擦系数的组合方式：Average、Minimum、Multiply 或 Maximum | Average |
 
 ## 脚本使用
 
@@ -218,7 +220,7 @@ box.material = customMaterial;
 | `collider.shapes` | 用 `entity.getComponents(Collider, [])` 获取当前实体上的碰撞器，包含子实体时用 `getComponentsIncludeChildren` |
 | `shape.position` | `collider.center` |
 | `shape.collider` / `shape.id` | 形状本身就是组件。用 `collider.entity` 找实体、`collider.attachedRigidbody` 找刚体、`collider.instanceId` 标识组件实例 |
-| `shape.contactOffset` | `collider.contactOffset` 必须是正的 Float32 正规数，旧值 `0` 不再有效 |
+| `shape.contactOffset` | `collider.contactOffset` 须为大于 0 的有限正数，旧值 `0` 不再有效 |
 | `shape.rotation` | 使用实体或子实体的 `Transform.rotation` |
 | `meshShape.isConvex` | `meshCollider.convex` |
 | `capsuleShape.upAxis` | `capsuleCollider.direction` |
@@ -240,7 +242,7 @@ box.material = customMaterial;
 
 `PhysicsScene.capsuleCast` 和 `overlapCapsuleAll` 使用世界空间尺寸，迁移时将旧查询高度加上两倍查询半径。默认胶囊长轴由局部 X 轴变为 Y 轴，需要相应调整查询旋转以保持原方向。
 
-刚体角速度和最大角速度请乘以 `Math.PI / 180` 换算为弧度/秒。负世界缩放现在会镜像 `Collider.center` 的偏移。
+刚体角速度和最大角速度请乘以 `Math.PI / 180` 换算为弧度/秒。负世界缩放现在会镜像 `Collider.center` 的偏移。`SphereCollider` 和 `CapsuleCollider` 的默认 `radius` 由 `1` 改为 `0.5`，`Rigidbody.maxDepenetrationVelocity` 默认值由近无限大改为 `10`，`CharacterController` 现仅支持内置胶囊体（不再支持盒形）。
 
 ## 更多信息
 

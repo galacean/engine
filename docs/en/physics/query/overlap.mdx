@@ -11,11 +11,11 @@ All three methods return `Collider[]` in unspecified order. One entity can have 
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*VDrBSajmuW8AAAAAWeAAAAgAesJ_AQ/original" />
 
-The examples use a `scene` with [physics enabled](/en/docs/physics/overall). Supply centers in world space and dimensions in world units. Queries include all [collision layers](/en/docs/physics/collider/collisionLayer) by default.
+The examples use a `scene` with [physics enabled](/en/docs/physics/overall). Supply centers in world space and dimensions in world units. Queries include all [collision layers](/en/docs/physics/collider/collisionLayer) and triggers by default. If upgrading, `overlap*All()` now returns `Collider[]` and `overlapCapsuleAll` uses total height along the Y axis by default; see [Migrating from Shapes](/en/docs/physics/collider/overview#migrating-from-shapes).
 
 ## Box overlap (overlapBoxAll)
 
-[`overlapBoxAll`](/apis/core/#PhysicsScene-overlapBoxAll) takes half the size along each box axis. This example checks a 3 × 2 × 3 building site rotated 45° around Y. Omit the rotation for a world-aligned box.
+[`overlapBoxAll`](/apis/core/#PhysicsScene-overlapBoxAll) takes half the size along each box axis. This example checks a 3 × 2 × 3 building site rotated 45° around Y. Omitting trailing arguments (`overlapBoxAll(center, halfExtents)`) aligns with the world axes; pass `undefined` for `orientation` if you skip rotation while passing `layerMask` or an output array.
 
 ```typescript
 import { Layer, Quaternion, Vector3 } from "@galacean/engine";
@@ -49,10 +49,10 @@ console.log(targets.size);
 [`overlapCapsuleAll`](/apis/core/#PhysicsScene-overlapCapsuleAll) defaults to the Y axis. Height includes both caps. A height at or below the diameter produces a sphere of the same radius. This example checks a portal with an upright capsule.
 
 ```typescript
-import { Layer, Quaternion, Vector3 } from "@galacean/engine";
+import { Layer, Vector3 } from "@galacean/engine";
 
 const portal = new Vector3(10, 1.25, 5);
-const hits = scene.physics.overlapCapsuleAll(portal, 0.8, 2.5, new Quaternion(), Layer.Layer0);
+const hits = scene.physics.overlapCapsuleAll(portal, 0.8, 2.5, undefined, Layer.Layer0);
 for (const collider of hits) {
   console.log(collider.entity.name);
 }
@@ -60,7 +60,7 @@ for (const collider of hits) {
 
 ## Reuse the output array
 
-Pass an array last to overwrite and return the same array. There is no need to clear it first. A miss leaves it empty. Use `slice()` before the next query to keep the list. Entries refer to scene colliders, unlike the [temporary hit data from `raycastAll`](/en/docs/physics/query/raycast#all-hits-and-result-reuse).
+Pass an output array as the final argument after the earlier parameters (pass `undefined` for skipped optional arguments such as `orientation` or `layerMask`) to overwrite and return the same array without clearing it first. A miss leaves it empty. Use `slice()` before the next query to keep the list. Entries refer to scene colliders, unlike the [temporary hit data from `raycastAll`](/en/docs/physics/query/raycast#all-hits-and-result-reuse).
 
 ```typescript
 import { Collider, Layer, Scene, Vector3 } from "@galacean/engine";

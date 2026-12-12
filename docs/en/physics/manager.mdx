@@ -1,11 +1,11 @@
 ---
 order: 2
-title: Physics Manager
+title: Physics Scene
 type: Physics
 label: Physics
 ---
 
-Each [Scene](/apis/core/#Scene) has its own [PhysicsScene](/apis/core/#PhysicsScene). Use `scene.physics` to set gravity, adjust the simulation step or run queries. A raycast only hits colliders in the scene you query.
+Each [Scene](/apis/core/#Scene) has its own [PhysicsScene](/apis/core/#PhysicsScene). Use `scene.physics` to set gravity, adjust the simulation step or run queries. Scene queries only hit colliders in the scene you query.
 
 ## Physics Update
 
@@ -38,10 +38,10 @@ The execution order when the PhysicsScene is updated:
 1. Execute user logic in `onPhysicsUpdate`
 2. Apply pending component changes: modified [Entity](/apis/core/#Entity) `Transform` data, [Collider](/en/docs/physics/collider/overview) ownership and properties are synchronized to the physics backend
 3. Simulate one fixed step
-4. Write all simulated [Rigidbody](/en/docs/physics/collider/rigidbody) poses back to their entities, parents first.
+4. Write all simulated [Rigidbody](/en/docs/physics/collider/rigidbody) poses back to their entities, parents first using the hierarchy at the start of writeback (reparent bodies in `Script.onPhysicsUpdate()` when a new hierarchy must apply to the current step).
 5. Dispatch trigger events first, then collision events. These script callbacks can read the poses from the completed step.
 
-`onUpdate` runs after all fixed steps for the frame. Setting a body's `Transform` in a script takes effect in the next scene query, including a raycast in the same callback.
+`onUpdate` runs after all fixed steps for the frame. Setting a Collider's or Rigidbody's `Transform` in a script takes effect in the next scene query, including a query in the same callback.
 
 ## Setting Scene Gravity
 

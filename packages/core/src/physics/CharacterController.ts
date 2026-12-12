@@ -109,7 +109,7 @@ export class CharacterController extends Collider {
   /**
    * The editable up direction in world space.
    * @defaultValue `(0, 1, 0)`
-   * @remarks Retains the assigned components. Physics excludes the controller when the normalized direction is
+   * @remarks Retains the assigned components. Physics excludes the controller when the vector length is
    * non-finite or at most `MathUtil.zeroTolerance`.
    */
   get upDirection(): Vector3 {

@@ -11,7 +11,6 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 
 - An Entity can have at most one Rigidbody; adding a second one throws.
 - The nearest Rigidbody on a Collider's Entity or its ancestors owns that Collider. Several Colliders on the Entity and its children form one compound body.
-- The engine writes simulated poses in parent-first order using the hierarchy at the start of writeback. Reparent bodies in `Script.onPhysicsUpdate()` when their new hierarchy must apply to the current step.
 - Disabling the Rigidbody removes it and all the Colliders it owns from simulation and queries; they do not become static, and their `enabled` values are unchanged.
 - Removing (destroying) the Rigidbody lets the next ancestor Rigidbody take ownership, or makes its Colliders static if there is no ancestor body.
 - A [PlaneCollider](/apis/core/#PlaneCollider) or a [MeshCollider](/apis/core/#MeshCollider) with `convex = false` can only belong to a kinematic Rigidbody. When `isKinematic` is `false`, those colliders log an error and are excluded from simulation and queries until the Rigidbody becomes kinematic again.
@@ -40,7 +39,7 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 | [**linearVelocity**](/apis/core/#Rigidbody-linearVelocity) | Linear velocity vector (world units/second) | (0,0,0) |
 | [**angularVelocity**](/apis/core/#Rigidbody-angularVelocity) | Angular velocity vector (radians/second) | (0,0,0) |
 | [**maxAngularVelocity**](/apis/core/#Rigidbody-maxAngularVelocity) | Angular speed limit before solving (radians/second) | 100 |
-| [**maxDepenetrationVelocity**](/apis/core/#Rigidbody-maxDepenetrationVelocity) | Maximum velocity when moving out of a penetrating state | 10 |
+| [**maxDepenetrationVelocity**](/apis/core/#Rigidbody-maxDepenetrationVelocity) | Maximum velocity when moving out of a penetrating state (world units/second) | 10 |
 
 ### Damping
 
@@ -58,9 +57,9 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 | [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | Diagonal inertia tensor relative to the center of mass along the Rigidbody's local axes | (1,1,1) |
 | [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | Whether the inertia tensor is calculated from the attached Colliders and mass | true |
 
-Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or frozen diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
+Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or preserved diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
 
-Manual components must fit in finite Float32 values. Inertia must be nonnegative, and zero locks the corresponding axis. Invalid edits throw immediately.
+Manual components must be finite numbers within Float32 range. Inertia must be nonnegative, and zero locks the corresponding axis. Invalid edits throw immediately.
 
 ### Performance
 
@@ -106,7 +105,7 @@ PhysX uses a linear sweep for dynamic bodies and speculative contacts for kinema
 | [**applyForceAtPosition**](/apis/core/#Rigidbody-applyForceAtPosition) | Apply a world-space force at a world-space position |
 | [**applyTorque**](/apis/core/#Rigidbody-applyTorque) | Apply a world-space torque |
 | [**move**](/apis/core/#Rigidbody-move) | Move a kinematic Rigidbody to a position and/or rotation, affecting Rigidbodies along the path. Queries use the pending target immediately. Requires `isKinematic`. |
-| [**sleep**](/apis/core/#Rigidbody-sleep) | Force the Rigidbody to sleep (unregistered or disabled bodies clear velocities without deferring sleep; call after scene entry such as `onStart()` to avoid component order dependencies) |
+| [**sleep**](/apis/core/#Rigidbody-sleep) | Force the Rigidbody to sleep and clear velocities (call in `onStart()` or later; inactive bodies only clear velocities) |
 | [**wakeUp**](/apis/core/#Rigidbody-wakeUp) | Wake the Rigidbody up |
 | [**isSleeping**](/apis/core/#Rigidbody-isSleeping) | Whether the Rigidbody is sleeping |
 

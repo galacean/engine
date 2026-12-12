@@ -47,10 +47,10 @@ All Collider components share these properties:
 | [**isTrigger**](/apis/core/#Collider-isTrigger) | Whether the Collider is a trigger, which reports overlaps without a collision response. See [Collision Events](/en/docs/physics/collider/event) | false |
 | [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values must round to a positive, normal Float32 or assignment throws | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The Rigidbody that owns this Collider, or `null` | - |
 
-Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Rigidbody and static collider center offsets use the signed scale in the actor's local frame. Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
+Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning Rigidbody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 
 | Method | Description |
 | :-- | :-- |
@@ -78,9 +78,11 @@ Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Rig
 | [**height**](/apis/core/#CapsuleCollider-height) | Total height including both caps | 2 |
 | [**direction**](/apis/core/#CapsuleCollider-direction) | The local axis the capsule is aligned with | CapsuleColliderDirection.Y |
 
+The absolute world scale along `direction` scales the total height, while the larger absolute scale across the other two axes scales the radius. If the scaled height is at or below `2 * radius`, the capsule degenerates to a sphere of the scaled radius.
+
 ### PlaneCollider
 
-PlaneCollider has no shape properties. It is an infinite plane facing the Entity's local +Y axis; use the Entity's rotation to orient it. It can only be static or belong to a kinematic Rigidbody, and does not support `getClosestPoint()` (returns `-1`) or volume-distance queries.
+PlaneCollider has no shape properties. It is an infinite plane facing the Entity's local +Y axis; use the Entity's rotation to orient it. It can only be static or belong to a kinematic Rigidbody, and does not support `getClosestPoint()` (returns `-1`) or local post-process volumes.
 
 ### MeshCollider
 
@@ -110,15 +112,15 @@ Cloning an entity gives its colliders references to the same materials. Editing 
 
 **Loading files**
 
-A `.physMat` file is a JSON object. All fields in the table below are optional and use their defaults when omitted. Use numeric `PhysicsMaterialCombineMode` values (`Average` = 0, `Minimum` = 1, `Multiply` = 2, `Maximum` = 3). The resource manager caches loaded materials by URL by default. Loading again after destruction creates a new material. Scenes and prefabs use `$ref` to reference a `.physMat` entry in `refs`. Prefabs retain that dependency.
+A `.physMat` file is a JSON object loaded via `engine.resourceManager.load<PhysicsMaterial>(".../bounce.physMat")`. All fields in the table below are optional and use their defaults when omitted. Use numeric `PhysicsMaterialCombineMode` values (`Average` = 0, `Minimum` = 1, `Multiply` = 2, `Maximum` = 3). The resource manager caches loaded materials by URL by default, and loading again after destruction creates a new material.
 
 | Property | Description | Default |
 | :-- | :-- | :-- |
 | [**staticFriction**](/apis/core/#PhysicsMaterial-staticFriction) | Friction when the object is stationary | 0.6 |
 | [**dynamicFriction**](/apis/core/#PhysicsMaterial-dynamicFriction) | Friction when the object is moving | 0.6 |
 | [**bounciness**](/apis/core/#PhysicsMaterial-bounciness) | Restitution, between 0 (no bounce) and 1 | 0 |
-| [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | How the bounciness of two objects is combined: Average, Minimum, Maximum or Multiply | Average |
-| [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | How the friction of two objects is combined: Average, Minimum, Maximum or Multiply | Average |
+| [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | How the bounciness of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
+| [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | How the friction of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
 
 ## Script Usage
 
@@ -218,7 +220,7 @@ Earlier versions attached shape objects to a `StaticCollider` or `DynamicCollide
 | `collider.shapes` | Use `entity.getComponents(Collider, [])` for this entity. Use `getComponentsIncludeChildren` to include descendants |
 | `shape.position` | `collider.center` |
 | `shape.collider` / `shape.id` | The collider is now the component. Use `collider.entity` for its entity, `collider.attachedRigidbody` for its body and `collider.instanceId` for component identity |
-| `shape.contactOffset` | `collider.contactOffset` must round to a positive normal Float32. Zero is no longer valid |
+| `shape.contactOffset` | `collider.contactOffset` must be a finite positive number (> 0 within Float32 range); zero is no longer valid |
 | `shape.rotation` | Use the Entity's or a child Entity's `Transform.rotation` |
 | `meshShape.isConvex` | `meshCollider.convex` |
 | `capsuleShape.upAxis` | `capsuleCollider.direction` |
@@ -240,7 +242,7 @@ Capsule heights now include both caps. To preserve the old shape of a collider o
 
 `PhysicsScene.capsuleCast` and `overlapCapsuleAll` take world-space dimensions. Add twice the query radius to the old height. Their default capsule axis changed from local X to Y, so adjust the query orientation to preserve its direction.
 
-Multiply authored angular velocities and angular velocity limits by `Math.PI / 180` to convert them to radians per second. Negative world scale now mirrors `Collider.center` offsets.
+Multiply authored angular velocities and angular velocity limits by `Math.PI / 180` to convert them to radians per second. Negative world scale now mirrors `Collider.center` offsets. Default `radius` on `SphereCollider` and `CapsuleCollider` changed from `1` to `0.5`, `Rigidbody.maxDepenetrationVelocity` now defaults to `10`, and `CharacterController` is now capsule-only (no longer supports box shapes).
 
 ## More Information
 

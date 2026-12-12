@@ -60,19 +60,19 @@ Implement these methods on a [Script](/apis/core/#Script). Each receives [Pointe
 **Where should I attach the script?**
 
 - **3D objects**. [Enable physics](/en/docs/physics/overall) and attach the script to the entity with the hit [collider](/en/docs/physics/collider/overview). A parent Rigidbody does not receive the child's pointer events. Switching colliders on the same entity does not fire Exit or Enter. Include the collider's `collisionLayer` in the camera's `cullingMask`.
-- **UI**. No physics engine or collider is required. The hit path runs from the hit UI element up to and including the root canvas. Moving directly from button A to button B on the same panel sends Exit to A and Enter to B. The panel stays on the path and receives neither event again. See [UI events](/en/docs/UI/quickStart/event).
+- **UI**. No physics engine or collider is required. The hit path runs from the hit UI element up to and including the root canvas. Moving directly from button A to button B on the same panel sends Exit to A and Enter to B; the panel stays on the path and receives neither event again. All pointer callbacks other than `Enter` and `Exit` bubble up the UI path (`Click` fires on nodes common to the press and release paths). See [UI events](/en/docs/UI/quickStart/event).
 
 | Method | When and where it fires |
 | :-- | :-- |
 | [onPointerEnter](/apis/core/#Script-onPointerEnter) | The pointer enters the entity or the entity joins the UI hit path. |
-| [onPointerExit](/apis/core/#Script-onPointerExit) | The pointer leaves the entity or the entity leaves the UI hit path. |
+| [onPointerExit](/apis/core/#Script-onPointerExit) | The pointer leaves the entity, leaves the UI hit path, or leaves/cancels the input area. |
 | [onPointerDown](/apis/core/#Script-onPointerDown) | Sent to the target under the pointer on press. |
 | [onPointerUp](/apis/core/#Script-onPointerUp) | Sent to the target under the pointer on release. |
 | [onPointerClick](/apis/core/#Script-onPointerClick) | Sent on release to the entity hit at both press and release. In UI, all entities common to both paths receive it. |
 | [onPointerBeginDrag](/apis/core/#Script-onPointerBeginDrag) | The press target starts a drag on press. |
 | [onPointerDrag](/apis/core/#Script-onPointerDrag) | Movement during a drag goes to the original drag target. |
 | [onPointerEndDrag](/apis/core/#Script-onPointerEndDrag) | The original drag target receives this on release, cancellation or leaving the input area. |
-| [onPointerDrop](/apis/core/#Script-onPointerDrop) | The target under the pointer on release receives the drop, even if the drag started elsewhere. |
+| [onPointerDrop](/apis/core/#Script-onPointerDrop) | Sent on release to the target under the pointer as a drop receiver, even if no drag began elsewhere. |
 
 ### Raycasting
 

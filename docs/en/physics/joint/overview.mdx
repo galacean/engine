@@ -7,22 +7,22 @@ label: Physics
 
 Joint components are used to simulate connections between Rigidbodies or between a Rigidbody and an arbitrary point in world space. By applying forces to restrict degrees of freedom, they achieve specific physical effects. Currently, Galacean supports three types of joint components:
 
-1. [Fixed Joint](/en/docs/physics/joint/fixedJoint)  
+1. [Fixed Joint](/en/docs/physics/joint/fixedJoint) ([FixedJoint](/apis/core/#FixedJoint))  
    A fixed joint completely restricts the relative motion between two Rigidbodies, maintaining their fixed relative position and orientation. This type of joint is particularly useful when you need separable objects or synchronized motion without a hierarchical structure.
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*h050RoMxg8sAAAAAAAAAAAAAesJ_AQ/original" />
 
-2. [Spring Joint](/en/docs/physics/joint/springJoint)  
+2. [Spring Joint](/en/docs/physics/joint/springJoint) ([SpringJoint](/apis/core/#SpringJoint))  
    A spring joint uses spring force and damping to maintain the distance between two objects. It allows objects to move freely within a certain range and applies elastic constraint forces when they exceed that range, similar to having a spring between them.
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*eWoxQ57nWeEAAAAAAAAAAAAAesJ_AQ/original" />
 
-3. [Hinge Joint](/en/docs/physics/joint/hingeJoint)  
+3. [Hinge Joint](/en/docs/physics/joint/hingeJoint) ([HingeJoint](/apis/core/#HingeJoint))  
    A hinge joint allows objects to rotate freely around a fixed axis, commonly used for implementing door hinges, wheels, pendulums, and other physical effects requiring rotation around a fixed axis.
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*yZPrRohs-VcAAAAAAAAAAAAAesJ_AQ/original" />
 
-## Basic Concepts
+## Property Description
 
 All joint types share the following common characteristics:
 
@@ -38,7 +38,7 @@ All joint types share the following common characteristics:
    - `anchor`: The connection point on the joint's own Rigidbody
    - `connectedAnchor`: The connection point on the target object
 
-   When a Scene or Prefab switches a joint to manual mode (`automaticConnectedAnchor: false`), supply the full `connectedAnchor` vector (or inherit an existing manual anchor from a Prefab).
+   When `automaticConnectedAnchor` is `false`, the joint uses the manual `connectedAnchor` coordinates.
 
 3. **Break Thresholds**:
 
@@ -81,9 +81,9 @@ joint.connectedAnchor.set(0, 0, 0);
 
 Assigning or mutating `connectedAnchor` disables `automaticConnectedAnchor`. While the joint is active, setting `automaticConnectedAnchor` to `true` recalculates the connected anchor from the current transforms; disabling it preserves the current value.
 
-Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. If a connected body's scale component is zero or the calculated local offset is non-finite at physics precision, automatic capture uses its local origin. A captured local anchor follows subsequent scale changes, including through zero.
+Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. During automatic capture, if any scale axis on the connected body is zero (so local offset conversion is undefined), the anchor falls back to the connected body's local origin; an already-captured local anchor continues to scale with the entity.
 
-Destroying the connected body has the same effect as setting `connectedBody = null`. In automatic mode, the joint captures its own anchor's current world position. In manual mode, the numbers in `connectedAnchor` stay the same and become world coordinates. Changing the connection creates a new constraint, including when the previous constraint has broken.
+Destroying the connected body has the same effect as setting `connectedBody = null`: in automatic mode, the joint pins its own anchor at its current world position; in manual mode, `connectedAnchor` keeps its numeric values as world coordinates. Changing the connection creates a new constraint, even if the previous one has broken.
 
 ### Common Property Configuration
 
@@ -101,6 +101,8 @@ joint.connectedMassScale = 1.0;
 // Set whether to automatically calculate connection points
 joint.automaticConnectedAnchor = true;
 ```
+
+## More Information
 
 For detailed script usage of each joint type, please refer to their respective documentation:
 

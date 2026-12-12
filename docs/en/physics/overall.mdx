@@ -25,6 +25,10 @@ const engine = await WebGLEngine.create({
 });
 ```
 
+`new PhysXPhysics(runtimeMode?, runtime?)` defaults `runtimeMode` to `PhysXRuntimeMode.Auto` (also `WebAssembly` or `WebAssemblySIMD`).
+
+### Runtime Loading & Deployment
+
 The UMD, ESM, and CommonJS entries load the packaged runtime from `./libs/` beside the entry file. When self-hosting, copy `dist/libs/` alongside that file.
 
 In 2.0, direct npm imports and URLs on npm mirrors such as jsDelivr use `@galacean/engine-physics-physx/dist/libs/*`. The Galacean CDN serves `dist/` as the version root, so its runtime URLs use `<version>/libs/*`.
@@ -57,6 +61,8 @@ PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise use
 - [Collider Overview](/en/docs/physics/collider/overview)
   - [Rigidbody](/en/docs/physics/collider/rigidbody) - Puts Colliders under physics control
   - [CharacterController](/en/docs/physics/collider/characterController) - Collider dedicated to character control
+  - [Collision Events](/en/docs/physics/collider/event) - Collision/trigger callbacks, dispatch order and examples
+  - [Collision Layer](/en/docs/physics/collider/collisionLayer) - Layer filtering for collisions and queries
 
 ### Joint System
 
@@ -65,9 +71,12 @@ PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise use
   - [SpringJoint](/en/docs/physics/joint/springJoint) - Spring-like distance constraints
   - [HingeJoint](/en/docs/physics/joint/hingeJoint) - Axial rotation constraints
 
-### PhysicsScene
+### PhysicsScene & Queries
 
-- [PhysicsScene](/en/docs/physics/manager) - Physics system manager in the scene
+- [PhysicsScene](/en/docs/physics/manager) - Fixed-step updates, gravity and simulation order
+- [Raycasting](/en/docs/physics/query/raycast) - Find closest or all colliders along a ray
+- [Shape Casting](/en/docs/physics/query/sweep) - Sweep a box, sphere or capsule along a path
+- [Overlap Detection](/en/docs/physics/query/overlap) - Check which colliders currently overlap a region
 
 ### Physics Debugging
 

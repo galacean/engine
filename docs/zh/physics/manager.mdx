@@ -5,7 +5,7 @@ type: 物理
 label: Physics
 ---
 
-每个 [Scene](/apis/core/#Scene) 都有独立的[物理场景](/apis/core/#PhysicsScene)。通过 `scene.physics` 设置重力、调整物理步长或执行查询。射线只能命中当前查询场景里的碰撞器。
+每个 [Scene](/apis/core/#Scene) 都有独立的[物理场景](/apis/core/#PhysicsScene)。通过 `scene.physics` 设置重力、调整物理步长或执行查询。场景查询只命中当前查询场景里的碰撞器。
 
 ## 物理更新
 
@@ -37,10 +37,10 @@ class Lift extends Script {
 1. 执行 `onPhysicsUpdate` 中的用户逻辑
 2. 应用待处理的组件改动：将被修改的 [实体](/apis/core/#Entity) `Transform` 数据、[碰撞器](/docs/physics/collider/overview)的归属和属性同步给物理后端
 3. 模拟一个固定步长
-4. 将本步模拟得到的[刚体](/docs/physics/collider/rigidbody)位姿写回各自的实体，先写父刚体，再写子刚体。
+4. 将本步模拟得到的[刚体](/docs/physics/collider/rigidbody)位姿写回各自的实体，按写回开始时的层级顺序先写父刚体再写子刚体（需要当前步立即按新层级写回时，请在 `Script.onPhysicsUpdate()` 中换父节点）。
 5. 先派发触发器事件，再派发碰撞事件。脚本在这些回调中可以读到本步完成后的刚体位姿。
 
-`onUpdate` 在当帧所有固定步结束后执行。脚本修改刚体的 `Transform` 后，下一次场景查询就会使用新位姿，在同一回调中发起的射线检测也会生效。
+`onUpdate` 在当帧所有固定步结束后执行。脚本修改碰撞器或刚体的 `Transform` 后，下一次场景查询就会使用新位姿，在同一回调中发起的查询也会生效。
 
 ## 设置场景重力
 

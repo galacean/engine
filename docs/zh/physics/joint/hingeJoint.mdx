@@ -45,7 +45,7 @@ label: Physics
 
 ### 旋转设置
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  铰链在本地空间中的旋转轴。可以逐个编辑分量；非有限分量会立即抛出异常。有效有限分量会保留写入值并按归一化方向生效，若长度不大于 `MathUtil.zeroTolerance`（`1e-6`），关节使用本地 +X 轴。
+  铰链在本地空间中的旋转轴。可以逐个编辑分量（非有限值立即抛错），有效分量保留写入值并按归一化方向生效；向量无效或接近零时退回本地 +X 轴。
 
 ### 运动限制
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  
@@ -75,19 +75,19 @@ PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区
 | --------------- | -------------------------------------------------------------------- |
 | **targetVelocity** | 目标角速度（弧度/秒）。设为 `Infinity` 或 `-Infinity` 可在扭矩限制内持续向对应方向驱动。 |
 | **forceLimit**  | 最大扭矩，默认 `Infinity`                                                        |
-| **freeSpin**    | 是否允许自由旋转                                                    |
-| **gearRatio**   | 齿轮比，用于调整实际输出的角速度                                    |
+| **freeSpin**    | 为 `true` 时马达只向目标角速度加速，不会施加反向制动力矩使其减速           |
+| **gearRatio**   | 齿轮比（须为有限正数，默认 `1`），实际目标速度按 `targetVelocity / gearRatio` 驱动 |
 
 ### 弹性设置
 - [**useSpring**](/apis/core/#HingeJoint-useSpring)  
-  是否启用弹簧效果。启用后，限制器会表现出弹性特征。
+  是否将角度限制切换为弹性软限制（仅在 `useLimits` 为 `true` 且已设置 `limits` 时生效）。
 
 ### 断裂阈值
 - [**breakForce**](/apis/core/#HingeJoint-breakForce)  
-  关节能承受的最大力。超过此值时关节会断裂。
+  关节能承受的最大力，默认 `Infinity`。超过此值时关节会断裂。
 
 - [**breakTorque**](/apis/core/#HingeJoint-breakTorque)  
-  关节能承受的最大扭矩。超过此值时关节会断裂。
+  关节能承受的最大扭矩，默认 `Infinity`。超过此值时关节会断裂。
 
 ### 质量计算干预
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) 和 [**massScale**](/apis/core/#HingeJoint-massScale)  
@@ -120,17 +120,17 @@ hingeJoint.axis.set(0, 1, 0);
 ```typescript
 import { JointLimits } from "@galacean/engine";
 
-// 启用角度限制
+// 启用角度硬限制（useSpring 为 false 时 contactDistance 生效）
 hingeJoint.useLimits = true;
 hingeJoint.limits = new JointLimits();
 hingeJoint.limits.min = -45;         // 最小角度
 hingeJoint.limits.max = 45;          // 最大角度
-hingeJoint.limits.contactDistance = 5; // 距任一边界 5 度时启用硬限制。
+hingeJoint.limits.contactDistance = 5; // 距边界 5 度时触发硬限制。
 
-// 启用弹性限制
-hingeJoint.useSpring = true;
-hingeJoint.limits.stiffness = 100;  // 弹簧刚度
-hingeJoint.limits.damping = 0.2;    // 阻尼系数
+// 若改为弹性软限制，则改用 stiffness 与 damping（不再使用 contactDistance）：
+// hingeJoint.useSpring = true;
+// hingeJoint.limits.stiffness = 100;
+// hingeJoint.limits.damping = 0.2;
 ```
 
 ### 马达驱动

@@ -60,19 +60,19 @@ timeline
 **脚本应该挂在哪里？**
 
 - **3D 物体**：先[启用物理](/docs/physics/overall)，再把脚本挂在被射线命中的[碰撞器](/docs/physics/collider/overview)所在实体。即使父节点挂了刚体，也不会代收指针事件。同一实体上从一个碰撞器切到另一个，不会重复触发 Exit 和 Enter。相机的 `cullingMask` 要包含碰撞器的 `collisionLayer`。
-- **UI**：无需物理引擎或碰撞器。命中路径从 UI 元素延伸到根画布，包含两端。从面板内的按钮 A 直接移到按钮 B，只有 A 收到 Exit、B 收到 Enter。面板一直在路径上，不会重复收到这两个回调。详见 [UI 事件](/docs/UI/quickStart/event)。
+- **UI**：无需物理引擎或碰撞器。命中路径从 UI 元素延伸到根画布，包含两端。从面板内的按钮 A 直接移到按钮 B，只有 A 收到 Exit、B 收到 Enter；面板一直在路径上，不会重复收到这两个回调。除 `Enter` 和 `Exit` 外，其余回调均沿 UI 路径向父级冒泡（`Click` 发给按下和松开路径的共同节点），详见 [UI 事件](/docs/UI/quickStart/event)。
 
 | 方法 | 触发时机与接收者 |
 | :-- | :-- |
 | [onPointerEnter](/apis/core/#Script-onPointerEnter) | 首次命中实体，或实体新加入 UI 命中路径 |
-| [onPointerExit](/apis/core/#Script-onPointerExit) | 不再命中该实体，或实体离开 UI 命中路径 |
+| [onPointerExit](/apis/core/#Script-onPointerExit) | 不再命中该实体、实体离开 UI 命中路径，或指针离开/取消输入区域 |
 | [onPointerDown](/apis/core/#Script-onPointerDown) | 按下时发给按下位置的目标 |
 | [onPointerUp](/apis/core/#Script-onPointerUp) | 松开时发给松开位置的目标 |
 | [onPointerClick](/apis/core/#Script-onPointerClick) | 松开时发给按下和松开都命中的实体。UI 中两条路径的共同节点都会收到 |
 | [onPointerBeginDrag](/apis/core/#Script-onPointerBeginDrag) | 按下时，按下目标开始拖动 |
 | [onPointerDrag](/apis/core/#Script-onPointerDrag) | 拖动时，指针移动仍通知最初的拖动目标 |
 | [onPointerEndDrag](/apis/core/#Script-onPointerEndDrag) | 松开、取消或离开监听区域时通知最初的拖动目标 |
-| [onPointerDrop](/apis/core/#Script-onPointerDrop) | 松开时通知指针下方的目标，可以和拖动目标不同 |
+| [onPointerDrop](/apis/core/#Script-onPointerDrop) | 松开时作为放置接收方通知指针下方的目标（即使未在其他物体上开始拖动也会触发） |
 
 ### 射线检测
 

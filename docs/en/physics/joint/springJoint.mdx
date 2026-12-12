@@ -45,16 +45,13 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Distance Constraints
 - [**minDistance**](/apis/core/#SpringJoint-minDistance)  
-  The minimum allowed distance. When the distance between objects is less than this value, the joint applies a pushing force.
+  The minimum allowed distance, defaulting to `0`. When the distance between objects is less than this value, the joint applies a pushing force.
 
 - [**maxDistance**](/apis/core/#SpringJoint-maxDistance)  
-  The maximum allowed distance. When the distance between objects exceeds this value, the joint applies a pulling force. Set it to `Infinity` to remove the upper distance bound.
+  The maximum allowed distance, defaulting to `0`. When the distance between objects exceeds this value, the joint applies a pulling force. Set it to `Infinity` to remove the upper distance bound.
 
 - [**tolerance**](/apis/core/#SpringJoint-tolerance)  
-  The tolerance range value, default is 0.25. This value determines when the joint starts to apply constraint forces:
-  - The joint starts to apply constraint forces only when the actual distance between objects exceeds the allowed range by the tolerance value
-  - For example: if maxDistance = 10 and tolerance = 0.25, the joint starts to apply pulling force only when the distance exceeds 10.25
-  - A larger tolerance value makes the joint's constraint behavior softer, while a smaller value makes the constraint stricter
+  Symmetric deadband beyond `[minDistance, maxDistance]`, defaulting to `0.25`. The joint starts applying constraint forces only when the distance drops below `minDistance - tolerance` or exceeds `maxDistance + tolerance` (for example, if `maxDistance = 10` and `tolerance = 0.25`, pulling starts above `10.25`). Adjust `stiffness` and `damping` to tune how soft or rigid the spring feels.
 
 ### Spring Characteristics
 - [**stiffness**](/apis/core/#SpringJoint-stiffness)  

@@ -46,7 +46,7 @@ When collision layers permit interaction between two physics objects, collision 
 - **Collision events** require at least one non-kinematic Rigidbody. Even with `Rigidbody.move()`, a kinematic body generates no `onCollision*` events with a static or another kinematic body.
 - **Triggers** report overlaps. Two static colliders produce no events even if moved by their Transforms. Add a Rigidbody to the moving side for trigger events. It can be kinematic.
 - **Character controllers** cannot be triggers but receive trigger events during simulation steps. `move()` does not dispatch these events synchronously. Read its `ControllerCollisionFlag` to detect the ground or a wall.
-- **Compound bodies and joints**. Colliders owned by one Rigidbody generate no events with one another. A joint suppresses `onCollision*` between its two bodies by default and still allows `onTrigger*`.
+- **Compound bodies and joints**. Colliders owned by one Rigidbody generate no events with one another. A joint suppresses `onCollision*` between its two bodies while still allowing `onTrigger*`.
 
 </Callout>
 
@@ -72,12 +72,7 @@ When two colliders collide or trigger overlaps occur, callback functions in [scr
 Within a single physics step, all trigger events (`onTrigger*`) are dispatched before collision events (`onCollision*`). Each callback is delivered only while the receiver remains active in the physics scene that produced the event. If an earlier callback deactivates the receiver or scene, or moves the receiver to another scene, its remaining callbacks are skipped.
 
 <Callout type="warning">
-  During frame execution, `entity.destroy()` and `component.destroy()` are deferred until the end of the frame after
-  rendering. Inside a physics callback, set `entity.isActive = false` before `entity.destroy()` if you need the entity
-  to immediately exit **subsequent callbacks in the same physics step, remaining physics substeps in the current frame,
-  scene queries, and current-frame rendering**. When removing a single component, set `component.enabled = false` before
-  `component.destroy()` so a physics or rendering component immediately exits **remaining physics substeps, scene
-  queries, and current-frame rendering** (or so a single `Script` skips subsequent callbacks).
+  During frame execution, `entity.destroy()` and `component.destroy()` are deferred until after rendering. Inside a physics callback, set `entity.isActive = false` before `entity.destroy()` (or `component.enabled = false` before `component.destroy()`) if the entity or component must immediately leave subsequent callbacks, remaining physics substeps, scene queries, and rendering for the current frame.
 </Callout>
 
 If adding or removing a Rigidbody or reparenting a collider changes its owner, existing overlaps end without `onTriggerExit`. Overlaps detected on the next step start with `onTriggerEnter`. Replacing geometry without changing ownership preserves `onTriggerStay` while the overlap continues. Separation produces `onTriggerExit`.

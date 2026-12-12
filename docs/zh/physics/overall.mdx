@@ -25,6 +25,10 @@ const engine = await WebGLEngine.create({
 });
 ```
 
+`new PhysXPhysics(runtimeMode?, runtime?)` 的首个参数默认为 `PhysXRuntimeMode.Auto`（另可选 `WebAssembly` 或 `WebAssemblySIMD`）。
+
+### 运行时加载与部署
+
 UMD、ESM 和 CommonJS 入口默认从同级的 `./libs/` 加载包内运行时。自行托管时，将 `dist/libs/` 目录和入口文件放在一起。
 
 在 2.0 中，npm 直接导入和 jsDelivr 等 npm 镜像上的资源路径为 `@galacean/engine-physics-physx/dist/libs/*`。Galacean 官方 CDN 将 `dist/` 作为版本根目录，运行时路径为 `<version>/libs/*`。
@@ -57,6 +61,8 @@ PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则�
 - [碰撞器概述](/docs/physics/collider/overview)
   - [刚体](/docs/physics/collider/rigidbody) - 让碰撞器受物理控制
   - [角色控制器](/docs/physics/collider/characterController) - 专用于角色控制的碰撞器
+  - [碰撞事件](/docs/physics/collider/event) - 碰撞与触发器回调、分发规则与示例
+  - [碰撞层](/docs/physics/collider/collisionLayer) - 控制碰撞关系与查询筛选
 
 ### 关节系统
 
@@ -65,9 +71,12 @@ PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则�
   - [弹性关节](/docs/physics/joint/springJoint) - 弹簧式距离约束
   - [铰链关节](/docs/physics/joint/hingeJoint) - 轴向旋转约束
 
-### 物理场景
+### 物理场景与查询
 
-- [物理场景](/docs/physics/manager) - 场景中的物理系统管理器
+- [物理场景](/docs/physics/manager) - 场景中的物理步进、重力与更新顺序
+- [射线检测](/docs/physics/query/raycast) - 沿射线查找最近或全部命中碰撞器
+- [形状投射](/docs/physics/query/sweep) - 沿路径扫掠盒、球、胶囊体检测阻挡
+- [重叠检测](/docs/physics/query/overlap) - 立即查找指定区域内重叠的碰撞器
 
 ### 物理调试
 

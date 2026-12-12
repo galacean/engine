@@ -20,8 +20,9 @@ While both the Character Controller and a [Rigidbody](/en/docs/physics/collider/
 | Use Cases | Character control, first/third-person games | Physics simulation, rigid body motion |
 
 <Callout type="positive">
-  Recommendations: - Use Character Controller when precise control over character movement and collision response is
-  needed - Use Rigidbody when realistic physics simulation is required
+Recommendations:
+- Use Character Controller when precise control over character movement and collision response is needed
+- Use Rigidbody when realistic physics simulation is required
 </Callout>
 
 ## Usage
@@ -49,29 +50,29 @@ While both the Character Controller and a [Rigidbody](/en/docs/physics/collider/
 | [**height**](/apis/core/#CharacterController-height) | Total capsule height including both caps | 2 |
 | [**center**](/apis/core/#Collider-center) | Center of the geometry in the Entity's local space | (0, 0, 0) |
 
-Radius and height use the absolute components of `Transform.lossyWorldScale`. The Entity's world transform places the local `center` point, and `upDirection` orients the capsule. See [Collider scaling limits](/en/docs/physics/collider/overview#shared-properties).
+The absolute world Y scale scales total height, while the larger absolute X/Z scale scales the radius; if the scaled total height is at or below `2 * radius`, the capsule degenerates to a sphere of the scaled radius. The Entity's world transform places the local `center` point, and `upDirection` orients the capsule. See [Collider scaling limits](/en/docs/physics/collider/overview#shared-properties).
 
 ### Properties Inherited from Collider
 
 | Property | Description | Default |
 | --- | --- | --- |
-| [**contactOffset**](/apis/core/#CharacterController-contactOffset) | Contact offset in world units. Values must round to a positive, normal Float32 or assignment throws | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | Collision layer of the controller | Layer.Layer0 |
 | [**material**](/apis/core/#Collider-material) | Physics material, `null` for the shared default | null |
-| [**isTrigger**](/apis/core/#CharacterController-isTrigger) | Always false; setting it to true throws | false |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | Always false; setting it to true throws | false |
 
 ### Specific Properties
 
 | Property | Description | Default |
 | --- | --- | --- |
-| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | Requested step height in world units. Non-finite values throw, and finite negative values are clamped to 0. The assigned value is preserved, while the effective step height is clamped to the scaled capsule's effective total height during synchronization. | 0.5 |
-| [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | Maximum slope angle (in degrees) the character can walk on.<ul><li>Surfaces steeper than this angle will be treated as unwalkable walls</li><li>Affects the character's climbing ability</li></ul> | 45° |
-| [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | Defines how to handle unwalkable surfaces.<ul><li>PreventClimbing: Prevents the character from climbing unwalkable slopes but doesn't force other movements (default)</li><li>PreventClimbingAndForceSliding: Prevents the character from climbing unwalkable slopes and forces the character to slide down</li></ul> | PreventClimbing |
-| [**upDirection**](/apis/core/#CharacterController-upDirection) | World-space up direction for movement and collisions. You can edit each component independently. The controller retains the values you write and uses their unit direction at the next physics sync. If the length is non-finite or at most `MathUtil.zeroTolerance` (`1e-6`), the controller is excluded from simulation and queries until a valid direction is restored. | (0, 1, 0) |
+| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | Maximum step height the character can climb (world units). Finite negative values are clamped to 0 and non-finite values throw; the assigned value is preserved while the effective height is capped at the scaled capsule's total height. | 0.5 |
+| [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | Maximum slope angle (in degrees) the character can walk on; steeper surfaces act as unwalkable walls | 45° |
+| [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | How unwalkable surfaces are handled: `PreventClimbing` blocks climbing (default); `PreventClimbingAndForceSliding` also forces the character to slide down | PreventClimbing |
+| [**upDirection**](/apis/core/#CharacterController-upDirection) | World-space up direction for movement and collisions. You can edit components individually (assigned values are retained) and their normalized direction is used. If the vector is invalid or near zero, the controller pauses simulation and queries until a valid direction is restored. | (0, 1, 0) |
 
 ## Public Methods
 
-[`move(disp, minDist, elapsedTime)`](/apis/core/#CharacterController-move) takes a world-space displacement, the remaining distance at which to stop sweeping (world units), and seconds since the last move. It immediately updates the entity's world position for subsequent scene queries. Trigger events are delivered during physics steps.
+[`move(disp, minDist, elapsedTime)`](/apis/core/#CharacterController-move) takes a world-space displacement, the remaining distance at which to stop sweeping (world units), and seconds since the last move. It immediately updates the entity's world position and physics query pose so subsequent scene queries hit the new location. Trigger events are delivered during physics steps.
 
 An inactive controller or a move with no collision returns `ControllerCollisionFlag.None`. The controller does not support `getClosestPoint` and returns `-1` for that call.
 

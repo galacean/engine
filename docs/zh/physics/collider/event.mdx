@@ -46,7 +46,7 @@ label: Physics
 - **普通碰撞**需要至少一个非运动学刚体。即使使用 `Rigidbody.move()`，运动学刚体和静态物体或另一个运动学刚体之间也不会收到 `onCollision*`。
 - **触发器**只报告重叠。两个静态碰撞器即使通过 `Transform` 移动也不会产生事件。需要事件时，给移动的一方添加刚体，可以设为运动学。
 - **角色控制器**不能设为触发器，但能在物理步中收到与触发器重叠的事件。`move()` 不会同步派发这些事件。判断贴地或碰墙时，读取它返回的 `ControllerCollisionFlag`。
-- **复合体与关节**。同一刚体下的碰撞器彼此不产生事件。关节连接的两个刚体默认不会互相触发 `onCollision*`，仍可触发 `onTrigger*`。
+- **复合体与关节**。同一刚体下的碰撞器彼此不产生事件。关节连接的两个刚体不会互相触发 `onCollision*`，仍可触发 `onTrigger*`。
 
 </Callout>
 
@@ -72,10 +72,7 @@ label: Physics
 同一个物理模拟步内，会先派发全部触发器事件（`onTrigger*`），再派发全部碰撞事件（`onCollision*`）。每次派发前，物理场景都会检查接收实体是否仍在本场景中且处于激活状态。如果前一个回调停用了接收实体、停用了场景，或将接收实体移到了另一场景，该实体后续的回调会跳过。
 
 <Callout type="warning">
-  在引擎帧更新期间调用 `entity.destroy()` 或 `component.destroy()`
-  会延迟到整帧渲染结束后再真正销毁。在物理回调内销毁实体时，如需让实体立即退出**同一步后续回调、本帧剩余物理子步、场景查询与当帧渲染**，请先设置
-  `entity.isActive = false` 再调用 `entity.destroy()`；移除单个组件时，先设置 `component.enabled = false` 再调用
-  `component.destroy()`，可让单个物理或渲染组件立即退出**本帧剩余物理子步、场景查询与当帧渲染**（或让单个脚本跳过后续回调）。
+  在引擎帧更新期间调用 `entity.destroy()` 或 `component.destroy()` 会延迟到当帧渲染结束后才执行。在物理回调内销毁对象时，如果希望它立即退出本帧后续回调、剩余物理子步、场景查询与渲染，请先设 `entity.isActive = false` 或 `component.enabled = false`，再调用 `destroy()`。
 </Callout>
 
 添加或移除刚体，或把碰撞器移到另一个刚体下时，如果归属发生变化，原有重叠关系会结束，不会收到 `onTriggerExit`。下一物理步仍然重叠时会重新收到 `onTriggerEnter`。若只替换形状且归属不变，持续重叠会收到 `onTriggerStay`，分离时收到 `onTriggerExit`。

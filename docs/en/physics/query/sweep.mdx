@@ -7,17 +7,18 @@ label: Physics
 
 To check whether a box fits through a doorway or a jumping character will hit a ceiling, sweep a shape along the proposed path. A cast tests the path without moving the object in the scene.
 
-- Read the boolean return value to check for a blocker. Pass a [HitResult](/apis/core/#HitResult) to get the closest collider, point, normal and distance traveled. A miss clears the supplied result.
-- Supply a world-space center and direction. The engine normalizes the direction. Maximum distance defaults to `Number.MAX_VALUE` and all [collision layers](/en/docs/physics/collider/collisionLayer) are included by default. An invalid direction or non-positive distance misses.
+- Read the boolean return value to check for a blocker. Pass a reusable [HitResult](/apis/core/#HitResult) to get the closest collider, `hit.distance` (distance the shape center traveled), `hit.point` (surface contact point) and normal; a miss clears it, so read needed values before the next cast.
+- Supply a world-space center and direction. The engine normalizes the direction. An invalid direction or non-positive distance misses.
+- To filter [collision layers](/en/docs/physics/collider/collisionLayer), always pass `distance` (`Number.MAX_VALUE` if unlimited) before `layerMask`; omitting `distance` lets TypeScript treat the numeric `Layer` enum as `distance`. Queries test all layers and include triggers by default.
 - Only positive-distance hits are reported. Use an [overlap query](/en/docs/physics/query/overlap) to check the starting position or a [raycast](/en/docs/physics/query/raycast) when the object's volume does not matter.
 
-The examples use a `scene` with [physics enabled](/en/docs/physics/overall). Dimensions and distances use world units.
+The examples use a `scene` with [physics enabled](/en/docs/physics/overall). Dimensions and distances use world units. If upgrading an existing project, note that `capsuleCast` height now includes both caps and defaults to the Y axis instead of X; see [Migrating from Shapes](/en/docs/physics/collider/overview#migrating-from-shapes).
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*AicVTLV-8dsAAAAAQHAAAAgAesJ_AQ/original" />
 
 ## Box casting (boxCast)
 
-[`boxCast`](/apis/core/#PhysicsScene-boxCast) takes half the box size along each axis. This tests whether a 1 × 2 × 1 box can move two units to the right. Omit rotation for a world-aligned box.
+[`boxCast`](/apis/core/#PhysicsScene-boxCast) takes half the box size along each axis. This tests whether a 1 × 2 × 1 box can move two units to the right. You may pass a world-space `Quaternion` after `direction`, or omit it for a world-aligned box, followed by optional distance, layer mask and result.
 
 ```typescript
 import { Vector3 } from "@galacean/engine";
@@ -31,7 +32,7 @@ console.log(blocked);
 
 ## Sphere casting (sphereCast)
 
-[`sphereCast`](/apis/core/#PhysicsScene-sphereCast) uses a radius and needs no rotation. `hit.distance` measures how far the center traveled. `hit.point` is the contact point on the surface.
+[`sphereCast`](/apis/core/#PhysicsScene-sphereCast) uses a radius and needs no rotation. Arguments are center, radius, direction, and optional distance, layer mask and result.
 
 ```typescript
 import { HitResult, Vector3 } from "@galacean/engine";
@@ -46,22 +47,21 @@ if (scene.physics.sphereCast(start, 0.5, direction, 8, hit)) {
 
 ## Capsule casting (capsuleCast)
 
-[`capsuleCast`](/apis/core/#PhysicsScene-capsuleCast) defaults to the Y axis. Total height includes both caps. A height at or below the diameter produces a sphere of the same radius.
+[`capsuleCast`](/apis/core/#PhysicsScene-capsuleCast) defaults to an upright Y-axis capsule. Total height includes both caps. A height at or below the diameter produces a sphere of the same radius.
 
-This example checks overhead and forward clearance. Put obstacles on `Layer1` and the character on a different layer. For both boxes and capsules, you can pass a rotation after the direction, followed by distance, layer mask and result. Reuse the result across casts and read its values before the next call.
+This example checks overhead and forward clearance. Put obstacles on `Layer1` and the character on a different layer. You can omit `Quaternion` when upright or pass a world-space rotation after `direction`.
 
 ```typescript
-import { HitResult, Layer, Quaternion, Vector3 } from "@galacean/engine";
+import { HitResult, Layer, Vector3 } from "@galacean/engine";
 
 const center = new Vector3(0, 0.9, 0);
 const up = new Vector3(0, 1, 0);
 const forward = new Vector3(0, 0, -1);
-const upright = new Quaternion();
 const hit = new HitResult();
 const physics = scene.physics;
 
-const jumpBlocked = physics.capsuleCast(center, 0.5, 1.8, up, upright, 2, Layer.Layer1);
-if (physics.capsuleCast(center, 0.5, 1.8, forward, upright, 1, Layer.Layer1, hit)) {
+const jumpBlocked = physics.capsuleCast(center, 0.5, 1.8, up, 2, Layer.Layer1);
+if (physics.capsuleCast(center, 0.5, 1.8, forward, 1, Layer.Layer1, hit)) {
   console.log(hit.collider, hit.distance);
 }
 ```

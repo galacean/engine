@@ -7,17 +7,18 @@ label: Physics
 
 想知道箱子能否穿过门洞，或角色跳起时会不会撞到天花板，可以让一个有体积的形状沿路径移动，检查最近的阻挡。查询只做检测，不会移动场景里的物体。
 
-- 只需要判断是否有阻挡时，读取布尔返回值。要取得最近命中的碰撞器、位置、法线和移动距离，传入 [HitResult](/apis/core/#HitResult)。未命中会清空传入的结果。
-- 起点和方向使用世界坐标，引擎会归一化方向。最大距离默认 `Number.MAX_VALUE`，默认检测所有[碰撞层](/docs/physics/collider/collisionLayer)。方向无效或距离不为正时不会命中。
+- 只需要判断是否有阻挡时，读取布尔返回值。传入可复用的 [HitResult](/apis/core/#HitResult) 可取得最近命中的碰撞器、`hit.distance`（形状中心移动的距离）、`hit.point`（表面接触点）和法线；未命中会清空传入的结果，连续查询前请读取需要保留的数据。
+- 起点和方向使用世界坐标，引擎会归一化方向。方向无效或距离不为正时不会命中。
+- 过滤[碰撞层](/docs/physics/collider/collisionLayer)时请先传距离（无限制用 `Number.MAX_VALUE`）再传层掩码——直接省略距离会导致数值型的 `Layer` 枚举被当作距离。查询默认同时检测所有层以及触发器。
 - 只报告正距离命中。需要判断起点是否已被占用时，使用[重叠检测](/docs/physics/query/overlap)。如果无需考虑体积，可以用[射线检测](/docs/physics/query/raycast)。
 
-以下示例假设已在 `scene` 中[启用物理](/docs/physics/overall)。尺寸和距离使用世界单位。
+以下示例假设已在 `scene` 中[启用物理](/docs/physics/overall)。尺寸和距离使用世界单位。如果从旧版升级，`capsuleCast` 的总高度现包含两端半球，默认胶囊方向也已由 X 轴改为 Y 轴，详见[从碰撞形状迁移](/docs/physics/collider/overview#从碰撞形状迁移)。
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*AicVTLV-8dsAAAAAQHAAAAgAesJ_AQ/original" />
 
 ## 盒子投射 (boxCast)
 
-[`boxCast`](/apis/core/#PhysicsScene-boxCast) 使用盒子的半尺寸。以下检查宽 1、高 2、深 1 的箱子向右移动 2 个单位时会不会遇到障碍物。省略旋转时，盒子与世界坐标轴对齐。
+[`boxCast`](/apis/core/#PhysicsScene-boxCast) 使用盒子的半尺寸。以下检查宽 1、高 2、深 1 的箱子向右移动 2 个单位时会不会遇到障碍物。可以在 `direction` 后追加世界旋转 `Quaternion`，也可省略以保持与世界坐标轴对齐；其后依次是距离、层掩码和结果对象。
 
 ```typescript
 import { Vector3 } from "@galacean/engine";
@@ -31,7 +32,7 @@ console.log(blocked);
 
 ## 球体投射 (sphereCast)
 
-[`sphereCast`](/apis/core/#PhysicsScene-sphereCast) 只需要半径，无需旋转。`hit.distance` 是球心在碰撞前移动的距离，`hit.point` 是表面接触点。
+[`sphereCast`](/apis/core/#PhysicsScene-sphereCast) 只需要半径，无需旋转。参数顺序为起点、半径、方向、距离、层掩码与结果对象（后三项可省略）。
 
 ```typescript
 import { HitResult, Vector3 } from "@galacean/engine";
@@ -46,22 +47,21 @@ if (scene.physics.sphereCast(start, 0.5, direction, 8, hit)) {
 
 ## 胶囊投射 (capsuleCast)
 
-[`capsuleCast`](/apis/core/#PhysicsScene-capsuleCast) 默认沿 Y 轴。总高度包含两端半球。高度不超过直径时，查询形状退化为同半径的球体。
+[`capsuleCast`](/apis/core/#PhysicsScene-capsuleCast) 默认沿 Y 轴直立。总高度包含两端半球；高度不超过直径时，查询形状退化为同半径的球体。
 
-下例检测角色头顶和前方的空间。把障碍物放在 `Layer1`，角色自身放在其他层。胶囊和盒子都可以在方向后传入旋转，再传入距离、层掩码和结果对象。多次投射时可以复用结果对象，在下一次查询前读取所需数据。
+下例检测角色头顶和前方的空间。把障碍物放在 `Layer1`，角色自身放在其他层。不绕轴旋转时可直接省略 `Quaternion`，或传任意世界旋转改变胶囊朝向。
 
 ```typescript
-import { HitResult, Layer, Quaternion, Vector3 } from "@galacean/engine";
+import { HitResult, Layer, Vector3 } from "@galacean/engine";
 
 const center = new Vector3(0, 0.9, 0);
 const up = new Vector3(0, 1, 0);
 const forward = new Vector3(0, 0, -1);
-const upright = new Quaternion();
 const hit = new HitResult();
 const physics = scene.physics;
 
-const jumpBlocked = physics.capsuleCast(center, 0.5, 1.8, up, upright, 2, Layer.Layer1);
-if (physics.capsuleCast(center, 0.5, 1.8, forward, upright, 1, Layer.Layer1, hit)) {
+const jumpBlocked = physics.capsuleCast(center, 0.5, 1.8, up, 2, Layer.Layer1);
+if (physics.capsuleCast(center, 0.5, 1.8, forward, 1, Layer.Layer1, hit)) {
   console.log(hit.collider, hit.distance);
 }
 ```

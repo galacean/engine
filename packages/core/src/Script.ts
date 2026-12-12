@@ -95,34 +95,39 @@ export class Script extends Component {
   onTriggerStay(other: Collider, self: Collider): void {}
 
   /**
-   * Called when contact begins.
+   * Called when contact begins on a collider owned by this entity or its Rigidbody.
    * @param other - Contact data for the receiving collider and the other collider
-   * @remarks The physics scene reuses this object. Copy any values you need after the callback.
+   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * copy any values you need after the callback.
    */
   onCollisionEnter(other: Collision): void {}
 
   /**
-   * Called when contact ends.
+   * Called when contact ends on a collider owned by this entity or its Rigidbody.
    * @param other - Contact data for the receiving collider and the other collider
-   * @remarks The physics scene reuses this object. Copy any values you need after the callback.
+   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * copy any values you need after the callback.
    */
   onCollisionExit(other: Collision): void {}
 
   /**
-   * Called when contact persists across physics steps.
+   * Called when contact persists across physics steps on a collider owned by this entity or its Rigidbody.
    * @param other - Contact data for the receiving collider and the other collider
-   * @remarks The physics scene reuses this object. Copy any values you need after the callback.
+   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * copy any values you need after the callback.
    */
   onCollisionStay(other: Collision): void {}
 
   /**
    * Called when a pointer press is dispatched to this entity.
+   * @remarks In UI, bubbles from the hit element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDown(eventData: PointerEventData): void {}
 
   /**
    * Called when a pointer release is dispatched to this entity.
+   * @remarks In UI, bubbles from the hit element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerUp(eventData: PointerEventData): void {}
@@ -144,33 +149,38 @@ export class Script extends Component {
 
   /**
    * Called when the pointer leaves this entity.
-   * @remarks For physics, only the previous collider's entity receives Exit when the ray misses or hits another entity.
-   * UI sends Exit to entities that leave the path from the hit element to the root canvas.
-   * Moving directly between siblings keeps their common ancestors on the path.
+   * @remarks Physics sends Exit only to the previous collider's entity when the ray misses, hits another entity,
+   * or when the pointer leaves or cancels input. UI sends Exit to entities that leave the path from the hit element
+   * to the root canvas; moving directly between siblings keeps their common ancestors on the path.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerExit(eventData: PointerEventData): void {}
 
   /**
    * Called when a pointer press starts a drag on this entity.
+   * @remarks In UI, bubbles from the pressed element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerBeginDrag(eventData: PointerEventData): void {}
 
   /**
    * Called on the original drag target when the pointer moves, even outside the target.
+   * @remarks In UI, bubbles from the drag target to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDrag(eventData: PointerEventData): void {}
 
   /**
    * Called on the original drag target on release, cancellation, or leaving the input area.
+   * @remarks In UI, bubbles from the drag target to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerEndDrag(eventData: PointerEventData): void {}
 
   /**
-   * Called on the target under the pointer at release.
+   * Called on the target under the pointer at release as the drop receiver.
+   * @remarks Fires on release over a target even if no drag started elsewhere. In UI, bubbles from the release target
+   * to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDrop(eventData: PointerEventData): void {}

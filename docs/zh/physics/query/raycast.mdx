@@ -30,9 +30,9 @@ if (scene.physics.raycast(ray, 20, hit)) {
 }
 ```
 
-- 起点和方向使用世界坐标。引擎会归一化方向。最大距离以世界单位计，默认 `Number.MAX_VALUE`。方向无效或距离不为正时不会命中。
+- 起点和方向使用世界坐标。引擎会归一化方向。最大距离以世界单位计，默认 `Number.MAX_VALUE`。方向无效、距离不为正或射线起点位于碰撞体内部时，不会命中该碰撞体（检测起点重叠请使用[重叠检测](/docs/physics/query/overlap)）。
 - 命中时，`hit.collider` 是命中的组件，`hit.entity` 是它所在的实体。命中子节点时，可通过 `hit.collider.attachedRigidbody` 找到所属刚体。未命中时，两个引用会被清空，距离、命中点和法线归零。
-- 只想检测某些[碰撞层](/docs/physics/collider/collisionLayer)时，把掩码放在距离后面，例如 `scene.physics.raycast(ray, 20, Layer.Layer1 | Layer.Layer2, hit)`。不指定时检测所有层。
+- 只想检测某些[碰撞层](/docs/physics/collider/collisionLayer)时，请先传距离再传掩码，例如 `scene.physics.raycast(ray, 20, Layer.Layer1 | Layer.Layer2, hit)`；距离无限制时传 `Number.MAX_VALUE`（不能省略距离直接传掩码，否则掩码枚举值会被当作距离）。查询默认同时检测普通碰撞器和触发器，可用碰撞层掩码排除指定层。
 
 ## 从屏幕拾取物体
 
@@ -107,10 +107,10 @@ const saved = hits.map((hit) => ({
 scene.physics.raycastAll(ray, 5, Layer.Everything, hits);
 ```
 
-数组归调用方所有，其中的结果对象是临时借用的，有效期到下一次使用同一数组查询，或调用方将它移出数组为止。使用其他数组查询不会改变仍有效的结果。查询优先复用数组中的对象，不足时从共享池领取，多余对象清理后归还。调用方预填时，每个 `HitResult` 只能占用一个输出数组中的一个槽位。查询裁掉的对象已经归还池，请释放对它们的引用。
+使用原则：
 
-可以重排、替换元素或留出空位，查询会补齐缺失的槽位。调用方通过 `length = 0`、`splice` 或替换元素主动移出的对象，在其他引用释放后由 GC 回收。每次查询前清空数组可能增加分配。
-
-资源 GC 和引擎销毁只释放池中的闲置对象，不改写仍在使用的结果。省略输出数组时只判断是否命中；没有命中时会清空输出数组，并将其中对象归还池。
+- **复用的数组不要提前清空**：每次查询前 `hits.length = 0` 或 `splice` 会丢弃已有对象并增加内存分配；把 `hits` 原样传给下次查询即可自动复用并调整长度。
+- **跨查询保留请复制数值**：下次使用同一数组查询会覆写其中元素（使用其他输出数组不会互相影响）。多出的元素会被清理并回收，不要继续保留对它们的引用，也不要让同一个 `HitResult` 同时出现在两个槽位。
+- **仅检测或未命中**：省略输出数组时只判断是否命中；未命中时会清空传入的输出数组。
 
 要检测有体积的物体沿途会撞到什么，使用[形状投射](/docs/physics/query/sweep)。要检查当前位置是否已被占用，使用[重叠检测](/docs/physics/query/overlap)。

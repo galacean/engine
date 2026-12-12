@@ -38,7 +38,7 @@ label: Physics
    - `anchor`：在主体刚体上的连接点
    - `connectedAnchor`：在目标对象上的连接点
 
-   场景和 Prefab 将关节切换为手动模式（`automaticConnectedAnchor: false`）时，需提供完整的 `connectedAnchor` 向量（或沿用 Prefab 继承的手动锚点）。
+   将 `automaticConnectedAnchor` 设为 `false` 时，关节按手动设置的 `connectedAnchor` 连接。
 
 3. **断裂阈值**：
 
@@ -68,7 +68,7 @@ const joint = entity.addComponent(FixedJoint);
 import { Rigidbody } from "@galacean/engine";
 
 const targetBody = targetEntity.getComponent(Rigidbody);
-if (!targetBody) throw new Error("The target needs a Rigidbody.");
+if (!targetBody) throw new Error("目标实体需要挂载 Rigidbody 组件。");
 joint.connectedBody = targetBody;
 
 // 锚点使用关节自身刚体的局部坐标。
@@ -81,9 +81,9 @@ joint.connectedAnchor.set(0, 0, 0);
 
 设置或修改 `connectedAnchor` 会自动关闭 `automaticConnectedAnchor`。关节生效时，将 `automaticConnectedAnchor` 重新设为 `true` 会按当前位姿重新计算连接点；设为 `false` 时保留当前值。
 
-关节锚点使用双方刚体带符号的 `Transform.lossyWorldScale`。层级产生错切时，关节锚点可能与渲染网格中的对应点不同。自动捕获时，如果连接刚体的某个缩放分量为零，或算出的局部偏移在物理精度下不是有限值，关节会使用连接刚体的局部原点。已捕获的局部锚点会随之后的缩放变化，缩放可以经过零。
+关节锚点使用双方刚体带符号的 `Transform.lossyWorldScale`。层级存在错切时，物理锚点可能与渲染网格上的对应点不同。自动计算连接点时，若目标刚体某个轴的缩放为 0（导致无法换算局部坐标），连接点会退回到目标刚体局部原点；已计算好的局部锚点之后仍会随缩放同步变化。
 
-销毁连接刚体等同于设置 `connectedBody = null`。自动模式会取关节自身锚点当前的世界位置。手动模式会保留 `connectedAnchor` 的数值，并将其作为世界坐标使用。更改连接目标会创建新约束，旧约束已断裂时也一样。
+销毁所连接的 `connectedBody` 等同于设置 `connectedBody = null`：在自动模式下会把连接固定到自身锚点当前所在的世界位置；在手动模式下保留 `connectedAnchor` 数值作为世界坐标。重新设置连接目标会建立新约束，即使旧约束此前已断裂也是如此。
 
 ### 通用属性配置
 

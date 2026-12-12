@@ -45,7 +45,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Rotation Settings
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  The hinge's rotation axis in local space. You can edit the components individually. Non-finite components throw immediately. For finite components, the property retains the values you write and uses their unit direction, falling back to local +X when the length is at most `MathUtil.zeroTolerance` (`1e-6`).
+  The hinge's rotation axis in local space. Components can be edited individually (non-finite components throw immediately); valid values are retained and used as a unit direction, falling back to local +X when near zero.
 
 ### Motion Limits
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  
@@ -75,19 +75,19 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 | --------------- | -------------------------------------------------------------------- |
 | **targetVelocity** | Target angular velocity (radians/second). Use `Infinity` or `-Infinity` for continuous drive in the chosen direction, subject to the force limit. |
 | **forceLimit**  | Maximum torque (default `Infinity`)                                                        |
-| **freeSpin**    | Whether to allow free spin                                                    |
-| **gearRatio**   | Gear ratio, used to adjust the actual output angular velocity                                    |
+| **freeSpin**    | When `true`, the motor only accelerates toward `targetVelocity` and never brakes to slow down |
+| **gearRatio**   | Gear ratio (finite positive number, default `1`); effective drive speed is `targetVelocity / gearRatio` |
 
 ### Spring Settings
 - [**useSpring**](/apis/core/#HingeJoint-useSpring)  
-  Whether to enable the spring effect. When enabled, the limiter will exhibit elastic characteristics.
+  Switches angle limits to elastic soft limits (only effective when `useLimits` is `true` and `limits` is assigned).
 
 ### Break Thresholds
 - [**breakForce**](/apis/core/#HingeJoint-breakForce)  
-  The maximum force the joint can withstand before breaking.
+  The maximum force the joint can withstand before breaking (default `Infinity`).
 
 - [**breakTorque**](/apis/core/#HingeJoint-breakTorque)  
-  The maximum torque the joint can withstand before breaking.
+  The maximum torque the joint can withstand before breaking (default `Infinity`).
 
 ### Mass Calculation Intervention
 - [**connectedMassScale**](/apis/core/#HingeJoint-connectedMassScale) and [**massScale**](/apis/core/#HingeJoint-massScale)  
@@ -120,17 +120,17 @@ hingeJoint.axis.set(0, 1, 0);
 ```typescript
 import { JointLimits } from "@galacean/engine";
 
-// Enable angle limits
+// Enable hard angle limits (contactDistance applies while useSpring is false)
 hingeJoint.useLimits = true;
 hingeJoint.limits = new JointLimits();
 hingeJoint.limits.min = -45;         // Minimum angle
 hingeJoint.limits.max = 45;          // Maximum angle
 hingeJoint.limits.contactDistance = 5; // Activate the hard limit within 5 degrees of either bound.
 
-// Enable elastic limits
-hingeJoint.useSpring = true;
-hingeJoint.limits.stiffness = 100;  // Spring stiffness
-hingeJoint.limits.damping = 0.2;    // Damping coefficient
+// To switch to elastic soft limits instead, set useSpring = true (uses stiffness/damping rather than contactDistance):
+// hingeJoint.useSpring = true;
+// hingeJoint.limits.stiffness = 100;
+// hingeJoint.limits.damping = 0.2;
 ```
 
 ### Motor Drive
