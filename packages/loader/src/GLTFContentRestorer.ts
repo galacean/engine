@@ -13,8 +13,8 @@ import { Vector2 } from "@galacean/engine-math";
 import { GLTFResource } from "./gltf/GLTFResource";
 import type { AccessorComponentType, IBufferView } from "./gltf/GLTFSchema";
 import { GLTFUtils } from "./gltf/GLTFUtils";
+import { decodeMeshoptBufferView } from "./gltf/extensions/EXT_meshopt_compression";
 import type { IEXTMeshoptCompressionSchema } from "./gltf/extensions/GLTFExtensionSchema";
-import { getMeshoptDecoder } from "./gltf/extensions/MeshoptDecoder";
 import { ImageDecoder } from "./ImageDecoder";
 import { KTX2Loader } from "./ktx2/KTX2Loader";
 
@@ -148,11 +148,7 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
     if (!promise) {
       const meshopt = bufferView.extensions?.EXT_meshopt_compression as IEXTMeshoptCompressionSchema | undefined;
       if (meshopt) {
-        const sourceBuffer = buffers[meshopt.buffer];
-        const sourceBytes = new Uint8Array(sourceBuffer, meshopt.byteOffset ?? 0, meshopt.byteLength);
-        promise = getMeshoptDecoder().then((decoder) =>
-          decoder.decodeGltfBuffer(meshopt.count, meshopt.byteStride, sourceBytes, meshopt.mode, meshopt.filter)
-        );
+        promise = decodeMeshoptBufferView(meshopt, buffers[meshopt.buffer]);
       } else {
         const buffer = buffers[bufferView.buffer];
         promise = Promise.resolve(new Uint8Array(buffer, bufferView.byteOffset ?? 0, bufferView.byteLength));

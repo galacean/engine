@@ -54,22 +54,22 @@ export class ShaderProgramMap {
     this._lastQueryMap[this._lastQueryKey] = value;
   }
 
-  destroy(skipGLDelete: boolean = false): void {
-    this._recursiveForEach(0, this._cacheMap, skipGLDelete);
+  destroy(): void {
+    this._recursiveForEach(0, this._cacheMap);
     this._cacheMap = Object.create(null);
     this._cacheHierarchyDepth = 1;
   }
 
-  private _recursiveForEach(hierarchy: number, cacheMap: Tree, skipGLDelete: boolean): void {
+  private _recursiveForEach(hierarchy: number, cacheMap: Tree): void {
     if (hierarchy === this._cacheHierarchyDepth - 1) {
       for (const k in cacheMap) {
-        (<ShaderProgram>cacheMap[k]).destroy(skipGLDelete);
+        (<ShaderProgram>cacheMap[k]).destroy();
       }
       return;
     }
     ++hierarchy;
     for (const k in cacheMap) {
-      this._recursiveForEach(hierarchy, <Tree>cacheMap[k], skipGLDelete);
+      this._recursiveForEach(hierarchy, <Tree>cacheMap[k]);
     }
   }
 

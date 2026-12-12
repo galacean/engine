@@ -234,12 +234,10 @@ export class ShaderProgram implements IPlatformShaderProgram {
 
   /**
    * Destroy this shader program.
-   * @param skipGLDelete - Whether to drop the program without deleting it, used when its context generation is already lost
    */
-  destroy(skipGLDelete: boolean = false): void {
-    if (!skipGLDelete && this._glProgram) {
-      this._gl.deleteProgram(this._glProgram);
-    }
+  destroy(): void {
+    const gl = this._gl;
+    this._glProgram && gl.deleteProgram(this._glProgram);
   }
 
   private _regroupUniformBlock(block: ShaderUniformBlock, group: ShaderDataGroup): void {

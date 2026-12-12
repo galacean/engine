@@ -526,7 +526,7 @@ export class ModelMesh extends Mesh {
     this._setVertexBufferBinding(index, binding);
 
     // Reset internal vertex buffer index if by custom buffer binding
-    if (index === this._internalVertexBufferIndex && index !== this._internalVertexBufferCreatedInfo.z) {
+    if (index === this._internalVertexBufferIndex) {
       this._internalVertexBufferIndex = -1;
     }
     // Reset blend shape buffer binding offset if by custom buffer binding
@@ -556,7 +556,7 @@ export class ModelMesh extends Mesh {
       const index = firstIndex + i;
       this._setVertexBufferBinding(index, vertexBufferBindings[i]);
       // Reset internal vertex buffer index if by custom buffer binding
-      if (index === this._internalVertexBufferIndex && index !== this._internalVertexBufferCreatedInfo.z) {
+      if (index === this._internalVertexBufferIndex) {
         this._internalVertexBufferIndex = -1;
       }
       // Reset blend shape buffer binding offset if by custom buffer binding
@@ -810,34 +810,26 @@ export class ModelMesh extends Mesh {
     const bufferStride = this._internalVertexBufferStride;
     const vertexCount = this.vertexCount;
     const bufferCreatedInfo = this._internalVertexBufferCreatedInfo;
-    const createdInternalBufferIndex = bufferCreatedInfo.z;
-    const internalElementsFlags = this._internalVertexElementsFlags;
 
-    // Rewriting every internal attribute after its CPU copy was released needs a readable buffer again
-    const rewriteReleasedBuffer =
-      createdInternalBufferIndex !== -1 &&
-      !this._primitive.vertexBufferBindings[createdInternalBufferIndex]!.buffer.readable &&
-      (this._advancedDataUpdateFlag & internalElementsFlags) === internalElementsFlags;
-
-    if (bufferCreatedInfo.x !== bufferStride || bufferCreatedInfo.y !== vertexCount || rewriteReleasedBuffer) {
+    // If need recreate internal vertex buffer
+    const needByteLength = bufferStride * vertexCount;
+    if (bufferCreatedInfo.x !== bufferStride || bufferCreatedInfo.y !== vertexCount) {
       // Destroy old internal vertex buffer
+      const createdInternalBufferIndex = bufferCreatedInfo.z;
       if (createdInternalBufferIndex !== -1) {
         this._setVertexBufferBinding(createdInternalBufferIndex, null);
       }
 
-      // A custom binding may own the internal slot, in which case there is no slot to create into
+      // A custom binding that replaced the internal slot leaves no slot to create into
       const vertexBufferIndex = this._internalVertexBufferIndex;
-      const needByteLength = bufferStride * vertexCount;
       if (needByteLength > 0 && vertexBufferIndex !== -1) {
         // No matter the internal buffer is stride change or vertex count change, we need set to internal buffer again
-        this._advancedDataUpdateFlag |= internalElementsFlags;
+        this._advancedDataUpdateFlag |= this._internalVertexElementsFlags;
 
         const bufferUsage = releaseData ? BufferUsage.Static : BufferUsage.Dynamic;
         const vertexBuffer = new Buffer(this._engine, BufferBindFlag.VertexBuffer, needByteLength, bufferUsage, true);
         vertexBuffer._associationSuperResource(this);
         this._setVertexBufferBinding(vertexBufferIndex, new VertexBufferBinding(vertexBuffer, bufferStride));
-        // The new buffer holds no data, so every advanced attribute must be written regardless of the slot's history
-        this._vertexBufferInfos[vertexBufferIndex].dataVersion = -1;
         bufferCreatedInfo.set(bufferStride, vertexCount, vertexBufferIndex);
       }
     }
