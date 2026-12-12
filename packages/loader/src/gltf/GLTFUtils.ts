@@ -150,39 +150,25 @@ export class GLTFUtils {
       const bufferView = bufferViews![bufferViewIndex];
       promise = context
         .get<Uint8Array>(GLTFParserType.BufferView, accessor.bufferView)
-        .then((bufferViewData) => {
-          const bufferByteOffset = bufferViewData.byteOffset ?? 0;
-          const byteOffset = accessor.byteOffset ?? 0;
-
-          const bufferStride = bufferView.byteStride;
-
-          let bufferInfo: BufferInfo;
-          // According to the glTF official documentation only byteStride not undefined is allowed
-          if (bufferStride !== undefined && bufferStride !== elementStride) {
-            const bufferSlice = Math.floor(byteOffset / bufferStride);
-            const bufferCacheKey = bufferViewIndex + ":" + componentType + ":" + bufferSlice + ":" + accessorCount;
-            const accessorBufferCache = context.accessorBufferCache;
-            bufferInfo = accessorBufferCache[bufferCacheKey];
-            if (!bufferInfo) {
-              const viewRelativeOffset = bufferSlice * bufferStride;
-              const offset = bufferByteOffset + viewRelativeOffset;
-              const count = accessorCount * (bufferStride / dataElementBytes);
-              const data = new TypedArray(bufferViewData.buffer, offset, count);
-              accessorBufferCache[bufferCacheKey] = bufferInfo = new BufferInfo(data, true, bufferStride);
-              bufferInfo.restoreInfo = new BufferDataRestoreInfo(
-                new RestoreDataAccessor(bufferView, TypedArray, viewRelativeOffset, count)
-              );
-            }
-          } else {
-            const offset = bufferByteOffset + byteOffset;
-            const count = accessorCount * dataElementSize;
-            const data = new TypedArray(bufferViewData.buffer, offset, count);
-            bufferInfo = new BufferInfo(data, false, elementStride);
-            bufferInfo.restoreInfo = new BufferDataRestoreInfo(
-              new RestoreDataAccessor(bufferView, TypedArray, byteOffset, count)
-            );
+        .then((view) => {
+          const stride = bufferView.byteStride ?? elementStride;
+          const interleaved = stride !== elementStride;
+          let offset = accessor.byteOffset ?? 0;
+          let cacheKey: string | undefined;
+          if (interleaved) {
+            // Interleaved attributes share the same range of complete vertices
+            const firstVertex = Math.floor(offset / stride);
+            cacheKey = bufferViewIndex + ":" + componentType + ":" + firstVertex + ":" + accessorCount;
+            const cached = context.accessorBufferCache[cacheKey];
+            if (cached) return cached;
+            offset = firstVertex * stride;
           }
 
+          const count = accessorCount * (stride / dataElementBytes);
+          const main = new RestoreDataAccessor(bufferView, TypedArray, offset, count);
+          const bufferInfo = new BufferInfo(main.createView(view.buffer, view.byteOffset), interleaved, stride);
+          bufferInfo.restoreInfo = new BufferDataRestoreInfo(main);
+          if (cacheKey) context.accessorBufferCache[cacheKey] = bufferInfo;
           return bufferInfo;
         })
         .catch((e) => {
@@ -240,8 +226,6 @@ export class GLTFUtils {
     const bufferViews = context.glTF.bufferViews;
     const accessorTypeSize = GLTFUtils.getAccessorTypeSize(accessor.type);
     const TypedArray = GLTFUtils.getComponentType(accessor.componentType);
-    const data = bufferInfo.data.slice();
-
     const { count, indices, values } = accessor.sparse!;
 
     const indicesBufferView = bufferViews![indices.bufferView];
@@ -251,42 +235,16 @@ export class GLTFUtils {
       context.get<Uint8Array>(GLTFParserType.BufferView, indices.bufferView),
       context.get<Uint8Array>(GLTFParserType.BufferView, values.bufferView)
     ])
-      .then(([indicesUint8Array, valuesUin8Array]) => {
-        const indicesByteOffset = (indices.byteOffset ?? 0) + (indicesUint8Array.byteOffset ?? 0);
-        const indicesByteLength = indicesUint8Array.byteLength;
-        const valuesByteOffset = (values.byteOffset ?? 0) + (valuesUin8Array.byteOffset ?? 0);
-        const valuesByteLength = valuesUin8Array.byteLength;
-
-        restoreInfo.typeSize = accessorTypeSize;
-        restoreInfo.sparseCount = count;
-
-        const IndexTypeArray = GLTFUtils.getComponentType(indices.componentType);
-        const indexLength = indicesByteLength / IndexTypeArray.BYTES_PER_ELEMENT;
-        const indicesArray = new IndexTypeArray(indicesUint8Array.buffer, indicesByteOffset, indexLength);
-        restoreInfo.sparseIndices = new RestoreDataAccessor(
-          indicesBufferView,
-          IndexTypeArray,
-          indices.byteOffset ?? 0,
-          indexLength
+      .then(([indexView, valueView]) => {
+        const IndexArray = GLTFUtils.getComponentType(indices.componentType);
+        const valueCount = count * accessorTypeSize;
+        restoreInfo.sparseIndices = new RestoreDataAccessor(indicesBufferView, IndexArray, indices.byteOffset, count);
+        restoreInfo.sparseValues = new RestoreDataAccessor(valuesBufferView, TypedArray, values.byteOffset, valueCount);
+        bufferInfo.data = restoreInfo.applySparse(
+          bufferInfo.data,
+          restoreInfo.sparseIndices.createView(indexView.buffer, indexView.byteOffset),
+          restoreInfo.sparseValues.createView(valueView.buffer, valueView.byteOffset)
         );
-
-        const valueLength = valuesByteLength / TypedArray.BYTES_PER_ELEMENT;
-        const valuesArray = new TypedArray(valuesUin8Array.buffer, valuesByteOffset, valueLength);
-        restoreInfo.sparseValues = new RestoreDataAccessor(
-          valuesBufferView,
-          TypedArray,
-          values.byteOffset ?? 0,
-          valueLength
-        );
-
-        for (let i = 0; i < count; i++) {
-          const replaceIndex = indicesArray[i];
-          for (let j = 0; j < accessorTypeSize; j++) {
-            data[replaceIndex * accessorTypeSize + j] = valuesArray[i * accessorTypeSize + j];
-          }
-        }
-
-        bufferInfo.data = data;
       })
       .catch((e) => {
         Logger.error("GLTFUtil processingSparseData error", e);

@@ -29,181 +29,84 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
   meshes: ModelMeshRestoreInfo[] = [];
 
   override restoreContent(): AssetPromise<GLTFResource> {
-    return new AssetPromise((resolve, reject) => {
-      // Unrequested buffers (e.g. meshopt fallbacks) stay as holes so indices keep matching glTF buffers
-      Promise.all(
-        this.bufferRequests.map((bufferRequestInfo) => {
-          return request<ArrayBuffer>(bufferRequestInfo.url, bufferRequestInfo.config);
-        })
-      )
-        .then((buffers: ArrayBuffer[]) => {
-          // Buffer parse
-          if (this.isGLB) {
-            const glbBufferSlice = this.glbBufferSlices;
-            const bigBuffer = buffers[0];
-            const bufferCount = glbBufferSlice.length;
-            buffers.length = bufferCount;
-            for (let i = 0; i < bufferCount; i++) {
-              const slice = glbBufferSlice[i];
-              buffers[i] = bigBuffer.slice(slice.x, slice.x + slice.y);
-            }
+    return AssetPromise.resolve(this._restoreContent());
+  }
+
+  private async _restoreContent(): Promise<GLTFResource> {
+    // Keep glTF buffer indices even when a meshopt fallback buffer was never requested
+    let buffers = await Promise.all(this.bufferRequests.map(({ url, config }) => request<ArrayBuffer>(url, config)));
+    if (this.isGLB) {
+      const glb = buffers[0];
+      buffers = this.glbBufferSlices.map(({ x, y }) => glb.slice(x, x + y));
+    }
+
+    await Promise.all(
+      this.bufferTextures.map(async ({ texture, bufferView, mimeType }) => {
+        const data = new Uint8Array(buffers[bufferView.buffer], bufferView.byteOffset ?? 0, bufferView.byteLength);
+        if (mimeType === "image/ktx2") {
+          const { result } = await KTX2Loader._parseBuffer(data, texture.engine);
+          const mipmaps = result.faces[0];
+          for (let i = 0; i < mipmaps.length; i++) {
+            texture.setPixelBuffer(mipmaps[i].data, i);
           }
-
-          // Restore texture
-          AssetPromise.all(
-            this.bufferTextures.map((textureRestoreInfo) => {
-              const { bufferView } = textureRestoreInfo;
-              const buffer = buffers[bufferView.buffer];
-              const bufferData = new Uint8Array(buffer, bufferView.byteOffset ?? 0, bufferView.byteLength);
-              const texture = textureRestoreInfo.texture;
-              if (textureRestoreInfo.mimeType === "image/ktx2") {
-                return KTX2Loader._parseBuffer(bufferData, texture.engine).then(({ result }) => {
-                  const { faces } = result;
-                  const mipmaps = faces[0];
-                  for (let i = 0; i < mipmaps.length; i++) {
-                    texture.setPixelBuffer(mipmaps[i].data, i);
-                  }
-                });
-              } else {
-                return ImageDecoder._decode(bufferData, this.resource.url, textureRestoreInfo.mimeType).then(
-                  (image) => {
-                    texture.setImageSource(image);
-                    texture.generateMipmaps();
-                  }
-                );
-              }
-            })
-          )
-            .then(async () => {
-              // Restore mesh, decoding each meshopt bufferView once for all accessors that share it
-              const bufferViewCache = new Map<IBufferView, Promise<Uint8Array>>();
-              for (const meshInfo of this.meshes) {
-                const mesh = meshInfo.mesh;
-                for (const bufferRestoreInfo of meshInfo.vertexBuffers) {
-                  const vertexData = await this._getBufferData(buffers, bufferRestoreInfo.data, bufferViewCache);
-                  bufferRestoreInfo.buffer.setData(vertexData);
-                }
-
-                if (meshInfo.indexBuffer) {
-                  const indexData = await this._getBufferData(buffers, meshInfo.indexBuffer, bufferViewCache);
-                  mesh.setIndices(<Uint8Array | Uint16Array | Uint32Array>indexData);
-                }
-
-                for (const restoreInfo of meshInfo.blendShapes) {
-                  const frame = restoreInfo.blendShape.frames[0];
-                  const position = restoreInfo.position;
-                  const positionData = await this._getBufferData(buffers, position.buffer, bufferViewCache);
-                  frame.deltaPositions = GLTFUtils.bufferToVector3Array(
-                    positionData,
-                    position.byteOffset,
-                    position.count,
-                    position.normalized,
-                    position.componentType
-                  );
-
-                  if (restoreInfo.normal) {
-                    const normal = restoreInfo.normal;
-                    const normalData = await this._getBufferData(buffers, normal.buffer, bufferViewCache);
-                    frame.deltaNormals = GLTFUtils.bufferToVector3Array(
-                      normalData,
-                      normal.byteOffset,
-                      normal.count,
-                      normal.normalized,
-                      normal.componentType
-                    );
-                  }
-
-                  if (restoreInfo.tangent) {
-                    const tangent = restoreInfo.tangent;
-                    const tangentData = await this._getBufferData(buffers, tangent.buffer, bufferViewCache);
-                    frame.deltaTangents = GLTFUtils.bufferToVector3Array(
-                      tangentData,
-                      tangent.byteOffset,
-                      tangent.count,
-                      tangent.normalized,
-                      tangent.componentType
-                    );
-                  }
-                }
-                mesh.uploadData(true);
-              }
-              resolve(this.resource);
-            })
-            .catch(reject);
-        })
-        .catch(reject);
-    });
-  }
-
-  private _getBufferViewData(
-    buffers: ArrayBuffer[],
-    bufferView: IBufferView,
-    cache: Map<IBufferView, Promise<Uint8Array>>
-  ): Promise<Uint8Array> {
-    let promise = cache.get(bufferView);
-    if (!promise) {
-      const meshopt = bufferView.extensions?.EXT_meshopt_compression as IEXTMeshoptCompressionSchema | undefined;
-      if (meshopt) {
-        promise = decodeMeshoptBufferView(meshopt, buffers[meshopt.buffer]);
-      } else {
-        const buffer = buffers[bufferView.buffer];
-        promise = Promise.resolve(new Uint8Array(buffer, bufferView.byteOffset ?? 0, bufferView.byteLength));
-      }
-      cache.set(bufferView, promise);
-    }
-    return promise;
-  }
-
-  private async _getBufferData(
-    buffers: ArrayBuffer[],
-    restoreInfo: BufferDataRestoreInfo,
-    bufferViewCache: Map<IBufferView, Promise<Uint8Array>>
-  ): Promise<TypedArray> {
-    const main = restoreInfo.main;
-    let data: TypedArray;
-    if (main.bufferView !== undefined) {
-      const bufferViewData = await this._getBufferViewData(buffers, main.bufferView, bufferViewCache);
-      data = new main.TypedArray(
-        bufferViewData.buffer,
-        bufferViewData.byteOffset + (main.byteOffset ?? 0),
-        main.length
-      );
-    } else {
-      data = new main.TypedArray(main.length);
-    }
-
-    const sparseCount = restoreInfo.sparseCount;
-    if (sparseCount) {
-      // Copy first so sparse writes do not leak into the bufferView data shared by other accessors
-      if (main.bufferView !== undefined) {
-        data = data.slice();
-      }
-      const sparseIndex = restoreInfo.sparseIndices!;
-      const sparseIndexView = await this._getBufferViewData(buffers, sparseIndex.bufferView!, bufferViewCache);
-      const sparseIndexData = new sparseIndex.TypedArray(
-        sparseIndexView.buffer,
-        sparseIndexView.byteOffset + (sparseIndex.byteOffset ?? 0),
-        sparseIndex.length
-      );
-
-      const sparseValue = restoreInfo.sparseValues!;
-      const sparseValueView = await this._getBufferViewData(buffers, sparseValue.bufferView!, bufferViewCache);
-      const sparseValueData = new sparseValue.TypedArray(
-        sparseValueView.buffer,
-        sparseValueView.byteOffset + (sparseValue.byteOffset ?? 0),
-        sparseValue.length
-      );
-
-      const typeSize = restoreInfo.typeSize!;
-      for (let i = 0; i < sparseCount; i++) {
-        const replaceIndex = sparseIndexData[i];
-        for (let j = 0; j < typeSize; j++) {
-          data[replaceIndex * typeSize + j] = sparseValueData[i * typeSize + j];
+        } else {
+          const image = await ImageDecoder._decode(data, this.resource.url, mimeType);
+          texture.setImageSource(image);
+          texture.generateMipmaps();
         }
+      })
+    );
+
+    const decoded = new Map<IBufferView, Uint8Array>();
+    await Promise.all(
+      Array.from(this._getMeshoptViews(), async (view) => {
+        const schema: IEXTMeshoptCompressionSchema = view.extensions!.EXT_meshopt_compression;
+        decoded.set(view, await decodeMeshoptBufferView(schema, buffers[schema.buffer]));
+      })
+    );
+
+    const readDelta = ({ buffer, byteOffset, count, normalized, componentType }: BlendShapeDataRestoreInfo) =>
+      GLTFUtils.bufferToVector3Array(buffer.read(buffers, decoded), byteOffset, count, normalized, componentType);
+
+    for (const { mesh, vertexBuffers, indexBuffer, blendShapes } of this.meshes) {
+      for (const { buffer, data } of vertexBuffers) {
+        buffer.setData(data.read(buffers, decoded));
       }
+      if (indexBuffer) {
+        mesh.setIndices(indexBuffer.read(buffers, decoded) as Uint8Array | Uint16Array | Uint32Array);
+      }
+      for (const { blendShape, position, normal, tangent } of blendShapes) {
+        const frame = blendShape.frames[0];
+        frame.deltaPositions = readDelta(position);
+        if (normal) frame.deltaNormals = readDelta(normal);
+        if (tangent) frame.deltaTangents = readDelta(tangent);
+      }
+      mesh.uploadData(true);
+    }
+    return this.resource;
+  }
+
+  private _getMeshoptViews(): Set<IBufferView> {
+    const views = new Set<IBufferView>();
+    function add(view?: IBufferView) {
+      if (view?.extensions?.EXT_meshopt_compression) views.add(view);
+    }
+    function collect(info: BufferDataRestoreInfo) {
+      add(info.main.bufferView);
+      add(info.sparseIndices?.bufferView);
+      add(info.sparseValues?.bufferView);
     }
 
-    return data;
+    for (const { vertexBuffers, indexBuffer, blendShapes } of this.meshes) {
+      for (const { data } of vertexBuffers) collect(data);
+      if (indexBuffer) collect(indexBuffer);
+      for (const { position, normal, tangent } of blendShapes) {
+        collect(position.buffer);
+        if (normal) collect(normal.buffer);
+        if (tangent) collect(tangent.buffer);
+      }
+    }
+    return views;
   }
 }
 
@@ -254,11 +157,28 @@ export class BufferRestoreInfo {
 export class BufferDataRestoreInfo {
   constructor(
     public main: RestoreDataAccessor,
-    public typeSize?: number,
-    public sparseCount?: number,
     public sparseIndices?: RestoreDataAccessor,
     public sparseValues?: RestoreDataAccessor
   ) {}
+
+  read(buffers: ArrayBuffer[], decoded: Map<IBufferView, Uint8Array>): TypedArray {
+    const data = this.main.read(buffers, decoded);
+    if (!this.sparseIndices) return data;
+    return this.applySparse(data, this.sparseIndices.read(buffers, decoded), this.sparseValues!.read(buffers, decoded));
+  }
+
+  applySparse(data: TypedArray, indices: TypedArray, values: TypedArray): TypedArray {
+    // A backed accessor may share its bufferView with other accessors
+    const result = this.main.bufferView ? data.slice() : data;
+    const size = values.length / indices.length;
+    for (let i = 0; i < indices.length; i++) {
+      const offset = indices[i] * size;
+      for (let j = 0; j < size; j++) {
+        result[offset + j] = values[i * size + j];
+      }
+    }
+    return result;
+  }
 }
 
 /**
@@ -277,6 +197,19 @@ export class RestoreDataAccessor {
     public byteOffset: number | undefined,
     public length: number
   ) {}
+
+  createView(buffer: ArrayBufferLike, viewOffset = 0): TypedArray {
+    return new this.TypedArray(buffer, viewOffset + (this.byteOffset ?? 0), this.length);
+  }
+
+  read(buffers: ArrayBuffer[], decoded: Map<IBufferView, Uint8Array>): TypedArray {
+    const { bufferView } = this;
+    if (!bufferView) return new this.TypedArray(this.length);
+    const view = decoded.get(bufferView);
+    return view
+      ? this.createView(view.buffer, view.byteOffset)
+      : this.createView(buffers[bufferView.buffer], bufferView.byteOffset);
+  }
 }
 
 /**

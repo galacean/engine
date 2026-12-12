@@ -12,9 +12,10 @@ import {
   PrimitiveMesh,
   UnlitMaterial,
   Vector3,
+  VertexBufferBinding,
   WebGLEngine
 } from "@galacean/engine";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const meshoptGlbUrl = new URL("./fixtures/meshopt-triangle.glb", import.meta.url).href;
 
@@ -42,6 +43,7 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
   let engine: WebGLEngine | null = null;
 
   afterEach(() => {
+    vi.restoreAllMocks();
     engine?.destroy();
     engine = null;
   });
@@ -52,6 +54,7 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     canvas.height = 64;
     engine = await WebGLEngine.create({
       canvas,
+      glTFLoader: { meshOpt: { workerCount: 2 } },
       graphicDeviceOptions: { preserveDrawingBuffer: true }
     });
 
@@ -76,14 +79,22 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     // Sanity check: the Meshopt triangle is visible at canvas center before context loss
     expect(before[0] + before[1] + before[2]).toBeGreaterThan(0);
 
+    const postMessage = Worker.prototype.postMessage;
+    const dispatch = vi.spyOn(Worker.prototype, "postMessage");
     await loseAndRestoreDevice(engine);
+    // The position and index views are independent and can use different workers
+    expect(new Set(dispatch.mock.contexts).size).toBe(2);
 
     camera.render();
     const afterFirstRestore = readCenterPixel(canvas);
     expect(Array.from(afterFirstRestore)).toEqual(Array.from(before));
 
-    // Verify a second consecutive context loss/restore cycle after GLTFLoader.release() recreates Meshopt workers
+    // Release both before the next restore and while its first decode is in flight
     GLTFLoader.release();
+    dispatch.mockImplementationOnce(function (this: Worker, ...args) {
+      postMessage.call(this, ...args);
+      GLTFLoader.release();
+    });
     await loseAndRestoreDevice(engine);
 
     camera.render();
@@ -122,7 +133,7 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("rebuilds the internal vertex buffer when stride changes but byte length does not", async () => {
+  it.each(["original", "same buffer", "same binding"])("updates stride at constant byte length (%s)", async (mode) => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -134,7 +145,10 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       mesh.setPositions([new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(1, 1, 0)]);
       mesh.setNormals([new Vector3(0, 0, 1), new Vector3(0, 0, 1), new Vector3(0, 0, 1), new Vector3(0, 0, 1)]);
       mesh.uploadData(false);
-      expect(mesh.vertexBufferBindings[0]!.stride).toBe(24);
+      const binding = mesh.vertexBufferBindings[0]!;
+      expect(binding.stride).toBe(24);
+      if (mode === "same buffer") mesh.setVertexBufferBinding(binding.buffer, 12, 0);
+      if (mode === "same binding") mesh.setVertexBufferBindings([binding]);
 
       const positions = [
         new Vector3(0, 0, 0),
@@ -149,8 +163,31 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       mesh.setPositions(positions);
       mesh.setNormals(null);
       mesh.uploadData(false);
-      expect(mesh.vertexBufferBindings[0]!.stride).toBe(12);
-      expect(mesh.getPositions()).toEqual(positions);
+      expect(mesh.vertexBufferBindings).toHaveLength(1);
+      const updated = mesh.vertexBufferBindings[0]!;
+      expect(updated.stride).toBe(12);
+      const data = new Float32Array(positions.length * 3);
+      updated.buffer.getData(data);
+      expect(Array.from(data)).toEqual(positions.flatMap(({ x, y, z }) => [x, y, z]));
+    } finally {
+      mesh.destroy();
+    }
+  });
+
+  it("keeps unchanged positions when the same binding is reapplied before removing normals", async () => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3)]);
+      mesh.setNormals([new Vector3(0, 1, 0)]);
+      mesh.uploadData(false);
+
+      mesh.setVertexBufferBinding(mesh.vertexBufferBindings[0]!);
+      mesh.setNormals(null);
+      mesh.uploadData(false);
+      const data = new Float32Array(3);
+      mesh.vertexBufferBindings[0]!.buffer.getData(data);
+      expect(Array.from(data)).toEqual([1, 2, 3]);
     } finally {
       mesh.destroy();
     }
@@ -168,7 +205,9 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       mesh.setPositions([new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
       mesh.uploadData(false);
 
+      const original = mesh.vertexBufferBindings[0]!.buffer;
       mesh.setVertexBufferBinding(customBuffer, 12, 0);
+      expect(original.destroyed).toBe(true);
       mesh.setPositions([new Vector3(0.25, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
       mesh.uploadData(false);
 
@@ -176,6 +215,12 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       expect(mesh.vertexBufferBindings[0]?.buffer).toBe(customBuffer);
       expect(mesh.vertexBufferBindings.length).toBe(1);
       expect("-1" in mesh.vertexBufferBindings).toBe(false);
+
+      const bindings: VertexBufferBinding[] = [];
+      bindings[2] = new VertexBufferBinding(customBuffer, 12);
+      mesh.setVertexBufferBindings(bindings);
+      expect(mesh.vertexBufferBindings[2]?.buffer).toBe(customBuffer);
+      expect(customBuffer.destroyed).toBe(false);
     } finally {
       mesh.destroy();
       customBuffer.destroy();
