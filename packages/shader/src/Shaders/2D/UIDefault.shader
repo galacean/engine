@@ -62,7 +62,8 @@ Shader "2D/UIDefault" {
           #if RENDERER_UI_SAMPLE_MASK == 2
               vec4 finalColor = v.v_color;
           #else
-              vec4 finalColor = texture2D(renderer_UITexture, v.v_uv) * v.v_color;
+              vec4 baseColor = texture2D(renderer_UITexture, v.v_uv);
+              vec4 finalColor = baseColor * v.v_color;
           #endif
           #ifdef RENDERER_UI_ALPHA_PAIR
               finalColor.a *= uiCoverage();

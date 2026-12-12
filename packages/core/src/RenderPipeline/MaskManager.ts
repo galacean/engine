@@ -15,6 +15,8 @@ export interface MaskDrawState {
   renderStates?: RenderStateElementMap;
   shaderData?: ShaderData;
   shaderMacro?: ShaderMacro;
+  /** Equal keys promise identical mask uniforms for consecutive draws of the same program. */
+  uniformKey?: object;
   /** Limit this draw to the region represented in the handler's coverage texture. */
   scissor?: Vector4;
 }

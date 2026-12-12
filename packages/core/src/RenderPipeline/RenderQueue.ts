@@ -62,6 +62,7 @@ export class RenderQueue {
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
     let scissored = false;
+    let previousMaskKey: object | undefined;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -127,6 +128,7 @@ export class RenderQueue {
         const maskData = mask?.shaderData;
         const renderElementShaderData = curElement.shaderData ?? maskData;
         const maskFallback = curElement.shaderData && maskData;
+        const maskKey = curElement.shaderData ? undefined : mask?.uniformKey;
 
         const switchProgram = program.bind();
         const switchRenderCount = renderCount !== program._uploadRenderCount;
@@ -181,13 +183,16 @@ export class RenderQueue {
             program.uploadTextures(program.materialUniformBlock, materialData);
           }
 
-          renderElementShaderData && program.uploadRenderElement(renderElementShaderData, maskFallback);
+          if (renderElementShaderData && (!maskKey || maskKey !== previousMaskKey || switchProgram)) {
+            program.uploadRenderElement(renderElementShaderData, maskFallback);
+          }
 
           // We only consider switchProgram case, because UnGroup texture's value is always default
           if (switchProgram) {
             program.uploadUnGroupTextures();
           }
         }
+        previousMaskKey = maskKey;
         program.uploadMultiGroupUniforms(
           sceneData,
           cameraData,

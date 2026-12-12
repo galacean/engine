@@ -228,6 +228,31 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     }
   });
 
+  it("reuses consecutive mask uniforms and uploads the next pair even for the same shader", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const { gl } = f.engine._hardwareRenderer;
+    const stripes = new Texture2D(f.engine, 2, 1);
+    stripes.filterMode = TextureFilterMode.Point;
+    stripes.setPixelBuffer(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
+    for (const x of [-30, 30]) {
+      const { outer, inner } = addTwoSpriteMask(f, f.ui, 56);
+      outer.entity.transform.setPosition(x, 0, 0);
+      inner.sprite = new Sprite(f.engine, stripes);
+      if (x > 0) inner.mode = UIMaskMode.VisibleOutside;
+      for (const offset of [-10, 10]) {
+        const image = addImage(f, inner.entity, 12, 12, offset);
+        image.setMaterial(image.getMaterial()!.clone());
+      }
+    }
+    const uploads = vi.spyOn(gl, "uniformMatrix4fv");
+    render(f);
+    expect([24, 44, 84, 104].map((x) => pixel(f, x, 64)[0])).toEqual([0, 255, 255, 0]);
+    if (f.engine._hardwareRenderer.canIUse(GLCapabilityType.sampleVariables)) {
+      expect(uploads.mock.calls.filter(([, , values]) => values.length === 8 * 16)).toHaveLength(2);
+    }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
   it("uses actual mask alpha and rechecks containment after resizing", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
     const { inner } = addTwoSpriteMask(f, f.ui, 116);

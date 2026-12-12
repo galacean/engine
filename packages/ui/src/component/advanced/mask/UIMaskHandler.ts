@@ -65,7 +65,6 @@ export class UIMaskHandler implements MaskHandler {
   private _warnedAttachment = false;
   private readonly _sampleClips = new Set<UIMaskChain>();
   private _pairData?: UIMaskShaderData;
-  private _pairClip?: UIMaskChain;
   private _sampleDraw?: MaskDrawState;
 
   constructor(private readonly _engine: Engine) {}
@@ -120,8 +119,8 @@ export class UIMaskHandler implements MaskHandler {
         if (this._sampleClips.has(clip) || this._renderSampleMasks(context, element)) {
           if (clip.alphaPair) {
             const pair = (this._pairData ??= new UIMaskShaderData(true));
-            if (this._pairClip !== clip) {
-              this._pairClip = clip;
+            if (pair.draw.uniformKey !== clip) {
+              pair.draw.uniformKey = clip;
               pair.draw.shaderMacro = pairMacro;
               pair.extended(clip.planes);
               this._setSampleCoordinates(context, pair);
@@ -166,8 +165,10 @@ export class UIMaskHandler implements MaskHandler {
 
   endView(): void {
     this._extended?.clearTextures();
-    this._pairData?.clearTextures();
-    this._pairClip = undefined;
+    if (this._pairData) {
+      this._pairData.clearTextures();
+      this._pairData.draw.uniformKey = undefined;
+    }
     this._sampleClips.clear();
     this._sampleDraw?.shaderData!.setTexture("renderElement_UIMaskTexture", null);
   }
