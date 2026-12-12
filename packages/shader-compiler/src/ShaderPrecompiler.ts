@@ -8,6 +8,7 @@ import {
   parseValidatedShaderPass,
   ShaderCoreInfo,
   ShaderSourceParser,
+  validateInvariantTargets,
   type ChunkOutputCache,
   type IncludeMap
 } from "@galacean/engine-shader-parser/internal/analyzer";
@@ -80,30 +81,26 @@ export class ShaderPrecompiler {
             this._validatedParser,
             pass.contentScopeStarts
           );
-          if (parsed.blockingErrors.length) {
+          const coreInfo =
+            parsed.ir && !parsed.blockingErrors.length
+              ? ShaderCoreInfo.create(
+                  parsed.ir,
+                  pass.vertexEntry,
+                  pass.fragmentEntry,
+                  branchAnalysis.getDeclarationCoexistence,
+                  branchAnalysis.getBranchCoverage
+                )
+              : undefined;
+          const data = validateInvariantTargets(parsed, coreInfo);
+          if (data.blockingErrors.length) {
             throw new Error(
               [
                 `Shader pass "${shaderSource.name}.${subShader.name}.${pass.name}" precompile failed:`,
-                ...parsed.blockingErrors.map(formatShaderError)
+                ...data.blockingErrors.map(formatShaderError)
               ].join("\n")
             );
           }
-          const coreInfo = parsed.ir
-            ? ShaderCoreInfo.create(
-                parsed.ir,
-                pass.vertexEntry,
-                pass.fragmentEntry,
-                branchAnalysis.getDeclarationCoexistence,
-                branchAnalysis.getBranchCoverage
-              )
-            : undefined;
-          const program = generateParsedShaderPassData(
-            parsed,
-            pass.vertexEntry,
-            pass.fragmentEntry,
-            platformTarget,
-            coreInfo
-          );
+          const program = generateParsedShaderPassData(data, coreInfo, platformTarget);
           if (!program) {
             throw new Error(
               `Shader pass "${shaderSource.name}.${subShader.name}.${pass.name}" precompile failed, please check the shader source code.`

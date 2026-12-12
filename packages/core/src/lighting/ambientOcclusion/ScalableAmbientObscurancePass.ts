@@ -6,6 +6,7 @@ import { Blitter } from "../../RenderPipeline/Blitter";
 import { PipelinePass } from "../../RenderPipeline/PipelinePass";
 import { PipelineUtils } from "../../RenderPipeline/PipelineUtils";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
+import { RenderBufferLoadAction } from "../../renderingHardwareInterface";
 import { Shader, ShaderData, ShaderProperty } from "../../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../../texture";
 import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
@@ -14,7 +15,7 @@ import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
  * @internal
  * Scalable Ambient Obscurance render pass.
  */
-export class ScalableAmbientObscurancePass extends PipelinePass {
+export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
   private static _invRadiusSquaredProp = ShaderProperty.getByName("material_invRadiusSquared");
   private static _intensityProp = ShaderProperty.getByName("material_intensity");
   private static _projectionScaleRadiusProp = ShaderProperty.getByName("material_projectionScaleRadius");
@@ -31,7 +32,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
   private readonly _material: Material;
 
   private _saoRenderTarget?: RenderTarget | null;
-  private _depthRenderTarget: RenderTarget | null;
   private _blurRenderTarget: RenderTarget | null;
 
   private _aoSpiralSampleCount: number;
@@ -49,12 +49,11 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     this._material = material;
   }
 
-  onConfig(camera: Camera, depthRenderTarget: RenderTarget): void {
+  override onRender(context: RenderContext, depthRenderTarget: RenderTarget): void {
     const { engine } = this;
-    const { width, height } = camera.pixelViewport;
-
-    this._depthRenderTarget = depthRenderTarget;
-
+    const { camera } = context;
+    const { pixelViewport } = camera;
+    const { width, height } = pixelViewport;
     const format = TextureFormat.R8G8B8_UNorm;
 
     this._saoRenderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
@@ -85,12 +84,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
       TextureWrapMode.Clamp,
       TextureFilterMode.Bilinear
     );
-  }
 
-  override onRender(context: RenderContext): void {
-    const { engine } = this;
-    const { camera } = context;
-    const { viewport, pixelViewport } = camera;
     const scene = camera.scene!;
     const { ambientOcclusion } = scene;
     const { shaderData } = this._material;
@@ -136,34 +130,67 @@ export class ScalableAmbientObscurancePass extends PipelinePass {
     const saoTarget = this._saoRenderTarget!;
 
     // Draw ambient occlusion texture
-    const sourceTexture = <Texture2D>this._depthRenderTarget!.depthTexture;
-    Blitter.blitTexture(engine, sourceTexture, saoTarget, 0, undefined, material, 0);
+    const sourceTexture = <Texture2D>depthRenderTarget.depthTexture;
+    Blitter._blitTexture(
+      engine,
+      sourceTexture,
+      saoTarget,
+      0,
+      PipelineUtils.defaultViewport,
+      material,
+      0,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Horizontal blur, saoRenderTarget -> blurRenderTarget
     const saoTexture = <Texture2D>saoTarget.getColorTexture();
     const offsetX = this._offsetX.set(1, 1, this._blurStepPixels / saoTexture.width, 0);
-    Blitter.blitTexture(engine, saoTexture, this._blurRenderTarget, 0, undefined, material, 1, offsetX);
+    Blitter._blitTexture(
+      engine,
+      saoTexture,
+      this._blurRenderTarget,
+      0,
+      PipelineUtils.defaultViewport,
+      material,
+      1,
+      offsetX,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Vertical blur, blurRenderTarget -> saoRenderTarget
     const horizontalBlur = <Texture2D>this._blurRenderTarget!.getColorTexture();
     const offsetY = this._offsetY.set(1, 1, 0, this._blurStepPixels / saoTexture.height);
-    Blitter.blitTexture(engine, horizontalBlur, saoTarget, 0, undefined, material, 1, offsetY);
+    Blitter._blitTexture(
+      engine,
+      horizontalBlur,
+      saoTarget,
+      0,
+      PipelineUtils.defaultViewport,
+      material,
+      1,
+      offsetY,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Set the SAO texture
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);
   }
 
-  release(): void {
+  release(camera: Camera): void {
     const pool = this.engine._renderTargetPool;
     if (this._saoRenderTarget) {
-      pool.freeRenderTarget(this._saoRenderTarget);
-      this._saoRenderTarget = null;
+      camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
     }
-    if (this._blurRenderTarget) {
-      pool.freeRenderTarget(this._blurRenderTarget);
-      this._blurRenderTarget = null;
-    }
-    this._depthRenderTarget = null;
+    pool.freeRenderTarget(this._saoRenderTarget);
+    pool.freeRenderTarget(this._blurRenderTarget);
+    this._saoRenderTarget = null;
+    this._blurRenderTarget = null;
+  }
+
+  destroy(camera: Camera): void {
+    this.release(camera);
+    this._material.destroy(true);
   }
 
   private _updateBlurKernel(blurShaderData: ShaderData, quality: AmbientOcclusionQuality): void {

@@ -24,7 +24,8 @@ export function initScreenshot(
   height: number = 800,
   flipY = false,
   isPNG = false,
-  jpgQuality = 1
+  jpgQuality = 1,
+  { overrideAspectRatio = true }: { overrideAspectRatio?: boolean } = {}
 ) {
   if (!screenshotCanvas) {
     screenshotCanvas = document.createElement("canvas");
@@ -49,12 +50,16 @@ export function initScreenshot(
 
     // render to off-screen
     camera.renderTarget = renderTarget;
-    camera.aspectRatio = width / height;
+    if (overrideAspectRatio) {
+      camera.aspectRatio = width / height;
+    }
     camera.render();
 
     callbacks.push(() => {
       camera.renderTarget = originalTarget;
-      camera.resetAspectRatio();
+      if (overrideAspectRatio) {
+        camera.resetAspectRatio();
+      }
     });
   });
 

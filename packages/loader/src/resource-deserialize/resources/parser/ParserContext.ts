@@ -39,9 +39,10 @@ export class ParserContext {
   /** @internal */
   _addDependentAsset(promise: AssetPromise<any>): void {
     ++this._total;
-    promise.finally(() => {
+    const onSettled = () => {
       ++this._loaded;
-      this._setTaskCompleteProgress(this._loaded, this._total);
-    });
+      this._setTaskCompleteProgress?.(this._loaded, this._total);
+    };
+    promise.then(onSettled, onSettled);
   }
 }
