@@ -67,11 +67,9 @@ label: Physics
 
 ## 公开方法
 
-| 方法名 | 描述 |
-| --- | --- |
-| [**move**](/apis/core/#CharacterController-move) | 移动角色控制器，并立即把结果写入实体的世界坐标。返回一个碰撞标志值，标识碰撞状态；控制器不在场景中时返回 0。<ul><li>displacement：移动向量</li><li>minDist：最小移动距离</li><li>elapsedTime：经过的时间</li></ul> |
+[`move(disp, minDist, elapsedTime)`](/apis/core/#CharacterController-move) 接收世界空间位移、停止扫掠的剩余距离阈值（世界单位），以及距上次移动的时间（秒）。它立即更新实体的世界位置，后续场景查询可以命中新位置。触发器事件在物理步中派发。
 
-`move()` 会立即更新实体的世界坐标与场景查询位置（如 `raycast`、`overlap*` 等可直接命中新位置），触发器回调仍由物理模拟步派发。角色控制器不支持 `getClosestPoint`，调用时返回 -1。
+控制器未激活或没有发生碰撞时，`move` 返回 `ControllerCollisionFlag.None`。控制器不支持 `getClosestPoint`，调用时返回 `-1`。
 
 ### 碰撞标志说明
 
@@ -89,6 +87,8 @@ label: Physics
 ### 基础配置
 
 ```typescript
+import { CharacterController, Vector3 } from "@galacean/engine";
+
 const controller = entity.addComponent(CharacterController);
 controller.radius = 0.5;
 controller.height = 2;
@@ -102,54 +102,20 @@ controller.upDirection = new Vector3(0, 1, 0); // 设置向上方向
 
 ### 使用移动函数
 
-```typescript
-class CharacterMovement extends Script {
-  private _velocity = new Vector3();
-
-  onUpdate(deltaTime: number) {
-    const controller = this.entity.getComponent(CharacterController);
-
-    // 创建位移向量
-    const displacement = new Vector3();
-    Vector3.scale(this._velocity, deltaTime, displacement);
-
-    // 帧时长以秒传入。将最小移动距离设为 0，避免过滤小幅移动。
-    const collisionFlags = controller.move(displacement, 0, deltaTime);
-
-    // 处理碰撞响应
-    if (collisionFlags & ControllerCollisionFlag.Down) {
-      // 角色接触地面
-    }
-  }
-}
-```
-
-使用示例：
+`move` 接收本次位移。把速度乘以本帧秒数即可得到位移。返回值可以同时包含多个方向标志，例如角色贴地时也可以碰到墙。
 
 ```typescript
-const flags = controller.move(displacement, 0, deltaTime);
+import { CharacterController, ControllerCollisionFlag, Vector3 } from "@galacean/engine";
 
-// 检查是否接触地面
-if (flags & ControllerCollisionFlag.Down) {
-  // 角色在地面上
-  this._isGrounded = true;
-}
-
-// 检查是否撞到天花板
-if (flags & ControllerCollisionFlag.Up) {
-  // 角色撞到头部
-  this._velocity.y = 0;
-}
-
-// 检查是否撞到墙壁
-if (flags & ControllerCollisionFlag.Sides) {
-  // 角色撞到墙壁
-  this._handleWallCollision();
-}
-
-// 可以同时检查多个标志
-if (flags & ControllerCollisionFlag.Down && flags & ControllerCollisionFlag.Sides) {
-  // 角色同时接触地面和墙壁
+function moveCharacter(controller: CharacterController, velocity: Vector3, deltaTime: number) {
+  const displacement = new Vector3();
+  Vector3.scale(velocity, deltaTime, displacement);
+  const flags = controller.move(displacement, 0, deltaTime);
+  return {
+    grounded: (flags & ControllerCollisionFlag.Down) !== 0,
+    ceiling: (flags & ControllerCollisionFlag.Up) !== 0,
+    wall: (flags & ControllerCollisionFlag.Sides) !== 0
+  };
 }
 ```
 
@@ -159,6 +125,8 @@ if (flags & ControllerCollisionFlag.Down && flags & ControllerCollisionFlag.Side
 
 ```typescript
 // 通过设置 slopeLimit 控制可行走的斜坡角度
+import { ControllerNonWalkableMode } from "@galacean/engine";
+
 controller.slopeLimit = 60; // 允许更陡的斜坡
 
 // 设置不可行走斜面的处理方式
@@ -175,58 +143,35 @@ controller.stepOffset = 0.5; // 较高的台阶
 
 ### 重力处理
 
-角色控制器本身不包含重力处理，需要在脚本中手动实现重力效果。以下是一个完整的重力处理示例：
+先添加 `CharacterController`，再把下面的脚本挂到同一实体。示例使用 Y 轴向上，按 WASD 移动，空格跳跃。控制器不会自动施加重力，即使站立时也要向下检测，才能持续判断是否接地。
 
 ```typescript
+import { CharacterController, ControllerCollisionFlag, Keys, Script, Vector3 } from "@galacean/engine";
+
 class CharacterMovement extends Script {
-  private _controller: CharacterController;
-  private _velocity = new Vector3();
-  private _isGrounded = false;
-  private _moveSpeed = 5;
-  private _jumpForce = 5;
-  private _gravity: Vector3;
+  private controller!: CharacterController;
+  private displacement = new Vector3();
+  private verticalSpeed = 0;
+  private grounded = false;
 
   onAwake() {
-    this._controller = this.entity.getComponent(CharacterController);
-    this._gravity = this.scene.physics.gravity;
+    this.controller = this.entity.getComponent(CharacterController)!;
   }
 
   onUpdate(deltaTime: number) {
-    const inputManager = this.engine.inputManager;
+    const input = this.engine.inputManager;
+    const x = Number(input.isKeyHeldDown(Keys.KeyD)) - Number(input.isKeyHeldDown(Keys.KeyA));
+    const z = Number(input.isKeyHeldDown(Keys.KeyS)) - Number(input.isKeyHeldDown(Keys.KeyW));
+    const step = this.displacement.set(x, 0, z);
+    if (x || z) step.normalize().scale(5 * deltaTime);
 
-    // 获取输入
-    const horizontal = inputManager.isKeyHeldDown(Keys.KeyA) ? -1 : inputManager.isKeyHeldDown(Keys.KeyD) ? 1 : 0;
-    const vertical = inputManager.isKeyHeldDown(Keys.KeyS) ? -1 : inputManager.isKeyHeldDown(Keys.KeyW) ? 1 : 0;
-    const jump = inputManager.isKeyDown(Keys.Space);
-    // 计算移动方向
-    const moveDirection = new Vector3(horizontal, 0, vertical);
-    moveDirection.normalize();
+    if (this.grounded && input.isKeyDown(Keys.Space)) this.verticalSpeed = 5;
+    this.verticalSpeed += this.scene!.physics.gravity.y * deltaTime;
+    step.y = this.verticalSpeed * deltaTime;
 
-    // 应用移动速度
-    this._velocity.x = moveDirection.x * this._moveSpeed;
-    this._velocity.z = moveDirection.z * this._moveSpeed;
-
-    // 应用重力
-    if (!this._isGrounded) {
-      this._velocity.y += this._gravity.y * deltaTime;
-    }
-
-    // 处理跳跃
-    if (this._isGrounded && jump) {
-      this._velocity.y = this._jumpForce;
-      this._isGrounded = false;
-    }
-
-    // 执行移动
-    const displacement = new Vector3();
-    Vector3.scale(this._velocity, deltaTime, displacement);
-    const collisionFlags = this._controller.move(displacement, 0, deltaTime);
-
-    // 更新地面状态
-    this._isGrounded = (collisionFlags & ControllerCollisionFlag.Down) !== 0;
-    if (this._isGrounded) {
-      this._velocity.y = 0;
-    }
+    const flags = this.controller.move(step, 0, deltaTime);
+    this.grounded = (flags & ControllerCollisionFlag.Down) !== 0;
+    if (this.grounded || (flags & ControllerCollisionFlag.Up)) this.verticalSpeed = 0;
   }
 }
 ```

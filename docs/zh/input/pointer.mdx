@@ -55,44 +55,39 @@ timeline
 
 ### 触控回调
 
-只需要为添加了 Collider 组件的 Entity 增加触控回调，就可以实现与渲染物体交互的能力。触控回调已经整合到引擎的[脚本生命周期](/docs/script/class/#脚本生命周期)中，用户可以很方便地添加以下事件，同时钩子函数中会携带触发此回调的 Pointer 实例。
+在实体的 [Script](/apis/core/#Script) 上实现以下方法，回调参数是 [PointerEventData](/apis/core/#PointerEventData)。例如，在 `onPointerDown(eventData)` 中用 `eventData.pointer.position` 读取画布坐标。
 
-| 接口                                               | 触发时机与频率                                                             |
-| :------------------------------------------------- | :------------------------------------------------------------------------- |
-| [onPointerEnter](/apis/core/#Script-onPointerEnter) | 当触控点进入 Entity 的碰撞范围时触发一次                                 |
-| [onPointerExit](/apis/core/#Script-onPointerExit)   | 当触控点离开 Entity 的碰撞范围时触发一次                                 |
-| [onPointerDown](/apis/core/#Script-onPointerDown)   | 当触控点在 Entity 的碰撞范围内按下时触发一次                             |
-| [onPointerUp](/apis/core/#Script-onPointerUp)       | 当触控点在 Entity 的碰撞范围内松开时触发一次                             |
-| [onPointerClick](/apis/core/#Script-onPointerClick) | 当触控点在 Entity 的碰撞范围内按下并松开，在松开时触发一次               |
-| [onPointerBeginDrag](/apis/core/#Script-onPointerBeginDrag)   | 当触控点在 Entity 的碰撞范围内按下时触发，表示开始拖动 |
-| [onPointerDrag](/apis/core/#Script-onPointerDrag)   | 开始拖动后，触控点发生移动时触发 |
-| [onPointerEndDrag](/apis/core/#Script-onPointerEndDrag)   | 开始拖动后，触控点松开时触发 |
-| [onPointerDrop](/apis/core/#Script-onPointerDrop)   | 开始拖动后，当触控点在某个 Entity 的碰撞范围内松开时触发 |
+**脚本应该挂在哪里？**
 
-<Callout type="info">
-触控回调**依赖物理引擎**，使用此功能前请确保物理引擎已初始化完毕。
-</Callout>
+- **3D 物体**：先[启用物理](/docs/physics/overall)，再把脚本挂在被射线命中的[碰撞器](/docs/physics/collider/overview)所在实体。即使父节点挂了刚体，也不会代收指针事件。同一实体上从一个碰撞器切到另一个，不会重复触发 Exit 和 Enter。相机的 `cullingMask` 要包含碰撞器的 `collisionLayer`。
+- **UI**：无需物理引擎或碰撞器。命中路径从 UI 元素延伸到根画布，包含两端。从面板内的按钮 A 直接移到按钮 B，只有 A 收到 Exit、B 收到 Enter。面板一直在路径上，不会重复收到这两个回调。详见 [UI 事件](/docs/UI/quickStart/event)。
+
+| 方法 | 触发时机与接收者 |
+| :-- | :-- |
+| [onPointerEnter](/apis/core/#Script-onPointerEnter) | 首次命中实体，或实体新加入 UI 命中路径 |
+| [onPointerExit](/apis/core/#Script-onPointerExit) | 不再命中该实体，或实体离开 UI 命中路径 |
+| [onPointerDown](/apis/core/#Script-onPointerDown) | 按下时发给按下位置的目标 |
+| [onPointerUp](/apis/core/#Script-onPointerUp) | 松开时发给松开位置的目标 |
+| [onPointerClick](/apis/core/#Script-onPointerClick) | 松开时发给按下和松开都命中的实体。UI 中两条路径的共同节点都会收到 |
+| [onPointerBeginDrag](/apis/core/#Script-onPointerBeginDrag) | 按下时，按下目标开始拖动 |
+| [onPointerDrag](/apis/core/#Script-onPointerDrag) | 拖动时，指针移动仍通知最初的拖动目标 |
+| [onPointerEndDrag](/apis/core/#Script-onPointerEndDrag) | 松开、取消或离开监听区域时通知最初的拖动目标 |
+| [onPointerDrop](/apis/core/#Script-onPointerDrop) | 松开时通知指针下方的目标，可以和拖动目标不同 |
 
 ### 射线检测
 
-触控回调是基于射线检测实现的，若要自定义射线检测也十分简单，只需按照如下步骤即可。
-
-```mermaid
-flowchart LR
-   A[添加碰撞体组件] --> B[获取触控点] --> C[通过画布坐标获取射线] --> D[射线检测]
-```
-
-添加碰撞体组件可参考[碰撞体组件](/docs/physics/collider/)，实现检测部分的代码逻辑如下：
+需要自定义距离或层过滤时，使用[射线检测](/docs/physics/query/raycast)。下面用场景中的 `camera` 检测第一个触控点，只查询相机可见层内、距离不超过 100 个世界单位的碰撞器。
 
 ```typescript
-// 假设当前有一个活动的触控点
-const pointer = inputManager.pointers[0];
-// 通过触控点得到由相机发射的射线
-const ray = camera.screenPointToRay(pointer.position, new Ray());
-// 射线与场景的碰撞体进行碰撞检测
-const hitResult = new HitResult();
-if (scene.physics.raycast(ray, 100, hitResult)) {
-  console.log("Hit entity", hitResult.entity);
+import { HitResult, Ray } from "@galacean/engine";
+
+const pointer = engine.inputManager.pointers[0];
+if (pointer) {
+  const ray = camera.screenPointToRay(pointer.position, new Ray());
+  const hit = new HitResult();
+  if (scene.physics.raycast(ray, 100, camera.cullingMask, hit)) {
+    console.log(hit.entity, hit.collider);
+  }
 }
 ```
 
@@ -111,7 +106,8 @@ if (scene.physics.raycast(ray, 100, hitResult)) {
 在移动端，触控会触发 HTML 元素的默认行为，一旦触发默认行为，触控就会从元素上被移除（PointerCancel），可以通过设置监听源的 `touchAction` 解决，若触控的监听源为默认画布：
 
 ```typescript
-(engine.canvas._webCanvas as HTMLCanvasElement).style.touchAction = "none";
+// htmlCanvas 是创建引擎时传入的 HTMLCanvasElement。
+htmlCanvas.style.touchAction = "none";
 ```
 
 ### 右键操作失效，弹出菜单栏

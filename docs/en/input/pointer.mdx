@@ -55,42 +55,39 @@ Referring to the [W3C standard](https://www.w3.org/TR/uievents/#dom-mouseevent-b
 
 ### Touch Callbacks
 
-You only need to add touch callbacks to an Entity with a Collider component to enable interaction with rendered objects. Touch callbacks are integrated into the engine's [script lifecycle](/en/docs/script/class/#脚本生命周期), allowing users to easily add the following events. The hook functions will carry the Pointer instance that triggered the callback.
+Implement these methods on a [Script](/apis/core/#Script). Each receives [PointerEventData](/apis/core/#PointerEventData). For example, read `eventData.pointer.position` in `onPointerDown(eventData)` for canvas coordinates.
 
-| Interface                                           | Trigger Timing and Frequency                                               |
-| :-------------------------------------------------- | :------------------------------------------------------------------------- |
-| [onPointerEnter](/apis/core/#Script-onPointerEnter) | Triggered once when the touch point enters the Entity's collider range     |
-| [onPointerExit](/apis/core/#Script-onPointerExit)   | Triggered once when the touch point leaves the Entity's collider range     |
-| [onPointerDown](/apis/core/#Script-onPointerDown)   | Triggered once when the touch point is pressed within the Entity's collider range |
-| [onPointerUp](/apis/core/#Script-onPointerUp)       | Triggered once when the touch point is released within the Entity's collider range |
-| [onPointerClick](/apis/core/#Script-onPointerClick) | Triggered once when the touch point is pressed and released within the Entity's collider range |
-| [onPointerDrag](/apis/core/#Script-onPointerDrag)   | Continuously triggered when the touch point is pressed within the Entity's collider range until the touch point is no longer pressed |
+**Where should I attach the script?**
 
-<Callout type="info">
-Touch callbacks **depend on the physics engine**. Please ensure the physics engine is initialized before using this feature.
-</Callout>
+- **3D objects**. [Enable physics](/en/docs/physics/overall) and attach the script to the entity with the hit [collider](/en/docs/physics/collider/overview). A parent Rigidbody does not receive the child's pointer events. Switching colliders on the same entity does not fire Exit or Enter. Include the collider's `collisionLayer` in the camera's `cullingMask`.
+- **UI**. No physics engine or collider is required. The hit path runs from the hit UI element up to and including the root canvas. Moving directly from button A to button B on the same panel sends Exit to A and Enter to B. The panel stays on the path and receives neither event again. See [UI events](/en/docs/UI/quickStart/event).
 
+| Method | When and where it fires |
+| :-- | :-- |
+| [onPointerEnter](/apis/core/#Script-onPointerEnter) | The pointer enters the entity or the entity joins the UI hit path. |
+| [onPointerExit](/apis/core/#Script-onPointerExit) | The pointer leaves the entity or the entity leaves the UI hit path. |
+| [onPointerDown](/apis/core/#Script-onPointerDown) | Sent to the target under the pointer on press. |
+| [onPointerUp](/apis/core/#Script-onPointerUp) | Sent to the target under the pointer on release. |
+| [onPointerClick](/apis/core/#Script-onPointerClick) | Sent on release to the entity hit at both press and release. In UI, all entities common to both paths receive it. |
+| [onPointerBeginDrag](/apis/core/#Script-onPointerBeginDrag) | The press target starts a drag on press. |
+| [onPointerDrag](/apis/core/#Script-onPointerDrag) | Movement during a drag goes to the original drag target. |
+| [onPointerEndDrag](/apis/core/#Script-onPointerEndDrag) | The original drag target receives this on release, cancellation or leaving the input area. |
+| [onPointerDrop](/apis/core/#Script-onPointerDrop) | The target under the pointer on release receives the drop, even if the drag started elsewhere. |
 
 ### Raycasting
 
-Touch callbacks are implemented based on raycasting. Customizing raycasting is also very simple, just follow these steps.
-
-```mermaid
-flowchart LR
-   A[Add Collider Component] --> B[Get Touch Point] --> C[Get Ray from Canvas Coordinates] --> Raycasting
-```
-
-Refer to [Collider Component](/en/docs/physics/collider/) for adding a collider component. The code logic for implementing the detection part is as follows:
+Use a [raycast](/en/docs/physics/query/raycast) to choose your own distance or layer mask. This example uses a camera in the scene to test the first pointer against colliders within 100 world units on layers included in the camera mask.
 
 ```typescript
-// 假设当前有一个活动的触控点
-const pointer = inputManager.pointers[0];
-// 通过触控点得到由相机发射的射线
-const ray = camera.screenPointToRay(pointer.position, new Ray());
-// 射线与场景的碰撞体进行碰撞检测
-const hitResult = new HitResult();
-if (scene.physics.raycast(ray, 100, hitResult)) {
-  console.log("Hit entity", hitResult.entity);
+import { HitResult, Ray } from "@galacean/engine";
+
+const pointer = engine.inputManager.pointers[0];
+if (pointer) {
+  const ray = camera.screenPointToRay(pointer.position, new Ray());
+  const hit = new HitResult();
+  if (scene.physics.raycast(ray, 100, camera.cullingMask, hit)) {
+    console.log(hit.entity, hit.collider);
+  }
 }
 ```
 
@@ -109,7 +106,8 @@ As of February 2024, the compatibility of PointerEvent across different platform
 On mobile devices, touch interactions trigger the default behavior of HTML elements. Once the default behavior is triggered, the touch interaction is removed from the element (PointerCancel). This can be resolved by setting the `touchAction` of the listening source. If the listening source is the default canvas:
 
 ```typescript
-(engine.canvas._webCanvas as HTMLCanvasElement).style.touchAction = "none";
+// Use the HTMLCanvasElement passed to the engine.
+htmlCanvas.style.touchAction = "none";
 ```
 
 ### Right-click operation fails, context menu pops up

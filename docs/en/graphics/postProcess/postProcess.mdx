@@ -43,7 +43,7 @@ For example, the intensity is defined as `0`, which is defined by [PostProcessEf
 
 <Callout type="info">
   If you want to customize post-processing, please refer to
-  [Documentation](/en/docs/graphics/postProcess/customPostProcess/#3-blend-data)
+  [Documentation](/en/docs/graphics/postProcess/customPostProcess/#4-blend-data)
 </Callout>
 
 ## Using Post-Processing
@@ -54,7 +54,9 @@ In the hierarchy panel, several modes for global and local post-processing are p
 
 <Image src="https://gw.alipayobjects.com/zos/OasisHub/a6e9a327-1823-4dde-94a8-89bb4bf02e3a/2025-01-15%25252011.59.50.gif" />
 
-Of course, you can also manually add post-processing components. Local mode needs to be used with colliders:
+[Enable physics](/en/docs/physics/overall) before selecting local mode. Put the `PostProcess` and its [colliders](/en/docs/physics/collider/overview) on **the same entity**. Colliders on children do not define the volume. Use boxes, spheres, capsules or convex meshes. With multiple eligible colliders, blending uses the shortest distance from the camera to any of them.
+
+These colliders still participate in physics. Use a trigger for a volume that should not block movement. It can still generate trigger events and appear in scene queries.
 
 <Image src="https://gw.alipayobjects.com/zos/OasisHub/6eb3b8d5-27d1-419d-8bf6-65371861fb97/2025-01-15%25252014.51.12.gif" />
 
@@ -89,24 +91,24 @@ In addition to the camera preview area, the viewport can also display post-proce
 <Image src="https://gw.alipayobjects.com/zos/OasisHub/e3c55184-f51c-4a7a-9a12-ad490774dc26/image-20250115151324628-20250115151336116.png" />
 
 
-### 4. Pro code
-```ts
-// Get post-processing component
-const postProcessComponent = entity.getComponent(PostProcess);
+### 4. Create a local bloom volume in a script
 
-// Set properties for component
-postProcessComponent.isGlobal = false;
+```typescript
+import { BloomEffect, BoxCollider, PostProcess } from "@galacean/engine";
 
-// Get post-processing effect
-const bloomEffect = postProcessComponent.getEffect(BloomEffect);
+const volume = scene.createRootEntity("Bloom volume");
+const box = volume.addComponent(BoxCollider);
+box.size.set(6, 3, 6);
+box.isTrigger = true;
 
-// You can also add post-processing effects manually
-const bloomEffect = postProcessComponent.addEffect(BloomEffect);
-
-// Setting properties of post-processing effects
-bloomEffect.intensity.value = 1;
-bloomEffect.threshold.value = 0.5;
+const postProcess = volume.addComponent(PostProcess);
+postProcess.isGlobal = false;
+postProcess.blendDistance = 2;
+const bloom = postProcess.addEffect(BloomEffect)!;
+bloom.intensity.value = 1;
+bloom.threshold.value = 0.5;
 ```
+
 <Callout type="info">
   For specific post-processing effects configuration, please refer to the [Post-Processing Effects
   List](/en/docs/graphics/postProcess/effects)

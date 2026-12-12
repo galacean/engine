@@ -7,7 +7,7 @@ label: Physics
 
 The physics engine is a core part of game runtime. Galacean exposes physics through the unified [Physics System API](https://github.com/galacean/engine/tree/main/packages/design/src/physics) and provides a built-in PhysX backend compiled through [PhysX.js](https://github.com/galacean/physX.js). For the overall design of the physics components, refer to the [Wiki](https://github.com/galacean/engine/wiki/Physical-system-design).
 
-For scenarios that use physics components or `InputManager` raycast picking, initialize the physics backend before use:
+Initialize physics for physics components and collider-based 3D picking. Reading pointers and receiving [UI events](/en/docs/UI/quickStart/event) work without a physics backend.
 
 - [physics-physx](https://github.com/galacean/engine/tree/main/packages/physics-physx)
 
@@ -71,4 +71,4 @@ PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise use
 
 ### Physics Debugging
 
-- [Physics Debug](/en/docs/physics/debug) - Physics system debugging tools
+- [Physics Debug](/en/docs/physics/debug) - Inspect colliders, collision layers and event receivers

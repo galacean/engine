@@ -36,23 +36,18 @@ When collision layers permit interaction between two physics objects, collision 
 | **Static Collider (no Rigidbody)** | ✗ | ✓ | ✓ |
 | **Dynamic Rigidbody Collider** | ✓ | ✓ | ✓ |
 | **Kinematic Rigidbody Collider** | ✓ | ✓ | ✓ |
-| **CharacterController²** | ✓² | ✓² | ✓² |
+| **CharacterController** | ✓ | ✓ | ✓ |
 | **Static Trigger (no Rigidbody)** | ✗ | ✓ | ✓ |
 | **Dynamic Rigidbody Trigger** | ✓ | ✓ | ✓ |
 | **Kinematic Rigidbody Trigger** | ✓ | ✓ | ✓ |
 
 <Callout type="info">
-  1. **Collision events**: `onCollision*` requires at least one non-kinematic dynamic Rigidbody. Calling
-  `Rigidbody.move()` does not generate collision events between a kinematic body and a static or another kinematic body.
-  To detect contact without blocking movement, use `isTrigger = true` (`onTrigger*`) or a sweep or overlap query. 2.
-  **`CharacterController` boundary**: `CharacterController` cannot set `isTrigger = true` (throws on write). It fires
-  `onTrigger*` against any Trigger during physics simulation steps (not synchronously inside `move()`). Rely on the
-  `ControllerCollisionFlag` returned by `move()` for obstacle blocking rather than `onCollision*` against static
-  obstacles. 3. **Static vs Static (including dual Static Triggers)**: Static colliders and static triggers never emit
-  `onCollision*` or `onTrigger*` with each other, even when moved via `Transform`. Attach a `Rigidbody` (e.g.,
-  `isKinematic = true`) to moving objects that require events. 4. **Compound bodies & Joints**: Child colliders owned by
-  the same `Rigidbody` never emit events with each other. Two `Rigidbody` actors connected by a `Joint` suppress
-  `onCollision*` between them by default, while `onTrigger*` remains unaffected.
+
+- **Collision events** require at least one non-kinematic Rigidbody. Even with `Rigidbody.move()`, a kinematic body generates no `onCollision*` events with a static or another kinematic body.
+- **Triggers** report overlaps. Two static colliders produce no events even if moved by their Transforms. Add a Rigidbody to the moving side for trigger events. It can be kinematic.
+- **Character controllers** cannot be triggers but receive trigger events during simulation steps. `move()` does not dispatch these events synchronously. Read its `ControllerCollisionFlag` to detect the ground or a wall.
+- **Compound bodies and joints**. Colliders owned by one Rigidbody generate no events with one another. A joint suppresses `onCollision*` between its two bodies by default and still allows `onTrigger*`.
+
 </Callout>
 
 ## Collider Mode VS Trigger Mode
@@ -72,7 +67,7 @@ When collision layers permit interaction between two physics objects, collision 
 When two colliders collide or trigger overlaps occur, callback functions in [scripts](/en/docs/script/script) on each Collider's owning [Rigidbody](/en/docs/physics/collider/rigidbody) Entity are called, or on the Collider's own Entity when it has no Rigidbody (static Colliders and `CharacterController`). A Collider on a child Entity under a Rigidbody reports to scripts on the Rigidbody's Entity, not on the child Entity.
 
 - Trigger callbacks receive `(other, self)`: the other Collider and the receiving Collider (`self`, which may live on a child Entity of this Rigidbody).
-- Collision callbacks receive a [Collision](/apis/core/#Collision): `collision.collider` is the other Collider and `collision.selfCollider` is the receiving Collider (identifying the exact child Collider in a compound body). `getContacts()` returns contact points whose normals and impulses point from the other Collider toward the receiver. The Collision data is only valid during the callback; copy what you need to keep.
+- Collision callbacks receive a [Collision](/apis/core/#Collision): `collision.collider` is the other Collider and `collision.selfCollider` is the receiving Collider (identifying the exact child Collider in a compound body). `getContacts(out)` returns the number of contacts written. Read only that many entries from a reused array. Normals and impulses point from the other collider toward the receiver. The Collision data is only valid during the callback; copy what you need to keep.
 
 Within a single physics step, all trigger events (`onTrigger*`) are dispatched before collision events (`onCollision*`). Each callback is delivered only while the receiver remains active in the physics scene that produced the event. If an earlier callback deactivates the receiver or scene, or moves the receiver to another scene, its remaining callbacks are skipped.
 
@@ -85,7 +80,7 @@ Within a single physics step, all trigger events (`onTrigger*`) are dispatched b
   queries, and current-frame rendering** (or so a single `Script` skips subsequent callbacks).
 </Callout>
 
-When a Collider changes actors, its old trigger overlaps end silently. This happens when its owning Rigidbody is added or removed, or the Collider is reparented to another Rigidbody. If the Collider still overlaps a trigger on the new actor, both sides receive a fresh `onTriggerEnter` on the next physics step. Replacing geometry on the same actor preserves `onTriggerStay` while the shapes overlap. Separation produces `onTriggerExit`.
+If adding or removing a Rigidbody or reparenting a collider changes its owner, existing overlaps end without `onTriggerExit`. Overlaps detected on the next step start with `onTriggerEnter`. Replacing geometry without changing ownership preserves `onTriggerStay` while the overlap continues. Separation produces `onTriggerExit`.
 
 ### Collider Event Callbacks
 
@@ -127,7 +122,7 @@ class EventHandler extends Script {
 
   // Trigger events
   onTriggerEnter(other: Collider, self: Collider) {
-    console.log("Trigger started, object:", other.entity.name);
+    console.log(self.entity.name, other.entity.name);
   }
 
   onTriggerStay(other: Collider, self: Collider) {

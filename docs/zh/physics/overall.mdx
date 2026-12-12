@@ -7,7 +7,7 @@ label: Physics
 
 物理引擎是游戏运行时的核心组成部分。Galacean 通过统一的 [物理系统 API](https://github.com/galacean/engine/tree/main/packages/design/src/physics) 暴露物理能力，内置实现为基于 [PhysX.js](https://github.com/galacean/physX.js) 的 PhysX 后端。有关物理系统的详细设计说明，请参考 [设计文档](https://github.com/galacean/engine/wiki/Physical-system-design)。
 
-对于需要使用物理组件或 `InputManager` Raycast 拾取的场景，需要在使用前初始化物理后端：
+使用物理组件或通过碰撞器拾取 3D 物体时，先初始化物理后端。读取触控点和接收 [UI 事件](/docs/UI/quickStart/event) 无需物理后端。
 
 - [physics-physx](https://github.com/galacean/engine/tree/main/packages/physics-physx)
 
@@ -71,4 +71,4 @@ PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则�
 
 ### 物理调试
 
-- [物理调试](/docs/physics/debug) - 物理系统调试工具
+- [物理调试](/docs/physics/debug) - 检查碰撞器、碰撞层与事件接收者

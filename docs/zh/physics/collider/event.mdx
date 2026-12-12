@@ -36,22 +36,18 @@ label: Physics
 | **静态碰撞器（无刚体）**                 |          ✗           |       ✓        |        ✓         |
 | **动态刚体碰撞器**                       |          ✓           |       ✓        |        ✓         |
 | **运动学刚体碰撞器**                     |          ✓           |       ✓        |        ✓         |
-| **角色控制器（`CharacterController`）²** |          ✓²          |       ✓²       |        ✓²        |
+| **角色控制器（`CharacterController`）** |          ✓          |       ✓       |        ✓        |
 | **静态触发器（无刚体）**                 |          ✗           |       ✓        |        ✓         |
 | **动态刚体触发器**                       |          ✓           |       ✓        |        ✓         |
 | **运动学刚体触发器**                     |          ✓           |       ✓        |        ✓         |
 
 <Callout type="info">
-  1. **普通碰撞事件**：`onCollision*` 要求至少一方为非运动学动态刚体。运动学刚体即使调用
-  `Rigidbody.move()`，也不会与静态对象或另一运动学对象派发普通碰撞事件。需要检测接触且不阻挡移动时， 可使用 `isTrigger =
-  true`（`onTrigger*`），或使用扫掠、重叠查询。 2. **`CharacterController` 边界**：`CharacterController` 不可设置
-  `isTrigger = true`（设置时抛错）；与任意触发器重叠时会随物理模拟步派发 `onTrigger*`（而非在 `move()`
-  内同步派发）。角色阻挡与贴地/滑墙请直接使用 `move()` 返回的
-  `ControllerCollisionFlag`，不要依赖角色控制器与静态障碍物之间的 `onCollision*`。 3. **静态 vs
-  静态（含双静态触发器）**：静态碰撞器与静态触发器之间永不产生任何 `onCollision*` 或 `onTrigger*`，即使通过 `Transform`
-  修改位姿也不触发；需要事件的移动物体请挂载 `Rigidbody`（例如设为 `isKinematic = true`）。 4. **复合体与关节**：同一个
-  `Rigidbody` 所属多个子碰撞器之间互不触发任何碰撞或触发器事件；由 `Joint` 连接的两个刚体默认抑制双方之间的
-  `onCollision*`，但不影响 `onTrigger*`。
+
+- **普通碰撞**需要至少一个非运动学刚体。即使使用 `Rigidbody.move()`，运动学刚体和静态物体或另一个运动学刚体之间也不会收到 `onCollision*`。
+- **触发器**只报告重叠。两个静态碰撞器即使通过 `Transform` 移动也不会产生事件。需要事件时，给移动的一方添加刚体，可以设为运动学。
+- **角色控制器**不能设为触发器，但能在物理步中收到与触发器重叠的事件。`move()` 不会同步派发这些事件。判断贴地或碰墙时，读取它返回的 `ControllerCollisionFlag`。
+- **复合体与关节**。同一刚体下的碰撞器彼此不产生事件。关节连接的两个刚体默认不会互相触发 `onCollision*`，仍可触发 `onTrigger*`。
+
 </Callout>
 
 ## 碰撞器模式 VS 触发器模式
@@ -71,7 +67,7 @@ label: Physics
 当两个碰撞器发生碰撞或触发器重叠时，会调用每个碰撞器所属[刚体](/docs/physics/collider/rigidbody)所在实体上挂载的[脚本](/docs/script/script)中的回调函数；若碰撞器没有所属刚体（静态碰撞器与 `CharacterController`），则调用碰撞器自身所在实体上的脚本。挂载在刚体子实体上的碰撞器只向刚体所在实体报告事件，不会通知子实体上的脚本。
 
 - 触发器回调接收 `(other, self)`：另一个碰撞器，以及接收事件的己方碰撞器（在复合体中，`self` 可用于区分是刚体下哪个子碰撞器触发了事件）。
-- 碰撞回调接收一个 [Collision](/apis/core/#Collision)：`collision.collider` 是另一个碰撞器，`collision.selfCollider` 是接收事件的己方碰撞器（在复合体中精确指向发生碰撞的子碰撞器）。`getContacts()` 返回的接触点法线和冲量从另一个碰撞器指向接收者。Collision 数据只在回调期间有效，需要保留的数据请自行复制。
+- 碰撞回调接收一个 [Collision](/apis/core/#Collision)：`collision.collider` 是另一个碰撞器，`collision.selfCollider` 是接收事件的己方碰撞器（在复合体中精确指向发生碰撞的子碰撞器）。`getContacts(out)` 返回本次写入的接触点数量。复用数组时只读取前这么多项。法线和冲量从另一个碰撞器指向接收者。Collision 数据只在回调期间有效，需要保留的数据请自行复制。
 
 同一个物理模拟步内，会先派发全部触发器事件（`onTrigger*`），再派发全部碰撞事件（`onCollision*`）。每次派发前，物理场景都会检查接收实体是否仍在本场景中且处于激活状态。如果前一个回调停用了接收实体、停用了场景，或将接收实体移到了另一场景，该实体后续的回调会跳过。
 
@@ -82,7 +78,7 @@ label: Physics
   `component.destroy()`，可让单个物理或渲染组件立即退出**本帧剩余物理子步、场景查询与当帧渲染**（或让单个脚本跳过后续回调）。
 </Callout>
 
-碰撞器的物理 Actor 改变时，旧的触发器重叠会静默结束。添加或移除所属刚体、将碰撞器重挂到另一个刚体下，都属于这种情况。如果新 Actor 上的形状仍然重叠，双方在下一物理步都会重新收到 `onTriggerEnter`。在同一个 Actor 上替换几何形状时，仍然重叠就继续派发 `onTriggerStay`，分离则派发 `onTriggerExit`。
+添加或移除刚体，或把碰撞器移到另一个刚体下时，如果归属发生变化，原有重叠关系会结束，不会收到 `onTriggerExit`。下一物理步仍然重叠时会重新收到 `onTriggerEnter`。若只替换形状且归属不变，持续重叠会收到 `onTriggerStay`，分离时收到 `onTriggerExit`。
 
 ### 碰撞器事件回调
 
@@ -124,7 +120,7 @@ class EventHandler extends Script {
 
   // 触发器事件
   onTriggerEnter(other: Collider, self: Collider) {
-    console.log("触发器开始，对象：", other.entity.name);
+    console.log(self.entity.name, other.entity.name);
   }
 
   onTriggerStay(other: Collider, self: Collider) {

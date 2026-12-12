@@ -52,25 +52,24 @@ All joint types share the following common characteristics:
 
 ### Creating Joints
 
-You can dynamically create and configure joint components through scripts:
+An entity can have one Rigidbody. Adding a joint creates the body if it is missing. Configure the body first or retrieve the one created for you. The following example uses a fixed joint. Spring and hinge joints connect the same way.
 
 ```typescript
-// Create a fixed joint
-const fixedJoint = entity.addComponent(FixedJoint);
+import { FixedJoint } from "@galacean/engine";
 
-// Create a spring joint
-const springJoint = entity.addComponent(SpringJoint);
-
-// Create a hinge joint
-const hingeJoint = entity.addComponent(HingeJoint);
+const joint = entity.addComponent(FixedJoint);
 ```
 
 ### Setting Connection Objects
 
-All joints can set connection targets and anchor points:
+Make sure the target entity has a Rigidbody. If `getComponent(Rigidbody)` returns `null`, assigning it directly to `connectedBody` connects the joint to the world.
 
 ```typescript
-joint.connectedBody = targetEntity.getComponent(Rigidbody);
+import { Rigidbody } from "@galacean/engine";
+
+const targetBody = targetEntity.getComponent(Rigidbody);
+if (!targetBody) throw new Error("The target needs a Rigidbody.");
+joint.connectedBody = targetBody;
 
 // Coordinates in the joint's own Rigidbody space.
 joint.anchor.set(0, 1, 0);

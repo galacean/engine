@@ -5,33 +5,25 @@ type: 物理
 label: Physics
 ---
 
-物理场景（[PhysicsScene](/apis/core/#PhysicsScene)）用于管理场景中所有的物理组件，并且负责与物理后端通信，实现有关物理场景的全局操作，例如更新和射线检测等等。在多场景项目中，每个[Scene](/apis/core/Scene)都有自己的物理场景，Scene之间的物理系统是相互隔离互不影响的。
+每个 [Scene](/apis/core/#Scene) 都有独立的[物理场景](/apis/core/#PhysicsScene)。通过 `scene.physics` 设置重力、调整物理步长或执行查询。射线只能命中当前查询场景里的碰撞器。
 
 ## 物理更新
 
-物理场景和渲染场景相互独立，但在程序运行过程中不断同步各自的数据。因此，和[脚本](/docs/script/script)一样，同步的时序也非常重要。物理场景的更新频率和渲染场景不同，通过以下参数进行控制：
-```typescript
-/** 物理场景的固定更新时间步长(秒) */
-fixedTimeStep: number = 1 / 60;
-```
-
-### 更新机制
-
-- 每个渲染帧中,物理引擎会按照固定时间步长 [fixedTimeStep](/apis/core/#PhysicsScene-fixedTimeStep) 进行更新
-- 如果实际帧间隔大于 `fixedTimeStep`:
-  - 会执行多次物理更新直到追赶上实际时间
-  - 单帧最大更新时间由 `engine.time.maximumDeltaTime` 限制
-- 如果实际帧间隔小于 `fixedTimeStep`,则累积到下一帧处理
+[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) 决定每次模拟推进的秒数，默认值为 `1 / 60`。每帧的时间会累加，每凑够一个步长就模拟一次，剩余时间留到下一帧。因此，一帧可能执行零次、一次或多次模拟。
 
 ### 物理更新回调
 
-针对物理组件的更新，需要使用[脚本](/docs/script/script)中专门的回调函数:
+在 `onPhysicsUpdate` 中处理随物理步更新的逻辑，例如在每一步给[刚体](/docs/physics/collider/rigidbody)施力。
+
 ```typescript
-export class Script extends Component {
-  /**
-   * 在物理计算前调用,调用次数取决于物理更新频率
-   */
-  onPhysicsUpdate(): void {}
+import { Rigidbody, Script, Vector3 } from "@galacean/engine";
+
+class Lift extends Script {
+  private readonly force = new Vector3(0, 15, 0);
+
+  onPhysicsUpdate() {
+    this.entity.getComponent(Rigidbody)?.applyForce(this.force);
+  }
 }
 ```
 

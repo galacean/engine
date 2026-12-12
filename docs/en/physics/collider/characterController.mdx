@@ -71,11 +71,9 @@ Radius and height use the absolute components of `Transform.lossyWorldScale`. Th
 
 ## Public Methods
 
-| Method | Description |
-| --- | --- |
-| [**move**](/apis/core/#CharacterController-move) | Move the character controller and write the result to the Entity's world position immediately. Returns a collision flag value indicating collision status, or 0 when the controller is not in a scene.<ul><li>displacement: Movement vector</li><li>minDist: Minimum movement distance</li><li>elapsedTime: Elapsed time</li></ul> |
+[`move(disp, minDist, elapsedTime)`](/apis/core/#CharacterController-move) takes a world-space displacement, the remaining distance at which to stop sweeping (world units), and seconds since the last move. It immediately updates the entity's world position for subsequent scene queries. Trigger events are delivered during physics steps.
 
-`move()` immediately updates both the Entity's world position and scene query pose (`raycast`, `overlap*`, etc. see the moved shape right away), while trigger callbacks are dispatched by physics simulation steps. `getClosestPoint` is not supported by the Character Controller and returns -1.
+An inactive controller or a move with no collision returns `ControllerCollisionFlag.None`. The controller does not support `getClosestPoint` and returns `-1` for that call.
 
 ### Collision Flags
 
@@ -94,6 +92,8 @@ The `move()` function returns a collision flag value that indicates the characte
 
 ```typescript
 // Create a capsule controller.
+import { CharacterController, Vector3 } from "@galacean/engine";
+
 const controller = entity.addComponent(CharacterController);
 controller.radius = 0.5;
 controller.height = 2;
@@ -107,54 +107,20 @@ controller.upDirection = new Vector3(0, 1, 0); // Set upward direction
 
 ### Using the Move Function
 
-```typescript
-class CharacterMovement extends Script {
-  private _velocity = new Vector3();
-
-  onUpdate(deltaTime: number) {
-    const controller = this.entity.getComponent(CharacterController);
-
-    // Create displacement vector
-    const displacement = new Vector3();
-    Vector3.scale(this._velocity, deltaTime, displacement);
-
-    // Pass the frame duration in seconds. Use a zero minimum distance to avoid filtering out small moves.
-    const collisionFlags = controller.move(displacement, 0, deltaTime);
-
-    // Handle collision response
-    if (collisionFlags & ControllerCollisionFlag.Down) {
-      // Character is on the ground
-    }
-  }
-}
-```
-
-Usage example:
+`move` takes a displacement. Multiply velocity by elapsed seconds to compute it. Several flags can be set at once, for example when the character touches both a wall and the ground.
 
 ```typescript
-const flags = controller.move(displacement, 0, deltaTime);
+import { CharacterController, ControllerCollisionFlag, Vector3 } from "@galacean/engine";
 
-// Check if touching ground
-if (flags & ControllerCollisionFlag.Down) {
-  // Character is on ground
-  this._isGrounded = true;
-}
-
-// Check if hitting ceiling
-if (flags & ControllerCollisionFlag.Up) {
-  // Character hit ceiling
-  this._velocity.y = 0;
-}
-
-// Check if hitting wall
-if (flags & ControllerCollisionFlag.Sides) {
-  // Character hit wall
-  this._handleWallCollision();
-}
-
-// Can check multiple flags simultaneously
-if (flags & ControllerCollisionFlag.Down && flags & ControllerCollisionFlag.Sides) {
-  // Character is touching both ground and wall
+function moveCharacter(controller: CharacterController, velocity: Vector3, deltaTime: number) {
+  const displacement = new Vector3();
+  Vector3.scale(velocity, deltaTime, displacement);
+  const flags = controller.move(displacement, 0, deltaTime);
+  return {
+    grounded: (flags & ControllerCollisionFlag.Down) !== 0,
+    ceiling: (flags & ControllerCollisionFlag.Up) !== 0,
+    wall: (flags & ControllerCollisionFlag.Sides) !== 0
+  };
 }
 ```
 
@@ -164,6 +130,8 @@ if (flags & ControllerCollisionFlag.Down && flags & ControllerCollisionFlag.Side
 
 ```typescript
 // Control walkable slope angle by setting slopeLimit
+import { ControllerNonWalkableMode } from "@galacean/engine";
+
 controller.slopeLimit = 60; // Allow steeper slopes
 
 // Set how to handle unwalkable slopes
@@ -180,59 +148,35 @@ controller.stepOffset = 0.5; // Higher steps
 
 ### Gravity Handling
 
-The Character Controller itself doesn't include gravity handling; you need to implement gravity effects manually in scripts. Here's a complete gravity handling example:
+Add a `CharacterController` before attaching this script to the same entity. This example uses Y as up, WASD to move and Space to jump. The controller does not apply gravity automatically. Keep applying gravity while standing to test for ground contact.
 
 ```typescript
+import { CharacterController, ControllerCollisionFlag, Keys, Script, Vector3 } from "@galacean/engine";
+
 class CharacterMovement extends Script {
-  private _controller: CharacterController;
-  private _velocity = new Vector3();
-  private _isGrounded = false;
-  private _moveSpeed = 5;
-  private _jumpForce = 5;
-  private _gravity: Vector3;
+  private controller!: CharacterController;
+  private displacement = new Vector3();
+  private verticalSpeed = 0;
+  private grounded = false;
 
   onAwake() {
-    this._controller = this.entity.getComponent(CharacterController);
-    this._gravity = this.scene.physics.gravity;
+    this.controller = this.entity.getComponent(CharacterController)!;
   }
 
   onUpdate(deltaTime: number) {
-    const inputManager = this.engine.inputManager;
+    const input = this.engine.inputManager;
+    const x = Number(input.isKeyHeldDown(Keys.KeyD)) - Number(input.isKeyHeldDown(Keys.KeyA));
+    const z = Number(input.isKeyHeldDown(Keys.KeyS)) - Number(input.isKeyHeldDown(Keys.KeyW));
+    const step = this.displacement.set(x, 0, z);
+    if (x || z) step.normalize().scale(5 * deltaTime);
 
-    // Get input
-    const horizontal = inputManager.isKeyHeldDown(Keys.KeyA) ? -1 : inputManager.isKeyHeldDown(Keys.KeyD) ? 1 : 0;
-    const vertical = inputManager.isKeyHeldDown(Keys.KeyS) ? -1 : inputManager.isKeyHeldDown(Keys.KeyW) ? 1 : 0;
-    const jump = inputManager.isKeyDown(Keys.Space);
+    if (this.grounded && input.isKeyDown(Keys.Space)) this.verticalSpeed = 5;
+    this.verticalSpeed += this.scene!.physics.gravity.y * deltaTime;
+    step.y = this.verticalSpeed * deltaTime;
 
-    // Calculate movement direction
-    const moveDirection = new Vector3(horizontal, 0, vertical);
-    moveDirection.normalize();
-
-    // Apply movement speed
-    this._velocity.x = moveDirection.x * this._moveSpeed;
-    this._velocity.z = moveDirection.z * this._moveSpeed;
-
-    // Apply gravity
-    if (!this._isGrounded) {
-      this._velocity.y += this._gravity.y * deltaTime;
-    }
-
-    // Handle jumping
-    if (this._isGrounded && jump) {
-      this._velocity.y = this._jumpForce;
-      this._isGrounded = false;
-    }
-
-    // Execute movement
-    const displacement = new Vector3();
-    Vector3.scale(this._velocity, deltaTime, displacement);
-    const collisionFlags = this._controller.move(displacement, 0, deltaTime);
-
-    // Update ground status
-    this._isGrounded = (collisionFlags & ControllerCollisionFlag.Down) !== 0;
-    if (this._isGrounded) {
-      this._velocity.y = 0;
-    }
+    const flags = this.controller.move(step, 0, deltaTime);
+    this.grounded = (flags & ControllerCollisionFlag.Down) !== 0;
+    if (this.grounded || (flags & ControllerCollisionFlag.Up)) this.verticalSpeed = 0;
   }
 }
 ```

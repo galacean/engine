@@ -49,7 +49,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Motion Limits
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  
-  Whether to enable angle limits. When enabled, the rotation range of the hinge can be limited.
+  Angle limits apply when `useLimits` is true and `limits` is assigned.
 
 - [**limits**](/apis/core/#HingeJoint-limits)  
   Sets the rotation range of the hinge:
@@ -66,7 +66,7 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 
 ### Motor Drive
 - [**useMotor**](/apis/core/#HingeJoint-useMotor)  
-  Whether to enable the motor function. When enabled, the hinge can be actively driven to rotate.
+  The motor drives the hinge when `useMotor` is true and `motor` is assigned.
 
 - [**motor**](/apis/core/#HingeJoint-motor)  
   Motor parameter settings:
@@ -105,10 +105,10 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 ### Basic Usage
 
 ```typescript
-// Add Hinge Joint component
-const hingeJoint = entity.addComponent(HingeJoint);
+import { HingeJoint, Rigidbody } from "@galacean/engine";
 
-// Set the connected object
+// targetEntity is another entity with a Rigidbody.
+const hingeJoint = entity.addComponent(HingeJoint);
 hingeJoint.connectedBody = targetEntity.getComponent(Rigidbody);
 
 // Rotate around the joint's local Y axis.
@@ -118,6 +118,8 @@ hingeJoint.axis.set(0, 1, 0);
 ### Motion Limits
 
 ```typescript
+import { JointLimits } from "@galacean/engine";
+
 // Enable angle limits
 hingeJoint.useLimits = true;
 hingeJoint.limits = new JointLimits();
@@ -134,6 +136,8 @@ hingeJoint.limits.damping = 0.2;    // Damping coefficient
 ### Motor Drive
 
 ```typescript
+import { JointMotor } from "@galacean/engine";
+
 // Enable motor
 hingeJoint.useMotor = true;
 hingeJoint.motor = new JointMotor();

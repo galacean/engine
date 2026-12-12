@@ -84,6 +84,8 @@ Constraint solving is the process used by the physics engine to resolve collisio
 - [**constraints**](/apis/core/#Rigidbody-constraints)\
   Freezes motion along specific axes. Position and rotation can be locked separately on the world X, Y and Z axes.
   ```typescript
+  import { RigidbodyConstraints } from "@galacean/engine";
+
   // Lock Y-axis position and all rotations
   rigidbody.constraints =
     RigidbodyConstraints.FreezePositionY |
@@ -123,6 +125,8 @@ rigidbody.useGravity = true;
 rigidbody.isKinematic = false;
 ```
 
+The following scripts are independent examples. Add a `Rigidbody` to the same entity before attaching each script so the body is available in `onAwake`.
+
 ### Motion Control
 
 Apply sustained force and torque in `onPhysicsUpdate()` to use the fixed physics timestep.
@@ -134,10 +138,10 @@ class PhysicsController extends Script {
   private static readonly _force = new Vector3(0, 0, 10);
   private static readonly _torque = new Vector3(0, 10, 0);
 
-  private _rigidbody: Rigidbody;
+  private _rigidbody!: Rigidbody;
 
   onAwake() {
-    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody = this.entity.getComponent(Rigidbody)!;
     this._rigidbody.linearDamping = 0.1;
     this._rigidbody.angularDamping = 0.1;
     this._rigidbody.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
@@ -161,17 +165,17 @@ class PhysicsController extends Script {
 import { Rigidbody, Script, Vector3 } from "@galacean/engine";
 
 class Elevator extends Script {
-  private _rigidbody: Rigidbody;
+  private _rigidbody!: Rigidbody;
   private _position = new Vector3();
   private _elapsedTime = 0;
 
   onAwake() {
-    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody = this.entity.getComponent(Rigidbody)!;
     this._rigidbody.isKinematic = true;
   }
 
   onPhysicsUpdate() {
-    this._elapsedTime += this.scene.physics.fixedTimeStep;
+    this._elapsedTime += this.scene!.physics.fixedTimeStep;
     this._rigidbody.move(this._position.set(0, Math.sin(this._elapsedTime) * 2, 0));
   }
 }
@@ -183,10 +187,10 @@ class Elevator extends Script {
 import { Keys, Rigidbody, Script } from "@galacean/engine";
 
 class SleepController extends Script {
-  private _rigidbody: Rigidbody;
+  private _rigidbody!: Rigidbody;
 
   onAwake() {
-    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody = this.entity.getComponent(Rigidbody)!;
     this._rigidbody.sleepThreshold = 0.005;
   }
 

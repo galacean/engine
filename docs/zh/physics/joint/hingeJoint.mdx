@@ -49,7 +49,7 @@ label: Physics
 
 ### 运动限制
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  
-  是否启用角度限制。启用后可以限制铰链的转动范围。
+  `useLimits` 为 `true` 且已指定 `limits` 时，角度限制才生效。
 
 - [**limits**](/apis/core/#HingeJoint-limits)  
   设置铰链的转动范围：
@@ -66,7 +66,7 @@ PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区
 
 ### 马达驱动
 - [**useMotor**](/apis/core/#HingeJoint-useMotor)  
-  是否启用马达功能。启用后可以主动驱动铰链转动。
+  `useMotor` 为 `true` 且已指定 `motor` 时，马达才会驱动铰链。
 
 - [**motor**](/apis/core/#HingeJoint-motor)  
   马达的参数设置：
@@ -105,10 +105,10 @@ PhysX 求解时把两个角度端点分别限制在 −360° 到 360° 的开区
 ### 基础使用
 
 ```typescript
-// 添加铰链关节组件
-const hingeJoint = entity.addComponent(HingeJoint);
+import { HingeJoint, Rigidbody } from "@galacean/engine";
 
-// 设置连接对象
+// targetEntity 是已有刚体的另一实体。
+const hingeJoint = entity.addComponent(HingeJoint);
 hingeJoint.connectedBody = targetEntity.getComponent(Rigidbody);
 
 // 绕关节的局部 Y 轴旋转。
@@ -118,6 +118,8 @@ hingeJoint.axis.set(0, 1, 0);
 ### 运动限制
 
 ```typescript
+import { JointLimits } from "@galacean/engine";
+
 // 启用角度限制
 hingeJoint.useLimits = true;
 hingeJoint.limits = new JointLimits();
@@ -134,6 +136,8 @@ hingeJoint.limits.damping = 0.2;    // 阻尼系数
 ### 马达驱动
 
 ```typescript
+import { JointMotor } from "@galacean/engine";
+
 // 启用马达
 hingeJoint.useMotor = true;
 hingeJoint.motor = new JointMotor();

@@ -5,302 +5,68 @@ type: Physics
 label: Physics
 ---
 
-Overlap Detection is a physics engine feature used to detect all overlapping colliders within a specified region. Unlike [shape casting](/en/docs/physics/query/sweep) which performs dynamic detection along a direction, overlap detection checks for all objects overlapping with a specified geometric shape at a static position.
+Use overlap queries to find which colliders occupy a region right now, for example to test a building site or find characters in range. Use [shape casting](/en/docs/physics/query/sweep) to test for obstacles along a path.
 
-## Overview
-
-Galacean Physics Engine provides three overlap detection functions:
-
-- **overlapBoxAll** - Box Overlap: Detects all colliders overlapping with a cubic region
-- **overlapSphereAll** - Sphere Overlap: Detects all colliders overlapping with a spherical region
-- **overlapCapsuleAll** - Capsule Overlap: Detects all colliders overlapping with a capsule region
+All three methods return `Collider[]` in unspecified order. One entity can have several colliders, and a Rigidbody can own colliders on multiple children. **The hit count can exceed the number of characters.**
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*VDrBSajmuW8AAAAAWeAAAAgAesJ_AQ/original" />
 
-## Use Cases
+The examples use a `scene` with [physics enabled](/en/docs/physics/overall). Supply centers in world space and dimensions in world units. Queries include all [collision layers](/en/docs/physics/collider/collisionLayer) by default.
 
-Common applications of overlap detection in game development:
+## Box overlap (overlapBoxAll)
 
-- **Area Triggers** - Detect all objects entering specific regions
-- **Explosion Damage Calculation** - Determine all targets within explosion range
-- **Collectible Item Detection** - Check for collectible items around the player
-- **AI Perception Systems** - Implement enemy vision or hearing range detection
-- **Building System Validation** - Check if construction areas are occupied by other objects
-- **Area Attack Validation** - Calculate the effective range of skills or spells
-
-## Box Overlap Detection (overlapBoxAll)
-
-Detects all colliders overlapping with a specified cubic region.
-
-### Function Signature
+[`overlapBoxAll`](/apis/core/#PhysicsScene-overlapBoxAll) takes half the size along each box axis. This example checks a 3 × 2 × 3 building site rotated 45° around Y. Omit the rotation for a world-aligned box.
 
 ```typescript
-overlapBoxAll(
-  center: Vector3,
-  halfExtents: Vector3,
-  orientation: Quaternion = new Quaternion(),
-  layerMask: Layer = Layer.Everything,
-  colliders: Collider[] = []
-): Collider[]
+import { Layer, Quaternion, Vector3 } from "@galacean/engine";
+
+const center = new Vector3(5, 1, 3);
+const halfExtents = new Vector3(1.5, 1, 1.5);
+const rotation = new Quaternion();
+Quaternion.rotationY(Math.PI / 4, rotation);
+const obstacles = scene.physics.overlapBoxAll(center, halfExtents, rotation, Layer.Layer1);
+const canBuild = obstacles.length === 0;
+console.log(canBuild, obstacles.map(collider => collider.entity.name));
 ```
 
-### Usage Examples
+## Sphere overlap (overlapSphereAll)
+
+[`overlapSphereAll`](/apis/core/#PhysicsScene-overlapSphereAll) works for proximity checks and item collection. If each character has one Rigidbody, count its entity only once. For colliders without a body, count their own entity.
 
 ```typescript
-import { Vector3, Quaternion, Layer, Collider } from "@galacean/engine";
+import { Entity, Layer, Vector3 } from "@galacean/engine";
 
-// Get physics scene
-const physicsScene = scene.physics;
-
-// Example 1: Basic overlap detection
-const center = new Vector3(0, 0, 0);
-const halfExtents = new Vector3(2, 1, 2); // Box half-size
-
-const allOverlapping = physicsScene.overlapBoxAll(center, halfExtents);
-console.log(`Detected ${allOverlapping.length} overlapping objects`);
-
-allOverlapping.forEach((collider, index) => {
-  console.log(`${index + 1}. ${collider.entity.name}`);
-});
-
-// Example 2: Building system - check if area is occupied
-const buildCenter = new Vector3(5, 0, 3);
-const buildSize = new Vector3(1.5, 1, 1.5);
-const buildingLayerMask = Layer.Layer0 | Layer.Layer1; // Use actual existing layers
-
-const obstacleColliders: Collider[] = [];
-const obstacles = physicsScene.overlapBoxAll(
-  buildCenter,
-  buildSize,
-  new Quaternion(), // Use new quaternion instance instead of non-existent IDENTITY
-  buildingLayerMask,
-  obstacleColliders
-);
-
-if (obstacles.length === 0) {
-  console.log("Area is free, can build");
-  placeBuildingAt(buildCenter);
-} else {
-  console.log("Area is occupied, cannot build");
-  obstacles.forEach((collider) => {
-    console.log(`Obstacle: ${collider.entity.name}`);
-  });
+const targets = new Set<Entity>();
+const nearby = scene.physics.overlapSphereAll(new Vector3(0, 1, 0), 5, Layer.Layer2);
+for (const collider of nearby) {
+  targets.add(collider.attachedRigidbody?.entity ?? collider.entity);
 }
-
-// Example 3: Rotated box detection
-const rotatedOrientation = new Quaternion();
-Quaternion.rotationY(Math.PI / 4, rotatedOrientation); // Use correct API
-const rotatedOverlap = physicsScene.overlapBoxAll(center, halfExtents, rotatedOrientation, Layer.Everything);
+console.log(targets.size);
 ```
 
-## Sphere Overlap Detection (overlapSphereAll)
+## Capsule overlap (overlapCapsuleAll)
 
-Detects all colliders overlapping with a specified spherical region.
-
-### Function Signature
+[`overlapCapsuleAll`](/apis/core/#PhysicsScene-overlapCapsuleAll) defaults to the Y axis. Height includes both caps. A height at or below the diameter produces a sphere of the same radius. This example checks a portal with an upright capsule.
 
 ```typescript
-overlapSphereAll(
-  center: Vector3,
-  radius: number,
-  layerMask: Layer = Layer.Everything,
-  colliders: Collider[] = []
-): Collider[]
-```
+import { Layer, Quaternion, Vector3 } from "@galacean/engine";
 
-### Usage Examples
-
-```typescript
-// Example 1: Explosion damage detection
-const explosionCenter = new Vector3(0, 1, 0);
-const explosionRadius = 5.0;
-const targetLayer = Layer.Layer0; // Use actual existing layer
-
-const affectedTargets = physicsScene.overlapSphereAll(explosionCenter, explosionRadius, targetLayer);
-
-affectedTargets.forEach((collider) => {
-  const entity = collider.entity;
-  const distance = Vector3.distance(explosionCenter, entity.transform.position);
-  const damage = calculateExplosionDamage(distance, explosionRadius);
-
-  console.log(`${entity.name} takes ${damage} explosion damage`);
-  applyDamage(entity, damage);
-});
-
-// Example 2: Collectible item system
-const playerPosition = new Vector3(2, 0, 1);
-const collectRadius = 1.5;
-const itemLayer = Layer.Layer2; // Use actual existing layer
-
-const collectibleItems = physicsScene.overlapSphereAll(playerPosition, collectRadius, itemLayer);
-
-collectibleItems.forEach((collider) => {
-  const item = collider.entity;
-  console.log(`Collected item: ${item.name}`);
-  collectItem(item);
-});
-
-// Example 3: AI perception system
-class AIPerception {
-  private readonly _detectedColliders: Collider[] = [];
-
-  checkVisionRange(aiPosition: Vector3, visionRadius: number): Entity[] {
-    this._detectedColliders.length = 0;
-
-    const detectedColliders = physicsScene.overlapSphereAll(
-      aiPosition,
-      visionRadius,
-      Layer.Layer0 | Layer.Layer1, // Use actual layer combination
-      this._detectedColliders
-    );
-
-    return detectedColliders.map((collider) => collider.entity);
-  }
+const portal = new Vector3(10, 1.25, 5);
+const hits = scene.physics.overlapCapsuleAll(portal, 0.8, 2.5, new Quaternion(), Layer.Layer0);
+for (const collider of hits) {
+  console.log(collider.entity.name);
 }
 ```
 
-## Capsule Overlap Detection (overlapCapsuleAll)
+## Reuse the output array
 
-Detects all colliders overlapping with a specified capsule region, particularly suitable for humanoid character range detection.
-
-### Function Signature
+Pass an array last to overwrite and return the same array. There is no need to clear it first. A miss leaves it empty. Use `slice()` before the next query to keep the list. Entries refer to scene colliders, unlike the [temporary hit data from `raycastAll`](/en/docs/physics/query/raycast#all-hits-and-result-reuse).
 
 ```typescript
-overlapCapsuleAll(
-  center: Vector3,
-  radius: number,
-  height: number,
-  orientation: Quaternion = new Quaternion(),
-  layerMask: Layer = Layer.Everything,
-  colliders: Collider[] = []
-): Collider[]
-```
+import { Collider, Layer, Scene, Vector3 } from "@galacean/engine";
 
-### Usage Examples
-
-```typescript
-// Example 1: Character attack range detection
-const characterCenter = new Vector3(0, 1, 0);
-const attackRadius = 1.0;
-const attackHeight = 4.0;
-const upright = new Quaternion();
-const enemyLayer = Layer.Layer3; // Use actual existing layer
-
-const attackTargets = physicsScene.overlapCapsuleAll(characterCenter, attackRadius, attackHeight, upright, enemyLayer);
-
-if (attackTargets.length > 0) {
-  console.log(`Attack hit ${attackTargets.length} targets`);
-  attackTargets.forEach((collider) => {
-    const enemy = collider.entity;
-    applyMeleeDamage(enemy, 50);
-  });
-}
-
-// Example 2: Portal detection
-const portalCenter = new Vector3(10, 0, 5);
-const portalRadius = 0.8;
-const portalHeight = 2.5;
-const characterLayer = Layer.Layer0; // Use actual existing layer
-
-const charactersInPortal = physicsScene.overlapCapsuleAll(
-  portalCenter,
-  portalRadius,
-  portalHeight,
-  upright,
-  characterLayer
-);
-
-charactersInPortal.forEach((collider) => {
-  const character = collider.entity;
-  console.log(`${character.name} entered portal`);
-  teleportCharacter(character, destinationPosition);
-});
-
-// Example 3: Elevator detection system
-class ElevatorDetector {
-  private readonly _passengersBuffer: Collider[] = [];
-
-  detectPassengers(elevatorCenter: Vector3): Entity[] {
-    this._passengersBuffer.length = 0;
-
-    const passengers = physicsScene.overlapCapsuleAll(
-      elevatorCenter,
-      1.2, // Capsule radius
-      4.4, // Total capsule height
-      upright,
-      Layer.Layer0 | Layer.Layer4, // Use actual layer combination
-      this._passengersBuffer
-    );
-
-    return passengers.map((collider) => collider.entity);
-  }
+const results: Collider[] = [];
+function countNearbyColliders(scene: Scene, center: Vector3): number {
+  return scene.physics.overlapSphereAll(center, 10, Layer.Layer0 | Layer.Layer1, results).length;
 }
 ```
-
-## Parameter Description
-
-### Common Parameters
-
-- **center** - Center position of the detection region (world coordinates)
-- **layerMask** - Layer mask for filtering specific collider layers (defaults to `Layer.Everything`)
-- **colliders** - Optional output array for storing results to avoid memory allocation
-
-### Shape-Specific Parameters
-
-- **halfExtents** (overlapBoxAll) - Half-size of the box
-- **radius** (overlapSphereAll/overlapCapsuleAll) - Radius of the sphere/capsule
-- **height** (overlapCapsuleAll) - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere of `radius`.
-- **orientation** (overlapBoxAll/overlapCapsuleAll) - Shape rotation (defaults to no rotation; a capsule's default local long axis is Y)
-
-## Return Values
-
-All detection functions return a `Collider[]` array containing all overlapping Colliders.
-
-## Performance Optimization Tips
-
-1. **Reuse Result Arrays** - Use pre-allocated arrays to avoid garbage collection
-2. **Use Layer Masks Wisely** - Filter only relevant collider layers through `layerMask`
-3. **Choose Appropriate Detection Shapes** - Select the simplest geometric shape based on actual needs
-4. **Avoid Frequent Calls** - Perform detection at appropriate intervals rather than every frame
-
-```typescript
-// Performance optimization example
-class OverlapDetector {
-  private static readonly _resultBuffer: Collider[] = [];
-  private static readonly _targetLayer = Layer.Layer0 | Layer.Layer3;
-
-  static detectTargetsInRange(center: Vector3, radius: number): Entity[] {
-    // Clear reused array
-    this._resultBuffer.length = 0;
-
-    // Use pre-allocated array and layer filtering
-    const colliders = physicsScene.overlapSphereAll(center, radius, this._targetLayer, this._resultBuffer);
-
-    // Convert to entity array
-    return colliders.map((collider) => collider.entity);
-  }
-}
-
-// Usage example
-const nearbyTargets = OverlapDetector.detectTargetsInRange(playerPosition, 10.0);
-```
-
-## Important Notes
-
-1. **World Coordinate System** - All position parameters are based on world coordinates
-2. **Collider Requirements** - Only entities with [collider components](/en/docs/physics/collider/overview) can be detected
-3. **Static Detection** - Overlap detection is instantaneous and doesn't consider object motion
-4. **Result Order** - The order of detection results is non-deterministic and shouldn't be relied upon
-5. **Layer Mask Usage** - Use actual existing layer enum values (Layer.Layer0 to Layer.Layer31) for layer filtering
-
-## Differences from Shape Casting
-
-| Feature          | Overlap Detection            | Shape Casting                       |
-| ---------------- | ---------------------------- | ----------------------------------- |
-| Detection Method | Static region detection      | Dynamic directional casting         |
-| Return Results   | All overlapping objects      | First collision object              |
-| Use Cases        | Area triggers, range attacks | Movement prediction, path detection |
-| Performance Cost | Medium                       | Medium                              |
-| Result Count     | Multiple                     | Single                              |
-
-Overlap detection provides powerful support for area-based game logic, particularly suitable for implementing triggers, range attacks, collection systems, and other functionality. Combined with appropriate performance optimization strategies, it can efficiently handle complex spatial query requirements.

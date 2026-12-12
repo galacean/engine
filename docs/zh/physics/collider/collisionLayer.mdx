@@ -12,6 +12,8 @@ label: Physics
 每个[碰撞器](/docs/physics/collider/overview)都可以被分配到一个碰撞层。引擎提供了 32 个碰撞层（Layer0 到 Layer31），每个碰撞器只能属于一个碰撞层。
 
 ```typescript
+import { Layer } from "@galacean/engine";
+
 // 设置碰撞器到 Layer1
 collider.collisionLayer = Layer.Layer1;
 ```
@@ -21,6 +23,8 @@ collider.collisionLayer = Layer.Layer1;
 碰撞层之间的碰撞关系可以使用 [PhysicsScene](/apis/core/#PhysicsScene) 的 `setColliderLayerCollision` 方法来设置两个碰撞层之间是否可以发生碰撞：
 
 ```typescript
+import { Layer } from "@galacean/engine";
+
 // 禁用 Layer1 和 Layer2 之间的碰撞
 scene.physics.setColliderLayerCollision(Layer.Layer1, Layer.Layer2, false);
 
@@ -36,4 +40,5 @@ console.log(scene.physics.getColliderLayerCollision(Layer.Layer1, Layer.Layer2))
 1. 每个碰撞器只能属于一个碰撞层
 2. 默认情况下，所有碰撞层之间都可以发生碰撞
 3. 碰撞层设置会同时影响物理碰撞和触发器事件
-4. 内置 3D 指针拾取（`PhysicsPointerEventEmitter`）当前默认复用活动相机的 `cullingMask` 作为物理查询 `layerMask`；需要响应点击或悬停交互的碰撞器应放在相机 `cullingMask` 包含的层中。
+4. 场景查询用 `layerMask` 筛选 `collider.collisionLayer`，与渲染用的 `entity.layer` 分开设置。`setColliderLayerCollision` 控制两层之间的模拟关系，不会把某一层从查询中排除。
+5. [3D 触控拾取](/docs/input/pointer/#触控回调)使用相机的 `cullingMask` 作为查询掩码。物体看得见却点不到时，检查掩码是否包含碰撞器的层。

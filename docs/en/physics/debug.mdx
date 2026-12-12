@@ -5,11 +5,19 @@ type: Physics
 label: Physics
 ---
 
-Physical colliders are composed of basic physical shapes, including spheres, boxes, capsules, and infinite planes. In practical applications, these collider shapes rarely align perfectly with the rendered objects, which creates significant challenges for visual debugging.
+If a visible object cannot be picked, inspect the [colliders](/en/docs/physics/collider/overview) on the entity and its descendants. This example lists each collider's entity, collision layer and owning Rigidbody. One entity can have several colliders, and `getComponent` returns only the first.
 
-We provide a lightweight [auxiliary lines tool](https://github.com/galacean/engine-toolkit/tree/main/packages/auxiliary-lines), which draws wireframes according to the physics component configuration to assist in configuring and debugging physics components.
-It's very easy to use - just mount the `WireframeManager` script and set its association with various physics components, or directly associate it with nodes:
 ```typescript
-const wireframe = rootEntity.addComponent(WireframeManager);
-wireframe.addCollideWireframe(collider);
+import { Collider } from "@galacean/engine";
+
+const colliders = entity.getComponentsIncludeChildren(Collider, []);
+for (const collider of colliders) {
+  console.log(collider.entity.name, collider.enabled, collider.collisionLayer, collider.attachedRigidbody);
+}
 ```
+
+Use the [screen picking example](/en/docs/physics/query/raycast#pick-from-the-screen) to see which entity the ray actually hits.
+
+- On a miss, check [physics initialization](/en/docs/physics/overall), the enabled state of the collider and its body, and the [camera mask and collision layer](/en/docs/physics/collider/collisionLayer).
+- For a child collider, [pointer callbacks](/en/docs/input/pointer/#touch-callbacks) go to the child. [Collision events](/en/docs/physics/collider/event) go to the owning Rigidbody entity. Without a body, both go to the collider entity.
+- For wireframes, check that your [auxiliary lines tool](https://github.com/galacean/engine-toolkit/tree/main/packages/auxiliary-lines) supports standalone collider components. Versions that read `collider.shapes` are incompatible.

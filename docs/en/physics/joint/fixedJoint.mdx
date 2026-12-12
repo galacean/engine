@@ -59,9 +59,10 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 ### Basic Usage
 
 ```typescript
-// Add fixed joint component
-const fixedJoint = entity.addComponent(FixedJoint);
+import { FixedJoint, Rigidbody } from "@galacean/engine";
 
+// targetEntity is another entity with a Rigidbody.
+const fixedJoint = entity.addComponent(FixedJoint);
 fixedJoint.connectedBody = targetEntity.getComponent(Rigidbody);
 
 // Coordinates in the joint's own Rigidbody space.

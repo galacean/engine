@@ -84,6 +84,8 @@ label: Physics
 - [**constraints**](/apis/core/#Rigidbody-constraints)\
   可以分别锁定物体沿世界 X、Y、Z 轴的平移和旋转。
   ```typescript
+  import { RigidbodyConstraints } from "@galacean/engine";
+
   // 锁定沿 Y 轴的移动和绕各轴的旋转。
   rigidbody.constraints =
     RigidbodyConstraints.FreezePositionY |
@@ -123,6 +125,8 @@ rigidbody.useGravity = true;
 rigidbody.isKinematic = false;
 ```
 
+以下脚本示例相互独立。先在同一实体添加 `Rigidbody`，再挂载脚本，这样在 `onAwake` 中就能取得刚体。
+
 ### 运动控制
 
 在 `onPhysicsUpdate()` 中施加持续力和扭矩，使它们随固定物理步更新。
@@ -134,10 +138,10 @@ class PhysicsController extends Script {
   private static readonly _force = new Vector3(0, 0, 10);
   private static readonly _torque = new Vector3(0, 10, 0);
 
-  private _rigidbody: Rigidbody;
+  private _rigidbody!: Rigidbody;
 
   onAwake() {
-    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody = this.entity.getComponent(Rigidbody)!;
     this._rigidbody.linearDamping = 0.1;
     this._rigidbody.angularDamping = 0.1;
     this._rigidbody.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
@@ -161,17 +165,17 @@ class PhysicsController extends Script {
 import { Rigidbody, Script, Vector3 } from "@galacean/engine";
 
 class Elevator extends Script {
-  private _rigidbody: Rigidbody;
+  private _rigidbody!: Rigidbody;
   private _position = new Vector3();
   private _elapsedTime = 0;
 
   onAwake() {
-    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody = this.entity.getComponent(Rigidbody)!;
     this._rigidbody.isKinematic = true;
   }
 
   onPhysicsUpdate() {
-    this._elapsedTime += this.scene.physics.fixedTimeStep;
+    this._elapsedTime += this.scene!.physics.fixedTimeStep;
     this._rigidbody.move(this._position.set(0, Math.sin(this._elapsedTime) * 2, 0));
   }
 }
@@ -183,10 +187,10 @@ class Elevator extends Script {
 import { Keys, Rigidbody, Script } from "@galacean/engine";
 
 class SleepController extends Script {
-  private _rigidbody: Rigidbody;
+  private _rigidbody!: Rigidbody;
 
   onAwake() {
-    this._rigidbody = this.entity.getComponent(Rigidbody);
+    this._rigidbody = this.entity.getComponent(Rigidbody)!;
     this._rigidbody.sleepThreshold = 0.005;
   }
 

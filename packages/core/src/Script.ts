@@ -68,7 +68,7 @@ export class Script extends Component {
   onEndRender(camera: Camera): void {}
 
   /**
-   * Called before physics calculations, the number of times is related to the physical update frequency.
+   * Called before each fixed physics step. A rendered frame may contain zero or more steps.
    */
   onPhysicsUpdate(): void {}
 
@@ -95,23 +95,23 @@ export class Script extends Component {
   onTriggerStay(other: Collider, self: Collider): void {}
 
   /**
-   * Called when the collision enter.
-   * @param other - The Collision data associated with this collision event
-   * @remarks The Collision data will be invalid after this call, you should copy the data if needed.
+   * Called when contact begins.
+   * @param other - Contact data for the receiving collider and the other collider
+   * @remarks The physics scene reuses this object. Copy any values you need after the callback.
    */
   onCollisionEnter(other: Collision): void {}
 
   /**
-   * Called when the collision exit.
-   * @param other - The Collision data associated with this collision event
-   * @remarks The Collision data will be invalid after this call, you should copy the data if needed.
+   * Called when contact ends.
+   * @param other - Contact data for the receiving collider and the other collider
+   * @remarks The physics scene reuses this object. Copy any values you need after the callback.
    */
   onCollisionExit(other: Collision): void {}
 
   /**
-   * Called when the collision stay.
-   * @param other - The Collision data associated with this collision event
-   * @remarks The Collision data will be invalid after this call, you should copy the data if needed.
+   * Called when contact persists across physics steps.
+   * @param other - Contact data for the receiving collider and the other collider
+   * @remarks The physics scene reuses this object. Copy any values you need after the callback.
    */
   onCollisionStay(other: Collision): void {}
 
@@ -128,43 +128,49 @@ export class Script extends Component {
   onPointerUp(eventData: PointerEventData): void {}
 
   /**
-   * Called when this entity receives both the pointer press and release for a click.
+   * Called when the press and release hit the same entity.
+   * @remarks In UI, each entity common to the press and release paths receives a click.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerClick(eventData: PointerEventData): void {}
 
   /**
-   * Called when this entity joins the pointer's hit path.
+   * Called when the pointer enters this entity.
+   * @remarks Physics sends Enter only to the hit collider's entity, even if a parent owns the Rigidbody.
+   * UI requires no collider. Enter goes to entities added to the path from the hit element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerEnter(eventData: PointerEventData): void {}
 
   /**
-   * Called when this entity leaves the pointer's hit path.
+   * Called when the pointer leaves this entity.
+   * @remarks For physics, only the previous collider's entity receives Exit when the ray misses or hits another entity.
+   * UI sends Exit to entities that leave the path from the hit element to the root canvas.
+   * Moving directly between siblings keeps their common ancestors on the path.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerExit(eventData: PointerEventData): void {}
 
   /**
-   * This function will be called when the pointer is pressed on the collider.
+   * Called when a pointer press starts a drag on this entity.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerBeginDrag(eventData: PointerEventData): void {}
 
   /**
-   *  When a drag collision occurs on the pointer, this function will be called every time it moves.
+   * Called on the original drag target when the pointer moves, even outside the target.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDrag(eventData: PointerEventData): void {}
 
   /**
-   *  When dragging ends, this function will be called (Dragged object).
+   * Called on the original drag target on release, cancellation, or leaving the input area.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerEndDrag(eventData: PointerEventData): void {}
 
   /**
-   *  When dragging ends, this function will be called (Receiving object).
+   * Called on the target under the pointer at release.
    * @param eventData - The pointer event data that triggered this callback
    */
   onPointerDrop(eventData: PointerEventData): void {}

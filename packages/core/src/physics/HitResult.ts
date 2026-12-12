@@ -6,7 +6,7 @@ import { Collider } from "./collider/Collider";
  * The hit data written by a raycast or shape cast.
  */
 export class HitResult {
-  /** The entity that was hit. */
+  /** The hit collider's own entity, which may be a child of the Rigidbody entity. Null on a miss. */
   entity: Entity | null = null;
   /** The distance the ray or cast shape traveled before impact, in world units. */
   distance: number = 0;
@@ -14,6 +14,6 @@ export class HitResult {
   point: Vector3 = new Vector3();
   /** The surface normal at the impact point, in world space. */
   normal: Vector3 = new Vector3();
-  /** The collider that was hit. */
+  /** The collider that was hit, or null on a miss. */
   collider: Collider | null = null;
 }

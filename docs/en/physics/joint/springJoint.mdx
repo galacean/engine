@@ -79,10 +79,10 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 ### Basic Usage
 
 ```typescript
-// Add Spring Joint component
-const springJoint = entity.addComponent(SpringJoint);
+import { SpringJoint, Rigidbody } from "@galacean/engine";
 
-// Set the connected object
+// targetEntity is another entity with a Rigidbody.
+const springJoint = entity.addComponent(SpringJoint);
 springJoint.connectedBody = targetEntity.getComponent(Rigidbody);
 
 // Set distance range

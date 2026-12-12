@@ -18,7 +18,7 @@ A Collider ([Collider](/apis/core/#Collider)) is a component that gives an Entit
 
 ## Static or Simulated
 
-Whether a Collider moves with physics is decided by the hierarchy, not by the Collider itself:
+The hierarchy determines which Rigidbody owns a Collider. A `CharacterController` moves independently, always has a null `attachedRigidbody` and cannot be a trigger.
 
 - **Static**: a Collider without a [Rigidbody](/en/docs/physics/collider/rigidbody) on its Entity or any ancestor is static. It follows its own Entity; changing the Entity's transform moves (teleports) it.
 - **Owned by a Rigidbody**: the nearest Rigidbody on the Collider's Entity or its ancestors owns the Collider, and the Collider moves with that Rigidbody. `collider.attachedRigidbody` returns this owner, or `null` for a static Collider.
@@ -35,7 +35,7 @@ To build a compound shape, add several Collider components to the same Entity, o
 | Disable the owning Rigidbody | The Rigidbody and all the Colliders it owns leave simulation and queries; they do **not** become static. Their `enabled` values are unchanged |
 | Remove (destroy) the owning Rigidbody | The Colliders it owned become static, or join the next Rigidbody further up the hierarchy |
 
-Component changes are collected and applied in one pass before each simulation step and before each query (raycast, shape cast, overlap), so the order in which you add or enable components does not matter.
+Before each physics step or scene query, the engine updates collider ownership. You can add a collider before its Rigidbody and query it as part of that body on the next call.
 
 ## Shared Properties
 
@@ -92,9 +92,25 @@ PlaneCollider has no shape properties. It is an infinite plane facing the Entity
 
 ## Physics Material
 
-- [**material**](/apis/core/#Collider-material): Gets or assigns a [PhysicsMaterial](/apis/core/#PhysicsMaterial) without creating or cloning one. Changes affect every Collider that references it. `null` selects the shared default material. Assigning a material that belongs to another Engine throws.
+[`collider.material`](/apis/core/#Collider-material) returns `null` when the collider uses the engine's shared default material. Reading it never creates a material. To change bounciness for just one collider, clone its assigned material or create one if it uses the default:
 
-A cloned Entity's Colliders share the original material reference; assign `collider.material.clone()` or `new PhysicsMaterial(engine)` when a Collider needs an independent material. Release materials you create with `destroy()` once no Collider uses them. The shared default material needs no manual cleanup.
+```typescript
+import { PhysicsMaterial } from "@galacean/engine";
+
+const material = collider.material?.clone() ?? new PhysicsMaterial(collider.engine);
+material.bounciness = 0.8;
+collider.material = material;
+```
+
+[Initialize physics](/en/docs/physics/overall) before creating a [PhysicsMaterial](/apis/core/#PhysicsMaterial). The engine manages the material and any copies made with `clone()`. Assigning a destroyed material or one from another engine throws.
+
+**Sharing and cleanup**
+
+Cloning an entity gives its colliders references to the same materials. Editing a shared material affects every user. Replacing it, setting it to `null` or destroying the collider releases that reference. Once unreferenced, the material can be collected by the resource manager or explicitly released with `destroy()`. The shared default needs no cleanup.
+
+**Loading files**
+
+A `.physMat` file is a JSON object. All fields in the table below are optional and use their defaults when omitted. Use numeric `PhysicsMaterialCombineMode` values (`Average` = 0, `Minimum` = 1, `Multiply` = 2, `Maximum` = 3). The resource manager caches loaded materials by URL by default. Loading again after destruction creates a new material. Scenes and prefabs use `$ref` to reference a `.physMat` entry in `refs`. Prefabs retain that dependency.
 
 | Property | Description | Default |
 | :-- | :-- | :-- |
@@ -142,6 +158,8 @@ head.addComponent(SphereCollider).radius = 0.5;
 
 ### Triggers
 
+This zone is a static trigger. Move an object with a Rigidbody and a collider into it to receive a callback during a physics step. Two static colliders do not generate events together.
+
 ```typescript
 import { BoxCollider, Collider, Script, Vector3 } from "@galacean/engine";
 
@@ -158,7 +176,7 @@ class ZoneScript extends Script {
 zone.addComponent(ZoneScript);
 ```
 
-### Physics Material
+### Sharing a Material Between Colliders
 
 ```typescript
 import { BoxCollider, PhysicsMaterial, SphereCollider } from "@galacean/engine";
@@ -192,19 +210,26 @@ Earlier versions attached shape objects to a `StaticCollider` or `DynamicCollide
 | :-- | :-- |
 | `DynamicCollider` | [`Rigidbody`](/en/docs/physics/collider/rigidbody) for rigid-body properties and motion |
 | `DynamicColliderConstraints` | `RigidbodyConstraints` |
+| `collisionDetectionMode` / `CollisionDetectionMode` | Toggle [`rigidbody.useCCD`](/apis/core/#Rigidbody-useCCD). The backend chooses the algorithm based on body type. The old modes have no one-to-one mapping |
 | `StaticCollider` | Removed: a Collider without a Rigidbody on its Entity or ancestors is static |
 | `new BoxColliderShape()` + `collider.addShape(shape)` | `entity.addComponent(BoxCollider)`; likewise `SphereCollider`, `CapsuleCollider`, `PlaneCollider`, `MeshCollider` |
 | Several shapes on one collider | Several Collider components on the same Entity, or on child Entities under the Rigidbody |
-| `removeShape()` / `clearShapes()` / `shapes` | Removed: disable or destroy the Collider component |
+| `removeShape()` / `clearShapes()` | Removed: disable or destroy the Collider component |
+| `collider.shapes` | Use `entity.getComponents(Collider, [])` for this entity. Use `getComponentsIncludeChildren` to include descendants |
 | `shape.position` | `collider.center` |
+| `shape.collider` / `shape.id` | The collider is now the component. Use `collider.entity` for its entity, `collider.attachedRigidbody` for its body and `collider.instanceId` for component identity |
+| `shape.contactOffset` | `collider.contactOffset` must round to a positive normal Float32. Zero is no longer valid |
 | `shape.rotation` | Use the Entity's or a child Entity's `Transform.rotation` |
 | `meshShape.isConvex` | `meshCollider.convex` |
 | `capsuleShape.upAxis` | `capsuleCollider.direction` |
 | `ColliderShapeUpAxis` | `CapsuleColliderDirection` |
 | `MeshColliderShapeCookingFlag` | `MeshColliderCookingFlag` |
-| `shape.material` / `shape.getInstanceMaterial()` | `collider.material` (assign `material.clone()` or `new PhysicsMaterial(engine)` for an independent material) |
+| `new PhysicsMaterial()` | `new PhysicsMaterial(engine)`. Inline `$type: "PhysicsMaterial"` receives no engine automatically. Use `$ref` to a material file in scenes and prefabs |
+| `shape.material` / `shape.getInstanceMaterial()` | `collider.material`. For a private copy, [clone or create and assign a material](#physics-material) |
+| `shape.isSceneQuery = false` | Removed. Exclude a [collision layer](/en/docs/physics/collider/collisionLayer) with each query's `layerMask`. There is no per-collider switch for all queries. Disabling the component also stops simulation |
 | `shape.isTrigger` | `collider.isTrigger` |
 | `joint.connectedCollider` | `joint.connectedBody` (a `Rigidbody` or `null`) |
+| `joint.inertiaScale` / `joint.connectedInertiaScale` | [`massScale` and `connectedMassScale`](/en/docs/physics/joint/overview) scale mass and inertia together. There is no independent inertia scale |
 | `onTriggerEnter(other: ColliderShape)` (Stay/Exit likewise) | `onTriggerEnter(other: Collider, self: Collider)` |
 | `collision.shape` | `collision.collider` (the other Collider) and `collision.selfCollider` |
 | `hitResult.shape` | `hitResult.collider` |

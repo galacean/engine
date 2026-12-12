@@ -79,10 +79,10 @@ label: Physics
 ### 基础使用
 
 ```typescript
-// 添加弹性关节组件
-const springJoint = entity.addComponent(SpringJoint);
+import { SpringJoint, Rigidbody } from "@galacean/engine";
 
-// 设置连接对象
+// targetEntity 是已有刚体的另一实体。
+const springJoint = entity.addComponent(SpringJoint);
 springJoint.connectedBody = targetEntity.getComponent(Rigidbody);
 
 // 设置距离范围

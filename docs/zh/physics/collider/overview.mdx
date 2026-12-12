@@ -18,7 +18,7 @@ label: Physics
 
 ## 静态还是受物理驱动
 
-碰撞器是否随物理运动由层级决定，而不是由碰撞器本身决定：
+普通碰撞器按层级确定归属。`CharacterController` 独立移动，不归任何刚体管理，也不能设为触发器。
 
 - **静态**：所在实体及其祖先上都没有[刚体](/docs/physics/collider/rigidbody)的碰撞器是静态的。它跟随自身实体，修改实体的变换会把它直接移动（瞬移）到新位置。
 - **归属刚体**：碰撞器所在实体或其祖先中最近的刚体拥有该碰撞器，碰撞器随该刚体运动。`collider.attachedRigidbody` 返回这个刚体，静态碰撞器返回 `null`。
@@ -35,7 +35,7 @@ label: Physics
 | 禁用所属刚体         | 刚体及其拥有的所有碰撞器退出模拟和查询；它们**不会**变成静态碰撞器，各自的 `enabled` 值不变 |
 | 移除（销毁）所属刚体 | 它拥有的碰撞器变为静态，或归属层级更上方的下一个刚体                                        |
 
-组件的改动会在每次物理模拟步进以及每次查询（射线检测、形状投射、重叠检测）之前统一应用，因此添加或启用组件的先后顺序不影响结果。
+在物理步或场景查询前，引擎会同步碰撞器与刚体的归属。先添加碰撞器再添加刚体，也能在下一次查询时命中该刚体下的碰撞器。
 
 ## 通用属性
 
@@ -92,9 +92,25 @@ PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平�
 
 ## 物理材质
 
-- [**material**](/apis/core/#Collider-material)：读取或指定一个 [PhysicsMaterial](/apis/core/#PhysicsMaterial)，不会创建或克隆材质。修改材质会影响所有引用它的碰撞器。`null` 表示使用共享默认材质。指定属于其他引擎的材质会抛出异常。
+[`collider.material`](/apis/core/#Collider-material) 为 `null` 时使用引擎共享的默认材质。读取这个属性不会创建材质。要单独调整一个碰撞器的弹性，可复制现有材质，或在使用默认材质时新建一个：
 
-克隆实体后，克隆出的碰撞器与原碰撞器共享同一个材质引用；如需独立材质，可显式赋值 `collider.material.clone()` 或 `new PhysicsMaterial(engine)`。自己创建的材质在不再被碰撞器使用后应调用 `destroy()` 释放，共享默认材质无需手动清理。
+```typescript
+import { PhysicsMaterial } from "@galacean/engine";
+
+const material = collider.material?.clone() ?? new PhysicsMaterial(collider.engine);
+material.bounciness = 0.8;
+collider.material = material;
+```
+
+先为引擎[初始化物理后端](/docs/physics/overall)。[PhysicsMaterial](/apis/core/#PhysicsMaterial) 由创建它的引擎管理，`clone()` 创建的副本仍属于同一引擎。赋给其他引擎的碰撞器或赋入已销毁的材质都会抛出异常。
+
+**共享与释放**
+
+克隆实体时，新碰撞器会引用同一份材质。修改共享材质会影响所有使用者。替换材质、设为 `null` 或销毁碰撞器会释放它持有的引用。没有引用的材质可由资源管理器回收，也可以手动调用 `destroy()`。共享默认材质无需手动释放。
+
+**加载材质文件**
+
+`.physMat` 是 JSON 对象，下表字段均可省略，未填写的字段使用默认值。组合方式使用 `PhysicsMaterialCombineMode` 的数值，`Average`、`Minimum`、`Multiply`、`Maximum` 分别为 `0`、`1`、`2`、`3`。通过资源管理器加载时，同一 URL 默认复用缓存。销毁资源后再次加载会创建新材质。场景和预制体通过 `$ref` 引用 `refs` 中的 `.physMat` 资源，预制体会保留该依赖。
 
 | 属性 | 描述 | 默认值 |
 | :-- | :-- | :-- |
@@ -142,6 +158,8 @@ head.addComponent(SphereCollider).radius = 0.5;
 
 ### 触发器
 
+这里的区域是静态触发器。让带有刚体和碰撞器的物体进入区域，即可在物理步中收到回调。两个静态碰撞器之间不会产生事件。
+
 ```typescript
 import { BoxCollider, Collider, Script, Vector3 } from "@galacean/engine";
 
@@ -158,7 +176,7 @@ class ZoneScript extends Script {
 zone.addComponent(ZoneScript);
 ```
 
-### 物理材质
+### 在碰撞器之间共享材质
 
 ```typescript
 import { BoxCollider, PhysicsMaterial, SphereCollider } from "@galacean/engine";
@@ -192,19 +210,26 @@ box.material = customMaterial;
 | :-- | :-- |
 | `DynamicCollider` | [`Rigidbody`](/docs/physics/collider/rigidbody)，管理刚体属性和运动 |
 | `DynamicColliderConstraints` | `RigidbodyConstraints` |
+| `collisionDetectionMode` / `CollisionDetectionMode` | 改用 [`rigidbody.useCCD`](/apis/core/#Rigidbody-useCCD) 开关。具体算法由物理后端根据刚体类型选择，旧枚举值无法一一映射 |
 | `StaticCollider` | 已移除：实体及其祖先上没有刚体的碰撞器就是静态的 |
 | `new BoxColliderShape()` + `collider.addShape(shape)` | `entity.addComponent(BoxCollider)`；`SphereCollider`、`CapsuleCollider`、`PlaneCollider`、`MeshCollider` 同理 |
 | 一个碰撞器上添加多个形状 | 在同一实体上添加多个碰撞器组件，或放在刚体下的子实体上 |
-| `removeShape()` / `clearShapes()` / `shapes` | 已移除：禁用或销毁碰撞器组件 |
+| `removeShape()` / `clearShapes()` | 已移除：禁用或销毁碰撞器组件 |
+| `collider.shapes` | 用 `entity.getComponents(Collider, [])` 获取当前实体上的碰撞器，包含子实体时用 `getComponentsIncludeChildren` |
 | `shape.position` | `collider.center` |
+| `shape.collider` / `shape.id` | 形状本身就是组件。用 `collider.entity` 找实体、`collider.attachedRigidbody` 找刚体、`collider.instanceId` 标识组件实例 |
+| `shape.contactOffset` | `collider.contactOffset` 必须是正的 Float32 正规数，旧值 `0` 不再有效 |
 | `shape.rotation` | 使用实体或子实体的 `Transform.rotation` |
 | `meshShape.isConvex` | `meshCollider.convex` |
 | `capsuleShape.upAxis` | `capsuleCollider.direction` |
 | `ColliderShapeUpAxis` | `CapsuleColliderDirection` |
 | `MeshColliderShapeCookingFlag` | `MeshColliderCookingFlag` |
-| `shape.material` / `shape.getInstanceMaterial()` | `collider.material`（需要独立材质时显式赋值 `material.clone()` 或 `new PhysicsMaterial(engine)`） |
+| `new PhysicsMaterial()` | `new PhysicsMaterial(engine)`。场景和预制体中的内联 `$type: "PhysicsMaterial"` 无法自动获得引擎，改用 `$ref` 引用材质文件 |
+| `shape.material` / `shape.getInstanceMaterial()` | `collider.material`。需要独立副本时，按[物理材质](#物理材质)示例复制或新建并赋回 |
+| `shape.isSceneQuery = false` | 已移除。可用[碰撞层](/docs/physics/collider/collisionLayer)和查询的 `layerMask` 排除指定层。没有单独关闭某个碰撞器全部查询的开关，禁用组件也会停止模拟 |
 | `shape.isTrigger` | `collider.isTrigger` |
 | `joint.connectedCollider` | `joint.connectedBody`（`Rigidbody` 或 `null`） |
+| `joint.inertiaScale` / `joint.connectedInertiaScale` | [`massScale` 和 `connectedMassScale`](/docs/physics/joint/overview) 同时缩放质量和转动惯量，不能单独缩放惯量 |
 | `onTriggerEnter(other: ColliderShape)`（Stay/Exit 同理） | `onTriggerEnter(other: Collider, self: Collider)` |
 | `collision.shape` | `collision.collider`（另一个碰撞器）和 `collision.selfCollider` |
 | `hitResult.shape` | `hitResult.collider` |
