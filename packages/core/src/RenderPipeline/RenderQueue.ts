@@ -61,6 +61,7 @@ export class RenderQueue {
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
+    let scissored = false;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -107,6 +108,12 @@ export class RenderQueue {
           ? undefined
           : maskManager._prepareMask(context, pipelineStageTagValue, curElement, shaderPass, j);
         if (mask === false) continue;
+        const rect = mask?.scissor;
+        if (rect || scissored) {
+          const r = rect ?? context.pixelViewport;
+          rhi.scissor(r.x, r.y, r.z, r.w);
+          scissored = !!rect;
+        }
 
         const maskMacro = mask?.shaderMacro;
         const addedMaskMacro = maskMacro != null && !compileMacros.isEnable(maskMacro);
@@ -222,6 +229,10 @@ export class RenderQueue {
       }
     }
 
+    if (scissored) {
+      const r = context.pixelViewport;
+      rhi.scissor(r.x, r.y, r.z, r.w);
+    }
     this.rendererUpdateFlag = ContextRendererUpdateFlag.None;
   }
 

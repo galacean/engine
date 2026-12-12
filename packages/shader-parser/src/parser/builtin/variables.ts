@@ -44,6 +44,8 @@ BuiltinVariable.createVariable(
 );
 
 BuiltinVariable.createVariable("gl_FragCoord", Keyword.VEC4, EShaderStage.FRAGMENT);
+BuiltinVariable.createVariable("gl_SampleID", Keyword.INT, EShaderStage.FRAGMENT);
+BuiltinVariable.createVariable("gl_SampleMask", Keyword.INT_ARRAY, EShaderStage.FRAGMENT);
 BuiltinVariable.createVariable("gl_FrontFacing", Keyword.BOOL, EShaderStage.FRAGMENT);
 BuiltinVariable.createVariable(
   "gl_FragDepth",

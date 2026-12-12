@@ -1,14 +1,19 @@
 import {
   Blitter,
   CameraClearFlags,
+  Font,
+  GLCapabilityType,
   Material,
   RenderBufferStoreAction,
+  Script,
   Shader,
+  Sprite,
   Texture2D,
+  TextureFilterMode,
   TextureFormat
 } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, UICanvas } from "@galacean/engine-ui";
+import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addImage,
@@ -166,9 +171,171 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("shares a matching multisample stencil layer only across receivers of the same clip", async () => {
+  it.each([false, true])("preserves overlapping MSAA geometry when the masked draw comes first: %s", async (first) => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
     const { gl } = f.engine._hardwareRenderer;
+    const addBlue = () => {
+      const image = addImage(f, f.ui, 64, 64);
+      image.entity.transform.setRotation(0, 0, 27);
+      image.color.set(0, 0, 1, 1);
+    };
+    if (!first) addBlue();
+    const { outer, inner } = addTwoSpriteMask(f, f.ui, 126);
+    const red = addImage(f, inner.entity, 64, 64);
+    red.entity.transform.setRotation(0, 0, 27);
+    addImage(f, inner.entity, 4, 4, 57);
+    if (first) addBlue();
+    const pixels = () => {
+      render(f);
+      const data = new Uint8Array(128 * 128 * 4);
+      gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      return data;
+    };
+    expect(gl.getParameter(gl.SAMPLES)).toBeGreaterThan(1);
+    for (const alpha of [1, 0.5]) {
+      red.color.a = alpha;
+      outer.enabled = inner.enabled = false;
+      const direct = pixels();
+      outer.enabled = inner.enabled = true;
+      const masked = pixels();
+      expect(masked.every((v, i) => v === direct[i])).toBe(true);
+    }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("keeps alpha holes and tint when the mask geometry contains every receiver", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const { outer, inner } = addTwoSpriteMask(f, f.ui, 112);
+    const stripes = new Texture2D(f.engine, 2, 1);
+    stripes.filterMode = TextureFilterMode.Point;
+    stripes.setPixelBuffer(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
+    inner.sprite = new Sprite(f.engine, stripes);
+    const image = addImage(f, inner.entity, 72, 36);
+    image.color.set(1, 0.4, 0.2, 0.75);
+    addImage(f, inner.entity, 4, 4, 40);
+    for (const size of [1, 2]) {
+      const source = new Texture2D(f.engine, size, 1);
+      source.setPixelBuffer(new Uint8Array([192, 160, 96, 128, 80, 230, 64, 160].slice(0, size * 4)));
+      image.sprite = new Sprite(f.engine, source);
+      outer.enabled = inner.enabled = false;
+      render(f);
+      const right = pixel(f, 80, 64);
+      expect(right[0]).toBeGreaterThan(0);
+      outer.enabled = inner.enabled = true;
+      render(f);
+      expect(pixel(f, 48, 64)[0]).toBe(0);
+      expect(pixel(f, 80, 64)).toEqual(right);
+    }
+  });
+
+  it("uses actual mask alpha and rechecks containment after resizing", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const { inner } = addTwoSpriteMask(f, f.ui, 116);
+    const texture = new Texture2D(f.engine, 1, 1);
+    texture.setPixelBuffer(new Uint8Array([255, 255, 255, 96]));
+    inner.sprite = new Sprite(f.engine, texture);
+    addImage(f, inner.entity, 20, 20, -24);
+    addImage(f, inner.entity, 20, 20, 24);
+    const colors = () => {
+      render(f);
+      return [40, 88].map((x) => pixel(f, x, 64)[0]);
+    };
+    expect(colors()).toEqual([0, 0]);
+    inner.alphaThreshold = 0.25;
+    expect(colors()).toEqual([255, 255]);
+    inner.mode = UIMaskMode.VisibleOutside;
+    expect(colors()).toEqual([0, 0]);
+    (inner.entity.transform as UITransform).size.set(16, 16);
+    expect(colors()).toEqual([255, 255]);
+    expect(f.engine._hardwareRenderer.gl.getError()).toBe(0);
+  });
+
+  it("preserves screen depth for shared and ordinary receivers", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true, existingDepth: true });
+    const { gl } = f.engine._hardwareRenderer;
+    class Occluder extends Script {
+      override onBeginRender() {
+        const framebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+        const write = gl.getParameter(gl.DEPTH_WRITEMASK);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.depthMask(true);
+        gl.clearDepth(0);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.clearDepth(1);
+        gl.depthMask(write);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      }
+    }
+    const { inner } = addTwoSpriteMask(f);
+    addImage(f, inner.entity, 24, 24);
+    addImage(f, inner.entity, 12, 12);
+    addImage(f, f.ui, 20, 20, 40);
+    render(f);
+    expect([pixel(f, 64, 64)[0], pixel(f, 104, 64)[0]]).toEqual([255, 255]);
+    f.root.findByName("camera")!.addComponent(Occluder);
+    render(f);
+    expect([pixel(f, 64, 64)[0], pixel(f, 104, 64)[0]]).toEqual([0, 0]);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("moves a cropped point mask shared by Image and Text without shifting the alpha transition", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const { outer, inner } = addTwoSpriteMask(f, f.ui, 44);
+    const texture = new Texture2D(f.engine, 2, 1);
+    texture.filterMode = TextureFilterMode.Point;
+    texture.setPixelBuffer(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
+    inner.sprite = new Sprite(f.engine, texture);
+    addImage(f, inner.entity, 76, 38);
+    const label = inner.entity.createChild("label").addComponent(Text);
+    // This fixture uses one canvas pixel per unit. Text lays out glyphs at 100 pixels per unit.
+    label.entity.transform.setScale(100, 100, 1);
+    (label.entity.transform as UITransform).size.set(60, 34);
+    label.font = Font.createFromOS(f.engine, "sans-serif");
+    label.text = "MMMM";
+    label.fontSize = 14;
+    label.color.set(1, 1, 0, 1);
+    const { gl } = f.engine._hardwareRenderer;
+    const pixels = new Uint8Array(44 * 34 * 4);
+    for (const x of [32, 96, 60]) {
+      outer.entity.transform.setPosition(x - 64, 0, 0);
+      render(f);
+      expect([-1, 0, 21, 22, 30].map((dx) => pixel(f, x + dx, 64)[0])).toEqual([0, 255, 255, 0, 0]);
+      gl.readPixels(x - 22, 47, 44, 34, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const green = pixels.filter((_, i) => i % 4 === 1);
+      expect(green.some((v) => v > 0)).toBe(true);
+      expect(green.every((v, i) => i % 44 >= 22 || v === 0)).toBe(true);
+    }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it("packs Inside and Outside into separate regions of the same coverage target", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const rhi = f.engine._hardwareRenderer;
+    const finish = vi.spyOn(rhi, "finishRenderTarget");
+    for (const x of [-30, 30]) {
+      const { outer, inner } = addTwoSpriteMask(f);
+      outer.entity.transform.setPosition(x, 0, 0);
+      (inner.entity.transform as UITransform).size.set(12, 12);
+      if (x > 0) inner.mode = UIMaskMode.VisibleOutside;
+      addImage(f, inner.entity, 88, 88);
+      addImage(f, inner.entity, 6, 6);
+    }
+    for (let i = 0; i < 2; i++) {
+      render(f);
+      expect([34, 49, 64, 94, 109].map((x) => pixel(f, x, 64)[0])).toEqual([255, 0, 0, 0, 255]);
+    }
+    const resolves = finish.mock.calls.filter(([target]) => target?._depthFormat === TextureFormat.Stencil);
+    if (rhi.canIUse(GLCapabilityType.sampleVariables)) {
+      expect(resolves).toHaveLength(2);
+      expect(resolves[0][0]).toBe(resolves[1][0]);
+    }
+    expect(rhi.gl.getError()).toBe(rhi.gl.NO_ERROR);
+  });
+
+  it("resolves shared mask coverage once and clips directly without sample variables", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+    const rhi = f.engine._hardwareRenderer;
+    const { gl } = rhi;
     const { outer, inner } = addTwoSpriteMask(f, f.ui, 72);
     outer.entity.transform.setRotation(0, 0, 24);
     inner.entity.transform.setRotation(0, 0, -48);
@@ -183,39 +350,49 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     const nested = addMask(inner.entity, 12, 12);
     addImage(f, nested.entity, 120, 120);
     render(f);
-    // Each receiver has its own exact clip, although both descend from the outer mask.
-    expect(blit).not.toHaveBeenCalled();
-
+    const resolves = () => finish.mock.calls.filter(([target]) => target?._depthFormat === TextureFormat.Stencil);
+    expect(resolves()).toHaveLength(0);
     shared.enabled = true;
     render(f);
-    expect(blit).toHaveBeenCalledTimes(1);
-    expect(finish).toHaveBeenCalledWith(
-      expect.objectContaining({ _depthFormat: TextureFormat.Stencil, antiAliasing: samples }),
-      RenderBufferStoreAction.Resolve,
-      RenderBufferStoreAction.Discard
-    );
-    const pixels = new Uint8Array(128 * 128 * 4);
-    gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    expect(pixels.some((v, i) => i % 4 === 0 && v > 0 && v < 255)).toBe(true);
+    expect(blit).not.toHaveBeenCalled();
+    if (rhi.canIUse(GLCapabilityType.sampleVariables)) {
+      expect(resolves()).toHaveLength(1);
+      const [target, color, depth] = resolves()[0];
+      expect([target!.antiAliasing, color, depth]).toEqual([
+        samples,
+        RenderBufferStoreAction.Resolve,
+        RenderBufferStoreAction.Discard
+      ]);
+      expect(target!.getColorTexture(0)!.format).toBe(samples <= 4 ? TextureFormat.R8_UNorm : TextureFormat.R8G8_UNorm);
+      expect(target!.width).toBeLessThan(128);
+      const pixels = new Uint8Array(128 * 128 * 4);
+      gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      expect(pixels.some((v, i) => i % 4 === 0 && v > 0 && v < 255)).toBe(true);
+    }
+    finish.mockClear();
+    const supports = rhi.canIUse.bind(rhi);
+    vi.spyOn(rhi, "canIUse").mockImplementation((cap) => cap !== GLCapabilityType.sampleVariables && supports(cap));
+    render(f);
+    expect(resolves()).toHaveLength(0);
+    expect(blit).not.toHaveBeenCalled();
     expect(pixel(f, 64, 64)[0]).toBe(255);
     expect(pixel(f, 10, 10)[0]).toBe(0);
-
-    shared.enabled = false;
-    blit.mockClear();
-    render(f);
-    expect(blit).not.toHaveBeenCalled();
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("preserves destination color and draw order between stencil groups", async () => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
+  it.each([false, true])("keeps custom blend order with MSAA %s", async (antialias) => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, {
+      antialias,
+      shaderCompiler: new ShaderCompiler()
+    });
     f.engine.sceneManager.activeScene.background.solidColor.set(1, 1, 1, 1);
 
     const left = addTwoSpriteMask(f, f.ui, 36);
     left.outer.entity.transform.setPosition(-30, 0, 0);
     addImage(f, left.inner.entity, 100, 100).color.set(0, 1, 0, 1);
+    addImage(f, left.inner.entity, 8, 8).color.set(0, 1, 0, 1);
 
-    const multiplyRed = Shader.create(`Shader "Test/OverlayMultiplyRed" {
+    const multiplyRed = Shader.create(`Shader "Test/OverlayMultiplyRed${antialias}" {
       SubShader "Default" {
         Pass "Multiply" {
           Tags { pipelineStage = "Forward" }
@@ -243,14 +420,15 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     const right = addTwoSpriteMask(f, f.ui, 36);
     right.outer.entity.transform.setPosition(30, 0, 0);
     addImage(f, right.inner.entity, 100, 100).color.set(0, 0, 1, 1);
+    addImage(f, right.inner.entity, 8, 8).color.set(0, 0, 1, 1);
 
     const blit = vi.spyOn(Blitter, "blitTexture");
     render(f);
     expect(Array.from(pixel(f, 64, 64))).toEqual([255, 0, 0, 255]);
     expect(Array.from(pixel(f, 34, 64))).toEqual([0, 0, 0, 255]);
     expect(Array.from(pixel(f, 94, 64))).toEqual([0, 0, 255, 255]);
-    expect(blit).toHaveBeenCalledTimes(2);
-    expect(blit.mock.calls[0][1]).toBe(blit.mock.calls[1][1]);
+    expect(blit).toHaveBeenCalledTimes(antialias ? 0 : 2);
+    if (!antialias) expect(blit.mock.calls[0][1]).toBe(blit.mock.calls[1][1]);
   });
 
   it("handles scaled drawing buffer, multi-canvas sort order, and zero-width recovery", async () => {

@@ -152,6 +152,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
           const { internalFormat } = GLTexture._getRenderBufferDepthFormatDetail(target._depth, gl);
           gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
           gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, target.width >> mipLevel, target.height >> mipLevel);
+          target._getStencilAttachment(mipLevel).clear();
         }
       }
 

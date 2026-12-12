@@ -1,7 +1,15 @@
-#if defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED)
+#ifdef RENDERER_UI_SAMPLE_MASK
+sampler2D renderElement_UIMaskTexture;
+vec4 renderElement_UISampleRect;
+vec2 renderElement_UISampleOffset;
+void clipUI() {
+  vec2 pixel = gl_FragCoord.xy - renderElement_UISampleRect.xy;
+  vec2 bits = texelFetch(renderElement_UIMaskTexture, ivec2(pixel + renderElement_UISampleOffset), 0).rg;
+  gl_SampleMask[0] = int(round(bits.x * 64.0)) | (int(round(bits.y * 64.0)) << 4);
+}
+#elif defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED) || defined(RENDERER_UI_ALPHA_PAIR)
 #include "ShaderLibrary/UI/MaskSampling.glsl"
-vec4 renderElement_UIFragCoordToNDC;
-#ifdef RENDERER_UI_MASK_EXTENDED
+#if defined(RENDERER_UI_MASK_EXTENDED) || defined(RENDERER_UI_ALPHA_PAIR)
 mat4 renderElement_UIExtendedPlanes[8];
 vec4 renderElement_UIExtendedUVs[8];
 sampler2D renderElement_UIExtendedTexture0;
@@ -23,6 +31,17 @@ vec4 renderElement_UIMaskSampling;
 sampler2D renderElement_UIMaskTexture;
 #endif
 
+#ifdef RENDERER_UI_ALPHA_PAIR
+// Neither outline intersects a receiver. Only the two alpha tests affect coverage.
+bool insideUISprite(int i, sampler2D tex) {
+  mat4 plane = renderElement_UIExtendedPlanes[i];
+  vec2 unitXY = (plane * uiMaskSamplePoint()).xy;
+  return sampleUIMask(tex, unitXY, renderElement_UIExtendedUVs[i], plane[3], true) == (plane[3].w > 0.0);
+}
+float uiCoverage() {
+  return float(insideUISprite(0, renderElement_UIExtendedTexture0)) * float(insideUISprite(1, renderElement_UIExtendedTexture1));
+}
+#else
 // On an edge, the inward normal chooses the same owner as single-sample stencil rasterization.
 // Allow for float roundoff in the shared sample coordinates, independent of either tile's size.
 bool insideUIEdge(float e, vec2 g, vec2 sampleTolerance) {
@@ -52,11 +71,7 @@ void clipExtendedUIPlane(int index, sampler2D tex, vec4 samplePoint, vec2 tolera
   vec4 q = plane * samplePoint;
   bool covered = insideUIQuad(plane, q, tolerance);
   if (abs(mode) == 2.0) {
-    vec2 unitXY = q.xy;
-    #ifndef CAMERA_UI_OVERLAY
-      unitXY /= (q.z == 0.0 ? 1.0 : q.z);
-    #endif
-    covered = sampleUIMask(tex, unitXY, renderElement_UIExtendedUVs[index], sampling, covered);
+    covered = sampleUIMask(tex, uiMaskUnitXY(q), renderElement_UIExtendedUVs[index], sampling, covered);
   }
   if (covered != (mode > 0.0)) discard;
 }
@@ -64,13 +79,12 @@ void clipExtendedUIPlane(int index, sampler2D tex, vec4 samplePoint, vec2 tolera
 
 // 【Mask】 Shader 裁剪核心 · 先测 3 个低开销矩形算术槽，再做 Sprite 纹理 textureLod 采样，不满足则 discard。
 void clipUI() {
-  vec3 p = vec3(gl_FragCoord.xy * renderElement_UIFragCoordToNDC.xy + renderElement_UIFragCoordToNDC.zw, 1.0);
-  vec4 samplePoint = vec4(p, 0.0);
+  vec4 samplePoint = uiMaskSamplePoint();
   #ifdef CAMERA_UI_OVERLAY
     // Canvas pixels: keep the edge tie band smaller than half a 1/256-pixel raster step.
     vec2 sampleTolerance = vec2(1.0 / 1024.0);
   #else
-    vec2 sampleTolerance = (vec2(1.0) + abs(p.xy)) * 4.7683716e-7;
+    vec2 sampleTolerance = (vec2(1.0) + abs(samplePoint.xy)) * 4.7683716e-7;
   #endif
   #ifdef RENDERER_UI_MASK_EXTENDED
     clipExtendedUIPlane(0, renderElement_UIExtendedTexture0, samplePoint, sampleTolerance);
@@ -88,13 +102,10 @@ void clipUI() {
   if (modes.z != 0.0 && insideUIQuad(renderElement_UIMaskRect2, renderElement_UIMaskRect2 * samplePoint, sampleTolerance) != (modes.z > 0.0)) discard;
   if (modes.w != 0.0) {
     vec4 q = renderElement_UIMaskSprite * samplePoint;
-    vec2 unitXY = q.xy;
-    #ifndef CAMERA_UI_OVERLAY
-      unitXY /= (q.z == 0.0 ? 1.0 : q.z);
-    #endif
-    bool covered = sampleUIMask(renderElement_UIMaskTexture, unitXY, renderElement_UIMaskUV, renderElement_UIMaskSampling, insideUIQuad(renderElement_UIMaskSprite, q, sampleTolerance));
+    bool covered = sampleUIMask(renderElement_UIMaskTexture, uiMaskUnitXY(q), renderElement_UIMaskUV, renderElement_UIMaskSampling, insideUIQuad(renderElement_UIMaskSprite, q, sampleTolerance));
     if (covered != (modes.w > 0.0)) discard;
   }
   #endif
 }
+#endif
 #endif

@@ -1,3 +1,17 @@
+vec4 renderElement_UIFragCoordToNDC;
+
+vec4 uiMaskSamplePoint() {
+  return vec4(gl_FragCoord.xy * renderElement_UIFragCoordToNDC.xy + renderElement_UIFragCoordToNDC.zw, 1.0, 0.0);
+}
+
+vec2 uiMaskUnitXY(vec4 q) {
+  #ifdef CAMERA_UI_OVERLAY
+    return q.xy;
+  #else
+    return q.xy / (q.z == 0.0 ? 1.0 : q.z);
+  #endif
+}
+
 // UV endpoints preserve the sprite's Y orientation. Only the texture lookup is inset.
 bool sampleUIMask(sampler2D tex, vec2 unitXY, vec4 uvRect, vec4 sampling, bool inBounds) {
   if (!inBounds) return false;

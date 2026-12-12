@@ -147,9 +147,11 @@ export class ShaderPass extends ShaderPart {
 
     const macroMap = ShaderPass._macroMap;
     macroMap.clear();
+    let extensions = "";
     for (let i = 0, n = shaderMacroList.length; i < n; i++) {
       const macro = shaderMacroList[i];
       macroMap.set(macro.name, macro.value ?? "");
+      if (macro._fragmentExtension) extensions += `#extension ${macro._fragmentExtension} : require\n`;
     }
     // GLSL ES 3.00 predefined macros (§3.3) evaluated ahead of driver preprocessing
     macroMap.set("GL_ES", "1");
@@ -174,7 +176,7 @@ export class ShaderPass extends ShaderPart {
         ${vertexSource}
       `,
       fragmentSource: ` ${versionStr}
-        ${precisionStr}
+        ${extensions}${precisionStr}
         ${fragmentSource}
       `,
       instanceLayout

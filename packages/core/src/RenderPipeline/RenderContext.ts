@@ -7,8 +7,8 @@ import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy"
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
-import { RenderTarget, TextureCubeFace } from "../texture";
-import type { StencilAttachment } from "../texture/RenderTarget";
+import { RenderTarget, TextureCubeFace, TextureFormat } from "../texture";
+import { StencilAttachment } from "../texture/StencilAttachment";
 import { TextureUtils } from "../texture/TextureUtils";
 
 /**
@@ -38,6 +38,8 @@ export class RenderContext {
   replacementTag: ShaderTagKey | null | undefined;
   replacementFailureStrategy: ReplacementFailureStrategy | null;
 
+  /** Whether the bound target has a depth attachment, when known. */
+  hasDepth: boolean | undefined;
   /** Stencil capacity of the bound target. */
   stencilBits = 0;
   /** Whether the bound target has a single coverage sample per pixel. */
@@ -51,7 +53,7 @@ export class RenderContext {
     return this.stencilBits > 0;
   }
 
-  readonly screenStencil: StencilAttachment = { materialWriteMask: 0xff };
+  readonly screenStencil = new StencilAttachment(0xff);
   stencilAttachment: StencilAttachment = this.screenStencil;
 
   flipProjection: boolean | null = false;
@@ -111,11 +113,14 @@ export class RenderContext {
       ? (destination._platformRenderTarget.samples ??
         Math.min(destination.antiAliasing, rhi.capability.maxAntiAliasing))
       : (rhi.getMainFrameBufferSamples?.() ?? 0);
+    this.hasDepth = destination
+      ? destination._depthFormat != null && destination._depthFormat !== TextureFormat.Stencil
+      : undefined;
     this.stencilBits = destination
       ? TextureUtils.getStencilBits(destination._depthFormat)
       : (rhi.getMainFrameBufferStencilBits?.() ?? 0);
     // The application or XR compositor may have written any bit since the last bind.
-    if (!destination && this.hasStencil) this.screenStencil.materialWriteMask = 0xff;
+    if (!destination && this.hasStencil) this.screenStencil.markWritten(0xff);
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);

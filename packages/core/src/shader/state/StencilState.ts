@@ -6,6 +6,7 @@ import { ShaderProperty } from "../ShaderProperty";
 import { CompareFunction } from "../enums/CompareFunction";
 import { RenderStateElementKey } from "../enums/RenderStateElementKey";
 import { StencilOperation } from "../enums/StencilOperation";
+import type { DepthState } from "./DepthState";
 import { RenderState } from "./RenderState";
 
 /**
@@ -91,22 +92,23 @@ export class StencilState extends DataObject {
   }
 
   /** @internal A zero-only write still requires a handoff, but leaves cleared attachment bits available. */
-  _getWriteMask(trackNonzeroContents = false): number {
-    const frontFail = this.failOperationFront;
-    const backFail = this.failOperationBack;
-    const frontPass = Math.max(this.passOperationFront, this.zFailOperationFront);
-    const backPass = Math.max(this.passOperationBack, this.zFailOperationBack);
-    if (!(frontFail | backFail | frontPass | backPass)) return 0;
-
+  _getWriteMask(depth: DepthState, hasDepth: boolean | undefined, trackNonzeroContents = false): number {
+    const mask = this.writeMask & 0xff;
+    if (!mask) return 0;
     const { Always, Never } = CompareFunction;
+    const depthCompare = depth.enabled && hasDepth !== false ? depth.compareFunction : Always;
+    // Without a depth attachment the pass operation runs, even when the configured test is Never.
+    const canPass = depthCompare !== Never || hasDepth === undefined;
+    const canFail = depthCompare !== Always;
+    const frontPass = Math.max(canPass ? this.passOperationFront : 0, canFail ? this.zFailOperationFront : 0);
+    const backPass = Math.max(canPass ? this.passOperationBack : 0, canFail ? this.zFailOperationBack : 0);
     const operation = Math.max(
-      this.compareFunctionFront === Always ? StencilOperation.Keep : frontFail,
-      this.compareFunctionBack === Always ? StencilOperation.Keep : backFail,
+      this.compareFunctionFront === Always ? StencilOperation.Keep : this.failOperationFront,
+      this.compareFunctionBack === Always ? StencilOperation.Keep : this.failOperationBack,
       this.compareFunctionFront === Never ? StencilOperation.Keep : frontPass,
       this.compareFunctionBack === Never ? StencilOperation.Keep : backPass
     );
     if (operation === StencilOperation.Keep) return 0;
-    const mask = this.writeMask & 0xff;
     if (!trackNonzeroContents || operation > StencilOperation.Replace) return mask;
     // WebGL converts ref to GLint, then clamps it to the stencil attachment's unsigned range.
     return operation === StencilOperation.Zero ? 0 : mask & Math.min(255, Math.max(0, this.referenceValue | 0));

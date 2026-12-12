@@ -1,10 +1,14 @@
 import {
   AssetType,
+  Camera,
+  MSAASamples,
+  Sprite,
   SpriteAtlas,
   SpriteDrawMode,
   SpriteMask,
   SpriteMaskInteraction,
   SpriteRenderer,
+  Texture2D,
   TextureFilterMode,
   Vector4
 } from "@galacean/engine";
@@ -128,6 +132,34 @@ it.each([false, true])(
     expect(pixel(f, 82, 70)[0]).toBe(0); // transparent part of the packed page
   }
 );
+
+it("keeps point-filtered alpha texel boundaries in place when a covering ancestor selects Stencil", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace, { existingStencil: true, existingDepth: true });
+  f.root.findByName("camera")!.getComponent(Camera)!.msaaSamples = MSAASamples.None;
+  const texture = new Texture2D(f.engine, 4, 1);
+  texture.filterMode = TextureFilterMode.Point;
+  const texels = new Uint8Array(16).fill(255);
+  texels[3] = texels[11] = 0;
+  texture.setPixelBuffer(texels);
+  const pattern = new Sprite(f.engine, texture);
+  const cover = setSpriteMask(addMask(f.ui, 2000, 2000), f.sprite);
+  const mask = setSpriteMask(addMask(cover.entity, 82, 82), pattern);
+  addImage(f, mask.entity, 2400, 2400);
+  for (const rotated of [false, true]) {
+    pattern.atlasRotated = rotated;
+    const offset = rotated ? 0 : 0.001;
+    mask.entity.transform.setPosition(offset, offset, 0);
+    const samples = (stencil: boolean) => {
+      cover.enabled = stencil;
+      render(f);
+      // Cross both alpha transitions at pixel centers, with opaque and transparent controls between them.
+      return [40, 43, 60, 84, 90].map((i) => (rotated ? pixel(f, 64, i) : pixel(f, i, 64))[0]);
+    };
+    const shader = samples(false);
+    expect(new Set(shader).size).toBe(2);
+    expect(samples(true)).toEqual(shader);
+  }
+});
 
 it("keeps asymmetric slice borders and partial repeat tiles aligned across atlas orientation changes", async () => {
   const f = await createFixture();

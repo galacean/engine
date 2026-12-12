@@ -49,7 +49,10 @@ export class RenderState extends DataObject {
     this.stencilState._apply(hardwareRenderer, lastRenderState, customRenderStates);
     // Mask overrides are transient. Only material writes reserve bits on the attachment.
     if (context.hasStencil && !customRenderStates && this.stencilState.enabled) {
-      context.stencilAttachment.materialWriteMask |= this.stencilState._getWriteMask(true);
+      context.stencilAttachment.markWritten(
+        this.stencilState._getWriteMask(this.depthState, context.hasDepth, true),
+        context.pixelViewport
+      );
     }
     this.rasterState._apply(
       hardwareRenderer,

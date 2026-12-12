@@ -30,7 +30,7 @@ import { type UIMaskDraw, UIMaskPassPlan } from "../component/advanced/mask/UIMa
 type RenderContext = Engine["_renderContext"];
 interface OverlayLayer {
   target: RenderTarget;
-  material: Material;
+  material?: Material;
   lastUsedFrame: number;
 }
 
@@ -58,7 +58,8 @@ export class UIOverlayPass {
     context.flipProjection = false;
     context.setRenderTarget(null, UIOverlayPass._viewport);
     const { z: width, w: height } = context.pixelViewport;
-    if (this._layer && (this._layer.target.width !== width || this._layer.target.height !== height)) {
+    const cachedTarget = this._layer?.target;
+    if (cachedTarget && (cachedTarget.width > width || cachedTarget.height > height)) {
       this.releaseResources();
     }
 
@@ -85,18 +86,15 @@ export class UIOverlayPass {
           if (mode === UIMaskPassPlan.Skip) continue;
           // Only built-in SourceOver draws can be composited on transparent black.
           // Direct draws must see every preceding group's result in the main framebuffer.
-          // A single multisampled receiver can clip directly. Shared chains amortize stencil writes.
-          const needsLayer =
-            mode === UIMaskPassPlan.PreferStencil &&
-            !screenHasStencil &&
-            (screenSamples === 1 || mask!.clip.receiverCount > 1);
+          // Multisampled receivers always blend directly with the original destination samples.
+          const needsLayer = mode === UIMaskPassPlan.PreferStencil && !screenHasStencil && screenSamples === 1;
           if (needsLayer !== !!layer) {
             this._flushQueue(context);
             if (layer) {
               this._compositeLayer(scene, layer);
               layer = undefined;
             } else {
-              layer = this._getLayer(width, height, screenSamples);
+              layer = this.getLayer(width, height, screenSamples);
               context.setRenderTarget(layer.target, UIOverlayPass._viewport);
               macros.enable(Engine._outputSRGBCorrectMacro);
               rhi.clearRenderTarget(
@@ -126,7 +124,7 @@ export class UIOverlayPass {
     const color = layer.target.getColorTexture(0)!;
     layer.target.destroy(true);
     color.destroy(true);
-    layer.material.destroy(true);
+    layer.material?.destroy(true);
   }
 
   private _flushQueue(context: RenderContext): void {
@@ -140,11 +138,7 @@ export class UIOverlayPass {
   private _compositeLayer(scene: Scene, layer: OverlayLayer): void {
     const engine = this._engine;
     const { target, material } = layer;
-    engine._hardwareRenderer.finishRenderTarget(
-      target,
-      target.antiAliasing > 1 ? RenderBufferStoreAction.Resolve : RenderBufferStoreAction.Store,
-      RenderBufferStoreAction.Discard
-    );
+    engine._hardwareRenderer.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
     scene._maskManager._discardMaskStencil();
     Blitter.blitTexture(
       engine,
@@ -158,21 +152,32 @@ export class UIOverlayPass {
     );
   }
 
-  private _getLayer(width: number, height: number, samples: number): OverlayLayer {
+  getLayer(width: number, height: number, samples: number): OverlayLayer {
     const engine = this._engine;
     const cached = this._layer;
     if (cached?.target.antiAliasing === samples) {
-      cached.lastUsedFrame = engine.time.frameCount;
-      return cached;
+      const target = cached.target;
+      if (target.width >= width && target.height >= height) {
+        cached.lastUsedFrame = engine.time.frameCount;
+        return cached;
+      }
+      // Alternating wide and tall clips must not reallocate both renderbuffers on every draw.
+      width = Math.max(width, target.width);
+      height = Math.max(height, target.height);
     }
     if (cached) this.releaseResources();
-    const color = new Texture2D(engine, width, height, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const format =
+      samples === 1 ? TextureFormat.R8G8B8A8_UNorm : samples <= 4 ? TextureFormat.R8_UNorm : TextureFormat.R8G8_UNorm;
+    const color = new Texture2D(engine, width, height, format, false, false);
     color.wrapModeU = color.wrapModeV = TextureWrapMode.Clamp;
     color.filterMode = TextureFilterMode.Point;
     const target = new RenderTarget(engine, width, height, color, TextureFormat.Stencil, samples);
-    const material = engine._basicResources.blitMaterial.clone();
-    material.shaderData.setFloat("premultipliedSourceOver", 1);
-    target.isGCIgnored = color.isGCIgnored = material.isGCIgnored = true;
+    const material = samples === 1 ? engine._basicResources.blitMaterial.clone() : undefined;
+    if (material) {
+      material.shaderData.setFloat("premultipliedSourceOver", 1);
+      material.isGCIgnored = true;
+    }
+    target.isGCIgnored = color.isGCIgnored = true;
     this._layer = { target, material, lastUsedFrame: engine.time.frameCount };
     return this._layer;
   }

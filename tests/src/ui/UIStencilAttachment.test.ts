@@ -1,4 +1,14 @@
-import { Camera, CameraClearFlags, Material, RenderTarget, Texture2D, TextureFormat } from "@galacean/engine-core";
+import {
+  Camera,
+  CameraClearFlags,
+  Material,
+  RenderTarget,
+  SpriteMask,
+  SpriteMaskInteraction,
+  SpriteRenderer,
+  Texture2D,
+  TextureFormat
+} from "@galacean/engine-core";
 import { Vector4 } from "@galacean/engine-math";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode } from "@galacean/engine-ui";
@@ -65,7 +75,74 @@ it("preserves material stencil across target aliases and a partial stencil clear
   render(f);
   colorB.getPixelBuffer(28, 64, 1, 1, pixel);
   expect([...pixel]).toEqual([0, 0, 0, 255]);
-  expect(targetA._getStencilAttachment().materialWriteMask).toBe(0);
+  expect(targetA._getStencilAttachment().getWriteMask()).toBe(0);
+});
+
+it.each(["mip", "viewport"])("borrows stencil in a newly cleared %s and preserves neighboring data", async (change) => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
+  const { engine, root } = f;
+  const camera = root.findByName("camera")!.getComponent(Camera)!;
+  const color = new Texture2D(engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, true, false);
+  const target = new RenderTarget(engine, 128, 128, color, TextureFormat.Depth24Stencil8);
+  target.autoGenerateMipmaps = false;
+  camera.renderTarget = target;
+
+  const mask = root.createChild().addComponent(SpriteMask);
+  mask.entity.transform.setPosition(64, 64, 0);
+  mask.sprite = f.sprite;
+  mask.width = mask.height = 32;
+  const receiver = root.createChild().addComponent(SpriteRenderer);
+  receiver.entity.transform.setPosition(64, 64, 0);
+  receiver.sprite = f.sprite;
+  receiver.width = receiver.height = 120;
+  receiver.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+  receiver.color.set(0, 1, 0, 1);
+  receiver.enabled = false;
+  const writer = addImage(f, f.ui, 256, 256);
+  const stencilMaterial = (value: number, read = false) => {
+    const op = read ? "CompareFunction.Equal" : "StencilOperation.Replace";
+    const key = read ? "CompareFunction" : "PassOperation";
+    const block = `StencilState = { Enabled = true; ReferenceValue = ${value}; WriteMask = ${read ? 0 : 255};
+      ${key}Front = ${op}; ${key}Back = ${op}; }`;
+    return new Material(engine, createCustomShader(`Test/StencilView/${change}/${value}/${read}`, false, "", block));
+  };
+  writer.setMaterial(stencilMaterial(127));
+  receiver.priority = 1;
+  render(f);
+
+  const mip = change === "mip" ? 1 : 0;
+  if (mip) camera.clearFlags = CameraClearFlags.ColorDepth;
+  else camera.viewport.set(0.5, 0, 0.5, 1);
+  writer.setMaterial(stencilMaterial(128));
+  receiver.enabled = true;
+  camera.render(undefined, mip);
+  const sample = (x: number, channel: number) => {
+    const rgba = new Uint8Array(4);
+    color.getPixelBuffer(x, 64 >> mip, 1, 1, mip, rgba);
+    return rgba[channel];
+  };
+  expect([sample(mip ? 32 : 96, 1), sample(mip ? 12 : 72, 1)]).toEqual([255, 0]);
+
+  const attachment = target._getStencilAttachment(mip);
+  if (!mip) {
+    // Only the right half was cleared. A viewport crossing its edge still sees the whole-attachment reservation.
+    expect(attachment.getWriteMask(new Vector4(80, 16, 16, 32))).toBe(128);
+    expect(attachment.getWriteMask(new Vector4(48, 16, 32, 32))).toBe(255);
+  }
+  receiver.enabled = false;
+  camera.viewport.set(0, 0, 1, 1);
+  camera.clearFlags = CameraClearFlags.ColorDepth;
+  for (const bitPattern of [127, 128]) {
+    writer.setMaterial(stencilMaterial(bitPattern, true));
+    camera.render(undefined, mip);
+    expect([sample(32 >> mip, 0), sample(96 >> mip, 0)]).toEqual(
+      bitPattern === 127 ? [mip ? 0 : 255, 0] : [mip ? 255 : 0, 255]
+    );
+  }
+  writer.enabled = false;
+  camera.clearFlags = CameraClearFlags.All;
+  camera.render(undefined, mip);
+  expect(attachment.getWriteMask(new Vector4(80 >> mip, 16 >> mip, 16 >> mip, 32 >> mip))).toBe(0);
 });
 
 it("keeps uploaded stencil separate from another mip and a multisample renderbuffer", async () => {

@@ -7,11 +7,7 @@ import { TextureFormat } from "./enums/TextureFormat";
 import { Texture } from "./Texture";
 import { TextureCube } from "./TextureCube";
 import { TextureUtils } from "./TextureUtils";
-
-/** @internal Stencil bits that may contain application data in this attachment. */
-export interface StencilAttachment {
-  materialWriteMask: number;
-}
+import { StencilAttachment } from "./StencilAttachment";
 
 /**
  * The render target used for off-screen rendering.
@@ -27,7 +23,7 @@ export class RenderTarget extends GraphicsResource {
   /** @internal */
   _depthFormat: TextureFormat | null = null;
 
-  private readonly _stencilRenderBuffer: StencilAttachment = { materialWriteMask: 0 };
+  private readonly _stencilRenderBuffer = new StencilAttachment();
   private _autoGenerateMipmaps: boolean = true;
   private _width: number;
   private _height: number;
@@ -292,7 +288,7 @@ export class RenderTarget extends GraphicsResource {
    * @internal
    */
   override _rebuild(): void {
-    this._stencilRenderBuffer.materialWriteMask = 0;
+    this._stencilRenderBuffer.clear();
     this._platformRenderTarget = this._engine._hardwareRenderer.createPlatformRenderTarget(this);
     this._engine._renderingStatistics._textureMemory += this._memorySize;
   }

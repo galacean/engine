@@ -402,8 +402,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         gl.stencilMask(0xff);
         stencilState.writeMask = 0xff;
       }
-      if (!this._scissorEnable && this._activeTargetWidth > 0) {
-        (this._activeStencilAttachment ?? engine._renderContext.screenStencil).materialWriteMask = 0;
+      if (this._activeTargetWidth > 0) {
+        const attachment = this._activeStencilAttachment ?? engine._renderContext.screenStencil;
+        attachment.clear(this._scissorEnable ? this._lastScissor : undefined);
       }
     }
     gl.clear(clearFlag);

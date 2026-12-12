@@ -87,6 +87,7 @@ export enum DataType {
  * Optional GL capabilities.
  * */
 export enum GLCapabilityType {
+  sampleVariables = "OES_sample_variables",
   textureNorm16 = "EXT_texture_norm16",
   textureFloatLinear = "OES_texture_float_linear",
   colorBufferFloat = "EXT_color_buffer_float",

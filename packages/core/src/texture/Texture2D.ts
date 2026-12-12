@@ -1,4 +1,4 @@
-import type { StencilAttachment } from "./RenderTarget";
+import { StencilAttachment } from "./StencilAttachment";
 import { Engine } from "../Engine";
 import { IPlatformTexture2D } from "../renderingHardwareInterface";
 import { TextureFilterMode } from "./enums/TextureFilterMode";
@@ -17,7 +17,7 @@ export class Texture2D extends Texture {
   /** @internal All framebuffers that attach this mip share its stored stencil values. */
   _getStencilAttachment(mipLevel: number): StencilAttachment {
     const attachments = (this._stencilAttachments ??= []);
-    return (attachments[mipLevel] ??= { materialWriteMask: 0 });
+    return (attachments[mipLevel] ??= new StencilAttachment());
   }
 
   /**
@@ -71,7 +71,7 @@ export class Texture2D extends Texture {
     height?: number
   ): void {
     (this._platformTexture as IPlatformTexture2D).setPixelBuffer(colorBuffer, mipLevel, x, y, width, height);
-    if (TextureUtils.getStencilBits(this.format)) this._getStencilAttachment(mipLevel).materialWriteMask = 0xff;
+    if (TextureUtils.getStencilBits(this.format)) this._getStencilAttachment(mipLevel).markWritten(0xff);
     this._isContentLost = false;
   }
 

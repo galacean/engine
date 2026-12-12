@@ -71,7 +71,9 @@ Pointer hits use the pointer's continuous position on the projected mask. On a s
 
 Built-in `Image` and `Text` passes use Shader clipping for up to three effective rectangles and one Sprite. Compatible inside rectangles can share one slot. For larger chains, the built-in Forward passes request Stencil. They use available bits in the active attachment. If other draws already occupy too many bits, the built-in passes evaluate the chain in the fragment shader and preserve the other draws' values. Use the built-in render states for these passes. Supply a Stencil attachment when using a camera render target with a larger mask chain.
 
-ScreenSpaceOverlay draws directly when the main framebuffer provides eight stencil bits. On screens without stencil, a multisampled receiver that has its own mask chain clips in the fragment shader. Other built-in draws that require Stencil share a transparent layer with the screen's sample count. The engine resolves a multisampled layer before compositing and preserves draw order with custom materials. With multisampling, Shader clipping evaluates the mask at the fragment position, while Stencil captures geometric mask edges per sample. Both paths preserve the receiver's multisampled geometry edges.
+ScreenSpaceOverlay draws directly when the main framebuffer provides eight stencil bits. On single-sample screens without stencil, consecutive built-in draws that require Stencil share a transparent layer.
+
+On multisampled screens without stencil, Overlay receivers blend directly into the screen so overlapping edges retain their per-sample colors. For shared chains that request Stencil, the engine stores per-sample coverage in a texture covering the receivers. When two Sprite masks fully enclose all receivers, the shader can sample both alpha textures directly. If `OES_sample_variables` or a matching target with up to eight samples is unavailable, the engine clips in the fragment shader, as it does for a single receiver. Fragment clipping evaluates mask edges once per fragment. Both paths preserve the receiver's multisampled geometry edges.
 
 ### Custom shaders under UIMask
 

@@ -49,7 +49,9 @@ Shader "2D/Text" {
         vec4 texColor = texture2D(renderElement_TextTexture, v.v_uv);
         float coverage = texColor.r;
         vec4 finalColor = vec4(v.v_color.rgb, v.v_color.a * coverage);
-        #if defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED)
+        #ifdef RENDERER_UI_ALPHA_PAIR
+        finalColor.a *= uiCoverage();
+        #elif defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED) || defined(RENDERER_UI_SAMPLE_MASK)
         clipUI();
         #endif
 

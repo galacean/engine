@@ -18,6 +18,7 @@ import {
   RenderElement,
   Vector2,
   Vector3,
+  Vector4,
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
@@ -485,6 +486,10 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
             Math.min(height, top, b.w)
           );
         }
+      }
+      if (chain.receiverCount > 1 && !chain.shaderData && context.targetSamples > 1 && !context.hasStencil) {
+        const r = (chain.receiverBounds ??= new Vector4(Infinity, Infinity, -Infinity, -Infinity));
+        r.set(Math.min(r.x, bounds.x), Math.min(r.y, bounds.y), Math.max(r.z, bounds.z), Math.max(r.w, bounds.w));
       }
       this._submitRenderer(context, renderer, null, false);
       renderer._renderFrameCount = frameCount;
