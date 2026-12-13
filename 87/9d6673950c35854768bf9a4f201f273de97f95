@@ -3,7 +3,7 @@ packages/core/src/Camera.ts
 packages/shader/src/ShaderLibrary/index.ts
   h_171a11afaf879a 12,74
 tests/src/core/EnvironmentAtmosphere.test.ts
-  h_171a11afaf879a 1-527
+  h_171a11afaf879a 1-527,1-254,255-527
 packages/galacean/src/ShaderPool.ts
   h_171a11afaf879a 26-27,67-68
 packages/core/src/index.ts
@@ -29,7 +29,7 @@ packages/core/src/environment/AtmospherePass.ts
 packages/shader/src/ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl
   h_171a11afaf879a 79-82
 packages/shader/src/Shaders/Sky/SkyProcedural.shader
-  h_171a11afaf879a 40-97,333
+  h_171a11afaf879a 40-97,40-80,88-97,333
 packages/core/src/environment/Atmosphere.ts
   h_171a11afaf879a 1-173
 packages/shader/src/ShaderLibrary/Environment/AtmosphereCommon.glsl
@@ -55,6 +55,16 @@ packages/core/src/Scene.ts
   "humans": {
     "h_171a11afaf879a": {
       "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
     }
   }
 }
