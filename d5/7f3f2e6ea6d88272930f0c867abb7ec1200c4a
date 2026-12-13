@@ -10,6 +10,11 @@ world/tests/seed-world/ExactInstanceStaticReuse.spec.ts
   "git_ai_version": "1.7.4",
   "base_commit_sha": "d57f3f2e6ea6d88272930f0c867abb7ec1200c4a",
   "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
   "sessions": {
     "s_0ad7efa77c17be": {
       "agent_id": {
