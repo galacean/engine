@@ -92,6 +92,8 @@ PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平�
 | [**convex**](/apis/core/#MeshCollider-convex) | 是否使用由网格顶点生成的凸包。非凸网格不可作为触发器，也不可挂在非运动学刚体下；非法组合会在同步时移出模拟与查询，修正后自动恢复 | false |
 | [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | 三角网格的烘焙标志（`MeshColliderCookingFlag`）。开启 `Cleaning` 后，`VertexWelding` 才会生效。 | Cleaning \| VertexWelding |
 
+`MeshCollider` 要求实体的绝对世界缩放各分量按 Float32 舍入后均在 `[1e-6, 1e6]` 范围内；超出该范围时碰撞器会移出模拟与查询，待缩放恢复到范围内后自动重新生效。
+
 ## 物理材质
 
 [`collider.material`](/apis/core/#Collider-material) 为 `null` 时使用引擎共享的默认材质。读取这个属性不会创建材质。要单独调整一个碰撞器的弹性，可复制现有材质，或在使用默认材质时新建一个：

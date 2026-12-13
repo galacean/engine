@@ -92,6 +92,8 @@ PlaneCollider has no shape properties. It is an infinite plane facing the Entity
 | [**convex**](/apis/core/#MeshCollider-convex) | Whether to use a convex hull generated from the mesh vertices. A non-convex mesh cannot be a trigger or belong to a non-kinematic Rigidbody; invalid combinations are excluded until resolved | false |
 | [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | Triangle mesh preprocessing options (`MeshColliderCookingFlag`). `VertexWelding` takes effect when `Cleaning` is enabled. | Cleaning \| VertexWelding |
 
+`MeshCollider` requires each absolute world scale component to round in Float32 within `[1e-6, 1e6]`. While outside that range, the collider is excluded from simulation and queries and automatically resumes once the scale returns to range.
+
 ## Physics Material
 
 [`collider.material`](/apis/core/#Collider-material) returns `null` when the collider uses the engine's shared default material. Reading it never creates a material. To change bounciness for just one collider, clone its assigned material or create one if it uses the default:
