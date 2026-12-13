@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { CapsuleColliderDirection } from "../enums/CapsuleColliderDirection";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider } from "./Collider";
+import { Collider, ColliderDirtyFlags } from "./Collider";
 
 /**
  * A capsule-shaped collider.
@@ -79,7 +79,7 @@ export class CapsuleCollider extends Collider {
     }
     if (this._direction !== value) {
       this._direction = value;
-      this._setGeometryDirty();
+      this._markDirty(ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose);
     }
   }
 

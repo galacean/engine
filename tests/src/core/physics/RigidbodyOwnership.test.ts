@@ -987,7 +987,7 @@ describe("Rigidbody ownership", () => {
     });
   });
 
-  it("preserves world scale on _poseOnlyDirty fast path for PlaneCollider and non-uniformly scaled SphereCollider", () => {
+  it("preserves world scale during pose-only updates for PlaneCollider and non-uniformly scaled SphereCollider", () => {
     const planeBodyEntity = root.createChild("scaled-plane-body");
     const planeBody = planeBodyEntity.addComponent(Rigidbody);
     planeBody.isKinematic = true;
@@ -1003,7 +1003,7 @@ describe("Rigidbody ownership", () => {
     expect(hit.collider).toBe(plane);
     expect(hit.point.y).toBeCloseTo(1006, 2);
 
-    // Trigger _poseOnlyDirty without marking WorldScale dirty.
+    // Change position without marking WorldScale dirty.
     planeChild.transform.setPosition(1, 0, 0);
     update();
     expect(physics.raycast(new Ray(new Vector3(1, 1010, 0), new Vector3(0, -1, 0)), 20, Layer.Layer6, hit)).toBe(true);
@@ -1030,7 +1030,7 @@ describe("Rigidbody ownership", () => {
     expect(hit.collider).toBe(sphere);
     expect(hit.point.y).toBeCloseTo(1002.5, 2);
 
-    // Trigger _poseOnlyDirty without marking WorldScale dirty; center * (1, 0.2, 0.2) must stay at y=1002.
+    // Change position without marking WorldScale dirty; center * (1, 0.2, 0.2) must stay at y=1002.
     sphereChild.transform.setPosition(2, 0, 0);
     update();
     expect(physics.raycast(new Ray(new Vector3(2, 1011, 0), new Vector3(0, -1, 0)), 3, Layer.Layer6, hit)).toBe(false);

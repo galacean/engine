@@ -2,7 +2,7 @@ import { IMeshShape, IPhysicsShape, MeshColliderCookingFlag } from "@galacean/en
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
-import { Collider } from "./Collider";
+import { Collider, ColliderDirtyFlags } from "./Collider";
 
 /**
  * A collider based on a triangle mesh or a convex hull.
@@ -108,7 +108,7 @@ export class MeshCollider extends Collider {
    */
   override _detach(): void {
     super._detach();
-    if (!this._mesh || this._geometryDirty) this._destroyNative();
+    if (!this._mesh || this._dirtyFlags & ColliderDirtyFlags.Geometry) this._destroyNative();
   }
 
   protected override _supportsDynamicBody(): boolean {
@@ -120,7 +120,7 @@ export class MeshCollider extends Collider {
       this._isTrigger = value;
       const convexShape = this._nativeConvex ? this._native : null;
       convexShape?.setIsTrigger(value);
-      if (!convexShape || !this._convex) this._markDirty();
+      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Ownership);
       this._attachedBody?._markMassDirty();
     }
   }
@@ -140,7 +140,7 @@ export class MeshCollider extends Collider {
 
   protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
     if (!MeshCollider._isValidScale(scale) || this._rejection === MeshSyncRejection.CookFailed) return null;
-    if (previous && !this._geometryDirty) {
+    if (previous && !(this._dirtyFlags & ColliderDirtyFlags.Geometry)) {
       previous.setScale(scale);
       return previous;
     }

@@ -1670,7 +1670,7 @@ describe("Collider", () => {
       expect(hit.collider).toBe(childBox);
       expect(physics.raycast(new Ray(new Vector3(2, 5, 0), new Vector3(0, -1, 0)), 10)).toBe(false);
 
-      // Subsequent position-only child edit triggers _poseOnlyDirty and must preserve signed world scale.
+      // Subsequent position-only child edit must preserve signed world scale.
       child.transform.setPosition(0, 0, 3);
       expect(physics.raycast(new Ray(new Vector3(-2, 5, 3), new Vector3(0, -1, 0)), 10, hit)).toBe(true);
       expect(hit.collider).toBe(childBox);
@@ -1687,7 +1687,7 @@ describe("Collider", () => {
       expect(physics.raycast(ray, 20)).toBe(true);
 
       const events: string[] = [];
-      const actor = capsule["_nativeActor"]!;
+      const actor = capsule["_attachedActor"]!;
       const nativePhysics = engine._nativePhysics!;
       const origCreateSphere = nativePhysics.createSphereShape.bind(nativePhysics);
       const createSpy = vi.spyOn(nativePhysics, "createSphereShape").mockImplementation((...args) => {
@@ -1712,6 +1712,73 @@ describe("Collider", () => {
         createSpy.mockRestore();
         replaceSpy.mockRestore();
       }
+    });
+
+    it.each(["position", "child position", "center"] as const)(
+      "combines %s and size changes in either order",
+      (property) => {
+        if (property === "child position") root.addComponent(Rigidbody).isKinematic = true;
+        const box = root.createChild().addComponent(BoxCollider);
+        const offset = property === "center" ? box.center : box.entity.transform.position;
+        const ray = new Ray(new Vector3(-10, 0, 0), new Vector3(1, 0, 0));
+        const hit = new HitResult();
+        expect(physics.raycast(ray, hit)).toBe(true);
+        offset.x = 4;
+        box.size.x = 2;
+        expect(physics.raycast(ray, hit)).toBe(true);
+        expect(hit.distance).toBeCloseTo(13);
+        box.size.x = 4;
+        offset.x = 8;
+        expect(physics.raycast(ray, hit)).toBe(true);
+        expect(hit.distance).toBeCloseTo(16);
+      }
+    );
+
+    it("updates child center and size independently and reattaches after either becomes invalid", () => {
+      root.addComponent(Rigidbody).isKinematic = true;
+      const box = root.createChild().addComponent(BoxCollider);
+      const ray = new Ray(new Vector3(3, 5, 0), new Vector3(0, -1, 0));
+      expect(physics.raycast(ray)).toBe(false);
+      const lookup = vi.spyOn(box, "_findRigidbody");
+      const geometry = vi.spyOn(box as any, "_syncNativeShape");
+      box.center.x = 3;
+      expect(physics.raycast(ray)).toBe(true);
+      expect(geometry).not.toHaveBeenCalled();
+
+      const pose = vi.spyOn(box as any, "_syncShapePose");
+      ray.origin.x = 4;
+      expect(physics.raycast(ray)).toBe(false);
+      box.size.x = 3;
+      expect(physics.raycast(ray)).toBe(true);
+      expect(pose).not.toHaveBeenCalled();
+      expect(lookup).not.toHaveBeenCalled();
+
+      for (const field of [box.center, box.size]) {
+        field.x = NaN;
+        expect(physics.raycast(ray)).toBe(false);
+        field.x = 3;
+        expect(physics.raycast(ray)).toBe(true);
+      }
+    });
+
+    it("keeps child offset and center across capsule direction changes and sphere replacements", () => {
+      root.addComponent(Rigidbody).isKinematic = true;
+      const child = root.createChild();
+      child.transform.position.x = 4;
+      const capsule = child.addComponent(CapsuleCollider);
+      capsule.center.z = 3;
+      capsule.height = 4;
+      const ray = new Ray(new Vector3(5.5, 5, 3), new Vector3(0, -1, 0));
+      expect(physics.raycast(ray)).toBe(false);
+      capsule.direction = CapsuleColliderDirection.X;
+      expect(physics.raycast(ray)).toBe(true);
+      capsule.height = 1;
+      expect(physics.raycast(ray)).toBe(false);
+      ray.origin.x = 4;
+      expect(physics.raycast(ray)).toBe(true);
+      capsule.height = 4;
+      ray.origin.x = 5.5;
+      expect(physics.raycast(ray)).toBe(true);
     });
 
     it("keeps pose-only updates across consecutive position and rotation writes without redundant Rigidbody lookup", () => {
@@ -1758,13 +1825,6 @@ describe("Collider", () => {
       expect(box.getClosestPoint(new Vector3(9, 0, 0), closest)).toBeCloseTo(1, 5);
       expect(findBody).toHaveBeenCalledTimes(2);
 
-      // Mixing position and geometry resize must upgrade to a full sync.
-      child.transform.worldPosition;
-      child.transform.setPosition(2, 0, 0);
-      box.size = new Vector3(1, 1, 1);
-      expect(box.getClosestPoint(new Vector3(3.5, 0, 0), closest)).toBeCloseTo(1, 5);
-      expect(findBody).toHaveBeenCalledTimes(3);
-
       // Reparenting onto another Rigidbody must upgrade to a full sync and update ownership.
       const otherEntity = root.createChild("other-body");
       otherEntity.transform.setPosition(0, 20, 0);
@@ -1774,7 +1834,7 @@ describe("Collider", () => {
       child.transform.setPosition(0, 0, 0);
       otherEntity.addChild(child);
       expect(box.getClosestPoint(new Vector3(0, 20, 0), closest)).toBe(0);
-      expect(findBody).toHaveBeenCalledTimes(4);
+      expect(findBody).toHaveBeenCalledTimes(3);
       expect(box.attachedRigidbody).toBe(otherBody);
     });
   });

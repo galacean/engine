@@ -65,15 +65,13 @@ export class Collider extends Component {
   /** Index of the single collision layer. */
   protected _collisionLayerIndex = 0;
   @ignoreClone
-  protected _geometryDirty = false;
+  protected _dirtyFlags = 0;
   @ignoreClone
   protected _nativeScale = new Vector3(1, 1, 1);
   protected _isTrigger = false;
 
   @ignoreClone
-  private _poseOnlyDirty = false;
-  @ignoreClone
-  private _nativeActor: IPhysicsActor | null;
+  private _attachedActor: IPhysicsActor | null;
   @ignoreClone
   private _staticActor: IPhysicsActor | null;
   @ignoreClone
@@ -190,9 +188,9 @@ export class Collider extends Component {
     super(entity);
     this._id = Collider._idGenerator++;
 
-    this._markDirty = this._markDirty.bind(this);
-    entity._updateFlagManager.addListener(this._markDirty);
-    this._center._onValueChanged = this._markDirty;
+    this._onPoseChanged = this._onPoseChanged.bind(this);
+    entity._updateFlagManager.addListener(this._onPoseChanged);
+    this._center._onValueChanged = this._onPoseChanged;
   }
 
   /**
@@ -215,7 +213,7 @@ export class Collider extends Component {
    */
   _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
     // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
-    if (!this._nativeActor || this._attachedBody?._index === -1) return -1;
+    if (!this._attachedActor || this._attachedBody?._index === -1) return -1;
     return this._native!.pointDistance(point, outClosestPoint);
   }
 
@@ -227,7 +225,7 @@ export class Collider extends Component {
     if (this.destroyed) return;
     this._registeredScene = this.scene!;
     Engine._physicalObjectsMap[this._id] = this;
-    this._markDirty();
+    this._markDirty(ColliderDirtyFlags.Ownership);
   }
 
   /**
@@ -245,24 +243,20 @@ export class Collider extends Component {
    * @internal
    */
   _sync(): void {
-    const scene = this._registeredScene!;
-    const poseOnly = this._poseOnlyDirty;
-    this._poseOnlyDirty = false;
+    const flags = this._dirtyFlags;
+    // Keep pending mesh edits until the geometry update succeeds, even across a zero scale.
+    this._dirtyFlags &= ColliderDirtyFlags.Geometry;
     const transform = this.entity.transform;
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
     void transform.worldMatrix;
-    // onDisable can query a shape after reparenting, before its former actor releases it.
-    if (!this.entity._isActiveInScene && this._findRigidbody() !== this._attachedBody) return;
-    if (poseOnly) {
-      const body = this._attachedBody;
-      const synced = body ? this._syncShapePose(this._native!, body) : this._syncStaticActor(transform) !== null;
-      if (!synced) this._detach();
-      return;
-    }
+    const full = !this._attachedActor || (flags & ColliderDirtyFlags.Ownership) !== 0;
+    // onDisable can query a shape before the reparenting notification reaches it.
+    const active = this.entity._isActiveInScene;
+    const body = full || !active ? this._findRigidbody() : this._attachedBody;
+    if (!active && body !== this._attachedBody) return;
 
-    const lossyScale = transform.lossyWorldScale;
-    const body = this._findRigidbody();
-    if (body && !body.isKinematic && !this._supportsDynamicBody()) {
+    const syncGeometry = full || flags & ColliderDirtyFlags.Geometry;
+    if (syncGeometry && body && !body.isKinematic && !this._supportsDynamicBody()) {
       if (this._rejectedBodyId !== body.instanceId) {
         this._rejectedBodyId = body.instanceId;
         console.error(
@@ -273,22 +267,25 @@ export class Collider extends Component {
     }
     this._rejectedBodyId = 0;
 
-    // Replace geometry only on the actor that owns this Collider in the current hierarchy.
-    this._nativeActor && this._attachedBody !== body && this._detach();
-
+    if (this._attachedActor && this._attachedBody !== body) this._detach();
     const previousShape = this._native;
-    const shape = this._syncNativeShape(Collider._getAbsoluteScale(lossyScale));
+    const shape = syncGeometry
+      ? this._syncNativeShape(Collider._getAbsoluteScale(transform.lossyWorldScale))
+      : previousShape;
     if (!shape) return this._detach();
 
     const replaced = shape !== previousShape;
-    const attachedActor = this._nativeActor;
-    const actor = body ? (attachedActor ?? body._getNativeActor()) : this._syncStaticActor(transform);
-    if (!actor || !this._syncShapePose(shape, body)) {
+    const syncPose = full || replaced || flags & ColliderDirtyFlags.ShapePose;
+    const attachedActor = this._attachedActor;
+    let actor = attachedActor;
+    if (body) actor ??= body._getNativeActor();
+    else if (full || flags & ColliderDirtyFlags.ActorPose) actor = this._syncStaticActor(transform);
+    if (!actor || (syncPose && !this._syncShapePose(shape, body))) {
       this._detach();
     } else if (!attachedActor) {
       actor.addShape(shape);
-      body ? body._attachCollider(this) : scene.physics._nativePhysicsScene.addActor(actor);
-      this._nativeActor = actor;
+      body ? body._attachCollider(this) : this._registeredScene!.physics._nativePhysicsScene.addActor(actor);
+      this._attachedActor = actor;
       this._attachedBody = body;
     } else if (replaced) {
       actor.replaceShape(previousShape!, shape);
@@ -303,13 +300,13 @@ export class Collider extends Component {
    * @internal
    */
   _detach(): void {
-    const actor = this._nativeActor;
+    const actor = this._attachedActor;
     if (actor) {
       actor.removeShape(this._native!);
       const body = this._attachedBody;
       if (body) body._detachCollider(this);
       else this._registeredScene!.physics._nativePhysicsScene.removeActor(actor);
-      this._nativeActor = null;
+      this._attachedActor = null;
       this._attachedBody = null;
     }
   }
@@ -317,14 +314,8 @@ export class Collider extends Component {
   /**
    * @internal
    */
-  _markDirty(transformFlags?: TransformModifyFlags): void {
-    // Full sync for collider/scale edits; pose-only for rigid transform changes on an attached shape.
-    if (transformFlags === undefined || transformFlags & TransformModifyFlags.WorldScale) {
-      this._poseOnlyDirty = false;
-    } else {
-      if (this._dirtyIndex !== -1 || this._attachedBody?.entity === this.entity) return;
-      this._poseOnlyDirty = !!this._nativeActor;
-    }
+  _markDirty(flags: number): void {
+    this._dirtyFlags |= flags;
     this._registeredScene?.physics._markColliderDirty(this);
   }
 
@@ -339,9 +330,9 @@ export class Collider extends Component {
    * @internal
    */
   _onBodyDestroyed(): void {
-    this._nativeActor = null;
+    this._attachedActor = null;
     this._attachedBody = null;
-    this._markDirty();
+    this._markDirty(ColliderDirtyFlags.Ownership);
   }
 
   /**
@@ -364,9 +355,16 @@ export class Collider extends Component {
     return true;
   }
 
+  protected _onPoseChanged(flags?: TransformModifyFlags): void {
+    if (flags === undefined) this._markDirty(ColliderDirtyFlags.ShapePose);
+    // Reparenting also invalidates world scale.
+    else if (flags & TransformModifyFlags.WorldScale) this._markDirty(ColliderDirtyFlags.Ownership);
+    else if (!this._attachedBody) this._markDirty(ColliderDirtyFlags.ActorPose);
+    else if (this._attachedBody.entity !== this.entity) this._markDirty(ColliderDirtyFlags.ShapePose);
+  }
+
   protected _setGeometryDirty(): void {
-    this._geometryDirty = true;
-    this._markDirty();
+    this._markDirty(ColliderDirtyFlags.Geometry);
   }
 
   protected _getLocalRotation?(): Quaternion | null;
@@ -383,14 +381,14 @@ export class Collider extends Component {
    */
   protected _syncNativeShape(scale: Vector3): IPhysicsShape | null {
     const previous = this._native;
-    if (previous && !this._geometryDirty && !this._scaleChanged(scale)) {
+    if (previous && !(this._dirtyFlags & ColliderDirtyFlags.Geometry) && !this._scaleChanged(scale)) {
       return previous;
     }
     const shape = this._syncGeometry?.(previous, scale) ?? null;
     if (shape) {
       shape !== previous && this._initializeNativeShape(shape);
       this._nativeScale.copyFrom(scale);
-      this._geometryDirty = false;
+      this._dirtyFlags &= ~ColliderDirtyFlags.Geometry;
       if (!this._isTrigger) this._attachedBody?._markMassDirty();
     }
     return shape;
@@ -449,7 +447,7 @@ export class Collider extends Component {
     super._onDestroy();
     // An earlier onDisable can destroy this collider before its scene unregistration runs.
     this._onDisableInScene();
-    this.entity._updateFlagManager.removeListener(this._markDirty);
+    this.entity._updateFlagManager.removeListener(this._onPoseChanged);
     this._destroyNative();
     this._staticActor?.destroy();
     this._staticActor = null;
@@ -509,4 +507,12 @@ export class Collider extends Component {
     }
     return true;
   }
+}
+
+/** @internal */
+export const enum ColliderDirtyFlags {
+  ActorPose = 1,
+  ShapePose = 2,
+  Geometry = 4,
+  Ownership = 8
 }

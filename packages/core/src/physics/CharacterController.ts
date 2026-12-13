@@ -2,7 +2,7 @@ import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterControlle
 import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Entity } from "../Entity";
-import { Collider } from "./collider/Collider";
+import { Collider, ColliderDirtyFlags } from "./collider/Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -143,7 +143,7 @@ export class CharacterController extends Collider {
    */
   constructor(entity: Entity) {
     super(entity);
-    this._upDirection._onValueChanged = this._markDirty;
+    this._upDirection._onValueChanged = this._onPoseChanged;
   }
 
   /**
@@ -212,13 +212,12 @@ export class CharacterController extends Collider {
     const upDirection = CharacterController._tempUpDirection;
     if (!Vector3.normalize(this._upDirection, upDirection)) return this._detach();
     const absScale = Collider._getAbsoluteScale(lossyScale);
-    if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
+    if (!controller || this._dirtyFlags & ColliderDirtyFlags.Geometry || this._scaleChanged(absScale)) {
       const radius = this._radius * Math.max(absScale.x, absScale.z);
       const scaledHeight = this._height * absScale.y;
       if (!PhysicsUtils.isValidPositiveFloat32(radius) || !Number.isFinite(Math.fround(scaledHeight))) {
         return this._detach();
       }
-      this._geometryDirty = false;
       this._nativeScale.copyFrom(absScale);
       const halfHeight = Math.max(0, scaledHeight * 0.5 - radius);
       const stepOffset = Math.min(this._stepOffset, Math.max(scaledHeight, 2 * radius));
@@ -236,10 +235,12 @@ export class CharacterController extends Collider {
           slopeLimit: this._slopeLimit,
           position: capsulePosition
         });
-        return;
+      } else {
+        controller.setCapsule(radius, halfHeight, stepOffset);
       }
-      controller.setCapsule(radius, halfHeight, stepOffset);
     }
+    this._dirtyFlags = 0;
+    if (!controller) return;
     if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
       controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
     }

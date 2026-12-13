@@ -1013,6 +1013,20 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(errors).toHaveBeenCalledTimes(4);
   });
 
+  it("defers a changed mesh at zero scale until the scale alone recovers", () => {
+    const cook = watchCooking(false);
+    const collider = addMesh();
+    expect(physics.raycast(rayAt(0))).toBe(true);
+    collider.entity.transform.scale.x = 0;
+    collider.mesh = createCubeMesh(engine, 1, 4);
+    expect(physics.raycast(rayAt(0))).toBe(false);
+    expect(cook).toHaveBeenCalledOnce();
+    collider.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(0))).toBe(false);
+    expect(physics.raycast(rayAt(4))).toBe(true);
+    expect(cook).toHaveBeenCalledTimes(2);
+  });
+
   it.each([false, true])("becomes queryable after starting at uniform zero scale (convex=%s)", (convex) => {
     const collider = addMesh(convex);
     const transform = collider.entity.transform;

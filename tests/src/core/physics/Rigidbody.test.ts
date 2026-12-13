@@ -99,6 +99,38 @@ describe("Rigidbody", function () {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it.each(["root translation", "root rotation", "child rotation"])(
+    "syncs consecutive %s edits without reading the world matrix",
+    (edit) => {
+      const entity =
+        edit === "child rotation" ? rootEntity.createChild() : engine.sceneManager.activeScene.createRootEntity();
+      const body = entity.addComponent(Rigidbody);
+      body.isKinematic = true;
+      const box = entity.addComponent(BoxCollider);
+      box.center.x = 2;
+      const transform = entity.transform;
+      const position = new Vector3();
+      const rotation = new Quaternion();
+      try {
+        expect(hitsBoxAtX(box, 2)).toBe(true);
+        const matrix = vi.spyOn(transform, "worldMatrix", "get");
+        for (const step of [1, 2]) {
+          const moving = edit === "root translation";
+          if (moving) transform.position.x = 3 * step;
+          else transform.setRotation(0, 180 * step, 0);
+          const x = moving ? 3 * step : 0;
+          expect(hitsBoxAtX(box, x + (moving || step === 2 ? 2 : -2))).toBe(true);
+          body._getNativeActor().getWorldTransform(position, rotation);
+          expect(position.x).toBeCloseTo(x);
+          expect(Math.abs(rotation.y)).toBeCloseTo(moving || step === 2 ? 0 : 1);
+        }
+        expect(matrix).not.toHaveBeenCalled();
+      } finally {
+        entity.destroy();
+      }
+    }
+  );
+
   it("linearDamping", function () {
     const box = addBox(new Vector3(2, 2, 2), true, new Vector3(0, 0, 0));
     addPlane(0, -1, 0);

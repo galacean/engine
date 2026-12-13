@@ -8,7 +8,7 @@ import { Entity } from "../Entity";
 import type { Scene } from "../Scene";
 import { Transform } from "../Transform";
 import { Utils } from "../Utils";
-import { Collider } from "./collider/Collider";
+import { Collider, ColliderDirtyFlags } from "./collider/Collider";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
 
@@ -339,7 +339,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
           const collider = colliders[i];
           if (!collider._nativeSupportsDynamicBody()) {
             collider._detach();
-            collider._markDirty();
+            collider._markDirty(ColliderDirtyFlags.Ownership);
           }
         }
       }
@@ -650,8 +650,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     const actor = this._nativeActor!;
     this._registeredScene!.physics._checkBodyOrder(this);
     const transform = this.entity.transform;
-    // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
-    transform.worldMatrix;
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
     const nativePosition = this._nativePosition;
@@ -723,7 +721,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       if (collider._findRigidbody() !== this) {
         // A hierarchy change while disabled or before re-entry may belong to another scene.
         collider._detach();
-        collider._markDirty();
+        collider._markDirty(ColliderDirtyFlags.Ownership);
       }
     }
   }
@@ -758,7 +756,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     const { _components: components, children } = entity;
     for (let i = 0, n = components.length; i < n; i++) {
       const component = components[i];
-      component instanceof Collider && component._attachedBody !== this && component._markDirty();
+      component instanceof Collider &&
+        component._attachedBody !== this &&
+        component._markDirty(ColliderDirtyFlags.Ownership);
     }
     for (let i = 0, n = children.length; i < n; i++) this._markCollidersDirty(children[i]);
   }
