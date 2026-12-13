@@ -1,0 +1,18 @@
+packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc
+  h_171a11afaf879a 1
+packages/terrain/src/shaders/terrain/TerrainForwardPass.glsl
+  h_171a11afaf879a 51,60,68,105
+packages/terrain/src/shaders/terrain/TerrainSandGlints.glsl
+  h_171a11afaf879a 68-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "244a3ae287016b6f0b525eb8667fcf7755a47267",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

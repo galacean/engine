@@ -1,0 +1,26 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_35985c081aeb9b::t_0a94d339aa43e1 364-368
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_35985c081aeb9b::t_b9b8ac91040d2a 81-84
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_35985c081aeb9b::t_0a94d339aa43e1 689-690
+  s_35985c081aeb9b::t_4a4ce2282175e7 103-107,665-688,691-695,697-706,722-723,728-735
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_35985c081aeb9b::t_5c4cc93627e449 24-25,169-174,183-184,186,203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b8b91bfbe1be58bbbd5cbfec7ecbabae9a51076",
+  "prompts": {},
+  "sessions": {
+    "s_35985c081aeb9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d2c-02da-71a0-bf32-a33b00073980",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

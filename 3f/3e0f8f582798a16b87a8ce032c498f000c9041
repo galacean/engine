@@ -1,0 +1,22 @@
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_a5aa5444d8b6dd 36-37
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_f6c37d2f35581d 501-503,509,514-516
+  s_1ed1c5e2854986::t_fd8fcb5e652d98 497-500,504-508,510-513,517-519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3f3e0f8f582798a16b87a8ce032c498f000c9041",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

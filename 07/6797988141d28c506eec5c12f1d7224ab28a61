@@ -1,0 +1,23 @@
+docs/en/physics/joint/overview.mdx
+  s_2180d985f4e67c::t_a5ab4eb5f0a7d4 85
+docs/zh/physics/joint/overview.mdx
+  s_2180d985f4e67c::t_32e69ef91591ed 85
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_29529f543b871c 1,107,119-145,159-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "076797988141d28c506eec5c12f1d7224ab28a61",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

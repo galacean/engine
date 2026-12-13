@@ -1,0 +1,34 @@
+packages/terrain/src/terrain/clipmap/TerrainClipmapMaterial.ts
+  s_65733be44ecfc3::t_2c11075fd3f564 497-498,635-637,649,660,701,756-757,787-788,852,999
+  s_65733be44ecfc3::t_7ee05a26b2b8ea 513-516,638,661,663-680,700,758,775,785-786,853,1000-1001,1022,1035,1046,1127-1141
+  s_65733be44ecfc3::t_628c80ea0828bf 648,650-655,662,683,759,789-792,854
+  s_65733be44ecfc3::t_add5cb2032ee7c 793,855,860,864,867,882,924,948,963,969,974,994,1142-1143
+world/tests/seed-world/TerrainPreparedUpdate.spec.ts
+  s_65733be44ecfc3::t_2abbcdda5eee78 345-427
+  s_65733be44ecfc3::t_dbc28b38b12782 445,458
+  s_65733be44ecfc3::t_7b0c3074a5b403 428-444,446-457,459-462
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3331b105347de11ccc14e3d8ab1a068c80d9a250",
+  "prompts": {},
+  "sessions": {
+    "s_65733be44ecfc3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248f9-84c3-73c2-8f0a-9410b43b4a18",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2abbcdda5eee78": 26,
+    "t_2c11075fd3f564": 26,
+    "t_628c80ea0828bf": 26,
+    "t_7b0c3074a5b403": 26,
+    "t_7ee05a26b2b8ea": 26,
+    "t_dbc28b38b12782": 26
+  }
+}

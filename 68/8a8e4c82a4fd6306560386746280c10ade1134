@@ -1,0 +1,18 @@
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 258,491,908
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 109,727
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 169,198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "688a8e4c82a4fd6306560386746280c10ade1134",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

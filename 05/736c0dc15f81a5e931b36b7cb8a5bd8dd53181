@@ -1,0 +1,18 @@
+packages/core/src/Component.ts
+  h_bd4dd7d663e619 170,172,176
+packages/core/src/particle/ParticleGenerator.ts
+  h_bd4dd7d663e619 726-727,890
+packages/core/src/trail/TrailRenderer.ts
+  h_bd4dd7d663e619 324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05736c0dc15f81a5e931b36b7cb8a5bd8dd53181",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+packages/ai-chat/src/ai-chat/README.md
+  s_ee46a773c677b1::t_2565081e9104ed 335
+  s_ee46a773c677b1::t_381e9da02f43da 334
+packages/ai-chat/src/ai-chat/agent-worker-checker.ts
+  s_ee46a773c677b1::t_381e9da02f43da 17
+world/tests/seed-world/runtime-editor/agent-loop.integration.spec.ts
+  s_ee46a773c677b1::t_2565081e9104ed 462,492-495,523-525,529
+  s_ee46a773c677b1::t_381e9da02f43da 498-514
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  s_ee46a773c677b1::t_2565081e9104ed 654-663
+world/scripts/acceptance/worker-api-audit/check-cases.cjs
+  s_ee46a773c677b1::t_2565081e9104ed 11,37
+packages/ai-chat/tests/agent-worker-preflight.spec.ts
+  s_ee46a773c677b1::t_2565081e9104ed 20,25,28,46,56,64,71,93,101,121
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  s_ee46a773c677b1::t_2565081e9104ed 803,805,812-813
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  s_ee46a773c677b1::t_2565081e9104ed 152
+  s_ee46a773c677b1::t_381e9da02f43da 140-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e2e15b7731dc63446cab26515391d8f3d3e11121",
+  "prompts": {},
+  "sessions": {
+    "s_ee46a773c677b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22615-0075-72f3-a977-ac8cfb5aaeac",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

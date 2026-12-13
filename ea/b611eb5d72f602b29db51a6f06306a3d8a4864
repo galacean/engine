@@ -1,0 +1,38 @@
+packages/core/src/particle/ParticleRenderer.ts
+  s_2180d985f4e67c::t_e6d9e44177a343 240
+docs/en/physics/overall.mdx
+  s_a20fbf413cca3c::t_a5588642a1c668 30
+packages/core/src/mesh/MeshRenderer.ts
+  s_2180d985f4e67c::t_e6d9e44177a343 68-74
+tests/src/core/ModelMesh.test.ts
+  s_a20fbf413cca3c::t_55ae210254c350 692,702-707
+packages/core/src/mesh/ModelMesh.ts
+  s_a20fbf413cca3c::t_b373998e674673 149
+  s_a20fbf413cca3c::t_55ae210254c350 144
+docs/zh/physics/overall.mdx
+  s_a20fbf413cca3c::t_a5588642a1c668 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "eab611eb5d72f602b29db51a6f06306a3d8a4864",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,64 @@
+packages/core/src/BasicResources.ts
+  h_a3c79ce84ffdc2 125,204-212
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 45-46,80-82
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 29,47,64-65,79,81,107,110-115,147,149,200
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  h_a3c79ce84ffdc2 1,4-5,9,17-20,22-41,43-51,53-54,57,60,72-76,79-92,95-103
+packages/core/src/RenderPipeline/enums/PipelineStage.ts
+  h_a3c79ce84ffdc2 7-8
+packages/core/src/enums/DepthTextureMode.ts
+  h_a3c79ce84ffdc2 5-12
+packages/galacean/src/ShaderPool.ts
+  h_a3c79ce84ffdc2 17,45
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_a3c79ce84ffdc2 79-81,103,105-110
+packages/shader/src/ShaderLibrary/Common/Normal.glsl
+  h_a3c79ce84ffdc2 4-9
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  h_a3c79ce84ffdc2 4,433,461,466
+packages/shader/src/ShaderLibrary/PBR/Roughness.glsl
+  h_a3c79ce84ffdc2 1-19
+packages/shader/src/ShaderLibrary/PBR/VertexPBR.glsl
+  h_a3c79ce84ffdc2 4-5,69-71,80-85
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  h_a3c79ce84ffdc2 1-174
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormalsCommon.glsl
+  h_a3c79ce84ffdc2 1-45
+packages/shader/src/ShaderLibrary/Pipeline/DepthPrepass.glsl
+  h_a3c79ce84ffdc2 1-123
+packages/shader/src/ShaderLibrary/Skin/Skin.glsl
+  h_a3c79ce84ffdc2 42-52
+packages/shader/src/ShaderLibrary/index.ts
+  h_a3c79ce84ffdc2 25,44-46,90,109-111
+packages/shader/src/Shaders/BlinnPhong.shader
+  h_a3c79ce84ffdc2 89-90
+packages/shader/src/Shaders/PBR.shader
+  h_a3c79ce84ffdc2 139-157,194-213
+packages/shader/src/Shaders/Pipeline/DepthNormals.shader
+  h_a3c79ce84ffdc2 1-21
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  h_a3c79ce84ffdc2 7,9-11,13,15-16,18
+packages/shader/src/Shaders/Unlit.shader
+  h_a3c79ce84ffdc2 29-47,173-191
+packages/shader/src/Shaders/index.ts
+  h_a3c79ce84ffdc2 16,48
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 1-632
+tests/src/core/resource/ResourceManager.test.ts
+  h_a3c79ce84ffdc2 136
+tests/src/shader-compiler/ShaderCompiler.test.ts
+  h_a3c79ce84ffdc2 12,302,304,306-309,311-313,354-525,1413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "03e47b929a67ed298d1654a60c0334f918d3d01a",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

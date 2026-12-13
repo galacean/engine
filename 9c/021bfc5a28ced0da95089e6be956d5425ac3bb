@@ -1,0 +1,34 @@
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 12,43,761
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 67,97,101,104-106,115
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  h_a3c79ce84ffdc2 32,59,120-122
+packages/core/src/enums/DepthTextureMode.ts
+  h_a3c79ce84ffdc2 12
+packages/core/src/material/UnlitMaterial.ts
+  h_a3c79ce84ffdc2 64
+packages/shader/src/ShaderLibrary/PBR/FragmentPBR.glsl
+  h_a3c79ce84ffdc2 200
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  h_a3c79ce84ffdc2 4-5,8,54,60,73,81-83,98,107,134,152,165-171,173-177
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormalsCommon.glsl
+  h_a3c79ce84ffdc2 5-7
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  h_a3c79ce84ffdc2 15-16,18-21,23-32,34-43,45-47,49-70,72-86,88-105
+packages/shader/src/Shaders/Unlit.shader
+  h_a3c79ce84ffdc2 29,156
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 30-37,40-44,47-87,95-98,101-122,124-125,128-162,174,176-177,191-194,204,209,211,213,219,224,231-264,282,301-302,304-311,313-315,317-333,336,346-349,351-353,356-365,367-369,371-383,386-387,389-400,403-410,418,424,429,432-434,436-437,442-444,446,449-450,455,460,462-463,465,480,493,495,497-501,504-508,510,513-516,518,535,540,543-544,550-564,566-574,577,583,587,591,593-599,603-606,608-631,633-635,639,645-647,649-650,652-653,655-659,661-666,669,674-678,688,691-701,703,705,707,709,712,714-722,727-730,734,736,743,745,750,753,759-760,763-764,768,770,777,780
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9c021bfc5a28ced0da95089e6be956d5425ac3bb",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}
