@@ -310,10 +310,12 @@ export class PhysicsScene {
     const distance = PhysicsScene._castDistance;
     const layerMask = PhysicsScene._castLayerMask;
 
-    const normalizedDirection = distance > 0 ? this._syncCastDirection(ray.direction) : null;
-    const hits = normalizedDirection
-      ? this._nativePhysicsScene.raycast(ray.origin, normalizedDirection, distance, layerMask)
-      : undefined;
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (distance > 0 && Vector3.normalize(ray.direction, normalizedDirection)) {
+      this._syncColliders();
+      hits = this._nativePhysicsScene.raycast(ray.origin, normalizedDirection, distance, layerMask);
+    }
     return PhysicsScene._finishCast(hits, hitResult);
   }
 
@@ -357,8 +359,9 @@ export class PhysicsScene {
 
     const pool = PhysicsScene._raycastHitPool;
     let hitCount = 0;
-    const normalizedDirection = distance > 0 ? this._syncCastDirection(ray.direction) : null;
-    if (normalizedDirection) {
+    const normalizedDirection = PhysicsScene._tempDirection;
+    if (distance > 0 && Vector3.normalize(ray.direction, normalizedDirection)) {
+      this._syncColliders();
       const hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
       if (hits) {
         const { values, offset, length } = hits;
@@ -487,11 +490,16 @@ export class PhysicsScene {
     const orientation = PhysicsScene._castOrientation;
     PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
 
-    const normalizedDirection =
-      distance > 0 && PhysicsUtils.isValidBoxExtents(halfExtents) ? this._syncCastDirection(direction) : null;
-    const hits = normalizedDirection
-      ? this._nativePhysicsScene.boxCast(center, orientation, halfExtents, normalizedDirection, distance, mask)
-      : undefined;
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (
+      distance > 0 &&
+      PhysicsUtils.isValidBoxExtents(halfExtents) &&
+      Vector3.normalize(direction, normalizedDirection)
+    ) {
+      this._syncColliders();
+      hits = this._nativePhysicsScene.boxCast(center, orientation, halfExtents, normalizedDirection, distance, mask);
+    }
     return PhysicsScene._finishCast(hits, hitResult);
   }
 
@@ -538,11 +546,16 @@ export class PhysicsScene {
     const distance = PhysicsScene._castDistance;
     const layerMask = PhysicsScene._castLayerMask;
 
-    const normalizedDirection =
-      distance > 0 && PhysicsUtils.isValidPositiveFloat32(radius) ? this._syncCastDirection(direction) : null;
-    const hits = normalizedDirection
-      ? this._nativePhysicsScene.sphereCast(center, radius, normalizedDirection, distance, layerMask)
-      : undefined;
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (
+      distance > 0 &&
+      PhysicsUtils.isValidPositiveFloat32(radius) &&
+      Vector3.normalize(direction, normalizedDirection)
+    ) {
+      this._syncColliders();
+      hits = this._nativePhysicsScene.sphereCast(center, radius, normalizedDirection, distance, layerMask);
+    }
     return PhysicsScene._finishCast(hits, hitResult);
   }
 
@@ -661,14 +674,16 @@ export class PhysicsScene {
     PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
 
     const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
-    const normalizedDirection = distance > 0 && halfHeight >= 0 ? this._syncCastDirection(direction) : null;
-    if (!normalizedDirection) return PhysicsScene._finishCast(undefined, hitResult);
-
-    const nativeScene = this._nativePhysicsScene;
-    const hits =
-      halfHeight > 0
-        ? nativeScene.capsuleCast(center, radius, halfHeight, orientation, normalizedDirection, distance, mask)
-        : nativeScene.sphereCast(center, radius, normalizedDirection, distance, mask);
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (distance > 0 && halfHeight >= 0 && Vector3.normalize(direction, normalizedDirection)) {
+      this._syncColliders();
+      const nativeScene = this._nativePhysicsScene;
+      hits =
+        halfHeight > 0
+          ? nativeScene.capsuleCast(center, radius, halfHeight, orientation, normalizedDirection, distance, mask)
+          : nativeScene.sphereCast(center, radius, normalizedDirection, distance, mask);
+    }
     return PhysicsScene._finishCast(hits, hitResult);
   }
 
@@ -1033,12 +1048,5 @@ export class PhysicsScene {
       }
     }
     scripts._endLoop(PhysicsScene._scriptIndexSetter);
-  }
-
-  private _syncCastDirection(direction: Vector3): Vector3 | null {
-    const out = PhysicsScene._tempDirection;
-    if (!Vector3.normalize(direction, out)) return null;
-    this._syncColliders();
-    return out;
   }
 }
