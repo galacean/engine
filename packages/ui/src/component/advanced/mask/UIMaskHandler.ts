@@ -135,9 +135,11 @@ export class UIMaskHandler implements MaskHandler {
             element.material.shader === Engine._builtinShaders.ui &&
             element.component.constructor === Image;
           draw.shaderMacro = solid ? edgeFillMacro : samplesMacro;
-          draw.scissor = clip.sampleRect;
-          draw.shaderData!.setVector4("renderElement_UISampleRect", clip.sampleRect!);
-          draw.shaderData!.setVector2("renderElement_UISampleOffset", clip.sampleOffset!);
+          if (draw.scissor !== clip.sampleRect) {
+            draw.uniformKey = draw.scissor = clip.sampleRect;
+            draw.shaderData!.setVector4("renderElement_UISampleRect", clip.sampleRect!);
+            draw.shaderData!.setVector2("renderElement_UISampleOffset", clip.sampleOffset!);
+          }
           return draw;
         }
       }
@@ -342,7 +344,8 @@ export class UIMaskHandler implements MaskHandler {
       data.setMatrix("renderElement_MaskMVP", maskMVP);
       if (sprite) {
         compileMacros.enable(spriteMacro);
-        if (sprite.texture.filterMode === TextureFilterMode.Point) {
+        const { texture } = sprite;
+        if (texture.filterMode === TextureFilterMode.Point && (texture.width > 1 || texture.height > 1)) {
           compileMacros.enable(pointMacro);
           if (overlay) compileMacros.enable(overlayMacro);
           this._setSampleCoordinates(context, data);
@@ -350,7 +353,7 @@ export class UIMaskHandler implements MaskHandler {
         }
         data.setVector4("renderElement_MaskUV", sprite.uv);
         data.setVector4("renderElement_MaskSampling", sprite.sampling);
-        data.setTexture("renderElement_MaskTexture", sprite.texture);
+        data.setTexture("renderElement_MaskTexture", texture);
       }
     }
     const program = pass._getShaderProgram(engine, compileMacros);
