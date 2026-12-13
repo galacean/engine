@@ -647,7 +647,7 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       expect(customBuffer.destroyed).toBe(false);
       expect(mesh.vertexBufferBindings[0]?.buffer).toBe(customBuffer);
       expect(mesh.vertexBufferBindings.length).toBe(1);
-      expect("-1" in mesh.vertexBufferBindings).toBe(false);
+      expect(mesh.vertexBufferBindings).not.toHaveProperty("-1");
 
       const bindings: VertexBufferBinding[] = [];
       bindings[2] = new VertexBufferBinding(customBuffer, 12);

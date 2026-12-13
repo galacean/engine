@@ -48,8 +48,7 @@ export class ModelMesh extends Mesh {
   private _internalVertexBufferIndex: number = -1;
   private _internalVertexElementsFlags: VertexElementFlags = VertexElementFlags.None;
   private _internalVertexLayoutDirty = false;
-  // Structural edits stay on the mesh until the matching buffers are uploaded
-  private readonly _vertexElements: VertexElement[] = [];
+  private readonly _vertexElements: VertexElement[] = []; // Stage layout edits until the matching buffers are uploaded
   private _vertexElementsChanged = false;
 
   private _vertexBufferInfos: BufferUpdateInfo[] = [];
@@ -499,8 +498,9 @@ export class ModelMesh extends Mesh {
     strideOrIndex: number = 0,
     indexOrNull: number = 0
   ): void {
-    const isBinding = "buffer" in bufferOrBinding;
-    const binding = isBinding ? bufferOrBinding : new VertexBufferBinding(bufferOrBinding, strideOrIndex);
+    let binding = <VertexBufferBinding>bufferOrBinding;
+    const isBinding = binding.buffer !== undefined;
+    isBinding || (binding = new VertexBufferBinding(<Buffer>bufferOrBinding, strideOrIndex));
     const index = isBinding ? strideOrIndex : indexOrNull;
 
     this._setCustomVertexBufferBinding(index, binding);

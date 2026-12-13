@@ -192,8 +192,8 @@ export class RestoreDataAccessor {
   ) {}
 
   collectMeshoptView(views: Set<IEXTMeshoptCompressionSchema>): void {
-    const { source } = this;
-    if (source && "mode" in source) views.add(source);
+    const meshopt = this.source as IEXTMeshoptCompressionSchema | undefined;
+    if (meshopt?.mode !== undefined) views.add(meshopt);
   }
 
   createView(buffer: ArrayBufferLike, viewOffset = 0): TypedArray {
