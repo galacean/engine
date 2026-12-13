@@ -46,6 +46,8 @@ export class BlendShapeManager {
   _bufferBindingOffset: number = -1;
   /** @internal */
   _vertexElementOffset: number = 0;
+  /** @internal */
+  _vertexElementsDirty = false;
 
   private _useBlendNormal: boolean = false;
   private _useBlendTangent: boolean = false;
@@ -80,6 +82,8 @@ export class BlendShapeManager {
    * @internal
    */
   _clearBlendShapes(): void {
+    if (!this._blendShapeCount) return;
+    this._vertexElementsDirty = true;
     const blendShapes = this._blendShapes;
     for (let i = 0, n = blendShapes.length; i < n; i++) {
       blendShapes[i]._layoutChangeManager.removeListener(this._updateLayoutChange);
@@ -174,19 +178,6 @@ export class BlendShapeManager {
   /**
    * @internal
    */
-  _vertexElementsNeedUpdate(): boolean {
-    const maxSupportCount = this._getVertexBufferModeSupportCount();
-    const info = this._lastHostCreatedInfo;
-    return (
-      Math.min(info.x, maxSupportCount) !== Math.min(this._blendShapeCount, maxSupportCount) ||
-      !!info.y !== this._useBlendNormal ||
-      !!info.z !== this._useBlendTangent
-    );
-  }
-
-  /**
-   * @internal
-   */
   _needUpdateData(): boolean {
     const subDataDirtyFlags = this._subDataDirtyFlags;
     for (let i = 0, n = subDataDirtyFlags.length; i < n; i++) {
@@ -197,56 +188,25 @@ export class BlendShapeManager {
     return false;
   }
 
-  private _updateVertexBufferIndex(): void {
-    if (this._bufferBindingOffset !== -1) {
-      return;
-    }
-
-    const modelMesh = this._modelMesh;
-    const internalVertexBufferIndex = modelMesh._internalVertexBufferIndex;
-    const vertexBufferBindings = modelMesh._primitive.vertexBufferBindings;
-    let i = 0;
-    const n = Math.max(vertexBufferBindings.length, internalVertexBufferIndex + 1);
-    for (; i < n; i++) {
-      if (!vertexBufferBindings[i] && i !== internalVertexBufferIndex) {
-        break;
-      }
-    }
-    this._bufferBindingOffset = i;
-  }
-
   /**
    * @internal
    */
-  _addVertexElements(modelMesh: ModelMesh): number {
-    this._updateVertexBufferIndex();
-
-    let elementIndex = this._vertexElementOffset;
+  _addVertexElements(elements: VertexElement[]): void {
     const bindingOffset = this._bufferBindingOffset;
 
     let offset = 0;
     for (let i = 0, n = Math.min(this._blendShapeCount, this._getVertexBufferModeSupportCount()); i < n; i++) {
-      modelMesh._setVertexElement(
-        elementIndex++,
-        new VertexElement(`POSITION_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset)
-      );
+      elements.push(new VertexElement(`POSITION_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset));
       offset += 12;
       if (this._useBlendNormal) {
-        modelMesh._setVertexElement(
-          elementIndex++,
-          new VertexElement(`NORMAL_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset)
-        );
+        elements.push(new VertexElement(`NORMAL_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset));
         offset += 12;
       }
       if (this._useBlendTangent) {
-        modelMesh._setVertexElement(
-          elementIndex++,
-          new VertexElement(`TANGENT_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset)
-        );
+        elements.push(new VertexElement(`TANGENT_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset));
         offset += 12;
       }
     }
-    return elementIndex;
   }
 
   /**
@@ -331,17 +291,12 @@ export class BlendShapeManager {
     this._maxCountSingleVertexBuffer = maxCountSingleBuffer;
     this._storeInVertexBufferInfo.length = blendShapeCount;
 
-    const bufferBindingOffset = this._bufferBindingOffset;
+    const usage = noLongerAccessible ? BufferUsage.Static : BufferUsage.Dynamic;
     for (let i = 0; i < bufferCount; i++) {
-      const lastIndex = bufferCount - 1;
-      const containCount = i === lastIndex ? blendShapeCount - lastIndex * maxCountSingleBuffer : maxCountSingleBuffer;
-      const stride = containCount * vertexByteCount;
-      const byteLength = stride * vertexCount;
-
-      const usage = noLongerAccessible ? BufferUsage.Static : BufferUsage.Dynamic;
+      const count = Math.min(maxCountSingleBuffer, blendShapeCount - i * maxCountSingleBuffer);
+      const byteLength = count * vertexByteCount * vertexCount;
       const blendShapeBuffer = new Buffer(engine, BufferBindFlag.VertexBuffer, byteLength, usage);
       blendShapeBuffer._associationSuperResource(modelMesh);
-      modelMesh._setVertexBufferBinding(bufferBindingOffset + i, new VertexBufferBinding(blendShapeBuffer, stride));
       vertexBuffers[i] = blendShapeBuffer;
     }
   }
@@ -402,6 +357,7 @@ export class BlendShapeManager {
         }
 
         const bufferIndex = Math.floor(i / maxCountSingleBuffer);
+        const bindingIndex = bufferOffset + bufferIndex;
         const indexInBuffer = i % maxCountSingleBuffer;
         const buffer = vertexBuffers[bufferIndex];
         const bufferFloatStride = buffer.byteLength / (vertexCount * 4);
@@ -410,7 +366,7 @@ export class BlendShapeManager {
 
         let storeInfo = storeInfos[i];
         storeInfo || (storeInfos[i] = storeInfo = new Vector2());
-        storeInfo.set(bufferOffset + bufferIndex, indexInBuffer * blendShapeByteStride); // BufferOffset is mesh vertexBuffer offset
+        storeInfo.set(bindingIndex, indexInBuffer * blendShapeByteStride);
 
         const deltaPositions = endFrame.deltaPositions!;
         for (let j = 0; j < vertexCount; j++) {
@@ -457,6 +413,11 @@ export class BlendShapeManager {
         }
 
         if (indexInBuffer === maxCountSingleBuffer - 1 || i === n - 1) {
+          // A reused buffer can move when a custom binding takes its previous slot
+          if (bufferOffset !== -1 && this._modelMesh.vertexBufferBindings[bindingIndex]?.buffer !== buffer) {
+            const stride = (indexInBuffer + 1) * blendShapeByteStride;
+            this._modelMesh._setVertexBufferBinding(bindingIndex, new VertexBufferBinding(buffer, stride));
+          }
           // @todo: can optimize in setData
           buffer.setData(vertices, 0, 0, buffer.byteLength / 4);
         }
@@ -514,6 +475,7 @@ export class BlendShapeManager {
   }
 
   private _updateLayoutChange(type: number, blendShape: BlendShape): void {
+    this._vertexElementsDirty = true;
     const notFirst = this._blendShapeCount > 1;
     let vertexElementCount = 1;
     let useBlendNormal = blendShape._useBlendShapeNormal;

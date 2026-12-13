@@ -165,7 +165,8 @@ export class GLTFUtils {
           }
 
           const count = accessorCount * (stride / dataElementBytes);
-          const main = new RestoreDataAccessor(context.getBufferViewSource(bufferView), TypedArray, offset, count);
+          const source = context.getBufferViewSource(bufferView, view);
+          const main = new RestoreDataAccessor(source, TypedArray, offset, count);
           const bufferInfo = new BufferInfo(main.createView(view.buffer, view.byteOffset), interleaved, stride);
           bufferInfo.restoreInfo = new BufferDataRestoreInfo(main);
           if (cacheKey) context.accessorBufferCache[cacheKey] = bufferInfo;
@@ -235,8 +236,8 @@ export class GLTFUtils {
       .then(([indexView, valueView]) => {
         const IndexArray = GLTFUtils.getComponentType(indices.componentType);
         const valueCount = count * accessorTypeSize;
-        const indexSource = context.getBufferViewSource(bufferViews![indices.bufferView]);
-        const valueSource = context.getBufferViewSource(bufferViews![values.bufferView]);
+        const indexSource = context.getBufferViewSource(bufferViews![indices.bufferView], indexView);
+        const valueSource = context.getBufferViewSource(bufferViews![values.bufferView], valueView);
         restoreInfo.sparseIndices = new RestoreDataAccessor(indexSource, IndexArray, indices.byteOffset, count);
         restoreInfo.sparseValues = new RestoreDataAccessor(valueSource, TypedArray, values.byteOffset, valueCount);
         bufferInfo.data = restoreInfo.applySparse(

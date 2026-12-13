@@ -3,7 +3,7 @@
   "extensionsUsed": ["KHR_mesh_quantization", "EXT_meshopt_compression", "TEST_use_fallback"],
   "extensionsRequired": ["KHR_mesh_quantization"],
   "buffers": [
-    { "byteLength": 24, "uri": "data:application/octet-stream;base64,AYABgAAAAAD/fwGAAAAAAAAA/38AAAAA" },
+    { "byteLength": 48, "uri": "data:application/octet-stream;base64,AYABgAAAAAD/fwGAAAAAAAAA/38AAAAA/38BgAAAAAABgAGAAAAAAAAA/38AAAAA" },
     { "byteLength": 60, "uri": "data:application/octet-stream;base64,oAE4AAAAAwEcAAAA/QEMAAAAAwEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAYAAAAAA" }
   ],
   "bufferViews": [
@@ -14,7 +14,7 @@
       "target": 34962,
       "extensions": {
         "EXT_meshopt_compression": { "buffer": 1, "byteLength": 60, "mode": "ATTRIBUTES", "byteStride": 8, "count": 3 },
-        "TEST_use_fallback": { "buffer": 0 }
+        "TEST_use_fallback": { "buffer": 0, "byteOffset": 24, "byteLength": 24 }
       }
     }
   ],

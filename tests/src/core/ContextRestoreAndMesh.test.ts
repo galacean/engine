@@ -15,11 +15,14 @@ import {
   MeshRenderer,
   ModelMesh,
   PrimitiveMesh,
+  Texture2D,
   UnlitMaterial,
   Vector2,
   Vector3,
   VertexAttribute,
   VertexBufferBinding,
+  VertexElement,
+  VertexElementFormat,
   WebGLEngine,
   registerGLTFExtension
 } from "@galacean/engine";
@@ -155,11 +158,16 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("restores the uncompressed buffer selected by a custom buffer view parser", async () => {
+  it("restores the uncompressed subview selected by a custom buffer view parser", async () => {
     @registerGLTFExtension("TEST_use_fallback", GLTFExtensionMode.CreateAndParse)
     class FallbackParser extends GLTFExtensionParser {
-      override createAndParse(context: GLTFParserContext, { buffer }: { buffer: number }) {
-        return context.get<ArrayBuffer>(GLTFParserType.Buffer, buffer).then((data) => new Uint8Array(data));
+      override createAndParse(
+        context: GLTFParserContext,
+        view: { buffer: number; byteOffset: number; byteLength: number }
+      ) {
+        return context
+          .get<ArrayBuffer>(GLTFParserType.Buffer, view.buffer)
+          .then((data) => new Uint8Array(data, view.byteOffset, view.byteLength));
       }
     }
 
@@ -171,7 +179,8 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     const buffer = gltf.meshes![0][0].vertexBufferBindings[0]!.buffer;
     const positions = new Int16Array(12);
     buffer.getData(positions);
-    expect(positions[0]).toBe(-32767);
+    // The second triangle in the same buffer has the opposite winding
+    expect(positions[0]).toBe(32767);
 
     const dispatch = vi.spyOn(Worker.prototype, "postMessage");
     await loseAndRestoreDevice(engine);
@@ -179,6 +188,34 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     const restored = new Int16Array(12);
     buffer.getData(restored);
     expect(restored).toEqual(positions);
+  });
+
+  it.each(["single", "batch"])("uses a custom position binding before the first upload (%s)", async (mode) => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    const data = new Float32Array([1, 2, 3, 4, 5, 6]);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, mode === "batch");
+    try {
+      mesh.setPositions([new Vector3()]);
+      const slot = mesh.getVertexElement(VertexAttribute.Position)!.bindingIndex;
+      if (mode === "single") {
+        mesh.setVertexBufferBinding(buffer, 12, slot);
+      } else {
+        mesh.setVertexBufferBindings([new VertexBufferBinding(buffer, 12)], slot);
+        expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
+      }
+      mesh.setUVs([new Vector2(0, 1), new Vector2(1, 0)]);
+      mesh.uploadData(false);
+
+      expect(mesh.vertexCount).toBe(2);
+      expect(mesh.vertexBufferBindings[slot]!.buffer).toBe(buffer);
+      const uvs = new Float32Array(4);
+      mesh.vertexBufferBindings[mesh.getVertexElement(VertexAttribute.UV)!.bindingIndex]!.buffer.getData(uvs);
+      expect(Array.from(uvs)).toEqual([0, 1, 1, 0]);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
   });
 
   it.each(["single", "batch"])(
@@ -213,26 +250,163 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     }
   );
 
-  it("keeps UVs next to positions when removing the middle attribute", async () => {
+  it.each([false, true])("keeps UVs when removing normals (write after query: %s)", async (lateWrite) => {
     engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
     const mesh = new ModelMesh(engine);
     try {
       mesh.setPositions([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
       mesh.setNormals([new Vector3(0, 0, 1), new Vector3(0, 0, 1)]);
-      mesh.setUVs([new Vector2(0, 1), new Vector2(1, 0)]);
+      const uvs = [new Vector2(0, 1), new Vector2(1, 0)];
+      mesh.setUVs(uvs);
       mesh.uploadData(false);
 
       mesh.setNormals(null);
+      if (lateWrite) {
+        expect(mesh.vertexElements).toHaveLength(2);
+        mesh.vertexBufferBindings[0]!.buffer.setData(new Float32Array([7, 8, 9]));
+        expect(mesh.getUVs()).toEqual(uvs);
+      }
+
       mesh.uploadData(false);
+      expect(mesh.getVertexElement(VertexAttribute.UV)!.offset).toBe(12);
       const data = new Float32Array(10);
       mesh.vertexBufferBindings[0]!.buffer.getData(data);
-      expect(Array.from(data)).toEqual([1, 2, 3, 0, 1, 4, 5, 6, 1, 0]);
+      expect(Array.from(data)).toEqual([...(lateWrite ? [7, 8, 9] : [1, 2, 3]), 0, 1, 4, 5, 6, 1, 0]);
     } finally {
       mesh.destroy();
     }
   });
 
-  it.each(["mesh", "buffer", "blend shape"])("moves retained UVs when reusing the same buffer (%s)", async (mode) => {
+  it("draws the uploaded vertex layout while querying edits to UV channels", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    engine = await WebGLEngine.create({ canvas, graphicDeviceOptions: { preserveDrawingBuffer: true } });
+    const scene = engine.sceneManager.activeScene!;
+    const camera = scene.createRootEntity("camera").addComponent(Camera);
+    camera.entity.transform.setPosition(0, 0, 3);
+    const renderer = scene.createRootEntity("triangle").addComponent(MeshRenderer);
+    const material = new UnlitMaterial(engine);
+    const texture = new Texture2D(engine, 2, 1, undefined, false);
+    texture.setPixelBuffer(new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]));
+    material.baseTexture = texture;
+    renderer.setMaterial(material);
+
+    // Add UV0 after UV1 so that removing UV1 moves the red sample without changing the stride
+    const mesh = new ModelMesh(engine);
+    const positions = [new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(0, 1, 0)];
+    const green = positions.map(() => new Vector2(0.75, 0.5));
+    mesh.setPositions(positions);
+    mesh.setUVs(green, 1);
+    const elements = mesh.vertexElements;
+    mesh.uploadData(false);
+    mesh.setUVs(positions.map(() => new Vector2(0.25, 0.5)));
+    mesh.uploadData(false);
+    expect(elements).toHaveLength(3);
+    mesh.addSubMesh(0, 3);
+    renderer.mesh = mesh;
+
+    mesh.setUVs(null, 1);
+    mesh.setUVs(green, 2);
+    expect(mesh.getVertexElement(VertexAttribute.UV)!.offset).toBe(20);
+    camera.render();
+    const before = readCenterPixel(canvas);
+    expect(before[0]).toBeGreaterThan(before[1]);
+
+    mesh.uploadData(false);
+    expect(mesh.getVertexElement(VertexAttribute.UV)!.offset).toBe(12);
+    camera.render();
+    expect(readCenterPixel(canvas)).toEqual(before);
+
+    // Re-adding UV0 after UV2 changes its position in the next layout
+    mesh.setUVs(null);
+    expect(mesh.vertexElements).toBe(elements);
+    expect(elements).toHaveLength(2);
+    mesh.setUVs(green);
+    expect(mesh.getVertexElement(VertexAttribute.UV)?.attribute).toBe(VertexAttribute.UV);
+    const gl = canvas.getContext("webgl2")!;
+    camera.render();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(readCenterPixel(canvas)).toEqual(before);
+
+    mesh.uploadData(false);
+    expect(mesh.getVertexElement(VertexAttribute.UV)?.offset).toBe(20);
+    camera.render();
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    const after = readCenterPixel(canvas);
+    expect(after[1]).toBeGreaterThan(after[0]);
+  });
+
+  it.each([false, true])("keeps the base buffer when only blend shapes change (released: %s)", async (release) => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3)]);
+      mesh.uploadData(release);
+      const buffer = mesh.vertexBufferBindings[0]!.buffer;
+      const setData = vi.spyOn(buffer, "setData");
+
+      const shape = new BlendShape("test");
+      shape.addFrame(1, [new Vector3(0, 1, 0)]);
+      mesh.addBlendShape(shape);
+      const elements = mesh.vertexElements;
+      expect(elements).toHaveLength(2);
+      const shapeElement = elements[1];
+      expect(mesh.vertexElements[1]).toBe(shapeElement);
+      mesh.uploadData(release);
+      expect(mesh.vertexElements).toBe(elements);
+      mesh.clearBlendShapes();
+      expect(mesh.vertexElements).toHaveLength(1);
+      mesh.uploadData(release);
+      expect(elements).toHaveLength(1);
+      expect(mesh.vertexElements).toBe(elements);
+
+      expect(mesh.vertexBufferBindings[0]!.buffer).toBe(buffer);
+      expect(setData).not.toHaveBeenCalled();
+    } finally {
+      mesh.destroy();
+    }
+  });
+
+  it.each(["single", "batch"])(
+    "rebinds a reused blend shape buffer after a custom binding takes its slot (%s)",
+    async (mode) => {
+      engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      const mesh = new ModelMesh(engine);
+      const custom = new Buffer(engine, BufferBindFlag.VertexBuffer, new Float32Array([7, 8, 9]));
+      try {
+        mesh.setPositions([new Vector3()]);
+        const first = new BlendShape("first");
+        first.addFrame(1, [new Vector3(1, 2, 3)]);
+        mesh.addBlendShape(first);
+        mesh.uploadData(false);
+        const slot = mesh.vertexElements[1].bindingIndex;
+        const original = mesh.vertexBufferBindings[slot]!.buffer;
+
+        mesh.clearBlendShapes();
+        if (mode === "single") mesh.setVertexBufferBinding(custom, 12, slot);
+        else mesh.setVertexBufferBindings([new VertexBufferBinding(custom, 12)], slot);
+        const second = new BlendShape("second");
+        second.addFrame(1, [new Vector3(4, 5, 6)]);
+        mesh.addBlendShape(second);
+        mesh.uploadData(false);
+
+        const binding = mesh.vertexBufferBindings[mesh.vertexElements[1].bindingIndex];
+        expect(binding?.buffer).toBe(original);
+        expect(binding?.stride).toBe(12);
+        expect(mesh.vertexBufferBindings[slot]!.buffer).toBe(custom);
+        const data = new Float32Array(3);
+        original.getData(data);
+        expect(Array.from(data)).toEqual([4, 5, 6]);
+        custom.getData(data);
+        expect(Array.from(data)).toEqual([7, 8, 9]);
+      } finally {
+        mesh.destroy();
+        custom.destroy();
+      }
+    }
+  );
+
+  it.each(["mesh", "buffer", "blend shape", "late write"])("repacks UVs in the same buffer (%s)", async (mode) => {
     engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
     const mesh = new ModelMesh(engine);
     try {
@@ -250,6 +424,12 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
 
       mesh.setUVs(null, 0);
       mesh.setUVs([new Vector2(5, 6)], 2);
+      if (mode === "late write") {
+        const uv = mesh.getVertexElement(VertexAttribute.UV1)!;
+        expect(uv.offset).toBe(20);
+        buffer.setData(new Float32Array([7, 8]), uv.offset);
+        expect(mesh.getUVs(2)).toEqual([new Vector2(5, 6)]);
+      }
       mesh.uploadData(false);
 
       expect(mesh.vertexBufferBindings[0]!.buffer).toBe(buffer);
@@ -260,7 +440,8 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       }
       const data = new Float32Array(7);
       buffer.getData(data);
-      expect(Array.from(data)).toEqual([1, 2, 3, ...(mode === "buffer" ? [7, 8] : [3, 4]), 5, 6]);
+      const uv1 = mode === "buffer" || mode === "late write" ? [7, 8] : [3, 4];
+      expect(Array.from(data)).toEqual([1, 2, 3, ...uv1, 5, 6]);
     } finally {
       mesh.destroy();
     }
@@ -315,6 +496,54 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     }
   });
 
+  it.each([
+    { normalSlot: 1, uvSlot: 2, readFirst: false },
+    { normalSlot: 1, uvSlot: 2, readFirst: true },
+    { normalSlot: 2, uvSlot: 1, readFirst: true }
+  ])(
+    "reserves normal slot $normalSlot for a late binding (read first: $readFirst)",
+    async ({ normalSlot, uvSlot, readFirst }) => {
+      engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      const mesh = new ModelMesh(engine);
+      const positions = new Buffer(engine, BufferBindFlag.VertexBuffer, new Float32Array([1, 2, 3]));
+      const data = new Float32Array([0.25, 0.75, 0, 0, 1]);
+      const normals = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+      try {
+        const position = new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0);
+        const normal = new VertexElement(VertexAttribute.Normal, 8, VertexElementFormat.Vector3, normalSlot);
+        mesh.setVertexElements([position, normal]);
+        mesh.setVertexBufferBinding(positions, 12);
+        const shape = new BlendShape("test");
+        shape.addFrame(1, [new Vector3(0, 1, 0)]);
+        if (readFirst) {
+          mesh.addBlendShape(shape);
+          expect(mesh.vertexElements[2].bindingIndex).toBe(uvSlot);
+          mesh.clearBlendShapes();
+          expect(mesh.vertexElements).toHaveLength(2);
+        }
+        mesh.setUVs([new Vector2(0.5, 1)]);
+        mesh.addBlendShape(shape);
+
+        const slot = readFirst ? mesh.getVertexElement(VertexAttribute.Normal)!.bindingIndex : normalSlot;
+        const expected = [0, normalSlot, uvSlot, 3];
+        if (readFirst) expect(mesh.vertexElements.map((element) => element.bindingIndex)).toEqual(expected);
+        mesh.setVertexBufferBinding(normals, 20, slot);
+        mesh.uploadData(false);
+
+        expect(normal.offset).toBe(8);
+        expect(mesh.getNormals()).toEqual([new Vector3(0, 0, 1)]);
+        expect(mesh.vertexElements.map((element) => element.bindingIndex)).toEqual(expected);
+        const uv = new Float32Array(2);
+        mesh.vertexBufferBindings[uvSlot]!.buffer.getData(uv);
+        expect(Array.from(uv)).toEqual([0.5, 1]);
+      } finally {
+        mesh.destroy();
+        positions.destroy();
+        normals.destroy();
+      }
+    }
+  );
+
   it("repacks from the active stride even when no attributes were read after rebinding", async () => {
     engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
     const mesh = new ModelMesh(engine);
@@ -351,7 +580,6 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       const binding = mesh.vertexBufferBindings[0]!;
       expect(binding.stride).toBe(24);
       if (mode === "same buffer") mesh.setVertexBufferBinding(binding.buffer, 12, 0);
-      if (mode === "same binding") mesh.setVertexBufferBindings([binding]);
 
       const positions = [
         new Vector3(0, 0, 0),
@@ -364,6 +592,8 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
         new Vector3(3, 1, 0)
       ];
       mesh.setPositions(positions);
+      if (mode === "same binding") mesh.setVertexBufferBindings([binding]);
+      expect(mesh.vertexCount).toBe(positions.length);
       mesh.setNormals(null);
       mesh.uploadData(false);
       expect(mesh.vertexBufferBindings).toHaveLength(1);
@@ -422,6 +652,7 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       const bindings: VertexBufferBinding[] = [];
       bindings[2] = new VertexBufferBinding(customBuffer, 12);
       mesh.setVertexBufferBindings(bindings);
+      expect(mesh.vertexCount).toBe(0);
       expect(mesh.vertexBufferBindings[2]?.buffer).toBe(customBuffer);
       expect(customBuffer.destroyed).toBe(false);
     } finally {

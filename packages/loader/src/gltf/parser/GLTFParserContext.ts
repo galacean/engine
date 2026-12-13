@@ -64,8 +64,12 @@ export class GLTFParserContext {
     this.contentRestorer = new GLTFContentRestorer(glTFResource);
   }
 
-  getBufferViewSource(view: IBufferView): IBufferView | IEXTMeshoptCompressionSchema {
-    return this.meshoptSources?.get(view) ?? view;
+  getBufferViewSource(view: IBufferView, data: Uint8Array): IBufferView | IEXTMeshoptCompressionSchema {
+    const meshopt = this.meshoptSources?.get(view);
+    if (meshopt) return meshopt;
+    // A custom parser may select a different range of the original buffer
+    if ((view.byteOffset ?? 0) === data.byteOffset) return view;
+    return { buffer: view.buffer, byteOffset: data.byteOffset, byteLength: data.byteLength };
   }
 
   get<T>(type: GLTFParserType.Entity, index: number): Entity;
